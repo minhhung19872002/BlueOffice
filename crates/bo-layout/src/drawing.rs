@@ -41,10 +41,22 @@ fn linked_text_box(img: &Image, shape: &Shape) -> Option<([f32; 4], i32)> {
         .and_then(Result::ok)
         .unwrap_or_else(|| rect_geometry(w, h));
     let [l, t, r, b] = geom.text_rect.map(|v| v as f32);
-    let [il, it, ir, ib] = shape.insets.map(bo_model::Emu::to_pt);
+    let [il, it, ir, ib] = text_insets(shape);
     let inner_w = ((r - l).abs() - il - ir).max(1.0);
     let inner_h = ((b - t).abs() - it - ib).max(0.0);
     Some(([l.min(r) + il, t.min(b) + it, inner_w, inner_h], turn))
+}
+
+/// Body insets of a shape's text (§21.1.2.1.1 bodyPr lIns/tIns/rIns/bIns), counted from
+/// the inner edge of its outline: the text moves in by half the line width on every side
+/// (black-box: a 6 pt outline moves the first line 3 pt down and right, none keeps it at
+/// the inset).
+fn text_insets(shape: &Shape) -> [f32; 4] {
+    let half = shape
+        .line
+        .as_ref()
+        .map_or(0.0, |l| l.width.to_pt().max(0.0) / 2.0);
+    shape.insets.map(|v| v.to_pt() + half)
 }
 
 #[derive(Clone, Copy)]
@@ -500,7 +512,7 @@ pub(crate) fn shape_drawing(
     };
     // Text rectangle of the geometry (§20.1.9.22 rect) minus the insets.
     let [l, t, r, b] = geom.text_rect.map(|v| v as f32);
-    let [il, it, ir, ib] = shape.insets.map(bo_model::Emu::to_pt);
+    let [il, it, ir, ib] = text_insets(shape);
     let (x0, y0) = (l.min(r) + il, t.min(b) + it);
     let inner_w = ((r - l).abs() - il - ir).max(1.0);
     let inner_h = ((b - t).abs() - it - ib).max(0.0);

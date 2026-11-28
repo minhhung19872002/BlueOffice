@@ -130,6 +130,59 @@ fn anchored_text_box_draws_its_shape_and_text() {
 }
 
 #[test]
+fn text_box_text_starts_inside_its_outline() {
+    // Measured on the reference word processor: the first line of a top-anchored box
+    // starts at the insets with no outline, and half the line width further in with one
+    // (a 6 pt outline: 3 pt right and down).
+    let first_line = |width: Option<i64>| {
+        let mut fm = fonts();
+        let RunContent::Image(mut img) = text_box(
+            Some(Anchor {
+                h_relative: "page".into(),
+                v_relative: "page".into(),
+                x: Emu(1_270_000),
+                y: Emu(1_270_000),
+                wrap: Wrap::None,
+                ..Anchor::default()
+            }),
+            "rect",
+            "Inset",
+        ) else {
+            unreachable!()
+        };
+        let shape = img.shape.as_mut().unwrap();
+        shape.anchor = TextAnchor::Top;
+        shape.line = width.map(|w| ShapeLine {
+            width: Emu(w),
+            color: Color::BLACK,
+            dash: None,
+        });
+        let d = doc(vec![para(vec![Run {
+            props: RunProps::default(),
+            content: vec![RunContent::Image(img)],
+        }])]);
+        let l = run(&d, &mut fm);
+        let line = l.pages[0]
+            .lines
+            .iter()
+            .find(|l| matches!(l.source, LineSource::TextBox { .. }))
+            .unwrap()
+            .clone();
+        (line.fragments[0].x, line.top)
+    };
+    let (x0, y0) = first_line(None);
+    let (x6, y6) = first_line(Some(76_200));
+    assert!(
+        (x0 - 107.2).abs() < 0.01 && (y0 - 103.6).abs() < 0.01,
+        "{x0} {y0}"
+    );
+    assert!(
+        (x6 - x0 - 3.0).abs() < 0.01 && (y6 - y0 - 3.0).abs() < 0.01,
+        "{x6} {y6}"
+    );
+}
+
+#[test]
 fn inline_shape_sits_on_the_baseline() {
     let mut fm = fonts();
     let d = doc(vec![para(vec![Run {

@@ -256,6 +256,95 @@ fn linked_text_box_story_continues_in_the_next_frame() {
 }
 
 #[test]
+fn vertical_linked_text_box_story_continues_in_the_next_frame() {
+    // Measured on the reference word processor (two linked 40 × 150 pt boxes side by
+    // side): with vert the first column stands at the right of the first box and the
+    // next column moves to the second box; vert270 starts at the left.
+    for (vert, forward) in [("vert", true), ("vert270", false)] {
+        let mut fm = fonts();
+        let box_at = |seq, x, text: Option<Vec<Block>>| {
+            RunContent::Image(Box::new(Image {
+                media: String::new(),
+                // Inner width 25.6 pt: one 12 pt Times column, not two.
+                width: Emu(508_000),
+                height: Emu(2_540_000),
+                anchor: Some(Anchor {
+                    h_relative: "page".into(),
+                    v_relative: "page".into(),
+                    x: Emu(x),
+                    y: Emu(1_270_000),
+                    wrap: Wrap::None,
+                    ..Anchor::default()
+                }),
+                crop: None,
+                rotation: 0,
+                description: String::new(),
+                shape: Some(Box::new(Shape {
+                    preset: "rect".into(),
+                    text,
+                    text_link: Some(Box::new(TextBoxLink { id: 7, seq })),
+                    insets: Shape::INSETS,
+                    anchor: TextAnchor::Top,
+                    style: Some(Box::new(bo_model::shape_style::ShapeStyle {
+                        vert: Some(vert.into()),
+                        ..Default::default()
+                    })),
+                    ..Shape::default()
+                })),
+                format: None,
+                src: None,
+                ole: None,
+            }))
+        };
+        let story = vec![
+            para(vec![Run::text("First marker", RunProps::default())]),
+            para(vec![Run::text("Second marker", RunProps::default())]),
+            para(vec![Run::text("Third marker", RunProps::default())]),
+        ];
+        let d = doc(vec![para(vec![Run {
+            props: RunProps::default(),
+            content: vec![
+                box_at(0, 1_270_000, Some(story)),
+                box_at(1, 2_540_000, None),
+            ],
+        }])]);
+        let l = run(&d, &mut fm);
+        // Drawn horizontal extent of each text box column.
+        let columns: Vec<(String, f32, f32)> = l.pages[0]
+            .lines
+            .iter()
+            .filter(|line| matches!(line.source, LineSource::TextBox { .. }))
+            .map(|line| {
+                let r = line.rotation.expect("vertical column");
+                let x0 = line.fragments.iter().map(|f| f.x).fold(f32::MAX, f32::min);
+                let x1 = line
+                    .fragments
+                    .iter()
+                    .map(|f| f.x + f.width)
+                    .fold(f32::MIN, f32::max);
+                let a = r.apply(x0, line.top).0;
+                let b = r.apply(x1, line.top + line.height).0;
+                let text = line.fragments.iter().map(|f| f.text.as_str()).collect();
+                (text, a.min(b), a.max(b))
+            })
+            .collect();
+        let find = |t: &str| columns.iter().find(|c| c.0 == t).cloned();
+        let (_, a0, a1) = find("First marker").expect(vert);
+        let (_, b0, b1) = find("Second marker").expect(vert);
+        // Box 1 spans 100–140 pt, box 2 200–240 pt; insets 7.2 pt.
+        assert!(a0 >= 107.1 && a1 <= 132.9, "{vert}: first {a0}–{a1}");
+        assert!(b0 >= 207.1 && b1 <= 232.9, "{vert}: second {b0}–{b1}");
+        if forward {
+            assert!((a1 - 132.8).abs() < 0.1, "{vert}: starts at the right");
+        } else {
+            assert!((a0 - 107.2).abs() < 0.1, "{vert}: starts at the left");
+        }
+        // The overset third column is not drawn outside the last box.
+        assert!(find("Third marker").is_none(), "{vert}");
+    }
+}
+
+#[test]
 fn linked_text_box_geometry_forces_a_full_incremental_pass() {
     let mut fm = fonts();
     let anchor = Anchor {

@@ -12,19 +12,19 @@ use bo_model::{Image, Shape, ShapeArt, TextAnchor, TextPath};
 use bo_text::PathCmd as OutlineCmd;
 use std::sync::Arc;
 
-/// Inner text rectangle of an unrotated horizontal text box, relative to its outer
-/// drawing frame. Linked text-box stories use this to continue a line in the next
-/// frame. Vertical and rotated text take a different axis and are intentionally left
-/// to their normal single-box layout until that flow has its own paginator.
-fn horizontal_text_box(img: &Image, shape: &Shape) -> Option<[f32; 4]> {
-    if img.rotation != 0
-        || matches!(
-            shape.style.as_deref().and_then(|s| s.vert.as_deref()),
-            Some("vert" | "vert270")
-        )
-    {
+/// Inner text rectangle of an unrotated text box, relative to its outer drawing frame,
+/// and its text direction in degrees (0, 90 for `vert`, -90 for `vert270`; §21.1.2.1.1
+/// bodyPr vert). Linked text-box stories use this to continue a line in the next frame.
+/// A rotated shape is left to its normal single-box layout.
+fn linked_text_box(img: &Image, shape: &Shape) -> Option<([f32; 4], i32)> {
+    if img.rotation != 0 {
         return None;
     }
+    let turn = match shape.style.as_deref().and_then(|s| s.vert.as_deref()) {
+        Some("vert") => 90,
+        Some("vert270") => -90,
+        _ => 0,
+    };
     let (w, h) = (
         img.width.to_pt().max(0.0) as f64,
         img.height.to_pt().max(0.0) as f64,
@@ -44,7 +44,7 @@ fn horizontal_text_box(img: &Image, shape: &Shape) -> Option<[f32; 4]> {
     let [il, it, ir, ib] = shape.insets.map(bo_model::Emu::to_pt);
     let inner_w = ((r - l).abs() - il - ir).max(1.0);
     let inner_h = ((b - t).abs() - it - ib).max(0.0);
-    Some([l.min(r) + il, t.min(b) + it, inner_w, inner_h])
+    Some(([l.min(r) + il, t.min(b) + it, inner_w, inner_h], turn))
 }
 
 #[derive(Clone, Copy)]
@@ -55,6 +55,86 @@ struct LinkedFrame {
     x: f32,
     y: f32,
     inner: [f32; 4],
+    turn: i32,
+}
+
+/// Page-space bounding box `[x0, y0, x1, y1]` of a line as drawn (after its rotation).
+fn drawn_box(line: &Line) -> [f32; 4] {
+    let x0 = line.fragments.iter().map(|f| f.x).fold(f32::MAX, f32::min);
+    let x1 = line
+        .fragments
+        .iter()
+        .map(|f| f.x + f.width)
+        .fold(f32::MIN, f32::max);
+    let (x0, x1) = if x0 <= x1 { (x0, x1) } else { (0.0, 0.0) };
+    let (y0, y1) = (line.top, line.top + line.height);
+    let Some(r) = line.rotation else {
+        return [x0, y0, x1, y1];
+    };
+    let pts = [
+        r.apply(x0, y0),
+        r.apply(x1, y0),
+        r.apply(x0, y1),
+        r.apply(x1, y1),
+    ];
+    pts.iter().fold(
+        [f32::MAX, f32::MAX, f32::MIN, f32::MIN],
+        |[a, b, c, d], &(x, y)| [a.min(x), b.min(y), c.max(x), d.max(y)],
+    )
+}
+
+/// Pour the columns of a vertical linked story (`turn` 90: first column at the right,
+/// next ones to its left; -90: from the left) into `frames` in order. Columns keep
+/// their line breaks and the gaps between them; a column that does not fit across the
+/// frame's inner width goes to the next frame, and the last frame clips overset text
+/// (black-box: the reference shows the following columns in the second box).
+fn flow_vertical(frames: &[LinkedFrame], lines: Vec<Line>, pages: &mut [Page]) {
+    let root = frames[0];
+    let source_y = root.y + root.inner[1];
+    let forward = root.turn > 0;
+    let mut frame = 0usize;
+    let mut used = 0.0f32;
+    let mut previous: Option<[f32; 4]> = None;
+    for mut line in lines {
+        let b = drawn_box(&line);
+        let thick = b[2] - b[0];
+        let mut gap = previous.map_or(0.0, |p| {
+            if forward {
+                (p[0] - b[2]).max(0.0)
+            } else {
+                (b[0] - p[2]).max(0.0)
+            }
+        });
+        loop {
+            let room = frames[frame].inner[2];
+            if used + gap + thick <= room + 0.01 || frame + 1 == frames.len() {
+                break;
+            }
+            frame += 1;
+            used = 0.0;
+            gap = 0.0;
+        }
+        if used + gap + thick > frames[frame].inner[2] + 0.01 {
+            break;
+        }
+        let target = frames[frame];
+        let left = target.x + target.inner[0];
+        let x = if forward {
+            left + target.inner[2] - used - gap - thick
+        } else {
+            left + used + gap
+        };
+        let dx = x - b[0];
+        let dy = target.y + target.inner[1] - source_y;
+        line.translate(dx, dy);
+        if let LineSource::TextBox { para, at, .. } = &mut line.source {
+            *para = target.para;
+            *at = target.at;
+        }
+        pages[target.page].lines.push(line);
+        used += gap + thick;
+        previous = Some(b);
+    }
 }
 
 /// Find the visible frame for a body text box. The first full-size shape item is
@@ -129,7 +209,7 @@ pub(crate) fn flow_linked_text_boxes(doc: &bo_model::Document, pages: &mut [Page
             let Some(shape) = image.shape.as_deref() else {
                 break;
             };
-            let Some(inner) = horizontal_text_box(image, shape) else {
+            let Some((inner, turn)) = linked_text_box(image, shape) else {
                 break;
             };
             let Some((page, x, y)) = linked_frame(pages, image, para as u32, at as u32) else {
@@ -142,9 +222,12 @@ pub(crate) fn flow_linked_text_boxes(doc: &bo_model::Document, pages: &mut [Page
                 x,
                 y,
                 inner,
+                turn,
             });
         }
-        if frames.len() != chain.len() {
+        // Every frame of a chain takes the direction of the story (mixed directions are
+        // left in their single boxes).
+        if frames.len() != chain.len() || frames.iter().any(|f| f.turn != frames[0].turn) {
             continue;
         }
         let root = frames[0];
@@ -167,6 +250,10 @@ pub(crate) fn flow_linked_text_boxes(doc: &bo_model::Document, pages: &mut [Page
             page.lines.retain(|line| {
                 !matches!(line.source, LineSource::TextBox { para, at, .. } if para == root.para && at == root.at)
             });
+        }
+        if root.turn != 0 {
+            flow_vertical(&frames, lines, pages);
+            continue;
         }
         let source_x = root.x + root.inner[0];
         let source_y = root.y + root.inner[1];

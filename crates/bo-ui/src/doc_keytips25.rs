@@ -302,6 +302,9 @@ pub(super) fn fixed(scope: &str, id: &str) -> Option<&'static str> {
             ("picture.rotate", "AY"),
             ("picture.height", "H"),
             ("picture.width", "W"),
+            ("fp21.shapeStyles", "O"),
+            ("fp21.wordArt", "G"),
+            ("r19g.size", "ZZ"),
         ],
         "ribbon.tabs.pictureFormat" => &[
             ("picture.removeBackground", "E1"),
@@ -327,6 +330,7 @@ pub(super) fn fixed(scope: &str, id: &str) -> Option<&'static str> {
             ("picture.crop", "V"),
             ("picture.height", "H"),
             ("picture.width", "W"),
+            ("fp21.pictureStyles", "O"),
         ],
         "ribbon.tabs.tableDesign" => &[
             ("table.opt.headerRow", "A"),
@@ -373,6 +377,7 @@ pub(super) fn fixed(scope: &str, id: &str) -> Option<&'static str> {
             ("table.align.bottomRight", "BR"),
             ("table.textDirection", "G"),
             ("table.cellMargins", "N"),
+            ("table.data", "ZD2"),
         ],
         _ => &[],
     };

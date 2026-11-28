@@ -94,6 +94,61 @@ fn formatting_shortcuts_apply_to_selection_and_undo() {
 }
 
 #[test]
+fn ctrl_alt_symbols_replace_selection_and_undo() {
+    for (letter, symbol) in [('c', "©"), ('r', "®"), ('t', "™")] {
+        let mut w = window();
+        w.view.run_command(Command::InsertText {
+            text: "original".into(),
+        });
+        w.view.run_command(Command::SetSelection {
+            selection: Selection {
+                anchor: Pos::new(0, 0),
+                focus: Pos::new(0, 8),
+            },
+        });
+        key(
+            &mut w,
+            Key::Letter(letter),
+            Mods {
+                ctrl: true,
+                alt: true,
+                shift: false,
+            },
+        );
+        assert_eq!(para_text(&w, 0), symbol);
+        w.view.run_command(Command::Undo);
+        assert_eq!(para_text(&w, 0), "original");
+    }
+}
+
+#[test]
+fn ctrl_shift_h_toggles_hidden_and_undoes() {
+    let mut w = window();
+    w.view.run_command(Command::InsertText {
+        text: "alpha".into(),
+    });
+    w.view.run_command(Command::SetSelection {
+        selection: Selection {
+            anchor: Pos::new(0, 0),
+            focus: Pos::new(0, 5),
+        },
+    });
+    let mods = Mods {
+        ctrl: true,
+        shift: true,
+        alt: false,
+    };
+    key(&mut w, Key::Letter('h'), mods);
+    assert!(w.view.format().advanced.hidden);
+    key(&mut w, Key::Letter('h'), mods);
+    assert!(!w.view.format().advanced.hidden);
+    w.view.run_command(Command::Undo);
+    assert!(w.view.format().advanced.hidden);
+    w.view.run_command(Command::Undo);
+    assert!(!w.view.format().advanced.hidden);
+}
+
+#[test]
 fn autocorrect_runs_for_typed_characters_and_undo_reverts_the_correction() {
     let mut w = window();
     for c in "(c)".chars() {

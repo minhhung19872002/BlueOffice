@@ -221,12 +221,28 @@ impl DocWindow {
             Input::Move { x, y } if y >= top => {
                 return Some(b.hover(x, y));
             }
-            Input::Press { x, y, .. } if y >= top => b.press(x, y),
+            Input::Press { x, y, .. } if y >= top => {
+                let cleared = b.clear_key_focus();
+                match b.press(x, y) {
+                    BsOut::None if cleared => BsOut::Redraw,
+                    out => out,
+                }
+            }
             Input::Key(Key::Escape, _) => BsOut::Back,
             Input::Text(ref s) => {
+                if s == " " && !b.pages_focus {
+                    if let Some(out) = b.activate_key_focus() {
+                        return Some(self.r6_out(out));
+                    }
+                }
                 return Some(b.type_text(s));
             }
-            Input::Key(k, _) => return Some(b.key(k)),
+            Input::Key(k, mods) => {
+                if let Some(out) = b.keyboard(k, mods) {
+                    return Some(self.r6_out(out));
+                }
+                return Some(b.key(k));
+            }
             Input::Wheel(dy) => return Some(b.wheel(dy)),
             Input::Context { .. } | Input::Preedit(_) | Input::Drag { .. } => {
                 return Some(false);

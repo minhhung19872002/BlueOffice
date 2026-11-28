@@ -58,6 +58,8 @@ pub(crate) mod r22;
 pub(crate) mod r23;
 #[path = "doc_r24.rs"]
 pub(crate) mod r24;
+#[path = "doc_r25.rs"]
+mod r25;
 #[path = "doc_r3.rs"]
 mod r3;
 #[path = "doc_r4.rs"]
@@ -397,6 +399,7 @@ pub struct DocWindow {
     r22: Box<r22::R22>,
     r23: Box<r23::R23>,
     r24: Box<r24::R24>,
+    r25: Box<r25::R25>,
 }
 
 /// Font sizes offered by the size box (points).
@@ -617,6 +620,7 @@ impl DocWindow {
             r22: Box::default(),
             r23: Box::default(),
             r24: Box::default(),
+            r25: Box::default(),
         }
     }
 
@@ -2638,7 +2642,7 @@ impl DocWindow {
             return NcHit::Client;
         }
         // Round 24: the Ribbon Display Options button left of Minimize.
-        if self.r24_in_title_button(x, y) {
+        if self.r24_in_title_button(x, y) || self.r24_in_reveal(x, y) {
             return NcHit::Client;
         }
         self.title.hit(x, y)
@@ -2893,7 +2897,7 @@ impl DocWindow {
         } else {
             // Round 21: the Protected View bar below the ribbon. Round 24: a peeking
             // ribbon floats over the document (the document does not move).
-            self.ribbon.bottom() - self.r24_peek_h() + self.r21_bar_h()
+            self.r24_dock_bottom() + self.r21_bar_h()
         }
     }
 
@@ -2934,8 +2938,9 @@ impl DocWindow {
 
     fn layout_ruler(&mut self) {
         if let Some(page) = self.view.ruler_page() {
+            let top = self.chrome_bottom();
             self.ruler.layout(
-                self.ribbon.bottom(),
+                top,
                 self.size.0,
                 self.scale,
                 page,
@@ -3073,6 +3078,11 @@ impl DocWindow {
     }
 
     fn route(&mut self, input: Input, text: &dyn TextMeasure) -> bool {
+        if self.r25_active() {
+            if let Some(redraw) = self.r25_input(&input, text) {
+                return redraw;
+            }
+        }
         if let Some(r) = self.r8_dialog_input(&input) {
             return r;
         }
@@ -3267,6 +3277,9 @@ impl DocWindow {
                 return redraw;
             }
         }
+        if let Some(redraw) = self.r25_input(&input, text) {
+            return redraw;
+        }
         if let Input::Move { x, y } | Input::Drag { x, y } = input {
             self.pointer = (x, y);
         }
@@ -3383,29 +3396,165 @@ impl DocWindow {
             self.tooltip = None;
         }
         // Round 21: the quick access buttons may sit in a strip below the ribbon.
-        let in_title = |w: &Self, y: f32| y < w.title.height() || w.title.in_quick_strip(y);
-        let in_ribbon = |w: &Self, y: f32| {
-            w.read_mode.is_none() && !w.r4.focus && y >= w.ribbon.top() && y < w.ribbon.bottom()
+        let in_title = |w: &Self, y: f32| {
+            y < w.title.height()
+                || ((!w.r24.auto_hide || w.r24.auto_shown) && w.title.in_quick_strip(y))
         };
+        let in_ribbon = |w: &Self, y: f32| {
+            w.read_mode.is_none()
+                && !w.r4.focus
+                && (!w.r24.auto_hide || w.r24.auto_shown)
+                && y >= w.ribbon.top()
+                && y < w.ribbon.bottom()
+        };
+        match input {
+            Input::Key(
+                Key::Letter('f'),
+                Mods {
+                    ctrl: false,
+                    shift: false,
+                    alt: true,
+                },
+            ) => {
+                return self.open_file_screen("home");
+            }
+            Input::Key(
+                Key::Letter('n'),
+                Mods {
+                    ctrl: true,
+                    shift: false,
+                    alt: false,
+                },
+            ) => {
+                self.requests.push(Request::New);
+                return true;
+            }
+            Input::Key(
+                Key::Letter('w') | Key::F(4),
+                Mods {
+                    ctrl: true,
+                    shift: false,
+                    alt: false,
+                },
+            ) => {
+                self.requests.push(Request::Close);
+                return true;
+            }
+            Input::Key(
+                Key::Letter('o'),
+                Mods {
+                    ctrl: true,
+                    shift: false,
+                    alt: false,
+                },
+            ) => {
+                return self.open_file_screen("open");
+            }
+            Input::Key(
+                Key::Letter('p'),
+                Mods {
+                    ctrl: true,
+                    shift: false,
+                    alt: false,
+                },
+            )
+            | Input::Key(
+                Key::F(12),
+                Mods {
+                    ctrl: true,
+                    shift: true,
+                    alt: false,
+                },
+            ) => {
+                return self.open_file_screen("print");
+            }
+            Input::Key(
+                Key::F(5),
+                Mods {
+                    ctrl: false,
+                    shift: false,
+                    alt: false,
+                },
+            ) => {
+                return self.action("edit.goTo");
+            }
+            Input::Key(
+                Key::F(12),
+                Mods {
+                    ctrl: false,
+                    shift: false,
+                    alt: false,
+                },
+            ) => {
+                self.requests.push(Request::SaveAs);
+                return true;
+            }
+            Input::Key(
+                Key::F(12),
+                Mods {
+                    ctrl: false,
+                    shift: true,
+                    alt: false,
+                },
+            ) => {
+                self.requests.push(Request::Save);
+                return true;
+            }
+            Input::Key(
+                Key::F(12),
+                Mods {
+                    ctrl: true,
+                    shift: false,
+                    alt: false,
+                },
+            ) => {
+                self.requests.push(Request::Open);
+                return true;
+            }
+            _ => {}
+        }
+        if let Input::Key(
+            Key::Letter(c @ ('v' | 'm' | 'f' | 'd')),
+            Mods {
+                ctrl: true,
+                alt: true,
+                shift: false,
+            },
+        ) = input
+        {
+            let id = match c {
+                'v' => "paste.special",
+                'm' => "review.newComment",
+                'f' => "insert.footnote",
+                _ => "insert.endnote",
+            };
+            return self.action(id);
+        }
         if let Input::Key(
             Key::Letter(c @ ('s' | 'c' | 'x' | 'v' | 'f' | 'h' | 'k' | 'g')),
             Mods {
-                ctrl: true, shift, ..
+                ctrl: true,
+                alt: false,
+                shift,
             },
         ) = input
         {
             let id = match (c, shift) {
-                // Ctrl+Shift+K is small capitals (round 8), not a hyperlink.
-                ('k', true) => return self.r8_doc_input(input),
-                ('s', _) => "file.save",
-                ('c', true) => "format.painter",
-                ('c', _) => "edit.copy",
-                ('x', _) => "edit.cut",
-                ('v', _) => "edit.paste",
-                ('f', _) => "edit.find",
-                ('h', _) => "edit.replace",
-                ('g', _) => "edit.goTo",
-                _ => "insert.link",
+                ('s', false) => "file.save",
+                ('c', true) => {
+                    self.painter = false;
+                    self.painter_lock = false;
+                    return self.view.run_command(Command::PickFormat);
+                }
+                ('v', true) => return self.view.run_command(Command::ApplyFormat),
+                ('c', false) => "edit.copy",
+                ('x', false) => "edit.cut",
+                ('v', false) => "edit.paste",
+                ('f', false) => "edit.find",
+                ('h', false) => "edit.replace",
+                ('g', false) => "edit.goTo",
+                ('k', false) => "insert.link",
+                _ => return self.r8_doc_input(input),
             };
             return self.action(id);
         }
@@ -3454,6 +3603,7 @@ impl DocWindow {
             // Round 23: the ribbon's own menu (Quick Access Toolbar, Customize the Ribbon).
             if self.read_mode.is_none()
                 && !self.r4.focus
+                && (!self.r24.auto_hide || self.r24.auto_shown)
                 && y >= self.ribbon.top()
                 && y < self.ribbon.bottom()
             {
@@ -3468,7 +3618,7 @@ impl DocWindow {
         // Ruler: drag indent markers.
         if self.show_ruler {
             match input {
-                Input::Press { x, y, .. } if self.ruler.contains_y(y) => {
+                Input::Press { x, y, .. } if self.ruler.contains_y(y) && !in_ribbon(self, y) => {
                     self.ruler_drag = self.ruler.press(x, y);
                     return self.ruler_drag;
                 }
@@ -3524,6 +3674,7 @@ impl DocWindow {
                     && x < self.doc_right()
                     && y >= self.view_top()
                     && y < status_top
+                    && !in_ribbon(self, y)
                     && self.menu.is_none()
                     && self.backstage.is_none() =>
             {
@@ -3602,7 +3753,12 @@ impl DocWindow {
                 self.r10.pointer = (x, y);
                 let a = self.title.hover(x, y);
                 let b = self.r15_hover(x, y);
-                self.ribbon.hover(x, y) || a || b
+                let ribbon = if !self.r24.auto_hide || self.r24.auto_shown {
+                    self.ribbon.hover(x, y)
+                } else {
+                    self.ribbon.hover(-1.0e6, -1.0e6)
+                };
+                ribbon || a || b
             }
             Input::Press { x, y, .. } if in_title(self, y) => {
                 self.doc_press = false;
@@ -3668,6 +3824,9 @@ impl DocWindow {
                 let (fired, changed) = self.ribbon.release(x, y);
                 let ran = match fired {
                     Some(RibbonHit::File) => {
+                        if self.r24.auto_hide {
+                            self.r24.auto_shown = false;
+                        }
                         self.r6_open_backstage(crate::doc_backstage6::BsPage::Info)
                     }
                     Some(RibbonHit::Command(id)) => self.action(id),
@@ -3906,114 +4065,30 @@ impl DocWindow {
                 self.view.format(),
             );
             if self.read_mode.is_none() && !self.r4.focus {
-                self.ribbon.paint(
-                    p,
-                    &self.theme,
-                    &self.icons,
-                    &self.strings,
-                    self.view.format(),
-                    &self.styles,
-                    &on,
-                );
-                // Round 21: the Quick Access Toolbar below the ribbon.
-                self.title.paint_quick_below(
-                    p,
-                    &self.theme,
-                    &self.icons,
-                    self.view.modified(),
-                    self.view.format(),
-                );
+                if !self.r24.auto_hide {
+                    self.ribbon.paint(
+                        p,
+                        &self.theme,
+                        &self.icons,
+                        &self.strings,
+                        self.view.format(),
+                        &self.styles,
+                        &on,
+                    );
+                    // Round 21: the Quick Access Toolbar below the ribbon.
+                    self.title.paint_quick_below(
+                        p,
+                        &self.theme,
+                        &self.icons,
+                        self.view.modified(),
+                        self.view.format(),
+                    );
+                }
                 // Round 21: the Protected View bar.
                 self.r21_paint_bar(p);
             }
-            if let Some((first, odd_even, _)) = self.story_options() {
-                crate::doc_table::paint_checks(
-                    p,
-                    &self.ribbon,
-                    &[
-                        (crate::doc_table::HF_CHECKS[0], first),
-                        (crate::doc_table::HF_CHECKS[1], odd_even),
-                    ],
-                    &self.theme,
-                    &self.strings,
-                    self.scale,
-                );
-            }
-            {
-                let caret = self.cell_spin_w;
-                crate::doc_table::paint_para_spins(
-                    p,
-                    &self.ribbon,
-                    self.view.format(),
-                    self.units,
-                    self.cell_spin.as_ref(),
-                    (&self.theme, &self.icons, &self.strings),
-                    &|_| caret,
-                    self.scale,
-                );
-            }
-            // View › Show: check boxes as the reference (round 4).
-            crate::doc_table::paint_checks(
-                p,
-                &self.ribbon,
-                &[
-                    ("view.ruler", self.show_ruler),
-                    ("view.gridlines", self.r4.gridlines),
-                    ("view.navigationPane", self.nav.is_some()),
-                ],
-                &self.theme,
-                &self.strings,
-                self.scale,
-            );
-            if self.context.table {
-                let caret = self.cell_spin_w;
-                crate::doc_table::paint_spins(
-                    p,
-                    &self.ribbon,
-                    self.view.format(),
-                    (self.units, self.row_measured),
-                    self.cell_spin.as_ref(),
-                    &self.theme,
-                    &|_| caret,
-                    self.scale,
-                );
-                crate::doc_table::paint(
-                    p,
-                    &self.ribbon,
-                    &self.table_look,
-                    &self.theme,
-                    &self.strings,
-                    self.scale,
-                );
-            }
-            self.r7_paint_ribbon(p);
-            // Design › Document Formatting: the style set gallery in the theme's faces.
-            if crate::doc_design::more_rect(&self.ribbon, self.scale).is_some() {
-                let (major, minor) = self
-                    .view
-                    .engine()
-                    .document()
-                    .map(|d| {
-                        (
-                            d.theme_fonts.major_latin.clone(),
-                            d.theme_fonts.minor_latin.clone(),
-                        )
-                    })
-                    .unwrap_or_default();
-                let look = crate::doc_design::PreviewLook::new(
-                    self.design_theme.as_deref(),
-                    &major,
-                    &minor,
-                );
-                crate::doc_design::paint(
-                    p,
-                    &self.ribbon,
-                    self.design_style_set.as_deref(),
-                    &look,
-                    &self.theme,
-                    &self.strings,
-                    self.scale,
-                );
+            if !self.r24.auto_hide {
+                self.paint_ribbon_details(p);
             }
         });
         if self.show_ruler {
@@ -4128,6 +4203,7 @@ impl DocWindow {
         self.r22_paint(p);
         self.r23_paint(p);
         self.r24_paint(p);
+        self.r25_paint(p);
         if let Some(menu) = &self.menu {
             menu.paint(p, &self.r10_menu_theme(), &self.icons);
             self.r10_paint_menu(p);
@@ -4166,6 +4242,96 @@ impl DocWindow {
         self.r13_paint(p);
         self.r6_paint(p);
         self.r8_paint(p);
+    }
+
+    /// Paint the document-specific controls over the ribbon.
+    pub(super) fn paint_ribbon_details(&self, p: &mut dyn Painter) {
+        if let Some((first, odd_even, _)) = self.story_options() {
+            crate::doc_table::paint_checks(
+                p,
+                &self.ribbon,
+                &[
+                    (crate::doc_table::HF_CHECKS[0], first),
+                    (crate::doc_table::HF_CHECKS[1], odd_even),
+                ],
+                &self.theme,
+                &self.strings,
+                self.scale,
+            );
+        }
+        {
+            let caret = self.cell_spin_w;
+            crate::doc_table::paint_para_spins(
+                p,
+                &self.ribbon,
+                self.view.format(),
+                self.units,
+                self.cell_spin.as_ref(),
+                (&self.theme, &self.icons, &self.strings),
+                &|_| caret,
+                self.scale,
+            );
+        }
+        // View › Show: check boxes as the reference (round 4).
+        crate::doc_table::paint_checks(
+            p,
+            &self.ribbon,
+            &[
+                ("view.ruler", self.show_ruler),
+                ("view.gridlines", self.r4.gridlines),
+                ("view.navigationPane", self.nav.is_some()),
+            ],
+            &self.theme,
+            &self.strings,
+            self.scale,
+        );
+        if self.context.table {
+            let caret = self.cell_spin_w;
+            crate::doc_table::paint_spins(
+                p,
+                &self.ribbon,
+                self.view.format(),
+                (self.units, self.row_measured),
+                self.cell_spin.as_ref(),
+                &self.theme,
+                &|_| caret,
+                self.scale,
+            );
+            crate::doc_table::paint(
+                p,
+                &self.ribbon,
+                &self.table_look,
+                &self.theme,
+                &self.strings,
+                self.scale,
+            );
+        }
+        self.r7_paint_ribbon(p);
+        // Design › Document Formatting: the style set gallery in the theme's faces.
+        if crate::doc_design::more_rect(&self.ribbon, self.scale).is_some() {
+            let (major, minor) = self
+                .view
+                .engine()
+                .document()
+                .map(|d| {
+                    (
+                        d.theme_fonts.major_latin.clone(),
+                        d.theme_fonts.minor_latin.clone(),
+                    )
+                })
+                .unwrap_or_default();
+            let look =
+                crate::doc_design::PreviewLook::new(self.design_theme.as_deref(), &major, &minor);
+            crate::doc_design::paint(
+                p,
+                &self.ribbon,
+                self.design_style_set.as_deref(),
+                &look,
+                &self.theme,
+                &self.strings,
+                self.scale,
+            );
+        }
     }
 
     /// Paint `paint` through cached layer `id` over `rect` (window pixels): the backend

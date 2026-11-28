@@ -1248,6 +1248,10 @@ impl DocView {
     }
 
     fn key(&mut self, key: Key, m: Mods) -> bool {
+        // Alt-modified letters belong to higher-level shortcuts, not Ctrl-only editing.
+        if m.alt && matches!(key, Key::Letter(_)) {
+            return false;
+        }
         let motion = |plain, ctrl| if m.ctrl { ctrl } else { plain };
         let cmd = match key {
             Key::Left => Command::Move {

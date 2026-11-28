@@ -56,6 +56,33 @@ fn file_tab_opens_the_file_screen_and_escape_leaves() {
 }
 
 #[test]
+fn file_screen_keyboard_tab_and_space_navigate_without_editing_document() {
+    let mut w = window();
+    assert!(run(&mut w, "file:home"));
+    for _ in 0..3 {
+        assert!(w.handle(Input::Key(crate::Key::Tab, crate::Mods::default()), &Fixed));
+    }
+    assert!(w.handle(Input::Text(" ".into()), &Fixed));
+    assert_eq!(w.r6.bs.as_ref().map(|b| b.page), Some(BsPage::New));
+    assert!(w.take_requests().is_empty(), "no request sent");
+    // A click on empty space removes the focus outline and requests a repaint.
+    assert!(w.handle(
+        Input::Press {
+            x: 1490.0,
+            y: 120.0,
+            count: 1,
+            shift: false
+        },
+        &Fixed
+    ));
+    w.handle(
+        Input::Key(crate::Key::Escape, crate::Mods::default()),
+        &Fixed,
+    );
+    assert!(w.r6.bs.is_none());
+}
+
+#[test]
 fn options_store_preferences_and_apply_them() {
     let mut w = window();
     w.set_prefs("userName=An Nguyen\nquick=file.save,file.print\nshowMarks=1");

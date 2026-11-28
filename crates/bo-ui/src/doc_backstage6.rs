@@ -245,6 +245,8 @@ pub(crate) struct DocBackstage {
     size: (f32, f32),
     scale: f32,
     hover: Option<Hit>,
+    /// The control reached by keyboard; independent of mouse hover.
+    key_focus: Option<Hit>,
     pub(crate) facts: DocFacts,
     pub(crate) recent: Vec<Recent>,
     pub(crate) print: PrintSettings,
@@ -296,6 +298,7 @@ impl DocBackstage {
             size: (0.0, 0.0),
             scale: 1.0,
             hover: None,
+            key_focus: None,
             facts,
             recent: Vec::new(),
             print: PrintSettings::default(),
@@ -775,6 +778,73 @@ impl DocBackstage {
         std::mem::replace(&mut self.hover, h) != h
     }
 
+    /// Mouse input takes focus away from the keyboard navigation outline.
+    pub(crate) fn clear_key_focus(&mut self) -> bool {
+        self.key_focus.take().is_some()
+    }
+
+    /// Cycle visible, actionable controls and activate the focused one.
+    pub(crate) fn keyboard(&mut self, key: crate::Key, mods: crate::Mods) -> Option<BsOut> {
+        if mods.ctrl || mods.alt {
+            return None;
+        }
+        if key == crate::Key::Tab {
+            let controls: Vec<Hit> = self
+                .hits
+                .iter()
+                .filter_map(|(hit, r)| {
+                    let [x, y, w, h] = *r;
+                    let visible =
+                        x >= 0.0 && y >= self.top && x + w <= self.size.0 && y + h <= self.size.1;
+                    let enabled = !matches!(hit, Hit::Nav(Nav::History));
+                    (visible && enabled && self.hit(x + w / 2.0, y + h / 2.0) == Some(*hit))
+                        .then_some(*hit)
+                })
+                .collect();
+            if controls.is_empty() {
+                return Some(BsOut::None);
+            }
+            let i = self
+                .key_focus
+                .and_then(|f| controls.iter().position(|h| *h == f));
+            let next = match (i, mods.shift) {
+                (Some(i), false) => (i + 1) % controls.len(),
+                (Some(i), true) => (i + controls.len() - 1) % controls.len(),
+                (None, false) => 0,
+                (None, true) => controls.len() - 1,
+            };
+            self.key_focus = Some(controls[next]);
+            self.pages_focus = self.key_focus == Some(Hit::PagesBox);
+            return Some(BsOut::Redraw);
+        }
+        if self.key_focus == Some(Hit::ZoomSlider) && !mods.shift {
+            let current = Self::zoom_frac(self.zoom);
+            let next = match key {
+                crate::Key::Left | crate::Key::Down => Some(current - 0.1),
+                crate::Key::Right | crate::Key::Up => Some(current + 0.1),
+                crate::Key::Home => Some(0.0),
+                crate::Key::End => Some(1.0),
+                _ => None,
+            };
+            if let Some(next) = next {
+                self.zoom = Self::zoom_of_frac(next.clamp(0.0, 1.0));
+                return Some(BsOut::Redraw);
+            }
+        }
+        if key == crate::Key::Enter && !mods.shift {
+            return self.activate_key_focus();
+        }
+        None
+    }
+
+    pub(crate) fn activate_key_focus(&mut self) -> Option<BsOut> {
+        if self.key_focus == Some(Hit::ZoomSlider) {
+            return Some(BsOut::None);
+        }
+        let [x, y, w, h] = self.rect_of(self.key_focus?)?;
+        Some(self.press(x + w / 2.0, y + h / 2.0))
+    }
+
     /// Click.
     pub(crate) fn press(&mut self, x: f32, y: f32) -> BsOut {
         let Some(h) = self.hit(x, y) else {
@@ -1003,6 +1073,21 @@ impl DocBackstage {
             BsPage::Export => self.paint_export(p, t, s),
             BsPage::Share => self.paint_share(p, t, s),
             BsPage::Account => account20::paint(self, p, t, s),
+        }
+        if let Some([x, y, w, h]) = self.key_focus.and_then(|hit| self.rect_of(hit)) {
+            let inset = self.px(2.0);
+            let color = if x < self.px(NAV_W) { t.accent_on } else { INK };
+            p.path(
+                &[
+                    PathSeg::M(x + inset, y + inset),
+                    PathSeg::L(x + w - inset, y + inset),
+                    PathSeg::L(x + w - inset, y + h - inset),
+                    PathSeg::L(x + inset, y + h - inset),
+                    PathSeg::Z,
+                ],
+                None,
+                Some((color, self.scale.max(1.0))),
+            );
         }
     }
 
@@ -3362,6 +3447,81 @@ mod tests {
         assert_eq!(b.press(x, y), BsOut::Options);
         let (x, y) = centre(&b, Hit::Back);
         assert_eq!(b.press(x, y), BsOut::Back);
+    }
+
+    #[test]
+    fn keyboard_focus_cycles_visible_controls_and_activates_them() {
+        let mut b = DocBackstage::new(BsPage::Home, facts());
+        b.layout(40.0, (1500.0, 1100.0), 1.0);
+        let plain = crate::Mods::default();
+        assert_eq!(b.keyboard(crate::Key::Tab, plain), Some(BsOut::Redraw));
+        assert_eq!(b.key_focus, Some(Hit::Back));
+        b.keyboard(crate::Key::Tab, plain);
+        assert_eq!(b.key_focus, Some(Hit::Nav(Nav::Page(BsPage::Home))));
+        b.keyboard(crate::Key::Tab, plain);
+        assert_eq!(b.key_focus, Some(Hit::Nav(Nav::Page(BsPage::New))));
+        assert_eq!(b.keyboard(crate::Key::Enter, plain), Some(BsOut::Redraw));
+        assert_eq!(b.page, BsPage::New);
+        b.keyboard(
+            crate::Key::Tab,
+            crate::Mods {
+                shift: true,
+                ..plain
+            },
+        );
+        assert_eq!(b.key_focus, Some(Hit::Nav(Nav::Page(BsPage::Home))));
+
+        // Disabled History is never reachable, and the current page's content is.
+        let mut visited = Vec::new();
+        for _ in 0..40 {
+            b.keyboard(crate::Key::Tab, plain);
+            visited.push(b.key_focus);
+        }
+        assert!(!visited.contains(&Some(Hit::Nav(Nav::History))));
+        assert!(visited.contains(&Some(Hit::Template(None))));
+        b.key_focus = Some(Hit::Template(None));
+        assert_eq!(b.keyboard(crate::Key::Enter, plain), Some(BsOut::New(None)));
+    }
+
+    #[test]
+    fn keyboard_can_focus_pages_box_and_leave_it() {
+        let mut b = DocBackstage::new(BsPage::Print, facts());
+        b.layout(40.0, (1500.0, 1100.0), 1.0);
+        for _ in 0..50 {
+            b.keyboard(crate::Key::Tab, crate::Mods::default());
+            if b.key_focus == Some(Hit::PagesBox) {
+                break;
+            }
+        }
+        assert!(b.pages_focus);
+        assert!(b.type_text("1, 3"));
+        assert_eq!(b.pages_to_print(), vec![0, 2]);
+        b.keyboard(crate::Key::Tab, crate::Mods::default());
+        assert!(!b.pages_focus);
+    }
+
+    #[test]
+    fn keyboard_adjusts_preview_zoom_without_turning_pages() {
+        let mut b = DocBackstage::new(BsPage::Print, facts());
+        b.layout(40.0, (1500.0, 1100.0), 1.0);
+        let plain = crate::Mods::default();
+        for _ in 0..50 {
+            b.keyboard(crate::Key::Tab, plain);
+            if b.key_focus == Some(Hit::ZoomSlider) {
+                break;
+            }
+        }
+        assert_eq!(b.key_focus, Some(Hit::ZoomSlider));
+        assert_eq!(b.keyboard(crate::Key::Right, plain), Some(BsOut::Redraw));
+        assert!(b.zoom > 1.0);
+        assert_eq!(b.preview, 0);
+        let zoom = b.zoom;
+        assert_eq!(b.keyboard(crate::Key::Enter, plain), Some(BsOut::None));
+        assert_eq!(b.zoom, zoom);
+        b.keyboard(crate::Key::Home, plain);
+        assert!((b.zoom - 0.1).abs() < 0.0001);
+        b.keyboard(crate::Key::End, plain);
+        assert!((b.zoom - 5.0).abs() < 0.0001);
     }
 
     #[test]

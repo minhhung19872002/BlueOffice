@@ -122,6 +122,14 @@ pub enum RibbonHit {
     TabScrollRight,
 }
 
+/// A visible, actionable ribbon target for keyboard access.
+pub(crate) struct KeyTipTarget {
+    pub(crate) hit: RibbonHit,
+    pub(crate) id: String,
+    pub(crate) label: String,
+    pub(crate) rect: [f32; 4],
+}
+
 #[derive(Clone, Copy, PartialEq)]
 struct Rect {
     x: f32,
@@ -1851,6 +1859,126 @@ impl Ribbon {
             }
             _ => None,
         })
+    }
+
+    /// Visible enabled tabs or commands, using the same geometry and enablement as painting.
+    pub(crate) fn keytip_targets(
+        &self,
+        tabs: bool,
+        strings: &Strings,
+        format: &FormatState,
+        styles: &[StyleEntry],
+    ) -> Vec<KeyTipTarget> {
+        let mut result: Vec<KeyTipTarget> = Vec::new();
+        for placed in &self.placed {
+            let (hit, rect, id, label, enabled) = match placed {
+                Placed::File(r) if tabs => (
+                    RibbonHit::File,
+                    *r,
+                    "file".into(),
+                    strings.get("ribbon.tabs.file").into(),
+                    true,
+                ),
+                Placed::Tab(i, r) if tabs => {
+                    let key = self.tabs.get(*i).map_or("", |tab| tab.label);
+                    (
+                        RibbonHit::Tab(*i),
+                        *r,
+                        key.into(),
+                        strings.get(key).into(),
+                        true,
+                    )
+                }
+                Placed::Item(
+                    item @ (Item::Button(id) | Item::Large(id) | Item::Labeled(id)),
+                    r,
+                ) if !tabs => {
+                    let key = format!("commands.{id}");
+                    let label = strings.get(&key);
+                    let label = if label == key {
+                        id.rsplit('.').next().unwrap_or(id)
+                    } else {
+                        label
+                    };
+                    let enabled = (matches!(item, Item::Large(_)) && !self.large_dim
+                        || (self.enabled)(id, format))
+                        && !self.extra_dim.contains(id);
+                    (
+                        RibbonHit::Command(id),
+                        *r,
+                        (*id).into(),
+                        label.into(),
+                        enabled,
+                    )
+                }
+                Placed::Item(Item::FontBox, r) if !tabs => (
+                    RibbonHit::FontBox,
+                    *r,
+                    "fontBox".into(),
+                    "Font".into(),
+                    true,
+                ),
+                Placed::Item(Item::SizeBox, r) if !tabs => (
+                    RibbonHit::SizeBox,
+                    *r,
+                    "sizeBox".into(),
+                    "Size".into(),
+                    true,
+                ),
+                Placed::Tile(i, r) if !tabs => (
+                    RibbonHit::Style(*i),
+                    *r,
+                    format!("style:{i}"),
+                    styles
+                        .get(*i)
+                        .map_or_else(|| "Style".into(), |s| s.name.clone()),
+                    true,
+                ),
+                Placed::More(r) if !tabs => (
+                    RibbonHit::StylesMore,
+                    *r,
+                    "stylesMore".into(),
+                    "More styles".into(),
+                    true,
+                ),
+                Placed::Scroll(right, r) if !tabs => (
+                    if *right {
+                        RibbonHit::ScrollRight
+                    } else {
+                        RibbonHit::ScrollLeft
+                    },
+                    *r,
+                    format!("scroll:{right}"),
+                    "Scroll".into(),
+                    true,
+                ),
+                Placed::TabScroll(right, r) if tabs => (
+                    if *right {
+                        RibbonHit::TabScrollRight
+                    } else {
+                        RibbonHit::TabScrollLeft
+                    },
+                    *r,
+                    format!("tabScroll:{right}"),
+                    "Scroll".into(),
+                    true,
+                ),
+                _ => continue,
+            };
+            let center = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
+            if enabled
+                && self.hit(center.0, center.1) == Some(hit)
+                && !result.iter().any(|t| t.hit == hit)
+            {
+                result.push(KeyTipTarget {
+                    hit,
+                    id,
+                    label,
+                    rect: [rect.x, rect.y, rect.w, rect.h],
+                });
+            }
+        }
+        result
     }
 
     /// Rectangle (x, y, w, h) of a control.

@@ -123,7 +123,10 @@ fn collapse_the_ribbon_and_peek() {
         .iter()
         .map(|i| i.label.clone())
         .collect();
-    assert_eq!(rows, ["Show Tabs", "Show Tabs and Commands"]);
+    assert_eq!(
+        rows,
+        ["Auto-hide Ribbon", "Show Tabs", "Show Tabs and Commands"]
+    );
     assert!(w.action("r24.ribbon:tabs"));
     assert!(w.ribbon.collapsed());
     // The ribbon's right-click menu has Collapse the Ribbon.
@@ -134,6 +137,124 @@ fn collapse_the_ribbon_and_peek() {
     let r = w.r24_display_rect().expect("collapse button");
     click(&mut w, (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0));
     assert!(w.ribbon.collapsed());
+}
+
+#[test]
+fn auto_hide_reveals_ribbon_over_document_and_can_be_pinned() {
+    let mut w = window(Ctx::Text);
+    assert!(super::super::r23::inv_tests::painted(&mut w).contains("Clipboard"));
+    let full_top = w.view_top();
+    assert!(w.action("r24.ribbon:auto"));
+    w.handle(Input::Tick, &Fixed);
+    assert!(w.r24.auto_hide);
+    assert!(!w.r24.auto_shown);
+    assert!(!super::super::r23::inv_tests::painted(&mut w).contains("Clipboard"));
+    let hidden_top = w.view_top();
+    assert!(hidden_top < full_top - 100.0, "{hidden_top} vs {full_top}");
+    assert!(w.ruler.contains_y(w.chrome_bottom() + 1.0));
+    assert!(!w.ruler.contains_y(w.ribbon.bottom() + 1.0));
+    let r = w.r24_reveal_rect().expect("reveal control");
+    assert_eq!(
+        w.nc_hit(r[0] + 2.0, r[1] + 2.0),
+        crate::titlebar::NcHit::Client
+    );
+    click(&mut w, (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0));
+    assert!(w.r24.auto_shown);
+    assert!(super::super::r23::inv_tests::painted(&mut w).contains("Clipboard"));
+    assert!((w.view_top() - hidden_top).abs() < 0.5);
+    let bold = w
+        .ribbon
+        .rect_of(RibbonHit::Command("format.bold"))
+        .expect("bold");
+    click(&mut w, (bold[0] + 4.0, bold[1] + bold[3] / 2.0));
+    w.handle(Input::Tick, &Fixed);
+    assert!(w.view.format().bold);
+    assert!(w.r24.auto_hide && !w.r24.auto_shown);
+    assert!((w.view_top() - hidden_top).abs() < 0.5);
+
+    click(&mut w, (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0));
+    let pin = w.r24_display_rect().expect("pin");
+    click(&mut w, (pin[0] + pin[2] / 2.0, pin[1] + pin[3] / 2.0));
+    w.handle(Input::Tick, &Fixed);
+    assert!(!w.r24.auto_hide && !w.ribbon.collapsed());
+    assert!((w.view_top() - full_top).abs() < 0.5);
+}
+
+#[test]
+fn auto_hide_keeps_protected_view_bar_and_enable_editing_accessible() {
+    let mut w = window(Ctx::Text);
+    assert!(w.action("r24.ribbon:auto"));
+    w.set_download_zone(3);
+    w.handle(Input::Tick, &Fixed);
+    assert!(w.protected_view());
+    assert!((w.chrome_bottom() - (w.title.height() + w.r21_bar_h())).abs() < 0.5);
+    let reveal = w.r24_reveal_rect().expect("reveal");
+    click(
+        &mut w,
+        (reveal[0] + reveal[2] / 2.0, reveal[1] + reveal[3] / 2.0),
+    );
+    let file = w.ribbon.rect_of(RibbonHit::File).expect("file");
+    click(&mut w, (file[0] + file[2] / 2.0, file[1] + file[3] / 2.0));
+    assert!(w.r6.bs.is_some());
+    w.handle(Input::Key(Key::Escape, Mods::default()), &Fixed);
+    assert!(w.protected_view());
+    let x = w.size.0 - 100.0 * w.scale;
+    let y = w.title.height() + w.r21_bar_h() / 2.0;
+    click(&mut w, (x, y));
+    assert!(!w.protected_view());
+}
+
+#[test]
+fn auto_hide_quick_access_below_is_only_active_when_revealed() {
+    let mut w = window(Ctx::Text);
+    w.ribbon.set_qat_below(true);
+    w.relayout(&Fixed);
+    assert!(w.action("r24.ribbon:auto"));
+    w.handle(Input::Tick, &Fixed);
+    let save = w.title.quick_rect("file.save").expect("save");
+    let at = (save[0] + save[2] / 2.0, save[1] + save[3] / 2.0);
+    let _ = w.take_requests();
+    click(&mut w, at);
+    assert!(!w.take_requests().contains(&Request::Save));
+    let reveal = w.r24_reveal_rect().expect("reveal");
+    click(
+        &mut w,
+        (reveal[0] + reveal[2] / 2.0, reveal[1] + reveal[3] / 2.0),
+    );
+    click(&mut w, at);
+    assert!(w.take_requests().contains(&Request::Save));
+    w.handle(Input::Tick, &Fixed);
+    assert!(!w.r24.auto_shown);
+}
+
+#[test]
+fn auto_hidden_overlay_closes_on_document_click_or_file_screen() {
+    let mut w = window(Ctx::Text);
+    assert!(w.action("r24.ribbon:auto"));
+    w.handle(Input::Tick, &Fixed);
+    let r = w.r24_reveal_rect().expect("reveal");
+    let reveal = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+    click(&mut w, reveal);
+    assert!(w.r24.auto_shown);
+    let below = (300.0, w.ribbon.bottom() + 20.0);
+    click(&mut w, below);
+    assert!(!w.r24.auto_shown);
+
+    click(&mut w, reveal);
+    assert!(w.r24.auto_shown, "reveal after document click");
+    let file = w.ribbon.rect_of(RibbonHit::File).expect("file tab");
+    assert_eq!(
+        w.ribbon
+            .hit(file[0] + file[2] / 2.0, file[1] + file[3] / 2.0),
+        Some(RibbonHit::File),
+        "file={file:?}"
+    );
+    click(&mut w, (file[0] + file[2] / 2.0, file[1] + file[3] / 2.0));
+    assert!(!w.r24.auto_shown);
+    assert!(w.r6.bs.is_some());
+    w.handle(Input::Key(Key::Escape, Mods::default()), &Fixed);
+    assert!(w.r6.bs.is_none());
+    assert!(w.r24.auto_hide && !w.r24.auto_shown);
 }
 
 // Text Highlight Color with no selection turns the highlighter pen on: a drag highlights

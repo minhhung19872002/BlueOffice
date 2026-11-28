@@ -17304,6 +17304,7 @@
     "date": "Date",
     "dateOrder": "mdy",
     "showTabsOnly": "Show Tabs",
+    "autoHideRibbon": "Auto-hide Ribbon",
     "alwaysShowRibbon": "Show Tabs and Commands",
     "searchFor": "Search \"{{text}}\"",
     "readAloud": "Read Aloud",

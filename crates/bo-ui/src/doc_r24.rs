@@ -25,6 +25,10 @@ pub(crate) const WINDOW: [&str; 3] = ["r24.dropCapOptions", "r24.hyphManual", "r
 /// Round-24 state of the window.
 #[derive(Default)]
 pub(super) struct R24 {
+    /// Auto-hide keeps the ribbon out of the document's layout.
+    pub(super) auto_hide: bool,
+    /// Temporarily show the auto-hidden ribbon over the document.
+    pub(super) auto_shown: bool,
     /// The highlighter pen is on (Text Highlight Color with no selection).
     pub(super) pen: bool,
     /// A press in the document while the pen is on (its release highlights the drag).
@@ -70,6 +74,13 @@ impl DocWindow {
         }
     }
 
+    /// Keep a temporary ribbon visible until its popup closes, then dismiss it.
+    pub(super) fn r24_close_after_popup(&mut self) {
+        if self.ribbon.peek() || self.r24.auto_shown {
+            self.r24.peek_ran = true;
+        }
+    }
+
     /// Whether numeric dates read day first (the interface's short date order).
     pub(super) fn locale_day_first(&self) -> bool {
         self.strings.get("doc24.dateOrder") != "mdy"
@@ -77,7 +88,11 @@ impl DocWindow {
 
     /// The ribbon display options button (bottom right of the ribbon): [x, y, w, h].
     fn r24_display_rect(&self) -> Option<[f32; 4]> {
-        if self.read_mode.is_some() || self.r4.focus || self.backstage.is_some() {
+        if self.read_mode.is_some()
+            || self.r4.focus
+            || self.backstage.is_some()
+            || (self.r24.auto_hide && !self.r24.auto_shown)
+        {
             return None;
         }
         let s = self.scale;
@@ -103,8 +118,51 @@ impl DocWindow {
     /// Collapse the ribbon to its tabs, or show it all again.
     pub(super) fn r24_set_collapsed(&mut self, on: bool) -> bool {
         self.menu = None;
+        self.r24.auto_hide = false;
+        self.r24.auto_shown = false;
+        self.title.set_right_reserve(46.0);
         self.ribbon.set_collapsed(on);
         self.r24.peek_ran = false;
+        self.relayout_pending = true;
+        true
+    }
+
+    /// Small title-bar control used to reveal an auto-hidden ribbon.
+    pub(super) fn r24_reveal_rect(&self) -> Option<[f32; 4]> {
+        if !self.r24.auto_hide
+            || self.read_mode.is_some()
+            || self.r4.focus
+            || self.backstage.is_some()
+        {
+            return None;
+        }
+        let width = (46.0 * self.scale).round();
+        Some([self.size.0 - 5.0 * width, 0.0, width, self.title.height()])
+    }
+
+    pub(super) fn r24_in_reveal(&self, x: f32, y: f32) -> bool {
+        self.r24_reveal_rect()
+            .is_some_and(|r| x >= r[0] && x < r[0] + r[2] && y >= r[1] && y < r[1] + r[3])
+    }
+
+    /// Bottom of docked chrome before the Protected View bar.
+    pub(super) fn r24_dock_bottom(&self) -> f32 {
+        if self.r24.auto_hide {
+            self.title.height()
+        } else {
+            self.ribbon.bottom() - self.r24_peek_h()
+        }
+    }
+
+    fn r24_auto_hide(&mut self) -> bool {
+        self.menu = None;
+        self.ribbon.set_collapsed(false);
+        self.ribbon.set_peek(false);
+        self.r24.auto_hide = true;
+        self.r24.auto_shown = false;
+        self.title.set_right_reserve(92.0);
+        self.r24.peek_ran = false;
+        self.ribbon.clear_pointer();
         self.relayout_pending = true;
         true
     }
@@ -134,15 +192,21 @@ impl DocWindow {
         let collapsed = self.ribbon.collapsed();
         let items = vec![
             MenuItem {
+                label: self.r24_t("doc24.autoHideRibbon", "Auto-hide Ribbon"),
+                choice: Choice::Command("r24.ribbon:auto".into()),
+                checked: self.r24.auto_hide,
+                dim: false,
+            },
+            MenuItem {
                 label: self.r24_t("doc24.showTabsOnly", "Show Tabs"),
                 choice: Choice::Command("r24.ribbon:tabs".into()),
-                checked: collapsed,
+                checked: collapsed && !self.r24.auto_hide,
                 dim: false,
             },
             MenuItem {
                 label: self.r24_t("doc24.alwaysShowRibbon", "Show Tabs and Commands"),
                 choice: Choice::Command("r24.ribbon:always".into()),
-                checked: !collapsed,
+                checked: !collapsed && !self.r24.auto_hide,
                 dim: false,
             },
         ];
@@ -154,7 +218,7 @@ impl DocWindow {
 
     /// Round-24 commands; `None` passes `id` on to the earlier rounds.
     pub(super) fn r24_action(&mut self, id: &str) -> Option<bool> {
-        if self.ribbon.peek() {
+        if self.ribbon.peek() || self.r24.auto_shown {
             self.r24.peek_ran = true;
         }
         let collapsed_sel = self
@@ -185,6 +249,7 @@ impl DocWindow {
         }
         if let Some(v) = id.strip_prefix("r24.ribbon:") {
             return Some(match v {
+                "auto" => self.r24_auto_hide(),
                 "tabs" => self.r24_set_collapsed(true),
                 "always" => self.r24_set_collapsed(false),
                 _ => self.r24_set_collapsed(!self.ribbon.collapsed()),
@@ -683,6 +748,7 @@ impl DocWindow {
         {
             self.r24.peek_ran = false;
             self.ribbon.set_peek(false);
+            self.r24.auto_shown = false;
         }
         match *input {
             Input::Key(
@@ -697,6 +763,11 @@ impl DocWindow {
             }
             Input::Resize { .. } | Input::Scale(_) => self.ribbon.set_peek(false),
             Input::Key(Key::Escape, _) if self.menu.is_none() && self.r22.gallery.is_none() => {
+                if self.r24.auto_shown {
+                    self.r24.auto_shown = false;
+                    self.ribbon.clear_pointer();
+                    return Some(true);
+                }
                 if self.ribbon.peek() {
                     self.ribbon.set_peek(false);
                     return Some(true);
@@ -720,15 +791,31 @@ impl DocWindow {
             {
                 if self.r24_in_display(x, y) {
                     // ^ Collapse the Ribbon; the peeking ribbon's pin shows it again.
+                    if self.r24.auto_shown {
+                        return Some(self.r24_set_collapsed(false));
+                    }
                     let peek = self.ribbon.peek();
                     return Some(self.r24_set_collapsed(!peek));
                 }
                 if self.r24_in_title_button(x, y) {
                     return Some(self.r24_display_menu());
                 }
-                let tab = match self.ribbon.hit(x, y) {
-                    Some(RibbonHit::Tab(i)) => Some(i),
-                    _ => None,
+                if self.r24_in_reveal(x, y) {
+                    self.r24.auto_shown = !self.r24.auto_shown;
+                    self.ribbon.clear_pointer();
+                    return Some(true);
+                }
+                if self.r24.auto_hide && self.r24.auto_shown && y >= self.ribbon.bottom() {
+                    self.r24.auto_shown = false;
+                    self.ribbon.clear_pointer();
+                }
+                let tab = if self.r24.auto_hide && !self.r24.auto_shown {
+                    None
+                } else {
+                    match self.ribbon.hit(x, y) {
+                        Some(RibbonHit::Tab(i)) => Some(i),
+                        _ => None,
+                    }
                 };
                 // A double click on a tab collapses the ribbon (or shows it again).
                 if count == 2 && tab.is_some() {
@@ -784,7 +871,9 @@ impl DocWindow {
 
     /// The peeking ribbon over the document and the display options button.
     pub(super) fn r24_paint(&self, p: &mut dyn Painter) {
-        if self.r24_peek_h() > 0.0 {
+        if self.r24_peek_h() > 0.0
+            || (self.r24.auto_shown && self.read_mode.is_none() && !self.r4.focus)
+        {
             let on = self.on_ids();
             self.ribbon.paint(
                 p,
@@ -795,10 +884,33 @@ impl DocWindow {
                 &self.styles,
                 &on,
             );
+            if self.r24.auto_shown {
+                self.paint_ribbon_details(p);
+                self.title.paint_quick_below(
+                    p,
+                    &self.theme,
+                    &self.icons,
+                    self.view.modified(),
+                    self.view.format(),
+                );
+            }
             // Its shadow on the document (the reference's floating ribbon).
             let bottom = self.ribbon.top() + self.ribbon.full_height();
             for (i, a) in [40u8, 24, 12].iter().enumerate() {
                 p.fill_rect(0.0, bottom + i as f32, self.size.0, 1.0, Rgba(0, 0, 0, *a));
+            }
+        }
+        if let Some([x, y, w, h]) = self.r24_reveal_rect() {
+            let cy = y + h / 2.0;
+            for offset in [-1.0, 0.0, 1.0] {
+                let d = (3.0 * self.scale).max(2.0);
+                p.fill_rect(
+                    x + w / 2.0 + offset * d * 2.0 - d / 2.0,
+                    cy - d / 2.0,
+                    d,
+                    d,
+                    self.theme.text,
+                );
             }
         }
         if let Some(r) = self.r24_display_rect() {
@@ -808,7 +920,7 @@ impl DocWindow {
             // A chevron: up (collapse) while docked, a pin while peeking.
             let ink = Rgba(0x44, 0x44, 0x44, 255);
             let (cx, cy, s) = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0, self.scale);
-            let segs = if self.ribbon.peek() {
+            let segs = if self.ribbon.peek() || self.r24.auto_shown {
                 // Pin: a head, a needle.
                 vec![
                     PathSeg::M(cx - 3.0 * s, cy - 4.0 * s),
@@ -833,7 +945,10 @@ impl DocWindow {
         if let Some(r) = self
             .ribbon
             .rect_of(RibbonHit::Command("shape.styleMore"))
-            .filter(|_| !self.ribbon.collapsed() || self.ribbon.peek())
+            .filter(|_| {
+                (!self.r24.auto_hide || self.r24.auto_shown)
+                    && (!self.ribbon.collapsed() || self.ribbon.peek())
+            })
         {
             let s = self.scale;
             let (x, w) = (r[0].round(), r[2].round());

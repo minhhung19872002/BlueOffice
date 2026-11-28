@@ -222,13 +222,21 @@ impl DocWindow {
         }
         match input {
             crate::Input::Press { x, y, .. } => {
+                // The temporarily revealed ribbon covers the bar until it is dismissed.
+                if self.r24.auto_shown && *y >= self.ribbon.top() && *y < self.ribbon.bottom() {
+                    return None;
+                }
                 let r = self.r21.enable_rect;
                 if *x >= r[0] && *x < r[0] + r[2] && *y >= r[1] && *y < r[1] + r[3] {
                     self.r21.protected = false;
                     self.relayout_pending = true;
                     return Some(true);
                 }
-                let top = self.ribbon.bottom();
+                let top = if self.r24.auto_hide {
+                    self.title.height()
+                } else {
+                    self.ribbon.bottom()
+                };
                 (*y >= top && *y < top + self.r21_bar_h()).then_some(false)
             }
             crate::Input::Text(_) | crate::Input::Context { .. } => Some(false),
@@ -253,7 +261,11 @@ impl DocWindow {
             return;
         }
         let k = self.scale;
-        let y = self.ribbon.bottom();
+        let y = if self.r24.auto_hide {
+            self.title.height()
+        } else {
+            self.ribbon.bottom()
+        };
         let w = self.size.0;
         p.fill_rect(0.0, y, w, h, Rgba(0xFF, 0xF4, 0xCE, 255));
         p.fill_rect(0.0, y + h - 1.0, w, 1.0, Rgba(0xE1, 0xC8, 0x7A, 255));
@@ -317,7 +329,11 @@ impl DocWindow {
         let h = self.r21_bar_h();
         let k = self.scale;
         let (bw, bh) = ((120.0 * k).round(), (28.0 * k).round());
-        let y = self.ribbon.bottom();
+        let y = if self.r24.auto_hide {
+            self.title.height()
+        } else {
+            self.ribbon.bottom()
+        };
         self.r21.enable_rect = if h > 0.0 {
             [
                 (self.size.0 - bw - 40.0 * k).round(),

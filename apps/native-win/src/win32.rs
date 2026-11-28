@@ -28,9 +28,9 @@ use windows::Win32::UI::Input::Ime::{
     GCS_COMPSTR, GCS_RESULTSTR, IME_COMPOSITION_STRING,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetDoubleClickTime, GetKeyState, ReleaseCapture, SetCapture, VIRTUAL_KEY, VK_BACK, VK_CONTROL,
-    VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_HOME, VK_LEFT, VK_MENU, VK_NEXT, VK_PRIOR, VK_RETURN,
-    VK_RIGHT, VK_SHIFT, VK_TAB, VK_UP,
+    GetDoubleClickTime, GetKeyState, MapVirtualKeyW, ReleaseCapture, SetCapture,
+    MAPVK_VSC_TO_VK_EX, VIRTUAL_KEY, VK_BACK, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE,
+    VK_HOME, VK_LEFT, VK_MENU, VK_NEXT, VK_PRIOR, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_TAB, VK_UP,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     TrackMouseEvent, TME_LEAVE, TME_NONCLIENT, TRACKMOUSEEVENT,
@@ -346,11 +346,14 @@ thread_local! {
 
 /// Whether [`RIBBON_KEYS`] takes this system key message (Alt or F10 down / up); any other
 /// system key ends an Alt press alone.
-fn ribbon_sys_key(msg: u32, vk: u16) -> bool {
-    if !RIBBON_KEYS.load(std::sync::atomic::Ordering::Relaxed) {
+fn ribbon_sys_key(msg: u32, vk: u16, m: Mods) -> bool {
+    if !RIBBON_KEYS.load(std::sync::atomic::Ordering::Relaxed)
+        && !DOC_KEYS.load(std::sync::atomic::Ordering::Relaxed)
+    {
         return false;
     }
-    let ours = matches!(vk, 0x12 | 0x79) && matches!(msg, WM_SYSKEYDOWN | 0x0105);
+    let ours = (vk == 0x12 || (vk == 0x79 && !m.alt && !m.ctrl && !m.shift))
+        && matches!(msg, WM_SYSKEYDOWN | 0x0105);
     if !ours {
         ALT_ALONE.with(|a| a.set(false));
     }
@@ -359,10 +362,10 @@ fn ribbon_sys_key(msg: u32, vk: u16) -> bool {
 
 /// A message [`ribbon_sys_key`] took: `true` when it becomes `Key::F(10)` (F10 down, or Alt
 /// up after Alt alone).
-fn ribbon_sys_key_last(msg: u32, vk: u16) -> bool {
+fn ribbon_sys_key_last(msg: u32, vk: u16, m: Mods) -> bool {
     match (msg, vk) {
         (WM_SYSKEYDOWN, 0x12) => {
-            ALT_ALONE.with(|a| a.set(true));
+            ALT_ALONE.with(|a| a.set(!m.ctrl && !m.shift));
             false
         }
         (WM_SYSKEYDOWN, _) => {
@@ -398,7 +401,7 @@ pub fn enable_slide_keys() {
 
 /// The word processor's extra keys (BlueDoc round 8): Ctrl+[ / Ctrl+] (font size by one point),
 /// Ctrl+Space (reset character formatting, its WM_CHAR space dropped) and the Alt+Shift+arrow
-/// outline keys, which come as system keys.
+/// outline keys and selected Alt+Shift letter shortcuts, which come as system keys.
 static DOC_KEYS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Turn on [`DOC_KEYS`] for this process.
@@ -407,9 +410,19 @@ pub fn enable_doc_keys() {
     DOC_KEYS.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// A system key (Alt held) that the word processor handles itself: Alt+Shift+arrows.
-fn doc_sys_key(vk: u16) -> Option<Key> {
-    if !DOC_KEYS.load(std::sync::atomic::Ordering::Relaxed) {
+/// BlueDoc system keys with implemented Alt shortcuts. Leave other combinations,
+/// including Alt+F4 and Alt+Space, to Windows.
+fn doc_sys_key(vk: u16, m: Mods) -> Option<Key> {
+    if !DOC_KEYS.load(std::sync::atomic::Ordering::Relaxed) || !m.alt || m.ctrl {
+        return None;
+    }
+    if !m.shift {
+        if (0x41..=0x5A).contains(&vk) {
+            return Some(Key::Letter(char::from(vk as u8).to_ascii_lowercase()));
+        }
+        if (0x30..=0x39).contains(&vk) {
+            return Some(Key::Letter(char::from(vk as u8)));
+        }
         return None;
     }
     match VIRTUAL_KEY(vk) {
@@ -417,8 +430,23 @@ fn doc_sys_key(vk: u16) -> Option<Key> {
         VK_RIGHT => Some(Key::Right),
         VK_UP => Some(Key::Up),
         VK_DOWN => Some(Key::Down),
+        _ if matches!(vk, 0x44 | 0x49 | 0x50 | 0x54 | 0x58) => {
+            Some(Key::Letter(char::from(vk as u8).to_ascii_lowercase()))
+        }
         _ => None,
     }
+}
+
+/// Identify a translated system character by the key's scan code, not the character:
+/// keyboard layouts can translate the same key to different characters (or vice versa).
+fn doc_sys_char(lparam: LPARAM, m: Mods) -> bool {
+    let scan = ((lparam.0 as usize >> 16) & 0xff) as u32;
+    if scan == 0 {
+        return false;
+    }
+    // SAFETY: this is a pure keyboard-layout query with a scan-code value.
+    let vk = unsafe { MapVirtualKeyW(scan, MAPVK_VSC_TO_VK_EX) } as u16;
+    matches!(doc_sys_key(vk, m), Some(Key::Letter(_)))
 }
 
 fn key(vk: u16, m: Mods) -> Option<Key> {
@@ -749,15 +777,16 @@ fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
             }
             LRESULT(0)
         }
-        WM_SYSKEYDOWN | 0x0105 if ribbon_sys_key(msg, wparam.0 as u16) => {
-            if ribbon_sys_key_last(msg, wparam.0 as u16) {
+        WM_SYSKEYDOWN | 0x0105 if ribbon_sys_key(msg, wparam.0 as u16, mods()) => {
+            if ribbon_sys_key_last(msg, wparam.0 as u16, mods()) {
                 input(hwnd, Input::Key(Key::F(10), Mods::default()));
             }
             LRESULT(0)
         }
-        WM_SYSKEYDOWN if doc_sys_key(wparam.0 as u16).is_some() && mods().shift => {
-            if let Some(k) = doc_sys_key(wparam.0 as u16) {
-                input(hwnd, Input::Key(k, mods()));
+        WM_SYSKEYDOWN if doc_sys_key(wparam.0 as u16, mods()).is_some() => {
+            let m = mods();
+            if let Some(k) = doc_sys_key(wparam.0 as u16, m) {
+                input(hwnd, Input::Key(k, m));
             }
             LRESULT(0)
         }
@@ -780,6 +809,9 @@ fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
             }
             LRESULT(0)
         }
+        // TranslateMessage also queues WM_SYSCHAR for Alt shortcuts. The shortcut
+        // already consumed it; do not let DefWindowProc interpret it as a menu mnemonic.
+        WM_SYSCHAR if doc_sys_char(lparam, mods()) => LRESULT(0),
         WM_SYSCHAR
             if SHEET_KEYS.load(std::sync::atomic::Ordering::Relaxed)
                 && matches!(wparam.0, 0x0D | 0x3D) =>
@@ -787,6 +819,9 @@ fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
             LRESULT(0)
         }
         WM_KEYDOWN => {
+            // Alt followed by a Ctrl-modified key may arrive as WM_KEYDOWN rather than
+            // WM_SYSKEYDOWN. It is not an Alt press alone.
+            ALT_ALONE.with(|a| a.set(false));
             let m = mods();
             match key(wparam.0 as u16, m) {
                 Some(k) => {
@@ -1804,5 +1839,88 @@ mod doc_key_tests {
         assert_eq!(key(0xBC, mods), Some(Key::Letter(',')));
         assert_eq!(key(0xDD, mods), Some(Key::Letter(']')));
         assert_eq!(key(0xDB, mods), Some(Key::Letter('[')));
+    }
+
+    #[test]
+    fn doc_system_keys_forward_only_implemented_combinations() {
+        enable_doc_keys();
+        let alt_shift = Mods {
+            alt: true,
+            shift: true,
+            ctrl: false,
+        };
+        assert_eq!(doc_sys_key(0x44, alt_shift), Some(Key::Letter('d')));
+        assert_eq!(doc_sys_key(0x58, alt_shift), Some(Key::Letter('x')));
+        assert_eq!(doc_sys_key(0x25, alt_shift), Some(Key::Left));
+        assert_eq!(doc_sys_key(0x73, alt_shift), None); // Alt+Shift+F4
+        assert_eq!(doc_sys_key(0x20, alt_shift), None); // Alt+Space
+        let alt = Mods {
+            shift: false,
+            ..alt_shift
+        };
+        assert_eq!(doc_sys_key(0x46, alt), Some(Key::Letter('f')));
+        assert_eq!(doc_sys_key(0x48, alt), Some(Key::Letter('h')));
+        assert_eq!(doc_sys_key(0x31, alt), Some(Key::Letter('1')));
+        assert_eq!(doc_sys_key(0x73, alt), None); // Alt+F4
+        assert_eq!(doc_sys_key(0x44, alt), Some(Key::Letter('d')));
+        // SAFETY: the queries translate virtual keys using the current keyboard layout.
+        let d_scan = unsafe {
+            MapVirtualKeyW(
+                0x44,
+                windows::Win32::UI::Input::KeyboardAndMouse::MAPVK_VK_TO_VSC,
+            )
+        };
+        // SAFETY: same pure keyboard-layout query for an unhandled letter.
+        let a_scan = unsafe {
+            MapVirtualKeyW(
+                0x41,
+                windows::Win32::UI::Input::KeyboardAndMouse::MAPVK_VK_TO_VSC,
+            )
+        };
+        assert_ne!(d_scan, 0);
+        assert!(doc_sys_char(LPARAM((d_scan as isize) << 16), alt_shift));
+        assert!(!doc_sys_char(LPARAM((a_scan as isize) << 16), alt_shift));
+        assert!(!doc_sys_char(LPARAM(0), alt_shift));
+        assert_eq!(
+            doc_sys_key(
+                0x44,
+                Mods {
+                    ctrl: true,
+                    ..alt_shift
+                }
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn alt_alone_opens_keytips_but_shift_alt_does_not() {
+        let plain = Mods::default();
+        assert!(!ribbon_sys_key_last(WM_SYSKEYDOWN, 0x12, plain));
+        assert!(ribbon_sys_key_last(0x0105, 0x12, plain));
+        let shifted = Mods {
+            shift: true,
+            ..plain
+        };
+        assert!(!ribbon_sys_key_last(WM_SYSKEYDOWN, 0x12, shifted));
+        assert!(!ribbon_sys_key_last(0x0105, 0x12, shifted));
+        assert!(!ribbon_sys_key_last(WM_SYSKEYDOWN, 0x12, plain));
+        ALT_ALONE.with(|a| a.set(false)); // Any intervening key cancels an Alt-alone press.
+        assert!(!ribbon_sys_key_last(0x0105, 0x12, plain));
+        enable_doc_keys();
+        assert!(!ribbon_sys_key(
+            WM_SYSKEYDOWN,
+            0x79,
+            Mods { alt: true, ..plain }
+        ));
+        assert!(!ribbon_sys_key(
+            WM_SYSKEYDOWN,
+            0x79,
+            Mods {
+                ctrl: true,
+                ..plain
+            }
+        ));
+        assert!(ribbon_sys_key(WM_SYSKEYDOWN, 0x79, plain));
     }
 }

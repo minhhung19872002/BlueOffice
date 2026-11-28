@@ -173,6 +173,20 @@ impl DocWindow {
             Key::Left | Key::Right if m.alt && m.shift && !m.ctrl => {
                 self.r8_outline_level(k == Key::Left)
             }
+            Key::Letter(c @ ('d' | 'p' | 't')) if m.alt && m.shift && !m.ctrl => {
+                self.view.run_command(Command::InsertField {
+                    instr: match c {
+                        'd' => "DATE",
+                        'p' => "PAGE",
+                        _ => "TIME",
+                    }
+                    .into(),
+                })
+            }
+            Key::Letter('i') if m.alt && m.shift && !m.ctrl => {
+                self.action("references.markCitation")
+            }
+            Key::Letter('x') if m.alt && m.shift && !m.ctrl => self.action("references.markEntry"),
             Key::Letter(c) if m.ctrl => return self.r8_ctrl(c, m),
             _ => return None,
         })
@@ -188,6 +202,15 @@ impl DocWindow {
                 .clamp(2, 3276)
         };
         Some(match (c, m.shift, m.alt) {
+            // Symbols inserted by the corresponding Ctrl+Alt shortcuts.
+            (c @ ('c' | 'r' | 't'), false, true) => self.view.run_command(Command::InsertText {
+                text: match c {
+                    'c' => "©",
+                    'r' => "®",
+                    _ => "™",
+                }
+                .into(),
+            }),
             // One point bigger / smaller (Ctrl+] / Ctrl+[).
             (']', false, false) => self.r8_text(CharFormat::Size {
                 half_points: size() + 2,
@@ -231,6 +254,13 @@ impl DocWindow {
             }),
             ('l', true, false) => self.r8_list_bullet(),
             ('a', true, false) => self.r8_text(CharFormat::AllCaps),
+            // ECMA-376 Part 1, §17.3.2.41: Ctrl+Shift+H toggles hidden text.
+            ('h', true, false) => self.r8_text(CharFormat::Advanced {
+                patch: Box::new(bo_edit::charfx::CharAdvancedPatch {
+                    hidden: Some(!self.view.format().advanced.hidden),
+                    ..Default::default()
+                }),
+            }),
             ('k', true, false) => self.r8_text(CharFormat::SmallCaps),
             ('d', true, false) => self.r8_text(CharFormat::DoubleUnderline),
             ('d', false, false) => self.action("format.fontSettings"),

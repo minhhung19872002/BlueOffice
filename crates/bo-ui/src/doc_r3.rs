@@ -1588,6 +1588,9 @@ impl DocWindow {
                 _ => {}
             }
         }
+        if self.r3.outline.is_some() && super::r25::is_trigger(input) {
+            return None;
+        }
         if let Some(o) = self.r3.outline.as_mut() {
             let a = match *input {
                 Input::Move { x, y } if o.contains(x, y) => return Some(o.hover(x, y)),

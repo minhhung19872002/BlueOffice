@@ -17304,6 +17304,7 @@
     "date": "Ngày",
     "dateOrder": "dmy",
     "showTabsOnly": "Hiện các thẻ",
+    "autoHideRibbon": "Tự động ẩn dải lệnh",
     "alwaysShowRibbon": "Hiện các thẻ và lệnh",
     "searchFor": "Tìm kiếm \"{{text}}\"",
     "readAloud": "Đọc to",

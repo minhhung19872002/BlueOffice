@@ -1461,3 +1461,111 @@ fn margin_drop_cap_anchored_to_the_text_is_dropped() {
         x0(lines[0])
     );
 }
+
+/// Texts `prefix` + two words whose width passes a whole number of twips by
+/// 0.004–0.0095 pt, with that twip count: margins come in twips, so the text is chosen to
+/// land the overshoot.
+fn overshooting_texts(prefix: &str, width_of: impl Fn(&str) -> f32) -> Vec<(String, i32)> {
+    let words = [
+        "words", "frame", "around", "marker", "quick", "brown", "jumps", "lazy", "dogs", "vowel",
+        "glyph", "kerning", "spacing", "border", "margin",
+    ];
+    let mut found = Vec::new();
+    for a in words {
+        for b in words {
+            let text = format!("{prefix}{a} {b}");
+            let w = width_of(&text);
+            let twips = (w * 20.0).floor();
+            let over = w - twips / 20.0;
+            if over > 0.004 && over < 0.0095 {
+                found.push((text, twips as i32));
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn word_passing_the_right_edge_by_a_hundredth_point_wraps() {
+    // Measured on the reference word processor: a word that ends 0.006 pt past the line's
+    // right edge moves to the next line (a framed paragraph's hSpace stepped 198 → 200
+    // twips). Plain line: the room is the text width set by the right margin.
+    let with_room = |text: &str, room_twips: i32| {
+        let mut s = section(vec![p(text)]);
+        s.page.margin_right = Twips(12_240 - 1440 - room_twips);
+        run(&doc(vec![s]))
+    };
+    let width_of = |text: &str| {
+        let laid = with_room(text, 9360);
+        let l = body(&laid, 0);
+        assert_eq!(l.len(), 1);
+        x1(l[0]) - x0(l[0])
+    };
+    let cases = overshooting_texts("", width_of);
+    assert!(!cases.is_empty(), "no overshooting text found");
+    for (text, twips) in cases.iter().take(3) {
+        assert_eq!(
+            body(&with_room(text, *twips), 0).len(),
+            2,
+            "{text} in {twips} twips"
+        );
+        assert_eq!(
+            body(&with_room(text, twips + 1), 0).len(),
+            1,
+            "{text} in {} twips",
+            twips + 1
+        );
+    }
+}
+
+#[test]
+fn word_beside_a_frame_passing_the_edge_by_a_hundredth_point_wraps() {
+    // The same threshold on a line shortened by a floating frame (the measured case).
+    let laid_with = |text: &str, width: i32| {
+        let frame = Block::Paragraph(Paragraph::new(
+            ParaProps {
+                floating_frame: Some(Box::new(bo_model::FloatingFrame {
+                    width: Some(Twips(width)),
+                    height: Some(Twips(1440)),
+                    height_rule: Some("exact".into()),
+                    h_space: Some(Twips(200)),
+                    wrap: Some("around".into()),
+                    ..Default::default()
+                })),
+                ..props()
+            },
+            vec![Run::text("Frame", RunProps::default())],
+        ));
+        run(&doc(vec![section(vec![frame, p(text)])]))
+    };
+    let first_line = |laid: &LayoutDocument| text(body(laid, 1)[0]).trim_end().to_string();
+    // Room beside a 1 inch frame, in twips (text start to the right margin).
+    let start = x0(body(&laid_with("words", 1440), 1)[0]);
+    let base = ((540.0 - start) * 20.0).round() as i32;
+    let width_of = |text: &str| {
+        let mut s = section(vec![p(text)]);
+        s.page.margin_right = Twips(0);
+        let laid = run(&doc(vec![s]));
+        let l = body(&laid, 0);
+        x1(l[0]) - x0(l[0])
+    };
+    let prefix = "Body words around the frame words around the frame ";
+    let cases = overshooting_texts(prefix, width_of);
+    assert!(!cases.is_empty(), "no overshooting text found");
+    for (text, twips) in cases.iter().take(3) {
+        // A wider frame shrinks the room twip for twip.
+        let width = 1440 + base - twips;
+        let kept = text.rsplit_once(' ').unwrap().0;
+        assert_eq!(
+            first_line(&laid_with(text, width)),
+            kept,
+            "frame {width} twips"
+        );
+        assert_eq!(
+            first_line(&laid_with(text, width - 1)),
+            *text,
+            "frame {}",
+            width - 1
+        );
+    }
+}

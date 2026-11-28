@@ -1481,7 +1481,7 @@ fn layout_uncached(
             } else {
                 max
             };
-            let overflow = ink > room + 0.01;
+            let overflow = ink > room + FIT_EPS;
             if overflow && seg + 1 < row.len() {
                 // Continue on the other side of the picture.
                 cur_segs.push((cur.len(), row[seg + 1].0, row[seg + 1].1));

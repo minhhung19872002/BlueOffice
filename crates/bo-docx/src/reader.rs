@@ -2179,6 +2179,23 @@ fn read_ppr(r: &mut XmlReader<'_>, mut sect: Option<SectCtx<'_, '_>>) -> Result<
                     r.skip_element()?;
                 }
             }
+            b"framePr" => {
+                p.floating_frame = Some(Box::new(bo_model::FloatingFrame {
+                    width: twips(e, b"w"),
+                    height: twips(e, b"h"),
+                    height_rule: attr(e, b"hRule"),
+                    x: twips(e, b"x"),
+                    y: twips(e, b"y"),
+                    x_align: attr(e, b"xAlign"),
+                    y_align: attr(e, b"yAlign"),
+                    h_anchor: attr(e, b"hAnchor"),
+                    v_anchor: attr(e, b"vAnchor"),
+                    h_space: twips(e, b"hSpace"),
+                    v_space: twips(e, b"vSpace"),
+                    wrap: attr(e, b"wrap"),
+                }));
+                p.unknown.push(capture(r, s, before)?);
+            }
             b"outlineLvl" => p.outline_level = int(e, b"val").map(|v| v.clamp(0, 9) as u8),
             // §17.3.1.19 numPr
             b"numPr" if s => {

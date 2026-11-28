@@ -808,7 +808,7 @@ impl DropCap {
 }
 
 /// Text frame of a drop cap paragraph (ECMA-376 Part 1, §17.3.1.11 framePr with
-/// `w:dropCap`). Other text frames stay verbatim in [`ParaProps::unknown`].
+/// `w:dropCap`). Other text frames are read into [`FloatingFrame`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FrameProps {
@@ -823,6 +823,37 @@ pub struct FrameProps {
     /// letter (measured, docs/ui/REPORT.md "Dàn trang vòng 8").
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub text_anchor: bool,
+}
+
+/// Position and wrapping of a floating paragraph frame (§17.3.1.11 `framePr`).
+/// The original XML is retained separately to preserve unsupported attributes.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FloatingFrame {
+    /// Frame width (`w:w`).
+    pub width: Option<Twips>,
+    /// Frame height (`w:h`).
+    pub height: Option<Twips>,
+    /// Height rule (`w:hRule`).
+    pub height_rule: Option<String>,
+    /// Horizontal offset (`w:x`).
+    pub x: Option<Twips>,
+    /// Vertical offset (`w:y`).
+    pub y: Option<Twips>,
+    /// Horizontal alignment (`w:xAlign`).
+    pub x_align: Option<String>,
+    /// Vertical alignment (`w:yAlign`).
+    pub y_align: Option<String>,
+    /// Horizontal reference (`w:hAnchor`).
+    pub h_anchor: Option<String>,
+    /// Vertical reference (`w:vAnchor`).
+    pub v_anchor: Option<String>,
+    /// Horizontal distance from surrounding text (`w:hSpace`).
+    pub h_space: Option<Twips>,
+    /// Vertical distance from surrounding text (`w:vSpace`).
+    pub v_space: Option<Twips>,
+    /// Text wrapping mode (`w:wrap`).
+    pub wrap: Option<String>,
 }
 
 /// Header or footer variants (§17.10.5 headerReference).
@@ -1619,6 +1650,10 @@ pub struct ParaProps {
     /// Drop cap text frame (§17.3.1.11 framePr with `w:dropCap`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frame: Option<FrameProps>,
+    /// Floating paragraph frame read from DOCX. Its source XML remains in `unknown`
+    /// for round-trip; changing this field alone does not rewrite the source XML.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub floating_frame: Option<Box<FloatingFrame>>,
     /// §17.3.1.35 suppressLineNumbers: the paragraph's lines are not numbered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub suppress_line_numbers: Option<bool>,
@@ -1684,6 +1719,10 @@ impl ParaProps {
             outline_level: self.outline_level.or(base.outline_level),
             bidi: self.bidi.or(base.bidi),
             frame: self.frame.or(base.frame),
+            floating_frame: self
+                .floating_frame
+                .clone()
+                .or_else(|| base.floating_frame.clone()),
             suppress_line_numbers: self.suppress_line_numbers.or(base.suppress_line_numbers),
             suppress_auto_hyphens: self.suppress_auto_hyphens.or(base.suppress_auto_hyphens),
             mirror_indents: self.mirror_indents.or(base.mirror_indents),
@@ -2269,6 +2308,9 @@ pub struct Shape {
     pub flip_v: bool,
     /// Text box content (§17.17.1 txbxContent); `None` = no text box.
     pub text: Option<Vec<Block>>,
+    /// Identifier and order within a linked text-box story ([MS-ODRAWXML] §2.3.1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_link: Option<Box<TextBoxLink>>,
     /// Text insets left, top, right, bottom (`wps:bodyPr` lIns/tIns/rIns/bIns,
     /// §21.1.2.1.1; defaults 91 440 / 45 720 EMU).
     pub insets: [Emu; 4],
@@ -2284,6 +2326,15 @@ pub struct Shape {
     /// Gradient / picture fill, transparency and Shape Effects (BlueDoc round 20).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub style: Option<Box<crate::shape_style::ShapeStyle>>,
+}
+
+/// The story identifier and the position of a linked text box.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct TextBoxLink {
+    /// Shared story identifier (`id`).
+    pub id: u16,
+    /// Zero for the first box; subsequent boxes use `linkedTxbx/@seq`.
+    pub seq: u16,
 }
 
 /// Text drawn along a shape (ECMA-376 Part 4, §19.1.2.23 textpath), stretched to

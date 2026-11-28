@@ -38,7 +38,7 @@ fn sample_with(ln_num: &str) -> Vec<u8> {
     let mut p = Package::new();
     let doc = format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:document xmlns:w="{W}"><w:body><w:p><w:pPr><w:keepNext/><w:framePr w:dropCap="drop" w:lines="3" w:hSpace="113" w:wrap="around" w:vAnchor="text" w:hAnchor="text"/></w:pPr><w:r><w:t>C</w:t></w:r></w:p><w:p><w:pPr><w:suppressLineNumbers/><w:suppressAutoHyphens/></w:pPr><w:r><w:t>hữ hoa thả.</w:t></w:r></w:p><w:p><w:pPr><w:framePr w:w="2000" w:h="400" w:hRule="exact" w:wrap="around"/></w:pPr><w:r><w:t>Khung</w:t></w:r></w:p><w:p><w:pPr><w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="850" w:bottom="1134" w:left="1701" w:header="709" w:footer="709" w:gutter="0"/>{ln_num}<w:cols w:num="2" w:space="567" w:sep="1" w:equalWidth="0"><w:col w:w="3000" w:space="567"/><w:col w:w="5788"/></w:cols></w:sectPr></w:pPr></w:p><w:p><w:r><w:t>Dọc</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="850" w:bottom="1134" w:left="1701" w:header="709" w:footer="709" w:gutter="0"/><w:cols w:space="720" w:sep="true"/><w:textDirection w:val="tbRl"/></w:sectPr></w:body></w:document>"#
+<w:document xmlns:w="{W}"><w:body><w:p><w:pPr><w:keepNext/><w:framePr w:dropCap="drop" w:lines="3" w:hSpace="113" w:wrap="around" w:vAnchor="text" w:hAnchor="text"/></w:pPr><w:r><w:t>C</w:t></w:r></w:p><w:p><w:pPr><w:suppressLineNumbers/><w:suppressAutoHyphens/></w:pPr><w:r><w:t>hữ hoa thả.</w:t></w:r></w:p><w:p><w:pPr><w:framePr w:w="2000" w:h="400" w:hRule="exact" w:x="-120" w:y="240" w:xAlign="right" w:yAlign="bottom" w:hAnchor="page" w:vAnchor="text" w:hSpace="100" w:vSpace="80" w:wrap="around"/></w:pPr><w:r><w:t>Khung</w:t></w:r></w:p><w:p><w:pPr><w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="850" w:bottom="1134" w:left="1701" w:header="709" w:footer="709" w:gutter="0"/>{ln_num}<w:cols w:num="2" w:space="567" w:sep="1" w:equalWidth="0"><w:col w:w="3000" w:space="567"/><w:col w:w="5788"/></w:cols></w:sectPr></w:pPr></w:p><w:p><w:r><w:t>Dọc</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="850" w:bottom="1134" w:left="1701" w:header="709" w:footer="709" w:gutter="0"/><w:cols w:space="720" w:sep="true"/><w:textDirection w:val="tbRl"/></w:sectPr></w:body></w:document>"#
     );
     p.add_part("/word/document.xml", CT_DOCUMENT, doc.into_bytes())
         .unwrap();
@@ -97,8 +97,21 @@ fn reads_layout_settings() {
     );
     assert_eq!(props(&doc, 1).suppress_line_numbers, Some(true));
     assert_eq!(props(&doc, 1).suppress_auto_hyphens, Some(true));
-    // A frame that is not a drop cap stays verbatim.
+    // A floating frame is available to layout while its XML stays verbatim.
     assert_eq!(props(&doc, 2).frame, None);
+    let frame = props(&doc, 2).floating_frame.as_ref().unwrap();
+    assert_eq!(frame.width, Some(Twips(2000)));
+    assert_eq!(frame.height, Some(Twips(400)));
+    assert_eq!(frame.height_rule.as_deref(), Some("exact"));
+    assert_eq!(frame.x, Some(Twips(-120)));
+    assert_eq!(frame.y, Some(Twips(240)));
+    assert_eq!(frame.x_align.as_deref(), Some("right"));
+    assert_eq!(frame.y_align.as_deref(), Some("bottom"));
+    assert_eq!(frame.h_anchor.as_deref(), Some("page"));
+    assert_eq!(frame.v_anchor.as_deref(), Some("text"));
+    assert_eq!(frame.h_space, Some(Twips(100)));
+    assert_eq!(frame.v_space, Some(Twips(80)));
+    assert_eq!(frame.wrap.as_deref(), Some("around"));
     assert!(props(&doc, 2)
         .unknown
         .iter()
@@ -297,6 +310,24 @@ fn new_document_writes_everything() {
     assert_eq!(props(&back, 0).frame, props(&doc, 0).frame);
     assert_eq!(props(&back, 1).suppress_line_numbers, Some(true));
     assert_eq!(props(&back, 1).suppress_auto_hyphens, Some(false));
+}
+
+#[test]
+fn editing_a_floating_paragraph_preserves_its_original_frame_xml() {
+    let mut document = read_docx(&sample()).unwrap();
+    let Block::Paragraph(paragraph) = &mut document.sections[0].blocks[2] else {
+        panic!("expected floating paragraph")
+    };
+    paragraph.props.align = Some(bo_model::Alignment::Center);
+    let output = write_docx(&document).unwrap();
+    let xml = part(&output, "/word/document.xml");
+    assert!(xml.contains(r#"w:x="-120" w:y="240" w:xAlign="right""#));
+    let reloaded = read_docx(&output).unwrap();
+    assert_eq!(
+        props(&reloaded, 2).floating_frame,
+        props(&document, 2).floating_frame
+    );
+    assert_eq!(props(&reloaded, 2).align, Some(bo_model::Alignment::Center));
 }
 
 /// §17.4.42 tblCellMar: top / bottom cell margins survive writing and reading, beside

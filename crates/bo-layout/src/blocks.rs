@@ -163,6 +163,8 @@ pub(crate) struct ParaBlock {
     pub label: Option<(String, bo_model::RunProps, String)>,
     /// Drop cap frame (ECMA-376 Part 1, §17.3.1.11 framePr `w:dropCap`).
     pub frame: Option<bo_model::FrameProps>,
+    /// Floating paragraph frame, distinct from a drop cap.
+    pub floating_frame: Option<Box<bo_model::FloatingFrame>>,
     /// Lines counted by line numbering (§17.3.1.35 suppressLineNumbers off).
     pub numbered: bool,
     /// Width the lines were laid out for (columns of unequal width lay it out again).
@@ -173,6 +175,36 @@ impl ParaBlock {
     pub fn height(&self) -> f32 {
         self.lines.iter().map(|b| b.h).sum()
     }
+}
+
+/// Natural width of a paragraph frame before applying the column width limit.
+pub(crate) fn auto_frame_width(doc: &Document, paragraph: &ParaBlock, source: &Paragraph) -> f32 {
+    let props = para_props(doc, source);
+    let indent = props.indent_left.map_or(0.0, Twips::to_pt).max(0.0)
+        + props.indent_right.map_or(0.0, Twips::to_pt).max(0.0)
+        + props.indent_first_line.map_or(0.0, Twips::to_pt).max(0.0);
+    paragraph
+        .lines
+        .iter()
+        .flat_map(|band| &band.lines)
+        .map(|line| {
+            let left = line
+                .fragments
+                .iter()
+                .map(|f| f.x)
+                .fold(f32::INFINITY, f32::min);
+            let right = line
+                .fragments
+                .iter()
+                .map(|f| f.x + f.width)
+                .fold(f32::NEG_INFINITY, f32::max);
+            if left.is_finite() && right.is_finite() {
+                (right - left).max(0.0) + indent
+            } else {
+                indent
+            }
+        })
+        .fold(0.0f32, f32::max)
 }
 
 /// Crop fractions l,t,r,b from `a:srcRect` (1/1000 of a percent, DrawingML §20.1.8.55).
@@ -412,6 +444,7 @@ fn para_block(
     pure: bool,
     wrap: &[WrapZone],
 ) -> Result<ParaBlock, LayoutError> {
+    let floating_frame = props.floating_frame.clone();
     let inp = ParaInput {
         doc: ctx.doc,
         para: p,
@@ -484,6 +517,7 @@ fn para_block(
         pure,
         label,
         frame: pl.frame,
+        floating_frame,
         width,
         numbered: pl.numbered,
     })
@@ -507,6 +541,19 @@ fn rule(b: &Border, x1: f32, y1: f32, x2: f32, y2: f32) -> PageItem {
 }
 
 impl Deco {
+    /// Outer horizontal edges of a paragraph border, including its shadow.
+    pub(crate) fn border_outer_x(&self) -> Option<(f32, f32)> {
+        let borders = self.borders.as_ref()?;
+        let left = edge(borders.left.as_ref());
+        let right = edge(borders.right.as_ref());
+        let x0 = self.x0 - left.as_ref().map_or(0.0, |(b, w)| b.space as f32 + 1.4 + w);
+        let x1 = self.x1
+            + right.as_ref().map_or(0.0, |(b, w)| {
+                b.space as f32 + 1.5 + w + if b.shadow { *w } else { 0.0 }
+            });
+        Some((x0, x1))
+    }
+
     /// Visible box lines (top, left, bottom or right).
     fn has_box(&self) -> bool {
         self.borders.as_ref().is_some_and(|b| {
@@ -782,7 +829,141 @@ pub(crate) fn stack_blocks(
     body: bool,
     note_mark: Option<&str>,
 ) -> Result<Stack, LayoutError> {
+    stack_blocks_impl(ctx, blocks, width, body, note_mark, false)
+}
+
+/// Stack a header or footer, whose floating frames do not advance its text flow.
+pub(crate) fn stack_header_footer(
+    ctx: &mut Ctx<'_>,
+    blocks: &[Block],
+    width: f32,
+) -> Result<Stack, LayoutError> {
+    stack_blocks_impl(ctx, blocks, width, false, None, true)
+}
+
+fn header_frame(
+    doc: &Document,
+    p: &Paragraph,
+    inherited: bool,
+) -> Option<Box<bo_model::FloatingFrame>> {
+    let frame = if p.props.floating_frame.is_some() {
+        p.props.floating_frame.clone()
+    } else if inherited {
+        para_props(doc, p).floating_frame
+    } else {
+        None
+    };
+    frame.filter(|f| {
+        matches!(f.h_anchor.as_deref(), None | Some("text"))
+            && matches!(f.v_anchor.as_deref(), None | Some("text"))
+            && matches!(
+                f.x_align.as_deref(),
+                None | Some("left" | "center" | "right")
+            )
+    })
+}
+
+type HeaderFrameGroup = (
+    Box<bo_model::FloatingFrame>,
+    f32,
+    (Option<String>, bool, f32),
+);
+
+/// Measure consecutive auto-width header frames as one shared box.
+fn header_auto_widths(
+    ctx: &mut Ctx<'_>,
+    blocks: &[Block],
+    width: f32,
+    inherited: bool,
+) -> Result<Vec<Option<f32>>, LayoutError> {
+    let mut widths = vec![None; blocks.len()];
+    let mut start = 0;
+    while start < blocks.len() {
+        let Some(Block::Paragraph(first)) = blocks.get(start) else {
+            start += 1;
+            continue;
+        };
+        let Some(frame) =
+            header_frame(ctx.doc, first, inherited).filter(|f| f.width.is_none_or(|w| w.0 <= 0))
+        else {
+            start += 1;
+            continue;
+        };
+        let mut end = start;
+        let mut measured = 0.0f32;
+        while let Some(Block::Paragraph(p)) = blocks.get(end) {
+            if header_frame(ctx.doc, p, inherited).as_deref() != Some(frame.as_ref()) {
+                break;
+            }
+            let props = para_props(ctx.doc, p);
+            if props.num.is_some() {
+                measured = width;
+            } else {
+                let pb = para_block(
+                    ctx,
+                    p,
+                    props,
+                    None,
+                    LineSource::Other,
+                    width,
+                    None,
+                    false,
+                    &[],
+                )?;
+                measured = measured.max(auto_frame_width(ctx.doc, &pb, p));
+            }
+            end += 1;
+        }
+        // A multi-paragraph auto-width frame in a header spans the text area;
+        // a single-paragraph frame sizes to its content (reference measurements).
+        let measured = if end - start > 1 {
+            width
+        } else {
+            (measured + 0.01).min(width)
+        }
+        .max(1.0);
+        for slot in &mut widths[start..end] {
+            *slot = Some(measured);
+        }
+        start = end;
+    }
+    Ok(widths)
+}
+
+fn stack_blocks_impl(
+    ctx: &mut Ctx<'_>,
+    blocks: &[Block],
+    width: f32,
+    body: bool,
+    note_mark: Option<&str>,
+    header_footer: bool,
+) -> Result<Stack, LayoutError> {
     let mut st = Stack::default();
+    let inherited_frames = header_footer
+        && (ctx.doc.default_para.floating_frame.is_some()
+            || ctx
+                .doc
+                .styles
+                .styles
+                .iter()
+                .any(|style| style.ppr.floating_frame.is_some())
+            || ctx
+                .doc
+                .numbering
+                .abstracts
+                .iter()
+                .flat_map(|list| &list.levels)
+                .any(|level| level.ppr.floating_frame.is_some()));
+    let has_frames = header_footer
+        && (inherited_frames
+            || blocks.iter().any(
+                |block| matches!(block, Block::Paragraph(p) if p.props.floating_frame.is_some()),
+            ));
+    let auto_widths = if has_frames {
+        header_auto_widths(ctx, blocks, width, inherited_frames)?
+    } else {
+        Vec::new()
+    };
     let mut y = 0.0f32;
     let mut prev: Option<(Option<String>, bool, f32)> = None;
     let mut first_para = true;
@@ -790,15 +971,40 @@ pub(crate) fn stack_blocks(
     // before) and the box left open by the previous paragraph (its deco, its bottom).
     let mut ahead: Option<ParaBlock> = None;
     let mut open: Option<(Deco, f32)> = None;
+    let mut frame_group: Option<HeaderFrameGroup> = None;
     for (k, b) in blocks.iter().enumerate() {
         match b {
             Block::Paragraph(p) => {
+                let old_y = y;
+                let frame = header_footer
+                    .then(|| header_frame(ctx.doc, p, inherited_frames))
+                    .flatten();
+                let group = frame.as_ref().and_then(|f| {
+                    frame_group
+                        .as_ref()
+                        .filter(|(previous, _, _)| previous == f)
+                        .map(|(_, offset, previous)| (*offset, previous.clone()))
+                });
+                let mut frame_offset = group.as_ref().map_or(0.0, |(offset, _)| *offset);
+                if frame.is_none() {
+                    frame_group = None;
+                }
+                let old_prev = frame.as_ref().and_then(|_| prev.clone());
+                let old_open = frame.as_ref().and_then(|_| open.clone());
+                let paragraph_width = auto_widths.get(k).copied().flatten().unwrap_or_else(|| {
+                    frame
+                        .as_ref()
+                        .and_then(|f| f.width)
+                        .filter(|w| w.0 > 0)
+                        .map_or(width, Twips::to_pt)
+                        .max(1.0)
+                });
                 // The note number mark belongs to the first paragraph of a note only.
                 let mark = if first_para { note_mark } else { None };
                 first_para = false;
                 let pb = match ahead.take() {
                     Some(pb) => pb,
-                    None => build_para(ctx, p, width, body, mark)?,
+                    None => build_para(ctx, p, paragraph_width, body, mark)?,
                 };
                 let joined_above = open
                     .as_ref()
@@ -806,7 +1012,19 @@ pub(crate) fn stack_blocks(
                     .cloned();
                 let mut joined_below = false;
                 if let (Some(d), Some(Block::Paragraph(np))) = (&pb.deco, blocks.get(k + 1)) {
-                    let n = build_para(ctx, np, width, body, None)?;
+                    let next_width =
+                        if let Some(measured) = auto_widths.get(k + 1).copied().flatten() {
+                            measured
+                        } else if header_footer {
+                            header_frame(ctx.doc, np, inherited_frames)
+                                .and_then(|f| f.width)
+                                .filter(|w| w.0 > 0)
+                                .map_or(width, Twips::to_pt)
+                                .max(1.0)
+                        } else {
+                            width
+                        };
+                    let n = build_para(ctx, np, next_width, body, None)?;
                     joined_below =
                         !n.page_break_before && n.deco.as_ref().is_some_and(|nd| d.groups_with(nd));
                     ahead = Some(n);
@@ -817,7 +1035,11 @@ pub(crate) fn stack_blocks(
                     pb
                 };
                 let mut before = pb.space_before;
-                if let Some((ps, pc, pa)) = &prev {
+                let spacing_prev = group
+                    .as_ref()
+                    .map(|(_, previous)| previous)
+                    .or(prev.as_ref());
+                if let Some((ps, pc, pa)) = spacing_prev {
                     let mut after = *pa;
                     // §17.3.1.9 contextualSpacing: ignore spacing between paragraphs of the same style.
                     if *ps == pb.style {
@@ -828,9 +1050,13 @@ pub(crate) fn stack_blocks(
                             after = 0.0;
                         }
                     }
-                    before = crate::flow::collapse_spacing(&mut y, *pa, after, before);
+                    before = if group.is_some() {
+                        crate::flow::collapse_spacing(&mut frame_offset, *pa, after, before)
+                    } else {
+                        crate::flow::collapse_spacing(&mut y, *pa, after, before)
+                    };
                 }
-                y += before;
+                y += before + frame_offset;
                 let y0 = y;
                 let first_idx = st.bands.len();
                 for mut band in pb.lines {
@@ -866,9 +1092,34 @@ pub(crate) fn stack_blocks(
                     st.floats.push((y0, f));
                 }
                 y += pb.space_after;
+                let frame_previous = frame
+                    .as_ref()
+                    .map(|_| (pb.style.clone(), pb.contextual, pb.space_after));
                 prev = Some((pb.style, pb.contextual, pb.space_after));
+                if let (Some(frame), Some(frame_previous)) = (frame, frame_previous) {
+                    frame_group = Some((frame.clone(), y - old_y, frame_previous));
+                    let dx = match frame.x_align.as_deref() {
+                        Some("left") => 0.0,
+                        Some("center") => (width - paragraph_width) / 2.0,
+                        Some("right") => width - paragraph_width,
+                        _ => frame.x.map_or(0.0, Twips::to_pt),
+                    };
+                    let dy = if frame.y_align.is_some() {
+                        0.0
+                    } else {
+                        frame.y.map_or(0.0, Twips::to_pt)
+                    };
+                    for (top, band) in st.bands.iter_mut().skip(first_idx) {
+                        *top += dy;
+                        *band = band.translated(dx, 0.0);
+                    }
+                    y = old_y;
+                    prev = old_prev;
+                    open = old_open;
+                }
             }
             Block::Table(t) => {
+                frame_group = None;
                 let tb = layout_table(ctx, t, width, body)?;
                 for row in &tb.rows {
                     let band = row_band(row, row.h, tb.x, false, false);
@@ -879,7 +1130,9 @@ pub(crate) fn stack_blocks(
                 prev = None;
                 open = None;
             }
-            Block::Opaque(_) => {}
+            Block::Opaque(_) => {
+                frame_group = None;
+            }
         }
     }
     st.h = y.max(0.0);

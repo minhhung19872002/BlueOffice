@@ -4,13 +4,205 @@
 //! insets (§21.1.2.1.1 bodyPr lIns/tIns/rIns/bIns, anchor).
 
 use crate::blocks::{stack_blocks, Ctx};
-use crate::types::{Layer, Line, LineSource, PageItem, PathCmd, ShapePath};
+use crate::types::{Layer, Line, LineSource, Page, PageItem, PathCmd, ShapePath};
 use crate::LayoutError;
 use bo_drawingml::geom::{eval_preset, rect_geometry, FillMode, Seg};
 use bo_model::slide::Guide;
 use bo_model::{Image, Shape, ShapeArt, TextAnchor, TextPath};
 use bo_text::PathCmd as OutlineCmd;
 use std::sync::Arc;
+
+/// Inner text rectangle of an unrotated horizontal text box, relative to its outer
+/// drawing frame. Linked text-box stories use this to continue a line in the next
+/// frame. Vertical and rotated text take a different axis and are intentionally left
+/// to their normal single-box layout until that flow has its own paginator.
+fn horizontal_text_box(img: &Image, shape: &Shape) -> Option<[f32; 4]> {
+    if img.rotation != 0
+        || matches!(
+            shape.style.as_deref().and_then(|s| s.vert.as_deref()),
+            Some("vert" | "vert270")
+        )
+    {
+        return None;
+    }
+    let (w, h) = (
+        img.width.to_pt().max(0.0) as f64,
+        img.height.to_pt().max(0.0) as f64,
+    );
+    let av: Vec<Guide> = shape
+        .adjust
+        .iter()
+        .map(|(n, v)| Guide {
+            name: n.clone(),
+            fmla: format!("val {v}"),
+        })
+        .collect();
+    let geom = eval_preset(&shape.preset, &av, w, h)
+        .and_then(Result::ok)
+        .unwrap_or_else(|| rect_geometry(w, h));
+    let [l, t, r, b] = geom.text_rect.map(|v| v as f32);
+    let [il, it, ir, ib] = shape.insets.map(bo_model::Emu::to_pt);
+    let inner_w = ((r - l).abs() - il - ir).max(1.0);
+    let inner_h = ((b - t).abs() - it - ib).max(0.0);
+    Some([l.min(r) + il, t.min(b) + it, inner_w, inner_h])
+}
+
+#[derive(Clone, Copy)]
+struct LinkedFrame {
+    para: u32,
+    at: u32,
+    page: usize,
+    x: f32,
+    y: f32,
+    inner: [f32; 4],
+}
+
+/// Find the visible frame for a body text box. The first full-size shape item is
+/// the frame outline; later shape items, if any, are text effects and must not be
+/// mistaken for a second linked box.
+fn linked_frame(pages: &[Page], image: &Image, para: u32, at: u32) -> Option<(usize, f32, f32)> {
+    let (w, h) = (image.width.to_pt(), image.height.to_pt());
+    pages.iter().enumerate().find_map(|(pi, page)| {
+        page.items.iter().find_map(|item| match item {
+            PageItem::Shape {
+                x,
+                y,
+                w: item_w,
+                h: item_h,
+                source: LineSource::TextBox { para: p, at: a, .. },
+                ..
+            } if *p == para
+                && *a == at
+                && (*item_w - w).abs() < 0.1
+                && (*item_h - h).abs() < 0.1 =>
+            {
+                Some((pi, *x, *y))
+            }
+            _ => None,
+        })
+    })
+}
+
+/// Continue a linked DrawingML text-box story through its following frames.
+///
+/// Word stores the blocks only in the first `wps:txbx`; every `linkedTxbx` merely
+/// supplies another frame. Normal paragraph layout therefore builds all lines at the
+/// first frame. Once the frames have their final page positions this pass pours those
+/// lines into the available horizontal rectangles in sequence. It deliberately keeps
+/// the original line breaks: each shape can be on a different page, while rewrapping
+/// partially consumed paragraphs requires a story-level line breaker. The common case
+/// (linked columns with equal widths) is exact, retains caret offsets, and never lets
+/// text paint outside the last linked box.
+pub(crate) fn flow_linked_text_boxes(doc: &bo_model::Document, pages: &mut [Page]) {
+    let mut ids = std::collections::BTreeSet::new();
+    for path in bo_model::index::body_paragraphs(doc) {
+        let Some(paragraph) = bo_model::index::para_at(doc, &path) else {
+            continue;
+        };
+        for run in &paragraph.runs {
+            for item in &run.content {
+                let Some(link) = (match item {
+                    bo_model::RunContent::Image(image) => image
+                        .shape
+                        .as_deref()
+                        .and_then(|shape| shape.text_link.as_deref()),
+                    _ => None,
+                }) else {
+                    continue;
+                };
+                ids.insert(link.id);
+            }
+        }
+    }
+    for id in ids {
+        let Some(chain) = bo_model::index::linked_text_box_chain(doc, id) else {
+            continue;
+        };
+        if chain.len() < 2 {
+            continue;
+        }
+        let mut frames = Vec::with_capacity(chain.len());
+        for &(para, at, _) in &chain {
+            let Some(image) = bo_model::index::body_drawing_at(doc, para, at) else {
+                break;
+            };
+            let Some(shape) = image.shape.as_deref() else {
+                break;
+            };
+            let Some(inner) = horizontal_text_box(image, shape) else {
+                break;
+            };
+            let Some((page, x, y)) = linked_frame(pages, image, para as u32, at as u32) else {
+                break;
+            };
+            frames.push(LinkedFrame {
+                para: para as u32,
+                at: at as u32,
+                page,
+                x,
+                y,
+                inner,
+            });
+        }
+        if frames.len() != chain.len() {
+            continue;
+        }
+        let root = frames[0];
+        let mut lines = Vec::new();
+        for page in pages.iter() {
+            lines.extend(page.lines.iter().filter_map(|line| match line.source {
+                LineSource::TextBox { para, at, .. } if para == root.para && at == root.at => {
+                    Some(line.clone())
+                }
+                _ => None,
+            }));
+        }
+        if lines.is_empty() {
+            continue;
+        }
+        // Do not discard the original lines until every target frame was found. A
+        // malformed document can have duplicate sequence numbers, and must remain
+        // visible rather than losing text.
+        for page in pages.iter_mut() {
+            page.lines.retain(|line| {
+                !matches!(line.source, LineSource::TextBox { para, at, .. } if para == root.para && at == root.at)
+            });
+        }
+        let source_x = root.x + root.inner[0];
+        let source_y = root.y + root.inner[1];
+        let mut frame = 0usize;
+        let mut used = (lines[0].top - source_y).max(0.0);
+        let mut previous_bottom = None;
+        for mut line in lines {
+            let mut gap = previous_bottom.map_or(0.0, |bottom: f32| (line.top - bottom).max(0.0));
+            loop {
+                let room = frames[frame].inner[3];
+                if used + gap + line.height <= room + 0.01 || frame + 1 == frames.len() {
+                    break;
+                }
+                frame += 1;
+                used = 0.0;
+                gap = 0.0;
+            }
+            // The final frame clips overset text instead of leaving it below its
+            // outline, matching a fixed-size Word text box.
+            if used + gap + line.height > frames[frame].inner[3] + 0.01 {
+                break;
+            }
+            let target = frames[frame];
+            let dx = target.x + target.inner[0] - source_x;
+            let dy = target.y + target.inner[1] + used + gap - line.top;
+            line.translate(dx, dy);
+            if let LineSource::TextBox { para, at, .. } = &mut line.source {
+                *para = target.para;
+                *at = target.at;
+            }
+            pages[target.page].lines.push(line.clone());
+            used += gap + line.height;
+            previous_bottom = Some(line.top + line.height - dy);
+        }
+    }
+}
 
 /// What a shape draws, relative to the top-left corner of its box.
 #[derive(Debug, Clone, Default)]
@@ -182,7 +374,10 @@ pub(crate) fn shape_drawing(
         paths = crate::shapestyle::styled(ctx.doc, st, paths, w as f32, h as f32);
     }
     let mut out = Drawing::default();
-    if !paths.is_empty() {
+    // A transparent text box still needs a page item: it supplies its selectable frame
+    // and, for a linked story, the target rectangle of a following `linkedTxbx`.
+    // Renderers simply emit no command for an empty path list.
+    if !paths.is_empty() || shape.text.is_some() || shape.text_link.is_some() {
         out.items.push(PageItem::Shape {
             x: 0.0,
             y: 0.0,

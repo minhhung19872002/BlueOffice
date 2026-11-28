@@ -2,8 +2,9 @@
 //! control, tables split across pages, anchored pictures and footnotes.
 
 use crate::blocks::{
-    build_para, deco_items_joined, layout_table, regroup, rewrap_para, row_band, row_notes,
-    split_row, stack_blocks, stack_note, Band, Brk, Ctx, Deco, Joined, ParaBlock, Stack, TableBox,
+    auto_frame_width, build_para, deco_items_joined, layout_table, regroup, rewrap_para, row_band,
+    row_notes, split_row, stack_blocks, stack_note, Band, Brk, Ctx, Deco, Joined, ParaBlock, Stack,
+    TableBox,
 };
 use crate::drawing::Float;
 use crate::page::page_frame;
@@ -22,6 +23,22 @@ const EPS: f32 = 0.01;
 /// Space reserved above the footnote area for the separator (ECMA-376 Part 1, §17.11.23
 /// separator) when it has not been measured ([`note_separator`]).
 const NOTE_SEPARATOR: f32 = 12.0;
+
+/// Collapsed spacing between adjacent paragraphs in the same floating frame.
+fn frame_gap(previous: &ParaBlock, next: &ParaBlock) -> f32 {
+    let same = previous.style == next.style;
+    let after = if same && previous.contextual {
+        0.0
+    } else {
+        previous.space_after
+    };
+    let before = if same && next.contextual {
+        0.0
+    } else {
+        next.space_before
+    };
+    after.max(before)
+}
 
 #[derive(Debug, Clone, PartialEq)]
 struct Prev {
@@ -2223,6 +2240,206 @@ impl Flow {
         Ok(())
     }
 
+    /// Place one floating paragraph without advancing the body flow. The subsequent
+    /// paragraphs use the same exclusion zones as floating tables and pictures.
+    fn place_floating_paragraph(
+        &mut self,
+        ctx: &mut Ctx<'_>,
+        entries: &[(&ParaBlock, &Paragraph, u32)],
+        frame: &bo_model::FloatingFrame,
+    ) -> Result<(), LayoutError> {
+        let Some((first, _, _)) = entries.first() else {
+            return Ok(());
+        };
+        if first.page_break_before && self.page_has_content {
+            self.new_page();
+        }
+        let width = frame
+            .width
+            .filter(|w| w.0 > 0)
+            .map_or_else(
+                || {
+                    if entries.len() > 1 {
+                        first.width
+                    } else {
+                        (auto_frame_width(ctx.doc, first, entries[0].1) + EPS).min(first.width)
+                    }
+                },
+                Twips::to_pt,
+            )
+            .max(1.0);
+        let mut paragraphs = Vec::with_capacity(entries.len());
+        for &(pb, src, base) in entries {
+            let paragraph = if (width - pb.width).abs() > EPS {
+                std::borrow::Cow::Owned(rewrap_para(ctx, src, pb, width, &[])?)
+            } else {
+                std::borrow::Cow::Borrowed(pb)
+            };
+            paragraphs.push((paragraph, base));
+        }
+        let pb = &paragraphs[0].0;
+        let content_height: f32 = paragraphs
+            .iter()
+            .enumerate()
+            .map(|(i, (p, _))| {
+                p.height()
+                    + if i == 0 {
+                        0.0
+                    } else {
+                        frame_gap(&paragraphs[i - 1].0, p)
+                    }
+            })
+            .sum();
+        let height = frame
+            .height
+            .filter(|h| h.0 > 0)
+            .map_or(content_height, |h| {
+                let specified = h.to_pt().max(0.0);
+                if frame.height_rule.as_deref() == Some("exact") {
+                    specified
+                } else {
+                    specified.max(content_height)
+                }
+            });
+        let s = &self.setup;
+        let (pw, ph) = (s.width.to_pt(), s.height.to_pt());
+        let (ml, mr) = (s.margin_left.to_pt(), s.margin_right.to_pt());
+        let (mt, mb) = (s.margin_top.to_pt().abs(), s.margin_bottom.to_pt().abs());
+        let href = match frame.h_anchor.as_deref() {
+            Some("page") => (0.0, pw),
+            Some("margin") => (ml, pw - ml - mr),
+            _ => (self.col_x(), self.col_w()),
+        };
+        let vref = match frame.v_anchor.as_deref() {
+            Some("page") => (0.0, ph),
+            Some("margin") => (mt, ph - mt - mb),
+            _ => (self.y, 0.0),
+        };
+        let odd_page = !self.number.is_multiple_of(2);
+        let x = match frame.x_align.as_deref() {
+            Some("center") => href.0 + (href.1 - width) / 2.0,
+            Some("right") => href.0 + href.1 - width,
+            Some("outside") if odd_page => href.0 + href.1 - width,
+            Some("inside") if !odd_page => href.0 + href.1 - width,
+            Some("left" | "inside" | "outside") => href.0,
+            _ => href.0 + frame.x.map_or(0.0, Twips::to_pt),
+        };
+        let y = if !matches!(frame.v_anchor.as_deref(), Some("page" | "margin"))
+            && frame.y_align.is_some()
+        {
+            // The reference treats vertical alignment relative to text as inline.
+            self.y
+        } else {
+            let inset = if frame.v_anchor.as_deref() == Some("page") {
+                18.0
+            } else {
+                0.0
+            };
+            match frame.y_align.as_deref() {
+                Some("center") => vref.0 + (vref.1 - height) / 2.0,
+                Some("bottom") => vref.0 + vref.1 - height,
+                Some("outside") if odd_page => vref.0 + vref.1 - height - inset,
+                Some("inside") if !odd_page => vref.0 + vref.1 - height - inset,
+                Some("inside" | "outside") => vref.0 + inset,
+                Some("top") => vref.0,
+                _ => vref.0 + frame.y.map_or(0.0, Twips::to_pt),
+            }
+        };
+        let mut top = y;
+        for (index, (paragraph, base)) in paragraphs.iter().enumerate() {
+            if index > 0 {
+                top += frame_gap(&paragraphs[index - 1].0, paragraph);
+            }
+            for image in &paragraph.floats {
+                let (mut items, mut lines, _) = float_item(image, &self.setup, x, top);
+                for item in &mut items {
+                    if let Some(source) = item.source_mut() {
+                        source.rebase(*base);
+                    }
+                }
+                for line in &mut lines {
+                    line.source.rebase(*base);
+                }
+                if let Some(page) = self.pages.last_mut() {
+                    page.items.extend(items);
+                    page.lines.extend(lines);
+                }
+            }
+            for line in &paragraph.lines {
+                self.register_notes(ctx, &line.notes)?;
+                let b = line.translated_ids(x, top, *base);
+                if let Some(page) = self.pages.last_mut() {
+                    page.lines.extend(b.lines);
+                    page.items.extend(b.items);
+                }
+                top += line.h;
+            }
+        }
+        if let Some(deco) = &pb.deco {
+            let mut items = Vec::new();
+            deco_items_joined(
+                deco,
+                y,
+                y + height,
+                Joined {
+                    above: false,
+                    from: y,
+                    shade_from: false,
+                    below: false,
+                },
+                &mut items,
+            );
+            if let Some(page) = self.pages.last_mut() {
+                for mut item in items {
+                    item.translate(x, 0.0);
+                    page.items.push(item);
+                }
+            }
+        }
+        let hs = frame.h_space.map_or(0.0, Twips::to_pt).max(0.0);
+        let vs = frame.v_space.map_or(0.0, Twips::to_pt).max(0.0);
+        let (left, right) = pb
+            .deco
+            .as_ref()
+            .and_then(Deco::border_outer_x)
+            .map_or((0.0, width), |(left, right)| {
+                (left.min(0.0), right.max(width))
+            });
+        let mut z = SideZone {
+            x0: x + left - hs,
+            x1: x + right + hs,
+            y0: y - vs,
+            y1: y + height + vs,
+            side: WrapText::BothSides,
+            outline: None,
+        };
+        match frame.wrap.as_deref() {
+            Some("none") => {}
+            Some("notBeside") => self.excl.push((z.y0, z.y1)),
+            _ => {
+                // Frames leave a side narrower than one inch empty (measured in
+                // the reference at 71.5 pt versus 72 pt); pictures use a different limit.
+                let left_fits = z.x0 - self.col_x() + EPS >= 72.0;
+                let right_fits = self.col_x() + self.col_w() - z.x1 + EPS >= 72.0;
+                match (left_fits, right_fits) {
+                    (false, false) => self.excl.push((z.y0, z.y1)),
+                    (true, false) => {
+                        z.side = WrapText::Left;
+                        self.sides.push(z);
+                    }
+                    (false, true) => {
+                        z.side = WrapText::Right;
+                        self.sides.push(z);
+                    }
+                    (true, true) => self.sides.push(z),
+                }
+            }
+        }
+        self.page_has_content = true;
+        self.prev = None;
+        Ok(())
+    }
+
     /// Place a floating table (ECMA-376 Part 1, §17.4.58 tblpPr) at its anchor
     /// position, whole on the current page, and let the following text wrap around
     /// it on both sides, `leftFromText` / `rightFromText` / `topFromText` /
@@ -2564,6 +2781,41 @@ impl Flow {
                 // §17.3.1.11 framePr dropCap: the paragraph is set beside the next one.
                 let drop_next = matches!(sec.blocks.get(k + 1), Some(Block::Paragraph(_)));
                 match &cur {
+                    Built::Para(pb) if pb.floating_frame.is_some() => {
+                        if let (Some(frame), Block::Paragraph(src)) =
+                            (&pb.floating_frame, &sec.blocks[k])
+                        {
+                            let mut rest = Vec::new();
+                            while let Some(Block::Paragraph(candidate)) = sec.blocks.get(k + 1) {
+                                let props = crate::style::para_props(ctx.doc, candidate);
+                                if props.page_break_before == Some(true)
+                                    || props.floating_frame.as_deref() != Some(frame.as_ref())
+                                {
+                                    break;
+                                }
+                                let built = match next.take() {
+                                    Some(b) => b,
+                                    None => self.build(ctx, si, k + 1, &sec.blocks[k + 1])?,
+                                };
+                                match built {
+                                    (Built::Para(para), para_base) => {
+                                        rest.push((para, candidate, para_base));
+                                        k += 1;
+                                    }
+                                    other => {
+                                        next = Some(other);
+                                        break;
+                                    }
+                                }
+                            }
+                            let mut entries = vec![(pb.as_ref(), src, base)];
+                            entries.extend(
+                                rest.iter()
+                                    .map(|(para, source, id)| (para.as_ref(), *source, *id)),
+                            );
+                            self.place_floating_paragraph(ctx, &entries, frame)?;
+                        }
+                    }
                     Built::Para(pb) if pb.frame.is_some() && drop_next && self.drop.is_none() => {
                         self.drop = Some(pending_drop(pb, base));
                     }

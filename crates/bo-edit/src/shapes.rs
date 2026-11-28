@@ -97,6 +97,13 @@ impl Session {
         }
     }
 
+    /// Address of the editable text-box story represented by a drawing.  For a linked
+    /// text-box follower this is the first shape in the chain; an ordinary text box
+    /// returns its own address.
+    pub fn text_box_story(&self, para: usize, at: usize) -> Option<(usize, usize)> {
+        bo_model::index::text_box_story_root(&self.doc, para, at)
+    }
+
     /// Selection covering the drawing object at (`para`, `at`) — the shape selected as a
     /// whole, like a click on its border (round 22).
     pub fn drawing_selection(&self, para: usize, at: usize) -> Option<Selection> {

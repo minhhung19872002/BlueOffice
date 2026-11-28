@@ -28,7 +28,7 @@
 //! Whatever changes, the result is identical to a full layout of the new
 //! document (property-tested in `tests/incremental.rs`).
 
-use crate::blocks::{stack_blocks, Ctx, Stack};
+use crate::blocks::{stack_header_footer, Ctx, Stack};
 use crate::flow::{float_item, hf_blocks, CachedPara, Checkpoint, Flow};
 use crate::style::ListCounters;
 use crate::types::{LayoutDocument, NoteKey, Page};
@@ -144,6 +144,26 @@ fn scan(doc: &Document) -> Scan {
     }
 }
 
+/// Linked text-box lines are poured into frames after their final page positions are
+/// known. Their geometry can live in a later top-level block, so a local incremental
+/// update cannot safely reuse an earlier root frame. Use a complete body pass instead;
+/// this is also the invalidation boundary for edits to either member of a story.
+fn has_linked_text_boxes(doc: &Document) -> bool {
+    bo_model::index::body_paragraphs(doc).iter().any(|path| {
+        bo_model::index::para_at(doc, path).is_some_and(|paragraph| {
+            paragraph.runs.iter().any(|run| {
+                run.content.iter().any(|item| {
+                    matches!(item, RunContent::Image(image) if image
+                        .shape
+                        .as_deref()
+                        .and_then(|shape| shape.text_link.as_deref())
+                        .is_some())
+                })
+            })
+        })
+    })
+}
+
 fn blocks_have_fields(blocks: &[Block]) -> bool {
     blocks.iter().any(|b| match b {
         Block::Paragraph(p) => p.runs.iter().any(|r| {
@@ -224,7 +244,7 @@ fn decorate(
         let Some(blocks) = hf_blocks(doc, si, header, variant) else {
             continue;
         };
-        let st = stack_blocks(ctx, blocks, w, false, None)?;
+        let st = stack_header_footer(ctx, blocks, w)?;
         let y0 = if header {
             setup.header.to_pt()
         } else {
@@ -427,8 +447,9 @@ impl IncrementalLayout {
             self.probe = None;
             0
         };
-        let mut incremental = self.st.as_ref().is_some_and(|st| {
-            !changes.is_all()
+        let mut incremental = !has_linked_text_boxes(doc)
+            && self.st.as_ref().is_some_and(|st| {
+                !changes.is_all()
                 // Pages of vertical sections (§17.6.20 textDirection) are turned when
                 // finished: they are always laid out again.
                 && !doc
@@ -444,7 +465,7 @@ impl IncrementalLayout {
                     let delta = changes.section(si).map_or(0, |c| c.delta);
                     st.cps[si].len() as isize + delta == s.blocks.len() as isize
                 })
-        });
+            });
         // Edited headers/footers: the body is paginated as before while their heights
         // (which push the body, see `body_area`) stay the same.
         let mut hf_fields = None;
@@ -527,7 +548,9 @@ impl IncrementalLayout {
             hf_fields,
         };
         let pages = std::mem::take(&mut flow.pages);
-        let (pages, meta, _) = self.decorate(&mut ctx, &st, pages, &origins, Vec::new(), None)?;
+        let (mut pages, meta, _) =
+            self.decorate(&mut ctx, &st, pages, &origins, Vec::new(), None)?;
+        crate::drawing::flow_linked_text_boxes(doc, &mut pages);
         st.layout.pages = pages;
         st.meta = meta;
         self.st = Some(st);
@@ -579,7 +602,34 @@ impl IncrementalLayout {
         'find: for si in (0..=first.section).rev() {
             let v = &st.cps[si];
             let hi = if si == first.section {
-                first.start.min(v.len().saturating_sub(1))
+                let mut start = first.start.min(v.len().saturating_sub(1));
+                // A changed paragraph can join the preceding floating frame. Rebuild
+                // from that frame's start even if the old layout had a checkpoint at
+                // the changed paragraph (when it was not yet part of the frame).
+                while start > 0
+                    && st
+                        .built
+                        .get(si)
+                        .and_then(|blocks| blocks.get(start - 1))
+                        .and_then(Option::as_ref)
+                        .map_or_else(
+                            || {
+                                doc.sections
+                                    .get(si)
+                                    .and_then(|s| s.blocks.get(start - 1))
+                                    .is_some_and(|block| match block {
+                                        Block::Paragraph(p) => crate::style::para_props(doc, p)
+                                            .floating_frame
+                                            .is_some(),
+                                        _ => false,
+                                    })
+                            },
+                            |cached| cached.block.floating_frame.is_some(),
+                        )
+                {
+                    start -= 1;
+                }
+                start
             } else {
                 v.len().saturating_sub(1)
             };
@@ -814,7 +864,7 @@ fn hf_heights(
             for v in 0..3u8 {
                 if let Some(blocks) = hf_blocks(doc, si, header, v) {
                     hf_fields |= blocks_have_fields(blocks);
-                    let h = stack_blocks(ctx, blocks, w, false, None)?.h;
+                    let h = stack_header_footer(ctx, blocks, w)?.h;
                     let slot = &mut heights[usize::from(v)];
                     if header {
                         slot.0 = h;

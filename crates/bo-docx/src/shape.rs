@@ -15,7 +15,7 @@ use bo_drawingml::props::{parse_sp_pr, parse_style};
 use bo_model::slide::{Fill, Geometry, Theme, XmlElement};
 use bo_model::{
     fingerprint, Anchor, Color, Emu, Image, Shape, ShapeArt, ShapeLine, SignatureLine, TextAnchor,
-    TextPath, Wrap, WrapText,
+    TextBoxLink, TextPath, Wrap, WrapText,
 };
 
 /// [MS-ODRAWXML] wordprocessingShape namespace (`wps`).
@@ -68,6 +68,21 @@ pub(crate) fn shape_from_wsp(wsp: &XmlElement, theme: Option<&Theme>) -> Shape {
         insets: Shape::INSETS,
         ..Shape::default()
     };
+    s.text_link = child_local(wsp, "linkedTxbx")
+        .and_then(|link| {
+            Some(TextBoxLink {
+                id: link.attr("id").and_then(|v| v.parse().ok()).unwrap_or(0),
+                seq: link.attr("seq")?.parse().ok()?,
+            })
+        })
+        .or_else(|| {
+            let first = child_local(wsp, "txbx")?;
+            Some(TextBoxLink {
+                id: first.attr("id")?.parse().ok()?,
+                seq: 0,
+            })
+        })
+        .map(Box::new);
     // §20.1.9.18 prstGeom; custom geometry (§20.1.9.8) is shown as its bounding rectangle.
     if let Some(Geometry::Preset { name, av }) = &sp.geometry {
         s.preset.clone_from(name);
@@ -471,7 +486,7 @@ pub(crate) fn shape_graphic(
     x.push_str(&format!(
         "<a:graphic xmlns:a=\"{A_NS}\"><a:graphicData uri=\"{WPS_NS}\"><wps:wsp xmlns:wps=\"{WPS_NS}\">"
     ));
-    x.push_str(if txbx.is_some() {
+    x.push_str(if txbx.is_some() || s.text_link.is_some() {
         "<wps:cNvSpPr txBox=\"1\"/>"
     } else {
         "<wps:cNvSpPr/>"
@@ -527,9 +542,18 @@ pub(crate) fn shape_graphic(
         xml_escape(&s.preset),
         crate::shapestyle::effects_xml(style)
     ));
-    if let Some(t) = txbx {
+    if let Some(link) = s.text_link.as_deref().filter(|link| link.seq > 0) {
         x.push_str(&format!(
-            "<wps:txbx><w:txbxContent>{t}</w:txbxContent></wps:txbx>"
+            "<wps:linkedTxbx id=\"{}\" seq=\"{}\"/>",
+            link.id, link.seq
+        ));
+    } else if let Some(t) = txbx {
+        let id = s
+            .text_link
+            .as_deref()
+            .map_or(String::new(), |link| format!(" id=\"{}\"", link.id));
+        x.push_str(&format!(
+            "<wps:txbx{id}><w:txbxContent>{t}</w:txbxContent></wps:txbx>"
         ));
     }
     let anchor = match s.anchor {
@@ -571,6 +595,147 @@ pub(crate) fn shape_graphic(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn linked_text_box_ids_survive_shape_regeneration() {
+        let img = Image {
+            media: String::new(),
+            width: Emu(100),
+            height: Emu(100),
+            anchor: None,
+            crop: None,
+            rotation: 0,
+            description: String::new(),
+            shape: None,
+            format: None,
+            ole: None,
+            src: None,
+        };
+        for (element, expected, content) in [
+            (
+                r#"<wps:txbx id="42"/>"#,
+                TextBoxLink { id: 42, seq: 0 },
+                Some("<w:p/>"),
+            ),
+            (
+                r#"<wps:linkedTxbx id="42" seq="2"/>"#,
+                TextBoxLink { id: 42, seq: 2 },
+                None,
+            ),
+            (
+                r#"<wps:linkedTxbx seq="1"/>"#,
+                TextBoxLink { id: 0, seq: 1 },
+                None,
+            ),
+        ] {
+            let xml = format!(r#"<wps:wsp xmlns:wps="{WPS_NS}">{element}</wps:wsp>"#);
+            let dom = bo_drawingml::dom::parse(xml.as_bytes(), "/test").unwrap();
+            let shape = shape_from_wsp(&dom, None);
+            assert_eq!(shape.text_link.as_deref(), Some(&expected));
+            let written = shape_graphic(&img, &shape, 1, content, None);
+            if expected.seq == 0 {
+                assert!(written.contains(r#"<wps:txbx id="42">"#));
+            } else {
+                assert!(written.contains(&format!(
+                    r#"<wps:linkedTxbx id="{}" seq="{}"/>"#,
+                    expected.id, expected.seq
+                )));
+            }
+            assert!(written.contains(r#"<wps:cNvSpPr txBox="1"/>"#));
+        }
+        for element in ["<wps:txbx/>", r#"<wps:linkedTxbx id="2"/>"#] {
+            let xml = format!(r#"<wps:wsp xmlns:wps="{WPS_NS}">{element}</wps:wsp>"#);
+            let dom = bo_drawingml::dom::parse(xml.as_bytes(), "/test").unwrap();
+            assert!(shape_from_wsp(&dom, None).text_link.is_none());
+        }
+    }
+
+    #[test]
+    fn linked_text_box_ids_survive_docx_edit() {
+        use bo_model::{Block, Document, ParaProps, Paragraph, Run, RunContent, RunProps, Section};
+        let image = |seq| {
+            let shape = Shape {
+                preset: "rect".into(),
+                text_link: Some(Box::new(TextBoxLink { id: 42, seq })),
+                text: (seq == 0).then(|| {
+                    vec![Block::Paragraph(Paragraph::new(
+                        ParaProps::default(),
+                        vec![Run::text("Story", RunProps::default())],
+                    ))]
+                }),
+                insets: Shape::INSETS,
+                ..Shape::default()
+            };
+            Image {
+                media: String::new(),
+                width: Emu(914_400),
+                height: Emu(457_200),
+                anchor: None,
+                crop: None,
+                rotation: 0,
+                description: String::new(),
+                shape: Some(Box::new(shape)),
+                format: None,
+                ole: None,
+                src: None,
+            }
+        };
+        let document = Document {
+            sections: vec![Section::new(vec![Block::Paragraph(Paragraph::new(
+                ParaProps::default(),
+                vec![Run {
+                    props: RunProps::default(),
+                    content: vec![
+                        RunContent::Image(Box::new(image(0))),
+                        RunContent::Image(Box::new(image(1))),
+                    ],
+                }],
+            ))])],
+            ..Document::default()
+        };
+        let bytes = crate::write_docx(&document).unwrap();
+        let mut read = crate::read_docx(&bytes).unwrap();
+        let Block::Paragraph(paragraph) = &mut read.sections[0].blocks[0] else {
+            panic!("paragraph")
+        };
+        for (index, item) in paragraph.runs[0].content.iter_mut().enumerate() {
+            let RunContent::Image(image) = item else {
+                panic!("shape")
+            };
+            let shape = image.shape.as_deref_mut().unwrap();
+            assert_eq!(
+                shape.text_link.as_deref(),
+                Some(&TextBoxLink {
+                    id: 42,
+                    seq: index as u16
+                })
+            );
+            shape.preset = "ellipse".into();
+        }
+        let bytes = crate::write_docx(&read).unwrap();
+        let reread = crate::read_docx(&bytes).unwrap();
+        assert_eq!(
+            bo_model::index::linked_text_box_chain(&reread, 42),
+            Some(vec![(0, 0, 0), (0, bo_model::index::OBJECT.len_utf8(), 1)])
+        );
+        let Block::Paragraph(paragraph) = &reread.sections[0].blocks[0] else {
+            panic!("paragraph")
+        };
+        for (index, item) in paragraph.runs[0].content.iter().enumerate() {
+            let RunContent::Image(image) = item else {
+                panic!("shape")
+            };
+            let shape = image.shape.as_deref().unwrap();
+            assert_eq!(
+                shape.text_link.as_deref(),
+                Some(&TextBoxLink {
+                    id: 42,
+                    seq: index as u16
+                })
+            );
+            assert_eq!(shape.preset, "ellipse");
+        }
+    }
 
     #[test]
     fn css_lengths_and_colors() {

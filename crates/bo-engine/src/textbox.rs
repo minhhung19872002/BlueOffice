@@ -26,8 +26,13 @@ const EMU_PT: f32 = 12_700.0;
 
 /// The open text box editor.
 pub(crate) struct BoxEdit {
+    /// Shape selected by the user.  This can be a linked-story follower, and remains
+    /// distinct from the shape that owns the XML text below.
     pub para: usize,
     pub at: usize,
+    /// First shape in the linked text-box story, which owns `txbxContent`.
+    story_para: usize,
+    story_at: usize,
     pub page: usize,
     pub sub: Session,
     original: Vec<Block>,
@@ -40,6 +45,10 @@ impl BoxEdit {
             para: self.para as u32,
             at: self.at as u32,
         }
+    }
+
+    fn content_address(&self) -> (usize, usize) {
+        (self.story_para, self.story_at)
     }
 }
 
@@ -122,7 +131,8 @@ impl Engine {
                 y: *sy,
                 w: *w,
                 h: *h,
-                text_box: img.shape.as_ref().is_some_and(|sh| sh.text.is_some()),
+                text_box: img.shape.as_ref().is_some_and(|sh| sh.text.is_some())
+                    || s.text_box_story(*para as usize, *at as usize).is_some(),
                 anchored: img.anchor.is_some(),
             })
         })
@@ -201,8 +211,11 @@ impl Engine {
         self.close_note()?;
         self.close_text_box()?;
         let s = self.session.as_ref().ok_or(EngineError::NoDocument)?;
+        let (story_para, story_at) = s
+            .text_box_story(para, at)
+            .ok_or_else(|| EngineError::BadCommand(format!("no text box at {para}:{at}")))?;
         let original = s
-            .drawing(para, at)
+            .drawing(story_para, story_at)
             .and_then(|i| i.shape.as_ref())
             .and_then(|sh| sh.text.clone())
             .ok_or_else(|| EngineError::BadCommand(format!("no text box at {para}:{at}")))?;
@@ -216,6 +229,8 @@ impl Engine {
         self.textbox = Some(BoxEdit {
             para,
             at,
+            story_para,
+            story_at,
             page,
             sub,
             original,
@@ -231,9 +246,10 @@ impl Engine {
         };
         let blocks = sub_blocks(&be.sub);
         let s = self.session.as_mut().ok_or(EngineError::NoDocument)?;
-        s.preview_text_box(be.para, be.at, be.original.clone());
+        let (story_para, story_at) = be.content_address();
+        s.preview_text_box(story_para, story_at, be.original.clone());
         if blocks != be.original {
-            s.set_text_box(be.para, be.at, blocks)
+            s.set_text_box(story_para, story_at, blocks)
                 .map_err(|e| EngineError::BadCommand(e.to_string()))?;
         }
         self.relayout()?;
@@ -397,7 +413,8 @@ impl Engine {
             be.version = be.sub.version();
             let blocks = sub_blocks(&be.sub);
             if let Some(s) = self.session.as_mut() {
-                s.preview_text_box(be.para, be.at, blocks);
+                let (story_para, story_at) = be.content_address();
+                s.preview_text_box(story_para, story_at, blocks);
             }
             dirty = self.relayout()?;
         }
@@ -438,5 +455,107 @@ impl Engine {
             }
         }
         Ok(r)
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use bo_model::{
+        Anchor, Color, Emu, Image, ParaProps, Run, RunContent, RunProps, Shape, ShapeLine,
+        TextAnchor, TextBoxLink, Wrap,
+    };
+
+    fn linked_box(seq: u16, y: i64) -> RunContent {
+        RunContent::Image(Box::new(Image {
+            media: String::new(),
+            width: Emu(1_270_000),
+            height: Emu(508_000),
+            anchor: Some(Anchor {
+                h_relative: "page".into(),
+                v_relative: "page".into(),
+                x: Emu(1_270_000),
+                y: Emu(y),
+                wrap: Wrap::None,
+                ..Anchor::default()
+            }),
+            crop: None,
+            rotation: 0,
+            description: String::new(),
+            shape: Some(Box::new(Shape {
+                preset: "rect".into(),
+                fill: Some(Color::WHITE),
+                line: Some(ShapeLine {
+                    width: Emu(12_700),
+                    color: Color::BLACK,
+                    dash: None,
+                }),
+                text: (seq == 0).then(|| {
+                    vec![Block::Paragraph(Paragraph::new(
+                        ParaProps::default(),
+                        vec![Run::text("Story root", RunProps::default())],
+                    ))]
+                }),
+                text_link: Some(Box::new(TextBoxLink { id: 19, seq })),
+                insets: Shape::INSETS,
+                anchor: TextAnchor::Top,
+                ..Shape::default()
+            })),
+            format: None,
+            src: None,
+            ole: None,
+        }))
+    }
+
+    #[test]
+    fn opening_a_linked_follower_keeps_its_frame_but_edits_the_root_story() {
+        let document = Document {
+            sections: vec![Section::new(vec![
+                Block::Paragraph(Paragraph::new(
+                    ParaProps::default(),
+                    vec![Run {
+                        props: RunProps::default(),
+                        content: vec![linked_box(0, 1_270_000)],
+                    }],
+                )),
+                Block::Paragraph(Paragraph::new(
+                    ParaProps::default(),
+                    vec![Run {
+                        props: RunProps::default(),
+                        content: vec![linked_box(1, 3_810_000)],
+                    }],
+                )),
+            ])],
+            ..Document::default()
+        };
+        let mut engine = Engine::with_bundled_fonts();
+        engine.load(document, "linked.docx").unwrap();
+        let hit = engine.drawing_hit(0, 110.0, 310.0).unwrap();
+        assert_eq!((hit.para, hit.at), (1, 0));
+        assert!(hit.text_box);
+        engine.open_text_box(1, 0, 0).unwrap();
+        {
+            let edit = engine.textbox.as_mut().unwrap();
+            assert_eq!((edit.para, edit.at), (1, 0));
+            assert_eq!(edit.content_address(), (0, 0));
+            let end = edit.sub.para_text(0).unwrap().len();
+            edit.sub
+                .set_selection(bo_edit::Selection::caret(bo_edit::Pos::new(0, end)));
+        }
+        engine
+            .command(Command::InsertText {
+                text: " edited through follower".into(),
+            })
+            .unwrap();
+        engine.close_text_box().unwrap();
+        let session = engine.session().unwrap();
+        let root = session.drawing(0, 0).unwrap().shape.as_deref().unwrap();
+        let follower = session.drawing(1, 0).unwrap().shape.as_deref().unwrap();
+        let Some([Block::Paragraph(paragraph)]) = root.text.as_deref() else {
+            panic!("root text box")
+        };
+        assert_eq!(paragraph.plain_text(), "Story root edited through follower");
+        assert!(follower.text.is_none());
     }
 }

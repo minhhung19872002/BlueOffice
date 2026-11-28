@@ -6,7 +6,7 @@
 //! line breaks, U+000C for page breaks …). Other verbatim markup contributes nothing.
 //! Caret positions are byte offsets into this text.
 
-use crate::write::{Block, Document, Paragraph, RunContent};
+use crate::write::{Block, Document, Image, Paragraph, RunContent};
 
 /// Placeholder for an inline object.
 pub const OBJECT: char = '\u{FFFC}';
@@ -107,6 +107,116 @@ pub fn para_index(p: &Paragraph) -> (String, Vec<ItemSpan>) {
 /// Index text only.
 pub fn para_index_text(p: &Paragraph) -> String {
     para_index(p).0
+}
+
+/// The drawing at a body paragraph id and byte offset in its index text.
+#[must_use]
+pub fn body_drawing_at(doc: &Document, para: usize, at: usize) -> Option<&Image> {
+    let p = para_by_id(doc, para)?;
+    for span in para_index(p).1 {
+        if span.start == at {
+            if let RunContent::Image(image) = &p.runs[span.run].content[span.item] {
+                return Some(image);
+            }
+        }
+    }
+    None
+}
+
+/// Address of the first text box of a linked story in the body, when unambiguous.
+/// The returned pair is the body paragraph id and byte offset of its drawing.
+/// A missing first-box id has the schema default zero; it is used only when exactly
+/// one implicit candidate exists and no explicit root for zero was found.
+#[must_use]
+pub fn linked_text_box_root(doc: &Document, id: u16) -> Option<(usize, usize)> {
+    let mut explicit = Vec::new();
+    let mut implicit = Vec::new();
+    let mut has_follower = false;
+    for (para, path) in body_paragraphs(doc).iter().enumerate() {
+        let Some(p) = para_at(doc, path) else {
+            continue;
+        };
+        for span in para_index(p).1 {
+            let RunContent::Image(image) = &p.runs[span.run].content[span.item] else {
+                continue;
+            };
+            let Some(shape) = image.shape.as_deref() else {
+                continue;
+            };
+            if shape
+                .text_link
+                .as_deref()
+                .is_some_and(|link| link.id == id && link.seq > 0)
+            {
+                has_follower = true;
+            }
+            if shape.text.is_none() {
+                continue;
+            }
+            match shape.text_link.as_deref() {
+                Some(link) if link.id == id && link.seq == 0 => explicit.push((para, span.start)),
+                None if id == 0 && !shape.vml => implicit.push((para, span.start)),
+                _ => {}
+            }
+        }
+    }
+    match explicit.as_slice() {
+        [root] => Some(*root),
+        [] if has_follower && implicit.len() == 1 => implicit.first().copied(),
+        _ => None,
+    }
+}
+
+/// Addresses of a linked text-box story in sequence order, including its root.
+/// Returns `None` if the root or a sequence number is ambiguous.
+#[must_use]
+pub fn linked_text_box_chain(doc: &Document, id: u16) -> Option<Vec<(usize, usize, u16)>> {
+    let (para, at) = linked_text_box_root(doc, id)?;
+    let mut chain = vec![(para, at, 0)];
+    for (para, path) in body_paragraphs(doc).iter().enumerate() {
+        let Some(p) = para_at(doc, path) else {
+            continue;
+        };
+        for span in para_index(p).1 {
+            let RunContent::Image(image) = &p.runs[span.run].content[span.item] else {
+                continue;
+            };
+            let Some(link) = image.shape.as_deref().and_then(|s| s.text_link.as_deref()) else {
+                continue;
+            };
+            if link.id == id && link.seq > 0 {
+                chain.push((para, span.start, link.seq));
+            }
+        }
+    }
+    chain.sort_by_key(|entry| entry.2);
+    if chain.windows(2).any(|pair| pair[0].2 == pair[1].2) {
+        return None;
+    }
+    Some(chain)
+}
+
+/// Address of the text-box story that owns the drawing at `para` / `at`.
+///
+/// A linked follower has no `txbxContent` of its own: its editable content belongs to
+/// the first member of the linked story.  An ordinary text box owns its own story.
+/// `None` means that the address is not a text box, or that the linked story is
+/// malformed/ambiguous and therefore cannot safely be edited as one story.
+#[must_use]
+pub fn text_box_story_root(doc: &Document, para: usize, at: usize) -> Option<(usize, usize)> {
+    let image = body_drawing_at(doc, para, at)?;
+    let shape = image.shape.as_deref()?;
+    match shape.text_link.as_deref() {
+        Some(link) if link.seq > 0 => {
+            let chain = linked_text_box_chain(doc, link.id)?;
+            chain
+                .iter()
+                .any(|&(p, offset, seq)| (p, offset, seq) == (para, at, link.seq))
+                .then_some((chain[0].0, chain[0].1))
+        }
+        Some(_) | None if shape.text.is_some() => Some((para, at)),
+        _ => None,
+    }
 }
 
 /// Location of a body paragraph: `[section, block, (row, cell, block)*]`.
@@ -277,6 +387,153 @@ mod tests {
     use super::*;
     use crate::write::{Image, Run, RunProps, Section, Table};
     use crate::{Emu, Twips};
+
+    #[test]
+    fn linked_story_root_uses_body_offsets_and_avoids_ambiguous_defaults() {
+        let picture = |link: Option<crate::TextBoxLink>| {
+            RunContent::Image(Box::new(Image {
+                media: String::new(),
+                width: Emu(1),
+                height: Emu(1),
+                anchor: None,
+                crop: None,
+                rotation: 0,
+                description: String::new(),
+                format: None,
+                src: None,
+                ole: None,
+                shape: Some(Box::new(crate::Shape {
+                    text: link
+                        .is_none_or(|link| link.seq == 0)
+                        .then(|| vec![Block::Paragraph(Paragraph::default())]),
+                    text_link: link.map(Box::new),
+                    ..crate::Shape::default()
+                })),
+            }))
+        };
+        let paragraph = |link| {
+            Block::Paragraph(Paragraph::new(
+                crate::ParaProps::default(),
+                vec![Run {
+                    props: RunProps::default(),
+                    content: vec![RunContent::Text("Việt".into()), picture(link)],
+                }],
+            ))
+        };
+        let mut doc = Document {
+            sections: vec![Section::new(vec![
+                paragraph(Some(crate::TextBoxLink { id: 42, seq: 0 })),
+                paragraph(None),
+            ])],
+            ..Document::default()
+        };
+        assert_eq!(linked_text_box_root(&doc, 42), Some((0, "Việt".len())));
+        assert_eq!(
+            body_drawing_at(&doc, 0, "Việt".len())
+                .unwrap()
+                .shape
+                .as_deref()
+                .unwrap()
+                .text_link
+                .as_deref(),
+            Some(&crate::TextBoxLink { id: 42, seq: 0 })
+        );
+        assert!(body_drawing_at(&doc, 0, 0).is_none());
+        assert_eq!(linked_text_box_root(&doc, 0), None);
+        doc.sections[0]
+            .blocks
+            .push(paragraph(Some(crate::TextBoxLink { id: 0, seq: 1 })));
+        assert_eq!(linked_text_box_root(&doc, 0), Some((1, "Việt".len())));
+        assert_eq!(
+            linked_text_box_chain(&doc, 0),
+            Some(vec![(1, "Việt".len(), 0), (2, "Việt".len(), 1)])
+        );
+        doc.sections[0]
+            .blocks
+            .push(paragraph(Some(crate::TextBoxLink { id: 42, seq: 2 })));
+        doc.sections[0]
+            .blocks
+            .push(paragraph(Some(crate::TextBoxLink { id: 42, seq: 1 })));
+        assert_eq!(
+            linked_text_box_chain(&doc, 42),
+            Some(vec![
+                (0, "Việt".len(), 0),
+                (4, "Việt".len(), 1),
+                (3, "Việt".len(), 2)
+            ])
+        );
+        doc.sections[0]
+            .blocks
+            .push(paragraph(Some(crate::TextBoxLink { id: 42, seq: 1 })));
+        assert_eq!(linked_text_box_chain(&doc, 42), None);
+        assert_eq!(
+            text_box_story_root(&doc, 4, "Việt".len()),
+            None,
+            "a follower of an ambiguous chain must not edit an arbitrary root"
+        );
+        let mut vml = paragraph(None);
+        let Block::Paragraph(p) = &mut vml else {
+            unreachable!()
+        };
+        let RunContent::Image(image) = &mut p.runs[0].content[1] else {
+            unreachable!()
+        };
+        image.shape.as_mut().unwrap().vml = true;
+        doc.sections[0].blocks.push(vml);
+        assert_eq!(linked_text_box_root(&doc, 0), Some((1, "Việt".len())));
+        doc.sections[0].blocks.push(paragraph(None));
+        assert_eq!(linked_text_box_root(&doc, 0), None);
+        assert_eq!(linked_text_box_root(&doc, 99), None);
+        doc.sections[0]
+            .blocks
+            .push(paragraph(Some(crate::TextBoxLink { id: 42, seq: 0 })));
+        assert_eq!(linked_text_box_root(&doc, 42), None);
+    }
+
+    #[test]
+    fn linked_follower_edits_the_root_story() {
+        let image = |seq| {
+            RunContent::Image(Box::new(Image {
+                media: String::new(),
+                width: Emu(1),
+                height: Emu(1),
+                anchor: None,
+                crop: None,
+                rotation: 0,
+                description: String::new(),
+                format: None,
+                src: None,
+                ole: None,
+                shape: Some(Box::new(crate::Shape {
+                    text: (seq == 0).then(|| vec![Block::Paragraph(Paragraph::default())]),
+                    text_link: Some(Box::new(crate::TextBoxLink { id: 8, seq })),
+                    ..crate::Shape::default()
+                })),
+            }))
+        };
+        let doc = Document {
+            sections: vec![Section::new(vec![
+                Block::Paragraph(Paragraph::new(
+                    crate::ParaProps::default(),
+                    vec![Run {
+                        props: crate::RunProps::default(),
+                        content: vec![image(0)],
+                    }],
+                )),
+                Block::Paragraph(Paragraph::new(
+                    crate::ParaProps::default(),
+                    vec![Run {
+                        props: crate::RunProps::default(),
+                        content: vec![image(1)],
+                    }],
+                )),
+            ])],
+            ..Document::default()
+        };
+        assert_eq!(text_box_story_root(&doc, 0, 0), Some((0, 0)));
+        assert_eq!(text_box_story_root(&doc, 1, 0), Some((0, 0)));
+        assert_eq!(text_box_story_root(&doc, 2, 0), None);
+    }
 
     #[test]
     fn index_text_and_paths() {

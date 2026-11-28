@@ -4,10 +4,14 @@
 // Tests may unwrap: a panic is a test failure.
 #![allow(clippy::unwrap_used)]
 
-use bo_layout::{layout_document, LayoutCache, LayoutDocument, LineSource, PageItem};
+use bo_layout::{
+    layout_document, IncrementalLayout, LayoutCache, LayoutDocument, LayoutOptions, LineSource,
+    PageItem, UpdateKind,
+};
+use bo_model::change::BlockChanges;
 use bo_model::{
     Alignment, Anchor, Block, Color, Document, Emu, HalfPoints, Image, ParaProps, Paragraph, Run,
-    RunContent, RunProps, Section, Shape, ShapeLine, TextAnchor, ThemeFonts, Wrap,
+    RunContent, RunProps, Section, Shape, ShapeLine, TextAnchor, TextBoxLink, ThemeFonts, Wrap,
 };
 use bo_text::FontManager;
 
@@ -156,6 +160,158 @@ fn inline_shape_sits_on_the_baseline() {
         .lines
         .iter()
         .any(|l| matches!(l.source, LineSource::TextBox { para: 0, .. })));
+}
+
+#[test]
+fn linked_text_box_story_continues_in_the_next_frame() {
+    let mut fm = fonts();
+    let anchor = |y| Anchor {
+        h_relative: "page".into(),
+        v_relative: "page".into(),
+        x: Emu(1_270_000),
+        y: Emu(y),
+        wrap: Wrap::None,
+        ..Anchor::default()
+    };
+    let box_at = |seq, y, text: Option<Vec<Block>>| {
+        RunContent::Image(Box::new(Image {
+            media: String::new(),
+            width: Emu(2_540_000),
+            // The inner height holds two ordinary 12 pt Times lines, but not three.
+            height: Emu(508_000),
+            anchor: Some(anchor(y)),
+            crop: None,
+            rotation: 0,
+            description: String::new(),
+            shape: Some(Box::new(Shape {
+                preset: "rect".into(),
+                // A transparent linked frame still needs geometry for flow and hit-test.
+                fill: None,
+                line: None,
+                text,
+                text_link: Some(Box::new(TextBoxLink { id: 42, seq })),
+                insets: Shape::INSETS,
+                anchor: TextAnchor::Top,
+                ..Shape::default()
+            })),
+            format: None,
+            src: None,
+            ole: None,
+        }))
+    };
+    let story = vec![
+        para(vec![Run::text("First marker", RunProps::default())]),
+        para(vec![Run::text("Second marker", RunProps::default())]),
+        para(vec![Run::text("Third marker", RunProps::default())]),
+    ];
+    let d = doc(vec![
+        para(vec![Run {
+            props: RunProps::default(),
+            content: vec![box_at(0, 1_270_000, Some(story))],
+        }]),
+        Block::Paragraph(Paragraph::new(
+            ParaProps {
+                page_break_before: Some(true),
+                ..ParaProps::default()
+            },
+            vec![Run {
+                props: RunProps::default(),
+                content: vec![box_at(1, 3_810_000, None)],
+            }],
+        )),
+    ]);
+    let l = run(&d, &mut fm);
+    assert!(l.pages.len() >= 2);
+    let lines = |page: &bo_layout::Page, para, at| {
+        page.lines
+            .iter()
+            .filter(|line| matches!(line.source, LineSource::TextBox { para: p, at: a, .. } if p == para && a == at))
+            .map(|line| {
+                line.fragments
+                    .iter()
+                    .map(|fragment| fragment.text.as_str())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        lines(&l.pages[0], 0, 0),
+        vec!["First marker", "Second marker"]
+    );
+    assert_eq!(lines(&l.pages[1], 1, 0), vec!["Third marker"]);
+    // The continuation uses the second page's frame, not the overflow position below
+    // the first frame on the first page.
+    let third = l.pages[1]
+        .lines
+        .iter()
+        .find(|line| {
+            matches!(line.source, LineSource::TextBox { para: 1, at: 0, .. })
+                && line
+                    .fragments
+                    .iter()
+                    .any(|f| f.text.as_str().contains("Third"))
+        })
+        .unwrap();
+    assert!(third.top > 300.0);
+}
+
+#[test]
+fn linked_text_box_geometry_forces_a_full_incremental_pass() {
+    let mut fm = fonts();
+    let anchor = Anchor {
+        h_relative: "page".into(),
+        v_relative: "page".into(),
+        wrap: Wrap::None,
+        ..Anchor::default()
+    };
+    let mut d = doc(vec![
+        para(vec![Run {
+            props: RunProps::default(),
+            content: vec![text_box(Some(anchor.clone()), "rect", "Story")],
+        }]),
+        para(vec![Run {
+            props: RunProps::default(),
+            content: vec![text_box(Some(anchor), "rect", "Unused")],
+        }]),
+    ]);
+    for (index, block) in d.sections[0].blocks.iter_mut().enumerate() {
+        let Block::Paragraph(paragraph) = block else {
+            unreachable!();
+        };
+        let RunContent::Image(image) = &mut paragraph.runs[0].content[0] else {
+            unreachable!();
+        };
+        let shape = image.shape.as_mut().unwrap();
+        shape.text_link = Some(Box::new(TextBoxLink {
+            id: 77,
+            seq: index as u16,
+        }));
+        if index == 1 {
+            shape.text = None;
+        }
+    }
+    let mut cache = LayoutCache::new();
+    let mut inc = IncrementalLayout::new();
+    inc.update(
+        &d,
+        &mut fm,
+        &mut cache,
+        LayoutOptions::default(),
+        &BlockChanges::everything(),
+    )
+    .unwrap();
+    let Block::Paragraph(follower) = &mut d.sections[0].blocks[1] else {
+        unreachable!();
+    };
+    let RunContent::Image(image) = &mut follower.runs[0].content[0] else {
+        unreachable!();
+    };
+    image.height = Emu(762_000);
+    let mut changes = BlockChanges::default();
+    changes.splice(0, 1, 1, 1);
+    inc.update(&d, &mut fm, &mut cache, LayoutOptions::default(), &changes)
+        .unwrap();
+    assert_eq!(inc.last_update(), UpdateKind::Full);
 }
 
 #[test]

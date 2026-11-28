@@ -42,6 +42,9 @@ pub(super) fn fixed(scope: &str, id: &str) -> Option<&'static str> {
             ("edit.replace", "R"),
             ("edit.select", "SL"),
             ("home.addins", "AS"),
+            ("format.fontSettings", "FN"),
+            ("format.paragraphSettings", "PG"),
+            ("r18g.editing", "ZN"),
         ],
         "ribbon.tabs.insert" => &[
             ("insert.coverPage", "V"),
@@ -70,6 +73,9 @@ pub(super) fn fixed(scope: &str, id: &str) -> Option<&'static str> {
             ("insert.object", "J"),
             ("insert.equation", "E"),
             ("insert.symbol", "U"),
+            ("insert.pagesGroup", "ZP"),
+            ("insert.linksGroup", "ZL"),
+            ("insert.symbolsGroup", "ZS"),
         ],
         "ribbon.tabs.design" => &[
             ("design.themes", "TH"),
@@ -102,6 +108,7 @@ pub(super) fn fixed(scope: &str, id: &str) -> Option<&'static str> {
             ("layout.align", "AA"),
             ("layout.group", "AG"),
             ("layout.rotate", "AY"),
+            ("layout.pageSetup", "SP"),
         ],
         "ribbon.tabs.references" => &[
             ("references.toc", "T"),
@@ -125,6 +132,7 @@ pub(super) fn fixed(scope: &str, id: &str) -> Option<&'static str> {
             ("references.markCitation", "I"),
             ("references.insertToa", "RT"),
             ("references.updateToa", "RU"),
+            ("references.notesLauncher", "Q"),
         ],
         "ribbon.tabs.mailings" => &[
             ("mailings.envelopes", "E"),
@@ -170,6 +178,10 @@ pub(super) fn fixed(scope: &str, id: &str) -> Option<&'static str> {
             ("review.previous", "F"),
             ("review.next", "H1"),
             ("review.compareMenu", "M"),
+            ("review.trackingOptions", "O"),
+            ("review.commentsGroup", "ZC"),
+            ("review.trackingGroup", "ZT"),
+            ("review.protectGroup", "ZR"),
         ],
         "ribbon.tabs.view" => &[
             ("view.readMode", "F"),
@@ -196,6 +208,7 @@ pub(super) fn fixed(scope: &str, id: &str) -> Option<&'static str> {
             ("view.resetWindow", "T"),
             ("view.switchWindows", "W"),
             ("view.macros", "M"),
+            ("view.properties", "SP"),
         ],
         "doc17.tabImmersive" => &[
             ("ir.columnWidth", "W"),

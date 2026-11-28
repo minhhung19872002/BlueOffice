@@ -1622,7 +1622,7 @@ fn layout_uncached(
             max
         };
         // A chunk of an over-long run continues the line and is cut where it ends.
-        if ink > max + 0.01
+        if ink > max + FIT_EPS
             && (word.chunk == Chunk::Next || (word.chunk == Chunk::First && cur.is_empty()))
         {
             let (_, used) = position(&cur, start_x, &tab_ctx);
@@ -1635,7 +1635,7 @@ fn layout_uncached(
                 continue;
             }
         }
-        if ink > room + 0.01 && word.chunk == Chunk::No {
+        if ink > room + FIT_EPS && word.chunk == Chunk::No {
             // §17.15.1.10 autoHyphenation: the first part of the word and a hyphen.
             let split = hyph
                 .as_ref()
@@ -1651,14 +1651,14 @@ fn layout_uncached(
                 continue;
             }
         }
-        if ink > room + 0.01 && !cur.is_empty() {
+        if ink > room + FIT_EPS && !cur.is_empty() {
             lines.push(std::mem::take(&mut cur));
             line_breaks.push(None);
             queue.push_front(word);
             in_row = 0;
             continue;
         }
-        if cur.is_empty() && ink > max + 0.01 && word.char_count() > 1 {
+        if cur.is_empty() && ink > max + FIT_EPS && word.char_count() > 1 {
             // See the wrapped case above: an indivisible word is placed as it is.
             let parts = explode(&word, fonts);
             if parts.len() > 1 {
@@ -2045,6 +2045,12 @@ fn layout_uncached(
         numbered: !props.suppress_line_numbers.unwrap_or(false),
     })
 }
+
+/// Slack allowed when a word is tested against the line's room (points). The reference
+/// word processor moves a word down once it passes the right edge by 0.006 pt (black-box:
+/// a framed paragraph whose `hSpace` moves from 198 to 200 twips pushes the line's last
+/// word down), so only float rounding is tolerated here.
+const FIT_EPS: f32 = 0.003;
 
 /// Split `word` at an automatic hyphenation point (ECMA-376 Part 1, §17.15.1.10)
 /// so that its first part and a hyphen fit after `cur` in a line `max` wide: the

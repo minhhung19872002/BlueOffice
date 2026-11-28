@@ -978,7 +978,11 @@ impl DocWindow {
     /// Status bar word count: "1 word", "2 words" (singular as on the reference).
     fn status_words(&self) -> String {
         let n = self.view.word_count();
-        let key = if n == 1 { "status.word" } else { "status.words" };
+        let key = if n == 1 {
+            "status.word"
+        } else {
+            "status.words"
+        };
         self.strings.fmt(key, &[("count", &n.to_string())])
     }
 

@@ -436,6 +436,11 @@ pub struct Line {
     /// rotated about a pivot; its own coordinates are those before the rotation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rotation: Option<LineRotation>,
+    /// Drawn clipped to this page rectangle `[x, y, w, h]` (points): text box text
+    /// stops at the edge of its text rectangle (§17.17.1 txbxContent, black-box:
+    /// overset text of a fixed-size box is cut inside the insets).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clip: Option<[f32; 4]>,
 }
 
 /// Rotation of a line about a pivot point (page coordinates, points).
@@ -544,6 +549,10 @@ impl Line {
         if let Some(r) = &mut self.rotation {
             r.cx += dx;
             r.cy += dy;
+        }
+        if let Some(c) = &mut self.clip {
+            c[0] += dx;
+            c[1] += dy;
         }
     }
 }

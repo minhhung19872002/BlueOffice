@@ -869,6 +869,11 @@ fn underline_commands(
 }
 
 fn line_commands(line: &Line, fonts: &FontManager, commands: &mut Vec<Command>) {
+    // Text box text cut at the outline of its shape.
+    let clip = line.clip.filter(|_| !line.fragments.is_empty());
+    if let Some([x, y, w, h]) = clip {
+        commands.push(Command::PushClip { x, y, w, h });
+    }
     // Vertical text in a table cell (ECMA-376 Part 1, §17.4.72 textDirection).
     if let Some(r) = line.rotation.filter(|_| !line.fragments.is_empty()) {
         commands.push(Command::PushTransform { m: r.matrix() });
@@ -940,6 +945,9 @@ fn line_commands(line: &Line, fonts: &FontManager, commands: &mut Vec<Command>) 
     }
     if line.rotation.is_some() && !line.fragments.is_empty() {
         commands.push(Command::PopTransform);
+    }
+    if clip.is_some() {
+        commands.push(Command::PopClip);
     }
 }
 

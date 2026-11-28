@@ -339,8 +339,24 @@ fn vertical_linked_text_box_story_continues_in_the_next_frame() {
         } else {
             assert!((a0 - 107.2).abs() < 0.1, "{vert}: starts at the left");
         }
-        // The overset third column is not drawn outside the last box.
-        assert!(find("Third marker").is_none(), "{vert}");
+        // The overset third column starts inside the last box and is cut at the edge
+        // of its text rectangle, as on the reference.
+        let third = l.pages[0]
+            .lines
+            .iter()
+            .find(|line| line.fragments.iter().any(|f| f.text.contains("Third")))
+            .expect(vert);
+        let clip = third.clip.expect("clipped");
+        assert!(
+            (clip[0] - 207.2).abs() < 0.1 && (clip[2] - 25.6).abs() < 0.1,
+            "{vert}: {clip:?}"
+        );
+        let (_, c0, c1) = find("Third marker").expect(vert);
+        if forward {
+            assert!(c0 < 207.2 && c1 > 207.2, "{vert}: third {c0}–{c1}");
+        } else {
+            assert!(c0 < 232.8 && c1 > 232.8, "{vert}: third {c0}–{c1}");
+        }
     }
 }
 

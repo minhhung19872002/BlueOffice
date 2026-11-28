@@ -335,6 +335,7 @@ fn rel_line_band(rl: &RelLine, source: LineSource) -> Band {
         end: rl.end,
         carets: rl.carets.clone(),
         rotation: None,
+        clip: None,
     }];
     lines.extend(boxed);
     Band {
@@ -2164,6 +2165,7 @@ pub(crate) fn row_band(
             end: 0,
             carets: vec![(0, rx1)].into(),
             rotation: None,
+            clip: None,
         });
         if let Some((color, deleted)) = row.revision {
             // Light tint of the author's colour behind the row; deleted rows struck out.

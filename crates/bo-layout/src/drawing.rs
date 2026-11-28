@@ -58,6 +58,14 @@ struct LinkedFrame {
     turn: i32,
 }
 
+impl LinkedFrame {
+    /// The text rectangle on the page: overset text is cut at its edge.
+    fn clip(&self) -> [f32; 4] {
+        let [l, t, w, h] = self.inner;
+        [self.x + l, self.y + t, w, h]
+    }
+}
+
 /// Page-space bounding box `[x0, y0, x1, y1]` of a line as drawn (after its rotation).
 fn drawn_box(line: &Line) -> [f32; 4] {
     let x0 = line.fragments.iter().map(|f| f.x).fold(f32::MAX, f32::min);
@@ -86,8 +94,9 @@ fn drawn_box(line: &Line) -> [f32; 4] {
 /// Pour the columns of a vertical linked story (`turn` 90: first column at the right,
 /// next ones to its left; -90: from the left) into `frames` in order. Columns keep
 /// their line breaks and the gaps between them; a column that does not fit across the
-/// frame's inner width goes to the next frame, and the last frame clips overset text
-/// (black-box: the reference shows the following columns in the second box).
+/// frame's inner width goes to the next frame, and the last frame cuts overset text at
+/// the edge of its text rectangle (black-box: the reference shows the following columns
+/// in the second box, the one that does not fit cut inside the insets).
 fn flow_vertical(frames: &[LinkedFrame], lines: Vec<Line>, pages: &mut [Page]) {
     let root = frames[0];
     let source_y = root.y + root.inner[1];
@@ -114,7 +123,9 @@ fn flow_vertical(frames: &[LinkedFrame], lines: Vec<Line>, pages: &mut [Page]) {
             used = 0.0;
             gap = 0.0;
         }
-        if used + gap + thick > frames[frame].inner[2] + 0.01 {
+        // Overset text of the last frame: a column that starts inside it is drawn cut
+        // at the edge of the text rectangle, later ones are dropped.
+        if used + gap >= frames[frame].inner[2] {
             break;
         }
         let target = frames[frame];
@@ -127,6 +138,7 @@ fn flow_vertical(frames: &[LinkedFrame], lines: Vec<Line>, pages: &mut [Page]) {
         let dx = x - b[0];
         let dy = target.y + target.inner[1] - source_y;
         line.translate(dx, dy);
+        line.clip = Some(target.clip());
         if let LineSource::TextBox { para, at, .. } = &mut line.source {
             *para = target.para;
             *at = target.at;
@@ -271,15 +283,17 @@ pub(crate) fn flow_linked_text_boxes(doc: &bo_model::Document, pages: &mut [Page
                 used = 0.0;
                 gap = 0.0;
             }
-            // The final frame clips overset text instead of leaving it below its
-            // outline, matching a fixed-size Word text box.
-            if used + gap + line.height > frames[frame].inner[3] + 0.01 {
+            // The final frame cuts overset text at its text rectangle, matching a
+            // fixed-size Word text box: a line that starts inside it is kept, later ones
+            // dropped.
+            if used + gap >= frames[frame].inner[3] {
                 break;
             }
             let target = frames[frame];
             let dx = target.x + target.inner[0] - source_x;
             let dy = target.y + target.inner[1] + used + gap - line.top;
             line.translate(dx, dy);
+            line.clip = Some(target.clip());
             if let LineSource::TextBox { para, at, .. } = &mut line.source {
                 *para = target.para;
                 *at = target.at;
@@ -541,6 +555,19 @@ pub(crate) fn shape_drawing(
                     scale_y(c, k);
                 }
             }
+        }
+    }
+    // A fixed-size box cuts overset text at the edge of its text rectangle (inside the
+    // insets; black-box: a vertical column that does not fit is cut 7.2 pt inside the
+    // border); text that does not wrap in the shape and text of a rotated shape are left
+    // as they are.
+    if img.rotation == 0 && !no_wrap {
+        let grown = match out.items.first() {
+            Some(PageItem::Shape { h: sh, .. }) => (*sh - h as f32).max(0.0),
+            _ => 0.0,
+        };
+        for l in &mut out.lines {
+            l.clip = Some([x0, y0, inner_w, inner_h + grown]);
         }
     }
     // Round 22: Text Effects › Transform — the text drawn warped (§20.1.9.19 prstTxWarp).

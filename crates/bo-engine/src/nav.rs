@@ -620,6 +620,7 @@ mod tests {
                 .collect::<Vec<_>>()
                 .into(),
             rotation: None,
+            clip: None,
         }
     }
 

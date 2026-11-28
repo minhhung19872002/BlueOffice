@@ -578,17 +578,21 @@ impl Document {
 /// Words (whitespace-separated) of `blocks` as [`Document::plain_text`] counts them.
 pub fn blocks_word_count(blocks: &[Block]) -> usize {
     let mut v = Vec::new();
-    blocks_text(blocks, &mut v);
+    blocks_text_by(blocks, &mut v, Paragraph::word_text);
     v.iter().map(|t| t.split_whitespace().count()).sum()
 }
 
 fn blocks_text(blocks: &[Block], out: &mut Vec<String>) {
+    blocks_text_by(blocks, out, Paragraph::plain_text);
+}
+
+fn blocks_text_by(blocks: &[Block], out: &mut Vec<String>, text: fn(&Paragraph) -> String) {
     // Text of paragraphs whose mark is a tracked deletion (§17.13.5.15) joins the next one.
     let mut carry = String::new();
     for (i, b) in blocks.iter().enumerate() {
         match b {
             Block::Paragraph(p) => {
-                carry.push_str(&p.plain_text());
+                carry.push_str(&text(p));
                 let joins = p.props.mark_del.is_some()
                     && matches!(blocks.get(i + 1), Some(Block::Paragraph(_)));
                 if !joins {
@@ -602,7 +606,7 @@ fn blocks_text(blocks: &[Block], out: &mut Vec<String>) {
                         .iter()
                         .map(|c| {
                             let mut v = Vec::new();
-                            blocks_text(&c.blocks, &mut v);
+                            blocks_text_by(&c.blocks, &mut v, text);
                             v.join(" ")
                         })
                         .collect();
@@ -1312,6 +1316,22 @@ impl Paragraph {
         for r in self.runs.iter().filter(|r| r.props.del.is_none()) {
             for c in &r.content {
                 c.push_text(&mut s);
+            }
+        }
+        s
+    }
+
+    /// Text as the word count sees it: like [`Self::plain_text`] without the object
+    /// placeholders of pictures and drawings, which the reference word processor does not
+    /// count as words (black-box: an inline picture or an anchored text box adds 0 words,
+    /// an equation adds one).
+    pub fn word_text(&self) -> String {
+        let mut s = String::new();
+        for r in self.runs.iter().filter(|r| r.props.del.is_none()) {
+            for c in &r.content {
+                if !matches!(c, RunContent::Image(_) | RunContent::Opaque(_)) {
+                    c.push_text(&mut s);
+                }
             }
         }
         s
@@ -3762,6 +3782,45 @@ fn roman(n: i32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn word_count_skips_pictures_but_counts_equations() {
+        // Measured on the reference word processor: "alpha beta" + an inline picture = 2
+        // words, + an equation = 3.
+        let picture = RunContent::Image(Box::new(Image {
+            media: String::new(),
+            width: crate::Emu(1),
+            height: crate::Emu(1),
+            anchor: None,
+            crop: None,
+            rotation: 0,
+            description: String::new(),
+            format: None,
+            src: None,
+            ole: None,
+            shape: None,
+        }));
+        let math = RunContent::Markup(Raw {
+            xml: "<m:oMath><m:r><m:t>x+1</m:t></m:r></m:oMath>".into(),
+            fingerprint: 0,
+        });
+        let para = |content| {
+            Block::Paragraph(Paragraph::new(
+                ParaProps::default(),
+                vec![Run {
+                    props: RunProps::default(),
+                    content,
+                }],
+            ))
+        };
+        let blocks = vec![
+            para(vec![RunContent::Text("alpha beta".into()), picture.clone()]),
+            para(vec![picture]),
+        ];
+        assert_eq!(blocks_word_count(&blocks), 2);
+        let blocks = [blocks, vec![para(vec![math])]].concat();
+        assert_eq!(blocks_word_count(&blocks), 3);
+    }
 
     #[test]
     fn hex_color() {

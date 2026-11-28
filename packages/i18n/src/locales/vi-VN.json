@@ -849,6 +849,7 @@
   "status": {
     "page": "Trang {{current}}/{{total}}",
     "words": "{{count}} từ",
+    "word": "{{count}} từ",
     "zoom": "{{value}}%",
     "engine": "Lõi: {{backend}}",
     "ready": "Sẵn sàng",

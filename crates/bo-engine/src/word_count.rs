@@ -60,10 +60,9 @@ impl Counts {
                 any = true;
             }
         }
-        self.words += text
-            .split_whitespace()
-            .filter(|w| w.chars().any(|c| c != '\u{FFFC}'))
-            .count();
+        // Pictures and drawings are already left out of `text`; the U+FFFC of an equation
+        // counts as a word, as in the reference word processor.
+        self.words += text.split_whitespace().count();
         self.paragraphs += usize::from(any);
     }
 }
@@ -100,7 +99,7 @@ fn count_blocks(blocks: &[Block], boxes: bool, c: &mut Counts) {
     for b in blocks {
         match b {
             Block::Paragraph(p) => {
-                c.add_paragraph(&p.plain_text());
+                c.add_paragraph(&p.word_text());
                 if boxes {
                     let mut inner = Vec::new();
                     text_boxes(p, &mut inner);

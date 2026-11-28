@@ -963,11 +963,7 @@ impl DocWindow {
                     ("total", &total.to_string()),
                 ],
             );
-            let words = self.strings.fmt(
-                "status.words",
-                &[("count", &self.view.word_count().to_string())],
-            );
-            return (page, words);
+            return (page, self.status_words());
         }
         let page = self.strings.fmt(
             "status.page",
@@ -976,11 +972,14 @@ impl DocWindow {
                 ("total", &self.view.page_count().to_string()),
             ],
         );
-        let words = self.strings.fmt(
-            "status.words",
-            &[("count", &self.view.word_count().to_string())],
-        );
-        (page, words)
+        (page, self.status_words())
+    }
+
+    /// Status bar word count: "1 word", "2 words" (singular as on the reference).
+    fn status_words(&self) -> String {
+        let n = self.view.word_count();
+        let key = if n == 1 { "status.word" } else { "status.words" };
+        self.strings.fmt(key, &[("count", &n.to_string())])
     }
 
     /// Place the status bar items after their measured texts. Gaps measured on the

@@ -183,6 +183,101 @@ fn text_box_text_starts_inside_its_outline() {
 }
 
 #[test]
+fn rotated_text_box_turns_its_text_about_the_box_centre() {
+    // Measured on the reference word processor: a text box rotated 30° shows its lines at
+    // 30° inside the turned outline, overset text cut at the text rectangle.
+    let mut fm = fonts();
+    let RunContent::Image(mut img) = text_box(
+        Some(Anchor {
+            h_relative: "page".into(),
+            v_relative: "page".into(),
+            x: Emu(1_270_000),
+            y: Emu(1_270_000),
+            wrap: Wrap::None,
+            ..Anchor::default()
+        }),
+        "rect",
+        "Rotated text box",
+    ) else {
+        unreachable!()
+    };
+    img.rotation = 30 * 60_000;
+    let d = doc(vec![para(vec![Run {
+        props: RunProps::default(),
+        content: vec![RunContent::Image(img)],
+    }])]);
+    let l = run(&d, &mut fm);
+    let line = l.pages[0]
+        .lines
+        .iter()
+        .find(|l| matches!(l.source, LineSource::TextBox { .. }))
+        .unwrap();
+    let r = line.rotation.expect("turned with the shape");
+    assert!((r.degrees - 30.0).abs() < 0.01);
+    // The pivot is the centre of the 200 × 100 pt box at (100, 100).
+    assert!(
+        (r.cx - 200.0).abs() < 0.01 && (r.cy - 150.0).abs() < 0.01,
+        "{r:?}"
+    );
+    assert!(line.clip.is_some());
+}
+
+#[test]
+fn text_box_without_wrapping_takes_the_width_of_its_text() {
+    // Measured on the reference word processor (wrap="none", no autofit): "Hi" makes the
+    // box as wide as the text plus the insets and the outline; a long story still breaks
+    // at the column width less the insets and the box takes that whole width.
+    let shape_width = |text: &str| {
+        let mut fm = fonts();
+        let RunContent::Image(mut img) = text_box(
+            Some(Anchor {
+                h_relative: "page".into(),
+                v_relative: "page".into(),
+                x: Emu(1_270_000),
+                y: Emu(1_270_000),
+                wrap: Wrap::None,
+                ..Anchor::default()
+            }),
+            "rect",
+            text,
+        ) else {
+            unreachable!()
+        };
+        img.shape.as_mut().unwrap().style = Some(Box::new(bo_model::shape_style::ShapeStyle {
+            no_wrap: true,
+            ..Default::default()
+        }));
+        let d = doc(vec![para(vec![Run {
+            props: RunProps::default(),
+            content: vec![RunContent::Image(img)],
+        }])]);
+        let l = run(&d, &mut fm);
+        let w = l.pages[0]
+            .items
+            .iter()
+            .find_map(|i| match i {
+                PageItem::Shape { w, .. } => Some(*w),
+                _ => None,
+            })
+            .unwrap();
+        let text_right = l.pages[0]
+            .lines
+            .iter()
+            .filter(|l| matches!(l.source, LineSource::TextBox { .. }))
+            .count();
+        (w, text_right)
+    };
+    let (short, lines) = shape_width("Hi");
+    assert_eq!(lines, 1);
+    // 7.2 pt insets and half the 1 pt outline on each side around the text.
+    assert!(short > 15.4 && short < 40.0, "{short}");
+    let (long, lines) = shape_width(&"word ".repeat(200));
+    assert!(lines > 1);
+    // The test page has a 468 pt column: the box spans about the whole of it.
+    assert!((long - 469.0).abs() < 0.5, "{long}");
+}
+
+#[test]
 fn inline_shape_sits_on_the_baseline() {
     let mut fm = fonts();
     let d = doc(vec![para(vec![Run {
@@ -399,10 +494,14 @@ fn vertical_linked_text_box_story_continues_in_the_next_frame() {
             .iter()
             .find(|line| line.fragments.iter().any(|f| f.text.contains("Third")))
             .expect(vert);
-        let clip = third.clip.expect("clipped");
+        // The clip is in the column's own coordinates: turn it back to the page.
+        let [cx, cy, cw, ch] = third.clip.expect("clipped");
+        let r = third.rotation.expect("vertical column");
+        let xs = [r.apply(cx, cy).0, r.apply(cx + cw, cy + ch).0];
+        let (x0, x1) = (xs[0].min(xs[1]), xs[0].max(xs[1]));
         assert!(
-            (clip[0] - 207.2).abs() < 0.1 && (clip[2] - 25.6).abs() < 0.1,
-            "{vert}: {clip:?}"
+            (x0 - 207.2).abs() < 0.1 && (x1 - x0 - 25.6).abs() < 0.1,
+            "{vert}: {x0}–{x1}"
         );
         let (_, c0, c1) = find("Third marker").expect(vert);
         if forward {

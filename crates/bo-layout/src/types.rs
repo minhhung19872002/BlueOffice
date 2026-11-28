@@ -436,9 +436,10 @@ pub struct Line {
     /// rotated about a pivot; its own coordinates are those before the rotation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rotation: Option<LineRotation>,
-    /// Drawn clipped to this page rectangle `[x, y, w, h]` (points): text box text
-    /// stops at the edge of its text rectangle (§17.17.1 txbxContent, black-box:
-    /// overset text of a fixed-size box is cut inside the insets).
+    /// Drawn clipped to this rectangle `[x, y, w, h]` (points, in the line's own
+    /// coordinates, before its rotation): text box text stops at the edge of its text
+    /// rectangle (§17.17.1 txbxContent, black-box: overset text of a fixed-size box is cut
+    /// inside the insets).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clip: Option<[f32; 4]>,
 }

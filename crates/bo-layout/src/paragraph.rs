@@ -990,7 +990,7 @@ fn drawing_of(
         note: None,
         textbox: None,
     };
-    shape_drawing(&mut ctx, img, shape, at as u32)
+    shape_drawing(&mut ctx, img, shape, at as u32, inp.width)
 }
 
 fn layout_uncached(

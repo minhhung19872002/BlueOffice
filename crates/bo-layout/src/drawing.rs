@@ -4,7 +4,7 @@
 //! insets (§21.1.2.1.1 bodyPr lIns/tIns/rIns/bIns, anchor).
 
 use crate::blocks::{stack_blocks, Ctx};
-use crate::types::{Layer, Line, LineSource, Page, PageItem, PathCmd, ShapePath};
+use crate::types::{Layer, Line, LineRotation, LineSource, Page, PageItem, PathCmd, ShapePath};
 use crate::LayoutError;
 use bo_drawingml::geom::{eval_preset, rect_geometry, FillMode, Seg};
 use bo_model::slide::Guide;
@@ -103,6 +103,24 @@ fn drawn_box(line: &Line) -> [f32; 4] {
     )
 }
 
+/// `rect` (drawn coordinates) in the line's own coordinates, before its rotation.
+fn own_rect(line: &Line, [x, y, w, h]: [f32; 4]) -> [f32; 4] {
+    let Some(r) = line.rotation else {
+        return [x, y, w, h];
+    };
+    let pts = [
+        r.invert(x, y),
+        r.invert(x + w, y),
+        r.invert(x, y + h),
+        r.invert(x + w, y + h),
+    ];
+    let [a, b, c, d] = pts.iter().fold(
+        [f32::MAX, f32::MAX, f32::MIN, f32::MIN],
+        |[a, b, c, d], &(px, py)| [a.min(px), b.min(py), c.max(px), d.max(py)],
+    );
+    [a, b, c - a, d - b]
+}
+
 /// Pour the columns of a vertical linked story (`turn` 90: first column at the right,
 /// next ones to its left; -90: from the left) into `frames` in order. Columns keep
 /// their line breaks and the gaps between them; a column that does not fit across the
@@ -150,7 +168,7 @@ fn flow_vertical(frames: &[LinkedFrame], lines: Vec<Line>, pages: &mut [Page]) {
         let dx = x - b[0];
         let dy = target.y + target.inner[1] - source_y;
         line.translate(dx, dy);
-        line.clip = Some(target.clip());
+        line.clip = Some(own_rect(&line, target.clip()));
         if let LineSource::TextBox { para, at, .. } = &mut line.source {
             *para = target.para;
             *at = target.at;
@@ -383,6 +401,7 @@ pub(crate) fn shape_drawing(
     img: &Image,
     shape: &Shape,
     at: u32,
+    column: f32,
 ) -> Result<Drawing, LayoutError> {
     let (w, h) = (
         img.width.to_pt().max(0.0) as f64,
@@ -526,7 +545,19 @@ pub(crate) fn shape_drawing(
     };
     let no_wrap = body.is_some_and(|b| b.no_wrap);
     let line_len = if turn == 0 { inner_w } else { inner_h.max(1.0) };
-    let wrap_w = if no_wrap { 20_000.0 } else { line_len };
+    // Text that does not wrap in the shape (§21.1.2.1.1 bodyPr wrap="none") still breaks
+    // at the column width less the insets, and the box takes the width of its longest
+    // line (black-box: "Hi" makes a 150 pt box 25.75 pt wide; a long story breaks at the
+    // 432 pt column and the box grows to 432.7 pt).
+    let fit_width = no_wrap && turn == 0 && img.rotation == 0;
+    let wrap_w = if fit_width {
+        let raw = shape.insets.map(bo_model::Emu::to_pt);
+        (column - raw[0] - raw[2]).max(1.0)
+    } else if no_wrap {
+        20_000.0
+    } else {
+        line_len
+    };
     let saved = (ctx.textbox.replace((at, 0)), ctx.other_lists.clone());
     let st = stack_blocks(ctx, blocks, wrap_w, false, None);
     ctx.textbox = saved.0;
@@ -569,17 +600,65 @@ pub(crate) fn shape_drawing(
             }
         }
     }
+    let mut inner_w = inner_w;
+    if fit_width && !out.lines.is_empty() {
+        let right = out
+            .lines
+            .iter()
+            .flat_map(|l| l.fragments.iter())
+            .filter(|f| !f.text.trim().is_empty())
+            .map(|f| f.x + f.width)
+            .fold(x0, f32::max);
+        // A story broken at the column width keeps the whole width (432.7 pt above),
+        // a shorter one takes its longest line.
+        let paragraphs = blocks
+            .iter()
+            .filter(|b| matches!(b, bo_model::Block::Paragraph(_)))
+            .count();
+        let longest = if out.lines.len() > paragraphs {
+            wrap_w
+        } else {
+            right - x0
+        };
+        let new_w = (longest + il + ir).max(1.0);
+        if let Some(PageItem::Shape { w: sw, paths, .. }) = out.items.first_mut() {
+            let k = new_w / (w as f32).max(1.0);
+            *sw = new_w;
+            for p in paths.iter_mut() {
+                for c in &mut p.segs {
+                    scale_x(c, k);
+                }
+            }
+        }
+        inner_w = longest;
+    }
+    // Horizontal text of a rotated shape turns with it about the box centre (black-box: a
+    // text box rotated 30° shows its lines at 30°; §20.1.7.6 xfrm rot). Vertical text of a
+    // rotated shape keeps its own quarter turn only.
+    let spin = crate::blocks::rotation_of(img);
+    if turn == 0 && spin != 0.0 {
+        for l in &mut out.lines {
+            l.rotation = Some(LineRotation {
+                degrees: spin,
+                cx: w as f32 / 2.0,
+                cy: h as f32 / 2.0,
+            });
+        }
+    }
     // A fixed-size box cuts overset text at the edge of its text rectangle (inside the
     // insets; black-box: a vertical column that does not fit is cut 7.2 pt inside the
-    // border); text that does not wrap in the shape and text of a rotated shape are left
-    // as they are.
-    if img.rotation == 0 && !no_wrap {
+    // border); text that does not wrap in a quarter-turned or rotated shape is left as it is.
+    if (!no_wrap || fit_width) && (turn == 0 || spin == 0.0) {
         let grown = match out.items.first() {
             Some(PageItem::Shape { h: sh, .. }) => (*sh - h as f32).max(0.0),
             _ => 0.0,
         };
+        let rect = [x0, y0, inner_w, inner_h + grown];
         for l in &mut out.lines {
-            l.clip = Some([x0, y0, inner_w, inner_h + grown]);
+            // The box rectangle is in unrotated shape coordinates: lines turned with the
+            // shape share them, quarter-turned columns take the rectangle back through
+            // their own turn.
+            l.clip = Some(if turn == 0 { rect } else { own_rect(l, rect) });
         }
     }
     // Round 22: Text Effects › Transform — the text drawn warped (§20.1.9.19 prstTxWarp).
@@ -818,6 +897,22 @@ fn text_path_metrics(fonts: &bo_text::FontManager, face: bo_text::FaceId) -> (f6
 }
 
 /// Stretch a path command vertically by `k` from the box top (Resize shape to fit text).
+fn scale_x(c: &mut PathCmd, k: f32) {
+    match c {
+        PathCmd::M(x, _) | PathCmd::L(x, _) => *x *= k,
+        PathCmd::Q(a, _, x, _) => {
+            *a *= k;
+            *x *= k;
+        }
+        PathCmd::C(a, _, c2, _, x, _) => {
+            *a *= k;
+            *c2 *= k;
+            *x *= k;
+        }
+        PathCmd::Z => {}
+    }
+}
+
 fn scale_y(c: &mut PathCmd, k: f32) {
     match c {
         PathCmd::M(_, y) | PathCmd::L(_, y) => *y *= k,

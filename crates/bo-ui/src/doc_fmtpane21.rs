@@ -957,6 +957,14 @@ impl FmtPane {
                 29.0,
             );
         }
+        // Round 26: Alt Text, as the reference's last section of Layout & Properties.
+        push(Section("alt", "doc26.fpAltText", "Alt Text"), 31.0);
+        if open("alt") {
+            push(
+                RowKind::Button("altText", "doc26.fpEditAltText", "Edit Alt Text..."),
+                34.0,
+            );
+        }
     }
 
     /// The value shown in spin box `id` and its step, range and unit.
@@ -1824,6 +1832,9 @@ impl FmtPane {
             RowKind::Check(id, ..) => self.r22_check(id),
             RowKind::Color(id, ..) | RowKind::Choice(id, ..) if inr(b) => PaneAct::Menu(id, b),
             RowKind::Button("picInsert", ..) if inr(b) => PaneAct::PickPicture,
+            RowKind::Button("altText", ..) if inr(b) => {
+                PaneAct::Run(vec![json!({ "cmd": "ui.action", "id": "picture.altText" })])
+            }
             RowKind::Button("fxReset", ..) if inr(b) => {
                 self.vals.fx = [0.0, 0.0, 0.0, 100.0, 0.0];
                 PaneAct::Run(vec![self.fx_cmd()])
@@ -2944,5 +2955,21 @@ mod tests {
         assert!(p.menu("shadowPresets").len() > 10);
         assert_eq!(p.choose("fp21.p:shadow=outerBottom").len(), 1);
         assert_eq!(p.choose("fp21.anchor:1")[0]["anchor"], "ctr");
+    }
+}
+
+#[cfg(test)]
+mod tests26 {
+    use super::*;
+
+    /// Round 26: Layout & Properties ends with Alt Text, its button opening the Alt Text
+    /// window command.
+    #[test]
+    fn layout_page_has_alt_text() {
+        let p = FmtPane::new(Target::Shape, Page::Layout, Some("alt"));
+        let rows = p.rows();
+        assert!(rows
+            .iter()
+            .any(|r| matches!(r.kind, RowKind::Button("altText", ..))));
     }
 }

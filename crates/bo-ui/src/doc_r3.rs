@@ -294,6 +294,7 @@ impl DocWindow {
                     })
                 });
                 e["r17"] = self.r17_form_extra();
+                e["r26"] = self.r26_form_extra();
                 e
             },
         }
@@ -1588,7 +1589,9 @@ impl DocWindow {
                 _ => {}
             }
         }
-        if self.r3.outline.is_some() && super::r25::is_trigger(input) {
+        if self.r3.outline.is_some()
+            && (super::r25::is_trigger(input) || super::r26::outline_passes(input))
+        {
             return None;
         }
         if let Some(o) = self.r3.outline.as_mut() {

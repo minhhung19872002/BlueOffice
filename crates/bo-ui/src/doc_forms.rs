@@ -58,6 +58,8 @@ pub(crate) mod r22;
 pub(crate) mod r23;
 #[path = "doc_forms24.rs"]
 pub(crate) mod r24;
+#[path = "doc_forms26.rs"]
+pub(crate) mod r26;
 pub(crate) use r5::{open_manage_styles, ManagedStyle};
 pub(crate) use r7::INSPECT;
 
@@ -243,6 +245,14 @@ pub(crate) enum DocFormKind {
     ManualHyph24,
     /// Insert › Quick Parts › Building Blocks Organizer… (round 24).
     Organizer24,
+    /// Alt+Shift+O: Mark Table of Contents Entry (round 26).
+    MarkToc26,
+    /// Ctrl+Shift+S: Apply Styles (round 26).
+    ApplyStyles26,
+    /// View › Macros › Record Macro… (round 26).
+    RecordMacro26,
+    /// References › Insert Citation › Add New Placeholder… (round 26).
+    Placeholder26,
 }
 
 /// What the owner does after an input.
@@ -519,6 +529,9 @@ impl DocForm {
         // at 125 %, round 14), not BlueSheet's green.
         let mut form = Form::new(title, size, tabs);
         form.set_accent(Rgba(0x00, 0x5f, 0xb8, 255), Rgba(0x00, 0x4c, 0x93, 255));
+        // Round 26: captions 1.1 × the body text, as the reference's dialogs (cap height 12 px
+        // against 11 px at 125 %).
+        form.set_title_scale(1.1);
         Self {
             kind,
             form,
@@ -836,6 +849,9 @@ impl DocForm {
             Input::Text(s) => self.form.type_text(s),
             Input::Key(Key::Escape, _) => Event::Cancel,
             Input::Key(k, m) if self.r17_key(*k, *m) => return FormOut::Redraw,
+            Input::Key(k, m) if self.r26_key(*k, *m).is_some() => {
+                return self.r26_key(*k, *m).unwrap_or(FormOut::Redraw);
+            }
             Input::Key(k, m) => self.form.key(*k, *m),
             Input::Move { x, y } => {
                 self.pointer = (*x, *y);
@@ -899,6 +915,9 @@ impl DocForm {
             Event::None => FormOut::Redraw,
             Event::Cancel => FormOut::Close,
             Event::Canvas(id, ..) if self.r24_canvas(id) => FormOut::Redraw,
+            Event::Canvas(id, ..) if self.r26_canvas(id).is_some() => {
+                self.r26_canvas(id).unwrap_or(FormOut::Redraw)
+            }
             Event::Canvas(id, x, y) if self.r18_canvas(id, *x, *y) => FormOut::Redraw,
             Event::Canvas(id, x, y) if self.r22_canvas(id, *x, *y) => FormOut::Redraw,
             Event::Canvas(id, x, y) if self.r17_canvas(id, *x, *y) => FormOut::Redraw,
@@ -948,7 +967,7 @@ impl DocForm {
                 self.form.enable("bookmark", range);
             }
             (DocFormKind::Protect, _) => {}
-            (k, _) if r24::handles(k) => {}
+            (k, _) if r24::handles(k) || r26::handles(k) => {}
             (k, _) if r23::handles(k) => self.r23_changed(id),
             (k, _) if r18::handles(k) => self.r18_changed(id),
             (k, _) if r15::handles(k) => self.r15_changed(id),
@@ -975,6 +994,9 @@ impl DocForm {
     }
 
     fn clicked(&mut self, id: &str) -> FormOut {
+        if let Some(out) = self.r26_clicked(id) {
+            return out;
+        }
         if let Some(out) = self.r24_clicked(id) {
             return out;
         }
@@ -1130,6 +1152,9 @@ impl DocForm {
     }
 
     fn ok(&mut self) -> FormOut {
+        if let Some(out) = self.r26_ok() {
+            return out;
+        }
         if let Some(out) = self.r24_ok() {
             return out;
         }
@@ -1481,6 +1506,11 @@ impl DocForm {
             | DocFormKind::Hyphenation24
             | DocFormKind::ManualHyph24
             | DocFormKind::Organizer24 => FormOut::Redraw,
+            // Round 26: answered by `r26_ok` above.
+            DocFormKind::MarkToc26
+            | DocFormKind::ApplyStyles26
+            | DocFormKind::RecordMacro26
+            | DocFormKind::Placeholder26 => FormOut::Redraw,
         }
     }
 
@@ -1497,6 +1527,7 @@ impl DocForm {
             if r18::paint_canvas(this, id, r, p, &font)
                 || r23::paint_canvas(this, id, r, p, &font)
                 || r24::paint_canvas(this, id, r, p, &font)
+                || r26::paint_canvas(this, id, r, p, &font)
                 || r22::paint_canvas(this, id, r, p, &font)
                 || r17::paint_canvas(this, id, r, p, &font)
                 || r15::paint_canvas(this, id, r, p, &font)
@@ -3373,6 +3404,10 @@ pub(crate) fn open(kind: DocFormKind, s: &Strings, c: &FormContext) -> DocForm {
         | DocFormKind::Hyphenation24
         | DocFormKind::ManualHyph24
         | DocFormKind::Organizer24 => r24::open(kind, s, c),
+        DocFormKind::MarkToc26
+        | DocFormKind::ApplyStyles26
+        | DocFormKind::RecordMacro26
+        | DocFormKind::Placeholder26 => r26::open(kind, s, c),
         DocFormKind::Zoom => {
             let mut f = DocForm::new(kind, &tr("docR4.zoomTitle", "Zoom"), (381.0, 258.0), vec![]);
             f.label(

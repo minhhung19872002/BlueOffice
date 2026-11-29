@@ -9,8 +9,8 @@
 // Window indices and pixel loops read best with single letters.
 #![allow(clippy::many_single_char_names)]
 use super::{
-    blocks_path, host6, keys_path, printers6, refresh_text_scale, watermarks_path, Gpu, Measure,
-    Pages, Shell,
+    blocks_path, host6, keys_path, macros_path, printers6, refresh_text_scale, watermarks_path,
+    Gpu, Measure, Pages, Shell,
 };
 use crate::win32::{self, Handler};
 use bo_engine::Engine;
@@ -332,6 +332,9 @@ fn configure(view: &mut DocWindow, file: Option<&std::path::Path>) {
     }
     if let Some(text) = watermarks_path().and_then(|p| std::fs::read_to_string(p).ok()) {
         view.load_watermarks(&text);
+    }
+    if let Some(text) = macros_path().and_then(|p| std::fs::read_to_string(p).ok()) {
+        view.load_macros(&text);
     }
     if let Some(text) = keys_path().and_then(|p| std::fs::read_to_string(p).ok()) {
         view.load_key_bindings(&text);

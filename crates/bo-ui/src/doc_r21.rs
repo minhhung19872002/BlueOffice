@@ -467,6 +467,15 @@ impl DocWindow {
     fn r21_run(&mut self, cmds: &[serde_json::Value]) -> bool {
         let mut ok = false;
         for c in cmds {
+            // Round 26: a pane button that opens a window command (Alt Text).
+            if let Some(id) = c["cmd"]
+                .as_str()
+                .filter(|s| *s == "ui.action")
+                .and(c["id"].as_str())
+            {
+                ok |= self.action(id);
+                continue;
+            }
             ok |= self.view.picture_command(c);
         }
         self.sync_context();

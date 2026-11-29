@@ -60,6 +60,8 @@ pub(crate) mod r23;
 pub(crate) mod r24;
 #[path = "doc_r25.rs"]
 mod r25;
+#[path = "doc_r26.rs"]
+mod r26;
 #[path = "doc_r3.rs"]
 mod r3;
 #[path = "doc_r4.rs"]
@@ -236,6 +238,11 @@ pub enum Request {
     /// Insert › Screenshot › Screen Clipping: freeze the screen, let the user drag a region
     /// and insert it with [`DocWindow::insert_picture`] (round 18).
     ScreenClip,
+    /// Ctrl+F6 / Alt+F6 (`true`) and Ctrl+Shift+F6 / Alt+Shift+F6: activate the next or
+    /// previous BlueDoc window (round 26).
+    CycleWindow(bool),
+    /// Store the macros BlueDoc recorded (JSON; [`DocWindow::load_macros`] reads them again).
+    SaveMacros(String),
 }
 
 /// A merged e-mail for the system's mail program.
@@ -400,6 +407,7 @@ pub struct DocWindow {
     r23: Box<r23::R23>,
     r24: Box<r24::R24>,
     r25: Box<r25::R25>,
+    r26: Box<r26::R26>,
 }
 
 /// Font sizes offered by the size box (points).
@@ -623,6 +631,7 @@ impl DocWindow {
             r23: Box::default(),
             r24: Box::default(),
             r25: Box::default(),
+            r26: Box::default(),
         }
     }
 
@@ -2302,7 +2311,20 @@ impl DocWindow {
 
     /// Run interface command `id` from the ribbon, title bar, a menu or a shortcut.
     fn action(&mut self, id: &str) -> bool {
+        // Round 26: a macro being recorded keeps the command (not what it runs).
+        let recorded = self.r26_rec_begin_action(id);
+        let r = self.action_inner(id);
+        if recorded {
+            self.view.end_recorded();
+        }
+        r
+    }
+
+    fn action_inner(&mut self, id: &str) -> bool {
         if let Some(r) = self.r21_guard(id) {
+            return r;
+        }
+        if let Some(r) = self.r26_action(id) {
             return r;
         }
         if let Some(r) = self.r24_action(id) {
@@ -2655,6 +2677,10 @@ impl DocWindow {
         if self.r24_in_title_button(x, y) || self.r24_in_reveal(x, y) {
             return NcHit::Client;
         }
+        // Round 26: the auto-hide bar is all the window's own (full screen, no caption).
+        if self.r26_bar_hidden() && y < self.r26_bar_h() {
+            return NcHit::Client;
+        }
         self.title.hit(x, y)
     }
 
@@ -2796,6 +2822,10 @@ impl DocWindow {
     }
 
     fn status_h(&self) -> f32 {
+        // Round 26: no status bar while the ribbon auto-hides (it floats in with the ribbon).
+        if self.r26_bar_hidden() {
+            return 0.0;
+        }
         (24.0 * self.scale).round()
     }
 
@@ -2968,7 +2998,14 @@ impl DocWindow {
 
     /// Handle an input event; `true` when a new frame is needed.
     pub fn handle(&mut self, input: Input, text: &dyn TextMeasure) -> bool {
+        // Round 26: typed text and keys go into a macro being recorded.
+        let recorded = self.r26_rec_begin_input(&input);
         let redraw = self.route(input, text);
+        if recorded {
+            self.view.end_recorded();
+        }
+        // Round 26: the status bar comes and goes with the auto-hidden ribbon.
+        self.r26_sync_bar();
         self.sync_context();
         // Round 21: the Format Shape / Picture pane follows the selection.
         self.r21_sync();
@@ -3288,6 +3325,10 @@ impl DocWindow {
             }
         }
         if let Some(redraw) = self.r25_input(&input, text) {
+            return redraw;
+        }
+        // Round 26: the reference's remaining key bindings.
+        if let Some(redraw) = self.r26_input(&input, text) {
             return redraw;
         }
         if let Input::Move { x, y } | Input::Drag { x, y } = input {
@@ -4183,7 +4224,10 @@ impl DocWindow {
                 None,
             );
         }
-        Self::layered(p, 1, [0.0, y, w, sh], &mut |p| self.paint_status(p));
+        // Round 26: no status bar while the ribbon auto-hides (a 0 px layer is invalid).
+        if sh > 0.0 {
+            Self::layered(p, 1, [0.0, y, w, sh], &mut |p| self.paint_status(p));
+        }
         if let Some(grid) = &self.symbol_grid {
             grid.paint(p, &self.theme);
         }
@@ -4214,6 +4258,7 @@ impl DocWindow {
         self.r23_paint(p);
         self.r24_paint(p);
         self.r25_paint(p);
+        self.r26_paint(p);
         if let Some(menu) = &self.menu {
             menu.paint(p, &self.r10_menu_theme(), &self.icons);
             self.r10_paint_menu(p);

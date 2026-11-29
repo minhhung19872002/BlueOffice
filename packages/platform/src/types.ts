@@ -934,6 +934,8 @@ export interface ListLevelSpec {
   restart?: number | null;
   /** Legal-style numbering (§17.9.4 isLgl): every number shown as a decimal. */
   legal?: boolean;
+  /** Number alignment (§17.9.7 lvlJc); absent = left. */
+  align?: 'left' | 'center' | 'right';
 }
 
 /** Set numbering value (mirrors `bo_edit::ListNumbering`). */

@@ -187,7 +187,8 @@ fn auto_hide_keeps_protected_view_bar_and_enable_editing_accessible() {
     w.set_download_zone(3);
     w.handle(Input::Tick, &Fixed);
     assert!(w.protected_view());
-    assert!((w.chrome_bottom() - (w.title.height() + w.r21_bar_h())).abs() < 0.5);
+    // Round 26: under the reference's thin auto-hide bar, not the title bar.
+    assert!((w.chrome_bottom() - (w.r26_bar_h() + w.r21_bar_h())).abs() < 0.5);
     let reveal = w.r24_reveal_rect().expect("reveal");
     click(
         &mut w,

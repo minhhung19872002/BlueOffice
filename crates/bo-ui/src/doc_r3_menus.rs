@@ -239,7 +239,11 @@ pub(crate) fn menu(id: &str) -> Vec<Entry> {
             e("mailings.rule.set", "docR3.ruleSet"),
             e("mailings.rule.skipIf", "docR3.ruleSkipIf"),
         ],
-        "review.languageMenu" => vec![e("review.language.set", "docR3.setProofingLanguage")],
+        "review.languageMenu" => vec![
+            e("review.language.set", "docR3.setProofingLanguage"),
+            // Round 26: File › Options › Language, as the reference's second entry.
+            e("review.language.prefs", "doc26.languagePrefs"),
+        ],
         "review.protectMenu" => vec![e("review.restrictEditing", "docR3.restrictEditing")],
         "outline.level" => vec![
             e("outline.setLevel.0", "docR3.level1"),
@@ -286,7 +290,6 @@ pub(crate) fn dim(id: &str) -> bool {
     matches!(
         id,
         "picture.group"
-            | "references.citation.placeholder"
             | "mailings.rule.ask"
             | "mailings.rule.if"
             | "mailings.rule.skipIf"
@@ -315,7 +318,7 @@ pub(crate) fn icon(id: &str) -> Option<&'static str> {
         "references.bib.insert" => "references.insertBibliography",
         "references.toc.custom" => "references.toc",
         "review.compare.compare" | "review.compare.combine" => "review.compareMenu",
-        "review.language.set" => "review.languageMenu",
+        "review.language.set" | "review.language.prefs" => "review.languageMenu",
         "review.restrictEditing" => "review.protectMenu",
         _ => return None,
     })

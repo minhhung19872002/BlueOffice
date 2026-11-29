@@ -299,7 +299,12 @@ impl DocForm {
                         .and_then(|r| r.macros.get(i).cloned())
                         .unwrap_or_default();
                     self.set_text("name", &m);
-                    self.set_label("desc", &format!("Module: {module}"));
+                    // Round 26: a recorded macro shows its description.
+                    let desc = match module.strip_prefix('\u{1}') {
+                        Some(d) => d.to_owned(),
+                        None => format!("Module: {module}"),
+                    };
+                    self.set_label("desc", &desc);
                 }
                 self.mac_enable();
             }
@@ -491,7 +496,13 @@ impl DocForm {
     /// Macros: Edit (view the source) needs a macro of the list.
     fn mac_enable(&mut self) {
         let has = self.sel("macros").is_some();
-        self.form.enable("edit", has);
+        // Round 26: macros BlueDoc recorded run and can be deleted (VBA stays view only).
+        let recorded = self
+            .r17_macro_module()
+            .is_some_and(|m| m.starts_with('\u{1}'));
+        self.form.enable("edit", has && !recorded);
+        self.form.enable("run", recorded);
+        self.form.enable("delete", recorded);
     }
 
     /// The module source shown by Macros › Edit (`extra` of the source window).
@@ -652,6 +663,14 @@ fn open_macros(s: &Strings, c: &FormContext) -> DocForm {
         vec![],
     );
     let mut macros = Vec::new();
+    // Round 26: the macros BlueDoc recorded (module "\u{1}" + description).
+    if let Some(rec) = c.extra["r26"]["macros"].as_array() {
+        for m in rec {
+            let name = m["name"].as_str().unwrap_or_default().to_owned();
+            let desc = m["description"].as_str().unwrap_or_default();
+            macros.push((name, format!("\u{1}{desc}")));
+        }
+    }
     if let Some(mods) = c.extra["r17"]["vba"]["modules"].as_array() {
         for m in mods {
             let name = m["name"].as_str().unwrap_or_default().to_owned();

@@ -1177,3 +1177,62 @@ header / footer, Read Mode, Web Layout): native đo 239 (ảnh 11); in / PDF kh�
 ngang lẫn dọc — là lệch 1 px khi tìm góc trang trong ảnh, không phải lề trong; thử lấy bề rộng theo advance thì hẹp đi
 1,6 pt nên bỏ, không sửa. (c) Lệch ngang 3,4…6,1 pt của các chữ dài (URGENT, CONFIDENTIAL, DO NOT COPY, TOP SECRET)
 ghi lại, chưa tìm được quy tắc.
+
+## Vòng 26 — BlueDoc: mọi phím tắt của đối chiếu, Auto-hide Ribbon, lệnh còn mờ (2026-11-29)
+
+**Bảng phím của đối chiếu (việc 1).** Đọc thẳng từ phiên đối chiếu riêng trên tài liệu trống
+(`Application.FindKey` trên mọi tổ hợp Ctrl / Shift / Alt × chữ, số, dấu, phím điều hướng, F1–F12):
+**267 phím gán, 0 tuỳ biến** (bản 16.0.20625). Các phím khác trang hướng dẫn công khai được bấm thật
+trong phiên riêng (khoá `bo-real-input.lock`, kiểm tra cửa sổ trước mỗi phím): Ctrl+= / Ctrl+- phóng to /
+thu nhỏ 10 % (100 → 110, 100 → 90), Ctrl+0 về 100 %, Ctrl+Shift+- chỉ số dưới, Ctrl+Shift+V dán chỉ chữ,
+Ctrl+Shift+C không làm gì, Ctrl+Alt+C / Ctrl+Alt+V sao chép / dán định dạng (không mở hộp Paste Special;
+Ctrl+Alt+C trên máy này hỏi chọn giữa Format Painter và add-in Claude), Ctrl+Alt+- gạch nối tuỳ chọn
+(U+001F), Alt+Shift+- gạch nối không ngắt (U+001E), Ctrl+Shift+F / P mở hộp Font, Ctrl+Shift+S mở ngăn
+nổi Apply Styles (288 × 206 px), Alt+Shift+O mở Mark Table of Contents Entry (442 × 202 px, ghi
+`TC "x" \f C \l "1"` — đọc bằng `TablesOfContents.MarkEntry`), Alt+X (`Selection.ToggleCharacterCode`:
+"é" → "00E9", "1e9" → "ǩ", "U+00e9" → "é"), Ctrl+T / Ctrl+Shift+T (WordBasic HangingIndent / UnHang:
+0/0 → 36/−36 → 72/−72 pt, dòng đầu 36 pt → 36/0).
+
+BlueDoc (`crates/bo-ui/src/doc_r26.rs`): đổi theo đo đạc các phím trên; thêm F2 / Shift+F2 (di chuyển /
+sao chép tới chỗ Enter, thanh trạng thái hỏi "Move to where?"), spike Ctrl+F3 / Ctrl+Shift+F3, Shift+F5 /
+Ctrl+Alt+Z (4 chỗ sửa gần nhất), Shift+F8 thu vùng chọn, F3 / Alt+F3 AutoText, phím trường (F9,
+Alt+Shift+U, Shift+F9, Alt+F9, F11 / Alt+F1, Shift+F11 / Alt+Shift+F1, Ctrl+F9, Ctrl+F11 / Ctrl+3,
+Ctrl+Shift+F11 / Ctrl+4, Ctrl+Shift+F9 / Ctrl+6, Ctrl+Alt+L LISTNUM, Alt+Shift+F9 mở liên kết), khung nhìn
+(Ctrl+Alt+P / O / N, Ctrl+Alt+I, Ctrl+F2), dàn ý (Alt+Shift+A / L / 1–9 / + / -), trộn thư
+(Alt+Shift+K / N / M / E / F), Alt+Shift+R, cửa sổ (Ctrl+F6 / Alt+F6 và Shift — `Request::CycleWindow`,
+Ctrl+F10, Ctrl+F5, Alt+Ctrl+F2), Alt+F8 / Alt+F11, € ¡ ¿ …, Alt+=, Alt+Backspace / Alt+Shift+Backspace /
+Alt+Enter, Ctrl+Shift+G / W / Q / 8 / B / I / U / Z / O, Ctrl+Alt+S / Alt+Shift+C, Ctrl+Alt+H, Ctrl+Alt+Y /
+Shift+F4, Ctrl+Alt+Space. Máy chủ chuyển các phím Alt / Alt+Shift (trừ Alt+F4, Alt+Space) cho cửa sổ.
+Kiểm thử `every_reference_binding_has_an_effect` chạy cả 267 phím trên mẫu "giàu" (bảng / dàn ý theo lệnh):
+mọi phím có tác dụng, trừ 34 phím còn lại (có lý do trong `LEFTOVERS`) và 25 phím cần trạng thái riêng
+(có kiểm thử riêng). Còn lại: phím bàn phím số và Insert (bo-ui chưa có phím), căn đều phân bố
+(§17.18.44 distribute chưa có trong mô hình), dấu tách kiểu (specVanish), AutoFormat toàn văn bản, Select
+Browse Object, F6 / Shift+F6 đi qua các vùng, F1 trợ giúp, Copilot / Dictate, Alt+← / → (web), Ctrl+F8 /
+Ctrl+Shift+F10 / Ctrl+\ / Ctrl+Shift+X / Ctrl+Shift+F7, Ctrl+Alt+U / 5 / G / F1 / F7, Alt+F12.
+
+**Auto-hide Ribbon (việc 2).** Đo trên đối chiếu (125 %, chụp bằng PrintWindow + UI Automation trên phiên
+riêng): bật Auto-hide thì cửa sổ phủ màn hình, thanh tiêu đề thay bằng một dải 30 px #E6E6E6 với đường
+#C6C6C6 bên dưới, không thanh trạng thái; bên phải có `…` (ba chấm 4 px #7E7E7E cách 9 px, tâm cách mép
+phải 97 px), Ribbon Display Options 40 px, Close 40 px. Nhấp dải thì thanh tiêu đề + ribbon và thanh trạng thái
+nổi lên đè tài liệu. BlueDoc làm theo (`r26_bar*`, `Request::FullScreen`); `BLUEOFFICE_NO_FULLSCREEN=1` giữ
+cửa sổ khi chụp đo (swap chain toàn màn hình cho PrintWindow ảnh trắng).
+
+**Lệnh còn mờ (việc 3).** View › Macros › Record Macro… / Stop Recording / Pause Recording – Resume Recorder:
+ghi chữ gõ, phím, lệnh giao diện và lệnh JSON của hộp thoại (không ghi chuột, như đối chiếu), lưu
+`%APPDATA%\BlueOffice\bluedoc-macros.json`; hộp Macros chạy / xoá macro đã ghi (VBA vẫn chỉ xem). Hộp
+Record Macro 594 × 383 px như đối chiếu (tên chọn sẵn, phím truy cập gạch chân, ô Button / Keyboard 66 × 52 px
+vẽ riêng). Insert Citation › Add New Placeholder… (Placeholder Name 432 × 205 px, PlaceholderN, nguồn chỉ có
+thẻ). Review › Language › Language Preferences… (Options › Language). Define New Bullet / Number Format áp
+ô Alignment (§17.9.7 lvlJc; `ListLevelSpec.align`). Tiêu đề hộp thoại BlueDoc 1,1 × cỡ chữ thân (đối chiếu:
+cao chữ hoa 12 px so với 11 px). Còn lại: Ink Equation, Add-ins › Manage / Go…, Quick Access Toolbar ›
+Modify…, các mục ngăn Format (mũi tên / cap / join, gradient line, Alt Text, màu ảnh), gán macro vào nút /
+phím (Button / Keyboard bắt đầu ghi, chưa gán), cỡ chữ thân hộp thoại nhỏ hơn đối chiếu ~1 px.
+
+**Tốc độ gõ (việc 4).** Bản release của vòng so với `out\desktop\bluedoc-native.exe` đang phát hành, phase1-sample,
+100 %, 62 ký tự WM_CHAR cách 60 ms, 3 lần xen kẽ (handle + prepare + paint): vòng 26 p50 2,26 / 2,42 / 2,32 ms,
+p95 2,80 / 2,98 / 2,88 ms; bản phát hành p50 2,41 / 2,22 / 2,13 ms, p95 2,89 / 2,84 / 2,52 ms — trong nhiễu, không
+chậm đi (vòng 24 trên big300: p50 ≈ 2,9 ms). Ngăn Format: thêm mục Alt Text (Layout & Properties) mở hộp Alt Text.
+Ảnh (đối chiếu trái / trên): `scratchpad/show/doc-26-01-autohide-bar.png`, `doc-26-02-record-macro.png`,
+`doc-26-03-mark-toc-entry.png`, `doc-26-04-apply-styles.png`, `doc-26-05-placeholder-name.png`,
+`doc-26-06-autohide-window.png`, `doc-26-07-autohide-peek.png` (cả hai 100 %). Để vòng sau: mũi tên / cap / join của
+đường, gradient line, nhiệt độ màu ảnh (cần trường mô hình + .docx + vẽ trong bo-layout).

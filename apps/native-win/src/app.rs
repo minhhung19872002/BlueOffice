@@ -237,6 +237,10 @@ pub fn run() -> Result<(), String> {
     if let Some(text) = watermarks_path().and_then(|p| std::fs::read_to_string(p).ok()) {
         view.load_watermarks(&text);
     }
+    // Recorded macros (View › Macros › Record Macro…, round 26).
+    if let Some(text) = macros_path().and_then(|p| std::fs::read_to_string(p).ok()) {
+        view.load_macros(&text);
+    }
     // Style shortcut keys (Customize Keyboard, round 17).
     if let Some(text) = keys_path().and_then(|p| std::fs::read_to_string(p).ok()) {
         view.load_key_bindings(&text);
@@ -868,6 +872,30 @@ impl Shell {
                     }
                 }
                 Request::ActivateWindow(h) => win32::activate_window(h),
+                // Round 26: Ctrl+F6 / Ctrl+Shift+F6 go round the BlueDoc windows in a fixed
+                // order (window handles), as the reference's NextWindow / PrevWindow.
+                Request::SaveMacros(text) => {
+                    if let Some(path) = macros_path() {
+                        if let Some(dir) = path.parent() {
+                            let _ = std::fs::create_dir_all(dir);
+                        }
+                        let _ = std::fs::write(path, text);
+                    }
+                }
+                Request::CycleWindow(next) => {
+                    let mut wins: Vec<isize> = win32::app_windows(" \u{2014} BlueDoc")
+                        .into_iter()
+                        .map(|(h, _)| h)
+                        .collect();
+                    wins.sort_unstable();
+                    if let Some(i) = wins.iter().position(|h| *h == self.hwnd) {
+                        let n = wins.len();
+                        let j = if next { (i + 1) % n } else { (i + n - 1) % n };
+                        if j != i {
+                            win32::activate_window(wins[j]);
+                        }
+                    }
+                }
                 // Insert › Screenshot: the other programs' windows, then the chosen one.
                 Request::ListScreenshotWindows => redraw |= self.screenshot_gallery(),
                 Request::CaptureWindow(h) => {
@@ -952,6 +980,18 @@ impl Shell {
 
 /// Where Design › Set as Default keeps the defaults of new documents.
 /// The user's building blocks file (round 12); `BLUEOFFICE_BLOCKS` names another one.
+/// The macros BlueDoc recorded (round 26); `BLUEOFFICE_MACROS` names another file.
+fn macros_path() -> Option<std::path::PathBuf> {
+    if let Some(p) = std::env::var_os("BLUEOFFICE_MACROS") {
+        return Some(std::path::PathBuf::from(p));
+    }
+    std::env::var_os("APPDATA").map(|d| {
+        std::path::PathBuf::from(d)
+            .join("BlueOffice")
+            .join("bluedoc-macros.json")
+    })
+}
+
 /// BlueOffice's own style shortcut keys file (round 17).
 fn keys_path() -> Option<std::path::PathBuf> {
     std::env::var_os("APPDATA").map(|d| {

@@ -416,6 +416,20 @@ fn doc_sys_key(vk: u16, m: Mods) -> Option<Key> {
     if !DOC_KEYS.load(std::sync::atomic::Ordering::Relaxed) || !m.alt || m.ctrl {
         return None;
     }
+    // Round 26: the reference's Alt and Alt+Shift bindings (table rows, Alt+= equation,
+    // Alt+Backspace / Alt+Enter undo and repeat, field and window F-keys).
+    let common = match VIRTUAL_KEY(vk) {
+        VK_HOME => Some(Key::Home),
+        VK_END => Some(Key::End),
+        VK_PRIOR => Some(Key::PageUp),
+        VK_NEXT => Some(Key::PageDown),
+        VK_BACK => Some(Key::Backspace),
+        _ => match vk {
+            0xBB => Some(Key::Letter('+')),
+            0x70 | 0x71 | 0x75 | 0x78 => Some(Key::F((vk - 0x70 + 1) as u8)),
+            _ => None,
+        },
+    };
     if !m.shift {
         if (0x41..=0x5A).contains(&vk) {
             return Some(Key::Letter(char::from(vk as u8).to_ascii_lowercase()));
@@ -423,17 +437,47 @@ fn doc_sys_key(vk: u16, m: Mods) -> Option<Key> {
         if (0x30..=0x39).contains(&vk) {
             return Some(Key::Letter(char::from(vk as u8)));
         }
-        return None;
+        return common.or(match VIRTUAL_KEY(vk) {
+            VK_RETURN => Some(Key::Enter),
+            VK_UP => Some(Key::Up),
+            VK_DOWN => Some(Key::Down),
+            // Alt+F3 / F5 / F7 / F8 / F11 (not Alt+F4: Windows closes the window).
+            _ if matches!(vk, 0x72 | 0x74 | 0x76 | 0x77 | 0x7A) => {
+                Some(Key::F((vk - 0x70 + 1) as u8))
+            }
+            _ => None,
+        });
     }
     match VIRTUAL_KEY(vk) {
         VK_LEFT => Some(Key::Left),
         VK_RIGHT => Some(Key::Right),
         VK_UP => Some(Key::Up),
         VK_DOWN => Some(Key::Down),
-        _ if matches!(vk, 0x44 | 0x49 | 0x50 | 0x54 | 0x58) => {
+        // Alt+Shift letters the reference binds (A C D E F I K L M N O P R T U X).
+        _ if matches!(
+            vk,
+            0x41 | 0x43
+                | 0x44
+                | 0x45
+                | 0x46
+                | 0x49
+                | 0x4B
+                | 0x4C
+                | 0x4D
+                | 0x4E
+                | 0x4F
+                | 0x50
+                | 0x52
+                | 0x54
+                | 0x55
+                | 0x58
+        ) =>
+        {
             Some(Key::Letter(char::from(vk as u8).to_ascii_lowercase()))
         }
-        _ => None,
+        _ if (0x31..=0x39).contains(&vk) => Some(Key::Letter(char::from(vk as u8))),
+        _ if vk == 0xBD => Some(Key::Letter('-')),
+        _ => common,
     }
 }
 
@@ -446,7 +490,7 @@ fn doc_sys_char(lparam: LPARAM, m: Mods) -> bool {
     }
     // SAFETY: this is a pure keyboard-layout query with a scan-code value.
     let vk = unsafe { MapVirtualKeyW(scan, MAPVK_VSC_TO_VK_EX) } as u16;
-    matches!(doc_sys_key(vk, m), Some(Key::Letter(_)))
+    doc_sys_key(vk, m).is_some()
 }
 
 fn key(vk: u16, m: Mods) -> Option<Key> {
@@ -458,6 +502,8 @@ fn key(vk: u16, m: Mods) -> Option<Key> {
             0xBE => return Some(Key::Letter('.')),
             0xBC => return Some(Key::Letter(',')),
             0x20 => return Some(Key::Letter(' ')),
+            // Ctrl+Alt+Shift+/ (¿, round 26).
+            0xBF => return Some(Key::Letter('/')),
             _ => {}
         }
     }
@@ -600,6 +646,9 @@ fn window_request(hwnd: HWND, r: &Request) {
             Request::Close => {
                 let _ = PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0));
             }
+            // BLUEOFFICE_NO_FULLSCREEN=1 (measurement scripts): stay in the window, which a
+            // full-screen flip swap chain would leave blank in PrintWindow captures.
+            Request::FullScreen(_) if std::env::var_os("BLUEOFFICE_NO_FULLSCREEN").is_some() => {}
             Request::FullScreen(on) => full_screen(hwnd, *on),
             Request::DragText {
                 text,
@@ -1870,10 +1919,10 @@ mod doc_key_tests {
                 windows::Win32::UI::Input::KeyboardAndMouse::MAPVK_VK_TO_VSC,
             )
         };
-        // SAFETY: same pure keyboard-layout query for an unhandled letter.
+        // SAFETY: same pure keyboard-layout query for an unhandled letter (Alt+Shift+B).
         let a_scan = unsafe {
             MapVirtualKeyW(
-                0x41,
+                0x42,
                 windows::Win32::UI::Input::KeyboardAndMouse::MAPVK_VK_TO_VSC,
             )
         };

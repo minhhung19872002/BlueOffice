@@ -45,6 +45,9 @@ pub struct ListLevelSpec {
     /// Legal-style numbering (§17.9.4 isLgl): all numbers of the level text as decimals.
     #[serde(default)]
     pub legal: bool,
+    /// Number alignment (§17.9.7 lvlJc): `left` (default), `center` or `right`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub align: Option<String>,
 }
 
 fn one() -> i32 {
@@ -102,6 +105,7 @@ pub fn default_level(i: u8) -> ListLevelSpec {
         style: None,
         restart: None,
         legal: false,
+        align: None,
     }
 }
 
@@ -162,7 +166,12 @@ fn build_levels(specs: &[ListLevelSpec]) -> Result<Vec<Level>> {
                 format: NumFormat::parse(&spec.format),
                 // §17.9.11 lvlText: at most 255 characters is plenty for a label.
                 text: spec.text.chars().take(255).collect(),
-                align: Alignment::Left,
+                // §17.9.7 lvlJc.
+                align: match spec.align.as_deref() {
+                    Some("center") => Alignment::Center,
+                    Some("right") => Alignment::Right,
+                    _ => Alignment::Left,
+                },
                 // §17.9.6 lvl/pPr: ind of the level's paragraphs.
                 ppr: ParaProps {
                     indent_left: Some(Twips(indent)),
@@ -457,6 +466,20 @@ mod tests {
         assert_eq!(abs.levels[3].restart, Some(3));
         assert_eq!(abs.levels[1].restart, None);
         assert!(!abs.levels[1].is_lgl);
+    }
+
+    #[test]
+    fn level_alignment_is_kept() {
+        let mut s = Session::new(doc(&[("A", None)]));
+        let right = ListLevelSpec {
+            align: Some("right".into()),
+            ..default_level(0)
+        };
+        s.define_list(&[right], true).unwrap();
+        assert_eq!(
+            s.doc().numbering.abstracts[0].levels[0].align,
+            Alignment::Right
+        );
     }
 
     #[test]

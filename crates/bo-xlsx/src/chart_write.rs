@@ -145,7 +145,8 @@ fn fill_xml(c: &bo_model::sheet::ChartColor) -> String {
         bo_model::sheet::ChartColor::Rgb(v) => {
             format!("<a:srgbClr val=\"{:06X}\"/>", v & 0xFF_FFFF)
         }
-        bo_model::sheet::ChartColor::Scheme(n) => format!("<a:schemeClr val=\"{}\"/>", escape(n)),
+        c @ (bo_model::sheet::ChartColor::Scheme(_)
+        | bo_model::sheet::ChartColor::SchemeMod(..)) => crate::chart_format::color_el(c, ""),
     }
 }
 
@@ -847,6 +848,14 @@ pub fn chart_space_xml_with(chart: &Chart, external: Option<&str>) -> String {
                 chart.title_overlay,
             );
             out.push_str("<c:autoTitleDeleted val=\"0\"/>");
+        }
+        // §21.2.2.210 title without text: the automatic title.
+        None if chart.auto_title => {
+            let _ = write!(
+                out,
+                "<c:title><c:overlay val=\"{}\"/></c:title><c:autoTitleDeleted val=\"0\"/>",
+                u8::from(chart.title_overlay)
+            );
         }
         None => out.push_str("<c:autoTitleDeleted val=\"1\"/>"),
     }

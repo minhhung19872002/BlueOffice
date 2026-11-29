@@ -581,6 +581,15 @@ pub(crate) fn gallery_for(c: &Chart, accents: &[u32; 6], w: f64, h: f64) -> serd
                 Some(k) if (1..=6).contains(&k) => accents[k - 1],
                 _ => return bo_sheet::chart::default_color(c, i),
             },
+            Some(ChartColor::SchemeMod(name, mods)) => match name
+                .strip_prefix("accent")
+                .and_then(|k| k.parse::<usize>().ok())
+            {
+                Some(k) if (1..=6).contains(&k) => {
+                    bo_model::sheet::apply_color_mods(accents[k - 1], mods)
+                }
+                _ => return bo_sheet::chart::default_color(c, i),
+            },
             None => accents[i % 6],
         };
         bo_render::Rgba((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8, 255)

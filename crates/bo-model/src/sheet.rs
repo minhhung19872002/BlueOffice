@@ -1534,6 +1534,10 @@ pub struct Chart {
     pub to: Option<CellRef>,
     /// Title text (rich text runs concatenated, or the cached `strRef` value).
     pub title: Option<String>,
+    /// An automatic title (§21.2.2.210 `c:title` without `c:tx`, §21.2.2.7 autoTitleDeleted
+    /// off): the name of a chart's only series, else the default title text.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub auto_title: bool,
     /// Plot groups inside `c:plotArea` (several = combo chart).
     pub plots: Vec<ChartPlot>,
     /// `c:legend/c:legendPos` (§21.2.2.94): `r`, `l`, `t`, `b`, `tr`; `None` = no legend.
@@ -2264,6 +2268,114 @@ pub enum ChartColor {
     Rgb(u32),
     /// Theme colour name (`accent1` …).
     Scheme(String),
+    /// Theme colour with its colour transforms in document order (§20.1.2.3: `lumMod`,
+    /// `lumOff`, `shade`, `tint`, … with their `val`): the greys of the reference's charts
+    /// are `tx1` with lumMod / lumOff.
+    SchemeMod(String, Vec<(String, i32)>),
+}
+
+impl ChartColor {
+    /// Theme colour name of a [`ChartColor::Scheme`] / [`ChartColor::SchemeMod`].
+    pub fn scheme_name(&self) -> Option<&str> {
+        match self {
+            ChartColor::Rgb(_) => None,
+            ChartColor::Scheme(n) | ChartColor::SchemeMod(n, _) => Some(n),
+        }
+    }
+
+    /// Colour transforms (empty but for [`ChartColor::SchemeMod`]).
+    pub fn mods(&self) -> &[(String, i32)] {
+        match self {
+            ChartColor::SchemeMod(_, m) => m,
+            _ => &[],
+        }
+    }
+}
+
+/// Applies DrawingML colour transforms (§20.1.2.3.19–21 lum / lumMod / lumOff in HSL,
+/// §20.1.2.3.31 shade and §20.1.2.3.34 tint towards black / white) to an sRGB colour; other
+/// transforms are left out.
+pub fn apply_color_mods(rgb: u32, mods: &[(String, i32)]) -> u32 {
+    let ch = |s: u32| f64::from((rgb >> s) & 0xFF) / 255.0;
+    let (mut r, mut g, mut b) = (ch(16), ch(8), ch(0));
+    for (name, val) in mods {
+        let v = f64::from(*val) / 100_000.0;
+        match name.as_str() {
+            "lum" | "lumMod" | "lumOff" => {
+                let (h, s, mut l) = rgb_to_hsl(r, g, b);
+                match name.as_str() {
+                    "lum" => l = v,
+                    "lumMod" => l *= v,
+                    _ => l += v,
+                }
+                (r, g, b) = hsl_to_rgb(h, s, l.clamp(0.0, 1.0));
+            }
+            "shade" => (r, g, b) = (r * v, g * v, b * v),
+            "tint" => {
+                (r, g, b) = (
+                    1.0 - (1.0 - r) * v,
+                    1.0 - (1.0 - g) * v,
+                    1.0 - (1.0 - b) * v,
+                );
+            }
+            _ => {}
+        }
+    }
+    let q = |x: f64| ((x.clamp(0.0, 1.0) * 255.0).round() as u32) & 0xFF;
+    (q(r) << 16) | (q(g) << 8) | q(b)
+}
+
+fn rgb_to_hsl(r: f64, g: f64, b: f64) -> (f64, f64, f64) {
+    let max = r.max(g).max(b);
+    let min = r.min(g).min(b);
+    let l = f64::midpoint(max, min);
+    if (max - min).abs() < 1e-12 {
+        return (0.0, 0.0, l);
+    }
+    let d = max - min;
+    let s = if l > 0.5 {
+        d / (2.0 - max - min)
+    } else {
+        d / (max + min)
+    };
+    let h = if (max - r).abs() < 1e-12 {
+        (g - b) / d + if g < b { 6.0 } else { 0.0 }
+    } else if (max - g).abs() < 1e-12 {
+        (b - r) / d + 2.0
+    } else {
+        (r - g) / d + 4.0
+    };
+    (h / 6.0, s, l)
+}
+
+fn hsl_to_rgb(h: f64, s: f64, l: f64) -> (f64, f64, f64) {
+    if s <= 0.0 {
+        return (l, l, l);
+    }
+    let q = if l < 0.5 {
+        l * (1.0 + s)
+    } else {
+        l + s - l * s
+    };
+    let p = 2.0 * l - q;
+    let f = |mut t: f64| {
+        if t < 0.0 {
+            t += 1.0;
+        }
+        if t > 1.0 {
+            t -= 1.0;
+        }
+        if t < 1.0 / 6.0 {
+            p + (q - p) * 6.0 * t
+        } else if t < 0.5 {
+            q
+        } else if t < 2.0 / 3.0 {
+            p + (q - p) * (2.0 / 3.0 - t) * 6.0
+        } else {
+            p
+        }
+    };
+    (f(h + 1.0 / 3.0), f(h), f(h - 1.0 / 3.0))
 }
 
 /// One plot group of a chart.

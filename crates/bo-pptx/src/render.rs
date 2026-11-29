@@ -2124,6 +2124,20 @@ fn draw_chart_frame(
         match c {
             Some(ChartColor::Rgb(v)) => cx.color(&Color::srgb(*v), None),
             Some(ChartColor::Scheme(name)) => cx.color(&Color::scheme(name), None),
+            // A theme colour with its transforms (§20.1.2.3), resolved through the theme.
+            Some(ChartColor::SchemeMod(name, mods)) => cx.color(
+                &Color {
+                    kind: bo_model::slide::ColorKind::Scheme(name.clone()),
+                    mods: mods
+                        .iter()
+                        .map(|(n, v)| bo_model::slide::ColorMod {
+                            name: n.clone(),
+                            val: Some(*v),
+                        })
+                        .collect(),
+                },
+                None,
+            ),
             // Default series colours cycle through accent1..accent6 (§20.1.6.2 clrScheme).
             None => cx.color(&Color::scheme(&format!("accent{}", i % 6 + 1)), None),
         }

@@ -103,6 +103,39 @@ fn drawn_box(line: &Line) -> [f32; 4] {
     )
 }
 
+/// `first`, then a turn of `degrees` about `centre`: one rotation by the sum of the angles
+/// about the point that both together leave fixed.
+fn compose(first: LineRotation, degrees: f32, centre: (f32, f32)) -> LineRotation {
+    let total = first.degrees + degrees;
+    // Where the pair takes the origin is the translation of the combined map
+    // x ↦ R(total)·x + t; its fixed point q solves (I − R(total))·q = t.
+    let second = LineRotation {
+        degrees,
+        cx: centre.0,
+        cy: centre.1,
+    };
+    let (tx, ty) = {
+        let (x, y) = first.apply(0.0, 0.0);
+        second.apply(x, y)
+    };
+    let (s, c) = total.to_radians().sin_cos();
+    // I − R = [[1 − c, s], [−s, 1 − c]]; det = (1 − c)² + s².
+    let det = (1.0 - c) * (1.0 - c) + s * s;
+    if det.abs() < 1e-9 {
+        return LineRotation {
+            degrees: total,
+            ..first
+        };
+    }
+    let qx = ((1.0 - c) * tx - s * ty) / det;
+    let qy = (s * tx + (1.0 - c) * ty) / det;
+    LineRotation {
+        degrees: total,
+        cx: qx,
+        cy: qy,
+    }
+}
+
 /// `rect` (drawn coordinates) in the line's own coordinates, before its rotation.
 fn own_rect(line: &Line, [x, y, w, h]: [f32; 4]) -> [f32; 4] {
     let Some(r) = line.rotation else {
@@ -565,9 +598,12 @@ pub(crate) fn shape_drawing(
     let st = st?;
     if turn != 0 {
         // The lines run down (or up) the box; the anchor places the stack across it.
-        let room = (inner_w - st.h).max(0.0);
+        // The first column stands at the start edge even when the columns overflow the
+        // box (black-box: vert keeps "FirstMarker…" at the right of the text rectangle and
+        // the overset columns run on to the left, cut at its edge).
+        let room = inner_w - st.h;
         let along = match (shape.anchor, turn > 0) {
-            (TextAnchor::Center, _) => room / 2.0,
+            (TextAnchor::Center, _) => room.max(0.0) / 2.0,
             (TextAnchor::Top, true) | (TextAnchor::Bottom, false) => room,
             _ => 0.0,
         };
@@ -666,8 +702,8 @@ pub(crate) fn shape_drawing(
     }
     // A fixed-size box cuts overset text at the edge of its text rectangle (inside the
     // insets; black-box: a vertical column that does not fit is cut 7.2 pt inside the
-    // border); text that does not wrap in a quarter-turned or rotated shape is left as it is.
-    if (!no_wrap || fit_width) && (turn == 0 || spin == 0.0) {
+    // border); text that does not wrap in a quarter-turned shape is left as it is.
+    if !no_wrap || fit_width {
         let grown = match out.items.first() {
             Some(PageItem::Shape { h: sh, .. }) => (*sh - h as f32).max(0.0),
             _ => 0.0,
@@ -678,6 +714,16 @@ pub(crate) fn shape_drawing(
             // shape share them, quarter-turned columns take the rectangle back through
             // their own turn.
             l.clip = Some(if turn == 0 { rect } else { own_rect(l, rect) });
+        }
+    }
+    // Vertical text of a rotated shape: its quarter turn, then the shape's turn about the
+    // box centre, as one rotation about the point both leave fixed.
+    if turn != 0 && spin != 0.0 {
+        let centre = (w as f32 / 2.0, h as f32 / 2.0);
+        for l in &mut out.lines {
+            if let Some(r) = l.rotation {
+                l.rotation = Some(compose(r, spin, centre));
+            }
         }
     }
     // Round 22: Text Effects › Transform — the text drawn warped (§20.1.9.19 prstTxWarp).
@@ -945,5 +991,31 @@ fn scale_y(c: &mut PathCmd, k: f32) {
             *y *= k;
         }
         PathCmd::Z => {}
+    }
+}
+
+#[cfg(test)]
+mod compose_tests {
+    use super::{compose, LineRotation};
+
+    #[test]
+    fn composed_turn_matches_the_two_turns_in_turn() {
+        let first = LineRotation {
+            degrees: 90.0,
+            cx: 12.0,
+            cy: 12.0,
+        };
+        let second = LineRotation {
+            degrees: 30.0,
+            cx: 20.0,
+            cy: 75.0,
+        };
+        let both = compose(first, 30.0, (20.0, 75.0));
+        for (x, y) in [(0.0, 0.0), (40.0, 5.0), (-3.0, 100.0)] {
+            let (ax, ay) = first.apply(x, y);
+            let (ex, ey) = second.apply(ax, ay);
+            let (gx, gy) = both.apply(x, y);
+            assert!((ex - gx).abs() < 1e-3 && (ey - gy).abs() < 1e-3, "{x},{y}");
+        }
     }
 }

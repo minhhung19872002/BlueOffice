@@ -451,7 +451,7 @@ mod tests {
         let id = fx.derived_id("/word/media/image1.png");
         assert_eq!(
             id,
-            "/word/media/image1.png#fx:b=20000;c=-40000;s=25000;sat=0;g;bl=50000;d=000000-FFEEDD;cc=FFFFFF-FFFFFF-0;a=50000"
+            "/word/media/image1.png#fx:b=20000;c=-40000;s=25000;sat=0;g;bl=50000;d=000000-FFEEDD;cc=FFFFFF-FFFFFF-0;a=50000;t=4700"
         );
         let (base, back) = split_fx_id(&id).unwrap();
         assert_eq!(base, "/word/media/image1.png");

@@ -273,9 +273,9 @@ fn bevel(f: &Fragment, fx: &TextFx, color: Rgba, fonts: &FontManager, out: &mut 
     };
     let b = s.bevel;
     out.push(Command::PushClipPath { segs });
-    out.push(band(f, fonts, b / 4.0, b / 2.0, shade(base, 0.72)));
+    out.push(band(f, fonts, b / 3.0, b * 2.0 / 3.0, shade(base, 1.08)));
     out.push(band(f, fonts, -b / 2.0, b, shade(base, 0.55)));
-    out.push(band(f, fonts, -b / 4.0, b / 2.0, shade(base, 0.3)));
+    out.push(band(f, fonts, -b / 4.0, b / 2.0, shade(base, 0.4)));
     out.push(Command::PopClip);
 }
 

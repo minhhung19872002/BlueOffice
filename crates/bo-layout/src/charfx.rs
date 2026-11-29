@@ -128,9 +128,12 @@ impl Fx3d {
     /// text #2070C0, docs/ui/REPORT.md "Dàn trang vòng 12"): a scene with no rotation
     /// brightens the face ×1.04; rotation about y (`lon`) darkens it like cos^0.5, about
     /// x (`lat`) like cos^2.2 (40° → ×0.875, 30° → ×0.73), `rev` / perspective do not;
-    /// a top bevel makes the face ×0.87 with a light band on the upper-left edges
-    /// (×0.72) and a dark one on the lower-right edges (×0.45 → ×0.22), `w/2` wide but
-    /// at most 1/16 of the font size; the contour is a stroke `contourW` wide centred on
+    /// a top bevel darkens the face ×0.76 (median lightness of the reference rows 68…75
+    /// against 96 for plain text) between a light band on the upper-left inner edges
+    /// (×1.08: the reference's 90th-percentile lightness 98…105) and a dark one on the
+    /// lower-right edges (×0.55 → ×0.4: 10th percentile 38…49), `w/2` wide but at most
+    /// 1/28 of the font size, scaled by the preset (`angle` 0.85, `softRound` 0.8,
+    /// `relaxedInset` 1.1 — the reference's bands differ in width); the contour is a stroke `contourW` wide centred on
     /// the outline, under the glyphs. Depth (extrusion) shows nothing without rotation.
     #[must_use]
     pub fn of(fx: &TextEffects, size: f32) -> Option<Fx3d> {
@@ -148,10 +151,16 @@ impl Fx3d {
             .and_then(|p| p.bevel_top.as_ref())
             .filter(|b| b.width > 0 && b.height > 0)
             .map_or(0.0, |b| {
-                (b.width as f32 / EMU_PER_PT / 2.0).min(size / 28.0)
+                let k = match b.preset.as_str() {
+                    "angle" => 0.85,
+                    "softRound" => 0.8,
+                    "relaxedInset" => 1.1,
+                    _ => 1.0,
+                };
+                (b.width as f32 / EMU_PER_PT / 2.0).min(size / 28.0) * k
             });
         if bevel > 0.0 {
-            face *= 0.87;
+            face *= 0.76;
         }
         let contour = props.filter(|p| p.contour_w > 0).map(|p| {
             let paint = p.contour_color.as_ref().map_or(
@@ -249,7 +258,8 @@ impl TextFx {
             underline_color: rp
                 .underline_color
                 .filter(|_| rp.underline.is_some_and(|u| u != bo_model::Underline::None)),
-            shade3d: fx.and_then(|f| Fx3d::of(f, rp.size.map_or(11.0, bo_model::HalfPoints::to_pt))),
+            shade3d: fx
+                .and_then(|f| Fx3d::of(f, rp.size.map_or(11.0, bo_model::HalfPoints::to_pt))),
         };
         (t != TextFx {
             scale_x: 1.0,
@@ -485,7 +495,7 @@ mod tests {
         assert!((face(scene(0, 0, 1_200_000)) - 1.04).abs() < 1e-3);
         assert!((face(scene(0, 2_400_000, 0)) / 1.04 - 0.875).abs() < 0.01);
         assert!((face(scene(1_800_000, 0, 0)) / 1.04 - 0.73).abs() < 0.01);
-        // Bevel 6 pt: band 3 pt, capped at 1/16 of the size (40 pt → 2.5 pt), face ×0.87;
+        // Bevel 6 pt: band 3 pt, capped at 1/28 of the size (40 pt → 1.43 pt), face ×0.76;
         // the contour is its width and colour (black by default).
         let p = TextProps3d {
             extrusion_h: 0,
@@ -502,8 +512,8 @@ mod tests {
             xml: None,
         };
         let s = Fx3d::of(&fx(None, Some(p.clone())), 40.0).unwrap();
-        assert!((s.bevel - 2.5).abs() < 1e-4 && (s.face - 0.87).abs() < 1e-4);
-        assert!((Fx3d::of(&fx(None, Some(p.clone())), 72.0).unwrap().bevel - 3.0).abs() < 1e-4);
+        assert!((s.bevel - 40.0 / 28.0).abs() < 1e-4 && (s.face - 0.76).abs() < 1e-4);
+        assert!((Fx3d::of(&fx(None, Some(p.clone())), 96.0).unwrap().bevel - 3.0).abs() < 1e-4);
         let (w, c) = s.contour.unwrap();
         assert!((w - 2.0).abs() < 1e-4 && c.color == Color::BLACK);
         // Through the run properties.
@@ -513,7 +523,7 @@ mod tests {
             ..RunProps::default()
         };
         let t = TextFx::of(&rp).unwrap().shade3d.unwrap();
-        assert!((t.face - 1.04 * 0.87).abs() < 1e-3 && (t.bevel - 2.5).abs() < 1e-4);
+        assert!((t.face - 1.04 * 0.76).abs() < 1e-3 && (t.bevel - 40.0 / 28.0).abs() < 1e-4);
     }
 
     #[test]

@@ -415,14 +415,16 @@ pub(crate) fn float_item(
     let w = img.width.to_pt();
     let h = img.height.to_pt();
     let draw = |x: f32, y: f32, layer: Layer| -> (Vec<PageItem>, Vec<Line>) {
-        match &f.drawing {
-            Some(d) => d.placed(x, y, f.para),
-            // Round 19: with its picture style (border, effects).
-            None => (
-                crate::picstyle::picture_items(img, x, y, w, h, layer, 1.0, 0),
-                Vec::new(),
-            ),
+        if let Some(d) = &f.drawing {
+            return d.placed(x, y, f.para);
         }
+        // Round 19: with its picture style (border, effects).
+        let mut items = crate::picstyle::picture_items(img, x, y, w, h, layer, 1.0, 0);
+        // A picture anchored in the body (not in a header or footer).
+        if f.para.is_some() {
+            crate::picstyle::mark_body(&mut items);
+        }
+        (items, Vec::new())
     };
     let Some(a) = &img.anchor else {
         let (items, lines) = draw(col_x, para_top, Layer::Front);

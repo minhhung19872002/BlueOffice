@@ -804,6 +804,7 @@ fn art_drawing(
             layer: layer_of(img),
             alpha,
             z: 0,
+            body: false,
         });
         return out;
     }

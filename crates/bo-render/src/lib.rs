@@ -1120,6 +1120,7 @@ mod tests {
             layer: Layer::Back,
             alpha: 0.3,
             z: 0,
+            body: false,
         };
         let mut page = Page {
             width: 100.0,

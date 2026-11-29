@@ -381,6 +381,53 @@ fn flipped_text_box_turns_text_upside_down_only_vertically() {
 }
 
 #[test]
+fn body_pictures_are_marked_apart_from_header_pictures() {
+    // The native view fades headers and footers while the body is edited but, as on the
+    // reference word processor, leaves a body picture reaching into the margin at full
+    // strength: layout tells the two apart.
+    let picture = |media: &str| {
+        RunContent::Image(Box::new(Image {
+            media: media.into(),
+            width: Emu(1_270_000),
+            height: Emu(635_000),
+            anchor: Some(Anchor {
+                h_relative: "page".into(),
+                v_relative: "page".into(),
+                x: Emu(1_270_000),
+                y: Emu(254_000),
+                wrap: Wrap::None,
+                ..Anchor::default()
+            }),
+            crop: None,
+            rotation: 0,
+            description: String::new(),
+            shape: None,
+            format: None,
+            src: None,
+            ole: None,
+        }))
+    };
+    let mut d = doc(vec![para(vec![Run {
+        props: RunProps::default(),
+        content: vec![picture("/word/media/body.png")],
+    }])]);
+    d.sections[0].headers.default = Some(vec![para(vec![Run {
+        props: RunProps::default(),
+        content: vec![picture("/word/media/header.png")],
+    }])]);
+    let mut fm = fonts();
+    let l = run(&d, &mut fm);
+    let body_of = |m: &str| {
+        l.pages[0].items.iter().find_map(|i| match i {
+            PageItem::Image { media, body, .. } if media == m => Some(*body),
+            _ => None,
+        })
+    };
+    assert_eq!(body_of("/word/media/body.png"), Some(true));
+    assert_eq!(body_of("/word/media/header.png"), Some(false));
+}
+
+#[test]
 fn inline_shape_sits_on_the_baseline() {
     let mut fm = fonts();
     let d = doc(vec![para(vec![Run {

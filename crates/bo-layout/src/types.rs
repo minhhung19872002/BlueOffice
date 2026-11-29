@@ -175,6 +175,10 @@ pub enum PageItem {
         /// for everything else.
         #[serde(skip_serializing_if = "is_zero")]
         z: u32,
+        /// A picture of the body (not of a header or footer): views that fade the
+        /// headers and footers leave it at full strength.
+        #[serde(skip)]
+        body: bool,
     },
     /// DrawingML / VML shape outline (ECMA-376 Part 1, §20.1.9 geometry): `paths` are
     /// relative to the shape box at (`x`, `y`), already rotated and flipped.

@@ -5081,8 +5081,8 @@ mod doc_symbol_tests;
 #[path = "doc_window_tests.rs"]
 mod doc_window_tests;
 
-/// Page-space boxes `[left, top, right, bottom]` (points) of the shapes anchored in the body
-/// (text boxes and drawings of body paragraphs), outline and stroke included.
+/// Page-space boxes `[left, top, right, bottom]` (points) of the shapes and pictures of the
+/// body (text boxes, drawings and pictures of body paragraphs), outline and stroke included.
 fn body_shape_boxes(page: &bo_layout::Page) -> Vec<[f32; 4]> {
     use bo_layout::{LineSource, PageItem, PathCmd};
     page.items
@@ -5112,8 +5112,31 @@ fn body_shape_boxes(page: &bo_layout::Page) -> Vec<[f32; 4]> {
                     }
                 }
                 (b[0] <= b[2]).then(|| {
-                    [x + b[0] - pad, y + b[1] - pad, x + b[2] + pad, y + b[3] + pad]
+                    [
+                        x + b[0] - pad,
+                        y + b[1] - pad,
+                        x + b[2] + pad,
+                        y + b[3] + pad,
+                    ]
                 })
+            }
+            // A body picture: its box, turned about its centre.
+            PageItem::Image {
+                x,
+                y,
+                w,
+                h,
+                rotation,
+                body: true,
+                ..
+            } => {
+                let (cx, cy) = (x + w / 2.0, y + h / 2.0);
+                let (s, c) = rotation.to_radians().sin_cos();
+                let (hw, hh) = (
+                    (w * c).abs() / 2.0 + (h * s).abs() / 2.0,
+                    (w * s).abs() / 2.0 + (h * c).abs() / 2.0,
+                );
+                Some([cx - hw, cy - hh, cx + hw, cy + hh])
             }
             _ => None,
         })

@@ -290,7 +290,7 @@ fn rel_line_band(rl: &RelLine, source: LineSource) -> Band {
             // Round 19: with its picture style (border, effects).
             // Inside the room its effects take (§20.4.2.6 effectExtent).
             let [el, et, er, eb] = crate::picstyle::extent_pt(&o.image);
-            items.extend(crate::picstyle::picture_items(
+            let mut pics = crate::picstyle::picture_items(
                 &o.image,
                 o.x + el,
                 y + et,
@@ -299,7 +299,11 @@ fn rel_line_band(rl: &RelLine, source: LineSource) -> Band {
                 Layer::Front,
                 1.0,
                 0,
-            ));
+            );
+            if matches!(source, LineSource::Body(_)) {
+                crate::picstyle::mark_body(&mut pics);
+            }
+            items.extend(pics);
         }
         // A tracked picture is framed in its author's colour, a deleted one crossed out.
         if let Some((color, deleted)) = o.revision {

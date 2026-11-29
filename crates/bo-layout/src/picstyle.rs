@@ -65,6 +65,7 @@ pub(crate) fn picture_items(
             layer,
             alpha,
             z,
+            body: false,
         };
     let Some(f) = img.format.as_deref() else {
         return vec![item(x, y, w, h, media, crop)];
@@ -315,4 +316,14 @@ fn shape_outline(
         }
     }
     (!out.is_empty()).then_some(out)
+}
+
+/// Mark the pictures among `items` as the body's: views that fade headers and footers
+/// leave them at full strength.
+pub(crate) fn mark_body(items: &mut [PageItem]) {
+    for it in items {
+        if let PageItem::Image { body, .. } = it {
+            *body = true;
+        }
+    }
 }

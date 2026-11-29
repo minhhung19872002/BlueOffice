@@ -1362,7 +1362,8 @@ Kiểm tra vòng 13: `cargo test -p bo-layout -p bo-render -p bo-docx -p bo-mode
    có txPr, cỡ / màu chữ lấy từ txPr của trục / chú giải (9 pt xám). **Tiêu đề tự động** (§21.2.2.210 title không
    có tx, autoTitleDeleted 0): tên chuỗi duy nhất, ngược lại "Chart Title" như đối chiếu giao diện en-US; lưu lại
    giữ `<c:title>` không chữ. Chú giải dưới / trên xếp sát và căn giữa (khoá 0,5 em, chữ cách 0,72 em, 0,85 em tới
-   mục sau). r13-23 86,4 → 90,6 %, 0,0647 → 0,0517. Ảnh 07.
+   mục sau). Viền vùng biểu đồ của chính tệp (chartSpace spPr ln, ghi 9525 EMU) vẽ 0,75 pt như đối chiếu
+   (#D9D9D9; khung mặc định của ứng dụng và kiểu cổ điển giữ 0,5 pt). r13-23 86,4 → 90,6 %, 0,0647 → 0,0517. Ảnh 07.
 9. **Hình nằm trên đoạn neo đẩy chữ phía trên**: khi một hình neo ở đoạn sau được đặt (lệch âm) đè lên dòng đã
    xếp trên cùng trang, vùng bao của nó được ghi cho trang và trang được xếp lại từ khối đầu tiên của trang; mọi
    hình của trang giữ chỗ của lượt đầu (đối chiếu không dời hình theo chữ bị đẩy). r13-16 89,7 → 95,7 %,

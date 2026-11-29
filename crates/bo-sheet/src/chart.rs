@@ -1442,6 +1442,11 @@ fn draw_body(
 ) {
     // §21.2.2.29 chart space spPr: the chart area's fill and border (§21.2.2.156 roundedCorners: one
     // path with round corners).
+    // A border of the file's own (§21.2.2.29 spPr ln, written 9525 EMU) is 0.75 pt, as the
+    // reference draws the default chart's #D9D9D9 frame (r13-23); the application's frame
+    // and the classic look keep 0.5 pt.
+    let own_line = look.chart_line.is_some() && !look.classic;
+    let (frame_w, frame_w32) = if own_line { (0.75, 0.75) } else { (0.5, 0.5) };
     if look.rounded && (framed || look.chart_fill.is_some() || look.chart_line.is_some()) {
         let fill = (framed || look.chart_fill.is_some())
             .then(|| look.chart_fill.unwrap_or(Rgba(255, 255, 255, 255)));
@@ -1450,7 +1455,7 @@ fn draw_body(
             segs: look.area_path(w, h),
             fill: fill.map(|color| Paint::Solid { color }),
             stroke: line.map(|c| Stroke {
-                width: 0.5,
+                width: frame_w32,
                 color: c,
                 dash: vec![],
                 cap: "butt".into(),
@@ -1463,11 +1468,12 @@ fn draw_body(
     }
     if !look.rounded && (framed || look.chart_line.is_some()) {
         let fc = look.chart_line.unwrap_or(FRAME);
+        let half = frame_w / 2.0;
         for c in [
-            hline(0.0, w, 0.25, fc, 0.5),
-            hline(0.0, w, h - 0.25, fc, 0.5),
-            vline(0.25, 0.0, h, fc, 0.5),
-            vline(w - 0.25, 0.0, h, fc, 0.5),
+            hline(0.0, w, half, fc, frame_w),
+            hline(0.0, w, h - half, fc, frame_w),
+            vline(half, 0.0, h, fc, frame_w),
+            vline(w - half, 0.0, h, fc, frame_w),
         ] {
             out.push(c);
         }

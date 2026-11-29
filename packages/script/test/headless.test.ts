@@ -38,7 +38,9 @@ const parse = <T>(s: string) => JSON.parse(s) as T;
 const fonts = () => {
   const dir = join(root, 'assets', 'fonts');
   const m = parse<{ fonts: string[] }>(readFileSync(join(dir, 'manifest.json'), 'utf8'));
-  return m.fonts.slice(0, 4).map((f) => readFileSync(join(dir, f)));
+  // All of them, in manifest order (= FaceId), as bo-cli bundles them: a slide's theme font
+  // falls back differently with only the first family loaded.
+  return m.fonts.map((f) => readFileSync(join(dir, f)));
 };
 
 beforeAll(() => {

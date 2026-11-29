@@ -602,15 +602,16 @@ pub(crate) fn shape_drawing(
     }
     let mut inner_w = inner_w;
     if fit_width && !out.lines.is_empty() {
-        let right = out
-            .lines
-            .iter()
-            .flat_map(|l| l.fragments.iter())
-            .filter(|f| !f.text.trim().is_empty())
-            .map(|f| f.x + f.width)
-            .fold(x0, f32::max);
+        // Ink extent of each line (left, width), trailing spaces left out.
+        let extent = |l: &Line| {
+            let inked = l.fragments.iter().filter(|f| !f.text.trim().is_empty());
+            let left = inked.clone().map(|f| f.x).fold(f32::MAX, f32::min);
+            let right = inked.map(|f| f.x + f.width).fold(f32::MIN, f32::max);
+            (left <= right).then_some((left, right - left))
+        };
         // A story broken at the column width keeps the whole width (432.7 pt above),
-        // a shorter one takes its longest line.
+        // a shorter one takes its longest line, its centred or right-aligned lines placed
+        // again in that width (black-box: "Hi" centred over "Hello wide world").
         let paragraphs = blocks
             .iter()
             .filter(|b| matches!(b, bo_model::Block::Paragraph(_)))
@@ -618,7 +619,23 @@ pub(crate) fn shape_drawing(
         let longest = if out.lines.len() > paragraphs {
             wrap_w
         } else {
-            right - x0
+            let longest = out
+                .lines
+                .iter()
+                .filter_map(|l| extent(l).map(|e| e.1))
+                .fold(0.0f32, f32::max);
+            for l in &mut out.lines {
+                let Some((left, lw)) = extent(l) else {
+                    continue;
+                };
+                let free = wrap_w - lw;
+                if free > 0.01 {
+                    let off = left - x0;
+                    let moved = off * (longest - lw) / free;
+                    l.translate(moved - off, 0.0);
+                }
+            }
+            longest
         };
         let new_w = (longest + il + ir).max(1.0);
         if let Some(PageItem::Shape { w: sw, paths, .. }) = out.items.first_mut() {

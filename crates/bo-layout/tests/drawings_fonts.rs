@@ -278,6 +278,69 @@ fn text_box_without_wrapping_takes_the_width_of_its_text() {
 }
 
 #[test]
+fn centred_lines_of_a_box_without_wrapping_centre_in_its_new_width() {
+    // Measured on the reference word processor: "Hi" centred over "Hello wide world" in a
+    // wrap="none" box sits in the middle of the box sized to the longer line.
+    let mut fm = fonts();
+    let RunContent::Image(mut img) = text_box(
+        Some(Anchor {
+            h_relative: "page".into(),
+            v_relative: "page".into(),
+            x: Emu(1_270_000),
+            y: Emu(1_270_000),
+            wrap: Wrap::None,
+            ..Anchor::default()
+        }),
+        "rect",
+        "",
+    ) else {
+        unreachable!()
+    };
+    let centred = |t: &str| {
+        Block::Paragraph(Paragraph::new(
+            ParaProps {
+                align: Some(Alignment::Center),
+                ..ParaProps::default()
+            },
+            vec![Run::text(t, RunProps::default())],
+        ))
+    };
+    let shape = img.shape.as_mut().unwrap();
+    shape.text = Some(vec![centred("Hi"), centred("Hello wide world")]);
+    shape.anchor = TextAnchor::Top;
+    shape.style = Some(Box::new(bo_model::shape_style::ShapeStyle {
+        no_wrap: true,
+        ..Default::default()
+    }));
+    let d = doc(vec![para(vec![Run {
+        props: RunProps::default(),
+        content: vec![RunContent::Image(img)],
+    }])]);
+    let l = run(&d, &mut fm);
+    let (bx, bw) = l.pages[0]
+        .items
+        .iter()
+        .find_map(|i| match i {
+            PageItem::Shape { x, w, .. } => Some((*x, *w)),
+            _ => None,
+        })
+        .unwrap();
+    let mid = |t: &str| {
+        let line = l.pages[0]
+            .lines
+            .iter()
+            .find(|l| l.fragments.iter().any(|f| f.text.contains(t)))
+            .unwrap();
+        let f = line.fragments.iter().find(|f| f.text.contains(t)).unwrap();
+        f.x + f.width / 2.0
+    };
+    assert!(bw < 200.0, "{bw}");
+    let centre = bx + bw / 2.0;
+    assert!((mid("Hi") - centre).abs() < 1.0, "{} {centre}", mid("Hi"));
+    assert!((mid("Hello") - centre).abs() < 1.0);
+}
+
+#[test]
 fn flipped_text_box_turns_text_upside_down_only_vertically() {
     // Measured on the reference word processor: flipV shows the text rotated 180°, flipH
     // leaves it as it is.

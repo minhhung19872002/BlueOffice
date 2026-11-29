@@ -605,3 +605,40 @@ fn header_edits_redecorate_without_repaginating() {
     update_and_compare(&mut inc, &doc, &mut fm, &mut cache, &changes);
     assert_eq!(inc.last_update(), UpdateKind::Full);
 }
+
+/// Deleting the last block of a section makes the empty paragraph before it the one holding
+/// the (continuous) section break, laid out as a section mark: it is laid out again
+/// (regression found after layout round 14).
+#[test]
+fn new_last_paragraph_of_a_section_becomes_its_mark() {
+    let empty = Spec {
+        kind: 0,
+        seed: 0,
+        words: 0,
+    };
+    let text = Spec {
+        kind: 0,
+        seed: 7,
+        words: 30,
+    };
+    let specs = [empty, empty, empty, text, text, text, text];
+    let mut fm = fonts();
+    let mut doc = document(&specs, 4, 6);
+    let mut inc = IncrementalLayout::new();
+    let mut cache = LayoutCache::new();
+    update_and_compare(
+        &mut inc,
+        &doc,
+        &mut fm,
+        &mut cache,
+        &BlockChanges::everything(),
+    );
+    let mut changes = BlockChanges::default();
+    apply(&mut doc, &Edit::Delete(3), &mut changes);
+    update_and_compare(&mut inc, &doc, &mut fm, &mut cache, &changes);
+    // And back: a block after it again.
+    let mut changes = BlockChanges::default();
+    doc.sections[0].blocks.push(block(text));
+    changes.splice(0, 3, 0, 1);
+    update_and_compare(&mut inc, &doc, &mut fm, &mut cache, &changes);
+}

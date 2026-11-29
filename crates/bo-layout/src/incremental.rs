@@ -697,6 +697,14 @@ impl IncrementalLayout {
             let v = &st.cps[si];
             let hi = if si == first.section {
                 let mut start = first.start.min(v.len().saturating_sub(1));
+                // The block before a change at the end of the section becomes (or stops
+                // being) the section's last one, whose empty paragraph holding the break
+                // is laid out as a section mark (continuous next section, line numbering):
+                // lay it out again too.
+                let new_len = doc.sections.get(si).map_or(0, |s| s.blocks.len());
+                if first.old_end() >= v.len() || first.end >= new_len {
+                    start = start.min(first.start.saturating_sub(1));
+                }
                 // A changed paragraph can join the preceding floating frame. Rebuild
                 // from that frame's start even if the old layout had a checkpoint at
                 // the changed paragraph (when it was not yet part of the frame).

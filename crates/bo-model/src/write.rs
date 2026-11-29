@@ -276,6 +276,11 @@ pub struct Document {
     /// file names none. `None` is a document created here (saved as 15).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub compat_mode: Option<u16>,
+    /// Lines of a justified paragraph that end in a text-wrapping break are not stretched
+    /// (`doNotExpandShiftReturn` of §17.15.1.21 compat, §17.15.3). Off by default: the reference word
+    /// processor stretches them (layout round 14, `jc-shiftret`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub do_not_expand_shift_return: bool,
     /// Multiple pages settings of Page Setup (mirror margins, gutter at top, book fold, two
     /// pages per sheet).
     #[serde(default, skip_serializing_if = "PagesSettings::is_default")]
@@ -969,6 +974,59 @@ pub struct SectionLayout {
     /// fields without a format switch).
     #[serde(default, skip_serializing_if = "PageNumberFormat::is_decimal")]
     pub page_number_format: PageNumberFormat,
+    /// §17.6.5 docGrid with a grid type (`lines`, `linesAndChars`, `snapToChars`); `None`
+    /// when the section has no grid (a docGrid without `w:type`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doc_grid: Option<DocGrid>,
+}
+
+/// Document grid of a section (ECMA-376 Part 1, §17.6.5 docGrid).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DocGrid {
+    /// §17.18.14 `ST_DocGrid`.
+    pub kind: DocGridType,
+    /// `w:linePitch`: height of a grid line, in twips.
+    pub line_pitch: Twips,
+    /// `w:charSpace`: character pitch adjustment, in 4096ths of a point.
+    #[serde(default)]
+    pub char_space: i32,
+}
+
+/// Grid type of a section (§17.18.14 `ST_DocGrid`, without `default`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DocGridType {
+    /// Lines snap to the line pitch (`lines`).
+    Lines,
+    /// Lines and East Asian characters snap to the grid (`linesAndChars`).
+    LinesAndChars,
+    /// East Asian characters snap to the character grid (`snapToChars`).
+    SnapToChars,
+}
+
+impl DocGridType {
+    /// Parse an `ST_DocGrid` value (`default` and unknown values: no grid).
+    pub fn parse(s: &str) -> Option<DocGridType> {
+        match s {
+            "lines" => Some(DocGridType::Lines),
+            "linesAndChars" => Some(DocGridType::LinesAndChars),
+            "snapToChars" => Some(DocGridType::SnapToChars),
+            _ => None,
+        }
+    }
+    /// Serialized attribute value.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            DocGridType::Lines => "lines",
+            DocGridType::LinesAndChars => "linesAndChars",
+            DocGridType::SnapToChars => "snapToChars",
+        }
+    }
+    /// Line heights snap to the line pitch.
+    pub fn snaps_lines(self) -> bool {
+        matches!(self, DocGridType::Lines | DocGridType::LinesAndChars)
+    }
 }
 
 impl SectionLayout {
@@ -1775,6 +1833,9 @@ pub struct ParaProps {
     /// §17.3.1.34 suppressAutoHyphens: no automatic hyphenation in the paragraph.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub suppress_auto_hyphens: Option<bool>,
+    /// §17.3.1.32 snapToGrid: the lines follow the section's document grid (default on).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snap_to_grid: Option<bool>,
     /// §17.3.1.18 mirrorIndents: left / right indents become inside / outside.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mirror_indents: Option<bool>,
@@ -1840,6 +1901,7 @@ impl ParaProps {
             },
             suppress_line_numbers: self.suppress_line_numbers.or(base.suppress_line_numbers),
             suppress_auto_hyphens: self.suppress_auto_hyphens.or(base.suppress_auto_hyphens),
+            snap_to_grid: self.snap_to_grid.or(base.snap_to_grid),
             mirror_indents: self.mirror_indents.or(base.mirror_indents),
             collapsed: self.collapsed.or(base.collapsed),
             mark_ins: self.mark_ins.clone(),
@@ -2349,6 +2411,11 @@ pub struct Anchor {
     /// `distR` of `anchor` §20.4.2.3, overridden by those of the wrap element).
     #[serde(default)]
     pub dist: [Emu; 4],
+    /// Room the object's effects take beyond its extent: left, top, right, bottom
+    /// (§20.4.2.6 `wp:effectExtent`); square and top-and-bottom wrapping keep text outside
+    /// it as well (layout round 14: a text box with a 1.5 pt outline, effectExtent r = 1 pt).
+    #[serde(default, skip_serializing_if = "is_zero_emu4")]
+    pub effect: [Emu; 4],
     /// Bounding box `[x0, y0, x1, y1]` of the tight wrap polygon (`wp:wrapPolygon`,
     /// §20.4.2.16) in the 21 600-unit square over the extent that Word uses.
     #[serde(default)]
@@ -2374,6 +2441,10 @@ pub struct Anchor {
 #[allow(clippy::trivially_copy_pass_by_ref)]
 fn is_zero_u32(v: &u32) -> bool {
     *v == 0
+}
+
+fn is_zero_emu4(v: &[Emu; 4]) -> bool {
+    v.iter().all(|e| e.0 == 0)
 }
 
 /// Outline of a shape (ECMA-376 Part 1, §20.1.2.2.24 ln) resolved to a colour.
@@ -2986,6 +3057,10 @@ pub struct CellProps {
     /// Tracked change of the vertical merge (§17.13.5.6 cellMerge).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub merge: Option<Box<CellMerge>>,
+    /// Cell-level content controls around the cell (§17.5.2.32 sdt, `CT_SdtCell` /
+    /// `CT_SdtContentCell`), outermost first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub controls: Vec<ContentControl>,
 }
 
 fn no_diagonals(d: &[Option<Border>; 2]) -> bool {
@@ -2998,6 +3073,7 @@ impl Default for CellProps {
             width: None,
             grid_span: 1,
             v_merge: None,
+            controls: Vec::new(),
             shading: None,
             shading_pattern: None,
             borders: None,

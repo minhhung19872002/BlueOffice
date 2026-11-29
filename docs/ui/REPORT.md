@@ -1439,3 +1439,74 @@ chiếu chờ ảnh đã áp hiệu ứng).
 Sau phần hai — 30 tệp r13: 29 / 30 trang (30 / 30 với phông hệ thống), 96,2 %, 98,1 %, 0,0256; 96 tệp cũ không đổi.
 Kiểm tra thêm: bo-text, bo-xlsx, bo-sheet, bo-pptx, bo-engine `chart`; clippy sạch (bo-model, bo-text, bo-xlsx,
 bo-sheet, bo-pptx, bo-layout, bo-engine, bo-cli).
+
+## Dàn trang vòng 14 — quy tắc căn đều, corpus mới thứ hai, dàn trang khi sửa (2026-11-30)
+
+Đo trình soạn thảo đối chiếu bằng phiên COM riêng (ẩn, tài liệu mới trong scratch, nội dung tự sinh, `ExportAsFixedFormat`,
+không in); PDF đọc bằng PyMuPDF. Không dùng phím / chuột thật. Ảnh (đối chiếu, BlueDoc trước, sau):
+`scratchpad/show/doclayout-14-01…09-*.png`. Lưu ý quy trình: mẫu r14-02 đã đặt `Application.UserName` qua COM (giá trị
+này ghi vào HKCU); từ nay tên tác giả chỉ ghi trong XML của tài liệu.
+
+1. **Ngắt dòng căn đều** (r13-21 / r13-15 / r13-29). Hiệu chuẩn `jc-*`: 36 đoạn căn đều mỗi tệp, Times New Roman, Arial,
+   Calibri, Cambria 10–14 pt, chế độ tương thích 15 và 14, kerning tắt; với mỗi chỗ ngắt dòng của đối chiếu tính bề rộng
+   tự nhiên (hmtx) của dòng giữ / dòng thêm từ sau. Kết quả: ở chế độ 15 dòng giữ từ cuối khi tràn / n ≤ c (từ cuối − tràn)
+   / (n − 1) và dấu cách co tối đa 25 %, c ∈ [0,49994; 0,5003) cho mọi phông và cỡ → c = ½ (trước 0,499); chế độ 14 không
+   bao giờ nén. Bề rộng dùng cỡ danh định — PDF của đối chiếu ghi cỡ làm tròn tới 1/600 in (13 → 12,96, 11 → 11,04;
+   214 039 ký tự của 30 tệp) nhưng các chỗ ngắt chỉ khớp với cỡ danh định (với cỡ làm tròn c mâu thuẫn ở 10, 11, 13 pt).
+   Nguyên nhân r13-15: kerning giữa dấu cách và chữ sau (" V" của Times New Roman / Tinos −37 / 2048 em) bị mất vì từ và
+   dấu cách được shape riêng — nay áp cặp kern đó vào dấu cách (`kern_trailing_space`, `kern_across_spaces`). r13-21: dùng
+   Cambria thật (`BLUEOFFICE_SYSTEM_FONTS=1`) thì khớp; với Caladea, kerning của phông thay thế khác. r13-29: không phải quy
+   tắc căn đều mà là `wp:effectExtent` (mục 2). Dòng kết thúc bằng ngắt dòng (Shift+Enter) trong đoạn căn đều được dàn đều
+   như đối chiếu, trừ khi tài liệu có `doNotExpandShiftReturn` (đo cả hai, `jc-shiftret*`; đọc / ghi). Bộ hiệu chuẩn với
+   phông hệ thống: 98,8 → 99,0 % (Arial 13, Calibri 12 về 100 %). Ảnh 01.
+2. **effectExtent của đối tượng nổi** (§20.4.2.6): bao vuông / trên-dưới tính cả phần hiệu ứng (hộp văn bản viền 1,5 pt,
+   r = 1 pt: chữ bắt đầu 1 pt + distR sau hộp). Mô hình `Anchor.effect`, đọc / ghi. r13-29 98,6 → 100 %, r13-22 (SmartArt)
+   điểm ảnh 0,0504 → 0,0071, r13-16 95,7 → 100 %. Ảnh 02, 03.
+3. **Corpus mới thứ hai** (25 tệp `tests/corpus/doc/r14-*.docx`, bảng ở `tests/corpus/README.md`): content control và trường
+   biểu mẫu cũ, chú thích + theo dõi thay đổi in kèm markup, viền trang nghệ thuật / đường, đánh số dòng theo section, gạch
+   nối (tự động, thủ công, vùng), hướng chữ trong ô, ô gộp qua trang, bảng nổi, RTL Ả Rập / Do Thái và bảng hai chiều, chữ
+   Thái, lưới tài liệu, hộp chữ dọc, đánh số kiểu pháp lý (isLgl, vá XML rồi xuất lại), chú thích trong cột, chú thích cuối
+   theo section, INDEX / TOA, trộn thư hiện kết quả, OLE, hình mờ ảnh. Sửa theo thứ tự tệ nhất:
+   - **Lưới tài liệu** (§17.6.5 docGrid `lines` / `linesAndChars`, §17.3.1.32 snapToGrid; mô hình `SectionLayout.doc_grid`,
+     `ParaProps.snap_to_grid`, đọc / ghi). Hiệu chuẩn `grid-*` (bước 23,25 pt; Times / Calibri 8–28 pt; 1 / 1,15 / 1,5 / 2
+     dòng; exact): dòng đơn / bội số chiếm số dòng lưới đủ cho chiều cao đơn × bội số, chữ căn giữa (Times 12 pt: đường cơ
+     sở 15,93 pt dưới đỉnh, đo 15,98; 28 pt chiếm 2 dòng lưới); exact và snapToGrid tắt giữ chiều cao. r14-22 3 / 3 trang,
+     điểm ảnh 0,0892 → 0,0109. Ảnh 05.
+   - **Content control bao cả ô bảng** (§17.5.2.32 `CT_SdtCell`): các hàng trước đây mất hết ô; nay đọc ô và giữ control
+     (`CellProps.controls`, ghi lại bao `w:tc`). r14-25 48,8 → 100 %, 0,0783 → 0,0102. Ảnh 04.
+   - **Đánh số dòng**: đoạn trống chỉ chứa ngắt section không được đếm (section sau tiếp tục từ dòng chữ cuối). r14-04
+     86,1 → 99,4 %, r13-10 99,4 → 100 %. Ảnh 06.
+   - **RTL**: bảng `bidiVisual` cột đầu ở bên phải; ký tự có dạng đối xứng trong đoạn phải-sang-trái hiện dạng đối xứng
+     (UAX #9 L4: "(1)" thay vì ")1("). Ảnh 07.
+   - **Hộp chữ dọc** `mongolianVert` vẽ như `vert` (đối chiếu xoay chiều kim đồng hồ, dòng đầu bên phải). r14-13
+     52,8 → 61,4 %. Ảnh 08.
+   - **Chú thích trong section nhiều cột**: đối chiếu dàn vùng chú thích theo cột, rộng bằng cột, mỗi cột một đường phân
+     cách, nội dung chảy từ cột này sang cột kia và cân bằng; BlueDoc đặt mỗi chú thích dưới cột chứa tham chiếu (cùng kết
+     quả khi chú thích ngắn). Chú thích cuối văn bản sau văn bản nhiều cột: cân bằng cột rồi chảy theo cột bên dưới.
+     r14-15 3 → 2 trang, 79,4 → 89,4 %, 0,0833 → 0,0445; r14-24 3 → 2 trang (điểm ảnh 0,1016 → 0,1352 vì chú thích không
+     chảy qua cột như đối chiếu). Ảnh 09.
+
+| 25 tệp r14 (`SCORER=3`) | Số trang khớp | Đầu dòng khớp (TB tệp) | Đầu dòng khớp (theo dòng) | Điểm ảnh lệch TB |
+|---|---|---|---|---|
+| Trước | 20 / 25 | 72,8 % | 75,1 % | 0,0518 |
+| Sau | 23 / 25 | 76,5 % | 78,5 % | 0,0440 |
+
+30 tệp r13: 96,2 → 96,5 %, 0,0256 → 0,0222, 29 / 30 trang; 96 tệp cũ không đổi (96 / 96, 98,3 %, 99,6 %, 0,0145).
+
+4. **Dàn trang khi sửa** (`crates/bo-engine/tests/edit_layout14.rs`): 6 tệp r14 (đánh số dòng theo section, bảng gộp qua
+   trang, bảng nổi, hộp chữ dọc, chú thích hai cột, chú thích cuối theo section); ở đầu / giữa / cuối: gõ chữ, xoá một
+   đoạn, hoàn tác, đổi lề + hai cột cho section, dời và đổi cỡ hình nổi — sau mỗi bước bố cục và display list cập nhật
+   tăng dần bằng bố cục làm lại từ đầu. Không có lệch. Lưới tài liệu nằm trong khoá bộ nhớ đệm đoạn (`CachedPara.grid`),
+   vùng chú thích theo cột nằm trong checkpoint.
+
+Còn lại: r14-02 in kèm markup — đối chiếu thu nhỏ trang cho vừa khổ giấy cùng vùng bóng ghi chú, và việc xoá hiện trong
+bóng hay gạch ngang phụ thuộc tuỳ chọn người dùng của đối chiếu; r14-06 / r14-05 điểm gạch nối (quy tắc tiếng Anh tự viết
+khác từ điển của đối chiếu: devel-op / deve-lop, re-spon / res-pon); r14-11 / r14-23 ngắt dòng tiếng Thái (cần từ điển từ)
+và phông Leelawadee UI; r14-12 lưới ký tự `linesAndChars` cho chữ Đông Á và phông MS Mincho; r14-10 / r14-21 vị trí ký tự
+trung tính (₪, số) ở cuối dòng RTL; r14-19 ảnh xem trước OLE (bộ chấm đếm chữ trong ảnh EMF của đối chiếu); chú thích chảy
+qua cột (r14-24); bảng nổi lệch 0,3–0,6 pt; PDF của BlueDoc với Cambria hệ thống ghi sai ToUnicode cho chữ tiếng Việt có dấu
+(trích chữ "đáng ván hoá" thay vì "đang văn hóa").
+
+Kiểm tra vòng 14: `cargo test -p bo-layout -p bo-render -p bo-docx -p bo-model` (gồm `--test corpus` với 25 tệp mới:
+lossless và model-stable; `picture::tests::key_round_trip` của bo-model hỏng từ trước, không liên quan), bo-engine
+`edit_layout14`, `incremental`; clippy sạch (bo-model, bo-docx, bo-layout). Snapshot insta không đổi.

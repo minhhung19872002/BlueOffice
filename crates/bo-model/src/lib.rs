@@ -49,5 +49,6 @@ pub use write::{
     TextBoxLink, TextDirection, TextPath, ThemeFonts, Underline, VMerge, VertAlign, Wrap, WrapText,
 };
 pub use write::{
-    PageFill, PageFillKind, PageNumberFormat, PageVAlign, PagesSettings, SectionLayout,
+    DocGrid, DocGridType, PageFill, PageFillKind, PageNumberFormat, PageVAlign, PagesSettings,
+    SectionLayout,
 };

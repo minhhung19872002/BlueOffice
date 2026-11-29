@@ -743,7 +743,8 @@ fn split_by_level(
             while j < chars.len() && lv(p.offsets[j]) == l {
                 j += 1;
             }
-            if k == 0 && j == chars.len() {
+            let odd_mirrored = l % 2 == 1 && p.text.chars().any(|c| mirror(c) != c);
+            if k == 0 && j == chars.len() && !odd_mirrored {
                 p.level = l;
                 out.push(p);
                 break;
@@ -752,7 +753,13 @@ fn split_by_level(
             let b1 = chars.get(j).map_or(p.text.len(), |c| c.0);
             let sub = &p.text[b0..b1];
             let st = &styles[p.style];
-            let glyphs = shape_run(fonts, p.face, sub, st);
+            // UAX #9 rule L4: right-to-left characters with a mirrored form show it.
+            let glyphs = if l % 2 == 1 {
+                let mirrored: String = sub.chars().map(mirror).collect();
+                shape_run(fonts, p.face, &mirrored, st)
+            } else {
+                shape_run(fonts, p.face, sub, st)
+            };
             let upem = f32::from(fonts.info(p.face).units_per_em);
             let width = glyphs.iter().map(|g| i64::from(g.x_advance)).sum::<i64>() as f32 * st.size
                 / upem
@@ -769,6 +776,43 @@ fn split_by_level(
         }
     }
     out
+}
+
+/// Mirrored form of a character in right-to-left text (UAX #9 rule L4, the common pairs
+/// of `BidiMirroring.txt`). Measured, layout round 14 (r14-21): "(1)" in a Hebrew
+/// paragraph shows as "(1)", not ")1(".
+fn mirror(c: char) -> char {
+    match c {
+        '(' => ')',
+        ')' => '(',
+        '[' => ']',
+        ']' => '[',
+        '{' => '}',
+        '}' => '{',
+        '<' => '>',
+        '>' => '<',
+        '«' => '»',
+        '»' => '«',
+        '‹' => '›',
+        '›' => '‹',
+        '≤' => '≥',
+        '≥' => '≤',
+        '⁅' => '⁆',
+        '⁆' => '⁅',
+        '⁽' => '⁾',
+        '⁾' => '⁽',
+        '₍' => '₎',
+        '₎' => '₍',
+        '〈' => '〉',
+        '〉' => '〈',
+        '「' => '」',
+        '」' => '「',
+        '『' => '』',
+        '』' => '『',
+        '【' => '】',
+        '】' => '【',
+        _ => c,
+    }
 }
 
 /// Pieces of one line in visual order (UAX #9 rule L2: from the highest level down
@@ -1036,6 +1080,7 @@ fn drawing_of(
         textbox: None,
         story_zones: None,
         background: None,
+        line_grid: None,
     };
     shape_drawing(&mut ctx, img, shape, at as u32, inp.width)
 }
@@ -1407,6 +1452,7 @@ fn layout_uncached(
                 if let Some(lv) = &levels {
                     pieces = split_by_level(pieces, lv, &styles, fonts);
                 }
+                kern_trailing_space(&mut pieces, &atoms, idx, &styles, fonts, levels.is_some());
                 if !pieces.is_empty() {
                     words.push(Word::new(pieces));
                 }
@@ -1826,9 +1872,12 @@ fn layout_uncached(
             // Round 27: a distributed paragraph (§17.18.44 distribute) fills every line, its
             // last too, with the room spread between all its characters.
             let distribute = align == Alignment::Distribute;
+            // A line ending in a text-wrapping break is stretched too unless the document
+            // sets doNotExpandShiftReturn (§17.15.3; measured, layout round 14 `jc-shiftret`).
+            let stretch_break = brk == Some(Kind::LineBreak) && !doc.do_not_expand_shift_return;
             let justify = distribute
                 || (align == Alignment::Justify
-                    && (squeezed || !last_seg || (!is_last && brk.is_none())));
+                    && (squeezed || !last_seg || (!is_last && (brk.is_none() || stretch_break))));
             let last_tab = pieces.iter().rposition(|p| p.kind == Kind::Tab);
             let stretchable = |i: usize, _: &Piece| {
                 if distribute {
@@ -2308,6 +2357,7 @@ fn shape_lazy(
         pieces = split_by_level(pieces, lv, styles, fonts);
     }
     fonts.set_shape_caching(true);
+    kern_trailing_space(&mut pieces, atoms, b, styles, fonts, levels.is_some());
     word.pieces = pieces;
 }
 
@@ -2717,8 +2767,11 @@ fn is_inner_space(pieces: &[Piece], i: usize) -> bool {
 /// each of the `n − 1` spaces would stretch if the word moved down:
 /// overflow / n ≤ c × (`last` − overflow) / (n − 1) with c in [0.4972, 0.5006) from cal-41
 /// and a Times New Roman 13 pt line of office-13 that moves its word at 0.50064.
+/// Round 14 (`jc-*`: Times New Roman, Arial, Calibri 10–14 pt, 4 455 breaks): c in
+/// [0.49994, 0.5003) for every font and size, so c = ½; widths are those of the nominal
+/// size (the PDF export draws at sizes rounded to 1/600 in, which do not fit the breaks).
 fn squeeze_room(pieces: &[Piece], last: f32) -> f32 {
-    const C: f32 = 0.499;
+    const C: f32 = 0.5;
     let (n, spaces) = (0..pieces.len())
         .filter(|&i| is_inner_space(pieces, i))
         .fold((0.0f32, 0.0f32), |(n, w), i| (n + 1.0, w + pieces[i].width));
@@ -2877,7 +2930,88 @@ fn text_pieces(
         }
         k = j;
     }
+    if st.kern {
+        kern_across_spaces(&mut out, st, fonts);
+    }
     out
+}
+
+/// Pair kerning between a space and the letter next to it (§17.3.2.19 kern): words and
+/// spaces are shaped as separate pieces, so the pair the font gives a space and a letter
+/// (" V", " A", "Y " in Times New Roman / Tinos, Liberation Sans) is applied to the first
+/// piece's last advance here. Measured: r13-15 (Times New Roman 13 pt, kerning on) keeps
+/// a word on a justified line that fits only with the space–"V" pair of −37 / 2048 em
+/// (docs/ui/REPORT.md "Dàn trang vòng 14").
+fn kern_across_spaces(pieces: &mut [Piece], st: &RunStyle, fonts: &mut FontManager) {
+    for i in 1..pieces.len() {
+        let (a, b) = (&pieces[i - 1], &pieces[i]);
+        if a.face != b.face || (a.kind == Kind::Space) == (b.kind == Kind::Space) {
+            continue;
+        }
+        if let Some(cb) = b.text.chars().next() {
+            kern_with_next(&mut pieces[i - 1], cb, st, fonts);
+        }
+    }
+}
+
+/// A word's trailing space kerns with the first letter of the next word in the same run
+/// (see [`kern_across_spaces`]; r13-15: the space before "Văn"). `end`: the word's end
+/// offset. Not in bidirectional paragraphs (pieces in visual order).
+fn kern_trailing_space(
+    pieces: &mut [Piece],
+    atoms: &[Atom],
+    end: usize,
+    styles: &[RunStyle],
+    fonts: &mut FontManager,
+    bidi: bool,
+) {
+    let Some(last) = pieces.last_mut().filter(|p| p.kind == Kind::Space) else {
+        return;
+    };
+    let st = &styles[last.style];
+    if !st.kern || bidi {
+        return;
+    }
+    let next = atoms
+        .iter()
+        .find(|at| !at.object && at.start <= end && end < at.end && at.style == last.style)
+        .and_then(|at| at.text.get(end - at.start..))
+        .and_then(|t| t.chars().next());
+    if let Some(c) = next {
+        kern_with_next(last, c, st, fonts);
+    }
+}
+
+/// Add the kerning pair of `piece`'s last character and `next` (shaped in `piece`'s face)
+/// to `piece`'s last advance and width.
+fn kern_with_next(piece: &mut Piece, next: char, st: &RunStyle, fonts: &mut FontManager) {
+    let Some(ca) = piece.text.chars().next_back() else {
+        return;
+    };
+    if piece.glyphs.is_empty() || piece.virtual_ {
+        return;
+    }
+    let adv = |g: &[ShapedGlyph]| g.iter().map(|g| i64::from(g.x_advance)).sum::<i64>();
+    let pair = adv(&shape_run(fonts, piece.face, &format!("{ca}{next}"), st));
+    let single = adv(&shape_run(fonts, piece.face, &ca.to_string(), st))
+        + adv(&shape_run(fonts, piece.face, &next.to_string(), st));
+    let delta = pair - single;
+    if delta == 0 {
+        return;
+    }
+    let upem = f32::from(fonts.info(piece.face).units_per_em);
+    let mut g = piece.glyphs.to_vec();
+    if let Some(last) = g.last_mut() {
+        #[allow(clippy::cast_possible_truncation)]
+        {
+            last.x_advance += delta as i32;
+        }
+    }
+    piece.glyphs = Arc::from(g);
+    #[allow(clippy::cast_precision_loss)]
+    {
+        piece.width += delta as f32 * st.size / upem;
+    }
 }
 
 /// Glyphs a fallback face draws for letters missing from a metric-compatible stand-in

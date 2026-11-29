@@ -58,6 +58,9 @@ pub(crate) struct Ctx<'a> {
     /// Shading behind the paragraphs being stacked (a table cell's fill): auto-coloured
     /// text on a dark one is drawn white (see `crate::style::auto_text_on`).
     pub background: Option<Color>,
+    /// Line pitch of the section's document grid (§17.6.5 docGrid `lines` /
+    /// `linesAndChars`) for the body paragraphs being built, in points.
+    pub line_grid: Option<f32>,
 }
 
 /// Break requested after a band.
@@ -367,6 +370,32 @@ fn rel_line_band(rl: &RelLine, source: LineSource) -> Band {
     }
 }
 
+/// A line of single / multiple spacing in a section with a document grid (§17.6.5 docGrid
+/// `lines`, §17.3.1.32 snapToGrid): it takes as many grid lines as its single-spaced
+/// height needs, times the multiple, with the text centred in it. Measured black-box in
+/// the reference word processor (docs/ui/REPORT.md "Dàn trang vòng 14", `grid-*`: pitch
+/// 23.25 pt, Times New Roman / Calibri 8–28 pt at 1 / 1.15 / 1.5 / 2 lines: steps of
+/// 23.25 / 26.74 / 34.88 / 46.5 pt, 28 pt text two grid lines, baselines within 0.1 pt);
+/// exact spacing keeps its height.
+fn grid_line(l: &RelLine, pitch: f32, v: u32) -> RelLine {
+    let m = (v as f32 / 240.0).max(0.0);
+    // Single-spaced height of the line (its text and objects).
+    let natural = l.text_h.min(l.height).max(0.0);
+    let n = ((natural - 0.01) / pitch).ceil().max(1.0);
+    let h = pitch * n * m.max(1.0);
+    let single_base = if m < 1.0 && m > 0.0 {
+        l.baseline / m
+    } else {
+        l.baseline
+    };
+    RelLine {
+        height: h,
+        text_h: natural.min(h),
+        baseline: (h - natural) / 2.0 + single_base,
+        ..l.clone()
+    }
+}
+
 /// Lay out one paragraph for a content box of `width` points.
 pub(crate) fn build_para(
     ctx: &mut Ctx<'_>,
@@ -503,8 +532,22 @@ fn para_block(
         wrap,
         background: ctx.background,
     };
+    let spacing = inp.props.line_spacing.unwrap_or_default();
+    let snap = inp.props.snap_to_grid.unwrap_or(true);
     let pl = layout_paragraph(&inp, ctx.fonts, ctx.cache)?;
-    let mut lines: Vec<Band> = pl.lines.iter().map(|l| rel_line_band(l, source)).collect();
+    let grid = ctx
+        .line_grid
+        .filter(|p| *p > 0.0 && snap && matches!(source, LineSource::Body(_)));
+    let mut lines: Vec<Band> = pl
+        .lines
+        .iter()
+        .map(|l| match (grid, spacing) {
+            (Some(pitch), bo_model::LineSpacing::Auto(v)) => {
+                rel_line_band(&grid_line(l, pitch, v), source)
+            }
+            _ => rel_line_band(l, source),
+        })
+        .collect();
     // The box takes room above the first line and below the last (§17.3.1.24 pBdr):
     // the line and its `w:space` (and the shadow's band), measured black-box in the
     // reference word processor's PDF export (docs/ui/REPORT.md "Dàn trang vòng 6").
@@ -1988,6 +2031,13 @@ pub(crate) fn layout_table(
         k
     };
     let markup = ctx.view == RevisionView::Markup;
+    // §17.4.1 bidiVisual (kept verbatim among the table properties): a right-to-left table.
+    let bidi_visual = t.props.unknown.iter().any(|r| {
+        let x = r.xml.trim_start();
+        x.starts_with("<w:bidiVisual")
+            && !x.contains("w:val=\"0\"")
+            && !x.contains("w:val=\"false\"")
+    });
 
     let mut rows: Vec<RowBox> = Vec::with_capacity(nrows);
     let mut tall: Vec<(usize, usize, f32)> = Vec::new(); // (first row, span, needed height)
@@ -2016,6 +2066,8 @@ pub(crate) fn layout_table(
                 Some(s) if !pl.hidden && g < ncols => spaced_x(s, g, span),
                 _ => (cx, w),
             };
+            // §17.4.1 bidiVisual: the first column on the right (layout round 14, r14-21).
+            let cx = if bidi_visual { total - cx - w } else { cx };
             let continued = pl.v_merge == Some(VMerge::Continue);
             // ECMA-376 Part 1, §17.4.72 textDirection: vertical lines as long as the
             // row's height (§17.4.81 trHeight), else as long as the longest line.

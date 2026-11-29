@@ -679,6 +679,8 @@ fn read_settings(data: &[u8], part: &str, doc: &mut Document) -> Result<()> {
                 }
                 // §17.15.1.89 trackRevisions (CT_OnOff)
                 b"trackRevisions" => doc.track_revisions = on_off(&e),
+                // §17.15.3 doNotExpandShiftReturn (in §17.15.1.21 compat)
+                b"doNotExpandShiftReturn" => doc.do_not_expand_shift_return = on_off(&e),
                 // [MS-DOCX] §2.3.1 compatSetting `compatibilityMode` (in §17.15.1.21 compat)
                 b"compatSetting" if attr(&e, b"name").as_deref() == Some("compatibilityMode") => {
                     doc.compat_mode = int(&e, b"val").and_then(|v| u16::try_from(v).ok());
@@ -2067,6 +2069,14 @@ fn read_drawing_frame(
                     });
                 }
             }
+            // §20.4.2.6 effectExtent of an anchor: the room its effects take (layout
+            // round 14: square wrapping keeps text outside it).
+            b"effectExtent" => {
+                if let Some(a) = anchor.as_mut() {
+                    a.effect =
+                        [b"l", b"t", b"r", b"b"].map(|k| Emu(int(&e, k).unwrap_or(0).max(0)));
+                }
+            }
             // §20.4.2.7 extent
             b"extent" => {
                 img.width = Emu(int(&e, b"cx").unwrap_or(0));
@@ -2214,6 +2224,8 @@ fn read_ppr(r: &mut XmlReader<'_>, mut sect: Option<SectCtx<'_, '_>>) -> Result<
             b"suppressLineNumbers" => p.suppress_line_numbers = Some(on_off(e)),
             // §17.3.1.34 suppressAutoHyphens
             b"suppressAutoHyphens" => p.suppress_auto_hyphens = Some(on_off(e)),
+            // §17.3.1.32 snapToGrid
+            b"snapToGrid" => p.snap_to_grid = Some(on_off(e)),
             // §17.3.1.11 framePr: a drop cap frame (§17.18.20 ST_DropCap drop / margin)
             // is modelled; other text frames stay verbatim.
             b"framePr" if matches!(attr(e, b"dropCap").as_deref(), Some("drop" | "margin")) => {
@@ -2870,37 +2882,9 @@ fn read_row(
                 })?;
             }
             // §17.4.66 tc
-            b"tc" if s => {
-                let mut cell = Cell::default();
-                let end = r.depth() - 1;
-                loop {
-                    let before = r.pos();
-                    match r.read()? {
-                        Event::Start(e) if name(&e) == b"tcPr" => {
-                            cell.props = read_tcpr(r)?;
-                        }
-                        Event::Start(e) => {
-                            let mut sect = None;
-                            cell.blocks
-                                .extend(read_block(r, &e, ctx, media, before, &mut sect)?);
-                        }
-                        Event::Empty(e) => {
-                            let raw = Raw::new(r.slice(before, r.pos()), 0);
-                            if name(&e) == b"p" {
-                                let mut p = Paragraph::default();
-                                p.src = Some(Raw::new(raw.xml, p.content_fingerprint()));
-                                cell.blocks.push(Block::Paragraph(p));
-                            } else if name(&e) != b"tcPr" {
-                                cell.blocks.push(Block::Opaque(raw));
-                            }
-                        }
-                        Event::End(_) if r.depth() == end => break,
-                        Event::Eof => return Err(r.err("unexpected EOF in w:tc").into()),
-                        _ => {}
-                    }
-                }
-                row.cells.push(cell);
-            }
+            b"tc" if s => row.cells.push(read_tc(r, ctx, media)?),
+            // §17.5.2.32 sdt around a cell (CT_SdtCell): the cell with its control.
+            b"sdt" if s => row.cells.extend(read_cell_sdt(r, ctx, media)?),
             _ => {
                 let raw = capture(r, s, before)?;
                 row.props.unknown.push(raw);
@@ -2910,6 +2894,89 @@ fn read_row(
     })?;
     fold_h_merge(&mut row);
     Ok(row)
+}
+
+/// §17.4.66 tc (the reader is inside its start tag).
+fn read_tc(
+    r: &mut XmlReader<'_>,
+    ctx: &Ctx<'_>,
+    media: &mut BTreeMap<String, Arc<Vec<u8>>>,
+) -> Result<Cell> {
+    let mut cell = Cell::default();
+    let end = r.depth() - 1;
+    loop {
+        let before = r.pos();
+        match r.read()? {
+            Event::Start(e) if name(&e) == b"tcPr" => {
+                cell.props = read_tcpr(r)?;
+            }
+            Event::Start(e) => {
+                let mut sect = None;
+                cell.blocks
+                    .extend(read_block(r, &e, ctx, media, before, &mut sect)?);
+            }
+            Event::Empty(e) => {
+                let raw = Raw::new(r.slice(before, r.pos()), 0);
+                if name(&e) == b"p" {
+                    let mut p = Paragraph::default();
+                    p.src = Some(Raw::new(raw.xml, p.content_fingerprint()));
+                    cell.blocks.push(Block::Paragraph(p));
+                } else if name(&e) != b"tcPr" {
+                    cell.blocks.push(Block::Opaque(raw));
+                }
+            }
+            Event::End(_) if r.depth() == end => break,
+            Event::Eof => return Err(r.err("unexpected EOF in w:tc").into()),
+            _ => {}
+        }
+    }
+    Ok(cell)
+}
+
+/// §17.5.2.32 sdt around table cells (`CT_SdtCell` / `CT_SdtContentCell`): its cells, each
+/// keeping the control (outermost first). Measured layout round 14 (r14-25): a content
+/// control added to a whole cell wraps the `w:tc`; the cell was dropped before.
+fn read_cell_sdt(
+    r: &mut XmlReader<'_>,
+    ctx: &Ctx<'_>,
+    media: &mut BTreeMap<String, Arc<Vec<u8>>>,
+) -> Result<Vec<Cell>> {
+    if r.depth() > MAX_WRAPPER_DEPTH {
+        return Err(r.err("content controls nested too deeply").into());
+    }
+    let mut cc = None;
+    let mut cells: Vec<Cell> = Vec::new();
+    children(r, |r, e, s, at| match name(e).as_slice() {
+        b"sdtPr" => {
+            let raw = capture(r, s, at)?;
+            cc = Some(parse_sdt_pr(&raw.xml, true));
+            Ok(true)
+        }
+        b"sdtContent" if s => {
+            // The cells are read by the row reader: wrap them in a row of their own.
+            let mut row = Row::default();
+            children(r, |r, e, s, _| match name(e).as_slice() {
+                b"tc" if s => {
+                    row.cells.push(read_tc(r, ctx, media)?);
+                    Ok(true)
+                }
+                b"sdt" if s => {
+                    row.cells.extend(read_cell_sdt(r, ctx, media)?);
+                    Ok(true)
+                }
+                _ => Ok(!s),
+            })?;
+            cells = row.cells;
+            Ok(true)
+        }
+        _ => Ok(!s),
+    })?;
+    if let Some(cc) = cc {
+        for c in &mut cells {
+            c.props.controls.insert(0, cc.clone());
+        }
+    }
+    Ok(cells)
 }
 
 /// §17.5.2.32 sdt around table rows (`CT_SdtRow` / `CT_SdtContentRow`): its rows, the control
@@ -3209,6 +3276,23 @@ fn read_sect_pr(
                 };
             }
             // §17.6.12 pgNumType
+            // §17.6.5 docGrid: kept when it has a grid type.
+            b"docGrid" => {
+                s.layout.doc_grid = attr(e, b"type")
+                    .and_then(|t| bo_model::DocGridType::parse(&t))
+                    .map(|kind| bo_model::DocGrid {
+                        kind,
+                        line_pitch: Twips(
+                            int(e, b"linePitch")
+                                .and_then(|v| i32::try_from(v).ok())
+                                .unwrap_or(360)
+                                .max(0),
+                        ),
+                        char_space: int(e, b"charSpace")
+                            .and_then(|v| i32::try_from(v).ok())
+                            .unwrap_or(0),
+                    });
+            }
             b"pgNumType" => {
                 s.page_number_start = int(e, b"start").map(|v| v.max(0) as u32);
                 // @w:fmt (§17.18.59 ST_NumberFormat) of the page numbers.

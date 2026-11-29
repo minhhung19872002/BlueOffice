@@ -201,6 +201,36 @@ pub(super) fn open(kind: DocFormKind, s: &Strings, c: &FormContext) -> DocForm {
     f
 }
 
+/// Round 28 adjustments of older dialogs after the reference's (coordinator review):
+/// Index and Tables titles follow the entry point (Index, Table of Contents, Table of
+/// Figures, Table of Authorities), TOC Modify… works, a rule between the print and web
+/// previews, Show levels from the document's TOC field (§17.16.5.68 `\o`); Borders and
+/// Shading opens with the Style list focused (the Color box keeps its grey frame).
+pub(super) fn adjust(f: &mut DocForm, s: &Strings, c: &FormContext) {
+    let tr = |k: &str, fb: &str| t(s, k, fb);
+    match f.kind {
+        DocFormKind::Toc => {
+            f.set_title(&tr("docR3.tabToc", "Table of Contents"));
+            f.form.enable("modify", true);
+            f.form.add(
+                "r28sep",
+                Some(1),
+                [389.0, 88.0, 1.0, 290.0],
+                super::Kind::Canvas,
+            );
+            if let Some(n) = c.extra["r13"]["tocLevels"].as_i64() {
+                #[allow(clippy::cast_possible_truncation)]
+                f.form.set_num("levels", (n as i32).clamp(1, 9));
+            }
+        }
+        DocFormKind::Index => f.set_title(&tr("docR3.tabIndex", "Index")),
+        DocFormKind::Tof => f.set_title(&tr("docR3.tabFigures", "Table of Figures")),
+        DocFormKind::Toa => f.set_title(&tr("docR3.tabAuthorities", "Table of Authorities")),
+        DocFormKind::BordersShading => f.form.focus("bStyle"),
+        _ => {}
+    }
+}
+
 impl DocForm {
     fn r28_inches(&self) -> bool {
         self.label_w.get(2).copied().unwrap_or(1.0) > 0.5
@@ -377,7 +407,14 @@ impl DocForm {
     }
 
     /// Buttons of the round-28 dialogs.
-    pub(super) fn r28_clicked(&mut self, _id: &str) -> Option<FormOut> {
+    pub(super) fn r28_clicked(&mut self, id: &str) -> Option<FormOut> {
+        // Table of Contents › Modify…: the TOC 1 style, as the reference's Style dialog.
+        if self.kind == DocFormKind::Toc && id == "modify" {
+            return Some(FormOut::Run(
+                vec![json!({ "cmd": "ui.action", "id": "styles.modify:TOC1" })],
+                true,
+            ));
+        }
         if !handles(self.kind) {
             return None;
         }
@@ -460,6 +497,10 @@ pub(super) fn paint_canvas(
     p: &mut dyn crate::Painter,
     font: &crate::Font,
 ) -> bool {
+    if id == "r28sep" {
+        p.fill_rect(r[0], r[1], 1.0, r[3], Rgba(0xA0, 0xA0, 0xA0, 255));
+        return true;
+    }
     if !handles(f.kind) {
         return false;
     }

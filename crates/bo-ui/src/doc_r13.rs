@@ -153,6 +153,10 @@ impl DocWindow {
                 out["caretWord"] = json!(word);
             }
             out["defaultTab"] = json!(doc.default_tab_stop.map_or(720, |t| t.0));
+            // Round 28: Show levels of the document's first TOC field (§17.16.5.68 `\o "1-n"`).
+            if let Some(n) = toc_levels(doc) {
+                out["tocLevels"] = json!(n);
+            }
             if let Some(sec) = doc.sections.get(f.section.index) {
                 out["section"] = section_json(doc, sec, &f.section);
             }
@@ -636,6 +640,47 @@ fn para_json(pp: &bo_model::ParaProps) -> Value {
         "suppressLineNumbers": pp.suppress_line_numbers.unwrap_or(false),
         "suppressAutoHyphens": pp.suppress_auto_hyphens.unwrap_or(false),
     })
+}
+
+/// The last level of the `\o` switch of the document's first TOC field.
+fn toc_levels(doc: &bo_model::Document) -> Option<u8> {
+    fn scan(blocks: &[bo_model::Block]) -> Option<u8> {
+        for b in blocks {
+            match b {
+                bo_model::Block::Paragraph(p) => {
+                    for r in &p.runs {
+                        for c in &r.content {
+                            let text = match c {
+                                bo_model::RunContent::Field { instr, .. } => instr.as_str(),
+                                bo_model::RunContent::Opaque(raw) => &raw.xml,
+                                _ => continue,
+                            };
+                            if !text.contains("TOC") {
+                                continue;
+                            }
+                            let rest = text.split("\\o").nth(1)?;
+                            let range = rest.trim_start().trim_start_matches('"');
+                            let hi = range.split('-').nth(1)?;
+                            let n: String = hi.chars().take_while(char::is_ascii_digit).collect();
+                            return n.parse().ok();
+                        }
+                    }
+                }
+                bo_model::Block::Table(t) => {
+                    for row in &t.rows {
+                        for cell in &row.cells {
+                            if let Some(n) = scan(&cell.blocks) {
+                                return Some(n);
+                            }
+                        }
+                    }
+                }
+                bo_model::Block::Opaque(_) => {}
+            }
+        }
+        None
+    }
+    doc.sections.iter().find_map(|s| scan(&s.blocks))
 }
 
 /// The section's page setup for the Page Setup dialog.

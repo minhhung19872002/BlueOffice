@@ -5,7 +5,7 @@
 use super::{DocForm, DocFormKind};
 
 /// Labels of every dialog: (English label, underlined letter's char index).
-const COMMON: [(&str, usize); 28] = [
+const COMMON: [(&str, usize); 43] = [
     ("Font:", 0),
     ("Size:", 0),
     ("Font color:", 5),
@@ -34,6 +34,23 @@ const COMMON: [(&str, usize); 28] = [
     ("Equal column width", 0),
     ("Apply to:", 0),
     ("Start new column", 6),
+    // Table of Contents.
+    ("Show page numbers", 0),
+    ("Right align page numbers", 0),
+    ("Tab leader:", 2),
+    ("Formats:", 5),
+    ("Show levels:", 5),
+    ("Print Preview", 9),
+    ("Web Preview", 0),
+    ("Use hyperlinks instead of page numbers", 4),
+    ("Options...", 0),
+    ("Modify...", 0),
+    // Borders and Shading.
+    ("Box", 2),
+    ("Shadow", 2),
+    ("3-D", 2),
+    ("Color:", 0),
+    ("Width:", 0),
 ];
 
 /// Labels of the Paragraph dialog (its "By:" is the second letter).

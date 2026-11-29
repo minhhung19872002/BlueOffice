@@ -1782,8 +1782,9 @@ fn paint_preview(
                 });
             // Index and Tables: period-sized dots on the baseline, from the text right up
             // to the number (round 14, as the reference's "Text.......1").
+            // Round 28: a gap of about a space before the first dot, as the reference.
             let (start, dy, step, stop) = if tables {
-                (text_w * 0.96, 0.93, 0.255, 1.18)
+                (text_w + big.size * 0.22, 0.93, 0.255, 1.18)
             } else {
                 (text_w + 2.0, 1.05, 0.3, 1.4)
             };
@@ -1917,6 +1918,7 @@ fn paint_envelope(p: &mut dyn Painter, r: [f32; 4]) {
 /// Open dialog `kind`, with the reference's access keys on its labels (round 28).
 pub(crate) fn open(kind: DocFormKind, s: &Strings, c: &FormContext) -> DocForm {
     let mut f = open_inner(kind, s, c);
+    r28::adjust(&mut f, s, c);
     access28::apply(&mut f);
     f
 }

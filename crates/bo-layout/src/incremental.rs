@@ -409,6 +409,7 @@ fn new_ctx<'a>(
         textbox: None,
         story_zones: None,
         background: None,
+        line_grid: None,
     }
 }
 

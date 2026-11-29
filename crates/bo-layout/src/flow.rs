@@ -179,6 +179,8 @@ pub(crate) struct Checkpoint {
 /// A pure paragraph built by an earlier layout, reusable at the same width.
 pub(crate) struct CachedPara {
     pub width: f32,
+    /// Line pitch of the document grid it was built with (§17.6.5).
+    pub grid: Option<f32>,
     pub block: Arc<ParaBlock>,
 }
 
@@ -487,16 +489,21 @@ pub(crate) fn float_item(
         i.set_z(z);
     }
     let [dt, db, dl, dr] = a.dist.map(Emu::to_pt);
+    // §20.4.2.6 effectExtent: square and top-and-bottom wrapping start from the box with
+    // the room its effects take (measured, layout round 14 / r13-29: a text box with a
+    // 1.5 pt outline and effectExtent r = 12 700 EMU puts the text beside it 1 pt + distR
+    // right of its extent).
+    let [el, et, er, eb] = a.effect.map(Emu::to_pt);
     let excl = match a.wrap {
         Wrap::None => None,
         // §20.4.2.19 wrapTopAndBottom: no text beside the picture.
-        Wrap::TopAndBottom => Some(Excl::Band(y - dt, y + h + db)),
+        Wrap::TopAndBottom => Some(Excl::Band(y - et - dt, y + h + eb + db)),
         // §20.4.2.17 wrapSquare: the picture's box plus distT/B/L/R.
         Wrap::Square => Some(Excl::Side(SideZone {
-            y0: y - dt,
-            y1: y + h + db,
-            x0: x - dl,
-            x1: x + w + dr,
+            y0: y - et - dt,
+            y1: y + h + eb + db,
+            x0: x - el - dl,
+            x1: x + w + er + dr,
             side: a.wrap_text,
             outline: None,
         })),
@@ -2731,6 +2738,15 @@ impl Flow {
             return Ok((Built::Skip, base));
         }
         let width = self.col_w();
+        // §17.6.5 docGrid of the section: body lines snap to its line pitch (kept for the
+        // block's later re-layouts around floats; only body lines use it).
+        ctx.line_grid = ctx
+            .doc
+            .sections
+            .get(si)
+            .and_then(|s| s.layout.doc_grid)
+            .filter(|g| g.kind.snaps_lines())
+            .map(|g| g.line_pitch.to_pt());
         let built = match b {
             Block::Paragraph(p) => {
                 let cached = self
@@ -2738,7 +2754,7 @@ impl Flow {
                     .get(si)
                     .and_then(|v| v.get(k))
                     .and_then(Option::as_ref)
-                    .filter(|c| c.width == width)
+                    .filter(|c| c.width == width && c.grid == ctx.line_grid)
                     .map(|c| c.block.clone());
                 if let Some(pb) = cached {
                     ctx.next_id += 1;
@@ -2749,6 +2765,7 @@ impl Flow {
                         if let Some(slot) = self.built.get_mut(si).and_then(|v| v.get_mut(k)) {
                             *slot = Some(CachedPara {
                                 width,
+                                grid: ctx.line_grid,
                                 block: pb.clone(),
                             });
                         }
@@ -2997,8 +3014,18 @@ impl Flow {
                             .sections
                             .get(si + 1)
                             .is_some_and(|n| matches!(n.break_type, SectionBreak::Continuous));
-                        if k + 1 == sec.blocks.len() && continuous_next && is_mark_only(pb, src) {
+                        let mark_only = k + 1 == sec.blocks.len()
+                            && si + 1 < doc.sections.len()
+                            && is_mark_only(pb, src);
+                        if mark_only && continuous_next {
                             self.place_section_mark(ctx, pb, src)?;
+                        } else if mark_only && pb.numbered {
+                            // The empty paragraph holding a section break is not counted by
+                            // line numbering (§17.6.8 lnNumType; measured, layout round 14
+                            // r14-04: the next section continues from the last text line).
+                            let mut unnumbered = (**pb).clone();
+                            unnumbered.numbered = false;
+                            self.place_para(ctx, &unnumbered, keep_with, src, joined_below)?;
                         } else {
                             self.place_para(ctx, pb, keep_with, src, joined_below)?;
                         }

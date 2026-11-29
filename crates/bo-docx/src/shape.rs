@@ -171,8 +171,10 @@ pub(crate) fn shape_from_wsp(wsp: &XmlElement, theme: Option<&Theme>) -> Shape {
         };
         // Round 22: text direction (§20.1.10.82 ST_TextVerticalType), wrapping and
         // §21.1.2.1.4 spAutoFit.
+        // `mongolianVert` is drawn as `vert` by the reference word processor (layout round
+        // 14, r14-13: Latin and CJK text turned clockwise, first line on the right).
         let vert = match b.attr("vert") {
-            Some(v @ ("vert" | "vert270" | "eaVert" | "wordArtVert")) => {
+            Some(v @ ("vert" | "vert270" | "eaVert" | "wordArtVert" | "mongolianVert")) => {
                 Some(if v == "vert270" { "vert270" } else { "vert" }.to_owned())
             }
             _ => None,

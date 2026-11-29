@@ -1460,6 +1460,13 @@ impl Writer<'_> {
             .format
             .as_deref()
             .and_then(|f| f.effect_extent)
+            .or_else(|| {
+                // Layout round 14: the effectExtent of an anchored shape / text box.
+                img.anchor
+                    .as_ref()
+                    .map(|a| a.effect.map(|e| e.0))
+                    .filter(|e| *e != [0; 4])
+            })
             .unwrap_or([0; 4]);
         let ext = format!("<wp:effectExtent l=\"{el}\" t=\"{et}\" r=\"{er}\" b=\"{eb}\"/>");
         match &img.anchor {
@@ -1643,7 +1650,16 @@ impl Writer<'_> {
         ) {
             content.push_str("<w:p/>");
         }
-        format!("<w:tc><w:tcPr>{tcpr}</w:tcPr>{content}</w:tc>")
+        let mut out = String::new();
+        // §17.5.2.32 cell-level content controls (CT_SdtCell) around the cell.
+        for cc in &c.props.controls {
+            let _ = write!(out, "<w:sdt>{}<w:sdtContent>", sdt_pr(cc));
+        }
+        let _ = write!(out, "<w:tc><w:tcPr>{tcpr}</w:tcPr>{content}</w:tc>");
+        for _ in &c.props.controls {
+            out.push_str("</w:sdtContent></w:sdt>");
+        }
+        out
     }
 
     // ------------------------------------------------------------ sections
@@ -2532,10 +2548,19 @@ impl Writer<'_> {
         s.push_str(&note_pr_xml("endnotePr", &self.doc.endnote_pr));
         // [MS-DOCX] §2.3.1 compatSetting compatibilityMode: a new document is 15; a read
         // file keeps its own mode (none named: no compat element, laid out as older files).
+        // §17.15.3 doNotExpandShiftReturn comes before the compatSetting elements.
+        let shift = if self.doc.do_not_expand_shift_return {
+            "<w:doNotExpandShiftReturn/>"
+        } else {
+            ""
+        };
         match self.doc.compat_mode {
-            Some(0) => s.push_str("</w:settings>"),
+            Some(0) if shift.is_empty() => s.push_str("</w:settings>"),
+            Some(0) => {
+                let _ = write!(s, "<w:compat>{shift}</w:compat></w:settings>");
+            }
             mode => {
-                let _ = write!(s, "<w:compat><w:compatSetting w:name=\"compatibilityMode\" w:uri=\"http://schemas.microsoft.com/office/word\" w:val=\"{}\"/></w:compat></w:settings>", mode.unwrap_or(15));
+                let _ = write!(s, "<w:compat>{shift}<w:compatSetting w:name=\"compatibilityMode\" w:uri=\"http://schemas.microsoft.com/office/word\" w:val=\"{}\"/></w:compat></w:settings>", mode.unwrap_or(15));
             }
         }
         self.pkg
@@ -3172,6 +3197,19 @@ fn sect_props_xml(sec: &Section) -> String {
     if let Some(d) = sec.text_direction.filter(|d| d.rotation() != 0) {
         let _ = write!(s, "<w:textDirection w:val=\"{}\"/>", d.as_str());
     }
+    // §17.6.5 docGrid (after textDirection / bidi / rtlGutter in CT_SectPrBase).
+    if let Some(g) = sec.layout.doc_grid {
+        let _ = write!(
+            s,
+            "<w:docGrid w:type=\"{}\" w:linePitch=\"{}\"",
+            g.kind.as_str(),
+            g.line_pitch.0.max(0)
+        );
+        if g.char_space != 0 {
+            let _ = write!(s, " w:charSpace=\"{}\"", g.char_space);
+        }
+        s.push_str("/>");
+    }
     s
 }
 
@@ -3760,6 +3798,8 @@ fn ppr_children(p: &ParaProps) -> Vec<(String, String)> {
     // §17.3.1.35 suppressLineNumbers / §17.3.1.34 suppressAutoHyphens
     v.extend(flag("suppressLineNumbers", p.suppress_line_numbers));
     v.extend(flag("suppressAutoHyphens", p.suppress_auto_hyphens));
+    // §17.3.1.32 snapToGrid
+    v.extend(flag("snapToGrid", p.snap_to_grid));
     if let Some(n) = p.num {
         v.push((
             "numPr".into(),

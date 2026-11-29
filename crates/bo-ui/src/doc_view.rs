@@ -8,6 +8,9 @@ use bo_engine::{EditResult, Engine, PageSize};
 use bo_render::{changed_region, Change, PageList, Rgba};
 use std::collections::{HashMap, HashSet};
 
+#[path = "doc_record26.rs"]
+mod record26;
+
 /// Background behind the pages: the neutral grey measured on a desktop word processor
 /// (docs/ui/REPORT.md round 30).
 pub const CANVAS_BG: Rgba = Rgba(0xe6, 0xe6, 0xe6, 255);
@@ -149,6 +152,8 @@ pub struct DocView {
     secondary: Option<Pane>,
     /// Formatting marks of the pages in view (round 7).
     marks: marks7::Marks,
+    /// View › Macros › Record Macro… (round 26): the macro being recorded.
+    recorder: Option<Box<record26::Recorder>>,
 }
 
 /// A second pane of View › Split: origin, viewport and scroll offset (device pixels).
@@ -201,6 +206,7 @@ impl DocView {
             markup: bo_engine::markup::MarkupOptions::default(),
             secondary: None,
             marks: marks7::Marks::default(),
+            recorder: None,
         };
         view.apply(&state);
         Ok(view)
@@ -349,6 +355,14 @@ impl DocView {
     /// tools or an editing command (ADR-0008) — apply its result to the view and return the
     /// result as JSON (`None` when the command is unknown or failed).
     pub fn run_json(&mut self, v: &serde_json::Value) -> Option<serde_json::Value> {
+        // Round 26: a macro being recorded keeps the commands that change the document.
+        let pending = self.rec_before_json(v);
+        let out = self.run_json_inner(v);
+        self.rec_after(pending);
+        out
+    }
+
+    fn run_json_inner(&mut self, v: &serde_json::Value) -> Option<serde_json::Value> {
         let r = if let Some(c) = bo_engine::cite::CiteCommand::parse(v) {
             self.engine.doc_cite_command(c).ok()?
         } else if let Some(c) = bo_engine::doc_styles::StyleCommand::parse(v) {

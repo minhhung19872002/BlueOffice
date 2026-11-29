@@ -118,6 +118,9 @@ impl DocWindow {
     /// Collapse the ribbon to its tabs, or show it all again.
     pub(super) fn r24_set_collapsed(&mut self, on: bool) -> bool {
         self.menu = None;
+        if self.r24.auto_hide {
+            self.requests.push(super::Request::FullScreen(false));
+        }
         self.r24.auto_hide = false;
         self.r24.auto_shown = false;
         self.title.set_right_reserve(46.0);
@@ -136,11 +139,19 @@ impl DocWindow {
         {
             return None;
         }
+        // Round 26: the reference's thin bar (its `…` at the bar's right end).
+        if let Some(r) = self.r26_dots_rect() {
+            return Some(r);
+        }
         let width = (46.0 * self.scale).round();
         Some([self.size.0 - 5.0 * width, 0.0, width, self.title.height()])
     }
 
     pub(super) fn r24_in_reveal(&self, x: f32, y: f32) -> bool {
+        // Round 26: the whole bar left of its buttons shows the ribbon (Show the Ribbon).
+        if let Some(hit) = self.r26_bar_reveal(x, y) {
+            return hit;
+        }
         self.r24_reveal_rect()
             .is_some_and(|r| x >= r[0] && x < r[0] + r[2] && y >= r[1] && y < r[1] + r[3])
     }
@@ -148,7 +159,8 @@ impl DocWindow {
     /// Bottom of docked chrome before the Protected View bar.
     pub(super) fn r24_dock_bottom(&self) -> f32 {
         if self.r24.auto_hide {
-            self.title.height()
+            // Round 26: the reference's 30 px bar (125 %) and its line, not the title bar.
+            self.r26_bar_h()
         } else {
             self.ribbon.bottom() - self.r24_peek_h()
         }
@@ -164,6 +176,8 @@ impl DocWindow {
         self.r24.peek_ran = false;
         self.ribbon.clear_pointer();
         self.relayout_pending = true;
+        // Round 26: the reference fills the screen while the ribbon auto-hides.
+        self.requests.push(super::Request::FullScreen(true));
         true
     }
 
@@ -171,6 +185,9 @@ impl DocWindow {
     pub(super) fn r24_title_rect(&self) -> Option<[f32; 4]> {
         if self.read_mode.is_some() || self.backstage.is_some() {
             return None;
+        }
+        if let Some(r) = self.r26_bar_button(1) {
+            return Some(r);
         }
         let bw = (46.0 * self.scale).round();
         Some([self.size.0 - 4.0 * bw, 0.0, bw, self.title.height()])
@@ -871,9 +888,13 @@ impl DocWindow {
 
     /// The peeking ribbon over the document and the display options button.
     pub(super) fn r24_paint(&self, p: &mut dyn Painter) {
+        // Round 26: the auto-hide bar under its buttons.
+        self.r26_paint_bar(p);
         if self.r24_peek_h() > 0.0
             || (self.r24.auto_shown && self.read_mode.is_none() && !self.r4.focus)
         {
+            // Round 26: the title bar floats over the document with the ribbon.
+            self.r26_paint_peek_title(p);
             let on = self.on_ids();
             self.ribbon.paint(
                 p,
@@ -902,14 +923,14 @@ impl DocWindow {
         }
         if let Some([x, y, w, h]) = self.r24_reveal_rect() {
             let cy = y + h / 2.0;
+            let (d, gap, ink) = self.r26_dots();
             for offset in [-1.0, 0.0, 1.0] {
-                let d = (3.0 * self.scale).max(2.0);
                 p.fill_rect(
-                    x + w / 2.0 + offset * d * 2.0 - d / 2.0,
-                    cy - d / 2.0,
+                    (x + w / 2.0 + offset * gap - d / 2.0).round(),
+                    (cy - d / 2.0).round(),
                     d,
                     d,
-                    self.theme.text,
+                    ink,
                 );
             }
         }

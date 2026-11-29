@@ -286,7 +286,6 @@ pub(crate) fn dim(id: &str) -> bool {
     matches!(
         id,
         "picture.group"
-            | "references.citation.placeholder"
             | "mailings.rule.ask"
             | "mailings.rule.if"
             | "mailings.rule.skipIf"

@@ -241,6 +241,8 @@ pub enum Request {
     /// Ctrl+F6 / Alt+F6 (`true`) and Ctrl+Shift+F6 / Alt+Shift+F6: activate the next or
     /// previous BlueDoc window (round 26).
     CycleWindow(bool),
+    /// Store the macros BlueDoc recorded (JSON; [`DocWindow::load_macros`] reads them again).
+    SaveMacros(String),
 }
 
 /// A merged e-mail for the system's mail program.
@@ -2302,6 +2304,16 @@ impl DocWindow {
 
     /// Run interface command `id` from the ribbon, title bar, a menu or a shortcut.
     fn action(&mut self, id: &str) -> bool {
+        // Round 26: a macro being recorded keeps the command (not what it runs).
+        let recorded = self.r26_rec_begin_action(id);
+        let r = self.action_inner(id);
+        if recorded {
+            self.view.end_recorded();
+        }
+        r
+    }
+
+    fn action_inner(&mut self, id: &str) -> bool {
         if let Some(r) = self.r21_guard(id) {
             return r;
         }
@@ -2658,6 +2670,10 @@ impl DocWindow {
         if self.r24_in_title_button(x, y) || self.r24_in_reveal(x, y) {
             return NcHit::Client;
         }
+        // Round 26: the auto-hide bar is all the window's own (full screen, no caption).
+        if self.r26_bar_hidden() && y < self.r26_bar_h() {
+            return NcHit::Client;
+        }
         self.title.hit(x, y)
     }
 
@@ -2799,6 +2815,10 @@ impl DocWindow {
     }
 
     fn status_h(&self) -> f32 {
+        // Round 26: no status bar while the ribbon auto-hides (it floats in with the ribbon).
+        if self.r26_bar_hidden() {
+            return 0.0;
+        }
         (24.0 * self.scale).round()
     }
 
@@ -2971,7 +2991,12 @@ impl DocWindow {
 
     /// Handle an input event; `true` when a new frame is needed.
     pub fn handle(&mut self, input: Input, text: &dyn TextMeasure) -> bool {
+        // Round 26: typed text and keys go into a macro being recorded.
+        let recorded = self.r26_rec_begin_input(&input);
         let redraw = self.route(input, text);
+        if recorded {
+            self.view.end_recorded();
+        }
         self.sync_context();
         // Round 21: the Format Shape / Picture pane follows the selection.
         self.r21_sync();

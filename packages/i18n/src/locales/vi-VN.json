@@ -17370,6 +17370,18 @@
     "modify": "Sửa...",
     "autoComplete": "Tự hoàn thành tên kiểu",
     "moveWhere": "Di chuyển tới đâu?",
-    "copyWhere": "Sao chép tới đâu?"
+    "copyWhere": "Sao chép tới đâu?",
+    "stopRecording": "Dừng ghi",
+    "resumeRecorder": "Tiếp tục ghi",
+    "recordTitle": "Ghi macro",
+    "macroName": "Tên macro:",
+    "assignTo": "Gán macro cho",
+    "button": "Nút",
+    "keyboard": "Bàn phím",
+    "storeIn": "Lưu macro trong:",
+    "allDocs": "Mọi tài liệu (BlueDoc)",
+    "description": "Mô tả:",
+    "placeholderTitle": "Tên chỗ giữ",
+    "placeholderHint": "Nhập tên thẻ của nguồn. Bạn có thể bổ sung thông tin cho nguồn này sau bằng nút Sửa trong Trình quản lý nguồn."
   }
 }

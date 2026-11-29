@@ -858,3 +858,146 @@ fn window_keys_ask_the_host() {
         ]
     );
 }
+
+#[test]
+fn record_macro_records_typing_and_runs_it_again() {
+    let mut w = window(Ctx::Text);
+    let _ = w.take_requests();
+    // View › Macros ▾: Pause is dimmed until recording.
+    assert!(w.action("view.macros"));
+    let dims: Vec<bool> = w
+        .menu
+        .as_ref()
+        .expect("menu")
+        .items()
+        .iter()
+        .map(|i| i.dim)
+        .collect();
+    assert_eq!(dims, vec![false, false, true]);
+    w.menu = None;
+    assert!(w.action("view.macros.record"));
+    assert_eq!(w.r3_form_kind(), Some(DocFormKind::RecordMacro26));
+    let f = w.r3.form.as_mut().expect("form");
+    assert_eq!(f.text("name"), "Macro1");
+    f.set_text("name", "Greet");
+    press(&mut w, "Enter");
+    assert_eq!(w.view.recording(), Some(false));
+    select(&mut w, (0, 0), (0, 0));
+    w.handle(Input::Text("Hi ".into()), &Fixed);
+    // Paused: not recorded.
+    assert!(w.action("view.macros.pause"));
+    w.handle(Input::Text("x".into()), &Fixed);
+    assert!(w.action("view.macros.pause"));
+    press(&mut w, "Ctrl+B");
+    assert!(w.action("view.macros.record"));
+    assert_eq!(w.view.recording(), None);
+    let saved = w
+        .take_requests()
+        .into_iter()
+        .find_map(|r| match r {
+            Request::SaveMacros(t) => Some(t),
+            _ => None,
+        })
+        .expect("saved");
+    assert!(saved.contains("Greet"), "{saved}");
+    assert!(!saved.contains("\"x\""), "{saved}");
+    // Run it in another window that loaded the saved file.
+    let mut w2 = window(Ctx::Text);
+    w2.load_macros(&saved);
+    select(&mut w2, (1, 0), (1, 0));
+    assert!(w2.action("view.macros.view"));
+    assert_eq!(w2.r3_form_kind(), Some(DocFormKind::Macros));
+    assert!(w2.action("r26.runMacro:Greet"));
+    assert!(
+        para_text(&w2, 1).starts_with("Hi "),
+        "{}",
+        para_text(&w2, 1)
+    );
+    assert!(w2.action("r26.deleteMacro:Greet"));
+    assert_eq!(w2.r26.macros, Vec::new());
+}
+
+#[test]
+fn macros_dialog_runs_a_recorded_macro_but_never_vba() {
+    let mut w = window(Ctx::Text);
+    w.load_macros(r#"[{"name":"Bolden","description":"d","commands":[{"cmd":"formatText","format":{"kind":"bold"}}]}]"#);
+    assert!(w.action("view.macros.view"));
+    let f = w.r3.form.as_mut().expect("Macros");
+    assert_eq!(f.items_for_test("macros"), vec!["Bolden".to_owned()]);
+    f.set_sel("macros", Some(0));
+    f.set_text("name", "Bolden");
+    let out = f.click_for_test("run");
+    assert!(matches!(out, crate::doc_forms::FormOut::Run(..)), "{out:?}");
+}
+#[test]
+fn add_new_placeholder_cites_a_source_with_only_its_tag() {
+    let mut w = window(Ctx::Text);
+    assert!(!crate::doc_r3_menus::dim("references.citation.placeholder"));
+    assert!(w.action("references.citation.placeholder"));
+    assert_eq!(w.r3_form_kind(), Some(DocFormKind::Placeholder26));
+    assert_eq!(
+        w.r3.form.as_ref().expect("form").text("tag"),
+        "Placeholder1"
+    );
+    press(&mut w, "Enter");
+    let tags: Vec<String> = w
+        .view
+        .run_json(&serde_json::json!({ "cmd": "citeState" }))
+        .and_then(|v| v["cite"]["sources"].as_array().cloned())
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|s| s["tag"].as_str().map(str::to_owned))
+        .collect();
+    assert_eq!(tags, vec!["Placeholder1".to_owned()]);
+    // The next one is Placeholder2.
+    assert!(w.action("references.citation.placeholder"));
+    assert_eq!(
+        w.r3.form.as_ref().expect("form").text("tag"),
+        "Placeholder2"
+    );
+}
+#[test]
+fn auto_hide_shows_the_reference_bar_without_status_bar() {
+    let mut w = window(Ctx::Text);
+    let _ = w.take_requests();
+    let top = w.view_top();
+    assert!(w.action("r24.ribbon:auto"));
+    assert!(w.take_requests().contains(&Request::FullScreen(true)));
+    w.handle(Input::Tick, &Fixed);
+    // 30 px bar + 1 px line at 125 %; no status bar.
+    assert!((w.r26_bar_h() - 31.0).abs() < 0.1);
+    assert!(w.view_top() < top);
+    assert!((w.status_h() - 0.0).abs() < 0.1);
+    let close = w.r26_bar_button(0).expect("close");
+    let display = w.r26_bar_button(1).expect("display");
+    assert!((close[2] - 40.0).abs() < 0.1 && (close[0] + close[2] - 1500.0).abs() < 0.1);
+    assert!((display[0] + display[2] - close[0]).abs() < 0.1);
+    // A press on the bar shows the ribbon (and the title bar, status bar) over the document.
+    w.handle(
+        Input::Press {
+            x: 400.0,
+            y: 10.0,
+            count: 1,
+            shift: false,
+        },
+        &Fixed,
+    );
+    assert!(w.r24.auto_shown);
+    assert!(w.status_h() > 0.0);
+    w.handle(Input::Key(Key::Escape, Mods::default()), &Fixed);
+    assert!(!w.r24.auto_shown);
+    // Close on the bar closes the window; Show Tabs and Commands leaves full screen.
+    let _ = w.take_requests();
+    w.handle(
+        Input::Press {
+            x: close[0] + 5.0,
+            y: 10.0,
+            count: 1,
+            shift: false,
+        },
+        &Fixed,
+    );
+    assert_eq!(w.take_requests(), vec![Request::Close]);
+    assert!(w.action("r24.ribbon:always"));
+    assert!(w.take_requests().contains(&Request::FullScreen(false)));
+}

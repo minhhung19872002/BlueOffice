@@ -294,6 +294,7 @@ impl DocWindow {
                     })
                 });
                 e["r17"] = self.r17_form_extra();
+                e["r26"] = self.r26_form_extra();
                 e
             },
         }

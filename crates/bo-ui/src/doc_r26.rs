@@ -34,6 +34,19 @@ pub(super) struct R26 {
     grown: Vec<(Pos, Pos)>,
     /// Alt+F9: every field shows its code.
     codes: bool,
+    /// Macros BlueDoc recorded (name, description, commands), kept by the host.
+    pub(super) macros: Vec<Macro>,
+    /// The macro being recorded: name and description.
+    recording: Option<(String, String)>,
+}
+
+/// A recorded macro: its name, description and the engine commands it runs.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub(super) struct Macro {
+    pub(super) name: String,
+    #[serde(default)]
+    pub(super) description: String,
+    pub(super) commands: Vec<serde_json::Value>,
 }
 
 /// Ctrl only, Ctrl+Shift, Ctrl+Alt, Ctrl+Alt+Shift, Alt only, Alt+Shift, Shift only.
@@ -152,6 +165,9 @@ impl DocWindow {
     pub(super) fn r26_input(&mut self, input: &Input, text: &dyn TextMeasure) -> Option<bool> {
         if self.read_mode.is_some() || self.backstage.is_some() {
             return None;
+        }
+        if let Some(r) = self.r26_bar_press(input) {
+            return Some(r);
         }
         if self.nav.as_ref().is_some_and(|n| n.focus)
             && matches!(
@@ -442,7 +458,7 @@ impl DocWindow {
     fn r26_open(&mut self, kind: crate::doc_forms::DocFormKind) -> bool {
         self.menu = None;
         let mut c = self.form_context();
-        c.extra["r26"] = json!({ "style": self.view.format().style.clone() });
+        c.extra["r26"]["style"] = json!(self.view.format().style.clone());
         let f = crate::doc_forms::open(kind, &self.strings, &c);
         self.r3.form = Some(f);
         self.relayout_pending = true;
@@ -451,6 +467,9 @@ impl DocWindow {
 
     /// Ids the round-26 dialogs run (`ui.action`).
     pub(super) fn r26_action(&mut self, id: &str) -> Option<bool> {
+        if let Some(r) = self.r26_macro_action(id) {
+            return Some(r);
+        }
         if let Some(sid) = id.strip_prefix("r26.modifyStyle:") {
             return Some(self.action(&format!("styles.modify:{sid}")));
         }
@@ -715,6 +734,7 @@ impl DocWindow {
 
     /// The status bar's prompt while F2 / Shift+F2 waits for the target.
     pub(super) fn r26_paint(&self, p: &mut dyn Painter) {
+        self.r26_paint_recorder(p);
         let Some((_, _, copy)) = self.r26.pending else {
             return;
         };
@@ -740,4 +760,445 @@ impl DocWindow {
             self.theme.text,
         );
     }
+}
+
+impl DocWindow {
+    /// The macros the host kept (`bluedoc-macros.json`, written on [`Request::SaveMacros`]).
+    pub fn load_macros(&mut self, text: &str) {
+        if let Ok(list) = serde_json::from_str::<Vec<Macro>>(text) {
+            self.r26.macros = list;
+        }
+    }
+
+    /// `extra["r26"]` of the dialogs: the recorded macros and the next free macro name.
+    pub(super) fn r26_form_extra(&self) -> serde_json::Value {
+        let next = (1..10_000)
+            .map(|n| format!("Macro{n}"))
+            .find(|n| {
+                !self
+                    .r26
+                    .macros
+                    .iter()
+                    .any(|m| m.name.eq_ignore_ascii_case(n))
+            })
+            .unwrap_or_else(|| "Macro1".into());
+        json!({
+            "macros": self.r26.macros.iter()
+                .map(|m| json!({ "name": m.name, "description": m.description }))
+                .collect::<Vec<_>>(),
+            "next": next,
+        })
+    }
+
+    fn r26_save_macros(&mut self) {
+        if let Ok(text) = serde_json::to_string_pretty(&self.r26.macros) {
+            self.requests.push(Request::SaveMacros(text));
+        }
+    }
+
+    /// View › Macros ▾ with the recorder's state: Record Macro… / Stop Recording, Pause
+    /// Recording / Resume Recorder (dimmed while not recording), as the reference.
+    fn r26_macros_menu(&mut self) -> bool {
+        use crate::popup::{Choice, Menu, MenuItem};
+        let anchor = self
+            .ribbon
+            .rect_of(crate::ribbon::RibbonHit::Command("view.macros"))
+            .unwrap_or([self.size.0 / 2.0, 120.0, 40.0, 30.0]);
+        let rec = self.view.recording();
+        let row = |label: String, id: &str, dim: bool| MenuItem {
+            label,
+            choice: Choice::Command(id.to_owned()),
+            checked: false,
+            dim,
+        };
+        let items = vec![
+            row(
+                self.t("docR4.m.view_macros_view", "View Macros"),
+                "view.macros.view",
+                false,
+            ),
+            row(
+                if rec.is_some() {
+                    self.r26_tr("stopRecording", "Stop Recording")
+                } else {
+                    self.t("docR4.m.view_macros_record", "Record Macro...")
+                },
+                "view.macros.record",
+                false,
+            ),
+            row(
+                if rec == Some(true) {
+                    self.r26_tr("resumeRecorder", "Resume Recorder")
+                } else {
+                    self.t("docR4.m.view_macros_pause", "Pause Recording")
+                },
+                "view.macros.pause",
+                rec.is_none(),
+            ),
+        ];
+        let at = [anchor[0], anchor[1] + anchor[3], anchor[2], 0.0];
+        self.menu = Some(Menu::open(items, at, self.size, self.scale));
+        true
+    }
+
+    fn r26_macro_action(&mut self, id: &str) -> Option<bool> {
+        Some(match id {
+            "view.macros" => self.r26_macros_menu(),
+            // Insert Citation › Add New Placeholder…: the next free PlaceholderN tag.
+            "references.citation.placeholder" => {
+                self.menu = None;
+                let tags: Vec<String> = self
+                    .view
+                    .run_json(&json!({ "cmd": "citeState" }))
+                    .and_then(|v| v["cite"]["sources"].as_array().cloned())
+                    .unwrap_or_default()
+                    .iter()
+                    .filter_map(|s| s["tag"].as_str().map(str::to_lowercase))
+                    .collect();
+                let next = (1..10_000)
+                    .map(|n| format!("Placeholder{n}"))
+                    .find(|t| !tags.contains(&t.to_lowercase()))
+                    .unwrap_or_else(|| "Placeholder1".into());
+                self.menu = None;
+                let mut c = self.form_context();
+                c.extra["r26"]["placeholder"] = json!(next);
+                let f = crate::doc_forms::open(
+                    crate::doc_forms::DocFormKind::Placeholder26,
+                    &self.strings,
+                    &c,
+                );
+                self.r3.form = Some(f);
+                self.relayout_pending = true;
+                true
+            }
+            "view.macros.record" => {
+                self.menu = None;
+                match self.view.stop_recording() {
+                    Some(commands) => {
+                        let (name, description) = self.r26.recording.take().unwrap_or_default();
+                        self.r26
+                            .macros
+                            .retain(|m| !m.name.eq_ignore_ascii_case(&name));
+                        self.r26.macros.push(Macro {
+                            name,
+                            description,
+                            commands,
+                        });
+                        self.r26_save_macros();
+                        true
+                    }
+                    None => self.r26_open(crate::doc_forms::DocFormKind::RecordMacro26),
+                }
+            }
+            "view.macros.pause" => {
+                self.menu = None;
+                match self.view.recording() {
+                    Some(paused) => {
+                        self.view.pause_recording(!paused);
+                        true
+                    }
+                    None => false,
+                }
+            }
+            _ => {
+                if let Some(spec) = id.strip_prefix("r26.startRecording:") {
+                    let v: serde_json::Value = serde_json::from_str(spec).unwrap_or_default();
+                    let name = v["name"].as_str().unwrap_or("Macro1").to_owned();
+                    let desc = v["description"].as_str().unwrap_or("").to_owned();
+                    self.r26.recording = Some((name, desc));
+                    self.view.start_recording();
+                    return Some(true);
+                }
+                if let Some(name) = id.strip_prefix("r26.runMacro:") {
+                    return Some(self.r26_run_macro(name));
+                }
+                if let Some(name) = id.strip_prefix("r26.deleteMacro:") {
+                    let before = self.r26.macros.len();
+                    self.r26.macros.retain(|m| m.name != name);
+                    if self.r26.macros.len() != before {
+                        self.r26_save_macros();
+                    }
+                    return Some(self.r3_open_form(crate::doc_forms::DocFormKind::Macros));
+                }
+                return None;
+            }
+        })
+    }
+
+    /// Run a recorded macro: its events again, in order (not recorded themselves): typed
+    /// text and keys go to the document, command ids to the window, JSON to the engine.
+    pub(super) fn r26_run_macro(&mut self, name: &str) -> bool {
+        let Some(m) = self.r26.macros.iter().find(|m| m.name == name).cloned() else {
+            return false;
+        };
+        self.menu = None;
+        self.r3.form = None;
+        // Running a macro while recording another: its events are not recorded again.
+        let recording = self.view.recording() == Some(false);
+        if recording {
+            self.view.pause_recording(true);
+        }
+        let mut ran = false;
+        for e in &m.commands {
+            if let Some(t) = e["text"].as_str() {
+                ran |= self.r8_doc_input(Input::Text(t.to_owned()));
+            } else if let Some((k, m)) = e["key"].as_str().and_then(key_of) {
+                ran |= self.r8_doc_input(Input::Key(k, m));
+            } else if let Some(id) = e["action"].as_str() {
+                ran |= self.action(id);
+                // Menus and dialogs the command opened: their choices are recorded after it.
+                self.menu = None;
+            } else if e.get("cmd").is_some() {
+                ran |= self.view.run_json(e).is_some();
+                self.r3.form = None;
+            }
+        }
+        self.menu = None;
+        self.r3.form = None;
+        if recording {
+            self.view.pause_recording(false);
+        }
+        self.styles.clear();
+        self.relayout_pending = true;
+        ran
+    }
+
+    /// No menu, dialog or File screen takes the input: it goes to the document.
+    fn r26_doc_input(&self) -> bool {
+        self.menu.is_none()
+            && self.dialog.is_none()
+            && self.r3.form.is_none()
+            && self.find_dialog.is_none()
+            && self.borders_dialog.is_none()
+            && self.backstage.is_none()
+            && self.read_mode.is_none()
+    }
+
+    /// Typed text or a key for a macro being recorded (`true`: inside a recorded event).
+    pub(super) fn r26_rec_begin_input(&mut self, input: &Input) -> bool {
+        if self.view.recording().is_none() || !self.r26_doc_input() {
+            return false;
+        }
+        let event = match input {
+            Input::Text(t) => json!({ "text": t }),
+            Input::Key(k, m) => match spec_of(*k, *m) {
+                Some(s) => json!({ "key": s }),
+                None => return false,
+            },
+            _ => return false,
+        };
+        self.view.begin_recorded(event)
+    }
+
+    /// A command id for a macro being recorded (not the recorder's own).
+    pub(super) fn r26_rec_begin_action(&mut self, id: &str) -> bool {
+        if self.view.recording().is_none()
+            || id.starts_with("view.macros")
+            || id.starts_with("r26.")
+            || id.starts_with("file")
+        {
+            return false;
+        }
+        self.view.begin_recorded(json!({ "action": id }))
+    }
+    /// The status bar's macro recording button: a square while recording (the reference's
+    /// Stop Recording), in place of the dot.
+    pub(super) fn r26_paint_recorder(&self, p: &mut dyn Painter) {
+        if self.view.recording().is_none() {
+            return;
+        }
+        let sh = self.status_h();
+        let y = self.size.1 - sh;
+        let s = (9.0 * self.scale).round();
+        let x = self.status_x[1] - (40.0 * self.scale).round();
+        let bg = self.theme.ribbon;
+        p.fill_rect(x - s, y + 1.0, 3.0 * s, sh - 1.0, bg);
+        p.fill_rect(x, y + ((sh - s) / 2.0).round(), s, s, self.theme.text);
+    }
+}
+/// The auto-hide bar measured on the reference at 125 %: 30 px of #E6E6E6, a #C6C6C6 line
+/// under it; Close 40 px at the right, Ribbon Display Options 40 px left of it, the `…` of
+/// Show the Ribbon (three 4 px #7E7E7E dots 9 px apart) left of that.
+const BAR_BG: bo_render::Rgba = bo_render::Rgba(0xe6, 0xe6, 0xe6, 255);
+const BAR_LINE: bo_render::Rgba = bo_render::Rgba(0xc6, 0xc6, 0xc6, 255);
+const BAR_DOTS: bo_render::Rgba = bo_render::Rgba(0x7e, 0x7e, 0x7e, 255);
+
+impl DocWindow {
+    /// The ribbon auto-hides (the thin bar replaces the title bar).
+    pub(super) fn r26_bar(&self) -> bool {
+        self.r24.auto_hide && self.read_mode.is_none() && !self.r4.focus && self.backstage.is_none()
+    }
+
+    /// The bar shows (the ribbon is not floating in).
+    pub(super) fn r26_bar_hidden(&self) -> bool {
+        self.r26_bar() && !self.r24.auto_shown
+    }
+
+    /// Height of the bar with its line (31 px at 125 %).
+    pub(super) fn r26_bar_h(&self) -> f32 {
+        (24.0 * self.scale).round() + 1.0
+    }
+
+    /// Button `i` of the bar from the right (0 Close, 1 Ribbon Display Options, 2 `…`).
+    pub(super) fn r26_bar_button(&self, i: usize) -> Option<[f32; 4]> {
+        if !self.r26_bar_hidden() {
+            return None;
+        }
+        let w = (32.0 * self.scale).round();
+        let right = self.size.0 - (i as f32 + 1.0) * w - if i == 2 { -3.0 } else { 0.0 };
+        Some([right, 0.0, w, self.r26_bar_h() - 1.0])
+    }
+
+    /// Where the `…` dots are drawn.
+    pub(super) fn r26_dots_rect(&self) -> Option<[f32; 4]> {
+        self.r26_bar_button(2)
+    }
+
+    /// Dot size, spacing and ink (the bar's measured ones, else the title bar's).
+    pub(super) fn r26_dots(&self) -> (f32, f32, bo_render::Rgba) {
+        if self.r26_bar_hidden() {
+            let d = (3.2 * self.scale).round();
+            (d, (7.2 * self.scale).round(), BAR_DOTS)
+        } else {
+            let d = (3.0 * self.scale).max(2.0);
+            (d, 2.0 * d, self.theme.text)
+        }
+    }
+
+    /// A press on the bar left of its buttons shows the ribbon; `None` off the bar.
+    pub(super) fn r26_bar_reveal(&self, x: f32, y: f32) -> Option<bool> {
+        let display = self.r26_bar_button(1)?;
+        Some(y < self.r26_bar_h() && x < display[0])
+    }
+
+    /// The bar (under the buttons r24 draws on it) and its Close button.
+    pub(super) fn r26_paint_bar(&self, p: &mut dyn Painter) {
+        if !self.r26_bar_hidden() {
+            return;
+        }
+        let h = self.r26_bar_h();
+        p.fill_rect(0.0, 0.0, self.size.0, h - 1.0, BAR_BG);
+        p.fill_rect(0.0, h - 1.0, self.size.0, 1.0, BAR_LINE);
+        if let Some([x, y, w, bh]) = self.r26_bar_button(0) {
+            // Close: an X of 10 px at 125 % in the window buttons' ink.
+            let (cx, cy) = ((x + w / 2.0).round(), (y + bh / 2.0).round());
+            let a = (4.0 * self.scale).round();
+            let ink = bo_render::Rgba(0x1a, 0x1a, 0x1a, 255);
+            let stroke = Some((ink, (self.scale).round().max(1.0)));
+            p.path(
+                &[
+                    bo_render::PathSeg::M(cx - a, cy - a),
+                    bo_render::PathSeg::L(cx + a, cy + a),
+                    bo_render::PathSeg::M(cx + a, cy - a),
+                    bo_render::PathSeg::L(cx - a, cy + a),
+                ],
+                None,
+                stroke,
+            );
+        }
+    }
+
+    /// The title bar over the document while the auto-hidden ribbon floats in.
+    pub(super) fn r26_paint_peek_title(&self, p: &mut dyn Painter) {
+        if !(self.r26_bar() && self.r24.auto_shown) {
+            return;
+        }
+        self.title.paint(
+            p,
+            &self.theme,
+            &self.icons,
+            &self.strings,
+            &self.name,
+            self.view.modified(),
+            self.view.format(),
+        );
+    }
+
+    /// Close on the bar (the window has no caption buttons while it fills the screen).
+    pub(super) fn r26_bar_press(&mut self, input: &Input) -> Option<bool> {
+        let Input::Press { x, y, .. } = *input else {
+            return None;
+        };
+        let [bx, by, bw, bh] = self.r26_bar_button(0)?;
+        if x >= bx && x < bx + bw && y >= by && y < by + bh {
+            self.requests.push(Request::Close);
+            return Some(true);
+        }
+        None
+    }
+}
+
+/// A key as text ("Ctrl+Shift+F3") for a recorded macro.
+pub(crate) fn spec_of(k: Key, m: Mods) -> Option<String> {
+    let key = match k {
+        Key::Left => "Left".to_owned(),
+        Key::Right => "Right".to_owned(),
+        Key::Up => "Up".to_owned(),
+        Key::Down => "Down".to_owned(),
+        Key::Home => "Home".to_owned(),
+        Key::End => "End".to_owned(),
+        Key::PageUp => "PageUp".to_owned(),
+        Key::PageDown => "PageDown".to_owned(),
+        Key::Backspace => "Backspace".to_owned(),
+        Key::Delete => "Delete".to_owned(),
+        Key::Enter => "Enter".to_owned(),
+        Key::Tab => "Tab".to_owned(),
+        Key::Escape => return None,
+        Key::Letter(' ') => "Space".to_owned(),
+        Key::Letter(c) => c.to_string(),
+        Key::F(n) => format!("F{n}"),
+    };
+    let mut s = String::new();
+    for (on, name) in [(m.ctrl, "Ctrl+"), (m.alt, "Alt+"), (m.shift, "Shift+")] {
+        if on {
+            s.push_str(name);
+        }
+    }
+    s.push_str(&key);
+    Some(s)
+}
+
+/// The key of [`spec_of`]'s text.
+pub(crate) fn key_of(spec: &str) -> Option<(Key, Mods)> {
+    let mut m = Mods::default();
+    let mut rest = spec;
+    loop {
+        if let Some(r) = rest.strip_prefix("Ctrl+") {
+            m.ctrl = true;
+            rest = r;
+        } else if let Some(r) = rest.strip_prefix("Alt+") {
+            m.alt = true;
+            rest = r;
+        } else if let Some(r) = rest.strip_prefix("Shift+") {
+            m.shift = true;
+            rest = r;
+        } else {
+            break;
+        }
+    }
+    let k = match rest {
+        "Left" => Key::Left,
+        "Right" => Key::Right,
+        "Up" => Key::Up,
+        "Down" => Key::Down,
+        "Home" => Key::Home,
+        "End" => Key::End,
+        "PageUp" => Key::PageUp,
+        "PageDown" => Key::PageDown,
+        "Backspace" => Key::Backspace,
+        "Delete" => Key::Delete,
+        "Enter" => Key::Enter,
+        "Tab" => Key::Tab,
+        "Space" => Key::Letter(' '),
+        f if f.len() > 1 && f.starts_with('F') => Key::F(f[1..].parse().ok()?),
+        c => {
+            let mut it = c.chars();
+            let ch = it.next()?;
+            if it.next().is_some() {
+                return None;
+            }
+            Key::Letter(ch)
+        }
+    };
+    Some((k, m))
 }

@@ -249,6 +249,10 @@ pub(crate) enum DocFormKind {
     MarkToc26,
     /// Ctrl+Shift+S: Apply Styles (round 26).
     ApplyStyles26,
+    /// View › Macros › Record Macro… (round 26).
+    RecordMacro26,
+    /// References › Insert Citation › Add New Placeholder… (round 26).
+    Placeholder26,
 }
 
 /// What the owner does after an input.
@@ -1494,7 +1498,10 @@ impl DocForm {
             | DocFormKind::ManualHyph24
             | DocFormKind::Organizer24 => FormOut::Redraw,
             // Round 26: answered by `r26_ok` above.
-            DocFormKind::MarkToc26 | DocFormKind::ApplyStyles26 => FormOut::Redraw,
+            DocFormKind::MarkToc26
+            | DocFormKind::ApplyStyles26
+            | DocFormKind::RecordMacro26
+            | DocFormKind::Placeholder26 => FormOut::Redraw,
         }
     }
 
@@ -3387,7 +3394,10 @@ pub(crate) fn open(kind: DocFormKind, s: &Strings, c: &FormContext) -> DocForm {
         | DocFormKind::Hyphenation24
         | DocFormKind::ManualHyph24
         | DocFormKind::Organizer24 => r24::open(kind, s, c),
-        DocFormKind::MarkToc26 | DocFormKind::ApplyStyles26 => r26::open(kind, s, c),
+        DocFormKind::MarkToc26
+        | DocFormKind::ApplyStyles26
+        | DocFormKind::RecordMacro26
+        | DocFormKind::Placeholder26 => r26::open(kind, s, c),
         DocFormKind::Zoom => {
             let mut f = DocForm::new(kind, &tr("docR4.zoomTitle", "Zoom"), (381.0, 258.0), vec![]);
             f.label(

@@ -17370,6 +17370,18 @@
     "modify": "Modify...",
     "autoComplete": "AutoComplete style names",
     "moveWhere": "Move to where?",
-    "copyWhere": "Copy to where?"
+    "copyWhere": "Copy to where?",
+    "stopRecording": "Stop Recording",
+    "resumeRecorder": "Resume Recorder",
+    "recordTitle": "Record Macro",
+    "macroName": "Macro name:",
+    "assignTo": "Assign macro to",
+    "button": "Button",
+    "keyboard": "Keyboard",
+    "storeIn": "Store macro in:",
+    "allDocs": "All Documents (BlueDoc)",
+    "description": "Description:",
+    "placeholderTitle": "Placeholder Name",
+    "placeholderHint": "Type the tag name of the source. You can add more information to this source later by clicking Edit in the Source Manager."
   }
 }

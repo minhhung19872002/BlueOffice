@@ -169,6 +169,11 @@ pub struct PicArtistic {
     /// do not apply the effect show it too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rendered: Option<String>,
+    /// Media part of an original BlueOffice keeps but cannot draw (an HD Photo `.wdp` the
+    /// reference word processor saves in `a14:imgLayer`): written back as the layer when
+    /// the picture markup is written again (layout round 12).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original: Option<String>,
 }
 
 /// The artistic effects of [MS-ODRAWXML] 2.3.1 with their main amount attribute and
@@ -206,6 +211,7 @@ impl PicArtistic {
             name: (*n).to_owned(),
             attrs: vec![((*a).to_owned(), v.to_string())],
             rendered: None,
+            original: None,
         })
     }
 

@@ -23,6 +23,8 @@ const WP_NS: &str = "http://schemas.openxmlformats.org/drawingml/2006/wordproces
 const A_NS: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
 const PIC_NS: &str = "http://schemas.openxmlformats.org/drawingml/2006/picture";
 const REL_IMAGE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image";
+/// [MS-ODRAWXML] relationship to an HD Photo part (`a14:imgLayer` of an artistic effect).
+const REL_HDPHOTO: &str = "http://schemas.microsoft.com/office/2007/relationships/hdphoto";
 const REL_HYPERLINK: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink";
 const REL_HEADER: &str =
@@ -922,6 +924,27 @@ impl Writer<'_> {
 
     /// Source XML of an unmoved picture, patched when its media, adjustments, crop or
     /// crop shape changed (CORE-PIC-001); everything else in it is kept.
+    /// Relationship to the original of an artistic effect BlueOffice keeps without drawing
+    /// it (layout round 12: an HD Photo `.wdp` stays the picture's `a14:imgLayer` when the
+    /// picture markup is written again).
+    fn kept_original(
+        &mut self,
+        a: Option<&bo_model::picture_style::PicArtistic>,
+    ) -> Option<String> {
+        let o = a?
+            .original
+            .as_ref()
+            .filter(|o| self.doc.media.contains_key(*o))?;
+        self.picture_media.insert(o.clone());
+        let ext = o.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+        let rel = if matches!(ext.as_str(), "wdp" | "jxr" | "hdp") {
+            REL_HDPHOTO
+        } else {
+            REL_IMAGE
+        };
+        Some(self.rels.id_for(rel, o, false))
+    }
+
     fn patched_picture(&mut self, xml: &str, img: &Image) -> String {
         let Some(mut p) = crate::picture::read(xml) else {
             return xml.to_owned();
@@ -959,6 +982,7 @@ impl Writer<'_> {
             .filter(|r| self.doc.media.contains_key(r));
         if let (Some(a), Some(b)) = (p.format.artistic.as_mut(), format.artistic.as_ref()) {
             a.rendered.clone_from(&b.rendered);
+            a.original.clone_from(&b.original);
         }
         let shown = rendered.clone().unwrap_or_else(|| img.media.clone());
         let media_changed = target.is_some_and(|t| t != shown) && !img.media.is_empty();
@@ -972,7 +996,8 @@ impl Writer<'_> {
         let art_layer = rendered
             .as_ref()
             .filter(|r| **r != img.media)
-            .map(|_| self.rels.id_for(REL_IMAGE, &img.media, false));
+            .map(|_| self.rels.id_for(REL_IMAGE, &img.media, false))
+            .or_else(|| self.kept_original(format.artistic.as_ref()));
         let rid = format
             .removal
             .as_ref()
@@ -1099,7 +1124,10 @@ impl Writer<'_> {
         let art_layer = rendered
             .as_ref()
             .filter(|r| **r != img.media)
-            .map(|_| self.rels.id_for(REL_IMAGE, &img.media, false));
+            .map(|_| self.rels.id_for(REL_IMAGE, &img.media, false))
+            .or_else(|| {
+                self.kept_original(img.format.as_deref().and_then(|f| f.artistic.as_ref()))
+            });
         if let Some(r) = &rendered {
             self.picture_media.insert(r.clone());
         }
@@ -2605,6 +2633,8 @@ impl Writer<'_> {
                 "emf" => "image/x-emf",
                 "wmf" => "image/x-wmf",
                 "svg" => "image/svg+xml",
+                // [MS-ODRAWXML] HD Photo original of an artistic effect.
+                "wdp" | "jxr" | "hdp" => "image/vnd.ms-photo",
                 // Embedded objects (§15.2.11 package, §15.2.15 oleObject).
                 "xlsx" => bo_model::ole::CT_XLSX,
                 "bin" => bo_model::ole::CT_OLE_BIN,

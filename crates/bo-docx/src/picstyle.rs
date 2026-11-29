@@ -127,6 +127,7 @@ fn read_artistic(blip: &XmlElement) -> Option<PicArtistic> {
             name: e.local().to_owned(),
             attrs: e.attrs.clone(),
             rendered: None,
+            original: None,
         })
 }
 
@@ -378,6 +379,7 @@ pub(crate) fn patch(pic: &mut XmlElement, format: &PictureFormat, layer_embed: O
     let bare = |a: Option<&PicArtistic>| {
         a.map(|a| PicArtistic {
             rendered: None,
+            original: None,
             ..a.clone()
         })
     };

@@ -1177,3 +1177,66 @@ header / footer, Read Mode, Web Layout): native đo 239 (ảnh 11); in / PDF kh�
 ngang lẫn dọc — là lệch 1 px khi tìm góc trang trong ảnh, không phải lề trong; thử lấy bề rộng theo advance thì hẹp đi
 1,6 pt nên bỏ, không sửa. (c) Lệch ngang 3,4…6,1 pt của các chữ dài (URGENT, CONFIDENTIAL, DO NOT COPY, TOP SECRET)
 ghi lại, chưa tìm được quy tắc.
+
+## Dàn trang vòng 12 — chữ 3-D, viền sao, vạch thay đổi, ảnh .wdp, các trang tệ nhất của corpus (2026-11-30)
+
+Đo trình soạn thảo đối chiếu bằng phiên COM riêng (ẩn, bản sao trong scratch, mở chỉ đọc, `ExportAsFixedFormat`, không in);
+đọc PDF của nó bằng PyMuPDF. Không dùng phím / chuột thật. Mẫu sinh bằng python-docx / sửa XML trong scratch (`l12/`).
+Ảnh (đối chiếu trái, BlueDoc trước, sau): `scratchpad/show/doclayout-12-01…06-*.png`.
+
+1. **Chữ 3-D của run** ([MS-DOCX] `w14:scene3d` / `w14:props3d`). Mô hình mới `TextScene3d` (camera, `rot` lat / lon / rev,
+   lightRig) và `TextProps3d` (bevelT / bevelB, extrusionH, contourW, vật liệu, màu đùn / viền); đọc, ghi nguyên văn khi
+   không đổi, sinh lại khi sửa (test `scene3d_and_props3d_round_trip`). Phép đo (Calibri đậm 40 pt #2070C0, mẫu do đối
+   chiếu dựng bằng `Font.ThreeD` và XML viết tay): đối chiếu **không xoay** chữ thân văn bản (rot, phối cảnh, độ sâu đều
+   phẳng — `Font.ThreeD.RotationX/Y/Depth` báo "not implemented"), xuất chữ có 3-D thành ảnh raster trong PDF; chỉ đổi độ
+   sáng: có scene ×1,04, lon 40° ×0,875, lat 30° ×0,73, rev / phối cảnh không đổi. Bevel: mặt tối ×0,76, dải sáng ở mép
+   trong trên-trái, dải tối ở mép dưới-phải (độ sáng mực trong L10 / L50 / L90: circle 40 / 69 / 99, angle 49 / 73 / 105,
+   softRound 49 / 75 / 102, relaxedInset 38 / 68 / 98; chữ đen giữ đen); contour = nét `contourW` đặt giữa đường viền
+   chữ, dưới chữ. Cách vẽ phẳng (`bo_layout::Fx3d`, `bo-render::textfx::bevel`): màu mặt nhân hệ số; trong vùng cắt theo
+   chữ, đường viền chữ dịch xuống-phải vẽ dải sáng (×1,08), dịch lên-trái vẽ hai dải tối (×0,55 / ×0,4); bề rộng dải =
+   min(w / 2, cỡ / 28) × hệ số preset (angle 0,85, softRound 0,8, relaxedInset 1,1). BlueDoc nay 47 / 74 / 105,
+   47 / 74 / 105, 51 / 74 / 105, 39 / 74 / 105 (trước: chữ phẳng 97 / 97 / 97). Ảnh 01, 01b, 01c, 02.
+2. **Viền sao dày**: mũi nhọn hai bên của star5 kéo dãn (ảnh 150 × 100 pt) có tỉ lệ miter 4,29; bo-raster dùng giới hạn
+   miter mặc định của tiny-skia (4) nên vát mũi; PDF và Direct2D vốn 10. Nay bo-raster 10 (test
+   `miter_joins_up_to_ratio_ten_stay_sharp`). Ảnh 03.
+   **Vạch thay đổi sau dòng cuối của đoạn**: PDF có markup của đối chiếu (space after 0 / 6 / 12 / 24 pt; cuối văn bản,
+   trước ngắt trang, chân trang): vạch kéo thêm đúng space after của đoạn, dừng ở lề dưới (12 pt: 184,46 → 196,46; chân
+   trang 719,4; 24 pt dừng ở 720,12). `bo_layout::page_markup_doc` (engine dùng), test
+   `change_bar_runs_on_by_space_after_at_the_end`.
+   **Tâm ngang hình mờ xoay**: thêm phân tích 13 PDF vòng 11 trong hệ toạ độ của chính hình (bỏ xoay): tâm mực trong hệ
+   đó trùng tâm lề với DO NOT COPY, CONFIDENTIAL 315 / 330, OOO, III, 0°; lệch 5–12 pt với DRAFT 315 / 330, URGENT, ASAP
+   — chiều cao mực ≠ chiều cao hình (vd DO NOT COPY hình 93,6 pt, mực 155,9 pt). Chưa có quy tắc chung, không sửa.
+3. **Ảnh có bản gốc `.wdp`** (hiệu ứng nghệ thuật): bản gốc HD Photo nay giữ trong media (`PicArtistic::original`) và
+   ghi lại làm `a14:imgLayer` (quan hệ hdphoto, `image/vnd.ms-photo`) khi XML ảnh được viết lại (đổi cỡ, …); trước đó
+   mất. Test `crates/bo-docx/tests/artistic_layer.rs` (giữ nguyên / đổi cỡ / mở – sửa – lưu lần hai).
+4. **Corpus** (96 tệp, `SCORER=3`, PDF đối chiếu của vòng 7–8):
+
+
+| | Tệp | Số trang khớp | Đầu dòng khớp (TB tệp) | Đầu dòng khớp (theo dòng) | Điểm ảnh lệch TB |
+|---|---|---|---|---|---|
+| Trước → sau | 96 | 96 / 96 | 98,3 → 98,3 % | 99,6 → 99,6 % | 0,0147 → 0,0145 |
+
+   Không tệp nào lùi. Xếp theo điểm ảnh: office-17 / 36 / 09, gen-13 đứng đầu nhưng chỉ là khác biệt khử răng cưa chữ
+   (mọi đường cơ sở lệch ≤ 0,1 pt — `l12/dy.py`, như vòng 4–6); các tệp có lệch vị trí thật được sửa, mỗi quy tắc đo
+   trước bằng tài liệu hiệu chuẩn riêng xuất từ đối chiếu (test `crates/bo-layout/tests/layout12.rs`):
+   - **tables-01** — chữ màu `auto` trên nền tối (§17.3.2.6): đối chiếu vẽ trắng khi luma Rec. 601 của nền
+     (0,299 R + 0,587 G + 0,114 B) làm tròn < 60 — 70 màu nền, như nhau cho tô ô, tô đoạn, tô run (#3B3B3B, #900090 →
+     trắng; #3C3C3C, #C80000, #8000C0 → đen). "STT" trên ô #1F3A68 trước đen, nay trắng (`style::auto_text_on`,
+     `Ctx::background` của ô). Điểm ảnh gần như không đổi (đen trên xanh đậm dưới ngưỡng 64 mức xám của bộ chấm). Ảnh 04.
+   - **office-40** 0,0319 → 0,0217 — chiều cao hàng `atLeast` (§17.4.81) tính giữa các viền của hàng (`exact` gồm cả
+     viền); hàng cuối của bảng còn để viền dưới ra ngoài. Hiệu chuẩn 600 tw dưới viền sz 4 / 12 / 24: trước trôi tới
+     8 pt, nay ≤ 0,15 pt. Ảnh 05, 05b.
+   - **gen-02** 0,0254 → 0,0183 — giãn dòng bội số < 1 (§17.3.1.33): đối chiếu thu cả phần trên đường cơ sở theo bội số
+     (đường cơ sở = m × (ascent + leading)), bước dòng không đổi. 0,5 / 0,7 / 0,8 / 0,9 với Calibri 11 / 20, Times 12,
+     Arial 10: trước dòng đầu thấp 1–9 pt, nay ≤ 0,2 pt. Ảnh 06.
+   - **office-10** 0,0283 → 0,0231 — đoạn phân cách chú thích cuối (§17.11.23) ngay sau thân văn bản không lấy space
+     before của Normal (0 / 6 / 12 pt trước, dòng thân 1 / 1,3 / 1,5): chú thích cuối đầu tiên ≤ 0,04 pt, đường kẻ
+     ≤ 0,16 pt; trước thấp 4,5 pt. Phân cách chú thích chân trang giữ quy tắc vòng 3. Ảnh 07.
+
+Còn lại: tâm ngang hình mờ xoay (mục 2); độ sâu (đùn) của chữ 3-D đối chiếu không vẽ trên thân văn bản nên BlueDoc cũng không vẽ;
+office-29 (phông toán), office-22 (biểu đồ), office-30 / gen-09 / office-39 (giới hạn bộ chấm), tables-01 vẫn đứng cao về
+điểm ảnh do kẻ hàng lệch 1 px khi làm tròn (vị trí ≤ 0,1 pt).
+
+Kiểm tra vòng 12: `cargo test -p bo-layout -p bo-render -p bo-docx -p bo-model -p bo-raster` (gồm ảnh chụp insta, không
+đổi), bo-engine `markup11`, `cells10`, `char_effects`, `frames10`; clippy sạch (bo-model, bo-docx, bo-layout, bo-render,
+bo-raster, bo-engine).

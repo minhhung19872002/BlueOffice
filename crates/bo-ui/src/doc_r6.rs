@@ -923,6 +923,8 @@ impl DocWindow {
                 if id.contains('|') {
                     let (cmd, ..) = crate::doc_forms::options6::r21::split_quick(id);
                     let known = options::QUICK_CHOICES.iter().any(|(c, ..)| *c == cmd)
+                        // Round 27: a recorded macro's button.
+                        || cmd.starts_with("macro:")
                         || crate::doc_ribbon21::static_command(cmd).is_some();
                     return known.then(|| crate::doc_ribbon21::intern(id));
                 }

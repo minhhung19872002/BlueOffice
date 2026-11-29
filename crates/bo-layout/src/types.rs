@@ -271,6 +271,9 @@ pub struct PathStyle {
     pub clip: Option<Vec<PathCmd>>,
     /// Opacity of the whole path (0..=1).
     pub opacity: f32,
+    /// Round 27: arrows, cap, join, compound type and gradient of the stroke.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line: Option<Box<crate::linefmt::LineDeco>>,
 }
 
 impl Default for PathStyle {
@@ -282,6 +285,7 @@ impl Default for PathStyle {
             blur: None,
             clip: None,
             opacity: 1.0,
+            line: None,
         }
     }
 }

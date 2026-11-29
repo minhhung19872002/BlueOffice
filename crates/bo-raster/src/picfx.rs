@@ -82,6 +82,47 @@ fn sharpen(img: &mut Rgba, amount: i32) {
     }
 }
 
+/// Linear RGB (0..1) of a black body at `k` kelvin (a fit of the CIE 1931 colours of the
+/// Planckian locus, 1 000 – 40 000 K).
+fn black_body(k: f64) -> [f64; 3] {
+    let t = k.clamp(1000.0, 40_000.0) / 100.0;
+    let r = if t <= 66.0 {
+        1.0
+    } else {
+        (1.292_936_2 * (t - 60.0).powf(-0.133_204_76)).clamp(0.0, 1.0)
+    };
+    let g = if t <= 66.0 {
+        (0.390_081_58 * t.ln() - 0.631_841_44).clamp(0.0, 1.0)
+    } else {
+        (1.129_890_9 * (t - 60.0).powf(-0.075_514_85)).clamp(0.0, 1.0)
+    };
+    let b = if t >= 66.0 {
+        1.0
+    } else if t <= 19.0 {
+        0.0
+    } else {
+        (0.543_206_8 * (t - 10.0).ln() - 1.196_254_1).clamp(0.0, 1.0)
+    };
+    [r, g, b]
+}
+
+/// Channel gains of Color Tone `kelvin` (6 500 = none): the picture is white-balanced as if
+/// lit by the black body at 6 500² / `kelvin` — higher values warm it, lower values cool it —
+/// with the luminance kept.
+pub fn temperature_gains(kelvin: i32) -> [f64; 3] {
+    let k = f64::from(kelvin.clamp(1500, 11_500));
+    let light = black_body(6500.0 * 6500.0 / k);
+    let white = black_body(6500.0);
+    let mut g = [0.0; 3];
+    for c in 0..3 {
+        g[c] = light[c] / white[c].max(1e-6);
+    }
+    let y = 0.2126 * g[0] + 0.7152 * g[1] + 0.0722 * g[2];
+    // Half the white balance (square root of the gains): measured on the reference, 11 200 K
+    // gives R × 1.12, G × 0.99, B × 0.85 (here 1.10, 0.98, 0.87).
+    g.map(|v| (v / y.max(1e-6)).sqrt())
+}
+
 /// Apply `fx` to straight RGBA pixels, in this order: colour change, saturation,
 /// sharpen/soften, brightness/contrast, greyscale, black-and-white, duotone, opacity.
 pub fn apply(img: &mut Rgba, fx: &PictureFx) {
@@ -111,6 +152,15 @@ pub fn apply(img: &mut Rgba, fx: &PictureFx) {
             let g = luma(p);
             for c in &mut p[..3] {
                 *c = to_u8(g + (f64::from(*c) / 255.0 - g) * k);
+            }
+        }
+    }
+    if let Some(t) = fx.temperature.filter(|t| *t != 6500) {
+        // Round 27: Color Tone (a14:colorTemperature) — channel gains of the white balance.
+        let k = temperature_gains(t);
+        for p in img.pixels.chunks_exact_mut(4) {
+            for (c, g) in p[..3].iter_mut().zip(k) {
+                *c = to_u8(f64::from(*c) / 255.0 * g);
             }
         }
     }
@@ -590,6 +640,20 @@ mod tests {
         };
         apply(&mut b, &fx_of(|f| f.bilevel = Some(50_000)));
         assert_eq!(b.pixels, vec![0, 0, 0, 255, 255, 255, 255, 255]);
+    }
+
+    #[test]
+    fn color_temperature_warms_and_cools() {
+        // 6 500 K is neutral; 11 500 K warms (red up, blue down); 1 500 K cools.
+        let n = temperature_gains(6500);
+        assert!(n.iter().all(|g| (g - 1.0).abs() < 1e-3));
+        let mut warm = one([128, 128, 128]);
+        apply(&mut warm, &fx_of(|f| f.temperature = Some(11_500)));
+        assert!(warm.pixels[0] > 128 && warm.pixels[2] < 128);
+        let mut cool = one([128, 128, 128]);
+        apply(&mut cool, &fx_of(|f| f.temperature = Some(1500)));
+        assert!(cool.pixels[0] < 128 && cool.pixels[2] > 128);
+        assert_eq!(PictureFx::from_key("t=4700").temperature, Some(4700));
     }
 
     #[test]

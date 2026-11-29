@@ -265,7 +265,9 @@ impl DocForm {
                     true,
                 )
             }
-            (DocFormKind::RecordMacro26, "assignButton" | "assignKeyboard") => self.r26_record(),
+            (DocFormKind::RecordMacro26, "assignButton" | "assignKeyboard") => {
+                self.r27_record_tile(id)
+            }
             (DocFormKind::ApplyStyles26, "pane") => FormOut::Run(
                 vec![json!({ "cmd": "ui.action", "id": "view.stylesPane" })],
                 true,
@@ -329,7 +331,7 @@ impl DocForm {
     }
 
     /// Record Macro OK (and the Button / Keyboard tiles): start recording under the name.
-    fn r26_record(&self) -> FormOut {
+    pub(super) fn r26_record(&self) -> FormOut {
         let name: String = self
             .text("name")
             .trim()
@@ -367,7 +369,8 @@ impl DocForm {
             return None;
         }
         match k {
-            crate::Key::Letter('b' | 'k') => Some(self.r26_record()),
+            crate::Key::Letter('b') => Some(self.r27_record_tile("assignButton")),
+            crate::Key::Letter('k') => Some(self.r27_record_tile("assignKeyboard")),
             _ => None,
         }
     }
@@ -375,7 +378,7 @@ impl DocForm {
     /// A press on a Record Macro tile.
     pub(super) fn r26_canvas(&mut self, id: &str) -> Option<FormOut> {
         (self.kind == DocFormKind::RecordMacro26 && matches!(id, "assignButton" | "assignKeyboard"))
-            .then(|| self.r26_record())
+            .then(|| self.r27_record_tile(id))
     }
 }
 

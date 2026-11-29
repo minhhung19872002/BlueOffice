@@ -293,41 +293,6 @@ pub(crate) const REFERENCE: &[(&str, &str)] = &[
 
 /// Bindings BlueDoc does not have, with the reason.
 const LEFTOVERS: &[(&str, &str)] = &[
-    (
-        "Shift+Insert",
-        "no Insert key in bo-ui's Key (Shift+Delete / Ctrl+C / Ctrl+V work)",
-    ),
-    ("Ctrl+Insert", "no Insert key in bo-ui's Key"),
-    (
-        "Ctrl+NumMinus",
-        "numeric keypad keys arrive as the main keys",
-    ),
-    ("Ctrl+Num5", "numeric keypad keys arrive as the main keys"),
-    ("Alt+Num5", "numeric keypad keys arrive as the main keys"),
-    (
-        "Alt+Shift+NumMinus",
-        "numeric keypad keys arrive as the main keys",
-    ),
-    (
-        "Alt+Shift+NumPlus",
-        "numeric keypad keys arrive as the main keys",
-    ),
-    (
-        "Alt+Shift+Num5",
-        "numeric keypad keys arrive as the main keys",
-    ),
-    (
-        "Ctrl+Alt+NumMinus",
-        "numeric keypad keys arrive as the main keys",
-    ),
-    (
-        "Ctrl+Alt+NumPlus",
-        "numeric keypad keys arrive as the main keys",
-    ),
-    (
-        "Ctrl+Shift+J",
-        "distributed alignment (§17.18.44 distribute) not in the model",
-    ),
     ("Ctrl+Shift+X", "no custom XML tag view"),
     ("Ctrl+\\", "no master documents"),
     (
@@ -336,20 +301,12 @@ const LEFTOVERS: &[(&str, &str)] = &[
     ),
     ("Ctrl+Shift+F10", "keyboard ruler mode"),
     ("Ctrl+Shift+F7", "linked source documents"),
-    (
-        "Ctrl+Alt+K",
-        "AutoFormat of the whole document (only AutoFormat As You Type)",
-    ),
     ("Ctrl+Alt+U", "table AutoFormat update"),
     (
         "Ctrl+Alt+G",
         "the reference's internal E2o selection command",
     ),
     ("Ctrl+Alt+5", "object layer navigation"),
-    (
-        "Ctrl+Alt+Enter",
-        "style separator (w:specVanish) not in the model",
-    ),
     ("Ctrl+Alt+Home", "Select Browse Object picker"),
     ("Ctrl+Alt+F1", "system information tool"),
     ("Ctrl+Alt+F7", "Hangul / Hanja conversion"),
@@ -360,15 +317,6 @@ const LEFTOVERS: &[(&str, &str)] = &[
     ("Alt+Right", "web forward after following a link"),
     ("Alt+F4", "the host closes the window (Windows)"),
     ("Alt+F12", "modern review card"),
-    ("F1", "help content"),
-    (
-        "F6",
-        "keyboard focus cycling over ribbon / status bar / panes",
-    ),
-    (
-        "Shift+F6",
-        "keyboard focus cycling over ribbon / status bar / panes",
-    ),
 ];
 
 /// Bindings that need a state the fresh sample does not have (tested on their own below):
@@ -404,6 +352,9 @@ const STATEFUL: &[&str] = &[
     "Alt+Shift+F",
     // Needs a heading with text under it (the sample's outline has none).
     "Alt+Shift+=",
+    // Round 27: the same for the keypad's + and − (they do what Alt+Shift+= / - do there).
+    "Alt+Shift+NumPlus",
+    "Alt+Shift+NumMinus",
 ];
 
 fn named(k: &str) -> Key {
@@ -421,6 +372,11 @@ fn named(k: &str) -> Key {
         "Enter" => Key::Enter,
         "Tab" => Key::Tab,
         "Esc" => Key::Escape,
+        // Round 27: Insert and the keypad keys.
+        "Insert" => Key::Insert,
+        "NumPlus" => Key::NumPlus,
+        "NumMinus" => Key::NumMinus,
+        "Num5" => Key::Num5,
         "Space" => Key::Letter(' '),
         "=" => Key::Letter('+'),
         f if f.starts_with('F') && f.len() > 1 => Key::F(f[1..].parse().expect("F-key")),
@@ -482,8 +438,9 @@ fn sample(ctx: char) -> super::super::DocWindow {
     w
 }
 
-fn representable(spec: &str) -> bool {
-    !spec.contains("Num") && !spec.contains("Insert")
+fn representable(_spec: &str) -> bool {
+    // Round 27: Insert and the keypad keys reach bo-ui too.
+    true
 }
 
 /// Every reference binding with what it does in a fresh BlueDoc window.
@@ -1036,6 +993,10 @@ fn record_macro_dialog_selects_the_name_and_takes_access_keys() {
         ),
         &Fixed,
     );
+    // Round 27: Customize Keyboard opens for the macro; recording starts once a key is
+    // assigned.
+    assert_eq!(w.r3_form_kind(), Some(DocFormKind::CustomizeKeyboard));
+    assert!(w.action("r17.key.assign:Ctrl+Alt+Q\u{1f}macro:Macro1"));
     assert_eq!(w.view.recording(), Some(false));
     assert_eq!(w.r3_form_kind(), None);
 }

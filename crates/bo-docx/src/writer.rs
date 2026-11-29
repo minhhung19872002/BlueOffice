@@ -3539,6 +3539,7 @@ fn jc(a: Alignment) -> &'static str {
         Alignment::Center => "center",
         Alignment::Right => "right",
         Alignment::Justify => "both",
+        Alignment::Distribute => "distribute",
     }
 }
 

@@ -1014,6 +1014,11 @@ pub(crate) fn link_target(w: &str) -> Option<String> {
     (ok_user && ok_host).then(|| format!("mailto:{w}"))
 }
 
+/// Characters after which AutoFormat Now runs the rules (as if just typed).
+const AUTOFORMAT_TRIGGERS: [char; 12] = [
+    ' ', '"', '\'', '.', ',', ';', ':', '!', '?', ')', '\t', '\u{201D}',
+];
+
 // ------------------------------------------------------------------ session
 
 impl Session {
@@ -1025,6 +1030,85 @@ impl Session {
             return Ok(None);
         }
         self.autocorrect_at(opts, sel.focus, typed, true)
+    }
+
+    /// Round 27: AutoFormat Now — the reference's AutoFormat rules that AutoCorrect As You
+    /// Type knows (smart quotes, ordinals, fractions, dashes, *bold* / _italic_, links, lists)
+    /// applied over the whole body, as if every paragraph were typed again; AutoCorrect's
+    /// replacement list and capitalisation rules are not part of AutoFormat. Returns the
+    /// number of changes.
+    pub fn autoformat_document(&mut self, opts: &AutoCorrectOptions) -> Result<usize> {
+        let opts = AutoCorrectOptions {
+            enabled: true,
+            replace_text: false,
+            capitalize_sentences: false,
+            capitalize_cells: false,
+            two_initial_caps: false,
+            capitalize_days: false,
+            caps_lock: false,
+            ..opts.clone()
+        };
+        let keep = self.selection;
+        let mut changes = 0;
+        let mut id = 0;
+        while id < self.paragraph_count() {
+            let mut from = 0usize;
+            while let Some(text) = self.para_text(id) {
+                let Some((at, ch)) = text
+                    .get(from..)
+                    .and_then(|rest| {
+                        rest.char_indices()
+                            .find(|(_, c)| AUTOFORMAT_TRIGGERS.contains(c))
+                    })
+                    .map(|(k, c)| (from + k, c))
+                else {
+                    break;
+                };
+                let end = at + ch.len_utf8();
+                let len = text.len();
+                if self
+                    .autocorrect_at(&opts, Pos::new(id, end), ch, false)?
+                    .is_some()
+                {
+                    changes += 1;
+                }
+                // Continue after the trigger, where it is now.
+                let now = self.para_text(id).map_or(0, |t| t.len());
+                let mut next = (end + now).saturating_sub(len);
+                let t = self.para_text(id).unwrap_or_default();
+                while next < t.len() && !t.is_char_boundary(next) {
+                    next += 1;
+                }
+                if next <= from && now >= len {
+                    next = end;
+                }
+                from = next.min(t.len());
+                if from >= t.len() {
+                    break;
+                }
+            }
+            // The paragraph's end (lists and links made at Enter).
+            let n = self.paragraph_count();
+            let len = self.para_text(id).map_or(0, |t| t.len());
+            if self
+                .autocorrect_at(&opts, Pos::new(id, len), ENTER, false)?
+                .is_some()
+            {
+                changes += 1;
+            }
+            id += 1 + self.paragraph_count().saturating_sub(n);
+        }
+        if keep.focus.para < self.paragraph_count() {
+            let clamp = |p: Pos, s: &Self| {
+                let l = s.para_text(p.para).map_or(0, |t| t.len());
+                Pos::new(p.para, p.offset.min(l))
+            };
+            self.selection = Selection {
+                anchor: clamp(keep.anchor, self),
+                focus: clamp(keep.focus, self),
+            };
+        }
+        Ok(changes)
     }
 
     /// AutoCorrect the end of the paragraph before the caret after Enter split it.

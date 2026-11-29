@@ -71,7 +71,8 @@ pub(crate) const MORE_BUTTONS: [&str; 3] = ["view.macros", "view.vertical", "vie
 
 /// Features of the reference BlueDoc does not have: shown dimmed, as the brief says
 /// ("-free"), so the tab keeps the reference's layout.
-pub(crate) const UNAVAILABLE: [&str; 1] = ["insert.equation.ink"];
+/// Round 27: Ink Equation opens its writing pad (doc_r27), so nothing is left here.
+pub(crate) const UNAVAILABLE: [&str; 0] = [];
 
 /// Every `&'static` id of round 4.
 pub(crate) fn static_id(id: &str) -> Option<&'static str> {

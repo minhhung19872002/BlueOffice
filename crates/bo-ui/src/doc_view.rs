@@ -1317,8 +1317,17 @@ impl DocView {
             Key::Letter('e') if m.ctrl => return self.run_action("format.alignCenter"),
             Key::Letter('l') if m.ctrl => return self.run_action("format.alignLeft"),
             Key::Letter('r') if m.ctrl => return self.run_action("format.alignRight"),
+            // Round 27: Ctrl+Shift+J distributes (§17.18.44 distribute).
+            Key::Letter('j') if m.ctrl && m.shift => return self.run_action("format.distribute"),
             Key::Letter('j') if m.ctrl => return self.run_action("format.justify"),
-            Key::Escape | Key::Letter(_) | Key::F(_) => return false,
+            Key::Escape
+            | Key::Letter(_)
+            | Key::F(_)
+            | Key::Insert
+            | Key::NumPlus
+            | Key::NumMinus
+            | Key::NumStar
+            | Key::Num5 => return false,
         };
         self.edit(cmd)
     }

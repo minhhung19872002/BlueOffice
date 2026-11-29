@@ -423,6 +423,7 @@ fn align_word(a: bo_model::Alignment) -> &'static str {
         bo_model::Alignment::Center => "center",
         bo_model::Alignment::Right => "right",
         bo_model::Alignment::Justify => "both",
+        bo_model::Alignment::Distribute => "distribute",
     }
 }
 

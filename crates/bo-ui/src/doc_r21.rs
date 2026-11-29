@@ -24,7 +24,7 @@ pub(super) struct R21 {
     /// The Enable Editing button of the Protected View bar (window pixels).
     enable_rect: [f32; 4],
     /// The Format Shape / Format Picture pane.
-    fmt: Option<fp::FmtPane>,
+    pub(super) fmt: Option<fp::FmtPane>,
 }
 
 impl DocWindow {

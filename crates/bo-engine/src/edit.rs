@@ -142,6 +142,11 @@ pub enum Command {
     },
     /// Enter: split the paragraph at the caret.
     SplitParagraph,
+    /// Ctrl+Alt+Enter: a style separator at the caret (round 27; the first part's paragraph
+    /// mark becomes hidden with §17.3.2.36 specVanish).
+    InsertStyleSeparator,
+    /// AutoFormat Now (round 27): the AutoFormat rules over the whole document.
+    AutoFormatDocument,
     /// Apply character formatting to the selection.
     FormatText {
         /// Properties to set; absent fields are kept.
@@ -2441,6 +2446,13 @@ impl crate::Engine {
                         if let Some(o) = autocorrect.filter(|_| s.paragraph_count() > n) {
                             corrected = s.autocorrect_break(o)?;
                         }
+                    }
+                    Command::InsertStyleSeparator => {
+                        s.insert_style_separator()?;
+                    }
+                    Command::AutoFormatDocument => {
+                        let o = autocorrect.cloned().unwrap_or_default();
+                        s.autoformat_document(&o)?;
                     }
                     Command::FormatText { format } => {
                         s.format_text(&format)?;

@@ -48,6 +48,7 @@ pub mod sigline;
 pub mod smartart;
 pub mod sort_by;
 pub mod styles;
+pub mod stylesep27;
 pub mod table;
 pub mod table_tools;
 pub mod translate;

@@ -75,6 +75,12 @@ pub(crate) struct Extra {
     pub(crate) ribbon: crate::doc_ribbon21::Layout,
     /// Round 21: the Quick Access Toolbar below the ribbon.
     pub(crate) qat_below: bool,
+    /// Round 27 (Advanced): Use the Insert key to control overtype mode.
+    pub(crate) insert_overtype: bool,
+    /// Round 27: Use overtype mode (typing replaces the characters after the caret).
+    pub(crate) overtype: bool,
+    /// Round 27 (Advanced › Cut, copy, and paste): Use the Insert key for paste.
+    pub(crate) insert_paste: bool,
 }
 
 impl Default for Extra {
@@ -86,6 +92,9 @@ impl Default for Extra {
             protect_attachments: true,
             ribbon: crate::doc_ribbon21::Layout::default(),
             qat_below: false,
+            insert_overtype: false,
+            overtype: false,
+            insert_paste: false,
         }
     }
 }
@@ -109,6 +118,9 @@ impl Extra {
                 self.ribbon = crate::doc_ribbon21::Layout::from_json(v).unwrap_or_default();
             }
             "qatBelow" => self.qat_below = v == "1",
+            "insertOvertype" => self.insert_overtype = v == "1",
+            "overtype" => self.overtype = v == "1",
+            "insertPaste" => self.insert_paste = v == "1",
             _ => {}
         }
     }
@@ -132,6 +144,11 @@ qatBelow={}
                 serde_json::to_string(&self.ribbon).unwrap_or_default()
             },
             b(self.qat_below),
+        ) + &format!(
+            "insertOvertype={}\novertype={}\ninsertPaste={}\n",
+            b(self.insert_overtype),
+            b(self.overtype),
+            b(self.insert_paste),
         )
     }
 
@@ -169,6 +186,49 @@ pub(super) fn add_pages(f: &mut Form, s: &Strings, p: &super::options6::DocPrefs
     let heading = |f: &mut Form, id: &'static str, page: usize, y: f32, text: String| {
         f.add(id, Some(page), [241.0, y, 755.0, 0.0], Kind::Group(text));
     };
+    // ------------------------------------------------------------ Advanced (round 27)
+    heading(
+        f,
+        "v27Paste",
+        6,
+        590.0,
+        t("doc27.cutCopyPaste", "Cut, copy, and paste"),
+    );
+    for (i, (id, key, en, on)) in [
+        (
+            "v27InsOver",
+            "doc27.insOvertype",
+            "Use the Insert key to control overtype mode",
+            p.extra.insert_overtype,
+        ),
+        (
+            "v27Over",
+            "doc27.overtype",
+            "Use overtype mode",
+            p.extra.overtype,
+        ),
+        (
+            "v27InsPaste",
+            "doc27.insPaste",
+            "Use the Insert key for paste",
+            p.extra.insert_paste,
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        #[allow(clippy::cast_precision_loss)]
+        let y = 630.0 + 36.0 * i as f32;
+        f.add(
+            id,
+            Some(6),
+            [257.0, y, 600.0, 24.0],
+            Kind::Check {
+                label: t(key, en),
+                on,
+            },
+        );
+    }
     // ------------------------------------------------------------ Customize Ribbon
     intro(
         f,
@@ -379,6 +439,10 @@ pub(super) fn collect(f: &Form, p: &mut super::options6::DocPrefs) {
     p.extra.macro_message = f.on("tMacroMsg");
     p.extra.protect_internet = f.on("tInternet");
     p.extra.protect_attachments = f.on("tAttach");
+    // Round 27: the Insert key and overtype (Advanced).
+    p.extra.insert_overtype = f.on("v27InsOver");
+    p.extra.overtype = f.on("v27Over");
+    p.extra.insert_paste = f.on("v27InsPaste");
 }
 
 /// Text of the Add-ins table.

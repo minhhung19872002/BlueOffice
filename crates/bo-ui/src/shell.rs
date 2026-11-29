@@ -62,6 +62,8 @@ pub(crate) mod r24;
 mod r25;
 #[path = "doc_r26.rs"]
 mod r26;
+#[path = "doc_r27.rs"]
+mod r27;
 #[path = "doc_r3.rs"]
 mod r3;
 #[path = "doc_r4.rs"]
@@ -408,6 +410,7 @@ pub struct DocWindow {
     r24: Box<r24::R24>,
     r25: Box<r25::R25>,
     r26: Box<r26::R26>,
+    r27: Box<r27::R27>,
 }
 
 /// Font sizes offered by the size box (points).
@@ -632,6 +635,7 @@ impl DocWindow {
             r24: Box::default(),
             r25: Box::default(),
             r26: Box::default(),
+            r27: Box::default(),
         }
     }
 
@@ -2324,6 +2328,9 @@ impl DocWindow {
         if let Some(r) = self.r21_guard(id) {
             return r;
         }
+        if let Some(r) = self.r27_action(id) {
+            return r;
+        }
         if let Some(r) = self.r26_action(id) {
             return r;
         }
@@ -3125,6 +3132,12 @@ impl DocWindow {
     }
 
     fn route(&mut self, input: Input, text: &dyn TextMeasure) -> bool {
+        // Round 27: F6 / Shift+F6 leave the key tips for the next region.
+        if self.r25_active() && matches!(input, Input::Key(Key::F(6), m) if !m.ctrl && !m.alt) {
+            if let Some(redraw) = self.r27_input(&input, text) {
+                return redraw;
+            }
+        }
         if self.r25_active() {
             if let Some(redraw) = self.r25_input(&input, text) {
                 return redraw;
@@ -3323,6 +3336,10 @@ impl DocWindow {
             if let Some(redraw) = self.menu_input(&input) {
                 return redraw;
             }
+        }
+        // Round 27: Insert, the keypad, F6 regions, F1 help, overtype.
+        if let Some(redraw) = self.r27_input(&input, text) {
+            return redraw;
         }
         if let Some(redraw) = self.r25_input(&input, text) {
             return redraw;
@@ -4259,6 +4276,7 @@ impl DocWindow {
         self.r24_paint(p);
         self.r25_paint(p);
         self.r26_paint(p);
+        self.r27_paint(p);
         if let Some(menu) = &self.menu {
             menu.paint(p, &self.r10_menu_theme(), &self.icons);
             self.r10_paint_menu(p);

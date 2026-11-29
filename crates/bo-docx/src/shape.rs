@@ -144,6 +144,16 @@ pub(crate) fn shape_from_wsp(wsp: &XmlElement, theme: Option<&Theme>) -> Shape {
         &ctx,
     )
     .map(Box::new);
+    // Round 27: custom geometry (freeforms) kept as its XML for the layout and the writer.
+    if let Some(Geometry::Custom(c)) = &sp.geometry {
+        let mut xml = String::new();
+        bo_drawingml::dom::write_element(&bo_drawingml::props::write_cust_geom(c), &mut xml);
+        s.style.get_or_insert_with(Default::default).cust_geom = Some(xml);
+    }
+    // Round 27: arrows, cap, join, compound type, gradient line.
+    if let Some(lf) = sp.line.as_ref().and_then(|l| crate::linefmt::read(l, &ctx)) {
+        s.style.get_or_insert_with(Default::default).line_format = Some(lf);
+    }
     if s.style.as_ref().is_some_and(|st| st.picture.is_some()) && s.fill.is_none() {
         s.fill = Some(Color::WHITE);
     }
@@ -526,20 +536,35 @@ pub(crate) fn shape_graphic(
     };
     let line = match &s.line {
         // §20.1.2.2.24 ln, §20.1.8.48 prstDash
-        Some(l) => format!(
-            "<a:ln w=\"{}\"><a:solidFill>{}</a:solidFill>{}</a:ln>",
-            l.width.0,
-            crate::shapestyle::line_color_xml(style, l.color),
-            l.dash.as_ref().map_or(String::new(), |d| format!(
-                "<a:prstDash val=\"{}\"/>",
-                xml_escape(d)
-            ))
-        ),
+        Some(l) => {
+            // Round 27: cap / cmpd, gradient line, join, headEnd / tailEnd.
+            let (attrs, grad, tail) = crate::linefmt::xml(style);
+            format!(
+                "<a:ln w=\"{}\"{attrs}>{}{}{tail}</a:ln>",
+                l.width.0,
+                grad.unwrap_or_else(|| format!(
+                    "<a:solidFill>{}</a:solidFill>",
+                    crate::shapestyle::line_color_xml(style, l.color)
+                )),
+                l.dash.as_ref().map_or(String::new(), |d| format!(
+                    "<a:prstDash val=\"{}\"/>",
+                    xml_escape(d)
+                ))
+            )
+        }
         None => "<a:ln><a:noFill/></a:ln>".to_owned(),
     };
+    // Round 27: a freeform keeps its §20.1.9.8 custGeom.
+    let geom = style
+        .and_then(|st| st.cust_geom.clone())
+        .unwrap_or_else(|| {
+            format!(
+                "<a:prstGeom prst=\"{}\"><a:avLst>{av}</a:avLst></a:prstGeom>",
+                xml_escape(&s.preset)
+            )
+        });
     x.push_str(&format!(
-        "<wps:spPr>{xf}<a:prstGeom prst=\"{}\"><a:avLst>{av}</a:avLst></a:prstGeom>{fill}{line}{}</wps:spPr>",
-        xml_escape(&s.preset),
+        "<wps:spPr>{xf}{geom}{fill}{line}{}</wps:spPr>",
         crate::shapestyle::effects_xml(style)
     ));
     if let Some(link) = s.text_link.as_deref().filter(|link| link.seq > 0) {

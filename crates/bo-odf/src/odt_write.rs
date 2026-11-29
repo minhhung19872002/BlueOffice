@@ -31,7 +31,7 @@ fn para_attrs(p: &ParaProps) -> String {
             Alignment::Left => "start",
             Alignment::Center => "center",
             Alignment::Right => "end",
-            Alignment::Justify => "justify",
+            Alignment::Justify | Alignment::Distribute => "justify",
         };
         a.push_str(&format!(r#" fo:text-align="{v}""#));
     }

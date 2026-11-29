@@ -760,6 +760,7 @@ fn para_keys() -> Vec<(&'static str, ParaGet)> {
                     Alignment::Center => "center",
                     Alignment::Right => "right",
                     Alignment::Justify => "justify",
+                    Alignment::Distribute => "distributed",
                 }
                 .to_owned()
             })

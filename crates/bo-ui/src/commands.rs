@@ -22,6 +22,8 @@ pub fn command(id: &str) -> Option<Command> {
         "format.alignCenter" => align(Alignment::Center),
         "format.alignRight" => align(Alignment::Right),
         "format.justify" => align(Alignment::Justify),
+        // Round 27: Distributed (Ctrl+Shift+J, §17.18.44 distribute).
+        "format.distribute" => align(Alignment::Distribute),
         "format.bullets" => para(ParaFormat::Bullets),
         "format.numbering" => para(ParaFormat::Numbering),
         "format.indent" => para(ParaFormat::IncreaseIndent),
@@ -174,6 +176,7 @@ pub fn toggled(id: &str, f: &FormatState) -> bool {
         "format.alignCenter" => f.align == Alignment::Center,
         "format.alignRight" => f.align == Alignment::Right,
         "format.justify" => f.align == Alignment::Justify,
+        "format.distribute" => f.align == Alignment::Distribute,
         "format.bullets" => f.bullets,
         "format.numbering" => f.numbering,
         _ => false,
@@ -186,6 +189,8 @@ pub fn enabled(id: &str, f: &FormatState) -> bool {
         "edit.undo" => f.can_undo,
         "edit.redo" => f.can_redo,
         "edit.copy" | "edit.cut" | "edit.paste" | "file.save" => true,
+        // Round 27: a recorded macro's Quick Access Toolbar button.
+        _ if id.starts_with("macro:") => true,
         _ if crate::doc_tools::enabled(id, f).is_some() => {
             crate::doc_tools::enabled(id, f).unwrap_or(false)
         }

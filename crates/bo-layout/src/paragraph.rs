@@ -235,6 +235,8 @@ pub struct FieldContext {
     pub section_pages: u32,
     /// Show field codes instead of results.
     pub codes: bool,
+    /// Page number format of the current page's section (§17.6.12 pgNumType @w:fmt).
+    pub page_format: bo_model::PageNumberFormat,
 }
 
 /// Inputs of a paragraph layout.
@@ -649,6 +651,21 @@ fn field_text(instr: &str, cached: &str, f: FieldContext) -> String {
         )
     };
     match kind.as_str() {
+        // Without a number switch PAGE shows the section's page number format
+        // (§17.6.12 pgNumType @w:fmt; `\* MERGEFORMAT` / `CHARFORMAT` are not number formats).
+        "PAGE"
+            if f.page > 0
+                && !f.page_format.is_decimal()
+                && bo_model::field::switch_values(instr, "\\#").is_empty()
+                && bo_model::field::switch_values(instr, "\\*")
+                    .iter()
+                    .all(|v| {
+                        v.eq_ignore_ascii_case("MERGEFORMAT")
+                            || v.eq_ignore_ascii_case("CHARFORMAT")
+                    }) =>
+        {
+            f.page_format.format(f.page)
+        }
         "PAGE" if f.page > 0 => n(f.page),
         "NUMPAGES" if f.pages > 0 => n(f.pages),
         "SECTIONPAGES" if f.section_pages > 0 => n(f.section_pages),
@@ -1343,6 +1360,25 @@ fn layout_uncached(
             }
         })
         .collect();
+    // A footnote / endnote reference (§17.11.14, §17.11.7) sticks to the text it touches: the
+    // reference word processor never breaks between "dung." and its mark (r13-28, docs/ui/
+    // REPORT.md "Dàn trang vòng 13"); the object character would allow a break on both sides.
+    let notes: Vec<(usize, usize)> = atoms
+        .iter()
+        .filter(|a| a.note.is_some())
+        .map(|a| (a.start, a.end))
+        .collect();
+    let glued = |i: usize| {
+        let b = index_text.as_bytes();
+        notes.iter().any(|&(s, e)| {
+            (s == i && i > 0 && !b[i - 1].is_ascii_whitespace())
+                || (e == i && i < b.len() && !b[i].is_ascii_whitespace())
+        })
+    };
+    let breaks: Vec<usize> = breaks
+        .into_iter()
+        .filter(|&i| i >= index_text.len() || !glued(i))
+        .collect();
     let base_level = u8::from(props.bidi.unwrap_or(false));
     let levels = bidi_levels(&index_text, base_level == 1);
     for idx in breaks {
@@ -1706,7 +1742,14 @@ fn layout_uncached(
             line_breaks.push(brk);
         }
     }
-    let ended_with_line_break = line_breaks.last().copied().flatten() == Some(Kind::LineBreak);
+    // A paragraph ending in a text wrapping break or a §17.18.3 column break keeps a line for
+    // its mark (after a column break: at the top of the next column / page; measured black-box
+    // in the reference word processor, compat 14 and 15, 1–3 columns — r13-11, docs/ui/REPORT.md
+    // "Dàn trang vòng 13"); after a page break the mark stays on the break's line.
+    let ended_with_line_break = matches!(
+        line_breaks.last().copied().flatten(),
+        Some(Kind::LineBreak | Kind::ColumnBreak)
+    );
     if !cur.is_empty() || lines.is_empty() || ended_with_line_break {
         lines.push(cur);
         line_breaks.push(None);
@@ -3052,6 +3095,7 @@ mod tests {
             pages: 9,
             section_pages: 2,
             codes: false,
+            page_format: bo_model::PageNumberFormat::Decimal,
         };
         // Field codes shown instead of results (Alt+F9).
         assert_eq!(

@@ -48,4 +48,6 @@ pub use write::{
     TableFloat, TableGeometry, TableProps, TablePropsChange, TableView, TableWidth, TextAnchor,
     TextBoxLink, TextDirection, TextPath, ThemeFonts, Underline, VMerge, VertAlign, Wrap, WrapText,
 };
-pub use write::{PageFill, PageFillKind, PageVAlign, PagesSettings, SectionLayout};
+pub use write::{
+    PageFill, PageFillKind, PageNumberFormat, PageVAlign, PagesSettings, SectionLayout,
+};

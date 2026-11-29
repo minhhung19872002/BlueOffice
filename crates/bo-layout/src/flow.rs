@@ -2641,6 +2641,11 @@ impl Flow {
         b: &Block,
     ) -> Result<(Built, u32), LayoutError> {
         ctx.fields.page = self.number;
+        ctx.fields.page_format = ctx
+            .doc
+            .sections
+            .get(si)
+            .map_or_else(Default::default, |s| s.layout.page_number_format);
         let base = ctx.next_id;
         ctx.id_origin = base;
         // A view's collapsed heading content (round 15): no room, the body ids still count.
@@ -2831,7 +2836,7 @@ impl Flow {
                     if pb.keep_next && k + 1 < sec.blocks.len() {
                         let nb = self.build(ctx, si, k + 1, &sec.blocks[k + 1])?;
                         keep_with = match &nb.0 {
-                            Built::Para(n) => n.space_before + n.lines.first().map_or(0.0, |l| l.h),
+                            Built::Para(n) => n.space_before + kept_head(n),
                             Built::Table(t) => t.rows.first().map_or(0.0, |r| r.h),
                             Built::Skip => 0.0,
                         };
@@ -3002,6 +3007,23 @@ impl Flow {
 }
 
 /// A drop cap paragraph's lines stacked into one band, with its text width.
+/// Height of the lines of the paragraph after a §17.3.1.14 keepNext paragraph that must
+/// share its page: the whole paragraph with §17.3.1.15 keepLines, the lines its own
+/// §17.3.1.44 widow control would put on a page (all of a paragraph of up to three lines,
+/// else two), else the first line. Measured black-box in the reference word processor
+/// (r13-04: an article heading before a three-line keepLines clause moves with it;
+/// docs/ui/REPORT.md "Dàn trang vòng 13").
+fn kept_head(n: &ParaBlock) -> f32 {
+    let lines = if n.keep_lines || (n.widow_control && n.lines.len() <= 3) {
+        n.lines.len()
+    } else if n.widow_control {
+        2
+    } else {
+        1
+    };
+    n.lines.iter().take(lines).map(|l| l.h).sum()
+}
+
 fn pending_drop(pb: &ParaBlock, base: u32) -> PendingDrop {
     let mut band = Band::empty(pb.height());
     let mut top = 0.0;

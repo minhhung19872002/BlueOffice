@@ -141,6 +141,8 @@ pub(crate) struct MathCtx<'a> {
     /// Size of the equation's base text: smaller runs are scripts, limits or text-style
     /// fraction parts, set without operator spacing.
     pub base: f32,
+    /// The run laid out next starts its slot: a sign there is unary (no operator spacing).
+    pub lead: bool,
 }
 
 /// The Mathematical Italic letter for `c` (Unicode Mathematical Alphanumeric Symbols, with the
@@ -385,6 +387,7 @@ impl MathCtx<'_> {
         // Caret stops inside each node (`None`: an empty run, which has no offset).
         let mut inner: Vec<Option<Vec<f32>>> = Vec::new();
         for c in el.elements() {
+            self.lead = items.is_empty();
             let b = if upright && c.local() == "r" {
                 Some(self.text(&run_text(c), size, true))
             } else {
@@ -468,17 +471,28 @@ impl MathCtx<'_> {
         // not in scripts, limits and text-style fractions (smaller than the base: the
         // reference sets "ax²+b" over "c" and "aₜ−aₜ₋₁" tight).
         let script = size < self.base * 0.99;
-        let spaced: String = text
+        // A hyphen-minus of math text shows as the minus sign U+2212 (the reference's PDF
+        // text of "-b±√(b²-4ac)" is "−𝑏±√𝑏2−4𝑎𝑐", r13-24); normal text (m:nor) keeps it.
+        let chars: Vec<char> = text
             .chars()
-            .flat_map(|c| {
-                if !script && "=<>≤≥≠≈±∓+−×÷→←⇒⇔∈∉⊂⊆∪∩".contains(c)
-                {
-                    vec!['\u{2005}', c, '\u{2005}']
-                } else {
-                    vec![c]
-                }
-            })
+            .map(|c| if c == '-' && !nor { '\u{2212}' } else { c })
             .collect();
+        let mut spaced = String::with_capacity(text.len() + 8);
+        for (i, &c) in chars.iter().enumerate() {
+            // A sign that starts its slot or follows an operator or an opening bracket is
+            // unary and set tight ("−𝑏" at the start of the numerator, r13-24).
+            let unary = "+−±∓".contains(c)
+                && match i.checked_sub(1).map(|k| chars[k]) {
+                    None => self.lead,
+                    Some(p) => "=<>≤≥≠≈±∓+−×÷([{,".contains(p),
+                };
+            if !script && !unary && "=<>≤≥≠≈±∓+−×÷→←⇒⇔∈∉⊂⊆∪∩".contains(c)
+            {
+                spaced.extend(['\u{2005}', c, '\u{2005}']);
+            } else {
+                spaced.push(c);
+            }
+        }
         self.text(&spaced, size, upright)
     }
 
@@ -1016,7 +1030,14 @@ impl MathCtx<'_> {
                 } else {
                     0.0
                 };
-                let (op, ic) = self.stretched(&chr, size, min, true);
+                let (mut op, mut ic) = self.stretched(&chr, size, min, true);
+                // A math font whose largest variant stays below DisplayOperatorMinHeight (the
+                // bundled font's ∑ reaches 1.33 em of the 1.8 em asked) gets that variant scaled
+                // up: the reference's display ∑ is 1.9 em tall (r13-24, 22.75 pt at 12 pt).
+                let h = op.asc + op.desc;
+                if display && h > 0.0 && h < min * 0.98 {
+                    (op, ic) = self.stretched(&chr, size * min / h, min, true);
+                }
                 // Centred on the axis.
                 let axis = mv(c.axis_height);
                 let mid = (op.desc - op.asc) / 2.0;
@@ -1090,14 +1111,17 @@ impl MathCtx<'_> {
                         op.shifted(0.0, -0.055 * size - (-axis - mid))
                     };
                     opbox.put(op, 0.0, 0.0);
+                    // The upper limit at the operator's advance, the lower one moved left by
+                    // its italic correction (OpenType MATH; the reference's display ∫ in
+                    // r13-24: "1" at the advance, "0" 0.37 em to the left).
                     let mut sw: f32 = 0.0;
                     if let Some(s) = sup {
-                        sw = sw.max(s.w + ic);
-                        opbox.put(s, ow + ic, -sup_shift);
+                        sw = sw.max(s.w);
+                        opbox.put(s, ow, -sup_shift);
                     }
                     if let Some(s) = sub {
-                        sw = sw.max(s.w);
-                        opbox.put(s, ow, sub_shift);
+                        sw = sw.max(s.w - ic);
+                        opbox.put(s, ow - ic, sub_shift);
                     }
                     opbox.w = ow + sw + mv(c.space_after_script);
                 }
@@ -1195,7 +1219,7 @@ impl MathCtx<'_> {
         // A base of plain characters does not move its scripts (as in TeX for a single
         // character): the reference sets gₜ's subscript as deep as aᵢ's (0.204 em), not
         // below g's descender (office-29).
-        let simple = e.runs.len() <= 1 && e.rules.is_empty();
+        let simple = e.runs.len() == 1 && e.rules.is_empty();
         let (e_asc, e_desc) = if simple { (0.0, 0.0) } else { (e.asc, e.desc) };
         let mut up = mv(c.superscript_shift_up).max(e_asc - mv(c.superscript_baseline_drop_max));
         if let Some(s) = sup {
@@ -1239,10 +1263,11 @@ impl MathCtx<'_> {
         let col = match Self::prop(el, pr, "cGpRule").map(str::trim) {
             Some("1") => size * 1.5,
             Some("2") => size * 2.0,
-            Some("0") => size,
-            Some("3") => num("cGp").map_or(size * 0.6, |t| t / 20.0),
-            Some("4") => num("cGp").map_or(size * 0.6, |h| h * size / 2.0),
-            _ => size * 0.6,
+            Some("3") => num("cGp").map_or(size, |t| t / 20.0),
+            Some("4") => num("cGp").map_or(size, |h| h * size / 2.0),
+            // Single (0), also without a rule: one em between the columns, as the reference
+            // sets a 2×2 matrix (r13-24: 12.3 pt between "a" and "b" at 12 pt).
+            _ => size,
         };
         let line = size * 1.2;
         let row = match Self::prop(el, pr, "rSpRule").map(str::trim) {
@@ -1483,6 +1508,7 @@ pub(crate) fn layout_math(
         display,
         slot_ids: ids,
         base: size,
+        lead: true,
     };
     let mut b = cx.children(&el, size);
     // A little room around the zone.
@@ -1686,6 +1712,17 @@ mod tests {
                 >= i32::from(c.display_operator_min_height) * 9 / 10
         );
         assert_ne!(int[0].0, fm.glyph_of(math, '∫'));
+        // The bundled ∑ has no variant that tall: its largest one is scaled up to the
+        // minimum (the reference's display ∑ is 1.9 em, r13-24).
+        let xml = format!(
+            r#"<m:oMathPara {M}><m:oMath><m:nary><m:naryPr><m:chr m:val="∑"/></m:naryPr><m:sub/><m:sup/><m:e><m:r><m:t>x</m:t></m:r></m:e></m:nary></m:oMath></m:oMathPara>"#
+        );
+        let b = lay(&mut fm, text, math, &xml);
+        let run = b.runs.iter().find(|r| r.text == "∑").unwrap();
+        let e = fm.glyph_extents(math, run.glyphs[0].0);
+        let ink = f32::from(e.y_max - e.y_min) * run.size / f32::from(upm);
+        let min = f32::from(c.display_operator_min_height) * 20.0 / f32::from(upm);
+        assert!(ink >= min * 0.97, "{ink} vs {min}");
     }
 
     // source: radical constants of STIX Two Math.
@@ -1737,7 +1774,7 @@ mod tests {
             &format!("<m:oMath {M}><m:m><m:mPr><m:rSpRule m:val=\"3\"/><m:cGpRule m:val=\"3\"/><m:rSp m:val=\"30\"/><m:cGp m:val=\"600\"/></m:mPr>{rows}</m:m></m:oMath>"),
         );
         // Row gap 30 pt instead of 0.2 em (4 pt at 20 pt); column gap 30 pt (600 twips)
-        // instead of 0.6 em (12 pt).
+        // instead of 1 em (20 pt).
         let h = |b: &MathBox| b.asc + b.desc;
         assert!(
             (h(&spaced) - h(&plain) - 26.0).abs() < 0.5,
@@ -1746,7 +1783,7 @@ mod tests {
             h(&plain)
         );
         assert!(
-            (spaced.w - plain.w - 18.0).abs() < 0.5,
+            (spaced.w - plain.w - 10.0).abs() < 0.5,
             "{} {}",
             spaced.w,
             plain.w

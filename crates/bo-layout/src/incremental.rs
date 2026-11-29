@@ -1008,6 +1008,7 @@ fn decorate_all(
             pages: total,
             section_pages: section_pages.get(&si).copied().unwrap_or(0),
             codes: ctx.fields.codes,
+            page_format: doc.sections[si].layout.page_number_format,
         };
         let key = HfKey {
             section: si,

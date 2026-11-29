@@ -386,6 +386,7 @@ fn gutter_vertical_alignment_and_multiple_pages_round_trip() {
     doc.sections[1].layout = bo_model::SectionLayout {
         gutter: Twips(567),
         v_align: bo_model::PageVAlign::Bottom,
+        ..bo_model::SectionLayout::default()
     };
     doc.pages.mirror_margins = true;
     doc.pages.gutter_at_top = true;

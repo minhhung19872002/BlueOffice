@@ -2448,8 +2448,18 @@ impl Writer<'_> {
         const REL_THEME: &str =
             "http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme";
         const CT_THEME: &str = "application/vnd.openxmlformats-officedocument.theme+xml";
-        let Some(xml) = self.doc.design.theme_xml.clone() else {
-            return Ok(());
+        let xml = match self.doc.design.theme_xml.clone() {
+            Some(x) => x,
+            // A new package (no source part to keep) of a document read with a theme: its
+            // font scheme and colours go into a theme of their own, so that headings in
+            // `+mj-lt` and themed colours keep resolving when the file is opened again.
+            None if self.doc.source.is_none()
+                && (self.doc.theme_fonts != bo_model::ThemeFonts::default()
+                    || !self.doc.design.theme_colors.is_empty()) =>
+            {
+                model_theme_xml(&self.doc.theme_fonts, &self.doc.design.theme_colors).into()
+            }
+            None => return Ok(()),
         };
         let existing = if self.doc.source.is_some() {
             self.pkg.related_part(main, REL_THEME)?
@@ -3046,6 +3056,54 @@ const SETTINGS_AFTER_EVEN_ODD: &[&str] = &[
     "listSeparator",
 ];
 
+/// A theme part (DrawingML §20.1.6.9 theme) carrying the document's theme fonts (§20.1.4.1.18
+/// fontScheme) and scheme colours (§20.1.4.1.9 clrScheme, srgbClr for every slot; a missing
+/// slot black, or white for lt1 / lt2), with the minimal §20.1.4.1.14 fmtScheme (three
+/// styles per list).
+fn model_theme_xml(f: &bo_model::ThemeFonts, colors: &[(String, bo_model::Color)]) -> String {
+    const SLOTS: [&str; 12] = [
+        "dk1", "lt1", "dk2", "lt2", "accent1", "accent2", "accent3", "accent4", "accent5",
+        "accent6", "hlink", "folHlink",
+    ];
+    let mut clr = String::new();
+    for slot in SLOTS {
+        let hex = colors.iter().find(|(n, _)| n == slot).map_or_else(
+            || {
+                if slot.starts_with("lt") {
+                    "FFFFFF"
+                } else {
+                    "000000"
+                }
+                .to_owned()
+            },
+            |(_, c)| c.to_hex(),
+        );
+        let _ = write!(clr, "<a:{slot}><a:srgbClr val=\"{hex}\"/></a:{slot}>");
+    }
+    let font = |tag: &str, latin: &str, ea: &str, cs: &str| {
+        format!(
+            "<a:{tag}><a:latin typeface=\"{}\"/><a:ea typeface=\"{}\"/><a:cs typeface=\"{}\"/></a:{tag}>",
+            escape(latin),
+            escape(ea),
+            escape(cs)
+        )
+    };
+    let fills = "<a:solidFill><a:schemeClr val=\"phClr\"/></a:solidFill>".repeat(3);
+    let mut lines = String::new();
+    for w in [6350, 12700, 19050] {
+        let _ = write!(
+            lines,
+            "<a:ln w=\"{w}\"><a:solidFill><a:schemeClr val=\"phClr\"/></a:solidFill></a:ln>"
+        );
+    }
+    let effects = "<a:effectStyle><a:effectLst/></a:effectStyle>".repeat(3);
+    format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<a:theme xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" name=\"BlueOffice\"><a:themeElements><a:clrScheme name=\"BlueOffice\">{clr}</a:clrScheme><a:fontScheme name=\"BlueOffice\">{}{}</a:fontScheme><a:fmtScheme name=\"BlueOffice\"><a:fillStyleLst>{fills}</a:fillStyleLst><a:lnStyleLst>{lines}</a:lnStyleLst><a:effectStyleLst>{effects}</a:effectStyleLst><a:bgFillStyleLst>{fills}</a:bgFillStyleLst></a:fmtScheme></a:themeElements><a:objectDefaults/><a:extraClrSchemeLst/></a:theme>",
+        font("majorFont", &f.major_latin, &f.major_east_asia, &f.major_cs),
+        font("minorFont", &f.minor_latin, &f.minor_east_asia, &f.minor_cs),
+    )
+}
+
 fn sect_props_xml(sec: &Section) -> String {
     let mut s = String::new();
     s.push_str(&note_pr_xml("footnotePr", &sec.footnote_pr));
@@ -3086,8 +3144,17 @@ fn sect_props_xml(sec: &Section) -> String {
         }
         let _ = write!(s, " w:restart=\"{}\"/>", ln.restart.as_str());
     }
-    if let Some(st) = sec.page_number_start {
-        let _ = write!(s, "<w:pgNumType w:start=\"{st}\"/>");
+    // §17.6.12 pgNumType: @w:fmt (§17.18.59) and @w:start.
+    let fmt = sec.layout.page_number_format;
+    if sec.page_number_start.is_some() || !fmt.is_decimal() {
+        s.push_str("<w:pgNumType");
+        if !fmt.is_decimal() {
+            let _ = write!(s, " w:fmt=\"{}\"", fmt.as_str());
+        }
+        if let Some(st) = sec.page_number_start {
+            let _ = write!(s, " w:start=\"{st}\"");
+        }
+        s.push_str("/>");
     }
     s.push_str(&cols_xml(&sec.columns));
     // §17.6.6 formProt (after cols, before titlePg in CT_SectPr).

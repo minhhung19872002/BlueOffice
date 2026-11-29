@@ -45,7 +45,21 @@ pub fn render_png_with(
     let pres = bo_pptx::diagram::shapes_presentation(shapes, assets, (w, h));
     let mut images = BTreeMap::new();
     let page = bo_pptx::render_slide(&pres, 0, fonts, &mut images).ok()?;
-    bo_raster::render_page_png_with(&page, fonts, 2.0, &images).ok()
+    transparent_png(&page, fonts, &images)
+}
+
+/// A diagram drawn on a transparent canvas: SmartArt has no background unless its data model
+/// gives one (§21.4.3.2 bg), so a diagram over text or another diagram leaves it visible as in
+/// the reference word processor (r13-22, docs/ui/REPORT.md "Dàn trang vòng 13").
+fn transparent_png(
+    page: &bo_render::PageList,
+    fonts: &FontManager,
+    images: &dyn bo_render::ImageSource,
+) -> Option<Vec<u8>> {
+    bo_raster::render_layer(page, fonts, 2.0, images)
+        .ok()?
+        .encode_png()
+        .ok()
 }
 
 /// Draw the shape group of frame `img` (its media `bytes`, `bo_model::diagram::group_name`): its
@@ -70,7 +84,7 @@ fn render_group(
     let pres = bo_pptx::diagram::shapes_presentation(shapes, &assets, size);
     let mut images = BTreeMap::new();
     let page = bo_pptx::render_slide(&pres, 0, fonts, &mut images).ok()?;
-    bo_raster::render_page_png_with(&page, fonts, 2.0, &images).ok()
+    transparent_png(&page, fonts, &images)
 }
 
 /// The source package of the document, opened when the first file diagram needs it.

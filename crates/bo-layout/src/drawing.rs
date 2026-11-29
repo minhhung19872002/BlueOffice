@@ -697,9 +697,10 @@ pub(crate) fn shape_drawing(
             fmla: format!("val {v}"),
         })
         .collect();
-    // §20.1.9.18 prstGeom (unknown presets and errors: the bounding rectangle).
-    let geom = eval_preset(&shape.preset, &av, w, h)
-        .and_then(Result::ok)
+    // §20.1.9.18 prstGeom (unknown presets and errors: the bounding rectangle); round 27:
+    // §20.1.9.8 custGeom of a freeform.
+    let geom = crate::linefmt::custom_geometry(shape, w, h)
+        .or_else(|| eval_preset(&shape.preset, &av, w, h).and_then(Result::ok))
         .unwrap_or_else(|| rect_geometry(w, h));
     // §20.1.7.6 xfrm: flips, then rotation about the box centre.
     let (cx, cy) = (w / 2.0, h / 2.0);

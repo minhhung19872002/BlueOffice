@@ -2315,9 +2315,22 @@ impl FmtPane {
                         circle(p, cx, cy, d / 4.5, Some(accent), None);
                     }
                     p.text(&t(key, en), lx + d + self.px(8.0), ty, st, ink);
+                    // Round 27: the access key, and the reference's rule under the last
+                    // option button of Line / Fill.
+                    self.r27_paint_access(p, (&t(key, en), en), (lx + d + self.px(8.0), ty), size);
+                    if matches!((*group, *val), ("line", 2) | ("fill", 4)) {
+                        p.fill_rect(
+                            lx,
+                            ry + rh + self.px(2.0),
+                            x0 + w - lx - self.px(32.0),
+                            1.0,
+                            Rgba(0xC8, 0xC8, 0xC8, 255),
+                        );
+                    }
                 }
                 RowKind::Color(id, key, en) => {
                     p.text(&t(key, en), lx, ty, st, ink);
+                    self.r27_paint_access(p, (&t(key, en), en), (lx, ty), size);
                     let rgb = self.color_of(id);
                     // Round 22: a swatch button as the reference's — a paint bucket (own
                     // drawing) over a bar of the colour, then ▾.
@@ -2352,6 +2365,7 @@ impl FmtPane {
                 }
                 RowKind::Choice(id, key, en) if is_swatch(id) => {
                     p.text(&t(key, en), lx, ty, st, ink);
+                    self.r27_paint_access(p, (&t(key, en), en), (lx, ty), size);
                     let hover = self.hover.is_some_and(|(hx, hy)| {
                         hx >= b[0] && hx < b[0] + b[2] && hy >= b[1] && hy < b[1] + b[3]
                     });
@@ -2387,6 +2401,7 @@ impl FmtPane {
                 }
                 RowKind::Choice(id, key, en) => {
                     p.text(&t(key, en), lx, ty, st, ink);
+                    self.r27_paint_access(p, (&t(key, en), en), (lx, ty), size);
                     let text = self.choice_text(id, t);
                     let swatch = matches!(*id, "gradPreset" | "gradDir");
                     paint_combo(
@@ -2424,6 +2439,7 @@ impl FmtPane {
                 }
                 RowKind::Spin(id, key, en) => {
                     p.text(&t(key, en), lx, ty, st, ink);
+                    self.r27_paint_access(p, (&t(key, en), en), (lx, ty), size);
                     if let Some(r) = self.slider_rect(id, b) {
                         // The slider beside the box, as the reference's effect settings.
                         let (v, _, lo, hi, _) = self.spin(id);

@@ -94,6 +94,10 @@ pub struct ShapeStyle {
     /// of the outline; `None` = the defaults (no arrows, flat cap, round join, single line).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub line_format: Option<LineFormat>,
+    /// Round 27: the shape's §20.1.9.8 custGeom (freeforms, scribbles) as its `a:custGeom`
+    /// XML; `None` = the preset geometry.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cust_geom: Option<String>,
 }
 
 /// An arrow at one end of a line (ECMA-376 Part 1, §20.1.8.38 headEnd / §20.1.8.57 tailEnd).
@@ -162,6 +166,7 @@ impl ShapeStyle {
             && !self.no_wrap
             && self.warp.is_none()
             && self.line_format.as_ref().is_none_or(LineFormat::is_plain)
+            && self.cust_geom.is_none()
     }
 }
 

@@ -118,7 +118,9 @@ pub fn temperature_gains(kelvin: i32) -> [f64; 3] {
         g[c] = light[c] / white[c].max(1e-6);
     }
     let y = 0.2126 * g[0] + 0.7152 * g[1] + 0.0722 * g[2];
-    g.map(|v| v / y.max(1e-6))
+    // Half the white balance (square root of the gains): measured on the reference, 11 200 K
+    // gives R × 1.12, G × 0.99, B × 0.85 (here 1.10, 0.98, 0.87).
+    g.map(|v| (v / y.max(1e-6)).sqrt())
 }
 
 /// Apply `fx` to straight RGBA pixels, in this order: colour change, saturation,

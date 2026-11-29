@@ -1672,6 +1672,16 @@ fn with_src(mut img: Image, raw: Raw) -> Image {
                     (Some(a), None) if !img.media.is_empty() => {
                         a.rendered = Some(img.media.clone());
                     }
+                    // Round 27: [MS-ODRAWXML] picture effects (sharpen / soften, saturation,
+                    // colour temperature) also leave the rendered copy in the blip and the
+                    // original in a14:imgLayer: the effects apply to the original, once.
+                    (None, Some(o))
+                        if p.format.fx.sharpen != 0
+                            || p.format.fx.saturation.is_some()
+                            || p.format.fx.temperature.is_some() =>
+                    {
+                        img.media = o;
+                    }
                     _ => {}
                 }
             }

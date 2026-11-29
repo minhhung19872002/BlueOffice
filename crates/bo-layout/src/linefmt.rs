@@ -99,6 +99,21 @@ pub fn deco(f: &LineFormat, width: f32, w: f32, h: f32) -> LineDeco {
     }
 }
 
+/// The evaluated §20.1.9.8 custGeom of `shape` (a freeform) on a `w` × `h` box.
+pub(crate) fn custom_geometry(
+    shape: &bo_model::Shape,
+    w: f64,
+    h: f64,
+) -> Option<bo_drawingml::geom::Evaluated> {
+    let xml = shape.style.as_deref()?.cust_geom.as_deref()?;
+    let doc =
+        format!("<w xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\">{xml}</w>");
+    let root = bo_drawingml::dom::parse(doc.as_bytes(), "custGeom").ok()?;
+    let el = root.elements().next()?;
+    let c = bo_drawingml::props::parse_cust_geom(el);
+    bo_drawingml::geom::eval_custom(&c, &[], w, h).ok()
+}
+
 /// Put the line format `f` on the stroked paths of a shape (not on the effect copies:
 /// shadows, glows and reflections are blurred or clipped).
 pub(crate) fn apply(f: &LineFormat, paths: &mut [ShapePath], w: f32, h: f32) {
@@ -128,6 +143,24 @@ mod tests {
     use super::*;
     use crate::types::PathCmd;
     use bo_model::Color;
+
+    #[test]
+    fn freeform_custom_geometry_is_evaluated() {
+        let shape = bo_model::Shape {
+            preset: "rect".into(),
+            style: Some(Box::new(bo_model::shape_style::ShapeStyle {
+                cust_geom: Some(
+                    "<a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/><a:rect l=\"0\" t=\"0\" r=\"r\" b=\"b\"/><a:pathLst><a:path w=\"200\" h=\"100\"><a:moveTo><a:pt x=\"0\" y=\"100\"/></a:moveTo><a:lnTo><a:pt x=\"100\" y=\"0\"/></a:lnTo><a:lnTo><a:pt x=\"200\" y=\"100\"/></a:lnTo></a:path></a:pathLst></a:custGeom>"
+                        .into(),
+                ),
+                ..Default::default()
+            })),
+            ..bo_model::Shape::default()
+        };
+        let g = custom_geometry(&shape, 200.0, 100.0).expect("geometry");
+        let segs: usize = g.paths.iter().map(|p| p.segs.len()).sum();
+        assert_eq!(segs, 3);
+    }
 
     #[test]
     fn line_format_goes_on_the_stroked_paths() {

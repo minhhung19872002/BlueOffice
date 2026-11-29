@@ -270,7 +270,7 @@ impl FmtPane {
             "ln27Join" => list(
                 "r27join",
                 &JOINS,
-                if f.join.is_empty() { "round" } else { &f.join },
+                if f.join.is_empty() { "miter" } else { &f.join },
             ),
             "ln27BeginType" | "ln27EndType" => {
                 let end = id == "ln27EndType";
@@ -428,7 +428,7 @@ impl FmtPane {
                 },
             ),
             "ln27Cap" => pick(&CAPS, if f.cap.is_empty() { "flat" } else { &f.cap }),
-            "ln27Join" => pick(&JOINS, if f.join.is_empty() { "round" } else { &f.join }),
+            "ln27Join" => pick(&JOINS, if f.join.is_empty() { "miter" } else { &f.join }),
             "ln27Kind" => {
                 if self.vals.lgrad.kind == 1 {
                     t("doc21.fpRadial", "Radial")
@@ -450,7 +450,93 @@ impl FmtPane {
                 | "ln27EndSize"
                 | "ln27Preset"
                 | "fx27Tone"
+                | "ln27Compound"
+                | "dash"
         )
+    }
+
+    /// Round 27: the access key of a pane label (the reference underlines one letter of
+    /// each: No line, Solid line, Cap type's "a", Begin Arrow size's "s"…), by its English
+    /// text; `None` when the label has none or is translated differently.
+    pub(super) fn r27_access(en: &str) -> Option<usize> {
+        Some(match en {
+            "Cap type" | "End Arrow size" => 1,
+            "Begin Arrow size" => 12,
+            "No line"
+            | "Solid line"
+            | "Gradient line"
+            | "Color"
+            | "Transparency"
+            | "Width"
+            | "Compound type"
+            | "Dash type"
+            | "Join type"
+            | "Begin Arrow type"
+            | "End Arrow type"
+            | "No fill"
+            | "Solid fill"
+            | "Gradient fill"
+            | "Picture or texture fill"
+            | "Pattern fill"
+            | "Angle"
+            | "Position"
+            | "Size"
+            | "Blur"
+            | "Distance"
+            | "Presets"
+            | "Brightness"
+            | "Contrast"
+            | "Saturation"
+            | "Temperature" => 0,
+            _ => return None,
+        })
+    }
+
+    /// Underline the access key of label `text` (English `en`) drawn at (`x`, `y`) in a
+    /// `size` px font (widths of the interface face estimated per character).
+    pub(super) fn r27_paint_access(
+        &self,
+        p: &mut dyn Painter,
+        (text, en): (&str, &str),
+        (x, y): (f32, f32),
+        size: f32,
+    ) {
+        let Some(i) = Self::r27_access(en).map(|i| if text == en { i } else { 0 }) else {
+            return;
+        };
+        // Segoe UI advance widths (em) of the letters the labels use; others 0.55.
+        let em = |c: char| -> f32 {
+            match c {
+                'i' | 'l' | 'j' | '\'' => 0.24,
+                'f' | 't' => 0.32,
+                'r' => 0.35,
+                ' ' => 0.27,
+                's' | 'z' | 'c' | 'x' => 0.44,
+                'v' | 'y' | 'k' => 0.48,
+                'a' | 'e' => 0.52,
+                'w' => 0.73,
+                'm' => 0.85,
+                'J' => 0.34,
+                'W' => 0.89,
+                'C' | 'G' => 0.65,
+                'D' | 'N' => 0.72,
+                'S' | 'T' | 'E' | 'B' | 'P' => 0.55,
+                _ => 0.56,
+            }
+        };
+        let pre: f32 = text.chars().take(i).map(em).sum::<f32>() * size;
+        let Some(ch) = text.chars().nth(i) else {
+            return;
+        };
+        let w = (em(ch) * size).max(1.0);
+        let k = self.scale;
+        p.fill_rect(
+            (x + pre).round(),
+            (y + size * 1.33 - 2.0 * k).round(),
+            w.round(),
+            k.round().max(1.0),
+            Rgba(0x26, 0x26, 0x26, 255),
+        );
     }
 
     /// The sample inside a round-27 swatch button `sw`.
@@ -458,6 +544,60 @@ impl FmtPane {
         let k = self.scale;
         let ink = Rgba(0x40, 0x40, 0x40, 255);
         match id {
+            "ln27Compound" => {
+                // The compound bands across the sample, as the line would draw them.
+                let f = &self.vals.line_fmt;
+                let bands: &[(f32, f32)] = match f.compound.as_str() {
+                    "dbl" => &[(0.0, 1.0 / 3.0), (2.0 / 3.0, 1.0 / 3.0)],
+                    "thickThin" => &[(0.0, 0.6), (0.8, 0.2)],
+                    "thinThick" => &[(0.0, 0.2), (0.4, 0.6)],
+                    "tri" => &[
+                        (0.0, 1.0 / 6.0),
+                        (1.0 / 3.0, 1.0 / 3.0),
+                        (5.0 / 6.0, 1.0 / 6.0),
+                    ],
+                    _ => &[(0.0, 1.0)],
+                };
+                let (h, top) = ((7.0 * k).round(), (sw[1] + sw[3] / 2.0 - 3.5 * k).round());
+                for (o, t) in bands {
+                    p.fill_rect(
+                        sw[0] + 2.0 * k,
+                        top + (o * h).round(),
+                        sw[2] - 4.0 * k,
+                        (t * h).round().max(1.0),
+                        Rgba(0x2B, 0x57, 0x9A, 255),
+                    );
+                }
+            }
+            "dash" => {
+                // The dash pattern (§20.1.10.48) at 2 px, in the accent blue.
+                let d = super::DASHES[self.vals.dash.min(super::DASHES.len() - 1)];
+                let pat: &[f32] = match d {
+                    "sysDot" => &[1.0, 1.0],
+                    "sysDash" => &[3.0, 1.0],
+                    "dash" => &[4.0, 3.0],
+                    "dashDot" => &[4.0, 3.0, 1.0, 3.0],
+                    "lgDash" => &[8.0, 3.0],
+                    "lgDashDot" => &[8.0, 3.0, 1.0, 3.0],
+                    "lgDashDotDot" => &[8.0, 3.0, 1.0, 3.0, 1.0, 3.0],
+                    _ => &[],
+                };
+                let (y, w) = ((sw[1] + sw[3] / 2.0 - k).round(), (2.0 * k).round());
+                let (mut x, end) = (sw[0] + 2.0 * k, sw[0] + sw[2] - 2.0 * k);
+                let blue = Rgba(0x2B, 0x57, 0x9A, 255);
+                if pat.is_empty() {
+                    p.fill_rect(x, y, end - x, w, blue);
+                }
+                let mut i = 0;
+                while !pat.is_empty() && x < end {
+                    let len = pat[i % pat.len()] * w;
+                    if i % 2 == 0 {
+                        p.fill_rect(x, y, len.min(end - x), w, blue);
+                    }
+                    x += len;
+                    i += 1;
+                }
+            }
             "ln27Preset" => {
                 let n = 12;
                 for q in 0..n {
@@ -503,12 +643,55 @@ impl FmtPane {
                 let a = arrow_of(f, end);
                 let cy = (sw[1] + sw[3] / 2.0).round() + 0.5;
                 let (x0, x1) = (sw[0] + 2.0 * k, sw[0] + sw[2] - 2.0 * k);
+                let Some(a) = a else {
+                    // No arrow: the gallery's own picture — sizes as three lines of
+                    // growing weight, types as two arrows in opposite directions.
+                    let blue = Rgba(0x2B, 0x57, 0x9A, 255);
+                    if id.ends_with("Size") {
+                        for (i, t) in [1.0f32, 2.0, 3.0].iter().enumerate() {
+                            #[allow(clippy::cast_precision_loss)]
+                            let y = (sw[1] + 3.0 * k + 6.0 * k * i as f32).round();
+                            p.fill_rect(x0 + 2.0 * k, y, x1 - x0 - 4.0 * k, (t * k).round(), blue);
+                        }
+                    } else {
+                        let (y1, y2) = ((cy - 4.0 * k).round(), (cy + 4.0 * k).round());
+                        let (a0, a1) = (x0 + 2.0 * k, x1 - 2.0 * k);
+                        p.path(
+                            &[PathSeg::M(a0, y1), PathSeg::L(a1, y1)],
+                            None,
+                            Some((blue, k)),
+                        );
+                        p.path(
+                            &[
+                                PathSeg::M(a1 - 4.0 * k, y1 - 3.0 * k),
+                                PathSeg::L(a1, y1),
+                                PathSeg::L(a1 - 4.0 * k, y1 + 3.0 * k),
+                            ],
+                            None,
+                            Some((blue, k)),
+                        );
+                        p.path(
+                            &[PathSeg::M(a0, y2), PathSeg::L(a1, y2)],
+                            None,
+                            Some((blue, k)),
+                        );
+                        p.path(
+                            &[
+                                PathSeg::M(a0 + 4.0 * k, y2 - 3.0 * k),
+                                PathSeg::L(a0, y2),
+                                PathSeg::L(a0 + 4.0 * k, y2 + 3.0 * k),
+                            ],
+                            None,
+                            Some((blue, k)),
+                        );
+                    }
+                    return;
+                };
                 p.path(
                     &[PathSeg::M(x0, cy), PathSeg::L(x1, cy)],
                     None,
                     Some((ink, 1.0 * k)),
                 );
-                let Some(a) = a else { return };
                 let sizes = |s: &str| match s {
                     "sm" => 2.5,
                     "lg" => 5.0,

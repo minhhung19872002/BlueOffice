@@ -90,6 +90,63 @@ pub struct ShapeStyle {
     /// (`textArchUp`, `textWave1`, …); `None` = no transform.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub warp: Option<String>,
+    /// Round 27 (Format Shape › Line): arrows, cap, join, compound type and gradient line
+    /// of the outline; `None` = the defaults (no arrows, flat cap, round join, single line).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line_format: Option<LineFormat>,
+}
+
+/// An arrow at one end of a line (ECMA-376 Part 1, §20.1.8.38 headEnd / §20.1.8.57 tailEnd).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct LineArrow {
+    /// §20.1.10.33 ST_LineEndType: `triangle`, `stealth`, `diamond`, `oval`, `arrow`.
+    pub kind: String,
+    /// §20.1.10.35 ST_LineEndWidth: `sm`, `med`, `lg` (empty = `med`).
+    pub w: String,
+    /// §20.1.10.34 ST_LineEndLength: `sm`, `med`, `lg` (empty = `med`).
+    pub len: String,
+}
+
+/// Line settings beyond colour, width and dash (§20.1.2.2.24 ln, round 27).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct LineFormat {
+    /// Begin arrow (`headEnd`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub head: Option<LineArrow>,
+    /// End arrow (`tailEnd`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tail: Option<LineArrow>,
+    /// §20.1.10.31 ST_LineCap `cap`: `rnd`, `sq` or `flat` (empty = `flat`).
+    pub cap: String,
+    /// §20.1.8.52 round / §20.1.8.9 bevel / §20.1.8.43 miter: `round`, `bevel`, `miter`
+    /// (empty = not written).
+    pub join: String,
+    /// §20.1.10.15 ST_CompoundLine `cmpd`: `sng`, `dbl`, `thickThin`, `thinThick`, `tri`
+    /// (empty = `sng`).
+    pub compound: String,
+    /// Gradient line (§20.1.8.33 gradFill in `ln`); the solid colour of the line is its first
+    /// stop.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gradient: Option<ShapeGradient>,
+}
+
+impl LineFormat {
+    /// Nothing differs from a plain line.
+    pub fn is_plain(&self) -> bool {
+        self.head
+            .as_ref()
+            .is_none_or(|a| a.kind.is_empty() || a.kind == "none")
+            && self
+                .tail
+                .as_ref()
+                .is_none_or(|a| a.kind.is_empty() || a.kind == "none")
+            && (self.cap.is_empty() || self.cap == "flat")
+            && self.join.is_empty()
+            && (self.compound.is_empty() || self.compound == "sng")
+            && self.gradient.is_none()
+    }
 }
 
 impl ShapeStyle {
@@ -104,6 +161,7 @@ impl ShapeStyle {
             && !self.auto_fit
             && !self.no_wrap
             && self.warp.is_none()
+            && self.line_format.as_ref().is_none_or(LineFormat::is_plain)
     }
 }
 

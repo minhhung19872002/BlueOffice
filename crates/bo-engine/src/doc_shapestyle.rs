@@ -67,6 +67,11 @@ pub enum ShapeStyleCommand {
     /// Round 22 (Text Effects › Transform): preset text warp (§20.1.9.19 prstTxWarp);
     /// `none` removes it.
     Warp(String),
+    /// Round 27 (Format Shape › Line): arrows, cap, join, compound type, gradient line —
+    /// `{"cmd":"shapeLineFormat","head":{"kind","w","len"}|null,"tail":…,"cap":"rnd"|"sq"|
+    /// "flat","join":"round"|"bevel"|"miter","compound":"sng"|"dbl"|"thickThin"|"thinThick"|
+    /// "tri","gradient":{…as shapeGradient…}|"none"}`; what is left out stays.
+    LineFormat(Value),
 }
 
 impl ShapeStyleCommand {
@@ -120,6 +125,7 @@ impl ShapeStyleCommand {
                 v.get("wrap").and_then(Value::as_bool),
             ),
             "shapeTextWarp" => ShapeStyleCommand::Warp(s("preset")?),
+            "shapeLineFormat" => ShapeStyleCommand::LineFormat(v.clone()),
             "shapeRotateWithShape" => ShapeStyleCommand::RotateWithShape(v.get("on")?.as_bool()?),
             "wordArtStyle" => {
                 ShapeStyleCommand::WordArt(usize::try_from(v.get("index")?.as_u64()?).ok()?)
@@ -514,6 +520,78 @@ fn text_patch(
     Ok((p, color))
 }
 
+/// Round 27: apply a `shapeLineFormat` command to the line of `sh` (style `st`).
+fn line_format(
+    v: &Value,
+    sh: &mut bo_model::Shape,
+    st: &mut bo_model::shape_style::ShapeStyle,
+) -> std::result::Result<(), String> {
+    use bo_model::shape_style::LineArrow;
+    let mut f = st.line_format.clone().unwrap_or_default();
+    let size = |a: &Value, k: &str| -> std::result::Result<String, String> {
+        match a.get(k).and_then(Value::as_str).unwrap_or("med") {
+            s @ ("sm" | "med" | "lg") => Ok(s.to_owned()),
+            _ => Err("badArrow".into()),
+        }
+    };
+    for (k, slot) in [("head", &mut f.head), ("tail", &mut f.tail)] {
+        let Some(a) = v.get(k) else { continue };
+        *slot = match a.get("kind").and_then(Value::as_str) {
+            None | Some("none") => None,
+            Some(kind @ ("triangle" | "stealth" | "diamond" | "oval" | "arrow")) => {
+                Some(LineArrow {
+                    kind: kind.to_owned(),
+                    w: size(a, "w")?,
+                    len: size(a, "len")?,
+                })
+            }
+            Some(_) => return Err("badArrow".into()),
+        };
+    }
+    let pick = |k: &str, ok: &[&str]| -> std::result::Result<Option<String>, String> {
+        match v.get(k).and_then(Value::as_str) {
+            None => Ok(None),
+            Some(x) if ok.contains(&x) => Ok(Some(x.to_owned())),
+            Some(_) => Err(format!("bad{k}")),
+        }
+    };
+    if let Some(c) = pick("cap", &["rnd", "sq", "flat"])? {
+        f.cap = if c == "flat" { String::new() } else { c };
+    }
+    if let Some(j) = pick("join", &["round", "bevel", "miter"])? {
+        f.join = j;
+    }
+    if let Some(c) = pick("compound", &["sng", "dbl", "thickThin", "thinThick", "tri"])? {
+        f.compound = if c == "sng" { String::new() } else { c };
+    }
+    let base = sh.line.as_ref().map_or(0x44_72C4, |l| rgb_u32(l.color));
+    match v.get("gradient") {
+        Some(Value::String(n)) if n == "none" => f.gradient = None,
+        Some(g @ Value::Object(_)) => f.gradient = gradient_of(g, base)?,
+        Some(_) => return Err("badGradient".into()),
+        None => {}
+    }
+    let line = sh.line.get_or_insert(bo_model::ShapeLine {
+        width: bo_model::Emu(9525),
+        color: Color {
+            r: 0x44,
+            g: 0x72,
+            b: 0xC4,
+        },
+        dash: None,
+    });
+    if let Some(first) = f.gradient.as_ref().and_then(|g| g.stops.first()) {
+        // The solid fallback of a gradient line: its first stop.
+        line.color = Color {
+            r: ((first.color >> 16) & 255) as u8,
+            g: ((first.color >> 8) & 255) as u8,
+            b: (first.color & 255) as u8,
+        };
+    }
+    st.line_format = (!f.is_plain()).then_some(f);
+    Ok(())
+}
+
 /// Apply `cmd` to shape `img`; new media parts go into `parts`.
 #[allow(clippy::cast_possible_truncation)]
 fn apply(
@@ -605,6 +683,7 @@ fn apply(
         ShapeStyleCommand::RotateWithShape(on) => {
             st.rot_with_shape = (!*on).then_some(false);
         }
+        ShapeStyleCommand::LineFormat(v) => line_format(v, sh, &mut st)?,
         ShapeStyleCommand::Insets(ins) => {
             for (slot, pt) in sh.insets.iter_mut().zip(ins) {
                 #[allow(clippy::cast_possible_truncation)]
@@ -725,6 +804,46 @@ mod tests {
     fn run(e: &mut Engine, v: &Value) -> Value {
         let out = e.command_json(&v.to_string()).expect("command");
         serde_json::from_str(&out).unwrap_or(Value::Null)
+    }
+
+    /// Round 27: arrows, cap, join, compound type and a gradient line survive the file and
+    /// the drawing has the arrow and the bands.
+    #[test]
+    fn line_format_survives_docx() {
+        let mut e = engine_with_shape();
+        let r = run(
+            &mut e,
+            &json!({"cmd": "shapeLineFormat",
+                "head": {"kind": "oval", "w": "sm", "len": "lg"},
+                "tail": {"kind": "stealth"},
+                "cap": "rnd", "join": "bevel", "compound": "thickThin",
+                "gradient": {"kind": "linear", "angle": 0, "stops": [
+                    {"pos": 0, "color": "FF0000"}, {"pos": 100, "color": "0000FF"}]}}),
+        );
+        assert!(r.get("error").is_none_or(Value::is_null), "{r}");
+        let (st, _) = saved_style(&mut e);
+        let f = st.and_then(|s| s.line_format).expect("line format");
+        assert_eq!(
+            (f.cap.as_str(), f.join.as_str(), f.compound.as_str()),
+            ("rnd", "bevel", "thickThin")
+        );
+        let head = f.head.expect("head");
+        assert_eq!(
+            (head.kind.as_str(), head.w.as_str(), head.len.as_str()),
+            ("oval", "sm", "lg")
+        );
+        assert_eq!(f.tail.map(|t| t.kind), Some("stealth".into()));
+        let g = f.gradient.expect("gradient");
+        assert_eq!(g.stops.len(), 2);
+        assert_eq!(g.stops[1].color, 0x00_00FF);
+        // Back to a plain line.
+        run(
+            &mut e,
+            &json!({"cmd": "shapeLineFormat", "head": null, "tail": null, "cap": "flat",
+                "join": "miter", "compound": "sng", "gradient": "none"}),
+        );
+        let st = shape(&e).and_then(|i| i.shape).and_then(|s| s.style);
+        assert!(st.is_none_or(|s| s.line_format.is_none_or(|f| f.join == "miter")));
     }
 
     /// Round 22: Rotate with shape off keeps the fill upright; it survives the file.

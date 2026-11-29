@@ -144,6 +144,10 @@ pub(crate) fn shape_from_wsp(wsp: &XmlElement, theme: Option<&Theme>) -> Shape {
         &ctx,
     )
     .map(Box::new);
+    // Round 27: arrows, cap, join, compound type, gradient line.
+    if let Some(lf) = sp.line.as_ref().and_then(|l| crate::linefmt::read(l, &ctx)) {
+        s.style.get_or_insert_with(Default::default).line_format = Some(lf);
+    }
     if s.style.as_ref().is_some_and(|st| st.picture.is_some()) && s.fill.is_none() {
         s.fill = Some(Color::WHITE);
     }
@@ -526,15 +530,22 @@ pub(crate) fn shape_graphic(
     };
     let line = match &s.line {
         // §20.1.2.2.24 ln, §20.1.8.48 prstDash
-        Some(l) => format!(
-            "<a:ln w=\"{}\"><a:solidFill>{}</a:solidFill>{}</a:ln>",
-            l.width.0,
-            crate::shapestyle::line_color_xml(style, l.color),
-            l.dash.as_ref().map_or(String::new(), |d| format!(
-                "<a:prstDash val=\"{}\"/>",
-                xml_escape(d)
-            ))
-        ),
+        Some(l) => {
+            // Round 27: cap / cmpd, gradient line, join, headEnd / tailEnd.
+            let (attrs, grad, tail) = crate::linefmt::xml(style);
+            format!(
+                "<a:ln w=\"{}\"{attrs}>{}{}{tail}</a:ln>",
+                l.width.0,
+                grad.unwrap_or_else(|| format!(
+                    "<a:solidFill>{}</a:solidFill>",
+                    crate::shapestyle::line_color_xml(style, l.color)
+                )),
+                l.dash.as_ref().map_or(String::new(), |d| format!(
+                    "<a:prstDash val=\"{}\"/>",
+                    xml_escape(d)
+                ))
+            )
+        }
         None => "<a:ln><a:noFill/></a:ln>".to_owned(),
     };
     x.push_str(&format!(

@@ -11,6 +11,7 @@ pub mod diagram;
 mod forms;
 mod group;
 mod keymap;
+mod linefmt;
 mod mentions;
 mod ole;
 mod page_fill;

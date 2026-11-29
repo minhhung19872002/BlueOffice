@@ -25,6 +25,9 @@ use bo_render::{PathSeg, Rgba};
 use serde_json::{json, Value};
 use std::collections::HashSet;
 
+#[path = "doc_fmtpane27.rs"]
+mod r27;
+
 /// Pages (the icons under the tabs).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Page {
@@ -104,6 +107,9 @@ pub(crate) struct Vals {
     pub(crate) text_dir: usize,
     pub(crate) auto_fit: bool,
     pub(crate) wrap: bool,
+    /// Round 27: arrows, cap, join, compound type of the line; the gradient line.
+    pub(crate) line_fmt: bo_model::shape_style::LineFormat,
+    pub(crate) lgrad: r27::LineGrad,
 }
 
 impl Default for Vals {
@@ -143,6 +149,8 @@ impl Default for Vals {
             text_dir: 0,
             auto_fit: false,
             wrap: true,
+            line_fmt: bo_model::shape_style::LineFormat::default(),
+            lgrad: r27::LineGrad::default(),
         }
     }
 }
@@ -208,6 +216,7 @@ impl Vals {
                 }
                 None => v.line = 0,
             }
+            r27::read(sh, &mut v);
             v.anchor = match sh.anchor {
                 bo_model::TextAnchor::Top => 0,
                 bo_model::TextAnchor::Center => 1,
@@ -348,6 +357,8 @@ enum RowKind {
     /// Pattern fill: the 48 preset patterns.
     Patterns,
     Button(&'static str, &'static str, &'static str),
+    /// Round 27: the stops of a gradient line.
+    LineStops,
     /// Round 22: a check box (id, label key, English).
     Check(&'static str, &'static str, &'static str),
 }
@@ -399,7 +410,7 @@ fn is_swatch(id: &str) -> bool {
             | "treflection"
             | "tglow"
             | "recolor"
-    )
+    ) || FmtPane::r27_is_swatch(id)
 }
 
 /// Round 22: Picture Color › Recolor presets (label key, English).
@@ -638,6 +649,12 @@ impl FmtPane {
                     false,
                 ),
             ],
+            // Round 27: the gradient line's presets are the fill's, on the line colour.
+            "ln27Preset" => self
+                .menu_labels("gradPreset", t)
+                .into_iter()
+                .map(|(c, l, on)| (c.replace("fp21.gv:", "fp21.r27gv:"), l, on))
+                .collect(),
             _ => self
                 .menu(id)
                 .into_iter()
@@ -805,16 +822,38 @@ impl FmtPane {
                 if open("line") {
                     push(Radio("line", 0, "doc21.fpNoLine", "No line"), 24.0);
                     push(Radio("line", 1, "doc21.fpSolidLine", "Solid line"), 24.0);
-                    if v.line == 1 {
-                        push(Color("lineColor", "doc21.fpColor", "Color"), 31.0);
-                        if self.target == Target::Shape {
+                    let shape = self.target == Target::Shape;
+                    if shape {
+                        // Round 27: Gradient line.
+                        push(
+                            Radio("line", 2, "doc27.fpGradientLine", "Gradient line"),
+                            24.0,
+                        );
+                    }
+                    if v.line == 2 && shape {
+                        Self::r27_gradient_rows(&mut push);
+                    }
+                    if v.line >= 1 {
+                        if v.line == 1 {
+                            push(Color("lineColor", "doc21.fpColor", "Color"), 31.0);
+                        }
+                        if shape && v.line == 1 {
                             push(
                                 Spin("lineTransp", "doc21.fpTransparency", "Transparency"),
                                 29.0,
                             );
                         }
                         push(Spin("lineWidth", "doc21.fpWidth", "Width"), 29.0);
+                        if shape {
+                            push(
+                                Choice("ln27Compound", "doc27.fpCompound", "Compound type"),
+                                31.0,
+                            );
+                        }
                         push(Choice("dash", "doc21.fpDash", "Dash type"), 31.0);
+                        if shape {
+                            Self::r27_line_rows(&mut push);
+                        }
                     }
                 }
             }
@@ -890,6 +929,9 @@ impl FmtPane {
                 push(sec("color", "doc21.fpPictureColor", "Picture Color"), 31.0);
                 if open("color") {
                     push(Spin("fxSat", "doc21.fpSaturation", "Saturation"), 29.0);
+                    // Round 27: Color Tone (a14:colorTemperature).
+                    push(Choice("fx27Tone", "doc27.fpColorTone", "Color Tone"), 31.0);
+                    push(Spin("fx27Temp", "doc27.fpTemperature", "Temperature"), 29.0);
                     // Round 22: Recolor presets (grayscale, sepia, black and white, tints).
                     push(Choice("recolor", "doc22.fpRecolor", "Recolor"), 31.0);
                 }
@@ -1021,7 +1063,7 @@ impl FmtPane {
             "cropR" => (v.crop[2], 1.0, 0.0, 99.0, "%"),
             "cropB" => (v.crop[3], 1.0, 0.0, 99.0, "%"),
             "tlineW" => (v.text_line_w, 0.25, 0.0, 1584.0, " pt"),
-            _ => (0.0, 1.0, 0.0, 100.0, ""),
+            _ => self.r27_spin(id),
         }
     }
 
@@ -1152,7 +1194,7 @@ impl FmtPane {
                 v.text_line_w = x;
                 vec![json!({ "cmd": "shapeTextOutline", "weight": x })]
             }
-            _ => Vec::new(),
+            _ => self.r27_set_spin(id, x),
         }
     }
 
@@ -1285,7 +1327,7 @@ impl FmtPane {
                 v.text_line = Some(rgb);
                 vec![json!({ "cmd": "shapeTextOutline", "color": hex })]
             }
-            _ => Vec::new(),
+            _ => self.r27_set_color(id, rgb),
         }
     }
 
@@ -1402,7 +1444,7 @@ impl FmtPane {
                     )
                 })
                 .collect(),
-            _ => Vec::new(),
+            _ => self.r27_menu(id),
         }
     }
 
@@ -1480,7 +1522,7 @@ impl FmtPane {
             }
             return vec![json!({ "cmd": fx_cmd, "kind": kind, "preset": preset })];
         }
-        Vec::new()
+        self.r27_choose(choice)
     }
 
     // -------------------------------------------------------------- geometry
@@ -1828,6 +1870,12 @@ impl FmtPane {
                     json!({ "cmd": "shapeTextLayout", "autoFit": val == 1 }),
                 ])
             }
+            RowKind::Radio("line", val, ..) if self.target == Target::Shape => {
+                match self.r27_line_radio(val) {
+                    Some(cmds) => PaneAct::Run(cmds),
+                    None => self.radio("line", val),
+                }
+            }
             RowKind::Radio(group, val, ..) => self.radio(group, val),
             RowKind::Check(id, ..) => self.r22_check(id),
             RowKind::Color(id, ..) | RowKind::Choice(id, ..) if inr(b) => PaneAct::Menu(id, b),
@@ -1877,6 +1925,7 @@ impl FmtPane {
                 }
             }
             RowKind::Stops => self.press_stops(x, y, &row),
+            RowKind::LineStops => self.r27_press_stops(x, y, &row),
             _ => PaneAct::None,
         }
     }
@@ -2309,7 +2358,9 @@ impl FmtPane {
                     let sw = paint_swatch_button(p, b, k, hover);
                     // The sample: the gradient, or a little white page framed grey (the
                     // effect presets).
-                    if *id == "gradPreset" {
+                    if Self::r27_is_swatch(id) {
+                        self.r27_paint_sample(p, id, sw);
+                    } else if *id == "gradPreset" {
                         let n = 12;
                         for q in 0..n {
                             let c = self.color_at(f64::from(q) / f64::from(n - 1) * 100.0);
@@ -2480,6 +2531,7 @@ impl FmtPane {
                         ink,
                     );
                 }
+                RowKind::LineStops => self.r27_paint_stops(p, &row, (lx, ry), st, t),
                 RowKind::Stops => {
                     p.text(
                         &t("doc21.fpStops", "Gradient stops"),
@@ -2580,7 +2632,7 @@ impl FmtPane {
             "glowColor" => v.glow_color,
             "tfillColor" => v.text_fill.unwrap_or(0),
             "tlineColor" => v.text_line.unwrap_or(0),
-            _ => 0,
+            _ => self.r27_color_of(id),
         }
     }
 
@@ -2638,7 +2690,7 @@ impl FmtPane {
                 .camera
                 .as_deref()
                 .map_or_else(|| t("doc21.fpNone", "No effect"), words),
-            _ => String::new(),
+            _ => self.r27_choice_text(id, t),
         }
     }
 }

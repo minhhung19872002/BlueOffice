@@ -10,6 +10,7 @@
 
 pub mod diff;
 pub mod image;
+mod linefmt;
 pub mod metafile;
 mod page_fill;
 mod textfx;
@@ -612,6 +613,10 @@ fn styled_path_commands(
             cap: "butt".into(),
             join: "miter".into(),
         });
+    // Round 27: a line format draws the stroke itself, after the fill.
+    let deco = st.line.as_deref().zip(stroke.clone());
+    let stroke = if deco.is_some() { None } else { stroke };
+    let line_segs = deco.as_ref().map(|_| segs.clone());
     if let (Some((radius, spread)), Some(c)) = (st.blur, p.fill) {
         out.push(Command::BlurPath {
             segs,
@@ -721,6 +726,9 @@ fn styled_path_commands(
         } else if fill.is_some() || stroke.is_some() {
             out.push(Command::Path { segs, fill, stroke });
         }
+    }
+    if let (Some((d, s)), Some(segs)) = (deco, line_segs) {
+        linefmt::commands(&segs, &s, d, st.line_alpha, (x, y), out);
     }
     if faded {
         out.push(Command::PopOpacity);

@@ -28,7 +28,12 @@ const OWNED: [&str; 6] = [
     "alphaModFix",
 ];
 /// `a14:imgEffect` children that [`write_fx`] owns.
-const OWNED_A14: [&str; 3] = ["sharpenSoften", "saturation", "brightnessContrast"];
+const OWNED_A14: [&str; 4] = [
+    "sharpenSoften",
+    "saturation",
+    "brightnessContrast",
+    "colorTemperature",
+];
 
 /// `0xRRGGBB` of a colour without a theme (scheme colours resolve to black).
 pub fn plain_rgb(c: &Color) -> Option<u32> {
@@ -121,6 +126,8 @@ pub fn read_fx_with(children: &[XmlElement], rgb: &dyn Fn(&Color) -> Option<u32>
         match e.local() {
             "sharpenSoften" => fx.sharpen = attr_int(e, "amount").unwrap_or(0),
             "saturation" => fx.saturation = attr_int(e, "sat"),
+            // Round 27: [MS-ODRAWXML] CT_PictureEffectColorTemperature.
+            "colorTemperature" => fx.temperature = attr_int(e, "colorTemp"),
             // Brightness/contrast stored as a picture effect (when no a:lum).
             "brightnessContrast" if fx.bright == 0 && fx.contrast == 0 => {
                 fx.bright = attr_int(e, "bright").unwrap_or(0);
@@ -204,6 +211,13 @@ fn a14_effects(fx: &PictureFx) -> Vec<XmlElement> {
         out.push(
             El::new("a14:imgEffect")
                 .child(El::new("a14:saturation").a("sat", s).done())
+                .done(),
+        );
+    }
+    if let Some(t) = fx.temperature.filter(|t| *t != 6500) {
+        out.push(
+            El::new("a14:imgEffect")
+                .child(El::new("a14:colorTemperature").a("colorTemp", t).done())
                 .done(),
         );
     }

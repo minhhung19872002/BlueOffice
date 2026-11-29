@@ -786,6 +786,10 @@ pub(crate) fn shape_drawing(
             _ => st,
         };
         paths = crate::shapestyle::styled(ctx.doc, st, paths, w as f32, h as f32);
+        // Round 27: arrows, cap, join, compound type, gradient line.
+        if let Some(f) = &st.line_format {
+            crate::linefmt::apply(f, &mut paths, w as f32, h as f32);
+        }
     }
     let mut out = Drawing::default();
     // A transparent text box still needs a page item: it supplies its selectable frame

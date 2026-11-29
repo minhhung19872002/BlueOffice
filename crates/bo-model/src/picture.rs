@@ -58,6 +58,11 @@ pub struct PictureFx {
     /// §20.1.8.4 alphaModFix@amt: opacity, 0 … 100 000.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub alpha: Option<i32>,
+    /// Round 27: [MS-ODRAWXML] `a14:colorTemperature@colorTemp`
+    /// (CT_PictureEffectColorTemperature, Picture Color › Color Tone): 1 500 … 11 500 K,
+    /// 6 500 keeps the colours, lower is cooler (bluer), higher warmer (redder).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub temperature: Option<i32>,
 }
 
 impl PictureFx {
@@ -72,6 +77,7 @@ impl PictureFx {
             && self.duotone.is_none()
             && self.color_change.is_none()
             && self.alpha.is_none_or(|a| a >= 100_000)
+            && self.temperature.is_none_or(|t| t == 6500)
     }
 
     /// The colour transforms (corrections and recolour) without the opacity.
@@ -101,6 +107,7 @@ impl PictureFx {
                 alpha: c.alpha.clamp(0, 100_000),
             }),
             alpha: self.alpha.map(|a| a.clamp(0, 100_000)),
+            temperature: self.temperature.map(|t| t.clamp(1500, 11_500)),
         }
     }
 
@@ -133,6 +140,9 @@ impl PictureFx {
         }
         if let Some(a) = self.alpha.filter(|a| *a < 100_000) {
             p.push(format!("a={a}"));
+        }
+        if let Some(t) = self.temperature.filter(|t| *t != 6500) {
+            p.push(format!("t={t}"));
         }
         p.join(";")
     }
@@ -173,6 +183,7 @@ impl PictureFx {
                     }
                 }
                 "a" => fx.alpha = n,
+                "t" => fx.temperature = n,
                 _ => {}
             }
         }

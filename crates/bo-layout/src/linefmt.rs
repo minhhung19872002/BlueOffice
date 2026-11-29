@@ -1,0 +1,174 @@
+//! Round 27 (BlueDoc Format Shape › Line): the line format of a shape's outline
+//! (`bo_model::shape_style::LineFormat` — ECMA-376 Part 1, §20.1.2.2.24 ln `cap` / `cmpd`,
+//! §20.1.8.52 round / §20.1.8.9 bevel / §20.1.8.43 miter, §20.1.8.38 headEnd /
+//! §20.1.8.57 tailEnd, §20.1.8.33 gradFill of the line) resolved to points for the
+//! renderers ([`LineDeco`] on the stroked paths' [`PathStyle`]).
+
+use crate::types::{PathPaint, PathStyle, ShapePath};
+use bo_model::shape_style::{LineArrow, LineFormat};
+use serde::Serialize;
+
+/// An arrow resolved for drawing.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ArrowDeco {
+    /// §20.1.10.33 ST_LineEndType (`triangle`, `stealth`, `diamond`, `oval`, `arrow`).
+    pub kind: String,
+    /// Width across the line (points).
+    pub width: f32,
+    /// Length along the line (points).
+    pub length: f32,
+}
+
+/// How a stroked [`ShapePath`] is drawn beyond its width, colour and dash.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct LineDeco {
+    /// Stroke cap: `butt`, `round` or `square`.
+    pub cap: String,
+    /// Stroke join: `miter`, `round` or `bevel`.
+    pub join: String,
+    /// §20.1.10.15 ST_CompoundLine (`sng`, `dbl`, `thickThin`, `thinThick`, `tri`).
+    pub compound: String,
+    /// Arrow at the start of the path.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub head: Option<ArrowDeco>,
+    /// Arrow at the end of the path.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tail: Option<ArrowDeco>,
+    /// Gradient paint of the line (shape-box coordinates).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub paint: Option<PathPaint>,
+}
+
+/// Factor of the line width for an ST_LineEndWidth / ST_LineEndLength value.
+fn size_factor(v: &str) -> f32 {
+    match v {
+        "sm" => 2.0,
+        "lg" => 5.0,
+        _ => 3.0,
+    }
+}
+
+/// The arrow `a` on a line `w` points wide: 2 / 3 / 5 times the line width for `sm` / `med` /
+/// `lg`, taken from at least a 2 pt line (measured on the reference: a medium arrow is 9 × 9 pt
+/// on a 3 pt line, 6 × 5.4 pt on a 0.75 pt line; docs/ui/REPORT.md "Vòng 27").
+fn arrow(a: Option<&LineArrow>, w: f32) -> Option<ArrowDeco> {
+    let a = a?;
+    if !matches!(
+        a.kind.as_str(),
+        "triangle" | "stealth" | "diamond" | "oval" | "arrow"
+    ) {
+        return None;
+    }
+    let base = w.max(ARROW_MIN_LINE);
+    Some(ArrowDeco {
+        kind: a.kind.clone(),
+        width: base * size_factor(&a.w),
+        length: base * size_factor(&a.len),
+    })
+}
+
+/// The smallest line width (points) the arrow sizes are taken from.
+pub const ARROW_MIN_LINE: f32 = 2.0;
+
+/// The drawing of `f` for a line `width` points wide on a `w` × `h` shape box.
+pub fn deco(f: &LineFormat, width: f32, w: f32, h: f32) -> LineDeco {
+    LineDeco {
+        cap: match f.cap.as_str() {
+            "rnd" => "round",
+            "sq" => "square",
+            _ => "butt",
+        }
+        .to_owned(),
+        join: match f.join.as_str() {
+            "round" => "round",
+            "bevel" => "bevel",
+            _ => "miter",
+        }
+        .to_owned(),
+        compound: if f.compound.is_empty() {
+            "sng".to_owned()
+        } else {
+            f.compound.clone()
+        },
+        head: arrow(f.head.as_ref(), width),
+        tail: arrow(f.tail.as_ref(), width),
+        paint: f
+            .gradient
+            .as_ref()
+            .map(|g| crate::shapestyle::gradient_paint(g, w, h)),
+    }
+}
+
+/// Put the line format `f` on the stroked paths of a shape (not on the effect copies:
+/// shadows, glows and reflections are blurred or clipped).
+pub(crate) fn apply(f: &LineFormat, paths: &mut [ShapePath], w: f32, h: f32) {
+    if f.is_plain() {
+        return;
+    }
+    for p in paths.iter_mut() {
+        let Some((width, _, _)) = &p.stroke else {
+            continue;
+        };
+        let copy = p
+            .style
+            .as_deref()
+            .is_some_and(|s| s.clip.is_some() || s.blur.is_some());
+        if copy {
+            continue;
+        }
+        let d = deco(f, *width, w, h);
+        p.style
+            .get_or_insert_with(|| Box::new(PathStyle::default()))
+            .line = Some(Box::new(d));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::types::PathCmd;
+    use bo_model::Color;
+
+    #[test]
+    fn line_format_goes_on_the_stroked_paths() {
+        let f = LineFormat {
+            tail: Some(LineArrow {
+                kind: "triangle".into(),
+                w: "lg".into(),
+                len: "sm".into(),
+            }),
+            cap: "rnd".into(),
+            join: "bevel".into(),
+            ..LineFormat::default()
+        };
+        let mut paths = vec![
+            ShapePath {
+                segs: vec![PathCmd::M(0.0, 0.0), PathCmd::L(100.0, 0.0)],
+                fill: None,
+                stroke: Some((3.0, Color::BLACK, None)),
+                style: None,
+            },
+            ShapePath {
+                segs: vec![PathCmd::M(0.0, 0.0), PathCmd::L(100.0, 0.0)],
+                fill: Some(Color::BLACK),
+                stroke: None,
+                style: None,
+            },
+        ];
+        apply(&f, &mut paths, 100.0, 10.0);
+        let d = paths[0]
+            .style
+            .as_ref()
+            .and_then(|s| s.line.as_deref())
+            .cloned();
+        let d = d.unwrap_or_else(|| deco(&LineFormat::default(), 0.0, 0.0, 0.0));
+        assert_eq!((d.cap.as_str(), d.join.as_str()), ("round", "bevel"));
+        let t = d.tail.unwrap_or(ArrowDeco {
+            kind: String::new(),
+            width: 0.0,
+            length: 0.0,
+        });
+        assert_eq!((t.width, t.length), (15.0, 6.0));
+        assert!(paths[1].style.is_none());
+    }
+}

@@ -1404,6 +1404,14 @@ impl DocView {
         Some((slot.index, px, py))
     }
 
+    /// Fade the header's text watermarks while the body is edited (layout round 11, as the
+    /// reference draws them on screen).
+    pub fn set_header_fade(&mut self, on: bool) {
+        if self.engine.set_view_header_fade(on) {
+            self.repaint_all = true;
+        }
+    }
+
     /// Forget cached page images after the host's text rendering parameters change.
     pub fn invalidate_page_images(&mut self) {
         self.repaint_all = true;

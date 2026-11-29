@@ -1167,3 +1167,13 @@ phải): `scratchpad/show/doclayout-11-01…10-*.png`.
 Kiểm tra vòng 11: `cargo test -p bo-layout -p bo-drawingml -p bo-docx`, bo-engine `markup11` (mới), `cells10`, `markup`;
 test mới: `turned_trimmed_watermark_centres_its_ink`, `picture_border_is_drawn_outside_the_picture`,
 `artistic_effect_with_a_rendered_copy_draws_the_copy`, `natural_follow_keeps_the_text_size`; clippy các crate đã sửa.
+
+Sau phản hồi của main (vòng 11): (a) màu hình mờ: trên màn hình đối chiếu vẽ DRAFT 50 % bạc thành #EEEEEE (238),
+BlueDoc native #E0E0E0 (224); PDF hai bên giống nhau (bạc, alpha 0,502) — đối chiếu phủ màn trắng của header lên cả
+hình mờ khi đang sửa thân văn bản. BlueDoc nay giảm alpha hình mờ của header trong display list màn hình theo đúng
+màn trắng 120 / 255 của `paint_story_frame` (`Engine::set_view_header_fade`, `DocView::set_header_fade`, tắt khi sửa
+header / footer, Read Mode, Web Layout): native đo 239 (ảnh 11); in / PDF không đổi. (b) Transform "Warped text 0 / 3":
+đo hộp mực theo từng khung (8 mẫu bao): rộng 185,1 pt ở đối chiếu, 185,2 pt ở BlueDoc, cả hộp lệch đều +0,8 pt cả
+ngang lẫn dọc — là lệch 1 px khi tìm góc trang trong ảnh, không phải lề trong; thử lấy bề rộng theo advance thì hẹp đi
+1,6 pt nên bỏ, không sửa. (c) Lệch ngang 3,4…6,1 pt của các chữ dài (URGENT, CONFIDENTIAL, DO NOT COPY, TOP SECRET)
+ghi lại, chưa tìm được quy tắc.

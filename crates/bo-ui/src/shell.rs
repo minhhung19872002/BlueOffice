@@ -490,7 +490,9 @@ const TOOLTIP_TICKS: u32 = 5;
 
 impl DocWindow {
     /// Wrap the document `name` shown by `view` with BlueDoc's interface in `locale`.
-    pub fn new(view: DocView, locale: &str, name: &str) -> Self {
+    pub fn new(mut view: DocView, locale: &str, name: &str) -> Self {
+        // Print layout, body edited: header watermarks faded (layout round 11).
+        view.set_header_fade(true);
         let mut strings = Strings::load(locale);
         doc_tools::install_strings(&mut strings);
         crate::doc_table::install_strings(&mut strings);
@@ -1307,6 +1309,11 @@ impl DocWindow {
 
     /// Show the contextual tabs the selection needs (table, header/footer, picture).
     fn sync_context(&mut self) {
+        // Layout round 11: header watermarks faded while the body is edited (as the veil
+        // of paint_story_frame fades the header and footer).
+        let fade =
+            self.story_options().is_none() && self.view_mode == "print" && self.read_mode.is_none();
+        self.view.set_header_fade(fade);
         let mut c = Context::of(self.view.format(), self.view.story().map(|s| s.kind));
         c.outline = self.r3.outline.is_some();
         c.immersive = self.r17_immersive_on();

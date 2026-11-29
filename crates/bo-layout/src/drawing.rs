@@ -1080,9 +1080,26 @@ fn art_drawing(
     let (Some(t), Some(fill)) = (&art.text, shape.fill) else {
         return out;
     };
-    let segs = text_path_outline(ctx, t, f64::from(w), f64::from(h), tf);
+    let mut segs = text_path_outline(ctx, t, f64::from(w), f64::from(h), tf);
     if segs.is_empty() {
         return out;
+    }
+    // Layout round 11 (docs/ui/REPORT.md "Dàn trang vòng 11", 11 watermarks written by the
+    // reference word processor, read in its PDF export): a turned, trimmed text path
+    // centred on its anchor has the bounding box of its turned ink centred there — the
+    // vertical centre of that box sat at the margins' centre within 0.3 pt in every sample,
+    // the horizontal one within 6 pt — not the turned box's centre (up to 12.6 pt off).
+    let turned = img.rotation.rem_euclid(90 * 60_000) != 0;
+    if t.trim && turned {
+        let anchor = img.anchor.as_ref();
+        let centred = |a: Option<&String>| a.is_some_and(|a| a == "center");
+        let (cx, cy) = (
+            centred(anchor.and_then(|a| a.h_align.as_ref())),
+            centred(anchor.and_then(|a| a.v_align.as_ref())),
+        );
+        if cx || cy {
+            centre_ink(&mut segs, (w / 2.0, h / 2.0), (cx, cy));
+        }
     }
     out.items.push(PageItem::Shape {
         x: 0.0,
@@ -1105,6 +1122,58 @@ fn art_drawing(
         z: 0,
     });
     out
+}
+
+/// Move the outline `segs` so the bounding box of its on-curve points is centred on
+/// `centre` along the axes asked for.
+fn centre_ink(segs: &mut [PathCmd], centre: (f32, f32), axes: (bool, bool)) {
+    let mut b = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+    for s in segs.iter() {
+        let p = match *s {
+            PathCmd::M(x, y)
+            | PathCmd::L(x, y)
+            | PathCmd::Q(_, _, x, y)
+            | PathCmd::C(_, _, _, _, x, y) => (x, y),
+            PathCmd::Z => continue,
+        };
+        b = [b[0].min(p.0), b[1].min(p.1), b[2].max(p.0), b[3].max(p.1)];
+    }
+    if b[2] < b[0] {
+        return;
+    }
+    let dx = if axes.0 {
+        centre.0 - b[0].midpoint(b[2])
+    } else {
+        0.0
+    };
+    let dy = if axes.1 {
+        centre.1 - b[1].midpoint(b[3])
+    } else {
+        0.0
+    };
+    for s in segs.iter_mut() {
+        match s {
+            PathCmd::M(x, y) | PathCmd::L(x, y) => {
+                *x += dx;
+                *y += dy;
+            }
+            PathCmd::Q(a, b, x, y) => {
+                *a += dx;
+                *b += dy;
+                *x += dx;
+                *y += dy;
+            }
+            PathCmd::C(a, b, c, d, x, y) => {
+                *a += dx;
+                *b += dy;
+                *c += dx;
+                *d += dy;
+                *x += dx;
+                *y += dy;
+            }
+            PathCmd::Z => {}
+        }
+    }
 }
 
 /// Opacity of a washed-out picture (VML imagedata gain / blacklevel).

@@ -228,6 +228,26 @@ impl TextWarp {
         Some(TextWarp { mode, size: (w, h) })
     }
 
+    /// [`TextWarp::new`] for text drawn with [`TextWarp::warp_segs_natural`]: `textButton`,
+    /// the Follow Path preset with three paths, puts a single line of text on its first
+    /// (upper) arc as the reference word processor does, instead of spreading it over the
+    /// three paths as an envelope.
+    pub fn new_natural(name: &str, av: &[Guide], w: f64, h: f64) -> Option<TextWarp> {
+        if name != "textButton" {
+            return TextWarp::new(name, av, w, h);
+        }
+        let def = warp_preset(name)?;
+        let ev = eval_custom(&def, av, w, h).ok()?;
+        let path = Polyline::new(flatten_first(&ev.paths.first()?.segs, 24))?;
+        let (p, t) = path.at(0.5);
+        let n = (t.1, -t.0);
+        let towards = n.0 * (w / 2.0 - p.0) + n.1 * (h / 2.0 - p.1) > 0.0;
+        Some(TextWarp {
+            mode: Mode::Follow { path, towards },
+            size: (w, h),
+        })
+    }
+
     /// Where the point at fraction (`u`, `v`) of the text block (0 = left / top,
     /// 1 = right / bottom) lands; `text_h` is the block height (used when following
     /// a single path, where the glyphs keep their height).
@@ -282,10 +302,44 @@ impl TextWarp {
     /// Map an outline drawn inside `src` (`[x0, y0, x1, y1]`, the text block) through
     /// the warp. Curves are flattened and long lines split so they bend with it.
     pub fn warp_segs(&self, segs: &[Seg], src: [f64; 4]) -> Vec<Seg> {
+        self.warp_segs_with(segs, src, false)
+    }
+
+    /// [`TextWarp::warp_segs`] as the reference word processor draws Follow Path warps
+    /// (BlueDoc layout round 11, measured black-box): the glyphs keep their size and
+    /// advance along the path instead of being stretched over it, the text standing where
+    /// its alignment puts it (left-aligned text from the path's start, centred text in
+    /// its middle, `src` being where the text sits in the `w × h` box). Envelope warps
+    /// are unchanged.
+    pub fn warp_segs_natural(&self, segs: &[Seg], src: [f64; 4]) -> Vec<Seg> {
+        self.warp_segs_with(segs, src, true)
+    }
+
+    fn warp_segs_with(&self, segs: &[Seg], src: [f64; 4], natural: bool) -> Vec<Seg> {
         let (bw, bh) = ((src[2] - src[0]).max(1e-9), (src[3] - src[1]).max(1e-9));
         let max_len = (bw.hypot(bh) / 96.0).max(0.25);
         let th = self.follow_height(bw, bh);
-        let map = |(x, y): (f64, f64)| self.map((x - src[0]) / bw, (y - src[1]) / bh, th);
+        // Natural follow: arc-length position of the text's left edge.
+        let natural = match &self.mode {
+            Mode::Follow { path, .. } if natural => {
+                let len = path.len().max(1e-9);
+                let free = (self.size.0 - bw).max(1e-9);
+                let start = (len - bw).max(0.0) * (src[0] / free).clamp(0.0, 1.0);
+                Some((len, start))
+            }
+            _ => None,
+        };
+        let map = |(x, y): (f64, f64)| match natural {
+            Some((len, start)) => {
+                let u = if bw > len {
+                    (x - src[0]) / bw
+                } else {
+                    (start + x - src[0]) / len
+                };
+                self.map(u, (y - src[1]) / bh, bh)
+            }
+            None => self.map((x - src[0]) / bw, (y - src[1]) / bh, th),
+        };
         let mut out = Vec::with_capacity(segs.len() * 4);
         let mut pen = (0.0, 0.0);
         let mut start = (0.0, 0.0);
@@ -384,6 +438,28 @@ mod tests {
             w.map(0.5, 0.5, 20.0)
         );
         assert!(close(w.map(0.5, 1.0, 20.0), (100.0, 20.0), 0.05));
+    }
+
+    /// Follow Path as the reference draws it: a 20 pt wide line of text at the box's left
+    /// edge starts at the arch's start and covers 20 pt of it (not the whole arch); a
+    /// one-line `textButton` follows its upper arc.
+    #[test]
+    fn natural_follow_keeps_the_text_size() {
+        let w = TextWarp::new("textArchUp", &[], 200.0, 100.0).unwrap();
+        let segs = [Seg::Move(0.0, 0.0), Seg::Line(20.0, 0.0)];
+        let out = w.warp_segs_natural(&segs, [0.0, 0.0, 20.0, 10.0]);
+        let Seg::Move(x0, y0) = out[0] else {
+            panic!("{out:?}")
+        };
+        assert!(close((x0, y0), (0.0, 50.0), 1e-6));
+        let Some(&Seg::Line(x1, y1)) = out.last() else {
+            panic!("{out:?}")
+        };
+        let d = (x1 - x0).hypot(y1 - y0);
+        assert!(d > 17.0 && d <= 20.01, "{d}");
+        let b = TextWarp::new_natural("textButton", &[], 200.0, 100.0).unwrap();
+        let top = b.map(0.5, 0.0, 10.0);
+        assert!(top.1 < 10.0, "{top:?}");
     }
 
     /// textWave1, adj1 = 12500, adj2 = 0, box 200 × 100: y1 = 12.5, dy2 = y1·10/3 = 41.667,

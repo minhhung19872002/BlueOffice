@@ -967,8 +967,11 @@ impl Writer<'_> {
             return xml.to_owned();
         }
         let embed = media_changed.then(|| self.rels.id_for(REL_IMAGE, &shown, false));
+        // A copy that is the picture itself (original not drawable, layout round 11)
+        // keeps the layer as written.
         let art_layer = rendered
             .as_ref()
+            .filter(|r| **r != img.media)
             .map(|_| self.rels.id_for(REL_IMAGE, &img.media, false));
         let rid = format
             .removal
@@ -1091,8 +1094,11 @@ impl Writer<'_> {
             .and_then(|f| f.artistic.as_ref())
             .and_then(|a| a.rendered.clone())
             .filter(|r| self.doc.media.contains_key(r));
+        // A copy that is the picture itself (original not drawable, layout round 11)
+        // keeps the layer as written.
         let art_layer = rendered
             .as_ref()
+            .filter(|r| **r != img.media)
             .map(|_| self.rels.id_for(REL_IMAGE, &img.media, false));
         if let Some(r) = &rendered {
             self.picture_media.insert(r.clone());

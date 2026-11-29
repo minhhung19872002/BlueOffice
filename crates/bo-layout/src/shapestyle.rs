@@ -423,7 +423,7 @@ pub(crate) fn warp_text(
 ) -> Vec<ShapePath> {
     use bo_drawingml::geom::Seg;
     use bo_text::PathCmd as O;
-    let Some(warp) = bo_drawingml::textwarp::TextWarp::new(
+    let Some(warp) = bo_drawingml::textwarp::TextWarp::new_natural(
         name,
         &[],
         f64::from(bx[2] - bx[0]).max(1.0),
@@ -507,7 +507,7 @@ pub(crate) fn warp_text(
                 })
                 .collect();
             let segs = warp
-                .warp_segs(&local, src)
+                .warp_segs_natural(&local, src)
                 .into_iter()
                 .map(|s| match s {
                     Seg::Move(x, y) => PathCmd::M(to(x + dx), to(y + dy)),

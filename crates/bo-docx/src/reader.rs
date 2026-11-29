@@ -1662,8 +1662,15 @@ fn with_src(mut img: Image, raw: Raw) -> Image {
             // Round 19: with an artistic effect (and no background removal) the blip is the
             // rendered copy and a14:imgLayer holds the original: the picture is the original.
             if p.format.removal.is_none() {
-                if let (Some(a), Some(o)) = (p.format.artistic.as_mut(), layer_original) {
-                    a.rendered = Some(std::mem::replace(&mut img.media, o));
+                match (p.format.artistic.as_mut(), layer_original) {
+                    (Some(a), Some(o)) => a.rendered = Some(std::mem::replace(&mut img.media, o)),
+                    // Layout round 11: an original BlueOffice cannot draw (the reference
+                    // keeps it as an HD Photo `.wdp` part): the blip is still the rendered
+                    // copy, shown as it is instead of applying the effect to it again.
+                    (Some(a), None) if !img.media.is_empty() => {
+                        a.rendered = Some(img.media.clone());
+                    }
+                    _ => {}
                 }
             }
             // The original picture of a removed background, resolved while reading.

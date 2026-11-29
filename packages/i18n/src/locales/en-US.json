@@ -17371,6 +17371,7 @@
     "autoComplete": "AutoComplete style names",
     "moveWhere": "Move to where?",
     "copyWhere": "Copy to where?",
+    "languagePrefs": "Language Preferences...",
     "stopRecording": "Stop Recording",
     "resumeRecorder": "Resume Recorder",
     "recordTitle": "Record Macro",

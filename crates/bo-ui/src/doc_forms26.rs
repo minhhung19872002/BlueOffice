@@ -146,17 +146,24 @@ pub(super) fn open(kind: DocFormKind, s: &Strings, c: &FormContext) -> DocForm {
                 [18.0, 98.0, 558.0, 18.0],
                 &tr("doc26.assignTo", "Assign macro to"),
             );
-            f.button(
-                "assignButton",
-                [33.0, 125.0, 150.0, 52.0],
+            // Square tiles (66 × 52 px) with their names to the right, as the reference;
+            // the tiles show BlueOffice's own symbols.
+            f.button("assignButton", [33.0, 125.0, 66.0, 52.0], "\u{25AD}", false);
+            f.label(
+                "assignButtonL",
+                [113.0, 143.0, 150.0, 18.0],
                 &tr("doc26.button", "Button"),
-                false,
             );
             f.button(
                 "assignKeyboard",
-                [312.0, 125.0, 150.0, 52.0],
-                &tr("doc26.keyboard", "Keyboard"),
+                [312.0, 125.0, 66.0, 52.0],
+                "\u{2328}",
                 false,
+            );
+            f.label(
+                "assignKeyboardL",
+                [392.0, 143.0, 150.0, 18.0],
+                &tr("doc26.keyboard", "Keyboard"),
             );
             f.label(
                 "storeL",

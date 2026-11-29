@@ -646,6 +646,9 @@ fn window_request(hwnd: HWND, r: &Request) {
             Request::Close => {
                 let _ = PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0));
             }
+            // BLUEOFFICE_NO_FULLSCREEN=1 (measurement scripts): stay in the window, which a
+            // full-screen flip swap chain would leave blank in PrintWindow captures.
+            Request::FullScreen(_) if std::env::var_os("BLUEOFFICE_NO_FULLSCREEN").is_some() => {}
             Request::FullScreen(on) => full_screen(hwnd, *on),
             Request::DragText {
                 text,

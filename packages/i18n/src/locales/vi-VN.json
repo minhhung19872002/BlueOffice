@@ -17371,6 +17371,7 @@
     "autoComplete": "Tự hoàn thành tên kiểu",
     "moveWhere": "Di chuyển tới đâu?",
     "copyWhere": "Sao chép tới đâu?",
+    "languagePrefs": "Tùy chọn ngôn ngữ...",
     "stopRecording": "Dừng ghi",
     "resumeRecorder": "Tiếp tục ghi",
     "recordTitle": "Ghi macro",

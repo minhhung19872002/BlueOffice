@@ -1001,3 +1001,20 @@ fn auto_hide_shows_the_reference_bar_without_status_bar() {
     assert!(w.action("r24.ribbon:always"));
     assert!(w.take_requests().contains(&Request::FullScreen(false)));
 }
+
+#[test]
+fn language_preferences_and_list_alignment() {
+    let mut w = window(Ctx::Text);
+    assert!(w.action("review.language.prefs"));
+    assert!(w.r6.options.is_some());
+    let mut w = window(Ctx::Text);
+    assert!(w.action("r26.numfmt:right|decimal|%1)"));
+    let bytes = w.view.save_docx().expect("save");
+    let pkg = bo_opc::Package::read(&bytes, &bo_opc::Limits::default()).expect("package");
+    let num = String::from_utf8_lossy(&pkg.part("/word/numbering.xml").expect("numbering").data)
+        .into_owned();
+    assert!(num.contains("w:lvlJc w:val=\"right\""), "{num}");
+    let mut w = window(Ctx::Text);
+    assert!(w.action("r26.bullet:center|\u{2022}"));
+    assert!(w.view.format().bullets);
+}

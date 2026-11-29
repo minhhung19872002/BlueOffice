@@ -844,6 +844,17 @@ impl DocWindow {
     fn r26_macro_action(&mut self, id: &str) -> Option<bool> {
         Some(match id {
             "view.macros" => self.r26_macros_menu(),
+            // The round-26 dialogs by id (scripts; the keys are Alt+Shift+O and Ctrl+Shift+S).
+            "r26.markToc" => self.r26_open(crate::doc_forms::DocFormKind::MarkToc26),
+            "r26.applyStyles" => self.r26_open(crate::doc_forms::DocFormKind::ApplyStyles26),
+            _ if id.starts_with("r26.bullet:") || id.starts_with("r26.numfmt:") => {
+                self.r26_define_list(id)
+            }
+            // Review › Language › Language Preferences…: File › Options › Language.
+            "review.language.prefs" => {
+                self.menu = None;
+                self.action("options:4")
+            }
             // Insert Citation › Add New Placeholder…: the next free PlaceholderN tag.
             "references.citation.placeholder" => {
                 self.menu = None;
@@ -923,6 +934,43 @@ impl DocWindow {
                 return None;
             }
         })
+    }
+
+    /// Define New Bullet / Number Format OK: a new list with the first level's label
+    /// aligned as chosen (§17.9.7 lvlJc), the other levels as the round-23 lists.
+    fn r26_define_list(&mut self, id: &str) -> bool {
+        self.menu = None;
+        self.r22.gallery = None;
+        let (align, format, text) = if let Some(v) = id.strip_prefix("r26.bullet:") {
+            let (a, ch) = v.split_once('|').unwrap_or(("left", v));
+            (a.to_owned(), "bullet".to_owned(), ch.to_owned())
+        } else {
+            let v = id.strip_prefix("r26.numfmt:").unwrap_or("");
+            let mut p = v.splitn(3, '|');
+            let a = p.next().unwrap_or("left").to_owned();
+            let f = p.next().unwrap_or("decimal").to_owned();
+            let t = p.next().unwrap_or("%1.").to_owned();
+            (a, f, t)
+        };
+        let levels: Vec<serde_json::Value> = (0..9)
+            .map(|i| {
+                if i == 0 {
+                    json!({ "format": format, "text": text, "indent": 720, "hanging": 360,
+                        "align": align })
+                } else if format == "bullet" {
+                    let b = ["\u{25CB}", "\u{25A0}", "\u{25CF}"][(i - 1) % 3];
+                    json!({ "format": "bullet", "text": b,
+                        "indent": 720 * (i + 1), "hanging": 360 })
+                } else {
+                    let f = ["lowerLetter", "lowerRoman", "decimal"][(i - 1) % 3];
+                    json!({ "format": f, "text": format!("%{}.", i + 1),
+                        "indent": 720 * (i + 1), "hanging": 360 })
+                }
+            })
+            .collect();
+        self.r3_run(vec![
+            json!({ "cmd": "defineList", "levels": levels, "apply": true }),
+        ])
     }
 
     /// Run a recorded macro: its events again, in order (not recorded themselves): typed

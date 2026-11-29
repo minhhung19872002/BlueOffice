@@ -13,6 +13,9 @@ use bo_edit::{CharFormat, ListNumbering};
 use bo_render::Rgba;
 use serde_json::{json, Value};
 
+/// The Alignment box of Define New Bullet / Number Format (§17.9.7 lvlJc, round 26).
+const ALIGNS: [&str; 3] = ["left", "center", "right"];
+
 fn t(s: &Strings, key: &str, fallback: &str) -> String {
     let v = s.get(key);
     if v == key {
@@ -1175,7 +1178,9 @@ impl DocForm {
                     ch
                 };
                 FormOut::Run(
-                    vec![json!({ "cmd": "ui.action", "id": format!("r23.bullet:{ch}") })],
+                    // Round 26: with the Alignment box's value (§17.9.7 lvlJc).
+                    vec![json!({ "cmd": "ui.action",
+                        "id": format!("r26.bullet:{}|{ch}", ALIGNS[self.sel("align").unwrap_or(0).min(2)]) })],
                     true,
                 )
             }
@@ -1190,7 +1195,7 @@ impl DocForm {
                 };
                 FormOut::Run(
                     vec![json!({ "cmd": "ui.action",
-                        "id": format!("r23.numfmt:{fmt}|{text}") })],
+                        "id": format!("r26.numfmt:{}|{fmt}|{text}", ALIGNS[self.sel("align").unwrap_or(0).min(2)]) })],
                     true,
                 )
             }

@@ -13,6 +13,10 @@ mod form;
 use form::Event;
 use form::{Form, Kind};
 
+#[path = "doc_access28.rs"]
+mod access28;
+#[path = "doc_forms28.rs"]
+mod r28;
 #[path = "doc_forms5.rs"]
 mod r5;
 
@@ -259,6 +263,8 @@ pub(crate) enum DocFormKind {
     Help27,
     /// Format › AutoFormat… (round 27).
     AutoFormat27,
+    /// Layout › Columns › More Columns… (round 28).
+    Columns28,
 }
 
 /// What the owner does after an input.
@@ -920,6 +926,7 @@ impl DocForm {
         match ev {
             Event::None => FormOut::Redraw,
             Event::Cancel => FormOut::Close,
+            Event::Canvas(id, ..) if self.r28_canvas(id) => FormOut::Redraw,
             Event::Canvas(id, ..) if self.r24_canvas(id) => FormOut::Redraw,
             Event::Canvas(id, ..) if self.r26_canvas(id).is_some() => {
                 self.r26_canvas(id).unwrap_or(FormOut::Redraw)
@@ -973,6 +980,7 @@ impl DocForm {
                 self.form.enable("bookmark", range);
             }
             (DocFormKind::Protect, _) => {}
+            (k, _) if r28::handles(k) => self.r28_changed(id),
             (k, _) if r24::handles(k) || r26::handles(k) || r27::handles(k) => {}
             (k, _) if r23::handles(k) => self.r23_changed(id),
             (k, _) if r18::handles(k) => self.r18_changed(id),
@@ -1000,6 +1008,9 @@ impl DocForm {
     }
 
     fn clicked(&mut self, id: &str) -> FormOut {
+        if let Some(out) = self.r28_clicked(id) {
+            return out;
+        }
         if let Some(out) = self.r27_clicked(id) {
             return out;
         }
@@ -1161,6 +1172,9 @@ impl DocForm {
     }
 
     fn ok(&mut self) -> FormOut {
+        if let Some(out) = self.r28_ok() {
+            return out;
+        }
         if let Some(out) = self.r27_ok() {
             return out;
         }
@@ -1525,6 +1539,8 @@ impl DocForm {
             | DocFormKind::Placeholder26 => FormOut::Redraw,
             // Round 27: answered by `r27_ok` above.
             DocFormKind::Help27 | DocFormKind::AutoFormat27 => FormOut::Redraw,
+            // Round 28: answered by `r28_ok` above.
+            DocFormKind::Columns28 => FormOut::Redraw,
         }
     }
 
@@ -1543,6 +1559,7 @@ impl DocForm {
                 || r24::paint_canvas(this, id, r, p, &font)
                 || r26::paint_canvas(this, id, r, p, &font)
                 || r27::paint_canvas(this, id, r, p, &font)
+                || r28::paint_canvas(this, id, r, p, &font)
                 || r22::paint_canvas(this, id, r, p, &font)
                 || r17::paint_canvas(this, id, r, p, &font)
                 || r15::paint_canvas(this, id, r, p, &font)
@@ -1897,7 +1914,14 @@ fn paint_envelope(p: &mut dyn Painter, r: [f32; 4]) {
 // Builders.
 
 /// Build dialog `kind` from `c` with the interface strings `s`.
+/// Open dialog `kind`, with the reference's access keys on its labels (round 28).
 pub(crate) fn open(kind: DocFormKind, s: &Strings, c: &FormContext) -> DocForm {
+    let mut f = open_inner(kind, s, c);
+    access28::apply(&mut f);
+    f
+}
+
+fn open_inner(kind: DocFormKind, s: &Strings, c: &FormContext) -> DocForm {
     let tr = |k: &str, f: &str| t(s, k, f);
     match kind {
         DocFormKind::PasteSpecial => {
@@ -3424,6 +3448,7 @@ pub(crate) fn open(kind: DocFormKind, s: &Strings, c: &FormContext) -> DocForm {
         | DocFormKind::RecordMacro26
         | DocFormKind::Placeholder26 => r26::open(kind, s, c),
         DocFormKind::Help27 | DocFormKind::AutoFormat27 => r27::open(kind, s, c),
+        DocFormKind::Columns28 => r28::open(kind, s, c),
         DocFormKind::Zoom => {
             let mut f = DocForm::new(kind, &tr("docR4.zoomTitle", "Zoom"), (381.0, 258.0), vec![]);
             f.label(

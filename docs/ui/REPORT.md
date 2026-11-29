@@ -1412,3 +1412,65 @@ Còn lại: dấu tách kiểu chưa hiển thị nối dòng (run-in) trong bo-
 (compound / cap / join / mũi tên của Picture Border); danh sách lệnh QAT "AutoFormat Now"; danh sách thả xuống Compound / Dash /
 mũi tên vẫn là danh sách chữ (đối chiếu: thư viện hình); khi lưu ảnh có hiệu ứng a14, `a:blip` vẫn là ảnh gốc (đối
 chiếu chờ ảnh đã áp hiệu ứng).
+
+## Vòng 28 — BlueDoc: dấu tách kiểu nối dòng, thư viện hình của ngăn Line, viền ảnh kép, ảnh đã áp hiệu ứng khi lưu, F6, menu chuột phải theo ngữ cảnh, hộp Columns (2026-11-30)
+
+Đối chiếu chạy phiên riêng mở bằng COM trên bản sao trong scratch (chỉ đọc, không lưu, không in). **Vòng này không dùng
+nhập liệu thật**: menu chuột phải mở bằng `WM_CONTEXTMENU` (dạng bàn phím, lParam = −1) *gửi qua PostMessage* tới cửa sổ
+tài liệu của phiên mình, các dòng đọc bằng UI Automation; danh sách thả của ngăn Format mở bằng ExpandCollapse / Invoke của
+UI Automation; hộp thoại mở bằng `Dialogs(n).Display()` / `ExecuteMso` ở runspace thứ hai, thẻ chọn bằng nhấp gửi qua
+PostMessage, đóng bằng `WM_COMMAND IDCANCEL`. BlueDoc chụp bằng PrintWindow với tùy chọn trong scratch.
+
+**Việc tồn vòng 27 (việc 1).**
+- *Dấu tách kiểu nối dòng* (`bo-layout/src/stylesep28.rs`): đoạn có dấu đoạn ẩn + `w:specVanish` (§17.3.2.36) được dàn cùng
+  dòng với đoạn sau — đoạn sau dàn với thụt dòng đầu bằng chỗ dòng cuối của đoạn trước kết thúc, hai dòng gộp thành một dải
+  trên cùng đường chân chữ; mỗi đoạn giữ id thân và vị trí con trỏ; khoảng cách sau lấy của đoạn sau; dàn lại từng phần lùi về
+  đoạn có dấu tách khi đoạn sau đổi. Tệp do đối chiếu tạo (`InsertStyleSeparator`, Heading 1 + Normal) mở giống: một dòng,
+  chữ thân tiếp sau đề mục, dòng thứ hai về lề trái.
+- *Thư viện hình* cho Compound / Dash / Begin–End Arrow type / size (`popup_pictures28.rs`, `doc_linegal28.rs`), đo ở 125 %:
+  khung #828790, nét #5E5E5E, mục đang chọn nền #D2D0CE viền #888A86; Compound 110 × 34 px mỗi dòng (nét 12 / 3+3 / 6+3 /
+  3+6 / 3+6+3 px), Dash 159 × 28 px (8 dòng, nét 3 px), Arrow type 3 × 2 và size 3 × 3 ô 51 × 49 px (155 × 100 / 155 × 149
+  như đối chiếu). Hình mũi tên là hình riêng.
+- *Line của ảnh*: Format Picture › Line có Compound / Cap / Join (Join mặc định Round như đối chiếu), ô mũi tên mờ như đối
+  chiếu; mô hình `PicLine.compound / cap / join` (§20.1.2.2.24 `cmpd` / `cap`, §20.1.8.52 round, §20.1.8.9 bevel,
+  §20.1.8.43 miter), đọc / ghi .docx, lệnh `pictureLineFormat`; viền kép vẽ bằng đường khép kín ngoài ảnh với `LineDeco`.
+- *QAT*: "AutoFormat Now" và "AutoFormat…" trong Commands Not in the Ribbon / All Commands.
+- *Ảnh có hiệu ứng khi lưu*: sharpen / saturation / colour temperature — engine vẽ bản sao đã áp hiệu ứng (`fxbake28.rs`,
+  `fxcopy-<FNV>.png`), `a:blip` trỏ bản sao, `a14:imgLayer r:embed` trỏ ảnh gốc như đối chiếu; mở lại thì ảnh là ảnh gốc +
+  hiệu ứng (không áp hai lần).
+- *F6 vào dải lệnh*: khung phím ở thẻ đang mở, không phải File.
+
+**Hộp thoại (việc 2).** Chụp cùng tỉ lệ 22 hộp / thẻ của đối chiếu (Font hai thẻ, Paragraph hai thẻ, Tabs, Borders and
+Shading, Columns, Page Setup, Find and Replace, Insert Table, Symbol, Bookmark, Insert Hyperlink, Caption, Cross-reference,
+Index, Table of Contents, Envelopes and Labels, Word Count). Kích thước khớp (ảnh đối chiếu có viền vô hình 8 px hai bên + đáy:
+Font 600 × 665 → 584 × 657 = BlueDoc; Paragraph 584 × 705; Tabs 401 × 453; Borders 755 × 536; Page Setup 523 × 709; Caption
+447 × 307; Cross-reference 572 × 439; Index / TOC 766 × 598; Envelopes 715 × 619). Đã sửa:
+- *Phím truy cập gạch chân* (đối chiếu luôn vẽ trên máy này): bảng theo nhãn tiếng Anh đọc từ ảnh đối chiếu
+  (`doc_access28.rs`) cho Font, Font › Advanced, Paragraph, Columns (UI Automation không trả AccessKey của hộp sdm).
+- *Xem trước Font*: không có vùng chọn thì xem trước từ tại con trỏ (đối chiếu: "paragraph"), không phải tên phông.
+- *Xem trước Paragraph*: đoạn thật của con trỏ giữa các đoạn xám, không phải "Sample Text".
+- *More Columns…* trước mở Page Setup; nay là hộp Columns 572 × 444 px (`doc_forms28.rs`): Presets One / Two / Three / Left /
+  Right (hình riêng), Number of columns, Line between, Width and spacing (3 dòng, mờ theo số cột / Equal column width),
+  Preview, Apply to (Whole document / This point forward), Start new column (mờ); OK đặt §17.6.4 cols (`setColumns`).
+Còn khác: Symbol… của đối chiếu là hộp hai thẻ (Symbols / Special Characters, Font, Subset, lưới 16 cột, Recently used,
+Unicode name, Character code, from, AutoCorrect…, Shortcut Key…) — BlueDoc vẫn là lưới More Symbols; câu hướng dẫn dài giữ
+lời riêng (clean-room); ô Size của Font cuộn khác; tiêu điểm khi mở (đối chiếu chọn sẵn Alignment / danh sách Style); phím
+truy cập các hộp còn lại và các thẻ; Page Setup / Word Count / Find and Replace / Hyperlink cần chụp lại (ảnh đối chiếu vẽ dở
+hoặc khung BlueDoc khác màu nên chưa cắt được).
+
+**Menu chuột phải (việc 3).** 14 ngữ cảnh của đối chiếu (16.0.20625) so với BlueDoc trên cùng tệp (`dump_context_menus`):
+- *Copy as Markdown* sau Copy (đề mục `#`, danh sách `-` / `1.`, `**` / `*`); *Copy Link to Location…* (bookmark ẩn `_LocN`
+  + `tệp#_LocN` vào clipboard; `bookmarkAdd` có `hidden`, `Session::add_hidden_bookmark`);
+- trường: Update Field / *Edit Field…* / Toggle Field Codes rồi Font… / Paragraph…; siêu liên kết, chú thích (*Edit / Reply To /
+  Delete / Resolve Comment*), danh sách (bullet: Adjust List Indents…, Separate List, Join To Previous List mờ) đứng trước
+  Font…; thay đổi theo dõi: *Accept / Reject Insertion* (Deletion, Formatting Change theo loại) + *Track Changes*, Link / New
+  Comment; phương trình: *Professional / Linear / Save as New Equation…*, Font… / Paragraph…;
+- ô bảng: Search / Synonyms / Read Aloud / Translate trước Insert ▸ / Delete Cells… / Split Cells…; từ sai: *Add to
+  AutoCorrect ▸* (gợi ý + AutoCorrect Options…; chọn gợi ý thì thay từ và thêm vào danh sách), không Font… / Synonyms; đầu
+  trang: không Copy Link, Read Aloud / New Comment mờ;
+- ảnh: Convert… / Edit Picture (mờ như đối chiếu), *Save as Picture…* (`Request::SaveBytes`), Change Picture ▸, Group ▸ (mờ),
+  *Bring to Front ▸ / Send to Back ▸*, Link, Insert Caption…, Wrap Text ▸, View Alt Text…, Size and Position…, Format
+  Picture…; hình / hộp văn bản: *Add Text / Edit Text* (lệnh mới `shapeAddText`), Edit Points (mờ), như trên, Set as Default
+  Shape / Text Box Style (mờ), More Layout Options…, Format Shape…; hình chọn bằng chuột phải được Cut / Copy.
+Còn lại: Edit Points, Set as Default … Style (mờ — chưa làm); "Search" hiện cả khi không chọn; kiểm tra ngữ pháp đánh dấu chữ
+thường đầu ô bảng mà đối chiếu không.

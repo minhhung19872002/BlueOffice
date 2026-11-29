@@ -564,7 +564,12 @@ impl DocWindow {
                         })
                         .collect()
                 };
-                self.menu = Some(Menu::open(items, anchor, self.size, self.scale));
+                let mut menu = Menu::open(items, anchor, self.size, self.scale);
+                // Round 28: Line galleries are picture menus.
+                if let Some((cols, cell, f)) = crate::doc_linegal28::grid(&id) {
+                    menu = menu.with_pictures(cols, cell, f);
+                }
+                self.menu = Some(menu);
                 true
             }
         }

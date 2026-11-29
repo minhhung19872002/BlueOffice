@@ -428,6 +428,25 @@ impl Form {
         self.left_labels.push((id, pad));
     }
 
+    /// BlueDoc round 28: ids and labels of the controls that can carry an access key
+    /// (buttons, check boxes, option buttons, labels) and whether one is set already.
+    #[allow(dead_code)] // used by BlueDoc's dialogs only
+    pub fn labelled(&self) -> Vec<(&'static str, String, bool)> {
+        self.ctls
+            .iter()
+            .filter_map(|c| match &c.kind {
+                Kind::Button { label, .. } | Kind::Check { label, .. } | Kind::Label(label) => {
+                    Some((
+                        c.id,
+                        label.clone(),
+                        self.access.iter().any(|(id, _)| *id == c.id),
+                    ))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
     /// The label prefix before the access letter and the letter, of control `i`.
     fn access_parts(&self, i: usize) -> Option<(String, String)> {
         let c = self.ctls.get(i)?;

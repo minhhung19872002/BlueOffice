@@ -708,6 +708,28 @@ impl Shell {
                         }
                     }
                 }
+                // Round 28: Save as Picture… of the context menu.
+                Request::SaveBytes { name, filter, data } => {
+                    let filters: &[(&str, &str)] = match filter.as_str() {
+                        "picture" => &[
+                            (
+                                "Pictures (*.png;*.jpg;*.gif;*.bmp)",
+                                "*.png;*.jpg;*.jpeg;*.gif;*.bmp",
+                            ),
+                            ("All files (*.*)", "*.*"),
+                        ],
+                        _ => &[("All files (*.*)", "*.*")],
+                    };
+                    // BLUEOFFICE_SAVE_TEXT (a path) skips the dialog, for scripted checks.
+                    let path = std::env::var_os("BLUEOFFICE_SAVE_TEXT")
+                        .map(std::path::PathBuf::from)
+                        .or_else(|| win32::file_dialog(true, filters, &name));
+                    if let Some(p) = path {
+                        if let Err(e) = std::fs::write(&p, &data) {
+                            eprintln!("save picture: {e}");
+                        }
+                    }
+                }
                 Request::SavePrefs => {
                     if let Some(text) = self.view.take_prefs() {
                         host6::write_prefs(&text);

@@ -87,6 +87,19 @@ impl Session {
         if !valid_bookmark_name(name) {
             return Err(EditError::Unsupported(format!("bookmark name {name}")));
         }
+        self.add_bookmark_named(name)
+    }
+
+    /// BlueDoc round 28: add a hidden bookmark (`_` then a valid name, §17.13.6.2 — hidden
+    /// bookmarks such as the reference's `_Toc…` / `_Ref…`), e.g. for Copy Link to Location.
+    pub fn add_hidden_bookmark(&mut self, name: &str) -> Result<()> {
+        if !name.strip_prefix('_').is_some_and(valid_bookmark_name) {
+            return Err(EditError::Unsupported(format!("bookmark name {name}")));
+        }
+        self.add_bookmark_named(name)
+    }
+
+    fn add_bookmark_named(&mut self, name: &str) -> Result<()> {
         let id = max_bookmark_id(&self.doc) + 1;
         let existing = self.bookmark_ids(name);
         let esc = escape(name);

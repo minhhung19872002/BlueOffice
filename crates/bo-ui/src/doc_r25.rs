@@ -140,6 +140,28 @@ impl DocWindow {
         self.r25.level.is_some()
     }
 
+    /// Round 28: F6 into the ribbon puts the keyboard focus on the active tab (the
+    /// reference frames the tab it shows, not File).
+    pub(super) fn r25_focus_active_tab(&mut self) {
+        if self.r25.level != Some(Level::Tabs) {
+            return;
+        }
+        let active = self.ribbon.active();
+        if let Some(i) = self
+            .r25_targets()
+            .iter()
+            .position(|t| t.hit == RibbonHit::Tab(active))
+        {
+            self.r25.focus = i;
+        }
+    }
+
+    /// Round 28: the target the keyboard focus is on (tests).
+    #[cfg(test)]
+    pub(super) fn r25_focused_hit(&self) -> Option<RibbonHit> {
+        self.r25_targets().get(self.r25.focus).map(|t| t.hit)
+    }
+
     fn r25_finish(&mut self) {
         if self.r25.opened_auto {
             self.r24.auto_shown = false;

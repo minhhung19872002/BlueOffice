@@ -15,6 +15,9 @@ pub enum BookmarkCommand {
     BookmarkAdd {
         /// Bookmark name.
         name: String,
+        /// A hidden bookmark (`_` + name; round 28).
+        #[serde(default)]
+        hidden: bool,
     },
     /// Delete bookmark `name`.
     BookmarkDelete {
@@ -61,9 +64,13 @@ impl Engine {
             {
                 Some(crate::security::READ_ONLY.to_owned())
             }
-            BookmarkCommand::BookmarkAdd { name } => {
-                s.add_bookmark(&name).err().map(|e| e.to_string())
+            BookmarkCommand::BookmarkAdd { name, hidden } => if hidden {
+                s.add_hidden_bookmark(&name)
+            } else {
+                s.add_bookmark(&name)
             }
+            .err()
+            .map(|e| e.to_string()),
             BookmarkCommand::BookmarkDelete { name } => match s.delete_bookmark(&name) {
                 Ok(true) => None,
                 Ok(false) => Some("noBookmark".into()),
@@ -97,7 +104,10 @@ mod tests {
         let r = e.doc_bookmark_command(add).expect("add");
         assert!(r.error.is_none(), "{:?}", r.error);
         let bad = e
-            .doc_bookmark_command(BookmarkCommand::BookmarkAdd { name: "9x".into() })
+            .doc_bookmark_command(BookmarkCommand::BookmarkAdd {
+                name: "9x".into(),
+                hidden: false,
+            })
             .expect("bad name");
         assert!(bad.error.is_some());
         let bytes = e.save_docx().expect("save");

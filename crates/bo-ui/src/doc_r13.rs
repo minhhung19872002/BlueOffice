@@ -142,6 +142,15 @@ impl DocWindow {
                     .take(80)
                     .collect();
                 out["sample"] = json!(text);
+                // Round 28: the word at the caret (the Font dialog's preview without a
+                // selection, as the reference).
+                let full = bo_model::index::para_index_text(p);
+                let word = bo_spell::words(&full)
+                    .into_iter()
+                    .find(|w| w.start <= a.offset && a.offset <= w.end)
+                    .and_then(|w| full.get(w).map(str::to_owned))
+                    .unwrap_or_default();
+                out["caretWord"] = json!(word);
             }
             out["defaultTab"] = json!(doc.default_tab_stop.map_or(720, |t| t.0));
             if let Some(sec) = doc.sections.get(f.section.index) {
@@ -665,6 +674,15 @@ fn section_extra(doc: &bo_model::Document, sec: &bo_model::Section, v: &mut Valu
     v["mirror"] = json!(doc.pages.mirror_margins);
     v["twoOnOne"] = json!(doc.pages.two_on_one);
     v["bookFold"] = json!(doc.pages.book_fold);
+    // Round 28: the Columns dialog (§17.6.4 cols: space, sep, col widths).
+    v["colSpace"] = json!(sec.columns.space.0);
+    v["colSep"] = json!(sec.columns.separator);
+    v["colWidths"] = json!(sec
+        .columns
+        .cols
+        .iter()
+        .map(|c| json!([c.width.0, c.space.0]))
+        .collect::<Vec<_>>());
     v["lineNumbers"] = json!(sec.line_numbers.is_some());
     if let Some(ln) = &sec.line_numbers {
         v["lineNumbering"] = json!({

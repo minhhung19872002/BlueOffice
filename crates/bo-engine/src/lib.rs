@@ -746,11 +746,11 @@ impl Engine {
                     Vec::new()
                 } else {
                     let layout = self.layout.document();
-                    let edges = self
-                        .document()
-                        .map(|d| bo_layout::text_edges(d, layout))
-                        .unwrap_or_default();
-                    bo_layout::page_markup_with(layout, &marks, &self.markup.style(&marks), &edges)
+                    let style = self.markup.style(&marks);
+                    match self.document() {
+                        Some(d) => bo_layout::page_markup_doc(d, layout, &marks, &style),
+                        None => bo_layout::page_markup_with(layout, &marks, &style, &[]),
+                    }
                 }
             }
             None => Vec::new(),

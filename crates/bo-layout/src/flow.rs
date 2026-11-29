@@ -224,6 +224,9 @@ pub(crate) struct Flow {
     /// below its top ([`note_separator`]).
     pub(crate) sep_h: f32,
     pub(crate) sep_rule: f32,
+    /// Space before of the separator paragraph (part of `sep_h`): the endnote separator
+    /// after the last body line does without it ([`note_separator`]).
+    pub(crate) sep_before: f32,
     /// Footnotes continued from the previous page: (note, first band shown here).
     carry: Vec<(NoteKey, usize)>,
     /// Bottom of the lowest body line on the current page (any column); part of the
@@ -778,6 +781,7 @@ impl Flow {
             mark_lines: Vec::new(),
             sep_h: NOTE_SEPARATOR,
             sep_rule: NOTE_SEPARATOR / 2.0,
+            sep_before: 0.0,
             carry: Vec::new(),
             text_bottom: None,
             notice: None,
@@ -2963,12 +2967,16 @@ impl Flow {
         if keys.is_empty() {
             return Ok(());
         }
-        let mut sep = Band::empty(self.sep_h);
+        // Layout round 12: the endnote separator after the body text takes no space
+        // before (reference PDF: Normal space before 0 / 6 / 12 pt with body lines of 1 /
+        // 1.3 / 1.5 lines — the first endnote stays where it is with 0).
+        let before = self.sep_before.min(self.sep_h);
+        let mut sep = Band::empty(self.sep_h - before);
         sep.items.push(PageItem::Rule {
             x1: 0.0,
-            y1: self.sep_rule,
+            y1: self.sep_rule - before,
             x2: 144.0,
-            y2: self.sep_rule,
+            y2: self.sep_rule - before,
             width: 0.5,
             color: Color::BLACK,
             style: "single".into(),
@@ -3100,9 +3108,9 @@ fn is_mark_only(pb: &ParaBlock, src: Option<&Paragraph>) -> bool {
 /// draws the rule a quarter of the text ascent above the baseline (measured black-box,
 /// docs/ui/REPORT.md "Dàn trang vòng 3": Times New Roman 14 pt with 6 pt before reserves
 /// 22.1 pt, Calibri 11 pt 13.4 pt).
-pub(crate) fn note_separator(ctx: &mut Ctx<'_>) -> Result<(f32, f32), LayoutError> {
+pub(crate) fn note_separator(ctx: &mut Ctx<'_>) -> Result<(f32, f32, f32), LayoutError> {
     if ctx.doc.footnotes.is_empty() && ctx.doc.endnotes.is_empty() {
-        return Ok((NOTE_SEPARATOR, NOTE_SEPARATOR / 2.0));
+        return Ok((NOTE_SEPARATOR, NOTE_SEPARATOR / 2.0, 0.0));
     }
     let p = Paragraph::new(
         bo_model::ParaProps {
@@ -3117,9 +3125,9 @@ pub(crate) fn note_separator(ctx: &mut Ctx<'_>) -> Result<(f32, f32), LayoutErro
     (ctx.next_id, ctx.id_origin, ctx.note) = (next_id, origin, note);
     let pb = pb?;
     let Some(line) = pb.lines.first().and_then(|b| b.lines.first()) else {
-        return Ok((NOTE_SEPARATOR, NOTE_SEPARATOR / 2.0));
+        return Ok((NOTE_SEPARATOR, NOTE_SEPARATOR / 2.0, 0.0));
     };
     let ascent = line.baseline - line.top;
     let h = pb.space_before + pb.height();
-    Ok((h, pb.space_before + ascent * 0.74))
+    Ok((h, pb.space_before + ascent * 0.74, pb.space_before))
 }

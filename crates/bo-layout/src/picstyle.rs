@@ -433,6 +433,7 @@ mod tests {
                 name: "artisticPencilSketch".into(),
                 attrs: Vec::new(),
                 rendered: Some("/word/media/image2.png".into()),
+                original: None,
             }),
             ..PictureFormat::default()
         });
@@ -448,6 +449,7 @@ mod tests {
                 name: "artisticPencilSketch".into(),
                 attrs: Vec::new(),
                 rendered: None,
+                original: None,
             }),
             ..PictureFormat::default()
         });

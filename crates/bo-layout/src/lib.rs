@@ -45,13 +45,13 @@ mod style;
 mod types;
 
 pub use blocks::{set_table_grid, TableMeasure, CELL_HIGHLIGHT, GRID_STYLE};
-pub use charfx::{FxPaint, FxReflection, FxRgba, FxShadow, TextFx};
+pub use charfx::{Fx3d, FxPaint, FxReflection, FxRgba, FxShadow, TextFx};
 pub use hidden15::{hidden_blocks, set_hidden_blocks};
 pub use incremental::{measure_table, IncrementalLayout, UpdateKind};
 pub use markup::{
-    balloon_height, change_bar_x, page_markup, page_markup_with, stack_balloons, text_edges,
-    Balloon, ChangeBar, Mark, MarkFilter, MarkKind, MarkupStyle, PageMarkup, BALLOON_GAP,
-    MAX_HIDDEN_REVIEWERS,
+    balloon_height, change_bar_x, page_markup, page_markup_doc, page_markup_with, stack_balloons,
+    text_edges, Balloon, ChangeBar, Mark, MarkFilter, MarkKind, MarkupStyle, PageMarkup,
+    BALLOON_GAP, MAX_HIDDEN_REVIEWERS,
 };
 pub use math::{layout_equation, EquationGeometry, EquationGlyphs, EquationRun, MathSlotBox};
 pub use page::{
@@ -62,7 +62,7 @@ pub use page_fill::{gradient_stops, image_points, page_fill_paint, pattern_tile,
 pub use paragraph::equation_geometry;
 pub use paragraph::{FieldContext, LayoutCache};
 pub use sigline::signature_line_page;
-pub use style::{author_color, para_props, ListCounters};
+pub use style::{author_color, auto_text_on, para_props, ListCounters};
 pub use types::{
     stacked, Carets, Fragment, GlyphPos, Layer, LayoutDocument, Line, LineRotation, LineSource,
     NoteKey, Page, PageDecor, PageItem, PaintStop, PathCmd, PathPaint, PathStyle, ShadePattern,

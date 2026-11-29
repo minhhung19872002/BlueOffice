@@ -374,3 +374,54 @@ fn change_bars_on_the_right() {
     assert!(left > 4.0 && left + 60.0 < right, "{left} {right}");
     assert!(right < l.pages[0].width, "{right}");
 }
+
+/// Layout round 12: below the last line of a paragraph with nothing after it on the page
+/// (end of document, page foot), the bar runs on by the paragraph's space after, up to
+/// the bottom margin (reference PDF with markup: 12 pt after → bar 12 pt below the line).
+#[test]
+fn change_bar_runs_on_by_space_after_at_the_end() {
+    use bo_model::Twips;
+    let para = |after: i32, text: &str, ins: bool| {
+        Block::Paragraph(Paragraph::new(
+            ParaProps {
+                space_after: Some(Twips(after * 20)),
+                ..ParaProps::default()
+            },
+            vec![Run::text(
+                text,
+                RunProps {
+                    ins: ins.then(|| rev(1, "An")),
+                    ..Default::default()
+                },
+            )],
+        ))
+    };
+    let style = MarkupStyle {
+        area_width: 0.0,
+        bar_color: Some(Color::BLACK),
+        icons: false,
+        bars_right: false,
+    };
+    for after in [0i32, 12, 24] {
+        let d = Document {
+            sections: vec![Section::new(vec![
+                para(after, "Một", false),
+                para(after, "Hai", true),
+            ])],
+            ..Default::default()
+        };
+        let l = lay(&d, RevisionView::Markup, MarkFilter::default());
+        let marks = vec![mark(1, MarkKind::Insert, (1, 0), (1, 3), "Hai")];
+        let line = &l.pages[0].lines[1];
+        let bottom = line.top + line.height;
+        let plain = page_markup(&l, &marks, &style)[0].bars[0].bottom;
+        assert!((plain - bottom).abs() < 0.01, "{after}: {plain} {bottom}");
+        let bar = &bo_layout::page_markup_doc(&d, &l, &marks, &style)[0].bars[0];
+        assert!((bar.top - line.top).abs() < 0.01);
+        assert!(
+            (bar.bottom - (bottom + after as f32)).abs() < 0.01,
+            "{after}: {} {bottom}",
+            bar.bottom
+        );
+    }
+}

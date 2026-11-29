@@ -274,6 +274,21 @@ pub fn run_style(doc: &Document, fonts: &mut FontManager, rp: &RunProps) -> Opti
     })
 }
 
+/// Colour of `auto` text (§17.3.2.6 color `w:val="auto"`) on the shading `bg`: white
+/// when the shading is dark. Measured on the reference word processor's PDF export (run,
+/// paragraph and cell shading alike, 70 fills): white exactly when the Rec. 601 luma
+/// 0.299 R + 0.587 G + 0.114 B rounds below 60 (#3B3B3B, #900090 = 59.5 white; #3C3C3C,
+/// #C80000 = 59.8, #8000C0 black). Layout round 12.
+#[must_use]
+pub fn auto_text_on(bg: Color) -> Color {
+    let luma = 0.299 * f32::from(bg.r) + 0.587 * f32::from(bg.g) + 0.114 * f32::from(bg.b);
+    if luma.round() < 60.0 {
+        Color::WHITE
+    } else {
+        Color::BLACK
+    }
+}
+
 /// Colours used to tell revision authors apart (BlueDoc palette).
 const AUTHOR_COLORS: [Color; 8] = [
     // The first reviewer: the red desktop word processors give the first author "by

@@ -197,6 +197,14 @@ pub(crate) fn behind(
             fill(segs, rgba(s.paint))
         });
     }
+    // [MS-DOCX] w14:props3d contour: a stroke centred on the outline, under the glyphs.
+    if let Some((w, p)) = fx.shade3d.and_then(|s| s.contour) {
+        out.push(Command::Path {
+            segs: glyph_segs(f, fonts, 0.0, 0.0, None),
+            fill: None,
+            stroke: Some(stroke(w, rgba(p))),
+        });
+    }
     let d = relief(f);
     // §17.3.2.31 shadow: a grey copy down and to the right.
     if fx.shadow {
@@ -220,15 +228,55 @@ pub(crate) fn behind(
 }
 
 /// Colour of the glyph run itself: transparent when the fill is replaced by a
-/// gradient or a hollow outline, the solid w14 fill when there is one.
+/// gradient or a hollow outline, the solid w14 fill when there is one; shaded by the
+/// lighting of a 3-D effect.
 pub(crate) fn glyph_color(fx: &TextFx, color: Rgba) -> Rgba {
     if fx.replaces_fill() {
         return Rgba(color.0, color.1, color.2, 0);
     }
-    match &fx.fill {
+    let c = match &fx.fill {
         Some(FxPaint::Solid(c)) => rgba(*c),
         _ => color,
+    };
+    fx.shade3d.map_or(c, |s| shade(c, s.face))
+}
+
+/// `c` with its colour channels multiplied by `k` (alpha kept).
+fn shade(c: Rgba, k: f32) -> Rgba {
+    let m = |v: u8| (f32::from(v) * k).round().clamp(0.0, 255.0) as u8;
+    Rgba(m(c.0), m(c.1), m(c.2), c.3)
+}
+
+/// The glyph outlines of `f` stroked `width` wide in `color`, moved by (`d`, `d`).
+fn band(f: &Fragment, fonts: &FontManager, d: f32, width: f32, color: Rgba) -> Command {
+    Command::Path {
+        segs: glyph_segs(f, fonts, d, d, None),
+        fill: None,
+        stroke: Some(stroke(width, color)),
     }
+}
+
+/// [MS-DOCX] w14:props3d bevel drawn flat (see `bo_layout::Fx3d`): inside the glyphs,
+/// the outline moved down-right leaves a light band on the upper-left edges, moved up-left
+/// a dark band (two steps) on the lower-right edges.
+fn bevel(f: &Fragment, fx: &TextFx, color: Rgba, fonts: &FontManager, out: &mut Vec<Command>) {
+    let Some(s) = fx.shade3d.filter(|s| s.bevel > 0.0) else {
+        return;
+    };
+    let segs = glyph_segs(f, fonts, 0.0, 0.0, None);
+    if segs.is_empty() {
+        return;
+    }
+    let base = match &fx.fill {
+        Some(FxPaint::Solid(c)) => rgba(*c),
+        _ => color,
+    };
+    let b = s.bevel;
+    out.push(Command::PushClipPath { segs });
+    out.push(band(f, fonts, b / 3.0, b * 2.0 / 3.0, shade(base, 1.08)));
+    out.push(band(f, fonts, -b / 2.0, b, shade(base, 0.55)));
+    out.push(band(f, fonts, -b / 4.0, b / 2.0, shade(base, 0.4)));
+    out.push(Command::PopClip);
 }
 
 /// Effects painted over the glyph run.
@@ -239,6 +287,7 @@ pub(crate) fn front(
     fonts: &FontManager,
     out: &mut Vec<Command>,
 ) {
+    bevel(f, fx, color, fonts, out);
     let needs_outline = fx.hollow
         || fx.stroke.is_some()
         || matches!(

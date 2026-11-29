@@ -1656,6 +1656,10 @@ fn with_src(mut img: Image, raw: Raw) -> Image {
         // Adjustments and crop shape of the picture (CORE-PIC-001).
         let read_format = img.format.take();
         let svg = read_format.as_ref().and_then(|f| f.svg.clone());
+        let kept = read_format
+            .as_ref()
+            .and_then(|f| f.artistic.as_ref())
+            .and_then(|a| a.original.clone());
         let original = read_format.and_then(|f| f.removal).map(|r| r.original);
         let layer_original = original.clone();
         if let Some(mut p) = crate::picture::read(&raw.xml) {
@@ -1669,6 +1673,7 @@ fn with_src(mut img: Image, raw: Raw) -> Image {
                     // copy, shown as it is instead of applying the effect to it again.
                     (Some(a), None) if !img.media.is_empty() => {
                         a.rendered = Some(img.media.clone());
+                        a.original = kept;
                     }
                     _ => {}
                 }
@@ -2068,6 +2073,20 @@ fn read_drawing_frame(
                                     ..RemovedBackground::default()
                                 }));
                         }
+                    } else if let Some(p) = ctx.pkg.part(&target) {
+                        // Layout round 12: an original BlueOffice cannot draw (an HD Photo
+                        // `.wdp` under an artistic effect) is kept as a media part so that it
+                        // is written back when the picture markup is written again.
+                        media
+                            .entry(target.clone())
+                            .or_insert_with(|| Arc::new(p.data.clone()));
+                        img.format.get_or_insert_with(Box::default).artistic =
+                            Some(bo_model::picture_style::PicArtistic {
+                                name: String::new(),
+                                attrs: Vec::new(),
+                                rendered: None,
+                                original: Some(target),
+                            });
                     }
                 }
             }

@@ -44,7 +44,7 @@ mod sigline;
 mod style;
 mod types;
 
-pub use blocks::{set_table_grid, TableMeasure, GRID_STYLE};
+pub use blocks::{set_table_grid, TableMeasure, CELL_HIGHLIGHT, GRID_STYLE};
 pub use charfx::{FxPaint, FxReflection, FxRgba, FxShadow, TextFx};
 pub use hidden15::{hidden_blocks, set_hidden_blocks};
 pub use incremental::{measure_table, IncrementalLayout, UpdateKind};

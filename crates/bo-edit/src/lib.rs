@@ -402,6 +402,22 @@ pub enum ParaFormat {
         /// The properties to set (unset fields stay as they are).
         format: Box<find::FindFormat>,
     },
+    /// Floating text frame of the paragraphs (§17.3.1.11 framePr: Format Frame); `None`
+    /// removes the frame. Paragraphs sharing the same frame properties share one frame.
+    Frame {
+        /// The frame (position, size, anchors, distances, wrapping).
+        frame: Option<Box<bo_model::FloatingFrame>>,
+    },
+}
+
+/// A source `w:framePr` element kept verbatim in `ParaProps::unknown` (§17.3.1.11).
+fn is_frame_pr(xml: &str) -> bool {
+    let t = xml.trim_start().trim_start_matches('<');
+    let name = t
+        .split(|c: char| c.is_whitespace() || c == '/' || c == '>')
+        .next()
+        .unwrap_or("");
+    name.rsplit(':').next() == Some("framePr")
 }
 
 /// Line spacing rule (§17.18.48 `ST_LineSpacingRule`).
@@ -4014,8 +4030,21 @@ impl Session {
                         f.style = None;
                         f.apply_para(None, pr);
                     }
+                    ParaFormat::Frame { frame } => {
+                        // A drop cap frame is a different kind of frame (set_drop_cap).
+                        if pr.frame.is_none() {
+                            pr.floating_frame.clone_from(frame);
+                            // Removed: the source framePr goes too (the writer keeps the
+                            // other attributes of the source element of a frame it writes).
+                            if frame.is_none() {
+                                pr.unknown.retain(|r| !is_frame_pr(&r.xml));
+                            }
+                        }
+                    }
                     ParaFormat::Clear | ParaFormat::Reset => {
-                        let unknown = std::mem::take(&mut pr.unknown);
+                        let mut unknown = std::mem::take(&mut pr.unknown);
+                        // A floating frame is direct paragraph formatting (§17.3.1.11).
+                        unknown.retain(|r| !is_frame_pr(&r.xml));
                         let style = (f == ParaFormat::Reset).then(|| pr.style.take()).flatten();
                         *pr = ParaProps {
                             unknown,

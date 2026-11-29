@@ -571,6 +571,23 @@ fn hash_inputs(inp: &ParaInput<'_>) -> u64 {
         inp.fields.hash(&mut h);
     }
     if drawings {
+        // A linked text-box story breaks its lines at the widths of the frames that
+        // follow its first box elsewhere in the document.
+        for c in inp.para.runs.iter().flat_map(|r| &r.content) {
+            if let RunContent::Image(img) = c {
+                if let Some(frames) = img
+                    .shape
+                    .as_deref()
+                    .and_then(|s| crate::drawing::chain_frames(inp.doc, s))
+                {
+                    for (a, b, c) in frames {
+                        a.to_bits().hash(&mut h);
+                        b.to_bits().hash(&mut h);
+                        c.to_bits().hash(&mut h);
+                    }
+                }
+            }
+        }
         let mut notes: Vec<_> = inp.note_numbers.iter().collect();
         notes.sort();
         notes.hash(&mut h);
@@ -989,6 +1006,7 @@ fn drawing_of(
         marks: inp.marks,
         note: None,
         textbox: None,
+        story_zones: None,
     };
     shape_drawing(&mut ctx, img, shape, at as u32, inp.width)
 }
@@ -1779,9 +1797,27 @@ fn layout_uncached(
             };
             first_caret.get_or_insert(start_x + offset);
 
+            // The spaces a wrapped line ends with are neither highlighted nor underlined
+            // (black-box, docs/ui/REPORT.md "Dàn trang vòng 10": a highlighted, underlined
+            // run stops at the last word of each wrapped line; the paragraph's last line
+            // and lines ended by a break keep theirs).
+            let trail_from = if last_seg && !is_last && brk.is_none() {
+                pieces
+                    .iter()
+                    .rposition(|p| p.kind != Kind::Space)
+                    .map_or(0, |i| i + 1)
+            } else {
+                pieces.len()
+            };
             let mut extra = 0.0f32;
             for (i, p) in pieces.iter().enumerate() {
                 let st = &styles[p.style];
+                let trailing = i >= trail_from;
+                let underline = if trailing {
+                    bo_model::Underline::None
+                } else {
+                    st.underline
+                };
                 let info = fonts.info(p.face);
                 let scale = st.size / f32::from(info.units_per_em);
                 if p.kind == Kind::Object && p.image.is_some() {
@@ -1849,7 +1885,7 @@ fn layout_uncached(
                 if stretch_here {
                     extra += per_space * p.text.chars().count() as f32;
                 }
-                if let Some(h) = st.highlight {
+                if let Some(h) = st.highlight.filter(|_| !trailing) {
                     highlights.push((x0, gx, h, st.shade));
                 }
                 // §17.3.2.4 bdr: adjacent runs with the same border share one box.
@@ -1863,7 +1899,7 @@ fn layout_uncached(
                     let same = last.face == p.face
                         && last.size == st.size
                         && last.color == st.color
-                        && last.underline == st.underline
+                        && last.underline == underline
                         && last.strike == st.strike
                         && last.double_strike == st.double_strike
                         && last.link == st.link
@@ -1891,7 +1927,7 @@ fn layout_uncached(
                     y: 0.0,
                     width: gx,
                     color: st.color,
-                    underline: st.underline,
+                    underline,
                     strike: st.strike,
                     double_strike: st.double_strike,
                     text: p.text.clone(),

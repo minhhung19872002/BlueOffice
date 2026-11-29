@@ -694,7 +694,25 @@ export type ParaFormat =
   | { kind: 'suppressLineNumbers' | 'suppressAutoHyphens'; on: boolean }
   /** Several paragraph properties at once (Paragraph dialog, round 13; FindFormat fields). */
   | { kind: 'props'; format: Record<string, string | number | boolean> }
-  | { kind: 'style'; id: string };
+  | { kind: 'style'; id: string }
+  /** §17.3.1.11 framePr of a floating text frame (Format Frame); null removes it. */
+  | { kind: 'frame'; frame: FloatingFrameSpec | null };
+
+/** Mirrors `bo_model::FloatingFrame` (twips; strings are the ECMA-376 values). */
+export interface FloatingFrameSpec {
+  width?: number | null;
+  height?: number | null;
+  heightRule?: string | null;
+  x?: number | null;
+  y?: number | null;
+  xAlign?: string | null;
+  yAlign?: string | null;
+  hAnchor?: string | null;
+  vAnchor?: string | null;
+  hSpace?: number | null;
+  vSpace?: number | null;
+  wrap?: string | null;
+}
 
 export type Motion =
   | 'left'
@@ -763,6 +781,11 @@ export interface MarkupOptions {
   moveToMark?: string;
   moveFromColor?: string;
   moveToColor?: string;
+  /** Table cell highlighting (`RRGGBB`, empty = default) of inserted / deleted / merged / split cells. */
+  cellInsColor?: string;
+  cellDelColor?: string;
+  cellMergeColor?: string;
+  cellSplitColor?: string;
   balloonWidth?: number;
   connectors?: boolean;
   pictures?: boolean;

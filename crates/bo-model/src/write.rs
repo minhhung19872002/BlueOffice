@@ -860,6 +860,33 @@ pub struct FloatingFrame {
     pub wrap: Option<String>,
 }
 
+impl FloatingFrame {
+    /// Overlay `self` on top of `base` attribute by attribute: a paragraph's own
+    /// `framePr` with only some attributes keeps the others of its style's frame
+    /// (reference: direct `w:w` + `w:wrap` over a style frame placed by `w:x` / `w:y`
+    /// on the page keeps the style's position; docs/ui/REPORT.md "Dàn trang vòng 10").
+    #[must_use]
+    pub fn inherit(&self, base: &FloatingFrame) -> FloatingFrame {
+        FloatingFrame {
+            width: self.width.or(base.width),
+            height: self.height.or(base.height),
+            height_rule: self
+                .height_rule
+                .clone()
+                .or_else(|| base.height_rule.clone()),
+            x: self.x.or(base.x),
+            y: self.y.or(base.y),
+            x_align: self.x_align.clone().or_else(|| base.x_align.clone()),
+            y_align: self.y_align.clone().or_else(|| base.y_align.clone()),
+            h_anchor: self.h_anchor.clone().or_else(|| base.h_anchor.clone()),
+            v_anchor: self.v_anchor.clone().or_else(|| base.v_anchor.clone()),
+            h_space: self.h_space.or(base.h_space),
+            v_space: self.v_space.or(base.v_space),
+            wrap: self.wrap.clone().or_else(|| base.wrap.clone()),
+        }
+    }
+}
+
 /// Header or footer variants (§17.10.5 headerReference).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub struct HeaderFooter {
@@ -1739,10 +1766,10 @@ impl ParaProps {
             outline_level: self.outline_level.or(base.outline_level),
             bidi: self.bidi.or(base.bidi),
             frame: self.frame.or(base.frame),
-            floating_frame: self
-                .floating_frame
-                .clone()
-                .or_else(|| base.floating_frame.clone()),
+            floating_frame: match (&self.floating_frame, &base.floating_frame) {
+                (Some(own), Some(base)) => Some(Box::new(own.inherit(base))),
+                (own, base) => own.clone().or_else(|| base.clone()),
+            },
             suppress_line_numbers: self.suppress_line_numbers.or(base.suppress_line_numbers),
             suppress_auto_hyphens: self.suppress_auto_hyphens.or(base.suppress_auto_hyphens),
             mirror_indents: self.mirror_indents.or(base.mirror_indents),

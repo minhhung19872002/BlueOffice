@@ -2279,6 +2279,32 @@ impl Flow {
             };
             paragraphs.push((paragraph, base));
         }
+        // Paragraphs of one frame sharing a border box (§17.3.1.24 pBdr): one box with
+        // the `between` line where they meet, the top / bottom border room only at the
+        // ends (black-box: two bordered paragraphs of a frame show one box and the
+        // between line, the second 16.7 pt below the first at 13.8 pt lines).
+        let joins: Vec<(bool, bool)> = (0..paragraphs.len())
+            .map(|i| {
+                let groups = |a: usize, b: usize| match (
+                    paragraphs[a].0.deco.as_ref(),
+                    paragraphs[b].0.deco.as_ref(),
+                ) {
+                    (Some(x), Some(y)) => x.groups_with(y),
+                    _ => false,
+                };
+                (
+                    i > 0 && groups(i - 1, i),
+                    i + 1 < paragraphs.len() && groups(i, i + 1),
+                )
+            })
+            .collect();
+        let grouped = joins.iter().any(|&(a, b)| a || b);
+        for (i, &(above, below)) in joins.iter().enumerate() {
+            if above || below {
+                let again = regroup(&paragraphs[i].0, above, below);
+                paragraphs[i].0 = std::borrow::Cow::Owned(again);
+            }
+        }
         let pb = &paragraphs[0].0;
         let content_height: f32 = paragraphs
             .iter()
@@ -2353,7 +2379,14 @@ impl Flow {
                 top += frame_gap(&paragraphs[index - 1].0, paragraph);
             }
             for image in &paragraph.floats {
-                let (mut items, mut lines, _) = float_item(image, &self.setup, x, top);
+                // A floating picture anchored in a frame paragraph is placed from the
+                // column and from the frame's `w:y` taken from the page top, and nothing
+                // wraps around it (black-box, docs/ui/REPORT.md "Dàn trang vòng 10": offsets
+                // 20 pt / 20 pt put it at (92, 20) for a frame without `w:y` and at
+                // (92, 92) for `w:y` 1440, over the text beside the frame).
+                let frame_y = frame.y.map_or(0.0, Twips::to_pt);
+                let (mut items, mut lines, _) =
+                    float_item(image, &self.setup, self.col_x(), frame_y);
                 for item in &mut items {
                     if let Some(source) = item.source_mut() {
                         source.rebase(*base);
@@ -2377,7 +2410,45 @@ impl Flow {
                 top += line.h;
             }
         }
-        if let Some(deco) = &pb.deco {
+        if grouped {
+            // Each paragraph's part of the shared box, the last one down to the frame's
+            // bottom.
+            let mut items = Vec::new();
+            let mut top = y;
+            let mut previous_end = y;
+            for (i, (paragraph, _)) in paragraphs.iter().enumerate() {
+                if i > 0 {
+                    top += frame_gap(&paragraphs[i - 1].0, paragraph);
+                }
+                let mut bottom = top + paragraph.height();
+                if i + 1 == paragraphs.len() {
+                    bottom = bottom.max(y + height);
+                }
+                if let Some(deco) = &paragraph.deco {
+                    let (above, below) = joins[i];
+                    deco_items_joined(
+                        deco,
+                        top,
+                        bottom,
+                        Joined {
+                            above,
+                            from: previous_end,
+                            shade_from: false,
+                            below,
+                        },
+                        &mut items,
+                    );
+                }
+                previous_end = bottom;
+                top = bottom;
+            }
+            if let Some(page) = self.pages.last_mut() {
+                for mut item in items {
+                    item.translate(x, 0.0);
+                    page.items.push(item);
+                }
+            }
+        } else if let Some(deco) = &pb.deco {
             let mut items = Vec::new();
             deco_items_joined(
                 deco,

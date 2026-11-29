@@ -50,6 +50,11 @@ pub(crate) struct Ctx<'a> {
     /// Text box being stacked: (index offset of the shape in its paragraph, next
     /// paragraph index); its lines carry [`LineSource::TextBox`].
     pub textbox: Option<(u32, u32)>,
+    /// Line widths of a linked text-box story poured through frames of different widths
+    /// (`wps:linkedTxbx`): zones in the coordinates of the next stack (y from its top,
+    /// x from its left) narrowing its lines to the frame each will stand in. Taken by
+    /// that stack only (nested stacks such as table cells do not see them).
+    pub story_zones: Option<Vec<WrapZone>>,
 }
 
 /// Break requested after a band.
@@ -437,6 +442,36 @@ pub(crate) fn rewrap_para(
     )
 }
 
+/// Lay a paragraph of a text-box story out again within `zones`, its lines keeping the
+/// source (text box, note, …) and list label they were built with.
+fn rewrap_story_para(
+    ctx: &mut Ctx<'_>,
+    p: &Paragraph,
+    pb: &ParaBlock,
+    width: f32,
+    zones: &[WrapZone],
+) -> Result<ParaBlock, LayoutError> {
+    let props = para_props(ctx.doc, p);
+    let source = pb
+        .lines
+        .iter()
+        .flat_map(|band| band.lines.iter())
+        .map(|l| l.source)
+        .next()
+        .unwrap_or(LineSource::Other);
+    para_block(
+        ctx,
+        p,
+        props,
+        pb.label.clone(),
+        source,
+        width,
+        None,
+        pb.pure,
+        zones,
+    )
+}
+
 #[allow(clippy::too_many_arguments)]
 fn para_block(
     ctx: &mut Ctx<'_>,
@@ -808,6 +843,8 @@ pub(crate) struct Stack {
     /// (top, band) pairs, top relative to the stack top.
     pub bands: Vec<(f32, Band)>,
     pub h: f32,
+    /// Header / footer frames anchored to the page or the margins.
+    pub placed: Vec<PlacedFrame>,
     /// Anchored pictures with the top of their anchor paragraph.
     pub floats: Vec<(f32, Float)>,
 }
@@ -851,21 +888,42 @@ fn header_frame(
     p: &Paragraph,
     inherited: bool,
 ) -> Option<Box<bo_model::FloatingFrame>> {
-    let frame = if p.props.floating_frame.is_some() {
-        p.props.floating_frame.clone()
-    } else if inherited {
+    // A paragraph's own framePr overlays its style's one attribute by attribute.
+    let frame = if inherited {
         para_props(doc, p).floating_frame
     } else {
-        None
+        p.props.floating_frame.clone()
     };
+    // Frames anchored to the page or the margins are placed on the page by the header
+    // and footer pass ([`Stack::placed`]); text-anchored ones inside the story.
     frame.filter(|f| {
-        matches!(f.h_anchor.as_deref(), None | Some("text"))
-            && matches!(f.v_anchor.as_deref(), None | Some("text"))
-            && matches!(
+        !text_anchored(f)
+            || matches!(
                 f.x_align.as_deref(),
                 None | Some("left" | "center" | "right")
             )
     })
+}
+
+/// A header / footer frame placed in the story (both anchors `text`, the default).
+fn text_anchored(f: &bo_model::FloatingFrame) -> bool {
+    matches!(f.h_anchor.as_deref(), None | Some("text"))
+        && matches!(f.v_anchor.as_deref(), None | Some("text"))
+}
+
+/// Bands of a header / footer frame anchored to the page or the margins (§17.3.1.11
+/// framePr `w:hAnchor` / `w:vAnchor` `page` / `margin`), placed on the page once its
+/// geometry is known.
+#[derive(Debug, Clone)]
+pub(crate) struct PlacedFrame {
+    /// Bands `start..end` of the stack.
+    pub start: usize,
+    pub end: usize,
+    pub frame: Box<bo_model::FloatingFrame>,
+    /// Frame width (points).
+    pub width: f32,
+    /// Where the stack put the frame's top-left corner (relative to the stack).
+    pub origin: (f32, f32),
 }
 
 type HeaderFrameGroup = (
@@ -944,6 +1002,7 @@ fn stack_blocks_impl(
     header_footer: bool,
 ) -> Result<Stack, LayoutError> {
     let mut st = Stack::default();
+    let story = ctx.story_zones.take();
     let inherited_frames = header_footer
         && (ctx.doc.default_para.floating_frame.is_some()
             || ctx
@@ -1062,6 +1121,32 @@ fn stack_blocks_impl(
                     };
                 }
                 y += before + frame_offset;
+                // A linked story: the paragraph broken again at the width of the frame each
+                // of its lines stands in.
+                let pb = match &story {
+                    Some(zones) if frame.is_none() => {
+                        let local: Vec<WrapZone> = zones
+                            .iter()
+                            .filter(|z| z.bottom > y)
+                            .map(|z| WrapZone {
+                                top: z.top - y,
+                                bottom: z.bottom - y,
+                                ..z.clone()
+                            })
+                            .collect();
+                        if local.is_empty() {
+                            pb
+                        } else {
+                            let again = rewrap_story_para(ctx, p, &pb, paragraph_width, &local)?;
+                            if joined_above.is_some() || joined_below {
+                                regroup(&again, joined_above.is_some(), joined_below)
+                            } else {
+                                again
+                            }
+                        }
+                    }
+                    _ => pb,
+                };
                 let y0 = y;
                 let first_idx = st.bands.len();
                 for mut band in pb.lines {
@@ -1118,6 +1203,15 @@ fn stack_blocks_impl(
                         *top += dy;
                         *band = band.translated(dx, 0.0);
                     }
+                    if !text_anchored(&frame) {
+                        st.placed.push(PlacedFrame {
+                            start: first_idx,
+                            end: st.bands.len(),
+                            frame: frame.clone(),
+                            width: paragraph_width,
+                            origin: (dx, old_y + dy),
+                        });
+                    }
                     y = old_y;
                     prev = old_prev;
                     open = old_open;
@@ -1141,6 +1235,7 @@ fn stack_blocks_impl(
         }
     }
     st.h = y.max(0.0);
+    ctx.story_zones = story;
     Ok(st)
 }
 
@@ -1208,13 +1303,59 @@ pub(crate) struct CellBox {
     /// does (measured black-box, docs/ui/REPORT.md "Dàn trang vòng 3", office-17).
     pub rows_spanned: usize,
     pub span_below: f32,
-    /// Tracked cell insertion/deletion in markup (§17.13.5.4 cellIns, §17.13.5.3
-    /// cellDel): (author colour, deleted).
-    pub revision: Option<(Color, bool)>,
+    /// Highlight of a tracked cell in markup (§17.13.5.4 cellIns, §17.13.5.3 cellDel,
+    /// §17.13.5.6 cellMerge): the Advanced Track Changes Options colour of its kind.
+    pub revision: Option<Color>,
     /// Table with cell spacing (§17.4.44 tblCellSpacing): room above and below the
     /// cell's own box inside the row band (0 otherwise); the cell then draws all four of
     /// its edges around that box.
     pub inset: [f32; 2],
+}
+
+/// Default table cell highlighting of the Advanced Track Changes Options: inserted,
+/// deleted, merged and split cells (measured on the reference in all markup: #E1F2FA,
+/// #FCE6F4, #FEF4DE, #FCE3D0; docs/ui/REPORT.md "Dàn trang vòng 10").
+pub const CELL_HIGHLIGHT: [Color; 4] = [
+    Color {
+        r: 0xE1,
+        g: 0xF2,
+        b: 0xFA,
+    },
+    Color {
+        r: 0xFC,
+        g: 0xE6,
+        b: 0xF4,
+    },
+    Color {
+        r: 0xFE,
+        g: 0xF4,
+        b: 0xDE,
+    },
+    Color {
+        r: 0xFC,
+        g: 0xE3,
+        b: 0xD0,
+    },
+];
+
+/// Highlight of a tracked cell (§17.13.5.4 cellIns, §17.13.5.3 cellDel, §17.13.5.6
+/// cellMerge): a `cellMerge` with a revised `w:vMerge` is a merged cell, one with only
+/// `w:vMergeOrig` a split cell (black-box: the reference labels them "Merged Cells" /
+/// "Split Cells"). Hidden reviewers' cells stay plain.
+pub(crate) fn cell_highlight(p: &bo_model::CellProps, marks: &crate::MarkFilter) -> Option<Color> {
+    let (kind, info) = if let Some(m) = &p.del {
+        (1, &m.info)
+    } else if let Some(m) = &p.ins {
+        (0, &m.info)
+    } else if let Some(m) = &p.merge {
+        (if m.v_merge.is_some() { 2 } else { 3 }, &m.info)
+    } else {
+        return None;
+    };
+    if marks.hide_ins_del || marks.hides(&info.author) {
+        return None;
+    }
+    Some(marks.cell_colors[kind].unwrap_or(CELL_HIGHLIGHT[kind]))
 }
 
 /// A laid-out row.
@@ -2036,14 +2177,10 @@ pub(crate) fn layout_table(
             } else if !continued {
                 h = h.max(needed);
             }
-            // §17.13.5.4 cellIns / §17.13.5.3 cellDel shown in markup.
-            let revision = match (&cell.props.del, &cell.props.ins) {
-                (Some(m), _) if markup => Some((crate::style::author_color(&m.info.author), true)),
-                (None, Some(m)) if markup => {
-                    Some((crate::style::author_color(&m.info.author), false))
-                }
-                _ => None,
-            };
+            // §17.13.5.4 cellIns / §17.13.5.3 cellDel / §17.13.5.6 cellMerge shown in markup.
+            let revision = markup
+                .then(|| cell_highlight(&cell.props, &ctx.marks))
+                .flatten();
             cells.push(CellBox {
                 x: cx,
                 w,
@@ -2116,19 +2253,14 @@ pub(crate) fn layout_table(
             (None, Some(m)) if markup => Some((crate::style::author_color(&m.info.author), false)),
             _ => None,
         };
-        // Change bar: cell/row/table property changes, merges, grid changes, cells.
+        // Change bar: cell/row/table property changes and grid changes. Inserted, deleted,
+        // merged and split cells are highlighted instead; their changed-line bar is the
+        // markup's own (black-box: the reference draws only its grey bar in the margin
+        // beside them, the one it draws for changed text).
         let changed = row
             .cells
             .iter()
-            .find_map(|c| {
-                let p = &c.props;
-                p.change
-                    .as_ref()
-                    .map(|ch| &ch.info)
-                    .or(p.merge.as_ref().map(|m| &m.info))
-                    .or(p.ins.as_ref().map(|m| &m.info))
-                    .or(p.del.as_ref().map(|m| &m.info))
-            })
+            .find_map(|c| c.props.change.as_ref().map(|ch| &ch.info))
             .or(row.props.change.as_ref().map(|ch| &ch.info))
             .or(t.props.change.as_ref().map(|ch| &ch.info))
             .filter(|_| markup)
@@ -2264,33 +2396,17 @@ pub(crate) fn row_band(
     for c in &row.cells {
         let x0 = table_x + c.x;
         let x1 = x0 + c.w;
-        if let Some((color, deleted)) = c.revision {
-            // Tracked cell: tint of the author's colour; deleted cells crossed out.
-            let tint = |v: u8| (f32::from(v) * 0.25 + 255.0 * 0.75) as u8;
+        if let Some(color) = c.revision {
+            // Tracked cell: the whole cell filled with its highlight (no cross-out).
             band.items.push(PageItem::Rect {
                 x: x0,
                 y: 0.0,
                 w: c.w,
                 h,
-                color: Color {
-                    r: tint(color.r),
-                    g: tint(color.g),
-                    b: tint(color.b),
-                },
+                color,
                 layer: Layer::Back,
                 pattern: None,
             });
-            if deleted {
-                band.items.push(PageItem::Rule {
-                    x1: x0,
-                    y1: 0.0,
-                    x2: x1,
-                    y2: h,
-                    width: 0.75,
-                    color,
-                    style: "single".into(),
-                });
-            }
         }
         let spaced = row.frame.is_some();
         let (cy0, cy1) = if spaced {

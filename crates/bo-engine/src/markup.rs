@@ -78,6 +78,16 @@ pub struct MarkupOptions {
     pub move_from_color: String,
     /// Moved-to colour (`RRGGBB`); empty = the move colour.
     pub move_to_color: String,
+    /// Table cell highlighting (`RRGGBB`) of inserted, deleted, merged and split cells
+    /// (§17.13.5.4 cellIns, §17.13.5.3 cellDel, §17.13.5.6 cellMerge); empty = the
+    /// default ([`bo_layout::CELL_HIGHLIGHT`]).
+    pub cell_ins_color: String,
+    /// Deleted cells.
+    pub cell_del_color: String,
+    /// Merged cells.
+    pub cell_merge_color: String,
+    /// Split cells.
+    pub cell_split_color: String,
 }
 
 impl Default for MarkupOptions {
@@ -106,6 +116,10 @@ impl Default for MarkupOptions {
             move_to_mark: "doubleUnderline".to_owned(),
             move_from_color: String::new(),
             move_to_color: String::new(),
+            cell_ins_color: String::new(),
+            cell_del_color: String::new(),
+            cell_merge_color: String::new(),
+            cell_split_color: String::new(),
         }
     }
 }
@@ -258,6 +272,12 @@ impl MarkupOptions {
             move_to_mark: Some(ins_code(&self.move_to_mark)),
             move_from_color: hex(&self.move_from_color),
             move_to_color: hex(&self.move_to_color),
+            cell_colors: [
+                hex(&self.cell_ins_color),
+                hex(&self.cell_del_color),
+                hex(&self.cell_merge_color),
+                hex(&self.cell_split_color),
+            ],
             ..MarkFilter::default()
         };
         f.hide_reviewers(self.hidden_reviewers.iter().map(String::as_str));
@@ -286,23 +306,55 @@ impl MarkupOptions {
                 continue;
             }
             out.push(Mark {
+                // Table cell changes: balloons and connecting lines by kind (black-box, all
+                // markup: inserted #70B7ED, deleted #EF70BC, merged #E5B030, split #C77840).
+                color: match r.kind {
+                    RevKind::CellInsert => Some(Color {
+                        r: 0x70,
+                        g: 0xB7,
+                        b: 0xED,
+                    }),
+                    RevKind::CellDelete => Some(Color {
+                        r: 0xEF,
+                        g: 0x70,
+                        b: 0xBC,
+                    }),
+                    RevKind::CellMerge if r.detail.contains(&"split") => Some(Color {
+                        r: 0xC7,
+                        g: 0x78,
+                        b: 0x40,
+                    }),
+                    RevKind::CellMerge => Some(Color {
+                        r: 0xE5,
+                        g: 0xB0,
+                        b: 0x30,
+                    }),
+                    _ => None,
+                },
                 id: r.id,
                 kind,
                 start: pos(r.start),
                 end: pos(r.end),
                 author: r.author.clone(),
                 date: r.date.clone(),
-                text: if kind == MarkKind::Format {
-                    format_text(&r.detail)
-                } else {
-                    r.text.clone()
+                text: match r.kind {
+                    // Table cell changes are named in their balloon (black-box, all markup:
+                    // "Inserted Cells", "Deleted Cells", "Merged Cells", "Split Cells").
+                    RevKind::CellInsert => "Inserted Cells".to_owned(),
+                    RevKind::CellDelete => "Deleted Cells".to_owned(),
+                    RevKind::CellMerge if r.detail.contains(&"split") => "Split Cells".to_owned(),
+                    RevKind::CellMerge => "Merged Cells".to_owned(),
+                    _ if kind == MarkKind::Format => format_text(&r.detail),
+                    _ => r.text.clone(),
                 },
                 done: false,
                 // All markup: formatting changes always in balloons ("Formatted: Font: Bold"),
-                // deletions too when asked, as the reference shows revisions.
+                // deletions too when asked, as the reference shows revisions; table cell
+                // insertions, deletions, merges and splits always.
                 balloon: all
                     && !self.inline
                     && (kind == MarkKind::Format
+                        || matches!(r.kind, RevKind::CellInsert | RevKind::CellDelete)
                         || (self.deletion_balloons && kind != MarkKind::Insert)),
             });
         }
@@ -320,6 +372,7 @@ impl MarkupOptions {
                     text.push_str(&format!("\n↳ {}: {}", r.author, r.text));
                 }
                 out.push(Mark {
+                    color: None,
                     id: c.id,
                     kind: MarkKind::Comment,
                     start: pos(start),
@@ -441,6 +494,18 @@ pub struct MarkupUpdate {
     /// Moved-to colour.
     #[serde(default)]
     pub move_to_color: Option<String>,
+    /// Inserted cells colour (empty = default).
+    #[serde(default)]
+    pub cell_ins_color: Option<String>,
+    /// Deleted cells colour.
+    #[serde(default)]
+    pub cell_del_color: Option<String>,
+    /// Merged cells colour.
+    #[serde(default)]
+    pub cell_merge_color: Option<String>,
+    /// Split cells colour.
+    #[serde(default)]
+    pub cell_split_color: Option<String>,
 }
 
 impl MarkupOptions {
@@ -506,6 +571,18 @@ impl MarkupOptions {
         if let Some(v) = u.move_to_color {
             self.move_to_color = v;
         }
+        if let Some(v) = u.cell_ins_color {
+            self.cell_ins_color = v;
+        }
+        if let Some(v) = u.cell_del_color {
+            self.cell_del_color = v;
+        }
+        if let Some(v) = u.cell_merge_color {
+            self.cell_merge_color = v;
+        }
+        if let Some(v) = u.cell_split_color {
+            self.cell_split_color = v;
+        }
         if let Some(v) = u.balloon_width.filter(|w| w.is_finite() && *w > 0.0) {
             self.balloon_width = v;
         }
@@ -545,5 +622,43 @@ mod tests {
         }));
         assert_eq!(o.hidden_reviewers, ["A", "B"]);
         assert!(!o.apply(MarkupUpdate::default()));
+    }
+
+    /// Reference (round 10, `tc/cells.docx`, all markup): each tracked cell change has a
+    /// balloon named by kind, coloured by kind (#70B7ED, #EF70BC, #E5B030, #C77840).
+    #[test]
+    fn table_cell_changes_get_balloons_by_kind() {
+        let item = |id, kind, detail: Vec<&'static str>| RevisionItem {
+            id,
+            kind,
+            author: "Scratch".into(),
+            date: None,
+            start: bo_edit::Pos::new(id as usize, 0),
+            end: bo_edit::Pos::new(id as usize, 4),
+            text: String::new(),
+            story: None,
+            detail,
+        };
+        let revisions = [
+            item(1, RevKind::CellInsert, vec![]),
+            item(2, RevKind::CellDelete, vec![]),
+            item(3, RevKind::CellMerge, vec![]),
+            item(4, RevKind::CellMerge, vec!["split"]),
+        ];
+        let marks = MarkupOptions::default().marks(&revisions, &[]);
+        let got: Vec<(&str, bool, Option<Color>)> = marks
+            .iter()
+            .map(|m| (m.text.as_str(), m.balloon, m.color))
+            .collect();
+        let c = |h: &str| Color::from_hex(h);
+        assert_eq!(
+            got,
+            [
+                ("Inserted Cells", true, c("70B7ED")),
+                ("Deleted Cells", true, c("EF70BC")),
+                ("Merged Cells", true, c("E5B030")),
+                ("Split Cells", true, c("C77840")),
+            ]
+        );
     }
 }

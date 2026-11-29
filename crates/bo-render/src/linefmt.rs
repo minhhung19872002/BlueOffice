@@ -50,7 +50,7 @@ pub(crate) fn commands(
                     segs: polygon(&corners),
                 });
                 let mut s = stroke.clone();
-                s.color = sample(stops, (t0 + t1) / 2.0, alpha);
+                s.color = sample(stops, f32::midpoint(t0, t1), alpha);
                 line(segs, &s, d, out);
                 out.push(Command::PopClip);
             }
@@ -183,8 +183,10 @@ type End = ((f32, f32), (f32, f32), usize);
 
 fn end_point(s: &PathSeg) -> Option<(f32, f32)> {
     match *s {
-        PathSeg::M(x, y) | PathSeg::L(x, y) | PathSeg::Q(_, _, x, y) => Some((x, y)),
-        PathSeg::C(_, _, _, _, x, y) => Some((x, y)),
+        PathSeg::M(x, y)
+        | PathSeg::L(x, y)
+        | PathSeg::Q(_, _, x, y)
+        | PathSeg::C(_, _, _, _, x, y) => Some((x, y)),
         PathSeg::Z => None,
     }
 }
@@ -241,11 +243,10 @@ fn shorten(segs: &mut [PathSeg], e: End, by: f32) {
     let (nx, ny) = (px - ux * by, py - uy * by);
     if let Some(s) = segs.get_mut(i) {
         match s {
-            PathSeg::M(x, y) | PathSeg::L(x, y) | PathSeg::Q(_, _, x, y) => {
-                *x = nx;
-                *y = ny;
-            }
-            PathSeg::C(_, _, _, _, x, y) => {
+            PathSeg::M(x, y)
+            | PathSeg::L(x, y)
+            | PathSeg::Q(_, _, x, y)
+            | PathSeg::C(_, _, _, _, x, y) => {
                 *x = nx;
                 *y = ny;
             }
@@ -276,7 +277,7 @@ fn offset(segs: &[PathSeg], d: f32) -> Vec<PathSeg> {
             y1 = y1.max(*y);
         }
         let map: Box<dyn Fn(f32, f32) -> (f32, f32)> = if closed {
-            let (cx, cy) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+            let (cx, cy) = (f32::midpoint(x0, x1), f32::midpoint(y0, y1));
             let (bw, bh) = ((x1 - x0).max(0.01), (y1 - y0).max(0.01));
             let (kx, ky) = (
                 ((bw - 2.0 * d) / bw).max(0.0),

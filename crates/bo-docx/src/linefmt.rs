@@ -69,10 +69,10 @@ pub(crate) fn xml(s: Option<&ShapeStyle>) -> (String, Option<String>, String) {
     }
     for (name, a) in [("headEnd", &f.head), ("tailEnd", &f.tail)] {
         let Some(a) = a else { continue };
-        let kind = match a.kind.as_str() {
-            k @ ("triangle" | "stealth" | "diamond" | "oval" | "arrow") => k,
-            _ => continue,
-        };
+        let kind = a.kind.as_str();
+        if !matches!(kind, "triangle" | "stealth" | "diamond" | "oval" | "arrow") {
+            continue;
+        }
         let mut e = format!("<a:{name} type=\"{kind}\"");
         for (attr, v) in [("w", &a.w), ("len", &a.len)] {
             if matches!(v.as_str(), "sm" | "med" | "lg") {

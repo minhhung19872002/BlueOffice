@@ -438,6 +438,7 @@ mod tests {
             sharpen: 25_000,
             saturation: Some(0),
             grayscale: true,
+            temperature: Some(4700),
             bilevel: Some(50_000),
             duotone: Some([0x00_0000, 0xFF_EEDD]),
             color_change: Some(ColorChange {

@@ -651,7 +651,7 @@ mod tests {
         let mut cool = one([128, 128, 128]);
         apply(&mut cool, &fx_of(|f| f.temperature = Some(1500)));
         assert!(cool.pixels[0] < 128 && cool.pixels[2] > 128);
-        assert!(PictureFx::from_key("t=4700").temperature == Some(4700));
+        assert_eq!(PictureFx::from_key("t=4700").temperature, Some(4700));
     }
 
     #[test]

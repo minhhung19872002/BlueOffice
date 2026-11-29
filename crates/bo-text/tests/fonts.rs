@@ -256,6 +256,26 @@ fn line_metrics_follow_the_windows_text_metrics() {
     assert!(((a + d + g) / em - 1.1724).abs() < 1e-3);
 }
 
+/// East Asian fonts (OS/2 code pages JIS / Chinese / Korean) take 1.3 × their Windows extent,
+/// split evenly above and below, without external leading (reference: SimSun / MS Gothic
+/// 1.0 em → 15.6 pt lines at 12 pt, Microsoft YaHei 1.32 em → 20.58 pt, Malgun Gothic
+/// 1.33 em → 20.76 pt; layout round 13).
+#[test]
+fn east_asian_fonts_take_thirty_percent_more_line() {
+    let mut fm = manager();
+    let t = fm.resolve("Times New Roman", false, false).unwrap();
+    let mut info = fm.info(t).clone();
+    assert!(!info.east_asian);
+    info.win_ascent = 220;
+    info.win_descent = 36;
+    info.external_leading = 36;
+    info.east_asian = true;
+    let (a, d, g) = info.line_metrics();
+    assert!((a - (220.0 + 0.15 * 256.0)).abs() < 1e-3);
+    assert!((d - (36.0 + 0.15 * 256.0)).abs() < 1e-3);
+    assert!(g.abs() < 1e-6);
+}
+
 /// Hostile files (one text box of megabytes without a break opportunity): the run is
 /// cut and measured in many different pieces, each shaped once. The shaping cache must
 /// neither keep the long texts nor grow past its byte budget.

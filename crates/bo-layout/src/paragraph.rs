@@ -152,7 +152,16 @@ impl Extents {
     /// supplies missing glyphs (Cambria lines keep Cambria's height where our
     /// stand-in lacks Vietnamese glyphs).
     fn add(&mut self, st: &RunStyle) {
-        let (a, d, g) = st.line;
+        self.add_face(st, None);
+    }
+
+    /// [`Extents::add`] for text drawn with `face`: the East Asian slot's own font gives
+    /// its extents.
+    fn add_face(&mut self, st: &RunStyle, face: Option<FaceId>) {
+        let (a, d, g) = match face {
+            Some(f) if f == st.faces[2] && f != st.face => st.line_ea,
+            _ => st.line,
+        };
         let (size, shift) = match st.script {
             Some((base, s)) => (base, st.shift - s),
             None => (st.size, st.shift),
@@ -201,7 +210,7 @@ fn row_height(pieces: &[Piece], styles: &[RunStyle], mark: &RunStyle, spacing: L
             obj = obj.max(p.obj_h);
             obj_depth = obj_depth.max(p.obj_d);
         } else {
-            ext.add(&styles[p.style]);
+            ext.add_face(&styles[p.style], Some(p.face));
         }
     }
     if needs_mark_extents(pieces, styles) {
@@ -1879,7 +1888,7 @@ fn layout_uncached(
                     obj_ascent = obj_ascent.max(p.obj_h);
                     obj_descent = obj_descent.max(p.obj_d);
                 } else {
-                    ext.add(st);
+                    ext.add_face(st, Some(p.face));
                 }
                 let x0 = offset + xs[i] + extra;
                 let x_next = offset + xs[i + 1] + extra;

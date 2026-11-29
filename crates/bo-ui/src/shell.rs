@@ -60,6 +60,8 @@ pub(crate) mod r23;
 pub(crate) mod r24;
 #[path = "doc_r25.rs"]
 mod r25;
+#[path = "doc_r26.rs"]
+mod r26;
 #[path = "doc_r3.rs"]
 mod r3;
 #[path = "doc_r4.rs"]
@@ -236,6 +238,9 @@ pub enum Request {
     /// Insert › Screenshot › Screen Clipping: freeze the screen, let the user drag a region
     /// and insert it with [`DocWindow::insert_picture`] (round 18).
     ScreenClip,
+    /// Ctrl+F6 / Alt+F6 (`true`) and Ctrl+Shift+F6 / Alt+Shift+F6: activate the next or
+    /// previous BlueDoc window (round 26).
+    CycleWindow(bool),
 }
 
 /// A merged e-mail for the system's mail program.
@@ -400,6 +405,7 @@ pub struct DocWindow {
     r23: Box<r23::R23>,
     r24: Box<r24::R24>,
     r25: Box<r25::R25>,
+    r26: Box<r26::R26>,
 }
 
 /// Font sizes offered by the size box (points).
@@ -621,6 +627,7 @@ impl DocWindow {
             r23: Box::default(),
             r24: Box::default(),
             r25: Box::default(),
+            r26: Box::default(),
         }
     }
 
@@ -2298,6 +2305,9 @@ impl DocWindow {
         if let Some(r) = self.r21_guard(id) {
             return r;
         }
+        if let Some(r) = self.r26_action(id) {
+            return r;
+        }
         if let Some(r) = self.r24_action(id) {
             return r;
         }
@@ -3283,6 +3293,10 @@ impl DocWindow {
         if let Some(redraw) = self.r25_input(&input, text) {
             return redraw;
         }
+        // Round 26: the reference's remaining key bindings.
+        if let Some(redraw) = self.r26_input(&input, text) {
+            return redraw;
+        }
         if let Input::Move { x, y } | Input::Drag { x, y } = input {
             self.pointer = (x, y);
         }
@@ -4207,6 +4221,7 @@ impl DocWindow {
         self.r23_paint(p);
         self.r24_paint(p);
         self.r25_paint(p);
+        self.r26_paint(p);
         if let Some(menu) = &self.menu {
             menu.paint(p, &self.r10_menu_theme(), &self.icons);
             self.r10_paint_menu(p);

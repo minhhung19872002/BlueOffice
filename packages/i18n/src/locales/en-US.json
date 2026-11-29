@@ -17357,5 +17357,19 @@
     "ssModerate": "Moderate Effect",
     "ssIntense": "Intense Effect",
     "themeStyles": "Theme Styles"
+  },
+  "doc26": {
+    "markTocTitle": "Mark Table of Contents Entry",
+    "entry": "Entry:",
+    "tableId": "Table identifier:",
+    "level": "Level:",
+    "mark": "Mark",
+    "applyStyles": "Apply Styles",
+    "styleName": "Style Name:",
+    "reapply": "Reapply",
+    "modify": "Modify...",
+    "autoComplete": "AutoComplete style names",
+    "moveWhere": "Move to where?",
+    "copyWhere": "Copy to where?"
   }
 }

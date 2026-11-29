@@ -17357,5 +17357,19 @@
     "ssModerate": "Hiệu ứng vừa",
     "ssIntense": "Hiệu ứng đậm",
     "themeStyles": "Kiểu chủ đề"
+  },
+  "doc26": {
+    "markTocTitle": "Đánh dấu mục mục lục",
+    "entry": "Mục:",
+    "tableId": "Mã bảng:",
+    "level": "Cấp:",
+    "mark": "Đánh dấu",
+    "applyStyles": "Áp dụng kiểu",
+    "styleName": "Tên kiểu:",
+    "reapply": "Áp dụng lại",
+    "modify": "Sửa...",
+    "autoComplete": "Tự hoàn thành tên kiểu",
+    "moveWhere": "Di chuyển tới đâu?",
+    "copyWhere": "Sao chép tới đâu?"
   }
 }

@@ -146,6 +146,11 @@ impl TitleBar {
         std::mem::replace(&mut self.maximized, maximized) != maximized
     }
 
+    /// Whether the window is maximised (round 26: Ctrl+F5 restores only then).
+    pub fn maximized(&self) -> bool {
+        self.maximized
+    }
+
     /// Lay out for a window `width` pixels wide.
     pub fn layout(
         &mut self,

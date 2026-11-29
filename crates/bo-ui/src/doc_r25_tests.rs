@@ -755,12 +755,10 @@ fn ctrl_alt_shortcuts_open_paste_special_and_create_comment_and_notes() {
         alt: true,
         shift: false,
     };
+    // Round 26: Ctrl+Alt+V pastes formatting on the reference (FindKey PasteFormat; no dialog\n    // opened when pressed for real).
     let mut w = window(Ctx::Text);
-    assert!(w.handle(Input::Key(Key::Letter('v'), mods), &Fixed));
-    assert_eq!(
-        w.r3_form_kind(),
-        Some(crate::doc_forms::DocFormKind::PasteSpecial)
-    );
+    w.handle(Input::Key(Key::Letter('v'), mods), &Fixed);
+    assert_eq!(w.r3_form_kind(), None);
 
     let mut w = window(Ctx::Text);
     assert!(w.handle(Input::Key(Key::Letter('m'), mods), &Fixed));
@@ -833,10 +831,11 @@ fn keyboard_format_copy_waits_for_paste_and_can_be_reused() {
     });
     assert!(w.action("format.painter"));
     assert!(w.painter);
+    // Round 26: Ctrl+Alt+C / Ctrl+Alt+V on the reference (Ctrl+Shift+C is unbound there).
     let mods = Mods {
         ctrl: true,
-        shift: true,
-        alt: false,
+        shift: false,
+        alt: true,
     };
     w.handle(Input::Key(Key::Letter('c'), mods), &Fixed);
     assert!(!w.painter, "keyboard copy must not arm the mouse painter");

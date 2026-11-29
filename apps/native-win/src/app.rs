@@ -868,6 +868,22 @@ impl Shell {
                     }
                 }
                 Request::ActivateWindow(h) => win32::activate_window(h),
+                // Round 26: Ctrl+F6 / Ctrl+Shift+F6 go round the BlueDoc windows in a fixed
+                // order (window handles), as the reference's NextWindow / PrevWindow.
+                Request::CycleWindow(next) => {
+                    let mut wins: Vec<isize> = win32::app_windows(" \u{2014} BlueDoc")
+                        .into_iter()
+                        .map(|(h, _)| h)
+                        .collect();
+                    wins.sort_unstable();
+                    if let Some(i) = wins.iter().position(|h| *h == self.hwnd) {
+                        let n = wins.len();
+                        let j = if next { (i + 1) % n } else { (i + n - 1) % n };
+                        if j != i {
+                            win32::activate_window(wins[j]);
+                        }
+                    }
+                }
                 // Insert › Screenshot: the other programs' windows, then the chosen one.
                 Request::ListScreenshotWindows => redraw |= self.screenshot_gallery(),
                 Request::CaptureWindow(h) => {

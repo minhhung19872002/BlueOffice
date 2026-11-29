@@ -95,7 +95,8 @@ fn formatting_shortcuts_apply_to_selection_and_undo() {
 
 #[test]
 fn ctrl_alt_symbols_replace_selection_and_undo() {
-    for (letter, symbol) in [('c', "©"), ('r', "®"), ('t', "™")] {
+    // Ctrl+Alt+C copies formatting on the reference (round 26: FindKey CopyFormat).
+    for (letter, symbol) in [('r', "®"), ('t', "™")] {
         let mut w = window();
         w.view.run_command(Command::InsertText {
             text: "original".into(),

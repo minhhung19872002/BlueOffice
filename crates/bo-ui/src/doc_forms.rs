@@ -58,6 +58,8 @@ pub(crate) mod r22;
 pub(crate) mod r23;
 #[path = "doc_forms24.rs"]
 pub(crate) mod r24;
+#[path = "doc_forms26.rs"]
+pub(crate) mod r26;
 pub(crate) use r5::{open_manage_styles, ManagedStyle};
 pub(crate) use r7::INSPECT;
 
@@ -243,6 +245,10 @@ pub(crate) enum DocFormKind {
     ManualHyph24,
     /// Insert › Quick Parts › Building Blocks Organizer… (round 24).
     Organizer24,
+    /// Alt+Shift+O: Mark Table of Contents Entry (round 26).
+    MarkToc26,
+    /// Ctrl+Shift+S: Apply Styles (round 26).
+    ApplyStyles26,
 }
 
 /// What the owner does after an input.
@@ -948,7 +954,7 @@ impl DocForm {
                 self.form.enable("bookmark", range);
             }
             (DocFormKind::Protect, _) => {}
-            (k, _) if r24::handles(k) => {}
+            (k, _) if r24::handles(k) || r26::handles(k) => {}
             (k, _) if r23::handles(k) => self.r23_changed(id),
             (k, _) if r18::handles(k) => self.r18_changed(id),
             (k, _) if r15::handles(k) => self.r15_changed(id),
@@ -975,6 +981,9 @@ impl DocForm {
     }
 
     fn clicked(&mut self, id: &str) -> FormOut {
+        if let Some(out) = self.r26_clicked(id) {
+            return out;
+        }
         if let Some(out) = self.r24_clicked(id) {
             return out;
         }
@@ -1130,6 +1139,9 @@ impl DocForm {
     }
 
     fn ok(&mut self) -> FormOut {
+        if let Some(out) = self.r26_ok() {
+            return out;
+        }
         if let Some(out) = self.r24_ok() {
             return out;
         }
@@ -1481,6 +1493,8 @@ impl DocForm {
             | DocFormKind::Hyphenation24
             | DocFormKind::ManualHyph24
             | DocFormKind::Organizer24 => FormOut::Redraw,
+            // Round 26: answered by `r26_ok` above.
+            DocFormKind::MarkToc26 | DocFormKind::ApplyStyles26 => FormOut::Redraw,
         }
     }
 
@@ -3373,6 +3387,7 @@ pub(crate) fn open(kind: DocFormKind, s: &Strings, c: &FormContext) -> DocForm {
         | DocFormKind::Hyphenation24
         | DocFormKind::ManualHyph24
         | DocFormKind::Organizer24 => r24::open(kind, s, c),
+        DocFormKind::MarkToc26 | DocFormKind::ApplyStyles26 => r26::open(kind, s, c),
         DocFormKind::Zoom => {
             let mut f = DocForm::new(kind, &tr("docR4.zoomTitle", "Zoom"), (381.0, 258.0), vec![]);
             f.label(

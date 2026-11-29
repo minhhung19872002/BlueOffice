@@ -1061,3 +1061,60 @@ canvas-host 57 / 57 + `tsc`; clippy sạch (bo-layout, bo-render, bo-raster, bo-
 Ảnh (đối chiếu trái, BlueDoc trước, BlueDoc sau; tô nền: trước | sau, chưa có cột đối chiếu):
 `scratchpad/show/docfid-54-page-fill-effects-gallery.png`, `docfid-55-picture-fill-smoothing.png`,
 `docfid-56-drop-caps-layout01.png`, `docfid-57-drop-caps-gen14.png`, `docfid-58-merged-cell-across-pages-office32.png`.
+
+## Dàn trang vòng 10 — khung đoạn, hộp văn bản liên kết, màu ô theo dõi thay đổi (2026-11-29)
+
+Đo trình soạn thảo đối chiếu bằng phiên COM riêng (mở chỉ đọc bản sao trong scratch), `Range.Information(5/6)`
+(lượng tử 0,6 pt), `Frames`, `Shapes`, ảnh `PrintWindow` ở zoom 100 % / 125 % DPI. Không dùng phím / chuột thật.
+Mẫu sinh bằng python-docx trong scratch (`l10/genstyle.py`, `gentb.py`, `gencells.py`, `gentext.py`). Ảnh
+(đối chiếu trái, BlueDoc phải): `scratchpad/show/doclayout-10-01…21-*.png`.
+
+1. **Sửa thuộc tính khung ghi lại XML** (§17.3.1.11 framePr). `bo-docx` ghi `w:framePr` từ `FloatingFrame`: giữ
+   nguyên văn phần tử nguồn khi các thuộc tính mô hình còn trùng (kể cả thứ tự), khi khác thì ghi các thuộc tính mô
+   hình và giữ thuộc tính mô hình không có (`w:anchorLock`, `w:dropCap="none"`, `w:lines`…). Lệnh mới
+   `formatParagraph {kind:"frame", frame}` (Format Frame; `null` bỏ khung cùng phần tử nguồn); Clear / Reset
+   Formatting bỏ khung. Test `crates/bo-engine/tests/frames10.rs` (mở → sửa → dàn trang → lưu → mở lại, hoàn tác,
+   bỏ khung, giữ XML nguồn khi chỉ sửa chữ, khung mới). Tệp đã sửa và lưu (khung 108 × 72 pt, x 4320, y 360,
+   `notBeside`, vSpace 120) mở trên đối chiếu: khung (216, 90), dòng thân 1 ở 72, dòng 2 ở 168 (đáy khung + vSpace),
+   dòng 3 ở 179,35; BlueDoc 216 / 90 / 72 / 168 / 179,5 (ảnh 01).
+2. **framePr trong kiểu đoạn**. Kiểu có khung 1 inch và kiểu kế thừa: FrameMarker (72, 72), chữ thân cạnh khung từ
+   x 154,2 — BlueDoc vốn dàn theo thuộc tính đã giải. Hai đoạn cùng kiểu hoặc kiểu + khung trực tiếp cùng giá trị
+   chung một khung (đoạn 2 thấp hơn 13,8 pt). **framePr trực tiếp chỉ có `w:w` + `w:wrap` trên khung kiểu đặt bằng
+   `w:x` / `w:y` theo trang giữ vị trí của kiểu** (khung 150 pt ở 216, 144): framePr kế thừa theo từng thuộc tính;
+   BlueDoc trước đó thay cả khung → nay `FloatingFrame::inherit` (ảnh 02–04).
+3. **Khung còn lại vòng 9**: khung header / footer neo trang / lề trước đó chạy như đoạn thường, đẩy chữ header; đối
+   chiếu: kiểu `w:x` 7200 / `w:y` 360 theo trang → (360, 18), HeadBody vẫn ở 36; neo lề x 1440 / y −360 → (144, 54);
+   footer `xAlign=center` trang + `yAlign=bottom` lề → x 256, dòng y 706, chữ footer y 742. BlueDoc: `Stack::placed`
+   + `placed_shifts` (cùng công thức thân văn bản), cùng số (ảnh 05, 06). Khung trong ô bảng neo trang / lề: đối chiếu
+   giữ trong luồng của ô — BlueDoc vốn vậy, thêm test (ảnh 10). Viền phức tạp (pBdr đủ cạnh + between + bar): đối
+   chiếu một hộp có đường between, không vẽ bar, đoạn 2 thấp hơn 16,7 pt; BlueDoc trước đó hộp của đoạn đầu quanh
+   cả khung, không between, đoạn 2 thấp hơn nữa → nay `regroup` + vẽ từng phần hộp (ảnh 07). Ảnh nổi trong khung:
+   đối chiếu đặt theo cột và theo `w:y` của khung tính từ mép trên trang (offset 20/20 pt → (92, 20) khi không có
+   `w:y`, (92, 92) khi `w:y` 1440), không chữ nào bao quanh; BlueDoc trước đó đặt ở góc khung và cho chữ khung bao
+   quanh → nay như đối chiếu (ảnh 08, 09).
+4. **Hộp văn bản liên kết**: bề rộng khác nhau (100 / 300 / 180 pt; hai đoạn qua ba hộp) — đối chiếu ngắt lại dòng
+   theo từng hộp; BlueDoc trước đó giữ ngắt dòng của hộp đầu. Nay `stack_linked_story`: story dàn ở bề rộng lớn
+   nhất với vùng hẹp (`WrapZone` qua `Ctx::story_zones`) theo hộp mà mỗi dòng sẽ vào, điểm bắt đầu các hộp tìm lại
+   bằng chính phép rót (`pour_plan`) đến khi ổn định; khoá cache đoạn có kích thước các khung. Ngắt dòng trùng từng
+   dòng (ảnh 11, 12). Hộp xoay trong chuỗi (hộp 2 xoay 30°, hộp 1 xoay 20°): BlueDoc trước đó bỏ cả chuỗi; nay dòng
+   xoay theo khung chứa nó (ảnh 13, 14). Chữ dọc với chiều cao hộp khác nhau: cột ở hộp 2 ngắt theo hộp 2 (ảnh 15).
+   Hiệu ứng chữ (đậm đỏ gạch chân tô sáng sang hộp 2): mục tô sáng / gạch chân đi theo dòng (`story_items`); tô
+   sáng trong hộp có nền trước đó bị nền hộp che (lớp Back) → nay cùng lớp với hộp (ảnh 16). Dấu cách cuối dòng ngắt
+   tự động không tô sáng, không gạch chân (đối chiếu, cả thân văn bản) — BlueDoc trước đó kéo qua (ảnh 17).
+5. **Hộp `wrap="none"`**: đối chiếu nới rộng hộp theo dòng dài nhất (giữ mép trái), giữ chiều cao và cắt dòng tràn;
+   spAutoFit cao theo chữ. BlueDoc khớp từ vòng 9, không sửa (ảnh 18–20).
+6. **Ô theo dõi thay đổi trong bảng** (All Markup): ô chèn #E1F2FA, xoá #FCE6F4, gộp #FEF4DE (`cellMerge` có
+   `w:vMerge`), tách #FCE3D0 (chỉ `w:vMergeOrig`), tô cả ô, không gạch chéo; mỗi ô một bóng "Inserted Cells" /
+   "Deleted Cells" / "Merged Cells" / "Split Cells", thanh bóng và đường nối màu #70B7ED / #EF70BC / #E5B030 /
+   #C77840; chỉ có thanh thay đổi xám của markup (x 34,8 pt, như thanh của chữ thay đổi), không có thanh riêng của
+   bảng. BlueDoc trước đó tô nhạt màu tác giả, gạch chéo ô xoá, thêm thanh đỏ màu tác giả cạnh bảng, không có bóng
+   cho ô chèn / xoá. Nay `CELL_HIGHLIGHT` + `MarkFilter::cell_colors` (`setMarkup` nhận `cellInsColor` /
+   `cellDelColor` / `cellMergeColor` / `cellSplitColor`), `Mark::color` cho bóng theo loại (ảnh 21; test
+   `crates/bo-engine/tests/cells10.rs`, `crates/bo-layout/tests/layout10.rs`).
+
+Còn lại: đường nối bóng của ô bắt đầu ở đầu chữ trong ô (đối chiếu: mép phải hàng); thanh thay đổi của BlueDoc đứng
+cách chữ 12 pt (x 60 pt) trong khi đối chiếu ở x 34,8 pt cho cả chữ lẫn ô — cần đo lại riêng; ảnh vùng markup của
+bảng chỉ so được trong app native (bo-cli render không vẽ vùng markup).
+
+Kiểm tra vòng 10: `cargo test -p bo-layout -p bo-docx -p bo-model -p bo-edit` (gồm ảnh chụp insta, không đổi),
+bo-engine `frames10`, `cells10`, `markup` (lib); clippy sạch (bo-layout, bo-docx, bo-model, bo-edit, bo-engine).

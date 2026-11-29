@@ -183,10 +183,10 @@ pub(super) fn open(kind: DocFormKind, s: &Strings, c: &FormContext) -> DocForm {
         &tr("common.cancel", "Cancel"),
         false,
     );
-    // label_w: text width, then the current widths / spaces (twips) of up to 45 columns.
+    // text width, spacing, inches.
     #[allow(clippy::cast_precision_loss)]
     {
-        f.label_w = vec![
+        f.r28cols = vec![
             text_w as f32,
             space as f32,
             if c.inches { 1.0 } else { 0.0 },
@@ -211,6 +211,8 @@ pub(super) fn adjust(f: &mut DocForm, s: &Strings, c: &FormContext) {
     match f.kind {
         DocFormKind::Toc => {
             f.set_title(&tr("docR3.tabToc", "Table of Contents"));
+            // The reference opens with the keyboard on the Table of Contents tab.
+            f.form.focus_tab();
             f.form.enable("modify", true);
             f.form.add(
                 "r28sep",
@@ -233,16 +235,16 @@ pub(super) fn adjust(f: &mut DocForm, s: &Strings, c: &FormContext) {
 
 impl DocForm {
     fn r28_inches(&self) -> bool {
-        self.label_w.get(2).copied().unwrap_or(1.0) > 0.5
+        self.r28cols.get(2).copied().unwrap_or(1.0) > 0.5
     }
 
     /// Column widths and spaces (twips) for the current count: the stored unequal ones,
     /// else equal columns.
     fn r28_columns(&self) -> Vec<(i32, i32)> {
         #[allow(clippy::cast_possible_truncation)]
-        let text_w = self.label_w.first().copied().unwrap_or(9360.0) as i32;
+        let text_w = self.r28cols.first().copied().unwrap_or(9360.0) as i32;
         #[allow(clippy::cast_possible_truncation)]
-        let space = self.label_w.get(1).copied().unwrap_or(720.0) as i32;
+        let space = self.r28cols.get(1).copied().unwrap_or(720.0) as i32;
         let n = self.form.num("count").clamp(1, 45);
         let unequal: Vec<(i32, i32)> = self
             .words
@@ -294,7 +296,7 @@ impl DocForm {
     fn r28_read_rows(&mut self) {
         let inches = self.r28_inches();
         let mut cols = self.r28_columns();
-        let total_w = self.label_w.first().copied().unwrap_or(9360.0);
+        let total_w = self.r28cols.first().copied().unwrap_or(9360.0);
         for (i, (_, cw, cs)) in ROWS.iter().enumerate() {
             if let Some(c) = cols.get_mut(i) {
                 if let Some(w) = parse(&self.text(cw), inches) {
@@ -314,7 +316,7 @@ impl DocForm {
                 if n > 1 {
                     #[allow(clippy::cast_precision_loss)]
                     let space = ((total - w * n) / (n - 1)).max(0) as f32;
-                    if let Some(s) = self.label_w.get_mut(1) {
+                    if let Some(s) = self.r28cols.get_mut(1) {
                         *s = space;
                     }
                 }
@@ -340,7 +342,7 @@ impl DocForm {
             return false;
         }
         #[allow(clippy::cast_possible_truncation)]
-        let text_w = self.label_w.first().copied().unwrap_or(9360.0) as i32;
+        let text_w = self.r28cols.first().copied().unwrap_or(9360.0) as i32;
         let (n, unequal) = match id {
             "cpTwo" => (2, None),
             "cpThree" => (3, None),
@@ -359,7 +361,7 @@ impl DocForm {
             _ => (1, None),
         };
         self.form.set_num("count", n);
-        if let Some(s) = self.label_w.get_mut(1) {
+        if let Some(s) = self.r28cols.get_mut(1) {
             *s = 720.0;
         }
         match unequal {
@@ -430,7 +432,7 @@ impl DocForm {
         let cols = self.r28_columns();
         let n = cols.len();
         #[allow(clippy::cast_possible_truncation)]
-        let space = self.label_w.get(1).copied().unwrap_or(720.0) as i32;
+        let space = self.r28cols.get(1).copied().unwrap_or(720.0) as i32;
         let widths: Vec<serde_json::Value> = if self.on("equal") || n < 2 {
             Vec::new()
         } else {
@@ -564,7 +566,7 @@ pub(super) fn paint_canvas(
     }
     if id == "colPreview" {
         #[allow(clippy::cast_precision_loss)]
-        let total = f.label_w.first().copied().unwrap_or(9360.0).max(1.0);
+        let total = f.r28cols.first().copied().unwrap_or(9360.0).max(1.0);
         let cols: Vec<(f32, f32)> = f
             .r28_columns()
             .iter()

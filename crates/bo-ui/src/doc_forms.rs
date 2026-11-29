@@ -351,6 +351,8 @@ pub(crate) struct DocForm {
     r17: Option<Box<r17::R17>>,
     /// The canvas a press started a drag on (Colors › Custom field / bar, round 17).
     drag: Option<&'static str>,
+    /// Round 28 Columns dialog: text width, spacing (twips), inches (1) or not (0).
+    r28cols: Vec<f32>,
 }
 
 /// Reference ids of `ST_NumberFormat` values offered for notes (§17.18.59).
@@ -566,6 +568,7 @@ impl DocForm {
             r18: None,
             r17: None,
             drag: None,
+            r28cols: Vec::new(),
         }
     }
 
@@ -1784,7 +1787,9 @@ fn paint_preview(
             // to the number (round 14, as the reference's "Text.......1").
             // Round 28: a gap of about a space before the first dot, as the reference.
             let (start, dy, step, stop) = if tables {
-                (text_w + big.size * 0.22, 0.93, 0.255, 1.18)
+                // Dots at the period's advance (5 px at 125 %, the reference's pitch), ending
+                // a gap before the page number.
+                (text_w + big.size * 0.1, 0.93, 0.32, 1.45)
             } else {
                 (text_w + 2.0, 1.05, 0.3, 1.4)
             };

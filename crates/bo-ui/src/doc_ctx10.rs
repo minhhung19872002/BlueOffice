@@ -140,7 +140,11 @@ impl DocWindow {
         self.spell_menu = if picture {
             None
         } else {
-            self.view.spell_at(x, y)
+            // Round 28: the reference does not ask for a capital at the start of a table
+            // cell (its mouse-opened menu on "cell" has no correction).
+            self.view
+                .spell_at(x, y)
+                .filter(|i| !(table && i.rule == Some("capitalize")))
         };
         // "Search the menus" box on top, as on the reference.
         let mut rows: Vec<Row> = vec![Row {
@@ -286,7 +290,13 @@ impl DocWindow {
         };
         // Search "…", Synonyms ▸, Read Aloud, Translate.
         let lookup = |rows: &mut Vec<Row>, with_syn: bool| {
-            let search = self.r24_ctx_rows(0);
+            // Round 28: Search "…" only for a selection (the reference's mouse-opened menu
+            // on a caret has none).
+            let search = if self.view.has_selection() {
+                self.r24_ctx_rows(0)
+            } else {
+                Vec::new()
+            };
             let start = rows.len();
             for (label, id) in search {
                 rows.push(row(label, &id, false));
@@ -529,6 +539,32 @@ impl DocWindow {
             font_para(&mut rows, &mut glyphs);
             lookup(&mut rows, true);
             link_comment(&mut rows, link.is_none());
+        }
+        // Round 28: the object rows show their ribbon commands' icons, as the reference.
+        for r in &mut rows {
+            if r.icon.is_none() {
+                r.icon = match r.id.as_str() {
+                    "r28.shapeText" => Some("insert.textBox"),
+                    "r28.sub.front" => Some("picture.bringForward"),
+                    "r28.sub.back" => Some("picture.sendBackward"),
+                    "references.insertCaption" => Some("references.insertCaption"),
+                    "ctx.sub.wrap" => Some("picture.wrap"),
+                    "picture.altText" => Some("picture.altText"),
+                    "picture.layoutOptions" => Some("picture.position"),
+                    "r28.sub.change" => Some("picture.change"),
+                    "r28.copyLinkLocation" => Some("insert.link"),
+                    "r28.editComment" | "r28.replyComment" => Some("review.newComment"),
+                    "review.deleteComment" => Some("review.deleteComment"),
+                    "r28.resolveComment" => Some("review.resolveComment"),
+                    "review.accept" => Some("review.accept"),
+                    "review.reject" => Some("review.reject"),
+                    "review.trackChanges" => Some("review.trackChanges"),
+                    "r24.readAloud" => Some("review.readAloud"),
+                    "r24.translate" => Some("review.translate"),
+                    "ctx.sub.syn" => Some("review.thesaurus"),
+                    _ => None,
+                };
+            }
         }
         let items = rows
             .iter()

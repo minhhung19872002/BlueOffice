@@ -659,7 +659,8 @@ impl Menu {
                         iy,
                         size,
                         crate::icons::IconColors {
-                            ink: t.text,
+                            // Round 28: an unavailable row's icon is greyed with its label.
+                            ink: if item.dim { t.text_muted } else { t.text },
                             accent: t.accent,
                             on: t.accent_on,
                             tinted: !item.dim,

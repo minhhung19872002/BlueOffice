@@ -1474,3 +1474,23 @@ hoặc khung BlueDoc khác màu nên chưa cắt được).
   Shape / Text Box Style (mờ), More Layout Options…, Format Shape…; hình chọn bằng chuột phải được Cut / Copy.
 Còn lại: Edit Points, Set as Default … Style (mờ — chưa làm); "Search" hiện cả khi không chọn; kiểm tra ngữ pháp đánh dấu chữ
 thường đầu ô bảng mà đối chiếu không.
+
+**Duyệt của main (cùng vòng).** Kích thước hộp: ảnh đối chiếu gồm viền vô hình 8 px trái / phải / đáy — trừ 16 × 8 px thì bằng
+BlueDoc ở mọi hộp. Table of Contents: tiêu đề theo lối vào (Table of Contents / Index / Table of Figures / Table of
+Authorities thay "Index and Tables"), Modify… mở kiểu TOC 1, đường kẻ 1 px giữa Print / Web Preview (x 389, y 88–378), chấm
+dẫn của ô xem trước cách chữ một khoảng, bước 5 px như dấu chấm của phông, dừng trước số trang; Show levels đọc `\o "1-n"`
+của trường TOC đầu tiên (không có thì 3 như đối chiếu mở từ References › Custom — số 9 ở ảnh đầu là do mở bằng
+`Dialogs(InsertTableOfContents)`); mở hộp thì bàn phím ở thẻ Table of Contents (khung chấm, ← / → đổi thẻ, Tab vào điều
+khiển — `Form::focus_tab`); phím truy cập Show page numbers / Right align / Tab leader / Formats / Show levels / Print Preview /
+Web Preview / hyperlinks / Options / Modify. Borders and Shading: mặt ô Color là trắng ở cả hai (đo 255), viền xanh của
+BlueDoc là tiêu điểm — nay mở với tiêu điểm ở danh sách Style như đối chiếu; phím truy cập Box / Shadow / 3-D / Color / Width.
+Thư viện Line: kích thước hộp khớp từng px (110 × 172, 159 × 226, 155 × 100, 155 × 149); đầu mũi tên med 15 × 13 px và chu
+kỳ nét đứt 1,6 × độ dày như đối chiếu. Menu chuột phải: biểu tượng (hình của BlueOffice) cho các dòng mới và dòng đối tượng.
+Ảnh: `scratchpad/show/doc-28-01` … `doc-28-21` (thư viện, hộp thoại trước / sau, 10 menu chuột phải).
+
+**Menu chuột phải mở bằng chuột (nhập liệu thật).** Để so cùng điều kiện (cả hai có thanh công cụ mini), menu của đối chiếu
+được mở lại bằng *cú nhấp chuột phải thật* trên phiên riêng (khoá `%TEMP%\bo-real-input.lock`; trước mỗi cú nhấp kiểm cửa sổ
+phía trước và cửa sổ dưới điểm là của tiến trình mình, hai lần; đóng menu bằng Escape gửi qua PostMessage; trả lại cửa sổ
+phía trước và vị trí con trỏ; không phím nào khác). Kết quả: dòng giống menu mở bằng bàn phím; *không* có dòng Search khi chỉ
+có con trỏ (BlueDoc nay chỉ hiện Search "…" khi có vùng chọn) và *không* gợi ý viết hoa cho chữ đầu ô bảng ("cell" — BlueDoc
+bỏ gợi ý `capitalize` trong bảng). Biểu tượng của dòng mờ nay mờ theo nhãn (`popup.rs`), dòng mới có biểu tượng của BlueOffice.

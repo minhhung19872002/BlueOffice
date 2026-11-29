@@ -78,7 +78,8 @@ pub(crate) fn sample(p: &mut dyn Painter, choice: &str, r: [f32; 4], s: f32, ink
             }
             let mut i = 0;
             while x < end {
-                let len = pat[i % pat.len()] * w;
+                // The reference's samples are drawn at 1.6 × the line width per unit.
+                let len = pat[i % pat.len()] * w * 1.6;
                 if i % 2 == 0 {
                     p.fill_rect(x, y, len.min(end - x), w, ink);
                 }
@@ -110,12 +111,13 @@ fn arrow(
     let cy = (r[1] + r[3] / 2.0).round();
     let (x0, x1) = (r[0] + (8.0 * k).round(), r[0] + r[2] - (8.0 * k).round());
     let f = |v: &str| match v {
-        "sm" => 0.7,
-        "lg" => 1.4,
+        "sm" => 0.72,
+        "lg" => 1.3,
         _ => 1.0,
     };
     // Half height and length of the head, px.
-    let (hh, hl) = (6.0 * f(size.0) * k, 10.0 * f(size.1) * k);
+    // Measured on the reference's galleries: a medium head 15 px tall, 13 px long.
+    let (hh, hl) = (7.5 * f(size.0) * k, 13.0 * f(size.1) * k);
     // Tip at `tip`, pointing outwards (dir = -1 left, +1 right).
     let (tip, dir) = if end { (x1, 1.0) } else { (x0, -1.0) };
     let back = tip - dir * hl;

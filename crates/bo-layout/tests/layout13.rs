@@ -252,3 +252,72 @@ fn note_reference_sticks_to_the_word_before_it() {
         }
     }
 }
+
+/// A square-wrapped picture anchored in a later paragraph but placed (negative offset) beside
+/// the lines of an earlier one pushes those lines aside, as the reference word processor
+/// does (r13-16: a text box anchored three paragraphs down beside the first lines).
+#[test]
+fn picture_above_its_anchor_wraps_the_text_before_it() {
+    use bo_model::{Anchor, Emu, Image, Wrap, WrapText};
+    let text = "Văn bản chảy quanh ảnh đặt phía trên đoạn neo. ".repeat(8);
+    let para = |content: Vec<RunContent>| {
+        Block::Paragraph(Paragraph::new(
+            ParaProps::default(),
+            vec![Run {
+                props: RunProps::default(),
+                content,
+            }],
+        ))
+    };
+    let pic = RunContent::Image(Box::new(Image {
+        media: "/word/media/image1.png".into(),
+        width: Emu(1_828_800),
+        height: Emu(914_400),
+        anchor: Some(Anchor {
+            h_relative: "column".into(),
+            v_relative: "paragraph".into(),
+            x: Emu(0),
+            // Far above the third paragraph: over the first paragraph's lines.
+            y: Emu(-1_400_000),
+            wrap: Wrap::Square,
+            wrap_text: WrapText::BothSides,
+            ..Default::default()
+        }),
+        crop: None,
+        rotation: 0,
+        description: String::new(),
+        shape: None,
+        format: None,
+        src: None,
+        ole: None,
+    }));
+    // Lines of the first paragraph that start right of the 144 pt picture.
+    let beside = |with: bool| {
+        let mut third = vec![RunContent::Text(text.clone())];
+        if with {
+            third.insert(0, pic.clone());
+        }
+        let d = Document {
+            sections: vec![Section::new(vec![
+                para(vec![RunContent::Text(text.clone())]),
+                para(vec![RunContent::Text(text.clone())]),
+                para(third),
+            ])],
+            ..Default::default()
+        };
+        let l = lay(&d);
+        let left = l.pages[0]
+            .lines
+            .iter()
+            .filter_map(|ln| ln.fragments.first().map(|f| f.x))
+            .fold(f32::MAX, f32::min);
+        l.pages[0]
+            .lines
+            .iter()
+            .filter(|ln| matches!(ln.source, bo_layout::LineSource::Body(0)))
+            .filter(|ln| ln.fragments.first().is_some_and(|f| f.x > left + 140.0))
+            .count()
+    };
+    assert_eq!(beside(false), 0);
+    assert!(beside(true) >= 2, "{}", beside(true));
+}

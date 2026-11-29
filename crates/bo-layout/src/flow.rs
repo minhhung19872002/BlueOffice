@@ -238,6 +238,16 @@ pub(crate) struct Flow {
     excl: Vec<(f32, f32)>,
     /// Areas of square/tight-wrapped pictures on the current page (text flows beside them).
     sides: Vec<SideZone>,
+    /// Wrap areas of pictures anchored further down a page but placed above their paragraph:
+    /// (page index, anchor key, area), applied when the page is laid out again (round 13).
+    back_floats: Vec<(usize, (u32, usize), Excl)>,
+    /// A picture above its paragraph overlaps text already on the page: lay the page out again.
+    back_restart: bool,
+    /// Pictures placed so far: (page index, anchor key, top of the paragraph they were
+    /// placed from).
+    placed_floats: Vec<(usize, (u32, usize), f32)>,
+    /// Pictures of a page laid out again keep the places of the first pass.
+    pinned_floats: Vec<(usize, (u32, usize), f32)>,
     /// Floating tables placed on the current page (§17.4.56 tblOverlap).
     float_tables: Vec<FloatTable>,
     /// How far even pages of the current section move right (mirror margins, book
@@ -747,6 +757,7 @@ impl Outline {
 }
 
 /// Text exclusion of an anchored picture.
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Excl {
     /// Lines skip this vertical range (top and bottom).
     Band(f32, f32),
@@ -787,6 +798,10 @@ impl Flow {
             notice: None,
             excl: Vec::new(),
             sides: Vec::new(),
+            back_floats: Vec::new(),
+            back_restart: false,
+            placed_floats: Vec::new(),
+            pinned_floats: Vec::new(),
             drop_lines: DropLines::default(),
             float_tables: Vec::new(),
             page_dx: 0.0,
@@ -985,6 +1000,7 @@ impl Flow {
         }
         self.excl.clear();
         self.sides.clear();
+        self.seed_back_floats();
         self.float_tables.clear();
         self.page_after = self.prev.as_ref().map_or(0.0, |p| p.after);
         self.prev = None;
@@ -1313,6 +1329,50 @@ impl Flow {
             }
         }
         Ok(())
+    }
+
+    /// A picture placed above the top of its paragraph whose wrap area overlaps lines
+    /// already on the page: the reference word processor wraps the text above the anchor
+    /// around it too (r13-16: a text box anchored three paragraphs down beside the first
+    /// lines). Its area is kept for the page and the page is laid out again (once per
+    /// picture, or when it moved by more than a point).
+    fn note_back_float(&mut self, key: (u32, usize), e: &Excl) {
+        let y0 = excl_top(e);
+        let y1 = match e {
+            Excl::Band(_, b) => *b,
+            Excl::Side(z) => z.y1,
+        };
+        if y0 >= self.y - 0.5 {
+            return;
+        }
+        let page = self.pages.len().saturating_sub(1);
+        let overlaps = self.pages.last().is_some_and(|p| {
+            p.lines.iter().any(|l| {
+                matches!(l.source, LineSource::Body(_))
+                    && l.top < y1.min(self.y)
+                    && l.top + l.height > y0
+            })
+        });
+        if overlaps {
+            self.back_floats.push((page, key, e.clone()));
+            self.back_restart = true;
+        }
+    }
+
+    /// The wrap areas of pictures placed above their paragraphs on the current page.
+    fn seed_back_floats(&mut self) {
+        let page = self.pages.len().saturating_sub(1);
+        let mut seen: Vec<(u32, usize)> = Vec::new();
+        for (p, k, e) in self.back_floats.iter().rev() {
+            if *p != page || seen.contains(k) {
+                continue;
+            }
+            seen.push(*k);
+            match e {
+                Excl::Band(a, b) => self.excl.push((*a, *b)),
+                Excl::Side(z) => self.sides.push(z.clone()),
+            }
+        }
     }
 
     /// Back to `start` on its page (pages and content placed since are dropped).
@@ -1941,8 +2001,25 @@ impl Flow {
         // Anchored pictures are positioned relative to the paragraph's first line.
         let mut float_items = Vec::new();
         let mut float_lines = Vec::new();
-        for img in &pb.floats {
-            let (items, lines, excl) = float_item(img, &self.setup, self.col_x(), self.y);
+        for (fi, img) in pb.floats.iter().enumerate() {
+            let key = (self.id_base, fi);
+            let page = self.pages.len().saturating_sub(1);
+            // Laid out again for a picture above its paragraph: every picture of the page
+            // keeps the place it took in the first pass (the reference does not move them
+            // with the text the wrap pushed down — r13-16).
+            let pinned = self
+                .pinned_floats
+                .iter()
+                .find(|(p, k, _)| *p == page && *k == key)
+                .map(|&(_, _, y)| y);
+            let top = pinned.unwrap_or(self.y);
+            let (items, lines, excl) = float_item(img, &self.setup, self.col_x(), top);
+            self.placed_floats.push((page, key, top));
+            if pinned.is_none() {
+                if let Some(e) = &excl {
+                    self.note_back_float(key, e);
+                }
+            }
             // A tracked floating picture (inserted / deleted, or both sides of a move
             // §17.13.5.22 moveFrom / §17.13.5.25 moveTo) is framed in markup.
             if ctx.view == crate::RevisionView::Markup {
@@ -2822,9 +2899,19 @@ impl Flow {
             }
             self.beneath = doc.footnote_props(si).pos == Some(NotePos::BeneathText);
             let mut next: Option<(Built, u32)> = None;
+            // The first block that starts on the current page and the flow before it: a
+            // picture found above its paragraph lays the page out again from there.
+            let mut page_start: Option<(usize, Checkpoint)> = None;
             while k < sec.blocks.len() {
                 if self.boundary(ctx, si, k, next.is_some() || self.drop.is_some()) {
                     return Ok(());
+                }
+                let here = self.pages.len().saturating_sub(1);
+                if next.is_none()
+                    && self.drop.is_none()
+                    && page_start.as_ref().is_none_or(|(_, cp)| cp.page != here)
+                {
+                    page_start = Some((k, self.checkpoint(ctx)));
                 }
                 let (cur, base) = match next.take() {
                     Some(b) => b,
@@ -2920,6 +3007,22 @@ impl Flow {
                     Built::Skip => {}
                 }
                 k += 1;
+                if std::mem::take(&mut self.back_restart) {
+                    if let Some((k0, cp)) = page_start.clone() {
+                        let page = cp.page;
+                        let first: Vec<_> = self
+                            .placed_floats
+                            .iter()
+                            .filter(|(p, ..)| *p == page)
+                            .copied()
+                            .collect();
+                        self.pinned_floats.extend(first);
+                        self.rewind(ctx, &cp);
+                        self.seed_back_floats();
+                        next = None;
+                        k = k0;
+                    }
+                }
             }
             if let Some(start) = &section_start {
                 self.balance_unequal_columns(ctx, si, start)?;
@@ -3006,7 +3109,14 @@ impl Flow {
     }
 }
 
-/// A drop cap paragraph's lines stacked into one band, with its text width.
+/// Top of a picture's wrap area.
+fn excl_top(e: &Excl) -> f32 {
+    match e {
+        Excl::Band(a, _) => *a,
+        Excl::Side(z) => z.y0,
+    }
+}
+
 /// Height of the lines of the paragraph after a §17.3.1.14 keepNext paragraph that must
 /// share its page: the whole paragraph with §17.3.1.15 keepLines, the lines its own
 /// §17.3.1.44 widow control would put on a page (all of a paragraph of up to three lines,
@@ -3024,6 +3134,7 @@ fn kept_head(n: &ParaBlock) -> f32 {
     n.lines.iter().take(lines).map(|l| l.h).sum()
 }
 
+/// A drop cap paragraph's lines stacked into one band, with its text width.
 fn pending_drop(pb: &ParaBlock, base: u32) -> PendingDrop {
     let mut band = Band::empty(pb.height());
     let mut top = 0.0;

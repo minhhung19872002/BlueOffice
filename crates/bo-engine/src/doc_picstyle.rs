@@ -456,6 +456,10 @@ pub enum PicStyleCommand {
     Artistic(String),
     /// Quick Styles entry.
     Quick(usize),
+    /// Round 28 (Format Picture › Line): compound, cap and join of the border
+    /// (`{"cmd":"pictureLineFormat","compound":"dbl","cap":"rnd","join":"round"}`; each
+    /// optional). A picture without a border gets a 0.75 pt black one, as the reference.
+    LineFormat(Option<String>, Option<String>, Option<String>),
 }
 
 impl PicStyleCommand {
@@ -480,6 +484,7 @@ impl PicStyleCommand {
             ),
             "pictureEffect" => PicStyleCommand::Effect(s("kind")?, s("preset")?),
             "pictureArtistic" => PicStyleCommand::Artistic(s("name")?),
+            "pictureLineFormat" => PicStyleCommand::LineFormat(s("compound"), s("cap"), s("join")),
             "pictureQuickStyle" => {
                 PicStyleCommand::Quick(usize::try_from(v.get("index")?.as_u64()?).ok()?)
             }
@@ -510,6 +515,7 @@ fn apply(cmd: &PicStyleCommand, f: &mut PictureFormat) -> std::result::Result<()
                 color: 0,
                 width: 9525,
                 dash: None,
+                ..PicLine::default()
             });
             if let Some(Some(c)) = color {
                 l.color = *c & 0xFF_FFFF;
@@ -521,6 +527,31 @@ fn apply(cmd: &PicStyleCommand, f: &mut PictureFormat) -> std::result::Result<()
                 l.dash = (d != "solid").then(|| d.clone());
             }
             f.line = Some(l);
+        }
+        PicStyleCommand::LineFormat(compound, cap, join) => {
+            let ok = |v: &Option<String>, allowed: &[&str]| {
+                v.as_ref().is_none_or(|v| allowed.contains(&v.as_str()))
+            };
+            if !ok(compound, &["sng", "dbl", "thickThin", "thinThick", "tri"])
+                || !ok(cap, &["rnd", "sq", "flat"])
+                || !ok(join, &["round", "bevel", "miter"])
+            {
+                return Err("badLineFormat".into());
+            }
+            let l = f.line.get_or_insert_with(|| PicLine {
+                color: 0,
+                width: 9525,
+                ..PicLine::default()
+            });
+            for (dst, src) in [
+                (&mut l.compound, compound),
+                (&mut l.cap, cap),
+                (&mut l.join, join),
+            ] {
+                if let Some(v) = src {
+                    dst.clone_from(v);
+                }
+            }
         }
         PicStyleCommand::Effect(kind, preset) => {
             let none = preset == "none";
@@ -604,6 +635,7 @@ fn apply(cmd: &PicStyleCommand, f: &mut PictureFormat) -> std::result::Result<()
                 color: c,
                 width: emu(width),
                 dash: None,
+                ..PicLine::default()
             });
             f.effects = Some(Box::new(PicEffects {
                 shadow: sh.and_then(shadow),
@@ -759,6 +791,7 @@ mod tests {
         let mut e = engine_with_picture();
         for json in [
             r#"{"cmd":"pictureBorder","color":"0070C0","weight":3,"dash":"dash"}"#,
+            r#"{"cmd":"pictureLineFormat","compound":"thickThin","cap":"rnd","join":"bevel"}"#,
             r#"{"cmd":"pictureEffect","kind":"shadow","preset":"outerBottomRight"}"#,
             r#"{"cmd":"pictureEffect","kind":"reflection","preset":"half4"}"#,
             r#"{"cmd":"pictureEffect","kind":"glow","preset":"8:ED7D31"}"#,
@@ -775,6 +808,12 @@ mod tests {
         assert_eq!(
             f.line.as_ref().map(|l| (l.color, l.width)),
             Some((0x70C0, 38_100))
+        );
+        assert_eq!(
+            f.line
+                .as_ref()
+                .map(|l| (l.compound.as_str(), l.cap.as_str(), l.join.as_str())),
+            Some(("thickThin", "rnd", "bevel"))
         );
         let fx = f.effects.as_deref().expect("effects");
         assert_eq!(fx.camera.as_deref(), Some("perspectiveLeft"));

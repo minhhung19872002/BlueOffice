@@ -2653,8 +2653,20 @@ impl Flow {
             ctx.next_id += crate::hidden15::para_count(b);
             return Ok((Built::Skip, base));
         }
+        // Round 28: a paragraph after a style separator is laid out on its line.
+        if crate::stylesep28::joins_previous(ctx.doc, si, k) {
+            return Ok((Built::Skip, base));
+        }
         let width = self.col_w();
+        let run_in = crate::stylesep28::run_in(ctx.doc, si, k);
         let built = match b {
+            Block::Paragraph(p) if !run_in.is_empty() => {
+                let mut pb = build_para(ctx, p, width, true, None)?;
+                for q in run_in {
+                    crate::stylesep28::append(ctx, &mut pb, q, width)?;
+                }
+                Built::Para(Arc::new(pb))
+            }
             Block::Paragraph(p) => {
                 let cached = self
                     .built

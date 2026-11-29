@@ -43,6 +43,7 @@ pub mod equation;
 pub mod fill;
 pub mod fonts;
 pub mod forms;
+mod fxbake28;
 pub mod gallery;
 pub mod gridlines;
 mod guid;
@@ -1375,6 +1376,9 @@ impl Engine {
             .as_ref()
             .map(bo_edit::Session::doc_with_track_setting);
         let doc = tracked.as_deref().unwrap_or(doc);
+        // Round 28: copies drawn with baked picture effects, as the reference saves them.
+        let baked = crate::fxbake28::with_copies(doc);
+        let doc = baked.as_ref().unwrap_or(doc);
         let bytes = bo_docx::write_docx(doc)?;
         let bytes = self.apply_variant(bytes)?;
         let bytes = self.props.apply(bytes)?;

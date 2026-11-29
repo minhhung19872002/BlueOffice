@@ -271,6 +271,54 @@ pub(crate) fn picture_items(
             );
             return out;
         }
+        // BlueDoc round 28: a compound / joined border (§20.1.10.15 cmpd, §20.1.8.52 round,
+        // §20.1.8.9 bevel) is a closed path around the box, outside it by half the width.
+        if (!l.compound.is_empty() && l.compound != "sng") || !l.join.is_empty() {
+            use crate::types::PathCmd;
+            let o = width / 2.0;
+            let corners = [
+                turn(x - o, y - o),
+                turn(x + w + o, y - o),
+                turn(x + w + o, y + h + o),
+                turn(x - o, y + h + o),
+            ];
+            let mut segs = vec![PathCmd::M(corners[0].0 - x, corners[0].1 - y)];
+            for c in &corners[1..] {
+                segs.push(PathCmd::L(c.0 - x, c.1 - y));
+            }
+            segs.push(PathCmd::Z);
+            let fmt = bo_model::shape_style::LineFormat {
+                cap: l.cap.clone(),
+                join: if l.join.is_empty() {
+                    "miter".into()
+                } else {
+                    l.join.clone()
+                },
+                compound: l.compound.clone(),
+                ..Default::default()
+            };
+            let style = crate::types::PathStyle {
+                line: Some(Box::new(crate::linefmt::deco(&fmt, width, w, h))),
+                ..Default::default()
+            };
+            out.push(PageItem::Shape {
+                x,
+                y,
+                w,
+                h,
+                paths: vec![crate::types::ShapePath {
+                    segs,
+                    fill: None,
+                    stroke: Some((width, color, l.dash.clone())),
+                    style: Some(Box::new(style)),
+                }],
+                source: crate::types::LineSource::Other,
+                layer,
+                alpha: 1.0,
+                z,
+            });
+            return out;
+        }
         let pts = [
             turn(x, y),
             turn(x + w, y),
@@ -378,6 +426,7 @@ mod tests {
             color: 0xC0_4020,
             width: 76_200,
             dash: None,
+            ..PicLine::default()
         };
         let img = picture(PictureFormat {
             line: Some(line.clone()),

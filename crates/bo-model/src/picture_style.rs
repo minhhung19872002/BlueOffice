@@ -24,6 +24,16 @@ pub struct PicLine {
     /// §20.1.10.48 ST_PresetLineDashVal other than `solid`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dash: Option<String>,
+    /// BlueDoc round 28 (Format Picture › Line): §20.1.10.15 ST_CompoundLine `cmpd`
+    /// (empty = `sng`).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub compound: String,
+    /// §20.1.10.31 ST_LineCap `cap` (`rnd`, `sq`, `flat`; empty = not written).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub cap: String,
+    /// §20.1.8.52 round / §20.1.8.9 bevel / §20.1.8.43 miter (empty = not written).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub join: String,
 }
 
 /// §20.1.8.49 outerShdw / §20.1.8.40 innerShdw.

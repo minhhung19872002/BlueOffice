@@ -722,6 +722,10 @@ impl IncrementalLayout {
                 {
                     start -= 1;
                 }
+                // Round 28: a paragraph after a style separator is laid out with it.
+                while start > 0 && crate::stylesep28::joins_previous(doc, si, start) {
+                    start -= 1;
+                }
                 start
             } else {
                 v.len().saturating_sub(1)

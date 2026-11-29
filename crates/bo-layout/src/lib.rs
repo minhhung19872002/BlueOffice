@@ -43,6 +43,7 @@ mod ruby;
 mod shapestyle;
 mod sigline;
 mod style;
+mod stylesep28;
 mod types;
 
 pub use blocks::{set_table_grid, TableMeasure, CELL_HIGHLIGHT, GRID_STYLE};

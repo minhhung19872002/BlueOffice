@@ -1,5 +1,6 @@
 // The icon set exported for the self-drawn Rust interface (ADR-0018): each icon as SVG path data
-// on its 24×24 grid. `BO_WRITE_ICONS=1 pnpm --filter @blueoffice/ui test` rewrites the file.
+// on its 24×24 grid, next to the icons only the Rust interface draws (kept as they are).
+// `BO_WRITE_ICONS=1 pnpm --filter @blueoffice/ui test` rewrites the file.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -69,7 +70,9 @@ function exportIcons(): string {
     const root = attrs(markup.slice(0, markup.indexOf('>')));
     const rootFill = root.fill && root.fill !== 'none';
     const parts: Part[] = [];
-    for (const m of markup.matchAll(/<(path|line|polyline|polygon|circle|ellipse|rect)\b([^>]*)>/g)) {
+    for (const m of markup.matchAll(
+      /<(path|line|polyline|polygon|circle|ellipse|rect)\b([^>]*)>/g,
+    )) {
       const a = attrs(m[2]!);
       const d = shapePath(m[1]!, a);
       if (!d) continue;
@@ -84,7 +87,20 @@ function exportIcons(): string {
     }
     icons[name] = parts;
   }
-  return `${JSON.stringify({ grid: 24, stroke: 1.5, icons }, null, 1)}\n`;
+  // Icons drawn only by the Rust interface (added to the file by hand, e.g. the native
+  // BlueSheet ribbon) stay where they are; every icon of the React set takes its exported
+  // shape, new ones go last.
+  let current: Record<string, Part[]>;
+  try {
+    current = (JSON.parse(readFileSync(jsonPath, 'utf8')) as { icons: Record<string, Part[]> })
+      .icons;
+  } catch {
+    current = {};
+  }
+  const merged: Record<string, Part[]> = {};
+  for (const [name, parts] of Object.entries(current)) merged[name] = icons[name] ?? parts;
+  for (const [name, parts] of Object.entries(icons)) merged[name] ??= parts;
+  return `${JSON.stringify({ grid: 24, stroke: 1.5, icons: merged }, null, 1)}\n`;
 }
 
 describe('icon export for the Rust interface', () => {

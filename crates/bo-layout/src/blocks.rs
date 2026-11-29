@@ -1351,6 +1351,43 @@ fn grid_widths(t: &Table, geo: &TableGeometry, avail: f32) -> Vec<f32> {
             vec![avail / n as f32; n]
         };
     }
+    // A table without a width of its own takes its columns from the cells' preferred
+    // widths when every single-column cell of a grid column asks for the same one and the
+    // grid says otherwise (§17.4.72 tcW over §17.4.16 gridCol; black-box: a 4000-twip tcW
+    // in a 8640-twip grid column draws a 200 pt cell, fixed or autofit; with tblW 8640
+    // the table width wins).
+    if matches!(
+        t.props.width,
+        None | Some(TableWidth::Auto | TableWidth::Dxa(Twips(0)))
+    ) {
+        let mut asked: Vec<Option<Option<f32>>> = vec![None; grid.len()];
+        for (row, places) in t.rows.iter().zip(&geo.rows) {
+            for (cell, place) in row.cells.iter().zip(places) {
+                if place.hidden || place.span != 1 || place.start >= grid.len() {
+                    continue;
+                }
+                let w = match cell.props.width {
+                    Some(TableWidth::Dxa(w)) if w.0 > 0 => Some(w.to_pt()),
+                    _ => None,
+                };
+                let slot = &mut asked[place.start];
+                *slot = match *slot {
+                    None => Some(w),
+                    Some(prev) if prev.zip(w).is_some_and(|(a, b)| (a - b).abs() < 0.05) => {
+                        Some(prev)
+                    }
+                    Some(_) => Some(None),
+                };
+            }
+        }
+        for (g, a) in grid.iter_mut().zip(&asked) {
+            if let Some(Some(w)) = a {
+                if (*w - *g).abs() > 1.0 {
+                    *g = *w;
+                }
+            }
+        }
+    }
     // Percentage table width (§17.4.64 tblW type="pct"): scale the grid.
     let total: f32 = grid.iter().sum();
     let target = match t.props.width {
@@ -1906,13 +1943,25 @@ pub(crate) fn layout_table(
             if rot != 0 {
                 // The stacked lines turn into columns `stack.h` wide; §17.4.84 vAlign
                 // then places them across the cell (top = where the lines begin).
-                let free = (w - ml - mr - stack.h).max(0.0);
+                // Columns stand further apart than lines (as in vertical text boxes).
+                let (spread, thick) =
+                    crate::drawing::spread_vertical(std::mem::take(&mut content), stack.h);
+                // The first column keeps to the start edge even when the columns overflow
+                // the cell (black-box: tbRl keeps the first column at the right border and
+                // the overset ones run on past the left one).
+                let free = w - ml - mr - thick;
                 let shift = match (v_align, rot > 0) {
-                    (CellVAlign::Center, _) => free / 2.0,
+                    (CellVAlign::Center, _) => free.max(0.0) / 2.0,
                     (CellVAlign::Top, true) | (CellVAlign::Bottom, false) => free,
                     _ => 0.0,
                 };
-                content = vec![(0.0, rotate_content(content, rot, stack.h, vlen, shift))];
+                let mut turned = rotate_content(spread, rot, thick, vlen, shift);
+                // Overset columns are cut at the cell's left and right edges (black-box:
+                // the reference shows only the columns inside a fixed-height tbRl cell).
+                for l in &mut turned.lines {
+                    l.clip = Some(crate::drawing::own_rect(l, [-ml, -1.0, w, vlen + 2.0]));
+                }
+                content = vec![(0.0, turned)];
                 content_h = vlen;
                 // Bottom-to-top lines start at the bottom of the cell.
                 v_align = if rot > 0 {

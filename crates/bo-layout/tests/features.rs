@@ -1091,3 +1091,80 @@ fn merged_cell_across_a_page_centres_in_its_part_on_the_page() {
     );
     assert!(merged.top + merged.height < page.height);
 }
+
+#[test]
+fn cell_width_wins_over_the_grid_when_the_table_has_no_width() {
+    // Measured on the reference word processor: a 4000-twip tcW in a 8640-twip gridCol
+    // draws a 200 pt cell when tblW is auto (fixed or autofit layout); with a tblW of its
+    // own the table keeps that width.
+    let table = |width: Option<bo_model::TableWidth>| {
+        let mut t = Table::simple(1, 1, Twips(8640));
+        t.props.width = width;
+        t.rows[0].cells[0] = Cell {
+            props: CellProps {
+                width: Some(bo_model::TableWidth::Dxa(Twips(4000))),
+                ..CellProps::default()
+            },
+            blocks: vec![p("Cell")],
+        };
+        let l = run(&doc(vec![Section::new(vec![Block::Table(t)])]));
+        let xs: Vec<f32> = l.pages[0]
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                PageItem::Rule { x1, x2, .. } => Some([*x1, *x2]),
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        let (a, b) = xs
+            .iter()
+            .fold((f32::MAX, f32::MIN), |(a, b), x| (a.min(*x), b.max(*x)));
+        b - a
+    };
+    let auto = table(None);
+    assert!((auto - 200.0).abs() < 1.0, "{auto}");
+    let fixed = table(Some(bo_model::TableWidth::Dxa(Twips(8640))));
+    assert!((fixed - 432.0).abs() < 1.0, "{fixed}");
+}
+
+#[test]
+fn overset_columns_of_a_vertical_cell_are_cut_at_the_cell() {
+    // Measured on the reference word processor: a tbRl cell of a fixed-height row shows
+    // only the columns inside the cell, the first at its right edge.
+    let mut t = Table::simple(1, 1, Twips(4000));
+    t.rows[0].props.height = Some((Twips(3000), bo_model::HeightRule::Exact));
+    t.rows[0].cells[0].props.text_direction = Some(bo_model::TextDirection::TbRl);
+    t.rows[0].cells[0].blocks = vec![p(&["word"; 300].join(" "))];
+    let l = run(&doc(vec![Section::new(vec![Block::Table(t)])]));
+    let lines: Vec<&Line> = l.pages[0]
+        .lines
+        .iter()
+        .filter(|l| l.rotation.is_some() && !l.fragments.is_empty())
+        .collect();
+    assert!(lines.len() > 15, "{}", lines.len());
+    assert!(lines.iter().all(|l| l.clip.is_some()));
+    // The first column stands at the cell's right inner edge: its drawn right side is the
+    // largest of all columns and lies inside the cell.
+    let right = |l: &Line| {
+        let r = l.rotation.unwrap();
+        let (x0, x1) = (l.fragments[0].x, l.fragments[0].x + l.fragments[0].width);
+        [r.apply(x0, l.top).0, r.apply(x1, l.top + l.height).0]
+            .into_iter()
+            .fold(f32::MIN, f32::max)
+    };
+    let first = right(lines[0]);
+    assert!(lines.iter().all(|l| right(l) <= first + 0.01));
+    let cell_right = l.pages[0]
+        .items
+        .iter()
+        .filter_map(|i| match i {
+            PageItem::Rule { x1, x2, .. } => Some(x1.max(*x2)),
+            _ => None,
+        })
+        .fold(f32::MIN, f32::max);
+    assert!(
+        first <= cell_right + 0.01 && first > cell_right - 10.0,
+        "{first} {cell_right}"
+    );
+}

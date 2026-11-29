@@ -103,17 +103,17 @@ fn drawn_box(line: &Line) -> [f32; 4] {
     )
 }
 
-/// Columns of vertical text box text stand further apart than the same lines laid
-/// horizontally (black-box, single spacing: Cambria 11 pt 13.245 against 12.896 pt,
+/// Columns of vertical text (text boxes, table cells) stand further apart than the same
+/// lines laid horizontally (black-box, single spacing; table cells 13.246 against 12.885: Cambria 11 pt 13.245 against 12.896 pt,
 /// Times New Roman 11 pt 12.968 against 12.649, Calibri 11 pt 13.753 against 13.428,
 /// Cambria 22 pt 26.5 against 25.79; 1.15 and double spacing scale alike).
 const VERTICAL_LINE_SCALE: f32 = 1.026;
 
-/// The stacked lines of a vertical text box spread by [`VERTICAL_LINE_SCALE`]: each line
+/// The stacked lines of vertical text spread by [`VERTICAL_LINE_SCALE`]: each line
 /// keeps its place in the stack scaled and takes the extra room before its text (the
 /// first column stands that much further from the start edge). Returns the bands and the
 /// new stack depth.
-fn spread_vertical(
+pub(crate) fn spread_vertical(
     bands: Vec<(f32, crate::blocks::Band)>,
     depth: f32,
 ) -> (Vec<(f32, crate::blocks::Band)>, f32) {
@@ -169,7 +169,7 @@ fn compose(first: LineRotation, degrees: f32, centre: (f32, f32)) -> LineRotatio
 }
 
 /// `rect` (drawn coordinates) in the line's own coordinates, before its rotation.
-fn own_rect(line: &Line, [x, y, w, h]: [f32; 4]) -> [f32; 4] {
+pub(crate) fn own_rect(line: &Line, [x, y, w, h]: [f32; 4]) -> [f32; 4] {
     let Some(r) = line.rotation else {
         return [x, y, w, h];
     };

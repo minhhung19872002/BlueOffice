@@ -4501,9 +4501,12 @@ impl DocWindow {
             // While the body is edited the headers and footers show lighter, as the
             // reference draws them (round 7): a half-white veil over the top and bottom
             // margins of each printed page.
+            // Shapes of the body that reach into the margins stay as they are (black-box: a
+            // body text box turned into the top margin is drawn at full strength).
             if self.view_mode == "print" && self.read_mode.is_none() {
                 let sec = &self.view.format().section;
                 let s = self.view.scale();
+                let layout = self.view.engine().layout();
                 for slot in self.view.slots() {
                     let (x, y, w, h) = (
                         slot.x as f32,
@@ -4513,8 +4516,19 @@ impl DocWindow {
                     );
                     let top = (sec.margin_top.max(0) as f32 / 20.0 * s).round().min(h);
                     let bottom = (sec.margin_bottom.max(0) as f32 / 20.0 * s).round().min(h);
-                    p.fill_rect(x, y, w, top, Rgba(255, 255, 255, 120));
-                    p.fill_rect(x, y + h - bottom, w, bottom, Rgba(255, 255, 255, 120));
+                    let holes: Vec<[f32; 4]> = layout
+                        .and_then(|l| l.pages.get(slot.index))
+                        .map(body_shape_boxes)
+                        .unwrap_or_default()
+                        .into_iter()
+                        .map(|[l, t, r, b]| [x + l * s, y + t * s, x + r * s, y + b * s])
+                        .collect();
+                    let veil = Rgba(255, 255, 255, 120);
+                    for band in [[x, y, x + w, y + top], [x, y + h - bottom, x + w, y + h]] {
+                        for [l, t, r, b] in subtract(band, &holes) {
+                            p.fill_rect(l, t, r - l, b - t, veil);
+                        }
+                    }
                 }
             }
             return;
@@ -5066,3 +5080,105 @@ mod doc_symbol_tests;
 #[cfg(test)]
 #[path = "doc_window_tests.rs"]
 mod doc_window_tests;
+
+/// Page-space boxes `[left, top, right, bottom]` (points) of the shapes anchored in the body
+/// (text boxes and drawings of body paragraphs), outline and stroke included.
+fn body_shape_boxes(page: &bo_layout::Page) -> Vec<[f32; 4]> {
+    use bo_layout::{LineSource, PageItem, PathCmd};
+    page.items
+        .iter()
+        .filter_map(|item| match item {
+            PageItem::Shape {
+                x,
+                y,
+                paths,
+                source: LineSource::TextBox { para, .. },
+                ..
+            } if *para != LineSource::NO_PARA => {
+                let mut b = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+                let mut pad = 0.0f32;
+                for path in paths {
+                    pad = pad.max(path.stroke.as_ref().map_or(0.0, |s| s.0 / 2.0));
+                    for c in &path.segs {
+                        let pts: &[(f32, f32)] = match c {
+                            PathCmd::M(a, b) | PathCmd::L(a, b) => &[(*a, *b)],
+                            PathCmd::Q(a, b, c, d) => &[(*a, *b), (*c, *d)],
+                            PathCmd::C(a, b, c, d, e, f) => &[(*a, *b), (*c, *d), (*e, *f)],
+                            PathCmd::Z => &[],
+                        };
+                        for &(px, py) in pts {
+                            b = [b[0].min(px), b[1].min(py), b[2].max(px), b[3].max(py)];
+                        }
+                    }
+                }
+                (b[0] <= b[2]).then(|| {
+                    [x + b[0] - pad, y + b[1] - pad, x + b[2] + pad, y + b[3] + pad]
+                })
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// `band` less the `holes` (all `[left, top, right, bottom]`), as rectangles cut in rows at
+/// the holes' top and bottom edges.
+fn subtract(band: [f32; 4], holes: &[[f32; 4]]) -> Vec<[f32; 4]> {
+    let [bl, bt, br, bb] = band;
+    if br <= bl || bb <= bt {
+        return Vec::new();
+    }
+    let inside: Vec<[f32; 4]> = holes
+        .iter()
+        .filter(|h| h[0] < br && h[2] > bl && h[1] < bb && h[3] > bt)
+        .map(|h| [h[0].max(bl), h[1].max(bt), h[2].min(br), h[3].min(bb)])
+        .collect();
+    let mut ys = vec![bt, bb];
+    for h in &inside {
+        ys.push(h[1]);
+        ys.push(h[3]);
+    }
+    ys.sort_by(f32::total_cmp);
+    ys.dedup();
+    let mut out = Vec::new();
+    for pair in ys.windows(2) {
+        let (t, b) = (pair[0], pair[1]);
+        if b <= t {
+            continue;
+        }
+        let mut cuts: Vec<(f32, f32)> = inside
+            .iter()
+            .filter(|h| h[1] < b && h[3] > t)
+            .map(|h| (h[0], h[2]))
+            .collect();
+        cuts.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut x = bl;
+        for (l, r) in cuts {
+            if l > x {
+                out.push([x, t, l, b]);
+            }
+            x = x.max(r);
+        }
+        if x < br {
+            out.push([x, t, br, b]);
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod veil_tests {
+    #[test]
+    fn margin_veil_leaves_out_body_shapes() {
+        let band = [0.0, 0.0, 100.0, 20.0];
+        // A hole reaching past the band's bottom, and one fully outside.
+        let holes = [[30.0, 5.0, 60.0, 40.0], [0.0, 50.0, 10.0, 60.0]];
+        let parts = super::subtract(band, &holes);
+        let area: f32 = parts.iter().map(|r| (r[2] - r[0]) * (r[3] - r[1])).sum();
+        assert!((area - (2000.0 - 30.0 * 15.0)).abs() < 0.01, "{parts:?}");
+        for r in &parts {
+            let overlap = r[0] < 60.0 && r[2] > 30.0 && r[1] < 20.0 && r[3] > 5.0;
+            assert!(!overlap, "{r:?}");
+        }
+        assert_eq!(super::subtract(band, &[]), vec![band]);
+    }
+}

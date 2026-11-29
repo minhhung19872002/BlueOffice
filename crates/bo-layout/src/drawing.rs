@@ -103,6 +103,38 @@ fn drawn_box(line: &Line) -> [f32; 4] {
     )
 }
 
+/// Columns of vertical text box text stand further apart than the same lines laid
+/// horizontally (black-box, single spacing: Cambria 11 pt 13.245 against 12.896 pt,
+/// Times New Roman 11 pt 12.968 against 12.649, Calibri 11 pt 13.753 against 13.428,
+/// Cambria 22 pt 26.5 against 25.79; 1.15 and double spacing scale alike).
+const VERTICAL_LINE_SCALE: f32 = 1.026;
+
+/// The stacked lines of a vertical text box spread by [`VERTICAL_LINE_SCALE`]: each line
+/// keeps its place in the stack scaled and takes the extra room before its text (the
+/// first column stands that much further from the start edge). Returns the bands and the
+/// new stack depth.
+fn spread_vertical(
+    bands: Vec<(f32, crate::blocks::Band)>,
+    depth: f32,
+) -> (Vec<(f32, crate::blocks::Band)>, f32) {
+    let k = VERTICAL_LINE_SCALE;
+    let bands = bands
+        .into_iter()
+        .map(|(top, mut band)| {
+            for l in &mut band.lines {
+                let (t, h) = (l.top, l.height);
+                // Absolute place in the stack: band top + line top.
+                let new_t = (top + t) * k - top;
+                l.translate(0.0, new_t - t + h * (k - 1.0));
+                l.top = new_t;
+                l.height = h * k;
+            }
+            (top, band)
+        })
+        .collect();
+    (bands, depth * k)
+}
+
 /// `first`, then a turn of `degrees` about `centre`: one rotation by the sum of the angles
 /// about the point that both together leave fixed.
 fn compose(first: LineRotation, degrees: f32, centre: (f32, f32)) -> LineRotation {
@@ -601,13 +633,14 @@ pub(crate) fn shape_drawing(
         // The first column stands at the start edge even when the columns overflow the
         // box (black-box: vert keeps "FirstMarker…" at the right of the text rectangle and
         // the overset columns run on to the left, cut at its edge).
-        let room = inner_w - st.h;
+        let (bands, thick) = spread_vertical(st.bands, st.h);
+        let room = inner_w - thick;
         let along = match (shape.anchor, turn > 0) {
             (TextAnchor::Center, _) => room.max(0.0) / 2.0,
             (TextAnchor::Top, true) | (TextAnchor::Bottom, false) => room,
             _ => 0.0,
         };
-        let band = crate::blocks::rotate_content(st.bands, turn, st.h, line_len, along);
+        let band = crate::blocks::rotate_content(bands, turn, thick, line_len, along);
         let band = band.translated(x0, y0);
         out.lines.extend(band.lines);
         out.items.extend(band.items);

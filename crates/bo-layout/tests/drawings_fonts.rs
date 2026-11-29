@@ -428,6 +428,48 @@ fn body_pictures_are_marked_apart_from_header_pictures() {
 }
 
 #[test]
+fn vertical_text_box_columns_stand_further_apart_than_lines() {
+    // Measured on the reference word processor: columns of a vertical text box are 2.6 %
+    // further apart than the same lines laid horizontally (several fonts and sizes).
+    let height = |vert: Option<&str>| {
+        let mut fm = fonts();
+        let RunContent::Image(mut img) = text_box(
+            Some(Anchor {
+                h_relative: "page".into(),
+                v_relative: "page".into(),
+                x: Emu(1_270_000),
+                y: Emu(1_270_000),
+                wrap: Wrap::None,
+                ..Anchor::default()
+            }),
+            "rect",
+            "Line",
+        ) else {
+            unreachable!()
+        };
+        img.shape.as_mut().unwrap().style = vert.map(|v| {
+            Box::new(bo_model::shape_style::ShapeStyle {
+                vert: Some(v.into()),
+                ..Default::default()
+            })
+        });
+        let d = doc(vec![para(vec![Run {
+            props: RunProps::default(),
+            content: vec![RunContent::Image(img)],
+        }])]);
+        let l = run(&d, &mut fm);
+        l.pages[0]
+            .lines
+            .iter()
+            .find(|l| matches!(l.source, LineSource::TextBox { .. }))
+            .unwrap()
+            .height
+    };
+    let (flat, up) = (height(None), height(Some("vert")));
+    assert!((up / flat - 1.026).abs() < 0.001, "{flat} {up}");
+}
+
+#[test]
 fn inline_shape_sits_on_the_baseline() {
     let mut fm = fonts();
     let d = doc(vec![para(vec![Run {

@@ -816,12 +816,14 @@ mod tests {
             "shadow=",
             "glow=",
             "refl=",
-            "art=artisticBlur",
             "soft=",
             "cam=",
         ] {
             assert!(ids.iter().any(|m| m.contains(t)), "{t}: {ids:?}");
         }
+        // The artistic effect is already in the saved blip (the reference's rendered
+        // copy), so the page draws that copy and does not apply the effect a second time.
+        assert!(!ids.iter().any(|m| m.contains("art=")), "{ids:?}");
         // The effect images resolve to pixels.
         for id in &ids {
             assert!(back.media_resolved(id).is_some(), "{id}");

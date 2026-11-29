@@ -1299,3 +1299,56 @@ office-29 (phông toán), office-22 (biểu đồ), office-30 / gen-09 / office-
 Kiểm tra vòng 12: `cargo test -p bo-layout -p bo-render -p bo-docx -p bo-model -p bo-raster` (gồm ảnh chụp insta, không
 đổi), bo-engine `markup11`, `cells10`, `char_effects`, `frames10`; clippy sạch (bo-model, bo-docx, bo-layout, bo-render,
 bo-raster, bo-engine).
+
+## Dàn trang vòng 13 — corpus mới dựng trong trình soạn thảo đối chiếu (2026-11-30)
+
+Bộ 96 tệp cũ đã bão hoà; vòng này dựng **30 tài liệu mới dày tính năng** (`tests/corpus/doc/r13-*.docx`) ngay trong
+trình soạn thảo đối chiếu: phiên COM riêng (ẩn, tài liệu mới trong scratch, nội dung tự sinh từ kho từ tiếng Việt,
+không mở tài liệu nào của chủ dự án; `ExportAsFixedFormat`, không in); thuộc tính core đổi thành "BlueOffice corpus".
+PDF đối chiếu giữ ngoài git như các vòng trước (scratch `l13/refpdf`). Nội dung: công văn / quyết định / tờ trình /
+biên bản theo NĐ 30, hợp đồng đánh số nhiều cấp gắn Heading, tab dẫn, báo cáo TOC + SEQ + REF + chú thích, chú
+thích dài qua trang, section dọc / ngang / dọc với số trang La Mã, đầu trang đầu / lẻ / chẵn + gutter, đánh số
+dòng, 2 / 3 cột + ngắt cột + cân bằng, ảnh square / tight / through / top-bottom / sau / trước chữ, bảng lồng, bảng
+lặp tiêu đề / không tách hàng, chuỗi keepNext + widow, drop cap, SmartArt, biểu đồ, phương trình, bullet ảnh, phông
+hỗn hợp Latin / Việt / CJK (bảng ở `tests/corpus/README.md`). Không dùng phím / chuột thật. Ảnh (đối chiếu, BlueDoc
+trước, sau): `scratchpad/show/doclayout-13-01…06-*.png`.
+
+| 30 tệp r13 (`SCORER=3`) | Số trang khớp | Đầu dòng khớp (TB tệp) | Đầu dòng khớp (theo dòng) | Điểm ảnh lệch TB |
+|---|---|---|---|---|
+| Trước | 29 / 30 | 94,4 % | 96,6 % | 0,0362 |
+| Sau | 29 / 30 (30 / 30 với phông hệ thống) | 95,9 % | 97,9 % | 0,0273 |
+
+Bộ 96 tệp cũ: 96 / 96, 98,3 %, 99,6 %, 0,0145 như trước; không tệp nào lùi (office-29 0,0270 → 0,0257). Mỗi quy tắc
+có test (`crates/bo-layout/tests/layout13.rs`, `crates/bo-docx/tests/page_number_format.rs`, test đơn vị `math`):
+
+1. **Định dạng số trang của section** (§17.6.12 pgNumType @w:fmt: i, ii / A / - 1 -) chưa có trong mô hình — trang
+   lời nói đầu hiện "1" thay vì "i". Nay `SectionLayout::page_number_format`, đọc / ghi; PAGE không có switch số
+   (`\* MERGEFORMAT` không tính) dùng định dạng của section. r13-08 98,5 → 99,2 %, r13-28 97,2 → 100 %. Ảnh 01.
+2. **keepNext trước đoạn không để dòng đầu một mình**: đoạn keepNext đi cùng những dòng đoạn sau giữ với nhau — cả
+   đoạn nếu keepLines, cả đoạn ≤ 3 dòng có widow control, ngược lại 2 dòng (trước: 1 dòng). r13-04: "Điều 7." trước
+   khoản 3 dòng keepLines bị bỏ lại cuối trang, nay sang trang như đối chiếu (0,0337 → 0,0221). Ảnh 02, 02b.
+3. **Dấu đoạn sau ngắt cột chiếm một dòng** ở đầu cột / trang sau rồi mới đến space after; ngắt trang thì không.
+   Hiệu chuẩn `cb-*` (Calibri 11: đoạn sau thấp hơn 13,44 pt, 19,44 pt với after 6; compat 14 và 15; 1, 2, 3 cột).
+   r13-11 0,0564 → 0,0149. Ảnh 03.
+4. **Tham chiếu chú thích dính chữ trước nó**: ký tự đối tượng cho phép ngắt hai bên (UAX #14 CB), BlueDoc đưa số
+   "1" xuống dòng một mình; đối chiếu giữ "dung.¹" và nén dòng (r13-28). Ảnh 04.
+5. **Phương trình** (r13-24 0,0394 → 0,0335): "-" trong toán là dấu trừ U+2212 (PDF đối chiếu "−𝑏±√𝑏2−4𝑎𝑐"), dấu đầu
+   ô / sau toán tử là một ngôi (không cách); cận tích phân hiển thị: cận trên ở advance, cận dưới lùi italic
+   correction (đối chiếu: "1" ở advance, "0" lệch trái 0,37 em) — trước đó toán tử bị coi là "ký tự đơn" nên cận nằm
+   sát đường cơ sở; toán tử hiển thị mà biến thể lớn nhất của phông thấp hơn DisplayOperatorMinHeight (∑ của STIX
+   Two Math 1,33 em) được phóng tới mức đó (∑ đối chiếu 1,9 em, nay 1,8 em); cột ma trận cách 1 em (đối chiếu
+   12,3 pt ở 12 pt; snapshot `math_caret` rộng tương ứng). Ảnh 05.
+6. **SmartArt vẽ trên nền trong suốt**: ảnh của sơ đồ trước đây nền trắng đục, che sơ đồ / chữ phía sau (r13-22
+   0,0626 → 0,0504). Ảnh 06.
+7. **Gói ghi mới (bỏ gói nguồn) giữ phông / màu chủ đề** trong một theme part tối thiểu: các tệp có theme làm test
+   `corpus` (model-stable sau khi sinh lại) xuống 81,6 %; nay 100 %.
+
+Còn lại (theo điểm): r13-26 (1 trang thay vì 2) do Georgia / Verdana / Courier New / SimSun / MS Gothic không có
+trong phông đóng gói — `bo-cli` nhận `BLUEOFFICE_SYSTEM_FONTS=1` (như ứng dụng desktop), khi đó 2 / 2 trang; dòng có
+chữ CJK vẫn thấp hơn đối chiếu ~1,5 pt. r13-16: hình neo ở đoạn sau nhưng nằm cao hơn (đối chiếu dời neo khi đặt
+vị trí) chưa đẩy chữ các đoạn phía trên. r13-23 biểu đồ: `schemeClr tx1` + lumMod / lumOff của lưới / chữ bị bỏ biến
+đổi (vẽ đen), tiêu đề tự động "Chart Title" chưa vẽ — mô hình biểu đồ dùng chung với BlueSheet (đổi màu khi đọc sẽ
+làm lưu lại mất schemeClr), chưa sửa. r13-21 / r13-15: ngắt dòng căn đều của Caladea (thay Cambria) và ngưỡng nén.
+
+Kiểm tra vòng 13: `cargo test -p bo-layout -p bo-render -p bo-docx -p bo-model` (gồm `--test corpus`: 174 tệp lossless
+100 %, model-stable 100 %), bo-engine `smartart`; clippy sạch (bo-model, bo-docx, bo-layout, bo-engine, bo-cli).

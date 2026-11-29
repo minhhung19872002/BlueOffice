@@ -170,3 +170,48 @@ fn multiple_below_one_scales_the_baseline() {
         pitch(&half)
     );
 }
+
+/// §17.11.23 endnote separator after the body: the reference lays it out without the
+/// Normal space before (0 / 6 / 12 pt before, lines 1 / 1.3 / 1.5: the first endnote
+/// stays put); footnote separators keep it (layout round 3).
+#[test]
+fn endnote_separator_takes_no_space_before() {
+    let gap = |before: i32| {
+        let body = Block::Paragraph(Paragraph::new(
+            ParaProps::default(),
+            vec![
+                Run::text("Body", RunProps::default()),
+                Run {
+                    content: vec![bo_model::RunContent::EndnoteRef(1)],
+                    ..Run::text("", RunProps::default())
+                },
+            ],
+        ));
+        let mut d = Document {
+            sections: vec![Section::new(vec![body])],
+            default_para: ParaProps {
+                space_before: Some(Twips(before)),
+                space_after: Some(Twips(0)),
+                ..ParaProps::default()
+            },
+            ..Default::default()
+        };
+        d.endnotes
+            // The endnote text style sets its own space before (0), as EndnoteText does.
+            .insert(
+                1,
+                vec![p(
+                    "Note text",
+                    ParaProps {
+                        space_before: Some(Twips(0)),
+                        ..ParaProps::default()
+                    },
+                    RunProps::default(),
+                )],
+            );
+        let l = layout_document(&d, &mut fonts(), &mut LayoutCache::new()).unwrap();
+        first_baseline(&l, "Note text") - first_baseline(&l, "Body")
+    };
+    let (a, b) = (gap(0), gap(240));
+    assert!((a - b).abs() < 0.01, "{a} {b}");
+}

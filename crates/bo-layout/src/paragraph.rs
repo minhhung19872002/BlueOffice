@@ -258,6 +258,8 @@ pub(crate) struct ParaInput<'a> {
     pub view: RevisionView,
     /// Markup filter of the all-markup view.
     pub marks: crate::MarkFilter,
+    /// Shading behind the paragraph from its container (a table cell's fill).
+    pub background: Option<bo_model::Color>,
 }
 
 /// Cache of laid-out paragraphs (see crate docs, "Incremental layout").
@@ -1007,6 +1009,7 @@ fn drawing_of(
         note: None,
         textbox: None,
         story_zones: None,
+        background: None,
     };
     shape_drawing(&mut ctx, img, shape, at as u32, inp.width)
 }
@@ -1052,12 +1055,21 @@ fn layout_uncached(
         run_rps.push(rp.clone());
         // Bold / italic revision marks change the face.
         let marked = crate::style::revision_props(&rp, inp.view, &inp.marks);
-        styles.push(revision_style(
-            run_style(doc, fonts, marked.as_ref().unwrap_or(&rp)).ok_or(LayoutError::NoFonts)?,
-            &rp,
-            inp.view,
-            &inp.marks,
-        ));
+        let mut st =
+            run_style(doc, fonts, marked.as_ref().unwrap_or(&rp)).ok_or(LayoutError::NoFonts)?;
+        // §17.3.2.6 color `auto`: white on a dark run / paragraph / cell shading.
+        if doc.run_color(&rp).is_none() {
+            let bg = st
+                .highlight
+                .or_else(|| {
+                    crate::charfx::mixed_shading(props.shading, props.shading_pattern.as_ref())
+                })
+                .or(inp.background);
+            if let Some(bg) = bg {
+                st.color = crate::style::auto_text_on(bg);
+            }
+        }
+        styles.push(revision_style(st, &rp, inp.view, &inp.marks));
         run_style_idx.push(styles.len() - 1);
     }
     // The paragraph mark (§17.3.1.29 pPr/rPr over the paragraph style), not the last run,
@@ -1966,8 +1978,18 @@ fn layout_uncached(
                 (h, h)
             }
             LineSpacing::Auto(v) => {
-                let h = natural + text_line * (v as f32 / 240.0 - 1.0);
-                (h, gap + ascent)
+                let m = v as f32 / 240.0;
+                let h = natural + text_line * (m - 1.0);
+                // Below single spacing the reference scales the part above the baseline
+                // too (layout round 12: Calibri 11 / 20, Times 12, Arial 10 at 0.5 / 0.7 /
+                // 0.8 / 0.9 lines, baselines within 0.2 pt; the space below each line keeps
+                // the steps unchanged).
+                let base = if m < 1.0 {
+                    (gap + ascent) * m.max(0.0)
+                } else {
+                    gap + ascent
+                };
+                (h, base)
             }
             LineSpacing::Exact(t) => {
                 let h = t.to_pt();

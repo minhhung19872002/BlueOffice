@@ -55,6 +55,9 @@ pub(crate) struct Ctx<'a> {
     /// x from its left) narrowing its lines to the frame each will stand in. Taken by
     /// that stack only (nested stacks such as table cells do not see them).
     pub story_zones: Option<Vec<WrapZone>>,
+    /// Shading behind the paragraphs being stacked (a table cell's fill): auto-coloured
+    /// text on a dark one is drawn white (see `crate::style::auto_text_on`).
+    pub background: Option<Color>,
 }
 
 /// Break requested after a band.
@@ -498,6 +501,7 @@ fn para_block(
         view: ctx.view,
         marks: ctx.marks,
         wrap,
+        background: ctx.background,
     };
     let pl = layout_paragraph(&inp, ctx.fonts, ctx.cache)?;
     let mut lines: Vec<Band> = pl.lines.iter().map(|l| rel_line_band(l, source)).collect();
@@ -1990,6 +1994,8 @@ pub(crate) fn layout_table(
     for (ri, row) in t.rows.iter().enumerate() {
         let mut cells = Vec::with_capacity(row.cells.len());
         let mut h = 0.0f32;
+        let mut row_top_border = 0.0f32;
+        let mut row_bottom_border = 0.0f32;
         for (ci, cell) in row.cells.iter().enumerate() {
             let pl = geo.rows[ri].get(ci).copied().unwrap_or(CellPlace {
                 start: 0,
@@ -2026,7 +2032,14 @@ pub(crate) fn layout_table(
                 }
                 None => &cell.blocks,
             };
-            let mut stack = if continued {
+            let saved_background = ctx.background;
+            if let Some(fill) = crate::charfx::mixed_shading(
+                cell.props.shading,
+                cell.props.shading_pattern.as_ref(),
+            ) {
+                ctx.background = Some(fill);
+            }
+            let stack = if continued {
                 Stack::default()
             } else if rot != 0 {
                 vlen = match row.props.height {
@@ -2044,6 +2057,8 @@ pub(crate) fn layout_table(
                 };
                 stack_blocks(ctx, cell_blocks, (lw - ml - mr).max(1.0), body, None)?
             };
+            ctx.background = saved_background;
+            let mut stack = stack;
             if pl.hidden {
                 stack = Stack::default();
             }
@@ -2163,6 +2178,10 @@ pub(crate) fn layout_table(
                 ],
                 None => [0.0, 0.0],
             };
+            row_top_border = row_top_border.max(bw(&edges[0]));
+            if last_row && spacing.is_none() {
+                row_bottom_border = row_bottom_border.max(bw(&edges[2]));
+            }
             let mt = inset[0] + bw(&edges[0]) + cell_top;
             let mb = if spacing.is_some() {
                 bw(&edges[2]) + inset[1]
@@ -2228,7 +2247,13 @@ pub(crate) fn layout_table(
         // Row height rule (§17.4.81 trHeight).
         match row.props.height {
             Some((v, HeightRule::Exact)) => h = v.to_pt(),
-            Some((v, HeightRule::AtLeast)) => h = h.max(v.to_pt()),
+            // An at-least height is measured between the row's borders (an exact one
+            // includes them): layout round 12, reference PDF — rows of 600 twips under
+            // sz 4 / 12 borders 30.48 / 31.47 pt apart at least, exact rows 30 pt; the
+            // table's last row also leaves its bottom border out (sz 12: the next line is a\n            // further 1.44 pt lower).
+            Some((v, HeightRule::AtLeast)) => {
+                h = h.max(v.to_pt() + row_top_border + row_bottom_border);
+            }
             None => {}
         }
         // Tracked rows (§17.13.5.19 ins / §17.13.5.12 del in trPr): hidden in the final

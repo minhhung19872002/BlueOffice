@@ -301,6 +301,8 @@ pub(crate) fn parse_chart_space(data: &[u8], part: &str) -> Option<Chart> {
         let rich = t.path(&["tx", "rich"]).map(|r| r.texts("t"));
         let cached = t.path(&["tx", "strRef"]).map(|s| s.texts("v"));
         out.title = rich.or(cached).filter(|s| !s.is_empty());
+        // No text of its own: an automatic title (series name / default text).
+        out.auto_title = t.child("tx").is_none() && !deleted;
         // overlay.
         out.title_overlay = on_val(t, "overlay");
     } else if deleted {
@@ -837,18 +839,9 @@ fn parse_series(s: &Node) -> ChartSeries {
     out
 }
 
-/// The colour of a `a:solidFill` (§20.1.8.54): `a:srgbClr` or `a:schemeClr` (modifiers ignored).
+/// The colour of a `a:solidFill` (§20.1.8.54): `a:srgbClr` or `a:schemeClr` with its transforms.
 fn color_of(fill: &Node) -> Option<bo_model::sheet::ChartColor> {
-    use bo_model::sheet::ChartColor;
-    if let Some(c) = fill.child("srgbClr") {
-        return c
-            .attr("val")
-            .and_then(|v| u32::from_str_radix(v.trim(), 16).ok())
-            .map(ChartColor::Rgb);
-    }
-    fill.child("schemeClr")
-        .and_then(|c| c.attr("val"))
-        .map(|v| ChartColor::Scheme(v.to_owned()))
+    crate::chart_format::color_of(fill)
 }
 
 /// Formula and cached points of a `numRef` / `strRef` / `multiLvlStrRef` /

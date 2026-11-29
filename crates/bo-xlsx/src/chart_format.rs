@@ -27,8 +27,10 @@ const OUTLINE_W: u32 = 9_525;
 pub(crate) fn color_el(c: &ChartColor, mods: &str) -> String {
     let (tag, val) = match c {
         ChartColor::Rgb(v) => ("srgbClr", format!("{:06X}", v & 0xFF_FFFF)),
-        ChartColor::Scheme(n) => ("schemeClr", escape(n)),
+        ChartColor::Scheme(n) | ChartColor::SchemeMod(n, _) => ("schemeClr", escape(n)),
     };
+    let own = mods_xml(c);
+    let mods = format!("{own}{mods}");
     if mods.is_empty() {
         format!("<a:{tag} val=\"{val}\"/>")
     } else {
@@ -330,7 +332,9 @@ pub(crate) fn fill_color(sp: &Node) -> Option<ChartColor> {
         .and_then(color_of)
 }
 
-/// `a:srgbClr` / `a:schemeClr` child of a fill or stop (transforms ignored).
+/// `a:srgbClr` / `a:schemeClr` child of a fill or stop; a theme colour keeps its transforms
+/// (§20.1.2.3 lumMod, lumOff, …: the reference's grey gridlines and labels are `tx1` with
+/// lumMod / lumOff).
 pub(crate) fn color_of(fill: &Node) -> Option<ChartColor> {
     if let Some(c) = fill.child("srgbClr") {
         return c
@@ -338,9 +342,30 @@ pub(crate) fn color_of(fill: &Node) -> Option<ChartColor> {
             .and_then(|v| u32::from_str_radix(v.trim(), 16).ok())
             .map(ChartColor::Rgb);
     }
-    fill.child("schemeClr")
-        .and_then(|c| c.attr("val"))
-        .map(|v| ChartColor::Scheme(v.to_owned()))
+    let c = fill.child("schemeClr")?;
+    let name = c.attr("val")?.to_owned();
+    let mods: Vec<(String, i32)> = c
+        .children
+        .iter()
+        .filter_map(|m| {
+            let v = m.attr("val")?.trim().parse::<i32>().ok()?;
+            Some((m.name.clone(), v))
+        })
+        .collect();
+    Some(if mods.is_empty() {
+        ChartColor::Scheme(name)
+    } else {
+        ChartColor::SchemeMod(name, mods)
+    })
+}
+
+/// The transforms of a colour as `a:*` child elements (§20.1.2.3).
+pub(crate) fn mods_xml(c: &ChartColor) -> String {
+    let mut out = String::new();
+    for (n, v) in c.mods() {
+        out.push_str(&format!("<a:{} val=\"{v}\"/>", escape(n)));
+    }
+    out
 }
 
 fn ln_of(sp: &Node) -> Option<(ChartColor, Option<u32>)> {
@@ -472,6 +497,29 @@ pub(crate) fn read_format(dom: &Node, chart: &Node) -> ChartFormat {
         .iter()
         .filter(|c| matches!(c.name.as_str(), "catAx" | "valAx" | "dateAx"))
         .collect();
+    // Without a chart-wide text size / colour (chartSpace txPr), the axes' and legend's own
+    // text properties (§21.2.2.216 txPr) give them: the reference's default charts set 9 pt
+    // grey (tx1 lumMod 65 % lumOff 35 %) on each element (r13-23).
+    if f.font_size.is_none() || f.text_color.is_none() {
+        let own = axes
+            .iter()
+            .copied()
+            .chain(chart.child("legend"))
+            .find_map(|n| {
+                n.child("txPr")
+                    .and_then(|t| t.child("p"))
+                    .and_then(|p| p.child("pPr"))
+                    .and_then(|p| p.child("defRPr"))
+            });
+        if let Some(d) = own {
+            if f.font_size.is_none() {
+                f.font_size = d.attr("sz").and_then(|s| s.trim().parse().ok());
+            }
+            if f.text_color.is_none() {
+                f.text_color = d.child("solidFill").and_then(color_of);
+            }
+        }
+    }
     let vals: Vec<&&Node> = axes.iter().filter(|a| a.name == "valAx").collect();
     // Scatter / bubble charts: two value axes, the first being X.
     let (cat, val) = match axes.iter().find(|a| a.name != "valAx") {
@@ -717,5 +765,61 @@ mod tests {
         let theme = xml.replace("typeface=\"Times New Roman\"", "typeface=\"+mn-lt\"");
         let back = crate::chart::parse_chart_space(theme.as_bytes(), "/c.xml").unwrap();
         assert_eq!(back.format.font_face, None);
+    }
+
+    // §20.1.2.3 colour transforms of theme colours, §21.2.2.210 an automatic title, and the
+    // axes' own text properties (r13-23: the reference's default chart).
+    #[test]
+    fn theme_colour_transforms_and_automatic_title_are_kept() {
+        let mut c = chart(ChartKind::Bar, ChartFormat::default());
+        c.title = None;
+        c.auto_title = true;
+        let grey = "<a:solidFill><a:schemeClr val=\"tx1\"><a:lumMod val=\"15000\"/><a:lumOff val=\"85000\"/></a:schemeClr></a:solidFill>";
+        let xml = crate::chart_write::chart_space_xml(&c);
+        assert!(xml
+            .contains("<c:title><c:overlay val=\"0\"/></c:title><c:autoTitleDeleted val=\"0\"/>"));
+        let xml = xml.replace(
+            "<c:majorGridlines/>",
+            &format!("<c:majorGridlines><c:spPr><a:ln w=\"9525\">{grey}</a:ln></c:spPr></c:majorGridlines>"),
+        );
+        let xml = xml.replace(
+            "<c:axId val=\"2\"/>",
+            "<c:axId val=\"2\"/><c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz=\"900\"><a:solidFill><a:schemeClr val=\"tx1\"><a:lumMod val=\"65000\"/><a:lumOff val=\"35000\"/></a:schemeClr></a:solidFill></a:defRPr></a:pPr><a:endParaRPr lang=\"en-US\"/></a:p></c:txPr>",
+        );
+        let back = crate::chart::parse_chart_space(xml.as_bytes(), "/c.xml").unwrap();
+        assert!(back.auto_title);
+        assert_eq!(back.title, None);
+        let tx1 = |l: i32, o: i32| {
+            ChartColor::SchemeMod(
+                "tx1".into(),
+                vec![("lumMod".into(), l), ("lumOff".into(), o)],
+            )
+        };
+        assert_eq!(back.format.grid_color, Some(tx1(15_000, 85_000)));
+        assert_eq!(
+            bo_model::sheet::apply_color_mods(0, back.format.grid_color.as_ref().unwrap().mods()),
+            0xD9_D9D9
+        );
+        assert_eq!(
+            bo_model::sheet::apply_color_mods(0, tx1(65_000, 35_000).mods()),
+            0x59_5959
+        );
+        // The axes' 9 pt grey when the chart space sets no text properties.
+        if back.format.font_size.is_some() {
+            assert_eq!(back.format.font_size, Some(900));
+            assert_eq!(back.format.text_color, Some(tx1(65_000, 35_000)));
+        }
+        // Written back with the transforms.
+        assert!(color_el(&tx1(15_000, 85_000), "").contains("<a:lumMod val=\"15000\"/>"));
+        // The title shown: one series' name, else the default text.
+        let expected = if back.plots[0].series.len() == 1 {
+            back.plots[0].series[0].name.clone()
+        } else {
+            Some(bo_sheet::chart::AUTO_TITLE.to_owned())
+        };
+        assert_eq!(bo_sheet::chart::shown_title(&back), expected);
+        let mut deleted = back.clone();
+        deleted.auto_title = false;
+        assert_eq!(bo_sheet::chart::shown_title(&deleted), None);
     }
 }

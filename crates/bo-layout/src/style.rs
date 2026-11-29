@@ -124,6 +124,9 @@ pub struct RunStyle {
     /// Text line extents of the run's font in em: ascent, descent, external leading
     /// ([`bo_text::FontManager::line_extent`]).
     pub line: (f32, f32, f32),
+    /// Line extents of the East Asian slot's font (§17.3.2.26 rFonts eastAsia): text drawn
+    /// with it takes that font's line height (r13-26, docs/ui/REPORT.md "Dàn trang vòng 13").
+    pub line_ea: (f32, f32, f32),
     /// A list label (§17.9.6 lvlText): as measured in the reference word processor, its
     /// font can raise the line top but its descent does not lower the line bottom.
     pub label: bool,
@@ -269,6 +272,11 @@ pub fn run_style(doc: &Document, fonts: &mut FontManager, rp: &RunProps) -> Opti
             .and_then(bo_model::run_fx::EastAsianLayout::brackets),
         fx: crate::charfx::TextFx::of(rp).map(std::sync::Arc::new),
         line: fonts.line_extent(&fam[0], face),
+        line_ea: if faces[2] == face {
+            fonts.line_extent(&fam[0], face)
+        } else {
+            fonts.line_extent(&fam[2], faces[2])
+        },
         label: false,
         script,
     })

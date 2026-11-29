@@ -623,17 +623,23 @@ fn deck_export(
     Ok(Some((engine.export_slides(&opts)?, ext.to_owned())))
 }
 
-fn open(input: &Path) -> Result<Engine, Box<dyn std::error::Error>> {
-    let bytes = std::fs::read(input).map_err(|e| format!("{}: {e}", input.display()))?;
+/// A document engine with the bundled fonts; `BLUEOFFICE_SYSTEM_FONTS=1` also gives it the
+/// installed OS fonts, as the desktop apps lay documents out (default: bundled fonts only,
+/// deterministic output).
+fn doc_engine() -> Engine {
     let mut engine = Engine::with_bundled_fonts();
-    // `BLUEOFFICE_SYSTEM_FONTS=1`: also the installed OS fonts, as the desktop apps lay
-    // documents out (default: bundled fonts only, deterministic output).
     if std::env::var("BLUEOFFICE_SYSTEM_FONTS").as_deref() == Ok("1") {
         engine.set_system_fonts(bo_engine::SystemFontIndex::scan_cached(
             &bo_engine::SystemFontIndex::default_dirs(),
             None,
         ));
     }
+    engine
+}
+
+fn open(input: &Path) -> Result<Engine, Box<dyn std::error::Error>> {
+    let bytes = std::fs::read(input).map_err(|e| format!("{}: {e}", input.display()))?;
+    let mut engine = doc_engine();
     let name = input
         .file_name()
         .and_then(|n| n.to_str())
@@ -919,7 +925,7 @@ fn run(cli: Cli) -> R {
                 }
                 convert::Loaded::Deck(p) => println!("slides: {}", p.slides.len()),
                 convert::Loaded::Pptx(b) => {
-                    let mut engine = Engine::with_bundled_fonts();
+                    let mut engine = doc_engine();
                     println!("slides: {}", engine.open_pptx(&b, "deck.pptx")?.page_count);
                 }
                 convert::Loaded::Xlsx(b) => {
@@ -1159,13 +1165,13 @@ fn run(cli: Cli) -> R {
                 return bench_sheet(&bytes, &name, iterations);
             }
             let t0 = Instant::now();
-            let mut engine = Engine::with_bundled_fonts();
+            let mut engine = doc_engine();
             let t_fonts = t0.elapsed();
             let mut times = Vec::new();
             let mut first = Vec::new();
             let mut pages = 0;
             for _ in 0..iterations.max(1) {
-                let mut e = Engine::with_bundled_fonts();
+                let mut e = doc_engine();
                 let t = Instant::now();
                 pages = e.open(&bytes, &name)?.page_count;
                 times.push(t.elapsed());
@@ -1176,7 +1182,7 @@ fn run(cli: Cli) -> R {
             let t = Instant::now();
             let mut json_bytes = 0;
             {
-                let mut e = Engine::with_bundled_fonts();
+                let mut e = doc_engine();
                 e.open(&bytes, &name)?;
                 for i in 0..pages {
                     json_bytes += e.page_json(i)?.len();
@@ -1328,7 +1334,7 @@ fn run_convert(
     };
     let data: Vec<u8> = match (loaded, to) {
         (Loaded::Document { doc, .. }, "pdf") => {
-            let mut engine = Engine::with_bundled_fonts();
+            let mut engine = doc_engine();
             engine.load(doc, &name)?;
             // Like a print, the export refreshes SEQ, REF, PAGEREF… (not tables of
             // contents), as the reference word processor's PDF export does.
@@ -1345,12 +1351,12 @@ fn run_convert(
         }
         // A print job on a deck or a workbook (pages, pages per sheet, copies …).
         (Loaded::Pptx(b), "pdf") if job.is_some() => {
-            let mut engine = Engine::with_bundled_fonts();
+            let mut engine = doc_engine();
             engine.open_pptx(&b, &name)?;
             engine.print_pdf_json(job.as_deref().unwrap_or("{}"))?
         }
         (Loaded::Deck(_), "pdf") if job.is_some() => {
-            let mut engine = Engine::with_bundled_fonts();
+            let mut engine = doc_engine();
             engine.open(&bytes, &name)?;
             engine.print_pdf_json(job.as_deref().unwrap_or("{}"))?
         }
@@ -1392,7 +1398,7 @@ fn run_convert(
         }
         (Loaded::Spreadsheet(d), "ods") => bo_odf::write_ods(&d)?,
         (Loaded::Pptx(b), "pdf" | "png" | "jpg" | "svg" | "zip") => {
-            let mut engine = Engine::with_bundled_fonts();
+            let mut engine = doc_engine();
             engine.open_pptx(&b, &name)?;
             match deck_export(&mut engine, to, deck, input.parent())? {
                 Some((data, ext)) => {
@@ -1404,7 +1410,7 @@ fn run_convert(
             }
         }
         (Loaded::Pptx(b), "pptx") => {
-            let mut engine = Engine::with_bundled_fonts();
+            let mut engine = doc_engine();
             engine.open_pptx(&b, &name)?;
             engine.save_pptx()?
         }
@@ -1424,7 +1430,7 @@ fn run_convert(
         ) => sheet_convert(&bytes, &name, to, sheet, pdf)?,
         // .ppt / .odp decks with their drawing, through the BlueSlide engine.
         (Loaded::Deck(_), "pptx" | "pdf" | "png" | "jpg" | "svg" | "zip") => {
-            let mut engine = Engine::with_bundled_fonts();
+            let mut engine = doc_engine();
             engine.open(&bytes, &name)?;
             match deck_export(&mut engine, to, deck, input.parent())? {
                 Some((data, ext)) => {
@@ -1439,12 +1445,12 @@ fn run_convert(
         (Loaded::Deck(p), "odp") => bo_odf::write_odp(&p)?,
         // The slide show as an animated GIF (720 px wide, 10 frames per second).
         (Loaded::Pptx(b), "gif") => {
-            let mut engine = Engine::with_bundled_fonts();
+            let mut engine = doc_engine();
             engine.open_pptx(&b, &name)?;
             show_gif(&mut engine)?
         }
         (Loaded::Deck(_), "gif") => {
-            let mut engine = Engine::with_bundled_fonts();
+            let mut engine = doc_engine();
             engine.open(&bytes, &name)?;
             show_gif(&mut engine)?
         }
@@ -1586,7 +1592,7 @@ fn inspect_json(
             v["slides"] = p.slides.len().into();
         }
         convert::Loaded::Pptx(b) => {
-            let mut engine = Engine::with_bundled_fonts();
+            let mut engine = doc_engine();
             v["kind"] = "presentation".into();
             v["slides"] = engine.open_pptx(&b, "deck.pptx")?.page_count.into();
         }

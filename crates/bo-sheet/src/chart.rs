@@ -1261,6 +1261,15 @@ pub type ColorFn<'a> = dyn Fn(Option<&ChartColor>, usize) -> Rgba + 'a;
 
 /// BlueSheet's colours: sRGB as is, theme accents `accentN` and the defaults from [`PALETTE`].
 pub fn default_color(c: Option<&ChartColor>, i: usize) -> Rgba {
+    // A theme colour with transforms (lumMod / lumOff greys): its base, then the transforms.
+    if let Some(ChartColor::SchemeMod(name, mods)) = c {
+        let Rgba(r, g, b, a) = default_color(Some(&ChartColor::Scheme(name.clone())), i);
+        let v = bo_model::sheet::apply_color_mods(
+            (u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b),
+            mods,
+        );
+        return Rgba((v >> 16) as u8, (v >> 8) as u8, v as u8, a);
+    }
     match c {
         Some(ChartColor::Rgb(v)) => Rgba((v >> 16) as u8, (v >> 8) as u8, *v as u8, 255),
         Some(ChartColor::Scheme(name)) => match name
@@ -1271,8 +1280,34 @@ pub fn default_color(c: Option<&ChartColor>, i: usize) -> Rgba {
             _ if matches!(name.as_str(), "bg1" | "lt1") => Rgba(255, 255, 255, 255),
             _ => TEXT,
         },
+        // Handled above.
+        Some(ChartColor::SchemeMod(..)) => TEXT,
         None => PALETTE[i % PALETTE.len()],
     }
+}
+
+/// Default text of an automatic chart title with several series (§21.2.2.210 title without
+/// text), as the reference draws it with an en-US interface.
+pub const AUTO_TITLE: &str = "Chart Title";
+
+/// The title a chart shows: its own text, else for an automatic title the name of its only
+/// series, else [`AUTO_TITLE`] (r13-23: three series, "Chart Title" in the reference).
+pub fn shown_title(chart: &Chart) -> Option<String> {
+    if let Some(t) = chart.title.as_deref().filter(|t| !t.is_empty()) {
+        return Some(t.to_owned());
+    }
+    if !chart.auto_title {
+        return None;
+    }
+    let series: Vec<&ChartSeries> = chart.plots.iter().flat_map(|p| &p.series).collect();
+    Some(match series.as_slice() {
+        [s] => s
+            .name
+            .clone()
+            .filter(|n| !n.trim().is_empty())
+            .unwrap_or_else(|| AUTO_TITLE.to_owned()),
+        _ => AUTO_TITLE.to_owned(),
+    })
 }
 
 /// Is a plot drawn as a pie (one series, a wedge per point)?
@@ -1407,6 +1442,11 @@ fn draw_body(
 ) {
     // §21.2.2.29 chart space spPr: the chart area's fill and border (§21.2.2.156 roundedCorners: one
     // path with round corners).
+    // A border of the file's own (§21.2.2.29 spPr ln, written 9525 EMU) is 0.75 pt, as the
+    // reference draws the default chart's #D9D9D9 frame (r13-23); the application's frame
+    // and the classic look keep 0.5 pt.
+    let own_line = look.chart_line.is_some() && !look.classic;
+    let (frame_w, frame_w32) = if own_line { (0.75, 0.75) } else { (0.5, 0.5) };
     if look.rounded && (framed || look.chart_fill.is_some() || look.chart_line.is_some()) {
         let fill = (framed || look.chart_fill.is_some())
             .then(|| look.chart_fill.unwrap_or(Rgba(255, 255, 255, 255)));
@@ -1415,7 +1455,7 @@ fn draw_body(
             segs: look.area_path(w, h),
             fill: fill.map(|color| Paint::Solid { color }),
             stroke: line.map(|c| Stroke {
-                width: 0.5,
+                width: frame_w32,
                 color: c,
                 dash: vec![],
                 cap: "butt".into(),
@@ -1428,11 +1468,12 @@ fn draw_body(
     }
     if !look.rounded && (framed || look.chart_line.is_some()) {
         let fc = look.chart_line.unwrap_or(FRAME);
+        let half = frame_w / 2.0;
         for c in [
-            hline(0.0, w, 0.25, fc, 0.5),
-            hline(0.0, w, h - 0.25, fc, 0.5),
-            vline(0.25, 0.0, h, fc, 0.5),
-            vline(w - 0.25, 0.0, h, fc, 0.5),
+            hline(0.0, w, half, fc, frame_w),
+            hline(0.0, w, h - half, fc, frame_w),
+            vline(half, 0.0, h, fc, frame_w),
+            vline(w - half, 0.0, h, fc, frame_w),
         ] {
             out.push(c);
         }
@@ -1449,7 +1490,8 @@ fn draw_body(
         (h / 22.0).clamp(6.0, 14.0)
     });
     let mut top = 6.0;
-    let title = chart.title.as_deref().filter(|t| !t.is_empty());
+    let auto = shown_title(chart);
+    let title = auto.as_deref();
     if look.classic {
         // The reference's margins (cal: 12 office-22 variants exported to PDF): the plot 11 pt
         // from the top, or at least half a label line; a title 8 pt from the top, its line
@@ -1650,21 +1692,34 @@ fn draw_body(
         if !entries.is_empty() {
             let row = font * 1.6;
             if pos == "b" || pos == "t" {
-                let n = entries.len().max(1) as f64;
-                let cell = ((w - 12.0) / n).min(110.0);
+                // Entries packed and centred as the reference sets them: a 0.5 em key, the
+                // text 0.72 em from the key's left edge, 0.85 em to the next key (r13-23:
+                // "Series 1 / 2 / 3" 43 pt apart at 9 pt), as in the classic look.
+                let widths: Vec<f64> = entries
+                    .iter()
+                    .map(|(n, _)| text_width(label, n, font))
+                    .collect();
+                let total = widths.iter().map(|wi| 0.72 * font + wi).sum::<f64>()
+                    + 0.85 * font * (entries.len() as f64 - 1.0);
                 let y = if pos == "b" { h - row - 4.0 } else { top };
-                let mut x = (w - cell * n) / 2.0;
-                for (name, c) in &entries {
-                    out.push(rect(x, y + row * 0.3, font * 0.8, font * 0.8, *c));
+                let mut x = ((w - total) / 2.0).max(4.0);
+                for ((name, c), wi) in entries.iter().zip(&widths) {
+                    out.push(rect(
+                        x,
+                        y + row / 2.0 - font * 0.25,
+                        font * 0.5,
+                        font * 0.5,
+                        *c,
+                    ));
                     label(
                         name,
-                        [x + font * 1.1, y, x + cell, y + row],
+                        [x + font * 0.72, y, x + font * 0.72 + wi + font, y + row],
                         Align::Left,
                         font,
                         TEXT,
                         out,
                     );
-                    x += cell;
+                    x += 0.72 * font + wi + 0.85 * font;
                 }
                 if overlay {
                 } else if pos == "b" {

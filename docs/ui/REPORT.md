@@ -1412,3 +1412,30 @@ Còn lại: dấu tách kiểu chưa hiển thị nối dòng (run-in) trong bo-
 (compound / cap / join / mũi tên của Picture Border); danh sách lệnh QAT "AutoFormat Now"; danh sách thả xuống Compound / Dash /
 mũi tên vẫn là danh sách chữ (đối chiếu: thư viện hình); khi lưu ảnh có hiệu ứng a14, `a:blip` vẫn là ảnh gốc (đối
 chiếu chờ ảnh đã áp hiệu ứng).
+
+**Vòng 13, phần hai** (theo yêu cầu điều phối; ảnh 07–09):
+
+8. **Màu biểu đồ theo chủ đề + biến đổi màu** (dùng chung BlueSheet / BlueSlide): `ChartColor::SchemeMod` giữ
+   lumMod / lumOff / shade / tint của `schemeClr` (§20.1.2.3) khi đọc, ghi lại nguyên, và giải qua chủ đề khi vẽ
+   (BlueSheet không có chủ đề: màu mặc định rồi áp biến đổi, `apply_color_mods`). Lưới / trục / chữ của biểu đồ mặc
+   định đối chiếu (tx1 lumMod 15 % lumOff 85 % = #D9D9D9, chữ 65 / 35 % = #595959) trước vẽ đen. Khi chartSpace không
+   có txPr, cỡ / màu chữ lấy từ txPr của trục / chú giải (9 pt xám). **Tiêu đề tự động** (§21.2.2.210 title không
+   có tx, autoTitleDeleted 0): tên chuỗi duy nhất, ngược lại "Chart Title" như đối chiếu giao diện en-US; lưu lại
+   giữ `<c:title>` không chữ. Chú giải dưới / trên xếp sát và căn giữa (khoá 0,5 em, chữ cách 0,72 em, 0,85 em tới
+   mục sau). Viền vùng biểu đồ của chính tệp (chartSpace spPr ln, ghi 9525 EMU) vẽ 0,75 pt như đối chiếu
+   (#D9D9D9; khung mặc định của ứng dụng và kiểu cổ điển giữ 0,5 pt). r13-23 86,4 → 90,6 %, 0,0647 → 0,0517. Ảnh 07.
+9. **Hình nằm trên đoạn neo đẩy chữ phía trên**: khi một hình neo ở đoạn sau được đặt (lệch âm) đè lên dòng đã
+   xếp trên cùng trang, vùng bao của nó được ghi cho trang và trang được xếp lại từ khối đầu tiên của trang; mọi
+   hình của trang giữ chỗ của lượt đầu (đối chiếu không dời hình theo chữ bị đẩy). r13-16 89,7 → 95,7 %,
+   0,0861 → 0,0469. Ảnh 08.
+10. **Chiều cao dòng của phông Đông Á**: đo `cjk-*` (Times 12 pt + run SimSun / MS Gothic / Microsoft YaHei / Malgun
+    Gothic, cả 20 pt): dòng = 1,3 × (usWinAscent + usWinDescent), phần thêm chia đều trên / dưới, không cộng external
+    leading (SimSun 1,0 em → 15,56 pt, đường cơ sở thấp hơn dòng Times 0,96 pt; YaHei 20,58; Malgun 20,76). BlueDoc
+    nay 15,60 / 20,59 / 20,75, đường cơ sở lệch ≤ 0,07 pt; phông nhận diện qua OS/2 ulCodePageRange1 bit 17–21, và
+    chữ vẽ bằng phông slot Đông Á lấy chiều cao dòng của phông đó (trước: của phông Latin). Lưới ký tự (docGrid) mặc
+    định của tài liệu không có `type` nên không áp. `bo-cli` mọi lệnh tài liệu nhận `BLUEOFFICE_SYSTEM_FONTS=1`.
+    r13-26 với phông hệ thống: 55,6 → 97,8 %, 0,0764 → 0,0168 (2 / 2 trang). Ảnh 09.
+
+Sau phần hai — 30 tệp r13: 29 / 30 trang (30 / 30 với phông hệ thống), 96,2 %, 98,1 %, 0,0256; 96 tệp cũ không đổi.
+Kiểm tra thêm: bo-text, bo-xlsx, bo-sheet, bo-pptx, bo-engine `chart`; clippy sạch (bo-model, bo-text, bo-xlsx,
+bo-sheet, bo-pptx, bo-layout, bo-engine, bo-cli).

@@ -255,7 +255,7 @@ pub struct ElementsPatch {
 fn color_text(c: Option<&ChartColor>) -> Value {
     match c {
         Some(ChartColor::Rgb(v)) => json!(format!("#{:06X}", v & 0xFF_FFFF)),
-        Some(ChartColor::Scheme(n)) => json!(n),
+        Some(ChartColor::Scheme(n) | ChartColor::SchemeMod(n, _)) => json!(n),
         None => Value::Null,
     }
 }

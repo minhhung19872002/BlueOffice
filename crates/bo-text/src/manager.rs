@@ -50,6 +50,9 @@ pub struct FaceInfo {
     /// GDI's external leading in font units: the part of `hhea.lineGap` that the Windows
     /// metrics (`usWinAscent + usWinDescent`) do not already cover — see [`FaceInfo::line_metrics`].
     pub external_leading: i16,
+    /// A Chinese / Japanese / Korean font: `OS/2.ulCodePageRange1` bits 17–21 (JIS,
+    /// simplified and traditional Chinese, Korean Wansung / Johab).
+    pub east_asian: bool,
 }
 
 /// Faces bundled as metric-compatible stand-ins whose own vertical metrics differ from
@@ -92,11 +95,19 @@ impl FaceInfo {
                 f32::from(self.line_gap.max(0)),
             );
         }
-        (
-            f32::from(self.win_ascent),
-            f32::from(self.win_descent),
-            f32::from(self.external_leading),
-        )
+        let (a, d) = (f32::from(self.win_ascent), f32::from(self.win_descent));
+        if self.east_asian {
+            // East Asian fonts take 1.3 × their Windows extent, the extra split evenly above
+            // and below (measured black-box in the reference word processor, single lines
+            // with a SimSun / MS Gothic / Microsoft YaHei / Malgun Gothic run: 1.2975 em for
+            // SimSun at 12 and 20 pt, baseline 0.96 pt lower than a Times line — docs/ui/
+            // REPORT.md "Dàn trang vòng 13").
+            // No external leading (SimSun's hhea lineGap of 0.14 em is not added: 15.6 pt
+            // at 12 pt, like MS Gothic without one).
+            let extra = 0.15 * (a + d);
+            return (a + extra, d + extra, 0.0);
+        }
+        (a, d, f32::from(self.external_leading))
     }
 }
 
@@ -254,6 +265,9 @@ impl FontManager {
                     let mac = i32::from(h.ascender) - i32::from(h.descender);
                     i16::try_from((i32::from(h.line_gap) - (win - mac)).max(0)).unwrap_or(0)
                 },
+                // ulCodePageRange1 (OS/2 version 1+, offset 78): bits 17–21 are bits 1–5 of
+                // its high word.
+                east_asian: os2_u16(&face, 0) >= 1 && os2_u16(&face, 78) & 0b11_1110 != 0,
                 family,
             };
             let id = FaceId(self.faces.len() as u32);

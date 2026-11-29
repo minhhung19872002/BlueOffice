@@ -10,6 +10,7 @@
 use crate::{LayoutDocument, Line, LineSource, Page};
 use bo_model::Color;
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 
 /// Reviewers that can be hidden at once (more are shown).
 pub const MAX_HIDDEN_REVIEWERS: usize = 16;
@@ -406,6 +407,41 @@ fn gap_below(page: &Page, l: &Line) -> f32 {
         .unwrap_or(0.0)
 }
 
+/// What change bars need from the document beyond the layout: the body bottom of each
+/// page and the space after of body paragraphs (see [`page_markup_doc`]).
+struct BarDoc<'d> {
+    doc: &'d bo_model::Document,
+    /// Lines continuing a paragraph at the top of the next page: (page index, paragraph).
+    continued: HashSet<(usize, u32)>,
+}
+
+impl BarDoc<'_> {
+    /// Bottom of the last line `l` of a paragraph on page `pi` when nothing follows it in
+    /// its column on that page: the reference word processor runs the bar on by the
+    /// paragraph's space after, up to the bottom margin (layout round 12: space after 0 /
+    /// 6 / 12 / 24 pt → bar 0 / 6 / 12 / 24 pt below the line at the end of the document,
+    /// before a page break and at a page's foot; 24 pt stops at the bottom margin).
+    fn tail(&self, page: &Page, pi: usize, l: &Line) -> Option<f32> {
+        let p = body(l)?;
+        let more_here = page
+            .lines
+            .iter()
+            .any(|o| body(o) == Some(p) && o.start >= l.end && o.top > l.top);
+        if more_here || self.continued.contains(&(pi, p)) {
+            return None;
+        }
+        let para = bo_model::index::para_by_id(self.doc, p as usize)?;
+        let after = crate::style::para_props(self.doc, para)
+            .space_after
+            .map_or(0.0, bo_model::Twips::to_pt);
+        let sec = self.doc.sections.get(page.section)?;
+        let (s, _) = crate::page::page_frame(self.doc, sec);
+        let limit = page.height - s.margin_bottom.to_pt();
+        let bottom = l.top + l.height;
+        Some((bottom + after).min(limit.max(bottom)))
+    }
+}
+
 /// Change bars of a page: one per run of consecutive marked lines.
 fn bars(
     page: &Page,
@@ -413,6 +449,7 @@ fn bars(
     color: Color,
     right: bool,
     edges: Option<(f32, f32)>,
+    tail: Option<(&BarDoc<'_>, usize)>,
 ) -> Vec<ChangeBar> {
     let (l, r) = edges.unwrap_or_else(|| (text_left(page), text_right(page)));
     let x = change_bar_x(page.width, l, r, right);
@@ -420,7 +457,14 @@ fn bars(
         .lines
         .iter()
         .filter(|l| body(l).is_some_and(|p| ranges.meets((p, l.start), (p, l.end))))
-        .map(|l| (l.top, l.top + l.height + gap_below(page, l)))
+        .map(|l| {
+            let gap = gap_below(page, l);
+            let bottom = match tail {
+                Some((d, pi)) if gap == 0.0 => d.tail(page, pi, l).unwrap_or(l.top + l.height),
+                _ => l.top + l.height + gap,
+            };
+            (l.top, bottom)
+        })
         .collect();
     spans.sort_by(|a, b| a.0.total_cmp(&b.0));
     let mut merged: Vec<(f32, f32)> = Vec::new();
@@ -482,6 +526,44 @@ pub fn page_markup_with(
     style: &MarkupStyle,
     edges: &[(f32, f32)],
 ) -> Vec<PageMarkup> {
+    markup_pages(layout, marks, style, edges, None)
+}
+
+/// Markup of every page of `layout` laid out from `doc`: change bars placed from the
+/// text edges ([`text_edges`]) and run on below a paragraph's last line by its space
+/// after where nothing follows it on the page (layout round 12).
+pub fn page_markup_doc(
+    doc: &bo_model::Document,
+    layout: &LayoutDocument,
+    marks: &[Mark],
+    style: &MarkupStyle,
+) -> Vec<PageMarkup> {
+    let edges = text_edges(doc, layout);
+    let continued = layout
+        .pages
+        .iter()
+        .enumerate()
+        .skip(1)
+        .filter_map(|(i, p)| {
+            let first = p
+                .lines
+                .iter()
+                .filter(|l| body(l).is_some())
+                .min_by(|a, b| a.top.total_cmp(&b.top))?;
+            (first.start > 0).then(|| (i - 1, body(first).unwrap_or(0)))
+        })
+        .collect();
+    let d = BarDoc { doc, continued };
+    markup_pages(layout, marks, style, &edges, Some(&d))
+}
+
+fn markup_pages(
+    layout: &LayoutDocument,
+    marks: &[Mark],
+    style: &MarkupStyle,
+    edges: &[(f32, f32)],
+    doc: Option<&BarDoc<'_>>,
+) -> Vec<PageMarkup> {
     let ranges = Ranges::new(marks);
     let mut out: Vec<PageMarkup> = layout
         .pages
@@ -491,7 +573,16 @@ pub fn page_markup_with(
             width: style.area_width,
             bars: style
                 .bar_color
-                .map(|c| bars(p, &ranges, c, style.bars_right, edges.get(i).copied()))
+                .map(|c| {
+                    bars(
+                        p,
+                        &ranges,
+                        c,
+                        style.bars_right,
+                        edges.get(i).copied(),
+                        doc.map(|d| (d, i)),
+                    )
+                })
                 .unwrap_or_default(),
             balloons: Vec::new(),
         })

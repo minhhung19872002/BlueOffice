@@ -602,12 +602,16 @@ fn make_stroke(s: &bo_render::Stroke) -> Stroke {
             "bevel" => LineJoin::Bevel,
             _ => LineJoin::Round,
         },
+        // ISO 32000-1 §8.4.3.5 default miter limit 10, as the PDF and Direct2D backends
+        // (tiny-skia's own default 4 bevelled the side points of a stretched star5 border,
+        // miter ratio 4.29, which the reference word processor draws sharp — layout
+        // round 12).
+        miter_limit: 10.0,
         dash: if s.dash.len() >= 2 && s.dash.len() & 1 == 0 {
             StrokeDash::new(s.dash.clone(), 0.0)
         } else {
             None
         },
-        ..Stroke::default()
     }
 }
 
@@ -805,6 +809,38 @@ mod tests {
                 assert_eq!((p.red(), p.green()), want, "pixel {x},{y} at {scale}");
             }
         }
+    }
+
+    /// Layout round 12: a miter of ratio 4.29 (a stretched star5 border's side points)
+    /// stays sharp, as in the PDF and Direct2D backends (miter limit 10).
+    #[test]
+    fn miter_joins_up_to_ratio_ten_stay_sharp() {
+        // A 27° wedge pointing left, tip at (20, 40), stroked 4 pt wide: the outer miter
+        // reaches 2 / sin(13.5°) = 8.6 pt left of the tip.
+        let t = 13.5_f32.to_radians().tan();
+        let page = PageList {
+            width: 120.0,
+            height: 80.0,
+            commands: vec![Command::Path {
+                segs: vec![
+                    PathSeg::M(100.0, 40.0 - 80.0 * t),
+                    PathSeg::L(20.0, 40.0),
+                    PathSeg::L(100.0, 40.0 + 80.0 * t),
+                ],
+                fill: None,
+                stroke: Some(bo_render::Stroke {
+                    width: 4.0,
+                    color: Rgba(0, 0, 0, 255),
+                    dash: Vec::new(),
+                    cap: "butt".into(),
+                    join: "miter".into(),
+                }),
+            }],
+        };
+        let pm = render_page(&page, &FontManager::new(), 1.0).unwrap();
+        // White page, black ink.
+        assert!(pm.pixel(16, 40).unwrap().red() < 60, "miter tip is drawn");
+        assert_eq!(pm.pixel(9, 40).unwrap().red(), 255);
     }
 
     #[test]

@@ -49,9 +49,9 @@ pub use charfx::{Fx3d, FxPaint, FxReflection, FxRgba, FxShadow, TextFx};
 pub use hidden15::{hidden_blocks, set_hidden_blocks};
 pub use incremental::{measure_table, IncrementalLayout, UpdateKind};
 pub use markup::{
-    balloon_height, change_bar_x, page_markup, page_markup_with, stack_balloons, text_edges,
-    Balloon, ChangeBar, Mark, MarkFilter, MarkKind, MarkupStyle, PageMarkup, BALLOON_GAP,
-    MAX_HIDDEN_REVIEWERS,
+    balloon_height, change_bar_x, page_markup, page_markup_doc, page_markup_with, stack_balloons,
+    text_edges, Balloon, ChangeBar, Mark, MarkFilter, MarkKind, MarkupStyle, PageMarkup,
+    BALLOON_GAP, MAX_HIDDEN_REVIEWERS,
 };
 pub use math::{layout_equation, EquationGeometry, EquationGlyphs, EquationRun, MathSlotBox};
 pub use page::{

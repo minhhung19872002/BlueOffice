@@ -219,3 +219,54 @@ fn document_grid_lines_snap_to_the_pitch() {
     assert!((l.pages[0].lines[4].height - 12.0).abs() < 0.05);
     assert!(l.pages[0].lines[5].height < 14.0);
 }
+
+/// Footnotes of a two-column section sit under the column holding their reference, at
+/// the column width (r14-15), instead of one page-wide area.
+#[test]
+fn footnotes_of_columns_go_under_their_column() {
+    use bo_model::{Columns, Twips};
+    let mut notes = std::collections::BTreeMap::new();
+    for id in 1..=2 {
+        notes.insert(
+            id,
+            vec![Block::Paragraph(Paragraph::new(
+                ParaProps::default(),
+                vec![Run::text("Chú thích của cột.", tnr(10, false))],
+            ))],
+        );
+    }
+    let mut paras = Vec::new();
+    for k in 0..40 {
+        let mut runs = vec![Run::text(
+            "Văn bản trong hai cột có chú thích ở cuối cột. ".repeat(3),
+            tnr(11, false),
+        )];
+        if k == 2 || k == 20 {
+            runs.push(Run {
+                props: RunProps::default(),
+                content: vec![RunContent::FootnoteRef(if k == 2 { 1 } else { 2 })],
+            });
+        }
+        paras.push(Block::Paragraph(Paragraph::new(ParaProps::default(), runs)));
+    }
+    let mut sec = Section::new(paras);
+    sec.columns = Columns {
+        count: 2,
+        space: Twips(360),
+        ..Default::default()
+    };
+    let d = Document {
+        sections: vec![sec],
+        footnotes: notes,
+        ..Default::default()
+    };
+    let l = lay(&d);
+    let note_x: Vec<f32> = l.pages[0]
+        .lines
+        .iter()
+        .filter(|ln| ln.fragments.iter().any(|f| f.text.contains("Chú thích")))
+        .map(|ln| ln.fragments[0].x)
+        .collect();
+    assert_eq!(note_x.len(), 2, "{note_x:?}");
+    assert!(note_x[1] > note_x[0] + 100.0, "{note_x:?}");
+}

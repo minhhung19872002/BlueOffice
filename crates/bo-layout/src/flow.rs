@@ -126,6 +126,7 @@ pub(crate) struct Snap {
     col_has_content: bool,
     page_has_content: bool,
     notes_on_page: Vec<NoteKey>,
+    col_feet: Vec<ColFeet>,
     foot_h: f32,
     foot_slack: f32,
     page_after: f32,
@@ -195,6 +196,20 @@ pub(crate) struct Resync {
     pub new: Checkpoint,
 }
 
+/// Footnote area of a finished column of a multi-column page. The reference word processor
+/// lays a multi-column section's footnotes out in its columns at the column width, each
+/// column with its own separator (measured, layout round 14 r14-15 / r14-24); it flows them
+/// from column to column, balanced. BlueDoc puts each note under the column holding its
+/// reference (the same result when the notes are short; a page-wide balanced area grown
+/// after the first column is filled would need the page laid out again).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct ColFeet {
+    x: f32,
+    w: f32,
+    h: f32,
+    notes: Vec<NoteKey>,
+}
+
 /// Pagination state.
 pub(crate) struct Flow {
     pub pages: Vec<Page>,
@@ -213,6 +228,9 @@ pub(crate) struct Flow {
     col_has_content: bool,
     page_has_content: bool,
     notes_on_page: Vec<NoteKey>,
+    /// Footnote areas of the finished columns of the current page (multi-column sections:
+    /// each column holds the notes referenced in it, see [`ColFeet`]).
+    col_feet: Vec<ColFeet>,
     foot_h: f32,
     /// Part of the footnote area that may continue on the next page: the last note
     /// beyond its first line (a note starts on the page of its reference).
@@ -793,6 +811,7 @@ impl Flow {
             col_has_content: false,
             page_has_content: false,
             notes_on_page: Vec::new(),
+            col_feet: Vec::new(),
             foot_h: 0.0,
             foot_slack: 0.0,
             page_after: 0.0,
@@ -858,6 +877,7 @@ impl Flow {
                 col_has_content: self.col_has_content,
                 page_has_content: self.page_has_content,
                 notes_on_page: self.notes_on_page.clone(),
+                col_feet: self.col_feet.clone(),
                 foot_h: self.foot_h,
                 foot_slack: self.foot_slack,
                 page_after: self.page_after,
@@ -898,6 +918,7 @@ impl Flow {
         self.col_has_content = s.col_has_content;
         self.page_has_content = s.page_has_content;
         self.notes_on_page.clone_from(&s.notes_on_page);
+        self.col_feet.clone_from(&s.col_feet);
         self.foot_h = s.foot_h;
         self.foot_slack = s.foot_slack;
         self.page_after = s.page_after;
@@ -992,6 +1013,7 @@ impl Flow {
         self.page_has_content = false;
         self.col_break = false;
         self.notes_on_page.clear();
+        self.col_feet.clear();
         self.foot_h = 0.0;
         self.foot_slack = 0.0;
         self.text_bottom = None;
@@ -1508,6 +1530,10 @@ impl Flow {
     }
 
     fn place_page_notes(&mut self) {
+        if !self.col_feet.is_empty() {
+            self.place_column_notes();
+            return;
+        }
         if self.notes_on_page.is_empty() && self.carry.is_empty() {
             return;
         }
@@ -1595,6 +1621,51 @@ impl Flow {
         self.carry = carry;
     }
 
+    /// Footnotes of a multi-column page, each column's at its bottom (see [`ColFeet`]);
+    /// notes continued from the previous page open the first column's area.
+    fn place_column_notes(&mut self) {
+        self.store_column_notes();
+        let groups = std::mem::take(&mut self.col_feet);
+        let carry = std::mem::take(&mut self.carry);
+        let (rule, sep_h, bottom) = (self.sep_rule, self.sep_h, self.bottom);
+        let Some(page) = self.pages.last_mut() else {
+            return;
+        };
+        for (gi, g) in groups.iter().enumerate() {
+            let mut y = bottom - g.h;
+            page.items.push(PageItem::Rule {
+                x1: g.x,
+                y1: y + rule,
+                x2: g.x + g.w.min(144.0),
+                y2: y + rule,
+                width: 0.5,
+                color: Color::BLACK,
+                style: "single".into(),
+            });
+            y += sep_h;
+            let first = gi == 0;
+            let entries: Vec<(NoteKey, usize)> = carry
+                .iter()
+                .copied()
+                .filter(|_| first)
+                .chain(g.notes.iter().map(|k| (*k, 0)))
+                .collect();
+            for (key, from) in entries {
+                let Some(st) = self.foot_cache.get(&key) else {
+                    continue;
+                };
+                let top0 = st.bands.get(from).map_or(st.h, |b| b.0);
+                for (top, band) in st.bands.iter().skip(from) {
+                    let mut b = band.translated(g.x, y + top - top0);
+                    b.set_other();
+                    page.lines.extend(b.lines);
+                    page.items.extend(b.items);
+                }
+                y += st.h - top0;
+            }
+        }
+    }
+
     fn new_page(&mut self) {
         self.finish_page();
         self.number += 1;
@@ -1604,7 +1675,16 @@ impl Flow {
 
     fn next_column(&mut self) {
         if self.col + 1 < self.cols.len() {
-            self.col += 1;
+            // The finished column keeps its footnotes at its own bottom.
+            if self.per_column_notes() {
+                self.store_column_notes();
+                self.col += 1;
+                // A column entered again (endnotes below balanced columns) keeps its area.
+                self.foot_h = self.column_foot_h();
+                self.foot_slack = 0.0;
+            } else {
+                self.col += 1;
+            }
             // Columns of a section starting on this page begin below the previous one.
             self.y = self.cols_top;
             self.col_has_content = false;
@@ -1641,7 +1721,40 @@ impl Flow {
 
     /// The note is already in this page's footnote area.
     fn on_page(&self, key: NoteKey) -> bool {
-        self.notes_on_page.contains(&key) || self.carry.iter().any(|c| c.0 == key)
+        self.notes_on_page.contains(&key)
+            || self.carry.iter().any(|c| c.0 == key)
+            || self.col_feet.iter().any(|c| c.notes.contains(&key))
+    }
+
+    /// Keep the current column's footnote area (merged with an area it already has).
+    fn store_column_notes(&mut self) {
+        let x = self.col_x();
+        let notes = std::mem::take(&mut self.notes_on_page);
+        if let Some(g) = self.col_feet.iter_mut().find(|g| (g.x - x).abs() < EPS) {
+            g.h = g.h.max(self.foot_h);
+            g.notes.extend(notes);
+        } else if !notes.is_empty() || (self.col == 0 && !self.carry.is_empty()) {
+            self.col_feet.push(ColFeet {
+                x,
+                w: self.col_w(),
+                h: self.foot_h,
+                notes,
+            });
+        }
+    }
+
+    /// Footnote area the current column already has on this page.
+    fn column_foot_h(&self) -> f32 {
+        let x = self.col_x();
+        self.col_feet
+            .iter()
+            .find(|g| (g.x - x).abs() < EPS)
+            .map_or(0.0, |g| g.h)
+    }
+
+    /// Footnotes go under the column holding their reference, at its width.
+    fn per_column_notes(&self) -> bool {
+        self.cols.len() > 1 && !self.beneath && self.vertical.is_none()
     }
 
     fn note_stack(&mut self, ctx: &mut Ctx<'_>, key: NoteKey) -> Result<f32, LayoutError> {
@@ -1657,10 +1770,14 @@ impl Flow {
         self.foot_order.push(key);
         let st = match blocks {
             Some(b) => {
-                let width = (self.setup.width.to_pt()
-                    - self.setup.margin_left.to_pt()
-                    - self.setup.margin_right.to_pt())
-                .max(36.0);
+                let width = if self.per_column_notes() {
+                    self.col_w().max(36.0)
+                } else {
+                    (self.setup.width.to_pt()
+                        - self.setup.margin_left.to_pt()
+                        - self.setup.margin_right.to_pt())
+                    .max(36.0)
+                };
                 stack_note(ctx, key, b, width, mark.as_deref())?
             }
             None => Stack::default(),
@@ -3079,7 +3196,28 @@ impl Flow {
                 .filter(|id| !placed.contains(id))
                 .collect()
         };
+        // Endnotes after multi-column text: the columns are balanced first and the notes
+        // flow in columns below them, balanced too (measured, layout round 14 r14-24).
+        let in_columns = self.cols.len() > 1
+            && self.vertical.is_none()
+            && rest.iter().any(|id| doc.endnotes.contains_key(id));
+        if in_columns {
+            self.balance_columns();
+            self.close_columns();
+            if self.per_column_notes() {
+                self.store_column_notes();
+            }
+            self.col = 0;
+            self.y = self.cols_top;
+            if self.per_column_notes() {
+                self.foot_h = self.column_foot_h();
+                self.foot_slack = 0.0;
+            }
+        }
         self.place_endnotes(ctx, &rest)?;
+        if in_columns {
+            self.balance_columns();
+        }
         self.finish_page();
         // Footnotes still continuing after the last page get pages of their own.
         let mut guard = 0;

@@ -1682,6 +1682,21 @@ fn with_src(mut img: Image, raw: Raw) -> Image {
                     {
                         img.media = o;
                     }
+                    // The original is an HD Photo (.wdp) BlueOffice cannot decode: the blip
+                    // already shows the effects, so they are not applied to it again.
+                    (None, None)
+                        if raw.xml.split("imgLayer").nth(1).is_some_and(|rest| {
+                            rest.split('>')
+                                .next()
+                                .is_some_and(|tag| tag.contains("embed="))
+                        }) && (p.format.fx.sharpen != 0
+                            || p.format.fx.saturation.is_some()
+                            || p.format.fx.temperature.is_some()) =>
+                    {
+                        p.format.fx.sharpen = 0;
+                        p.format.fx.saturation = None;
+                        p.format.fx.temperature = None;
+                    }
                     _ => {}
                 }
             }

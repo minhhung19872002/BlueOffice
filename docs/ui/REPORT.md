@@ -1252,7 +1252,14 @@ Color Tone (Presets 4700–11200 K, Temperature 1500–11500) = [MS-ODRAWXML] `a
 trong `bo-raster::picfx` (một nửa cân bằng trắng theo vật đen 6500² / K, giữ độ sáng; đo trên đối chiếu — hiệu ứng
 đặt bằng COM `PictureEffects.Insert(7)` — 11 200 K cho R × 1,12, G × 0,99, B × 0,85, BlueDoc 1,10 / 0,98 / 0,87). Đối chiếu
 lưu ảnh đã áp hiệu ứng trong `a:blip` và ảnh gốc trong `a14:imgLayer`: BlueDoc giờ đọc ảnh gốc khi có sharpen / saturation /
-colorTemperature (không áp hai lần). Join mặc định hiển thị Miter như đối chiếu. Ảnh: `scratchpad/show/doc-27-01-line-arrows-compound.png`,
+colorTemperature (không áp hai lần); khi ảnh gốc là HD Photo (.wdp, BlueOffice chưa giải mã) thì `a:blip` đã là ảnh
+đã áp hiệu ứng nên không áp lại (đo lại sau sửa: lệch ≤ 3/255 so với đối chiếu, ảnh `doc-27-06-color-tone.png`). Gradient line
+trộn màu theo ánh sáng tuyến tính (đỏ → xanh qua hồng tím như đối chiếu) và các dải chồng 0,5 pt cho khỏi vệt sáng ở mép
+cắt. Hình tự do: `a:custGeom` của `wps:wsp` được giữ (`ShapeStyle.cust_geom`), vẽ và ghi lại đúng (trước đây là hình chữ nhật
+bao) — ảnh `doc-27-05-freeform-gradient-line.png` (70 %). Ngăn Format: Compound / Dash type vẽ mẫu đường, ô mũi tên trống vẽ
+hình của thư viện, phím truy cập gạch chân như đối chiếu (Cap type: "a", Begin Arrow size: "s", End Arrow size: "n"),
+đường kẻ dưới các nút chọn; khoảng dòng đo trên đối chiếu dao động 38–46 px (trung bình ≈ 43), BlueDoc 42 px; khung quanh
+tiêu đề "Line" là trạng thái "tiêu đề vừa bấm" đo ở vòng 22 (đối chiếu mở bằng lệnh thì không có). Join mặc định hiển thị Miter như đối chiếu. Ảnh: `scratchpad/show/doc-27-01-line-arrows-compound.png`,
 `doc-27-02-format-shape-line.png`, `doc-27-03-help-f1.png`, `doc-27-04-autoformat-ink-equation.png`.
 
 **Phím (việc 2).** bo-ui `Key::Insert / NumPlus / NumMinus / NumStar / Num5`, máy chủ ánh xạ VK_INSERT, VK_ADD / SUBTRACT /
@@ -1286,6 +1293,6 @@ available in BlueDoc yet.", vùng viết có dòng kẻ, Write / Erase / Clear, 
 chỗ giữ duy nhất của vòng: chưa có nhận dạng chữ viết tay (cần mô hình nhận dạng toán; không dùng dịch vụ ngoài).
 
 Còn lại: dấu tách kiểu chưa hiển thị nối dòng (run-in) trong bo-layout (mô hình + tệp đúng); các tuỳ chọn Line cho ảnh
-(compound / cap / join / mũi tên của Picture Border); danh sách lệnh QAT "AutoFormat Now"; hình tự do (custGeom) vẫn vẽ
-thành hình chữ nhật bao (có sẵn từ trước, thấy trong ảnh 01); khi lưu ảnh có hiệu ứng a14, `a:blip` vẫn là ảnh gốc (đối
+(compound / cap / join / mũi tên của Picture Border); danh sách lệnh QAT "AutoFormat Now"; danh sách thả xuống Compound / Dash /
+mũi tên vẫn là danh sách chữ (đối chiếu: thư viện hình); khi lưu ảnh có hiệu ứng a14, `a:blip` vẫn là ảnh gốc (đối
 chiếu chờ ảnh đã áp hiệu ứng).

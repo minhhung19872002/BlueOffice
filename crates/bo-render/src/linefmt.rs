@@ -42,8 +42,10 @@ pub(crate) fn commands(
             for i in 0..BANDS {
                 #[allow(clippy::cast_precision_loss)]
                 let (t0, t1) = (i as f32 / BANDS as f32, (i + 1) as f32 / BANDS as f32);
-                let s0 = if i == 0 { -far } else { t0 * len };
-                let s1 = if i + 1 == BANDS { far } else { t1 * len };
+                // Neighbouring bands overlap by half a point so their anti-aliased clip
+                // edges leave no light seams.
+                let s0 = if i == 0 { -far } else { t0 * len - 0.5 };
+                let s1 = if i + 1 == BANDS { far } else { t1 * len + 0.5 };
                 let p = |s: f32, k: f32| (ax + ux * s + nx * k, ay + uy * s + ny * k);
                 let corners = [p(s0, -far), p(s1, -far), p(s1, far), p(s0, far)];
                 out.push(Command::PushClipPath {
@@ -83,8 +85,12 @@ pub(crate) fn commands(
 /// The colour of the gradient `stops` at `t` (0..=1) with the line's opacity.
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 fn sample(stops: &[bo_layout::PaintStop], t: f32, alpha: f32) -> Rgba {
-    let mix =
-        |a: u8, b: u8, k: f32| (f32::from(a) + (f32::from(b) - f32::from(a)) * k).round() as u8;
+    // Mixed in linear light, as the reference draws a red → blue line through magenta
+    // rather than a dark purple.
+    let lin = |c: u8| (f32::from(c) / 255.0).powf(2.2);
+    let mix = |a: u8, b: u8, k: f32| {
+        ((lin(a) + (lin(b) - lin(a)) * k).powf(1.0 / 2.2) * 255.0).round() as u8
+    };
     let Some(first) = stops.first() else {
         return Rgba(0, 0, 0, 255);
     };
@@ -516,7 +522,7 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert!(colors[0].0 > 240 && colors[0].2 < 15);
+        assert!(colors[0].0 > 240 && colors[0].2 < 60);
         assert!(colors[BANDS - 1].2 > 240);
     }
 }

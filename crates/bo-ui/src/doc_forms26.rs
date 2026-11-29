@@ -73,6 +73,12 @@ pub(super) fn open(kind: DocFormKind, s: &Strings, c: &FormContext) -> DocForm {
             f.spin("level", [122.0, 120.0, 92.0, 26.0], 1, 1, 9);
             f.form
                 .ok_cancel(&tr("doc26.mark", "Mark"), &tr("common.cancel", "Cancel"));
+            // Entry, Table identifier (its i), Level, Mark as the reference underlines them.
+            f.form.set_access("entryL", 0);
+            f.form.set_access("tableL", 6);
+            f.form.set_access("levelL", 0);
+            f.form.set_access("ok", 0);
+            f.form.select_all("entry");
             f
         }
         DocFormKind::ApplyStyles26 => {
@@ -148,18 +154,13 @@ pub(super) fn open(kind: DocFormKind, s: &Strings, c: &FormContext) -> DocForm {
             );
             // Square tiles (66 × 52 px) with their names to the right, as the reference;
             // the tiles show BlueOffice's own symbols.
-            f.button("assignButton", [33.0, 125.0, 66.0, 52.0], "\u{25AD}", false);
+            f.canvas("assignButton", [33.0, 125.0, 66.0, 52.0]);
             f.label(
                 "assignButtonL",
                 [113.0, 143.0, 150.0, 18.0],
                 &tr("doc26.button", "Button"),
             );
-            f.button(
-                "assignKeyboard",
-                [312.0, 125.0, 66.0, 52.0],
-                "\u{2328}",
-                false,
-            );
+            f.canvas("assignKeyboard", [312.0, 125.0, 66.0, 52.0]);
             f.label(
                 "assignKeyboardL",
                 [392.0, 143.0, 150.0, 18.0],
@@ -183,6 +184,18 @@ pub(super) fn open(kind: DocFormKind, s: &Strings, c: &FormContext) -> DocForm {
             );
             f.edit("desc", [18.0, 263.0, 558.0, 56.0], "");
             f.ok_cancel(s);
+            // Access keys underlined as the reference: Macro name, Button, Keyboard, Store
+            // macro in, Description; the name selected whole.
+            for id in [
+                "nameL",
+                "assignButtonL",
+                "assignKeyboardL",
+                "storeL",
+                "descL",
+            ] {
+                f.form.set_access(id, 0);
+            }
+            f.form.select_all("name");
             f
         }
         DocFormKind::Placeholder26 => {
@@ -207,6 +220,7 @@ pub(super) fn open(kind: DocFormKind, s: &Strings, c: &FormContext) -> DocForm {
                 .to_owned();
             f.edit("tag", [18.0, 120.0, 396.0, 26.0], &next);
             f.ok_cancel(s);
+            f.form.select_all("tag");
             f
         }
         _ => DocForm::new(kind, "", (300.0, 200.0), vec![]),
@@ -335,4 +349,130 @@ impl DocForm {
             true,
         )
     }
+}
+
+impl DocForm {
+    /// The focused box's text is selected whole (tests).
+    #[cfg(test)]
+    pub(crate) fn r26_all_selected(&self) -> bool {
+        self.form.all_selected()
+    }
+
+    /// Record Macro: Alt+B / Alt+K press the Button / Keyboard tiles (their labels carry the
+    /// access keys, as the reference).
+    pub(super) fn r26_key(&mut self, k: crate::Key, m: crate::Mods) -> Option<FormOut> {
+        if self.kind != DocFormKind::RecordMacro26 || !m.alt || m.ctrl {
+            return None;
+        }
+        match k {
+            crate::Key::Letter('b' | 'k') => Some(self.r26_record()),
+            _ => None,
+        }
+    }
+
+    /// A press on a Record Macro tile.
+    pub(super) fn r26_canvas(&mut self, id: &str) -> Option<FormOut> {
+        (self.kind == DocFormKind::RecordMacro26 && matches!(id, "assignButton" | "assignKeyboard"))
+            .then(|| self.r26_record())
+    }
+}
+
+/// The Record Macro tiles: a light face in a grey frame (the reference's 66 × 52 px tiles)
+/// with BlueOffice's own symbols — a toolbar button under a pointer, a keyboard.
+pub(super) fn paint_canvas(
+    _f: &DocForm,
+    id: &str,
+    r: [f32; 4],
+    p: &mut dyn crate::Painter,
+    _font: &crate::Font,
+) -> bool {
+    use bo_render::{PathSeg as S, Rgba};
+    if !matches!(id, "assignButton" | "assignKeyboard") {
+        return false;
+    }
+    let [x, y, w, h] = r;
+    let k = h / 52.0;
+    p.fill_rect(x, y, w, h, Rgba(0xad, 0xad, 0xad, 255));
+    p.fill_rect(
+        x + 1.0,
+        y + 1.0,
+        w - 2.0,
+        h - 2.0,
+        Rgba(0xfd, 0xfd, 0xfd, 255),
+    );
+    let ink = Rgba(0x42, 0x42, 0x42, 255);
+    let accent = Rgba(0x00, 0x5f, 0xb8, 255);
+    let (cx, cy) = (x + w / 2.0, y + h / 2.0);
+    let line = Some((ink, (1.2 * k).max(1.0)));
+    if id == "assignButton" {
+        // A toolbar button (rounded square with a blue dot) and a pointer at its corner.
+        let (bx, by, s) = (cx - 13.0 * k, cy - 11.0 * k, 20.0 * k);
+        p.path(
+            &[
+                S::M(bx + 3.0 * k, by),
+                S::L(bx + s - 3.0 * k, by),
+                S::Q(bx + s, by, bx + s, by + 3.0 * k),
+                S::L(bx + s, by + s - 3.0 * k),
+                S::Q(bx + s, by + s, bx + s - 3.0 * k, by + s),
+                S::L(bx + 3.0 * k, by + s),
+                S::Q(bx, by + s, bx, by + s - 3.0 * k),
+                S::L(bx, by + 3.0 * k),
+                S::Q(bx, by, bx + 3.0 * k, by),
+                S::Z,
+            ],
+            None,
+            line,
+        );
+        p.fill_rect(bx + 7.0 * k, by + 7.0 * k, 6.0 * k, 6.0 * k, accent);
+        let (px, py) = (bx + 15.0 * k, by + 14.0 * k);
+        p.path(
+            &[
+                S::M(px, py),
+                S::L(px, py + 13.0 * k),
+                S::L(px + 3.5 * k, py + 9.5 * k),
+                S::L(px + 6.5 * k, py + 15.0 * k),
+                S::L(px + 8.5 * k, py + 14.0 * k),
+                S::L(px + 5.5 * k, py + 8.5 * k),
+                S::L(px + 10.0 * k, py + 8.5 * k),
+                S::Z,
+            ],
+            Some(Rgba(255, 255, 255, 255)),
+            line,
+        );
+    } else {
+        // A keyboard: a frame with three rows of keys and a space bar.
+        let (kx, ky, kw, kh) = (cx - 15.0 * k, cy - 9.0 * k, 30.0 * k, 18.0 * k);
+        p.path(
+            &[
+                S::M(kx, ky),
+                S::L(kx + kw, ky),
+                S::L(kx + kw, ky + kh),
+                S::L(kx, ky + kh),
+                S::Z,
+            ],
+            None,
+            line,
+        );
+        let key = (3.0 * k).round().max(2.0);
+        for row in 0..3 {
+            let n = if row == 2 { 2 } else { 6 };
+            for i in 0..n {
+                let kx0 = if row == 2 {
+                    kx + (4.0 + 18.0 * i as f32) * k
+                } else {
+                    kx + (3.0 + 4.5 * i as f32) * k
+                };
+                let wk = if row == 2 { 4.0 * k } else { key };
+                p.fill_rect(
+                    kx0.round(),
+                    (ky + (3.0 + 4.5 * row as f32) * k).round(),
+                    wk,
+                    key,
+                    ink,
+                );
+            }
+        }
+        p.fill_rect(kx + 9.0 * k, ky + 12.0 * k, 12.0 * k, key, accent);
+    }
+    true
 }

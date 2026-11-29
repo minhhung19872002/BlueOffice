@@ -529,6 +529,9 @@ impl DocForm {
         // at 125 %, round 14), not BlueSheet's green.
         let mut form = Form::new(title, size, tabs);
         form.set_accent(Rgba(0x00, 0x5f, 0xb8, 255), Rgba(0x00, 0x4c, 0x93, 255));
+        // Round 26: captions 1.1 × the body text, as the reference's dialogs (cap height 12 px
+        // against 11 px at 125 %).
+        form.set_title_scale(1.1);
         Self {
             kind,
             form,
@@ -846,6 +849,9 @@ impl DocForm {
             Input::Text(s) => self.form.type_text(s),
             Input::Key(Key::Escape, _) => Event::Cancel,
             Input::Key(k, m) if self.r17_key(*k, *m) => return FormOut::Redraw,
+            Input::Key(k, m) if self.r26_key(*k, *m).is_some() => {
+                return self.r26_key(*k, *m).unwrap_or(FormOut::Redraw);
+            }
             Input::Key(k, m) => self.form.key(*k, *m),
             Input::Move { x, y } => {
                 self.pointer = (*x, *y);
@@ -909,6 +915,9 @@ impl DocForm {
             Event::None => FormOut::Redraw,
             Event::Cancel => FormOut::Close,
             Event::Canvas(id, ..) if self.r24_canvas(id) => FormOut::Redraw,
+            Event::Canvas(id, ..) if self.r26_canvas(id).is_some() => {
+                self.r26_canvas(id).unwrap_or(FormOut::Redraw)
+            }
             Event::Canvas(id, x, y) if self.r18_canvas(id, *x, *y) => FormOut::Redraw,
             Event::Canvas(id, x, y) if self.r22_canvas(id, *x, *y) => FormOut::Redraw,
             Event::Canvas(id, x, y) if self.r17_canvas(id, *x, *y) => FormOut::Redraw,
@@ -1518,6 +1527,7 @@ impl DocForm {
             if r18::paint_canvas(this, id, r, p, &font)
                 || r23::paint_canvas(this, id, r, p, &font)
                 || r24::paint_canvas(this, id, r, p, &font)
+                || r26::paint_canvas(this, id, r, p, &font)
                 || r22::paint_canvas(this, id, r, p, &font)
                 || r17::paint_canvas(this, id, r, p, &font)
                 || r15::paint_canvas(this, id, r, p, &font)

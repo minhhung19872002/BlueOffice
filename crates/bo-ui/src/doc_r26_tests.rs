@@ -1018,3 +1018,24 @@ fn language_preferences_and_list_alignment() {
     assert!(w.action("r26.bullet:center|\u{2022}"));
     assert!(w.view.format().bullets);
 }
+
+#[test]
+fn record_macro_dialog_selects_the_name_and_takes_access_keys() {
+    let mut w = window(Ctx::Text);
+    assert!(w.action("view.macros.record"));
+    let f = w.r3.form.as_ref().expect("form");
+    assert!(f.r26_all_selected(), "Macro1 selected whole");
+    // Alt+K presses the Keyboard tile: recording starts under the name.
+    w.handle(
+        Input::Key(
+            Key::Letter('k'),
+            Mods {
+                alt: true,
+                ..Mods::default()
+            },
+        ),
+        &Fixed,
+    );
+    assert_eq!(w.view.recording(), Some(false));
+    assert_eq!(w.r3_form_kind(), None);
+}

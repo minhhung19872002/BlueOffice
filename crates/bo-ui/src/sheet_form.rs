@@ -289,6 +289,9 @@ pub(super) struct Form {
     /// Access keys: control id and the char index of its label's underlined letter
     /// (Alt+letter presses the button / toggles the box).
     access: Vec<(&'static str, usize)>,
+    /// Title size relative to the body font (BlueDoc round 26: the reference word processor's
+    /// dialog captions are 1.1 × its body text); 0 keeps the unscaled body size.
+    title_scale: f32,
     /// Buttons whose label starts `pad` reference pixels from the left edge (an icon the
     /// owner draws sits before it) instead of being centred.
     left_labels: Vec<(&'static str, f32)>,
@@ -373,6 +376,7 @@ impl Form {
             radios: Vec::new(),
             accent: (ACCENT, Rgba(0x0e, 0x5c, 0x2f, 255)),
             access: Vec::new(),
+            title_scale: 0.0,
             left_labels: Vec::new(),
             placeholders: Vec::new(),
             bold: Vec::new(),
@@ -392,8 +396,14 @@ impl Form {
         self.font_k = k;
     }
 
-    /// Underline letter `at` (char index) of control `id`'s label; Alt+that letter presses
-    /// it.
+    /// Title size as a multiple of the body font (see `title_scale`).
+    #[allow(dead_code)] // BlueDoc's dialogs only; this file is also BlueSheet's form module.
+    pub fn set_title_scale(&mut self, s: f32) {
+        self.title_scale = s;
+    }
+
+    /// Underline letter `at` of control `id`'s label; Alt+letter presses / toggles it, or
+    /// for a label focuses the control after it.
     pub fn set_access(&mut self, id: &'static str, at: usize) {
         self.access.retain(|(i, _)| *i != id);
         self.access.push((id, at));
@@ -1141,6 +1151,13 @@ impl Form {
                         *on = !*on;
                         Event::Changed(id)
                     }
+                    // A label's access key focuses the control after it (Windows dialogs).
+                    Kind::Label(_) => {
+                        if i + 1 < self.ctls.len() {
+                            self.focus = Some(i + 1);
+                        }
+                        Event::None
+                    }
                     _ => Event::None,
                 };
             }
@@ -1315,7 +1332,11 @@ impl Form {
         let line = font.size * 1.33;
         let text_y = |r: [f32; 4]| (r[1] + (r[3] - line) / 2.0).round();
         let title_font = Font {
-            size: font.size / self.font_k,
+            size: if self.title_scale > 0.0 {
+                (font.size * self.title_scale).round()
+            } else {
+                font.size / self.font_k
+            },
             ..font
         };
         let title_line = title_font.size * 1.33;

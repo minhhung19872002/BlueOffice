@@ -3182,7 +3182,13 @@ fn read_sect_pr(
                 };
             }
             // §17.6.12 pgNumType
-            b"pgNumType" => s.page_number_start = int(e, b"start").map(|v| v.max(0) as u32),
+            b"pgNumType" => {
+                s.page_number_start = int(e, b"start").map(|v| v.max(0) as u32);
+                // @w:fmt (§17.18.59 ST_NumberFormat) of the page numbers.
+                if let Some(f) = attr(e, b"fmt") {
+                    s.layout.page_number_format = bo_model::PageNumberFormat::parse(&f);
+                }
+            }
             // §17.6.10 pgBorders
             b"pgBorders" => {
                 let mut pb = PageBorders {

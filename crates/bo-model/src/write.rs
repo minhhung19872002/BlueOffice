@@ -965,6 +965,10 @@ pub struct SectionLayout {
     /// §17.6.23 vAlign: vertical alignment of the text on the pages.
     #[serde(default)]
     pub v_align: PageVAlign,
+    /// §17.6.12 pgNumType @w:fmt: number format of the section's page numbers (PAGE
+    /// fields without a format switch).
+    #[serde(default, skip_serializing_if = "PageNumberFormat::is_decimal")]
+    pub page_number_format: PageNumberFormat,
 }
 
 impl SectionLayout {
@@ -1006,6 +1010,67 @@ impl PageVAlign {
             PageVAlign::Center => "center",
             PageVAlign::Both => "both",
             PageVAlign::Bottom => "bottom",
+        }
+    }
+}
+
+/// Page number format of a section (ECMA-376 Part 1, §17.6.12 pgNumType @w:fmt, values of
+/// §17.18.59 `ST_NumberFormat` offered for page numbers).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PageNumberFormat {
+    /// 1, 2, 3 (`decimal`, the default).
+    #[default]
+    Decimal,
+    /// - 1 -, - 2 - (`numberInDash`).
+    NumberInDash,
+    /// a, b, c (`lowerLetter`).
+    LowerLetter,
+    /// A, B, C (`upperLetter`).
+    UpperLetter,
+    /// i, ii, iii (`lowerRoman`).
+    LowerRoman,
+    /// I, II, III (`upperRoman`).
+    UpperRoman,
+}
+
+impl PageNumberFormat {
+    /// Parse an `ST_NumberFormat` value (other values = decimal).
+    pub fn parse(s: &str) -> PageNumberFormat {
+        match s {
+            "numberInDash" => PageNumberFormat::NumberInDash,
+            "lowerLetter" => PageNumberFormat::LowerLetter,
+            "upperLetter" => PageNumberFormat::UpperLetter,
+            "lowerRoman" => PageNumberFormat::LowerRoman,
+            "upperRoman" => PageNumberFormat::UpperRoman,
+            _ => PageNumberFormat::Decimal,
+        }
+    }
+    /// Serialized attribute value.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            PageNumberFormat::Decimal => "decimal",
+            PageNumberFormat::NumberInDash => "numberInDash",
+            PageNumberFormat::LowerLetter => "lowerLetter",
+            PageNumberFormat::UpperLetter => "upperLetter",
+            PageNumberFormat::LowerRoman => "lowerRoman",
+            PageNumberFormat::UpperRoman => "upperRoman",
+        }
+    }
+    /// Arabic numerals (the default).
+    pub fn is_decimal(&self) -> bool {
+        *self == PageNumberFormat::Decimal
+    }
+    /// Page number `n` in this format.
+    pub fn format(self, n: u32) -> String {
+        let v = i32::try_from(n).unwrap_or(i32::MAX);
+        match self {
+            PageNumberFormat::Decimal => n.to_string(),
+            PageNumberFormat::NumberInDash => format!("- {n} -"),
+            PageNumberFormat::LowerLetter => format_number(v, &NumFormat::LowerLetter),
+            PageNumberFormat::UpperLetter => format_number(v, &NumFormat::UpperLetter),
+            PageNumberFormat::LowerRoman => format_number(v, &NumFormat::LowerRoman),
+            PageNumberFormat::UpperRoman => format_number(v, &NumFormat::UpperRoman),
         }
     }
 }

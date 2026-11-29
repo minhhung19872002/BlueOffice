@@ -626,6 +626,14 @@ fn deck_export(
 fn open(input: &Path) -> Result<Engine, Box<dyn std::error::Error>> {
     let bytes = std::fs::read(input).map_err(|e| format!("{}: {e}", input.display()))?;
     let mut engine = Engine::with_bundled_fonts();
+    // `BLUEOFFICE_SYSTEM_FONTS=1`: also the installed OS fonts, as the desktop apps lay
+    // documents out (default: bundled fonts only, deterministic output).
+    if std::env::var("BLUEOFFICE_SYSTEM_FONTS").as_deref() == Ok("1") {
+        engine.set_system_fonts(bo_engine::SystemFontIndex::scan_cached(
+            &bo_engine::SystemFontIndex::default_dirs(),
+            None,
+        ));
+    }
     let name = input
         .file_name()
         .and_then(|n| n.to_str())

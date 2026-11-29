@@ -1759,10 +1759,20 @@ fn layout_uncached(
             } else {
                 (max - ink_end).max(0.0)
             };
-            let justify = align == Alignment::Justify
-                && (squeezed || !last_seg || (!is_last && brk.is_none()));
+            // Round 27: a distributed paragraph (§17.18.44 distribute) fills every line, its
+            // last too, with the room spread between all its characters.
+            let distribute = align == Alignment::Distribute;
+            let justify = distribute
+                || (align == Alignment::Justify
+                    && (squeezed || !last_seg || (!is_last && brk.is_none())));
             let last_tab = pieces.iter().rposition(|p| p.kind == Kind::Tab);
-            let stretchable = |i: usize, _: &Piece| is_inner_space(pieces, i);
+            let stretchable = |i: usize, _: &Piece| {
+                if distribute {
+                    is_distributable(pieces, i)
+                } else {
+                    is_inner_space(pieces, i)
+                }
+            };
             let space_count: usize = if justify {
                 pieces
                     .iter()
@@ -2602,6 +2612,18 @@ fn position(pieces: &[Piece], start_x: f32, t: &TabCtx<'_>) -> (Vec<f32>, f32) {
 }
 
 /// Spaces a justified line stretches or narrows: after its last tab, before its last ink.
+/// Round 27: a piece whose characters take a share of a distributed line's room (text and
+/// spaces after the last tab, up to the last ink).
+fn is_distributable(pieces: &[Piece], i: usize) -> bool {
+    let last_tab = pieces.iter().rposition(|p| p.kind == Kind::Tab);
+    let last_ink = pieces
+        .iter()
+        .rposition(|p| matches!(p.kind, Kind::Text | Kind::Object));
+    matches!(pieces[i].kind, Kind::Text | Kind::Space)
+        && last_tab.is_none_or(|t| i > t)
+        && last_ink.is_some_and(|l| i <= l)
+}
+
 fn is_inner_space(pieces: &[Piece], i: usize) -> bool {
     let last_tab = pieces.iter().rposition(|p| p.kind == Kind::Tab);
     let last_ink = pieces

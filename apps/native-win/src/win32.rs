@@ -416,6 +416,10 @@ fn doc_sys_key(vk: u16, m: Mods) -> Option<Key> {
     if !DOC_KEYS.load(std::sync::atomic::Ordering::Relaxed) || !m.alt || m.ctrl {
         return None;
     }
+    // Round 27: Alt+keypad 5 (NumLock off) / Alt+Shift+keypad + − 5, Alt+Insert.
+    if matches!(vk, 0x0C | 0x6B | 0x6D | 0x6A | 0x2D) {
+        return doc_pad_key(vk, m);
+    }
     // Round 26: the reference's Alt and Alt+Shift bindings (table rows, Alt+= equation,
     // Alt+Backspace / Alt+Enter undo and repeat, field and window F-keys).
     let common = match VIRTUAL_KEY(vk) {
@@ -481,6 +485,22 @@ fn doc_sys_key(vk: u16, m: Mods) -> Option<Key> {
     }
 }
 
+/// Round 27: Insert (VK_INSERT) and the keypad's + − * 5 (VK_ADD, VK_SUBTRACT, VK_MULTIPLY,
+/// VK_NUMPAD5 with Ctrl, VK_CLEAR = keypad 5 with NumLock off) when a modifier makes them
+/// shortcuts; Alt with NumLock on keeps the keypad digits for Alt codes (é = Alt+0233).
+fn doc_pad_key(vk: u16, m: Mods) -> Option<Key> {
+    let modded = m.ctrl || m.alt;
+    match vk {
+        0x2D => Some(Key::Insert),
+        0x6B if modded => Some(Key::NumPlus),
+        0x6D if modded => Some(Key::NumMinus),
+        0x6A if modded => Some(Key::NumStar),
+        0x0C if modded || m.shift => Some(Key::Num5),
+        0x65 if m.ctrl => Some(Key::Num5),
+        _ => None,
+    }
+}
+
 /// Identify a translated system character by the key's scan code, not the character:
 /// keyboard layouts can translate the same key to different characters (or vice versa).
 fn doc_sys_char(lparam: LPARAM, m: Mods) -> bool {
@@ -494,6 +514,13 @@ fn doc_sys_char(lparam: LPARAM, m: Mods) -> bool {
 }
 
 fn key(vk: u16, m: Mods) -> Option<Key> {
+    // BlueDoc round 27: Insert and the numeric keypad keys the reference binds (with Ctrl or
+    // Alt; plain keypad keys still type through WM_CHAR).
+    if DOC_KEYS.load(std::sync::atomic::Ordering::Relaxed) {
+        if let Some(k) = doc_pad_key(vk, m) {
+            return Some(k);
+        }
+    }
     if m.ctrl && DOC_KEYS.load(std::sync::atomic::Ordering::Relaxed) {
         // VK_OEM_6 ], VK_OEM_4 [, VK_OEM_PERIOD, VK_OEM_COMMA, VK_SPACE.
         match vk {

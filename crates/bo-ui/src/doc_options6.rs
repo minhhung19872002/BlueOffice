@@ -134,6 +134,8 @@ impl DocPrefs {
                         .map(str::trim)
                         .filter(|s| {
                             QUICK_CHOICES.iter().any(|(id, ..)| id == s)
+                                // Round 27: a recorded macro's button.
+                                || s.starts_with("macro:")
                                 || *s == crate::doc_ribbon21::SEPARATOR
                                 || crate::doc_ribbon21::static_command(s).is_some()
                         })

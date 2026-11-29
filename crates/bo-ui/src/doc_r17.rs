@@ -40,7 +40,7 @@ pub(super) struct R17 {
     /// The rulers were shown before the Immersive Reader hid them.
     ruler_before: Option<bool>,
     /// Shortcut keys of styles (key name, style name) set with Customize Keyboard.
-    keys: Vec<(String, String)>,
+    pub(super) keys: Vec<(String, String)>,
     /// Syllable breaks of the Immersive Reader for a document version: (page, x, y, h) in
     /// page points, the dot between two letters.
     syl: Option<(u64, Vec<SylSpot>)>,
@@ -1016,7 +1016,7 @@ impl DocWindow {
 }
 
 impl DocWindow {
-    fn r17_save_keys(&mut self) {
+    pub(super) fn r17_save_keys(&mut self) {
         let json = serde_json::to_string(&self.r17.keys).unwrap_or_default();
         self.requests.push(Request::SaveKeys(json));
     }

@@ -53,14 +53,14 @@ pub(crate) const MENUS: [&str; 27] = [
 
 /// Commands shown but not available (greyed, as the reference greys what does not apply or
 /// what BlueDoc does not have yet).
-pub(crate) const GREYED: [&str; 3] = [
+pub(crate) const GREYED: [&str; 2] = [
     // Round 19: Artistic Effects, Quick Styles, Picture Border and Picture Effects work;
     // round 22: Picture Layout.
     // Round 18: Edit Shape, Shape Styles, Shape Fill and Shape Outline work; round 20:
     // Shape Effects and the WordArt Styles group.
     "hf.onlinePictures",
     "hf.alignmentTab",
-    "eq.ink",
+    // Round 27: Ink Equation opens its writing pad (no handwriting recognition yet).
 ];
 
 /// The pen of the Borders group: line style, width (eighths of a point), colour.

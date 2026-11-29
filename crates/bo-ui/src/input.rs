@@ -33,6 +33,17 @@ pub enum Key {
     Letter(char),
     /// Function key F1–F12 (`F(5)` starts the slide show).
     F(u8),
+    /// Insert (BlueDoc round 27: overtype / paste per Options, Shift+Insert pastes,
+    /// Ctrl+Insert copies).
+    Insert,
+    /// Numeric keypad + (with Ctrl or Alt; plain keypad keys arrive as text).
+    NumPlus,
+    /// Numeric keypad −.
+    NumMinus,
+    /// Numeric keypad *.
+    NumStar,
+    /// Numeric keypad 5 (with NumLock off, or with Ctrl).
+    Num5,
 }
 
 /// Modifier keys held during an event.

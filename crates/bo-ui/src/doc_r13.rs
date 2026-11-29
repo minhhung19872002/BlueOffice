@@ -596,6 +596,7 @@ fn para_json(pp: &bo_model::ParaProps) -> Value {
         bo_model::Alignment::Center => "center",
         bo_model::Alignment::Right => "right",
         bo_model::Alignment::Justify => "both",
+        bo_model::Alignment::Distribute => "distribute",
         bo_model::Alignment::Left => "left",
     };
     let line = match pp.line_spacing {

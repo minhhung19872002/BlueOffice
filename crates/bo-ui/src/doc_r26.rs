@@ -118,6 +118,8 @@ pub(super) fn outline_passes(input: &Input) -> bool {
             M::C => matches!(c, '+' | '-' | '0'),
             _ => false,
         },
+        // Round 27: Alt+Shift+Num+ / Num− (expand / collapse, as Alt+Shift+= / -).
+        Input::Key(Key::NumPlus | Key::NumMinus, m) => mods(*m) == M::As,
         _ => false,
     }
 }
@@ -1206,6 +1208,12 @@ pub(crate) fn spec_of(k: Key, m: Mods) -> Option<String> {
         Key::Letter(' ') => "Space".to_owned(),
         Key::Letter(c) => c.to_string(),
         Key::F(n) => format!("F{n}"),
+        // Round 27: Insert and the keypad.
+        Key::Insert => "Insert".to_owned(),
+        Key::NumPlus => "NumPlus".to_owned(),
+        Key::NumMinus => "NumMinus".to_owned(),
+        Key::NumStar => "NumStar".to_owned(),
+        Key::Num5 => "Num5".to_owned(),
     };
     let mut s = String::new();
     for (on, name) in [(m.ctrl, "Ctrl+"), (m.alt, "Alt+"), (m.shift, "Shift+")] {
@@ -1249,6 +1257,11 @@ pub(crate) fn key_of(spec: &str) -> Option<(Key, Mods)> {
         "Enter" => Key::Enter,
         "Tab" => Key::Tab,
         "Space" => Key::Letter(' '),
+        "Insert" => Key::Insert,
+        "NumPlus" => Key::NumPlus,
+        "NumMinus" => Key::NumMinus,
+        "NumStar" => Key::NumStar,
+        "Num5" => Key::Num5,
         f if f.len() > 1 && f.starts_with('F') => Key::F(f[1..].parse().ok()?),
         c => {
             let mut it = c.chars();

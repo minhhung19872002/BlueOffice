@@ -263,7 +263,7 @@ fn para_css(p: &ParaProps, list: bool, css: &mut String) {
             Alignment::Left => "left",
             Alignment::Center => "center",
             Alignment::Right => "right",
-            Alignment::Justify => "justify",
+            Alignment::Justify | Alignment::Distribute => "justify",
         };
         let _ = write!(css, "text-align:{v};");
     }

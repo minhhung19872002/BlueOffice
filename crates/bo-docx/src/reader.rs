@@ -407,8 +407,10 @@ fn align(v: Option<&str>) -> Option<Alignment> {
     match v? {
         "center" => Some(Alignment::Center),
         "right" | "end" => Some(Alignment::Right),
-        "both" | "distribute" | "lowKashida" | "mediumKashida" | "highKashida"
-        | "thaiDistribute" => Some(Alignment::Justify),
+        "distribute" => Some(Alignment::Distribute),
+        "both" | "lowKashida" | "mediumKashida" | "highKashida" | "thaiDistribute" => {
+            Some(Alignment::Justify)
+        }
         "left" | "start" => Some(Alignment::Left),
         _ => None,
     }

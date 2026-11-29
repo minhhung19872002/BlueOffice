@@ -1377,6 +1377,9 @@ pub enum Alignment {
     Right,
     /// Justified (`both`).
     Justify,
+    /// Distributed (`distribute`, round 27): every line, the last too, filled to both
+    /// margins with the room spread between all characters.
+    Distribute,
 }
 
 /// Line spacing rule (ECMA-376 Part 1, §17.3.1.33 spacing, §17.18.48 `ST_LineSpacingRule`).

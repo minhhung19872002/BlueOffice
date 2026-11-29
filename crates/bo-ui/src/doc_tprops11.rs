@@ -287,7 +287,7 @@ pub(super) fn open(s: &Strings, c: &FormContext) -> DocForm {
     let h_align = match tbl.cell_h_align {
         bo_model::Alignment::Center => "Center",
         bo_model::Alignment::Right => "Right",
-        bo_model::Alignment::Justify => "Justify",
+        bo_model::Alignment::Justify | bo_model::Alignment::Distribute => "Justify",
         bo_model::Alignment::Left => "Left",
     };
     f.preview = vec![

@@ -56,9 +56,74 @@ const PRODUCER: &str = "BlueOffice";
 
 struct FontUse {
     remapper: subsetter::GlyphRemapper,
-    /// new gid → unicode text
-    to_unicode: BTreeMap<u16, String>,
+    /// (original glyph id, text) → CID. A glyph drawn for different text (a base letter
+    /// alone and as the first glyph of a decomposed "ế", one glyph for two code points)
+    /// gets one CID per text, so the `ToUnicode` CMap maps every CID to exactly one string
+    /// (ISO 32000-1 §9.10.3); the `CIDToGIDMap` stream (§9.7.4.2) points the CIDs at the
+    /// subset glyphs.
+    cids: HashMap<(u16, String), u16>,
+    /// CID → (original glyph id, text); CID 0 is `.notdef`.
+    cid_list: Vec<(u16, String)>,
     font_ref: Ref,
+}
+
+impl FontUse {
+    fn new() -> Self {
+        let mut remapper = subsetter::GlyphRemapper::new();
+        remapper.remap(0); // .notdef must stay glyph 0
+        let mut cids = HashMap::new();
+        cids.insert((0, String::new()), 0);
+        FontUse {
+            remapper,
+            cids,
+            cid_list: vec![(0, String::new())],
+            font_ref: Ref::new(1),
+        }
+    }
+
+    fn cid(&mut self, gid: u16, text: &str) -> u16 {
+        if let Some(c) = self.cids.get(&(gid, text.to_owned())) {
+            return *c;
+        }
+        self.remapper.remap(gid);
+        let c = u16::try_from(self.cid_list.len()).unwrap_or(u16::MAX);
+        self.cids.insert((gid, text.to_owned()), c);
+        self.cid_list.push((gid, text.to_owned()));
+        c
+    }
+
+    fn cid_of(&self, gid: u16, text: &str) -> u16 {
+        self.cids
+            .get(&(gid, text.to_owned()))
+            .copied()
+            .unwrap_or(0)
+    }
+}
+
+/// The text each glyph of a run stands for: the first glyph of a cluster carries the
+/// whole cluster (a ligature "ffi", a base letter with its marks "ế"), the other glyphs
+/// of the cluster carry nothing. A cluster ends at the next larger cluster start of the
+/// run, so right-to-left runs (descending clusters) map correctly too.
+fn glyph_texts<'a>(text: &'a str, glyphs: &[bo_render::Glyph]) -> Vec<&'a str> {
+    let mut starts: Vec<usize> = glyphs.iter().map(|g| g.3 as usize).collect();
+    starts.sort_unstable();
+    starts.dedup();
+    glyphs
+        .iter()
+        .enumerate()
+        .map(|(i, g)| {
+            let start = g.3 as usize;
+            if i > 0 && glyphs[i - 1].3 == g.3 {
+                return "";
+            }
+            let end = starts
+                .iter()
+                .copied()
+                .find(|&c| c > start)
+                .unwrap_or(text.len());
+            text.get(start..end.max(start)).unwrap_or("")
+        })
+        .collect()
 }
 
 /// A URI as 7-bit ASCII (ISO 32000-1 §12.6.4.7): bytes outside the printable
@@ -148,30 +213,10 @@ pub fn write_pdf_with_options(
             {
                 let u = uses.entry(*face).or_insert_with(|| {
                     face_order.push(*face);
-                    let mut remapper = subsetter::GlyphRemapper::new();
-                    remapper.remap(0); // .notdef must stay glyph 0
-                    FontUse {
-                        remapper,
-                        to_unicode: BTreeMap::new(),
-                        font_ref: Ref::new(1),
-                    }
+                    FontUse::new()
                 });
-                for (i, g) in glyphs.iter().enumerate() {
-                    let new = u.remapper.remap(g.0);
-                    let start = g.3 as usize;
-                    let end = glyphs
-                        .iter()
-                        .skip(i + 1)
-                        .map(|n| n.3 as usize)
-                        .find(|&c| c > start)
-                        .unwrap_or(text.len());
-                    if let Some(s) = text.get(start..end.max(start)) {
-                        // Ligature/cluster: only the first glyph of a cluster carries text.
-                        let first_of_cluster = i == 0 || glyphs[i - 1].3 != g.3;
-                        if first_of_cluster && !s.is_empty() {
-                            u.to_unicode.entry(new).or_insert_with(|| s.to_owned());
-                        }
-                    }
+                for (g, s) in glyphs.iter().zip(glyph_texts(text, glyphs)) {
+                    u.cid(g.0, s);
                 }
             }
         }
@@ -256,8 +301,8 @@ pub fn write_pdf_with_options(
                     x,
                     y,
                     color,
+                    text,
                     glyphs,
-                    ..
                 } => {
                     let u = &uses[face];
                     if !used_fonts.contains(face) {
@@ -269,8 +314,8 @@ pub fn write_pdf_with_options(
                     c.begin_text();
                     let name = format!("F{face}");
                     c.set_font(Name(name.as_bytes()), *size);
-                    for g in glyphs {
-                        let new = u.remapper.get(g.0).unwrap_or(0);
+                    for (g, t) in glyphs.iter().zip(glyph_texts(text, glyphs)) {
+                        let new = u.cid_of(g.0, t);
                         // ISO 19005-2 §6.2.11.8: no references to the .notdef glyph.
                         if pdfa.is_some() && g.0 == 0 {
                             continue;
@@ -498,16 +543,31 @@ pub fn write_pdf_with_options(
             .descendant_font(cid_id)
             .to_unicode(cmap_id);
 
-        // Widths of the subset glyphs (new gid order).
+        // Widths per CID, and the subset glyph each CID draws.
         let face_parsed = fonts.face(id);
         let mut widths = Vec::new();
-        for old in u.remapper.remapped_gids() {
+        let mut cid_gids: Vec<u16> = Vec::with_capacity(u.cid_list.len());
+        for (old, _) in &u.cid_list {
             let adv = face_parsed
                 .as_ref()
-                .and_then(|f| f.glyph_hor_advance(bo_text::ttf::GlyphId(old)))
+                .and_then(|f| f.glyph_hor_advance(bo_text::ttf::GlyphId(*old)))
                 .unwrap_or(0);
             widths.push(to_pdf(f32::from(adv)));
+            cid_gids.push(u.remapper.get(*old).unwrap_or(0));
         }
+        // ISO 32000-1 §9.7.4.2: Identity when every CID is its subset glyph id, otherwise a
+        // stream of 2-byte glyph ids indexed by CID.
+        let identity = cid_gids
+            .iter()
+            .enumerate()
+            .all(|(i, g)| usize::from(*g) == i);
+        let gid_map_id = (!identity).then(|| {
+            let id = alloc();
+            let bytes: Vec<u8> = cid_gids.iter().flat_map(|g| g.to_be_bytes()).collect();
+            pdf.stream(id, &compress(&bytes))
+                .filter(Filter::FlateDecode);
+            id
+        });
         let system_info = SystemInfo {
             registry: Str(b"Adobe"),
             ordering: Str(b"Identity"),
@@ -518,8 +578,12 @@ pub fn write_pdf_with_options(
             .base_font(Name(base.as_bytes()))
             .system_info(system_info)
             .font_descriptor(desc_id)
-            .default_width(0.0)
-            .cid_to_gid_map_predefined(Name(b"Identity"));
+            .default_width(0.0);
+        if let Some(m) = gid_map_id {
+            cid.cid_to_gid_map_stream(m);
+        } else {
+            cid.cid_to_gid_map_predefined(Name(b"Identity"));
+        }
         cid.widths().consecutive(0, widths.iter().copied());
         cid.finish();
 
@@ -569,8 +633,10 @@ pub fn write_pdf_with_options(
             .pair(Name(b"Length1"), subset.len() as i32);
 
         let mut cmap = UnicodeCmap::new(Name(b"Custom"), system_info);
-        for (gid, s) in &u.to_unicode {
-            cmap.pair_with_multiple(*gid, s.chars());
+        for (cid, (_, s)) in u.cid_list.iter().enumerate().skip(1) {
+            // The marks after the first glyph of a cluster map to the empty string, so
+            // extraction neither repeats the cluster nor shows the raw CID.
+            cmap.pair_with_multiple(u16::try_from(cid).unwrap_or(u16::MAX), s.chars());
         }
         pdf.stream(cmap_id, &cmap.finish());
     }

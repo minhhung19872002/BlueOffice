@@ -2997,6 +2997,8 @@ impl DocWindow {
         if recorded {
             self.view.end_recorded();
         }
+        // Round 26: the status bar comes and goes with the auto-hidden ribbon.
+        self.r26_sync_bar();
         self.sync_context();
         // Round 21: the Format Shape / Picture pane follows the selection.
         self.r21_sync();

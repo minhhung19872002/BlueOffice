@@ -17371,6 +17371,8 @@
     "autoComplete": "Tự hoàn thành tên kiểu",
     "moveWhere": "Di chuyển tới đâu?",
     "copyWhere": "Sao chép tới đâu?",
+    "fpAltText": "Văn bản thay thế",
+    "fpEditAltText": "Sửa văn bản thay thế...",
     "languagePrefs": "Tùy chọn ngôn ngữ...",
     "stopRecording": "Dừng ghi",
     "resumeRecorder": "Tiếp tục ghi",

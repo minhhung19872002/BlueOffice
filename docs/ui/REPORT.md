@@ -1111,3 +1111,12 @@ thẻ). Review › Language › Language Preferences… (Options › Language). 
 cao chữ hoa 12 px so với 11 px). Còn lại: Ink Equation, Add-ins › Manage / Go…, Quick Access Toolbar ›
 Modify…, các mục ngăn Format (mũi tên / cap / join, gradient line, Alt Text, màu ảnh), gán macro vào nút /
 phím (Button / Keyboard bắt đầu ghi, chưa gán), cỡ chữ thân hộp thoại nhỏ hơn đối chiếu ~1 px.
+
+**Tốc độ gõ (việc 4).** Bản release của vòng so với `out\desktop\bluedoc-native.exe` đang phát hành, phase1-sample,
+100 %, 62 ký tự WM_CHAR cách 60 ms, 3 lần xen kẽ (handle + prepare + paint): vòng 26 p50 2,26 / 2,42 / 2,32 ms,
+p95 2,80 / 2,98 / 2,88 ms; bản phát hành p50 2,41 / 2,22 / 2,13 ms, p95 2,89 / 2,84 / 2,52 ms — trong nhiễu, không
+chậm đi (vòng 24 trên big300: p50 ≈ 2,9 ms). Ngăn Format: thêm mục Alt Text (Layout & Properties) mở hộp Alt Text.
+Ảnh (đối chiếu trái / trên): `scratchpad/show/doc-26-01-autohide-bar.png`, `doc-26-02-record-macro.png`,
+`doc-26-03-mark-toc-entry.png`, `doc-26-04-apply-styles.png`, `doc-26-05-placeholder-name.png`,
+`doc-26-06-autohide-window.png`, `doc-26-07-autohide-peek.png` (cả hai 100 %). Để vòng sau: mũi tên / cap / join của
+đường, gradient line, nhiệt độ màu ảnh (cần trường mô hình + .docx + vẽ trong bo-layout).

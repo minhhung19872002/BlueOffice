@@ -38,6 +38,8 @@ pub(super) struct R26 {
     pub(super) macros: Vec<Macro>,
     /// The macro being recorded: name and description.
     recording: Option<(String, String)>,
+    /// The auto-hide bar showed at the last input (the status bar's layout follows it).
+    bar_was: bool,
 }
 
 /// A recorded macro: its name, description and the engine commands it runs.
@@ -1082,6 +1084,15 @@ impl DocWindow {
         self.r26_bar() && !self.r24.auto_shown
     }
 
+    /// Lay the window out again when the bar shows or the ribbon floats in.
+    pub(super) fn r26_sync_bar(&mut self) {
+        let now = self.r26_bar_hidden();
+        if now != self.r26.bar_was {
+            self.r26.bar_was = now;
+            self.relayout_pending = true;
+        }
+    }
+
     /// Height of the bar with its line (31 px at 125 %).
     pub(super) fn r26_bar_h(&self) -> f32 {
         (24.0 * self.scale).round() + 1.0
@@ -1093,7 +1104,7 @@ impl DocWindow {
             return None;
         }
         let w = (32.0 * self.scale).round();
-        let right = self.size.0 - (i as f32 + 1.0) * w - if i == 2 { -3.0 } else { 0.0 };
+        let right = self.size.0 - (i as f32 + 1.0) * w - if i == 2 { 1.0 } else { 0.0 };
         Some([right, 0.0, w, self.r26_bar_h() - 1.0])
     }
 
@@ -1128,9 +1139,9 @@ impl DocWindow {
         p.fill_rect(0.0, 0.0, self.size.0, h - 1.0, BAR_BG);
         p.fill_rect(0.0, h - 1.0, self.size.0, 1.0, BAR_LINE);
         if let Some([x, y, w, bh]) = self.r26_bar_button(0) {
-            // Close: an X of 10 px at 125 % in the window buttons' ink.
+            // Close: an X of 14 px at 125 % (measured) in the window buttons' ink.
             let (cx, cy) = ((x + w / 2.0).round(), (y + bh / 2.0).round());
-            let a = (4.0 * self.scale).round();
+            let a = (5.6 * self.scale).round();
             let ink = bo_render::Rgba(0x1a, 0x1a, 0x1a, 255);
             let stroke = Some((ink, (self.scale).round().max(1.0)));
             p.path(

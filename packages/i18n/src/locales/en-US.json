@@ -17371,6 +17371,8 @@
     "autoComplete": "AutoComplete style names",
     "moveWhere": "Move to where?",
     "copyWhere": "Copy to where?",
+    "fpAltText": "Alt Text",
+    "fpEditAltText": "Edit Alt Text...",
     "languagePrefs": "Language Preferences...",
     "stopRecording": "Stop Recording",
     "resumeRecorder": "Resume Recorder",

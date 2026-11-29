@@ -50,7 +50,19 @@ pub(crate) fn picture_items(
     alpha: f32,
     z: u32,
 ) -> Vec<PageItem> {
-    let media = img.display_id();
+    // Layout round 11: a picture whose artistic effect has a rendered copy ([MS-ODRAWXML]
+    // a14:imgLayer — the blip is the copy drawn with the effect, the layer the original,
+    // often an HD Photo `.wdp` part) shows that copy, as the reference does; the effect is
+    // not applied a second time.
+    let rendered = img
+        .format
+        .as_deref()
+        .and_then(|f| f.artistic.as_ref())
+        .and_then(|a| a.rendered.as_deref());
+    let media = match (rendered, img.format.as_deref()) {
+        (Some(r), Some(f)) => bo_model::picture::display_id(r, f, img.crop),
+        _ => img.display_id(),
+    };
     let crop = crate::blocks::crop_of(img);
     let rotation = crate::blocks::rotation_of(img);
     let item =
@@ -71,7 +83,7 @@ pub(crate) fn picture_items(
         return vec![item(x, y, w, h, media, crop)];
     };
     let fx = f.effects.as_deref().filter(|e| !e.is_empty());
-    if fx.is_none() && f.line.is_none() && f.artistic.is_none() {
+    if fx.is_none() && f.line.is_none() && (f.artistic.is_none() || rendered.is_some()) {
         return vec![item(x, y, w, h, media, crop)];
     }
     let (wf, hf) = (f64::from(w.max(0.01)), f64::from(h.max(0.01)));
@@ -145,7 +157,7 @@ pub(crate) fn picture_items(
     }
     // The picture with its in-place effects.
     let mut main_tokens: Vec<String> = Vec::new();
-    if let Some(a) = &f.artistic {
+    if let Some(a) = f.artistic.as_ref().filter(|_| rendered.is_none()) {
         main_tokens.push(format!("art={}@{}", a.name, a.amount()));
     }
     if let Some(e) = fx {
@@ -205,6 +217,7 @@ pub(crate) fn picture_items(
         );
         out.push(item(x, y + h + pt(r.dist) as f32, w, h, id, None));
     }
+    let main_at = out.len();
     out.push(item(x, y, w, h, main_id, main_crop));
     if let Some(l) = &f.line {
         let width = (pt(l.width) as f32).max(0.25);
@@ -218,7 +231,9 @@ pub(crate) fn picture_items(
             Some(_) => "dashed",
             None => "single",
         };
-        // Centred on the box edge (§20.1.2.2.24 algn ctr), turned with the picture.
+        // Layout round 11: the reference draws a picture's border outside the picture
+        // (6 pt border of a picture at x 72…222: ink 66…72 and 222…228; 2 pt: 270…272),
+        // for every crop shape; turned with the picture.
         let (cx, cy) = (x + w / 2.0, y + h / 2.0);
         let (s, c) = rotation.to_radians().sin_cos();
         let turn = |px: f32, py: f32| {
@@ -233,22 +248,27 @@ pub(crate) fn picture_items(
                 (tx - x, ty - y)
             })
         }) {
-            out.push(PageItem::Shape {
-                x,
-                y,
-                w,
-                h,
-                paths: vec![crate::types::ShapePath {
-                    segs,
-                    fill: None,
-                    stroke: Some((width, color, l.dash.clone())),
-                    style: None,
-                }],
-                source: crate::types::LineSource::Other,
-                layer,
-                alpha: 1.0,
-                z,
-            });
+            // Outside the shape: stroked twice as wide under the picture, which hides the
+            // inner half.
+            out.insert(
+                main_at,
+                PageItem::Shape {
+                    x,
+                    y,
+                    w,
+                    h,
+                    paths: vec![crate::types::ShapePath {
+                        segs,
+                        fill: None,
+                        stroke: Some((width * 2.0, color, l.dash.clone())),
+                        style: None,
+                    }],
+                    source: crate::types::LineSource::Other,
+                    layer,
+                    alpha: 1.0,
+                    z,
+                },
+            );
             return out;
         }
         let pts = [
@@ -259,17 +279,17 @@ pub(crate) fn picture_items(
         ];
         for i in 0..4 {
             let (a, b) = (pts[i], pts[(i + 1) % 4]);
-            // Each side runs on by half the width so the corners are square.
+            // Each side moved out by half the width and run on by the width, so the
+            // outer corners are square.
             let len = ((b.0 - a.0).hypot(b.1 - a.1)).max(1e-3);
-            let (ux, uy) = (
-                (b.0 - a.0) / len * width / 2.0,
-                (b.1 - a.1) / len * width / 2.0,
-            );
+            let (ux, uy) = ((b.0 - a.0) / len * width, (b.1 - a.1) / len * width);
+            // Outward normal of a clockwise side (y down), half the width long.
+            let (nx, ny) = (uy / 2.0, -ux / 2.0);
             out.push(PageItem::Rule {
-                x1: a.0 - ux,
-                y1: a.1 - uy,
-                x2: b.0 + ux,
-                y2: b.1 + uy,
+                x1: a.0 - ux + nx,
+                y1: a.1 - uy + ny,
+                x2: b.0 + ux + nx,
+                y2: b.1 + uy + ny,
                 width,
                 color,
                 style: style.to_owned(),
@@ -325,5 +345,116 @@ pub(crate) fn mark_body(items: &mut [PageItem]) {
         if let PageItem::Image { body, .. } = it {
             *body = true;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bo_model::picture::PictureFormat;
+    use bo_model::picture_style::{PicArtistic, PicLine};
+
+    fn picture(format: PictureFormat) -> Image {
+        Image {
+            media: "/word/media/image1.png".into(),
+            width: bo_model::Emu::from_pt(150.0),
+            height: bo_model::Emu::from_pt(100.0),
+            anchor: None,
+            crop: None,
+            rotation: 0,
+            description: String::new(),
+            shape: None,
+            format: Some(Box::new(format)),
+            ole: None,
+            src: None,
+        }
+    }
+
+    /// Layout round 11: the reference draws a picture's border outside the picture
+    /// (6 pt border of a picture at x 72…222: ink 66…72 and 222…228).
+    #[test]
+    fn picture_border_is_drawn_outside_the_picture() {
+        let line = PicLine {
+            color: 0xC0_4020,
+            width: 76_200,
+            dash: None,
+        };
+        let img = picture(PictureFormat {
+            line: Some(line.clone()),
+            ..PictureFormat::default()
+        });
+        let items = picture_items(&img, 72.0, 72.0, 150.0, 100.0, Layer::Front, 1.0, 0);
+        let left = items
+            .iter()
+            .find_map(|i| match *i {
+                PageItem::Rule { x1, x2, width, .. } if (x1 - x2).abs() < 0.01 && x1 < 100.0 => {
+                    Some((x1, width))
+                }
+                _ => None,
+            })
+            .unwrap_or_default();
+        // Centre line 3 pt outside the left edge: ink from 66 to 72.
+        assert!(
+            (left.0 - 69.0).abs() < 0.01 && (left.1 - 6.0).abs() < 0.01,
+            "{left:?}"
+        );
+        // A picture cropped to an ellipse: its outline stroked twice as wide under the
+        // picture, which hides the inner half.
+        let img = picture(PictureFormat {
+            line: Some(line),
+            shape: Some("ellipse".into()),
+            ..PictureFormat::default()
+        });
+        let items = picture_items(&img, 72.0, 72.0, 150.0, 100.0, Layer::Front, 1.0, 0);
+        let border = items
+            .iter()
+            .position(|i| matches!(i, PageItem::Shape { .. }))
+            .unwrap_or(usize::MAX);
+        let main = items
+            .iter()
+            .position(|i| matches!(i, PageItem::Image { .. }))
+            .unwrap_or(0);
+        assert!(border < main, "{items:?}");
+        let PageItem::Shape { paths, .. } = &items[border] else {
+            unreachable!()
+        };
+        assert!(paths[0]
+            .stroke
+            .as_ref()
+            .is_some_and(|s| (s.0 - 12.0).abs() < 0.01));
+    }
+
+    /// Layout round 11: a picture whose artistic effect has a rendered copy (the blip the
+    /// reference wrote, the original being in a14:imgLayer) draws that copy as it is.
+    #[test]
+    fn artistic_effect_with_a_rendered_copy_draws_the_copy() {
+        let img = picture(PictureFormat {
+            artistic: Some(PicArtistic {
+                name: "artisticPencilSketch".into(),
+                attrs: Vec::new(),
+                rendered: Some("/word/media/image2.png".into()),
+            }),
+            ..PictureFormat::default()
+        });
+        let items = picture_items(&img, 0.0, 0.0, 150.0, 100.0, Layer::Front, 1.0, 0);
+        assert_eq!(items.len(), 1);
+        let PageItem::Image { media, .. } = &items[0] else {
+            unreachable!()
+        };
+        assert_eq!(media, "/word/media/image2.png");
+        // Without a copy the effect is applied by BlueOffice.
+        let img = picture(PictureFormat {
+            artistic: Some(PicArtistic {
+                name: "artisticPencilSketch".into(),
+                attrs: Vec::new(),
+                rendered: None,
+            }),
+            ..PictureFormat::default()
+        });
+        let items = picture_items(&img, 0.0, 0.0, 150.0, 100.0, Layer::Front, 1.0, 0);
+        let PageItem::Image { media, .. } = &items[0] else {
+            unreachable!()
+        };
+        assert!(media.contains("art=artisticPencilSketch"), "{media}");
     }
 }

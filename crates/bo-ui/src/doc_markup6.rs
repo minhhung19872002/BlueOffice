@@ -150,14 +150,10 @@ impl DocView {
             p.fill_rect(x0 + sw as f32, y0, 1.0, sh as f32, Rgba(198, 198, 198, 255));
         }
         let bar_w = (1.25 * self.display_scale).round().max(1.0);
-        // Changed lines › Right border (round 16): the bar mirrored into the right margin.
-        let right = self.markup.changed_lines == "right";
+        // Changed lines › Right border (round 16): the layout already places the bar in the
+        // right margin (`bo_layout::change_bar_x`, layout round 11).
         for b in &m.bars {
-            let bx = if right {
-                sw as f32 / s - b.x - bar_w / s
-            } else {
-                b.x
-            };
+            let bx = b.x;
             p.fill_rect(
                 (x0 + bx * s).round(),
                 (y0 + b.top * s).round(),
@@ -205,7 +201,21 @@ impl DocView {
             let ax = x0 + bl.anchor_x * s;
             let ay = (y0 + bl.anchor_y * s).round();
             let dash = (3.0 * self.display_scale).round().max(2.0);
-            let mut x = if self.markup.connectors { ax } else { bx };
+            // Table cell changes (layout round 11, measured on the reference): the connector,
+            // dashed in the balloon's colour, runs from the row's top-right corner 15 pt to
+            // the right, then straight to the balloon's edge 5.4 pt under its top (or at the
+            // row's height when that is lower, down to the balloon's bottom).
+            if bl.rise > 8.5 && self.markup.connectors {
+                let knee = ax + 15.0 * s;
+                let end_y = ay.clamp(by + 5.4 * s, by + bh.max(5.4 * s));
+                dashed(p, (ax, ay), (knee, ay), dash, c);
+                dashed(p, (knee, ay), (bx, end_y), dash, c);
+            }
+            let mut x = if self.markup.connectors && bl.rise <= 8.5 {
+                ax
+            } else {
+                bx
+            };
             while x < bx {
                 p.fill_rect(
                     x.round(),
@@ -219,7 +229,8 @@ impl DocView {
             // Bar of the author's colour down the balloon's left edge.
             p.fill_rect(bx.round(), by.round(), bar_w + 1.0, bh.round(), c);
             let comment = matches!(bl.kind, bo_layout::MarkKind::Comment);
-            let mut tx = bx + 10.0 * s;
+            // Cell balloons: text 8 pt right of the bar's edge (reference 13 px at 125 %).
+            let mut tx = bx + if bl.rise > 8.5 { 8.0 } else { 10.0 } * s;
             if comment && self.markup.pictures {
                 // The author's initials in a filled circle.
                 let r = 7.5 * s;
@@ -253,6 +264,24 @@ impl DocView {
             }
             let right = bx + bl.w * s;
             p.push_clip(tx, by, (right - tx).max(1.0), bh + line);
+            if bl.rise > 8.5 {
+                // A table cell change: author and label ("Inserted Cells", …) both in the
+                // interface font's bold (700), as the reference draws them (layout round 11).
+                let bold = crate::Font {
+                    family: "Segoe UI",
+                    size: name.size,
+                    weight: 700,
+                    italic: false,
+                    underline: false,
+                };
+                let mut yy = by + 1.0 * s;
+                for l in std::iter::once(bl.author.as_str()).chain(bl.text.lines().take(6)) {
+                    p.text_font(l, tx, yy, &bold, Rgba(38, 38, 38, 255));
+                    yy += line;
+                }
+                p.pop_clip();
+                continue;
+            }
             p.text(&bl.author, tx, by + 1.0 * s, name, Rgba(38, 38, 38, 255));
             let mut yy = by + 1.0 * s + line;
             for l in bl.text.lines().take(6) {
@@ -261,6 +290,26 @@ impl DocView {
             }
             p.pop_clip();
         }
+    }
+}
+
+/// A dashed line from `a` to `b` (device pixels) in squares of `dash` on, `dash` off.
+fn dashed(p: &mut dyn Painter, a: (f32, f32), b: (f32, f32), dash: f32, c: Rgba) {
+    let len = (b.0 - a.0).hypot(b.1 - a.1);
+    if len < 0.5 {
+        return;
+    }
+    let (ux, uy) = ((b.0 - a.0) / len, (b.1 - a.1) / len);
+    let mut t = 0.0;
+    while t < len {
+        let e = (t + dash).min(len);
+        // Short steps of one pixel so slanted dashes stay continuous.
+        let mut u = t;
+        while u < e {
+            p.fill_rect((a.0 + ux * u).round(), (a.1 + uy * u).round(), 1.0, 1.0, c);
+            u += 1.0;
+        }
+        t += dash * 2.0;
     }
 }
 

@@ -1118,3 +1118,62 @@ bảng chỉ so được trong app native (bo-cli render không vẽ vùng marku
 
 Kiểm tra vòng 10: `cargo test -p bo-layout -p bo-docx -p bo-model -p bo-edit` (gồm ảnh chụp insta, không đổi),
 bo-engine `frames10`, `cells10`, `markup` (lib); clippy sạch (bo-layout, bo-docx, bo-model, bo-edit, bo-engine).
+
+## Dàn trang vòng 11 — vùng markup, Transform, hiệu ứng ảnh, hình mờ xoay (2026-11-29)
+
+Đo trình soạn thảo đối chiếu bằng phiên COM riêng (bản sao trong scratch, mở chỉ đọc), ảnh `PrintWindow` ở 125 % DPI
+và bản xuất PDF của chính nó (đường vẽ đọc bằng PyMuPDF). Mẫu hiệu ứng do chính đối chiếu dựng qua mô hình đối tượng
+(`AddTextbox`, `AddPicture`, `Reflection`, `AutoShapeType`, `PictureEffects.Insert`, `AddTextEffect` như lệnh Watermark)
+rồi lưu trong scratch; Transform đặt bằng sửa `a:prstTxWarp` trên tệp đối chiếu đã lưu. Không dùng phím / chuột thật.
+Tuỳ chọn ứng dụng `RevisedLinesMark` chỉ đổi tạm trong phiên riêng và đã đặt lại (3). Ảnh (đối chiếu trái, BlueDoc
+phải): `scratchpad/show/doclayout-11-01…10-*.png`.
+
+1. **Thanh thay đổi** (§17.13.5): đối chiếu đặt thanh trong lề, cách mép chữ `min(lề / 2, 36 pt)`, không phụ thuộc thụt
+   lề, ô bảng hay thu phóng (100 / 120 %). Lề trái 36 / 48 / 54 / 60 / 66 / 72 / 90 / 108 / 144 pt → mép trái thanh
+   16,8 / 22,8 / 25,8 / 28,8 / 31,8 / 34,8 / 52,8 / 70,8 / 106,8 pt (2 px = 1,2 pt); Right border: lề phải 108 / 36 pt →
+   538,8 / 592,8 pt; Outside border (lề không đối xứng): bên trái ở mọi trang. BlueDoc trước đó: mép chữ − 12 pt (60 pt).
+   Nay `bo_layout::change_bar_x` từ lề của section (`text_edges`: gutter, lề đối xứng trang chẵn) qua
+   `page_markup_with`; app native đo 16,8 / 34,8 / 70,8 pt. Màu thanh All Markup đối chiếu #A4A4A4 (BlueDoc #595959) →
+   sửa; thanh chạy từ đỉnh dòng tới đỉnh dòng kế (gồm khoảng sau đoạn: đối chiếu 96,0…121,2, BlueDoc trước 96,6…111,6,
+   nay 96,6…121,2; `gap_below`); hàng bảng chỉ cao bằng hàng. Host vẽ thanh Right border bị lật hai lần (ra lề trái) →
+   sửa (`doc_markup6`). Ảnh 01–03, 02b.
+2. **Bóng của ô bảng**: đường nối nét đứt màu theo loại đi từ góc trên phải của hàng (BlueDoc trước: đầu chữ trong ô),
+   ngang 15 pt rồi xiên tới mép bóng 5,4 pt dưới đỉnh bóng; tác giả và nhãn "Inserted Cells"… in Segoe UI đậm 700; chữ
+   cách thanh bóng 8 pt; bóng đầu bắt đầu 21,6 pt trên đỉnh hàng (`Mark::cell`, `Balloon::rise`, `row_right`). Ảnh 04
+   (trước), 09 (sau). Ảnh native chụp với `BLUEOFFICE_HIDE_SPELLING=1` (đối chiếu tắt kiểm tra chính tả).
+3. **Transform** (§20.1.9.19 prstTxWarp): các kiểu bao (Wave, Inflate, Triangle, Slant, Chevron, Deflate, Can, Fade,
+   Curve, Double Wave, Stop, Plain) khớp sẵn. Follow Path (Arch, Arch Down, Circle, Button): đối chiếu giữ cỡ chữ, chữ
+   chạy dọc đường từ điểm đầu theo căn lề, không kéo giãn hết đường; Button một dòng đi theo cung trên. BlueDoc trước
+   đó kéo chữ phủ cả đường và phóng cao chữ; nay `TextWarp::warp_segs_natural` / `new_natural` (BlueSlide giữ cách cũ).
+   Ảnh 05, 06.
+4. **Hiệu ứng ảnh**: phản chiếu mờ (blurRad 0 / 4 / 10 pt): mẫu dọc lệch ≤ 9 mức xám — khớp, không sửa. Viền ảnh: đối
+   chiếu vẽ **ngoài** ảnh với mọi hình cắt (viền 6 pt của ảnh x 72…222: mực 66…72 và 222…228; viền 2 pt: 270…272);
+   BlueDoc trước đó vẽ giữa mép → nay chữ nhật dịch ra nửa độ dày, hình cắt (ellipse, roundRect, star5) vẽ nét gấp đôi
+   dưới ảnh. Hiệu ứng nghệ thuật: đối chiếu lưu blip là bản đã vẽ hiệu ứng, bản gốc trong `a14:imgLayer` là HD Photo
+   `.wdp` (BlueDoc không giải được) → BlueDoc trước đó áp hiệu ứng lần hai lên bản đã vẽ; nay khi bản gốc không vẽ
+   được thì blip là `PicArtistic::rendered` và layout vẽ nguyên bản đó (cả khi bản gốc là PNG); ghi lại giữ nguyên lớp.
+   Chín hiệu ứng khớp từng ảnh. Ảnh 07, 08. Bevel / 3-D Rotation của chữ (`w14:props3d` / `w14:scene3d` của run): mô
+   hình chưa có — chưa làm; ngôi sao viền dày: mũi nhọn của đối chiếu dài hơn (miter).
+5. **Hình mờ xoay** (VML textpath `trim`, căn giữa lề): 13 mẫu do đối chiếu dựng (DRAFT 0 / 315 / 330, ASAP, SAMPLE 300,
+   CONFIDENTIAL 0 / 315 / 330, DO NOT COPY, URGENT, TOP SECRET, OOO, III), đọc trong PDF: tâm dọc hộp mực sau khi xoay
+   luôn ở tâm lề (395,7…396,2 pt), tâm ngang trong 6 pt; tâm hộp hình thì lệch tới 12,6 pt (đây là "dịch (a, −a)" của
+   vòng 7/8). BlueDoc trước đó xoay đúng hộp nên mực lệch: DRAFT 315 (−10,4; 0), DRAFT 330 (−12,6; 0), ASAP (−4,2; +8,4),
+   URGENT (−4,4; −7,2), TOP SECRET (0; −5,8). Nay hộp mực đã xoay được căn giữa theo trục căn giữa (`centre_ink`): dọc
+   lệch ≤ 0,8 pt mọi mẫu; ngang ≤ 0,5 pt với DRAFT / ASAP / SAMPLE / OOO / III, còn 3,4…6,1 pt với URGENT, CONFIDENTIAL,
+   DO NOT COPY, TOP SECRET (quy tắc ngang của đối chiếu chưa rõ). Trên màn hình đối chiếu làm nhạt hình mờ của header
+   (238 so với 223 của `bo-cli render`; PDF giống nhau). Ảnh 10.
+6. **Hộp văn bản liên kết**: không có khác biệt mới ngoài phần đã ghi ở vòng 10.
+
+Kiểm tra vòng 11: `cargo test -p bo-layout -p bo-drawingml -p bo-docx`, bo-engine `markup11` (mới), `cells10`, `markup`;
+test mới: `turned_trimmed_watermark_centres_its_ink`, `picture_border_is_drawn_outside_the_picture`,
+`artistic_effect_with_a_rendered_copy_draws_the_copy`, `natural_follow_keeps_the_text_size`; clippy các crate đã sửa.
+
+Sau phản hồi của main (vòng 11): (a) màu hình mờ: trên màn hình đối chiếu vẽ DRAFT 50 % bạc thành #EEEEEE (238),
+BlueDoc native #E0E0E0 (224); PDF hai bên giống nhau (bạc, alpha 0,502) — đối chiếu phủ màn trắng của header lên cả
+hình mờ khi đang sửa thân văn bản. BlueDoc nay giảm alpha hình mờ của header trong display list màn hình theo đúng
+màn trắng 120 / 255 của `paint_story_frame` (`Engine::set_view_header_fade`, `DocView::set_header_fade`, tắt khi sửa
+header / footer, Read Mode, Web Layout): native đo 239 (ảnh 11); in / PDF không đổi. (b) Transform "Warped text 0 / 3":
+đo hộp mực theo từng khung (8 mẫu bao): rộng 185,1 pt ở đối chiếu, 185,2 pt ở BlueDoc, cả hộp lệch đều +0,8 pt cả
+ngang lẫn dọc — là lệch 1 px khi tìm góc trang trong ảnh, không phải lề trong; thử lấy bề rộng theo advance thì hẹp đi
+1,6 pt nên bỏ, không sửa. (c) Lệch ngang 3,4…6,1 pt của các chữ dài (URGENT, CONFIDENTIAL, DO NOT COPY, TOP SECRET)
+ghi lại, chưa tìm được quy tắc.

@@ -455,3 +455,49 @@ fn text_path_fills_the_box_as_the_reference_draws_it() {
     let (_, t, _, b) = ink(false);
     assert!((t - 9.65).abs() < 1.0 && (b - 90.95).abs() < 1.0, "{t} {b}");
 }
+
+/// Round 11 (docs/ui/REPORT.md "Dàn trang vòng 11", 11 watermarks the reference wrote,
+/// read back from its PDF export): a turned trimmed text path centred on the margins has
+/// its turned ink centred there, not its box (DRAFT at 315° drew 10 pt left of centre).
+#[test]
+fn turned_trimmed_watermark_centres_its_ink() {
+    let mut d = doc(1);
+    let art = ShapeArt {
+        text: Some(TextPath {
+            text: "DRAFT".into(),
+            font: "Calibri".into(),
+            trim: true,
+            ..TextPath::default()
+        }),
+        opacity: 500,
+        watermark: true,
+        ..ShapeArt::default()
+    };
+    let header = Paragraph::new(
+        ParaProps::default(),
+        vec![watermark(art, 406.1, 243.65, 315 * 60_000)],
+    );
+    d.sections[0].headers.default = Some(vec![Block::Paragraph(header)]);
+    let l = layout(&d);
+    let paths = l.pages[0]
+        .items
+        .iter()
+        .find_map(|i| match i {
+            PageItem::Shape { paths, .. } => Some(paths.clone()),
+            _ => None,
+        })
+        .unwrap();
+    let mut b = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+    for s in &paths[0].segs {
+        if let PathCmd::M(x, y)
+        | PathCmd::L(x, y)
+        | PathCmd::Q(_, _, x, y)
+        | PathCmd::C(_, _, _, _, x, y) = *s
+        {
+            b = [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)];
+        }
+    }
+    // Box-relative: the ink's centre is the box's centre.
+    assert!(close(b[0].midpoint(b[2]), 406.1 / 2.0), "{b:?}");
+    assert!(close(b[1].midpoint(b[3]), 243.65 / 2.0), "{b:?}");
+}

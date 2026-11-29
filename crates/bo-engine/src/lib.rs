@@ -303,6 +303,9 @@ pub struct Engine {
     doc_display: Vec<OnceCell<PageList>>,
     /// The layout shows a mail-merge preview instead of the document.
     laid_out_preview: bool,
+    /// View display lists draw the header's decorative art (text watermarks) faded, as
+    /// the reference does on screen while the body is edited (layout round 11).
+    header_fade: bool,
     words: WordCount,
     /// Display lists of the open presentation's slides.
     display: Option<DisplayList>,
@@ -742,11 +745,12 @@ impl Engine {
                 if marks.is_empty() {
                     Vec::new()
                 } else {
-                    bo_layout::page_markup(
-                        self.layout.document(),
-                        &marks,
-                        &self.markup.style(&marks),
-                    )
+                    let layout = self.layout.document();
+                    let edges = self
+                        .document()
+                        .map(|d| bo_layout::text_edges(d, layout))
+                        .unwrap_or_default();
+                    bo_layout::page_markup_with(layout, &marks, &self.markup.style(&marks), &edges)
                 }
             }
             None => Vec::new(),
@@ -1174,11 +1178,26 @@ impl Engine {
             .get(index)
             .ok_or(EngineError::PageOutOfRange(index))?;
         Ok(cell.get_or_init(|| {
-            let mut list = build_page_list(page, &self.fonts);
+            let faded = self.header_fade.then(|| faded_header_art(page)).flatten();
+            let mut list = build_page_list(faded.as_ref().unwrap_or(page), &self.fonts);
             // Charts are drawn as vectors (CORE-CHART-007 in BlueDoc).
             self.smartart_png.vectorize(&mut list);
             list
         }))
+    }
+
+    /// Fade the header's text watermarks in view display lists (BlueDoc native, while the
+    /// body is edited); printing and export are unaffected. Returns whether it changed
+    /// (the host draws the pages again).
+    pub fn set_view_header_fade(&mut self, on: bool) -> bool {
+        if self.header_fade == on {
+            return false;
+        }
+        self.header_fade = on;
+        for c in &mut self.doc_display {
+            c.take();
+        }
+        true
     }
 
     /// Display list of the whole open document or presentation.
@@ -1621,6 +1640,98 @@ pub fn bundled_dictionary() -> Option<(&'static [u8], &'static [u8])> {
     #[cfg(not(feature = "bundled-fonts"))]
     {
         None
+    }
+}
+
+/// Screen fade of the header's text watermarks (layout round 11): the reference draws a
+/// 50 % silver watermark as #EEEEEE on screen (its PDF: silver at 50 %, #E0E0E0), the
+/// header veil of the view (white at 120 / 255) applied to the watermark alone. `None`
+/// when the page has none.
+fn faded_header_art(page: &bo_layout::Page) -> Option<bo_layout::Page> {
+    let header_art = |it: &bo_layout::PageItem| {
+        matches!(
+            it,
+            bo_layout::PageItem::Shape {
+                source: bo_layout::LineSource::TextBox { para, .. },
+                alpha,
+                ..
+            } if *para == bo_layout::LineSource::NO_PARA && *alpha < 1.0
+        )
+    };
+    if !page.items.iter().any(header_art) {
+        return None;
+    }
+    let mut p = page.clone();
+    for it in &mut p.items {
+        if header_art(it) {
+            if let bo_layout::PageItem::Shape { alpha, .. } = it {
+                *alpha *= 1.0 - 120.0 / 255.0;
+            }
+        }
+    }
+    Some(p)
+}
+
+#[cfg(test)]
+mod header_fade_tests {
+    use bo_layout::{Layer, LineSource, Page, PageDecor, PageItem};
+
+    fn art(para: u32, alpha: f32) -> PageItem {
+        PageItem::Shape {
+            x: 0.0,
+            y: 0.0,
+            w: 10.0,
+            h: 10.0,
+            paths: Vec::new(),
+            source: LineSource::TextBox {
+                para,
+                at: 0,
+                sub: 0,
+            },
+            layer: Layer::Back,
+            alpha,
+            z: 0,
+        }
+    }
+
+    /// Layout round 11: a header watermark (50 % silver) is drawn with the header veil on
+    /// screen; body shapes and opaque header shapes keep their opacity.
+    #[test]
+    fn header_watermark_fades_on_screen_only() {
+        let page = Page {
+            width: 100.0,
+            height: 100.0,
+            lines: Vec::new(),
+            items: vec![
+                art(LineSource::NO_PARA, 0.5),
+                art(3, 0.5),
+                art(LineSource::NO_PARA, 1.0),
+            ],
+            number: 1,
+            section: 0,
+            decor: PageDecor::default(),
+        };
+        let Some(faded) = super::faded_header_art(&page) else {
+            panic!("no fade");
+        };
+        let a: Vec<f32> = faded
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                PageItem::Shape { alpha, .. } => Some(*alpha),
+                _ => None,
+            })
+            .collect();
+        assert!((a[0] - 0.5 * (1.0 - 120.0 / 255.0)).abs() < 1e-6, "{a:?}");
+        assert!(
+            (a[1] - 0.5).abs() < 1e-6 && (a[2] - 1.0).abs() < 1e-6,
+            "{a:?}"
+        );
+        let body_only = Page {
+            items: vec![art(3, 0.5)],
+            ..page
+        };
+        assert!(super::faded_header_art(&body_only).is_none());
     }
 }
 

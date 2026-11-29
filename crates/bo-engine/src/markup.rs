@@ -161,10 +161,11 @@ pub const DEFAULT_BALLOON_WIDTH: f32 = 3.7;
 /// Width of the simple-markup strip holding comment icons (points).
 pub const ICON_AREA_WIDTH: f32 = 24.0;
 /// Change bar colours: neutral in all markup, red in simple markup.
+/// All markup: #A4A4A4, measured on the reference at 125 % DPI (layout round 11).
 const BAR_ALL: Color = Color {
-    r: 0x59,
-    g: 0x59,
-    b: 0x59,
+    r: 0xA4,
+    g: 0xA4,
+    b: 0xA4,
 };
 const BAR_SIMPLE: Color = Color {
     r: 0xD0,
@@ -331,6 +332,10 @@ impl MarkupOptions {
                     }),
                     _ => None,
                 },
+                cell: matches!(
+                    r.kind,
+                    RevKind::CellInsert | RevKind::CellDelete | RevKind::CellMerge
+                ),
                 id: r.id,
                 kind,
                 start: pos(r.start),
@@ -373,6 +378,7 @@ impl MarkupOptions {
                 }
                 out.push(Mark {
                     color: None,
+                    cell: false,
                     id: c.id,
                     kind: MarkKind::Comment,
                     start: pos(start),

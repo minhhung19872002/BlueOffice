@@ -8,8 +8,8 @@
 
 use bo_drawingml::color::{resolve, ColorContext};
 use bo_model::run_fx::{
-    FxColor, FxFill, GradientStop, TextEffects, TextFill, TextGlow, TextOutline, TextReflection,
-    TextShadow,
+    FxColor, FxFill, GradientStop, TextBevel, TextEffects, TextFill, TextGlow, TextOutline,
+    TextProps3d, TextReflection, TextScene3d, TextShadow,
 };
 use bo_model::slide::{ColorKind, ColorMod, Theme, XmlElement};
 use bo_model::Color;
@@ -196,6 +196,70 @@ pub(crate) fn read_w14(xml: &str, fx: &mut TextEffects) -> bool {
             };
             fx.fill = Some(TextFill { fill, xml: src });
         }
+        // [MS-DOCX] CT_SCENE3D: camera (with rotation) and light rig.
+        "scene3d" => {
+            let mut sc = TextScene3d {
+                camera: "orthographicFront".into(),
+                lat: 0,
+                lon: 0,
+                rev: 0,
+                light_rig: "threePt".into(),
+                light_dir: "t".into(),
+                xml: src,
+            };
+            for c in el.elements() {
+                match local(&c.name) {
+                    "camera" => {
+                        if let Some(p) = attr(c, "prst") {
+                            p.clone_into(&mut sc.camera);
+                        }
+                        if let Some(r) = c.elements().find(|r| local(&r.name) == "rot") {
+                            sc.lat = int(r, "lat").unwrap_or(0) as i32;
+                            sc.lon = int(r, "lon").unwrap_or(0) as i32;
+                            sc.rev = int(r, "rev").unwrap_or(0) as i32;
+                        }
+                    }
+                    "lightRig" => {
+                        if let Some(v) = attr(c, "rig") {
+                            v.clone_into(&mut sc.light_rig);
+                        }
+                        if let Some(v) = attr(c, "dir") {
+                            v.clone_into(&mut sc.light_dir);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            fx.scene3d = Some(sc);
+        }
+        // [MS-DOCX] CT_Props3D: bevels, depth, contour, material.
+        "props3d" => {
+            let bevel = |b: &XmlElement| TextBevel {
+                width: int(b, "w").unwrap_or(76_200).max(0),
+                height: int(b, "h").unwrap_or(76_200).max(0),
+                preset: attr(b, "prst").unwrap_or("circle").to_owned(),
+            };
+            let mut p = TextProps3d {
+                extrusion_h: int(el, "extrusionH").unwrap_or(0).max(0),
+                contour_w: int(el, "contourW").unwrap_or(0).max(0),
+                material: attr(el, "prstMaterial").unwrap_or("warmMatte").to_owned(),
+                bevel_top: None,
+                bevel_bottom: None,
+                extrusion_color: None,
+                contour_color: None,
+                xml: src,
+            };
+            for c in el.elements() {
+                match local(&c.name) {
+                    "bevelT" => p.bevel_top = Some(bevel(c)),
+                    "bevelB" => p.bevel_bottom = Some(bevel(c)),
+                    "extrusionClr" => p.extrusion_color = first_color(c),
+                    "contourClr" => p.contour_color = first_color(c),
+                    _ => {}
+                }
+            }
+            fx.props3d = Some(p);
+        }
         "ligatures" => fx.ligatures = attr(el, "val").map(str::to_owned),
         "numForm" => fx.num_form = attr(el, "val").map(str::to_owned),
         "numSpacing" => fx.num_spacing = attr(el, "val").map(str::to_owned),
@@ -289,6 +353,67 @@ fn open(tag: &str) -> String {
     format!("<w14:{tag} xmlns:w14=\"{W14_NS}\"")
 }
 
+/// [MS-DOCX] `CT_SCENE3D` from the model (sequence camera, lightRig).
+fn scene3d_xml(sc: &TextScene3d) -> String {
+    let esc = bo_opc::xml::escape;
+    let mut s = format!(
+        "{}><w14:camera w14:prst=\"{}\"",
+        open("scene3d"),
+        esc(&sc.camera)
+    );
+    if sc.lat != 0 || sc.lon != 0 || sc.rev != 0 {
+        let _ = write!(
+            s,
+            "><w14:rot w14:lat=\"{}\" w14:lon=\"{}\" w14:rev=\"{}\"/></w14:camera>",
+            sc.lat.rem_euclid(21_600_000),
+            sc.lon.rem_euclid(21_600_000),
+            sc.rev.rem_euclid(21_600_000)
+        );
+    } else {
+        s.push_str("/>");
+    }
+    let _ = write!(
+        s,
+        "<w14:lightRig w14:rig=\"{}\" w14:dir=\"{}\"/></w14:scene3d>",
+        esc(&sc.light_rig),
+        esc(&sc.light_dir)
+    );
+    s
+}
+
+/// [MS-DOCX] `CT_Props3D` from the model (sequence bevelT, bevelB, extrusionClr, contourClr).
+fn props3d_xml(p: &TextProps3d) -> String {
+    let esc = bo_opc::xml::escape;
+    let mut s = format!(
+        "{} w14:extrusionH=\"{}\" w14:contourW=\"{}\" w14:prstMaterial=\"{}\">",
+        open("props3d"),
+        p.extrusion_h.max(0),
+        p.contour_w.max(0),
+        esc(&p.material)
+    );
+    for (tag, b) in [("bevelT", &p.bevel_top), ("bevelB", &p.bevel_bottom)] {
+        if let Some(b) = b {
+            let _ = write!(
+                s,
+                "<w14:{tag} w14:w=\"{}\" w14:h=\"{}\" w14:prst=\"{}\"/>",
+                b.width.max(0),
+                b.height.max(0),
+                esc(&b.preset)
+            );
+        }
+    }
+    for (tag, c) in [
+        ("extrusionClr", &p.extrusion_color),
+        ("contourClr", &p.contour_color),
+    ] {
+        if let Some(c) = c {
+            let _ = write!(s, "<w14:{tag}>{}</w14:{tag}>", color_xml(c));
+        }
+    }
+    s.push_str("</w14:props3d>");
+    s
+}
+
 /// The w14 children of `w:rPr` for `fx`: (qualified name, XML).
 pub(crate) fn w14_items(fx: &TextEffects) -> Vec<(String, String)> {
     let mut v = Vec::new();
@@ -371,6 +496,18 @@ pub(crate) fn w14_items(fx: &TextEffects) -> Vec<(String, String)> {
             ),
         );
     }
+    if let Some(sc) = &fx.scene3d {
+        push(
+            "scene3d",
+            sc.xml.as_deref().map_or_else(|| scene3d_xml(sc), verbatim),
+        );
+    }
+    if let Some(p) = &fx.props3d {
+        push(
+            "props3d",
+            p.xml.as_deref().map_or_else(|| props3d_xml(p), verbatim),
+        );
+    }
     let simple =
         |tag: &str, val: &str| format!("{} w14:val=\"{}\"/>", open(tag), bo_opc::xml::escape(val));
     if let Some(l) = &fx.ligatures {
@@ -430,7 +567,7 @@ mod tests {
             &mut fx
         ));
         assert_eq!(fx.stylistic_sets, Some(vec![3]));
-        assert!(!read_w14("<w14:scene3d/>", &mut fx));
+        assert!(!read_w14("<w14:checkbox/>", &mut fx));
         // Read effects are written back verbatim (plus the namespace declaration).
         let items = w14_items(&fx);
         assert!(items[0].1.starts_with("<w14:glow xmlns:w14="));
@@ -453,6 +590,63 @@ mod tests {
             f
         };
         assert_eq!(strip(back), strip(gen));
+    }
+
+    /// [MS-DOCX] w14:scene3d / w14:props3d as the reference word processor writes them
+    /// (Text Effects › 3-D Format), read into the model, kept verbatim, regenerated.
+    #[test]
+    fn scene3d_and_props3d_round_trip() {
+        let scene = "<w14:scene3d><w14:camera w14:prst=\"orthographicFront\"><w14:rot w14:lat=\"1800000\" w14:lon=\"2400000\" w14:rev=\"0\"/></w14:camera><w14:lightRig w14:rig=\"threePt\" w14:dir=\"t\"/></w14:scene3d>";
+        let props = "<w14:props3d w14:extrusionH=\"127000\" w14:contourW=\"25400\" w14:prstMaterial=\"metal\"><w14:bevelT w14:w=\"76200\" w14:h=\"38100\" w14:prst=\"angle\"/><w14:bevelB w14:w=\"12700\" w14:h=\"12700\" w14:prst=\"circle\"/><w14:extrusionClr><w14:srgbClr w14:val=\"C00000\"/></w14:extrusionClr><w14:contourClr><w14:srgbClr w14:val=\"00B050\"/></w14:contourClr></w14:props3d>";
+        let mut fx = TextEffects::default();
+        assert!(read_w14(scene, &mut fx));
+        assert!(read_w14(props, &mut fx));
+        let sc = fx.scene3d.clone().unwrap();
+        assert_eq!(
+            (sc.camera.as_str(), sc.lat, sc.lon, sc.rev),
+            ("orthographicFront", 1_800_000, 2_400_000, 0)
+        );
+        assert_eq!(
+            (sc.light_rig.as_str(), sc.light_dir.as_str()),
+            ("threePt", "t")
+        );
+        let p = fx.props3d.clone().unwrap();
+        assert_eq!((p.extrusion_h, p.contour_w), (127_000, 25_400));
+        assert_eq!(p.material, "metal");
+        let bt = p.bevel_top.clone().unwrap();
+        assert_eq!(
+            (bt.width, bt.height, bt.preset.as_str()),
+            (76_200, 38_100, "angle")
+        );
+        assert_eq!(p.bevel_bottom.as_ref().unwrap().width, 12_700);
+        assert_eq!(
+            p.contour_color.as_ref().unwrap().rgb,
+            Color {
+                r: 0,
+                g: 0xB0,
+                b: 0x50
+            }
+        );
+        // Read: verbatim, in schema order (scene3d before props3d).
+        let items = w14_items(&fx);
+        let names: Vec<&str> = items.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(names, ["w14:scene3d", "w14:props3d"]);
+        assert!(items[1].1.ends_with(&props["<w14:props3d".len()..]));
+        // Regenerated from the model, it parses back to the same model.
+        let mut gen = fx.clone();
+        gen.scene3d.as_mut().unwrap().xml = None;
+        gen.props3d.as_mut().unwrap().xml = None;
+        let mut back = TextEffects::default();
+        for (_, x) in w14_items(&gen) {
+            assert!(read_w14(&x, &mut back), "{x}");
+        }
+        back.scene3d.as_mut().unwrap().xml = None;
+        back.props3d.as_mut().unwrap().xml = None;
+        assert_eq!(back, gen);
+        // A camera without rotation writes no w14:rot.
+        gen.scene3d.as_mut().unwrap().lat = 0;
+        gen.scene3d.as_mut().unwrap().lon = 0;
+        assert!(!w14_items(&gen)[0].1.contains("w14:rot"));
     }
 
     #[test]

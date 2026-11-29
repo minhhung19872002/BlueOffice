@@ -109,6 +109,68 @@ pub struct FxReflection {
     pub end_pos: f32,
 }
 
+/// Flat drawing of a run's 3-D effect ([MS-DOCX] w14:scene3d / w14:props3d). The
+/// reference word processor does not turn body text in 3-D (camera rotation, perspective
+/// and depth leave the glyph shapes flat — measured on its PDF export); it shades the
+/// glyphs by the lighting and draws bevels and contours. See [`Fx3d::of`].
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Fx3d {
+    /// Factor applied to the text colour of the glyph face (1 = unchanged).
+    pub face: f32,
+    /// Width of the bevel edge bands inside the glyphs, points (0 = no bevel).
+    pub bevel: f32,
+    /// Contour: width (points, centred on the outline) and paint.
+    pub contour: Option<(f32, FxRgba)>,
+}
+
+impl Fx3d {
+    /// Flat approximation measured on the reference's PDF export (Calibri bold 40 pt,
+    /// text #2070C0, docs/ui/REPORT.md "Dàn trang vòng 12"): a scene with no rotation
+    /// brightens the face ×1.04; rotation about y (`lon`) darkens it like cos^0.5, about
+    /// x (`lat`) like cos^2.2 (40° → ×0.875, 30° → ×0.73), `rev` / perspective do not;
+    /// a top bevel makes the face ×0.87 with a light band on the upper-left edges
+    /// (×0.72) and a dark one on the lower-right edges (×0.45 → ×0.22), `w/2` wide but
+    /// at most 1/16 of the font size; the contour is a stroke `contourW` wide centred on
+    /// the outline, under the glyphs. Depth (extrusion) shows nothing without rotation.
+    #[must_use]
+    pub fn of(fx: &TextEffects, size: f32) -> Option<Fx3d> {
+        let scene = fx.scene3d.as_ref();
+        let props = fx.props3d.as_ref();
+        if scene.is_none() && props.is_none() {
+            return None;
+        }
+        let mut face = 1.0f32;
+        if let Some(sc) = scene {
+            let rad = |a: i32| (a as f32 / 60_000.0).to_radians();
+            face *= 1.04 * rad(sc.lon).cos().abs().powf(0.5) * rad(sc.lat).cos().abs().powf(2.2);
+        }
+        let bevel = props
+            .and_then(|p| p.bevel_top.as_ref())
+            .filter(|b| b.width > 0 && b.height > 0)
+            .map_or(0.0, |b| {
+                (b.width as f32 / EMU_PER_PT / 2.0).min(size / 28.0)
+            });
+        if bevel > 0.0 {
+            face *= 0.87;
+        }
+        let contour = props.filter(|p| p.contour_w > 0).map(|p| {
+            let paint = p.contour_color.as_ref().map_or(
+                FxRgba {
+                    color: Color::BLACK,
+                    alpha: 1.0,
+                },
+                FxRgba::from,
+            );
+            (p.contour_w as f32 / EMU_PER_PT, paint)
+        });
+        Some(Fx3d {
+            face,
+            bevel,
+            contour,
+        })
+    }
+}
+
 /// Effects of a fragment's glyphs (all off by default).
 #[derive(Debug, Clone, PartialEq, Serialize, Default)]
 pub struct TextFx {
@@ -134,6 +196,9 @@ pub struct TextFx {
     pub scale_x: f32,
     /// §17.3.2.40 u `@w:color`: the underline's own colour (`None`: the text colour).
     pub underline_color: Option<bo_model::Color>,
+    /// [MS-DOCX] w14:scene3d / w14:props3d, drawn flat.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shade3d: Option<Fx3d>,
 }
 
 impl TextFx {
@@ -184,6 +249,7 @@ impl TextFx {
             underline_color: rp
                 .underline_color
                 .filter(|_| rp.underline.is_some_and(|u| u != bo_model::Underline::None)),
+            shade3d: fx.and_then(|f| Fx3d::of(f, rp.size.map_or(11.0, bo_model::HalfPoints::to_pt))),
         };
         (t != TextFx {
             scale_x: 1.0,
@@ -391,6 +457,63 @@ mod tests {
         assert!((fx.glow.unwrap().0 - 10.0).abs() < 1e-4);
         let s = fx.soft_shadow.unwrap();
         assert!(s.dx.abs() < 1e-4 && (s.dy - 3.0).abs() < 1e-4 && (s.blur - 2.0).abs() < 1e-4);
+    }
+
+    /// w14:scene3d / w14:props3d drawn flat, factors measured on the reference's PDF
+    /// export (docs/ui/REPORT.md "Dàn trang vòng 12").
+    #[test]
+    fn text_3d_is_drawn_flat_with_shading() {
+        use bo_model::run_fx::{TextBevel, TextProps3d, TextScene3d};
+        let scene = |lat: i32, lon: i32, rev: i32| TextScene3d {
+            camera: "orthographicFront".into(),
+            lat,
+            lon,
+            rev,
+            light_rig: "threePt".into(),
+            light_dir: "t".into(),
+            xml: None,
+        };
+        let fx = |sc: Option<TextScene3d>, p: Option<TextProps3d>| TextEffects {
+            scene3d: sc,
+            props3d: p,
+            ..TextEffects::default()
+        };
+        assert_eq!(Fx3d::of(&TextEffects::default(), 40.0), None);
+        let face = |sc| Fx3d::of(&fx(Some(sc), None), 40.0).unwrap().face;
+        // Scene alone ×1.04; rev (z rotation) changes nothing; lon 40° ×0.875; lat 30° ×0.73.
+        assert!((face(scene(0, 0, 0)) - 1.04).abs() < 1e-3);
+        assert!((face(scene(0, 0, 1_200_000)) - 1.04).abs() < 1e-3);
+        assert!((face(scene(0, 2_400_000, 0)) / 1.04 - 0.875).abs() < 0.01);
+        assert!((face(scene(1_800_000, 0, 0)) / 1.04 - 0.73).abs() < 0.01);
+        // Bevel 6 pt: band 3 pt, capped at 1/16 of the size (40 pt → 2.5 pt), face ×0.87;
+        // the contour is its width and colour (black by default).
+        let p = TextProps3d {
+            extrusion_h: 0,
+            contour_w: 25_400,
+            material: "none".into(),
+            bevel_top: Some(TextBevel {
+                width: 76_200,
+                height: 76_200,
+                preset: "circle".into(),
+            }),
+            bevel_bottom: None,
+            extrusion_color: None,
+            contour_color: None,
+            xml: None,
+        };
+        let s = Fx3d::of(&fx(None, Some(p.clone())), 40.0).unwrap();
+        assert!((s.bevel - 2.5).abs() < 1e-4 && (s.face - 0.87).abs() < 1e-4);
+        assert!((Fx3d::of(&fx(None, Some(p.clone())), 72.0).unwrap().bevel - 3.0).abs() < 1e-4);
+        let (w, c) = s.contour.unwrap();
+        assert!((w - 2.0).abs() < 1e-4 && c.color == Color::BLACK);
+        // Through the run properties.
+        let rp = RunProps {
+            size: Some(bo_model::HalfPoints(80)),
+            effects: Some(Box::new(fx(Some(scene(0, 0, 0)), Some(p)))),
+            ..RunProps::default()
+        };
+        let t = TextFx::of(&rp).unwrap().shade3d.unwrap();
+        assert!((t.face - 1.04 * 0.87).abs() < 1e-3 && (t.bevel - 2.5).abs() < 1e-4);
     }
 
     #[test]

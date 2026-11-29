@@ -155,6 +155,72 @@ pub struct TextFill {
     pub xml: Option<String>,
 }
 
+/// `w14:scene3d` ([MS-DOCX] `CT_SCENE3D`): the camera and light rig of a run's 3-D effect.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TextScene3d {
+    /// `w14:camera/@w14:prst` (DrawingML `ST_PresetCameraType`: `orthographicFront`,
+    /// `perspectiveRight`, `isometricTopUp`, …).
+    pub camera: String,
+    /// `w14:rot/@w14:lat`, 60 000ths of a degree (rotation about the x axis).
+    #[serde(default)]
+    pub lat: i32,
+    /// `w14:rot/@w14:lon` (rotation about the y axis).
+    #[serde(default)]
+    pub lon: i32,
+    /// `w14:rot/@w14:rev` (rotation about the z axis).
+    #[serde(default)]
+    pub rev: i32,
+    /// `w14:lightRig/@w14:rig` (`ST_LightRigType`: `threePt`, `balanced`, …).
+    pub light_rig: String,
+    /// `w14:lightRig/@w14:dir` (`ST_LightRigDirection`: `t`, `tl`, …).
+    pub light_dir: String,
+    /// Source element, written verbatim while unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub xml: Option<String>,
+}
+
+/// A bevel of a run's 3-D effect ([MS-DOCX] `CT_Bevel`): `w14:bevelT` / `w14:bevelB`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TextBevel {
+    /// `w14:w`, EMU (default 76 200 = 6 pt).
+    pub width: i64,
+    /// `w14:h`, EMU (default 76 200).
+    pub height: i64,
+    /// `w14:prst` (DrawingML `ST_BevelPresetType`: `circle`, `angle`, `softRound`, …).
+    pub preset: String,
+}
+
+/// `w14:props3d` ([MS-DOCX] `CT_Props3D`): bevel, depth, contour and material of a run.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TextProps3d {
+    /// `w14:extrusionH`, EMU (depth).
+    #[serde(default)]
+    pub extrusion_h: i64,
+    /// `w14:contourW`, EMU.
+    #[serde(default)]
+    pub contour_w: i64,
+    /// `w14:prstMaterial` (`ST_PresetMaterialType`: `warmMatte`, `metal`, `none`, …).
+    pub material: String,
+    /// `w14:bevelT`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bevel_top: Option<TextBevel>,
+    /// `w14:bevelB`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bevel_bottom: Option<TextBevel>,
+    /// `w14:extrusionClr`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extrusion_color: Option<FxColor>,
+    /// `w14:contourClr`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contour_color: Option<FxColor>,
+    /// Source element, written verbatim while unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub xml: Option<String>,
+}
+
 /// The [MS-DOCX] text effects and OpenType features of a run. `None` = inherit.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -174,6 +240,12 @@ pub struct TextEffects {
     /// `w14:textFill`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fill: Option<TextFill>,
+    /// `w14:scene3d`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scene3d: Option<TextScene3d>,
+    /// `w14:props3d`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub props3d: Option<TextProps3d>,
     /// `w14:ligatures/@w14:val` ([MS-DOCX] `ST_Ligatures`: `none`, `standard`, `contextual`,
     /// `historical`, `discretional` and their combinations such as `standardContextual`, `all`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -208,6 +280,8 @@ impl TextEffects {
             reflection: self.reflection.clone().or_else(|| base.reflection.clone()),
             outline: self.outline.clone().or_else(|| base.outline.clone()),
             fill: self.fill.clone().or_else(|| base.fill.clone()),
+            scene3d: self.scene3d.clone().or_else(|| base.scene3d.clone()),
+            props3d: self.props3d.clone().or_else(|| base.props3d.clone()),
             ligatures: self.ligatures.clone().or_else(|| base.ligatures.clone()),
             num_form: self.num_form.clone().or_else(|| base.num_form.clone()),
             num_spacing: self

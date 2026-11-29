@@ -250,9 +250,11 @@ fn decorate(
         } else {
             setup.height.to_pt() - setup.footer.to_pt() - st.h
         };
+        let shifts = placed_shifts(&st, &setup, page.number, (left, y0));
         let mut lines = Vec::new();
-        for (top, band) in &st.bands {
-            let b = band.translated(left, y0 + top);
+        for (i, (top, band)) in st.bands.iter().enumerate() {
+            let (sx, sy) = shifts.get(i).copied().unwrap_or((0.0, 0.0));
+            let b = band.translated(left + sx, y0 + top + sy);
             lines.extend(b.lines);
             page.items.extend(b.items);
         }
@@ -271,6 +273,95 @@ fn decorate(
         }
     }
     Ok((head, foot, page.items.len() - items0))
+}
+
+/// Moves of the bands of header / footer frames anchored to the page or the margins
+/// (§17.3.1.11 framePr, as the body places its frames: `w:x` / `w:y` from the page or
+/// margin edge, `w:xAlign` / `w:yAlign` within it, inside / outside by page parity; a
+/// page-anchored `w:yAlign` inside / outside 18 pt from the edge). Reference (round 10):
+/// a header frame of a style at `w:x` 7200 / `w:y` 360 from the page stands at (360, 18)
+/// while the header text after it stays at the header distance.
+fn placed_shifts(
+    st: &Stack,
+    setup: &bo_model::PageSetup,
+    number: u32,
+    (left, y0): (f32, f32),
+) -> Vec<(f32, f32)> {
+    let mut shifts = vec![(0.0, 0.0); st.bands.len()];
+    let (pw, ph) = (setup.width.to_pt(), setup.height.to_pt());
+    let (ml, mr) = (setup.margin_left.to_pt(), setup.margin_right.to_pt());
+    let (mt, mb) = (
+        setup.margin_top.to_pt().abs(),
+        setup.margin_bottom.to_pt().abs(),
+    );
+    let odd_page = !number.is_multiple_of(2);
+    for p in &st.placed {
+        let f = &p.frame;
+        // The frame's content: every band of its group (same frame and origin).
+        let group = st
+            .placed
+            .iter()
+            .filter(|q| q.frame == p.frame && q.origin == p.origin);
+        let bottom = group
+            .flat_map(|q| st.bands[q.start..q.end].iter())
+            .map(|(top, band)| top + band.h)
+            .fold(p.origin.1, f32::max);
+        let content = bottom - p.origin.1;
+        let height = f.height.filter(|h| h.0 > 0).map_or(content, |h| {
+            let specified = h.to_pt().max(0.0);
+            if f.height_rule.as_deref() == Some("exact") {
+                specified
+            } else {
+                specified.max(content)
+            }
+        });
+        let width = p.width;
+        let href = match f.h_anchor.as_deref() {
+            Some("page") => (0.0, pw),
+            Some("margin") => (ml, pw - ml - mr),
+            _ => (left, pw - ml - mr),
+        };
+        let x = match f.x_align.as_deref() {
+            Some("center") => href.0 + (href.1 - width) / 2.0,
+            Some("right") => href.0 + href.1 - width,
+            Some("outside") if odd_page => href.0 + href.1 - width,
+            Some("inside") if !odd_page => href.0 + href.1 - width,
+            Some("left" | "inside" | "outside") => href.0,
+            _ => href.0 + f.x.map_or(0.0, Twips::to_pt),
+        };
+        let y = match f.v_anchor.as_deref() {
+            Some(anchor @ ("page" | "margin")) => {
+                let vref = if anchor == "page" {
+                    (0.0, ph)
+                } else {
+                    (mt, ph - mt - mb)
+                };
+                let inset = if anchor == "page" { 18.0 } else { 0.0 };
+                match f.y_align.as_deref() {
+                    Some("center") => vref.0 + (vref.1 - height) / 2.0,
+                    Some("bottom") => vref.0 + vref.1 - height,
+                    Some("outside") if odd_page => vref.0 + vref.1 - height - inset,
+                    Some("inside") if !odd_page => vref.0 + vref.1 - height - inset,
+                    Some("inside" | "outside") => vref.0 + inset,
+                    Some("top") => vref.0,
+                    _ => vref.0 + f.y.map_or(0.0, Twips::to_pt),
+                }
+            }
+            // Anchored to the text vertically: where the story put it.
+            _ => y0 + p.origin.1,
+        };
+        // A horizontally text-anchored frame keeps the story's x.
+        let x = if matches!(f.h_anchor.as_deref(), None | Some("text")) {
+            left + p.origin.0
+        } else {
+            x
+        };
+        let shift = (x - left - p.origin.0, y - y0 - p.origin.1);
+        for s in &mut shifts[p.start..p.end] {
+            *s = shift;
+        }
+    }
+    shifts
 }
 
 /// Measure a table of `doc` for the table tools (distribute rows, AutoFit to the
@@ -316,6 +407,7 @@ fn new_ctx<'a>(
         marks: opts.marks,
         note: None,
         textbox: None,
+        story_zones: None,
     }
 }
 

@@ -148,6 +148,7 @@ fn markup_filter_hides_reviewers_and_moves_deletions_to_balloons() {
 
 fn mark(id: i32, kind: MarkKind, start: (u32, u32), end: (u32, u32), text: &str) -> Mark {
     Mark {
+        color: None,
         id,
         kind,
         start,

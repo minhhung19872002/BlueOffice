@@ -114,6 +114,9 @@ pub struct Mark {
     pub done: bool,
     /// The mark gets a balloon (else only a change bar).
     pub balloon: bool,
+    /// Colour of its balloon and connecting line instead of the author's (table cell
+    /// changes are coloured by kind).
+    pub color: Option<Color>,
 }
 
 /// How the markup of a page is drawn.
@@ -421,7 +424,9 @@ pub fn page_markup(
                 date: m.date.clone(),
                 text: m.text.clone(),
                 done: m.done,
-                color: hex(crate::style::author_color(&m.author)),
+                color: hex(m
+                    .color
+                    .unwrap_or_else(|| crate::style::author_color(&m.author))),
                 x,
                 y: 0.0,
                 w,

@@ -3497,6 +3497,118 @@ fn width_xml(tag: &str, w: TableWidth) -> String {
     }
 }
 
+/// Attributes of `framePr` the model holds (ECMA-376 Part 1, §17.3.1.11).
+const FRAME_ATTRS: &[&str] = &[
+    "w", "h", "hRule", "x", "y", "xAlign", "yAlign", "hAnchor", "vAnchor", "hSpace", "vSpace",
+    "wrap",
+];
+
+/// The attributes of an element start tag as (qualified name, raw value) pairs, the
+/// values as written (still escaped).
+fn raw_attributes(xml: &str) -> Vec<(&str, &str)> {
+    let mut out = Vec::new();
+    let t = xml.trim_start().strip_prefix('<').unwrap_or(xml);
+    let Some(name_end) = t.find(|c: char| c.is_whitespace() || c == '>' || c == '/') else {
+        return out;
+    };
+    let mut rest = &t[name_end..];
+    loop {
+        rest = rest.trim_start();
+        let Some(eq) = rest.find('=') else { break };
+        let key = rest[..eq].trim();
+        if key.is_empty() || key.contains(['>', '/', '<']) {
+            break;
+        }
+        let after = rest[eq + 1..].trim_start();
+        let Some(quote) = after.chars().next().filter(|c| *c == '"' || *c == '\'') else {
+            break;
+        };
+        let Some(close) = after[1..].find(quote) else {
+            break;
+        };
+        out.push((key, &after[1..=close]));
+        rest = &after[close + 2..];
+    }
+    out
+}
+
+/// The model's view of a source `framePr` element (as the reader builds it).
+fn frame_from_raw(xml: &str) -> bo_model::FloatingFrame {
+    let attrs = raw_attributes(xml);
+    let get = |n: &str| {
+        attrs
+            .iter()
+            .find(|(k, _)| k.rsplit(':').next() == Some(n))
+            .map(|(_, v)| (*v).to_owned())
+    };
+    let tw = |n: &str| {
+        get(n)
+            .and_then(|v| v.parse::<f64>().ok())
+            .map(|v| bo_model::Twips(v as i32))
+    };
+    bo_model::FloatingFrame {
+        width: tw("w"),
+        height: tw("h"),
+        height_rule: get("hRule"),
+        x: tw("x"),
+        y: tw("y"),
+        x_align: get("xAlign"),
+        y_align: get("yAlign"),
+        h_anchor: get("hAnchor"),
+        v_anchor: get("vAnchor"),
+        h_space: tw("hSpace"),
+        v_space: tw("vSpace"),
+        wrap: get("wrap"),
+    }
+}
+
+/// §17.3.1.11 framePr of a floating frame: the source element verbatim while the
+/// modelled attributes still match it, otherwise the modelled attributes (size
+/// `w:w` / `w:h` / `w:hRule` §17.18.37, offsets `w:x` / `w:y`, alignments `w:xAlign` /
+/// `w:yAlign` §17.18.106 / §17.18.109, anchors `w:hAnchor` / `w:vAnchor` §17.18.35,
+/// distances `w:hSpace` / `w:vSpace`, `w:wrap` §17.18.104) followed by the source's
+/// other attributes (`w:anchorLock`, `w:dropCap="none"`, `w:lines`, …).
+fn floating_frame_xml(f: &bo_model::FloatingFrame, raw: Option<&str>) -> String {
+    if let Some(raw) = raw.filter(|r| frame_from_raw(r) == *f) {
+        return raw.to_owned();
+    }
+    let mut s = String::from("<w:framePr");
+    let twips = [
+        ("w", f.width),
+        ("h", f.height),
+        ("x", f.x),
+        ("y", f.y),
+        ("hSpace", f.h_space),
+        ("vSpace", f.v_space),
+    ];
+    let strings = [
+        ("hRule", &f.height_rule),
+        ("xAlign", &f.x_align),
+        ("yAlign", &f.y_align),
+        ("hAnchor", &f.h_anchor),
+        ("vAnchor", &f.v_anchor),
+        ("wrap", &f.wrap),
+    ];
+    for name in FRAME_ATTRS {
+        if let Some((_, Some(v))) = twips.iter().find(|(n, _)| n == name) {
+            let _ = write!(s, " w:{name}=\"{}\"", v.0);
+        } else if let Some((_, Some(v))) = strings.iter().find(|(n, _)| n == name) {
+            let _ = write!(s, " w:{name}=\"{}\"", escape(v));
+        }
+    }
+    if let Some(raw) = raw {
+        for (key, value) in raw_attributes(raw) {
+            let local = key.rsplit(':').next().unwrap_or(key);
+            if key.starts_with("xmlns") || FRAME_ATTRS.contains(&local) {
+                continue;
+            }
+            let _ = write!(s, " w:{local}=\"{value}\"");
+        }
+    }
+    s.push_str("/>");
+    s
+}
+
 fn ppr_children(p: &ParaProps) -> Vec<(String, String)> {
     let mut v: Vec<(String, String)> = Vec::new();
     if let Some(s) = &p.style {
@@ -3529,6 +3641,16 @@ fn ppr_children(p: &ParaProps) -> Vec<(String, String)> {
                 }
             ),
         ));
+    }
+    // §17.3.1.11 framePr of a floating text frame, from the model; the source element
+    // (kept in `unknown`) supplies the attributes the model does not hold.
+    if let (None, Some(f)) = (&p.frame, &p.floating_frame) {
+        let raw = p
+            .unknown
+            .iter()
+            .find(|r| raw_local_name(&r.xml) == "framePr")
+            .map(|r| r.xml.as_ref());
+        v.push(("framePr".into(), floating_frame_xml(f, raw)));
     }
     v.extend(flag("widowControl", p.widow_control));
     // §17.3.1.35 suppressLineNumbers / §17.3.1.34 suppressAutoHyphens
@@ -3647,6 +3769,10 @@ fn ppr_children(p: &ParaProps) -> Vec<(String, String)> {
     }
     let mut has_rpr = false;
     for (name, xml) in raw_items(&p.unknown) {
+        if name == "framePr" && p.frame.is_none() && p.floating_frame.is_some() {
+            // Written from the model above (§17.3.1.11).
+            continue;
+        }
         if name == "rPr" && (!marks.is_empty() || !extra.is_empty()) {
             // CT_ParaRPr: ins/del/moveFrom/moveTo come first (§17.3.1.29).
             has_rpr = true;

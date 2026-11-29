@@ -4,6 +4,7 @@
 //! insets (§21.1.2.1.1 bodyPr lIns/tIns/rIns/bIns, anchor).
 
 use crate::blocks::{stack_blocks, Ctx};
+use crate::paragraph::WrapZone;
 use crate::types::{Layer, Line, LineRotation, LineSource, Page, PageItem, PathCmd, ShapePath};
 use crate::LayoutError;
 use bo_drawingml::geom::{eval_preset, rect_geometry, FillMode, Seg};
@@ -12,14 +13,11 @@ use bo_model::{Image, Shape, ShapeArt, TextAnchor, TextPath};
 use bo_text::PathCmd as OutlineCmd;
 use std::sync::Arc;
 
-/// Inner text rectangle of an unrotated text box, relative to its outer drawing frame,
-/// and its text direction in degrees (0, 90 for `vert`, -90 for `vert270`; §21.1.2.1.1
-/// bodyPr vert). Linked text-box stories use this to continue a line in the next frame.
-/// A rotated shape is left to its normal single-box layout.
-fn linked_text_box(img: &Image, shape: &Shape) -> Option<([f32; 4], i32)> {
-    if img.rotation != 0 {
-        return None;
-    }
+/// Inner text rectangle of a text box before its rotation, relative to its outer
+/// drawing frame, and its text direction in degrees (0, 90 for `vert`, -90 for
+/// `vert270`; §21.1.2.1.1 bodyPr vert). Linked text-box stories use this to continue a
+/// line in the next frame.
+fn linked_text_box(img: &Image, shape: &Shape) -> ([f32; 4], i32) {
     let turn = match shape.style.as_deref().and_then(|s| s.vert.as_deref()) {
         Some("vert") => 90,
         Some("vert270") => -90,
@@ -44,7 +42,7 @@ fn linked_text_box(img: &Image, shape: &Shape) -> Option<([f32; 4], i32)> {
     let [il, it, ir, ib] = text_insets(shape);
     let inner_w = ((r - l).abs() - il - ir).max(1.0);
     let inner_h = ((b - t).abs() - it - ib).max(0.0);
-    Some(([l.min(r) + il, t.min(b) + it, inner_w, inner_h], turn))
+    ([l.min(r) + il, t.min(b) + it, inner_w, inner_h], turn)
 }
 
 /// Body insets of a shape's text (§21.1.2.1.1 bodyPr lIns/tIns/rIns/bIns), counted from
@@ -68,6 +66,155 @@ struct LinkedFrame {
     y: f32,
     inner: [f32; 4],
     turn: i32,
+    /// Outer size of the box (points).
+    size: (f32, f32),
+    /// Turn of horizontal text with the shape (rotation, a vertical flip), degrees.
+    spin: f32,
+}
+
+/// Turn of a shape's horizontal text (black-box: the lines turn with the shape about the
+/// box centre, a vertical flip turns them upside down).
+fn text_spin(img: &Image, shape: &Shape) -> f32 {
+    crate::blocks::rotation_of(img) + if shape.flip_v { 180.0 } else { 0.0 }
+}
+
+/// Frames of the linked text-box story that `shape` heads (`wps:txbx` with an id that
+/// later `wps:linkedTxbx` boxes continue), in sequence order: (line length, room across
+/// the lines, text direction) of each frame's text rectangle. `None` unless the frames
+/// share one direction and their line lengths differ (equal lengths keep the line breaks
+/// of the first box).
+pub(crate) fn chain_frames(
+    doc: &bo_model::Document,
+    shape: &Shape,
+) -> Option<Vec<(f32, f32, f32)>> {
+    let link = shape.text_link.as_deref().filter(|l| l.seq == 0)?;
+    shape.text.as_ref()?;
+    let chain = bo_model::index::linked_text_box_chain(doc, link.id)?;
+    if chain.len() < 2 {
+        return None;
+    }
+    let mut frames = Vec::with_capacity(chain.len());
+    let mut first_turn = None;
+    for &(para, at, _) in &chain {
+        let image = bo_model::index::body_drawing_at(doc, para, at)?;
+        let (inner, turn) = linked_text_box(image, image.shape.as_deref()?);
+        if *first_turn.get_or_insert(turn) != turn {
+            return None;
+        }
+        frames.push(if turn == 0 {
+            (inner[2], inner[3], turn as f32)
+        } else {
+            (inner[3], inner[2], turn as f32)
+        });
+    }
+    if frames.iter().all(|f| (f.0 - frames[0].0).abs() < 0.01) {
+        return None;
+    }
+    Some(frames)
+}
+
+/// The frame each line of a linked story goes to, as [`flow_linked_text_boxes`] pours
+/// them: `lines` are (top, height) across the story in its stack, `rooms` the room of
+/// each frame across its lines, `used` what the first frame has used before the first
+/// line. A line goes on to the next frame when it does not fit in the room left.
+fn pour_plan(lines: &[(f32, f32)], rooms: &[f32], mut used: f32) -> Vec<usize> {
+    let mut frame = 0usize;
+    let mut previous_bottom: Option<f32> = None;
+    let mut plan = Vec::with_capacity(lines.len());
+    for &(top, height) in lines {
+        let mut gap = previous_bottom.map_or(0.0, |bottom| (top - bottom).max(0.0));
+        while used + gap + height > rooms[frame] + 0.01 && frame + 1 < rooms.len() {
+            frame += 1;
+            used = 0.0;
+            gap = 0.0;
+        }
+        plan.push(frame);
+        used += gap + height;
+        previous_bottom = Some(top + height);
+    }
+    plan
+}
+
+/// Stack a linked story whose frames have different line lengths (black-box: the
+/// reference breaks the lines of a chain of 100, 300 and 180 pt boxes at each box's
+/// width, a paragraph continuing in the next box with that box's width). The story is
+/// laid out at the longest line length with zones narrowing each run of lines to the
+/// frame it is poured into; where the frames start in the stack is found again until it
+/// settles (a line that does not fit at the bottom of a frame opens the next one).
+fn stack_linked_story(
+    ctx: &mut Ctx<'_>,
+    blocks: &[bo_model::Block],
+    frames: &[(f32, f32, f32)],
+) -> Result<(crate::blocks::Stack, f32), LayoutError> {
+    let widest = frames.iter().map(|f| f.0).fold(1.0f32, f32::max);
+    let vertical = frames[0].2 != 0.0;
+    // Columns of vertical text stand further apart once laid (spread_vertical).
+    let k = if vertical { VERTICAL_LINE_SCALE } else { 1.0 };
+    let rooms: Vec<f32> = frames.iter().map(|f| f.1).collect();
+    let mut starts: Vec<f32> = frames
+        .iter()
+        .scan(0.0f32, |at, f| {
+            let s = *at;
+            *at += f.1 / k;
+            Some(s)
+        })
+        .collect();
+    let mut st = None;
+    for _ in 0..6 {
+        let zones: Vec<WrapZone> = frames
+            .iter()
+            .enumerate()
+            .filter(|(_, f)| f.0 < widest - 0.01)
+            .map(|(i, f)| WrapZone {
+                top: starts[i],
+                bottom: starts.get(i + 1).copied().unwrap_or(f32::MAX / 4.0),
+                left: f.0,
+                right: widest + 10_000.0,
+                side: bo_model::WrapText::Left,
+                outline: None,
+            })
+            .collect();
+        ctx.story_zones = Some(zones);
+        let stack = stack_blocks(ctx, blocks, widest, false, None);
+        ctx.story_zones = None;
+        let stack = stack?;
+        let lines: Vec<(f32, f32)> = stack
+            .bands
+            .iter()
+            .flat_map(|(top, band)| band.lines.iter().map(move |l| (top + l.top, l.height)))
+            .collect();
+        let scaled: Vec<(f32, f32)> = lines.iter().map(|&(t, h)| (t * k, h * k)).collect();
+        let used = if vertical {
+            0.0
+        } else {
+            scaled.first().map_or(0.0, |l| l.0.max(0.0))
+        };
+        let plan = pour_plan(&scaled, &rooms, used);
+        let mut next = starts.clone();
+        for (i, slot) in next.iter_mut().enumerate().skip(1) {
+            if let Some(j) = plan.iter().position(|&f| f >= i) {
+                if plan[j] == i {
+                    *slot = lines[j].0;
+                }
+            }
+        }
+        // Frames that get no line follow the previous one.
+        for i in 1..next.len() {
+            if next[i] < next[i - 1] {
+                next[i] = next[i - 1] + rooms[i - 1] / k;
+            }
+        }
+        let settled = next.iter().zip(&starts).all(|(a, b)| (a - b).abs() < 0.01);
+        st = Some(stack);
+        if settled {
+            break;
+        }
+        starts = next;
+    }
+    match st {
+        Some(stack) => Ok((stack, widest)),
+        None => Err(LayoutError::NoFonts),
+    }
 }
 
 impl LinkedFrame {
@@ -316,9 +463,7 @@ pub(crate) fn flow_linked_text_boxes(doc: &bo_model::Document, pages: &mut [Page
             let Some(shape) = image.shape.as_deref() else {
                 break;
             };
-            let Some((inner, turn)) = linked_text_box(image, shape) else {
-                break;
-            };
+            let (inner, turn) = linked_text_box(image, shape);
             let Some((page, x, y)) = linked_frame(pages, image, para as u32, at as u32) else {
                 break;
             };
@@ -330,11 +475,16 @@ pub(crate) fn flow_linked_text_boxes(doc: &bo_model::Document, pages: &mut [Page
                 y,
                 inner,
                 turn,
+                size: (image.width.to_pt(), image.height.to_pt()),
+                spin: text_spin(image, shape),
             });
         }
         // Every frame of a chain takes the direction of the story (mixed directions are
-        // left in their single boxes).
-        if frames.len() != chain.len() || frames.iter().any(|f| f.turn != frames[0].turn) {
+        // left in their single boxes); vertical chains are not turned with their shapes.
+        if frames.len() != chain.len()
+            || frames.iter().any(|f| f.turn != frames[0].turn)
+            || (frames[0].turn != 0 && frames.iter().any(|f| f.spin != 0.0))
+        {
             continue;
         }
         let root = frames[0];
@@ -364,10 +514,14 @@ pub(crate) fn flow_linked_text_boxes(doc: &bo_model::Document, pages: &mut [Page
         }
         let source_x = root.x + root.inner[0];
         let source_y = root.y + root.inner[1];
+        // Text effects drawn as page items (highlight, underline, shading) of the story's
+        // lines go with their lines (black-box: a highlighted, underlined run continues so
+        // in the next box).
+        let mut effects = story_items(&mut pages[root.page], &root, &lines);
         let mut frame = 0usize;
         let mut used = (lines[0].top - source_y).max(0.0);
         let mut previous_bottom = None;
-        for mut line in lines {
+        for (li, mut line) in lines.into_iter().enumerate() {
             let mut gap = previous_bottom.map_or(0.0, |bottom: f32| (line.top - bottom).max(0.0));
             loop {
                 let room = frames[frame].inner[3];
@@ -389,6 +543,21 @@ pub(crate) fn flow_linked_text_boxes(doc: &bo_model::Document, pages: &mut [Page
             let dy = target.y + target.inner[1] + used + gap - line.top;
             line.translate(dx, dy);
             line.clip = Some(target.clip());
+            // Lines turn with the shape of the frame they stand in, about its centre.
+            line.rotation = (target.spin != 0.0).then(|| LineRotation {
+                degrees: target.spin,
+                cx: target.x + target.size.0 / 2.0,
+                cy: target.y + target.size.1 / 2.0,
+            });
+            for item in effects.iter_mut().filter(|(l, _)| *l == li) {
+                item.1.translate(dx, dy);
+            }
+            let moved: Vec<PageItem> = effects
+                .iter()
+                .filter(|(l, _)| *l == li)
+                .map(|(_, i)| i.clone())
+                .collect();
+            pages[target.page].items.extend(moved);
             if let LineSource::TextBox { para, at, .. } = &mut line.source {
                 *para = target.para;
                 *at = target.at;
@@ -398,6 +567,54 @@ pub(crate) fn flow_linked_text_boxes(doc: &bo_model::Document, pages: &mut [Page
             previous_bottom = Some(line.top + line.height - dy);
         }
     }
+}
+
+/// Take the page items of the first box's story lines (highlight and shading rectangles,
+/// underline and strike rules) off `page`, each with the index of the line it belongs
+/// to: items after the first box's frame item, within the story's left edge and the
+/// widest line, and inside a line's band.
+fn story_items(page: &mut Page, root: &LinkedFrame, lines: &[Line]) -> Vec<(usize, PageItem)> {
+    let Some(start) = page.items.iter().position(|item| {
+        matches!(item, PageItem::Shape { source: LineSource::TextBox { para, at, .. }, .. }
+            if *para == root.para && *at == root.at)
+    }) else {
+        return Vec::new();
+    };
+    let left = root.x + root.inner[0] - 1.0;
+    let right = lines
+        .iter()
+        .flat_map(|l| l.fragments.iter().map(|f| f.x + f.width))
+        .fold(left + root.inner[2], f32::max)
+        + 1.0;
+    let line_of = |item: &PageItem| -> Option<usize> {
+        let (x0, x1, y0, y1) = match item {
+            PageItem::Rect { x, y, w, h, .. } => (*x, x + w, *y, y + h),
+            PageItem::Rule { x1, y1, x2, y2, .. } => {
+                (x1.min(*x2), x1.max(*x2), y1.min(*y2), y1.max(*y2))
+            }
+            _ => return None,
+        };
+        if x0 < left || x1 > right {
+            return None;
+        }
+        let mid = f32::midpoint(y0, y1);
+        lines.iter().position(|l| {
+            y0 >= l.top - 0.5
+                && y1 <= l.top + l.height + 0.5
+                && mid >= l.top
+                && mid <= l.top + l.height
+        })
+    };
+    let mut taken = Vec::new();
+    let mut kept = Vec::with_capacity(page.items.len());
+    for (i, item) in std::mem::take(&mut page.items).into_iter().enumerate() {
+        match (i > start).then(|| line_of(&item)).flatten() {
+            Some(l) => taken.push((l, item)),
+            None => kept.push(item),
+        }
+    }
+    page.items = kept;
+    taken
 }
 
 /// What a shape draws, relative to the top-left corner of its box.
@@ -624,7 +841,17 @@ pub(crate) fn shape_drawing(
         line_len
     };
     let saved = (ctx.textbox.replace((at, 0)), ctx.other_lists.clone());
-    let st = stack_blocks(ctx, blocks, wrap_w, false, None);
+    // The first box of a linked story with frames of other widths (§17.17.1, [MS-ODRAWXML]
+    // linkedTxbx): its lines break at the width of the frame each goes to.
+    let chain = if no_wrap {
+        None
+    } else {
+        chain_frames(ctx.doc, shape)
+    };
+    let st = match &chain {
+        Some(frames) => stack_linked_story(ctx, blocks, frames).map(|(st, _)| st),
+        None => stack_blocks(ctx, blocks, wrap_w, false, None),
+    };
     ctx.textbox = saved.0;
     ctx.other_lists = saved.1;
     let st = st?;
@@ -654,6 +881,15 @@ pub(crate) fn shape_drawing(
             let band = band.translated(x0, y0 + dy + top);
             out.lines.extend(band.lines);
             out.items.extend(band.items);
+        }
+    }
+    // Highlight and shading of the box's text are painted with the box, over its fill
+    // (black-box: a highlighted run in a white-filled text box shows its highlight; on
+    // the page's back layer the fill covered it).
+    let own_layer = layer_of(img);
+    for item in out.items.iter_mut().skip(1) {
+        if let PageItem::Rect { layer, .. } = item {
+            *layer = own_layer;
         }
     }
     // Resize shape to fit text: the outline grows down to hold the text.

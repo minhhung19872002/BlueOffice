@@ -61,6 +61,28 @@ pub enum RevKind {
     Equation,
 }
 
+/// Revision ids of tracked cell merges that split a cell (§17.13.5.6 cellMerge with
+/// `w:vMergeOrig` only), in every table of the main text.
+fn split_merge_ids(doc: &bo_model::Document) -> Vec<i32> {
+    fn walk(blocks: &[Block], out: &mut Vec<i32>) {
+        for b in blocks {
+            if let Block::Table(t) = b {
+                for c in t.rows.iter().flat_map(|r| &r.cells) {
+                    if let Some(m) = c.props.merge.as_deref().filter(|m| m.v_merge.is_none()) {
+                        out.push(m.info.id);
+                    }
+                    walk(&c.blocks, out);
+                }
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for s in &doc.sections {
+        walk(&s.blocks, &mut out);
+    }
+    out
+}
+
 /// Where a revision outside the main text lives: a header or footer of a section
 /// (§17.10) or a footnote / endnote (§17.11).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
@@ -334,8 +356,15 @@ fn list_main(doc: &Document) -> Vec<RevisionItem> {
         RevKind::TableGrid => !any_ids.contains(&s.1.id),
         _ => true,
     });
+    let splits = split_merge_ids(doc);
     for (k, info, s, e) in structural {
-        add(k, &info, s, e, "", &[]);
+        // §17.13.5.6 cellMerge without a revised vMerge: the cell was split.
+        let detail: &[&'static str] = if k == RevKind::CellMerge && splits.contains(&info.id) {
+            &["split"]
+        } else {
+            &[]
+        };
+        add(k, &info, s, e, "", detail);
     }
     merge_move_halves(doc, &mut out);
     merge_equation_halves(doc, &mut out);

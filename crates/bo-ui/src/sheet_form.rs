@@ -769,6 +769,10 @@ impl Form {
         for c in &self.ctls {
             match &c.kind {
                 Kind::Button { label, .. } | Kind::Group(label) => strings.push(label.clone()),
+                // A box's text shown selected whole is filled to its measured width.
+                Kind::Edit { value, .. } if self.all.is_some() => {
+                    strings.push(value.iter().collect());
+                }
                 _ => {}
             }
         }

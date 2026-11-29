@@ -4215,7 +4215,10 @@ impl DocWindow {
                 None,
             );
         }
-        Self::layered(p, 1, [0.0, y, w, sh], &mut |p| self.paint_status(p));
+        // Round 26: no status bar while the ribbon auto-hides (a 0 px layer is invalid).
+        if sh > 0.0 {
+            Self::layered(p, 1, [0.0, y, w, sh], &mut |p| self.paint_status(p));
+        }
         if let Some(grid) = &self.symbol_grid {
             grid.paint(p, &self.theme);
         }

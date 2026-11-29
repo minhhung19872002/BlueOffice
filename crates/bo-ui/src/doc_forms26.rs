@@ -206,13 +206,15 @@ pub(super) fn open(kind: DocFormKind, s: &Strings, c: &FormContext) -> DocForm {
                 (432.0, 205.0),
                 vec![],
             );
-            f.label(
+            // Wrapped over two lines as the reference's text.
+            f.form.add(
                 "hint",
+                None,
                 [18.0, 46.0, 396.0, 44.0],
-                &tr(
+                super::form::Kind::Note(tr(
                     "doc26.placeholderHint",
                     "Type the tag name of the source. You can add more information to this source later by clicking Edit in the Source Manager.",
-                ),
+                )),
             );
             let next = c.extra["r26"]["placeholder"]
                 .as_str()

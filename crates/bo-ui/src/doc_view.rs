@@ -192,7 +192,9 @@ impl DocView {
             spell_pages: Vec::new(),
             sweep: Sweep::default(),
             columns: 1,
-            hide_spelling: false,
+            // Comparison captures (layout round 11): BLUEOFFICE_HIDE_SPELLING hides proofing
+            // marks, as a reference capture with spelling off.
+            hide_spelling: std::env::var_os("BLUEOFFICE_HIDE_SPELLING").is_some(),
             plain: false,
             thumbs: (Vec::new(), 0.0),
             thumbs_shown: std::collections::HashMap::new(),
@@ -1040,7 +1042,7 @@ impl DocView {
 
     /// Hide or show the wavy proofing marks (and drop the ones laid out before).
     pub fn set_hide_spelling(&mut self, hide: bool) {
-        self.hide_spelling = hide;
+        self.hide_spelling = hide || std::env::var_os("BLUEOFFICE_HIDE_SPELLING").is_some();
         if hide {
             self.spell.clear();
             self.spell_pages.clear();

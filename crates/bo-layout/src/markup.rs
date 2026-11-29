@@ -117,6 +117,10 @@ pub struct Mark {
     /// Colour of its balloon and connecting line instead of the author's (table cell
     /// changes are coloured by kind).
     pub color: Option<Color>,
+    /// A table cell change (§17.13.5.3 cellDel, §17.13.5.4 cellIns, §17.13.5.6
+    /// cellMerge): its connector starts at the right edge of the cell's row, as the
+    /// reference draws it (layout round 11), not at the cell's text.
+    pub cell: bool,
 }
 
 /// How the markup of a page is drawn.
@@ -179,6 +183,11 @@ pub struct Balloon {
     pub anchor_y: f32,
     /// Collapsed into an icon (simple markup).
     pub icon: bool,
+    /// How far above its anchor the balloon starts when nothing pushes it (points): 8 for
+    /// text, 21.6 for a table cell change, whose anchor is its row's top (measured on the
+    /// reference, layout round 11).
+    #[serde(default)]
+    pub rise: f32,
 }
 
 /// Markup of one page.
@@ -278,6 +287,17 @@ fn caret_x(l: &Line, o: u32) -> f32 {
         .map_or_else(|| l.fragments.first().map_or(0.0, |f| f.x), |c| c.1)
 }
 
+/// Right edge and top of the table row holding `l`: the caret stop and top of the
+/// end-of-row line of the last row starting above its baseline.
+fn row_right(page: &Page, l: &Line) -> Option<(f32, f32)> {
+    let y = l.baseline;
+    page.lines
+        .iter()
+        .filter(|r| r.source == LineSource::RowEnd && r.top <= y + 0.01)
+        .max_by(|a, b| a.top.total_cmp(&b.top))
+        .and_then(|r| r.carets.first().map(|c| (c.1, r.top)))
+}
+
 /// Body lines of the paragraphs in `paras`, in document order: paragraph → (page, line).
 fn line_index<'a>(
     layout: &'a LayoutDocument,
@@ -325,18 +345,82 @@ fn text_right(page: &Page) -> f32 {
         .unwrap_or(page.width - 72.0)
 }
 
-/// Change bars of a page: one per run of consecutive marked lines.
-fn bars(page: &Page, ranges: &Ranges, color: Color, right: bool) -> Vec<ChangeBar> {
-    let x = if right {
-        (text_right(page) + 12.0).min(page.width - 4.0)
+/// Width of a change bar as the reference draws it at 125 % DPI (2 device pixels).
+const BAR_W: f32 = 1.2;
+
+/// Left edge of the change bar of a page whose text runs from `left` to `right`
+/// (points from the page's left edge). The reference word processor puts the bar in the
+/// margin, `min(margin / 2, 36 pt)` from the text edge, the bar ending there on the left
+/// and starting 1.2 pt before it on the right; paragraph indents, table cells and
+/// zoom do not move it (measured black-box, docs/ui/REPORT.md "Dàn trang vòng 11":
+/// left margins 36…144 pt → bar at 16.8 / 22.8 / … / 34.8 / 52.8 / 70.8 / 106.8 pt;
+/// right margins 108 / 36 pt → 538.8 / 592.8 pt on a 612 pt page).
+pub fn change_bar_x(page_width: f32, left: f32, right: f32, right_border: bool) -> f32 {
+    if right_border {
+        let m = (page_width - right).max(0.0);
+        right + (m / 2.0).min(36.0) - BAR_W
     } else {
-        (text_left(page) - 12.0).max(4.0)
-    };
+        let m = left.max(0.0);
+        m - (m / 2.0).min(36.0) - BAR_W
+    }
+    .clamp(0.0, (page_width - BAR_W).max(0.0))
+}
+
+/// Left and right edges of the body text of each page of `layout` laid out from `doc`
+/// (section margins with the gutter, even pages of mirrored margins shifted as the
+/// flow shifts them): where change bars are measured from.
+pub fn text_edges(doc: &bo_model::Document, layout: &LayoutDocument) -> Vec<(f32, f32)> {
+    layout
+        .pages
+        .iter()
+        .map(|p| {
+            doc.sections.get(p.section).map_or_else(
+                || (text_left(p), text_right(p)),
+                |sec| {
+                    let (s, dx) = crate::page::page_frame(doc, sec);
+                    let dx = if p.number.is_multiple_of(2) { dx } else { 0.0 };
+                    (
+                        s.margin_left.to_pt() + dx,
+                        p.width - s.margin_right.to_pt() + dx,
+                    )
+                },
+            )
+        })
+        .collect()
+}
+
+/// Room between line `l` and the next body line below it in the same column band (the
+/// paragraph's spacing): the reference's change bar runs down to the next line's top
+/// (layout round 11: 25.2 pt for a 15 pt line with 10 pt spacing after, a table row's
+/// bar only its height). Lines of other columns / cells beside it are not counted.
+fn gap_below(page: &Page, l: &Line) -> f32 {
+    let bottom = l.top + l.height;
+    let x = l.carets.first().map_or(0.0, |c| c.1);
+    page.lines
+        .iter()
+        .filter(|o| body(o).is_some() && o.top >= bottom - 0.01)
+        .filter(|o| o.carets.first().is_some_and(|c| (c.1 - x).abs() < 200.0))
+        .map(|o| o.top - bottom)
+        .reduce(f32::min)
+        .filter(|g| *g <= l.height * 1.5)
+        .unwrap_or(0.0)
+}
+
+/// Change bars of a page: one per run of consecutive marked lines.
+fn bars(
+    page: &Page,
+    ranges: &Ranges,
+    color: Color,
+    right: bool,
+    edges: Option<(f32, f32)>,
+) -> Vec<ChangeBar> {
+    let (l, r) = edges.unwrap_or_else(|| (text_left(page), text_right(page)));
+    let x = change_bar_x(page.width, l, r, right);
     let mut spans: Vec<(f32, f32)> = page
         .lines
         .iter()
         .filter(|l| body(l).is_some_and(|p| ranges.meets((p, l.start), (p, l.end))))
-        .map(|l| (l.top, l.top + l.height))
+        .map(|l| (l.top, l.top + l.height + gap_below(page, l)))
         .collect();
     spans.sort_by(|a, b| a.0.total_cmp(&b.0));
     let mut merged: Vec<(f32, f32)> = Vec::new();
@@ -363,7 +447,7 @@ fn bars(page: &Page, ranges: &Ranges, color: Color, right: bool) -> Vec<ChangeBa
 pub fn stack_balloons(balloons: &mut [Balloon], page_height: f32) {
     let mut bottom = f32::NEG_INFINITY;
     for b in balloons.iter_mut() {
-        b.y = (b.anchor_y - 8.0).max(bottom + BALLOON_GAP).max(0.0);
+        b.y = (b.anchor_y - b.rise).max(bottom + BALLOON_GAP).max(0.0);
         bottom = b.y + b.h;
     }
     let mut limit = page_height - BALLOON_GAP;
@@ -380,21 +464,34 @@ pub fn stack_balloons(balloons: &mut [Balloon], page_height: f32) {
     }
 }
 
-/// Markup of every page of `layout` for `marks` (main-text positions).
+/// Markup of every page of `layout` for `marks` (main-text positions); change bars are
+/// placed from the text of each page (see [`page_markup_with`]).
 pub fn page_markup(
     layout: &LayoutDocument,
     marks: &[Mark],
     style: &MarkupStyle,
 ) -> Vec<PageMarkup> {
+    page_markup_with(layout, marks, style, &[])
+}
+
+/// Markup of every page of `layout` for `marks`, change bars placed from the text
+/// edges of each page ([`text_edges`]; pages past `edges` use their lines' extent).
+pub fn page_markup_with(
+    layout: &LayoutDocument,
+    marks: &[Mark],
+    style: &MarkupStyle,
+    edges: &[(f32, f32)],
+) -> Vec<PageMarkup> {
     let ranges = Ranges::new(marks);
     let mut out: Vec<PageMarkup> = layout
         .pages
         .iter()
-        .map(|p| PageMarkup {
+        .enumerate()
+        .map(|(i, p)| PageMarkup {
             width: style.area_width,
             bars: style
                 .bar_color
-                .map(|c| bars(p, &ranges, c, style.bars_right))
+                .map(|c| bars(p, &ranges, c, style.bars_right, edges.get(i).copied()))
                 .unwrap_or_default(),
             balloons: Vec::new(),
         })
@@ -411,6 +508,13 @@ pub fn page_markup(
                 continue;
             };
             let page_w = layout.pages[pi].width;
+            // Table cell changes: the connector leaves the row's top right corner (the
+            // reference runs it along the row's top edge out of the table).
+            let cell_anchor = if m.cell {
+                row_right(&layout.pages[pi], line)
+            } else {
+                None
+            };
             let (x, w, h) = if style.icons {
                 (page_w + 4.0, ICON, ICON)
             } else {
@@ -431,9 +535,10 @@ pub fn page_markup(
                 y: 0.0,
                 w,
                 h,
-                anchor_x: caret_x(line, m.start.1),
-                anchor_y: line.baseline + 2.0,
+                anchor_x: cell_anchor.map_or_else(|| caret_x(line, m.start.1), |a| a.0),
+                anchor_y: cell_anchor.map_or(line.baseline + 2.0, |a| a.1),
                 icon: style.icons,
+                rise: if cell_anchor.is_some() { 21.6 } else { 8.0 },
             });
         }
     }
@@ -468,6 +573,7 @@ mod tests {
             anchor_x: 0.0,
             anchor_y,
             icon: false,
+            rise: 8.0,
         }
     }
 

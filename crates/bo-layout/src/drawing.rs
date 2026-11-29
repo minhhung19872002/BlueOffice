@@ -635,7 +635,9 @@ pub(crate) fn shape_drawing(
     // Horizontal text of a rotated shape turns with it about the box centre (black-box: a
     // text box rotated 30° shows its lines at 30°; §20.1.7.6 xfrm rot). Vertical text of a
     // rotated shape keeps its own quarter turn only.
-    let spin = crate::blocks::rotation_of(img);
+    // A vertical flip turns the text upside down (black-box: flipV shows the lines rotated
+    // 180°, flipH leaves them as they are).
+    let spin = crate::blocks::rotation_of(img) + if shape.flip_v { 180.0 } else { 0.0 };
     if turn == 0 && spin != 0.0 {
         for l in &mut out.lines {
             l.rotation = Some(LineRotation {

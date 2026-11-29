@@ -278,6 +278,46 @@ fn text_box_without_wrapping_takes_the_width_of_its_text() {
 }
 
 #[test]
+fn flipped_text_box_turns_text_upside_down_only_vertically() {
+    // Measured on the reference word processor: flipV shows the text rotated 180°, flipH
+    // leaves it as it is.
+    let turn = |h: bool, v: bool| {
+        let mut fm = fonts();
+        let RunContent::Image(mut img) = text_box(
+            Some(Anchor {
+                h_relative: "page".into(),
+                v_relative: "page".into(),
+                x: Emu(1_270_000),
+                y: Emu(1_270_000),
+                wrap: Wrap::None,
+                ..Anchor::default()
+            }),
+            "rect",
+            "Flipped",
+        ) else {
+            unreachable!()
+        };
+        let shape = img.shape.as_mut().unwrap();
+        shape.flip_h = h;
+        shape.flip_v = v;
+        let d = doc(vec![para(vec![Run {
+            props: RunProps::default(),
+            content: vec![RunContent::Image(img)],
+        }])]);
+        let l = run(&d, &mut fm);
+        l.pages[0]
+            .lines
+            .iter()
+            .find(|l| matches!(l.source, LineSource::TextBox { .. }))
+            .unwrap()
+            .rotation
+            .map(|r| r.degrees)
+    };
+    assert_eq!(turn(true, false), None);
+    assert_eq!(turn(false, true), Some(180.0));
+}
+
+#[test]
 fn inline_shape_sits_on_the_baseline() {
     let mut fm = fonts();
     let d = doc(vec![para(vec![Run {

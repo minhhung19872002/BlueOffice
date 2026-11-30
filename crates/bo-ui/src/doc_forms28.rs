@@ -350,13 +350,12 @@ impl DocForm {
             "cpLeft" | "cpRight" => {
                 let narrow = (text_w - 720) * 30 / 100;
                 let wide = text_w - 720 - narrow;
-                Some(if id == "cpLeft" {
+                let v = if id == "cpLeft" {
                     vec![(narrow, 720), (wide, 0)]
                 } else {
                     vec![(wide, 720), (narrow, 0)]
-                })
-                .map(|v| (2, Some(v)))
-                .unwrap_or((2, None))
+                };
+                (2, Some(v))
             }
             _ => (1, None),
         };
@@ -364,18 +363,15 @@ impl DocForm {
         if let Some(s) = self.r28cols.get_mut(1) {
             *s = 720.0;
         }
-        match unequal {
-            Some(v) => {
-                self.set_on("equal", false);
-                self.words = v
-                    .iter()
-                    .map(|(w, s)| (w.to_string(), s.to_string()))
-                    .collect();
-            }
-            None => {
-                self.set_on("equal", true);
-                self.words.clear();
-            }
+        if let Some(v) = unequal {
+            self.set_on("equal", false);
+            self.words = v
+                .iter()
+                .map(|(w, s)| (w.to_string(), s.to_string()))
+                .collect();
+        } else {
+            self.set_on("equal", true);
+            self.words.clear();
         }
         self.r28_fill();
         true

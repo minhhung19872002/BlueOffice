@@ -25,16 +25,16 @@ pub(crate) fn copy_of(
 /// Point the `a14:imgLayer` among blip children `kids` at relationship `rid`.
 pub(crate) fn set_layer_embed(kids: &mut [XmlElement], rid: &str) {
     for list in kids.iter_mut().filter(|e| e.local() == "extLst") {
-        for ext in list.children.iter_mut() {
+        for ext in &mut list.children {
             let XmlNode::Element(ext) = ext else { continue };
             if ext.attr("uri") != Some(IMG_PROPS_EXT) {
                 continue;
             }
-            for props in ext.children.iter_mut() {
+            for props in &mut ext.children {
                 let XmlNode::Element(props) = props else {
                     continue;
                 };
-                for layer in props.children.iter_mut() {
+                for layer in &mut props.children {
                     let XmlNode::Element(layer) = layer else {
                         continue;
                     };

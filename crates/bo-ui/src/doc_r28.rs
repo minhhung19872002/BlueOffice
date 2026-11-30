@@ -14,11 +14,14 @@ use bo_model::RunContent;
 #[path = "doc_r28_tests.rs"]
 mod tests;
 
+/// A misspelt word (paragraph, byte range), the word and its corrections.
+type AutoCorrectPick = ((usize, usize, usize), String, Vec<String>);
+
 /// Round-28 state of the window.
 #[derive(Default)]
 pub(super) struct R28 {
     /// Add to AutoCorrect ▸: the misspelt word (paragraph, byte range) and its corrections.
-    autocorrect: Option<((usize, usize, usize), String, Vec<String>)>,
+    autocorrect: Option<AutoCorrectPick>,
     /// Copy Link to Location…: bookmarks made so far.
     links: u32,
 }
@@ -284,7 +287,11 @@ impl DocWindow {
         let len = s.para_text(para).map_or(0, |t| t.len());
         self.r28.links += 1;
         let name = format!("_Loc{}", self.r28.links);
-        let before = self.view.engine().session().map(|s| s.selection());
+        let before = self
+            .view
+            .engine()
+            .session()
+            .map(bo_edit::Session::selection);
         self.view.run_command(Command::SetSelection {
             selection: bo_edit::Selection {
                 anchor: bo_edit::Pos::new(para, 0),

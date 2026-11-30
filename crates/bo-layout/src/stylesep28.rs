@@ -78,7 +78,7 @@ pub(crate) fn append(
     let nb = para_block(ctx, next, props, label, source, width, None, false, &[])?;
     let mut rest = nb.lines.into_iter();
     if let (Some(last), Some(first)) = (pb.lines.pop(), rest.next()) {
-        pb.lines.push(merge(last, first));
+        pb.lines.push(merge(&last, &first));
     }
     pb.lines.extend(rest);
     pb.space_after = nb.space_after;
@@ -88,9 +88,9 @@ pub(crate) fn append(
 }
 
 /// One band holding both lines on a common baseline.
-fn merge(a: Band, b: Band) -> Band {
+fn merge(a: &Band, b: &Band) -> Band {
     let base = |x: &Band| x.lines.first().map_or(x.h, |l| l.baseline);
-    let (ba, bb) = (base(&a), base(&b));
+    let (ba, bb) = (base(a), base(b));
     let ascent = ba.max(bb);
     let descent = (a.h - ba).max(b.h - bb);
     let text_descent = (a.text_h - ba).max(b.text_h - bb);

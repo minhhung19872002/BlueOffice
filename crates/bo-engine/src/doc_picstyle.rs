@@ -851,13 +851,7 @@ mod tests {
                 _ => None,
             })
             .collect();
-        for t in [
-            "shadow=",
-            "glow=",
-            "refl=",
-            "soft=",
-            "cam=",
-        ] {
+        for t in ["shadow=", "glow=", "refl=", "soft=", "cam="] {
             assert!(ids.iter().any(|m| m.contains(t)), "{t}: {ids:?}");
         }
         // The artistic effect is already in the saved blip (the reference's rendered

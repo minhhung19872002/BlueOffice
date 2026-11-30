@@ -368,3 +368,31 @@ fn letters_missing_from_caladea_keep_cambria_advances() {
     let times = fm.resolve("Times New Roman", false, false).unwrap();
     assert!(fm.stand_in_advance(times, 'ệ').is_none());
 }
+
+/// A document asking for MS Mincho (not installed with Windows) gets an installed East
+/// Asian face instead of the Latin last resort (layout round 15, r14-12).
+#[test]
+fn missing_mincho_falls_back_to_an_installed_cjk_face() {
+    let dirs = bo_text::SystemFontIndex::default_dirs();
+    let index = bo_text::SystemFontIndex::scan(&dirs);
+    if ![
+        "ms gothic",
+        "yu gothic",
+        "microsoft yahei",
+        "ms mincho",
+        "yu mincho",
+    ]
+    .iter()
+    .any(|f| index.contains(f))
+    {
+        return;
+    }
+    let mut fm = manager();
+    fm.set_system_fonts(index);
+    let f = fm.resolve("MS Mincho", false, false).unwrap();
+    assert!(
+        fm.face(f).unwrap().glyph_index('\u{4f1a}').is_some(),
+        "{}",
+        fm.info(f).family
+    );
+}

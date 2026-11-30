@@ -61,6 +61,9 @@ pub(crate) struct Ctx<'a> {
     /// Line pitch of the section's document grid (§17.6.5 docGrid `lines` /
     /// `linesAndChars`) for the body paragraphs being built, in points.
     pub line_grid: Option<f32>,
+    /// Extra advance of every character of the body paragraphs being built in a section
+    /// with a character grid (§17.6.5 docGrid `linesAndChars`, `w:charSpace` / 4096 pt).
+    pub char_grid: f32,
 }
 
 /// Break requested after a band.
@@ -517,6 +520,11 @@ fn para_block(
     wrap: &[WrapZone],
 ) -> Result<ParaBlock, LayoutError> {
     let floating_frame = props.floating_frame.clone();
+    let char_grid = if props.snap_to_grid.unwrap_or(true) && matches!(source, LineSource::Body(_)) {
+        ctx.char_grid
+    } else {
+        0.0
+    };
     let inp = ParaInput {
         doc: ctx.doc,
         para: p,
@@ -531,6 +539,7 @@ fn para_block(
         marks: ctx.marks,
         wrap,
         background: ctx.background,
+        char_grid,
     };
     let spacing = inp.props.line_spacing.unwrap_or_default();
     let snap = inp.props.snap_to_grid.unwrap_or(true);

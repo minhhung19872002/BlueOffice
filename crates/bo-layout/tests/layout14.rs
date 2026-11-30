@@ -358,3 +358,50 @@ fn long_note_from_a_later_column_flows_under_earlier_ones() {
         .fold(0.0_f32, f32::max);
     assert!(low <= top, "{low} {top}");
 }
+
+/// §17.6.5 docGrid `linesAndChars` (layout round 15, r14-12, measured): every character
+/// advances by its width plus `w:charSpace` / 4096 pt (1157 → 0.28 pt: MS Mincho 11 pt on
+/// an 11.28 pt pitch, Times New Roman letters 0.28 pt wider); a paragraph with
+/// snapToGrid off keeps its widths.
+#[test]
+fn character_grid_widens_every_character() {
+    use bo_model::{DocGrid, DocGridType, Twips};
+    let text = "Lưới ký tự";
+    let para = |snap: Option<bool>| {
+        Block::Paragraph(Paragraph::new(
+            ParaProps {
+                snap_to_grid: snap,
+                ..Default::default()
+            },
+            vec![Run::text(text, tnr(11, false))],
+        ))
+    };
+    let width = |grid: bool, snap: Option<bool>| {
+        let mut sec = Section::new(vec![para(snap)]);
+        if grid {
+            sec.layout.doc_grid = Some(DocGrid {
+                kind: DocGridType::LinesAndChars,
+                line_pitch: Twips(387),
+                char_space: 1157,
+            });
+        }
+        let d = Document {
+            sections: vec![sec],
+            ..Default::default()
+        };
+        let l = lay(&d);
+        l.pages[0].lines[0]
+            .fragments
+            .iter()
+            .map(|f| f.width)
+            .sum::<f32>()
+    };
+    let plain = width(false, None);
+    let grid = width(true, None);
+    let n = text.chars().count() as f32;
+    assert!(
+        (grid - plain - n * 1157.0 / 4096.0).abs() < 0.05,
+        "{plain} {grid}"
+    );
+    assert!((width(true, Some(false)) - plain).abs() < 0.01);
+}

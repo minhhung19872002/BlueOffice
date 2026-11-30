@@ -271,6 +271,8 @@ pub(crate) struct ParaInput<'a> {
     pub marks: crate::MarkFilter,
     /// Shading behind the paragraph from its container (a table cell's fill).
     pub background: Option<bo_model::Color>,
+    /// Extra advance of every character (section character grid, §17.6.5), in points.
+    pub char_grid: f32,
 }
 
 /// Cache of laid-out paragraphs (see crate docs, "Incremental layout").
@@ -523,6 +525,7 @@ fn hash_inputs(inp: &ParaInput<'_>) -> u64 {
     inp.props.hash(&mut h);
     inp.label.hash(&mut h);
     inp.width.to_bits().hash(&mut h);
+    inp.char_grid.to_bits().hash(&mut h);
     inp.default_tab.to_bits().hash(&mut h);
     inp.doc.default_run.hash(&mut h);
     inp.doc.theme_fonts.hash(&mut h);
@@ -1081,6 +1084,7 @@ fn drawing_of(
         story_zones: None,
         background: None,
         line_grid: None,
+        char_grid: 0.0,
     };
     shape_drawing(&mut ctx, img, shape, at as u32, inp.width)
 }
@@ -1142,6 +1146,14 @@ fn layout_uncached(
         }
         styles.push(revision_style(st, &rp, inp.view, &inp.marks));
         run_style_idx.push(styles.len() - 1);
+    }
+    // §17.6.5 docGrid `linesAndChars`: every character advances by its width plus
+    // `w:charSpace` / 4096 pt (measured, layout round 15, r14-12: MS Mincho 11 pt on a
+    // 11.28 pt pitch, Times New Roman letters 0.28 pt wider each).
+    if inp.char_grid != 0.0 {
+        for st in &mut styles {
+            st.spacing += inp.char_grid;
+        }
     }
     // The paragraph mark (§17.3.1.29 pPr/rPr over the paragraph style), not the last run,
     // gives a line without text its extents: measured (cal-40) an empty run of 10 pt in a

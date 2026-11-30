@@ -191,6 +191,8 @@ pub(crate) struct CachedPara {
     pub width: f32,
     /// Line pitch of the document grid it was built with (§17.6.5).
     pub grid: Option<f32>,
+    /// Character grid advance it was built with (§17.6.5 `linesAndChars`).
+    pub chars: f32,
     pub block: Arc<ParaBlock>,
 }
 
@@ -3053,6 +3055,13 @@ impl Flow {
             .and_then(|s| s.layout.doc_grid)
             .filter(|g| g.kind.snaps_lines())
             .map(|g| g.line_pitch.to_pt());
+        ctx.char_grid = ctx
+            .doc
+            .sections
+            .get(si)
+            .and_then(|s| s.layout.doc_grid)
+            .filter(|g| g.kind == bo_model::DocGridType::LinesAndChars)
+            .map_or(0.0, |g| g.char_space as f32 / 4096.0);
         let built = match b {
             Block::Paragraph(p) => {
                 let cached = self
@@ -3060,7 +3069,9 @@ impl Flow {
                     .get(si)
                     .and_then(|v| v.get(k))
                     .and_then(Option::as_ref)
-                    .filter(|c| c.width == width && c.grid == ctx.line_grid)
+                    .filter(|c| {
+                        c.width == width && c.grid == ctx.line_grid && c.chars == ctx.char_grid
+                    })
                     .map(|c| c.block.clone());
                 if let Some(pb) = cached {
                     ctx.next_id += 1;
@@ -3072,6 +3083,7 @@ impl Flow {
                             *slot = Some(CachedPara {
                                 width,
                                 grid: ctx.line_grid,
+                                chars: ctx.char_grid,
                                 block: pb.clone(),
                             });
                         }

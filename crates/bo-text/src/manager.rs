@@ -183,6 +183,50 @@ const FALLBACKS: &[(&str, &[&str])] = &[
     ("georgia", &["liberation serif", "tinos"]),
     ("cambria", &["caladea"]),
     ("courier new", &["liberation mono", "cousine"]),
+    // East Asian families a document names but the system may not have (MS Mincho ships
+    // with the reference's own fonts, not with Windows): an installed CJK face, Mincho /
+    // serif designs first (layout round 15, r14-12).
+    ("ms mincho", CJK_SERIF),
+    ("ms pmincho", CJK_SERIF),
+    ("ｍｓ 明朝", CJK_SERIF),
+    ("ｍｓ ｐ明朝", CJK_SERIF),
+    ("yu mincho", CJK_SERIF),
+    ("游明朝", CJK_SERIF),
+    ("simsun", CJK_SERIF),
+    ("宋体", CJK_SERIF),
+    ("ms gothic", CJK_SANS),
+    ("ms pgothic", CJK_SANS),
+    ("ｍｓ ゴシック", CJK_SANS),
+    ("yu gothic", CJK_SANS),
+    ("游ゴシック", CJK_SANS),
+    ("游ゴシック light", CJK_SANS),
+    ("meiryo", CJK_SANS),
+    ("microsoft yahei", CJK_SANS),
+    ("微软雅黑", CJK_SANS),
+];
+
+/// Installed East Asian serif (Mincho / Song) faces, then sans ones.
+const CJK_SERIF: &[&str] = &[
+    "ms mincho",
+    "yu mincho",
+    "simsun",
+    "nsimsun",
+    "ms gothic",
+    "yu gothic",
+    "microsoft yahei",
+    "malgun gothic",
+];
+
+/// Installed East Asian sans (Gothic / Hei) faces, then serif ones.
+const CJK_SANS: &[&str] = &[
+    "ms gothic",
+    "yu gothic",
+    "meiryo",
+    "microsoft yahei",
+    "malgun gothic",
+    "ms mincho",
+    "yu mincho",
+    "simsun",
 ];
 
 /// Family used when nothing else matches.

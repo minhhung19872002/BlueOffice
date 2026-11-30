@@ -505,7 +505,7 @@ fn rewrap_story_para(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn para_block(
+pub(crate) fn para_block(
     ctx: &mut Ctx<'_>,
     p: &Paragraph,
     props: bo_model::ParaProps,

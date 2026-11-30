@@ -1257,10 +1257,16 @@ fn open_paragraph(s: &Strings, c: &FormContext) -> DocForm {
     f.form
         .enable("setDefault", c.extra["r13"]["styleMode"] != json!(true));
     // The preview repeats its words the way the reference fills its sample.
+    // Round 28: the reference previews the caret's own paragraph (sample text when it is
+    // empty) between the grey paragraphs.
+    let own = c.extra["r13"]["sample"]
+        .as_str()
+        .filter(|s| !s.trim().is_empty())
+        .map(str::to_owned);
     f.preview = vec![
         vec![tr("doc13.para_pvBefore", "Previous Paragraph"); 3].join(" "),
-        vec![tr("doc13.para_pvSample", "Sample Text"); 15].join(" "),
-        vec![tr("doc13.para_pvAfter", "Following Paragraph"); 2].join(" "),
+        own.unwrap_or_else(|| vec![tr("doc13.para_pvSample", "Sample Text"); 15].join(" ")),
+        vec![tr("doc13.para_pvAfter", "Following Paragraph"); 4].join(" "),
     ];
     let initial = f.paragraph_values();
     if let Some(r) = f.r13.as_mut() {

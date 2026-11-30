@@ -257,6 +257,9 @@ pub(super) struct Form {
     all: Option<usize>,
     pub ctls: Vec<Ctl>,
     focus: Option<usize>,
+    /// BlueDoc round 28: the keyboard is on the active tab (dotted focus rectangle), as
+    /// tabbed Windows dialogs open.
+    tab_focus: bool,
     /// Open drop-down list (control index) and its highlighted item.
     open: Option<(usize, usize)>,
     hover: Option<usize>,
@@ -357,6 +360,7 @@ impl Form {
             tab: 0,
             ctls: Vec::new(),
             focus: None,
+            tab_focus: false,
             open: None,
             hover: None,
             origin: (0.0, 0.0),
@@ -426,6 +430,34 @@ impl Form {
     pub fn set_label_left(&mut self, id: &'static str, pad: f32) {
         self.left_labels.retain(|(i, _)| *i != id);
         self.left_labels.push((id, pad));
+    }
+
+    /// BlueDoc round 28: ids and labels of the controls that can carry an access key
+    /// (buttons, check boxes, option buttons, labels) and whether one is set already.
+    #[allow(dead_code)] // used by BlueDoc's dialogs only
+    pub fn labelled(&self) -> Vec<(&'static str, String, bool)> {
+        self.ctls
+            .iter()
+            .filter_map(|c| match &c.kind {
+                Kind::Button { label, .. } | Kind::Check { label, .. } | Kind::Label(label) => {
+                    Some((
+                        c.id,
+                        label.clone(),
+                        self.access.iter().any(|(id, _)| *id == c.id),
+                    ))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// BlueDoc round 28: put the keyboard on the active tab (no control focused).
+    #[allow(dead_code)] // used by BlueDoc's dialogs only
+    pub fn focus_tab(&mut self) {
+        if !self.tabs.is_empty() {
+            self.focus = None;
+            self.tab_focus = true;
+        }
     }
 
     /// The label prefix before the access letter and the letter, of control `i`.
@@ -762,7 +794,7 @@ impl Form {
                 .push([x, self.tab_top.unwrap_or(50.0), tw, 24.0]);
             x += tw;
         }
-        if self.focus.is_none() {
+        if self.focus.is_none() && !self.tab_focus {
             self.focus = self.first_focus();
         }
         let mut strings: Vec<String> = self.tabs.clone();
@@ -915,6 +947,7 @@ impl Form {
 
     /// A click (`count` 2 = double click) at device point (x, y).
     pub fn press(&mut self, x: f32, y: f32, count: u8) -> Event {
+        self.tab_focus = false;
         let (lx, ly) = self.local(x, y);
         if let Some((i, _)) = self.palette {
             let r = self.palette_rect().unwrap_or_default();
@@ -1118,6 +1151,33 @@ impl Form {
 
     /// A key: editing, moving in lists, Tab between controls, Enter (OK) and Escape (Cancel).
     pub fn key(&mut self, key: Key, m: Mods) -> Event {
+        // Round 28: the keyboard on the active tab: ← / → change tabs, Tab goes on to the
+        // controls.
+        if self.tab_focus && self.open.is_none() {
+            let pages = self.tabs.len().max(1);
+            match key {
+                Key::Left | Key::Right if !m.ctrl => {
+                    let next = if key == Key::Left {
+                        (self.tab + pages - 1) % pages
+                    } else {
+                        (self.tab + 1) % pages
+                    };
+                    self.set_tab(next);
+                    self.tab_focus = true;
+                    self.focus = None;
+                    return Event::None;
+                }
+                Key::Enter => return Event::Ok,
+                Key::Escape => return Event::Cancel,
+                _ => {
+                    self.tab_focus = false;
+                    if key == Key::Tab && !m.shift {
+                        self.focus = self.first_focus();
+                        return Event::None;
+                    }
+                }
+            }
+        }
         if let Some((i, item)) = self.open {
             let n = self.drop_rect_for(i).map_or(0, |(_, n)| n);
             match key {
@@ -1411,6 +1471,26 @@ impl Form {
                     &font,
                     INK,
                 );
+                if sel && self.tab_focus {
+                    // Dotted focus rectangle round the label (1 px on, 1 px off).
+                    let (x0, y0) = ((r[0] + 3.0 * self.k).round(), (r[1] + 3.0 * self.k).round());
+                    let (x1, y1) = (
+                        (r[0] + r[2] - 3.0 * self.k).round(),
+                        (r[1] + r[3] - 3.0 * self.k).round(),
+                    );
+                    let mut x = x0;
+                    while x < x1 {
+                        p.fill_rect(x, y0, 1.0, 1.0, INK);
+                        p.fill_rect(x, y1 - 1.0, 1.0, 1.0, INK);
+                        x += 2.0;
+                    }
+                    let mut y = y0;
+                    while y < y1 {
+                        p.fill_rect(x0, y, 1.0, 1.0, INK);
+                        p.fill_rect(x1 - 1.0, y, 1.0, 1.0, INK);
+                        y += 2.0;
+                    }
+                }
             }
         }
         for (i, c) in self.ctls.iter().enumerate() {

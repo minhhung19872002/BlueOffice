@@ -40,6 +40,14 @@ fn read_line(sp: &XmlElement) -> Option<PicLine> {
             .and_then(|d| d.attr("val"))
             .filter(|v| *v != "solid")
             .map(str::to_owned),
+        // Round 28: compound, cap and join (§20.1.2.2.24 ln).
+        compound: ln.attr("cmpd").unwrap_or_default().to_owned(),
+        cap: ln.attr("cap").unwrap_or_default().to_owned(),
+        join: ["round", "bevel", "miter"]
+            .into_iter()
+            .find(|j| kid(ln, j).is_some())
+            .unwrap_or_default()
+            .to_owned(),
     })
 }
 
@@ -152,11 +160,27 @@ fn srgb(color: u32, alpha: i32) -> XmlElement {
 
 /// §20.1.2.2.24 ln of a Picture Border.
 fn line_el(l: &PicLine) -> XmlElement {
-    let mut ln = El::new("a:ln")
-        .a("w", l.width.max(0))
-        .child(El::new("a:solidFill").child(srgb(l.color, 100_000)).done());
+    let mut ln = El::new("a:ln").a("w", l.width.max(0));
+    // Round 28: ST_LineCap / ST_CompoundLine attributes (§20.1.2.2.24).
+    if matches!(l.cap.as_str(), "rnd" | "sq" | "flat") {
+        ln = ln.a("cap", &l.cap);
+    }
+    if matches!(
+        l.compound.as_str(),
+        "sng" | "dbl" | "thickThin" | "thinThick" | "tri"
+    ) {
+        ln = ln.a("cmpd", &l.compound);
+    }
+    ln = ln.child(El::new("a:solidFill").child(srgb(l.color, 100_000)).done());
     if let Some(d) = &l.dash {
         ln = ln.child(El::new("a:prstDash").a("val", d).done());
+    }
+    // CT_LineProperties order: the join after the dash.
+    match l.join.as_str() {
+        "round" => ln = ln.child(El::new("a:round").done()),
+        "bevel" => ln = ln.child(El::new("a:bevel").done()),
+        "miter" => ln = ln.child(El::new("a:miter").a("lim", 800_000).done()),
+        _ => {}
     }
     ln.done()
 }
@@ -532,6 +556,9 @@ mod tests {
                 color: 0x00_70C0,
                 width: 38_100,
                 dash: Some("dash".into()),
+                compound: "dbl".into(),
+                cap: "rnd".into(),
+                join: "round".into(),
             }),
             effects: Some(Box::new(PicEffects {
                 shadow: Some(PicShadow {

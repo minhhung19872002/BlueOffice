@@ -368,7 +368,10 @@ fn context_menu_rows_for_lists_fields_and_changes() {
     assert!(w.action("format.numbering"));
     let (x, y) = super::inv_tests::context_point(&w, Ctx::Text);
     w.handle(Input::Context { x, y }, &Fixed);
-    let l = labels(&w);
+    let _ = labels(&w);
+    // Round 28: the sample's word there is misspelt, whose menu (as the reference's) has no
+    // list rows; the list rows themselves:
+    let l: Vec<String> = w.r28_list_rows().into_iter().map(|r| r.0).collect();
     assert!(l.iter().any(|r| r == "Restart at 1"), "{l:?}");
     w.action("r23.continue");
     w.action("r23.restart1");

@@ -829,6 +829,12 @@ impl State {
 
 /// Label of a command: its ribbon label without the drop-down mark.
 fn command_label(s: &Strings, id: &str) -> String {
+    // Round 28: commands without a ribbon label.
+    match id {
+        "format.autoFormatNow" => return tr(s, "doc28.cmdAutoFormatNow", "AutoFormat Now"),
+        "format.autoFormat" => return tr(s, "doc28.cmdAutoFormat", "AutoFormat..."),
+        _ => {}
+    }
     let key = format!("commands.{id}");
     let v = s.get(&key);
     if v == key {

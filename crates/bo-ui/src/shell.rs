@@ -64,6 +64,8 @@ mod r25;
 mod r26;
 #[path = "doc_r27.rs"]
 mod r27;
+#[path = "doc_r28.rs"]
+mod r28;
 #[path = "doc_r3.rs"]
 mod r3;
 #[path = "doc_r4.rs"]
@@ -226,6 +228,16 @@ pub enum Request {
         filter: String,
         /// Content.
         text: String,
+    },
+    /// Round 28 (Save as Picture…): pick a name (`name` offered, files of kind `filter`:
+    /// `picture`) and write `data` there.
+    SaveBytes {
+        /// File name offered.
+        name: String,
+        /// Kind of file.
+        filter: String,
+        /// Content.
+        data: Vec<u8>,
     },
     /// View › New Window: show this document in another window (round 18).
     NewWindow,
@@ -411,6 +423,7 @@ pub struct DocWindow {
     r25: Box<r25::R25>,
     r26: Box<r26::R26>,
     r27: Box<r27::R27>,
+    r28: Box<r28::R28>,
 }
 
 /// Font sizes offered by the size box (points).
@@ -636,6 +649,7 @@ impl DocWindow {
             r25: Box::default(),
             r26: Box::default(),
             r27: Box::default(),
+            r28: Box::default(),
         }
     }
 
@@ -2326,6 +2340,9 @@ impl DocWindow {
 
     fn action_inner(&mut self, id: &str) -> bool {
         if let Some(r) = self.r21_guard(id) {
+            return r;
+        }
+        if let Some(r) = self.r28_action(id) {
             return r;
         }
         if let Some(r) = self.r27_action(id) {

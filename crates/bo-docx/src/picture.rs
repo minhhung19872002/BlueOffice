@@ -172,6 +172,10 @@ pub(crate) fn patch(
             _ => write_background_removal(&mut kids, None),
         }
         write_svg_blip(&mut kids, svg);
+        // Round 28: the original of a baked-effects copy.
+        if let Some(r) = art_layer.filter(|_| format.artistic.is_none()) {
+            crate::fxcopy28::set_layer_embed(&mut kids, r);
+        }
         blip.children = kids.into_iter().map(XmlNode::Element).collect();
         // §20.1.8.55 srcRect follows the blip (CT_BlipFillProperties).
         fill.children
@@ -253,6 +257,10 @@ pub(crate) fn blip_children_xml(
     write_svg_blip(&mut kids, svg);
     // Round 19: the artistic effect ([MS-ODRAWXML] a14:imgEffect).
     crate::picstyle::add_artistic(&mut kids, format.artistic.as_ref(), art_layer);
+    // Round 28: the original of a baked-effects copy.
+    if let Some(r) = art_layer.filter(|_| format.artistic.is_none()) {
+        crate::fxcopy28::set_layer_embed(&mut kids, r);
+    }
     let mut out = String::new();
     for k in &kids {
         write_element(k, &mut out);

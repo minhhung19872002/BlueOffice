@@ -516,3 +516,31 @@ mod tests {
         );
     }
 }
+
+/// The [MS-ODRAWXML] picture effects the reference word processor bakes into the blip
+/// (sharpen / soften, saturation, colour temperature) — the others (`a:lum`, recolour…) stay
+/// transforms of the blip.
+pub fn baked_fx(fx: &PictureFx) -> Option<PictureFx> {
+    let f = PictureFx {
+        sharpen: fx.sharpen,
+        saturation: fx.saturation.filter(|s| *s != 100_000),
+        temperature: fx.temperature.filter(|t| *t != 6500),
+        ..PictureFx::default()
+    };
+    (f.sharpen != 0 || f.saturation.is_some() || f.temperature.is_some()).then_some(f)
+}
+
+/// BlueDoc round 28: media part name of the copy of picture `media` drawn with its baked
+/// effects ([`baked_fx`]), written as the blip with the original in `a14:imgLayer` as the
+/// reference does (so other applications show the effect); `None` without such effects.
+/// The name is stable for the same picture and effects (FNV-1a of both).
+pub fn fx_copy_name(media: &str, fx: &PictureFx) -> Option<String> {
+    let baked = baked_fx(fx)?;
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in media.bytes().chain([0]).chain(baked.to_key().into_bytes()) {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    let dir = media.rsplit_once('/').map_or("media", |(d, _)| d);
+    Some(format!("{dir}/fxcopy-{h:016x}.png"))
+}

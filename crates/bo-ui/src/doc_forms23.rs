@@ -1031,6 +1031,12 @@ fn open_font(kind: DocFormKind, s: &Strings, c: &FormContext) -> DocForm {
         .chars()
         .take(60)
         .collect()];
+    // Round 28: without a selection the reference previews the word at the caret.
+    if f.preview[0].trim().is_empty() {
+        if let Some(w) = c.extra["r13"]["caretWord"].as_str() {
+            f.preview[0] = w.to_owned();
+        }
+    }
     f
 }
 

@@ -126,14 +126,25 @@ impl DocWindow {
             }
         }
         let f = self.view.format().clone();
-        let selected = self.view.has_selection();
+        // Round 28: a selected shape can be cut and copied, as the reference.
+        let selected = self.view.has_selection()
+            || self
+                .view
+                .engine()
+                .session()
+                .and_then(bo_edit::Session::tools_shape)
+                .is_some();
         let picture = f.picture.is_some() || f.picture_tools;
         let table = f.table.is_some();
         let link = f.link.clone().filter(|l| !l.is_empty());
         self.spell_menu = if picture {
             None
         } else {
-            self.view.spell_at(x, y)
+            // Round 28: the reference does not ask for a capital at the start of a table
+            // cell (its mouse-opened menu on "cell" has no correction).
+            self.view
+                .spell_at(x, y)
+                .filter(|i| !(table && i.rule == Some("capitalize")))
         };
         // "Search the menus" box on top, as on the reference.
         let mut rows: Vec<Row> = vec![Row {
@@ -176,6 +187,17 @@ impl DocWindow {
         let mut copy = self.r10_row("copy", "edit.copy", Some("edit.copy"));
         copy.dim = !selected;
         rows.push(copy);
+        // Round 28: Copy as Markdown after Copy (not for pictures or shapes).
+        if !picture && !self.context.shape {
+            rows.push(Row {
+                label: self.r28_t("doc28.copyMarkdown", "Copy as &Markdown"),
+                id: "r28.copyMarkdown".into(),
+                icon: None,
+                dim: !selected,
+                arrow: false,
+                sep: false,
+            });
+        }
         let head = rows.len();
         // Only the paste options the clipboard's content allows (text only: Keep Text Only).
         let (internal, html, plain) = self.r10.clip_kinds;
@@ -205,63 +227,263 @@ impl DocWindow {
         } else {
             self.r10_word_synonyms(x, y)
         };
-        // Round 23: a field under the caret (Update Field, Edit Field…, Toggle Field Codes).
-        for (i, (label, id)) in self.r23_ctx_rows(0).into_iter().enumerate() {
-            rows.push(Row {
-                label,
-                id,
-                icon: None,
-                dim: false,
-                arrow: false,
-                sep: i == 0,
-            });
+        // Round 28: the reference's rows by context, in its order (UI Automation on its
+        // menus, docs/ui/REPORT.md "Vòng 28"): what is under the caret decides the middle
+        // groups — a field, a hyperlink, a comment, a list paragraph, a tracked change, an
+        // equation, a table cell, a misspelt word, a header — and objects have their own.
+        // The click above may have just selected a shape (the context is refreshed later).
+        let shape = self.context.shape
+            || self
+                .view
+                .engine()
+                .session()
+                .and_then(bo_edit::Session::tools_shape)
+                .is_some();
+        let header = self.context.story.is_some();
+        let equation = self.context.equation && !picture && !shape;
+        // A grammar / capitalisation flag keeps the context's own rows.
+        let spelled = self.spell_menu.as_ref().is_some_and(|i| i.rule.is_none());
+        let field_rows = self.r23_ctx_rows(0);
+        let list_rows = self.r28_list_rows();
+        let change_rows = self.r28_change_rows();
+        let comment = self.view.comment_at_caret().is_some();
+        let row = |label: String, id: &str, sep: bool| Row {
+            label,
+            id: id.to_owned(),
+            icon: None,
+            dim: false,
+            arrow: false,
+            sep,
+        };
+        let sub = |label: String, id: &str, sep: bool| Row {
+            label,
+            id: id.to_owned(),
+            icon: None,
+            dim: false,
+            arrow: true,
+            sep,
+        };
+        let dim = |label: String, id: &str, sep: bool| Row {
+            label,
+            id: id.to_owned(),
+            icon: None,
+            dim: true,
+            arrow: false,
+            sep,
+        };
+        let t = |k: &str, en: &str| self.r28_t(k, en);
+        if !picture && !shape && !header {
+            rows.push(row(
+                t("doc28.copyLinkLocation", "Copy Lin&k to Location..."),
+                "r28.copyLinkLocation",
+                true,
+            ));
         }
-        if let Some(target) = &link {
-            let _ = target;
-            let mut r = self.r10_row("editLink", "insert.link", Some("insert.link"));
+        // Font… / Paragraph… with their own icons.
+        let font_para = |rows: &mut Vec<Row>, glyphs: &mut Vec<(usize, &'static str)>| {
+            let mut r = self.r10_row("font", "format.fontDialog", None);
             r.sep = true;
+            glyphs.push((rows.len(), "ctx.font"));
             rows.push(r);
-            rows.push(self.r10_row("openLink", "ctx.link.open", None));
-            rows.push(self.r10_row("copyLink", "ctx.link.copy", None));
-            rows.push(self.r10_row("removeLink", "ctx.link.remove", None));
-        }
-        // Round 22: a selected shape (or one whose text is edited) gets the reference's
-        // shape entries: Edit Text, Wrap Text ▸, Edit Alt Text, More Layout Options…,
-        // Format Shape….
-        let shape = self.context.shape;
-        if shape {
-            let mut r = self.r10_row("link", "insert.link", Some("insert.link"));
-            r.sep = true;
-            rows.push(r);
-            rows.push(self.r10_row("caption", "references.insertCaption", None));
-            let mut r = self.r10_row("wrapText", "ctx.sub.wrap", None);
-            r.arrow = true;
-            rows.push(r);
-            rows.push(self.r10_row("altText", "picture.altText", None));
-            rows.push(self.r10_row("sizePosition", "picture.layoutOptions", None));
-            rows.push(self.r10_row("formatShape", "fp21.formatShape", None));
-        } else if picture {
-            let mut r = self.r10_row("changePicture", "picture.change.file", None);
-            r.sep = true;
-            rows.push(r);
-            let mut r = self.r10_row("link", "insert.link", Some("insert.link"));
-            r.sep = true;
-            rows.push(r);
-            rows.push(self.r10_row("caption", "references.insertCaption", None));
-            let mut r = self.r10_row("wrapText", "ctx.sub.wrap", None);
-            r.arrow = true;
-            rows.push(r);
-            rows.push(self.r10_row("altText", "picture.altText", None));
-            rows.push(self.r10_row("sizePosition", "picture.layoutOptions", None));
-            // Round 22: Format Picture… opens the Format Picture pane.
-            rows.push(self.r10_row("formatPicture", "fp22.formatPicture", None));
-        } else if table {
-            if syn.is_some() {
+            glyphs.push((rows.len(), "ctx.para"));
+            rows.push(self.r10_row("paragraph", "format.paragraphSettings", None));
+        };
+        // Search "…", Synonyms ▸, Read Aloud, Translate.
+        let lookup = |rows: &mut Vec<Row>, with_syn: bool| {
+            // Round 28: Search "…" only for a selection (the reference's mouse-opened menu
+            // on a caret has none).
+            let search = if self.view.has_selection() {
+                self.r24_ctx_rows(0)
+            } else {
+                Vec::new()
+            };
+            let start = rows.len();
+            for (label, id) in search {
+                rows.push(row(label, &id, false));
+            }
+            if with_syn && syn.is_some() {
                 let mut r = self.r10_row("synonyms", "ctx.sub.syn", None);
                 r.arrow = true;
+                rows.push(r);
+            }
+            for (label, id) in self.r24_ctx_rows(1) {
+                let mut r = row(label, &id, false);
+                // The reference's Read Aloud is unavailable in a header.
+                r.dim = header && id == "r24.readAloud";
+                rows.push(r);
+            }
+            if let Some(r) = rows.get_mut(start) {
+                r.sep = true;
+            }
+        };
+        let link_comment = |rows: &mut Vec<Row>, link_row: bool| {
+            if link_row {
+                let mut r = self.r10_row("link", "insert.link", Some("insert.link"));
                 r.sep = true;
                 rows.push(r);
             }
+            let mut r = self.r10_row("newComment", "review.newComment", Some("review.newComment"));
+            r.sep = !link_row;
+            r.dim = header;
+            rows.push(r);
+        };
+        // Bring to Front ▸ / Send to Back ▸ / Group ▸, Link, Caption, Wrap Text ▸.
+        let arrange = |rows: &mut Vec<Row>| {
+            rows.push(Row {
+                arrow: true,
+                ..dim(t("doc28.group", "&Group"), "ctx.none", true)
+            });
+            rows.push(sub(
+                t("doc28.bringToFront", "Bring to Fro&nt"),
+                "r28.sub.front",
+                false,
+            ));
+            rows.push(sub(
+                t("doc28.sendToBack", "Send to Bac&k"),
+                "r28.sub.back",
+                false,
+            ));
+            let mut r = self.r10_row("link", "insert.link", Some("insert.link"));
+            r.sep = true;
+            rows.push(r);
+            let mut r = self.r10_row("caption", "references.insertCaption", None);
+            r.sep = true;
+            rows.push(r);
+            let mut r = self.r10_row("wrapText", "ctx.sub.wrap", None);
+            r.arrow = true;
+            rows.push(r);
+        };
+        if shape {
+            let text_box = self.r28_shape_has_text();
+            rows.push(row(
+                if text_box {
+                    t("doc28.editText", "Edit Te&xt")
+                } else {
+                    t("doc28.addText", "Add Te&xt")
+                },
+                "r28.shapeText",
+                true,
+            ));
+            rows.push(dim(
+                t("doc28.editPoints", "&Edit Points"),
+                "ctx.none",
+                false,
+            ));
+            arrange(&mut rows);
+            rows.push(row(self.r10_label("altText"), "picture.altText", true));
+            rows.push(dim(
+                if text_box {
+                    t("doc28.defaultTextBox", "Set as &Default Text Box Style")
+                } else {
+                    t("doc28.defaultShape", "Set as &Default Shape Style")
+                },
+                "ctx.none",
+                false,
+            ));
+            rows.push(row(
+                t("doc28.moreLayout", "More Layout Optio&ns..."),
+                "picture.layoutOptions",
+                false,
+            ));
+            rows.push(self.r10_row("formatShape", "fp21.formatShape", None));
+        } else if picture {
+            rows.push(dim(
+                t("doc28.convertEquation", "Con&vert to Equation"),
+                "ctx.none",
+                true,
+            ));
+            rows.push(dim(
+                t("doc28.convertAllEquations", "Convert &All to Equations"),
+                "ctx.none",
+                false,
+            ));
+            rows.push(dim(
+                t("doc28.editPicture", "E&dit Picture"),
+                "ctx.none",
+                true,
+            ));
+            rows.push(row(
+                t("doc28.saveAsPicture", "Save as Picture..."),
+                "r28.saveAsPicture",
+                false,
+            ));
+            let mut r = self.r10_row("changePicture", "r28.sub.change", None);
+            r.arrow = true;
+            rows.push(r);
+            arrange(&mut rows);
+            rows.push(row(self.r10_label("altText"), "picture.altText", true));
+            rows.push(self.r10_row("sizePosition", "picture.layoutOptions", None));
+            // Round 22: Format Picture… opens the Format Picture pane.
+            rows.push(self.r10_row("formatPicture", "fp22.formatPicture", None));
+        } else if spelled {
+            // A misspelt word: Add to AutoCorrect ▸ after the dictionary rows; no Font… or
+            // Synonyms (the reference's menu).
+            if self.r28_spell_word().is_some() {
+                let at = rows
+                    .iter()
+                    .position(|r| r.id == "edit.cut")
+                    .unwrap_or(rows.len());
+                rows.insert(
+                    at,
+                    sub(
+                        t("doc28.addAutoCorrect", "Add to Auto&Correct"),
+                        "r28.sub.autocorrect",
+                        true,
+                    ),
+                );
+                if let Some(p) = rows.get_mut(at + 1) {
+                    p.sep = true;
+                }
+            }
+            let start = rows.len();
+            for (label, id) in self.r24_ctx_rows(1) {
+                rows.push(row(label, &id, false));
+            }
+            if let Some(r) = rows.get_mut(start) {
+                r.sep = true;
+            }
+            link_comment(&mut rows, link.is_none());
+        } else if equation {
+            rows.push(row(
+                t("doc28.professional", "&Professional"),
+                "eq.convert.professional",
+                true,
+            ));
+            rows.push(row(
+                t("doc28.linear", "&Linear"),
+                "eq.convert.linear",
+                false,
+            ));
+            rows.push(row(
+                t("doc28.saveEquation", "&Save as New Equation..."),
+                "r24.saveQuickPart",
+                false,
+            ));
+            font_para(&mut rows, &mut glyphs);
+        } else if !field_rows.is_empty() {
+            for (i, (label, id)) in field_rows.into_iter().enumerate() {
+                rows.push(row(label, &id, i == 0));
+                if i == 0 {
+                    rows.push(row(
+                        t("doc28.editField", "&Edit Field..."),
+                        "insert.quickParts.field",
+                        false,
+                    ));
+                }
+            }
+            font_para(&mut rows, &mut glyphs);
+        } else if !change_rows.is_empty() {
+            for (i, (label, id)) in change_rows.into_iter().enumerate() {
+                rows.push(row(label, &id, i == 0));
+            }
+            rows.push(row(
+                t("doc28.trackChanges", "&Track Changes"),
+                "review.trackChanges",
+                false,
+            ));
+            link_comment(&mut rows, true);
+        } else if table {
+            lookup(&mut rows, true);
             let mut r = self.r10_row("insert", "ctx.sub.insert", None);
             r.arrow = true;
             r.sep = true;
@@ -271,82 +493,78 @@ impl DocWindow {
             rows.push(self.r10_row("splitCells", "table.splitCell", None));
             let mut r = self.r10_row("borderStyles", "ctx.sub.borders", None);
             r.arrow = true;
+            r.sep = true;
             rows.push(r);
             glyphs.push((rows.len(), "ctx.textdir"));
             rows.push(self.r10_row("textDirection", "table.textDirection", None));
             glyphs.push((rows.len(), "ctx.props"));
             rows.push(self.r10_row("tableProperties", "table.properties", None));
-            let mut r = self.r10_row("link", "insert.link", Some("insert.link"));
-            r.sep = true;
-            rows.push(r);
-            rows.push(self.r10_row("newComment", "review.newComment", Some("review.newComment")));
+            link_comment(&mut rows, true);
         } else {
-            let mut r = self.r10_row("font", "format.fontDialog", None);
-            r.sep = true;
-            glyphs.push((rows.len(), "ctx.font"));
-            rows.push(r);
-            glyphs.push((rows.len(), "ctx.para"));
-            rows.push(self.r10_row("paragraph", "format.paragraphSettings", None));
-            // Round 23: a list paragraph (Adjust List Indents…, Restart at 1, …).
-            for (i, (label, id)) in self.r23_ctx_rows(1).into_iter().enumerate() {
-                rows.push(Row {
-                    label,
-                    id,
-                    icon: None,
-                    dim: false,
-                    arrow: false,
-                    sep: i == 1,
-                });
-            }
-            // Round 24: Search "…" before Synonyms, Read Aloud and Translate after it (the
-            // reference's rows).
-            let search = self.r24_ctx_rows(0);
-            for (i, (label, id)) in search.iter().cloned().enumerate() {
-                rows.push(Row {
-                    label,
-                    id,
-                    icon: None,
-                    dim: false,
-                    arrow: false,
-                    sep: i == 0,
-                });
-            }
-            if syn.is_some() {
-                let mut r = self.r10_row("synonyms", "ctx.sub.syn", None);
-                r.arrow = true;
-                r.sep = search.is_empty();
-                rows.push(r);
-            }
-            let first_more = search.is_empty() && syn.is_none();
-            for (i, (label, id)) in self.r24_ctx_rows(1).into_iter().enumerate() {
-                rows.push(Row {
-                    label,
-                    id,
-                    icon: None,
-                    dim: false,
-                    arrow: false,
-                    sep: i == 0 && first_more,
-                });
-            }
-            if link.is_none() {
-                let mut r = self.r10_row("link", "insert.link", Some("insert.link"));
+            if link.is_some() {
+                let mut r = self.r10_row("editLink", "insert.link", Some("insert.link"));
                 r.sep = true;
                 rows.push(r);
+                rows.push(self.r10_row("openLink", "ctx.link.open", None));
+                rows.push(self.r10_row("copyLink", "ctx.link.copy", None));
+                rows.push(self.r10_row("removeLink", "ctx.link.remove", None));
+            } else if comment {
+                rows.push(row(
+                    t("doc28.editComment", "&Edit Comment"),
+                    "r28.editComment",
+                    true,
+                ));
+                rows.push(row(
+                    t("doc28.replyComment", "&Reply To Comment"),
+                    "r28.replyComment",
+                    false,
+                ));
+                rows.push(row(
+                    self.r28_t("doc23.deleteComment", "Delete Comment"),
+                    "review.deleteComment",
+                    false,
+                ));
+                rows.push(row(
+                    t("doc28.resolveComment", "Resol&ve Comment"),
+                    "r28.resolveComment",
+                    false,
+                ));
+            } else if !list_rows.is_empty() {
+                for (i, (label, id, off)) in list_rows.into_iter().enumerate() {
+                    let mut r = row(label, &id, i == 0);
+                    r.dim = off;
+                    rows.push(r);
+                }
             }
-            let mut r = self.r10_row("newComment", "review.newComment", Some("review.newComment"));
-            r.sep = link.is_some();
-            rows.push(r);
+            font_para(&mut rows, &mut glyphs);
+            lookup(&mut rows, true);
+            link_comment(&mut rows, link.is_none());
         }
-        // Round 23: a tracked change, a comment or a note reference under the caret.
-        for (i, (label, id)) in self.r23_ctx_rows(2).into_iter().enumerate() {
-            rows.push(Row {
-                label,
-                id,
-                icon: None,
-                dim: false,
-                arrow: false,
-                sep: i == 0,
-            });
+        // Round 28: the object rows show their ribbon commands' icons, as the reference.
+        for r in &mut rows {
+            if r.icon.is_none() {
+                r.icon = match r.id.as_str() {
+                    "r28.shapeText" => Some("insert.textBox"),
+                    "r28.sub.front" => Some("picture.bringForward"),
+                    "r28.sub.back" => Some("picture.sendBackward"),
+                    "references.insertCaption" => Some("references.insertCaption"),
+                    "ctx.sub.wrap" => Some("picture.wrap"),
+                    "picture.altText" => Some("picture.altText"),
+                    "picture.layoutOptions" => Some("picture.position"),
+                    "r28.sub.change" => Some("picture.change"),
+                    "r28.copyLinkLocation" => Some("insert.link"),
+                    "r28.editComment" | "r28.replyComment" => Some("review.newComment"),
+                    "review.deleteComment" => Some("review.deleteComment"),
+                    "r28.resolveComment" => Some("review.resolveComment"),
+                    "review.accept" => Some("review.accept"),
+                    "review.reject" => Some("review.reject"),
+                    "review.trackChanges" => Some("review.trackChanges"),
+                    "r24.readAloud" => Some("review.readAloud"),
+                    "r24.translate" => Some("review.translate"),
+                    "ctx.sub.syn" => Some("review.thesaurus"),
+                    _ => None,
+                };
+            }
         }
         let items = rows
             .iter()

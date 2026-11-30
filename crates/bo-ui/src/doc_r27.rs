@@ -233,6 +233,7 @@ impl DocWindow {
                 // goes through while no region holds the keyboard).
                 self.r27.region = None;
                 self.handle(Input::Key(Key::F(10), Mods::default()), text);
+                self.r25_focus_active_tab();
                 self.r27.region = Some(Region::Ribbon);
             }
             _ => {}

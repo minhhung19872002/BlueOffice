@@ -345,7 +345,7 @@ impl DocWindow {
                         .collect(),
                 ),
                 vec![row(
-                    "layout.pageSetup",
+                    "r28.columns",
                     "docR4.moreColumns",
                     "More Columns...",
                     true,

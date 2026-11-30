@@ -237,6 +237,15 @@ impl Vals {
                             .iter()
                             .position(|d| Some(*d) == l.dash.as_deref())
                             .unwrap_or(0);
+                        // Round 28: compound / cap / join of a picture's border (a
+                        // picture's join reads Round when not set, as the reference).
+                        v.line_fmt.compound.clone_from(&l.compound);
+                        v.line_fmt.cap.clone_from(&l.cap);
+                        v.line_fmt.join = if l.join.is_empty() {
+                            "round".into()
+                        } else {
+                            l.join.clone()
+                        };
                     }
                     None => v.line = 0,
                 }
@@ -844,16 +853,14 @@ impl FmtPane {
                             );
                         }
                         push(Spin("lineWidth", "doc21.fpWidth", "Width"), 29.0);
-                        if shape {
-                            push(
-                                Choice("ln27Compound", "doc27.fpCompound", "Compound type"),
-                                31.0,
-                            );
-                        }
+                        // Round 28: pictures have Compound, Cap and Join too (their arrow
+                        // boxes are dimmed, as the reference).
+                        push(
+                            Choice("ln27Compound", "doc27.fpCompound", "Compound type"),
+                            31.0,
+                        );
                         push(Choice("dash", "doc21.fpDash", "Dash type"), 31.0);
-                        if shape {
-                            Self::r27_line_rows(&mut push);
-                        }
+                        Self::r27_line_rows(&mut push);
                     }
                 }
             }
@@ -1522,7 +1529,33 @@ impl FmtPane {
             }
             return vec![json!({ "cmd": fx_cmd, "kind": kind, "preset": preset })];
         }
-        self.r27_choose(choice)
+        let cmds = self.r27_choose(choice);
+        if shape {
+            return cmds;
+        }
+        // Round 28: a picture's compound / cap / join go to its border.
+        cmds.into_iter()
+            .map(|c| {
+                if c.get("cmd").and_then(Value::as_str) == Some("shapeLineFormat")
+                    && ["compound", "cap", "join"]
+                        .iter()
+                        .any(|k| c.get(k).is_some())
+                {
+                    let mut c = c;
+                    c["cmd"] = json!("pictureLineFormat");
+                    c
+                } else {
+                    c
+                }
+            })
+            .collect()
+    }
+
+    /// Round 28: drop-downs shown but unavailable (a picture's arrows).
+    fn r28_dimmed(&self, id: &str) -> bool {
+        self.target == Target::Picture
+            && !self.text_tab
+            && (id.starts_with("ln27Begin") || id.starts_with("ln27End"))
     }
 
     // -------------------------------------------------------------- geometry
@@ -1878,6 +1911,7 @@ impl FmtPane {
             }
             RowKind::Radio(group, val, ..) => self.radio(group, val),
             RowKind::Check(id, ..) => self.r22_check(id),
+            RowKind::Choice(id, ..) if self.r28_dimmed(id) => PaneAct::None,
             RowKind::Color(id, ..) | RowKind::Choice(id, ..) if inr(b) => PaneAct::Menu(id, b),
             RowKind::Button("picInsert", ..) if inr(b) => PaneAct::PickPicture,
             RowKind::Button("altText", ..) if inr(b) => {
@@ -2372,7 +2406,11 @@ impl FmtPane {
                     let sw = paint_swatch_button(p, b, k, hover);
                     // The sample: the gradient, or a little white page framed grey (the
                     // effect presets).
-                    if Self::r27_is_swatch(id) {
+                    if self.r28_dimmed(id) {
+                        // Round 28: unavailable (a picture's arrows) — greyed out.
+                        p.fill_rect(b[0], b[1], b[2], b[3], Rgba(0xE6, 0xE6, 0xE6, 150));
+                        p.text(&t(key, en), lx, ty, st, Rgba(0xE6, 0xE6, 0xE6, 140));
+                    } else if Self::r27_is_swatch(id) {
                         self.r27_paint_sample(p, id, sw);
                     } else if *id == "gradPreset" {
                         let n = 12;

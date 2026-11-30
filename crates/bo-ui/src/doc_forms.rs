@@ -13,6 +13,10 @@ mod form;
 use form::Event;
 use form::{Form, Kind};
 
+#[path = "doc_access28.rs"]
+mod access28;
+#[path = "doc_forms28.rs"]
+mod r28;
 #[path = "doc_forms5.rs"]
 mod r5;
 
@@ -259,6 +263,8 @@ pub(crate) enum DocFormKind {
     Help27,
     /// Format › AutoFormat… (round 27).
     AutoFormat27,
+    /// Layout › Columns › More Columns… (round 28).
+    Columns28,
 }
 
 /// What the owner does after an input.
@@ -345,6 +351,8 @@ pub(crate) struct DocForm {
     r17: Option<Box<r17::R17>>,
     /// The canvas a press started a drag on (Colors › Custom field / bar, round 17).
     drag: Option<&'static str>,
+    /// Round 28 Columns dialog: text width, spacing (twips), inches (1) or not (0).
+    r28cols: Vec<f32>,
 }
 
 /// Reference ids of `ST_NumberFormat` values offered for notes (§17.18.59).
@@ -560,6 +568,7 @@ impl DocForm {
             r18: None,
             r17: None,
             drag: None,
+            r28cols: Vec::new(),
         }
     }
 
@@ -920,6 +929,7 @@ impl DocForm {
         match ev {
             Event::None => FormOut::Redraw,
             Event::Cancel => FormOut::Close,
+            Event::Canvas(id, ..) if self.r28_canvas(id) => FormOut::Redraw,
             Event::Canvas(id, ..) if self.r24_canvas(id) => FormOut::Redraw,
             Event::Canvas(id, ..) if self.r26_canvas(id).is_some() => {
                 self.r26_canvas(id).unwrap_or(FormOut::Redraw)
@@ -973,6 +983,7 @@ impl DocForm {
                 self.form.enable("bookmark", range);
             }
             (DocFormKind::Protect, _) => {}
+            (k, _) if r28::handles(k) => self.r28_changed(id),
             (k, _) if r24::handles(k) || r26::handles(k) || r27::handles(k) => {}
             (k, _) if r23::handles(k) => self.r23_changed(id),
             (k, _) if r18::handles(k) => self.r18_changed(id),
@@ -1000,6 +1011,9 @@ impl DocForm {
     }
 
     fn clicked(&mut self, id: &str) -> FormOut {
+        if let Some(out) = self.r28_clicked(id) {
+            return out;
+        }
         if let Some(out) = self.r27_clicked(id) {
             return out;
         }
@@ -1161,6 +1175,9 @@ impl DocForm {
     }
 
     fn ok(&mut self) -> FormOut {
+        if let Some(out) = self.r28_ok() {
+            return out;
+        }
         if let Some(out) = self.r27_ok() {
             return out;
         }
@@ -1525,6 +1542,8 @@ impl DocForm {
             | DocFormKind::Placeholder26 => FormOut::Redraw,
             // Round 27: answered by `r27_ok` above.
             DocFormKind::Help27 | DocFormKind::AutoFormat27 => FormOut::Redraw,
+            // Round 28: answered by `r28_ok` above.
+            DocFormKind::Columns28 => FormOut::Redraw,
         }
     }
 
@@ -1543,6 +1562,7 @@ impl DocForm {
                 || r24::paint_canvas(this, id, r, p, &font)
                 || r26::paint_canvas(this, id, r, p, &font)
                 || r27::paint_canvas(this, id, r, p, &font)
+                || r28::paint_canvas(this, id, r, p, &font)
                 || r22::paint_canvas(this, id, r, p, &font)
                 || r17::paint_canvas(this, id, r, p, &font)
                 || r15::paint_canvas(this, id, r, p, &font)
@@ -1765,8 +1785,11 @@ fn paint_preview(
                 });
             // Index and Tables: period-sized dots on the baseline, from the text right up
             // to the number (round 14, as the reference's "Text.......1").
+            // Round 28: a gap of about a space before the first dot, as the reference.
             let (start, dy, step, stop) = if tables {
-                (text_w * 0.96, 0.93, 0.255, 1.18)
+                // Dots at the period's advance (5 px at 125 %, the reference's pitch), ending
+                // a gap before the page number.
+                (text_w + big.size * 0.1, 0.93, 0.32, 1.45)
             } else {
                 (text_w + 2.0, 1.05, 0.3, 1.4)
             };
@@ -1897,7 +1920,15 @@ fn paint_envelope(p: &mut dyn Painter, r: [f32; 4]) {
 // Builders.
 
 /// Build dialog `kind` from `c` with the interface strings `s`.
+/// Open dialog `kind`, with the reference's access keys on its labels (round 28).
 pub(crate) fn open(kind: DocFormKind, s: &Strings, c: &FormContext) -> DocForm {
+    let mut f = open_inner(kind, s, c);
+    r28::adjust(&mut f, s, c);
+    access28::apply(&mut f);
+    f
+}
+
+fn open_inner(kind: DocFormKind, s: &Strings, c: &FormContext) -> DocForm {
     let tr = |k: &str, f: &str| t(s, k, f);
     match kind {
         DocFormKind::PasteSpecial => {
@@ -3424,6 +3455,7 @@ pub(crate) fn open(kind: DocFormKind, s: &Strings, c: &FormContext) -> DocForm {
         | DocFormKind::RecordMacro26
         | DocFormKind::Placeholder26 => r26::open(kind, s, c),
         DocFormKind::Help27 | DocFormKind::AutoFormat27 => r27::open(kind, s, c),
+        DocFormKind::Columns28 => r28::open(kind, s, c),
         DocFormKind::Zoom => {
             let mut f = DocForm::new(kind, &tr("docR4.zoomTitle", "Zoom"), (381.0, 258.0), vec![]);
             f.label(

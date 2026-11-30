@@ -170,11 +170,14 @@ fn the_text_context_menu_has_the_reference_rows_and_the_mini_toolbar() {
             "",
             "Cut",
             "Copy",
+            // Round 28: the reference's rows (Copy as Markdown, Copy Link to Location…; no
+            // Search with only a caret).
+            "Copy as Markdown",
             "Paste Options:",
             "",
+            "Copy Link to Location...",
             "Font...",
             "Paragraph...",
-            "Search \"two\"",
             "Synonyms",
             "Read Aloud",
             "Translate",

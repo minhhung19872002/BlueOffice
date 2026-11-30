@@ -325,11 +325,15 @@ pub(crate) fn all_commands() -> &'static [&'static str] {
                 }
             }
         }
-        for c in FILE_COMMANDS.iter().chain(
-            crate::doc_forms::options6::QUICK_CHOICES
-                .iter()
-                .map(|q| &q.0),
-        ) {
+        for c in FILE_COMMANDS
+            .iter()
+            .chain(
+                crate::doc_forms::options6::QUICK_CHOICES
+                    .iter()
+                    .map(|q| &q.0),
+            )
+            .chain(R28_NOT_IN_RIBBON.iter())
+        {
             if seen.insert(*c) {
                 out.push(*c);
             }
@@ -347,6 +351,10 @@ fn command_set() -> &'static HashSet<&'static str> {
 pub(crate) fn static_command(id: &str) -> Option<&'static str> {
     command_set().get(id).copied()
 }
+
+/// Round 28: commands the reference lists under "Commands Not in the Ribbon" that BlueDoc
+/// runs from a shortcut or a dialog only (AutoFormat Now, AutoFormat…).
+pub(crate) const R28_NOT_IN_RIBBON: [&str; 2] = ["format.autoFormatNow", "format.autoFormat"];
 
 /// "Choose commands from" categories (label key, English).
 pub(crate) const SOURCES: [(&str, &str); 9] = [
@@ -374,6 +382,7 @@ pub(crate) fn source_commands(i: usize) -> Option<Vec<&'static str>> {
         1 => Some(
             NOT_IN_RIBBON
                 .iter()
+                .chain(R28_NOT_IN_RIBBON.iter())
                 .filter_map(|c| have.get(c).copied())
                 .filter(|c| {
                     !main_tabs()

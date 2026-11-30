@@ -9,6 +9,7 @@
 mod custom_xml;
 pub mod diagram;
 mod forms;
+mod fxcopy28;
 mod group;
 mod keymap;
 mod linefmt;

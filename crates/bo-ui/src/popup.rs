@@ -3,6 +3,9 @@ use crate::theme::Theme;
 use crate::{Painter, TextStyle};
 use bo_render::{PathSeg, Rgba};
 
+#[path = "popup_pictures28.rs"]
+pub(crate) mod pictures28;
+
 /// What choosing a menu item does.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Choice {
@@ -112,6 +115,8 @@ pub struct Menu {
     /// then that row and every row above it highlighted, and the last row (the footer) reads
     /// this text with `{{n}}` = the number of rows chosen.
     range_footer: Option<String>,
+    /// Round 28: entries drawn as a grid of samples (`pictures28`).
+    pub(crate) pictures: Option<pictures28::Pictures>,
 }
 
 /// Windows' "Underline access keys" setting (`SPI_GETKEYBOARDCUES`), given by the host.
@@ -225,6 +230,7 @@ impl Menu {
             access: Vec::new(),
             cues: false,
             range_footer: None,
+            pictures: None,
         };
         // Show the current value in the middle of the list.
         if let Some(i) = current {
@@ -237,6 +243,12 @@ impl Menu {
     /// The entries.
     pub(crate) fn items(&self) -> &[MenuItem] {
         &self.items
+    }
+
+    /// Round 28 (tests): rows preceded by a separator and rows opening a sub-menu.
+    #[cfg(test)]
+    pub(crate) fn decor_for_tests(&self) -> (&[usize], &[bool]) {
+        (&self.separators, &self.arrows)
     }
 
     /// Icons per item and separators before items, as in a desktop word processor's
@@ -406,6 +418,9 @@ impl Menu {
         if !self.contains(x, y) {
             return None;
         }
+        if self.pictures.is_some() {
+            return self.picture_at(x, y);
+        }
         if self.sep_gap > 0.0 {
             let dy = y - self.y - self.pad() + self.scroll;
             return (0..self.items.len())
@@ -447,6 +462,9 @@ impl Menu {
 
     /// Move the highlight by `delta` rows (keyboard), keeping it in view.
     pub fn step(&mut self, delta: i32) {
+        if self.pictures.is_some() {
+            return self.picture_step(delta);
+        }
         let n = self.items.len() as i32;
         if n == 0 {
             return;
@@ -480,6 +498,9 @@ impl Menu {
 
     /// Paint the menu with a soft shadow.
     pub fn paint(&self, p: &mut dyn Painter, t: &Theme, icons: &crate::icons::Icons) {
+        if self.pictures.is_some() {
+            return self.paint_pictures(p);
+        }
         let s = self.scale;
         if self.soft_shadow {
             for (k, a) in [(4.0, 4u8), (3.0, 5), (2.0, 7), (1.0, 9)] {
@@ -638,7 +659,8 @@ impl Menu {
                         iy,
                         size,
                         crate::icons::IconColors {
-                            ink: t.text,
+                            // Round 28: an unavailable row's icon is greyed with its label.
+                            ink: if item.dim { t.text_muted } else { t.text },
                             accent: t.accent,
                             on: t.accent_on,
                             tinted: !item.dim,

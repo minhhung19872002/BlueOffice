@@ -979,7 +979,8 @@ impl Writer<'_> {
             .artistic
             .as_ref()
             .and_then(|a| a.rendered.clone())
-            .filter(|r| self.doc.media.contains_key(r));
+            .filter(|r| self.doc.media.contains_key(r))
+            .or_else(|| crate::fxcopy28::copy_of(self.doc, &img.media, Some(&format)));
         if let (Some(a), Some(b)) = (p.format.artistic.as_mut(), format.artistic.as_ref()) {
             a.rendered.clone_from(&b.rendered);
             a.original.clone_from(&b.original);
@@ -1118,7 +1119,8 @@ impl Writer<'_> {
             .as_deref()
             .and_then(|f| f.artistic.as_ref())
             .and_then(|a| a.rendered.clone())
-            .filter(|r| self.doc.media.contains_key(r));
+            .filter(|r| self.doc.media.contains_key(r))
+            .or_else(|| crate::fxcopy28::copy_of(self.doc, &img.media, img.format.as_deref()));
         // A copy that is the picture itself (original not drawable, layout round 11)
         // keeps the layer as written.
         let art_layer = rendered

@@ -36,6 +36,9 @@ use serde_json::Value;
 /// A Shape Format command of round 20.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ShapeStyleCommand {
+    /// Round 28 (context menu › Add Text): give the shape an empty text body (§17.17.1
+    /// txbxContent) so its text can be typed (`{"cmd":"shapeAddText"}`).
+    AddText,
     /// Gradient fill.
     Gradient(Value),
     /// Picture / texture fill: bytes, tiled, tile scale %, opacity %.
@@ -126,6 +129,7 @@ impl ShapeStyleCommand {
             ),
             "shapeTextWarp" => ShapeStyleCommand::Warp(s("preset")?),
             "shapeLineFormat" => ShapeStyleCommand::LineFormat(v.clone()),
+            "shapeAddText" => ShapeStyleCommand::AddText,
             "shapeRotateWithShape" => ShapeStyleCommand::RotateWithShape(v.get("on")?.as_bool()?),
             "wordArtStyle" => {
                 ShapeStyleCommand::WordArt(usize::try_from(v.get("index")?.as_u64()?).ok()?)
@@ -679,6 +683,13 @@ fn apply(
                 _ if bo_drawingml::textwarp::warp_preset(p).is_some() => Some(p.clone()),
                 _ => return Err("badWarp".into()),
             };
+        }
+        ShapeStyleCommand::AddText => {
+            if sh.text.is_none() {
+                sh.text = Some(vec![bo_model::Block::Paragraph(
+                    bo_model::Paragraph::default(),
+                )]);
+            }
         }
         ShapeStyleCommand::RotateWithShape(on) => {
             st.rot_with_shape = (!*on).then_some(false);

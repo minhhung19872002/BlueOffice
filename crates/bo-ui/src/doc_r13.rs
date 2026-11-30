@@ -142,8 +142,21 @@ impl DocWindow {
                     .take(80)
                     .collect();
                 out["sample"] = json!(text);
+                // Round 28: the word at the caret (the Font dialog's preview without a
+                // selection, as the reference).
+                let full = bo_model::index::para_index_text(p);
+                let word = bo_spell::words(&full)
+                    .into_iter()
+                    .find(|w| w.start <= a.offset && a.offset <= w.end)
+                    .and_then(|w| full.get(w).map(str::to_owned))
+                    .unwrap_or_default();
+                out["caretWord"] = json!(word);
             }
             out["defaultTab"] = json!(doc.default_tab_stop.map_or(720, |t| t.0));
+            // Round 28: Show levels of the document's first TOC field (§17.16.5.68 `\o "1-n"`).
+            if let Some(n) = toc_levels(doc) {
+                out["tocLevels"] = json!(n);
+            }
             if let Some(sec) = doc.sections.get(f.section.index) {
                 out["section"] = section_json(doc, sec, &f.section);
             }
@@ -629,6 +642,47 @@ fn para_json(pp: &bo_model::ParaProps) -> Value {
     })
 }
 
+/// The last level of the `\o` switch of the document's first TOC field.
+fn toc_levels(doc: &bo_model::Document) -> Option<u8> {
+    fn scan(blocks: &[bo_model::Block]) -> Option<u8> {
+        for b in blocks {
+            match b {
+                bo_model::Block::Paragraph(p) => {
+                    for r in &p.runs {
+                        for c in &r.content {
+                            let text = match c {
+                                bo_model::RunContent::Field { instr, .. } => instr.as_str(),
+                                bo_model::RunContent::Opaque(raw) => &raw.xml,
+                                _ => continue,
+                            };
+                            if !text.contains("TOC") {
+                                continue;
+                            }
+                            let rest = text.split("\\o").nth(1)?;
+                            let range = rest.trim_start().trim_start_matches('"');
+                            let hi = range.split('-').nth(1)?;
+                            let n: String = hi.chars().take_while(char::is_ascii_digit).collect();
+                            return n.parse().ok();
+                        }
+                    }
+                }
+                bo_model::Block::Table(t) => {
+                    for row in &t.rows {
+                        for cell in &row.cells {
+                            if let Some(n) = scan(&cell.blocks) {
+                                return Some(n);
+                            }
+                        }
+                    }
+                }
+                bo_model::Block::Opaque(_) => {}
+            }
+        }
+        None
+    }
+    doc.sections.iter().find_map(|s| scan(&s.blocks))
+}
+
 /// The section's page setup for the Page Setup dialog.
 fn section_json(
     doc: &bo_model::Document,
@@ -665,6 +719,15 @@ fn section_extra(doc: &bo_model::Document, sec: &bo_model::Section, v: &mut Valu
     v["mirror"] = json!(doc.pages.mirror_margins);
     v["twoOnOne"] = json!(doc.pages.two_on_one);
     v["bookFold"] = json!(doc.pages.book_fold);
+    // Round 28: the Columns dialog (§17.6.4 cols: space, sep, col widths).
+    v["colSpace"] = json!(sec.columns.space.0);
+    v["colSep"] = json!(sec.columns.separator);
+    v["colWidths"] = json!(sec
+        .columns
+        .cols
+        .iter()
+        .map(|c| json!([c.width.0, c.space.0]))
+        .collect::<Vec<_>>());
     v["lineNumbers"] = json!(sec.line_numbers.is_some());
     if let Some(ln) = &sec.line_numbers {
         v["lineNumbering"] = json!({

@@ -2940,12 +2940,31 @@ impl Flow {
             Some("margin") => (mt, page_h - mt - mb),
             _ => (self.y, 0.0),
         };
+        // The outer edges of the table's side borders sit on the position and bound the
+        // text beside it (measured, layout round 15, r14-09: a 0.5 pt grid at the margin
+        // draws its left line from 72.0 to 72.48 pt and the text beside it starts
+        // rightFromText after the right line's outer edge).
+        let half = |edge: usize, last: bool| {
+            tb.rows
+                .iter()
+                .filter_map(|r| {
+                    if last {
+                        r.cells.last()
+                    } else {
+                        r.cells.first()
+                    }
+                })
+                .filter_map(|c| c.edges[edge].as_ref())
+                .map(|b| b.size as f32 / 16.0)
+                .fold(0.0f32, f32::max)
+        };
+        let (bl, br) = (half(3, false), half(1, true));
         // §17.18.106 ST_XAlign / §17.18.109 ST_YAlign replace the offsets.
         let x = match f.x_align.as_deref() {
             Some("center") => href.0 + (href.1 - w) / 2.0,
-            Some("right" | "outside") => href.0 + href.1 - w,
-            Some("left" | "inside") => href.0,
-            _ => href.0 + f.x.to_pt(),
+            Some("right" | "outside") => href.0 + href.1 - w - br,
+            Some("left" | "inside") => href.0 + bl,
+            _ => href.0 + f.x.to_pt() + bl,
         };
         let y = match f.y_align.as_deref() {
             Some("top" | "inside") => vref.0,
@@ -2992,8 +3011,8 @@ impl Flow {
         let z = SideZone {
             y0: y - f.top_from_text.to_pt(),
             y1: y + h + f.bottom_from_text.to_pt(),
-            x0: x - f.left_from_text.to_pt(),
-            x1: x + w + f.right_from_text.to_pt(),
+            x0: x - bl - f.left_from_text.to_pt(),
+            x1: x + w + br + f.right_from_text.to_pt(),
             side: WrapText::BothSides,
             outline: None,
         };

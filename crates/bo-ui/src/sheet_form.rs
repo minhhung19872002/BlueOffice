@@ -311,6 +311,9 @@ pub(super) struct Form {
     /// Drop-downs of line widths that show a sample line after each item's name: control
     /// id and each item's width in points.
     pub combo_lines: Vec<(&'static str, Vec<f32>)>,
+    /// First item shown by an open drop-down list longer than its 12 rows (BlueDoc round 29:
+    /// the Symbol dialog's Font list scrolls).
+    drop_top: usize,
 }
 
 /// An entry of an open colour palette.
@@ -375,6 +378,7 @@ impl Form {
             drop_spans: Vec::new(),
             swatch_text: Vec::new(),
             combo_lines: Vec::new(),
+            drop_top: 0,
             font_k: 1.0,
             headings: false,
             radios: Vec::new(),
@@ -931,7 +935,8 @@ impl Form {
         }
         if let (Some((r, n)), Some((i, item))) = (self.drop_rect(), self.open) {
             if in_rect(r, lx, ly) {
-                let at = (((ly - r[1] - 1.0) / ROW_H).floor().max(0.0) as usize).min(n - 1);
+                let at = (((ly - r[1] - 1.0) / ROW_H).floor().max(0.0) as usize).min(n - 1)
+                    + self.drop_top;
                 if at != item {
                     self.open = Some((i, at));
                     return true;
@@ -975,7 +980,8 @@ impl Form {
         if let Some((i, _)) = self.open.take() {
             if let Some((r, n)) = self.drop_rect_for(i) {
                 if in_rect(r, lx, ly) {
-                    let at = (((ly - r[1] - 1.0) / ROW_H).floor().max(0.0) as usize).min(n - 1);
+                    let at = (((ly - r[1] - 1.0) / ROW_H).floor().max(0.0) as usize).min(n - 1)
+                        + self.drop_top;
                     let id = self.ctls[i].id;
                     if let Kind::Combo { sel, .. } = &mut self.ctls[i].kind {
                         *sel = at;
@@ -1021,7 +1027,9 @@ impl Form {
                 }
                 Event::None
             }
-            Kind::Combo { sel, .. } => {
+            Kind::Combo { sel, items } => {
+                // A long list opens scrolled to its chosen item.
+                self.drop_top = (*sel).min(items.len().saturating_sub(12));
                 self.open = Some((i, *sel));
                 Event::None
             }
@@ -1079,6 +1087,17 @@ impl Form {
 
     /// Mouse wheel over a list box scrolls it.
     pub fn wheel(&mut self, x: f32, y: f32, delta: f32) -> bool {
+        // An open drop-down list longer than its rows scrolls (round 29).
+        if let Some((i, _)) = self.open {
+            if let Kind::Combo { items, .. } = &self.ctls[i].kind {
+                let max = items.len().saturating_sub(12);
+                let step = if delta > 0.0 { -3_i64 } else { 3 };
+                let top = (self.drop_top as i64 + step).clamp(0, max as i64) as usize;
+                let moved = top != self.drop_top;
+                self.drop_top = top;
+                return moved;
+            }
+        }
         let (lx, ly) = self.local(x, y);
         let Some(i) = self.hit(lx, ly) else {
             return false;
@@ -1179,11 +1198,32 @@ impl Form {
             }
         }
         if let Some((i, item)) = self.open {
-            let n = self.drop_rect_for(i).map_or(0, |(_, n)| n);
+            let shown = self.drop_rect_for(i).map_or(0, |(_, n)| n);
+            let n = match &self.ctls[i].kind {
+                Kind::Combo { items, .. } => items.len(),
+                _ => shown,
+            };
+            let keep = |top: usize, at: usize| {
+                if at < top {
+                    at
+                } else if at >= top + shown {
+                    at + 1 - shown
+                } else {
+                    top
+                }
+            };
             match key {
                 Key::Escape => self.open = None,
-                Key::Up => self.open = Some((i, item.saturating_sub(1))),
-                Key::Down => self.open = Some((i, (item + 1).min(n.saturating_sub(1)))),
+                Key::Up => {
+                    let at = item.saturating_sub(1);
+                    self.drop_top = keep(self.drop_top, at);
+                    self.open = Some((i, at));
+                }
+                Key::Down => {
+                    let at = (item + 1).min(n.saturating_sub(1));
+                    self.drop_top = keep(self.drop_top, at);
+                    self.open = Some((i, at));
+                }
                 Key::Enter => {
                     self.open = None;
                     let id = self.ctls[i].id;
@@ -1892,8 +1932,18 @@ impl Form {
                 let d = self.dev(dr);
                 p.fill_rect(d[0], d[1], d[2], d[3], Rgba(0x64, 0x64, 0x64, 255));
                 p.fill_rect(d[0] + 1.0, d[1] + 1.0, d[2] - 2.0, d[3] - 2.0, WHITE);
-                for (k, s) in items.iter().enumerate().take(n) {
-                    let y = d[1] + ((1.0 + k as f32 * ROW_H) * self.k).round();
+                let top = self.drop_top;
+                if items.len() > n {
+                    // Scroll thumb of a long list (round 29), a thin bar at the right edge.
+                    let frac = n as f32 / items.len() as f32;
+                    let th = ((d[3] - 2.0) * frac).max(8.0);
+                    let ty = d[1]
+                        + 1.0
+                        + (d[3] - 2.0 - th) * top as f32 / (items.len() - n).max(1) as f32;
+                    p.fill_rect(d[0] + d[2] - 5.0 * self.k, ty, 3.0 * self.k, th, ARROW);
+                }
+                for (k, s) in items.iter().enumerate().skip(top).take(n) {
+                    let y = d[1] + ((1.0 + (k - top) as f32 * ROW_H) * self.k).round();
                     let rh = (ROW_H * self.k).round();
                     if k == item {
                         p.fill_rect(d[0] + 1.0, y, d[2] - 2.0, rh, SEL);

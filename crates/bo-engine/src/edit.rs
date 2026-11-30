@@ -1590,6 +1590,11 @@ impl crate::Engine {
             let r = self.doc_picture_style(&pc)?;
             return Ok(serde_json::to_string(&r).unwrap_or_default());
         }
+        // Round 29: Set as Default Shape / Text Box.
+        if v["cmd"] == "shapeSetDefault" {
+            let tb = v["textBox"].as_bool().unwrap_or(false);
+            return self.doc_shape_set_default(tb);
+        }
         // Round 20: Shape Format fills, transparency, Shape Effects, WordArt Styles.
         if let Some(sc) = crate::doc_shapestyle::ShapeStyleCommand::parse(&v) {
             let r = self.doc_shape_style(&sc)?;

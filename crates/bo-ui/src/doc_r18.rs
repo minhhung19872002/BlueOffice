@@ -290,6 +290,12 @@ impl DocWindow {
                 for (preset, key, en) in PRESETS {
                     items.push(item(self.r18_t(key, en), format!("r18.preset:{preset}")));
                 }
+                // Round 29: Edit Points after Change Shape, as the reference's Edit Shape.
+                items.push(item(
+                    self.r28_t("doc28.editPoints", "Edit Points")
+                        .replace('&', ""),
+                    "r29.editPoints".into(),
+                ));
             }
         }
         let anchor = self.ribbon.rect_of(RibbonHit::Command(id)).unwrap_or([

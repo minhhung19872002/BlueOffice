@@ -1592,3 +1592,55 @@ phía trước và cửa sổ dưới điểm là của tiến trình mình, hai
 phía trước và vị trí con trỏ; không phím nào khác). Kết quả: dòng giống menu mở bằng bàn phím; *không* có dòng Search khi chỉ
 có con trỏ (BlueDoc nay chỉ hiện Search "…" khi có vùng chọn) và *không* gợi ý viết hoa cho chữ đầu ô bảng ("cell" — BlueDoc
 bỏ gợi ý `capitalize` trong bảng). Biểu tượng của dòng mờ nay mờ theo nhãn (`popup.rs`), dòng mới có biểu tượng của BlueOffice.
+
+## Vòng 29 — BlueDoc: hộp Symbol, Edit Points, Set as Default Shape, Word Count, Insert Table, Cross-reference, Caption › New Label, menu phương trình (2026-11-30)
+
+Đối chiếu chạy phiên riêng mở bằng COM trên bản sao `ctx-base.docx` trong scratch (chỉ đọc, không lưu, không in), hộp thoại
+mở bằng `Dialogs(n).Display()` ở runspace thứ hai, chụp bằng PrintWindow, thẻ chọn bằng nhấp *gửi qua PostMessage*, đóng bằng
+`WM_COMMAND IDCANCEL` / `WM_CLOSE`. **Không dùng nhập liệu thật.** Cài đặt lâu dài của đối chiếu: trước mỗi lượt xuất khoá
+`HKCU\Software\Microsoft\Office\16.0\Word` (`reg export`), sau khi Word thoát so sánh và nhập lại bản cũ (Word tự ghi
+`Data\Settings`, `Data\Toolbars`, `Options\AppWindowPos`, `Reading Locations` khi thoát — đã trả về nguyên trạng, so sánh lại 0
+dòng khác). Phông của hộp Symbol bên đối chiếu (Wingdings 2, lần dùng cuối của chủ dự án) không bị đổi.
+
+**Hộp Symbol (việc 1).** Đo trên ảnh đối chiếu 681 × 521 (có viền vô hình 8 px) → 665 × 513: hai thẻ *Symbols* / *Special
+Characters*; ô Font (57, 88, 242 × 26) và Subset (382, 88, 256 × 26, chỉ khi "(normal text)" / phông Unicode); lưới 16 × 4 ô
+37 × 40 px (đường kẻ đen 1 px, khung #828790, ô chọn #0078D4 cách viền 1 px trắng + khung chấm khi có bàn phím), thanh cuộn
+mảnh 20 px (#F0F0F0, ngón #858585 rộng 3 px); chữ trong ô cỡ 1,75 × chữ hộp thoại (chữ hoa "€" cao 18 px như đối chiếu);
+Recently used symbols 16 ô (24, 316, 596 × 44); Unicode name (tên theo Unicode Character Database, viết hoa đầu từ như đối
+chiếu: "Euro Sign"; phông ký hiệu: "Wingdings 2: 32"); Character code + from (Unicode (hex) / ASCII (decimal) / ASCII (hex);
+Symbol (decimal) / Symbol (hex) cho phông ký hiệu — mã 32–255 = U+F020–U+F0FF); AutoCorrect… (mở hộp AutoCorrect với ký tự
+trong "With"), Shortcut Key… (Customize Keyboard), "Shortcut key: 20AC, Alt+X". Thẻ Special Characters: 20 dòng như đối chiếu
+(ký tự, tên, cột phím tắt đọc từ ảnh đối chiếu trên máy này), dòng 17 px, chọn #0078D4. Insert chèn và giữ hộp mở, Cancel
+thành Close; nhấp đúp chèn; Enter chèn; phím mũi tên / Page Up/Down / Home / End đi trong lưới; lăn chuột cuộn từng hàng.
+Ký tự của phông khác "(normal text)" được chèn với phông đó (§17.3.2.26 rFonts). Ký hiệu dùng gần đây dùng chung với thư viện
+Symbol của dải lệnh (cả phông ký hiệu: thư viện vẽ bằng phông đó, chèn lại kèm phông). More Symbols… của thư viện mở hộp này
+(trước là lưới lớn trong thả xuống). Danh sách thả dài của hộp thoại (Font) nay cuộn được (12 dòng, thanh mảnh, lăn chuột,
+mũi tên) — `sheet_form.rs`, không đổi gì với danh sách ≤ 12 mục.
+
+**Hình (việc 2).** *Edit Points* (menu chuột phải của hình và Shape Format › Edit Shape ▾): đường viền của hình hiện màu đỏ
+#C00000, đỉnh là ô vuông đen 7 px (125 %), đỉnh đang chọn có hai tay nắm (ô trắng viền xám trên cuống xám); kéo đỉnh / tay nắm,
+nhấp lên đường viền thêm điểm và kéo, Delete xoá điểm; menu chuột phải trên đỉnh: Add Point, Delete Point, Open / Close Path,
+Smooth / Straight / Corner Point (dấu chọn theo loại điểm); trên đoạn: Add Point, Delete Segment, Open / Close Path, Straight /
+Curved Segment; Exit Edit Points; Esc hay nhấp ngoài thì thoát. Hình preset được "nướng" thành §20.1.9.8 custGeom ở lần sửa đầu
+như đối chiếu (`bo_drawingml::freeform::editable`), mỗi lần thả chuột là một bước hoàn tác (lệnh mới `shapeGeometry`).
+*Set as Default Shape / Text Box Style* (trước mờ): nền + viền của hình chọn thành mặc định cho hình / hộp văn bản mới, lưu
+trong tài liệu như đối chiếu — trong phần chủ đề §20.1.6.7 objectDefaults (§20.1.4.1.27 spDef / §20.1.4.1.28 txDef), lệnh
+`shapeSetDefault`; mở lại tệp thì hình mới vẫn theo mặc định. *Thanh công cụ mini của hình*: Style, Fill, Outline (trước là
+Style / Crop của ảnh).
+
+**Hộp thoại (việc 3).** Chụp lại đối chiếu (chờ vẽ xong 3 s): Page Setup, Word Count, Find and Replace, Insert Hyperlink,
+Insert Table, Bookmark, Caption, Cross-reference, Envelopes and Labels. Đã sửa:
+- *Word Count* trước là hộp chung nhỏ; nay như đối chiếu 294 × 281: Statistics: Pages, Words, Characters (no spaces),
+  Characters (with spaces), Paragraphs, Lines (số canh phải; Lines = dòng thân văn bản của bố cục), "Include textboxes,
+  footnotes and endnotes" (đổi số khi bấm), Close; số của vùng chọn khi có chọn.
+- *Insert Table* 340 × 330 → 299 × 348 như đối chiếu; thêm ô "Fixed column width: Auto"; Remember dimensions for new tables
+  dùng được (lần sau mở với cỡ đã nhớ); phím truy cập c / r / s; mở với tiêu điểm ở Number of columns, chữ được chọn.
+- *Cross-reference*: 8 loại tham chiếu như đối chiếu (Numbered item, Heading, Bookmark, Footnote, Endnote, Equation, Figure,
+  Table; mở ở Heading), "Insert reference to" theo loại, "For which …" theo loại, đề mục của tài liệu (Heading 1–9) là đích,
+  Separate numbers with (mờ như đối chiếu), Insert mờ tới khi chọn đích, nút Cancel.
+- *Caption*: New Label… dùng được (hộp New Label, nhãn mới được chọn, "Chart 1"), Delete Label cho nhãn tự thêm.
+- Phím truy cập của Bookmark, Caption, Page Setup, Envelopes and Labels theo nhãn đối chiếu.
+
+**Menu phương trình (việc 4).** BlueDoc (con trỏ trong phương trình qua engine): trước có ô "Search the menus" ở đầu, đối chiếu
+không có — đã bỏ; các dòng còn lại khớp (Cut / Copy / Copy as Markdown mờ, Paste Options, Copy Link to Location…, Professional,
+Linear, Save as New Equation…, Font…, Paragraph…).

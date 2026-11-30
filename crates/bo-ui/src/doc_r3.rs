@@ -1472,6 +1472,8 @@ impl DocWindow {
                 return Some(false);
             }
             let out = f.input(input);
+            // Round 29: glyphs newly shown by the Symbol dialog are measured for centring.
+            f.r29_measure(_text);
             return Some(self.form_out(out));
         }
         if let Some(m) = self.r3.paste_menu.as_mut() {

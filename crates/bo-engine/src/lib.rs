@@ -75,6 +75,7 @@ pub mod props;
 pub mod review;
 pub mod security;
 mod security_cmd;
+pub mod shapedef29;
 pub mod sheet;
 pub mod sigline;
 pub mod slide_compare;

@@ -66,6 +66,8 @@ mod r26;
 mod r27;
 #[path = "doc_r28.rs"]
 mod r28;
+#[path = "doc_r29.rs"]
+mod r29;
 #[path = "doc_r3.rs"]
 mod r3;
 #[path = "doc_r4.rs"]
@@ -424,6 +426,7 @@ pub struct DocWindow {
     r26: Box<r26::R26>,
     r27: Box<r27::R27>,
     r28: Box<r28::R28>,
+    r29: Box<r29::R29>,
 }
 
 /// Font sizes offered by the size box (points).
@@ -650,6 +653,7 @@ impl DocWindow {
             r26: Box::default(),
             r27: Box::default(),
             r28: Box::default(),
+            r29: Box::default(),
         }
     }
 
@@ -685,7 +689,8 @@ impl DocWindow {
             .unwrap_or([0.0, self.ribbon.bottom(), 1.0, 0.0]);
         let more = self.t("docTable.moreSymbols", "More Symbols…");
         self.menu = None;
-        let grid = SymbolGrid::open(anchor, &self.recent_symbols, more, self.scale);
+        let mut grid = SymbolGrid::open(anchor, &self.recent_symbols, more, self.scale);
+        grid.fonts = self.r29_symbol_fonts();
         self.symbol_grid = Some(grid);
         true
     }
@@ -770,9 +775,10 @@ impl DocWindow {
         Some(match *input {
             Input::Move { x, y } | Input::Drag { x, y } => grid.hover(x, y),
             Input::Press { x, y, .. } => match grid.press(x, y) {
+                // More Symbols…: the Symbol dialog (round 29).
                 Some(SymbolPick::More) => {
-                    grid.show_more(self.size.0);
-                    true
+                    self.ribbon.clear_pointer();
+                    self.r29_open_symbol()
                 }
                 Some(SymbolPick::Char(c)) => {
                     self.symbol_grid = None;
@@ -780,7 +786,7 @@ impl DocWindow {
                     self.recent_symbols.retain(|x| *x != c);
                     self.recent_symbols.insert(0, c);
                     self.recent_symbols.truncate(20);
-                    self.view.handle(Input::Text(c.to_string()))
+                    self.r29_insert_gallery(c)
                 }
                 None => {
                     self.symbol_grid = None;
@@ -2342,6 +2348,9 @@ impl DocWindow {
         if let Some(r) = self.r21_guard(id) {
             return r;
         }
+        if let Some(r) = self.r29_action(id) {
+            return r;
+        }
         if let Some(r) = self.r28_action(id) {
             return r;
         }
@@ -2517,7 +2526,7 @@ impl DocWindow {
             "format.fontSettings" => self.open_dialog(DialogKind::Font),
             "format.paragraphSettings" => self.open_dialog(DialogKind::Paragraph),
             "review.newComment" => self.open_dialog(DialogKind::Comment),
-            "review.wordCount" => self.open_dialog(DialogKind::WordCount),
+            "review.wordCount" => self.r29_word_count(),
             "review.showComments" => self.toggle_comments(),
             "review.deleteComment" => match self.view.comment_at_caret() {
                 Some(id) => catalog::from_json(json!({ "cmd": "deleteComment", "id": id }))
@@ -3354,6 +3363,10 @@ impl DocWindow {
                 return redraw;
             }
         }
+        // Round 29: Edit Points of a shape.
+        if let Some(redraw) = self.r29_input(&input) {
+            return redraw;
+        }
         // Round 27: Insert, the keypad, F6 regions, F1 help, overtype.
         if let Some(redraw) = self.r27_input(&input, text) {
             return redraw;
@@ -4134,6 +4147,7 @@ impl DocWindow {
         self.r9_paint(p);
         self.paint_read_arrows(p);
         self.paint_story_frame(p);
+        self.r29_paint(p);
         // Title bar and ribbon: one cached layer, redrawn only when what it shows changes
         // (typing changes the document, not the ribbon).
         let chrome_h = self.chrome_bottom();

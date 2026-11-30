@@ -59,7 +59,7 @@ fn symbol_gallery_inserts_and_remembers_the_symbol() {
     assert!(doc_text(&w).contains('π'));
     assert_eq!(w.recent_symbols[0], 'π', "most recent first");
     assert_eq!(w.recent_symbols.len(), 20);
-    // More Symbols… shows the larger grid in place, with Vietnamese letters.
+    // More Symbols… opens the Symbol dialog (round 29).
     w.action("insert.symbol");
     let more = w
         .symbol_grid
@@ -67,11 +67,10 @@ fn symbol_gallery_inserts_and_remembers_the_symbol() {
         .map(SymbolGrid::more_center)
         .expect("open");
     press(&mut w, more);
-    let g = w.symbol_grid.as_ref().expect("still open");
-    assert!(g.more);
-    let at = g.center_of('₫').expect("dong sign");
-    press(&mut w, at);
-    assert!(doc_text(&w).contains('₫'));
+    assert!(w.symbol_grid.is_none());
+    assert!(w.r3.form.is_some(), "the Symbol dialog");
+    w.handle(Input::Key(Key::Escape, Mods::default()), &Fixed);
+    assert!(w.r3.form.is_none());
     w.action("insert.symbol");
     w.handle(Input::Key(Key::Escape, Mods::default()), &Fixed);
     assert!(w.symbol_grid.is_none());

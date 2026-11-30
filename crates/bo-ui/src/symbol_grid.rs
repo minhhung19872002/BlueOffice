@@ -1,7 +1,6 @@
 //! Insert › Symbol drop-down of BlueDoc: recently used symbols as a 5 × 4 grid of large
-//! glyphs, then "More Symbols…", as on a desktop word processor. "More Symbols…" opens a
-//! larger grid of the common symbol blocks (Latin-1, Vietnamese letters, punctuation,
-//! currency, arrows, mathematical operators) in the same drop-down.
+//! glyphs, then "More Symbols…", as on a desktop word processor. "More Symbols…" opens the
+//! Symbol dialog (round 29, doc_symbol29.rs).
 use crate::theme::Theme;
 use crate::{Font, Painter, TextMeasure, TextStyle};
 use bo_render::Rgba;
@@ -14,42 +13,6 @@ pub(crate) const DEFAULT_RECENT: [char; 20] = [
     '€', '£', '¥', '©', '®', '™', '±', '≠', '≤', '≥', '÷', '×', '∞', 'µ', 'α', 'β', 'π', 'Ω', '∑',
     '☺',
 ];
-
-/// Characters of the larger grid (More Symbols…).
-fn more_symbols() -> Vec<char> {
-    let mut out: Vec<char> = Vec::new();
-    // Latin-1 punctuation and signs, Unicode §C1 Controls and Latin-1 Supplement.
-    out.extend(('\u{a1}'..='\u{bf}').filter(|c| *c != '\u{ad}'));
-    out.extend(['×', '÷']);
-    // Vietnamese letters with horn and breve, Latin Extended-A / -B.
-    out.extend(['Ă', 'ă', 'Đ', 'đ', 'Ơ', 'ơ', 'Ư', 'ư', '₫']);
-    // General punctuation.
-    out.extend([
-        '–', '—', '‘', '’', '“', '”', '„', '†', '‡', '•', '…', '‰', '′', '″', '‹', '›',
-    ]);
-    // Currency.
-    out.extend(['€', '£', '¥', '₩', '₹', '₽', '₺', '₿']);
-    // Letter-like symbols and number forms.
-    out.extend([
-        '℃', '℉', '№', '℗', '™', 'Ω', '℮', '⅓', '⅔', '⅛', '⅜', '⅝', '⅞',
-    ]);
-    // Arrows.
-    out.extend(['←', '↑', '→', '↓', '↔', '↕', '⇐', '⇒', '⇔']);
-    // Mathematical operators.
-    out.extend([
-        '∀', '∂', '∃', '∅', '∇', '∈', '∉', '∏', '∑', '−', '√', '∝', '∞', '∠', '∧', '∨', '∩', '∪',
-        '∫', '≈', '≠', '≡', '≤', '≥', '⊂', '⊃', '⊆', '⊇',
-    ]);
-    // Greek letters.
-    out.extend('α'..='ω');
-    // Geometric shapes and miscellaneous symbols.
-    out.extend([
-        '■', '□', '▲', '△', '▼', '▽', '◆', '◇', '○', '●', '★', '☆', '☎', '☐', '☑', '☒', '☺', '♠',
-        '♣', '♥', '♦', '✓', '✔', '✗',
-    ]);
-    out.dedup();
-    out
-}
 
 /// What a press in the drop-down picked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,6 +38,8 @@ pub(crate) struct SymbolGrid {
     more_label: String,
     /// Measured glyph sizes, in grid order.
     glyphs: Vec<(f32, f32)>,
+    /// Fonts of symbols inserted from a symbol font (round 29 Symbol dialog).
+    pub(crate) fonts: Vec<(char, String)>,
 }
 
 impl SymbolGrid {
@@ -89,17 +54,8 @@ impl SymbolGrid {
             hover: None,
             more_label,
             glyphs: Vec::new(),
+            fonts: Vec::new(),
         }
-    }
-
-    /// Switch to the larger grid of symbol blocks.
-    pub(crate) fn show_more(&mut self, window_w: f32) {
-        self.more = true;
-        self.chars = more_symbols();
-        self.cols = 16;
-        self.hover = None;
-        let (w, _) = self.size();
-        self.x = self.x.min((window_w - w - self.px(4.0)).max(0.0));
     }
 
     fn px(&self, v: f32) -> f32 {
@@ -204,7 +160,16 @@ impl SymbolGrid {
 
     /// Monochrome symbol face for the miscellaneous symbols and dingbats (U+2600 to U+27BF),
     /// so a face like U+263A matches the other cells' weight instead of a colour emoji.
-    fn symbol_font(&self, c: char) -> Option<Font<'static>> {
+    fn symbol_font(&self, c: char) -> Option<Font<'_>> {
+        if let Some((_, f)) = self.fonts.iter().find(|(x, _)| *x == c) {
+            return Some(Font {
+                family: f,
+                size: self.glyph_style().size,
+                weight: 400,
+                italic: false,
+                underline: false,
+            });
+        }
         ('\u{2600}'..='\u{27bf}').contains(&c).then(|| Font {
             family: "Segoe UI Symbol",
             size: self.glyph_style().size,

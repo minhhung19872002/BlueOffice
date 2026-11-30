@@ -211,7 +211,20 @@ impl Session {
         width: i64,
         height: i64,
     ) -> Result<(usize, usize)> {
-        let shape = shape_of(spec);
+        self.insert_shape_with(spec, width, height, &|_| {})
+    }
+
+    /// [Self::insert_shape] with the new shape restyled by style first (BlueDoc round 29:
+    /// Set as Default Shape / Text Box, the theme's §20.1.4.1.27 spDef / §20.1.4.1.28 txDef).
+    pub fn insert_shape_with(
+        &mut self,
+        spec: &ShapeSpec,
+        width: i64,
+        height: i64,
+        style: &dyn Fn(&mut bo_model::Shape),
+    ) -> Result<(usize, usize)> {
+        let mut shape = shape_of(spec);
+        style(&mut shape);
         let wrap = if spec.text_box {
             Wrap::Square
         } else {

@@ -471,6 +471,8 @@ impl DocWindow {
     pub(super) fn r11_insert_table_dialog(&mut self) -> bool {
         let c = FormContext {
             inches: self.units.inches,
+            // Round 29: Remember dimensions for new tables.
+            extra: self.r29_table_extra(),
             ..FormContext::default()
         };
         self.r3.form = Some(doc_forms::open(

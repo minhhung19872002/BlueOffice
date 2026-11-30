@@ -364,20 +364,24 @@ impl DocWindow {
                 "r28.shapeText",
                 true,
             ));
-            rows.push(dim(
+            rows.push(row(
                 t("doc28.editPoints", "&Edit Points"),
-                "ctx.none",
+                "r29.editPoints",
                 false,
             ));
             arrange(&mut rows);
             rows.push(row(self.r10_label("altText"), "picture.altText", true));
-            rows.push(dim(
+            rows.push(row(
                 if text_box {
                     t("doc28.defaultTextBox", "Set as &Default Text Box Style")
                 } else {
                     t("doc28.defaultShape", "Set as &Default Shape Style")
                 },
-                "ctx.none",
+                if text_box {
+                    "r29.setDefaultTextBox"
+                } else {
+                    "r29.setDefaultShape"
+                },
                 false,
             ));
             rows.push(row(
@@ -540,6 +544,16 @@ impl DocWindow {
             lookup(&mut rows, true);
             link_comment(&mut rows, link.is_none());
         }
+        // Round 29: inside an equation the reference's menu has no "Search the menus" box.
+        let head = if equation && rows.first().is_some_and(|r| r.label.is_empty()) {
+            rows.remove(0);
+            for g in &mut glyphs {
+                g.0 -= 1;
+            }
+            head - 1
+        } else {
+            head
+        };
         // Round 28: the object rows show their ribbon commands' icons, as the reference.
         for r in &mut rows {
             if r.icon.is_none() {
@@ -619,7 +633,11 @@ impl DocWindow {
         f: &bo_edit::FormatState,
     ) -> MiniBar {
         let k = self.scale / 1.25;
-        let (bw, bh) = if picture {
+        // Round 29: a shape's bar is Style, Fill, Outline, as the reference's.
+        let shape = picture && self.r29_shape_selected();
+        let (bw, bh) = if shape {
+            (180.0, 94.0)
+        } else if picture {
             m::BAR_PICTURE
         } else if table {
             m::BAR_TABLE
@@ -665,6 +683,12 @@ impl DocWindow {
                 b("ctx.sub.insert", 346.0, 5.0, 58.0, 84.0),
                 b("table.deleteCell", 404.0, 5.0, 58.0, 84.0),
                 b("review.newComment", 463.0, 5.0, 77.0, 84.0),
+            ]
+        } else if shape {
+            vec![
+                b("shape.styleMore", 5.0, 5.0, 58.0, 84.0),
+                b("shape.fill", 63.0, 5.0, 54.0, 84.0),
+                b("shape.outline", 117.0, 5.0, 58.0, 84.0),
             ]
         } else if picture {
             vec![
@@ -1049,8 +1073,8 @@ impl DocWindow {
         let s = self.scale;
         let k = s / 1.25;
         let t = &self.theme;
-        // "Search the menus" box in the first row.
-        {
+        // "Search the menus" box in the first row (none inside an equation, round 29).
+        if menu.items().first().is_some_and(|i| i.label.is_empty()) {
             let [rx, ry, rw, rh] = menu.row_rect(0);
             p.fill_rect(rx, ry, rw, rh, Rgba(255, 255, 255, 255));
             let inset = (6.0 * k).round();
@@ -1216,6 +1240,9 @@ impl DocWindow {
                 | "review.newComment"
                 | "picture.quickStyles"
                 | "picture.crop"
+                | "shape.styleMore"
+                | "shape.fill"
+                | "shape.outline"
                 | "ctx.sub.insert"
                 | "table.deleteCell" => {
                     let size = (32.0 * s / 1.25 * 1.0).round();
@@ -1231,14 +1258,24 @@ impl DocWindow {
                         self.icons
                             .draw(p, icon, ix, by + (6.0 * s).round(), size, colors(t, true));
                     }
-                    let label = self.r10_label(match *id {
-                        "review.newComment" => "newCommentBtn",
-                        "picture.crop" => "crop",
-                        "picture.quickStyles" => "style",
-                        "ctx.sub.insert" => "insertBtn",
-                        "table.deleteCell" => "deleteBtn",
-                        _ => "styles",
-                    });
+                    let label = match *id {
+                        "shape.fill" => self.r28_t("doc29.fillBtn", "Fill"),
+                        "shape.outline" => self.r28_t("doc29.outlineBtn", "Outline"),
+                        "shape.styleMore" => self.r10_label("style"),
+                        _ => String::new(),
+                    };
+                    let label = if !label.is_empty() {
+                        label
+                    } else {
+                        self.r10_label(match *id {
+                            "review.newComment" => "newCommentBtn",
+                            "picture.crop" => "crop",
+                            "picture.quickStyles" => "style",
+                            "ctx.sub.insert" => "insertBtn",
+                            "table.deleteCell" => "deleteBtn",
+                            _ => "styles",
+                        })
+                    };
                     let mut ly = by + size + (10.0 * s).round();
                     for part in label.split(' ') {
                         let tw = part.chars().count() as f32 * style.size * 0.5;

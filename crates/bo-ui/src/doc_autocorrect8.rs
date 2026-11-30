@@ -685,6 +685,13 @@ impl AutoCorrectDialog {
     }
 
     /// Check boxes in BlueDoc's accent (the window's theme), as its other dialogs.
+    /// Opened from the Symbol dialog (round 29): the symbol in "With", the keyboard in
+    /// "Replace".
+    pub(crate) fn prefill_with(&mut self, with: &str) {
+        self.form.set_text("to", with);
+        self.form.focus("from");
+    }
+
     pub(crate) fn set_accent(&mut self, fill: Rgba, edge: Rgba) {
         self.accent = Some((fill, edge));
         self.form.set_accent(fill, edge);

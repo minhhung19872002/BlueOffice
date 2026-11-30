@@ -75,6 +75,10 @@ pub enum ShapeStyleCommand {
     /// "flat","join":"round"|"bevel"|"miter","compound":"sng"|"dbl"|"thickThin"|"thinThick"|
     /// "tri","gradient":{…as shapeGradient…}|"none"}`; what is left out stays.
     LineFormat(Value),
+    /// Round 29 (Edit Points): the shape's outline as a §20.1.9.8 custGeom with literal
+    /// coordinates (`{"cmd":"shapeGeometry","xml":"<a:custGeom>…"}`); a preset shape becomes
+    /// a freeform, as the reference converts it on the first edit.
+    Geometry(String),
 }
 
 impl ShapeStyleCommand {
@@ -130,6 +134,7 @@ impl ShapeStyleCommand {
             "shapeTextWarp" => ShapeStyleCommand::Warp(s("preset")?),
             "shapeLineFormat" => ShapeStyleCommand::LineFormat(v.clone()),
             "shapeAddText" => ShapeStyleCommand::AddText,
+            "shapeGeometry" => ShapeStyleCommand::Geometry(s("xml")?),
             "shapeRotateWithShape" => ShapeStyleCommand::RotateWithShape(v.get("on")?.as_bool()?),
             "wordArtStyle" => {
                 ShapeStyleCommand::WordArt(usize::try_from(v.get("index")?.as_u64()?).ok()?)
@@ -695,6 +700,12 @@ fn apply(
             st.rot_with_shape = (!*on).then_some(false);
         }
         ShapeStyleCommand::LineFormat(v) => line_format(v, sh, &mut st)?,
+        ShapeStyleCommand::Geometry(xml) => {
+            if !xml.trim_start().starts_with("<a:custGeom") {
+                return Err("badGeometry".into());
+            }
+            st.cust_geom = Some(xml.clone());
+        }
         ShapeStyleCommand::Insets(ins) => {
             for (slot, pt) in sh.insets.iter_mut().zip(ins) {
                 #[allow(clippy::cast_possible_truncation)]

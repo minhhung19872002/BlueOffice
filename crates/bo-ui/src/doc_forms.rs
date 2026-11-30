@@ -17,6 +17,10 @@ use form::{Form, Kind};
 mod access28;
 #[path = "doc_forms28.rs"]
 mod r28;
+#[path = "doc_symbol29.rs"]
+pub(crate) mod r29;
+#[path = "doc_forms29.rs"]
+mod r29d;
 #[path = "doc_forms5.rs"]
 mod r5;
 
@@ -265,6 +269,12 @@ pub(crate) enum DocFormKind {
     AutoFormat27,
     /// Layout › Columns › More Columns… (round 28).
     Columns28,
+    /// Insert › Symbol › More Symbols… (round 29).
+    Symbol29,
+    /// Review › Word Count (round 29).
+    WordCount29,
+    /// Caption › New Label… (round 29).
+    NewLabel29,
 }
 
 /// What the owner does after an input.
@@ -353,6 +363,10 @@ pub(crate) struct DocForm {
     drag: Option<&'static str>,
     /// Round 28 Columns dialog: text width, spacing (twips), inches (1) or not (0).
     r28cols: Vec<f32>,
+    /// Round 29 Symbol dialog state.
+    r29: Option<Box<r29::Sym29>>,
+    /// Round 29 Cross-reference targets: (type, id, label).
+    r29_xref: Vec<(String, String, String)>,
 }
 
 /// Reference ids of `ST_NumberFormat` values offered for notes (§17.18.59).
@@ -569,6 +583,8 @@ impl DocForm {
             r17: None,
             drag: None,
             r28cols: Vec::new(),
+            r29: None,
+            r29_xref: Vec::new(),
         }
     }
 
@@ -830,6 +846,7 @@ impl DocForm {
 
     pub(crate) fn layout(&mut self, m: &dyn TextMeasure, size: (f32, f32), scale: f32) {
         self.form.layout(m, size, scale);
+        self.r29_measure(m);
         let mut strings: Vec<String> = self.radios.iter().map(|r| r.label.clone()).collect();
         strings.extend(self.preview.iter().cloned());
         strings.extend(self.words.iter().map(|w| w.1.clone()));
@@ -860,6 +877,10 @@ impl DocForm {
 
     /// Handle an input; `None` lets it through (never for a modal dialog).
     pub(crate) fn input(&mut self, input: &Input) -> FormOut {
+        // Symbol dialog grid, recent row and Special Characters list (round 29).
+        if let Some(out) = self.r29_input(input) {
+            return out;
+        }
         let ev = match input {
             Input::Text(s) => self.form.type_text(s),
             Input::Key(Key::Escape, _) => Event::Cancel,
@@ -968,8 +989,10 @@ impl DocForm {
                 self.form.enable("footPos", foot);
                 self.form.enable("endPos", !foot);
             }
-            (DocFormKind::CrossRef, "type") => {}
+            (DocFormKind::CrossRef, "type" | "list") => self.r29_xref_changed(id),
             (DocFormKind::Caption, "label" | "exclude") => {
+                let custom = !CAPTION_LABELS.contains(&self.text("label").as_str());
+                self.form.enable("deleteLabel", custom);
                 let label = self.text("label");
                 let text = if self.on("exclude") {
                     "1".to_owned()
@@ -983,6 +1006,8 @@ impl DocForm {
                 self.form.enable("bookmark", range);
             }
             (DocFormKind::Protect, _) => {}
+            (k, _) if r29::handles(k) => self.r29_changed(id),
+            (k, _) if r29d::handles(k) => self.r29d_changed(id),
             (k, _) if r28::handles(k) => self.r28_changed(id),
             (k, _) if r24::handles(k) || r26::handles(k) || r27::handles(k) => {}
             (k, _) if r23::handles(k) => self.r23_changed(id),
@@ -1011,6 +1036,12 @@ impl DocForm {
     }
 
     fn clicked(&mut self, id: &str) -> FormOut {
+        if let Some(out) = self.r29_clicked(id) {
+            return out;
+        }
+        if let Some(out) = self.r29d_clicked(id) {
+            return out;
+        }
         if let Some(out) = self.r28_clicked(id) {
             return out;
         }
@@ -1175,6 +1206,15 @@ impl DocForm {
     }
 
     fn ok(&mut self) -> FormOut {
+        if let Some(out) = self.r29_ok() {
+            return out;
+        }
+        if let Some(out) = self.r29_table_ok() {
+            return out;
+        }
+        if let Some(out) = self.r29d_ok() {
+            return out;
+        }
         if let Some(out) = self.r28_ok() {
             return out;
         }
@@ -1384,7 +1424,7 @@ impl DocForm {
             }
             DocFormKind::CrossRef => match self.sel("list").and_then(|i| self.ids.get(i)) {
                 Some(target) => {
-                    let page = self.sel("to") == Some(1);
+                    let page = self.r29_xref_page();
                     FormOut::Run(
                         vec![
                             json!({ "cmd": "insertCrossReference", "target": target, "page": page }),
@@ -1544,6 +1584,9 @@ impl DocForm {
             DocFormKind::Help27 | DocFormKind::AutoFormat27 => FormOut::Redraw,
             // Round 28: answered by `r28_ok` above.
             DocFormKind::Columns28 => FormOut::Redraw,
+            // Round 29: answered by `r29_ok` above.
+            DocFormKind::Symbol29 => FormOut::Redraw,
+            DocFormKind::WordCount29 | DocFormKind::NewLabel29 => FormOut::Close,
         }
     }
 
@@ -1563,6 +1606,8 @@ impl DocForm {
                 || r26::paint_canvas(this, id, r, p, &font)
                 || r27::paint_canvas(this, id, r, p, &font)
                 || r28::paint_canvas(this, id, r, p, &font)
+                || r29::paint_canvas(this, id, r, p, &font)
+                || r29d::paint_canvas(this, id, r, p, &font)
                 || r22::paint_canvas(this, id, r, p, &font)
                 || r17::paint_canvas(this, id, r, p, &font)
                 || r15::paint_canvas(this, id, r, p, &font)
@@ -1924,6 +1969,9 @@ fn paint_envelope(p: &mut dyn Painter, r: [f32; 4]) {
 pub(crate) fn open(kind: DocFormKind, s: &Strings, c: &FormContext) -> DocForm {
     let mut f = open_inner(kind, s, c);
     r28::adjust(&mut f, s, c);
+    r29d::adjust(&mut f, s, c);
+    r29d::adjust_xref(&mut f, s, c);
+    r29d::access(&mut f);
     access28::apply(&mut f);
     f
 }
@@ -3456,6 +3504,9 @@ fn open_inner(kind: DocFormKind, s: &Strings, c: &FormContext) -> DocForm {
         | DocFormKind::Placeholder26 => r26::open(kind, s, c),
         DocFormKind::Help27 | DocFormKind::AutoFormat27 => r27::open(kind, s, c),
         DocFormKind::Columns28 => r28::open(kind, s, c),
+        DocFormKind::Symbol29 => r29::open(kind, s, c),
+        DocFormKind::WordCount29 => r29d::open(kind, s, c),
+        DocFormKind::NewLabel29 => r29d::open_new_label(kind, s),
         DocFormKind::Zoom => {
             let mut f = DocForm::new(kind, &tr("docR4.zoomTitle", "Zoom"), (381.0, 258.0), vec![]);
             f.label(

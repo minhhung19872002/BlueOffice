@@ -266,6 +266,8 @@ impl Engine {
                 height,
             } => {
                 self.close_text_box()?;
+                // Round 29: the document's default shape / text box style.
+                let def = self.doc_shape_default(*text_box);
                 let s = self.session.as_mut().ok_or(EngineError::NoDocument)?;
                 let spec = ShapeSpec {
                     preset: preset.clone(),
@@ -273,7 +275,11 @@ impl Engine {
                 };
                 let w = (width.clamp(4.0, 2000.0) * EMU_PT) as i64;
                 let h = (height.clamp(4.0, 2000.0) * EMU_PT) as i64;
-                let res = s.insert_shape(&spec, w, h);
+                let res = s.insert_shape_with(&spec, w, h, &|sh| {
+                    if let Some(d) = &def {
+                        crate::shapedef29::apply(d, sh);
+                    }
+                });
                 let dirty = self.relayout()?;
                 let mut error = None;
                 let mut placed = None;

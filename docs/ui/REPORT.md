@@ -1592,3 +1592,79 @@ phía trước và cửa sổ dưới điểm là của tiến trình mình, hai
 phía trước và vị trí con trỏ; không phím nào khác). Kết quả: dòng giống menu mở bằng bàn phím; *không* có dòng Search khi chỉ
 có con trỏ (BlueDoc nay chỉ hiện Search "…" khi có vùng chọn) và *không* gợi ý viết hoa cho chữ đầu ô bảng ("cell" — BlueDoc
 bỏ gợi ý `capitalize` trong bảng). Biểu tượng của dòng mờ nay mờ theo nhãn (`popup.rs`), dòng mới có biểu tượng của BlueOffice.
+
+## Dàn trang vòng 15 — chữ trong PDF, chú thích chảy qua cột, gạch nối tiếng Anh (2026-11-30)
+
+Đo trình soạn thảo đối chiếu bằng phiên COM riêng (ẩn, tài liệu mới trong scratch, nội dung tự sinh, `ExportAsFixedFormat`,
+không in, không đổi tuỳ chọn ứng dụng; tuỳ chọn gạch nối là thuộc tính của tài liệu). Không dùng phím / chuột thật. Ảnh:
+`scratchpad/show/doclayout-15-01…04-*.png`.
+
+0. **Hồi quy dàn trang tăng dần** (do điều phối báo): xoá khối cuối của section làm đoạn trống trước nó thành đoạn giữ ngắt
+   section (dàn như dấu section, không chiếm chiều cao); bố cục tăng dần bắt đầu lại từ khối bị đổi nên giữ chỗ đặt cũ. Nay khi
+   thay đổi chạm cuối section thì bắt đầu lại sớm hơn một khối. `PROPTEST_CASES=512` xanh.
+1. **Chữ trong PDF** (nhân viên xuất PDF hằng ngày). Nguyên nhân: `ccmp` của Cambria tách "ă / ế" thành chữ gốc + dấu; CMap
+   ToUnicode gán cả cụm cho glyph chữ gốc (dùng chung với chữ không dấu, lần đầu thắng) và glyph dấu không có ánh xạ. Sửa:
+   mỗi cặp (glyph, chữ) một CID (bảng `CIDToGIDMap` khi glyph dùng chung); cụm chữ + dấu ánh xạ từng glyph theo dạng tách
+   chuẩn (NFD), cụm khác giữ chữ ở glyph đầu + ActualText; PDF/A giữ chữ của glyph `.notdef` bị bỏ trong ActualText; cuối
+   cụm tính theo cụm lớn kế tiếp (RTL). PDF của đối chiếu với Cambria có một glyph cho mỗi chữ tiếng Việt → chữ Latin / Hy
+   Lạp / Kirin dựng sẵn được shape không có `ccmp` (văn bản có dấu rời dạng NFD vẫn dùng `ccmp`). Mẫu tiếng Việt, ký tự trích
+   sai (MuPDF / Poppler / pypdf / pdfminer): Cambria 202 / 130 / 202 / 703 → 0 / 0 / 0 / 0; Times New Roman, Arial, Calibri và
+   4 phông đóng gói 0 → 0. Độ giống chữ (bộ chấm) của corpus r14: Thái 0,386 → 1,000, bảng Thái 0,029 → 1,000, Đông Á
+   0,520 → 1,000, Do Thái 0,419 → 0,984, Ả Rập 0,584 → 0,859. Test `bo-engine/tests/pdf_text.rs`: mọi .docx của corpus xuất PDF
+   thường và PDF/A-2b có thẻ, đọc lại bằng bộ giải mã CMap / ActualText riêng (`bo_pdf::probe::page_texts`), so với chữ của
+   từng dòng chữ (NFC); trên Windows thêm corpus tiếng Việt với phông hệ thống. Ảnh 01.
+2. **Chú thích trong section nhiều cột** (thay cách đặt theo cột của vòng 14). Hiệu chuẩn `fn-01…06` (2 / 3 cột, chú thích
+   1–16 dòng, tham chiếu ở cột sau) cùng r14-15 / r14-24: một đường phân cách (ở cột đầu); chú thích của trang chảy từ cột
+   đầu sang cột sau ở bề rộng cột, phần ở mỗi cột bắt đầu cùng độ cao; chiều cao vùng là nhỏ nhất để mọi chú thích vừa với
+   kiểm soát dòng mồ côi / goá (chú thích bị tách giữ ≥ 2 dòng mỗi bên: r14-24 4 + 4 + 4 + 3 dòng trong 3 cột → 6 dòng mỗi
+   cột, 5 dòng sẽ để một dòng lẻ); chữ của mọi cột dừng trên vùng. Khi chú thích tham chiếu ở cột sau làm vùng cao lên dưới
+   cột đã xong, trang được dàn lại với vùng đó (sàn theo trang; bố cục tăng dần không bắt đầu từ checkpoint của trang đang
+   có sàn). r14-24 điểm ảnh 0,1352 → 0,0328, r14-15 0,0445 → 0,0187; bộ fn: 5 / 6 → 6 / 6 trang, 91,5 → 93,0 %,
+   0,0795 → 0,0137. Ảnh 02–04.
+
+| Corpus (`SCORER=3`) | Vòng 14 | Vòng 15 |
+|---|---|---|
+| 96 tệp cũ | 96 / 96, 98,3 %, 0,0145 | 96 / 96, 98,3 %, 0,0145 |
+| 30 tệp r13 | 29 / 30, 96,5 %, 0,0222 | 29 / 30, 96,5 %, 0,0222 |
+| 30 tệp r13, phông hệ thống | 30 / 30, 98,0 %, 0,0086 | 30 / 30, 98,3 %, 0,0086 |
+| 25 tệp r14 | 23 / 25, 76,5 %, 0,0440 | 23 / 25, 82,3 %, 0,0388 |
+| 6 tệp fn (mới) | 5 / 6, 91,5 %, 0,0795 | 6 / 6, 93,0 %, 0,0137 |
+
+Không tệp nào kém đi (so từng tệp: đầu dòng khớp, điểm ảnh, số trang). Bảng đo với bản có mục 0–3 (PDF, chú thích, gạch
+nối); lưới ký tự, bảng nổi và in kèm markup (mục 4–6) đo riêng trên r14-12 / r14-09 / r14-02.
+
+3. **Gạch nối tiếng Anh** (quy tắc tự viết, ADR-0011). Danh sách đối chiếu: 984 từ tiếng Anh trong cột hẹp căn đều có gạch
+   nối tự động (9 lần xuất, 3 / 4 / 5 cột, Times New Roman 9–11 pt; chỉ thuộc tính tài liệu), đối chiếu gạch 849 từ ở 1 237 vị
+   trí khác nhau (dữ liệu để ngoài repo; `crates/bo-layout/tests/hyphen_eval.rs` đọc từ `BO_HYPHEN_REF`). Thêm: ngắt trước đuôi
+   -ity, -ical, -ous, -ance, -ence, -able, -ible, -ary, -ian, -ics, -ism, -ist, -ally (-ent / -ant sau d / r); âm tiết cuối
+   phụ âm + "le" nhận phụ âm (possi-ble); hai nguyên âm đọc tách (actu-ally, vi-olence, audi-ence); de- / re- / pre- / pro- /
+   co- giữ cụm phụ âm đầu âm tiết hoặc ngắt trước nguyên âm (de-scribe, re-spond, pro-gram, co-operation); dis- / un-; "qu"
+   không tách. Vị trí của đối chiếu mà quy tắc cũng cho phép 79,7 → 88,5 %, từ có đủ mọi vị trí 72,0 → 83,6 %; r14-06
+   đầu dòng khớp 39,7 → 43,7 %. Phần còn lại phụ thuộc trọng âm (ben-efit, crit-ical nhưng ba-sically, de-cision): thử một
+   heuristic theo âm tiết đầu cho 77 đúng / 96 sai nên không dùng. Ảnh 05.
+   Tiếng Thái: cần từ điển từ để ngắt dòng; libthai (LGPL) và từ điển của ICU (giấy phép Unicode) không thuộc danh sách giấy
+   phép cho phép; `words_th.txt` của PyThaiNLP theo `pythainlp/corpus/corpus_license.md` là CC0-1.0 (không thuộc danh sách
+   MIT / Apache-2.0 / BSD / ISC / MPL-2.0 / Zlib / OFL) → không thêm dữ liệu, chưa làm.
+4. **Lưới ký tự Đông Á** (§17.6.5 docGrid `linesAndChars`, r14-12): mỗi ký tự tiến thêm `w:charSpace` / 4096 pt (1157 →
+   0,28 pt: MS Mincho 11 pt trên bước 11,28 pt, chữ Times New Roman rộng thêm 0,28 pt mỗi chữ); đoạn `snapToGrid` tắt giữ
+   bề rộng. Thêm: MS Mincho không có trong Windows (đi theo phông riêng của đối chiếu) → BlueDoc dùng Tinos và vẽ mọi chữ
+   CJK thành `.notdef`; nay họ phông Đông Á thiếu lấy một phông CJK đã cài (Mincho / Song trước, ở máy này MS Gothic).
+   r14-12 với phông hệ thống: đầu dòng khớp 45,5 → 95,5 %, điểm ảnh 0,0558 → 0,0141. Ảnh 06.
+5. **Bảng nổi** (r14-09): đối chiếu đặt mép ngoài đường viền trái lên vị trí (lưới 0,5 pt ở lề: 72,0–72,48 pt; BlueDoc vẽ
+   giữa đường tại 72) và chữ bên cạnh bắt đầu sau mép ngoài đường viền phải + rightFromText. Bảng dời nửa đường viền ngoài,
+   vùng bao gồm cả đường viền: chữ cạnh bảng lệch 0,61 → 0,11 pt, điểm ảnh 0,0264 → 0,0233.
+6. **In / PDF kèm markup** (r14-02; đo thêm bản sao cỡ A4, Letter, A5 xuất "document showing markup"): vùng bóng khi in
+   rộng 194,2 pt (2,7 in) với mọi khổ giấy (màn hình 236 pt), trang + vùng thu nhỏ về khổ của trang, hệ số
+   rộng / (rộng + 194,2), căn trái, giữa theo chiều dọc (A4 0,7542, Letter 0,7592, A5 0,6833 — cả ba khớp); nền vùng xám
+   (242, 242, 242) từ 63,5 pt trong mép phải trang. BlueDoc: in kèm markup dàn lại bóng cho 194,2 pt rồi thu trang về khổ
+   gốc (đường in native và `bo-cli convert --to pdf --markup`). r14-02: cỡ chữ tiêu đề 10,56 = đối chiếu, vị trí lệch
+   ≤ 0,1 pt. Còn khác: xoá hiện trong bóng ("Deleted: …") hay gạch ngang tại chỗ tuỳ tuỳ chọn người dùng của đối chiếu
+   (BlueDoc gạch tại chỗ). Ảnh 07.
+
+Còn lại (chưa làm vòng này): vị trí ký tự trung tính / số ở cuối dòng RTL (r14-10 / r14-21: đối chiếu đặt "₪" của
+"1,250.50 ₪" đầu dòng bên phải và "(1)" cuối dòng bên trái — cần đo thêm cách sắp xếp lại theo dòng); chữ Đông Á cỡ khác
+cỡ lưới (chiếm nhiều ô); gạch nối theo trọng âm; ngắt dòng tiếng Thái.
+
+Kiểm tra vòng 15: bo-layout toàn bộ (gồm `PROPTEST_CASES=512` `incremental`, insta không đổi), bo-render, bo-pdf
+(`to_unicode`), bo-text (`fonts`: NFD, Cambria hệ thống, phông CJK thay MS Mincho), bo-engine `pdf_text`, `edit_layout14`,
+`incremental`, `print_job`, `markup`; clippy sạch (bo-text, bo-pdf, bo-layout, bo-engine, bo-cli).

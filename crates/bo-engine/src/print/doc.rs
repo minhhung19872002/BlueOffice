@@ -166,6 +166,37 @@ fn draw_balloon(fonts: &mut FontManager, out: &mut Vec<Command>, b: &Balloon, pa
     }
 }
 
+/// Width of the markup area of printed pages (points; see `doc_print_pages`).
+pub(crate) const PRINT_AREA_WIDTH: f32 = 194.2;
+
+/// A page with its markup area `area` points wide on its right, scaled down to the page's
+/// own size as the reference prints and exports it (measured, layout round 15: A4, Letter
+/// and A5 pages scale by width / (width + 194.2 pt), left-aligned, centred vertically).
+fn fit_markup_page(page: PageList, area: f32) -> PageList {
+    let (w, h) = (page.width, page.height);
+    let s = w / (w + area);
+    let mut commands = Vec::with_capacity(page.commands.len() + 2);
+    commands.push(Command::PushTransform {
+        m: [s, 0.0, 0.0, s, 0.0, h * (1.0 - s) / 2.0],
+    });
+    // The markup pane: light grey (242, 242, 242) from 63.5 pt inside the page's right
+    // edge to the area's end, the page's full height (measured in the reference's export).
+    commands.push(Command::FillRect {
+        x: w - 63.5,
+        y: 0.0,
+        w: area + 63.5,
+        h,
+        color: Rgba(242, 242, 242, 255),
+    });
+    commands.extend(page.commands);
+    commands.push(Command::PopTransform);
+    PageList {
+        width: w,
+        height: h,
+        commands,
+    }
+}
+
 impl Engine {
     /// BlueDoc pages of a print job, in print layout, with or without markup.
     pub(crate) fn doc_print_pages(&mut self, o: &PrintOptions) -> Result<Vec<Logical>> {
@@ -197,7 +228,24 @@ impl Engine {
             self.view_changed = true;
             self.relayout()?;
         }
+        // Printing with balloons: the reference lays the markup area out 194.2 pt wide
+        // (2.7 in, whatever the paper: A4, Letter and A5 measured, layout round 15) where
+        // the view uses AREA_WIDTH; the balloons are laid out again for that width.
+        let print_area = o.doc.markup
+            && saved_markup.mode != MarkupMode::None
+            && saved_markup.mode != MarkupMode::Original;
+        if print_area {
+            self.markup.balloon_width =
+                saved_markup.balloon_width * PRINT_AREA_WIDTH / crate::markup::AREA_WIDTH;
+            self.view_changed = true;
+            self.relayout()?;
+        }
         let pages = self.doc_pages_now(o);
+        if print_area {
+            self.markup.balloon_width = saved_markup.balloon_width;
+            self.view_changed = true;
+            self.relayout()?;
+        }
         if hidden_shown && !unmark {
             self.show_marks = marks;
             self.mark_kinds = kinds;
@@ -263,7 +311,9 @@ impl Engine {
                 if let Some(m) = self.page_markup(i).cloned() {
                     draw_markup(&mut self.fonts, &mut page.commands, &m, page.width);
                 }
-                page.width += area;
+                if area > 0.0 {
+                    page = fit_markup_page(page, area);
+                }
             }
             out.push((i + 1, page));
         }

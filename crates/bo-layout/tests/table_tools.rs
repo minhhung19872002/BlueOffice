@@ -381,3 +381,48 @@ fn cell_spacing_sets_the_cells_apart_inside_the_frame() {
         "{a0} {a1} {b0} {b1}"
     );
 }
+
+/// The outer edges of a floating table's side borders sit on its position and bound the
+/// text beside it (layout round 15, r14-09: a 0.5 pt grid at the left margin draws its
+/// left line from 72.0 to 72.48 pt; the text beside starts rightFromText after the right
+/// line's outer edge).
+#[test]
+fn floating_table_border_edges_bound_the_text() {
+    use bo_model::{Border, Borders};
+    let beside = |borders: bool| {
+        let mut t = Table::simple(2, 1, Twips(1600));
+        t.rows[0].cells[0].blocks = vec![p("Nổi")];
+        t.props.borders = borders.then(|| Borders::all(&Border::single(4)));
+        t.props.float = Some(TableFloat {
+            right_from_text: Twips(180),
+            horz_anchor: Some("margin".into()),
+            vert_anchor: Some("text".into()),
+            ..TableFloat::default()
+        });
+        let long = "Văn bản chảy quanh bảng nổi bên trái trang. ".repeat(12);
+        let l = run(&doc(vec![Block::Table(t), p(&long)]));
+        let first = l.pages[0]
+            .lines
+            .iter()
+            .find(|l| l.source == bo_layout::LineSource::Body(2))
+            .unwrap()
+            .fragments[0]
+            .x;
+        let cell = l.pages[0]
+            .lines
+            .iter()
+            .find(|l| text(l) == "Nổi")
+            .unwrap()
+            .fragments[0]
+            .x;
+        (first, cell)
+    };
+    let (plain, plain_cell) = beside(false);
+    let (lined, lined_cell) = beside(true);
+    // The table moves right by half the 0.5 pt line, the text beside by both halves.
+    assert!(
+        (lined_cell - plain_cell - 0.25).abs() < 0.01,
+        "{plain_cell} {lined_cell}"
+    );
+    assert!((lined - plain - 0.5).abs() < 0.01, "{plain} {lined}");
+}

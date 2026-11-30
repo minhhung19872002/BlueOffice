@@ -59,6 +59,7 @@ bo-opc.workspace = true
 bo-engine = { path = ".", features = ["bundled-fonts"] }
 insta.workspace = true
 proptest.workspace = true
+unicode-normalization.workspace = true
 # The generated VBA project is moved into binary .doc / .xls files (tests/vba_view.rs).
 cfb = "0.14"
 criterion.workspace = true

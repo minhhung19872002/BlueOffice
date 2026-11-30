@@ -725,6 +725,7 @@ dependencies = [
  "serde_json",
  "stats_alloc",
  "thiserror 2.0.21",
+ "unicode-normalization",
  "zip",
  "zune-jpeg",
 ]
@@ -883,6 +884,7 @@ dependencies = [
  "serde_json",
  "subsetter",
  "thiserror 2.0.21",
+ "unicode-normalization",
 ]
 
 [[package]]

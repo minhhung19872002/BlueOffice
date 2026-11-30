@@ -354,6 +354,322 @@ pub fn text(v: &str) -> Option<String> {
     utf16(&out).or_else(|| Some(out.iter().map(|&c| char::from(c)).collect()))
 }
 
+/// `bfchar` / `bfrange` entries of a `ToUnicode` CMap (ISO 32000-1 §9.10.3) for 2-byte
+/// codes. A code mapped to `<>` maps to the empty string.
+#[must_use]
+pub fn parse_to_unicode(cmap: &[u8]) -> BTreeMap<u16, String> {
+    let s = String::from_utf8_lossy(cmap);
+    let hex = |t: &str| -> Vec<u8> {
+        let t = t.trim().trim_start_matches('<').trim_end_matches('>');
+        (0..t.len() / 2)
+            .filter_map(|i| u8::from_str_radix(t.get(i * 2..i * 2 + 2)?, 16).ok())
+            .collect()
+    };
+    let code = |b: &[u8]| -> Option<u16> {
+        match b {
+            [a, b] => Some(u16::from_be_bytes([*a, *b])),
+            [a] => Some(u16::from(*a)),
+            _ => None,
+        }
+    };
+    let uni = |b: &[u8]| -> String {
+        let units: Vec<u16> = b
+            .chunks_exact(2)
+            .map(|c| u16::from_be_bytes([c[0], c[1]]))
+            .collect();
+        String::from_utf16_lossy(&units)
+    };
+    let mut out = BTreeMap::new();
+    let mut mode = "";
+    for line in s.lines() {
+        let l = line.trim();
+        if l.ends_with("beginbfchar") {
+            mode = "char";
+            continue;
+        }
+        if l.ends_with("beginbfrange") {
+            mode = "range";
+            continue;
+        }
+        if l.starts_with("endbf") {
+            mode = "";
+            continue;
+        }
+        let parts: Vec<&str> = l
+            .split('>')
+            .map(str::trim)
+            .filter(|p| p.starts_with('<'))
+            .collect();
+        match (mode, parts.as_slice()) {
+            ("char", [c, u]) => {
+                if let Some(c) = code(&hex(c)) {
+                    out.insert(c, uni(&hex(u)));
+                }
+            }
+            ("range", [a, b, u]) => {
+                let (Some(a), Some(b)) = (code(&hex(a)), code(&hex(b))) else {
+                    continue;
+                };
+                let base = hex(u);
+                for (k, c) in (a..=b).enumerate() {
+                    let mut v = base.clone();
+                    // The last unit of the destination is incremented.
+                    if let Some(lo) = v.len().checked_sub(1) {
+                        let n = u16::from_be_bytes([v[lo - 1], v[lo]]) + k as u16;
+                        v[lo - 1..].copy_from_slice(&n.to_be_bytes());
+                    }
+                    out.insert(c, uni(&v));
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// One content-stream token (ISO 32000-1 §7.8.2).
+enum Tok {
+    Op(String),
+    Name(String),
+    Str(Vec<u8>),
+    ArrOpen,
+    ArrClose,
+    Dict(String),
+    Other,
+}
+
+fn literal_bytes(b: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'\\' && i + 1 < b.len() {
+            i += 1;
+            match b[i] {
+                b'n' => out.push(b'\n'),
+                b'r' => out.push(b'\r'),
+                b't' => out.push(b'\t'),
+                b'b' => out.push(8),
+                b'f' => out.push(12),
+                b'0'..=b'7' => {
+                    let mut n = 0_u32;
+                    let mut k = 0;
+                    while k < 3 && i < b.len() && (b'0'..=b'7').contains(&b[i]) {
+                        n = n * 8 + u32::from(b[i] - b'0');
+                        i += 1;
+                        k += 1;
+                    }
+                    out.push(n as u8);
+                    continue;
+                }
+                b'\n' => {}
+                c => out.push(c),
+            }
+        } else {
+            out.push(b[i]);
+        }
+        i += 1;
+    }
+    out
+}
+
+fn tokens(s: &[u8]) -> Vec<Tok> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < s.len() {
+        let c = s[i];
+        if c.is_ascii_whitespace() {
+            i += 1;
+            continue;
+        }
+        match c {
+            b'%' => {
+                while i < s.len() && s[i] != b'\n' {
+                    i += 1;
+                }
+            }
+            b'(' => {
+                let e = string_end(s, i);
+                out.push(Tok::Str(literal_bytes(
+                    &s[i + 1..e.saturating_sub(1).max(i + 1)],
+                )));
+                i = e;
+            }
+            b'<' if s.get(i + 1) == Some(&b'<') => {
+                let e = value_end(s, i);
+                out.push(Tok::Dict(String::from_utf8_lossy(&s[i..e]).into_owned()));
+                i = e;
+            }
+            b'<' => {
+                let e = value_end(s, i);
+                let h: Vec<u8> = s[i + 1..e.saturating_sub(1).max(i + 1)]
+                    .iter()
+                    .copied()
+                    .filter(u8::is_ascii_hexdigit)
+                    .collect();
+                let bytes = h
+                    .chunks(2)
+                    .filter_map(|p| {
+                        let t = std::str::from_utf8(p).ok()?;
+                        let t = if t.len() == 1 {
+                            format!("{t}0")
+                        } else {
+                            t.to_owned()
+                        };
+                        u8::from_str_radix(&t, 16).ok()
+                    })
+                    .collect();
+                out.push(Tok::Str(bytes));
+                i = e;
+            }
+            b'[' => {
+                out.push(Tok::ArrOpen);
+                i += 1;
+            }
+            b']' => {
+                out.push(Tok::ArrClose);
+                i += 1;
+            }
+            b'/' => {
+                let e = token_end(s, i + 1);
+                out.push(Tok::Name(
+                    String::from_utf8_lossy(&s[i + 1..e]).into_owned(),
+                ));
+                i = e;
+            }
+            _ => {
+                let e = token_end(s, i).max(i + 1);
+                let t = &s[i..e];
+                if t[0].is_ascii_alphabetic() || t[0] == b'\'' || t[0] == b'"' {
+                    out.push(Tok::Op(String::from_utf8_lossy(t).into_owned()));
+                } else {
+                    out.push(Tok::Other);
+                }
+                i = e;
+            }
+        }
+    }
+    out
+}
+
+impl Probe {
+    /// A value of a dictionary entry, following an indirect reference.
+    fn resolved(&self, dict: &str, key: &str) -> Option<String> {
+        let v = dict_get(dict, key)?;
+        Some(match self.deref(&v) {
+            Some(o) if parse_ref(&v).is_some() => o.dict.clone(),
+            _ => v,
+        })
+    }
+
+    /// Text of every text object (`BT` … `ET`) of each page, as a text extractor reads it
+    /// from the fonts' `ToUnicode` CMaps (2-byte codes); with `actual_text`, marked
+    /// content with `/ActualText` (ISO 32000-1 §14.9.4) replaces the text shown inside
+    /// it. Codes missing from the CMap read as U+FFFD.
+    #[must_use]
+    pub fn page_texts(&self, actual_text: bool) -> Vec<Vec<String>> {
+        let mut cmaps: BTreeMap<u32, BTreeMap<u16, String>> = BTreeMap::new();
+        let mut out = Vec::new();
+        for page in self.pages() {
+            let mut fonts: BTreeMap<String, u32> = BTreeMap::new();
+            if let Some(f) = self
+                .resolved(&page.dict, "Resources")
+                .and_then(|r| self.resolved(&r, "Font"))
+            {
+                for (name, v) in dict_entries(&f) {
+                    if let Some(r) = parse_ref(&v) {
+                        fonts.insert(name, r);
+                    }
+                }
+            }
+            let mut content = Vec::new();
+            for r in dict_get(&page.dict, "Contents")
+                .map(|v| refs(&v))
+                .unwrap_or_default()
+            {
+                if let Some(d) = self.get(r).and_then(Probe::stream_data) {
+                    content.extend(d);
+                    content.push(b'\n');
+                }
+            }
+            let mut blocks = Vec::new();
+            let mut cur = String::new();
+            let mut font: Option<u32> = None;
+            // Marked-content stack: the ActualText of each level (None: none).
+            let mut marks: Vec<Option<String>> = Vec::new();
+            let mut operands: Vec<Tok> = Vec::new();
+            let mut in_array = false;
+            for t in tokens(&content) {
+                match t {
+                    Tok::ArrOpen => in_array = true,
+                    Tok::ArrClose => in_array = false,
+                    Tok::Op(op) if !in_array => {
+                        let suppressed = marks.iter().any(Option::is_some);
+                        match op.as_str() {
+                            "BT" => cur.clear(),
+                            "ET" => blocks.push(std::mem::take(&mut cur)),
+                            "Tf" => {
+                                font = operands.iter().find_map(|o| match o {
+                                    Tok::Name(n) => fonts.get(n).copied(),
+                                    _ => None,
+                                });
+                            }
+                            "Tj" | "TJ" | "'" | "\"" if !suppressed => {
+                                let map = font.map(|f| {
+                                    cmaps.entry(f).or_insert_with(|| {
+                                        self.get(f)
+                                            .and_then(|o| dict_get(&o.dict, "ToUnicode"))
+                                            .and_then(|v| self.deref(&v))
+                                            .and_then(Probe::stream_data)
+                                            .map(|d| parse_to_unicode(&d))
+                                            .unwrap_or_default()
+                                    })
+                                });
+                                for o in &operands {
+                                    if let Tok::Str(b) = o {
+                                        for c in b.chunks(2) {
+                                            let code = match c {
+                                                [a, b] => u16::from_be_bytes([*a, *b]),
+                                                [a] => u16::from(*a),
+                                                _ => continue,
+                                            };
+                                            match map.as_ref().and_then(|m| m.get(&code)) {
+                                                Some(s) => cur.push_str(s),
+                                                None => cur.push('\u{FFFD}'),
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            "BDC" => {
+                                let at = operands.iter().find_map(|o| match o {
+                                    Tok::Dict(d) => {
+                                        dict_get(d, "ActualText").and_then(|v| text(&v))
+                                    }
+                                    _ => None,
+                                });
+                                marks.push(at.filter(|_| actual_text));
+                            }
+                            "BMC" => marks.push(None),
+                            "EMC" => {
+                                if let Some(Some(at)) = marks.pop() {
+                                    if !marks.iter().any(Option::is_some) {
+                                        cur.push_str(&at);
+                                    }
+                                }
+                            }
+                            _ => {}
+                        }
+                        operands.clear();
+                    }
+                    t => operands.push(t),
+                }
+            }
+            out.push(blocks);
+        }
+        out
+    }
+}
+
 fn utf16(b: &[u8]) -> Option<String> {
     let rest = b.strip_prefix(&[0xFE, 0xFF])?;
     let units: Vec<u16> = rest

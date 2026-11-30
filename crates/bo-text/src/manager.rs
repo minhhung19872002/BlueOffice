@@ -686,6 +686,13 @@ impl FontManager {
                 if !kern {
                     feats.push(rustybuzz::Feature::new(tag(b"kern"), 0, ..));
                 }
+                // The reference word processor draws Latin, Greek and Cyrillic text with the
+                // font's own precomposed glyphs: Cambria's `ccmp` would split "ă" / "ế" into
+                // a letter and marks (measured, layout round 15: its PDF shows one glyph per
+                // Vietnamese letter). Complex scripts keep `ccmp`.
+                if is_simple_script(text) && !features.iter().any(|(t, _)| t == b"ccmp") {
+                    feats.push(rustybuzz::Feature::new(tag(b"ccmp"), 0, ..));
+                }
                 let out = rustybuzz::shape(&face, &feats, buf);
                 out.glyph_infos()
                     .iter()
@@ -733,6 +740,16 @@ fn append_item(
     }
 }
 
+/// Text only in Latin, Greek, Cyrillic, their combining marks and common punctuation /
+/// symbols (no script that needs `ccmp` to be drawn).
+fn is_simple_script(text: &str) -> bool {
+    text.chars().all(|c| {
+        matches!(c as u32,
+            0..=0x058F | 0x1D00..=0x1EFF | 0x2000..=0x20CF | 0x2100..=0x2BFF | 0x2C60..=0x2C7F
+            | 0xA720..=0xA7FF | 0xFB00..=0xFB06 | 0xFE20..=0xFE2F)
+    })
+}
+
 fn is_mark(c: char) -> bool {
     matches!(c as u32, 0x0300..=0x036F | 0x1AB0..=0x1AFF | 0x1DC0..=0x1DFF | 0x20D0..=0x20FF | 0xFE20..=0xFE2F)
 }
@@ -771,4 +788,23 @@ pub(crate) fn pick_family(names: ttf_parser::name::Names<'_>) -> Option<String> 
             .find_map(|n| n.to_string())
     };
     pick(ttf_parser::name_id::TYPOGRAPHIC_FAMILY).or_else(|| pick(ttf_parser::name_id::FAMILY))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_simple_script;
+
+    /// Vietnamese, Greek and Cyrillic text is drawn without `ccmp`; Thai, Arabic, Hebrew,
+    /// Devanagari and CJK keep it.
+    #[test]
+    fn simple_scripts_skip_ccmp() {
+        for t in ["Văn hóa ế ậ ữ", "Ελληνικά", "Русский", "“quotes” – € ½"]
+        {
+            assert!(is_simple_script(t), "{t}");
+        }
+        for t in ["ภาษาไทย", "العربية", "עברית", "हिन्दी", "数据"]
+        {
+            assert!(!is_simple_script(t), "{t}");
+        }
+    }
 }

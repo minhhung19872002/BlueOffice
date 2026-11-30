@@ -71,11 +71,11 @@ impl FontUse {
     fn new() -> Self {
         let mut remapper = subsetter::GlyphRemapper::new();
         remapper.remap(0); // .notdef must stay glyph 0
-        let mut cids = HashMap::new();
-        cids.insert((0, String::new()), 0);
+                           // CID 0 stays unmapped (a reader shows it as missing): even a `.notdef` glyph
+                           // without text (a mark after a missing letter) gets a CID of its own.
         FontUse {
             remapper,
-            cids,
+            cids: HashMap::new(),
             cid_list: vec![(0, String::new())],
             font_ref: Ref::new(1),
         }
@@ -93,10 +93,7 @@ impl FontUse {
     }
 
     fn cid_of(&self, gid: u16, text: &str) -> u16 {
-        self.cids
-            .get(&(gid, text.to_owned()))
-            .copied()
-            .unwrap_or(0)
+        self.cids.get(&(gid, text.to_owned())).copied().unwrap_or(0)
     }
 }
 
@@ -104,26 +101,47 @@ impl FontUse {
 /// whole cluster (a ligature "ffi", a base letter with its marks "ế"), the other glyphs
 /// of the cluster carry nothing. A cluster ends at the next larger cluster start of the
 /// run, so right-to-left runs (descending clusters) map correctly too.
-fn glyph_texts<'a>(text: &'a str, glyphs: &[bo_render::Glyph]) -> Vec<&'a str> {
+///
+/// A Latin / Greek / Cyrillic cluster drawn as a letter and its marks, one glyph per
+/// character of its canonical decomposition (Unicode §3.7), maps glyph by glyph to that
+/// decomposition instead: every reader then reads it (in decomposed form) without
+/// ActualText.
+fn glyph_texts(text: &str, glyphs: &[bo_render::Glyph]) -> Vec<String> {
+    use unicode_normalization::UnicodeNormalization;
     let mut starts: Vec<usize> = glyphs.iter().map(|g| g.3 as usize).collect();
     starts.sort_unstable();
     starts.dedup();
-    glyphs
-        .iter()
-        .enumerate()
-        .map(|(i, g)| {
-            let start = g.3 as usize;
-            if i > 0 && glyphs[i - 1].3 == g.3 {
-                return "";
-            }
-            let end = starts
-                .iter()
-                .copied()
-                .find(|&c| c > start)
-                .unwrap_or(text.len());
-            text.get(start..end.max(start)).unwrap_or("")
-        })
-        .collect()
+    let mut out: Vec<String> = Vec::with_capacity(glyphs.len());
+    let mut i = 0;
+    while i < glyphs.len() {
+        let start = glyphs[i].3 as usize;
+        let n = glyphs[i..]
+            .iter()
+            .take_while(|g| g.3 as usize == start)
+            .count();
+        let end = starts
+            .iter()
+            .copied()
+            .find(|&c| c > start)
+            .unwrap_or(text.len());
+        let cluster = text.get(start..end.max(start)).unwrap_or("");
+        let simple = cluster
+            .chars()
+            .all(|c| matches!(c as u32, 0..=0x058F | 0x1D00..=0x1EFF));
+        let parts: Vec<char> = if n > 1 && simple {
+            cluster.nfd().collect()
+        } else {
+            Vec::new()
+        };
+        if parts.len() == n {
+            out.extend(parts.iter().map(char::to_string));
+        } else {
+            out.push(cluster.to_owned());
+            out.extend(std::iter::repeat_n(String::new(), n - 1));
+        }
+        i += n;
+    }
+    out
 }
 
 /// A URI as 7-bit ASCII (ISO 32000-1 §12.6.4.7): bytes outside the printable
@@ -216,7 +234,7 @@ pub fn write_pdf_with_options(
                     FontUse::new()
                 });
                 for (g, s) in glyphs.iter().zip(glyph_texts(text, glyphs)) {
-                    u.cid(g.0, s);
+                    u.cid(g.0, &s);
                 }
             }
         }
@@ -314,14 +332,32 @@ pub fn write_pdf_with_options(
                     c.begin_text();
                     let name = format!("F{face}");
                     c.set_font(Name(name.as_bytes()), *size);
-                    for (g, t) in glyphs.iter().zip(glyph_texts(text, glyphs)) {
+                    let texts = glyph_texts(text, glyphs);
+                    let mut span_open = false;
+                    for (i, (g, t)) in glyphs.iter().zip(&texts).enumerate() {
                         let new = u.cid_of(g.0, t);
-                        // ISO 19005-2 §6.2.11.8: no references to the .notdef glyph.
-                        if pdfa.is_some() && g.0 == 0 {
-                            continue;
+                        // A cluster of several glyphs (a letter with its marks drawn as
+                        // separate glyphs) also gets its text as ActualText (ISO 32000-1
+                        // §14.9.4), for readers that skip CIDs mapped to no text.
+                        // PDF/A leaves `.notdef` glyphs out: their text stays as ActualText.
+                        let more = glyphs.get(i + 1).is_some_and(|n| n.3 == g.3)
+                            && texts.get(i + 1).is_some_and(String::is_empty);
+                        let skipped = pdfa.is_some() && g.0 == 0;
+                        if !t.is_empty() && (more || skipped) && !span_open {
+                            c.begin_marked_content_with_properties(Name(b"Span"))
+                                .properties()
+                                .actual_text(TextStr(t.as_str()));
+                            span_open = true;
                         }
-                        c.set_text_matrix([1.0, 0.0, 0.0, 1.0, x + g.1, h - (y + g.2)]);
-                        c.show(Str(&new.to_be_bytes()));
+                        // ISO 19005-2 §6.2.11.8: no references to the .notdef glyph.
+                        if !skipped {
+                            c.set_text_matrix([1.0, 0.0, 0.0, 1.0, x + g.1, h - (y + g.2)]);
+                            c.show(Str(&new.to_be_bytes()));
+                        }
+                        if span_open && !more {
+                            c.end_marked_content();
+                            span_open = false;
+                        }
                     }
                     c.end_text();
                     c.restore_state();

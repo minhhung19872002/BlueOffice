@@ -152,8 +152,17 @@ fn doc_markup_widens_the_page_and_draws_balloons() {
     let mut e = commented();
     let on = PrintOptions::default();
     let s = e.print_sheets(&on).unwrap();
-    // A4 width + the markup area (bo_engine::markup::AREA_WIDTH).
-    close(s[0].width, DOC_A4.0 + bo_engine::markup::AREA_WIDTH);
+    // The page with its 194.2 pt markup area scaled down to the A4 page, centred
+    // vertically (layout round 15, measured).
+    close(s[0].width, DOC_A4.0);
+    let k = DOC_A4.0 / (DOC_A4.0 + 194.2);
+    match s[0].commands.first() {
+        Some(bo_render::Command::PushTransform { m }) => {
+            close(m[0], k);
+            close(m[5], DOC_A4.1 * (1.0 - k) / 2.0);
+        }
+        other => panic!("{other:?}"),
+    }
     assert!(texts(&s[0]).iter().any(|t| t == "Kiểm tra"));
     assert!(texts(&s[0]).iter().any(|t| t == "An"));
     let off = PrintOptions {
@@ -172,15 +181,15 @@ fn doc_markup_widens_the_page_and_draws_balloons() {
         page["markup"]["width"],
         f64::from(bo_engine::markup::AREA_WIDTH)
     );
-    // Markup on, scaled to A4: the widened page fits the paper's width.
+    // Markup on, scaled to A4: the page and its markup area fit the paper's width.
     let fit = PrintOptions {
         paper: Some(PaperSize::A4),
         ..PrintOptions::default()
     };
     let p = pdf::pages(&e.print_pdf(&fit).unwrap());
     close(p[0].media_box[2], A4.0);
-    let cm = &p[0].all("cm")[0];
-    close(cm[0], A4.0 / (DOC_A4.0 + bo_engine::markup::AREA_WIDTH));
+    let scale: f32 = p[0].all("cm").iter().map(|cm| cm[0]).product();
+    close(scale, A4.0 / (DOC_A4.0 + 194.2));
 }
 
 #[test]

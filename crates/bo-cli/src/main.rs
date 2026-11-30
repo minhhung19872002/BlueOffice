@@ -483,6 +483,11 @@ struct PrintArgs {
     /// Full print job as JSON (`bo_engine::print::PrintOptions`); the flags above override it.
     #[arg(long)]
     print_options: Option<String>,
+    /// BlueDoc: the document with its markup (tracked changes and comments in balloons
+    /// beside each page, the page scaled to fit), as the reference's "document showing
+    /// markup" export.
+    #[arg(long)]
+    markup: bool,
 }
 
 impl PrintArgs {
@@ -493,6 +498,7 @@ impl PrintArgs {
             && self.paper.is_none()
             && self.copies.is_none()
             && self.print_options.is_none()
+            && !self.markup
         {
             return Ok(None);
         }
@@ -509,6 +515,9 @@ impl PrintArgs {
         }
         if let Some(n) = self.per_sheet {
             o.insert("perSheet".into(), n.into());
+        }
+        if self.markup {
+            o.insert("doc".into(), serde_json::json!({ "markup": true }));
         }
         if let Some(p) = &self.paper {
             o.insert("paper".into(), p.clone().into());

@@ -39,6 +39,56 @@ fn shapes_vietnamese_precomposed_and_decomposed_alike() {
     assert!(fm.shape(f, &pre).iter().all(|g| g.glyph_id != 0));
 }
 
+/// Combining marks typed as code points (NFD text, not normalised first) still shape to
+/// the precomposed letters with `ccmp` kept for such text (layout round 15 turns `ccmp`
+/// off only for precomposed Latin text); a mark without a precomposed letter is
+/// positioned over a dotless i / j.
+#[test]
+fn nfd_marks_shape_like_precomposed_letters() {
+    let mut fm = manager();
+    // (Caladea, the bundled Cambria substitute, has no Vietnamese letters: itemization
+    // draws them with another face.)
+    for family in ["Times New Roman", "Arial", "Calibri"] {
+        let f = fm.resolve(family, false, false).unwrap();
+        let pre = fm.shape(f, "Việt ế ữ í");
+        let dec = fm.shape(
+            f,
+            "Vie\u{323}\u{302}t e\u{302}\u{301} u\u{31b}\u{303} i\u{301}",
+        );
+        let ids = |g: &[bo_text::ShapedGlyph]| g.iter().map(|g| g.glyph_id).collect::<Vec<_>>();
+        assert_eq!(ids(&pre), ids(&dec), "{family}");
+        let adv = |g: &[bo_text::ShapedGlyph]| g.iter().map(|g| g.x_advance).sum::<i32>();
+        assert_eq!(adv(&pre), adv(&dec), "{family}");
+        // i + dot below + acute (no precomposed letter): no .notdef, the marks take no
+        // width (fonts that have the combining dot below; others fall back by itemization).
+        if fm.face(f).and_then(|x| x.glyph_index('\u{323}')).is_none() {
+            continue;
+        }
+        let stacked = fm.shape(f, "i\u{323}\u{301}");
+        assert!(stacked.iter().all(|g| g.glyph_id != 0), "{family}");
+        let plain = fm.shape(f, "i");
+        assert_eq!(adv(&stacked), adv(&plain), "{family}");
+    }
+}
+
+/// System Cambria (when installed): precomposed Vietnamese letters stay one glyph each (its
+/// `ccmp` would split them into a letter and marks; the reference draws one glyph), and
+/// NFD input still gets its marks placed through `ccmp`.
+#[test]
+fn system_cambria_keeps_precomposed_letters() {
+    let path = std::path::Path::new("C:/Windows/Fonts/cambria.ttc");
+    let Ok(data) = std::fs::read(path) else {
+        return;
+    };
+    let mut fm = FontManager::new();
+    let f = fm.add_font(data)[0];
+    let pre = fm.shape(f, "Việt ế ữ ă");
+    assert_eq!(pre.len(), "Việt ế ữ ă".chars().count());
+    assert!(pre.iter().all(|g| g.glyph_id != 0));
+    let dec = fm.shape(f, "i\u{323}\u{301}");
+    assert!(dec.iter().all(|g| g.glyph_id != 0));
+}
+
 #[test]
 fn tinos_matches_times_metrics() {
     // Metric compatibility: 'M' advance in Times New Roman is 0.889 em.

@@ -690,7 +690,12 @@ impl FontManager {
                 // font's own precomposed glyphs: Cambria's `ccmp` would split "ă" / "ế" into
                 // a letter and marks (measured, layout round 15: its PDF shows one glyph per
                 // Vietnamese letter). Complex scripts keep `ccmp`.
-                if is_simple_script(text) && !features.iter().any(|(t, _)| t == b"ccmp") {
+                // Text with combining marks typed as code points (NFD input) keeps `ccmp`
+                // for dotless i / j and mark stacking.
+                if is_simple_script(text)
+                    && !text.chars().any(is_mark)
+                    && !features.iter().any(|(t, _)| t == b"ccmp")
+                {
                     feats.push(rustybuzz::Feature::new(tag(b"ccmp"), 0, ..));
                 }
                 let out = rustybuzz::shape(&face, &feats, buf);

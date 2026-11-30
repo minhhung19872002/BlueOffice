@@ -126,7 +126,8 @@ pub(crate) struct Snap {
     col_has_content: bool,
     page_has_content: bool,
     notes_on_page: Vec<NoteKey>,
-    col_feet: Vec<ColFeet>,
+    closed_low: f32,
+    note_floor: f32,
     foot_h: f32,
     foot_slack: f32,
     page_after: f32,
@@ -177,6 +178,14 @@ pub(crate) struct Checkpoint {
     pub next_id: u32,
 }
 
+impl Checkpoint {
+    /// Taken on a page laid out again for its multi-column footnote area: a layout
+    /// resuming here would keep an area found with the old content.
+    pub fn has_note_floor(&self) -> bool {
+        self.snap.note_floor > 0.0
+    }
+}
+
 /// A pure paragraph built by an earlier layout, reusable at the same width.
 pub(crate) struct CachedPara {
     pub width: f32,
@@ -196,18 +205,108 @@ pub(crate) struct Resync {
     pub new: Checkpoint,
 }
 
-/// Footnote area of a finished column of a multi-column page. The reference word processor
-/// lays a multi-column section's footnotes out in its columns at the column width, each
-/// column with its own separator (measured, layout round 14 r14-15 / r14-24); it flows them
-/// from column to column, balanced. BlueDoc puts each note under the column holding its
-/// reference (the same result when the notes are short; a page-wide balanced area grown
-/// after the first column is filled would need the page laid out again).
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct ColFeet {
-    x: f32,
-    w: f32,
-    h: f32,
-    notes: Vec<NoteKey>,
+/// One part of a note in the footnote area of a multi-column page: lines `from..to` of
+/// note `note` (index into the page's note sequence) in column `col`, `y` below the
+/// area's first line.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct NotePiece {
+    note: usize,
+    from: usize,
+    to: usize,
+    col: usize,
+    y: f32,
+}
+
+/// Pieces of a footnote area, the first line that does not fit (note, line) and the
+/// tallest column (see [`plan_notes`]).
+type NotePlan = (Vec<NotePiece>, Option<(usize, usize)>, f32);
+
+/// The footnote area of a multi-column page (measured, layout rounds 14–15, r14-15 /
+/// r14-24): the page's notes, at the column width, flow from the first column to the
+/// next under one separator (in the first column), every column's part starting at the
+/// same height; the area is as low as lets every note fit, with widow / orphan control
+/// (a note split between columns keeps at least two lines on each side); the body of
+/// every column ends above it. `lines`: the line heights of each note. Returns the
+/// pieces, the first line that does not fit (note, line) and the tallest column; with
+/// `strict`, `None` when the notes do not fit.
+fn plan_notes(lines: &[Vec<f32>], ncols: usize, cap: f32, strict: bool) -> Option<NotePlan> {
+    let mut pieces = Vec::new();
+    let (mut col, mut used, mut tallest) = (0, 0.0_f32, 0.0_f32);
+    for (ni, ls) in lines.iter().enumerate() {
+        let n = ls.len();
+        let mut i = 0;
+        while i < n {
+            let mut k = 0;
+            let mut h = 0.0;
+            while i + k < n && used + h + ls[i + k] <= cap + EPS {
+                h += ls[i + k];
+                k += 1;
+            }
+            let rest = n - i - k;
+            if rest > 0 && k > 0 {
+                // Widow: the part left for the next column keeps two lines.
+                if rest < 2 {
+                    k = k.saturating_sub(2 - rest);
+                }
+                // Orphan: a note starting at a column bottom brings two lines.
+                if i == 0 && k < 2 {
+                    k = 0;
+                }
+            }
+            if k == 0 && used <= EPS {
+                // Not even a line fits an empty column: place one anyway.
+                if strict {
+                    return None;
+                }
+                k = 1;
+            }
+            if k > 0 {
+                let h: f32 = ls[i..i + k].iter().sum();
+                pieces.push(NotePiece {
+                    note: ni,
+                    from: i,
+                    to: i + k,
+                    col,
+                    y: used,
+                });
+                used += h;
+                tallest = tallest.max(used);
+                i += k;
+            }
+            if i < n {
+                col += 1;
+                used = 0.0;
+                if col >= ncols {
+                    if strict {
+                        return None;
+                    }
+                    return Some((pieces, Some((ni, i)), tallest));
+                }
+            }
+        }
+    }
+    Some((pieces, None, tallest))
+}
+
+/// The lowest column height (above the separator) that fits `lines` in `ncols` columns.
+fn balanced_notes_height(lines: &[Vec<f32>], ncols: usize) -> f32 {
+    let total: f32 = lines.iter().flatten().sum();
+    if total <= 0.0 {
+        return 0.0;
+    }
+    let (mut lo, mut hi) = (0.0_f32, total);
+    for _ in 0..40 {
+        let mid = f32::midpoint(lo, hi);
+        if plan_notes(lines, ncols, mid, true).is_some() {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+        if hi - lo < 0.01 {
+            break;
+        }
+    }
+    plan_notes(lines, ncols, hi, true).map_or(total, |p| p.2)
 }
 
 /// Pagination state.
@@ -228,9 +327,16 @@ pub(crate) struct Flow {
     col_has_content: bool,
     page_has_content: bool,
     notes_on_page: Vec<NoteKey>,
-    /// Footnote areas of the finished columns of the current page (multi-column sections:
-    /// each column holds the notes referenced in it, see [`ColFeet`]).
-    col_feet: Vec<ColFeet>,
+    /// Lowest body bottom of the finished columns of the current page (multi-column
+    /// footnote area, see [`plan_notes`]).
+    closed_low: f32,
+    /// Footnote area the current page keeps at least (multi-column sections: found when a
+    /// note referenced in a later column grew the area under earlier columns).
+    note_floor: f32,
+    /// `note_floor` of each page laid out again for its footnote area (page index, height).
+    floors: Vec<(usize, f32)>,
+    /// The current page is laid out again with a taller footnote area.
+    note_restart: bool,
     foot_h: f32,
     /// Part of the footnote area that may continue on the next page: the last note
     /// beyond its first line (a note starts on the page of its reference).
@@ -811,7 +917,10 @@ impl Flow {
             col_has_content: false,
             page_has_content: false,
             notes_on_page: Vec::new(),
-            col_feet: Vec::new(),
+            closed_low: 0.0,
+            note_floor: 0.0,
+            floors: Vec::new(),
+            note_restart: false,
             foot_h: 0.0,
             foot_slack: 0.0,
             page_after: 0.0,
@@ -877,7 +986,8 @@ impl Flow {
                 col_has_content: self.col_has_content,
                 page_has_content: self.page_has_content,
                 notes_on_page: self.notes_on_page.clone(),
-                col_feet: self.col_feet.clone(),
+                closed_low: self.closed_low,
+                note_floor: self.note_floor,
                 foot_h: self.foot_h,
                 foot_slack: self.foot_slack,
                 page_after: self.page_after,
@@ -918,7 +1028,8 @@ impl Flow {
         self.col_has_content = s.col_has_content;
         self.page_has_content = s.page_has_content;
         self.notes_on_page.clone_from(&s.notes_on_page);
-        self.col_feet.clone_from(&s.col_feet);
+        self.closed_low = s.closed_low;
+        self.note_floor = s.note_floor;
         self.foot_h = s.foot_h;
         self.foot_slack = s.foot_slack;
         self.page_after = s.page_after;
@@ -1013,13 +1124,17 @@ impl Flow {
         self.page_has_content = false;
         self.col_break = false;
         self.notes_on_page.clear();
-        self.col_feet.clear();
+        self.closed_low = 0.0;
+        let index = self.pages.len().saturating_sub(1);
+        self.note_floor = self.floor_of(index);
         self.foot_h = 0.0;
         self.foot_slack = 0.0;
         self.text_bottom = None;
         // Footnotes continued from the previous page (ECMA-376 Part 1, §17.11.1
         // continuationSeparator) open the footnote area.
-        if !self.carry.is_empty() {
+        if self.per_column_notes() {
+            self.foot_h = self.flowed_height(&self.carry.clone());
+        } else if !self.carry.is_empty() {
             self.foot_h = self.sep_h;
             for &(key, from) in &self.carry {
                 let (rem, first) = self.remaining(key, from);
@@ -1414,6 +1529,7 @@ impl Flow {
         self.mark_lines
             .retain(|&(pg, i)| pg < start.page || (pg == start.page && i < start.lines));
         self.foot_order.truncate(start.snap.foot_keys);
+        self.floors.retain(|(p, _)| *p <= start.page);
         self.restore(ctx, start);
     }
 
@@ -1530,11 +1646,11 @@ impl Flow {
     }
 
     fn place_page_notes(&mut self) {
-        if !self.col_feet.is_empty() {
-            self.place_column_notes();
+        if self.notes_on_page.is_empty() && self.carry.is_empty() {
             return;
         }
-        if self.notes_on_page.is_empty() && self.carry.is_empty() {
+        if self.per_column_notes() {
+            self.place_flowed_notes();
             return;
         }
         let x = self.cols[0].0;
@@ -1621,49 +1737,119 @@ impl Flow {
         self.carry = carry;
     }
 
-    /// Footnotes of a multi-column page, each column's at its bottom (see [`ColFeet`]);
-    /// notes continued from the previous page open the first column's area.
-    fn place_column_notes(&mut self) {
-        self.store_column_notes();
-        let groups = std::mem::take(&mut self.col_feet);
-        let carry = std::mem::take(&mut self.carry);
-        let (rule, sep_h, bottom) = (self.sep_rule, self.sep_h, self.bottom);
+    /// The page's notes in their order: those continued from the previous page (from
+    /// their band), then those referenced on it.
+    fn page_note_seq(&self) -> Vec<(NoteKey, usize)> {
+        self.carry
+            .iter()
+            .copied()
+            .chain(self.notes_on_page.iter().map(|k| (*k, 0)))
+            .collect()
+    }
+
+    /// Line heights of each note of `seq` from its first band on.
+    fn note_lines(&self, seq: &[(NoteKey, usize)]) -> Vec<Vec<f32>> {
+        seq.iter()
+            .map(|&(key, from)| {
+                self.foot_cache.get(&key).map_or_else(Vec::new, |st| {
+                    let n = st.bands.len();
+                    (from..n)
+                        .map(|i| {
+                            let next = st.bands.get(i + 1).map_or(st.h, |b| b.0);
+                            (next - st.bands[i].0).max(0.0)
+                        })
+                        .collect()
+                })
+            })
+            .collect()
+    }
+
+    /// Height of a multi-column page's footnote area holding `seq` (separator included,
+    /// at least the page's floor; see [`plan_notes`]).
+    fn flowed_height(&self, seq: &[(NoteKey, usize)]) -> f32 {
+        let lines = self.note_lines(seq);
+        let h = if lines.iter().all(Vec::is_empty) {
+            0.0
+        } else {
+            self.sep_h + balanced_notes_height(&lines, self.cols.len().max(1))
+        };
+        h.max(self.note_floor)
+    }
+
+    /// Footnote area of a multi-column page with the notes of `extra` added.
+    fn flowed_area(&mut self, ctx: &mut Ctx<'_>, extra: &[NoteKey]) -> Result<f32, LayoutError> {
+        let mut seq = self.page_note_seq();
+        for key in extra {
+            if key.0 || seq.iter().any(|(k, _)| k == key) {
+                continue;
+            }
+            self.note_stack(ctx, *key)?;
+            seq.push((*key, 0));
+        }
+        Ok(self.flowed_height(&seq))
+    }
+
+    fn floor_of(&self, page: usize) -> f32 {
+        self.floors
+            .iter()
+            .rev()
+            .find(|(p, _)| *p == page)
+            .map_or(0.0, |f| f.1)
+    }
+
+    /// Footnotes of a multi-column page flowed through its columns (see [`plan_notes`]);
+    /// what does not fit continues on the next page.
+    fn place_flowed_notes(&mut self) {
+        let seq = self.page_note_seq();
+        let lines = self.note_lines(&seq);
+        let ncols = self.cols.len().max(1);
+        let cap = (self.foot_h - self.sep_h).max(0.0);
+        let Some((pieces, overflow, _)) = plan_notes(&lines, ncols, cap, false) else {
+            return;
+        };
+        let continued = !self.carry.is_empty();
+        let (rule, sep_h, bottom, foot_h) = (self.sep_rule, self.sep_h, self.bottom, self.foot_h);
+        let cols = self.cols.clone();
         let Some(page) = self.pages.last_mut() else {
             return;
         };
-        for (gi, g) in groups.iter().enumerate() {
-            let mut y = bottom - g.h;
-            page.items.push(PageItem::Rule {
-                x1: g.x,
-                y1: y + rule,
-                x2: g.x + g.w.min(144.0),
-                y2: y + rule,
-                width: 0.5,
-                color: Color::BLACK,
-                style: "single".into(),
-            });
-            y += sep_h;
-            let first = gi == 0;
-            let entries: Vec<(NoteKey, usize)> = carry
-                .iter()
-                .copied()
-                .filter(|_| first)
-                .chain(g.notes.iter().map(|k| (*k, 0)))
-                .collect();
-            for (key, from) in entries {
-                let Some(st) = self.foot_cache.get(&key) else {
-                    continue;
-                };
-                let top0 = st.bands.get(from).map_or(st.h, |b| b.0);
-                for (top, band) in st.bands.iter().skip(from) {
-                    let mut b = band.translated(g.x, y + top - top0);
-                    b.set_other();
-                    page.lines.extend(b.lines);
-                    page.items.extend(b.items);
-                }
-                y += st.h - top0;
+        let y0 = bottom - foot_h;
+        let (x0, w0) = cols[0];
+        // §17.11.23 separator (§17.11.1 continuationSeparator: the column width), in the
+        // first column only.
+        page.items.push(PageItem::Rule {
+            x1: x0,
+            y1: y0 + rule,
+            x2: x0 + if continued { w0 } else { w0.min(144.0) },
+            y2: y0 + rule,
+            width: 0.5,
+            color: Color::BLACK,
+            style: "single".into(),
+        });
+        let top = y0 + sep_h;
+        for p in &pieces {
+            let (key, start) = seq[p.note];
+            let Some(st) = self.foot_cache.get(&key) else {
+                continue;
+            };
+            let x = cols.get(p.col).map_or(x0, |c| c.0);
+            let first = start + p.from;
+            let top0 = st.bands.get(first).map_or(st.h, |b| b.0);
+            for (t, band) in st.bands.iter().take(start + p.to).skip(first) {
+                let mut b = band.translated(x, top + p.y + t - top0);
+                b.set_other();
+                page.lines.extend(b.lines);
+                page.items.extend(b.items);
             }
         }
+        self.carry = match overflow {
+            Some((ni, line)) => {
+                let mut c = vec![(seq[ni].0, seq[ni].1 + line)];
+                c.extend(seq.iter().skip(ni + 1).copied());
+                c
+            }
+            None => Vec::new(),
+        };
     }
 
     fn new_page(&mut self) {
@@ -1675,16 +1861,11 @@ impl Flow {
 
     fn next_column(&mut self) {
         if self.col + 1 < self.cols.len() {
-            // The finished column keeps its footnotes at its own bottom.
+            // The page's footnote area stays under every column.
             if self.per_column_notes() {
-                self.store_column_notes();
-                self.col += 1;
-                // A column entered again (endnotes below balanced columns) keeps its area.
-                self.foot_h = self.column_foot_h();
-                self.foot_slack = 0.0;
-            } else {
-                self.col += 1;
+                self.closed_low = self.closed_low.max(self.y);
             }
+            self.col += 1;
             // Columns of a section starting on this page begin below the previous one.
             self.y = self.cols_top;
             self.col_has_content = false;
@@ -1701,6 +1882,10 @@ impl Flow {
         ctx: &mut Ctx<'_>,
         notes: &[NoteKey],
     ) -> Result<(f32, f32), LayoutError> {
+        if self.per_column_notes() {
+            let area = self.flowed_area(ctx, notes)?;
+            return Ok(((area - self.foot_h).max(0.0), 0.0));
+        }
         let mut add = 0.0;
         let mut slack = self.foot_slack;
         let mut seen: Vec<NoteKey> = Vec::new();
@@ -1721,38 +1906,10 @@ impl Flow {
 
     /// The note is already in this page's footnote area.
     fn on_page(&self, key: NoteKey) -> bool {
-        self.notes_on_page.contains(&key)
-            || self.carry.iter().any(|c| c.0 == key)
-            || self.col_feet.iter().any(|c| c.notes.contains(&key))
+        self.notes_on_page.contains(&key) || self.carry.iter().any(|c| c.0 == key)
     }
 
-    /// Keep the current column's footnote area (merged with an area it already has).
-    fn store_column_notes(&mut self) {
-        let x = self.col_x();
-        let notes = std::mem::take(&mut self.notes_on_page);
-        if let Some(g) = self.col_feet.iter_mut().find(|g| (g.x - x).abs() < EPS) {
-            g.h = g.h.max(self.foot_h);
-            g.notes.extend(notes);
-        } else if !notes.is_empty() || (self.col == 0 && !self.carry.is_empty()) {
-            self.col_feet.push(ColFeet {
-                x,
-                w: self.col_w(),
-                h: self.foot_h,
-                notes,
-            });
-        }
-    }
-
-    /// Footnote area the current column already has on this page.
-    fn column_foot_h(&self) -> f32 {
-        let x = self.col_x();
-        self.col_feet
-            .iter()
-            .find(|g| (g.x - x).abs() < EPS)
-            .map_or(0.0, |g| g.h)
-    }
-
-    /// Footnotes go under the column holding their reference, at its width.
+    /// Footnotes flow through the columns at their width (see [`plan_notes`]).
     fn per_column_notes(&self) -> bool {
         self.cols.len() > 1 && !self.beneath && self.vertical.is_none()
     }
@@ -1788,6 +1945,31 @@ impl Flow {
     }
 
     fn register_notes(&mut self, ctx: &mut Ctx<'_>, notes: &[NoteKey]) -> Result<(), LayoutError> {
+        if self.per_column_notes() {
+            let mut added = false;
+            for key in notes {
+                if key.0 || self.on_page(*key) {
+                    continue;
+                }
+                self.note_stack(ctx, *key)?;
+                self.notes_on_page.push(*key);
+                added = true;
+            }
+            if added {
+                self.foot_h = self.flowed_area(ctx, &[])?;
+                self.foot_slack = 0.0;
+                // The grown area runs under text of the finished columns: the page is laid
+                // out again with that area (see `Flow::run`).
+                if self.closed_low > self.bottom - self.foot_h + EPS
+                    && self.foot_h > self.note_floor + EPS
+                {
+                    let page = self.pages.len().saturating_sub(1);
+                    self.floors.push((page, self.foot_h));
+                    self.note_restart = true;
+                }
+            }
+            return Ok(());
+        }
         for key in notes {
             if key.0 || self.on_page(*key) {
                 continue;
@@ -1976,12 +2158,19 @@ impl Flow {
         let mut slack = self.foot_slack;
         let mut seen: Vec<NoteKey> = self.notes_on_page.clone();
         seen.extend(self.carry.iter().map(|c| c.0));
+        let flowed = self.per_column_notes();
+        let mut extra: Vec<NoteKey> = Vec::new();
         for (i, l) in lines.iter().enumerate() {
             // The line holding a note's reference may leave the note's rest to the next
             // page; the lines after it only when the note could not fit on one page.
             let mut here = slack;
             for key in &l.notes {
-                if !key.0 && !seen.contains(key) {
+                if flowed && !key.0 && !seen.contains(key) {
+                    seen.push(*key);
+                    extra.push(*key);
+                    foot = self.flowed_area(ctx, &extra)?;
+                    here = 0.0;
+                } else if !key.0 && !seen.contains(key) {
                     if foot <= 0.0 {
                         foot += self.sep_h;
                     }
@@ -3167,6 +3356,21 @@ impl Flow {
                         k = k0;
                     }
                 }
+                // A footnote area grown under finished columns: the page again with it.
+                if std::mem::take(&mut self.note_restart) {
+                    if let Some((k0, cp)) = page_start.clone() {
+                        let page = cp.page;
+                        // The floors found on this page and the next survive the rewind.
+                        let keep: Vec<(usize, f32)> =
+                            self.floors.iter().copied().filter(|f| f.0 > page).collect();
+                        self.rewind(ctx, &cp);
+                        self.floors.extend(keep);
+                        self.note_floor = self.floor_of(page);
+                        self.foot_h = self.foot_h.max(self.note_floor);
+                        next = None;
+                        k = k0;
+                    }
+                }
             }
             if let Some(start) = &section_start {
                 self.balance_unequal_columns(ctx, si, start)?;
@@ -3204,15 +3408,10 @@ impl Flow {
         if in_columns {
             self.balance_columns();
             self.close_columns();
-            if self.per_column_notes() {
-                self.store_column_notes();
-            }
             self.col = 0;
             self.y = self.cols_top;
-            if self.per_column_notes() {
-                self.foot_h = self.column_foot_h();
-                self.foot_slack = 0.0;
-            }
+            // The footnote area stays; the endnote columns start below the balanced text.
+            self.closed_low = 0.0;
         }
         self.place_endnotes(ctx, &rest)?;
         if in_columns {
@@ -3428,4 +3627,44 @@ pub(crate) fn note_separator(ctx: &mut Ctx<'_>) -> Result<(f32, f32, f32), Layou
     let ascent = line.baseline - line.top;
     let h = pb.space_before + pb.height();
     Ok((h, pb.space_before + ascent * 0.74, pb.space_before))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{balanced_notes_height, plan_notes};
+
+    fn notes(counts: &[usize]) -> Vec<Vec<f32>> {
+        counts.iter().map(|&n| vec![10.0; n]).collect()
+    }
+
+    /// The two footnote areas measured in the reference (layout rounds 14–15): r14-24,
+    /// notes of 4, 4, 4 and 3 lines in three columns take six lines per column (five would
+    /// leave a single line of a note at a column bottom or top); r14-15, 7, 4 and 3 lines
+    /// in two columns take seven.
+    #[test]
+    fn notes_flow_balanced_with_widow_control() {
+        let r24 = notes(&[4, 4, 4, 3]);
+        assert!((balanced_notes_height(&r24, 3) - 60.0).abs() < 0.01);
+        let (pieces, over, _) = plan_notes(&r24, 3, 60.0, true).unwrap();
+        assert!(over.is_none());
+        let cols: Vec<(usize, usize, usize, usize)> = pieces
+            .iter()
+            .map(|p| (p.note, p.from, p.to, p.col))
+            .collect();
+        assert_eq!(
+            cols,
+            [
+                (0, 0, 4, 0),
+                (1, 0, 2, 0),
+                (1, 2, 4, 1),
+                (2, 0, 4, 1),
+                (3, 0, 3, 2)
+            ]
+        );
+        let r15 = notes(&[7, 4, 3]);
+        assert!((balanced_notes_height(&r15, 2) - 70.0).abs() < 0.01);
+        // Too little room: the rest continues on the next page.
+        let (_, over, _) = plan_notes(&r15, 2, 50.0, false).unwrap();
+        assert_eq!(over, Some((1, 2)));
+    }
 }

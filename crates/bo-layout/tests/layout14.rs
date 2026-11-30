@@ -220,8 +220,9 @@ fn document_grid_lines_snap_to_the_pitch() {
     assert!(l.pages[0].lines[5].height < 14.0);
 }
 
-/// Footnotes of a two-column section sit under the column holding their reference, at
-/// the column width (r14-15), instead of one page-wide area.
+/// Footnotes of a two-column section are laid out at the column width (r14-15) and flow
+/// from the first column to the second, both parts starting at the same height (layout
+/// round 15), instead of one page-wide area.
 #[test]
 fn footnotes_of_columns_go_under_their_column() {
     use bo_model::{Columns, Twips};
@@ -261,12 +262,99 @@ fn footnotes_of_columns_go_under_their_column() {
         ..Default::default()
     };
     let l = lay(&d);
-    let note_x: Vec<f32> = l.pages[0]
+    let notes: Vec<(f32, f32)> = l.pages[0]
         .lines
         .iter()
         .filter(|ln| ln.fragments.iter().any(|f| f.text.contains("Chú thích")))
-        .map(|ln| ln.fragments[0].x)
+        .map(|ln| (ln.fragments[0].x, ln.top))
         .collect();
-    assert_eq!(note_x.len(), 2, "{note_x:?}");
-    assert!(note_x[1] > note_x[0] + 100.0, "{note_x:?}");
+    assert_eq!(notes.len(), 2, "{notes:?}");
+    assert!(notes[1].0 > notes[0].0 + 100.0, "{notes:?}");
+    assert!((notes[1].1 - notes[0].1).abs() < 0.01, "{notes:?}");
+    // The body of both columns ends above the area.
+    let low = l.pages[0]
+        .lines
+        .iter()
+        .filter(|ln| matches!(ln.source, bo_layout::LineSource::Body(_)))
+        .map(|ln| ln.top + ln.height)
+        .fold(0.0_f32, f32::max);
+    assert!(low <= notes[0].1, "{low} {notes:?}");
+}
+
+/// A long footnote referenced in the second column flows under both columns: the page is
+/// laid out again so that the first column's text ends above the grown area (layout
+/// round 15, fn-06: a 16-line note referenced in the second of three columns).
+#[test]
+fn long_note_from_a_later_column_flows_under_earlier_ones() {
+    use bo_model::{Columns, Twips};
+    let mut notes = std::collections::BTreeMap::new();
+    notes.insert(
+        1,
+        vec![Block::Paragraph(Paragraph::new(
+            ParaProps::default(),
+            vec![Run::text(
+                "Chú thích dài chảy qua các cột của trang. ".repeat(14),
+                tnr(10, false),
+            )],
+        ))],
+    );
+    let mut paras = Vec::new();
+    for k in 0..40 {
+        let mut runs = vec![Run::text(
+            "Văn bản trong hai cột có chú thích dài ở cột sau. ".repeat(3),
+            tnr(11, false),
+        )];
+        if k == 20 {
+            runs.push(Run {
+                props: RunProps::default(),
+                content: vec![RunContent::FootnoteRef(1)],
+            });
+        }
+        paras.push(Block::Paragraph(Paragraph::new(ParaProps::default(), runs)));
+    }
+    let mut sec = Section::new(paras);
+    sec.columns = Columns {
+        count: 2,
+        space: Twips(360),
+        ..Default::default()
+    };
+    let d = Document {
+        sections: vec![sec],
+        footnotes: notes,
+        ..Default::default()
+    };
+    let l = lay(&d);
+    let page = l
+        .pages
+        .iter()
+        .find(|p| {
+            p.lines.iter().any(|ln| {
+                ln.fragments
+                    .iter()
+                    .any(|f| f.text.contains("Chú thích dài"))
+            })
+        })
+        .unwrap();
+    let note: Vec<(f32, f32)> = page
+        .lines
+        .iter()
+        .filter(|ln| !matches!(ln.source, bo_layout::LineSource::Body(_)))
+        .filter(|ln| ln.fragments.iter().any(|f| !f.text.trim().is_empty()))
+        .map(|ln| (ln.fragments[0].x, ln.top))
+        .collect();
+    let x0 = note.iter().map(|n| n.0).fold(f32::MAX, f32::min);
+    let first: Vec<&(f32, f32)> = note.iter().filter(|n| n.0 < x0 + 50.0).collect();
+    let second: Vec<&(f32, f32)> = note.iter().filter(|n| n.0 > x0 + 100.0).collect();
+    assert!(!first.is_empty() && !second.is_empty(), "{note:?}");
+    let top = first[0].1;
+    assert!((second[0].1 - top).abs() < 0.01, "{note:?}");
+    // Balanced: the columns differ by at most two lines.
+    assert!(first.len().abs_diff(second.len()) <= 2, "{note:?}");
+    let low = page
+        .lines
+        .iter()
+        .filter(|ln| matches!(ln.source, bo_layout::LineSource::Body(_)))
+        .map(|ln| ln.top + ln.height)
+        .fold(0.0_f32, f32::max);
+    assert!(low <= top, "{low} {top}");
 }

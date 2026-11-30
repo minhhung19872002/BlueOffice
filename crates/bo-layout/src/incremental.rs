@@ -737,6 +737,28 @@ impl IncrementalLayout {
             };
             for b in (0..=hi).rev() {
                 if let Some(Some(cp)) = v.get(b) {
+                    if cp.has_note_floor() {
+                        continue;
+                    }
+                    // Multi-column sections with footnotes: a note referenced later on the
+                    // page can lay the page out again from its first block (the footnote
+                    // area flows through the columns), so resume there as a full layout
+                    // would.
+                    let mut b = b;
+                    let flowed_notes = !doc.footnotes.is_empty()
+                        && doc.sections.get(si).is_some_and(|s| s.columns.count > 1);
+                    if flowed_notes {
+                        for e in (0..b).rev() {
+                            match v.get(e) {
+                                Some(Some(c)) if c.page == cp.page => b = e,
+                                Some(Some(_)) => break,
+                                _ => {}
+                            }
+                        }
+                    }
+                    let Some(Some(cp)) = v.get(b) else {
+                        continue;
+                    };
                     restart = Some((si, b, cp.clone()));
                     break 'find;
                 }

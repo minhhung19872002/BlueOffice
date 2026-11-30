@@ -1510,3 +1510,42 @@ qua cột (r14-24); bảng nổi lệch 0,3–0,6 pt; PDF của BlueDoc với Ca
 Kiểm tra vòng 14: `cargo test -p bo-layout -p bo-render -p bo-docx -p bo-model` (gồm `--test corpus` với 25 tệp mới:
 lossless và model-stable; `picture::tests::key_round_trip` của bo-model hỏng từ trước, không liên quan), bo-engine
 `edit_layout14`, `incremental`; clippy sạch (bo-model, bo-docx, bo-layout). Snapshot insta không đổi.
+
+## Dàn trang vòng 15 — chữ trong PDF, chú thích chảy qua cột, gạch nối tiếng Anh (2026-11-30)
+
+Đo trình soạn thảo đối chiếu bằng phiên COM riêng (ẩn, tài liệu mới trong scratch, nội dung tự sinh, `ExportAsFixedFormat`,
+không in, không đổi tuỳ chọn ứng dụng; tuỳ chọn gạch nối là thuộc tính của tài liệu). Không dùng phím / chuột thật. Ảnh:
+`scratchpad/show/doclayout-15-01…04-*.png`.
+
+0. **Hồi quy dàn trang tăng dần** (do điều phối báo): xoá khối cuối của section làm đoạn trống trước nó thành đoạn giữ ngắt
+   section (dàn như dấu section, không chiếm chiều cao); bố cục tăng dần bắt đầu lại từ khối bị đổi nên giữ chỗ đặt cũ. Nay khi
+   thay đổi chạm cuối section thì bắt đầu lại sớm hơn một khối. `PROPTEST_CASES=512` xanh.
+1. **Chữ trong PDF** (nhân viên xuất PDF hằng ngày). Nguyên nhân: `ccmp` của Cambria tách "ă / ế" thành chữ gốc + dấu; CMap
+   ToUnicode gán cả cụm cho glyph chữ gốc (dùng chung với chữ không dấu, lần đầu thắng) và glyph dấu không có ánh xạ. Sửa:
+   mỗi cặp (glyph, chữ) một CID (bảng `CIDToGIDMap` khi glyph dùng chung); cụm chữ + dấu ánh xạ từng glyph theo dạng tách
+   chuẩn (NFD), cụm khác giữ chữ ở glyph đầu + ActualText; PDF/A giữ chữ của glyph `.notdef` bị bỏ trong ActualText; cuối
+   cụm tính theo cụm lớn kế tiếp (RTL). PDF của đối chiếu với Cambria có một glyph cho mỗi chữ tiếng Việt → chữ Latin / Hy
+   Lạp / Kirin dựng sẵn được shape không có `ccmp` (văn bản có dấu rời dạng NFD vẫn dùng `ccmp`). Mẫu tiếng Việt, ký tự trích
+   sai (MuPDF / Poppler / pypdf / pdfminer): Cambria 202 / 130 / 202 / 703 → 0 / 0 / 0 / 0; Times New Roman, Arial, Calibri và
+   4 phông đóng gói 0 → 0. Độ giống chữ (bộ chấm) của corpus r14: Thái 0,386 → 1,000, bảng Thái 0,029 → 1,000, Đông Á
+   0,520 → 1,000, Do Thái 0,419 → 0,984, Ả Rập 0,584 → 0,859. Test `bo-engine/tests/pdf_text.rs`: mọi .docx của corpus xuất PDF
+   thường và PDF/A-2b có thẻ, đọc lại bằng bộ giải mã CMap / ActualText riêng (`bo_pdf::probe::page_texts`), so với chữ của
+   từng dòng chữ (NFC); trên Windows thêm corpus tiếng Việt với phông hệ thống. Ảnh 01.
+2. **Chú thích trong section nhiều cột** (thay cách đặt theo cột của vòng 14). Hiệu chuẩn `fn-01…06` (2 / 3 cột, chú thích
+   1–16 dòng, tham chiếu ở cột sau) cùng r14-15 / r14-24: một đường phân cách (ở cột đầu); chú thích của trang chảy từ cột
+   đầu sang cột sau ở bề rộng cột, phần ở mỗi cột bắt đầu cùng độ cao; chiều cao vùng là nhỏ nhất để mọi chú thích vừa với
+   kiểm soát dòng mồ côi / goá (chú thích bị tách giữ ≥ 2 dòng mỗi bên: r14-24 4 + 4 + 4 + 3 dòng trong 3 cột → 6 dòng mỗi
+   cột, 5 dòng sẽ để một dòng lẻ); chữ của mọi cột dừng trên vùng. Khi chú thích tham chiếu ở cột sau làm vùng cao lên dưới
+   cột đã xong, trang được dàn lại với vùng đó (sàn theo trang; bố cục tăng dần không bắt đầu từ checkpoint của trang đang
+   có sàn). r14-24 điểm ảnh 0,1352 → 0,0328, r14-15 0,0445 → 0,0187; bộ fn: 5 / 6 → 6 / 6 trang, 91,5 → 93,0 %,
+   0,0795 → 0,0137. Ảnh 02–04.
+
+| Corpus (`SCORER=3`) | Vòng 14 | Vòng 15 |
+|---|---|---|
+| 96 tệp cũ | 96 / 96, 98,3 %, 0,0145 | 96 / 96, 98,3 %, 0,0145 |
+| 30 tệp r13 | 29 / 30, 96,5 %, 0,0222 | 29 / 30, 96,5 %, 0,0222 |
+| 30 tệp r13, phông hệ thống | 30 / 30, 98,0 %, 0,0086 | 30 / 30, 98,3 %, 0,0086 |
+| 25 tệp r14 | 23 / 25, 76,5 %, 0,0440 | 23 / 25, 82,1 %, 0,0389 |
+| 6 tệp fn (mới) | 5 / 6, 91,5 %, 0,0795 | 6 / 6, 93,0 %, 0,0137 |
+
+Không tệp nào kém đi (so từng tệp: đầu dòng khớp, điểm ảnh, số trang).

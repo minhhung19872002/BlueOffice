@@ -36,17 +36,19 @@ public sealed class FakeWopiHost : IAsyncDisposable
     private int _proofChecks;
     private int _proofFailures;
 
-    private FakeWopiHost(WebApplication app)
+    private FakeWopiHost(WebApplication app, bool testServer)
     {
         App = app;
-        Server = app.GetTestServer();
+        _server = testServer ? app.GetTestServer() : null;
     }
+
+    private readonly TestServer? _server;
 
     /// <summary>App.</summary>
     public WebApplication App { get; }
 
-    /// <summary>Server.</summary>
-    public TestServer Server { get; }
+    /// <summary>In-memory server (not set when listening on a real port).</summary>
+    public TestServer Server => _server ?? throw new InvalidOperationException("The host listens on a real port.");
 
     /// <summary>Users by access token.</summary>
     public ConcurrentDictionary<string, WopiTokenUser> Tokens { get; } = new()
@@ -95,16 +97,28 @@ public sealed class FakeWopiHost : IAsyncDisposable
     public ConcurrentQueue<string> Editors { get; } = new();
 
     /// <summary>Starts the host.</summary>
-    public static async Task<FakeWopiHost> StartAsync()
+    public static async Task<FakeWopiHost> StartAsync(string? listenUrl = null)
     {
         var builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseTestServer();
+        if (listenUrl is null)
+        {
+            builder.WebHost.UseTestServer();
+        }
+        else
+        {
+            // A real port, for tools outside the process (Microsoft WOPI Validator).
+            builder.WebHost.UseUrls(listenUrl);
+        }
+
         var app = builder.Build();
-        var host = new FakeWopiHost(app);
+        var host = new FakeWopiHost(app, listenUrl is null);
         host.Map(app);
         await app.StartAsync();
         return host;
     }
+
+    // WOPI JSON property names are PascalCase (BaseFileName, …): no camelCase policy.
+    private static readonly JsonSerializerOptions Pascal = new();
 
     private string NameOf(string id) => Names.TryGetValue(id, out var n) ? n : id + ".docx";
 
@@ -174,11 +188,11 @@ public sealed class FakeWopiHost : IAsyncDisposable
                 SupportsLocks = true,
                 SupportsGetLock = true,
                 SupportsUpdate = true,
-                SupportsRename = true,
-                UserCanRename = true,
+                SupportsRename = false,
+                UserCanRename = false,
                 DisablePrint = NoPrintNoExport,
                 DisableExport = NoPrintNoExport,
-            });
+            }, Pascal);
         });
 
         // GetFile §3.3.5.3.1
@@ -249,7 +263,7 @@ public sealed class FakeWopiHost : IAsyncDisposable
                         var newId = "rel" + Files.Count.ToString(CultureInfo.InvariantCulture);
                         Files[newId] = ms.ToArray();
                         Versions[newId] = 1;
-                        return Results.Json(new { Name = name, Url = $"http://wopi/wopi/files/{newId}?access_token=x" });
+                        return Results.Json(new { Name = name, Url = $"http://wopi/wopi/files/{newId}?access_token=x" }, Pascal);
                     }
 
                 default:
@@ -757,4 +771,65 @@ public sealed class WopiTests : IAsyncLifetime
     [Fact]
     public void Utf7EncodesNonAscii() =>
         Assert.Equal("B+AOE-o c+AOE-o", Utf7.Encode("Báo cáo"));
+}
+
+/// <summary>
+/// Runs Microsoft's WOPI Validator (github.com/microsoft/wopi-validator-core, MIT; not a dependency) against the fake WOPI
+/// host, to check that the host BlueOffice is tested against follows the rules a real host must follow. Only when
+/// <c>WOPI_VALIDATOR_DLL</c> names a built <c>Microsoft.Office.WopiValidator.dll</c>; results in the test output.
+/// </summary>
+public sealed class WopiValidatorRun(Xunit.Abstractions.ITestOutputHelper output)
+{
+    [Fact]
+    public async Task TheFakeHostPassesTheWopiValidator()
+    {
+        var dll = Environment.GetEnvironmentVariable("WOPI_VALIDATOR_DLL");
+        if (string.IsNullOrEmpty(dll))
+        {
+            return;
+        }
+
+        using var probe = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+        probe.Start();
+        var port = ((IPEndPoint)probe.LocalEndpoint).Port;
+        probe.Stop();
+        await using var host = await FakeWopiHost.StartAsync($"http://127.0.0.1:{port}");
+        host.Files["validator"] = [];
+        host.Versions["validator"] = 1;
+        host.Names["validator"] = "validator.wopitest";
+
+        // Groups that apply to a WOPI host without containers, rename, sharing or co-auth locks. ProofKeys is left out:
+        // the command-line validator signs with no key (only Microsoft's hosted validator holds the Office keys), so a
+        // host checking proofs cannot pass it; BlueOffice's own proofs are tested in WopiTests.
+        string[] groups = ["CheckFileInfoSchema", "BaseWopiViewing", "Locks", "GetLock", "EditFlows", "FileVersion"];
+        var report = new StringBuilder();
+        var failed = new List<string>();
+        foreach (var group in groups)
+        {
+            var args = $"\"{dll}\" --wopisrc http://127.0.0.1:{port}/wopi/files/validator --token {FakeWopiHost.Token} --token_ttl 0 --testgroup {group}";
+            using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("dotnet", args)
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                WorkingDirectory = Path.GetDirectoryName(dll)!,
+            })!;
+            var stdout = p.StandardOutput.ReadToEndAsync();
+            var stderr = p.StandardError.ReadToEndAsync();
+            await p.WaitForExitAsync();
+            report.Append(await stdout).Append(await stderr);
+            if (p.ExitCode != 0)
+            {
+                failed.Add(group);
+            }
+        }
+
+        output.WriteLine(report.ToString());
+        var file = Environment.GetEnvironmentVariable("WOPI_VALIDATOR_REPORT");
+        if (!string.IsNullOrEmpty(file))
+        {
+            await File.WriteAllTextAsync(file, report.ToString());
+        }
+
+        Assert.True(failed.Count == 0, "WOPI Validator groups failed: " + string.Join(", ", failed));
+    }
 }

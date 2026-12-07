@@ -22,7 +22,7 @@ Kiến trúc: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) · Tiến độ: [`
 
 ## Môi trường (Windows dev)
 - Rust stable **MSVC** (`rustup default stable-x86_64-pc-windows-msvc`) + VS 2022 Build Tools (ADR-0004); target `wasm32-unknown-unknown`.
-- `wasm-bindgen` CLI **0.2.130** (phải khớp crate). Node ≥ 22, pnpm 9. .NET SDK ≥ 8 (target net8.0).
+- `wasm-bindgen` CLI **0.2.130** (phải khớp crate). Node ≥ 22, pnpm 9. .NET SDK 10.0.404 (`global.json`, target net10.0 — bộ Blue; gói `BlueID.AspNetCore` từ GitHub Packages cần biến `GITHUB_PACKAGES_TOKEN`, `nuget.config`).
 - PowerShell chưa có `~/.cargo/bin` trong PATH thì thêm: `$env:Path="$env:USERPROFILE\.cargo\bin;$env:Path"`.
 - Linux (CI/cloud): `bo-desktop` (Tauri) cần `libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev
   libsoup-3.0-dev libjavascriptcoregtk-4.1-dev` (apt); thiếu thì `cargo test --workspace --exclude bo-desktop`.
@@ -113,7 +113,7 @@ BO_TEST_POSTGRES="Host=localhost;Username=bo;Password=bo;Database=bo" dotnet tes
 dotnet run --project apps/server/BlueOffice.Api
 dotnet format BlueOffice.sln --verify-no-changes
 dotnet run --project tools/BlueOffice.Validate -- <file-or-dir>   # OpenXmlValidator
-# đổi model server: migration cho cả hai provider (dotnet tool install -g dotnet-ef --version 8.0.11; docs/deploy/upgrade.md)
+# đổi model server: migration cho cả hai provider (dotnet tool install -g dotnet-ef --version 10.0.14; docs/deploy/upgrade.md)
 (cd apps/server/BlueOffice.Infrastructure && dotnet ef migrations add <Ten> --context PostgresBlueOfficeDbContext --output-dir Data/Migrations/Postgres && dotnet ef migrations add <Ten> --context SqliteBlueOfficeDbContext --output-dir Data/Migrations/Sqlite)
 docker compose -f deploy/docker-compose.yml up -d                 # on-prem, xem docs/deploy/
 docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.multi.yml up -d   # 2 instance api (lease phòng Redis)

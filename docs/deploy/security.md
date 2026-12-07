@@ -173,7 +173,7 @@ Ký hiệu: **[Đã có]** = cài trong code/cấu hình mặc định · **[C�
   `MINIO_ROOT_PASSWORD`, `OIDC_AUTHORITY` (cú pháp `${VAR:?}`); `.env.example` dùng `CHANGE_ME`, README yêu cầu
   `chmod 600 deploy/.env`. Redis chạy `--requirepass`.
 - Image `blueoffice/server` chạy **user không phải root** (`useradd --system blueoffice`, `USER blueoffice` trong
-  `deploy/Dockerfile`), có `HEALTHCHECK`; build nhiều tầng, runtime `mcr.microsoft.com/dotnet/aspnet:8.0`.
+  `deploy/Dockerfile`), có `HEALTHCHECK`; build nhiều tầng, runtime `mcr.microsoft.com/dotnet/aspnet:10.0`.
 - Image phụ thuộc gắn phiên bản: `postgres:16-alpine`, `redis:7-alpine`, `minio/minio:RELEASE.2025-04-22T22-12-26Z`,
   `quay.io/keycloak/keycloak:26.0`, `nginx:1.27-alpine`.
 - `bo-cli` được gọi với `ArgumentList` (không qua shell), `UseShellExecute=false`, thư mục tạm riêng mỗi job

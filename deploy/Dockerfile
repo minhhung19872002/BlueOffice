@@ -12,13 +12,13 @@ COPY apps/desktop/src-tauri apps/desktop/src-tauri
 RUN cargo build --release --locked -p bo-cli
 
 # ---- .NET publish ------------------------------------------------------------
-FROM mcr.microsoft.com/dotnet/sdk:8.0 AS dotnet
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS dotnet
 WORKDIR /src
 COPY apps/server apps/server
 RUN dotnet publish apps/server/BlueOffice.Api/BlueOffice.Api.csproj -c Release -o /out /p:UseAppHost=false
 
 # ---- runtime -----------------------------------------------------------------
-FROM mcr.microsoft.com/dotnet/aspnet:8.0
+FROM mcr.microsoft.com/dotnet/aspnet:10.0
 RUN apt-get update && apt-get install -y --no-install-recommends curl tzdata && rm -rf /var/lib/apt/lists/* \
     && groupadd --system blueoffice && useradd --system --gid blueoffice --home /app blueoffice \
     && mkdir -p /data && chown blueoffice:blueoffice /data

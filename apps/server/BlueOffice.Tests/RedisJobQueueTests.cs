@@ -232,7 +232,7 @@ public sealed class RedisJobQueueTests(ITestOutputHelper output)
         RedisContainer container;
         try
         {
-            container = new RedisBuilder().WithImage("redis:7-alpine").Build();
+            container = new RedisBuilder("redis:7-alpine").Build();
             await container.StartAsync().WaitAsync(TimeSpan.FromMinutes(3));
         }
         catch (Exception e) when (e is not OutOfMemoryException)

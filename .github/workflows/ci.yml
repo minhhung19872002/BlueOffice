@@ -125,7 +125,7 @@ jobs:
       # Collaboration E2E (playwright.collab.config.ts) runs the real server + mock BlueDrive.
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 8.0.x
+          dotnet-version: 10.0.x
       - run: pnpm test:e2e
       - uses: actions/upload-artifact@v4
         if: always()
@@ -145,7 +145,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 8.0.x
+          dotnet-version: 10.0.x
       - run: cargo build -p bo-cli
       - run: dotnet format BlueOffice.sln --verify-no-changes
       - run: dotnet test BlueOffice.sln -c Release
@@ -159,7 +159,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 8.0.x
+          dotnet-version: 10.0.x
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -219,7 +219,7 @@ jobs:
       - uses: actions/setup-dotnet@v4
         if: matrix.e2e
         with:
-          dotnet-version: 8.0.x
+          dotnet-version: 10.0.x
       # The desktop web view runs the bo-collab replica (WASM) for live collaboration.
       - name: Install wasm-bindgen CLI (must match crate version)
         run: cargo install wasm-bindgen-cli --version 0.2.130 --locked

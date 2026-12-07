@@ -350,10 +350,11 @@ public static class BlueIdSetup
     public static bool HasLicense(ClaimsPrincipal user, BlueIdSettings settings) =>
         user.FindAll("lic").SelectMany(c => SplitList(c.Value)).Any(settings.Licenses.Contains);
 
-    /// <summary>Whether the person administers BlueOffice in their tenant (app role, or a global BlueID administrator).</summary>
+    /// <summary>Whether the person administers BlueOffice in their tenant: app role <c>Office.Admin</c>, or <c>GLOBAL_ADMIN</c> (also
+    /// <c>OFFICE_ADMIN</c>, should BlueID ever issue a product code) in <c>bid_admin_roles</c>.</summary>
     public static bool IsOfficeAdmin(ClaimsPrincipal user) =>
         user.FindAll("roles").SelectMany(c => SplitList(c.Value)).Contains(BlueIdSettings.AdminRole)
-        || user.FindAll("bid_admin_roles").SelectMany(c => SplitList(c.Value)).Contains("GLOBAL_ADMIN");
+        || user.FindAll("bid_admin_roles").SelectMany(c => SplitList(c.Value)).Any(r => r is "GLOBAL_ADMIN" or "OFFICE_ADMIN");
 
     /// <summary>Scopes of a principal (<c>scp</c>, space separated, possibly repeated).</summary>
     public static HashSet<string> Scopes(ClaimsPrincipal user) =>

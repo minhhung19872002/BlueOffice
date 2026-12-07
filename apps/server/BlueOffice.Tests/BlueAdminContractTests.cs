@@ -269,6 +269,38 @@ public sealed class BlueAdminContractTests : IDisposable
     }
 
     [Fact]
+    public async Task APersonWhoNeverOpenedBlueOfficeCanBeOffboarded()
+    {
+        // Known to BlueID, never signed in to BlueOffice (contract 5.1, 6.1): 200, nothing to move; unknown people are 404.
+        var dana = FakeBlueId.Person.Member();
+        _id.Directory.Add(dana.Sub);
+        var admin = Admin();
+        var steps = await admin.GetAsync(U($"/blueadmin/v1/users/{dana.Sub}/offboarding"));
+        Assert.Equal(HttpStatusCode.OK, steps.StatusCode);
+        Assert.Contains("0", (await Body(steps)).GetProperty("data").GetProperty("steps")[0].GetProperty("description").GetString(), StringComparison.Ordinal);
+        var card = await Body(await admin.GetAsync(U($"/blueadmin/v1/users/{dana.Sub}/card")));
+        Assert.Equal("PENDING", card.GetProperty("data").GetProperty("status").GetProperty("state").GetString());
+
+        var run = await Body(await admin.PostAsJsonAsync(U($"/blueadmin/v1/users/{dana.Sub}/offboarding"), new
+        {
+            steps = new object[] { new { id = "transferDocuments" }, new { id = "revokeSessions" }, new { id = "blockAccess" } },
+            dryRun = false,
+            requestId = Guid.NewGuid().ToString(),
+        }));
+        var results = run.GetProperty("data").GetProperty("results").EnumerateArray().ToDictionary(r => r.GetProperty("id").GetString()!, r => r.GetProperty("status").GetString());
+        Assert.Equal("SKIPPED", results["transferDocuments"]);
+        Assert.Equal("SKIPPED", results["revokeSessions"]);
+        Assert.Equal("SUCCEEDED", results["blockAccess"]);
+
+        // The block holds from the first sign-in.
+        Assert.Equal(HttpStatusCode.Forbidden, (await Member(dana).GetAsync(U("/api/me"))).StatusCode);
+
+        var ghost = await admin.GetAsync(U($"/blueadmin/v1/users/{Guid.NewGuid()}/offboarding"));
+        Assert.Equal(HttpStatusCode.NotFound, ghost.StatusCode);
+        Assert.Equal("user_not_found", await Code(ghost));
+    }
+
+    [Fact]
     public async Task ASupportSessionCannotWrite()
     {
         var act = new Dictionary<string, object> { ["sub"] = "operator", ["bid_support"] = true };

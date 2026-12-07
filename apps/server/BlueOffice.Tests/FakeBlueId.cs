@@ -205,8 +205,23 @@ public sealed class FakeBlueId
         return code;
     }
 
+    /// <summary>People BlueID's directory API knows (<c>GET /directory/v1/users/{sub}</c>), whether or not they signed in to BlueOffice.</summary>
+    public HashSet<string> Directory { get; } = new(StringComparer.Ordinal);
+
     private string Token(Dictionary<string, string> form)
     {
+        if (form.GetValueOrDefault("grant_type") == "client_credentials")
+        {
+            // The product's own application (directory reads): an app token of the asked tenant.
+            CheckClientAssertion(form.GetValueOrDefault("client_assertion_type"), form.GetValueOrDefault("client_assertion"));
+            return JsonSerializer.Serialize(new
+            {
+                access_token = AppToken(form.GetValueOrDefault("tenant") ?? TenantA, ClientId, []),
+                token_type = "Bearer",
+                expires_in = 300,
+            });
+        }
+
         if (form.GetValueOrDefault("grant_type") != "authorization_code")
         {
             throw new BadRequest("unsupported_grant_type");
@@ -356,6 +371,10 @@ public sealed class FakeBlueId
                     "/connect/token" when request.Method == HttpMethod.Post => Json(id.Token(
                         (await request.Content!.ReadAsStringAsync(cancellationToken)).Split('&').Select(p => p.Split('=', 2))
                             .ToDictionary(p => WebUtility.UrlDecode(p[0]), p => WebUtility.UrlDecode(p.Length > 1 ? p[1] : "")))),
+                    var path when path.StartsWith("/directory/v1/users/", StringComparison.Ordinal) =>
+                        id.Directory.Contains(WebUtility.UrlDecode(path["/directory/v1/users/".Length..]))
+                            ? Json(JsonSerializer.Serialize(new { success = true, data = new { id = WebUtility.UrlDecode(path["/directory/v1/users/".Length..]) } }))
+                            : new HttpResponseMessage(HttpStatusCode.NotFound),
                     _ => new HttpResponseMessage(HttpStatusCode.NotFound),
                 };
             }

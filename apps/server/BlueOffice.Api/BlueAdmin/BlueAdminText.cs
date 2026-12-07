@@ -115,6 +115,8 @@ public static class BlueAdminText
 
         ["office.off.transferDocuments"] = ("Transfer documents", "Chuyển tài liệu"),
         ["office.off.transferDocuments.help"] = ("Documents and folders the person owns go to a folder of the chosen person; shares stay.", "Tài liệu và thư mục người này sở hữu chuyển vào một thư mục của người được chọn; chia sẻ giữ nguyên."),
+        ["office.off.transferDocuments.count"] = ("Now: {0} documents, {1} folders.", "Hiện có: {0} tài liệu, {1} thư mục."),
+        ["office.off.nothingToTransfer"] = ("The person owns no documents.", "Người này không sở hữu tài liệu nào."),
         ["office.off.transferTo"] = ("Transfer to", "Chuyển cho"),
         ["office.off.revokeSessions"] = ("Sign out of BlueOffice", "Đăng xuất khỏi BlueOffice"),
         ["office.off.revokeSessions.help"] = ("Open documents are closed and every current sign-in is refused.", "Tài liệu đang mở bị đóng, mọi phiên đăng nhập hiện có bị từ chối."),

@@ -97,7 +97,10 @@ public static class BlueAdminUsers
 
         g.MapGet("/users/{sub}/offboarding", async (string sub, HttpContext ctx, BlueOfficeDbContext db, CancellationToken ct) =>
         {
-            _ = await PersonAsync(ctx, db, sub, ct) ?? throw BlueAdminException.NotFound("user_not_found");
+            // A person of BlueID who never opened BlueOffice still gets the steps (contract 5.1, 6.1): there is just nothing to move.
+            var user = await PersonAsync(ctx, db, sub, ct);
+            var documents = user is null ? 0 : await db.Files.CountAsync(f => f.OwnerId == user.Id && !f.IsDeleted, ct);
+            var folders = user is null ? 0 : await db.Folders.CountAsync(f => f.OwnerId == user.Id && !f.IsDeleted, ct);
             var t = Texts(ctx);
             object Step(string id, bool selected, bool destructive, params FieldDescriptor[] parameters) => new
             {
@@ -105,7 +108,9 @@ public static class BlueAdminUsers
                 titleKey = $"office.off.{id}",
                 title = t($"office.off.{id}"),
                 descriptionKey = $"office.off.{id}.help",
-                description = t($"office.off.{id}.help"),
+                description = id == "transferDocuments"
+                    ? t($"office.off.{id}.help") + " " + string.Format(System.Globalization.CultureInfo.InvariantCulture, t("office.off.transferDocuments.count"), documents, folders)
+                    : t($"office.off.{id}.help"),
                 defaultSelected = selected,
                 destructive,
                 requires = Array.Empty<string>(),
@@ -133,7 +138,11 @@ public static class BlueAdminUsers
         {
             var caller = BlueAdminCaller.Of(ctx);
             caller.DemandWrite();
-            var user = await PersonAsync(ctx, db, sub, ct) ?? throw BlueAdminException.NotFound("user_not_found");
+            // Never signed in to BlueOffice (but known to BlueID): steps run on an empty record — nothing to do is SKIPPED, and
+            // blockAccess keeps the record so the block holds from the first sign-in.
+            var user = await PersonAsync(ctx, db, sub, ct);
+            var known = user is not null;
+            user ??= new User { TenantId = caller.Tenant, Subject = sub, CreatedAt = time.GetUtcNow().UtcDateTime };
             var steps = body?.Steps ?? [];
             if (steps.Count == 0)
             {
@@ -159,7 +168,7 @@ public static class BlueAdminUsers
             }
 
             var t = Texts(ctx);
-            var run = new Offboarding(db, sessions, rooms, cache, audit, services, user, caller, Name(ctx), now, dryRun, t);
+            var run = new Offboarding(db, sessions, rooms, cache, audit, services, user, known, caller, Name(ctx), now, dryRun, t);
             var results = new List<StepResult>();
             foreach (var id in Steps)
             {
@@ -361,7 +370,7 @@ public static class BlueAdminUsers
     /// <summary>Runs (or checks, with <c>dryRun</c>) the offboarding steps of one person.</summary>
     private sealed class Offboarding(
         BlueOfficeDbContext db, SessionStore sessions, RoomManager rooms, IMemoryCache cache, AuditService audit, IServiceProvider services,
-        User user, BlueAdminCaller caller, string? callerName, DateTime now, bool dryRun, Func<string, string> t)
+        User user, bool known, BlueAdminCaller caller, string? callerName, DateTime now, bool dryRun, Func<string, string> t)
     {
         public async Task<StepResult> RunAsync(StepRequest step, CancellationToken ct)
         {
@@ -393,6 +402,11 @@ public static class BlueAdminUsers
 
         private async Task<(string, string?)> TransferAsync(StepRequest step, CancellationToken ct)
         {
+            if (!known || !await db.Files.AnyAsync(f => f.OwnerId == user.Id, ct) && !await db.Folders.AnyAsync(f => f.OwnerId == user.Id, ct))
+            {
+                return (Done(true), "office.off.nothingToTransfer");
+            }
+
             if (step.Parameters?.GetValueOrDefault("transferTo") is not { } to)
             {
                 throw new StepFailed("office.off.err.transferToRequired");
@@ -459,9 +473,9 @@ public static class BlueAdminUsers
 
         private async Task<(string, string?)> RevokeSessionsAsync(CancellationToken ct)
         {
-            if (dryRun)
+            if (dryRun || !known)
             {
-                return (Done(false), null);
+                return (Done(!known), null);
             }
 
             EndSessions(sessions, rooms, user);
@@ -527,6 +541,11 @@ public static class BlueAdminUsers
             }
 
             user.AccessBlocked = true;
+            if (!known)
+            {
+                db.Users.Add(user);
+            }
+
             await db.SaveChangesAsync(ct);
             UserAccess.Forget(cache, user.TenantId, user.Subject);
             EndSessions(sessions, rooms, user);

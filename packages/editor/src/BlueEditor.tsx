@@ -58,6 +58,7 @@ import {
   updateNotice,
   webFormats,
   withExtension,
+  organizationOdf,
   policyBlocksCommand,
 } from '@blueoffice/platform';
 import {
@@ -674,6 +675,10 @@ function EditorInner({
   const templateFile = useRef<OpenedFile | null>(null);
   /** "Save as" file type dialog, and the type it picked (for `file.saveAsType`). */
   const [saveAsType, setSaveAsType] = useState(false);
+  // Type preselected in the Save as dialog: the organization's ODF default for a new document.
+  const [saveAsPreferred, setSaveAsPreferred] = useState<string | undefined>();
+  // The document was last saved as OpenDocument text: Save keeps that type.
+  const savedOdt = useRef(false);
   /** ASK / FILLIN questions asked while the fields update (§17.16.5.4, §17.16.5.20). */
   const [fieldAsk, setFieldAsk] = useState<{
     prompts: MergePrompt[];
@@ -899,6 +904,7 @@ function EditorInner({
         }
         templateFile.current = plan.variant?.template ? file : null;
         stored.current = plan.fromTemplate ? null : (doc ?? null);
+        savedOdt.current = false;
         openedBytes.current = file.bytes;
         // Another document: its blocks (keys `doc:N`) are not the previous one's.
         clearBlockPreviews();
@@ -948,6 +954,7 @@ function EditorInner({
       stored.current = null;
       openedBytes.current = null;
       templateFile.current = null;
+      savedOdt.current = false;
       await loaded(await platform.engine.newDocument(t('app.newDocName')));
     } catch (e) {
       fail('errors.open', e);
@@ -1444,16 +1451,35 @@ function EditorInner({
         fail('errors.export', e);
       }
     };
-    const save = async (as: boolean) => {
+    // `odt`: an OpenDocument text (the organization's default format, BlueAdmin); a file
+    // saved so keeps that type on the next saves.
+    const save = async (as: boolean, odt = !as && savedOdt.current) => {
       const s = store.getState();
       if (!s.doc) return;
+      // The first save of a new document where the organization saves in ODF: the type
+      // first, ODF selected, with what the format keeps.
+      const odf = organizationOdf(platform.policy, 'doc');
+      if (!as && odf && !stored.current && !openedBytes.current) {
+        setSaveAsPreferred(odf);
+        setSaveAsType(true);
+        return;
+      }
       store.setState({ status: { kind: 'busy', key: 'status.saving' } });
       try {
         await controller.current?.idle();
-        const bytes = await platform.engine.saveDocx();
-        // Files opened from another format (.doc, .odt, .txt) are saved as a new .docx;
-        // documents, templates and macro-enabled files keep their type (CORE-FMT-001).
-        const name = saveName(s.doc.name, s.doc.variant, 'docx');
+        let bytes: Uint8Array;
+        let name: string;
+        if (odt) {
+          const res = await controller.current?.run({ cmd: 'exportFile', format: 'odt' });
+          if (!res?.file) throw new Error(res?.error ?? 'odt');
+          bytes = fromBase64(res.file);
+          name = withExtension(s.doc.name, 'odt');
+        } else {
+          bytes = await platform.engine.saveDocx();
+          // Files opened from another format (.doc, .odt, .txt) are saved as a new .docx;
+          // documents, templates and macro-enabled files keep their type (CORE-FMT-001).
+          name = saveName(s.doc.name, s.doc.variant, 'docx');
+        }
         const sameFormat =
           !!stored.current && stored.current.ref.name.toLowerCase() === name.toLowerCase();
         const doc =
@@ -1465,6 +1491,7 @@ function EditorInner({
           return;
         }
         stored.current = doc;
+        savedOdt.current = odt;
         await platform.engine.markSaved();
         await platform.offline.delete(AUTOSAVE_KEY);
         await platform.offline.delete(AUTOSAVE_NAME_KEY);
@@ -1551,6 +1578,8 @@ function EditorInner({
         const ext = saveAsExt.current;
         saveAsExt.current = null;
         if (!ext) return;
+        // OpenDocument text: a copy written by the ODF writer; the package type stays.
+        if (ext === 'odt') return save(true, true);
         await controller.current?.run({ cmd: 'saveFormat', ext });
         await save(true);
       },
@@ -6675,9 +6704,15 @@ function EditorInner({
               app="doc"
               current={state.doc?.variant}
               macros={state.doc?.macros}
-              onCancel={() => setSaveAsType(false)}
+              odf={organizationOdf(platform.policy, 'doc')}
+              preferred={saveAsPreferred}
+              onCancel={() => {
+                setSaveAsType(false);
+                setSaveAsPreferred(undefined);
+              }}
               onConfirm={(ext) => {
                 setSaveAsType(false);
+                setSaveAsPreferred(undefined);
                 saveAsExt.current = ext;
                 void registry.execute('file.saveAsType', store.getState());
               }}
@@ -7010,6 +7045,7 @@ function EditorInner({
                 )
             : undefined
         }
+        odf={organizationOdf(platform.policy, 'doc')}
         onSaveAs={(ext) => {
           saveAsExt.current = ext;
           void registry.execute('file.saveAsType', store.getState());

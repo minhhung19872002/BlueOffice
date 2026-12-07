@@ -39,6 +39,7 @@ export {
 } from './shared';
 export * from './sheet';
 export * from './fileVariants';
+export { fetchOrganizationPolicy, organizationOdf, policySigning, type PolicyFetch } from './policy';
 export * from './remoteImages';
 export * from './cellMedia';
 export * from './security';

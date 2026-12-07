@@ -7306,9 +7306,15 @@
       "potx": "Presentation template (.potx)",
       "potm": "Presentation template with macros (.potm)",
       "ppsx": "Self-starting slide show (.ppsx)",
-      "ppsm": "Self-starting slide show with macros (.ppsm)"
+      "ppsm": "Self-starting slide show with macros (.ppsm)",
+      "odt": "OpenDocument Text (.odt)",
+      "ods": "OpenDocument Spreadsheet (.ods)"
     },
     "macroDropped": "The open file has macros. This file type cannot hold macros, so they will be left out when saving. Pick a type “with macros” to keep them.",
+    "odfNote": {
+      "odt": "Your organization's default format. An .odt file keeps paragraphs and text formatting; tables, pictures and drawings are not kept.",
+      "ods": "Your organization's default format. An .ods file keeps values, formulas and cell styles; charts, pictures and PivotTables are not kept."
+    },
     "fromTemplate": "A new document was created from the template “{{name}}”. Use “Edit template” to change the template file itself.",
     "editTemplate": "Edit template",
     "applyThemeFile": "Theme from a file…",

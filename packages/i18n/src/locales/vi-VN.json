@@ -7306,9 +7306,15 @@
       "potx": "Mẫu trình chiếu (.potx)",
       "potm": "Mẫu trình chiếu có macro (.potm)",
       "ppsx": "Trình chiếu tự mở (.ppsx)",
-      "ppsm": "Trình chiếu tự mở có macro (.ppsm)"
+      "ppsm": "Trình chiếu tự mở có macro (.ppsm)",
+      "odt": "Văn bản OpenDocument (.odt)",
+      "ods": "Bảng tính OpenDocument (.ods)"
     },
     "macroDropped": "Tệp đang mở có macro. Kiểu tệp này không chứa được macro nên macro sẽ bị bỏ khi lưu. Chọn kiểu “có macro” nếu muốn giữ lại.",
+    "odfNote": {
+      "odt": "Định dạng mặc định của tổ chức. Tệp .odt giữ đoạn văn và định dạng chữ; bảng, ảnh, hình vẽ không được giữ.",
+      "ods": "Định dạng mặc định của tổ chức. Tệp .ods giữ giá trị, công thức và kiểu ô; biểu đồ, ảnh, bảng tổng hợp không được giữ."
+    },
     "fromTemplate": "Đã tạo tài liệu mới từ mẫu “{{name}}”. Dùng “Sửa mẫu” nếu muốn chỉnh chính tệp mẫu.",
     "editTemplate": "Sửa mẫu",
     "applyThemeFile": "Chủ đề từ tệp…",

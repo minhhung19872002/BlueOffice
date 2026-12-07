@@ -394,6 +394,65 @@ describe('BlueEditor digital signatures', () => {
     });
   });
 
+  it("saves a new document in the organization's default format (ODF, BlueAdmin policy)", async () => {
+    const p = fakePlatform();
+    p.policy = {
+      addins: 'ALL',
+      vbaMacros: 'KEEP',
+      blueScript: 'ALLOWED',
+      digitalSignatures: 'ALLOWED',
+      signatureTimestampUrl: null,
+      externalSharing: 'ANYONE',
+      linkMaxDays: 0,
+      defaultFormats: { doc: 'odt', sheet: 'ods', slide: 'odp' },
+    };
+    const updated: string[] = [];
+    p.storage.save = async (d, bytes) => {
+      updated.push(d.ref.name);
+      return { ...d, bytes };
+    };
+    const command = p.engine.command;
+    p.engine.command = async (c) => {
+      const r = await command(c);
+      return c.cmd === 'exportFile' ? { ...r, file: 'UEs=' } : r;
+    };
+    render(<BlueEditor platform={p} autosaveMs={0} />);
+    fireEvent.click(screen.getByTestId('new-document'));
+    await waitFor(() =>
+      expect(screen.getByTestId('doc-name').textContent).toBe('Tài liệu mới.docx'),
+    );
+    // The first save: the type first, OpenDocument selected, with what it keeps.
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true });
+    const odt = (await screen.findByTestId('file-type-odt')) as HTMLInputElement;
+    expect(odt.checked).toBe(true);
+    expect(screen.getByTestId('file-type-warning').textContent).toMatch(/bảng, ảnh/);
+    expect(p.saved).toEqual([]);
+    fireEvent.click(screen.getByTestId('file-type-ok'));
+    await waitFor(() => expect(p.saved).toEqual(['Tài liệu mới.odt']));
+    expect(p.commands).toContainEqual({ cmd: 'exportFile', format: 'odt' });
+    // The package type is not changed for an ODF copy.
+    expect(p.commands.some((c) => c.cmd === 'saveFormat')).toBe(false);
+    // Save again: the same file and type, no question.
+    const exports = () => p.commands.filter((c) => c.cmd === 'exportFile').length;
+    const before = exports();
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true });
+    await waitFor(() => expect(updated).toEqual(['Tài liệu mới.odt']));
+    expect(exports()).toBe(before + 1);
+    expect(screen.queryByTestId('file-type-odt')).toBeNull();
+  }, 30_000);
+
+  it('without an ODF policy, a new document is saved as .docx at once', async () => {
+    const p = fakePlatform();
+    render(<BlueEditor platform={p} autosaveMs={0} />);
+    fireEvent.click(screen.getByTestId('new-document'));
+    await waitFor(() =>
+      expect(screen.getByTestId('doc-name').textContent).toBe('Tài liệu mới.docx'),
+    );
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true });
+    await waitFor(() => expect(p.saved).toEqual(['Tài liệu mới.docx']));
+    expect(screen.queryByTestId('file-type-odt')).toBeNull();
+  });
+
   it('exports the document as an EPUB from File › Lưu thành (CORE-FMT-004)', async () => {
     const p = fakePlatform();
     const files: [string, string, number][] = [];

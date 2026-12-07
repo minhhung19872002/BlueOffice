@@ -292,3 +292,33 @@ fn pdf_opens_as_text_document() {
     // A broken PDF is an error, not a panic.
     assert!(back.open(&pdf[..pdf.len() / 3], "cut.pdf").is_err());
 }
+
+#[test]
+fn document_exports_as_odt() {
+    use base64::Engine as _;
+    let mut e = bo_engine::Engine::with_bundled_fonts();
+    assert!(e.export_as("odt").is_err());
+    e.open(&corpus("doc/fields-03-toc.docx"), "Mục lục.docx")
+        .unwrap();
+    // The command of the editors (organization default format ODF).
+    let json = e
+        .command_json(r#"{"cmd":"exportFile","format":"odt"}"#)
+        .unwrap();
+    let r: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let odt = base64::engine::general_purpose::STANDARD
+        .decode(r["file"].as_str().expect("odt"))
+        .unwrap();
+    let entries = zip_entries(&odt);
+    // ODF 1.3 Part 2, §3.3: `mimetype` first, then the content.
+    assert_eq!(entries[0].0, "mimetype");
+    assert_eq!(entries[0].1, b"application/vnd.oasis.opendocument.text");
+    // It opens again as a document with the same text.
+    let mut back = bo_engine::Engine::with_bundled_fonts();
+    back.open(&odt, "Mục lục.odt").unwrap();
+    let text = |e: &bo_engine::Engine| e.document().unwrap().plain_text();
+    assert_ne!(text(&back).trim(), "");
+    assert_eq!(
+        text(&back).split_whitespace().next(),
+        text(&e).split_whitespace().next()
+    );
+}

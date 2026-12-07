@@ -520,6 +520,58 @@ describe('BlueSheetEditor', () => {
     await screen.findByRole('tab', { name: 'Sheet2' });
   });
 
+  it("saves a new workbook in the organization's default format (ODF, BlueAdmin policy)", async () => {
+    const { host } = fakeHost();
+    const { p, saved } = platform(host);
+    p.policy = {
+      addins: 'ALL',
+      vbaMacros: 'KEEP',
+      blueScript: 'ALLOWED',
+      digitalSignatures: 'ALLOWED',
+      signatureTimestampUrl: null,
+      externalSharing: 'ANYONE',
+      linkMaxDays: 0,
+      defaultFormats: { doc: 'odt', sheet: 'ods', slide: 'odp' },
+    };
+    render(<BlueSheetEditor platform={p} language="en-US" />);
+    await screen.findByRole('tab', { name: 'Sheet1' });
+    const input = screen.getByLabelText('Cell editor');
+    // The first save: the type first, OpenDocument selected, with what it keeps.
+    fireEvent.keyDown(input, { key: 's', ctrlKey: true });
+    const ods = (await screen.findByTestId('file-type-ods')) as HTMLInputElement;
+    expect(ods.checked).toBe(true);
+    expect(screen.getByTestId('file-type-warning').textContent).toMatch(/charts/);
+    expect(saved).toHaveLength(0);
+    fireEvent.click(screen.getByTestId('file-type-ok'));
+    await waitFor(() => expect(saved.at(-1)).toMatch(/\.ods$/));
+    expect(host.save).toHaveBeenLastCalledWith('ods', 0);
+    // Save again: the same type, no question.
+    fireEvent.keyDown(input, { key: 's', ctrlKey: true });
+    await waitFor(() => expect(saved).toHaveLength(2));
+    expect(saved[1]).toMatch(/\.ods$/);
+    expect(screen.queryByTestId('file-type-ods')).toBeNull();
+    // Save as .xlsx: back to the workbook format.
+    fireEvent.click(screen.getByTestId('file-tab'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Save as' }));
+    await waitFor(() => expect(document.querySelector('[data-format=".ods"]')).not.toBeNull());
+    fireEvent.click(document.querySelector('[data-format=".xlsx"]')!);
+    await waitFor(() => expect(saved.at(-1)).toMatch(/\.xlsx$/));
+    expect(host.save).toHaveBeenLastCalledWith('xlsx', 0);
+  }, 30_000);
+
+  it('without an ODF policy, Save writes .xlsx and offers no ODF type', async () => {
+    const { host } = fakeHost();
+    const { p, saved } = platform(host);
+    render(<BlueSheetEditor platform={p} language="en-US" />);
+    await screen.findByRole('tab', { name: 'Sheet1' });
+    fireEvent.click(screen.getByTestId('file-tab'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Save as' }));
+    await waitFor(() => expect(document.querySelector('[data-format=".xlsx"]')).not.toBeNull());
+    expect(document.querySelector('[data-format=".ods"]')).toBeNull();
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(saved).toHaveLength(0);
+  });
+
   it('saves the current sheet as SYLK, DIF and formatted text from File › Save as (CORE-FMT-004)', async () => {
     const { host } = fakeHost();
     const { p, saved } = platform(host);

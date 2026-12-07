@@ -4,7 +4,6 @@
  * tokens in `sessionStorage`, navigation with `location.assign`.
  */
 import { OidcSession, fetchOidcConfig, resolveOidcEndpoints, type OidcFetch } from '../oidc';
-import type { AuthSession, OrganizationPolicy } from '../types';
 import { BffSession } from './bff';
 
 /** Path (relative to the app base) the provider redirects back to. */
@@ -42,22 +41,5 @@ export async function createWebAuth(o: WebAuthOptions): Promise<OidcSession | Bf
   });
 }
 
-/**
- * The organization's policy for the signed-in person (`GET /api/org/policy`), or `undefined`
- * when signed out, or the server is older / unreachable (no restriction is applied then; the
- * server enforces what it can itself).
- */
-export async function fetchOrganizationPolicy(
-  api: string,
-  auth: AuthSession | null,
-  fetchImpl: (url: string, init?: RequestInit) => Promise<Response> = (u, i) => window.fetch(u, i),
-): Promise<OrganizationPolicy | undefined> {
-  if (!auth?.user) return undefined;
-  const token = await auth.getAccessToken().catch(() => null);
-  const r = await fetchImpl(`${api}/api/org/policy`, {
-    credentials: 'include',
-    headers: { Accept: 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-  }).catch(() => null);
-  if (!r?.ok) return undefined;
-  return ((await r.json().catch(() => null)) as OrganizationPolicy | null) ?? undefined;
-}
+/** The organization's policy for the signed-in person (moved to `../policy`). */
+export { fetchOrganizationPolicy } from '../policy';

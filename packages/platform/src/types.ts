@@ -1204,7 +1204,7 @@ export type EditCommand =
    * web page (MHTML) or Flat OPC (CORE-FMT-003), or an EPUB 3 publication with one
    * chapter per top-level heading (CORE-FMT-004). Nothing changes in the document.
    */
-  | { cmd: 'exportFile'; format: 'html' | 'mht' | 'xml' | 'epub' }
+  | { cmd: 'exportFile'; format: 'html' | 'mht' | 'xml' | 'epub' | 'odt' }
   /** Theme of a `.thmx` (or another document / workbook / deck), base64; error `noTheme`. */
   | { cmd: 'applyThemeFile'; file: string }
   /** The document's theme as a `.thmx` → `design.themeFile` (base64); error `noTheme`. */

@@ -83,6 +83,7 @@ import {
   webFormats,
   webOpenExtensions,
   withExtension,
+  organizationOdf,
   policyBlocksCommand,
 } from '@blueoffice/platform';
 import {
@@ -939,6 +940,11 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
   const [templateFile, setTemplateFile] = useState<PendingFile | null>(null);
   /** "Save as" file type dialog. */
   const [saveAsType, setSaveAsType] = useState(false);
+  // Type preselected in the Save as dialog: the organization's ODF default for a new workbook.
+  const [saveAsPreferred, setSaveAsPreferred] = useState<string | undefined>();
+  // A new workbook never saved (the organization's default format applies to it), and one
+  // last saved as OpenDocument (Save keeps that type).
+  const [saveState] = useState(() => new SaveTarget());
   /** PDF/A, tagged PDF and bookmarks dialog (CORE-FMT-002). */
   const [pdfOptions, setPdfOptions] = useState(false);
   const [fileName, setFileName] = useState('');
@@ -1292,6 +1298,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
   const openFile = useCallback(
     async (f: PendingFile, password?: string, editTemplate = false): Promise<boolean> => {
       if (!host) return false;
+      saveState.reset(false);
       try {
         // CORE-FMT-001: a template (.xltx / .xltm) starts a new, untitled workbook of the
         // matching type unless the user asked to edit the template itself.
@@ -1323,7 +1330,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         throw e;
       }
     },
-    [host, load, t, setPasswordPrompt],
+    [host, load, t, setPasswordPrompt, saveState],
   );
 
   useEffect(() => {
@@ -3094,6 +3101,25 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     async (ext: string) => {
       if (!host) return;
       try {
+        // OpenDocument spreadsheet (the organization's default format): a copy written by
+        // the ODF writer; Save keeps that type.
+        if (ext === 'ods') {
+          const name = withExtension(
+            fileName.replace(/\.[^.]+$/, '') || t('sheetEditor.untitled'),
+            'ods',
+          );
+          const saved = await platform.files.saveFile(
+            await host.save('ods', sheet),
+            name,
+            mimeFor(name),
+          );
+          if (saved) {
+            saveState.saved(true);
+            setFileName(name);
+            setStatus(t('sheetEditor.saved', { name: saved }));
+          }
+          return;
+        }
         const r = await host.exec<{ ok: boolean }>({ cmd: 'saveFormat', ext });
         if (!r.ok) return;
         const name = withExtension(fileName || t('sheetEditor.untitled'), ext);
@@ -3104,12 +3130,15 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
           name,
           mimeFor(name),
         );
-        if (saved) setStatus(t('sheetEditor.saved', { name: saved }));
+        if (saved) {
+          saveState.saved(false);
+          setStatus(t('sheetEditor.saved', { name: saved }));
+        }
       } catch (e) {
         fail(e);
       }
     },
-    [host, fileName, t, refreshInfo, platform, sheet, fail],
+    [host, fileName, t, refreshInfo, platform, sheet, fail, saveState],
   );
 
   const [shortcutsShown, setShortcutsShown] = useState(false);
@@ -3211,6 +3240,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     // File
     add('file.new', async (s) => {
       const name = `${t('sheetEditor.untitled')}.xlsx`;
+      saveState.reset(true);
       await load(() => s.host.newWorkbook(name), name);
     });
     add(
@@ -3243,16 +3273,30 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     );
     const baseName = () =>
       fileName.replace(
-        /\.(xlsx|xlsm|xltx|xltm|csv|xml|html?|mht|mhtml|slk|sylk|dif|prn|dbf)$/i,
+        /\.(xlsx|xlsm|xltx|xltm|ods|csv|xml|html?|mht|mhtml|slk|sylk|dif|prn|dbf)$/i,
         '',
       ) || t('sheetEditor.untitled');
     const has = { isEnabled: (s: SheetEditorState) => s.hasWorkbook };
     // The workbook keeps its type: .xlsx, .xlsm, .xltx or .xltm (CORE-FMT-001).
     const saveWorkbook = async (s: SheetEditorState, variant?: string | null) => {
-      const bytes = await s.host.save('xlsx', s.sheet);
-      const name = saveName(baseName(), variant ?? info?.variant, 'xlsx');
+      // The first save of a new workbook where the organization saves in ODF: the type
+      // first, ODF selected, with what the format keeps.
+      const odf = organizationOdf(platform.policy, 'sheet');
+      if (variant === undefined && odf && saveState.untitled) {
+        setSaveAsPreferred(odf);
+        setSaveAsType(true);
+        return;
+      }
+      const ods = variant === undefined && saveState.ods;
+      const bytes = await s.host.save(ods ? 'ods' : 'xlsx', s.sheet);
+      const name = ods
+        ? withExtension(baseName(), 'ods')
+        : saveName(baseName(), variant ?? info?.variant, 'xlsx');
       const saved = await platform.files.saveFile(bytes, name, mimeFor(name) || XLSX_MIME);
-      if (saved) setStatus(t('sheetEditor.saved', { name: saved }));
+      if (saved) {
+        saveState.saved(ods);
+        setStatus(t('sheetEditor.saved', { name: saved }));
+      }
     };
     add('file.save', (s) => saveWorkbook(s), { shortcut: 'Ctrl+S', ...has });
     // Save as: the file type first.
@@ -4584,6 +4628,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     add('options.shortcuts', async () => setShortcutsShown(true));
     return reg;
   }, [
+    saveState,
     borderSel,
     applyLast,
     togglePainter,
@@ -7883,6 +7928,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
                 )
             : undefined
         }
+        odf={organizationOdf(platform.policy, 'sheet')}
         onSaveAs={(ext) => void saveAsTypeChosen(ext)}
       />
       {legacyNotice > 0 && (
@@ -8003,9 +8049,15 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         app="sheet"
         current={info?.variant}
         macros={info?.macros}
-        onCancel={() => setSaveAsType(false)}
+        odf={organizationOdf(platform.policy, 'sheet')}
+        preferred={saveAsPreferred}
+        onCancel={() => {
+          setSaveAsType(false);
+          setSaveAsPreferred(undefined);
+        }}
         onConfirm={(ext) => {
           setSaveAsType(false);
+          setSaveAsPreferred(undefined);
           void saveAsTypeChosen(ext);
         }}
       />
@@ -10109,4 +10161,23 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       )}
     </BlueFluentProvider>
   );
+}
+
+/**
+ * What Save writes: a new workbook never saved takes the organization's default format
+ * (BlueAdmin policy) after asking; one last saved as OpenDocument keeps that type.
+ */
+class SaveTarget {
+  untitled = true;
+  ods = false;
+  /** A new workbook (`untitled`) or an opened file. */
+  reset(untitled: boolean): void {
+    this.untitled = untitled;
+    this.ods = false;
+  }
+  /** Saved, as OpenDocument or not. */
+  saved(ods: boolean): void {
+    this.untitled = false;
+    this.ods = ods;
+  }
 }

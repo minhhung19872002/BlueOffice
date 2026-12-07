@@ -265,6 +265,11 @@ export function mimeFor(name: string): string {
       return 'application/pdf';
     case 'png':
       return 'image/png';
+    // OpenDocument (ODF 1.3 Part 2, §3.3), the organization's default format.
+    case 'odt':
+      return 'application/vnd.oasis.opendocument.text';
+    case 'ods':
+      return 'application/vnd.oasis.opendocument.spreadsheet';
     default:
       return 'application/octet-stream';
   }

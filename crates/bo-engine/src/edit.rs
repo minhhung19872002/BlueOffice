@@ -754,7 +754,7 @@ pub enum Command {
     /// (Flat OPC) or `epub` (EPUB 3, CORE-FMT-004). The document and its saved
     /// state do not change.
     ExportFile {
-        /// `html`, `mht`, `xml` or `epub`.
+        /// `html`, `mht`, `xml`, `epub` or `odt`.
         format: String,
     },
     /// Package variant of the next saves by file extension (`docx`, `dotx`, `docm`,

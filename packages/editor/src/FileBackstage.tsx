@@ -71,8 +71,10 @@ export interface FileBackstageProps {
   shell: SettingStore & { recentFiles(): Promise<RecentFile[]> };
   /** Opens a recent / pinned file by path (absent: the platform cannot, e.g. the web). */
   openPath?: (path: string) => void;
-  /** Save As one of the app's document types (`saveVariants`). */
+  /** Save As one of the app's document types (`saveVariants`, or `odf`). */
   onSaveAs: (ext: string) => void;
+  /** The organization's ODF default (`organizationOdf`): offered as one more type. */
+  odf?: 'odt' | 'ods' | null;
   /** Embedding host: Share / Close. */
   onShare?: () => void;
   onCloseDocument?: () => void;
@@ -297,6 +299,19 @@ export function FileBackstage(p: FileBackstageProps) {
       p.onSaveAs(v.ext);
     },
   }));
+  // The organization's default format when it is ODF (BlueAdmin policy).
+  if (p.odf)
+    types.push({
+      id: p.odf,
+      label: t(`fileVariants.types.${p.odf}`),
+      ext: `.${p.odf}`,
+      note: t(`fileVariants.odfNote.${p.odf}`),
+      enabled: hasDocument,
+      onSelect: () => {
+        onClose();
+        p.onSaveAs(p.odf!);
+      },
+    });
   const others: BackstageFormat[] = OTHER_FORMATS[app]
     .filter(([id]) => commands.has(id))
     .map(([id, ext]) => ({

@@ -20,6 +20,8 @@ export function SaveAsTypeDialog({
   app,
   current,
   macros,
+  odf,
+  preferred,
   onConfirm,
   onCancel,
 }: {
@@ -29,24 +31,39 @@ export function SaveAsTypeDialog({
   current?: string | null;
   /** The open file has macros. */
   macros?: boolean;
+  /** The organization's ODF default (`organizationOdf`): offered as one more type. */
+  odf?: 'odt' | 'ods' | null;
+  /** Type selected first (a new file of an organization saving in ODF), else `current`. */
+  preferred?: string;
   onConfirm: (ext: string) => void;
   onCancel: () => void;
 }) {
   const { t } = useTranslation();
-  const types = saveVariants(app);
-  const initial = variantOf(current)?.app === app ? (variantOf(current)?.ext ?? '') : types[0]!.ext;
+  const types = [...saveVariants(app).map((v) => v.ext), ...(odf ? [odf] : [])];
+  const initial =
+    preferred && types.includes(preferred)
+      ? preferred
+      : variantOf(current)?.app === app
+        ? (variantOf(current)?.ext ?? '')
+        : types[0]!;
   return (
     <FileTypeDialog
       open={open}
       initial={initial}
-      options={types.map((v) => ({ value: v.ext, label: t(`fileVariants.types.${v.ext}`) }))}
+      options={types.map((ext) => ({ value: ext, label: t(`fileVariants.types.${ext}`) }))}
       labels={{
         title: t('fileVariants.saveAsTitle'),
         type: t('fileVariants.type'),
         ok: t('fileVariants.save'),
         cancel: t('fileVariants.cancel'),
       }}
-      warning={(ext) => (dropsMacros(macros, ext) ? t('fileVariants.macroDropped') : null)}
+      warning={(ext) =>
+        ext === odf
+          ? t(`fileVariants.odfNote.${ext}`)
+          : dropsMacros(macros, ext)
+            ? t('fileVariants.macroDropped')
+            : null
+      }
       onConfirm={onConfirm}
       onCancel={onCancel}
     />

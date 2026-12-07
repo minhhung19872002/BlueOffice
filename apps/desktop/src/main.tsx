@@ -28,7 +28,9 @@ import {
 } from '@blueoffice/hosted';
 import {
   TABULAR_OPEN_EXTENSIONS,
+  fetchOrganizationPolicy,
   openExtensions,
+  policySigning,
   webOpenExtensions,
   shouldCheckForUpdates,
   updateNotice,
@@ -288,7 +290,19 @@ async function loadSettings(): Promise<void> {
   recent = await base.shell.recentFiles();
   // BlueOffice user sign-in (OIDC) when the server has a client for the desktop apps.
   await base.auth.configure(server).catch(() => false);
+  await refreshPolicy();
   render();
+}
+
+/**
+ * The organization's policy for the signed-in person (BlueAdmin): commands it turns off,
+ * the time-stamping authority of signatures, the default format of new files. Editors
+ * opened afterwards apply it; signed out: none.
+ */
+async function refreshPolicy(): Promise<void> {
+  const policy = server ? await fetchOrganizationPolicy(server, base.auth) : undefined;
+  if (policy) platform.policy = policy;
+  else delete platform.policy;
 }
 
 /** Daily update check at start-up; a newer version is announced in the notice line. */
@@ -507,6 +521,8 @@ const platform: Platform = {
     },
     ...(base.files.openPath ? { openPath: base.files.openPath.bind(base.files) } : {}),
   },
+  // Signatures are time-stamped by the organization's authority when it names one.
+  ...(base.signing ? { signing: policySigning(base.signing, () => platform.policy) } : {}),
 };
 
 // OS requests: deep links (`bluedoc://open?…`, `bluesheet://…`, `blueslide://…`) and local files.
@@ -519,7 +535,11 @@ const forceStart = query.get('start') === '1';
 if (!forceStart) base.shell.onOpenRequest((f) => void openLocal(f));
 
 base.auth.onError((e) => say(authText(language, 'signInFailed', { message: e.message }), true));
-base.auth.onChange(() => render());
+base.auth.onChange(() => {
+  render();
+  // Signed in or out: the policy of that person (or none).
+  void refreshPolicy().then(render);
+});
 
 // Alt+Home: back to the Start screen.
 window.addEventListener('keydown', (e) => {

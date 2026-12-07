@@ -5,7 +5,8 @@
 //!   workbooks and presentations — `bo_opc::flat`;
 //! * HTML tables and XML Spreadsheet 2003 for workbooks (`SheetEngine`, in
 //!   [`crate::sheet`]);
-//! * EPUB 3 export of documents — `bo_html::epub` (CORE-FMT-004).
+//! * EPUB 3 export of documents — `bo_html::epub` (CORE-FMT-004);
+//! * ODF text (`.odt`) export of documents — `bo_odf::write_odt`.
 //!
 //! Opening sniffs the content first and falls back to the file extension. HTML is
 //! untrusted: scripts are never run or kept and no external resource is fetched.
@@ -97,7 +98,9 @@ impl Engine {
     /// * `xml` — Flat OPC of the `.docx` / `.pptx` package. A save password does
     ///   not apply: the format has no encryption;
     /// * `epub` — an EPUB 3 publication, one chapter per top-level heading
-    ///   (documents; CORE-FMT-004), dated with the system clock.
+    ///   (documents; CORE-FMT-004), dated with the system clock;
+    /// * `odt` — an ODF 1.3 text document (documents; paragraphs and their
+    ///   formatting only).
     pub fn export_as(&self, format: &str) -> Result<Vec<u8>> {
         self.export_as_at(format, None)
     }
@@ -156,6 +159,12 @@ impl Engine {
                     self.docx_package()?
                 };
                 bo_opc::flat::zip_to_flat(&zip).map_err(|e| EngineError::Format(e.to_string()))
+            }
+            // ODF 1.3 text document (the organization's default format, BlueAdmin):
+            // paragraphs with their character and paragraph formatting (`bo-odf`).
+            "odt" => {
+                let doc = self.document().ok_or(EngineError::NoDocument)?;
+                bo_odf::write_odt(doc).map_err(|e| EngineError::Format(e.to_string()))
             }
             other => Err(EngineError::Unsupported(other.to_owned())),
         }

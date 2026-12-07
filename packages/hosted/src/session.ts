@@ -50,6 +50,10 @@ export interface HostedSession {
   autosaveSeconds?: number;
   /** WebSocket relay for live collaboration (docs/bohp.md §C), relative to the server. */
   collab?: { url: string; protocol?: string };
+  /** Configured host name (`bluedrive`, a WOPI host, …). */
+  host?: string;
+  /** Expiry of the host token (WOPI `access_token_ttl`), ISO 8601; null when unknown. */
+  accessTokenExpiresAt?: string | null;
 }
 
 /** What opens a session: the host's name, its file id and the user's host token. */
@@ -107,6 +111,18 @@ export async function openSession(
   );
   if (!res.ok) throw new Error(`session.create ${res.status}`);
   const session = (await res.json()) as HostedSession;
+  return { session, file: await downloadSession(api, session, fetchImpl) };
+}
+
+/**
+ * Downloads the file of a session created elsewhere — e.g. by the form POST of a WOPI host page
+ * (docs/wopi-bluedrive.md §3).
+ */
+export async function downloadSession(
+  api: string,
+  session: HostedSession,
+  fetchImpl: FetchLike,
+): Promise<OpenedFile> {
   const contents = await fetchImpl(
     `${api}/api/sessions/${encodeURIComponent(session.sessionId)}/contents`,
     {
@@ -115,7 +131,7 @@ export async function openSession(
   );
   if (!contents.ok) throw new Error(`session.contents ${contents.status}`);
   const bytes = new Uint8Array(await contents.arrayBuffer());
-  return { session, file: { name: session.file.name, bytes } };
+  return { name: session.file.name, bytes };
 }
 
 /**

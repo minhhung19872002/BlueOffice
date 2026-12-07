@@ -271,3 +271,40 @@ describe('audit of host files', () => {
     expect(calls.filter((c) => c.url.includes('/checkpoint'))).toHaveLength(1);
   });
 });
+
+describe('a session created by a WOPI host page (docs/wopi-bluedrive.md §3)', () => {
+  it('opens the existing session without creating one, and edits it', async () => {
+    const { fetchImpl, calls } = server(() => ({ bytes: [80, 75, 3, 4] }));
+    const h = await openHosted({
+      platform: basePlatform(),
+      api: '',
+      base: 'https://office/edit?wopi=1',
+      ref: { host: 'bluedrive-wopi', fileId: 'f7', accessToken: '' },
+      session: { ...session('3'), host: 'bluedrive-wopi' },
+      fetchImpl,
+    });
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual(['GET /api/sessions/S1/contents']);
+    expect([...h.file.bytes]).toEqual([80, 75, 3, 4]);
+    expect(h.session.file.version).toBe('3');
+  });
+
+  it('an empty file (editnew) opens as a blank document of its type', async () => {
+    const { fetchImpl } = server(() => ({ bytes: [] }));
+    const platform = basePlatform();
+    const engine = platform.engine as unknown as Record<string, unknown>;
+    engine.init = vi.fn(async () => {});
+    engine.newDocument = vi.fn(async () => ({}));
+    engine.saveDocx = vi.fn(async () => new Uint8Array([9, 9]));
+    const h = await openHosted({
+      platform,
+      api: '',
+      base: 'https://office/edit?wopi=1',
+      ref: { host: 'w', fileId: 'f7', accessToken: '' },
+      session: session('1'),
+      fetchImpl,
+    });
+    expect(engine.newDocument).toHaveBeenCalledWith('Báo cáo.docx');
+    expect([...h.file.bytes]).toEqual([9, 9]);
+    expect(h.app).toBe('doc');
+  });
+});

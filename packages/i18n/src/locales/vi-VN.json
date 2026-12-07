@@ -843,8 +843,12 @@
       "openList": "Mở danh sách của điều khiển (Alt+Mũi tên xuống)",
       "deleteItem": "Xoá mục lặp lại"
     },
-    "fp21": {"shapeStyles": "Định dạng hình", "wordArt": "Định dạng hiệu ứng chữ", "pictureStyles": "Định dạng ảnh"},
-    "shape": {"styleMore": "Thêm kiểu hình"}
+    "fp21": {
+      "shapeStyles": "Định dạng hình",
+      "wordArt": "Định dạng hiệu ứng chữ",
+      "pictureStyles": "Định dạng ảnh"
+    },
+    "shape": { "styleMore": "Thêm kiểu hình" }
   },
   "status": {
     "page": "Trang {{current}}/{{total}}",
@@ -4861,6 +4865,9 @@
     "openFailed": "Không mở được tệp: {{message}}",
     "noServer": "Chưa cấu hình máy chủ BlueOffice — nhập địa chỉ trong Màn hình bắt đầu › Cài đặt",
     "savedOffline": "Đang ngoại tuyến — đã lưu bản sao trên máy, sẽ đồng bộ khi có mạng",
+    "wopiNoSession": "Không tìm thấy phiên soạn thảo. Hãy mở lại tệp từ trang lưu trữ.",
+    "wopiOpenFailed": "Không mở được tệp: {{message}}",
+    "wopiEnded": "Phiên soạn thảo đã kết thúc. Hãy mở lại tệp từ trang lưu trữ.",
     "offlineCopy": "Đang sửa ngoại tuyến bản lưu trên máy — thay đổi được đồng bộ khi mở lại tệp lúc có mạng",
     "syncedOffline": "Đã đồng bộ thay đổi ngoại tuyến lên BlueDrive (phiên bản {{version}})",
     "conflictCopy": "Tệp đã được sửa trong lúc bạn ngoại tuyến — thay đổi của bạn được lưu thành “{{name}}”",

@@ -18,7 +18,14 @@ const proxy: Record<string, ProxyOptions> | undefined = api
       '/signin-oidc': { target: api, changeOrigin: false },
       '/signout-callback-oidc': { target: api, changeOrigin: false },
       '/api': { target: api, changeOrigin: true, ws: true },
-      '/hosting': { target: api, changeOrigin: true },
+      // WOPI (docs/wopi-bluedrive.md): discovery keeps the browser's Host so its `urlsrc` points
+      // here; a host page's form POST to /edit goes to the server, GET /edit?wopi=1 is the shell.
+      '/hosting': { target: api, changeOrigin: false },
+      '/edit': {
+        target: api,
+        changeOrigin: false,
+        bypass: (req) => (req.method === 'POST' ? undefined : req.url),
+      },
       '/collab': { target: api, changeOrigin: true, ws: true },
     }
   : undefined;

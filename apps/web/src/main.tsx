@@ -17,6 +17,7 @@ import {
   type DirtyState,
   type FetchLike,
   type HostedApp,
+  type HostedSession,
 } from '@blueoffice/hosted';
 import { OidcSession, WINDOW_PARAM, type Platform } from '@blueoffice/platform';
 import {
@@ -276,6 +277,55 @@ async function embed(platform: Platform): Promise<void> {
   }
 }
 
+/** Key under which the WOPI form-POST page leaves the BlueOffice session (docs/wopi-bluedrive.md §3). */
+const WOPI_SESSION_KEY = 'blueoffice.wopi.session';
+
+/**
+ * Editor opened by a WOPI host page: the host POSTed its token to the server, which created the
+ * session and left it in `sessionStorage` (the host token never reaches this page). No SDK
+ * handshake: a WOPI host does not speak `@blueoffice/editor-sdk`.
+ */
+async function wopiEmbed(platform: Platform): Promise<void> {
+  const say = (text: string) => root.render(<Notice text={text} />);
+  const raw = window.sessionStorage.getItem(WOPI_SESSION_KEY);
+  const session = raw ? (JSON.parse(raw) as HostedSession) : null;
+  if (!session?.sessionId) {
+    say(hostedText(language, 'wopiNoSession'));
+    return;
+  }
+  try {
+    const h = await openHosted({
+      platform,
+      api,
+      base: api || window.location.href,
+      ref: { host: session.host ?? 'wopi', fileId: session.file.id, accessToken: '' },
+      session,
+      fetchImpl,
+      onEnded: (r) => {
+        if (r === 'reload') window.location.reload();
+        else if (r === 'revoked' || r === 'expired') say(hostedText(language, 'wopiEnded'));
+      },
+    });
+    document.title = `${h.file.name} – ${APP_NAMES[h.app]}`;
+    root.render(
+      <StrictMode>
+        <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+          <HostedBanner mode={h.mode} status={h.status} language={language} />
+          <Editor app={h.app} platform={h.platform} />
+        </div>
+      </StrictMode>,
+    );
+    // Unsaved edits are saved when the host page closes the frame or the tab.
+    window.addEventListener('pagehide', () => void h.close());
+  } catch (e: unknown) {
+    say(
+      hostedText(language, 'wopiOpenFailed', {
+        message: e instanceof Error ? e.message : String(e),
+      }),
+    );
+  }
+}
+
 /** Standalone web app: local files, optional OIDC sign-in (server `Auth:WebClient`). */
 async function standalone(): Promise<void> {
   const auth: OidcSession | BffSession | null = await createWebAuth({ api, base }).catch(
@@ -361,6 +411,8 @@ function present(route: { kind: 'remote' | 'watch'; token: string }): void {
 const presenting = presentRoute(window.location.pathname, base);
 if (presenting) {
   present(presenting);
+} else if (isEmbed && params.get('wopi') === '1') {
+  void wopiEmbed(createWebPlatform({ storage: (files) => new LocalStorageProvider(files) }));
 } else if (isEmbed) {
   void embed(createWebPlatform({ storage: (files) => new LocalStorageProvider(files) }));
 } else {

@@ -5,14 +5,17 @@
  */
 import type { CloseReason, CollabClient, SocketFactory } from '@blueoffice/collab';
 import type { Platform } from '@blueoffice/platform';
+import { blankFile } from './blank';
 import { loadWasmReplica, startCollab, type Replica } from './collab';
 import { DirtyState, trackDirty } from './dirty';
 import { HostedStatus, SessionMode, parseMode, type SessionModeValue } from './mode';
 import { syncPendingSave, type OfflineSaves, type SyncOutcome } from './offline';
 import { guardPlatform } from './readonly';
 import {
+  appForFile,
   appForFileContent,
   commandHandler,
+  downloadSession,
   hostedPlatform,
   openSession,
   type FetchLike,
@@ -32,6 +35,11 @@ export interface OpenHostedOptions {
   /** What the relative `collab.url` resolves against (`api`, or the page URL when same origin). */
   base: string;
   ref: HostFileRef;
+  /**
+   * A session created elsewhere — the form POST of a WOPI host page (docs/wopi-bluedrive.md §3).
+   * Then `ref` only names the file for offline copies.
+   */
+  session?: HostedSession;
   /**
    * Mode the host asked for (`BlueOffice.open({ mode })`); the session never
    * goes above it nor above the user's permissions (default `edit`).
@@ -79,7 +87,9 @@ export interface HostedEditor {
 }
 
 export async function openHosted(o: OpenHostedOptions): Promise<HostedEditor> {
-  let { session, file } = await openSession(o.api, o.ref, o.fetchImpl);
+  let { session, file } = o.session
+    ? { session: o.session, file: await downloadSession(o.api, o.session, o.fetchImpl) }
+    : await openSession(o.api, o.ref, o.fetchImpl);
   const pending = o.offline ? await o.offline.get(o.ref.host, o.ref.fileId) : null;
   if (o.offline && pending) {
     // Edits saved offline in an earlier session: never overwrite a newer host version.
@@ -109,6 +119,13 @@ export async function openHosted(o: OpenHostedOptions): Promise<HostedEditor> {
       file.bytes,
     )
     .catch(() => {});
+  // WOPI `editnew`: the host made an empty file; the editor starts from a blank one of that type.
+  if (file.bytes.length === 0) {
+    file = {
+      name: file.name,
+      bytes: await blankFile(o.platform, appForFile(file.name), file.name),
+    };
+  }
   // An `.xml` file says which app it belongs to in its content (CORE-FMT-003).
   const app = appForFileContent(file.name, file.bytes);
   const mode = new SessionMode(parseMode(session.mode), o.requestedMode ?? 'edit');

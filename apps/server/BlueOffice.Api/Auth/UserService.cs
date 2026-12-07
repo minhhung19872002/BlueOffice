@@ -32,10 +32,15 @@ public sealed class UserService(BlueOfficeDbContext db, TimeProvider time)
                 user = await db.Users.FirstAsync(u => u.Subject == sub, ct);
             }
         }
-        else if (user.DisplayName != name || user.Email != email)
+        // BlueID licences of this token (BlueAdmin card state) and last activity (written at most every 5 minutes).
+        var lic = principal.FindAll("lic").Select(c => c.Value).ToList() is { Count: > 0 } l ? string.Join(' ', l.SelectMany(v => v.Split(' ', StringSplitOptions.RemoveEmptyEntries)).Distinct().Order(StringComparer.Ordinal)) : user.Licenses;
+        var now = time.GetUtcNow().UtcDateTime;
+        if (user.DisplayName != name || user.Email != email || user.Licenses != lic || user.LastSeenAt is null || now - user.LastSeenAt > TimeSpan.FromMinutes(5))
         {
             user.DisplayName = name;
             user.Email = email;
+            user.Licenses = lic;
+            user.LastSeenAt = now;
             await db.SaveChangesAsync(ct);
         }
 

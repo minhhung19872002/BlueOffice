@@ -1,3 +1,4 @@
+using BlueOffice.Api.BlueAdmin;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using BlueOffice.Api.Addins;
@@ -71,6 +72,9 @@ if (config.GetValue("Otel:Enabled", true))
 
 // Application services.
 builder.Services.AddScoped<UserService>();
+builder.Services.AddMemoryCache();
+builder.Services.AddScoped<BlueOffice.Api.BlueAdmin.OrgPolicy>();
+builder.Services.AddSingleton(config.GetSection("BlueAdmin").Get<BlueOffice.Api.BlueAdmin.BlueAdminOptions>() ?? new BlueOffice.Api.BlueAdmin.BlueAdminOptions());
 builder.Services.AddScoped<AuditService>();
 builder.Services.AddScoped<FileService>();
 builder.Services.AddScoped<SessionService>();
@@ -188,6 +192,9 @@ app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSecond
 app.UseAuthentication();
 app.UseAuthorization();
 
+// BlueAdmin's administration contract (/blueadmin/v1): its own tokens, error envelope and contract header.
+app.UseBlueAdminGate();
+
 // Every table is filtered by the tenant of the signed-in person (BlueID tid); BlueID licence and CSRF gate.
 app.UseBlueOfficeTenancy();
 
@@ -216,7 +223,10 @@ app.MapAuthConfig(config);
 if (app.Services.GetService<BlueIdSettings>() is { } blueIdSettings)
 {
     app.MapBlueIdEndpoints(blueIdSettings);
+    app.MapBlueAdmin();
 }
+
+app.MapOrgPolicy();
 
 // Synchronous conversion through bo-cli (Phase 1 API, kept for compatibility; prefer POST /convert).
 app.MapPost("/api/convert/pdf", async (IFormFile file, IDocumentConverter converter, CancellationToken ct) =>

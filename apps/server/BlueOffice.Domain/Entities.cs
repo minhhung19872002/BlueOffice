@@ -27,6 +27,12 @@ public enum ResourceKind
 
     /// <summary>A folder (shares are inherited by everything inside).</summary>
     Folder = 1,
+
+    /// <summary>A person (administration by BlueAdmin).</summary>
+    User = 2,
+
+    /// <summary>The organization (tenant) itself: its settings.</summary>
+    Tenant = 3,
 }
 
 /// <summary>Audited actions (prompt §6A.6: who opened, edited, exported, printed, downloaded).</summary>
@@ -61,6 +67,15 @@ public enum AuditAction
 
     /// <summary>File or folder deleted.</summary>
     Delete,
+
+    /// <summary>An organization setting changed (BlueAdmin contract 3.4).</summary>
+    AdminSettings,
+
+    /// <summary>A person's BlueOffice settings changed by an administrator (BlueAdmin contract 5.2).</summary>
+    AdminUser,
+
+    /// <summary>An offboarding step ran (BlueAdmin contract 6.2).</summary>
+    Offboard,
 }
 
 /// <summary>A user known to BlueOffice (created on first authenticated request, keyed by the OIDC subject).</summary>
@@ -83,6 +98,21 @@ public sealed class User : ITenantOwned
 
     /// <summary>Creation time (UTC).</summary>
     public DateTime CreatedAt { get; set; }
+
+    /// <summary>BlueID licences (<c>lic</c>) of the person's last token, space separated.</summary>
+    public string? Licenses { get; set; }
+
+    /// <summary>Last request of the person (written at most every few minutes).</summary>
+    public DateTime? LastSeenAt { get; set; }
+
+    /// <summary>Disabled at BlueID (event <c>user.disabled</c>, until <c>user.enabled</c>).</summary>
+    public bool Disabled { get; set; }
+
+    /// <summary>Deleted at BlueID (event <c>user.deleted</c>).</summary>
+    public DateTime? DeletedAt { get; set; }
+
+    /// <summary>An administrator of the organization blocked the person from BlueOffice (BlueAdmin card).</summary>
+    public bool AccessBlocked { get; set; }
 }
 
 /// <summary>A folder. <see cref="ParentId"/> null = top level of the owner's drive.</summary>

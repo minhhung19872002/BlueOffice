@@ -1,0 +1,45 @@
+# Quản trị BlueOffice từ BlueAdmin (`/blueadmin/v1`)
+
+BlueOffice cài **hợp đồng quản trị sản phẩm 1.0** của BlueAdmin (`docs/05-hop-dong-quan-tri.md` của kho BlueAdmin). Khoá sản
+phẩm ở BlueAdmin: `OFFICE`. Chỉ bật khi có `BlueId:Issuer` (xem [blueid.md](blueid.md)); không có BlueID thì `/blueadmin/v1` trả 404.
+
+| Thứ | Giá trị |
+|---|---|
+| `baseUrl` dev | `http://localhost:5300` |
+| `resource` | `https://api.office.blue.test` |
+| `adminCenterUrl` | trang web BlueOffice (`BlueAdmin:WebUrl`, dev `http://localhost:5310`) — BlueOffice không có trang quản trị riêng, BlueAdmin là nơi quản trị |
+| Thẻ thay mặt người | phạm vi `office.admin`; người đó có vai trò `Office.Admin` hoặc `GLOBAL_ADMIN` (`bid_admin_roles`) |
+| Thẻ ứng dụng | `AdminCenter.Read`: chỉ `GET /health`, `/summary`, `/reports…` |
+| Phiên hỗ trợ (`act.bid_support`) | chỉ đọc (`403 support_session_read_only`) |
+
+## Endpoint
+
+| Mục | Endpoint | Nội dung |
+|---|---|---|
+| 4 | `GET /summary` | Người hoạt động 30 ngày, số tài liệu, dung lượng, tài liệu đang mở; việc cần làm: add-in chưa xác minh, tài liệu của người đã khoá/xoá, liên kết ai cũng mở được, ký số chưa có dấu thời gian |
+| 5 | `GET\|PATCH /users/{sub}/card`, `GET …/provisioning` | Được dùng BlueOffice (sửa được — tắt là đóng ngay tài liệu đang mở, mọi yêu cầu sau đó `403 access_blocked`), tài liệu, dung lượng, liên kết, tài liệu đang mở, hoạt động gần nhất, add-in, script theo lịch |
+| 6, 8 | `GET\|POST /users/{sub}/offboarding`, `GET /operations/{id}` | `transferDocuments` (vào một thư mục mới của người nhận, giữ chia sẻ), `revokeSessions` (đóng phiên soạn + thu hồi mọi thẻ đã cấp), `revokeSharingLinks`, `stopScheduledScripts`, `removeAddins`, `blockAccess`; `dryRun`, `requestId` lặp lại trong 24 giờ trả kết quả cũ |
+| 7 | `GET /domains/{domain}/records` | Luôn `items: []` (BlueOffice không cần bản ghi DNS) |
+| 9 | `GET\|PATCH /settings` | Xem bảng dưới; ETag/`If-Match`, nguyên tử, ghi nhật ký |
+| 10 | `GET /reports`, `GET /reports/{name}` | `activeUsers`, `documentActivity`, `coAuthoring` (`DAILY`), `storagePerUser` (`PER_USER`); D7/D30/D90/D180; CSV |
+| 11 | `GET /audit` | Nhật ký tài liệu và quản trị (`document.*`, `settings.update`, `user.update`, `user.offboard`) |
+| 12 | `GET /links` | `admin_center` |
+| 13 | `GET /health` | Dịch vụ, CSDL, kho tài liệu, điều phối (Redis), soạn chung |
+
+## Cài đặt tổ chức (mỗi tenant một dòng `OrgSettings`)
+
+| Khoá | Giá trị | Nơi áp dụng |
+|---|---|---|
+| `addins` | `ALL` / `TRUSTED_ONLY` / `NONE` | Máy chủ: danh mục add-in của người dùng và cài đặt add-in |
+| `vbaMacros` | `KEEP` / `BLOCK_UPLOAD` | Máy chủ: tải lên/đổi tên thành `.docm .dotm .xlsm .xltm .xlam .pptm .potm .ppsm .ppam` → 422 (BlueOffice không bao giờ chạy VBA) |
+| `blueScript` | `ALLOWED` / `NO_SCHEDULES` / `DISABLED` | Máy chủ: tạo lịch và chạy theo lịch; ứng dụng đọc `GET /api/org/policy` |
+| `digitalSignatures`, `signatureTimestampUrl` | `ALLOWED` / `DISABLED`; URL RFC 3161 | Ứng dụng đọc `GET /api/org/policy` |
+| `externalSharing` | `ANYONE` / `ORG_ONLY` / `DISABLED` | Máy chủ: tạo liên kết, mở liên kết (`ORG_ONLY` cần đăng nhập cùng tenant) |
+| `linkMaxDays` | 0–3650 (0 = không giới hạn) | Máy chủ: liên kết mới phải có hạn ≤ số ngày này |
+| `defaultDocFormat`, `defaultSheetFormat`, `defaultSlideFormat` | `DOCX`/`ODT`, `XLSX`/`ODS`, `PPTX`/`ODP` | Ứng dụng đọc `GET /api/org/policy` |
+
+Cài đặt được đệm 30 giây ở mỗi nút api (nhiều nút: có thể trễ tới 30 giây). Trạng thái người dùng ở thẻ lấy từ thẻ BlueID
+(`lic` ở lần dùng gần nhất) và sự kiện `user.disabled` / `user.enabled` / `user.deleted` / `user.restored`.
+
+Phép thử hợp đồng: `apps/server/BlueOffice.Tests/BlueAdminContractTests.cs`; phía BlueAdmin chạy `tests/BlueAdmin.ContractTests` với
+`BA_CONTRACT_OFFICE_BASEURL=http://localhost:5300`.

@@ -120,9 +120,14 @@ public static class ScriptScheduleEndpoints
             await db.SaveChangesAsync(ct);
             return Results.Ok(ScriptScheduleDto.From(schedule));
         });
-        g.MapPost("", async (string id, CreateScheduleRequest body, HttpRequest req, SessionStore store, TimeProvider time, BlueOfficeDbContext db, IOptions<ScriptOptions> options, ScheduleTokenProtector tokens, CancellationToken ct) =>
+        g.MapPost("", async (string id, CreateScheduleRequest body, HttpRequest req, SessionStore store, TimeProvider time, BlueOfficeDbContext db, IOptions<ScriptOptions> options, ScheduleTokenProtector tokens, BlueAdmin.OrgPolicy policy, CancellationToken ct) =>
         {
             var s = SessionEndpoints.RequireEdit(id, req, store, time);
+            if (!(await policy.CurrentAsync(ct)).ScheduledScriptsAllowed)
+            {
+                throw ApiException.Forbidden("Your organization does not allow scheduled scripts.");
+            }
+
             var o = options.Value;
             var name = (body.Name ?? "").Trim();
             if (name.Length is 0 or > 200)
@@ -229,6 +234,11 @@ public sealed class ScriptScheduleWorker(
             if (!o.ScheduleEnabled)
             {
                 result = new ScriptRunResult(ScriptRunResult.Unavailable, "Scheduled scripts are switched off on this server (Scripts:ScheduleEnabled).");
+            }
+            else if (!(await scope.ServiceProvider.GetRequiredService<BlueAdmin.OrgPolicy>().ForTenantAsync(s.TenantId, ct)).ScheduledScriptsAllowed)
+            {
+                // The organization's BlueScript setting (BlueAdmin) forbids scheduled runs.
+                result = new ScriptRunResult(ScriptRunResult.Unavailable, "Your organization does not allow scheduled scripts.");
             }
             else
             {

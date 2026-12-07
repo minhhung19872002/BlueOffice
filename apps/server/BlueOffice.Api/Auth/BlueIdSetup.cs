@@ -288,9 +288,19 @@ public static class BlueIdSetup
         if (user.Identity?.IsAuthenticated == true && user.FindFirst(AuthSetup.HostClaim) is null && user.FindFirst(AuthSetup.ApiKeyClaim) is null)
         {
             var tid = user.FindFirstValue("tid");
-            if (settings is not null)
+
+            // /blueadmin/v1 was authorized by the BlueAdmin gate (its own error envelope).
+            var adminContract = ctx.Request.Path.StartsWithSegments(BlueAdmin.BlueAdminContract.Prefix);
+            if (settings is not null && !adminContract)
             {
                 var problem = Gate(ctx, user, settings);
+                if (problem is null && user.FindFirstValue("idtyp") != "app" && user.FindFirstValue("sub") is { } sub
+                    && await BlueAdmin.UserAccess.IsBlockedAsync(ctx, tid!, sub))
+                {
+                    // An administrator of the organization blocked this person (BlueAdmin card / offboarding).
+                    problem = Problem(StatusCodes.Status403Forbidden, "access_blocked", "Your organization blocked your access to BlueOffice.");
+                }
+
                 if (problem is not null)
                 {
                     await problem.ExecuteAsync(ctx);

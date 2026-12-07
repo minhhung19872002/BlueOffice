@@ -26,10 +26,32 @@ public sealed class BlueOfficeEventHandler(BlueOfficeDbContext db, IObjectStore 
                 // §7.5a: the person is gone for good; their personal data goes, documents others still use stay.
                 await ForgetUserAsync(e.TenantId, e.SubjectId, ct);
                 break;
+            case "user.deleted":
+                // Soft delete (restorable at BlueID): shown as deleted in BlueAdmin, documents kept for offboarding.
+                await MarkAsync(e.TenantId, e.SubjectId, u => u.DeletedAt ??= e.Toe.UtcDateTime, ct);
+                break;
+            case "user.restored":
+                await MarkAsync(e.TenantId, e.SubjectId, u => u.DeletedAt = null, ct);
+                break;
+            case "user.disabled":
+                await MarkAsync(e.TenantId, e.SubjectId, u => u.Disabled = true, ct);
+                break;
+            case "user.enabled":
+                await MarkAsync(e.TenantId, e.SubjectId, u => u.Disabled = false, ct);
+                break;
             default:
                 // Revocations are applied by the package; other events (user.updated, licence and role changes) are read
                 // from the next token of that person.
                 break;
+        }
+    }
+
+    private async Task MarkAsync(string tid, string sub, Action<User> change, CancellationToken ct)
+    {
+        if (await db.Users.FirstOrDefaultAsync(u => u.TenantId == tid && u.Subject == sub, ct) is { } user)
+        {
+            change(user);
+            await db.SaveChangesAsync(ct);
         }
     }
 
@@ -75,6 +97,7 @@ public sealed class BlueOfficeEventHandler(BlueOfficeDbContext db, IObjectStore 
             await db.Folders.Where(x => x.TenantId == tid && x.OwnerId == user.Id).ExecuteUpdateAsync(s => s.SetProperty(f => f.IsDeleted, true), ct);
             user.DisplayName = "";
             user.Email = null;
+            user.DeletedAt ??= DateTime.UtcNow;
             await db.SaveChangesAsync(ct);
         }
 

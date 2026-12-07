@@ -14,8 +14,13 @@ public sealed class FileService(
     IObjectStore store,
     StorageOptions storage,
     AuditService audit,
-    TimeProvider time)
+    TimeProvider time,
+    BlueAdmin.OrgPolicy policy,
+    IHttpContextAccessor http)
 {
+    /// <summary>Macro-enabled OOXML kinds (ECMA-376 Part 2 content types with a VBA project) refused when the organization says so.</summary>
+    private static readonly string[] MacroExtensions = [".docm", ".dotm", ".xlsm", ".xltm", ".xlam", ".pptm", ".potm", ".ppsm", ".ppam"];
+
     private const int MaxDepth = 64;
 
     private static readonly Dictionary<string, string> ContentTypes = new(StringComparer.OrdinalIgnoreCase)
@@ -216,6 +221,7 @@ public sealed class FileService(
         }
 
         name = ValidateName(name);
+        await CheckMacroPolicyAsync(name, ct);
         var file = new FileItem
         {
             Name = name,
@@ -322,6 +328,7 @@ public sealed class FileService(
         if (req.Name is { } name)
         {
             file.Name = ValidateName(name);
+            await CheckMacroPolicyAsync(file.Name, ct);
             file.ContentType = ContentTypeOf(file.Name);
         }
 
@@ -419,6 +426,23 @@ public sealed class FileService(
         }
 
         await CheckOwnerAsync(owner.Id, ResourceKind.File, fileId, ct);
+
+        // The organization's link setting (BlueAdmin): links allowed at all, longest life.
+        var org = await policy.CurrentAsync(ct);
+        if (org.ExternalSharing == "DISABLED")
+        {
+            throw ApiException.Forbidden("Your organization does not allow share links.");
+        }
+
+        if (org.Number(BlueAdmin.OrgPolicy.LinkMaxDays) is > 0 and var maxDays)
+        {
+            var latest = Now.AddDays(maxDays);
+            if (req.ExpiresAt is null || req.ExpiresAt.Value.ToUniversalTime() > latest)
+            {
+                throw ApiException.BadRequest($"Your organization allows links of at most {maxDays} days: set an expiry.");
+            }
+        }
+
         var share = new Share
         {
             ResourceKind = ResourceKind.File,
@@ -452,6 +476,22 @@ public sealed class FileService(
         if (!AccessEvaluator.IsActive(share, Now))
         {
             throw new ApiException(StatusCodes.Status410Gone, "Link expired.");
+        }
+
+        // The link's organization decides who may open it (BlueAdmin setting), whoever calls.
+        var org = await policy.ForTenantAsync(share.TenantId, ct);
+        if (org.ExternalSharing == "DISABLED")
+        {
+            throw ApiException.NotFound("Link");
+        }
+
+        if (org.ExternalSharing == "ORG_ONLY")
+        {
+            var caller = http.HttpContext?.User;
+            if (caller?.Identity?.IsAuthenticated != true || caller.FindFirst("tid")?.Value != share.TenantId)
+            {
+                throw ApiException.Forbidden("Sign in with an account of the organization to open this link.");
+            }
         }
 
         var file = await db.Files.FirstOrDefaultAsync(f => f.Id == share.ResourceId && !f.IsDeleted, ct) ?? throw ApiException.NotFound("File");
@@ -517,6 +557,15 @@ public sealed class FileService(
         file.Size = version.Size;
         file.UpdatedAt = Now;
         return version;
+    }
+
+    /// <summary>Refuses macro-enabled files when the organization's VBA setting is <c>BLOCK_UPLOAD</c>.</summary>
+    private async Task CheckMacroPolicyAsync(string name, CancellationToken ct)
+    {
+        if (MacroExtensions.Contains(Path.GetExtension(name), StringComparer.OrdinalIgnoreCase) && (await policy.CurrentAsync(ct)).BlockMacroUploads)
+        {
+            throw new ApiException(StatusCodes.Status422UnprocessableEntity, "Your organization does not accept documents with macros.");
+        }
     }
 
     /// <summary>Validates a user-supplied file/folder name (no path separators, reserved or control characters).</summary>

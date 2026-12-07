@@ -286,6 +286,7 @@ public static class AddinEndpoints
         TimeProvider time,
         IOptions<AddinOptions> options,
         BlueOfficeDbContext db,
+        BlueAdmin.OrgPolicy policy,
         string? app,
         string? session,
         CancellationToken ct)
@@ -306,7 +307,9 @@ public static class AddinEndpoints
             return Problem(StatusCodes.Status400BadRequest, "invalid", "'app' must be doc, sheet or slide.");
         }
 
-        var list = await db.Addins.Where(x => x.Enabled).OrderBy(x => x.Id).ToListAsync(ct);
+        // The organization's add-in setting (BlueAdmin): all, trusted only, or none.
+        var allowed = await policy.CurrentAsync(ct);
+        var list = (await db.Addins.Where(x => x.Enabled).OrderBy(x => x.Id).ToListAsync(ct)).Where(x => allowed.AddinAllowed(x.Trusted)).ToList();
         if (app is not null)
         {
             list = [.. list.Where(x => x.Apps.Split(' ').Contains(app))];
@@ -334,6 +337,7 @@ public static class AddinEndpoints
         TimeProvider time,
         IOptions<AddinOptions> options,
         BlueOfficeDbContext db,
+        BlueAdmin.OrgPolicy policy,
         ILoggerFactory logs,
         string? session,
         CancellationToken ct)
@@ -350,7 +354,7 @@ public static class AddinEndpoints
         }
 
         var entry = await db.Addins.FirstOrDefaultAsync(x => x.Id == id && x.Enabled, ct);
-        if (entry is null)
+        if (entry is null || !(await policy.CurrentAsync(ct)).AddinAllowed(entry.Trusted))
         {
             return Problem(StatusCodes.Status404NotFound, "notFound", "Add-in not found.");
         }

@@ -57,6 +57,12 @@ public abstract class BlueOfficeDbContext(DbContextOptions options, ITenantConte
     /// <summary>Per-user add-in installs (CORE-ADDIN-001).</summary>
     public DbSet<AddinInstall> AddinInstalls => Set<AddinInstall>();
 
+    /// <summary>Organization settings (BlueAdmin contract 9).</summary>
+    public DbSet<OrgSetting> OrgSettings => Set<OrgSetting>();
+
+    /// <summary>Administration operations (BlueAdmin contract 6, 8).</summary>
+    public DbSet<AdminOperation> AdminOperations => Set<AdminOperation>();
+
     /// <inheritdoc />
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -66,6 +72,7 @@ public abstract class BlueOfficeDbContext(DbContextOptions options, ITenantConte
             e.Property(x => x.Subject).HasMaxLength(256);
             e.Property(x => x.DisplayName).HasMaxLength(256);
             e.Property(x => x.Email).HasMaxLength(320);
+            e.Property(x => x.Licenses).HasMaxLength(1000);
         });
         modelBuilder.Entity<Folder>(e =>
         {
@@ -157,6 +164,24 @@ public abstract class BlueOfficeDbContext(DbContextOptions options, ITenantConte
             e.Property(x => x.UserKey).HasMaxLength(600);
             e.Property(x => x.Permissions).HasMaxLength(4000);
             e.Property(x => x.Version).HasMaxLength(64);
+        });
+
+        modelBuilder.Entity<OrgSetting>(e =>
+        {
+            e.HasKey(x => x.TenantId);
+            e.Property(x => x.Values).HasMaxLength(16000);
+            e.Property(x => x.UpdatedBy).HasMaxLength(256);
+        });
+        modelBuilder.Entity<AdminOperation>(e =>
+        {
+            e.HasKey(x => new { x.TenantId, x.Id });
+            e.HasIndex(x => new { x.TenantId, x.RequestId });
+            e.Property(x => x.Id).HasMaxLength(40);
+            e.Property(x => x.Kind).HasMaxLength(32);
+            e.Property(x => x.RequestId).HasMaxLength(64);
+            e.Property(x => x.Subject).HasMaxLength(256);
+            e.Property(x => x.Status).HasMaxLength(16);
+            e.Property(x => x.Results).HasMaxLength(64000);
         });
 
         modelBuilder.Entity<Storage.CollabLogEntry>(e =>

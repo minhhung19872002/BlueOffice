@@ -185,8 +185,10 @@ public sealed class TestApp : WebApplicationFactory<Program>
     /// <param name="dataDir">Shared data directory (database + objects) kept on dispose, to simulate a restart
     /// or a second instance.</param>
     /// <param name="redis">Redis stand-in shared with other instances (room leases).</param>
-    public TestApp(MockDrive? drive = null, TestServer? wopi = null, Dictionary<string, string?>? settings = null, TimeProvider? clock = null, string? dataDir = null, BlueOffice.Infrastructure.Jobs.IRedisCommands? redis = null)
+    /// <param name="blueId">Sign-in through this fake BlueID (BlueID mode) instead of the dev key.</param>
+    public TestApp(MockDrive? drive = null, TestServer? wopi = null, Dictionary<string, string?>? settings = null, TimeProvider? clock = null, string? dataDir = null, BlueOffice.Infrastructure.Jobs.IRedisCommands? redis = null, FakeBlueId? blueId = null)
     {
+        _blueId = blueId;
         _redis = redis;
         _ownsDir = dataDir is null;
         _dir = dataDir ?? Directory.CreateTempSubdirectory("bo-test-").FullName;
@@ -217,11 +219,13 @@ public sealed class TestApp : WebApplicationFactory<Program>
             ["Hosts:1:Protocol"] = "Wopi",
             ["Hosts:1:BaseUrl"] = "http://wopi/wopi/files",
         };
-        foreach (var kv in settings ?? [])
+        foreach (var kv in (blueId?.Settings(_dir) ?? []).Concat(settings ?? []))
         {
             _settings[kv.Key] = kv.Value;
         }
     }
+
+    private readonly FakeBlueId? _blueId;
 
     /// <summary>Fake bo-cli.</summary>
     public FakeRunner Runner { get; } = new();
@@ -304,6 +308,11 @@ public sealed class TestApp : WebApplicationFactory<Program>
                 {
                     s.AddHttpClient(name).ConfigurePrimaryHttpMessageHandler(() => _drive.Server.CreateHandler());
                 }
+            }
+
+            if (_blueId is not null)
+            {
+                s.AddSingleton(new BlueOffice.Api.Auth.BlueIdBackchannel(_blueId.Handler));
             }
 
             if (_wopi is not null)

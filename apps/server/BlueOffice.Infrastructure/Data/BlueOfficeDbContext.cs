@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using BlueOffice.Domain;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
@@ -8,9 +9,19 @@ namespace BlueOffice.Infrastructure.Data;
 /// EF Core context (PostgreSQL in production, SQLite for dev/tests). Each provider has its own subclass
 /// (<see cref="SqliteBlueOfficeDbContext"/>, <see cref="PostgresBlueOfficeDbContext"/>) so that each gets its own
 /// migrations (<c>Data/Migrations/Sqlite</c>, <c>Data/Migrations/Postgres</c>); services resolve this base type.
+/// Every <see cref="ITenantOwned"/> entity is filtered by the scope's <see cref="ITenantContext"/> (BlueID <c>tid</c>) and
+/// new rows are stamped with it; an unbound scope (<see cref="ITenantContext.AllTenants"/>) sees every tenant.
 /// </summary>
-public abstract class BlueOfficeDbContext(DbContextOptions options) : DbContext(options)
+public abstract class BlueOfficeDbContext(DbContextOptions options, ITenantContext? tenant = null) : DbContext(options)
 {
+    private readonly ITenantContext _tenant = tenant ?? new TenantContext();
+
+    /// <summary>Tenant of the scope (read by the query filters, evaluated per query).</summary>
+    public string CurrentTenantId => _tenant.TenantId;
+
+    /// <summary>True when the scope is not bound to a tenant (no filter).</summary>
+    public bool AllTenants => _tenant.AllTenants;
+
     /// <summary>Users.</summary>
     public DbSet<User> Users => Set<User>();
 
@@ -51,7 +62,7 @@ public abstract class BlueOfficeDbContext(DbContextOptions options) : DbContext(
     {
         modelBuilder.Entity<User>(e =>
         {
-            e.HasIndex(x => x.Subject).IsUnique();
+            e.HasIndex(x => new { x.TenantId, x.Subject }).IsUnique();
             e.Property(x => x.Subject).HasMaxLength(256);
             e.Property(x => x.DisplayName).HasMaxLength(256);
             e.Property(x => x.Email).HasMaxLength(320);
@@ -129,7 +140,7 @@ public abstract class BlueOfficeDbContext(DbContextOptions options) : DbContext(
 
         modelBuilder.Entity<AddinEntry>(e =>
         {
-            e.HasKey(x => x.Id);
+            e.HasKey(x => new { x.TenantId, x.Id });
             e.Property(x => x.Id).HasMaxLength(128);
             e.Property(x => x.Version).HasMaxLength(64);
             e.Property(x => x.Name).HasMaxLength(100);
@@ -139,7 +150,7 @@ public abstract class BlueOfficeDbContext(DbContextOptions options) : DbContext(
 
         modelBuilder.Entity<AddinInstall>(e =>
         {
-            e.HasIndex(x => new { x.AddinId, x.UserKey }).IsUnique();
+            e.HasIndex(x => new { x.TenantId, x.AddinId, x.UserKey }).IsUnique();
             e.HasIndex(x => x.UserKey);
             e.Property(x => x.Id).HasMaxLength(32);
             e.Property(x => x.AddinId).HasMaxLength(128);
@@ -158,6 +169,19 @@ public abstract class BlueOfficeDbContext(DbContextOptions options) : DbContext(
             e.HasIndex(x => x.Room).HasDatabaseName("IX_CollabLog_Room");
         });
 
+        // Tenancy: one column, one filter per tenant-owned entity (BlueID contract docs/05 §5.2 step 5, §1 rule 4: opaque id).
+        foreach (var t in modelBuilder.Model.GetEntityTypes().Where(t => typeof(ITenantOwned).IsAssignableFrom(t.ClrType)).ToList())
+        {
+            var b = modelBuilder.Entity(t.ClrType);
+            b.Property(nameof(ITenantOwned.TenantId)).HasMaxLength(TenantIdMaxLength).IsRequired().HasDefaultValue("");
+            if (t.FindIndex([t.FindProperty(nameof(ITenantOwned.TenantId))!]) is null && t.FindPrimaryKey()?.Properties[0].Name != nameof(ITenantOwned.TenantId))
+            {
+                b.HasIndex(nameof(ITenantOwned.TenantId));
+            }
+
+            b.HasQueryFilter(TenantFilter(t.ClrType));
+        }
+
         // All timestamps are UTC; SQLite returns DateTimeKind.Unspecified, so restore the kind on read.
         var utc = new ValueConverter<DateTime, DateTime>(v => v, v => DateTime.SpecifyKind(v, DateTimeKind.Utc));
         var utcNullable = new ValueConverter<DateTime?, DateTime?>(v => v, v => v.HasValue ? DateTime.SpecifyKind(v.Value, DateTimeKind.Utc) : v);
@@ -170,6 +194,59 @@ public abstract class BlueOfficeDbContext(DbContextOptions options) : DbContext(
             else if (p.ClrType == typeof(DateTime?))
             {
                 p.SetValueConverter(utcNullable);
+            }
+        }
+    }
+
+    /// <summary>Longest accepted tenant id (BlueID ids are UUID strings today, opaque by contract).</summary>
+    public const int TenantIdMaxLength = 64;
+
+    /// <inheritdoc />
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        StampTenant();
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    /// <inheritdoc />
+    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        StampTenant();
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
+    // e => AllTenants || e.TenantId == CurrentTenantId, with the context members read per query.
+    private LambdaExpression TenantFilter(Type type)
+    {
+        var e = Expression.Parameter(type, "e");
+        var self = Expression.Constant(this);
+        return Expression.Lambda(
+            Expression.OrElse(
+                Expression.Property(self, nameof(AllTenants)),
+                Expression.Equal(Expression.Property(e, nameof(ITenantOwned.TenantId)), Expression.Property(self, nameof(CurrentTenantId)))),
+            e);
+    }
+
+    // New rows of a bound scope take its tenant; no row may move to, or be written into, another tenant.
+    private void StampTenant()
+    {
+        foreach (var entry in ChangeTracker.Entries<ITenantOwned>())
+        {
+            if (entry.State == EntityState.Added && !AllTenants)
+            {
+                if (entry.Entity.TenantId.Length == 0)
+                {
+                    entry.Entity.TenantId = CurrentTenantId;
+                }
+                else if (!string.Equals(entry.Entity.TenantId, CurrentTenantId, StringComparison.Ordinal))
+                {
+                    throw new InvalidOperationException("A row cannot be added to another tenant.");
+                }
+            }
+            else if (entry.State == EntityState.Modified && entry.Property(x => x.TenantId).IsModified
+                && !string.Equals((string?)entry.Property(x => x.TenantId).OriginalValue, entry.Entity.TenantId, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException("A row cannot move to another tenant.");
             }
         }
     }

@@ -1,5 +1,7 @@
 # BlueOffice server image: ASP.NET Core API/worker + headless bo-cli (Rust).
-# Build from the repository root:  docker build -f deploy/Dockerfile -t blueoffice/server:0.6.0 .
+# Build from the repository root:
+#   DOCKER_BUILDKIT=1 docker build --secret id=nuget_token,env=GITHUB_PACKAGES_TOKEN -f deploy/Dockerfile -t blueoffice/server:0.6.0 .
+# BlueID.AspNetCore comes from GitHub Packages (nuget.config): the token is a build secret, in no image layer.
 
 # ---- bo-cli (Rust, release) ------------------------------------------------
 FROM rust:1.85-bookworm AS bocli
@@ -14,8 +16,10 @@ RUN cargo build --release --locked -p bo-cli
 # ---- .NET publish ------------------------------------------------------------
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS dotnet
 WORKDIR /src
+COPY nuget.config global.json ./
 COPY apps/server apps/server
-RUN dotnet publish apps/server/BlueOffice.Api/BlueOffice.Api.csproj -c Release -o /out /p:UseAppHost=false
+RUN --mount=type=secret,id=nuget_token,env=GITHUB_PACKAGES_TOKEN dotnet restore apps/server/BlueOffice.Api/BlueOffice.Api.csproj
+RUN dotnet publish --no-restore apps/server/BlueOffice.Api/BlueOffice.Api.csproj -c Release -o /out /p:UseAppHost=false
 
 # ---- runtime -----------------------------------------------------------------
 FROM mcr.microsoft.com/dotnet/aspnet:10.0

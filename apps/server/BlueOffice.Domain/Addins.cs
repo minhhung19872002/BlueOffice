@@ -5,8 +5,11 @@ namespace BlueOffice.Domain;
 /// The manifest JSON is stored as published (validated by <c>AddinManifestValidator</c>); the editors validate it
 /// again before loading the add-in.
 /// </summary>
-public sealed class AddinEntry
+public sealed class AddinEntry : ITenantOwned
 {
+    /// <summary>BlueID tenant (<see cref="ITenantOwned"/>).</summary>
+    public string TenantId { get; set; } = "";
+
     /// <summary>Manifest id (reverse domain name, e.g. <c>vn.example.hello</c>); primary key.</summary>
     public string Id { get; set; } = "";
 
@@ -39,8 +42,11 @@ public sealed class AddinEntry
 }
 
 /// <summary>One user's install of a catalogue add-in, with the permissions the user consented to.</summary>
-public sealed class AddinInstall
+public sealed class AddinInstall : ITenantOwned
 {
+    /// <summary>BlueID tenant (<see cref="ITenantOwned"/>).</summary>
+    public string TenantId { get; set; } = "";
+
     /// <summary>Id (32 hex chars).</summary>
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
 

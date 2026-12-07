@@ -188,6 +188,9 @@ app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSecond
 app.UseAuthentication();
 app.UseAuthorization();
 
+// Every table is filtered by the tenant of the signed-in person (BlueID tid); BlueID licence and CSRF gate.
+app.UseBlueOfficeTenancy();
+
 // After authorization: REST API limits are per API key / user.
 app.UseRateLimiter();
 
@@ -210,6 +213,10 @@ if (!serveApi)
 }
 
 app.MapAuthConfig(config);
+if (app.Services.GetService<BlueIdSettings>() is { } blueIdSettings)
+{
+    app.MapBlueIdEndpoints(blueIdSettings);
+}
 
 // Synchronous conversion through bo-cli (Phase 1 API, kept for compatibility; prefer POST /convert).
 app.MapPost("/api/convert/pdf", async (IFormFile file, IDocumentConverter converter, CancellationToken ct) =>

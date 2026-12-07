@@ -4,6 +4,8 @@ using BlueOffice.Domain;
 using BlueOffice.Infrastructure.Data;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -71,20 +73,18 @@ public sealed class CollabPersistenceTests
     [Fact]
     public Task SchemaUpgradeAddsTheLogTableToAnExistingDatabase() => InTempDirAsync("bo-upgrade-", async dir =>
     {
-        // A database created (by EnsureCreated, so without migration history) before the CollabLog table existed.
-        using (var first = new TestApp(dataDir: dir))
+        // A database created (by EnsureCreated, so without migration history) before the CollabLog table existed: the
+        // schema of the first migration, without its history and the log table.
+        var options = new DbContextOptionsBuilder<SqliteBlueOfficeDbContext>()
+            .UseSqlite($"Data Source={Path.Combine(dir, "db.sqlite")}").Options;
+        await using (var old = new SqliteBlueOfficeDbContext(options))
         {
-            await first.ClientFor("alice", "Alice").GetAsync(new Uri("/api/me", UriKind.Relative));
-            using var scope = first.Services.CreateScope();
-            var db = scope.ServiceProvider.GetRequiredService<BlueOfficeDbContext>().Database;
-            await db.ExecuteSqlRawAsync("DROP TABLE \"CollabLog\"");
-            await db.ExecuteSqlRawAsync("DROP TABLE \"__EFMigrationsHistory\"");
-            await db.ExecuteSqlRawAsync("DROP TABLE \"ScriptSchedules\"");
-            await db.ExecuteSqlRawAsync("DROP TABLE \"ScriptRuns\"");
-            await db.ExecuteSqlRawAsync("DROP TABLE \"AddinInstalls\"");
-            await db.ExecuteSqlRawAsync("DROP TABLE \"Addins\"");
+            await old.GetService<IMigrator>().MigrateAsync(old.Database.GetMigrations().First());
+            await old.Database.ExecuteSqlRawAsync("DROP TABLE IF EXISTS \"CollabLog\"");
+            await old.Database.ExecuteSqlRawAsync("DROP TABLE \"__EFMigrationsHistory\"");
         }
 
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
         using var second = new TestApp(dataDir: dir);
         using (var scope = second.Services.CreateScope())
         {

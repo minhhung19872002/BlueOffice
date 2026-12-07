@@ -5,8 +5,11 @@ namespace BlueOffice.Domain;
 /// saved scripts, sent explicitly by the user from the BlueScript pane — scripts embedded in documents are never
 /// scheduled or run automatically (ADR-0012).
 /// </summary>
-public sealed class ScriptSchedule
+public sealed class ScriptSchedule : ITenantOwned
 {
+    /// <summary>BlueID tenant (<see cref="ITenantOwned"/>).</summary>
+    public string TenantId { get; set; } = "";
+
     /// <summary>Id (32 hex chars).</summary>
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
 
@@ -91,8 +94,11 @@ public sealed record ScriptRunResult(string Status, string? Error)
 }
 
 /// <summary>One run of a <see cref="ScriptSchedule"/> in its history (CORE-SCRIPT-004), visible to the owner.</summary>
-public sealed class ScriptRun
+public sealed class ScriptRun : ITenantOwned
 {
+    /// <summary>BlueID tenant (<see cref="ITenantOwned"/>).</summary>
+    public string TenantId { get; set; } = "";
+
     /// <summary>Id.</summary>
     public Guid Id { get; set; } = Guid.NewGuid();
 

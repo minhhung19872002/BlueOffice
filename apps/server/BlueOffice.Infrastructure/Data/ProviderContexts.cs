@@ -1,13 +1,16 @@
+using BlueOffice.Domain;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 
 namespace BlueOffice.Infrastructure.Data;
 
 /// <summary>SQLite context (dev, tests, single-machine installs); migrations in <c>Data/Migrations/Sqlite</c>.</summary>
-public sealed class SqliteBlueOfficeDbContext(DbContextOptions<SqliteBlueOfficeDbContext> options) : BlueOfficeDbContext(options);
+public sealed class SqliteBlueOfficeDbContext(DbContextOptions<SqliteBlueOfficeDbContext> options, ITenantContext? tenant = null)
+    : BlueOfficeDbContext(options, tenant);
 
 /// <summary>PostgreSQL context (production); migrations in <c>Data/Migrations/Postgres</c>.</summary>
-public sealed class PostgresBlueOfficeDbContext(DbContextOptions<PostgresBlueOfficeDbContext> options) : BlueOfficeDbContext(options);
+public sealed class PostgresBlueOfficeDbContext(DbContextOptions<PostgresBlueOfficeDbContext> options, ITenantContext? tenant = null)
+    : BlueOfficeDbContext(options, tenant);
 
 /// <summary>Design-time factory for <c>dotnet ef migrations add … --context SqliteBlueOfficeDbContext</c>.</summary>
 public sealed class SqliteDesignTimeFactory : IDesignTimeDbContextFactory<SqliteBlueOfficeDbContext>

@@ -85,6 +85,16 @@ public static class AuthSetup
             throw new InvalidOperationException("Auth:DevSigningKey must not be set in Production.");
         }
 
+        // Blue suite: BlueID signs people in (BFF cookie for the web app, access tokens for the desktop apps); the
+        // generic OIDC / dev-key path below stays for installs without BlueID and for tests.
+        var blueId = config.GetSection("BlueId").Get<BlueIdSettings>() ?? new BlueIdSettings();
+        if (blueId.Enabled)
+        {
+            services.AddBlueOfficeBlueId(blueId).AddScheme<AuthenticationSchemeOptions, HostJwtHandler>(HostScheme, null);
+            AddPolicies(services);
+            return services;
+        }
+
         services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             .AddJwtBearer(o =>
             {
@@ -123,12 +133,16 @@ public static class AuthSetup
             })
             .AddScheme<AuthenticationSchemeOptions, HostJwtHandler>(HostScheme, null);
 
+        AddPolicies(services);
+        return services;
+    }
+
+    // With BlueID, "Bearer" is the policy scheme choosing the BlueID token or the session cookie (BlueIdSetup.PolicyScheme).
+    private static void AddPolicies(IServiceCollection services) =>
         services.AddAuthorizationBuilder()
             .AddPolicy(UserPolicy, p => p.AddAuthenticationSchemes(JwtBearerDefaults.AuthenticationScheme).RequireAuthenticatedUser())
             .AddPolicy(ServicePolicy, p => p.AddAuthenticationSchemes(JwtBearerDefaults.AuthenticationScheme, HostScheme).RequireAuthenticatedUser())
             .AddPolicy(HostPolicy, p => p.AddAuthenticationSchemes(HostScheme).RequireClaim(HostClaim));
-        return services;
-    }
 
     /// <summary>
     /// <c>GET /api/auth/config</c> (anonymous): the web app's OIDC client settings,

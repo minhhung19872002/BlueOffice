@@ -26,6 +26,10 @@ public static class DependencyInjection
     {
         services.TryAddSingleton(TimeProvider.System);
 
+        // Tenancy: one TenantContext per scope, bound by the API to the token's tid (unbound = every tenant).
+        services.TryAddScoped<TenantContext>();
+        services.TryAddScoped<ITenantContext>(sp => sp.GetRequiredService<TenantContext>());
+
         // Database
         var provider = config["Database:Provider"] ?? "Sqlite";
         var cs = config.GetConnectionString("Default") ?? "Data Source=data/blueoffice.db";

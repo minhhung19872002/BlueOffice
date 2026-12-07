@@ -43,25 +43,26 @@ public sealed class MigrationTests
     [Fact]
     public Task DatabaseMadeByEnsureCreatedIsAdoptedWithItsData() => WithSqliteAsync(async make =>
     {
-        // BlueOffice ≤ 0.6: EnsureCreated, then a table added later (CollabLog) missing.
+        // BlueOffice ≤ 0.6: EnsureCreated made the schema of the first migration, without history and without the CollabLog
+        // table added later; the tables and columns of later migrations (scripts, add-ins, tenancy) did not exist either.
         await using (var old = make())
         {
-            await old.Database.EnsureCreatedAsync();
-            await old.Database.ExecuteSqlRawAsync("DROP TABLE \"CollabLog\"");
-            // Tables of later migrations (ScriptSchedules, ScriptRuns, Addins) did not exist either.
-            await old.Database.ExecuteSqlRawAsync("DROP TABLE \"ScriptSchedules\"");
-            await old.Database.ExecuteSqlRawAsync("DROP TABLE \"ScriptRuns\"");
-            await old.Database.ExecuteSqlRawAsync("DROP TABLE \"AddinInstalls\"");
-            await old.Database.ExecuteSqlRawAsync("DROP TABLE \"Addins\"");
-            old.Users.Add(new User { Subject = "dev|alice", DisplayName = "Alice" });
-            await old.SaveChangesAsync();
+            var initial = old.Database.GetMigrations().First();
+            await old.GetService<IMigrator>().MigrateAsync(initial);
+            await old.Database.ExecuteSqlRawAsync("DROP TABLE IF EXISTS \"CollabLog\"");
+            await old.Database.ExecuteSqlRawAsync("DROP TABLE \"__EFMigrationsHistory\"");
+            await old.Database.ExecuteSqlRawAsync(
+                "INSERT INTO \"Users\" (\"Id\", \"Subject\", \"DisplayName\", \"CreatedAt\") VALUES ('7C9E6679-7425-40DE-944B-E07FC1F90AE7', 'dev|alice', 'Alice', '2026-01-01 00:00:00')");
         }
 
         await using (var db = make())
         {
             await DatabaseMigrator.MigrateAsync(db);
             Assert.Equal(db.Database.GetMigrations(), await db.Database.GetAppliedMigrationsAsync());
-            Assert.Equal("Alice", (await db.Users.SingleAsync()).DisplayName);
+            var alice = await db.Users.SingleAsync();
+            Assert.Equal("Alice", alice.DisplayName);
+            Assert.Equal("", alice.TenantId); // rows from before BlueID belong to the install's own tenant
+
             Assert.Equal(0, await db.CollabLog.CountAsync());
         }
 
@@ -140,7 +141,10 @@ public sealed class MigrationTests
             {
                 await DatabaseMigrator.MigrateAsync(db);
                 Assert.Equal(db.Database.GetMigrations(), await db.Database.GetAppliedMigrationsAsync());
-                Assert.Equal("Alice", (await db.Users.SingleAsync()).DisplayName);
+                var alice = await db.Users.SingleAsync();
+                Assert.Equal("Alice", alice.DisplayName);
+                Assert.Equal("", alice.TenantId); // rows from before BlueID belong to the install's own tenant
+
                 Assert.Equal(0, await db.CollabLog.CountAsync());
             }
         }

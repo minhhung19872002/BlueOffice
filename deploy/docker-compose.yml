@@ -46,6 +46,8 @@ services:
     build:
       context: ..
       dockerfile: deploy/Dockerfile
+      # BlueID.AspNetCore comes from GitHub Packages: GITHUB_PACKAGES_TOKEN of the shell that builds, never in an image layer.
+      secrets: [nuget_token]
     restart: unless-stopped
     environment:
       <<: *server-env
@@ -158,3 +160,7 @@ volumes:
   postgres-data:
   minio-data:
   redis-data:
+
+secrets:
+  nuget_token:
+    environment: GITHUB_PACKAGES_TOKEN

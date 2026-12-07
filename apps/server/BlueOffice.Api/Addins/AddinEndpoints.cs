@@ -86,6 +86,12 @@ public static class AddinEndpoints
     /// <summary>Whether <paramref name="p"/> carries the administrator role (role claims or Keycloak <c>realm_access.roles</c>).</summary>
     public static bool IsAdmin(ClaimsPrincipal p, AddinOptions o)
     {
+        if (p.Identity?.IsAuthenticated == true && p.FindFirst(AuthSetup.HostClaim) is null && BlueIdSetup.IsOfficeAdmin(p))
+        {
+            // BlueID: app role Office.Admin of the tenant, or a global BlueID administrator.
+            return true;
+        }
+
         if (p.Identity?.IsAuthenticated != true || p.FindFirst(AuthSetup.HostClaim) is not null || string.IsNullOrEmpty(o.AdminRole))
         {
             return false;

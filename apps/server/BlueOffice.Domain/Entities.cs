@@ -64,8 +64,11 @@ public enum AuditAction
 }
 
 /// <summary>A user known to BlueOffice (created on first authenticated request, keyed by the OIDC subject).</summary>
-public sealed class User
+public sealed class User : ITenantOwned
 {
+    /// <summary>BlueID tenant (<see cref="ITenantOwned"/>).</summary>
+    public string TenantId { get; set; } = "";
+
     /// <summary>Internal id.</summary>
     public Guid Id { get; set; } = Guid.NewGuid();
 
@@ -83,8 +86,11 @@ public sealed class User
 }
 
 /// <summary>A folder. <see cref="ParentId"/> null = top level of the owner's drive.</summary>
-public sealed class Folder
+public sealed class Folder : ITenantOwned
 {
+    /// <summary>BlueID tenant (<see cref="ITenantOwned"/>).</summary>
+    public string TenantId { get; set; } = "";
+
     /// <summary>Id.</summary>
     public Guid Id { get; set; } = Guid.NewGuid();
 
@@ -108,8 +114,11 @@ public sealed class Folder
 }
 
 /// <summary>A file; content lives in <see cref="FileVersion"/> objects.</summary>
-public sealed class FileItem
+public sealed class FileItem : ITenantOwned
 {
+    /// <summary>BlueID tenant (<see cref="ITenantOwned"/>).</summary>
+    public string TenantId { get; set; } = "";
+
     /// <summary>Id.</summary>
     public Guid Id { get; set; } = Guid.NewGuid();
 
@@ -142,8 +151,11 @@ public sealed class FileItem
 }
 
 /// <summary>An immutable version of a file's content.</summary>
-public sealed class FileVersion
+public sealed class FileVersion : ITenantOwned
 {
+    /// <summary>BlueID tenant (<see cref="ITenantOwned"/>).</summary>
+    public string TenantId { get; set; } = "";
+
     /// <summary>Id.</summary>
     public Guid Id { get; set; } = Guid.NewGuid();
 
@@ -173,8 +185,11 @@ public sealed class FileVersion
 }
 
 /// <summary>A grant of a role on a file or folder, either to a user or as a (possibly expiring) link.</summary>
-public sealed class Share
+public sealed class Share : ITenantOwned
 {
+    /// <summary>BlueID tenant (<see cref="ITenantOwned"/>).</summary>
+    public string TenantId { get; set; } = "";
+
     /// <summary>Id.</summary>
     public Guid Id { get; set; } = Guid.NewGuid();
 
@@ -204,8 +219,11 @@ public sealed class Share
 }
 
 /// <summary>One audit log record.</summary>
-public sealed class AuditEntry
+public sealed class AuditEntry : ITenantOwned
 {
+    /// <summary>BlueID tenant (<see cref="ITenantOwned"/>).</summary>
+    public string TenantId { get; set; } = "";
+
     /// <summary>Id.</summary>
     public long Id { get; set; }
 
@@ -238,8 +256,11 @@ public sealed class AuditEntry
 }
 
 /// <summary>A collaborative editing session of one document (one row per room lifetime).</summary>
-public sealed class CollabSession
+public sealed class CollabSession : ITenantOwned
 {
+    /// <summary>BlueID tenant (<see cref="ITenantOwned"/>).</summary>
+    public string TenantId { get; set; } = "";
+
     /// <summary>Id.</summary>
     public Guid Id { get; set; } = Guid.NewGuid();
 

@@ -11,6 +11,8 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # BlueID.AspNetCore (GitHub Packages, nuget.config); GitHub forbids secret names starting with GITHUB_.
+  GITHUB_PACKAGES_TOKEN: ${{ secrets.BLUEID_PACKAGES_TOKEN }}
   RUSTFLAGS: -D warnings
 
 jobs:

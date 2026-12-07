@@ -10,15 +10,28 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace BlueOffice.Tests;
 
-/// <summary>Minimal WOPI host ([MS-WOPI] §3.3.5) used to test BlueOffice as a WOPI client.</summary>
+/// <summary>A user of the fake WOPI host, found by access token.</summary>
+public sealed record WopiTokenUser(string Id, string Name, bool CanWrite = true);
+
+/// <summary>
+/// WOPI host ([MS-WOPI] §3.3.5) used to test BlueOffice as a WOPI client. Follows the host rules of the Microsoft WOPI
+/// documentation (read 2026-12-07, docs/wopi-bluedrive.md §5): 409 + <c>X-WOPI-Lock</c> on a lock mismatch (empty when
+/// unlocked), PutFile on an unlocked file only when it is empty, GetLock, UnlockAndRelock (<c>X-WOPI-OldLock</c>),
+/// 401 for an expired token and 404 for a user who lost access.
+/// </summary>
 public sealed class FakeWopiHost : IAsyncDisposable
 {
-    /// <summary>Access token accepted by the host.</summary>
+    /// <summary>Access token of the first user.</summary>
     public const string Token = "wopi-access-token";
+
+    /// <summary>Access token of a second user.</summary>
+    public const string TokenB = "wopi-access-token-b";
 
     private int _proofChecks;
     private int _proofFailures;
@@ -35,8 +48,24 @@ public sealed class FakeWopiHost : IAsyncDisposable
     /// <summary>Server.</summary>
     public TestServer Server { get; }
 
+    /// <summary>Users by access token.</summary>
+    public ConcurrentDictionary<string, WopiTokenUser> Tokens { get; } = new()
+    {
+        [Token] = new("wopi-user", "Phạm Minh"),
+        [TokenB] = new("wopi-user-b", "Lê Thu"),
+    };
+
+    /// <summary>Tokens the host treats as expired (401).</summary>
+    public ConcurrentDictionary<string, bool> Expired { get; } = new();
+
+    /// <summary>Tokens whose user lost access to every file (404).</summary>
+    public ConcurrentDictionary<string, bool> Revoked { get; } = new();
+
     /// <summary>Content by file id.</summary>
     public ConcurrentDictionary<string, byte[]> Files { get; } = new() { ["doc1"] = "wopi v1"u8.ToArray() };
+
+    /// <summary>File names (default <c>{id}.docx</c>).</summary>
+    public ConcurrentDictionary<string, string> Names { get; } = new();
 
     /// <summary>Version by file id.</summary>
     public ConcurrentDictionary<string, int> Versions { get; } = new() { ["doc1"] = 1 };
@@ -56,8 +85,11 @@ public sealed class FakeWopiHost : IAsyncDisposable
     /// <summary>CheckFileInfo sends <c>Version</c> as a JSON number (seen in some hosts).</summary>
     public bool NumericVersion { get; set; }
 
-    /// <summary>Overrides received ("LOCK", "PUT", …) with the X-WOPI-Lock value.</summary>
-    public ConcurrentQueue<(string Op, string? Lock)> Calls { get; } = new();
+    /// <summary>Overrides received ("LOCK", "PUT", …) with the X-WOPI-Lock value and the caller's token.</summary>
+    public ConcurrentQueue<(string Op, string? Lock, string Token)> Calls { get; } = new();
+
+    /// <summary><c>X-WOPI-Editors</c> of each successful PutFile.</summary>
+    public ConcurrentQueue<string> Editors { get; } = new();
 
     /// <summary>Starts the host.</summary>
     public static async Task<FakeWopiHost> StartAsync()
@@ -71,14 +103,33 @@ public sealed class FakeWopiHost : IAsyncDisposable
         return host;
     }
 
+    private string NameOf(string id) => Names.TryGetValue(id, out var n) ? n : id + ".docx";
+
+    private static string TokenOf(HttpRequest r) => r.Query["access_token"].ToString();
+
+    private IResult LockMismatch(HttpResponse res, string id)
+    {
+        // [MS-WOPI] Lock/Unlock/RefreshLock/PutFile: 409 always carries the current lock, "" when unlocked.
+        res.Headers["X-WOPI-Lock"] = Locks.TryGetValue(id, out var current) ? current : "";
+        res.Headers["X-WOPI-LockFailureReason"] = "Lock mismatch";
+        return Results.StatusCode(409);
+    }
+
     private void Map(WebApplication app)
     {
         app.Use(async (ctx, next) =>
         {
             // [MS-WOPI] §3.3.1: access_token query parameter.
-            if (ctx.Request.Query["access_token"] != Token)
+            var token = TokenOf(ctx.Request);
+            if (!Tokens.ContainsKey(token) || Expired.ContainsKey(token))
             {
                 ctx.Response.StatusCode = 401;
+                return;
+            }
+
+            if (Revoked.ContainsKey(token))
+            {
+                ctx.Response.StatusCode = 404;
                 return;
             }
 
@@ -88,7 +139,7 @@ public sealed class FakeWopiHost : IAsyncDisposable
                 Interlocked.Increment(ref _proofChecks);
                 var r = ctx.Request;
                 var url = $"{r.Scheme}://{r.Host}{r.PathBase}{r.Path}{r.QueryString}";
-                if (!proofs.IsValid(Token, url, r.Headers[WopiProof.ProofHeader], r.Headers[WopiProof.ProofOldHeader], r.Headers[WopiProof.TimeStampHeader], DateTimeOffset.UtcNow))
+                if (!proofs.IsValid(token, url, r.Headers[WopiProof.ProofHeader], r.Headers[WopiProof.ProofOldHeader], r.Headers[WopiProof.TimeStampHeader], DateTimeOffset.UtcNow))
                 {
                     Interlocked.Increment(ref _proofFailures);
                     ctx.Response.StatusCode = 500;
@@ -100,22 +151,30 @@ public sealed class FakeWopiHost : IAsyncDisposable
         });
 
         // CheckFileInfo §3.3.5.1.1
-        app.MapGet("/wopi/files/{id}", (string id) => Files.TryGetValue(id, out var c)
-            ? Results.Json(new
+        app.MapGet("/wopi/files/{id}", (string id, HttpRequest req) =>
+        {
+            if (!Files.TryGetValue(id, out var c))
             {
-                BaseFileName = id + ".docx",
+                return Results.NotFound();
+            }
+
+            var user = Tokens[TokenOf(req)];
+            return Results.Json(new
+            {
+                BaseFileName = NameOf(id),
                 OwnerId = "owner",
                 Size = c.Length,
                 Version = NumericVersion ? (object)Versions[id] : Versions[id].ToString(CultureInfo.InvariantCulture),
-                UserId = "wopi-user",
-                UserFriendlyName = "Phạm Minh",
-                UserCanWrite = true,
+                UserId = user.Id,
+                UserFriendlyName = user.Name,
+                UserCanWrite = user.CanWrite,
                 SupportsLocks = true,
+                SupportsGetLock = true,
                 SupportsUpdate = true,
                 SupportsRename = true,
                 UserCanRename = true,
-            })
-            : Results.NotFound());
+            });
+        });
 
         // GetFile §3.3.5.3.1
         app.MapGet("/wopi/files/{id}/contents", (string id, HttpResponse res) =>
@@ -128,35 +187,51 @@ public sealed class FakeWopiHost : IAsyncDisposable
         app.MapPost("/wopi/files/{id}/contents", async (string id, HttpRequest req, HttpResponse res) =>
         {
             var l = req.Headers["X-WOPI-Lock"].ToString();
-            Calls.Enqueue(("PUT", l));
-            if (Locks.TryGetValue(id, out var current) && current != l)
+            Calls.Enqueue(("PUT", l, TokenOf(req)));
+            if (Locks.TryGetValue(id, out var current) ? current != l : Files[id].Length > 0)
             {
-                res.Headers["X-WOPI-Lock"] = current;
-                return Results.StatusCode(409);
+                // Locked by another lock, or unlocked with content: only an empty file may be written unlocked.
+                return LockMismatch(res, id);
             }
 
             using var ms = new MemoryStream();
             await req.Body.CopyToAsync(ms);
             Files[id] = ms.ToArray();
+            Editors.Enqueue(req.Headers["X-WOPI-Editors"].ToString());
             var v = Versions.AddOrUpdate(id, 1, (_, x) => x + 1);
             res.Headers["X-WOPI-ItemVersion"] = v.ToString(CultureInfo.InvariantCulture);
             return Results.Ok();
         });
 
-        // Lock / Unlock / RefreshLock / PutRelativeFile / RenameFile (X-WOPI-Override)
+        // Lock / GetLock / Unlock / RefreshLock / UnlockAndRelock / PutRelativeFile / RenameFile (X-WOPI-Override)
         app.MapPost("/wopi/files/{id}", async (string id, HttpRequest req, HttpResponse res) =>
         {
             var op = req.Headers["X-WOPI-Override"].ToString();
             var l = req.Headers["X-WOPI-Lock"].ToString();
-            Calls.Enqueue((op, l));
+            var oldLock = req.Headers["X-WOPI-OldLock"].ToString();
+            Calls.Enqueue((op == "LOCK" && oldLock.Length > 0 ? "UNLOCK_AND_RELOCK" : op, l, TokenOf(req)));
             var held = Locks.TryGetValue(id, out var current);
             switch (op)
             {
-                case "LOCK" or "REFRESH_LOCK" or "UNLOCK" when held && current != l:
-                    res.Headers["X-WOPI-Lock"] = current;
-                    return Results.StatusCode(409);
-                case "LOCK" or "REFRESH_LOCK":
+                case "GET_LOCK":
+                    res.Headers["X-WOPI-Lock"] = held ? current : "";
+                    return Results.Ok();
+                case "LOCK" when oldLock.Length > 0:
+                    if (!held || current != oldLock)
+                    {
+                        return LockMismatch(res, id);
+                    }
+
                     Locks[id] = l;
+                    return Results.Ok();
+                case "LOCK" when held && current != l:
+                    return LockMismatch(res, id);
+                case "LOCK":
+                    Locks[id] = l;
+                    return Results.Ok();
+                case "REFRESH_LOCK" or "UNLOCK" when !held || current != l:
+                    return LockMismatch(res, id);
+                case "REFRESH_LOCK":
                     return Results.Ok();
                 case "UNLOCK":
                     Locks.TryRemove(id, out _);
@@ -188,13 +263,15 @@ public sealed class FakeWopiHost : IAsyncDisposable
 
 public sealed class WopiTests : IAsyncLifetime
 {
+    private const string HostOrigin = "https://wopi.example";
+
     private FakeWopiHost _wopi = null!;
     private TestApp _app = null!;
 
     public async Task InitializeAsync()
     {
         _wopi = await FakeWopiHost.StartAsync();
-        _app = new TestApp(wopi: _wopi.Server);
+        _app = new TestApp(wopi: _wopi.Server, settings: new() { ["Hosts:1:AllowedOrigins:0"] = HostOrigin });
 
         // Like a real WOPI host: trust the proof keys published in the BlueOffice discovery.
         var discovery = System.Xml.Linq.XDocument.Parse(await _app.CreateClient().GetStringAsync(new Uri("/hosting/discovery", UriKind.Relative)));
@@ -207,14 +284,49 @@ public sealed class WopiTests : IAsyncLifetime
         await _wopi.DisposeAsync();
     }
 
-    private async Task<JsonElement> OpenAsync()
+    private static Uri EditUri(string action, string file) =>
+        new($"/edit?action={action}&WOPISrc=" + Uri.EscapeDataString($"http://wopi/wopi/files/{file}"), UriKind.Relative);
+
+    private static FormUrlEncodedContent Form(string token, long? ttl = null)
     {
-        // WOPI hosts POST the access token as a form field to the action URL ([MS-WOPI] §3.1.5.1.1.2).
-        using var form = new FormUrlEncodedContent([new("access_token", FakeWopiHost.Token)]);
-        var res = await _app.CreateClient().PostAsync(new Uri("/edit?WOPISrc=" + Uri.EscapeDataString("http://wopi/wopi/files/doc1"), UriKind.Relative), form);
+        // WOPI hosts POST access_token (+ access_token_ttl) as form fields to the action URL (Microsoft "host page").
+        var fields = new List<KeyValuePair<string, string>> { new("access_token", token) };
+        if (ttl is { } t)
+        {
+            fields.Add(new("access_token_ttl", t.ToString(CultureInfo.InvariantCulture)));
+        }
+
+        return new FormUrlEncodedContent(fields);
+    }
+
+    private Task<JsonElement> OpenAsync(string token = FakeWopiHost.Token, string action = "edit", string file = "doc1", long? ttl = null) =>
+        OpenAsync(_app, token, action, file, ttl);
+
+    private static async Task<JsonElement> OpenAsync(TestApp app, string token, string action = "edit", string file = "doc1", long? ttl = null)
+    {
+        using var form = Form(token, ttl);
+        var res = await app.CreateClient().PostAsync(EditUri(action, file), form);
         Assert.Equal(HttpStatusCode.OK, res.StatusCode);
         return await res.Content.ReadFromJsonAsync<JsonElement>();
     }
+
+    private HttpClient SessionClient(JsonElement s)
+    {
+        var c = _app.CreateClient();
+        c.DefaultRequestHeaders.Add(SessionEndpoints.TokenHeader, s.GetProperty("sessionToken").GetString());
+        return c;
+    }
+
+    private static string Sid(JsonElement s) => s.GetProperty("sessionId").GetString()!;
+
+    private Task<WsClient> JoinAsync(JsonElement s) =>
+        _app.ConnectAsync($"{s.GetProperty("collab").GetProperty("url").GetString()}&token={s.GetProperty("sessionToken").GetString()}");
+
+    private static Task<HttpResponseMessage> SaveAsync(HttpClient c, JsonElement s, string content, bool overwrite = false) =>
+        c.PostAsync(new Uri($"/api/sessions/{Sid(s)}/checkpoint?save=true{(overwrite ? "&overwrite=true" : "")}", UriKind.Relative), new ByteArrayContent(Encoding.UTF8.GetBytes(content)));
+
+    private static async Task<string?> ModeAsync(HttpClient c, JsonElement s) =>
+        (await c.GetFromJsonAsync<JsonElement>(new Uri($"/api/sessions/{Sid(s)}", UriKind.Relative))).GetProperty("mode").GetString();
 
     [Fact]
     public async Task OpensEditsSavesUnderLockAndUnlocks()
@@ -225,17 +337,16 @@ public sealed class WopiTests : IAsyncLifetime
         Assert.Equal("doc1.docx", s.GetProperty("file").GetProperty("name").GetString());
         Assert.Equal("Phạm Minh", s.GetProperty("user").GetProperty("name").GetString());
 
-        var sid = s.GetProperty("sessionId").GetString();
-        var c = _app.CreateClient();
-        c.DefaultRequestHeaders.Add(SessionEndpoints.TokenHeader, s.GetProperty("sessionToken").GetString());
+        var sid = Sid(s);
+        var c = SessionClient(s);
         Assert.Equal("wopi v1", Encoding.UTF8.GetString(await c.GetByteArrayAsync(new Uri($"/api/sessions/{sid}/contents", UriKind.Relative))));
 
-        await using (var ws = await _app.ConnectAsync($"{s.GetProperty("collab").GetProperty("url").GetString()}&token={s.GetProperty("sessionToken").GetString()}"))
+        await using (var ws = await JoinAsync(s))
         {
             await ws.WaitEventAsync("welcome");
             await CollabTests.Eventually(() => _wopi.Locks.ContainsKey("doc1"));
             await ws.SendAsync([0, 2, 1, 4]);
-            var r = await c.PostAsync(new Uri($"/api/sessions/{sid}/checkpoint?save=true", UriKind.Relative), new ByteArrayContent("wopi v2"u8.ToArray()));
+            var r = await SaveAsync(c, s, "wopi v2");
             var body = await r.Content.ReadFromJsonAsync<JsonElement>();
             Assert.Equal("saved", body.GetProperty("outcome").GetString());
             Assert.Equal("2", body.GetProperty("version").GetString());
@@ -261,19 +372,16 @@ public sealed class WopiTests : IAsyncLifetime
         _wopi.Versions["doc1"] = 41;
         var s = await OpenAsync();
         Assert.Equal("41", s.GetProperty("file").GetProperty("version").GetString());
-        var sid = s.GetProperty("sessionId").GetString();
-        var c = _app.CreateClient();
-        c.DefaultRequestHeaders.Add(SessionEndpoints.TokenHeader, s.GetProperty("sessionToken").GetString());
+        var c = SessionClient(s);
 
         // No collaboration room: the checkpoint is written with PutFile and returns X-WOPI-ItemVersion.
-        var r = await (await c.PostAsync(new Uri($"/api/sessions/{sid}/checkpoint?save=true", UriKind.Relative), new ByteArrayContent("wopi v42"u8.ToArray())))
-            .Content.ReadFromJsonAsync<JsonElement>();
+        var r = await (await SaveAsync(c, s, "wopi v42")).Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("42", r.GetProperty("version").GetString());
-        var info = await c.GetFromJsonAsync<JsonElement>(new Uri($"/api/sessions/{sid}", UriKind.Relative));
+        var info = await c.GetFromJsonAsync<JsonElement>(new Uri($"/api/sessions/{Sid(s)}", UriKind.Relative));
         Assert.Equal("42", info.GetProperty("file").GetProperty("version").GetString());
 
         // Offline sync against the current version is a plain save (no conflict copy).
-        var sync = await (await c.PostAsync(new Uri($"/api/sessions/{sid}/sync?baseVersion=42", UriKind.Relative), new ByteArrayContent("offline"u8.ToArray())))
+        var sync = await (await c.PostAsync(new Uri($"/api/sessions/{Sid(s)}/sync?baseVersion=42", UriKind.Relative), new ByteArrayContent("offline"u8.ToArray())))
             .Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("saved", sync.GetProperty("outcome").GetString());
 
@@ -282,13 +390,275 @@ public sealed class WopiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ASaveOutsideARoomTakesAShortLock()
+    {
+        // A WOPI host refuses PutFile on an unlocked file that has content (409): BlueOffice locks, writes, unlocks.
+        var s = await OpenAsync();
+        var r = await (await SaveAsync(SessionClient(s), s, "wopi v2")).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("saved", r.GetProperty("outcome").GetString());
+        Assert.Equal("wopi v2", Encoding.UTF8.GetString(_wopi.Files["doc1"]));
+        var ops = _wopi.Calls.Where(x => x.Op is "LOCK" or "PUT" or "UNLOCK").ToList();
+        Assert.Equal(["LOCK", "PUT", "UNLOCK"], ops.Select(x => x.Op));
+        Assert.Single(ops.Select(x => x.Lock).Distinct());
+        Assert.Empty(_wopi.Locks);
+    }
+
+    [Fact]
+    public async Task ASaveOutsideARoomNeverOverwritesAFileLockedElsewhere()
+    {
+        var s = await OpenAsync();
+        _wopi.Locks["doc1"] = "another-editor";
+        var res = await SaveAsync(SessionClient(s), s, "mine");
+        Assert.Equal(HttpStatusCode.Conflict, res.StatusCode);
+        Assert.Equal("wopi v1", Encoding.UTF8.GetString(_wopi.Files["doc1"]));
+        Assert.Equal("another-editor", _wopi.Locks["doc1"]);
+    }
+
+    [Fact]
+    public async Task TwoPeopleEditTogetherUnderOneLock()
+    {
+        var a = await OpenAsync();
+        var b = await OpenAsync(FakeWopiHost.TokenB);
+        Assert.Equal("Lê Thu", b.GetProperty("user").GetProperty("name").GetString());
+        await using var wa = await JoinAsync(a);
+        await wa.WaitEventAsync("welcome");
+        await using var wb = await JoinAsync(b);
+        await wb.WaitEventAsync("welcome");
+        await CollabTests.Eventually(() => _wopi.Locks.ContainsKey("doc1"));
+        await wa.SendAsync([0, 2, 1, 4]);
+        await wb.SendAsync([0, 2, 1, 5]);
+
+        var r = await (await SaveAsync(SessionClient(a), a, "together")).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("saved", r.GetProperty("outcome").GetString());
+        Assert.Equal("together", Encoding.UTF8.GetString(_wopi.Files["doc1"]));
+
+        // One room, one lock for both; X-WOPI-Editors names everyone who edited since the last save.
+        Assert.Single(_wopi.Calls, x => x.Op == "LOCK");
+        var editors = _wopi.Editors.Last().Split(',');
+        Assert.Contains("wopi-user", editors);
+        Assert.Contains("wopi-user-b", editors);
+    }
+
+    [Fact]
+    public async Task LosingTheLockStopsSavingAndTurnsTheRoomReadOnly()
+    {
+        var s = await OpenAsync();
+        var c = SessionClient(s);
+        await using var ws = await JoinAsync(s);
+        await ws.WaitEventAsync("welcome");
+        await CollabTests.Eventually(() => _wopi.Locks.ContainsKey("doc1"));
+
+        // Someone else took the file (lock expired and was taken elsewhere): the host answers 409.
+        _wopi.Locks["doc1"] = "stolen";
+        await ws.SendAsync([0, 2, 1, 4]);
+        var res = await SaveAsync(c, s, "mine");
+        Assert.Equal(HttpStatusCode.Conflict, res.StatusCode);
+        Assert.Equal("wopi v1", Encoding.UTF8.GetString(_wopi.Files["doc1"]));
+        Assert.Equal("stolen", _wopi.Locks["doc1"]);
+        await CollabTests.Eventually(() => ModeAsync(c, s).GetAwaiter().GetResult() == "view");
+    }
+
+    [Fact]
+    public async Task AVersionChangedElsewhereIsAConflictUntilTheUserOverwrites()
+    {
+        var s = await OpenAsync();
+        var c = SessionClient(s);
+        await using var ws = await JoinAsync(s);
+        await ws.WaitEventAsync("welcome");
+        await CollabTests.Eventually(() => _wopi.Locks.ContainsKey("doc1"));
+
+        // The host changed the file itself (e.g. an upload in its UI): the version no longer matches the room's.
+        _wopi.Files["doc1"] = "uploaded"u8.ToArray();
+        _wopi.Versions["doc1"] = 7;
+        await ws.SendAsync([0, 2, 1, 4]);
+        var conflict = await SaveAsync(c, s, "mine");
+        Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
+        Assert.Equal("7", (await conflict.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("currentVersion").GetString());
+        Assert.Equal("uploaded", Encoding.UTF8.GetString(_wopi.Files["doc1"]));
+
+        var r = await (await SaveAsync(c, s, "mine", overwrite: true)).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("saved", r.GetProperty("outcome").GetString());
+        Assert.Equal("8", r.GetProperty("version").GetString());
+        Assert.Equal("mine", Encoding.UTF8.GetString(_wopi.Files["doc1"]));
+    }
+
+    [Fact]
+    public async Task AnExpiredTokenIsReportedAndARefreshedTokenSaves()
+    {
+        // access_token_ttl: milliseconds since 1970-01-01 UTC (absolute).
+        var ttl = DateTimeOffset.UtcNow.AddHours(10).ToUnixTimeMilliseconds();
+        var s = await OpenAsync(ttl: ttl);
+        Assert.Equal(ttl, s.GetProperty("accessTokenExpiresAt").GetDateTimeOffset().ToUnixTimeMilliseconds());
+        var c = SessionClient(s);
+
+        _wopi.Expired[FakeWopiHost.Token] = true;
+        var res = await SaveAsync(c, s, "late");
+        Assert.Equal(HttpStatusCode.Unauthorized, res.StatusCode);
+        Assert.Equal("token-expired", (await res.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("outcome").GetString());
+        Assert.Equal("wopi v1", Encoding.UTF8.GetString(_wopi.Files["doc1"]));
+
+        // The host hands a new token for the same user (POST /refresh).
+        _wopi.Tokens["wopi-new-token"] = _wopi.Tokens[FakeWopiHost.Token];
+        var refreshed = await c.PostAsJsonAsync(new Uri($"/api/sessions/{Sid(s)}/refresh", UriKind.Relative), new { token = "wopi-new-token" });
+        Assert.Equal(HttpStatusCode.OK, refreshed.StatusCode);
+        var r = await (await SaveAsync(c, s, "late")).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("saved", r.GetProperty("outcome").GetString());
+
+        // A token of another user cannot continue the session.
+        var other = await c.PostAsJsonAsync(new Uri($"/api/sessions/{Sid(s)}/refresh", UriKind.Relative), new { token = FakeWopiHost.TokenB });
+        Assert.Equal(HttpStatusCode.Forbidden, other.StatusCode);
+    }
+
+    [Fact]
+    public async Task InARoomAnExpiredTokenSavesWithAnotherEditorsToken()
+    {
+        var a = await OpenAsync();
+        var b = await OpenAsync(FakeWopiHost.TokenB);
+        await using var wa = await JoinAsync(a);
+        await wa.WaitEventAsync("welcome");
+        await using var wb = await JoinAsync(b);
+        await wb.WaitEventAsync("welcome");
+        await CollabTests.Eventually(() => _wopi.Locks.ContainsKey("doc1"));
+
+        _wopi.Expired[FakeWopiHost.Token] = true;
+        await wa.SendAsync([0, 2, 1, 4]);
+        var r = await (await SaveAsync(SessionClient(a), a, "saved by b")).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("saved", r.GetProperty("outcome").GetString());
+        Assert.Equal("saved by b", Encoding.UTF8.GetString(_wopi.Files["doc1"]));
+        Assert.Equal(FakeWopiHost.TokenB, _wopi.Calls.Last(x => x.Op == "PUT").Token);
+    }
+
+    [Fact]
+    public async Task AnExpiredTokenKeepsAViewSessionButLostAccessClosesIt()
+    {
+        var s = await OpenAsync(action: "view");
+        var c = SessionClient(s);
+        _wopi.Expired[FakeWopiHost.Token] = true;
+        var r = await c.PostAsync(new Uri($"/api/sessions/{Sid(s)}/refresh", UriKind.Relative), null);
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        Assert.Equal("view", await ModeAsync(c, s));
+
+        // 404 (or 403) is a lost permission: the session ends (docs/wopi-bluedrive.md §5).
+        _wopi.Expired.Clear();
+        _wopi.Revoked[FakeWopiHost.Token] = true;
+        r = await c.PostAsync(new Uri($"/api/sessions/{Sid(s)}/refresh", UriKind.Relative), null);
+        Assert.Equal("none", (await r.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("mode").GetString());
+        Assert.NotEqual(HttpStatusCode.OK, (await c.GetAsync(new Uri($"/api/sessions/{Sid(s)}", UriKind.Relative))).StatusCode);
+    }
+
+    [Fact]
+    public async Task TheViewActionAndOdfFilesOpenReadOnly()
+    {
+        Assert.Equal("view", (await OpenAsync(action: "view")).GetProperty("mode").GetString());
+
+        // PutFile cannot change the type of a file and the editors save OOXML: an .odt is never written back.
+        _wopi.Files["notes"] = "odt"u8.ToArray();
+        _wopi.Versions["notes"] = 1;
+        _wopi.Names["notes"] = "notes.odt";
+        Assert.Equal("view", (await OpenAsync(file: "notes")).GetProperty("mode").GetString());
+    }
+
+    [Fact]
+    public async Task EditNewOpensAnEmptyFileAndTheFirstSaveFillsIt()
+    {
+        _wopi.Files["new1"] = [];
+        _wopi.Versions["new1"] = 1;
+        _wopi.Names["new1"] = "Bảng tính.xlsx";
+        var s = await OpenAsync(action: "editnew", file: "new1");
+        Assert.Equal("edit", s.GetProperty("mode").GetString());
+        Assert.Equal(0, s.GetProperty("file").GetProperty("size").GetInt64());
+        var r = await (await SaveAsync(SessionClient(s), s, "first content")).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("saved", r.GetProperty("outcome").GetString());
+        Assert.Equal("first content", Encoding.UTF8.GetString(_wopi.Files["new1"]));
+    }
+
+    [Fact]
+    public async Task ABrowserFormPostGetsTheEditorPage()
+    {
+        // The host page POSTs the form into an iframe: the answer is a page, not JSON.
+        using var form = Form(FakeWopiHost.Token);
+        using var req = new HttpRequestMessage(HttpMethod.Post, EditUri("edit", "doc1")) { Content = form };
+        req.Headers.Accept.ParseAdd("text/html,application/xhtml+xml,*/*;q=0.8");
+        var res = await _app.CreateClient().SendAsync(req);
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        Assert.Equal("text/html", res.Content.Headers.ContentType?.MediaType);
+        var csp = string.Join(';', res.Headers.GetValues("Content-Security-Policy"));
+        Assert.Contains("frame-ancestors " + HostOrigin, csp, StringComparison.Ordinal);
+        var html = await res.Content.ReadAsStringAsync();
+        Assert.Contains("sessionStorage", html, StringComparison.Ordinal);
+        Assert.Contains("/edit?wopi=1", html, StringComparison.Ordinal);
+
+        // The host token never reaches the page; only the BlueOffice session does.
+        Assert.DoesNotContain(FakeWopiHost.Token, html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task TheClientSpeaksGetLockAndUnlockAndRelock()
+    {
+        var client = _app.Services.GetRequiredService<IWopiClient>();
+        var host = _app.Services.GetRequiredService<HostRegistry>().Find("wopihost")!;
+        var ctx = new BlueOffice.Domain.HostCallContext(host, FakeWopiHost.Token);
+
+        Assert.Equal("", await client.GetLockAsync(ctx, "doc1", default));
+        await client.LockAsync(ctx, "doc1", "lock-a", TimeSpan.FromMinutes(30), default);
+        Assert.Equal("lock-a", await client.GetLockAsync(ctx, "doc1", default));
+
+        await client.UnlockAndRelockAsync(ctx, "doc1", "lock-a", "lock-b", default);
+        Assert.Equal("lock-b", await client.GetLockAsync(ctx, "doc1", default));
+        var e = await Assert.ThrowsAsync<BlueOffice.Domain.HostConflictException>(() => client.UnlockAndRelockAsync(ctx, "doc1", "lock-a", "lock-c", default));
+        Assert.Equal("lock-b", e.CurrentLockId);
+
+        await client.UnlockAsync(ctx, "doc1", "lock-b", default);
+        Assert.Equal("", await client.GetLockAsync(ctx, "doc1", default));
+        var unlocked = await Assert.ThrowsAsync<BlueOffice.Domain.HostConflictException>(() => client.UnlockAsync(ctx, "doc1", "lock-b", default));
+        Assert.Equal("", unlocked.CurrentLockId);
+    }
+
+    [Fact]
+    public async Task AMultiTenantWopiHostNamesTheTenantInItsToken()
+    {
+        // BlueDrive and BlueMail: the WOPI access token is the agreed JWT (JWKS, aud=blueoffice, tid, fid).
+        await using var drive = await MockDrive.StartAsync();
+        using var app = new TestApp(drive, _wopi.Server, new()
+        {
+            ["Hosts:1:TenantFromToken"] = "true",
+            ["Hosts:1:JwksUrl"] = "http://mock/.well-known/jwks.json",
+            ["Hosts:1:Issuer"] = "http://mock-bluedrive",
+            ["Hosts:1:Audience"] = "blueoffice",
+        });
+        var proofs = System.Xml.Linq.XDocument.Parse(await app.CreateClient().GetStringAsync(new Uri("/hosting/discovery", UriKind.Relative)));
+        _wopi.Proofs = WopiProofValidator.FromDiscovery(proofs);
+
+        var good = await drive.TokenAsync("wopi-user", "doc1", tenantId: "tenant-a");
+        var noTenant = await drive.TokenAsync("wopi-user", "doc1");
+        var otherFile = await drive.TokenAsync("wopi-user", "doc2", tenantId: "tenant-a");
+        foreach (var t in new[] { good, noTenant, otherFile })
+        {
+            _wopi.Tokens[t] = new WopiTokenUser("wopi-user", "Phạm Minh");
+        }
+
+        var s = await OpenAsync(app, good);
+        Assert.Equal("edit", s.GetProperty("mode").GetString());
+        foreach (var bad in new[] { noTenant, otherFile, "not-a-jwt" })
+        {
+            _wopi.Tokens.TryAdd(bad, new WopiTokenUser("wopi-user", "Phạm Minh"));
+            using var form = Form(bad);
+            Assert.Equal(HttpStatusCode.Forbidden, (await app.CreateClient().PostAsync(EditUri("edit", "doc1"), form)).StatusCode);
+        }
+
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<BlueOffice.Infrastructure.Data.BlueOfficeDbContext>();
+        Assert.All(await db.AuditEntries.ToListAsync(), e => Assert.Equal("tenant-a", e.TenantId));
+    }
+
+    [Fact]
     public async Task HostRejectsRequestsWithoutAValidProof()
     {
         // A host that trusts another client's keys refuses BlueOffice (the session cannot open).
         using var other = System.Security.Cryptography.RSA.Create(2048);
         _wopi.Proofs = new WopiProofValidator(other, null);
-        using var form = new FormUrlEncodedContent([new("access_token", FakeWopiHost.Token)]);
-        var res = await _app.CreateClient().PostAsync(new Uri("/edit?WOPISrc=" + Uri.EscapeDataString("http://wopi/wopi/files/doc1"), UriKind.Relative), form);
+        using var form = Form(FakeWopiHost.Token);
+        var res = await _app.CreateClient().PostAsync(EditUri("edit", "doc1"), form);
         Assert.False(res.IsSuccessStatusCode);
         Assert.True(_wopi.ProofFailures > 0);
     }
@@ -299,9 +669,8 @@ public sealed class WopiTests : IAsyncLifetime
         var s = await OpenAsync();
         _wopi.Files["doc1"] = "changed elsewhere"u8.ToArray();
         _wopi.Versions["doc1"] = 5;
-        var c = _app.CreateClient();
-        c.DefaultRequestHeaders.Add(SessionEndpoints.TokenHeader, s.GetProperty("sessionToken").GetString());
-        var r = await (await c.PostAsync(new Uri($"/api/sessions/{s.GetProperty("sessionId").GetString()}/sync?baseVersion=1", UriKind.Relative), new ByteArrayContent("offline"u8.ToArray())))
+        var c = SessionClient(s);
+        var r = await (await c.PostAsync(new Uri($"/api/sessions/{Sid(s)}/sync?baseVersion=1", UriKind.Relative), new ByteArrayContent("offline"u8.ToArray())))
             .Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("conflict-copy", r.GetProperty("outcome").GetString());
         var id = r.GetProperty("conflictCopy").GetProperty("id").GetString()!;
@@ -321,14 +690,31 @@ public sealed class WopiTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task DiscoveryListsTheThreeApps()
+    public async Task DiscoveryListsViewEditAndEditNew()
     {
         var xml = await _app.CreateClient().GetStringAsync(new Uri("/hosting/discovery", UriKind.Relative));
         var doc = System.Xml.Linq.XDocument.Parse(xml);
         var apps = doc.Descendants("app").Select(a => (string?)a.Attribute("name")).ToList();
         Assert.Equal<string?>(["BlueDoc", "BlueSheet", "BlueSlide"], apps);
-        Assert.Contains(doc.Descendants("action"), a => (string?)a.Attribute("ext") == "xlsx" && (string?)a.Attribute("name") == "edit");
-        Assert.All(doc.Descendants("action"), a => Assert.StartsWith("http://localhost/edit?", (string?)a.Attribute("urlsrc"), StringComparison.Ordinal));
+        string[] Actions(string ext) => doc.Descendants("action").Where(a => (string?)a.Attribute("ext") == ext).Select(a => (string)a.Attribute("name")!).ToArray();
+        foreach (var ext in new[] { "docx", "xlsx", "pptx" })
+        {
+            Assert.Equal(["view", "edit", "editnew"], Actions(ext));
+        }
+
+        // PutFile cannot change a file's type and the editors save OOXML: ODF and legacy binaries are view only.
+        foreach (var ext in new[] { "odt", "ods", "odp", "doc", "xls", "ppt" })
+        {
+            Assert.Equal(["view"], Actions(ext));
+        }
+
+        Assert.All(doc.Descendants("action"), a =>
+        {
+            var url = (string?)a.Attribute("urlsrc");
+            Assert.StartsWith($"http://localhost/edit?action={(string?)a.Attribute("name")}&", url, StringComparison.Ordinal);
+            Assert.Contains("<ui=UI_LLCC&>", url, StringComparison.Ordinal);
+        });
+        Assert.All(doc.Descendants("action").Where(a => (string?)a.Attribute("name") != "view"), a => Assert.Equal("locks,update", (string?)a.Attribute("requires")));
 
         // proof-key: CSP PUBLICKEYBLOB (value) + modulus/exponent; no rotation configured, so old = current.
         var key = Assert.Single(doc.Descendants("proof-key"));

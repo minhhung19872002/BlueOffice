@@ -96,6 +96,12 @@ public interface IWopiClient : IHostStorage
 {
     /// <summary>Raw CheckFileInfo.</summary>
     Task<WopiFileInfo> CheckFileInfoAsync(HostCallContext ctx, string fileId, CancellationToken ct);
+
+    /// <summary>GetLock: the current lock, <c>""</c> when the file is not locked.</summary>
+    Task<string> GetLockAsync(HostCallContext ctx, string fileId, CancellationToken ct);
+
+    /// <summary>UnlockAndRelock: replaces <paramref name="oldLockId"/> by <paramref name="lockId"/> atomically.</summary>
+    Task UnlockAndRelockAsync(HostCallContext ctx, string fileId, string oldLockId, string lockId, CancellationToken ct);
 }
 
 /// <summary>
@@ -120,6 +126,25 @@ public sealed class WopiClient(IHttpClientFactory httpFactory, WopiProofKeys pro
         // [MS-WOPI] §3.3.5.1.1 CheckFileInfo: GET /wopi/files/(file_id)
         using var res = await SendAsync(ctx, HttpMethod.Get, fileId, "", null, null, ct);
         return await res.Content.ReadFromJsonAsync<WopiFileInfo>(Json, ct) ?? throw new HostException(502, "Empty CheckFileInfo.");
+    }
+
+    /// <inheritdoc />
+    public async Task<string> GetLockAsync(HostCallContext ctx, string fileId, CancellationToken ct)
+    {
+        // GetLock: X-WOPI-Override: GET_LOCK; 200 with X-WOPI-Lock = current lock, "" when unlocked (Microsoft, read 2026-12-07).
+        using var res = await OverrideAsync(ctx, fileId, "GET_LOCK", _ => { }, ct);
+        return Header(res, "X-WOPI-Lock") ?? "";
+    }
+
+    /// <inheritdoc />
+    public async Task UnlockAndRelockAsync(HostCallContext ctx, string fileId, string oldLockId, string lockId, CancellationToken ct)
+    {
+        // UnlockAndRelock: X-WOPI-Override: LOCK with X-WOPI-OldLock (old) and X-WOPI-Lock (new); 409 + X-WOPI-Lock on mismatch.
+        using var res = await OverrideAsync(ctx, fileId, "LOCK", r =>
+        {
+            r.Headers.Add("X-WOPI-Lock", lockId);
+            r.Headers.Add("X-WOPI-OldLock", oldLockId);
+        }, ct);
     }
 
     /// <inheritdoc />
@@ -154,6 +179,43 @@ public sealed class WopiClient(IHttpClientFactory httpFactory, WopiProofKeys pro
 
     /// <inheritdoc />
     public async Task<HostPutResult> PutContentsAsync(HostCallContext ctx, string fileId, byte[] content, HostPutOptions options, CancellationToken ct)
+    {
+        if (options.LockId is not null)
+        {
+            return await PutLockedAsync(ctx, fileId, content, options, ct);
+        }
+
+        // A WOPI host refuses PutFile on an unlocked file that has content (409): take a short lock of our own around the
+        // write. A file locked by someone else stays untouched (the Lock answers 409 → conflict). Hosts without locks
+        // (Lock → 501) are written unlocked.
+        var lockId = Guid.NewGuid().ToString("N");
+        try
+        {
+            await LockAsync(ctx, fileId, lockId, TimeSpan.FromMinutes(30), ct);
+        }
+        catch (HostNotSupportedException)
+        {
+            return await PutLockedAsync(ctx, fileId, content, options, ct);
+        }
+
+        try
+        {
+            return await PutLockedAsync(ctx, fileId, content, options with { LockId = lockId }, ct);
+        }
+        finally
+        {
+            try
+            {
+                await UnlockAsync(ctx, fileId, lockId, CancellationToken.None);
+            }
+            catch (HostException)
+            {
+                // The lock expires by itself (30 min).
+            }
+        }
+    }
+
+    private async Task<HostPutResult> PutLockedAsync(HostCallContext ctx, string fileId, byte[] content, HostPutOptions options, CancellationToken ct)
     {
         if (options.IfMatchVersion is { } expected)
         {
@@ -306,6 +368,12 @@ public sealed class WopiClient(IHttpClientFactory httpFactory, WopiProofKeys pro
             {
                 // 409: lock mismatch; X-WOPI-Lock carries the current lock ([MS-WOPI] §3.3.5.1.3).
                 throw new HostConflictException("lock", null, Header(res, "X-WOPI-Lock"));
+            }
+
+            if (res.StatusCode == HttpStatusCode.PreconditionFailed)
+            {
+                // 412: a host checking a version precondition of its own (docs/wopi-bluedrive.md §5).
+                throw new HostConflictException("version", null, null);
             }
 
             if (res.StatusCode == HttpStatusCode.NotImplemented)

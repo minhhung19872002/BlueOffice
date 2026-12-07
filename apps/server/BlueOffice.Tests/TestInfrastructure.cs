@@ -128,9 +128,9 @@ public sealed class MockDrive : IAsyncDisposable
     }
 
     /// <summary>Issues a BlueDrive token.</summary>
-    public async Task<string> TokenAsync(string userId, string? fileId = null, int ttl = 600)
+    public async Task<string> TokenAsync(string userId, string? fileId = null, int ttl = 600, string? tenantId = null)
     {
-        var r = await Client.PostAsJsonAsync("/_admin/token", new TokenRequest(userId, fileId, ttl));
+        var r = await Client.PostAsJsonAsync("/_admin/token", new TokenRequest(userId, fileId, ttl, tenantId));
         r.EnsureSuccessStatusCode();
         return (await r.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("accessToken").GetString()!;
     }

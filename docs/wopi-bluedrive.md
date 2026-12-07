@@ -173,6 +173,16 @@ Quy tắc khoá và ghi (Microsoft):
   - **500**: proof key sai (theo Microsoft).
   - **501**: lệnh không hỗ trợ.
 
+**Gỡ quyền giữa chừng.** Host kiểm lại quyền ở **mỗi** lời gọi, dù token còn hạn. BlueOffice phân biệt các mã như sau:
+
+| Host trả | BlueOffice hiểu là | Hệ quả |
+|---|---|---|
+| **404** (hoặc 403) | Người dùng hết quyền thấy tệp | Đóng phiên của người đó. Phiên kiểm lại quyền theo nhịp (`Collab:PermissionRecheckInterval`), và ngay khi một lời gọi nhận mã này. |
+| CheckFileInfo `UserCanWrite=false` | Chỉ còn quyền xem | Chuyển người đó sang chế độ xem. |
+| **401** | Token hết hạn hoặc không hợp lệ, **không phải** bị gỡ quyền | Giữ phiên ở chế độ hiện tại, chờ token mới (§4). |
+
+Vì vậy BlueDrive **không** nên trả 401 để báo bị gỡ quyền: phiên sẽ không đóng.
+
 CheckFileInfo: BlueOffice đọc các trường sau.
 - **Bắt buộc:** `BaseFileName`, `OwnerId`, `Size`, `UserId`, `Version` (chuỗi).
 - **Quyền và khả năng:** `UserFriendlyName`, `UserCanWrite`, `ReadOnly`, `SupportsLocks`, `SupportsGetLock`,

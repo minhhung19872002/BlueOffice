@@ -34,7 +34,8 @@ public sealed record SessionInfo(
     SessionCollab Collab,
     SessionEndpointsDto Endpoints,
     IReadOnlyList<string> AllowedOrigins,
-    int AutosaveSeconds);
+    int AutosaveSeconds,
+    DateTime? AccessTokenExpiresAt = null);
 
 /// <summary>Outcome of <see cref="SessionService.SyncOfflineAsync"/>: "saved" or "conflict-copy" (then <see cref="ConflictCopy"/> is set).</summary>
 public sealed record SyncResult(string Outcome, string? Version, HostCreatedFile? ConflictCopy);
@@ -62,7 +63,14 @@ public sealed class SessionService(
     private DateTime Now => time.GetUtcNow().UtcDateTime;
 
     /// <summary>Session for a file of a configured host (BOHP token validated with the host JWKS; WOPI token checked by CheckFileInfo).</summary>
-    public async Task<SessionInfo> CreateHostSessionAsync(string hostName, string fileId, string? token, CancellationToken ct)
+    public Task<SessionInfo> CreateHostSessionAsync(string hostName, string fileId, string? token, CancellationToken ct) =>
+        CreateHostSessionAsync(hostName, fileId, token, null, null, ct);
+
+    /// <summary>
+    /// Session for a file of a configured host. <paramref name="action"/>: WOPI action (<c>view</c> forces read-only);
+    /// <paramref name="tokenExpiresAt"/>: expiry of the host token (WOPI <c>access_token_ttl</c>).
+    /// </summary>
+    public async Task<SessionInfo> CreateHostSessionAsync(string hostName, string fileId, string? token, string? action, DateTime? tokenExpiresAt, CancellationToken ct)
     {
         var host = hosts.Find(hostName) ?? throw ApiException.NotFound("Host");
         if (string.IsNullOrEmpty(token))
@@ -75,7 +83,18 @@ public sealed class SessionService(
         switch (host.Protocol)
         {
             case HostProtocol.Bohp:
-                var claims = await validator.ValidateAsync(host, token, ct);
+            case HostProtocol.Wopi when host.TenantFromToken:
+                // BOHP tokens, and the WOPI tokens of a multi-tenant host (BlueDrive, BlueMail), are the agreed JWT:
+                // JWKS of the host, aud, optional fid, tid (docs/bohp.md §A, docs/wopi-bluedrive.md §4).
+                HostTokenClaims claims;
+                try
+                {
+                    claims = await validator.ValidateAsync(host, token, ct);
+                }
+                catch (HostTokenException) when (host.Protocol == HostProtocol.Wopi)
+                {
+                    throw ApiException.Forbidden("The WOPI access token is not valid for this host.");
+                }
                 if (claims.FileId is { } fid && fid != fileId)
                 {
                     throw ApiException.Forbidden("Token is not valid for this file.");
@@ -88,10 +107,8 @@ public sealed class SessionService(
                         : throw ApiException.Forbidden("The host token names no tenant.");
                 }
 
-                storage = bohp;
+                storage = host.Protocol == HostProtocol.Wopi ? wopi : bohp;
                 break;
-            case HostProtocol.Wopi when host.TenantFromToken:
-                throw ApiException.BadRequest("A WOPI host cannot name the tenant per token.");
             case HostProtocol.Wopi:
                 storage = wopi;
                 break;
@@ -100,14 +117,42 @@ public sealed class SessionService(
         }
 
         var info = await storage.GetFileAsync(new HostCallContext(host, token), fileId, ct);
-        return await StartAsync(host, storage, fileId, token, info, tenant, ct);
+
+        // WOPI "view", or a type PutFile cannot write back (docs/wopi-bluedrive.md §2): read-only for this session.
+        var readOnly = host.Protocol == HostProtocol.Wopi && (string.Equals(action, "view", StringComparison.OrdinalIgnoreCase) || !WopiEditable(info.Name));
+        return await StartAsync(host, storage, fileId, token, ReadOnlyIf(readOnly, info), tenant, tokenExpiresAt, readOnly, ct);
     }
 
+    private static HostFileInfo ReadOnlyIf(bool readOnly, HostFileInfo info) =>
+        readOnly ? info with { Permissions = info.Permissions with { Edit = false, Comment = false } } : info;
+
+    /// <summary>
+    /// True when a WOPI file of this name may be edited: OOXML types the editors save as such (PutFile cannot change a
+    /// file's type; ODF and legacy binaries are view only, docs/wopi-bluedrive.md §2).
+    /// </summary>
+    public static bool WopiEditable(string fileName) => Path.GetExtension(fileName).ToLowerInvariant() is
+        ".docx" or ".docm" or ".dotx" or ".dotm" or ".xlsx" or ".xlsm" or ".xltx" or ".xltm"
+        or ".pptx" or ".pptm" or ".potx" or ".potm" or ".ppsx" or ".ppsm";
+
+    /// <summary>
+    /// WOPI <c>access_token_ttl</c>: milliseconds since 1970-01-01 UTC, an absolute time (Microsoft "host page", read
+    /// 2026-12-07). <c>0</c>, empty or invalid: unknown.
+    /// </summary>
+    public static DateTime? TokenExpiry(string? ttl) =>
+        long.TryParse(ttl, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var ms)
+            && ms > 0 && ms < 253402300800000
+            ? DateTimeOffset.FromUnixTimeMilliseconds(ms).UtcDateTime
+            : null;
+
     /// <summary>Session from a WOPISrc URL (must belong to a configured WOPI host).</summary>
-    public Task<SessionInfo> CreateWopiSessionAsync(string wopiSrc, string? token, CancellationToken ct)
+    public Task<SessionInfo> CreateWopiSessionAsync(string wopiSrc, string? token, CancellationToken ct) =>
+        CreateWopiSessionAsync(wopiSrc, token, null, null, ct);
+
+    /// <summary>Session from a WOPISrc URL with the WOPI action and the token expiry (<c>access_token_ttl</c>).</summary>
+    public Task<SessionInfo> CreateWopiSessionAsync(string wopiSrc, string? token, string? action, DateTime? tokenExpiresAt, CancellationToken ct)
     {
         var match = hosts.FindWopi(wopiSrc) ?? throw ApiException.Forbidden("WOPISrc does not belong to a configured host.");
-        return CreateHostSessionAsync(match.Host.Name, match.FileId, token, ct);
+        return CreateHostSessionAsync(match.Host.Name, match.FileId, token, action, tokenExpiresAt, ct);
     }
 
     /// <summary>Session for a BlueOffice-managed file (user authenticated with OIDC).</summary>
@@ -116,7 +161,7 @@ public sealed class SessionService(
         var user = await users.CurrentAsync(principal, ct);
         var token = user.Id.ToString();
         var info = await local.GetFileAsync(new HostCallContext(LocalHostStorage.Host, token), fileId, ct);
-        return await StartAsync(LocalHostStorage.Host, local, fileId, token, info, user.TenantId, ct);
+        return await StartAsync(LocalHostStorage.Host, local, fileId, token, info, user.TenantId, null, false, ct);
     }
 
     /// <summary>Creates a session object for a WebSocket connection authenticated directly with a user JWT.</summary>
@@ -126,7 +171,7 @@ public sealed class SessionService(
         return store.Get(info.SessionId, info.SessionToken, Now)!;
     }
 
-    private async Task<SessionInfo> StartAsync(HostConfig host, IHostStorage storage, string fileId, string token, HostFileInfo info, string tenant, CancellationToken ct)
+    private async Task<SessionInfo> StartAsync(HostConfig host, IHostStorage storage, string fileId, string token, HostFileInfo info, string tenant, DateTime? tokenExpiresAt, bool readOnly, CancellationToken ct)
     {
         // A host session arrives without a BlueID token: its request runs in the session's tenant from here on (audit row).
         tenants.Use(tenant);
@@ -150,6 +195,8 @@ public sealed class SessionService(
             File = info,
             CreatedAt = Now,
             ExpiresAt = Now + options.Value.SessionLifetime,
+            AccessTokenExpiresAt = tokenExpiresAt,
+            ReadOnly = readOnly,
         };
         store.Add(s);
         await audit.RecordAsync(AuditAction.Open, ResourceKind.File, fileId, info.User.Id, info.User.Name, $"mode={info.Permissions.Mode}", host, ct);
@@ -175,33 +222,69 @@ public sealed class SessionService(
             new SessionCollab($"/collab/{Uri.EscapeDataString(s.FileId)}?session={s.Id}", "y-protocols/v1+bo-json"),
             new SessionEndpointsDto(basePath, basePath + "/contents", basePath + "/checkpoint", basePath + "/refresh", basePath + "/audit", basePath + "/versions"),
             s.Host.AllowedOrigins,
-            (int)options.Value.AutosaveInterval.TotalSeconds);
+            (int)options.Value.AutosaveInterval.TotalSeconds,
+            s.AccessTokenExpiresAt);
     }
 
     /// <summary>
     /// Re-reads permissions from the host (optionally with a new access token). A change is pushed to the session's
     /// connections as <c>mode-changed</c>; losing all access closes them.
     /// </summary>
-    public async Task<SessionInfo> RefreshAsync(EditorSession s, string? newToken, CancellationToken ct)
+    public async Task<SessionInfo> RefreshAsync(EditorSession s, string? newToken, CancellationToken ct, DateTime? newTokenExpiresAt = null)
     {
+        var previousToken = s.AccessToken;
         if (!string.IsNullOrEmpty(newToken) && s.Host.Protocol != HostProtocol.Local)
         {
-            if (s.Host.Protocol == HostProtocol.Bohp)
+            if (s.Host.Protocol == HostProtocol.Bohp || s.Host.TenantFromToken)
             {
-                var claims = await validator.ValidateAsync(s.Host, newToken, ct);
+                HostTokenClaims claims;
+                try
+                {
+                    claims = await validator.ValidateAsync(s.Host, newToken, ct);
+                }
+                catch (HostTokenException) when (s.Host.Protocol == HostProtocol.Wopi)
+                {
+                    throw ApiException.Forbidden("The WOPI access token is not valid for this host.");
+                }
+
                 if (claims.Subject != s.User.Id)
                 {
                     throw ApiException.Forbidden("Token belongs to another user.");
                 }
+
+                // A token of another tenant never continues a session (its rows and room belong to the first tenant).
+                if (s.Host.TenantFromToken && claims.Identity.FindFirst("tid")?.Value != s.TenantId)
+                {
+                    throw ApiException.Forbidden("Token belongs to another tenant.");
+                }
             }
 
             s.AccessToken = newToken;
+            s.AccessTokenExpiresAt = newTokenExpiresAt;
+            s.TokenRejected = false;
         }
 
         HostFileInfo info;
         try
         {
             info = await s.Storage.GetFileAsync(s.Context, s.FileId, ct);
+            if (s.Host.Protocol == HostProtocol.Wopi && s.User.Id.Length > 0 && info.User.Id != s.User.Id)
+            {
+                // An opaque WOPI token of another user: CheckFileInfo names who it belongs to.
+                s.AccessToken = previousToken;
+                throw ApiException.Forbidden("Token belongs to another user.");
+            }
+
+            // A read-only WOPI session (view action, or a type PutFile cannot write) stays read-only.
+            info = ReadOnlyIf(s.ReadOnly, info);
+        }
+        catch (HostException e) when (e.StatusCode is 401 && s.Host.Protocol == HostProtocol.Wopi)
+        {
+            // WOPI 401 = expired / invalid token, not a lost permission (docs/wopi-bluedrive.md §5): keep the session and
+            // its mode until the host hands a new token.
+            logger.LogInformation("WOPI token of {User} for {File} was rejected (401); waiting for a new token", s.User.Id, s.FileId);
+            s.TokenRejected = true;
+            info = s.File;
         }
         catch (HostException e) when (e.StatusCode is 401 or 403 or 404)
         {

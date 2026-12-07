@@ -1,6 +1,8 @@
 using System.Net.WebSockets;
 using System.Security.Claims;
+using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using BlueOffice.Api.Audit;
 using BlueOffice.Api.Auth;
 using BlueOffice.Api.Collab;
@@ -15,7 +17,7 @@ namespace BlueOffice.Api.Sessions;
 public sealed record SessionAuditRequest(AuditAction Action, string? Detail);
 
 /// <summary>Body of /refresh.</summary>
-public sealed record RefreshRequest(string? Token);
+public sealed record RefreshRequest(string? Token, long? TokenTtl = null);
 
 /// <summary>Body of /rename.</summary>
 public sealed record RenameRequest(string Name);
@@ -33,13 +35,14 @@ public static class SessionEndpoints
     public static void MapSessionEndpoints(this IEndpointRouteBuilder app)
     {
         // Editor entry point used by hosts (iframe URL). Returns the session JSON; the web editor shell reads the same data.
-        app.MapGet("/edit", (HttpRequest req, SessionService sessions, CancellationToken ct) => CreateFromQueryAsync(req, null, sessions, ct))
+        app.MapGet("/edit", (HttpRequest req, SessionService sessions, CancellationToken ct) => CreateFromQueryAsync(req, null, null, sessions, ct))
             .AllowAnonymous();
         app.MapPost("/edit", async (HttpRequest req, SessionService sessions, CancellationToken ct) =>
         {
-            // WOPI hosts POST access_token as a form field to the action URL ([MS-WOPI] §3.1.5.1.1.2).
+            // WOPI hosts POST access_token + access_token_ttl as form fields into an iframe (Microsoft "host page",
+            // read 2026-12-07; [MS-WOPI] §3.1.5.1.1.2).
             var form = req.HasFormContentType ? await req.ReadFormAsync(ct) : null;
-            return await CreateFromQueryAsync(req, form?["access_token"], sessions, ct);
+            return await CreateFromQueryAsync(req, form?["access_token"], form?["access_token_ttl"], sessions, ct);
         }).AllowAnonymous().DisableAntiforgery();
 
         var api = app.MapGroup("/api/sessions").AllowAnonymous();
@@ -84,7 +87,7 @@ public static class SessionEndpoints
         });
         api.MapPost("/{id}/checkpoint", CheckpointAsync).DisableAntiforgery();
         api.MapPost("/{id}/refresh", async (string id, RefreshRequest? body, HttpRequest req, SessionStore store, SessionService sessions, TimeProvider time, CancellationToken ct) =>
-            Results.Ok(await sessions.RefreshAsync(Require(id, req, store, time), body?.Token, ct)));
+            Results.Ok(await sessions.RefreshAsync(Require(id, req, store, time), body?.Token, ct, SessionService.TokenExpiry(body?.TokenTtl?.ToString(System.Globalization.CultureInfo.InvariantCulture)))));
         api.MapPost("/{id}/audit", async (string id, SessionAuditRequest body, HttpRequest req, SessionStore store, AuditService audit, TimeProvider time, CancellationToken ct) =>
         {
             var s = Require(id, req, store, time);
@@ -193,14 +196,18 @@ public static class SessionEndpoints
         }).AllowAnonymous();
     }
 
-    private static async Task<IResult> CreateFromQueryAsync(HttpRequest req, string? formToken, SessionService sessions, CancellationToken ct)
+    private static async Task<IResult> CreateFromQueryAsync(HttpRequest req, string? formToken, string? formTtl, SessionService sessions, CancellationToken ct)
     {
         var q = req.Query;
         var token = formToken ?? (string?)q["token"] ?? q["access_token"];
         SessionInfo info;
         if (!string.IsNullOrEmpty(q["wopisrc"]))
         {
-            info = await sessions.CreateWopiSessionAsync(q["wopisrc"]!, token, ct);
+            info = await sessions.CreateWopiSessionAsync(q["wopisrc"]!, token, q["action"], SessionService.TokenExpiry(formTtl ?? q["access_token_ttl"]), ct);
+            if (req.Method == HttpMethods.Post && WantsHtml(req))
+            {
+                return EditorPage(info, q["ui"]);
+            }
         }
         else if (!string.IsNullOrEmpty(q["host"]) && !string.IsNullOrEmpty(q["file"]))
         {
@@ -250,6 +257,12 @@ public static class SessionEndpoints
         catch (HostConflictException e)
         {
             return Results.Conflict(new { outcome = "conflict", currentVersion = e.CurrentVersion, message = e.Message });
+        }
+        catch (HostException e) when (e.StatusCode == StatusCodes.Status401Unauthorized)
+        {
+            // The host token expired: nothing was written; the host gives a new one (POST …/refresh or a new form POST).
+            s.TokenRejected = true;
+            return Results.Json(new { outcome = "token-expired", currentVersion = (string?)null, message = e.Message }, statusCode: StatusCodes.Status401Unauthorized);
         }
     }
 
@@ -363,16 +376,58 @@ public static class SessionEndpoints
 
     private static string FileContentType(string name) => Files.FileService.ContentTypeOf(name);
 
+    /// <summary>A browser (the host page's iframe) rather than an API client asking for JSON.</summary>
+    private static bool WantsHtml(HttpRequest req) =>
+        req.GetTypedHeaders().Accept is { Count: > 0 } accept
+        && accept.Any(a => a.MediaType.Equals("text/html", StringComparison.OrdinalIgnoreCase))
+        && !accept.Any(a => a.MediaType.Equals("application/json", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// Answer to the host page's form POST (docs/wopi-bluedrive.md §3): hands the BlueOffice session to the web editor
+    /// through <c>sessionStorage</c> and moves to <c>/edit?wopi=1</c>. The host access token never reaches the page.
+    /// </summary>
+    private static IResult EditorPage(SessionInfo info, string? ui)
+    {
+        var nonce = Convert.ToBase64String(RandomNumberGenerator.GetBytes(16));
+        var json = JsonSerializer.Serialize(info, JsonSerializerOptions.Web);
+
+        // JSON inside <script>: "<" escaped so "</script>" in a file name cannot end the script.
+        var data = json.Replace("<", "\u003c", StringComparison.Ordinal);
+        var lang = ui is "vi-VN" or "en-US" ? "&lang=" + ui : "";
+        var html = $$"""
+            <!DOCTYPE html>
+            <html lang="vi"><head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>BlueOffice</title></head>
+            <body><script nonce="{{nonce}}">
+            sessionStorage.setItem('blueoffice.wopi.session', JSON.stringify({{data}}));
+            location.replace('./edit?wopi=1{{lang}}');
+            </script></body></html>
+            """;
+        var frame = info.AllowedOrigins.Where(o => !string.IsNullOrWhiteSpace(o) && o != "*").ToList();
+        return new HtmlResult(html, $"default-src 'none'; script-src 'nonce-{nonce}'; frame-ancestors {(frame.Count > 0 ? string.Join(' ', frame) : "'none'")}");
+    }
+
+    private sealed class HtmlResult(string html, string csp) : IResult
+    {
+        public Task ExecuteAsync(HttpContext ctx)
+        {
+            ctx.Response.ContentType = "text/html; charset=utf-8";
+            ctx.Response.Headers.ContentSecurityPolicy = csp;
+            ctx.Response.Headers.CacheControl = "no-store";
+            return ctx.Response.WriteAsync(html, ctx.RequestAborted);
+        }
+    }
+
     private static string WopiDiscovery(string baseUrl, WopiProofKeys proofKeys)
     {
-        // [MS-WOPI] §3.1.5.1.1.1 wopi-discovery/net-zone/app/action; app names follow ADR-0006.
-        var url = System.Security.SecurityElement.Escape(baseUrl + "/edit?<ui=UI_LLCC&>");
+        // [MS-WOPI] §3.1.5.1.1.1 wopi-discovery/net-zone/app/action; app names follow ADR-0006. Actions view / edit /
+        // editnew (Microsoft "Discovery", read 2026-12-07; docs/wopi-bluedrive.md §2).
+        string Url(string action) => System.Security.SecurityElement.Escape($"{baseUrl}/edit?action={action}&<ui=UI_LLCC&>");
         var icon = System.Security.SecurityElement.Escape(baseUrl) + "/favicon.ico";
         var apps = new (string Name, string[] Ext)[]
         {
-            ("BlueDoc", ["docx", "doc", "odt"]),
-            ("BlueSheet", ["xlsx", "xls", "ods"]),
-            ("BlueSlide", ["pptx", "ppt", "odp"]),
+            ("BlueDoc", ["docx", "docm", "dotx", "dotm", "doc", "odt"]),
+            ("BlueSheet", ["xlsx", "xlsm", "xltx", "xltm", "xls", "ods"]),
+            ("BlueSlide", ["pptx", "pptm", "potx", "potm", "ppsx", "ppsm", "ppt", "odp"]),
         };
         var sb = new StringBuilder();
         sb.Append("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<wopi-discovery>\n  <net-zone name=\"external-https\">\n");
@@ -381,8 +436,14 @@ public static class SessionEndpoints
             sb.Append($"    <app name=\"{name}\" favIconUrl=\"{icon}\">\n");
             foreach (var ext in exts)
             {
-                sb.Append($"      <action name=\"view\" ext=\"{ext}\" default=\"true\" urlsrc=\"{url}\" />\n");
-                sb.Append($"      <action name=\"edit\" ext=\"{ext}\" requires=\"locks,update\" urlsrc=\"{url}\" />\n");
+                sb.Append($"      <action name=\"view\" ext=\"{ext}\" default=\"true\" urlsrc=\"{Url("view")}\" />\n");
+
+                // PutFile cannot change a file's type and the editors save OOXML: ODF / legacy binaries are view only.
+                if (SessionService.WopiEditable("x." + ext))
+                {
+                    sb.Append($"      <action name=\"edit\" ext=\"{ext}\" requires=\"locks,update\" urlsrc=\"{Url("edit")}\" />\n");
+                    sb.Append($"      <action name=\"editnew\" ext=\"{ext}\" requires=\"locks,update\" urlsrc=\"{Url("editnew")}\" />\n");
+                }
             }
 
             sb.Append("    </app>\n");

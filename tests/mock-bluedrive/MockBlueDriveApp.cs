@@ -38,7 +38,7 @@ public static class MockBlueDriveApp
 
         // ---------------------------------------------------------------- admin (test control)
         app.MapPost("/_admin/token", (TokenRequest r, MockState s) =>
-            Results.Ok(new { accessToken = s.IssueToken(r.UserId, r.FileId, r.TtlSeconds ?? 600) }));
+            Results.Ok(new { accessToken = s.IssueToken(r.UserId, r.FileId, r.TtlSeconds ?? 600, r.TenantId) }));
         app.MapPost("/_admin/files", (CreateFileRequest r, MockState s) =>
         {
             var f = s.CreateFile(r.Name, r.OwnerId ?? "u1", r.Content is null ? [] : Convert.FromBase64String(r.Content), r.FolderId ?? "root");
@@ -510,7 +510,7 @@ public static class MockBlueDriveApp
 public sealed record NotificationRecord(string FileId, string CallerId, string Body);
 
 /// <summary>POST /_admin/token.</summary>
-public sealed record TokenRequest(string UserId, string? FileId, int? TtlSeconds);
+public sealed record TokenRequest(string UserId, string? FileId, int? TtlSeconds, string? TenantId = null);
 
 /// <summary>POST /_admin/files.</summary>
 public sealed record CreateFileRequest(string Name, string? OwnerId, string? Content, string? FolderId);
@@ -802,12 +802,18 @@ public sealed class MockState
     }
 
     /// <summary>Issues an RS256 access token.</summary>
-    public string IssueToken(string userId, string? fileId, int ttlSeconds)
+    public string IssueToken(string userId, string? fileId, int ttlSeconds, string? tenantId = null)
     {
         var claims = new Dictionary<string, object> { ["sub"] = userId, ["name"] = Users.GetValueOrDefault(userId, userId) };
         if (fileId is not null)
         {
             claims["fid"] = fileId;
+        }
+
+        // BlueID tenant of a multi-tenant host (docs/bohp.md §A, docs/wopi-bluedrive.md §4).
+        if (tenantId is not null)
+        {
+            claims["tid"] = tenantId;
         }
 
         return _handler.CreateToken(new SecurityTokenDescriptor

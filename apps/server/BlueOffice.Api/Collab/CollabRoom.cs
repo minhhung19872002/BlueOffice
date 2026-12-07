@@ -743,9 +743,8 @@ public sealed class CollabRoom
                     return new SaveResult(SaveOutcome.UpToDate, BaseVersion, null);
                 }
 
-                session = _checkpointSession is { Permissions.Edit: true } cs ? cs
-                    : EditorConnections().Select(c => c.Session).FirstOrDefault()
-                    ?? _checkpointSession!;
+                // A session whose host token still works (an expired one is skipped, docs/wopi-bluedrive.md §7).
+                session = SaverSession(null) ?? _checkpointSession!;
                 content = _checkpoint!;
                 baseVersion = BaseVersion;
                 editorIds = _editorsSinceSave.Count > 0 ? _editorsSinceSave.ToList() : [session.User.Id];
@@ -763,17 +762,58 @@ public sealed class CollabRoom
             HostPutResult result;
             try
             {
-                result = await Storage.PutContentsAsync(
-                    session.Context, FileId, content, new HostPutOptions(overwrite ? null : baseVersion, lockId, note, editorIds), ct);
+                while (true)
+                {
+                    try
+                    {
+                        result = await Storage.PutContentsAsync(
+                            session.Context, FileId, content, new HostPutOptions(overwrite ? null : baseVersion, lockId, note, editorIds), ct);
+                        break;
+                    }
+                    catch (HostException e) when (e.StatusCode == 401)
+                    {
+                        // That user's host token expired: save with the token of another editor in the room.
+                        session.TokenRejected = true;
+                        EditorSession? next = null;
+                        await WithGateAsync(() => next = SaverSession(session));
+                        if (next is null)
+                        {
+                            throw;
+                        }
+
+                        _svc.Logger.LogInformation("Host token of {User} rejected while saving {Room}; saving as {Next}", session.User.Id, Key, next.User.Id);
+                        session = next;
+                    }
+                }
             }
             catch (HostConflictException e)
             {
+                var lockLost = e.Reason == "lock";
                 await WithGateAsync(() =>
                 {
                     Conflict = true;
+                    if (lockLost)
+                    {
+                        // Someone else holds the file now: stop writing, everyone views (nothing is overwritten).
+                        LockHeld = false;
+                        LockConflict = true;
+                    }
+
                     Broadcast(new { type = "save-conflict", reason = e.Reason, currentVersion = e.CurrentVersion });
                 });
+                if (lockLost)
+                {
+                    await UpdateModesAsync();
+                }
+
                 return new SaveResult(SaveOutcome.Conflict, e.CurrentVersion, e.Message);
+            }
+            catch (HostException e) when (e.StatusCode == 401)
+            {
+                session.TokenRejected = true;
+                _svc.Logger.LogWarning("Save of {Room} failed: no editor has a valid host token", Key);
+                await WithGateAsync(() => Broadcast(new { type = "save-error", reason = "token-expired", message = e.Message }));
+                return new SaveResult(SaveOutcome.Failed, null, e.Message);
             }
             catch (HostException e)
             {
@@ -855,6 +895,13 @@ public sealed class CollabRoom
                 LockConflict = true;
                 await UpdateModesAsync();
             }
+            catch (HostException e) when (e.StatusCode == 401)
+            {
+                // The lock holder's host token expired: the next tick refreshes with another editor's token.
+                ls.TokenRejected = true;
+                await WithGateAsync(() => _lockSession = SaverSession(ls) ?? ls);
+                _svc.Logger.LogInformation("Lock refresh of {Room}: host token of {User} rejected", Key, ls.User.Id);
+            }
             catch (HostException e)
             {
                 _svc.Logger.LogWarning("Lock refresh of {Room} failed: {Error}", Key, e.Message);
@@ -924,6 +971,17 @@ public sealed class CollabRoom
         {
             _persistGate.Release();
         }
+    }
+
+    /// <summary>
+    /// Session to save with: the author of the checkpoint first, then any editor of the room, skipping
+    /// <paramref name="except"/> and sessions whose host token expired. Call under the gate.
+    /// </summary>
+    private EditorSession? SaverSession(EditorSession? except)
+    {
+        var now = Now;
+        return new[] { _checkpointSession }.Concat(EditorConnections().Select(c => c.Session))
+            .FirstOrDefault(x => x is { Permissions.Edit: true } && !ReferenceEquals(x, except) && x.TokenUsable(now));
     }
 
     /// <summary>Takes the host lock for the room if possible (first editor).</summary>

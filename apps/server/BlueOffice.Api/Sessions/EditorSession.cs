@@ -54,6 +54,20 @@ public sealed class EditorSession
     /// <summary>Expiry (sliding, extended by refresh).</summary>
     public DateTime ExpiresAt { get; set; }
 
+    /// <summary>
+    /// Expiry of <see cref="AccessToken"/> given by the host (WOPI <c>access_token_ttl</c>); null when unknown.
+    /// </summary>
+    public DateTime? AccessTokenExpiresAt { get; set; }
+
+    /// <summary>Read-only whatever the host allows (WOPI <c>view</c> action, or a type that cannot be written back).</summary>
+    public bool ReadOnly { get; init; }
+
+    /// <summary>The host answered 401 to <see cref="AccessToken"/> (expired / invalid); cleared by a new token.</summary>
+    public bool TokenRejected { get; set; }
+
+    /// <summary>True while <see cref="AccessToken"/> can still be used to call the host.</summary>
+    public bool TokenUsable(DateTime nowUtc) => !TokenRejected && (AccessTokenExpiresAt is not { } at || at > nowUtc);
+
     /// <summary>Host call context.</summary>
     public HostCallContext Context => new(Host, AccessToken);
 }

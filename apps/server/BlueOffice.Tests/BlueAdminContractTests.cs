@@ -74,6 +74,11 @@ public sealed class BlueAdminContractTests : IDisposable
         // A global administrator of the tenant counts (BlueID claim bid_admin_roles).
         var global = await Client(_id.AccessToken(FakeBlueId.Person.Member(), scope: "office.admin", adminRoles: ["GLOBAL_ADMIN"])).GetAsync(U("/blueadmin/v1/summary"));
         Assert.Equal(HttpStatusCode.OK, global.StatusCode);
+        // The product's own admin role (BlueID contract 1.27 §3.1, D66) counts; another product's does not.
+        var office = await Client(_id.AccessToken(FakeBlueId.Person.Member(), scope: "office.admin", adminRoles: ["OFFICE_ADMIN"])).GetAsync(U("/blueadmin/v1/summary"));
+        Assert.Equal(HttpStatusCode.OK, office.StatusCode);
+        var mail = await Client(_id.AccessToken(FakeBlueId.Person.Member(), scope: "office.admin", adminRoles: ["MAIL_ADMIN", "DRIVE_ADMIN"])).GetAsync(U("/blueadmin/v1/summary"));
+        Assert.Equal(HttpStatusCode.Forbidden, mail.StatusCode);
 
         var ok = await Admin().GetAsync(U("/blueadmin/v1/summary"));
         Assert.Equal(HttpStatusCode.OK, ok.StatusCode);

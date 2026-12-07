@@ -64,7 +64,7 @@ Khoá: `python scripts/dev-product-key.py blueoffice` trong kho BlueID → `blue
   tượng của tenant; `user.deleted` vĩnh viễn xoá dữ liệu cá nhân, tài liệu riêng của người đó chuyển sang đã xoá (mềm).
 - **Đăng xuất kênh sau** `/blueid/backchannel-logout`: kiểm `logout+jwt`, thu hồi phiên `sid` (cookie và thẻ).
 - **Tình trạng tenant** `/blueid/tenants/{tid}/status` (§7.7): đã khởi tạo, số người, dung lượng.
-- **Quản trị add-in**: vai trò `Office.Admin` hoặc `GLOBAL_ADMIN` của BlueID.
+- **Quản trị add-in**: vai trò `Office.Admin`, hoặc `GLOBAL_ADMIN` / `OFFICE_ADMIN` trong `bid_admin_roles` (hợp đồng 1.27 §3.1: gán cho cả tenant; `MAIL_ADMIN`… của sản phẩm khác không tính).
 
 Một nút: thu hồi và chống trùng sự kiện nằm trong bộ nhớ (mặc định của gói). **Nhiều nút api** (`docker-compose.multi.yml`):
 sự kiện đẩy và đăng xuất kênh sau chỉ tới **một** nút, nên phải đặt `BlueId__SharedStore` = `Database` (mặc định của bản

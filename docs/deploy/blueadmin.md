@@ -8,7 +8,7 @@ phẩm ở BlueAdmin: `OFFICE`. Chỉ bật khi có `BlueId:Issuer` (xem [blueid
 | `baseUrl` dev | `http://localhost:5300` |
 | `resource` | `https://api.office.blue.test` |
 | `adminCenterUrl` | trang web BlueOffice (`BlueAdmin:WebUrl`, dev `http://localhost:5310`) — BlueOffice không có trang quản trị riêng, BlueAdmin là nơi quản trị |
-| Thẻ thay mặt người | phạm vi `office.admin`; người đó có vai trò `Office.Admin` hoặc `GLOBAL_ADMIN` (`bid_admin_roles`) |
+| Thẻ thay mặt người | phạm vi `office.admin`; người đó có vai trò `Office.Admin`, hoặc `GLOBAL_ADMIN` / `OFFICE_ADMIN` trong `bid_admin_roles` (BlueID 1.27) |
 | Thẻ ứng dụng | `AdminCenter.Read`: chỉ `GET /health`, `/summary`, `/reports…` |
 | Phiên hỗ trợ (`act.bid_support`) | chỉ đọc (`403 support_session_read_only`) |
 

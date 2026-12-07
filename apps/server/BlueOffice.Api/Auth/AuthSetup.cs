@@ -90,7 +90,7 @@ public static class AuthSetup
         var blueId = config.GetSection("BlueId").Get<BlueIdSettings>() ?? new BlueIdSettings();
         if (blueId.Enabled)
         {
-            services.AddBlueOfficeBlueId(blueId).AddScheme<AuthenticationSchemeOptions, HostJwtHandler>(HostScheme, null);
+            services.AddBlueOfficeBlueId(blueId, config.GetConnectionString("Redis")).AddScheme<AuthenticationSchemeOptions, HostJwtHandler>(HostScheme, null);
             AddPolicies(services);
             return services;
         }

@@ -43,6 +43,7 @@ Khoá: `python scripts/dev-product-key.py blueoffice` trong kho BlueID → `blue
 | `ClientId`, `KeyFile`, `KeyId` | Ứng dụng bí mật và khoá riêng PEM của nó |
 | `EventBearerToken` | Bearer BlueID gửi kèm sự kiện (nếu tài nguyên khai) |
 | `PollEvents` | Kéo sự kiện (RFC 8936) khi BlueID không đẩy tới được |
+| `SharedStore` | Nơi giữ thu hồi và sự kiện đã xử lý: `Memory` (một nút, mặc định), `Database` (bảng `BlueIdRevocations`, `BlueIdEventJtis`, `BlueIdEventSeqs` trong CSDL BlueOffice), `Redis` (`ConnectionStrings:Redis`, khoá `blueoffice:blueid:*`; Redis phải bật AOF/RDB) |
 | `CaFile`, `DevHosts` | Chỉ dev: tin CA của Caddy dev, `id.blue.test=127.0.0.1` |
 | `DesktopClientId` | Máy khách công khai của ứng dụng desktop |
 | `Licenses` | SKU cho phép dùng BlueOffice (mặc định `office.standard`) |
@@ -65,8 +66,12 @@ Khoá: `python scripts/dev-product-key.py blueoffice` trong kho BlueID → `blue
 - **Tình trạng tenant** `/blueid/tenants/{tid}/status` (§7.7): đã khởi tạo, số người, dung lượng.
 - **Quản trị add-in**: vai trò `Office.Admin` hoặc `GLOBAL_ADMIN` của BlueID.
 
-Một nút: thu hồi và chống trùng sự kiện nằm trong bộ nhớ (mặc định của gói). Nhiều nút api: bật `PollEvents` ở mỗi nút
-(việc chia sẻ kho thu hồi qua Redis là việc tiếp theo, xem `docs/PROGRESS.md`).
+Một nút: thu hồi và chống trùng sự kiện nằm trong bộ nhớ (mặc định của gói). **Nhiều nút api** (`docker-compose.multi.yml`):
+sự kiện đẩy và đăng xuất kênh sau chỉ tới **một** nút, nên phải đặt `BlueId__SharedStore` = `Database` (mặc định của bản
+nhiều nút, dùng PostgreSQL chung) hoặc `Redis`. Mọi nút cùng từ chối một thẻ bị thu hồi và bỏ qua sự kiện nút khác đã xử lý
+(cùng `jti`, `bid_seq` cũ hơn). Luật giống bản trong bộ nhớ của gói: thu hồi người không yếu đi, phiên/người quên sau
+`RevocationRetention` (75 phút), tenant tạm ngừng giữ tới `tenant.resumed`. Phép thử chạy hai nút:
+`apps/server/BlueOffice.Tests/BlueIdSharedStoreTests.cs` (CSDL; Redis thật qua Testcontainers khi có Docker).
 
 ## Ứng dụng web
 

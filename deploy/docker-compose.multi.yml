@@ -4,6 +4,8 @@
 # which the proxy uses to route /api/sessions/{instance}~{id}.
 x-multi-env: &multi-env
   Collab__Ownership: Redis
+  # BlueID events and back-channel logouts reach one instance: revocations shared in PostgreSQL (docs/deploy/blueid.md).
+  BlueId__SharedStore: Database
 
 services:
   api:

@@ -44,6 +44,12 @@ public sealed class BlueIdSettings
     /// <summary>Also pull events (RFC 8936) — for installs BlueID cannot push to.</summary>
     public bool PollEvents { get; set; }
 
+    /// <summary>
+    /// Where handled events and revocations are kept: <c>Memory</c> (one instance, default), <c>Database</c> or <c>Redis</c>
+    /// (several instances: a pushed event reaches one of them only; <see cref="BlueIdSharedStores"/>).
+    /// </summary>
+    public string SharedStore { get; set; } = BlueIdSharedStores.Memory;
+
     /// <summary>Dev only: a root CA trusted for BlueID's certificate (Caddy's internal CA, BlueID docs/12 §3).</summary>
     public string? CaFile { get; set; }
 
@@ -92,7 +98,7 @@ public static class BlueIdSetup
     public const string CsrfHeader = "X-BlueOffice-Csrf";
 
     /// <summary>Registers BlueID (package <c>BlueID.AspNetCore</c>), the cookie session and the OIDC sign-in.</summary>
-    public static AuthenticationBuilder AddBlueOfficeBlueId(this IServiceCollection services, BlueIdSettings settings)
+    public static AuthenticationBuilder AddBlueOfficeBlueId(this IServiceCollection services, BlueIdSettings settings, string? redisConnection = null)
     {
         if (string.IsNullOrWhiteSpace(settings.Resource))
         {
@@ -109,6 +115,8 @@ public static class BlueIdSetup
         services.TryAddBlueIdBackchannel(settings);
         services.AddScoped<IBlueIdEventHandler, BlueOfficeEventHandler>();
         services.AddScoped<IBlueIdTenantStatusProvider, BlueOfficeTenantStatus>();
+        // Before AddBlueId, which keeps stores already registered (several instances share them).
+        services.AddBlueIdSharedStores(settings.SharedStore, redisConnection);
 
         services.AddBlueId(o =>
         {

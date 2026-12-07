@@ -63,6 +63,15 @@ public abstract class BlueOfficeDbContext(DbContextOptions options, ITenantConte
     /// <summary>Administration operations (BlueAdmin contract 6, 8).</summary>
     public DbSet<AdminOperation> AdminOperations => Set<AdminOperation>();
 
+    /// <summary>BlueID events handled (deduplication, shared by every instance).</summary>
+    public DbSet<BlueIdEventJti> BlueIdEventJtis => Set<BlueIdEventJti>();
+
+    /// <summary>Highest BlueID event sequence handled per subject.</summary>
+    public DbSet<BlueIdEventSeq> BlueIdEventSeqs => Set<BlueIdEventSeq>();
+
+    /// <summary>BlueID revocations (users, sessions, tenants), shared by every instance.</summary>
+    public DbSet<BlueIdRevocation> BlueIdRevocations => Set<BlueIdRevocation>();
+
     /// <inheritdoc />
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -182,6 +191,29 @@ public abstract class BlueOfficeDbContext(DbContextOptions options, ITenantConte
             e.Property(x => x.Subject).HasMaxLength(256);
             e.Property(x => x.Status).HasMaxLength(16);
             e.Property(x => x.Results).HasMaxLength(64000);
+        });
+
+        // BlueID shared stores (BlueId:SharedStore=Database): not tenant-owned, read before a tenant is known.
+        modelBuilder.Entity<BlueIdEventJti>(e =>
+        {
+            e.ToTable("BlueIdEventJtis");
+            e.HasKey(x => x.Jti);
+            e.Property(x => x.Jti).HasMaxLength(256);
+            e.HasIndex(x => x.SeenAt);
+        });
+        modelBuilder.Entity<BlueIdEventSeq>(e =>
+        {
+            e.ToTable("BlueIdEventSeqs");
+            e.HasKey(x => x.Subject);
+            e.Property(x => x.Subject).HasMaxLength(600);
+        });
+        modelBuilder.Entity<BlueIdRevocation>(e =>
+        {
+            e.ToTable("BlueIdRevocations");
+            e.HasKey(x => x.Key);
+            e.Property(x => x.Key).HasMaxLength(600);
+            e.Property(x => x.Reason).HasMaxLength(64);
+            e.HasIndex(x => x.ExpiresAt);
         });
 
         modelBuilder.Entity<Storage.CollabLogEntry>(e =>

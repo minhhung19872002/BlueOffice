@@ -126,6 +126,8 @@ instance. Bật bằng file ghép `deploy/docker-compose.multi.yml` (hai instanc
 docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.multi.yml --env-file deploy/.env up -d
 ```
 
+- `BlueId__SharedStore=Database`: thu hồi BlueID và sự kiện đã xử lý nằm trong PostgreSQL chung (sự kiện đẩy và đăng xuất
+  kênh sau chỉ tới một instance; `docs/deploy/blueid.md`).
 - `Collab__Ownership=Redis`: mỗi phòng giữ một *lease* trong Redis (`SET blueoffice:room:<phòng> <instance> NX PX`,
   gia hạn mỗi nhịp bảo trì, nhả khi phòng đóng; chỉ instance đang giữ mới gia hạn/nhả được). Instance không giữ
   lease đóng WebSocket với mã **4009** (lý do = id instance đang giữ); instance mất lease (mất kết nối Redis quá

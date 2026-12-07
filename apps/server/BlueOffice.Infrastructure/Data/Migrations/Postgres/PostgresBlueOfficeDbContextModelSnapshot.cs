@@ -724,6 +724,60 @@ namespace BlueOffice.Infrastructure.Data.Migrations.Postgres
                     b.ToTable("Users");
                 });
 
+            modelBuilder.Entity("BlueOffice.Infrastructure.Data.BlueIdEventJti", b =>
+                {
+                    b.Property<string>("Jti")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<long>("SeenAt")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Jti");
+
+                    b.HasIndex("SeenAt");
+
+                    b.ToTable("BlueIdEventJtis", (string)null);
+                });
+
+            modelBuilder.Entity("BlueOffice.Infrastructure.Data.BlueIdEventSeq", b =>
+                {
+                    b.Property<string>("Subject")
+                        .HasMaxLength(600)
+                        .HasColumnType("character varying(600)");
+
+                    b.Property<long>("Seq")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Subject");
+
+                    b.ToTable("BlueIdEventSeqs", (string)null);
+                });
+
+            modelBuilder.Entity("BlueOffice.Infrastructure.Data.BlueIdRevocation", b =>
+                {
+                    b.Property<string>("Key")
+                        .HasMaxLength(600)
+                        .HasColumnType("character varying(600)");
+
+                    b.Property<long?>("ExpiresAt")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<long>("Toe")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Key");
+
+                    b.HasIndex("ExpiresAt");
+
+                    b.ToTable("BlueIdRevocations", (string)null);
+                });
+
             modelBuilder.Entity("BlueOffice.Infrastructure.Storage.CollabLogEntry", b =>
                 {
                     b.Property<string>("Key")

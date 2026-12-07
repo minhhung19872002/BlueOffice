@@ -717,6 +717,60 @@ namespace BlueOffice.Infrastructure.Data.Migrations.Sqlite
                     b.ToTable("Users");
                 });
 
+            modelBuilder.Entity("BlueOffice.Infrastructure.Data.BlueIdEventJti", b =>
+                {
+                    b.Property<string>("Jti")
+                        .HasMaxLength(256)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("SeenAt")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Jti");
+
+                    b.HasIndex("SeenAt");
+
+                    b.ToTable("BlueIdEventJtis", (string)null);
+                });
+
+            modelBuilder.Entity("BlueOffice.Infrastructure.Data.BlueIdEventSeq", b =>
+                {
+                    b.Property<string>("Subject")
+                        .HasMaxLength(600)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("Seq")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Subject");
+
+                    b.ToTable("BlueIdEventSeqs", (string)null);
+                });
+
+            modelBuilder.Entity("BlueOffice.Infrastructure.Data.BlueIdRevocation", b =>
+                {
+                    b.Property<string>("Key")
+                        .HasMaxLength(600)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long?>("ExpiresAt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("Toe")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Key");
+
+                    b.HasIndex("ExpiresAt");
+
+                    b.ToTable("BlueIdRevocations", (string)null);
+                });
+
             modelBuilder.Entity("BlueOffice.Infrastructure.Storage.CollabLogEntry", b =>
                 {
                     b.Property<string>("Key")

@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using BlueOffice.Domain;
 using BlueOffice.Infrastructure.Data;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
@@ -314,6 +315,66 @@ public sealed class BlueAdminContractTests : IDisposable
         var r = await PatchAsync(support, "/blueadmin/v1/settings", new { addins = "NONE" }, etag);
         Assert.Equal(HttpStatusCode.Forbidden, r.StatusCode);
         Assert.Equal("support_session_read_only", await Code(r));
+    }
+
+    [Fact]
+    public async Task TheAdoptionReportCountsDaysOfContentCollaborationPerPerson()
+    {
+        var alice = FakeBlueId.Person.Member();
+        var bob = FakeBlueId.Person.Member();
+        var carol = FakeBlueId.Person.Member();
+        foreach (var p in new[] { alice, bob, carol })
+        {
+            await SignInAsync(p);
+        }
+
+        using (var scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<BlueOfficeDbContext>();
+            var ids = await db.Users.Where(u => u.Subject == alice.Sub || u.Subject == bob.Sub || u.Subject == carol.Sub)
+                .ToDictionaryAsync(u => u.Subject, u => u.Id.ToString());
+            var today = DateTime.UtcNow.Date;
+            AuditEntry E(int daysAgo, string actor, AuditAction action, string tenant = FakeBlueId.TenantA) => new()
+            {
+                TenantId = tenant,
+                At = today.AddDays(-daysAgo).AddHours(10),
+                Actor = actor,
+                Action = action,
+                ResourceKind = ResourceKind.File,
+                ResourceId = "f1",
+            };
+            db.AuditEntries.AddRange(
+                E(1, ids[alice.Sub], AuditAction.Edit),
+                E(2, ids[alice.Sub], AuditAction.Edit),
+                E(2, ids[alice.Sub], AuditAction.Edit), // same day: counted once
+                E(3, ids[alice.Sub], AuditAction.Open), // opening is not collaboration
+                E(0, ids[alice.Sub], AuditAction.Edit), // today: outside the period (ends yesterday)
+                E(1, $"{ids[alice.Sub]},{ids[bob.Sub]}", AuditAction.Edit), // a co-authoring room saved by both
+                E(10, bob.Sub, AuditAction.Edit), // a host session names the person by BlueID subject
+                E(4, ids[alice.Sub], AuditAction.Edit, FakeBlueId.TenantB), // another tenant
+                E(1, ids[carol.Sub], AuditAction.Open));
+            await db.SaveChangesAsync();
+        }
+
+        var admin = Admin();
+        var list = (await Body(await admin.GetAsync(U("/blueadmin/v1/reports")))).GetProperty("data").GetProperty("items");
+        var adoption = list.EnumerateArray().Single(x => x.GetProperty("name").GetString() == "adoption");
+        Assert.Equal("PER_USER", adoption.GetProperty("kind").GetString());
+        Assert.Equal(["D7", "D30"], adoption.GetProperty("periods").EnumerateArray().Select(x => x.GetString()));
+        Assert.Equal(["user", "contentCollaboration"], adoption.GetProperty("columns").EnumerateArray().Select(x => x.GetProperty("key").GetString()));
+
+        static Dictionary<string, int> Days(JsonElement data) => data.GetProperty("rows").EnumerateArray()
+            .ToDictionary(r => r.GetProperty("user").GetProperty("id").GetString()!, r => r.GetProperty("contentCollaboration").GetInt32());
+
+        var week = (await Body(await admin.GetAsync(U("/blueadmin/v1/reports/adoption?period=D7")))).GetProperty("data");
+        Assert.Equal(new Dictionary<string, int> { [alice.Sub] = 2, [bob.Sub] = 1 }, Days(week));
+        Assert.Equal(alice.Sub, week.GetProperty("rows")[0].GetProperty("user").GetProperty("id").GetString());
+        Assert.Equal(alice.Name, week.GetProperty("rows")[0].GetProperty("user").GetProperty("displayName").GetString());
+
+        var month = (await Body(await admin.GetAsync(U("/blueadmin/v1/reports/adoption?period=D30")))).GetProperty("data");
+        Assert.Equal(new Dictionary<string, int> { [alice.Sub] = 2, [bob.Sub] = 2 }, Days(month));
+
+        Assert.Equal("period_unsupported", await Code(await admin.GetAsync(U("/blueadmin/v1/reports/adoption?period=D90"))));
     }
 
     [Fact]

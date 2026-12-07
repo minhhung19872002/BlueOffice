@@ -21,7 +21,7 @@ phẩm ở BlueAdmin: `OFFICE`. Chỉ bật khi có `BlueId:Issuer` (xem [blueid
 | 6, 8 | `GET\|POST /users/{sub}/offboarding`, `GET /operations/{id}` | `transferDocuments` (vào một thư mục mới của người nhận, giữ chia sẻ), `revokeSessions` (đóng phiên soạn + thu hồi mọi thẻ đã cấp), `revokeSharingLinks`, `stopScheduledScripts`, `removeAddins`, `blockAccess`; `dryRun`, `requestId` lặp lại trong 24 giờ trả kết quả cũ |
 | 7 | `GET /domains/{domain}/records` | Luôn `items: []` (BlueOffice không cần bản ghi DNS) |
 | 9 | `GET\|PATCH /settings` | Xem bảng dưới; ETag/`If-Match`, nguyên tử, ghi nhật ký |
-| 10 | `GET /reports`, `GET /reports/{name}` | `activeUsers`, `documentActivity`, `coAuthoring` (`DAILY`), `storagePerUser` (`PER_USER`); D7/D30/D90/D180; CSV |
+| 10 | `GET /reports`, `GET /reports/{name}` | `activeUsers`, `documentActivity`, `coAuthoring` (`DAILY`), `storagePerUser` (`PER_USER`); D7/D30/D90/D180; `adoption` (`PER_USER`, mục 10.3: `contentCollaboration` = số ngày người đó sửa hoặc nhận xét tài liệu — mỗi lần lưu thay đổi, kể cả lưu trong phòng soạn chung; chỉ D7/D30; không có cột `mobility` vì chưa có app di động); CSV |
 | 11 | `GET /audit` | Nhật ký tài liệu và quản trị (`document.*`, `settings.update`, `user.update`, `user.offboard`) |
 | 12 | `GET /links` | `admin_center` |
 | 13 | `GET /health` | Dịch vụ, CSDL, kho tài liệu, điều phối (Redis), soạn chung |

@@ -11,6 +11,11 @@ public static class BlueAdminReports
 {
     private static readonly string[] Periods = ["D7", "D30", "D90", "D180"];
 
+    /// <summary>Reports with fewer periods than <see cref="Periods"/> (contract 10.3: adoption is D7 | D30).</summary>
+    private static readonly Dictionary<string, string[]> ReportPeriods = new() { ["adoption"] = ["D7", "D30"] };
+
+    private static string[] PeriodsOf(string report) => ReportPeriods.GetValueOrDefault(report, Periods);
+
     /// <summary>Reports: name, kind, columns (key, type, chart).</summary>
     private static readonly (string Name, string Kind, (string Key, string Type, bool Chart)[] Columns)[] Reports =
     [
@@ -19,6 +24,9 @@ public static class BlueAdminReports
             [("date", "date", false), ("opened", "int", true), ("edited", "int", true), ("exported", "int", true), ("printed", "int", true), ("shared", "int", true)]),
         ("coAuthoring", "DAILY", [("date", "date", false), ("sessions", "int", true), ("peakParticipants", "int", true)]),
         ("storagePerUser", "PER_USER", [("user", "user", false), ("documents", "int", false), ("storageUsed", "bytes", true)]),
+
+        // Contract 10.3 (P-OFFICE-12). No `mobility` column: BlueOffice has no mobile app.
+        ("adoption", "PER_USER", [("user", "user", false), ("contentCollaboration", "int", true)]),
     ];
 
     /// <summary>Audit actions as the contract names them (section 11 <c>action</c>).</summary>
@@ -59,7 +67,7 @@ public static class BlueAdminReports
         descriptionKey = $"office.rep.{r.Name}.help",
         description = t($"office.rep.{r.Name}.help"),
         kind = r.Kind,
-        periods = Periods,
+        periods = PeriodsOf(r.Name),
         columns = Columns(r, t),
     };
 
@@ -75,7 +83,7 @@ public static class BlueAdminReports
         }
 
         period ??= "D7";
-        if (!Periods.Contains(period))
+        if (!PeriodsOf(name).Contains(period))
         {
             throw BlueAdminException.BadRequest("period_unsupported");
         }
@@ -101,7 +109,7 @@ public static class BlueAdminReports
         }
         else
         {
-            var all = await StoragePerUserAsync(db, ct);
+            var all = name == "adoption" ? await AdoptionAsync(db, from, end, ct) : await StoragePerUserAsync(db, ct);
             if (csv)
             {
                 rows = all;
@@ -201,6 +209,69 @@ public static class BlueAdminReports
                 ["user"] = new UserRef(x.u.Subject, x.u.DisplayName, x.u.Email),
                 ["documents"] = count.GetValueOrDefault(x.u.Id),
                 ["storageUsed"] = x.Bytes,
+            }),
+        ];
+    }
+
+    /// <summary>
+    /// Days in [from, end) on which each person edited or commented on a document: a saved change to a document
+    /// (<see cref="AuditAction.Edit"/>; comments live in the document, so adding one is saved as a change), by
+    /// themselves or in a co-authoring room (whose save names every editor). Only people with at least one day.
+    /// </summary>
+    private static async Task<List<Dictionary<string, object?>>> AdoptionAsync(BlueOfficeDbContext db, DateTime from, DateTime end, CancellationToken ct)
+    {
+        var edits = await db.AuditEntries.Where(a => a.At >= from && a.At < end && a.Action == AuditAction.Edit)
+            .Select(a => new { a.At, a.Actor, a.ActorName }).ToListAsync(ct);
+        var days = new Dictionary<string, HashSet<DateTime>>(StringComparer.Ordinal);
+        var names = new Dictionary<string, string?>(StringComparer.Ordinal);
+        foreach (var e in edits)
+        {
+            // A co-authoring room records every editor as "id1,id2,…" (CollabRoom); share links ("link:…") are no one.
+            foreach (var actor in e.Actor.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                if (actor.StartsWith("link:", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                if (!days.TryGetValue(actor, out var set))
+                {
+                    days[actor] = set = [];
+                }
+
+                set.Add(e.At.Date);
+                names.TryAdd(actor, e.ActorName is { } n && !n.Contains(',', StringComparison.Ordinal) ? n : null);
+            }
+        }
+
+        // Actors are local user ids or (host sessions) BlueID subjects: report each person once, by subject.
+        var guids = days.Keys.Select(k => Guid.TryParse(k, out var g) ? g : (Guid?)null).OfType<Guid>().ToList();
+        var subjects = days.Keys.ToList();
+        var users = await db.Users.Where(u => guids.Contains(u.Id) || subjects.Contains(u.Subject))
+            .Select(u => new { u.Id, u.Subject, u.DisplayName, u.Email }).ToListAsync(ct);
+        var byId = users.ToDictionary(u => u.Id.ToString(), u => u);
+        var bySubject = users.GroupBy(u => u.Subject, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        var people = new Dictionary<string, (UserRef User, HashSet<DateTime> Days)>(StringComparer.Ordinal);
+        foreach (var (actor, set) in days)
+        {
+            var u = byId.GetValueOrDefault(actor) ?? bySubject.GetValueOrDefault(actor);
+            var user = u is null ? new UserRef(actor, names.GetValueOrDefault(actor)) : new UserRef(u.Subject, u.DisplayName, u.Email);
+            if (people.TryGetValue(user.Id, out var known))
+            {
+                known.Days.UnionWith(set);
+            }
+            else
+            {
+                people[user.Id] = (user, [.. set]);
+            }
+        }
+
+        return
+        [
+            .. people.Values.OrderByDescending(p => p.Days.Count).ThenBy(p => p.User.Id, StringComparer.Ordinal).Select(p => new Dictionary<string, object?>
+            {
+                ["user"] = p.User,
+                ["contentCollaboration"] = p.Days.Count,
             }),
         ];
     }

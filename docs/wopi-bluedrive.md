@@ -279,4 +279,4 @@ vẫn đi qua BOHP nếu BlueDrive bật cả hai giao thức.
   riêng, nên host chỉ cần nút đóng bên ngoài iframe.
 - RenameFile từ trình soạn. BlueOffice đã có lệnh RENAME_FILE nhưng chưa nối vào giao diện của luồng WOPI.
 - `edit` cho ODF và định dạng nhị phân cũ (§2).
-- Bộ kiểm WOPI Validator của Microsoft: xem `docs/PROGRESS.md` mục WOPI để biết kết quả và lý do.
+- Bộ kiểm WOPI Validator của Microsoft kiểm host chứ không kiểm client. Đã chạy với host giả lập: 32/32 ca lõi đạt (2026-12-07). Kết quả và lý do bỏ nhóm ProofKeys ở `docs/PROGRESS.md` mục "Hạn chế đã biết" 11. Drive có thể chạy bộ kiểm này với host thật của mình.

@@ -85,8 +85,16 @@ neo tuyệt đối, dán slide sang deck khác, connector trong nhóm lật) đ�
    theo file — `docker-compose.multi.yml`, `docs/deploy/README.md`; thu hồi BlueID và sự kiện đã xử lý dùng chung qua
    `BlueId:SharedStore=Database|Redis`); phiên vẫn ở bộ nhớ instance tạo ra nó. Schema bằng EF Core migrations (PostgreSQL + SQLite;
    database cũ tạo bằng `EnsureCreated` được nhận tự động, `docs/deploy/upgrade.md`). Npgsql dùng PostgreSQL License — chấp nhận theo [ADR-0009](adr/0009-npgsql-postgresql-license.md).
-11. **Bộ Blue** (nhánh `feat/blueid`): máy chủ WOPI/BOHP cho BlueDrive thật chưa bắt đầu (làm cùng phiên Drive sau khi Drive
-    xong việc SharePoint); định dạng mặc định ODF của tổ chức chỉ áp dụng cho `.odt`/`.ods` (bộ ghi ODF giữ đoạn văn + định
+11. **Bộ Blue** (nhánh `feat/blueid`): WOPI client theo hợp đồng [`wopi-bluedrive.md`](wopi-bluedrive.md) đã làm
+    (discovery view/edit/editnew, trang `POST /edit` cho iframe của host, token JWT có `tid`, khoá + phòng cộng tác theo
+    tenant + tệp, tự lưu 45 s và khi đóng, 409/412/401/404, `DisablePrint`/`DisableExport`) và thử với host WOPI giả lập
+    trong bộ nhớ (`WopiTests`); chưa nối với BlueDrive/BlueMail thật (BlueDrive chưa bắt đầu WOPI; BlueMail có host chỉ xem,
+    chờ e2e chung). Bộ kiểm Microsoft WOPI Validator (wopi-validator-core, MIT, không phải dependency) kiểm **host**, không
+    kiểm client, nên chỉ chạy được với host giả lập: `WOPI_VALIDATOR_DLL=<…/Microsoft.Office.WopiValidator.dll> dotnet test
+    --filter WopiValidatorRun` — 32/32 ca đạt ở các nhóm CheckFileInfoSchema, BaseWopiViewing, Locks, GetLock, EditFlows,
+    FileVersion (2026-12-07). Nhóm ProofKeys không chạy được: bản dòng lệnh ký bằng khoá tự sinh, không phải khoá của
+    discovery, nên host có kiểm proof luôn trượt 3 ca (chỉ validator trên mạng của Microsoft dùng được, cần đăng ký CSPP);
+    proof của BlueOffice được thử trong `WopiTests`. Chưa có: WOPI PostMessage, đổi tên từ giao diện, sửa ODF qua WOPI; định dạng mặc định ODF của tổ chức chỉ áp dụng cho `.odt`/`.ods` (bộ ghi ODF giữ đoạn văn + định
     dạng chữ / giá trị, công thức, kiểu ô; trình chiếu vẫn `.pptx` vì chưa có bộ ghi ODP giữ hình vẽ); desktop đọc cài đặt tổ
     chức khi khởi động và khi đăng nhập/đăng xuất, cửa sổ soạn thảo đang mở giữ cài đặt cũ; phép thử nhận database PostgreSQL
     cũ (`MigrationTests.PostgresMigrationsAndAdoptionWhenConfigured`, chỉ chạy khi có `BO_TEST_POSTGRES`) đỏ từ trước

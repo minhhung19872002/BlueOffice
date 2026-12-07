@@ -12,6 +12,10 @@ BlueOffice cài đặt phần B–D. Bản cài tối thiểu để test: `tests
 - BlueOffice xác minh token bằng **JWKS** của host (`Hosts:N:JwksUrl`, cache 10 phút, tự tải lại khi gặp `kid` mới).
   BlueOffice không lưu mật khẩu người dùng.
 - Mọi lời gọi BOHP từ BlueOffice gửi lại đúng token đó: `Authorization: Bearer <token>`.
+- **Tenant BlueID** của phiên (bộ Blue, `docs/deploy/blueid.md`): mọi dòng phiên ghi (nhật ký, phiên cộng tác) thuộc tenant đó,
+  phòng cộng tác tách theo tenant (khoá `host@tid/fileId`). `Hosts:N:TenantId` = tenant cố định của host (mặc định `""`);
+  host phục vụ nhiều tenant (BlueDrive) đặt `Hosts:N:TenantFromToken = true` và ghi claim **`tid`** vào token — thiếu `tid`
+  thì phiên bị từ chối (403). Người đã đăng nhập BlueID ở tenant khác dùng phiên này cũng bị từ chối (403).
 - Token dịch vụ (vd. `sub=bluedrive-service`) dùng cho `/convert`, `/thumbnail`, `/preview`, `/extract-text`
   và `POST /api/hosts/{host}/notify`.
 

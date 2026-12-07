@@ -141,6 +141,9 @@ public sealed class LocalHostStorage(IServiceScopeFactory scopes) : IHostStorage
         var userId = Guid.Parse(ctx.AccessToken);
         var user = await scope.ServiceProvider.GetRequiredService<BlueOfficeDbContext>().Users.FirstOrDefaultAsync(u => u.Id == userId, ct)
             ?? throw new HostException(403, "Unknown user.");
+
+        // The access token is the user id: the call runs in the user's tenant (files, versions, audit).
+        scope.ServiceProvider.GetRequiredService<TenantContext>().Use(user.TenantId);
         try
         {
             return await action(scope.ServiceProvider, user, id);

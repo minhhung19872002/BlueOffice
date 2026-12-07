@@ -18,6 +18,18 @@ namespace BlueOffice.Infrastructure;
 public static class DependencyInjection
 {
     /// <summary>
+    /// A scope bound to <paramref name="tenantId"/> (work started outside a request: co-authoring rooms, host storage
+    /// calls): its queries see that tenant only and its new rows belong to it.
+    /// </summary>
+    public static AsyncServiceScope CreateTenantScope(this IServiceScopeFactory scopes, string tenantId)
+    {
+        ArgumentNullException.ThrowIfNull(scopes);
+        var scope = scopes.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<TenantContext>().Use(tenantId);
+        return scope;
+    }
+
+    /// <summary>
     /// Registers database (<c>Database:Provider</c> = Sqlite | Postgres, <c>ConnectionStrings:Default</c>),
     /// object store (<c>Storage</c>), job queue (<c>Jobs</c>, <c>ConnectionStrings:Redis</c>), bo-cli worker (<c>BoCli</c>)
     /// and host clients (<c>Hosts</c>).

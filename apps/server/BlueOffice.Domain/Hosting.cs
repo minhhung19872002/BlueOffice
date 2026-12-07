@@ -55,6 +55,18 @@ public sealed class HostConfig
     /// Null: the desktop only offers pasting a host token (development / mock).
     /// </summary>
     public HostSignInConfig? SignIn { get; set; }
+
+    /// <summary>
+    /// BlueID tenant (<c>tid</c>) the host's files belong to: the rows a session of this host writes (audit, co-authoring
+    /// sessions) carry it. <c>""</c>: the install's single tenant.
+    /// </summary>
+    public string TenantId { get; set; } = "";
+
+    /// <summary>
+    /// True for a host serving several BlueID tenants (BlueDrive): a BOHP token's <c>tid</c> claim names the tenant of the
+    /// session; a token without it is refused. False: <see cref="TenantId"/> for every session.
+    /// </summary>
+    public bool TenantFromToken { get; set; }
 }
 
 /// <summary>OAuth 2.0 / OIDC public-client settings used by the desktop to sign in to a host (section <c>Hosts:N:SignIn</c>). Not secret.</summary>

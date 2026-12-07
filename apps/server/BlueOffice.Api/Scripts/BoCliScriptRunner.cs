@@ -54,7 +54,7 @@ public sealed class BoCliScriptRunner(
         }
 
         // Never write under an open collaborative session (its next save would conflict): try again next time.
-        if (rooms.Find($"{host.Name}/{schedule.FileId}") is not null)
+        if (rooms.Find(EditorSession.RoomKeyOf(host.Name, schedule.TenantId, schedule.FileId)) is not null)
         {
             return new ScriptRunResult(ScriptRunResult.Skipped, "The file is open for editing; the run was put off.");
         }

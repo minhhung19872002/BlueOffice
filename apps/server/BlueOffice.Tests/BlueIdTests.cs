@@ -95,6 +95,44 @@ public sealed class BlueIdTests : IDisposable
         Assert.Equal(2, await scope.ServiceProvider.GetRequiredService<BlueOfficeDbContext>().Users.CountAsync(u => u.Subject == alice.Sub));
     }
 
+    [Fact]
+    public async Task EditorSessionsAndCoAuthoringWriteInTheirTenant()
+    {
+        var alice = FakeBlueId.Person.Member(FakeBlueId.TenantA);
+        var carol = FakeBlueId.Person.Member(FakeBlueId.TenantB);
+        var a = Bearer(_id.AccessToken(alice));
+        using var content = new ByteArrayContent("v1"u8.ToArray());
+        var created = await a.PostAsync(new Uri("/api/files?name=a.docx", UriKind.Relative), content);
+        var fileId = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString();
+        var res = await a.PostAsJsonAsync(new Uri("/api/sessions", UriKind.Relative), new { fileId });
+        Assert.Equal(HttpStatusCode.Created, res.StatusCode);
+        var session = await res.Content.ReadFromJsonAsync<JsonElement>();
+        var sid = session.GetProperty("sessionId").GetString();
+        var secret = session.GetProperty("sessionToken").GetString();
+
+        // The session's own token works without a BlueID token, in the session's tenant.
+        using var anon = _app.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        anon.DefaultRequestHeaders.Add("X-Session-Token", secret);
+        Assert.Equal("v1"u8.ToArray(), await anon.GetByteArrayAsync(new Uri($"/api/sessions/{sid}/contents", UriKind.Relative)));
+
+        // A person of another organization cannot use it, even with the secret.
+        var c = Bearer(_id.AccessToken(carol));
+        c.DefaultRequestHeaders.Add("X-Session-Token", secret);
+        Assert.Equal(HttpStatusCode.Forbidden, (await c.GetAsync(new Uri($"/api/sessions/{sid}", UriKind.Relative))).StatusCode);
+
+        await using (var ws = await _app.ConnectAsync($"{session.GetProperty("collab").GetProperty("url").GetString()}&token={secret}"))
+        {
+            await ws.WaitEventAsync("welcome");
+        }
+
+        using var scope = _app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<BlueOfficeDbContext>();
+        var room = await db.CollabSessions.SingleAsync();
+        Assert.Equal(FakeBlueId.TenantA, room.TenantId);
+        Assert.StartsWith($"local@{FakeBlueId.TenantA}/", room.RoomKey, StringComparison.Ordinal);
+        Assert.All(await db.AuditEntries.ToListAsync(), e => Assert.Equal(FakeBlueId.TenantA, e.TenantId));
+    }
+
     private async Task<HttpResponseMessage> PushAsync(string set)
     {
         using var client = _app.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });

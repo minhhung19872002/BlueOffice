@@ -5,6 +5,7 @@ using BlueOffice.Api.Auth;
 using BlueOffice.Api.Collab;
 using BlueOffice.Api.Common;
 using BlueOffice.Domain;
+using BlueOffice.Infrastructure.Data;
 using BlueOffice.Infrastructure.Hosts;
 using Microsoft.Extensions.Options;
 
@@ -55,6 +56,7 @@ public sealed class SessionService(
     UserService users,
     IOptions<CollabOptions> options,
     TimeProvider time,
+    TenantContext tenants,
     ILogger<SessionService> logger)
 {
     private DateTime Now => time.GetUtcNow().UtcDateTime;
@@ -69,6 +71,7 @@ public sealed class SessionService(
         }
 
         IHostStorage storage;
+        var tenant = host.TenantId;
         switch (host.Protocol)
         {
             case HostProtocol.Bohp:
@@ -78,8 +81,17 @@ public sealed class SessionService(
                     throw ApiException.Forbidden("Token is not valid for this file.");
                 }
 
+                if (host.TenantFromToken)
+                {
+                    tenant = claims.Identity.FindFirst("tid")?.Value is { Length: > 0 and <= BlueOfficeDbContext.TenantIdMaxLength } tid
+                        ? tid
+                        : throw ApiException.Forbidden("The host token names no tenant.");
+                }
+
                 storage = bohp;
                 break;
+            case HostProtocol.Wopi when host.TenantFromToken:
+                throw ApiException.BadRequest("A WOPI host cannot name the tenant per token.");
             case HostProtocol.Wopi:
                 storage = wopi;
                 break;
@@ -88,7 +100,7 @@ public sealed class SessionService(
         }
 
         var info = await storage.GetFileAsync(new HostCallContext(host, token), fileId, ct);
-        return await StartAsync(host, storage, fileId, token, info, ct);
+        return await StartAsync(host, storage, fileId, token, info, tenant, ct);
     }
 
     /// <summary>Session from a WOPISrc URL (must belong to a configured WOPI host).</summary>
@@ -104,7 +116,7 @@ public sealed class SessionService(
         var user = await users.CurrentAsync(principal, ct);
         var token = user.Id.ToString();
         var info = await local.GetFileAsync(new HostCallContext(LocalHostStorage.Host, token), fileId, ct);
-        return await StartAsync(LocalHostStorage.Host, local, fileId, token, info, ct);
+        return await StartAsync(LocalHostStorage.Host, local, fileId, token, info, user.TenantId, ct);
     }
 
     /// <summary>Creates a session object for a WebSocket connection authenticated directly with a user JWT.</summary>
@@ -114,8 +126,10 @@ public sealed class SessionService(
         return store.Get(info.SessionId, info.SessionToken, Now)!;
     }
 
-    private async Task<SessionInfo> StartAsync(HostConfig host, IHostStorage storage, string fileId, string token, HostFileInfo info, CancellationToken ct)
+    private async Task<SessionInfo> StartAsync(HostConfig host, IHostStorage storage, string fileId, string token, HostFileInfo info, string tenant, CancellationToken ct)
     {
+        // A host session arrives without a BlueID token: its request runs in the session's tenant from here on (audit row).
+        tenants.Use(tenant);
         if (!info.Permissions.View)
         {
             throw ApiException.Forbidden("No permission to open this file.");
@@ -132,6 +146,7 @@ public sealed class SessionService(
             Storage = storage,
             FileId = fileId,
             AccessToken = token,
+            TenantId = tenant,
             File = info,
             CreatedAt = Now,
             ExpiresAt = Now + options.Value.SessionLifetime,

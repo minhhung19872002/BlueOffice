@@ -23,8 +23,15 @@ public sealed class EditorSession
     /// <summary>File id in the host.</summary>
     public required string FileId { get; init; }
 
-    /// <summary>Collaboration room key ("&lt;host&gt;/&lt;file id&gt;").</summary>
-    public string RoomKey => $"{Host.Name}/{FileId}";
+    /// <summary>Collaboration room key (<see cref="RoomKeyOf"/>).</summary>
+    public string RoomKey => RoomKeyOf(Host.Name, TenantId, FileId);
+
+    /// <summary>
+    /// Room key "&lt;host&gt;/&lt;file id&gt;", or "&lt;host&gt;@&lt;tenant&gt;/&lt;file id&gt;" in a BlueID tenant: two tenants of
+    /// one host never share a room, even when their file ids are equal.
+    /// </summary>
+    public static string RoomKeyOf(string host, string tenantId, string fileId) =>
+        tenantId.Length == 0 ? $"{host}/{fileId}" : $"{host}@{tenantId}/{fileId}";
 
     /// <summary>Access token used to call the host on behalf of the user (local: internal user id).</summary>
     public required string AccessToken { get; set; }
@@ -37,6 +44,9 @@ public sealed class EditorSession
 
     /// <summary>Current permissions.</summary>
     public HostPermissions Permissions => File.Permissions;
+
+    /// <summary>BlueID tenant of the session (<c>""</c> without BlueID): every row the session writes belongs to it.</summary>
+    public string TenantId { get; init; } = "";
 
     /// <summary>Creation time.</summary>
     public DateTime CreatedAt { get; init; }

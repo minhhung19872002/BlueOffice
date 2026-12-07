@@ -289,6 +289,12 @@ public static class SessionEndpoints
             return;
         }
 
+        if (!EnterTenant(ctx, s))
+        {
+            ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return;
+        }
+
         if (!s.Permissions.View)
         {
             ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
@@ -299,11 +305,32 @@ public static class SessionEndpoints
         await rooms.RunConnectionAsync(s, socket, ctx.RequestAborted);
     }
 
-    internal static EditorSession Require(string id, HttpRequest req, SessionStore store, TimeProvider time) =>
-        store.Get(id, req.Headers[TokenHeader], time.GetUtcNow().UtcDateTime)
-        ?? throw (MisdirectedTo(id, req) is { } owner
-            ? new ApiException(StatusCodes.Status421MisdirectedRequest, $"Session belongs to instance '{owner}'.")
-            : new ApiException(StatusCodes.Status401Unauthorized, "Invalid or expired session."));
+    internal static EditorSession Require(string id, HttpRequest req, SessionStore store, TimeProvider time)
+    {
+        var s = store.Get(id, req.Headers[TokenHeader], time.GetUtcNow().UtcDateTime)
+            ?? throw (MisdirectedTo(id, req) is { } owner
+                ? new ApiException(StatusCodes.Status421MisdirectedRequest, $"Session belongs to instance '{owner}'.")
+                : new ApiException(StatusCodes.Status401Unauthorized, "Invalid or expired session."));
+        return EnterTenant(req.HttpContext, s)
+            ? s
+            : throw ApiException.Forbidden("This session belongs to another organization.");
+    }
+
+    /// <summary>
+    /// Runs the request in the session's tenant (a host session's request carries no BlueID token); false when the request
+    /// is already bound to another tenant (a person of one organization holding another organization's session).
+    /// </summary>
+    internal static bool EnterTenant(HttpContext ctx, EditorSession s)
+    {
+        var tenants = ctx.RequestServices.GetRequiredService<TenantContext>();
+        if (!tenants.AllTenants)
+        {
+            return string.Equals(tenants.TenantId, s.TenantId, StringComparison.Ordinal);
+        }
+
+        tenants.Use(s.TenantId);
+        return true;
+    }
 
     /// <summary>Instance named by a session id (<c>{instance}~{guid}</c>) when it is not this one: the proxy sent
     /// the request to the wrong <c>api</c> instance.</summary>

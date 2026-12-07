@@ -6,6 +6,7 @@ using System.Text.Json;
 using BlueOffice.Api.Audit;
 using BlueOffice.Api.Sessions;
 using BlueOffice.Domain;
+using BlueOffice.Infrastructure;
 using BlueOffice.Infrastructure.Data;
 using BlueOffice.Infrastructure.Hosts;
 
@@ -156,6 +157,9 @@ public sealed class CollabRoom
     /// <summary>Room key.</summary>
     public string Key { get; }
 
+    /// <summary>BlueID tenant of the room's sessions (part of <see cref="Key"/>): the rows the room writes belong to it.</summary>
+    public string TenantId { get; private init; } = "";
+
     /// <summary>Host.</summary>
     public HostConfig Host { get; }
 
@@ -229,10 +233,10 @@ public sealed class CollabRoom
     /// <summary>Creates a room, reloading the persisted update log when it matches the host version.</summary>
     public static async Task<CollabRoom> OpenAsync(RoomServices svc, EditorSession first, CancellationToken ct)
     {
-        var room = new CollabRoom(svc, first.RoomKey, first.Host, first.Storage, first.FileId, first.File.Version);
+        var room = new CollabRoom(svc, first.RoomKey, first.Host, first.Storage, first.FileId, first.File.Version) { TenantId = first.TenantId };
         await room.LoadAsync(ct);
         room.SessionRowId = Guid.NewGuid();
-        await using (var scope = svc.Scopes.CreateAsyncScope())
+        await using (var scope = svc.Scopes.CreateTenantScope(room.TenantId))
         {
             var db = scope.ServiceProvider.GetRequiredService<BlueOfficeDbContext>();
             db.CollabSessions.Add(new CollabSession
@@ -470,7 +474,7 @@ public sealed class CollabRoom
                 editors,
                 unsavedChanges = !fullySaved,
             });
-            await using var scope = _svc.Scopes.CreateAsyncScope();
+            await using var scope = _svc.Scopes.CreateTenantScope(TenantId);
             var db = scope.ServiceProvider.GetRequiredService<BlueOfficeDbContext>();
             if (await db.CollabSessions.FindAsync(SessionRowId) is { } row)
             {
@@ -808,7 +812,7 @@ public sealed class CollabRoom
                 sessionId = SessionRowId,
                 editors = editorIds.Zip(editorNames, (id, name) => new { id, name }).ToList(),
             });
-            await using (var scope = _svc.Scopes.CreateAsyncScope())
+            await using (var scope = _svc.Scopes.CreateTenantScope(TenantId))
             {
                 await scope.ServiceProvider.GetRequiredService<AuditService>().RecordAsync(
                     AuditAction.Edit, ResourceKind.File, FileId, string.Join(',', editorIds), string.Join(", ", editorNames),
@@ -1097,7 +1101,7 @@ public sealed class CollabRoom
     private async Task UpdatePeakAsync()
     {
         var count = Connections.Count;
-        await using var scope = _svc.Scopes.CreateAsyncScope();
+        await using var scope = _svc.Scopes.CreateTenantScope(TenantId);
         var db = scope.ServiceProvider.GetRequiredService<BlueOfficeDbContext>();
         if (await db.CollabSessions.FindAsync(SessionRowId) is { } row && row.PeakParticipants < count)
         {

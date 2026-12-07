@@ -24,7 +24,7 @@ export type * from './customXml';
 export * from './cite';
 export type * from './mailMerge';
 export * from './people';
-export { PASSWORD_REQUIRED, WRONG_PASSWORD } from './types';
+export { PASSWORD_REQUIRED, WRONG_PASSWORD, policyBlocksCommand } from './types';
 export {
   AnonymousSession,
   BroadcastBus,

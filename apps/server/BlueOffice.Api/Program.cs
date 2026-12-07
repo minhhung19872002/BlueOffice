@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.HttpOverrides;
 using BlueOffice.Api.BlueAdmin;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -173,6 +174,19 @@ if (config.GetValue("Database:AutoCreate", true))
     using var scope = app.Services.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<BlueOfficeDbContext>();
     await DatabaseMigrator.MigrateAsync(db);
+}
+
+// Behind deploy/web/nginx.conf (`Proxy:TrustForwardedHeaders`): the browser's scheme and host, so the
+// BlueID redirect URIs and the __Host- session cookie are the public site's. Only the proxy reaches the api.
+if (builder.Configuration.GetValue<bool>("Proxy:TrustForwardedHeaders"))
+{
+    var forwarded = new ForwardedHeadersOptions
+    {
+        ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto | ForwardedHeaders.XForwardedHost,
+    };
+    forwarded.KnownIPNetworks.Clear();
+    forwarded.KnownProxies.Clear();
+    app.UseForwardedHeaders(forwarded);
 }
 
 app.UseExceptionHandler();

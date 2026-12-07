@@ -127,6 +127,7 @@ import {
   type SlideShowSetup,
   type VbaProjectInfo,
   type RemoteAction,
+  policyBlocksCommand,
 } from '@blueoffice/platform';
 import {
   CommentThreads,
@@ -2535,6 +2536,8 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
 
   const registry = useMemo(() => {
     const reg = new CommandRegistry<SlideEditorState>();
+    // The organization's policy (BlueAdmin) turns BlueScript / signing commands off.
+    reg.setBlocked((id) => policyBlocksCommand(platform.policy, id));
     // The latest engine result, read when a command runs or the ribbon asks: the registry is
     // not rebuilt for each result (it was, on every keystroke; docs/perf/RESULTS.md step 4).
     const cur = () => ctrl.last;

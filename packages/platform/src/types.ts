@@ -3550,11 +3550,46 @@ export interface UserInfo {
   avatarUrl?: string;
 }
 
+/**
+ * The organization's BlueOffice policy, as the server serves it at `GET /api/org/policy` (set by
+ * the organization's administrators in BlueAdmin, `docs/deploy/blueadmin.md`).
+ */
+export interface OrganizationPolicy {
+  addins: 'ALL' | 'TRUSTED_ONLY' | 'NONE';
+  vbaMacros: 'KEEP' | 'BLOCK_UPLOAD';
+  blueScript: 'ALLOWED' | 'NO_SCHEDULES' | 'DISABLED';
+  digitalSignatures: 'ALLOWED' | 'DISABLED';
+  signatureTimestampUrl: string | null;
+  externalSharing: 'ANYONE' | 'ORG_ONLY' | 'DISABLED';
+  linkMaxDays: number;
+  defaultFormats: { doc: 'docx' | 'odt'; sheet: 'xlsx' | 'ods'; slide: 'pptx' | 'odp' };
+}
+
+/** Whether the organization's policy turns a command off (BlueScript, signing). */
+export function policyBlocksCommand(policy: OrganizationPolicy | undefined, id: string): boolean {
+  if (!policy) return false;
+  // Viewing a document's VBA code stays: it never runs.
+  if (policy.blueScript === 'DISABLED' && id.startsWith('script.') && id !== 'script.viewMacros')
+    return true;
+  // Signing is off; checking signatures others made stays.
+  if (
+    policy.digitalSignatures === 'DISABLED' &&
+    ['file.sign', 'file.signLine', 'file.exportSignedPdf'].includes(id)
+  )
+    return true;
+  return false;
+}
+
 export interface AuthSession {
   readonly user: UserInfo | null;
   getAccessToken(): Promise<string | null>;
   signIn(): Promise<void>;
   signOut(): Promise<void>;
+  /**
+   * Extra headers of requests to the BlueOffice server: a cookie session of the server (BFF) has no
+   * token for the page and needs its anti-forgery header on writes instead.
+   */
+  requestHeaders?(): Promise<Record<string, string>>;
 }
 
 /** Messages between windows of the app (presenter ↔ audience screen). */
@@ -3845,6 +3880,8 @@ export interface Platform {
   sheet?: import('./sheet').SheetHost;
   /** Digital signatures (absent where not available). */
   signing?: SigningService;
+  /** The organization's policy (signed in to a BlueOffice server); absent = no restriction. */
+  policy?: OrganizationPolicy;
   /** "Check for updates" (desktop). */
   updates?: UpdateService;
   /** Video encoding (WebCodecs where the browser / webview has it). */

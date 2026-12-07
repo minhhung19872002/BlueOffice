@@ -67,3 +67,19 @@ Khoá: `python scripts/dev-product-key.py blueoffice` trong kho BlueID → `blue
 
 Một nút: thu hồi và chống trùng sự kiện nằm trong bộ nhớ (mặc định của gói). Nhiều nút api: bật `PollEvents` ở mỗi nút
 (việc chia sẻ kho thu hồi qua Redis là việc tiếp theo, xem `docs/PROGRESS.md`).
+
+## Ứng dụng web
+
+Web đăng nhập qua máy chủ (backend for frontend): trang không giữ thẻ nào, chỉ có cookie `__Host-bo_session`
+của máy chủ; mọi lệnh ghi gửi kèm `X-BlueOffice-Csrf: 1` (`BffSession`, `packages/platform/src/web/bff.ts`).
+
+- Khi mở, web gọi `GET /api/auth/session`; có trả lời là dùng phiên máy chủ (nút "Đăng nhập" / tên người dùng),
+  không có thì quay về cấu hình OIDC cũ (`Auth:WebClient`) hoặc ẩn danh.
+- Đăng nhập: chuyển tới `/api/auth/signin?returnUrl=<đường dẫn hiện tại>`; BlueID trả về `/signin-oidc` của cùng origin.
+- Đăng xuất: `POST /api/auth/signout` với `Accept: application/json` trả `{ url }` (end-session của BlueID kèm
+  `id_token_hint`), web tự chuyển tới đó.
+- Sau khi đăng nhập, web đọc `GET /api/org/policy` (cài đặt tổ chức đặt ở BlueAdmin, `docs/deploy/blueadmin.md`).
+
+Web và API phải cùng origin. Dev: `BLUEOFFICE_API_PROXY=http://localhost:5300 pnpm dev` (web ở **5310**, đổi bằng
+`BLUEOFFICE_WEB_PORT`; cổng 5173 là của BlueChat/BlueMail). Proxy Vite giữ nguyên `Host` cho `/api/auth`, `/signin-oidc`,
+`/signout-callback-oidc` để BlueID trả về đúng `http://localhost:5310`. Production: `deploy/web/nginx.conf` (cùng origin sẵn).

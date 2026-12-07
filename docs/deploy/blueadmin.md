@@ -32,11 +32,11 @@ phẩm ở BlueAdmin: `OFFICE`. Chỉ bật khi có `BlueId:Issuer` (xem [blueid
 |---|---|---|
 | `addins` | `ALL` / `TRUSTED_ONLY` / `NONE` | Máy chủ: danh mục add-in của người dùng và cài đặt add-in |
 | `vbaMacros` | `KEEP` / `BLOCK_UPLOAD` | Máy chủ: tải lên/đổi tên thành `.docm .dotm .xlsm .xltm .xlam .pptm .potm .ppsm .ppam` → 422 (BlueOffice không bao giờ chạy VBA) |
-| `blueScript` | `ALLOWED` / `NO_SCHEDULES` / `DISABLED` | Máy chủ: tạo lịch và chạy theo lịch; ứng dụng đọc `GET /api/org/policy` |
-| `digitalSignatures`, `signatureTimestampUrl` | `ALLOWED` / `DISABLED`; URL RFC 3161 | Ứng dụng đọc `GET /api/org/policy` |
+| `blueScript` | `ALLOWED` / `NO_SCHEDULES` / `DISABLED` | Máy chủ: tạo lịch và chạy theo lịch. Web (`GET /api/org/policy`): `DISABLED` tắt mọi lệnh `script.*` trừ xem mã VBA |
+| `digitalSignatures`, `signatureTimestampUrl` | `ALLOWED` / `DISABLED`; URL RFC 3161 | Web: `DISABLED` tắt ký, dòng chữ ký, xuất PDF đã ký (kiểm chữ ký vẫn còn); URL dấu thời gian thay mặc định của bản build |
 | `externalSharing` | `ANYONE` / `ORG_ONLY` / `DISABLED` | Máy chủ: tạo liên kết, mở liên kết (`ORG_ONLY` cần đăng nhập cùng tenant) |
 | `linkMaxDays` | 0–3650 (0 = không giới hạn) | Máy chủ: liên kết mới phải có hạn ≤ số ngày này |
-| `defaultDocFormat`, `defaultSheetFormat`, `defaultSlideFormat` | `DOCX`/`ODT`, `XLSX`/`ODS`, `PPTX`/`ODP` | Ứng dụng đọc `GET /api/org/policy` |
+| `defaultDocFormat`, `defaultSheetFormat`, `defaultSlideFormat` | `DOCX`/`ODT`, `XLSX`/`ODS`, `PPTX`/`ODP` | Có trong `GET /api/org/policy`; ứng dụng **chưa** dùng làm định dạng lưu mặc định |
 
 Cài đặt được đệm 30 giây ở mỗi nút api (nhiều nút: có thể trễ tới 30 giây). Trạng thái người dùng ở thẻ lấy từ thẻ BlueID
 (`lic` ở lần dùng gần nhất) và sự kiện `user.disabled` / `user.enabled` / `user.deleted` / `user.restored`.

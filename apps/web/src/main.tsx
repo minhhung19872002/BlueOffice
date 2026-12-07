@@ -18,11 +18,13 @@ import {
   type FetchLike,
   type HostedApp,
 } from '@blueoffice/hosted';
-import { WINDOW_PARAM, type OidcSession, type Platform } from '@blueoffice/platform';
+import { OidcSession, WINDOW_PARAM, type Platform } from '@blueoffice/platform';
 import {
   AUTH_CALLBACK_PATH,
+  BffSession,
   createWebAuth,
   createWebPlatform,
+  fetchOrganizationPolicy,
   registerServiceWorker,
 } from '@blueoffice/platform/web';
 import { BlueSheetEditor } from '@blueoffice/sheet-editor';
@@ -276,9 +278,16 @@ async function embed(platform: Platform): Promise<void> {
 
 /** Standalone web app: local files, optional OIDC sign-in (server `Auth:WebClient`). */
 async function standalone(): Promise<void> {
-  const auth: OidcSession | null = await createWebAuth({ api, base }).catch(() => null);
+  const auth: OidcSession | BffSession | null = await createWebAuth({ api, base }).catch(
+    () => null,
+  );
   let notice: string | undefined;
-  if (auth && relPath === `/${AUTH_CALLBACK_PATH}`) {
+  // BlueID through the server (BFF): a failed sign-in comes back as ?signin_error=.
+  const signinError = params.get('signin_error');
+  if (auth instanceof BffSession && signinError) {
+    notice = authText(language, 'signInFailed', { message: signinError });
+  }
+  if (auth instanceof OidcSession && relPath === `/${AUTH_CALLBACK_PATH}`) {
     try {
       const back = await auth.handleRedirect(window.location.href);
       window.history.replaceState(null, '', back.startsWith('/') ? back : base);
@@ -296,9 +305,12 @@ async function standalone(): Promise<void> {
     // Old routes (/write, /docs, /sheets, /slides) keep working.
     window.history.replaceState(null, '', redirect + window.location.search + window.location.hash);
   }
+  // The organization's policy (BlueAdmin): signing, BlueScript, time-stamping authority.
+  const policy = await fetchOrganizationPolicy(api, auth);
   let platform = createWebPlatform({
     storage: (files) => new LocalStorageProvider(files),
     ...(auth ? { auth } : {}),
+    ...(policy ? { policy } : {}),
   });
   // A window of View › New Window: the same document, edits shared with the other window.
   const windowId = params.get(WINDOW_PARAM);

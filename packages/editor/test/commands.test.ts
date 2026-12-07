@@ -61,3 +61,17 @@ describe('CommandRegistry', () => {
     expect(r.match(key('*', 'Digit8'))?.id).toBe('view.formattingMarks');
   });
 });
+
+describe('CommandRegistry.setBlocked (organization policy)', () => {
+  it('a blocked command is neither enabled nor run', async () => {
+    const r = new CommandRegistry<null>();
+    let ran = 0;
+    r.register({ id: 'file.sign', run: () => void ran++ });
+    r.setBlocked((id) => id === 'file.sign');
+    expect(r.isEnabled('file.sign', null)).toBe(false);
+    expect(await r.execute('file.sign', null)).toBe(false);
+    r.setBlocked(null);
+    expect(await r.execute('file.sign', null)).toBe(true);
+    expect(ran).toBe(1);
+  });
+});

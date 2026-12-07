@@ -10,8 +10,13 @@ import { build, defineConfig, type Plugin, type ProxyOptions } from 'vite';
 // (`/api` with the `/api/present` WebSockets, `/hosting`, `/collab` WebSocket); used by the
 // collaboration E2E.
 const api = process.env.BLUEOFFICE_API_PROXY;
+// Sign-in with BlueID through the server (BFF, docs/deploy/blueid.md) keeps the browser's Host, so
+// BlueID returns to this origin (`http://localhost:5310/signin-oidc`) and the session cookie is ours.
 const proxy: Record<string, ProxyOptions> | undefined = api
   ? {
+      '/api/auth': { target: api, changeOrigin: false },
+      '/signin-oidc': { target: api, changeOrigin: false },
+      '/signout-callback-oidc': { target: api, changeOrigin: false },
       '/api': { target: api, changeOrigin: true, ws: true },
       '/hosting': { target: api, changeOrigin: true },
       '/collab': { target: api, changeOrigin: true, ws: true },
@@ -110,7 +115,12 @@ function addinSdk(): Plugin {
 export default defineConfig({
   plugins: [react(), serviceWorker(), addinSdk()],
   worker: { format: 'es' },
-  server: { port: 5173, strictPort: true, ...(proxy ? { proxy } : {}) },
+  // 5310: the Blue suite's dev port of BlueOffice (5173 is BlueChat and BlueMail's).
+  server: {
+    port: Number(process.env.BLUEOFFICE_WEB_PORT ?? 5310),
+    strictPort: true,
+    ...(proxy ? { proxy } : {}),
+  },
   preview: proxy ? { proxy } : {},
   build: { target: 'es2022', sourcemap: true },
 });

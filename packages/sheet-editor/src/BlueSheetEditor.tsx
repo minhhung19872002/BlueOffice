@@ -83,6 +83,7 @@ import {
   webFormats,
   webOpenExtensions,
   withExtension,
+  policyBlocksCommand,
 } from '@blueoffice/platform';
 import {
   CommentThreads,
@@ -3182,6 +3183,8 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
 
   const registry = useMemo(() => {
     const reg = new CommandRegistry<SheetEditorState>();
+    // The organization's policy (BlueAdmin) turns BlueScript / signing commands off.
+    reg.setBlocked((id) => policyBlocksCommand(platform.policy, id));
     const guard = async (
       st: SheetEditorState,
       f: (s: SheetEditorState) => Promise<unknown>,

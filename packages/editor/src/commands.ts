@@ -19,6 +19,13 @@ export class CommandRegistry<S> {
   private repeatable: ((id: string) => boolean) | null = null;
   /** Last command run through `execute` that `repeatable` accepted (F4 "repeat"). */
   lastRepeatable: string | null = null;
+  /** Commands the organization's policy turns off (`Platform.policy`): never enabled, never run. */
+  private blocked: ((id: string) => boolean) | null = null;
+
+  /** Turns commands off whatever their own state (organization policy). */
+  setBlocked(pred: ((id: string) => boolean) | null): void {
+    this.blocked = pred;
+  }
 
   register(cmd: Command<S>): () => void {
     if (this.commands.has(cmd.id)) throw new Error(`command already registered: ${cmd.id}`);
@@ -78,7 +85,7 @@ export class CommandRegistry<S> {
 
   isEnabled(id: string, state: S): boolean {
     const c = this.commands.get(id);
-    return !!c && (c.isEnabled?.(state) ?? true);
+    return !!c && !this.blocked?.(id) && (c.isEnabled?.(state) ?? true);
   }
 
   isChecked(id: string, state: S): boolean {
@@ -88,7 +95,7 @@ export class CommandRegistry<S> {
   /** Run a command if it exists and is enabled. Returns whether it ran. */
   async execute(id: string, state: S): Promise<boolean> {
     const c = this.commands.get(id);
-    if (!c || !(c.isEnabled?.(state) ?? true)) return false;
+    if (!c || this.blocked?.(id) || !(c.isEnabled?.(state) ?? true)) return false;
     if (this.repeatable?.(id)) this.lastRepeatable = id;
     await c.run(state);
     return true;

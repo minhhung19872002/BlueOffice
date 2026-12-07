@@ -52,6 +52,8 @@ services:
     environment:
       <<: *server-env
       Role: api
+      # Behind deploy/web/nginx.conf: the browser's scheme and host (BlueID redirect URIs, cookies).
+      Proxy__TrustForwardedHeaders: 'true'
     ports:
       - '${API_BIND:-127.0.0.1}:${API_PORT:-8080}:8080'
     depends_on:

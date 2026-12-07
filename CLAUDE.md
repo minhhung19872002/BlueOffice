@@ -77,7 +77,7 @@ cargo run -p bo-cli -- fidelity-report [--no-validate]   # chạy scripts/fideli
 # Web (sau khi đổi Rust phải build lại WASM)
 pnpm install
 pnpm build:wasm                                # crates/bo-wasm → packages/engine-wasm/pkg
-pnpm dev                                       # http://localhost:5173/doc
+pnpm dev                                       # http://localhost:5310/doc (BLUEOFFICE_WEB_PORT); BLUEOFFICE_API_PROXY=http://localhost:5300 → đăng nhập BlueID qua server (docs/deploy/blueid.md)
 pnpm --filter @blueoffice/web build
 pnpm lint && pnpm typecheck && pnpm test       # test parity cần bo-cli (tự build nếu thiếu)
 pnpm license-check

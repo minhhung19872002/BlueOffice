@@ -215,6 +215,17 @@ public static class BlueIdSetup
                     ctx.ProtocolMessage.SetParameter("claims", ClaimsRequest(ctx.Properties.Items.TryGetValue("claims", out var c) ? c : null));
                     return Task.CompletedTask;
                 };
+                // The web app signs out with fetch (it cannot follow a cross-origin redirect): with Accept: application/json the
+                // end-session URL of BlueID comes back as JSON and the app navigates there itself.
+                o.Events.OnRedirectToIdentityProviderForSignOut = async ctx =>
+                {
+                    if (ctx.Request.Headers.Accept.ToString().Contains("application/json", StringComparison.OrdinalIgnoreCase))
+                    {
+                        ctx.Response.StatusCode = StatusCodes.Status200OK;
+                        await ctx.Response.WriteAsJsonAsync(new { url = ctx.ProtocolMessage.CreateLogoutRequestUrl() });
+                        ctx.HandleResponse();
+                    }
+                };
                 o.Events.OnPushAuthorization = async ctx =>
                 {
                     var issuer = (await ctx.Options.ConfigurationManager!.GetConfigurationAsync(ctx.HttpContext.RequestAborted)).Issuer;

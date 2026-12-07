@@ -58,6 +58,7 @@ import {
   updateNotice,
   webFormats,
   withExtension,
+  policyBlocksCommand,
 } from '@blueoffice/platform';
 import {
   Ribbon,
@@ -1419,6 +1420,8 @@ function EditorInner({
   /* eslint-disable react-hooks/refs */
   const registry: Registry = useMemo(() => {
     const r = new CommandRegistry<EditorState>();
+    // The organization's policy (BlueAdmin) turns BlueScript / signing commands off.
+    r.setBlocked((id) => policyBlocksCommand(platform.policy, id));
     const hasDoc = (s: EditorState) => !!s.doc;
     const run = async (c: EditCommand) => {
       await controller.current?.run(c);

@@ -14,6 +14,7 @@ import type {
   FontDescriptor,
   FontSource,
   OpenedFile,
+  OrganizationPolicy,
   Platform,
   PrintService,
   ShellIntegration,
@@ -41,7 +42,8 @@ export { WebSigning } from './signing';
 export type { SignatureBackend, WebSigningOptions } from './signing';
 
 export { WebEngineHost, createWebSheetHost, webSheetTransport };
-export { createWebAuth, AUTH_CALLBACK_PATH } from './auth';
+export { createWebAuth, fetchOrganizationPolicy, AUTH_CALLBACK_PATH } from './auth';
+export { BffSession } from './bff';
 export { registerServiceWorker } from './pwa';
 
 /** A file handle of the File System Access API (WICG spec; only the parts used here). */
@@ -312,6 +314,21 @@ export interface WebPlatformOptions {
   storage?: (files: FileAccess) => DocumentStorage;
   /** Signed-in session (OIDC, see {@link createWebAuth}); anonymous when absent. */
   auth?: AuthSession;
+  /** The organization's policy (see {@link fetchOrganizationPolicy}); absent = no restriction. */
+  policy?: OrganizationPolicy;
+}
+
+/**
+ * Headers of a request to the BlueOffice server: the bearer token of an OIDC session, the
+ * anti-forgery header of the server's cookie session (BFF), nothing when anonymous.
+ */
+export async function serverHeaders(auth?: AuthSession): Promise<Record<string, string>> {
+  if (!auth) return {};
+  const [token, extra] = await Promise.all([
+    auth.getAccessToken().catch(() => null),
+    auth.requestHeaders?.() ?? Promise.resolve({}),
+  ]);
+  return token ? { ...extra, Authorization: `Bearer ${token}` } : { ...extra };
 }
 
 /** Build the web platform. */
@@ -332,7 +349,8 @@ export function createWebPlatform(opts: WebPlatformOptions = {}): Platform {
   const signing = new WebSigning(engine, {
     defaults: {
       remoteUrl: env.VITE_BO_REMOTE_SIGN_URL ?? null,
-      tsaUrl: env.VITE_BO_TSA_URL ?? null,
+      // The organization's time-stamping authority (BlueAdmin) before the build's default.
+      tsaUrl: opts.policy?.signatureTimestampUrl ?? env.VITE_BO_TSA_URL ?? null,
     },
     anchorsUrl: env.VITE_BO_TRUST_ANCHORS_URL ?? `${baseUrl}trust/anchors.pem`,
     // CRL / OCSP through the BlueOffice server (browsers cannot reach CAs: CORS).
@@ -340,8 +358,8 @@ export function createWebPlatform(opts: WebPlatformOptions = {}): Platform {
       ? {
           url: env.VITE_BO_REVOCATION_PROXY_URL,
           auth: async () => {
-            const token = await (opts.auth?.getAccessToken() ?? Promise.resolve(null));
-            return token ? { headers: { Authorization: `Bearer ${token}` } } : {};
+            const headers = await serverHeaders(opts.auth);
+            return Object.keys(headers).length > 0 ? { headers } : {};
           },
         }
       : undefined,
@@ -355,6 +373,7 @@ export function createWebPlatform(opts: WebPlatformOptions = {}): Platform {
     print: new WebPrint(),
     engine,
     auth: opts.auth ?? new AnonymousSession(),
+    ...(opts.policy ? { policy: opts.policy } : {}),
     window: new WebWindow(),
     offline: new IndexedDbCache(),
     shell: new WebShell(),
@@ -384,10 +403,7 @@ export function createWebPlatform(opts: WebPlatformOptions = {}): Platform {
       ? {
           translation: new ServerTranslationProvider({
             baseUrl: env.VITE_BO_TRANSLATE_URL ?? '',
-            headers: async (): Promise<Record<string, string>> => {
-              const token = await (opts.auth?.getAccessToken() ?? Promise.resolve(null));
-              return token ? { Authorization: `Bearer ${token}` } : {};
-            },
+            headers: () => serverHeaders(opts.auth),
           }),
         }
       : {}),
@@ -398,10 +414,7 @@ export function createWebPlatform(opts: WebPlatformOptions = {}): Platform {
       ? {
           ai: new ServerAiProvider({
             baseUrl: env.VITE_BO_AI_URL ?? '',
-            headers: async (): Promise<Record<string, string>> => {
-              const token = await (opts.auth?.getAccessToken() ?? Promise.resolve(null));
-              return token ? { Authorization: `Bearer ${token}` } : {};
-            },
+            headers: () => serverHeaders(opts.auth),
           }),
         }
       : {}),
@@ -412,10 +425,7 @@ export function createWebPlatform(opts: WebPlatformOptions = {}): Platform {
       ? {
           addins: new ServerAddinCatalog({
             baseUrl: env.VITE_BO_ADDINS_URL ?? '',
-            headers: async (): Promise<Record<string, string>> => {
-              const token = await (opts.auth?.getAccessToken() ?? Promise.resolve(null));
-              return token ? { Authorization: `Bearer ${token}` } : {};
-            },
+            headers: () => serverHeaders(opts.auth),
           }),
         }
       : {}),
@@ -427,10 +437,7 @@ export function createWebPlatform(opts: WebPlatformOptions = {}): Platform {
         mode: env.VITE_BO_DICTATION,
         server: {
           baseUrl: env.VITE_BO_DICTATION_URL ?? '',
-          headers: async (): Promise<Record<string, string>> => {
-            const token = await (opts.auth?.getAccessToken() ?? Promise.resolve(null));
-            return token ? { Authorization: `Bearer ${token}` } : {};
-          },
+          headers: () => serverHeaders(opts.auth),
         },
       });
       return dictation ? { dictation } : {};
@@ -444,10 +451,7 @@ export function createWebPlatform(opts: WebPlatformOptions = {}): Platform {
         lang: () => document.documentElement.lang || 'vi-VN',
         server: {
           baseUrl: env.VITE_BO_HANDWRITING_URL ?? '',
-          headers: async (): Promise<Record<string, string>> => {
-            const token = await (opts.auth?.getAccessToken() ?? Promise.resolve(null));
-            return token ? { Authorization: `Bearer ${token}` } : {};
-          },
+          headers: () => serverHeaders(opts.auth),
         },
       });
       return handwriting ? { handwriting } : {};
@@ -458,10 +462,7 @@ export function createWebPlatform(opts: WebPlatformOptions = {}): Platform {
       ? {
           remoteShow: new ServerRemoteShow({
             baseUrl: env.VITE_BO_PRESENT_URL ?? '',
-            headers: async (): Promise<Record<string, string>> => {
-              const token = await (opts.auth?.getAccessToken() ?? Promise.resolve(null));
-              return token ? { Authorization: `Bearer ${token}` } : {};
-            },
+            headers: () => serverHeaders(opts.auth),
           }),
         }
       : {}),
@@ -472,10 +473,7 @@ export function createWebPlatform(opts: WebPlatformOptions = {}): Platform {
     // which answers 404 until an administrator enables it (docs/deploy/web-data.md).
     dataSources: createBrowserQueryData({
       proxyBaseUrl: env.VITE_BO_WEBDATA_URL === 'off' ? null : (env.VITE_BO_WEBDATA_URL ?? ''),
-      headers: async (): Promise<Record<string, string>> => {
-        const token = await (opts.auth?.getAccessToken() ?? Promise.resolve(null));
-        return token ? { Authorization: `Bearer ${token}` } : {};
-      },
+      headers: () => serverHeaders(opts.auth),
     }),
   };
 }

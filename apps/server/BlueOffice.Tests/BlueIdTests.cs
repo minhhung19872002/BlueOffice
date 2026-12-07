@@ -204,7 +204,24 @@ public sealed class BlueIdTests : IDisposable
         withHeader.Headers.Add("X-BlueOffice-Csrf", "1");
         Assert.True((await browser.SendAsync(withHeader)).IsSuccessStatusCode);
 
+        // The web app signs out with fetch: BlueID's end-session URL comes back as JSON, with the ID token as hint.
+        using (var signout = new HttpRequestMessage(HttpMethod.Post, "/api/auth/signout"))
+        {
+            signout.Headers.Add("X-BlueOffice-Csrf", "1");
+            signout.Headers.Accept.ParseAdd("application/json");
+            var r = await browser.SendAsync(signout);
+            Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+            var url = (await r.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("url").GetString()!;
+            Assert.StartsWith(FakeBlueId.Issuer + "connect/logout?", url, StringComparison.Ordinal);
+            Assert.Contains("id_token_hint=", url, StringComparison.Ordinal);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await browser.GetAsync(new Uri("/api/me", UriKind.Relative))).StatusCode);
+        }
+
         // Back-channel logout ends the cookie session too.
+        var again = (await browser.GetAsync(new Uri("/api/auth/signin?returnUrl=/doc", UriKind.Relative))).Headers.Location!;
+        var q2 = System.Web.HttpUtility.ParseQueryString(again.Query);
+        await browser.GetAsync(new Uri($"/signin-oidc?code={_id.Authorize(again, alice)}&state={Uri.EscapeDataString(q2["state"]!)}", UriKind.Relative));
+        Assert.Equal(HttpStatusCode.OK, (await browser.GetAsync(new Uri("/api/me", UriKind.Relative))).StatusCode);
         using var plain = _app.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
         using var logout = new FormUrlEncodedContent([new("logout_token", _id.LogoutToken(alice))]);
         Assert.Equal(HttpStatusCode.OK, (await plain.PostAsync(new Uri("/blueid/backchannel-logout", UriKind.Relative), logout)).StatusCode);

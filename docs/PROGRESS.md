@@ -91,9 +91,11 @@ neo tuyệt đối, dán slide sang deck khác, connector trong nhóm lật) đ�
     chức khi khởi động và khi đăng nhập/đăng xuất, cửa sổ soạn thảo đang mở giữ cài đặt cũ; phép thử nhận database PostgreSQL
     cũ (`MigrationTests.PostgresMigrationsAndAdoptionWhenConfigured`, chỉ chạy khi có `BO_TEST_POSTGRES`) đỏ từ trước
     (tạo schema mới nhất rồi giả làm database ≤ 0.6), cần viết lại.
-    Chưa chạy thử bản desktop release thật với BlueID thật (2026-12-07: máy thiếu bộ nhớ dừng bản build, BlueID dev đang tắt);
-    đăng nhập desktop mới kiểm bằng phép thử đơn vị và mô phỏng giao thức với BlueID dev thật (`desktop-services.test.ts`,
-    `oidc_cmds.rs`).
+    Đã chạy thử bản desktop release thật (2026-12-07, `bluedoc.exe`, BlueID dev 1.28, API dev 5300): nút Đăng nhập mở trang
+    authorize của BlueID (client `blueoffice-desktop`, PKCE S256, `resource`, redirect loopback `127.0.0.1:<cổng>/oauth/callback`);
+    sau khi đăng nhập `ana.nguyen@acme.test`, app tự đổi mã lấy token, hiện tên "Nguyễn Ana" và gọi `GET /api/org/policy`
+    bằng bearer (CORS 204 → 200). Chrome trên máy dev không tin CA dev của BlueID nên phần trình duyệt (điền form đăng nhập,
+    trả mã về cổng loopback của app) chạy bằng script; phần của app là thật.
 10. **Mã hoá**: Agile Encryption đã kiểm chéo hai chiều với một cài đặt độc lập (msoffcrypto-tool, `crates/bo-crypto/tests/interop.rs`).
 
 ## Lịch sử

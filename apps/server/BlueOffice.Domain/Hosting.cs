@@ -92,7 +92,10 @@ public sealed record HostCallContext(HostConfig Host, string AccessToken);
 public sealed record HostPermissions(bool View, bool Comment, bool Edit, bool Share, bool Download)
 {
     /// <summary>Nothing allowed.</summary>
-    public static HostPermissions None { get; } = new(false, false, false, false, false);
+    public static HostPermissions None { get; } = new(false, false, false, false, false) { Print = false };
+
+    /// <summary>The user may print (WOPI CheckFileInfo <c>DisablePrint</c> = false; BOHP: always).</summary>
+    public bool Print { get; init; } = true;
 
     /// <summary>Maps a local role to host-style permissions.</summary>
     public static HostPermissions FromRole(ShareRole role) => new(

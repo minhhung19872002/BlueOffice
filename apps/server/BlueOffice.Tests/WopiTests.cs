@@ -82,6 +82,9 @@ public sealed class FakeWopiHost : IAsyncDisposable
     /// <summary>Number of requests with an invalid proof.</summary>
     public int ProofFailures => _proofFailures;
 
+    /// <summary>CheckFileInfo <c>DisablePrint</c> / <c>DisableExport</c> (e.g. a mail sensitivity label).</summary>
+    public bool NoPrintNoExport { get; set; }
+
     /// <summary>CheckFileInfo sends <c>Version</c> as a JSON number (seen in some hosts).</summary>
     public bool NumericVersion { get; set; }
 
@@ -173,6 +176,8 @@ public sealed class FakeWopiHost : IAsyncDisposable
                 SupportsUpdate = true,
                 SupportsRename = true,
                 UserCanRename = true,
+                DisablePrint = NoPrintNoExport,
+                DisableExport = NoPrintNoExport,
             });
         });
 
@@ -556,6 +561,27 @@ public sealed class WopiTests : IAsyncLifetime
         _wopi.Versions["notes"] = 1;
         _wopi.Names["notes"] = "notes.odt";
         Assert.Equal("view", (await OpenAsync(file: "notes")).GetProperty("mode").GetString());
+    }
+
+    [Fact]
+    public async Task DisablePrintAndDisableExportReachTheSession()
+    {
+        _wopi.NoPrintNoExport = true;
+        var s = await OpenAsync(action: "view");
+        var p = s.GetProperty("permissions");
+        Assert.False(p.GetProperty("print").GetBoolean());
+        Assert.False(p.GetProperty("download").GetBoolean());
+        var c = SessionClient(s);
+        foreach (var action in new[] { "print", "export", "download" })
+        {
+            var r = await c.PostAsJsonAsync(new Uri($"/api/sessions/{Sid(s)}/audit", UriKind.Relative), new { action, detail = "x" });
+            Assert.Equal(HttpStatusCode.Forbidden, r.StatusCode);
+        }
+
+        _wopi.NoPrintNoExport = false;
+        var allowed = (await OpenAsync(action: "view")).GetProperty("permissions");
+        Assert.True(allowed.GetProperty("print").GetBoolean());
+        Assert.True(allowed.GetProperty("download").GetBoolean());
     }
 
     [Fact]

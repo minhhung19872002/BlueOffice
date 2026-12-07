@@ -96,6 +96,11 @@ public static class SessionEndpoints
                 throw ApiException.BadRequest("Only print, export and download can be reported.");
             }
 
+            if (body.Action is AuditAction.Print && !s.Permissions.Print)
+            {
+                throw ApiException.Forbidden("The host does not allow printing this file.");
+            }
+
             if (body.Action is AuditAction.Export or AuditAction.Download && !s.Permissions.Download)
             {
                 throw ApiException.Forbidden("Download is not allowed.");

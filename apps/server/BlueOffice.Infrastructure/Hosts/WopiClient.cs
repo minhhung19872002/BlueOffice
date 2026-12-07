@@ -160,7 +160,7 @@ public sealed class WopiClient(IHttpClientFactory httpFactory, WopiProofKeys pro
             i.Size,
             i.Version ?? "",
             i.OwnerId,
-            new HostPermissions(View: true, Comment: canWrite, Edit: canWrite, Share: i.FileSharingUrl is not null, Download: !i.DisableExport),
+            new HostPermissions(View: true, Comment: canWrite, Edit: canWrite, Share: i.FileSharingUrl is not null, Download: !i.DisableExport) { Print = !i.DisablePrint },
             new HostUser(i.UserId ?? "", i.UserFriendlyName ?? i.UserId ?? "", null),
             i.FileSharingUrl,
             modified,

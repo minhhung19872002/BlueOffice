@@ -192,6 +192,12 @@ CheckFileInfo: BlueOffice đọc các trường sau.
 
 Phiên được sửa khi `UserCanWrite && !ReadOnly && SupportsUpdate` và đuôi tệp có `edit` (§2).
 
+`DisablePrint` / `DisableExport` (ví dụ nhãn độ nhạy của thư) được tuân ở cả hai phía:
+- Trình soạn từ chối lệnh in, và từ chối lưu bản sao hay xuất ra tệp khác (PDF, CSV, Lưu thành…).
+- Server từ chối báo cáo audit `print` / `export` / `download` (403).
+- Nút vẫn hiện trên giao diện; bấm thì nhận thông báo lỗi.
+- Lưu về chính tệp trên host (khi được sửa) không bị chặn.
+
 ## 6. Proof key (BlueDrive kiểm yêu cầu đến từ BlueOffice)
 
 Mỗi yêu cầu BlueOffice gửi tới host có ba header:

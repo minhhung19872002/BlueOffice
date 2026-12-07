@@ -308,3 +308,33 @@ describe('a session created by a WOPI host page (docs/wopi-bluedrive.md §3)', (
     expect(h.app).toBe('doc');
   });
 });
+
+describe('host restrictions (WOPI DisablePrint / DisableExport)', () => {
+  it('refuses printing and copies leaving the host', async () => {
+    const base = basePlatform();
+    const p = hostedPlatform(base, {
+      api: '',
+      session: { ...session('1'), permissions: { download: false, print: false } },
+      file: { name: 'Báo cáo.docx', bytes: new Uint8Array([80, 75]) },
+      app: 'doc',
+      mode: new SessionMode('view', 'view'),
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        json: async () => null,
+        arrayBuffer: async () => new ArrayBuffer(0),
+      }),
+    });
+    await expect(p.print.printPdf(new Uint8Array([37]), 'Báo cáo')).rejects.toThrow(
+      'session.printDisabled',
+    );
+    await expect(
+      p.files.saveFile(new Uint8Array([37]), 'Báo cáo.pdf', 'application/pdf'),
+    ).rejects.toThrow('session.exportDisabled');
+    await expect(p.storage.saveAs('Bản sao.docx', new Uint8Array([1]))).rejects.toThrow(
+      'session.exportDisabled',
+    );
+    expect(base.print.printPdf).not.toHaveBeenCalled();
+    expect(base.files.saveFile).not.toHaveBeenCalled();
+  });
+});

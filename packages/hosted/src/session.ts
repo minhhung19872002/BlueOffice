@@ -52,6 +52,11 @@ export interface HostedSession {
   collab?: { url: string; protocol?: string };
   /** Configured host name (`bluedrive`, a WOPI host, …). */
   host?: string;
+  /**
+   * What the host allows besides the mode: `download` = save a copy / export (WOPI
+   * `DisableExport`), `print` (WOPI `DisablePrint`). Absent: allowed.
+   */
+  permissions?: { download?: boolean; print?: boolean };
   /** Expiry of the host token (WOPI `access_token_ttl`), ISO 8601; null when unknown. */
   accessTokenExpiresAt?: string | null;
 }
@@ -480,6 +485,9 @@ export function hostedPlatform(
     await saveVersion(bytes);
     return savedName(file.name, app);
   };
+  // The host may forbid copies leaving it and printing (e.g. a mail sensitivity label).
+  const canExport = session.permissions?.download !== false;
+  const canPrint = session.permissions?.print !== false;
   const ownExt = savedName(file.name, app).split('.').pop() ?? '';
   const ownName = savedName(file.name, app);
   const version = (r: unknown): string | undefined => {
@@ -500,10 +508,11 @@ export function hostedPlatform(
       doc.ref.provider === HOSTED_STORAGE || doc.ref.name === ownName
         ? stored(bytes, version(await saveVersion(bytes)))
         : base.storage.save(doc, bytes),
-    saveAs: async (name, bytes) =>
-      name === ownName
-        ? stored(bytes, version(await saveVersion(bytes)))
-        : base.storage.saveAs(name, bytes),
+    saveAs: async (name, bytes) => {
+      if (name === ownName) return stored(bytes, version(await saveVersion(bytes)));
+      if (!canExport) throw new Error('session.exportDisabled');
+      return base.storage.saveAs(name, bytes);
+    },
   };
   return {
     ...base,
@@ -573,6 +582,7 @@ export function hostedPlatform(
       // Same-format saves go back to the host; other formats (PDF, CSV) go to the disk.
       saveFile: async (bytes, name, mime) => {
         if (name.toLowerCase().endsWith(`.${ownExt}`)) return save(bytes);
+        if (!canExport) throw new Error('session.exportDisabled');
         const saved = await base.files.saveFile(bytes, name, mime);
         // Exports leave the host: the host's audit log hears about them (prompt §6A.6).
         if (saved !== null) audit('export', name.split('.').pop()?.toLowerCase() ?? '');
@@ -581,6 +591,7 @@ export function hostedPlatform(
     },
     print: {
       printPdf: async (pdf, title) => {
+        if (!canPrint) throw new Error('session.printDisabled');
         await base.print.printPdf(pdf, title);
         audit('print', title);
       },

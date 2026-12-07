@@ -83,3 +83,17 @@ của máy chủ; mọi lệnh ghi gửi kèm `X-BlueOffice-Csrf: 1` (`BffSessio
 Web và API phải cùng origin. Dev: `BLUEOFFICE_API_PROXY=http://localhost:5300 pnpm dev` (web ở **5310**, đổi bằng
 `BLUEOFFICE_WEB_PORT`; cổng 5173 là của BlueChat/BlueMail). Proxy Vite giữ nguyên `Host` cho `/api/auth`, `/signin-oidc`,
 `/signout-callback-oidc` để BlueID trả về đúng `http://localhost:5310`. Production: `deploy/web/nginx.conf` (cùng origin sẵn).
+
+## Ứng dụng desktop
+
+BlueDoc / BlueSheet / BlueSlide desktop đăng nhập bằng máy khách công khai `blueoffice-desktop` (hợp đồng 1.19 §3.1,
+RFC 8252): PKCE S256, `resource` = API BlueOffice, refresh token xoay vòng.
+
+- Desktop đọc `GET /api/auth/desktop` của máy chủ BlueOffice (issuer, clientId, resource, scope); có trả lời là dùng
+  BlueID, không có thì dùng cấu hình OIDC cũ (`/api/auth/config`, redirect `bluedoc://auth/oidc`).
+- Trang đăng nhập mở trong trình duyệt hệ thống; redirect về bộ nghe loopback một lần của ứng dụng
+  `http://127.0.0.1:{cổng chọn lúc chạy}/oauth/callback` (đăng ký ở BlueID là `http://127.0.0.1/oauth/callback`, cổng tuỳ ý).
+- Discovery và token endpoint gọi từ phía Rust (`apps/desktop/src-tauri/src/oidc_cmds.rs`, `ureq` + rustls, gốc Mozilla):
+  BlueID không trả CORS cho web view. Dev với CA riêng của BlueID: `BLUEOFFICE_OIDC_CA=<blueid-dev-root.crt>`.
+- Webview vẫn gọi máy chủ BlueOffice trực tiếp, nên `Cors__Origins` phải có `http://tauri.localhost` (Windows/Linux) và
+  `tauri://localhost` (macOS) — xem `docs/deploy/README.md`.

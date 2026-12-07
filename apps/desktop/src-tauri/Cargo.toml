@@ -20,6 +20,8 @@ bo-render.workspace = true
 # Ký số: .p12/.pem, USB token (PKCS#11, desktop only), remote signing, RFC 3161.
 bo-sign = { path = "../../../crates/bo-sign", features = ["http", "pkcs11", "pkcs12"] }
 base64 = "0.22"
+# Sign-in with BlueID: discovery + token endpoint natively (no CORS there); same ureq as bo-sign.
+ureq = { version = "3", default-features = false, features = ["rustls"] }
 # Snap layouts over the custom maximise button, system menu (Windows; ADR-0016).
 bo-winchrome = { path = "../../../crates/bo-winchrome" }
 serde.workspace = true

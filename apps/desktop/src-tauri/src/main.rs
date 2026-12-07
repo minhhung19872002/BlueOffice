@@ -12,6 +12,7 @@ mod automation;
 mod chrome_cmds;
 mod collab_cmds;
 mod gpu_cmds;
+mod oidc_cmds;
 mod perf;
 mod print;
 mod query_cmds;
@@ -866,6 +867,8 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             chrome_cmds::chrome_info,
+            oidc_cmds::oidc_loopback_start,
+            oidc_cmds::oidc_http,
             chrome_cmds::chrome_set_backdrop,
             chrome_cmds::chrome_set_max_button,
             chrome_cmds::chrome_system_menu,

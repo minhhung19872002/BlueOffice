@@ -10,6 +10,11 @@
  *
  * Tokens are kept per server in the web view's `localStorage`, so the user
  * stays signed in across restarts until the refresh token expires.
+ *
+ * A server that signs in with BlueID (`GET /api/auth/desktop`, the Blue suite) is preferred: its
+ * public client `blueoffice-desktop` redirects to a loopback listener of the shell on a port
+ * chosen at sign-in (`http://127.0.0.1:{port}/oauth/callback`, RFC 8252 §7.3), and discovery and
+ * the token endpoint go through the shell (BlueID sends no CORS headers for the web view).
  */
 import {
   OidcSession,
@@ -23,6 +28,25 @@ import type { AuthSession, ShellIntegration, UserInfo } from '../types';
 /** Path of the sign-in redirect (`<scheme>://auth/oidc`). */
 export const DESKTOP_OIDC_PATH = 'auth/oidc';
 
+/** Path of the BlueID loopback redirect (registered at BlueID as `http://127.0.0.1/oauth/callback`). */
+export const LOOPBACK_PATH = '/oauth/callback';
+
+/** What the shell does for a BlueID sign-in (Tauri commands `oidc_http`, `oidc_loopback_start`). */
+export interface NativeOidc {
+  /** `GET url`, or `POST url` with a form body; HTTPS, outside the web view. */
+  http(url: string, form?: string): Promise<{ status: number; body: string }>;
+  /** Starts the one-shot loopback listener; resolves its port. The redirect arrives as an auth callback. */
+  loopback(): Promise<number>;
+}
+
+/** `GET /api/auth/desktop` of a BlueID-enabled BlueOffice server. */
+interface BlueIdDesktopConfig {
+  issuer: string;
+  clientId: string;
+  resource?: string;
+  scope?: string;
+}
+
 export type DesktopScheme = 'bluedoc' | 'bluesheet' | 'blueslide';
 
 export interface DesktopAuthOptions {
@@ -33,10 +57,13 @@ export interface DesktopAuthOptions {
   storage?: KeyValueStore;
   now?: () => number;
   random?: (n: number) => Uint8Array;
+  /** The shell's BlueID sign-in helpers; without them only the older OIDC client is used. */
+  native?: NativeOidc;
 }
 
 /** Is `url` a BlueOffice sign-in redirect (not a BlueDrive one, `…://auth`)? */
 export function isOidcCallback(url: string): boolean {
+  if (/^http:\/\/127\.0\.0\.1:\d+\/oauth\/callback(?:[?#]|$)/.test(url)) return true;
   const m = /^blue(?:doc|sheet|slide):\/\/([^?#]*)/i.exec(url);
   return !!m && m[1]?.replace(/\/+$/, '') === DESKTOP_OIDC_PATH;
 }
@@ -107,11 +134,21 @@ export class DesktopAuth implements AuthSession {
     this.offSession = null;
     this.session = null;
     const fetchImpl = this.o.fetch ?? defaultFetch;
-    const cfg = base ? await fetchOidcConfig(base, fetchImpl).catch(() => null) : null;
+    const storage = this.o.storage ?? globalThis.localStorage ?? memoryStore();
+    const blueId =
+      base && this.o.native
+        ? await this.blueIdSession(base, fetchImpl, this.o.native, storage)
+        : null;
+    if (blueId && this.api === base) {
+      this.session = blueId;
+      this.offSession = blueId.onChange((u) => this.listeners.forEach((f) => f(u)));
+      this.listen();
+    }
+    const cfg =
+      base && !this.session ? await fetchOidcConfig(base, fetchImpl).catch(() => null) : null;
     if (cfg && this.api === base && base) {
       const endpoints = await resolveOidcEndpoints(cfg, fetchImpl).catch(() => null);
       if (endpoints && this.api === base) {
-        const storage = this.o.storage ?? globalThis.localStorage ?? memoryStore();
         this.session = new OidcSession({
           endpoints,
           redirectUri: `${this.o.scheme}://${DESKTOP_OIDC_PATH}`,
@@ -127,6 +164,42 @@ export class DesktopAuth implements AuthSession {
     }
     if ((this.user?.id ?? null) !== before) this.listeners.forEach((f) => f(this.user));
     return this.enabled;
+  }
+
+  /** The BlueID session of a server that signs in with BlueID, else `null`. */
+  private async blueIdSession(
+    base: string,
+    fetchImpl: OidcFetch,
+    native: NativeOidc,
+    storage: KeyValueStore,
+  ): Promise<OidcSession | null> {
+    const res = await fetchImpl(`${base}/api/auth/desktop`).catch(() => null);
+    if (!res?.ok) return null;
+    const cfg = (await res.json().catch(() => null)) as Partial<BlueIdDesktopConfig> | null;
+    if (!cfg?.issuer || !cfg.clientId) return null;
+    const viaShell: OidcFetch = async (url, init) => {
+      const r = await native.http(url, init?.method === 'POST' ? (init.body ?? '') : undefined);
+      return {
+        ok: r.status >= 200 && r.status < 300,
+        status: r.status,
+        json: async () => JSON.parse(r.body) as unknown,
+      };
+    };
+    const endpoints = await resolveOidcEndpoints(
+      { authority: cfg.issuer, clientId: cfg.clientId, scope: cfg.scope ?? null },
+      viaShell,
+    ).catch(() => null);
+    if (!endpoints) return null;
+    return new OidcSession({
+      endpoints: { ...endpoints, ...(cfg.resource ? { resource: cfg.resource } : {}) },
+      redirectUri: `http://127.0.0.1${LOOPBACK_PATH}`,
+      prepareRedirect: async () => `http://127.0.0.1:${await native.loopback()}${LOOPBACK_PATH}`,
+      fetch: viaShell,
+      storage: prefixed(storage, `blueoffice.desktop.blueid.${base}|`),
+      navigate: (url) => void this.o.shell.openExternal?.(url),
+      ...(this.o.now ? { now: this.o.now } : {}),
+      ...(this.o.random ? { random: this.o.random } : {}),
+    });
   }
 
   onChange(fn: (u: UserInfo | null) => void): () => void {

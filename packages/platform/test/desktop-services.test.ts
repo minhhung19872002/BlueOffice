@@ -188,7 +188,77 @@ function shell() {
 }
 
 describe('DesktopAuth (OIDC + PKCE through the system browser)', () => {
+  it('signs in with BlueID through the loopback listener and the shell (no CORS at BlueID)', async () => {
+    const web: string[] = [];
+    // The web view reaches the BlueOffice server only.
+    const fetch: OidcFetch = async (url) => {
+      web.push(url);
+      return url === 'https://office.example.vn/api/auth/desktop'
+        ? {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              issuer: 'https://id.blue.test/',
+              clientId: 'blueoffice-desktop',
+              resource: 'https://api.office.blue.test',
+              scope: 'openid offline_access office.read office.write',
+            }),
+          }
+        : { ok: false, status: 404, json: async () => null };
+    };
+    const native: { url: string; form?: string }[] = [];
+    const sh = shell();
+    const auth = new DesktopAuth({
+      scheme: 'bluedoc',
+      shell: sh.shell,
+      fetch,
+      storage: new MemoryStore(),
+      native: {
+        loopback: async () => 51234,
+        http: async (url, form) => {
+          native.push({ url, ...(form !== undefined ? { form } : {}) });
+          if (url === 'https://id.blue.test/.well-known/openid-configuration') {
+            return {
+              status: 200,
+              body: JSON.stringify({
+                authorization_endpoint: 'https://id.blue.test/connect/authorize',
+                token_endpoint: 'https://id.blue.test/connect/token',
+              }),
+            };
+          }
+          return {
+            status: 200,
+            body: JSON.stringify({
+              access_token: jwt({ sub: 's1', tid: 't1', exp: 4_000_000_000 }),
+              id_token: jwt({ sub: 's1', name: 'Nguyễn Ana' }),
+              refresh_token: 'r',
+              expires_in: 3600,
+            }),
+          };
+        },
+      },
+    });
+    expect(await auth.configure('https://office.example.vn')).toBe(true);
+    expect(web).toEqual(['https://office.example.vn/api/auth/desktop']);
+
+    await auth.signIn();
+    const q = new URL(sh.opened[0]!).searchParams;
+    expect(q.get('redirect_uri')).toBe('http://127.0.0.1:51234/oauth/callback');
+    expect(q.get('resource')).toBe('https://api.office.blue.test');
+    expect(q.get('scope')).toBe('openid offline_access office.read office.write');
+
+    sh.fire(`http://127.0.0.1:51234/oauth/callback?code=c9&state=${q.get('state')}`);
+    await vi.waitFor(() => expect(auth.user?.name).toBe('Nguyễn Ana'));
+    const form = new URLSearchParams(native.find((r) => r.form !== undefined)!.form);
+    expect(form.get('code')).toBe('c9');
+    expect(form.get('redirect_uri')).toBe('http://127.0.0.1:51234/oauth/callback');
+    expect(form.get('resource')).toBe('https://api.office.blue.test');
+    expect(form.get('client_id')).toBe('blueoffice-desktop');
+  });
+
   it('recognises its own redirect, not the BlueDrive one', () => {
+    expect(isOidcCallback('http://127.0.0.1:51234/oauth/callback?code=1')).toBe(true);
+    expect(isOidcCallback('http://127.0.0.1:51234/other')).toBe(false);
     expect(isOidcCallback('bluedoc://auth/oidc?code=1&state=2')).toBe(true);
     expect(isOidcCallback('BlueSheet://auth/oidc/?code=1')).toBe(true);
     expect(isOidcCallback('bluedoc://auth?code=1')).toBe(false);

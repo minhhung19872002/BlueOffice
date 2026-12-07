@@ -630,7 +630,16 @@ export function createDesktopPlatform(opts: DesktopPlatformOptions = {}): Deskto
     fonts: new NativeFontSource(call),
     print: new DesktopPrint(call),
     engine,
-    auth: new DesktopAuth({ scheme: opts.scheme ?? 'bluedoc', shell }),
+    auth: new DesktopAuth({
+      scheme: opts.scheme ?? 'bluedoc',
+      shell,
+      // BlueID: discovery / token endpoint and the loopback redirect through the shell (oidc_cmds.rs).
+      native: {
+        http: (url, form) =>
+          call<{ status: number; body: string }>('oidc_http', { url, form: form ?? null }),
+        loopback: () => call<number>('oidc_loopback_start'),
+      },
+    }),
     window: windows,
     offline: new DesktopDiskCache(call),
     preferences: new LocalPreferences(),

@@ -29,6 +29,8 @@ export interface OidcEndpoints {
   endSessionUrl: string | null;
   clientId: string;
   scope: string;
+  /** Resource indicator (RFC 8707) sent with the authorization and token requests (BlueID: the product's API). */
+  resource?: string;
 }
 
 export interface OidcResponse {
@@ -53,6 +55,11 @@ export interface OidcSessionOptions {
   endpoints: OidcEndpoints;
   /** Absolute redirect URI registered at the provider (e.g. `https://office/auth/callback`). */
   redirectUri: string;
+  /**
+   * Redirect URI made at sign-in (a native app's loopback listener on a port chosen then, RFC 8252
+   * §7.3); replaces {@link OidcSessionOptions.redirectUri} for that sign-in.
+   */
+  prepareRedirect?: () => Promise<string>;
   fetch: OidcFetch;
   storage: KeyValueStore;
   /** Leaves the page for the provider (`location.assign`). */
@@ -77,6 +84,7 @@ interface PendingRedirect {
   state: string;
   verifier: string;
   returnTo: string;
+  redirectUri?: string;
 }
 
 const TOKENS = 'blueoffice.oidc.tokens';
@@ -212,19 +220,23 @@ export class OidcSession implements AuthSession {
   async signIn(returnTo?: string, loginHint?: string): Promise<void> {
     const verifier = randomToken(32, this.o.random);
     const state = randomToken(16, this.o.random);
-    const pending: PendingRedirect = { state, verifier, returnTo: returnTo ?? '/' };
+    const redirectUri = this.o.prepareRedirect
+      ? await this.o.prepareRedirect()
+      : this.o.redirectUri;
+    const pending: PendingRedirect = { state, verifier, returnTo: returnTo ?? '/', redirectUri };
     this.o.storage.setItem(PENDING, JSON.stringify(pending));
     const e = this.o.endpoints;
     const q = new URLSearchParams({
       response_type: 'code',
       client_id: e.clientId,
-      redirect_uri: this.o.redirectUri,
+      redirect_uri: redirectUri,
       scope: e.scope,
       state,
       code_challenge: await pkceChallenge(verifier),
       code_challenge_method: 'S256',
     });
     if (loginHint) q.set('login_hint', loginHint);
+    if (e.resource) q.set('resource', e.resource);
     const sep = e.authorizeUrl.includes('?') ? '&' : '?';
     this.o.navigate(`${e.authorizeUrl}${sep}${q.toString()}`);
   }
@@ -248,7 +260,7 @@ export class OidcSession implements AuthSession {
       grant_type: 'authorization_code',
       code,
       code_verifier: pending.verifier,
-      redirect_uri: this.o.redirectUri,
+      redirect_uri: pending.redirectUri ?? this.o.redirectUri,
       client_id: this.o.endpoints.clientId,
     });
     return pending.returnTo ?? '/';
@@ -281,6 +293,8 @@ export class OidcSession implements AuthSession {
   }
 
   private async token(form: Record<string, string>): Promise<void> {
+    const resource = this.o.endpoints.resource;
+    if (resource) form = { ...form, resource };
     const res = await this.o.fetch(this.o.endpoints.tokenUrl, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },

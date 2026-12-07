@@ -1,6 +1,6 @@
 # Tiến độ
 
-Cập nhật 2026-11-08. Theo yêu cầu của chủ dự án, các phase được làm liên tục, **không dừng chờ duyệt**
+Cập nhật 2026-12-07 (bộ Blue; phần còn lại 2026-11-08). Theo yêu cầu của chủ dự án, các phase được làm liên tục, **không dừng chờ duyệt**
 giữa các phase; ưu tiên bộ ứng dụng văn phòng (BlueDoc/BlueSheet/BlueSlide). Tích hợp BlueDrive giữ ở mức đã làm
 (BOHP/WOPI + BlueDrive giả lập), không phát triển thêm cho tới khi có API thật.
 
@@ -16,6 +16,7 @@ giữa các phase; ưu tiên bộ ứng dụng văn phòng (BlueDoc/BlueSheet/Bl
 | 6 | Server ASP.NET Core (file, version, chia sẻ, audit, OIDC, Yjs relay, worker chuyển đổi), `bo-collab`, ký số PAdES/OOXML, desktop (deep link, nhiều cửa sổ, updater), on-prem Docker | ✅ (cộng tác trực tiếp: văn bản BlueDoc, ô BlueSheet, đối tượng BlueSlide) | [`plan/phase-6.md`](plan/phase-6.md), [`deploy/`](deploy/README.md) |
 | 6A | BOHP + WOPI, BlueDrive giả lập, `editor-sdk` (postMessage), chế độ nhúng `/edit`, deep link desktop | ✅ theo mô tả prompt | [`bohp.md`](bohp.md) |
 | 7 | BlueForm, BlueNote | 📝 chỉ kế hoạch | [`plan/phase-7.md`](plan/phase-7.md) |
+| Blue | Tích hợp bộ Blue (theo phiên điều phối, từ 2026-12-07; parity tạm dừng): .NET 10; BlueID 1.26/1.27 (BFF web, desktop là ứng dụng gốc loopback + PKCE, đa tenant ở mọi bảng, phiên soạn thảo/phòng cộng tác theo tenant, sự kiện + đăng xuất kênh sau, kho thu hồi dùng chung khi nhiều nút); BlueAdmin 1.0 (`/blueadmin/v1`, cài đặt tổ chức áp dụng ở server, web và desktop, `OFFICE_ADMIN`) | ✅ BlueID, BlueAdmin · ⏳ BlueDrive thật (WOPI/BOHP) chờ phiên Drive | [`deploy/blueid.md`](deploy/blueid.md), [`deploy/blueadmin.md`](deploy/blueadmin.md) |
 | Parity | Đối chiếu tính năng bộ office thương mại (`BlueOffice-PARITY-PROMPT.md`): xong chính tả Việt/Anh + ngữ pháp, phương trình (font toán STIX Two Math + bảng MATH, căn jc, nhập UnicodeMath/LaTeX, sửa, tuyến tính ↔ chuyên nghiệp), SmartArt (tự dựng từ data model; BlueSlide: tạo/sửa/màu/chuyển hình), biểu đồ (một bộ vẽ chung; 100 %, bubble, radar, stock, of-pie, surface, chartex, thành phần, 3D), hình 3D thật (đùn, bevel, phối cảnh, ánh sáng), BlueDoc: so sánh/kết hợp, field (công thức, định dạng, khoá, mã trường), content control biểu mẫu | 🔄 đang làm | [`parity/BACKLOG.md`](parity/BACKLOG.md), [`parity/MATRIX.md`](parity/MATRIX.md) |
 
 ## Kết quả kiểm thử (Windows 11, 2026-11-08, `main`)
@@ -81,11 +82,29 @@ neo tuyệt đối, dán slide sang deck khác, connector trong nhóm lật) đ�
    điểm POE (ADR-0007). Ký và kiểm tra RSA và ECDSA P-256/P-384 (PAdES + OOXML, kiểm chéo `openssl cms -verify`);
    chữ ký OOXML của phần mềm khác kiểm được (C14N/Exclusive C14N, RelationshipTransform, kiểm chéo lxml + OpenSSL).
 9. **Server**: chạy được nhiều instance `api` (lease phòng trong Redis, mã 4009, id phiên mang id instance, nginx băm
-   theo file — `docker-compose.multi.yml`, `docs/deploy/README.md`); phiên vẫn ở bộ nhớ instance tạo ra nó. Schema bằng EF Core migrations (PostgreSQL + SQLite;
+   theo file — `docker-compose.multi.yml`, `docs/deploy/README.md`; thu hồi BlueID và sự kiện đã xử lý dùng chung qua
+   `BlueId:SharedStore=Database|Redis`); phiên vẫn ở bộ nhớ instance tạo ra nó. Schema bằng EF Core migrations (PostgreSQL + SQLite;
    database cũ tạo bằng `EnsureCreated` được nhận tự động, `docs/deploy/upgrade.md`). Npgsql dùng PostgreSQL License — chấp nhận theo [ADR-0009](adr/0009-npgsql-postgresql-license.md).
+11. **Bộ Blue** (nhánh `feat/blueid`): máy chủ WOPI/BOHP cho BlueDrive thật chưa bắt đầu (làm cùng phiên Drive sau khi Drive
+    xong việc SharePoint); định dạng mặc định ODF của tổ chức chỉ áp dụng cho `.odt`/`.ods` (bộ ghi ODF giữ đoạn văn + định
+    dạng chữ / giá trị, công thức, kiểu ô; trình chiếu vẫn `.pptx` vì chưa có bộ ghi ODP giữ hình vẽ); desktop đọc cài đặt tổ
+    chức khi khởi động và khi đăng nhập/đăng xuất, cửa sổ soạn thảo đang mở giữ cài đặt cũ; phép thử nhận database PostgreSQL
+    cũ (`MigrationTests.PostgresMigrationsAndAdoptionWhenConfigured`, chỉ chạy khi có `BO_TEST_POSTGRES`) đỏ từ trước
+    (tạo schema mới nhất rồi giả làm database ≤ 0.6), cần viết lại.
+    Chưa chạy thử bản desktop release thật với BlueID thật (2026-12-07: máy thiếu bộ nhớ dừng bản build, BlueID dev đang tắt);
+    đăng nhập desktop mới kiểm bằng phép thử đơn vị và mô phỏng giao thức với BlueID dev thật (`desktop-services.test.ts`,
+    `oidc_cmds.rs`).
 10. **Mã hoá**: Agile Encryption đã kiểm chéo hai chiều với một cài đặt độc lập (msoffcrypto-tool, `crates/bo-crypto/tests/interop.rs`).
 
 ## Lịch sử
+- 2026-12-07: tích hợp bộ Blue theo phiên điều phối (parity tạm dừng, nhánh `feat/blueid`): .NET 10; đăng nhập BlueID
+  (web qua máy chủ — cookie `__Host-bo_session`, thẻ ở máy chủ; desktop là ứng dụng gốc `blueoffice-desktop`, chuyển hướng
+  loopback `127.0.0.1:{cổng}/oauth/callback` + PKCE + `resource`, HTTP tới BlueID qua Rust `ureq`); lọc mọi bảng theo
+  `tid`, phiên soạn thảo và phòng cộng tác ghi đúng tenant (thẻ host BOHP mang `tid` khi `TenantFromToken`); sự kiện
+  BlueID + đăng xuất kênh sau, kho thu hồi dùng chung CSDL/Redis cho nhiều nút (phép thử hai nút trên SQLite, PostgreSQL,
+  Redis thật); BlueAdmin 1.0 `/blueadmin/v1` (BlueAdmin đã kiểm hợp đồng), `OFFICE_ADMIN` của BlueID 1.27; cài đặt tổ chức
+  áp dụng ở web và desktop (tắt BlueScript/ký số, URL dấu thời gian, định dạng mặc định ODT/ODS). Cổng dev web 5310
+  (5173 dành cho BlueChat/BlueMail). Kết quả: .NET 313, platform 196, editor 499, sheet-editor 309.
 - 2026-11-11: hoàn tất mọi hạng mục `[ ]` P2 còn lại ở mức `[x]`/`[p]` (BlueAI, add-in, REST API, BlueScript theo lịch trên máy chủ, VBA → BlueScript + xem mã macro, từ đồng nghĩa, mực → hình, album/dàn ý/dùng lại slide, điều khiển từ điện thoại + chiếu trực tuyến, gợi ý thiết kế + phân tích nhanh, biểu đồ bản đồ, xoá nền ảnh, sửa phương trình tại chỗ, định dạng phụ SYLK/DIF/PRN/DBF/EPUB/mở PDF, tab ngữ cảnh + ribbon tự ẩn, thư viện biểu tượng, trình đọc tập trung, nợ kỹ thuật MISC-002/003/004). Rà soát định kỳ lần 6 (fidelity: mở + lưu 100 %, lỗi validator còn lại đều đã biết). Vòng rà soát cuối đã bắt đầu: kiểm WCAG 2.2 AA tự động (axe) + đi bằng bàn phím (18 lỗi đã sửa), bộ tệp độc hại 49 mẫu (`bo-cli sample-hostile`, 3 lỗi engine đã sửa), chế độ fuzz soak (`BO_FUZZ_SECONDS`). Đang làm: CI xanh (PR #1), lớp văn bản cho trình đọc màn hình, giữ macro khi lưu tệp cũ, vòng hoàn thiện các mục `[p]` P0.
 - 2026-11-10 (đêm, phiên mới): SHEET-FN-CUBE xong (hàm cube/RTD giữ công thức + giá trị cache); gộp SLIDE-ACTION-001 (hyperlink & action — một phần), CORE-CITE-001 (trích dẫn & tài liệu tham khảo — một phần), CORE-FMT-003 (HTML/MHT/Flat OPC/Excel XML 2003 — một phần); `docs/user-guide/` (hướng dẫn người dùng tiếng Việt, bản đầu); gom hàm GUID (CORE-MISC-006). Regression đầy đủ trên `main`: fmt, clippy, `cargo test --workspace`, deny, WASM, typecheck, lint, license, `pnpm test`, .NET 207, E2E web 138 (130 + 8 clipboard, chạy tuần tự), cộng tác 9/9 — xanh sau khi sửa hai kỳ vọng E2E lỗi thời (locator ngăn Kiểu, danh sách định dạng Lưu thành).
 - 2026-11-10 (tối, bàn giao — chi tiết ở `docs/parity/HANDOFF.md`): gộp thêm CORE-SCRIPT-001/002 (BlueScript sandbox QuickJS + ghi macro), CORE-COLLAB-001 (đối tượng mới + hiện ai đang sửa), CORE-UI-002/003/004/005 (màn hình Tệp, menu chuột phải + thanh nổi, KeyTips + phím tắt + F4, tuỳ biến ribbon/QAT), SHEET-PERF-001/002 (1 triệu dòng: sort 1,84 s, lọc 1,01 s, pivot 2,38 s qua engine), CORE-PERF-001 (.docx 1.000 trang 3,9 s native / 4,6 s WASM; sửa rò rỉ cache), CORE-LANG-001/002 (dịch, đọc chính tả qua provider), SHEET-PQ-001 (Lấy & biến đổi dữ liệu, crate `bo-query`), SHEET-DM-001 (data model, measure, pivot nhiều bảng), SLIDE-REC-001 (ghi thuyết minh/camera/nét vẽ/thời gian), CORE-3DMODEL-001 (glTF/OBJ/STL, crate `bo-model3d`), SLIDE-ZOOM-001, DOC-STYLE-001. Rà soát định kỳ lần 5: fidelity .docx 98,8 % / .xlsx 98,1 % / .pptx 100 %, làm mới 15 baseline (thay đổi có chủ đích). E2E desktop 15/15 (msedgedriver 157) sau khi cập nhật test cho màn hình Tệp. BACKLOG: 66 `[x]`, 75 `[p]`, 28 `[ ]`; MATRIX: Chung 54 %, BlueDoc 69 %, BlueSheet 57 %, BlueSlide 67 % (tính ở lần rà soát 5). Còn dở: E2E web tuần tự + desktop cho hai mục gộp cuối; nhánh chưa gộp SLIDE-ACTION-001, CORE-CITE-001; nhánh dở CORE-FMT-003, DOC-BB-001, CORE-UI-007.

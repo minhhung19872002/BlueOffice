@@ -111,6 +111,7 @@ BLUEOFFICE_SERVER=http://localhost:5000 bluedoc.exe "bluedoc://open?host=…&fil
 dotnet test BlueOffice.sln
 BO_TEST_POSTGRES="Host=localhost;Username=bo;Password=bo;Database=bo" dotnet test BlueOffice.sln   # + migration trên PostgreSQL thật (DB tạm)
 dotnet run --project apps/server/BlueOffice.Api
+# BlueID dev (BlueID chạy ở https://id.blue.test:54443): BlueId__Issuer/Resource/ClientId/KeyId/KeyFile/CaFile/DevHosts — docs/deploy/blueid.md; nhiều nút: BlueId__SharedStore=Database|Redis
 dotnet format BlueOffice.sln --verify-no-changes
 dotnet run --project tools/BlueOffice.Validate -- <file-or-dir>   # OpenXmlValidator
 # đổi model server: migration cho cả hai provider (dotnet tool install -g dotnet-ef --version 10.0.14; docs/deploy/upgrade.md)
@@ -168,7 +169,17 @@ cộng tác, chế độ chỉ xem — dùng chung cho web nhúng và desktop de
   (chủ dự án đã bỏ bước dừng chờ duyệt giữa các phase).
 - Corpus tự sinh phải qua OpenXmlValidator (`pnpm fidelity`); ngoại lệ có lý do ghi ở `tests/fidelity/known-issues.txt`.
 
-## Giai đoạn Parity (đang chạy)
+## Tích hợp bộ Blue (ưu tiên từ 2026-12-07)
+Chủ dự án tạm dừng parity để làm theo phiên điều phối Blue, nhánh `feat/blueid`: BlueID (hợp đồng 1.26/1.27 — web qua máy chủ
+BFF, desktop là ứng dụng gốc loopback + PKCE, mọi bảng lọc theo `tid`), BlueAdmin 1.0 (`/blueadmin/v1`, cài đặt tổ chức áp ở
+server/web/desktop qua `GET /api/org/policy`, `packages/platform/src/policy.ts`), kho thu hồi dùng chung khi nhiều nút
+(`BlueId:SharedStore=Database|Redis`); BlueDrive thật (WOPI/BOHP) làm sau cùng phiên Drive. Hướng dẫn: `docs/deploy/blueid.md`,
+`docs/deploy/blueadmin.md`. Ràng buộc: ở .NET 10; MediatR < 13, FluentAssertions < 8; mật mã chỉ .NET/OpenSSL (+ crate Rust
+đã có); không đưa token/mật khẩu vào kho (`GITHUB_PACKAGES_TOKEN` chỉ ở máy); không ghi lên tenant Microsoft 365 thật; cổng dev
+web 5310 (5173 của BlueChat/BlueMail); không xoá nhánh khi chưa báo; nhánh `wip/batch5-*` để nguyên, sau tích hợp Blue chuyển
+từng tính năng sang `main`.
+
+## Giai đoạn Parity (tạm dừng 2026-12-07, xem mục trên)
 Đang ở giai đoạn Parity — làm theo vòng lặp trong [`BlueOffice-PARITY-PROMPT.md`](BlueOffice-PARITY-PROMPT.md) mục 1,
 không dừng giữa chừng. Nguồn sự thật: `docs/parity/BACKLOG.md` (hạng mục `[~]` = đang làm), `MATRIX.md`,
 `functions.md` (`python scripts/parity-functions.py`), `NEEDS_HUMAN.md`, `REFERENCE_GUIDE.md`.

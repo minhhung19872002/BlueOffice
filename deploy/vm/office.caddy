@@ -1,0 +1,17 @@
+# BlueOffice (office.bluestar.com.vn) behind the shared Caddy: copy to ~/proxy/sites/office.caddy (docs/deploy/vm.md).
+# Full container name: Caddy sits in many networks. TLS ends here; nginx forwards X-Forwarded-Proto/Host to the api.
+office.bluestar.com.vn {
+	encode zstd gzip
+	reverse_proxy blueoffice-web-1:8081 {
+		# Collaboration WebSockets and long downloads.
+		flush_interval -1
+		transport http {
+			read_timeout 3600s
+			write_timeout 3600s
+		}
+	}
+	log {
+		output stdout
+		format console
+	}
+}

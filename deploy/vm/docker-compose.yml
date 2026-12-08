@@ -1,0 +1,54 @@
+# BlueOffice on the shared Bluestar VM (office.bluestar.com.vn), guide: docs/deploy/vm.md.
+# Slim stack for a machine with little free memory: one api process (API + conversion worker, SQLite, files on a
+# volume, in-memory job queue) and the nginx web shell. No host ports: the shared Caddy (~/proxy) reaches
+# blueoffice-web-1 over the network blueoffice_default.
+#   cd ~/BlueOffice/deploy/vm && docker compose --env-file .env up -d
+name: blueoffice
+
+services:
+  api:
+    image: ghcr.io/minhhung19872002/blueoffice-server:${BLUEOFFICE_TAG:-latest}
+    restart: unless-stopped
+    environment:
+      Role: all
+      Database__Provider: Sqlite
+      Database__AutoCreate: 'true'
+      ConnectionStrings__Default: Data Source=/data/blueoffice.db
+      Storage__Provider: FileSystem
+      Storage__Root: /data/objects
+      Storage__MaxUploadBytes: ${MAX_UPLOAD_BYTES:-209715200}
+      Jobs__Provider: InMemory
+      Jobs__Concurrency: '1'
+      DataProtection__KeysPath: /data/dp-keys
+      Proxy__TrustForwardedHeaders: 'true'
+      Cors__Origins__0: ${PUBLIC_ORIGIN:?set PUBLIC_ORIGIN}
+      Otel__Enabled: 'false'
+      # [MS-WOPI] proof keys: generated on the VM (docs/deploy/vm.md), never in the repository.
+      Wopi__ProofKey: /keys/wopi-proof.pem
+      # BlueDrive as a WOPI host (docs/wopi-bluedrive.md).
+      Hosts__0__Name: bluedrive
+      Hosts__0__Protocol: Wopi
+      Hosts__0__DisplayName: BlueDrive
+      Hosts__0__BaseUrl: ${BLUEDRIVE_WOPI_URL:?set BLUEDRIVE_WOPI_URL}
+      Hosts__0__JwksUrl: ${BLUEDRIVE_JWKS_URL:?set BLUEDRIVE_JWKS_URL}
+      Hosts__0__Issuer: ${BLUEDRIVE_ISSUER:?set BLUEDRIVE_ISSUER}
+      Hosts__0__AllowedOrigins__0: ${BLUEDRIVE_ORIGIN:?set BLUEDRIVE_ORIGIN}
+      Hosts__0__TenantFromToken: 'true'
+    volumes:
+      - data:/data
+      - ./keys:/keys:ro
+    mem_limit: 1g
+    cpus: 1.5
+
+  web:
+    image: ghcr.io/minhhung19872002/blueoffice-web:${BLUEOFFICE_TAG:-latest}
+    restart: unless-stopped
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - api
+    mem_limit: 64m
+    cpus: 0.5
+
+volumes:
+  data:

@@ -1,0 +1,8 @@
+# Docker build context (deploy/Dockerfile, deploy/web/Dockerfile): sources and apps/web/dist only.
+.git
+target
+**/node_modules
+apps/server/**/bin
+apps/server/**/obj
+out
+apps/server/BlueOffice.Api/data

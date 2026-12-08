@@ -4,13 +4,16 @@
 # BlueID.AspNetCore comes from GitHub Packages (nuget.config): the token is a build secret, in no image layer.
 
 # ---- bo-cli (Rust, release) ------------------------------------------------
-FROM rust:1.85-bookworm AS bocli
+# RUST_IMAGE: CI passes a toolchain matching .github/workflows/ci.yml (dependencies may need a newer rustc than 1.85).
+ARG RUST_IMAGE=rust:1.85-bookworm
+FROM ${RUST_IMAGE} AS bocli
 WORKDIR /src
 COPY Cargo.toml Cargo.lock deny.toml ./
 COPY crates crates
 COPY assets assets
-# The workspace lists the desktop shell as a member; only its manifest is needed to resolve the workspace.
+# The workspace lists the desktop shells as members; they are needed to resolve the workspace.
 COPY apps/desktop/src-tauri apps/desktop/src-tauri
+COPY apps/native-win apps/native-win
 RUN cargo build --release --locked -p bo-cli
 
 # ---- .NET publish ------------------------------------------------------------

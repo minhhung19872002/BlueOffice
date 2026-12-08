@@ -98,7 +98,7 @@ neo tuyệt đối, dán slide sang deck khác, connector trong nhóm lật) đ�
     --filter WopiValidatorRun` — 32/32 ca đạt ở các nhóm CheckFileInfoSchema, BaseWopiViewing, Locks, GetLock, EditFlows,
     FileVersion (2026-12-07). Nhóm ProofKeys không chạy được: bản dòng lệnh ký bằng khoá tự sinh, không phải khoá của
     discovery, nên host có kiểm proof luôn trượt 3 ca (chỉ validator trên mạng của Microsoft dùng được, cần đăng ký CSPP);
-    proof của BlueOffice được thử trong `WopiTests`. Chưa có: WOPI PostMessage, đổi tên từ giao diện, sửa ODF qua WOPI; định dạng mặc định ODF của tổ chức chỉ áp dụng cho `.odt`/`.ods` (bộ ghi ODF giữ đoạn văn + định
+    proof của BlueOffice được thử trong `WopiTests`. WOPI PostMessage và đổi tên từ giao diện đã có (2026-12-08, [`wopi-bluedrive.md`](wopi-bluedrive.md) §8a). Chưa có: sửa ODF qua WOPI; định dạng mặc định ODF của tổ chức chỉ áp dụng cho `.odt`/`.ods` (bộ ghi ODF giữ đoạn văn + định
     dạng chữ / giá trị, công thức, kiểu ô; trình chiếu vẫn `.pptx` vì chưa có bộ ghi ODP giữ hình vẽ); desktop đọc cài đặt tổ
     chức khi khởi động và khi đăng nhập/đăng xuất, cửa sổ soạn thảo đang mở giữ cài đặt cũ; phép thử nhận database PostgreSQL
     cũ (`MigrationTests.PostgresMigrationsAndAdoptionWhenConfigured`, chỉ chạy khi có `BO_TEST_POSTGRES`) đỏ từ trước

@@ -36,8 +36,9 @@ jobs:
           context: .
           file: deploy/Dockerfile
           build-args: RUST_IMAGE=rust:1-bookworm
-          # BlueID.AspNetCore (GitHub Packages): a build secret, in no image layer.
-          secrets: nuget_token=${{ secrets.BLUEID_PACKAGES_TOKEN }}
+          # BlueID.AspNetCore is a public GitHub Packages package: the workflow token can read it (a build secret, in no image
+          # layer); the owner's GITHUB_PACKAGES_TOKEN stays on their machine.
+          secrets: nuget_token=${{ secrets.GITHUB_TOKEN }}
           push: true
           tags: |
             ghcr.io/${{ github.repository_owner }}/blueoffice-server:${{ github.sha }}

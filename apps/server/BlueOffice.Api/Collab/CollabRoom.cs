@@ -190,6 +190,8 @@ public sealed class CollabRoom
     /// <summary>Lock id owned by the room (shared by all participants, prompt §6A.4).</summary>
     public string LockId { get; } = Guid.NewGuid().ToString("N");
 
+    private readonly SemaphoreSlim _lockGate = new(1, 1);
+
     /// <summary>The host lock is held.</summary>
     public bool LockHeld { get; private set; }
 
@@ -992,8 +994,15 @@ public sealed class CollabRoom
             return;
         }
 
+        // Two editors joining at once: one LOCK call; the second waits for it and then sees LockHeld.
+        await _lockGate.WaitAsync(ct);
         try
         {
+            if (LockHeld || LockConflict)
+            {
+                return;
+            }
+
             await Storage.LockAsync(session.Context, FileId, LockId, TimeSpan.FromSeconds(Host.LockDurationSeconds), ct);
             LockHeld = true;
             _lockSession = session;
@@ -1007,6 +1016,10 @@ public sealed class CollabRoom
         catch (HostException e)
         {
             _svc.Logger.LogWarning("Lock of {Room} failed: {Error}", Key, e.Message);
+        }
+        finally
+        {
+            _lockGate.Release();
         }
     }
 

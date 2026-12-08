@@ -476,6 +476,11 @@ public sealed class WopiTests : IAsyncLifetime
         await wa.SendAsync([0, 2, 1, 4]);
         await wb.SendAsync([0, 2, 1, 5]);
 
+        // Each update reaches the other client once the room has applied it; a checkpoint posted before that would
+        // be older than the room's last change and only ask for a fresh one ("requested").
+        await wb.WaitBinaryAsync([0, 2, 1, 4]);
+        await wa.WaitBinaryAsync([0, 2, 1, 5]);
+
         var r = await (await SaveAsync(SessionClient(a), a, "together")).Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("saved", r.GetProperty("outcome").GetString());
         Assert.Equal("together", Encoding.UTF8.GetString(_wopi.Files["doc1"]));

@@ -20,8 +20,8 @@ lên GHCR:
 - `ghcr.io/minhhung19872002/blueoffice-server:<sha>` và `:latest`
 - `ghcr.io/minhhung19872002/blueoffice-web:<sha>` và `:latest`
 
-Kích hoạt bằng cách đẩy một tag `office-*` (từ nhánh nào cũng được) hoặc chạy tay (`workflow_dispatch`). Bản web nhúng
-`VITE_EMBED_ORIGINS` (mặc định BlueDrive và BlueMail).
+Kích hoạt bằng cách đẩy một tag `office-*` (từ nhánh nào cũng được) hoặc chạy tay (`workflow_dispatch`). Bản web không cố định
+`VITE_EMBED_ORIGINS`: trang nhúng nhận origin theo các host cấu hình trên server (`Hosts__N__AllowedOrigins`).
 
 ## Cài lần đầu
 

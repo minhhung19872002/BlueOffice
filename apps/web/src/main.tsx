@@ -58,6 +58,7 @@ let language: 'vi-VN' | 'en-US' =
   asLanguage(params.get('lang')) ?? asLanguage(storedLanguage()) ?? 'en-US';
 document.documentElement.lang = language === 'vi-VN' ? 'vi' : 'en';
 function rememberLanguage(l: 'vi-VN' | 'en-US'): void {
+  document.documentElement.lang = l === 'vi-VN' ? 'vi' : 'en';
   try {
     window.localStorage.setItem(LANGUAGE_KEY, l);
   } catch {

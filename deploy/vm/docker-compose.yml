@@ -34,6 +34,14 @@ services:
       Hosts__0__Issuer: ${BLUEDRIVE_ISSUER:?set BLUEDRIVE_ISSUER}
       Hosts__0__AllowedOrigins__0: ${BLUEDRIVE_ORIGIN:?set BLUEDRIVE_ORIGIN}
       Hosts__0__TenantFromToken: 'true'
+      # BlueID sign-in (docs/deploy/blueid.md); off while BLUEID_ISSUER is empty. The client key is a file in ./keys.
+      BlueId__Issuer: ${BLUEID_ISSUER:-}
+      BlueId__Resource: ${BLUEID_RESOURCE:-}
+      BlueId__ClientId: ${BLUEID_CLIENT_ID:-blueoffice}
+      BlueId__KeyId: ${BLUEID_KEY_ID:-blueoffice-prod-1}
+      BlueId__KeyFile: /keys/blueid-client.key.pem
+      BlueId__SharedStore: Database
+      BlueId__EventBearerToken: ${BLUEID_EVENT_BEARER_TOKEN:-}
     volumes:
       - data:/data
       - ./keys:/keys:ro

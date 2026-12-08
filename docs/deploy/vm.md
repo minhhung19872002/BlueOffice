@@ -32,12 +32,14 @@ cd ~/BlueOffice/deploy/vm && cp .env.example .env
 # Khoá proof WOPI ([MS-WOPI] §2.2.2): tạo trên VM, không bao giờ đưa vào kho; chủ là user trong image.
 mkdir -p keys && docker run --rm -v "$PWD/keys:/k" alpine/openssl genrsa -out /k/wopi-proof.pem 2048
 docker run --rm -v "$PWD/keys:/k" alpine sh -c 'chown 999:999 /k/wopi-proof.pem && chmod 400 /k/wopi-proof.pem'   # uid của user blueoffice: docker run --rm --entrypoint id <image> blueoffice
-docker compose --env-file .env pull && docker compose --env-file .env up -d
+DOCKER_CONFIG=$(mktemp -d) docker compose --env-file .env pull && docker compose --env-file .env up -d
 # Caddy: thêm mạng blueoffice_default vào ~/proxy/docker-compose.yml (sao lưu trước), gắn nóng, rồi nạp site
 docker network connect blueoffice_default proxy-caddy
 cp office.caddy ~/proxy/sites/office.caddy
 docker exec proxy-caddy caddy validate --config /etc/caddy/Caddyfile && docker exec proxy-caddy caddy reload --config /etc/caddy/Caddyfile
 ```
+
+Đã cài 2026-12-08 (image `7e9adb4c`): api ~100 MB, web ~11 MB lúc nghỉ.
 
 Kiểm: `curl -s https://office.bluestar.com.vn/hosting/discovery`. `urlsrc` phải là `https://office.bluestar.com.vn/edit?…`.
 
@@ -45,8 +47,12 @@ Kiểm: `curl -s https://office.bluestar.com.vn/hosting/discovery`. `urlsrc` ph�
 
 ```sh
 cd ~/BlueOffice && git pull && cd deploy/vm
-BLUEOFFICE_TAG=<sha> docker compose --env-file .env pull && docker compose --env-file .env up -d
+sed -i 's/^BLUEOFFICE_TAG=.*/BLUEOFFICE_TAG=<sha>/' .env
+DOCKER_CONFIG=$(mktemp -d) docker compose --env-file .env pull && docker compose --env-file .env up -d
 ```
+
+Image trên GHCR là public. `~/.docker/config.json` của VM có thông tin đăng nhập ghcr.io cũ làm `pull` bị `denied`,
+nên kéo bằng `DOCKER_CONFIG` trống như trên (đừng sửa `~/.docker` của máy dùng chung).
 
 Dữ liệu nằm trong volume `blueoffice_data`; sao lưu bằng `docker run --rm -v blueoffice_data:/d -v ~/backups:/b alpine tar czf /b/blueoffice-$(date +%F).tgz -C /d .`.
 

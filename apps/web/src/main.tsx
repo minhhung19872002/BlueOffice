@@ -330,38 +330,52 @@ async function wopiEmbed(platform: Platform): Promise<void> {
         else if (r === 'revoked' || r === 'expired') say(hostedText(language, 'wopiEnded'));
       },
     });
-    document.title = `${h.file.name} – ${APP_NAMES[h.app]}`;
-    // WOPI PostMessage (CheckFileInfo PostMessageOrigin): loaded, Close, Share, Versions, first edit.
+    // WOPI PostMessage (CheckFileInfo PostMessageOrigin): loaded, Close, Share, Versions, rename, first edit.
     const pm = session.postMessage ?? null;
     const host = pm ? wopiMessenger(pm, window.parent, window) : null;
     const chrome = {
       showClose: !!pm?.close,
       showShare: !!pm?.sharing,
       showVersions: !!pm?.versions,
+      showRename: !!h.rename,
     };
-    root.render(
-      <StrictMode>
-        <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-          {host && wantsChrome(chrome) && (
-            <HostedChrome
-              ui={chrome}
-              appName={APP_NAMES[h.app]}
-              fileName={h.file.name}
-              dirty={h.dirty}
-              language={language}
-              theme="auto"
-              onClose={() => void h.close().finally(() => host.send('UI_Close'))}
-              onShare={() => host.send('UI_Sharing')}
-              onVersions={() => host.send('UI_FileVersions')}
-            />
-          )}
-          <HostedBanner mode={h.mode} status={h.status} language={language} />
-          <div style={{ flex: 1, minHeight: 0 }}>
-            <Editor app={h.app} platform={h.platform} />
+    const rename = h.rename;
+    const show = (name: string) => {
+      document.title = `${name} – ${APP_NAMES[h.app]}`;
+      root.render(
+        <StrictMode>
+          <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+            {wantsChrome(chrome) && (
+              <HostedChrome
+                ui={chrome}
+                appName={APP_NAMES[h.app]}
+                fileName={name}
+                dirty={h.dirty}
+                language={language}
+                theme="auto"
+                onClose={() => void h.close().finally(() => host?.send('UI_Close'))}
+                onShare={() => host?.send('UI_Sharing')}
+                onVersions={() => host?.send('UI_FileVersions')}
+                {...(rename
+                  ? {
+                      onRename: async (next: string) => {
+                        const final = await rename(next);
+                        host?.send('File_Rename', { NewName: final });
+                        show(final);
+                      },
+                    }
+                  : {})}
+              />
+            )}
+            <HostedBanner mode={h.mode} status={h.status} language={language} />
+            <div style={{ flex: 1, minHeight: 0 }}>
+              <Editor app={h.app} platform={h.platform} />
+            </div>
           </div>
-        </div>
-      </StrictMode>,
-    );
+        </StrictMode>,
+      );
+    };
+    show(h.file.name);
     host?.send('App_LoadingStatus', { DocumentLoadedTime: Date.now() });
     if (host && pm?.editNotification) {
       const stop = h.dirty.subscribe((d) => {

@@ -135,10 +135,18 @@ public static class SessionEndpoints
             await audit.RecordAsync(AuditAction.Restore, ResourceKind.File, s.FileId, s.User.Id, s.User.Name, $"{version} -> {result.Version}", s.Host, ct);
             return Results.Ok(new { version = result.Version });
         });
-        api.MapPost("/{id}/rename", async (string id, RenameRequest body, HttpRequest req, SessionStore store, TimeProvider time, CancellationToken ct) =>
+        api.MapPost("/{id}/rename", async (string id, RenameRequest body, HttpRequest req, SessionStore store, RoomManager rooms, TimeProvider time, CancellationToken ct) =>
         {
             var s = RequireEdit(id, req, store, time);
-            var name = await s.Storage.RenameAsync(s.Context, s.FileId, Files.FileService.ValidateName(body.Name), ct);
+            if (s.File.Permissions.Rename == false)
+            {
+                throw ApiException.Forbidden("The host does not allow renaming this file.");
+            }
+
+            // WOPI: a locked file is renamed with the lock this server holds (the collaboration room's).
+            var room = rooms.Find(s.RoomKey);
+            var ctx = room is { LockHeld: true } ? s.Context with { LockId = room.LockId } : s.Context;
+            var name = await s.Storage.RenameAsync(ctx, s.FileId, Files.FileService.ValidateName(body.Name), ct);
             s.File = s.File with { Name = name };
             return Results.Ok(new { name });
         });

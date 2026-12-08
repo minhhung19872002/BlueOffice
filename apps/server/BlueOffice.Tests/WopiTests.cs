@@ -90,6 +90,12 @@ public sealed class FakeWopiHost : IAsyncDisposable
     /// <summary>CheckFileInfo <c>PostMessageOrigin</c> (with Close / Sharing / FileVersion messages); null = none.</summary>
     public string? PostMessageOrigin { get; set; }
 
+    /// <summary>CheckFileInfo <c>SupportsRename</c> + <c>UserCanRename</c>.</summary>
+    public bool CanRename { get; set; }
+
+    /// <summary>Names RenameFile refuses (400 + <c>X-WOPI-InvalidFileNameError</c>), without extension.</summary>
+    public HashSet<string> TakenNames { get; } = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>CheckFileInfo sends <c>Version</c> as a JSON number (seen in some hosts).</summary>
     public bool NumericVersion { get; set; }
 
@@ -191,8 +197,8 @@ public sealed class FakeWopiHost : IAsyncDisposable
                 SupportsLocks = true,
                 SupportsGetLock = true,
                 SupportsUpdate = true,
-                SupportsRename = false,
-                UserCanRename = false,
+                SupportsRename = CanRename,
+                UserCanRename = CanRename,
                 DisablePrint = NoPrintNoExport,
                 DisableExport = NoPrintNoExport,
                 PostMessageOrigin,
@@ -271,6 +277,22 @@ public sealed class FakeWopiHost : IAsyncDisposable
                         Files[newId] = ms.ToArray();
                         Versions[newId] = 1;
                         return Results.Json(new { Name = name, Url = $"http://wopi/wopi/files/{newId}?access_token=x" }, Pascal);
+                    }
+
+                case "RENAME_FILE" when held && current != l:
+                    return LockMismatch(res, id);
+                case "RENAME_FILE":
+                    {
+                        // X-WOPI-RequestedName is UTF-7 (ASCII names in these tests) and has no extension.
+                        var stem = req.Headers["X-WOPI-RequestedName"].ToString();
+                        if (TakenNames.Contains(stem))
+                        {
+                            res.Headers["X-WOPI-InvalidFileNameError"] = "A file with this name already exists.";
+                            return Results.StatusCode(400);
+                        }
+
+                        Names[id] = stem + Path.GetExtension(NameOf(id));
+                        return Results.Json(new { Name = stem }, Pascal);
                     }
 
                 default:
@@ -602,6 +624,34 @@ public sealed class WopiTests : IAsyncLifetime
         _wopi.PostMessageOrigin = "https://evil.example";
         Assert.Equal(JsonValueKind.Null, (await OpenAsync(action: "view")).GetProperty("postMessage").ValueKind);
         _wopi.PostMessageOrigin = null;
+    }
+
+    [Fact]
+    public async Task RenameFollowsTheHostAndSendsTheLock()
+    {
+        // The host does not allow renaming: the session says so and the server refuses.
+        var s = await OpenAsync(action: "edit");
+        Assert.False(s.GetProperty("permissions").GetProperty("rename").GetBoolean());
+        var refused = await SessionClient(s).PostAsJsonAsync(new Uri($"/api/sessions/{Sid(s)}/rename", UriKind.Relative), new { name = "Plan.docx" });
+        Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+
+        _wopi.CanRename = true;
+        Assert.False((await OpenAsync(action: "view")).GetProperty("permissions").GetProperty("rename").GetBoolean());
+        s = await OpenAsync(action: "edit");
+        Assert.True(s.GetProperty("permissions").GetProperty("rename").GetBoolean());
+        var c = SessionClient(s);
+
+        // A name the host refuses: 400 with the host's reason.
+        _wopi.TakenNames.Add("Taken");
+        var taken = await c.PostAsJsonAsync(new Uri($"/api/sessions/{Sid(s)}/rename", UriKind.Relative), new { name = "Taken.docx" });
+        Assert.Equal(HttpStatusCode.BadRequest, taken.StatusCode);
+        Assert.Contains("already exists", await taken.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+
+        var ok = await c.PostAsJsonAsync(new Uri($"/api/sessions/{Sid(s)}/rename", UriKind.Relative), new { name = "Plan 2027.docx" });
+        ok.EnsureSuccessStatusCode();
+        Assert.Equal("Plan 2027.docx", (await ok.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("name").GetString());
+        Assert.Equal("Plan 2027.docx", _wopi.Names["doc1"]);
+        _wopi.CanRename = false;
     }
 
     [Fact]

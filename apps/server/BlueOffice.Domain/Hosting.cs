@@ -86,7 +86,11 @@ public sealed class HostSignInConfig
 }
 
 /// <summary>Host + the (user's) access token used for a call.</summary>
-public sealed record HostCallContext(HostConfig Host, string AccessToken);
+public sealed record HostCallContext(HostConfig Host, string AccessToken)
+{
+    /// <summary>Lock this server holds on the file, sent with operations that need it (WOPI <c>X-WOPI-Lock</c>). Null: none.</summary>
+    public string? LockId { get; init; }
+}
 
 /// <summary>Permissions of the current user on a host file (BOHP §GET /files/{id}).</summary>
 public sealed record HostPermissions(bool View, bool Comment, bool Edit, bool Share, bool Download)
@@ -96,6 +100,9 @@ public sealed record HostPermissions(bool View, bool Comment, bool Edit, bool Sh
 
     /// <summary>The user may print (WOPI CheckFileInfo <c>DisablePrint</c> = false; BOHP: always).</summary>
     public bool Print { get; init; } = true;
+
+    /// <summary>The user may rename the file (WOPI <c>SupportsRename</c> + <c>UserCanRename</c>; BOHP and local: edit right).</summary>
+    public bool? Rename { get; init; }
 
     /// <summary>Maps a local role to host-style permissions.</summary>
     public static HostPermissions FromRole(ShareRole role) => new(

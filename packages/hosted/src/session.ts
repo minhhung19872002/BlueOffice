@@ -56,7 +56,7 @@ export interface HostedSession {
    * What the host allows besides the mode: `download` = save a copy / export (WOPI
    * `DisableExport`), `print` (WOPI `DisablePrint`). Absent: allowed.
    */
-  permissions?: { download?: boolean; print?: boolean };
+  permissions?: { download?: boolean; print?: boolean; rename?: boolean };
   /** Expiry of the host token (WOPI `access_token_ttl`), ISO 8601; null when unknown. */
   accessTokenExpiresAt?: string | null;
   /** WOPI PostMessage towards the host page (CheckFileInfo `PostMessageOrigin`); null/absent: none. */
@@ -176,6 +176,30 @@ export async function checkpoint(
   );
   if (!res.ok) throw new Error(`session.save ${res.status}`);
   return res.json().catch(() => null);
+}
+
+/**
+ * Renames the session file on the host (`POST …/rename`; WOPI RenameFile). Resolves the final name the host chose;
+ * rejects with the host's reason (e.g. the name is taken).
+ */
+export async function renameSession(
+  api: string,
+  session: HostedSession,
+  name: string,
+  fetchImpl: FetchLike,
+): Promise<string> {
+  const res = await fetchImpl(
+    `${api}/api/sessions/${encodeURIComponent(session.sessionId)}/rename`,
+    {
+      method: 'POST',
+      headers: { 'x-session-token': session.sessionToken, 'content-type': 'application/json' },
+      body: JSON.stringify({ name }),
+    },
+  );
+  const body = (await res.json().catch(() => ({}))) as { name?: unknown; detail?: unknown };
+  if (!res.ok)
+    throw new Error(typeof body.detail === 'string' ? body.detail : `session.rename ${res.status}`);
+  return typeof body.name === 'string' ? body.name : name;
 }
 
 /**

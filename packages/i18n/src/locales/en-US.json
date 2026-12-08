@@ -4875,6 +4875,8 @@
     "back": "Back",
     "share": "Share",
     "versions": "Version history",
+    "rename": "Rename file",
+    "fileName": "File name",
     "close": "Close",
     "unsaved": "Unsaved changes",
     "closed": "The document was closed"

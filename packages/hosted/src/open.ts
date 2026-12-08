@@ -24,6 +24,7 @@ import {
   type HostedOffline,
   type HostedApp,
   type HostedSession,
+  renameSession,
 } from './session';
 import type { OpenedFile } from '@blueoffice/platform';
 
@@ -84,6 +85,8 @@ export interface HostedEditor {
    * version (when the session is editable); resolves whether a save happened.
    */
   close(): Promise<{ saved: boolean }>;
+  /** Renames the file on the host; absent when the host does not allow it. Resolves the final name. */
+  rename?: (name: string) => Promise<string>;
 }
 
 export async function openHosted(o: OpenHostedOptions): Promise<HostedEditor> {
@@ -231,5 +234,14 @@ export async function openHosted(o: OpenHostedOptions): Promise<HostedEditor> {
     client,
     command: (cmd) => (cmd === 'close' ? close() : command(cmd)),
     close,
+    ...(session.permissions?.rename && mode.editable
+      ? {
+          rename: async (name: string) => {
+            const final = await renameSession(o.api, session, name, o.fetchImpl);
+            session = { ...session, file: { ...session.file, name: final } };
+            return final;
+          },
+        }
+      : {}),
   };
 }

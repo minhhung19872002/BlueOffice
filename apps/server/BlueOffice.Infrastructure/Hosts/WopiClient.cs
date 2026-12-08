@@ -175,7 +175,7 @@ public sealed class WopiClient(IHttpClientFactory httpFactory, WopiProofKeys pro
             i.Size,
             i.Version ?? "",
             i.OwnerId,
-            new HostPermissions(View: true, Comment: canWrite, Edit: canWrite, Share: i.FileSharingUrl is not null, Download: !i.DisableExport) { Print = !i.DisablePrint },
+            new HostPermissions(View: true, Comment: canWrite, Edit: canWrite, Share: i.FileSharingUrl is not null, Download: !i.DisableExport) { Print = !i.DisablePrint, Rename = canWrite && i.SupportsRename && i.UserCanRename },
             new HostUser(i.UserId ?? "", i.UserFriendlyName ?? i.UserId ?? "", null),
             i.FileSharingUrl,
             modified,
@@ -318,7 +318,16 @@ public sealed class WopiClient(IHttpClientFactory httpFactory, WopiProofKeys pro
         // [MS-WOPI] §3.3.5.1.9 RenameFile: X-WOPI-RequestedName is UTF-7 encoded and excludes the extension.
         var ext = Path.GetExtension(newName);
         var stem = Path.GetFileNameWithoutExtension(newName);
-        using var res = await OverrideAsync(ctx, fileId, "RENAME_FILE", r => r.Headers.Add("X-WOPI-RequestedName", Utf7.Encode(stem)), ct);
+        // The lock is required when the file is locked ([MS-WOPI] §3.3.5.1.9); an invalid or taken name is 400 with
+        // X-WOPI-InvalidFileNameError (handled in SendAsync).
+        using var res = await OverrideAsync(ctx, fileId, "RENAME_FILE", r =>
+        {
+            r.Headers.Add("X-WOPI-RequestedName", Utf7.Encode(stem));
+            if (ctx.LockId is { } lockId)
+            {
+                r.Headers.Add("X-WOPI-Lock", lockId);
+            }
+        }, ct);
         var dto = await res.Content.ReadFromJsonAsync<NameDto>(Json, ct);
         return (dto?.Name ?? stem) + ext;
     }
@@ -404,6 +413,12 @@ public sealed class WopiClient(IHttpClientFactory httpFactory, WopiProofKeys pro
             {
                 // 412: a host checking a version precondition of its own (docs/wopi-bluedrive.md §5).
                 throw new HostConflictException("version", null, null);
+            }
+
+            if (res.StatusCode == HttpStatusCode.BadRequest && Header(res, "X-WOPI-InvalidFileNameError") is { } invalidName)
+            {
+                // RenameFile / PutRelativeFile: the host refuses the name (taken, invalid characters, …).
+                throw new HostException(400, string.IsNullOrWhiteSpace(invalidName) ? "The host refused the file name." : invalidName);
             }
 
             if (res.StatusCode == HttpStatusCode.NotImplemented)

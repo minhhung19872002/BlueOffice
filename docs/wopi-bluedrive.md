@@ -290,11 +290,15 @@ CheckFileInfo:
 
 Luôn gửi `App_LoadingStatus` (`Values.DocumentLoadedTime`) khi tài liệu đã hiện.
 
+**Đổi tên (RenameFile).** Khi CheckFileInfo có `SupportsRename` và `UserCanRename`, và người dùng có quyền sửa, tên tệp trên thanh
+trên cùng bấm được để sửa (giữ phần mở rộng). BlueOffice gửi `X-WOPI-Override: RENAME_FILE`, `X-WOPI-RequestedName` (UTF-7, không
+có phần mở rộng) và `X-WOPI-Lock` nếu đang giữ khoá. Host từ chối tên thì trả 400 kèm `X-WOPI-InvalidFileNameError`: nội dung header
+được hiện cho người dùng. Đổi tên xong, nếu có PostMessage, BlueOffice gửi `File_Rename` (`Values.NewName`) để trang host cập nhật.
+
 Tin là chuỗi JSON `{ "MessageId", "SendTime", "Values" }`, gửi tới `window.parent` với `targetOrigin` = `PostMessageOrigin`.
 BlueOffice giữ tin trong hàng đợi tới khi host gửi `Host_PostmessageReady` (từ đúng origin đó); tin từ origin khác bị bỏ qua.
 
 ## 9. Chưa làm ở phiên bản này
 
-- RenameFile từ trình soạn. BlueOffice đã có lệnh RENAME_FILE nhưng chưa nối vào giao diện của luồng WOPI.
 - `edit` cho ODF và định dạng nhị phân cũ (§2).
 - Bộ kiểm WOPI Validator của Microsoft kiểm host chứ không kiểm client. Đã chạy với host giả lập: 32/32 ca lõi đạt (2026-12-07). Kết quả và lý do bỏ nhóm ProofKeys ở `docs/PROGRESS.md` mục "Hạn chế đã biết" 11. Drive có thể chạy bộ kiểm này với host thật của mình.

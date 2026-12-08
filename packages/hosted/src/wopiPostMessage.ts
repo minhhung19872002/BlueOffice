@@ -16,7 +16,12 @@ export interface WopiPostMessage {
 
 /** Messages the editor sends. */
 export type WopiAppMessage =
-  'App_LoadingStatus' | 'UI_Close' | 'UI_Sharing' | 'UI_FileVersions' | 'Edit_Notification';
+  | 'App_LoadingStatus'
+  | 'UI_Close'
+  | 'UI_Sharing'
+  | 'UI_FileVersions'
+  | 'Edit_Notification'
+  | 'File_Rename';
 
 interface MessageTarget {
   postMessage(message: string, targetOrigin: string): void;

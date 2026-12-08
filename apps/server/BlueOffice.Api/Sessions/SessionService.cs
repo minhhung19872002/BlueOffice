@@ -218,7 +218,7 @@ public sealed class SessionService(
             s.Host.Protocol.ToString().ToLowerInvariant(),
             new SessionFile(s.FileId, f.Name, f.Size, f.Version, f.OwnerId, f.ShareUrl, f.LastModified),
             f.User,
-            f.Permissions,
+            f.Permissions with { Rename = mode == "edit" && (f.Permissions.Rename ?? f.Permissions.Edit) },
             mode,
             new SessionCollab($"/collab/{Uri.EscapeDataString(s.FileId)}?session={s.Id}", "y-protocols/v1+bo-json"),
             new SessionEndpointsDto(basePath, basePath + "/contents", basePath + "/checkpoint", basePath + "/refresh", basePath + "/audit", basePath + "/versions"),

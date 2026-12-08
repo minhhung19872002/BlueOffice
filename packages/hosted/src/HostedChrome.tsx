@@ -19,6 +19,8 @@ export interface HostedChromeUi {
   showBack?: boolean;
   /** Version history of the host (WOPI `UI_FileVersions`). */
   showVersions?: boolean;
+  /** The file name can be edited (host allows renaming). */
+  showRename?: boolean;
 }
 
 export interface HostedChromeProps {
@@ -33,6 +35,8 @@ export interface HostedChromeProps {
   onShare?: () => void;
   onClose?: () => void;
   onVersions?: () => void;
+  /** Renames the file (name with extension); rejects with a message to show. Absent: the name is not editable. */
+  onRename?: (name: string) => Promise<unknown>;
 }
 
 const bar: CSSProperties = {
@@ -63,13 +67,41 @@ const button: CSSProperties = {
 
 /** True when the host asked for any part of the chrome. */
 export const wantsChrome = (ui: HostedChromeUi): boolean =>
-  !!(ui.brandName || ui.showShare || ui.showClose || ui.showBack || ui.showVersions);
+  !!(
+    ui.brandName ||
+    ui.showShare ||
+    ui.showClose ||
+    ui.showBack ||
+    ui.showVersions ||
+    ui.showRename
+  );
 
 export function HostedChrome(p: HostedChromeProps) {
   const theme = useResolvedTheme(p.theme);
   const [dirty, setDirty] = useState(p.dirty?.dirty ?? false);
   useEffect(() => p.dirty?.subscribe(setDirty), [p.dirty]);
-  const t = (k: 'back' | 'share' | 'close' | 'unsaved' | 'versions') => hostedText(p.language, k);
+  const t = (k: 'back' | 'share' | 'close' | 'unsaved' | 'versions' | 'rename' | 'fileName') =>
+    hostedText(p.language, k);
+  // Inline rename: the user edits the name without its extension, which is kept.
+  const [editing, setEditing] = useState<string | null>(null);
+  const [renameError, setRenameError] = useState<string | null>(null);
+  const dot = p.fileName.lastIndexOf('.');
+  const ext = dot > 0 ? p.fileName.slice(dot) : '';
+  const stem = dot > 0 ? p.fileName.slice(0, dot) : p.fileName;
+  const commitRename = async () => {
+    const next = editing?.trim();
+    if (!next || next === stem || !p.onRename) {
+      setEditing(null);
+      return;
+    }
+    try {
+      await p.onRename(next + ext);
+      setEditing(null);
+      setRenameError(null);
+    } catch (e: unknown) {
+      setRenameError(e instanceof Error ? e.message : String(e));
+    }
+  };
   return (
     <header className="bo-root" data-testid="hosted-chrome" data-theme={theme} style={bar}>
       {p.ui.showBack && (
@@ -97,7 +129,49 @@ export function HostedChrome(p: HostedChromeProps) {
           opacity: 0.9,
         }}
       >
-        {p.fileName}
+        {editing !== null ? (
+          <input
+            autoFocus
+            data-testid="hosted-rename-input"
+            aria-label={t('fileName')}
+            aria-invalid={renameError ? true : undefined}
+            title={renameError ?? undefined}
+            value={editing}
+            style={{ font: 'inherit', height: 24, minWidth: 160, padding: '0 6px' }}
+            onChange={(e) => {
+              setEditing(e.target.value);
+              setRenameError(null);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') void commitRename();
+              else if (e.key === 'Escape') {
+                setEditing(null);
+                setRenameError(null);
+              }
+            }}
+            onBlur={() => {
+              if (!renameError) void commitRename();
+            }}
+          />
+        ) : p.onRename ? (
+          <button
+            type="button"
+            data-testid="hosted-rename"
+            title={t('rename')}
+            aria-label={`${t('rename')}: ${p.fileName}`}
+            style={{ ...button, border: 'none', padding: '0 4px', minHeight: 24 }}
+            onClick={() => setEditing(stem)}
+          >
+            {p.fileName}
+          </button>
+        ) : (
+          p.fileName
+        )}
+        {renameError && (
+          <span role="alert" data-testid="hosted-rename-error" style={{ marginLeft: 8 }}>
+            {renameError}
+          </span>
+        )}
         {dirty && (
           <span data-testid="hosted-unsaved" title={t('unsaved')}>
             {' •'}

@@ -13,6 +13,10 @@ COPY crates crates
 COPY assets assets
 # bo-hostile embeds corpus samples (include_bytes!).
 COPY tests/corpus tests/corpus
+# bo-ui embeds the UI strings and design tokens.
+COPY packages/i18n/src/locales packages/i18n/src/locales
+COPY packages/ui/src/iconLibrary/data.json packages/ui/src/iconLibrary/data.json
+COPY packages/ui/src/tokens/tokens.json packages/ui/src/tokens/tokens.json
 # The workspace lists the desktop shells as members; they are needed to resolve the workspace.
 COPY apps/desktop/src-tauri apps/desktop/src-tauri
 COPY apps/native-win apps/native-win

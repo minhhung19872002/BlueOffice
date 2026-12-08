@@ -11,6 +11,8 @@ WORKDIR /src
 COPY Cargo.toml Cargo.lock deny.toml ./
 COPY crates crates
 COPY assets assets
+# bo-hostile embeds corpus samples (include_bytes!).
+COPY tests/corpus tests/corpus
 # The workspace lists the desktop shells as members; they are needed to resolve the workspace.
 COPY apps/desktop/src-tauri apps/desktop/src-tauri
 COPY apps/native-win apps/native-win

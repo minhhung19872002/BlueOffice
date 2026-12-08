@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
+import { vietnamese } from './vietnamese';
 
 // Port can be overridden (several checkouts may run previews at once).
 const port = Number(process.env.E2E_PORT ?? 4173);
@@ -18,6 +19,7 @@ export default defineConfig({
   reporter: [['list'], ['html', { open: 'never' }]],
   use: {
     baseURL: `http://localhost:${port}`,
+    storageState: vietnamese(`http://localhost:${port}`),
     viewport: { width: 1366, height: 900 },
     trace: 'retain-on-failure',
   },

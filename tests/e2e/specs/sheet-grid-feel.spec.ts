@@ -255,6 +255,7 @@ test('BlueSheet grid: neutral grid lines, highlighted headers, unshaded active c
 for (const dpr of [1.25, 1.5]) {
   test(`BlueSheet grid: 1 px grid lines stay sharp at ${dpr * 100} %`, async ({ browser }) => {
     const ctx = await browser.newContext({
+      storageState: test.info().project.use.storageState,
       deviceScaleFactor: dpr,
       viewport: { width: 1000, height: 600 },
     });
@@ -444,6 +445,7 @@ for (const dpr of [1, 1.25, 1.5]) {
   test(`BlueSheet grid screenshot at ${dpr * 100} %`, async ({ browser }) => {
     test.skip(!SHOTS, 'GRID_SHOTS not set');
     const ctx = await browser.newContext({
+      storageState: test.info().project.use.storageState,
       deviceScaleFactor: dpr,
       viewport: { width: 1100, height: 700 },
     });

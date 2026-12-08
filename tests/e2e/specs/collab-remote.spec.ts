@@ -28,6 +28,7 @@ async function command(frame: FrameLocator, id: string) {
 
 async function phone(browser: Browser) {
   const context = await browser.newContext({
+    storageState: test.info().project.use.storageState,
     viewport: { width: 390, height: 844 },
     isMobile: true,
     hasTouch: true,
@@ -130,7 +131,10 @@ test('viewers of the online presentation follow the slide and animation step', a
   await expect(link).toHaveValue(/\/watch\/[A-Za-z0-9_-]{22}$/);
   const url = await link.inputValue();
 
-  const vctx = await browser.newContext({ viewport: { width: 1024, height: 640 } });
+  const vctx = await browser.newContext({
+    storageState: test.info().project.use.storageState,
+    viewport: { width: 1024, height: 640 },
+  });
   const viewer = await vctx.newPage();
   const verrors: string[] = [];
   viewer.on('pageerror', (e) => verrors.push(e.message));

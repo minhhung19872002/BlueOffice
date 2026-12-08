@@ -1,5 +1,6 @@
 import { defineConfig, devices } from '@playwright/test';
 import { collabUrls } from './collab/ports.mjs';
+import { vietnamese } from './vietnamese';
 
 // Collaboration E2E against the real BlueOffice server + mock BlueDrive
 // (collab/stack.mjs). Needs the built web app (`pnpm --filter @blueoffice/web build`)
@@ -18,6 +19,7 @@ export default defineConfig({
   outputDir: 'test-results-collab',
   use: {
     baseURL: urls.host,
+    storageState: vietnamese(urls.editor),
     viewport: { width: 1366, height: 900 },
     trace: 'retain-on-failure',
   },

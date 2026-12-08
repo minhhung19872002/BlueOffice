@@ -13,6 +13,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inflateRawSync } from 'node:zlib';
 import { collabUrls } from './ports.mjs';
+import { vietnamese } from '../vietnamese';
 
 export const urls = collabUrls();
 const here = dirname(fileURLToPath(import.meta.url));
@@ -130,7 +131,10 @@ export async function openAs(
   fileId: string,
   host: Record<string, string> = {},
 ): Promise<Participant> {
-  const context = await browser.newContext({ viewport: { width: 1366, height: 900 } });
+  const context = await browser.newContext({
+    storageState: vietnamese(collabUrls().editor),
+    viewport: { width: 1366, height: 900 },
+  });
   const page = await context.newPage();
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));

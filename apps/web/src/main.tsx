@@ -42,7 +42,28 @@ const base = import.meta.env.BASE_URL;
 const api = serverBase((import.meta.env.VITE_API_BASE as string | undefined) ?? '');
 const fetchImpl = window.fetch.bind(window) as FetchLike;
 const params = new URLSearchParams(window.location.search);
-let language: 'vi-VN' | 'en-US' = params.get('lang') === 'en-US' ? 'en-US' : 'vi-VN';
+// English by default, like the desktop apps. `?lang=` (a link, or the WOPI host's `ui=`) wins
+// for this page; otherwise the person's own choice (BlueDoc › View › Language) is remembered.
+const LANGUAGE_KEY = 'blueoffice.language';
+const asLanguage = (v: string | null | undefined): 'vi-VN' | 'en-US' | null =>
+  v === 'vi-VN' || v === 'en-US' ? v : null;
+const storedLanguage = (): string | null => {
+  try {
+    return window.localStorage.getItem(LANGUAGE_KEY);
+  } catch {
+    return null;
+  }
+};
+let language: 'vi-VN' | 'en-US' =
+  asLanguage(params.get('lang')) ?? asLanguage(storedLanguage()) ?? 'en-US';
+document.documentElement.lang = language === 'vi-VN' ? 'vi' : 'en';
+function rememberLanguage(l: 'vi-VN' | 'en-US'): void {
+  try {
+    window.localStorage.setItem(LANGUAGE_KEY, l);
+  } catch {
+    // Private mode: the choice lasts for this page only.
+  }
+}
 const root = createRoot(document.getElementById('root')!);
 const relPath = window.location.pathname.replace(base, '/');
 const isEmbed = relPath.startsWith('/edit');
@@ -73,6 +94,7 @@ function Editor({
       platform={platform}
       app={app}
       language={language}
+      onLanguageChange={rememberLanguage}
       {...(theme ? { theme } : {})}
       sampleUrl={`${base}samples/phase1-sample.docx`}
     />

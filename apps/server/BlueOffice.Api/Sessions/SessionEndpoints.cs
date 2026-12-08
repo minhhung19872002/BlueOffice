@@ -398,7 +398,13 @@ public static class SessionEndpoints
 
         // JSON inside <script>: "<" escaped so "</script>" in a file name cannot end the script.
         var data = json.Replace("<", "\u003c", StringComparison.Ordinal);
-        var lang = ui is "vi-VN" or "en-US" ? "&lang=" + ui : "";
+        // [MS-WOPI] UI_LLCC (e.g. vi-VN, en-us): Vietnamese or English; anything else keeps the editor's default (English).
+        var lang = ui?.ToLowerInvariant() switch
+        {
+            ['v', 'i', ..] => "&lang=vi-VN",
+            ['e', 'n', ..] => "&lang=en-US",
+            _ => "",
+        };
         var html = $$"""
             <!DOCTYPE html>
             <html lang="vi"><head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>BlueOffice</title></head>

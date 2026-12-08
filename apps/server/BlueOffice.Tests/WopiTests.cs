@@ -632,6 +632,24 @@ public sealed class WopiTests : IAsyncLifetime
         Assert.DoesNotContain(FakeWopiHost.Token, html, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("vi-VN", "/edit?wopi=1&lang=vi-VN")]
+    [InlineData("vi-vn", "/edit?wopi=1&lang=vi-VN")]
+    [InlineData("en-us", "/edit?wopi=1&lang=en-US")]
+    [InlineData("en-GB", "/edit?wopi=1&lang=en-US")]
+    [InlineData("fr-FR", "/edit?wopi=1')")]
+    [InlineData(null, "/edit?wopi=1')")]
+    public async Task TheHostsUiLanguageReachesTheEditor(string? ui, string expected)
+    {
+        // [MS-WOPI] UI_LLCC: Vietnamese or English; other languages keep the editor's default (English).
+        using var form = Form(FakeWopiHost.Token);
+        var uri = EditUri("view", "doc1") + (ui is null ? "" : "&ui=" + ui);
+        using var req = new HttpRequestMessage(HttpMethod.Post, new Uri(uri, UriKind.Relative)) { Content = form };
+        req.Headers.Accept.ParseAdd("text/html");
+        var html = await (await _app.CreateClient().SendAsync(req)).Content.ReadAsStringAsync();
+        Assert.Contains(expected, html, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task TheClientSpeaksGetLockAndUnlockAndRelock()
     {

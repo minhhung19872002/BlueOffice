@@ -500,6 +500,8 @@ export interface BlueEditorProps {
   platform: Platform;
   app?: 'doc' | 'sheet' | 'slide';
   language?: Language;
+  /** View › Language switched the interface language (the shell may remember it). */
+  onLanguageChange?: (language: Language) => void;
   theme?: ThemeSetting;
   host?: HostConfig;
   /** URL of the sample document (served by the shell). */
@@ -595,6 +597,7 @@ function EditorInner({
   sampleUrl,
   onDocumentOpened,
   autosaveMs = 15_000,
+  onLanguageChange,
   i18nInstance,
 }: BlueEditorProps & { i18nInstance: ReturnType<typeof createI18n> }) {
   const t = useMemo(() => i18nInstance.t.bind(i18nInstance), [i18nInstance]);
@@ -613,8 +616,10 @@ function EditorInner({
   const themeSetting = useThemePref(state.theme);
   const resolvedTheme = useResolvedTheme(themeSetting);
   const resolvedThemeRef = useRef(resolvedTheme);
+  const onLanguageChangeRef = useRef(onLanguageChange);
   useEffect(() => {
     resolvedThemeRef.current = resolvedTheme;
+    onLanguageChangeRef.current = onLanguageChange;
   });
   const windowsRef = useRef<WindowTools | null>(null);
   const density = useDensity();
@@ -2426,6 +2431,7 @@ function EditorInner({
         const next: Language = s.language === 'vi-VN' ? 'en-US' : 'vi-VN';
         await i18nInstance.changeLanguage(next);
         store.setState({ language: next });
+        onLanguageChangeRef.current?.(next);
       },
     });
     // Mailings: mail merge from CSV / XLSX (ECMA-376 Part 1, §17.16.5.35 MERGEFIELD).

@@ -148,6 +148,14 @@ BlueDrive mở editor bằng `https://office.<domain>/edit?host=bluedrive&file={
 `Hosts__1__Name`, `Hosts__1__Protocol=Wopi`, `Hosts__1__BaseUrl=https://<host>/wopi/files`; trang discovery:
 `https://office.<domain>/hosting/discovery`.
 
+**Địa chỉ chạy thật của Bluestar** (chủ dự án chốt 2026-12-08, **chưa có DNS**): `https://office.bluestar.com.vn`.
+- `.env`: `PUBLIC_ORIGIN=https://office.bluestar.com.vn`.
+- Trang discovery WOPI cho BlueDrive và BlueMail: `https://office.bluestar.com.vn/hosting/discovery`.
+  `urlsrc` và `favIconUrl` lấy scheme + host của yêu cầu. Sau nginx (`Proxy__TrustForwardedHeaders=true`, đã bật trong
+  compose), chúng thành `https://office.bluestar.com.vn/edit?action=…`.
+- Phía BlueDrive điền `WOPI_DISCOVERY_URL=https://office.bluestar.com.vn/hosting/discovery` và
+  `BLUEOFFICE_ORIGIN=https://office.bluestar.com.vn`.
+
 **Desktop (màn hình Start, tab BlueDrive)**: desktop chỉ gọi BlueOffice server (`/api/hosts`, `/api/hosts/bluedrive/…`,
 xem [`docs/bohp.md`](../bohp.md) §A2), không gọi thẳng BlueDrive. Đăng nhập SSO: điền `BLUEDRIVE_SIGNIN_AUTHORIZE_URL`,
 `BLUEDRIVE_SIGNIN_TOKEN_URL`, `BLUEDRIVE_SIGNIN_CLIENT_ID` (public client, PKCE S256, redirect URI `bluedoc://auth`,

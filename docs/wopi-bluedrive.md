@@ -34,6 +34,8 @@ BlueOffice ─► BlueDrive  CheckFileInfo / GetFile / Lock / PutFile / RefreshL
 
 ## 2. Discovery: `GET /hosting/discovery` (BlueOffice)
 
+Bản chạy thật: `https://office.bluestar.com.vn/hosting/discovery` (chưa có DNS; [deploy/README.md](deploy/README.md) §3).
+
 Không cần xác thực, trả `application/xml`. Host nên tải lại sau 12–24 giờ, và tải lại ngay khi kiểm proof key thất bại
 hoặc chỉ khớp được bằng khoá cũ.
 

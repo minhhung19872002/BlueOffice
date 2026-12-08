@@ -14,6 +14,7 @@ import {
   openHosted,
   serverBase,
   wantsChrome,
+  wopiMessenger,
   type DirtyState,
   type FetchLike,
   type HostedApp,
@@ -330,14 +331,45 @@ async function wopiEmbed(platform: Platform): Promise<void> {
       },
     });
     document.title = `${h.file.name} – ${APP_NAMES[h.app]}`;
+    // WOPI PostMessage (CheckFileInfo PostMessageOrigin): loaded, Close, Share, Versions, first edit.
+    const pm = session.postMessage ?? null;
+    const host = pm ? wopiMessenger(pm, window.parent, window) : null;
+    const chrome = {
+      showClose: !!pm?.close,
+      showShare: !!pm?.sharing,
+      showVersions: !!pm?.versions,
+    };
     root.render(
       <StrictMode>
         <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+          {host && wantsChrome(chrome) && (
+            <HostedChrome
+              ui={chrome}
+              appName={APP_NAMES[h.app]}
+              fileName={h.file.name}
+              dirty={h.dirty}
+              language={language}
+              theme="auto"
+              onClose={() => void h.close().finally(() => host.send('UI_Close'))}
+              onShare={() => host.send('UI_Sharing')}
+              onVersions={() => host.send('UI_FileVersions')}
+            />
+          )}
           <HostedBanner mode={h.mode} status={h.status} language={language} />
-          <Editor app={h.app} platform={h.platform} />
+          <div style={{ flex: 1, minHeight: 0 }}>
+            <Editor app={h.app} platform={h.platform} />
+          </div>
         </div>
       </StrictMode>,
     );
+    host?.send('App_LoadingStatus', { DocumentLoadedTime: Date.now() });
+    if (host && pm?.editNotification) {
+      const stop = h.dirty.subscribe((d) => {
+        if (!d) return;
+        host.send('Edit_Notification');
+        stop();
+      });
+    }
     // Unsaved edits are saved when the host page closes the frame or the tab.
     window.addEventListener('pagehide', () => void h.close());
   } catch (e: unknown) {

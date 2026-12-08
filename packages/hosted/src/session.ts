@@ -59,6 +59,8 @@ export interface HostedSession {
   permissions?: { download?: boolean; print?: boolean };
   /** Expiry of the host token (WOPI `access_token_ttl`), ISO 8601; null when unknown. */
   accessTokenExpiresAt?: string | null;
+  /** WOPI PostMessage towards the host page (CheckFileInfo `PostMessageOrigin`); null/absent: none. */
+  postMessage?: import('./wopiPostMessage').WopiPostMessage | null;
 }
 
 /** What opens a session: the host's name, its file id and the user's host token. */

@@ -59,6 +59,21 @@ public sealed class WopiFileInfo
     /// <summary>Sharing UI URL.</summary>
     public string? FileSharingUrl { get; set; }
 
+    /// <summary>Origin of the host page that receives PostMessage messages (WOPI "PostMessage" properties).</summary>
+    public string? PostMessageOrigin { get; set; }
+
+    /// <summary>The host closes the frame on UI_Close.</summary>
+    public bool ClosePostMessage { get; set; }
+
+    /// <summary>The host shows its sharing UI on UI_Sharing.</summary>
+    public bool FileSharingPostMessage { get; set; }
+
+    /// <summary>The host shows its version history on UI_FileVersions.</summary>
+    public bool FileVersionPostMessage { get; set; }
+
+    /// <summary>The host wants Edit_Notification when the user starts editing.</summary>
+    public bool EditNotificationPostMessage { get; set; }
+
     /// <summary>Last modification (ISO 8601).</summary>
     public string? LastModifiedTime { get; set; }
 }
@@ -166,7 +181,22 @@ public sealed class WopiClient(IHttpClientFactory httpFactory, WopiProofKeys pro
             modified,
             LockId: null,
             SupportsLocks: i.SupportsLocks,
-            SupportsVersions: false);
+            SupportsVersions: false)
+        {
+            PostMessage = PostMessageOf(i, ctx.Host),
+        };
+    }
+
+    // WOPI PostMessage: only towards a host page origin the host is configured to embed from (AllowedOrigins).
+    private static HostPostMessage? PostMessageOf(WopiFileInfo i, HostConfig host)
+    {
+        var origin = i.PostMessageOrigin?.TrimEnd('/');
+        if (string.IsNullOrEmpty(origin) || !host.AllowedOrigins.Contains(origin, StringComparer.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        return new HostPostMessage(origin, i.ClosePostMessage, i.FileSharingPostMessage, i.FileVersionPostMessage, i.EditNotificationPostMessage);
     }
 
     /// <inheritdoc />

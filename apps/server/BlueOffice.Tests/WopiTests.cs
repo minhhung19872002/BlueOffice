@@ -87,6 +87,9 @@ public sealed class FakeWopiHost : IAsyncDisposable
     /// <summary>CheckFileInfo <c>DisablePrint</c> / <c>DisableExport</c> (e.g. a mail sensitivity label).</summary>
     public bool NoPrintNoExport { get; set; }
 
+    /// <summary>CheckFileInfo <c>PostMessageOrigin</c> (with Close / Sharing / FileVersion messages); null = none.</summary>
+    public string? PostMessageOrigin { get; set; }
+
     /// <summary>CheckFileInfo sends <c>Version</c> as a JSON number (seen in some hosts).</summary>
     public bool NumericVersion { get; set; }
 
@@ -192,6 +195,10 @@ public sealed class FakeWopiHost : IAsyncDisposable
                 UserCanRename = false,
                 DisablePrint = NoPrintNoExport,
                 DisableExport = NoPrintNoExport,
+                PostMessageOrigin,
+                ClosePostMessage = PostMessageOrigin is not null,
+                FileSharingPostMessage = PostMessageOrigin is not null,
+                FileVersionPostMessage = PostMessageOrigin is not null,
             }, Pascal);
         });
 
@@ -575,6 +582,26 @@ public sealed class WopiTests : IAsyncLifetime
         _wopi.Versions["notes"] = 1;
         _wopi.Names["notes"] = "notes.odt";
         Assert.Equal("view", (await OpenAsync(file: "notes")).GetProperty("mode").GetString());
+    }
+
+    [Fact]
+    public async Task PostMessageSettingsReachTheSessionOnlyForAnAllowedOrigin()
+    {
+        // No PostMessageOrigin: no PostMessage.
+        Assert.Equal(JsonValueKind.Null, (await OpenAsync(action: "view")).GetProperty("postMessage").ValueKind);
+
+        _wopi.PostMessageOrigin = HostOrigin + "/";
+        var pm = (await OpenAsync(action: "edit")).GetProperty("postMessage");
+        Assert.Equal(HostOrigin, pm.GetProperty("origin").GetString());
+        Assert.True(pm.GetProperty("close").GetBoolean());
+        Assert.True(pm.GetProperty("sharing").GetBoolean());
+        Assert.True(pm.GetProperty("versions").GetBoolean());
+        Assert.False(pm.GetProperty("editNotification").GetBoolean());
+
+        // An origin the host is not configured to embed from is ignored.
+        _wopi.PostMessageOrigin = "https://evil.example";
+        Assert.Equal(JsonValueKind.Null, (await OpenAsync(action: "view")).GetProperty("postMessage").ValueKind);
+        _wopi.PostMessageOrigin = null;
     }
 
     [Fact]

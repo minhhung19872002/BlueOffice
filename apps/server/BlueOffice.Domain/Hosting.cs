@@ -129,7 +129,16 @@ public sealed record HostFileInfo(
 {
     /// <summary>Folder containing the file (BOHP <c>folderId</c>); target of Save As and conflict copies. Null if unknown.</summary>
     public string? FolderId { get; init; }
+
+    /// <summary>WOPI PostMessage towards the host page, when the host asked for it. Null otherwise.</summary>
+    public HostPostMessage? PostMessage { get; init; }
 }
+
+/// <summary>
+/// WOPI PostMessage settings from CheckFileInfo: the host page's origin and which UI messages it handles
+/// (Close, Sharing, FileVersions, Edit_Notification). App_LoadingStatus is always sent.
+/// </summary>
+public sealed record HostPostMessage(string Origin, bool Close, bool Sharing, bool Versions, bool EditNotification);
 
 /// <summary>File content + the version it corresponds to.</summary>
 public sealed record HostContent(byte[] Content, string? Version);

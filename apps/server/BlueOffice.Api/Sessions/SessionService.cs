@@ -35,7 +35,8 @@ public sealed record SessionInfo(
     SessionEndpointsDto Endpoints,
     IReadOnlyList<string> AllowedOrigins,
     int AutosaveSeconds,
-    DateTime? AccessTokenExpiresAt = null);
+    DateTime? AccessTokenExpiresAt = null,
+    HostPostMessage? PostMessage = null);
 
 /// <summary>Outcome of <see cref="SessionService.SyncOfflineAsync"/>: "saved" or "conflict-copy" (then <see cref="ConflictCopy"/> is set).</summary>
 public sealed record SyncResult(string Outcome, string? Version, HostCreatedFile? ConflictCopy);
@@ -223,7 +224,8 @@ public sealed class SessionService(
             new SessionEndpointsDto(basePath, basePath + "/contents", basePath + "/checkpoint", basePath + "/refresh", basePath + "/audit", basePath + "/versions"),
             s.Host.AllowedOrigins,
             (int)options.Value.AutosaveInterval.TotalSeconds,
-            s.AccessTokenExpiresAt);
+            s.AccessTokenExpiresAt,
+            f.PostMessage);
     }
 
     /// <summary>

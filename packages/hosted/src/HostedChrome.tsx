@@ -7,7 +7,7 @@
  */
 import type { Language } from '@blueoffice/i18n';
 import { useResolvedTheme, type ThemeSetting } from '@blueoffice/ui';
-import { ArrowLeft, Share2, X } from 'lucide-react';
+import { ArrowLeft, History, Share2, X } from 'lucide-react';
 import { useEffect, useState, type CSSProperties } from 'react';
 import type { DirtyState } from './dirty';
 import { hostedText } from './HostedBanner';
@@ -17,6 +17,8 @@ export interface HostedChromeUi {
   showShare?: boolean;
   showClose?: boolean;
   showBack?: boolean;
+  /** Version history of the host (WOPI `UI_FileVersions`). */
+  showVersions?: boolean;
 }
 
 export interface HostedChromeProps {
@@ -30,6 +32,7 @@ export interface HostedChromeProps {
   onBack?: () => void;
   onShare?: () => void;
   onClose?: () => void;
+  onVersions?: () => void;
 }
 
 const bar: CSSProperties = {
@@ -60,13 +63,13 @@ const button: CSSProperties = {
 
 /** True when the host asked for any part of the chrome. */
 export const wantsChrome = (ui: HostedChromeUi): boolean =>
-  !!(ui.brandName || ui.showShare || ui.showClose || ui.showBack);
+  !!(ui.brandName || ui.showShare || ui.showClose || ui.showBack || ui.showVersions);
 
 export function HostedChrome(p: HostedChromeProps) {
   const theme = useResolvedTheme(p.theme);
   const [dirty, setDirty] = useState(p.dirty?.dirty ?? false);
   useEffect(() => p.dirty?.subscribe(setDirty), [p.dirty]);
-  const t = (k: 'back' | 'share' | 'close' | 'unsaved') => hostedText(p.language, k);
+  const t = (k: 'back' | 'share' | 'close' | 'unsaved' | 'versions') => hostedText(p.language, k);
   return (
     <header className="bo-root" data-testid="hosted-chrome" data-theme={theme} style={bar}>
       {p.ui.showBack && (
@@ -101,6 +104,11 @@ export function HostedChrome(p: HostedChromeProps) {
           </span>
         )}
       </span>
+      {p.ui.showVersions && (
+        <button type="button" style={button} data-testid="hosted-versions" onClick={p.onVersions}>
+          <History size={14} aria-hidden /> {t('versions')}
+        </button>
+      )}
       {p.ui.showShare && (
         <button type="button" style={button} data-testid="hosted-share" onClick={p.onShare}>
           <Share2 size={14} aria-hidden /> {t('share')}

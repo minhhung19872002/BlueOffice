@@ -4876,6 +4876,7 @@
     "share": "Chia sẻ",
     "versions": "Lịch sử phiên bản",
     "rename": "Đổi tên tệp",
+    "renameLocked": "Tệp đang bị một ứng dụng khác khoá, chưa đổi tên được.",
     "fileName": "Tên tệp",
     "close": "Đóng",
     "unsaved": "Có thay đổi chưa lưu",

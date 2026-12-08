@@ -15,6 +15,7 @@ import {
   serverBase,
   wantsChrome,
   wopiMessenger,
+  RenameError,
   type DirtyState,
   type FetchLike,
   type HostedApp,
@@ -359,7 +360,12 @@ async function wopiEmbed(platform: Platform): Promise<void> {
                 {...(rename
                   ? {
                       onRename: async (next: string) => {
-                        const final = await rename(next);
+                        const final = await rename(next).catch((e: unknown) => {
+                          // 409: another application holds the file's lock; 400 keeps the host's reason.
+                          throw e instanceof RenameError && e.status === 409
+                            ? new Error(hostedText(language, 'renameLocked'))
+                            : e;
+                        });
                         host?.send('File_Rename', { NewName: final });
                         show(final);
                       },

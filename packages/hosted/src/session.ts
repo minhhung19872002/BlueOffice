@@ -178,6 +178,16 @@ export async function checkpoint(
   return res.json().catch(() => null);
 }
 
+/** A rename the server refused; `status` 409 = the file is locked elsewhere, 400 = the host refused the name. */
+export class RenameError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
 /**
  * Renames the session file on the host (`POST …/rename`; WOPI RenameFile). Resolves the final name the host chose;
  * rejects with the host's reason (e.g. the name is taken).
@@ -198,7 +208,10 @@ export async function renameSession(
   );
   const body = (await res.json().catch(() => ({}))) as { name?: unknown; detail?: unknown };
   if (!res.ok)
-    throw new Error(typeof body.detail === 'string' ? body.detail : `session.rename ${res.status}`);
+    throw new RenameError(
+      typeof body.detail === 'string' ? body.detail : `session.rename ${res.status}`,
+      res.status,
+    );
   return typeof body.name === 'string' ? body.name : name;
 }
 

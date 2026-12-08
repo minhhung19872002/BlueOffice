@@ -4876,6 +4876,7 @@
     "share": "Share",
     "versions": "Version history",
     "rename": "Rename file",
+    "renameLocked": "The file is locked by another application and cannot be renamed now.",
     "fileName": "File name",
     "close": "Close",
     "unsaved": "Unsaved changes",

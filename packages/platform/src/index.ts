@@ -39,7 +39,19 @@ export {
 } from './shared';
 export * from './sheet';
 export * from './fileVariants';
-export { fetchOrganizationPolicy, organizationOdf, policySigning, type PolicyFetch } from './policy';
+export {
+  fetchOrganizationPolicy,
+  organizationOdf,
+  policySigning,
+  type PolicyFetch,
+} from './policy';
+export {
+  FEEDBACK_MAX_TEXT,
+  sendFeedback,
+  type FeedbackArea,
+  type FeedbackBody,
+  type FeedbackKind,
+} from './feedback';
 export * from './remoteImages';
 export * from './cellMedia';
 export * from './security';

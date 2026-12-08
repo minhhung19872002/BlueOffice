@@ -2,11 +2,13 @@
  * Sign-in chip of the web and desktop shells (shown only when the server has
  * an OIDC client configured): "Đăng nhập" starts the provider sign-in (web:
  * redirect; desktop: system browser); once signed in it shows the user's name
- * and signs out on click.
+ * and signs out on click. With `feedback`, a signed-in person also gets a "Góp ý" chip that
+ * opens the feedback dialog.
  */
 import { resources, type Language } from '@blueoffice/i18n';
 import type { UserInfo } from '@blueoffice/platform';
 import { useEffect, useState, type CSSProperties } from 'react';
+import { FeedbackDialog, feedbackText, type FeedbackTarget } from './Feedback';
 
 type AuthKey = keyof (typeof resources)['vi-VN']['translation']['auth'];
 
@@ -23,11 +25,16 @@ export interface AccountSession {
   signOut(): Promise<void>;
 }
 
-const chip: CSSProperties = {
+const corner: CSSProperties = {
   position: 'fixed',
   bottom: 30,
   right: 12,
   zIndex: 900,
+  display: 'inline-flex',
+  gap: 6,
+};
+
+const chip: CSSProperties = {
   display: 'inline-flex',
   alignItems: 'center',
   gap: 6,
@@ -47,37 +54,80 @@ export function AccountChip({
   language,
   returnTo,
   onError,
+  feedback,
+  onFeedbackSent,
 }: {
   auth: AccountSession;
   language: Language;
   /** Page to come back to after a redirect sign-in (web). */
   returnTo?: string;
   onError?: (e: unknown) => void;
+  /** Product feedback for signed-in people (BlueAdmin contract 11.1). */
+  feedback?: FeedbackTarget;
+  onFeedbackSent?: () => void;
 }) {
   const [user, setUser] = useState<UserInfo | null>(auth.user);
+  const [asking, setAsking] = useState(false);
+  const [thanks, setThanks] = useState(false);
+  useEffect(() => {
+    if (!thanks) return undefined;
+    const t = setTimeout(() => setThanks(false), 5000);
+    return () => clearTimeout(t);
+  }, [thanks]);
   useEffect(() => auth.onChange(setUser), [auth]);
   if (!user) {
     return (
-      <button
-        type="button"
-        data-testid="account-sign-in"
-        style={chip}
-        onClick={() => void auth.signIn(returnTo).catch((e: unknown) => onError?.(e))}
-      >
-        {authText(language, 'signIn')}
-      </button>
+      <div style={corner}>
+        <button
+          type="button"
+          data-testid="account-sign-in"
+          style={chip}
+          onClick={() => void auth.signIn(returnTo).catch((e: unknown) => onError?.(e))}
+        >
+          {authText(language, 'signIn')}
+        </button>
+      </div>
     );
   }
   return (
-    <button
-      type="button"
-      data-testid="account"
-      data-user={user.id}
-      style={chip}
-      title={`${authText(language, 'account', { name: user.name })} — ${authText(language, 'signOut')}`}
-      onClick={() => void auth.signOut()}
-    >
-      {user.name}
-    </button>
+    <div style={corner}>
+      {feedback ? (
+        <>
+          {thanks ? (
+            <span role="status" data-testid="feedback-sent" style={{ ...chip, cursor: 'default' }}>
+              {feedbackText(language, 'sent')}
+            </span>
+          ) : null}
+          <button
+            type="button"
+            data-testid="feedback-open"
+            style={chip}
+            onClick={() => setAsking(true)}
+          >
+            {feedbackText(language, 'open')}
+          </button>
+          <FeedbackDialog
+            open={asking}
+            onOpenChange={setAsking}
+            language={language}
+            target={feedback}
+            onSent={() => {
+              setThanks(true);
+              onFeedbackSent?.();
+            }}
+          />
+        </>
+      ) : null}
+      <button
+        type="button"
+        data-testid="account"
+        data-user={user.id}
+        style={chip}
+        title={`${authText(language, 'account', { name: user.name })} — ${authText(language, 'signOut')}`}
+        onClick={() => void auth.signOut()}
+      >
+        {user.name}
+      </button>
+    </div>
   );
 }

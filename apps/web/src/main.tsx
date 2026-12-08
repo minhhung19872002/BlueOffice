@@ -19,7 +19,7 @@ import {
   type HostedApp,
   type HostedSession,
 } from '@blueoffice/hosted';
-import { OidcSession, WINDOW_PARAM, type Platform } from '@blueoffice/platform';
+import { OidcSession, WINDOW_PARAM, sendFeedback, type Platform } from '@blueoffice/platform';
 import {
   AUTH_CALLBACK_PATH,
   BffSession,
@@ -376,6 +376,11 @@ async function standalone(): Promise<void> {
           auth={auth}
           language={language}
           returnTo={window.location.pathname + window.location.search}
+          feedback={{
+            area: app,
+            platform: 'web',
+            send: (body) => sendFeedback(api, auth, body),
+          }}
         />
       ) : null}
       <Editor app={app} platform={platform} />

@@ -40,6 +40,9 @@ public abstract class BlueOfficeDbContext(DbContextOptions options, ITenantConte
     /// <summary>Audit log.</summary>
     public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
 
+    /// <summary>Product feedback (BlueAdmin contract 11.1).</summary>
+    public DbSet<Feedback> Feedback => Set<Feedback>();
+
     /// <summary>Collaboration sessions.</summary>
     public DbSet<CollabSession> CollabSessions => Set<CollabSession>();
 
@@ -119,6 +122,15 @@ public abstract class BlueOfficeDbContext(DbContextOptions options, ITenantConte
             e.Property(x => x.Actor).HasMaxLength(256);
             e.Property(x => x.Host).HasMaxLength(64);
             e.Property(x => x.ResourceId).HasMaxLength(256);
+        });
+        modelBuilder.Entity<Feedback>(e =>
+        {
+            e.HasIndex(x => x.SubmittedAt);
+            e.Property(x => x.Kind).HasConversion<string>().HasMaxLength(16);
+            e.Property(x => x.Text).HasMaxLength(Domain.Feedback.MaxText);
+            e.Property(x => x.Area).HasMaxLength(16);
+            e.Property(x => x.Platform).HasMaxLength(16);
+            e.Property(x => x.AppVersion).HasMaxLength(64);
         });
         modelBuilder.Entity<CollabSession>(e =>
         {

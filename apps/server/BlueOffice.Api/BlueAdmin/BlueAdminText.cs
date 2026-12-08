@@ -140,6 +140,11 @@ public static class BlueAdminText
         ["office.rep.coAuthoring.help"] = ("Co-authoring sessions started each day and their largest number of people.", "Số phiên soạn chung bắt đầu mỗi ngày và số người đông nhất."),
         ["office.rep.storagePerUser"] = ("Storage per user", "Dung lượng theo người"),
         ["office.rep.storagePerUser.help"] = ("Documents each person owns.", "Tài liệu mỗi người sở hữu."),
+        ["office.area.doc"] = ("BlueDoc – documents", "BlueDoc – Soạn thảo văn bản"),
+        ["office.area.sheet"] = ("BlueSheet – spreadsheets", "BlueSheet – Bảng tính"),
+        ["office.area.slide"] = ("BlueSlide – presentations", "BlueSlide – Trình chiếu"),
+        ["office.area.other"] = ("Other", "Khác"),
+
         ["office.rep.adoption"] = ("Adoption", "Mức độ sử dụng"),
         ["office.rep.adoption.help"] = ("Days on which each person edited or commented on a document.", "Số ngày mỗi người sửa hoặc nhận xét tài liệu."),
         ["office.rep.col.contentCollaboration"] = ("Content collaboration (days)", "Cộng tác nội dung (ngày)"),

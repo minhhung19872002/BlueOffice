@@ -29,11 +29,13 @@ import {
 import {
   TABULAR_OPEN_EXTENSIONS,
   fetchOrganizationPolicy,
+  sendFeedback,
   openExtensions,
   policySigning,
   webOpenExtensions,
   shouldCheckForUpdates,
   updateNotice,
+  type FeedbackBody,
   type HostFileLink,
   type OpenedFile,
   type Platform,
@@ -210,6 +212,15 @@ function render(): void {
         <AccountChip
           auth={base.auth}
           language={language}
+          {...(server
+            ? {
+                feedback: {
+                  area: shellApp,
+                  platform: 'desktop' as const,
+                  send: (body: FeedbackBody) => sendFeedback(server ?? '', base.auth, body),
+                },
+              }
+            : {})}
           onError={(e) =>
             say(
               authText(language, 'signInFailed', {

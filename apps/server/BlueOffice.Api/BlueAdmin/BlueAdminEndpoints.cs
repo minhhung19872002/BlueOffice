@@ -47,6 +47,7 @@ public static class BlueAdminEndpoints
         g.MapPatch("/settings", PatchSettingsAsync);
         g.MapBlueAdminUsers();
         g.MapBlueAdminReports();
+        g.MapBlueAdminFeedback();
     }
 
     private static async Task<IResult> SummaryAsync(HttpContext ctx, BlueOfficeDbContext db, OrgPolicy policy, SessionStore sessions, CancellationToken ct)

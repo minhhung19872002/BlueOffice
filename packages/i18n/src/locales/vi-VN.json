@@ -4931,6 +4931,25 @@
     "account": "Đã đăng nhập: {{name}}",
     "signInFailed": "Không đăng nhập được: {{message}}"
   },
+  "feedbackForm": {
+    "open": "Góp ý",
+    "title": "Gửi góp ý về BlueOffice",
+    "kind": "Loại góp ý",
+    "PRAISE": "Khen",
+    "PROBLEM": "Báo lỗi",
+    "SUGGESTION": "Đề xuất",
+    "rating": "Mức hài lòng",
+    "ratingNone": "Không chấm",
+    "ratingValue": "{{n}} / 5",
+    "text": "Nội dung",
+    "textHint": "Không gửi kèm ảnh, tệp hay nhật ký thiết bị. Tối đa {{max}} ký tự.",
+    "contact": "Cho phép quản trị viên liên hệ tôi về góp ý này",
+    "send": "Gửi",
+    "cancel": "Huỷ",
+    "sending": "Đang gửi…",
+    "sent": "Đã gửi góp ý. Cảm ơn bạn!",
+    "failed": "Chưa gửi được góp ý: {{message}}"
+  },
   "chartFormat": {
     "title": "Định dạng biểu đồ",
     "group": "Thành phần biểu đồ",

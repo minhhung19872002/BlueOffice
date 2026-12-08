@@ -241,6 +241,7 @@ if (app.Services.GetService<BlueIdSettings>() is { } blueIdSettings)
 }
 
 app.MapOrgPolicy();
+app.MapFeedback();
 
 // Synchronous conversion through bo-cli (Phase 1 API, kept for compatibility; prefer POST /convert).
 app.MapPost("/api/convert/pdf", async (IFormFile file, IDocumentConverter converter, CancellationToken ct) =>

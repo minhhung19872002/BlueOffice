@@ -23,6 +23,7 @@ phẩm ở BlueAdmin: `OFFICE`. Chỉ bật khi có `BlueId:Issuer` (xem [blueid
 | 9 | `GET\|PATCH /settings` | Xem bảng dưới; ETag/`If-Match`, nguyên tử, ghi nhật ký |
 | 10 | `GET /reports`, `GET /reports/{name}` | `activeUsers`, `documentActivity`, `coAuthoring` (`DAILY`), `storagePerUser` (`PER_USER`); D7/D30/D90/D180; `adoption` (`PER_USER`, mục 10.3: `contentCollaboration` = số ngày người đó sửa hoặc nhận xét tài liệu — mỗi lần lưu thay đổi, kể cả lưu trong phòng soạn chung; chỉ D7/D30; không có cột `mobility` vì chưa có app di động); CSV |
 | 11 | `GET /audit` | Nhật ký tài liệu và quản trị (`document.*`, `settings.update`, `user.update`, `user.offboard`) |
+| 11.1 | `GET /feedback` | Góp ý sản phẩm (P-OFFICE-13). Người dùng đã đăng nhập gửi qua nút "Góp ý" cạnh tên tài khoản (web, desktop) → `POST /api/feedback`. Nội dung: loại `PRAISE`/`PROBLEM`/`SUGGESTION`, chấm 1–5 hoặc không, nội dung ≤ 4000 ký tự, khu vực `doc`/`sheet`/`slide`. Không kèm ảnh, tệp hay nhật ký. Tên người gửi chỉ lưu khi họ đồng ý cho quản trị viên liên hệ. Lọc `from`/`to` (≤ 90 ngày), `kind`; phân trang `top`/`cursor` |
 | 12 | `GET /links` | `admin_center` |
 | 13 | `GET /health` | Dịch vụ, CSDL, kho tài liệu, điều phối (Redis), soạn chung |
 

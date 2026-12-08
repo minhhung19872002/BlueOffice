@@ -4931,6 +4931,25 @@
     "account": "Signed in as {{name}}",
     "signInFailed": "Could not sign in: {{message}}"
   },
+  "feedbackForm": {
+    "open": "Feedback",
+    "title": "Send feedback about BlueOffice",
+    "kind": "Kind of feedback",
+    "PRAISE": "Praise",
+    "PROBLEM": "Problem",
+    "SUGGESTION": "Suggestion",
+    "rating": "Satisfaction",
+    "ratingNone": "No rating",
+    "ratingValue": "{{n}} / 5",
+    "text": "Your feedback",
+    "textHint": "No pictures, files or device logs are sent. At most {{max}} characters.",
+    "contact": "Administrators may contact me about this feedback",
+    "send": "Send",
+    "cancel": "Cancel",
+    "sending": "Sending…",
+    "sent": "Feedback sent. Thank you!",
+    "failed": "Could not send the feedback: {{message}}"
+  },
   "chartFormat": {
     "title": "Format chart",
     "group": "Chart elements",

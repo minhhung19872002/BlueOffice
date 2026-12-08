@@ -285,6 +285,59 @@ public sealed class AuditEntry : ITenantOwned
     public string? IpAddress { get; set; }
 }
 
+/// <summary>Kind of a <see cref="Feedback"/> (BlueAdmin contract 11.1 <c>kind</c>).</summary>
+public enum FeedbackKind
+{
+    /// <summary>Something the person liked.</summary>
+    Praise,
+
+    /// <summary>Something that went wrong.</summary>
+    Problem,
+
+    /// <summary>An idea.</summary>
+    Suggestion,
+}
+
+/// <summary>Product feedback a person sent from an app (BlueAdmin contract 11.1, P-OFFICE-13). No attachments or logs.</summary>
+public sealed class Feedback : ITenantOwned
+{
+    /// <summary>Longest accepted text.</summary>
+    public const int MaxText = 4000;
+
+    /// <summary>BlueID tenant (<see cref="ITenantOwned"/>).</summary>
+    public string TenantId { get; set; } = "";
+
+    /// <summary>Id.</summary>
+    public long Id { get; set; }
+
+    /// <summary>Time (UTC).</summary>
+    public DateTime SubmittedAt { get; set; }
+
+    /// <summary>Kind.</summary>
+    public FeedbackKind Kind { get; set; }
+
+    /// <summary>Rating 1–5, or none.</summary>
+    public int? Rating { get; set; }
+
+    /// <summary>Text (at most <see cref="MaxText"/> characters).</summary>
+    public string Text { get; set; } = "";
+
+    /// <summary>Product area: doc, sheet, slide or other.</summary>
+    public string Area { get; set; } = "other";
+
+    /// <summary>web or desktop.</summary>
+    public string Platform { get; set; } = "web";
+
+    /// <summary>App version, when the client sent one.</summary>
+    public string? AppVersion { get; set; }
+
+    /// <summary>The person allowed administrators to contact them.</summary>
+    public bool ContactAllowed { get; set; }
+
+    /// <summary>The sender, kept only when <see cref="ContactAllowed"/> is true.</summary>
+    public Guid? UserId { get; set; }
+}
+
 /// <summary>A collaborative editing session of one document (one row per room lifetime).</summary>
 public sealed class CollabSession : ITenantOwned
 {

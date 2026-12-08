@@ -378,6 +378,68 @@ public sealed class BlueAdminContractTests : IDisposable
     }
 
     [Fact]
+    public async Task FeedbackIsSentByPeopleAndReadByAdministrators()
+    {
+        var alice = FakeBlueId.Person.Member();
+        var bob = FakeBlueId.Person.Member();
+        var other = FakeBlueId.Person.Member(FakeBlueId.TenantB);
+        static object Body1(string kind, string text, bool contact, int? rating = null, string area = "doc") =>
+            new { kind, rating, text, area, platform = "web", appVersion = "0.6.0", contactAllowed = contact };
+
+        Assert.Equal(HttpStatusCode.Created, (await Member(alice).PostAsJsonAsync(U("/api/feedback"), Body1("PROBLEM", "Lưu chậm", contact: true, rating: 2))).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await Member(bob).PostAsJsonAsync(U("/api/feedback"), Body1("praise", "Đẹp", contact: false, area: "sheet"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await Member(other).PostAsJsonAsync(U("/api/feedback"), Body1("SUGGESTION", "Khác tổ chức", contact: true))).StatusCode);
+
+        // Refused: unknown kind, empty or too long text, rating out of range, unknown area, no sign-in.
+        Assert.Equal(HttpStatusCode.BadRequest, (await Member(alice).PostAsJsonAsync(U("/api/feedback"), Body1("LOVE", "x", false))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Member(alice).PostAsJsonAsync(U("/api/feedback"), Body1("PRAISE", " ", false))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Member(alice).PostAsJsonAsync(U("/api/feedback"), Body1("PRAISE", new string('a', 4001), false))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Member(alice).PostAsJsonAsync(U("/api/feedback"), Body1("PRAISE", "x", false, rating: 6))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Member(alice).PostAsJsonAsync(U("/api/feedback"), Body1("PRAISE", "x", false, area: "mail"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Client(null).PostAsJsonAsync(U("/api/feedback"), Body1("PRAISE", "x", false))).StatusCode);
+
+        var from = DateTime.UtcNow.AddDays(-1).ToString("O");
+        var to = DateTime.UtcNow.AddMinutes(1).ToString("O");
+        var r = await Admin("vi").GetAsync(U($"/blueadmin/v1/feedback?from={Uri.EscapeDataString(from)}&to={Uri.EscapeDataString(to)}"));
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        Contract(r);
+        var items = (await Body(r)).GetProperty("data").GetProperty("items");
+        Assert.Equal(2, items.GetArrayLength()); // the other tenant's feedback is not listed
+
+        var newest = items[0];
+        Assert.Equal("PRAISE", newest.GetProperty("kind").GetString());
+        Assert.Equal(JsonValueKind.Null, newest.GetProperty("rating").ValueKind);
+        Assert.Equal("BlueSheet – Bảng tính", newest.GetProperty("areaLabel").GetString());
+        Assert.False(newest.GetProperty("contactAllowed").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, newest.GetProperty("user").ValueKind); // bob did not allow contact
+
+        var first = items[1];
+        Assert.Equal("PROBLEM", first.GetProperty("kind").GetString());
+        Assert.Equal(2, first.GetProperty("rating").GetInt32());
+        Assert.Equal("Lưu chậm", first.GetProperty("text").GetString());
+        Assert.Equal("doc", first.GetProperty("area").GetString());
+        Assert.Equal("web", first.GetProperty("platform").GetString());
+        Assert.Equal("0.6.0", first.GetProperty("appVersion").GetString());
+        Assert.Equal(alice.Sub, first.GetProperty("user").GetProperty("id").GetString());
+        Assert.Equal(alice.Name, first.GetProperty("user").GetProperty("displayName").GetString());
+
+        // kind filter and paging.
+        var problems = (await Body(await Admin().GetAsync(U($"/blueadmin/v1/feedback?from={Uri.EscapeDataString(from)}&to={Uri.EscapeDataString(to)}&kind=PROBLEM"))))
+            .GetProperty("data").GetProperty("items");
+        Assert.Equal(1, problems.GetArrayLength());
+        var page1 = (await Body(await Admin().GetAsync(U($"/blueadmin/v1/feedback?from={Uri.EscapeDataString(from)}&to={Uri.EscapeDataString(to)}&top=1")))).GetProperty("data");
+        Assert.Equal(1, page1.GetProperty("items").GetArrayLength());
+        var next = page1.GetProperty("nextCursor").GetString();
+        var page2 = (await Body(await Admin().GetAsync(U($"/blueadmin/v1/feedback?from={Uri.EscapeDataString(from)}&to={Uri.EscapeDataString(to)}&top=1&cursor={next}")))).GetProperty("data");
+        Assert.Equal("PROBLEM", page2.GetProperty("items")[0].GetProperty("kind").GetString());
+        Assert.Equal(JsonValueKind.Null, page2.GetProperty("nextCursor").ValueKind);
+
+        Assert.Equal("validation_failed", await Code(await Admin().GetAsync(U("/blueadmin/v1/feedback?to=" + Uri.EscapeDataString(to)))));
+        Assert.Equal("range_too_large", await Code(await Admin().GetAsync(U($"/blueadmin/v1/feedback?from=2026-01-01T00:00:00Z&to={Uri.EscapeDataString(to)}"))));
+        Assert.Equal(HttpStatusCode.Forbidden, (await Member(alice).GetAsync(U($"/blueadmin/v1/feedback?from={Uri.EscapeDataString(from)}&to={Uri.EscapeDataString(to)}"))).StatusCode);
+    }
+
+    [Fact]
     public async Task ReportsAuditLinksHealthAndDomainsAnswerInShape()
     {
         var alice = FakeBlueId.Person.Member();

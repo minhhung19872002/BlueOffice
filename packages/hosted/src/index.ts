@@ -12,6 +12,7 @@ export * from './drive';
 export * from './signin';
 export * from './syncFolders';
 export * from './AccountChip';
+export * from './Feedback';
 export * from './offline';
 export * from './start/text';
 export * from './start/StartScreen';

@@ -275,10 +275,26 @@ dùng khi phát triển.
 BlueOffice không gọi API riêng nào khác của BlueDrive trong luồng WOPI. Webhook, danh bạ @mention và lịch sử phiên bản
 vẫn đi qua BOHP nếu BlueDrive bật cả hai giao thức.
 
+## 8a. PostMessage (iframe ↔ trang host)
+
+Theo Microsoft "Using PostMessage to interact with the Office for the web application frame" (đọc 2026-12-08). Host bật bằng
+CheckFileInfo:
+
+| Thuộc tính | BlueOffice làm |
+|---|---|
+| `PostMessageOrigin` | Origin trang host. Phải nằm trong `Hosts__N__AllowedOrigins`, nếu không thì bỏ qua (không gửi tin nào) |
+| `ClosePostMessage` | Nút Đóng trên thanh trên cùng: lưu thay đổi rồi gửi `UI_Close` |
+| `FileSharingPostMessage` | Nút Chia sẻ: gửi `UI_Sharing` |
+| `FileVersionPostMessage` | Nút Lịch sử phiên bản: gửi `UI_FileVersions` |
+| `EditNotificationPostMessage` | `Edit_Notification` một lần, khi người dùng sửa lần đầu |
+
+Luôn gửi `App_LoadingStatus` (`Values.DocumentLoadedTime`) khi tài liệu đã hiện.
+
+Tin là chuỗi JSON `{ "MessageId", "SendTime", "Values" }`, gửi tới `window.parent` với `targetOrigin` = `PostMessageOrigin`.
+BlueOffice giữ tin trong hàng đợi tới khi host gửi `Host_PostmessageReady` (từ đúng origin đó); tin từ origin khác bị bỏ qua.
+
 ## 9. Chưa làm ở phiên bản này
 
-- WOPI PostMessage (`App_LoadingStatus`, `UI_Close`…) giữa iframe và trang host. Trình soạn BlueOffice có thanh tiêu đề
-  riêng, nên host chỉ cần nút đóng bên ngoài iframe.
 - RenameFile từ trình soạn. BlueOffice đã có lệnh RENAME_FILE nhưng chưa nối vào giao diện của luồng WOPI.
 - `edit` cho ODF và định dạng nhị phân cũ (§2).
 - Bộ kiểm WOPI Validator của Microsoft kiểm host chứ không kiểm client. Đã chạy với host giả lập: 32/32 ca lõi đạt (2026-12-07). Kết quả và lý do bỏ nhóm ProofKeys ở `docs/PROGRESS.md` mục "Hạn chế đã biết" 11. Drive có thể chạy bộ kiểm này với host thật của mình.

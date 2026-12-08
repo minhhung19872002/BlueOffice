@@ -88,8 +88,12 @@ neo tuyệt đối, dán slide sang deck khác, connector trong nhóm lật) đ�
 11. **Bộ Blue** (nhánh `feat/blueid`): WOPI client theo hợp đồng [`wopi-bluedrive.md`](wopi-bluedrive.md) đã làm
     (discovery view/edit/editnew, trang `POST /edit` cho iframe của host, token JWT có `tid`, khoá + phòng cộng tác theo
     tenant + tệp, tự lưu 45 s và khi đóng, 409/412/401/404, `DisablePrint`/`DisableExport`) và thử với host WOPI giả lập
-    trong bộ nhớ (`WopiTests`); chưa nối với BlueDrive/BlueMail thật (BlueDrive chưa bắt đầu WOPI; BlueMail có host chỉ xem,
-    chờ e2e chung). Bộ kiểm Microsoft WOPI Validator (wopi-validator-core, MIT, không phải dependency) kiểm **host**, không
+    trong bộ nhớ (`WopiTests`). E2E chung 2026-12-08 đạt:
+    - BlueMail: tệp Word đính kèm mở chỉ xem.
+    - BlueDrive dev: xem, sửa, Ctrl+S tạo phiên bản mới, đóng quay về tệp.
+    Bản thật `https://office.bluestar.com.vn` chạy trên VM dùng chung ([`deploy/vm.md`](deploy/vm.md)), host BlueDrive WOPI đã
+    bật; chưa có đăng nhập BlueID (BlueID thật 1.21 chưa có tài nguyên Office, chờ chủ dự án duyệt nâng cấp). Web mặc định
+    tiếng Anh; `?lang=` / `ui=` của host thắng, lựa chọn ở BlueDoc được nhớ. Bộ kiểm Microsoft WOPI Validator (wopi-validator-core, MIT, không phải dependency) kiểm **host**, không
     kiểm client, nên chỉ chạy được với host giả lập: `WOPI_VALIDATOR_DLL=<…/Microsoft.Office.WopiValidator.dll> dotnet test
     --filter WopiValidatorRun` — 32/32 ca đạt ở các nhóm CheckFileInfoSchema, BaseWopiViewing, Locks, GetLock, EditFlows,
     FileVersion (2026-12-07). Nhóm ProofKeys không chạy được: bản dòng lệnh ký bằng khoá tự sinh, không phải khoá của

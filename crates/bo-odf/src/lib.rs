@@ -15,6 +15,7 @@
 
 mod dom;
 mod formula;
+mod group;
 mod odp;
 mod odp_shapes;
 mod ods;

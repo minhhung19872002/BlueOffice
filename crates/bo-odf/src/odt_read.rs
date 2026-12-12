@@ -654,6 +654,24 @@ fn page_layout(e: &Element) -> (PageSetup, Option<bo_model::PageBorders>) {
     (page, borders)
 }
 
+/// The DrawingML preset of a shape element (§10.6.1 draw:custom-shape by its
+/// `draw:enhanced-geometry/@draw:type`, §10.3.2 draw:rect, §10.3.4 draw:ellipse).
+fn shape_preset(e: &Element) -> Option<&'static str> {
+    if e.ns != crate::ns::DRAW {
+        return None;
+    }
+    Some(match e.name.as_str() {
+        "rect" => "rect",
+        "ellipse" => "ellipse",
+        "custom-shape" => e
+            .child(crate::ns::DRAW, "enhanced-geometry")
+            .and_then(|g| g.attr(crate::ns::DRAW, "type"))
+            .and_then(|k| crate::odt_write::PRESETS.iter().find(|(_, o)| *o == k))
+            .map_or("rect", |(p, _)| p),
+        _ => return None,
+    })
+}
+
 /// Builds runs for one paragraph, merging adjacent runs with equal props.
 struct RunBuilder {
     runs: Vec<Run>,
@@ -859,20 +877,12 @@ impl Reader<'_> {
                             b.last_space = false;
                             b.push(props, RunContent::Image(Box::new(img)));
                         }
-                    } else if e.ns == crate::ns::DRAW
-                        && matches!(e.name.as_str(), "custom-shape" | "rect" | "ellipse")
-                    {
-                        let preset = match e.name.as_str() {
-                            "rect" => "rect",
-                            "ellipse" => "ellipse",
-                            _ => e
-                                .child(crate::ns::DRAW, "enhanced-geometry")
-                                .and_then(|g| g.attr(crate::ns::DRAW, "type"))
-                                .and_then(|k| {
-                                    crate::odt_write::PRESETS.iter().find(|(_, o)| *o == k)
-                                })
-                                .map_or("rect", |(p, _)| p),
-                        };
+                    } else if e.is(crate::ns::DRAW, "g") {
+                        if let Some(img) = self.group(e, depth) {
+                            b.last_space = false;
+                            b.push(props, RunContent::Image(Box::new(img)));
+                        }
+                    } else if let Some(preset) = shape_preset(e) {
                         if let Some(img) = self.shape(e, preset, Some(e), depth) {
                             b.last_space = false;
                             b.push(props, RunContent::Image(Box::new(img)));
@@ -884,6 +894,94 @@ impl Reader<'_> {
                 }
             }
         }
+    }
+
+    /// A group of shapes (ODF 1.3 Part 3, §10.3.15 draw:g) as a picture whose media is the
+    /// group's shape tree ([`bo_model::diagram::group_name`]): its frame is the box around the
+    /// shapes, anchored where they are. Nested groups are flattened; `None` without a shape.
+    fn group(&mut self, g: &Element, depth: usize) -> Option<Image> {
+        fn collect<'e>(g: &'e Element, depth: usize, out: &mut Vec<&'e Element>) {
+            if depth > dom::MAX_DEPTH {
+                return;
+            }
+            for c in g.elements() {
+                if c.is(crate::ns::DRAW, "g") {
+                    collect(c, depth + 1, out);
+                } else {
+                    out.push(c);
+                }
+            }
+        }
+        let mut kids = Vec::new();
+        collect(g, depth, &mut kids);
+        let emu = |t: Twips| i64::from(t.0) * 635;
+        let mut members = Vec::new();
+        for c in kids {
+            let (preset, text) = if let Some(tb) = c
+                .is(crate::ns::DRAW, "frame")
+                .then(|| c.child(crate::ns::DRAW, "text-box"))
+                .flatten()
+            {
+                ("rect", tb)
+            } else if let Some(p) = shape_preset(c) {
+                (p, c)
+            } else {
+                continue;
+            };
+            let Some(img) = self.shape(c, preset, Some(text), depth + 1) else {
+                continue;
+            };
+            let Some(shape) = img.shape else {
+                continue;
+            };
+            let at = |n: &str| c.attr(SVG, n).and_then(parse_length).map_or(0, emu);
+            members.push(crate::group::Member {
+                x: at("x"),
+                y: at("y"),
+                width: img.width.0,
+                height: img.height.0,
+                shape: *shape,
+            });
+        }
+        let x0 = members.iter().map(|m| m.x).min()?;
+        let y0 = members.iter().map(|m| m.y).min()?;
+        let x1 = members.iter().map(|m| m.x + m.width).max()?;
+        let y1 = members.iter().map(|m| m.y + m.height).max()?;
+        for m in &mut members {
+            m.x -= x0;
+            m.y -= y0;
+        }
+        let frame = ((x1 - x0).max(1), (y1 - y0).max(1));
+        let xml = crate::group::drawing(&members, frame);
+        let key = {
+            let mut media = self.media.borrow_mut();
+            let n = media
+                .parts
+                .keys()
+                .filter(|k| bo_model::diagram::is_group_name(k))
+                .count();
+            let key = bo_model::diagram::group_name("/word", n + 1);
+            media.parts.insert(key.clone(), Arc::new(xml.into_bytes()));
+            key
+        };
+        let (_, _, mut anchor) = self.placement(g);
+        if let Some(a) = &mut anchor {
+            a.x = Emu(x0);
+            a.y = Emu(y0);
+        }
+        Some(Image {
+            media: key,
+            width: Emu(frame.0),
+            height: Emu(frame.1),
+            anchor,
+            crop: None,
+            rotation: 0,
+            description: String::new(),
+            shape: None,
+            format: None,
+            ole: None,
+            src: None,
+        })
     }
 
     /// `draw:frame` holding a `draw:image` of the package (ODF 1.3 Part 3, §10.4.2, §10.4.4):

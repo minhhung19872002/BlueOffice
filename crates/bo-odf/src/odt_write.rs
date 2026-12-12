@@ -346,6 +346,12 @@ enum Atom<'a> {
     Note(&'a str),
     /// A shape with its written text.
     Shape(&'a bo_model::Image, &'a str),
+    /// A group of shapes with each shape's written text.
+    Group(
+        &'a bo_model::Image,
+        &'a [crate::group::Member],
+        &'a [String],
+    ),
 }
 
 /// Pictures written to the package (`Pictures/…`) and the frames' graphic styles.
@@ -405,8 +411,58 @@ impl Pictures<'_> {
         let Some(shape) = &img.shape else {
             return;
         };
+        let (g, place) = placement(img);
+        self.shape_at(out, shape, (img.width, img.height), (g, place), text, false);
+    }
+
+    /// A group of shapes (ODF 1.3 Part 3, §10.3.15 draw:g): the group carries the anchor and
+    /// wrap, its shapes are placed by `svg:x` / `svg:y` from the anchor (§19.573, §19.575).
+    fn group(
+        &mut self,
+        out: &mut String,
+        img: &bo_model::Image,
+        members: &[crate::group::Member],
+        texts: &[String],
+    ) {
+        let (g, _) = placement(img);
+        let (ox, oy, anchor) = match &img.anchor {
+            Some(a) => (a.x.0, a.y.0, "paragraph"),
+            None => (0, 0, "as-char"),
+        };
         self.frames += 1;
-        let (mut g, place) = placement(img);
+        let style = self.graphic_style(g);
+        out.push_str(&format!(
+            r#"<draw:g draw:style-name="{style}" draw:name="Group {}" text:anchor-type="{anchor}" draw:z-index="{}">"#,
+            self.frames,
+            self.frames - 1
+        ));
+        let emu = |v: i64| format!("{}pt", fmt_num(v as f64 / 12_700.0, 3));
+        for (i, m) in members.iter().enumerate() {
+            let place = format!(r#" svg:x="{}" svg:y="{}""#, emu(ox + m.x), emu(oy + m.y));
+            self.shape_at(
+                out,
+                &m.shape,
+                (bo_model::Emu(m.width), bo_model::Emu(m.height)),
+                (String::new(), place),
+                texts.get(i).map_or("", String::as_str),
+                true,
+            );
+        }
+        out.push_str("</draw:g>");
+    }
+
+    /// A shape of `size` placed by `(graphic style attributes, frame attributes)`; a member of
+    /// a group is always a custom shape.
+    fn shape_at(
+        &mut self,
+        out: &mut String,
+        shape: &bo_model::Shape,
+        size: (bo_model::Emu, bo_model::Emu),
+        (mut g, place): (String, String),
+        text: &str,
+        member: bool,
+    ) {
+        self.frames += 1;
         let emu = |v: bo_model::Emu| format!("{}pt", fmt_num(v.0 as f64 / 12_700.0, 3));
         // §20.97 draw:fill, §20.106 draw:fill-color
         match shape.fill {
@@ -444,12 +500,12 @@ impl Pictures<'_> {
         let style = self.graphic_style(g);
         let size = format!(
             r#" svg:width="{}" svg:height="{}" draw:z-index="{}""#,
-            emu(img.width),
-            emu(img.height),
+            emu(size.0),
+            emu(size.1),
             self.frames - 1
         );
         let n = self.frames;
-        if shape.preset == "rect" && shape.text.is_some() {
+        if shape.preset == "rect" && shape.text.is_some() && !member {
             out.push_str(&format!(
                 r#"<draw:frame draw:style-name="{style}" draw:name="Text Box {n}"{place}{size}><draw:text-box>{text}</draw:text-box></draw:frame>"#
             ));
@@ -579,10 +635,12 @@ fn write_inline(
     pictures: &mut Pictures,
     notes: &[String],
     boxes: &[String],
+    groups: &[(Vec<crate::group::Member>, Vec<String>)],
 ) {
     let mut atoms = Vec::new();
     let mut note = 0usize;
     let mut shape = 0usize;
+    let mut group = 0usize;
     // The note's own number mark is drawn by the reader from text:note-citation: the mark and
     // the space after it are not written.
     let mut after_mark = false;
@@ -625,6 +683,12 @@ fn write_inline(
                         boxes.get(shape).map_or("", String::as_str),
                     ));
                     shape += 1;
+                }
+                RunContent::Image(img) if bo_model::diagram::is_group_name(&img.media) => {
+                    if let Some((members, texts)) = groups.get(group) {
+                        atoms.push(Atom::Group(img, members, texts));
+                    }
+                    group += 1;
                 }
                 RunContent::Image(img) => atoms.push(Atom::Image(img)),
                 // Breaks are paragraph-level; other objects are not written to ODT in this version.
@@ -718,6 +782,11 @@ fn write_inline(
             Atom::Shape(img, text) => {
                 flush(out, &mut spaces);
                 pictures.shape(out, img, text);
+                ws = false;
+            }
+            Atom::Group(img, members, texts) => {
+                flush(out, &mut spaces);
+                pictures.group(out, img, members, texts);
                 ws = false;
             }
             Atom::Note(xml) => {
@@ -1177,6 +1246,44 @@ impl Ctx<'_> {
                 inner
             })
             .collect();
+        // Groups of shapes: each shape's text written like a text box's.
+        let group_imgs: Vec<&bo_model::Image> = p
+            .runs
+            .iter()
+            .filter(|r| r.props.del.is_none())
+            .flat_map(|r| &r.content)
+            .filter_map(|c| match c {
+                RunContent::Image(img)
+                    if img.shape.is_none() && bo_model::diagram::is_group_name(&img.media) =>
+                {
+                    Some(&**img)
+                }
+                _ => None,
+            })
+            .collect();
+        let groups: Vec<(Vec<crate::group::Member>, Vec<String>)> = group_imgs
+            .into_iter()
+            .map(|img| {
+                let members = doc
+                    .media
+                    .get(&img.media)
+                    .and_then(|d| crate::group::members(d, (img.width.0, img.height.0)))
+                    .unwrap_or_default();
+                let texts = members
+                    .iter()
+                    .map(|m| {
+                        let mut inner = String::new();
+                        if let Some(blocks) = &m.shape.text {
+                            let open = std::mem::replace(&mut self.list_open, false);
+                            self.blocks(&mut inner, blocks, None, None, 1);
+                            self.list_open = open;
+                        }
+                        inner
+                    })
+                    .collect();
+                (members, texts)
+            })
+            .collect();
         write_inline(
             out,
             &runs,
@@ -1184,6 +1291,7 @@ impl Ctx<'_> {
             &mut self.pictures,
             &notes,
             &boxes,
+            &groups,
         );
         out.push_str("</text:p>");
     }
@@ -2638,6 +2746,127 @@ mod tests {
     }
 
     #[test]
+    fn shape_groups_round_trip_as_draw_g() {
+        use crate::group::{drawing, members, Member};
+        use bo_model::{Anchor, Emu, Image, Shape, ShapeLine, TextAnchor, Wrap};
+        let insets = [Emu(91_440), Emu(45_720), Emu(91_440), Emu(45_720)];
+        let box_shape = Shape {
+            preset: "roundRect".into(),
+            fill: Color::from_hex("1F6FB2"),
+            line: Some(ShapeLine {
+                width: Emu(635 * 20),
+                color: Color::from_hex("FFFFFF").unwrap(),
+                dash: None,
+            }),
+            text: Some(vec![Block::Paragraph(Paragraph::new(
+                ParaProps::default(),
+                vec![Run::text("Bước 1", rp(|r| r.bold = Some(true)))],
+            ))]),
+            insets,
+            anchor: TextAnchor::Center,
+            ..Shape::default()
+        };
+        let ellipse = Shape {
+            preset: "ellipse".into(),
+            fill: Color::from_hex("FF0000"),
+            flip_h: true,
+            insets,
+            ..Shape::default()
+        };
+        let ms = vec![
+            Member {
+                x: 0,
+                y: 635 * 100,
+                width: 635 * 1440,
+                height: 635 * 720,
+                shape: box_shape,
+            },
+            Member {
+                x: 635 * 2000,
+                y: 0,
+                width: 635 * 720,
+                height: 635 * 720,
+                shape: ellipse,
+            },
+        ];
+        let frame = (635 * 2720, 635 * 820);
+        let media = bo_model::diagram::group_name("/word", 1);
+        let mut doc = Document::default();
+        doc.media.insert(
+            media.clone(),
+            std::sync::Arc::new(drawing(&ms, frame).into_bytes()),
+        );
+        let img = Image {
+            media: media.clone(),
+            width: Emu(frame.0),
+            height: Emu(frame.1),
+            anchor: Some(Anchor {
+                h_relative: "column".into(),
+                v_relative: "paragraph".into(),
+                x: Emu(635 * 400),
+                y: Emu(635 * 200),
+                wrap: Wrap::Square,
+                ..Anchor::default()
+            }),
+            crop: None,
+            rotation: 0,
+            description: String::new(),
+            shape: None,
+            format: None,
+            ole: None,
+            src: None,
+        };
+        doc.sections = vec![Section {
+            blocks: vec![Block::Paragraph(Paragraph::new(
+                ParaProps::default(),
+                vec![Run {
+                    props: RunProps::default(),
+                    content: vec![RunContent::Image(Box::new(img.clone()))],
+                }],
+            ))],
+            ..Section::default()
+        }];
+        let bytes = write_odt(&doc).unwrap();
+        let content = String::from_utf8(
+            crate::package::OdfPackage::read(&bytes)
+                .unwrap()
+                .file("content.xml")
+                .unwrap()
+                .to_vec(),
+        )
+        .unwrap();
+        assert!(content.contains(r"<draw:g draw:style-name="), "{content}");
+        assert_eq!(content.matches("<draw:custom-shape ").count(), 2);
+        let back = read_odt(&bytes).unwrap();
+        let Some(Block::Paragraph(p)) = back.sections[0].blocks.first() else {
+            panic!("paragraph expected");
+        };
+        let Some(RunContent::Image(read)) = p.runs.iter().flat_map(|r| &r.content).next() else {
+            panic!("group expected");
+        };
+        assert_eq!(read.media, media);
+        assert_eq!(
+            (read.width, read.height, &read.anchor),
+            (img.width, img.height, &img.anchor)
+        );
+        let got = members(&back.media[&media], frame).unwrap();
+        assert_eq!(got.len(), 2);
+        for (a, b) in got.iter().zip(&ms) {
+            assert_eq!((a.x, a.y, a.width, a.height), (b.x, b.y, b.width, b.height));
+            assert_eq!(a.shape.preset, b.shape.preset);
+            assert_eq!(a.shape.fill, b.shape.fill);
+            assert_eq!(a.shape.line, b.shape.line);
+            assert_eq!(a.shape.flip_h, b.shape.flip_h);
+            assert_eq!(a.shape.anchor, b.shape.anchor);
+        }
+        let Some(Block::Paragraph(t)) = got[0].shape.text.as_ref().and_then(|t| t.first()) else {
+            panic!("text expected");
+        };
+        assert_eq!(t.runs[0].props.bold, Some(true));
+        assert!(matches!(&t.runs[0].content[0], RunContent::Text(s) if s == "Bước 1"));
+    }
+
+    #[test]
     fn paragraph_borders_and_shading_round_trip() {
         let border = |size: u32, space: u32| bo_model::Border {
             color: Some(Color { r: 0, g: 0, b: 0 }),
@@ -2725,6 +2954,7 @@ mod tests {
             &runs,
             &HashMap::new(),
             &mut Pictures::default(),
+            &[],
             &[],
             &[],
         );

@@ -130,11 +130,25 @@ public sealed class MigrationTests
             {
                 await DatabaseMigrator.MigrateAsync(db);
                 Assert.Equal(db.Database.GetMigrations(), await db.Database.GetAppliedMigrationsAsync());
-                db.Users.Add(new User { Subject = "dev|alice", DisplayName = "Alice" });
-                await db.SaveChangesAsync();
-                // Back to a ≤ 0.6 database: no history, no CollabLog.
-                await db.Database.ExecuteSqlRawAsync("DROP TABLE \"__EFMigrationsHistory\"");
-                await db.Database.ExecuteSqlRawAsync("DROP TABLE \"CollabLog\"");
+            }
+
+            // A ≤ 0.6 database: EnsureCreated made the first migration's schema, without history and without CollabLog
+            // (the tables and columns of later migrations did not exist either).
+            await using (var c = new NpgsqlConnection(cs))
+            {
+                await c.OpenAsync();
+                await using var reset = new NpgsqlCommand("DROP SCHEMA public CASCADE; CREATE SCHEMA public", c);
+                await reset.ExecuteNonQueryAsync();
+            }
+
+            await using (var old = new PostgresBlueOfficeDbContext(options))
+            {
+                var initial = old.Database.GetMigrations().First();
+                await old.GetService<IMigrator>().MigrateAsync(initial);
+                await old.Database.ExecuteSqlRawAsync("DROP TABLE \"CollabLog\"");
+                await old.Database.ExecuteSqlRawAsync("DROP TABLE \"__EFMigrationsHistory\"");
+                await old.Database.ExecuteSqlRawAsync(
+                    "INSERT INTO \"Users\" (\"Id\", \"Subject\", \"DisplayName\", \"CreatedAt\") VALUES ('7c9e6679-7425-40de-944b-e07fc1f90ae7', 'dev|alice', 'Alice', '2026-01-01 00:00:00+00')");
             }
 
             await using (var db = new PostgresBlueOfficeDbContext(options))
@@ -146,6 +160,13 @@ public sealed class MigrationTests
                 Assert.Equal("", alice.TenantId); // rows from before BlueID belong to the install's own tenant
 
                 Assert.Equal(0, await db.CollabLog.CountAsync());
+            }
+
+            // Starting again changes nothing.
+            await using (var db = new PostgresBlueOfficeDbContext(options))
+            {
+                await DatabaseMigrator.MigrateAsync(db);
+                Assert.Single(await db.Users.ToListAsync());
             }
         }
         finally

@@ -18,7 +18,7 @@ public static class DatabaseMigrator
     {
         var creator = db.GetService<IRelationalDatabaseCreator>();
         var history = db.GetService<IHistoryRepository>();
-        if (await creator.ExistsAsync(ct) && await creator.HasTablesAsync(ct) && !await history.ExistsAsync(ct))
+        if (await creator.ExistsAsync(ct) && await creator.HasTablesAsync(ct) && !await HistoryExistsAsync(db, ct))
         {
             await SchemaUpgrades.ApplyAsync(db, ct);
             var initial = db.Database.GetMigrations().First();
@@ -27,5 +27,16 @@ public static class DatabaseMigrator
         }
 
         await db.Database.MigrateAsync(ct);
+    }
+
+    /// <summary>Whether <c>__EFMigrationsHistory</c> exists. Asked of the catalog directly: Npgsql's
+    /// <see cref="IHistoryRepository.ExistsAsync"/> answers true on a database that has no history table.</summary>
+    private static async Task<bool> HistoryExistsAsync(BlueOfficeDbContext db, CancellationToken ct)
+    {
+        const string table = HistoryRepository.DefaultTableName;
+        var sql = db.Database.IsNpgsql()
+            ? $"SELECT COUNT(*)::int AS \"Value\" FROM pg_catalog.pg_tables WHERE schemaname = current_schema() AND tablename = '{table}'"
+            : $"SELECT COUNT(*) AS \"Value\" FROM sqlite_master WHERE type = 'table' AND name = '{table}'";
+        return await db.Database.SqlQueryRaw<int>(sql).SingleAsync(ct) > 0;
     }
 }

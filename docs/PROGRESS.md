@@ -100,9 +100,10 @@ neo tuyệt đối, dán slide sang deck khác, connector trong nhóm lật) đ�
     discovery, nên host có kiểm proof luôn trượt 3 ca (chỉ validator trên mạng của Microsoft dùng được, cần đăng ký CSPP);
     proof của BlueOffice được thử trong `WopiTests`. WOPI PostMessage và đổi tên từ giao diện đã có (2026-12-08, [`wopi-bluedrive.md`](wopi-bluedrive.md) §8a). Chưa có: sửa ODF qua WOPI; định dạng mặc định ODF của tổ chức chỉ áp dụng cho `.odt`/`.ods` (bộ ghi ODF giữ đoạn văn + định
     dạng chữ / giá trị, công thức, kiểu ô; trình chiếu vẫn `.pptx` vì chưa có bộ ghi ODP giữ hình vẽ); desktop đọc cài đặt tổ
-    chức khi khởi động và khi đăng nhập/đăng xuất, cửa sổ soạn thảo đang mở giữ cài đặt cũ; phép thử nhận database PostgreSQL
-    cũ (`MigrationTests.PostgresMigrationsAndAdoptionWhenConfigured`, chỉ chạy khi có `BO_TEST_POSTGRES`) đỏ từ trước
-    (tạo schema mới nhất rồi giả làm database ≤ 0.6), cần viết lại.
+    chức khi khởi động và khi đăng nhập/đăng xuất, cửa sổ soạn thảo đang mở giữ cài đặt cũ. Nhận database PostgreSQL ≤ 0.6
+    (2026-12-12): `IHistoryRepository.ExistsAsync` của Npgsql báo có bảng lịch sử dù chưa có nên database cũ không được
+    nhận; `DatabaseMigrator` giờ hỏi thẳng catalog, phép thử `PostgresMigrationsAndAdoptionWhenConfigured` dựng lại đúng
+    database ≤ 0.6 (migration đầu, không lịch sử, không `CollabLog`) và xanh trên PostgreSQL 16.
     Đã chạy thử bản desktop release thật (2026-12-07, `bluedoc.exe`, BlueID dev 1.28, API dev 5300): nút Đăng nhập mở trang
     authorize của BlueID (client `blueoffice-desktop`, PKCE S256, `resource`, redirect loopback `127.0.0.1:<cổng>/oauth/callback`);
     sau khi đăng nhập `ana.nguyen@acme.test`, app tự đổi mã lấy token, hiện tên "Nguyễn Ana" và gọi `GET /api/org/policy`

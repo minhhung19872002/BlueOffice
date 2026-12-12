@@ -9,7 +9,7 @@ use bo_model::{
     AbstractNum, Alignment, Anchor, Block, Border, Borders, Cell, CellProps, CellVAlign, Color,
     Document, Emu, HalfPoints, HeightRule, Image, Level, LineSpacing, Num, NumFormat, NumRef,
     Numbering, PageSetup, ParaProps, Paragraph, Row, RowProps, Run, RunContent, RunProps, Section,
-    Table, TableProps, Twips, Underline, VMerge, Wrap,
+    Table, TableProps, Twips, Underline, VMerge, VertAlign, Wrap,
 };
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
@@ -181,6 +181,36 @@ struct Styles {
     lists: HashMap<String, Vec<(Level, Option<String>)>>,
 }
 
+/// The number format of a `style:num-format` (ODF 1.3 Part 3, §19.500).
+fn num_format(v: Option<&str>) -> NumFormat {
+    match v {
+        Some("a") => NumFormat::LowerLetter,
+        Some("A") => NumFormat::UpperLetter,
+        Some("i") => NumFormat::LowerRoman,
+        Some("I") => NumFormat::UpperRoman,
+        Some("") => NumFormat::None,
+        _ => NumFormat::Decimal,
+    }
+}
+
+/// Note properties of a `text:notes-configuration` (§16.29).
+fn note_props(e: &Element) -> bo_model::NoteProps {
+    bo_model::NoteProps {
+        fmt: e.attr(STYLE, "num-format").map(|f| num_format(Some(f))),
+        start: e
+            .attr(TEXT, "start-value")
+            .and_then(|v| v.parse::<u32>().ok())
+            .map(|v| v.saturating_add(1)),
+        restart: match e.attr(TEXT, "start-numbering-at") {
+            Some("document") => Some(bo_model::NoteRestart::Continuous),
+            Some("chapter") => Some(bo_model::NoteRestart::EachSect),
+            Some("page") => Some(bo_model::NoteRestart::EachPage),
+            _ => None,
+        },
+        ..bo_model::NoteProps::default()
+    }
+}
+
 /// Levels of a `text:list-style` (ODF 1.3 Part 3, §16.30–§16.32) as list levels of the model.
 fn list_levels(style: &Element) -> Vec<(Level, Option<String>)> {
     let mut levels = Vec::new();
@@ -212,14 +242,7 @@ fn list_levels(style: &Element) -> Vec<(Level, Option<String>)> {
             _ => "tab",
         };
         let (format, text, start) = if c.is(TEXT, "list-level-style-number") {
-            let format = match c.attr(STYLE, "num-format") {
-                Some("a") => NumFormat::LowerLetter,
-                Some("A") => NumFormat::UpperLetter,
-                Some("i") => NumFormat::LowerRoman,
-                Some("I") => NumFormat::UpperRoman,
-                Some("") => NumFormat::None,
-                _ => NumFormat::Decimal,
-            };
+            let format = num_format(c.attr(STYLE, "num-format"));
             let shown = c
                 .attr(TEXT, "display-levels")
                 .and_then(|d| d.parse::<u8>().ok())
@@ -325,14 +348,18 @@ impl Styles {
                     self.lists.insert(name.to_owned(), list_levels(e));
                 }
             } else if e.is(STYLE, "page-layout") {
-                if let (Some(name), Some(props)) = (
-                    e.attr(STYLE, "name"),
-                    e.child(STYLE, "page-layout-properties"),
-                ) {
-                    self.page_layouts.insert(name.to_owned(), page_props(props));
+                if let Some(name) = e.attr(STYLE, "name") {
+                    self.page_layouts.insert(name.to_owned(), page_layout(e));
                 }
             }
         }
+    }
+
+    /// The `style:master-page` named `name` (§16.9).
+    fn master<'r>(root: &'r Element, name: &str) -> Option<&'r Element> {
+        root.child(OFFICE, "master-styles")?
+            .children_named(STYLE, "master-page")
+            .find(|m| m.attr(STYLE, "name") == Some(name))
     }
 
     fn collect_masters(&mut self, root: &Element) {
@@ -498,6 +525,37 @@ fn page_props(e: &Element) -> PageSetup {
     }
 }
 
+/// A `style:page-layout` (§16.5). A header (footer) area (§16.6 style:header-style) sits
+/// inside the page margin: the header distance is the page margin and the body starts below
+/// the area (its height plus its spacing), as in a word processing page.
+fn page_layout(e: &Element) -> PageSetup {
+    let mut page = e
+        .child(STYLE, "page-layout-properties")
+        .map_or_else(PageSetup::default, page_props);
+    let area = |tag: &str| {
+        let p = e
+            .child(STYLE, tag)?
+            .child(STYLE, "header-footer-properties")?;
+        let len = |n: &str| p.attr(FO, n).and_then(parse_length).unwrap_or_default().0;
+        let height = p
+            .attr(FO, "min-height")
+            .or_else(|| p.attr(SVG, "height"))
+            .and_then(parse_length)
+            .unwrap_or_default()
+            .0;
+        Some(height + len("margin-bottom") + len("margin-top"))
+    };
+    if let Some(room) = area("header-style") {
+        page.header = page.margin_top;
+        page.margin_top = Twips(page.margin_top.0 + room);
+    }
+    if let Some(room) = area("footer-style") {
+        page.footer = page.margin_bottom;
+        page.margin_bottom = Twips(page.margin_bottom.0 + room);
+    }
+    page
+}
+
 /// Builds runs for one paragraph, merging adjacent runs with equal props.
 struct RunBuilder {
     runs: Vec<Run>,
@@ -589,13 +647,19 @@ struct Reader<'a> {
     /// List style → numbering instance id.
     list_ids: HashMap<String, i32>,
     numbering: Numbering,
+    footnotes: BTreeMap<i32, Vec<Block>>,
+    endnotes: BTreeMap<i32, Vec<Block>>,
+    /// A note body is being read (notes do not nest).
+    in_note: bool,
+    /// Master page of each section (`None`: the default one).
+    section_masters: Vec<Option<String>>,
 }
 
 /// Most columns or rows taken from a table (repeat counts are capped to this).
 const MAX_TABLE_CELLS: usize = 1024;
 
 impl Reader<'_> {
-    fn inline(&self, el: &Element, props: &RunProps, b: &mut RunBuilder, depth: usize) {
+    fn inline(&mut self, el: &Element, props: &RunProps, b: &mut RunBuilder, depth: usize) {
         if depth > dom::MAX_DEPTH {
             return;
         }
@@ -629,9 +693,10 @@ impl Reader<'_> {
                                 let p = own.text.inherit(props);
                                 self.inline(e, &p, b, depth + 1);
                             }
-                            // Notes, annotations, bookmarks, change marks: no body text.
-                            "note"
-                            | "bookmark"
+                            // §6.3 text:note
+                            "note" => self.note(e, props, b, depth + 1),
+                            // Annotations, bookmarks, change marks: no body text.
+                            "bookmark"
                             | "bookmark-start"
                             | "bookmark-end"
                             | "reference-mark"
@@ -643,7 +708,42 @@ impl Reader<'_> {
                             | "soft-page-break"
                             | "toc-mark"
                             | "alphabetical-index-mark" => {}
-                            // text:a, fields (text:date, text:page-number, ...) show their content.
+                            // §6.1.8 text:a
+                            "a" => {
+                                let mut p = props.clone();
+                                p.link = e
+                                    .attr(crate::ns::XLINK, "href")
+                                    .filter(|h| !h.is_empty())
+                                    .map(str::to_owned);
+                                self.inline(e, &p, b, depth + 1);
+                            }
+                            // §7.3.1 text:page-number, §7.5.18.5 text:page-count
+                            "page-number" | "page-count" => {
+                                let instr = if e.name == "page-count" {
+                                    "NUMPAGES"
+                                } else {
+                                    "PAGE"
+                                };
+                                let cached = e
+                                    .children
+                                    .iter()
+                                    .filter_map(|n| match n {
+                                        Node::Text(t) => Some(t.as_str()),
+                                        Node::Element(_) => None,
+                                    })
+                                    .collect::<String>();
+                                b.last_space = false;
+                                b.push(
+                                    props,
+                                    RunContent::Field {
+                                        instr: instr.into(),
+                                        cached,
+                                        locked: false,
+                                        codes: false,
+                                    },
+                                );
+                            }
+                            // Other fields (text:date, ...) show their content.
                             _ => self.inline(e, props, b, depth + 1),
                         }
                     } else if e.is(OFFICE, "annotation") || e.is(OFFICE, "annotation-end") {
@@ -777,6 +877,59 @@ impl Reader<'_> {
         self.push(Block::Paragraph(Paragraph::new(props, runs)));
     }
 
+    /// A footnote or endnote (ODF 1.3 Part 3, §6.3 `text:note`): its body becomes a note of
+    /// the document, opened by the note's number mark, and the text gets a reference.
+    fn note(&mut self, el: &Element, props: &RunProps, b: &mut RunBuilder, depth: usize) {
+        let Some(body) = el.child(TEXT, "note-body") else {
+            return;
+        };
+        if depth > dom::MAX_DEPTH || self.in_note {
+            return;
+        }
+        let endnote = el.attr(TEXT, "note-class") == Some("endnote");
+        let lists = std::mem::take(&mut self.lists);
+        self.in_note = true;
+        self.cells.push(Vec::new());
+        self.block(body, depth);
+        let mut blocks = self.cells.pop().unwrap_or_default();
+        self.in_note = false;
+        self.lists = lists;
+        let sup = RunProps {
+            vert_align: Some(VertAlign::Superscript),
+            ..RunProps::default()
+        };
+        if let Some(Block::Paragraph(p)) = blocks.first_mut() {
+            p.runs.insert(0, Run::text(" ", RunProps::default()));
+            p.runs.insert(
+                0,
+                Run {
+                    props: sup,
+                    content: vec![RunContent::NoteMark],
+                },
+            );
+        }
+        let notes = if endnote {
+            &mut self.endnotes
+        } else {
+            &mut self.footnotes
+        };
+        let id = i32::try_from(notes.len()).unwrap_or(i32::MAX - 1) + 1;
+        notes.insert(id, blocks);
+        let reference = RunProps {
+            vert_align: Some(VertAlign::Superscript),
+            ..props.clone()
+        };
+        b.last_space = false;
+        b.push(
+            &reference,
+            if endnote {
+                RunContent::EndnoteRef(id)
+            } else {
+                RunContent::FootnoteRef(id)
+            },
+        );
+    }
+
     /// A `text:list` (ODF 1.3 Part 3, §5.3.1): its style is its own or its parent list's.
     fn list(&mut self, el: &Element, depth: usize) {
         if depth > dom::MAX_DEPTH {
@@ -848,8 +1001,12 @@ impl Reader<'_> {
                     page,
                     ..Section::default()
                 });
+                self.section_masters.push(Some(master.to_owned()));
             } else if let Some(first) = self.sections.first_mut() {
                 first.page = page;
+                if let Some(m) = self.section_masters.first_mut() {
+                    *m = Some(master.to_owned());
+                }
             }
         }
     }
@@ -1099,13 +1256,73 @@ pub fn read_odt(bytes: &[u8]) -> Result<Document> {
         lists: Vec::new(),
         list_ids: HashMap::new(),
         numbering: Numbering::default(),
+        section_masters: vec![None],
+        footnotes: BTreeMap::new(),
+        endnotes: BTreeMap::new(),
+        in_note: false,
         pkg: &pkg,
         media: RefCell::new(Media::default()),
     };
     reader.block(text, 0);
+    // Note numbering (§16.29), document-wide.
+    let (mut footnote_pr, mut endnote_pr) = Default::default();
+    if let Some(c) = styles_root.as_ref().and_then(|s| s.child(OFFICE, "styles")) {
+        for n in c.children_named(TEXT, "notes-configuration") {
+            if n.attr(TEXT, "note-class") == Some("endnote") {
+                endnote_pr = note_props(n);
+            } else {
+                footnote_pr = note_props(n);
+            }
+        }
+    }
+    // Headers and footers of each section's master page (§16.9–§16.11).
+    let mut even_and_odd = false;
+    if let Some(root) = &styles_root {
+        let default_master = styles.masters.first().map(|(n, _)| n.clone());
+        let masters = std::mem::take(&mut reader.section_masters);
+        for (i, name) in masters.iter().enumerate() {
+            let Some(m) = name
+                .as_ref()
+                .or(default_master.as_ref())
+                .and_then(|n| Styles::master(root, n))
+            else {
+                continue;
+            };
+            let mut region = |tag: &str| {
+                let el = m.child(STYLE, tag)?;
+                if el.attr(STYLE, "display") == Some("false") {
+                    return None;
+                }
+                reader.cells.push(Vec::new());
+                reader.block(el, 0);
+                reader.cells.pop()
+            };
+            let headers = bo_model::HeaderFooter {
+                default: region("header"),
+                even: region("header-left"),
+                first: region("header-first"),
+            };
+            let footers = bo_model::HeaderFooter {
+                default: region("footer"),
+                even: region("footer-left"),
+                first: region("footer-first"),
+            };
+            even_and_odd |= headers.even.is_some() || footers.even.is_some();
+            if let Some(sec) = reader.sections.get_mut(i) {
+                sec.title_page = headers.first.is_some() || footers.first.is_some();
+                sec.headers = headers;
+                sec.footers = footers;
+            }
+        }
+    }
     Ok(Document {
         media: reader.media.into_inner().parts,
         numbering: reader.numbering,
+        even_and_odd_headers: even_and_odd,
+        footnotes: reader.footnotes,
+        endnotes: reader.endnotes,
+        footnote_pr,
+        endnote_pr,
         sections: reader.sections,
         default_run: styles.default_text.clone(),
         default_para: styles.default_para,

@@ -132,21 +132,46 @@ fn text_attrs(r: &RunProps) -> String {
     a
 }
 
-/// `style:page-layout-properties` (§17.2).
-fn page_layout(name: &str, p: &PageSetup) -> String {
+/// `style:page-layout-properties` (§17.2). With a header (footer) the page margin is the
+/// header (footer) distance from the edge and the header area reaches down to the body's
+/// top margin (§17.5 style:header-footer-properties fo:min-height), so the body starts
+/// where it does in the source unless the header is taller.
+fn page_layout(name: &str, p: &PageSetup, header: bool, footer: bool) -> String {
     let orientation = if p.width > p.height {
         "landscape"
     } else {
         "portrait"
     };
+    let top = if header {
+        bo_model::Twips(p.header.0.clamp(0, p.margin_top.0.max(0)))
+    } else {
+        p.margin_top
+    };
+    let bottom = if footer {
+        bo_model::Twips(p.footer.0.clamp(0, p.margin_bottom.0.max(0)))
+    } else {
+        p.margin_bottom
+    };
+    let area = |tag: &str, on: bool, room: i32| {
+        if on {
+            format!(
+                r#"<style:{tag}><style:header-footer-properties fo:min-height="{}" fo:margin-left="0pt" fo:margin-right="0pt" style:dynamic-spacing="false"/></style:{tag}>"#,
+                fmt_pt(bo_model::Twips(room.max(0)))
+            )
+        } else {
+            String::new()
+        }
+    };
     format!(
-        r#"<style:page-layout style:name="{name}"><style:page-layout-properties fo:page-width="{}" fo:page-height="{}" style:print-orientation="{orientation}" fo:margin-top="{}" fo:margin-bottom="{}" fo:margin-left="{}" fo:margin-right="{}"/></style:page-layout>"#,
+        r#"<style:page-layout style:name="{name}"><style:page-layout-properties fo:page-width="{}" fo:page-height="{}" style:print-orientation="{orientation}" fo:margin-top="{}" fo:margin-bottom="{}" fo:margin-left="{}" fo:margin-right="{}"/>{}{}</style:page-layout>"#,
         fmt_pt(p.width),
         fmt_pt(p.height),
-        fmt_pt(p.margin_top),
-        fmt_pt(p.margin_bottom),
+        fmt_pt(top),
+        fmt_pt(bottom),
         fmt_pt(p.margin_left),
         fmt_pt(p.margin_right),
+        area("header-style", header, p.margin_top.0 - top.0),
+        area("footer-style", footer, p.margin_bottom.0 - bottom.0),
     )
 }
 
@@ -162,6 +187,46 @@ fn font_decls(fonts: &[String]) -> String {
     s
 }
 
+/// `style:num-format` (ODF 1.3 Part 3, §19.500) of a number format; formats ODF has no
+/// value for are written as decimal.
+fn num_format(f: &bo_model::NumFormat) -> &'static str {
+    match f {
+        bo_model::NumFormat::LowerLetter => "a",
+        bo_model::NumFormat::UpperLetter => "A",
+        bo_model::NumFormat::LowerRoman => "i",
+        bo_model::NumFormat::UpperRoman => "I",
+        bo_model::NumFormat::None => "",
+        _ => "1",
+    }
+}
+
+/// `text:notes-configuration` (§16.29) of footnotes or endnotes: format, start and restart.
+fn notes_configuration(class: &str, p: &bo_model::NoteProps) -> String {
+    let mut attrs = String::new();
+    if let Some(f) = &p.fmt {
+        attrs.push_str(&format!(r#" style:num-format="{}""#, num_format(f)));
+    }
+    if let Some(start) = p.start {
+        // §19.811.3: the offset from the first number (0 = starts at 1).
+        attrs.push_str(&format!(
+            r#" text:start-value="{}""#,
+            start.saturating_sub(1)
+        ));
+    }
+    if let Some(r) = &p.restart {
+        let at = match r {
+            bo_model::NoteRestart::Continuous => "document",
+            bo_model::NoteRestart::EachSect => "chapter",
+            bo_model::NoteRestart::EachPage => "page",
+        };
+        attrs.push_str(&format!(r#" text:start-numbering-at="{at}""#));
+    }
+    if attrs.is_empty() {
+        return String::new();
+    }
+    format!(r#"<text:notes-configuration text:note-class="{class}"{attrs}/>"#)
+}
+
 /// One inline atom of a paragraph.
 enum Atom<'a> {
     Char(char),
@@ -169,6 +234,10 @@ enum Atom<'a> {
     LineBreak,
     Run(&'a RunProps),
     Image(&'a bo_model::Image),
+    /// Page number (`false`) or page count (`true`) field with its cached text.
+    Page(bool, &'a str),
+    /// A written `text:note`.
+    Note(&'a str),
 }
 
 /// Pictures written to the package (`Pictures/…`) and the frames' graphic styles.
@@ -184,6 +253,8 @@ pub(crate) struct Pictures<'a> {
     /// `style:style` elements of the graphic family.
     xml: String,
     frames: usize,
+    /// Prefix of the style names (`M` for headers and footers, in styles.xml).
+    prefix: &'static str,
 }
 
 /// Media type of a picture by its extension (ODF 1.3 Part 2, §4.3 manifest:media-type).
@@ -282,7 +353,7 @@ impl Pictures<'_> {
         let style = if let Some(name) = self.styles.get(&g) {
             name.clone()
         } else {
-            let name = format!("fr{}", self.styles.len() + 1);
+            let name = format!("{}fr{}", self.prefix, self.styles.len() + 1);
             self.xml.push_str(&format!(
                 r#"<style:style style:name="{name}" style:family="graphic"><style:graphic-properties{g}/></style:style>"#
             ));
@@ -315,20 +386,51 @@ fn write_inline(
     runs: &[bo_model::Run],
     text_styles: &HashMap<RunProps, String>,
     pictures: &mut Pictures,
+    notes: &[String],
 ) {
     let mut atoms = Vec::new();
+    let mut note = 0usize;
+    // The note's own number mark is drawn by the reader from text:note-citation: the mark and
+    // the space after it are not written.
+    let mut after_mark = false;
     for r in runs {
         atoms.push(Atom::Run(&r.props));
         for c in &r.content {
+            let mark = matches!(c, RunContent::NoteMark);
             match c {
-                RunContent::Text(t) => atoms.extend(t.chars().map(Atom::Char)),
+                RunContent::Text(t) => {
+                    let t = if after_mark {
+                        t.strip_prefix(' ').unwrap_or(t)
+                    } else {
+                        t
+                    };
+                    atoms.extend(t.chars().map(Atom::Char));
+                }
+                RunContent::FootnoteRef(_) | RunContent::EndnoteRef(_) => {
+                    if let Some(xml) = notes.get(note) {
+                        atoms.push(Atom::Note(xml));
+                    }
+                    note += 1;
+                }
                 RunContent::Tab => atoms.push(Atom::Tab),
                 RunContent::LineBreak => atoms.push(Atom::LineBreak),
-                RunContent::Field { cached, .. } => atoms.extend(cached.chars().map(Atom::Char)),
+                RunContent::Field { instr, cached, .. } => {
+                    match instr
+                        .split_whitespace()
+                        .next()
+                        .map(str::to_ascii_uppercase)
+                        .as_deref()
+                    {
+                        Some("PAGE") => atoms.push(Atom::Page(false, cached)),
+                        Some("NUMPAGES") => atoms.push(Atom::Page(true, cached)),
+                        _ => atoms.extend(cached.chars().map(Atom::Char)),
+                    }
+                }
                 RunContent::Image(img) => atoms.push(Atom::Image(img)),
                 // Breaks are paragraph-level; other objects are not written to ODT in this version.
                 _ => {}
             }
+            after_mark = mark;
         }
     }
     let last_char = atoms
@@ -338,6 +440,7 @@ fn write_inline(
     let mut ws = true; // collapse state: at paragraph start
     let mut spaces = 0usize; // pending <text:s/>
     let mut open_span = false;
+    let mut open_link: Option<&str> = None;
     let flush = |out: &mut String, spaces: &mut usize| {
         if *spaces == 1 {
             out.push_str("<text:s/>");
@@ -354,7 +457,26 @@ fn write_inline(
                     out.push_str("</text:span>");
                     open_span = false;
                 }
-                if let Some(name) = text_styles.get(*props) {
+                // §6.1.8 text:a around the runs of one hyperlink.
+                let link = props.link.as_deref().filter(|l| !l.is_empty());
+                if link != open_link {
+                    if open_link.is_some() {
+                        out.push_str("</text:a>");
+                    }
+                    if let Some(l) = link {
+                        // A `#bookmark` target stays relative; anything else is the URL.
+                        out.push_str(&format!(
+                            r#"<text:a xlink:type="simple" xlink:href="{}">"#,
+                            escape(l)
+                        ));
+                    }
+                    open_link = link;
+                }
+                let key = RunProps {
+                    link: None,
+                    ..(*props).clone()
+                };
+                if let Some(name) = text_styles.get(&key) {
                     out.push_str(&format!(r#"<text:span text:style-name="{name}">"#));
                     open_span = true;
                 }
@@ -393,11 +515,35 @@ fn write_inline(
                 pictures.frame(out, img);
                 ws = false;
             }
+            Atom::Note(xml) => {
+                flush(out, &mut spaces);
+                out.push_str(xml);
+                ws = false;
+            }
+            Atom::Page(count, cached) => {
+                flush(out, &mut spaces);
+                // §7.3.1 text:page-number, §7.5.18.5 text:page-count
+                if *count {
+                    out.push_str(&format!(
+                        "<text:page-count>{}</text:page-count>",
+                        escape(cached)
+                    ));
+                } else {
+                    out.push_str(&format!(
+                        r#"<text:page-number text:select-page="current">{}</text:page-number>"#,
+                        escape(cached)
+                    ));
+                }
+                ws = false;
+            }
         }
     }
     flush(out, &mut spaces);
     if open_span {
         out.push_str("</text:span>");
+    }
+    if open_link.is_some() {
+        out.push_str("</text:a>");
     }
 }
 
@@ -434,6 +580,11 @@ struct Ctx<'a> {
     lists_used: std::collections::HashSet<i32>,
     /// The paragraph being written is in a list (its level's indents come from the list style).
     list_open: bool,
+    /// Prefix of the style names (`M` for headers and footers, in styles.xml).
+    prefix: &'static str,
+    /// Footnotes and endnotes written so far (their numbers).
+    footnotes: usize,
+    endnotes: usize,
 }
 
 /// Open `text:list` elements of a run of list paragraphs.
@@ -567,8 +718,8 @@ impl Ctx<'_> {
             };
             self.lists_used.insert(n.num_id);
             out.push_str(&format!(
-                r#"<text:list text:style-name="L{}"{cont}>"#,
-                n.num_id
+                r#"<text:list text:style-name="{}L{}"{cont}>"#,
+                self.prefix, n.num_id
             ));
             list.num = Some(n.num_id);
             list.items.push(false);
@@ -606,7 +757,8 @@ impl Ctx<'_> {
         }
         self.list_styles.insert(num_id);
         let doc = self.doc;
-        let mut xml = format!(r#"<text:list-style style:name="L{num_id}">"#);
+        let prefix = self.prefix;
+        let mut xml = format!(r#"<text:list-style style:name="{prefix}L{num_id}">"#);
         let mut xml_text = String::new();
         for ilvl in 0..9u8 {
             let r = bo_model::NumRef { num_id, ilvl };
@@ -628,7 +780,7 @@ impl Ctx<'_> {
             let label_style = if label == RunProps::default() {
                 String::new()
             } else {
-                let name = format!("L{num_id}_{n}");
+                let name = format!("{prefix}L{num_id}_{n}");
                 self.add_font(label.font.as_ref());
                 xml_text.push_str(&format!(
                     r#"<style:style style:name="{name}" style:family="text"><style:text-properties{}/></style:style>"#,
@@ -659,14 +811,7 @@ impl Ctx<'_> {
             } else {
                 // §16.32 text:list-level-style-number: format, levels shown, prefix and suffix.
                 let (prefix, shown, suffix) = number_label(&level.text, ilvl);
-                let format = match &level.format {
-                    bo_model::NumFormat::LowerLetter => "a",
-                    bo_model::NumFormat::UpperLetter => "A",
-                    bo_model::NumFormat::LowerRoman => "i",
-                    bo_model::NumFormat::UpperRoman => "I",
-                    bo_model::NumFormat::None => "",
-                    _ => "1",
-                };
+                let format = num_format(&level.format);
                 let start = doc.numbering.start(r);
                 let shown = if shown > 1 {
                     format!(r#" text:display-levels="{shown}""#)
@@ -739,13 +884,18 @@ impl Ctx<'_> {
         let runs: Vec<bo_model::Run> = p
             .runs
             .iter()
+            // Deleted runs of tracked changes are left out: the file holds the document with
+            // its changes accepted.
+            .filter(|r| r.props.del.is_none())
             .map(|r| {
                 let mut rp = run_base.clone();
                 if let Some(id) = &r.props.style {
                     rp = doc.styles.resolve_character(id).inherit(&rp);
                 }
+                let mut props = written_run(&r.props.inherit(&rp), &doc.default_run);
+                props.link.clone_from(&r.props.link);
                 bo_model::Run {
-                    props: written_run(&r.props.inherit(&rp), &doc.default_run),
+                    props,
                     content: r.content.clone(),
                 }
             })
@@ -764,22 +914,68 @@ impl Ctx<'_> {
         });
         for r in &runs {
             self.add_font(r.props.font.as_ref());
-            if r.props != RunProps::default() && !self.text_styles.contains_key(&r.props) {
-                self.text_styles
-                    .insert(r.props.clone(), format!("T{}", self.text_order.len() + 1));
-                self.text_order.push(r.props.clone());
+            let key = RunProps {
+                link: None,
+                ..r.props.clone()
+            };
+            if key != RunProps::default() && !self.text_styles.contains_key(&key) {
+                self.text_styles.insert(
+                    key.clone(),
+                    format!("{}T{}", self.prefix, self.text_order.len() + 1),
+                );
+                self.text_order.push(key);
             }
         }
-        out.push_str(&format!(r#"<text:p text:style-name="P{}">"#, idx + 1));
-        write_inline(out, &runs, &self.text_styles, &mut self.pictures);
+        out.push_str(&format!(
+            r#"<text:p text:style-name="{}P{}">"#,
+            self.prefix,
+            idx + 1
+        ));
+        let notes: Vec<String> = p
+            .runs
+            .iter()
+            .filter(|r| r.props.del.is_none())
+            .flat_map(|r| &r.content)
+            .filter_map(|c| match c {
+                RunContent::FootnoteRef(id) => Some((false, *id)),
+                RunContent::EndnoteRef(id) => Some((true, *id)),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .into_iter()
+            .map(|(end, id)| self.note(end, id))
+            .collect();
+        write_inline(out, &runs, &self.text_styles, &mut self.pictures, &notes);
         out.push_str("</text:p>");
+    }
+
+    /// A footnote or endnote (ODF 1.3 Part 3, §6.3 `text:note`), numbered in order.
+    fn note(&mut self, endnote: bool, id: i32) -> String {
+        let doc = self.doc;
+        let (class, n, body) = if endnote {
+            self.endnotes += 1;
+            ("endnote", self.endnotes, doc.endnotes.get(&id))
+        } else {
+            self.footnotes += 1;
+            ("footnote", self.footnotes, doc.footnotes.get(&id))
+        };
+        let mut inner = String::new();
+        if let Some(blocks) = body {
+            let open = std::mem::replace(&mut self.list_open, false);
+            self.blocks(&mut inner, blocks, None, None, 1);
+            self.list_open = open;
+        }
+        format!(
+            r#"<text:note text:id="{}{class}{n}" text:note-class="{class}"><text:note-citation>{n}</text:note-citation><text:note-body>{inner}</text:note-body></text:note>"#,
+            self.prefix
+        )
     }
 
     /// A table (ODF 1.3 Part 3, §9.1.2 `table:table`): columns from the grid, merged cells as
     /// spans over `table:covered-table-cell`s (§9.1.5), borders resolved from the table.
     fn table(&mut self, out: &mut String, t: &Table, master: Option<String>, depth: usize) {
         self.tables += 1;
-        let name = format!("Table{}", self.tables);
+        let name = format!("{}Table{}", self.prefix, self.tables);
         let spans = t.markup_spans();
         let cols = spans
             .iter()
@@ -997,7 +1193,7 @@ impl Ctx<'_> {
         if let Some(name) = self.cell_styles.get(&a) {
             return name.clone();
         }
-        let name = format!("Cell{}", self.cell_styles.len() + 1);
+        let name = format!("{}Cell{}", self.prefix, self.cell_styles.len() + 1);
         self.table_styles.push_str(&format!(
             r#"<style:style style:name="{name}" style:family="table-cell"><style:table-cell-properties{a}/></style:style>"#
         ));
@@ -1176,28 +1372,84 @@ fn table_borders(doc: &Document, t: &Table) -> Borders {
     Borders::default()
 }
 
+impl<'a> Ctx<'a> {
+    fn new(doc: &'a Document, prefix: &'static str) -> Self {
+        Ctx {
+            doc,
+            para_styles: Vec::new(),
+            para_index: HashMap::new(),
+            text_styles: HashMap::new(),
+            text_order: Vec::new(),
+            fonts: Vec::new(),
+            table_styles: String::new(),
+            cell_styles: HashMap::new(),
+            tables: 0,
+            pictures: Pictures {
+                media: Some(&doc.media),
+                prefix,
+                ..Pictures::default()
+            },
+            page_text_width: 0,
+            lists: String::new(),
+            list_styles: std::collections::HashSet::new(),
+            lists_used: std::collections::HashSet::new(),
+            list_open: false,
+            prefix,
+            footnotes: 0,
+            endnotes: 0,
+        }
+    }
+
+    /// The automatic styles the written blocks use (paragraph, text, list, table, graphic).
+    fn automatic_styles(&mut self) -> String {
+        let mut out = String::new();
+        for (i, k) in self.para_styles.iter().enumerate() {
+            let master = k
+                .master
+                .as_ref()
+                .map(|m| format!(r#" style:master-page-name="{m}""#))
+                .unwrap_or_default();
+            let mut attrs = para_attrs(&k.props);
+            if k.break_after {
+                // §20.183 fo:break-after
+                attrs.push_str(r#" fo:break-after="page""#);
+            }
+            out.push_str(&format!(
+                r#"<style:style style:name="{}P{}" style:family="paragraph" style:parent-style-name="Standard"{master}><style:paragraph-properties{attrs}/></style:style>"#,
+                self.prefix,
+                i + 1
+            ));
+        }
+        for (i, r) in self.text_order.iter().enumerate() {
+            out.push_str(&format!(
+                r#"<style:style style:name="{}T{}" style:family="text"><style:text-properties{}/></style:style>"#,
+                self.prefix,
+                i + 1,
+                text_attrs(r)
+            ));
+        }
+        out.push_str(&self.lists);
+        out.push_str(&self.table_styles);
+        out.push_str(&std::mem::take(&mut self.pictures.xml));
+        out
+    }
+
+    /// Blocks of a header or footer (`style:header`…, ODF 1.3 Part 3, §16.11).
+    fn region(&mut self, tag: &str, blocks: Option<&Vec<Block>>, page: &PageSetup) -> String {
+        let Some(blocks) = blocks else {
+            return String::new();
+        };
+        self.page_text_width = (page.width.0 - page.margin_left.0 - page.margin_right.0).max(0);
+        let mut out = format!("<style:{tag}>");
+        self.blocks(&mut out, blocks, None, None, 0);
+        out.push_str(&format!("</style:{tag}>"));
+        out
+    }
+}
+
 /// Serialize `doc` as an `.odt` package.
 pub fn write_odt(doc: &Document) -> Result<Vec<u8>> {
-    let mut ctx = Ctx {
-        doc,
-        para_styles: Vec::new(),
-        para_index: HashMap::new(),
-        text_styles: HashMap::new(),
-        text_order: Vec::new(),
-        fonts: Vec::new(),
-        table_styles: String::new(),
-        cell_styles: HashMap::new(),
-        tables: 0,
-        pictures: Pictures {
-            media: Some(&doc.media),
-            ..Pictures::default()
-        },
-        page_text_width: 0,
-        lists: String::new(),
-        list_styles: std::collections::HashSet::new(),
-        lists_used: std::collections::HashSet::new(),
-        list_open: false,
-    };
+    let mut ctx = Ctx::new(doc, "");
     ctx.add_font(doc.default_run.font.as_ref());
     let mut body = String::new();
     for (si, section) in doc.sections.iter().enumerate() {
@@ -1206,47 +1458,70 @@ pub fn write_odt(doc: &Document) -> Result<Vec<u8>> {
         ctx.page_text_width = (pg.width.0 - pg.margin_left.0 - pg.margin_right.0).max(0);
         ctx.blocks(&mut body, &section.blocks, master.as_deref(), None, 0);
     }
-    let Ctx {
-        para_styles,
-        text_order,
-        fonts,
-        table_styles,
-        pictures,
-        lists,
-        ..
-    } = ctx;
+    let body_styles = ctx.automatic_styles();
+
+    // Headers and footers live in styles.xml with their own automatic styles; their pictures
+    // join the body's in Pictures/.
+    let mut hf = Ctx::new(doc, "M");
+    hf.fonts = std::mem::take(&mut ctx.fonts);
+    hf.pictures = std::mem::take(&mut ctx.pictures);
+    hf.pictures.prefix = "M";
+    hf.pictures.styles.clear();
+    let default_sections = [bo_model::Section::default()];
+    let sections: &[bo_model::Section] = if doc.sections.is_empty() {
+        &default_sections
+    } else {
+        &doc.sections
+    };
+    let mut masters = String::new();
+    let mut layouts = String::new();
+    for (i, sec) in sections.iter().enumerate() {
+        let name = if i == 0 {
+            "Standard".to_owned()
+        } else {
+            format!("Section{}", i + 1)
+        };
+        let (h, f) = (&sec.headers, &sec.footers);
+        let mut regions = String::new();
+        for (tag, x) in [("header", h), ("footer", f)] {
+            let even = x.even.as_ref().filter(|_| doc.even_and_odd_headers);
+            let first = x.first.as_ref().filter(|_| sec.title_page);
+            let variants = hf.region(&format!("{tag}-left"), even, &sec.page)
+                + &hf.region(&format!("{tag}-first"), first, &sec.page);
+            if x.default.is_some() {
+                regions.push_str(&hf.region(tag, x.default.as_ref(), &sec.page));
+            } else if !variants.is_empty() {
+                // §16.10: left and first page variants only follow a style:header (footer);
+                // a hidden one stands for the missing default.
+                regions.push_str(&format!(r#"<style:{tag} style:display="false"/>"#));
+            }
+            regions.push_str(&variants);
+        }
+        let has = |x: &bo_model::HeaderFooter| {
+            x.default.is_some()
+                || (doc.even_and_odd_headers && x.even.is_some())
+                || (sec.title_page && x.first.is_some())
+        };
+        layouts.push_str(&page_layout(
+            &format!("pm{}", i + 1),
+            &sec.page,
+            has(h),
+            has(f),
+        ));
+        masters.push_str(&format!(
+            r#"<style:master-page style:name="{name}" style:page-layout-name="pm{}">{regions}</style:master-page>"#,
+            i + 1
+        ));
+    }
+    let hf_styles = hf.automatic_styles();
+    let fonts = std::mem::take(&mut hf.fonts);
 
     // content.xml (ODF 1.3 Part 3, §3.1.3.2 office:document-content)
     let mut content =
         format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-content {XMLNS}>");
     content.push_str(&font_decls(&fonts));
     content.push_str("<office:automatic-styles>");
-    for (i, k) in para_styles.iter().enumerate() {
-        let master = k
-            .master
-            .as_ref()
-            .map(|m| format!(r#" style:master-page-name="{m}""#))
-            .unwrap_or_default();
-        let mut attrs = para_attrs(&k.props);
-        if k.break_after {
-            // §20.183 fo:break-after
-            attrs.push_str(r#" fo:break-after="page""#);
-        }
-        content.push_str(&format!(
-            r#"<style:style style:name="P{}" style:family="paragraph" style:parent-style-name="Standard"{master}><style:paragraph-properties{attrs}/></style:style>"#,
-            i + 1
-        ));
-    }
-    for (i, r) in text_order.iter().enumerate() {
-        content.push_str(&format!(
-            r#"<style:style style:name="T{}" style:family="text"><style:text-properties{}/></style:style>"#,
-            i + 1,
-            text_attrs(r)
-        ));
-    }
-    content.push_str(&lists);
-    content.push_str(&table_styles);
-    content.push_str(&pictures.xml);
+    content.push_str(&body_styles);
     content.push_str("</office:automatic-styles><office:body><office:text>");
     content.push_str(&body);
     content.push_str("</office:text></office:body></office:document-content>");
@@ -1256,31 +1531,17 @@ pub fn write_odt(doc: &Document) -> Result<Vec<u8>> {
         format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-styles {XMLNS}>");
     styles.push_str(&font_decls(&fonts));
     styles.push_str(&format!(
-        r#"<office:styles><style:default-style style:family="paragraph"><style:paragraph-properties{}/><style:text-properties{}/></style:default-style><style:style style:name="Standard" style:family="paragraph" style:class="text"/></office:styles>"#,
+        r#"<office:styles><style:default-style style:family="paragraph"><style:paragraph-properties{}/><style:text-properties{}/></style:default-style><style:style style:name="Standard" style:family="paragraph" style:class="text"/>{}{}</office:styles>"#,
         para_attrs(&doc.default_para),
-        text_attrs(&doc.default_run)
+        text_attrs(&doc.default_run),
+        notes_configuration("footnote", &sections[0].footnote_pr.over(&doc.footnote_pr)),
+        notes_configuration("endnote", &sections[0].endnote_pr.over(&doc.endnote_pr)),
     ));
     styles.push_str("<office:automatic-styles>");
-    let pages: Vec<PageSetup> = if doc.sections.is_empty() {
-        vec![PageSetup::default()]
-    } else {
-        doc.sections.iter().map(|s| s.page).collect()
-    };
-    for (i, p) in pages.iter().enumerate() {
-        styles.push_str(&page_layout(&format!("pm{}", i + 1), p));
-    }
+    styles.push_str(&layouts);
+    styles.push_str(&hf_styles);
     styles.push_str("</office:automatic-styles><office:master-styles>");
-    for i in 0..pages.len() {
-        let name = if i == 0 {
-            "Standard".to_owned()
-        } else {
-            format!("Section{}", i + 1)
-        };
-        styles.push_str(&format!(
-            r#"<style:master-page style:name="{name}" style:page-layout-name="pm{}"/>"#,
-            i + 1
-        ));
-    }
+    styles.push_str(&masters);
     styles.push_str("</office:master-styles></office:document-styles>");
 
     let mut files = vec![
@@ -1288,7 +1549,7 @@ pub fn write_odt(doc: &Document) -> Result<Vec<u8>> {
         ("styles.xml", "text/xml", styles.into_bytes()),
         ("meta.xml", "text/xml", meta_xml()),
     ];
-    for (path, mime, bytes) in &pictures.files {
+    for (path, mime, bytes) in &hf.pictures.files {
         files.push((path.as_str(), mime, bytes.clone()));
     }
     OdfPackage::write(MIME_ODT, &files)
@@ -1857,10 +2118,190 @@ mod tests {
     }
 
     #[test]
+    fn links_and_page_fields_round_trip() {
+        let link = |t: &str, href: &str| Run::text(t, rp(|r| r.link = Some(href.into())));
+        let field = |instr: &str, cached: &str| Run {
+            props: RunProps::default(),
+            content: vec![RunContent::Field {
+                instr: instr.into(),
+                cached: cached.into(),
+                locked: false,
+                codes: false,
+            }],
+        };
+        let doc = Document {
+            sections: vec![Section {
+                blocks: vec![Block::Paragraph(Paragraph::new(
+                    ParaProps::default(),
+                    vec![
+                        Run::text("Xem ", RunProps::default()),
+                        link("trang chủ", "https://bluestar.vn/?a=1&b=2"),
+                        Run::text(", mục ", RunProps::default()),
+                        link("A", "#muc-a"),
+                        Run::text(". Trang ", RunProps::default()),
+                        field(" PAGE  \\* MERGEFORMAT ", "3"),
+                        Run::text("/", RunProps::default()),
+                        field("NUMPAGES", "9"),
+                    ],
+                ))],
+                ..Section::default()
+            }],
+            ..Document::default()
+        };
+        let back = read_odt(&write_odt(&doc).unwrap()).unwrap();
+        let Some(Block::Paragraph(p)) = back.sections[0].blocks.first() else {
+            panic!("paragraph expected");
+        };
+        let flat: Vec<(Option<&str>, String)> = p
+            .runs
+            .iter()
+            .flat_map(|r| {
+                r.content.iter().map(|c| {
+                    let text = match c {
+                        RunContent::Text(t) => t.clone(),
+                        RunContent::Field { instr, cached, .. } => format!("{{{instr}={cached}}}"),
+                        other => format!("{other:?}"),
+                    };
+                    (r.props.link.as_deref(), text)
+                })
+            })
+            .collect();
+        assert_eq!(
+            flat,
+            [
+                (None, "Xem ".to_owned()),
+                (Some("https://bluestar.vn/?a=1&b=2"), "trang chủ".to_owned()),
+                (None, ", mục ".to_owned()),
+                (Some("#muc-a"), "A".to_owned()),
+                (None, ". Trang ".to_owned()),
+                (None, "{PAGE=3}".to_owned()),
+                (None, "/".to_owned()),
+                (None, "{NUMPAGES=9}".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn headers_and_footers_round_trip() {
+        let para = |runs: Vec<Run>| {
+            Block::Paragraph(Paragraph::new(
+                ParaProps {
+                    align: Some(Alignment::Center),
+                    ..ParaProps::default()
+                },
+                runs,
+            ))
+        };
+        let text = |t: &str| Run::text(t, rp(|r| r.bold = Some(true)));
+        let page = Run {
+            props: RunProps::default(),
+            content: vec![
+                RunContent::Text("Trang ".into()),
+                RunContent::Field {
+                    instr: "PAGE".into(),
+                    cached: "1".into(),
+                    locked: false,
+                    codes: false,
+                },
+            ],
+        };
+        let mut doc = Document::default();
+        let mut section = Section {
+            blocks: vec![para(vec![Run::text("Thân", RunProps::default())])],
+            title_page: true,
+            ..Section::default()
+        };
+        section.page.header = Twips(567);
+        section.page.footer = Twips(500);
+        section.headers.default = Some(vec![para(vec![text("CÔNG TY BLUESTAR")])]);
+        section.headers.first = Some(vec![para(vec![text("Trang bìa")])]);
+        section.footers.default = Some(vec![para(vec![page])]);
+        doc.sections = vec![section];
+        let bytes = write_odt(&doc).unwrap();
+        let back = read_odt(&bytes).unwrap();
+        let (a, b) = (&doc.sections[0], &back.sections[0]);
+        assert_eq!(b.headers, a.headers);
+        assert_eq!(b.footers, a.footers);
+        assert!(b.title_page);
+        assert_eq!(b.page, a.page);
+        assert_eq!(b.blocks, a.blocks);
+    }
+
+    #[test]
+    fn notes_round_trip_and_deleted_text_is_left_out() {
+        let note = |t: &str| {
+            vec![Block::Paragraph(Paragraph::new(
+                ParaProps::default(),
+                vec![
+                    Run {
+                        props: rp(|r| r.vert_align = Some(bo_model::VertAlign::Superscript)),
+                        content: vec![RunContent::NoteMark],
+                    },
+                    Run::text(format!(" {t}"), RunProps::default()),
+                ],
+            ))]
+        };
+        let reference = |c: RunContent| Run {
+            props: rp(|r| r.vert_align = Some(bo_model::VertAlign::Superscript)),
+            content: vec![c],
+        };
+        let mut doc = Document::default();
+        doc.footnotes.insert(7, note("Chú thích một"));
+        doc.endnotes.insert(2, note("Ghi chú cuối"));
+        doc.sections = vec![Section {
+            blocks: vec![Block::Paragraph(Paragraph::new(
+                ParaProps::default(),
+                vec![
+                    Run::text("Văn bản", RunProps::default()),
+                    reference(RunContent::FootnoteRef(7)),
+                    Run::text(" cũ", rp(|r| r.del = Some(bo_model::RevMark::default()))),
+                    Run::text(" mới", rp(|r| r.ins = Some(bo_model::RevMark::default()))),
+                    reference(RunContent::EndnoteRef(2)),
+                ],
+            ))],
+            ..Section::default()
+        }];
+        doc.endnote_pr.fmt = Some(bo_model::NumFormat::LowerRoman);
+        doc.footnote_pr.start = Some(3);
+        doc.footnote_pr.restart = Some(bo_model::NoteRestart::EachPage);
+        let bytes = write_odt(&doc).unwrap();
+        let back = read_odt(&bytes).unwrap();
+        assert_eq!(back.endnote_pr, doc.endnote_pr);
+        assert_eq!(back.footnote_pr, doc.footnote_pr);
+        let text = |blocks: &[Block]| -> String {
+            blocks
+                .iter()
+                .filter_map(|b| match b {
+                    Block::Paragraph(p) => Some(p),
+                    _ => None,
+                })
+                .flat_map(|p| &p.runs)
+                .flat_map(|r| &r.content)
+                .map(|c| match c {
+                    RunContent::Text(t) => t.clone(),
+                    RunContent::FootnoteRef(id) => format!("[f{id}]"),
+                    RunContent::EndnoteRef(id) => format!("[e{id}]"),
+                    RunContent::NoteMark => "#".into(),
+                    _ => String::new(),
+                })
+                .collect()
+        };
+        assert_eq!(text(&back.sections[0].blocks), "Văn bản[f1] mới[e1]");
+        assert_eq!(text(&back.footnotes[&1]), "# Chú thích một");
+        assert_eq!(text(&back.endnotes[&1]), "# Ghi chú cuối");
+    }
+
+    #[test]
     fn whitespace_encoding() {
         let mut out = String::new();
         let runs = vec![Run::text("  a  b ", RunProps::default())];
-        write_inline(&mut out, &runs, &HashMap::new(), &mut Pictures::default());
+        write_inline(
+            &mut out,
+            &runs,
+            &HashMap::new(),
+            &mut Pictures::default(),
+            &[],
+        );
         assert_eq!(out, r#"<text:s text:c="2"/>a <text:s/>b<text:s/>"#);
     }
 }

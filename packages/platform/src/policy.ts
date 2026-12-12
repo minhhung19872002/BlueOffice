@@ -66,3 +66,34 @@ export function policySigning(
   };
   return wrapped;
 }
+
+/** A policy that turns nothing off (signed out, or a server without BlueAdmin). */
+export function openPolicy(): OrganizationPolicy {
+  return {
+    addins: 'ALL',
+    vbaMacros: 'KEEP',
+    blueScript: 'ALLOWED',
+    digitalSignatures: 'ALLOWED',
+    signatureTimestampUrl: null,
+    externalSharing: 'ANYONE',
+    linkMaxDays: 0,
+    defaultFormats: { doc: 'docx', sheet: 'xlsx', slide: 'pptx' },
+  };
+}
+
+/**
+ * Puts `next` (or {@link openPolicy} when `undefined`) into `target` in place and returns
+ * whether it changed. A shell keeps one policy object for its whole life: every copy of its
+ * `Platform` (an editor's, a hosted session's) holds the same object, so editors already open
+ * follow a sign-in, a sign-out or a change made in BlueAdmin.
+ */
+export function replacePolicy(
+  target: OrganizationPolicy,
+  next: OrganizationPolicy | undefined,
+): boolean {
+  const value = next ?? openPolicy();
+  const before = JSON.stringify(target);
+  for (const k of Object.keys(target)) delete (target as unknown as Record<string, unknown>)[k];
+  Object.assign(target, value, { defaultFormats: { ...value.defaultFormats } });
+  return JSON.stringify(target) !== before;
+}

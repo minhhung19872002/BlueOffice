@@ -256,6 +256,70 @@ describe('DesktopAuth (OIDC + PKCE through the system browser)', () => {
     expect(form.get('client_id')).toBe('blueoffice-desktop');
   });
 
+  it('follows a sign-in and sign-out made in another window of the app', async () => {
+    const fetch: OidcFetch = async (url) =>
+      url === 'https://office.example.vn/api/auth/desktop'
+        ? {
+            ok: true,
+            status: 200,
+            json: async () => ({ issuer: 'https://id.blue.test/', clientId: 'blueoffice-desktop' }),
+          }
+        : { ok: false, status: 404, json: async () => null };
+    const native = {
+      loopback: async () => 51234,
+      http: async (url: string) =>
+        url.endsWith('/.well-known/openid-configuration')
+          ? {
+              status: 200,
+              body: JSON.stringify({
+                authorization_endpoint: 'https://id.blue.test/connect/authorize',
+                token_endpoint: 'https://id.blue.test/connect/token',
+              }),
+            }
+          : {
+              status: 200,
+              body: JSON.stringify({
+                access_token: jwt({ sub: 's1', exp: 4_000_000_000 }),
+                id_token: jwt({ sub: 's1', name: 'Nguyễn Ana' }),
+                refresh_token: 'r',
+                expires_in: 3600,
+              }),
+            },
+    };
+    // Two windows: one storage, and each hears the other's writes (the `storage` event).
+    const storage = new MemoryStore();
+    const hearers: (() => void)[] = [];
+    const window = (sh: ReturnType<typeof shell>) =>
+      new DesktopAuth({
+        scheme: 'bluedoc',
+        shell: sh.shell,
+        fetch,
+        storage,
+        native,
+        onStorageChange: (fn) => void hearers.push(fn),
+      });
+    const sh1 = shell();
+    const first = window(sh1);
+    const second = window(shell());
+    await first.configure('https://office.example.vn');
+    await second.configure('https://office.example.vn');
+    const seen: (string | null)[] = [];
+    second.onChange((u) => seen.push(u?.name ?? null));
+
+    await first.signIn();
+    const state = new URL(sh1.opened[0]!).searchParams.get('state');
+    sh1.fire(`http://127.0.0.1:51234/oauth/callback?code=c1&state=${state}`);
+    await vi.waitFor(() => expect(first.user?.name).toBe('Nguyễn Ana'));
+    expect(second.user).toBeNull();
+    hearers.forEach((f) => f());
+    expect(second.user?.name).toBe('Nguyễn Ana');
+
+    await first.signOut();
+    hearers.forEach((f) => f());
+    expect(second.user).toBeNull();
+    expect(seen).toEqual(['Nguyễn Ana', null]);
+  });
+
   it('recognises its own redirect, not the BlueDrive one', () => {
     expect(isOidcCallback('http://127.0.0.1:51234/oauth/callback?code=1')).toBe(true);
     expect(isOidcCallback('http://127.0.0.1:51234/other')).toBe(false);

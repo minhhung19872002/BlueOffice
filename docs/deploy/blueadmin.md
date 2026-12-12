@@ -39,7 +39,9 @@ phẩm ở BlueAdmin: `OFFICE`. Chỉ bật khi có `BlueId:Issuer` (xem [blueid
 | `linkMaxDays` | 0–3650 (0 = không giới hạn) | Máy chủ: liên kết mới phải có hạn ≤ số ngày này |
 | `defaultDocFormat`, `defaultSheetFormat`, `defaultSlideFormat` | `DOCX`/`ODT`, `XLSX`/`ODS`, `PPTX`/`ODP` | Web và desktop: `ODT`/`ODS` thì lần Lưu đầu của tài liệu/bảng tính mới mở hộp kiểu tệp, chọn sẵn ODF kèm ghi chú phần không giữ được (bộ ghi ODF chỉ giữ đoạn văn + định dạng chữ / giá trị, công thức, kiểu ô); lưu lại giữ ODF. `ODP` **chưa** áp dụng (chưa có bộ ghi ODP giữ được hình vẽ; trình chiếu vẫn lưu `.pptx`) |
 
-Desktop đọc cài đặt sau khi cấu hình máy chủ và mỗi lần đăng nhập/đăng xuất; cửa sổ soạn thảo mở sau đó mới áp dụng.
+Desktop đọc cài đặt sau khi cấu hình máy chủ và mỗi lần đăng nhập/đăng xuất (kể cả đăng nhập/đăng xuất ở cửa sổ khác của app:
+các cửa sổ dùng chung kho thẻ và nghe sự kiện `storage`); cửa sổ soạn thảo đang mở áp dụng ngay (lệnh bị tắt không chạy được;
+trạng thái nút trên ribbon cập nhật ở lần vẽ lại kế tiếp).
 Cài đặt được đệm 30 giây ở mỗi nút api (nhiều nút: có thể trễ tới 30 giây). Trạng thái người dùng ở thẻ lấy từ thẻ BlueID
 (`lic` ở lần dùng gần nhất) và sự kiện `user.disabled` / `user.enabled` / `user.deleted` / `user.restored`.
 

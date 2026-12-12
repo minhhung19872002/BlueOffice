@@ -31,13 +31,16 @@ import {
   fetchOrganizationPolicy,
   sendFeedback,
   openExtensions,
+  openPolicy,
   policySigning,
+  replacePolicy,
   webOpenExtensions,
   shouldCheckForUpdates,
   updateNotice,
   type FeedbackBody,
   type HostFileLink,
   type OpenedFile,
+  type OrganizationPolicy,
   type Platform,
   type RecentFile,
 } from '@blueoffice/platform';
@@ -307,13 +310,12 @@ async function loadSettings(): Promise<void> {
 
 /**
  * The organization's policy for the signed-in person (BlueAdmin): commands it turns off,
- * the time-stamping authority of signatures, the default format of new files. Editors
- * opened afterwards apply it; signed out: none.
+ * the time-stamping authority of signatures, the default format of new files; signed out:
+ * none. Replaced in place, so editors already open (each holds a copy of `platform`) follow.
  */
 async function refreshPolicy(): Promise<void> {
   const policy = server ? await fetchOrganizationPolicy(server, base.auth) : undefined;
-  if (policy) platform.policy = policy;
-  else delete platform.policy;
+  replacePolicy(organizationPolicy, policy);
 }
 
 /** Daily update check at start-up; a newer version is announced in the notice line. */
@@ -514,6 +516,9 @@ async function signInWithBrowser(host: DriveHostInfo): Promise<string> {
 
 // ---------------------------------------------------------------- wiring
 
+/** The organization's policy, open until {@link refreshPolicy} reads the server's. */
+const organizationPolicy: OrganizationPolicy = openPolicy();
+
 /**
  * The platform handed to editors: Ctrl+O on a file of a sync folder may
  * switch to the hosted session instead (the editor then gets nothing).
@@ -532,8 +537,10 @@ const platform: Platform = {
     },
     ...(base.files.openPath ? { openPath: base.files.openPath.bind(base.files) } : {}),
   },
+  // One object for the window's whole life (see refreshPolicy).
+  policy: organizationPolicy,
   // Signatures are time-stamped by the organization's authority when it names one.
-  ...(base.signing ? { signing: policySigning(base.signing, () => platform.policy) } : {}),
+  ...(base.signing ? { signing: policySigning(base.signing, () => organizationPolicy) } : {}),
 };
 
 // OS requests: deep links (`bluedoc://open?…`, `bluesheet://…`, `blueslide://…`) and local files.

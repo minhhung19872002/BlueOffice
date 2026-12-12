@@ -2,8 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   fetchOrganizationPolicy,
   mimeFor,
+  openPolicy,
   organizationOdf,
+  policyBlocksCommand,
   policySigning,
+  replacePolicy,
   type AuthSession,
   type OrganizationPolicy,
   type SigningService,
@@ -85,21 +88,40 @@ describe('organization policy', () => {
   });
 
   it('signatures take the time-stamping authority of the policy read later', async () => {
-    let policy: OrganizationPolicy | undefined;
+    const current: { policy?: OrganizationPolicy } = {};
     const base = {
       kinds: ['file'],
       defaults: async () => ({ tsaUrl: 'https://own.tsa/', remoteUrl: 'https://sign/' }),
       sign: async (b: Uint8Array) => b,
       verify: async () => ({ signatures: [] }),
     } as unknown as SigningService;
-    const s = policySigning(base, () => policy);
+    const s = policySigning(base, () => current.policy);
     expect((await s.defaults()).tsaUrl).toBe('https://own.tsa/');
-    policy = POLICY;
+    current.policy = POLICY;
     expect(await s.defaults()).toEqual({
       tsaUrl: 'https://tsa.acme.test/',
       remoteUrl: 'https://sign/',
     });
     expect(s.kinds).toEqual(['file']);
     expect(await s.sign(new Uint8Array([1]), {} as never)).toEqual(new Uint8Array([1]));
+  });
+});
+
+describe('replacePolicy', () => {
+  it('changes the one object every copy of the platform holds', () => {
+    const live = openPolicy();
+    const editorCopy = { policy: live }; // what `{ ...platform }` gives an editor
+    expect(policyBlocksCommand(editorCopy.policy, 'script.run')).toBe(false);
+
+    expect(replacePolicy(live, { ...POLICY, blueScript: 'DISABLED' })).toBe(true);
+    expect(policyBlocksCommand(editorCopy.policy, 'script.run')).toBe(true);
+    expect(organizationOdf(editorCopy.policy, 'doc')).toBe('odt');
+    expect(replacePolicy(live, { ...POLICY, blueScript: 'DISABLED' })).toBe(false);
+
+    // Signed out: nothing is turned off, new files are OOXML again.
+    expect(replacePolicy(live, undefined)).toBe(true);
+    expect(policyBlocksCommand(editorCopy.policy, 'script.run')).toBe(false);
+    expect(organizationOdf(editorCopy.policy, 'doc')).toBeNull();
+    expect(live).toEqual(openPolicy());
   });
 });

@@ -41,8 +41,10 @@ export * from './sheet';
 export * from './fileVariants';
 export {
   fetchOrganizationPolicy,
+  openPolicy,
   organizationOdf,
   policySigning,
+  replacePolicy,
   type PolicyFetch,
 } from './policy';
 export {

@@ -639,6 +639,7 @@ export function createDesktopPlatform(opts: DesktopPlatformOptions = {}): Deskto
           call<{ status: number; body: string }>('oidc_http', { url, form: form ?? null }),
         loopback: () => call<number>('oidc_loopback_start'),
       },
+      onStorageChange: (fn) => globalThis.addEventListener?.('storage', fn),
     }),
     window: windows,
     offline: new DesktopDiskCache(call),

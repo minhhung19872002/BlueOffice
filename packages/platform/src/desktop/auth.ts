@@ -59,6 +59,8 @@ export interface DesktopAuthOptions {
   random?: (n: number) => Uint8Array;
   /** The shell's BlueID sign-in helpers; without them only the older OIDC client is used. */
   native?: NativeOidc;
+  /** Calls `fn` when another window changes the shared storage (the window's `storage` event). */
+  onStorageChange?: (fn: () => void) => void;
 }
 
 /** Is `url` a BlueOffice sign-in redirect (not a BlueDrive one, `…://auth`)? */
@@ -98,7 +100,11 @@ export class DesktopAuth implements AuthSession {
   private readonly errors = new Set<(e: Error) => void>();
   private offCallback: (() => void) | null = null;
 
-  constructor(private readonly o: DesktopAuthOptions) {}
+  constructor(private readonly o: DesktopAuthOptions) {
+    // The app's windows share their storage: one that signs in, out or refreshes the tokens
+    // tells the others through a `storage` event.
+    this.o.onStorageChange?.(() => this.session?.reload());
+  }
 
   /** Listens for the sign-in redirect (once a provider is configured). */
   private listen(): void {

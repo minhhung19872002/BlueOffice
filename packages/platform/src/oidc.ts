@@ -323,6 +323,16 @@ export class OidcSession implements AuthSession {
     });
   }
 
+  /**
+   * Reads the stored tokens again: another window of the app signed in, out, or refreshed them
+   * (a refresh token used once by that window may no longer be accepted from this one).
+   */
+  reload(): void {
+    const before = this.user?.id ?? null;
+    this.tokens = this.load();
+    if ((this.user?.id ?? null) !== before) this.listeners.forEach((l) => l(this.user));
+  }
+
   private load(): StoredTokens | null {
     try {
       const raw = this.o.storage.getItem(TOKENS);

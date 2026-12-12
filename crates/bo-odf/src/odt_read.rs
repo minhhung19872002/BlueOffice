@@ -207,7 +207,7 @@ struct Styles {
     defs: HashMap<(String, String), StyleDef>,
     /// font-face name → family (§16.23 `style:font-face`).
     fonts: HashMap<String, String>,
-    page_layouts: HashMap<String, PageSetup>,
+    page_layouts: HashMap<String, (PageSetup, Option<bo_model::PageBorders>)>,
     /// master page name → page layout name.
     masters: Vec<(String, String)>,
     default_para: ParaProps,
@@ -443,7 +443,17 @@ impl Styles {
             .iter()
             .find(|(n, _)| n == master)
             .map(|(_, l)| l)?;
-        self.page_layouts.get(layout).copied()
+        self.page_layouts.get(layout).map(|l| l.0)
+    }
+
+    /// Page borders of the master page's layout.
+    fn page_borders(&self, master: &str) -> Option<bo_model::PageBorders> {
+        let layout = self
+            .masters
+            .iter()
+            .find(|(n, _)| n == master)
+            .map(|(_, l)| l)?;
+        self.page_layouts.get(layout)?.1.clone()
     }
 
     fn default_page(&self) -> PageSetup {
@@ -486,8 +496,41 @@ fn para_props(e: &Element) -> ParaProps {
         line_spacing,
         // §20.186 fo:break-before
         page_break_before: e.attr(FO, "break-before").map(|b| b == "page"),
+        // §20.175 fo:background-color
+        shading: e
+            .attr(FO, "background-color")
+            .and_then(|c| c.strip_prefix('#'))
+            .and_then(Color::from_hex),
+        borders: para_borders(e),
         ..ParaProps::default()
     }
+}
+
+/// Paragraph borders (§20.176 fo:border-*) with their distance from the text (§20.218
+/// fo:padding-*, whole points).
+fn para_borders(e: &Element) -> Option<Borders> {
+    let all = e.attr(FO, "border").and_then(border);
+    let all_pad = e.attr(FO, "padding").and_then(parse_length);
+    let side = |n: &str| {
+        let mut b = e
+            .attr(FO, &format!("border-{n}"))
+            .map_or_else(|| all.clone(), border)?;
+        let pad = e
+            .attr(FO, &format!("padding-{n}"))
+            .and_then(parse_length)
+            .or(all_pad)
+            .unwrap_or_default();
+        b.space = u32::try_from((pad.0 + 10) / 20).unwrap_or(0);
+        Some(b)
+    };
+    let b = Borders {
+        top: side("top"),
+        bottom: side("bottom"),
+        left: side("left"),
+        right: side("right"),
+        ..Borders::default()
+    };
+    (b != Borders::default()).then_some(b)
 }
 
 /// `style:text-properties` (ODF 1.3 Part 3, §17.10).
@@ -563,10 +606,30 @@ fn page_props(e: &Element) -> PageSetup {
 /// A `style:page-layout` (§16.5). A header (footer) area (§16.6 style:header-style) sits
 /// inside the page margin: the header distance is the page margin and the body starts below
 /// the area (its height plus its spacing), as in a word processing page.
-fn page_layout(e: &Element) -> PageSetup {
-    let mut page = e
-        .child(STYLE, "page-layout-properties")
-        .map_or_else(PageSetup::default, page_props);
+fn page_layout(e: &Element) -> (PageSetup, Option<bo_model::PageBorders>) {
+    let props = e.child(STYLE, "page-layout-properties");
+    let mut page = props.map_or_else(PageSetup::default, page_props);
+    // Page borders (§20.176, §20.218): the text starts inside the border and its padding.
+    let mut borders = None;
+    if let Some(b) = props.and_then(para_borders) {
+        let edge = |x: Option<Border>, margin: &mut Twips| {
+            let x = x?;
+            let pad = Twips(i32::try_from(x.space * 20).unwrap_or(0));
+            margin.0 += pad.0 + i32::try_from(x.size * 5 / 2).unwrap_or(0);
+            Some(bo_model::PageBorder {
+                line: x,
+                shadow: false,
+                frame: false,
+            })
+        };
+        borders = Some(bo_model::PageBorders {
+            top: edge(b.top, &mut page.margin_top),
+            bottom: edge(b.bottom, &mut page.margin_bottom),
+            left: edge(b.left, &mut page.margin_left),
+            right: edge(b.right, &mut page.margin_right),
+            ..bo_model::PageBorders::default()
+        });
+    }
     let area = |tag: &str| {
         let p = e
             .child(STYLE, tag)?
@@ -588,7 +651,7 @@ fn page_layout(e: &Element) -> PageSetup {
         page.footer = page.margin_bottom;
         page.margin_bottom = Twips(page.margin_bottom.0 + room);
     }
-    page
+    (page, borders)
 }
 
 /// Builds runs for one paragraph, merging adjacent runs with equal props.
@@ -1420,6 +1483,12 @@ pub fn read_odt(bytes: &[u8]) -> Result<Document> {
         let default_master = styles.masters.first().map(|(n, _)| n.clone());
         let masters = std::mem::take(&mut reader.section_masters);
         for (i, name) in masters.iter().enumerate() {
+            if let (Some(n), Some(sec)) = (
+                name.as_ref().or(default_master.as_ref()),
+                reader.sections.get_mut(i),
+            ) {
+                sec.page_borders = styles.page_borders(n);
+            }
             let Some(m) = name
                 .as_ref()
                 .or(default_master.as_ref())

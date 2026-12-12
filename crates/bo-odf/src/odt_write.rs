@@ -68,6 +68,27 @@ fn para_attrs(p: &ParaProps) -> String {
             r#" fo:break-before="auto""#
         });
     }
+    if let Some(c) = p.shading {
+        // §20.175 fo:background-color
+        a.push_str(&format!(r##" fo:background-color="#{}""##, c.to_hex()));
+    }
+    if let Some(b) = &p.borders {
+        // §20.176 fo:border-*, §20.218 fo:padding-* (the border's distance from the text);
+        // §20.315 style:join-border: paragraphs with the same borders share one box.
+        let sides = [
+            ("top", b.top.as_ref()),
+            ("bottom", b.bottom.as_ref()),
+            ("left", b.left.as_ref()),
+            ("right", b.right.as_ref()),
+        ];
+        for (side, border) in sides {
+            a.push_str(&format!(r#" fo:border-{side}="{}""#, border_value(border)));
+            if let Some(x) = border.filter(|x| x.is_visible()) {
+                a.push_str(&format!(r#" fo:padding-{side}="{}pt""#, x.space));
+            }
+        }
+        a.push_str(r#" style:join-border="true""#);
+    }
     a
 }
 
@@ -136,7 +157,13 @@ fn text_attrs(r: &RunProps) -> String {
 /// header (footer) distance from the edge and the header area reaches down to the body's
 /// top margin (§17.5 style:header-footer-properties fo:min-height), so the body starts
 /// where it does in the source unless the header is taller.
-fn page_layout(name: &str, p: &PageSetup, header: bool, footer: bool) -> String {
+fn page_layout(
+    name: &str,
+    p: &PageSetup,
+    header: bool,
+    footer: bool,
+    borders: Option<&bo_model::PageBorders>,
+) -> String {
     let orientation = if p.width > p.height {
         "landscape"
     } else {
@@ -162,14 +189,50 @@ fn page_layout(name: &str, p: &PageSetup, header: bool, footer: bool) -> String 
             String::new()
         }
     };
+    // Page borders (§20.176 fo:border-*, §20.218 fo:padding-* of the page layout) sit
+    // between the page margin and the text: the margin shrinks by the border and its distance
+    // from the text so the text stays in place.
+    let mut margins = [top, bottom, p.margin_left, p.margin_right];
+    let mut border_attrs = String::new();
+    if let Some(b) = borders {
+        let edges = [
+            b.top.as_ref(),
+            b.bottom.as_ref(),
+            b.left.as_ref(),
+            b.right.as_ref(),
+        ];
+        for ((side, edge), margin) in ["top", "bottom", "left", "right"]
+            .into_iter()
+            .zip(edges)
+            .zip(margins.iter_mut())
+        {
+            let Some(e) = edge.filter(|e| e.line.is_visible()) else {
+                continue;
+            };
+            let width = i32::try_from(e.line.size * 5 / 2).unwrap_or(0);
+            let space = i32::try_from(e.line.space * 20).unwrap_or(0);
+            let pad = if b.offset_from_page {
+                margin.0 - space - width
+            } else {
+                space
+            }
+            .clamp(0, (margin.0 - width).max(0));
+            *margin = bo_model::Twips((margin.0 - pad - width).max(0));
+            border_attrs.push_str(&format!(
+                r#" fo:border-{side}="{}" fo:padding-{side}="{}""#,
+                border_value(Some(&e.line)),
+                fmt_pt(bo_model::Twips(pad))
+            ));
+        }
+    }
     format!(
-        r#"<style:page-layout style:name="{name}"><style:page-layout-properties fo:page-width="{}" fo:page-height="{}" style:print-orientation="{orientation}" fo:margin-top="{}" fo:margin-bottom="{}" fo:margin-left="{}" fo:margin-right="{}"/>{}{}</style:page-layout>"#,
+        r#"<style:page-layout style:name="{name}"><style:page-layout-properties fo:page-width="{}" fo:page-height="{}" style:print-orientation="{orientation}" fo:margin-top="{}" fo:margin-bottom="{}" fo:margin-left="{}" fo:margin-right="{}"{border_attrs}/>{}{}</style:page-layout>"#,
         fmt_pt(p.width),
         fmt_pt(p.height),
-        fmt_pt(top),
-        fmt_pt(bottom),
-        fmt_pt(p.margin_left),
-        fmt_pt(p.margin_right),
+        fmt_pt(margins[0]),
+        fmt_pt(margins[1]),
+        fmt_pt(margins[2]),
+        fmt_pt(margins[3]),
         area("header-style", header, p.margin_top.0 - top.0),
         area("footer-style", footer, p.margin_bottom.0 - bottom.0),
     )
@@ -1504,6 +1567,8 @@ fn written_para(eff: &ParaProps, base: &ParaProps) -> ParaProps {
             eff.page_break_before.as_ref(),
             base.page_break_before.as_ref(),
         ),
+        shading: own(eff.shading.as_ref(), base.shading.as_ref()),
+        borders: own(eff.borders.as_ref(), base.borders.as_ref()),
         ..ParaProps::default()
     }
 }
@@ -1683,6 +1748,7 @@ pub fn write_odt(doc: &Document) -> Result<Vec<u8>> {
             &sec.page,
             has(h),
             has(f),
+            sec.page_borders.as_ref(),
         ));
         masters.push_str(&format!(
             r#"<style:master-page style:name="{name}" style:page-layout-name="pm{}">{regions}</style:master-page>"#,
@@ -2569,6 +2635,85 @@ mod tests {
         for (a, b) in read.iter().zip(&images) {
             assert_eq!(*a, b);
         }
+    }
+
+    #[test]
+    fn paragraph_borders_and_shading_round_trip() {
+        let border = |size: u32, space: u32| bo_model::Border {
+            color: Some(Color { r: 0, g: 0, b: 0 }),
+            space,
+            ..bo_model::Border::single(size)
+        };
+        let props = ParaProps {
+            shading: Some(Color {
+                r: 0xF2,
+                g: 0xF2,
+                b: 0xF2,
+            }),
+            borders: Some(bo_model::Borders {
+                top: Some(border(12, 1)),
+                bottom: Some(border(12, 1)),
+                left: Some(border(4, 4)),
+                right: Some(border(4, 4)),
+                ..bo_model::Borders::default()
+            }),
+            ..ParaProps::default()
+        };
+        let doc = Document {
+            sections: vec![Section {
+                blocks: vec![Block::Paragraph(Paragraph::new(
+                    props.clone(),
+                    vec![Run::text("Khung", RunProps::default())],
+                ))],
+                ..Section::default()
+            }],
+            ..Document::default()
+        };
+        let back = read_odt(&write_odt(&doc).unwrap()).unwrap();
+        let Some(Block::Paragraph(p)) = back.sections[0].blocks.first() else {
+            panic!("paragraph expected");
+        };
+        assert_eq!(p.props.shading, props.shading);
+        assert_eq!(p.props.borders, props.borders);
+    }
+
+    #[test]
+    fn page_borders_round_trip_keep_the_text_in_place() {
+        let edge = || bo_model::PageBorder {
+            line: bo_model::Border {
+                color: Some(Color { r: 0, g: 0, b: 0 }),
+                space: 24,
+                ..bo_model::Border::single(12)
+            },
+            shadow: false,
+            frame: false,
+        };
+        let borders = bo_model::PageBorders {
+            top: Some(edge()),
+            bottom: Some(edge()),
+            left: Some(edge()),
+            right: Some(edge()),
+            ..bo_model::PageBorders::default()
+        };
+        let mut section = Section {
+            blocks: vec![Block::Paragraph(Paragraph::new(
+                ParaProps::default(),
+                vec![Run::text("Trang có viền", RunProps::default())],
+            ))],
+            page_borders: Some(borders.clone()),
+            ..Section::default()
+        };
+        section.headers.default = Some(vec![Block::Paragraph(Paragraph::new(
+            ParaProps::default(),
+            vec![Run::text("Đầu trang", RunProps::default())],
+        ))]);
+        let doc = Document {
+            sections: vec![section],
+            ..Document::default()
+        };
+        let back = read_odt(&write_odt(&doc).unwrap()).unwrap();
+        assert_eq!(back.sections[0].page_borders, Some(borders));
+        assert_eq!(back.sections[0].page, doc.sections[0].page);
     }
 
     #[test]

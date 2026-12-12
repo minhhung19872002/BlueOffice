@@ -2342,7 +2342,7 @@ export type SlideCommand =
   /** Package variant of the next saves (`pptx`, `pptm`, `potx`, `potm`, `ppsx`, `ppsm`). */
   | { cmd: 'saveFormat'; ext: string }
   /** The open presentation as Flat OPC (one XML file) → `file` (base64; CORE-FMT-003). */
-  | { cmd: 'exportFile'; format: 'xml' }
+  | { cmd: 'exportFile'; format: 'xml' | 'odp' }
   /** The first master's theme as a `.thmx` → `design.themeFile` (base64). */
   | { cmd: 'saveThemeFile' }
   | { cmd: 'undo' | 'redo' }

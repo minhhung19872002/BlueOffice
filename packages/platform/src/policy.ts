@@ -37,16 +37,16 @@ export async function fetchOrganizationPolicy(
 
 /**
  * The ODF type new files of `app` are saved in when the organization's default format is
- * OpenDocument, or `null` (OOXML). Presentations stay `.pptx`: the apps have no ODP writer
- * that keeps a deck's drawing yet, and a save must not lose content.
+ * OpenDocument, or `null` (OOXML).
  */
 export function organizationOdf(
   policy: OrganizationPolicy | undefined,
   app: 'doc' | 'sheet' | 'slide',
-): 'odt' | 'ods' | null {
+): 'odt' | 'ods' | 'odp' | null {
   const f = policy?.defaultFormats;
   if (app === 'doc' && f?.doc === 'odt') return 'odt';
   if (app === 'sheet' && f?.sheet === 'ods') return 'ods';
+  if (app === 'slide' && f?.slide === 'odp') return 'odp';
   return null;
 }
 

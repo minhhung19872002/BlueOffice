@@ -32,7 +32,7 @@ export function SaveAsTypeDialog({
   /** The open file has macros. */
   macros?: boolean;
   /** The organization's ODF default (`organizationOdf`): offered as one more type. */
-  odf?: 'odt' | 'ods' | null;
+  odf?: 'odt' | 'ods' | 'odp' | null;
   /** Type selected first (a new file of an organization saving in ODF), else `current`. */
   preferred?: string;
   onConfirm: (ext: string) => void;

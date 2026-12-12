@@ -270,6 +270,8 @@ export function mimeFor(name: string): string {
       return 'application/vnd.oasis.opendocument.text';
     case 'ods':
       return 'application/vnd.oasis.opendocument.spreadsheet';
+    case 'odp':
+      return 'application/vnd.oasis.opendocument.presentation';
     default:
       return 'application/octet-stream';
   }

@@ -74,7 +74,7 @@ export interface FileBackstageProps {
   /** Save As one of the app's document types (`saveVariants`, or `odf`). */
   onSaveAs: (ext: string) => void;
   /** The organization's ODF default (`organizationOdf`): offered as one more type. */
-  odf?: 'odt' | 'ods' | null;
+  odf?: 'odt' | 'ods' | 'odp' | null;
   /** Embedding host: Share / Close. */
   onShare?: () => void;
   onCloseDocument?: () => void;

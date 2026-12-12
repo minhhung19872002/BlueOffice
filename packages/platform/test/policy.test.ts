@@ -76,7 +76,7 @@ describe('organization policy', () => {
     expect(organizationOdf(POLICY, 'doc')).toBe('odt');
     expect(organizationOdf(POLICY, 'sheet')).toBe('ods');
     // No ODP writer that keeps a deck's drawing: a save must not lose content.
-    expect(organizationOdf(POLICY, 'slide')).toBeNull();
+    expect(organizationOdf(POLICY, 'slide')).toBe('odp');
     const ooxml = {
       ...POLICY,
       defaultFormats: { doc: 'docx', sheet: 'xlsx', slide: 'pptx' },

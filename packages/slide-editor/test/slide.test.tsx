@@ -499,6 +499,60 @@ describe('BlueSlideEditor', () => {
     await waitFor(() => expect(saved.at(-1)).toBe('Báo cáo.ppsx'));
   });
 
+  it("saves a new deck in the organization's default format (ODF, BlueAdmin policy)", async () => {
+    const { p, cmds, saved, open, engine } = fakePlatform();
+    p.policy = {
+      addins: 'ALL',
+      vbaMacros: 'KEEP',
+      blueScript: 'ALLOWED',
+      digitalSignatures: 'ALLOWED',
+      signatureTimestampUrl: null,
+      externalSharing: 'ANYONE',
+      linkMaxDays: 0,
+      defaultFormats: { doc: 'odt', sheet: 'ods', slide: 'odp' },
+    };
+    const base = engine.slideCommand.getMockImplementation()!;
+    engine.slideCommand.mockImplementation(async (c: SlideCommand) =>
+      c.cmd === 'exportFile' ? { ...(await base(c)), file: 'UEs=' } : base(c),
+    );
+    render(<BlueSlideEditor platform={p} language="en-US" />);
+    await openDeck(p, 'Open');
+    // A template opens as a new, untitled deck.
+    act(() => open({ name: 'Mẫu.potx', bytes: new Uint8Array([1]) }));
+    await screen.findByText(/A new document was created from the template/);
+    // The first save: the type first, OpenDocument selected, with what it keeps.
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true });
+    const odp = (await screen.findByTestId('file-type-odp')) as HTMLInputElement;
+    expect(odp.checked).toBe(true);
+    expect(screen.getByTestId('file-type-warning').textContent).toMatch(/speaker notes/);
+    expect(saved).toHaveLength(0);
+    fireEvent.click(screen.getByTestId('file-type-ok'));
+    await waitFor(() => expect(saved.at(-1)).toMatch(/\.odp$/));
+    expect(cmds()).toContainEqual({ cmd: 'exportFile', format: 'odp' });
+    expect(engine.savePptx).not.toHaveBeenCalled();
+    // Save again: the same type, no question.
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true });
+    await waitFor(() => expect(saved).toHaveLength(2));
+    expect(saved[1]).toMatch(/\.odp$/);
+    expect(screen.queryByTestId('file-type-dialog')).toBeNull();
+    // Save as .pptx: back to the presentation format.
+    fireEvent.keyDown(window, { key: 'S', ctrlKey: true, shiftKey: true });
+    await screen.findByTestId('file-type-dialog');
+    fireEvent.click(screen.getByTestId('file-type-pptx'));
+    fireEvent.click(screen.getByTestId('file-type-ok'));
+    await waitFor(() => expect(saved.at(-1)).toMatch(/\.pptx$/));
+    expect(engine.savePptx).toHaveBeenCalled();
+  }, 30_000);
+
+  it('without an ODF policy, Save as offers no .odp', async () => {
+    const { p } = fakePlatform();
+    render(<BlueSlideEditor platform={p} language="en-US" />);
+    await openDeck(p, 'Open');
+    fireEvent.keyDown(window, { key: 'S', ctrlKey: true, shiftKey: true });
+    await screen.findByTestId('file-type-dialog');
+    expect(screen.queryByTestId('file-type-odp')).toBeNull();
+  });
+
   it('warns that saving a macro deck as a macro-free type drops the macros', async () => {
     const { p, open, engine } = fakePlatform();
     // The engine keeps reporting the macro deck after the open.

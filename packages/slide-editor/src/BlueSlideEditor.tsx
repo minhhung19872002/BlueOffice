@@ -127,7 +127,9 @@ import {
   type SlideShowSetup,
   type VbaProjectInfo,
   type RemoteAction,
+  organizationOdf,
   policyBlocksCommand,
+  withExtension,
 } from '@blueoffice/platform';
 import {
   CommentThreads,
@@ -594,7 +596,7 @@ const focusStage = () =>
 
 const PPTX_MIME = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
 /** File name without the extension of a deck variant (CORE-FMT-001). */
-const deckBase = (name: string) => name.replace(/\.(pptx|pptm|potx|potm|ppsx|ppsm|xml)$/i, '');
+const deckBase = (name: string) => name.replace(/\.(pptx|pptm|potx|potm|ppsx|ppsm|xml|odp)$/i, '');
 
 /** Files offered by "Insert video / audio" (played when the platform has the codec). */
 const MEDIA_FILES = [
@@ -762,6 +764,13 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
   const [autoShow, setAutoShow] = useState(false);
   /** "Save as" file type dialog. */
   const [saveAsType, setSaveAsType] = useState(false);
+  /** Type selected first in that dialog (a new deck of an organization saving in ODF). */
+  const [saveAsPreferred, setSaveAsPreferred] = useState<string | undefined>();
+  /**
+   * What Save writes: a new deck never saved takes the organization's default format
+   * (BlueAdmin policy) after asking; one last saved as OpenDocument keeps that type.
+   */
+  const [saveTarget] = useState(() => ({ untitled: false, odp: false }));
   const [current, setCurrent] = useState(0);
   const [view, setView] = useState<SlideView>('normal');
   const [returnView, setReturnView] = useState<SlideView>('normal');
@@ -1130,6 +1139,7 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
       setEditing(null);
       setNotesDraft(null);
       setInfo(doc);
+      Object.assign(saveTarget, { untitled: plan.fromTemplate, odp: false });
       // .ppt / .odp decks are converted: they are saved as .pptx.
       setFileName(doc.name || name);
       setCurrent(0);
@@ -1141,7 +1151,7 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
       if (plan.fromTemplate) setStatus(t('fileVariants.fromTemplate', { name }));
       setAutoShow(plan.show);
     },
-    [engine, images, platform, t, ctrl],
+    [engine, images, platform, t, ctrl, saveTarget],
   );
 
   // Photo album, slides from an outline, reuse slides (SLIDE-ALBUM-001).
@@ -2318,7 +2328,30 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
   const deckVariant = info?.variant;
   const saveDeck = useCallback(
     async (variant?: string | null) => {
+      // The first save of a new deck where the organization saves in ODF: the type first,
+      // ODF selected, with what the format keeps.
+      const odf = organizationOdf(platform.policy, 'slide');
+      if (variant === undefined && odf && saveTarget.untitled) {
+        setSaveAsPreferred(odf);
+        setSaveAsType(true);
+        return;
+      }
       await ctrl.idle();
+      // OpenDocument presentation: a copy written by the ODF writer; Save keeps that type.
+      if (variant === 'odp' || (variant === undefined && saveTarget.odp)) {
+        const r = await ctrl.run({ cmd: 'exportFile', format: 'odp' });
+        if (!r?.file) throw new Error(r?.error ?? 'odp');
+        const name = withExtension(deckBase(fileName) || t('slideEditor.untitled'), 'odp');
+        const saved = await platform.files.saveFile(fromBase64(r.file), name, mimeFor(name));
+        if (saved) {
+          Object.assign(saveTarget, { untitled: false, odp: true });
+          setFileName(name);
+          await engine.markSaved();
+          await ctrl.run({ cmd: 'state' });
+          setStatus(t('slideEditor.saved', { name: saved }));
+        }
+        return;
+      }
       const name = saveName(
         deckBase(fileName) || t('slideEditor.untitled'),
         variant ?? deckVariant,
@@ -2330,17 +2363,22 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
         mimeFor(name) || PPTX_MIME,
       );
       if (saved) {
+        Object.assign(saveTarget, { untitled: false, odp: false });
         await engine.markSaved();
         await ctrl.run({ cmd: 'state' });
         setStatus(t('slideEditor.saved', { name: saved }));
       }
     },
-    [ctrl, fileName, deckVariant, t, platform, engine],
+    [ctrl, fileName, deckVariant, t, platform, engine, saveTarget],
   );
   /** Save as the type picked in the "Save as" dialog. */
   const saveAsTypeChosen = useCallback(
     async (ext: string) => {
       try {
+        if (ext === 'odp') {
+          await saveDeck('odp');
+          return;
+        }
         const r = await ctrl.run({ cmd: 'saveFormat', ext });
         if (!r || r.error) return;
         setInfo(r.info);
@@ -2571,6 +2609,7 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
           const made = await engine.slideCommand({ cmd: 'newDeck' });
           if (!made.file) throw new Error(made.error ?? 'newDeck');
           await load(fromBase64(made.file), `${t('slideEditor.untitled')}.pptx`);
+          saveTarget.untitled = true;
         }),
     });
     reg.register({
@@ -3689,6 +3728,7 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
     });
     return reg;
   }, [
+    saveTarget,
     showMacros,
     openActionDialog,
     readAloudLink,
@@ -5819,6 +5859,7 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
                 )
             : undefined
         }
+        odf={organizationOdf(platform.policy, 'slide')}
         onSaveAs={(ext) => void saveAsTypeChosen(ext)}
       />
       <SaveAsTypeDialog
@@ -5826,9 +5867,15 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
         app="slide"
         current={info?.variant}
         macros={info?.macros}
-        onCancel={() => setSaveAsType(false)}
+        odf={organizationOdf(platform.policy, 'slide')}
+        preferred={saveAsPreferred}
+        onCancel={() => {
+          setSaveAsType(false);
+          setSaveAsPreferred(undefined);
+        }}
         onConfirm={(ext) => {
           setSaveAsType(false);
+          setSaveAsPreferred(undefined);
           void saveAsTypeChosen(ext);
         }}
       />

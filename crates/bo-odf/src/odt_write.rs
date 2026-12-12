@@ -6,7 +6,7 @@ use crate::units::{fmt_num, fmt_pt};
 use crate::{Result, MIME_ODT};
 use bo_model::{
     Alignment, Block, Border, Borders, Document, LineSpacing, PageSetup, ParaProps, RunContent,
-    RunProps, Table, Underline,
+    RunProps, StyleKind, Table, TableWidth, Underline,
 };
 use std::collections::HashMap;
 
@@ -20,6 +20,7 @@ pub(crate) const XMLNS: &str = concat!(
     r#"xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" "#,
     r#"xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" "#,
     r#"xmlns:of="urn:oasis:names:tc:opendocument:xmlns:of:1.2" "#,
+    r#"xmlns:xlink="http://www.w3.org/1999/xlink" "#,
     r#"office:version="1.3""#
 );
 
@@ -167,11 +168,154 @@ enum Atom<'a> {
     Tab,
     LineBreak,
     Run(&'a RunProps),
+    Image(&'a bo_model::Image),
+}
+
+/// Pictures written to the package (`Pictures/…`) and the frames' graphic styles.
+#[derive(Default)]
+pub(crate) struct Pictures<'a> {
+    media: Option<&'a std::collections::BTreeMap<String, std::sync::Arc<Vec<u8>>>>,
+    /// Media part name → (package path, media type).
+    written: HashMap<String, (String, &'static str)>,
+    /// Package entries in write order.
+    files: Vec<(String, &'static str, Vec<u8>)>,
+    /// Graphic style attributes → style name.
+    styles: HashMap<String, String>,
+    /// `style:style` elements of the graphic family.
+    xml: String,
+    frames: usize,
+}
+
+/// Media type of a picture by its extension (ODF 1.3 Part 2, §4.3 manifest:media-type).
+fn picture_type(name: &str) -> Option<&'static str> {
+    let ext = name.rsplit('.').next()?.to_ascii_lowercase();
+    Some(match ext.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" | "jpe" => "image/jpeg",
+        "gif" => "image/gif",
+        "bmp" => "image/bmp",
+        "tif" | "tiff" => "image/tiff",
+        "svg" => "image/svg+xml",
+        "webp" => "image/webp",
+        "emf" => "image/x-emf",
+        "wmf" => "image/x-wmf",
+        _ => return None,
+    })
+}
+
+impl Pictures<'_> {
+    /// `draw:frame` with a `draw:image` (ODF 1.3 Part 3, §10.4.2, §10.4.4) for a picture whose
+    /// bytes are in the document; shapes, text boxes and embedded objects are not written.
+    fn frame(&mut self, out: &mut String, img: &bo_model::Image) {
+        if img.shape.is_some() || img.ole.is_some() {
+            return;
+        }
+        let Some(bytes) = self.media.and_then(|m| m.get(&img.media)) else {
+            return;
+        };
+        let Some(mime) = picture_type(&img.media) else {
+            return;
+        };
+        let n = self.written.len();
+        let (path, _) = self
+            .written
+            .entry(img.media.clone())
+            .or_insert_with(|| {
+                let ext = img
+                    .media
+                    .rsplit('.')
+                    .next()
+                    .unwrap_or("bin")
+                    .to_ascii_lowercase();
+                let path = format!("Pictures/image{}.{ext}", n + 1);
+                self.files.push((path.clone(), mime, bytes.to_vec()));
+                (path, mime)
+            })
+            .clone();
+        self.frames += 1;
+        let emu = |v: bo_model::Emu| format!("{}pt", fmt_num(v.0 as f64 / 12_700.0, 3));
+        let mut g = String::new();
+        let mut place = String::new();
+        if let Some(a) = &img.anchor {
+            // §20.304 style:horizontal-rel, §20.387 style:vertical-rel; offsets from the left / top.
+            let rel = |r: &str| match r {
+                "page" => "page",
+                "margin" => "page-content",
+                _ => "paragraph",
+            };
+            let wrap = match a.wrap {
+                bo_model::Wrap::Square | bo_model::Wrap::Tight | bo_model::Wrap::Through => {
+                    "parallel"
+                }
+                bo_model::Wrap::TopAndBottom => "none",
+                bo_model::Wrap::None => "run-through",
+            };
+            // §20.380 style:wrap, §20.363 style:run-through
+            g.push_str(&format!(
+                r#" style:wrap="{wrap}" style:horizontal-pos="from-left" style:horizontal-rel="{}" style:vertical-pos="from-top" style:vertical-rel="{}""#,
+                rel(&a.h_relative),
+                rel(&a.v_relative)
+            ));
+            // fo:margin-* of style:graphic-properties (§17.21): room kept from the text.
+            for (side, d) in ["top", "bottom", "left", "right"].iter().zip(a.dist) {
+                if d.0 != 0 {
+                    g.push_str(&format!(r#" fo:margin-{side}="{}""#, emu(d)));
+                }
+            }
+            if a.wrap == bo_model::Wrap::None {
+                g.push_str(if a.behind {
+                    r#" style:run-through="background""#
+                } else {
+                    r#" style:run-through="foreground""#
+                });
+            }
+            place = format!(
+                r#" text:anchor-type="paragraph" svg:x="{}" svg:y="{}""#,
+                emu(a.x),
+                emu(a.y)
+            );
+        } else {
+            // §20.387 an inline picture sits on the baseline.
+            g.push_str(r#" style:vertical-pos="top" style:vertical-rel="baseline""#);
+            place.push_str(r#" text:anchor-type="as-char""#);
+        }
+        let style = if let Some(name) = self.styles.get(&g) {
+            name.clone()
+        } else {
+            let name = format!("fr{}", self.styles.len() + 1);
+            self.xml.push_str(&format!(
+                r#"<style:style style:name="{name}" style:family="graphic"><style:graphic-properties{g}/></style:style>"#
+            ));
+            self.styles.insert(g, name.clone());
+            name
+        };
+        out.push_str(&format!(
+            r#"<draw:frame draw:style-name="{style}" draw:name="Image{}"{place} svg:width="{}" svg:height="{}" draw:z-index="{}"><draw:image xlink:href="{}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/>"#,
+            self.frames,
+            emu(img.width),
+            emu(img.height),
+            self.frames - 1,
+            escape(&path)
+        ));
+        if !img.description.is_empty() {
+            // §10.3.18 svg:desc
+            out.push_str(&format!(
+                "<svg:desc>{}</svg:desc>",
+                escape(&img.description)
+            ));
+        }
+        out.push_str("</draw:frame>");
+    }
 }
 
 /// Write a paragraph's runs, encoding white space so that a reader applying
 /// the collapsing rules of ODF 1.3 Part 3, §6.1.2 recovers it exactly.
-fn write_inline(out: &mut String, runs: &[bo_model::Run], text_styles: &HashMap<RunProps, String>) {
+fn write_inline(
+    out: &mut String,
+    runs: &[bo_model::Run],
+    text_styles: &HashMap<RunProps, String>,
+    pictures: &mut Pictures,
+) {
     let mut atoms = Vec::new();
     for r in runs {
         atoms.push(Atom::Run(&r.props));
@@ -181,6 +325,7 @@ fn write_inline(out: &mut String, runs: &[bo_model::Run], text_styles: &HashMap<
                 RunContent::Tab => atoms.push(Atom::Tab),
                 RunContent::LineBreak => atoms.push(Atom::LineBreak),
                 RunContent::Field { cached, .. } => atoms.extend(cached.chars().map(Atom::Char)),
+                RunContent::Image(img) => atoms.push(Atom::Image(img)),
                 // Breaks are paragraph-level; other objects are not written to ODT in this version.
                 _ => {}
             }
@@ -243,6 +388,11 @@ fn write_inline(out: &mut String, runs: &[bo_model::Run], text_styles: &HashMap<
                 out.push_str("<text:line-break/>");
                 ws = true;
             }
+            Atom::Image(img) => {
+                flush(out, &mut spaces);
+                pictures.frame(out, img);
+                ws = false;
+            }
         }
     }
     flush(out, &mut spaces);
@@ -274,6 +424,9 @@ struct Ctx<'a> {
     /// Cell style attributes → style name (shared by equal cells).
     cell_styles: HashMap<String, String>,
     tables: usize,
+    pictures: Pictures<'a>,
+    /// Text width of the current section's page (twips), for percentage table widths.
+    page_text_width: i32,
 }
 
 impl Ctx<'_> {
@@ -286,7 +439,15 @@ impl Ctx<'_> {
     }
 
     /// Blocks of a section (`master`: the master page its first block starts) or of a cell.
-    fn blocks(&mut self, out: &mut String, blocks: &[Block], master: Option<&str>, depth: usize) {
+    /// Blocks of a section or a cell; `tp`: paragraph properties of the cell's table style.
+    fn blocks(
+        &mut self,
+        out: &mut String,
+        blocks: &[Block],
+        master: Option<&str>,
+        tp: Option<&ParaProps>,
+        depth: usize,
+    ) {
         for (bi, block) in blocks.iter().enumerate() {
             let master = if bi == 0 {
                 master.map(str::to_owned)
@@ -294,16 +455,70 @@ impl Ctx<'_> {
                 None
             };
             match block {
-                Block::Paragraph(p) => self.paragraph(out, p, master),
+                Block::Paragraph(p) => self.paragraph(out, p, master, tp),
                 Block::Table(t) if depth < MAX_TABLE_DEPTH => self.table(out, t, master, depth),
                 _ => {}
             }
         }
     }
 
-    fn paragraph(&mut self, out: &mut String, p: &bo_model::Paragraph, master: Option<String>) {
+    /// A paragraph with its effective formatting (ECMA-376 Part 1, §17.7.2: document
+    /// defaults, the table style's, the paragraph style's, the list level's, then direct
+    /// formatting) written where it differs from the defaults: ODF readers do not know the
+    /// source's styles.
+    fn paragraph(
+        &mut self,
+        out: &mut String,
+        p: &bo_model::Paragraph,
+        master: Option<String>,
+        tp: Option<&ParaProps>,
+    ) {
+        let doc = self.doc;
+        let style_id = p.props.style.clone().or_else(|| {
+            doc.styles
+                .default_of(StyleKind::Paragraph)
+                .map(|s| s.id.clone())
+        });
+        let (style_para, style_run) = style_id
+            .as_deref()
+            .map(|id| doc.styles.resolve_paragraph(id))
+            .unwrap_or_default();
+        let base = tp.map_or_else(
+            || doc.default_para.clone(),
+            |tp| tp.inherit(&doc.default_para),
+        );
+        let mut eff = style_para.inherit(&base);
+        let num = p.props.num.or_else(|| {
+            let n = eff.num?;
+            Some(match &style_id {
+                Some(id) => doc.numbering.level_for_style(n, id),
+                None => n,
+            })
+        });
+        if let Some(level) = num
+            .filter(|n| n.num_id != 0)
+            .and_then(|n| doc.numbering.level(n))
+        {
+            eff = level.ppr.inherit(&eff);
+        }
+        let eff = p.props.inherit(&eff);
+        let run_base = style_run.inherit(&doc.default_run);
+        let runs: Vec<bo_model::Run> = p
+            .runs
+            .iter()
+            .map(|r| {
+                let mut rp = run_base.clone();
+                if let Some(id) = &r.props.style {
+                    rp = doc.styles.resolve_character(id).inherit(&rp);
+                }
+                bo_model::Run {
+                    props: written_run(&r.props.inherit(&rp), &doc.default_run),
+                    content: r.content.clone(),
+                }
+            })
+            .collect();
         let key = ParaKey {
-            props: p.props.clone(),
+            props: written_para(&eff, &doc.default_para),
             master,
             break_after: p
                 .runs
@@ -314,7 +529,7 @@ impl Ctx<'_> {
             self.para_styles.push(key);
             self.para_styles.len() - 1
         });
-        for r in &p.runs {
+        for r in &runs {
             self.add_font(r.props.font.as_ref());
             if r.props != RunProps::default() && !self.text_styles.contains_key(&r.props) {
                 self.text_styles
@@ -323,7 +538,7 @@ impl Ctx<'_> {
             }
         }
         out.push_str(&format!(r#"<text:p text:style-name="P{}">"#, idx + 1));
-        write_inline(out, &p.runs, &self.text_styles);
+        write_inline(out, &runs, &self.text_styles, &mut self.pictures);
         out.push_str("</text:p>");
     }
 
@@ -340,9 +555,20 @@ impl Ctx<'_> {
             .unwrap_or(0)
             .max(t.grid.len());
         let tb = table_borders(self.doc, t);
+        let tp = table_style_ppr(self.doc, t);
 
         // §17.15 style:table-properties: width, alignment, master page of a section's first block.
-        let width: i32 = t.grid.iter().map(|w| w.0.max(0)).sum();
+        // §20.281 style:width: the preferred width (§17.4.63 tblW) when it is absolute, else
+        // the grid's; a percentage of the text area goes to §20.282 style:rel-width as well.
+        let columns = column_widths(t, &spans, cols, self.page_text_width);
+        let width: i32 = columns.iter().map(|w| w.0).sum();
+        let rel = match t.props.width {
+            Some(TableWidth::Pct(p)) if p > 0 => Some(fmt_num(f64::from(p) / 50.0, 2)),
+            _ => None,
+        };
+        let rel = rel
+            .map(|r| format!(r#" style:rel-width="{r}%""#))
+            .unwrap_or_default();
         let align = match t.props.align {
             Some(Alignment::Center) => "center",
             Some(Alignment::Right) => "right",
@@ -358,13 +584,13 @@ impl Ctx<'_> {
             .map(|i| format!(r#" fo:margin-left="{}""#, fmt_pt(i)))
             .unwrap_or_default();
         self.table_styles.push_str(&format!(
-            r#"<style:style style:name="{name}" style:family="table"{master}><style:table-properties style:width="{}" table:align="{align}"{margin}/></style:style>"#,
+            r#"<style:style style:name="{name}" style:family="table"{master}><style:table-properties style:width="{}"{rel} table:align="{align}"{margin}/></style:style>"#,
             fmt_pt(bo_model::Twips(width))
         ));
         out.push_str(&format!(
             r#"<table:table table:name="{name}" table:style-name="{name}">"#
         ));
-        for (i, w) in t.grid.iter().enumerate() {
+        for (i, w) in columns.iter().enumerate() {
             // §17.16 style:table-column-properties
             self.table_styles.push_str(&format!(
                 r#"<style:style style:name="{name}.C{0}" style:family="table-column"><style:table-column-properties style:column-width="{1}"/></style:style>"#,
@@ -474,7 +700,7 @@ impl Ctx<'_> {
                     out.push_str(&format!(r#" table:number-rows-spanned="{down}""#));
                 }
                 out.push('>');
-                self.blocks(out, &cell.blocks, None, depth + 1);
+                self.blocks(out, &cell.blocks, None, tp.as_ref(), depth + 1);
                 out.push_str("</table:table-cell>");
                 for _ in 1..span {
                     out.push_str("<table:covered-table-cell/>");
@@ -569,6 +795,139 @@ fn border_value(b: Option<&Border>) -> String {
     )
 }
 
+/// Widths of the table's columns as laid out (ECMA-376 Part 1, §17.4.49 tblGrid; without a
+/// usable grid, the first row's §17.4.72 tcW or equal parts; a table without its own width
+/// takes a column's width from its single-column cells when they all ask for the same one;
+/// a percentage §17.4.63 tblW scales the columns to that share of the text width).
+fn column_widths(
+    t: &Table,
+    spans: &[Vec<(usize, usize)>],
+    cols: usize,
+    page: i32,
+) -> Vec<bo_model::Twips> {
+    let dxa = |w: Option<TableWidth>| match w {
+        Some(TableWidth::Dxa(w)) if w.0 > 0 => Some(f64::from(w.0)),
+        _ => None,
+    };
+    let mut grid: Vec<f64> = t.grid.iter().map(|w| f64::from(w.0.max(0))).collect();
+    if grid.iter().sum::<f64>() < 10.0 || grid.len() < cols {
+        let n = cols.max(1);
+        let first: Vec<f64> = t
+            .rows
+            .first()
+            .map(|r| {
+                r.cells
+                    .iter()
+                    .flat_map(|c| {
+                        let span = c.props.grid_span.max(1) as usize;
+                        let w = dxa(c.props.width).map_or(0.0, |w| w / span as f64);
+                        std::iter::repeat_n(w, span)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        grid = if first.len() == n && first.iter().all(|w| *w > 10.0) {
+            first
+        } else {
+            vec![f64::from(page.max(1440)) / n as f64; n]
+        };
+    }
+    if matches!(
+        t.props.width,
+        None | Some(TableWidth::Auto | TableWidth::Dxa(bo_model::Twips(0)))
+    ) {
+        let mut asked: Vec<Option<Option<f64>>> = vec![None; grid.len()];
+        for (row, sp) in t.rows.iter().zip(spans) {
+            for (cell, &(start, span)) in row.cells.iter().zip(sp) {
+                if span != 1 || start >= grid.len() {
+                    continue;
+                }
+                let w = dxa(cell.props.width);
+                let slot = &mut asked[start];
+                *slot = match *slot {
+                    None => Some(w),
+                    Some(prev) if prev.zip(w).is_some_and(|(a, b)| (a - b).abs() < 1.0) => {
+                        Some(prev)
+                    }
+                    Some(_) => Some(None),
+                };
+            }
+        }
+        for (g, a) in grid.iter_mut().zip(&asked) {
+            if let Some(Some(w)) = a {
+                if (*w - *g).abs() > 20.0 {
+                    *g = *w;
+                }
+            }
+        }
+    }
+    let target = match t.props.width {
+        Some(TableWidth::Pct(p)) if p > 0 => Some(f64::from(page) * f64::from(p) / 5000.0),
+        Some(TableWidth::Dxa(w)) if w.0 > 0 && t.grid.is_empty() => Some(f64::from(w.0)),
+        _ => None,
+    };
+    let total: f64 = grid.iter().sum();
+    if let Some(target) = target.filter(|_| total > 0.0) {
+        for g in &mut grid {
+            *g *= target / total;
+        }
+    }
+    grid.iter()
+        .map(|w| bo_model::Twips(w.round() as i32))
+        .collect()
+}
+
+/// `v` unless it is `b`.
+fn own<T: PartialEq + Clone>(v: Option<&T>, b: Option<&T>) -> Option<T> {
+    v.filter(|v| Some(*v) != b).cloned()
+}
+
+/// The paragraph properties the ODT writer writes (`para_attrs`) where `eff` differs from `base`.
+fn written_para(eff: &ParaProps, base: &ParaProps) -> ParaProps {
+    ParaProps {
+        align: own(eff.align.as_ref(), base.align.as_ref()),
+        indent_left: own(eff.indent_left.as_ref(), base.indent_left.as_ref()),
+        indent_right: own(eff.indent_right.as_ref(), base.indent_right.as_ref()),
+        indent_first_line: own(
+            eff.indent_first_line.as_ref(),
+            base.indent_first_line.as_ref(),
+        ),
+        space_before: own(eff.space_before.as_ref(), base.space_before.as_ref()),
+        space_after: own(eff.space_after.as_ref(), base.space_after.as_ref()),
+        line_spacing: own(eff.line_spacing.as_ref(), base.line_spacing.as_ref()),
+        page_break_before: own(
+            eff.page_break_before.as_ref(),
+            base.page_break_before.as_ref(),
+        ),
+        ..ParaProps::default()
+    }
+}
+
+/// The run properties the ODT writer writes (`text_attrs`) where `eff` differs from `base`.
+fn written_run(eff: &RunProps, base: &RunProps) -> RunProps {
+    RunProps {
+        font: own(eff.font.as_ref(), base.font.as_ref()),
+        size: own(eff.size.as_ref(), base.size.as_ref()),
+        bold: own(eff.bold.as_ref(), base.bold.as_ref()),
+        italic: own(eff.italic.as_ref(), base.italic.as_ref()),
+        underline: own(eff.underline.as_ref(), base.underline.as_ref()),
+        strike: own(eff.strike.as_ref(), base.strike.as_ref()),
+        color: own(eff.color.as_ref(), base.color.as_ref()),
+        ..RunProps::default()
+    }
+}
+
+/// Paragraph properties of the table's style chain (§17.7.6: a table style's `w:pPr` applies
+/// to the paragraphs of its cells), `None` when it sets none.
+fn table_style_ppr(doc: &Document, t: &Table) -> Option<ParaProps> {
+    let id = t.props.style.as_ref()?;
+    let mut p = ParaProps::default();
+    for s in doc.styles.chain(id) {
+        p = s.ppr.inherit(&p);
+    }
+    (p != ParaProps::default()).then_some(p)
+}
+
 /// Borders of `t`: its own, else those of the nearest table style defining some (§17.7.6).
 fn table_borders(doc: &Document, t: &Table) -> Borders {
     if let Some(b) = &t.props.borders {
@@ -596,18 +955,26 @@ pub fn write_odt(doc: &Document) -> Result<Vec<u8>> {
         table_styles: String::new(),
         cell_styles: HashMap::new(),
         tables: 0,
+        pictures: Pictures {
+            media: Some(&doc.media),
+            ..Pictures::default()
+        },
+        page_text_width: 0,
     };
     ctx.add_font(doc.default_run.font.as_ref());
     let mut body = String::new();
     for (si, section) in doc.sections.iter().enumerate() {
         let master = (si > 0).then(|| format!("Section{}", si + 1));
-        ctx.blocks(&mut body, &section.blocks, master.as_deref(), 0);
+        let pg = &section.page;
+        ctx.page_text_width = (pg.width.0 - pg.margin_left.0 - pg.margin_right.0).max(0);
+        ctx.blocks(&mut body, &section.blocks, master.as_deref(), None, 0);
     }
     let Ctx {
         para_styles,
         text_order,
         fonts,
         table_styles,
+        pictures,
         ..
     } = ctx;
 
@@ -640,6 +1007,7 @@ pub fn write_odt(doc: &Document) -> Result<Vec<u8>> {
         ));
     }
     content.push_str(&table_styles);
+    content.push_str(&pictures.xml);
     content.push_str("</office:automatic-styles><office:body><office:text>");
     content.push_str(&body);
     content.push_str("</office:text></office:body></office:document-content>");
@@ -676,14 +1044,15 @@ pub fn write_odt(doc: &Document) -> Result<Vec<u8>> {
     }
     styles.push_str("</office:master-styles></office:document-styles>");
 
-    OdfPackage::write(
-        MIME_ODT,
-        &[
-            ("content.xml", "text/xml", content.into_bytes()),
-            ("styles.xml", "text/xml", styles.into_bytes()),
-            ("meta.xml", "text/xml", meta_xml()),
-        ],
-    )
+    let mut files = vec![
+        ("content.xml", "text/xml", content.into_bytes()),
+        ("styles.xml", "text/xml", styles.into_bytes()),
+        ("meta.xml", "text/xml", meta_xml()),
+    ];
+    for (path, mime, bytes) in &pictures.files {
+        files.push((path.as_str(), mime, bytes.clone()));
+    }
+    OdfPackage::write(MIME_ODT, &files)
 }
 
 #[cfg(test)]
@@ -848,7 +1217,12 @@ mod tests {
             right: Some(red),
             ..Borders::default()
         };
+        let fixed = bo_model::TableProps {
+            fixed_layout: true,
+            ..Default::default()
+        };
         let inner = Table {
+            props: fixed.clone(),
             grid: vec![Twips(1000), Twips(1000)],
             rows: vec![Row {
                 props: RowProps::default(),
@@ -865,7 +1239,7 @@ mod tests {
         let table = Table {
             props: bo_model::TableProps {
                 align: Some(Alignment::Center),
-                ..Default::default()
+                ..fixed.clone()
             },
             grid: vec![Twips(2000), Twips(3000), Twips(2500)],
             rows: vec![
@@ -931,6 +1305,7 @@ mod tests {
                     },
                     blocks: vec![
                         Block::Table(Table {
+                            props: fixed,
                             grid: vec![Twips(3000)],
                             rows: vec![Row {
                                 props: RowProps::default(),
@@ -1003,10 +1378,158 @@ mod tests {
     }
 
     #[test]
+    fn pictures_round_trip() {
+        use bo_model::{Anchor, Emu, Image, Wrap};
+        use std::sync::Arc;
+        let pic = |media: &str, anchor: Option<Anchor>, description: &str| {
+            RunContent::Image(Box::new(Image {
+                media: media.into(),
+                width: Emu(914_400),
+                height: Emu(635 * 720),
+                anchor,
+                crop: None,
+                rotation: 0,
+                description: description.into(),
+                shape: None,
+                format: None,
+                ole: None,
+                src: None,
+            }))
+        };
+        let float = |wrap, behind| Anchor {
+            h_relative: "column".into(),
+            v_relative: "paragraph".into(),
+            x: Emu(635 * 200),
+            y: Emu(635 * 100),
+            wrap,
+            behind,
+            dist: [Emu(0), Emu(0), Emu(635 * 180), Emu(635 * 180)],
+            ..Anchor::default()
+        };
+        let mut doc = Document::default();
+        doc.media.insert(
+            "/word/media/image1.png".into(),
+            Arc::new(b"\x89PNG fake".to_vec()),
+        );
+        doc.media.insert(
+            "/word/media/image2.jpeg".into(),
+            Arc::new(b"JFIF fake".to_vec()),
+        );
+        doc.sections = vec![Section {
+            blocks: vec![Block::Paragraph(Paragraph::new(
+                ParaProps::default(),
+                vec![Run {
+                    props: RunProps::default(),
+                    content: vec![
+                        RunContent::Text("Ảnh ".into()),
+                        pic("/word/media/image1.png", None, "Logo <công ty>"),
+                        RunContent::Text(" giữa".into()),
+                        pic(
+                            "/word/media/image2.jpeg",
+                            Some(float(Wrap::Square, false)),
+                            "",
+                        ),
+                        pic("/word/media/image1.png", Some(float(Wrap::None, true)), ""),
+                    ],
+                }],
+            ))],
+            ..Section::default()
+        }];
+        let bytes = write_odt(&doc).unwrap();
+        let pkg = crate::package::OdfPackage::read(&bytes).unwrap();
+        // One file per picture, whatever the number of uses.
+        let pictures: Vec<_> = pkg
+            .files
+            .iter()
+            .filter(|(n, _)| n.starts_with("Pictures/"))
+            .map(|(n, _)| n.as_str())
+            .collect();
+        assert_eq!(pictures, ["Pictures/image1.png", "Pictures/image2.jpeg"]);
+        let back = read_odt(&bytes).unwrap();
+        assert_eq!(back.sections, doc.sections);
+        assert_eq!(back.media, doc.media);
+    }
+
+    #[test]
+    fn style_formatting_is_written_where_it_differs_from_the_defaults() {
+        use bo_model::{Row, RowProps, Style, StyleKind, Table, TableProps};
+        let mut doc = Document {
+            default_para: ParaProps {
+                space_after: Some(Twips(160)),
+                ..ParaProps::default()
+            },
+            default_run: rp(|r| r.size = Some(HalfPoints(22))),
+            ..Document::default()
+        };
+        let mut heading = Style::new("Heading1", "heading 1", StyleKind::Paragraph);
+        heading.ppr.space_before = Some(Twips(240));
+        heading.rpr.bold = Some(true);
+        heading.rpr.size = Some(HalfPoints(32));
+        let mut grid = Style::new("TableGrid", "Table Grid", StyleKind::Table);
+        grid.ppr.space_after = Some(Twips(0));
+        let mut strong = Style::new("Strong", "Strong", StyleKind::Character);
+        strong.rpr.italic = Some(true);
+        doc.styles.styles.extend([heading, grid, strong]);
+        let heading_para = Paragraph::new(
+            ParaProps {
+                style: Some("Heading1".into()),
+                ..ParaProps::default()
+            },
+            vec![
+                Run::text("Tiêu đề ", RunProps::default()),
+                Run::text("nhấn", rp(|r| r.style = Some("Strong".into()))),
+            ],
+        );
+        doc.sections = vec![Section {
+            blocks: vec![
+                Block::Paragraph(heading_para),
+                Block::Table(Table {
+                    props: TableProps {
+                        style: Some("TableGrid".into()),
+                        ..TableProps::default()
+                    },
+                    grid: vec![Twips(2000)],
+                    rows: vec![Row {
+                        props: RowProps::default(),
+                        cells: vec![cell("ô", |_| {})],
+                    }],
+                    ..Table::default()
+                }),
+            ],
+            ..Section::default()
+        }];
+        let back = read_odt(&write_odt(&doc).unwrap()).unwrap();
+        let Some(Block::Paragraph(h)) = back.sections[0].blocks.first() else {
+            panic!("paragraph expected");
+        };
+        assert_eq!(h.props.space_before, Some(Twips(240)));
+        assert_eq!(
+            h.props.space_after, None,
+            "the default 8 pt stays in the default style"
+        );
+        assert_eq!(
+            h.runs[0].props,
+            rp(|r| {
+                r.bold = Some(true);
+                r.size = Some(HalfPoints(32));
+            })
+        );
+        assert_eq!(h.runs[1].props.italic, Some(true));
+        let Some(Block::Table(t)) = back.sections[0].blocks.get(1) else {
+            panic!("table expected");
+        };
+        let Some(Block::Paragraph(p)) = t.rows[0].cells[0].blocks.first() else {
+            panic!("cell paragraph expected");
+        };
+        // The table style's paragraph spacing reaches its cells.
+        assert_eq!(p.props.space_after, Some(Twips(0)));
+    }
+
+    #[test]
     fn whitespace_encoding() {
         let mut out = String::new();
         let runs = vec![Run::text("  a  b ", RunProps::default())];
-        write_inline(&mut out, &runs, &HashMap::new());
+        write_inline(&mut out, &runs, &HashMap::new(), &mut Pictures::default());
         assert_eq!(out, r#"<text:s text:c="2"/>a <text:s/>b<text:s/>"#);
     }
 }

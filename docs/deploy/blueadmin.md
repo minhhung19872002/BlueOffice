@@ -37,7 +37,7 @@ phẩm ở BlueAdmin: `OFFICE`. Chỉ bật khi có `BlueId:Issuer` (xem [blueid
 | `digitalSignatures`, `signatureTimestampUrl` | `ALLOWED` / `DISABLED`; URL RFC 3161 | Web và desktop: `DISABLED` tắt ký, dòng chữ ký, xuất PDF đã ký (kiểm chữ ký vẫn còn); URL dấu thời gian thay mặc định của bản build (desktop: điền sẵn trong hộp ký) |
 | `externalSharing` | `ANYONE` / `ORG_ONLY` / `DISABLED` | Máy chủ: tạo liên kết, mở liên kết (`ORG_ONLY` cần đăng nhập cùng tenant) |
 | `linkMaxDays` | 0–3650 (0 = không giới hạn) | Máy chủ: liên kết mới phải có hạn ≤ số ngày này |
-| `defaultDocFormat`, `defaultSheetFormat`, `defaultSlideFormat` | `DOCX`/`ODT`, `XLSX`/`ODS`, `PPTX`/`ODP` | Web và desktop: `ODT`/`ODS` thì lần Lưu đầu của tài liệu/bảng tính mới mở hộp kiểu tệp, chọn sẵn ODF kèm ghi chú phần không giữ được (bộ ghi ODF giữ đoạn văn, định dạng chữ, bảng / giá trị, công thức, kiểu ô); lưu lại giữ ODF. `ODP` **chưa** áp dụng (chưa có bộ ghi ODP giữ được hình vẽ; trình chiếu vẫn lưu `.pptx`) |
+| `defaultDocFormat`, `defaultSheetFormat`, `defaultSlideFormat` | `DOCX`/`ODT`, `XLSX`/`ODS`, `PPTX`/`ODP` | Web và desktop: `ODT`/`ODS` thì lần Lưu đầu của tài liệu/bảng tính mới mở hộp kiểu tệp, chọn sẵn ODF kèm ghi chú phần không giữ được (bộ ghi ODF giữ đoạn văn, định dạng chữ, bảng, ảnh / giá trị, công thức, kiểu ô); lưu lại giữ ODF. `ODP` **chưa** áp dụng (chưa có bộ ghi ODP giữ được hình vẽ; trình chiếu vẫn lưu `.pptx`) |
 
 Desktop đọc cài đặt sau khi cấu hình máy chủ và mỗi lần đăng nhập/đăng xuất (kể cả đăng nhập/đăng xuất ở cửa sổ khác của app:
 các cửa sổ dùng chung kho thẻ và nghe sự kiện `storage`); cửa sổ soạn thảo đang mở áp dụng ngay (lệnh bị tắt không chạy được;

@@ -87,6 +87,8 @@ pub mod ns {
     pub const TABLE: &str = "urn:oasis:names:tc:opendocument:xmlns:table:1.0";
     /// `draw:` namespace.
     pub const DRAW: &str = "urn:oasis:names:tc:opendocument:xmlns:drawing:1.0";
+    /// XLink (ODF 1.3 Part 3, §19.910 xlink:href).
+    pub const XLINK: &str = "http://www.w3.org/1999/xlink";
     /// `fo:` namespace (XSL-FO compatible attributes).
     pub const FO: &str = "urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0";
     /// `svg:` namespace (SVG compatible attributes).

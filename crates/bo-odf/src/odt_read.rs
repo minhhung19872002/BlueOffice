@@ -6,11 +6,13 @@ use crate::package::OdfPackage;
 use crate::units::{parse_length, parse_percent};
 use crate::{OdfError, Result, MIME_ODT};
 use bo_model::{
-    Alignment, Block, Border, Borders, Cell, CellProps, CellVAlign, Color, Document, HalfPoints,
-    HeightRule, LineSpacing, PageSetup, ParaProps, Paragraph, Row, RowProps, Run, RunContent,
-    RunProps, Section, Table, TableProps, Twips, Underline, VMerge,
+    Alignment, Anchor, Block, Border, Borders, Cell, CellProps, CellVAlign, Color, Document, Emu,
+    HalfPoints, HeightRule, Image, LineSpacing, PageSetup, ParaProps, Paragraph, Row, RowProps,
+    Run, RunContent, RunProps, Section, Table, TableProps, Twips, Underline, VMerge, Wrap,
 };
-use std::collections::HashMap;
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 
 /// Maximum `style:parent-style-name` chain followed.
 const MAX_STYLE_DEPTH: usize = 32;
@@ -49,6 +51,14 @@ struct TableBits {
     v_align: Option<CellVAlign>,
     /// §20.176 fo:border(-top|-bottom|-left|-right) of a cell.
     borders: Option<Borders>,
+    /// §20.380 style:wrap of a graphic style.
+    wrap: Option<String>,
+    /// §20.363 style:run-through of a graphic style.
+    run_through: Option<String>,
+    /// §20.304 style:horizontal-rel / §20.387 style:vertical-rel of a graphic style.
+    rel: (Option<String>, Option<String>),
+    /// fo:margin-top / -bottom / -left / -right of a graphic style.
+    margins: [Option<Twips>; 4],
 }
 
 /// §20.176 border value (`0.5pt solid #000000`); `none` / hidden → `None`.
@@ -114,6 +124,19 @@ fn table_bits(e: &Element) -> TableBits {
                     .map(|h| (h, HeightRule::AtLeast))
             });
         t.keep_together = p.attr(FO, "keep-together") == Some("always");
+    }
+    if let Some(p) = e.child(STYLE, "graphic-properties") {
+        let own = |n: &str| p.attr(STYLE, n).map(str::to_owned);
+        t.wrap = own("wrap");
+        t.run_through = own("run-through");
+        t.rel = (own("horizontal-rel"), own("vertical-rel"));
+        let m = |n: &str| p.attr(FO, n).and_then(parse_length);
+        t.margins = [
+            m("margin-top"),
+            m("margin-bottom"),
+            m("margin-left"),
+            m("margin-right"),
+        ];
     }
     if let Some(p) = e.child(STYLE, "table-cell-properties") {
         t.background = p
@@ -448,8 +471,19 @@ impl RunBuilder {
     }
 }
 
+/// Pictures read from the package.
+#[derive(Default)]
+struct Media {
+    /// Media part name → bytes ([`Document::media`]).
+    parts: BTreeMap<String, Arc<Vec<u8>>>,
+    /// Package path → media part name (a picture used twice is stored once).
+    by_path: HashMap<String, String>,
+}
+
 struct Reader<'a> {
     styles: &'a Styles,
+    pkg: &'a OdfPackage,
+    media: RefCell<Media>,
     sections: Vec<Section>,
     /// Blocks of the table cells being read (innermost last); empty in the body.
     cells: Vec<Vec<Block>>,
@@ -512,14 +546,102 @@ impl Reader<'_> {
                         }
                     } else if e.is(OFFICE, "annotation") || e.is(OFFICE, "annotation-end") {
                         // comments are not body text
+                    } else if e.is(crate::ns::DRAW, "frame") {
+                        // Pictures; text boxes and other frames are skipped for now.
+                        if let Some(img) = self.picture(e) {
+                            b.last_space = false;
+                            b.push(props, RunContent::Image(Box::new(img)));
+                        }
                     } else if e.ns == crate::ns::DRAW {
-                        // Frames anchored in the paragraph: text boxes are skipped for now.
                     } else {
                         self.inline(e, props, b, depth + 1);
                     }
                 }
             }
         }
+    }
+
+    /// `draw:frame` holding a `draw:image` of the package (ODF 1.3 Part 3, §10.4.2, §10.4.4):
+    /// as-character frames are inline pictures, others float from the paragraph.
+    fn picture(&self, frame: &Element) -> Option<Image> {
+        let href = frame
+            .child(crate::ns::DRAW, "image")?
+            .attr(crate::ns::XLINK, "href")?;
+        let path = href.strip_prefix("./").unwrap_or(href);
+        let key = {
+            let mut media = self.media.borrow_mut();
+            if let Some(k) = media.by_path.get(path) {
+                k.clone()
+            } else {
+                let bytes = self.pkg.file(path)?;
+                let ext = path
+                    .rsplit_once('.')
+                    .map(|(_, e)| e.to_ascii_lowercase())
+                    .filter(|e| e.len() <= 5 && e.chars().all(|c| c.is_ascii_alphanumeric()))
+                    .unwrap_or_else(|| "bin".into());
+                let k = format!("/word/media/image{}.{ext}", media.parts.len() + 1);
+                media.parts.insert(k.clone(), Arc::new(bytes.to_vec()));
+                media.by_path.insert(path.to_owned(), k.clone());
+                k
+            }
+        };
+        let len = |n: &str| {
+            frame
+                .attr(SVG, n)
+                .and_then(parse_length)
+                .unwrap_or_default()
+        };
+        let emu = |t: Twips| Emu(i64::from(t.0) * 635);
+        let g = self
+            .styles
+            .resolve("graphic", frame.attr(crate::ns::DRAW, "style-name"))
+            .table;
+        let anchor = (frame.attr(TEXT, "anchor-type") != Some("as-char")).then(|| {
+            let rel = |r: Option<&String>, other: &str| match r.map(String::as_str) {
+                Some("page") => "page".to_owned(),
+                Some("page-content") => "margin".to_owned(),
+                _ => other.to_owned(),
+            };
+            Anchor {
+                h_relative: rel(g.rel.0.as_ref(), "column"),
+                v_relative: rel(g.rel.1.as_ref(), "paragraph"),
+                x: emu(len("x")),
+                y: emu(len("y")),
+                wrap: match g.wrap.as_deref() {
+                    Some("none") => Wrap::TopAndBottom,
+                    Some("run-through") | None => Wrap::None,
+                    Some(_) => Wrap::Square,
+                },
+                behind: g.run_through.as_deref() == Some("background"),
+                dist: g.margins.map(|m| emu(m.unwrap_or_default())),
+                ..Anchor::default()
+            }
+        });
+        let description = frame
+            .child(SVG, "desc")
+            .map(|d| {
+                d.children
+                    .iter()
+                    .filter_map(|n| match n {
+                        Node::Text(t) => Some(t.as_str()),
+                        Node::Element(_) => None,
+                    })
+                    .collect::<String>()
+            })
+            .unwrap_or_default();
+        Some(Image {
+            media: key,
+            width: emu(len("width")),
+            height: emu(len("height")),
+            anchor,
+            crop: None,
+            rotation: 0,
+            description,
+            shape: None,
+            format: None,
+            ole: None,
+            src: None,
+        })
     }
 
     fn paragraph(&mut self, el: &Element) {
@@ -735,6 +857,8 @@ impl Reader<'_> {
             props: TableProps {
                 align: ts.table.align,
                 indent: ts.table.indent,
+                // ODF columns have set widths (§17.16): never sized by content.
+                fixed_layout: true,
                 ..TableProps::default()
             },
             grid,
@@ -804,9 +928,12 @@ pub fn read_odt(bytes: &[u8]) -> Result<Document> {
             ..Section::default()
         }],
         cells: Vec::new(),
+        pkg: &pkg,
+        media: RefCell::new(Media::default()),
     };
     reader.block(text, 0);
     Ok(Document {
+        media: reader.media.into_inner().parts,
         sections: reader.sections,
         default_run: styles.default_text.clone(),
         default_para: styles.default_para,

@@ -1,0 +1,568 @@
+//! `.odp` slides with their drawing (ODF 1.3 Part 3), the inverse of
+//! [`crate::read_odp_deck`]: the page size (§16.5 `style:page-layout`), each slide a
+//! `draw:page` (§10.1.4) with its background (§16.12 drawing-page style), shapes in z-order
+//! (§10.4.2 `draw:frame` with a §10.4.3 `draw:text-box` or a §10.4.4 `draw:image`, §10.6.1
+//! `draw:custom-shape`, §10.3.3 `draw:line`), positions (§19.573 `svg:x`, §19.575 `svg:y`,
+//! §19.229 `draw:transform` for a rotated shape), graphic styles (§20.97 `draw:fill`,
+//! §20.106 `draw:fill-color`, §20.153 `draw:stroke`, §20.395 `svg:stroke-color`, §20.396
+//! `svg:stroke-width`, §20.168 `draw:textarea-vertical-align`), paragraphs and lists with
+//! their alignment (§20.216 `fo:text-align`) and runs (§20.190 `fo:font-weight`, §20.188
+//! `fo:font-style`, §20.183 `fo:font-size`, §20.180 `fo:color`, §20.389
+//! `style:text-underline-style`, §20.322 `style:font-name`), and the speaker notes
+//! (§16.33 `presentation:notes`).
+
+use crate::dom::escape;
+use crate::odp_shapes::{OdpDeck, OdpParagraph, OdpRun, OdpShape, OdpSlide, Paint};
+use crate::ods::write_text;
+use crate::package::{meta_xml, OdfPackage};
+use crate::units::fmt_num;
+use crate::{Result, MIME_ODP};
+use std::collections::HashMap;
+use std::fmt::Write as _;
+
+const NS_PRESENTATION: &str =
+    r#"xmlns:presentation="urn:oasis:names:tc:opendocument:xmlns:presentation:1.0""#;
+
+/// An ODF length in points of `emu` (1 pt = 12 700 EMU).
+fn pt(emu: i64) -> String {
+    #[allow(clippy::cast_precision_loss)]
+    let v = emu as f64 / 12_700.0;
+    format!("{}pt", fmt_num(v, 3))
+}
+
+/// Automatic styles in first-use order, shared by identical property sets.
+#[derive(Default)]
+struct Styles {
+    /// (family, properties XML) → name.
+    names: HashMap<(&'static str, String), String>,
+    xml: String,
+    counts: HashMap<&'static str, usize>,
+    /// Font family → font-face name.
+    fonts: Vec<String>,
+}
+
+impl Styles {
+    fn get(&mut self, family: &'static str, prefix: &str, props: String) -> String {
+        if let Some(n) = self.names.get(&(family, props.clone())) {
+            return n.clone();
+        }
+        let c = self.counts.entry(family).or_insert(0);
+        *c += 1;
+        let name = format!("{prefix}{c}");
+        let _ = write!(
+            self.xml,
+            r#"<style:style style:name="{name}" style:family="{family}">{props}</style:style>"#
+        );
+        self.names.insert((family, props), name.clone());
+        name
+    }
+
+    fn font(&mut self, family: &str) -> String {
+        let i = self
+            .fonts
+            .iter()
+            .position(|f| f == family)
+            .unwrap_or_else(|| {
+                self.fonts.push(family.to_owned());
+                self.fonts.len() - 1
+            });
+        format!("F{}", i + 1)
+    }
+
+    fn graphic(&mut self, s: &OdpShape) -> String {
+        let mut g = String::new();
+        match &s.fill {
+            Paint::Inherit => {}
+            Paint::None => g.push_str(r#" draw:fill="none""#),
+            Paint::Solid(c) => {
+                let _ = write!(g, r##" draw:fill="solid" draw:fill-color="#{c}""##);
+            }
+        }
+        match &s.stroke {
+            Paint::Inherit => {}
+            Paint::None => g.push_str(r#" draw:stroke="none""#),
+            Paint::Solid(c) => {
+                let _ = write!(g, r##" draw:stroke="solid" svg:stroke-color="#{c}""##);
+            }
+        }
+        if let Some(w) = s
+            .stroke_width
+            .filter(|_| matches!(s.stroke, Paint::Solid(_)))
+        {
+            let _ = write!(g, r#" svg:stroke-width="{}""#, pt(w));
+        }
+        if let Some(a) = &s.anchor {
+            let v = match a.as_str() {
+                "ctr" => "middle",
+                "b" => "bottom",
+                _ => "top",
+            };
+            let _ = write!(g, r#" draw:textarea-vertical-align="{v}""#);
+        }
+        self.get("graphic", "gr", format!("<style:graphic-properties{g}/>"))
+    }
+
+    fn paragraph(&mut self, align: Option<&str>) -> Option<String> {
+        let a = match align? {
+            "ctr" => "center",
+            "r" => "end",
+            "just" => "justify",
+            _ => "start",
+        };
+        Some(self.get(
+            "paragraph",
+            "P",
+            format!(r#"<style:paragraph-properties fo:text-align="{a}"/>"#),
+        ))
+    }
+
+    fn text(&mut self, r: &OdpRun) -> Option<String> {
+        let mut t = String::new();
+        if r.bold {
+            t.push_str(r#" fo:font-weight="bold""#);
+        }
+        if r.italic {
+            t.push_str(r#" fo:font-style="italic""#);
+        }
+        if r.underline {
+            t.push_str(r#" style:text-underline-style="solid" style:text-underline-width="auto" style:text-underline-color="font-color""#);
+        }
+        if let Some(sz) = r.size {
+            // Hundredths of a point; the reader keeps whole twips (1/20 pt).
+            let _ = write!(
+                t,
+                r#" fo:font-size="{}pt""#,
+                fmt_num(f64::from(sz) / 100.0, 2)
+            );
+        }
+        if let Some(c) = &r.color {
+            let _ = write!(t, r##" fo:color="#{c}""##);
+        }
+        if let Some(f) = &r.font {
+            let name = self.font(f);
+            let _ = write!(t, r#" style:font-name="{name}""#);
+        }
+        (!t.is_empty()).then(|| self.get("text", "T", format!("<style:text-properties{t}/>")))
+    }
+}
+
+/// The runs of a paragraph: `text:span` for formatted runs, `text:line-break` for U+2028.
+fn write_runs(out: &mut String, styles: &mut Styles, runs: &[OdpRun]) {
+    for r in runs {
+        let style = styles.text(r);
+        if let Some(s) = &style {
+            let _ = write!(out, r#"<text:span text:style-name="{s}">"#);
+        }
+        for (i, part) in r.text.split('\u{2028}').enumerate() {
+            if i > 0 {
+                out.push_str("<text:line-break/>");
+            }
+            write_text(out, part);
+        }
+        if style.is_some() {
+            out.push_str("</text:span>");
+        }
+    }
+}
+
+/// Paragraphs, list paragraphs inside `text:list` / `text:list-item` nested to their level
+/// (§5.3.1, §5.3.2).
+fn write_paragraphs(out: &mut String, styles: &mut Styles, paras: &[OdpParagraph]) {
+    for p in paras {
+        let style = styles.paragraph(p.align.as_deref());
+        let depth = if p.bullet {
+            usize::from(p.level) + 1
+        } else {
+            0
+        };
+        for _ in 0..depth {
+            out.push_str("<text:list><text:list-item>");
+        }
+        match &style {
+            Some(s) => {
+                let _ = write!(out, r#"<text:p text:style-name="{s}">"#);
+            }
+            None => out.push_str("<text:p>"),
+        }
+        write_runs(out, styles, &p.runs);
+        out.push_str("</text:p>");
+        for _ in 0..depth {
+            out.push_str("</text:list-item></text:list>");
+        }
+    }
+}
+
+/// Pictures written to the package.
+#[derive(Default)]
+struct Pictures {
+    files: Vec<(String, &'static str, Vec<u8>)>,
+}
+
+impl Pictures {
+    fn add(&mut self, data: &[u8], ext: &str) -> String {
+        if let Some((path, _, _)) = self.files.iter().find(|(_, _, d)| d == data) {
+            return path.clone();
+        }
+        let (ext, mime) = match ext {
+            "png" => ("png", "image/png"),
+            "gif" => ("gif", "image/gif"),
+            "bmp" => ("bmp", "image/bmp"),
+            _ => ("jpeg", "image/jpeg"),
+        };
+        let path = format!("Pictures/image{}.{ext}", self.files.len() + 1);
+        self.files.push((path.clone(), mime, data.to_vec()));
+        path
+    }
+}
+
+/// `svg:x`/`svg:y` of an unrotated shape, or the `draw:transform` placing a rotated one: the
+/// shape's box turned about its centre (the inverse of the reader's mapping).
+fn position(s: &OdpShape) -> String {
+    if s.rotation % 21_600_000 == 0 {
+        return format!(r#" svg:x="{}" svg:y="{}""#, pt(s.x), pt(s.y));
+    }
+    // Counter-clockwise radians; DrawingML turns clockwise in 60 000ths of a degree.
+    let angle = -(f64::from(s.rotation) / 60_000.0).to_radians();
+    #[allow(clippy::cast_precision_loss)]
+    let (hw, hh) = (s.cx as f64 / 2.0, s.cy as f64 / 2.0);
+    #[allow(clippy::cast_precision_loss)]
+    let (ccx, ccy) = (s.x as f64 + hw, s.y as f64 + hh);
+    let tx = ccx - hw * angle.cos() - hh * angle.sin();
+    let ty = ccy + hw * angle.sin() - hh * angle.cos();
+    #[allow(clippy::cast_possible_truncation)]
+    let (tx, ty) = (tx.round() as i64, ty.round() as i64);
+    format!(
+        r#" draw:transform="rotate ({}) translate ({} {})""#,
+        fmt_num(angle, 9),
+        pt(tx),
+        pt(ty)
+    )
+}
+
+fn write_shape(out: &mut String, styles: &mut Styles, pics: &mut Pictures, s: &OdpShape, z: usize) {
+    let style = styles.graphic(s);
+    let class = s.class.as_deref().map_or_else(String::new, |c| {
+        format!(r#" presentation:class="{}""#, escape(c))
+    });
+    if s.geometry == "line" {
+        // §10.3.3 draw:line from the top left to the bottom right of its box.
+        let _ = write!(
+            out,
+            r#"<draw:line draw:style-name="{style}" draw:z-index="{z}" svg:x1="{}" svg:y1="{}" svg:x2="{}" svg:y2="{}">"#,
+            pt(s.x),
+            pt(s.y),
+            pt(s.x + s.cx),
+            pt(s.y + s.cy)
+        );
+        write_paragraphs(out, styles, &s.paragraphs);
+        out.push_str("</draw:line>");
+        return;
+    }
+    let size = format!(r#" svg:width="{}" svg:height="{}""#, pt(s.cx), pt(s.cy));
+    let place = position(s);
+    if let Some((data, ext)) = &s.image {
+        let path = pics.add(data, ext);
+        let _ = write!(
+            out,
+            r#"<draw:frame draw:style-name="{style}" draw:z-index="{z}"{class}{size}{place}><draw:image xlink:href="{}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/></draw:frame>"#,
+            escape(&path)
+        );
+        return;
+    }
+    if s.geometry == "rect" {
+        // A text frame (placeholders and text boxes, §10.4.3).
+        let _ = write!(
+            out,
+            r#"<draw:frame draw:style-name="{style}" draw:z-index="{z}"{class}{size}{place}><draw:text-box>"#
+        );
+        write_paragraphs(out, styles, &s.paragraphs);
+        out.push_str("</draw:text-box></draw:frame>");
+        return;
+    }
+    let kind = crate::odt_write::PRESETS
+        .iter()
+        .find(|(o, _)| *o == s.geometry)
+        .map_or("rectangle", |(_, k)| k);
+    let _ = write!(
+        out,
+        r#"<draw:custom-shape draw:style-name="{style}" draw:z-index="{z}"{class}{size}{place}>"#
+    );
+    write_paragraphs(out, styles, &s.paragraphs);
+    let _ = write!(
+        out,
+        r#"<draw:enhanced-geometry svg:viewBox="0 0 21600 21600" draw:type="{kind}"/></draw:custom-shape>"#
+    );
+}
+
+fn write_slide(
+    out: &mut String,
+    styles: &mut Styles,
+    pics: &mut Pictures,
+    slide: &OdpSlide,
+    i: usize,
+    deck: &OdpDeck,
+) {
+    let name = if slide.name.is_empty() {
+        format!("page{}", i + 1)
+    } else {
+        slide.name.clone()
+    };
+    let bg = slide.background.as_ref().map(|c| {
+        styles.get(
+            "drawing-page",
+            "dp",
+            format!(
+                r##"<style:drawing-page-properties draw:fill="solid" draw:fill-color="#{c}"/>"##
+            ),
+        )
+    });
+    let _ = write!(
+        out,
+        r#"<draw:page draw:name="{}"{} draw:master-page-name="Default">"#,
+        escape(&name),
+        bg.map_or_else(String::new, |s| format!(r#" draw:style-name="{s}""#))
+    );
+    for (z, s) in slide.shapes.iter().enumerate() {
+        write_shape(out, styles, pics, s, z);
+    }
+    if !slide.notes.is_empty() {
+        // §16.33 presentation:notes: the slide's thumbnail above its notes.
+        let notes = OdpShape {
+            geometry: "rect".into(),
+            class: Some("notes".into()),
+            x: deck.width / 10,
+            y: deck.height,
+            cx: deck.width * 8 / 10,
+            cy: deck.height,
+            paragraphs: slide
+                .notes
+                .iter()
+                .map(|t| OdpParagraph {
+                    runs: vec![OdpRun {
+                        text: t.clone(),
+                        ..OdpRun::default()
+                    }],
+                    ..OdpParagraph::default()
+                })
+                .collect(),
+            ..OdpShape::default()
+        };
+        let _ = write!(
+            out,
+            r#"<presentation:notes><draw:page-thumbnail presentation:class="page" svg:x="{}" svg:y="{}" svg:width="{}" svg:height="{}"/>"#,
+            pt(deck.width / 10),
+            pt(deck.height / 20),
+            pt(deck.width * 8 / 10),
+            pt(deck.height * 8 / 10)
+        );
+        write_shape(out, styles, pics, &notes, 0);
+        out.push_str("</presentation:notes>");
+    }
+    out.push_str("</draw:page>");
+}
+
+/// Serialize a deck with its drawing as an `.odp` package (ODF 1.3).
+pub fn write_odp_deck(deck: &OdpDeck) -> Result<Vec<u8>> {
+    let mut styles = Styles::default();
+    let mut pics = Pictures::default();
+    let mut body = String::new();
+    for (i, slide) in deck.slides.iter().enumerate() {
+        write_slide(&mut body, &mut styles, &mut pics, slide, i, deck);
+    }
+    let mut fonts = String::new();
+    for (i, f) in styles.fonts.iter().enumerate() {
+        let _ = write!(
+            fonts,
+            r#"<style:font-face style:name="F{}" svg:font-family="{}"/>"#,
+            i + 1,
+            escape(&format!("'{f}'"))
+        );
+    }
+    let content = format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-content {} {NS_PRESENTATION}><office:font-face-decls>{fonts}</office:font-face-decls><office:automatic-styles>{}</office:automatic-styles><office:body><office:presentation>{body}</office:presentation></office:body></office:document-content>",
+        crate::odt_write::XMLNS,
+        styles.xml
+    );
+    let orientation = if deck.height > deck.width {
+        "portrait"
+    } else {
+        "landscape"
+    };
+    let doc_styles = format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-styles {} {NS_PRESENTATION}><office:styles/><office:automatic-styles><style:page-layout style:name=\"PM1\"><style:page-layout-properties fo:margin-top=\"0pt\" fo:margin-bottom=\"0pt\" fo:margin-left=\"0pt\" fo:margin-right=\"0pt\" fo:page-width=\"{}\" fo:page-height=\"{}\" style:print-orientation=\"{orientation}\"/></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name=\"Default\" style:page-layout-name=\"PM1\"/></office:master-styles></office:document-styles>",
+        crate::odt_write::XMLNS,
+        pt(deck.width),
+        pt(deck.height)
+    );
+    let mut files: Vec<(&str, &str, Vec<u8>)> = vec![
+        ("content.xml", "text/xml", content.into_bytes()),
+        ("styles.xml", "text/xml", doc_styles.into_bytes()),
+        ("meta.xml", "text/xml", meta_xml()),
+    ];
+    for (path, mime, data) in &pics.files {
+        files.push((path.as_str(), mime, data.clone()));
+    }
+    OdfPackage::write(MIME_ODP, &files)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use crate::read_odp_deck;
+
+    fn png() -> Vec<u8> {
+        // A 1×1 PNG is enough: the reader recognises pictures by their signature.
+        let mut v = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+        v.extend_from_slice(&[0; 16]);
+        v
+    }
+
+    #[test]
+    fn deck_round_trips_with_its_drawing() {
+        let run = |text: &str| OdpRun {
+            text: text.into(),
+            ..OdpRun::default()
+        };
+        let deck = OdpDeck {
+            width: 12_192_000,
+            height: 6_858_000,
+            slides: vec![
+                OdpSlide {
+                    name: "Mở đầu".into(),
+                    background: Some("FFF2CC".into()),
+                    notes: vec!["Ghi chú người trình bày".into()],
+                    shapes: vec![
+                        OdpShape {
+                            geometry: "rect".into(),
+                            class: Some("title".into()),
+                            x: 635 * 1000,
+                            y: 635 * 500,
+                            cx: 635 * 10_000,
+                            cy: 635 * 1500,
+                            paragraphs: vec![OdpParagraph {
+                                runs: vec![OdpRun {
+                                    text: "Báo cáo  quý <III> & kế hoạch".into(),
+                                    bold: true,
+                                    size: Some(4400),
+                                    color: Some("C00000".into()),
+                                    font: Some("Liberation Sans".into()),
+                                    ..OdpRun::default()
+                                }],
+                                align: Some("ctr".into()),
+                                ..OdpParagraph::default()
+                            }],
+                            ..OdpShape::default()
+                        },
+                        OdpShape {
+                            geometry: "rect".into(),
+                            class: Some("outline".into()),
+                            x: 635 * 1000,
+                            y: 635 * 2500,
+                            cx: 635 * 10_000,
+                            cy: 635 * 5000,
+                            paragraphs: vec![
+                                OdpParagraph {
+                                    runs: vec![
+                                        run("Một"),
+                                        OdpRun {
+                                            text: " nghiêng".into(),
+                                            italic: true,
+                                            underline: true,
+                                            ..OdpRun::default()
+                                        },
+                                    ],
+                                    bullet: true,
+                                    ..OdpParagraph::default()
+                                },
+                                OdpParagraph {
+                                    runs: vec![run("Hai\u{2028}dòng\tcách")],
+                                    bullet: true,
+                                    level: 1,
+                                    align: Some("r".into()),
+                                },
+                            ],
+                            ..OdpShape::default()
+                        },
+                        OdpShape {
+                            geometry: "roundRect".into(),
+                            x: 635 * 2000,
+                            y: 635 * 8000,
+                            cx: 635 * 3000,
+                            cy: 635 * 1200,
+                            rotation: 30 * 60_000,
+                            fill: Paint::Solid("2E75B6".into()),
+                            stroke: Paint::Solid("1F4E79".into()),
+                            stroke_width: Some(635 * 20),
+                            anchor: Some("ctr".into()),
+                            paragraphs: vec![OdpParagraph {
+                                runs: vec![run("Hình")],
+                                ..OdpParagraph::default()
+                            }],
+                            ..OdpShape::default()
+                        },
+                        OdpShape {
+                            geometry: "ellipse".into(),
+                            x: 635 * 7000,
+                            y: 635 * 8000,
+                            cx: 635 * 1000,
+                            cy: 635 * 1000,
+                            fill: Paint::None,
+                            stroke: Paint::Solid("000000".into()),
+                            stroke_width: Some(635 * 10),
+                            ..OdpShape::default()
+                        },
+                        OdpShape {
+                            geometry: "line".into(),
+                            x: 635 * 100,
+                            y: 635 * 9500,
+                            cx: 635 * 5000,
+                            cy: 0,
+                            stroke: Paint::Solid("FF0000".into()),
+                            stroke_width: Some(635 * 40),
+                            ..OdpShape::default()
+                        },
+                        OdpShape {
+                            geometry: "rect".into(),
+                            x: 635 * 12_000,
+                            y: 635 * 1000,
+                            cx: 635 * 2000,
+                            cy: 635 * 2000,
+                            fill: Paint::None,
+                            stroke: Paint::None,
+                            image: Some((png(), "png".into())),
+                            ..OdpShape::default()
+                        },
+                    ],
+                },
+                OdpSlide {
+                    name: "Trang 2".into(),
+                    ..OdpSlide::default()
+                },
+            ],
+        };
+        let bytes = write_odp_deck(&deck).unwrap();
+        assert_eq!(crate::detect_mimetype(&bytes).as_deref(), Some(MIME_ODP));
+        let back = read_odp_deck(&bytes).unwrap();
+        assert_eq!(back.width, deck.width);
+        assert_eq!(back.height, deck.height);
+        assert_eq!(back.slides.len(), 2);
+        // A rotated shape is placed through its turned origin, in whole twips: its box comes
+        // back within one twip.
+        let mut back0 = back.slides[0].clone();
+        for (a, b) in back0.shapes.iter_mut().zip(&deck.slides[0].shapes) {
+            if b.rotation != 0 {
+                assert!((a.x - b.x).abs() < 635 && (a.y - b.y).abs() < 635, "{a:?}");
+                (a.x, a.y) = (b.x, b.y);
+            }
+            assert_eq!(a, b, "{}", b.geometry);
+        }
+        assert_eq!(back0, deck.slides[0]);
+        assert_eq!(back.slides[1], deck.slides[1]);
+        // A second round trip keeps everything but the sub-twip drift of rotated shapes.
+        let again = read_odp_deck(&write_odp_deck(&back).unwrap()).unwrap();
+        assert_eq!(again.slides[1], back.slides[1]);
+        assert_eq!(again.slides[0].notes, back.slides[0].notes);
+        assert_eq!(again.slides[0].shapes.len(), back.slides[0].shapes.len());
+    }
+}

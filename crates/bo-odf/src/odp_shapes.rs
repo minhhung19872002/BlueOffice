@@ -329,7 +329,11 @@ fn preset_of(kind: &str) -> &'static str {
         "flowchart-alternate-process" => "flowChartAlternateProcess",
         "chevron" => "chevron",
         "lightning" => "lightningBolt",
-        _ => "rect",
+        // The other types the writers use (`odt_write::PRESETS`).
+        _ => crate::odt_write::PRESETS
+            .iter()
+            .find(|(_, o)| *o == kind)
+            .map_or("rect", |(p, _)| p),
     }
 }
 

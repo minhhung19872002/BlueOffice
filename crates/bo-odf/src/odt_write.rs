@@ -187,6 +187,49 @@ fn font_decls(fonts: &[String]) -> String {
     s
 }
 
+/// DrawingML preset geometries (ECMA-376 Part 1, §20.1.10.56 `ST_ShapeType`) and the
+/// matching `draw:type` of an enhanced geometry (ODF 1.3 Part 3, §19.167); other presets
+/// are written as rectangles.
+pub(crate) const PRESETS: &[(&str, &str)] = &[
+    ("rect", "rectangle"),
+    ("roundRect", "round-rectangle"),
+    ("ellipse", "ellipse"),
+    ("triangle", "isosceles-triangle"),
+    ("rtTriangle", "right-triangle"),
+    ("diamond", "diamond"),
+    ("parallelogram", "parallelogram"),
+    ("trapezoid", "trapezoid"),
+    ("pentagon", "pentagon"),
+    ("hexagon", "hexagon"),
+    ("octagon", "octagon"),
+    ("star5", "star5"),
+    ("star4", "star4"),
+    ("star8", "star8"),
+    ("rightArrow", "right-arrow"),
+    ("leftArrow", "left-arrow"),
+    ("upArrow", "up-arrow"),
+    ("downArrow", "down-arrow"),
+    ("leftRightArrow", "left-right-arrow"),
+    ("upDownArrow", "up-down-arrow"),
+    ("chevron", "chevron"),
+    ("homePlate", "pentagon-right"),
+    ("can", "can"),
+    ("cube", "cube"),
+    ("heart", "heart"),
+    ("sun", "sun"),
+    ("moon", "moon"),
+    ("smileyFace", "smiley"),
+    ("donut", "ring"),
+    ("plus", "cross"),
+    ("flowChartProcess", "flowchart-process"),
+    ("flowChartDecision", "flowchart-decision"),
+    ("flowChartTerminator", "flowchart-terminator"),
+    ("wedgeRectCallout", "rectangular-callout"),
+    ("wedgeRoundRectCallout", "round-rectangular-callout"),
+    ("wedgeEllipseCallout", "round-callout"),
+    ("cloudCallout", "cloud-callout"),
+];
+
 /// `style:num-format` (ODF 1.3 Part 3, §19.500) of a number format; formats ODF has no
 /// value for are written as decimal.
 fn num_format(f: &bo_model::NumFormat) -> &'static str {
@@ -238,6 +281,8 @@ enum Atom<'a> {
     Page(bool, &'a str),
     /// A written `text:note`.
     Note(&'a str),
+    /// A shape with its written text.
+    Shape(&'a bo_model::Image, &'a str),
 }
 
 /// Pictures written to the package (`Pictures/…`) and the frames' graphic styles.
@@ -277,6 +322,91 @@ fn picture_type(name: &str) -> Option<&'static str> {
 impl Pictures<'_> {
     /// `draw:frame` with a `draw:image` (ODF 1.3 Part 3, §10.4.2, §10.4.4) for a picture whose
     /// bytes are in the document; shapes, text boxes and embedded objects are not written.
+    /// The automatic graphic style with these `style:graphic-properties` attributes.
+    fn graphic_style(&mut self, g: String) -> String {
+        if let Some(name) = self.styles.get(&g) {
+            return name.clone();
+        }
+        let name = format!("{}fr{}", self.prefix, self.styles.len() + 1);
+        self.xml.push_str(&format!(
+            r#"<style:style style:name="{name}" style:family="graphic"><style:graphic-properties{g}/></style:style>"#
+        ));
+        self.styles.insert(g, name.clone());
+        name
+    }
+
+    /// A shape or text box (ODF 1.3 Part 3, §10.6.1 draw:custom-shape, §10.4.3 draw:text-box)
+    /// with its already written text: a rectangle holding text is a frame with a text box,
+    /// any other shape a custom shape of the matching preset type.
+    fn shape(&mut self, out: &mut String, img: &bo_model::Image, text: &str) {
+        let Some(shape) = &img.shape else {
+            return;
+        };
+        self.frames += 1;
+        let (mut g, place) = placement(img);
+        let emu = |v: bo_model::Emu| format!("{}pt", fmt_num(v.0 as f64 / 12_700.0, 3));
+        // §20.97 draw:fill, §20.106 draw:fill-color
+        match shape.fill {
+            Some(c) => g.push_str(&format!(
+                r##" draw:fill="solid" draw:fill-color="#{}""##,
+                c.to_hex()
+            )),
+            None => g.push_str(r#" draw:fill="none""#),
+        }
+        // §20.153 draw:stroke, §20.396 svg:stroke-width, §20.395 svg:stroke-color
+        match &shape.line {
+            Some(l) => g.push_str(&format!(
+                r##" draw:stroke="solid" svg:stroke-width="{}" svg:stroke-color="#{}""##,
+                emu(l.width),
+                l.color.to_hex()
+            )),
+            None => g.push_str(r#" draw:stroke="none""#),
+        }
+        if shape.text.is_some() {
+            // §20.218 fo:padding-*, §20.168 draw:textarea-vertical-align
+            let [l, t, r, b] = shape.insets;
+            g.push_str(&format!(
+                r#" fo:padding-left="{}" fo:padding-top="{}" fo:padding-right="{}" fo:padding-bottom="{}" draw:textarea-vertical-align="{}""#,
+                emu(l),
+                emu(t),
+                emu(r),
+                emu(b),
+                match shape.anchor {
+                    bo_model::TextAnchor::Top => "top",
+                    bo_model::TextAnchor::Center => "middle",
+                    bo_model::TextAnchor::Bottom => "bottom",
+                }
+            ));
+        }
+        let style = self.graphic_style(g);
+        let size = format!(
+            r#" svg:width="{}" svg:height="{}" draw:z-index="{}""#,
+            emu(img.width),
+            emu(img.height),
+            self.frames - 1
+        );
+        let n = self.frames;
+        if shape.preset == "rect" && shape.text.is_some() {
+            out.push_str(&format!(
+                r#"<draw:frame draw:style-name="{style}" draw:name="Text Box {n}"{place}{size}><draw:text-box>{text}</draw:text-box></draw:frame>"#
+            ));
+        } else {
+            let kind = PRESETS
+                .iter()
+                .find(|(o, _)| *o == shape.preset)
+                .map_or("rectangle", |(_, k)| k);
+            let mirror = match (shape.flip_h, shape.flip_v) {
+                (false, false) => "",
+                (true, false) => r#" draw:mirror-horizontal="true""#,
+                (false, true) => r#" draw:mirror-vertical="true""#,
+                (true, true) => r#" draw:mirror-horizontal="true" draw:mirror-vertical="true""#,
+            };
+            out.push_str(&format!(
+                r#"<draw:custom-shape draw:style-name="{style}" draw:name="Shape {n}"{place}{size}>{text}<draw:enhanced-geometry svg:viewBox="0 0 21600 21600" draw:type="{kind}"{mirror}/></draw:custom-shape>"#
+            ));
+        }
+    }
+
     fn frame(&mut self, out: &mut String, img: &bo_model::Image) {
         if img.shape.is_some() || img.ole.is_some() {
             return;
@@ -304,62 +434,9 @@ impl Pictures<'_> {
             })
             .clone();
         self.frames += 1;
+        let (g, place) = placement(img);
         let emu = |v: bo_model::Emu| format!("{}pt", fmt_num(v.0 as f64 / 12_700.0, 3));
-        let mut g = String::new();
-        let mut place = String::new();
-        if let Some(a) = &img.anchor {
-            // §20.304 style:horizontal-rel, §20.387 style:vertical-rel; offsets from the left / top.
-            let rel = |r: &str| match r {
-                "page" => "page",
-                "margin" => "page-content",
-                _ => "paragraph",
-            };
-            let wrap = match a.wrap {
-                bo_model::Wrap::Square | bo_model::Wrap::Tight | bo_model::Wrap::Through => {
-                    "parallel"
-                }
-                bo_model::Wrap::TopAndBottom => "none",
-                bo_model::Wrap::None => "run-through",
-            };
-            // §20.380 style:wrap, §20.363 style:run-through
-            g.push_str(&format!(
-                r#" style:wrap="{wrap}" style:horizontal-pos="from-left" style:horizontal-rel="{}" style:vertical-pos="from-top" style:vertical-rel="{}""#,
-                rel(&a.h_relative),
-                rel(&a.v_relative)
-            ));
-            // fo:margin-* of style:graphic-properties (§17.21): room kept from the text.
-            for (side, d) in ["top", "bottom", "left", "right"].iter().zip(a.dist) {
-                if d.0 != 0 {
-                    g.push_str(&format!(r#" fo:margin-{side}="{}""#, emu(d)));
-                }
-            }
-            if a.wrap == bo_model::Wrap::None {
-                g.push_str(if a.behind {
-                    r#" style:run-through="background""#
-                } else {
-                    r#" style:run-through="foreground""#
-                });
-            }
-            place = format!(
-                r#" text:anchor-type="paragraph" svg:x="{}" svg:y="{}""#,
-                emu(a.x),
-                emu(a.y)
-            );
-        } else {
-            // §20.387 an inline picture sits on the baseline.
-            g.push_str(r#" style:vertical-pos="top" style:vertical-rel="baseline""#);
-            place.push_str(r#" text:anchor-type="as-char""#);
-        }
-        let style = if let Some(name) = self.styles.get(&g) {
-            name.clone()
-        } else {
-            let name = format!("{}fr{}", self.prefix, self.styles.len() + 1);
-            self.xml.push_str(&format!(
-                r#"<style:style style:name="{name}" style:family="graphic"><style:graphic-properties{g}/></style:style>"#
-            ));
-            self.styles.insert(g, name.clone());
-            name
-        };
+        let style = self.graphic_style(g);
         out.push_str(&format!(
             r#"<draw:frame draw:style-name="{style}" draw:name="Image{}"{place} svg:width="{}" svg:height="{}" draw:z-index="{}"><draw:image xlink:href="{}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/>"#,
             self.frames,
@@ -379,6 +456,57 @@ impl Pictures<'_> {
     }
 }
 
+/// Graphic style attributes and frame attributes placing a picture or shape (ODF 1.3 Part 3,
+/// §20.304, §20.387, §19.27 text:anchor-type): inline as a character, or floating from the
+/// paragraph with its wrap.
+fn placement(img: &bo_model::Image) -> (String, String) {
+    let emu = |v: bo_model::Emu| format!("{}pt", fmt_num(v.0 as f64 / 12_700.0, 3));
+    let mut g = String::new();
+    let mut place = String::new();
+    if let Some(a) = &img.anchor {
+        // §20.304 style:horizontal-rel, §20.387 style:vertical-rel; offsets from the left / top.
+        let rel = |r: &str| match r {
+            "page" => "page",
+            "margin" => "page-content",
+            _ => "paragraph",
+        };
+        let wrap = match a.wrap {
+            bo_model::Wrap::Square | bo_model::Wrap::Tight | bo_model::Wrap::Through => "parallel",
+            bo_model::Wrap::TopAndBottom => "none",
+            bo_model::Wrap::None => "run-through",
+        };
+        // §20.380 style:wrap, §20.363 style:run-through
+        g.push_str(&format!(
+                r#" style:wrap="{wrap}" style:horizontal-pos="from-left" style:horizontal-rel="{}" style:vertical-pos="from-top" style:vertical-rel="{}""#,
+                rel(&a.h_relative),
+                rel(&a.v_relative)
+            ));
+        // fo:margin-* of style:graphic-properties (§17.21): room kept from the text.
+        for (side, d) in ["top", "bottom", "left", "right"].iter().zip(a.dist) {
+            if d.0 != 0 {
+                g.push_str(&format!(r#" fo:margin-{side}="{}""#, emu(d)));
+            }
+        }
+        if a.wrap == bo_model::Wrap::None {
+            g.push_str(if a.behind {
+                r#" style:run-through="background""#
+            } else {
+                r#" style:run-through="foreground""#
+            });
+        }
+        place = format!(
+            r#" text:anchor-type="paragraph" svg:x="{}" svg:y="{}""#,
+            emu(a.x),
+            emu(a.y)
+        );
+    } else {
+        // §20.387 an inline picture sits on the baseline.
+        g.push_str(r#" style:vertical-pos="top" style:vertical-rel="baseline""#);
+        place.push_str(r#" text:anchor-type="as-char""#);
+    }
+    (g, place)
+}
+
 /// Write a paragraph's runs, encoding white space so that a reader applying
 /// the collapsing rules of ODF 1.3 Part 3, §6.1.2 recovers it exactly.
 fn write_inline(
@@ -387,9 +515,11 @@ fn write_inline(
     text_styles: &HashMap<RunProps, String>,
     pictures: &mut Pictures,
     notes: &[String],
+    boxes: &[String],
 ) {
     let mut atoms = Vec::new();
     let mut note = 0usize;
+    let mut shape = 0usize;
     // The note's own number mark is drawn by the reader from text:note-citation: the mark and
     // the space after it are not written.
     let mut after_mark = false;
@@ -425,6 +555,13 @@ fn write_inline(
                         Some("NUMPAGES") => atoms.push(Atom::Page(true, cached)),
                         _ => atoms.extend(cached.chars().map(Atom::Char)),
                     }
+                }
+                RunContent::Image(img) if img.shape.is_some() => {
+                    atoms.push(Atom::Shape(
+                        img,
+                        boxes.get(shape).map_or("", String::as_str),
+                    ));
+                    shape += 1;
                 }
                 RunContent::Image(img) => atoms.push(Atom::Image(img)),
                 // Breaks are paragraph-level; other objects are not written to ODT in this version.
@@ -513,6 +650,11 @@ fn write_inline(
             Atom::Image(img) => {
                 flush(out, &mut spaces);
                 pictures.frame(out, img);
+                ws = false;
+            }
+            Atom::Shape(img, text) => {
+                flush(out, &mut spaces);
+                pictures.shape(out, img, text);
                 ws = false;
             }
             Atom::Note(xml) => {
@@ -945,7 +1087,41 @@ impl Ctx<'_> {
             .into_iter()
             .map(|(end, id)| self.note(end, id))
             .collect();
-        write_inline(out, &runs, &self.text_styles, &mut self.pictures, &notes);
+        let shapes: Vec<&bo_model::Shape> = p
+            .runs
+            .iter()
+            .filter(|r| r.props.del.is_none())
+            .flat_map(|r| &r.content)
+            .filter_map(|c| match c {
+                RunContent::Image(img) => img.shape.as_deref(),
+                _ => None,
+            })
+            .collect();
+        let boxes: Vec<String> = shapes
+            .into_iter()
+            .map(|sh| {
+                let mut inner = String::new();
+                // A linked text box's story is written in its first box only.
+                if let Some(blocks) = sh
+                    .text
+                    .as_ref()
+                    .filter(|_| sh.text_link.as_ref().is_none_or(|l| l.seq == 0))
+                {
+                    let open = std::mem::replace(&mut self.list_open, false);
+                    self.blocks(&mut inner, blocks, None, None, 1);
+                    self.list_open = open;
+                }
+                inner
+            })
+            .collect();
+        write_inline(
+            out,
+            &runs,
+            &self.text_styles,
+            &mut self.pictures,
+            &notes,
+            &boxes,
+        );
         out.push_str("</text:p>");
     }
 
@@ -2292,6 +2468,110 @@ mod tests {
     }
 
     #[test]
+    fn shapes_and_text_boxes_round_trip() {
+        use bo_model::{Anchor, Emu, Image, Shape, ShapeLine, TextAnchor, Wrap};
+        let shape_image = |shape: Shape, anchor: Option<Anchor>| Image {
+            media: String::new(),
+            width: Emu(635 * 2880),
+            height: Emu(635 * 1440),
+            anchor,
+            crop: None,
+            rotation: 0,
+            description: String::new(),
+            shape: Some(Box::new(shape)),
+            format: None,
+            ole: None,
+            src: None,
+        };
+        let text_box = Shape {
+            preset: "rect".into(),
+            fill: Some(Color {
+                r: 0xFF,
+                g: 0xF2,
+                b: 0xCC,
+            }),
+            line: Some(ShapeLine {
+                width: Emu(635 * 20),
+                color: Color {
+                    r: 0x1F,
+                    g: 0x4E,
+                    b: 0x79,
+                },
+                dash: None,
+            }),
+            text: Some(vec![Block::Paragraph(Paragraph::new(
+                ParaProps::default(),
+                vec![Run::text("Trong hộp", rp(|r| r.bold = Some(true)))],
+            ))]),
+            insets: [Emu(635 * 144), Emu(635 * 72), Emu(635 * 144), Emu(635 * 72)],
+            anchor: TextAnchor::Center,
+            ..Shape::default()
+        };
+        let ellipse = Shape {
+            preset: "ellipse".into(),
+            fill: Some(Color {
+                r: 0x44,
+                g: 0x72,
+                b: 0xC4,
+            }),
+            flip_h: true,
+            insets: [Emu(91_440), Emu(45_720), Emu(91_440), Emu(45_720)],
+            ..Shape::default()
+        };
+        let arrow = Shape {
+            preset: "rightArrow".into(),
+            insets: [Emu(91_440), Emu(45_720), Emu(91_440), Emu(45_720)],
+            ..Shape::default()
+        };
+        let floating = Anchor {
+            h_relative: "column".into(),
+            v_relative: "paragraph".into(),
+            x: Emu(635 * 400),
+            y: Emu(635 * 200),
+            wrap: Wrap::Square,
+            ..Anchor::default()
+        };
+        let images = vec![
+            shape_image(text_box, Some(floating)),
+            shape_image(ellipse, None),
+            shape_image(arrow, None),
+        ];
+        let doc = Document {
+            sections: vec![Section {
+                blocks: vec![Block::Paragraph(Paragraph::new(
+                    ParaProps::default(),
+                    images
+                        .iter()
+                        .map(|img| Run {
+                            props: RunProps::default(),
+                            content: vec![RunContent::Image(Box::new(img.clone()))],
+                        })
+                        .collect(),
+                ))],
+                ..Section::default()
+            }],
+            ..Document::default()
+        };
+        let back = read_odt(&write_odt(&doc).unwrap()).unwrap();
+        let Some(Block::Paragraph(p)) = back.sections[0].blocks.first() else {
+            panic!("paragraph expected");
+        };
+        let read: Vec<&Image> = p
+            .runs
+            .iter()
+            .flat_map(|r| &r.content)
+            .filter_map(|c| match c {
+                RunContent::Image(img) => Some(img.as_ref()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(read.len(), 3);
+        for (a, b) in read.iter().zip(&images) {
+            assert_eq!(*a, b);
+        }
+    }
+
+    #[test]
     fn whitespace_encoding() {
         let mut out = String::new();
         let runs = vec![Run::text("  a  b ", RunProps::default())];
@@ -2300,6 +2580,7 @@ mod tests {
             &runs,
             &HashMap::new(),
             &mut Pictures::default(),
+            &[],
             &[],
         );
         assert_eq!(out, r#"<text:s text:c="2"/>a <text:s/>b<text:s/>"#);

@@ -7342,7 +7342,7 @@
     },
     "macroDropped": "The open file has macros. This file type cannot hold macros, so they will be left out when saving. Pick a type “with macros” to keep them.",
     "odfNote": {
-      "odt": "Your organization's default format. An .odt file keeps paragraphs, text formatting, tables, pictures, lists, headers and footers, footnotes and links; drawings, text boxes and tracked changes (saved as accepted) are not kept.",
+      "odt": "Your organization's default format. An .odt file keeps paragraphs, text formatting, tables, pictures, lists, headers and footers, footnotes, links, shapes and text boxes; grouped shapes and tracked changes (saved as accepted) are not kept.",
       "ods": "Your organization's default format. An .ods file keeps values, formulas and cell styles; charts, pictures and PivotTables are not kept."
     },
     "fromTemplate": "A new document was created from the template “{{name}}”. Use “Edit template” to change the template file itself.",

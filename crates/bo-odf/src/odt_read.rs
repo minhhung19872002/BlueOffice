@@ -60,6 +60,14 @@ struct TableBits {
     rel: (Option<String>, Option<String>),
     /// fo:margin-top / -bottom / -left / -right of a graphic style.
     margins: [Option<Twips>; 4],
+    /// §20.97 draw:fill / §20.106 draw:fill-color of a graphic style (`None`: no fill).
+    fill: Option<Color>,
+    /// §20.153 draw:stroke with its width and colour (`None`: no line).
+    stroke: Option<(Twips, Color)>,
+    /// §20.218 fo:padding-left / -top / -right / -bottom of a graphic style.
+    padding: [Option<Twips>; 4],
+    /// §20.168 draw:textarea-vertical-align.
+    text_anchor: Option<String>,
 }
 
 /// §20.176 border value (`0.5pt solid #000000`); `none` / hidden → `None`.
@@ -138,6 +146,33 @@ fn table_bits(e: &Element) -> TableBits {
             m("margin-left"),
             m("margin-right"),
         ];
+        let draw = |n: &str| p.attr(crate::ns::DRAW, n);
+        let hex = |v: Option<&str>| {
+            v.and_then(|c| c.strip_prefix('#'))
+                .and_then(Color::from_hex)
+        };
+        t.fill = match draw("fill") {
+            Some("none") | None => None,
+            Some(_) => hex(draw("fill-color")),
+        };
+        t.stroke = match draw("stroke") {
+            Some("none") | None => None,
+            Some(_) => Some((
+                p.attr(SVG, "stroke-width")
+                    .and_then(parse_length)
+                    .unwrap_or_default(),
+                hex(p.attr(SVG, "stroke-color")).unwrap_or(Color { r: 0, g: 0, b: 0 }),
+            )),
+        };
+        let all = p.attr(FO, "padding").and_then(parse_length);
+        let pad = |n: &str| p.attr(FO, n).and_then(parse_length).or(all);
+        t.padding = [
+            pad("padding-left"),
+            pad("padding-top"),
+            pad("padding-right"),
+            pad("padding-bottom"),
+        ];
+        t.text_anchor = draw("textarea-vertical-align").map(str::to_owned);
     }
     if let Some(p) = e.child(STYLE, "table-cell-properties") {
         t.background = p
@@ -651,6 +686,8 @@ struct Reader<'a> {
     endnotes: BTreeMap<i32, Vec<Block>>,
     /// A note body is being read (notes do not nest).
     in_note: bool,
+    /// A shape's text is being read (shapes in shapes are not read).
+    in_shape: bool,
     /// Master page of each section (`None`: the default one).
     section_masters: Vec<Option<String>>,
 }
@@ -749,8 +786,31 @@ impl Reader<'_> {
                     } else if e.is(OFFICE, "annotation") || e.is(OFFICE, "annotation-end") {
                         // comments are not body text
                     } else if e.is(crate::ns::DRAW, "frame") {
-                        // Pictures; text boxes and other frames are skipped for now.
-                        if let Some(img) = self.picture(e) {
+                        // Pictures and text boxes; other frames (objects, plug-ins) are skipped.
+                        let img = if let Some(tb) = e.child(crate::ns::DRAW, "text-box") {
+                            self.shape(e, "rect", Some(tb), depth)
+                        } else {
+                            self.picture(e)
+                        };
+                        if let Some(img) = img {
+                            b.last_space = false;
+                            b.push(props, RunContent::Image(Box::new(img)));
+                        }
+                    } else if e.ns == crate::ns::DRAW
+                        && matches!(e.name.as_str(), "custom-shape" | "rect" | "ellipse")
+                    {
+                        let preset = match e.name.as_str() {
+                            "rect" => "rect",
+                            "ellipse" => "ellipse",
+                            _ => e
+                                .child(crate::ns::DRAW, "enhanced-geometry")
+                                .and_then(|g| g.attr(crate::ns::DRAW, "type"))
+                                .and_then(|k| {
+                                    crate::odt_write::PRESETS.iter().find(|(_, o)| *o == k)
+                                })
+                                .map_or("rect", |(p, _)| p),
+                        };
+                        if let Some(img) = self.shape(e, preset, Some(e), depth) {
                             b.last_space = false;
                             b.push(props, RunContent::Image(Box::new(img)));
                         }
@@ -787,6 +847,108 @@ impl Reader<'_> {
                 k
             }
         };
+        let (width, height, anchor) = self.placement(frame);
+        let description = frame
+            .child(SVG, "desc")
+            .map(|d| {
+                d.children
+                    .iter()
+                    .filter_map(|n| match n {
+                        Node::Text(t) => Some(t.as_str()),
+                        Node::Element(_) => None,
+                    })
+                    .collect::<String>()
+            })
+            .unwrap_or_default();
+        Some(Image {
+            media: key,
+            width,
+            height,
+            anchor,
+            crop: None,
+            rotation: 0,
+            description,
+            shape: None,
+            format: None,
+            ole: None,
+            src: None,
+        })
+    }
+
+    /// A text box (`draw:frame` with `draw:text-box`, §10.4.3) or a shape (§10.6.1
+    /// draw:custom-shape, §10.3.2 draw:rect, §10.3.4 draw:ellipse) with the paragraphs it
+    /// holds, as a shape carried by an empty picture.
+    fn shape(
+        &mut self,
+        el: &Element,
+        preset: &str,
+        text: Option<&Element>,
+        depth: usize,
+    ) -> Option<Image> {
+        if depth > dom::MAX_DEPTH || self.in_shape {
+            return None;
+        }
+        let (width, height, anchor) = self.placement(el);
+        let g = self
+            .styles
+            .resolve("graphic", el.attr(crate::ns::DRAW, "style-name"))
+            .table;
+        let emu = |t: Twips| Emu(i64::from(t.0) * 635);
+        let blocks = text.and_then(|t| {
+            let lists = std::mem::take(&mut self.lists);
+            self.in_shape = true;
+            self.cells.push(Vec::new());
+            self.block(t, depth + 1);
+            let blocks = self.cells.pop().unwrap_or_default();
+            self.in_shape = false;
+            self.lists = lists;
+            (!blocks.is_empty() || preset == "rect").then_some(blocks)
+        });
+        let geometry = el.child(crate::ns::DRAW, "enhanced-geometry");
+        let flag = |n: &str| geometry.and_then(|g| g.attr(crate::ns::DRAW, n)) == Some("true");
+        // DrawingML defaults: 0.1" / 0.05" insets (§21.1.2.1.1).
+        let defaults = [91_440, 45_720, 91_440, 45_720];
+        let mut insets = [Emu(0); 4];
+        for (k, d) in insets.iter_mut().enumerate() {
+            *d = g.padding[k].map_or(Emu(defaults[k]), emu);
+        }
+        let shape = bo_model::Shape {
+            preset: preset.to_owned(),
+            fill: g.fill,
+            line: g.stroke.map(|(w, color)| bo_model::ShapeLine {
+                width: emu(w),
+                color,
+                dash: None,
+            }),
+            flip_h: flag("mirror-horizontal"),
+            flip_v: flag("mirror-vertical"),
+            text: blocks,
+            insets,
+            anchor: match g.text_anchor.as_deref() {
+                Some("middle") => bo_model::TextAnchor::Center,
+                Some("bottom") => bo_model::TextAnchor::Bottom,
+                _ => bo_model::TextAnchor::Top,
+            },
+            ..bo_model::Shape::default()
+        };
+        Some(Image {
+            media: String::new(),
+            width,
+            height,
+            anchor,
+            crop: None,
+            rotation: 0,
+            description: String::new(),
+            shape: Some(Box::new(shape)),
+            format: None,
+            ole: None,
+            src: None,
+        })
+    }
+
+    /// Size and anchoring of a frame or shape (§19.27 text:anchor-type, svg:x / svg:y,
+    /// svg:width / svg:height) with the wrap of its graphic style.
+    fn placement(&self, frame: &Element) -> (Emu, Emu, Option<Anchor>) {
         let len = |n: &str| {
             frame
                 .attr(SVG, n)
@@ -819,31 +981,7 @@ impl Reader<'_> {
                 ..Anchor::default()
             }
         });
-        let description = frame
-            .child(SVG, "desc")
-            .map(|d| {
-                d.children
-                    .iter()
-                    .filter_map(|n| match n {
-                        Node::Text(t) => Some(t.as_str()),
-                        Node::Element(_) => None,
-                    })
-                    .collect::<String>()
-            })
-            .unwrap_or_default();
-        Some(Image {
-            media: key,
-            width: emu(len("width")),
-            height: emu(len("height")),
-            anchor,
-            crop: None,
-            rotation: 0,
-            description,
-            shape: None,
-            format: None,
-            ole: None,
-            src: None,
-        })
+        (emu(len("width")), emu(len("height")), anchor)
     }
 
     fn paragraph(&mut self, el: &Element) {
@@ -1260,6 +1398,7 @@ pub fn read_odt(bytes: &[u8]) -> Result<Document> {
         footnotes: BTreeMap::new(),
         endnotes: BTreeMap::new(),
         in_note: false,
+        in_shape: false,
         pkg: &pkg,
         media: RefCell::new(Media::default()),
     };

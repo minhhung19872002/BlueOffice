@@ -6,9 +6,10 @@ use crate::package::OdfPackage;
 use crate::units::{parse_length, parse_percent};
 use crate::{OdfError, Result, MIME_ODT};
 use bo_model::{
-    Alignment, Anchor, Block, Border, Borders, Cell, CellProps, CellVAlign, Color, Document, Emu,
-    HalfPoints, HeightRule, Image, LineSpacing, PageSetup, ParaProps, Paragraph, Row, RowProps,
-    Run, RunContent, RunProps, Section, Table, TableProps, Twips, Underline, VMerge, Wrap,
+    AbstractNum, Alignment, Anchor, Block, Border, Borders, Cell, CellProps, CellVAlign, Color,
+    Document, Emu, HalfPoints, HeightRule, Image, Level, LineSpacing, Num, NumFormat, NumRef,
+    Numbering, PageSetup, ParaProps, Paragraph, Row, RowProps, Run, RunContent, RunProps, Section,
+    Table, TableProps, Twips, Underline, VMerge, Wrap,
 };
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
@@ -176,6 +177,98 @@ struct Styles {
     masters: Vec<(String, String)>,
     default_para: ParaProps,
     default_text: RunProps,
+    /// `text:list-style` name → its levels (§16.30) with the text style of each label.
+    lists: HashMap<String, Vec<(Level, Option<String>)>>,
+}
+
+/// Levels of a `text:list-style` (ODF 1.3 Part 3, §16.30–§16.32) as list levels of the model.
+fn list_levels(style: &Element) -> Vec<(Level, Option<String>)> {
+    let mut levels = Vec::new();
+    for c in style.elements() {
+        let Some(ilvl) = c
+            .attr(TEXT, "level")
+            .and_then(|l| l.parse::<u8>().ok())
+            .filter(|l| (1..=9).contains(l))
+            .map(|l| l - 1)
+        else {
+            continue;
+        };
+        let props = c.child(STYLE, "list-level-properties");
+        let label = props.and_then(|p| p.child(STYLE, "list-level-label-alignment"));
+        let len = |e: Option<&Element>, ns: &str, n: &str| {
+            e.and_then(|e| e.attr(ns, n)).and_then(parse_length)
+        };
+        // §19.880 label alignment; older files: §19.881 space-before + min-label-width.
+        let (left, first) = if label.is_some() {
+            (len(label, FO, "margin-left"), len(label, FO, "text-indent"))
+        } else {
+            let before = len(props, TEXT, "space-before").unwrap_or_default();
+            let width = len(props, TEXT, "min-label-width").unwrap_or_default();
+            (Some(Twips(before.0 + width.0)), Some(Twips(-width.0)))
+        };
+        let suffix = match label.and_then(|l| l.attr(TEXT, "label-followed-by")) {
+            Some("space") => "space",
+            Some("nothing") => "nothing",
+            _ => "tab",
+        };
+        let (format, text, start) = if c.is(TEXT, "list-level-style-number") {
+            let format = match c.attr(STYLE, "num-format") {
+                Some("a") => NumFormat::LowerLetter,
+                Some("A") => NumFormat::UpperLetter,
+                Some("i") => NumFormat::LowerRoman,
+                Some("I") => NumFormat::UpperRoman,
+                Some("") => NumFormat::None,
+                _ => NumFormat::Decimal,
+            };
+            let shown = c
+                .attr(TEXT, "display-levels")
+                .and_then(|d| d.parse::<u8>().ok())
+                .unwrap_or(1)
+                .clamp(1, ilvl + 1);
+            let numbers: Vec<String> = (ilvl + 2 - shown..=ilvl + 1)
+                .map(|k| format!("%{k}"))
+                .collect();
+            let text = format!(
+                "{}{}{}",
+                c.attr(STYLE, "num-prefix").unwrap_or_default(),
+                numbers.join("."),
+                c.attr(STYLE, "num-suffix").unwrap_or_default()
+            );
+            let start = c
+                .attr(TEXT, "start-value")
+                .and_then(|v| v.parse::<i32>().ok())
+                .unwrap_or(1);
+            (format, text, start)
+        } else {
+            let bullet = c
+                .attr(TEXT, "bullet-char")
+                .and_then(|b| b.chars().next())
+                .unwrap_or('•');
+            (NumFormat::Bullet, bullet.to_string(), 1)
+        };
+        let label_style = c.attr(TEXT, "style-name").map(str::to_owned);
+        levels.push((
+            Level {
+                ilvl,
+                start,
+                format,
+                text,
+                align: Alignment::Left,
+                ppr: ParaProps {
+                    indent_left: left.filter(|t| t.0 != 0),
+                    indent_first_line: first.filter(|t| t.0 != 0),
+                    ..ParaProps::default()
+                },
+                rpr: RunProps::default(),
+                restart: None,
+                suffix: suffix.into(),
+                pstyle: None,
+                is_lgl: false,
+            },
+            label_style,
+        ));
+    }
+    levels
 }
 
 impl Styles {
@@ -226,6 +319,10 @@ impl Styles {
                 }
                 if let Some(t) = e.child(STYLE, "text-properties") {
                     self.default_text = text_props(t, &self.fonts).inherit(&self.default_text);
+                }
+            } else if e.is(TEXT, "list-style") {
+                if let Some(name) = e.attr(STYLE, "name") {
+                    self.lists.insert(name.to_owned(), list_levels(e));
                 }
             } else if e.is(STYLE, "page-layout") {
                 if let (Some(name), Some(props)) = (
@@ -487,6 +584,11 @@ struct Reader<'a> {
     sections: Vec<Section>,
     /// Blocks of the table cells being read (innermost last); empty in the body.
     cells: Vec<Vec<Block>>,
+    /// Open lists, outermost first: (list style, the current item's label is still unused).
+    lists: Vec<(Option<String>, bool)>,
+    /// List style → numbering instance id.
+    list_ids: HashMap<String, i32>,
+    numbering: Numbering,
 }
 
 /// Most columns or rows taken from a table (repeat counts are capped to this).
@@ -665,7 +767,65 @@ impl Reader<'_> {
                 content: vec![RunContent::PageBreak],
             });
         }
+        let mut props = props;
+        if self.lists.last().is_some_and(|l| l.1) {
+            props.num = self.list_ref();
+            for l in &mut self.lists {
+                l.1 = false;
+            }
+        }
         self.push(Block::Paragraph(Paragraph::new(props, runs)));
+    }
+
+    /// A `text:list` (ODF 1.3 Part 3, §5.3.1): its style is its own or its parent list's.
+    fn list(&mut self, el: &Element, depth: usize) {
+        if depth > dom::MAX_DEPTH {
+            return;
+        }
+        let style = el
+            .attr(TEXT, "style-name")
+            .map(str::to_owned)
+            .or_else(|| self.lists.last().and_then(|l| l.0.clone()));
+        self.lists.push((style, false));
+        self.block(el, depth);
+        self.lists.pop();
+    }
+
+    /// The numbering of a list paragraph at the current depth: a numbering instance per list
+    /// style (`L<n>` keeps id n), defined from the style's levels the first time.
+    fn list_ref(&mut self) -> Option<NumRef> {
+        let name = self.lists.first()?.0.clone()?;
+        let levels = self.styles.lists.get(&name)?;
+        let ilvl = u8::try_from(self.lists.len() - 1).ok().filter(|l| *l < 9)?;
+        let num_id = if let Some(id) = self.list_ids.get(&name) {
+            *id
+        } else {
+            let wanted = name
+                .strip_prefix('L')
+                .and_then(|n| n.parse::<i32>().ok())
+                .filter(|n| *n > 0 && !self.list_ids.values().any(|v| v == n));
+            let id =
+                wanted.unwrap_or_else(|| self.list_ids.values().max().copied().unwrap_or(0) + 1);
+            self.list_ids.insert(name.clone(), id);
+            let levels = levels
+                .iter()
+                .map(|(l, label)| {
+                    let mut l = l.clone();
+                    if label.is_some() {
+                        l.rpr = self.styles.resolve("text", label.as_deref()).text;
+                    }
+                    l
+                })
+                .collect();
+            self.numbering.abstracts.push(AbstractNum { id, levels });
+            self.numbering.nums.push(Num {
+                id,
+                abstract_id: id,
+                start_overrides: Vec::new(),
+            });
+            id
+        };
+        Some(NumRef { num_id, ilvl })
     }
 
     fn push(&mut self, b: Block) {
@@ -877,13 +1037,21 @@ impl Reader<'_> {
                 (TEXT, "p" | "h") => self.paragraph(e),
                 // §9.1.2 table:table
                 (TABLE, "table") => self.table(e, depth + 1),
-                // Lists, sections, indexes: descend into their paragraphs.
+                // §5.3.1 text:list
+                (TEXT, "list") => self.list(e, depth + 1),
+                // §5.3.2 text:list-item: its first paragraph takes the label.
+                (TEXT, "list-item") => {
+                    if let Some(l) = self.lists.last_mut() {
+                        l.1 = true;
+                    }
+                    self.block(e, depth + 1);
+                }
+                // Sections, indexes, list headers (no label): descend into their paragraphs.
                 (
                     TEXT,
-                    "list" | "list-item" | "list-header" | "section" | "index-body"
-                    | "table-of-content" | "alphabetical-index" | "illustration-index"
-                    | "table-index" | "object-index" | "user-index" | "bibliography"
-                    | "index-title",
+                    "list-header" | "section" | "index-body" | "table-of-content"
+                    | "alphabetical-index" | "illustration-index" | "table-index" | "object-index"
+                    | "user-index" | "bibliography" | "index-title",
                 ) => self.block(e, depth + 1),
                 _ => {}
             }
@@ -928,12 +1096,16 @@ pub fn read_odt(bytes: &[u8]) -> Result<Document> {
             ..Section::default()
         }],
         cells: Vec::new(),
+        lists: Vec::new(),
+        list_ids: HashMap::new(),
+        numbering: Numbering::default(),
         pkg: &pkg,
         media: RefCell::new(Media::default()),
     };
     reader.block(text, 0);
     Ok(Document {
         media: reader.media.into_inner().parts,
+        numbering: reader.numbering,
         sections: reader.sections,
         default_run: styles.default_text.clone(),
         default_para: styles.default_para,

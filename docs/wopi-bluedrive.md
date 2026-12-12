@@ -64,7 +64,7 @@ Bảng hành động theo đuôi tệp:
 
 **odt, ods, odp, doc, xls, ppt chỉ có `view`.** Lý do:
 - PutFile không đổi được đuôi tệp, và trình soạn lưu ra OOXML. Nếu cho sửa, nội dung .docx sẽ bị ghi vào tệp .odt.
-- Bộ ghi ODF của BlueOffice còn đơn giản: .odt giữ đoạn văn, định dạng chữ (style được làm phẳng), bảng và ảnh (chưa giữ hình vẽ, hộp văn bản, danh sách đánh số), .ods không giữ biểu đồ, chưa có bộ ghi ODP.
+- Bộ ghi ODF của BlueOffice còn đơn giản: .odt giữ đoạn văn, định dạng chữ (style được làm phẳng), bảng, ảnh và danh sách (chưa giữ hình vẽ, hộp văn bản, đầu trang/chân trang, chú thích), .ods không giữ biểu đồ, chưa có bộ ghi ODP.
 
 Khi các bộ ghi ODF giữ đủ nội dung, BlueOffice sẽ thêm `edit` cho ODF ở phiên bản sau của hợp đồng. Phía host không phải
 đổi gì, chỉ cần tải lại discovery. Server cũng tự chặn: mở phiên WOPI cho một tệp có đuôi chỉ-xem thì phiên ở chế độ xem,

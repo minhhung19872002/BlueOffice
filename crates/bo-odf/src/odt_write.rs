@@ -427,6 +427,67 @@ struct Ctx<'a> {
     pictures: Pictures<'a>,
     /// Text width of the current section's page (twips), for percentage table widths.
     page_text_width: i32,
+    /// `text:list-style` elements written.
+    lists: String,
+    list_styles: std::collections::HashSet<i32>,
+    /// Lists already started (a later one with the same id continues their numbering).
+    lists_used: std::collections::HashSet<i32>,
+    /// The paragraph being written is in a list (its level's indents come from the list style).
+    list_open: bool,
+}
+
+/// Open `text:list` elements of a run of list paragraphs.
+#[derive(Default)]
+struct ListState {
+    /// Numbering instance of the open list.
+    num: Option<i32>,
+    /// Per nesting level: whether its `text:list-item` is open.
+    items: Vec<bool>,
+}
+
+impl ListState {
+    fn close(&mut self, out: &mut String) {
+        while let Some(open) = self.items.pop() {
+            if open {
+                out.push_str("</text:list-item>");
+            }
+            out.push_str("</text:list>");
+        }
+        self.num = None;
+    }
+}
+
+/// The bullet character of a level text: Symbol / Wingdings private-use codes become their
+/// Unicode look-alikes (ODF readers have no Symbol font mapping).
+fn bullet_char(text: &str) -> char {
+    match text.chars().next() {
+        Some('\u{F0B7}') | None => '•',
+        Some('\u{F0A7}') => '▪',
+        Some('\u{F0D8}') => '➢',
+        Some('\u{F0FC}') => '✓',
+        Some('\u{F076}') => '❖',
+        Some(c) if ('\u{F000}'..='\u{F0FF}').contains(&c) => '•',
+        Some(c) => c,
+    }
+}
+
+/// (prefix, levels shown, suffix) of a §17.9.11 lvlText such as `%1.`, `%1.%2.` or `Điều %1.`
+/// for level `ilvl`: the levels shown end at this one (§19.797 text:display-levels).
+fn number_label(text: &str, ilvl: u8) -> (String, u8, String) {
+    let first = text.find('%');
+    let last = text
+        .rfind(|c: char| c.is_ascii_digit())
+        .filter(|_| first.is_some());
+    let (Some(first), Some(last)) = (first, last) else {
+        return (text.to_owned(), 1, String::new());
+    };
+    let lowest = text[first..=last]
+        .split('%')
+        .filter_map(|p| p.chars().next()?.to_digit(10))
+        .min()
+        .unwrap_or(u32::from(ilvl) + 1);
+    let shown = (u32::from(ilvl) + 2).saturating_sub(lowest).clamp(1, 10) as u8;
+    (text[..first].to_owned(), shown, text[last + 1..].to_owned())
 }
 
 impl Ctx<'_> {
@@ -448,6 +509,7 @@ impl Ctx<'_> {
         tp: Option<&ParaProps>,
         depth: usize,
     ) {
+        let mut list = ListState::default();
         for (bi, block) in blocks.iter().enumerate() {
             let master = if bi == 0 {
                 master.map(str::to_owned)
@@ -455,11 +517,177 @@ impl Ctx<'_> {
                 None
             };
             match block {
-                Block::Paragraph(p) => self.paragraph(out, p, master, tp),
-                Block::Table(t) if depth < MAX_TABLE_DEPTH => self.table(out, t, master, depth),
+                Block::Paragraph(p) => {
+                    match self.list_level(p) {
+                        Some(n) => self.list_item(out, &mut list, n),
+                        None => list.close(out),
+                    }
+                    self.list_open = list.num.is_some();
+                    self.paragraph(out, p, master, tp);
+                    self.list_open = false;
+                }
+                Block::Table(t) if depth < MAX_TABLE_DEPTH => {
+                    list.close(out);
+                    self.table(out, t, master, depth);
+                }
                 _ => {}
             }
         }
+        list.close(out);
+    }
+
+    /// The list level a paragraph is numbered with (its own `numPr`, else its style's, §17.9.23),
+    /// `None` when it is not in a list.
+    fn list_level(&self, p: &bo_model::Paragraph) -> Option<bo_model::NumRef> {
+        let doc = self.doc;
+        let num = p.props.num.or_else(|| {
+            let id = p.props.style.clone().or_else(|| {
+                doc.styles
+                    .default_of(StyleKind::Paragraph)
+                    .map(|s| s.id.clone())
+            })?;
+            let n = doc.styles.resolve_paragraph(&id).0.num?;
+            Some(doc.numbering.level_for_style(n, &id))
+        })?;
+        (num.num_id != 0 && num.ilvl < 9 && doc.numbering.level(num).is_some()).then_some(num)
+    }
+
+    /// Opens the `text:list-item` of a paragraph at list level `n` (ODF 1.3 Part 3, §5.3.1
+    /// text:list, §5.3.2 text:list-item: a level is a list nested in an item of the level
+    /// above), writing the list style of `n.num_id` the first time.
+    fn list_item(&mut self, out: &mut String, list: &mut ListState, n: bo_model::NumRef) {
+        if list.num != Some(n.num_id) {
+            list.close(out);
+            self.list_style(n.num_id);
+            // §19.866 text:continue-numbering: a list interrupted by other paragraphs goes on.
+            let cont = if self.lists_used.contains(&n.num_id) {
+                r#" text:continue-numbering="true""#
+            } else {
+                ""
+            };
+            self.lists_used.insert(n.num_id);
+            out.push_str(&format!(
+                r#"<text:list text:style-name="L{}"{cont}>"#,
+                n.num_id
+            ));
+            list.num = Some(n.num_id);
+            list.items.push(false);
+        }
+        let want = usize::from(n.ilvl) + 1;
+        while list.items.len() > want {
+            if list.items.pop() == Some(true) {
+                out.push_str("</text:list-item>");
+            }
+            out.push_str("</text:list>");
+        }
+        while list.items.len() < want {
+            if let Some(open) = list.items.last_mut() {
+                if !*open {
+                    out.push_str("<text:list-item>");
+                    *open = true;
+                }
+            }
+            out.push_str("<text:list>");
+            list.items.push(false);
+        }
+        if let Some(open) = list.items.last_mut() {
+            if *open {
+                out.push_str("</text:list-item>");
+            }
+            out.push_str("<text:list-item>");
+            *open = true;
+        }
+    }
+
+    /// `text:list-style` (§16.30) of a numbering instance: one level style per defined level.
+    fn list_style(&mut self, num_id: i32) {
+        if self.list_styles.contains(&num_id) {
+            return;
+        }
+        self.list_styles.insert(num_id);
+        let doc = self.doc;
+        let mut xml = format!(r#"<text:list-style style:name="L{num_id}">"#);
+        let mut xml_text = String::new();
+        for ilvl in 0..9u8 {
+            let r = bo_model::NumRef { num_id, ilvl };
+            let Some(level) = doc.numbering.level(r) else {
+                continue;
+            };
+            let n = ilvl + 1;
+            // The label's formatting (§19.873 text:style-name): the level's own over that of
+            // the paragraph style linked to the level (a numbered heading's number is bold
+            // like its text); bullets keep the reader's font for their Unicode character.
+            let mut label = level.rpr.clone();
+            if let Some(id) = &level.pstyle {
+                label = label.inherit(&doc.styles.resolve_paragraph(id).1);
+            }
+            let mut label = written_run(&label, &RunProps::default());
+            if level.format == bo_model::NumFormat::Bullet {
+                label.font = None;
+            }
+            let label_style = if label == RunProps::default() {
+                String::new()
+            } else {
+                let name = format!("L{num_id}_{n}");
+                self.add_font(label.font.as_ref());
+                xml_text.push_str(&format!(
+                    r#"<style:style style:name="{name}" style:family="text"><style:text-properties{}/></style:style>"#,
+                    text_attrs(&label)
+                ));
+                format!(r#" text:style-name="{name}""#)
+            };
+            // §19.880 label alignment: the level's indents and the tab after its label.
+            let left = level.ppr.indent_left.unwrap_or_default();
+            let first = level.ppr.indent_first_line.unwrap_or_default();
+            let followed = match level.suffix.as_str() {
+                "space" => "space",
+                "nothing" => "nothing",
+                _ => "listtab",
+            };
+            let props = format!(
+                r#"<style:list-level-properties text:list-level-position-and-space-mode="label-alignment"><style:list-level-label-alignment text:label-followed-by="{followed}" text:list-tab-stop-position="{}" fo:text-indent="{}" fo:margin-left="{}"/></style:list-level-properties>"#,
+                fmt_pt(left),
+                fmt_pt(first),
+                fmt_pt(left)
+            );
+            if level.format == bo_model::NumFormat::Bullet {
+                // §16.31 text:list-level-style-bullet
+                xml.push_str(&format!(
+                    r#"<text:list-level-style-bullet text:level="{n}"{label_style} text:bullet-char="{}">{props}</text:list-level-style-bullet>"#,
+                    escape(&bullet_char(&level.text).to_string())
+                ));
+            } else {
+                // §16.32 text:list-level-style-number: format, levels shown, prefix and suffix.
+                let (prefix, shown, suffix) = number_label(&level.text, ilvl);
+                let format = match &level.format {
+                    bo_model::NumFormat::LowerLetter => "a",
+                    bo_model::NumFormat::UpperLetter => "A",
+                    bo_model::NumFormat::LowerRoman => "i",
+                    bo_model::NumFormat::UpperRoman => "I",
+                    bo_model::NumFormat::None => "",
+                    _ => "1",
+                };
+                let start = doc.numbering.start(r);
+                let shown = if shown > 1 {
+                    format!(r#" text:display-levels="{shown}""#)
+                } else {
+                    String::new()
+                };
+                let start = if start == 1 {
+                    String::new()
+                } else {
+                    format!(r#" text:start-value="{start}""#)
+                };
+                xml.push_str(&format!(
+                    r#"<text:list-level-style-number text:level="{n}"{label_style} style:num-prefix="{}" style:num-suffix="{}" style:num-format="{format}"{shown}{start}>{props}</text:list-level-style-number>"#,
+                    escape(&prefix),
+                    escape(&suffix)
+                ));
+            }
+        }
+        xml.push_str("</text:list-style>");
+        self.lists.push_str(&xml_text);
+        self.lists.push_str(&xml);
     }
 
     /// A paragraph with its effective formatting (ECMA-376 Part 1, §17.7.2: document
@@ -495,11 +723,16 @@ impl Ctx<'_> {
                 None => n,
             })
         });
-        if let Some(level) = num
+        let level = num
             .filter(|n| n.num_id != 0)
-            .and_then(|n| doc.numbering.level(n))
-        {
+            .and_then(|n| doc.numbering.level(n));
+        // Indents a list level sets come from its list style (written with the list).
+        let mut defaults = doc.default_para.clone();
+        if let Some(level) = level {
             eff = level.ppr.inherit(&eff);
+            if self.list_open {
+                defaults = level.ppr.inherit(&defaults);
+            }
         }
         let eff = p.props.inherit(&eff);
         let run_base = style_run.inherit(&doc.default_run);
@@ -518,7 +751,7 @@ impl Ctx<'_> {
             })
             .collect();
         let key = ParaKey {
-            props: written_para(&eff, &doc.default_para),
+            props: written_para(&eff, &defaults),
             master,
             break_after: p
                 .runs
@@ -960,6 +1193,10 @@ pub fn write_odt(doc: &Document) -> Result<Vec<u8>> {
             ..Pictures::default()
         },
         page_text_width: 0,
+        lists: String::new(),
+        list_styles: std::collections::HashSet::new(),
+        lists_used: std::collections::HashSet::new(),
+        list_open: false,
     };
     ctx.add_font(doc.default_run.font.as_ref());
     let mut body = String::new();
@@ -975,6 +1212,7 @@ pub fn write_odt(doc: &Document) -> Result<Vec<u8>> {
         fonts,
         table_styles,
         pictures,
+        lists,
         ..
     } = ctx;
 
@@ -1006,6 +1244,7 @@ pub fn write_odt(doc: &Document) -> Result<Vec<u8>> {
             text_attrs(r)
         ));
     }
+    content.push_str(&lists);
     content.push_str(&table_styles);
     content.push_str(&pictures.xml);
     content.push_str("</office:automatic-styles><office:body><office:text>");
@@ -1523,6 +1762,98 @@ mod tests {
         };
         // The table style's paragraph spacing reaches its cells.
         assert_eq!(p.props.space_after, Some(Twips(0)));
+    }
+
+    #[test]
+    fn lists_round_trip() {
+        use bo_model::{AbstractNum, Level, Num, NumFormat, NumRef, Numbering};
+        let level = |ilvl: u8, format: NumFormat, text: &str, left: i32| Level {
+            ilvl,
+            start: 1,
+            format,
+            text: text.into(),
+            align: Alignment::Left,
+            ppr: ParaProps {
+                indent_left: Some(Twips(left)),
+                indent_first_line: Some(Twips(-360)),
+                ..ParaProps::default()
+            },
+            rpr: RunProps::default(),
+            restart: None,
+            suffix: "tab".into(),
+            pstyle: None,
+            is_lgl: false,
+        };
+        let mut doc = Document {
+            numbering: Numbering {
+                abstracts: vec![
+                    AbstractNum {
+                        id: 3,
+                        levels: vec![
+                            level(0, NumFormat::Decimal, "Điều %1.", 720),
+                            level(1, NumFormat::LowerLetter, "%1.%2)", 1440),
+                        ],
+                    },
+                    AbstractNum {
+                        id: 5,
+                        levels: vec![level(0, NumFormat::Bullet, "–", 720)],
+                    },
+                ],
+                nums: vec![
+                    Num {
+                        id: 3,
+                        abstract_id: 3,
+                        start_overrides: vec![],
+                    },
+                    Num {
+                        id: 5,
+                        abstract_id: 5,
+                        start_overrides: vec![],
+                    },
+                ],
+            },
+            ..Document::default()
+        };
+        // A bold label (its own text style).
+        doc.numbering.abstracts[0].levels[0].rpr.bold = Some(true);
+        let item = |text: &str, num: Option<(i32, u8)>| {
+            Block::Paragraph(Paragraph::new(
+                ParaProps {
+                    num: num.map(|(num_id, ilvl)| NumRef { num_id, ilvl }),
+                    ..ParaProps::default()
+                },
+                vec![Run::text(text, RunProps::default())],
+            ))
+        };
+        doc.sections = vec![Section {
+            blocks: vec![
+                item("Một", Some((3, 0))),
+                item("a", Some((3, 1))),
+                item("b", Some((3, 1))),
+                item("Hai", Some((3, 0))),
+                item("Chen giữa", None),
+                item("Ba", Some((3, 0))),
+                item("chấm", Some((5, 0))),
+            ],
+            ..Section::default()
+        }];
+        let bytes = write_odt(&doc).unwrap();
+        let content = String::from_utf8(
+            crate::package::OdfPackage::read(&bytes)
+                .unwrap()
+                .file("content.xml")
+                .unwrap()
+                .to_vec(),
+        )
+        .unwrap();
+        assert!(
+            content.contains(r#"<text:list text:style-name="L3" text:continue-numbering="true">"#)
+        );
+        assert!(content
+            .contains(r#"style:num-prefix="Điều " style:num-suffix="." style:num-format="1""#));
+        let back = read_odt(&bytes).unwrap();
+        assert_eq!(back.sections, doc.sections);
+        assert_eq!(back.numbering, doc.numbering);
     }
 
     #[test]

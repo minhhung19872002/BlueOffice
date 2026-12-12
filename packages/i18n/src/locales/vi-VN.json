@@ -7345,7 +7345,7 @@
     "odfNote": {
       "odt": "Định dạng mặc định của tổ chức. Tệp .odt giữ đoạn văn, định dạng chữ, bảng, ảnh, danh sách, đầu trang/chân trang, chú thích, liên kết, hình vẽ, hộp văn bản và nhóm hình, viền đoạn và viền trang; các thay đổi đang theo dõi được lưu ở trạng thái đã chấp nhận.",
       "ods": "Định dạng mặc định của tổ chức. Tệp .ods giữ giá trị, công thức và kiểu ô; biểu đồ, ảnh, bảng tổng hợp không được giữ.",
-      "odp": "Định dạng mặc định của tổ chức. Tệp .odp giữ mọi trang chiếu như đang hiển thị: hình vẽ, chữ, ảnh, nền và ghi chú người trình bày; bảng, biểu đồ, SmartArt, hiệu ứng động, chuyển trang và đa phương tiện không được giữ, danh sách đánh số thành danh sách gạch đầu dòng."
+      "odp": "Định dạng mặc định của tổ chức. Tệp .odp giữ mọi trang chiếu như đang hiển thị: hình vẽ, chữ, ảnh, nền và ghi chú người trình bày; bảng, biểu đồ, SmartArt, hiệu ứng động, chuyển trang và đa phương tiện không được giữ."
     },
     "fromTemplate": "Đã tạo tài liệu mới từ mẫu “{{name}}”. Dùng “Sửa mẫu” nếu muốn chỉnh chính tệp mẫu.",
     "editTemplate": "Sửa mẫu",

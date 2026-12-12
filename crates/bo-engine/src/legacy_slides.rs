@@ -73,6 +73,7 @@ pub(crate) fn ppt_deck(deck: &bo_binary::PptDeck) -> DeckSpec {
                             } else {
                                 p.bullet
                             },
+                            numbered: false,
                         })
                         .collect()
                 })
@@ -236,6 +237,8 @@ pub(crate) fn odp_deck(deck: &bo_odf::OdpDeck) -> DeckSpec {
                         level: p.level,
                         align: p.align.clone(),
                         bullet: (placeholder.is_none() && p.bullet).then_some(true),
+                        // Numbers are never the placeholder's inherited mark: always explicit.
+                        numbered: p.numbered,
                     })
                     .collect(),
                 anchor: s.anchor.clone(),
@@ -320,6 +323,7 @@ pub(crate) fn odp_from_flat(deck: &bo_pptx::FlatDeck) -> bo_odf::OdpDeck {
                                 align: p.align.clone(),
                                 level: p.level,
                                 bullet: p.bullet,
+                                numbered: p.numbered,
                             })
                             .collect(),
                         anchor: f.anchor.clone(),

@@ -57,6 +57,8 @@ pub struct FlatParagraph {
     pub level: u8,
     /// Shows a bullet or number.
     pub bullet: bool,
+    /// The mark is a number (§21.1.2.4.1 buAutoNum).
+    pub numbered: bool,
 }
 
 /// A shape as the slide shows it, in EMU of the slide.
@@ -189,6 +191,7 @@ fn paragraphs(cx: &Ctx<'_>, tb: &TextBody, stack: &TextStyleStack) -> Vec<FlatPa
                 ppr.bullet,
                 Some(Bullet::Char(_) | Bullet::AutoNum { .. } | Bullet::Blip(_))
             ),
+            numbered: matches!(ppr.bullet, Some(Bullet::AutoNum { .. })),
         });
     }
     out

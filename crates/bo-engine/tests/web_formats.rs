@@ -442,4 +442,21 @@ fn decks_export_to_odp_with_their_drawing() {
         title.paragraphs[0].runs[0].text,
         "Báo cáo kết quả kinh doanh"
     );
+    // A numbered list stays numbered, a bulleted one bulleted.
+    let numbered: Vec<bool> = deck.slides[2]
+        .shapes
+        .iter()
+        .flat_map(|s| &s.paragraphs)
+        .filter(|p| p.bullet)
+        .map(|p| p.numbered)
+        .collect();
+    assert!(
+        !numbered.is_empty() && numbered.iter().all(|n| *n),
+        "{numbered:?}"
+    );
+    assert!(deck.slides[1]
+        .shapes
+        .iter()
+        .flat_map(|s| &s.paragraphs)
+        .any(|p| p.bullet && !p.numbered));
 }

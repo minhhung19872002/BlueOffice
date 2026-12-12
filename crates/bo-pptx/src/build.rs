@@ -142,6 +142,8 @@ pub struct ParaSpec {
     pub align: Option<String>,
     /// `Some(true)` = bullet `•`, `Some(false)` = `buNone`, `None` = inherited.
     pub bullet: Option<bool>,
+    /// Numbered "1." (§21.1.2.4.1 buAutoNum `arabicPeriod`), over `bullet`.
+    pub numbered: bool,
 }
 
 /// A text run (§21.1.2.3.8 `r`).
@@ -246,6 +248,7 @@ fn para_xml(p: &ParaSpec) -> String {
         }
     }
     let bullet = match p.bullet {
+        _ if p.numbered => r#"<a:buFont typeface="+mj-lt"/><a:buAutoNum type="arabicPeriod"/>"#,
         Some(true) => r#"<a:buFont typeface="Arial"/><a:buChar char="•"/>"#,
         Some(false) => "<a:buNone/>",
         None => "",

@@ -100,6 +100,9 @@ pub struct OdpParagraph {
     pub level: u8,
     /// Inside a `text:list`.
     pub bullet: bool,
+    /// The list level is numbered (§16.32 `text:list-level-style-number` of the list's
+    /// `text:list-style`).
+    pub numbered: bool,
 }
 
 /// A run of text with its formatting.
@@ -169,6 +172,8 @@ impl Props {
 struct Styles {
     map: HashMap<String, (Props, Option<String>)>,
     fonts: HashMap<String, String>,
+    /// List style name → numbered levels 1–10 (§16.30 `text:list-style`).
+    lists: HashMap<String, [bool; 10]>,
 }
 
 fn hex(c: &str) -> Option<String> {
@@ -196,6 +201,22 @@ impl Styles {
             }
             if !(container.is(OFFICE, "styles") || container.is(OFFICE, "automatic-styles")) {
                 continue;
+            }
+            for ls in container.children_named(TEXT, "list-style") {
+                let Some(name) = ls.attr(STYLE, "name") else {
+                    continue;
+                };
+                let mut levels = [false; 10];
+                for l in ls.children_named(TEXT, "list-level-style-number") {
+                    if let Some(n) = l
+                        .attr(TEXT, "level")
+                        .and_then(|v| v.parse::<usize>().ok())
+                        .filter(|n| (1..=10).contains(n))
+                    {
+                        levels[n - 1] = true;
+                    }
+                }
+                self.lists.insert(name.to_owned(), levels);
             }
             for st in container.children_named(STYLE, "style") {
                 let Some(name) = st.attr(STYLE, "name") else {
@@ -444,7 +465,7 @@ impl Ctx<'_> {
         &self,
         el: &Element,
         base: &Props,
-        level: u8,
+        (level, list): (u8, Option<&str>),
         out: &mut Vec<OdpParagraph>,
         depth: usize,
     ) {
@@ -465,13 +486,25 @@ impl Ctx<'_> {
                     align: ps.align.clone(),
                     level: level.saturating_sub(1),
                     bullet: level > 0,
+                    numbered: level > 0
+                        && list
+                            .and_then(|l| self.styles.lists.get(l))
+                            .is_some_and(|n| n[usize::from(level - 1).min(9)]),
                 });
             } else if e.is(TEXT, "list") {
-                self.paragraphs(e, base, level.saturating_add(1).min(9), out, depth + 1);
+                // A nested list keeps the list style of its outer list unless it names one.
+                let list = e.attr(TEXT, "style-name").or(list);
+                self.paragraphs(
+                    e,
+                    base,
+                    (level.saturating_add(1).min(9), list),
+                    out,
+                    depth + 1,
+                );
             } else if e.ns == TEXT
                 && matches!(e.name.as_str(), "list-item" | "list-header" | "section")
             {
-                self.paragraphs(e, base, level, out, depth + 1);
+                self.paragraphs(e, base, (level, list), out, depth + 1);
             }
         }
     }
@@ -580,7 +613,7 @@ impl Ctx<'_> {
         }
         (s.x, s.y, s.cx, s.cy) = (x, y, cx.max(0), cy.max(0));
         let text_root = e.child(DRAW, "text-box").unwrap_or(e);
-        self.paragraphs(text_root, &style, 0, &mut s.paragraphs, depth + 1);
+        self.paragraphs(text_root, &style, (0, None), &mut s.paragraphs, depth + 1);
         if e.name == "frame" && s.image.is_none() && s.paragraphs.is_empty() && s.class.is_none() {
             return None;
         }

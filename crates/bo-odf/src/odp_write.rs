@@ -165,8 +165,34 @@ fn write_runs(out: &mut String, styles: &mut Styles, runs: &[OdpRun]) {
     }
 }
 
+/// The automatic list styles (§16.30 `text:list-style`): `L1` bullets every level
+/// (§16.31 `text:list-level-style-bullet`), `L2` numbers them "1." (§16.32
+/// `text:list-level-style-number`, §19.500 `style:num-format`).
+fn list_styles() -> String {
+    let mut bullets = String::new();
+    let mut numbers = String::new();
+    for l in 1..=10u8 {
+        // §20.223 text:space-before / §20.244 text:min-label-width: the indent of the level.
+        let indent = format!(
+            r#"<style:list-level-properties text:space-before="{}cm" text:min-label-width="0.6cm"/>"#,
+            fmt_num(f64::from(l - 1) * 0.8, 2)
+        );
+        let _ = write!(
+            bullets,
+            r#"<text:list-level-style-bullet text:level="{l}" text:bullet-char="•">{indent}</text:list-level-style-bullet>"#
+        );
+        let _ = write!(
+            numbers,
+            r#"<text:list-level-style-number text:level="{l}" style:num-suffix="." style:num-format="1">{indent}</text:list-level-style-number>"#
+        );
+    }
+    format!(
+        r#"<text:list-style style:name="L1">{bullets}</text:list-style><text:list-style style:name="L2">{numbers}</text:list-style>"#
+    )
+}
+
 /// Paragraphs, list paragraphs inside `text:list` / `text:list-item` nested to their level
-/// (§5.3.1, §5.3.2).
+/// (§5.3.1, §5.3.2), the outer list naming the bullet or number list style.
 fn write_paragraphs(out: &mut String, styles: &mut Styles, paras: &[OdpParagraph]) {
     for p in paras {
         let style = styles.paragraph(p.align.as_deref());
@@ -175,8 +201,16 @@ fn write_paragraphs(out: &mut String, styles: &mut Styles, paras: &[OdpParagraph
         } else {
             0
         };
-        for _ in 0..depth {
-            out.push_str("<text:list><text:list-item>");
+        for i in 0..depth {
+            if i == 0 {
+                let _ = write!(
+                    out,
+                    r#"<text:list text:style-name="{}"><text:list-item>"#,
+                    if p.numbered { "L2" } else { "L1" }
+                );
+            } else {
+                out.push_str("<text:list><text:list-item>");
+            }
         }
         match &style {
             Some(s) => {
@@ -379,9 +413,10 @@ pub fn write_odp_deck(deck: &OdpDeck) -> Result<Vec<u8>> {
         );
     }
     let content = format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-content {} {NS_PRESENTATION}><office:font-face-decls>{fonts}</office:font-face-decls><office:automatic-styles>{}</office:automatic-styles><office:body><office:presentation>{body}</office:presentation></office:body></office:document-content>",
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-content {} {NS_PRESENTATION}><office:font-face-decls>{fonts}</office:font-face-decls><office:automatic-styles>{}{}</office:automatic-styles><office:body><office:presentation>{body}</office:presentation></office:body></office:document-content>",
         crate::odt_write::XMLNS,
-        styles.xml
+        styles.xml,
+        list_styles()
     );
     let orientation = if deck.height > deck.width {
         "portrait"
@@ -480,6 +515,7 @@ mod tests {
                                     bullet: true,
                                     level: 1,
                                     align: Some("r".into()),
+                                    numbered: true,
                                 },
                             ],
                             ..OdpShape::default()

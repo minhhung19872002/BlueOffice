@@ -6,8 +6,9 @@ use crate::package::OdfPackage;
 use crate::units::{parse_length, parse_percent};
 use crate::{OdfError, Result, MIME_ODT};
 use bo_model::{
-    Alignment, Block, Color, Document, HalfPoints, LineSpacing, PageSetup, ParaProps, Paragraph,
-    Run, RunContent, RunProps, Section, Underline,
+    Alignment, Block, Border, Borders, Cell, CellProps, CellVAlign, Color, Document, HalfPoints,
+    HeightRule, LineSpacing, PageSetup, ParaProps, Paragraph, Row, RowProps, Run, RunContent,
+    RunProps, Section, Table, TableProps, Twips, Underline, VMerge,
 };
 use std::collections::HashMap;
 
@@ -23,6 +24,122 @@ struct StyleDef {
     master_page: Option<String>,
     /// fo:break-after="page" (§20.191).
     break_after: bool,
+    /// Properties of the table, column, row and cell families.
+    table: TableBits,
+}
+
+/// What a table, column, row or cell style sets (ODF 1.3 Part 3, §17.15–§17.18).
+#[derive(Debug, Clone, Default)]
+struct TableBits {
+    /// §20.281 style:width of the table.
+    width: Option<Twips>,
+    /// §20.389 table:align.
+    align: Option<Alignment>,
+    /// fo:margin-left of the table.
+    indent: Option<Twips>,
+    /// §20.272 style:column-width.
+    column_width: Option<Twips>,
+    /// §20.344 style:min-row-height / §20.346 style:row-height.
+    row_height: Option<(Twips, HeightRule)>,
+    /// §20.200 fo:keep-together="always" of a row.
+    keep_together: bool,
+    /// §20.175 fo:background-color of a cell.
+    background: Option<Color>,
+    /// §20.386 style:vertical-align of a cell.
+    v_align: Option<CellVAlign>,
+    /// §20.176 fo:border(-top|-bottom|-left|-right) of a cell.
+    borders: Option<Borders>,
+}
+
+/// §20.176 border value (`0.5pt solid #000000`); `none` / hidden → `None`.
+fn border(v: &str) -> Option<Border> {
+    let mut size = None;
+    let mut style = "single";
+    let mut color = None;
+    for tok in v.split_whitespace() {
+        match tok {
+            "none" | "hidden" => return None,
+            "solid" => style = "single",
+            "double" => style = "double",
+            "dotted" => style = "dotted",
+            "dashed" => style = "dashed",
+            "thin" => size = Some(2),
+            "medium" => size = Some(8),
+            "thick" => size = Some(16),
+            _ => {
+                if let Some(hex) = tok.strip_prefix('#') {
+                    color = Color::from_hex(hex);
+                } else if let Some(t) = parse_length(tok) {
+                    // twips → eighths of a point
+                    size = Some(u32::try_from((t.0 * 2 + 2) / 5).unwrap_or(0).max(1));
+                }
+            }
+        }
+    }
+    Some(Border {
+        style: style.into(),
+        size: size.unwrap_or(4),
+        color,
+        space: 0,
+        shadow: false,
+        frame: false,
+    })
+}
+
+fn table_bits(e: &Element) -> TableBits {
+    let mut t = TableBits::default();
+    if let Some(p) = e.child(STYLE, "table-properties") {
+        t.width = p.attr(STYLE, "width").and_then(parse_length);
+        t.align = match p.attr(TABLE, "align") {
+            Some("center") => Some(Alignment::Center),
+            Some("right") => Some(Alignment::Right),
+            _ => None,
+        };
+        t.indent = p
+            .attr(FO, "margin-left")
+            .and_then(parse_length)
+            .filter(|i| i.0 != 0);
+    }
+    if let Some(p) = e.child(STYLE, "table-column-properties") {
+        t.column_width = p.attr(STYLE, "column-width").and_then(parse_length);
+    }
+    if let Some(p) = e.child(STYLE, "table-row-properties") {
+        t.row_height = p
+            .attr(STYLE, "row-height")
+            .and_then(parse_length)
+            .map(|h| (h, HeightRule::Exact))
+            .or_else(|| {
+                p.attr(STYLE, "min-row-height")
+                    .and_then(parse_length)
+                    .map(|h| (h, HeightRule::AtLeast))
+            });
+        t.keep_together = p.attr(FO, "keep-together") == Some("always");
+    }
+    if let Some(p) = e.child(STYLE, "table-cell-properties") {
+        t.background = p
+            .attr(FO, "background-color")
+            .and_then(|c| c.strip_prefix('#'))
+            .and_then(Color::from_hex);
+        t.v_align = match p.attr(STYLE, "vertical-align") {
+            Some("top") => Some(CellVAlign::Top),
+            Some("middle") => Some(CellVAlign::Center),
+            Some("bottom") => Some(CellVAlign::Bottom),
+            _ => None,
+        };
+        let all = p.attr(FO, "border").and_then(border);
+        let side = |n: &str| p.attr(FO, n).map_or_else(|| all.clone(), border);
+        let b = Borders {
+            top: side("border-top"),
+            bottom: side("border-bottom"),
+            left: side("border-left"),
+            right: side("border-right"),
+            ..Borders::default()
+        };
+        if b != Borders::default() {
+            t.borders = Some(b);
+        }
+    }
+    t
 }
 
 #[derive(Debug, Default)]
@@ -77,6 +194,7 @@ impl Styles {
                         .child(STYLE, "paragraph-properties")
                         .and_then(|p| p.attr(FO, "break-after"))
                         == Some("page"),
+                    table: table_bits(e),
                 };
                 self.defs.insert((family.to_owned(), name.to_owned()), def);
             } else if e.is(STYLE, "default-style") && e.attr(STYLE, "family") == Some("paragraph") {
@@ -131,6 +249,7 @@ impl Styles {
             if i == 0 {
                 out.master_page.clone_from(&def.master_page);
                 out.break_after = def.break_after;
+                out.table = def.table.clone();
             }
         }
         out
@@ -332,7 +451,12 @@ impl RunBuilder {
 struct Reader<'a> {
     styles: &'a Styles,
     sections: Vec<Section>,
+    /// Blocks of the table cells being read (innermost last); empty in the body.
+    cells: Vec<Vec<Block>>,
 }
+
+/// Most columns or rows taken from a table (repeat counts are capped to this).
+const MAX_TABLE_CELLS: usize = 1024;
 
 impl Reader<'_> {
     fn inline(&self, el: &Element, props: &RunProps, b: &mut RunBuilder, depth: usize) {
@@ -404,17 +528,7 @@ impl Reader<'_> {
             .resolve("paragraph", el.attr(TEXT, "style-name"));
         let props = style.para;
         if let Some(master) = &style.master_page {
-            let has_content = self.sections.iter().any(|s| !s.blocks.is_empty());
-            if let Some(page) = self.styles.page(master) {
-                if has_content {
-                    self.sections.push(Section {
-                        page,
-                        ..Section::default()
-                    });
-                } else if let Some(first) = self.sections.first_mut() {
-                    first.page = page;
-                }
-            }
+            self.start_master(master);
         }
         let mut b = RunBuilder {
             runs: Vec::new(),
@@ -429,10 +543,204 @@ impl Reader<'_> {
                 content: vec![RunContent::PageBreak],
             });
         }
-        if let Some(sec) = self.sections.last_mut() {
-            sec.blocks
-                .push(Block::Paragraph(Paragraph::new(props, runs)));
+        self.push(Block::Paragraph(Paragraph::new(props, runs)));
+    }
+
+    fn push(&mut self, b: Block) {
+        if let Some(cell) = self.cells.last_mut() {
+            cell.push(b);
+        } else if let Some(sec) = self.sections.last_mut() {
+            sec.blocks.push(b);
         }
+    }
+
+    /// A block of the body whose style names a master page starts a section with that page.
+    fn start_master(&mut self, master: &str) {
+        if !self.cells.is_empty() {
+            return;
+        }
+        let has_content = self.sections.iter().any(|s| !s.blocks.is_empty());
+        if let Some(page) = self.styles.page(master) {
+            if has_content {
+                self.sections.push(Section {
+                    page,
+                    ..Section::default()
+                });
+            } else if let Some(first) = self.sections.first_mut() {
+                first.page = page;
+            }
+        }
+    }
+
+    /// Columns (width per column) and rows (`header`) of a table, through column and row
+    /// groups (ODF 1.3 Part 3, §9.1.2–§9.1.11).
+    fn table_parts<'e>(
+        &self,
+        el: &'e Element,
+        cols: &mut Vec<Option<Twips>>,
+        rows: &mut Vec<(&'e Element, bool)>,
+        header: bool,
+        depth: usize,
+    ) {
+        if depth > dom::MAX_DEPTH {
+            return;
+        }
+        for e in el.elements() {
+            if e.ns != TABLE {
+                continue;
+            }
+            match e.name.as_str() {
+                "table-column" => {
+                    let w = self
+                        .styles
+                        .resolve("table-column", e.attr(TABLE, "style-name"))
+                        .table
+                        .column_width;
+                    let n = repeat(e, "number-columns-repeated")
+                        .min(MAX_TABLE_CELLS - cols.len().min(MAX_TABLE_CELLS));
+                    cols.extend(std::iter::repeat_n(w, n));
+                }
+                // Column and row groups (§9.1.10–§9.1.12, §9.1.7–§9.1.9).
+                "table-columns"
+                | "table-header-columns"
+                | "table-column-group"
+                | "table-rows"
+                | "table-row-group" => {
+                    self.table_parts(e, cols, rows, header, depth + 1);
+                }
+                "table-row" => {
+                    let n = repeat(e, "number-rows-repeated")
+                        .min(MAX_TABLE_CELLS - rows.len().min(MAX_TABLE_CELLS));
+                    rows.extend(std::iter::repeat_n((e, header), n));
+                }
+                "table-header-rows" => self.table_parts(e, cols, rows, true, depth + 1),
+                _ => {}
+            }
+        }
+    }
+
+    /// `table:table` (§9.1.2) → a table: spans and covered cells (§9.1.4, §9.1.5) become grid
+    /// spans and vertical merges.
+    fn table(&mut self, el: &Element, depth: usize) {
+        if depth > dom::MAX_DEPTH {
+            return;
+        }
+        let ts = self.styles.resolve("table", el.attr(TABLE, "style-name"));
+        if let Some(master) = &ts.master_page {
+            self.start_master(master);
+        }
+        let mut cols = Vec::new();
+        let mut parts = Vec::new();
+        self.table_parts(el, &mut cols, &mut parts, false, depth);
+        // Per grid column: rows still covered by a vertical span above, and its width.
+        let mut down: Vec<(usize, usize)> = Vec::new();
+        let mut rows = Vec::with_capacity(parts.len());
+        for (re, header) in parts {
+            let rs = self
+                .styles
+                .resolve("table-row", re.attr(TABLE, "style-name"))
+                .table;
+            let mut cells = Vec::new();
+            let mut g = 0usize;
+            let mut skip = 0usize;
+            let mut started = Vec::new();
+            for c in re.elements() {
+                if c.is(TABLE, "covered-table-cell") {
+                    let n = repeat(c, "number-columns-repeated");
+                    for _ in 0..n.min(MAX_TABLE_CELLS) {
+                        if skip > 0 {
+                            skip -= 1;
+                        } else if let Some(&(rest, span)) = down.get(g).filter(|d| d.0 > 0) {
+                            let _ = rest;
+                            cells.push(Cell {
+                                props: CellProps {
+                                    grid_span: u32::try_from(span).unwrap_or(1),
+                                    v_merge: Some(VMerge::Continue),
+                                    ..CellProps::default()
+                                },
+                                blocks: vec![Block::Paragraph(Paragraph::new(
+                                    ParaProps::default(),
+                                    Vec::new(),
+                                ))],
+                            });
+                            skip = span - 1;
+                            g += span;
+                        } else {
+                            g += 1;
+                        }
+                    }
+                } else if c.is(TABLE, "table-cell") {
+                    let span = attr_count(c, "number-columns-spanned").clamp(1, 64);
+                    let rows_down = attr_count(c, "number-rows-spanned").clamp(1, MAX_TABLE_CELLS);
+                    let cs = self
+                        .styles
+                        .resolve("table-cell", c.attr(TABLE, "style-name"))
+                        .table;
+                    self.cells.push(Vec::new());
+                    self.block(c, depth + 1);
+                    let mut blocks = self.cells.pop().unwrap_or_default();
+                    if blocks.is_empty() {
+                        blocks.push(Block::Paragraph(Paragraph::new(
+                            ParaProps::default(),
+                            Vec::new(),
+                        )));
+                    }
+                    let cell = Cell {
+                        props: CellProps {
+                            grid_span: u32::try_from(span).unwrap_or(1),
+                            v_merge: (rows_down > 1).then_some(VMerge::Restart),
+                            shading: cs.background,
+                            v_align: cs.v_align,
+                            borders: cs.borders,
+                            ..CellProps::default()
+                        },
+                        blocks,
+                    };
+                    let n = repeat(c, "number-columns-repeated").min(MAX_TABLE_CELLS);
+                    for _ in 0..n {
+                        if g >= MAX_TABLE_CELLS {
+                            break;
+                        }
+                        if rows_down > 1 {
+                            if down.len() <= g {
+                                down.resize(g + 1, (0, 1));
+                            }
+                            down[g] = (rows_down - 1, span);
+                            started.push(g);
+                        }
+                        cells.push(cell.clone());
+                        g += span;
+                    }
+                    skip = span - 1;
+                }
+            }
+            // A row read: vertical spans from rows above cover one row fewer.
+            for (i, d) in down.iter_mut().enumerate() {
+                if d.0 > 0 && !started.contains(&i) {
+                    d.0 -= 1;
+                }
+            }
+            rows.push(Row {
+                props: RowProps {
+                    header,
+                    cant_split: rs.keep_together,
+                    height: rs.row_height,
+                    ..RowProps::default()
+                },
+                cells,
+            });
+        }
+        let grid = cols.into_iter().map(Option::unwrap_or_default).collect();
+        self.push(Block::Table(Table {
+            props: TableProps {
+                align: ts.table.align,
+                indent: ts.table.indent,
+                ..TableProps::default()
+            },
+            grid,
+            rows,
+            ..Table::default()
+        }));
     }
 
     fn block(&mut self, el: &Element, depth: usize) {
@@ -443,18 +751,15 @@ impl Reader<'_> {
             match (e.ns.as_str(), e.name.as_str()) {
                 // §5.1.3 text:p, §5.1.2 text:h
                 (TEXT, "p" | "h") => self.paragraph(e),
-                // Lists, sections, indexes, tables: descend into their paragraphs.
+                // §9.1.2 table:table
+                (TABLE, "table") => self.table(e, depth + 1),
+                // Lists, sections, indexes: descend into their paragraphs.
                 (
                     TEXT,
                     "list" | "list-item" | "list-header" | "section" | "index-body"
                     | "table-of-content" | "alphabetical-index" | "illustration-index"
                     | "table-index" | "object-index" | "user-index" | "bibliography"
                     | "index-title",
-                )
-                | (
-                    TABLE,
-                    "table" | "table-row" | "table-cell" | "table-rows" | "table-row-group"
-                    | "table-header-rows",
                 ) => self.block(e, depth + 1),
                 _ => {}
             }
@@ -498,6 +803,7 @@ pub fn read_odt(bytes: &[u8]) -> Result<Document> {
             page: styles.default_page(),
             ..Section::default()
         }],
+        cells: Vec::new(),
     };
     reader.block(text, 0);
     Ok(Document {
@@ -506,4 +812,17 @@ pub fn read_odt(bytes: &[u8]) -> Result<Document> {
         default_para: styles.default_para,
         ..Document::default()
     })
+}
+
+/// A positive count attribute of the table namespace (1 when absent or invalid).
+fn attr_count(e: &Element, name: &str) -> usize {
+    e.attr(TABLE, name)
+        .and_then(|v| v.parse::<usize>().ok())
+        .filter(|n| *n > 0)
+        .unwrap_or(1)
+}
+
+/// `table:number-*-repeated` (§19.675, §19.677), capped.
+fn repeat(e: &Element, name: &str) -> usize {
+    attr_count(e, name).min(MAX_TABLE_CELLS)
 }

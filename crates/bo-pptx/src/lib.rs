@@ -35,6 +35,9 @@ pub mod zoom;
 
 pub use pml::{parse_csld, parse_node, visit, write_csld, write_node, URI_TABLE};
 pub use read::read_pptx;
+pub use render::flat::{
+    flatten, flatten_slide, FlatDeck, FlatPaint, FlatParagraph, FlatRun, FlatShape, FlatSlide,
+};
 pub use render::{
     notes_text, render_level, render_slide, render_thumbnail, render_with, shape_text_geometry,
     table_cell_text_geometry, ElementMask, NotesText, RenderOptions, ShapeRange,

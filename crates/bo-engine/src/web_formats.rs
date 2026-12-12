@@ -100,7 +100,9 @@ impl Engine {
     /// * `epub` — an EPUB 3 publication, one chapter per top-level heading
     ///   (documents; CORE-FMT-004), dated with the system clock;
     /// * `odt` — an ODF 1.3 text document (documents; paragraphs and their
-    ///   formatting only).
+    ///   formatting only);
+    /// * `odp` — an ODF 1.3 presentation (decks): every slide as it shows, its
+    ///   shapes, text, pictures and background flattened ([`bo_pptx::flatten`]).
     pub fn export_as(&self, format: &str) -> Result<Vec<u8>> {
         self.export_as_at(format, None)
     }
@@ -165,6 +167,14 @@ impl Engine {
             "odt" => {
                 let doc = self.document().ok_or(EngineError::NoDocument)?;
                 bo_odf::write_odt(doc).map_err(|e| EngineError::Format(e.to_string()))
+            }
+            // ODF 1.3 presentation (the organization's default format, BlueAdmin).
+            "odp" => {
+                let pres = self.pres.as_ref().ok_or(EngineError::NoDocument)?;
+                bo_odf::write_odp_deck(&crate::legacy_slides::odp_from_flat(&bo_pptx::flatten(
+                    pres,
+                )))
+                .map_err(|e| EngineError::Format(e.to_string()))
             }
             other => Err(EngineError::Unsupported(other.to_owned())),
         }

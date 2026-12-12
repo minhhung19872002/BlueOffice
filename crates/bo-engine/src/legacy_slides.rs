@@ -256,6 +256,80 @@ pub(crate) fn odp_deck(deck: &bo_odf::OdpDeck) -> DeckSpec {
     out
 }
 
+/// A deck flattened to what its slides show → an `.odp` deck (the inverse direction of
+/// [`odp_deck`]): placeholders keep their `presentation:class` (§19.392), everything else is
+/// a plain shape with explicit paint so no ODF default style shows through.
+pub(crate) fn odp_from_flat(deck: &bo_pptx::FlatDeck) -> bo_odf::OdpDeck {
+    let hex = |c: [u8; 3]| format!("{:02X}{:02X}{:02X}", c[0], c[1], c[2]);
+    let paint = |p: &bo_pptx::FlatPaint| match p {
+        bo_pptx::FlatPaint::None => bo_odf::Paint::None,
+        bo_pptx::FlatPaint::Solid(c) => bo_odf::Paint::Solid(hex(*c)),
+    };
+    bo_odf::OdpDeck {
+        width: deck.width,
+        height: deck.height,
+        slides: deck
+            .slides
+            .iter()
+            .enumerate()
+            .map(|(i, s)| bo_odf::OdpSlide {
+                name: format!("page{}", i + 1),
+                background: s.background.map(hex),
+                notes: s.notes.clone(),
+                shapes: s
+                    .shapes
+                    .iter()
+                    .map(|f| bo_odf::OdpShape {
+                        geometry: f.geometry.clone(),
+                        class: f.placeholder.as_deref().and_then(|p| match p {
+                            "title" | "ctrTitle" => Some("title".to_owned()),
+                            "subTitle" => Some("subtitle".to_owned()),
+                            "body" | "obj" => Some("outline".to_owned()),
+                            _ => None,
+                        }),
+                        x: f.x,
+                        y: f.y,
+                        cx: f.cx,
+                        cy: f.cy,
+                        rotation: f.rotation,
+                        fill: paint(&f.fill),
+                        stroke: paint(&f.line),
+                        stroke_width: matches!(f.line, bo_pptx::FlatPaint::Solid(_))
+                            .then_some(f.line_width),
+                        image: f.picture.clone().map(|(data, ext)| {
+                            let ext = if ext == "jpg" { "jpeg".to_owned() } else { ext };
+                            (data, ext)
+                        }),
+                        paragraphs: f
+                            .paragraphs
+                            .iter()
+                            .map(|p| bo_odf::OdpParagraph {
+                                runs: p
+                                    .runs
+                                    .iter()
+                                    .map(|r| bo_odf::OdpRun {
+                                        text: r.text.clone(),
+                                        bold: r.bold,
+                                        italic: r.italic,
+                                        underline: r.underline,
+                                        size: Some(r.size),
+                                        color: r.color.map(hex),
+                                        font: r.font.clone(),
+                                    })
+                                    .collect(),
+                                align: p.align.clone(),
+                                level: p.level,
+                                bullet: p.bullet,
+                            })
+                            .collect(),
+                        anchor: f.anchor.clone(),
+                    })
+                    .collect(),
+            })
+            .collect(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -395,3 +395,51 @@ fn workbook_opens_excel_xml_2003_and_html_tables() {
         .open(&corpus("sheet/xml2003-1-budget.xml"), "budget.xml")
         .is_err());
 }
+
+#[test]
+fn decks_export_to_odp_with_their_drawing() {
+    // A deck of preset shapes, a picture deck and a text deck: every slide comes back with
+    // its shapes in place, its pictures and its text.
+    for (name, min_shapes) in [
+        ("slide/slide-shapes-presets.pptx", 20),
+        ("slide/slide-images-shapes.pptx", 3),
+        ("slide/slide-edit-rich.pptx", 2),
+    ] {
+        let mut e = Engine::with_bundled_fonts();
+        e.open(&corpus(name), "deck.pptx").unwrap();
+        let odp = e.export_as("odp").unwrap();
+        let deck = bo_odf::read_odp_deck(&odp).unwrap();
+        let pres = e.presentation().unwrap();
+        assert_eq!(deck.slides.len(), pres.slides.len(), "{name}");
+        assert_eq!(deck.width, pres.slide_size.cx);
+        assert_eq!(deck.height, pres.slide_size.cy);
+        assert!(
+            deck.slides[0].shapes.len() >= min_shapes,
+            "{name}: {}",
+            deck.slides[0].shapes.len()
+        );
+        // Opening the .odp shows the same slides again.
+        let mut back = Engine::with_bundled_fonts();
+        back.open(&odp, "deck.odp").unwrap();
+        assert_eq!(back.presentation().unwrap().slides.len(), pres.slides.len());
+    }
+    // Pictures keep their bytes; titles keep their text and placeholder class.
+    let mut e = Engine::with_bundled_fonts();
+    e.open(&corpus("slide/slide-images-shapes.pptx"), "p.pptx")
+        .unwrap();
+    let deck = bo_odf::read_odp_deck(&e.export_as("odp").unwrap()).unwrap();
+    assert!(deck.slides[0].shapes.iter().any(|s| s.image.is_some()));
+    let mut e = Engine::with_bundled_fonts();
+    e.open(&corpus("slide/slide-edit-rich.pptx"), "r.pptx")
+        .unwrap();
+    let deck = bo_odf::read_odp_deck(&e.export_as("odp").unwrap()).unwrap();
+    let title = deck.slides[0]
+        .shapes
+        .iter()
+        .find(|s| s.class.as_deref() == Some("title"))
+        .unwrap();
+    assert_eq!(
+        title.paragraphs[0].runs[0].text,
+        "Báo cáo kết quả kinh doanh"
+    );
+}

@@ -216,9 +216,10 @@ pub enum SlideCommand {
     /// base64; CORE-FMT-001). Apply one with `applyTheme { file }`.
     SaveThemeFile,
     /// The open presentation in another file format (CORE-FMT-003) → `file`
-    /// (base64): `xml` (Flat OPC of the `.pptx` package).
+    /// (base64): `xml` (Flat OPC of the `.pptx` package) or `odp` (ODF 1.3 presentation,
+    /// the slides flattened to what they show; the organization's default format).
     ExportFile {
-        /// `xml`.
+        /// `xml` or `odp`.
         format: String,
     },
     /// Package variant of the next saves by file extension (`pptx`, `pptm`, `potx`,

@@ -269,7 +269,7 @@ fn write_shape(out: &mut String, styles: &mut Styles, pics: &mut Pictures, s: &O
         );
         return;
     }
-    if s.geometry == "rect" {
+    if s.geometry == "rect" && (s.class.is_some() || !s.paragraphs.is_empty()) {
         // A text frame (placeholders and text boxes, §10.4.3).
         let _ = write!(
             out,

@@ -546,8 +546,8 @@ public static class ConversionFormats
 
         if (IsPresentation(ext))
         {
-            // .ppt / .odp have no PresentationML writer path yet (bo-cli converts them to .odp / text only).
-            return string.Equals(ext, ".pptx", StringComparison.OrdinalIgnoreCase) ? ["pdf", "pptx"] : ["odp", "txt"];
+            // .pptx → .odp keeps the slides' drawing (bo-cli flattens shapes, pictures, backgrounds).
+            return string.Equals(ext, ".pptx", StringComparison.OrdinalIgnoreCase) ? ["pdf", "pptx", "odp"] : ["odp", "txt"];
         }
 
         return PlainText.Contains(ext, StringComparer.OrdinalIgnoreCase) ? ["pdf"] : [];

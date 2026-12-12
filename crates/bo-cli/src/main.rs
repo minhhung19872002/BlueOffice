@@ -1451,7 +1451,12 @@ fn run_convert(
                 None => engine.save_pptx()?,
             }
         }
-        (Loaded::Deck(p), "odp") => bo_odf::write_odp(&p)?,
+        // ODF presentation with the slides' drawing (shapes, pictures, backgrounds).
+        (Loaded::Pptx(_) | Loaded::Deck(_), "odp") => {
+            let mut engine = doc_engine();
+            engine.open(&bytes, &name)?;
+            engine.export_as("odp")?
+        }
         // The slide show as an animated GIF (720 px wide, 10 frames per second).
         (Loaded::Pptx(b), "gif") => {
             let mut engine = doc_engine();

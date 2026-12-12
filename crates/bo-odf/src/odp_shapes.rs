@@ -295,6 +295,10 @@ impl Styles {
 
 /// DrawingML preset for an enhanced-geometry `draw:type` (ODF §19.145).
 fn preset_of(kind: &str) -> &'static str {
+    // The types the writers use first, so a written shape reads back as itself.
+    if let Some((p, _)) = crate::odt_write::PRESETS.iter().find(|(_, o)| *o == kind) {
+        return p;
+    }
     match kind {
         "ellipse" | "circle" => "ellipse",
         "round-rectangle" | "round-square" => "roundRect",
@@ -329,11 +333,7 @@ fn preset_of(kind: &str) -> &'static str {
         "flowchart-alternate-process" => "flowChartAlternateProcess",
         "chevron" => "chevron",
         "lightning" => "lightningBolt",
-        // The other types the writers use (`odt_write::PRESETS`).
-        _ => crate::odt_write::PRESETS
-            .iter()
-            .find(|(_, o)| *o == kind)
-            .map_or("rect", |(p, _)| p),
+        _ => "rect",
     }
 }
 

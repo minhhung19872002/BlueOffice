@@ -19,6 +19,8 @@ use std::collections::BTreeMap;
 
 const EMU_PT: f64 = 12_700.0;
 
+pub mod flat;
+
 /// Options for [`render_slide`].
 #[derive(Debug, Clone, Default)]
 pub struct RenderOptions {

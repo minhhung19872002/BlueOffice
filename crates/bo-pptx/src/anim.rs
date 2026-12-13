@@ -457,12 +457,18 @@ fn parse_effect(ctn: &XmlElement) -> Option<Animation> {
         Some("path") => AnimClass::Path,
         Some(o) => AnimClass::Other(o.to_owned()),
     };
-    // Duration: latest end of the behaviour time nodes.
+    // Duration: latest end of the behaviour time nodes; §19.5.29 cTn@autoRev plays a node
+    // forwards then backwards, twice its `dur`.
     let dur_ms = all
         .iter()
         .filter(|e| e.name == "p:cTn")
         .filter_map(|e| {
             let d = e.attr("dur")?.parse::<u32>().ok()?;
+            let d = if matches!(e.attr("autoRev"), Some("1" | "true")) {
+                d.saturating_mul(2)
+            } else {
+                d
+            };
             Some(delay_of(e) + d)
         })
         .max()

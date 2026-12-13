@@ -84,6 +84,8 @@ pub struct AnimSpec {
     pub shape: usize,
     /// The effect (its `shape_id` is replaced by the target's id).
     pub animation: bo_model::slide::Animation,
+    /// A motion path's §19.5.4 animMotion@path: the effect is written as a custom path.
+    pub motion_path: Option<String>,
 }
 
 /// §19.3.1.48 timing of the effects whose target was written (`written` = shape index → id).
@@ -94,6 +96,21 @@ fn timing_xml(anims: &[AnimSpec], written: &[(usize, u32)]) -> String {
             let id = written.iter().find(|(k, _)| *k == a.shape)?.1;
             let mut x = a.animation.clone();
             x.shape_id = id;
+            if let Some(p) = &a.motion_path {
+                let mut par = crate::anim::custom_path_effect(id, x.dur_ms, p);
+                // A path of the catalog keeps its §19.5.29 cTn@presetID.
+                if let bo_model::slide::AnimEffect::Named(n) = &x.effect {
+                    if let Some(def) = crate::anim_catalog::by_id(n) {
+                        if let Some(bo_model::slide::XmlNode::Element(ctn)) =
+                            par.children.first_mut()
+                        {
+                            ctn.attrs.push(("presetID".into(), def.preset.to_string()));
+                            ctn.attrs.push(("presetSubtype".into(), "0".into()));
+                        }
+                    }
+                }
+                x.source = Some(par);
+            }
             Some(x)
         })
         .collect();

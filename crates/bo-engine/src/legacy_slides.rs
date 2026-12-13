@@ -1047,19 +1047,37 @@ fn flat_table(t: &bo_pptx::FlatTable) -> bo_odf::OdpTable {
 /// A deck flattened to what its slides show → an `.odp` deck (the inverse direction of
 /// [`odp_deck`]): placeholders keep their `presentation:class` (§19.392), everything else is
 /// a plain shape with explicit paint so no ODF default style shows through.
-/// The slide's main-sequence entrance and exit effects on the shapes they target (a group's
-/// effect plays on all its parts). Emphasis, motion paths and effects started by a click on a
-/// shape have no ODF counterpart here and are left out.
+/// The slide's main-sequence effects on the shapes they target (a group's effect plays on all
+/// its parts): entrances, exits, emphasis effects of the catalog and motion paths. Effects
+/// started by a click on a shape have no ODF counterpart here and are left out.
 fn odp_anims(s: &bo_pptx::FlatSlide) -> Vec<bo_odf::OdpAnim> {
     use bo_model::slide::{AnimClass, AnimEffect, AnimTrigger};
+    use bo_odf::OdpAnimClass;
     s.animations
         .iter()
         .filter(|a| a.trigger_shape.is_none())
         .filter_map(|a| {
-            let exit = match a.class {
-                AnimClass::Entrance => false,
-                AnimClass::Exit => true,
+            let class = match a.class {
+                AnimClass::Entrance => OdpAnimClass::Entrance,
+                AnimClass::Exit => OdpAnimClass::Exit,
+                AnimClass::Emphasis if matches!(a.effect, AnimEffect::Named(_)) => {
+                    OdpAnimClass::Emphasis
+                }
+                AnimClass::Path => OdpAnimClass::MotionPath,
                 _ => return None,
+            };
+            // PowerPoint's path ends with `E` (end); SVG path data has no such command.
+            let path = match class {
+                OdpAnimClass::MotionPath => Some(
+                    a.source
+                        .as_ref()
+                        .and_then(bo_pptx::anim::motion_path)?
+                        .trim()
+                        .trim_end_matches(['E', 'e'])
+                        .trim_end()
+                        .to_owned(),
+                ),
+                _ => None,
             };
             let shapes: Vec<usize> = s
                 .shapes
@@ -1076,12 +1094,14 @@ fn odp_anims(s: &bo_pptx::FlatSlide) -> Vec<bo_odf::OdpAnim> {
                 AnimEffect::FlyIn => "flyIn",
                 AnimEffect::Wipe => "wipe",
                 AnimEffect::Named(n) => n.as_str(),
+                AnimEffect::Other if class == OdpAnimClass::MotionPath => "custom",
                 AnimEffect::Fade | AnimEffect::Other => "fade",
             };
             Some(bo_odf::OdpAnim {
                 shapes,
-                exit,
+                class,
                 effect: effect.to_owned(),
+                path,
                 direction: a.direction.clone(),
                 trigger: match a.trigger {
                     AnimTrigger::OnClick => "on-click",
@@ -1097,25 +1117,39 @@ fn odp_anims(s: &bo_pptx::FlatSlide) -> Vec<bo_odf::OdpAnim> {
 }
 
 /// `.odp` effects → main-sequence effects, one per target shape (the others start with the
-/// first). Names outside the entrance catalog play as a fade.
+/// first). Entrance and exit names outside the catalog play as a fade; emphasis effects outside
+/// it are left out; motion paths become custom paths.
 fn anim_specs(anims: &[bo_odf::OdpAnim]) -> Vec<bo_pptx::build::AnimSpec> {
     use bo_model::slide::{AnimClass, AnimEffect, AnimOptions, AnimTrigger, Animation};
+    use bo_odf::OdpAnimClass;
+    use bo_pptx::anim_catalog::{by_id, Class};
     let mut out = Vec::new();
     for a in anims {
-        let effect = match a.effect.as_str() {
-            "appear" => AnimEffect::Appear,
-            "fade" => AnimEffect::Fade,
-            "flyIn" => AnimEffect::FlyIn,
-            "wipe" => AnimEffect::Wipe,
-            n if bo_pptx::anim_catalog::by_id(n)
-                .is_some_and(|d| d.class == bo_pptx::anim_catalog::Class::EntranceExit) =>
-            {
+        let effect = match (a.class, a.effect.as_str()) {
+            (OdpAnimClass::MotionPath, n) if by_id(n).is_some_and(|d| d.class == Class::Path) => {
+                AnimEffect::Named(n.to_owned())
+            }
+            (OdpAnimClass::MotionPath, _) => AnimEffect::Other,
+            (OdpAnimClass::Emphasis, n) if by_id(n).is_some_and(|d| d.class == Class::Emphasis) => {
+                AnimEffect::Named(n.to_owned())
+            }
+            (OdpAnimClass::Emphasis, _) => continue,
+            (_, "appear") => AnimEffect::Appear,
+            (_, "fade") => AnimEffect::Fade,
+            (_, "flyIn") => AnimEffect::FlyIn,
+            (_, "wipe") => AnimEffect::Wipe,
+            (_, n) if by_id(n).is_some_and(|d| d.class == Class::EntranceExit) => {
                 AnimEffect::Named(n.to_owned())
             }
             _ => AnimEffect::Fade,
         };
+        let motion_path = match (a.class, &a.path) {
+            (OdpAnimClass::MotionPath, Some(p)) => Some(format!("{} E", p.trim())),
+            (OdpAnimClass::MotionPath, None) => continue,
+            _ => None,
+        };
         let direction = match effect {
-            AnimEffect::Appear | AnimEffect::Fade => None,
+            AnimEffect::Appear | AnimEffect::Fade | AnimEffect::Other => None,
             _ => a.direction.clone(),
         };
         let first = match a.trigger.as_str() {
@@ -1128,10 +1162,11 @@ fn anim_specs(anims: &[bo_odf::OdpAnim]) -> Vec<bo_pptx::build::AnimSpec> {
                 shape,
                 animation: Animation {
                     shape_id: 0,
-                    class: if a.exit {
-                        AnimClass::Exit
-                    } else {
-                        AnimClass::Entrance
+                    class: match a.class {
+                        OdpAnimClass::Entrance => AnimClass::Entrance,
+                        OdpAnimClass::Exit => AnimClass::Exit,
+                        OdpAnimClass::Emphasis => AnimClass::Emphasis,
+                        OdpAnimClass::MotionPath => AnimClass::Path,
                     },
                     effect: effect.clone(),
                     direction: direction.clone(),
@@ -1151,6 +1186,7 @@ fn anim_specs(anims: &[bo_odf::OdpAnim]) -> Vec<bo_pptx::build::AnimSpec> {
                     opts: AnimOptions::default(),
                     source: None,
                 },
+                motion_path: motion_path.clone(),
             });
         }
     }

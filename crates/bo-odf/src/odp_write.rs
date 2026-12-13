@@ -1525,7 +1525,7 @@ mod tests {
 
     #[test]
     fn entrance_and_exit_effects_round_trip_on_the_page() {
-        use crate::OdpAnim;
+        use crate::{OdpAnim, OdpAnimClass};
         let shape = |x: i64| OdpShape {
             geometry: "rect".into(),
             x,
@@ -1539,8 +1539,13 @@ mod tests {
             |shapes: Vec<usize>, exit: bool, effect: &str, dir: Option<&str>, trigger: &str| {
                 OdpAnim {
                     shapes,
-                    exit,
+                    class: if exit {
+                        OdpAnimClass::Exit
+                    } else {
+                        OdpAnimClass::Entrance
+                    },
                     effect: effect.into(),
+                    path: None,
                     direction: dir.map(str::to_owned),
                     trigger: trigger.into(),
                     delay_ms: 0,
@@ -1558,6 +1563,19 @@ mod tests {
             anim(vec![1], true, "flyIn", Some("b"), "on-click"),
             anim(vec![2], true, "box", Some("in"), "with-previous"),
             anim(vec![0], false, "appear", None, "after-previous"),
+            OdpAnim {
+                class: OdpAnimClass::Emphasis,
+                ..anim(vec![1], false, "spin", None, "on-click")
+            },
+            OdpAnim {
+                class: OdpAnimClass::Emphasis,
+                ..anim(vec![2], false, "pulse", None, "with-previous")
+            },
+            OdpAnim {
+                class: OdpAnimClass::MotionPath,
+                path: Some("M 0 0 L 0.25 0.1".into()),
+                ..anim(vec![0], false, "custom", None, "after-previous")
+            },
         ];
         let deck = OdpDeck {
             width: 12_192_000,

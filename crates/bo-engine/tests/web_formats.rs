@@ -544,6 +544,56 @@ fn entrance_and_exit_effects_export_to_odp_and_open_again() {
     assert!(entrances_and_exits(&e)[0].contains("FlyIn Some(\"b\")"));
 }
 
+/// (class, effect, trigger, delay, duration) of every main-sequence emphasis effect and motion
+/// path; a path by its motion.
+fn emphasis_and_paths(e: &Engine) -> Vec<String> {
+    use bo_model::slide::AnimClass;
+    let pres = e.presentation().unwrap();
+    pres.slides
+        .iter()
+        .enumerate()
+        .flat_map(|(i, s)| {
+            s.timing
+                .iter()
+                .flat_map(|t| &t.animations)
+                .filter(|a| {
+                    a.trigger_shape.is_none()
+                        && matches!(a.class, AnimClass::Emphasis | AnimClass::Path)
+                })
+                .map(move |a| {
+                    let what = match a.class {
+                        AnimClass::Path => a
+                            .source
+                            .as_ref()
+                            .and_then(bo_pptx::anim::motion_path)
+                            .unwrap_or_default()
+                            .trim_end_matches(['E', ' '])
+                            .to_owned(),
+                        _ => format!("{:?}", a.effect),
+                    };
+                    format!(
+                        "{i}: {:?} {what} {:?} {} {}",
+                        a.class, a.trigger, a.delay_ms, a.dur_ms
+                    )
+                })
+        })
+        .collect()
+}
+
+#[test]
+fn emphasis_effects_and_motion_paths_export_to_odp_and_open_again() {
+    let mut e = Engine::with_bundled_fonts();
+    e.open(&corpus("slide/slide-edit-animations-all.pptx"), "a.pptx")
+        .unwrap();
+    let want = emphasis_and_paths(&e);
+    assert!(want.iter().any(|w| w.contains("Emphasis")));
+    assert!(want.iter().any(|w| w.contains("Path")));
+    let odp = e.export_odp().unwrap();
+    let mut back = Engine::with_bundled_fonts();
+    back.open(&odp, "a.odp").unwrap();
+    assert_eq!(emphasis_and_paths(&back), want);
+}
+
 #[test]
 fn video_and_audio_clips_export_to_odp_and_open_again() {
     let mut e = Engine::with_bundled_fonts();

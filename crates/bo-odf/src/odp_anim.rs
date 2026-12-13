@@ -1,4 +1,4 @@
-//! Entrance and exit effects of a presentation page (ODF 1.3 Part 3, §19 `anim:*` with SMIL 2.0
+//! Entrance, exit and emphasis effects and motion paths of a presentation page (ODF 1.3 Part 3, §19 `anim:*` with SMIL 2.0
 //! timing): the page's `anim:par` timing root holding the main sequence, one `anim:par` per
 //! click, per start time within a click and per effect.
 
@@ -11,16 +11,45 @@ pub(crate) const ANIM: &str = "urn:oasis:names:tc:opendocument:xmlns:animation:1
 /// `xml:` namespace (`xml:id`).
 const XML: &str = "http://www.w3.org/XML/1998/namespace";
 
+/// §19.428 presentation:preset-class of an effect.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum OdpAnimClass {
+    /// `entrance`.
+    #[default]
+    Entrance,
+    /// `exit`.
+    Exit,
+    /// `emphasis`.
+    Emphasis,
+    /// `motion-path`.
+    MotionPath,
+}
+
+impl OdpAnimClass {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Entrance => "entrance",
+            Self::Exit => "exit",
+            Self::Emphasis => "emphasis",
+            Self::MotionPath => "motion-path",
+        }
+    }
+}
+
 /// An effect of the page's main sequence.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct OdpAnim {
     /// Indexes of the shapes it plays on (in [`crate::OdpSlide::shapes`]).
     pub shapes: Vec<usize>,
-    /// An exit (else an entrance).
-    pub exit: bool,
+    /// Entrance, exit, emphasis or motion path.
+    pub class: OdpAnimClass,
     /// The effect: `appear`, `fade`, `flyIn`, `wipe`, `blinds`, `box`, `circle`, `diamond`,
-    /// `dissolve`, `plus`, `randomBars`, `wedge` or another name kept as its preset id.
+    /// `dissolve`, `plus`, `randomBars`, `wedge`, `spin`, `custom` (a motion path) or another
+    /// name kept as its preset id.
     pub effect: String,
+    /// The motion of a motion path: SVG path data in slide widths and heights from where the
+    /// shape is (§19.556 svg:path of anim:animateMotion), without PowerPoint's end mark `E`.
+    pub path: Option<String>,
     /// Where it comes from or goes to (`l`, `r`, `t`, `b`, `in`, `out`, `horz`, `vert`, …).
     pub direction: Option<String>,
     /// §19.427 presentation:node-type: `on-click`, `with-previous` or `after-previous`.
@@ -191,7 +220,10 @@ fn direction_of(sub: &str) -> String {
 /// §19.427 presentation:node-type) setting visibility (§19.2 anim:set) and playing the
 /// filter (§19.10 anim:transitionFilter) or the motion (§19.1 anim:animate).
 fn write_effect(out: &mut String, slide: usize, a: &OdpAnim) {
-    let class = if a.exit { "exit" } else { "entrance" };
+    let class = a.class.name();
+    let exit = a.class == OdpAnimClass::Exit;
+    // Emphasis effects and motion paths act on a visible shape: no visibility sets.
+    let shows = matches!(a.class, OdpAnimClass::Entrance | OdpAnimClass::Exit);
     let dir = a.direction.as_deref();
     let dur = secs(a.dur_ms.max(1));
     let _ = write!(
@@ -223,12 +255,36 @@ fn write_effect(out: &mut String, slide: usize, a: &OdpAnim) {
                 r#"<anim:set smil:begin="{begin}" smil:dur="{set_dur}" smil:fill="hold" smil:targetElement="{id}" smil:attributeName="visibility" smil:to="{to}"/>"#
             );
         };
-        if !a.exit {
+        if shows && !exit {
             set(out, "0s", "visible");
         }
-        if a.effect == "flyIn" {
+        if a.class == OdpAnimClass::MotionPath {
+            // §19.5 anim:animateMotion along the path, from where the shape is. The schema
+            // requires smil:attributeName, which SMIL leaves undefined for motion: `translate`.
+            let path = a.path.as_deref().unwrap_or("M 0 0");
+            let _ = write!(
+                out,
+                r#"<anim:animateMotion smil:dur="{dur}" smil:fill="hold" smil:targetElement="{id}" smil:attributeName="translate" svg:path="{}"/>"#,
+                crate::dom::escape(path)
+            );
+        } else if a.class == OdpAnimClass::Emphasis {
+            if a.effect == "spin" {
+                // §19.8 anim:animateTransform: a full turn.
+                let _ = write!(
+                    out,
+                    r#"<anim:animateTransform smil:dur="{dur}" smil:fill="hold" smil:targetElement="{id}" smil:attributeName="transform" smil:by="360" svg:type="rotate"/>"#
+                );
+            } else {
+                // Other emphasis effects keep their name as the preset id only: the shape stays
+                // shown for the effect's time.
+                let _ = write!(
+                    out,
+                    r#"<anim:set smil:begin="0s" smil:dur="{dur}" smil:fill="hold" smil:targetElement="{id}" smil:attributeName="visibility" smil:to="visible"/>"#
+                );
+            }
+        } else if a.effect == "flyIn" {
             let (attr, off) = fly(dir);
-            let values = if a.exit {
+            let values = if exit {
                 format!("{attr};{off}")
             } else {
                 format!("{off};{attr}")
@@ -246,10 +302,10 @@ fn write_effect(out: &mut String, slide: usize, a: &OdpAnim) {
                 } else {
                     ""
                 },
-                if a.exit { r#" smil:mode="out""# } else { "" }
+                if exit { r#" smil:mode="out""# } else { "" }
             );
         }
-        if a.exit {
+        if exit {
             set(out, &dur, "hidden");
         }
     }
@@ -323,12 +379,14 @@ fn descendants<'a>(e: &'a Element, depth: usize, out: &mut Vec<&'a Element>) {
 /// The effects of an effect node: its preset class and id name it; the filter or motion it
 /// plays names effects without a known preset id.
 fn read_effect(par: &Element, ids: &[(String, Vec<usize>)]) -> Option<OdpAnim> {
-    let class = par.attr(PRESENTATION, "preset-class")?;
-    let exit = match class {
-        "entrance" => false,
-        "exit" => true,
+    let class = match par.attr(PRESENTATION, "preset-class")? {
+        "entrance" => OdpAnimClass::Entrance,
+        "exit" => OdpAnimClass::Exit,
+        "emphasis" => OdpAnimClass::Emphasis,
+        "motion-path" => OdpAnimClass::MotionPath,
         _ => return None,
     };
+    let exit = class == OdpAnimClass::Exit;
     let mut all = Vec::new();
     descendants(par, 0, &mut all);
     let mut shapes = Vec::new();
@@ -348,15 +406,26 @@ fn read_effect(par: &Element, ids: &[(String, Vec<usize>)]) -> Option<OdpAnim> {
     if shapes.is_empty() {
         return None;
     }
-    let played = all
-        .iter()
-        .find(|e| e.ns == ANIM && matches!(e.name.as_str(), "transitionFilter" | "animate"));
+    let played = all.iter().find(|e| {
+        e.ns == ANIM
+            && matches!(
+                e.name.as_str(),
+                "transitionFilter" | "animate" | "animateMotion" | "animateTransform"
+            )
+    });
     let dur_ms = played
         .or_else(|| all.iter().find(|e| e.is(ANIM, "set")))
         .and_then(|e| e.attr(SMIL, "dur"))
         .and_then(clock_ms)
         .unwrap_or(1);
+    let path = played
+        .filter(|e| e.name == "animateMotion")
+        .and_then(|e| e.attr(crate::ns::SVG, "path"))
+        .map(str::to_owned);
     let (mut effect, mut direction) = match played {
+        Some(e) if e.name == "animateMotion" => ("custom".to_owned(), None),
+        Some(e) if e.name == "animateTransform" => ("spin".to_owned(), None),
+        _ if class == OdpAnimClass::Emphasis => ("emphasis".to_owned(), None),
         Some(e) if e.name == "transitionFilter" => {
             let (f, d) = effect_of_filter(
                 e.attr(SMIL, "type").unwrap_or_default(),
@@ -384,9 +453,18 @@ fn read_effect(par: &Element, ids: &[(String, Vec<usize>)]) -> Option<OdpAnim> {
         }
         None => ("appear".to_owned(), None),
     };
+    if class == OdpAnimClass::MotionPath && path.is_none() {
+        return None;
+    }
     let preset = par.attr(PRESENTATION, "preset-id").and_then(|p| {
-        p.strip_prefix("ooo-entrance-")
-            .or_else(|| p.strip_prefix("ooo-exit-"))
+        [
+            "ooo-entrance-",
+            "ooo-exit-",
+            "ooo-emphasis-",
+            "ooo-motion-path-",
+        ]
+        .iter()
+        .find_map(|pre| p.strip_prefix(pre))
     });
     if let Some(p) = preset {
         let named = match p {
@@ -404,8 +482,9 @@ fn read_effect(par: &Element, ids: &[(String, Vec<usize>)]) -> Option<OdpAnim> {
     }
     Some(OdpAnim {
         shapes,
-        exit,
+        class,
         effect,
+        path,
         direction,
         trigger: par
             .attr(PRESENTATION, "node-type")
@@ -436,7 +515,7 @@ fn collect(e: &Element, ids: &[(String, Vec<usize>)], depth: usize, out: &mut Ve
     }
 }
 
-/// The main-sequence entrance and exit effects of a page; `ids` maps element ids to the
+/// The main-sequence effects of a page; `ids` maps element ids to the
 /// shapes they produced.
 pub(crate) fn read_animations(page: &Element, ids: &[(String, Vec<usize>)]) -> Vec<OdpAnim> {
     let mut out = Vec::new();

@@ -42,8 +42,8 @@ pub use odp_shapes::{
 pub use odp_write::write_odp_deck;
 pub use ods::{
     read_ods, write_ods, Cell, CellComment, CellStyle, CellValue, ColumnRange, DatabaseRange,
-    FilterCondition, MergedRange, NamedExpression, NumberStyle, RowRange, Sheet, SpreadsheetDoc,
-    StyleMap,
+    FilterCondition, MergedRange, NamedExpression, NumberStyle, Protection, RowRange, Sheet,
+    SpreadsheetDoc, StyleMap,
 };
 pub use ods_page::{HfPart, HfRegions, HfSet, Margins, PageSetup};
 pub use ods_validation::{ContentValidation, ValidationArea, ValidationMessage};

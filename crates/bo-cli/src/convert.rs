@@ -262,6 +262,7 @@ pub fn workbook_to_ods(wb: &Workbook) -> SpreadsheetDoc {
         names: Vec::new(),
         validations: Vec::new(),
         database_ranges: Vec::new(),
+        structure_protection: None,
         common_styles: Vec::new(),
     }
 }

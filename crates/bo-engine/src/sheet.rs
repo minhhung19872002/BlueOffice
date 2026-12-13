@@ -792,6 +792,8 @@ fn from_ods(src: &bo_odf::SpreadsheetDoc) -> Workbook {
                 .indent
                 .map(|pt| (pt / 10.0).round().clamp(1.0, 250.0) as u32),
             shrink: cs.shrink.then_some(true),
+            locked: cs.unlocked.then_some(false),
+            formula_hidden: cs.formula_hidden.then_some(true),
             num_fmt: cs.data_style.as_deref().and_then(|d| {
                 src.number_styles
                     .iter()
@@ -932,7 +934,25 @@ fn from_ods(src: &bo_odf::SpreadsheetDoc) -> Workbook {
             }
         }
     }
+    if let Some(p) = &src.structure_protection {
+        let mut a = protection_from_ods(p, "workbookPassword", "workbook");
+        a.push(("lockStructure".into(), "1".into()));
+        wb.unknown.push(bo_model::sheet::RawXml {
+            after: "workbookProtection".into(),
+            xml: protect::to_xml("workbookProtection", &a),
+        });
+    }
     for (os, ws) in src.sheets.iter().zip(wb.sheets.iter_mut()) {
+        if let Some(p) = &os.protection {
+            let mut a = protection_from_ods(p, "password", "");
+            for (k, v) in [("sheet", "1"), ("objects", "1"), ("scenarios", "1")] {
+                a.push((k.into(), v.into()));
+            }
+            ws.unknown.push(bo_model::sheet::RawXml {
+                after: "sheetProtection".into(),
+                xml: protect::to_xml("sheetProtection", &a),
+            });
+        }
         cf_from_ods(src, os, ws, &mut wb.styles.dxfs);
     }
     wb.defined_names = src
@@ -1920,6 +1940,80 @@ fn cf_from_ods(
     }
 }
 
+/// The digest algorithm LibreOffice gives Excel's 16-bit password verifier ([MS-OFFCRYPTO]
+/// §2.3.7.1), stored big-endian.
+const LEGACY_HASH_URI: &str = "http://docs.oasis-open.org/office/ns/table/legacy-hash-excel";
+/// An iterated, salted OOXML password hash (§18.3.1.85 algorithmName / hashValue / saltValue /
+/// spinCount) kept as a URN, as ODF has no such digest: `{prefix}{algorithm}:{spin}:{salt}`.
+const OOXML_HASH_URN: &str = "urn:x-bluestar:ooxml-password-hash:";
+
+/// Protection attribute names: `algorithmName` or, with `prefix` "workbook",
+/// `workbookAlgorithmName`.
+fn protection_key(prefix: &str, name: &str) -> String {
+    if prefix.is_empty() {
+        return name.to_owned();
+    }
+    let mut c = name.chars();
+    let first = c.next().map(|f| f.to_ascii_uppercase()).unwrap_or_default();
+    format!("{prefix}{first}{}", c.as_str())
+}
+
+/// The password digest of sheet or workbook protection attributes.
+fn protection_to_ods(a: &protect::Attrs, legacy: &str, prefix: &str) -> bo_odf::Protection {
+    use base64::Engine as _;
+    let get = |n: &str| protect::get(a, &protection_key(prefix, n));
+    if let (Some(alg), Some(hash), Some(salt)) =
+        (get("algorithmName"), get("hashValue"), get("saltValue"))
+    {
+        let spin = get("spinCount").unwrap_or("0").trim();
+        return bo_odf::Protection {
+            key: Some(hash.to_owned()),
+            algorithm: Some(format!("{OOXML_HASH_URN}{alg}:{spin}:{salt}")),
+        };
+    }
+    match protect::get(a, legacy).and_then(|h| u16::from_str_radix(h.trim(), 16).ok()) {
+        Some(h) => bo_odf::Protection {
+            key: Some(base64::engine::general_purpose::STANDARD.encode(h.to_be_bytes())),
+            algorithm: Some(LEGACY_HASH_URI.to_owned()),
+        },
+        None => bo_odf::Protection::default(),
+    }
+}
+
+/// The inverse of [`protection_to_ods`]; digests of other algorithms are not kept (the
+/// protection stays, without a password).
+fn protection_from_ods(p: &bo_odf::Protection, legacy: &str, prefix: &str) -> protect::Attrs {
+    use base64::Engine as _;
+    let (Some(key), Some(alg)) = (p.key.as_deref(), p.algorithm.as_deref()) else {
+        return Vec::new();
+    };
+    if alg == LEGACY_HASH_URI {
+        return base64::engine::general_purpose::STANDARD
+            .decode(key.trim())
+            .ok()
+            .and_then(|b| <[u8; 2]>::try_from(b.as_slice()).ok())
+            .map(|b| vec![(legacy.to_owned(), format!("{:04X}", u16::from_be_bytes(b)))])
+            .unwrap_or_default();
+    }
+    let Some(rest) = alg.strip_prefix(OOXML_HASH_URN) else {
+        return Vec::new();
+    };
+    let mut parts = rest.splitn(3, ':');
+    let (Some(name), Some(spin), Some(salt)) = (parts.next(), parts.next(), parts.next()) else {
+        return Vec::new();
+    };
+    if spin.parse::<u32>().is_err() {
+        return Vec::new();
+    }
+    let k = |n: &str| protection_key(prefix, n);
+    vec![
+        (k("algorithmName"), name.to_owned()),
+        (k("hashValue"), key.to_owned()),
+        (k("saltValue"), salt.to_owned()),
+        (k("spinCount"), spin.to_owned()),
+    ]
+}
+
 /// An A1 formula (no `=`) as an OpenFormula expression without the `of:=` prefix.
 fn of_expr(f: &str) -> String {
     let of = bo_odf::to_openformula(f.trim().trim_start_matches('='));
@@ -2346,6 +2440,11 @@ pub fn workbook_to_ods(wb: &Workbook, locale: &Locale) -> bo_odf::SpreadsheetDoc
     let mut names: std::collections::HashMap<u32, Option<String>> =
         std::collections::HashMap::new();
     let mut dxf_names: std::collections::HashMap<u32, String> = std::collections::HashMap::new();
+    // §18.2.29 workbookProtection lockStructure → table:structure-protected.
+    doc.structure_protection = protect::find(&wb.unknown, "workbookProtection")
+        .map(|i| protect::parse_attrs(&wb.unknown[i].xml))
+        .filter(|a| protect::flag(a, "lockStructure", false))
+        .map(|a| protection_to_ods(&a, "workbookPassword", "workbook"));
     let mut cf_names: std::collections::HashMap<(u32, String), String> =
         std::collections::HashMap::new();
     for (si, ws) in wb.sheets.iter().enumerate() {
@@ -2357,6 +2456,11 @@ pub fn workbook_to_ods(wb: &Workbook, locale: &Locale) -> bo_odf::SpreadsheetDoc
         sheet_axes_to_ods(wb, ws, &mut sheet);
         validations_to_ods(si, ws, &mut doc, &mut sheet);
         sheet.page = page_to_ods(ws);
+        // §18.3.1.85 sheetProtection → table:protected.
+        sheet.protection = protect::find(&ws.unknown, "sheetProtection")
+            .map(|i| protect::parse_attrs(&ws.unknown[i].xml))
+            .filter(|a| protect::flag(a, "sheet", false))
+            .map(|a| protection_to_ods(&a, "password", ""));
         // §18.2.6 _xlnm.Print_Area → §19.690 table:print-ranges.
         sheet.print_ranges = ws
             .print_area
@@ -2455,6 +2559,8 @@ pub fn workbook_to_ods(wb: &Workbook, locale: &Locale) -> bo_odf::SpreadsheetDoc
                         // One indent level ≈ 10 pt.
                         indent: (st.indent > 0).then(|| f64::from(st.indent) * 10.0),
                         shrink: st.shrink,
+                        unlocked: !st.locked,
+                        formula_hidden: st.formula_hidden,
                         borders: ods_borders(wb, c.style).0,
                         diagonals: ods_borders(wb, c.style).1,
                         maps: Vec::new(),
@@ -4794,6 +4900,81 @@ mod tests {
     }
 
     #[test]
+    fn ods_keeps_sheet_workbook_and_cell_protection_with_passwords() {
+        use super::protect;
+        let mut e = SheetEngine::with_bundled_fonts();
+        let bytes = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/corpus/sheet/ext-1.xlsx"
+        ))
+        .unwrap();
+        e.open(&bytes, "ext-1.xlsx").unwrap();
+        {
+            let wb = e.wb.as_deref_mut().unwrap();
+            // Sheet 1 keeps its SHA-512 hash; a second sheet gets the legacy 16-bit verifier.
+            let mut ws = Worksheet::new("Cũ");
+            ws.unknown.push(bo_model::sheet::RawXml {
+                after: "sheetProtection".into(),
+                xml: r#"<sheetProtection password="CBEB" sheet="1"/>"#.into(),
+            });
+            wb.sheets.push(ws);
+            protect::protect_workbook(wb, "sổ").unwrap();
+            bo_sheet::style::apply_patch(
+                wb,
+                0,
+                CellRange::parse("B2:C3").unwrap(),
+                &bo_sheet::style::StylePatch {
+                    locked: Some(false),
+                    formula_hidden: Some(true),
+                    ..Default::default()
+                },
+            );
+        }
+        let state = |e: &SheetEngine| {
+            let wb = e.workbook().unwrap();
+            let cell = |r, c| {
+                let st = bo_sheet::style::format_state(wb, 0, r, c, &Locale::default());
+                (st.locked, st.formula_hidden)
+            };
+            (
+                wb.sheets
+                    .iter()
+                    .map(|ws| {
+                        protect::find(&ws.unknown, "sheetProtection")
+                            .map(|i| ws.unknown[i].xml.clone())
+                    })
+                    .collect::<Vec<_>>(),
+                protect::workbook_info(wb),
+                cell(1, 1),
+                cell(0, 0),
+            )
+        };
+        let want = state(&e);
+        assert_eq!(want.2, (false, true));
+        let ods = e.save("ods", 0).unwrap();
+        let mut back = SheetEngine::with_bundled_fonts();
+        back.open(&ods, "a.ods").unwrap();
+        let got = state(&back);
+        assert_eq!((&got.1, got.2, got.3), (&want.1, want.2, want.3));
+        // The same password verifiers, attribute order aside.
+        for (g, w) in got.0.iter().zip(&want.0) {
+            let attrs = |x: &Option<String>| {
+                let mut a = protect::parse_attrs(x.as_deref().unwrap_or_default());
+                a.retain(|(k, _)| k != "objects" && k != "scenarios");
+                a.sort();
+                a
+            };
+            assert_eq!(attrs(g), attrs(w));
+        }
+        // The workbook password still unlocks the structure, a wrong one does not.
+        let wb = back.wb.as_deref_mut().unwrap();
+        assert!(protect::unprotect_workbook(wb, "sai").is_err());
+        protect::unprotect_workbook(wb, "sổ").unwrap();
+        let last = wb.sheets.last_mut().unwrap();
+        assert!(protect::unprotect_sheet(last, "x").is_err());
+    }
+
+    #[test]
     fn opens_ods_and_rejects_garbage() {
         let mut e = engine();
         e.set_input(0, 0, 0, "Hà Nội").unwrap();
@@ -4826,6 +5007,7 @@ mod tests {
             names: Vec::new(),
             validations: Vec::new(),
             database_ranges: Vec::new(),
+            structure_protection: None,
             common_styles: Vec::new(),
         })
         .unwrap();

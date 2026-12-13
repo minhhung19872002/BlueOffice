@@ -27,6 +27,9 @@ pub struct SpreadsheetDoc {
     pub names: Vec<NamedExpression>,
     /// Data validation rules (§9.4.4 `table:content-validations`).
     pub validations: Vec<crate::ContentValidation>,
+    /// `table:structure-protected` on `office:spreadsheet`: sheets cannot be added, removed,
+    /// renamed or moved.
+    pub structure_protection: Option<Protection>,
     /// Common cell styles (styles.xml `office:styles`), e.g. the styles `style:map` applies.
     pub common_styles: Vec<CellStyle>,
     /// Database ranges (§9.4.14 `table:database-ranges`), e.g. ranges with filter buttons.
@@ -317,6 +320,43 @@ pub struct CellStyle {
     pub shrink: bool,
     /// §16.3 `style:map`: conditional styles, the first matching condition wins.
     pub maps: Vec<StyleMap>,
+    /// §20.252 `style:cell-protect` without `protected`: the cell can be edited on a protected
+    /// sheet.
+    pub unlocked: bool,
+    /// `style:cell-protect` with `formula-hidden`.
+    pub formula_hidden: bool,
+}
+
+/// Protection of a table or of the document structure (`table:protected` /
+/// `table:structure-protected`, §19.698 `table:protection-key`, §19.699
+/// `table:protection-key-digest-algorithm`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Protection {
+    /// Base64 digest of the password.
+    pub key: Option<String>,
+    /// Digest algorithm URI.
+    pub algorithm: Option<String>,
+}
+
+fn write_protection(out: &mut String, p: &Protection) {
+    if let Some(k) = &p.key {
+        out.push_str(&format!(r#" table:protection-key="{}""#, escape(k)));
+        if let Some(a) = &p.algorithm {
+            out.push_str(&format!(
+                r#" table:protection-key-digest-algorithm="{}""#,
+                escape(a)
+            ));
+        }
+    }
+}
+
+fn read_protection(e: &Element) -> Protection {
+    Protection {
+        key: e.attr(TABLE, "protection-key").map(str::to_owned),
+        algorithm: e
+            .attr(TABLE, "protection-key-digest-algorithm")
+            .map(str::to_owned),
+    }
 }
 
 /// §16.3 `style:map`.
@@ -375,6 +415,8 @@ pub struct Sheet {
     pub active: bool,
     /// Columns run right to left: §20.394 `style:writing-mode="rl-tb"` on the table style.
     pub rtl: bool,
+    /// `table:protected`: locked cells cannot be edited.
+    pub protection: Option<Protection>,
 }
 
 /// What `settings.xml` says about one table's view.
@@ -1126,6 +1168,9 @@ pub fn read_ods(bytes: &[u8]) -> Result<SpreadsheetDoc> {
         }
     }
     read_names(ss, None, &mut doc.names);
+    if ss.attr(TABLE, "structure-protected") == Some("true") {
+        doc.structure_protection = Some(read_protection(ss));
+    }
     doc.validations = crate::ods_validation::read_validations(ss);
     for list in ss.children_named(TABLE, "database-ranges") {
         for e in list.children_named(TABLE, "database-range") {
@@ -1196,6 +1241,7 @@ pub fn read_ods(bytes: &[u8]) -> Result<SpreadsheetDoc> {
             rtl: t
                 .attr(TABLE, "style-name")
                 .is_some_and(|n| rtl_tables.contains(n)),
+            protection: (t.attr(TABLE, "protected") == Some("true")).then(|| read_protection(t)),
             print_ranges: t.attr(TABLE, "print-ranges").map(str::to_owned),
             page: t
                 .attr(TABLE, "style-name")
@@ -1360,6 +1406,12 @@ fn read_cell_style(st: &Element) -> CellStyle {
                 .filter(|a| *a != 0);
             cs.stacked = e.attr(STYLE, "direction") == Some("ttb");
             cs.shrink = e.attr(STYLE, "shrink-to-fit") == Some("true");
+            if let Some(p) = e.attr(STYLE, "cell-protect") {
+                let words: Vec<&str> = p.split_whitespace().collect();
+                let hidden_all = words.contains(&"hidden-and-protected");
+                cs.unlocked = !hidden_all && !words.contains(&"protected");
+                cs.formula_hidden = hidden_all || words.contains(&"formula-hidden");
+            }
             cs.v_align = e
                 .attr(STYLE, "vertical-align")
                 .filter(|v| matches!(*v, "top" | "middle" | "bottom"))
@@ -1408,9 +1460,19 @@ fn write_cell_style(out: &mut String, cs: &CellStyle) {
         || cs.rotation.is_some()
         || cs.stacked
         || cs.shrink
+        || cs.unlocked
+        || cs.formula_hidden
         || cs.borders.iter().chain(&cs.diagonals).any(Option::is_some)
     {
         out.push_str("<style:table-cell-properties");
+        if cs.unlocked || cs.formula_hidden {
+            let v = match (cs.unlocked, cs.formula_hidden) {
+                (true, false) => "none",
+                (true, true) => "formula-hidden",
+                _ => "protected formula-hidden",
+            };
+            out.push_str(&format!(r#" style:cell-protect="{v}""#));
+        }
         if let Some(b) = &cs.background {
             out.push_str(&format!(r##" fo:background-color="#{}""##, escape(b)));
         }
@@ -1594,6 +1656,10 @@ fn write_table<'a>(
         out.push_str(&format!(r#" table:style-name="taP{k}""#));
     } else if let Some(name) = plain_table_style(sheet) {
         out.push_str(&format!(r#" table:style-name="{name}""#));
+    }
+    if let Some(p) = &sheet.protection {
+        out.push_str(r#" table:protected="true""#);
+        write_protection(out, p);
     }
     if let Some(p) = sheet
         .print_ranges
@@ -2108,7 +2174,12 @@ pub fn write_ods(doc: &SpreadsheetDoc) -> Result<Vec<u8>> {
         }
         content.push_str("</office:automatic-styles>");
     }
-    content.push_str("<office:body><office:spreadsheet>");
+    content.push_str("<office:body><office:spreadsheet");
+    if let Some(p) = &doc.structure_protection {
+        content.push_str(r#" table:structure-protected="true""#);
+        write_protection(&mut content, p);
+    }
+    content.push('>');
     content.push_str(&body);
     content.push_str("</office:spreadsheet></office:body></office:document-content>");
     let mut styles = format!(
@@ -2280,6 +2351,12 @@ mod tests {
                     hide_headers: false,
                     active: false,
                     rtl: true,
+                    protection: Some(Protection {
+                        key: Some("qrs=".into()),
+                        algorithm: Some(
+                            "http://docs.oasis-open.org/office/ns/table/legacy-hash-excel".into(),
+                        ),
+                    }),
                     print_ranges: Some("'Bảng lương'.A1:'Bảng lương'.C3".into()),
                     page: Some(crate::PageSetup {
                         paper: Some((595.3, 841.9)),
@@ -2334,6 +2411,8 @@ mod tests {
             ],
             styles: vec![CellStyle {
                 name: "ce1".into(),
+                unlocked: true,
+                formula_hidden: true,
                 maps: vec![
                     StyleMap {
                         condition: "cell-content-is-between(1,[.$B$1])".into(),
@@ -2386,6 +2465,7 @@ mod tests {
                     sheet: Some(1),
                 },
             ],
+            structure_protection: Some(Protection::default()),
             common_styles: vec![CellStyle {
                 name: "Đỏ".into(),
                 bold: true,

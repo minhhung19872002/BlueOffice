@@ -932,6 +932,9 @@ fn from_ods(src: &bo_odf::SpreadsheetDoc) -> Workbook {
             }
         }
     }
+    for (os, ws) in src.sheets.iter().zip(wb.sheets.iter_mut()) {
+        cf_from_ods(src, os, ws, &mut wb.styles.dxfs);
+    }
     wb.defined_names = src
         .names
         .iter()
@@ -1546,6 +1549,377 @@ fn page_from_ods(p: &bo_odf::PageSetup, ws: &mut Worksheet) {
     ps.different_first = p.header.first.is_some() || p.footer.first.is_some();
 }
 
+/// Conditional format blocks of a sheet as ODF style maps: (ranges, maps). Index `i` is the
+/// block's position in this list.
+type CfBlocks = Vec<(
+    Vec<bo_model::sheet::CellRange>,
+    Vec<(i32, bo_odf::StyleMap)>,
+)>;
+
+/// ODF hex colour (`RRGGBB`) of a spreadsheet colour.
+fn ods_hex(wb: &Workbook, c: &bo_model::sheet::SheetColor) -> Option<String> {
+    bo_sheet::color::resolve_color(c, wb.theme.as_ref())
+        .map(|bo_render::Rgba(r, g, b, _)| format!("{r:02X}{g:02X}{b:02X}"))
+}
+
+/// §18.3.1.10 cfRule → §19.477 `style:condition`; `None` for rules ODF cannot express
+/// (colour scales, data bars, icon sets, top 10, above average, duplicates).
+fn cf_condition(rule: &bo_model::sheet::CfRule) -> Option<String> {
+    let f = |i: usize| rule.formulas.get(i).map(|x| of_expr(x));
+    if rule.kind == "cellIs" {
+        let a = f(0)?;
+        return Some(match rule.operator.as_deref().unwrap_or("between") {
+            "between" => format!("cell-content-is-between({a},{})", f(1)?),
+            "notBetween" => format!("cell-content-is-not-between({a},{})", f(1)?),
+            "equal" => format!("cell-content()={a}"),
+            "notEqual" => format!("cell-content()!={a}"),
+            "greaterThan" => format!("cell-content()>{a}"),
+            "lessThan" => format!("cell-content()<{a}"),
+            "greaterThanOrEqual" => format!("cell-content()>={a}"),
+            "lessThanOrEqual" => format!("cell-content()<={a}"),
+            _ => return None,
+        });
+    }
+    // Expression rules and the text, blank, error and date rules carry their formula.
+    matches!(
+        rule.kind.as_str(),
+        "expression"
+            | "containsText"
+            | "notContainsText"
+            | "beginsWith"
+            | "endsWith"
+            | "containsBlanks"
+            | "notContainsBlanks"
+            | "containsErrors"
+            | "notContainsErrors"
+            | "timePeriod"
+    )
+    .then(|| f(0).map(|x| format!("is-true-formula({x})")))
+    .flatten()
+}
+
+/// The conditional formats of a sheet as ODF style maps, adding the formats they apply as
+/// common styles (`CF{dxf}`).
+fn cf_to_ods(
+    wb: &Workbook,
+    ws: &Worksheet,
+    doc: &mut bo_odf::SpreadsheetDoc,
+    dxf_names: &mut std::collections::HashMap<u32, String>,
+) -> CfBlocks {
+    let mut out = Vec::new();
+    for block in ws
+        .conditional_formats
+        .iter()
+        .filter(|b| !b.pivot)
+        .take(1000)
+    {
+        let Some(first) = block.sqref.first() else {
+            continue;
+        };
+        let base = format!("'{}'.{}", ws.name.replace('\'', "''"), first.first);
+        let mut rules: Vec<&bo_model::sheet::CfRule> = block.rules.iter().collect();
+        rules.sort_by_key(|r| r.priority);
+        let mut maps = Vec::new();
+        for rule in rules {
+            let (Some(dxf), Some(condition)) = (rule.dxf_id, cf_condition(rule)) else {
+                continue;
+            };
+            let Some(d) = wb.styles.dxfs.get(dxf as usize) else {
+                continue;
+            };
+            let apply = dxf_names
+                .entry(dxf)
+                .or_insert_with(|| {
+                    let name = format!("CF{dxf}");
+                    let font = d.font.as_ref();
+                    let background = match &d.fill {
+                        Some(bo_model::sheet::Fill::Pattern(p))
+                            if p.pattern.as_deref() != Some("none") =>
+                        {
+                            p.bg.as_ref().or(p.fg.as_ref()).and_then(|c| ods_hex(wb, c))
+                        }
+                        _ => None,
+                    };
+                    doc.common_styles.push(bo_odf::CellStyle {
+                        name: name.clone(),
+                        bold: font.is_some_and(|f| f.bold),
+                        italic: font.is_some_and(|f| f.italic),
+                        underline: font
+                            .and_then(|f| f.underline.as_deref())
+                            .is_some_and(|u| u != "none"),
+                        strike: font.is_some_and(|f| f.strike),
+                        color: font
+                            .and_then(|f| f.color.as_ref())
+                            .and_then(|c| ods_hex(wb, c)),
+                        background,
+                        ..bo_odf::CellStyle::default()
+                    });
+                    name
+                })
+                .clone();
+            maps.push((
+                rule.priority,
+                bo_odf::StyleMap {
+                    condition,
+                    apply_style: apply,
+                    base_cell: Some(base.clone()),
+                },
+            ));
+        }
+        if !maps.is_empty() {
+            out.push((block.sqref.clone(), maps));
+        }
+    }
+    out
+}
+
+/// The style name of a cell in conditional format ranges: a copy of `style` with the maps of
+/// every block the cell is in (made once per style and set of blocks).
+fn cf_style(
+    doc: &mut bo_odf::SpreadsheetDoc,
+    cf: &CfBlocks,
+    cf_names: &mut std::collections::HashMap<(u32, String), String>,
+    style: Option<String>,
+    xf: u32,
+    row: u32,
+    col: u32,
+) -> Option<String> {
+    let at = bo_model::sheet::CellRef::new(row, col);
+    let blocks: Vec<usize> = cf
+        .iter()
+        .enumerate()
+        .filter(|(_, (ranges, _))| ranges.iter().any(|r| r.contains(at)))
+        .map(|(i, _)| i)
+        .collect();
+    if blocks.is_empty() {
+        return style;
+    }
+    // Block indices are per sheet: the key carries the maps' base cell through the blocks.
+    let key = blocks
+        .iter()
+        .map(|&i| {
+            format!(
+                "{}#{i}",
+                cf[i].1[0].1.base_cell.as_deref().unwrap_or_default()
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("|");
+    let name = cf_names
+        .entry((xf, key))
+        .or_insert_with(|| {
+            let mut cs = style
+                .as_deref()
+                .and_then(|n| doc.styles.iter().find(|s| s.name == n))
+                .cloned()
+                .unwrap_or_default();
+            cs.name = format!("ce{xf}_cf{}", doc.styles.len());
+            // ODF applies the first matching map: order them by rule priority.
+            let mut maps: Vec<&(i32, bo_odf::StyleMap)> =
+                blocks.iter().flat_map(|&i| cf[i].1.iter()).collect();
+            maps.sort_by_key(|(p, _)| *p);
+            cs.maps = maps.into_iter().map(|(_, m)| m.clone()).collect();
+            let name = cs.name.clone();
+            doc.styles.push(cs);
+            name
+        })
+        .clone();
+    Some(name)
+}
+
+/// Cells (row, column) that use one set of style maps.
+type CfGroup<'a> = (&'a [bo_odf::StyleMap], Vec<(u32, u32)>);
+
+/// Splits `s` at top-level `,` or `;` (outside quotes, brackets and parentheses).
+fn split_args(s: &str) -> Vec<&str> {
+    let (mut depth, mut quoted, mut start) = (0i32, false, 0);
+    let mut out = Vec::new();
+    for (i, c) in s.char_indices() {
+        match c {
+            '"' => quoted = !quoted,
+            '(' | '[' | '{' if !quoted => depth += 1,
+            ')' | ']' | '}' if !quoted => depth -= 1,
+            ',' | ';' if !quoted && depth == 0 => {
+                out.push(s[start..i].trim());
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    out.push(s[start..].trim());
+    out
+}
+
+/// §19.477 `style:condition` → cfRule kind, operator and formulas.
+fn cf_rule_from_ods(cond: &str) -> Option<(&'static str, Option<&'static str>, Vec<String>)> {
+    let c = cond.trim();
+    let c = c.strip_prefix("of:").unwrap_or(c).trim();
+    let from = |e: &str| bo_odf::from_openformula(&format!("of:={}", e.trim()));
+    if let Some(inner) = c
+        .strip_prefix("is-true-formula(")
+        .and_then(|x| x.strip_suffix(')'))
+    {
+        return Some(("expression", None, vec![from(inner)?]));
+    }
+    for (prefix, op) in [
+        ("cell-content-is-between(", "between"),
+        ("cell-content-is-not-between(", "notBetween"),
+    ] {
+        if let Some(inner) = c.strip_prefix(prefix).and_then(|x| x.strip_suffix(')')) {
+            let args = split_args(inner);
+            let [a, b] = args.as_slice() else {
+                return None;
+            };
+            return Some(("cellIs", Some(op), vec![from(a)?, from(b)?]));
+        }
+    }
+    let rest = c.strip_prefix("cell-content()")?.trim_start();
+    let (op, v) = [
+        (">=", "greaterThanOrEqual"),
+        ("<=", "lessThanOrEqual"),
+        ("!=", "notEqual"),
+        ("=", "equal"),
+        (">", "greaterThan"),
+        ("<", "lessThan"),
+    ]
+    .iter()
+    .find_map(|(sym, op)| rest.strip_prefix(sym).map(|v| (*op, v)))?;
+    Some(("cellIs", Some(op), vec![from(v)?]))
+}
+
+/// Cells whose style has `style:map` children → conditional format blocks, one per distinct set
+/// of maps; the applied common styles become `dxf` formats.
+fn cf_from_ods(
+    src: &bo_odf::SpreadsheetDoc,
+    os: &bo_odf::Sheet,
+    ws: &mut Worksheet,
+    dxfs: &mut Vec<bo_model::sheet::Dxf>,
+) {
+    use bo_model::sheet::{CellRange, CellRef, CfRule, ConditionalFormat, Dxf, Fill, Font};
+    let styles: std::collections::HashMap<&str, &bo_odf::CellStyle> = src
+        .styles
+        .iter()
+        .filter(|s| !s.maps.is_empty())
+        .map(|s| (s.name.as_str(), s))
+        .collect();
+    if styles.is_empty() {
+        return;
+    }
+    // Cells by the maps they use, in sheet order.
+    let mut groups: Vec<CfGroup<'_>> = Vec::new();
+    for c in &os.cells {
+        let Some(st) = c.style.as_deref().and_then(|n| styles.get(n)) else {
+            continue;
+        };
+        if let Some(i) = groups.iter().position(|(m, _)| *m == st.maps.as_slice()) {
+            groups[i].1.push((c.row, c.col));
+        } else if groups.len() < 1000 {
+            groups.push((&st.maps, vec![(c.row, c.col)]));
+        }
+    }
+    let mut dxf_ids: std::collections::HashMap<&str, u32> = std::collections::HashMap::new();
+    let mut priority = 0;
+    for (maps, mut cells) in groups {
+        cells.sort_unstable();
+        // Runs along rows, then runs of rows with the same columns.
+        let mut runs: Vec<CellRange> = Vec::new();
+        for (r, c) in cells {
+            match runs.last_mut() {
+                Some(l) if l.first.row == r && l.last.col + 1 == c => l.last.col = c,
+                _ => runs.push(CellRange::single(CellRef::new(r, c))),
+            }
+        }
+        let mut sqref: Vec<CellRange> = Vec::new();
+        for run in runs {
+            match sqref.iter_mut().rev().find(|s| {
+                s.first.col == run.first.col
+                    && s.last.col == run.last.col
+                    && s.last.row + 1 == run.first.row
+            }) {
+                Some(s) => s.last.row = run.last.row,
+                None => sqref.push(run),
+            }
+        }
+        // Relative references count from the base cell: keep it the first cell of the ranges.
+        if let Some(base) = maps
+            .first()
+            .and_then(|m| m.base_cell.as_deref())
+            .and_then(|b| bo_odf::odf_ranges(b).into_iter().next())
+            .and_then(|(_, r)| CellRef::parse(&r))
+        {
+            if sqref.first().is_none_or(|f| f.first != base) {
+                sqref.insert(0, CellRange::single(base));
+            }
+        }
+        let mut rules = Vec::new();
+        for m in maps {
+            let Some((kind, operator, formulas)) = cf_rule_from_ods(&m.condition) else {
+                continue;
+            };
+            let dxf_id = if let Some(&id) = dxf_ids.get(m.apply_style.as_str()) {
+                id
+            } else {
+                let cs = src.common_styles.iter().find(|s| s.name == m.apply_style);
+                let hex = |h: &Option<String>| {
+                    h.as_ref().map(|h| bo_model::sheet::SheetColor {
+                        rgb: Some(format!("FF{h}")),
+                        ..Default::default()
+                    })
+                };
+                let dxf = Dxf {
+                    font: cs
+                        .filter(|s| {
+                            s.bold || s.italic || s.underline || s.strike || s.color.is_some()
+                        })
+                        .map(|s| Font {
+                            bold: s.bold,
+                            italic: s.italic,
+                            underline: s.underline.then(|| "single".to_owned()),
+                            strike: s.strike,
+                            color: hex(&s.color),
+                            ..Font::default()
+                        }),
+                    fill: cs.and_then(|s| hex(&s.background)).map(|c| {
+                        Fill::Pattern(bo_model::sheet::PatternFill {
+                            bg: Some(c),
+                            ..Default::default()
+                        })
+                    }),
+                    ..Dxf::default()
+                };
+                let Ok(id) = u32::try_from(dxfs.len()) else {
+                    continue;
+                };
+                dxfs.push(dxf);
+                dxf_ids.insert(&m.apply_style, id);
+                id
+            };
+            priority += 1;
+            rules.push(CfRule {
+                kind: kind.to_owned(),
+                priority,
+                dxf_id: Some(dxf_id),
+                operator: operator.map(str::to_owned),
+                formulas,
+                ..CfRule::default()
+            });
+        }
+        // Only the first matching map applies in ODF.
+        if rules.len() > 1 {
+            for r in &mut rules {
+                r.stop_if_true = true;
+            }
+        }
+        if !rules.is_empty() {
+            ws.conditional_formats.push(ConditionalFormat {
+                sqref,
+                rules,
+                ..ConditionalFormat::default()
+            });
+        }
+    }
+}
+
 /// An A1 formula (no `=`) as an OpenFormula expression without the `of:=` prefix.
 fn of_expr(f: &str) -> String {
     let of = bo_odf::to_openformula(f.trim().trim_start_matches('='));
@@ -1893,7 +2267,11 @@ pub fn workbook_to_ods(wb: &Workbook, locale: &Locale) -> bo_odf::SpreadsheetDoc
     let mut doc = bo_odf::SpreadsheetDoc::default();
     let mut names: std::collections::HashMap<u32, Option<String>> =
         std::collections::HashMap::new();
+    let mut dxf_names: std::collections::HashMap<u32, String> = std::collections::HashMap::new();
+    let mut cf_names: std::collections::HashMap<(u32, String), String> =
+        std::collections::HashMap::new();
     for (si, ws) in wb.sheets.iter().enumerate() {
+        let cf = cf_to_ods(wb, ws, &mut doc, &mut dxf_names);
         let mut sheet = bo_odf::Sheet {
             name: ws.name.clone(),
             ..bo_odf::Sheet::default()
@@ -2001,12 +2379,15 @@ pub fn workbook_to_ods(wb: &Workbook, locale: &Locale) -> bo_odf::SpreadsheetDoc
                         shrink: st.shrink,
                         borders: ods_borders(wb, c.style).0,
                         diagonals: ods_borders(wb, c.style).1,
+                        maps: Vec::new(),
                     };
                     let name = cs.name.clone();
                     doc.styles.push(cs);
                     Some(name)
                 })
                 .clone();
+            // Cells in conditional format ranges use a copy of their style with the maps.
+            let style = cf_style(&mut doc, &cf, &mut cf_names, style, c.style, row, col);
             sheet.cells.push(bo_odf::Cell {
                 row,
                 col,
@@ -4202,6 +4583,51 @@ mod tests {
     }
 
     #[test]
+    fn ods_keeps_conditional_formats_that_compare_or_test_a_formula() {
+        // How the cells look: value comparisons and formula rules (colour scales, data bars
+        // and icon sets have no ODF 1.3 form, so only the columns without them are compared).
+        let look = |e: &SheetEngine, cols: std::ops::Range<u32>| {
+            let wb = e.workbook().unwrap();
+            let mut v: Vec<_> = bo_sheet::cf::evaluate(wb, 0, 0..40, cols, Some(46_000.0))
+                .into_iter()
+                .map(|(k, f)| {
+                    (
+                        k,
+                        f.fill,
+                        f.font_color,
+                        f.bold,
+                        f.italic,
+                        f.strike,
+                        f.underline,
+                    )
+                })
+                .filter(|(_, fill, color, ..)| fill.is_some() || color.is_some())
+                .collect();
+            v.sort_by_key(|x| x.0);
+            v
+        };
+        for (name, cols) in [
+            ("cf-1.xlsx", 0..2),
+            ("writer-cf-custom-1.xlsx", 0..4),
+            ("writer-cf-custom-2.xlsx", 0..4),
+        ] {
+            let bytes = std::fs::read(format!(
+                "{}/../../tests/corpus/sheet/{name}",
+                env!("CARGO_MANIFEST_DIR")
+            ))
+            .unwrap();
+            let mut e = SheetEngine::with_bundled_fonts();
+            e.open(&bytes, name).unwrap();
+            let want = look(&e, cols.clone());
+            assert_ne!(want, Vec::new(), "{name}");
+            let ods = e.save("ods", 0).unwrap();
+            let mut back = SheetEngine::with_bundled_fonts();
+            back.open(&ods, "a.ods").unwrap();
+            assert_eq!(look(&back, cols), want, "{name}");
+        }
+    }
+
+    #[test]
     fn opens_ods_and_rejects_garbage() {
         let mut e = engine();
         e.set_input(0, 0, 0, "Hà Nội").unwrap();
@@ -4234,6 +4660,7 @@ mod tests {
             names: Vec::new(),
             validations: Vec::new(),
             database_ranges: Vec::new(),
+            common_styles: Vec::new(),
         })
         .unwrap();
         let info = e.open(&ods, "a.ods").unwrap();

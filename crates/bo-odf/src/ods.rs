@@ -27,6 +27,8 @@ pub struct SpreadsheetDoc {
     pub names: Vec<NamedExpression>,
     /// Data validation rules (§9.4.4 `table:content-validations`).
     pub validations: Vec<crate::ContentValidation>,
+    /// Common cell styles (styles.xml `office:styles`), e.g. the styles `style:map` applies.
+    pub common_styles: Vec<CellStyle>,
     /// Database ranges (§9.4.14 `table:database-ranges`), e.g. ranges with filter buttons.
     pub database_ranges: Vec<DatabaseRange>,
 }
@@ -313,6 +315,20 @@ pub struct CellStyle {
     pub indent: Option<f64>,
     /// §20.357 `style:shrink-to-fit`.
     pub shrink: bool,
+    /// §16.3 `style:map`: conditional styles, the first matching condition wins.
+    pub maps: Vec<StyleMap>,
+}
+
+/// §16.3 `style:map`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct StyleMap {
+    /// §19.477 `style:condition`, e.g. `cell-content()>5`, `cell-content-is-between(1,9)`,
+    /// `is-true-formula(MOD([.A1];2)=0)`.
+    pub condition: String,
+    /// `style:apply-style-name`: a common style ([`SpreadsheetDoc::common_styles`]).
+    pub apply_style: String,
+    /// `style:base-cell-address`: relative references in the condition start there.
+    pub base_cell: Option<String>,
 }
 
 /// The two diagonals, in [`CellStyle::diagonals`] order.
@@ -882,6 +898,14 @@ pub fn read_ods(bytes: &[u8]) -> Result<SpreadsheetDoc> {
             }
         }
         masters = crate::ods_page::read_master_pages(&styles);
+        if let Some(common) = styles.child(OFFICE, "styles") {
+            doc.common_styles = common
+                .children_named(STYLE, "style")
+                .filter(|st| st.attr(STYLE, "family") == Some("table-cell"))
+                .take(10_000)
+                .map(read_cell_style)
+                .collect();
+        }
     }
     if let Some(auto) = content.child(OFFICE, "automatic-styles") {
         crate::numfmt::read_number_styles(auto, &mut codes);
@@ -1113,6 +1137,21 @@ fn read_cell_style(st: &Element) -> CellStyle {
         ..CellStyle::default()
     };
     for e in st.elements() {
+        if e.is(STYLE, "map") {
+            if let (Some(c), Some(a)) = (
+                e.attr(STYLE, "condition"),
+                e.attr(STYLE, "apply-style-name"),
+            ) {
+                if cs.maps.len() < 64 {
+                    cs.maps.push(StyleMap {
+                        condition: c.to_owned(),
+                        apply_style: a.to_owned(),
+                        base_cell: e.attr(STYLE, "base-cell-address").map(str::to_owned),
+                    });
+                }
+            }
+            continue;
+        }
         if e.is(STYLE, "text-properties") {
             cs.bold = e.attr(FO, "font-weight") == Some("bold");
             cs.italic = e.attr(FO, "font-style") == Some("italic");
@@ -1263,6 +1302,17 @@ fn write_cell_style(out: &mut String, cs: &CellStyle) {
     }
     if !t.is_empty() {
         out.push_str(&format!("<style:text-properties{t}/>"));
+    }
+    for m in &cs.maps {
+        out.push_str(&format!(
+            r#"<style:map style:condition="{}" style:apply-style-name="{}""#,
+            escape(&m.condition),
+            escape(&m.apply_style)
+        ));
+        if let Some(b) = &m.base_cell {
+            out.push_str(&format!(r#" style:base-cell-address="{}""#, escape(b)));
+        }
+        out.push_str("/>");
     }
     out.push_str("</style:style>");
 }
@@ -1841,8 +1891,12 @@ pub fn write_ods(doc: &SpreadsheetDoc) -> Result<Vec<u8>> {
     content.push_str(&body);
     content.push_str("</office:spreadsheet></office:body></office:document-content>");
     let mut styles = format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-styles {XMLNS}><office:styles/>"
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-styles {XMLNS}><office:styles>"
     );
+    for cs in &doc.common_styles {
+        write_cell_style(&mut styles, cs);
+    }
+    styles.push_str("</office:styles>");
     if !paged.is_empty() {
         styles.push_str("<office:automatic-styles>");
         for (k, _, p) in &paged {
@@ -2044,6 +2098,18 @@ mod tests {
             ],
             styles: vec![CellStyle {
                 name: "ce1".into(),
+                maps: vec![
+                    StyleMap {
+                        condition: "cell-content-is-between(1,[.$B$1])".into(),
+                        apply_style: "Đỏ".into(),
+                        base_cell: Some("'Bảng lương'.A1".into()),
+                    },
+                    StyleMap {
+                        condition: "is-true-formula(MOD(ROW([.A1]);2)=0)".into(),
+                        apply_style: "Đỏ".into(),
+                        base_cell: None,
+                    },
+                ],
                 bold: true,
                 italic: true,
                 underline: true,
@@ -2084,6 +2150,13 @@ mod tests {
                     sheet: Some(1),
                 },
             ],
+            common_styles: vec![CellStyle {
+                name: "Đỏ".into(),
+                bold: true,
+                color: Some("9C0006".into()),
+                background: Some("FFC7CE".into()),
+                ..CellStyle::default()
+            }],
             database_ranges: vec![DatabaseRange {
                 name: "__Anonymous_Sheet_DB__0".into(),
                 target: "'Bảng lương'.A1:'Bảng lương'.C3".into(),

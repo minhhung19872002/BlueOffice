@@ -58,6 +58,8 @@ pub struct SlideSpec {
     pub background_gradient: Option<GradientSpec>,
     /// Slide transition (§19.3.1.50 `transition`).
     pub transition: Option<TransitionSpec>,
+    /// Main-sequence effects (§19.3.1.48 `timing`), in order.
+    pub animations: Vec<AnimSpec>,
 }
 
 /// A slide transition (§19.3.1.50 `transition`).
@@ -75,6 +77,40 @@ pub struct TransitionSpec {
 }
 
 /// `p:transition` of a transition spec (attributes `spd`, `advTm`; one effect child).
+/// An effect of a slide's main sequence on one of its shapes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AnimSpec {
+    /// Index of the target in [`SlideSpec::shapes`].
+    pub shape: usize,
+    /// The effect (its `shape_id` is replaced by the target's id).
+    pub animation: bo_model::slide::Animation,
+}
+
+/// §19.3.1.48 timing of the effects whose target was written (`written` = shape index → id).
+fn timing_xml(anims: &[AnimSpec], written: &[(usize, u32)]) -> String {
+    let animations: Vec<_> = anims
+        .iter()
+        .filter_map(|a| {
+            let id = written.iter().find(|(k, _)| *k == a.shape)?.1;
+            let mut x = a.animation.clone();
+            x.shape_id = id;
+            Some(x)
+        })
+        .collect();
+    if animations.is_empty() {
+        return String::new();
+    }
+    let t = bo_model::slide::Timing {
+        animations,
+        ..bo_model::slide::Timing::default()
+    };
+    let mut out = String::new();
+    if let Some(x) = crate::anim::write_timing(&t) {
+        bo_drawingml::dom::write_element(&x.xml, &mut out);
+    }
+    out
+}
+
 fn transition_xml(t: &TransitionSpec) -> String {
     let mut a = String::new();
     if let Some(sp) = t
@@ -1099,6 +1135,7 @@ pub fn build_pptx(deck: &DeckSpec) -> Result<Vec<u8>, bo_opc::OpcError> {
             &format!("../slideLayouts/slideLayout{layout}.xml"),
         )];
         let mut shapes = String::new();
+        let mut written: Vec<(usize, u32)> = Vec::new();
         for (k, sh) in s.shapes.iter().enumerate() {
             let id = u32::try_from(k).unwrap_or(u32::MAX - 2).saturating_add(2);
             let rid = match &sh.picture {
@@ -1123,6 +1160,7 @@ pub fn build_pptx(deck: &DeckSpec) -> Result<Vec<u8>, bo_opc::OpcError> {
             if sh.picture.is_some() && rid.is_none() {
                 continue;
             }
+            written.push((k, id));
             let clip = match (&sh.media, &rid) {
                 (Some(m), Some(_)) if clip_type(&m.ext).is_some() => {
                     clip_n += 1;
@@ -1178,11 +1216,12 @@ pub fn build_pptx(deck: &DeckSpec) -> Result<Vec<u8>, bo_opc::OpcError> {
             .as_ref()
             .map(transition_xml)
             .unwrap_or_default();
+        let timing = timing_xml(&s.animations, &written);
         let name = format!("/ppt/slides/slide{}.xml", i + 1);
         pkg.put_part(
             &name,
             format!(
-                r"{DECL}<p:sld {NS}><p:cSld>{bg}<p:spTree>{TREE_HEAD}{shapes}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>{transition}</p:sld>"
+                r"{DECL}<p:sld {NS}><p:cSld>{bg}<p:spTree>{TREE_HEAD}{shapes}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>{transition}{timing}</p:sld>"
             )
             .into_bytes(),
         );
@@ -1234,6 +1273,7 @@ mod tests {
                 SlideSpec {
                     background_gradient: None,
                     transition: None,
+                    animations: Vec::new(),
                     layout: LayoutKind::Title,
                     shapes: vec![ShapeSpec {
                         placeholder: Some(Placeholder::CenterTitle),

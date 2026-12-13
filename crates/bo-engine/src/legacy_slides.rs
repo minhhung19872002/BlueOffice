@@ -166,6 +166,7 @@ pub(crate) fn ppt_deck(deck: &bo_binary::PptDeck) -> DeckSpec {
             background: None,
             background_gradient: None,
             transition: None,
+            animations: Vec::new(),
         });
     }
     out
@@ -268,6 +269,7 @@ pub(crate) fn odp_deck(deck: &bo_odf::OdpDeck) -> DeckSpec {
             background: slide.background.clone(),
             background_gradient: slide.background_gradient.as_ref().map(gradient_spec),
             transition: slide.transition.as_ref().map(transition_spec),
+            animations: anim_specs(&slide.animations),
         });
     }
     out
@@ -1045,6 +1047,116 @@ fn flat_table(t: &bo_pptx::FlatTable) -> bo_odf::OdpTable {
 /// A deck flattened to what its slides show → an `.odp` deck (the inverse direction of
 /// [`odp_deck`]): placeholders keep their `presentation:class` (§19.392), everything else is
 /// a plain shape with explicit paint so no ODF default style shows through.
+/// The slide's main-sequence entrance and exit effects on the shapes they target (a group's
+/// effect plays on all its parts). Emphasis, motion paths and effects started by a click on a
+/// shape have no ODF counterpart here and are left out.
+fn odp_anims(s: &bo_pptx::FlatSlide) -> Vec<bo_odf::OdpAnim> {
+    use bo_model::slide::{AnimClass, AnimEffect, AnimTrigger};
+    s.animations
+        .iter()
+        .filter(|a| a.trigger_shape.is_none())
+        .filter_map(|a| {
+            let exit = match a.class {
+                AnimClass::Entrance => false,
+                AnimClass::Exit => true,
+                _ => return None,
+            };
+            let shapes: Vec<usize> = s
+                .shapes
+                .iter()
+                .enumerate()
+                .filter(|(_, f)| f.source_id == Some(a.shape_id))
+                .map(|(i, _)| i)
+                .collect();
+            if shapes.is_empty() {
+                return None;
+            }
+            let effect = match &a.effect {
+                AnimEffect::Appear => "appear",
+                AnimEffect::FlyIn => "flyIn",
+                AnimEffect::Wipe => "wipe",
+                AnimEffect::Named(n) => n.as_str(),
+                AnimEffect::Fade | AnimEffect::Other => "fade",
+            };
+            Some(bo_odf::OdpAnim {
+                shapes,
+                exit,
+                effect: effect.to_owned(),
+                direction: a.direction.clone(),
+                trigger: match a.trigger {
+                    AnimTrigger::OnClick => "on-click",
+                    AnimTrigger::WithPrevious => "with-previous",
+                    AnimTrigger::AfterPrevious => "after-previous",
+                }
+                .to_owned(),
+                delay_ms: a.delay_ms,
+                dur_ms: a.dur_ms,
+            })
+        })
+        .collect()
+}
+
+/// `.odp` effects → main-sequence effects, one per target shape (the others start with the
+/// first). Names outside the entrance catalog play as a fade.
+fn anim_specs(anims: &[bo_odf::OdpAnim]) -> Vec<bo_pptx::build::AnimSpec> {
+    use bo_model::slide::{AnimClass, AnimEffect, AnimOptions, AnimTrigger, Animation};
+    let mut out = Vec::new();
+    for a in anims {
+        let effect = match a.effect.as_str() {
+            "appear" => AnimEffect::Appear,
+            "fade" => AnimEffect::Fade,
+            "flyIn" => AnimEffect::FlyIn,
+            "wipe" => AnimEffect::Wipe,
+            n if bo_pptx::anim_catalog::by_id(n)
+                .is_some_and(|d| d.class == bo_pptx::anim_catalog::Class::EntranceExit) =>
+            {
+                AnimEffect::Named(n.to_owned())
+            }
+            _ => AnimEffect::Fade,
+        };
+        let direction = match effect {
+            AnimEffect::Appear | AnimEffect::Fade => None,
+            _ => a.direction.clone(),
+        };
+        let first = match a.trigger.as_str() {
+            "on-click" => AnimTrigger::OnClick,
+            "after-previous" => AnimTrigger::AfterPrevious,
+            _ => AnimTrigger::WithPrevious,
+        };
+        for (k, &shape) in a.shapes.iter().enumerate() {
+            out.push(bo_pptx::build::AnimSpec {
+                shape,
+                animation: Animation {
+                    shape_id: 0,
+                    class: if a.exit {
+                        AnimClass::Exit
+                    } else {
+                        AnimClass::Entrance
+                    },
+                    effect: effect.clone(),
+                    direction: direction.clone(),
+                    trigger: if k == 0 {
+                        first
+                    } else {
+                        AnimTrigger::WithPrevious
+                    },
+                    delay_ms: a.delay_ms.min(600_000),
+                    dur_ms: a.dur_ms.clamp(1, 600_000),
+                    preset_id: None,
+                    preset_subtype: None,
+                    repeat: None,
+                    trigger_shape: None,
+                    trigger_bookmark: None,
+                    iterate: None,
+                    opts: AnimOptions::default(),
+                    source: None,
+                },
+            });
+        }
+    }
+    out
+}
+
 pub(crate) fn odp_from_flat(deck: &bo_pptx::FlatDeck) -> bo_odf::OdpDeck {
     bo_odf::OdpDeck {
         width: deck.width,
@@ -1058,6 +1170,7 @@ pub(crate) fn odp_from_flat(deck: &bo_pptx::FlatDeck) -> bo_odf::OdpDeck {
                 background: s.background.map(hex3),
                 background_gradient: s.background_gradient.as_ref().map(odp_gradient),
                 transition: s.transition.as_ref().and_then(odp_transition),
+                animations: odp_anims(s),
                 notes: s.notes.clone(),
                 shapes: s
                     .shapes

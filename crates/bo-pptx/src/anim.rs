@@ -486,7 +486,13 @@ fn parse_effect(ctn: &XmlElement) -> Option<Animation> {
         } else {
             vals.first()
         };
-        Some((attr, far.copied().unwrap_or_default().to_owned()))
+        let far = far.copied().unwrap_or_default();
+        // A coordinate kept where it is (`#ppt_x` → `#ppt_x`) does not say where the shape
+        // flies from: the other one does.
+        if far.trim() == format!("#{attr}") {
+            return None;
+        }
+        Some((attr, far.to_owned()))
     });
     let (effect, direction) = if let Some(f) = filter {
         if f.starts_with("fade") {

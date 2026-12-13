@@ -105,6 +105,9 @@ pub struct FlatShape {
     pub shadow: Option<FlatShadow>,
     /// The video or audio clip a picture plays (`picture` is its poster frame).
     pub media: Option<crate::build::MediaSpec>,
+    /// `cNvPr@id` of the slide's top-level shape this one comes from (a group's parts share
+    /// the group's); `None` for master and layout shapes.
+    pub source_id: Option<u32>,
     /// Picture bytes and the part's extension.
     pub picture: Option<(Vec<u8>, String)>,
     /// Text.
@@ -373,6 +376,8 @@ pub struct FlatSlide {
     pub notes: Vec<String>,
     /// Slide transition (§19.3.1.50), as the slide has it.
     pub transition: Option<bo_model::slide::Transition>,
+    /// Main-sequence effects (§19.5 timing), targeting [`FlatShape::source_id`].
+    pub animations: Vec<bo_model::slide::Animation>,
 }
 
 /// A presentation.
@@ -586,6 +591,7 @@ fn node(
             };
             out.push(FlatShape {
                 media: None,
+                source_id: None,
                 shadow: super::shadow_of(cx, props.effects.as_ref(), style)
                     .map(|sh| flat_shadow(cx, &sh, fph)),
                 geometry,
@@ -963,6 +969,11 @@ pub fn flatten_slide_with(
     levels.push(Level::Slide(index));
     let mut out = FlatSlide {
         transition: slide.transition.clone(),
+        animations: slide
+            .timing
+            .as_ref()
+            .map(|t| t.animations.clone())
+            .unwrap_or_default(),
         ..FlatSlide::default()
     };
     // Background: the nearest level that defines one (§19.3.1.1 bg).
@@ -1015,7 +1026,14 @@ pub fn flatten_slide_with(
             if !is_slide && super::is_placeholder(n) {
                 continue;
             }
+            let first = out.shapes.len();
             node(&cx, n, Frame::root(), 0, &mut fonts, &mut out.shapes);
+            if is_slide {
+                let id = n.nv().map(|v| v.id);
+                for s in &mut out.shapes[first..] {
+                    s.source_id = id;
+                }
+            }
         }
     }
     if let Some(notes) = &slide.notes {

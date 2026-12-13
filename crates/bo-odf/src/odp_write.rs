@@ -25,7 +25,7 @@ use crate::{Result, MIME_ODP};
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
-const NS_PRESENTATION: &str = r#"xmlns:presentation="urn:oasis:names:tc:opendocument:xmlns:presentation:1.0" xmlns:smil="urn:oasis:names:tc:opendocument:xmlns:smil-compatible:1.0""#;
+const NS_PRESENTATION: &str = r#"xmlns:presentation="urn:oasis:names:tc:opendocument:xmlns:presentation:1.0" xmlns:smil="urn:oasis:names:tc:opendocument:xmlns:smil-compatible:1.0" xmlns:anim="urn:oasis:names:tc:opendocument:xmlns:animation:1.0""#;
 
 /// An ODF length in points of `emu` (1 pt = 12 700 EMU).
 fn pt(emu: i64) -> String {
@@ -832,8 +832,23 @@ fn write_slide(
         bg.map_or_else(String::new, |s| format!(r#" draw:style-name="{s}""#))
     );
     for (z, s) in slide.shapes.iter().enumerate() {
-        write_shape(out, styles, pics, s, z);
+        let animated = slide.animations.iter().any(|a| a.shapes.contains(&z));
+        if !animated {
+            write_shape(out, styles, pics, s, z);
+            continue;
+        }
+        // §19.914 xml:id (with the older §19.126 draw:id) names the shape the effects target.
+        let mut el = String::new();
+        write_shape(&mut el, styles, pics, s, z);
+        let id = crate::odp_anim::shape_id(i, z);
+        let z_attr = format!(r#" draw:z-index="{z}""#);
+        out.push_str(&el.replacen(
+            &z_attr,
+            &format!(r#"{z_attr} xml:id="{id}" draw:id="{id}""#),
+            1,
+        ));
     }
+    crate::odp_anim::write_animations(out, i, &slide.animations);
     if !slide.notes.is_empty() {
         // §16.33 presentation:notes: the slide's thumbnail above its notes.
         let notes = OdpShape {
@@ -944,6 +959,7 @@ mod tests {
                     background: Some("FFF2CC".into()),
                     background_gradient: None,
                     transition: None,
+                    animations: Vec::new(),
                     notes: vec!["Ghi chú người trình bày".into()],
                     shapes: vec![
                         OdpShape {
@@ -1505,5 +1521,55 @@ mod tests {
         assert_eq!(back.slides[0].transition.as_ref(), Some(&t));
         assert_eq!(back.slides[1].transition, deck.slides[1].transition);
         assert_eq!(back.slides[1].background.as_deref(), Some("FFFFFF"));
+    }
+
+    #[test]
+    fn entrance_and_exit_effects_round_trip_on_the_page() {
+        use crate::OdpAnim;
+        let shape = |x: i64| OdpShape {
+            geometry: "rect".into(),
+            x,
+            y: 100_000,
+            cx: 1_000_000,
+            cy: 500_000,
+            fill: Paint::Solid("4472C4".into()),
+            ..OdpShape::default()
+        };
+        let anim =
+            |shapes: Vec<usize>, exit: bool, effect: &str, dir: Option<&str>, trigger: &str| {
+                OdpAnim {
+                    shapes,
+                    exit,
+                    effect: effect.into(),
+                    direction: dir.map(str::to_owned),
+                    trigger: trigger.into(),
+                    delay_ms: 0,
+                    dur_ms: 500,
+                }
+            };
+        let mut delayed = anim(vec![2], false, "zoom", None, "after-previous");
+        delayed.delay_ms = 250;
+        delayed.dur_ms = 1000;
+        let animations = vec![
+            anim(vec![0], false, "fade", None, "on-click"),
+            anim(vec![1], false, "flyIn", Some("l"), "with-previous"),
+            delayed,
+            anim(vec![0, 1], false, "wipe", Some("r"), "on-click"),
+            anim(vec![1], true, "flyIn", Some("b"), "on-click"),
+            anim(vec![2], true, "box", Some("in"), "with-previous"),
+            anim(vec![0], false, "appear", None, "after-previous"),
+        ];
+        let deck = OdpDeck {
+            width: 12_192_000,
+            height: 6_858_000,
+            slides: vec![OdpSlide {
+                name: "page1".into(),
+                shapes: vec![shape(0), shape(2_000_000), shape(4_000_000)],
+                animations: animations.clone(),
+                ..OdpSlide::default()
+            }],
+        };
+        let back = read_odp_deck(&write_odp_deck(&deck).unwrap()).unwrap();
+        assert_eq!(back.slides[0].animations, animations);
     }
 }

@@ -499,6 +499,51 @@ fn free_outlines_connectors_and_flips_export_to_odp() {
     assert!(deck.slides[0].shapes.iter().any(|s| s.flip_h));
 }
 
+/// (class, effect, direction, trigger, delay, duration) of every main-sequence entrance and exit.
+fn entrances_and_exits(e: &Engine) -> Vec<String> {
+    use bo_model::slide::AnimClass;
+    let pres = e.presentation().unwrap();
+    pres.slides
+        .iter()
+        .enumerate()
+        .flat_map(|(i, s)| {
+            s.timing
+                .iter()
+                .flat_map(|t| &t.animations)
+                .filter(|a| {
+                    a.trigger_shape.is_none()
+                        && matches!(a.class, AnimClass::Entrance | AnimClass::Exit)
+                })
+                .map(move |a| {
+                    format!(
+                        "{i}: {:?} {:?} {:?} {:?} {} {}",
+                        a.class, a.effect, a.direction, a.trigger, a.delay_ms, a.dur_ms
+                    )
+                })
+        })
+        .collect()
+}
+
+#[test]
+fn entrance_and_exit_effects_export_to_odp_and_open_again() {
+    for name in ["slide-edit-animations-all", "slide-anim-fly-wipe"] {
+        let mut e = Engine::with_bundled_fonts();
+        e.open(&corpus(&format!("slide/{name}.pptx")), "a.pptx")
+            .unwrap();
+        let want = entrances_and_exits(&e);
+        assert!(!want.is_empty(), "{name}");
+        let odp = e.export_odp().unwrap();
+        let mut back = Engine::with_bundled_fonts();
+        back.open(&odp, "a.odp").unwrap();
+        assert_eq!(entrances_and_exits(&back), want, "{name}");
+    }
+    // A fly-in from the bottom also keeps its x (`#ppt_x` → `#ppt_x`).
+    let mut e = Engine::with_bundled_fonts();
+    e.open(&corpus("slide/slide-anim-fly-wipe.pptx"), "f.pptx")
+        .unwrap();
+    assert!(entrances_and_exits(&e)[0].contains("FlyIn Some(\"b\")"));
+}
+
 #[test]
 fn video_and_audio_clips_export_to_odp_and_open_again() {
     let mut e = Engine::with_bundled_fonts();

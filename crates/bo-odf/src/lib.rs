@@ -17,6 +17,7 @@ mod dom;
 mod formula;
 mod group;
 mod odp;
+mod odp_anim;
 mod odp_shapes;
 mod odp_write;
 mod ods;
@@ -27,6 +28,7 @@ mod units;
 
 pub use formula::{from_openformula, to_openformula};
 pub use odp::{read_odp, write_odp, Presentation, Slide, TextFrame};
+pub use odp_anim::OdpAnim;
 pub use odp_shapes::{
     read_odp_deck, OdpCell, OdpDash, OdpDeck, OdpGradient, OdpHatch, OdpMarker, OdpMedia,
     OdpParagraph, OdpPath, OdpRow, OdpRun, OdpSeg, OdpShadow, OdpShape, OdpSlide, OdpTable,

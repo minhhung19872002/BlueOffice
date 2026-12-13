@@ -48,6 +48,8 @@ pub struct OdpSlide {
     pub background_gradient: Option<OdpGradient>,
     /// Transition to this slide.
     pub transition: Option<OdpTransition>,
+    /// Main-sequence entrance and exit effects (§19 `anim:*`).
+    pub animations: Vec<crate::OdpAnim>,
 }
 
 /// A slide transition (ODF §16.?: the transition attributes of a drawing-page style,
@@ -1202,6 +1204,18 @@ impl Ctx<'_> {
     }
 
     fn shapes(&self, el: &Element, out: &mut Vec<OdpShape>, depth: usize) {
+        self.shapes_with_ids(el, out, &mut Vec::new(), depth);
+    }
+
+    /// The shapes of `el`, recording which of them each element id (§19.914 xml:id,
+    /// §19.126 draw:id) produced.
+    fn shapes_with_ids(
+        &self,
+        el: &Element,
+        out: &mut Vec<OdpShape>,
+        ids: &mut Vec<(String, Vec<usize>)>,
+        depth: usize,
+    ) {
         if depth > dom::MAX_DEPTH {
             return;
         }
@@ -1209,15 +1223,21 @@ impl Ctx<'_> {
             if e.ns != DRAW || out.len() >= MAX_SHAPES {
                 continue;
             }
+            let first = out.len();
             match e.name.as_str() {
                 // §10.3.15 draw:g
-                "g" => self.shapes(e, out, depth + 1),
+                "g" => self.shapes_with_ids(e, out, ids, depth + 1),
                 "frame" | "rect" | "ellipse" | "circle" | "custom-shape" | "line" | "polygon" => {
                     if let Some(s) = self.shape(e, depth) {
                         out.push(s);
                     }
                 }
                 _ => {}
+            }
+            if let Some(id) = crate::odp_anim::element_id(e) {
+                if out.len() > first {
+                    ids.push((id.to_owned(), (first..out.len()).collect()));
+                }
             }
         }
     }
@@ -1562,7 +1582,9 @@ pub fn read_odp_deck(bytes: &[u8]) -> Result<OdpDeck> {
         }
         slide.background_gradient = bg.gradient;
         slide.transition = bg.transition;
-        ctx.shapes(page, &mut slide.shapes, 0);
+        let mut ids = Vec::new();
+        ctx.shapes_with_ids(page, &mut slide.shapes, &mut ids, 0);
+        slide.animations = crate::odp_anim::read_animations(page, &ids);
         if let Some(notes) = page.child(PRESENTATION, "notes") {
             let mut shapes = Vec::new();
             ctx.shapes(notes, &mut shapes, 0);

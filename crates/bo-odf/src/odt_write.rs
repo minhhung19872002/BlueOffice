@@ -22,6 +22,7 @@ pub(crate) const XMLNS: &str = concat!(
     r#"xmlns:of="urn:oasis:names:tc:opendocument:xmlns:of:1.2" "#,
     r#"xmlns:number="urn:oasis:names:tc:opendocument:xmlns:datastyle:1.0" "#,
     r#"xmlns:dc="http://purl.org/dc/elements/1.1/" "#,
+    r#"xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0" "#,
     r#"xmlns:xlink="http://www.w3.org/1999/xlink" "#,
     r#"office:version="1.3""#
 );
@@ -677,19 +678,69 @@ fn placement(img: &bo_model::Image) -> (String, String) {
     (g, place)
 }
 
+/// `office:annotation` (ODF 1.3 Part 3, §14.1) of comment `c`: author (`dc:creator`), date
+/// (`dc:date`), initials (`meta:creator-initials`) and its text, one `text:p` per paragraph.
+fn annotation_xml(c: &bo_model::Comment, name: Option<&str>) -> String {
+    let mut x = String::from("<office:annotation");
+    if let Some(n) = name {
+        x.push_str(&format!(r#" office:name="{}""#, escape(n)));
+    }
+    x.push('>');
+    if !c.author.is_empty() {
+        x.push_str(&format!("<dc:creator>{}</dc:creator>", escape(&c.author)));
+    }
+    // xsd:dateTime: Word's `2026-12-01T10:00:00Z` form.
+    if let Some(d) = c
+        .date
+        .as_deref()
+        .filter(|d| d.len() >= 19 && d.as_bytes()[10] == b'T')
+    {
+        x.push_str(&format!("<dc:date>{}</dc:date>", escape(d)));
+    }
+    if let Some(i) = c.initials.as_deref().filter(|i| !i.is_empty()) {
+        x.push_str(&format!(
+            "<meta:creator-initials>{}</meta:creator-initials>",
+            escape(i)
+        ));
+    }
+    for line in c.text().split('\n') {
+        x.push_str(&format!("<text:p>{}</text:p>", escape(line)));
+    }
+    x.push_str("</office:annotation>");
+    x
+}
+
 /// Write a paragraph's runs, encoding white space so that a reader applying
 /// the collapsing rules of ODF 1.3 Part 3, §6.1.2 recovers it exactly.
+/// Pieces of a paragraph written beforehand, in the order of their marks in the runs.
+#[derive(Default)]
+struct Written<'a> {
+    /// `text:note`s.
+    notes: &'a [String],
+    /// Text of each shape.
+    boxes: &'a [String],
+    /// Each group's members and texts.
+    groups: &'a [(Vec<crate::group::Member>, Vec<String>)],
+    /// Annotation XML of each comment mark (`None`: nothing written).
+    comments: &'a [Option<String>],
+}
+
 fn write_inline(
     out: &mut String,
     runs: &[bo_model::Run],
     text_styles: &HashMap<RunProps, String>,
     pictures: &mut Pictures,
-    notes: &[String],
-    boxes: &[String],
-    groups: &[(Vec<crate::group::Member>, Vec<String>)],
+    written: &Written<'_>,
 ) {
+    let Written {
+        notes,
+        boxes,
+        groups,
+        comments,
+    } = *written;
     let mut atoms = Vec::new();
     let mut note = 0usize;
+    let mut comment = 0usize;
     let mut shape = 0usize;
     let mut group = 0usize;
     // The note's own number mark is drawn by the reader from text:note-citation: the mark and
@@ -713,6 +764,14 @@ fn write_inline(
                         atoms.push(Atom::Note(xml));
                     }
                     note += 1;
+                }
+                RunContent::CommentStart(_)
+                | RunContent::CommentEnd(_)
+                | RunContent::CommentRef(_) => {
+                    if let Some(Some(xml)) = comments.get(comment) {
+                        atoms.push(Atom::Note(xml));
+                    }
+                    comment += 1;
                 }
                 RunContent::Tab => atoms.push(Atom::Tab),
                 RunContent::LineBreak => atoms.push(Atom::LineBreak),
@@ -910,6 +969,8 @@ struct Ctx<'a> {
     /// Footnotes and endnotes written so far (their numbers).
     footnotes: usize,
     endnotes: usize,
+    /// Comments whose range start is written (their reference mark adds nothing).
+    comments_started: std::collections::HashSet<i32>,
 }
 
 /// Open `text:list` elements of a run of list paragraphs.
@@ -1335,16 +1396,56 @@ impl Ctx<'_> {
                 (members, texts)
             })
             .collect();
+        // §14.1 office:annotation at a comment's range start (or its mark when it has no
+        // range), §14.2 office:annotation-end at the range end.
+        let comments: Vec<Option<String>> = runs
+            .iter()
+            .flat_map(|r| &r.content)
+            .filter_map(|c| match c {
+                RunContent::CommentStart(id) => Some((0, *id)),
+                RunContent::CommentEnd(id) => Some((1, *id)),
+                RunContent::CommentRef(id) => Some((2, *id)),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .into_iter()
+            .map(|(kind, id)| self.comment_mark(kind, id))
+            .collect();
         write_inline(
             out,
             &runs,
             &self.text_styles,
             &mut self.pictures,
-            &notes,
-            &boxes,
-            &groups,
+            &Written {
+                notes: &notes,
+                boxes: &boxes,
+                groups: &groups,
+                comments: &comments,
+            },
         );
         out.push_str("</text:p>");
+    }
+
+    /// The annotation written for a comment mark: range start (`kind` 0), range end (1) or
+    /// reference (2, written only when the comment has no range).
+    fn comment_mark(&mut self, kind: u8, id: i32) -> Option<String> {
+        let c = self.doc.comments.iter().find(|c| c.id == id)?;
+        let name = format!("__Annotation__{}{id}", self.prefix);
+        match kind {
+            0 => {
+                if !self.comments_started.insert(id) {
+                    return None;
+                }
+                Some(annotation_xml(c, Some(&name)))
+            }
+            1 => self.comments_started.contains(&id).then(|| {
+                format!(
+                    r#"<office:annotation-end office:name="{}"/>"#,
+                    escape(&name)
+                )
+            }),
+            _ => (!self.comments_started.contains(&id)).then(|| annotation_xml(c, None)),
+        }
     }
 
     /// A footnote or endnote (ODF 1.3 Part 3, §6.3 `text:note`), numbered in order.
@@ -1797,6 +1898,7 @@ impl<'a> Ctx<'a> {
             prefix,
             footnotes: 0,
             endnotes: 0,
+            comments_started: std::collections::HashSet::new(),
         }
     }
 
@@ -2693,6 +2795,128 @@ mod tests {
     }
 
     #[test]
+    fn comments_round_trip_as_annotations() {
+        let mark = |c: RunContent| Run {
+            props: RunProps::default(),
+            content: vec![c],
+        };
+        let comment = |id: i32, author: &str, lines: &[&str]| bo_model::Comment {
+            id,
+            author: author.into(),
+            initials: Some("NA".into()),
+            date: Some("2026-12-01T10:00:00Z".into()),
+            blocks: lines
+                .iter()
+                .map(|l| {
+                    Block::Paragraph(Paragraph::new(
+                        ParaProps::default(),
+                        vec![Run::text(*l, RunProps::default())],
+                    ))
+                })
+                .collect(),
+            ..bo_model::Comment::default()
+        };
+        let doc = Document {
+            comments: vec![
+                comment(5, "Nguyễn A", &["Xem lại", "số liệu <quý 3>"]),
+                comment(9, "B", &["Tại điểm"]),
+            ],
+            sections: vec![Section {
+                blocks: vec![
+                    Block::Paragraph(Paragraph::new(
+                        ParaProps::default(),
+                        vec![
+                            Run::text("Trước ", RunProps::default()),
+                            mark(RunContent::CommentStart(5)),
+                            Run::text("đoạn một", RunProps::default()),
+                        ],
+                    )),
+                    Block::Paragraph(Paragraph::new(
+                        ParaProps::default(),
+                        vec![
+                            Run::text("đoạn hai", RunProps::default()),
+                            mark(RunContent::CommentEnd(5)),
+                            mark(RunContent::CommentRef(5)),
+                            Run::text(" sau", RunProps::default()),
+                            mark(RunContent::CommentRef(9)),
+                        ],
+                    )),
+                ],
+                ..Section::default()
+            }],
+            ..Document::default()
+        };
+        let bytes = write_odt(&doc).unwrap();
+        if let Ok(path) = std::env::var("BO_ODT_COMMENT_SAMPLE") {
+            std::fs::write(path, &bytes).unwrap();
+        }
+        let back = read_odt(&bytes).unwrap();
+        let summary = |d: &Document| {
+            d.comments
+                .iter()
+                .map(|c| {
+                    (
+                        c.author.clone(),
+                        c.initials.clone(),
+                        c.date.clone(),
+                        c.text(),
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(summary(&back), summary(&doc));
+        // Marks in the text: the range over both paragraphs, then the point comment.
+        let marks = |d: &Document| {
+            let ids: Vec<i32> = d.comments.iter().map(|c| c.id).collect();
+            d.sections[0]
+                .blocks
+                .iter()
+                .filter_map(|b| match b {
+                    Block::Paragraph(p) => Some(p),
+                    _ => None,
+                })
+                .flat_map(|p| {
+                    p.runs
+                        .iter()
+                        .flat_map(|r| &r.content)
+                        .chain([&RunContent::Tab])
+                })
+                .filter_map(|c| {
+                    let i = |id: &i32| ids.iter().position(|x| x == id);
+                    match c {
+                        RunContent::CommentStart(id) => Some(format!("S{}", i(id)?)),
+                        RunContent::CommentEnd(id) => Some(format!("E{}", i(id)?)),
+                        RunContent::CommentRef(id) => Some(format!("R{}", i(id)?)),
+                        RunContent::Tab => Some("|".into()),
+                        RunContent::Text(t) => Some(t.clone()),
+                        _ => None,
+                    }
+                })
+                .collect::<String>()
+        };
+        assert_eq!(marks(&back), "Trước S0đoạn một|đoạn haiE0R0 sauR1|");
+        assert_eq!(marks(&back), marks(&doc));
+        // A range without its office:annotation-end ends with the body.
+        let content = crate::package::OdfPackage::read(&bytes)
+            .unwrap()
+            .file("content.xml")
+            .map(|c| String::from_utf8_lossy(c).into_owned())
+            .unwrap();
+        let cut = content.replace(
+            r#"<office:annotation-end office:name="__Annotation__5"/>"#,
+            "",
+        );
+        assert_ne!(cut, content);
+        let odt = crate::package::OdfPackage::write(
+            crate::MIME_ODT,
+            &[("content.xml", "text/xml", cut.into_bytes())],
+        )
+        .unwrap();
+        let open = read_odt(&odt).unwrap();
+        assert_eq!(marks(&open), "Trước S0đoạn một|đoạn hai sauR1E0R0|");
+    }
+
+    #[test]
     fn shapes_and_text_boxes_round_trip() {
         use bo_model::{Anchor, Emu, Image, Shape, ShapeLine, TextAnchor, Wrap};
         let shape_image = |shape: Shape, anchor: Option<Anchor>| Image {
@@ -3005,9 +3229,7 @@ mod tests {
             &runs,
             &HashMap::new(),
             &mut Pictures::default(),
-            &[],
-            &[],
-            &[],
+            &Written::default(),
         );
         assert_eq!(out, r#"<text:s text:c="2"/>a <text:s/>b<text:s/>"#);
     }

@@ -771,6 +771,10 @@ struct Reader<'a> {
     in_shape: bool,
     /// Master page of each section (`None`: the default one).
     section_masters: Vec<Option<String>>,
+    /// Comments read from `office:annotation`s.
+    comments: Vec<bo_model::Comment>,
+    /// Annotation names whose `office:annotation-end` is still to come → comment id.
+    open_comments: HashMap<String, i32>,
 }
 
 /// Most columns or rows taken from a table (repeat counts are capped to this).
@@ -864,8 +868,28 @@ impl Reader<'_> {
                             // Other fields (text:date, ...) show their content.
                             _ => self.inline(e, props, b, depth + 1),
                         }
-                    } else if e.is(OFFICE, "annotation") || e.is(OFFICE, "annotation-end") {
-                        // comments are not body text
+                    } else if e.is(OFFICE, "annotation") {
+                        // §14.1: a comment on the text up to its office:annotation-end, or at
+                        // this point when it has no name.
+                        if let Some(id) = self.annotation(e, depth) {
+                            b.last_space = false;
+                            match e.attr(OFFICE, "name").filter(|n| !n.is_empty()) {
+                                Some(n) => {
+                                    self.open_comments.insert(n.to_owned(), id);
+                                    b.push(props, RunContent::CommentStart(id));
+                                }
+                                None => b.push(props, RunContent::CommentRef(id)),
+                            }
+                        }
+                    } else if e.is(OFFICE, "annotation-end") {
+                        // §14.2
+                        if let Some(id) = e
+                            .attr(OFFICE, "name")
+                            .and_then(|n| self.open_comments.remove(n))
+                        {
+                            b.push(props, RunContent::CommentEnd(id));
+                            b.push(props, RunContent::CommentRef(id));
+                        }
                     } else if e.is(crate::ns::DRAW, "frame") {
                         // Pictures and text boxes; other frames (objects, plug-ins) are skipped.
                         let img = if let Some(tb) = e.child(crate::ns::DRAW, "text-box") {
@@ -1178,6 +1202,48 @@ impl Reader<'_> {
 
     /// A footnote or endnote (ODF 1.3 Part 3, §6.3 `text:note`): its body becomes a note of
     /// the document, opened by the note's number mark, and the text gets a reference.
+    /// The comment of an `office:annotation` (ODF 1.3 Part 3, §14.1): `dc:creator`, `dc:date`,
+    /// `meta:creator-initials` and its paragraphs; its id, or `None` inside notes and shapes or
+    /// past 10 000 comments.
+    fn annotation(&mut self, el: &Element, depth: usize) -> Option<i32> {
+        if depth > dom::MAX_DEPTH || self.in_note || self.in_shape || self.comments.len() >= 10_000
+        {
+            return None;
+        }
+        let text = |ns: &str, name: &str| {
+            el.child(ns, name)
+                .map(|c| {
+                    c.children
+                        .iter()
+                        .filter_map(|n| match n {
+                            Node::Text(t) => Some(t.as_str()),
+                            Node::Element(_) => None,
+                        })
+                        .collect::<String>()
+                        .trim()
+                        .to_owned()
+                })
+                .filter(|t| !t.is_empty())
+        };
+        let lists = std::mem::take(&mut self.lists);
+        self.in_note = true;
+        self.cells.push(Vec::new());
+        self.block(el, depth + 1);
+        let blocks = self.cells.pop().unwrap_or_default();
+        self.in_note = false;
+        self.lists = lists;
+        let id = i32::try_from(self.comments.len()).ok()?;
+        self.comments.push(bo_model::Comment {
+            id,
+            author: text(crate::ns::DC, "creator").unwrap_or_default(),
+            initials: text(crate::ns::META, "creator-initials"),
+            date: text(crate::ns::DC, "date"),
+            blocks,
+            ..bo_model::Comment::default()
+        });
+        Some(id)
+    }
+
     fn note(&mut self, el: &Element, props: &RunProps, b: &mut RunBuilder, depth: usize) {
         let Some(body) = el.child(TEXT, "note-body") else {
             return;
@@ -1560,10 +1626,34 @@ pub fn read_odt(bytes: &[u8]) -> Result<Document> {
         endnotes: BTreeMap::new(),
         in_note: false,
         in_shape: false,
+        comments: Vec::new(),
+        open_comments: HashMap::new(),
         pkg: &pkg,
         media: RefCell::new(Media::default()),
     };
     reader.block(text, 0);
+    // Comment ranges whose office:annotation-end is missing end with the body.
+    if !reader.open_comments.is_empty() {
+        let mut ids: Vec<i32> = reader.open_comments.drain().map(|(_, id)| id).collect();
+        ids.sort_unstable();
+        let last = reader
+            .sections
+            .iter_mut()
+            .rev()
+            .flat_map(|s| s.blocks.iter_mut().rev())
+            .find_map(|b| match b {
+                Block::Paragraph(p) => Some(p),
+                _ => None,
+            });
+        if let Some(p) = last {
+            for id in ids {
+                p.runs.push(Run {
+                    props: RunProps::default(),
+                    content: vec![RunContent::CommentEnd(id), RunContent::CommentRef(id)],
+                });
+            }
+        }
+    }
     // Note numbering (§16.29), document-wide.
     let (mut footnote_pr, mut endnote_pr) = Default::default();
     if let Some(c) = styles_root.as_ref().and_then(|s| s.child(OFFICE, "styles")) {
@@ -1627,6 +1717,7 @@ pub fn read_odt(bytes: &[u8]) -> Result<Document> {
         even_and_odd_headers: even_and_odd,
         footnotes: reader.footnotes,
         endnotes: reader.endnotes,
+        comments: reader.comments,
         footnote_pr,
         endnote_pr,
         sections: reader.sections,

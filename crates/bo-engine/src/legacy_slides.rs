@@ -101,6 +101,7 @@ pub(crate) fn ppt_deck(deck: &bo_binary::PptDeck) -> DeckSpec {
                 geometry: s.geometry.to_owned(),
                 path: None,
                 shadow: None,
+                media: None,
                 fill: if s.missing_picture {
                     Some(Paint::Solid("D9D9D9".into()))
                 } else {
@@ -253,6 +254,11 @@ pub(crate) fn odp_deck(deck: &bo_odf::OdpDeck) -> DeckSpec {
                 table: s.table.as_ref().map(table_spec),
                 path: s.path.as_deref().map(path_specs),
                 shadow: s.shadow.as_ref().map(shadow_spec),
+                media: s.media.as_ref().map(|m| bo_pptx::build::MediaSpec {
+                    data: m.data.clone(),
+                    ext: m.ext.clone(),
+                    video: m.video,
+                }),
             });
         }
         out.slides.push(SlideSpec {
@@ -1087,6 +1093,11 @@ pub(crate) fn odp_from_flat(deck: &bo_pptx::FlatDeck) -> bo_odf::OdpDeck {
                         table: f.table.as_ref().map(flat_table),
                         gradient: f.gradient.as_ref().map(odp_gradient),
                         path: f.path.as_deref().map(odp_paths),
+                        media: f.media.as_ref().map(|m| bo_odf::OdpMedia {
+                            data: m.data.clone(),
+                            ext: m.ext.clone(),
+                            video: m.video,
+                        }),
                         dash: f.dash.as_deref().and_then(odp_dash),
                         marker_start: f.head.as_ref().map(|e| odp_marker(e, f.line_width)),
                         // ODF 1.3 has no shadow blur (§20.136–§20.139): offset, colour and

@@ -191,6 +191,38 @@ pub struct ArrowSpec {
     pub len: String,
 }
 
+/// A video or audio clip shown by a picture (§20.1.3.6 `videoFile` / §20.1.3.1 `audioFile`
+/// with the [MS-PPTX] §2.3.2 `p14:media` embedding).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct MediaSpec {
+    /// The clip's bytes, stored as a media part.
+    pub data: Vec<u8>,
+    /// File extension (`mp4`, `mp3`, …).
+    pub ext: String,
+    /// A video (else audio).
+    pub video: bool,
+}
+
+/// Media type of a video or audio extension.
+fn clip_type(ext: &str) -> Option<&'static str> {
+    Some(match ext {
+        "mp4" | "m4v" => "video/mp4",
+        "webm" => "video/webm",
+        "ogv" => "video/ogg",
+        "mov" => "video/quicktime",
+        "wmv" => "video/x-ms-wmv",
+        "avi" => "video/x-msvideo",
+        "mp3" => "audio/mpeg",
+        "m4a" => "audio/mp4",
+        "wav" => "audio/wav",
+        "ogg" | "oga" => "audio/ogg",
+        "aac" => "audio/aac",
+        "flac" => "audio/flac",
+        "wma" => "audio/x-ms-wma",
+        _ => return None,
+    })
+}
+
 /// An embedded picture (§19.3.1.37 `pic`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Picture {
@@ -239,6 +271,8 @@ pub struct ShapeSpec {
     pub path: Option<Vec<PathSpec>>,
     /// Outer shadow (§20.1.8.49 `outerShdw` in `effectLst`).
     pub shadow: Option<ShadowSpec>,
+    /// A clip the picture plays (its poster frame is `picture`).
+    pub media: Option<MediaSpec>,
 }
 
 /// An outer shadow (§20.1.8.49 `outerShdw`).
@@ -615,7 +649,7 @@ fn table_xml(id: u32, name: &str, s: &ShapeSpec, t: &TableSpec) -> String {
     )
 }
 
-fn shape_xml(id: u32, s: &ShapeSpec, rid: Option<&str>) -> String {
+fn shape_xml(id: u32, s: &ShapeSpec, rid: Option<&str>, clip: Option<(&str, &str)>) -> String {
     let name = if s.name.is_empty() {
         format!("Shape {id}")
     } else {
@@ -685,8 +719,16 @@ fn shape_xml(id: u32, s: &ShapeSpec, rid: Option<&str>) -> String {
     }
     if let (Some(pic), Some(rid)) = (&s.picture, rid) {
         let _ = pic;
+        // §19.3.1.33 nvPr: the clip link, then the p14:media extension embedding it.
+        let nv_pr = match (clip, &s.media) {
+            (Some((link, embed)), Some(m)) => format!(
+                r#"<p:nvPr><a:{} r:link="{link}"/><p:extLst><p:ext uri="{{DAA4B4D4-6D71-4841-9C94-3DE7FCFB9230}}"><p14:media xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" r:embed="{embed}"/></p:ext></p:extLst></p:nvPr>"#,
+                if m.video { "videoFile" } else { "audioFile" }
+            ),
+            _ => "<p:nvPr/>".to_owned(),
+        };
         return format!(
-            r#"<p:pic><p:nvPicPr><p:cNvPr id="{id}" name="{name}"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="{rid}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>{sp_pr}</p:spPr></p:pic>"#
+            r#"<p:pic><p:nvPicPr><p:cNvPr id="{id}" name="{name}"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr>{nv_pr}</p:nvPicPr><p:blipFill><a:blip r:embed="{rid}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>{sp_pr}</p:spPr></p:pic>"#
         );
     }
     let (ph, locks) = match s.placeholder {
@@ -1044,6 +1086,7 @@ pub fn build_pptx(deck: &DeckSpec) -> Result<Vec<u8>, bo_opc::OpcError> {
     let mut media_n = 0;
     let mut notes_n = 0;
     let mut exts: Vec<String> = Vec::new();
+    let mut clip_n = 0usize;
     for (i, s) in deck.slides.iter().enumerate() {
         let layout = match s.layout {
             LayoutKind::Title => 1,
@@ -1080,7 +1123,39 @@ pub fn build_pptx(deck: &DeckSpec) -> Result<Vec<u8>, bo_opc::OpcError> {
             if sh.picture.is_some() && rid.is_none() {
                 continue;
             }
-            shapes.push_str(&shape_xml(id, sh, rid.as_deref()));
+            let clip = match (&sh.media, &rid) {
+                (Some(m), Some(_)) if clip_type(&m.ext).is_some() => {
+                    clip_n += 1;
+                    let target = format!("../media/media{clip_n}.{}", m.ext);
+                    pkg.put_part(
+                        &format!("/ppt/media/media{clip_n}.{}", m.ext),
+                        m.data.clone(),
+                    );
+                    if !exts.contains(&m.ext) {
+                        exts.push(m.ext.clone());
+                    }
+                    let link = format!("rId{}", rels.len() + 1);
+                    rels.push((
+                        link.clone(),
+                        if m.video { "video" } else { "audio" }.into(),
+                        target.clone(),
+                    ));
+                    let embed = format!("rId{}", rels.len() + 1);
+                    rels.push((
+                        embed.clone(),
+                        "http://schemas.microsoft.com/office/2007/relationships/media".into(),
+                        target,
+                    ));
+                    Some((link, embed))
+                }
+                _ => None,
+            };
+            shapes.push_str(&shape_xml(
+                id,
+                sh,
+                rid.as_deref(),
+                clip.as_ref().map(|(l, e)| (l.as_str(), e.as_str())),
+            ));
         }
         let bg = if let Some(g) = &s.background_gradient {
             format!(
@@ -1137,7 +1212,7 @@ pub fn build_pptx(deck: &DeckSpec) -> Result<Vec<u8>, bo_opc::OpcError> {
         ct.set_override(&name, &format!("{CT}presentationml.slide+xml"));
     }
     for e in exts {
-        if let Some(t) = media_type(&e) {
+        if let Some(t) = media_type(&e).or_else(|| clip_type(&e)) {
             ct.defaults.push((e, t.to_owned()));
         }
     }

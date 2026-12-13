@@ -28,8 +28,9 @@ mod units;
 pub use formula::{from_openformula, to_openformula};
 pub use odp::{read_odp, write_odp, Presentation, Slide, TextFrame};
 pub use odp_shapes::{
-    read_odp_deck, OdpCell, OdpDash, OdpDeck, OdpGradient, OdpHatch, OdpMarker, OdpParagraph,
-    OdpPath, OdpRow, OdpRun, OdpSeg, OdpShadow, OdpShape, OdpSlide, OdpTable, OdpTransition, Paint,
+    read_odp_deck, OdpCell, OdpDash, OdpDeck, OdpGradient, OdpHatch, OdpMarker, OdpMedia,
+    OdpParagraph, OdpPath, OdpRow, OdpRun, OdpSeg, OdpShadow, OdpShape, OdpSlide, OdpTable,
+    OdpTransition, Paint,
 };
 pub use odp_write::write_odp_deck;
 pub use ods::{read_ods, write_ods, Cell, CellStyle, CellValue, Sheet, SpreadsheetDoc};

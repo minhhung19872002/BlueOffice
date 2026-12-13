@@ -501,6 +501,33 @@ impl Pictures {
         self.files.push((path.clone(), mime, data.to_vec()));
         path
     }
+
+    /// A video or audio clip stored as `Media/clipN.ext`, with its media type; `None` for an
+    /// unknown extension.
+    fn add_clip(&mut self, data: &[u8], ext: &str) -> Option<(String, &'static str)> {
+        let mime = match ext {
+            "mp4" | "m4v" => "video/mp4",
+            "webm" => "video/webm",
+            "ogv" => "video/ogg",
+            "mov" => "video/quicktime",
+            "wmv" => "video/x-ms-wmv",
+            "avi" => "video/x-msvideo",
+            "mp3" => "audio/mpeg",
+            "m4a" => "audio/mp4",
+            "wav" => "audio/wav",
+            "ogg" | "oga" => "audio/ogg",
+            "aac" => "audio/aac",
+            "flac" => "audio/flac",
+            "wma" => "audio/x-ms-wma",
+            _ => return None,
+        };
+        if let Some((path, m, _)) = self.files.iter().find(|(_, _, d)| d == data) {
+            return Some((path.clone(), m));
+        }
+        let path = format!("Media/clip{}.{ext}", self.files.len() + 1);
+        self.files.push((path.clone(), mime, data.to_vec()));
+        Some((path, mime))
+    }
 }
 
 /// `svg:x`/`svg:y` of an unrotated shape, or the `draw:transform` placing a rotated one: the
@@ -627,9 +654,21 @@ fn write_shape(out: &mut String, styles: &mut Styles, pics: &mut Pictures, s: &O
     let place = position(s);
     if let Some((data, ext)) = &s.image {
         let path = pics.add(data, ext);
+        // §10.4.7 draw:plugin plays the clip; the image after it is the poster other
+        // readers show.
+        let plugin = s
+            .media
+            .as_ref()
+            .and_then(|m| pics.add_clip(&m.data, &m.ext))
+            .map_or_else(String::new, |(clip, mime)| {
+                format!(
+                    r#"<draw:plugin xlink:href="{}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad" draw:mime-type="{mime}"/>"#,
+                    escape(&clip)
+                )
+            });
         let _ = write!(
             out,
-            r#"<draw:frame draw:style-name="{style}" draw:z-index="{z}"{class}{size}{place}><draw:image xlink:href="{}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/></draw:frame>"#,
+            r#"<draw:frame draw:style-name="{style}" draw:z-index="{z}"{class}{size}{place}>{plugin}<draw:image xlink:href="{}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/></draw:frame>"#,
             escape(&path)
         );
         return;

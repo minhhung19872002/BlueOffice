@@ -103,6 +103,8 @@ pub struct FlatShape {
     pub tail: Option<bo_model::slide::LineEnd>,
     /// Outer shadow (§20.1.8.49 outerShdw, the shape's or its style's effect).
     pub shadow: Option<FlatShadow>,
+    /// The video or audio clip a picture plays (`picture` is its poster frame).
+    pub media: Option<crate::build::MediaSpec>,
     /// Picture bytes and the part's extension.
     pub picture: Option<(Vec<u8>, String)>,
     /// Text.
@@ -173,6 +175,47 @@ fn custom_path(
         })
         .collect();
     (!paths.is_empty()).then_some(paths)
+}
+
+/// The clip of a picture: §20.1.3.6 videoFile / §20.1.3.1 audioFile in `nvPr`, its bytes
+/// from the [MS-PPTX] §2.3.2 `p14:media` embedding or an internal link. Linked files outside
+/// the package are left out.
+fn clip(cx: &Ctx<'_>, p: &bo_model::slide::Picture) -> Option<crate::build::MediaSpec> {
+    fn walk<'a>(
+        e: &'a bo_model::slide::XmlElement,
+        out: &mut Vec<&'a bo_model::slide::XmlElement>,
+    ) {
+        out.push(e);
+        for c in e.elements() {
+            walk(c, out);
+        }
+    }
+    let mut all = Vec::new();
+    for x in &p.nv.nv_extra {
+        walk(&x.xml, &mut all);
+    }
+    let file = all
+        .iter()
+        .find(|e| matches!(e.name.as_str(), "a:videoFile" | "a:audioFile"))?;
+    let rid = |e: &bo_model::slide::XmlElement, local: &str| {
+        e.attrs
+            .iter()
+            .find(|(k, _)| k.rsplit(':').next() == Some(local) && k.contains(':'))
+            .map(|(_, v)| v.clone())
+    };
+    let part = all
+        .iter()
+        .find(|e| e.local() == "media" && e.name != "a:media")
+        .and_then(|e| rid(e, "embed"))
+        .and_then(|r| cx.image_part(&r))
+        .or_else(|| rid(file, "link").and_then(|r| cx.image_part(&r)))?;
+    let data = cx.pres.part_data(&part)?;
+    let ext = part.rsplit('.').next()?.to_ascii_lowercase();
+    Some(crate::build::MediaSpec {
+        data: data.to_vec(),
+        ext,
+        video: file.name == "a:videoFile",
+    })
 }
 
 /// An outer shadow (§20.1.8.49 outerShdw) with its colour resolved.
@@ -542,6 +585,7 @@ fn node(
                 _ => None,
             };
             out.push(FlatShape {
+                media: None,
                 shadow: super::shadow_of(cx, props.effects.as_ref(), style)
                     .map(|sh| flat_shadow(cx, &sh, fph)),
                 geometry,
@@ -675,6 +719,7 @@ fn node(
                     .and_then(|l| l.tail.clone())
                     .filter(|e| e.kind.as_deref().is_some_and(|k| k != "none")),
                 picture: Some((data.to_vec(), ext)),
+                media: clip(cx, p),
                 ..FlatShape::default()
             });
         }

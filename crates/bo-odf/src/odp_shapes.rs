@@ -93,6 +93,17 @@ fn duration_ms(v: &str) -> Option<u32> {
     Some(ms.round().max(0.0) as u32)
 }
 
+/// A video or audio clip stored in the package.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct OdpMedia {
+    /// The clip's bytes.
+    pub data: Vec<u8>,
+    /// File extension (`mp4`, `mp3`, …).
+    pub ext: String,
+    /// A video (else audio).
+    pub video: bool,
+}
+
 /// A shadow (§20.136 `draw:shadow="visible"`): a copy of the shape moved by an offset.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct OdpShadow {
@@ -210,6 +221,8 @@ pub struct OdpShape {
     pub stroke_width: Option<i64>,
     /// Picture data and extension (`png`, `jpeg`, `gif`, …).
     pub image: Option<(Vec<u8>, String)>,
+    /// A clip the picture plays (§10.4.7 `draw:plugin` beside the `draw:image` poster).
+    pub media: Option<OdpMedia>,
     /// Text paragraphs of the shape.
     pub paragraphs: Vec<OdpParagraph>,
     /// `t`, `ctr`, `b` (§20.192 `draw:textarea-vertical-align`).
@@ -1375,6 +1388,19 @@ impl Ctx<'_> {
                     if let Some(href) = img.attr(XLINK, "href") {
                         s.image = self.picture(href);
                     }
+                    // §10.4.7 draw:plugin: a clip in the package, the image its poster.
+                    s.media = e.child(DRAW, "plugin").and_then(|pl| {
+                        let href = pl.attr(XLINK, "href")?.trim_start_matches("./");
+                        let data = self.pkg.file(href)?.to_vec();
+                        let ext = href.rsplit('.').next()?.to_ascii_lowercase();
+                        let mime = pl.attr(DRAW, "mime-type").unwrap_or_default();
+                        let video = mime.starts_with("video/")
+                            || matches!(
+                                ext.as_str(),
+                                "mp4" | "m4v" | "webm" | "ogv" | "mov" | "wmv" | "avi"
+                            );
+                        Some(OdpMedia { data, ext, video })
+                    });
                 }
             }
             _ => s.geometry = "rect".into(),

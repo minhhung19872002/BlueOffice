@@ -500,6 +500,32 @@ fn free_outlines_connectors_and_flips_export_to_odp() {
 }
 
 #[test]
+fn video_and_audio_clips_export_to_odp_and_open_again() {
+    let mut e = Engine::with_bundled_fonts();
+    e.open(&corpus("slide/slide-edit-media.pptx"), "m.pptx")
+        .unwrap();
+    let odp = e.export_odp().unwrap();
+    let deck = bo_odf::read_odp_deck(&odp).unwrap();
+    let clips: Vec<bool> = deck
+        .slides
+        .iter()
+        .flat_map(|s| &s.shapes)
+        .filter_map(|s| s.media.as_ref().map(|m| m.video))
+        .collect();
+    assert!(clips.contains(&true) && clips.contains(&false), "{clips:?}");
+    // Opened again, the pictures play their clips from the package.
+    let mut back = Engine::with_bundled_fonts();
+    back.open(&odp, "m.odp").unwrap();
+    let pres = back.presentation().unwrap();
+    let media: Vec<_> = (0..pres.slides.len())
+        .flat_map(|i| bo_engine::slide_edit::media::media_out(pres, i))
+        .collect();
+    assert_eq!(media.len(), clips.len());
+    assert!(media.iter().all(|m| m.part.is_some()));
+    assert!(media.iter().any(|m| m.kind == "video"));
+}
+
+#[test]
 fn deck_tables_export_to_odp_and_open_again() {
     // A table with a merged block (gridSpan + rowSpan) and its table style: the .odp table
     // keeps the grid, the spans, the cell colours and the text, and opening it gives a

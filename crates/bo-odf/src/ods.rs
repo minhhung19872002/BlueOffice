@@ -182,6 +182,29 @@ pub struct Cell {
     pub formula: Option<String>,
     /// `table:style-name` (§19.726), a [`CellStyle::name`].
     pub style: Option<String>,
+    /// §6.1.8 `text:a` `xlink:href` around the cell text: a URL, or `#Sheet.A1` in the file.
+    pub link: Option<String>,
+}
+
+/// `xlink:href` of the first `text:a` in a cell's paragraphs.
+fn first_link(el: &Element, depth: usize) -> Option<String> {
+    if depth > dom::MAX_DEPTH {
+        return None;
+    }
+    for e in el.elements() {
+        if e.is(TEXT, "a") {
+            if let Some(h) = e.attr(crate::ns::XLINK, "href") {
+                return Some(h.to_owned());
+            }
+        }
+        if e.is(OFFICE, "annotation") {
+            continue;
+        }
+        if let Some(h) = first_link(e, depth + 1) {
+            return Some(h);
+        }
+    }
+    None
 }
 
 /// Cell value by `office:value-type` (§19.385).
@@ -425,12 +448,13 @@ impl TableReader<'_> {
             if let Some(v) = cell_value(c) {
                 let formula = c.attr(TABLE, "formula").map(str::to_owned);
                 let style = c.attr(TABLE, "style-name").map(str::to_owned);
+                let link = first_link(c, 0);
                 for k in 0..creps {
                     let cc = col.saturating_add(k);
                     if cc >= MAX_COLS {
                         break;
                     }
-                    row_cells.push((cc, v.clone(), formula.clone(), style.clone()));
+                    row_cells.push((cc, v.clone(), formula.clone(), style.clone(), link.clone()));
                     if row_cells.len() > MAX_CELLS {
                         return Err(OdfError::LimitExceeded("too many cells".into()));
                     }
@@ -449,13 +473,14 @@ impl TableReader<'_> {
             if self.cells.len() + row_cells.len() > MAX_CELLS {
                 return Err(OdfError::LimitExceeded("too many cells".into()));
             }
-            for (c, v, f, st) in &row_cells {
+            for (c, v, f, st, link) in &row_cells {
                 self.cells.push(Cell {
                     row: self.row,
                     col: *c,
                     value: v.clone(),
                     formula: f.clone(),
                     style: st.clone(),
+                    link: link.clone(),
                 });
             }
             if self.cells.len() > MAX_CELLS {
@@ -1179,7 +1204,17 @@ fn write_cell(
     }
     for line in text.split('\n') {
         out.push_str("<text:p>");
-        write_text(out, line);
+        match &c.link {
+            Some(href) => {
+                out.push_str(&format!(
+                    r#"<text:a xlink:type="simple" xlink:href="{}">"#,
+                    escape(href)
+                ));
+                write_text(out, line);
+                out.push_str("</text:a>");
+            }
+            None => write_text(out, line),
+        }
         out.push_str("</text:p>");
     }
     out.push_str("</table:");
@@ -1291,6 +1326,7 @@ mod tests {
             value,
             formula: formula.map(str::to_owned),
             style: (row == 0).then(|| "ce1".to_owned()),
+            link: (row == 1 && col == 0).then(|| "https://example.vn/a?b=1&c=2".to_owned()),
         };
         SpreadsheetDoc {
             sheets: vec![

@@ -866,6 +866,9 @@ fn from_ods(src: &bo_odf::SpreadsheetDoc) -> Workbook {
             if let Some(&xf) = c.style.as_deref().and_then(|n| xfs.get(n)) {
                 cell.style = xf;
             }
+            if let Some(href) = &c.link {
+                ws.hyperlinks.push(link_from_ods(c.row, c.col, href));
+            }
             ws.cells.insert((c.row, c.col), cell);
         }
         ods_axes_to_sheet(os, &mut ws);
@@ -1063,6 +1066,57 @@ fn edge_from_ods(v: &str) -> bo_model::sheet::BorderEdge {
     }
 }
 
+/// §18.3.1.47 hyperlinks by cell as ODF `xlink:href` values: the URL, or `#Sheet.A1` for a
+/// place in the workbook (at most 10 000 cells a link).
+fn ods_links(ws: &Worksheet) -> std::collections::HashMap<(u32, u32), String> {
+    let mut out = std::collections::HashMap::new();
+    for h in &ws.hyperlinks {
+        let href = match (&h.target, &h.location) {
+            (Some(t), _) if !t.is_empty() => t.clone(),
+            (_, Some(l)) if !l.is_empty() => match l.rsplit_once('!') {
+                Some((sheet, cell)) => format!("#{sheet}.{cell}"),
+                None => format!("#{l}"),
+            },
+            _ => continue,
+        };
+        let r = &h.range;
+        let mut n = 0;
+        'cells: for row in r.first.row..=r.last.row {
+            for col in r.first.col..=r.last.col {
+                if n >= 10_000 {
+                    break 'cells;
+                }
+                out.entry((row, col)).or_insert_with(|| href.clone());
+                n += 1;
+            }
+        }
+    }
+    out
+}
+
+/// An ODF `xlink:href` → a hyperlink on one cell.
+fn link_from_ods(row: u32, col: u32, href: &str) -> bo_model::sheet::Hyperlink {
+    use bo_model::sheet::{CellRange, CellRef};
+    let cell = CellRef::new(row, col);
+    let (target, location) = match href.strip_prefix('#') {
+        Some(place) => (
+            None,
+            Some(match place.rsplit_once('.') {
+                Some((sheet, cell)) => format!("{sheet}!{cell}"),
+                None => place.to_owned(),
+            }),
+        ),
+        None => (Some(href.to_owned()), None),
+    };
+    bo_model::sheet::Hyperlink {
+        range: CellRange::new(cell, cell),
+        target,
+        location,
+        display: None,
+        tooltip: None,
+    }
+}
+
 /// Maximum digit width in pixels of the workbook's default font, by its size (§18.3.1.13);
 /// the font is not measured here.
 fn default_digit_px(wb: &Workbook) -> f64 {
@@ -1218,6 +1272,7 @@ pub fn workbook_to_ods(wb: &Workbook, locale: &Locale) -> bo_odf::SpreadsheetDoc
             ..bo_odf::Sheet::default()
         };
         sheet_axes_to_ods(wb, ws, &mut sheet);
+        let links = ods_links(ws);
         for (&(row, col), c) in &ws.cells {
             let value = match &c.value {
                 CellValue::Number(n) => ods_number(wb, c.style, *n, locale),
@@ -1301,6 +1356,7 @@ pub fn workbook_to_ods(wb: &Workbook, locale: &Locale) -> bo_odf::SpreadsheetDoc
                     .filter(|f| !f.text.is_empty())
                     .map(|f| bo_odf::to_openformula(&f.text)),
                 style,
+                link: links.get(&(row, col)).cloned(),
             });
         }
         doc.sheets.push(sheet);
@@ -3242,6 +3298,41 @@ mod tests {
     }
 
     #[test]
+    fn ods_keeps_cell_links() {
+        // (cell, url, place) of every linked cell.
+        let links = |e: &SheetEngine| -> Vec<String> {
+            let ws = &e.workbook().unwrap().sheets[0];
+            let mut out: Vec<String> = ws
+                .hyperlinks
+                .iter()
+                .flat_map(|h| {
+                    let r = h.range;
+                    (r.first.row..=r.last.row).flat_map(move |row| {
+                        (r.first.col..=r.last.col)
+                            .map(move |col| format!("{row}:{col} {:?} {:?}", h.target, h.location))
+                    })
+                })
+                .collect();
+            out.sort();
+            out
+        };
+        let bytes = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/corpus/sheet/links-3.xlsx"
+        ))
+        .unwrap();
+        let mut e = SheetEngine::with_bundled_fonts();
+        e.open(&bytes, "links-3.xlsx").unwrap();
+        let want = links(&e);
+        assert!(want.iter().any(|w| w.contains("https://")));
+        assert!(want.iter().any(|w| w.contains("!C3")));
+        let ods = e.save("ods", 0).unwrap();
+        let mut back = SheetEngine::with_bundled_fonts();
+        back.open(&ods, "links-3.ods").unwrap();
+        assert_eq!(links(&back), want);
+    }
+
+    #[test]
     fn opens_ods_and_rejects_garbage() {
         let mut e = engine();
         e.set_input(0, 0, 0, "Hà Nội").unwrap();
@@ -3256,6 +3347,7 @@ mod tests {
                         value: bo_odf::CellValue::String("Hà Nội".into()),
                         formula: None,
                         style: None,
+                        link: None,
                     },
                     bo_odf::Cell {
                         row: 1,
@@ -3263,6 +3355,7 @@ mod tests {
                         value: bo_odf::CellValue::Float(2.5),
                         formula: None,
                         style: None,
+                        link: None,
                     },
                 ],
                 ..bo_odf::Sheet::default()

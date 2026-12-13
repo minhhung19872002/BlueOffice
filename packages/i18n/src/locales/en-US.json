@@ -7346,7 +7346,7 @@
     "macroDropped": "The open file has macros. This file type cannot hold macros, so they will be left out when saving. Pick a type “with macros” to keep them.",
     "odfNote": {
       "odt": "Your organization's default format. An .odt file keeps paragraphs, text formatting, tables, pictures, lists, headers and footers, footnotes, links, shapes, text boxes and grouped shapes, paragraph and page borders; tracked changes are saved as accepted.",
-      "ods": "Your organization's default format. An .ods file keeps values, formulas, number formats, dates, cell styles (including borders, alignment, rotation and indents), column widths, row heights, hidden rows and columns, merged cells, comments and hidden sheets; charts, pictures and PivotTables are not kept.",
+      "ods": "Your organization's default format. An .ods file keeps values, formulas, number formats, dates, cell styles (including borders, alignment, rotation and indents), column widths, row heights, hidden rows and columns, merged cells, links, comments and hidden sheets; charts, pictures and PivotTables are not kept.",
       "odp": "Your organization's default format. An .odp file keeps every slide as it shows: shapes (freeforms and connector routes as outlines, dashes, arrowheads and shadows), text, tables, SmartArt (as shapes), charts (as pictures), pictures, solid, gradient and pattern fills, embedded video and audio, backgrounds, transitions, animations (entrance, exit, emphasis, motion paths) and speaker notes; linked media files are not kept."
     },
     "fromTemplate": "A new document was created from the template “{{name}}”. Use “Edit template” to change the template file itself.",

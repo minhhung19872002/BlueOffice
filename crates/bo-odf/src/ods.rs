@@ -363,21 +363,57 @@ pub struct Sheet {
     /// Frozen (columns, rows) at the top left, kept in `settings.xml` (§3.10) under the
     /// view settings items `HorizontalSplitMode` / `VerticalSplitMode` = 2 and their positions.
     pub freeze: Option<(u32, u32)>,
+    /// View settings item `ZoomValue` (percent).
+    pub zoom: Option<u32>,
+    /// `ShowGrid` = false.
+    pub hide_grid: bool,
+    /// `HasColumnRowHeaders` = false.
+    pub hide_headers: bool,
+    /// `TabColor` as `RRGGBB`.
+    pub tab_color: Option<String>,
+    /// The sheet shown when the document opens (`ActiveTable`).
+    pub active: bool,
+    /// Columns run right to left: §20.394 `style:writing-mode="rl-tb"` on the table style.
+    pub rtl: bool,
+}
+
+/// What `settings.xml` says about one table's view.
+#[derive(Debug, Clone, Default)]
+struct TableView {
+    freeze: Option<(u32, u32)>,
+    zoom: Option<u32>,
+    hide_grid: bool,
+    hide_headers: Option<bool>,
+    tab_color: Option<String>,
+}
+
+/// Table views by name, the active table and the view-wide `HasColumnRowHeaders`.
+#[derive(Debug, Clone, Default)]
+struct ViewSettings {
+    tables: std::collections::HashMap<String, TableView>,
+    active: Option<String>,
+    headers: Option<bool>,
 }
 
 /// `settings.xml` with the frozen panes of the sheets, if any.
 fn settings_xml(doc: &SpreadsheetDoc) -> Option<Vec<u8>> {
-    let frozen: Vec<(&Sheet, (u32, u32))> = doc
-        .sheets
-        .iter()
-        .filter_map(|s| s.freeze.filter(|f| f.0 > 0 || f.1 > 0).map(|f| (s, f)))
-        .collect();
-    if frozen.is_empty() {
+    let differs = |s: &Sheet| {
+        s.freeze.is_some_and(|f| f.0 > 0 || f.1 > 0)
+            || s.zoom.is_some_and(|z| z != 100)
+            || s.hide_grid
+            || s.hide_headers
+            || s.tab_color.is_some()
+    };
+    let active = doc.sheets.iter().find(|s| s.active);
+    if !doc.sheets.iter().any(differs)
+        && active.is_none_or(|a| doc.sheets.first().is_some_and(|f| std::ptr::eq(a, f)))
+    {
         return None;
     }
-    let item = |name: &str, ty: &str, v: u32| {
+    let item = |name: &str, ty: &str, v: &str| {
         format!(
-            r#"<config:config-item config:name="{name}" config:type="{ty}">{v}</config:config-item>"#
+            r#"<config:config-item config:name="{name}" config:type="{ty}">{}</config:config-item>"#,
+            escape(v)
         )
     };
     let mut x = String::from(concat!(
@@ -389,39 +425,64 @@ fn settings_xml(doc: &SpreadsheetDoc) -> Option<Vec<u8>> {
         r#"<config:config-item config:name="ViewId" config:type="string">view1</config:config-item>"#,
         r#"<config:config-item-map-named config:name="Tables">"#
     ));
-    for (s, (cols, rows)) in frozen {
+    for s in doc.sheets.iter().filter(|s| differs(s)) {
         x.push_str(&format!(
             r#"<config:config-item-map-entry config:name="{}">"#,
             escape(&s.name)
         ));
-        // Split mode 2 = frozen; the position is the number of frozen columns / rows.
+        if let Some((cols, rows)) = s.freeze.filter(|f| f.0 > 0 || f.1 > 0) {
+            // Split mode 2 = frozen; the position is the number of frozen columns / rows.
+            let mode = |n: u32| if n > 0 { "2" } else { "0" };
+            x.push_str(&item("HorizontalSplitMode", "short", mode(cols)));
+            x.push_str(&item("VerticalSplitMode", "short", mode(rows)));
+            x.push_str(&item("HorizontalSplitPosition", "int", &cols.to_string()));
+            x.push_str(&item("VerticalSplitPosition", "int", &rows.to_string()));
+            x.push_str(&item("ActiveSplitRange", "short", "2"));
+            x.push_str(&item("PositionLeft", "int", "0"));
+            x.push_str(&item("PositionRight", "int", &cols.to_string()));
+            x.push_str(&item("PositionTop", "int", "0"));
+            x.push_str(&item("PositionBottom", "int", &rows.to_string()));
+        }
+        if let Some(z) = s.zoom {
+            x.push_str(&item("ZoomType", "short", "0"));
+            x.push_str(&item("ZoomValue", "int", &z.clamp(10, 400).to_string()));
+        }
         x.push_str(&item(
-            "HorizontalSplitMode",
-            "short",
-            if cols > 0 { 2 } else { 0 },
+            "ShowGrid",
+            "boolean",
+            if s.hide_grid { "false" } else { "true" },
         ));
         x.push_str(&item(
-            "VerticalSplitMode",
-            "short",
-            if rows > 0 { 2 } else { 0 },
+            "HasColumnRowHeaders",
+            "boolean",
+            if s.hide_headers { "false" } else { "true" },
         ));
-        x.push_str(&item("HorizontalSplitPosition", "int", cols));
-        x.push_str(&item("VerticalSplitPosition", "int", rows));
-        x.push_str(&item("ActiveSplitRange", "short", 2));
-        x.push_str(&item("PositionLeft", "int", 0));
-        x.push_str(&item("PositionRight", "int", cols));
-        x.push_str(&item("PositionTop", "int", 0));
-        x.push_str(&item("PositionBottom", "int", rows));
+        if let Some(c) = s
+            .tab_color
+            .as_deref()
+            .and_then(|c| i64::from_str_radix(c.trim_start_matches('#'), 16).ok())
+        {
+            x.push_str(&item("TabColor", "int", &c.to_string()));
+        }
         x.push_str("</config:config-item-map-entry>");
     }
-    x.push_str("</config:config-item-map-named></config:config-item-map-entry></config:config-item-map-indexed></config:config-item-set></office:settings></office:document-settings>");
+    x.push_str("</config:config-item-map-named>");
+    if let Some(a) = active {
+        x.push_str(&item("ActiveTable", "string", &a.name));
+        x.push_str(&item(
+            "HasColumnRowHeaders",
+            "boolean",
+            if a.hide_headers { "false" } else { "true" },
+        ));
+    }
+    x.push_str("</config:config-item-map-entry></config:config-item-map-indexed></config:config-item-set></office:settings></office:document-settings>");
     Some(x.into_bytes())
 }
 
-/// Frozen (columns, rows) by sheet name from `settings.xml`.
-fn read_freezes(settings: &Element) -> std::collections::HashMap<String, (u32, u32)> {
+/// Table views of `settings.xml` (first view only).
+fn read_view_settings(settings: &Element) -> ViewSettings {
     use crate::ns::CONFIG;
-    let mut out = std::collections::HashMap::new();
+    let mut out = ViewSettings::default();
     let Some(set) = settings.child(OFFICE, "settings") else {
         return out;
     };
@@ -431,24 +492,29 @@ fn read_freezes(settings: &Element) -> std::collections::HashMap<String, (u32, u
         .flat_map(|s| s.children_named(CONFIG, "config-item-map-indexed"))
         .filter(|m| m.attr(CONFIG, "name") == Some("Views"))
         .flat_map(|m| m.children_named(CONFIG, "config-item-map-entry"));
-    // The first view only.
     let Some(view) = views.into_iter().next() else {
         return out;
     };
+    let text = |e: &Element, name: &str| {
+        e.children_named(CONFIG, "config-item")
+            .find(|i| i.attr(CONFIG, "name") == Some(name))
+            .map(|i| paragraph_text(i).trim().to_owned())
+    };
+    out.active = text(view, "ActiveTable").filter(|t| !t.is_empty());
+    out.headers = text(view, "HasColumnRowHeaders").map(|t| t != "false");
     let tables = view
         .children_named(CONFIG, "config-item-map-named")
         .find(|m| m.attr(CONFIG, "name") == Some("Tables"));
     for entry in tables
         .into_iter()
         .flat_map(|t| t.children_named(CONFIG, "config-item-map-entry"))
+        .take(10_000)
     {
-        let get = |name: &str| {
-            entry
-                .children_named(CONFIG, "config-item")
-                .find(|i| i.attr(CONFIG, "name") == Some(name))
-                .and_then(|i| paragraph_text(i).trim().parse::<u32>().ok())
-                .unwrap_or(0)
+        let Some(name) = entry.attr(CONFIG, "name") else {
+            continue;
         };
+        let num = |n: &str| text(entry, n).and_then(|t| t.parse::<i64>().ok());
+        let get = |n: &str| num(n).and_then(|v| u32::try_from(v).ok()).unwrap_or(0);
         let cols = if get("HorizontalSplitMode") == 2 {
             get("HorizontalSplitPosition").min(MAX_COLS - 1)
         } else {
@@ -459,9 +525,21 @@ fn read_freezes(settings: &Element) -> std::collections::HashMap<String, (u32, u
         } else {
             0
         };
-        if let (Some(name), true) = (entry.attr(CONFIG, "name"), cols > 0 || rows > 0) {
-            out.insert(name.to_owned(), (cols, rows));
-        }
+        out.tables.insert(
+            name.to_owned(),
+            TableView {
+                freeze: (cols > 0 || rows > 0).then_some((cols, rows)),
+                zoom: num("ZoomValue")
+                    .and_then(|z| u32::try_from(z).ok())
+                    .filter(|z| (10..=400).contains(z) && *z != 100),
+                hide_grid: text(entry, "ShowGrid").as_deref() == Some("false"),
+                hide_headers: text(entry, "HasColumnRowHeaders").map(|t| t == "false"),
+                // -1 is LibreOffice's "no colour".
+                tab_color: num("TabColor")
+                    .filter(|c| (0..=0xFF_FFFF).contains(c))
+                    .map(|c| format!("{c:06X}")),
+            },
+        );
     }
     out
 }
@@ -481,6 +559,29 @@ pub struct CellComment {
 
 /// Name of the automatic table style that hides a sheet.
 const HIDDEN_TABLE: &str = "taHidden";
+
+/// Table style of a sheet without a page setup: hidden and/or right to left.
+fn plain_table_style(s: &Sheet) -> Option<&'static str> {
+    match (s.hidden, s.rtl) {
+        (true, false) => Some(HIDDEN_TABLE),
+        (false, true) => Some("taRtl"),
+        (true, true) => Some("taHiddenRtl"),
+        (false, false) => None,
+    }
+}
+
+/// §17.15 `style:table-properties` of a table style.
+fn table_properties(hidden: bool, rtl: bool) -> String {
+    format!(
+        r#"<style:table-properties table:display="{}"{}/>"#,
+        !hidden,
+        if rtl {
+            r#" style:writing-mode="rl-tb""#
+        } else {
+            ""
+        }
+    )
+}
 
 /// A run of columns sharing width and visibility: §9.1.6 `table:table-column` with
 /// §19.692 `table:visibility` and §17.16 `style:column-width`.
@@ -881,10 +982,11 @@ pub fn read_ods(bytes: &[u8]) -> Result<SpreadsheetDoc> {
     let mut doc = SpreadsheetDoc::default();
     let mut sizes = AxisStyles::default();
     let mut hidden_tables = std::collections::HashSet::new();
-    let freezes = pkg
+    let mut rtl_tables = std::collections::HashSet::new();
+    let views = pkg
         .file("settings.xml")
         .and_then(|b| dom::parse(b, "settings.xml").ok())
-        .map(|s| read_freezes(&s))
+        .map(|s| read_view_settings(&s))
         .unwrap_or_default();
     // Data styles live in content.xml's automatic styles or in styles.xml.
     let mut codes = Vec::new();
@@ -933,11 +1035,14 @@ pub fn read_ods(bytes: &[u8]) -> Result<SpreadsheetDoc> {
                     if let Some(m) = st.attr(STYLE, "master-page-name") {
                         table_masters.insert(name.clone(), m.to_owned());
                     }
-                    if st
-                        .child(STYLE, "table-properties")
-                        .and_then(|p| p.attr(TABLE, "display"))
-                        == Some("false")
+                    let props = st.child(STYLE, "table-properties");
+                    if props
+                        .and_then(|p| p.attr(STYLE, "writing-mode"))
+                        .is_some_and(|w| w.starts_with("rl"))
                     {
+                        rtl_tables.insert(name.clone());
+                    }
+                    if props.and_then(|p| p.attr(TABLE, "display")) == Some("false") {
                         hidden_tables.insert(name);
                     }
                 }
@@ -1013,6 +1118,7 @@ pub fn read_ods(bytes: &[u8]) -> Result<SpreadsheetDoc> {
         r.rows(t, 0)?;
         let mut columns = Vec::new();
         read_columns(t, &sizes, &mut 0, &mut columns, 0);
+        let view = views.tables.get(t.attr(TABLE, "name").unwrap_or_default());
         doc.sheets.push(Sheet {
             name: t.attr(TABLE, "name").unwrap_or_default().to_owned(),
             cells: r.cells,
@@ -1024,9 +1130,17 @@ pub fn read_ods(bytes: &[u8]) -> Result<SpreadsheetDoc> {
             hidden: t
                 .attr(TABLE, "style-name")
                 .is_some_and(|n| hidden_tables.contains(n)),
-            freeze: freezes
-                .get(t.attr(TABLE, "name").unwrap_or_default())
-                .copied(),
+            freeze: view.and_then(|v| v.freeze),
+            zoom: view.and_then(|v| v.zoom),
+            hide_grid: view.is_some_and(|v| v.hide_grid),
+            hide_headers: view
+                .and_then(|v| v.hide_headers)
+                .unwrap_or(views.headers == Some(false)),
+            tab_color: view.and_then(|v| v.tab_color.clone()),
+            active: views.active.as_deref() == t.attr(TABLE, "name"),
+            rtl: t
+                .attr(TABLE, "style-name")
+                .is_some_and(|n| rtl_tables.contains(n)),
             print_ranges: t.attr(TABLE, "print-ranges").map(str::to_owned),
             page: t
                 .attr(TABLE, "style-name")
@@ -1413,8 +1527,8 @@ fn write_table<'a>(
     ));
     if let Some(k) = page_index {
         out.push_str(&format!(r#" table:style-name="taP{k}""#));
-    } else if sheet.hidden {
-        out.push_str(&format!(r#" table:style-name="{HIDDEN_TABLE}""#));
+    } else if let Some(name) = plain_table_style(sheet) {
+        out.push_str(&format!(r#" table:style-name="{name}""#));
     }
     if let Some(p) = sheet
         .print_ranges
@@ -1844,24 +1958,32 @@ pub fn write_ods(doc: &SpreadsheetDoc) -> Result<Vec<u8>> {
     write_database_ranges(&mut body, &doc.database_ranges);
     let mut content =
         format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-content {XMLNS}>");
-    let any_hidden = doc.sheets.iter().any(|s| s.hidden && s.page.is_none());
+    let mut plain: Vec<&Sheet> = doc
+        .sheets
+        .iter()
+        .filter(|s| s.page.is_none() && plain_table_style(s).is_some())
+        .collect();
+    plain.sort_by_key(|s| plain_table_style(s));
+    plain.dedup_by_key(|s| plain_table_style(s));
     if !doc.styles.is_empty()
         || !sizes.columns.is_empty()
         || !sizes.rows.is_empty()
-        || any_hidden
+        || !plain.is_empty()
         || !paged.is_empty()
     {
         content.push_str("<office:automatic-styles>");
-        if any_hidden {
+        for s in &plain {
             content.push_str(&format!(
-                r#"<style:style style:name="{HIDDEN_TABLE}" style:family="table"><style:table-properties table:display="false"/></style:style>"#
+                r#"<style:style style:name="{}" style:family="table">{}</style:style>"#,
+                plain_table_style(s).unwrap_or_default(),
+                table_properties(s.hidden, s.rtl)
             ));
         }
         // §19.507 style:master-page-name ties a table to its page style.
         for (k, s, _) in &paged {
             content.push_str(&format!(
-                r#"<style:style style:name="taP{k}" style:family="table" style:master-page-name="Mp{k}"><style:table-properties table:display="{}"/></style:style>"#,
-                !s.hidden
+                r#"<style:style style:name="taP{k}" style:family="table" style:master-page-name="Mp{k}">{}</style:style>"#,
+                table_properties(s.hidden, s.rtl)
             ));
         }
         for ns in &doc.number_styles {
@@ -2047,6 +2169,12 @@ mod tests {
                     ],
                     hidden: false,
                     freeze: Some((1, 2)),
+                    zoom: Some(85),
+                    hide_grid: true,
+                    tab_color: Some("C00000".into()),
+                    hide_headers: false,
+                    active: false,
+                    rtl: true,
                     print_ranges: Some("'Bảng lương'.A1:'Bảng lương'.C3".into()),
                     page: Some(crate::PageSetup {
                         paper: Some((595.3, 841.9)),
@@ -2084,6 +2212,9 @@ mod tests {
                 Sheet {
                     name: "Trống".into(),
                     hidden: true,
+                    active: true,
+                    hide_headers: true,
+                    rtl: true,
                     comments: vec![
                         // On an empty cell, and on one inside a merged area of another sheet.
                         CellComment {

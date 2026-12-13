@@ -2150,6 +2150,21 @@ fn ods_axes_to_sheet(os: &bo_odf::Sheet, ws: &mut Worksheet) {
     if os.hidden {
         ws.state = bo_model::sheet::SheetState::Hidden;
     }
+    if os.zoom.is_some() || os.hide_grid || os.hide_headers || os.active || os.rtl {
+        if ws.views.is_empty() {
+            ws.views.push(bo_model::sheet::SheetView::default());
+        }
+        let v = &mut ws.views[0];
+        v.zoom_scale = os.zoom;
+        v.show_grid_lines = os.hide_grid.then_some(false);
+        v.show_headers = os.hide_headers.then_some(false);
+        v.tab_selected = os.active;
+        v.right_to_left = os.rtl;
+    }
+    ws.props.tab_color = os.tab_color.as_ref().map(|h| bo_model::sheet::SheetColor {
+        rgb: Some(format!("FF{h}")),
+        ..Default::default()
+    });
     if let Some((cols, rows)) = os.freeze {
         let active = match (cols > 0, rows > 0) {
             (true, true) => "bottomRight",
@@ -2246,6 +2261,16 @@ fn sheet_axes_to_ods(wb: &Workbook, ws: &Worksheet, out: &mut bo_odf::Sheet) {
         .filter(|p| p.state == bo_model::sheet::PaneState::Frozen)
         .map(|p| (p.x_split.max(0.0) as u32, p.y_split.max(0.0) as u32))
         .filter(|f| f.0 > 0 || f.1 > 0);
+    // §18.3.1.87 sheetView zoomScale, showGridLines, showRowColHeaders, tabSelected and
+    // §18.3.1.93 tabColor → view settings.
+    if let Some(v) = ws.views.first() {
+        out.zoom = v.zoom_scale.filter(|&z| z != 100);
+        out.hide_grid = v.show_grid_lines == Some(false);
+        out.hide_headers = v.show_headers == Some(false);
+        out.active = v.tab_selected;
+        out.rtl = v.right_to_left;
+    }
+    out.tab_color = ws.props.tab_color.as_ref().and_then(|c| ods_hex(wb, c));
     out.merges = ws
         .merges
         .iter()
@@ -4624,6 +4649,56 @@ mod tests {
             let mut back = SheetEngine::with_bundled_fonts();
             back.open(&ods, "a.ods").unwrap();
             assert_eq!(look(&back, cols), want, "{name}");
+        }
+    }
+
+    #[test]
+    fn ods_keeps_zoom_gridlines_headings_tab_colour_active_sheet_and_direction() {
+        let view = |e: &SheetEngine| -> Vec<String> {
+            e.workbook()
+                .unwrap()
+                .sheets
+                .iter()
+                .map(|ws| {
+                    let v = ws.views.first().cloned().unwrap_or_default();
+                    format!(
+                        "{:?} {:?} {:?} {} {} {:?}",
+                        v.zoom_scale.filter(|&z| z != 100),
+                        v.show_grid_lines.filter(|g| !g),
+                        v.show_headers.filter(|h| !h),
+                        v.tab_selected,
+                        v.right_to_left,
+                        ws.props.tab_color.as_ref().and_then(|c| c.rgb.clone()),
+                    )
+                })
+                .collect()
+        };
+        for name in ["panes-2.xlsx", "panes-3.xlsx"] {
+            let bytes = std::fs::read(format!(
+                "{}/../../tests/corpus/sheet/{name}",
+                env!("CARGO_MANIFEST_DIR")
+            ))
+            .unwrap();
+            let mut e = SheetEngine::with_bundled_fonts();
+            e.open(&bytes, name).unwrap();
+            // A tab colour and a second sheet that is the one shown.
+            let wb = e.wb.as_deref_mut().unwrap();
+            wb.sheets.push(Worksheet::new("Hai"));
+            wb.sheets[0].props.tab_color = Some(bo_model::sheet::SheetColor {
+                rgb: Some("FF00B050".into()),
+                ..Default::default()
+            });
+            for (i, ws) in wb.sheets.iter_mut().enumerate() {
+                if ws.views.is_empty() {
+                    ws.views.push(bo_model::sheet::SheetView::default());
+                }
+                ws.views[0].tab_selected = i == 1;
+            }
+            let want = view(&e);
+            let ods = e.save("ods", 0).unwrap();
+            let mut back = SheetEngine::with_bundled_fonts();
+            back.open(&ods, "a.ods").unwrap();
+            assert_eq!(view(&back), want, "{name}");
         }
     }
 

@@ -1775,8 +1775,19 @@ fn table_from_ods(
         t.name.clone_from(&r.name);
         t.display_name.clone_from(&r.name);
     }
+    let t = &mut wb.sheets[si].tables[ti];
     if !r.filter_buttons {
-        wb.sheets[si].tables[ti].auto_filter = None;
+        t.auto_filter = None;
+    } else if !r.filter.is_empty() {
+        // §9.5.2 table:filter → the table's autoFilter criteria (§18.5.1.2).
+        if let Some(mut af) = t
+            .auto_filter
+            .as_deref()
+            .and_then(bo_xlsx::parse_auto_filter_xml)
+        {
+            af.columns = filter_from_ods(&r.filter);
+            t.auto_filter = Some(bo_xlsx::auto_filter_xml(&af));
+        }
     }
     true
 }
@@ -1883,10 +1894,21 @@ fn pictures_to_ods(
             height: h.max(0.0),
             end: Some(end(x + w.max(0.0), y + h.max(0.0))),
             href,
-            name: None,
-            description: None,
+            name: shape_attr(&g.grp_sp, "name").filter(|n| !n.is_empty()),
+            description: shape_attr(&g.grp_sp, "descr").filter(|d| !d.is_empty()),
         });
     }
+}
+
+/// Attribute `attr` of the `xdr:cNvPr` (§20.1.2.2.8 cNvPr) of the first shape in a group.
+fn shape_attr(grp_sp: &str, attr: &str) -> Option<String> {
+    let sp = &grp_sp[grp_sp.find("<xdr:sp ")?..];
+    let pr = &sp[sp.find("<xdr:cNvPr ")?..];
+    let pr = &pr[..pr.find('>')?];
+    let key = format!(" {attr}=\"");
+    let start = pr.find(&key)? + key.len();
+    let end = pr[start..].find('"')?;
+    Some(bo_opc::xml::unescape(&pr[start..start + end]))
 }
 
 /// The top-left cell of a frame and the cell edge nearest its bottom-right corner (at least one
@@ -2225,7 +2247,22 @@ fn pictures_from_ods(
             from,
             to: Some(to),
             key: bo_model::diagram::group_name("/xl", *n),
-            grp_sp: drawing_insert::group_xml(k, "rect", Some(&part), None, true),
+            grp_sp: {
+                // The frame's draw:name and svg:desc → cNvPr name / descr (§20.1.2.2.8).
+                let mut x = drawing_insert::group_xml(k, "rect", Some(&part), None, true);
+                let auto = format!(r#" name="Picture {k}"/>"#);
+                let mut attrs = String::new();
+                if let Some(name) = img.name.as_deref().filter(|n| !n.trim().is_empty()) {
+                    attrs.push_str(&format!(r#" name="{}""#, bo_opc::xml::escape(name)));
+                } else {
+                    attrs.push_str(&format!(r#" name="Picture {k}""#));
+                }
+                if let Some(d) = img.description.as_deref().filter(|d| !d.is_empty()) {
+                    attrs.push_str(&format!(r#" descr="{}""#, bo_opc::xml::escape(d)));
+                }
+                x = x.replacen(&auto, &format!("{attrs}/>"), 1);
+                x
+            },
             images: vec![(part, data.clone())],
             in_file: false,
         });
@@ -3164,6 +3201,13 @@ pub fn workbook_to_ods(wb: &Workbook, locale: &Locale) -> bo_odf::SpreadsheetDoc
                 target: bo_odf::a1_to_odf_ranges(&range.to_string(), &ws.name),
                 filter_buttons: t.auto_filter.is_some(),
                 without_header: t.header_row_count == Some(0),
+                // §18.5.1.2 table autoFilter criteria → §9.5.2 table:filter.
+                filter: t
+                    .auto_filter
+                    .as_deref()
+                    .and_then(bo_xlsx::parse_auto_filter_xml)
+                    .map(|af| filter_to_ods(&af))
+                    .unwrap_or_default(),
                 ..Default::default()
             });
         }
@@ -5999,6 +6043,48 @@ mod tests {
                 .iter()
                 .all(|w| w.auto_filter.is_none()));
         }
+        // The filter criteria of a table survive.
+        {
+            let bytes = std::fs::read(format!(
+                "{}/../../tests/corpus/sheet/tables-3.xlsx",
+                env!("CARGO_MANIFEST_DIR")
+            ))
+            .unwrap();
+            let mut e = SheetEngine::with_bundled_fonts();
+            e.open(&bytes, "a.xlsx").unwrap();
+            let wb = e.wb.as_deref_mut().unwrap();
+            let t = wb
+                .sheets
+                .iter_mut()
+                .flat_map(|w| &mut w.tables)
+                .find(|t| t.auto_filter.is_some())
+                .unwrap();
+            let mut af = bo_xlsx::parse_auto_filter_xml(t.auto_filter.as_deref().unwrap()).unwrap();
+            af.columns = vec![bo_model::sheet::FilterColumn {
+                col_id: 0,
+                filter: bo_model::sheet::ColumnFilter::Values {
+                    values: vec!["An".into(), "Bình".into()],
+                    blank: false,
+                },
+                ..Default::default()
+            }];
+            let want = af.columns.clone();
+            t.auto_filter = Some(bo_xlsx::auto_filter_xml(&af));
+            let name = t.name.clone();
+            let ods = e.save("ods", 0).unwrap();
+            let mut back = SheetEngine::with_bundled_fonts();
+            back.open(&ods, "a.ods").unwrap();
+            let t = back
+                .workbook()
+                .unwrap()
+                .sheets
+                .iter()
+                .flat_map(|w| &w.tables)
+                .find(|t| t.name == name)
+                .unwrap();
+            let got = bo_xlsx::parse_auto_filter_xml(t.auto_filter.as_deref().unwrap()).unwrap();
+            assert_eq!(got.columns, want);
+        }
         // A range named like a defined name keeps a generated table name; one without a header
         // row is not a table.
         let mut doc = workbook_to_ods(&Workbook::new(), &Locale::default());
@@ -6129,7 +6215,12 @@ mod tests {
         again.open(&xlsx, "a.xlsx").unwrap();
         assert_eq!(again.workbook().unwrap().sheets[0].shape_groups.len(), 2);
         let ods2 = again.save("ods", 0).unwrap();
-        assert_eq!(bo_odf::read_ods(&ods2).unwrap().sheets[0].images.len(), 2);
+        let imgs2 = &bo_odf::read_ods(&ods2).unwrap().sheets[0].images;
+        assert_eq!(imgs2.len(), 2);
+        // The name and alternative text survive both round trips.
+        let logo = imgs2.iter().find(|i| i.cell == Some((2, 1))).unwrap();
+        assert_eq!(logo.name.as_deref(), Some("Logo"));
+        assert_eq!(logo.description.as_deref(), Some("Biểu trưng"));
     }
 
     #[test]

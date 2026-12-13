@@ -840,6 +840,7 @@ fn from_ods(src: &bo_odf::SpreadsheetDoc) -> Workbook {
         }
         xfs.insert(cs.name.as_str(), xf);
     }
+    let mut picture_no = 0_usize;
     for (i, os) in src.sheets.iter().enumerate() {
         let mut ws = Worksheet::new(&os.name);
         ws.sheet_id = u32::try_from(i + 1).unwrap_or(u32::MAX);
@@ -877,6 +878,7 @@ fn from_ods(src: &bo_odf::SpreadsheetDoc) -> Workbook {
             ws.cells.insert((c.row, c.col), cell);
         }
         ods_axes_to_sheet(os, &mut ws);
+        pictures_from_ods(src, os, &wb, &mut ws, &mut picture_no);
         validations_from_ods(src, os, &mut ws);
         if let Some(p) = &os.page {
             page_from_ods(p, &mut ws);
@@ -1758,6 +1760,183 @@ fn table_from_ods(
     true
 }
 
+/// Sheet pictures → `draw:frame`s anchored to their top-left cell, with the bottom-right cell
+/// as `table:end-cell-address`: the `xdr:pic`s of the sheet drawing (ECMA-376 Part 1,
+/// §20.5.2.25) and inserted pictures (a group filled with one image).
+fn pictures_to_ods(
+    wb: &Workbook,
+    si: usize,
+    doc: &mut bo_odf::SpreadsheetDoc,
+    sheet: &mut bo_odf::Sheet,
+) {
+    let ws = &wb.sheets[si];
+    let pics = bo_xlsx::picture::sheet_pictures(wb, si);
+    // Groups of one shape filled with a picture (§20.1.8.14 blipFill naming its image part).
+    let groups: Vec<_> = ws
+        .shape_groups
+        .iter()
+        .filter_map(|g| {
+            let x = &g.grp_sp;
+            if x.matches("<xdr:sp ").count() != 1
+                || x.matches("<a:blip ").count() != 1
+                || x.contains("<xdr:txBody")
+            {
+                return None;
+            }
+            let start = x.find("r:embed=\"")? + "r:embed=\"".len();
+            let part = bo_opc::xml::unescape(&x[start..start + x[start..].find('"')?]);
+            let data = g
+                .images
+                .iter()
+                .find(|(n, _)| *n == part)
+                .map(|(_, d)| d)
+                .or_else(|| {
+                    wb.opaque
+                        .parts
+                        .iter()
+                        .find(|p| p.name == part)
+                        .map(|p| &p.data)
+                })?;
+            Some((g, part, data))
+        })
+        .collect();
+    if pics.is_empty() && groups.is_empty() {
+        return;
+    }
+    let mut fonts = bo_text::FontManager::new();
+    let geo = SheetGeometry::new(ws, &wb.styles, &mut fonts);
+    let add_file = |doc: &mut bo_odf::SpreadsheetDoc, part: &str, data: &[u8]| {
+        // The same image is stored once.
+        if let Some((p, _)) = doc.files.iter().find(|(_, d)| d.as_slice() == data) {
+            return p.clone();
+        }
+        let base = part.rsplit('/').next().unwrap_or("image.png");
+        let mut path = format!("Pictures/{base}");
+        let mut n = 1;
+        while doc.files.iter().any(|(p, _)| *p == path) {
+            n += 1;
+            path = format!("Pictures/{n}_{base}");
+        }
+        doc.files.push((path.clone(), data.to_vec()));
+        path
+    };
+    let end = |x: f64, y: f64| {
+        let c = geo.hit_test(x, y);
+        let addr = bo_odf::a1_to_odf_ranges(&c.to_string(), &ws.name);
+        (addr, x - geo.col_x(c.col), y - geo.row_y(c.row))
+    };
+    for p in pics {
+        let (x, y) = match (p.from, p.pos) {
+            (Some((c, dx, dy)), _) => (geo.col_x(c.col) + dx, geo.row_y(c.row) + dy),
+            (None, Some(pos)) => pos,
+            (None, None) => continue,
+        };
+        let (w, h) = match p.to {
+            Some((c, dx, dy)) => (geo.col_x(c.col) + dx - x, geo.row_y(c.row) + dy - y),
+            None => p.size.unwrap_or_default(),
+        };
+        let cell = geo.hit_test(x, y);
+        let href = add_file(doc, &p.image, &p.data);
+        sheet.images.push(bo_odf::SheetImage {
+            cell: Some((cell.row, cell.col)),
+            x,
+            y,
+            width: w.max(0.0),
+            height: h.max(0.0),
+            end: Some(end(x + w.max(0.0), y + h.max(0.0))),
+            href,
+            name: (!p.name.is_empty()).then_some(p.name),
+            description: p.descr,
+        });
+    }
+    for (g, part, data) in groups {
+        let (x, y) = (geo.col_x(g.from.col), geo.row_y(g.from.row));
+        let to = g.to.unwrap_or(CellRef::new(g.from.row + 1, g.from.col + 1));
+        let (w, h) = (geo.col_x(to.col) - x, geo.row_y(to.row) - y);
+        let href = add_file(doc, &part, data);
+        sheet.images.push(bo_odf::SheetImage {
+            cell: Some((g.from.row, g.from.col)),
+            x,
+            y,
+            width: w.max(0.0),
+            height: h.max(0.0),
+            end: Some(end(x + w.max(0.0), y + h.max(0.0))),
+            href,
+            name: None,
+            description: None,
+        });
+    }
+}
+
+/// `draw:frame` pictures → groups filled with the image (the form inserted pictures take),
+/// spanning from the frame's top-left cell to the cell of its bottom-right corner.
+fn pictures_from_ods(
+    src: &bo_odf::SpreadsheetDoc,
+    os: &bo_odf::Sheet,
+    wb: &Workbook,
+    ws: &mut Worksheet,
+    n: &mut usize,
+) {
+    if os.images.is_empty() {
+        return;
+    }
+    let mut fonts = bo_text::FontManager::new();
+    let geo = SheetGeometry::new(ws, &wb.styles, &mut fonts);
+    let mut groups = Vec::new();
+    for img in &os.images {
+        let Some((_, data)) = src.files.iter().find(|(p, _)| *p == img.href) else {
+            continue;
+        };
+        let Some(ext) = drawing_insert::image_ext(data) else {
+            continue;
+        };
+        let from = match img.cell {
+            Some((r, c)) => CellRef::new(r.min(MAX_ROWS - 1), c.min(MAX_COLS - 1)),
+            None => geo.hit_test(img.x, img.y),
+        };
+        // The bottom-right corner, rounded to the nearest cell edge.
+        let corner = img
+            .end
+            .as_ref()
+            .and_then(|(addr, ex, ey)| {
+                let (_, a1) = bo_odf::odf_ranges(addr).into_iter().next()?;
+                let c = CellRef::parse(&a1)?;
+                Some((geo.col_x(c.col) + ex, geo.row_y(c.row) + ey))
+            })
+            .unwrap_or((
+                geo.col_x(from.col) + (img.x - geo.col_x(from.col)).max(0.0) + img.width,
+                geo.row_y(from.row) + (img.y - geo.row_y(from.row)).max(0.0) + img.height,
+            ));
+        let c = geo.hit_test(corner.0, corner.1);
+        let col = if corner.0 - geo.col_x(c.col) > geo.col_width(c.col) / 2.0 {
+            c.col + 1
+        } else {
+            c.col
+        };
+        let row = if corner.1 - geo.row_y(c.row) > geo.row_height(c.row) / 2.0 {
+            c.row + 1
+        } else {
+            c.row
+        };
+        let to = CellRef::new(
+            row.max(from.row + 1).min(MAX_ROWS - 1),
+            col.max(from.col + 1).min(MAX_COLS - 1),
+        );
+        *n += 1;
+        let part = format!("/xl/media/drawing_image{n}.{ext}");
+        let k = u32::try_from(*n).unwrap_or(u32::MAX);
+        groups.push(bo_model::sheet::SheetShapeGroup {
+            from,
+            to: Some(to),
+            key: bo_model::diagram::group_name("/xl", *n),
+            grp_sp: drawing_insert::group_xml(k, "rect", Some(&part), None, true),
+            images: vec![(part, data.clone())],
+            in_file: false,
+        });
+    }
+    ws.shape_groups.extend(groups);
+}
+
 /// ODF hex colour (`RRGGBB`) of a spreadsheet colour.
 fn ods_hex(wb: &Workbook, c: &bo_model::sheet::SheetColor) -> Option<String> {
     bo_sheet::color::resolve_color(c, wb.theme.as_ref())
@@ -2636,6 +2815,7 @@ pub fn workbook_to_ods(wb: &Workbook, locale: &Locale) -> bo_odf::SpreadsheetDoc
             ..bo_odf::Sheet::default()
         };
         sheet_axes_to_ods(wb, ws, &mut sheet);
+        pictures_to_ods(wb, si, &mut doc, &mut sheet);
         validations_to_ods(si, ws, &mut doc, &mut sheet);
         sheet.page = page_to_ods(ws);
         // §18.3.1.85 sheetProtection → table:protected.
@@ -5347,6 +5527,99 @@ mod tests {
     }
 
     #[test]
+    fn ods_keeps_sheet_pictures() {
+        use base64::Engine as _;
+        use bo_model::sheet::{OpaquePart, OpaqueRel};
+        let png = base64::engine::general_purpose::STANDARD
+            .decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
+            .unwrap();
+        let mut e = SheetEngine::with_bundled_fonts();
+        e.new_workbook("Book1.xlsx").unwrap();
+        {
+            // A picture of the file's drawing part: B3 + 1 pt … E10.
+            let wb = e.wb.as_deref_mut().unwrap();
+            wb.sheets[0].rels.push(OpaqueRel {
+                id: "rId9".into(),
+                rel_type:
+                    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing"
+                        .into(),
+                target: "/xl/drawings/drawing1.xml".into(),
+                external: false,
+            });
+            let drawing = r#"<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><xdr:twoCellAnchor><xdr:from><xdr:col>1</xdr:col><xdr:colOff>12700</xdr:colOff><xdr:row>2</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>4</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>9</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="2" name="Logo" descr="Biểu trưng"/><xdr:cNvPicPr/></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId1"/></xdr:blipFill><xdr:spPr/></xdr:pic><xdr:clientData/></xdr:twoCellAnchor></xdr:wsDr>"#;
+            let rels = r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image1.png"/></Relationships>"#;
+            for (name, data) in [
+                ("/xl/drawings/drawing1.xml", drawing.as_bytes().to_vec()),
+                (
+                    "/xl/drawings/_rels/drawing1.xml.rels",
+                    rels.as_bytes().to_vec(),
+                ),
+                ("/xl/media/image1.png", png.clone()),
+            ] {
+                wb.opaque.parts.push(OpaquePart {
+                    name: name.into(),
+                    content_type: None,
+                    data,
+                });
+            }
+        }
+        let cmd = serde_json::json!({ "cmd": "insertDrawing", "sheet": 0, "from": [12, 0],
+            "to": [15, 2], "image": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==" });
+        e.exec_json(&cmd.to_string()).unwrap();
+        let ods = e.save("ods", 0).unwrap();
+        if let Ok(path) = std::env::var("BO_ODS_PICTURE_SAMPLE") {
+            std::fs::write(path, &ods).unwrap();
+        }
+        let doc = bo_odf::read_ods(&ods).unwrap();
+        let imgs = &doc.sheets[0].images;
+        assert_eq!(imgs.len(), 2);
+        assert_eq!(imgs[0].cell, Some((2, 1)));
+        assert_eq!(imgs[0].name.as_deref(), Some("Logo"));
+        assert_eq!(imgs[0].description.as_deref(), Some("Biểu trưng"));
+        assert_eq!(imgs[1].cell, Some((12, 0)));
+        // Both pictures are the same image: one file.
+        assert_eq!(doc.files.len(), 1);
+        let mut back = SheetEngine::with_bundled_fonts();
+        back.open(&ods, "a.ods").unwrap();
+        let anchors = |e: &SheetEngine| {
+            e.workbook().unwrap().sheets[0]
+                .shape_groups
+                .iter()
+                .map(|g| {
+                    (
+                        g.from,
+                        g.to,
+                        g.images.iter().map(|i| i.1.clone()).collect::<Vec<_>>(),
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        let got = anchors(&back);
+        assert_eq!(
+            got,
+            [
+                (
+                    CellRef::new(2, 1),
+                    Some(CellRef::new(9, 4)),
+                    vec![png.clone()]
+                ),
+                (
+                    CellRef::new(12, 0),
+                    Some(CellRef::new(15, 2)),
+                    vec![png.clone()]
+                ),
+            ]
+        );
+        // They are drawn, and saved to .xlsx as pictures of the sheet drawing.
+        let xlsx = back.save("xlsx", 0).unwrap();
+        let mut again = SheetEngine::with_bundled_fonts();
+        again.open(&xlsx, "a.xlsx").unwrap();
+        assert_eq!(again.workbook().unwrap().sheets[0].shape_groups.len(), 2);
+        let ods2 = again.save("ods", 0).unwrap();
+        assert_eq!(bo_odf::read_ods(&ods2).unwrap().sheets[0].images.len(), 2);
+    }
+
+    #[test]
     fn opens_ods_and_rejects_garbage() {
         let mut e = engine();
         e.set_input(0, 0, 0, "Hà Nội").unwrap();
@@ -5383,6 +5656,7 @@ mod tests {
             database_ranges: Vec::new(),
             structure_protection: None,
             text_styles: Vec::new(),
+            files: Vec::new(),
             common_styles: Vec::new(),
         })
         .unwrap();

@@ -33,6 +33,7 @@ pub mod extlink;
 pub mod formctl;
 mod group;
 pub mod hfpicture;
+pub mod picture;
 mod pivot;
 pub mod pivot_write;
 mod read;

@@ -1,7 +1,7 @@
 //! `.ods` spreadsheet cells (ODF 1.3 Part 3, §9.1 Tables, §19.385 office:value-type).
 
 use crate::dom::{self, escape, Element, Node};
-use crate::ns::{FO, OFFICE, STYLE, TABLE, TEXT};
+use crate::ns::{DRAW, FO, OFFICE, STYLE, SVG, TABLE, TEXT, XLINK};
 use crate::odt_write::XMLNS;
 use crate::package::{meta_xml, OdfPackage};
 use crate::{OdfError, Result, MIME_ODS};
@@ -23,6 +23,8 @@ pub struct SpreadsheetDoc {
     pub styles: Vec<CellStyle>,
     /// Automatic text styles (family `text`) that [`TextSpan`]s name.
     pub text_styles: Vec<TextStyle>,
+    /// Other files of the package (pictures): path, bytes.
+    pub files: Vec<(String, Vec<u8>)>,
     /// Data styles (§16.29) the cell styles name, as format codes.
     pub number_styles: Vec<NumberStyle>,
     /// Named ranges and expressions (§9.4.11 `table:named-expressions`).
@@ -424,6 +426,8 @@ pub struct Sheet {
     pub rtl: bool,
     /// `table:protected`: locked cells cannot be edited.
     pub protection: Option<Protection>,
+    /// Pictures on the sheet.
+    pub images: Vec<SheetImage>,
 }
 
 /// What `settings.xml` says about one table's view.
@@ -738,6 +742,103 @@ pub struct Cell {
     /// Text runs of a string cell whose characters are formatted differently (§6.1.7
     /// `text:span`); empty for plain text. `\n` separates paragraphs.
     pub spans: Vec<TextSpan>,
+}
+
+/// Pictures read from one sheet at most.
+const MAX_IMAGES: usize = 1_000;
+
+/// A picture on a sheet: an ODF 1.3 Part 3 `draw:frame` holding a `draw:image`. Lengths are in
+/// points from the sheet's top-left corner (`svg:x`, `svg:y`, `svg:width`, `svg:height`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SheetImage {
+    /// The cell (row, column) whose `table:table-cell` holds the frame (anchored to the cell);
+    /// `None`: in the table's `table:shapes` (anchored to the page).
+    pub cell: Option<(u32, u32)>,
+    /// `svg:x`.
+    pub x: f64,
+    /// `svg:y`.
+    pub y: f64,
+    /// `svg:width`.
+    pub width: f64,
+    /// `svg:height`.
+    pub height: f64,
+    /// `table:end-cell-address` (an ODF cell address) with `table:end-x` / `table:end-y`, the
+    /// bottom-right corner's offset into that cell.
+    pub end: Option<(String, f64, f64)>,
+    /// `xlink:href` of the `draw:image`: a file of the package (`Pictures/…`).
+    pub href: String,
+    /// `draw:name`.
+    pub name: Option<String>,
+    /// `svg:desc`: alternative text.
+    pub description: Option<String>,
+}
+
+fn pt(v: f64) -> String {
+    format!("{}pt", crate::units::fmt_num(v, 2))
+}
+
+fn write_frame(out: &mut String, img: &SheetImage) {
+    out.push_str("<draw:frame");
+    if let Some(n) = &img.name {
+        out.push_str(&format!(r#" draw:name="{}""#, escape(n)));
+    }
+    out.push_str(&format!(
+        r#" svg:width="{}" svg:height="{}" svg:x="{}" svg:y="{}""#,
+        pt(img.width.max(0.0)),
+        pt(img.height.max(0.0)),
+        pt(img.x),
+        pt(img.y)
+    ));
+    if let Some((addr, ex, ey)) = &img.end {
+        out.push_str(&format!(
+            r#" table:end-cell-address="{}" table:end-x="{}" table:end-y="{}""#,
+            escape(addr),
+            pt(*ex),
+            pt(*ey)
+        ));
+    }
+    out.push_str(&format!(
+        r#"><draw:image xlink:href="{}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/>"#,
+        escape(&img.href)
+    ));
+    if let Some(d) = &img.description {
+        out.push_str(&format!("<svg:desc>{}</svg:desc>", escape(d)));
+    }
+    out.push_str("</draw:frame>");
+}
+
+/// A `draw:frame` with an embedded `draw:image` of the package.
+fn read_frame(f: &Element, cell: Option<(u32, u32)>) -> Option<SheetImage> {
+    let len = |a: &str| {
+        f.attr(SVG, a)
+            .or_else(|| f.attr(TABLE, a))
+            .and_then(crate::units::parse_length)
+            .map_or(0.0, |t| f64::from(t.0) / 20.0)
+    };
+    let href = f
+        .child(DRAW, "image")?
+        .attr(XLINK, "href")?
+        .trim()
+        .trim_start_matches("./");
+    if href.is_empty() || href.contains(':') || href.starts_with('/') || href.contains("..") {
+        return None;
+    }
+    Some(SheetImage {
+        cell,
+        x: len("x"),
+        y: len("y"),
+        width: len("width"),
+        height: len("height"),
+        end: f
+            .attr(TABLE, "end-cell-address")
+            .map(|a| (a.to_owned(), len("end-x"), len("end-y"))),
+        href: href.to_owned(),
+        name: f.attr(DRAW, "name").map(str::to_owned),
+        description: f
+            .child(SVG, "desc")
+            .map(paragraph_text)
+            .filter(|d| !d.is_empty()),
+    })
 }
 
 /// A run of cell text with an optional §6.1.7 `text:span` style.
@@ -1101,6 +1202,7 @@ struct TableReader<'a> {
     level: u8,
     cells: Vec<Cell>,
     comments: Vec<CellComment>,
+    images: Vec<SheetImage>,
     validations: Vec<crate::ValidationArea>,
     rows: Vec<RowRange>,
     merges: Vec<MergedRange>,
@@ -1184,6 +1286,13 @@ impl TableReader<'_> {
                             cols,
                             name: name.to_owned(),
                         }),
+                    }
+                }
+            }
+            if count > 0 && col < MAX_COLS {
+                for f in c.children_named(DRAW, "frame") {
+                    if self.images.len() < MAX_IMAGES {
+                        self.images.extend(read_frame(f, Some((self.row, col))));
                     }
                 }
             }
@@ -1436,12 +1545,34 @@ pub fn read_ods(bytes: &[u8]) -> Result<SpreadsheetDoc> {
             level: 0,
             cells: Vec::new(),
             comments: Vec::new(),
+            images: Vec::new(),
             validations: Vec::new(),
             rows: Vec::new(),
             merges: Vec::new(),
             sizes: &sizes,
         };
+        if let Some(shapes) = t.child(TABLE, "shapes") {
+            r.images.extend(
+                shapes
+                    .children_named(DRAW, "frame")
+                    .take(MAX_IMAGES)
+                    .filter_map(|f| read_frame(f, None)),
+            );
+        }
         r.rows(t, 0)?;
+        // Pictures whose file is in the package.
+        r.images.retain(|img| {
+            if doc.files.iter().any(|(p, _)| *p == img.href) {
+                return true;
+            }
+            match pkg.file(&img.href) {
+                Some(data) => {
+                    doc.files.push((img.href.clone(), data.to_vec()));
+                    true
+                }
+                None => false,
+            }
+        });
         let mut columns = Vec::new();
         read_columns(t, &sizes, &mut 0, &mut columns, 0, 0);
         let view = views.tables.get(t.attr(TABLE, "name").unwrap_or_default());
@@ -1452,6 +1583,7 @@ pub fn read_ods(bytes: &[u8]) -> Result<SpreadsheetDoc> {
             rows: r.rows,
             merges: r.merges,
             comments: r.comments,
+            images: r.images,
             validations: join_areas(r.validations),
             hidden: t
                 .attr(TABLE, "style-name")
@@ -1836,6 +1968,7 @@ fn write_note(out: &mut String, n: &CellComment) {
 struct Extra<'a> {
     note: Option<&'a CellComment>,
     valid: Option<&'a str>,
+    frames: &'a [&'a SheetImage],
 }
 
 fn write_valid(out: &mut String, x: &Extra<'_>) {
@@ -1855,14 +1988,18 @@ fn write_bare(out: &mut String, element: &str, span: Option<&MergedRange>, x: &E
         write_span(out, m);
     }
     write_valid(out, x);
-    match x.note {
-        Some(n) => {
-            out.push('>');
-            write_note(out, n);
-            out.push_str(&format!("</table:{element}>"));
-        }
-        None => out.push_str("/>"),
+    if x.note.is_none() && x.frames.is_empty() {
+        out.push_str("/>");
+        return;
     }
+    out.push('>');
+    if let Some(n) = x.note {
+        write_note(out, n);
+    }
+    for f in x.frames {
+        write_frame(out, f);
+    }
+    out.push_str(&format!("</table:{element}>"));
 }
 
 /// One `table:table`: columns, then rows written in runs that hold the same content.
@@ -1902,6 +2039,26 @@ fn write_table<'a>(
         .collect();
     notes.sort_by_key(|n| (n.row, n.col));
     notes.dedup_by_key(|n| (n.row, n.col));
+    // Pictures anchored to cells, by cell; the others go in table:shapes.
+    let mut frames: std::collections::BTreeMap<(u32, u32), Vec<&SheetImage>> =
+        std::collections::BTreeMap::new();
+    let mut page_frames = Vec::new();
+    for img in &sheet.images {
+        match img.cell {
+            Some((r, c)) if r < MAX_ROWS && c < MAX_COLS => {
+                frames.entry((r, c)).or_default().push(img);
+            }
+            Some(_) => {}
+            None => page_frames.push(img),
+        }
+    }
+    if !page_frames.is_empty() {
+        out.push_str("<table:shapes>");
+        for f in page_frames {
+            write_frame(out, f);
+        }
+        out.push_str("</table:shapes>");
+    }
     let mut cells: Vec<&Cell> = sheet
         .cells
         .iter()
@@ -1928,6 +2085,7 @@ fn write_table<'a>(
         .iter()
         .map(|c| c.col + 1)
         .chain(notes.iter().map(|n| n.col + 1))
+        .chain(frames.keys().map(|&(_, c)| c + 1))
         .chain(
             sheet
                 .validations
@@ -2006,6 +2164,10 @@ fn write_table<'a>(
     for n in &notes {
         breaks.insert(n.row);
         breaks.insert(n.row + 1);
+    }
+    for &(r, _) in frames.keys() {
+        breaks.insert(r);
+        breaks.insert(r + 1);
     }
     let mut areas: Vec<&crate::ValidationArea> = sheet
         .validations
@@ -2114,6 +2276,13 @@ fn write_table<'a>(
             slots.entry(notes[ni].col).or_insert(Slot::Empty);
             ni += 1;
         }
+        let row_frames: std::collections::BTreeMap<u32, &[&SheetImage]> = frames
+            .range((a, 0)..(a, MAX_COLS))
+            .map(|(&(_, c), v)| (c, v.as_slice()))
+            .collect();
+        for &c in row_frames.keys() {
+            slots.entry(c).or_insert(Slot::Empty);
+        }
         // Validation areas covering this row: every cell names its rule.
         live.retain(|v| a - v.row < v.rows);
         while vi < areas.len() && areas[vi].row <= a {
@@ -2138,6 +2307,7 @@ fn write_table<'a>(
             let x = Extra {
                 note: row_notes.get(&col).copied(),
                 valid: row_valid.get(&col).copied(),
+                frames: row_frames.get(&col).copied().unwrap_or_default(),
             };
             match slot {
                 Slot::Cell(cell, span) => write_cell(out, cell, "table-cell", *span, &x),
@@ -2260,6 +2430,9 @@ fn write_cell(
     out.push('>');
     if let Some(n) = x.note {
         write_note(out, n);
+    }
+    for f in x.frames {
+        write_frame(out, f);
     }
     // Paragraphs of (text, span style) pieces.
     let mut paras: Vec<Vec<(&str, Option<&str>)>> = vec![Vec::new()];
@@ -2468,6 +2641,20 @@ pub fn write_ods(doc: &SpreadsheetDoc) -> Result<Vec<u8>> {
     if let Some(settings) = settings_xml(doc) {
         files.push(("settings.xml", "text/xml", settings));
     }
+    for (path, data) in &doc.files {
+        let media = match path
+            .rsplit_once('.')
+            .map(|(_, e)| e.to_ascii_lowercase())
+            .as_deref()
+        {
+            Some("jpg" | "jpeg") => "image/jpeg",
+            Some("gif") => "image/gif",
+            Some("bmp") => "image/bmp",
+            Some("svg") => "image/svg+xml",
+            _ => "image/png",
+        };
+        files.push((path.as_str(), media, data.clone()));
+    }
     OdfPackage::write(MIME_ODS, &files)
 }
 
@@ -2627,6 +2814,27 @@ mod tests {
                     hide_headers: false,
                     active: false,
                     rtl: true,
+                    images: vec![
+                        SheetImage {
+                            x: 10.0,
+                            y: 20.0,
+                            width: 30.0,
+                            height: 40.0,
+                            href: "Pictures/b.jpeg".into(),
+                            ..SheetImage::default()
+                        },
+                        SheetImage {
+                            cell: Some((3, 1)),
+                            x: 60.5,
+                            y: 48.0,
+                            width: 120.0,
+                            height: 80.25,
+                            end: Some(("'Bảng lương'.E9".into(), 4.5, 0.0)),
+                            href: "Pictures/a.png".into(),
+                            name: Some("Ảnh & 1".into()),
+                            description: Some("Biểu trưng <công ty>".into()),
+                        },
+                    ],
                     protection: Some(Protection {
                         key: Some("qrs=".into()),
                         algorithm: Some(
@@ -2760,6 +2968,10 @@ mod tests {
                 },
             ],
             structure_protection: Some(Protection::default()),
+            files: vec![
+                ("Pictures/b.jpeg".into(), vec![0xff, 0xd8, 0xff, 0]),
+                ("Pictures/a.png".into(), b"\x89PNG\r\n\x1a\n".to_vec()),
+            ],
             common_styles: vec![CellStyle {
                 name: "Đỏ".into(),
                 bold: true,

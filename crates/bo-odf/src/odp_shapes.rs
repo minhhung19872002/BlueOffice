@@ -44,6 +44,25 @@ pub struct OdpSlide {
     pub notes: Vec<String>,
     /// Solid background `RRGGBB`.
     pub background: Option<String>,
+    /// Gradient background (over `background`).
+    pub background_gradient: Option<OdpGradient>,
+}
+
+/// A two-colour gradient (§16.40 `draw:gradient`).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct OdpGradient {
+    /// §20.150 `draw:style`: `linear`, `axial`, `radial`, `ellipsoid`, `square`, `rectangular`.
+    pub style: String,
+    /// §20.98 `draw:angle` in tenths of a degree, counter-clockwise; 0 = start colour at the
+    /// top.
+    pub angle: i32,
+    /// `RRGGBB` (§20.152 `draw:start-color`): the top of a linear gradient, the edges of an
+    /// axial or radial one.
+    pub start: String,
+    /// `RRGGBB` (§20.94 `draw:end-color`).
+    pub end: String,
+    /// Centre of a radial gradient in percent (§20.86 `draw:cx`, §20.87 `draw:cy`).
+    pub center: (u8, u8),
 }
 
 /// Fill or stroke state from the graphic style.
@@ -89,6 +108,8 @@ pub struct OdpShape {
     pub anchor: Option<String>,
     /// A table in the frame (§9.1.2 `table:table` in a `draw:frame`).
     pub table: Option<OdpTable>,
+    /// Gradient fill (§20.97 `draw:fill="gradient"`, over `fill`).
+    pub gradient: Option<OdpGradient>,
 }
 
 /// A table of a slide, in EMU.
@@ -170,6 +191,8 @@ pub struct OdpRun {
 #[derive(Debug, Clone, Default)]
 struct Props {
     fill: Paint,
+    /// Gradient of a `draw:fill="gradient"` (then `fill` is its start colour).
+    gradient: Option<OdpGradient>,
     stroke: Paint,
     stroke_width: Option<i64>,
     bold: Option<bool>,
@@ -236,6 +259,11 @@ impl Props {
             } else {
                 self.fill.clone()
             },
+            gradient: if self.fill == Paint::Inherit {
+                base.gradient.clone()
+            } else {
+                self.gradient.clone()
+            },
             stroke: if self.stroke == Paint::Inherit {
                 base.stroke.clone()
             } else {
@@ -267,6 +295,55 @@ struct Styles {
     lists: HashMap<String, [bool; 10]>,
     /// Column / row style name → width / height (§17.16, §17.17).
     extents: HashMap<String, i64>,
+    /// Gradient name → gradient (§16.40 `draw:gradient`).
+    gradients: HashMap<String, OdpGradient>,
+}
+
+/// §20.98 `draw:angle` in tenths of a degree: a unit (`deg`, `grad`, `rad`) as given, a bare
+/// number in tenths of a degree as ODF 1.2 producers write it.
+fn angle_tenths(v: &str) -> i32 {
+    let v = v.trim();
+    let num = |s: &str| s.trim().parse::<f64>().ok();
+    let deg = if let Some(d) = v.strip_suffix("deg").and_then(num) {
+        d
+    } else if let Some(g) = v.strip_suffix("grad").and_then(num) {
+        g * 0.9
+    } else if let Some(r) = v.strip_suffix("rad").and_then(num) {
+        r.to_degrees()
+    } else {
+        num(v).unwrap_or(0.0) / 10.0
+    };
+    #[allow(clippy::cast_possible_truncation)]
+    {
+        ((deg * 10.0).round() as i32).rem_euclid(3600)
+    }
+}
+
+/// A `draw:gradient` element (§16.40).
+fn read_gradient(g: &Element) -> OdpGradient {
+    let pct = |a: &str| {
+        g.attr(DRAW, a)
+            .and_then(|v| v.trim().trim_end_matches('%').parse::<f64>().ok())
+            .map_or(50, |v| {
+                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                {
+                    v.clamp(0.0, 100.0).round() as u8
+                }
+            })
+    };
+    OdpGradient {
+        style: g.attr(DRAW, "style").unwrap_or("linear").to_owned(),
+        angle: g.attr(DRAW, "angle").map_or(0, angle_tenths),
+        start: g
+            .attr(DRAW, "start-color")
+            .and_then(hex)
+            .unwrap_or_else(|| "000000".into()),
+        end: g
+            .attr(DRAW, "end-color")
+            .and_then(hex)
+            .unwrap_or_else(|| "FFFFFF".into()),
+        center: (pct("cx"), pct("cy")),
+    }
 }
 
 fn hex(c: &str) -> Option<String> {
@@ -294,6 +371,11 @@ impl Styles {
             }
             if !(container.is(OFFICE, "styles") || container.is(OFFICE, "automatic-styles")) {
                 continue;
+            }
+            for g in container.children_named(DRAW, "gradient") {
+                if let Some(name) = g.attr(DRAW, "name") {
+                    self.gradients.insert(name.to_owned(), read_gradient(g));
+                }
             }
             for ls in container.children_named(TEXT, "list-style") {
                 let Some(name) = ls.attr(STYLE, "name") else {
@@ -358,6 +440,15 @@ impl Styles {
             if e.is(STYLE, "graphic-properties") || e.is(STYLE, "drawing-page-properties") {
                 p.fill = match e.attr(DRAW, "fill") {
                     Some("none") => Paint::None,
+                    Some("gradient") => {
+                        p.gradient = e
+                            .attr(DRAW, "fill-gradient-name")
+                            .and_then(|n| self.gradients.get(n))
+                            .cloned();
+                        p.gradient
+                            .as_ref()
+                            .map_or(Paint::Inherit, |g| Paint::Solid(g.start.clone()))
+                    }
                     Some(v) if v != "solid" => Paint::Inherit,
                     // `solid`, or a fill colour without `draw:fill`.
                     _ => e
@@ -760,6 +851,7 @@ impl Ctx<'_> {
             stroke: style.stroke.clone(),
             stroke_width: style.stroke_width,
             anchor: style.anchor.clone(),
+            gradient: style.gradient.clone(),
             ..OdpShape::default()
         };
         if s.class.as_deref() == Some("page") {
@@ -960,9 +1052,11 @@ pub fn read_odp_deck(bytes: &[u8]) -> Result<OdpDeck> {
             name: page.attr(DRAW, "name").unwrap_or_default().to_owned(),
             ..OdpSlide::default()
         };
-        if let Paint::Solid(c) = styles.resolve(page.attr(DRAW, "style-name")).fill {
+        let bg = styles.resolve(page.attr(DRAW, "style-name"));
+        if let Paint::Solid(c) = bg.fill {
             slide.background = Some(c);
         }
+        slide.background_gradient = bg.gradient;
         ctx.shapes(page, &mut slide.shapes, 0);
         if let Some(notes) = page.child(PRESENTATION, "notes") {
             let mut shapes = Vec::new();

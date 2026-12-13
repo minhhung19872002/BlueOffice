@@ -437,6 +437,33 @@ fn smartart_and_charts_export_to_odp_as_shapes_and_pictures() {
 }
 
 #[test]
+fn gradients_export_to_odp_and_open_again() {
+    let mut e = Engine::with_bundled_fonts();
+    e.open(&corpus("slide/slide-theme-colormap.pptx"), "g.pptx")
+        .unwrap();
+    let odp = e.export_odp().unwrap();
+    let deck = bo_odf::read_odp_deck(&odp).unwrap();
+    let g = deck.slides[0].background_gradient.as_ref().unwrap();
+    assert_eq!(g.style, "linear");
+    assert_ne!(g.start, g.end);
+    // Reopened, the background is a gradient again.
+    let mut back = Engine::with_bundled_fonts();
+    back.open(&odp, "g.odp").unwrap();
+    let pres = back.presentation().unwrap();
+    assert!(
+        matches!(
+            &pres.slides[0].data.background,
+            Some(bo_model::slide::Background::Props {
+                fill: bo_model::slide::Fill::Gradient(_),
+                ..
+            })
+        ),
+        "{:?}",
+        pres.slides[0].data.background
+    );
+}
+
+#[test]
 fn deck_tables_export_to_odp_and_open_again() {
     // A table with a merged block (gridSpan + rowSpan) and its table style: the .odp table
     // keeps the grid, the spans, the cell colours and the text, and opening it gives a

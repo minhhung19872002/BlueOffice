@@ -13,8 +13,8 @@
 //!
 //! Charts come as their drawing when flattened with fonts ([`flatten_with`]).
 //!
-//! What a flat shape cannot carry is left out: other graphic frames, ink, custom geometry (written as a rectangle), gradient, pattern and picture fills
-//! (a gradient's first stop and a pattern's foreground stand for them), effects and 3-D.
+//! What a flat shape cannot carry is left out: other graphic frames, ink, custom geometry (written as a rectangle), pattern and picture fills
+//! (a pattern's foreground stands for it; gradients come with their stops), effects and 3-D.
 
 use super::{
     chain, clr_map_of, effective_body, effective_line, effective_props, level_data, make_ctx,
@@ -99,9 +99,58 @@ pub struct FlatShape {
     pub anchor: Option<String>,
     /// Table content (geometry `table`).
     pub table: Option<FlatTable>,
+    /// Gradient fill (`fill` holds its first stop for writers without gradients).
+    pub gradient: Option<FlatGradient>,
     /// What a flat shape cannot describe (a chart), drawn as the slide shows it: commands in
     /// points with the shape's box at the origin (only when flattened with fonts).
     pub drawing: Option<bo_render::PageList>,
+}
+
+/// A gradient fill (§20.1.8.33 gradFill) with its colours resolved.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct FlatGradient {
+    /// Stops: position in 1/1000 % and colour, in order.
+    pub stops: Vec<(i32, [u8; 3])>,
+    /// Linear: angle of the colour change, clockwise in 60 000ths of a degree (§20.1.8.41
+    /// lin); `None` for a path gradient (§20.1.8.46 path).
+    pub angle: Option<i32>,
+    /// Path gradient focus (`fillToRect` left, top in 1/1000 %).
+    pub focus: (i32, i32),
+}
+
+/// A gradient fill resolved, or `None` for any other fill.
+fn gradient(
+    cx: &Ctx<'_>,
+    f: Option<&Fill>,
+    ph: Option<bo_drawingml::Rgba>,
+) -> Option<FlatGradient> {
+    let Some(Fill::Gradient(g)) = f else {
+        return None;
+    };
+    let mut stops: Vec<(i32, [u8; 3])> = g
+        .stops
+        .iter()
+        .map(|s| {
+            let c = cx.color(&s.color, ph);
+            (s.pos, [c.0, c.1, c.2])
+        })
+        .collect();
+    stops.sort_by_key(|s| s.0);
+    if stops.len() < 2 {
+        return None;
+    }
+    let (angle, focus) = match &g.shade {
+        Some(bo_model::slide::GradientShade::Path { fill_to, .. }) => {
+            (None, fill_to.map_or((50_000, 50_000), |r| (r[0], r[1])))
+        }
+        Some(bo_model::slide::GradientShade::Linear { ang, .. }) => (Some(*ang), (0, 0)),
+        _ => (Some(5_400_000), (0, 0)),
+    };
+    Some(FlatGradient {
+        stops,
+        angle,
+        focus,
+    })
 }
 
 /// A table as it shows (§21.1.3.13 tbl).
@@ -152,6 +201,8 @@ pub struct FlatSlide {
     pub shapes: Vec<FlatShape>,
     /// Solid background colour (the first stop of a gradient).
     pub background: Option<[u8; 3]>,
+    /// Gradient background.
+    pub background_gradient: Option<FlatGradient>,
     /// Speaker notes, one entry per paragraph.
     pub notes: Vec<String>,
 }
@@ -302,6 +353,7 @@ fn node(
             let empty = paras
                 .iter()
                 .all(|p| p.runs.iter().all(|r| r.text.trim().is_empty()));
+            let grad = gradient(cx, fill.as_ref(), fph);
             let fill = rgb(cx, fill.as_ref(), fph);
             let stroke = line
                 .as_ref()
@@ -334,6 +386,7 @@ fn node(
                 paragraphs: if empty { Vec::new() } else { paras },
                 anchor: effective_body(&ch).anchor,
                 table: None,
+                gradient: grad,
                 drawing: None,
             });
         }
@@ -667,6 +720,7 @@ pub fn flatten_slide_with(
         if let FlatPaint::Solid(c) = rgb(&cx, fill.as_ref(), ph) {
             out.background = Some(c);
         }
+        out.background_gradient = gradient(&cx, fill.as_ref(), ph);
         break;
     }
     for lv in levels {

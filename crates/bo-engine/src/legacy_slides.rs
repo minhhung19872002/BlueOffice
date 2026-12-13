@@ -159,6 +159,7 @@ pub(crate) fn ppt_deck(deck: &bo_binary::PptDeck) -> DeckSpec {
             shapes,
             notes: slide.notes.clone(),
             background: None,
+            background_gradient: None,
         });
     }
     out
@@ -187,11 +188,16 @@ pub(crate) fn odp_deck(deck: &bo_odf::OdpDeck) -> DeckSpec {
                 bo_odf::Paint::None => Some(Paint::None),
                 bo_odf::Paint::Solid(c) => Some(Paint::Solid(c.clone())),
             };
-            let fill = paint(&s.fill).or_else(|| {
-                // Unstyled frames and text boxes are transparent.
-                (placeholder.is_none() && (s.geometry == "rect" || s.image.is_some()))
-                    .then_some(Paint::None)
-            });
+            let fill = s
+                .gradient
+                .as_ref()
+                .map(|g| Paint::Gradient(gradient_spec(g)))
+                .or_else(|| paint(&s.fill))
+                .or_else(|| {
+                    // Unstyled frames and text boxes are transparent.
+                    (placeholder.is_none() && (s.geometry == "rect" || s.image.is_some()))
+                        .then_some(Paint::None)
+                });
             let line = match &s.stroke {
                 bo_odf::Paint::Solid(c) => Some(LineSpec {
                     color: Some(c.clone()),
@@ -233,6 +239,7 @@ pub(crate) fn odp_deck(deck: &bo_odf::OdpDeck) -> DeckSpec {
             shapes,
             notes: slide.notes.clone(),
             background: slide.background.clone(),
+            background_gradient: slide.background_gradient.as_ref().map(gradient_spec),
         });
     }
     out
@@ -378,6 +385,86 @@ fn flat_paragraphs(paras: &[bo_pptx::FlatParagraph]) -> Vec<bo_odf::OdpParagraph
         .collect()
 }
 
+/// An ODF gradient (§16.40 draw:gradient) as a DrawingML one (§20.1.8.33 gradFill), the
+/// inverse of [`odp_gradient`]: linear from start to end, axial start → end → start, the
+/// other styles a circular path gradient with the end colour at its centre (§20.86 draw:cx,
+/// §20.87 draw:cy as the focus, §20.1.8.31 fillToRect).
+fn gradient_spec(g: &bo_odf::OdpGradient) -> bo_pptx::build::GradientSpec {
+    let ang = Some((900 - g.angle).rem_euclid(3600) * 6000);
+    match g.style.as_str() {
+        "linear" => bo_pptx::build::GradientSpec {
+            stops: vec![(0, g.start.clone()), (100_000, g.end.clone())],
+            angle: ang,
+            focus: [0; 4],
+        },
+        "axial" => bo_pptx::build::GradientSpec {
+            stops: vec![
+                (0, g.start.clone()),
+                (50_000, g.end.clone()),
+                (100_000, g.start.clone()),
+            ],
+            angle: ang,
+            focus: [0; 4],
+        },
+        _ => {
+            let (x, y) = (
+                i32::from(g.center.0.min(100)) * 1000,
+                i32::from(g.center.1.min(100)) * 1000,
+            );
+            bo_pptx::build::GradientSpec {
+                stops: vec![(0, g.end.clone()), (100_000, g.start.clone())],
+                angle: None,
+                focus: [x, y, 100_000 - x, 100_000 - y],
+            }
+        }
+    }
+}
+
+/// A DrawingML gradient (§20.1.8.33 gradFill) as an ODF two-colour gradient (§16.40
+/// draw:gradient): a linear one from its first to its last stop, axial when both ends have
+/// the same colour (to the middle stop), a path gradient radial from its last stop at the
+/// edge to its first at the focus. DrawingML turns the colour change clockwise from
+/// left→right; ODF turns the top→bottom gradient counter-clockwise, so the ODF angle is
+/// 90° − the DrawingML one.
+fn odp_gradient(g: &bo_pptx::FlatGradient) -> bo_odf::OdpGradient {
+    let first = g.stops.first().map_or([0; 3], |s| s.1);
+    let last = g.stops.last().map_or([255; 3], |s| s.1);
+    match g.angle {
+        None => {
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let pct = |v: i32| (v.clamp(0, 100_000) / 1000) as u8;
+            bo_odf::OdpGradient {
+                style: "radial".into(),
+                angle: 0,
+                start: hex3(last),
+                end: hex3(first),
+                center: (pct(g.focus.0), pct(g.focus.1)),
+            }
+        }
+        Some(ang) => {
+            let angle = (900 - ang / 6000).rem_euclid(3600);
+            if g.stops.len() >= 3 && first == last {
+                let mid = g.stops[g.stops.len() / 2].1;
+                bo_odf::OdpGradient {
+                    style: "axial".into(),
+                    angle,
+                    start: hex3(first),
+                    end: hex3(mid),
+                    center: (50, 50),
+                }
+            } else {
+                bo_odf::OdpGradient {
+                    style: "linear".into(),
+                    angle,
+                    start: hex3(first),
+                    end: hex3(last),
+                    center: (50, 50),
+                }
+            }
+        }
+    }
+}
+
 fn flat_table(t: &bo_pptx::FlatTable) -> bo_odf::OdpTable {
     bo_odf::OdpTable {
         columns: t.columns.clone(),
@@ -422,6 +509,7 @@ pub(crate) fn odp_from_flat(deck: &bo_pptx::FlatDeck) -> bo_odf::OdpDeck {
             .map(|(i, s)| bo_odf::OdpSlide {
                 name: format!("page{}", i + 1),
                 background: s.background.map(hex3),
+                background_gradient: s.background_gradient.as_ref().map(odp_gradient),
                 notes: s.notes.clone(),
                 shapes: s
                     .shapes
@@ -450,6 +538,7 @@ pub(crate) fn odp_from_flat(deck: &bo_pptx::FlatDeck) -> bo_odf::OdpDeck {
                         paragraphs: flat_paragraphs(&f.paragraphs),
                         anchor: f.anchor.clone(),
                         table: f.table.as_ref().map(flat_table),
+                        gradient: f.gradient.as_ref().map(odp_gradient),
                     })
                     .collect(),
             })

@@ -54,6 +54,8 @@ pub struct SlideSpec {
     pub notes: Vec<String>,
     /// Solid background colour (`p:bg/p:bgPr`).
     pub background: Option<String>,
+    /// Gradient background (over `background`).
+    pub background_gradient: Option<GradientSpec>,
 }
 
 /// Placeholder role of a shape (§19.7.10 `ST_PlaceholderType`).
@@ -76,6 +78,41 @@ pub enum Paint {
     None,
     /// `a:solidFill` / `a:srgbClr`.
     Solid(String),
+    /// `a:gradFill`.
+    Gradient(GradientSpec),
+}
+
+/// A gradient fill (§20.1.8.33 `gradFill`).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct GradientSpec {
+    /// Stops: position in 1/1000 % and `RRGGBB` (§20.1.8.36 `gs`).
+    pub stops: Vec<(i32, String)>,
+    /// Linear angle, clockwise in 60 000ths of a degree (§20.1.8.41 `lin`); `None` for a
+    /// circular path gradient (§20.1.8.46 `path`).
+    pub angle: Option<i32>,
+    /// Path focus `fillToRect` l, t, r, b in 1/1000 % (§20.1.8.31).
+    pub focus: [i32; 4],
+}
+
+/// `a:gradFill` of a gradient spec.
+fn gradient_xml(g: &GradientSpec) -> String {
+    let mut gs = String::new();
+    for (pos, c) in &g.stops {
+        if let Some(c) = hex(c) {
+            let _ = write!(
+                gs,
+                r#"<a:gs pos="{}"><a:srgbClr val="{c}"/></a:gs>"#,
+                pos.clamp(&0, &100_000)
+            );
+        }
+    }
+    let shade = if let Some(a) = g.angle {
+        format!(r#"<a:lin ang="{}" scaled="0"/>"#, a.rem_euclid(21_600_000))
+    } else {
+        let [l, t, r, b] = g.focus.map(|v| v.clamp(0, 100_000));
+        format!(r#"<a:path path="circle"><a:fillToRect l="{l}" t="{t}" r="{r}" b="{b}"/></a:path>"#)
+    };
+    format!(r#"<a:gradFill rotWithShape="1"><a:gsLst>{gs}</a:gsLst>{shade}</a:gradFill>"#)
 }
 
 /// Outline of a shape (§20.1.2.2.24 `ln`).
@@ -436,6 +473,7 @@ fn shape_xml(id: u32, s: &ShapeSpec, rid: Option<&str>) -> String {
     match &s.fill {
         Some(Paint::None) => sp_pr.push_str("<a:noFill/>"),
         Some(Paint::Solid(c)) => sp_pr.push_str(&solid(c)),
+        Some(Paint::Gradient(g)) => sp_pr.push_str(&gradient_xml(g)),
         None => {}
     }
     if let Some(l) = &s.line {
@@ -849,16 +887,22 @@ pub fn build_pptx(deck: &DeckSpec) -> Result<Vec<u8>, bo_opc::OpcError> {
             }
             shapes.push_str(&shape_xml(id, sh, rid.as_deref()));
         }
-        let bg = s
-            .background
-            .as_deref()
-            .and_then(hex)
-            .map(|c| {
-                format!(
-                    r#"<p:bg><p:bgPr><a:solidFill><a:srgbClr val="{c}"/></a:solidFill><a:effectLst/></p:bgPr></p:bg>"#
-                )
-            })
-            .unwrap_or_default();
+        let bg = if let Some(g) = &s.background_gradient {
+            format!(
+                "<p:bg><p:bgPr>{}<a:effectLst/></p:bgPr></p:bg>",
+                gradient_xml(g)
+            )
+        } else {
+            s.background
+                .as_deref()
+                .and_then(hex)
+                .map(|c| {
+                    format!(
+                        r#"<p:bg><p:bgPr><a:solidFill><a:srgbClr val="{c}"/></a:solidFill><a:effectLst/></p:bgPr></p:bg>"#
+                    )
+                })
+                .unwrap_or_default()
+        };
         let name = format!("/ppt/slides/slide{}.xml", i + 1);
         pkg.put_part(
             &name,
@@ -913,6 +957,7 @@ mod tests {
             title: Some("Thử & kiểm".into()),
             slides: vec![
                 SlideSpec {
+                    background_gradient: None,
                     layout: LayoutKind::Title,
                     shapes: vec![ShapeSpec {
                         placeholder: Some(Placeholder::CenterTitle),

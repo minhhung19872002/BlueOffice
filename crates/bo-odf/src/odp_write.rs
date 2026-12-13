@@ -15,7 +15,7 @@
 
 use crate::dom::escape;
 use crate::odp_shapes::{
-    OdpCell, OdpDeck, OdpParagraph, OdpRun, OdpShape, OdpSlide, OdpTable, Paint,
+    OdpCell, OdpDeck, OdpGradient, OdpParagraph, OdpRun, OdpShape, OdpSlide, OdpTable, Paint,
 };
 use crate::ods::write_text;
 use crate::package::{meta_xml, OdfPackage};
@@ -43,6 +43,8 @@ struct Styles {
     counts: HashMap<&'static str, usize>,
     /// Font family → font-face name.
     fonts: Vec<String>,
+    /// Named gradients of `office:styles` (§16.40), in first-use order.
+    gradients: Vec<OdpGradient>,
 }
 
 impl Styles {
@@ -73,9 +75,53 @@ impl Styles {
         format!("F{}", i + 1)
     }
 
+    /// The name of a gradient (`Gradient_N`), registered on first use.
+    fn gradient(&mut self, g: &OdpGradient) -> String {
+        let i = self
+            .gradients
+            .iter()
+            .position(|x| x == g)
+            .unwrap_or_else(|| {
+                self.gradients.push(g.clone());
+                self.gradients.len() - 1
+            });
+        format!("Gradient_{}", i + 1)
+    }
+
+    /// The `office:styles` gradients (§16.40 `draw:gradient`: §20.150 style, §20.98 angle,
+    /// §20.152 start / §20.94 end colour, §20.86 / §20.87 centre).
+    fn gradients_xml(&self) -> String {
+        let mut out = String::new();
+        for (i, g) in self.gradients.iter().enumerate() {
+            let style = match g.style.as_str() {
+                s @ ("axial" | "radial" | "ellipsoid" | "square" | "rectangular") => s,
+                _ => "linear",
+            };
+            let _ = write!(
+                out,
+                r##"<draw:gradient draw:name="Gradient_{}" draw:style="{style}" draw:cx="{}%" draw:cy="{}%" draw:start-color="#{}" draw:end-color="#{}" draw:start-intensity="100%" draw:end-intensity="100%" draw:angle="{}deg" draw:border="0%"/>"##,
+                i + 1,
+                g.center.0.min(100),
+                g.center.1.min(100),
+                g.start,
+                g.end,
+                fmt_num(f64::from(g.angle.rem_euclid(3600)) / 10.0, 1)
+            );
+        }
+        out
+    }
+
     fn graphic(&mut self, s: &OdpShape) -> String {
         let mut g = String::new();
+        if let Some(gr) = &s.gradient {
+            let name = self.gradient(gr);
+            let _ = write!(
+                g,
+                r#" draw:fill="gradient" draw:fill-gradient-name="{name}""#
+            );
+        }
         match &s.fill {
+            _ if s.gradient.is_some() => {}
             Paint::Inherit => {}
             Paint::None => g.push_str(r#" draw:fill="none""#),
             Paint::Solid(c) => {
@@ -448,15 +494,29 @@ fn write_slide(
     } else {
         slide.name.clone()
     };
-    let bg = slide.background.as_ref().map(|c| {
-        styles.get(
+    let bg_gradient = slide
+        .background_gradient
+        .as_ref()
+        .map(|g| styles.gradient(g));
+    let bg = if let Some(name) = bg_gradient {
+        Some(styles.get(
             "drawing-page",
             "dp",
             format!(
-                r##"<style:drawing-page-properties draw:fill="solid" draw:fill-color="#{c}"/>"##
+                r#"<style:drawing-page-properties draw:fill="gradient" draw:fill-gradient-name="{name}"/>"#
             ),
-        )
-    });
+        ))
+    } else {
+        slide.background.as_ref().map(|c| {
+            styles.get(
+                "drawing-page",
+                "dp",
+                format!(
+                    r##"<style:drawing-page-properties draw:fill="solid" draw:fill-color="#{c}"/>"##
+                ),
+            )
+        })
+    };
     let _ = write!(
         out,
         r#"<draw:page draw:name="{}"{} draw:master-page-name="Default">"#,
@@ -531,8 +591,9 @@ pub fn write_odp_deck(deck: &OdpDeck) -> Result<Vec<u8>> {
         "landscape"
     };
     let doc_styles = format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-styles {} {NS_PRESENTATION}><office:styles/><office:automatic-styles><style:page-layout style:name=\"PM1\"><style:page-layout-properties fo:margin-top=\"0pt\" fo:margin-bottom=\"0pt\" fo:margin-left=\"0pt\" fo:margin-right=\"0pt\" fo:page-width=\"{}\" fo:page-height=\"{}\" style:print-orientation=\"{orientation}\"/></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name=\"Default\" style:page-layout-name=\"PM1\"/></office:master-styles></office:document-styles>",
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-styles {} {NS_PRESENTATION}><office:styles>{}</office:styles><office:automatic-styles><style:page-layout style:name=\"PM1\"><style:page-layout-properties fo:margin-top=\"0pt\" fo:margin-bottom=\"0pt\" fo:margin-left=\"0pt\" fo:margin-right=\"0pt\" fo:page-width=\"{}\" fo:page-height=\"{}\" style:print-orientation=\"{orientation}\"/></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name=\"Default\" style:page-layout-name=\"PM1\"/></office:master-styles></office:document-styles>",
         crate::odt_write::XMLNS,
+        styles.gradients_xml(),
         pt(deck.width),
         pt(deck.height)
     );
@@ -573,6 +634,7 @@ mod tests {
                 OdpSlide {
                     name: "Mở đầu".into(),
                     background: Some("FFF2CC".into()),
+                    background_gradient: None,
                     notes: vec!["Ghi chú người trình bày".into()],
                     shapes: vec![
                         OdpShape {
@@ -782,5 +844,62 @@ mod tests {
         };
         let back = read_odp_deck(&write_odp_deck(&deck).unwrap()).unwrap();
         assert_eq!(back.slides[0], deck.slides[0]);
+    }
+
+    #[test]
+    fn gradients_round_trip_on_shapes_and_backgrounds() {
+        use crate::odp_shapes::OdpGradient;
+        let linear = OdpGradient {
+            style: "linear".into(),
+            angle: 450,
+            start: "4472C4".into(),
+            end: "FFFFFF".into(),
+            center: (50, 50),
+        };
+        let radial = OdpGradient {
+            style: "radial".into(),
+            angle: 0,
+            start: "000000".into(),
+            end: "FFC000".into(),
+            center: (30, 70),
+        };
+        let deck = OdpDeck {
+            width: 12_192_000,
+            height: 6_858_000,
+            slides: vec![OdpSlide {
+                name: "page1".into(),
+                background_gradient: Some(radial.clone()),
+                shapes: vec![
+                    OdpShape {
+                        geometry: "ellipse".into(),
+                        cx: 1_270_000,
+                        cy: 1_270_000,
+                        fill: Paint::Solid("4472C4".into()),
+                        stroke: Paint::None,
+                        gradient: Some(linear.clone()),
+                        ..OdpShape::default()
+                    },
+                    OdpShape {
+                        geometry: "ellipse".into(),
+                        x: 2_540_000,
+                        cx: 1_270_000,
+                        cy: 1_270_000,
+                        fill: Paint::Solid("4472C4".into()),
+                        stroke: Paint::None,
+                        // The same gradient is one named style.
+                        gradient: Some(linear.clone()),
+                        ..OdpShape::default()
+                    },
+                ],
+                ..OdpSlide::default()
+            }],
+        };
+        let bytes = write_odp_deck(&deck).unwrap();
+        let styles = crate::package::OdfPackage::read(&bytes).unwrap();
+        let styles = String::from_utf8(styles.file("styles.xml").unwrap().to_vec()).unwrap();
+        assert_eq!(styles.matches("<draw:gradient ").count(), 2, "{styles}");
+        let back = read_odp_deck(&bytes).unwrap();
+        assert_eq!(back.slides[0].background_gradient, Some(radial));
+        assert_eq!(back.slides[0].shapes, deck.slides[0].shapes);
     }
 }

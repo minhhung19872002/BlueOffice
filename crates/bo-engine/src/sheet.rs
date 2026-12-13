@@ -879,6 +879,7 @@ fn from_ods(src: &bo_odf::SpreadsheetDoc) -> Workbook {
         }
         ods_axes_to_sheet(os, &mut ws);
         pictures_from_ods(src, os, &wb, &mut ws, &mut picture_no);
+        charts_from_ods(os, &wb, &mut ws);
         validations_from_ods(src, os, &mut ws);
         if let Some(p) = &os.page {
             page_from_ods(p, &mut ws);
@@ -889,6 +890,25 @@ fn from_ods(src: &bo_odf::SpreadsheetDoc) -> Workbook {
             .map(|p| bo_odf::odf_to_a1_ranges(p, &os.name))
             .filter(|p| !p.is_empty());
         wb.sheets.push(ws);
+    }
+    // Chart caches (series names, categories, values) from the cells.
+    for si in 0..wb.sheets.len() {
+        for ci in 0..wb.sheets[si].charts.len() {
+            for pi in 0..wb.sheets[si].charts[ci].plots.len() {
+                for k in 0..wb.sheets[si].charts[ci].plots[pi].series.len() {
+                    let (name, cats, vals) = bo_sheet::chart::series_data(
+                        &wb,
+                        si,
+                        &wb.sheets[si].charts[ci].plots[pi].series[k],
+                        &Locale::default(),
+                    );
+                    let s = &mut wb.sheets[si].charts[ci].plots[pi].series[k];
+                    s.name = name;
+                    s.categories = cats;
+                    s.values = vals;
+                }
+            }
+        }
     }
     // Named ranges with a header row → tables; the rest with filter buttons → the AutoFilter
     // of their sheet (one per sheet).
@@ -1868,6 +1888,312 @@ fn pictures_to_ods(
     }
 }
 
+/// The top-left cell of a frame and the cell edge nearest its bottom-right corner (at least one
+/// cell further in each direction).
+fn frame_cells(geo: &SheetGeometry, img: &bo_odf::SheetImage) -> (CellRef, CellRef) {
+    let from = match img.cell {
+        Some((r, c)) => CellRef::new(r.min(MAX_ROWS - 1), c.min(MAX_COLS - 1)),
+        None => geo.hit_test(img.x, img.y),
+    };
+    // The bottom-right corner, rounded to the nearest cell edge.
+    let corner = img
+        .end
+        .as_ref()
+        .and_then(|(addr, ex, ey)| {
+            let (_, a1) = bo_odf::odf_ranges(addr).into_iter().next()?;
+            let c = CellRef::parse(&a1)?;
+            Some((geo.col_x(c.col) + ex, geo.row_y(c.row) + ey))
+        })
+        .unwrap_or((
+            geo.col_x(from.col) + (img.x - geo.col_x(from.col)).max(0.0) + img.width,
+            geo.row_y(from.row) + (img.y - geo.row_y(from.row)).max(0.0) + img.height,
+        ));
+    let c = geo.hit_test(corner.0, corner.1);
+    let col = if corner.0 - geo.col_x(c.col) > geo.col_width(c.col) / 2.0 {
+        c.col + 1
+    } else {
+        c.col
+    };
+    let row = if corner.1 - geo.row_y(c.row) > geo.row_height(c.row) / 2.0 {
+        c.row + 1
+    } else {
+        c.row
+    };
+    let to = CellRef::new(
+        row.max(from.row + 1).min(MAX_ROWS - 1),
+        col.max(from.col + 1).min(MAX_COLS - 1),
+    );
+    (from, to)
+}
+
+/// ODF `chart:class` of a plot (`None`: a kind ODF 1.3 has no class for).
+fn ods_chart_class(p: &bo_model::sheet::ChartPlot) -> Option<&'static str> {
+    use bo_model::sheet::ChartKind as K;
+    Some(match p.kind {
+        K::Bar => "bar",
+        K::Line => "line",
+        K::Area => "area",
+        K::Pie | K::OfPie => "circle",
+        K::Doughnut => "ring",
+        K::Scatter => "scatter",
+        K::Radar if p.style.as_deref() == Some("filled") => "filled-radar",
+        K::Radar => "radar",
+        K::Bubble => "bubble",
+        K::Stock => "stock",
+        K::Surface => "surface",
+        _ => return None,
+    })
+}
+
+/// Sheet charts (§21.2 DrawingML charts) → ODF chart objects (ODF 1.3 Part 3, §11) over the
+/// same cell ranges: type, stacking, 3-D, titles, legend position, series names, categories,
+/// X / bubble values, secondary axis and solid series colours. Charts ODF has no type for
+/// (chartex waterfall, treemap, …) are not written.
+fn charts_to_ods(wb: &Workbook, si: usize, sheet: &mut bo_odf::Sheet) {
+    let ws = &wb.sheets[si];
+    if ws.charts.is_empty() {
+        return;
+    }
+    let mut fonts = bo_text::FontManager::new();
+    let geo = SheetGeometry::new(ws, &wb.styles, &mut fonts);
+    let odf = |r: &Option<String>| {
+        r.as_deref()
+            .map(|r| bo_odf::a1_to_odf_ranges(r, &ws.name))
+            .filter(|r| !r.is_empty())
+    };
+    for c in &ws.charts {
+        let Some(first) = c.plots.first() else {
+            continue;
+        };
+        let Some(class) = ods_chart_class(first) else {
+            continue;
+        };
+        let emu = |v: i64| v as f64 / 12_700.0;
+        let (x, y) = match (c.anchor, c.pos) {
+            (bo_model::sheet::ChartAnchor::Absolute, Some((px, py))) => (emu(px), emu(py)),
+            _ => (geo.col_x(c.from.col), geo.row_y(c.from.row)),
+        };
+        let (w, h) = match (c.to, c.ext) {
+            (Some(to), _) if c.anchor == bo_model::sheet::ChartAnchor::TwoCell => {
+                (geo.col_x(to.col) - x, geo.row_y(to.row) - y)
+            }
+            (_, Some((cx, cy))) => (emu(cx), emu(cy)),
+            (Some(to), None) => (geo.col_x(to.col) - x, geo.row_y(to.row) - y),
+            (None, None) => (360.0, 216.0),
+        };
+        let (w, h) = (w.max(1.0), h.max(1.0));
+        let cell = geo.hit_test(x, y);
+        let end = geo.hit_test(x + w, y + h);
+        let xy = matches!(
+            first.kind,
+            bo_model::sheet::ChartKind::Scatter | bo_model::sheet::ChartKind::Bubble
+        );
+        let mut series = Vec::new();
+        for p in &c.plots {
+            let pclass = ods_chart_class(p).unwrap_or(class);
+            for s in &p.series {
+                let bubble = p.kind == bo_model::sheet::ChartKind::Bubble;
+                let (values, domains) = if bubble {
+                    (
+                        odf(&s.size_ref),
+                        [odf(&s.val_ref), odf(&s.cat_ref)]
+                            .into_iter()
+                            .flatten()
+                            .collect(),
+                    )
+                } else if xy {
+                    (odf(&s.val_ref), odf(&s.cat_ref).into_iter().collect())
+                } else {
+                    (odf(&s.val_ref), Vec::new())
+                };
+                series.push(bo_odf::OdsChartSeries {
+                    values,
+                    label: odf(&s.name_ref),
+                    class: (pclass != class).then(|| pclass.to_owned()),
+                    domains,
+                    secondary: p.secondary,
+                    color: match s.fill {
+                        Some(bo_model::sheet::ChartColor::Rgb(v)) => {
+                            Some(format!("{:06X}", v & 0xFF_FFFF))
+                        }
+                        _ => None,
+                    },
+                });
+            }
+        }
+        let grouping = first.grouping.as_deref();
+        sheet.charts.push(bo_odf::SheetChart {
+            frame: bo_odf::SheetImage {
+                cell: Some((cell.row, cell.col)),
+                x,
+                y,
+                width: w,
+                height: h,
+                end: Some((
+                    bo_odf::a1_to_odf_ranges(&end.to_string(), &ws.name),
+                    x + w - geo.col_x(end.col),
+                    y + h - geo.row_y(end.row),
+                )),
+                ..Default::default()
+            },
+            class: class.to_owned(),
+            vertical: first.bar_dir.as_deref() == Some("bar"),
+            stacked: grouping == Some("stacked"),
+            percentage: grouping == Some("percentStacked"),
+            three_d: first.three_d,
+            title: c.title.clone(),
+            // §21.2.2.94 legendPos → chart:legend-position.
+            legend: c.legend.as_deref().map(|l| {
+                match l {
+                    "l" => "start",
+                    "t" => "top",
+                    "b" => "bottom",
+                    "tr" => "top-end",
+                    _ => "end",
+                }
+                .to_owned()
+            }),
+            x_title: c.x_title.clone(),
+            y_title: c.y_title.clone(),
+            categories: if xy {
+                None
+            } else {
+                first.series.iter().find_map(|s| odf(&s.cat_ref))
+            },
+            series,
+        });
+    }
+}
+
+/// ODF chart objects → sheet charts (written as new chart parts on save).
+fn charts_from_ods(os: &bo_odf::Sheet, wb: &Workbook, ws: &mut Worksheet) {
+    use bo_model::sheet::{Chart, ChartColor, ChartKind as K, ChartPlot, ChartSeries};
+    if os.charts.is_empty() {
+        return;
+    }
+    let mut fonts = bo_text::FontManager::new();
+    let geo = SheetGeometry::new(ws, &wb.styles, &mut fonts);
+    let a1 = |r: &Option<String>| {
+        r.as_deref()
+            .map(|r| bo_odf::odf_to_a1_ranges(r, &os.name))
+            .filter(|r| !r.is_empty())
+    };
+    for oc in os.charts.iter().take(1_000) {
+        let plot_for = |class: &str| -> Option<ChartPlot> {
+            let (kind, style) = match class {
+                "bar" => (K::Bar, None),
+                "line" => (K::Line, None),
+                "area" => (K::Area, None),
+                "circle" => (K::Pie, None),
+                "ring" => (K::Doughnut, None),
+                "scatter" => (K::Scatter, Some("lineMarker")),
+                "radar" => (K::Radar, Some("marker")),
+                "filled-radar" => (K::Radar, Some("filled")),
+                "bubble" => (K::Bubble, None),
+                "stock" => (K::Stock, None),
+                "surface" => (K::Surface, None),
+                _ => return None,
+            };
+            let grouping = match (&kind, oc.percentage, oc.stacked) {
+                (K::Bar | K::Line | K::Area, true, _) => Some("percentStacked"),
+                (K::Bar | K::Line | K::Area, false, true) => Some("stacked"),
+                (K::Bar, false, false) => Some("clustered"),
+                (K::Line | K::Area, false, false) => Some("standard"),
+                _ => None,
+            };
+            let (is_bar, pie_like, flat) = (
+                kind == K::Bar,
+                matches!(kind, K::Pie | K::Doughnut),
+                matches!(kind, K::Bar | K::Line | K::Area | K::Pie),
+            );
+            Some(ChartPlot {
+                kind,
+                bar_dir: is_bar.then(|| if oc.vertical { "bar" } else { "col" }.to_owned()),
+                grouping: grouping.map(str::to_owned),
+                style: style.map(str::to_owned),
+                vary_colors: pie_like,
+                three_d: oc.three_d && flat,
+                ..ChartPlot::default()
+            })
+        };
+        let Some(_) = plot_for(&oc.class) else {
+            continue;
+        };
+        let mut plots: Vec<(String, bool, ChartPlot)> = Vec::new();
+        for s in oc.series.iter().take(255) {
+            let class = s.class.clone().unwrap_or_else(|| oc.class.clone());
+            let Some(fresh) = plot_for(&class) else {
+                continue;
+            };
+            let found = plots
+                .iter()
+                .position(|(k, sec, _)| *k == class && *sec == s.secondary);
+            let i = found.unwrap_or_else(|| {
+                plots.push((
+                    class.clone(),
+                    s.secondary,
+                    ChartPlot {
+                        secondary: s.secondary,
+                        ..fresh
+                    },
+                ));
+                plots.len() - 1
+            });
+            let plot = &mut plots[i].2;
+            let (val_ref, cat_ref, size_ref) = match plot.kind {
+                K::Bubble => (
+                    s.domains.first().cloned().and_then(|d| a1(&Some(d))),
+                    s.domains.get(1).cloned().and_then(|d| a1(&Some(d))),
+                    a1(&s.values),
+                ),
+                K::Scatter => (
+                    a1(&s.values),
+                    s.domains.first().cloned().and_then(|d| a1(&Some(d))),
+                    None,
+                ),
+                _ => (a1(&s.values), a1(&oc.categories), None),
+            };
+            plot.series.push(ChartSeries {
+                name_ref: a1(&s.label),
+                val_ref,
+                cat_ref,
+                size_ref,
+                fill: s
+                    .color
+                    .as_deref()
+                    .and_then(|c| u32::from_str_radix(c, 16).ok())
+                    .map(ChartColor::Rgb),
+                ..ChartSeries::default()
+            });
+        }
+        if plots.is_empty() {
+            continue;
+        }
+        let (from, to) = frame_cells(&geo, &oc.frame);
+        ws.charts.push(Chart {
+            from,
+            to: Some(to),
+            title: oc.title.clone(),
+            x_title: oc.x_title.clone(),
+            y_title: oc.y_title.clone(),
+            // chart:legend-position → §21.2.2.94 legendPos.
+            legend: oc.legend.as_deref().map(|l| {
+                match l {
+                    "start" => "l",
+                    "top" => "t",
+                    "bottom" => "b",
+                    "top-end" => "tr",
+                    _ => "r",
+                }
+                .to_owned()
+            }),
+            plots: plots.into_iter().map(|(_, _, p)| p).collect(),
+            dirty: true,
+            ..Chart::default()
+        });
+    }
+}
+
 /// `draw:frame` pictures → groups filled with the image (the form inserted pictures take),
 /// spanning from the frame's top-left cell to the cell of its bottom-right corner.
 fn pictures_from_ods(
@@ -1890,38 +2216,7 @@ fn pictures_from_ods(
         let Some(ext) = drawing_insert::image_ext(data) else {
             continue;
         };
-        let from = match img.cell {
-            Some((r, c)) => CellRef::new(r.min(MAX_ROWS - 1), c.min(MAX_COLS - 1)),
-            None => geo.hit_test(img.x, img.y),
-        };
-        // The bottom-right corner, rounded to the nearest cell edge.
-        let corner = img
-            .end
-            .as_ref()
-            .and_then(|(addr, ex, ey)| {
-                let (_, a1) = bo_odf::odf_ranges(addr).into_iter().next()?;
-                let c = CellRef::parse(&a1)?;
-                Some((geo.col_x(c.col) + ex, geo.row_y(c.row) + ey))
-            })
-            .unwrap_or((
-                geo.col_x(from.col) + (img.x - geo.col_x(from.col)).max(0.0) + img.width,
-                geo.row_y(from.row) + (img.y - geo.row_y(from.row)).max(0.0) + img.height,
-            ));
-        let c = geo.hit_test(corner.0, corner.1);
-        let col = if corner.0 - geo.col_x(c.col) > geo.col_width(c.col) / 2.0 {
-            c.col + 1
-        } else {
-            c.col
-        };
-        let row = if corner.1 - geo.row_y(c.row) > geo.row_height(c.row) / 2.0 {
-            c.row + 1
-        } else {
-            c.row
-        };
-        let to = CellRef::new(
-            row.max(from.row + 1).min(MAX_ROWS - 1),
-            col.max(from.col + 1).min(MAX_COLS - 1),
-        );
+        let (from, to) = frame_cells(&geo, img);
         *n += 1;
         let part = format!("/xl/media/drawing_image{n}.{ext}");
         let k = u32::try_from(*n).unwrap_or(u32::MAX);
@@ -2816,6 +3111,7 @@ pub fn workbook_to_ods(wb: &Workbook, locale: &Locale) -> bo_odf::SpreadsheetDoc
         };
         sheet_axes_to_ods(wb, ws, &mut sheet);
         pictures_to_ods(wb, si, &mut doc, &mut sheet);
+        charts_to_ods(wb, si, &mut sheet);
         validations_to_ods(si, ws, &mut doc, &mut sheet);
         sheet.page = page_to_ods(ws);
         // §18.3.1.85 sheetProtection → table:protected.
@@ -5617,6 +5913,60 @@ mod tests {
         assert_eq!(again.workbook().unwrap().sheets[0].shape_groups.len(), 2);
         let ods2 = again.save("ods", 0).unwrap();
         assert_eq!(bo_odf::read_ods(&ods2).unwrap().sheets[0].images.len(), 2);
+    }
+
+    #[test]
+    fn ods_keeps_charts_as_chart_objects() {
+        let charts = |e: &SheetEngine| {
+            let wb = e.workbook().unwrap();
+            let norm = |r: &Option<String>| r.as_deref().map(|r| r.replace('\'', ""));
+            wb.sheets
+                .iter()
+                .flat_map(|ws| &ws.charts)
+                .map(|c| {
+                    (
+                        bo_sheet::chart::type_name(c),
+                        c.title.clone(),
+                        c.legend.clone(),
+                        c.x_title.clone(),
+                        c.y_title.clone(),
+                        c.from,
+                        c.plots
+                            .iter()
+                            .flat_map(|p| &p.series)
+                            .map(|s| {
+                                (
+                                    norm(&s.name_ref),
+                                    norm(&s.cat_ref),
+                                    norm(&s.val_ref),
+                                    norm(&s.size_ref),
+                                )
+                            })
+                            .collect::<Vec<_>>(),
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        for name in ["charts-1", "charts-2", "charts-3", "chart-anchors-2"] {
+            let bytes = std::fs::read(format!(
+                "{}/../../tests/corpus/sheet/{name}.xlsx",
+                env!("CARGO_MANIFEST_DIR")
+            ))
+            .unwrap();
+            let mut e = SheetEngine::with_bundled_fonts();
+            e.open(&bytes, "a.xlsx").unwrap();
+            let want = charts(&e);
+            assert!(!want.is_empty(), "{name}");
+            let ods = e.save("ods", 0).unwrap();
+            let mut back = SheetEngine::with_bundled_fonts();
+            back.open(&ods, "a.ods").unwrap();
+            assert_eq!(charts(&back), want, "{name}");
+            // Saved to .xlsx as chart parts and read back the same.
+            let xlsx = back.save("xlsx", 0).unwrap();
+            let mut again = SheetEngine::with_bundled_fonts();
+            again.open(&xlsx, "a.xlsx").unwrap();
+            assert_eq!(charts(&again), want, "{name} xlsx");
+        }
     }
 
     #[test]

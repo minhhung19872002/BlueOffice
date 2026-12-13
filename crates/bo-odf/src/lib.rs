@@ -23,6 +23,7 @@ mod odp_anim;
 mod odp_shapes;
 mod odp_write;
 mod ods;
+mod ods_chart;
 mod ods_page;
 mod ods_validation;
 mod odt_read;
@@ -45,6 +46,7 @@ pub use ods::{
     FilterCondition, MergedRange, NamedExpression, NumberStyle, Protection, RowRange, Sheet,
     SheetImage, SpreadsheetDoc, StyleMap, TextSpan, TextStyle,
 };
+pub use ods_chart::{OdsChartSeries, SheetChart};
 pub use ods_page::{HfPart, HfRegions, HfSet, Margins, PageSetup};
 pub use ods_validation::{ContentValidation, ValidationArea, ValidationMessage};
 pub use odt_read::read_odt;

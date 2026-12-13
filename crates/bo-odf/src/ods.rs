@@ -428,6 +428,8 @@ pub struct Sheet {
     pub protection: Option<Protection>,
     /// Pictures on the sheet.
     pub images: Vec<SheetImage>,
+    /// Charts on the sheet.
+    pub charts: Vec<crate::ods_chart::SheetChart>,
 }
 
 /// What `settings.xml` says about one table's view.
@@ -777,7 +779,20 @@ fn pt(v: f64) -> String {
     format!("{}pt", crate::units::fmt_num(v, 2))
 }
 
-fn write_frame(out: &mut String, img: &SheetImage) {
+/// A frame of the sheet: a picture, or chart object `n` (its directory `Object n`).
+enum Framed<'a> {
+    Image(&'a SheetImage),
+    Chart(&'a crate::ods_chart::SheetChart, usize),
+}
+
+fn write_framed(out: &mut String, f: &Framed<'_>) {
+    match f {
+        Framed::Image(img) => write_frame(out, img, "image", &img.href),
+        Framed::Chart(c, n) => write_frame(out, &c.frame, "object", &format!("./Object {n}")),
+    }
+}
+
+fn write_frame(out: &mut String, img: &SheetImage, kind: &str, href: &str) {
     out.push_str("<draw:frame");
     if let Some(n) = &img.name {
         out.push_str(&format!(r#" draw:name="{}""#, escape(n)));
@@ -798,8 +813,8 @@ fn write_frame(out: &mut String, img: &SheetImage) {
         ));
     }
     out.push_str(&format!(
-        r#"><draw:image xlink:href="{}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/>"#,
-        escape(&img.href)
+        r#"><draw:{kind} xlink:href="{}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/>"#,
+        escape(href)
     ));
     if let Some(d) = &img.description {
         out.push_str(&format!("<svg:desc>{}</svg:desc>", escape(d)));
@@ -808,7 +823,7 @@ fn write_frame(out: &mut String, img: &SheetImage) {
 }
 
 /// A `draw:frame` with an embedded `draw:image` of the package.
-fn read_frame(f: &Element, cell: Option<(u32, u32)>) -> Option<SheetImage> {
+fn read_frame(f: &Element, cell: Option<(u32, u32)>, kind: &str) -> Option<SheetImage> {
     let len = |a: &str| {
         f.attr(SVG, a)
             .or_else(|| f.attr(TABLE, a))
@@ -816,7 +831,7 @@ fn read_frame(f: &Element, cell: Option<(u32, u32)>) -> Option<SheetImage> {
             .map_or(0.0, |t| f64::from(t.0) / 20.0)
     };
     let href = f
-        .child(DRAW, "image")?
+        .child(DRAW, kind)?
         .attr(XLINK, "href")?
         .trim()
         .trim_start_matches("./");
@@ -1203,6 +1218,8 @@ struct TableReader<'a> {
     cells: Vec<Cell>,
     comments: Vec<CellComment>,
     images: Vec<SheetImage>,
+    /// Frames embedding a `draw:object` (href: its directory).
+    objects: Vec<SheetImage>,
     validations: Vec<crate::ValidationArea>,
     rows: Vec<RowRange>,
     merges: Vec<MergedRange>,
@@ -1292,7 +1309,12 @@ impl TableReader<'_> {
             if count > 0 && col < MAX_COLS {
                 for f in c.children_named(DRAW, "frame") {
                     if self.images.len() < MAX_IMAGES {
-                        self.images.extend(read_frame(f, Some((self.row, col))));
+                        self.images
+                            .extend(read_frame(f, Some((self.row, col)), "image"));
+                    }
+                    if self.objects.len() < MAX_IMAGES {
+                        self.objects
+                            .extend(read_frame(f, Some((self.row, col)), "object"));
                     }
                 }
             }
@@ -1546,20 +1568,30 @@ pub fn read_ods(bytes: &[u8]) -> Result<SpreadsheetDoc> {
             cells: Vec::new(),
             comments: Vec::new(),
             images: Vec::new(),
+            objects: Vec::new(),
             validations: Vec::new(),
             rows: Vec::new(),
             merges: Vec::new(),
             sizes: &sizes,
         };
         if let Some(shapes) = t.child(TABLE, "shapes") {
-            r.images.extend(
-                shapes
-                    .children_named(DRAW, "frame")
-                    .take(MAX_IMAGES)
-                    .filter_map(|f| read_frame(f, None)),
-            );
+            for f in shapes.children_named(DRAW, "frame").take(MAX_IMAGES) {
+                r.images.extend(read_frame(f, None, "image"));
+                r.objects.extend(read_frame(f, None, "object"));
+            }
         }
         r.rows(t, 0)?;
+        // Chart objects of the package.
+        let charts: Vec<crate::ods_chart::SheetChart> = r
+            .objects
+            .iter()
+            .filter_map(|frame| {
+                let part = format!("{}/content.xml", frame.href.trim_end_matches('/'));
+                let mut c = crate::ods_chart::parse_chart(pkg.file(&part)?, &part)?;
+                c.frame = frame.clone();
+                Some(c)
+            })
+            .collect();
         // Pictures whose file is in the package.
         r.images.retain(|img| {
             if doc.files.iter().any(|(p, _)| *p == img.href) {
@@ -1584,6 +1616,7 @@ pub fn read_ods(bytes: &[u8]) -> Result<SpreadsheetDoc> {
             merges: r.merges,
             comments: r.comments,
             images: r.images,
+            charts,
             validations: join_areas(r.validations),
             hidden: t
                 .attr(TABLE, "style-name")
@@ -1968,7 +2001,7 @@ fn write_note(out: &mut String, n: &CellComment) {
 struct Extra<'a> {
     note: Option<&'a CellComment>,
     valid: Option<&'a str>,
-    frames: &'a [&'a SheetImage],
+    frames: &'a [Framed<'a>],
 }
 
 fn write_valid(out: &mut String, x: &Extra<'_>) {
@@ -1997,7 +2030,7 @@ fn write_bare(out: &mut String, element: &str, span: Option<&MergedRange>, x: &E
         write_note(out, n);
     }
     for f in x.frames {
-        write_frame(out, f);
+        write_framed(out, f);
     }
     out.push_str(&format!("</table:{element}>"));
 }
@@ -2009,6 +2042,7 @@ fn write_table<'a>(
     sizes: &mut SizeStyles,
     names: impl Iterator<Item = &'a NamedExpression>,
     page_index: Option<usize>,
+    objects: usize,
 ) {
     use std::collections::BTreeSet;
     out.push_str(&format!(
@@ -2040,22 +2074,29 @@ fn write_table<'a>(
     notes.sort_by_key(|n| (n.row, n.col));
     notes.dedup_by_key(|n| (n.row, n.col));
     // Pictures anchored to cells, by cell; the others go in table:shapes.
-    let mut frames: std::collections::BTreeMap<(u32, u32), Vec<&SheetImage>> =
+    let mut frames: std::collections::BTreeMap<(u32, u32), Vec<Framed<'_>>> =
         std::collections::BTreeMap::new();
     let mut page_frames = Vec::new();
-    for img in &sheet.images {
+    let all = sheet.images.iter().map(|i| (i, Framed::Image(i))).chain(
+        sheet
+            .charts
+            .iter()
+            .enumerate()
+            .map(|(k, c)| (&c.frame, Framed::Chart(c, objects + k + 1))),
+    );
+    for (img, f) in all {
         match img.cell {
             Some((r, c)) if r < MAX_ROWS && c < MAX_COLS => {
-                frames.entry((r, c)).or_default().push(img);
+                frames.entry((r, c)).or_default().push(f);
             }
             Some(_) => {}
-            None => page_frames.push(img),
+            None => page_frames.push(f),
         }
     }
     if !page_frames.is_empty() {
         out.push_str("<table:shapes>");
-        for f in page_frames {
-            write_frame(out, f);
+        for f in &page_frames {
+            write_framed(out, f);
         }
         out.push_str("</table:shapes>");
     }
@@ -2276,7 +2317,7 @@ fn write_table<'a>(
             slots.entry(notes[ni].col).or_insert(Slot::Empty);
             ni += 1;
         }
-        let row_frames: std::collections::BTreeMap<u32, &[&SheetImage]> = frames
+        let row_frames: std::collections::BTreeMap<u32, &[Framed<'_>]> = frames
             .range((a, 0)..(a, MAX_COLS))
             .map(|(&(_, c), v)| (c, v.as_slice()))
             .collect();
@@ -2432,7 +2473,7 @@ fn write_cell(
         write_note(out, n);
     }
     for f in x.frames {
-        write_frame(out, f);
+        write_framed(out, f);
     }
     // Paragraphs of (text, span style) pieces.
     let mut paras: Vec<Vec<(&str, Option<&str>)>> = vec![Vec::new()];
@@ -2529,6 +2570,7 @@ pub fn write_ods(doc: &SpreadsheetDoc) -> Result<Vec<u8>> {
         .map(|(k, (s, p))| (k + 1, s, p))
         .collect();
     let mut k = 0;
+    let mut objects = 0;
     for (i, sheet) in doc.sheets.iter().enumerate() {
         let page_index = sheet.page.is_some().then(|| {
             k += 1;
@@ -2540,7 +2582,9 @@ pub fn write_ods(doc: &SpreadsheetDoc) -> Result<Vec<u8>> {
             &mut sizes,
             doc.names.iter().filter(|n| n.sheet == Some(i)),
             page_index,
+            objects,
         );
+        objects += sheet.charts.len();
     }
     write_names(&mut body, doc.names.iter().filter(|n| n.sheet.is_none()));
     write_database_ranges(&mut body, &doc.database_ranges);
@@ -2640,6 +2684,31 @@ pub fn write_ods(doc: &SpreadsheetDoc) -> Result<Vec<u8>> {
     ];
     if let Some(settings) = settings_xml(doc) {
         files.push(("settings.xml", "text/xml", settings));
+    }
+    // §11 chart sub-documents, numbered as the frames name them.
+    let chart_files: Vec<(String, String, Vec<u8>)> = doc
+        .sheets
+        .iter()
+        .flat_map(|s| &s.charts)
+        .enumerate()
+        .flat_map(|(k, c)| {
+            [
+                (
+                    format!("Object {}/", k + 1),
+                    crate::ods_chart::MIME_CHART,
+                    Vec::new(),
+                ),
+                (
+                    format!("Object {}/content.xml", k + 1),
+                    "text/xml",
+                    crate::ods_chart::chart_content_xml(c).into_bytes(),
+                ),
+            ]
+        })
+        .map(|(p, m, d)| (p, m.to_owned(), d))
+        .collect();
+    for (p, m, d) in &chart_files {
+        files.push((p.as_str(), m.as_str(), d.clone()));
     }
     for (path, data) in &doc.files {
         let media = match path
@@ -2814,6 +2883,43 @@ mod tests {
                     hide_headers: false,
                     active: false,
                     rtl: true,
+                    charts: vec![crate::ods_chart::SheetChart {
+                        frame: SheetImage {
+                            cell: Some((12, 4)),
+                            x: 200.0,
+                            y: 180.0,
+                            width: 300.0,
+                            height: 200.0,
+                            end: Some(("'Bảng lương'.K25".into(), 0.0, 0.0)),
+                            href: "Object 1".into(),
+                            name: Some("Biểu đồ 1".into()),
+                            description: None,
+                        },
+                        class: "bar".into(),
+                        vertical: true,
+                        stacked: true,
+                        title: Some("Lương\nnăm".into()),
+                        legend: Some("bottom".into()),
+                        x_title: Some("Người".into()),
+                        y_title: None,
+                        categories: Some("'Bảng lương'.A2:'Bảng lương'.A3".into()),
+                        series: vec![
+                            crate::ods_chart::OdsChartSeries {
+                                values: Some("'Bảng lương'.B2:'Bảng lương'.B3".into()),
+                                label: Some("'Bảng lương'.B1".into()),
+                                color: Some("4472C4".into()),
+                                ..Default::default()
+                            },
+                            crate::ods_chart::OdsChartSeries {
+                                values: Some("'Bảng lương'.C2:'Bảng lương'.C3".into()),
+                                class: Some("line".into()),
+                                secondary: true,
+                                domains: vec!["'Bảng lương'.D2:'Bảng lương'.D3".into()],
+                                ..Default::default()
+                            },
+                        ],
+                        ..Default::default()
+                    }],
                     images: vec![
                         SheetImage {
                             x: 10.0,
@@ -3059,6 +3165,10 @@ mod tests {
     fn round_trip() {
         let doc = sample();
         let bytes = write_ods(&doc).unwrap();
+        // BO_ODS_SAMPLE=<path> keeps the file for schema validation.
+        if let Ok(path) = std::env::var("BO_ODS_SAMPLE") {
+            std::fs::write(path, &bytes).unwrap();
+        }
         assert_eq!(read_ods(&bytes).unwrap(), doc);
     }
 

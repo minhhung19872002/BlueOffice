@@ -1,0 +1,270 @@
+//! Charts on a sheet (ODF 1.3 Part 3, §11 Charts): each chart is a chart sub-document
+//! `Object N/content.xml` (`office:chart` holding a `chart:chart`) that a cell-anchored
+//! `draw:frame` embeds with a `draw:object`. The data are named by cell range addresses of the
+//! spreadsheet (`chart:values-cell-range-address`, `chart:categories`, `chart:domain`).
+
+use crate::dom::{self, escape, Element};
+use crate::ns::{OFFICE, STYLE, TABLE, TEXT};
+use crate::ods::SheetImage;
+
+/// `chart:` namespace.
+pub(crate) const CHART: &str = "urn:oasis:names:tc:opendocument:xmlns:chart:1.0";
+/// Media type of a chart sub-document (ODF 1.3 Part 2, §4 manifest).
+pub(crate) const MIME_CHART: &str = "application/vnd.oasis.opendocument.chart";
+
+/// One `chart:series`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct OdsChartSeries {
+    /// `chart:values-cell-range-address` (bubble charts: the bubble sizes).
+    pub values: Option<String>,
+    /// `chart:label-cell-address`: the cell holding the series name.
+    pub label: Option<String>,
+    /// `chart:class` when it differs from the chart's (a combination chart).
+    pub class: Option<String>,
+    /// `chart:domain` ranges: the X values of a scatter series; Y then X of a bubble series.
+    pub domains: Vec<String>,
+    /// `chart:attached-axis="secondary-y"`.
+    pub secondary: bool,
+    /// Fill and line colour (`draw:fill-color` / `svg:stroke-color`), `RRGGBB`.
+    pub color: Option<String>,
+}
+
+/// A chart on a sheet.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SheetChart {
+    /// Where the frame is (`href` is the object's directory, `Object N`, given on write).
+    pub frame: SheetImage,
+    /// `chart:class` without its prefix: `bar`, `line`, `area`, `circle`, `ring`, `scatter`,
+    /// `radar`, `filled-radar`, `bubble`, `stock`, `surface`.
+    pub class: String,
+    /// `chart:vertical`: bars run horizontally.
+    pub vertical: bool,
+    /// `chart:stacked`.
+    pub stacked: bool,
+    /// `chart:percentage`.
+    pub percentage: bool,
+    /// `chart:three-dimensional`.
+    pub three_d: bool,
+    /// `chart:title`.
+    pub title: Option<String>,
+    /// `chart:legend-position` (`start`, `end`, `top`, `bottom`, `top-end`, …); `None`: no legend.
+    pub legend: Option<String>,
+    /// Title of the category (X) axis.
+    pub x_title: Option<String>,
+    /// Title of the value (Y) axis.
+    pub y_title: Option<String>,
+    /// `chart:categories` of the X axis.
+    pub categories: Option<String>,
+    /// The series.
+    pub series: Vec<OdsChartSeries>,
+}
+
+fn title(out: &mut String, t: Option<&String>) {
+    if let Some(t) = t {
+        // One text:p (§11.8 chart:title); lines are split by text:line-break.
+        out.push_str("<chart:title><text:p>");
+        for (i, line) in t.split('\n').enumerate() {
+            if i > 0 {
+                out.push_str("<text:line-break/>");
+            }
+            out.push_str(&escape(line));
+        }
+        out.push_str("</text:p></chart:title>");
+    }
+}
+
+/// `Object N/content.xml` of chart `c`.
+pub(crate) fn chart_content_xml(c: &SheetChart) -> String {
+    let mut out = format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-content {} xmlns:chart=\"{CHART}\">",
+        crate::odt_write::XMLNS
+    );
+    // §17.22 style:chart-properties of the plot area; §17.15 graphic properties of the series.
+    out.push_str("<office:automatic-styles>");
+    let mut props = String::new();
+    for (on, name) in [
+        (c.vertical, "vertical"),
+        (c.stacked, "stacked"),
+        (c.percentage, "percentage"),
+        (c.three_d, "three-dimensional"),
+    ] {
+        if on {
+            props.push_str(&format!(r#" chart:{name}="true""#));
+        }
+    }
+    out.push_str(&format!(
+        r#"<style:style style:name="pa" style:family="chart"><style:chart-properties{props}/></style:style>"#
+    ));
+    for (i, s) in c.series.iter().enumerate() {
+        if let Some(col) = &s.color {
+            let col = escape(col);
+            out.push_str(&format!(
+                r##"<style:style style:name="s{}" style:family="chart"><style:graphic-properties draw:fill-color="#{col}" svg:stroke-color="#{col}"/></style:style>"##,
+                i + 1
+            ));
+        }
+    }
+    out.push_str("</office:automatic-styles><office:body><office:chart>");
+    out.push_str(&format!(
+        r#"<chart:chart svg:width="{}pt" svg:height="{}pt" chart:class="chart:{}">"#,
+        crate::units::fmt_num(c.frame.width.max(1.0), 2),
+        crate::units::fmt_num(c.frame.height.max(1.0), 2),
+        escape(&c.class)
+    ));
+    title(&mut out, c.title.as_ref());
+    if let Some(p) = &c.legend {
+        out.push_str(&format!(
+            r#"<chart:legend chart:legend-position="{}"/>"#,
+            escape(p)
+        ));
+    }
+    out.push_str(r#"<chart:plot-area chart:style-name="pa">"#);
+    out.push_str(r#"<chart:axis chart:dimension="x" chart:name="primary-x">"#);
+    title(&mut out, c.x_title.as_ref());
+    if let Some(cat) = &c.categories {
+        out.push_str(&format!(
+            r#"<chart:categories table:cell-range-address="{}"/>"#,
+            escape(cat)
+        ));
+    }
+    out.push_str(r#"</chart:axis><chart:axis chart:dimension="y" chart:name="primary-y">"#);
+    title(&mut out, c.y_title.as_ref());
+    out.push_str("</chart:axis>");
+    if c.series.iter().any(|s| s.secondary) {
+        out.push_str(r#"<chart:axis chart:dimension="y" chart:name="secondary-y"/>"#);
+    }
+    for (i, s) in c.series.iter().enumerate() {
+        out.push_str("<chart:series");
+        if let Some(v) = &s.values {
+            out.push_str(&format!(
+                r#" chart:values-cell-range-address="{}""#,
+                escape(v)
+            ));
+        }
+        if let Some(l) = &s.label {
+            out.push_str(&format!(r#" chart:label-cell-address="{}""#, escape(l)));
+        }
+        if let Some(k) = &s.class {
+            out.push_str(&format!(r#" chart:class="chart:{}""#, escape(k)));
+        }
+        if s.secondary {
+            out.push_str(r#" chart:attached-axis="secondary-y""#);
+        }
+        if s.color.is_some() {
+            out.push_str(&format!(r#" chart:style-name="s{}""#, i + 1));
+        }
+        out.push('>');
+        for d in &s.domains {
+            out.push_str(&format!(
+                r#"<chart:domain table:cell-range-address="{}"/>"#,
+                escape(d)
+            ));
+        }
+        out.push_str("</chart:series>");
+    }
+    out.push_str(
+        "</chart:plot-area></chart:chart></office:chart></office:body></office:document-content>",
+    );
+    out
+}
+
+fn class_of(v: Option<&str>) -> Option<String> {
+    let v = v?.trim();
+    Some(v.rsplit_once(':').map_or(v, |(_, l)| l).to_owned())
+}
+
+fn title_of(el: &Element) -> Option<String> {
+    let t = el.child(CHART, "title")?;
+    let text = t
+        .elements()
+        .filter(|p| p.is(TEXT, "p"))
+        .map(crate::ods::paragraph_text)
+        .collect::<Vec<_>>()
+        .join("\n");
+    (!text.is_empty()).then_some(text)
+}
+
+/// The chart of a parsed `Object N/content.xml` (`frame` stays default).
+pub(crate) fn read_chart(doc: &Element) -> Option<SheetChart> {
+    let chart = doc
+        .child(OFFICE, "body")?
+        .child(OFFICE, "chart")?
+        .child(CHART, "chart")?;
+    let styles: Vec<&Element> = doc
+        .child(OFFICE, "automatic-styles")
+        .map(|a| a.children_named(STYLE, "style").collect())
+        .unwrap_or_default();
+    let style = |name: Option<&str>| {
+        name.and_then(|n| {
+            styles
+                .iter()
+                .find(|s| s.attr(STYLE, "name") == Some(n))
+                .copied()
+        })
+    };
+    let mut c = SheetChart {
+        class: class_of(chart.attr(CHART, "class")).unwrap_or_else(|| "bar".into()),
+        title: title_of(chart),
+        legend: chart
+            .child(CHART, "legend")
+            .map(|l| l.attr(CHART, "legend-position").unwrap_or("end").to_owned()),
+        ..SheetChart::default()
+    };
+    let plot = chart.child(CHART, "plot-area")?;
+    if let Some(p) =
+        style(plot.attr(CHART, "style-name")).and_then(|s| s.child(STYLE, "chart-properties"))
+    {
+        let flag = |a: &str| p.attr(CHART, a) == Some("true");
+        c.vertical = flag("vertical");
+        c.stacked = flag("stacked");
+        c.percentage = flag("percentage");
+        c.three_d = flag("three-dimensional");
+    }
+    for axis in plot.children_named(CHART, "axis") {
+        match axis.attr(CHART, "dimension") {
+            Some("x") if c.x_title.is_none() && c.categories.is_none() => {
+                c.x_title = title_of(axis);
+                c.categories = axis
+                    .child(CHART, "categories")
+                    .and_then(|k| k.attr(TABLE, "cell-range-address"))
+                    .map(str::to_owned);
+            }
+            Some("y") if axis.attr(CHART, "name") != Some("secondary-y") && c.y_title.is_none() => {
+                c.y_title = title_of(axis);
+            }
+            _ => {}
+        }
+    }
+    for s in plot.children_named(CHART, "series").take(255) {
+        let color = style(s.attr(CHART, "style-name"))
+            .and_then(|st| st.child(STYLE, "graphic-properties"))
+            .and_then(|g| {
+                g.attr(crate::ns::DRAW, "fill-color")
+                    .or_else(|| g.attr(crate::ns::SVG, "stroke-color"))
+            })
+            .map(|v| v.trim_start_matches('#').to_ascii_uppercase())
+            .filter(|v| v.len() == 6 && v.chars().all(|ch| ch.is_ascii_hexdigit()));
+        let class = class_of(s.attr(CHART, "class")).filter(|k| *k != c.class);
+        c.series.push(OdsChartSeries {
+            values: s
+                .attr(CHART, "values-cell-range-address")
+                .map(str::to_owned),
+            label: s.attr(CHART, "label-cell-address").map(str::to_owned),
+            class,
+            domains: s
+                .children_named(CHART, "domain")
+                .filter_map(|d| d.attr(TABLE, "cell-range-address"))
+                .take(2)
+                .map(str::to_owned)
+                .collect(),
+            secondary: s.attr(CHART, "attached-axis") == Some("secondary-y"),
+            color,
+        });
+    }
+    Some(c)
+}
+
+/// Parses `Object N/content.xml`.
+pub(crate) fn parse_chart(data: &[u8], part: &str) -> Option<SheetChart> {
+    read_chart(&dom::parse(data, part).ok()?)
+}

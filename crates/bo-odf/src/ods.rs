@@ -92,7 +92,27 @@ pub struct Sheet {
     pub rows: Vec<RowRange>,
     /// Merged areas.
     pub merges: Vec<MergedRange>,
+    /// Cell comments (§14.1 `office:annotation`).
+    pub comments: Vec<CellComment>,
+    /// Hidden sheet: its table style's §19.689 `table:display="false"`.
+    pub hidden: bool,
 }
+
+/// A comment on a cell: `office:annotation` with `dc:creator` and paragraphs.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct CellComment {
+    /// 0-based row.
+    pub row: u32,
+    /// 0-based column.
+    pub col: u32,
+    /// `dc:creator`.
+    pub author: String,
+    /// Paragraphs joined by `\n`.
+    pub text: String,
+}
+
+/// Name of the automatic table style that hides a sheet.
+const HIDDEN_TABLE: &str = "taHidden";
 
 /// A run of columns sharing width and visibility: §9.1.6 `table:table-column` with
 /// §19.692 `table:visibility` and §17.16 `style:column-width`.
@@ -294,6 +314,7 @@ fn repeat(e: &Element, attr: &str) -> u32 {
 struct TableReader<'a> {
     row: u32,
     cells: Vec<Cell>,
+    comments: Vec<CellComment>,
     rows: Vec<RowRange>,
     merges: Vec<MergedRange>,
     sizes: &'a AxisStyles,
@@ -352,6 +373,19 @@ impl TableReader<'_> {
                 continue;
             }
             let creps = repeat(c, "number-columns-repeated");
+            if let Some(note) = c.child(OFFICE, "annotation") {
+                if count > 0 && col < MAX_COLS && self.comments.len() < MAX_MERGES {
+                    self.comments.push(CellComment {
+                        row: self.row,
+                        col,
+                        author: note
+                            .child(crate::ns::DC, "creator")
+                            .map(paragraph_text)
+                            .unwrap_or_default(),
+                        text: paragraphs_text(note),
+                    });
+                }
+            }
             let span = |a| {
                 c.attr(TABLE, a)
                     .and_then(|v| v.trim().parse::<u32>().ok())
@@ -434,6 +468,7 @@ pub fn read_ods(bytes: &[u8]) -> Result<SpreadsheetDoc> {
         .ok_or_else(|| OdfError::Missing("office:body/office:spreadsheet".into()))?;
     let mut doc = SpreadsheetDoc::default();
     let mut sizes = AxisStyles::default();
+    let mut hidden_tables = std::collections::HashSet::new();
     // Data styles live in content.xml's automatic styles or in styles.xml.
     let mut codes = Vec::new();
     if let Some(Ok(styles)) = pkg.file("styles.xml").map(|b| dom::parse(b, "styles.xml")) {
@@ -464,6 +499,16 @@ pub fn read_ods(bytes: &[u8]) -> Result<SpreadsheetDoc> {
             let name = st.attr(STYLE, "name").unwrap_or_default().to_owned();
             match st.attr(STYLE, "family") {
                 Some("table-cell") => doc.styles.push(read_cell_style(st)),
+                // §17.15 style:table-properties
+                Some("table") => {
+                    if st
+                        .child(STYLE, "table-properties")
+                        .and_then(|p| p.attr(TABLE, "display"))
+                        == Some("false")
+                    {
+                        hidden_tables.insert(name);
+                    }
+                }
                 // §17.16 style:table-column-properties
                 Some("table-column") => {
                     let w = st
@@ -493,6 +538,7 @@ pub fn read_ods(bytes: &[u8]) -> Result<SpreadsheetDoc> {
         let mut r = TableReader {
             row: 0,
             cells: Vec::new(),
+            comments: Vec::new(),
             rows: Vec::new(),
             merges: Vec::new(),
             sizes: &sizes,
@@ -506,6 +552,10 @@ pub fn read_ods(bytes: &[u8]) -> Result<SpreadsheetDoc> {
             columns,
             rows: r.rows,
             merges: r.merges,
+            comments: r.comments,
+            hidden: t
+                .attr(TABLE, "style-name")
+                .is_some_and(|n| hidden_tables.contains(n)),
         });
     }
     Ok(doc)
@@ -733,15 +783,66 @@ enum Slot<'a> {
     Span(&'a MergedRange),
     /// Inside a merge, not its top-left cell.
     Covered(Option<&'a Cell>),
+    /// An empty cell (that has a comment).
+    Empty,
+}
+
+/// §14.1 `office:annotation`.
+fn write_note(out: &mut String, n: &CellComment) {
+    out.push_str("<office:annotation>");
+    if !n.author.is_empty() {
+        out.push_str("<dc:creator>");
+        out.push_str(&escape(&n.author));
+        out.push_str("</dc:creator>");
+    }
+    for line in n.text.split('\n') {
+        out.push_str("<text:p>");
+        write_text(out, line);
+        out.push_str("</text:p>");
+    }
+    out.push_str("</office:annotation>");
+}
+
+/// A cell without a value, spanning a merge or holding a comment.
+fn write_bare(
+    out: &mut String,
+    element: &str,
+    span: Option<&MergedRange>,
+    note: Option<&CellComment>,
+) {
+    out.push_str("<table:");
+    out.push_str(element);
+    if let Some(m) = span {
+        write_span(out, m);
+    }
+    match note {
+        Some(n) => {
+            out.push('>');
+            write_note(out, n);
+            out.push_str(&format!("</table:{element}>"));
+        }
+        None => out.push_str("/>"),
+    }
 }
 
 /// One `table:table`: columns, then rows written in runs that hold the same content.
 fn write_table(out: &mut String, sheet: &Sheet, sizes: &mut SizeStyles) {
     use std::collections::BTreeSet;
     out.push_str(&format!(
-        r#"<table:table table:name="{}">"#,
+        r#"<table:table table:name="{}""#,
         escape(&sheet.name)
     ));
+    if sheet.hidden {
+        out.push_str(&format!(r#" table:style-name="{HIDDEN_TABLE}""#));
+    }
+    out.push('>');
+    let mut notes: Vec<&CellComment> = sheet
+        .comments
+        .iter()
+        .filter(|n| n.row < MAX_ROWS && n.col < MAX_COLS)
+        .collect();
+    notes.sort_by_key(|n| (n.row, n.col));
+    notes.dedup_by_key(|n| (n.row, n.col));
     let mut cells: Vec<&Cell> = sheet
         .cells
         .iter()
@@ -767,6 +868,7 @@ fn write_table(out: &mut String, sheet: &Sheet, sizes: &mut SizeStyles) {
     let ncols = cells
         .iter()
         .map(|c| c.col + 1)
+        .chain(notes.iter().map(|n| n.col + 1))
         .chain(merges.iter().map(|m| m.col + m.cols))
         .chain(columns.iter().map(|c| (c.first + c.count).min(MAX_COLS)))
         .max()
@@ -818,6 +920,10 @@ fn write_table(out: &mut String, sheet: &Sheet, sizes: &mut SizeStyles) {
         breaks.insert(c.row);
         breaks.insert(c.row + 1);
     }
+    for n in &notes {
+        breaks.insert(n.row);
+        breaks.insert(n.row + 1);
+    }
     for m in &merges {
         breaks.insert(m.row);
         breaks.insert(m.row + 1);
@@ -830,7 +936,7 @@ fn write_table(out: &mut String, sheet: &Sheet, sizes: &mut SizeStyles) {
     let end = breaks.last().copied().unwrap_or(0).max(1);
     breaks.insert(end);
     let bounds: Vec<u32> = breaks.into_iter().filter(|&b| b <= end).collect();
-    let (mut ci, mut ri, mut mi) = (0, 0, 0);
+    let (mut ci, mut ri, mut mi, mut ni) = (0, 0, 0, 0);
     let mut active: Vec<&MergedRange> = Vec::new();
     for w in bounds.windows(2) {
         let (a, b) = (w[0], w[1]);
@@ -888,20 +994,30 @@ fn write_table(out: &mut String, sheet: &Sheet, sizes: &mut SizeStyles) {
             slots.insert(cell.col, slot);
             ci += 1;
         }
+        let mut row_notes: std::collections::BTreeMap<u32, &CellComment> =
+            std::collections::BTreeMap::new();
+        while ni < notes.len() && notes[ni].row < a {
+            ni += 1;
+        }
+        while ni < notes.len() && notes[ni].row == a {
+            row_notes.insert(notes[ni].col, notes[ni]);
+            slots.entry(notes[ni].col).or_insert(Slot::Empty);
+            ni += 1;
+        }
         let mut next = 0u32;
         for (&col, slot) in &slots {
             if col > next {
                 write_empty(out, col - next);
             }
+            let note = row_notes.get(&col).copied();
             match slot {
-                Slot::Cell(cell, span) => write_cell(out, cell, "table-cell", *span),
-                Slot::Span(m) => {
-                    out.push_str("<table:table-cell");
-                    write_span(out, m);
-                    out.push_str("/>");
+                Slot::Cell(cell, span) => write_cell(out, cell, "table-cell", *span, note),
+                Slot::Span(m) => write_bare(out, "table-cell", Some(m), note),
+                Slot::Covered(Some(cell)) => {
+                    write_cell(out, cell, "covered-table-cell", None, note);
                 }
-                Slot::Covered(Some(cell)) => write_cell(out, cell, "covered-table-cell", None),
-                Slot::Covered(None) => out.push_str("<table:covered-table-cell/>"),
+                Slot::Covered(None) => write_bare(out, "covered-table-cell", None, note),
+                Slot::Empty => write_bare(out, "table-cell", None, note),
             }
             next = col + 1;
         }
@@ -941,7 +1057,13 @@ fn fmt_double(v: f64) -> String {
     }
 }
 
-fn write_cell(out: &mut String, c: &Cell, element: &str, span: Option<&MergedRange>) {
+fn write_cell(
+    out: &mut String,
+    c: &Cell,
+    element: &str,
+    span: Option<&MergedRange>,
+    note: Option<&CellComment>,
+) {
     out.push_str("<table:");
     out.push_str(element);
     if let Some(m) = span {
@@ -1004,6 +1126,9 @@ fn write_cell(out: &mut String, c: &Cell, element: &str, span: Option<&MergedRan
         }
     };
     out.push('>');
+    if let Some(n) = note {
+        write_note(out, n);
+    }
     for line in text.split('\n') {
         out.push_str("<text:p>");
         write_text(out, line);
@@ -1060,8 +1185,14 @@ pub fn write_ods(doc: &SpreadsheetDoc) -> Result<Vec<u8>> {
     }
     let mut content =
         format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-content {XMLNS}>");
-    if !doc.styles.is_empty() || !sizes.columns.is_empty() || !sizes.rows.is_empty() {
+    let any_hidden = doc.sheets.iter().any(|s| s.hidden);
+    if !doc.styles.is_empty() || !sizes.columns.is_empty() || !sizes.rows.is_empty() || any_hidden {
         content.push_str("<office:automatic-styles>");
+        if any_hidden {
+            content.push_str(&format!(
+                r#"<style:style style:name="{HIDDEN_TABLE}" style:family="table"><style:table-properties table:display="false"/></style:style>"#
+            ));
+        }
         for ns in &doc.number_styles {
             crate::numfmt::write_number_style(&mut content, &ns.name, &ns.code);
         }
@@ -1151,6 +1282,20 @@ mod tests {
                         // Kept inside a merged area (a covered cell).
                         cell(9, 1, CellValue::String("ẩn".into()), None),
                     ],
+                    comments: vec![
+                        CellComment {
+                            row: 0,
+                            col: 1,
+                            author: "Kế toán".into(),
+                            text: "Lương gộp".into(),
+                        },
+                        CellComment {
+                            row: 10,
+                            col: 2,
+                            author: String::new(),
+                            text: "trong vùng gộp".into(),
+                        },
+                    ],
                     columns: vec![
                         ColumnRange {
                             first: 0,
@@ -1206,9 +1351,20 @@ mod tests {
                             cols: 1,
                         },
                     ],
+                    hidden: false,
                 },
                 Sheet {
                     name: "Trống".into(),
+                    hidden: true,
+                    comments: vec![
+                        // On an empty cell, and on one inside a merged area of another sheet.
+                        CellComment {
+                            row: 2,
+                            col: 3,
+                            author: "Nguyễn Văn A".into(),
+                            text: "Dòng 1\nDòng  2 <&>".into(),
+                        },
+                    ],
                     ..Sheet::default()
                 },
             ],

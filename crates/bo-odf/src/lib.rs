@@ -37,8 +37,8 @@ pub use odp_shapes::{
 };
 pub use odp_write::write_odp_deck;
 pub use ods::{
-    read_ods, write_ods, Cell, CellStyle, CellValue, ColumnRange, MergedRange, NumberStyle,
-    RowRange, Sheet, SpreadsheetDoc,
+    read_ods, write_ods, Cell, CellComment, CellStyle, CellValue, ColumnRange, MergedRange,
+    NumberStyle, RowRange, Sheet, SpreadsheetDoc,
 };
 pub use odt_read::read_odt;
 pub use odt_write::write_odt;
@@ -116,6 +116,8 @@ pub mod ns {
     pub const MANIFEST: &str = "urn:oasis:names:tc:opendocument:xmlns:manifest:1.0";
     /// `of:` namespace (OpenFormula formulas).
     pub const OF: &str = "urn:oasis:names:tc:opendocument:xmlns:of:1.2";
+    /// Dublin Core (`dc:creator`, `dc:date`).
+    pub const DC: &str = "http://purl.org/dc/elements/1.1/";
     /// ODF 1.3 Part 3, §16.29 data styles.
     pub const NUMBER: &str = "urn:oasis:names:tc:opendocument:xmlns:datastyle:1.0";
 }

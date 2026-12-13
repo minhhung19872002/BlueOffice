@@ -1058,7 +1058,8 @@ fn default_digit_px(wb: &Workbook) -> f64 {
 /// Most rows given a height or hidden from one `.ods` sheet (rows beyond keep the default).
 const ODS_MAX_ROW_INFOS: u32 = 1 << 17;
 
-/// `.ods` column widths, fixed row heights, hidden rows/columns and merged areas → the sheet.
+/// `.ods` column widths, fixed row heights, hidden rows/columns, merged areas, comments and
+/// visibility → the sheet.
 fn ods_axes_to_sheet(os: &bo_odf::Sheet, ws: &mut Worksheet) {
     use bo_model::sheet::{CellRange, CellRef, ColInfo, RowInfo};
     // §18.3.1.13 widths in characters of a 7 px digit (the 11 pt default font).
@@ -1091,6 +1092,19 @@ fn ods_axes_to_sheet(os: &bo_odf::Sheet, ws: &mut Worksheet) {
             );
         }
     }
+    // §14.1 office:annotation → §18.7.3 comment.
+    ws.comments
+        .extend(os.comments.iter().map(|n| bo_model::sheet::Comment {
+            cell: CellRef::new(n.row, n.col),
+            author: n.author.clone(),
+            text: vec![bo_model::sheet::TextRun {
+                text: n.text.clone(),
+                font: None,
+            }],
+        }));
+    if os.hidden {
+        ws.state = bo_model::sheet::SheetState::Hidden;
+    }
     ws.merges.extend(os.merges.iter().map(|m| {
         CellRange::new(
             CellRef::new(m.row, m.col),
@@ -1099,7 +1113,8 @@ fn ods_axes_to_sheet(os: &bo_odf::Sheet, ws: &mut Worksheet) {
     }));
 }
 
-/// The sheet's custom column widths, fixed row heights, hidden rows/columns and merged areas.
+/// The sheet's custom column widths, fixed row heights, hidden rows/columns, merged areas,
+/// comments and visibility.
 fn sheet_axes_to_ods(wb: &Workbook, ws: &Worksheet, out: &mut bo_odf::Sheet) {
     let mdw = default_digit_px(wb);
     let mut cols: Vec<_> = ws
@@ -1150,6 +1165,17 @@ fn sheet_axes_to_ods(wb: &Workbook, ws: &Worksheet, out: &mut bo_odf::Sheet) {
             }),
         }
     }
+    out.comments = ws
+        .comments
+        .iter()
+        .map(|c| bo_odf::CellComment {
+            row: c.cell.row,
+            col: c.cell.col,
+            author: c.author.clone(),
+            text: c.text.iter().map(|r| r.text.as_str()).collect(),
+        })
+        .collect();
+    out.hidden = ws.state != bo_model::sheet::SheetState::Visible;
     out.merges = ws
         .merges
         .iter()
@@ -3144,6 +3170,40 @@ mod tests {
             wb.sheets[0].cell(40, 0).map(|c| &c.value),
             Some(CellValue::Number(_))
         ));
+    }
+
+    #[test]
+    fn ods_keeps_comments_and_hidden_sheets() {
+        let notes = |e: &SheetEngine| -> Vec<String> {
+            let wb = e.workbook().unwrap();
+            wb.sheets
+                .iter()
+                .flat_map(|ws| {
+                    let state = format!("{}:{:?}", ws.name, ws.state);
+                    std::iter::once(state).chain(ws.comments.iter().map(|c| {
+                        let text: String = c.text.iter().map(|r| r.text.as_str()).collect();
+                        format!("{:?} {} {text}", c.cell, c.author)
+                    }))
+                })
+                .collect()
+        };
+        for name in ["comments-3.xlsx", "ext-1.xlsx"] {
+            let bytes = std::fs::read(format!(
+                "{}/../../tests/corpus/sheet/{name}",
+                env!("CARGO_MANIFEST_DIR")
+            ))
+            .unwrap();
+            let mut e = SheetEngine::with_bundled_fonts();
+            e.open(&bytes, name).unwrap();
+            let want = notes(&e);
+            assert!(want
+                .iter()
+                .any(|w| w.contains("Hidden") || w.contains("CellRef")));
+            let ods = e.save("ods", 0).unwrap();
+            let mut back = SheetEngine::with_bundled_fonts();
+            back.open(&ods, "a.ods").unwrap();
+            assert_eq!(notes(&back), want, "{name}");
+        }
     }
 
     #[test]

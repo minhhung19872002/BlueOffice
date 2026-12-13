@@ -196,6 +196,23 @@ pub struct ShapeSpec {
     pub table: Option<TableSpec>,
     /// Custom outline (§20.1.9.8 `custGeom`) in EMU inside the shape's box, over `geometry`.
     pub path: Option<Vec<PathSpec>>,
+    /// Outer shadow (§20.1.8.49 `outerShdw` in `effectLst`).
+    pub shadow: Option<ShadowSpec>,
+}
+
+/// An outer shadow (§20.1.8.49 `outerShdw`).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ShadowSpec {
+    /// Blur radius in EMU (`blurRad`).
+    pub blur: i64,
+    /// Distance in EMU (`dist`).
+    pub dist: i64,
+    /// Direction, clockwise from the x axis in 60 000ths of a degree (`dir`).
+    pub dir: i32,
+    /// Colour `RRGGBB`.
+    pub color: String,
+    /// Opacity in 1/1000 % (§20.1.2.3.1 `alpha`).
+    pub alpha: i32,
 }
 
 /// One path of a custom geometry (§20.1.9.15 `path`), coordinates in EMU from the shape's
@@ -609,6 +626,20 @@ fn shape_xml(id: u32, s: &ShapeSpec, rid: Option<&str>) -> String {
                 );
             }
             None => sp_pr.push_str("<a:ln><a:noFill/></a:ln>"),
+        }
+    }
+    if let Some(sh) = &s.shadow {
+        if let Some(c) = hex(&sh.color) {
+            // §20.1.8.26 effectLst after the outline; algn tl, the shadow does not turn
+            // with the shape.
+            let _ = write!(
+                sp_pr,
+                r#"<a:effectLst><a:outerShdw blurRad="{}" dist="{}" dir="{}" algn="tl" rotWithShape="0"><a:srgbClr val="{c}"><a:alpha val="{}"/></a:srgbClr></a:outerShdw></a:effectLst>"#,
+                sh.blur.clamp(0, 2_147_483_647),
+                sh.dist.clamp(0, 2_147_483_647),
+                sh.dir.rem_euclid(21_600_000),
+                sh.alpha.clamp(0, 100_000)
+            );
         }
     }
     if let (Some(pic), Some(rid)) = (&s.picture, rid) {

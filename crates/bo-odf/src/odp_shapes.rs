@@ -48,6 +48,19 @@ pub struct OdpSlide {
     pub background_gradient: Option<OdpGradient>,
 }
 
+/// A shadow (§20.136 `draw:shadow="visible"`): a copy of the shape moved by an offset.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct OdpShadow {
+    /// Offset right in EMU (§20.137 `draw:shadow-offset-x`).
+    pub dx: i64,
+    /// Offset down in EMU (§20.138 `draw:shadow-offset-y`).
+    pub dy: i64,
+    /// `RRGGBB` (§20.135 `draw:shadow-color`).
+    pub color: String,
+    /// Opacity in percent (§20.139 `draw:shadow-opacity`).
+    pub opacity: u8,
+}
+
 /// A dash pattern (§16.38 `draw:stroke-dash`), lengths in percent of the line width.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct OdpDash {
@@ -168,6 +181,8 @@ pub struct OdpShape {
     pub marker_start: Option<OdpMarker>,
     /// Line end at its end.
     pub marker_end: Option<OdpMarker>,
+    /// Shadow.
+    pub shadow: Option<OdpShadow>,
     /// Free outline (§19.145 `draw:enhanced-path` of a `draw:custom-shape`), in EMU from the
     /// shape's top-left corner; over `geometry`.
     pub path: Option<Vec<OdpPath>>,
@@ -405,6 +420,9 @@ struct Props {
     dash: Option<Option<OdpDash>>,
     marker_start: Option<OdpMarker>,
     marker_end: Option<OdpMarker>,
+    /// `Some(None)`: `draw:shadow="hidden"` over a parent's shadow.
+    #[allow(clippy::option_option)]
+    shadow: Option<Option<OdpShadow>>,
     bold: Option<bool>,
     italic: Option<bool>,
     underline: Option<bool>,
@@ -491,6 +509,7 @@ impl Props {
                 .clone()
                 .or_else(|| base.marker_start.clone()),
             marker_end: self.marker_end.clone().or_else(|| base.marker_end.clone()),
+            shadow: self.shadow.clone().or_else(|| base.shadow.clone()),
             bold: self.bold.or(base.bold),
             italic: self.italic.or(base.italic),
             underline: self.underline.or(base.underline),
@@ -815,6 +834,27 @@ impl Styles {
                         width: w,
                         length,
                     })
+                };
+                p.shadow = match e.attr(DRAW, "shadow") {
+                    Some("visible") => Some(Some(OdpShadow {
+                        dx: emu(e.attr(DRAW, "shadow-offset-x")).unwrap_or(25_400),
+                        dy: emu(e.attr(DRAW, "shadow-offset-y")).unwrap_or(25_400),
+                        color: e
+                            .attr(DRAW, "shadow-color")
+                            .and_then(hex)
+                            .unwrap_or_else(|| "808080".into()),
+                        opacity: e
+                            .attr(DRAW, "shadow-opacity")
+                            .and_then(|v| v.trim().trim_end_matches('%').parse::<f64>().ok())
+                            .map_or(100, |v| {
+                                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                                {
+                                    v.clamp(0.0, 100.0).round() as u8
+                                }
+                            }),
+                    })),
+                    Some(_) => Some(None),
+                    None => None,
                 };
                 p.marker_start = marker("marker-start", "marker-start-width");
                 p.marker_end = marker("marker-end", "marker-end-width");
@@ -1207,6 +1247,7 @@ impl Ctx<'_> {
             dash: style.dash.clone().flatten(),
             marker_start: style.marker_start.clone(),
             marker_end: style.marker_end.clone(),
+            shadow: style.shadow.clone().flatten(),
             ..OdpShape::default()
         };
         if s.class.as_deref() == Some("page") {

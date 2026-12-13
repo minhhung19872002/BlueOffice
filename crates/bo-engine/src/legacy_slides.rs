@@ -100,6 +100,7 @@ pub(crate) fn ppt_deck(deck: &bo_binary::PptDeck) -> DeckSpec {
                 flip_v: s.flip_v,
                 geometry: s.geometry.to_owned(),
                 path: None,
+                shadow: None,
                 fill: if s.missing_picture {
                     Some(Paint::Solid("D9D9D9".into()))
                 } else {
@@ -250,6 +251,7 @@ pub(crate) fn odp_deck(deck: &bo_odf::OdpDeck) -> DeckSpec {
                 }),
                 table: s.table.as_ref().map(table_spec),
                 path: s.path.as_deref().map(path_specs),
+                shadow: s.shadow.as_ref().map(shadow_spec),
             });
         }
         out.slides.push(SlideSpec {
@@ -402,6 +404,21 @@ fn flat_paragraphs(paras: &[bo_pptx::FlatParagraph]) -> Vec<bo_odf::OdpParagraph
             numbered: p.numbered,
         })
         .collect()
+}
+
+/// An ODF shadow (§20.136) as a DrawingML outer shadow (§20.1.8.49 outerShdw): the
+/// offset as distance and direction, no blur.
+fn shadow_spec(s: &bo_odf::OdpShadow) -> bo_pptx::build::ShadowSpec {
+    #[allow(clippy::cast_precision_loss)]
+    let (dx, dy) = (s.dx as f64, s.dy as f64);
+    #[allow(clippy::cast_possible_truncation)]
+    bo_pptx::build::ShadowSpec {
+        blur: 0,
+        dist: dx.hypot(dy).round() as i64,
+        dir: (dy.atan2(dx).to_degrees() * 60_000.0).round() as i32,
+        color: s.color.clone(),
+        alpha: i32::from(s.opacity.min(100)) * 1000,
+    }
 }
 
 /// DrawingML preset dashes (§20.1.10.49 ST_PresetLineDashVal) as ODF dashes (§16.38
@@ -813,6 +830,15 @@ pub(crate) fn odp_from_flat(deck: &bo_pptx::FlatDeck) -> bo_odf::OdpDeck {
                         path: f.path.as_deref().map(odp_paths),
                         dash: f.dash.as_deref().and_then(odp_dash),
                         marker_start: f.head.as_ref().map(|e| odp_marker(e, f.line_width)),
+                        // ODF 1.3 has no shadow blur (§20.136–§20.139): offset, colour and
+                        // opacity are kept.
+                        shadow: f.shadow.as_ref().map(|sh| bo_odf::OdpShadow {
+                            dx: sh.dx,
+                            dy: sh.dy,
+                            color: hex3(sh.color),
+                            #[allow(clippy::cast_possible_truncation)]
+                            opacity: ((u32::from(sh.alpha) * 100 + 127) / 255) as u8,
+                        }),
                         marker_end: f.tail.as_ref().map(|e| odp_marker(e, f.line_width)),
                         hatch: match f.pattern.as_ref().map(odp_pattern) {
                             Some(OdpPattern::Hatch(h)) => Some(h),
@@ -922,5 +948,18 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn odf_shadows_become_outer_shadows() {
+        let s = shadow_spec(&bo_odf::OdpShadow {
+            dx: 30_000,
+            dy: 40_000,
+            color: "404040".into(),
+            opacity: 60,
+        });
+        assert_eq!((s.dist, s.alpha, s.blur), (50_000, 60_000, 0));
+        // atan2(4, 3) ≈ 53.13°.
+        assert!((s.dir - 3_187_806).abs() < 100, "{}", s.dir);
     }
 }

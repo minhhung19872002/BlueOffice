@@ -289,6 +289,17 @@ impl Styles {
                 }
             }
         }
+        if let Some(sh) = &s.shadow {
+            // §20.136–§20.139 shadow, offset, colour and opacity.
+            let _ = write!(
+                g,
+                r##" draw:shadow="visible" draw:shadow-offset-x="{}" draw:shadow-offset-y="{}" draw:shadow-color="#{}" draw:shadow-opacity="{}%""##,
+                pt(sh.dx),
+                pt(sh.dy),
+                sh.color,
+                sh.opacity.min(100)
+            );
+        }
         if let Some(w) = s
             .stroke_width
             .filter(|_| matches!(s.stroke, Paint::Solid(_)))
@@ -1354,5 +1365,35 @@ mod tests {
             assert!((m.width - 57_150).abs() < 200, "{m:?}");
             assert!((m.length - 95_250).abs() < 1_000, "{m:?}");
         }
+    }
+
+    #[test]
+    fn shadows_round_trip() {
+        use crate::odp_shapes::OdpShadow;
+        let shadow = OdpShadow {
+            dx: 38_100,
+            dy: 38_100,
+            color: "000000".into(),
+            opacity: 40,
+        };
+        let deck = OdpDeck {
+            width: 12_192_000,
+            height: 6_858_000,
+            slides: vec![OdpSlide {
+                name: "page1".into(),
+                shapes: vec![OdpShape {
+                    geometry: "roundRect".into(),
+                    cx: 2_540_000,
+                    cy: 1_270_000,
+                    fill: Paint::Solid("FFFFFF".into()),
+                    stroke: Paint::Solid("A6A6A6".into()),
+                    shadow: Some(shadow.clone()),
+                    ..OdpShape::default()
+                }],
+                ..OdpSlide::default()
+            }],
+        };
+        let back = read_odp_deck(&write_odp_deck(&deck).unwrap()).unwrap();
+        assert_eq!(back.slides[0].shapes[0].shadow.as_ref(), Some(&shadow));
     }
 }

@@ -101,6 +101,8 @@ pub struct FlatShape {
     pub head: Option<bo_model::slide::LineEnd>,
     /// Line end at the end (§20.1.8.57 tailEnd).
     pub tail: Option<bo_model::slide::LineEnd>,
+    /// Outer shadow (§20.1.8.49 outerShdw, the shape's or its style's effect).
+    pub shadow: Option<FlatShadow>,
     /// Picture bytes and the part's extension.
     pub picture: Option<(Vec<u8>, String)>,
     /// Text.
@@ -171,6 +173,43 @@ fn custom_path(
         })
         .collect();
     (!paths.is_empty()).then_some(paths)
+}
+
+/// An outer shadow (§20.1.8.49 outerShdw) with its colour resolved.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct FlatShadow {
+    /// Offset right in EMU (`dist` along `dir`).
+    pub dx: i64,
+    /// Offset down in EMU.
+    pub dy: i64,
+    /// Blur radius in EMU (`blurRad`).
+    pub blur: i64,
+    /// Colour.
+    pub color: [u8; 3],
+    /// Opacity, 0–255.
+    pub alpha: u8,
+}
+
+fn flat_shadow(
+    cx: &Ctx<'_>,
+    s: &bo_model::slide::OuterShadow,
+    ph: Option<bo_drawingml::Rgba>,
+) -> FlatShadow {
+    #[allow(clippy::cast_precision_loss)]
+    let dist = s.dist.unwrap_or(0) as f64;
+    let dir = f64::from(s.dir.unwrap_or(0)) / 60_000.0 * std::f64::consts::PI / 180.0;
+    let c = s.color.as_ref().map_or([0, 0, 0, 255], |c| {
+        let c = cx.color(c, ph);
+        [c.0, c.1, c.2, c.3]
+    });
+    #[allow(clippy::cast_possible_truncation)]
+    FlatShadow {
+        dx: (dist * dir.cos()).round() as i64,
+        dy: (dist * dir.sin()).round() as i64,
+        blur: s.blur_rad.unwrap_or(0).max(0),
+        color: [c[0], c[1], c[2]],
+        alpha: c[3],
+    }
 }
 
 /// A pattern fill (§20.1.8.47 pattFill) with its colours resolved.
@@ -501,6 +540,8 @@ fn node(
                 _ => None,
             };
             out.push(FlatShape {
+                shadow: super::shadow_of(cx, props.effects.as_ref(), style)
+                    .map(|sh| flat_shadow(cx, &sh, fph)),
                 geometry,
                 placeholder,
                 x: px,

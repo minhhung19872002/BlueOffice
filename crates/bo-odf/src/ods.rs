@@ -38,6 +38,8 @@ pub struct SpreadsheetDoc {
     pub common_styles: Vec<CellStyle>,
     /// Database ranges (§9.4.14 `table:database-ranges`), e.g. ranges with filter buttons.
     pub database_ranges: Vec<DatabaseRange>,
+    /// DataPilot (pivot) tables (§9.6.2 `table:data-pilot-tables`).
+    pub data_pilots: Vec<crate::ods_pivot::DataPilotTable>,
 }
 
 /// §9.4.15 `table:database-range`.
@@ -1528,6 +1530,7 @@ pub fn read_ods(bytes: &[u8]) -> Result<SpreadsheetDoc> {
         doc.structure_protection = Some(read_protection(ss));
     }
     doc.validations = crate::ods_validation::read_validations(ss);
+    doc.data_pilots = crate::ods_pivot::read_data_pilots(ss);
     for list in ss.children_named(TABLE, "database-ranges") {
         for e in list.children_named(TABLE, "database-range") {
             if let Some(target) = e.attr(TABLE, "target-range-address") {
@@ -2588,6 +2591,7 @@ pub fn write_ods(doc: &SpreadsheetDoc) -> Result<Vec<u8>> {
     }
     write_names(&mut body, doc.names.iter().filter(|n| n.sheet.is_none()));
     write_database_ranges(&mut body, &doc.database_ranges);
+    crate::ods_pivot::write_data_pilots(&mut body, &doc.data_pilots);
     let mut content =
         format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-content {XMLNS}>");
     let mut plain: Vec<&Sheet> = doc
@@ -3084,6 +3088,36 @@ mod tests {
                 color: Some("9C0006".into()),
                 background: Some("FFC7CE".into()),
                 ..CellStyle::default()
+            }],
+            data_pilots: vec![crate::ods_pivot::DataPilotTable {
+                name: "Tổng hợp 1".into(),
+                target: "'Bảng lương'.F1:'Bảng lương'.H6".into(),
+                source: "'Bảng lương'.A1:'Bảng lương'.C3".into(),
+                grand_total: Some("row".into()),
+                fields: vec![
+                    crate::ods_pivot::DataPilotField {
+                        source: "Tên".into(),
+                        orientation: "row".into(),
+                        ..Default::default()
+                    },
+                    crate::ods_pivot::DataPilotField {
+                        source: "Phòng".into(),
+                        orientation: "page".into(),
+                        selected_page: "Kế toán".into(),
+                        ..Default::default()
+                    },
+                    crate::ods_pivot::DataPilotField {
+                        source: "Lương".into(),
+                        orientation: "data".into(),
+                        function: Some("sum".into()),
+                        ..Default::default()
+                    },
+                    crate::ods_pivot::DataPilotField {
+                        orientation: "column".into(),
+                        data_layout: true,
+                        ..Default::default()
+                    },
+                ],
             }],
             database_ranges: vec![
                 DatabaseRange {

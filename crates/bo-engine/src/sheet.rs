@@ -910,6 +910,7 @@ fn from_ods(src: &bo_odf::SpreadsheetDoc) -> Workbook {
             }
         }
     }
+    pivots_from_ods(src, &mut wb);
     // Named ranges with a header row → tables; the rest with filter buttons → the AutoFilter
     // of their sheet (one per sheet).
     let mut tabled = std::collections::HashSet::new();
@@ -3277,7 +3278,223 @@ pub fn workbook_to_ods(wb: &Workbook, locale: &Locale) -> bo_odf::SpreadsheetDoc
             sheet: n.local_sheet.map(|i| i as usize),
         })
         .collect();
+    doc.data_pilots = pivots_to_ods(wb);
     doc
+}
+
+/// Text of a pivot item for `table:selected-page`.
+fn pivot_item_text(v: &bo_model::sheet::CellValue) -> String {
+    use bo_model::sheet::CellValue as V;
+    match v {
+        V::Number(n) => n.to_string(),
+        V::Text(t) | V::Date(t) => t.clone(),
+        V::Bool(b) => if *b { "TRUE" } else { "FALSE" }.to_owned(),
+        _ => String::new(),
+    }
+}
+
+/// Pivot tables over a worksheet range (§18.10.1.73, §18.10.1.98 worksheetSource) →
+/// DataPilot tables (ODF 1.3 Part 3, §9.6): row, column, value (with the summary function)
+/// and report filter fields (the one selected item) by their column labels, grand totals and
+/// the data layout field. Calculated and grouping fields, external sources and the report
+/// layout are not kept; the report cells themselves are written as cells.
+fn pivots_to_ods(wb: &Workbook) -> Vec<bo_odf::DataPilotTable> {
+    use bo_odf::DataPilotField as F;
+    let mut out = Vec::new();
+    for ws in &wb.sheets {
+        for p in &ws.pivots {
+            let Some(cache) = wb.pivot_caches.iter().find(|c| c.cache_id == p.cache_id) else {
+                continue;
+            };
+            // The source range: `sheet` + `ref`, or a table by name.
+            let source = match (&cache.source_sheet, &cache.source_ref, &cache.source_name) {
+                (Some(sheet), Some(r), _) => Some((sheet.clone(), r.clone())),
+                (_, _, Some(name)) => wb.sheets.iter().find_map(|w| {
+                    w.tables
+                        .iter()
+                        .find(|t| t.name.eq_ignore_ascii_case(name))
+                        .map(|t| (w.name.clone(), t.range.to_string()))
+                }),
+                _ => None,
+            };
+            let Some((src_sheet, src_ref)) = source else {
+                continue;
+            };
+            let name_of = |i: u32| {
+                cache
+                    .fields
+                    .get(i as usize)
+                    .filter(|f| !f.derived && f.formula.is_none())
+                    .map(|f| f.name.clone())
+            };
+            let mut fields = Vec::new();
+            for (list, orientation) in [(&p.rows, "row"), (&p.cols, "column")] {
+                fields.extend(list.iter().filter_map(|&i| name_of(i)).map(|n| F {
+                    source: n,
+                    orientation: orientation.into(),
+                    ..F::default()
+                }));
+            }
+            for f in &p.filters {
+                if let Some(n) = name_of(f.field) {
+                    fields.push(F {
+                        source: n,
+                        orientation: "page".into(),
+                        selected_page: match f.selected.as_slice() {
+                            [one] => pivot_item_text(one),
+                            _ => String::new(),
+                        },
+                        ..F::default()
+                    });
+                }
+            }
+            let values: Vec<F> = p
+                .values
+                .iter()
+                .filter_map(|v| {
+                    Some(F {
+                        source: name_of(v.field)?,
+                        orientation: "data".into(),
+                        // ST_DataConsolidateFunction → §19.643 table:function.
+                        function: Some(v.function.as_str().to_ascii_lowercase()),
+                        ..F::default()
+                    })
+                })
+                .collect();
+            if values.len() > 1 {
+                fields.push(F {
+                    orientation: if p.data_on_rows { "row" } else { "column" }.into(),
+                    data_layout: true,
+                    ..F::default()
+                });
+            }
+            fields.extend(values);
+            if fields.is_empty() {
+                continue;
+            }
+            let target = bo_sheet::pivot::occupied(p);
+            out.push(bo_odf::DataPilotTable {
+                name: p.name.clone(),
+                target: bo_odf::a1_to_odf_ranges(&target.to_string(), &ws.name),
+                source: bo_odf::a1_to_odf_ranges(&src_ref, &src_sheet),
+                grand_total: Some(
+                    match (p.row_grand_totals, p.col_grand_totals) {
+                        (true, true) => "both",
+                        (true, false) => "row",
+                        (false, true) => "column",
+                        (false, false) => "none",
+                    }
+                    .into(),
+                ),
+                fields,
+            });
+        }
+    }
+    out
+}
+
+/// DataPilot tables over a cell range → pivot tables built anew from the source cells at the
+/// top-left of their target (at most 100, over at most 2 million source cells in all).
+fn pivots_from_ods(src: &bo_odf::SpreadsheetDoc, wb: &mut Workbook) {
+    use bo_model::sheet::{CellRange, CellValue, PivotDataField, PivotFilter, PivotFunction};
+    let mut cells_left: u64 = 2_000_000;
+    let locate = |list: &str, wb: &Workbook| -> Option<(usize, CellRange)> {
+        let (Some(sheet), r) = bo_odf::odf_ranges(list).into_iter().next()? else {
+            return None;
+        };
+        let si = wb.sheets.iter().position(|w| w.name == sheet)?;
+        Some((si, CellRange::parse(&r)?))
+    };
+    for dp in src.data_pilots.iter().take(100) {
+        let (Some((si, range)), Some((di, target))) =
+            (locate(&dp.source, wb), locate(&dp.target, wb))
+        else {
+            continue;
+        };
+        let size = u64::from(range.rows()) * u64::from(range.last.col - range.first.col + 1);
+        if size > cells_left || range.rows() < 2 {
+            continue;
+        }
+        cells_left -= size;
+        // Column labels of the source → 0-based columns.
+        let labels: Vec<String> = (range.first.col..=range.last.col)
+            .map(|c| {
+                wb.sheets[si]
+                    .cell(range.first.row, c)
+                    .map(|cell| pivot_item_text(&cell.value))
+                    .unwrap_or_default()
+            })
+            .collect();
+        let col_of = |name: &str| {
+            labels
+                .iter()
+                .position(|l| !l.is_empty() && l == name)
+                .and_then(|i| u32::try_from(i).ok())
+        };
+        let mut spec = bo_sheet::pivot::PivotSpec {
+            row_grand_totals: matches!(dp.grand_total.as_deref(), None | Some("both" | "row")),
+            col_grand_totals: matches!(dp.grand_total.as_deref(), None | Some("both" | "column")),
+            ..bo_sheet::pivot::PivotSpec::default()
+        };
+        for f in &dp.fields {
+            if f.data_layout {
+                spec.data_on_rows = f.orientation == "row";
+                continue;
+            }
+            let Some(col) = col_of(&f.source) else {
+                continue;
+            };
+            match f.orientation.as_str() {
+                "row" if !spec.rows.contains(&col) => spec.rows.push(col),
+                "column" if !spec.cols.contains(&col) => spec.cols.push(col),
+                "page" if spec.filters.iter().all(|p| p.field != col) => {
+                    spec.filters.push(PivotFilter {
+                        field: col,
+                        selected: if f.selected_page.is_empty() {
+                            Vec::new()
+                        } else {
+                            vec![f.selected_page.parse::<f64>().map_or_else(
+                                |_| CellValue::Text(f.selected_page.clone()),
+                                CellValue::Number,
+                            )]
+                        },
+                    });
+                }
+                "data" => spec.values.push(PivotDataField {
+                    field: col,
+                    // §19.643 table:function → ST_DataConsolidateFunction.
+                    function: match f.function.as_deref().unwrap_or("sum") {
+                        "count" => PivotFunction::Count,
+                        "average" => PivotFunction::Average,
+                        "max" => PivotFunction::Max,
+                        "min" => PivotFunction::Min,
+                        "product" => PivotFunction::Product,
+                        "countnums" => PivotFunction::CountNums,
+                        "stdev" => PivotFunction::StdDev,
+                        "stdevp" => PivotFunction::StdDevp,
+                        "var" => PivotFunction::Var,
+                        "varp" => PivotFunction::Varp,
+                        _ => PivotFunction::Sum,
+                    },
+                    ..PivotDataField::default()
+                }),
+                _ => {}
+            }
+        }
+        if spec.rows.is_empty() && spec.cols.is_empty() && spec.values.is_empty() {
+            continue;
+        }
+        let labels = bo_sheet::pivot::PivotLabels::default();
+        if let Ok(index) =
+            bo_sheet::pivot::create_pivot(wb, si, range, di, target.first, &spec, &labels)
+        {
+            if let Some(p) = wb.sheets[di].pivots.get_mut(index) {
+                if !dp.name.trim().is_empty() {
+                    p.name.clone_from(&dp.name);
+                }
+            }
+        }
+    }
 }
 
 /// Turns what the user typed into a cell (keeping the cell's style). Typed
@@ -5970,6 +6187,68 @@ mod tests {
     }
 
     #[test]
+    fn ods_keeps_pivot_tables_as_data_pilot_tables() {
+        // (sheet, name, top-left, rows, cols, values, filters, data on rows, grand totals)
+        let pivots = |e: &SheetEngine| {
+            let wb = e.workbook().unwrap();
+            let mut out = Vec::new();
+            for ws in &wb.sheets {
+                for p in &ws.pivots {
+                    let cache = wb
+                        .pivot_caches
+                        .iter()
+                        .find(|c| c.cache_id == p.cache_id)
+                        .unwrap();
+                    let name = |i: u32| cache.fields[i as usize].name.clone();
+                    out.push((
+                        ws.name.clone(),
+                        p.name.clone(),
+                        bo_sheet::pivot::occupied(p).first,
+                        p.rows.iter().map(|&i| name(i)).collect::<Vec<_>>(),
+                        p.cols.iter().map(|&i| name(i)).collect::<Vec<_>>(),
+                        p.values
+                            .iter()
+                            .map(|v| (name(v.field), v.function))
+                            .collect::<Vec<_>>(),
+                        p.filters
+                            .iter()
+                            .map(|f| (name(f.field), f.selected.len().min(1)))
+                            .collect::<Vec<_>>(),
+                        p.data_on_rows && p.values.len() > 1,
+                        (p.row_grand_totals, p.col_grand_totals),
+                    ));
+                }
+            }
+            out
+        };
+        for name in [
+            "writer-pivots-1",
+            "writer-pivots-2",
+            "writer-pivot-datarows-1",
+            "writer-pivot-totals-1",
+            "writer-cf-pivot-1",
+        ] {
+            let bytes = std::fs::read(format!(
+                "{}/../../tests/corpus/sheet/{name}.xlsx",
+                env!("CARGO_MANIFEST_DIR")
+            ))
+            .unwrap();
+            let mut e = SheetEngine::with_bundled_fonts();
+            e.open(&bytes, "a.xlsx").unwrap();
+            let want = pivots(&e);
+            assert!(!want.is_empty(), "{name}");
+            let ods = e.save("ods", 0).unwrap();
+            let mut back = SheetEngine::with_bundled_fonts();
+            back.open(&ods, "a.ods").unwrap();
+            assert_eq!(pivots(&back), want, "{name}");
+            let xlsx = back.save("xlsx", 0).unwrap();
+            let mut again = SheetEngine::with_bundled_fonts();
+            again.open(&xlsx, "a.xlsx").unwrap();
+            assert_eq!(pivots(&again), want, "{name} xlsx");
+        }
+    }
+
+    #[test]
     fn opens_ods_and_rejects_garbage() {
         let mut e = engine();
         e.set_input(0, 0, 0, "Hà Nội").unwrap();
@@ -6004,6 +6283,7 @@ mod tests {
             names: Vec::new(),
             validations: Vec::new(),
             database_ranges: Vec::new(),
+            data_pilots: Vec::new(),
             structure_protection: None,
             text_styles: Vec::new(),
             files: Vec::new(),

@@ -21,6 +21,8 @@ pub struct SpreadsheetDoc {
     pub sheets: Vec<Sheet>,
     /// Automatic cell styles (`style:style` of family `table-cell`, §16.2).
     pub styles: Vec<CellStyle>,
+    /// Automatic text styles (family `text`) that [`TextSpan`]s name.
+    pub text_styles: Vec<TextStyle>,
     /// Data styles (§16.29) the cell styles name, as format codes.
     pub number_styles: Vec<NumberStyle>,
     /// Named ranges and expressions (§9.4.11 `table:named-expressions`).
@@ -728,6 +730,125 @@ pub struct Cell {
     pub style: Option<String>,
     /// §6.1.8 `text:a` `xlink:href` around the cell text: a URL, or `#Sheet.A1` in the file.
     pub link: Option<String>,
+    /// Text runs of a string cell whose characters are formatted differently (§6.1.7
+    /// `text:span`); empty for plain text. `\n` separates paragraphs.
+    pub spans: Vec<TextSpan>,
+}
+
+/// A run of cell text with an optional §6.1.7 `text:span` style.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TextSpan {
+    /// The characters.
+    pub text: String,
+    /// `text:style-name`, a [`TextStyle::name`].
+    pub style: Option<String>,
+}
+
+/// An automatic style of family `text` (§16.2, `style:text-properties` §16.27.28). `None`
+/// fields are inherited from the cell style.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TextStyle {
+    /// `style:name`.
+    pub name: String,
+    /// §20.192 `fo:font-weight`.
+    pub bold: Option<bool>,
+    /// §20.191 `fo:font-style`.
+    pub italic: Option<bool>,
+    /// §20.389 `style:text-underline-style`.
+    pub underline: Option<bool>,
+    /// §20.375 `style:text-line-through-style`.
+    pub strike: Option<bool>,
+    /// §20.187 `fo:font-family`.
+    pub font: Option<String>,
+    /// §20.190 `fo:font-size` in points.
+    pub size: Option<f64>,
+    /// §20.180 `fo:color`, `RRGGBB`.
+    pub color: Option<String>,
+    /// §20.374 `style:text-position`: `super` or `sub`.
+    pub position: Option<String>,
+}
+
+fn write_text_style(out: &mut String, ts: &TextStyle) {
+    let word =
+        |b: Option<bool>, on: &str, off: &str| b.map(|b| if b { on } else { off }.to_owned());
+    let mut t = String::new();
+    if let Some(w) = word(ts.bold, "bold", "normal") {
+        t.push_str(&format!(r#" fo:font-weight="{w}""#));
+    }
+    if let Some(w) = word(ts.italic, "italic", "normal") {
+        t.push_str(&format!(r#" fo:font-style="{w}""#));
+    }
+    match ts.underline {
+        Some(true) => t.push_str(r#" style:text-underline-style="solid" style:text-underline-width="auto" style:text-underline-color="font-color""#),
+        Some(false) => t.push_str(r#" style:text-underline-style="none""#),
+        None => {}
+    }
+    if let Some(w) = word(ts.strike, "solid", "none") {
+        t.push_str(&format!(r#" style:text-line-through-style="{w}""#));
+    }
+    if let Some(f) = &ts.font {
+        t.push_str(&format!(r#" fo:font-family="{}""#, escape(f)));
+    }
+    if let Some(sz) = ts.size {
+        t.push_str(&format!(
+            r#" fo:font-size="{}pt""#,
+            crate::units::fmt_num(sz, 2)
+        ));
+    }
+    if let Some(c) = &ts.color {
+        t.push_str(&format!(r##" fo:color="#{}""##, escape(c)));
+    }
+    if let Some(p) = ts
+        .position
+        .as_deref()
+        .filter(|p| matches!(*p, "super" | "sub"))
+    {
+        t.push_str(&format!(r#" style:text-position="{p} 58%""#));
+    }
+    out.push_str(&format!(
+        r#"<style:style style:name="{}" style:family="text"><style:text-properties{t}/></style:style>"#,
+        escape(&ts.name)
+    ));
+}
+
+fn read_text_style(st: &Element) -> TextStyle {
+    let mut ts = TextStyle {
+        name: st.attr(STYLE, "name").unwrap_or_default().to_owned(),
+        ..TextStyle::default()
+    };
+    let Some(e) = st.child(STYLE, "text-properties") else {
+        return ts;
+    };
+    ts.bold = e
+        .attr(FO, "font-weight")
+        .map(|w| w == "bold" || w.trim().parse::<u32>().is_ok_and(|n| n >= 600));
+    ts.italic = e
+        .attr(FO, "font-style")
+        .map(|v| v == "italic" || v == "oblique");
+    ts.underline = e.attr(STYLE, "text-underline-style").map(|u| u != "none");
+    ts.strike = e
+        .attr(STYLE, "text-line-through-style")
+        .map(|u| u != "none");
+    ts.font = e
+        .attr(STYLE, "font-name")
+        .or_else(|| e.attr(FO, "font-family"))
+        .map(|f| f.trim_matches(['\'', '"']).to_owned());
+    ts.size = e
+        .attr(FO, "font-size")
+        .and_then(crate::units::parse_length)
+        .map(|t| f64::from(t.0) / 20.0);
+    ts.color = hex_color(e.attr(FO, "color"));
+    ts.position = e.attr(STYLE, "text-position").and_then(|p| {
+        let first = p.split_whitespace().next()?;
+        match first {
+            "super" | "sub" => Some(first.to_owned()),
+            pct => {
+                let v: f64 = pct.trim_end_matches('%').parse().ok()?;
+                (v != 0.0).then(|| if v > 0.0 { "super" } else { "sub" }.to_owned())
+            }
+        }
+    });
+    ts
 }
 
 /// `xlink:href` of the first `text:a` in a cell's paragraphs.
@@ -780,9 +901,51 @@ pub enum CellValue {
 struct TextCollector {
     out: String,
     last_space: bool,
+    /// `text:style-name` of the innermost `text:span` being read.
+    style: Option<String>,
+    /// The text split at style changes (only collected when `runs` is set).
+    spans: Vec<TextSpan>,
+    runs: bool,
 }
 
 impl TextCollector {
+    fn new(runs: bool) -> Self {
+        Self {
+            out: String::new(),
+            last_space: true,
+            style: None,
+            spans: Vec::new(),
+            runs,
+        }
+    }
+
+    fn put(&mut self, c: char) {
+        self.out.push(c);
+        if !self.runs {
+            return;
+        }
+        match self.spans.last_mut() {
+            Some(last) if last.style == self.style => last.text.push(c),
+            _ => self.spans.push(TextSpan {
+                text: c.to_string(),
+                style: self.style.clone(),
+            }),
+        }
+    }
+
+    /// Drops a trailing collapsed space.
+    fn trim_end(&mut self) {
+        if self.last_space && self.out.ends_with(' ') {
+            self.out.pop();
+            if let Some(last) = self.spans.last_mut() {
+                last.text.pop();
+                if last.text.is_empty() {
+                    self.spans.pop();
+                }
+            }
+        }
+    }
+
     fn walk(&mut self, el: &Element, depth: usize) {
         if depth > dom::MAX_DEPTH {
             return;
@@ -793,11 +956,11 @@ impl TextCollector {
                     for c in t.chars() {
                         if matches!(c, ' ' | '\t' | '\n' | '\r') {
                             if !self.last_space {
-                                self.out.push(' ');
+                                self.put(' ');
                                 self.last_space = true;
                             }
                         } else {
-                            self.out.push(c);
+                            self.put(c);
                             self.last_space = false;
                         }
                     }
@@ -810,18 +973,28 @@ impl TextCollector {
                             .and_then(|c| c.parse().ok())
                             .unwrap_or(1)
                             .clamp(1, 10_000);
-                        self.out.extend(std::iter::repeat_n(' ', c));
+                        for _ in 0..c {
+                            self.put(' ');
+                        }
                         self.last_space = false;
                     }
                     "tab" => {
-                        self.out.push('\t');
+                        self.put('\t');
                         self.last_space = false;
                     }
                     "line-break" => {
-                        self.out.push('\n');
+                        self.put('\n');
                         self.last_space = true;
                     }
                     "note" | "soft-page-break" => {}
+                    "span" => {
+                        let outer = self.style.clone();
+                        if let Some(n) = e.attr(TEXT, "style-name") {
+                            self.style = Some(n.to_owned());
+                        }
+                        self.walk(e, depth + 1);
+                        self.style = outer;
+                    }
                     _ => self.walk(e, depth + 1),
                 },
                 Node::Element(e) if e.is(OFFICE, "annotation") => {}
@@ -833,15 +1006,44 @@ impl TextCollector {
 
 /// Plain text of one `text:p` / `text:h`.
 pub(crate) fn paragraph_text(p: &Element) -> String {
-    let mut c = TextCollector {
-        out: String::new(),
-        last_space: true,
-    };
+    let mut c = TextCollector::new(false);
     c.walk(p, 0);
-    if c.last_space && c.out.ends_with(' ') {
-        c.out.pop();
-    }
+    c.trim_end();
     c.out
+}
+
+/// The styled runs of a cell's paragraphs, or nothing when no run has a style.
+fn cell_spans(el: &Element) -> Vec<TextSpan> {
+    let mut out: Vec<TextSpan> = Vec::new();
+    for (i, p) in el
+        .elements()
+        .filter(|e| e.is(TEXT, "p") || e.is(TEXT, "h"))
+        .enumerate()
+    {
+        let mut c = TextCollector::new(true);
+        c.walk(p, 0);
+        c.trim_end();
+        if i > 0 {
+            // The paragraph break joins the run before it.
+            match out.last_mut() {
+                Some(last) => last.text.push('\n'),
+                None => out.push(TextSpan {
+                    text: "\n".into(),
+                    style: None,
+                }),
+            }
+        }
+        for sp in c.spans {
+            match out.last_mut() {
+                Some(last) if last.style == sp.style => last.text.push_str(&sp.text),
+                _ => out.push(sp),
+            }
+        }
+    }
+    if out.iter().all(|s| s.style.is_none()) {
+        out.clear();
+    }
+    out
 }
 
 /// Text of all `text:p`/`text:h` children joined by `\n`.
@@ -1023,12 +1225,26 @@ impl TableReader<'_> {
                 let formula = c.attr(TABLE, "formula").map(str::to_owned);
                 let style = c.attr(TABLE, "style-name").map(str::to_owned);
                 let link = first_link(c, 0);
+                let spans = if matches!(v, CellValue::String(_))
+                    && c.attr(OFFICE, "string-value").is_none()
+                {
+                    cell_spans(c)
+                } else {
+                    Vec::new()
+                };
                 for k in 0..creps {
                     let cc = col.saturating_add(k);
                     if cc >= MAX_COLS {
                         break;
                     }
-                    row_cells.push((cc, v.clone(), formula.clone(), style.clone(), link.clone()));
+                    row_cells.push((
+                        cc,
+                        v.clone(),
+                        formula.clone(),
+                        style.clone(),
+                        link.clone(),
+                        spans.clone(),
+                    ));
                     if row_cells.len() > MAX_CELLS {
                         return Err(OdfError::LimitExceeded("too many cells".into()));
                     }
@@ -1047,7 +1263,7 @@ impl TableReader<'_> {
             if self.cells.len() + row_cells.len() > MAX_CELLS {
                 return Err(OdfError::LimitExceeded("too many cells".into()));
             }
-            for (c, v, f, st, link) in &row_cells {
+            for (c, v, f, st, link, spans) in &row_cells {
                 self.cells.push(Cell {
                     row: self.row,
                     col: *c,
@@ -1055,6 +1271,7 @@ impl TableReader<'_> {
                     formula: f.clone(),
                     style: st.clone(),
                     link: link.clone(),
+                    spans: spans.clone(),
                 });
             }
             if self.cells.len() > MAX_CELLS {
@@ -1126,6 +1343,9 @@ pub fn read_ods(bytes: &[u8]) -> Result<SpreadsheetDoc> {
             let name = st.attr(STYLE, "name").unwrap_or_default().to_owned();
             match st.attr(STYLE, "family") {
                 Some("table-cell") => doc.styles.push(read_cell_style(st)),
+                Some("text") if doc.text_styles.len() < 10_000 => {
+                    doc.text_styles.push(read_text_style(st));
+                }
                 // §17.15 style:table-properties
                 Some("table") => {
                     if let Some(m) = st.attr(STYLE, "master-page-name") {
@@ -2035,18 +2255,42 @@ fn write_cell(
     if let Some(n) = x.note {
         write_note(out, n);
     }
-    for line in text.split('\n') {
-        out.push_str("<text:p>");
-        match &c.link {
-            Some(href) => {
-                out.push_str(&format!(
-                    r#"<text:a xlink:type="simple" xlink:href="{}">"#,
-                    escape(href)
-                ));
-                write_text(out, line);
-                out.push_str("</text:a>");
+    // Paragraphs of (text, span style) pieces.
+    let mut paras: Vec<Vec<(&str, Option<&str>)>> = vec![Vec::new()];
+    if c.spans.is_empty() || !matches!(c.value, CellValue::String(_)) {
+        paras = text.split('\n').map(|l| vec![(l, None)]).collect();
+    } else {
+        for sp in &c.spans {
+            for (i, piece) in sp.text.split('\n').enumerate() {
+                if i > 0 {
+                    paras.push(Vec::new());
+                }
+                if let Some(p) = paras.last_mut() {
+                    p.push((piece, sp.style.as_deref()));
+                }
             }
-            None => write_text(out, line),
+        }
+    }
+    for para in paras {
+        out.push_str("<text:p>");
+        if let Some(href) = &c.link {
+            out.push_str(&format!(
+                r#"<text:a xlink:type="simple" xlink:href="{}">"#,
+                escape(href)
+            ));
+        }
+        for (piece, style) in para {
+            match style {
+                Some(st) if !piece.is_empty() => {
+                    out.push_str(&format!(r#"<text:span text:style-name="{}">"#, escape(st)));
+                    write_text(out, piece);
+                    out.push_str("</text:span>");
+                }
+                _ => write_text(out, piece),
+            }
+        }
+        if c.link.is_some() {
+            out.push_str("</text:a>");
         }
         out.push_str("</text:p>");
     }
@@ -2131,6 +2375,7 @@ pub fn write_ods(doc: &SpreadsheetDoc) -> Result<Vec<u8>> {
     plain.sort_by_key(|s| plain_table_style(s));
     plain.dedup_by_key(|s| plain_table_style(s));
     if !doc.styles.is_empty()
+        || !doc.text_styles.is_empty()
         || !sizes.columns.is_empty()
         || !sizes.rows.is_empty()
         || !plain.is_empty()
@@ -2171,6 +2416,9 @@ pub fn write_ods(doc: &SpreadsheetDoc) -> Result<Vec<u8>> {
         }
         for cs in &doc.styles {
             write_cell_style(&mut content, cs);
+        }
+        for ts in &doc.text_styles {
+            write_text_style(&mut content, ts);
         }
         content.push_str("</office:automatic-styles>");
     }
@@ -2229,6 +2477,7 @@ mod tests {
             formula: formula.map(str::to_owned),
             style: (row == 0).then(|| "ce1".to_owned()),
             link: (row == 1 && col == 0).then(|| "https://example.vn/a?b=1&c=2".to_owned()),
+            spans: Vec::new(),
         };
         SpreadsheetDoc {
             sheets: vec![
@@ -2267,6 +2516,27 @@ mod tests {
                         cell(7, 5, CellValue::Boolean(true), Some("of:=TRUE()")),
                         // Kept inside a merged area (a covered cell).
                         cell(9, 1, CellValue::String("ẩn".into()), None),
+                        Cell {
+                            spans: vec![
+                                TextSpan {
+                                    text: "H".into(),
+                                    style: None,
+                                },
+                                TextSpan {
+                                    text: "2".into(),
+                                    style: Some("T1".into()),
+                                },
+                                TextSpan {
+                                    text: "O  đậm\nx".into(),
+                                    style: Some("T2".into()),
+                                },
+                                TextSpan {
+                                    text: " thường".into(),
+                                    style: None,
+                                },
+                            ],
+                            ..cell(10, 0, CellValue::String("H2O  đậm\nx thường".into()), None)
+                        },
                     ],
                     comments: vec![
                         CellComment {
@@ -2407,6 +2677,24 @@ mod tests {
                         },
                     ],
                     ..Sheet::default()
+                },
+            ],
+            text_styles: vec![
+                TextStyle {
+                    name: "T1".into(),
+                    position: Some("sub".into()),
+                    size: Some(8.0),
+                    ..TextStyle::default()
+                },
+                TextStyle {
+                    name: "T2".into(),
+                    bold: Some(true),
+                    italic: Some(false),
+                    underline: Some(true),
+                    strike: Some(false),
+                    font: Some("Tahoma".into()),
+                    color: Some("C00000".into()),
+                    ..TextStyle::default()
                 },
             ],
             styles: vec![CellStyle {

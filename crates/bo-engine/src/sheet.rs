@@ -868,6 +868,9 @@ fn from_ods(src: &bo_odf::SpreadsheetDoc) -> Workbook {
             if let Some(&xf) = c.style.as_deref().and_then(|n| xfs.get(n)) {
                 cell.style = xf;
             }
+            if !c.spans.is_empty() && matches!(c.value, O::String(_)) {
+                cell.value = CellValue::RichText(runs_from_ods(src, &wb, cell.style, &c.spans));
+            }
             if let Some(href) = &c.link {
                 ws.hyperlinks.push(link_from_ods(c.row, c.col, href));
             }
@@ -1575,6 +1578,122 @@ type CfBlocks = Vec<(
     Vec<bo_model::sheet::CellRange>,
     Vec<(i32, bo_odf::StyleMap)>,
 )>;
+
+/// §18.4.4 rich text runs → §6.1.7 `text:span`s, each formatted run naming an automatic text
+/// style (shared by runs with the same font).
+fn spans_to_ods(
+    wb: &Workbook,
+    doc: &mut bo_odf::SpreadsheetDoc,
+    runs: &[bo_model::sheet::TextRun],
+) -> Vec<bo_odf::TextSpan> {
+    runs.iter()
+        .filter(|r| !r.text.is_empty())
+        .map(|r| {
+            let style = r.font.as_ref().map(|f| {
+                let ts = bo_odf::TextStyle {
+                    name: String::new(),
+                    bold: Some(f.bold),
+                    italic: Some(f.italic),
+                    underline: Some(f.underline.as_deref().is_some_and(|u| u != "none")),
+                    strike: Some(f.strike),
+                    font: f.name.clone(),
+                    size: f.size,
+                    color: f.color.as_ref().and_then(|c| ods_hex(wb, c)),
+                    position: match f.vert_align.as_deref() {
+                        Some("superscript") => Some("super".into()),
+                        Some("subscript") => Some("sub".into()),
+                        _ => None,
+                    },
+                };
+                if let Some(t) = doc.text_styles.iter().find(|t| {
+                    bo_odf::TextStyle {
+                        name: String::new(),
+                        ..(*t).clone()
+                    } == ts
+                }) {
+                    return t.name.clone();
+                }
+                let name = format!("T{}", doc.text_styles.len() + 1);
+                doc.text_styles.push(bo_odf::TextStyle {
+                    name: name.clone(),
+                    ..ts
+                });
+                name
+            });
+            bo_odf::TextSpan {
+                text: r.text.clone(),
+                style,
+            }
+        })
+        .collect()
+}
+
+/// The inverse of [`spans_to_ods`]: a run with a text style gets the cell's font with the
+/// style's properties over it.
+fn runs_from_ods(
+    src: &bo_odf::SpreadsheetDoc,
+    wb: &Workbook,
+    xf: u32,
+    spans: &[bo_odf::TextSpan],
+) -> Vec<bo_model::sheet::TextRun> {
+    let base = wb
+        .styles
+        .cell_xfs
+        .get(xf as usize)
+        .and_then(|x| wb.styles.fonts.get(x.font_id as usize))
+        .cloned()
+        .unwrap_or_default();
+    spans
+        .iter()
+        .map(|sp| {
+            let font = sp
+                .style
+                .as_deref()
+                .and_then(|n| src.text_styles.iter().find(|t| t.name == n))
+                .map(|ts| {
+                    let mut f = base.clone();
+                    if let Some(b) = ts.bold {
+                        f.bold = b;
+                    }
+                    if let Some(i) = ts.italic {
+                        f.italic = i;
+                    }
+                    if let Some(u) = ts.underline {
+                        f.underline = u.then(|| "single".to_owned());
+                    }
+                    if let Some(st) = ts.strike {
+                        f.strike = st;
+                    }
+                    if let Some(n) = ts.font.as_ref().filter(|n| Some(*n) != base.name.as_ref()) {
+                        // §18.4.11 scheme would replace the typeface with a theme font.
+                        f.name = Some(n.clone());
+                        f.scheme = None;
+                        f.family = None;
+                        f.charset = None;
+                    }
+                    if let Some(sz) = ts.size {
+                        f.size = Some(sz);
+                    }
+                    if let Some(h) = &ts.color {
+                        f.color = Some(bo_model::sheet::SheetColor {
+                            rgb: Some(format!("FF{h}")),
+                            ..Default::default()
+                        });
+                    }
+                    f.vert_align = match ts.position.as_deref() {
+                        Some("super") => Some("superscript".into()),
+                        Some("sub") => Some("subscript".into()),
+                        _ => None,
+                    };
+                    f
+                });
+            bo_model::sheet::TextRun {
+                text: sp.text.clone(),
+                font,
+            }
+        })
+        .collect()
+}
 
 /// ODF hex colour (`RRGGBB`) of a spreadsheet colour.
 fn ods_hex(wb: &Workbook, c: &bo_model::sheet::SheetColor) -> Option<String> {
@@ -2572,7 +2691,12 @@ pub fn workbook_to_ods(wb: &Workbook, locale: &Locale) -> bo_odf::SpreadsheetDoc
                 .clone();
             // Cells in conditional format ranges use a copy of their style with the maps.
             let style = cf_style(&mut doc, &cf, &mut cf_names, style, c.style, row, col);
+            let spans = match &c.value {
+                CellValue::RichText(runs) => spans_to_ods(wb, &mut doc, runs),
+                _ => Vec::new(),
+            };
             sheet.cells.push(bo_odf::Cell {
+                spans,
                 row,
                 col,
                 value,
@@ -4975,6 +5099,83 @@ mod tests {
     }
 
     #[test]
+    fn ods_keeps_rich_text_runs() {
+        let runs = |e: &SheetEngine| {
+            let wb = e.workbook().unwrap();
+            let mut out: Vec<_> = wb.sheets[0]
+                .cells
+                .iter()
+                .filter_map(|(k, c)| match &c.value {
+                    CellValue::RichText(r) => Some((
+                        *k,
+                        r.iter()
+                            .map(|r| {
+                                let f = r.font.as_ref().map(|f| {
+                                    let color = f.color.as_ref().and_then(|c| ods_hex(wb, c));
+                                    let u = f.underline.as_deref().is_some_and(|u| u != "none");
+                                    (
+                                        f.name.clone(),
+                                        f.size.map(|s| (s * 100.0).round() as i64),
+                                        (f.bold, f.italic, u, f.strike),
+                                        color,
+                                        f.vert_align.clone().filter(|v| v != "baseline"),
+                                        f.scheme.is_some() && f.name.as_deref() != Some("Calibri"),
+                                    )
+                                });
+                                (r.text.clone(), f)
+                            })
+                            .collect::<Vec<_>>(),
+                    )),
+                    _ => None,
+                })
+                .collect();
+            out.sort_by_key(|(k, _)| *k);
+            out
+        };
+        for name in ["sst-1", "sst-3"] {
+            let bytes = std::fs::read(format!(
+                "{}/../../tests/corpus/sheet/{name}.xlsx",
+                env!("CARGO_MANIFEST_DIR")
+            ))
+            .unwrap();
+            let mut e = SheetEngine::with_bundled_fonts();
+            e.open(&bytes, "a.xlsx").unwrap();
+            {
+                // A subscript run as well.
+                let ws = &mut e.wb.as_deref_mut().unwrap().sheets[0];
+                ws.cells.insert(
+                    (20, 0),
+                    Cell::new(CellValue::RichText(vec![
+                        bo_model::sheet::TextRun {
+                            text: "H".into(),
+                            font: None,
+                        },
+                        bo_model::sheet::TextRun {
+                            text: "2".into(),
+                            font: Some(bo_model::sheet::Font {
+                                name: Some("Calibri".into()),
+                                size: Some(11.0),
+                                vert_align: Some("subscript".into()),
+                                ..Default::default()
+                            }),
+                        },
+                        bo_model::sheet::TextRun {
+                            text: "O\ndòng".into(),
+                            font: None,
+                        },
+                    ])),
+                );
+            }
+            let want = runs(&e);
+            assert!(want.len() >= 2, "{name}");
+            let ods = e.save("ods", 0).unwrap();
+            let mut back = SheetEngine::with_bundled_fonts();
+            back.open(&ods, "a.ods").unwrap();
+            assert_eq!(runs(&back), want, "{name}");
+        }
+    }
+
+    #[test]
     fn opens_ods_and_rejects_garbage() {
         let mut e = engine();
         e.set_input(0, 0, 0, "Hà Nội").unwrap();
@@ -4990,6 +5191,7 @@ mod tests {
                         formula: None,
                         style: None,
                         link: None,
+                        spans: Vec::new(),
                     },
                     bo_odf::Cell {
                         row: 1,
@@ -4998,6 +5200,7 @@ mod tests {
                         formula: None,
                         style: None,
                         link: None,
+                        spans: Vec::new(),
                     },
                 ],
                 ..bo_odf::Sheet::default()
@@ -5008,6 +5211,7 @@ mod tests {
             validations: Vec::new(),
             database_ranges: Vec::new(),
             structure_protection: None,
+            text_styles: Vec::new(),
             common_styles: Vec::new(),
         })
         .unwrap();

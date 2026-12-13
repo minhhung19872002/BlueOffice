@@ -251,6 +251,7 @@ pub fn workbook_to_ods(wb: &Workbook) -> SpreadsheetDoc {
                             formula: c.formula.as_deref().map(bo_odf::to_openformula),
                             style: None,
                             link: None,
+                            spans: Vec::new(),
                         })
                     })
                     .collect(),
@@ -263,6 +264,7 @@ pub fn workbook_to_ods(wb: &Workbook) -> SpreadsheetDoc {
         validations: Vec::new(),
         database_ranges: Vec::new(),
         structure_protection: None,
+        text_styles: Vec::new(),
         common_styles: Vec::new(),
     }
 }

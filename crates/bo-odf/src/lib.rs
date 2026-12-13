@@ -26,6 +26,7 @@ mod ods;
 mod ods_chart;
 mod ods_page;
 mod ods_pivot;
+mod ods_shape;
 mod ods_validation;
 mod odt_read;
 mod odt_write;
@@ -50,6 +51,7 @@ pub use ods::{
 pub use ods_chart::{OdsChartSeries, SheetChart};
 pub use ods_page::{HfPart, HfRegions, HfSet, Margins, PageSetup};
 pub use ods_pivot::{DataPilotField, DataPilotTable};
+pub use ods_shape::SheetShape;
 pub use ods_validation::{ContentValidation, ValidationArea, ValidationMessage};
 pub use odt_read::read_odt;
 pub use odt_write::write_odt;

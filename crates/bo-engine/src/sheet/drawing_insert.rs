@@ -65,6 +65,78 @@ pub(super) fn group_xml(
     )
 }
 
+/// The `xdr:grpSp` of shape `n` read from another format: preset geometry `geom`
+/// (§20.1.9.18), `text` paragraphs (§20.5.2.35 txBody), fill and line `RRGGBB` / `none` (the
+/// theme's accent colour and its dark outline when `None`, §20.1.8.54 / §20.1.2.2.24), and its
+/// name and alternative text (§20.1.2.2.8 cNvPr).
+pub(super) fn shape_xml(
+    n: u32,
+    geom: &str,
+    text: &str,
+    fill: Option<&str>,
+    line: Option<&str>,
+    name: Option<&str>,
+    descr: Option<&str>,
+) -> String {
+    let geom: String = geom.chars().filter(char::is_ascii_alphanumeric).collect();
+    let geom = if geom.is_empty() {
+        "rect".to_owned()
+    } else {
+        geom
+    };
+    let hex = |c: &str| {
+        (c.len() == 6 && c.chars().all(|x| x.is_ascii_hexdigit())).then(|| {
+            format!(
+                r#"<a:solidFill><a:srgbClr val="{}"/></a:solidFill>"#,
+                c.to_ascii_uppercase()
+            )
+        })
+    };
+    let fill_xml = match fill {
+        Some("none") => "<a:noFill/>".to_owned(),
+        Some(c) => hex(c).unwrap_or_default(),
+        None => r#"<a:solidFill><a:schemeClr val="accent1"/></a:solidFill>"#.to_owned(),
+    };
+    let line_xml = match line {
+        Some("none") => "<a:ln><a:noFill/></a:ln>".to_owned(),
+        Some(c) => hex(c).map_or_else(String::new, |f| format!(r#"<a:ln w="12700">{f}</a:ln>"#)),
+        None => r#"<a:ln w="12700"><a:solidFill><a:schemeClr val="accent1"><a:shade val="50000"/></a:schemeClr></a:solidFill></a:ln>"#.to_owned(),
+    };
+    // Light text on a fill, dark text on none.
+    let text_colour = if fill == Some("none") { "tx1" } else { "lt1" };
+    let body = if text.is_empty() {
+        String::new()
+    } else {
+        let paras: String = text
+            .split('\n')
+            .map(|line| {
+                if line.is_empty() {
+                    r#"<a:p><a:pPr algn="ctr"/></a:p>"#.to_owned()
+                } else {
+                    format!(
+                        r#"<a:p><a:pPr algn="ctr"/><a:r><a:rPr lang="en-US" sz="1100"><a:solidFill><a:schemeClr val="{text_colour}"/></a:solidFill></a:rPr><a:t>{}</a:t></a:r></a:p>"#,
+                        esc(line)
+                    )
+                }
+            })
+            .collect();
+        format!(r#"<xdr:txBody><a:bodyPr anchor="ctr"/><a:lstStyle/>{paras}</xdr:txBody>"#)
+    };
+    let name = name
+        .filter(|v| !v.trim().is_empty())
+        .map_or_else(|| format!("Shape {n}"), esc);
+    let descr = descr
+        .filter(|d| !d.is_empty())
+        .map(|d| format!(r#" descr="{}""#, esc(d)))
+        .unwrap_or_default();
+    let (cx, cy) = (1_000_000, 1_000_000);
+    format!(
+        r#"<xdr:grpSp><xdr:nvGrpSpPr><xdr:cNvPr id="{g}" name="Group {n}"/><xdr:cNvGrpSpPr/></xdr:nvGrpSpPr><xdr:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/><a:chOff x="0" y="0"/><a:chExt cx="{cx}" cy="{cy}"/></a:xfrm></xdr:grpSpPr><xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="{s}" name="{name}"{descr}/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="{geom}"><a:avLst/></a:prstGeom>{fill_xml}{line_xml}</xdr:spPr>{body}</xdr:sp></xdr:grpSp>"#,
+        g = 2 * n,
+        s = 2 * n + 1,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::SheetEngine;

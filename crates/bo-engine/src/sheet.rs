@@ -880,6 +880,7 @@ fn from_ods(src: &bo_odf::SpreadsheetDoc) -> Workbook {
         ods_axes_to_sheet(os, &mut ws);
         pictures_from_ods(src, os, &wb, &mut ws, &mut picture_no);
         charts_from_ods(os, &wb, &mut ws);
+        shapes_from_ods(os, &wb, &mut ws, &mut picture_no);
         validations_from_ods(src, os, &mut ws);
         if let Some(p) = &os.page {
             page_from_ods(p, &mut ws);
@@ -1898,6 +1899,183 @@ fn pictures_to_ods(
             description: shape_attr(&g.grp_sp, "descr").filter(|d| !d.is_empty()),
         });
     }
+}
+
+/// DrawingML preset geometries (§20.1.10.56 ST_ShapeType) and the ODF enhanced geometry
+/// types drawn the same; other presets travel as `ooxml-<prst>`.
+const SHAPE_TYPES: &[(&str, &str)] = &[
+    ("rect", "rectangle"),
+    ("roundRect", "round-rectangle"),
+    ("ellipse", "ellipse"),
+    ("triangle", "isosceles-triangle"),
+    ("rtTriangle", "right-triangle"),
+    ("diamond", "diamond"),
+    ("parallelogram", "parallelogram"),
+    ("trapezoid", "trapezoid"),
+    ("hexagon", "hexagon"),
+    ("octagon", "octagon"),
+    ("pentagon", "pentagon"),
+    ("plus", "cross"),
+    ("can", "can"),
+    ("cube", "cube"),
+    ("donut", "ring"),
+    ("smileyFace", "smiley"),
+    ("sun", "sun"),
+    ("moon", "moon"),
+    ("heart", "heart"),
+    ("cloud", "cloud"),
+    ("star4", "star4"),
+    ("star5", "star5"),
+    ("star8", "star8"),
+    ("star24", "star24"),
+    ("rightArrow", "right-arrow"),
+    ("leftArrow", "left-arrow"),
+    ("upArrow", "up-arrow"),
+    ("downArrow", "down-arrow"),
+    ("leftRightArrow", "left-right-arrow"),
+    ("upDownArrow", "up-down-arrow"),
+    ("wedgeRectCallout", "rectangular-callout"),
+    ("wedgeRoundRectCallout", "round-rectangular-callout"),
+    ("wedgeEllipseCallout", "round-callout"),
+    ("flowChartProcess", "flowchart-process"),
+    ("flowChartDecision", "flowchart-decision"),
+    ("flowChartTerminator", "flowchart-terminator"),
+    ("flowChartDocument", "flowchart-document"),
+];
+
+/// Theme colour index (§18.8.3 `color@theme`) of a DrawingML scheme colour name.
+fn scheme_index(name: &str) -> Option<u32> {
+    Some(match name {
+        "lt1" | "bg1" => 0,
+        "dk1" | "tx1" => 1,
+        "lt2" | "bg2" => 2,
+        "dk2" | "tx2" => 3,
+        "accent1" => 4,
+        "accent2" => 5,
+        "accent3" => 6,
+        "accent4" => 7,
+        "accent5" => 8,
+        "accent6" => 9,
+        "hlink" => 10,
+        "folHlink" => 11,
+        _ => return None,
+    })
+}
+
+/// Sheet shapes (preset `xdr:sp` of the drawing and inserted one-shape groups, §20.5.2.29) →
+/// `draw:custom-shape`s (ODF 1.3 Part 3, §10.6.1) with their geometry, text, solid fill and
+/// line colours (theme colours resolved), name and alternative text.
+fn shapes_to_ods(wb: &Workbook, si: usize, sheet: &mut bo_odf::Sheet) {
+    use bo_xlsx::picture::ShapeColor;
+    let ws = &wb.sheets[si];
+    let file = bo_xlsx::picture::sheet_shapes(wb, si);
+    let groups: Vec<_> = ws
+        .shape_groups
+        .iter()
+        .filter_map(|g| Some((g, bo_xlsx::picture::group_shape(&g.grp_sp)?)))
+        .collect();
+    if file.is_empty() && groups.is_empty() {
+        return;
+    }
+    let mut fonts = bo_text::FontManager::new();
+    let geo = SheetGeometry::new(ws, &wb.styles, &mut fonts);
+    let colour = |c: &Option<ShapeColor>| match c {
+        None => None,
+        Some(ShapeColor::None) => Some("none".to_owned()),
+        Some(ShapeColor::Rgb(v)) => Some(format!("{:06X}", v & 0xFF_FFFF)),
+        Some(ShapeColor::Scheme(n)) => {
+            let sc = bo_model::sheet::SheetColor {
+                theme: scheme_index(n),
+                ..Default::default()
+            };
+            sc.theme?;
+            ods_hex(wb, &sc)
+        }
+    };
+    let mut push = |sh: &bo_xlsx::picture::SheetShapeInfo, x: f64, y: f64, w: f64, h: f64| {
+        let (w, h) = (w.max(0.0), h.max(0.0));
+        let cell = geo.hit_test(x, y);
+        let end = geo.hit_test(x + w, y + h);
+        sheet.shapes.push(bo_odf::SheetShape {
+            frame: bo_odf::SheetImage {
+                cell: Some((cell.row, cell.col)),
+                x,
+                y,
+                width: w,
+                height: h,
+                end: Some((
+                    bo_odf::a1_to_odf_ranges(&end.to_string(), &ws.name),
+                    x + w - geo.col_x(end.col),
+                    y + h - geo.row_y(end.row),
+                )),
+                href: String::new(),
+                name: (!sh.name.is_empty()).then(|| sh.name.clone()),
+                description: sh.descr.clone(),
+            },
+            kind: SHAPE_TYPES
+                .iter()
+                .find(|(o, _)| *o == sh.geom)
+                .map_or_else(|| format!("ooxml-{}", sh.geom), |(_, d)| (*d).to_owned()),
+            text: sh.text.clone(),
+            fill: colour(&sh.fill),
+            stroke: colour(&sh.line),
+        });
+    };
+    for sh in &file {
+        let (x, y) = match (sh.from, sh.pos) {
+            (Some((c, dx, dy)), _) => (geo.col_x(c.col) + dx, geo.row_y(c.row) + dy),
+            (None, Some(pos)) => pos,
+            (None, None) => continue,
+        };
+        let (w, h) = match sh.to {
+            Some((c, dx, dy)) => (geo.col_x(c.col) + dx - x, geo.row_y(c.row) + dy - y),
+            None => sh.size.unwrap_or_default(),
+        };
+        push(sh, x, y, w, h);
+    }
+    for (g, sh) in &groups {
+        let (x, y) = (geo.col_x(g.from.col), geo.row_y(g.from.row));
+        let to = g.to.unwrap_or(CellRef::new(g.from.row + 1, g.from.col + 1));
+        push(sh, x, y, geo.col_x(to.col) - x, geo.row_y(to.row) - y);
+    }
+}
+
+/// `draw:custom-shape`s → one-shape groups (written to the drawing on save).
+fn shapes_from_ods(os: &bo_odf::Sheet, wb: &Workbook, ws: &mut Worksheet, n: &mut usize) {
+    if os.shapes.is_empty() {
+        return;
+    }
+    let mut fonts = bo_text::FontManager::new();
+    let geo = SheetGeometry::new(ws, &wb.styles, &mut fonts);
+    let mut groups = Vec::new();
+    for sh in os.shapes.iter().take(1_000) {
+        let geom = SHAPE_TYPES
+            .iter()
+            .find(|(_, d)| *d == sh.kind)
+            .map(|(o, _)| (*o).to_owned())
+            .or_else(|| sh.kind.strip_prefix("ooxml-").map(str::to_owned))
+            .unwrap_or_else(|| "rect".to_owned());
+        let (from, to) = frame_cells(&geo, &sh.frame);
+        *n += 1;
+        let k = u32::try_from(*n).unwrap_or(u32::MAX);
+        groups.push(bo_model::sheet::SheetShapeGroup {
+            from,
+            to: Some(to),
+            key: bo_model::diagram::group_name("/xl", *n),
+            grp_sp: drawing_insert::shape_xml(
+                k,
+                &geom,
+                &sh.text,
+                sh.fill.as_deref(),
+                sh.stroke.as_deref(),
+                sh.frame.name.as_deref(),
+                sh.frame.description.as_deref(),
+            ),
+            images: Vec::new(),
+            in_file: false,
+        });
+    }
+    ws.shape_groups.extend(groups);
 }
 
 /// Attribute `attr` of the `xdr:cNvPr` (§20.1.2.2.8 cNvPr) of the first shape in a group.
@@ -3150,6 +3328,7 @@ pub fn workbook_to_ods(wb: &Workbook, locale: &Locale) -> bo_odf::SpreadsheetDoc
         sheet_axes_to_ods(wb, ws, &mut sheet);
         pictures_to_ods(wb, si, &mut doc, &mut sheet);
         charts_to_ods(wb, si, &mut sheet);
+        shapes_to_ods(wb, si, &mut sheet);
         validations_to_ods(si, ws, &mut doc, &mut sheet);
         sheet.page = page_to_ods(ws);
         // §18.3.1.85 sheetProtection → table:protected.
@@ -6221,6 +6400,97 @@ mod tests {
         let logo = imgs2.iter().find(|i| i.cell == Some((2, 1))).unwrap();
         assert_eq!(logo.name.as_deref(), Some("Logo"));
         assert_eq!(logo.description.as_deref(), Some("Biểu trưng"));
+    }
+
+    #[test]
+    fn ods_keeps_sheet_shapes() {
+        use bo_model::sheet::{OpaquePart, OpaqueRel};
+        let mut e = SheetEngine::with_bundled_fonts();
+        e.new_workbook("Book1.xlsx").unwrap();
+        {
+            // A star of the file's drawing part with theme colours from its style.
+            let wb = e.wb.as_deref_mut().unwrap();
+            wb.sheets[0].rels.push(OpaqueRel {
+                id: "rId9".into(),
+                rel_type:
+                    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing"
+                        .into(),
+                target: "/xl/drawings/drawing1.xml".into(),
+                external: false,
+            });
+            let drawing = r#"<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><xdr:twoCellAnchor><xdr:from><xdr:col>1</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>2</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>4</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>9</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to><xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="2" name="Sao" descr="Ngôi sao"/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:prstGeom prst="star5"><a:avLst/></a:prstGeom></xdr:spPr><xdr:style><a:lnRef idx="2"><a:schemeClr val="accent1"/></a:lnRef><a:fillRef idx="1"><a:schemeClr val="accent2"/></a:fillRef><a:effectRef idx="0"><a:schemeClr val="accent1"/></a:effectRef><a:fontRef idx="minor"><a:schemeClr val="lt1"/></a:fontRef></xdr:style><xdr:txBody><a:bodyPr/><a:p><a:r><a:t>Tốt</a:t></a:r></a:p></xdr:txBody></xdr:sp><xdr:clientData/></xdr:twoCellAnchor></xdr:wsDr>"#;
+            wb.opaque.parts.push(OpaquePart {
+                name: "/xl/drawings/drawing1.xml".into(),
+                content_type: None,
+                data: drawing.as_bytes().to_vec(),
+            });
+        }
+        let cmd = serde_json::json!({ "cmd": "insertDrawing", "sheet": 0, "from": [12, 0],
+            "to": [15, 2], "shape": "flowChartMagneticDisk", "text": "Hi & bye" });
+        e.exec_json(&cmd.to_string()).unwrap();
+        let ods = e.save("ods", 0).unwrap();
+        let doc = bo_odf::read_ods(&ods).unwrap();
+        let shapes = &doc.sheets[0].shapes;
+        assert_eq!(shapes.len(), 2);
+        let star = shapes.iter().find(|s| s.kind == "star5").unwrap();
+        assert_eq!(star.text, "Tốt");
+        assert_eq!(star.frame.cell, Some((2, 1)));
+        assert_eq!(star.frame.name.as_deref(), Some("Sao"));
+        // accent2 / accent1 of the workbook's theme.
+        let theme = |i: u32| {
+            ods_hex(
+                e.workbook().unwrap(),
+                &bo_model::sheet::SheetColor {
+                    theme: Some(i),
+                    ..Default::default()
+                },
+            )
+        };
+        assert_eq!(star.fill, theme(5));
+        assert_eq!(star.stroke, theme(4));
+        let disk = shapes
+            .iter()
+            .find(|s| s.frame.cell == Some((12, 0)))
+            .unwrap();
+        assert_eq!(disk.kind, "ooxml-flowChartMagneticDisk");
+        assert_eq!(disk.text, "Hi & bye");
+        // Back as one-shape groups with the same geometry, text, colours and anchors.
+        let mut back = SheetEngine::with_bundled_fonts();
+        back.open(&ods, "a.ods").unwrap();
+        let read = |e: &SheetEngine| {
+            let mut v: Vec<_> = e.workbook().unwrap().sheets[0]
+                .shape_groups
+                .iter()
+                .map(|g| {
+                    let s = bo_xlsx::picture::group_shape(&g.grp_sp).unwrap();
+                    (g.from, g.to, s.geom, s.text, s.fill, s.name, s.descr)
+                })
+                .collect();
+            v.sort_by_key(|x| x.0);
+            v
+        };
+        let got = read(&back);
+        assert_eq!(got.len(), 2);
+        assert_eq!(got[0].0, CellRef::new(2, 1));
+        assert_eq!(got[0].1, Some(CellRef::new(9, 4)));
+        assert_eq!(got[0].2, "star5");
+        assert_eq!(
+            got[0].4,
+            theme(5)
+                .and_then(|h| u32::from_str_radix(&h, 16).ok())
+                .map(bo_xlsx::picture::ShapeColor::Rgb)
+        );
+        assert_eq!(got[0].6.as_deref(), Some("Ngôi sao"));
+        assert_eq!(got[1].2, "flowChartMagneticDisk");
+        assert_eq!(got[1].3, "Hi & bye");
+        let xlsx = back.save("xlsx", 0).unwrap();
+        let mut again = SheetEngine::with_bundled_fonts();
+        again.open(&xlsx, "a.xlsx").unwrap();
+        assert_eq!(read(&again), got);
+        if let Ok(path) = std::env::var("BO_ODS_SHAPE_SAMPLE") {
+            std::fs::write(format!("{path}.ods"), &ods).unwrap();
+            std::fs::write(format!("{path}.xlsx"), &xlsx).unwrap();
+        }
     }
 
     #[test]

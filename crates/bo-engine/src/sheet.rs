@@ -777,9 +777,44 @@ fn from_ods(src: &bo_odf::SpreadsheetDoc) -> Workbook {
                 .to_owned()
             }),
             wrap: cs.wrap.then_some(true),
+            v_align: cs.v_align.as_deref().map(|v| {
+                match v {
+                    "top" => "top",
+                    "middle" => "center",
+                    _ => "bottom",
+                }
+                .to_owned()
+            }),
             ..bo_sheet::style::StylePatch::default()
         };
-        let xf = bo_sheet::style::patched_xf(&mut wb.styles, 0, &patch);
+        let mut xf = bo_sheet::style::patched_xf(&mut wb.styles, 0, &patch);
+        if cs.borders.iter().chain(&cs.diagonals).any(Option::is_some) {
+            let edge = |i: usize| {
+                cs.borders[i]
+                    .as_deref()
+                    .map(edge_from_ods)
+                    .unwrap_or_default()
+            };
+            let [up, down] = &cs.diagonals;
+            let border = bo_model::sheet::Border {
+                top: edge(0),
+                right: edge(1),
+                bottom: edge(2),
+                left: edge(3),
+                diagonal: up
+                    .as_deref()
+                    .or(down.as_deref())
+                    .map(edge_from_ods)
+                    .unwrap_or_default(),
+                diagonal_up: up.is_some(),
+                diagonal_down: down.is_some(),
+                ..bo_model::sheet::Border::default()
+            };
+            let mut x = wb.styles.xf(xf).cloned().unwrap_or_default();
+            x.border_id = wb.styles.add_border(border);
+            x.apply_border = Some(true);
+            xf = wb.styles.add_xf(x);
+        }
         xfs.insert(cs.name.as_str(), xf);
     }
     for (i, os) in src.sheets.iter().enumerate() {
@@ -815,6 +850,102 @@ fn from_ods(src: &bo_odf::SpreadsheetDoc) -> Workbook {
         wb.sheets.push(Worksheet::new("Sheet1"));
     }
     wb
+}
+
+/// Edges (top, right, bottom, left) and diagonals (up, down) of cell format `xf` as ODF 1.3
+/// §20.176 `fo:border-*` values: width, line style and colour.
+type OdsBorders = ([Option<String>; 4], [Option<String>; 2]);
+
+fn ods_borders(wb: &Workbook, xf: u32) -> OdsBorders {
+    let Some(b) = wb
+        .styles
+        .xf(xf)
+        .and_then(|x| wb.styles.borders.get(x.border_id as usize))
+    else {
+        return Default::default();
+    };
+    let edge = |e: &bo_model::sheet::BorderEdge| {
+        // §18.18.3 ST_BorderStyle → width and CSS line style.
+        let (w, line) = match e.style.as_deref()? {
+            "hair" => ("0.25pt", "solid"),
+            "thin" => ("0.75pt", "solid"),
+            "medium" => ("1.75pt", "solid"),
+            "thick" => ("2.5pt", "solid"),
+            "double" => ("2.25pt", "double"),
+            "dotted" => ("0.75pt", "dotted"),
+            "dashed" | "dashDot" | "dashDotDot" => ("0.75pt", "dashed"),
+            "mediumDashed" | "mediumDashDot" | "mediumDashDotDot" | "slantDashDot" => {
+                ("1.75pt", "dashed")
+            }
+            _ => return None,
+        };
+        let color = e
+            .color
+            .as_ref()
+            .and_then(|c| bo_sheet::color::resolve_color(c, wb.theme.as_ref()))
+            .map_or_else(
+                || "000000".to_owned(),
+                |x| bo_sheet::color::hex((x.0, x.1, x.2)),
+            );
+        Some(format!("{w} {line} #{color}"))
+    };
+    // §18.8.4 border@diagonalUp / @diagonalDown share the one diagonal edge.
+    let diagonal = |on: bool| if on { edge(&b.diagonal) } else { None };
+    (
+        [edge(&b.top), edge(&b.right), edge(&b.bottom), edge(&b.left)],
+        [diagonal(b.diagonal_up), diagonal(b.diagonal_down)],
+    )
+}
+
+/// An ODF length (§18.3.18: `pt`, `cm`, `mm`, `in`, `pc`, `px`) in points.
+fn length_pt(t: &str) -> Option<f64> {
+    let at = t.find(|c: char| c.is_ascii_alphabetic())?;
+    let n: f64 = t[..at].parse().ok()?;
+    let k = match &t[at..] {
+        "pt" => 1.0,
+        "cm" => 72.0 / 2.54,
+        "mm" => 72.0 / 25.4,
+        "in" => 72.0,
+        "pc" => 12.0,
+        "px" => 0.75,
+        _ => return None,
+    };
+    Some(n * k).filter(|v| v.is_finite())
+}
+
+/// An ODF `fo:border-*` value (`0.75pt solid #000000`, tokens in any order) → an edge.
+fn edge_from_ods(v: &str) -> bo_model::sheet::BorderEdge {
+    let mut width = 0.75;
+    let mut line = "solid";
+    let mut color = None;
+    for t in v.split_whitespace() {
+        if let Some(h) = t.strip_prefix('#') {
+            if h.len() == 6 && h.chars().all(|c| c.is_ascii_hexdigit()) {
+                color = Some(h.to_ascii_uppercase());
+            }
+        } else if let Some(pt) = length_pt(t) {
+            width = pt;
+        } else {
+            line = t;
+        }
+    }
+    let style = match line {
+        "none" | "hidden" => return bo_model::sheet::BorderEdge::default(),
+        "double" => "double",
+        "dotted" => "dotted",
+        "dashed" if width > 1.25 => "mediumDashed",
+        "dashed" => "dashed",
+        _ if width < 0.5 => "hair",
+        _ if width < 1.25 => "thin",
+        _ if width < 2.25 => "medium",
+        _ => "thick",
+    };
+    bo_model::sheet::BorderEdge {
+        style: Some(style.to_owned()),
+        color: Some(bo_model::sheet::SheetColor::rgb(
+            &color.unwrap_or_else(|| "000000".into()),
+        )),
+    }
 }
 
 /// Maximum digit width in pixels of the workbook's default font, by its size (§18.3.1.13);
@@ -983,6 +1114,14 @@ pub fn workbook_to_ods(wb: &Workbook, locale: &Locale) -> bo_odf::SpreadsheetDoc
                             _ => None,
                         },
                         wrap: st.wrap,
+                        v_align: match st.v_align.as_str() {
+                            "top" => Some("top".into()),
+                            "center" | "justify" | "distributed" => Some("middle".into()),
+                            "bottom" => Some("bottom".into()),
+                            _ => None,
+                        },
+                        borders: ods_borders(wb, c.style).0,
+                        diagonals: ods_borders(wb, c.style).1,
                     };
                     let name = cs.name.clone();
                     doc.styles.push(cs);
@@ -2802,6 +2941,56 @@ mod tests {
         let mut back = SheetEngine::with_bundled_fonts();
         back.open(&ods, "layout-3.ods").unwrap();
         assert_eq!(axes(&back), want);
+    }
+
+    /// Per used cell: edge line styles (dash-dot kinds as the dashes ODF keeps), vertical
+    /// alignment and diagonals.
+    fn borders(e: &SheetEngine) -> Vec<String> {
+        let wb = e.workbook().unwrap();
+        let ws = &wb.sheets[0];
+        ws.cells
+            .iter()
+            .map(|(&(r, c), cell)| {
+                let st = bo_sheet::style::format_state(wb, 0, r, c, &Locale::VI_VN);
+                let edges: Vec<&str> = st
+                    .borders
+                    .iter()
+                    .map(|b| match b.as_str() {
+                        "dashDot" | "dashDotDot" => "dashed",
+                        "mediumDashDot" | "mediumDashDotDot" | "slantDashDot" => "mediumDashed",
+                        o => o,
+                    })
+                    .collect();
+                let b = wb
+                    .styles
+                    .xf(cell.style)
+                    .and_then(|x| wb.styles.borders.get(x.border_id as usize))
+                    .cloned()
+                    .unwrap_or_default();
+                format!(
+                    "{r}:{c} {edges:?} {} {} {}",
+                    st.v_align, b.diagonal_up, b.diagonal_down
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn ods_keeps_borders_diagonals_and_vertical_alignment() {
+        let bytes = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/corpus/sheet/styles-3.xlsx"
+        ))
+        .unwrap();
+        let mut e = SheetEngine::with_bundled_fonts();
+        e.open(&bytes, "styles-3.xlsx").unwrap();
+        let want = borders(&e);
+        assert!(want.iter().any(|w| w.contains("double")));
+        assert!(want.iter().any(|w| w.ends_with("true true")));
+        let ods = e.save("ods", 0).unwrap();
+        let mut back = SheetEngine::with_bundled_fonts();
+        back.open(&ods, "styles-3.ods").unwrap();
+        assert_eq!(borders(&back), want);
     }
 
     #[test]

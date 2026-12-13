@@ -50,7 +50,20 @@ pub struct CellStyle {
     pub align: Option<String>,
     /// Wrap text (`fo:wrap-option="wrap"`).
     pub wrap: bool,
+    /// §20.386 `style:vertical-align`: `top`, `middle`, `bottom`.
+    pub v_align: Option<String>,
+    /// §20.176 `fo:border-top` / `-right` / `-bottom` / `-left` values (width, line style,
+    /// colour, e.g. `0.75pt solid #000000`).
+    pub borders: [Option<String>; 4],
+    /// §20.239 `style:diagonal-bl-tr` and §20.240 `style:diagonal-tl-br` (same values).
+    pub diagonals: [Option<String>; 2],
 }
+
+/// The two diagonals, in [`CellStyle::diagonals`] order.
+const DIAGONALS: [&str; 2] = ["diagonal-bl-tr", "diagonal-tl-br"];
+
+/// The four edges of a cell, in [`CellStyle::borders`] order.
+const EDGES: [&str; 4] = ["border-top", "border-right", "border-bottom", "border-left"];
 
 /// One `table:table`.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -554,6 +567,27 @@ fn read_cell_style(st: &Element) -> CellStyle {
         } else if e.is(STYLE, "table-cell-properties") {
             cs.background = hex_color(e.attr(FO, "background-color"));
             cs.wrap = e.attr(FO, "wrap-option") == Some("wrap");
+            cs.v_align = e
+                .attr(STYLE, "vertical-align")
+                .filter(|v| matches!(*v, "top" | "middle" | "bottom"))
+                .map(str::to_owned);
+            // fo:border sets all four edges; an edge's own attribute wins.
+            let all = e.attr(FO, "border");
+            for (i, edge) in EDGES.iter().enumerate() {
+                cs.borders[i] = e
+                    .attr(FO, edge)
+                    .or(all)
+                    .map(str::trim)
+                    .filter(|v| !v.is_empty() && *v != "none")
+                    .map(str::to_owned);
+            }
+            for (i, d) in DIAGONALS.iter().enumerate() {
+                cs.diagonals[i] = e
+                    .attr(STYLE, d)
+                    .map(str::trim)
+                    .filter(|v| !v.is_empty() && *v != "none")
+                    .map(str::to_owned);
+            }
         } else if e.is(STYLE, "paragraph-properties") {
             cs.align = e.attr(FO, "text-align").map(str::to_owned);
         }
@@ -566,13 +600,30 @@ fn write_cell_style(out: &mut String, cs: &CellStyle) {
         r#"<style:style style:name="{}" style:family="table-cell">"#,
         escape(&cs.name)
     ));
-    if cs.background.is_some() || cs.wrap {
+    if cs.background.is_some()
+        || cs.wrap
+        || cs.v_align.is_some()
+        || cs.borders.iter().chain(&cs.diagonals).any(Option::is_some)
+    {
         out.push_str("<style:table-cell-properties");
         if let Some(b) = &cs.background {
             out.push_str(&format!(r##" fo:background-color="#{}""##, escape(b)));
         }
+        for (edge, v) in EDGES.iter().zip(&cs.borders) {
+            if let Some(v) = v {
+                out.push_str(&format!(r#" fo:{edge}="{}""#, escape(v)));
+            }
+        }
+        for (d, v) in DIAGONALS.iter().zip(&cs.diagonals) {
+            if let Some(v) = v {
+                out.push_str(&format!(r#" style:{d}="{}""#, escape(v)));
+            }
+        }
         if cs.wrap {
             out.push_str(r#" fo:wrap-option="wrap""#);
+        }
+        if let Some(v) = &cs.v_align {
+            out.push_str(&format!(r#" style:vertical-align="{}""#, escape(v)));
         }
         out.push_str("/>");
     }
@@ -1125,6 +1176,14 @@ mod tests {
                 background: Some("FFF2CC".into()),
                 align: Some("center".into()),
                 wrap: true,
+                v_align: Some("middle".into()),
+                borders: [
+                    Some("0.75pt solid #000000".into()),
+                    None,
+                    Some("2.25pt double #1F4E79".into()),
+                    Some("0.75pt dashed #FF0000".into()),
+                ],
+                diagonals: [Some("0.75pt solid #00B050".into()), None],
             }],
         }
     }

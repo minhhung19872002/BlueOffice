@@ -2105,6 +2105,52 @@ const ODS_MAX_ROW_INFOS: u32 = 1 << 17;
 
 /// `.ods` column widths, fixed row heights, hidden rows/columns, merged areas, comments,
 /// visibility and frozen panes → the sheet.
+/// §18.3.1.73 row / §18.3.1.13 col outline: the row below (column right of) a hidden group is
+/// its summary and is marked collapsed; `sheetFormatPr` records the deepest levels.
+fn outline_from_ods(os: &bo_odf::Sheet, ws: &mut Worksheet) {
+    use bo_model::sheet::ColInfo;
+    ws.format.outline_level_row = os.rows.iter().map(|r| r.level).max().unwrap_or(0);
+    ws.format.outline_level_col = os.columns.iter().map(|c| c.level).max().unwrap_or(0);
+    for r in os.rows.iter().filter(|r| r.hidden && r.level > 0) {
+        let below = r.first.saturating_add(r.count);
+        let next = ws.rows.get(&below).map_or(0, |i| i.outline_level);
+        if next < r.level && below < bo_model::sheet::MAX_ROWS {
+            ws.rows.entry(below).or_default().collapsed = true;
+        }
+    }
+    let hidden: Vec<(u32, u8)> = os
+        .columns
+        .iter()
+        .filter(|c| c.hidden && c.level > 0)
+        .map(|c| (c.first.saturating_add(c.count), c.level))
+        .collect();
+    for (right, level) in hidden {
+        let next = ws
+            .cols
+            .iter()
+            .find(|c| c.min <= right && right <= c.max)
+            .map_or(0, |c| c.outline_level);
+        if next >= level || right >= bo_model::sheet::MAX_COLS {
+            continue;
+        }
+        if let Some(c) = ws
+            .cols
+            .iter_mut()
+            .find(|c| c.min == right && c.max == right)
+        {
+            c.collapsed = true;
+        } else if !ws.cols.iter().any(|c| c.min <= right && right <= c.max) {
+            ws.cols.push(ColInfo {
+                min: right,
+                max: right,
+                collapsed: true,
+                ..ColInfo::default()
+            });
+            ws.cols.sort_by_key(|c| c.min);
+        }
+    }
+}
+
 fn ods_axes_to_sheet(os: &bo_odf::Sheet, ws: &mut Worksheet) {
     use bo_model::sheet::{CellRange, CellRef, ColInfo, RowInfo};
     // §18.3.1.13 widths in characters of a 7 px digit (the 11 pt default font).
@@ -2118,6 +2164,7 @@ fn ods_axes_to_sheet(os: &bo_odf::Sheet, ws: &mut Worksheet) {
                 .map(|pt| ((pt / 0.75) / mdw * 256.0).trunc() / 256.0),
             custom_width: c.width.is_some(),
             hidden: c.hidden,
+            outline_level: c.level,
             ..ColInfo::default()
         });
     }
@@ -2132,11 +2179,13 @@ fn ods_axes_to_sheet(os: &bo_odf::Sheet, ws: &mut Worksheet) {
                     height: r.height,
                     custom_height: r.height.is_some(),
                     hidden: r.hidden,
+                    outline_level: r.level,
                     ..RowInfo::default()
                 },
             );
         }
     }
+    outline_from_ods(os, ws);
     // §14.1 office:annotation → §18.7.3 comment.
     ws.comments
         .extend(os.comments.iter().map(|n| bo_model::sheet::Comment {
@@ -2197,7 +2246,7 @@ fn sheet_axes_to_ods(wb: &Workbook, ws: &Worksheet, out: &mut bo_odf::Sheet) {
     let mut cols: Vec<_> = ws
         .cols
         .iter()
-        .filter(|c| c.min <= c.max && (c.width.is_some() || c.hidden))
+        .filter(|c| c.min <= c.max && (c.width.is_some() || c.hidden || c.outline_level > 0))
         .collect();
     cols.sort_by_key(|c| c.min);
     let mut next = 0;
@@ -2218,19 +2267,22 @@ fn sheet_axes_to_ods(wb: &Workbook, ws: &Worksheet, out: &mut bo_odf::Sheet) {
             count: c.max - first + 1,
             width,
             hidden: c.hidden,
+            level: c.outline_level,
         });
         next = c.max + 1;
     }
     for (&row, info) in &ws.rows {
         let height = info.height.filter(|_| info.custom_height);
-        if height.is_none() && !info.hidden {
+        let level = info.outline_level;
+        if height.is_none() && !info.hidden && level == 0 {
             continue;
         }
         match out.rows.last_mut() {
             Some(last)
                 if last.first + last.count == row
                     && last.height == height
-                    && last.hidden == info.hidden =>
+                    && last.hidden == info.hidden
+                    && last.level == level =>
             {
                 last.count += 1;
             }
@@ -2239,6 +2291,7 @@ fn sheet_axes_to_ods(wb: &Workbook, ws: &Worksheet, out: &mut bo_odf::Sheet) {
                 count: 1,
                 height,
                 hidden: info.hidden,
+                level,
             }),
         }
     }
@@ -4700,6 +4753,44 @@ mod tests {
             back.open(&ods, "a.ods").unwrap();
             assert_eq!(view(&back), want, "{name}");
         }
+    }
+
+    #[test]
+    fn ods_keeps_row_and_column_outlines() {
+        let outline = |e: &SheetEngine| {
+            let ws = &e.workbook().unwrap().sheets[0];
+            let rows: Vec<_> = ws
+                .rows
+                .iter()
+                .filter(|(_, i)| i.outline_level > 0 || i.collapsed)
+                .map(|(r, i)| (*r, i.outline_level, i.hidden, i.collapsed))
+                .collect();
+            let cols: Vec<_> = ws
+                .cols
+                .iter()
+                .filter(|c| c.outline_level > 0 || c.collapsed)
+                .map(|c| (c.min, c.max, c.outline_level, c.hidden, c.collapsed))
+                .collect();
+            (
+                rows,
+                cols,
+                ws.format.outline_level_row,
+                ws.format.outline_level_col,
+            )
+        };
+        let bytes = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/corpus/sheet/layout-1.xlsx"
+        ))
+        .unwrap();
+        let mut e = SheetEngine::with_bundled_fonts();
+        e.open(&bytes, "layout-1.xlsx").unwrap();
+        let want = outline(&e);
+        assert_eq!(want.2, 2);
+        let ods = e.save("ods", 0).unwrap();
+        let mut back = SheetEngine::with_bundled_fonts();
+        back.open(&ods, "a.ods").unwrap();
+        assert_eq!(outline(&back), want);
     }
 
     #[test]

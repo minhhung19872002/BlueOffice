@@ -560,6 +560,45 @@ pub struct CellComment {
 /// Name of the automatic table style that hides a sheet.
 const HIDDEN_TABLE: &str = "taHidden";
 
+/// Highest outline level written or read (ECMA-376 §18.3.1.73 `outlineLevel` ≤ 7).
+const MAX_OUTLINE: u8 = 7;
+
+/// Opens and closes §9.1.9 `table:table-row-group` / §9.1.10 `table:table-column-group`
+/// elements so that `levels[i]` groups surround run `i`. A group whose runs are all hidden is
+/// written collapsed (`table:display="false"`).
+fn group_tags(levels: &[u8], hidden: &[bool], element: &str) -> Vec<(String, String)> {
+    let mut out = vec![(String::new(), String::new()); levels.len()];
+    let mut depth = 0u8;
+    for i in 0..levels.len() {
+        let want = levels[i].min(MAX_OUTLINE);
+        while depth > want {
+            out[i].0.push_str(&format!("</table:{element}>"));
+            depth -= 1;
+        }
+        while depth < want {
+            depth += 1;
+            let end = (i..levels.len())
+                .find(|&k| levels[k].min(MAX_OUTLINE) < depth)
+                .unwrap_or(levels.len());
+            let shown = !(i..end).all(|k| hidden[k]);
+            out[i].0.push_str(&format!(
+                "<table:{element}{}>",
+                if shown {
+                    ""
+                } else {
+                    r#" table:display="false""#
+                }
+            ));
+        }
+    }
+    if let Some(last) = out.last_mut() {
+        for _ in 0..depth {
+            last.1.push_str(&format!("</table:{element}>"));
+        }
+    }
+    out
+}
+
 /// Table style of a sheet without a page setup: hidden and/or right to left.
 fn plain_table_style(s: &Sheet) -> Option<&'static str> {
     match (s.hidden, s.rtl) {
@@ -595,6 +634,8 @@ pub struct ColumnRange {
     pub width: Option<f64>,
     /// `table:visibility="collapse"`.
     pub hidden: bool,
+    /// Outline level: the number of `table:table-column-group` elements around the columns.
+    pub level: u8,
 }
 
 /// A run of rows with a fixed height or hidden: §9.1.3 `table:table-row` with §17.17.1
@@ -609,6 +650,8 @@ pub struct RowRange {
     pub height: Option<f64>,
     /// `table:visibility="collapse"` or `"filter"`.
     pub hidden: bool,
+    /// Outline level: the number of `table:table-row-group` elements around the rows.
+    pub level: u8,
 }
 
 /// A merged area: the top-left cell's §19.680 `table:number-columns-spanned` and §19.681
@@ -805,6 +848,8 @@ fn repeat(e: &Element, attr: &str) -> u32 {
 
 struct TableReader<'a> {
     row: u32,
+    /// Row groups around the rows being read.
+    level: u8,
     cells: Vec<Cell>,
     comments: Vec<CellComment>,
     validations: Vec<crate::ValidationArea>,
@@ -824,7 +869,13 @@ impl TableReader<'_> {
             }
             match e.name.as_str() {
                 "table-row" => self.row(e)?,
-                "table-rows" | "table-row-group" | "table-header-rows" => {
+                "table-row-group" => {
+                    self.level = self.level.saturating_add(1);
+                    let r = self.rows(e, depth + 1);
+                    self.level -= 1;
+                    r?;
+                }
+                "table-rows" | "table-header-rows" => {
                     self.rows(e, depth + 1)?;
                 }
                 _ => {}
@@ -840,18 +891,21 @@ impl TableReader<'_> {
             .and_then(|n| self.sizes.rows.get(n).copied().flatten());
         let row_hidden = hidden(r);
         let count = reps.min(MAX_ROWS.saturating_sub(self.row));
-        if count > 0 && (height.is_some() || row_hidden) {
+        let level = self.level.min(MAX_OUTLINE);
+        if count > 0 && (height.is_some() || row_hidden || level > 0) {
             let run = RowRange {
                 first: self.row,
                 count,
                 height,
                 hidden: row_hidden,
+                level,
             };
             match self.rows.last_mut() {
                 Some(last)
                     if last.first + last.count == run.first
                         && last.height == run.height
-                        && last.hidden == run.hidden =>
+                        && last.hidden == run.hidden
+                        && last.level == run.level =>
                 {
                     last.count += run.count;
                 }
@@ -1108,6 +1162,7 @@ pub fn read_ods(bytes: &[u8]) -> Result<SpreadsheetDoc> {
         read_names(t, Some(ti), &mut doc.names);
         let mut r = TableReader {
             row: 0,
+            level: 0,
             cells: Vec::new(),
             comments: Vec::new(),
             validations: Vec::new(),
@@ -1117,7 +1172,7 @@ pub fn read_ods(bytes: &[u8]) -> Result<SpreadsheetDoc> {
         };
         r.rows(t, 0)?;
         let mut columns = Vec::new();
-        read_columns(t, &sizes, &mut 0, &mut columns, 0);
+        read_columns(t, &sizes, &mut 0, &mut columns, 0, 0);
         let view = views.tables.get(t.attr(TABLE, "name").unwrap_or_default());
         doc.sheets.push(Sheet {
             name: t.attr(TABLE, "name").unwrap_or_default().to_owned(),
@@ -1188,7 +1243,11 @@ fn hidden(e: &Element) -> bool {
 /// Appends a run to `runs`, joining it to the previous one when contiguous and alike.
 fn push_column(runs: &mut Vec<ColumnRange>, r: ColumnRange) {
     if let Some(last) = runs.last_mut() {
-        if last.first + last.count == r.first && last.width == r.width && last.hidden == r.hidden {
+        if last.first + last.count == r.first
+            && last.width == r.width
+            && last.hidden == r.hidden
+            && last.level == r.level
+        {
             last.count += r.count;
             return;
         }
@@ -1203,6 +1262,7 @@ fn read_columns(
     col: &mut u32,
     out: &mut Vec<ColumnRange>,
     depth: usize,
+    level: u8,
 ) {
     if depth > dom::MAX_DEPTH {
         return;
@@ -1218,7 +1278,8 @@ fn read_columns(
                     .attr(TABLE, "style-name")
                     .and_then(|n| sizes.columns.get(n).copied().flatten());
                 let hidden = hidden(e);
-                if reps > 0 && (width.is_some() || hidden) {
+                let level = level.min(MAX_OUTLINE);
+                if reps > 0 && (width.is_some() || hidden || level > 0) {
                     push_column(
                         out,
                         ColumnRange {
@@ -1226,13 +1287,17 @@ fn read_columns(
                             count: reps,
                             width,
                             hidden,
+                            level,
                         },
                     );
                 }
                 *col = col.saturating_add(reps);
             }
-            "table-columns" | "table-column-group" | "table-header-columns" => {
-                read_columns(e, sizes, col, out, depth + 1);
+            "table-column-group" => {
+                read_columns(e, sizes, col, out, depth + 1, level.saturating_add(1));
+            }
+            "table-columns" | "table-header-columns" => {
+                read_columns(e, sizes, col, out, depth + 1, level);
             }
             _ => {}
         }
@@ -1589,8 +1654,9 @@ fn write_table<'a>(
             .iter()
             .rev()
             .find(|r| r.first <= c && c - r.first < r.count)
-            .map(|r| (r.width, r.hidden))
+            .map(|r| (r.width, r.hidden, r.level))
     };
+    let mut runs = Vec::new();
     let mut c = 0;
     while c < ncols {
         let here = col_at(c);
@@ -1598,8 +1664,24 @@ fn write_table<'a>(
         while c + n < ncols && col_at(c + n) == here {
             n += 1;
         }
+        runs.push((here, n));
+        c += n;
+    }
+    let tags = group_tags(
+        &runs
+            .iter()
+            .map(|(h, _)| h.map_or(0, |h| h.2))
+            .collect::<Vec<_>>(),
+        &runs
+            .iter()
+            .map(|(h, _)| h.is_some_and(|h| h.1))
+            .collect::<Vec<_>>(),
+        "table-column-group",
+    );
+    for ((here, n), (open, close)) in runs.into_iter().zip(tags) {
+        out.push_str(&open);
         out.push_str("<table:table-column");
-        if let Some((width, hidden)) = here {
+        if let Some((width, hidden, _)) = here {
             if let Some(w) = width {
                 let name = SizeStyles::name(&mut sizes.columns, w, "co");
                 out.push_str(&format!(r#" table:style-name="{name}""#));
@@ -1612,7 +1694,7 @@ fn write_table<'a>(
             out.push_str(&format!(r#" table:number-columns-repeated="{n}""#));
         }
         out.push_str("/>");
-        c += n;
+        out.push_str(&close);
     }
     // Rows change content only at these rows.
     let mut rows: Vec<&RowRange> = sheet
@@ -1655,11 +1737,27 @@ fn write_table<'a>(
     let end = breaks.last().copied().unwrap_or(0).max(1);
     breaks.insert(end);
     let bounds: Vec<u32> = breaks.into_iter().filter(|&b| b <= end).collect();
+    // Outline groups around the row segments.
+    let row_tags = {
+        let at = |a: u32| {
+            rows.iter()
+                .rev()
+                .find(|r| r.first <= a && a - r.first < r.count)
+                .map_or((0, false), |r| (r.level, r.hidden))
+        };
+        let segs: Vec<(u8, bool)> = bounds.windows(2).map(|w| at(w[0])).collect();
+        group_tags(
+            &segs.iter().map(|s| s.0).collect::<Vec<_>>(),
+            &segs.iter().map(|s| s.1).collect::<Vec<_>>(),
+            "table-row-group",
+        )
+    };
     let (mut ci, mut ri, mut mi, mut ni, mut vi) = (0, 0, 0, 0, 0);
     let mut live: Vec<&crate::ValidationArea> = Vec::new();
     let mut active: Vec<&MergedRange> = Vec::new();
-    for w in bounds.windows(2) {
+    for (w, (open, close)) in bounds.windows(2).zip(&row_tags) {
         let (a, b) = (w[0], w[1]);
+        out.push_str(open);
         while ri < rows.len() && rows[ri].first.saturating_add(rows[ri].count) <= a {
             ri += 1;
         }
@@ -1764,6 +1862,7 @@ fn write_table<'a>(
             write_empty(out, ncols);
         }
         out.push_str("</table:table-row>");
+        out.push_str(close);
     }
     write_names(out, names);
     out.push_str("</table:table>");
@@ -2118,18 +2217,21 @@ mod tests {
                             count: 1,
                             width: Some(120.5),
                             hidden: false,
+                            level: 0,
                         },
                         ColumnRange {
                             first: 2,
                             count: 2,
                             width: None,
                             hidden: true,
+                            level: 1,
                         },
                         ColumnRange {
                             first: 5,
                             count: 3,
                             width: Some(30.0),
                             hidden: false,
+                            level: 2,
                         },
                     ],
                     rows: vec![
@@ -2138,18 +2240,21 @@ mod tests {
                             count: 1,
                             height: Some(30.0),
                             hidden: false,
+                            level: 0,
                         },
                         RowRange {
                             first: 3,
                             count: 2,
                             height: None,
                             hidden: true,
+                            level: 1,
                         },
                         RowRange {
                             first: 100,
                             count: 1_000_000,
                             height: Some(12.75),
                             hidden: true,
+                            level: 3,
                         },
                     ],
                     merges: vec![
@@ -2402,13 +2507,15 @@ mod tests {
                     first: 0,
                     count: 1,
                     height: Some(36.0),
-                    hidden: false
+                    hidden: false,
+                    level: 0,
                 },
                 RowRange {
                     first: 2,
                     count: 1_048_574,
                     height: None,
-                    hidden: true
+                    hidden: true,
+                    level: 0,
                 }
             ]
         );

@@ -338,6 +338,8 @@ pub struct Sheet {
     pub comments: Vec<CellComment>,
     /// Hidden sheet: its table style's §19.689 `table:display="false"`.
     pub hidden: bool,
+    /// Page setup, written as the table's master page (§16.9).
+    pub page: Option<crate::PageSetup>,
     /// `table:print-ranges` (§19.690): the print area as an ODF address list.
     pub print_ranges: Option<String>,
     /// Cells with a data validation rule (`table:content-validation-name`).
@@ -870,12 +872,16 @@ pub fn read_ods(bytes: &[u8]) -> Result<SpreadsheetDoc> {
         .unwrap_or_default();
     // Data styles live in content.xml's automatic styles or in styles.xml.
     let mut codes = Vec::new();
+    let mut masters = std::collections::HashMap::new();
+    let mut table_masters: std::collections::HashMap<String, String> =
+        std::collections::HashMap::new();
     if let Some(Ok(styles)) = pkg.file("styles.xml").map(|b| dom::parse(b, "styles.xml")) {
         for part in ["styles", "automatic-styles"] {
             if let Some(el) = styles.child(OFFICE, part) {
                 crate::numfmt::read_number_styles(el, &mut codes);
             }
         }
+        masters = crate::ods_page::read_master_pages(&styles);
     }
     if let Some(auto) = content.child(OFFICE, "automatic-styles") {
         crate::numfmt::read_number_styles(auto, &mut codes);
@@ -900,6 +906,9 @@ pub fn read_ods(bytes: &[u8]) -> Result<SpreadsheetDoc> {
                 Some("table-cell") => doc.styles.push(read_cell_style(st)),
                 // §17.15 style:table-properties
                 Some("table") => {
+                    if let Some(m) = st.attr(STYLE, "master-page-name") {
+                        table_masters.insert(name.clone(), m.to_owned());
+                    }
                     if st
                         .child(STYLE, "table-properties")
                         .and_then(|p| p.attr(TABLE, "display"))
@@ -995,6 +1004,11 @@ pub fn read_ods(bytes: &[u8]) -> Result<SpreadsheetDoc> {
                 .get(t.attr(TABLE, "name").unwrap_or_default())
                 .copied(),
             print_ranges: t.attr(TABLE, "print-ranges").map(str::to_owned),
+            page: t
+                .attr(TABLE, "style-name")
+                .and_then(|n| table_masters.get(n))
+                .and_then(|m| masters.get(m))
+                .cloned(),
         });
     }
     Ok(doc)
@@ -1340,13 +1354,16 @@ fn write_table<'a>(
     sheet: &Sheet,
     sizes: &mut SizeStyles,
     names: impl Iterator<Item = &'a NamedExpression>,
+    page_index: Option<usize>,
 ) {
     use std::collections::BTreeSet;
     out.push_str(&format!(
         r#"<table:table table:name="{}""#,
         escape(&sheet.name)
     ));
-    if sheet.hidden {
+    if let Some(k) = page_index {
+        out.push_str(&format!(r#" table:style-name="taP{k}""#));
+    } else if sheet.hidden {
         out.push_str(&format!(r#" table:style-name="{HIDDEN_TABLE}""#));
     }
     if let Some(p) = sheet
@@ -1751,24 +1768,50 @@ pub fn write_ods(doc: &SpreadsheetDoc) -> Result<Vec<u8>> {
     let mut sizes = SizeStyles::default();
     let mut body = String::new();
     crate::ods_validation::write_validations(&mut body, &doc.validations);
+    // Sheets with a page setup get their own table style, page layout and master page.
+    let paged: Vec<(usize, &Sheet, &crate::PageSetup)> = doc
+        .sheets
+        .iter()
+        .filter_map(|s| s.page.as_ref().map(|p| (s, p)))
+        .enumerate()
+        .map(|(k, (s, p))| (k + 1, s, p))
+        .collect();
+    let mut k = 0;
     for (i, sheet) in doc.sheets.iter().enumerate() {
+        let page_index = sheet.page.is_some().then(|| {
+            k += 1;
+            k
+        });
         write_table(
             &mut body,
             sheet,
             &mut sizes,
             doc.names.iter().filter(|n| n.sheet == Some(i)),
+            page_index,
         );
     }
     write_names(&mut body, doc.names.iter().filter(|n| n.sheet.is_none()));
     write_database_ranges(&mut body, &doc.database_ranges);
     let mut content =
         format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-content {XMLNS}>");
-    let any_hidden = doc.sheets.iter().any(|s| s.hidden);
-    if !doc.styles.is_empty() || !sizes.columns.is_empty() || !sizes.rows.is_empty() || any_hidden {
+    let any_hidden = doc.sheets.iter().any(|s| s.hidden && s.page.is_none());
+    if !doc.styles.is_empty()
+        || !sizes.columns.is_empty()
+        || !sizes.rows.is_empty()
+        || any_hidden
+        || !paged.is_empty()
+    {
         content.push_str("<office:automatic-styles>");
         if any_hidden {
             content.push_str(&format!(
                 r#"<style:style style:name="{HIDDEN_TABLE}" style:family="table"><style:table-properties table:display="false"/></style:style>"#
+            ));
+        }
+        // §19.507 style:master-page-name ties a table to its page style.
+        for (k, s, _) in &paged {
+            content.push_str(&format!(
+                r#"<style:style style:name="taP{k}" style:family="table" style:master-page-name="Mp{k}"><style:table-properties table:display="{}"/></style:style>"#,
+                !s.hidden
             ));
         }
         for ns in &doc.number_styles {
@@ -1797,9 +1840,26 @@ pub fn write_ods(doc: &SpreadsheetDoc) -> Result<Vec<u8>> {
     content.push_str("<office:body><office:spreadsheet>");
     content.push_str(&body);
     content.push_str("</office:spreadsheet></office:body></office:document-content>");
-    let styles = format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-styles {XMLNS}><office:styles/></office:document-styles>"
+    let mut styles = format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-styles {XMLNS}><office:styles/>"
     );
+    if !paged.is_empty() {
+        styles.push_str("<office:automatic-styles>");
+        for (k, _, p) in &paged {
+            crate::ods_page::write_page_layout(&mut styles, &format!("pm{k}"), p);
+        }
+        styles.push_str("</office:automatic-styles><office:master-styles>");
+        for (k, _, p) in &paged {
+            crate::ods_page::write_master_page(
+                &mut styles,
+                &format!("Mp{k}"),
+                &format!("pm{k}"),
+                p,
+            );
+        }
+        styles.push_str("</office:master-styles>");
+    }
+    styles.push_str("</office:document-styles>");
     let mut files = vec![
         ("content.xml", "text/xml", content.into_bytes()),
         ("styles.xml", "text/xml", styles.into_bytes()),
@@ -1934,6 +1994,22 @@ mod tests {
                     hidden: false,
                     freeze: Some((1, 2)),
                     print_ranges: Some("'Bảng lương'.A1:'Bảng lương'.C3".into()),
+                    page: Some(crate::PageSetup {
+                        paper: Some((595.3, 841.9)),
+                        landscape: true,
+                        scale: Some(85),
+                        headings: true,
+                        center_v: true,
+                        header: crate::HfSet {
+                            odd: Some([
+                                Vec::new(),
+                                vec![crate::HfPart::Sheet],
+                                vec![crate::HfPart::Page],
+                            ]),
+                            ..crate::HfSet::default()
+                        },
+                        ..crate::PageSetup::default()
+                    }),
                     validations: vec![
                         crate::ValidationArea {
                             row: 0,

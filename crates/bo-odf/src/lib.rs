@@ -23,6 +23,7 @@ mod odp_anim;
 mod odp_shapes;
 mod odp_write;
 mod ods;
+mod ods_page;
 mod ods_validation;
 mod odt_read;
 mod odt_write;
@@ -43,6 +44,7 @@ pub use ods::{
     read_ods, write_ods, Cell, CellComment, CellStyle, CellValue, ColumnRange, DatabaseRange,
     FilterCondition, MergedRange, NamedExpression, NumberStyle, RowRange, Sheet, SpreadsheetDoc,
 };
+pub use ods_page::{HfPart, HfRegions, HfSet, Margins, PageSetup};
 pub use ods_validation::{ContentValidation, ValidationArea, ValidationMessage};
 pub use odt_read::read_odt;
 pub use odt_write::write_odt;

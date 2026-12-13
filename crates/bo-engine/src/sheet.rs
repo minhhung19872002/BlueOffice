@@ -873,6 +873,9 @@ fn from_ods(src: &bo_odf::SpreadsheetDoc) -> Workbook {
         }
         ods_axes_to_sheet(os, &mut ws);
         validations_from_ods(src, os, &mut ws);
+        if let Some(p) = &os.page {
+            page_from_ods(p, &mut ws);
+        }
         ws.print_area = os
             .print_ranges
             .as_deref()
@@ -1350,6 +1353,199 @@ fn filter_from_ods(groups: &[Vec<bo_odf::FilterCondition>]) -> Vec<bo_model::she
     cols
 }
 
+/// ECMA-376 Part 1, §18.3.1.63 pageSetup `paperSize` codes with their portrait size in points.
+const PAPER_SIZES: [(u32, f64, f64); 8] = [
+    (1, 612.0, 792.0),    // Letter 8.5 × 11 in
+    (3, 792.0, 1224.0),   // Tabloid 11 × 17 in
+    (5, 612.0, 1008.0),   // Legal 8.5 × 14 in
+    (7, 522.0, 756.0),    // Executive 7.25 × 10.5 in
+    (8, 841.89, 1190.55), // A3 297 × 420 mm
+    (9, 595.28, 841.89),  // A4 210 × 297 mm
+    (11, 419.53, 595.28), // A5 148 × 210 mm
+    (13, 515.91, 728.5),  // B5 (JIS) 182 × 257 mm
+];
+
+/// Excel header/footer codes (§18.3.1.46 oddHeader) → ODF regions; formatting codes are
+/// dropped.
+fn hf_to_ods(code: &str) -> bo_odf::HfRegions {
+    use bo_sheet::headerfooter::{parse, HfField, HfPiece};
+    let parts = |pieces: &[HfPiece]| -> Vec<bo_odf::HfPart> {
+        let mut out: Vec<bo_odf::HfPart> = Vec::new();
+        for p in pieces {
+            let part = match &p.field {
+                HfField::Text(t) => {
+                    if let Some(bo_odf::HfPart::Text(last)) = out.last_mut() {
+                        last.push_str(t);
+                        continue;
+                    }
+                    bo_odf::HfPart::Text(t.clone())
+                }
+                HfField::Page => bo_odf::HfPart::Page,
+                HfField::Pages => bo_odf::HfPart::Pages,
+                HfField::Date => bo_odf::HfPart::Date,
+                HfField::Time => bo_odf::HfPart::Time,
+                HfField::Path => bo_odf::HfPart::Path,
+                HfField::File => bo_odf::HfPart::File,
+                HfField::Sheet => bo_odf::HfPart::Sheet,
+                HfField::Picture => continue,
+            };
+            out.push(part);
+        }
+        out
+    };
+    let t = parse(code);
+    [parts(&t.left), parts(&t.center), parts(&t.right)]
+}
+
+/// ODF regions → Excel header/footer codes.
+fn hf_from_ods(r: &bo_odf::HfRegions) -> String {
+    let mut out = String::new();
+    for (code, parts) in ["&L", "&C", "&R"].iter().zip(r) {
+        if parts.is_empty() {
+            continue;
+        }
+        out.push_str(code);
+        for p in parts {
+            match p {
+                bo_odf::HfPart::Text(t) => out.push_str(&t.replace('&', "&&")),
+                bo_odf::HfPart::Page => out.push_str("&P"),
+                bo_odf::HfPart::Pages => out.push_str("&N"),
+                bo_odf::HfPart::Date => out.push_str("&D"),
+                bo_odf::HfPart::Time => out.push_str("&T"),
+                bo_odf::HfPart::Sheet => out.push_str("&A"),
+                bo_odf::HfPart::File => out.push_str("&F"),
+                bo_odf::HfPart::Path => out.push_str("&Z"),
+            }
+        }
+    }
+    out
+}
+
+/// §18.3.1.63 pageSetup, §18.3.1.62 pageMargins, §18.3.1.70 printOptions and §18.3.1.46
+/// headerFooter → ODF page layout and master page.
+fn page_to_ods(ws: &Worksheet) -> Option<bo_odf::PageSetup> {
+    let ps = &ws.page_setup;
+    let any_hf = [&ps.odd_header, &ps.odd_footer]
+        .iter()
+        .any(|h| h.as_deref().is_some_and(|t| !t.is_empty()));
+    if !ps.has_page_setup && !ps.has_print_options && ps.margins.is_none() && !any_hf {
+        return None;
+    }
+    let hf = |t: &Option<String>| t.as_deref().filter(|t| !t.is_empty()).map(hf_to_ods);
+    let fit = ws.props.fit_to_page == Some(true);
+    Some(bo_odf::PageSetup {
+        paper: ps
+            .paper_size
+            .and_then(|c| PAPER_SIZES.iter().find(|p| p.0 == c))
+            .map(|p| (p.1, p.2)),
+        landscape: ps.orientation.as_deref() == Some("landscape"),
+        margins: ps.margins.as_ref().map(|m| bo_odf::Margins {
+            left: m.left * 72.0,
+            right: m.right * 72.0,
+            top: m.top * 72.0,
+            bottom: m.bottom * 72.0,
+            header: m.header * 72.0,
+            footer: m.footer * 72.0,
+        }),
+        scale: if fit {
+            None
+        } else {
+            ps.scale.filter(|&s| s != 100)
+        },
+        fit: fit.then(|| (ps.fit_to_width.unwrap_or(1), ps.fit_to_height.unwrap_or(1))),
+        first_page: {
+            let attr = |n: &str| {
+                ps.attrs
+                    .iter()
+                    .find(|(k, _)| k == n)
+                    .map(|(_, v)| v.as_str())
+            };
+            matches!(attr("useFirstPageNumber"), Some("1" | "true"))
+                .then(|| attr("firstPageNumber").and_then(|v| v.trim().parse().ok()))
+                .flatten()
+        },
+        grid: ps.print_grid_lines,
+        headings: ps.print_headings,
+        center_h: ps.horizontal_centered,
+        center_v: ps.vertical_centered,
+        header: bo_odf::HfSet {
+            odd: hf(&ps.odd_header),
+            even: if ps.different_odd_even {
+                hf(&ps.even_header)
+            } else {
+                None
+            },
+            first: if ps.different_first {
+                hf(&ps.first_header)
+            } else {
+                None
+            },
+        },
+        footer: bo_odf::HfSet {
+            odd: hf(&ps.odd_footer),
+            even: if ps.different_odd_even {
+                hf(&ps.even_footer)
+            } else {
+                None
+            },
+            first: if ps.different_first {
+                hf(&ps.first_footer)
+            } else {
+                None
+            },
+        },
+    })
+}
+
+/// The inverse of [`page_to_ods`].
+fn page_from_ods(p: &bo_odf::PageSetup, ws: &mut Worksheet) {
+    let ps = &mut ws.page_setup;
+    ps.has_page_setup = true;
+    ps.paper_size = p.paper.and_then(|(w, h)| {
+        PAPER_SIZES
+            .iter()
+            .find(|s| (s.1 - w).abs() < 2.0 && (s.2 - h).abs() < 2.0)
+            .map(|s| s.0)
+    });
+    ps.orientation = Some(if p.landscape { "landscape" } else { "portrait" }.to_owned());
+    // Points → inches, rounded to 1/10 000 in so 21.6 pt reads back as 0.3.
+    let inch = |v: f64| (v / 72.0 * 10_000.0).round() / 10_000.0;
+    ps.margins = p.margins.map(|m| bo_model::sheet::PageMargins {
+        left: inch(m.left),
+        right: inch(m.right),
+        top: inch(m.top),
+        bottom: inch(m.bottom),
+        header: inch(m.header),
+        footer: inch(m.footer),
+    });
+    if let Some(n) = p.first_page {
+        ps.attrs
+            .retain(|(k, _)| k != "firstPageNumber" && k != "useFirstPageNumber");
+        ps.attrs.push(("firstPageNumber".into(), n.to_string()));
+        ps.attrs.push(("useFirstPageNumber".into(), "1".into()));
+    }
+    ps.scale = p.scale;
+    if let Some((w, h)) = p.fit {
+        ws.props.fit_to_page = Some(true);
+        ps.fit_to_width = Some(w);
+        ps.fit_to_height = Some(h);
+    }
+    ps.print_grid_lines = p.grid;
+    ps.print_headings = p.headings;
+    ps.horizontal_centered = p.center_h;
+    ps.vertical_centered = p.center_v;
+    ps.has_print_options = p.grid || p.headings || p.center_h || p.center_v;
+    let code = |r: Option<&bo_odf::HfRegions>| r.map(hf_from_ods);
+    ps.odd_header = code(p.header.odd.as_ref());
+    ps.odd_footer = code(p.footer.odd.as_ref());
+    ps.even_header = code(p.header.even.as_ref());
+    ps.even_footer = code(p.footer.even.as_ref());
+    ps.first_header = code(p.header.first.as_ref());
+    ps.first_footer = code(p.footer.first.as_ref());
+    ps.different_odd_even = p.header.even.is_some() || p.footer.even.is_some();
+    ps.different_first = p.header.first.is_some() || p.footer.first.is_some();
+}
+
 /// An A1 formula (no `=`) as an OpenFormula expression without the `of:=` prefix.
 fn of_expr(f: &str) -> String {
     let of = bo_odf::to_openformula(f.trim().trim_start_matches('='));
@@ -1704,6 +1900,7 @@ pub fn workbook_to_ods(wb: &Workbook, locale: &Locale) -> bo_odf::SpreadsheetDoc
         };
         sheet_axes_to_ods(wb, ws, &mut sheet);
         validations_to_ods(si, ws, &mut doc, &mut sheet);
+        sheet.page = page_to_ods(ws);
         // §18.2.6 _xlnm.Print_Area → §19.690 table:print-ranges.
         sheet.print_ranges = ws
             .print_area
@@ -3949,6 +4146,58 @@ mod tests {
             };
             assert_eq!(filter(&back), filter(&e), "{name}");
             assert_ne!(filter(&e).columns, Vec::new());
+        }
+    }
+
+    #[test]
+    fn ods_keeps_page_setup_headers_and_footers() {
+        // What the page looks like: header/footer text and fields (formatting codes are not
+        // kept), paper, orientation, margins, scaling and print options.
+        let page = |e: &SheetEngine| -> Vec<String> {
+            e.workbook()
+                .unwrap()
+                .sheets
+                .iter()
+                .map(|ws| {
+                    let ps = &ws.page_setup;
+                    let fit = ws.props.fit_to_page == Some(true);
+                    let hf = |t: &Option<String>| t.as_deref().map(super::hf_to_ods);
+                    let m = ps.margins.as_ref().map(|m| {
+                        [m.left, m.right, m.top, m.bottom, m.header, m.footer]
+                            .map(|v| format!("{v:.3}"))
+                    });
+                    format!(
+                        "{:?} {} {m:?} {:?} {:?} {} {} {} {} {:?} {:?} {:?} {:?} {:?} {:?}",
+                        ps.paper_size,
+                        ps.orientation.as_deref() == Some("landscape"),
+                        if fit { None } else { ps.scale },
+                        fit.then_some((ps.fit_to_width, ps.fit_to_height)),
+                        ps.print_grid_lines,
+                        ps.print_headings,
+                        ps.horizontal_centered,
+                        ps.vertical_centered,
+                        hf(&ps.odd_header),
+                        hf(&ps.odd_footer),
+                        hf(&ps.even_header).filter(|_| ps.different_odd_even),
+                        hf(&ps.even_footer).filter(|_| ps.different_odd_even),
+                        hf(&ps.first_header).filter(|_| ps.different_first),
+                        hf(&ps.first_footer).filter(|_| ps.different_first),
+                    )
+                })
+                .collect()
+        };
+        for name in ["page-1.xlsx", "page-2.xlsx", "page-3.xlsx"] {
+            let bytes = std::fs::read(format!(
+                "{}/../../tests/corpus/sheet/{name}",
+                env!("CARGO_MANIFEST_DIR")
+            ))
+            .unwrap();
+            let mut e = SheetEngine::with_bundled_fonts();
+            e.open(&bytes, name).unwrap();
+            let ods = e.save("ods", 0).unwrap();
+            let mut back = SheetEngine::with_bundled_fonts();
+            back.open(&ods, "a.ods").unwrap();
+            assert_eq!(page(&back), page(&e), "{name}");
         }
     }
 

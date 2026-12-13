@@ -760,6 +760,20 @@ public sealed class CollabRoom
 
             var checkpointAt = _checkpointAt;
             using var activity = Activity.StartActivity("collab.save");
+            try
+            {
+                // An OpenDocument file keeps its type (the checkpoint stays what the editors sent).
+                using var scope = _svc.Scopes.CreateScope();
+                content = await OdfSaving.ForFileAsync(
+                    session.File.Name, content, scope.ServiceProvider.GetRequiredService<IDocumentConverter>(), ct);
+            }
+            catch (ConversionException e)
+            {
+                _svc.Logger.LogWarning("Save of {Room} failed: {Error}", Key, e.Message);
+                await WithGateAsync(() => Broadcast(new { type = "save-error", message = e.Message }));
+                return new SaveResult(SaveOutcome.Failed, null, e.Message);
+            }
+
             var note = "Edited in BlueOffice by " + string.Join(", ", editorNames);
             HostPutResult result;
             try

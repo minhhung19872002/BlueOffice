@@ -28,7 +28,8 @@ public sealed class BoCliConverter(IOptions<BoCliOptions> options, ILogger<BoCli
     {
         var opts = options.Value;
         var ext = Path.GetExtension(fileName);
-        if (!opts.AllowedExtensions.Contains(ext, StringComparer.OrdinalIgnoreCase) || !Jobs.ConversionFormats.TargetsFor(ext).Contains("pdf"))
+        var to = target.Extension();
+        if (!opts.AllowedExtensions.Contains(ext, StringComparer.OrdinalIgnoreCase) || !Jobs.ConversionFormats.TargetsFor(ext).Contains(to))
         {
             throw new ConversionException($"Unsupported input type '{ext}'.");
         }
@@ -38,7 +39,7 @@ public sealed class BoCliConverter(IOptions<BoCliOptions> options, ILogger<BoCli
         {
             // Never trust the client file name for paths.
             var inPath = Path.Combine(dir.FullName, "input" + ext.ToLowerInvariant());
-            var outPath = Path.Combine(dir.FullName, "output.pdf");
+            var outPath = Path.Combine(dir.FullName, "output." + to);
             await using (var fs = File.Create(inPath))
             {
                 await CopyLimitedAsync(input, fs, opts.MaxInputBytes, ct);
@@ -53,7 +54,7 @@ public sealed class BoCliConverter(IOptions<BoCliOptions> options, ILogger<BoCli
                 UseShellExecute = false,
                 WorkingDirectory = dir.FullName,
             };
-            foreach (var a in new[] { "convert", inPath, "--to", "pdf", "--out", outPath })
+            foreach (var a in new[] { "convert", inPath, "--to", to, "--out", outPath })
             {
                 psi.ArgumentList.Add(a);
             }
@@ -79,8 +80,8 @@ public sealed class BoCliConverter(IOptions<BoCliOptions> options, ILogger<BoCli
                 throw new ConversionException(err.Trim());
             }
 
-            var name = Path.GetFileNameWithoutExtension(fileName) + ".pdf";
-            return new ConversionResult(await File.ReadAllBytesAsync(outPath, ct), "application/pdf", name);
+            var name = Path.GetFileNameWithoutExtension(fileName) + "." + to;
+            return new ConversionResult(await File.ReadAllBytesAsync(outPath, ct), target.MediaType(), name);
         }
         finally
         {

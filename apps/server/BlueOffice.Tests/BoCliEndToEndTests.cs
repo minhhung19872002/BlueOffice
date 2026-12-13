@@ -134,15 +134,17 @@ public sealed class BoCliEndToEndTests : IDisposable
         AssertZipWith(await OkBytesAsync(await PostAsync("/convert", xlsx, "b.xlsx", ("to", "ods")), "application/vnd.oasis.opendocument.spreadsheet"), "content.xml");
         Assert.Contains("Chuỗi 1", System.Text.Encoding.UTF8.GetString(await OkBytesAsync(await PostAsync("/convert", xlsx, "b.xlsx", ("to", "csv")), "text/csv")), StringComparison.Ordinal);
 
-        // .pptx → .pptx (normalised by the engine); .ppt → .odp / text (no PresentationML writer for it yet).
+        // .pptx → .pptx (normalised by the engine) / .odp (slides as they show); .ppt → .odp / text (no PresentationML
+        // writer for it yet).
         var pptx = await File.ReadAllBytesAsync(Corpus("slide/slide-text-bullets.pptx"));
         AssertZipWith(await OkBytesAsync(await PostAsync("/convert", pptx, "c.pptx", ("to", "pptx")), Pptx), "ppt/presentation.xml");
+        AssertZipWith(await OkBytesAsync(await PostAsync("/convert", pptx, "c.pptx", ("to", "odp")), "application/vnd.oasis.opendocument.presentation"), "content.xml");
         var ppt = await File.ReadAllBytesAsync(Fixture("sample.ppt"));
         AssertZipWith(await OkBytesAsync(await PostAsync("/convert", ppt, "Trình chiếu cũ.ppt", ("to", "odp")), "application/vnd.oasis.opendocument.presentation"), "content.xml");
         Assert.NotEmpty(await OkBytesAsync(await PostAsync("/convert", ppt, "Trình chiếu cũ.ppt", ("to", "txt")), "text/plain"));
 
         // Pairs bo-cli cannot do: 422 without running it.
-        foreach (var (bytes, name, to) in new[] { (pptx, "c.pptx", "odp"), (ppt, "d.ppt", "pptx"), (xlsx, "b.xlsx", "docx"), (docx, "a.docx", "csv") })
+        foreach (var (bytes, name, to) in new[] { (pptx, "c.pptx", "csv"), (ppt, "d.ppt", "pptx"), (xlsx, "b.xlsx", "docx"), (docx, "a.docx", "csv") })
         {
             var refused = await PostAsync("/convert", bytes, name, ("to", to));
             Assert.True(refused.StatusCode == HttpStatusCode.UnprocessableEntity, $"{name} → {to}: {(int)refused.StatusCode}");

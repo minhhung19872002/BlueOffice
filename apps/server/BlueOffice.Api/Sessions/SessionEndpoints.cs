@@ -168,10 +168,20 @@ public static class SessionEndpoints
             Results.Ok(await mentions.NotifyAsync(Require(id, req, store, time), body, ct)));
 
         // Offline edits (desktop/web cache) uploaded with the version they were based on; conflicts produce a copy.
-        api.MapPost("/{id}/sync", async (string id, string baseVersion, HttpRequest req, SessionStore store, SessionService sessions, StorageOptions storage, TimeProvider time, CancellationToken ct) =>
+        api.MapPost("/{id}/sync", async (string id, string baseVersion, HttpRequest req, SessionStore store, SessionService sessions, StorageOptions storage, IDocumentConverter converter, TimeProvider time, CancellationToken ct) =>
         {
             var s = Require(id, req, store, time);
             var content = await ReadBodyAsync(req, storage.MaxUploadBytes, ct);
+            try
+            {
+                // An OpenDocument file (and its conflict copy) keeps its type.
+                content = await OdfSaving.ForFileAsync(s.File.Name, content, converter, ct);
+            }
+            catch (ConversionException e)
+            {
+                return Results.Problem(e.Message, statusCode: StatusCodes.Status422UnprocessableEntity);
+            }
+
             return Results.Ok(await sessions.SyncOfflineAsync(s, content, baseVersion, ct));
         }).DisableAntiforgery();
 
@@ -244,6 +254,7 @@ public static class SessionEndpoints
         AuditService audit,
         IHostNotifier notifier,
         StorageOptions storage,
+        IDocumentConverter converter,
         TimeProvider time,
         CancellationToken ct)
     {
@@ -257,7 +268,17 @@ public static class SessionEndpoints
                 : Results.Ok(new { outcome = System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(r.Outcome.ToString()), version = r.Version, message = r.Message });
         }
 
-        // No collaboration room (single user without WebSocket): write straight to the host.
+        // No collaboration room (single user without WebSocket): write straight to the host, an OpenDocument file in its
+        // own type.
+        try
+        {
+            content = await OdfSaving.ForFileAsync(s.File.Name, content, converter, ct);
+        }
+        catch (ConversionException e)
+        {
+            return Results.Problem(e.Message, statusCode: StatusCodes.Status422UnprocessableEntity);
+        }
+
         try
         {
             var result = await s.Storage.PutContentsAsync(s.Context, s.FileId, content,
@@ -457,7 +478,7 @@ public static class SessionEndpoints
             {
                 sb.Append($"      <action name=\"view\" ext=\"{ext}\" default=\"true\" urlsrc=\"{Url("view")}\" />\n");
 
-                // PutFile cannot change a file's type and the editors save OOXML: ODF / legacy binaries are view only.
+                // PutFile cannot change a file's type: legacy binaries are view only (ODF saves are converted back, OdfSaving).
                 if (SessionService.WopiEditable("x." + ext))
                 {
                     sb.Append($"      <action name=\"edit\" ext=\"{ext}\" requires=\"locks,update\" urlsrc=\"{Url("edit")}\" />\n");

@@ -128,12 +128,14 @@ public sealed class SessionService(
         readOnly ? info with { Permissions = info.Permissions with { Edit = false, Comment = false } } : info;
 
     /// <summary>
-    /// True when a WOPI file of this name may be edited: OOXML types the editors save as such (PutFile cannot change a
-    /// file's type; ODF and legacy binaries are view only, docs/wopi-bluedrive.md §2).
+    /// True when a WOPI file of this name may be edited: OOXML types the editors save as such, and OpenDocument types
+    /// (saves are converted back to the file's type, <see cref="OdfSaving"/>). PutFile cannot change a file's type: legacy
+    /// binaries are view only (docs/wopi-bluedrive.md §2).
     /// </summary>
     public static bool WopiEditable(string fileName) => Path.GetExtension(fileName).ToLowerInvariant() is
         ".docx" or ".docm" or ".dotx" or ".dotm" or ".xlsx" or ".xlsm" or ".xltx" or ".xltm"
-        or ".pptx" or ".pptm" or ".potx" or ".potm" or ".ppsx" or ".ppsm";
+        or ".pptx" or ".pptm" or ".potx" or ".potm" or ".ppsx" or ".ppsm"
+        or ".odt" or ".ods" or ".odp";
 
     /// <summary>
     /// WOPI <c>access_token_ttl</c>: milliseconds since 1970-01-01 UTC, an absolute time (Microsoft "host page", read

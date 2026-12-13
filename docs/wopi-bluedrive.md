@@ -1,6 +1,8 @@
 # Hợp đồng WOPI: BlueOffice (WOPI client) ↔ BlueDrive (WOPI host)
 
-Phiên bản 1.0 · 2026-12-07 · Nhánh `feat/blueid`
+Phiên bản 1.1 · 2026-12-13 (1.0: 2026-12-07) · Nhánh `feat/blueid`
+
+1.1: thêm `edit` / `editnew` cho `.odt`, `.ods`, `.odp` (§2). Host không phải đổi gì ngoài tải lại discovery.
 
 BlueOffice là **WOPI client**: nó có trình soạn và gọi tới host. BlueDrive là **WOPI host**: nó giữ tệp, cấp token và đặt trình
 soạn trong iframe. BOHP (`docs/bohp.md`) vẫn chạy song song. Hợp đồng này cho phép BlueDrive (hoặc host WOPI bất kỳ) mở
@@ -58,17 +60,21 @@ Bảng hành động theo đuôi tệp:
 
 | Ứng dụng | `view` | `edit`, `editnew` |
 |---|---|---|
-| BlueDoc | docx, docm, dotx, dotm, doc, odt | docx, docm, dotx, dotm |
-| BlueSheet | xlsx, xlsm, xltx, xltm, xls, ods | xlsx, xlsm, xltx, xltm |
-| BlueSlide | pptx, pptm, potx, potm, ppsx, ppsm, ppt, odp | pptx, pptm, potx, potm, ppsx, ppsm |
+| BlueDoc | docx, docm, dotx, dotm, doc, odt | docx, docm, dotx, dotm, odt |
+| BlueSheet | xlsx, xlsm, xltx, xltm, xls, ods | xlsx, xlsm, xltx, xltm, ods |
+| BlueSlide | pptx, pptm, potx, potm, ppsx, ppsm, ppt, odp | pptx, pptm, potx, potm, ppsx, ppsm, odp |
 
-**odt, ods, odp, doc, xls, ppt chỉ có `view`.** Lý do:
-- PutFile không đổi được đuôi tệp, và trình soạn lưu ra OOXML. Nếu cho sửa, nội dung .docx sẽ bị ghi vào tệp .odt.
-- Bộ ghi ODF của BlueOffice còn đơn giản: .odt giữ đoạn văn, định dạng chữ (style được làm phẳng), bảng, ảnh, danh sách, đầu/chân trang, chú thích, liên kết, hình và hộp văn bản (chưa giữ nhóm hình; thay đổi đang theo dõi lưu ở trạng thái đã chấp nhận), .ods không giữ biểu đồ, chưa có bộ ghi ODP.
+**doc, xls, ppt chỉ có `view`**: PutFile không đổi được đuôi tệp, và BlueOffice không ghi các định dạng nhị phân cũ.
+Server cũng tự chặn: mở phiên WOPI cho một tệp có đuôi chỉ-xem thì phiên ở chế độ xem, dù action là `edit`.
 
-Khi các bộ ghi ODF giữ đủ nội dung, BlueOffice sẽ thêm `edit` cho ODF ở phiên bản sau của hợp đồng. Phía host không phải
-đổi gì, chỉ cần tải lại discovery. Server cũng tự chặn: mở phiên WOPI cho một tệp có đuôi chỉ-xem thì phiên ở chế độ xem,
-dù action là `edit`.
+**odt, ods, odp sửa được từ 1.1.** Trình soạn vẫn làm việc trên OOXML; khi ghi về host (lưu tay, tự lưu, phòng cộng tác,
+đồng bộ offline và bản sao xung đột), server chuyển nội dung sang đúng loại của tệp bằng bộ ghi ODF của BlueOffice (cùng bộ
+ghi với "Lưu thành" trong trình soạn) rồi mới gọi PutFile. Nội dung đã là ODF đúng loại (gói có mục `mimetype` khớp, ODF 1.3
+phần 2 §3.3) được ghi nguyên. Không chuyển được thì không ghi gì: lưu tay nhận 422, phòng cộng tác báo `save-error`.
+Bộ ghi ODF giữ: .odt — đoạn văn, định dạng chữ, bảng, ảnh, danh sách, đầu/chân trang, chú thích, liên kết, hình, hộp văn
+bản, nhóm hình, viền và nền đoạn, viền trang (thay đổi đang theo dõi lưu ở trạng thái đã chấp nhận); .ods — giá trị, công
+thức, kiểu ô (chưa giữ biểu đồ); .odp — trang chiếu như đang hiển thị: hình, chữ, danh sách, bảng, SmartArt (thành hình),
+biểu đồ (thành ảnh), ảnh, nền, ghi chú (chưa giữ hiệu ứng động, chuyển trang, đa phương tiện).
 
 Placeholder trong `urlsrc` theo quy tắc Microsoft:
 - `<ui=UI_LLCC&>`: thay bằng ngôn ngữ, ví dụ `ui=vi-VN&`; bỏ cả cụm nếu không dùng.
@@ -300,5 +306,5 @@ BlueOffice giữ tin trong hàng đợi tới khi host gửi `Host_PostmessageRe
 
 ## 9. Chưa làm ở phiên bản này
 
-- `edit` cho ODF và định dạng nhị phân cũ (§2).
+- `edit` cho định dạng nhị phân cũ .doc/.xls/.ppt (§2).
 - Bộ kiểm WOPI Validator của Microsoft kiểm host chứ không kiểm client. Đã chạy với host giả lập: 32/32 ca lõi đạt (2026-12-07). Kết quả và lý do bỏ nhóm ProofKeys ở `docs/PROGRESS.md` mục "Hạn chế đã biết" 11. Drive có thể chạy bộ kiểm này với host thật của mình.

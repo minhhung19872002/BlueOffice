@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Xunit;
 
 namespace BlueOffice.Tests;
@@ -600,15 +601,97 @@ public sealed class WopiTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task TheViewActionAndOdfFilesOpenReadOnly()
+    public async Task TheViewActionAndLegacyFilesOpenReadOnly()
     {
         Assert.Equal("view", (await OpenAsync(action: "view")).GetProperty("mode").GetString());
 
-        // PutFile cannot change the type of a file and the editors save OOXML: an .odt is never written back.
-        _wopi.Files["notes"] = "odt"u8.ToArray();
+        // PutFile cannot change the type of a file and the editors save OOXML: a .doc is never written back.
+        _wopi.Files["notes"] = "doc"u8.ToArray();
+        _wopi.Versions["notes"] = 1;
+        _wopi.Names["notes"] = "notes.doc";
+        Assert.Equal("view", (await OpenAsync(file: "notes")).GetProperty("mode").GetString());
+    }
+
+    /// <summary>The start of an OpenDocument package: the stored <c>mimetype</c> entry (ODF 1.3 Part 2, §3.3).</summary>
+    internal static byte[] OdfHead(string mediaType, string rest = "")
+    {
+        var mt = Encoding.ASCII.GetBytes(mediaType);
+        var b = new List<byte>();
+        b.AddRange("PK\u0003\u0004"u8.ToArray());
+        b.AddRange(new byte[] { 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 });
+        b.AddRange(BitConverter.GetBytes(mt.Length));
+        b.AddRange(BitConverter.GetBytes(mt.Length));
+        b.AddRange(new byte[] { 8, 0, 0, 0 });
+        b.AddRange("mimetype"u8.ToArray());
+        b.AddRange(mt);
+        b.AddRange(Encoding.UTF8.GetBytes(rest));
+        return [.. b];
+    }
+
+    private sealed class OdfConverter : BlueOffice.Domain.IDocumentConverter
+    {
+        public List<(string Name, BlueOffice.Domain.ConversionTarget Target, string Content)> Calls { get; } = [];
+
+        public bool Fail { get; set; }
+
+        public async Task<BlueOffice.Domain.ConversionResult> ConvertAsync(Stream input, string fileName, BlueOffice.Domain.ConversionTarget target, CancellationToken ct)
+        {
+            using var r = new StreamReader(input);
+            var content = await r.ReadToEndAsync(ct);
+            Calls.Add((fileName, target, content));
+            if (Fail)
+            {
+                throw new BlueOffice.Domain.ConversionException("not a document");
+            }
+
+            var mt = BlueOffice.Domain.ConversionTargets.MediaType(target);
+            return new BlueOffice.Domain.ConversionResult(OdfHead(mt, "<" + content + ">"), mt, "out." + BlueOffice.Domain.ConversionTargets.Extension(target));
+        }
+    }
+
+    [Fact]
+    public async Task OdfFilesAreEditedAndSavedInTheirOwnType()
+    {
+        var converter = new OdfConverter();
+        using var app = _app.WithWebHostBuilder(b => b.ConfigureServices(s =>
+        {
+            s.RemoveAll<BlueOffice.Domain.IDocumentConverter>();
+            s.AddSingleton<BlueOffice.Domain.IDocumentConverter>(converter);
+        }));
+
+        // This app instance publishes its own proof keys.
+        _wopi.Proofs = WopiProofValidator.FromDiscovery(System.Xml.Linq.XDocument.Parse(
+            await app.CreateClient().GetStringAsync(new Uri("/hosting/discovery", UriKind.Relative))));
+        _wopi.Files["notes"] = OdfHead("application/vnd.oasis.opendocument.text");
         _wopi.Versions["notes"] = 1;
         _wopi.Names["notes"] = "notes.odt";
-        Assert.Equal("view", (await OpenAsync(file: "notes")).GetProperty("mode").GetString());
+        using var form = Form(FakeWopiHost.Token);
+        var opened = await app.CreateClient().PostAsync(EditUri("edit", "notes"), form);
+        Assert.Equal(HttpStatusCode.OK, opened.StatusCode);
+        var s = await opened.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("edit", s.GetProperty("mode").GetString());
+        var c = app.CreateClient();
+        c.DefaultRequestHeaders.Add(SessionEndpoints.TokenHeader, s.GetProperty("sessionToken").GetString());
+
+        // The editor saves OOXML: the host file gets an .odt converted from it.
+        var r = await SaveAsync(c, s, "docx bytes");
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        var call = Assert.Single(converter.Calls);
+        Assert.Equal(("content.docx", BlueOffice.Domain.ConversionTarget.Odt, "docx bytes"), call);
+        Assert.Equal(OdfHead("application/vnd.oasis.opendocument.text", "<docx bytes>"), _wopi.Files["notes"]);
+
+        // Content already in the file's type is written as it is.
+        var odt = OdfHead("application/vnd.oasis.opendocument.text", "own");
+        r = await c.PostAsync(new Uri($"/api/sessions/{Sid(s)}/checkpoint?save=true", UriKind.Relative), new ByteArrayContent(odt));
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        Assert.Single(converter.Calls);
+        Assert.Equal(odt, _wopi.Files["notes"]);
+
+        // Another OpenDocument type is not the file's type: converted (and refused when it cannot be).
+        converter.Fail = true;
+        r = await c.PostAsync(new Uri($"/api/sessions/{Sid(s)}/checkpoint?save=true", UriKind.Relative), new ByteArrayContent(OdfHead("application/vnd.oasis.opendocument.spreadsheet")));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, r.StatusCode);
+        Assert.Equal(odt, _wopi.Files["notes"]);
     }
 
     [Fact]
@@ -842,8 +925,14 @@ public sealed class WopiTests : IAsyncLifetime
             Assert.Equal(["view", "edit", "editnew"], Actions(ext));
         }
 
-        // PutFile cannot change a file's type and the editors save OOXML: ODF and legacy binaries are view only.
-        foreach (var ext in new[] { "odt", "ods", "odp", "doc", "xls", "ppt" })
+        // OpenDocument files are edited (saves are converted back to their type).
+        foreach (var ext in new[] { "odt", "ods", "odp" })
+        {
+            Assert.Equal(["view", "edit", "editnew"], Actions(ext));
+        }
+
+        // PutFile cannot change a file's type and the editors save OOXML: legacy binaries are view only.
+        foreach (var ext in new[] { "doc", "xls", "ppt" })
         {
             Assert.Equal(["view"], Actions(ext));
         }

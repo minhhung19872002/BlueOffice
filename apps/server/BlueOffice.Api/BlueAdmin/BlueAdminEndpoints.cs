@@ -14,6 +14,15 @@ public sealed class BlueAdminOptions
 {
     /// <summary>Public address of the BlueOffice web app (dev <c>http://localhost:5310</c>).</summary>
     public string WebUrl { get; set; } = "http://localhost:5310";
+
+    /// <summary>
+    /// Address of BlueAdmin's API (contract 2.5, e.g. <c>https://admin.blue.test</c>): the organization's custom app tiles come from
+    /// <c>{ApiUrl}/api/launcher/tiles</c>. Empty: no tiles.
+    /// </summary>
+    public string? ApiUrl { get; set; }
+
+    /// <summary>BlueAdmin's resource identifier at BlueID (<c>BID_RESOURCE_ADMIN</c>), the target of the <c>launcher.read</c> exchange.</summary>
+    public string? Resource { get; set; }
 }
 
 /// <summary>

@@ -47,6 +47,7 @@ export {
   replacePolicy,
   type PolicyFetch,
 } from './policy';
+export { fetchLauncherTiles, LAUNCHER_MAX_TILES, type LauncherTile } from './launcher';
 export {
   FEEDBACK_MAX_TEXT,
   sendFeedback,

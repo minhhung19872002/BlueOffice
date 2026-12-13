@@ -21,6 +21,9 @@ public sealed class FakeBlueId
     /// <summary>The BlueOffice resource (contract 1.26 §3.1, dev identifier).</summary>
     public const string Resource = "https://api.office.blue.test";
 
+    /// <summary>BlueAdmin's resource (<c>BID_RESOURCE_ADMIN</c>, contract 1.38 §3.5 <c>launcher.read</c>).</summary>
+    public const string AdminResource = "https://api.admin.blue.test";
+
     /// <summary>The BlueOffice confidential client.</summary>
     public const string ClientId = "blueoffice";
 
@@ -61,7 +64,7 @@ public sealed class FakeBlueId
     }
 
     /// <summary>An access token for BlueOffice (contract §5.3).</summary>
-    public string AccessToken(Person p, string? audience = null, string? scope = null, string[]? adminRoles = null, DateTime? issuedAt = null, object? act = null)
+    public string AccessToken(Person p, string? audience = null, string? scope = null, string[]? adminRoles = null, DateTime? issuedAt = null, object? act = null, string acct = "member")
     {
         var now = issuedAt ?? DateTime.UtcNow;
         var claims = new Dictionary<string, object>
@@ -70,7 +73,7 @@ public sealed class FakeBlueId
             ["aud"] = audience ?? Resource,
             ["sub"] = p.Sub,
             ["tid"] = p.Tenant,
-            ["acct"] = "member",
+            ["acct"] = acct,
             ["idtyp"] = "user",
             ["sid"] = p.Sid,
             ["jti"] = Guid.NewGuid().ToString("N"),
@@ -205,6 +208,53 @@ public sealed class FakeBlueId
         return code;
     }
 
+    /// <summary>Token exchanges BlueID answered (contract §9).</summary>
+    public int Exchanges;
+
+    // Token Exchange (contract §9) as 1.38 §3.5 allows it to a Blue product's own application: launcher.read of BlueAdmin, members only.
+    private string Exchange(Dictionary<string, string> form)
+    {
+        CheckClientAssertion(form.GetValueOrDefault("client_assertion_type"), form.GetValueOrDefault("client_assertion"));
+        if (form.GetValueOrDefault("resource") != AdminResource)
+        {
+            throw new BadRequest("invalid_target");
+        }
+
+        if (form.GetValueOrDefault("scope") is { Length: > 0 } scope && scope != "launcher.read")
+        {
+            throw new BadRequest("invalid_scope");
+        }
+
+        var subject = new Microsoft.IdentityModel.JsonWebTokens.JsonWebToken(form.GetValueOrDefault("subject_token") ?? throw new BadRequest("invalid_request"));
+        if (!subject.Audiences.Contains(Resource) || subject.ValidTo < DateTime.UtcNow
+            || !subject.TryGetPayloadValue<string>("acct", out var acct) || acct == "guest")
+        {
+            throw new BadRequest("invalid_grant");
+        }
+
+        Interlocked.Increment(ref Exchanges);
+        var now = DateTime.UtcNow;
+        return JsonSerializer.Serialize(new
+        {
+            access_token = Sign("at+jwt", new Dictionary<string, object>
+            {
+                ["iss"] = Issuer,
+                ["aud"] = AdminResource,
+                ["sub"] = subject.Subject,
+                ["tid"] = subject.GetPayloadValue<string>("tid"),
+                ["acct"] = acct,
+                ["scp"] = "launcher.read",
+                ["act"] = new Dictionary<string, object> { ["client_id"] = ClientId },
+                ["iat"] = Epoch(now),
+                ["nbf"] = Epoch(now),
+                ["exp"] = Epoch(now.AddMinutes(15)),
+            }),
+            issued_token_type = "urn:ietf:params:oauth:token-type:access_token",
+            token_type = "Bearer",
+            expires_in = 900,
+        });
+    }
+
     /// <summary>People BlueID's directory API knows (<c>GET /directory/v1/users/{sub}</c>), whether or not they signed in to BlueOffice.</summary>
     public HashSet<string> Directory { get; } = new(StringComparer.Ordinal);
 
@@ -220,6 +270,11 @@ public sealed class FakeBlueId
                 token_type = "Bearer",
                 expires_in = 300,
             });
+        }
+
+        if (form.GetValueOrDefault("grant_type") == "urn:ietf:params:oauth:grant-type:token-exchange")
+        {
+            return Exchange(form);
         }
 
         if (form.GetValueOrDefault("grant_type") != "authorization_code")

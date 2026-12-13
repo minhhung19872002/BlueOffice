@@ -47,3 +47,21 @@ Cài đặt được đệm 30 giây ở mỗi nút api (nhiều nút: có thể
 
 Phép thử hợp đồng: `apps/server/BlueOffice.Tests/BlueAdminContractTests.cs`; phía BlueAdmin chạy `tests/BlueAdmin.ContractTests` với
 `BA_CONTRACT_OFFICE_BASEURL=http://localhost:5300`.
+
+## Ô ứng dụng tuỳ chỉnh (hợp đồng 2.5, P-OFFICE-14)
+
+Ô ứng dụng quản trị viên đặt ở BlueAdmin (Cài đặt › Hồ sơ tổ chức) hiện ở chip **Ứng dụng** cạnh chip tài khoản (web và desktop),
+chỉ khi tổ chức có ô; mỗi ô mở liên kết https trong thẻ mới. Máy chủ BlueOffice phục vụ `GET /api/launcher/tiles` (người đã đăng
+nhập): đổi thẻ của người đó (Token Exchange bằng ứng dụng bí mật của BlueOffice, BlueID 1.38 §3.5) lấy `launcher.read` của BlueAdmin,
+gọi `GET {BlueAdmin:ApiUrl}/api/launcher/tiles`, đệm 1 giờ theo người (theo `Cache-Control` của BlueAdmin, không quá 1 giờ). Khách,
+BlueAdmin không trả lời, thẻ hết hạn → `{"items": []}` (đệm 5 phút), trang không bị chặn.
+
+| Khoá | Ý nghĩa |
+|---|---|
+| `BlueAdmin:ApiUrl` | địa chỉ API BlueAdmin (vd `https://admin.blue.test`); trống thì không có ô |
+| `BlueAdmin:Resource` | identifier tài nguyên BlueAdmin ở BlueID (`BID_RESOURCE_ADMIN`) |
+
+Cần BlueID có hợp đồng 1.38 (phạm vi `launcher.read`); gói `BlueID.AspNetCore` 1.26 đã có `IBlueIdTokenExchange` nên chưa phải
+nâng gói. Web (BFF) dùng thẻ của lần đăng nhập lưu trong phiên: thẻ đó hết hạn sau 15 phút, nên ô được đọc ở lần mở trang đầu rồi giữ
+trong đệm. Phép thử: `apps/server/BlueOffice.Tests/LauncherTileTests.cs` (BlueID và BlueAdmin giả), `packages/platform/test/launcher.test.ts`,
+`packages/hosted/test/appTiles.test.tsx`.

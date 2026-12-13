@@ -3,11 +3,13 @@
  * an OIDC client configured): "Đăng nhập" starts the provider sign-in (web:
  * redirect; desktop: system browser); once signed in it shows the user's name
  * and signs out on click. With `feedback`, a signed-in person also gets a "Góp ý" chip that
- * opens the feedback dialog.
+ * opens the feedback dialog. With `apps`, the organization's custom app tiles (BlueAdmin
+ * contract 2.5) get an "Ứng dụng" chip when there are any.
  */
 import { resources, type Language } from '@blueoffice/i18n';
 import type { UserInfo } from '@blueoffice/platform';
 import { useEffect, useState, type CSSProperties } from 'react';
+import { AppTiles, type AppTilesSource } from './AppTiles';
 import { FeedbackDialog, feedbackText, type FeedbackTarget } from './Feedback';
 
 type AuthKey = keyof (typeof resources)['vi-VN']['translation']['auth'];
@@ -56,6 +58,7 @@ export function AccountChip({
   onError,
   feedback,
   onFeedbackSent,
+  apps,
 }: {
   auth: AccountSession;
   language: Language;
@@ -65,6 +68,8 @@ export function AccountChip({
   /** Product feedback for signed-in people (BlueAdmin contract 11.1). */
   feedback?: FeedbackTarget;
   onFeedbackSent?: () => void;
+  /** The organization's custom app tiles (BlueAdmin contract 2.5). */
+  apps?: AppTilesSource;
 }) {
   const [user, setUser] = useState<UserInfo | null>(auth.user);
   const [asking, setAsking] = useState(false);
@@ -91,6 +96,17 @@ export function AccountChip({
   }
   return (
     <div style={corner}>
+      {apps ? (
+        <AppTiles
+          // Another person: start again from no tiles.
+          key={user.id}
+          source={apps}
+          label={authText(language, 'apps')}
+          title={authText(language, 'appsTitle')}
+          userId={user.id}
+          chipStyle={chip}
+        />
+      ) : null}
       {feedback ? (
         <>
           {thanks ? (

@@ -186,9 +186,10 @@ public sealed class TestApp : WebApplicationFactory<Program>
     /// or a second instance.</param>
     /// <param name="redis">Redis stand-in shared with other instances (room leases).</param>
     /// <param name="blueId">Sign-in through this fake BlueID (BlueID mode) instead of the dev key.</param>
-    public TestApp(MockDrive? drive = null, TestServer? wopi = null, Dictionary<string, string?>? settings = null, TimeProvider? clock = null, string? dataDir = null, BlueOffice.Infrastructure.Jobs.IRedisCommands? redis = null, FakeBlueId? blueId = null)
+    public TestApp(MockDrive? drive = null, TestServer? wopi = null, Dictionary<string, string?>? settings = null, TimeProvider? clock = null, string? dataDir = null, BlueOffice.Infrastructure.Jobs.IRedisCommands? redis = null, FakeBlueId? blueId = null, Action<IServiceCollection>? services = null)
     {
         _blueId = blueId;
+        _services = services;
         _redis = redis;
         _ownsDir = dataDir is null;
         _dir = dataDir ?? Directory.CreateTempSubdirectory("bo-test-").FullName;
@@ -226,6 +227,7 @@ public sealed class TestApp : WebApplicationFactory<Program>
     }
 
     private readonly FakeBlueId? _blueId;
+    private readonly Action<IServiceCollection>? _services;
 
     /// <summary>Fake bo-cli.</summary>
     public FakeRunner Runner { get; } = new();
@@ -319,6 +321,8 @@ public sealed class TestApp : WebApplicationFactory<Program>
             {
                 s.AddHttpClient("wopi").ConfigurePrimaryHttpMessageHandler(() => _wopi.CreateHandler());
             }
+
+            _services?.Invoke(s);
         });
     }
 

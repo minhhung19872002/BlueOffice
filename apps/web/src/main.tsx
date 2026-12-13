@@ -21,7 +21,13 @@ import {
   type HostedApp,
   type HostedSession,
 } from '@blueoffice/hosted';
-import { OidcSession, WINDOW_PARAM, sendFeedback, type Platform } from '@blueoffice/platform';
+import {
+  OidcSession,
+  WINDOW_PARAM,
+  fetchLauncherTiles,
+  sendFeedback,
+  type Platform,
+} from '@blueoffice/platform';
 import {
   AUTH_CALLBACK_PATH,
   BffSession,
@@ -456,6 +462,7 @@ async function standalone(): Promise<void> {
             platform: 'web',
             send: (body) => sendFeedback(api, auth, body),
           }}
+          apps={{ load: () => fetchLauncherTiles(api, auth) }}
         />
       ) : null}
       <Editor app={app} platform={platform} />

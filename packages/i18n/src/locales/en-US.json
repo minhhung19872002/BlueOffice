@@ -4933,7 +4933,9 @@
     "signIn": "Sign in",
     "signOut": "Sign out",
     "account": "Signed in as {{name}}",
-    "signInFailed": "Could not sign in: {{message}}"
+    "signInFailed": "Could not sign in: {{message}}",
+    "apps": "Apps",
+    "appsTitle": "Your organization's apps"
   },
   "feedbackForm": {
     "open": "Feedback",

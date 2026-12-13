@@ -75,6 +75,9 @@ if (config.GetValue("Otel:Enabled", true))
 builder.Services.AddScoped<UserService>();
 builder.Services.AddMemoryCache();
 builder.Services.AddScoped<BlueOffice.Api.BlueAdmin.OrgPolicy>();
+// The organization's custom app tiles (BlueAdmin contract 2.5).
+builder.Services.AddSingleton<BlueOffice.Api.BlueAdmin.LauncherTiles>();
+builder.Services.AddHttpClient(BlueOffice.Api.BlueAdmin.LauncherTiles.HttpClient);
 builder.Services.AddSingleton(config.GetSection("BlueAdmin").Get<BlueOffice.Api.BlueAdmin.BlueAdminOptions>() ?? new BlueOffice.Api.BlueAdmin.BlueAdminOptions());
 builder.Services.AddScoped<AuditService>();
 builder.Services.AddScoped<FileService>();
@@ -241,6 +244,7 @@ if (app.Services.GetService<BlueIdSettings>() is { } blueIdSettings)
 }
 
 app.MapOrgPolicy();
+app.MapLauncherTiles();
 app.MapFeedback();
 
 // Synchronous conversion through bo-cli (Phase 1 API, kept for compatibility; prefer POST /convert).

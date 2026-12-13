@@ -23,11 +23,13 @@ import {
   type FetchLike,
   type HostFileRef,
   type HostedApp,
+  type AppTilesSource,
   type HostedEditor,
   type SyncFolder,
 } from '@blueoffice/hosted';
 import {
   TABULAR_OPEN_EXTENSIONS,
+  fetchLauncherTiles,
   fetchOrganizationPolicy,
   sendFeedback,
   openExtensions,
@@ -188,6 +190,15 @@ let editor: ReactNode = null;
 let notice: string | undefined;
 let prompt: { name: string; online: () => void; local: () => void } | null = null;
 let server: string | null = null;
+// The organization's custom app tiles (BlueAdmin contract 2.5): one source per server, so
+// re-rendering does not read them again.
+let appTiles: { server: string; source: AppTilesSource } | null = null;
+function appTilesFor(s: string): AppTilesSource {
+  if (appTiles?.server !== s) {
+    appTiles = { server: s, source: { load: () => fetchLauncherTiles(s, base.auth) } };
+  }
+  return appTiles.source;
+}
 let serverFromEnv = false;
 let syncFolders: SyncFolder[] = [];
 let recent: RecentFile[] = [];
@@ -222,6 +233,7 @@ function render(): void {
                   platform: 'desktop' as const,
                   send: (body: FeedbackBody) => sendFeedback(server ?? '', base.auth, body),
                 },
+                apps: appTilesFor(server),
               }
             : {})}
           onError={(e) =>

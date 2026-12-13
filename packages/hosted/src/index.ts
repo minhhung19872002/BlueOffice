@@ -13,6 +13,7 @@ export * from './signin';
 export * from './syncFolders';
 export * from './AccountChip';
 export * from './Feedback';
+export * from './AppTiles';
 export * from './wopiPostMessage';
 export * from './offline';
 export * from './start/text';

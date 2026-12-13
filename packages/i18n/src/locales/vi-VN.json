@@ -4933,7 +4933,9 @@
     "signIn": "Đăng nhập",
     "signOut": "Đăng xuất",
     "account": "Đã đăng nhập: {{name}}",
-    "signInFailed": "Không đăng nhập được: {{message}}"
+    "signInFailed": "Không đăng nhập được: {{message}}",
+    "apps": "Ứng dụng",
+    "appsTitle": "Ứng dụng của tổ chức"
   },
   "feedbackForm": {
     "open": "Góp ý",

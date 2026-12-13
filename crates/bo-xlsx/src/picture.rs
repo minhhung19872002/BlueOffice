@@ -300,6 +300,130 @@ pub fn group_shape(grp_sp: &str) -> Option<SheetShapeInfo> {
     shape_of(sps[0])
 }
 
+/// `cNvPr@name` of a group element (§20.5.2.17 grpSp, §20.1.2.2.8).
+#[must_use]
+pub fn group_name(grp_sp: &str) -> Option<String> {
+    let wrapped = format!(
+        r#"<w xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">{grp_sp}</w>"#
+    );
+    let dom = parse_dom(wrapped.as_bytes(), "grpSp")?;
+    dom.child("grpSp")?
+        .child("nvGrpSpPr")?
+        .child("cNvPr")?
+        .attr("name")
+        .filter(|n| !n.is_empty())
+        .map(str::to_owned)
+}
+
+/// Adds the shapes of group `g` (nested groups included, up to 8 levels) whose child
+/// coordinates map to fractions of the outer group by `axes` (`[a, b]` per axis: a + b·c).
+fn collect_group(
+    g: &Node,
+    axes: ([f64; 2], [f64; 2]),
+    depth: usize,
+    out: &mut Vec<(SheetShapeInfo, [f64; 4])>,
+) {
+    let num = |n: Option<&Node>, a: &str| {
+        n.and_then(|n| n.attr(a))
+            .and_then(|v| v.trim().parse::<f64>().ok())
+            .filter(|v| v.is_finite())
+    };
+    let ([ax, bx], [ay, by]) = axes;
+    for c in &g.children {
+        if out.len() >= MAX_PICTURES {
+            return;
+        }
+        match c.name.as_str() {
+            "sp" => {
+                let Some(sh) = shape_of(c) else {
+                    continue;
+                };
+                let x = c.child("spPr").and_then(|p| p.child("xfrm"));
+                let off = x.and_then(|x| x.child("off"));
+                let ext = x.and_then(|x| x.child("ext"));
+                let (Some(l), Some(t), Some(w), Some(h)) =
+                    (num(off, "x"), num(off, "y"), num(ext, "cx"), num(ext, "cy"))
+                else {
+                    continue;
+                };
+                out.push((
+                    sh,
+                    [
+                        ax + bx * l,
+                        ay + by * t,
+                        ax + bx * (l + w),
+                        ay + by * (t + h),
+                    ],
+                ));
+            }
+            // §20.1.7.5 a nested group maps its child space onto its own box.
+            "grpSp" if depth < 8 => {
+                let x = c.child("grpSpPr").and_then(|p| p.child("xfrm"));
+                let get = |n: &str, a: &str| num(x.and_then(|x| x.child(n)), a);
+                let (Some(x0), Some(y0), Some(w), Some(h), Some(cw), Some(ch)) = (
+                    get("off", "x"),
+                    get("off", "y"),
+                    get("ext", "cx"),
+                    get("ext", "cy"),
+                    get("chExt", "cx"),
+                    get("chExt", "cy"),
+                ) else {
+                    continue;
+                };
+                if cw <= 0.0 || ch <= 0.0 {
+                    continue;
+                }
+                let (cx0, cy0) = (
+                    get("chOff", "x").unwrap_or(0.0),
+                    get("chOff", "y").unwrap_or(0.0),
+                );
+                // p = x0 + (c − cx0)·w/cw, fraction = a + b·p.
+                let (sx, sy) = (w / cw, h / ch);
+                let inner = (
+                    [ax + bx * (x0 - cx0 * sx), bx * sx],
+                    [ay + by * (y0 - cy0 * sy), by * sy],
+                );
+                collect_group(c, inner, depth + 1, out);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The shapes of a group element (§20.5.2.17 grpSp, nested groups flattened), each with its
+/// box as fractions of the group's extent `(left, top, right, bottom)` through the groups'
+/// child offsets and extents (§20.1.7.6 xfrm `chOff` / `chExt`). Picture-filled shapes and
+/// pictures are left out; `None` when fewer than two shapes remain.
+#[must_use]
+pub fn group_shapes(grp_sp: &str) -> Option<Vec<(SheetShapeInfo, [f64; 4])>> {
+    let wrapped = format!(
+        r#"<w xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">{grp_sp}</w>"#
+    );
+    let dom = parse_dom(wrapped.as_bytes(), "grpSp")?;
+    let root = dom.child("grpSp")?;
+    let xfrm = root.child("grpSpPr").and_then(|p| p.child("xfrm"));
+    let num = |n: Option<&Node>, a: &str| {
+        n.and_then(|n| n.attr(a))
+            .and_then(|v| v.trim().parse::<f64>().ok())
+            .filter(|v| v.is_finite())
+    };
+    let ch_off = xfrm.and_then(|x| x.child("chOff"));
+    let ch_ext = xfrm.and_then(|x| x.child("chExt"));
+    let (ox, oy) = (
+        num(ch_off, "x").unwrap_or(0.0),
+        num(ch_off, "y").unwrap_or(0.0),
+    );
+    let (cw, chh) = (num(ch_ext, "cx")?, num(ch_ext, "cy")?);
+    if cw <= 0.0 || chh <= 0.0 {
+        return None;
+    }
+    let mut out = Vec::new();
+    // Child coordinate c of the root → fraction a + b·c.
+    let axes = ([-ox / cw, 1.0 / cw], [-oy / chh, 1.0 / chh]);
+    collect_group(root, axes, 0, &mut out);
+    (out.len() >= 2).then_some(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -385,5 +509,33 @@ mod tests {
         .is_none());
         let two = g.replace("</xdr:grpSp>", "<xdr:sp/></xdr:grpSp>");
         assert!(group_shape(&two).is_none());
+    }
+
+    #[test]
+    fn reads_the_shapes_of_a_group_as_fractions_of_its_box() {
+        let sp = |x: u32, prst: &str| {
+            format!(
+                r#"<xdr:sp><xdr:nvSpPr><xdr:cNvPr id="3" name="S"/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x="{x}" y="100"/><a:ext cx="200" cy="100"/></a:xfrm><a:prstGeom prst="{prst}"/></xdr:spPr></xdr:sp>"#
+            )
+        };
+        let g = format!(
+            r#"<xdr:grpSp><xdr:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="10" cy="10"/><a:chOff x="100" y="100"/><a:chExt cx="400" cy="200"/></a:xfrm></xdr:grpSpPr>{}{}<xdr:grpSp><xdr:grpSpPr><a:xfrm><a:off x="100" y="200"/><a:ext cx="200" cy="100"/><a:chOff x="0" y="0"/><a:chExt cx="2000" cy="1000"/></a:xfrm></xdr:grpSpPr><xdr:sp><xdr:spPr><a:xfrm><a:off x="1000" y="0"/><a:ext cx="1000" cy="1000"/></a:xfrm><a:prstGeom prst="star5"/></xdr:spPr></xdr:sp></xdr:grpSp></xdr:grpSp>"#,
+            sp(100, "rect"),
+            sp(300, "ellipse")
+        );
+        let v = group_shapes(&g).unwrap();
+        assert_eq!(v.len(), 3);
+        // The nested group's star fills its right half: x 200…300, y 200…300 of the outer space.
+        assert_eq!(v[2].0.geom, "star5");
+        assert_eq!(v[2].1, [0.25, 0.5, 0.5, 1.0]);
+        assert_eq!(v[0].1, [0.0, 0.0, 0.5, 0.5]);
+        assert_eq!(v[1].0.geom, "ellipse");
+        assert_eq!(v[1].1, [0.5, 0.0, 1.0, 0.5]);
+        // One shape is not a group of shapes.
+        assert!(group_shapes(
+            &g.replace(&sp(300, "ellipse"), "")
+                .replace(&sp(100, "rect"), "")
+        )
+        .is_none());
     }
 }

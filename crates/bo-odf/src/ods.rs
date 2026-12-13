@@ -434,6 +434,8 @@ pub struct Sheet {
     pub charts: Vec<crate::ods_chart::SheetChart>,
     /// Shapes on the sheet.
     pub shapes: Vec<crate::ods_shape::SheetShape>,
+    /// Groups of shapes on the sheet.
+    pub groups: Vec<crate::ods_shape::SheetGroup>,
 }
 
 /// What `settings.xml` says about one table's view.
@@ -789,6 +791,8 @@ enum Framed<'a> {
     Chart(&'a crate::ods_chart::SheetChart, usize),
     /// A shape and its graphic style number.
     Shape(&'a crate::ods_shape::SheetShape, usize),
+    /// A group of shapes and the graphic style number of its first shape.
+    Group(&'a crate::ods_shape::SheetGroup, usize),
 }
 
 fn write_framed(out: &mut String, f: &Framed<'_>) {
@@ -796,6 +800,7 @@ fn write_framed(out: &mut String, f: &Framed<'_>) {
         Framed::Image(img) => write_frame(out, img, "image", &img.href),
         Framed::Chart(c, n) => write_frame(out, &c.frame, "object", &format!("./Object {n}")),
         Framed::Shape(sh, n) => crate::ods_shape::write_shape(out, sh, &format!("gr{n}")),
+        Framed::Group(g, n) => crate::ods_shape::write_group(out, g, *n),
     }
 }
 
@@ -1228,6 +1233,7 @@ struct TableReader<'a> {
     /// Frames embedding a `draw:object` (href: its directory).
     objects: Vec<SheetImage>,
     shapes: Vec<crate::ods_shape::SheetShape>,
+    groups: Vec<crate::ods_shape::SheetGroup>,
     graphics: &'a std::collections::HashMap<String, crate::ods_shape::GraphicStyle>,
     validations: Vec<crate::ValidationArea>,
     rows: Vec<RowRange>,
@@ -1324,6 +1330,15 @@ impl TableReader<'_> {
                     if self.objects.len() < MAX_IMAGES {
                         self.objects
                             .extend(read_frame(f, Some((self.row, col)), "object"));
+                    }
+                }
+                for e in c.children_named(DRAW, "g") {
+                    if self.groups.len() < MAX_IMAGES {
+                        self.groups.extend(crate::ods_shape::read_group(
+                            e,
+                            Some((self.row, col)),
+                            self.graphics,
+                        ));
                     }
                 }
                 for e in c.children_named(DRAW, "custom-shape") {
@@ -1593,6 +1608,7 @@ pub fn read_ods(bytes: &[u8]) -> Result<SpreadsheetDoc> {
             images: Vec::new(),
             objects: Vec::new(),
             shapes: Vec::new(),
+            groups: Vec::new(),
             graphics: &graphics,
             validations: Vec::new(),
             rows: Vec::new(),
@@ -1603,6 +1619,10 @@ pub fn read_ods(bytes: &[u8]) -> Result<SpreadsheetDoc> {
             for f in shapes.children_named(DRAW, "frame").take(MAX_IMAGES) {
                 r.images.extend(read_frame(f, None, "image"));
                 r.objects.extend(read_frame(f, None, "object"));
+            }
+            for e in shapes.children_named(DRAW, "g").take(MAX_IMAGES) {
+                r.groups
+                    .extend(crate::ods_shape::read_group(e, None, &graphics));
             }
             for e in shapes.children_named(DRAW, "custom-shape").take(MAX_IMAGES) {
                 r.shapes
@@ -1647,6 +1667,7 @@ pub fn read_ods(bytes: &[u8]) -> Result<SpreadsheetDoc> {
             images: r.images,
             charts,
             shapes: r.shapes,
+            groups: r.groups,
             validations: join_areas(r.validations),
             hidden: t
                 .attr(TABLE, "style-name")
@@ -2107,26 +2128,37 @@ fn write_table<'a>(
     let mut frames: std::collections::BTreeMap<(u32, u32), Vec<Framed<'_>>> =
         std::collections::BTreeMap::new();
     let mut page_frames = Vec::new();
+    let mut next_style = objects.1 + sheet.shapes.len() + 1;
+    let group_frames: Vec<_> = sheet
+        .groups
+        .iter()
+        .map(|g| {
+            let f = (g.cell, Framed::Group(g, next_style));
+            next_style += g.shapes.len();
+            f
+        })
+        .collect();
     let all = sheet
         .images
         .iter()
-        .map(|i| (i, Framed::Image(i)))
+        .map(|i| (i.cell, Framed::Image(i)))
         .chain(
             sheet
                 .charts
                 .iter()
                 .enumerate()
-                .map(|(k, c)| (&c.frame, Framed::Chart(c, objects.0 + k + 1))),
+                .map(|(k, c)| (c.frame.cell, Framed::Chart(c, objects.0 + k + 1))),
         )
         .chain(
             sheet
                 .shapes
                 .iter()
                 .enumerate()
-                .map(|(k, sh)| (&sh.frame, Framed::Shape(sh, objects.1 + k + 1))),
-        );
-    for (img, f) in all {
-        match img.cell {
+                .map(|(k, sh)| (sh.frame.cell, Framed::Shape(sh, objects.1 + k + 1))),
+        )
+        .chain(group_frames);
+    for (cell, f) in all {
+        match cell {
             Some((r, c)) if r < MAX_ROWS && c < MAX_COLS => {
                 frames.entry((r, c)).or_default().push(f);
             }
@@ -2627,7 +2659,7 @@ pub fn write_ods(doc: &SpreadsheetDoc) -> Result<Vec<u8>> {
             (objects, shapes),
         );
         objects += sheet.charts.len();
-        shapes += sheet.shapes.len();
+        shapes += sheet.shapes.len() + sheet.groups.iter().map(|g| g.shapes.len()).sum::<usize>();
     }
     write_names(&mut body, doc.names.iter().filter(|n| n.sheet.is_none()));
     write_database_ranges(&mut body, &doc.database_ranges);
@@ -2688,7 +2720,16 @@ pub fn write_ods(doc: &SpreadsheetDoc) -> Result<Vec<u8>> {
         for ts in &doc.text_styles {
             write_text_style(&mut content, ts);
         }
-        for (k, sh) in doc.sheets.iter().flat_map(|s| &s.shapes).enumerate() {
+        for (k, sh) in doc
+            .sheets
+            .iter()
+            .flat_map(|s| {
+                s.shapes
+                    .iter()
+                    .chain(s.groups.iter().flat_map(|g| &g.shapes))
+            })
+            .enumerate()
+        {
             crate::ods_shape::write_graphic_style(&mut content, &format!("gr{}", k + 1), sh);
         }
         content.push_str("</office:automatic-styles>");
@@ -2961,6 +3002,38 @@ mod tests {
                             stroke: Some("none".into()),
                         },
                     ],
+                    groups: vec![crate::ods_shape::SheetGroup {
+                        cell: Some((30, 2)),
+                        end: Some(("'Bảng lương'.F35".into(), 0.0, 0.0)),
+                        name: Some("Nhóm 1".into()),
+                        shapes: vec![
+                            crate::ods_shape::SheetShape {
+                                frame: SheetImage {
+                                    x: 130.0,
+                                    y: 450.0,
+                                    width: 60.0,
+                                    height: 30.0,
+                                    ..SheetImage::default()
+                                },
+                                kind: "ooxml-homePlate".into(),
+                                text: "Bước 1".into(),
+                                fill: Some("2F6FB5".into()),
+                                stroke: Some("FFFFFF".into()),
+                            },
+                            crate::ods_shape::SheetShape {
+                                frame: SheetImage {
+                                    x: 200.0,
+                                    y: 450.0,
+                                    width: 60.0,
+                                    height: 30.0,
+                                    ..SheetImage::default()
+                                },
+                                kind: "ooxml-chevron".into(),
+                                text: "Bước 2".into(),
+                                ..Default::default()
+                            },
+                        ],
+                    }],
                     charts: vec![crate::ods_chart::SheetChart {
                         frame: SheetImage {
                             cell: Some((12, 4)),

@@ -1974,7 +1974,12 @@ fn shapes_to_ods(wb: &Workbook, si: usize, sheet: &mut bo_odf::Sheet) {
         .iter()
         .filter_map(|g| Some((g, bo_xlsx::picture::group_shape(&g.grp_sp)?)))
         .collect();
-    if file.is_empty() && groups.is_empty() {
+    let multi: Vec<_> = ws
+        .shape_groups
+        .iter()
+        .filter_map(|g| Some((g, bo_xlsx::picture::group_shapes(&g.grp_sp)?)))
+        .collect();
+    if file.is_empty() && groups.is_empty() && multi.is_empty() {
         return;
     }
     let mut fonts = bo_text::FontManager::new();
@@ -1992,22 +1997,25 @@ fn shapes_to_ods(wb: &Workbook, si: usize, sheet: &mut bo_odf::Sheet) {
             ods_hex(wb, &sc)
         }
     };
-    let mut push = |sh: &bo_xlsx::picture::SheetShapeInfo, x: f64, y: f64, w: f64, h: f64| {
+    let end_of = |x: f64, y: f64| {
+        let end = geo.hit_test(x, y);
+        (
+            bo_odf::a1_to_odf_ranges(&end.to_string(), &ws.name),
+            x - geo.col_x(end.col),
+            y - geo.row_y(end.row),
+        )
+    };
+    let convert = |sh: &bo_xlsx::picture::SheetShapeInfo, x: f64, y: f64, w: f64, h: f64| {
         let (w, h) = (w.max(0.0), h.max(0.0));
         let cell = geo.hit_test(x, y);
-        let end = geo.hit_test(x + w, y + h);
-        sheet.shapes.push(bo_odf::SheetShape {
+        bo_odf::SheetShape {
             frame: bo_odf::SheetImage {
                 cell: Some((cell.row, cell.col)),
                 x,
                 y,
                 width: w,
                 height: h,
-                end: Some((
-                    bo_odf::a1_to_odf_ranges(&end.to_string(), &ws.name),
-                    x + w - geo.col_x(end.col),
-                    y + h - geo.row_y(end.row),
-                )),
+                end: Some(end_of(x + w, y + h)),
                 href: String::new(),
                 name: (!sh.name.is_empty()).then(|| sh.name.clone()),
                 description: sh.descr.clone(),
@@ -2019,7 +2027,10 @@ fn shapes_to_ods(wb: &Workbook, si: usize, sheet: &mut bo_odf::Sheet) {
             text: sh.text.clone(),
             fill: colour(&sh.fill),
             stroke: colour(&sh.line),
-        });
+        }
+    };
+    let mut push = |sh: &bo_xlsx::picture::SheetShapeInfo, x: f64, y: f64, w: f64, h: f64| {
+        sheet.shapes.push(convert(sh, x, y, w, h));
     };
     for sh in &file {
         let (x, y) = match (sh.from, sh.pos) {
@@ -2038,23 +2049,125 @@ fn shapes_to_ods(wb: &Workbook, si: usize, sheet: &mut bo_odf::Sheet) {
         let to = g.to.unwrap_or(CellRef::new(g.from.row + 1, g.from.col + 1));
         push(sh, x, y, geo.col_x(to.col) - x, geo.row_y(to.row) - y);
     }
+    // §20.5.2.17 groups of several shapes → §10.3.15 draw:g, each shape in sheet coordinates.
+    for (g, list) in &multi {
+        let (x, y) = (geo.col_x(g.from.col), geo.row_y(g.from.row));
+        let to = g.to.unwrap_or(CellRef::new(g.from.row + 1, g.from.col + 1));
+        let (w, h) = (geo.col_x(to.col) - x, geo.row_y(to.row) - y);
+        let name = bo_xlsx::picture::group_name(&g.grp_sp);
+        sheet.groups.push(bo_odf::SheetGroup {
+            cell: Some((g.from.row, g.from.col)),
+            end: Some(end_of(x + w, y + h)),
+            name,
+            shapes: list
+                .iter()
+                .map(|(sh, [l, t, r, b])| {
+                    let mut s = convert(sh, x + l * w, y + t * h, (r - l) * w, (b - t) * h);
+                    s.frame.cell = None;
+                    s.frame.end = None;
+                    s
+                })
+                .collect(),
+        });
+    }
 }
 
 /// `draw:custom-shape`s → one-shape groups (written to the drawing on save).
 fn shapes_from_ods(os: &bo_odf::Sheet, wb: &Workbook, ws: &mut Worksheet, n: &mut usize) {
-    if os.shapes.is_empty() {
+    if os.shapes.is_empty() && os.groups.is_empty() {
         return;
     }
     let mut fonts = bo_text::FontManager::new();
     let geo = SheetGeometry::new(ws, &wb.styles, &mut fonts);
-    let mut groups = Vec::new();
-    for sh in os.shapes.iter().take(1_000) {
-        let geom = SHAPE_TYPES
+    let geom_of = |kind: &str| {
+        SHAPE_TYPES
             .iter()
-            .find(|(_, d)| *d == sh.kind)
+            .find(|(_, d)| *d == kind)
             .map(|(o, _)| (*o).to_owned())
-            .or_else(|| sh.kind.strip_prefix("ooxml-").map(str::to_owned))
-            .unwrap_or_else(|| "rect".to_owned());
+            .or_else(|| kind.strip_prefix("ooxml-").map(str::to_owned))
+            .unwrap_or_else(|| "rect".to_owned())
+    };
+    let mut groups = Vec::new();
+    // §10.3.15 draw:g → one group of its shapes over their bounding box.
+    for g in os.groups.iter().take(1_000) {
+        let list: Vec<_> = g.shapes.iter().take(1_000).collect();
+        let left = list.iter().map(|s| s.frame.x).fold(f64::INFINITY, f64::min);
+        let top = list.iter().map(|s| s.frame.y).fold(f64::INFINITY, f64::min);
+        let right = list
+            .iter()
+            .map(|s| s.frame.x + s.frame.width.max(0.0))
+            .fold(f64::NEG_INFINITY, f64::max);
+        let bottom = list
+            .iter()
+            .map(|s| s.frame.y + s.frame.height.max(0.0))
+            .fold(f64::NEG_INFINITY, f64::max);
+        // The group's own anchor (its cell to table:end-cell-address) when it has one.
+        let anchored = g
+            .cell
+            .zip(g.end.as_ref())
+            .and_then(|((r, c), (addr, ex, ey))| {
+                let (_, end) = bo_odf::odf_ranges(addr).into_iter().next()?;
+                let end = CellRef::parse(&end)?;
+                let (l, t) = (geo.col_x(c), geo.row_y(r));
+                let (rr, bb) = (geo.col_x(end.col) + ex, geo.row_y(end.row) + ey);
+                (rr > l && bb > t).then_some((l, t, rr, bb))
+            });
+        let (left, top, right, bottom) = anchored.unwrap_or((left, top, right, bottom));
+        if !(left.is_finite() && top.is_finite() && right > left && bottom > top) {
+            continue;
+        }
+        let (w, h) = (right - left, bottom - top);
+        let geoms: Vec<String> = list.iter().map(|s| geom_of(&s.kind)).collect();
+        let specs: Vec<drawing_insert::ShapeSpec<'_>> = list
+            .iter()
+            .zip(&geoms)
+            .map(|(s, geom)| drawing_insert::ShapeSpec {
+                geom,
+                text: &s.text,
+                fill: s.fill.as_deref(),
+                line: s.stroke.as_deref(),
+                name: s.frame.name.as_deref(),
+                descr: s.frame.description.as_deref(),
+                bounds: [
+                    (s.frame.x - left) / w,
+                    (s.frame.y - top) / h,
+                    (s.frame.x + s.frame.width.max(0.0) - left) / w,
+                    (s.frame.y + s.frame.height.max(0.0) - top) / h,
+                ],
+            })
+            .collect();
+        let frame = bo_odf::SheetImage {
+            cell: g.cell,
+            x: left,
+            y: top,
+            width: w,
+            height: h,
+            ..Default::default()
+        };
+        let (from, to) = frame_cells(&geo, &frame);
+        *n += 1;
+        let k = u32::try_from(*n).unwrap_or(u32::MAX);
+        let mut xml = drawing_insert::shapes_xml(k, &specs);
+        if let Some(name) = g.name.as_deref().filter(|v| !v.trim().is_empty()) {
+            xml = xml.replacen(
+                &format!(r#" name="Group {k}"/>"#),
+                &format!(r#" name="{}"/>"#, bo_opc::xml::escape(name)),
+                1,
+            );
+        }
+        groups.push(bo_model::sheet::SheetShapeGroup {
+            from,
+            to: Some(to),
+            key: bo_model::diagram::group_name("/xl", *n),
+            grp_sp: xml,
+            images: Vec::new(),
+            in_file: false,
+        });
+        // The shapes take the ids after the group's.
+        *n += specs.len();
+    }
+    for sh in os.shapes.iter().take(1_000) {
+        let geom = geom_of(&sh.kind);
         let (from, to) = frame_cells(&geo, &sh.frame);
         *n += 1;
         let k = u32::try_from(*n).unwrap_or(u32::MAX);
@@ -6490,6 +6603,61 @@ mod tests {
         if let Ok(path) = std::env::var("BO_ODS_SHAPE_SAMPLE") {
             std::fs::write(format!("{path}.ods"), &ods).unwrap();
             std::fs::write(format!("{path}.xlsx"), &xlsx).unwrap();
+        }
+    }
+
+    #[test]
+    fn ods_keeps_groups_of_shapes() {
+        // (anchor, [(geometry, text, fill, box in points rounded)])
+        let groups = |e: &SheetEngine| {
+            let wb = e.workbook().unwrap();
+            let ws = &wb.sheets[0];
+            let mut fonts = bo_text::FontManager::new();
+            let geo = SheetGeometry::new(ws, &wb.styles, &mut fonts);
+            ws.shape_groups
+                .iter()
+                .filter_map(|g| {
+                    let list = bo_xlsx::picture::group_shapes(&g.grp_sp)?;
+                    let to = g.to.unwrap();
+                    let (x, y) = (geo.col_x(g.from.col), geo.row_y(g.from.row));
+                    let (w, h) = (geo.col_x(to.col) - x, geo.row_y(to.row) - y);
+                    #[allow(clippy::cast_possible_truncation)]
+                    let r = |v: f64| v.round() as i64;
+                    Some((
+                        g.from,
+                        g.to,
+                        list.into_iter()
+                            .map(|(s, [l, t, rr, b])| {
+                                (
+                                    s.geom,
+                                    s.text,
+                                    s.fill,
+                                    [r(x + l * w), r(y + t * h), r(x + rr * w), r(y + b * h)],
+                                )
+                            })
+                            .collect::<Vec<_>>(),
+                    ))
+                })
+                .collect::<Vec<_>>()
+        };
+        for name in ["shapegroup-1", "shapegroup-2", "shapegroup-3"] {
+            let bytes = std::fs::read(format!(
+                "{}/../../tests/corpus/sheet/{name}.xlsx",
+                env!("CARGO_MANIFEST_DIR")
+            ))
+            .unwrap();
+            let mut e = SheetEngine::with_bundled_fonts();
+            e.open(&bytes, "a.xlsx").unwrap();
+            let want = groups(&e);
+            assert_eq!(want.len(), 1, "{name}");
+            let ods = e.save("ods", 0).unwrap();
+            let mut back = SheetEngine::with_bundled_fonts();
+            back.open(&ods, "a.ods").unwrap();
+            assert_eq!(groups(&back), want, "{name}");
+            let xlsx = back.save("xlsx", 0).unwrap();
+            let mut again = SheetEngine::with_bundled_fonts();
+            again.open(&xlsx, "a.xlsx").unwrap();
+            assert_eq!(groups(&again), want, "{name} xlsx");
         }
     }
 

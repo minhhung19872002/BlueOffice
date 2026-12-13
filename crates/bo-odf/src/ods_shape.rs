@@ -22,6 +22,20 @@ pub struct SheetShape {
     pub stroke: Option<String>,
 }
 
+/// A group of shapes (§10.3.15 `draw:g`) on a sheet; the shapes' frames are in sheet
+/// coordinates (their `cell` and `end` unused).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SheetGroup {
+    /// The cell the group is anchored to (`None`: the page).
+    pub cell: Option<(u32, u32)>,
+    /// `table:end-cell-address`, `table:end-x`, `table:end-y`.
+    pub end: Option<(String, f64, f64)>,
+    /// `draw:name`.
+    pub name: Option<String>,
+    /// The shapes.
+    pub shapes: Vec<SheetShape>,
+}
+
 /// Fill and line of a graphic style.
 pub(crate) type GraphicStyle = (Option<String>, Option<String>);
 
@@ -116,6 +130,59 @@ pub(crate) fn write_shape(out: &mut String, s: &SheetShape, style: &str) {
         r#"<draw:enhanced-geometry svg:viewBox="0 0 21600 21600" draw:type="{}"/></draw:custom-shape>"#,
         escape(&s.kind)
     ));
+}
+
+/// `draw:g` of `g`; its shapes use graphic styles `gr{first}`, `gr{first + 1}`, ….
+pub(crate) fn write_group(out: &mut String, g: &SheetGroup, first: usize) {
+    out.push_str("<draw:g");
+    if let Some(n) = &g.name {
+        out.push_str(&format!(r#" draw:name="{}""#, escape(n)));
+    }
+    if let Some((addr, ex, ey)) = &g.end {
+        let pt = |v: f64| format!("{}pt", crate::units::fmt_num(v, 2));
+        out.push_str(&format!(
+            r#" table:end-cell-address="{}" table:end-x="{}" table:end-y="{}""#,
+            escape(addr),
+            pt(*ex),
+            pt(*ey)
+        ));
+    }
+    out.push('>');
+    for (k, sh) in g.shapes.iter().enumerate() {
+        let mut sh = sh.clone();
+        sh.frame.end = None;
+        write_shape(out, &sh, &format!("gr{}", first + k));
+    }
+    out.push_str("</draw:g>");
+}
+
+/// A `draw:g` of custom shapes (`None` when it is not one or holds none).
+pub(crate) fn read_group(
+    e: &Element,
+    cell: Option<(u32, u32)>,
+    styles: &std::collections::HashMap<String, GraphicStyle>,
+) -> Option<SheetGroup> {
+    if !e.is(DRAW, "g") {
+        return None;
+    }
+    let len = |a: &str| {
+        e.attr(TABLE, a)
+            .and_then(crate::units::parse_length)
+            .map_or(0.0, |t| f64::from(t.0) / 20.0)
+    };
+    let shapes: Vec<SheetShape> = e
+        .children_named(DRAW, "custom-shape")
+        .take(1_000)
+        .filter_map(|c| read_shape(c, None, styles))
+        .collect();
+    (!shapes.is_empty()).then(|| SheetGroup {
+        cell,
+        end: e
+            .attr(TABLE, "end-cell-address")
+            .map(|a| (a.to_owned(), len("end-x"), len("end-y"))),
+        name: e.attr(DRAW, "name").map(str::to_owned),
+        shapes,
+    })
 }
 
 /// A `draw:custom-shape` (`None` when it is not one); `styles` resolves its graphic style.

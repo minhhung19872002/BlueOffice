@@ -53,6 +53,8 @@ pub struct DatabaseRange {
     pub sort: Vec<(u32, bool)>,
     /// §9.5.7 `table:case-sensitive` of the sort.
     pub sort_case_sensitive: bool,
+    /// §19.618 `table:contains-header="false"`: the first row is data, not column labels.
+    pub without_header: bool,
 }
 
 /// §9.5.5 `table:filter-condition`.
@@ -182,6 +184,9 @@ fn write_database_ranges(out: &mut String, ranges: &[DatabaseRange]) {
         ));
         if r.filter_buttons {
             out.push_str(r#" table:display-filter-buttons="true""#);
+        }
+        if r.without_header {
+            out.push_str(r#" table:contains-header="false""#);
         }
         out.push('>');
         write_filter(out, &r.filter);
@@ -1400,6 +1405,7 @@ pub fn read_ods(bytes: &[u8]) -> Result<SpreadsheetDoc> {
                         name: e.attr(TABLE, "name").unwrap_or_default().to_owned(),
                         target: target.to_owned(),
                         filter_buttons: e.attr(TABLE, "display-filter-buttons") == Some("true"),
+                        without_header: e.attr(TABLE, "contains-header") == Some("false"),
                         filter: read_filter(e),
                         sort: e
                             .child(TABLE, "sort")
@@ -2761,36 +2767,45 @@ mod tests {
                 background: Some("FFC7CE".into()),
                 ..CellStyle::default()
             }],
-            database_ranges: vec![DatabaseRange {
-                name: "__Anonymous_Sheet_DB__0".into(),
-                target: "'Bảng lương'.A1:'Bảng lương'.C3".into(),
-                filter_buttons: true,
-                filter: vec![
-                    vec![
-                        FilterCondition {
-                            field: 0,
-                            operator: "=".into(),
-                            value: "An".into(),
-                            set: vec!["An".into(), "Bình".into()],
-                            ..FilterCondition::default()
-                        },
-                        FilterCondition {
-                            field: 0,
-                            operator: "empty".into(),
-                            ..FilterCondition::default()
-                        },
+            database_ranges: vec![
+                DatabaseRange {
+                    name: "__Anonymous_Sheet_DB__0".into(),
+                    target: "'Bảng lương'.A1:'Bảng lương'.C3".into(),
+                    filter_buttons: true,
+                    filter: vec![
+                        vec![
+                            FilterCondition {
+                                field: 0,
+                                operator: "=".into(),
+                                value: "An".into(),
+                                set: vec!["An".into(), "Bình".into()],
+                                ..FilterCondition::default()
+                            },
+                            FilterCondition {
+                                field: 0,
+                                operator: "empty".into(),
+                                ..FilterCondition::default()
+                            },
+                        ],
+                        vec![FilterCondition {
+                            field: 2,
+                            operator: ">".into(),
+                            value: "10".into(),
+                            numeric: true,
+                            set: Vec::new(),
+                        }],
                     ],
-                    vec![FilterCondition {
-                        field: 2,
-                        operator: ">".into(),
-                        value: "10".into(),
-                        numeric: true,
-                        set: Vec::new(),
-                    }],
-                ],
-                sort: vec![(1, true), (0, false)],
-                sort_case_sensitive: true,
-            }],
+                    sort: vec![(1, true), (0, false)],
+                    sort_case_sensitive: true,
+                    without_header: false,
+                },
+                DatabaseRange {
+                    name: "Số_liệu".into(),
+                    target: "'Trống'.B2:'Trống'.C9".into(),
+                    without_header: true,
+                    ..DatabaseRange::default()
+                },
+            ],
             validations: vec![
                 crate::ContentValidation {
                     name: "val1".into(),

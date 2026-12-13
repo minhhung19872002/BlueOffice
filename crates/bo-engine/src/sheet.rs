@@ -888,8 +888,21 @@ fn from_ods(src: &bo_odf::SpreadsheetDoc) -> Workbook {
             .filter(|p| !p.is_empty());
         wb.sheets.push(ws);
     }
-    // Ranges with filter buttons → the AutoFilter of their sheet (one per sheet).
-    for r in src.database_ranges.iter().filter(|r| r.filter_buttons) {
+    // Named ranges with a header row → tables; the rest with filter buttons → the AutoFilter
+    // of their sheet (one per sheet).
+    let mut tabled = std::collections::HashSet::new();
+    let mut budget = (1_000_usize, 100_000_u32);
+    for (i, r) in src.database_ranges.iter().enumerate() {
+        if table_from_ods(&mut wb, r, &src.names, &mut budget) {
+            tabled.insert(i);
+        }
+    }
+    for (_, r) in src
+        .database_ranges
+        .iter()
+        .enumerate()
+        .filter(|(i, r)| r.filter_buttons && !tabled.contains(i))
+    {
         let Some((Some(sheet), range)) = bo_odf::odf_ranges(&r.target).into_iter().next() else {
             continue;
         };
@@ -1693,6 +1706,56 @@ fn runs_from_ods(
             }
         })
         .collect()
+}
+
+/// A named database range (not LibreOffice's per-sheet `__Anonymous_Sheet_DB__n`) with a
+/// header row and data → a table (§18.5) of that name. `false` when it is not one or the
+/// `budget` (tables, header cells) is spent.
+fn table_from_ods(
+    wb: &mut Workbook,
+    r: &bo_odf::DatabaseRange,
+    names: &[bo_odf::NamedExpression],
+    budget: &mut (usize, u32),
+) -> bool {
+    if r.without_header || r.name.is_empty() || r.name.starts_with("__Anonymous_Sheet_DB__") {
+        return false;
+    }
+    let Some((Some(sheet), range)) = bo_odf::odf_ranges(&r.target).into_iter().next() else {
+        return false;
+    };
+    let (Some(range), Some(si)) = (
+        bo_model::sheet::CellRange::parse(&range),
+        wb.sheets.iter().position(|w| w.name == sheet),
+    ) else {
+        return false;
+    };
+    let width = range.last.col - range.first.col + 1;
+    if budget.0 == 0 || width > budget.1 {
+        return false;
+    }
+    let Ok(ti) = bo_sheet::table::create_table(wb, si, range, &Locale::default()) else {
+        return false;
+    };
+    budget.0 -= 1;
+    budget.1 -= width;
+    // The file's name unless invalid or used by another table or a defined name (read later
+    // from `names`); formulas already name it, so nothing is rewritten.
+    let lower = r.name.to_lowercase();
+    let taken = wb
+        .sheets
+        .iter()
+        .flat_map(|w| &w.tables)
+        .any(|t| t.name.to_lowercase() == lower)
+        || names.iter().any(|d| d.name.to_lowercase() == lower);
+    if bo_sheet::table::valid_table_name(&r.name) && !taken {
+        let t = &mut wb.sheets[si].tables[ti];
+        t.name.clone_from(&r.name);
+        t.display_name.clone_from(&r.name);
+    }
+    if !r.filter_buttons {
+        wb.sheets[si].tables[ti].auto_filter = None;
+    }
+    true
 }
 
 /// ODF hex colour (`RRGGBB`) of a spreadsheet colour.
@@ -2610,6 +2673,21 @@ pub fn workbook_to_ods(wb: &Workbook, locale: &Locale) -> bo_odf::SpreadsheetDoc
                     })
                     .unwrap_or_default(),
                 sort_case_sensitive: af.sort_state.as_ref().is_some_and(|s| s.case_sensitive),
+                ..Default::default()
+            });
+        }
+        // §18.5 tables → named §9.4.15 table:database-ranges (the totals row stays as cells;
+        // ODF has no table styles).
+        for t in &ws.tables {
+            let totals = t.totals_row_count.unwrap_or(0);
+            let mut range = t.range;
+            range.last.row = range.last.row.saturating_sub(totals).max(range.first.row);
+            doc.database_ranges.push(bo_odf::DatabaseRange {
+                name: t.name.clone(),
+                target: bo_odf::a1_to_odf_ranges(&range.to_string(), &ws.name),
+                filter_buttons: t.auto_filter.is_some(),
+                without_header: t.header_row_count == Some(0),
+                ..Default::default()
             });
         }
         let links = ods_links(ws);
@@ -5173,6 +5251,99 @@ mod tests {
             back.open(&ods, "a.ods").unwrap();
             assert_eq!(runs(&back), want, "{name}");
         }
+    }
+
+    #[test]
+    fn ods_keeps_tables_as_named_database_ranges() {
+        let tables = |e: &SheetEngine| {
+            let wb = e.workbook().unwrap();
+            wb.sheets
+                .iter()
+                .flat_map(|ws| {
+                    ws.tables.iter().map(|t| {
+                        let mut r = t.range;
+                        r.last.row -= t.totals_row_count.unwrap_or(0);
+                        (
+                            ws.name.clone(),
+                            t.name.clone(),
+                            r.to_string(),
+                            // Names come from the header cells (a file whose header cells are not
+                            // its column names is invalid).
+                            (t.range.first.col..=t.range.last.col)
+                                .all(|c| {
+                                    matches!(
+                                        ws.cells.get(&(t.range.first.row, c)).map(|x| &x.value),
+                                        Some(CellValue::Text(_))
+                                    )
+                                })
+                                .then(|| {
+                                    t.columns.iter().map(|c| c.name.clone()).collect::<Vec<_>>()
+                                }),
+                            t.auto_filter.is_some(),
+                        )
+                    })
+                })
+                .collect::<Vec<_>>()
+        };
+        for name in ["tables-3", "datamodel-1"] {
+            let bytes = std::fs::read(format!(
+                "{}/../../tests/corpus/sheet/{name}.xlsx",
+                env!("CARGO_MANIFEST_DIR")
+            ))
+            .unwrap();
+            let mut e = SheetEngine::with_bundled_fonts();
+            e.open(&bytes, "a.xlsx").unwrap();
+            let want = tables(&e);
+            assert!(want.len() >= 2, "{name}");
+            let ods = e.save("ods", 0).unwrap();
+            let mut back = SheetEngine::with_bundled_fonts();
+            back.open(&ods, "a.ods").unwrap();
+            assert_eq!(tables(&back), want, "{name}");
+            assert!(back
+                .workbook()
+                .unwrap()
+                .sheets
+                .iter()
+                .all(|w| w.auto_filter.is_none()));
+        }
+        // A range named like a defined name keeps a generated table name; one without a header
+        // row is not a table.
+        let mut doc = workbook_to_ods(&Workbook::new(), &Locale::default());
+        doc.sheets[0].cells.push(bo_odf::Cell {
+            row: 0,
+            col: 0,
+            value: bo_odf::CellValue::String("Tên".into()),
+            formula: None,
+            style: None,
+            link: None,
+            spans: Vec::new(),
+        });
+        doc.names.push(bo_odf::NamedExpression {
+            name: "Trùng".into(),
+            expression: "of:=1".into(),
+            sheet: None,
+        });
+        let sheet = doc.sheets[0].name.clone();
+        for (name, without_header) in [("Trùng", false), ("KhôngTiêuĐề", true)] {
+            doc.database_ranges.push(bo_odf::DatabaseRange {
+                name: name.into(),
+                target: bo_odf::a1_to_odf_ranges(
+                    if without_header { "C1:C3" } else { "A1:A3" },
+                    &sheet,
+                ),
+                without_header,
+                ..Default::default()
+            });
+        }
+        let wb = from_ods(&doc);
+        let t: Vec<_> = wb.sheets[0]
+            .tables
+            .iter()
+            .map(|t| (t.name.clone(), t.auto_filter.is_some()))
+            .collect();
+        assert_eq!(t.len(), 1);
+        assert_ne!(t[0].0, "Trùng");
+        assert!(!t[0].1);
     }
 
     #[test]

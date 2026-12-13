@@ -13,6 +13,7 @@
 //! first and uncompressed, and `META-INF/manifest.xml` lists every file.
 #![forbid(unsafe_code)]
 
+mod address;
 mod dom;
 mod formula;
 mod group;
@@ -28,6 +29,7 @@ mod odt_write;
 mod package;
 mod units;
 
+pub use address::{a1_to_odf_ranges, odf_ranges, odf_to_a1_ranges};
 pub use formula::{from_openformula, to_openformula};
 pub use odp::{read_odp, write_odp, Presentation, Slide, TextFrame};
 pub use odp_anim::{OdpAnim, OdpAnimClass};
@@ -38,8 +40,8 @@ pub use odp_shapes::{
 };
 pub use odp_write::write_odp_deck;
 pub use ods::{
-    read_ods, write_ods, Cell, CellComment, CellStyle, CellValue, ColumnRange, MergedRange,
-    NamedExpression, NumberStyle, RowRange, Sheet, SpreadsheetDoc,
+    read_ods, write_ods, Cell, CellComment, CellStyle, CellValue, ColumnRange, DatabaseRange,
+    FilterCondition, MergedRange, NamedExpression, NumberStyle, RowRange, Sheet, SpreadsheetDoc,
 };
 pub use ods_validation::{ContentValidation, ValidationArea, ValidationMessage};
 pub use odt_read::read_odt;

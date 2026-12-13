@@ -873,7 +873,61 @@ fn from_ods(src: &bo_odf::SpreadsheetDoc) -> Workbook {
         }
         ods_axes_to_sheet(os, &mut ws);
         validations_from_ods(src, os, &mut ws);
+        ws.print_area = os
+            .print_ranges
+            .as_deref()
+            .map(|p| bo_odf::odf_to_a1_ranges(p, &os.name))
+            .filter(|p| !p.is_empty());
         wb.sheets.push(ws);
+    }
+    // Ranges with filter buttons → the AutoFilter of their sheet (one per sheet).
+    for r in src.database_ranges.iter().filter(|r| r.filter_buttons) {
+        let Some((Some(sheet), range)) = bo_odf::odf_ranges(&r.target).into_iter().next() else {
+            continue;
+        };
+        let Some(range) = bo_model::sheet::CellRange::parse(&range) else {
+            continue;
+        };
+        if let Some(ws) = wb.sheets.iter_mut().find(|w| w.name == sheet) {
+            if ws.auto_filter.is_none() {
+                let sort_state =
+                    (!r.sort.is_empty() && range.last.row > range.first.row).then(|| {
+                        use bo_model::sheet::{CellRange, CellRef, SortCondition, SortState};
+                        let body = |c: u32| {
+                            CellRange::new(
+                                CellRef::new(range.first.row + 1, c),
+                                CellRef::new(range.last.row, c),
+                            )
+                        };
+                        SortState {
+                            range: CellRange::new(
+                                CellRef::new(range.first.row + 1, range.first.col),
+                                range.last,
+                            ),
+                            case_sensitive: r.sort_case_sensitive,
+                            conditions: r
+                                .sort
+                                .iter()
+                                .filter_map(|&(f, descending)| {
+                                    let c = range.first.col.checked_add(f)?;
+                                    (c <= range.last.col).then(|| SortCondition {
+                                        descending,
+                                        range: body(c),
+                                        ..SortCondition::default()
+                                    })
+                                })
+                                .collect(),
+                            ..SortState::default()
+                        }
+                    });
+                ws.auto_filter = Some(bo_model::sheet::AutoFilter {
+                    range,
+                    columns: filter_from_ods(&r.filter),
+                    sort_state,
+                    ..Default::default()
+                });
+            }
+        }
     }
     wb.defined_names = src
         .names
@@ -1081,6 +1135,219 @@ fn edge_from_ods(v: &str) -> bo_model::sheet::BorderEdge {
             &color.unwrap_or_else(|| "000000".into()),
         )),
     }
+}
+
+/// §18.3.2.3 customFilter operator and value → §19.680 `table:operator` and value; Excel's
+/// `*` patterns become the text operators.
+fn custom_to_ods(op: Option<&str>, val: &str) -> (&'static str, String) {
+    let plain = |s: &str| !s.is_empty() && !s.contains(['*', '?']);
+    let negate = op == Some("notEqual");
+    let inner = val.strip_prefix('*').and_then(|v| v.strip_suffix('*'));
+    let starts = val.strip_suffix('*');
+    let ends = val.strip_prefix('*');
+    match op {
+        None | Some("equal" | "notEqual") => {
+            if let Some(v) = inner.filter(|v| plain(v)) {
+                (
+                    if negate {
+                        "does-not-contain"
+                    } else {
+                        "contains"
+                    },
+                    v.to_owned(),
+                )
+            } else if let Some(v) = starts.filter(|v| plain(v)) {
+                (
+                    if negate {
+                        "does-not-begin-with"
+                    } else {
+                        "begins-with"
+                    },
+                    v.to_owned(),
+                )
+            } else if let Some(v) = ends.filter(|v| plain(v)) {
+                (
+                    if negate {
+                        "does-not-end-with"
+                    } else {
+                        "ends-with"
+                    },
+                    v.to_owned(),
+                )
+            } else {
+                (if negate { "!=" } else { "=" }, val.to_owned())
+            }
+        }
+        Some("greaterThan") => (">", val.to_owned()),
+        Some("greaterThanOrEqual") => (">=", val.to_owned()),
+        Some("lessThan") => ("<", val.to_owned()),
+        Some("lessThanOrEqual") => ("<=", val.to_owned()),
+        Some(_) => ("=", val.to_owned()),
+    }
+}
+
+/// Inverse of [`custom_to_ods`]; `None` for operators a custom filter cannot express.
+fn custom_from_ods(op: &str, val: &str) -> Option<bo_model::sheet::CustomFilter> {
+    let (operator, val) = match op {
+        "=" => (None, val.to_owned()),
+        "!=" => (Some("notEqual"), val.to_owned()),
+        ">" => (Some("greaterThan"), val.to_owned()),
+        ">=" => (Some("greaterThanOrEqual"), val.to_owned()),
+        "<" => (Some("lessThan"), val.to_owned()),
+        "<=" => (Some("lessThanOrEqual"), val.to_owned()),
+        "contains" => (None, format!("*{val}*")),
+        "does-not-contain" => (Some("notEqual"), format!("*{val}*")),
+        "begins-with" => (None, format!("{val}*")),
+        "does-not-begin-with" => (Some("notEqual"), format!("{val}*")),
+        "ends-with" => (None, format!("*{val}")),
+        "does-not-end-with" => (Some("notEqual"), format!("*{val}")),
+        _ => return None,
+    };
+    Some(bo_model::sheet::CustomFilter {
+        operator: operator.map(str::to_owned),
+        val,
+    })
+}
+
+/// §18.3.2.7 filterColumn criteria → §9.5.2 `table:filter` groups (AND of ORs). Dynamic,
+/// colour, icon and date-group filters have no ODF counterpart and are left out.
+fn filter_to_ods(af: &bo_model::sheet::AutoFilter) -> Vec<Vec<bo_odf::FilterCondition>> {
+    use bo_model::sheet::ColumnFilter;
+    let cond = |field: u32, operator: &str, value: &str| bo_odf::FilterCondition {
+        field,
+        operator: operator.to_owned(),
+        value: value.to_owned(),
+        numeric: value.trim().parse::<f64>().is_ok(),
+        set: Vec::new(),
+    };
+    let mut out = Vec::new();
+    for c in &af.columns {
+        let f = c.col_id;
+        match &c.filter {
+            ColumnFilter::Values { values, blank } => {
+                let mut group = Vec::new();
+                if let Some(first) = values.first() {
+                    group.push(bo_odf::FilterCondition {
+                        numeric: false,
+                        set: values.clone(),
+                        ..cond(f, "=", first)
+                    });
+                }
+                if *blank {
+                    group.push(cond(f, "empty", ""));
+                }
+                out.push(group);
+            }
+            ColumnFilter::Custom { and, conditions } => {
+                let conds: Vec<_> = conditions
+                    .iter()
+                    .map(|x| {
+                        let (op, v) = custom_to_ods(x.operator.as_deref(), &x.val);
+                        cond(f, op, &v)
+                    })
+                    .collect();
+                if *and {
+                    out.extend(conds.into_iter().map(|c| vec![c]));
+                } else {
+                    out.push(conds);
+                }
+            }
+            ColumnFilter::Top10 {
+                top, percent, val, ..
+            } => {
+                let op = match (top, percent) {
+                    (true, false) => "top values",
+                    (true, true) => "top percent",
+                    (false, false) => "bottom values",
+                    (false, true) => "bottom percent",
+                };
+                out.push(vec![cond(f, op, &val.to_string())]);
+            }
+            _ => {}
+        }
+    }
+    out.retain(|g| !g.is_empty());
+    out
+}
+
+/// §9.5.2 `table:filter` groups → filterColumn criteria (the inverse of [`filter_to_ods`]).
+fn filter_from_ods(groups: &[Vec<bo_odf::FilterCondition>]) -> Vec<bo_model::sheet::FilterColumn> {
+    use bo_model::sheet::{ColumnFilter, FilterColumn};
+    let mut cols: Vec<FilterColumn> = Vec::new();
+    for g in groups {
+        let Some(field) = g.first().map(|c| c.field) else {
+            continue;
+        };
+        if g.iter().any(|c| c.field != field) {
+            continue;
+        }
+        let filter = if g
+            .iter()
+            .all(|c| c.operator == "empty" || (c.operator == "=" && !c.set.is_empty()))
+        {
+            ColumnFilter::Values {
+                values: g.iter().flat_map(|c| c.set.iter().cloned()).collect(),
+                blank: g.iter().any(|c| c.operator == "empty"),
+            }
+        } else if let [c] = g.as_slice() {
+            let (top, percent) = match c.operator.as_str() {
+                "top values" => (true, false),
+                "top percent" => (true, true),
+                "bottom percent" => (false, true),
+                _ => (false, false),
+            };
+            if c.operator.starts_with("top ") || c.operator.starts_with("bottom ") {
+                ColumnFilter::Top10 {
+                    top,
+                    percent,
+                    val: c.value.trim().parse().unwrap_or(10.0),
+                    filter_val: None,
+                }
+            } else {
+                let Some(x) = custom_from_ods(&c.operator, &c.value) else {
+                    continue;
+                };
+                // A second single condition on the same column: Excel joins them with AND.
+                if let Some(FilterColumn {
+                    filter: ColumnFilter::Custom { and, conditions },
+                    ..
+                }) = cols.iter_mut().find(|k| k.col_id == field)
+                {
+                    if conditions.len() < 2 {
+                        *and = true;
+                        conditions.push(x);
+                    }
+                    continue;
+                }
+                ColumnFilter::Custom {
+                    and: false,
+                    conditions: vec![x],
+                }
+            }
+        } else {
+            let conditions: Vec<_> = g
+                .iter()
+                .filter_map(|c| custom_from_ods(&c.operator, &c.value))
+                .take(2)
+                .collect();
+            if conditions.is_empty() {
+                continue;
+            }
+            ColumnFilter::Custom {
+                and: false,
+                conditions,
+            }
+        };
+        if cols.iter().any(|k| k.col_id == field) || cols.len() >= 16_384 {
+            continue;
+        }
+        cols.push(FilterColumn {
+            col_id: field,
+            filter,
+            ..FilterColumn::default()
+        });
+    }
+    cols
 }
 
 /// An A1 formula (no `=`) as an OpenFormula expression without the `of:=` prefix.
@@ -1437,6 +1704,38 @@ pub fn workbook_to_ods(wb: &Workbook, locale: &Locale) -> bo_odf::SpreadsheetDoc
         };
         sheet_axes_to_ods(wb, ws, &mut sheet);
         validations_to_ods(si, ws, &mut doc, &mut sheet);
+        // §18.2.6 _xlnm.Print_Area → §19.690 table:print-ranges.
+        sheet.print_ranges = ws
+            .print_area
+            .as_deref()
+            .map(|p| bo_odf::a1_to_odf_ranges(p, &ws.name))
+            .filter(|p| !p.is_empty());
+        // §18.3.1.2 autoFilter → §9.4.15 table:database-range with filter buttons.
+        if let Some(af) = &ws.auto_filter {
+            doc.database_ranges.push(bo_odf::DatabaseRange {
+                name: format!("__Anonymous_Sheet_DB__{si}"),
+                target: bo_odf::a1_to_odf_ranges(&af.range.to_string(), &ws.name),
+                filter_buttons: true,
+                filter: filter_to_ods(af),
+                // §18.3.1.92 sortState by value on rows → §9.5.7 table:sort.
+                sort: af
+                    .sort_state
+                    .as_ref()
+                    .filter(|s| !s.column_sort)
+                    .map(|s| {
+                        s.conditions
+                            .iter()
+                            .filter(|c| c.sort_by.as_deref().is_none_or(|b| b == "value"))
+                            .filter_map(|c| {
+                                let f = c.range.first.col.checked_sub(af.range.first.col)?;
+                                Some((f, c.descending))
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+                sort_case_sensitive: af.sort_state.as_ref().is_some_and(|s| s.case_sensitive),
+            });
+        }
         let links = ods_links(ws);
         for (&(row, col), c) in &ws.cells {
             let value = match &c.value {
@@ -3608,6 +3907,52 @@ mod tests {
     }
 
     #[test]
+    fn ods_keeps_print_areas_and_autofilters() {
+        use bo_model::sheet::ColumnFilter;
+        let open = |name: &str| {
+            let bytes = std::fs::read(format!(
+                "{}/../../tests/corpus/sheet/{name}",
+                env!("CARGO_MANIFEST_DIR")
+            ))
+            .unwrap();
+            let mut e = SheetEngine::with_bundled_fonts();
+            e.open(&bytes, name).unwrap();
+            let ods = e.save("ods", 0).unwrap();
+            let mut back = SheetEngine::with_bundled_fonts();
+            back.open(&ods, "a.ods").unwrap();
+            (e, back)
+        };
+        let (e, back) = open("names-3.xlsx");
+        let areas = |e: &SheetEngine| -> Vec<Option<String>> {
+            e.workbook()
+                .unwrap()
+                .sheets
+                .iter()
+                .map(|w| w.print_area.clone())
+                .collect()
+        };
+        assert_eq!(areas(&e)[0].as_deref(), Some("'Sổ 1'!$A$1:$C$30"));
+        assert_eq!(areas(&back), areas(&e));
+        for name in ["ext-1.xlsx", "ext-2.xlsx"] {
+            let (e, back) = open(name);
+            let filter = |e: &SheetEngine| {
+                let mut af = e.workbook().unwrap().sheets[0].auto_filter.clone().unwrap();
+                af.attrs.clear();
+                af.unknown.clear();
+                for c in &mut af.columns {
+                    // filterVal is a cached threshold Excel recomputes.
+                    if let ColumnFilter::Top10 { filter_val, .. } = &mut c.filter {
+                        *filter_val = None;
+                    }
+                }
+                af
+            };
+            assert_eq!(filter(&back), filter(&e), "{name}");
+            assert_ne!(filter(&e).columns, Vec::new());
+        }
+    }
+
+    #[test]
     fn opens_ods_and_rejects_garbage() {
         let mut e = engine();
         e.set_input(0, 0, 0, "Hà Nội").unwrap();
@@ -3639,6 +3984,7 @@ mod tests {
             number_styles: Vec::new(),
             names: Vec::new(),
             validations: Vec::new(),
+            database_ranges: Vec::new(),
         })
         .unwrap();
         let info = e.open(&ods, "a.ods").unwrap();

@@ -27,6 +27,173 @@ pub struct SpreadsheetDoc {
     pub names: Vec<NamedExpression>,
     /// Data validation rules (§9.4.4 `table:content-validations`).
     pub validations: Vec<crate::ContentValidation>,
+    /// Database ranges (§9.4.14 `table:database-ranges`), e.g. ranges with filter buttons.
+    pub database_ranges: Vec<DatabaseRange>,
+}
+
+/// §9.4.15 `table:database-range`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct DatabaseRange {
+    /// `table:name`.
+    pub name: String,
+    /// `table:target-range-address` (§18.3.5 cellRangeAddress, e.g. `'Sheet1'.A1:'Sheet1'.C9`).
+    pub target: String,
+    /// `table:display-filter-buttons`: the header row shows AutoFilter buttons.
+    pub filter_buttons: bool,
+    /// §9.5.2 `table:filter`: groups joined by AND, conditions in a group joined by OR.
+    pub filter: Vec<Vec<FilterCondition>>,
+    /// §9.5.8 `table:sort-by` keys, most significant first: (0-based column, descending).
+    pub sort: Vec<(u32, bool)>,
+    /// §9.5.7 `table:case-sensitive` of the sort.
+    pub sort_case_sensitive: bool,
+}
+
+/// §9.5.5 `table:filter-condition`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct FilterCondition {
+    /// `table:field-number`: 0-based column inside the range.
+    pub field: u32,
+    /// `table:operator` (§19.680): `=`, `!=`, `<`, `begins-with`, `top values`, `empty`, …
+    pub operator: String,
+    /// `table:value`.
+    pub value: String,
+    /// `table:data-type="number"`.
+    pub numeric: bool,
+    /// §9.5.6 `table:filter-set-item` values: the cell equals any of them.
+    pub set: Vec<String>,
+}
+
+fn write_condition(out: &mut String, c: &FilterCondition) {
+    out.push_str(&format!(
+        r#"<table:filter-condition table:field-number="{}" table:value="{}" table:operator="{}" table:data-type="{}""#,
+        c.field,
+        escape(&c.value),
+        escape(&c.operator),
+        if c.numeric { "number" } else { "text" }
+    ));
+    if c.set.is_empty() {
+        out.push_str("/>");
+        return;
+    }
+    out.push('>');
+    for v in &c.set {
+        out.push_str(&format!(
+            r#"<table:filter-set-item table:value="{}"/>"#,
+            escape(v)
+        ));
+    }
+    out.push_str("</table:filter-condition>");
+}
+
+fn write_or(out: &mut String, group: &[FilterCondition]) {
+    if let [one] = group {
+        write_condition(out, one);
+        return;
+    }
+    out.push_str("<table:filter-or>");
+    for c in group {
+        write_condition(out, c);
+    }
+    out.push_str("</table:filter-or>");
+}
+
+/// §9.5.2 `table:filter` of the AND of OR groups.
+fn write_filter(out: &mut String, groups: &[Vec<FilterCondition>]) {
+    let groups: Vec<&Vec<FilterCondition>> = groups.iter().filter(|g| !g.is_empty()).collect();
+    if groups.is_empty() {
+        return;
+    }
+    out.push_str("<table:filter>");
+    if let [one] = groups.as_slice() {
+        write_or(out, one);
+    } else {
+        out.push_str("<table:filter-and>");
+        for g in groups {
+            write_or(out, g);
+        }
+        out.push_str("</table:filter-and>");
+    }
+    out.push_str("</table:filter>");
+}
+
+fn read_condition(e: &Element) -> Option<FilterCondition> {
+    Some(FilterCondition {
+        field: e.attr(TABLE, "field-number")?.trim().parse().ok()?,
+        operator: e.attr(TABLE, "operator")?.trim().to_owned(),
+        value: e.attr(TABLE, "value").unwrap_or_default().to_owned(),
+        numeric: e.attr(TABLE, "data-type") == Some("number"),
+        set: e
+            .children_named(TABLE, "filter-set-item")
+            .filter_map(|i| i.attr(TABLE, "value"))
+            .take(10_000)
+            .map(str::to_owned)
+            .collect(),
+    })
+}
+
+/// The conditions directly under `e` (a nested AND inside an OR is flattened).
+fn read_or(e: &Element) -> Vec<FilterCondition> {
+    if e.is(TABLE, "filter-condition") {
+        return read_condition(e).into_iter().collect();
+    }
+    e.elements()
+        .filter(|c| c.is(TABLE, "filter-condition"))
+        .filter_map(read_condition)
+        .take(1000)
+        .collect()
+}
+
+fn read_filter(range: &Element) -> Vec<Vec<FilterCondition>> {
+    let Some(f) = range.child(TABLE, "filter") else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for e in f.elements() {
+        if e.is(TABLE, "filter-and") {
+            for c in e.elements().take(1000) {
+                out.push(read_or(c));
+            }
+        } else {
+            out.push(read_or(e));
+        }
+    }
+    out.retain(|g| !g.is_empty());
+    out
+}
+
+/// §9.4.14 `table:database-ranges`.
+fn write_database_ranges(out: &mut String, ranges: &[DatabaseRange]) {
+    if ranges.is_empty() {
+        return;
+    }
+    out.push_str("<table:database-ranges>");
+    for r in ranges {
+        out.push_str(&format!(
+            r#"<table:database-range table:name="{}" table:target-range-address="{}""#,
+            escape(&r.name),
+            escape(&r.target)
+        ));
+        if r.filter_buttons {
+            out.push_str(r#" table:display-filter-buttons="true""#);
+        }
+        out.push('>');
+        write_filter(out, &r.filter);
+        if !r.sort.is_empty() {
+            out.push_str(&format!(
+                r#"<table:sort table:case-sensitive="{}">"#,
+                r.sort_case_sensitive
+            ));
+            for (field, desc) in &r.sort {
+                out.push_str(&format!(
+                    r#"<table:sort-by table:field-number="{field}" table:data-type="automatic" table:order="{}"/>"#,
+                    if *desc { "descending" } else { "ascending" }
+                ));
+            }
+            out.push_str("</table:sort>");
+        }
+        out.push_str("</table:database-range>");
+    }
+    out.push_str("</table:database-ranges>");
 }
 
 /// A name: §9.4.13 `table:named-expression` (written) or §9.4.12 `table:named-range` (read).
@@ -171,6 +338,8 @@ pub struct Sheet {
     pub comments: Vec<CellComment>,
     /// Hidden sheet: its table style's §19.689 `table:display="false"`.
     pub hidden: bool,
+    /// `table:print-ranges` (§19.690): the print area as an ODF address list.
+    pub print_ranges: Option<String>,
     /// Cells with a data validation rule (`table:content-validation-name`).
     pub validations: Vec<crate::ValidationArea>,
     /// Frozen (columns, rows) at the top left, kept in `settings.xml` (§3.10) under the
@@ -766,6 +935,37 @@ pub fn read_ods(bytes: &[u8]) -> Result<SpreadsheetDoc> {
     }
     read_names(ss, None, &mut doc.names);
     doc.validations = crate::ods_validation::read_validations(ss);
+    for list in ss.children_named(TABLE, "database-ranges") {
+        for e in list.children_named(TABLE, "database-range") {
+            if let Some(target) = e.attr(TABLE, "target-range-address") {
+                if doc.database_ranges.len() < 10_000 {
+                    doc.database_ranges.push(DatabaseRange {
+                        name: e.attr(TABLE, "name").unwrap_or_default().to_owned(),
+                        target: target.to_owned(),
+                        filter_buttons: e.attr(TABLE, "display-filter-buttons") == Some("true"),
+                        filter: read_filter(e),
+                        sort: e
+                            .child(TABLE, "sort")
+                            .map(|s| {
+                                s.children_named(TABLE, "sort-by")
+                                    .filter_map(|b| {
+                                        let f =
+                                            b.attr(TABLE, "field-number")?.trim().parse().ok()?;
+                                        Some((f, b.attr(TABLE, "order") == Some("descending")))
+                                    })
+                                    .take(64)
+                                    .collect()
+                            })
+                            .unwrap_or_default(),
+                        sort_case_sensitive: e
+                            .child(TABLE, "sort")
+                            .and_then(|s| s.attr(TABLE, "case-sensitive"))
+                            == Some("true"),
+                    });
+                }
+            }
+        }
+    }
     for (ti, t) in ss.children_named(TABLE, "table").enumerate() {
         read_names(t, Some(ti), &mut doc.names);
         let mut r = TableReader {
@@ -794,6 +994,7 @@ pub fn read_ods(bytes: &[u8]) -> Result<SpreadsheetDoc> {
             freeze: freezes
                 .get(t.attr(TABLE, "name").unwrap_or_default())
                 .copied(),
+            print_ranges: t.attr(TABLE, "print-ranges").map(str::to_owned),
         });
     }
     Ok(doc)
@@ -1147,6 +1348,13 @@ fn write_table<'a>(
     ));
     if sheet.hidden {
         out.push_str(&format!(r#" table:style-name="{HIDDEN_TABLE}""#));
+    }
+    if let Some(p) = sheet
+        .print_ranges
+        .as_deref()
+        .filter(|p| !p.trim().is_empty())
+    {
+        out.push_str(&format!(r#" table:print-ranges="{}""#, escape(p)));
     }
     out.push('>');
     let mut notes: Vec<&CellComment> = sheet
@@ -1552,6 +1760,7 @@ pub fn write_ods(doc: &SpreadsheetDoc) -> Result<Vec<u8>> {
         );
     }
     write_names(&mut body, doc.names.iter().filter(|n| n.sheet.is_none()));
+    write_database_ranges(&mut body, &doc.database_ranges);
     let mut content =
         format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-content {XMLNS}>");
     let any_hidden = doc.sheets.iter().any(|s| s.hidden);
@@ -1724,6 +1933,7 @@ mod tests {
                     ],
                     hidden: false,
                     freeze: Some((1, 2)),
+                    print_ranges: Some("'Bảng lương'.A1:'Bảng lương'.C3".into()),
                     validations: vec![
                         crate::ValidationArea {
                             row: 0,
@@ -1798,6 +2008,36 @@ mod tests {
                     sheet: Some(1),
                 },
             ],
+            database_ranges: vec![DatabaseRange {
+                name: "__Anonymous_Sheet_DB__0".into(),
+                target: "'Bảng lương'.A1:'Bảng lương'.C3".into(),
+                filter_buttons: true,
+                filter: vec![
+                    vec![
+                        FilterCondition {
+                            field: 0,
+                            operator: "=".into(),
+                            value: "An".into(),
+                            set: vec!["An".into(), "Bình".into()],
+                            ..FilterCondition::default()
+                        },
+                        FilterCondition {
+                            field: 0,
+                            operator: "empty".into(),
+                            ..FilterCondition::default()
+                        },
+                    ],
+                    vec![FilterCondition {
+                        field: 2,
+                        operator: ">".into(),
+                        value: "10".into(),
+                        numeric: true,
+                        set: Vec::new(),
+                    }],
+                ],
+                sort: vec![(1, true), (0, false)],
+                sort_case_sensitive: true,
+            }],
             validations: vec![
                 crate::ContentValidation {
                     name: "val1".into(),

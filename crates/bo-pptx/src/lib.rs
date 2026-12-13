@@ -37,7 +37,7 @@ pub use pml::{parse_csld, parse_node, visit, write_csld, write_node, URI_TABLE};
 pub use read::read_pptx;
 pub use render::flat::{
     flatten, flatten_slide, flatten_slide_with, flatten_with, FlatCell, FlatDeck, FlatGradient,
-    FlatPaint, FlatParagraph, FlatRow, FlatRun, FlatShape, FlatSlide, FlatTable,
+    FlatPaint, FlatParagraph, FlatPattern, FlatRow, FlatRun, FlatShape, FlatSlide, FlatTable,
 };
 pub use render::{
     notes_text, render_level, render_slide, render_thumbnail, render_with, shape_text_geometry,

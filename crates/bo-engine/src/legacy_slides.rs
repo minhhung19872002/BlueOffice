@@ -189,9 +189,14 @@ pub(crate) fn odp_deck(deck: &bo_odf::OdpDeck) -> DeckSpec {
                 bo_odf::Paint::Solid(c) => Some(Paint::Solid(c.clone())),
             };
             let fill = s
-                .gradient
+                .hatch
                 .as_ref()
-                .map(|g| Paint::Gradient(gradient_spec(g)))
+                .map(pattern_paint)
+                .or_else(|| {
+                    s.gradient
+                        .as_ref()
+                        .map(|g| Paint::Gradient(gradient_spec(g)))
+                })
                 .or_else(|| paint(&s.fill))
                 .or_else(|| {
                     // Unstyled frames and text boxes are transparent.
@@ -385,6 +390,121 @@ fn flat_paragraphs(paras: &[bo_pptx::FlatParagraph]) -> Vec<bo_odf::OdpParagraph
         .collect()
 }
 
+/// One pixel at 96 dpi in EMU: DrawingML pattern tiles are 8 × 8 pixels.
+const PATTERN_PX: i64 = 9525;
+
+/// What an `.odp` deck keeps of a DrawingML pattern (§20.1.8.47 pattFill, presets
+/// §20.1.10.51): line patterns become a hatch (§16.39 draw:hatch; `single` lines, `double`
+/// crossed lines, angle counter-clockwise from horizontal, distance from the preset's
+/// narrow / light / wide variant); dot and texture patterns become their colours mixed by
+/// how much of the tile the foreground covers.
+enum OdpPattern {
+    Hatch(bo_odf::OdpHatch),
+    Solid([u8; 3]),
+}
+
+fn odp_pattern(p: &bo_pptx::FlatPattern) -> OdpPattern {
+    let preset = p.preset.as_str();
+    let lower = preset.to_ascii_lowercase();
+    let px: i64 = if lower.starts_with("nar") || lower.starts_with("sm") {
+        2
+    } else if lower.starts_with("wd") || lower.starts_with("lg") {
+        8
+    } else if lower.starts_with("dk") {
+        3
+    } else if lower.starts_with("lt") || lower.contains("diag") {
+        4
+    } else {
+        8
+    };
+    let line = |style: &str, rotation: i32| {
+        OdpPattern::Hatch(bo_odf::OdpHatch {
+            style: style.into(),
+            color: hex3(p.fg),
+            distance: px * PATTERN_PX,
+            rotation,
+            background: Some(hex3(p.bg)),
+        })
+    };
+    if lower.ends_with("horz") || matches!(preset, "wave" | "zigZag") {
+        line("single", 0)
+    } else if lower.ends_with("vert") {
+        line("single", 900)
+    } else if lower.ends_with("updiag") {
+        line("single", 450)
+    } else if lower.ends_with("dndiag") || preset == "diagBrick" {
+        line("single", 1350)
+    } else if matches!(
+        preset,
+        "cross" | "smGrid" | "lgGrid" | "dotGrid" | "plaid" | "smCheck" | "lgCheck"
+    ) {
+        line("double", 0)
+    } else if matches!(
+        preset,
+        "diagCross" | "openDmnd" | "solidDmnd" | "dotDmnd" | "trellis" | "weave" | "shingle"
+    ) {
+        line("double", 450)
+    } else {
+        // pctN: N % of the tile is foreground; confetti, sphere, divot: about a quarter.
+        let share = preset
+            .strip_prefix("pct")
+            .and_then(|n| n.parse::<u32>().ok())
+            .unwrap_or(25)
+            .min(100);
+        let mix = |f: u8, b: u8| {
+            #[allow(clippy::cast_possible_truncation)]
+            {
+                ((u32::from(f) * share + u32::from(b) * (100 - share) + 50) / 100) as u8
+            }
+        };
+        OdpPattern::Solid([
+            mix(p.fg[0], p.bg[0]),
+            mix(p.fg[1], p.bg[1]),
+            mix(p.fg[2], p.bg[2]),
+        ])
+    }
+}
+
+/// An ODF hatch as the DrawingML preset pattern closest to it, the inverse of
+/// [`odp_pattern`]; a hatch without a background colour goes over white.
+fn pattern_paint(h: &bo_odf::OdpHatch) -> Paint {
+    let px = (h.distance + PATTERN_PX / 2) / PATTERN_PX;
+    let r = h.rotation.rem_euclid(1800);
+    let diagonal = (225..675).contains(&r) || (1125..1575).contains(&r);
+    let preset = match (h.style.as_str(), r) {
+        ("double" | "triple", _) if diagonal || h.style == "triple" => "diagCross",
+        ("double", _) if px <= 3 => "smGrid",
+        ("double", _) => "cross",
+        (_, 225..675) => match px {
+            0..=3 => "dkUpDiag",
+            4..=5 => "ltUpDiag",
+            _ => "wdUpDiag",
+        },
+        (_, 1125..1575) => match px {
+            0..=3 => "dkDnDiag",
+            4..=5 => "ltDnDiag",
+            _ => "wdDnDiag",
+        },
+        (_, 675..1125) => match px {
+            0..=2 => "narVert",
+            3 => "dkVert",
+            4..=5 => "ltVert",
+            _ => "vert",
+        },
+        _ => match px {
+            0..=2 => "narHorz",
+            3 => "dkHorz",
+            4..=5 => "ltHorz",
+            _ => "horz",
+        },
+    };
+    Paint::Pattern {
+        preset: preset.into(),
+        fg: h.color.clone(),
+        bg: h.background.clone().unwrap_or_else(|| "FFFFFF".into()),
+    }
+}
+
 /// An ODF gradient (§16.40 draw:gradient) as a DrawingML one (§20.1.8.33 gradFill), the
 /// inverse of [`odp_gradient`]: linear from start to end, axial start → end → start, the
 /// other styles a circular path gradient with the end colour at its centre (§20.86 draw:cx,
@@ -527,7 +647,10 @@ pub(crate) fn odp_from_flat(deck: &bo_pptx::FlatDeck) -> bo_odf::OdpDeck {
                         cx: f.cx,
                         cy: f.cy,
                         rotation: f.rotation,
-                        fill: flat_paint(&f.fill),
+                        fill: match f.pattern.as_ref().map(odp_pattern) {
+                            Some(OdpPattern::Solid(c)) => bo_odf::Paint::Solid(hex3(c)),
+                            _ => flat_paint(&f.fill),
+                        },
                         stroke: flat_paint(&f.line),
                         stroke_width: matches!(f.line, bo_pptx::FlatPaint::Solid(_))
                             .then_some(f.line_width),
@@ -539,6 +662,10 @@ pub(crate) fn odp_from_flat(deck: &bo_pptx::FlatDeck) -> bo_odf::OdpDeck {
                         anchor: f.anchor.clone(),
                         table: f.table.as_ref().map(flat_table),
                         gradient: f.gradient.as_ref().map(odp_gradient),
+                        hatch: match f.pattern.as_ref().map(odp_pattern) {
+                            Some(OdpPattern::Hatch(h)) => Some(h),
+                            _ => None,
+                        },
                     })
                     .collect(),
             })
@@ -565,5 +692,56 @@ mod tests {
             LayoutKind::TitleContent
         );
         assert_eq!(layout_for(&[]), LayoutKind::Blank);
+    }
+
+    #[test]
+    fn line_patterns_survive_an_odp_hatch() {
+        for preset in [
+            "dkUpDiag",
+            "ltUpDiag",
+            "wdUpDiag",
+            "dkDnDiag",
+            "ltDnDiag",
+            "wdDnDiag",
+            "narHorz",
+            "dkHorz",
+            "ltHorz",
+            "horz",
+            "narVert",
+            "dkVert",
+            "ltVert",
+            "vert",
+            "smGrid",
+            "cross",
+            "diagCross",
+        ] {
+            let p = bo_pptx::FlatPattern {
+                preset: preset.into(),
+                fg: [0x2E, 0x75, 0xB6],
+                bg: [255, 255, 255],
+            };
+            let OdpPattern::Hatch(h) = odp_pattern(&p) else {
+                panic!("{preset}: not a hatch");
+            };
+            assert_eq!(
+                pattern_paint(&h),
+                Paint::Pattern {
+                    preset: preset.into(),
+                    fg: "2E75B6".into(),
+                    bg: "FFFFFF".into()
+                },
+                "{preset}"
+            );
+        }
+        // A dot pattern: its colours mixed.
+        let p = bo_pptx::FlatPattern {
+            preset: "pct50".into(),
+            fg: [0, 0, 0],
+            bg: [255, 255, 255],
+        };
+        assert!(matches!(
+            odp_pattern(&p),
+            OdpPattern::Solid([128, 128, 128])
+        ));
     }
 }

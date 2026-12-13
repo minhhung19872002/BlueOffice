@@ -13,8 +13,8 @@
 //!
 //! Charts come as their drawing when flattened with fonts ([`flatten_with`]).
 //!
-//! What a flat shape cannot carry is left out: other graphic frames, ink, custom geometry (written as a rectangle), pattern and picture fills
-//! (a pattern's foreground stands for it; gradients come with their stops), effects and 3-D.
+//! What a flat shape cannot carry is left out: other graphic frames, ink, custom geometry (written as a rectangle), picture fills,
+//! effects and 3-D (gradients and patterns come with their stops and preset).
 
 use super::{
     chain, clr_map_of, effective_body, effective_line, effective_props, level_data, make_ctx,
@@ -101,6 +101,8 @@ pub struct FlatShape {
     pub table: Option<FlatTable>,
     /// Gradient fill (`fill` holds its first stop for writers without gradients).
     pub gradient: Option<FlatGradient>,
+    /// Pattern fill (`fill` holds its foreground for writers without patterns).
+    pub pattern: Option<FlatPattern>,
     /// What a flat shape cannot describe (a chart), drawn as the slide shows it: commands in
     /// points with the shape's box at the origin (only when flattened with fonts).
     pub drawing: Option<bo_render::PageList>,
@@ -116,6 +118,35 @@ pub struct FlatGradient {
     pub angle: Option<i32>,
     /// Path gradient focus (`fillToRect` left, top in 1/1000 %).
     pub focus: (i32, i32),
+}
+
+/// A pattern fill (§20.1.8.47 pattFill) with its colours resolved.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct FlatPattern {
+    /// Preset (§20.1.10.51 ST_PresetPatternVal, e.g. `dkDnDiag`); `pct5` when absent.
+    pub preset: String,
+    /// Foreground (`fgClr`), black when absent.
+    pub fg: [u8; 3],
+    /// Background (`bgClr`), white when absent.
+    pub bg: [u8; 3],
+}
+
+/// A pattern fill resolved, or `None` for any other fill.
+fn pattern(cx: &Ctx<'_>, f: Option<&Fill>, ph: Option<bo_drawingml::Rgba>) -> Option<FlatPattern> {
+    let Some(Fill::Pattern(p)) = f else {
+        return None;
+    };
+    let rgb = |c: Option<&bo_model::slide::Color>, d: [u8; 3]| {
+        c.map_or(d, |c| {
+            let c = cx.color(c, ph);
+            [c.0, c.1, c.2]
+        })
+    };
+    Some(FlatPattern {
+        preset: p.preset.clone().unwrap_or_else(|| "pct5".into()),
+        fg: rgb(p.fg.as_ref(), [0; 3]),
+        bg: rgb(p.bg.as_ref(), [255; 3]),
+    })
 }
 
 /// A gradient fill resolved, or `None` for any other fill.
@@ -354,6 +385,7 @@ fn node(
                 .iter()
                 .all(|p| p.runs.iter().all(|r| r.text.trim().is_empty()));
             let grad = gradient(cx, fill.as_ref(), fph);
+            let patt = pattern(cx, fill.as_ref(), fph);
             let fill = rgb(cx, fill.as_ref(), fph);
             let stroke = line
                 .as_ref()
@@ -387,6 +419,7 @@ fn node(
                 anchor: effective_body(&ch).anchor,
                 table: None,
                 gradient: grad,
+                pattern: patt,
                 drawing: None,
             });
         }

@@ -74,7 +74,7 @@ phần 2 §3.3) được ghi nguyên. Không chuyển được thì không ghi g
 Bộ ghi ODF giữ: .odt — đoạn văn, định dạng chữ, bảng, ảnh, danh sách, đầu/chân trang, chú thích, liên kết, hình, hộp văn
 bản, nhóm hình, viền và nền đoạn, viền trang (thay đổi đang theo dõi lưu ở trạng thái đã chấp nhận); .ods — giá trị, công
 thức, kiểu ô (chưa giữ biểu đồ); .odp — trang chiếu như đang hiển thị: hình, chữ, danh sách, bảng, SmartArt (thành hình),
-biểu đồ (thành ảnh), ảnh, tô chuyển sắc, nền, ghi chú (chưa giữ hiệu ứng động, chuyển trang, đa phương tiện).
+biểu đồ (thành ảnh), ảnh, tô chuyển sắc và hoa văn, nền, ghi chú (chưa giữ hiệu ứng động, chuyển trang, đa phương tiện).
 
 Placeholder trong `urlsrc` theo quy tắc Microsoft:
 - `<ui=UI_LLCC&>`: thay bằng ngôn ngữ, ví dụ `ui=vi-VN&`; bỏ cả cụm nếu không dùng.

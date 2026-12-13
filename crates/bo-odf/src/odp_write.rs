@@ -15,7 +15,8 @@
 
 use crate::dom::escape;
 use crate::odp_shapes::{
-    OdpCell, OdpDeck, OdpGradient, OdpParagraph, OdpRun, OdpShape, OdpSlide, OdpTable, Paint,
+    OdpCell, OdpDeck, OdpGradient, OdpHatch, OdpParagraph, OdpRun, OdpShape, OdpSlide, OdpTable,
+    Paint,
 };
 use crate::ods::write_text;
 use crate::package::{meta_xml, OdfPackage};
@@ -45,6 +46,9 @@ struct Styles {
     fonts: Vec<String>,
     /// Named gradients of `office:styles` (§16.40), in first-use order.
     gradients: Vec<OdpGradient>,
+    /// Named hatches of `office:styles` (§16.39), without their background, in first-use
+    /// order.
+    hatches: Vec<OdpHatch>,
 }
 
 impl Styles {
@@ -111,9 +115,60 @@ impl Styles {
         out
     }
 
+    /// The name of a hatch (`Hatch_N`), registered on first use.
+    fn hatch(&mut self, h: &OdpHatch) -> String {
+        let key = OdpHatch {
+            background: None,
+            ..h.clone()
+        };
+        let i = self
+            .hatches
+            .iter()
+            .position(|x| *x == key)
+            .unwrap_or_else(|| {
+                self.hatches.push(key);
+                self.hatches.len() - 1
+            });
+        format!("Hatch_{}", i + 1)
+    }
+
+    /// The `office:styles` hatches (§16.39 `draw:hatch`: §20.151 style, §20.85 colour,
+    /// §20.93 distance, §20.146 rotation).
+    fn hatches_xml(&self) -> String {
+        let mut out = String::new();
+        for (i, h) in self.hatches.iter().enumerate() {
+            let style = match h.style.as_str() {
+                s @ ("double" | "triple") => s,
+                _ => "single",
+            };
+            let _ = write!(
+                out,
+                r##"<draw:hatch draw:name="Hatch_{}" draw:style="{style}" draw:color="#{}" draw:distance="{}" draw:rotation="{}"/>"##,
+                i + 1,
+                h.color,
+                pt(h.distance.max(0)),
+                h.rotation.rem_euclid(3600)
+            );
+        }
+        out
+    }
+
     fn graphic(&mut self, s: &OdpShape) -> String {
         let mut g = String::new();
-        if let Some(gr) = &s.gradient {
+        if let Some(h) = &s.hatch {
+            let name = self.hatch(h);
+            let _ = write!(g, r#" draw:fill="hatch" draw:fill-hatch-name="{name}""#);
+            match &h.background {
+                Some(c) => {
+                    let _ = write!(
+                        g,
+                        r##" draw:fill-hatch-solid="true" draw:fill-color="#{c}""##
+                    );
+                }
+                None => g.push_str(r#" draw:fill-hatch-solid="false""#),
+            }
+        }
+        if let Some(gr) = s.gradient.as_ref().filter(|_| s.hatch.is_none()) {
             let name = self.gradient(gr);
             let _ = write!(
                 g,
@@ -121,7 +176,7 @@ impl Styles {
             );
         }
         match &s.fill {
-            _ if s.gradient.is_some() => {}
+            _ if s.gradient.is_some() || s.hatch.is_some() => {}
             Paint::Inherit => {}
             Paint::None => g.push_str(r#" draw:fill="none""#),
             Paint::Solid(c) => {
@@ -593,7 +648,7 @@ pub fn write_odp_deck(deck: &OdpDeck) -> Result<Vec<u8>> {
     let doc_styles = format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-styles {} {NS_PRESENTATION}><office:styles>{}</office:styles><office:automatic-styles><style:page-layout style:name=\"PM1\"><style:page-layout-properties fo:margin-top=\"0pt\" fo:margin-bottom=\"0pt\" fo:margin-left=\"0pt\" fo:margin-right=\"0pt\" fo:page-width=\"{}\" fo:page-height=\"{}\" style:print-orientation=\"{orientation}\"/></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name=\"Default\" style:page-layout-name=\"PM1\"/></office:master-styles></office:document-styles>",
         crate::odt_write::XMLNS,
-        styles.gradients_xml(),
+        styles.gradients_xml() + &styles.hatches_xml(),
         pt(deck.width),
         pt(deck.height)
     );
@@ -901,5 +956,54 @@ mod tests {
         let back = read_odp_deck(&bytes).unwrap();
         assert_eq!(back.slides[0].background_gradient, Some(radial));
         assert_eq!(back.slides[0].shapes, deck.slides[0].shapes);
+    }
+
+    #[test]
+    fn hatches_round_trip_with_and_without_background() {
+        use crate::odp_shapes::OdpHatch;
+        let hatch = |background: Option<&str>| OdpHatch {
+            style: "double".into(),
+            color: "2E75B6".into(),
+            distance: 3 * 9525,
+            rotation: 450,
+            background: background.map(Into::into),
+        };
+        let shape = |x: i64, h: OdpHatch| OdpShape {
+            geometry: "rect".into(),
+            x,
+            cx: 1_270_000,
+            cy: 1_270_000,
+            fill: Paint::Solid("FFFFFF".into()),
+            stroke: Paint::None,
+            hatch: Some(h),
+            ..OdpShape::default()
+        };
+        let deck = OdpDeck {
+            width: 12_192_000,
+            height: 6_858_000,
+            slides: vec![OdpSlide {
+                name: "page1".into(),
+                shapes: vec![
+                    shape(0, hatch(Some("FFFFFF"))),
+                    shape(2_540_000, hatch(None)),
+                ],
+                ..OdpSlide::default()
+            }],
+        };
+        let bytes = write_odp_deck(&deck).unwrap();
+        let pkg = crate::package::OdfPackage::read(&bytes).unwrap();
+        let styles = String::from_utf8(pkg.file("styles.xml").unwrap().to_vec()).unwrap();
+        // One named hatch; the background is the shape's.
+        assert_eq!(styles.matches("<draw:hatch ").count(), 1, "{styles}");
+        let back = read_odp_deck(&bytes).unwrap();
+        let hatches: Vec<_> = back.slides[0]
+            .shapes
+            .iter()
+            .map(|s| s.hatch.clone())
+            .collect();
+        assert_eq!(
+            hatches,
+            vec![Some(hatch(Some("FFFFFF"))), Some(hatch(None))]
+        );
     }
 }

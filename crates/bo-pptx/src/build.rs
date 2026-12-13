@@ -80,6 +80,15 @@ pub enum Paint {
     Solid(String),
     /// `a:gradFill`.
     Gradient(GradientSpec),
+    /// `a:pattFill` (§20.1.8.47): preset (§20.1.10.51), foreground and background `RRGGBB`.
+    Pattern {
+        /// Preset pattern, e.g. `dkDnDiag`.
+        preset: String,
+        /// `fgClr`.
+        fg: String,
+        /// `bgClr`.
+        bg: String,
+    },
 }
 
 /// A gradient fill (§20.1.8.33 `gradFill`).
@@ -474,6 +483,15 @@ fn shape_xml(id: u32, s: &ShapeSpec, rid: Option<&str>) -> String {
         Some(Paint::None) => sp_pr.push_str("<a:noFill/>"),
         Some(Paint::Solid(c)) => sp_pr.push_str(&solid(c)),
         Some(Paint::Gradient(g)) => sp_pr.push_str(&gradient_xml(g)),
+        Some(Paint::Pattern { preset, fg, bg }) => {
+            if let (Some(fg), Some(bg)) = (hex(fg), hex(bg)) {
+                let _ = write!(
+                    sp_pr,
+                    r#"<a:pattFill prst="{}"><a:fgClr><a:srgbClr val="{fg}"/></a:fgClr><a:bgClr><a:srgbClr val="{bg}"/></a:bgClr></a:pattFill>"#,
+                    escape(preset)
+                );
+            }
+        }
         None => {}
     }
     if let Some(l) = &s.line {

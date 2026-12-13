@@ -48,6 +48,23 @@ pub struct OdpSlide {
     pub background_gradient: Option<OdpGradient>,
 }
 
+/// A hatch (§16.39 `draw:hatch`): parallel lines over the fill colour.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct OdpHatch {
+    /// §20.151 `draw:style`: `single`, `double` (crossed) or `triple` (crossed and diagonal).
+    pub style: String,
+    /// Line colour `RRGGBB` (§20.85 `draw:color`).
+    pub color: String,
+    /// Distance between the lines in EMU (§20.93 `draw:distance`).
+    pub distance: i64,
+    /// Line angle in tenths of a degree, counter-clockwise from horizontal (§20.146
+    /// `draw:rotation`).
+    pub rotation: i32,
+    /// Fill colour under the lines (§20.103 `draw:fill-hatch-solid` with `draw:fill-color`);
+    /// `None`: transparent.
+    pub background: Option<String>,
+}
+
 /// A two-colour gradient (§16.40 `draw:gradient`).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct OdpGradient {
@@ -110,6 +127,8 @@ pub struct OdpShape {
     pub table: Option<OdpTable>,
     /// Gradient fill (§20.97 `draw:fill="gradient"`, over `fill`).
     pub gradient: Option<OdpGradient>,
+    /// Hatch fill (§20.97 `draw:fill="hatch"`, over `fill`).
+    pub hatch: Option<OdpHatch>,
 }
 
 /// A table of a slide, in EMU.
@@ -193,6 +212,8 @@ struct Props {
     fill: Paint,
     /// Gradient of a `draw:fill="gradient"` (then `fill` is its start colour).
     gradient: Option<OdpGradient>,
+    /// Hatch of a `draw:fill="hatch"` (then `fill` is its background or line colour).
+    hatch: Option<OdpHatch>,
     stroke: Paint,
     stroke_width: Option<i64>,
     bold: Option<bool>,
@@ -264,6 +285,11 @@ impl Props {
             } else {
                 self.gradient.clone()
             },
+            hatch: if self.fill == Paint::Inherit {
+                base.hatch.clone()
+            } else {
+                self.hatch.clone()
+            },
             stroke: if self.stroke == Paint::Inherit {
                 base.stroke.clone()
             } else {
@@ -297,6 +323,8 @@ struct Styles {
     extents: HashMap<String, i64>,
     /// Gradient name → gradient (§16.40 `draw:gradient`).
     gradients: HashMap<String, OdpGradient>,
+    /// Hatch name → hatch (§16.39 `draw:hatch`, without its background).
+    hatches: HashMap<String, OdpHatch>,
 }
 
 /// §20.98 `draw:angle` in tenths of a degree: a unit (`deg`, `grad`, `rad`) as given, a bare
@@ -316,6 +344,20 @@ fn angle_tenths(v: &str) -> i32 {
     #[allow(clippy::cast_possible_truncation)]
     {
         ((deg * 10.0).round() as i32).rem_euclid(3600)
+    }
+}
+
+/// A `draw:hatch` element (§16.39).
+fn read_hatch(h: &Element) -> OdpHatch {
+    OdpHatch {
+        style: h.attr(DRAW, "style").unwrap_or("single").to_owned(),
+        color: h
+            .attr(DRAW, "color")
+            .and_then(hex)
+            .unwrap_or_else(|| "000000".into()),
+        distance: emu(h.attr(DRAW, "distance")).unwrap_or(0).max(0),
+        rotation: h.attr(DRAW, "rotation").map_or(0, angle_tenths),
+        background: None,
     }
 }
 
@@ -371,6 +413,11 @@ impl Styles {
             }
             if !(container.is(OFFICE, "styles") || container.is(OFFICE, "automatic-styles")) {
                 continue;
+            }
+            for h in container.children_named(DRAW, "hatch") {
+                if let Some(name) = h.attr(DRAW, "name") {
+                    self.hatches.insert(name.to_owned(), read_hatch(h));
+                }
             }
             for g in container.children_named(DRAW, "gradient") {
                 if let Some(name) = g.attr(DRAW, "name") {
@@ -448,6 +495,20 @@ impl Styles {
                         p.gradient
                             .as_ref()
                             .map_or(Paint::Inherit, |g| Paint::Solid(g.start.clone()))
+                    }
+                    Some("hatch") => {
+                        let solid = e.attr(DRAW, "fill-hatch-solid") == Some("true");
+                        let bg = e.attr(DRAW, "fill-color").and_then(hex);
+                        p.hatch = e
+                            .attr(DRAW, "fill-hatch-name")
+                            .and_then(|n| self.hatches.get(n))
+                            .map(|h| OdpHatch {
+                                background: if solid { bg.clone() } else { None },
+                                ..h.clone()
+                            });
+                        p.hatch.as_ref().map_or(Paint::Inherit, |h| {
+                            Paint::Solid(h.background.clone().unwrap_or_else(|| h.color.clone()))
+                        })
                     }
                     Some(v) if v != "solid" => Paint::Inherit,
                     // `solid`, or a fill colour without `draw:fill`.
@@ -852,6 +913,7 @@ impl Ctx<'_> {
             stroke_width: style.stroke_width,
             anchor: style.anchor.clone(),
             gradient: style.gradient.clone(),
+            hatch: style.hatch.clone(),
             ..OdpShape::default()
         };
         if s.class.as_deref() == Some("page") {

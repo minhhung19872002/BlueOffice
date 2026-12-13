@@ -73,7 +73,7 @@ ghi với "Lưu thành" trong trình soạn) rồi mới gọi PutFile. Nội du
 phần 2 §3.3) được ghi nguyên. Không chuyển được thì không ghi gì: lưu tay nhận 422, phòng cộng tác báo `save-error`.
 Bộ ghi ODF giữ: .odt — đoạn văn, định dạng chữ, bảng, ảnh, danh sách, đầu/chân trang, chú thích, liên kết, hình, hộp văn
 bản, nhóm hình, viền và nền đoạn, viền trang (thay đổi đang theo dõi lưu ở trạng thái đã chấp nhận); .ods — giá trị, công
-thức, kiểu ô (chưa giữ biểu đồ); .odp — trang chiếu như đang hiển thị: hình, chữ, danh sách, bảng, SmartArt (thành hình),
+thức, kiểu ô (chưa giữ biểu đồ); .odp — trang chiếu như đang hiển thị: hình (cả hình tự do), chữ, danh sách, bảng, SmartArt (thành hình),
 biểu đồ (thành ảnh), ảnh, tô chuyển sắc và hoa văn, nền, ghi chú (chưa giữ hiệu ứng động, chuyển trang, đa phương tiện).
 
 Placeholder trong `urlsrc` theo quy tắc Microsoft:

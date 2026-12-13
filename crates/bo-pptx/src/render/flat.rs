@@ -13,7 +13,7 @@
 //!
 //! Charts come as their drawing when flattened with fonts ([`flatten_with`]).
 //!
-//! What a flat shape cannot carry is left out: other graphic frames, ink, custom geometry (written as a rectangle), picture fills,
+//! What a flat shape cannot carry is left out: other graphic frames, ink, picture fills,
 //! effects and 3-D (gradients and patterns come with their stops and preset).
 
 use super::{
@@ -85,6 +85,10 @@ pub struct FlatShape {
     pub cy: i64,
     /// Clockwise rotation in 60 000ths of a degree.
     pub rotation: i32,
+    /// Mirrored left to right inside its box before the rotation (§20.1.7.6 `flipH`).
+    pub flip_h: bool,
+    /// Mirrored top to bottom inside its box before the rotation (`flipV`).
+    pub flip_v: bool,
     /// Fill.
     pub fill: FlatPaint,
     /// Outline.
@@ -103,6 +107,10 @@ pub struct FlatShape {
     pub gradient: Option<FlatGradient>,
     /// Pattern fill (`fill` holds its foreground for writers without patterns).
     pub pattern: Option<FlatPattern>,
+    /// The outline evaluated at the shape's size, in EMU from its top-left corner: a custom
+    /// geometry (§20.1.9.8 custGeom; `geometry` is then `rect`) or a preset with its adjust
+    /// values (for writers that do not know the preset).
+    pub path: Option<Vec<crate::build::PathSpec>>,
     /// What a flat shape cannot describe (a chart), drawn as the slide shows it: commands in
     /// points with the shape's box at the origin (only when flattened with fonts).
     pub drawing: Option<bo_render::PageList>,
@@ -118,6 +126,45 @@ pub struct FlatGradient {
     pub angle: Option<i32>,
     /// Path gradient focus (`fillToRect` left, top in 1/1000 %).
     pub focus: (i32, i32),
+}
+
+/// A custom geometry evaluated at `w × h` EMU (§20.1.9.8 custGeom, guides §20.1.9.11),
+/// `None` when it cannot be evaluated or draws nothing.
+fn custom_path(
+    def: &bo_model::slide::CustomGeometry,
+    av: &[bo_model::slide::Guide],
+    w: i64,
+    h: i64,
+) -> Option<Vec<crate::build::PathSpec>> {
+    use crate::build::{PathSeg, PathSpec};
+    use bo_drawingml::geom::{FillMode, Seg};
+    #[allow(clippy::cast_precision_loss)]
+    let ev = bo_drawingml::geom::eval_custom(def, av, w.max(1) as f64, h.max(1) as f64).ok()?;
+    #[allow(clippy::cast_possible_truncation)]
+    let r = |v: f64| v.round() as i64;
+    let paths: Vec<PathSpec> = ev
+        .paths
+        .iter()
+        .filter(|p| !p.segs.is_empty())
+        .map(|p| PathSpec {
+            fill: p.fill != FillMode::None,
+            stroke: p.stroke,
+            segs: p
+                .segs
+                .iter()
+                .map(|s| match *s {
+                    Seg::Move(x, y) => PathSeg::Move(r(x), r(y)),
+                    Seg::Line(x, y) => PathSeg::Line(r(x), r(y)),
+                    Seg::Quad(a, b, x, y) => PathSeg::Quad(r(a), r(b), r(x), r(y)),
+                    Seg::Cubic(a, b, c, d, x, y) => {
+                        PathSeg::Cubic(r(a), r(b), r(c), r(d), r(x), r(y))
+                    }
+                    Seg::Close => PathSeg::Close,
+                })
+                .collect(),
+        })
+        .collect();
+    (!paths.is_empty()).then_some(paths)
 }
 
 /// A pattern fill (§20.1.8.47 pattFill) with its colours resolved.
@@ -333,6 +380,42 @@ fn paragraphs(cx: &Ctx<'_>, tb: &TextBody, stack: &TextStyleStack) -> Vec<FlatPa
 
 /// The box `(x, y, w, h)` (points, frame space) of a shape on the slide: its centre mapped
 /// through the frame (groups), its size scaled by the groups.
+/// A shape's rotation and flips on the slide (§20.1.7.6 xfrm `rot`, `flipH`, `flipV`, flips
+/// applied first): its own, turned and mirrored by the frames around it (a rotated or
+/// flipped group, a rotated SmartArt frame). Inside a turned or mirrored frame the result is
+/// a rotation with at most a horizontal flip.
+fn orient(frame: &Frame, x: &bo_model::slide::Xfrm) -> (i32, bool, bool) {
+    let (fh, fv) = (x.flip_h.unwrap_or(false), x.flip_v.unwrap_or(false));
+    let rot = x.rot.unwrap_or(0);
+    let [a, b, c, d, ..] = frame.aff.0;
+    let (sx, sy) = ((a * a + b * b).sqrt(), (c * c + d * d).sqrt());
+    if sx <= 0.0 || sy <= 0.0 {
+        return (rot.rem_euclid(21_600_000), fh, fv);
+    }
+    // The frame's linear part without its scale.
+    let (a, b, c, d) = (a / sx, b / sx, c / sy, d / sy);
+    if (a - 1.0).abs() < 1e-9 && b.abs() < 1e-9 && c.abs() < 1e-9 && (d - 1.0).abs() < 1e-9 {
+        return (rot.rem_euclid(21_600_000), fh, fv);
+    }
+    // M = frame · R(rot) · S(fh, fv), as columns (m0, m1) / (m2, m3).
+    let t = f64::from(rot) / 60_000.0 * std::f64::consts::PI / 180.0;
+    let (sn, cs) = t.sin_cos();
+    let (fx, fy) = (if fh { -1.0 } else { 1.0 }, if fv { -1.0 } else { 1.0 });
+    let (r0, r1, r2, r3) = (cs * fx, sn * fx, -sn * fy, cs * fy);
+    let (m0, m1) = (a * r0 + c * r1, b * r0 + d * r1);
+    let (m2, m3) = (a * r2 + c * r3, b * r2 + d * r3);
+    // det < 0: M = R(θ) · S(−1, 1), whose first column is −(cos θ, sin θ).
+    let flipped = m0 * m3 - m1 * m2 < 0.0;
+    let theta = if flipped {
+        (-m1).atan2(-m0)
+    } else {
+        m1.atan2(m0)
+    };
+    #[allow(clippy::cast_possible_truncation)]
+    let deg = (theta.to_degrees() * 60_000.0).round() as i32;
+    (deg.rem_euclid(21_600_000), flipped, false)
+}
+
 fn place(frame: &Frame, r: (f64, f64, f64, f64)) -> (i64, i64, i64, i64) {
     let (mx, my) = frame.aff.apply(r.0 + r.2 / 2.0, r.1 + r.3 / 2.0);
     (
@@ -403,6 +486,14 @@ fn node(
                 _ => "rect".to_owned(),
             };
             let (px, py, pw, ph) = place(&frame, r);
+            let path = match &props.geometry {
+                Some(bo_model::slide::Geometry::Custom(def)) => custom_path(def, &[], pw, ph),
+                Some(bo_model::slide::Geometry::Preset { name, av }) if name != "rect" => {
+                    bo_drawingml::presets::preset(name)
+                        .and_then(|def| custom_path(&def, av, pw, ph))
+                }
+                _ => None,
+            };
             out.push(FlatShape {
                 geometry,
                 placeholder,
@@ -410,7 +501,9 @@ fn node(
                 y: py,
                 cx: pw,
                 cy: ph,
-                rotation: x.rot.unwrap_or(0),
+                rotation: orient(&frame, &x).0,
+                flip_h: orient(&frame, &x).1,
+                flip_v: orient(&frame, &x).2,
                 fill,
                 line: stroke,
                 line_width: line.as_ref().and_then(|l| l.w).unwrap_or(9525),
@@ -420,6 +513,7 @@ fn node(
                 table: None,
                 gradient: grad,
                 pattern: patt,
+                path,
                 drawing: None,
             });
         }
@@ -435,13 +529,28 @@ fn node(
                 .as_ref()
                 .map_or(FlatPaint::None, |l| rgb(cx, l.fill.as_ref(), lph));
             let (px, py, pw, ph) = place(&frame, r);
+            // A bent or curved connector (§20.1.10.56 bentConnector2–5, curvedConnector2–5)
+            // keeps its route as a path; a straight one is a line.
+            let path = match &c.props.geometry {
+                Some(bo_model::slide::Geometry::Preset { name, av })
+                    if name != "line" && name != "straightConnector1" =>
+                {
+                    bo_drawingml::presets::preset(name)
+                        .and_then(|def| custom_path(&def, av, pw, ph))
+                }
+                Some(bo_model::slide::Geometry::Custom(def)) => custom_path(def, &[], pw, ph),
+                _ => None,
+            };
             out.push(FlatShape {
-                geometry: "line".into(),
+                geometry: if path.is_some() { "rect" } else { "line" }.into(),
+                path,
                 x: px,
                 y: py,
                 cx: pw,
                 cy: ph,
-                rotation: x.rot.unwrap_or(0),
+                rotation: orient(&frame, &x).0,
+                flip_h: orient(&frame, &x).1,
+                flip_v: orient(&frame, &x).2,
                 line: stroke,
                 line_width: line.as_ref().and_then(|l| l.w).unwrap_or(9525),
                 ..FlatShape::default()
@@ -473,7 +582,9 @@ fn node(
                 y: py,
                 cx: pw,
                 cy: ph,
-                rotation: x.rot.unwrap_or(0),
+                rotation: orient(&frame, &x).0,
+                flip_h: orient(&frame, &x).1,
+                flip_v: orient(&frame, &x).2,
                 line: line
                     .as_ref()
                     .map_or(FlatPaint::None, |l| rgb(cx, l.fill.as_ref(), lph)),
@@ -541,8 +652,9 @@ fn node(
                     let shapes = super::diagram_fallback(cx, gd)
                         .or_else(|| super::diagram_from_data(cx, gd, ext))
                         .unwrap_or_default();
+                    // The drawing turns with the frame (§20.1.7.6 xfrm rot).
                     let inner = Frame {
-                        aff: frame.aff.then(super::Aff::translate(r.0, r.1)),
+                        aff: frame.shape_aff(&f.xfrm, r),
                         off: (0.0, 0.0),
                         ch: (0.0, 0.0),
                         scale: (1.0, 1.0),
@@ -579,7 +691,9 @@ fn node(
                         y: py,
                         cx: pw,
                         cy: ph,
-                        rotation: f.xfrm.rot.unwrap_or(0),
+                        rotation: orient(&frame, &f.xfrm).0,
+                        flip_h: orient(&frame, &f.xfrm).1,
+                        flip_v: orient(&frame, &f.xfrm).2,
                         drawing: Some(bo_render::PageList {
                             width: r.2 as f32,
                             height: r.3 as f32,

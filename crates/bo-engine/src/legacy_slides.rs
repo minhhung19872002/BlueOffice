@@ -99,6 +99,7 @@ pub(crate) fn ppt_deck(deck: &bo_binary::PptDeck) -> DeckSpec {
                 flip_h: s.flip_h,
                 flip_v: s.flip_v,
                 geometry: s.geometry.to_owned(),
+                path: None,
                 fill: if s.missing_picture {
                     Some(Paint::Solid("D9D9D9".into()))
                 } else {
@@ -225,6 +226,8 @@ pub(crate) fn odp_deck(deck: &bo_odf::OdpDeck) -> DeckSpec {
                 cx: s.cx,
                 cy: s.cy,
                 rot: s.rotation,
+                flip_h: s.flip_h,
+                flip_v: s.flip_v,
                 geometry: s.geometry.clone(),
                 fill,
                 line,
@@ -236,7 +239,7 @@ pub(crate) fn odp_deck(deck: &bo_odf::OdpDeck) -> DeckSpec {
                     ext: ext.clone(),
                 }),
                 table: s.table.as_ref().map(table_spec),
-                ..ShapeSpec::default()
+                path: s.path.as_deref().map(path_specs),
             });
         }
         out.slides.push(SlideSpec {
@@ -386,6 +389,54 @@ fn flat_paragraphs(paras: &[bo_pptx::FlatParagraph]) -> Vec<bo_odf::OdpParagraph
             level: p.level,
             bullet: p.bullet,
             numbered: p.numbered,
+        })
+        .collect()
+}
+
+/// A custom outline as ODF enhanced-path sub-paths (§19.145), the same points.
+fn odp_paths(paths: &[bo_pptx::build::PathSpec]) -> Vec<bo_odf::OdpPath> {
+    use bo_odf::OdpSeg;
+    use bo_pptx::build::PathSeg;
+    paths
+        .iter()
+        .map(|p| bo_odf::OdpPath {
+            fill: p.fill,
+            stroke: p.stroke,
+            segs: p
+                .segs
+                .iter()
+                .map(|s| match *s {
+                    PathSeg::Move(x, y) => OdpSeg::Move(x, y),
+                    PathSeg::Line(x, y) => OdpSeg::Line(x, y),
+                    PathSeg::Quad(a, b, x, y) => OdpSeg::Quad(a, b, x, y),
+                    PathSeg::Cubic(a, b, c, d, x, y) => OdpSeg::Cubic(a, b, c, d, x, y),
+                    PathSeg::Close => OdpSeg::Close,
+                })
+                .collect(),
+        })
+        .collect()
+}
+
+/// ODF enhanced-path sub-paths as a DrawingML custom geometry (§20.1.9.8 custGeom).
+fn path_specs(paths: &[bo_odf::OdpPath]) -> Vec<bo_pptx::build::PathSpec> {
+    use bo_odf::OdpSeg;
+    use bo_pptx::build::PathSeg;
+    paths
+        .iter()
+        .map(|p| bo_pptx::build::PathSpec {
+            fill: p.fill,
+            stroke: p.stroke,
+            segs: p
+                .segs
+                .iter()
+                .map(|s| match *s {
+                    OdpSeg::Move(x, y) => PathSeg::Move(x, y),
+                    OdpSeg::Line(x, y) => PathSeg::Line(x, y),
+                    OdpSeg::Quad(a, b, x, y) => PathSeg::Quad(a, b, x, y),
+                    OdpSeg::Cubic(a, b, c, d, x, y) => PathSeg::Cubic(a, b, c, d, x, y),
+                    OdpSeg::Close => PathSeg::Close,
+                })
+                .collect(),
         })
         .collect()
 }
@@ -647,6 +698,8 @@ pub(crate) fn odp_from_flat(deck: &bo_pptx::FlatDeck) -> bo_odf::OdpDeck {
                         cx: f.cx,
                         cy: f.cy,
                         rotation: f.rotation,
+                        flip_h: f.flip_h,
+                        flip_v: f.flip_v,
                         fill: match f.pattern.as_ref().map(odp_pattern) {
                             Some(OdpPattern::Solid(c)) => bo_odf::Paint::Solid(hex3(c)),
                             _ => flat_paint(&f.fill),
@@ -662,6 +715,7 @@ pub(crate) fn odp_from_flat(deck: &bo_pptx::FlatDeck) -> bo_odf::OdpDeck {
                         anchor: f.anchor.clone(),
                         table: f.table.as_ref().map(flat_table),
                         gradient: f.gradient.as_ref().map(odp_gradient),
+                        path: f.path.as_deref().map(odp_paths),
                         hatch: match f.pattern.as_ref().map(odp_pattern) {
                             Some(OdpPattern::Hatch(h)) => Some(h),
                             _ => None,

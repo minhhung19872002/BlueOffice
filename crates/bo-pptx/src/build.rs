@@ -177,6 +177,35 @@ pub struct ShapeSpec {
     pub picture: Option<Picture>,
     /// Table content: the shape is written as a `p:graphicFrame` holding an `a:tbl`.
     pub table: Option<TableSpec>,
+    /// Custom outline (§20.1.9.8 `custGeom`) in EMU inside the shape's box, over `geometry`.
+    pub path: Option<Vec<PathSpec>>,
+}
+
+/// One path of a custom geometry (§20.1.9.15 `path`), coordinates in EMU from the shape's
+/// top-left corner.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct PathSpec {
+    /// The path is filled (`fill` other than `none`).
+    pub fill: bool,
+    /// The path is outlined (`stroke`).
+    pub stroke: bool,
+    /// Segments.
+    pub segs: Vec<PathSeg>,
+}
+
+/// A path segment (§20.1.9.15 moveTo, lnTo, quadBezTo, cubicBezTo, close).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PathSeg {
+    /// `moveTo`.
+    Move(i64, i64),
+    /// `lnTo`.
+    Line(i64, i64),
+    /// `quadBezTo`: control point, end point.
+    Quad(i64, i64, i64, i64),
+    /// `cubicBezTo`: two control points, end point.
+    Cubic(i64, i64, i64, i64, i64, i64),
+    /// `close`.
+    Close,
 }
 
 /// A table (§21.1.3.13 `tbl`) with direct cell formatting, no table style.
@@ -374,6 +403,49 @@ fn xfrm(s: &ShapeSpec) -> String {
 }
 
 fn geometry(s: &ShapeSpec) -> String {
+    if let Some(paths) = s.path.as_ref().filter(|p| !p.is_empty()) {
+        // §20.1.9.8 custGeom: avLst, gdLst, ahLst, cxnLst, rect, pathLst in schema order.
+        let mut out = String::from(
+            r#"<a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/><a:rect l="l" t="t" r="r" b="b"/><a:pathLst>"#,
+        );
+        for p in paths {
+            let _ = write!(
+                out,
+                r#"<a:path w="{}" h="{}"{}{}>"#,
+                s.cx.max(1),
+                s.cy.max(1),
+                if p.fill { "" } else { r#" fill="none""# },
+                if p.stroke { "" } else { r#" stroke="0""# }
+            );
+            for seg in &p.segs {
+                let pt = |x: i64, y: i64| format!(r#"<a:pt x="{x}" y="{y}"/>"#);
+                match *seg {
+                    PathSeg::Move(x, y) => {
+                        let _ = write!(out, "<a:moveTo>{}</a:moveTo>", pt(x, y));
+                    }
+                    PathSeg::Line(x, y) => {
+                        let _ = write!(out, "<a:lnTo>{}</a:lnTo>", pt(x, y));
+                    }
+                    PathSeg::Quad(a, b, x, y) => {
+                        let _ = write!(out, "<a:quadBezTo>{}{}</a:quadBezTo>", pt(a, b), pt(x, y));
+                    }
+                    PathSeg::Cubic(a, b, c, d, x, y) => {
+                        let _ = write!(
+                            out,
+                            "<a:cubicBezTo>{}{}{}</a:cubicBezTo>",
+                            pt(a, b),
+                            pt(c, d),
+                            pt(x, y)
+                        );
+                    }
+                    PathSeg::Close => out.push_str("<a:close/>"),
+                }
+            }
+            out.push_str("</a:path>");
+        }
+        out.push_str("</a:pathLst></a:custGeom>");
+        return out;
+    }
     let g = if s.geometry.is_empty() {
         "rect"
     } else {

@@ -111,6 +111,11 @@ pub struct OdpShape {
     pub cy: i64,
     /// Clockwise rotation in 60 000ths of a degree.
     pub rotation: i32,
+    /// Mirrored left to right before the rotation (§19.155 `draw:mirror-horizontal`; a line
+    /// drawn from right to left).
+    pub flip_h: bool,
+    /// Mirrored top to bottom (§19.156 `draw:mirror-vertical`; a line drawn upwards).
+    pub flip_v: bool,
     /// Fill (`draw:fill`, `draw:fill-color`).
     pub fill: Paint,
     /// Stroke (`draw:stroke`, `svg:stroke-color`).
@@ -129,6 +134,151 @@ pub struct OdpShape {
     pub gradient: Option<OdpGradient>,
     /// Hatch fill (§20.97 `draw:fill="hatch"`, over `fill`).
     pub hatch: Option<OdpHatch>,
+    /// Free outline (§19.145 `draw:enhanced-path` of a `draw:custom-shape`), in EMU from the
+    /// shape's top-left corner; over `geometry`.
+    pub path: Option<Vec<OdpPath>>,
+}
+
+/// One sub-path set of an enhanced path, ended by `N` (§19.145 `draw:enhanced-path`).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct OdpPath {
+    /// Filled (no `F` nofill command).
+    pub fill: bool,
+    /// Outlined (no `S` nostroke command).
+    pub stroke: bool,
+    /// Segments.
+    pub segs: Vec<OdpSeg>,
+}
+
+/// An enhanced-path command with its points (`M` moveto, `L` lineto, `Q` quadratic and `C`
+/// cubic curveto, `Z` closepath).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OdpSeg {
+    /// `M`.
+    Move(i64, i64),
+    /// `L`.
+    Line(i64, i64),
+    /// `Q`: control point, end point.
+    Quad(i64, i64, i64, i64),
+    /// `C`: two control points, end point.
+    Cubic(i64, i64, i64, i64, i64, i64),
+    /// `Z`.
+    Close,
+}
+
+/// An enhanced path (§19.145) of numbers only — `M L C Q Z N F S`; formulas (`?f`),
+/// modifiers (`$`) and arcs give `None` — scaled from `view` (§19.570 `svg:viewBox`) to
+/// `w × h` EMU.
+fn parse_enhanced_path(d: &str, view: [f64; 4], w: i64, h: i64) -> Option<Vec<OdpPath>> {
+    #[allow(clippy::cast_precision_loss)]
+    let (sx, sy) = (
+        w as f64 / view[2].max(f64::MIN_POSITIVE),
+        h as f64 / view[3].max(f64::MIN_POSITIVE),
+    );
+    #[allow(clippy::cast_possible_truncation)]
+    let pt = |x: f64, y: f64| {
+        (
+            ((x - view[0]) * sx).round() as i64,
+            ((y - view[1]) * sy).round() as i64,
+        )
+    };
+    // Tokens: command letters and numbers.
+    let mut tokens: Vec<std::result::Result<char, f64>> = Vec::new();
+    let mut num = String::new();
+    let flush =
+        |num: &mut String, tokens: &mut Vec<std::result::Result<char, f64>>| -> Option<()> {
+            if !num.is_empty() {
+                tokens.push(Err(num.parse().ok()?));
+                num.clear();
+            }
+            Some(())
+        };
+    for c in d.chars() {
+        if c.is_ascii_digit() || c == '.' || ((c == '-' || c == '+') && num.is_empty()) {
+            num.push(c);
+        } else if c == '-' || c == '+' {
+            flush(&mut num, &mut tokens)?;
+            num.push(c);
+        } else if c.is_whitespace() || c == ',' {
+            flush(&mut num, &mut tokens)?;
+        } else if matches!(c, 'M' | 'L' | 'C' | 'Q' | 'Z' | 'N' | 'F' | 'S') {
+            flush(&mut num, &mut tokens)?;
+            tokens.push(Ok(c));
+        } else {
+            return None;
+        }
+    }
+    flush(&mut num, &mut tokens)?;
+    let mut out = Vec::new();
+    let mut cur = OdpPath {
+        fill: true,
+        stroke: true,
+        segs: Vec::new(),
+    };
+    let mut i = 0;
+    let mut cmd = None;
+    while i < tokens.len() {
+        let c = match tokens[i] {
+            Ok(c) => {
+                i += 1;
+                c
+            }
+            // Numbers after a command repeat it (an `M` goes on as `L`).
+            Err(_) => match cmd {
+                Some('M') => 'L',
+                Some(c @ ('L' | 'C' | 'Q')) => c,
+                _ => return None,
+            },
+        };
+        let mut take = |n: usize| -> Option<Vec<f64>> {
+            let v: Option<Vec<f64>> = tokens.get(i..i + n)?.iter().map(|t| t.err()).collect();
+            i += n;
+            v
+        };
+        match c {
+            'M' | 'L' => {
+                let v = take(2)?;
+                let (x, y) = pt(v[0], v[1]);
+                cur.segs.push(if c == 'M' {
+                    OdpSeg::Move(x, y)
+                } else {
+                    OdpSeg::Line(x, y)
+                });
+            }
+            'Q' => {
+                let v = take(4)?;
+                let (a, b) = pt(v[0], v[1]);
+                let (x, y) = pt(v[2], v[3]);
+                cur.segs.push(OdpSeg::Quad(a, b, x, y));
+            }
+            'C' => {
+                let v = take(6)?;
+                let (a, b) = pt(v[0], v[1]);
+                let (c2, d2) = pt(v[2], v[3]);
+                let (x, y) = pt(v[4], v[5]);
+                cur.segs.push(OdpSeg::Cubic(a, b, c2, d2, x, y));
+            }
+            'Z' => cur.segs.push(OdpSeg::Close),
+            'F' => cur.fill = false,
+            'S' => cur.stroke = false,
+            _ => {
+                // 'N': end of this sub-path set.
+                if !cur.segs.is_empty() {
+                    out.push(std::mem::take(&mut cur));
+                }
+                cur = OdpPath {
+                    fill: true,
+                    stroke: true,
+                    segs: Vec::new(),
+                };
+            }
+        }
+        cmd = Some(c);
+    }
+    if !cur.segs.is_empty() {
+        out.push(cur);
+    }
+    (!out.is_empty()).then_some(out)
 }
 
 /// A table of a slide, in EMU.
@@ -937,6 +1087,8 @@ impl Ctx<'_> {
                 y = y1.min(y2);
                 cx = (x2 - x1).abs();
                 cy = (y2 - y1).abs();
+                s.flip_h = x2 < x1;
+                s.flip_v = y2 < y1;
                 s.geometry = "line".into();
                 if s.stroke == Paint::Inherit {
                     s.stroke = Paint::Solid("000000".into());
@@ -944,11 +1096,27 @@ impl Ctx<'_> {
             }
             "ellipse" | "circle" => s.geometry = "ellipse".into(),
             "custom-shape" => {
-                let kind = e
-                    .child(DRAW, "enhanced-geometry")
-                    .and_then(|g| g.attr(DRAW, "type"))
-                    .unwrap_or("rectangle");
-                s.geometry = preset_of(kind).into();
+                let geo = e.child(DRAW, "enhanced-geometry");
+                s.flip_h = geo.and_then(|g| g.attr(DRAW, "mirror-horizontal")) == Some("true");
+                s.flip_v = geo.and_then(|g| g.attr(DRAW, "mirror-vertical")) == Some("true");
+                let kind = geo.and_then(|g| g.attr(DRAW, "type"));
+                s.geometry = preset_of(kind.unwrap_or("rectangle")).into();
+                // A free outline: no shape type of its own, or one this reader has no preset for.
+                if kind.is_none_or(|k| k == "non-primitive" || s.geometry == "rect") {
+                    let view = geo
+                        .and_then(|g| g.attr(SVG, "viewBox"))
+                        .map(|v| {
+                            v.split([' ', ','])
+                                .filter(|t| !t.is_empty())
+                                .filter_map(|t| t.parse::<f64>().ok())
+                                .collect::<Vec<_>>()
+                        })
+                        .filter(|v| v.len() == 4)
+                        .map_or([0.0, 0.0, 21600.0, 21600.0], |v| [v[0], v[1], v[2], v[3]]);
+                    s.path = geo
+                        .and_then(|g| g.attr(DRAW, "enhanced-path"))
+                        .and_then(|d| parse_enhanced_path(d, view, cx, cy));
+                }
             }
             "frame" => {
                 s.geometry = "rect".into();

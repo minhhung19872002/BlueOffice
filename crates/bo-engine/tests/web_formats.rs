@@ -464,6 +464,42 @@ fn gradients_export_to_odp_and_open_again() {
 }
 
 #[test]
+fn free_outlines_connectors_and_flips_export_to_odp() {
+    // A freeform and a bent connector keep their outline as an enhanced path.
+    let mut e = Engine::with_bundled_fonts();
+    e.open(&corpus("slide/slide-shapes-lines.pptx"), "l.pptx")
+        .unwrap();
+    let odp = e.export_odp().unwrap();
+    let deck = bo_odf::read_odp_deck(&odp).unwrap();
+    let paths = deck.slides[0]
+        .shapes
+        .iter()
+        .filter(|s| s.path.is_some())
+        .count();
+    assert!(paths >= 2, "{paths}");
+    // Opened again, they are custom geometries.
+    let mut back = Engine::with_bundled_fonts();
+    back.open(&odp, "l.odp").unwrap();
+    let pres = back.presentation().unwrap();
+    let custom = pres.slides[0]
+        .data
+        .shapes
+        .iter()
+        .filter(|n| {
+            matches!(n, bo_model::slide::ShapeNode::Shape(s)
+                if matches!(s.props.geometry, Some(bo_model::slide::Geometry::Custom(_))))
+        })
+        .count();
+    assert_eq!(custom, paths);
+    // A flipped shape in a group stays flipped.
+    let mut e = Engine::with_bundled_fonts();
+    e.open(&corpus("slide/slide-shapes-groups.pptx"), "g.pptx")
+        .unwrap();
+    let deck = bo_odf::read_odp_deck(&e.export_odp().unwrap()).unwrap();
+    assert!(deck.slides[0].shapes.iter().any(|s| s.flip_h));
+}
+
+#[test]
 fn deck_tables_export_to_odp_and_open_again() {
     // A table with a merged block (gridSpan + rowSpan) and its table style: the .odp table
     // keeps the grid, the spans, the cell colours and the text, and opening it gives a

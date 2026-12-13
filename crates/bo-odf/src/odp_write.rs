@@ -487,14 +487,28 @@ fn write_shape(out: &mut String, styles: &mut Styles, pics: &mut Pictures, s: &O
         format!(r#" presentation:class="{}""#, escape(c))
     });
     if s.geometry == "line" {
-        // §10.3.3 draw:line from the top left to the bottom right of its box.
+        // §10.3.3 draw:line between the ends of the box's diagonal (top left to bottom
+        // right, mirrored by the flips), turned about the box's centre.
+        #[allow(clippy::cast_precision_loss)]
+        let (hw, hh) = (s.cx as f64 / 2.0, s.cy as f64 / 2.0);
+        let (dx, dy) = (
+            if s.flip_h { -hw } else { hw },
+            if s.flip_v { -hh } else { hh },
+        );
+        let t = f64::from(s.rotation) / 60_000.0 * std::f64::consts::PI / 180.0;
+        let (sn, cs) = t.sin_cos();
+        let (rx, ry) = (dx * cs - dy * sn, dx * sn + dy * cs);
+        #[allow(clippy::cast_precision_loss)]
+        let (mx, my) = (s.x as f64 + hw, s.y as f64 + hh);
+        #[allow(clippy::cast_possible_truncation)]
+        let e = |v: f64| v.round() as i64;
         let _ = write!(
             out,
             r#"<draw:line draw:style-name="{style}" draw:z-index="{z}" svg:x1="{}" svg:y1="{}" svg:x2="{}" svg:y2="{}">"#,
-            pt(s.x),
-            pt(s.y),
-            pt(s.x + s.cx),
-            pt(s.y + s.cy)
+            pt(e(mx - rx)),
+            pt(e(my - ry)),
+            pt(e(mx + rx)),
+            pt(e(my + ry))
         );
         write_paragraphs(out, styles, &s.paragraphs);
         out.push_str("</draw:line>");
@@ -521,19 +535,78 @@ fn write_shape(out: &mut String, styles: &mut Styles, pics: &mut Pictures, s: &O
         out.push_str("</draw:text-box></draw:frame>");
         return;
     }
-    let kind = crate::odt_write::PRESETS
+    let known = crate::odt_write::PRESETS
         .iter()
         .find(|(o, _)| *o == s.geometry)
-        .map_or("rectangle", |(_, k)| k);
+        .map(|(_, k)| *k);
+    let kind = known.unwrap_or("rectangle");
     let _ = write!(
         out,
         r#"<draw:custom-shape draw:style-name="{style}" draw:z-index="{z}"{class}{size}{place}>"#
     );
     write_paragraphs(out, styles, &s.paragraphs);
+    // A shape type ODF names keeps its name (§19.145 draw:type); a free outline or a preset
+    // without an ODF name is written as its path.
+    let named = known.is_some() && s.geometry != "rect";
+    // §19.155 / §19.156 mirroring inside the box, before draw:transform turns it.
+    let mirror = format!(
+        "{}{}",
+        if s.flip_h {
+            r#" draw:mirror-horizontal="true""#
+        } else {
+            ""
+        },
+        if s.flip_v {
+            r#" draw:mirror-vertical="true""#
+        } else {
+            ""
+        }
+    );
+    if let Some(paths) = s.path.as_ref().filter(|p| !p.is_empty() && !named) {
+        // §19.145 draw:enhanced-path in a view box of the shape's own size in EMU
+        // (§19.570 svg:viewBox), no shape type (`non-primitive`).
+        let _ = write!(
+            out,
+            r#"<draw:enhanced-geometry svg:viewBox="0 0 {} {}"{mirror} draw:enhanced-path="{}"/></draw:custom-shape>"#,
+            s.cx.max(1),
+            s.cy.max(1),
+            enhanced_path(paths)
+        );
+        return;
+    }
     let _ = write!(
         out,
-        r#"<draw:enhanced-geometry svg:viewBox="0 0 21600 21600" draw:type="{kind}"/></draw:custom-shape>"#
+        r#"<draw:enhanced-geometry svg:viewBox="0 0 21600 21600"{mirror} draw:type="{kind}"/></draw:custom-shape>"#
     );
+}
+
+/// The `draw:enhanced-path` of free outlines (§19.145: `M L Q C Z`, `F` nofill and `S`
+/// nostroke for the sub-path set, `N` ending it).
+fn enhanced_path(paths: &[crate::odp_shapes::OdpPath]) -> String {
+    use crate::odp_shapes::OdpSeg;
+    let mut d = String::new();
+    for p in paths {
+        for seg in &p.segs {
+            if !d.is_empty() {
+                d.push(' ');
+            }
+            let _ = match *seg {
+                OdpSeg::Move(x, y) => write!(d, "M {x} {y}"),
+                OdpSeg::Line(x, y) => write!(d, "L {x} {y}"),
+                OdpSeg::Quad(a, b, x, y) => write!(d, "Q {a} {b} {x} {y}"),
+                OdpSeg::Cubic(a, b, c, e, x, y) => write!(d, "C {a} {b} {c} {e} {x} {y}"),
+                OdpSeg::Close => write!(d, "Z"),
+            };
+        }
+        if !p.fill {
+            d.push_str(" F");
+        }
+        if !p.stroke {
+            d.push_str(" S");
+        }
+        d.push_str(" N");
+    }
+    d
 }
 
 fn write_slide(
@@ -1005,5 +1078,137 @@ mod tests {
             hatches,
             vec![Some(hatch(Some("FFFFFF"))), Some(hatch(None))]
         );
+    }
+
+    #[test]
+    fn free_outlines_flips_and_turned_lines_round_trip() {
+        use crate::odp_shapes::{OdpPath, OdpSeg};
+        let path = vec![
+            OdpPath {
+                fill: true,
+                stroke: true,
+                segs: vec![
+                    OdpSeg::Move(0, 1_000_000),
+                    OdpSeg::Cubic(250_000, 0, 750_000, 0, 1_000_000, 1_000_000),
+                    OdpSeg::Quad(500_000, 600_000, 0, 1_000_000),
+                    OdpSeg::Close,
+                ],
+            },
+            OdpPath {
+                fill: false,
+                stroke: true,
+                segs: vec![OdpSeg::Move(0, 0), OdpSeg::Line(1_000_000, 500_000)],
+            },
+        ];
+        let deck = OdpDeck {
+            width: 12_192_000,
+            height: 6_858_000,
+            slides: vec![OdpSlide {
+                name: "page1".into(),
+                shapes: vec![
+                    OdpShape {
+                        geometry: "rect".into(),
+                        cx: 1_000_000,
+                        cy: 1_000_000,
+                        fill: Paint::Solid("ED7D31".into()),
+                        stroke: Paint::None,
+                        flip_h: true,
+                        path: Some(path.clone()),
+                        ..OdpShape::default()
+                    },
+                    OdpShape {
+                        geometry: "triangle".into(),
+                        x: 2_000_000,
+                        cx: 1_000_000,
+                        cy: 1_000_000,
+                        fill: Paint::Solid("70AD47".into()),
+                        stroke: Paint::None,
+                        flip_v: true,
+                        ..OdpShape::default()
+                    },
+                    // A line drawn upwards to the left.
+                    OdpShape {
+                        geometry: "line".into(),
+                        x: 4_000_000,
+                        cx: 1_000_000,
+                        cy: 500_000,
+                        stroke: Paint::Solid("000000".into()),
+                        flip_h: true,
+                        ..OdpShape::default()
+                    },
+                ],
+                ..OdpSlide::default()
+            }],
+        };
+        let back = read_odp_deck(&write_odp_deck(&deck).unwrap()).unwrap();
+        let s = &back.slides[0].shapes;
+        // The same points, within the rounding of the shape's size in points.
+        let pts = |p: &[OdpPath]| -> Vec<i64> {
+            p.iter()
+                .flat_map(|p| &p.segs)
+                .flat_map(|s| match *s {
+                    OdpSeg::Move(x, y) | OdpSeg::Line(x, y) => vec![x, y],
+                    OdpSeg::Quad(a, b, x, y) => vec![a, b, x, y],
+                    OdpSeg::Cubic(a, b, c, d, x, y) => vec![a, b, c, d, x, y],
+                    OdpSeg::Close => vec![-1],
+                })
+                .collect()
+        };
+        let got = s[0].path.as_deref().unwrap();
+        assert_eq!(got.len(), path.len());
+        assert_eq!(
+            got.iter().map(|p| (p.fill, p.stroke)).collect::<Vec<_>>(),
+            vec![(true, true), (false, true)]
+        );
+        for (a, b) in pts(got).iter().zip(pts(&path)) {
+            assert!((a - b).abs() <= 200, "{a} {b}");
+        }
+        assert!(s[0].flip_h && !s[0].flip_v);
+        assert_eq!(s[1].geometry, "triangle");
+        assert!(s[1].flip_v);
+        assert!((s[2].x - 4_000_000).abs() < 1000 && (s[2].cx - 1_000_000).abs() < 1000);
+        assert!((s[2].cy - 500_000).abs() < 1000);
+        assert!(s[2].flip_h && !s[2].flip_v);
+        // A turned line is written by its turned ends: a quarter turn makes it upright.
+        let mut turned = deck.clone();
+        turned.slides[0].shapes = vec![OdpShape {
+            rotation: 5_400_000,
+            flip_h: false,
+            ..deck.slides[0].shapes[2].clone()
+        }];
+        let back = read_odp_deck(&write_odp_deck(&turned).unwrap()).unwrap();
+        let l = &back.slides[0].shapes[0];
+        assert!((l.cx - 500_000).abs() < 1000 && (l.cy - 1_000_000).abs() < 1000);
+        assert!(l.flip_h);
+    }
+
+    #[test]
+    fn enhanced_paths_with_formulas_or_arcs_are_not_read_as_points() {
+        let doc = |d: &str| {
+            format!(
+                r#"<draw:custom-shape svg:x="0cm" svg:y="0cm" svg:width="2cm" svg:height="2cm"><draw:enhanced-geometry svg:viewBox="0 0 100 100" draw:enhanced-path="{d}"/></draw:custom-shape>"#
+            )
+        };
+        let read = |d: &str| {
+            let bytes = crate::odp_shapes::tests::odp_package(
+                &format!(r#"<draw:page draw:name="p">{}</draw:page>"#, doc(d)),
+                &[],
+            );
+            read_odp_deck(&bytes).unwrap().slides[0].shapes[0]
+                .path
+                .clone()
+        };
+        let p = read("M 0 0 L 100 0 100 100 Z N").unwrap();
+        assert_eq!(p[0].segs.len(), 4);
+        let crate::odp_shapes::OdpSeg::Line(x, y) = p[0].segs[2] else {
+            panic!("{p:?}");
+        };
+        // 2 cm, within unit rounding.
+        assert!(
+            (x - 720_000).abs() < 200 && (y - 720_000).abs() < 200,
+            "{x} {y}"
+        );
+        assert!(read("M ?f0 0 L 100 100 N").is_none());
+        assert!(read("M 0 0 U 50 50 50 50 0 360 N").is_none());
     }
 }

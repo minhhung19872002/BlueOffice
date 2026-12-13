@@ -777,6 +777,21 @@ fn from_ods(src: &bo_odf::SpreadsheetDoc) -> Workbook {
                 .to_owned()
             }),
             wrap: cs.wrap.then_some(true),
+            strike: cs.strike.then_some(true),
+            rotation: if cs.stacked {
+                Some(255)
+            } else {
+                cs.rotation.map(|a| match a {
+                    1..=90 => a,
+                    270..=359 => 90 + (360 - a),
+                    91..=180 => 90,
+                    _ => 180,
+                })
+            },
+            indent: cs
+                .indent
+                .map(|pt| (pt / 10.0).round().clamp(1.0, 250.0) as u32),
+            shrink: cs.shrink.then_some(true),
             num_fmt: cs.data_style.as_deref().and_then(|d| {
                 src.number_styles
                     .iter()
@@ -1257,6 +1272,17 @@ pub fn workbook_to_ods(wb: &Workbook, locale: &Locale) -> bo_odf::SpreadsheetDoc
                                 name
                             })
                         },
+                        strike: st.strike,
+                        // §18.8.1 textRotation: 1–90 up, 91–180 down (−1…−90°), 255 stacked.
+                        rotation: match st.rotation {
+                            r @ 1..=90 => Some(r),
+                            r @ 91..=180 => Some(360 - (r - 90)),
+                            _ => None,
+                        },
+                        stacked: st.rotation == 255,
+                        // One indent level ≈ 10 pt.
+                        indent: (st.indent > 0).then(|| f64::from(st.indent) * 10.0),
+                        shrink: st.shrink,
                         borders: ods_borders(wb, c.style).0,
                         diagonals: ods_borders(wb, c.style).1,
                     };
@@ -3105,15 +3131,21 @@ mod tests {
                     .cloned()
                     .unwrap_or_default();
                 format!(
-                    "{r}:{c} {edges:?} {} {} {}",
-                    st.v_align, b.diagonal_up, b.diagonal_down
+                    "{r}:{c} {edges:?} {} {} {} strike={} rot={} indent={} shrink={}",
+                    st.v_align,
+                    b.diagonal_up,
+                    b.diagonal_down,
+                    st.strike,
+                    st.rotation,
+                    st.indent,
+                    st.shrink
                 )
             })
             .collect()
     }
 
     #[test]
-    fn ods_keeps_borders_diagonals_and_vertical_alignment() {
+    fn ods_keeps_borders_diagonals_alignment_and_text_layout() {
         let bytes = std::fs::read(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../tests/corpus/sheet/styles-3.xlsx"
@@ -3123,7 +3155,10 @@ mod tests {
         e.open(&bytes, "styles-3.xlsx").unwrap();
         let want = borders(&e);
         assert!(want.iter().any(|w| w.contains("double")));
-        assert!(want.iter().any(|w| w.ends_with("true true")));
+        assert!(want.iter().any(|w| w.contains("true true")));
+        for part in ["strike=true", "rot=255", "indent=3", "shrink=true"] {
+            assert!(want.iter().any(|w| w.contains(part)), "{part}");
+        }
         let ods = e.save("ods", 0).unwrap();
         let mut back = SheetEngine::with_bundled_fonts();
         back.open(&ods, "styles-3.ods").unwrap();

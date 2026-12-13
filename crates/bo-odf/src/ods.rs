@@ -71,6 +71,16 @@ pub struct CellStyle {
     pub diagonals: [Option<String>; 2],
     /// §19.474 `style:data-style-name`: a [`NumberStyle::name`].
     pub data_style: Option<String>,
+    /// §20.372 `style:text-line-through-style` other than `none`.
+    pub strike: bool,
+    /// §20.343 `style:rotation-angle`, degrees counter-clockwise (0–359).
+    pub rotation: Option<u32>,
+    /// §20.219 `style:direction="ttb"`: letters stacked top to bottom.
+    pub stacked: bool,
+    /// §20.198 `fo:margin-left` of the paragraph, in points (the indent).
+    pub indent: Option<f64>,
+    /// §20.357 `style:shrink-to-fit`.
+    pub shrink: bool,
 }
 
 /// The two diagonals, in [`CellStyle::diagonals`] order.
@@ -654,9 +664,20 @@ fn read_cell_style(st: &Element) -> CellStyle {
                 .and_then(crate::units::parse_length)
                 .map(|t| f64::from(t.0) / 20.0);
             cs.color = hex_color(e.attr(FO, "color"));
+            cs.strike = e
+                .attr(STYLE, "text-line-through-style")
+                .is_some_and(|u| u != "none");
         } else if e.is(STYLE, "table-cell-properties") {
             cs.background = hex_color(e.attr(FO, "background-color"));
             cs.wrap = e.attr(FO, "wrap-option") == Some("wrap");
+            cs.rotation = e
+                .attr(STYLE, "rotation-angle")
+                .and_then(|a| a.trim().trim_end_matches("deg").parse::<f64>().ok())
+                .filter(|a| a.is_finite())
+                .map(|a| a.round().rem_euclid(360.0) as u32)
+                .filter(|a| *a != 0);
+            cs.stacked = e.attr(STYLE, "direction") == Some("ttb");
+            cs.shrink = e.attr(STYLE, "shrink-to-fit") == Some("true");
             cs.v_align = e
                 .attr(STYLE, "vertical-align")
                 .filter(|v| matches!(*v, "top" | "middle" | "bottom"))
@@ -680,6 +701,11 @@ fn read_cell_style(st: &Element) -> CellStyle {
             }
         } else if e.is(STYLE, "paragraph-properties") {
             cs.align = e.attr(FO, "text-align").map(str::to_owned);
+            cs.indent = e
+                .attr(FO, "margin-left")
+                .and_then(crate::units::parse_length)
+                .map(|t| f64::from(t.0) / 20.0)
+                .filter(|pt| *pt > 0.0);
         }
     }
     cs
@@ -697,6 +723,9 @@ fn write_cell_style(out: &mut String, cs: &CellStyle) {
     if cs.background.is_some()
         || cs.wrap
         || cs.v_align.is_some()
+        || cs.rotation.is_some()
+        || cs.stacked
+        || cs.shrink
         || cs.borders.iter().chain(&cs.diagonals).any(Option::is_some)
     {
         out.push_str("<style:table-cell-properties");
@@ -719,13 +748,29 @@ fn write_cell_style(out: &mut String, cs: &CellStyle) {
         if let Some(v) = &cs.v_align {
             out.push_str(&format!(r#" style:vertical-align="{}""#, escape(v)));
         }
+        if let Some(a) = cs.rotation {
+            out.push_str(&format!(r#" style:rotation-angle="{}""#, a % 360));
+        }
+        if cs.stacked {
+            out.push_str(r#" style:direction="ttb""#);
+        }
+        if cs.shrink {
+            out.push_str(r#" style:shrink-to-fit="true""#);
+        }
         out.push_str("/>");
     }
-    if let Some(a) = &cs.align {
-        out.push_str(&format!(
-            r#"<style:paragraph-properties fo:text-align="{}"/>"#,
-            escape(a)
-        ));
+    if cs.align.is_some() || cs.indent.is_some() {
+        out.push_str("<style:paragraph-properties");
+        if let Some(a) = &cs.align {
+            out.push_str(&format!(r#" fo:text-align="{}""#, escape(a)));
+        }
+        if let Some(i) = cs.indent {
+            out.push_str(&format!(
+                r#" fo:margin-left="{}pt""#,
+                crate::units::fmt_num(i, 2)
+            ));
+        }
+        out.push_str("/>");
     }
     let mut t = String::new();
     if cs.bold {
@@ -736,6 +781,9 @@ fn write_cell_style(out: &mut String, cs: &CellStyle) {
     }
     if cs.underline {
         t.push_str(r#" style:text-underline-style="solid" style:text-underline-width="auto" style:text-underline-color="font-color""#);
+    }
+    if cs.strike {
+        t.push_str(r#" style:text-line-through-style="solid""#);
     }
     if let Some(f) = &cs.font {
         t.push_str(&format!(r#" fo:font-family="{}""#, escape(f)));
@@ -1388,6 +1436,11 @@ mod tests {
                 ],
                 diagonals: [Some("0.75pt solid #00B050".into()), None],
                 data_style: Some("N1".into()),
+                strike: true,
+                rotation: Some(270),
+                stacked: false,
+                indent: Some(20.0),
+                shrink: true,
             }],
             number_styles: vec![NumberStyle {
                 name: "N1".into(),

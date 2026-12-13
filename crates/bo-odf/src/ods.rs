@@ -23,6 +23,69 @@ pub struct SpreadsheetDoc {
     pub styles: Vec<CellStyle>,
     /// Data styles (§16.29) the cell styles name, as format codes.
     pub number_styles: Vec<NumberStyle>,
+    /// Named ranges and expressions (§9.4.11 `table:named-expressions`).
+    pub names: Vec<NamedExpression>,
+}
+
+/// A name: §9.4.13 `table:named-expression` (written) or §9.4.12 `table:named-range` (read).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct NamedExpression {
+    /// `table:name`.
+    pub name: String,
+    /// The expression in OpenFormula, `of:=…` (a range as `of:=[$Sheet1.$A$1:.$B$5]`).
+    pub expression: String,
+    /// Index of the sheet the name belongs to; `None` = the whole document.
+    pub sheet: Option<usize>,
+}
+
+/// §9.4.11 `table:named-expressions` of `names`.
+fn write_names<'a>(out: &mut String, names: impl Iterator<Item = &'a NamedExpression>) {
+    let mut any = false;
+    for n in names {
+        if !any {
+            out.push_str("<table:named-expressions>");
+            any = true;
+        }
+        out.push_str(&format!(
+            r#"<table:named-expression table:name="{}" table:expression="{}"/>"#,
+            escape(&n.name),
+            escape(&n.expression)
+        ));
+    }
+    if any {
+        out.push_str("</table:named-expressions>");
+    }
+}
+
+/// The names of a `table:named-expressions` element.
+fn read_names(el: &Element, sheet: Option<usize>, out: &mut Vec<NamedExpression>) {
+    for list in el.children_named(TABLE, "named-expressions") {
+        for e in list.elements() {
+            let Some(name) = e.attr(TABLE, "name") else {
+                continue;
+            };
+            let expression = if e.is(TABLE, "named-range") {
+                match e.attr(TABLE, "cell-range-address") {
+                    Some(a) => format!("of:=[{}]", a.trim()),
+                    None => continue,
+                }
+            } else if e.is(TABLE, "named-expression") {
+                match e.attr(TABLE, "expression") {
+                    Some(x) => x.to_owned(),
+                    None => continue,
+                }
+            } else {
+                continue;
+            };
+            if out.len() < 100_000 {
+                out.push(NamedExpression {
+                    name: name.to_owned(),
+                    expression,
+                    sheet,
+                });
+            }
+        }
+    }
 }
 
 /// A data style: `number:number-style`, `percentage-style`, `date-style`, `time-style` or
@@ -678,7 +741,9 @@ pub fn read_ods(bytes: &[u8]) -> Result<SpreadsheetDoc> {
             }
         }
     }
-    for t in ss.children_named(TABLE, "table") {
+    read_names(ss, None, &mut doc.names);
+    for (ti, t) in ss.children_named(TABLE, "table").enumerate() {
+        read_names(t, Some(ti), &mut doc.names);
         let mut r = TableReader {
             row: 0,
             cells: Vec::new(),
@@ -1011,7 +1076,12 @@ fn write_bare(
 }
 
 /// One `table:table`: columns, then rows written in runs that hold the same content.
-fn write_table(out: &mut String, sheet: &Sheet, sizes: &mut SizeStyles) {
+fn write_table<'a>(
+    out: &mut String,
+    sheet: &Sheet,
+    sizes: &mut SizeStyles,
+    names: impl Iterator<Item = &'a NamedExpression>,
+) {
     use std::collections::BTreeSet;
     out.push_str(&format!(
         r#"<table:table table:name="{}""#,
@@ -1211,6 +1281,7 @@ fn write_table(out: &mut String, sheet: &Sheet, sizes: &mut SizeStyles) {
         }
         out.push_str("</table:table-row>");
     }
+    write_names(out, names);
     out.push_str("</table:table>");
 }
 
@@ -1375,9 +1446,15 @@ pub(crate) fn write_text(out: &mut String, s: &str) {
 pub fn write_ods(doc: &SpreadsheetDoc) -> Result<Vec<u8>> {
     let mut sizes = SizeStyles::default();
     let mut body = String::new();
-    for sheet in &doc.sheets {
-        write_table(&mut body, sheet, &mut sizes);
+    for (i, sheet) in doc.sheets.iter().enumerate() {
+        write_table(
+            &mut body,
+            sheet,
+            &mut sizes,
+            doc.names.iter().filter(|n| n.sheet == Some(i)),
+        );
     }
+    write_names(&mut body, doc.names.iter().filter(|n| n.sheet.is_none()));
     let mut content =
         format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-content {XMLNS}>");
     let any_hidden = doc.sheets.iter().any(|s| s.hidden);
@@ -1596,6 +1673,18 @@ mod tests {
                 name: "N1".into(),
                 code: "#,##0.00".into(),
             }],
+            names: vec![
+                NamedExpression {
+                    name: "Lương".into(),
+                    expression: "of:=[$'Bảng lương'.$B$2:.$B$3]".into(),
+                    sheet: None,
+                },
+                NamedExpression {
+                    name: "Thuế".into(),
+                    expression: "of:=0.1".into(),
+                    sheet: Some(1),
+                },
+            ],
         }
     }
 

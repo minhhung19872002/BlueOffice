@@ -874,6 +874,22 @@ fn from_ods(src: &bo_odf::SpreadsheetDoc) -> Workbook {
         ods_axes_to_sheet(os, &mut ws);
         wb.sheets.push(ws);
     }
+    wb.defined_names = src
+        .names
+        .iter()
+        .filter_map(|n| {
+            Some(bo_model::sheet::DefinedName {
+                name: n.name.clone(),
+                formula: bo_odf::from_openformula(&n.expression)?,
+                local_sheet: n
+                    .sheet
+                    .filter(|&i| i < src.sheets.len())
+                    .and_then(|i| u32::try_from(i).ok()),
+                hidden: false,
+                attrs: Vec::new(),
+            })
+        })
+        .collect();
     if wb.sheets.is_empty() {
         wb.sheets.push(Worksheet::new("Sheet1"));
     }
@@ -1386,6 +1402,18 @@ pub fn workbook_to_ods(wb: &Workbook, locale: &Locale) -> bo_odf::SpreadsheetDoc
         }
         doc.sheets.push(sheet);
     }
+    // §18.2.5 definedName → §9.4.13 table:named-expression (built-in `_xlnm.*` names are not
+    // names in ODF).
+    doc.names = wb
+        .defined_names
+        .iter()
+        .filter(|n| !n.name.starts_with("_xlnm.") && !n.formula.trim().is_empty())
+        .map(|n| bo_odf::NamedExpression {
+            name: n.name.clone(),
+            expression: bo_odf::to_openformula(n.formula.trim().trim_start_matches('=')),
+            sheet: n.local_sheet.map(|i| i as usize),
+        })
+        .collect();
     doc
 }
 
@@ -3378,6 +3406,43 @@ mod tests {
     }
 
     #[test]
+    fn ods_keeps_defined_names() {
+        let names = |e: &SheetEngine| -> Vec<String> {
+            let mut out: Vec<String> = e
+                .workbook()
+                .unwrap()
+                .defined_names
+                .iter()
+                .filter(|n| !n.name.starts_with("_xlnm."))
+                .map(|n| format!("{} {} {:?}", n.name, n.formula, n.local_sheet))
+                .collect();
+            out.sort();
+            out
+        };
+        let bytes = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/corpus/sheet/names-3.xlsx"
+        ))
+        .unwrap();
+        let mut e = SheetEngine::with_bundled_fonts();
+        e.open(&bytes, "names-3.xlsx").unwrap();
+        e.set_input(0, 30, 0, "=TyGia*2").unwrap();
+        let want = names(&e);
+        assert!(want.iter().any(|w| w.ends_with("Some(1)")));
+        let value = |e: &SheetEngine| {
+            e.workbook().unwrap().sheets[0]
+                .cell(30, 0)
+                .map(|c| c.value.clone())
+        };
+        let v = value(&e);
+        let ods = e.save("ods", 0).unwrap();
+        let mut back = SheetEngine::with_bundled_fonts();
+        back.open(&ods, "names-3.ods").unwrap();
+        assert_eq!(names(&back), want);
+        assert_eq!(value(&back), v);
+    }
+
+    #[test]
     fn opens_ods_and_rejects_garbage() {
         let mut e = engine();
         e.set_input(0, 0, 0, "Hà Nội").unwrap();
@@ -3407,6 +3472,7 @@ mod tests {
             }],
             styles: Vec::new(),
             number_styles: Vec::new(),
+            names: Vec::new(),
         })
         .unwrap();
         let info = e.open(&ods, "a.ods").unwrap();

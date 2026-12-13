@@ -38,7 +38,7 @@ pub use odp_shapes::{
 pub use odp_write::write_odp_deck;
 pub use ods::{
     read_ods, write_ods, Cell, CellComment, CellStyle, CellValue, ColumnRange, MergedRange,
-    NumberStyle, RowRange, Sheet, SpreadsheetDoc,
+    NamedExpression, NumberStyle, RowRange, Sheet, SpreadsheetDoc,
 };
 pub use odt_read::read_odt;
 pub use odt_write::write_odt;

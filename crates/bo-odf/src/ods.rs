@@ -59,7 +59,58 @@ pub struct Sheet {
     pub name: String,
     /// Non-empty cells in row-major order.
     pub cells: Vec<Cell>,
+    /// Columns with a width or hidden, in order, not overlapping.
+    pub columns: Vec<ColumnRange>,
+    /// Rows with a fixed height or hidden, in order, not overlapping.
+    pub rows: Vec<RowRange>,
+    /// Merged areas.
+    pub merges: Vec<MergedRange>,
 }
+
+/// A run of columns sharing width and visibility: §9.1.6 `table:table-column` with
+/// §19.692 `table:visibility` and §17.16 `style:column-width`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ColumnRange {
+    /// 0-based first column.
+    pub first: u32,
+    /// Number of columns (≥ 1).
+    pub count: u32,
+    /// Width in points.
+    pub width: Option<f64>,
+    /// `table:visibility="collapse"`.
+    pub hidden: bool,
+}
+
+/// A run of rows with a fixed height or hidden: §9.1.3 `table:table-row` with §17.17.1
+/// `style:row-height` (`style:use-optimal-row-height="false"`) and §19.692 `table:visibility`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct RowRange {
+    /// 0-based first row.
+    pub first: u32,
+    /// Number of rows (≥ 1).
+    pub count: u32,
+    /// Fixed height in points.
+    pub height: Option<f64>,
+    /// `table:visibility="collapse"` or `"filter"`.
+    pub hidden: bool,
+}
+
+/// A merged area: the top-left cell's §19.680 `table:number-columns-spanned` and §19.681
+/// `table:number-rows-spanned`; the other cells are `table:covered-table-cell`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct MergedRange {
+    /// 0-based row of the top-left cell.
+    pub row: u32,
+    /// 0-based column of the top-left cell.
+    pub col: u32,
+    /// Rows spanned (≥ 1).
+    pub rows: u32,
+    /// Columns spanned (≥ 1).
+    pub cols: u32,
+}
+
+/// Most merged areas read from one sheet.
+const MAX_MERGES: usize = 100_000;
 
 /// A cell with a value (0-based row / column).
 #[derive(Debug, Clone, PartialEq)]
@@ -213,12 +264,15 @@ fn repeat(e: &Element, attr: &str) -> u32 {
         .max(1)
 }
 
-struct TableReader {
+struct TableReader<'a> {
     row: u32,
     cells: Vec<Cell>,
+    rows: Vec<RowRange>,
+    merges: Vec<MergedRange>,
+    sizes: &'a AxisStyles,
 }
 
-impl TableReader {
+impl TableReader<'_> {
     fn rows(&mut self, el: &Element, depth: usize) -> Result<()> {
         if depth > dom::MAX_DEPTH {
             return Ok(());
@@ -240,6 +294,29 @@ impl TableReader {
 
     fn row(&mut self, r: &Element) -> Result<()> {
         let reps = repeat(r, "number-rows-repeated");
+        let height = r
+            .attr(TABLE, "style-name")
+            .and_then(|n| self.sizes.rows.get(n).copied().flatten());
+        let row_hidden = hidden(r);
+        let count = reps.min(MAX_ROWS.saturating_sub(self.row));
+        if count > 0 && (height.is_some() || row_hidden) {
+            let run = RowRange {
+                first: self.row,
+                count,
+                height,
+                hidden: row_hidden,
+            };
+            match self.rows.last_mut() {
+                Some(last)
+                    if last.first + last.count == run.first
+                        && last.height == run.height
+                        && last.hidden == run.hidden =>
+                {
+                    last.count += run.count;
+                }
+                _ => self.rows.push(run),
+            }
+        }
         // Parse once; expand only if the row has values.
         let mut col = 0u32;
         let mut row_cells = Vec::new();
@@ -248,6 +325,32 @@ impl TableReader {
                 continue;
             }
             let creps = repeat(c, "number-columns-repeated");
+            let span = |a| {
+                c.attr(TABLE, a)
+                    .and_then(|v| v.trim().parse::<u32>().ok())
+                    .unwrap_or(1)
+                    .max(1)
+            };
+            let (cols, rows) = (span("number-columns-spanned"), span("number-rows-spanned"));
+            if (cols > 1 || rows > 1) && c.is(TABLE, "table-cell") {
+                'spans: for dr in 0..count {
+                    for k in 0..creps {
+                        let cc = col.saturating_add(k);
+                        if self.merges.len() >= MAX_MERGES {
+                            break 'spans;
+                        }
+                        if cc >= MAX_COLS {
+                            break;
+                        }
+                        self.merges.push(MergedRange {
+                            row: self.row + dr,
+                            col: cc,
+                            rows: rows.min(MAX_ROWS - (self.row + dr)),
+                            cols: cols.min(MAX_COLS - cc),
+                        });
+                    }
+                }
+            }
             if let Some(v) = cell_value(c) {
                 let formula = c.attr(TABLE, "formula").map(str::to_owned);
                 let style = c.attr(TABLE, "style-name").map(str::to_owned);
@@ -303,10 +406,34 @@ pub fn read_ods(bytes: &[u8]) -> Result<SpreadsheetDoc> {
         .and_then(|b| b.child(OFFICE, "spreadsheet"))
         .ok_or_else(|| OdfError::Missing("office:body/office:spreadsheet".into()))?;
     let mut doc = SpreadsheetDoc::default();
+    let mut sizes = AxisStyles::default();
     if let Some(auto) = content.child(OFFICE, "automatic-styles") {
         for st in auto.children_named(STYLE, "style") {
-            if st.attr(STYLE, "family") == Some("table-cell") {
-                doc.styles.push(read_cell_style(st));
+            let name = st.attr(STYLE, "name").unwrap_or_default().to_owned();
+            match st.attr(STYLE, "family") {
+                Some("table-cell") => doc.styles.push(read_cell_style(st)),
+                // §17.16 style:table-column-properties
+                Some("table-column") => {
+                    let w = st
+                        .child(STYLE, "table-column-properties")
+                        .and_then(|p| p.attr(STYLE, "column-width"))
+                        .and_then(crate::units::parse_length)
+                        .map(|t| f64::from(t.0) / 20.0);
+                    sizes.columns.insert(name, w);
+                }
+                // §17.17 style:table-row-properties: only a height that is not optimal is fixed.
+                Some("table-row") => {
+                    let h = st.child(STYLE, "table-row-properties").and_then(|p| {
+                        if p.attr(STYLE, "use-optimal-row-height") == Some("true") {
+                            return None;
+                        }
+                        p.attr(STYLE, "row-height")
+                            .and_then(crate::units::parse_length)
+                            .map(|t| f64::from(t.0) / 20.0)
+                    });
+                    sizes.rows.insert(name, h);
+                }
+                _ => {}
             }
         }
     }
@@ -314,14 +441,88 @@ pub fn read_ods(bytes: &[u8]) -> Result<SpreadsheetDoc> {
         let mut r = TableReader {
             row: 0,
             cells: Vec::new(),
+            rows: Vec::new(),
+            merges: Vec::new(),
+            sizes: &sizes,
         };
         r.rows(t, 0)?;
+        let mut columns = Vec::new();
+        read_columns(t, &sizes, &mut 0, &mut columns, 0);
         doc.sheets.push(Sheet {
             name: t.attr(TABLE, "name").unwrap_or_default().to_owned(),
             cells: r.cells,
+            columns,
+            rows: r.rows,
+            merges: r.merges,
         });
     }
     Ok(doc)
+}
+
+/// Column widths and fixed row heights of the automatic styles, by style name.
+#[derive(Default)]
+struct AxisStyles {
+    columns: std::collections::HashMap<String, Option<f64>>,
+    rows: std::collections::HashMap<String, Option<f64>>,
+}
+
+/// §19.692 `table:visibility`: `collapse` and `filter` both hide.
+fn hidden(e: &Element) -> bool {
+    matches!(e.attr(TABLE, "visibility"), Some("collapse" | "filter"))
+}
+
+/// Appends a run to `runs`, joining it to the previous one when contiguous and alike.
+fn push_column(runs: &mut Vec<ColumnRange>, r: ColumnRange) {
+    if let Some(last) = runs.last_mut() {
+        if last.first + last.count == r.first && last.width == r.width && last.hidden == r.hidden {
+            last.count += r.count;
+            return;
+        }
+    }
+    runs.push(r);
+}
+
+/// §9.1.6 `table:table-column` elements (also inside column groups and header columns).
+fn read_columns(
+    el: &Element,
+    sizes: &AxisStyles,
+    col: &mut u32,
+    out: &mut Vec<ColumnRange>,
+    depth: usize,
+) {
+    if depth > dom::MAX_DEPTH {
+        return;
+    }
+    for e in el.elements() {
+        if e.ns != TABLE {
+            continue;
+        }
+        match e.name.as_str() {
+            "table-column" => {
+                let reps = repeat(e, "number-columns-repeated").min(MAX_COLS.saturating_sub(*col));
+                let width = e
+                    .attr(TABLE, "style-name")
+                    .and_then(|n| sizes.columns.get(n).copied().flatten());
+                let hidden = hidden(e);
+                if reps > 0 && (width.is_some() || hidden) {
+                    push_column(
+                        out,
+                        ColumnRange {
+                            first: *col,
+                            count: reps,
+                            width,
+                            hidden,
+                        },
+                    );
+                }
+                *col = col.saturating_add(reps);
+            }
+            "table-columns" | "table-column-group" | "table-header-columns" => {
+                read_columns(e, sizes, col, out, depth + 1);
+            }
+            _ => {}
+        }
+    }
 }
 
 fn hex_color(v: Option<&str>) -> Option<String> {
@@ -409,6 +610,231 @@ fn write_cell_style(out: &mut String, cs: &CellStyle) {
     out.push_str("</style:style>");
 }
 
+/// Distinct column widths and row heights in use; style `co{i+1}` / `ro{i+1}`.
+#[derive(Default)]
+struct SizeStyles {
+    columns: Vec<f64>,
+    rows: Vec<f64>,
+}
+
+impl SizeStyles {
+    fn name(list: &mut Vec<f64>, v: f64, prefix: &str) -> String {
+        let i = list
+            .iter()
+            .position(|x| (x - v).abs() < 1e-6)
+            .unwrap_or_else(|| {
+                list.push(v);
+                list.len() - 1
+            });
+        format!("{prefix}{}", i + 1)
+    }
+}
+
+/// What a cell position of a row holds when written.
+enum Slot<'a> {
+    /// A cell with a value (spanning when it is a merge's top-left cell).
+    Cell(&'a Cell, Option<&'a MergedRange>),
+    /// An empty merge's top-left cell.
+    Span(&'a MergedRange),
+    /// Inside a merge, not its top-left cell.
+    Covered(Option<&'a Cell>),
+}
+
+/// One `table:table`: columns, then rows written in runs that hold the same content.
+fn write_table(out: &mut String, sheet: &Sheet, sizes: &mut SizeStyles) {
+    use std::collections::BTreeSet;
+    out.push_str(&format!(
+        r#"<table:table table:name="{}">"#,
+        escape(&sheet.name)
+    ));
+    let mut cells: Vec<&Cell> = sheet
+        .cells
+        .iter()
+        .filter(|c| c.row < MAX_ROWS && c.col < MAX_COLS)
+        .collect();
+    cells.sort_by_key(|c| (c.row, c.col));
+    cells.dedup_by_key(|c| (c.row, c.col));
+    let merges: Vec<MergedRange> = sheet
+        .merges
+        .iter()
+        .filter(|m| m.row < MAX_ROWS && m.col < MAX_COLS && (m.rows > 1 || m.cols > 1))
+        .map(|m| MergedRange {
+            rows: m.rows.clamp(1, MAX_ROWS - m.row),
+            cols: m.cols.clamp(1, MAX_COLS - m.col),
+            ..*m
+        })
+        .collect();
+    let columns: Vec<&ColumnRange> = sheet
+        .columns
+        .iter()
+        .filter(|c| c.count > 0 && c.first < MAX_COLS)
+        .collect();
+    let ncols = cells
+        .iter()
+        .map(|c| c.col + 1)
+        .chain(merges.iter().map(|m| m.col + m.cols))
+        .chain(columns.iter().map(|c| (c.first + c.count).min(MAX_COLS)))
+        .max()
+        .unwrap_or(1)
+        .max(1);
+    // §9.1.6 table:table-column runs.
+    let col_at = |c: u32| {
+        columns
+            .iter()
+            .rev()
+            .find(|r| r.first <= c && c - r.first < r.count)
+            .map(|r| (r.width, r.hidden))
+    };
+    let mut c = 0;
+    while c < ncols {
+        let here = col_at(c);
+        let mut n = 1;
+        while c + n < ncols && col_at(c + n) == here {
+            n += 1;
+        }
+        out.push_str("<table:table-column");
+        if let Some((width, hidden)) = here {
+            if let Some(w) = width {
+                let name = SizeStyles::name(&mut sizes.columns, w, "co");
+                out.push_str(&format!(r#" table:style-name="{name}""#));
+            }
+            if hidden {
+                out.push_str(r#" table:visibility="collapse""#);
+            }
+        }
+        if n > 1 {
+            out.push_str(&format!(r#" table:number-columns-repeated="{n}""#));
+        }
+        out.push_str("/>");
+        c += n;
+    }
+    // Rows change content only at these rows.
+    let mut rows: Vec<&RowRange> = sheet
+        .rows
+        .iter()
+        .filter(|r| r.count > 0 && r.first < MAX_ROWS)
+        .collect();
+    rows.sort_by_key(|r| r.first);
+    let mut by_row: Vec<&MergedRange> = merges.iter().collect();
+    by_row.sort_by_key(|m| (m.row, m.col));
+    let mut breaks: BTreeSet<u32> = BTreeSet::new();
+    breaks.insert(0);
+    for c in &cells {
+        breaks.insert(c.row);
+        breaks.insert(c.row + 1);
+    }
+    for m in &merges {
+        breaks.insert(m.row);
+        breaks.insert(m.row + 1);
+        breaks.insert(m.row + m.rows);
+    }
+    for r in &rows {
+        breaks.insert(r.first);
+        breaks.insert((r.first + r.count).min(MAX_ROWS));
+    }
+    let end = breaks.last().copied().unwrap_or(0).max(1);
+    breaks.insert(end);
+    let bounds: Vec<u32> = breaks.into_iter().filter(|&b| b <= end).collect();
+    let (mut ci, mut ri, mut mi) = (0, 0, 0);
+    let mut active: Vec<&MergedRange> = Vec::new();
+    for w in bounds.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        while ri < rows.len() && rows[ri].first.saturating_add(rows[ri].count) <= a {
+            ri += 1;
+        }
+        let props = rows
+            .get(ri)
+            .filter(|r| r.first <= a)
+            .map(|r| (r.height, r.hidden));
+        active.retain(|m| a - m.row < m.rows);
+        while mi < by_row.len() && by_row[mi].row <= a {
+            if a - by_row[mi].row < by_row[mi].rows {
+                active.push(by_row[mi]);
+            }
+            mi += 1;
+        }
+        out.push_str("<table:table-row");
+        if let Some((height, hidden)) = props {
+            if let Some(h) = height {
+                let name = SizeStyles::name(&mut sizes.rows, h, "ro");
+                out.push_str(&format!(r#" table:style-name="{name}""#));
+            }
+            if hidden {
+                out.push_str(r#" table:visibility="collapse""#);
+            }
+        }
+        if b - a > 1 {
+            out.push_str(&format!(r#" table:number-rows-repeated="{}""#, b - a));
+        }
+        out.push('>');
+        // The row's slots by column.
+        let mut slots: std::collections::BTreeMap<u32, Slot<'_>> =
+            std::collections::BTreeMap::new();
+        for m in &active {
+            for col in m.col..m.col + m.cols {
+                let slot = if a == m.row && col == m.col {
+                    Slot::Span(m)
+                } else {
+                    Slot::Covered(None)
+                };
+                slots.entry(col).or_insert(slot);
+            }
+        }
+        while ci < cells.len() && cells[ci].row < a {
+            ci += 1;
+        }
+        while ci < cells.len() && cells[ci].row == a {
+            let cell = cells[ci];
+            let slot = match slots.get(&cell.col) {
+                Some(Slot::Span(m)) => Slot::Cell(cell, Some(*m)),
+                Some(Slot::Covered(_)) => Slot::Covered(Some(cell)),
+                _ => Slot::Cell(cell, None),
+            };
+            slots.insert(cell.col, slot);
+            ci += 1;
+        }
+        let mut next = 0u32;
+        for (&col, slot) in &slots {
+            if col > next {
+                write_empty(out, col - next);
+            }
+            match slot {
+                Slot::Cell(cell, span) => write_cell(out, cell, "table-cell", *span),
+                Slot::Span(m) => {
+                    out.push_str("<table:table-cell");
+                    write_span(out, m);
+                    out.push_str("/>");
+                }
+                Slot::Covered(Some(cell)) => write_cell(out, cell, "covered-table-cell", None),
+                Slot::Covered(None) => out.push_str("<table:covered-table-cell/>"),
+            }
+            next = col + 1;
+        }
+        if slots.is_empty() {
+            write_empty(out, ncols);
+        }
+        out.push_str("</table:table-row>");
+    }
+    out.push_str("</table:table>");
+}
+
+fn write_empty(out: &mut String, n: u32) {
+    if n == 1 {
+        out.push_str("<table:table-cell/>");
+    } else {
+        out.push_str(&format!(
+            r#"<table:table-cell table:number-columns-repeated="{n}"/>"#
+        ));
+    }
+}
+
+fn write_span(out: &mut String, m: &MergedRange) {
+    out.push_str(&format!(
+        r#" table:number-columns-spanned="{}" table:number-rows-spanned="{}""#,
+        m.cols, m.rows
+    ));
+}
+
 /// xsd:double lexical form.
 fn fmt_double(v: f64) -> String {
     if v.is_nan() {
@@ -420,8 +846,12 @@ fn fmt_double(v: f64) -> String {
     }
 }
 
-fn write_cell(out: &mut String, c: &Cell) {
-    out.push_str("<table:table-cell");
+fn write_cell(out: &mut String, c: &Cell, element: &str, span: Option<&MergedRange>) {
+    out.push_str("<table:");
+    out.push_str(element);
+    if let Some(m) = span {
+        write_span(out, m);
+    }
     if let Some(st) = &c.style {
         out.push_str(&format!(r#" table:style-name="{}""#, escape(st)));
     }
@@ -484,7 +914,9 @@ fn write_cell(out: &mut String, c: &Cell) {
         write_text(out, line);
         out.push_str("</text:p>");
     }
-    out.push_str("</table:table-cell>");
+    out.push_str("</table:");
+    out.push_str(element);
+    out.push('>');
 }
 
 /// Text with spaces/tabs encoded so that they survive white-space collapsing.
@@ -526,68 +958,37 @@ pub(crate) fn write_text(out: &mut String, s: &str) {
 
 /// Serialize as an `.ods` package.
 pub fn write_ods(doc: &SpreadsheetDoc) -> Result<Vec<u8>> {
+    let mut sizes = SizeStyles::default();
+    let mut body = String::new();
+    for sheet in &doc.sheets {
+        write_table(&mut body, sheet, &mut sizes);
+    }
     let mut content =
         format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-content {XMLNS}>");
-    if !doc.styles.is_empty() {
+    if !doc.styles.is_empty() || !sizes.columns.is_empty() || !sizes.rows.is_empty() {
         content.push_str("<office:automatic-styles>");
+        // §17.16 / §17.17 column and row styles.
+        for (i, w) in sizes.columns.iter().enumerate() {
+            content.push_str(&format!(
+                r#"<style:style style:name="co{}" style:family="table-column"><style:table-column-properties style:column-width="{}pt"/></style:style>"#,
+                i + 1,
+                crate::units::fmt_num(*w, 2)
+            ));
+        }
+        for (i, h) in sizes.rows.iter().enumerate() {
+            content.push_str(&format!(
+                r#"<style:style style:name="ro{}" style:family="table-row"><style:table-row-properties style:row-height="{}pt" style:use-optimal-row-height="false"/></style:style>"#,
+                i + 1,
+                crate::units::fmt_num(*h, 2)
+            ));
+        }
         for cs in &doc.styles {
             write_cell_style(&mut content, cs);
         }
         content.push_str("</office:automatic-styles>");
     }
     content.push_str("<office:body><office:spreadsheet>");
-    for sheet in &doc.sheets {
-        content.push_str(&format!(
-            r#"<table:table table:name="{}">"#,
-            escape(&sheet.name)
-        ));
-        let mut cells: Vec<&Cell> = sheet
-            .cells
-            .iter()
-            .filter(|c| c.row < MAX_ROWS && c.col < MAX_COLS)
-            .collect();
-        cells.sort_by_key(|c| (c.row, c.col));
-        cells.dedup_by_key(|c| (c.row, c.col));
-        let max_col = cells.iter().map(|c| c.col).max().map_or(1, |m| m + 1);
-        content.push_str(&format!(
-            r#"<table:table-column table:number-columns-repeated="{max_col}"/>"#
-        ));
-        if cells.is_empty() {
-            content.push_str("<table:table-row><table:table-cell/></table:table-row>");
-        }
-        let mut next_row = 0u32;
-        let mut i = 0;
-        while i < cells.len() {
-            let row = cells[i].row;
-            if row > next_row {
-                content.push_str(&format!(
-                    r#"<table:table-row table:number-rows-repeated="{}"><table:table-cell table:number-columns-repeated="{max_col}"/></table:table-row>"#,
-                    row - next_row
-                ));
-            }
-            content.push_str("<table:table-row>");
-            let mut next_col = 0u32;
-            while i < cells.len() && cells[i].row == row {
-                let c = cells[i];
-                if c.col > next_col {
-                    let gap = c.col - next_col;
-                    if gap == 1 {
-                        content.push_str("<table:table-cell/>");
-                    } else {
-                        content.push_str(&format!(
-                            r#"<table:table-cell table:number-columns-repeated="{gap}"/>"#
-                        ));
-                    }
-                }
-                write_cell(&mut content, c);
-                next_col = c.col + 1;
-                i += 1;
-            }
-            content.push_str("</table:table-row>");
-            next_row = row + 1;
-        }
-        content.push_str("</table:table>");
-    }
+    content.push_str(&body);
     content.push_str("</office:spreadsheet></office:body></office:document-content>");
     let styles = format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-styles {XMLNS}><office:styles/></office:document-styles>"
@@ -649,11 +1050,68 @@ mod tests {
                         cell(7, 0, CellValue::Date("2026-11-05".into()), None),
                         cell(7, 1, CellValue::Time("PT13H45M00S".into()), None),
                         cell(7, 5, CellValue::Boolean(true), Some("of:=TRUE()")),
+                        // Kept inside a merged area (a covered cell).
+                        cell(9, 1, CellValue::String("ẩn".into()), None),
+                    ],
+                    columns: vec![
+                        ColumnRange {
+                            first: 0,
+                            count: 1,
+                            width: Some(120.5),
+                            hidden: false,
+                        },
+                        ColumnRange {
+                            first: 2,
+                            count: 2,
+                            width: None,
+                            hidden: true,
+                        },
+                        ColumnRange {
+                            first: 5,
+                            count: 3,
+                            width: Some(30.0),
+                            hidden: false,
+                        },
+                    ],
+                    rows: vec![
+                        RowRange {
+                            first: 0,
+                            count: 1,
+                            height: Some(30.0),
+                            hidden: false,
+                        },
+                        RowRange {
+                            first: 3,
+                            count: 2,
+                            height: None,
+                            hidden: true,
+                        },
+                        RowRange {
+                            first: 100,
+                            count: 1_000_000,
+                            height: Some(12.75),
+                            hidden: true,
+                        },
+                    ],
+                    merges: vec![
+                        MergedRange {
+                            row: 9,
+                            col: 0,
+                            rows: 2,
+                            cols: 3,
+                        },
+                        // An empty merged area across rows without cells.
+                        MergedRange {
+                            row: 20,
+                            col: 4,
+                            rows: 30,
+                            cols: 1,
+                        },
                     ],
                 },
                 Sheet {
                     name: "Trống".into(),
-                    cells: vec![],
+                    ..Sheet::default()
                 },
             ],
             styles: vec![CellStyle {
@@ -676,6 +1134,67 @@ mod tests {
         let doc = sample();
         let bytes = write_ods(&doc).unwrap();
         assert_eq!(read_ods(&bytes).unwrap(), doc);
+    }
+
+    #[test]
+    fn libreoffice_columns_rows_and_spans() {
+        let xml = format!(
+            r#"<office:document-content {XMLNS}><office:automatic-styles>
+            <style:style style:name="co1" style:family="table-column"><style:table-column-properties style:column-width="0.889in"/></style:style>
+            <style:style style:name="co2" style:family="table-column"><style:table-column-properties style:column-width="2.54cm"/></style:style>
+            <style:style style:name="ro1" style:family="table-row"><style:table-row-properties style:row-height="0.178in" style:use-optimal-row-height="true"/></style:style>
+            <style:style style:name="ro2" style:family="table-row"><style:table-row-properties style:row-height="0.5in" style:use-optimal-row-height="false"/></style:style>
+            </office:automatic-styles><office:body><office:spreadsheet><table:table table:name="S">
+            <table:table-column table:style-name="co2"/>
+            <table:table-header-columns><table:table-column table:style-name="co1" table:visibility="collapse"/></table:table-header-columns>
+            <table:table-column table:style-name="co1" table:number-columns-repeated="1022"/>
+            <table:table-row table:style-name="ro2"><table:table-cell table:number-columns-spanned="2" table:number-rows-spanned="2" office:value-type="float" office:value="1"/><table:covered-table-cell/></table:table-row>
+            <table:table-row table:style-name="ro1"><table:covered-table-cell table:number-columns-repeated="2"/></table:table-row>
+            <table:table-row table:style-name="ro1" table:visibility="filter" table:number-rows-repeated="1048574"><table:table-cell table:number-columns-repeated="1024"/></table:table-row>
+            </table:table></office:spreadsheet></office:body></office:document-content>"#
+        );
+        let bytes =
+            OdfPackage::write(MIME_ODS, &[("content.xml", "text/xml", xml.into_bytes())]).unwrap();
+        let sheet = &read_ods(&bytes).unwrap().sheets[0];
+        let widths: Vec<_> = sheet
+            .columns
+            .iter()
+            .map(|c| (c.first, c.count, c.width.map(f64::round), c.hidden))
+            .collect();
+        assert_eq!(
+            widths,
+            [
+                (0, 1, Some(72.0), false),
+                (1, 1, Some(64.0), true),
+                (2, 1022, Some(64.0), false)
+            ]
+        );
+        assert_eq!(
+            sheet.rows,
+            [
+                RowRange {
+                    first: 0,
+                    count: 1,
+                    height: Some(36.0),
+                    hidden: false
+                },
+                RowRange {
+                    first: 2,
+                    count: 1_048_574,
+                    height: None,
+                    hidden: true
+                }
+            ]
+        );
+        assert_eq!(
+            sheet.merges,
+            [MergedRange {
+                row: 0,
+                col: 0,
+                rows: 2,
+                cols: 2
+            }]
+        );
     }
 
     #[test]

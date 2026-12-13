@@ -808,6 +808,7 @@ fn from_ods(src: &bo_odf::SpreadsheetDoc) -> Workbook {
             }
             ws.cells.insert((c.row, c.col), cell);
         }
+        ods_axes_to_sheet(os, &mut ws);
         wb.sheets.push(ws);
     }
     if wb.sheets.is_empty() {
@@ -816,9 +817,124 @@ fn from_ods(src: &bo_odf::SpreadsheetDoc) -> Workbook {
     wb
 }
 
+/// Maximum digit width in pixels of the workbook's default font, by its size (§18.3.1.13);
+/// the font is not measured here.
+fn default_digit_px(wb: &Workbook) -> f64 {
+    let size = wb.styles.fonts.first().and_then(|f| f.size).unwrap_or(11.0);
+    (size * 7.0 / 11.0).round().max(1.0)
+}
+
+/// Most rows given a height or hidden from one `.ods` sheet (rows beyond keep the default).
+const ODS_MAX_ROW_INFOS: u32 = 1 << 17;
+
+/// `.ods` column widths, fixed row heights, hidden rows/columns and merged areas → the sheet.
+fn ods_axes_to_sheet(os: &bo_odf::Sheet, ws: &mut Worksheet) {
+    use bo_model::sheet::{CellRange, CellRef, ColInfo, RowInfo};
+    // §18.3.1.13 widths in characters of a 7 px digit (the 11 pt default font).
+    let mdw = 7.0;
+    for c in &os.columns {
+        ws.cols.push(ColInfo {
+            min: c.first,
+            max: c.first + c.count - 1,
+            width: c
+                .width
+                .map(|pt| ((pt / 0.75) / mdw * 256.0).trunc() / 256.0),
+            custom_width: c.width.is_some(),
+            hidden: c.hidden,
+            ..ColInfo::default()
+        });
+    }
+    let mut budget = ODS_MAX_ROW_INFOS;
+    for r in &os.rows {
+        let n = r.count.min(budget);
+        budget -= n;
+        for row in r.first..r.first + n {
+            ws.rows.insert(
+                row,
+                RowInfo {
+                    height: r.height,
+                    custom_height: r.height.is_some(),
+                    hidden: r.hidden,
+                    ..RowInfo::default()
+                },
+            );
+        }
+    }
+    ws.merges.extend(os.merges.iter().map(|m| {
+        CellRange::new(
+            CellRef::new(m.row, m.col),
+            CellRef::new(m.row + m.rows - 1, m.col + m.cols - 1),
+        )
+    }));
+}
+
+/// The sheet's custom column widths, fixed row heights, hidden rows/columns and merged areas.
+fn sheet_axes_to_ods(wb: &Workbook, ws: &Worksheet, out: &mut bo_odf::Sheet) {
+    let mdw = default_digit_px(wb);
+    let mut cols: Vec<_> = ws
+        .cols
+        .iter()
+        .filter(|c| c.min <= c.max && (c.width.is_some() || c.hidden))
+        .collect();
+    cols.sort_by_key(|c| c.min);
+    let mut next = 0;
+    for c in cols {
+        let first = c.min.max(next);
+        if first > c.max {
+            continue;
+        }
+        // §18.3.1.13: pixels = trunc(((256·width + trunc(128/mdw)) / 256) · mdw).
+        let width = c.width.map(|w| {
+            (((256.0 * w + (128.0 / mdw).trunc()) / 256.0) * mdw)
+                .trunc()
+                .max(0.0)
+                * 0.75
+        });
+        out.columns.push(bo_odf::ColumnRange {
+            first,
+            count: c.max - first + 1,
+            width,
+            hidden: c.hidden,
+        });
+        next = c.max + 1;
+    }
+    for (&row, info) in &ws.rows {
+        let height = info.height.filter(|_| info.custom_height);
+        if height.is_none() && !info.hidden {
+            continue;
+        }
+        match out.rows.last_mut() {
+            Some(last)
+                if last.first + last.count == row
+                    && last.height == height
+                    && last.hidden == info.hidden =>
+            {
+                last.count += 1;
+            }
+            _ => out.rows.push(bo_odf::RowRange {
+                first: row,
+                count: 1,
+                height,
+                hidden: info.hidden,
+            }),
+        }
+    }
+    out.merges = ws
+        .merges
+        .iter()
+        .map(|m| bo_odf::MergedRange {
+            row: m.first.row,
+            col: m.first.col,
+            rows: m.last.row - m.first.row + 1,
+            cols: m.last.col - m.first.col + 1,
+        })
+        .collect();
+}
+
 /// Maps a workbook to the ODF spreadsheet model: values, formulas in
-/// OpenFormula (ODF 1.3 Part 4, `of:` namespace) and one automatic cell style
-/// per cell format in use (font, colours, fill, alignment, wrapping).
+/// OpenFormula (ODF 1.3 Part 4, `of:` namespace), one automatic cell style
+/// per cell format in use (font, colours, fill, alignment, wrapping), column
+/// widths, fixed row heights, hidden rows and columns and merged areas.
 pub fn workbook_to_ods(wb: &Workbook, locale: &Locale) -> bo_odf::SpreadsheetDoc {
     use bo_odf::CellValue as O;
     let mut doc = bo_odf::SpreadsheetDoc::default();
@@ -827,8 +943,9 @@ pub fn workbook_to_ods(wb: &Workbook, locale: &Locale) -> bo_odf::SpreadsheetDoc
     for (si, ws) in wb.sheets.iter().enumerate() {
         let mut sheet = bo_odf::Sheet {
             name: ws.name.clone(),
-            cells: Vec::new(),
+            ..bo_odf::Sheet::default()
         };
+        sheet_axes_to_ods(wb, ws, &mut sheet);
         for (&(row, col), c) in &ws.cells {
             let value = match &c.value {
                 CellValue::Number(n) => O::Float(*n),
@@ -2630,6 +2747,63 @@ mod tests {
         assert!(e.export_pdf().unwrap().starts_with(b"%PDF"));
     }
 
+    /// (first col, last col, width in px, hidden), (row, height, hidden), merges of sheet 1.
+    type Axes = (
+        Vec<(u32, u32, Option<i64>, bool)>,
+        Vec<(u32, Option<f64>, bool)>,
+        Vec<String>,
+    );
+
+    fn axes(e: &SheetEngine) -> Axes {
+        let ws = &e.workbook().unwrap().sheets[0];
+        let cols = ws
+            .cols
+            .iter()
+            .map(|c| {
+                // Compared in pixels of a 7 px digit (§18.3.1.13).
+                let px = c
+                    .width
+                    .map(|w| ((256.0 * w + 18.0) / 256.0 * 7.0).trunc() as i64);
+                (c.min, c.max, px, c.hidden)
+            })
+            .collect();
+        let rows = ws
+            .rows
+            .iter()
+            .filter(|(_, r)| r.custom_height || r.hidden)
+            .map(|(&i, r)| (i, r.height.filter(|_| r.custom_height), r.hidden))
+            .collect();
+        let mut merges: Vec<String> = ws
+            .merges
+            .iter()
+            .map(|m| {
+                format!(
+                    "{}:{}-{}:{}",
+                    m.first.row, m.first.col, m.last.row, m.last.col
+                )
+            })
+            .collect();
+        merges.sort();
+        (cols, rows, merges)
+    }
+
+    #[test]
+    fn ods_keeps_column_widths_row_heights_hidden_and_merges() {
+        let bytes = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/corpus/sheet/layout-3.xlsx"
+        ))
+        .unwrap();
+        let mut e = SheetEngine::with_bundled_fonts();
+        e.open(&bytes, "layout-3.xlsx").unwrap();
+        let want = axes(&e);
+        assert!(!want.0.is_empty() && !want.1.is_empty() && want.2.len() == 3);
+        let ods = e.save("ods", 0).unwrap();
+        let mut back = SheetEngine::with_bundled_fonts();
+        back.open(&ods, "layout-3.ods").unwrap();
+        assert_eq!(axes(&back), want);
+    }
+
     #[test]
     fn opens_ods_and_rejects_garbage() {
         let mut e = engine();
@@ -2654,6 +2828,7 @@ mod tests {
                         style: None,
                     },
                 ],
+                ..bo_odf::Sheet::default()
             }],
             styles: Vec::new(),
         })

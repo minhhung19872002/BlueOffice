@@ -253,6 +253,7 @@ pub fn workbook_to_ods(wb: &Workbook) -> SpreadsheetDoc {
                         })
                     })
                     .collect(),
+                ..bo_odf::Sheet::default()
             })
             .collect(),
         styles: Vec::new(),

@@ -35,7 +35,10 @@ pub use odp_shapes::{
     OdpTransition, Paint,
 };
 pub use odp_write::write_odp_deck;
-pub use ods::{read_ods, write_ods, Cell, CellStyle, CellValue, Sheet, SpreadsheetDoc};
+pub use ods::{
+    read_ods, write_ods, Cell, CellStyle, CellValue, ColumnRange, MergedRange, RowRange, Sheet,
+    SpreadsheetDoc,
+};
 pub use odt_read::read_odt;
 pub use odt_write::write_odt;
 pub use package::{detect_mimetype, OdfPackage};

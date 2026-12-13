@@ -25,6 +25,8 @@ pub struct SpreadsheetDoc {
     pub number_styles: Vec<NumberStyle>,
     /// Named ranges and expressions (§9.4.11 `table:named-expressions`).
     pub names: Vec<NamedExpression>,
+    /// Data validation rules (§9.4.4 `table:content-validations`).
+    pub validations: Vec<crate::ContentValidation>,
 }
 
 /// A name: §9.4.13 `table:named-expression` (written) or §9.4.12 `table:named-range` (read).
@@ -169,6 +171,8 @@ pub struct Sheet {
     pub comments: Vec<CellComment>,
     /// Hidden sheet: its table style's §19.689 `table:display="false"`.
     pub hidden: bool,
+    /// Cells with a data validation rule (`table:content-validation-name`).
+    pub validations: Vec<crate::ValidationArea>,
     /// Frozen (columns, rows) at the top left, kept in `settings.xml` (§3.10) under the
     /// view settings items `HorizontalSplitMode` / `VerticalSplitMode` = 2 and their positions.
     pub freeze: Option<(u32, u32)>,
@@ -515,6 +519,7 @@ struct TableReader<'a> {
     row: u32,
     cells: Vec<Cell>,
     comments: Vec<CellComment>,
+    validations: Vec<crate::ValidationArea>,
     rows: Vec<RowRange>,
     merges: Vec<MergedRange>,
     sizes: &'a AxisStyles,
@@ -573,6 +578,24 @@ impl TableReader<'_> {
                 continue;
             }
             let creps = repeat(c, "number-columns-repeated");
+            if let Some(name) = c.attr(TABLE, "content-validation-name") {
+                let cols = creps.min(MAX_COLS.saturating_sub(col));
+                if count > 0 && cols > 0 && self.validations.len() < MAX_MERGES {
+                    match self.validations.last_mut() {
+                        // The same rule continues along the row.
+                        Some(l) if l.name == name && l.row == self.row && l.col + l.cols == col => {
+                            l.cols += cols;
+                        }
+                        _ => self.validations.push(crate::ValidationArea {
+                            row: self.row,
+                            col,
+                            rows: count,
+                            cols,
+                            name: name.to_owned(),
+                        }),
+                    }
+                }
+            }
             if let Some(note) = c.child(OFFICE, "annotation") {
                 if count > 0 && col < MAX_COLS && self.comments.len() < MAX_MERGES {
                     self.comments.push(CellComment {
@@ -742,12 +765,14 @@ pub fn read_ods(bytes: &[u8]) -> Result<SpreadsheetDoc> {
         }
     }
     read_names(ss, None, &mut doc.names);
+    doc.validations = crate::ods_validation::read_validations(ss);
     for (ti, t) in ss.children_named(TABLE, "table").enumerate() {
         read_names(t, Some(ti), &mut doc.names);
         let mut r = TableReader {
             row: 0,
             cells: Vec::new(),
             comments: Vec::new(),
+            validations: Vec::new(),
             rows: Vec::new(),
             merges: Vec::new(),
             sizes: &sizes,
@@ -762,6 +787,7 @@ pub fn read_ods(bytes: &[u8]) -> Result<SpreadsheetDoc> {
             rows: r.rows,
             merges: r.merges,
             comments: r.comments,
+            validations: join_areas(r.validations),
             hidden: t
                 .attr(TABLE, "style-name")
                 .is_some_and(|n| hidden_tables.contains(n)),
@@ -771,6 +797,27 @@ pub fn read_ods(bytes: &[u8]) -> Result<SpreadsheetDoc> {
         });
     }
     Ok(doc)
+}
+
+/// Joins validation pieces of consecutive rows with the same columns and rule.
+fn join_areas(mut v: Vec<crate::ValidationArea>) -> Vec<crate::ValidationArea> {
+    v.sort_by(|a, b| (&a.name, a.col, a.cols, a.row).cmp(&(&b.name, b.col, b.cols, b.row)));
+    let mut out: Vec<crate::ValidationArea> = Vec::new();
+    for a in v {
+        match out.last_mut() {
+            Some(l)
+                if l.name == a.name
+                    && l.col == a.col
+                    && l.cols == a.cols
+                    && l.row + l.rows == a.row =>
+            {
+                l.rows += a.rows;
+            }
+            _ => out.push(a),
+        }
+    }
+    out.sort_by_key(|a| (a.row, a.col));
+    out
 }
 
 /// Column widths and fixed row heights of the automatic styles, by style name.
@@ -1053,19 +1100,30 @@ fn write_note(out: &mut String, n: &CellComment) {
     out.push_str("</office:annotation>");
 }
 
-/// A cell without a value, spanning a merge or holding a comment.
-fn write_bare(
-    out: &mut String,
-    element: &str,
-    span: Option<&MergedRange>,
-    note: Option<&CellComment>,
-) {
+/// A cell's comment and validation rule.
+struct Extra<'a> {
+    note: Option<&'a CellComment>,
+    valid: Option<&'a str>,
+}
+
+fn write_valid(out: &mut String, x: &Extra<'_>) {
+    if let Some(v) = x.valid {
+        out.push_str(&format!(
+            r#" table:content-validation-name="{}""#,
+            escape(v)
+        ));
+    }
+}
+
+/// A cell without a value, spanning a merge, holding a comment or naming a validation rule.
+fn write_bare(out: &mut String, element: &str, span: Option<&MergedRange>, x: &Extra<'_>) {
     out.push_str("<table:");
     out.push_str(element);
     if let Some(m) = span {
         write_span(out, m);
     }
-    match note {
+    write_valid(out, x);
+    match x.note {
         Some(n) => {
             out.push('>');
             write_note(out, n);
@@ -1124,6 +1182,13 @@ fn write_table<'a>(
         .iter()
         .map(|c| c.col + 1)
         .chain(notes.iter().map(|n| n.col + 1))
+        .chain(
+            sheet
+                .validations
+                .iter()
+                .filter(|v| v.col < MAX_COLS)
+                .map(|v| v.col.saturating_add(v.cols).min(MAX_COLS)),
+        )
         .chain(merges.iter().map(|m| m.col + m.cols))
         .chain(columns.iter().map(|c| (c.first + c.count).min(MAX_COLS)))
         .max()
@@ -1179,6 +1244,16 @@ fn write_table<'a>(
         breaks.insert(n.row);
         breaks.insert(n.row + 1);
     }
+    let mut areas: Vec<&crate::ValidationArea> = sheet
+        .validations
+        .iter()
+        .filter(|v| v.row < MAX_ROWS && v.col < MAX_COLS && v.rows > 0 && v.cols > 0)
+        .collect();
+    areas.sort_by_key(|v| (v.row, v.col));
+    for v in &areas {
+        breaks.insert(v.row);
+        breaks.insert(v.row.saturating_add(v.rows).min(MAX_ROWS));
+    }
     for m in &merges {
         breaks.insert(m.row);
         breaks.insert(m.row + 1);
@@ -1191,7 +1266,8 @@ fn write_table<'a>(
     let end = breaks.last().copied().unwrap_or(0).max(1);
     breaks.insert(end);
     let bounds: Vec<u32> = breaks.into_iter().filter(|&b| b <= end).collect();
-    let (mut ci, mut ri, mut mi, mut ni) = (0, 0, 0, 0);
+    let (mut ci, mut ri, mut mi, mut ni, mut vi) = (0, 0, 0, 0, 0);
+    let mut live: Vec<&crate::ValidationArea> = Vec::new();
     let mut active: Vec<&MergedRange> = Vec::new();
     for w in bounds.windows(2) {
         let (a, b) = (w[0], w[1]);
@@ -1259,20 +1335,39 @@ fn write_table<'a>(
             slots.entry(notes[ni].col).or_insert(Slot::Empty);
             ni += 1;
         }
+        // Validation areas covering this row: every cell names its rule.
+        live.retain(|v| a - v.row < v.rows);
+        while vi < areas.len() && areas[vi].row <= a {
+            if a - areas[vi].row < areas[vi].rows {
+                live.push(areas[vi]);
+            }
+            vi += 1;
+        }
+        let mut row_valid: std::collections::BTreeMap<u32, &str> =
+            std::collections::BTreeMap::new();
+        for v in &live {
+            for col in v.col..v.col.saturating_add(v.cols).min(MAX_COLS) {
+                row_valid.entry(col).or_insert(v.name.as_str());
+                slots.entry(col).or_insert(Slot::Empty);
+            }
+        }
         let mut next = 0u32;
         for (&col, slot) in &slots {
             if col > next {
                 write_empty(out, col - next);
             }
-            let note = row_notes.get(&col).copied();
+            let x = Extra {
+                note: row_notes.get(&col).copied(),
+                valid: row_valid.get(&col).copied(),
+            };
             match slot {
-                Slot::Cell(cell, span) => write_cell(out, cell, "table-cell", *span, note),
-                Slot::Span(m) => write_bare(out, "table-cell", Some(m), note),
+                Slot::Cell(cell, span) => write_cell(out, cell, "table-cell", *span, &x),
+                Slot::Span(m) => write_bare(out, "table-cell", Some(m), &x),
                 Slot::Covered(Some(cell)) => {
-                    write_cell(out, cell, "covered-table-cell", None, note);
+                    write_cell(out, cell, "covered-table-cell", None, &x);
                 }
-                Slot::Covered(None) => write_bare(out, "covered-table-cell", None, note),
-                Slot::Empty => write_bare(out, "table-cell", None, note),
+                Slot::Covered(None) => write_bare(out, "covered-table-cell", None, &x),
+                Slot::Empty => write_bare(out, "table-cell", None, &x),
             }
             next = col + 1;
         }
@@ -1318,13 +1413,14 @@ fn write_cell(
     c: &Cell,
     element: &str,
     span: Option<&MergedRange>,
-    note: Option<&CellComment>,
+    x: &Extra<'_>,
 ) {
     out.push_str("<table:");
     out.push_str(element);
     if let Some(m) = span {
         write_span(out, m);
     }
+    write_valid(out, x);
     if let Some(st) = &c.style {
         out.push_str(&format!(r#" table:style-name="{}""#, escape(st)));
     }
@@ -1382,7 +1478,7 @@ fn write_cell(
         }
     };
     out.push('>');
-    if let Some(n) = note {
+    if let Some(n) = x.note {
         write_note(out, n);
     }
     for line in text.split('\n') {
@@ -1446,6 +1542,7 @@ pub(crate) fn write_text(out: &mut String, s: &str) {
 pub fn write_ods(doc: &SpreadsheetDoc) -> Result<Vec<u8>> {
     let mut sizes = SizeStyles::default();
     let mut body = String::new();
+    crate::ods_validation::write_validations(&mut body, &doc.validations);
     for (i, sheet) in doc.sheets.iter().enumerate() {
         write_table(
             &mut body,
@@ -1627,6 +1724,22 @@ mod tests {
                     ],
                     hidden: false,
                     freeze: Some((1, 2)),
+                    validations: vec![
+                        crate::ValidationArea {
+                            row: 0,
+                            col: 6,
+                            rows: 1_000_000,
+                            cols: 1,
+                            name: "val2".into(),
+                        },
+                        crate::ValidationArea {
+                            row: 1,
+                            col: 1,
+                            rows: 2,
+                            cols: 2,
+                            name: "val1".into(),
+                        },
+                    ],
                 },
                 Sheet {
                     name: "Trống".into(),
@@ -1683,6 +1796,40 @@ mod tests {
                     name: "Thuế".into(),
                     expression: "of:=0.1".into(),
                     sheet: Some(1),
+                },
+            ],
+            validations: vec![
+                crate::ContentValidation {
+                    name: "val1".into(),
+                    kind: "decimal".into(),
+                    operator: "between".into(),
+                    formula1: Some("0".into()),
+                    formula2: Some("[.$B$1]".into()),
+                    allow_empty: true,
+                    show_list: true,
+                    base: Some("$'Bảng lương'.$B$2".into()),
+                    help: Some(crate::ValidationMessage {
+                        title: "Nhập lương".into(),
+                        text: "Số dương".into(),
+                        display: true,
+                        kind: "stop".into(),
+                    }),
+                    error: Some(crate::ValidationMessage {
+                        title: "Sai".into(),
+                        text: "Dòng 1\nDòng 2".into(),
+                        display: true,
+                        kind: "warning".into(),
+                    }),
+                    ..crate::ContentValidation::default()
+                },
+                crate::ContentValidation {
+                    name: "val2".into(),
+                    kind: "list".into(),
+                    operator: "between".into(),
+                    list_items: vec!["Có".into(), "Không".into()],
+                    allow_empty: false,
+                    show_list: false,
+                    ..crate::ContentValidation::default()
                 },
             ],
         }

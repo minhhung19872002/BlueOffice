@@ -260,6 +260,7 @@ pub fn workbook_to_ods(wb: &Workbook) -> SpreadsheetDoc {
         styles: Vec::new(),
         number_styles: Vec::new(),
         names: Vec::new(),
+        validations: Vec::new(),
     }
 }
 

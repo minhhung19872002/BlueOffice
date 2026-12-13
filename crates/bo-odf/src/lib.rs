@@ -22,6 +22,7 @@ mod odp_anim;
 mod odp_shapes;
 mod odp_write;
 mod ods;
+mod ods_validation;
 mod odt_read;
 mod odt_write;
 mod package;
@@ -40,6 +41,7 @@ pub use ods::{
     read_ods, write_ods, Cell, CellComment, CellStyle, CellValue, ColumnRange, MergedRange,
     NamedExpression, NumberStyle, RowRange, Sheet, SpreadsheetDoc,
 };
+pub use ods_validation::{ContentValidation, ValidationArea, ValidationMessage};
 pub use odt_read::read_odt;
 pub use odt_write::write_odt;
 pub use package::{detect_mimetype, OdfPackage};

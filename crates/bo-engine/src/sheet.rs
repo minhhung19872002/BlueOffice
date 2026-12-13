@@ -872,6 +872,7 @@ fn from_ods(src: &bo_odf::SpreadsheetDoc) -> Workbook {
             ws.cells.insert((c.row, c.col), cell);
         }
         ods_axes_to_sheet(os, &mut ws);
+        validations_from_ods(src, os, &mut ws);
         wb.sheets.push(ws);
     }
     wb.defined_names = src
@@ -1079,6 +1080,128 @@ fn edge_from_ods(v: &str) -> bo_model::sheet::BorderEdge {
         color: Some(bo_model::sheet::SheetColor::rgb(
             &color.unwrap_or_else(|| "000000".into()),
         )),
+    }
+}
+
+/// An A1 formula (no `=`) as an OpenFormula expression without the `of:=` prefix.
+fn of_expr(f: &str) -> String {
+    let of = bo_odf::to_openformula(f.trim().trim_start_matches('='));
+    of.strip_prefix("of:=").unwrap_or(&of).to_owned()
+}
+
+/// §18.3.1.32 dataValidation rules of sheet `si` → ODF content validations and their cells.
+fn validations_to_ods(
+    si: usize,
+    ws: &Worksheet,
+    doc: &mut bo_odf::SpreadsheetDoc,
+    sheet: &mut bo_odf::Sheet,
+) {
+    for (i, dv) in ws.data_validations.iter().enumerate() {
+        let Some(first) = dv.sqref.first() else {
+            continue;
+        };
+        let name = format!("val{}_{}", si + 1, i + 1);
+        let kind = dv
+            .kind
+            .clone()
+            .filter(|k| k != "none")
+            .unwrap_or_else(|| "any".into());
+        let (formula1, list_items) = match dv.formula1.as_deref().map(str::trim) {
+            // A list given in the rule: "a,b,c".
+            Some(f) if kind == "list" && f.starts_with('"') => (
+                None,
+                f.trim_matches('"').split(',').map(str::to_owned).collect(),
+            ),
+            Some(f) if !f.is_empty() => (Some(of_expr(f)), Vec::new()),
+            _ => (None, Vec::new()),
+        };
+        let text = |t: &Option<String>| t.clone().unwrap_or_default();
+        doc.validations.push(bo_odf::ContentValidation {
+            name: name.clone(),
+            kind,
+            operator: dv.operator.clone().unwrap_or_else(|| "between".into()),
+            formula1,
+            formula2: dv.formula2.as_deref().map(of_expr),
+            list_items,
+            allow_empty: dv.allow_blank,
+            // §18.3.1.32 showDropDown = true hides the in-cell list.
+            show_list: !dv.show_drop_down,
+            base: Some(format!("'{}'.{}", ws.name.replace('\'', "''"), first.first)),
+            help: (dv.prompt.is_some() || dv.prompt_title.is_some()).then(|| {
+                bo_odf::ValidationMessage {
+                    title: text(&dv.prompt_title),
+                    text: text(&dv.prompt),
+                    display: dv.show_input_message,
+                    kind: String::new(),
+                }
+            }),
+            error: (dv.error.is_some() || dv.error_title.is_some() || dv.show_error_message).then(
+                || bo_odf::ValidationMessage {
+                    title: text(&dv.error_title),
+                    text: text(&dv.error),
+                    display: dv.show_error_message,
+                    kind: dv.error_style.clone().unwrap_or_else(|| "stop".into()),
+                },
+            ),
+        });
+        for r in &dv.sqref {
+            sheet.validations.push(bo_odf::ValidationArea {
+                row: r.first.row,
+                col: r.first.col,
+                rows: r.last.row - r.first.row + 1,
+                cols: r.last.col - r.first.col + 1,
+                name: name.clone(),
+            });
+        }
+    }
+}
+
+/// The cells of an `.ods` sheet that name a content validation → data validation rules.
+fn validations_from_ods(src: &bo_odf::SpreadsheetDoc, os: &bo_odf::Sheet, ws: &mut Worksheet) {
+    use bo_model::sheet::{CellRange, CellRef, DataValidation};
+    let mut order: Vec<&str> = Vec::new();
+    let mut ranges: std::collections::HashMap<&str, Vec<CellRange>> =
+        std::collections::HashMap::new();
+    for a in &os.validations {
+        if !ranges.contains_key(a.name.as_str()) {
+            order.push(&a.name);
+        }
+        ranges.entry(&a.name).or_default().push(CellRange::new(
+            CellRef::new(a.row, a.col),
+            CellRef::new(a.row + a.rows - 1, a.col + a.cols - 1),
+        ));
+    }
+    let from = |e: &str| bo_odf::from_openformula(&format!("of:={e}"));
+    for name in order {
+        let Some(v) = src.validations.iter().find(|v| v.name == name) else {
+            continue;
+        };
+        let formula1 = if v.list_items.is_empty() {
+            v.formula1.as_deref().and_then(from)
+        } else {
+            Some(format!("\"{}\"", v.list_items.join(",")))
+        };
+        let help = v.help.as_ref();
+        let err = v.error.as_ref();
+        let opt = |s: Option<&String>| s.filter(|t| !t.is_empty()).cloned();
+        ws.data_validations.push(DataValidation {
+            sqref: ranges.remove(name).unwrap_or_default(),
+            kind: (v.kind != "any").then(|| v.kind.clone()),
+            operator: (v.kind != "list" && v.kind != "custom" && v.operator != "between")
+                .then(|| v.operator.clone()),
+            allow_blank: v.allow_empty,
+            show_input_message: help.is_some_and(|h| h.display),
+            show_error_message: err.is_some_and(|e| e.display),
+            show_drop_down: !v.show_list,
+            error_style: err.map(|e| e.kind.clone()).filter(|k| k != "stop"),
+            error_title: opt(err.map(|e| &e.title)),
+            error: opt(err.map(|e| &e.text)),
+            prompt_title: opt(help.map(|h| &h.title)),
+            prompt: opt(help.map(|h| &h.text)),
+            formula1,
+            formula2: v.formula2.as_deref().and_then(from),
+            attrs: Vec::new(),
+        });
     }
 }
 
@@ -1313,6 +1436,7 @@ pub fn workbook_to_ods(wb: &Workbook, locale: &Locale) -> bo_odf::SpreadsheetDoc
             ..bo_odf::Sheet::default()
         };
         sheet_axes_to_ods(wb, ws, &mut sheet);
+        validations_to_ods(si, ws, &mut doc, &mut sheet);
         let links = ods_links(ws);
         for (&(row, col), c) in &ws.cells {
             let value = match &c.value {
@@ -3443,6 +3567,47 @@ mod tests {
     }
 
     #[test]
+    fn ods_keeps_data_validation() {
+        let rules = |e: &SheetEngine| -> Vec<bo_model::sheet::DataValidation> {
+            e.workbook()
+                .unwrap()
+                .sheets
+                .iter()
+                .flat_map(|ws| ws.data_validations.iter().cloned())
+                .map(|mut v| {
+                    // imeMode and other extras have no ODF counterpart.
+                    v.attrs.clear();
+                    v.kind = v.kind.filter(|k| k != "none");
+                    v.operator = v
+                        .operator
+                        .filter(|o| o != "between")
+                        .filter(|_| !matches!(v.kind.as_deref(), Some("list" | "custom")));
+                    v
+                })
+                .collect()
+        };
+        for name in [
+            "validation-1.xlsx",
+            "validation-2.xlsx",
+            "validation-3.xlsx",
+        ] {
+            let bytes = std::fs::read(format!(
+                "{}/../../tests/corpus/sheet/{name}",
+                env!("CARGO_MANIFEST_DIR")
+            ))
+            .unwrap();
+            let mut e = SheetEngine::with_bundled_fonts();
+            e.open(&bytes, name).unwrap();
+            let want = rules(&e);
+            assert_ne!(want, Vec::new());
+            let ods = e.save("ods", 0).unwrap();
+            let mut back = SheetEngine::with_bundled_fonts();
+            back.open(&ods, "a.ods").unwrap();
+            assert_eq!(rules(&back), want, "{name}");
+        }
+    }
+
+    #[test]
     fn opens_ods_and_rejects_garbage() {
         let mut e = engine();
         e.set_input(0, 0, 0, "Hà Nội").unwrap();
@@ -3473,6 +3638,7 @@ mod tests {
             styles: Vec::new(),
             number_styles: Vec::new(),
             names: Vec::new(),
+            validations: Vec::new(),
         })
         .unwrap();
         let info = e.open(&ods, "a.ods").unwrap();

@@ -125,12 +125,29 @@ fn gradient_xml(g: &GradientSpec) -> String {
 }
 
 /// Outline of a shape (§20.1.2.2.24 `ln`).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct LineSpec {
     /// `None` = no line.
     pub color: Option<String>,
     /// Width in EMU.
     pub width: i64,
+    /// Preset dash (§20.1.8.48 `prstDash`, §20.1.10.49 e.g. `dash`); `None`: solid.
+    pub dash: Option<String>,
+    /// Arrow at the line's start (§20.1.8.38 `headEnd`).
+    pub head: Option<ArrowSpec>,
+    /// Arrow at the line's end (§20.1.8.57 `tailEnd`).
+    pub tail: Option<ArrowSpec>,
+}
+
+/// A line end (§20.1.8.38 `headEnd` / §20.1.8.57 `tailEnd`).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ArrowSpec {
+    /// §20.1.10.33 `ST_LineEndType`: `triangle`, `stealth`, `diamond`, `oval`, `arrow`.
+    pub kind: String,
+    /// §20.1.10.35 `ST_LineEndWidth`: `sm`, `med`, `lg`.
+    pub w: String,
+    /// §20.1.10.34 `ST_LineEndLength`: `sm`, `med`, `lg`.
+    pub len: String,
 }
 
 /// An embedded picture (§19.3.1.37 `pic`).
@@ -569,9 +586,25 @@ fn shape_xml(id: u32, s: &ShapeSpec, rid: Option<&str>) -> String {
     if let Some(l) = &s.line {
         match l.color.as_deref().and_then(hex) {
             Some(c) => {
+                // §20.1.2.2.24 ln: fill, prstDash, headEnd, tailEnd in schema order.
+                let mut ln = format!(r#"<a:solidFill><a:srgbClr val="{c}"/></a:solidFill>"#);
+                if let Some(d) = &l.dash {
+                    let _ = write!(ln, r#"<a:prstDash val="{}"/>"#, escape(d));
+                }
+                for (tag, end) in [("headEnd", &l.head), ("tailEnd", &l.tail)] {
+                    if let Some(a) = end {
+                        let _ = write!(
+                            ln,
+                            r#"<a:{tag} type="{}" w="{}" len="{}"/>"#,
+                            escape(&a.kind),
+                            escape(&a.w),
+                            escape(&a.len)
+                        );
+                    }
+                }
                 let _ = write!(
                     sp_pr,
-                    r#"<a:ln w="{}"><a:solidFill><a:srgbClr val="{c}"/></a:solidFill></a:ln>"#,
+                    r#"<a:ln w="{}">{ln}</a:ln>"#,
                     l.width.clamp(0, 20_116_800)
                 );
             }
@@ -1074,6 +1107,7 @@ mod tests {
                             line: Some(LineSpec {
                                 color: Some("000000".into()),
                                 width: 12_700,
+                                ..LineSpec::default()
                             }),
                             text: vec![ParaSpec {
                                 runs: vec![RunSpec {

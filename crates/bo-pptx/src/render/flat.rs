@@ -95,6 +95,12 @@ pub struct FlatShape {
     pub line: FlatPaint,
     /// Outline width in EMU.
     pub line_width: i64,
+    /// Preset dash of the outline (§20.1.8.48 prstDash); `None`: solid.
+    pub dash: Option<String>,
+    /// Line end at the start (§20.1.8.38 headEnd).
+    pub head: Option<bo_model::slide::LineEnd>,
+    /// Line end at the end (§20.1.8.57 tailEnd).
+    pub tail: Option<bo_model::slide::LineEnd>,
     /// Picture bytes and the part's extension.
     pub picture: Option<(Vec<u8>, String)>,
     /// Text.
@@ -507,6 +513,18 @@ fn node(
                 fill,
                 line: stroke,
                 line_width: line.as_ref().and_then(|l| l.w).unwrap_or(9525),
+                dash: line
+                    .as_ref()
+                    .and_then(|l| l.dash.clone())
+                    .filter(|d| d != "solid"),
+                head: line
+                    .as_ref()
+                    .and_then(|l| l.head.clone())
+                    .filter(|e| e.kind.as_deref().is_some_and(|k| k != "none")),
+                tail: line
+                    .as_ref()
+                    .and_then(|l| l.tail.clone())
+                    .filter(|e| e.kind.as_deref().is_some_and(|k| k != "none")),
                 picture: None,
                 paragraphs: if empty { Vec::new() } else { paras },
                 anchor: effective_body(&ch).anchor,
@@ -553,6 +571,18 @@ fn node(
                 flip_v: orient(&frame, &x).2,
                 line: stroke,
                 line_width: line.as_ref().and_then(|l| l.w).unwrap_or(9525),
+                dash: line
+                    .as_ref()
+                    .and_then(|l| l.dash.clone())
+                    .filter(|d| d != "solid"),
+                head: line
+                    .as_ref()
+                    .and_then(|l| l.head.clone())
+                    .filter(|e| e.kind.as_deref().is_some_and(|k| k != "none")),
+                tail: line
+                    .as_ref()
+                    .and_then(|l| l.tail.clone())
+                    .filter(|e| e.kind.as_deref().is_some_and(|k| k != "none")),
                 ..FlatShape::default()
             });
         }
@@ -589,6 +619,18 @@ fn node(
                     .as_ref()
                     .map_or(FlatPaint::None, |l| rgb(cx, l.fill.as_ref(), lph)),
                 line_width: line.as_ref().and_then(|l| l.w).unwrap_or(9525),
+                dash: line
+                    .as_ref()
+                    .and_then(|l| l.dash.clone())
+                    .filter(|d| d != "solid"),
+                head: line
+                    .as_ref()
+                    .and_then(|l| l.head.clone())
+                    .filter(|e| e.kind.as_deref().is_some_and(|k| k != "none")),
+                tail: line
+                    .as_ref()
+                    .and_then(|l| l.tail.clone())
+                    .filter(|e| e.kind.as_deref().is_some_and(|k| k != "none")),
                 picture: Some((data.to_vec(), ext)),
                 ..FlatShape::default()
             });

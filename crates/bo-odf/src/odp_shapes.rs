@@ -48,6 +48,34 @@ pub struct OdpSlide {
     pub background_gradient: Option<OdpGradient>,
 }
 
+/// A dash pattern (§16.38 `draw:stroke-dash`), lengths in percent of the line width.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct OdpDash {
+    /// §20.150 `draw:style`: `rect` or `round` ends.
+    pub style: String,
+    /// §20.89 `draw:dots1`: dashes of the first kind.
+    pub dots1: u32,
+    /// §20.90 `draw:dots1-length`.
+    pub dots1_length: u32,
+    /// §20.91 `draw:dots2`: dashes of the second kind after them.
+    pub dots2: u32,
+    /// §20.92 `draw:dots2-length`.
+    pub dots2_length: u32,
+    /// §20.93 `draw:distance` between dashes.
+    pub distance: u32,
+}
+
+/// A line end (§16.37 `draw:marker`, §20.120 `draw:marker-start` / §20.118 `marker-end`).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct OdpMarker {
+    /// Shape: `triangle`, `stealth`, `arrow` (open), `diamond` or `oval`.
+    pub kind: String,
+    /// Width across the line in EMU (§20.121 `draw:marker-start-width`).
+    pub width: i64,
+    /// Length along the line in EMU (from the marker's `svg:viewBox` aspect).
+    pub length: i64,
+}
+
 /// A hatch (§16.39 `draw:hatch`): parallel lines over the fill colour.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct OdpHatch {
@@ -134,6 +162,12 @@ pub struct OdpShape {
     pub gradient: Option<OdpGradient>,
     /// Hatch fill (§20.97 `draw:fill="hatch"`, over `fill`).
     pub hatch: Option<OdpHatch>,
+    /// Dashed outline (§20.157 `draw:stroke="dash"`); `None`: solid.
+    pub dash: Option<OdpDash>,
+    /// Line end at the start of the line or path.
+    pub marker_start: Option<OdpMarker>,
+    /// Line end at its end.
+    pub marker_end: Option<OdpMarker>,
     /// Free outline (§19.145 `draw:enhanced-path` of a `draw:custom-shape`), in EMU from the
     /// shape's top-left corner; over `geometry`.
     pub path: Option<Vec<OdpPath>>,
@@ -366,6 +400,11 @@ struct Props {
     hatch: Option<OdpHatch>,
     stroke: Paint,
     stroke_width: Option<i64>,
+    /// `Some(None)`: a solid stroke set over a dashed parent.
+    #[allow(clippy::option_option)]
+    dash: Option<Option<OdpDash>>,
+    marker_start: Option<OdpMarker>,
+    marker_end: Option<OdpMarker>,
     bold: Option<bool>,
     italic: Option<bool>,
     underline: Option<bool>,
@@ -446,6 +485,12 @@ impl Props {
                 self.stroke.clone()
             },
             stroke_width: self.stroke_width.or(base.stroke_width),
+            dash: self.dash.clone().or_else(|| base.dash.clone()),
+            marker_start: self
+                .marker_start
+                .clone()
+                .or_else(|| base.marker_start.clone()),
+            marker_end: self.marker_end.clone().or_else(|| base.marker_end.clone()),
             bold: self.bold.or(base.bold),
             italic: self.italic.or(base.italic),
             underline: self.underline.or(base.underline),
@@ -475,6 +520,68 @@ struct Styles {
     gradients: HashMap<String, OdpGradient>,
     /// Hatch name → hatch (§16.39 `draw:hatch`, without its background).
     hatches: HashMap<String, OdpHatch>,
+    /// Dash name → dash (§16.38 `draw:stroke-dash`).
+    dashes: HashMap<String, OdpDash>,
+    /// Marker name → (kind, length / width), §16.37 `draw:marker`.
+    markers: HashMap<String, (String, f64)>,
+}
+
+/// A `draw:stroke-dash` (§16.38); absolute lengths count a point as one line width.
+fn read_dash(d: &Element) -> OdpDash {
+    let len = |a: &str| {
+        d.attr(DRAW, a).map_or(100, |v| {
+            let v = v.trim();
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            if let Some(p) = v.strip_suffix('%') {
+                p.trim()
+                    .parse::<f64>()
+                    .map_or(100, |p| p.max(0.0).round() as u32)
+            } else {
+                emu(Some(v)).map_or(100, |e| (e.max(0) * 100 / 12_700) as u32)
+            }
+        })
+    };
+    let count = |a: &str| {
+        d.attr(DRAW, a)
+            .and_then(|v| v.trim().parse().ok())
+            .unwrap_or(0)
+    };
+    OdpDash {
+        style: d.attr(DRAW, "style").unwrap_or("rect").to_owned(),
+        dots1: count("dots1"),
+        dots1_length: len("dots1-length"),
+        dots2: count("dots2"),
+        dots2_length: len("dots2-length"),
+        distance: len("distance"),
+    }
+}
+
+/// A `draw:marker` (§16.37): its shape from the name this writer gives (`BO_<kind>_…`) or
+/// guessed from another producer's name, and its length / width from `svg:viewBox`.
+fn read_marker(m: &Element) -> (String, f64) {
+    let name = m.attr(DRAW, "name").unwrap_or_default();
+    let lower = name.to_ascii_lowercase();
+    let kind = if let Some(k) = name.strip_prefix("BO_").and_then(|r| r.split('_').next()) {
+        k.to_owned()
+    } else if lower.contains("circle") || lower.contains("oval") || lower.contains("dot") {
+        "oval".into()
+    } else if lower.contains("square") || lower.contains("diamond") {
+        "diamond".into()
+    } else if lower.contains("line") || lower.contains("open") {
+        "arrow".into()
+    } else {
+        "triangle".into()
+    };
+    let aspect = m
+        .attr(SVG, "viewBox")
+        .map(|v| {
+            v.split([' ', ','])
+                .filter_map(|t| t.parse::<f64>().ok())
+                .collect::<Vec<_>>()
+        })
+        .filter(|v| v.len() == 4 && v[2] > 0.0)
+        .map_or(1.0, |v| v[3] / v[2]);
+    (kind, aspect)
 }
 
 /// §20.98 `draw:angle` in tenths of a degree: a unit (`deg`, `grad`, `rad`) as given, a bare
@@ -563,6 +670,16 @@ impl Styles {
             }
             if !(container.is(OFFICE, "styles") || container.is(OFFICE, "automatic-styles")) {
                 continue;
+            }
+            for d in container.children_named(DRAW, "stroke-dash") {
+                if let Some(name) = d.attr(DRAW, "name") {
+                    self.dashes.insert(name.to_owned(), read_dash(d));
+                }
+            }
+            for m in container.children_named(DRAW, "marker") {
+                if let Some(name) = m.attr(DRAW, "name") {
+                    self.markers.insert(name.to_owned(), read_marker(m));
+                }
             }
             for h in container.children_named(DRAW, "hatch") {
                 if let Some(name) = h.attr(DRAW, "name") {
@@ -678,6 +795,29 @@ impl Styles {
                     p.stroke = Paint::Solid("000000".into());
                 }
                 p.stroke_width = emu(e.attr(SVG, "stroke-width"));
+                p.dash = match e.attr(DRAW, "stroke") {
+                    Some("dash") => Some(
+                        e.attr(DRAW, "stroke-dash")
+                            .and_then(|n| self.dashes.get(n))
+                            .cloned(),
+                    ),
+                    Some(_) => Some(None),
+                    None => None,
+                };
+                // §20.120 / §20.118 markers with their widths (§20.121 / §20.119).
+                let marker = |name: &str, width: &str| {
+                    let (kind, aspect) = self.markers.get(e.attr(DRAW, name)?)?;
+                    let w = emu(e.attr(DRAW, width)).unwrap_or(76_200);
+                    #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
+                    let length = (w as f64 * aspect).round() as i64;
+                    Some(OdpMarker {
+                        kind: kind.clone(),
+                        width: w,
+                        length,
+                    })
+                };
+                p.marker_start = marker("marker-start", "marker-start-width");
+                p.marker_end = marker("marker-end", "marker-end-width");
                 p.anchor = e.attr(DRAW, "textarea-vertical-align").map(|a| {
                     match a {
                         "middle" => "ctr",
@@ -1064,6 +1204,9 @@ impl Ctx<'_> {
             anchor: style.anchor.clone(),
             gradient: style.gradient.clone(),
             hatch: style.hatch.clone(),
+            dash: style.dash.clone().flatten(),
+            marker_start: style.marker_start.clone(),
+            marker_end: style.marker_end.clone(),
             ..OdpShape::default()
         };
         if s.class.as_deref() == Some("page") {

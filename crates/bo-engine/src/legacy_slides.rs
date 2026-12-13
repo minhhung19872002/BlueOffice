@@ -115,10 +115,12 @@ pub(crate) fn ppt_deck(deck: &bo_binary::PptDeck) -> DeckSpec {
                     Some((c, w)) => Some(LineSpec {
                         color: Some(rgb(c)),
                         width: w,
+                        ..LineSpec::default()
                     }),
                     None if placeholder.is_none() => Some(LineSpec {
                         color: None,
                         width: 0,
+                        ..LineSpec::default()
                     }),
                     None => None,
                 },
@@ -205,17 +207,25 @@ pub(crate) fn odp_deck(deck: &bo_odf::OdpDeck) -> DeckSpec {
                         .then_some(Paint::None)
                 });
             let line = match &s.stroke {
-                bo_odf::Paint::Solid(c) => Some(LineSpec {
-                    color: Some(c.clone()),
-                    width: s.stroke_width.unwrap_or(9525),
-                }),
+                bo_odf::Paint::Solid(c) => {
+                    let width = s.stroke_width.unwrap_or(9525);
+                    Some(LineSpec {
+                        color: Some(c.clone()),
+                        width,
+                        dash: s.dash.as_ref().map(prst_dash),
+                        head: s.marker_start.as_ref().map(|m| arrow_spec(m, width)),
+                        tail: s.marker_end.as_ref().map(|m| arrow_spec(m, width)),
+                    })
+                }
                 bo_odf::Paint::None => Some(LineSpec {
                     color: None,
                     width: 0,
+                    ..LineSpec::default()
                 }),
                 bo_odf::Paint::Inherit if placeholder.is_none() => Some(LineSpec {
                     color: None,
                     width: 0,
+                    ..LineSpec::default()
                 }),
                 bo_odf::Paint::Inherit => None,
             };
@@ -339,6 +349,7 @@ fn table_spec(t: &bo_odf::OdpTable) -> TableSpec {
                                 c.borders[i].as_ref().map(|(col, w)| LineSpec {
                                     color: Some(col.clone()),
                                     width: *w,
+                                    ..LineSpec::default()
                                 })
                             }),
                             margins: [
@@ -391,6 +402,90 @@ fn flat_paragraphs(paras: &[bo_pptx::FlatParagraph]) -> Vec<bo_odf::OdpParagraph
             numbered: p.numbered,
         })
         .collect()
+}
+
+/// DrawingML preset dashes (§20.1.10.49 ST_PresetLineDashVal) as ODF dashes (§16.38
+/// draw:stroke-dash): dash count and length, second dash count and length, gap, in percent
+/// of the line width as the presets measure them.
+const DASHES: [(&str, u32, u32, u32, u32, u32); 11] = [
+    ("dot", 1, 100, 0, 0, 300),
+    ("dash", 1, 400, 0, 0, 300),
+    ("lgDash", 1, 800, 0, 0, 300),
+    ("dashDot", 1, 400, 1, 100, 300),
+    ("lgDashDot", 1, 800, 1, 100, 300),
+    ("lgDashDotDot", 1, 800, 2, 100, 300),
+    ("sysDash", 1, 300, 0, 0, 100),
+    ("sysDot", 1, 100, 0, 0, 100),
+    ("sysDashDot", 1, 300, 1, 100, 100),
+    ("sysDashDotDot", 1, 300, 2, 100, 100),
+    // A round-dot preset some producers write.
+    ("roundDot", 1, 100, 0, 0, 100),
+];
+
+fn odp_dash(preset: &str) -> Option<bo_odf::OdpDash> {
+    let (_, d1, l1, d2, l2, gap) = DASHES.iter().find(|d| d.0 == preset)?;
+    Some(bo_odf::OdpDash {
+        style: "rect".into(),
+        dots1: *d1,
+        dots1_length: *l1,
+        dots2: *d2,
+        dots2_length: *l2,
+        distance: *gap,
+    })
+}
+
+/// The preset dash closest to an ODF dash: same dash kinds, then nearest lengths.
+fn prst_dash(d: &bo_odf::OdpDash) -> String {
+    let score = |e: &(&str, u32, u32, u32, u32, u32)| {
+        let kinds = u32::from((e.3 > 0) != (d.dots2 > 0)) * 10_000
+            + u32::from(e.3.min(2) != d.dots2.min(2)) * 1_000;
+        kinds + e.2.abs_diff(d.dots1_length) + e.5.abs_diff(d.distance)
+    };
+    DASHES[..10]
+        .iter()
+        .min_by_key(|e| score(e))
+        .map_or("dash", |e| e.0)
+        .to_owned()
+}
+
+/// Arrow sizes in line widths (§20.1.10.34 / §20.1.10.35: `sm`, `med`, `lg`).
+const ARROW_SIZES: [(&str, i64); 3] = [("sm", 2), ("med", 3), ("lg", 5)];
+
+/// A line end as an ODF marker (§16.37) sized from the line width.
+fn odp_marker(e: &bo_model::slide::LineEnd, line_width: i64) -> bo_odf::OdpMarker {
+    let lw = line_width.max(9525);
+    let size = |v: Option<&str>| {
+        ARROW_SIZES
+            .iter()
+            .find(|s| Some(s.0) == v)
+            .map_or(3, |s| s.1)
+            * lw
+    };
+    bo_odf::OdpMarker {
+        kind: e.kind.clone().unwrap_or_else(|| "triangle".into()),
+        width: size(e.w.as_deref()),
+        length: size(e.len.as_deref()),
+    }
+}
+
+/// An ODF marker as the nearest DrawingML line end for the line width.
+fn arrow_spec(m: &bo_odf::OdpMarker, line_width: i64) -> bo_pptx::build::ArrowSpec {
+    let lw = line_width.max(9525);
+    let nearest = |v: i64| {
+        ARROW_SIZES
+            .iter()
+            .min_by_key(|s| (s.1 * lw - v).abs())
+            .map_or("med", |s| s.0)
+            .to_owned()
+    };
+    bo_pptx::build::ArrowSpec {
+        kind: match m.kind.as_str() {
+            k @ ("triangle" | "stealth" | "diamond" | "oval" | "arrow") => k.to_owned(),
+            _ => "triangle".to_owned(),
+        },
+        w: nearest(m.width),
+        len: nearest(m.length),
+    }
 }
 
 /// A custom outline as ODF enhanced-path sub-paths (§19.145), the same points.
@@ -716,6 +811,9 @@ pub(crate) fn odp_from_flat(deck: &bo_pptx::FlatDeck) -> bo_odf::OdpDeck {
                         table: f.table.as_ref().map(flat_table),
                         gradient: f.gradient.as_ref().map(odp_gradient),
                         path: f.path.as_deref().map(odp_paths),
+                        dash: f.dash.as_deref().and_then(odp_dash),
+                        marker_start: f.head.as_ref().map(|e| odp_marker(e, f.line_width)),
+                        marker_end: f.tail.as_ref().map(|e| odp_marker(e, f.line_width)),
                         hatch: match f.pattern.as_ref().map(odp_pattern) {
                             Some(OdpPattern::Hatch(h)) => Some(h),
                             _ => None,
@@ -797,5 +895,32 @@ mod tests {
             odp_pattern(&p),
             OdpPattern::Solid([128, 128, 128])
         ));
+    }
+
+    #[test]
+    fn dashes_and_arrows_survive_odp_styles() {
+        for (preset, ..) in &DASHES[..10] {
+            let d = odp_dash(preset).unwrap();
+            assert_eq!(prst_dash(&d), *preset);
+        }
+        assert!(odp_dash("solid").is_none());
+        for kind in ["triangle", "stealth", "diamond", "oval", "arrow"] {
+            for (w, len) in [("sm", "lg"), ("med", "med"), ("lg", "sm")] {
+                let e = bo_model::slide::LineEnd {
+                    kind: Some(kind.into()),
+                    w: Some(w.into()),
+                    len: Some(len.into()),
+                };
+                let m = odp_marker(&e, 19_050);
+                assert_eq!(
+                    arrow_spec(&m, 19_050),
+                    bo_pptx::build::ArrowSpec {
+                        kind: kind.into(),
+                        w: w.into(),
+                        len: len.into()
+                    }
+                );
+            }
+        }
     }
 }

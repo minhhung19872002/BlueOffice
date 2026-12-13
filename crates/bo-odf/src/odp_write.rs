@@ -15,8 +15,8 @@
 
 use crate::dom::escape;
 use crate::odp_shapes::{
-    OdpCell, OdpDeck, OdpGradient, OdpHatch, OdpParagraph, OdpRun, OdpShape, OdpSlide, OdpTable,
-    Paint,
+    OdpCell, OdpDash, OdpDeck, OdpGradient, OdpHatch, OdpMarker, OdpParagraph, OdpRun, OdpShape,
+    OdpSlide, OdpTable, Paint,
 };
 use crate::ods::write_text;
 use crate::package::{meta_xml, OdfPackage};
@@ -49,6 +49,33 @@ struct Styles {
     /// Named hatches of `office:styles` (§16.39), without their background, in first-use
     /// order.
     hatches: Vec<OdpHatch>,
+    /// Named dashes (§16.38), in first-use order.
+    dashes: Vec<OdpDash>,
+    /// Named markers (§16.37) by shape and length / width in percent.
+    markers: Vec<(String, i64)>,
+}
+
+/// The `svg:d` of a marker in a `100 × h` view box, tip at the top centre (§16.37: the
+/// top of the marker points away from the line).
+fn marker_path(kind: &str, h: i64) -> String {
+    let (m, q) = (h / 2, h / 4);
+    match kind {
+        "stealth" => format!("M 50 0 L 100 {h} L 50 {} L 0 {h} Z", h * 3 / 5),
+        "arrow" => format!("M 50 0 L 100 {h} L 80 {h} L 50 {q} L 20 {h} L 0 {h} Z"),
+        "diamond" => format!("M 50 0 L 100 {m} L 50 {h} L 0 {m} Z"),
+        "oval" => {
+            // Four quarter arcs as cubic Béziers (k = 0.5523).
+            let k = h * 5523 / 20000;
+            format!(
+                "M 50 0 C 78 0 100 {} 100 {m} C 100 {} 78 {h} 50 {h} C 22 {h} 0 {} 0 {m} C 0 {} 22 0 50 0 Z",
+                m - k,
+                m + k,
+                m + k,
+                m - k
+            )
+        }
+        _ => format!("M 50 0 L 100 {h} L 0 {h} Z"),
+    }
 }
 
 impl Styles {
@@ -153,6 +180,60 @@ impl Styles {
         out
     }
 
+    /// The name of a dash (`Dash_N`), registered on first use.
+    fn dash(&mut self, d: &OdpDash) -> String {
+        let i = self.dashes.iter().position(|x| x == d).unwrap_or_else(|| {
+            self.dashes.push(d.clone());
+            self.dashes.len() - 1
+        });
+        format!("Dash_{}", i + 1)
+    }
+
+    /// The name of a marker (`BO_<kind>_<length per 100 width>`), registered on first use.
+    fn marker(&mut self, m: &OdpMarker) -> String {
+        let kind = match m.kind.as_str() {
+            k @ ("stealth" | "arrow" | "diamond" | "oval") => k,
+            _ => "triangle",
+        };
+        let h = (m.length.max(1) * 100 / m.width.max(1)).clamp(10, 1000);
+        let key = (kind.to_owned(), h);
+        if !self.markers.contains(&key) {
+            self.markers.push(key);
+        }
+        format!("BO_{kind}_{h}")
+    }
+
+    /// The `office:styles` dashes (§16.38) and markers (§16.37).
+    fn lines_xml(&self) -> String {
+        let mut out = String::new();
+        for (i, d) in self.dashes.iter().enumerate() {
+            let _ = write!(
+                out,
+                r#"<draw:stroke-dash draw:name="Dash_{}" draw:style="{}" draw:dots1="{}" draw:dots1-length="{}%""#,
+                i + 1,
+                if d.style == "round" { "round" } else { "rect" },
+                d.dots1.max(1),
+                d.dots1_length
+            );
+            if d.dots2 > 0 {
+                let _ = write!(
+                    out,
+                    r#" draw:dots2="{}" draw:dots2-length="{}%""#,
+                    d.dots2, d.dots2_length
+                );
+            }
+            let _ = write!(out, r#" draw:distance="{}%"/>"#, d.distance);
+        }
+        for (kind, h) in &self.markers {
+            let _ = write!(
+                out,
+                r#"<draw:marker draw:name="BO_{kind}_{h}" svg:viewBox="0 0 100 {h}" svg:d="{}"/>"#,
+                marker_path(kind, *h)
+            );
+        }
+        out
+    }
+
     fn graphic(&mut self, s: &OdpShape) -> String {
         let mut g = String::new();
         if let Some(h) = &s.hatch {
@@ -187,7 +268,25 @@ impl Styles {
             Paint::Inherit => {}
             Paint::None => g.push_str(r#" draw:stroke="none""#),
             Paint::Solid(c) => {
-                let _ = write!(g, r##" draw:stroke="solid" svg:stroke-color="#{c}""##);
+                if let Some(d) = &s.dash {
+                    let name = self.dash(d);
+                    let _ = write!(
+                        g,
+                        r##" draw:stroke="dash" draw:stroke-dash="{name}" svg:stroke-color="#{c}""##
+                    );
+                } else {
+                    let _ = write!(g, r##" draw:stroke="solid" svg:stroke-color="#{c}""##);
+                }
+                for (attr, m) in [("start", &s.marker_start), ("end", &s.marker_end)] {
+                    if let Some(m) = m {
+                        let name = self.marker(m);
+                        let _ = write!(
+                            g,
+                            r#" draw:marker-{attr}="{name}" draw:marker-{attr}-width="{}" draw:marker-{attr}-center="false""#,
+                            pt(m.width.max(1))
+                        );
+                    }
+                }
             }
         }
         if let Some(w) = s
@@ -721,7 +820,7 @@ pub fn write_odp_deck(deck: &OdpDeck) -> Result<Vec<u8>> {
     let doc_styles = format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-styles {} {NS_PRESENTATION}><office:styles>{}</office:styles><office:automatic-styles><style:page-layout style:name=\"PM1\"><style:page-layout-properties fo:margin-top=\"0pt\" fo:margin-bottom=\"0pt\" fo:margin-left=\"0pt\" fo:margin-right=\"0pt\" fo:page-width=\"{}\" fo:page-height=\"{}\" style:print-orientation=\"{orientation}\"/></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name=\"Default\" style:page-layout-name=\"PM1\"/></office:master-styles></office:document-styles>",
         crate::odt_write::XMLNS,
-        styles.gradients_xml() + &styles.hatches_xml(),
+        styles.gradients_xml() + &styles.hatches_xml() + &styles.lines_xml(),
         pt(deck.width),
         pt(deck.height)
     );
@@ -1210,5 +1309,50 @@ mod tests {
         );
         assert!(read("M ?f0 0 L 100 100 N").is_none());
         assert!(read("M 0 0 U 50 50 50 50 0 360 N").is_none());
+    }
+
+    #[test]
+    fn dashes_and_markers_round_trip() {
+        use crate::odp_shapes::{OdpDash, OdpMarker};
+        let dash = OdpDash {
+            style: "rect".into(),
+            dots1: 1,
+            dots1_length: 800,
+            dots2: 2,
+            dots2_length: 100,
+            distance: 300,
+        };
+        let arrow = |kind: &str| OdpMarker {
+            kind: kind.into(),
+            width: 57_150,
+            length: 95_250,
+        };
+        let deck = OdpDeck {
+            width: 12_192_000,
+            height: 6_858_000,
+            slides: vec![OdpSlide {
+                name: "page1".into(),
+                shapes: vec![OdpShape {
+                    geometry: "line".into(),
+                    cx: 2_540_000,
+                    stroke: Paint::Solid("1F3864".into()),
+                    stroke_width: Some(19_050),
+                    dash: Some(dash.clone()),
+                    marker_start: Some(arrow("oval")),
+                    marker_end: Some(arrow("stealth")),
+                    ..OdpShape::default()
+                }],
+                ..OdpSlide::default()
+            }],
+        };
+        let back = read_odp_deck(&write_odp_deck(&deck).unwrap()).unwrap();
+        let l = &back.slides[0].shapes[0];
+        assert_eq!(l.dash.as_ref(), Some(&dash));
+        for (got, kind) in [(&l.marker_start, "oval"), (&l.marker_end, "stealth")] {
+            let m = got.as_ref().unwrap();
+            assert_eq!(m.kind, kind);
+            assert!((m.width - 57_150).abs() < 200, "{m:?}");
+            assert!((m.length - 95_250).abs() < 1_000, "{m:?}");
+        }
     }
 }

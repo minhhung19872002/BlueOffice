@@ -20,6 +20,7 @@ pub(crate) const XMLNS: &str = concat!(
     r#"xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" "#,
     r#"xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" "#,
     r#"xmlns:of="urn:oasis:names:tc:opendocument:xmlns:of:1.2" "#,
+    r#"xmlns:number="urn:oasis:names:tc:opendocument:xmlns:datastyle:1.0" "#,
     r#"xmlns:xlink="http://www.w3.org/1999/xlink" "#,
     r#"office:version="1.3""#
 );

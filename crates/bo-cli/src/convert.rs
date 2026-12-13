@@ -257,6 +257,7 @@ pub fn workbook_to_ods(wb: &Workbook) -> SpreadsheetDoc {
             })
             .collect(),
         styles: Vec::new(),
+        number_styles: Vec::new(),
     }
 }
 

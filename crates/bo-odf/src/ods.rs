@@ -21,6 +21,18 @@ pub struct SpreadsheetDoc {
     pub sheets: Vec<Sheet>,
     /// Automatic cell styles (`style:style` of family `table-cell`, §16.2).
     pub styles: Vec<CellStyle>,
+    /// Data styles (§16.29) the cell styles name, as format codes.
+    pub number_styles: Vec<NumberStyle>,
+}
+
+/// A data style: `number:number-style`, `percentage-style`, `date-style`, `time-style` or
+/// `text-style` (ODF 1.3 Part 3, §16.29), held as an ECMA-376 §18.8.31 format code.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct NumberStyle {
+    /// `style:name`.
+    pub name: String,
+    /// The format code (first section only), e.g. `#,##0.00` or `dd/mm/yyyy`.
+    pub code: String,
 }
 
 /// Formatting of a cell style: §20.183 `fo:font-weight`, §20.181
@@ -57,6 +69,8 @@ pub struct CellStyle {
     pub borders: [Option<String>; 4],
     /// §20.239 `style:diagonal-bl-tr` and §20.240 `style:diagonal-tl-br` (same values).
     pub diagonals: [Option<String>; 2],
+    /// §19.474 `style:data-style-name`: a [`NumberStyle::name`].
+    pub data_style: Option<String>,
 }
 
 /// The two diagonals, in [`CellStyle::diagonals`] order.
@@ -420,6 +434,31 @@ pub fn read_ods(bytes: &[u8]) -> Result<SpreadsheetDoc> {
         .ok_or_else(|| OdfError::Missing("office:body/office:spreadsheet".into()))?;
     let mut doc = SpreadsheetDoc::default();
     let mut sizes = AxisStyles::default();
+    // Data styles live in content.xml's automatic styles or in styles.xml.
+    let mut codes = Vec::new();
+    if let Some(Ok(styles)) = pkg.file("styles.xml").map(|b| dom::parse(b, "styles.xml")) {
+        for part in ["styles", "automatic-styles"] {
+            if let Some(el) = styles.child(OFFICE, part) {
+                crate::numfmt::read_number_styles(el, &mut codes);
+            }
+        }
+    }
+    if let Some(auto) = content.child(OFFICE, "automatic-styles") {
+        crate::numfmt::read_number_styles(auto, &mut codes);
+    }
+    let used: std::collections::HashSet<&str> = content
+        .child(OFFICE, "automatic-styles")
+        .into_iter()
+        .flat_map(|a| a.children_named(STYLE, "style"))
+        .filter_map(|st| st.attr(STYLE, "data-style-name"))
+        .collect();
+    // Later definitions (content.xml) win over styles.xml ones of the same name.
+    for (name, code) in codes.into_iter().rev() {
+        if used.contains(name.as_str()) && !doc.number_styles.iter().any(|n| n.name == name) {
+            doc.number_styles.push(NumberStyle { name, code });
+        }
+    }
+    doc.number_styles.reverse();
     if let Some(auto) = content.child(OFFICE, "automatic-styles") {
         for st in auto.children_named(STYLE, "style") {
             let name = st.attr(STYLE, "name").unwrap_or_default().to_owned();
@@ -546,6 +585,7 @@ fn hex_color(v: Option<&str>) -> Option<String> {
 fn read_cell_style(st: &Element) -> CellStyle {
     let mut cs = CellStyle {
         name: st.attr(STYLE, "name").unwrap_or_default().to_owned(),
+        data_style: st.attr(STYLE, "data-style-name").map(str::to_owned),
         ..CellStyle::default()
     };
     for e in st.elements() {
@@ -597,9 +637,13 @@ fn read_cell_style(st: &Element) -> CellStyle {
 
 fn write_cell_style(out: &mut String, cs: &CellStyle) {
     out.push_str(&format!(
-        r#"<style:style style:name="{}" style:family="table-cell">"#,
+        r#"<style:style style:name="{}" style:family="table-cell""#,
         escape(&cs.name)
     ));
+    if let Some(d) = &cs.data_style {
+        out.push_str(&format!(r#" style:data-style-name="{}""#, escape(d)));
+    }
+    out.push('>');
     if cs.background.is_some()
         || cs.wrap
         || cs.v_align.is_some()
@@ -1018,6 +1062,9 @@ pub fn write_ods(doc: &SpreadsheetDoc) -> Result<Vec<u8>> {
         format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-content {XMLNS}>");
     if !doc.styles.is_empty() || !sizes.columns.is_empty() || !sizes.rows.is_empty() {
         content.push_str("<office:automatic-styles>");
+        for ns in &doc.number_styles {
+            crate::numfmt::write_number_style(&mut content, &ns.name, &ns.code);
+        }
         // §17.16 / §17.17 column and row styles.
         for (i, w) in sizes.columns.iter().enumerate() {
             content.push_str(&format!(
@@ -1184,6 +1231,11 @@ mod tests {
                     Some("0.75pt dashed #FF0000".into()),
                 ],
                 diagonals: [Some("0.75pt solid #00B050".into()), None],
+                data_style: Some("N1".into()),
+            }],
+            number_styles: vec![NumberStyle {
+                name: "N1".into(),
+                code: "#,##0.00".into(),
             }],
         }
     }

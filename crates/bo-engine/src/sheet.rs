@@ -777,6 +777,12 @@ fn from_ods(src: &bo_odf::SpreadsheetDoc) -> Workbook {
                 .to_owned()
             }),
             wrap: cs.wrap.then_some(true),
+            num_fmt: cs.data_style.as_deref().and_then(|d| {
+                src.number_styles
+                    .iter()
+                    .find(|n| n.name == d)
+                    .map(|n| n.code.clone())
+            }),
             v_align: cs.v_align.as_deref().map(|v| {
                 match v {
                     "top" => "top",
@@ -825,7 +831,11 @@ fn from_ods(src: &bo_odf::SpreadsheetDoc) -> Workbook {
                 O::Float(v) | O::Percentage(v) | O::Currency { value: v, .. } => {
                     CellValue::Number(*v)
                 }
-                O::Date(t) | O::Time(t) | O::String(t) => CellValue::Text(t.clone()),
+                O::Date(t) => ods_date_serial(t, wb.date1904)
+                    .map_or_else(|| CellValue::Text(t.clone()), CellValue::Number),
+                O::Time(t) => ods_duration_days(t)
+                    .map_or_else(|| CellValue::Text(t.clone()), CellValue::Number),
+                O::String(t) => CellValue::Text(t.clone()),
                 O::Boolean(b) => CellValue::Bool(*b),
             };
             let mut cell = Cell::new(value);
@@ -850,6 +860,96 @@ fn from_ods(src: &bo_odf::SpreadsheetDoc) -> Workbook {
         wb.sheets.push(Worksheet::new("Sheet1"));
     }
     wb
+}
+
+/// A number cell's ODF value type by its format (ODF 1.3 §19.385 `office:value-type`): dates
+/// as `office:date-value`, times as `office:time-value` (a duration), percentages as
+/// `percentage`, other numbers as `float`.
+fn ods_number(wb: &Workbook, xf: u32, n: f64, locale: &Locale) -> bo_odf::CellValue {
+    use bo_odf::CellValue as O;
+    let id = wb.styles.xf(xf).map_or(0, |x| x.num_fmt_id);
+    if id == 0 {
+        return O::Float(n);
+    }
+    let code = bo_sheet::numfmt::format_code(&wb.styles, id, locale);
+    let fmt = bo_sheet::numfmt::NumberFormat::parse(&code);
+    if fmt.is_date() {
+        let lower = code.to_ascii_lowercase();
+        let time_only = !lower.contains('y') && !lower.contains('d');
+        if time_only && n >= 0.0 && n.is_finite() {
+            // xsd:duration of the serial's whole seconds.
+            let secs = (n * 86_400.0).round() as u64;
+            return O::Time(format!(
+                "PT{}H{:02}M{:02}S",
+                secs / 3600,
+                secs / 60 % 60,
+                secs % 60
+            ));
+        }
+        if let Some(d) = bo_sheet::numfmt::serial_to_datetime(n, wb.date1904, 0) {
+            return O::Date(if d.hour + d.minute + d.second == 0 {
+                format!("{:04}-{:02}-{:02}", d.year, d.month, d.day)
+            } else {
+                format!(
+                    "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}",
+                    d.year, d.month, d.day, d.hour, d.minute, d.second
+                )
+            });
+        }
+    } else if code.contains('%') {
+        return O::Percentage(n);
+    }
+    O::Float(n)
+}
+
+/// `office:date-value` (xsd:date or xsd:dateTime) → a serial date.
+fn ods_date_serial(t: &str, date1904: bool) -> Option<f64> {
+    let (date, time) = t.split_once('T').unwrap_or((t, ""));
+    let mut ymd = date.splitn(3, '-');
+    let y: i32 = ymd.next()?.parse().ok()?;
+    let m: u32 = ymd.next()?.parse().ok()?;
+    let d: u32 = ymd.next()?.get(..2)?.parse().ok()?;
+    let mut hms = time.split(':');
+    let h: u32 = hms.next().and_then(|v| v.parse().ok()).unwrap_or(0);
+    let mi: u32 = hms.next().and_then(|v| v.parse().ok()).unwrap_or(0);
+    let sec: f64 = hms
+        .next()
+        .map(|v| v.trim_end_matches(|c: char| c == 'Z' || c.is_ascii_alphabetic()))
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0.0);
+    if !(1..=12).contains(&m) || !(1..=31).contains(&d) || h > 23 || mi > 59 {
+        return None;
+    }
+    bo_sheet::numfmt::datetime_to_serial(y, m, d, h, mi, sec, date1904)
+}
+
+/// `office:time-value` (xsd:duration, e.g. `PT13H45M00S` or `P1DT2H`) → days.
+fn ods_duration_days(t: &str) -> Option<f64> {
+    let (neg, t) = t.strip_prefix('-').map_or((false, t), |r| (true, r));
+    let t = t.strip_prefix('P')?;
+    let (days, time) = t.split_once('T').unwrap_or((t, ""));
+    let mut total = 0.0;
+    if !days.is_empty() {
+        total += days.strip_suffix('D')?.parse::<f64>().ok()? * 86_400.0;
+    }
+    let mut num = String::new();
+    for c in time.chars() {
+        let k = match c {
+            'H' => 3600.0,
+            'M' => 60.0,
+            'S' => 1.0,
+            _ => {
+                num.push(c);
+                continue;
+            }
+        };
+        total += num.parse::<f64>().ok()? * k;
+        num.clear();
+    }
+    if !num.is_empty() || !total.is_finite() {
+        return None;
+    }
+    Some(if neg { -total } else { total } / 86_400.0)
 }
 
 /// Edges (top, right, bottom, left) and diagonals (up, down) of cell format `xf` as ODF 1.3
@@ -1079,7 +1179,7 @@ pub fn workbook_to_ods(wb: &Workbook, locale: &Locale) -> bo_odf::SpreadsheetDoc
         sheet_axes_to_ods(wb, ws, &mut sheet);
         for (&(row, col), c) in &ws.cells {
             let value = match &c.value {
-                CellValue::Number(n) => O::Float(*n),
+                CellValue::Number(n) => ods_number(wb, c.style, *n, locale),
                 CellValue::Bool(b) => O::Boolean(*b),
                 CellValue::Empty if c.formula.is_none() && c.style == 0 => continue,
                 CellValue::Empty => O::String(String::new()),
@@ -1119,6 +1219,17 @@ pub fn workbook_to_ods(wb: &Workbook, locale: &Locale) -> bo_odf::SpreadsheetDoc
                             "center" | "justify" | "distributed" => Some("middle".into()),
                             "bottom" => Some("bottom".into()),
                             _ => None,
+                        },
+                        data_style: {
+                            let code = st.num_fmt.trim();
+                            (!code.is_empty() && !code.eq_ignore_ascii_case("general")).then(|| {
+                                let name = format!("N{}", c.style);
+                                doc.number_styles.push(bo_odf::NumberStyle {
+                                    name: name.clone(),
+                                    code: code.to_owned(),
+                                });
+                                name
+                            })
                         },
                         borders: ods_borders(wb, c.style).0,
                         diagonals: ods_borders(wb, c.style).1,
@@ -2993,6 +3104,48 @@ mod tests {
         assert_eq!(borders(&back), want);
     }
 
+    /// Every cell of sheet 1 as displayed, with its colour.
+    fn shown(e: &SheetEngine) -> Vec<String> {
+        let wb = e.workbook().unwrap();
+        wb.sheets[0]
+            .cells
+            .iter()
+            .map(|(&(r, c), cell)| {
+                let f = format_cell(wb, cell, &Locale::VI_VN);
+                format!("{r}:{c} {} {:?}", f.text, f.color)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn ods_keeps_number_formats_dates_and_times() {
+        let bytes = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/corpus/sheet/styles-3.xlsx"
+        ))
+        .unwrap();
+        let mut e = SheetEngine::with_bundled_fonts();
+        e.open(&bytes, "styles-3.xlsx").unwrap();
+        // Typed values take date, time and percentage formats.
+        for (col, input) in ["13/12/2026", "13:45", "12,5%", "-1234,5"]
+            .iter()
+            .enumerate()
+        {
+            e.set_input(0, 40, col as u32, input).unwrap();
+        }
+        let want = shown(&e);
+        assert!(want.iter().any(|w| w.contains("13/12/2026")));
+        let ods = e.save("ods", 0).unwrap();
+        let mut back = SheetEngine::with_bundled_fonts();
+        back.open(&ods, "styles-3.ods").unwrap();
+        assert_eq!(shown(&back), want);
+        let wb = back.workbook().unwrap();
+        assert!(matches!(
+            wb.sheets[0].cell(40, 0).map(|c| &c.value),
+            Some(CellValue::Number(_))
+        ));
+    }
+
     #[test]
     fn opens_ods_and_rejects_garbage() {
         let mut e = engine();
@@ -3020,6 +3173,7 @@ mod tests {
                 ..bo_odf::Sheet::default()
             }],
             styles: Vec::new(),
+            number_styles: Vec::new(),
         })
         .unwrap();
         let info = e.open(&ods, "a.ods").unwrap();

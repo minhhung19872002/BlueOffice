@@ -1455,7 +1455,7 @@ fn run_convert(
         (Loaded::Pptx(_) | Loaded::Deck(_), "odp") => {
             let mut engine = doc_engine();
             engine.open(&bytes, &name)?;
-            engine.export_as("odp")?
+            engine.export_odp()?
         }
         // The slide show as an animated GIF (720 px wide, 10 frames per second).
         (Loaded::Pptx(b), "gif") => {

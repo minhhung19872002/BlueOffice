@@ -91,6 +91,23 @@ fn title_of(name: &str) -> &str {
 }
 
 impl Engine {
+    /// The open deck as an `.odp` (ODF 1.3) with everything [`Engine::export_as`] writes and
+    /// its charts as pictures drawn as the slides show them (PNG at twice the size in points).
+    pub fn export_odp(&mut self) -> Result<Vec<u8>> {
+        let pres = self.pres.as_ref().ok_or(EngineError::NoDocument)?;
+        let mut deck = bo_pptx::flatten_with(pres, &mut self.fonts);
+        let images = self.image_source();
+        for s in deck.slides.iter_mut().flat_map(|s| s.shapes.iter_mut()) {
+            if let Some(list) = s.drawing.take() {
+                s.picture = bo_raster::render_page_png_with(&list, &self.fonts, 2.0, &images)
+                    .ok()
+                    .map(|png| (png, "png".to_owned()));
+            }
+        }
+        bo_odf::write_odp_deck(&crate::legacy_slides::odp_from_flat(&deck))
+            .map_err(|e| EngineError::Format(e.to_string()))
+    }
+
     /// The open file in another format (CORE-FMT-003):
     ///
     /// * `html` — one filtered HTML file, pictures as `data:` URLs (documents);

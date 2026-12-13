@@ -6,8 +6,14 @@
 //! (§21.1.2.4.12 lstStyle, §19.3.1.52 txStyles) and pictures with their bytes. The master's
 //! and layout's own shapes come first when the slide shows them (§19.3.1.38 showMasterSp).
 //!
-//! What a flat shape cannot carry is left out: tables, charts, diagrams and other graphic
-//! frames, ink, custom geometry (written as a rectangle), gradient, pattern and picture fills
+//! Tables (§21.1.3.13 tbl) come with their cells' effective fill, borders and text (the table
+//! style resolved, §20.1.4.2.27 tableStyleId).
+//!
+//! SmartArt comes as the shapes of its drawing (§21.4.2.6 dgm:relIds, [MS-ODRAWXML] dsp:drawing).
+//!
+//! Charts come as their drawing when flattened with fonts ([`flatten_with`]).
+//!
+//! What a flat shape cannot carry is left out: other graphic frames, ink, custom geometry (written as a rectangle), gradient, pattern and picture fills
 //! (a gradient's first stop and a pattern's foreground stand for them), effects and 3-D.
 
 use super::{
@@ -62,7 +68,7 @@ pub struct FlatParagraph {
 }
 
 /// A shape as the slide shows it, in EMU of the slide.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct FlatShape {
     /// Preset geometry (§20.1.10.56); `line` for a connector or line.
     pub geometry: String,
@@ -91,10 +97,56 @@ pub struct FlatShape {
     pub paragraphs: Vec<FlatParagraph>,
     /// Text anchor (`t`, `ctr`, `b`).
     pub anchor: Option<String>,
+    /// Table content (geometry `table`).
+    pub table: Option<FlatTable>,
+    /// What a flat shape cannot describe (a chart), drawn as the slide shows it: commands in
+    /// points with the shape's box at the origin (only when flattened with fonts).
+    pub drawing: Option<bo_render::PageList>,
+}
+
+/// A table as it shows (§21.1.3.13 tbl).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct FlatTable {
+    /// Column widths in EMU.
+    pub columns: Vec<i64>,
+    /// Rows.
+    pub rows: Vec<FlatRow>,
+}
+
+/// A table row.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct FlatRow {
+    /// Height in EMU.
+    pub height: i64,
+    /// One cell per grid column.
+    pub cells: Vec<FlatCell>,
+}
+
+/// A table cell with its effective formatting.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct FlatCell {
+    /// Columns spanned (1 when not merged).
+    pub col_span: u32,
+    /// Rows spanned.
+    pub row_span: u32,
+    /// Merged into the cell on the left (`hMerge`).
+    pub h_merge: bool,
+    /// Merged into the cell above (`vMerge`).
+    pub v_merge: bool,
+    /// Fill.
+    pub fill: FlatPaint,
+    /// Borders left, right, top, bottom: colour and width in EMU.
+    pub borders: [(FlatPaint, i64); 4],
+    /// Margins left, right, top, bottom in EMU.
+    pub margins: [i64; 4],
+    /// `t`, `ctr`, `b`.
+    pub anchor: Option<String>,
+    /// Text.
+    pub paragraphs: Vec<FlatParagraph>,
 }
 
 /// A slide.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct FlatSlide {
     /// Shapes back to front.
     pub shapes: Vec<FlatShape>,
@@ -105,7 +157,7 @@ pub struct FlatSlide {
 }
 
 /// A presentation.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct FlatDeck {
     /// Slide width in EMU.
     pub width: i64,
@@ -209,7 +261,14 @@ fn place(frame: &Frame, r: (f64, f64, f64, f64)) -> (i64, i64, i64, i64) {
     )
 }
 
-fn node(cx: &Ctx<'_>, n: &ShapeNode, frame: Frame, depth: usize, out: &mut Vec<FlatShape>) {
+fn node(
+    cx: &Ctx<'_>,
+    n: &ShapeNode,
+    frame: Frame,
+    depth: usize,
+    fonts: &mut Option<&mut bo_text::FontManager>,
+    out: &mut Vec<FlatShape>,
+) {
     if depth > 32 {
         return;
     }
@@ -274,6 +333,8 @@ fn node(cx: &Ctx<'_>, n: &ShapeNode, frame: Frame, depth: usize, out: &mut Vec<F
                 picture: None,
                 paragraphs: if empty { Vec::new() } else { paras },
                 anchor: effective_body(&ch).anchor,
+                table: None,
+                drawing: None,
             });
         }
         ShapeNode::Connector(c) => {
@@ -338,7 +399,7 @@ fn node(cx: &Ctx<'_>, n: &ShapeNode, frame: Frame, depth: usize, out: &mut Vec<F
         ShapeNode::Group(g) => {
             let Some(x) = g.props.xfrm.as_ref() else {
                 for c in &g.children {
-                    node(cx, c, frame, depth + 1, out);
+                    node(cx, c, frame, depth + 1, fonts, out);
                 }
                 return;
             };
@@ -376,16 +437,187 @@ fn node(cx: &Ctx<'_>, n: &ShapeNode, frame: Frame, depth: usize, out: &mut Vec<F
                 scale: (sx, sy),
             };
             for c in &g.children {
-                node(cx, c, inner, depth + 1, out);
+                node(cx, c, inner, depth + 1, fonts, out);
             }
         }
-        ShapeNode::Frame(_) | ShapeNode::Other(_) => {}
+        ShapeNode::Frame(f) => {
+            let Some(r) = frame.rect(&f.xfrm) else {
+                return;
+            };
+            let t = match &f.content {
+                bo_model::slide::GraphicContent::Table(t) => t,
+                // SmartArt (§21.4.2.6 dgm:relIds): the shapes of its drawing part ([MS-ODRAWXML]
+                // dsp:drawing) or of its laid-out data, placed inside the frame as drawn.
+                bo_model::slide::GraphicContent::Other(gd)
+                    if f.uri == crate::diagram::URI_DIAGRAM =>
+                {
+                    let ext = f.xfrm.ext.unwrap_or((0, 0));
+                    let shapes = super::diagram_fallback(cx, gd)
+                        .or_else(|| super::diagram_from_data(cx, gd, ext))
+                        .unwrap_or_default();
+                    let inner = Frame {
+                        aff: frame.aff.then(super::Aff::translate(r.0, r.1)),
+                        off: (0.0, 0.0),
+                        ch: (0.0, 0.0),
+                        scale: (1.0, 1.0),
+                    };
+                    for n in &shapes {
+                        node(cx, n, inner, depth + 1, fonts, out);
+                    }
+                    return;
+                }
+                // A chart (§21.2.2.27 chart reference, cached values) as the slide draws it.
+                bo_model::slide::GraphicContent::Other(gd)
+                    if f.uri == bo_drawingml::chart::URI_CHART
+                        || f.uri == bo_xlsx::chartex::CX_NS =>
+                {
+                    let Some(fonts) = fonts.as_deref_mut() else {
+                        return;
+                    };
+                    let Some(chart) = bo_drawingml::chart::chart_rel_id(gd)
+                        .and_then(|rid| cx.image_part(rid))
+                        .and_then(|part| {
+                            let data = cx.pres.part_data(&part)?;
+                            bo_xlsx::chart_write::parse_chart_part(data, &part)
+                        })
+                    else {
+                        return;
+                    };
+                    let mut commands = Vec::new();
+                    super::draw_chart_frame(cx, &chart, r.2, r.3, None, fonts, &mut commands);
+                    let (px, py, pw, ph) = place(&frame, r);
+                    #[allow(clippy::cast_possible_truncation)]
+                    out.push(FlatShape {
+                        geometry: "rect".into(),
+                        x: px,
+                        y: py,
+                        cx: pw,
+                        cy: ph,
+                        rotation: f.xfrm.rot.unwrap_or(0),
+                        drawing: Some(bo_render::PageList {
+                            width: r.2 as f32,
+                            height: r.3 as f32,
+                            commands,
+                        }),
+                        ..FlatShape::default()
+                    });
+                    return;
+                }
+                bo_model::slide::GraphicContent::Other(_) => return,
+            };
+            let (px, py, pw, ph) = place(&frame, r);
+            out.push(FlatShape {
+                geometry: "table".into(),
+                x: px,
+                y: py,
+                cx: pw,
+                cy: ph,
+                table: Some(table(cx, t)),
+                ..FlatShape::default()
+            });
+        }
+        ShapeNode::Other(_) => {}
+    }
+}
+
+/// A table's cells with the table style applied as [`super::draw_table`] does.
+fn table(cx: &Ctx<'_>, t: &bo_model::slide::Table) -> FlatTable {
+    let (flags, style_id) = crate::table_style::table_props(t.props.as_ref());
+    let style = style_id
+        .as_deref()
+        .filter(|id| !id.is_empty())
+        .map(|id| crate::table_style::resolve(cx.pres, id));
+    let stack = super::table_text_stack(cx.pres, cx.level);
+    let (nr, nc) = (t.rows.len(), t.grid.len());
+    let border = |l: Option<&bo_model::slide::Line>| match l {
+        Some(l) => (rgb(cx, l.fill.as_ref(), None), l.w.unwrap_or(12_700)),
+        None => (FlatPaint::None, 0),
+    };
+    FlatTable {
+        columns: t.grid.iter().map(|c| c.w).collect(),
+        rows: t
+            .rows
+            .iter()
+            .enumerate()
+            .map(|(ri, row)| FlatRow {
+                height: row.h,
+                cells: row
+                    .cells
+                    .iter()
+                    .enumerate()
+                    .take(nc)
+                    .map(|(ci, cell)| {
+                        let mut props = cell.props.clone().unwrap_or_default();
+                        let mut text_style = (None, None, None);
+                        if let Some(st) = &style {
+                            let (fill, color, bold, italic, [l, r, tp, b]) =
+                                crate::table_style::cell_style(st, flags, ri, ci, nr, nc);
+                            if props.fill.is_none() {
+                                props.fill = fill;
+                            }
+                            props.ln_l = props.ln_l.or(l);
+                            props.ln_r = props.ln_r.or(r);
+                            props.ln_t = props.ln_t.or(tp);
+                            props.ln_b = props.ln_b.or(b);
+                            text_style = (color, bold, italic);
+                        }
+                        let paragraphs = cell
+                            .text
+                            .as_ref()
+                            .map(|tb| {
+                                let tb = if text_style == (None, None, None) {
+                                    tb.clone()
+                                } else {
+                                    super::styled_text(tb, &text_style)
+                                };
+                                paragraphs(cx, &tb, &stack)
+                            })
+                            .unwrap_or_default();
+                        let empty = paragraphs
+                            .iter()
+                            .all(|p| p.runs.iter().all(|r| r.text.is_empty()));
+                        FlatCell {
+                            col_span: cell.grid_span.unwrap_or(1).max(1),
+                            row_span: cell.row_span.unwrap_or(1).max(1),
+                            h_merge: cell.h_merge == Some(true),
+                            v_merge: cell.v_merge == Some(true),
+                            fill: rgb(cx, props.fill.as_ref(), None),
+                            borders: [
+                                border(props.ln_l.as_ref()),
+                                border(props.ln_r.as_ref()),
+                                border(props.ln_t.as_ref()),
+                                border(props.ln_b.as_ref()),
+                            ],
+                            // §21.1.3.17 tcPr margin defaults 0.1" / 0.05".
+                            margins: [
+                                props.mar_l.unwrap_or(91_440),
+                                props.mar_r.unwrap_or(91_440),
+                                props.mar_t.unwrap_or(45_720),
+                                props.mar_b.unwrap_or(45_720),
+                            ],
+                            anchor: props.anchor.clone(),
+                            paragraphs: if empty { Vec::new() } else { paragraphs },
+                        }
+                    })
+                    .collect(),
+            })
+            .collect(),
     }
 }
 
 /// Slide `index` flattened (see the module documentation).
 #[must_use]
 pub fn flatten_slide(pres: &Presentation, index: usize) -> Option<FlatSlide> {
+    flatten_slide_with(pres, index, None)
+}
+
+/// Slide `index` flattened, its charts drawn with `fonts` ([`FlatShape::drawing`]).
+#[must_use]
+pub fn flatten_slide_with(
+    pres: &Presentation,
+    index: usize,
+    mut fonts: Option<&mut bo_text::FontManager>,
+) -> Option<FlatSlide> {
     let slide = pres.slides.get(index)?;
     let opts = RenderOptions::default();
     let layout = pres.layouts.get(slide.layout);
@@ -449,7 +681,7 @@ pub fn flatten_slide(pres: &Presentation, index: usize) -> Option<FlatSlide> {
             if !is_slide && super::is_placeholder(n) {
                 continue;
             }
-            node(&cx, n, Frame::root(), 0, &mut out.shapes);
+            node(&cx, n, Frame::root(), 0, &mut fonts, &mut out.shapes);
         }
     }
     if let Some(notes) = &slide.notes {
@@ -471,6 +703,18 @@ pub fn flatten(pres: &Presentation) -> FlatDeck {
         height: pres.slide_size.cy,
         slides: (0..pres.slides.len())
             .filter_map(|i| flatten_slide(pres, i))
+            .collect(),
+    }
+}
+
+/// The deck flattened with its charts drawn ([`FlatShape::drawing`]).
+#[must_use]
+pub fn flatten_with(pres: &Presentation, fonts: &mut bo_text::FontManager) -> FlatDeck {
+    FlatDeck {
+        width: pres.slide_size.cx,
+        height: pres.slide_size.cy,
+        slides: (0..pres.slides.len())
+            .filter_map(|i| flatten_slide_with(pres, i, Some(&mut *fonts)))
             .collect(),
     }
 }

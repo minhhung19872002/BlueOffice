@@ -129,6 +129,49 @@ pub struct ShapeSpec {
     pub anchor: Option<String>,
     /// Picture content: the shape is written as `p:pic` instead of `p:sp`.
     pub picture: Option<Picture>,
+    /// Table content: the shape is written as a `p:graphicFrame` holding an `a:tbl`.
+    pub table: Option<TableSpec>,
+}
+
+/// A table (§21.1.3.13 `tbl`) with direct cell formatting, no table style.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct TableSpec {
+    /// Column widths in EMU (§21.1.3.2 `gridCol`).
+    pub columns: Vec<i64>,
+    /// Rows.
+    pub rows: Vec<RowSpec>,
+}
+
+/// A table row (§21.1.3.18 `tr`).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct RowSpec {
+    /// Height in EMU.
+    pub height: i64,
+    /// Cells, one per grid column (merged ones included).
+    pub cells: Vec<CellSpec>,
+}
+
+/// A table cell (§21.1.3.16 `tc`, §21.1.3.17 `tcPr`).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct CellSpec {
+    /// Columns spanned (`gridSpan`), 1 when not merged.
+    pub grid_span: u32,
+    /// Rows spanned (`rowSpan`).
+    pub row_span: u32,
+    /// Merged into the cell on the left (`hMerge`).
+    pub h_merge: bool,
+    /// Merged into the cell above (`vMerge`).
+    pub v_merge: bool,
+    /// Fill; `None` = no fill.
+    pub fill: Option<String>,
+    /// Borders left, right, top, bottom (`lnL`, `lnR`, `lnT`, `lnB`); `None` = none.
+    pub borders: [Option<LineSpec>; 4],
+    /// Margins left, right, top, bottom in EMU (`marL`, `marR`, `marT`, `marB`).
+    pub margins: [i64; 4],
+    /// `t`, `ctr` or `b`.
+    pub anchor: Option<String>,
+    /// Paragraphs.
+    pub text: Vec<ParaSpec>,
 }
 
 /// A paragraph (§21.1.2.2.6 `p`).
@@ -296,6 +339,89 @@ fn geometry(s: &ShapeSpec) -> String {
     )
 }
 
+/// A table cell (§21.1.3.16 `tc`): its text body and `tcPr` (margins, anchor, borders in
+/// the schema's order `lnL lnR lnT lnB`, then the fill).
+fn cell_xml(c: &CellSpec) -> String {
+    let mut a = String::new();
+    if c.grid_span > 1 {
+        let _ = write!(a, r#" gridSpan="{}""#, c.grid_span);
+    }
+    if c.row_span > 1 {
+        let _ = write!(a, r#" rowSpan="{}""#, c.row_span);
+    }
+    if c.h_merge {
+        a.push_str(r#" hMerge="1""#);
+    }
+    if c.v_merge {
+        a.push_str(r#" vMerge="1""#);
+    }
+    let paras: String = if c.text.is_empty() {
+        r#"<a:p><a:endParaRPr lang="vi-VN" dirty="0"/></a:p>"#.to_owned()
+    } else {
+        c.text.iter().map(para_xml).collect()
+    };
+    let [l, r, t, b] = c.margins.map(|m| m.clamp(0, 51_206_400));
+    let anchor = c
+        .anchor
+        .as_deref()
+        .filter(|a| matches!(*a, "t" | "ctr" | "b"))
+        .map(|a| format!(r#" anchor="{a}""#))
+        .unwrap_or_default();
+    let mut pr = String::new();
+    for (tag, ln) in ["lnL", "lnR", "lnT", "lnB"].iter().zip(&c.borders) {
+        match ln
+            .as_ref()
+            .and_then(|l| Some((l.color.as_deref().and_then(hex)?, l.width)))
+        {
+            Some((col, w)) => {
+                let _ = write!(
+                    pr,
+                    r#"<a:{tag} w="{}"><a:solidFill><a:srgbClr val="{col}"/></a:solidFill></a:{tag}>"#,
+                    w.clamp(0, 20_116_800)
+                );
+            }
+            None => {
+                let _ = write!(pr, "<a:{tag}><a:noFill/></a:{tag}>");
+            }
+        }
+    }
+    pr.push_str(
+        &c.fill
+            .as_deref()
+            .map_or_else(|| "<a:noFill/>".to_owned(), solid),
+    );
+    format!(
+        r#"<a:tc{a}><a:txBody><a:bodyPr/><a:lstStyle/>{paras}</a:txBody><a:tcPr marL="{l}" marR="{r}" marT="{t}" marB="{b}"{anchor}>{pr}</a:tcPr></a:tc>"#
+    )
+}
+
+/// A table frame (§19.3.1.21 `graphicFrame`, §21.1.3.13 `tbl`).
+fn table_xml(id: u32, name: &str, s: &ShapeSpec, t: &TableSpec) -> String {
+    let mut grid = String::new();
+    for w in &t.columns {
+        let _ = write!(grid, r#"<a:gridCol w="{}"/>"#, (*w).max(0));
+    }
+    let mut rows = String::new();
+    for r in &t.rows {
+        let _ = write!(rows, r#"<a:tr h="{}">"#, r.height.max(0));
+        for c in r.cells.iter().take(t.columns.len()) {
+            rows.push_str(&cell_xml(c));
+        }
+        // Every row has a cell for every grid column (§21.1.3.18).
+        for _ in r.cells.len()..t.columns.len() {
+            rows.push_str(&cell_xml(&CellSpec::default()));
+        }
+        rows.push_str("</a:tr>");
+    }
+    format!(
+        r#"<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="{id}" name="{name}"/><p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="{}" y="{}"/><a:ext cx="{}" cy="{}"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr/><a:tblGrid>{grid}</a:tblGrid>{rows}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>"#,
+        s.x,
+        s.y,
+        s.cx.max(0),
+        s.cy.max(0)
+    )
+}
+
 fn shape_xml(id: u32, s: &ShapeSpec, rid: Option<&str>) -> String {
     let name = if s.name.is_empty() {
         format!("Shape {id}")
@@ -303,6 +429,9 @@ fn shape_xml(id: u32, s: &ShapeSpec, rid: Option<&str>) -> String {
         s.name.clone()
     };
     let name = escape(&name);
+    if let Some(t) = &s.table {
+        return table_xml(id, &name, s, t);
+    }
     let mut sp_pr = format!("{}{}", xfrm(s), geometry(s));
     match &s.fill {
         Some(Paint::None) => sp_pr.push_str("<a:noFill/>"),

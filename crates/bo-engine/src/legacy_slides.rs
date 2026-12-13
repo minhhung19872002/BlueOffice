@@ -4,8 +4,8 @@
 //! `.pptx` and saved as `.pptx`.
 
 use bo_pptx::build::{
-    DeckSpec, LayoutKind, LineSpec, Paint, ParaSpec, Picture, Placeholder, RunSpec, ShapeSpec,
-    SlideSpec,
+    CellSpec, DeckSpec, LayoutKind, LineSpec, Paint, ParaSpec, Picture, Placeholder, RowSpec,
+    RunSpec, ShapeSpec, SlideSpec, TableSpec,
 };
 
 fn rgb(c: u32) -> String {
@@ -125,6 +125,7 @@ pub(crate) fn ppt_deck(deck: &bo_binary::PptDeck) -> DeckSpec {
                 text,
                 anchor: s.anchor.map(str::to_owned),
                 picture,
+                table: None,
             });
         }
         // A slide with text but no drawing (old files, fallback reads): text boxes.
@@ -217,35 +218,13 @@ pub(crate) fn odp_deck(deck: &bo_odf::OdpDeck) -> DeckSpec {
                 fill,
                 line,
                 placeholder,
-                text: s
-                    .paragraphs
-                    .iter()
-                    .map(|p| ParaSpec {
-                        runs: p
-                            .runs
-                            .iter()
-                            .map(|r| RunSpec {
-                                text: r.text.clone(),
-                                bold: r.bold,
-                                italic: r.italic,
-                                underline: r.underline,
-                                size: r.size,
-                                color: r.color.clone(),
-                                font: r.font.clone(),
-                            })
-                            .collect(),
-                        level: p.level,
-                        align: p.align.clone(),
-                        bullet: (placeholder.is_none() && p.bullet).then_some(true),
-                        // Numbers are never the placeholder's inherited mark: always explicit.
-                        numbered: p.numbered,
-                    })
-                    .collect(),
+                text: para_specs(&s.paragraphs, placeholder.is_some()),
                 anchor: s.anchor.clone(),
                 picture: s.image.as_ref().map(|(data, ext)| Picture {
                     data: data.clone(),
                     ext: ext.clone(),
                 }),
+                table: s.table.as_ref().map(table_spec),
                 ..ShapeSpec::default()
             });
         }
@@ -259,15 +238,180 @@ pub(crate) fn odp_deck(deck: &bo_odf::OdpDeck) -> DeckSpec {
     out
 }
 
+/// `.odp` paragraphs → paragraph specs; a placeholder's bullets stay inherited.
+fn para_specs(paras: &[bo_odf::OdpParagraph], placeholder: bool) -> Vec<ParaSpec> {
+    paras
+        .iter()
+        .map(|p| ParaSpec {
+            runs: p
+                .runs
+                .iter()
+                .map(|r| RunSpec {
+                    text: r.text.clone(),
+                    bold: r.bold,
+                    italic: r.italic,
+                    underline: r.underline,
+                    size: r.size,
+                    color: r.color.clone(),
+                    font: r.font.clone(),
+                })
+                .collect(),
+            level: p.level,
+            align: p.align.clone(),
+            bullet: (!placeholder && p.bullet).then_some(true),
+            // Numbers are never the placeholder's inherited mark: always explicit.
+            numbered: p.numbered,
+        })
+        .collect()
+}
+
+/// An `.odp` table → a table spec: a cell covered by a span becomes `hMerge` when the
+/// spanning cell is to its left in the same rows, `vMerge` when it is above (both for the
+/// inside of a block), as ECMA-376 Part 1, §21.1.3.16 tc lays a merged block out.
+fn table_spec(t: &bo_odf::OdpTable) -> TableSpec {
+    let cols = t.columns.len();
+    // (h_merge, v_merge) of every grid position a span covers.
+    let mut merged = vec![vec![(false, false); cols]; t.rows.len()];
+    for (ri, row) in t.rows.iter().enumerate() {
+        for (ci, c) in row.cells.iter().enumerate().take(cols) {
+            if c.covered {
+                continue;
+            }
+            for (dr, m) in merged
+                .iter_mut()
+                .skip(ri)
+                .take(c.row_span.max(1) as usize)
+                .enumerate()
+            {
+                for (dc, slot) in m
+                    .iter_mut()
+                    .skip(ci)
+                    .take(c.col_span.max(1) as usize)
+                    .enumerate()
+                {
+                    if dr > 0 || dc > 0 {
+                        *slot = (dc > 0, dr > 0);
+                    }
+                }
+            }
+        }
+    }
+    TableSpec {
+        columns: t.columns.clone(),
+        rows: t
+            .rows
+            .iter()
+            .enumerate()
+            .map(|(ri, row)| RowSpec {
+                height: row.height,
+                cells: row
+                    .cells
+                    .iter()
+                    .enumerate()
+                    .take(cols)
+                    .map(|(ci, c)| {
+                        let (h_merge, v_merge) = merged[ri][ci];
+                        CellSpec {
+                            grid_span: if c.covered { 1 } else { c.col_span.max(1) },
+                            row_span: if c.covered { 1 } else { c.row_span.max(1) },
+                            h_merge,
+                            v_merge,
+                            fill: match &c.fill {
+                                bo_odf::Paint::Solid(col) => Some(col.clone()),
+                                _ => None,
+                            },
+                            borders: std::array::from_fn(|i| {
+                                c.borders[i].as_ref().map(|(col, w)| LineSpec {
+                                    color: Some(col.clone()),
+                                    width: *w,
+                                })
+                            }),
+                            margins: [
+                                c.padding[0].unwrap_or(91_440),
+                                c.padding[1].unwrap_or(91_440),
+                                c.padding[2].unwrap_or(45_720),
+                                c.padding[3].unwrap_or(45_720),
+                            ],
+                            anchor: c.anchor.clone(),
+                            text: para_specs(&c.paragraphs, false),
+                        }
+                    })
+                    .collect(),
+            })
+            .collect(),
+    }
+}
+
+fn hex3(c: [u8; 3]) -> String {
+    format!("{:02X}{:02X}{:02X}", c[0], c[1], c[2])
+}
+
+fn flat_paint(p: &bo_pptx::FlatPaint) -> bo_odf::Paint {
+    match p {
+        bo_pptx::FlatPaint::None => bo_odf::Paint::None,
+        bo_pptx::FlatPaint::Solid(c) => bo_odf::Paint::Solid(hex3(*c)),
+    }
+}
+
+fn flat_paragraphs(paras: &[bo_pptx::FlatParagraph]) -> Vec<bo_odf::OdpParagraph> {
+    paras
+        .iter()
+        .map(|p| bo_odf::OdpParagraph {
+            runs: p
+                .runs
+                .iter()
+                .map(|r| bo_odf::OdpRun {
+                    text: r.text.clone(),
+                    bold: r.bold,
+                    italic: r.italic,
+                    underline: r.underline,
+                    size: Some(r.size),
+                    color: r.color.map(hex3),
+                    font: r.font.clone(),
+                })
+                .collect(),
+            align: p.align.clone(),
+            level: p.level,
+            bullet: p.bullet,
+            numbered: p.numbered,
+        })
+        .collect()
+}
+
+fn flat_table(t: &bo_pptx::FlatTable) -> bo_odf::OdpTable {
+    bo_odf::OdpTable {
+        columns: t.columns.clone(),
+        rows: t
+            .rows
+            .iter()
+            .map(|r| bo_odf::OdpRow {
+                height: r.height,
+                cells: r
+                    .cells
+                    .iter()
+                    .map(|c| bo_odf::OdpCell {
+                        col_span: c.col_span,
+                        row_span: c.row_span,
+                        covered: c.h_merge || c.v_merge,
+                        fill: flat_paint(&c.fill),
+                        borders: std::array::from_fn(|i| match &c.borders[i] {
+                            (bo_pptx::FlatPaint::Solid(col), w) => Some((hex3(*col), *w)),
+                            (bo_pptx::FlatPaint::None, _) => None,
+                        }),
+                        padding: c.margins.map(Some),
+                        anchor: c.anchor.clone(),
+                        paragraphs: flat_paragraphs(&c.paragraphs),
+                    })
+                    .collect(),
+            })
+            .collect(),
+    }
+}
+
 /// A deck flattened to what its slides show → an `.odp` deck (the inverse direction of
 /// [`odp_deck`]): placeholders keep their `presentation:class` (§19.392), everything else is
 /// a plain shape with explicit paint so no ODF default style shows through.
 pub(crate) fn odp_from_flat(deck: &bo_pptx::FlatDeck) -> bo_odf::OdpDeck {
-    let hex = |c: [u8; 3]| format!("{:02X}{:02X}{:02X}", c[0], c[1], c[2]);
-    let paint = |p: &bo_pptx::FlatPaint| match p {
-        bo_pptx::FlatPaint::None => bo_odf::Paint::None,
-        bo_pptx::FlatPaint::Solid(c) => bo_odf::Paint::Solid(hex(*c)),
-    };
     bo_odf::OdpDeck {
         width: deck.width,
         height: deck.height,
@@ -277,7 +421,7 @@ pub(crate) fn odp_from_flat(deck: &bo_pptx::FlatDeck) -> bo_odf::OdpDeck {
             .enumerate()
             .map(|(i, s)| bo_odf::OdpSlide {
                 name: format!("page{}", i + 1),
-                background: s.background.map(hex),
+                background: s.background.map(hex3),
                 notes: s.notes.clone(),
                 shapes: s
                     .shapes
@@ -295,38 +439,17 @@ pub(crate) fn odp_from_flat(deck: &bo_pptx::FlatDeck) -> bo_odf::OdpDeck {
                         cx: f.cx,
                         cy: f.cy,
                         rotation: f.rotation,
-                        fill: paint(&f.fill),
-                        stroke: paint(&f.line),
+                        fill: flat_paint(&f.fill),
+                        stroke: flat_paint(&f.line),
                         stroke_width: matches!(f.line, bo_pptx::FlatPaint::Solid(_))
                             .then_some(f.line_width),
                         image: f.picture.clone().map(|(data, ext)| {
                             let ext = if ext == "jpg" { "jpeg".to_owned() } else { ext };
                             (data, ext)
                         }),
-                        paragraphs: f
-                            .paragraphs
-                            .iter()
-                            .map(|p| bo_odf::OdpParagraph {
-                                runs: p
-                                    .runs
-                                    .iter()
-                                    .map(|r| bo_odf::OdpRun {
-                                        text: r.text.clone(),
-                                        bold: r.bold,
-                                        italic: r.italic,
-                                        underline: r.underline,
-                                        size: Some(r.size),
-                                        color: r.color.map(hex),
-                                        font: r.font.clone(),
-                                    })
-                                    .collect(),
-                                align: p.align.clone(),
-                                level: p.level,
-                                bullet: p.bullet,
-                                numbered: p.numbered,
-                            })
-                            .collect(),
+                        paragraphs: flat_paragraphs(&f.paragraphs),
                         anchor: f.anchor.clone(),
+                        table: f.table.as_ref().map(flat_table),
                     })
                     .collect(),
             })

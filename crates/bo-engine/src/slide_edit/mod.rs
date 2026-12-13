@@ -4288,7 +4288,12 @@ impl Engine {
         }
         if let SlideCommand::ExportFile { format } = &cmd {
             use base64::Engine as _;
-            let out = self.export_as(format);
+            let out = if format == "odp" {
+                // Charts drawn as pictures (needs the fonts).
+                self.export_odp()
+            } else {
+                self.export_as(format)
+            };
             let mut r = self.slide_command(SlideCommand::State)?;
             match out {
                 Ok(b) => r.file = Some(base64::engine::general_purpose::STANDARD.encode(b)),

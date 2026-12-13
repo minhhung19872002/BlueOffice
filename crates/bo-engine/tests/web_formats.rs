@@ -397,6 +397,90 @@ fn workbook_opens_excel_xml_2003_and_html_tables() {
 }
 
 #[test]
+fn smartart_and_charts_export_to_odp_as_shapes_and_pictures() {
+    // SmartArt: the shapes of its drawing, with their text.
+    let mut e = Engine::with_bundled_fonts();
+    e.open(&corpus("slide/slide-smartart-process.pptx"), "s.pptx")
+        .unwrap();
+    let deck = bo_odf::read_odp_deck(&e.export_odp().unwrap()).unwrap();
+    let texts: Vec<String> = deck.slides[0]
+        .shapes
+        .iter()
+        .flat_map(|s| &s.paragraphs)
+        .flat_map(|p| &p.runs)
+        .map(|r| r.text.clone())
+        .collect();
+    for t in ["Tiếp nhận", "Thẩm định", "Trả kết quả"] {
+        assert!(texts.iter().any(|x| x == t), "{t}: {texts:?}");
+    }
+    // A chart: a picture of the frame's size (export_odp draws it; export_as leaves it out).
+    let mut e = Engine::with_bundled_fonts();
+    e.open(&corpus("slide/slide-charts-column.pptx"), "c.pptx")
+        .unwrap();
+    let with = bo_odf::read_odp_deck(&e.export_odp().unwrap()).unwrap();
+    let without = bo_odf::read_odp_deck(&e.export_as("odp").unwrap()).unwrap();
+    let pics = |d: &bo_odf::OdpDeck| {
+        d.slides[0]
+            .shapes
+            .iter()
+            .filter(|s| s.image.is_some())
+            .count()
+    };
+    assert_eq!(pics(&with), pics(&without) + 1);
+    let chart = with.slides[0]
+        .shapes
+        .iter()
+        .find(|s| s.image.is_some())
+        .unwrap();
+    assert!(chart.cx > 0 && chart.cy > 0);
+    assert_eq!(&chart.image.as_ref().unwrap().0[..4], b"\x89PNG");
+}
+
+#[test]
+fn deck_tables_export_to_odp_and_open_again() {
+    // A table with a merged block (gridSpan + rowSpan) and its table style: the .odp table
+    // keeps the grid, the spans, the cell colours and the text, and opening it gives a
+    // table back with the same merges.
+    let mut e = Engine::with_bundled_fonts();
+    e.open(&corpus("slide/slide-tables-merge.pptx"), "t.pptx")
+        .unwrap();
+    let odp = e.export_as("odp").unwrap();
+    let deck = bo_odf::read_odp_deck(&odp).unwrap();
+    let t = deck.slides[0]
+        .shapes
+        .iter()
+        .find_map(|s| s.table.as_ref())
+        .expect("table");
+    assert_eq!(t.columns.len(), 3);
+    assert_eq!(t.rows.len(), 3);
+    assert_eq!(t.rows[0].cells[0].col_span, 2);
+    assert!(t.rows[0].cells[1].covered);
+    assert_eq!(t.rows[1].cells[0].row_span, 2);
+    assert!(t.rows[2].cells[0].covered);
+    assert!(matches!(t.rows[0].cells[2].fill, bo_odf::Paint::Solid(_)));
+    assert_eq!(t.rows[1].cells[1].paragraphs[0].runs[0].text, "B2");
+    let mut back = Engine::with_bundled_fonts();
+    back.open(&odp, "t.odp").unwrap();
+    let pres = back.presentation().unwrap();
+    let table = pres.slides[0]
+        .data
+        .shapes
+        .iter()
+        .find_map(|n| match n {
+            bo_model::slide::ShapeNode::Frame(f) => match &f.content {
+                bo_model::slide::GraphicContent::Table(t) => Some(t.clone()),
+                bo_model::slide::GraphicContent::Other(_) => None,
+            },
+            _ => None,
+        })
+        .expect("table after reopening");
+    assert_eq!(table.rows[0].cells[0].grid_span, Some(2));
+    assert_eq!(table.rows[0].cells[1].h_merge, Some(true));
+    assert_eq!(table.rows[1].cells[0].row_span, Some(2));
+    assert_eq!(table.rows[2].cells[0].v_merge, Some(true));
+}
+
+#[test]
 fn decks_export_to_odp_with_their_drawing() {
     // A deck of preset shapes, a picture deck and a text deck: every slide comes back with
     // its shapes in place, its pictures and its text.

@@ -10,7 +10,7 @@
 //! `fo:text-align`) and slide backgrounds.
 
 use crate::dom::{self, Element, Node};
-use crate::ns::{DRAW, FO, OFFICE, PRESENTATION, STYLE, SVG, TEXT};
+use crate::ns::{DRAW, FO, OFFICE, PRESENTATION, STYLE, SVG, TABLE, TEXT};
 use crate::package::OdfPackage;
 use crate::units::parse_length;
 use crate::{OdfError, Result, MIME_ODP};
@@ -87,6 +87,48 @@ pub struct OdpShape {
     pub paragraphs: Vec<OdpParagraph>,
     /// `t`, `ctr`, `b` (§20.192 `draw:textarea-vertical-align`).
     pub anchor: Option<String>,
+    /// A table in the frame (§9.1.2 `table:table` in a `draw:frame`).
+    pub table: Option<OdpTable>,
+}
+
+/// A table of a slide, in EMU.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct OdpTable {
+    /// Column widths (§19.616 `style:column-width`).
+    pub columns: Vec<i64>,
+    /// Rows.
+    pub rows: Vec<OdpRow>,
+}
+
+/// A table row (§9.1.3 `table:table-row`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct OdpRow {
+    /// Height (§19.632 `style:row-height`).
+    pub height: i64,
+    /// One cell per column, covered cells included.
+    pub cells: Vec<OdpCell>,
+}
+
+/// A table cell (§9.1.4 `table:table-cell`, §9.1.5 `table:covered-table-cell`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct OdpCell {
+    /// Columns spanned (§19.680 `table:number-columns-spanned`), 1 when not merged.
+    pub col_span: u32,
+    /// Rows spanned (§19.682 `table:number-rows-spanned`).
+    pub row_span: u32,
+    /// Covered by a spanning cell.
+    pub covered: bool,
+    /// Background (§20.175 `fo:background-color`).
+    pub fill: Paint,
+    /// Borders left, right, top, bottom (§20.176 `fo:border-*`): `RRGGBB` and width in EMU;
+    /// `None` = no border.
+    pub borders: [Option<(String, i64)>; 4],
+    /// Padding left, right, top, bottom in EMU (§20.218 `fo:padding-*`).
+    pub padding: [Option<i64>; 4],
+    /// `t`, `ctr`, `b` (§20.386 `style:vertical-align`).
+    pub anchor: Option<String>,
+    /// Text.
+    pub paragraphs: Vec<OdpParagraph>,
 }
 
 /// A paragraph.
@@ -138,6 +180,51 @@ struct Props {
     font: Option<String>,
     align: Option<String>,
     anchor: Option<String>,
+    /// Cell borders left, right, top, bottom: `Some(None)` = explicitly none.
+    #[allow(clippy::option_option)] // unset (inherit) / no border / a border
+    borders: [Option<Option<(String, i64)>>; 4],
+    /// Cell padding left, right, top, bottom.
+    padding: [Option<i64>; 4],
+}
+
+/// §20.176 border value (`0.75pt solid #000000`): colour and width; `none` → `None`.
+fn border(v: &str) -> Option<(String, i64)> {
+    let mut width = 9525;
+    let mut color = "000000".to_owned();
+    for tok in v.split_whitespace() {
+        match tok {
+            "none" | "hidden" => return None,
+            "thin" => width = 6350,
+            "medium" => width = 12_700,
+            "thick" => width = 25_400,
+            _ => {
+                if let Some(c) = hex(tok) {
+                    color = c;
+                } else if let Some(w) = emu(Some(tok)) {
+                    width = w;
+                }
+            }
+        }
+    }
+    Some((color, width))
+}
+
+/// Borders and padding of a properties element (`fo:border`, `fo:border-left`, …).
+fn edges(e: &Element, p: &mut Props) {
+    for (i, side) in ["left", "right", "top", "bottom"].iter().enumerate() {
+        if let Some(v) = e
+            .attr(FO, &format!("border-{side}"))
+            .or_else(|| e.attr(FO, "border"))
+        {
+            p.borders[i] = Some(border(v));
+        }
+        if let Some(v) = emu(e
+            .attr(FO, &format!("padding-{side}"))
+            .or_else(|| e.attr(FO, "padding")))
+        {
+            p.padding[i] = Some(v);
+        }
+    }
 }
 
 impl Props {
@@ -163,6 +250,10 @@ impl Props {
             font: self.font.clone().or_else(|| base.font.clone()),
             align: self.align.clone().or_else(|| base.align.clone()),
             anchor: self.anchor.clone().or_else(|| base.anchor.clone()),
+            borders: std::array::from_fn(|i| {
+                self.borders[i].clone().or_else(|| base.borders[i].clone())
+            }),
+            padding: std::array::from_fn(|i| self.padding[i].or(base.padding[i])),
         }
     }
 }
@@ -174,6 +265,8 @@ struct Styles {
     fonts: HashMap<String, String>,
     /// List style name → numbered levels 1–10 (§16.30 `text:list-style`).
     lists: HashMap<String, [bool; 10]>,
+    /// Column / row style name → width / height (§17.16, §17.17).
+    extents: HashMap<String, i64>,
 }
 
 fn hex(c: &str) -> Option<String> {
@@ -223,6 +316,18 @@ impl Styles {
                     continue;
                 };
                 let parent = st.attr(STYLE, "parent-style-name").map(str::to_owned);
+                if let Some(v) = st
+                    .child(STYLE, "table-column-properties")
+                    .and_then(|c| emu(c.attr(STYLE, "column-width")))
+                    .or_else(|| {
+                        st.child(STYLE, "table-row-properties").and_then(|r| {
+                            emu(r.attr(STYLE, "row-height"))
+                                .or_else(|| emu(r.attr(STYLE, "min-row-height")))
+                        })
+                    })
+                {
+                    self.extents.insert(name.to_owned(), v);
+                }
                 self.map.insert(name.to_owned(), (self.props(st), parent));
             }
         }
@@ -231,6 +336,25 @@ impl Styles {
     fn props(&self, st: &Element) -> Props {
         let mut p = Props::default();
         for e in st.elements() {
+            if e.is(STYLE, "table-cell-properties") {
+                // §17.18 cell background, borders, padding and vertical alignment.
+                match e.attr(FO, "background-color") {
+                    Some("transparent") => p.fill = Paint::None,
+                    Some(c) => {
+                        if let Some(c) = hex(c) {
+                            p.fill = Paint::Solid(c);
+                        }
+                    }
+                    None => {}
+                }
+                edges(e, &mut p);
+                p.anchor = e.attr(STYLE, "vertical-align").and_then(|a| match a {
+                    "middle" => Some("ctr".to_owned()),
+                    "bottom" => Some("b".to_owned()),
+                    "top" => Some("t".to_owned()),
+                    _ => None,
+                });
+            }
             if e.is(STYLE, "graphic-properties") || e.is(STYLE, "drawing-page-properties") {
                 p.fill = match e.attr(DRAW, "fill") {
                     Some("none") => Paint::None,
@@ -282,6 +406,15 @@ impl Styles {
                         e.attr(FO, "font-family")
                             .map(|f| f.trim_matches(['\'', '"']).to_owned())
                     });
+            }
+            if e.is(STYLE, "paragraph-properties") || e.is(STYLE, "graphic-properties") {
+                // Cell styles of other producers put borders and padding here.
+                let mut q = Props::default();
+                edges(e, &mut q);
+                for i in 0..4 {
+                    p.borders[i] = q.borders[i].clone().or_else(|| p.borders[i].clone());
+                    p.padding[i] = q.padding[i].or(p.padding[i]);
+                }
             }
             if e.is(STYLE, "paragraph-properties") {
                 p.align = e.attr(FO, "text-align").map(|a| {
@@ -530,6 +663,92 @@ impl Ctx<'_> {
         }
     }
 
+    /// A table (§9.1.2): column widths from the column styles (repeated columns expanded),
+    /// rows with their heights and cells with the cell style's fill, borders, padding and
+    /// text.
+    fn table(&self, t: &Element, depth: usize) -> OdpTable {
+        const MAX_CELLS: usize = 1 << 16;
+        let mut table = OdpTable::default();
+        if depth > dom::MAX_DEPTH {
+            return table;
+        }
+        let mut columns = Vec::new();
+        let mut rows = Vec::new();
+        walk(t, &mut columns, &mut rows, 0);
+        for c in columns {
+            let n = c
+                .attr(TABLE, "number-columns-repeated")
+                .and_then(|v| v.parse::<usize>().ok())
+                .unwrap_or(1)
+                .clamp(1, 1024);
+            let w = self
+                .styles
+                .extents
+                .get(c.attr(TABLE, "style-name").unwrap_or_default())
+                .copied()
+                .unwrap_or(914_400);
+            for _ in 0..n {
+                if table.columns.len() < 1024 {
+                    table.columns.push(w);
+                }
+            }
+        }
+        let mut count = 0;
+        for r in rows {
+            let height = self
+                .styles
+                .extents
+                .get(r.attr(TABLE, "style-name").unwrap_or_default())
+                .copied()
+                .unwrap_or(370_840);
+            let mut row = OdpRow {
+                height,
+                cells: Vec::new(),
+            };
+            for c in r.elements() {
+                let covered = c.is(TABLE, "covered-table-cell");
+                if !(covered || c.is(TABLE, "table-cell")) {
+                    continue;
+                }
+                let n = c
+                    .attr(TABLE, "number-columns-repeated")
+                    .and_then(|v| v.parse::<usize>().ok())
+                    .unwrap_or(1)
+                    .clamp(1, 1024);
+                let style = self.styles.resolve(c.attr(TABLE, "style-name"));
+                let span = |a| {
+                    c.attr(TABLE, a)
+                        .and_then(|v| v.parse::<u32>().ok())
+                        .unwrap_or(1)
+                        .clamp(1, 1024)
+                };
+                let mut cell = OdpCell {
+                    col_span: span("number-columns-spanned"),
+                    row_span: span("number-rows-spanned"),
+                    covered,
+                    fill: style.fill.clone(),
+                    borders: std::array::from_fn(|i| style.borders[i].clone().flatten()),
+                    padding: style.padding,
+                    anchor: style.anchor.clone(),
+                    paragraphs: Vec::new(),
+                };
+                self.paragraphs(c, &style, (0, None), &mut cell.paragraphs, depth + 1);
+                for _ in 0..n {
+                    count += 1;
+                    if count > MAX_CELLS {
+                        break;
+                    }
+                    row.cells.push(cell.clone());
+                }
+            }
+            table.rows.push(row);
+            if count > MAX_CELLS {
+                break;
+            }
+        }
+        table
+    }
+
     fn shape(&self, e: &Element, depth: usize) -> Option<OdpShape> {
         let style = self
             .styles
@@ -579,7 +798,10 @@ impl Ctx<'_> {
             }
             "frame" => {
                 s.geometry = "rect".into();
-                if let Some(img) = e.child(DRAW, "image") {
+                if let Some(t) = e.child(TABLE, "table") {
+                    s.geometry = "table".into();
+                    s.table = Some(self.table(t, depth + 1));
+                } else if let Some(img) = e.child(DRAW, "image") {
                     if let Some(href) = img.attr(XLINK, "href") {
                         s.image = self.picture(href);
                     }
@@ -614,10 +836,42 @@ impl Ctx<'_> {
         (s.x, s.y, s.cx, s.cy) = (x, y, cx.max(0), cy.max(0));
         let text_root = e.child(DRAW, "text-box").unwrap_or(e);
         self.paragraphs(text_root, &style, (0, None), &mut s.paragraphs, depth + 1);
-        if e.name == "frame" && s.image.is_none() && s.paragraphs.is_empty() && s.class.is_none() {
+        if e.name == "frame"
+            && s.image.is_none()
+            && s.table.is_none()
+            && s.paragraphs.is_empty()
+            && s.class.is_none()
+        {
             return None;
         }
         Some(s)
+    }
+}
+
+/// The columns and rows of a table; they may sit in header / row groups (§9.1.11 – §9.1.13).
+fn walk<'a>(
+    el: &'a Element,
+    columns: &mut Vec<&'a Element>,
+    rows: &mut Vec<&'a Element>,
+    depth: usize,
+) {
+    if depth > 8 {
+        return;
+    }
+    for c in el.elements().filter(|c| c.ns == TABLE) {
+        match c.name.as_str() {
+            "table-column" => columns.push(c),
+            "table-row" => rows.push(c),
+            "table-columns"
+            | "table-header-columns"
+            | "table-column-group"
+            | "table-rows"
+            | "table-header-rows"
+            | "table-row-group" => {
+                walk(c, columns, rows, depth + 1);
+            }
+            _ => {}
+        }
     }
 }
 

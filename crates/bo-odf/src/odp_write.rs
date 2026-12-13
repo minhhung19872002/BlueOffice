@@ -9,10 +9,14 @@
 //! their alignment (§20.216 `fo:text-align`) and runs (§20.190 `fo:font-weight`, §20.188
 //! `fo:font-style`, §20.183 `fo:font-size`, §20.180 `fo:color`, §20.389
 //! `style:text-underline-style`, §20.322 `style:font-name`), and the speaker notes
-//! (§16.33 `presentation:notes`).
+//! (§16.33 `presentation:notes`). Tables are a `table:table` in a `draw:frame` (§9.1.2) with
+//! column, row and cell styles (§17.16 `style:table-column-properties`, §17.17
+//! `style:table-row-properties`, §17.18 `style:table-cell-properties`).
 
 use crate::dom::escape;
-use crate::odp_shapes::{OdpDeck, OdpParagraph, OdpRun, OdpShape, OdpSlide, Paint};
+use crate::odp_shapes::{
+    OdpCell, OdpDeck, OdpParagraph, OdpRun, OdpShape, OdpSlide, OdpTable, Paint,
+};
 use crate::ods::write_text;
 use crate::package::{meta_xml, OdfPackage};
 use crate::units::fmt_num;
@@ -100,6 +104,46 @@ impl Styles {
             let _ = write!(g, r#" draw:textarea-vertical-align="{v}""#);
         }
         self.get("graphic", "gr", format!("<style:graphic-properties{g}/>"))
+    }
+
+    /// A cell style (§17.18): background, borders, padding and vertical alignment.
+    fn cell(&mut self, c: &OdpCell) -> String {
+        let mut p = String::new();
+        match &c.fill {
+            Paint::Solid(col) => {
+                let _ = write!(p, r##" fo:background-color="#{col}""##);
+            }
+            Paint::None => p.push_str(r#" fo:background-color="transparent""#),
+            Paint::Inherit => {}
+        }
+        for (side, b) in ["left", "right", "top", "bottom"].iter().zip(&c.borders) {
+            match b {
+                Some((col, w)) => {
+                    let _ = write!(p, r#" fo:border-{side}="{} solid #{col}""#, pt(*w));
+                }
+                None => {
+                    let _ = write!(p, r#" fo:border-{side}="none""#);
+                }
+            }
+        }
+        for (side, v) in ["left", "right", "top", "bottom"].iter().zip(&c.padding) {
+            if let Some(v) = v {
+                let _ = write!(p, r#" fo:padding-{side}="{}""#, pt(*v));
+            }
+        }
+        if let Some(a) = &c.anchor {
+            let v = match a.as_str() {
+                "ctr" => "middle",
+                "b" => "bottom",
+                _ => "top",
+            };
+            let _ = write!(p, r#" style:vertical-align="{v}""#);
+        }
+        self.get(
+            "table-cell",
+            "ce",
+            format!("<style:table-cell-properties{p}/>"),
+        )
     }
 
     fn paragraph(&mut self, align: Option<&str>) -> Option<String> {
@@ -273,7 +317,70 @@ fn position(s: &OdpShape) -> String {
     )
 }
 
+/// A table (§9.1.2): its columns, then rows of cells; a cell under a span is a
+/// `table:covered-table-cell` (§9.1.5).
+fn write_table(out: &mut String, styles: &mut Styles, t: &OdpTable) {
+    out.push_str("<table:table>");
+    for w in &t.columns {
+        let s = styles.get(
+            "table-column",
+            "co",
+            format!(
+                r#"<style:table-column-properties style:column-width="{}"/>"#,
+                pt(*w)
+            ),
+        );
+        let _ = write!(out, r#"<table:table-column table:style-name="{s}"/>"#);
+    }
+    for r in &t.rows {
+        let s = styles.get(
+            "table-row",
+            "ro",
+            format!(
+                r#"<style:table-row-properties style:row-height="{}"/>"#,
+                pt(r.height)
+            ),
+        );
+        let _ = write!(out, r#"<table:table-row table:style-name="{s}">"#);
+        for c in &r.cells {
+            let style = styles.cell(c);
+            if c.covered {
+                let _ = write!(
+                    out,
+                    r#"<table:covered-table-cell table:style-name="{style}"/>"#
+                );
+                continue;
+            }
+            let _ = write!(out, r#"<table:table-cell table:style-name="{style}""#);
+            if c.col_span > 1 {
+                let _ = write!(out, r#" table:number-columns-spanned="{}""#, c.col_span);
+            }
+            if c.row_span > 1 {
+                let _ = write!(out, r#" table:number-rows-spanned="{}""#, c.row_span);
+            }
+            out.push('>');
+            write_paragraphs(out, styles, &c.paragraphs);
+            out.push_str("</table:table-cell>");
+        }
+        out.push_str("</table:table-row>");
+    }
+    out.push_str("</table:table>");
+}
+
 fn write_shape(out: &mut String, styles: &mut Styles, pics: &mut Pictures, s: &OdpShape, z: usize) {
+    if let Some(t) = &s.table {
+        let _ = write!(
+            out,
+            r#"<draw:frame draw:z-index="{z}" svg:width="{}" svg:height="{}" svg:x="{}" svg:y="{}">"#,
+            pt(s.cx),
+            pt(s.cy),
+            pt(s.x),
+            pt(s.y)
+        );
+        write_table(out, styles, t);
+        out.push_str("</draw:frame>");
+        return;
+    }
     let style = styles.graphic(s);
     let class = s.class.as_deref().map_or_else(String::new, |c| {
         format!(r#" presentation:class="{}""#, escape(c))
@@ -600,5 +707,80 @@ mod tests {
         assert_eq!(again.slides[1], back.slides[1]);
         assert_eq!(again.slides[0].notes, back.slides[0].notes);
         assert_eq!(again.slides[0].shapes.len(), back.slides[0].shapes.len());
+    }
+
+    #[test]
+    fn tables_round_trip_with_spans_and_cell_formatting() {
+        use crate::odp_shapes::{OdpCell, OdpRow, OdpTable};
+        let cell = |t: &str, fill: Paint| OdpCell {
+            col_span: 1,
+            row_span: 1,
+            fill,
+            borders: [
+                Some(("000000".into(), 12_700)),
+                None,
+                Some(("FF0000".into(), 25_400)),
+                Some(("000000".into(), 12_700)),
+            ],
+            padding: [Some(91_440), Some(91_440), Some(45_720), Some(45_720)],
+            anchor: Some("ctr".into()),
+            paragraphs: if t.is_empty() {
+                Vec::new()
+            } else {
+                vec![OdpParagraph {
+                    runs: vec![OdpRun {
+                        text: t.into(),
+                        bold: true,
+                        size: Some(1400),
+                        color: Some("FFFFFF".into()),
+                        ..OdpRun::default()
+                    }],
+                    align: Some("ctr".into()),
+                    ..OdpParagraph::default()
+                }]
+            },
+            ..OdpCell::default()
+        };
+        let mut span = cell("Gộp", Paint::Solid("4472C4".into()));
+        span.col_span = 2;
+        let covered = OdpCell {
+            covered: true,
+            ..cell("", Paint::None)
+        };
+        let table = OdpTable {
+            columns: vec![1_270_000, 2_540_000],
+            rows: vec![
+                OdpRow {
+                    height: 381_000,
+                    cells: vec![span, covered],
+                },
+                OdpRow {
+                    height: 508_000,
+                    cells: vec![
+                        cell("A", Paint::None),
+                        cell("B", Paint::Solid("D9E2F3".into())),
+                    ],
+                },
+            ],
+        };
+        let deck = OdpDeck {
+            width: 12_192_000,
+            height: 6_858_000,
+            slides: vec![OdpSlide {
+                shapes: vec![OdpShape {
+                    geometry: "table".into(),
+                    x: 635_000,
+                    y: 1_270_000,
+                    cx: 3_810_000,
+                    cy: 889_000,
+                    table: Some(table),
+                    ..OdpShape::default()
+                }],
+                name: "page1".into(),
+                ..OdpSlide::default()
+            }],
+        };
+        let back = read_odp_deck(&write_odp_deck(&deck).unwrap()).unwrap();
+        assert_eq!(back.slides[0], deck.slides[0]);
     }
 }

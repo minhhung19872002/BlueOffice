@@ -116,6 +116,8 @@ pub mod ns {
     pub const MANIFEST: &str = "urn:oasis:names:tc:opendocument:xmlns:manifest:1.0";
     /// `of:` namespace (OpenFormula formulas).
     pub const OF: &str = "urn:oasis:names:tc:opendocument:xmlns:of:1.2";
+    /// §3.10 application settings (`settings.xml`).
+    pub const CONFIG: &str = "urn:oasis:names:tc:opendocument:xmlns:config:1.0";
     /// Dublin Core (`dc:creator`, `dc:date`).
     pub const DC: &str = "http://purl.org/dc/elements/1.1/";
     /// ODF 1.3 Part 3, §16.29 data styles.

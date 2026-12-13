@@ -1127,8 +1127,8 @@ fn default_digit_px(wb: &Workbook) -> f64 {
 /// Most rows given a height or hidden from one `.ods` sheet (rows beyond keep the default).
 const ODS_MAX_ROW_INFOS: u32 = 1 << 17;
 
-/// `.ods` column widths, fixed row heights, hidden rows/columns, merged areas, comments and
-/// visibility → the sheet.
+/// `.ods` column widths, fixed row heights, hidden rows/columns, merged areas, comments,
+/// visibility and frozen panes → the sheet.
 fn ods_axes_to_sheet(os: &bo_odf::Sheet, ws: &mut Worksheet) {
     use bo_model::sheet::{CellRange, CellRef, ColInfo, RowInfo};
     // §18.3.1.13 widths in characters of a 7 px digit (the 11 pt default font).
@@ -1173,6 +1173,23 @@ fn ods_axes_to_sheet(os: &bo_odf::Sheet, ws: &mut Worksheet) {
         }));
     if os.hidden {
         ws.state = bo_model::sheet::SheetState::Hidden;
+    }
+    if let Some((cols, rows)) = os.freeze {
+        let active = match (cols > 0, rows > 0) {
+            (true, true) => "bottomRight",
+            (false, true) => "bottomLeft",
+            _ => "topRight",
+        };
+        if ws.views.is_empty() {
+            ws.views.push(bo_model::sheet::SheetView::default());
+        }
+        ws.views[0].pane = Some(bo_model::sheet::Pane {
+            x_split: f64::from(cols),
+            y_split: f64::from(rows),
+            top_left_cell: Some(CellRef::new(rows, cols).to_string()),
+            active_pane: Some(active.to_owned()),
+            state: bo_model::sheet::PaneState::Frozen,
+        });
     }
     ws.merges.extend(os.merges.iter().map(|m| {
         CellRange::new(
@@ -1245,6 +1262,14 @@ fn sheet_axes_to_ods(wb: &Workbook, ws: &Worksheet, out: &mut bo_odf::Sheet) {
         })
         .collect();
     out.hidden = ws.state != bo_model::sheet::SheetState::Visible;
+    // §18.3.1.66 pane with state="frozen": xSplit columns, ySplit rows.
+    out.freeze = ws
+        .views
+        .first()
+        .and_then(|v| v.pane.as_ref())
+        .filter(|p| p.state == bo_model::sheet::PaneState::Frozen)
+        .map(|p| (p.x_split.max(0.0) as u32, p.y_split.max(0.0) as u32))
+        .filter(|f| f.0 > 0 || f.1 > 0);
     out.merges = ws
         .merges
         .iter()
@@ -3330,6 +3355,26 @@ mod tests {
         let mut back = SheetEngine::with_bundled_fonts();
         back.open(&ods, "links-3.ods").unwrap();
         assert_eq!(links(&back), want);
+    }
+
+    #[test]
+    fn ods_keeps_frozen_panes() {
+        for name in ["panes-1.xlsx", "panes-2.xlsx"] {
+            let bytes = std::fs::read(format!(
+                "{}/../../tests/corpus/sheet/{name}",
+                env!("CARGO_MANIFEST_DIR")
+            ))
+            .unwrap();
+            let mut e = SheetEngine::with_bundled_fonts();
+            e.open(&bytes, name).unwrap();
+            let pane = |e: &SheetEngine| e.workbook().unwrap().sheets[0].views[0].pane.clone();
+            let want = pane(&e);
+            assert!(want.is_some());
+            let ods = e.save("ods", 0).unwrap();
+            let mut back = SheetEngine::with_bundled_fonts();
+            back.open(&ods, "a.ods").unwrap();
+            assert_eq!(pane(&back), want, "{name}");
+        }
     }
 
     #[test]

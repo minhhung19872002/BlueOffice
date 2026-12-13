@@ -106,6 +106,110 @@ pub struct Sheet {
     pub comments: Vec<CellComment>,
     /// Hidden sheet: its table style's §19.689 `table:display="false"`.
     pub hidden: bool,
+    /// Frozen (columns, rows) at the top left, kept in `settings.xml` (§3.10) under the
+    /// view settings items `HorizontalSplitMode` / `VerticalSplitMode` = 2 and their positions.
+    pub freeze: Option<(u32, u32)>,
+}
+
+/// `settings.xml` with the frozen panes of the sheets, if any.
+fn settings_xml(doc: &SpreadsheetDoc) -> Option<Vec<u8>> {
+    let frozen: Vec<(&Sheet, (u32, u32))> = doc
+        .sheets
+        .iter()
+        .filter_map(|s| s.freeze.filter(|f| f.0 > 0 || f.1 > 0).map(|f| (s, f)))
+        .collect();
+    if frozen.is_empty() {
+        return None;
+    }
+    let item = |name: &str, ty: &str, v: u32| {
+        format!(
+            r#"<config:config-item config:name="{name}" config:type="{ty}">{v}</config:config-item>"#
+        )
+    };
+    let mut x = String::from(concat!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n",
+        r#"<office:document-settings xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" "#,
+        r#"xmlns:config="urn:oasis:names:tc:opendocument:xmlns:config:1.0" office:version="1.3">"#,
+        r#"<office:settings><config:config-item-set config:name="ooo:view-settings">"#,
+        r#"<config:config-item-map-indexed config:name="Views"><config:config-item-map-entry>"#,
+        r#"<config:config-item config:name="ViewId" config:type="string">view1</config:config-item>"#,
+        r#"<config:config-item-map-named config:name="Tables">"#
+    ));
+    for (s, (cols, rows)) in frozen {
+        x.push_str(&format!(
+            r#"<config:config-item-map-entry config:name="{}">"#,
+            escape(&s.name)
+        ));
+        // Split mode 2 = frozen; the position is the number of frozen columns / rows.
+        x.push_str(&item(
+            "HorizontalSplitMode",
+            "short",
+            if cols > 0 { 2 } else { 0 },
+        ));
+        x.push_str(&item(
+            "VerticalSplitMode",
+            "short",
+            if rows > 0 { 2 } else { 0 },
+        ));
+        x.push_str(&item("HorizontalSplitPosition", "int", cols));
+        x.push_str(&item("VerticalSplitPosition", "int", rows));
+        x.push_str(&item("ActiveSplitRange", "short", 2));
+        x.push_str(&item("PositionLeft", "int", 0));
+        x.push_str(&item("PositionRight", "int", cols));
+        x.push_str(&item("PositionTop", "int", 0));
+        x.push_str(&item("PositionBottom", "int", rows));
+        x.push_str("</config:config-item-map-entry>");
+    }
+    x.push_str("</config:config-item-map-named></config:config-item-map-entry></config:config-item-map-indexed></config:config-item-set></office:settings></office:document-settings>");
+    Some(x.into_bytes())
+}
+
+/// Frozen (columns, rows) by sheet name from `settings.xml`.
+fn read_freezes(settings: &Element) -> std::collections::HashMap<String, (u32, u32)> {
+    use crate::ns::CONFIG;
+    let mut out = std::collections::HashMap::new();
+    let Some(set) = settings.child(OFFICE, "settings") else {
+        return out;
+    };
+    let views = set
+        .children_named(CONFIG, "config-item-set")
+        .filter(|s| s.attr(CONFIG, "name") == Some("ooo:view-settings"))
+        .flat_map(|s| s.children_named(CONFIG, "config-item-map-indexed"))
+        .filter(|m| m.attr(CONFIG, "name") == Some("Views"))
+        .flat_map(|m| m.children_named(CONFIG, "config-item-map-entry"));
+    // The first view only.
+    let Some(view) = views.into_iter().next() else {
+        return out;
+    };
+    let tables = view
+        .children_named(CONFIG, "config-item-map-named")
+        .find(|m| m.attr(CONFIG, "name") == Some("Tables"));
+    for entry in tables
+        .into_iter()
+        .flat_map(|t| t.children_named(CONFIG, "config-item-map-entry"))
+    {
+        let get = |name: &str| {
+            entry
+                .children_named(CONFIG, "config-item")
+                .find(|i| i.attr(CONFIG, "name") == Some(name))
+                .and_then(|i| paragraph_text(i).trim().parse::<u32>().ok())
+                .unwrap_or(0)
+        };
+        let cols = if get("HorizontalSplitMode") == 2 {
+            get("HorizontalSplitPosition").min(MAX_COLS - 1)
+        } else {
+            0
+        };
+        let rows = if get("VerticalSplitMode") == 2 {
+            get("VerticalSplitPosition").min(MAX_ROWS - 1)
+        } else {
+            0
+        };
+        if let (Some(name), true) = (entry.attr(CONFIG, "name"), cols > 0 || rows > 0) {
+            out.insert(name.to_owned(), (cols, rows));
+        }
+    }
+    out
 }
 
 /// A comment on a cell: `office:annotation` with `dc:creator` and paragraphs.
@@ -504,6 +608,11 @@ pub fn read_ods(bytes: &[u8]) -> Result<SpreadsheetDoc> {
     let mut doc = SpreadsheetDoc::default();
     let mut sizes = AxisStyles::default();
     let mut hidden_tables = std::collections::HashSet::new();
+    let freezes = pkg
+        .file("settings.xml")
+        .and_then(|b| dom::parse(b, "settings.xml").ok())
+        .map(|s| read_freezes(&s))
+        .unwrap_or_default();
     // Data styles live in content.xml's automatic styles or in styles.xml.
     let mut codes = Vec::new();
     if let Some(Ok(styles)) = pkg.file("styles.xml").map(|b| dom::parse(b, "styles.xml")) {
@@ -591,6 +700,9 @@ pub fn read_ods(bytes: &[u8]) -> Result<SpreadsheetDoc> {
             hidden: t
                 .attr(TABLE, "style-name")
                 .is_some_and(|n| hidden_tables.contains(n)),
+            freeze: freezes
+                .get(t.attr(TABLE, "name").unwrap_or_default())
+                .copied(),
         });
     }
     Ok(doc)
@@ -1305,14 +1417,15 @@ pub fn write_ods(doc: &SpreadsheetDoc) -> Result<Vec<u8>> {
     let styles = format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-styles {XMLNS}><office:styles/></office:document-styles>"
     );
-    OdfPackage::write(
-        MIME_ODS,
-        &[
-            ("content.xml", "text/xml", content.into_bytes()),
-            ("styles.xml", "text/xml", styles.into_bytes()),
-            ("meta.xml", "text/xml", meta_xml()),
-        ],
-    )
+    let mut files = vec![
+        ("content.xml", "text/xml", content.into_bytes()),
+        ("styles.xml", "text/xml", styles.into_bytes()),
+        ("meta.xml", "text/xml", meta_xml()),
+    ];
+    if let Some(settings) = settings_xml(doc) {
+        files.push(("settings.xml", "text/xml", settings));
+    }
+    OdfPackage::write(MIME_ODS, &files)
 }
 
 #[cfg(test)]
@@ -1436,6 +1549,7 @@ mod tests {
                         },
                     ],
                     hidden: false,
+                    freeze: Some((1, 2)),
                 },
                 Sheet {
                     name: "Trống".into(),

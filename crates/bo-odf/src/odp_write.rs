@@ -25,8 +25,7 @@ use crate::{Result, MIME_ODP};
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
-const NS_PRESENTATION: &str =
-    r#"xmlns:presentation="urn:oasis:names:tc:opendocument:xmlns:presentation:1.0""#;
+const NS_PRESENTATION: &str = r#"xmlns:presentation="urn:oasis:names:tc:opendocument:xmlns:presentation:1.0" xmlns:smil="urn:oasis:names:tc:opendocument:xmlns:smil-compatible:1.0""#;
 
 /// An ODF length in points of `emu` (1 pt = 12 700 EMU).
 fn pt(emu: i64) -> String {
@@ -690,6 +689,40 @@ fn write_shape(out: &mut String, styles: &mut Styles, pics: &mut Pictures, s: &O
     );
 }
 
+/// Transition attributes of a page style (§20.226 `smil:type`, §20.225 `smil:subtype`,
+/// §20.222 `smil:direction`, §20.223 `smil:fadeColor`, §20.218 `presentation:transition-speed`,
+/// §20.208 `presentation:transition-type` with §20.193 `presentation:duration`).
+fn transition_attrs(t: &crate::odp_shapes::OdpTransition) -> String {
+    let mut a = String::new();
+    if let Some(ms) = t.advance_after_ms {
+        let _ = write!(
+            a,
+            r#" presentation:transition-type="automatic" presentation:duration="PT{}S""#,
+            fmt_num(f64::from(ms) / 1000.0, 3)
+        );
+    }
+    if let Some(sp) = t
+        .speed
+        .as_deref()
+        .filter(|s| matches!(*s, "slow" | "medium" | "fast"))
+    {
+        let _ = write!(a, r#" presentation:transition-speed="{sp}""#);
+    }
+    if !t.smil_type.is_empty() {
+        let _ = write!(a, r#" smil:type="{}""#, escape(&t.smil_type));
+        if !t.subtype.is_empty() {
+            let _ = write!(a, r#" smil:subtype="{}""#, escape(&t.subtype));
+        }
+        if t.reverse {
+            a.push_str(r#" smil:direction="reverse""#);
+        }
+        if let Some(c) = &t.fade_color {
+            let _ = write!(a, r##" smil:fadeColor="#{c}""##);
+        }
+    }
+    a
+}
+
 /// The `draw:enhanced-path` of free outlines (§19.145: `M L Q C Z`, `F` nofill and `S`
 /// nostroke for the sub-path set, `N` ending it).
 fn enhanced_path(paths: &[crate::odp_shapes::OdpPath]) -> String {
@@ -736,25 +769,23 @@ fn write_slide(
         .background_gradient
         .as_ref()
         .map(|g| styles.gradient(g));
-    let bg = if let Some(name) = bg_gradient {
-        Some(styles.get(
-            "drawing-page",
-            "dp",
-            format!(
-                r#"<style:drawing-page-properties draw:fill="gradient" draw:fill-gradient-name="{name}"/>"#
-            ),
-        ))
+    let mut props = if let Some(name) = bg_gradient {
+        format!(r#" draw:fill="gradient" draw:fill-gradient-name="{name}""#)
     } else {
-        slide.background.as_ref().map(|c| {
-            styles.get(
-                "drawing-page",
-                "dp",
-                format!(
-                    r##"<style:drawing-page-properties draw:fill="solid" draw:fill-color="#{c}"/>"##
-                ),
-            )
+        slide.background.as_ref().map_or_else(String::new, |c| {
+            format!(r##" draw:fill="solid" draw:fill-color="#{c}""##)
         })
     };
+    if let Some(t) = &slide.transition {
+        props.push_str(&transition_attrs(t));
+    }
+    let bg = (!props.is_empty()).then(|| {
+        styles.get(
+            "drawing-page",
+            "dp",
+            format!("<style:drawing-page-properties{props}/>"),
+        )
+    });
     let _ = write!(
         out,
         r#"<draw:page draw:name="{}"{} draw:master-page-name="Default">"#,
@@ -873,6 +904,7 @@ mod tests {
                     name: "Mở đầu".into(),
                     background: Some("FFF2CC".into()),
                     background_gradient: None,
+                    transition: None,
                     notes: vec!["Ghi chú người trình bày".into()],
                     shapes: vec![
                         OdpShape {
@@ -1395,5 +1427,44 @@ mod tests {
         };
         let back = read_odp_deck(&write_odp_deck(&deck).unwrap()).unwrap();
         assert_eq!(back.slides[0].shapes[0].shadow.as_ref(), Some(&shadow));
+    }
+
+    #[test]
+    fn transitions_round_trip_on_page_styles() {
+        use crate::odp_shapes::OdpTransition;
+        let t = OdpTransition {
+            smil_type: "barWipe".into(),
+            subtype: "topToBottom".into(),
+            reverse: true,
+            fade_color: None,
+            speed: Some("fast".into()),
+            advance_after_ms: Some(2500),
+        };
+        let deck = OdpDeck {
+            width: 12_192_000,
+            height: 6_858_000,
+            slides: vec![
+                OdpSlide {
+                    name: "page1".into(),
+                    transition: Some(t.clone()),
+                    ..OdpSlide::default()
+                },
+                OdpSlide {
+                    name: "page2".into(),
+                    background: Some("FFFFFF".into()),
+                    transition: Some(OdpTransition {
+                        smil_type: "fade".into(),
+                        subtype: "fadeOverColor".into(),
+                        fade_color: Some("000000".into()),
+                        ..OdpTransition::default()
+                    }),
+                    ..OdpSlide::default()
+                },
+            ],
+        };
+        let back = read_odp_deck(&write_odp_deck(&deck).unwrap()).unwrap();
+        assert_eq!(back.slides[0].transition.as_ref(), Some(&t));
+        assert_eq!(back.slides[1].transition, deck.slides[1].transition);
+        assert_eq!(back.slides[1].background.as_deref(), Some("FFFFFF"));
     }
 }

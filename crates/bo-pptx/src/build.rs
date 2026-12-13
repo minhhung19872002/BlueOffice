@@ -56,6 +56,47 @@ pub struct SlideSpec {
     pub background: Option<String>,
     /// Gradient background (over `background`).
     pub background_gradient: Option<GradientSpec>,
+    /// Slide transition (§19.3.1.50 `transition`).
+    pub transition: Option<TransitionSpec>,
+}
+
+/// A slide transition (§19.3.1.50 `transition`).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct TransitionSpec {
+    /// Local name of the effect element (`fade`, `push`, `wipe`, `cover`, `pull`, `split`,
+    /// `dissolve`, `circle`, …); empty: no effect element (a cut).
+    pub effect: String,
+    /// Attributes of the effect element (`dir`, `orient`, `thruBlk`, …).
+    pub attrs: Vec<(String, String)>,
+    /// §19.7.54 `ST_TransitionSpeed`: `fast`, `med`, `slow`.
+    pub speed: Option<String>,
+    /// `advTm`: advance after this many milliseconds.
+    pub advance_after_ms: Option<u32>,
+}
+
+/// `p:transition` of a transition spec (attributes `spd`, `advTm`; one effect child).
+fn transition_xml(t: &TransitionSpec) -> String {
+    let mut a = String::new();
+    if let Some(sp) = t
+        .speed
+        .as_deref()
+        .filter(|s| matches!(*s, "fast" | "med" | "slow"))
+    {
+        let _ = write!(a, r#" spd="{sp}""#);
+    }
+    if let Some(ms) = t.advance_after_ms {
+        let _ = write!(a, r#" advTm="{ms}""#);
+    }
+    let effect = if t.effect.is_empty() {
+        String::new()
+    } else {
+        let mut attrs = String::new();
+        for (k, v) in &t.attrs {
+            let _ = write!(attrs, r#" {}="{}""#, escape(k), escape(v));
+        }
+        format!("<p:{}{attrs}/>", escape(&t.effect))
+    };
+    format!("<p:transition{a}>{effect}</p:transition>")
 }
 
 /// Placeholder role of a shape (§19.7.10 `ST_PlaceholderType`).
@@ -1057,11 +1098,16 @@ pub fn build_pptx(deck: &DeckSpec) -> Result<Vec<u8>, bo_opc::OpcError> {
                 })
                 .unwrap_or_default()
         };
+        let transition = s
+            .transition
+            .as_ref()
+            .map(transition_xml)
+            .unwrap_or_default();
         let name = format!("/ppt/slides/slide{}.xml", i + 1);
         pkg.put_part(
             &name,
             format!(
-                r"{DECL}<p:sld {NS}><p:cSld>{bg}<p:spTree>{TREE_HEAD}{shapes}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>"
+                r"{DECL}<p:sld {NS}><p:cSld>{bg}<p:spTree>{TREE_HEAD}{shapes}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>{transition}</p:sld>"
             )
             .into_bytes(),
         );
@@ -1112,6 +1158,7 @@ mod tests {
             slides: vec![
                 SlideSpec {
                     background_gradient: None,
+                    transition: None,
                     layout: LayoutKind::Title,
                     shapes: vec![ShapeSpec {
                         placeholder: Some(Placeholder::CenterTitle),

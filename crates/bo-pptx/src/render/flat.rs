@@ -328,6 +328,8 @@ pub struct FlatSlide {
     pub background_gradient: Option<FlatGradient>,
     /// Speaker notes, one entry per paragraph.
     pub notes: Vec<String>,
+    /// Slide transition (§19.3.1.50), as the slide has it.
+    pub transition: Option<bo_model::slide::Transition>,
 }
 
 /// A presentation.
@@ -914,7 +916,10 @@ pub fn flatten_slide_with(
         levels.push(Level::Layout(slide.layout));
     }
     levels.push(Level::Slide(index));
-    let mut out = FlatSlide::default();
+    let mut out = FlatSlide {
+        transition: slide.transition.clone(),
+        ..FlatSlide::default()
+    };
     // Background: the nearest level that defines one (§19.3.1.1 bg).
     let mut bg_levels = vec![Level::Slide(index), Level::Layout(slide.layout)];
     if let Some(m) = master {

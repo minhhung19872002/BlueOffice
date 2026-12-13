@@ -164,6 +164,7 @@ pub(crate) fn ppt_deck(deck: &bo_binary::PptDeck) -> DeckSpec {
             notes: slide.notes.clone(),
             background: None,
             background_gradient: None,
+            transition: None,
         });
     }
     out
@@ -260,6 +261,7 @@ pub(crate) fn odp_deck(deck: &bo_odf::OdpDeck) -> DeckSpec {
             notes: slide.notes.clone(),
             background: slide.background.clone(),
             background_gradient: slide.background_gradient.as_ref().map(gradient_spec),
+            transition: slide.transition.as_ref().map(transition_spec),
         });
     }
     out
@@ -404,6 +406,262 @@ fn flat_paragraphs(paras: &[bo_pptx::FlatParagraph]) -> Vec<bo_odf::OdpParagraph
             numbered: p.numbered,
         })
         .collect()
+}
+
+/// The SMIL `from…` subtype for a PresentationML direction (§19.7.53 ST_TransitionSideDirectionType:
+/// the direction the slide moves; `l` comes in from the right).
+fn from_side(dir: &str) -> &'static str {
+    match dir {
+        "r" => "fromLeft",
+        "u" => "fromBottom",
+        "d" => "fromTop",
+        // §19.7.52 ST_TransitionEightDirectionType diagonals.
+        "rd" => "fromTopLeft",
+        "ld" => "fromTopRight",
+        "ru" => "fromBottomLeft",
+        "lu" => "fromBottomRight",
+        _ => "fromRight",
+    }
+}
+
+/// The PresentationML direction of a SMIL `from…` subtype (inverse of [`from_side`]).
+fn side_of(subtype: &str) -> &'static str {
+    match subtype {
+        "fromLeft" => "r",
+        "fromBottom" => "u",
+        "fromTop" => "d",
+        "fromTopLeft" => "rd",
+        "fromTopRight" => "ld",
+        "fromBottomLeft" => "ru",
+        "fromBottomRight" => "lu",
+        _ => "l",
+    }
+}
+
+/// Pin-wheel blades (SMIL `pinWheelWipe` / `clockWipe`) for §19.3.1.55 wheel `spokes`.
+const WHEELS: [(&str, &str, &str); 6] = [
+    ("1", "clockWipe", "clockwiseTwelve"),
+    ("2", "pinWheelWipe", "twoBladeVertical"),
+    ("3", "pinWheelWipe", "threeBlade"),
+    ("4", "pinWheelWipe", "fourBlade"),
+    ("8", "pinWheelWipe", "eightBlade"),
+    ("1", "pinWheelWipe", "oneBlade"),
+];
+
+/// A PresentationML transition (§19.3.1.50) as an ODF page transition (SMIL 2.0 types and
+/// subtypes as ODF lists them, §20.226 / §20.225): the effect, its speed (§19.7.54 fast /
+/// med / slow, or [MS-PPTX] p14:dur in thirds of a second) and the automatic advance.
+/// Effects without a SMIL counterpart become a cross-fade.
+fn odp_transition(t: &bo_model::slide::Transition) -> Option<bo_odf::OdpTransition> {
+    use bo_model::slide::TransitionKind as K;
+    let attr = |k: &str| {
+        t.attrs
+            .iter()
+            .find(|(n, _)| n == k)
+            .map(|(_, v)| v.as_str())
+            .or(if k == "dir" { t.dir.as_deref() } else { None })
+    };
+    let dir = attr("dir");
+    let (ty, sub, reverse, fade): (&str, &str, bool, Option<&str>) = match &t.kind {
+        None | Some(K::Cut) => ("", "", false, None),
+        Some(K::Fade) if matches!(attr("thruBlk"), Some("1" | "true")) => {
+            ("fade", "fadeOverColor", false, Some("000000"))
+        }
+        Some(K::Push) => ("pushWipe", from_side(dir.unwrap_or("l")), false, None),
+        Some(K::Cover) => ("slideWipe", from_side(dir.unwrap_or("l")), false, None),
+        Some(K::Pull) => ("slideWipe", from_side(dir.unwrap_or("l")), true, None),
+        Some(K::Wipe) => match dir.unwrap_or("l") {
+            "r" => ("barWipe", "leftToRight", false, None),
+            "u" => ("barWipe", "topToBottom", true, None),
+            "d" => ("barWipe", "topToBottom", false, None),
+            _ => ("barWipe", "leftToRight", true, None),
+        },
+        Some(K::Split) => (
+            "barnDoorWipe",
+            if attr("orient") == Some("vert") {
+                "vertical"
+            } else {
+                "horizontal"
+            },
+            dir == Some("in"),
+            None,
+        ),
+        Some(K::Random) => ("random", "random", false, None),
+        Some(K::Other(name)) => match name.as_str() {
+            "dissolve" => ("dissolve", "default", false, None),
+            "circle" => ("ellipseWipe", "circle", false, None),
+            "diamond" => ("irisWipe", "diamond", false, None),
+            "blinds" => (
+                "blindsWipe",
+                if dir == Some("vert") {
+                    "vertical"
+                } else {
+                    "horizontal"
+                },
+                false,
+                None,
+            ),
+            "checker" => (
+                "checkerBoardWipe",
+                if dir == Some("vert") {
+                    "down"
+                } else {
+                    "across"
+                },
+                false,
+                None,
+            ),
+            "randomBar" => (
+                "randomBarWipe",
+                if dir == Some("vert") {
+                    "vertical"
+                } else {
+                    "horizontal"
+                },
+                false,
+                None,
+            ),
+            "wedge" => ("fanWipe", "centerTop", false, None),
+            "wheel" => {
+                let spokes = attr("spokes").unwrap_or("4");
+                let w = WHEELS[..5]
+                    .iter()
+                    .find(|w| w.0 == spokes)
+                    .unwrap_or(&WHEELS[3]);
+                (w.1, w.2, false, None)
+            }
+            "plus" => ("fourBoxWipe", "cornersOut", false, None),
+            "comb" => (
+                "pushWipe",
+                if dir == Some("vert") {
+                    "combVertical"
+                } else {
+                    "combHorizontal"
+                },
+                false,
+                None,
+            ),
+            "zoom" => ("irisWipe", "rectangle", dir == Some("in"), None),
+            "newsflash" => ("zoom", "rotateIn", false, None),
+            "strips" => (
+                "waterfallWipe",
+                if matches!(dir, Some("ld" | "lu")) {
+                    "horizontalRight"
+                } else {
+                    "horizontalLeft"
+                },
+                matches!(dir, Some("ru" | "lu")),
+                None,
+            ),
+            _ => ("fade", "crossfade", false, None),
+        },
+        Some(K::Fade) => ("fade", "crossfade", false, None),
+    };
+    let speed = match (t.dur_ms, t.speed.as_deref()) {
+        (Some(ms), _) if ms <= 600 => Some("fast"),
+        (Some(ms), _) if ms <= 900 => Some("medium"),
+        (Some(_), _) | (None, Some("slow")) => Some("slow"),
+        (None, Some("fast")) => Some("fast"),
+        (None, Some("med")) => Some("medium"),
+        (None, _) => None,
+    };
+    let out = bo_odf::OdpTransition {
+        smil_type: ty.into(),
+        subtype: sub.into(),
+        reverse,
+        fade_color: fade.map(Into::into),
+        speed: speed.map(Into::into),
+        advance_after_ms: t.advance_after_ms,
+    };
+    (!out.smil_type.is_empty() || out.advance_after_ms.is_some()).then_some(out)
+}
+
+/// An ODF page transition as a PresentationML one (inverse of [`odp_transition`]).
+fn transition_spec(t: &bo_odf::OdpTransition) -> bo_pptx::build::TransitionSpec {
+    let one = |k: &str, v: &str| vec![(k.to_owned(), v.to_owned())];
+    let horz_vert = |s: &str| {
+        if s == "vertical" || s == "down" {
+            "vert"
+        } else {
+            "horz"
+        }
+    };
+    let (effect, attrs) = match (t.smil_type.as_str(), t.subtype.as_str()) {
+        ("", _) => (String::new(), Vec::new()),
+        ("fade", "fadeOverColor" | "fadeToColor" | "fadeFromColor") => {
+            ("fade".into(), one("thruBlk", "1"))
+        }
+        ("pushWipe", s) if s.starts_with("from") => ("push".into(), one("dir", side_of(s))),
+        ("slideWipe", s) => (
+            if t.reverse { "pull" } else { "cover" }.into(),
+            one("dir", side_of(s)),
+        ),
+        ("barWipe", s) => {
+            let dir = match (s == "topToBottom", t.reverse) {
+                (false, false) => "r",
+                (false, true) => "l",
+                (true, false) => "d",
+                (true, true) => "u",
+            };
+            ("wipe".into(), one("dir", dir))
+        }
+        ("barnDoorWipe", s) => (
+            "split".into(),
+            vec![
+                (
+                    "orient".to_owned(),
+                    if s == "vertical" { "vert" } else { "horz" }.to_owned(),
+                ),
+                (
+                    "dir".to_owned(),
+                    if t.reverse { "in" } else { "out" }.to_owned(),
+                ),
+            ],
+        ),
+        ("dissolve", _) => ("dissolve".into(), Vec::new()),
+        ("ellipseWipe", _) => ("circle".into(), Vec::new()),
+        ("irisWipe", "diamond") => ("diamond".into(), Vec::new()),
+        ("blindsWipe", s) => ("blinds".into(), one("dir", horz_vert(s))),
+        ("checkerBoardWipe", s) => ("checker".into(), one("dir", horz_vert(s))),
+        ("randomBarWipe", s) => ("randomBar".into(), one("dir", horz_vert(s))),
+        ("fanWipe", _) => ("wedge".into(), Vec::new()),
+        ("clockWipe" | "pinWheelWipe", s) => (
+            "wheel".into(),
+            one(
+                "spokes",
+                WHEELS.iter().find(|w| w.2 == s).map_or("1", |w| w.0),
+            ),
+        ),
+        ("fourBoxWipe", _) => ("plus".into(), Vec::new()),
+        ("pushWipe", "combVertical") => ("comb".into(), one("dir", "vert")),
+        ("pushWipe", "combHorizontal") => ("comb".into(), one("dir", "horz")),
+        ("irisWipe", "rectangle") => (
+            "zoom".into(),
+            one("dir", if t.reverse { "in" } else { "out" }),
+        ),
+        ("random", _) => ("random".into(), Vec::new()),
+        ("zoom", "rotateIn") => ("newsflash".into(), Vec::new()),
+        ("waterfallWipe", s) => {
+            let dir = match (s == "horizontalRight", t.reverse) {
+                (false, false) => "rd",
+                (false, true) => "ru",
+                (true, false) => "ld",
+                (true, true) => "lu",
+            };
+            ("strips".into(), one("dir", dir))
+        }
+        // A plain fade, and SMIL types without a PresentationML effect.
+        _ => ("fade".into(), Vec::new()),
+    };
+    bo_pptx::build::TransitionSpec {
+        effect,
+        attrs,
+        speed: t
+            .speed
+            .as_deref()
+            .map(|s| if s == "medium" { "med" } else { s }.to_owned()),
+        advance_after_ms: t.advance_after_ms,
+    }
 }
 
 /// An ODF shadow (§20.136) as a DrawingML outer shadow (§20.1.8.49 outerShdw): the
@@ -793,6 +1051,7 @@ pub(crate) fn odp_from_flat(deck: &bo_pptx::FlatDeck) -> bo_odf::OdpDeck {
                 name: format!("page{}", i + 1),
                 background: s.background.map(hex3),
                 background_gradient: s.background_gradient.as_ref().map(odp_gradient),
+                transition: s.transition.as_ref().and_then(odp_transition),
                 notes: s.notes.clone(),
                 shapes: s
                     .shapes
@@ -961,5 +1220,69 @@ mod tests {
         assert_eq!((s.dist, s.alpha, s.blur), (50_000, 60_000, 0));
         // atan2(4, 3) ≈ 53.13°.
         assert!((s.dir - 3_187_806).abs() < 100, "{}", s.dir);
+    }
+
+    #[test]
+    fn classic_transitions_survive_odp_page_styles() {
+        use bo_model::slide::{Transition, TransitionKind as K};
+        let cases: Vec<(K, Vec<(&str, &str)>)> = vec![
+            (K::Fade, vec![]),
+            (K::Fade, vec![("thruBlk", "1")]),
+            (K::Push, vec![("dir", "u")]),
+            (K::Wipe, vec![("dir", "r")]),
+            (K::Cover, vec![("dir", "rd")]),
+            (K::Pull, vec![("dir", "l")]),
+            (K::Split, vec![("orient", "vert"), ("dir", "in")]),
+            (K::Random, vec![]),
+            (K::Other("dissolve".into()), vec![]),
+            (K::Other("circle".into()), vec![]),
+            (K::Other("diamond".into()), vec![]),
+            (K::Other("plus".into()), vec![]),
+            (K::Other("wedge".into()), vec![]),
+            (K::Other("wheel".into()), vec![("spokes", "8")]),
+            (K::Other("blinds".into()), vec![("dir", "vert")]),
+            (K::Other("checker".into()), vec![("dir", "vert")]),
+            (K::Other("comb".into()), vec![("dir", "vert")]),
+            (K::Other("randomBar".into()), vec![("dir", "vert")]),
+            (K::Other("zoom".into()), vec![("dir", "in")]),
+            (K::Other("strips".into()), vec![("dir", "lu")]),
+            (K::Other("newsflash".into()), vec![]),
+        ];
+        for (kind, attrs) in cases {
+            let t = Transition {
+                kind: Some(kind.clone()),
+                dir: None,
+                speed: Some("slow".into()),
+                dur_ms: None,
+                advance_on_click: None,
+                advance_after_ms: Some(4000),
+                attrs: attrs
+                    .iter()
+                    .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                    .collect(),
+                sound: None,
+                source: None,
+            };
+            let back = transition_spec(&odp_transition(&t).unwrap());
+            let name = match &kind {
+                K::Fade => "fade",
+                K::Push => "push",
+                K::Wipe => "wipe",
+                K::Cover => "cover",
+                K::Pull => "pull",
+                K::Split => "split",
+                K::Random => "random",
+                K::Other(n) => n.as_str(),
+                K::Cut => "cut",
+            };
+            assert_eq!(back.effect, name, "{kind:?}");
+            let mut want: Vec<(String, String)> = t.attrs.clone();
+            let mut got = back.attrs.clone();
+            want.sort();
+            got.sort();
+            assert_eq!(got, want, "{kind:?}");
+            assert_eq!(back.speed.as_deref(), Some("slow"));
+            assert_eq!(back.advance_after_ms, Some(4000));
+        }
     }
 }

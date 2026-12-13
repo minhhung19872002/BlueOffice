@@ -29,7 +29,7 @@ pub use formula::{from_openformula, to_openformula};
 pub use odp::{read_odp, write_odp, Presentation, Slide, TextFrame};
 pub use odp_shapes::{
     read_odp_deck, OdpCell, OdpDash, OdpDeck, OdpGradient, OdpHatch, OdpMarker, OdpParagraph,
-    OdpPath, OdpRow, OdpRun, OdpSeg, OdpShadow, OdpShape, OdpSlide, OdpTable, Paint,
+    OdpPath, OdpRow, OdpRun, OdpSeg, OdpShadow, OdpShape, OdpSlide, OdpTable, OdpTransition, Paint,
 };
 pub use odp_write::write_odp_deck;
 pub use ods::{read_ods, write_ods, Cell, CellStyle, CellValue, Sheet, SpreadsheetDoc};
@@ -101,6 +101,8 @@ pub mod ns {
     pub const SVG: &str = "urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0";
     /// `presentation:` namespace.
     pub const PRESENTATION: &str = "urn:oasis:names:tc:opendocument:xmlns:presentation:1.0";
+    /// `smil:` namespace (SMIL 2.0 compatible transition attributes).
+    pub const SMIL: &str = "urn:oasis:names:tc:opendocument:xmlns:smil-compatible:1.0";
     /// `meta:` namespace.
     pub const META: &str = "urn:oasis:names:tc:opendocument:xmlns:meta:1.0";
     /// `manifest:` namespace (`META-INF/manifest.xml`).

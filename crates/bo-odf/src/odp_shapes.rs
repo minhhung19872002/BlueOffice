@@ -46,6 +46,51 @@ pub struct OdpSlide {
     pub background: Option<String>,
     /// Gradient background (over `background`).
     pub background_gradient: Option<OdpGradient>,
+    /// Transition to this slide.
+    pub transition: Option<OdpTransition>,
+}
+
+/// A slide transition (ODF §16.?: the transition attributes of a drawing-page style,
+/// SMIL 2.0 transition types).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct OdpTransition {
+    /// §20.226 `smil:type` (`fade`, `pushWipe`, `barWipe`, …); empty: none.
+    pub smil_type: String,
+    /// §20.225 `smil:subtype` (`crossfade`, `fromRight`, `leftToRight`, …).
+    pub subtype: String,
+    /// §20.222 `smil:direction="reverse"`.
+    pub reverse: bool,
+    /// §20.223 `smil:fadeColor` `RRGGBB`.
+    pub fade_color: Option<String>,
+    /// §20.218 `presentation:transition-speed`: `slow`, `medium` or `fast`.
+    pub speed: Option<String>,
+    /// Advance after this many milliseconds (§20.208 `transition-type="automatic"`,
+    /// §20.193 `presentation:duration`).
+    pub advance_after_ms: Option<u32>,
+}
+
+/// An ISO 8601 duration of seconds (`PT5S`, `PT1M2.5S`, `PT0H0M5S`) in milliseconds.
+fn duration_ms(v: &str) -> Option<u32> {
+    let t = v.trim().strip_prefix("PT")?;
+    let mut ms = 0f64;
+    let mut num = String::new();
+    for c in t.chars() {
+        match c {
+            '0'..='9' | '.' => num.push(c),
+            'H' | 'M' | 'S' => {
+                let n: f64 = num.parse().ok()?;
+                num.clear();
+                ms += n * match c {
+                    'H' => 3_600_000.0,
+                    'M' => 60_000.0,
+                    _ => 1000.0,
+                };
+            }
+            _ => return None,
+        }
+    }
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    Some(ms.round().max(0.0) as u32)
 }
 
 /// A shadow (§20.136 `draw:shadow="visible"`): a copy of the shape moved by an offset.
@@ -420,6 +465,8 @@ struct Props {
     dash: Option<Option<OdpDash>>,
     marker_start: Option<OdpMarker>,
     marker_end: Option<OdpMarker>,
+    /// Transition of a drawing-page style.
+    transition: Option<OdpTransition>,
     /// `Some(None)`: `draw:shadow="hidden"` over a parent's shadow.
     #[allow(clippy::option_option)]
     shadow: Option<Option<OdpShadow>>,
@@ -510,6 +557,7 @@ impl Props {
                 .or_else(|| base.marker_start.clone()),
             marker_end: self.marker_end.clone().or_else(|| base.marker_end.clone()),
             shadow: self.shadow.clone().or_else(|| base.shadow.clone()),
+            transition: self.transition.clone().or_else(|| base.transition.clone()),
             bold: self.bold.or(base.bold),
             italic: self.italic.or(base.italic),
             underline: self.underline.or(base.underline),
@@ -856,6 +904,22 @@ impl Styles {
                     Some(_) => Some(None),
                     None => None,
                 };
+                if e.is(STYLE, "drawing-page-properties") {
+                    let smil = |a: &str| e.attr(crate::ns::SMIL, a);
+                    let advance = (e.attr(PRESENTATION, "transition-type") == Some("automatic"))
+                        .then(|| e.attr(PRESENTATION, "duration").and_then(duration_ms))
+                        .flatten();
+                    if smil("type").is_some() || advance.is_some() {
+                        p.transition = Some(OdpTransition {
+                            smil_type: smil("type").unwrap_or_default().to_owned(),
+                            subtype: smil("subtype").unwrap_or_default().to_owned(),
+                            reverse: smil("direction") == Some("reverse"),
+                            fade_color: smil("fadeColor").and_then(hex),
+                            speed: e.attr(PRESENTATION, "transition-speed").map(str::to_owned),
+                            advance_after_ms: advance,
+                        });
+                    }
+                }
                 p.marker_start = marker("marker-start", "marker-start-width");
                 p.marker_end = marker("marker-end", "marker-end-width");
                 p.anchor = e.attr(DRAW, "textarea-vertical-align").map(|a| {
@@ -1471,6 +1535,7 @@ pub fn read_odp_deck(bytes: &[u8]) -> Result<OdpDeck> {
             slide.background = Some(c);
         }
         slide.background_gradient = bg.gradient;
+        slide.transition = bg.transition;
         ctx.shapes(page, &mut slide.shapes, 0);
         if let Some(notes) = page.child(PRESENTATION, "notes") {
             let mut shapes = Vec::new();

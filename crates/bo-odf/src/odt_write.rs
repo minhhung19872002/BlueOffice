@@ -392,8 +392,8 @@ enum Atom<'a> {
     LineBreak,
     Run(&'a RunProps),
     Image(&'a bo_model::Image),
-    /// Page number (`false`) or page count (`true`) field with its cached text.
-    Page(bool, &'a str),
+    /// A field: its start tag, element name and cached text.
+    Field(String, &'static str, &'a str),
     /// A written `text:note`.
     Note(&'a str),
     /// A shape with its written text.
@@ -679,6 +679,70 @@ fn placement(img: &bo_model::Image) -> (String, String) {
 }
 
 /// Local name and attributes (local names, unescaped) of a single raw XML element.
+/// The ODF field of a field instruction (ODF 1.3 Part 3, §7): its start tag and element name.
+/// `None` when ODF has no such field, or it would lose a formatting switch (`\@`).
+fn odf_field(instr: &str) -> Option<(String, &'static str)> {
+    let words: Vec<&str> = instr.split_whitespace().collect();
+    let code = words.first()?.to_ascii_uppercase();
+    // Switches other than \h (hyperlink) and \* MERGEFORMAT / CHARFORMAT.
+    let mut rest = words[1..].iter().peekable();
+    let mut args = Vec::new();
+    let mut path = false;
+    while let Some(w) = rest.next() {
+        match w.to_ascii_lowercase().as_str() {
+            "\\h" => {}
+            "\\p" if code == "FILENAME" => path = true,
+            "\\*" => {
+                let f = rest.next()?.to_ascii_uppercase();
+                if f != "MERGEFORMAT" && f != "CHARFORMAT" {
+                    return None;
+                }
+            }
+            x if x.starts_with('\\') => return None,
+            _ => args.push(*w),
+        }
+    }
+    let plain = |tag: &'static str| Some((format!("<text:{tag}>"), tag));
+    match (code.as_str(), args.as_slice()) {
+        // §7.3.1 text:page-number, §7.5.18.5 text:page-count
+        ("PAGE", []) => Some((
+            r#"<text:page-number text:select-page="current">"#.to_owned(),
+            "page-number",
+        )),
+        ("NUMPAGES", []) => plain("page-count"),
+        // §7.5.18 document statistics
+        ("NUMWORDS", []) => plain("word-count"),
+        ("NUMCHARS", []) => plain("character-count"),
+        // §7.5.2 / §7.5.3 creator fields, §7.5.11–§7.5.13 title, subject, keywords
+        ("AUTHOR", []) => plain("initial-creator"),
+        ("LASTSAVEDBY", []) => plain("creator"),
+        ("TITLE", []) => plain("title"),
+        ("SUBJECT", []) => plain("subject"),
+        ("KEYWORDS", []) => plain("keywords"),
+        // §7.3.2 / §7.3.3 date and time (today's; no format of their own)
+        ("DATE", []) => plain("date"),
+        ("TIME", []) => plain("time"),
+        // §7.3.6 text:file-name
+        ("FILENAME", []) => Some((
+            format!(
+                r#"<text:file-name text:display="{}">"#,
+                if path { "full" } else { "name-and-extension" }
+            ),
+            "file-name",
+        )),
+        // §7.7.6 text:bookmark-ref
+        ("REF" | "PAGEREF", [name]) if !name.starts_with('"') => Some((
+            format!(
+                r#"<text:bookmark-ref text:reference-format="{}" text:ref-name="{}">"#,
+                if code == "REF" { "text" } else { "page" },
+                escape(name)
+            ),
+            "bookmark-ref",
+        )),
+        _ => None,
+    }
+}
+
 /// A minimal parse of `<p:name a="v" …/>`, enough for the markup kept from `.docx`.
 fn raw_element(xml: &str) -> Option<(String, Vec<(String, String)>)> {
     let body = xml.trim().strip_prefix('<')?;
@@ -843,18 +907,10 @@ fn write_inline(
                 }
                 RunContent::Tab => atoms.push(Atom::Tab),
                 RunContent::LineBreak => atoms.push(Atom::LineBreak),
-                RunContent::Field { instr, cached, .. } => {
-                    match instr
-                        .split_whitespace()
-                        .next()
-                        .map(str::to_ascii_uppercase)
-                        .as_deref()
-                    {
-                        Some("PAGE") => atoms.push(Atom::Page(false, cached)),
-                        Some("NUMPAGES") => atoms.push(Atom::Page(true, cached)),
-                        _ => atoms.extend(cached.chars().map(Atom::Char)),
-                    }
-                }
+                RunContent::Field { instr, cached, .. } => match odf_field(instr) {
+                    Some((open, tag)) => atoms.push(Atom::Field(open, tag, cached)),
+                    None => atoms.extend(cached.chars().map(Atom::Char)),
+                },
                 RunContent::Image(img) if img.shape.is_some() => {
                     atoms.push(Atom::Shape(
                         img,
@@ -980,20 +1036,9 @@ fn write_inline(
                 out.push_str(xml);
                 ws = false;
             }
-            Atom::Page(count, cached) => {
+            Atom::Field(open, tag, cached) => {
                 flush(out, &mut spaces);
-                // §7.3.1 text:page-number, §7.5.18.5 text:page-count
-                if *count {
-                    out.push_str(&format!(
-                        "<text:page-count>{}</text:page-count>",
-                        escape(cached)
-                    ));
-                } else {
-                    out.push_str(&format!(
-                        r#"<text:page-number text:select-page="current">{}</text:page-number>"#,
-                        escape(cached)
-                    ));
-                }
+                out.push_str(&format!("{open}{}</text:{tag}>", escape(cached)));
                 ws = false;
             }
         }
@@ -3174,6 +3219,85 @@ mod tests {
         .unwrap();
         let open = read_odt(&odt).unwrap();
         assert_eq!(marks(&open), "Trước S0đoạn một|đoạn hai sauR1E0R0|");
+    }
+
+    #[test]
+    fn fields_round_trip() {
+        let field = |instr: &str| Run {
+            props: RunProps::default(),
+            content: vec![RunContent::Field {
+                instr: instr.into(),
+                cached: format!("[{instr}]"),
+                locked: false,
+                codes: false,
+            }],
+        };
+        let instrs = [
+            "PAGE",
+            r"NUMPAGES \* MERGEFORMAT",
+            "NUMWORDS",
+            "NUMCHARS",
+            "AUTHOR",
+            "LASTSAVEDBY",
+            "TITLE",
+            "SUBJECT",
+            "KEYWORDS",
+            "DATE",
+            "TIME",
+            "FILENAME",
+            r"FILENAME \p",
+            r"REF _Ref123 \h",
+            r"PAGEREF _Ref123 \h",
+            // Kept as text: a date format, an unknown field.
+            r#"DATE \@ "dd/MM/yyyy""#,
+            r"SEQ Hình \* ARABIC",
+        ];
+        let doc = Document {
+            sections: vec![Section {
+                blocks: vec![Block::Paragraph(Paragraph::new(
+                    ParaProps::default(),
+                    instrs.iter().map(|i| field(i)).collect(),
+                ))],
+                ..Section::default()
+            }],
+            ..Document::default()
+        };
+        let bytes = write_odt(&doc).unwrap();
+        let back = read_odt(&bytes).unwrap();
+        let Block::Paragraph(p) = &back.sections[0].blocks[0] else {
+            panic!("paragraph");
+        };
+        let got: Vec<String> = p
+            .runs
+            .iter()
+            .flat_map(|r| &r.content)
+            .map(|c| match c {
+                RunContent::Field { instr, cached, .. } => format!("{instr}={cached}"),
+                RunContent::Text(t) => format!("text:{t}"),
+                _ => String::new(),
+            })
+            .collect();
+        assert_eq!(
+            got,
+            [
+                "PAGE=[PAGE]",
+                r"NUMPAGES=[NUMPAGES \* MERGEFORMAT]",
+                "NUMWORDS=[NUMWORDS]",
+                "NUMCHARS=[NUMCHARS]",
+                "AUTHOR=[AUTHOR]",
+                "LASTSAVEDBY=[LASTSAVEDBY]",
+                "TITLE=[TITLE]",
+                "SUBJECT=[SUBJECT]",
+                "KEYWORDS=[KEYWORDS]",
+                "DATE=[DATE]",
+                "TIME=[TIME]",
+                "FILENAME=[FILENAME]",
+                r"FILENAME \p=[FILENAME \p]",
+                r"REF _Ref123 \h=[REF _Ref123 \h]",
+                r"PAGEREF _Ref123 \h=[PAGEREF _Ref123 \h]",
+                r#"text:[DATE \@ "dd/MM/yyyy"][SEQ Hình \* ARABIC]"#,
+            ]
+        );
     }
 
     #[test]

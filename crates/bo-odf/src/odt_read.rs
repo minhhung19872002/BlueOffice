@@ -874,6 +874,47 @@ fn read_changes(text: &Element) -> HashMap<String, Change> {
     out
 }
 
+/// The field instruction of an ODF field (ODF 1.3 Part 3, §7); `None` for a fixed date or
+/// time, a page number of another page, or a reference without a name.
+fn field_instr(e: &Element) -> Option<String> {
+    let fixed = e.attr(TEXT, "fixed") == Some("true");
+    Some(match e.name.as_str() {
+        "page-number" => {
+            if e.attr(TEXT, "select-page").is_some_and(|s| s != "current")
+                || e.attr(TEXT, "page-adjust").is_some_and(|a| a != "0")
+            {
+                return None;
+            }
+            "PAGE".into()
+        }
+        "page-count" => "NUMPAGES".into(),
+        "word-count" => "NUMWORDS".into(),
+        "character-count" => "NUMCHARS".into(),
+        "initial-creator" => "AUTHOR".into(),
+        "creator" => "LASTSAVEDBY".into(),
+        "title" => "TITLE".into(),
+        "subject" => "SUBJECT".into(),
+        "keywords" => "KEYWORDS".into(),
+        "date" if !fixed => "DATE".into(),
+        "time" if !fixed => "TIME".into(),
+        "file-name" => match e.attr(TEXT, "display") {
+            Some("full" | "path") => "FILENAME \\p".into(),
+            _ => "FILENAME".into(),
+        },
+        "bookmark-ref" => {
+            let name = e
+                .attr(TEXT, "ref-name")
+                .filter(|n| !n.is_empty() && !n.chars().any(|c| c.is_whitespace() || c == '"'))?;
+            match e.attr(TEXT, "reference-format") {
+                Some("page") => format!("PAGEREF {name} \\h"),
+                Some("text") | None => format!("REF {name} \\h"),
+                _ => return None,
+            }
+        }
+        _ => return None,
+    })
+}
+
 /// Text of an element and its descendants (`text:s` as spaces, `text:tab` as a tab).
 fn flat_text(e: &Element) -> String {
     let mut out = String::new();
@@ -984,13 +1025,13 @@ impl Reader<'_> {
                                     .map(str::to_owned);
                                 self.inline(e, &p, b, depth + 1);
                             }
-                            // §7.3.1 text:page-number, §7.5.18.5 text:page-count
-                            "page-number" | "page-count" => {
-                                let instr = if e.name == "page-count" {
-                                    "NUMPAGES"
-                                } else {
-                                    "PAGE"
-                                };
+                            // §7 fields with a field instruction of their own.
+                            "page-number" | "page-count" | "word-count" | "character-count"
+                            | "initial-creator" | "creator" | "title" | "subject" | "keywords"
+                            | "date" | "time" | "file-name" | "bookmark-ref"
+                                if field_instr(e).is_some() =>
+                            {
+                                let instr = field_instr(e).unwrap_or_default();
                                 let cached = e
                                     .children
                                     .iter()
@@ -1003,7 +1044,7 @@ impl Reader<'_> {
                                 b.push(
                                     props,
                                     RunContent::Field {
-                                        instr: instr.into(),
+                                        instr,
                                         cached,
                                         locked: false,
                                         codes: false,

@@ -86,3 +86,24 @@ test('Design tab theme colours, fonts and effects', async ({ page }) => {
   await expect(page.locator('[role="menu"]')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
+
+test('Design tab style set tiles show a miniature page and apply the set', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.getByRole('tab', { name: 'Design', exact: true }).click();
+  await page.getByTestId('style-set-gallery').click();
+  const tiles = page.locator('[data-style-set]');
+  await expect(tiles).toHaveCount(4);
+  await expect(tiles.first()).toContainText('Title');
+  await expect(tiles.first()).toHaveAttribute('title', /pt after/);
+  await page.locator('[data-style-set="double"]').click();
+  await expect(page.locator('[role="menu"]')).toHaveCount(0);
+  await page.getByRole('tab', { name: 'Home', exact: true }).click();
+  await expect(page.locator('[data-command="edit.undo"]').first()).toHaveAttribute(
+    'aria-disabled',
+    'false',
+  );
+});

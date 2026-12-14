@@ -5834,6 +5834,8 @@
       "airy": "Thoáng",
       "double": "Giãn đôi"
     },
+    "sampleTitle": "Tiêu đề",
+    "sampleHeading": "Đề mục 1",
     "styleSetHint": "Sau đoạn {{after}} pt · dòng {{line}}",
     "presets": {
       "draft": "BẢN NHÁP",

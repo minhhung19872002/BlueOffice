@@ -60,6 +60,77 @@
   opacity: 0.5;
 }
 
+/* Style set tiles: a miniature page per set, as in word processors' Design gallery. */
+.styleSetGallery {
+  display: grid;
+  grid-template-columns: repeat(4, 72px);
+  gap: 6px;
+}
+
+.styleSetTile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.styleSetTile:hover,
+.styleSetTile:focus-visible {
+  border-color: var(--bo-border);
+  background: var(--bo-hover);
+}
+
+.miniPage {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  box-sizing: border-box;
+  width: 60px;
+  height: 72px;
+  padding: 5px 6px;
+  overflow: hidden;
+  border: 1px solid var(--bo-border);
+  background: #fff;
+  color: #222;
+  text-align: left;
+}
+
+.miniTitle {
+  font-size: 10px;
+  line-height: 1.1;
+}
+
+.miniHeading {
+  color: #2e5d8f;
+  font-size: 6px;
+  font-weight: 600;
+}
+
+.miniBody {
+  display: flex;
+  flex-direction: column;
+}
+
+.miniBody span {
+  display: block;
+  height: 2px;
+  background: #9a9a9a;
+}
+
+.miniBody span:last-child {
+  width: 60%;
+}
+
+.styleSetName {
+  font-size: 11px;
+}
+
 .preset {
   padding: 6px 10px;
 }

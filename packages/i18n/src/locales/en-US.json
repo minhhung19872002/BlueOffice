@@ -5834,6 +5834,8 @@
       "airy": "Airy",
       "double": "Double"
     },
+    "sampleTitle": "Title",
+    "sampleHeading": "Heading 1",
     "styleSetHint": "{{after}} pt after · line {{line}}",
     "presets": {
       "draft": "DRAFT",

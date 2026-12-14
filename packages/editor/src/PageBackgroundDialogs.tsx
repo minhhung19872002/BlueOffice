@@ -482,27 +482,32 @@ export function StyleSetGallery({ run, disabled }: { run: Run; disabled: boolean
       }
     >
       {(close) => (
-        <div className={own.gallery} role="menu">
+        <div className={own.styleSetGallery} role="menu">
           {Object.entries(STYLE_SET_SPACING).map(([id, [after, line]]) => (
             <button
               key={id}
               type="button"
               role="menuitem"
               data-style-set={id}
-              className={own.galleryItem}
+              className={own.styleSetTile}
+              title={t('design.styleSetHint', { after, line })}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => {
                 close();
                 void run({ cmd: 'applyStyleSet', id });
               }}
             >
-              <span className={own.galleryName}>{t(`design.styleSets.${id}`)}</span>
-              <span className={own.lines} style={{ gap: `${2 + after / 2}px` }}>
-                {[0, 1, 2].map((i) => (
-                  <span key={i} style={{ height: 3, marginBottom: (line - 1) * 4 }} />
-                ))}
+              {/* A miniature page: title, heading and body lines spaced like the set. */}
+              <span className={own.miniPage} aria-hidden="true">
+                <span className={own.miniTitle}>{t('design.sampleTitle')}</span>
+                <span className={own.miniHeading}>{t('design.sampleHeading')}</span>
+                <span className={own.miniBody} style={{ gap: `${1 + after / 4}px` }}>
+                  {[0, 1, 2, 3].map((i) => (
+                    <span key={i} style={{ marginBottom: (line - 1) * 3 }} />
+                  ))}
+                </span>
               </span>
-              <span className={styles.hint}>{t('design.styleSetHint', { after, line })}</span>
+              <span className={own.styleSetName}>{t(`design.styleSets.${id}`)}</span>
             </button>
           ))}
         </div>

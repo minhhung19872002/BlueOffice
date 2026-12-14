@@ -6305,7 +6305,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
           },
           {
             id: 'clipboard',
-            label: t('sheetEditor.groupEdit'),
+            label: t('ribbon.groups.clipboard'),
             launcher: {
               id: 'edit.clipboardPanel',
               label: t('clipHistory.open'),
@@ -6605,11 +6605,6 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
             ],
           },
           {
-            id: 'voice',
-            label: t('ribbon.groups.speech'),
-            items: [item('edit.dictate', t('commands.edit.dictate'), <Mic size={18} />)],
-          },
-          {
             id: 'editing',
             label: t('sheetEditor.groupEditing'),
             items: [
@@ -6649,6 +6644,11 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
               ),
               item('edit.goto', t('sheetEditor.goto.title'), <LocateFixed size={s} />, 'small'),
             ],
+          },
+          {
+            id: 'voice',
+            label: t('ribbon.groups.speech'),
+            items: [item('edit.dictate', t('commands.edit.dictate'), <Mic size={18} />)],
           },
         ],
       },

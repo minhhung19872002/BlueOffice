@@ -5,10 +5,10 @@ const tabTransition = (page: Page) =>
     .getByRole('tab', { name: 'Chèn', exact: true })
     .evaluate((el) => getComputedStyle(el).transitionDuration);
 
-test('motion uses the 120–200 ms tokens', async ({ page }) => {
+test('motion uses the 80–140 ms tokens', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.goto('/doc');
-  expect(await tabTransition(page)).toBe('0.12s, 0.12s');
+  expect(await tabTransition(page)).toBe('0.08s, 0.08s');
 });
 
 test('prefers-reduced-motion turns UI motion off', async ({ page }) => {

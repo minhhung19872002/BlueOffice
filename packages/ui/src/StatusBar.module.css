@@ -13,6 +13,8 @@
   border-top: 1px solid var(--bo-border);
   white-space: nowrap;
   outline-offset: -3px;
+  /* Narrow windows drop the less needed items (below) so the position and zoom stay. */
+  container-type: inline-size;
 }
 
 .left,
@@ -30,6 +32,24 @@
 .right {
   gap: 12px;
   flex: none;
+}
+
+@container (max-width: 760px) {
+  .slider {
+    display: none;
+  }
+  .right :global([data-testid='status-engine']) {
+    display: none;
+  }
+}
+
+@container (max-width: 520px) {
+  .group {
+    display: none;
+  }
+  .zoom .button:not([data-testid='status-zoom']) {
+    display: none;
+  }
 }
 
 .zoom,

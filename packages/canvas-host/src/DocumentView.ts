@@ -348,6 +348,11 @@ export class DocumentView {
           const vh = this.scroller.clientHeight;
           if (y < st) this.scroller.scrollTop = y - 24;
           else if (y + h > st + vh) this.scroller.scrollTop = y + h - vh + 24;
+          // Across too, for a window narrower than the page: the caret is brought a third of
+          // the width inside the view, as the desktop word processor does.
+          const sl = this.scroller.scrollLeft;
+          const vw = this.scroller.clientWidth;
+          if (x < sl || x > sl + vw - 8) this.scroller.scrollLeft = Math.max(0, x - vw / 3);
         }
       }
     }

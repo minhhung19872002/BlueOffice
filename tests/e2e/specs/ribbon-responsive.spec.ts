@@ -65,7 +65,20 @@ async function measure(page: Page) {
     return {
       panel: panel ? rect(panel, 'panel') : null,
       panelOverflow: panel ? panel.scrollWidth - panel.clientWidth : 0,
-      tabsOverflow: tabStrip ? tabStrip.scrollWidth - tabStrip.clientWidth : 0,
+      // A strip wider than the window scrolls (one row, as in the desktop apps); the
+      // selected tab is always shown whole.
+      tabsOverflow:
+        tabStrip && tabStrip.scrollWidth > tabStrip.clientWidth
+          ? getComputedStyle(tabStrip).overflowX === 'auto'
+            ? (() => {
+                const sel = tabStrip.querySelector('[role="tab"][aria-selected="true"]');
+                if (!sel) return 0;
+                const s = tabStrip.getBoundingClientRect();
+                const t = sel.getBoundingClientRect();
+                return Math.max(0, s.left - t.left, t.right - s.right);
+              })()
+            : tabStrip.scrollWidth - tabStrip.clientWidth
+          : 0,
       pageOverflow: document.documentElement.scrollWidth - window.innerWidth,
       controls,
       groups,
@@ -102,7 +115,10 @@ for (const app of apps) {
           .toBeLessThanOrEqual(0);
         const m = await measure(page);
         expect(m.pageOverflow, `${name}: page scrolls horizontally`).toBeLessThanOrEqual(0);
-        expect(m.tabsOverflow, `${name}: tab strip overflows`).toBeLessThanOrEqual(0);
+        expect(
+          m.tabsOverflow,
+          `${name}: tab strip overflows (or hides the selected tab)`,
+        ).toBeLessThanOrEqual(0);
         const panel = m.panel;
         expect(panel, `${name}: no active panel`).not.toBeNull();
         if (!panel) continue;

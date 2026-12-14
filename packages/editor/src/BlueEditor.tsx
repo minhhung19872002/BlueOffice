@@ -3867,6 +3867,9 @@ function EditorInner({
     };
   };
   const s = (id: string, key: string, icon: ReactNode) => item(id, key, icon, 'small');
+  /** Lay a group out in two rows: the first `top` items on top, the rest below. */
+  const twoRows = <T extends object>(top: number, items: T[]) =>
+    items.map((it, i) => ({ ...it, row: (i < top ? 1 : 2) as 1 | 2 }));
   /** A custom ribbon control (combobox, colour picker). */
   const custom = (id: string, render: ReactNode) => ({ id, label: id, onSelect: () => {}, render });
   /** A registry command shown in a dropdown menu (mail merge Rules ▾ / Finish ▾). */
@@ -4527,7 +4530,8 @@ function EditorInner({
         {
           id: 'paragraph',
           label: t('ribbon.groups.paragraph'),
-          items: [
+          // Two rows as in word processors: lists and indents on top, alignment below.
+          items: twoRows(7, [
             s('format.bullets', 'commands.format.bullets', <List size={SMALL} />),
             // ▾ beside the list buttons: the bullet / numbering libraries.
             custom(
@@ -4574,7 +4578,7 @@ function EditorInner({
               'format.spacing',
               <SpacingMenu format={fs} run={runCommand} disabled={noDoc} onDone={focusDoc} />,
             ),
-          ],
+          ]),
         },
         {
           id: 'styles',

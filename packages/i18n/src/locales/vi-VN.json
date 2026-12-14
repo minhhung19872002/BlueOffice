@@ -430,7 +430,10 @@
       "removeWatermark": "Gỡ hình mờ",
       "themes": "Chủ đề",
       "styleSets": "Giãn cách đoạn",
-      "ideas": "Gợi ý thiết kế"
+      "ideas": "Gợi ý thiết kế",
+      "colors": "Màu",
+      "fonts": "Phông",
+      "effects": "Hiệu ứng"
     },
     "file": {
       "open": "Mở tệp",
@@ -5915,7 +5918,17 @@
       "sawtooth": "Răng cưa"
     },
     "ok": "Đồng ý",
-    "cancel": "Huỷ"
+    "cancel": "Huỷ",
+    "effects": {
+      "flat": "Phẳng",
+      "soft": "Mềm",
+      "lifted": "Nổi",
+      "glow": "Phát sáng",
+      "inset": "Lõm",
+      "gloss": "Bóng",
+      "outline": "Viền",
+      "deep": "Sâu"
+    }
   },
   "inspect": {
     "title": "Kiểm tra tài liệu",

@@ -430,7 +430,10 @@
       "removeWatermark": "Remove watermark",
       "themes": "Themes",
       "styleSets": "Paragraph spacing",
-      "ideas": "Design suggestions"
+      "ideas": "Design suggestions",
+      "colors": "Colors",
+      "fonts": "Fonts",
+      "effects": "Effects"
     },
     "file": {
       "open": "Open file",
@@ -5915,7 +5918,17 @@
       "sawtooth": "Saw teeth"
     },
     "ok": "OK",
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "effects": {
+      "flat": "Flat",
+      "soft": "Soft",
+      "lifted": "Lifted",
+      "glow": "Glow",
+      "inset": "Inset",
+      "gloss": "Gloss",
+      "outline": "Outline",
+      "deep": "Deep"
+    }
   },
   "inspect": {
     "title": "Check document",

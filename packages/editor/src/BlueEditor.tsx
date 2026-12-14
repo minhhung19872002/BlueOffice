@@ -401,6 +401,7 @@ import { DefineListDialog, ListLibrary, MultilevelMenu, SetNumberingDialog } fro
 import {
   PageBordersDialog,
   StyleSetGallery,
+  ThemePartMenu,
   ThemeGallery,
   WatermarkDialog,
   WatermarkMenu,
@@ -4829,9 +4830,22 @@ function EditorInner({
         {
           id: 'documentFormatting',
           label: t('ribbon.groups.documentFormatting'),
-          items: [
+          // Two rows as in word processors: theme, colours, fonts; spacing, effects below.
+          items: twoRows(3, [
             custom('design.themes', <ThemeGallery run={runCommand} disabled={noDoc} />),
+            custom(
+              'design.colors',
+              <ThemePartMenu part="colors" run={runCommand} disabled={noDoc} />,
+            ),
+            custom(
+              'design.fonts',
+              <ThemePartMenu part="fonts" run={runCommand} disabled={noDoc} />,
+            ),
             custom('design.styleSets', <StyleSetGallery run={runCommand} disabled={noDoc} />),
+            custom(
+              'design.effects',
+              <ThemePartMenu part="effects" run={runCommand} disabled={noDoc} />,
+            ),
             item(
               'design.themeFile',
               'fileVariants.applyThemeFile',
@@ -4844,7 +4858,7 @@ function EditorInner({
               <Save size={ICON} />,
               'small',
             ),
-          ],
+          ]),
         },
         {
           id: 'pageBackground',

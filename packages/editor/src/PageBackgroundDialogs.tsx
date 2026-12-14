@@ -1070,3 +1070,130 @@ export function WatermarkDialog({
     </Dialog>
   );
 }
+
+/** Design › Effects: BlueOffice's theme effect sets (the engine's ids). */
+const THEME_EFFECTS = [
+  'flat',
+  'soft',
+  'lifted',
+  'glow',
+  'inset',
+  'gloss',
+  'outline',
+  'deep',
+] as const;
+
+/**
+ * Design › Colors / Fonts / Effects: one part of a theme (its twelve colours, its heading
+ * and body fonts, or an effect set) without the rest, as word processors offer beside the
+ * theme gallery (DrawingML clrScheme / fontScheme / fmtScheme, ECMA-376 Part 1, §20.1.4).
+ */
+export function ThemePartMenu({
+  part,
+  run,
+  disabled,
+}: {
+  part: 'colors' | 'fonts' | 'effects';
+  run: Run;
+  disabled: boolean;
+}) {
+  const { t } = useTranslation();
+  const label = t(`commands.design.${part}`);
+  return (
+    <Popover
+      label={label}
+      disabled={disabled}
+      testId={`theme-${part}`}
+      trigger={
+        <>
+          <span className={own.triggerLabel}>{label}</span>
+          <ChevronDown size={12} />
+        </>
+      }
+    >
+      {(close) =>
+        part === 'effects' ? (
+          <div className={own.gallery} role="menu" aria-label={label}>
+            {THEME_EFFECTS.map((id) => (
+              <button
+                key={id}
+                type="button"
+                role="menuitem"
+                data-effects-id={id}
+                className={own.galleryItem}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  close();
+                  void run({ cmd: 'applyThemeEffects', id });
+                }}
+              >
+                <span className={own.galleryName}>{t(`design.effects.${id}`)}</span>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <ThemePartList part={part} run={run} close={close} label={label} />
+        )
+      }
+    </Popover>
+  );
+}
+
+function ThemePartList({
+  part,
+  run,
+  close,
+  label,
+}: {
+  part: 'colors' | 'fonts';
+  run: Run;
+  close: () => void;
+  label: string;
+}) {
+  const { t } = useTranslation();
+  const design = useDesign(run);
+  if (!design) return <div className={styles.hint}>…</div>;
+  // One entry per distinct palette / font pair, named after the first theme that has it.
+  const seen = new Set<string>();
+  const themes = design.themes.filter((th) => {
+    const key = part === 'colors' ? th.colors.join() : `${th.major}|${th.minor}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  return (
+    <div className={own.gallery} role="menu" aria-label={label}>
+      {themes.map((th) => (
+        <button
+          key={th.id}
+          type="button"
+          role="menuitem"
+          data-theme-part={th.id}
+          className={own.galleryItem}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => {
+            close();
+            void run(
+              part === 'colors'
+                ? { cmd: 'applyThemeParts', colors: th.colors, name: th.id }
+                : { cmd: 'applyThemeParts', major: th.major, minor: th.minor, name: th.id },
+            );
+          }}
+        >
+          <span className={own.galleryName}>{t(`design.themes.${th.id}`)}</span>
+          {part === 'colors' ? (
+            <span className={own.swatches}>
+              {th.colors.slice(4, 10).map((c) => (
+                <span key={c} className={own.swatch} style={{ background: `#${c}` }} />
+              ))}
+            </span>
+          ) : (
+            <span className={styles.hint}>
+              {t('design.themeFonts', { major: th.major, minor: th.minor })}
+            </span>
+          )}
+        </button>
+      ))}
+    </div>
+  );
+}

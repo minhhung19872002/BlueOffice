@@ -58,3 +58,31 @@ test('Layout tab indent and spacing boxes format the paragraph', async ({ page }
   await page.keyboard.press('Control+z');
   await expect(left).toHaveValue('0');
 });
+
+// Design › Colors / Fonts / Effects apply one part of a theme, as word processors offer;
+// each is one undoable change of the document.
+test('Design tab theme colours, fonts and effects', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  const undo = page.locator('[data-command="edit.undo"]').first();
+  await expect(undo).toHaveAttribute('aria-disabled', 'true');
+  await page.getByRole('tab', { name: 'Design', exact: true }).click();
+  await page.getByTestId('theme-fonts').click();
+  await page.locator('[data-theme-part="sunset"]').click();
+  // Undo sits on the Home tab.
+  await page.getByRole('tab', { name: 'Home', exact: true }).click();
+  await expect(undo).toHaveAttribute('aria-disabled', 'false');
+  await page.getByRole('tab', { name: 'Design', exact: true }).click();
+  await page.getByTestId('theme-colors').click();
+  await expect(page.locator('[role="menu"] [data-theme-part]')).not.toHaveCount(0);
+  await page.locator('[role="menu"] [data-theme-part]').nth(1).click();
+  await page.getByTestId('theme-effects').click();
+  await page.locator('[data-effects-id="soft"]').click();
+  await expect(page.locator('[role="menu"]')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

@@ -677,10 +677,23 @@ struct RunBuilder {
     runs: Vec<Run>,
     /// Whether the previous emitted character was white space (§6.1.2 collapsing).
     last_space: bool,
+    /// Inside a tracked insertion (§5.5.8 `text:change-start` … `text:change-end`).
+    ins: Option<bo_model::RevMark>,
 }
 
 impl RunBuilder {
     fn push(&mut self, props: &RunProps, item: RunContent) {
+        let marked;
+        let props = match &self.ins {
+            Some(m) if props.del.is_none() => {
+                marked = RunProps {
+                    ins: Some(m.clone()),
+                    ..props.clone()
+                };
+                &marked
+            }
+            _ => props,
+        };
         if let (Some(last), RunContent::Text(t)) = (self.runs.last_mut(), &item) {
             if last.props == *props {
                 if let Some(RunContent::Text(prev)) = last.content.last_mut() {
@@ -775,6 +788,112 @@ struct Reader<'a> {
     comments: Vec<bo_model::Comment>,
     /// Annotation names whose `office:annotation-end` is still to come → comment id.
     open_comments: HashMap<String, i32>,
+    /// `text:changed-region`s by id (§5.5.2).
+    changes: HashMap<String, Change>,
+    /// An insertion is open across paragraphs.
+    ins: Option<bo_model::RevMark>,
+}
+
+/// A tracked change of `text:tracked-changes` (ODF 1.3 Part 3, §5.5).
+struct Change {
+    /// Who and when (§5.5.6 `office:change-info`).
+    mark: bo_model::RevMark,
+    /// Deleted text (`None`: an insertion or a format change).
+    deleted: Option<String>,
+    /// A format change (§5.5.5), not kept.
+    format: bool,
+}
+
+/// The changes of `text:tracked-changes` (at most 100 000).
+fn read_changes(text: &Element) -> HashMap<String, Change> {
+    let mut out = HashMap::new();
+    for (k, region) in text
+        .children_named(TEXT, "tracked-changes")
+        .flat_map(|t| t.children_named(TEXT, "changed-region"))
+        .take(100_000)
+        .enumerate()
+    {
+        let Some(id) = region
+            .attr(TEXT, "id")
+            .or_else(|| region.attr("http://www.w3.org/XML/1998/namespace", "id"))
+        else {
+            continue;
+        };
+        let Some((kind, el)) = ["insertion", "deletion", "format-change"]
+            .iter()
+            .find_map(|k| region.child(TEXT, k).map(|e| (*k, e)))
+        else {
+            continue;
+        };
+        let info = el.child(OFFICE, "change-info");
+        let text_of = |e: &Element| {
+            e.children
+                .iter()
+                .filter_map(|n| match n {
+                    Node::Text(t) => Some(t.as_str()),
+                    Node::Element(_) => None,
+                })
+                .collect::<String>()
+                .trim()
+                .to_owned()
+        };
+        let author = info
+            .and_then(|i| i.child(crate::ns::DC, "creator"))
+            .map(text_of)
+            .unwrap_or_default();
+        let date = info
+            .and_then(|i| i.child(crate::ns::DC, "date"))
+            .map(text_of)
+            .filter(|d| !d.is_empty() && d != crate::odt_write::NO_CHANGE_DATE);
+        let deleted = (kind == "deletion").then(|| {
+            el.children_named(TEXT, "p")
+                .chain(el.children_named(TEXT, "h"))
+                .take(10_000)
+                .map(crate::odt_read::flat_text)
+                .collect::<Vec<_>>()
+                .join(" ")
+        });
+        out.insert(
+            id.to_owned(),
+            Change {
+                mark: bo_model::RevMark {
+                    info: bo_model::RevisionInfo {
+                        id: i32::try_from(k + 1).unwrap_or(i32::MAX),
+                        author,
+                        date,
+                    },
+                    ..bo_model::RevMark::default()
+                },
+                deleted,
+                format: kind == "format-change",
+            },
+        );
+    }
+    out
+}
+
+/// Text of an element and its descendants (`text:s` as spaces, `text:tab` as a tab).
+fn flat_text(e: &Element) -> String {
+    let mut out = String::new();
+    for n in &e.children {
+        match n {
+            Node::Text(t) => out.push_str(t),
+            Node::Element(c) if c.is(TEXT, "s") => {
+                let n: usize = c
+                    .attr(TEXT, "c")
+                    .and_then(|v| v.parse().ok())
+                    .unwrap_or(1)
+                    .min(10_000);
+                out.push_str(&" ".repeat(n.max(1)));
+            }
+            Node::Element(c) if c.is(TEXT, "tab") => out.push('\t'),
+            Node::Element(c) => out.push_str(&flat_text(c)),
+        }
+        if out.len() > 1_000_000 {
+            break;
+        }
+    }
+    out
 }
 
 /// Most columns or rows taken from a table (repeat counts are capped to this).
@@ -824,12 +943,35 @@ impl Reader<'_> {
                             | "reference-mark"
                             | "reference-mark-start"
                             | "reference-mark-end"
-                            | "change"
-                            | "change-start"
-                            | "change-end"
                             | "soft-page-break"
                             | "toc-mark"
                             | "alphabetical-index-mark" => {}
+                            // §5.5.8 / §5.5.9: an insertion between its start and end marks.
+                            "change-start" => {
+                                b.ins = e
+                                    .attr(TEXT, "change-id")
+                                    .and_then(|id| self.changes.get(id))
+                                    .filter(|c| c.deleted.is_none() && !c.format)
+                                    .map(|c| c.mark.clone());
+                            }
+                            "change-end" => b.ins = None,
+                            // §5.5.7 text:change: the deleted text where it was.
+                            "change" => {
+                                if let Some((mark, text)) = e
+                                    .attr(TEXT, "change-id")
+                                    .and_then(|id| self.changes.get(id))
+                                    .and_then(|c| Some((c.mark.clone(), c.deleted.clone()?)))
+                                    .filter(|(_, t)| !t.is_empty())
+                                {
+                                    b.last_space = false;
+                                    let p = RunProps {
+                                        del: Some(mark),
+                                        ins: None,
+                                        ..props.clone()
+                                    };
+                                    b.push(&p, RunContent::Text(text));
+                                }
+                            }
                             // §6.1.8 text:a
                             "a" => {
                                 let mut p = props.clone();
@@ -1180,8 +1322,10 @@ impl Reader<'_> {
         let mut b = RunBuilder {
             runs: Vec::new(),
             last_space: true,
+            ins: self.ins.take(),
         };
         self.inline(el, &style.text, &mut b, 0);
+        self.ins.clone_from(&b.ins);
         let mut runs = b.finish();
         if style.break_after {
             // §20.183 fo:break-after="page" ↔ a trailing page break in the model.
@@ -1628,6 +1772,8 @@ pub fn read_odt(bytes: &[u8]) -> Result<Document> {
         in_shape: false,
         comments: Vec::new(),
         open_comments: HashMap::new(),
+        changes: read_changes(text),
+        ins: None,
         pkg: &pkg,
         media: RefCell::new(Media::default()),
     };

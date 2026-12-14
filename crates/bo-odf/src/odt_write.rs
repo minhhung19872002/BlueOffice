@@ -678,6 +678,24 @@ fn placement(img: &bo_model::Image) -> (String, String) {
     (g, place)
 }
 
+/// Date written for a change without one (`dc:date` is required in `office:change-info`);
+/// read back as no date.
+pub(crate) const NO_CHANGE_DATE: &str = "1970-01-01T00:00:00";
+
+/// `office:change-info` (ODF 1.3 Part 3, §5.5.6): author and date of a change.
+fn change_info(i: &bo_model::RevisionInfo) -> String {
+    let date = i
+        .date
+        .as_deref()
+        .filter(|d| d.len() >= 19 && d.as_bytes()[10] == b'T')
+        .unwrap_or(NO_CHANGE_DATE);
+    format!(
+        "<office:change-info><dc:creator>{}</dc:creator><dc:date>{}</dc:date></office:change-info>",
+        escape(&i.author),
+        escape(date)
+    )
+}
+
 /// `office:annotation` (ODF 1.3 Part 3, §14.1) of comment `c`: author (`dc:creator`), date
 /// (`dc:date`), initials (`meta:creator-initials`) and its text, one `text:p` per paragraph.
 fn annotation_xml(c: &bo_model::Comment, name: Option<&str>) -> String {
@@ -723,6 +741,9 @@ struct Written<'a> {
     groups: &'a [(Vec<crate::group::Member>, Vec<String>)],
     /// Annotation XML of each comment mark (`None`: nothing written).
     comments: &'a [Option<String>],
+    /// Change marks written before run `i` (`runs.len()`: at the end); deleted runs
+    /// (`del`) are not written.
+    changes: &'a [(usize, String)],
 }
 
 fn write_inline(
@@ -737,6 +758,7 @@ fn write_inline(
         boxes,
         groups,
         comments,
+        changes,
     } = *written;
     let mut atoms = Vec::new();
     let mut note = 0usize;
@@ -746,7 +768,16 @@ fn write_inline(
     // The note's own number mark is drawn by the reader from text:note-citation: the mark and
     // the space after it are not written.
     let mut after_mark = false;
-    for r in runs {
+    for (ri, r) in runs.iter().enumerate() {
+        atoms.extend(
+            changes
+                .iter()
+                .filter(|(i, _)| *i == ri)
+                .map(|(_, x)| Atom::Note(x)),
+        );
+        if r.props.del.is_some() {
+            continue;
+        }
         atoms.push(Atom::Run(&r.props));
         for c in &r.content {
             let mark = matches!(c, RunContent::NoteMark);
@@ -807,6 +838,12 @@ fn write_inline(
             after_mark = mark;
         }
     }
+    atoms.extend(
+        changes
+            .iter()
+            .filter(|(i, _)| *i == runs.len())
+            .map(|(_, x)| Atom::Note(x)),
+    );
     let last_char = atoms
         .iter()
         .rposition(|a| !matches!(a, Atom::Run(_)))
@@ -848,6 +885,8 @@ fn write_inline(
                 }
                 let key = RunProps {
                     link: None,
+                    ins: None,
+                    del: None,
                     ..(*props).clone()
                 };
                 if let Some(name) = text_styles.get(&key) {
@@ -971,6 +1010,9 @@ struct Ctx<'a> {
     endnotes: usize,
     /// Comments whose range start is written (their reference mark adds nothing).
     comments_started: std::collections::HashSet<i32>,
+    /// `text:changed-region`s of tracked changes (content.xml only; elsewhere the changes are
+    /// written accepted).
+    changes: Vec<String>,
 }
 
 /// Open `text:list` elements of a run of list paragraphs.
@@ -1267,12 +1309,13 @@ impl Ctx<'_> {
         }
         let eff = p.props.inherit(&eff);
         let run_base = style_run.inherit(&doc.default_run);
+        // Tracked changes are kept in content.xml (§5.5); in styles.xml the deleted runs are
+        // left out (the changes accepted).
+        let track = self.prefix.is_empty();
         let runs: Vec<bo_model::Run> = p
             .runs
             .iter()
-            // Deleted runs of tracked changes are left out: the file holds the document with
-            // its changes accepted.
-            .filter(|r| r.props.del.is_none())
+            .filter(|r| track || r.props.del.is_none())
             .map(|r| {
                 let mut rp = run_base.clone();
                 if let Some(id) = &r.props.style {
@@ -1280,6 +1323,8 @@ impl Ctx<'_> {
                 }
                 let mut props = written_run(&r.props.inherit(&rp), &doc.default_run);
                 props.link.clone_from(&r.props.link);
+                props.ins.clone_from(&r.props.ins);
+                props.del.clone_from(&r.props.del);
                 bo_model::Run {
                     props,
                     content: r.content.clone(),
@@ -1302,6 +1347,8 @@ impl Ctx<'_> {
             self.add_font(r.props.font.as_ref());
             let key = RunProps {
                 link: None,
+                ins: None,
+                del: None,
                 ..r.props.clone()
             };
             if key != RunProps::default() && !self.text_styles.contains_key(&key) {
@@ -1400,6 +1447,7 @@ impl Ctx<'_> {
         // range), §14.2 office:annotation-end at the range end.
         let comments: Vec<Option<String>> = runs
             .iter()
+            .filter(|r| r.props.del.is_none())
             .flat_map(|r| &r.content)
             .filter_map(|c| match c {
                 RunContent::CommentStart(id) => Some((0, *id)),
@@ -1411,6 +1459,11 @@ impl Ctx<'_> {
             .into_iter()
             .map(|(kind, id)| self.comment_mark(kind, id))
             .collect();
+        let changes = if track {
+            self.change_marks(&runs)
+        } else {
+            Vec::new()
+        };
         write_inline(
             out,
             &runs,
@@ -1421,9 +1474,66 @@ impl Ctx<'_> {
                 boxes: &boxes,
                 groups: &groups,
                 comments: &comments,
+                changes: &changes,
             },
         );
         out.push_str("</text:p>");
+    }
+
+    /// Change marks of a paragraph's runs (§5.5.7–§5.5.9): `text:change-start` /
+    /// `text:change-end` around inserted runs, `text:change` where deleted runs were, each with
+    /// its `text:changed-region` (§5.5.2) added to [`Ctx::changes`].
+    fn change_marks(&mut self, runs: &[bo_model::Run]) -> Vec<(usize, String)> {
+        let mut out = Vec::new();
+        let mut i = 0;
+        while i < runs.len() {
+            let (mark, deleted) = match (&runs[i].props.del, &runs[i].props.ins) {
+                (Some(m), _) => (m, true),
+                (None, Some(m)) => (m, false),
+                (None, None) => {
+                    i += 1;
+                    continue;
+                }
+            };
+            let same = |r: &bo_model::Run| {
+                if deleted {
+                    r.props.del.as_ref() == Some(mark)
+                } else {
+                    r.props.del.is_none() && r.props.ins.as_ref() == Some(mark)
+                }
+            };
+            let end = runs[i..]
+                .iter()
+                .position(|r| !same(r))
+                .map_or(runs.len(), |k| i + k);
+            let id = format!("ct{}", self.changes.len() + 1);
+            let info = change_info(&mark.info);
+            if deleted {
+                let text: String = runs[i..end]
+                    .iter()
+                    .flat_map(|r| &r.content)
+                    .map(|c| match c {
+                        RunContent::Text(t) => t.as_str(),
+                        RunContent::Tab => "\t",
+                        RunContent::LineBreak => " ",
+                        _ => "",
+                    })
+                    .collect();
+                self.changes.push(format!(
+                    r#"<text:changed-region text:id="{id}"><text:deletion>{info}<text:p>{}</text:p></text:deletion></text:changed-region>"#,
+                    escape(&text)
+                ));
+                out.push((i, format!(r#"<text:change text:change-id="{id}"/>"#)));
+            } else {
+                self.changes.push(format!(
+                    r#"<text:changed-region text:id="{id}"><text:insertion>{info}</text:insertion></text:changed-region>"#
+                ));
+                out.push((i, format!(r#"<text:change-start text:change-id="{id}"/>"#)));
+                out.push((end, format!(r#"<text:change-end text:change-id="{id}"/>"#)));
+            }
+            i = end;
+        }
+        out
     }
 
     /// The annotation written for a comment mark: range start (`kind` 0), range end (1) or
@@ -1899,6 +2009,7 @@ impl<'a> Ctx<'a> {
             footnotes: 0,
             endnotes: 0,
             comments_started: std::collections::HashSet::new(),
+            changes: Vec::new(),
         }
     }
 
@@ -1959,6 +2070,16 @@ pub fn write_odt(doc: &Document) -> Result<Vec<u8>> {
         let pg = &section.page;
         ctx.page_text_width = (pg.width.0 - pg.margin_left.0 - pg.margin_right.0).max(0);
         ctx.blocks(&mut body, &section.blocks, master.as_deref(), None, 0);
+    }
+    // §5.5.1 text:tracked-changes opens office:text.
+    if !ctx.changes.is_empty() {
+        body.insert_str(
+            0,
+            &format!(
+                "<text:tracked-changes>{}</text:tracked-changes>",
+                ctx.changes.concat()
+            ),
+        );
     }
     let body_styles = ctx.automatic_styles();
 
@@ -2731,7 +2852,7 @@ mod tests {
     }
 
     #[test]
-    fn notes_round_trip_and_deleted_text_is_left_out() {
+    fn notes_and_tracked_changes_round_trip() {
         let note = |t: &str| {
             vec![Block::Paragraph(Paragraph::new(
                 ParaProps::default(),
@@ -2743,6 +2864,14 @@ mod tests {
                     Run::text(format!(" {t}"), RunProps::default()),
                 ],
             ))]
+        };
+        let rev = |author: &str, date: Option<&str>| bo_model::RevMark {
+            info: bo_model::RevisionInfo {
+                id: 0,
+                author: author.into(),
+                date: date.map(str::to_owned),
+            },
+            ..bo_model::RevMark::default()
         };
         let reference = |c: RunContent| Run {
             props: rp(|r| r.vert_align = Some(bo_model::VertAlign::Superscript)),
@@ -2757,8 +2886,11 @@ mod tests {
                 vec![
                     Run::text("Văn bản", RunProps::default()),
                     reference(RunContent::FootnoteRef(7)),
-                    Run::text(" cũ", rp(|r| r.del = Some(bo_model::RevMark::default()))),
-                    Run::text(" mới", rp(|r| r.ins = Some(bo_model::RevMark::default()))),
+                    Run::text(
+                        " cũ  <x>",
+                        rp(|r| r.del = Some(rev("Nguyễn A", Some("2026-12-01T10:00:00Z")))),
+                    ),
+                    Run::text(" mới", rp(|r| r.ins = Some(rev("B", None)))),
                     reference(RunContent::EndnoteRef(2)),
                 ],
             ))],
@@ -2789,7 +2921,48 @@ mod tests {
                 })
                 .collect()
         };
-        assert_eq!(text(&back.sections[0].blocks), "Văn bản[f1] mới[e1]");
+        assert_eq!(
+            text(&back.sections[0].blocks),
+            "Văn bản[f1] cũ  <x> mới[e1]"
+        );
+        // §5.5 the deletion and the insertion with their author and date.
+        let Block::Paragraph(p) = &back.sections[0].blocks[0] else {
+            panic!("paragraph");
+        };
+        let marks: Vec<_> = p
+            .runs
+            .iter()
+            .map(|r| {
+                let t: String = r
+                    .content
+                    .iter()
+                    .filter_map(|c| match c {
+                        RunContent::Text(t) => Some(t.as_str()),
+                        _ => None,
+                    })
+                    .collect();
+                let who = |m: &Option<bo_model::RevMark>| {
+                    m.as_ref()
+                        .map(|m| (m.info.author.clone(), m.info.date.clone()))
+                };
+                (t, who(&r.props.del), who(&r.props.ins))
+            })
+            .filter(|(t, d, i)| !t.is_empty() && (d.is_some() || i.is_some()))
+            .collect();
+        assert_eq!(
+            marks,
+            [
+                (
+                    " cũ  <x>".to_owned(),
+                    Some((
+                        "Nguyễn A".to_owned(),
+                        Some("2026-12-01T10:00:00Z".to_owned())
+                    )),
+                    None
+                ),
+                (" mới".to_owned(), None, Some(("B".to_owned(), None))),
+            ]
+        );
         assert_eq!(text(&back.footnotes[&1]), "# Chú thích một");
         assert_eq!(text(&back.endnotes[&1]), "# Ghi chú cuối");
     }

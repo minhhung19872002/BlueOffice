@@ -67,20 +67,17 @@ test('markup modes: bars, balloons, icons, options and the change list', async (
   const balloonBox = (await balloon.boundingBox())!;
   expect(balloonBox.x).toBeGreaterThanOrEqual(pageBox.x + pageBox.width - 1);
 
-  // Clean view with margin bars: the comment becomes an icon that opens its balloon.
+  // Clean view with margin bars: the comment keeps its balloon beside the clean text, as
+  // the reference shows it.
   await mode(page, 'review.markup.simple');
-  const icon = page1(page).getByTestId('markup-icon');
-  await expect(icon).toHaveCount(1);
-  await expect(balloon).toHaveCount(0);
-  await expect(bars).toHaveCount(1);
-  await icon.click();
   await expect(balloon).toHaveCount(1);
-  await expect(icon).toHaveAttribute('aria-expanded', 'true');
+  await expect(page1(page).getByTestId('markup-icon')).toHaveCount(0);
+  await expect(bars).toHaveCount(1);
 
   // Accepted text without marks, then the text before the changes: nothing beside it.
   await mode(page, 'review.markup.none');
   await expect(bars).toHaveCount(0);
-  await expect(icon).toHaveCount(0);
+  await expect(balloon).toHaveCount(0);
   await expect(page1(page)).toHaveAttribute('data-markup', 'false');
   await mode(page, 'review.markup.original');
   await expect(bars).toHaveCount(0);

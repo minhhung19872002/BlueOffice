@@ -5041,6 +5041,16 @@ function EditorInner({
       label: t('ribbon.tabs.mailings'),
       groups: [
         {
+          // Envelopes and labels first, as word processors order the tab.
+          id: 'mergeCreate',
+          stacked: true,
+          label: t('ribbon.groups.mergeCreate'),
+          items: [
+            sl('mailings.envelopes', 'commands.mailings.envelopes', <Mail size={SMALL} />),
+            sl('mailings.labels', 'commands.mailings.labels', <Tags size={SMALL} />),
+          ],
+        },
+        {
           id: 'mergeData',
           label: t('ribbon.groups.mergeData'),
           items: [
@@ -5050,12 +5060,12 @@ function EditorInner({
               <FileSpreadsheet size={ICON} />,
             ),
             item('mailings.insertField', 'commands.mailings.insertField', <Mails size={ICON} />),
-            s(
+            sl(
               'mailings.editRecipients',
               'commands.mailings.editRecipients',
               <ListChecks size={SMALL} />,
             ),
-            s('mailings.fromServer', 'commands.mailings.fromServer', <Database size={SMALL} />),
+            sl('mailings.fromServer', 'commands.mailings.fromServer', <Database size={SMALL} />),
           ],
         },
         {
@@ -5074,14 +5084,6 @@ function EditorInner({
                 )}
               />,
             ),
-          ],
-        },
-        {
-          id: 'mergeCreate',
-          label: t('ribbon.groups.mergeCreate'),
-          items: [
-            s('mailings.envelopes', 'commands.mailings.envelopes', <Mail size={SMALL} />),
-            s('mailings.labels', 'commands.mailings.labels', <Tags size={SMALL} />),
           ],
         },
         {

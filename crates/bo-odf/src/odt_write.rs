@@ -30,6 +30,10 @@ pub(crate) const XMLNS: &str = concat!(
 /// Attributes of `style:paragraph-properties` (ODF 1.3 Part 3, §17.6).
 fn para_attrs(p: &ParaProps) -> String {
     let mut a = String::new();
+    if p.suppress_line_numbers == Some(true) {
+        // §20.335 text:number-lines (ECMA-376 Part 1, §17.3.1.35 suppressLineNumbers)
+        a.push_str(r#" text:number-lines="false""#);
+    }
     if let Some(al) = p.align {
         // §20.216 fo:text-align
         let v = match al {
@@ -426,6 +430,22 @@ fn num_format(f: &bo_model::NumFormat) -> &'static str {
         bo_model::NumFormat::None => "",
         _ => "1",
     }
+}
+
+/// `text:linenumbering-configuration` (ODF 1.3 Part 3, §16.31) of a section's line numbering
+/// (ECMA-376 Part 1, §17.6.8 lnNumType): every `count_by`-th line, `distance` from the text,
+/// restarting on each page (`newPage`) or running on; empty lines count, as in a word
+/// processing page.
+fn linenumbering_configuration(l: &bo_model::LineNumbering) -> String {
+    let offset = l
+        .distance
+        .map(|d| format!(r#" text:offset="{}""#, fmt_pt(d)))
+        .unwrap_or_default();
+    format!(
+        r#"<text:linenumbering-configuration text:number-lines="true" style:num-format="1" text:number-position="left" text:increment="{}"{offset} text:count-empty-lines="true" text:count-in-text-boxes="false" text:restart-on-page="{}"/>"#,
+        l.count_by.max(1),
+        l.restart == bo_model::LineNumberRestart::NewPage
+    )
 }
 
 /// `text:notes-configuration` (§16.29) of footnotes or endnotes: format, start and restart.
@@ -1127,6 +1147,8 @@ struct ParaKey {
     props: ParaProps,
     master: Option<String>,
     break_after: bool,
+    /// §20.334 text:line-number: line numbering restarts at this number.
+    line_number: Option<u32>,
 }
 
 /// Deepest table nesting written (deeper tables are left out).
@@ -1139,6 +1161,10 @@ struct Ctx<'a> {
     para_index: HashMap<ParaKey, usize>,
     /// Master page → the page number its first page starts with (§20.322 style:page-number).
     page_numbers: HashMap<String, u32>,
+    /// The section's lines are not numbered while the document's are (§20.335 text:number-lines).
+    lines_off: bool,
+    /// Line numbering restarts at this number with the section's next paragraph.
+    line_restart: Option<u32>,
     text_styles: HashMap<RunProps, String>,
     text_order: Vec<RunProps>,
     fonts: Vec<String>,
@@ -1487,8 +1513,18 @@ impl Ctx<'_> {
                 }
             })
             .collect();
+        let mut written = written_para(&eff, &defaults);
+        if self.prefix.is_empty() && (self.lines_off || eff.suppress_line_numbers == Some(true)) {
+            written.suppress_line_numbers = Some(true);
+        }
+        let line_number = if self.prefix.is_empty() {
+            self.line_restart.take()
+        } else {
+            None
+        };
         let key = ParaKey {
-            props: written_para(&eff, &defaults),
+            props: written,
+            line_number,
             master,
             break_after: p
                 .runs
@@ -2198,6 +2234,8 @@ impl<'a> Ctx<'a> {
             para_styles: Vec::new(),
             para_index: HashMap::new(),
             page_numbers: HashMap::new(),
+            lines_off: false,
+            line_restart: None,
             text_styles: HashMap::new(),
             text_order: Vec::new(),
             fonts: Vec::new(),
@@ -2233,6 +2271,9 @@ impl<'a> Ctx<'a> {
                 .map(|m| format!(r#" style:master-page-name="{m}""#))
                 .unwrap_or_default();
             let mut attrs = para_attrs(&k.props);
+            if let Some(n) = k.line_number {
+                attrs.push_str(&format!(r#" text:line-number="{n}""#));
+            }
             if let Some(n) = k.master.as_ref().and_then(|m| self.page_numbers.get(m)) {
                 attrs.push_str(&format!(r#" style:page-number="{n}""#));
             }
@@ -2279,8 +2320,16 @@ pub fn write_odt(doc: &Document) -> Result<Vec<u8>> {
     ctx.add_font(doc.default_run.font.as_ref());
     let mut body = String::new();
     let mut section_styles = String::new();
+    let line_numbers = doc.sections.iter().find_map(|s| s.line_numbers);
     for (si, section) in doc.sections.iter().enumerate() {
         let pg = &section.page;
+        // One line numbering for the document (§16.31); a section without numbering has its
+        // paragraphs unnumbered, a section that restarts it restarts at its first paragraph.
+        ctx.lines_off = line_numbers.is_some() && section.line_numbers.is_none();
+        ctx.line_restart = section.line_numbers.and_then(|l| {
+            (l.start > 0 || (si > 0 && l.restart == bo_model::LineNumberRestart::NewSection))
+                .then(|| l.start.saturating_add(1))
+        });
         ctx.page_text_width = (pg.width.0 - pg.margin_left.0 - pg.margin_right.0).max(0);
         if si > 0 && continues_page(&doc.sections[si - 1], section) {
             // §5.4 text:section: a section on the same page (ECMA-376 Part 1, §17.18.77
@@ -2400,6 +2449,11 @@ pub fn write_odt(doc: &Document) -> Result<Vec<u8>> {
         notes_configuration("footnote", &sections[0].footnote_pr.over(&doc.footnote_pr)),
         notes_configuration("endnote", &sections[0].endnote_pr.over(&doc.endnote_pr)),
     ));
+    if let Some(l) = line_numbers {
+        // Inserted before </office:styles>.
+        let cut = styles.len() - "</office:styles>".len();
+        styles.insert_str(cut, &linenumbering_configuration(&l));
+    }
     styles.push_str("<office:automatic-styles>");
     styles.push_str(&layouts);
     styles.push_str(&hf_styles);
@@ -3545,6 +3599,68 @@ mod tests {
                 (None, PageNumberFormat::UpperLetter),
                 (Some(5), PageNumberFormat::Decimal),
             ]
+        );
+    }
+
+    #[test]
+    fn line_numbering_round_trips() {
+        use bo_model::{LineNumberRestart, LineNumbering};
+        let p = |t: &str, suppress: bool| {
+            Block::Paragraph(Paragraph::new(
+                ParaProps {
+                    suppress_line_numbers: suppress.then_some(true),
+                    ..ParaProps::default()
+                },
+                vec![Run::text(t, RunProps::default())],
+            ))
+        };
+        let numbered = LineNumbering {
+            count_by: 5,
+            start: 0,
+            distance: Some(Twips(360)),
+            restart: LineNumberRestart::NewPage,
+        };
+        let restarted = LineNumbering {
+            start: 9,
+            restart: LineNumberRestart::NewSection,
+            ..numbered
+        };
+        let section = |blocks: Vec<Block>, l: Option<LineNumbering>| Section {
+            blocks,
+            line_numbers: l,
+            ..Section::default()
+        };
+        let doc = Document {
+            sections: vec![
+                section(
+                    vec![p("Một", false), p("Không đánh số", true)],
+                    Some(numbered),
+                ),
+                section(vec![p("Phụ lục", false)], None),
+                section(vec![p("Lại", false), p("Tiếp", false)], Some(restarted)),
+            ],
+            ..Document::default()
+        };
+        let bytes = write_odt(&doc).unwrap();
+        let back = read_odt(&bytes).unwrap();
+        let got: Vec<_> = back.sections.iter().map(|s| s.line_numbers).collect();
+        assert_eq!(got, [Some(numbered), None, Some(restarted)]);
+        let suppressed: Vec<Vec<Option<bool>>> = back
+            .sections
+            .iter()
+            .map(|s| {
+                s.blocks
+                    .iter()
+                    .filter_map(|b| match b {
+                        Block::Paragraph(p) => Some(p.props.suppress_line_numbers),
+                        _ => None,
+                    })
+                    .collect()
+            })
+            .collect();
+        assert_eq!(
+            suppressed,
+            [vec![None, Some(true)], vec![None], vec![None, None]]
         );
     }
 

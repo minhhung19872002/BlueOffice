@@ -29,6 +29,8 @@ struct StyleDef {
     break_after: bool,
     /// §20.322 style:page-number: the page number the master page starts with.
     page_number: Option<u32>,
+    /// §20.334 text:line-number: line numbering restarts at this number.
+    line_number: Option<u32>,
     /// Properties of the table, column, row and cell families.
     table: TableBits,
 }
@@ -382,6 +384,11 @@ impl Styles {
                         .child(STYLE, "paragraph-properties")
                         .and_then(|p| p.attr(FO, "break-after"))
                         == Some("page"),
+                    line_number: e
+                        .child(STYLE, "paragraph-properties")
+                        .and_then(|p| p.attr(TEXT, "line-number"))
+                        .and_then(|n| n.parse::<u32>().ok())
+                        .filter(|n| *n > 0),
                     page_number: e
                         .child(STYLE, "paragraph-properties")
                         .or_else(|| e.child(STYLE, "table-properties"))
@@ -451,6 +458,7 @@ impl Styles {
                 out.master_page.clone_from(&def.master_page);
                 out.break_after = def.break_after;
                 out.page_number = def.page_number;
+                out.line_number = def.line_number;
                 out.table = def.table.clone();
             }
         }
@@ -542,6 +550,8 @@ fn para_props(e: &Element) -> ParaProps {
             .and_then(|c| c.strip_prefix('#'))
             .and_then(Color::from_hex),
         borders: para_borders(e),
+        // §20.335 text:number-lines
+        suppress_line_numbers: (e.attr(TEXT, "number-lines") == Some("false")).then_some(true),
         ..ParaProps::default()
     }
 }
@@ -954,6 +964,8 @@ struct Reader<'a> {
     inline: Vec<bool>,
     /// The body continues after a `text:section`: its next block starts a section.
     after_inline: bool,
+    /// The line number each section's first paragraph restarts at (§20.334).
+    line_restarts: Vec<Option<u32>>,
 }
 
 /// A tracked change of `text:tracked-changes` (ODF 1.3 Part 3, §5.5).
@@ -1523,6 +1535,22 @@ impl Reader<'_> {
         if let Some(master) = &style.master_page {
             self.start_master(master, style.page_number);
         }
+        if let Some(n) = style.line_number {
+            if self.cells.is_empty() && !self.in_note && !self.in_shape {
+                if std::mem::take(&mut self.after_inline) {
+                    self.continuous_section(None);
+                }
+                let i = self.sections.len().saturating_sub(1);
+                if self.line_restarts.len() <= i {
+                    self.line_restarts.resize(i + 1, None);
+                }
+                if self.line_restarts[i].is_none()
+                    && self.sections.get(i).is_some_and(|s| s.blocks.is_empty())
+                {
+                    self.line_restarts[i] = Some(n);
+                }
+            }
+        }
         let mut b = RunBuilder {
             runs: Vec::new(),
             last_space: true,
@@ -2077,6 +2105,7 @@ pub fn read_odt(bytes: &[u8]) -> Result<Document> {
         bookmark_ids: HashMap::new(),
         inline: vec![false],
         after_inline: false,
+        line_restarts: Vec::new(),
         pkg: &pkg,
         media: RefCell::new(Media::default()),
     };
@@ -2101,6 +2130,57 @@ pub fn read_odt(bytes: &[u8]) -> Result<Document> {
                     content: vec![RunContent::CommentEnd(id), RunContent::CommentRef(id)],
                 });
             }
+        }
+    }
+    // Line numbering (§16.31): each section with a numbered paragraph.
+    let line_config = styles_root
+        .as_ref()
+        .and_then(|s| s.child(OFFICE, "styles"))
+        .and_then(|c| c.child(TEXT, "linenumbering-configuration"))
+        .filter(|l| l.attr(TEXT, "number-lines") != Some("false"))
+        .map(|l| bo_model::LineNumbering {
+            count_by: l
+                .attr(TEXT, "increment")
+                .and_then(|n| n.parse::<u16>().ok())
+                .unwrap_or(1)
+                .clamp(1, 100),
+            start: 0,
+            distance: l.attr(TEXT, "offset").and_then(parse_length),
+            restart: if l.attr(TEXT, "restart-on-page") == Some("true") {
+                bo_model::LineNumberRestart::NewPage
+            } else {
+                bo_model::LineNumberRestart::Continuous
+            },
+        });
+    if let Some(config) = line_config {
+        for (i, sec) in reader.sections.iter_mut().enumerate() {
+            let paras: Vec<&mut Paragraph> = sec
+                .blocks
+                .iter_mut()
+                .filter_map(|b| match b {
+                    Block::Paragraph(p) => Some(p),
+                    _ => None,
+                })
+                .collect();
+            let off = !paras.is_empty()
+                && paras
+                    .iter()
+                    .all(|p| p.props.suppress_line_numbers == Some(true));
+            if off {
+                // The section is not numbered (rather than each of its paragraphs).
+                for p in paras {
+                    p.props.suppress_line_numbers = None;
+                }
+                continue;
+            }
+            let mut l = config;
+            if let Some(n) = reader.line_restarts.get(i).copied().flatten() {
+                l.start = n - 1;
+                if i > 0 {
+                    l.restart = bo_model::LineNumberRestart::NewSection;
+                }
+            }
+            sec.line_numbers = Some(l);
         }
     }
     // Note numbering (§16.29), document-wide.

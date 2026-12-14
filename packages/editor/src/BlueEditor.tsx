@@ -502,6 +502,8 @@ export interface BlueEditorProps {
   language?: Language;
   /** View › Language switched the interface language (the shell may remember it). */
   onLanguageChange?: (language: Language) => void;
+  /** Whether the rulers start shown (View › Ruler); the web shell starts without, as online. */
+  ruler?: boolean;
   theme?: ThemeSetting;
   host?: HostConfig;
   /** URL of the sample document (served by the shell). */
@@ -587,6 +589,55 @@ export function BlueEditor(props: BlueEditorProps) {
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 
+/**
+ * The commands of Home kept in the one-row (simplified) ribbon, as the online word processor
+ * shows them: undo / redo, paste and the format painter, the font box, size, grow / shrink,
+ * bold, italic, underline, highlight and colour, lists, indents and alignment.
+ */
+const ONLINE_ROW = new Set([
+  'edit.undo',
+  'edit.redo',
+  'edit.paste',
+  'format.painter',
+  'format.fontFamily',
+  'format.fontSize',
+  'format.growStep',
+  'format.shrinkStep',
+  'format.bold',
+  'format.italic',
+  'format.underline',
+  'format.highlight',
+  'format.color',
+  'format.bullets',
+  'format.numbering',
+  'format.outdent',
+  'format.indent',
+  'format.alignLeft',
+  'format.alignCenter',
+  'format.alignRight',
+  'format.justify',
+]);
+
+function withOnlineRow(tabs: RibbonTab[]): RibbonTab[] {
+  return tabs.map((tab) =>
+    tab.id !== 'home'
+      ? tab
+      : {
+          ...tab,
+          groups: tab.groups.map((g) =>
+            g.items.some((i) => ONLINE_ROW.has(i.id))
+              ? {
+                  ...g,
+                  items: g.items.map((i) =>
+                    ONLINE_ROW.has(i.id) ? { ...i, simplified: true } : i,
+                  ),
+                }
+              : g,
+          ),
+        },
+  );
+}
+
 function EditorInner({
   platform: basePlatform,
   app = 'doc',
@@ -598,6 +649,7 @@ function EditorInner({
   onDocumentOpened,
   autosaveMs = 15_000,
   onLanguageChange,
+  ruler = true,
   i18nInstance,
 }: BlueEditorProps & { i18nInstance: ReturnType<typeof createI18n> }) {
   const t = useMemo(() => i18nInstance.t.bind(i18nInstance), [i18nInstance]);
@@ -609,7 +661,11 @@ function EditorInner({
   );
   const [, setRecorderTick] = useState(0);
   useEffect(() => recorder.subscribe(() => setRecorderTick((n) => n + 1)), [recorder]);
-  const [store] = useState(() => createEditorStore(language, theme));
+  const [store] = useState(() => {
+    const s = createEditorStore(language, theme);
+    if (!ruler) s.setState({ showRuler: false });
+    return s;
+  });
   // Engine results re-render the editor in a transition (after the page is painted).
   const state = useDeferredStore(store, DEFERRED_STATE);
   // The theme picked in File › Options (remembered) wins over the editor's own setting.
@@ -4289,7 +4345,7 @@ function EditorInner({
     ...headerFooterTab,
   ];
 
-  const tabs: RibbonTab[] = [
+  const tabs: RibbonTab[] = withOnlineRow([
     {
       id: 'file',
       label: t('ribbon.tabs.file'),
@@ -5251,7 +5307,7 @@ function EditorInner({
         },
       ],
     },
-  ];
+  ]);
 
   const status = state.status;
   const appName = t(`app.${app}`);

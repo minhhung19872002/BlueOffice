@@ -64,6 +64,7 @@ export {
 } from './ribbonContext';
 export {
   getRibbonPrefs,
+  setRibbonDefaults,
   setRibbonPrefs,
   toggleRibbonAutoHide,
   toggleRibbonCollapsed,

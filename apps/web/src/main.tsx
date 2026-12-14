@@ -39,7 +39,7 @@ import {
 import { BlueSheetEditor } from '@blueoffice/sheet-editor';
 import { BlueSlideEditor, RemotePage, WatchView } from '@blueoffice/slide-editor';
 import { LocalStorageProvider } from '@blueoffice/storage-providers';
-import type { ThemeSetting } from '@blueoffice/ui';
+import { setRibbonDefaults, type ThemeSetting } from '@blueoffice/ui';
 import { StrictMode, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { AccountChip, authText } from './Account';
@@ -65,6 +65,20 @@ const storedLanguage = (): string | null => {
 let language: 'vi-VN' | 'en-US' =
   asLanguage(params.get('lang')) ?? asLanguage(storedLanguage()) ?? 'en-US';
 document.documentElement.lang = language === 'vi-VN' ? 'vi' : 'en';
+// The web apps look like the online office apps: a light title bar and tab strip, the
+// simplified one-row ribbon (until the person picks another layout) and no rulers.
+// `blueoffice.webLayout = classic` keeps the desktop-like look (the E2E specs use it).
+const onlineLook = ((): boolean => {
+  try {
+    return window.localStorage.getItem('blueoffice.webLayout') !== 'classic';
+  } catch {
+    return true;
+  }
+})();
+if (onlineLook) {
+  document.documentElement.dataset.chrome = 'light';
+  setRibbonDefaults({ simplified: true });
+}
 function rememberLanguage(l: 'vi-VN' | 'en-US'): void {
   document.documentElement.lang = l === 'vi-VN' ? 'vi' : 'en';
   try {
@@ -103,6 +117,7 @@ function Editor({
       platform={platform}
       app={app}
       language={language}
+      ruler={!onlineLook}
       onLanguageChange={rememberLanguage}
       {...(theme ? { theme } : {})}
       sampleUrl={`${base}samples/phase1-sample.docx`}

@@ -39,6 +39,25 @@ function load(): RibbonPrefs {
   return DEFAULT;
 }
 
+/** Whether the person chose ribbon preferences on this browser (`load` found them). */
+let stored = ((): boolean => {
+  try {
+    return !!globalThis.localStorage?.getItem(KEY);
+  } catch {
+    return false;
+  }
+})();
+
+/**
+ * The shell's own defaults (the web shell: the simplified one-row ribbon of the online word
+ * processor), used until the person changes the ribbon; not remembered.
+ */
+export function setRibbonDefaults(defaults: Partial<RibbonPrefs>) {
+  if (stored) return;
+  current = { ...current, ...defaults };
+  for (const f of listeners) f();
+}
+
 export function getRibbonPrefs(): RibbonPrefs {
   return current;
 }
@@ -53,6 +72,7 @@ export function setRibbonPrefs(change: Partial<RibbonPrefs>) {
   )
     return;
   current = next;
+  stored = true;
   try {
     globalThis.localStorage?.setItem(KEY, JSON.stringify(next));
   } catch {

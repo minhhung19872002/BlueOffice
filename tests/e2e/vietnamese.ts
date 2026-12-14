@@ -6,6 +6,16 @@
 export function vietnamese(origin: string) {
   return {
     cookies: [],
-    origins: [{ origin, localStorage: [{ name: 'blueoffice.language', value: 'vi-VN' }] }],
+    origins: [
+      {
+        origin,
+        localStorage: [
+          { name: 'blueoffice.language', value: 'vi-VN' },
+          // The specs drive the full ribbon and the rulers (the desktop-like web look);
+          // online-look.spec.ts checks the default online look.
+          { name: 'blueoffice.webLayout', value: 'classic' },
+        ],
+      },
+    ],
   };
 }

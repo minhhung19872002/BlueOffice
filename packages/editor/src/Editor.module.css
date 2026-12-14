@@ -455,6 +455,50 @@
   background: var(--bo-active);
 }
 
+/* Layout › Paragraph: indent and spacing boxes (LayoutParagraph). */
+.layoutParagraph {
+  display: flex;
+  gap: 12px;
+}
+
+.layoutColumn {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.layoutHeading {
+  font-size: 12px;
+  padding: 0 2px 2px;
+}
+
+.layoutField {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.layoutField > span:first-child {
+  min-width: 44px;
+}
+
+.layoutField input {
+  width: 64px;
+  height: 24px;
+  padding: 0 4px;
+  border: 1px solid var(--bo-border);
+  border-radius: 4px;
+  background: var(--bo-surface);
+  color: var(--bo-text);
+  font-size: 12px;
+}
+
+.layoutUnit {
+  min-width: 16px;
+  color: var(--bo-text-muted);
+}
+
 /* Bullet / numbering library (ListLibrary): the ▾ beside the list button and its tiles. */
 .libraryTrigger {
   min-width: 16px;

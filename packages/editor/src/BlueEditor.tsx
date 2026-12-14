@@ -396,6 +396,7 @@ import {
   SpacingMenu,
   nextFontSize,
 } from './FontControls';
+import { LayoutParagraph } from './LayoutParagraph';
 import { DefineListDialog, ListLibrary, MultilevelMenu, SetNumberingDialog } from './ListDialogs';
 import {
   PageBordersDialog,
@@ -4893,6 +4894,22 @@ function EditorInner({
             s('layout.lineNumbers', 'commands.layout.lineNumbers', <Rows4 size={SMALL} />),
             s('layout.hyphenation', 'commands.layout.hyphenation', <WrapText size={SMALL} />),
             s('layout.textDirection', 'commands.layout.textDirection', <RotateCw size={SMALL} />),
+          ],
+        },
+        {
+          // Indent and spacing boxes of the selected paragraphs.
+          id: 'layoutParagraph',
+          label: t('ribbon.groups.paragraph'),
+          items: [
+            custom(
+              'layout.paragraph',
+              <LayoutParagraph
+                format={fs ?? null}
+                language={state.language}
+                disabled={noDoc}
+                run={(format) => void runFocus({ cmd: 'formatParagraph', format })}
+              />,
+            ),
           ],
         },
         {

@@ -31,3 +31,30 @@ test('ribbon group names fit at desktop widths in all apps and tabs', async ({ p
     }
   }
 });
+
+// Layout › Paragraph, as in desktop word processors: indent and spacing boxes for the
+// selected paragraphs; the spin keys apply at once, a typed value on Enter.
+test('Layout tab indent and spacing boxes format the paragraph', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.keyboard.insertText('Hello world');
+  await page.getByRole('tab', { name: 'Layout', exact: true }).click();
+  const before = page.getByTestId('layout-spaceBefore');
+  await expect(before).toHaveValue('0');
+  await before.fill('12');
+  await before.press('Enter');
+  const left = page.getByTestId('layout-indentLeft');
+  await left.focus();
+  await left.press('ArrowUp');
+  // The values come back from the engine's paragraph state.
+  await page.getByRole('tab', { name: 'Home', exact: true }).click();
+  await page.getByRole('tab', { name: 'Layout', exact: true }).click();
+  await expect(before).toHaveValue('12');
+  await expect(left).toHaveValue('0.1');
+  // Undo takes the indent back.
+  await page.keyboard.press('Control+z');
+  await expect(left).toHaveValue('0');
+});

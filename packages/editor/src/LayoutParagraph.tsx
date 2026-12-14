@@ -1,0 +1,147 @@
+import { useTranslation } from '@blueoffice/i18n';
+import type { ParaFormat } from '@blueoffice/platform';
+import { useEffect, useState } from 'react';
+import styles from './Editor.module.css';
+
+/** Twips per display unit: inches for en-US, centimetres otherwise (as the ruler). */
+function lengthUnit(language: string) {
+  return language === 'en-US'
+    ? { per: 1440, label: '"', step: 0.1 }
+    : { per: 567, label: ' cm', step: 0.1 };
+}
+
+function Field({
+  id,
+  label,
+  twips,
+  per,
+  suffix,
+  step,
+  min,
+  disabled,
+  onCommit,
+}: {
+  id: string;
+  label: string;
+  twips: number;
+  per: number;
+  suffix: string;
+  step: number;
+  min: number;
+  disabled: boolean;
+  onCommit: (twips: number) => void;
+}) {
+  const shown = Math.round((twips / per) * 100) / 100;
+  const [text, setText] = useState(String(shown));
+  useEffect(() => setText(String(shown)), [shown]);
+  const commit = (raw: string) => {
+    const n = Number(raw.replace(',', '.'));
+    if (!Number.isFinite(n)) return setText(String(shown));
+    const tw = Math.round(Math.max(min, n) * per);
+    if (tw !== Math.round(twips)) onCommit(tw);
+  };
+  return (
+    <label className={styles.layoutField}>
+      <span>{label}</span>
+      <input
+        type="number"
+        data-testid={`layout-${id}`}
+        aria-label={`${label.replace(/:$/, '')} (${suffix.trim()})`}
+        value={text}
+        step={step}
+        min={min}
+        disabled={disabled}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={(e) => commit(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') commit((e.target as HTMLInputElement).value);
+        }}
+        // The arrow keys and spin buttons apply the new value at once, as word processors do.
+        onKeyUp={(e) => {
+          if (e.key === 'ArrowUp' || e.key === 'ArrowDown')
+            commit((e.target as HTMLInputElement).value);
+        }}
+        onMouseUp={(e) => commit((e.target as HTMLInputElement).value)}
+      />
+      <span className={styles.layoutUnit}>{suffix.trim()}</span>
+    </label>
+  );
+}
+
+/**
+ * Layout › Paragraph: left / right indent and spacing before / after of the selected
+ * paragraphs (ECMA-376 Part 1, §17.3.1.12 ind, §17.3.1.33 spacing).
+ */
+export function LayoutParagraph({
+  format,
+  language,
+  disabled,
+  run,
+}: {
+  format: {
+    indentLeft?: number;
+    indentRight?: number;
+    spaceBefore?: number;
+    spaceAfter?: number;
+  } | null;
+  language: string;
+  disabled: boolean;
+  run: (format: ParaFormat) => void;
+}) {
+  const { t } = useTranslation();
+  const u = lengthUnit(language);
+  return (
+    <div className={styles.layoutParagraph}>
+      <div className={styles.layoutColumn}>
+        <div className={styles.layoutHeading}>{t('docR4.groupIndent')}</div>
+        <Field
+          id="indentLeft"
+          label={t('docR4.left')}
+          twips={format?.indentLeft ?? 0}
+          per={u.per}
+          suffix={u.label}
+          step={u.step}
+          min={-20}
+          disabled={disabled}
+          onCommit={(twips) => run({ kind: 'indentLeft', twips })}
+        />
+        <Field
+          id="indentRight"
+          label={t('docR4.right')}
+          twips={format?.indentRight ?? 0}
+          per={u.per}
+          suffix={u.label}
+          step={u.step}
+          min={-20}
+          disabled={disabled}
+          onCommit={(twips) => run({ kind: 'indentRight', twips })}
+        />
+      </div>
+      <div className={styles.layoutColumn}>
+        <div className={styles.layoutHeading}>{t('docR4.groupSpacing')}</div>
+        <Field
+          id="spaceBefore"
+          label={t('docR4.before')}
+          twips={format?.spaceBefore ?? 0}
+          per={20}
+          suffix=" pt"
+          step={6}
+          min={0}
+          disabled={disabled}
+          onCommit={(twips) => run({ kind: 'spaceBefore', twips })}
+        />
+        <Field
+          id="spaceAfter"
+          label={t('docR4.after')}
+          twips={format?.spaceAfter ?? 0}
+          per={20}
+          suffix=" pt"
+          step={6}
+          min={0}
+          disabled={disabled}
+          onCommit={(twips) => run({ kind: 'spaceAfter', twips })}
+        />
+      </div>
+    </div>
+  );
+}

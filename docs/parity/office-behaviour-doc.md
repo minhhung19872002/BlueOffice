@@ -131,6 +131,9 @@ chính Việt Nam) nên Ctrl+Shift+> từ 12 lên 13 thay vì 14 — chủ ý, g
 | 83 | Ctrl+W | Đóng tài liệu | Không có (web không đóng được thẻ) | **còn thiếu** (desktop: đóng cửa sổ) |
 | 84 | Ctrl+F2 | Xem trước khi in | Không có phím (Ctrl+P mở bản xem trước in) | **còn thiếu** phím riêng |
 | 85 | Lưu → mở lại giữ định dạng | — | Đúng | giống (`doc-features.spec.ts`) |
+| 86 | Hai dấu cách giữa hai từ (ngữ pháp, cài đặt mặc định) | Gạch chân: "Hello  world", "North  0101", "Room  12", "The  cat" (tiếng Anh; đo 2026-12-14 qua COM `GrammaticalErrors`). Tiếng Việt: tham chiếu không soát khi máy chưa cài bộ soát lỗi tiếng Việt | Không gạch (a0338e9f, theo một lần đo trên văn bản không được soát) | **đang sửa** — gạch lại, chờ phép thử Rust |
+| 87 | Chữ thường đầu câu ("Hello world. this is fine.") | Tiếng Anh: **không** gạch (5 câu thử, 2026-12-14) | Gạch (quy tắc viết hoa đầu câu, mọi ngôn ngữ) | **còn khác** — giữ cho tiếng Việt; chưa đo được tham chiếu có bộ soát tiếng Việt |
+| 88 | Bình luận ở "Đánh dấu đơn giản" | Bong bóng bình luận bên phải trang (đo 2026-12-14) | Bong bóng | giống (`review-markup.spec.ts`) |
 
 ## 4. Xem, thanh trạng thái, menu, cảm giác
 

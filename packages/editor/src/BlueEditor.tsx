@@ -5309,10 +5309,11 @@ function EditorInner({
             item('view.readMode', 'commands.view.readMode', <BookOpen size={ICON} />),
             item('view.printLayout', 'commands.view.printLayout', <FileText size={ICON} />),
             item('view.webLayout', 'commands.view.webLayout', <Globe size={ICON} />),
-            item('view.outline', 'commands.view.outline', <ListTree size={ICON} />),
-            item('view.draft', 'commands.view.draft', <ScrollText size={ICON} />),
-            item('view.focus', 'commands.view.focus', <Focus size={ICON} />),
-            item('view.focusedReader', 'commands.view.focusedReader', <BookOpenText size={ICON} />),
+            // As word processors: three large views, the others small with their names.
+            sl('view.outline', 'commands.view.outline', <ListTree size={SMALL} />),
+            sl('view.draft', 'commands.view.draft', <ScrollText size={SMALL} />),
+            sl('view.focus', 'commands.view.focus', <Focus size={SMALL} />),
+            sl('view.focusedReader', 'commands.view.focusedReader', <BookOpenText size={SMALL} />),
           ],
         },
         {
@@ -5370,9 +5371,9 @@ function EditorInner({
           label: t('ribbon.groups.automation'),
           items: [
             item('script.editor', 'commands.view.scriptEditor', <SquareTerminal size={ICON} />),
-            item('script.record', 'commands.view.recordScript', <CircleDot size={ICON} />),
-            item('script.convertVba', 'commands.view.convertVba', <FileCode2 size={ICON} />),
-            item('script.viewMacros', 'commands.view.viewMacros', <FileSearch size={ICON} />),
+            sl('script.record', 'commands.view.recordScript', <CircleDot size={SMALL} />),
+            sl('script.convertVba', 'commands.view.convertVba', <FileCode2 size={SMALL} />),
+            sl('script.viewMacros', 'commands.view.viewMacros', <FileSearch size={SMALL} />),
           ],
         },
       ],

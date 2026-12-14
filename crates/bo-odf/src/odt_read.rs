@@ -18,6 +18,43 @@ use std::sync::Arc;
 /// Maximum `style:parent-style-name` chain followed.
 const MAX_STYLE_DEPTH: usize = 32;
 
+/// A `style:drop-cap` (ODF 1.3 Part 3, §17.9).
+#[derive(Debug, Clone, Default)]
+struct DropCapDef {
+    /// §20.249 style:length: characters dropped (`None`: the first word).
+    length: Option<usize>,
+    /// §20.250 style:lines.
+    lines: u8,
+    /// §20.248 style:distance.
+    distance: Twips,
+    /// §20.304 style:style-name: text style of the dropped letters.
+    style: Option<String>,
+}
+
+fn drop_cap_def(e: &Element) -> Option<DropCapDef> {
+    let lines: u8 = e
+        .attr(STYLE, "lines")
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(1);
+    let length = match e.attr(STYLE, "length") {
+        Some("word") => None,
+        l => Some(l.and_then(|n| n.parse::<usize>().ok()).unwrap_or(1)),
+    };
+    // One line or no letters: no drop cap.
+    if lines < 2 || length == Some(0) {
+        return None;
+    }
+    Some(DropCapDef {
+        length: length.map(|n| n.min(255)),
+        lines: lines.min(10),
+        distance: e
+            .attr(STYLE, "distance")
+            .and_then(parse_length)
+            .unwrap_or_default(),
+        style: e.attr(STYLE, "style-name").map(str::to_owned),
+    })
+}
+
 /// A style as declared (ODF 1.3 Part 3, §16.2 `style:style`).
 #[derive(Debug, Clone, Default)]
 struct StyleDef {
@@ -31,6 +68,8 @@ struct StyleDef {
     page_number: Option<u32>,
     /// §20.334 text:line-number: line numbering restarts at this number.
     line_number: Option<u32>,
+    /// §17.9 style:drop-cap.
+    drop_cap: Option<DropCapDef>,
     /// Properties of the table, column, row and cell families.
     table: TableBits,
 }
@@ -384,6 +423,10 @@ impl Styles {
                         .child(STYLE, "paragraph-properties")
                         .and_then(|p| p.attr(FO, "break-after"))
                         == Some("page"),
+                    drop_cap: e
+                        .child(STYLE, "paragraph-properties")
+                        .and_then(|p| p.child(STYLE, "drop-cap"))
+                        .and_then(drop_cap_def),
                     line_number: e
                         .child(STYLE, "paragraph-properties")
                         .and_then(|p| p.attr(TEXT, "line-number"))
@@ -459,6 +502,7 @@ impl Styles {
                 out.break_after = def.break_after;
                 out.page_number = def.page_number;
                 out.line_number = def.line_number;
+                out.drop_cap.clone_from(&def.drop_cap);
                 out.table = def.table.clone();
             }
         }
@@ -1559,6 +1603,11 @@ impl Reader<'_> {
         self.inline(el, &style.text, &mut b, 0);
         self.ins.clone_from(&b.ins);
         let mut runs = b.finish();
+        if let Some(dc) = &style.drop_cap {
+            if let Some(cap) = self.split_drop_cap(&mut runs, dc) {
+                self.push(cap);
+            }
+        }
         if style.break_after {
             // §20.183 fo:break-after="page" ↔ a trailing page break in the model.
             runs.push(Run {
@@ -1576,8 +1625,6 @@ impl Reader<'_> {
         self.push(Block::Paragraph(Paragraph::new(props, runs)));
     }
 
-    /// A footnote or endnote (ODF 1.3 Part 3, §6.3 `text:note`): its body becomes a note of
-    /// the document, opened by the note's number mark, and the text gets a reference.
     /// `text:bookmark`, `text:bookmark-start` or `text:bookmark-end` (ODF 1.3 Part 3, §6.2.1) as
     /// the `w:bookmarkStart` / `w:bookmarkEnd` markup of the model (ECMA-376 Part 1,
     /// §17.13.6); in the body only, at most 100 000.
@@ -1660,6 +1707,8 @@ impl Reader<'_> {
         Some(id)
     }
 
+    /// A footnote or endnote (ODF 1.3 Part 3, §6.3 `text:note`): its body becomes a note of
+    /// the document, opened by the note's number mark, and the text gets a reference.
     fn note(&mut self, el: &Element, props: &RunProps, b: &mut RunBuilder, depth: usize) {
         let Some(body) = el.child(TEXT, "note-body") else {
             return;
@@ -1805,6 +1854,81 @@ impl Reader<'_> {
         });
         self.section_masters.push(master);
         self.inline.push(own);
+    }
+
+    /// The drop cap paragraph (ECMA-376 Part 1, §17.3.1.11 framePr w:dropCap="drop") of a
+    /// paragraph with `style:drop-cap` (ODF 1.3 Part 3, §17.9): its first letters (or word)
+    /// taken out of `runs`, in the drop cap's text style; without a font size of its own the
+    /// letters are `lines` times the size of the text.
+    fn split_drop_cap(&self, runs: &mut Vec<Run>, dc: &DropCapDef) -> Option<Block> {
+        let text: String = runs
+            .iter()
+            .flat_map(|r| &r.content)
+            .map_while(|c| match c {
+                RunContent::Text(t) => Some(t.as_str()),
+                _ => None,
+            })
+            .collect();
+        let n = match dc.length {
+            Some(n) => n.min(text.chars().count()),
+            None => text.chars().take_while(|c| !c.is_whitespace()).count(),
+        };
+        if n == 0 {
+            return None;
+        }
+        let mut head = Vec::new();
+        let mut left = n;
+        while left > 0 && !runs.is_empty() {
+            let Some(RunContent::Text(t)) = runs[0].content.first().cloned() else {
+                break;
+            };
+            let count = t.chars().count();
+            if count <= left {
+                let mut r = runs[0].clone();
+                r.content = vec![RunContent::Text(t)];
+                head.push(r);
+                runs[0].content.remove(0);
+                if runs[0].content.is_empty() {
+                    runs.remove(0);
+                }
+                left -= count;
+            } else {
+                let at = t.char_indices().nth(left).map_or(t.len(), |(i, _)| i);
+                head.push(Run {
+                    props: runs[0].props.clone(),
+                    content: vec![RunContent::Text(t[..at].to_owned())],
+                });
+                runs[0].content[0] = RunContent::Text(t[at..].to_owned());
+                left = 0;
+            }
+        }
+        let own = dc
+            .style
+            .as_deref()
+            .map(|n| self.styles.resolve("text", Some(n)).text);
+        for r in &mut head {
+            if let Some(o) = &own {
+                r.props = o.inherit(&r.props);
+            }
+            if r.props.size.is_none() {
+                // 11 pt text: a letter `lines` lines high.
+                r.props.size = Some(HalfPoints(22 * u32::from(dc.lines) * 5 / 4));
+            }
+        }
+        Some(Block::Paragraph(Paragraph::new(
+            ParaProps {
+                frame: Some(bo_model::FrameProps {
+                    drop_cap: bo_model::DropCap::Drop,
+                    lines: dc.lines,
+                    h_space: dc.distance,
+                    text_anchor: false,
+                }),
+                keep_next: Some(true),
+                space_after: Some(Twips(0)),
+                ..ParaProps::default()
+            },
+            head,
+        )))
     }
 
     /// A block of the body whose style names a master page starts a section with that page.

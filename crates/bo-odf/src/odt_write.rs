@@ -1149,6 +1149,8 @@ struct ParaKey {
     break_after: bool,
     /// §20.334 text:line-number: line numbering restarts at this number.
     line_number: Option<u32>,
+    /// §17.9 style:drop-cap of the paragraph.
+    drop_cap: Option<String>,
 }
 
 /// Deepest table nesting written (deeper tables are left out).
@@ -1165,6 +1167,8 @@ struct Ctx<'a> {
     lines_off: bool,
     /// Line numbering restarts at this number with the section's next paragraph.
     line_restart: Option<u32>,
+    /// The next paragraph begins with a drop cap: its frame and its length in characters.
+    drop_cap: Option<(bo_model::FrameProps, usize)>,
     text_styles: HashMap<RunProps, String>,
     text_order: Vec<RunProps>,
     fonts: Vec<String>,
@@ -1252,6 +1256,27 @@ fn number_label(text: &str, ilvl: u8) -> (String, u8, String) {
 }
 
 impl Ctx<'_> {
+    /// The automatic text style of run properties (written once), `None` for no properties.
+    fn text_style_name(&mut self, props: &RunProps) -> Option<String> {
+        let key = RunProps {
+            link: None,
+            ins: None,
+            del: None,
+            ..props.clone()
+        };
+        if key == RunProps::default() {
+            return None;
+        }
+        self.add_font(key.font.as_ref());
+        if let Some(n) = self.text_styles.get(&key) {
+            return Some(n.clone());
+        }
+        let name = format!("{}T{}", self.prefix, self.text_order.len() + 1);
+        self.text_styles.insert(key.clone(), name.clone());
+        self.text_order.push(key);
+        Some(name)
+    }
+
     fn add_font(&mut self, f: Option<&String>) {
         if let Some(f) = f {
             if !self.fonts.contains(f) {
@@ -1271,11 +1296,50 @@ impl Ctx<'_> {
         depth: usize,
     ) {
         let mut list = ListState::default();
+        let mut skip = false;
         for (bi, block) in blocks.iter().enumerate() {
+            if std::mem::take(&mut skip) {
+                continue;
+            }
             let master = if bi == 0 {
                 master.map(str::to_owned)
             } else {
                 None
+            };
+            // A drop cap paragraph (ECMA-376 Part 1, §17.3.1.11 framePr w:dropCap) and the
+            // paragraph it drops into become one paragraph with style:drop-cap (§17.9).
+            let merged;
+            let block = match (block, blocks.get(bi + 1)) {
+                (Block::Paragraph(cap), Some(Block::Paragraph(next)))
+                    if cap.props.frame.is_some() && next.props.frame.is_none() =>
+                {
+                    let chars: usize = cap
+                        .runs
+                        .iter()
+                        .flat_map(|r| &r.content)
+                        .map(|c| match c {
+                            RunContent::Text(t) => t.chars().count(),
+                            _ => 0,
+                        })
+                        .sum();
+                    if chars == 0 || chars > 255 {
+                        block
+                    } else {
+                        self.drop_cap = cap.props.frame.map(|f| (f, chars));
+                        let mut m = next.clone();
+                        m.runs = cap
+                            .runs
+                            .iter()
+                            .filter(|r| r.content.iter().all(|c| matches!(c, RunContent::Text(_))))
+                            .chain(&next.runs)
+                            .cloned()
+                            .collect();
+                        merged = Block::Paragraph(m);
+                        skip = true;
+                        &merged
+                    }
+                }
+                _ => block,
             };
             match block {
                 Block::Paragraph(p) => {
@@ -1522,9 +1586,24 @@ impl Ctx<'_> {
         } else {
             None
         };
+        // §17.9 style:drop-cap: its length, lines, distance from the text (§20.249 style:length,
+        // §20.250 style:lines, §20.248 style:distance) and the text style of its letters.
+        let drop_cap = self.drop_cap.take().map(|(f, chars)| {
+            let style = runs
+                .first()
+                .and_then(|r| self.text_style_name(&r.props))
+                .map(|n| format!(r#" style:style-name="{n}""#))
+                .unwrap_or_default();
+            format!(
+                r#"<style:drop-cap style:length="{chars}" style:lines="{}" style:distance="{}"{style}/>"#,
+                f.lines.max(1),
+                fmt_pt(f.h_space)
+            )
+        });
         let key = ParaKey {
             props: written,
             line_number,
+            drop_cap,
             master,
             break_after: p
                 .runs
@@ -2236,6 +2315,7 @@ impl<'a> Ctx<'a> {
             page_numbers: HashMap::new(),
             lines_off: false,
             line_restart: None,
+            drop_cap: None,
             text_styles: HashMap::new(),
             text_order: Vec::new(),
             fonts: Vec::new(),
@@ -2282,9 +2362,13 @@ impl<'a> Ctx<'a> {
                 attrs.push_str(r#" fo:break-after="page""#);
             }
             out.push_str(&format!(
-                r#"<style:style style:name="{}P{}" style:family="paragraph" style:parent-style-name="Standard"{master}><style:paragraph-properties{attrs}/></style:style>"#,
+                r#"<style:style style:name="{}P{}" style:family="paragraph" style:parent-style-name="Standard"{master}><style:paragraph-properties{attrs}{}</style:style>"#,
                 self.prefix,
-                i + 1
+                i + 1,
+                k.drop_cap.as_ref().map_or_else(
+                    || "/>".to_owned(),
+                    |d| format!(">{d}</style:paragraph-properties>")
+                )
             ));
         }
         for (i, r) in self.text_order.iter().enumerate() {
@@ -3662,6 +3746,94 @@ mod tests {
             suppressed,
             [vec![None, Some(true)], vec![None], vec![None, None]]
         );
+    }
+
+    #[test]
+    fn drop_caps_round_trip() {
+        use bo_model::{DropCap, FrameProps};
+        type Para = (
+            Option<FrameProps>,
+            Option<bool>,
+            Vec<(String, Option<HalfPoints>)>,
+        );
+        let cap_props = |lines: u8, h: i32| ParaProps {
+            frame: Some(FrameProps {
+                drop_cap: DropCap::Drop,
+                lines,
+                h_space: Twips(h),
+                text_anchor: false,
+            }),
+            keep_next: Some(true),
+            space_after: Some(Twips(0)),
+            ..ParaProps::default()
+        };
+        let letter = rp(|r| {
+            r.font = Some("Times New Roman".into());
+            r.size = Some(HalfPoints(86));
+        });
+        let doc = Document {
+            sections: vec![Section {
+                blocks: vec![
+                    Block::Paragraph(Paragraph::new(
+                        cap_props(3, 113),
+                        vec![Run::text("N", letter.clone())],
+                    )),
+                    Block::Paragraph(Paragraph::new(
+                        ParaProps::default(),
+                        vec![Run::text("gày xửa ngày xưa", RunProps::default())],
+                    )),
+                    Block::Paragraph(Paragraph::new(
+                        ParaProps::default(),
+                        vec![Run::text("Đoạn thường", RunProps::default())],
+                    )),
+                ],
+                ..Section::default()
+            }],
+            ..Document::default()
+        };
+        let bytes = write_odt(&doc).unwrap();
+        let back = read_odt(&bytes).unwrap();
+        let got: Vec<Para> = back.sections[0]
+            .blocks
+            .iter()
+            .filter_map(|b| match b {
+                Block::Paragraph(p) => Some((
+                    p.props.frame,
+                    p.props.keep_next,
+                    p.runs
+                        .iter()
+                        .map(|r| {
+                            let t: String = r
+                                .content
+                                .iter()
+                                .filter_map(|c| match c {
+                                    RunContent::Text(t) => Some(t.as_str()),
+                                    _ => None,
+                                })
+                                .collect();
+                            (t, r.props.size)
+                        })
+                        .collect(),
+                )),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            got,
+            [
+                (
+                    cap_props(3, 113).frame,
+                    Some(true),
+                    vec![("N".to_owned(), Some(HalfPoints(86)))]
+                ),
+                (None, None, vec![("gày xửa ngày xưa".to_owned(), None)]),
+                (None, None, vec![("Đoạn thường".to_owned(), None)]),
+            ]
+        );
+        let Block::Paragraph(cap) = &back.sections[0].blocks[0] else {
+            panic!("paragraph");
+        };
+        assert_eq!(cap.runs[0].props.font.as_deref(), Some("Times New Roman"));
     }
 
     #[test]

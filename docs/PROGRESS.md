@@ -112,6 +112,12 @@ neo tuyệt đối, dán slide sang deck khác, connector trong nhóm lật) đ�
 10. **Mã hoá**: Agile Encryption đã kiểm chéo hai chiều với một cài đặt độc lập (msoffcrypto-tool, `crates/bo-crypto/tests/interop.rs`).
 
 ## Lịch sử
+- 2026-12-14: giao diện mặc định tiếng Anh ở mọi app; web BlueDoc theo dáng bản online (thanh tiêu đề sáng, tên tệp bên
+  trái, ribbon một hàng giữ đủ nhóm Paragraph — nhóm cuối vào "…" trước khi nhóm nào gập lại — và ô chọn kiểu, không
+  thước; `blueoffice.webLayout=classic` trả dáng cũ); ribbon/thanh trạng thái dùng được ở cửa sổ hẹp (375–1920 px);
+  `.odt` giữ đánh số dòng và chữ hoa thả. Sửa: nút tuỳ chọn dán còn sau khi dán dạng ảnh. Bộ E2E web chạy theo lô: các
+  spec lỗi thời theo số đo cũ được chỉnh (thời gian chuyển động 80 ms, bình luận ở "đánh dấu đơn giản" vẫn là bong bóng,
+  chú thích dài của notes-05 nằm trọn trang 2, ảnh không tính là từ — đối chiếu lại bằng Word qua COM).
 - 2026-12-07: tích hợp bộ Blue theo phiên điều phối (parity tạm dừng, nhánh `feat/blueid`): .NET 10; đăng nhập BlueID
   (web qua máy chủ — cookie `__Host-bo_session`, thẻ ở máy chủ; desktop là ứng dụng gốc `blueoffice-desktop`, chuyển hướng
   loopback `127.0.0.1:{cổng}/oauth/callback` + PKCE + `resource`, HTTP tới BlueID qua Rust `ureq`); lọc mọi bảng theo

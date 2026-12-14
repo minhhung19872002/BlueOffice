@@ -63,6 +63,11 @@ export interface RibbonItem {
    */
   row?: 1 | 2;
   /**
+   * A small button that shows its name beside the icon while the group has room (e.g.
+   * Insert Endnote, Line Numbers); hidden with the other labels when the group compacts.
+   */
+  labelled?: boolean;
+  /**
    * Kept in the simplified (single-row) ribbon. When no item of a group sets it, the first
    * {@link SIMPLIFIED_COUNT} items are kept; the others move into the group's "…" menu.
    */
@@ -77,6 +82,8 @@ export interface RibbonGroup {
   launcher?: RibbonLauncher;
   /** Controls stacked one per row (e.g. Header / Footer / Page Number), as narrow as the widest. */
   stacked?: boolean;
+  /** Small buttons between large ones stack in columns of up to three (full level). */
+  smallColumns?: boolean;
 }
 
 export interface RibbonLauncher {
@@ -237,7 +244,7 @@ function RibbonButton({
   const hideLabel =
     mode !== 'menu' &&
     Boolean(icon) &&
-    (mode === 'iconOnly' || (item.size === 'small' && Boolean(item.icon)));
+    (mode === 'iconOnly' || (item.size === 'small' && Boolean(item.icon) && !item.labelled));
   const sizeClass = mode === 'menu' ? styles.menuItem : item.size === 'small' ? styles.small : '';
   const button = (
     <button
@@ -276,7 +283,7 @@ function RibbonButton({
 }
 
 function itemsClass(g: RibbonGroup): string {
-  if (g.stacked) return styles.stacked ?? '';
+  if (g.stacked) return styles.stackedRows ?? '';
   if (g.items.some((i) => i.row)) return styles.twoRows ?? '';
   if (g.items.some((i) => i.render)) return styles.mixed ?? '';
   if (g.items.length > 3 && g.items.every((i) => i.size === 'small')) return styles.compact ?? '';
@@ -365,7 +372,17 @@ function RibbonGroupView({ group, level }: { group: RibbonGroup; level: Collapse
                 {group.items.filter((i) => (i.row ?? 1) === row).map((i) => groupItem(i, level))}
               </div>
             ))
-          : group.items.map((i) => groupItem(i, level))}
+          : level === 'full' && group.smallColumns && !itemsClass(group)
+            ? withSmallColumns(group.items).map((part) =>
+                Array.isArray(part) ? (
+                  <div key={part[0]?.id} className={styles.smallColumn}>
+                    {part.map((i) => groupItem(i, level))}
+                  </div>
+                ) : (
+                  groupItem(part, level)
+                ),
+              )
+            : group.items.map((i) => groupItem(i, level))}
       </div>
       <div className={styles.groupLabel}>
         {group.label}
@@ -373,6 +390,34 @@ function RibbonGroupView({ group, level }: { group: RibbonGroup; level: Collapse
       </div>
     </div>
   );
+}
+
+/**
+ * Runs of small buttons between large ones, split into columns of up to three (as desktop
+ * word processors lay out e.g. Breaks / Line Numbers / Hyphenation beside Margins). A lone
+ * small button stays as it is.
+ */
+function withSmallColumns(items: RibbonItem[]): (RibbonItem | RibbonItem[])[] {
+  if (!items.some((i) => i.size !== 'small')) return items;
+  const out: (RibbonItem | RibbonItem[])[] = [];
+  let run: RibbonItem[] = [];
+  const flush = () => {
+    for (let k = 0; k < run.length; k += 3) {
+      const col = run.slice(k, k + 3);
+      if (col.length === 1 && col[0]) out.push(col[0]);
+      else out.push(col);
+    }
+    run = [];
+  };
+  for (const i of items) {
+    if (i.size === 'small' && !i.render) run.push(i);
+    else {
+      flush();
+      out.push(i);
+    }
+  }
+  flush();
+  return out;
 }
 
 function groupItem(i: RibbonItem, level: CollapseLevel) {

@@ -289,7 +289,7 @@
 }
 
 /* A group of controls stacked one per row (RibbonGroup.stacked). */
-.stacked {
+.stackedRows {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -321,6 +321,14 @@
   min-height: var(--bo-control-h, 28px);
   padding: 2px 4px;
   justify-content: center;
+}
+
+/* Full level: small buttons between large ones stack in columns of up to three rows. */
+.smallColumn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
 }
 
 .compactGroup .groupItems.stacked {

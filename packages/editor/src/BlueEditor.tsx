@@ -626,23 +626,18 @@ const ONLINE_ROW = new Set([
 ]);
 
 function withOnlineRow(tabs: RibbonTab[]): RibbonTab[] {
-  return tabs.map((tab) =>
-    tab.id !== 'home'
-      ? tab
-      : {
-          ...tab,
-          groups: tab.groups.map((g) =>
-            g.items.some((i) => ONLINE_ROW.has(i.id))
-              ? {
-                  ...g,
-                  items: g.items.map((i) =>
-                    ONLINE_ROW.has(i.id) ? { ...i, simplified: true } : i,
-                  ),
-                }
-              : g,
-          ),
-        },
-  );
+  return tabs.map((tab) => ({
+    ...tab,
+    groups: tab.groups.map((g) => ({
+      ...g,
+      // Small buttons beside large ones stack in columns, as in desktop word processors.
+      smallColumns: true,
+      items:
+        tab.id === 'home'
+          ? g.items.map((i) => (ONLINE_ROW.has(i.id) ? { ...i, simplified: true } : i))
+          : g.items,
+    })),
+  }));
 }
 
 function EditorInner({
@@ -3868,6 +3863,11 @@ function EditorInner({
     };
   };
   const s = (id: string, key: string, icon: ReactNode) => item(id, key, icon, 'small');
+  /** A small button that shows its name while the group has room. */
+  const sl = (id: string, key: string, icon: ReactNode) => ({
+    ...s(id, key, icon),
+    labelled: true,
+  });
   /** Lay a group out in two rows: the first `top` items on top, the rest below. */
   const twoRows = <T extends object>(top: number, items: T[]) =>
     items.map((it, i) => ({ ...it, row: (i < top ? 1 : 2) as 1 | 2 }));
@@ -4891,9 +4891,9 @@ function EditorInner({
             item('layout.size', 'commands.layout.size', <Scaling size={ICON} />),
             item('layout.columns', 'commands.layout.columns', <Columns2 size={ICON} />),
             item('layout.pageSetup', 'commands.layout.pageSetup', <Ruler size={ICON} />),
-            s('layout.lineNumbers', 'commands.layout.lineNumbers', <Rows4 size={SMALL} />),
-            s('layout.hyphenation', 'commands.layout.hyphenation', <WrapText size={SMALL} />),
-            s('layout.textDirection', 'commands.layout.textDirection', <RotateCw size={SMALL} />),
+            sl('layout.lineNumbers', 'commands.layout.lineNumbers', <Rows4 size={SMALL} />),
+            sl('layout.hyphenation', 'commands.layout.hyphenation', <WrapText size={SMALL} />),
+            sl('layout.textDirection', 'commands.layout.textDirection', <RotateCw size={SMALL} />),
           ],
         },
         {
@@ -4928,7 +4928,7 @@ function EditorInner({
           label: t('ribbon.groups.toc'),
           items: [
             item('references.insertToc', 'commands.references.insertToc', <ListTree size={ICON} />),
-            s('references.updateToc', 'commands.references.updateToc', <RefreshCw size={SMALL} />),
+            sl('references.updateToc', 'commands.references.updateToc', <RefreshCw size={SMALL} />),
           ],
         },
         {
@@ -4936,8 +4936,8 @@ function EditorInner({
           label: t('ribbon.groups.footnotes'),
           items: [
             item('insert.footnote', 'commands.insert.footnote', <StickyNote size={ICON} />),
-            s('insert.endnote', 'commands.insert.endnote', <StickyNote size={SMALL} />),
-            s('references.notes', 'commands.references.notes', <PanelRight size={SMALL} />),
+            sl('insert.endnote', 'commands.insert.endnote', <StickyNote size={SMALL} />),
+            sl('references.notes', 'commands.references.notes', <PanelRight size={SMALL} />),
             s(
               'references.convertNotes',
               'commands.references.convertNotes',

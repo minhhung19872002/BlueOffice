@@ -123,7 +123,7 @@ neo tuyệt đối, dán slide sang deck khác, connector trong nhóm lật) đ�
   blocks, Tracking hai hàng, Layout có ô thụt lề / giãn cách, nút nhỏ xếp cột ba hàng cạnh nút lớn và hiện tên khi còn
   chỗ (Views, Page setup, Mailings, References), tên nhóm sát đáy ribbon ở mọi tab, phần rộng thừa trả lại cho nhóm bên
   trái; tab Design có menu Colors / Fonts / Effects. Bản desktop Tauri (bluedoc/bluesheet/blueslide.exe) build lại, mặc
-  định tiếng Anh. Còn thiếu so với Word: bộ mẫu kiểu dạng ô xem trước ở tab Design.
+  định tiếng Anh. Bộ mẫu kiểu (Style Set) ở tab Design là ô trang thu nhỏ; nút mũi tên thư viện danh sách đủ 24 px (WCAG). Còn thiếu so với Word: nhóm Arrange ở tab Layout (cần lệnh engine bao chữ / thứ tự lớp cho tài liệu).
 - 2026-12-07: tích hợp bộ Blue theo phiên điều phối (parity tạm dừng, nhánh `feat/blueid`): .NET 10; đăng nhập BlueID
   (web qua máy chủ — cookie `__Host-bo_session`, thẻ ở máy chủ; desktop là ứng dụng gốc `blueoffice-desktop`, chuyển hướng
   loopback `127.0.0.1:{cổng}/oauth/callback` + PKCE + `resource`, HTTP tới BlueID qua Rust `ureq`); lọc mọi bảng theo

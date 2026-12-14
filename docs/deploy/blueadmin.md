@@ -61,7 +61,6 @@ BlueAdmin không trả lời, thẻ hết hạn → `{"items": []}` (đệm 5 ph
 | `BlueAdmin:ApiUrl` | địa chỉ API BlueAdmin (vd `https://admin.blue.test`); trống thì không có ô |
 | `BlueAdmin:Resource` | identifier tài nguyên BlueAdmin ở BlueID (`BID_RESOURCE_ADMIN`) |
 
-Cần BlueID có hợp đồng 1.38 (phạm vi `launcher.read`); gói `BlueID.AspNetCore` 1.26 đã có `IBlueIdTokenExchange` nên chưa phải
-nâng gói. Web (BFF) dùng thẻ của lần đăng nhập lưu trong phiên: thẻ đó hết hạn sau 15 phút, nên ô được đọc ở lần mở trang đầu rồi giữ
+Cần BlueID có hợp đồng 1.38 (phạm vi `launcher.read`); máy chủ dùng gói `BlueID.AspNetCore` 1.38.0 (`IBlueIdTokenExchange`). Web (BFF) dùng thẻ của lần đăng nhập lưu trong phiên: thẻ đó hết hạn sau 15 phút, nên ô được đọc ở lần mở trang đầu rồi giữ
 trong đệm. Phép thử: `apps/server/BlueOffice.Tests/LauncherTileTests.cs` (BlueID và BlueAdmin giả), `packages/platform/test/launcher.test.ts`,
 `packages/hosted/test/appTiles.test.tsx`.

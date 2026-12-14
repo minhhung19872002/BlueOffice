@@ -118,6 +118,12 @@ neo tuyệt đối, dán slide sang deck khác, connector trong nhóm lật) đ�
   `.odt` giữ đánh số dòng và chữ hoa thả. Sửa: nút tuỳ chọn dán còn sau khi dán dạng ảnh. Bộ E2E web chạy theo lô: các
   spec lỗi thời theo số đo cũ được chỉnh (thời gian chuyển động 80 ms, bình luận ở "đánh dấu đơn giản" vẫn là bong bóng,
   chú thích dài của notes-05 nằm trọn trang 2, ảnh không tính là từ — đối chiếu lại bằng Word qua COM).
+  Ribbon BlueDoc đo cạnh Word desktop ở cửa sổ 1366 px (125 %): Paragraph hai hàng (không còn gập), thư viện dấu đầu
+  dòng / đánh số cạnh nút danh sách, Insert tách nhóm Text khỏi Equation và xếp chồng menu Header & footer / Building
+  blocks, Tracking hai hàng, Layout có ô thụt lề / giãn cách, nút nhỏ xếp cột ba hàng cạnh nút lớn và hiện tên khi còn
+  chỗ (Views, Page setup, Mailings, References), tên nhóm sát đáy ribbon ở mọi tab, phần rộng thừa trả lại cho nhóm bên
+  trái. Bản desktop Tauri (bluedoc/bluesheet/blueslide.exe) build lại, mặc định tiếng Anh. Còn thiếu so với Word: bộ
+  mẫu kiểu, Colors, Fonts ở tab Design.
 - 2026-12-07: tích hợp bộ Blue theo phiên điều phối (parity tạm dừng, nhánh `feat/blueid`): .NET 10; đăng nhập BlueID
   (web qua máy chủ — cookie `__Host-bo_session`, thẻ ở máy chủ; desktop là ứng dụng gốc `blueoffice-desktop`, chuyển hướng
   loopback `127.0.0.1:{cổng}/oauth/callback` + PKCE + `resource`, HTTP tới BlueID qua Rust `ureq`); lọc mọi bảng theo

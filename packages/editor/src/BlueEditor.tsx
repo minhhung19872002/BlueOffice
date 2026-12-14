@@ -3886,10 +3886,13 @@ function EditorInner({
       ]
     : [];
   // Status bar: proofing language of the selection (§17.3.2.20 lang).
-  const languageLabel = fs?.lang
-    ? (PROOF_LANGUAGES as readonly string[]).includes(fs.lang)
-      ? t(`spell.lang.${fs.lang}`)
-      : fs.lang
+  // Text without a language of its own is in the editing language, as the desktop word
+  // processor shows it: here the language of the interface.
+  const shownLang = fs?.lang || i18nInstance.language;
+  const languageLabel = shownLang
+    ? (PROOF_LANGUAGES as readonly string[]).includes(shownLang)
+      ? t(`spell.lang.${shownLang}`)
+      : shownLang
     : t('spell.lang.none');
   /** Engine queries of dialogs (they change neither the document nor the selection). */
   const queryDoc = useCallback(

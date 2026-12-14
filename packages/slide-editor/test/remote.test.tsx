@@ -181,7 +181,7 @@ describe('phone remote page', () => {
     );
     await act(async () => {});
     expect(screen.getByTestId('remote-page').getAttribute('data-phase')).toBe('invalid');
-    expect(screen.getByTestId('remote-banner').textContent).toMatch(/không hợp lệ/);
+    expect(screen.getByTestId('remote-banner').textContent).toMatch(/not valid/);
     expect(screen.queryByTestId('remote-next')).toBeNull();
   });
 });

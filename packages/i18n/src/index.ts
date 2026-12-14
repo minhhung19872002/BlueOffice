@@ -5,14 +5,14 @@ import viVN from './locales/vi-VN.json';
 
 export type Language = 'vi-VN' | 'en-US';
 export const LANGUAGES: Language[] = ['vi-VN', 'en-US'];
-export const DEFAULT_LANGUAGE: Language = 'vi-VN';
+export const DEFAULT_LANGUAGE: Language = 'en-US';
 
 export const resources = {
   'vi-VN': { translation: viVN },
   'en-US': { translation: enUS },
 } as const;
 
-/** Create an isolated i18next instance (one per embedded editor). vi-VN is the default. */
+/** Create an isolated i18next instance (one per embedded editor). en-US is the default. */
 export function createI18n(lng: Language = DEFAULT_LANGUAGE): i18n {
   const inst = i18next.createInstance();
   void inst.use(initReactI18next).init({

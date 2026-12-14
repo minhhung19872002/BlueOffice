@@ -1501,6 +1501,7 @@
         "none": "Bất kỳ (xoá quy tắc)"
       },
       "source": "Nguồn",
+      "sourcePlaceholder": "Có,Không  |  =$A$1:$A$5",
       "errorStyle": "Kiểu cảnh báo",
       "styles": {
         "stop": "Dừng",

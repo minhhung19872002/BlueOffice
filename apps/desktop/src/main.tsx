@@ -63,7 +63,23 @@ const base = createDesktopPlatform({
   storage: (files) => new LocalStorageProvider(files),
   scheme,
 });
-const language = 'vi-VN';
+// English by default; the person's own choice (View › Language) is remembered, as on the web.
+const language: 'vi-VN' | 'en-US' = (() => {
+  try {
+    return window.localStorage.getItem('blueoffice.language') === 'vi-VN' ? 'vi-VN' : 'en-US';
+  } catch {
+    return 'en-US';
+  }
+})();
+document.documentElement.lang = language === 'vi-VN' ? 'vi' : 'en';
+/** BlueDoc › View › Language: kept for the next start (the open window keeps its language). */
+function rememberLanguage(l: 'vi-VN' | 'en-US'): void {
+  try {
+    window.localStorage.setItem('blueoffice.language', l);
+  } catch {
+    // Storage unavailable: the choice lasts for this window only.
+  }
+}
 const fetchImpl = window.fetch.bind(window) as FetchLike;
 const saves = new OfflineSaves(base.offline);
 const root = createRoot(document.getElementById('root')!);
@@ -126,13 +142,19 @@ function Editor({ app, platform }: { app: HostedApp; platform: Platform }) {
 
 function editorOf(app: HostedApp, platform: Platform) {
   return app === 'sheet' ? (
-    <BlueSheetEditor platform={platform} />
+    <BlueSheetEditor platform={platform} language={language} />
   ) : app === 'slide' ? (
-    <BlueSlideEditor platform={platform} audience={query.get('audience') ?? undefined} />
+    <BlueSlideEditor
+      platform={platform}
+      language={language}
+      audience={query.get('audience') ?? undefined}
+    />
   ) : (
     <BlueEditor
       platform={platform}
       app={app}
+      language={language}
+      onLanguageChange={rememberLanguage}
       sampleUrl={`${import.meta.env.BASE_URL}samples/phase1-sample.docx`}
     />
   );

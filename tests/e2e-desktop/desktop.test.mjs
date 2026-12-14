@@ -352,12 +352,12 @@ describe(
         const t = await exec(
           'return document.querySelector("[data-testid=status-info]")?.textContent ?? "";',
         );
-        return t && !/Đang kiểm tra/.test(t) ? t : null;
+        return t && !/Đang kiểm tra|Checking/.test(t) ? t : null;
       }, 'update check result');
       // Placeholder key → "not configured"; a dev build without the feature → "disabled".
       assert.match(
         info,
-        /chưa được cấu hình máy chủ cập nhật|không có cập nhật tự động|Không kiểm tra được/,
+        /chưa được cấu hình máy chủ cập nhật|không có cập nhật tự động|Không kiểm tra được|no update server configured|no automatic updates|Could not check for updates/,
       );
     });
 
@@ -957,7 +957,7 @@ describe(
       await new Promise((r) => setTimeout(r, 1000));
       await click('[data-command="file.save"]');
       await waitFor(
-        async () => (await text('[data-testid="hosted-notice"]')).includes('ngoại tuyến'),
+        async () => /ngoại tuyến|offline/i.test(await text('[data-testid="hosted-notice"]')),
         'saved offline',
       );
 
@@ -973,7 +973,10 @@ describe(
       // Reopened online: the offline save goes to …/sync → conflict copy; the original is kept.
       await launch([await link()]);
       await waitFor(
-        async () => (await text('[data-testid="hosted-notice"]')).includes('xung đột'),
+        async () =>
+          /xung đột|changed while you were offline/.test(
+            await text('[data-testid="hosted-notice"]'),
+          ),
         'conflict notice',
         60_000,
       );
@@ -1028,7 +1031,7 @@ describe(
 
       // The web user types a formula; the desktop replica has it and saves it to BlueDrive.
       const frame = web.frameLocator('iframe');
-      const nameBox = frame.getByLabel('Hộp tên');
+      const nameBox = frame.getByLabel(/^(Hộp tên|Name box)$/);
       await nameBox.click();
       await nameBox.fill('H20');
       await nameBox.press('Enter');

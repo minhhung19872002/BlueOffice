@@ -113,8 +113,8 @@ export class NativeEngineHost implements EngineHost {
       // Header: id, page width, page height, band left, top, width, height (u32 LE).
       if (data.byteLength < 28) return null;
       const header = new DataView(data.buffer, data.byteOffset, 28);
-      const [id, width, height, left, top, bandWidth, bandHeight] = [0, 1, 2, 3, 4, 5, 6].map(
-        (i) => header.getUint32(i * 4, true),
+      const [id, width, height, left, top, bandWidth, bandHeight] = [0, 1, 2, 3, 4, 5, 6].map((i) =>
+        header.getUint32(i * 4, true),
       ) as [number, number, number, number, number, number, number];
       if (!width || !height || bandWidth * bandHeight * 4 !== data.byteLength - 28) return null;
       if (left + bandWidth > width || top + bandHeight > height) return null;
@@ -668,7 +668,7 @@ export function createDesktopPlatform(opts: DesktopPlatformOptions = {}): Deskto
     ...((): Pick<Platform, 'handwriting'> => {
       const handwriting = webHandwriting(
         globalThis,
-        () => document.documentElement.lang || 'vi-VN',
+        () => document.documentElement.lang || 'en-US',
       );
       return handwriting ? { handwriting } : {};
     })(),

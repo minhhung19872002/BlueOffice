@@ -118,7 +118,7 @@ export function useReadAloud(
       const s: ReadAloudSession = new ReadAloudSession(
         provider,
         r.units,
-        { ...kept, pitch: 1, volume: 1, fallbackLang: i18n.language || 'vi-VN' },
+        { ...kept, pitch: 1, volume: 1, fallbackLang: i18n.language || 'en-US' },
         {
           onWord: (at) => r.onWord?.(at),
           onUnit: (u) => r.onUnit?.(u),

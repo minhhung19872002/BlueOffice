@@ -590,7 +590,7 @@ const dec = new TextDecoder();
 function EditorInner({
   platform: basePlatform,
   app = 'doc',
-  language = 'vi-VN',
+  language = 'en-US',
   // Follows the system (dark mode, forced colours / more contrast) like BlueSheet and BlueSlide.
   theme = 'auto',
   host,
@@ -2819,7 +2819,7 @@ function EditorInner({
         const req = await docReadRequest(
           platform.engine,
           () => view.current,
-          i18nInstance.language || 'vi-VN',
+          i18nInstance.language || 'en-US',
         );
         await readAloudRef.current?.start(req);
       },
@@ -3188,7 +3188,7 @@ function EditorInner({
           return;
         }
         readAloudRef.current?.stop();
-        const blocks = await docReaderBlocks(platform.engine, i18nInstance.language || 'vi-VN');
+        const blocks = await docReaderBlocks(platform.engine, i18nInstance.language || 'en-US');
         store.setState({
           focusedReader: { blocks, start: readerStart(blocks, s.edit?.selection.focus.p) },
         });
@@ -6322,7 +6322,7 @@ function EditorInner({
                 onPick={(v) => void pickInControl(v)}
                 blocks={galleryBlocks}
                 lang={
-                  state.edit.control.lid ?? (i18nInstance.language === 'en-US' ? 'en-US' : 'vi-VN')
+                  state.edit.control.lid ?? (i18nInstance.language === 'vi-VN' ? 'vi-VN' : 'en-US')
                 }
               />
             )}

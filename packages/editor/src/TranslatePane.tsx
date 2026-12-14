@@ -106,7 +106,7 @@ export function useTranslate(
   const abort = useRef<AbortController | null>(null);
   /** Bumped by each open / close: a late language lookup of an older one is ignored. */
   const opening = useRef(0);
-  const uiLang = i18n.language || 'vi-VN';
+  const uiLang = i18n.language || 'en-US';
   const to = kept.to ?? defaultTarget(uiLang);
 
   const name = useCallback(

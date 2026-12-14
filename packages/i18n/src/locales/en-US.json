@@ -1501,6 +1501,7 @@
         "none": "Any value (remove rule)"
       },
       "source": "Source",
+      "sourcePlaceholder": "Yes,No  |  =$A$1:$A$5",
       "errorStyle": "Error style",
       "styles": {
         "stop": "Stop",

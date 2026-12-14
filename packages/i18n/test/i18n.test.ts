@@ -29,12 +29,12 @@ describe('i18n', () => {
     }
   });
 
-  it('defaults to Vietnamese and interpolates', () => {
+  it('defaults to English and interpolates', () => {
     const t = createI18n();
-    expect(t.language).toBe('vi-VN');
-    expect(t.t('status.page', { current: 2, total: 5 })).toBe('Trang 2/5');
-    void t.changeLanguage('en-US');
+    expect(t.language).toBe('en-US');
     expect(t.t('status.page', { current: 2, total: 5 })).toBe('Page 2 of 5');
+    void t.changeLanguage('vi-VN');
+    expect(t.t('status.page', { current: 2, total: 5 })).toBe('Trang 2/5');
   });
 
   it('formats numbers the Vietnamese way', () => {

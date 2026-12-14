@@ -2634,7 +2634,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         st.host,
         st.sheet,
         rangeOf(sel),
-        spelling.lang || i18n.language || 'vi-VN',
+        spelling.lang || i18n.language || 'en-US',
       );
       await readAloudLink.aloud()?.start({
         units,

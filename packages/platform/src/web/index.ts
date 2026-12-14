@@ -382,7 +382,7 @@ export function createWebPlatform(opts: WebPlatformOptions = {}): Platform {
     preferences: new LocalPreferences(),
     sheet: createWebSheetHost(
       fonts,
-      () => document.documentElement.lang || 'vi-VN',
+      () => document.documentElement.lang || 'en-US',
       undefined,
       dictionaries,
     ),
@@ -448,7 +448,7 @@ export function createWebPlatform(opts: WebPlatformOptions = {}): Platform {
     ...((): Pick<Platform, 'handwriting'> => {
       const handwriting = defaultHandwriting({
         mode: env.VITE_BO_HANDWRITING,
-        lang: () => document.documentElement.lang || 'vi-VN',
+        lang: () => document.documentElement.lang || 'en-US',
         server: {
           baseUrl: env.VITE_BO_HANDWRITING_URL ?? '',
           headers: () => serverHeaders(opts.auth),

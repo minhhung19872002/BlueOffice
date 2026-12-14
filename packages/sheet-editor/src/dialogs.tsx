@@ -886,7 +886,7 @@ export function ValidationDialog({
             {kind === 'list' ? t('sheetEditor.dv.source') : t('sheetEditor.cf.value')}
             <input
               data-testid="dv-source"
-              placeholder={kind === 'list' ? 'Có,Không  |  =$A$1:$A$5' : ''}
+              placeholder={kind === 'list' ? t('sheetEditor.dv.sourcePlaceholder') : ''}
               value={f1}
               onChange={(e) => setF1(e.target.value)}
             />

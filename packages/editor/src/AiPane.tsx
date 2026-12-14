@@ -129,7 +129,7 @@ export function useBlueAi(
   const gen = useRef(0);
   /** The feature shown now (for answers that arrive later). */
   const shown = useRef<AiFeature | null>(null);
-  const language = (i18n.language || 'vi-VN').toLowerCase().startsWith('vi') ? 'vi' : 'en';
+  const language = (i18n.language || 'en-US').toLowerCase().startsWith('vi') ? 'vi' : 'en';
 
   const errorText = useCallback(
     (e: unknown) => {

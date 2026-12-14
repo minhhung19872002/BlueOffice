@@ -143,7 +143,7 @@ function fakePlatform(): Platform & { opened: string[]; commands: EditCommand[];
 describe('BlueEditor', () => {
   it('shows the Vietnamese shell and opens a document via the storage provider', async () => {
     const p = fakePlatform();
-    render(<BlueEditor platform={p} />);
+    render(<BlueEditor platform={p} language="vi-VN" />);
     expect(screen.getByRole('tab', { name: 'Trang đầu' })).toBeTruthy();
     expect(screen.getByText('Chào mừng đến với BlueDoc')).toBeTruthy();
     expect(screen.getByTestId('status-engine').textContent).toBe('Lõi: WASM');
@@ -164,7 +164,7 @@ describe('BlueEditor', () => {
       const r = await command(c);
       return { ...r, format: { ...r.format, canUndo: true } };
     };
-    render(<BlueEditor platform={p} />);
+    render(<BlueEditor platform={p} language="vi-VN" />);
     fireEvent.click(screen.getByText('Mở tệp từ máy'));
     const bar = await screen.findByTestId('legacy-notice');
     expect(bar.textContent).toContain('Đã chuyển 2 đoạn chữ');
@@ -174,7 +174,7 @@ describe('BlueEditor', () => {
   });
 
   it('switches language and theme through commands', async () => {
-    render(<BlueEditor platform={fakePlatform()} />);
+    render(<BlueEditor platform={fakePlatform()} language="vi-VN" />);
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'Xem' }));
     fireEvent.click(screen.getByText('English'));
     await waitFor(() => expect(screen.getByRole('tab', { name: 'View' })).toBeTruthy());
@@ -201,6 +201,7 @@ describe('BlueEditor', () => {
     render(
       <BlueEditor
         platform={fakePlatform()}
+        language="vi-VN"
         host={{ brandName: 'BlueDrive', showShare: true, showClose: true, onClose }}
       />,
     );
@@ -212,7 +213,7 @@ describe('BlueEditor', () => {
 
   it('creates a blank document, types, formats via the ribbon and saves', async () => {
     const p = fakePlatform();
-    render(<BlueEditor platform={p} autosaveMs={0} />);
+    render(<BlueEditor platform={p} language="vi-VN" autosaveMs={0} />);
     fireEvent.click(screen.getByTestId('new-document'));
     await waitFor(() =>
       expect(screen.getByTestId('doc-name').textContent).toBe('Tài liệu mới.docx'),
@@ -234,7 +235,7 @@ describe('BlueEditor', () => {
 
   it('offers paste options after a paste and opens the clipboard history', async () => {
     const p = fakePlatform();
-    render(<BlueEditor platform={p} autosaveMs={0} />);
+    render(<BlueEditor platform={p} language="vi-VN" autosaveMs={0} />);
     fireEvent.click(screen.getByTestId('new-document'));
     await waitFor(() =>
       expect(screen.getByTestId('doc-name').textContent).toBe('Tài liệu mới.docx'),
@@ -268,7 +269,7 @@ describe('BlueEditor', () => {
 
   it('inserts a symbol found by its Vietnamese keyword from the Insert tab', async () => {
     const p = fakePlatform();
-    render(<BlueEditor platform={p} autosaveMs={0} />);
+    render(<BlueEditor platform={p} language="vi-VN" autosaveMs={0} />);
     fireEvent.click(screen.getByTestId('new-document'));
     await waitFor(() =>
       expect(screen.getByTestId('doc-name').textContent).toBe('Tài liệu mới.docx'),
@@ -288,7 +289,7 @@ describe('BlueEditor', () => {
     { timeout: 40_000 },
     async () => {
       const p = fakePlatform();
-      render(<BlueEditor platform={p} autosaveMs={0} />);
+      render(<BlueEditor platform={p} language="vi-VN" autosaveMs={0} />);
       fireEvent.click(screen.getByTestId('new-document'));
       await waitFor(() =>
         expect(screen.getByTestId('doc-name').textContent).toBe('Tài liệu mới.docx'),
@@ -309,7 +310,7 @@ describe('BlueEditor', () => {
     const p = fakePlatform();
     p.offline.get = async (k) =>
       k.endsWith('name') ? new TextEncoder().encode('báo cáo.docx') : new Uint8Array([1]);
-    render(<BlueEditor platform={p} autosaveMs={0} />);
+    render(<BlueEditor platform={p} language="vi-VN" autosaveMs={0} />);
     await waitFor(() =>
       expect(screen.getByTestId('recovery').textContent).toContain('báo cáo.docx'),
     );
@@ -325,7 +326,7 @@ describe('BlueEditor', () => {
   });
 
   it('shows placeholders for sheet and slide apps', () => {
-    render(<BlueEditor platform={fakePlatform()} app="sheet" />);
+    render(<BlueEditor platform={fakePlatform()} language="vi-VN" app="sheet" />);
     expect(screen.getByText(/Phase 3/)).toBeTruthy();
   });
 });
@@ -373,7 +374,7 @@ describe('BlueEditor digital signatures', () => {
         }),
       },
     };
-    render(<BlueEditor platform={platform} autosaveMs={0} />);
+    render(<BlueEditor platform={platform} language="vi-VN" autosaveMs={0} />);
     fireEvent.click(screen.getByText('Mở tệp từ máy'));
     await waitFor(() =>
       expect(screen.getByTestId('signature-bar').dataset.state).toBe('untrusted'),
@@ -416,7 +417,7 @@ describe('BlueEditor digital signatures', () => {
       const r = await command(c);
       return c.cmd === 'exportFile' ? { ...r, file: 'UEs=' } : r;
     };
-    render(<BlueEditor platform={p} autosaveMs={0} />);
+    render(<BlueEditor platform={p} language="vi-VN" autosaveMs={0} />);
     fireEvent.click(screen.getByTestId('new-document'));
     await waitFor(() =>
       expect(screen.getByTestId('doc-name').textContent).toBe('Tài liệu mới.docx'),
@@ -443,7 +444,7 @@ describe('BlueEditor digital signatures', () => {
 
   it('without an ODF policy, a new document is saved as .docx at once', async () => {
     const p = fakePlatform();
-    render(<BlueEditor platform={p} autosaveMs={0} />);
+    render(<BlueEditor platform={p} language="vi-VN" autosaveMs={0} />);
     fireEvent.click(screen.getByTestId('new-document'));
     await waitFor(() =>
       expect(screen.getByTestId('doc-name').textContent).toBe('Tài liệu mới.docx'),
@@ -466,7 +467,7 @@ describe('BlueEditor digital signatures', () => {
       // The engine answers `exportFile` with the file as base64 ("PK").
       return c.cmd === 'exportFile' ? { ...r, file: 'UEs=' } : r;
     };
-    render(<BlueEditor platform={p} autosaveMs={0} />);
+    render(<BlueEditor platform={p} language="vi-VN" autosaveMs={0} />);
     fireEvent.click(screen.getByTestId('new-document'));
     await waitFor(() =>
       expect(screen.getByTestId('doc-name').textContent).toBe('Tài liệu mới.docx'),
@@ -529,7 +530,7 @@ describe('BlueEditor digital signatures', () => {
           : undefined;
       return { ...r, format, story };
     };
-    render(<BlueEditor platform={p} autosaveMs={0} />);
+    render(<BlueEditor platform={p} language="vi-VN" autosaveMs={0} />);
     fireEvent.click(screen.getByTestId('new-document'));
     await waitFor(() =>
       expect(screen.getByTestId('doc-name').textContent).toBe('Tài liệu mới.docx'),

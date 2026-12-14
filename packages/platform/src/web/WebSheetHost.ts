@@ -10,7 +10,7 @@ type Reply = { id: number; ok: true; result: unknown } | { id: number; ok: false
 /** Creates the {@link RpcSheetHost} backed by `sheet.worker.ts`. */
 export function createWebSheetHost(
   fonts: FontSource,
-  locale: () => string = () => 'vi-VN',
+  locale: () => string = () => 'en-US',
   createWorker?: () => Worker,
   dictionaries?: Dictionaries,
 ): RpcSheetHost {
@@ -21,7 +21,7 @@ export function createWebSheetHost(
 /** Transport to the web WASM sheet worker. */
 export function webSheetTransport(
   fonts: FontSource,
-  locale: () => string = () => 'vi-VN',
+  locale: () => string = () => 'en-US',
   createWorker: () => Worker = () =>
     new Worker(new URL('./sheet.worker.ts', import.meta.url), { type: 'module' }),
   dictionaries?: Dictionaries,

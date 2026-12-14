@@ -227,7 +227,7 @@ export function useDictation(
         >
           {shown.map((l) => (
             <option key={l} value={l}>
-              {langName(l, i18n.language || 'vi-VN')}
+              {langName(l, i18n.language || 'en-US')}
             </option>
           ))}
         </select>

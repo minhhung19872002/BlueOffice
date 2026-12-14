@@ -678,6 +678,32 @@ fn placement(img: &bo_model::Image) -> (String, String) {
     (g, place)
 }
 
+/// Local name and attributes (local names, unescaped) of a single raw XML element.
+/// A minimal parse of `<p:name a="v" …/>`, enough for the markup kept from `.docx`.
+fn raw_element(xml: &str) -> Option<(String, Vec<(String, String)>)> {
+    let body = xml.trim().strip_prefix('<')?;
+    let end = body.find(['>'])?;
+    let head = body[..end].trim_end_matches('/');
+    let mut parts = head.splitn(2, char::is_whitespace);
+    let qname = parts.next()?;
+    let local = qname.rsplit(':').next()?.to_owned();
+    let mut attrs = Vec::new();
+    let mut rest = parts.next().unwrap_or("");
+    while let Some(eq) = rest.find('=') {
+        let key = rest[..eq].trim();
+        let after = rest[eq + 1..].trim_start();
+        let quote = after.chars().next()?;
+        if quote != '"' && quote != '\'' {
+            return None;
+        }
+        let close = after[1..].find(quote)? + 1;
+        let value = crate::dom::unescape(&after[1..close]);
+        attrs.push((key.rsplit(':').next()?.to_owned(), value));
+        rest = &after[close + 1..];
+    }
+    Some((local, attrs))
+}
+
 /// Date written for a change without one (`dc:date` is required in `office:change-info`);
 /// read back as no date.
 pub(crate) const NO_CHANGE_DATE: &str = "1970-01-01T00:00:00";
@@ -741,6 +767,9 @@ struct Written<'a> {
     groups: &'a [(Vec<crate::group::Member>, Vec<String>)],
     /// Annotation XML of each comment mark (`None`: nothing written).
     comments: &'a [Option<String>],
+    /// `text:bookmark-start` / `text:bookmark-end` of each `Markup` item (`None`: nothing
+    /// written).
+    marks: &'a [Option<String>],
     /// Change marks written before run `i` (`runs.len()`: at the end); deleted runs
     /// (`del`) are not written.
     changes: &'a [(usize, String)],
@@ -758,11 +787,13 @@ fn write_inline(
         boxes,
         groups,
         comments,
+        marks,
         changes,
     } = *written;
     let mut atoms = Vec::new();
     let mut note = 0usize;
     let mut comment = 0usize;
+    let mut markup = 0usize;
     let mut shape = 0usize;
     let mut group = 0usize;
     // The note's own number mark is drawn by the reader from text:note-citation: the mark and
@@ -803,6 +834,12 @@ fn write_inline(
                         atoms.push(Atom::Note(xml));
                     }
                     comment += 1;
+                }
+                RunContent::Markup(_) => {
+                    if let Some(Some(xml)) = marks.get(markup) {
+                        atoms.push(Atom::Note(xml));
+                    }
+                    markup += 1;
                 }
                 RunContent::Tab => atoms.push(Atom::Tab),
                 RunContent::LineBreak => atoms.push(Atom::LineBreak),
@@ -1013,6 +1050,8 @@ struct Ctx<'a> {
     /// `text:changed-region`s of tracked changes (content.xml only; elsewhere the changes are
     /// written accepted).
     changes: Vec<String>,
+    /// Bookmarks started in the body: `w:id` → name.
+    bookmarks: HashMap<String, String>,
 }
 
 /// Open `text:list` elements of a run of list paragraphs.
@@ -1459,6 +1498,17 @@ impl Ctx<'_> {
             .into_iter()
             .map(|(kind, id)| self.comment_mark(kind, id))
             .collect();
+        // §6.2.1.2 / §6.2.1.3 bookmark start and end of the w:bookmarkStart / w:bookmarkEnd
+        // kept as markup.
+        let marks: Vec<Option<String>> = runs
+            .iter()
+            .filter(|r| r.props.del.is_none())
+            .flat_map(|r| &r.content)
+            .filter_map(|c| match c {
+                RunContent::Markup(raw) => Some(self.bookmark_mark(&raw.xml)),
+                _ => None,
+            })
+            .collect();
         let changes = if track {
             self.change_marks(&runs)
         } else {
@@ -1474,6 +1524,7 @@ impl Ctx<'_> {
                 boxes: &boxes,
                 groups: &groups,
                 comments: &comments,
+                marks: &marks,
                 changes: &changes,
             },
         );
@@ -1534,6 +1585,41 @@ impl Ctx<'_> {
             i = end;
         }
         out
+    }
+
+    /// `text:bookmark-start` for a `w:bookmarkStart` (ECMA-376 Part 1, §17.13.6.2) and
+    /// `text:bookmark-end` for the `w:bookmarkEnd` of a started one (§17.13.6.1); bookmarks of
+    /// headers and footers are left out (ODF names are unique per document).
+    fn bookmark_mark(&mut self, xml: &str) -> Option<String> {
+        if !self.prefix.is_empty() {
+            return None;
+        }
+        let (local, attrs) = raw_element(xml)?;
+        let id = attrs.iter().find(|(k, _)| k == "id")?.1.clone();
+        match local.as_str() {
+            "bookmarkStart" => {
+                let name = attrs.iter().find(|(k, _)| k == "name")?.1.clone();
+                if name.is_empty()
+                    || self.bookmarks.values().any(|n| *n == name)
+                    || self.bookmarks.len() >= 100_000
+                {
+                    return None;
+                }
+                self.bookmarks.insert(id, name.clone());
+                Some(format!(
+                    r#"<text:bookmark-start text:name="{}"/>"#,
+                    escape(&name)
+                ))
+            }
+            "bookmarkEnd" => {
+                let name = self.bookmarks.get(&id)?;
+                Some(format!(
+                    r#"<text:bookmark-end text:name="{}"/>"#,
+                    escape(name)
+                ))
+            }
+            _ => None,
+        }
     }
 
     /// The annotation written for a comment mark: range start (`kind` 0), range end (1) or
@@ -2010,6 +2096,7 @@ impl<'a> Ctx<'a> {
             endnotes: 0,
             comments_started: std::collections::HashSet::new(),
             changes: Vec::new(),
+            bookmarks: HashMap::new(),
         }
     }
 
@@ -3087,6 +3174,67 @@ mod tests {
         .unwrap();
         let open = read_odt(&odt).unwrap();
         assert_eq!(marks(&open), "Trước S0đoạn một|đoạn hai sauR1E0R0|");
+    }
+
+    #[test]
+    fn bookmarks_round_trip() {
+        let raw = |x: &str| Run {
+            props: RunProps::default(),
+            content: vec![RunContent::Markup(bo_model::Raw::new(x, 0))],
+        };
+        let doc = Document {
+            sections: vec![Section {
+                blocks: vec![
+                    Block::Paragraph(Paragraph::new(
+                        ParaProps::default(),
+                        vec![
+                            raw(r#"<w:bookmarkStart w:id="7" w:name="Mục_1&amp;2"/>"#),
+                            Run::text("Một", RunProps::default()),
+                            raw(r#"<w:bookmarkStart w:id="3" w:name="diem"/>"#),
+                            raw(r#"<w:bookmarkEnd w:id="3"/>"#),
+                        ],
+                    )),
+                    Block::Paragraph(Paragraph::new(
+                        ParaProps::default(),
+                        vec![
+                            Run::text("Hai", RunProps::default()),
+                            raw(r#"<w:bookmarkEnd w:id="7"/>"#),
+                            // An end without its start is left out.
+                            raw(r#"<w:bookmarkEnd w:id="99"/>"#),
+                        ],
+                    )),
+                ],
+                ..Section::default()
+            }],
+            ..Document::default()
+        };
+        let bytes = write_odt(&doc).unwrap();
+        let back = read_odt(&bytes).unwrap();
+        let seq: Vec<String> = back.sections[0]
+            .blocks
+            .iter()
+            .filter_map(|b| match b {
+                Block::Paragraph(p) => Some(p),
+                _ => None,
+            })
+            .flat_map(|p| p.runs.iter().flat_map(|r| &r.content))
+            .filter_map(|c| match c {
+                RunContent::Markup(r) => Some(r.xml.to_string()),
+                RunContent::Text(t) => Some(t.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            seq,
+            [
+                r#"<w:bookmarkStart w:id="0" w:name="Mục_1&amp;2"/>"#,
+                "Một",
+                r#"<w:bookmarkStart w:id="1" w:name="diem"/>"#,
+                r#"<w:bookmarkEnd w:id="1"/>"#,
+                "Hai",
+                r#"<w:bookmarkEnd w:id="0"/>"#,
+            ]
+        );
     }
 
     #[test]

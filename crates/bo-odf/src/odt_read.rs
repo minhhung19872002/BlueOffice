@@ -792,6 +792,8 @@ struct Reader<'a> {
     changes: HashMap<String, Change>,
     /// An insertion is open across paragraphs.
     ins: Option<bo_model::RevMark>,
+    /// Bookmark name → (`w:id`, its end is still to come).
+    bookmark_ids: HashMap<String, (usize, bool)>,
 }
 
 /// A tracked change of `text:tracked-changes` (ODF 1.3 Part 3, §5.5).
@@ -936,11 +938,12 @@ impl Reader<'_> {
                             }
                             // §6.3 text:note
                             "note" => self.note(e, props, b, depth + 1),
-                            // Annotations, bookmarks, change marks: no body text.
-                            "bookmark"
-                            | "bookmark-start"
-                            | "bookmark-end"
-                            | "reference-mark"
+                            // §6.2.1: a bookmark (a point is a start and an end).
+                            "bookmark" | "bookmark-start" | "bookmark-end" => {
+                                self.bookmark(e, props, b);
+                            }
+                            // Reference and index marks: no body text.
+                            "reference-mark"
                             | "reference-mark-start"
                             | "reference-mark-end"
                             | "soft-page-break"
@@ -1346,6 +1349,46 @@ impl Reader<'_> {
 
     /// A footnote or endnote (ODF 1.3 Part 3, §6.3 `text:note`): its body becomes a note of
     /// the document, opened by the note's number mark, and the text gets a reference.
+    /// `text:bookmark`, `text:bookmark-start` or `text:bookmark-end` (ODF 1.3 Part 3, §6.2.1) as
+    /// the `w:bookmarkStart` / `w:bookmarkEnd` markup of the model (ECMA-376 Part 1,
+    /// §17.13.6); in the body only, at most 100 000.
+    fn bookmark(&mut self, e: &Element, props: &RunProps, b: &mut RunBuilder) {
+        if self.in_note || self.in_shape {
+            return;
+        }
+        let Some(name) = e.attr(TEXT, "name").filter(|n| !n.is_empty()) else {
+            return;
+        };
+        let start = |id: usize| {
+            format!(
+                r#"<w:bookmarkStart w:id="{id}" w:name="{}"/>"#,
+                crate::dom::escape(name)
+            )
+        };
+        let end = |id: usize| format!(r#"<w:bookmarkEnd w:id="{id}"/>"#);
+        let mut out = Vec::new();
+        if e.name != "bookmark-end" {
+            if self.bookmark_ids.contains_key(name) || self.bookmark_ids.len() >= 100_000 {
+                return;
+            }
+            let id = self.bookmark_ids.len();
+            self.bookmark_ids.insert(name.to_owned(), (id, true));
+            out.push(start(id));
+        }
+        if e.name != "bookmark-start" {
+            match self.bookmark_ids.get_mut(name) {
+                Some((id, open)) if *open => {
+                    *open = false;
+                    out.push(end(*id));
+                }
+                _ => {}
+            }
+        }
+        for xml in out {
+            b.push(props, RunContent::Markup(bo_model::Raw::new(xml, 0)));
+        }
+    }
+
     /// The comment of an `office:annotation` (ODF 1.3 Part 3, §14.1): `dc:creator`, `dc:date`,
     /// `meta:creator-initials` and its paragraphs; its id, or `None` inside notes and shapes or
     /// past 10 000 comments.
@@ -1774,6 +1817,7 @@ pub fn read_odt(bytes: &[u8]) -> Result<Document> {
         open_comments: HashMap::new(),
         changes: read_changes(text),
         ins: None,
+        bookmark_ids: HashMap::new(),
         pkg: &pkg,
         media: RefCell::new(Media::default()),
     };

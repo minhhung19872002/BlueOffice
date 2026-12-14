@@ -53,6 +53,9 @@ export interface RibbonItem {
   onSelect: () => void;
   /** Custom control (combobox, colour picker…) shown instead of a button. */
   render?: ReactNode;
+  /** Control of the simplified (single-row) ribbon in place of `render` (e.g. a style box
+   * instead of the style gallery). */
+  simplifiedRender?: ReactNode;
   /**
    * Row of a two-row group (1 = top, 2 = bottom): a group whose items set it is laid out as
    * those two rows (e.g. font name, size on top; bold, italic … below), as wide as its
@@ -404,9 +407,9 @@ function SimplifiedGroupView({
       data-level={level}
     >
       {shown.map((i) =>
-        i.render ? (
+        (i.simplifiedRender ?? i.render) ? (
           <div key={i.id} className={styles.control} data-control={i.id}>
-            {i.render}
+            {i.simplifiedRender ?? i.render}
           </div>
         ) : (
           <RibbonButton key={i.id} item={{ ...i, size: 'small' }} mode="iconOnly" />

@@ -21,6 +21,23 @@ test('BlueDoc starts with the online look', async ({ page }) => {
   await expect(page.getByTestId('ruler')).toHaveCount(0);
 });
 
+test('BlueDoc one-row ribbon: paragraph commands and the style box', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').first().click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  const ribbon = page.getByTestId('ribbon');
+  // Lists and alignment stay on the row (the trailing groups move into "more" first).
+  for (const id of ['format.bullets', 'format.numbering', 'format.alignCenter'])
+    await expect(ribbon.locator(`[data-command="${id}"]`).first()).toBeVisible();
+  // The style box shows the style at the caret and applies another one.
+  const box = page.getByTestId('styles-box');
+  await expect(box).toHaveValue('Normal');
+  await page.keyboard.insertText('Title text');
+  await box.selectOption('Heading1');
+  await expect(box).toHaveValue('Heading1');
+});
+
 for (const app of ['/sheet', '/slide']) {
   test(`${app} starts with the light chrome and one-row ribbon`, async ({ page }) => {
     await page.goto(app);

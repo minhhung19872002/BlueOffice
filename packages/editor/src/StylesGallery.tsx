@@ -117,3 +117,58 @@ export function StylesGallery({
     </div>
   );
 }
+
+/**
+ * The one-row ribbon's style box: the quick styles in a list, the style at the caret shown
+ * (the online word processor's Styles box). Same list and command as the gallery.
+ */
+export function StylesBox({
+  load,
+  current,
+  refreshKey,
+  disabled,
+  apply,
+}: Omit<StylesGalleryProps, 'onMore'>) {
+  const { t } = useTranslation();
+  const [list, setList] = useState<DocStyleEntry[]>([]);
+  useEffect(() => {
+    if (disabled) return;
+    let live = true;
+    void load().then((l) => {
+      if (live && l) setList(l);
+    });
+    return () => {
+      live = false;
+    };
+  }, [load, refreshKey, disabled]);
+  const at = current ?? 'Normal';
+  const quick = visibleStyles(
+    list.filter((s) => s.quick && s.kind === 'paragraph'),
+    'recommended',
+    '',
+  );
+  const name = (s: DocStyleEntry) => {
+    const builtin = BUILTIN[s.id];
+    return builtin ? t(builtin[1]) : s.name;
+  };
+  // The style at the caret stays listed even when it is not a quick style.
+  const atEntry = list.find((s) => s.id === at);
+  const options = quick.some((s) => s.id === at) || !atEntry ? quick : [atEntry, ...quick];
+  return (
+    <select
+      className={styles.box}
+      aria-label={t('ribbon.groups.styles')}
+      data-testid="styles-box"
+      value={options.some((s) => s.id === at) ? at : ''}
+      disabled={disabled}
+      onChange={(e) => apply(e.target.value)}
+    >
+      {!options.some((s) => s.id === at) && <option value="">{at}</option>}
+      {options.map((s) => (
+        <option key={s.id} value={s.id}>
+          {name(s)}
+        </option>
+      ))}
+    </select>
+  );
+}

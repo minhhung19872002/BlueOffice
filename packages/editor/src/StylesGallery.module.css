@@ -76,3 +76,15 @@
 :global([data-simplified='true']) .name {
   display: none;
 }
+
+/* The one-row ribbon's style box (StylesBox). */
+.box {
+  width: 120px;
+  height: 24px;
+  padding: 0 4px;
+  border: 1px solid var(--bo-border);
+  border-radius: 4px;
+  background: var(--bo-surface);
+  color: var(--bo-text);
+  font-size: 12px;
+}

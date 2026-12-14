@@ -344,7 +344,7 @@ import {
 } from './signing';
 import { useDeferredStore } from './deferredStore';
 import { createEditorStore, togglePane, type DocTaskPane, type EditorState } from './store';
-import { StylesGallery } from './StylesGallery';
+import { StylesBox, StylesGallery } from './StylesGallery';
 import { StylesPane, type StylesPaneRequest } from './StylesPane';
 import { RevealFormattingPane, StyleInspectorPane } from './StyleInspector';
 import { taskPaneLabels } from './taskPaneLabels';
@@ -595,7 +595,7 @@ const PICTURE_QUERIES = new Set(['pictureInfo', 'picturePreviews', 'pictureBackg
 /**
  * The commands of Home kept in the one-row (simplified) ribbon, as the online word processor
  * shows them: undo / redo, paste and the format painter, the font box, size, grow / shrink,
- * bold, italic, underline, highlight and colour, lists, indents and alignment.
+ * bold, italic, underline, highlight and colour, lists, indents, alignment and the style box.
  */
 const ONLINE_ROW = new Set([
   'edit.undo',
@@ -619,6 +619,7 @@ const ONLINE_ROW = new Set([
   'format.alignCenter',
   'format.alignRight',
   'format.justify',
+  'styles.gallery',
 ]);
 
 function withOnlineRow(tabs: RibbonTab[]): RibbonTab[] {
@@ -4565,18 +4566,30 @@ function EditorInner({
             onSelect: () => void registry.execute('view.stylesPane', store.getState()),
           },
           // The quick styles as a gallery of tiles drawn in their own formatting.
+          // The one-row ribbon shows them in a style box instead.
           items: [
-            custom(
-              'styles.gallery',
-              <StylesGallery
-                load={loadStyles}
-                current={fs?.style ?? null}
-                refreshKey={`${state.doc?.name ?? ''}:${fs?.style ?? ''}`}
-                disabled={noDoc}
-                apply={(id) => void runFocus({ cmd: 'applyStyle', id })}
-                onMore={() => void registry.execute('view.stylesPane', store.getState())}
-              />,
-            ),
+            {
+              ...custom(
+                'styles.gallery',
+                <StylesGallery
+                  load={loadStyles}
+                  current={fs?.style ?? null}
+                  refreshKey={`${state.doc?.name ?? ''}:${fs?.style ?? ''}`}
+                  disabled={noDoc}
+                  apply={(id) => void runFocus({ cmd: 'applyStyle', id })}
+                  onMore={() => void registry.execute('view.stylesPane', store.getState())}
+                />,
+              ),
+              simplifiedRender: (
+                <StylesBox
+                  load={loadStyles}
+                  current={fs?.style ?? null}
+                  refreshKey={`${state.doc?.name ?? ''}:${fs?.style ?? ''}`}
+                  disabled={noDoc}
+                  apply={(id) => void runFocus({ cmd: 'applyStyle', id })}
+                />
+              ),
+            },
           ],
         },
         // Editing, then Voice: the order of word processors' Home tab.

@@ -41,15 +41,16 @@ test('underlines grammar issues and fixes them from the menu', async ({ page }) 
   await page.goto('/doc');
   await page.getByTestId('new-document').click();
   await expect(page.getByTestId('caret')).toBeVisible();
-  await page.keyboard.insertText('Xin chào  bạn. hôm nay trời đẹp');
+  await page.keyboard.insertText('Xin chào  bạn. hôm nay trời đẹp. mai đi chơi');
 
-  // Extra space and a sentence starting with a small letter; no misspelt word.
+  // Two sentences starting with a small letter; no misspelt word. The extra space is not
+  // flagged, as on the reference with its default grammar settings.
   const marks = page.getByTestId('grammar-mark');
   await expect(marks).toHaveCount(2, { timeout: 15_000 });
   await expect(page.getByTestId('spell-mark')).toHaveCount(0);
 
-  // The second mark is "hôm": the menu names the rule and offers "Hôm".
-  const cap = (await marks.nth(1).boundingBox())!;
+  // The first mark is "hôm": the menu names the rule and offers "Hôm".
+  const cap = (await marks.nth(0).boundingBox())!;
   await page.mouse.click(cap.x + cap.width / 2, cap.y - 6, { button: 'right' });
   const menu = page.getByTestId('spell-menu');
   await expect(menu.getByTestId('grammar-rule')).toHaveText('Viết hoa chữ đầu câu');
@@ -57,9 +58,9 @@ test('underlines grammar issues and fixes them from the menu', async ({ page }) 
   await menu.getByRole('menuitem', { name: 'Hôm', exact: true }).click();
   await expect(marks).toHaveCount(1, { timeout: 15_000 });
 
-  // Ignore the extra space.
-  const space = (await marks.first().boundingBox())!;
-  await page.mouse.click(space.x + space.width / 2, space.y - 6, { button: 'right' });
+  // Ignore the other one ("mai").
+  const other = (await marks.first().boundingBox())!;
+  await page.mouse.click(other.x + other.width / 2, other.y - 6, { button: 'right' });
 
   await page.getByTestId('spell-menu').getByRole('menuitem', { name: 'Bỏ qua tất cả' }).click();
   await expect(marks).toHaveCount(0, { timeout: 15_000 });

@@ -4667,17 +4667,24 @@ function EditorInner({
           label: t('ribbon.groups.equation'),
           items: [
             item('insert.equation', 'commands.insert.equation', <Sigma size={ICON} />),
-            item('insert.field', 'commands.insert.field', <Braces size={ICON} />),
-            item('insert.control', 'commands.insert.control', <ListChecks size={ICON} />),
-            item('insert.xmlMapping', 'commands.insert.xmlMapping', <FileCode size={ICON} />),
-            item('insert.signatureLine', 'commands.insert.signatureLine', <PenLine size={ICON} />),
-            item(
+            s(
               'equation.professional',
               'commands.equation.professional',
-              <SquareFunction size={ICON} />,
+              <SquareFunction size={SMALL} />,
             ),
-            item('equation.linear', 'commands.equation.linear', <TextCursorInput size={ICON} />),
-            item('equation.editInPlace', 'commands.equation.editInPlace', <Pencil size={ICON} />),
+            s('equation.linear', 'commands.equation.linear', <TextCursorInput size={SMALL} />),
+            s('equation.editInPlace', 'commands.equation.editInPlace', <Pencil size={SMALL} />),
+          ],
+        },
+        {
+          // Fields, controls and the signature line, as word processors group them under Text.
+          id: 'text',
+          label: t('ribbon.groups.text'),
+          items: [
+            s('insert.field', 'commands.insert.field', <Braces size={SMALL} />),
+            s('insert.control', 'commands.insert.control', <ListChecks size={SMALL} />),
+            s('insert.xmlMapping', 'commands.insert.xmlMapping', <FileCode size={SMALL} />),
+            s('insert.signatureLine', 'commands.insert.signatureLine', <PenLine size={SMALL} />),
           ],
         },
         {
@@ -4726,6 +4733,7 @@ function EditorInner({
         },
         {
           id: 'headerFooter',
+          stacked: true,
           label: t('ribbon.groups.headerFooter'),
           items: [
             custom(
@@ -4774,6 +4782,7 @@ function EditorInner({
         },
         {
           id: 'buildingBlocks',
+          stacked: true,
           label: t('ribbon.groups.buildingBlocks'),
           items: [
             custom(
@@ -5153,7 +5162,8 @@ function EditorInner({
         {
           id: 'tracking',
           label: t('ribbon.groups.tracking'),
-          items: [
+          // Two rows: the switch, lock and markup mode on top; what is shown below.
+          items: twoRows(5, [
             item(
               'review.trackChanges',
               'commands.review.trackChanges',
@@ -5209,8 +5219,8 @@ function EditorInner({
               'commands.review.reviewingPaneBottom',
               <PanelBottom size={SMALL} />,
             ),
-            item('review.pane', 'commands.review.pane', <PanelRight size={ICON} />),
-          ],
+            s('review.pane', 'commands.review.pane', <PanelRight size={SMALL} />),
+          ]),
         },
         {
           id: 'changes',

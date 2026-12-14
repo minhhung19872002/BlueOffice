@@ -75,6 +75,8 @@ export interface RibbonGroup {
   items: RibbonItem[];
   /** Small button next to the group name opening the group's pane or dialog. */
   launcher?: RibbonLauncher;
+  /** Controls stacked one per row (e.g. Header / Footer / Page Number), as narrow as the widest. */
+  stacked?: boolean;
 }
 
 export interface RibbonLauncher {
@@ -274,6 +276,7 @@ function RibbonButton({
 }
 
 function itemsClass(g: RibbonGroup): string {
+  if (g.stacked) return styles.stacked ?? '';
   if (g.items.some((i) => i.row)) return styles.twoRows ?? '';
   if (g.items.some((i) => i.render)) return styles.mixed ?? '';
   if (g.items.length > 3 && g.items.every((i) => i.size === 'small')) return styles.compact ?? '';

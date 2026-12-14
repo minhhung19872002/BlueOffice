@@ -288,6 +288,14 @@
   align-items: center;
 }
 
+/* A group of controls stacked one per row (RibbonGroup.stacked). */
+.stacked {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
 /* A group laid out as two explicit rows (items with `row`): as wide as its longer row. */
 .twoRows {
   display: flex;
@@ -452,7 +460,14 @@
 }
 
 .body {
-  display: block;
+  /* The body keeps the tallest tab's height; the shown tab fills it, so group names sit
+     on the ribbon's bottom edge on every tab, as in desktop word processors. */
+  display: flex;
+  flex-direction: column;
+}
+
+.body > .panel {
+  flex: 1 0 auto;
 }
 
 /* Collapsed ribbon: a clicked tab shows its commands over the document. */

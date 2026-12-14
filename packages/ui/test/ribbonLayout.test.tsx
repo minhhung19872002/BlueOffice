@@ -58,6 +58,14 @@ describe('planRibbonLayout', () => {
     });
   });
 
+  it('gives width left over back to the leading groups', () => {
+    // Labels hide right to left: the last two barely narrow, so the first goes compact
+    // too (400 → 150), leaving 120 over; the others then get their labels back
+    // (+100, +10, +5), the first does not (+250).
+    const row = [g(400, 150, 60), g(180, 80, 60), g(200, 190, 60), g(150, 145, 60)];
+    expect(planRibbonLayout(row, 685).levels).toEqual(['compact', 'full', 'full', 'full']);
+  });
+
   it('moves trailing groups into the overflow menu as a last resort', () => {
     // All collapsed = 180 > 150: drop groups until shown + 48 (more button) fits.
     expect(planRibbonLayout(groups, 150).overflowFrom).toBe(1);

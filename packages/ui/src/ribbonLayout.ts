@@ -65,6 +65,24 @@ export function planRibbonLayout(
     }
   }
 
+  // A narrow group's step can leave room over: give it back, left to right, to groups
+  // that went further than needed (labels back first), as the desktop apps keep the
+  // leading groups whole.
+  if (fits()) {
+    for (const target of ['compact', 'full'] as const) {
+      for (let i = 0; i < groups.length; i += 1) {
+        const g = groups[i];
+        const from = levels[i];
+        if (!g || !from || ORDER.indexOf(from) <= ORDER.indexOf(target)) continue;
+        const grow = widthAt(g, target) - widthAt(g, from);
+        if (total + grow <= available) {
+          levels[i] = target;
+          total += grow;
+        }
+      }
+    }
+  }
+
   // Step 3: move trailing groups into the overflow menu until the rest fits.
   let overflowFrom = groups.length;
   if (!fits()) {

@@ -457,3 +457,102 @@ export function MultilevelMenu({
     </Popover>
   );
 }
+
+/** One choice of the bullet or numbering library: a one-level list (§17.9.6 lvl). */
+export interface ListLibraryChoice {
+  id: string;
+  /** What the tile shows (the bullet, or the first numbers). */
+  sample: string[];
+  level: ListLevelSpec;
+}
+
+/** Level of a library list: text 0.5 in from the margin, the mark 0.25 in left of it. */
+const libLevel = (format: ListNumFormat, text: string): ListLevelSpec => ({
+  format,
+  text,
+  start: 1,
+  indent: 720,
+  hanging: 360,
+});
+
+/** Bullet library (Home › Bullets ▾): the common bullet characters. */
+export const BULLET_LIBRARY: ListLibraryChoice[] = [
+  ['disc', '\u2022'],
+  ['circle', '\u25e6'],
+  ['square', '\u25aa'],
+  ['dash', '\u2013'],
+  ['diamond', '\u25c6'],
+  ['ring', '\u25cb'],
+].map(([id, ch]) => ({
+  id: id as string,
+  sample: [ch as string],
+  level: libLevel('bullet', ch as string),
+}));
+
+/** Numbering library (Home › Numbering ▾): the common number formats. */
+export const NUMBERING_LIBRARY: ListLibraryChoice[] = (
+  [
+    ['decimalDot', 'decimal', '%1.', ['1.', '2.', '3.']],
+    ['decimalParen', 'decimal', '%1)', ['1)', '2)', '3)']],
+    ['upperRoman', 'upperRoman', '%1.', ['I.', 'II.', 'III.']],
+    ['upperLetter', 'upperLetter', '%1.', ['A.', 'B.', 'C.']],
+    ['lowerLetterParen', 'lowerLetter', '%1)', ['a)', 'b)', 'c)']],
+    ['lowerLetter', 'lowerLetter', '%1.', ['a.', 'b.', 'c.']],
+    ['lowerRoman', 'lowerRoman', '%1.', ['i.', 'ii.', 'iii.']],
+  ] as const
+).map(([id, format, text, sample]) => ({ id, sample: [...sample], level: libLevel(format, text) }));
+
+/**
+ * The ▾ next to Bullets / Numbering: a library of list kinds; picking one numbers the
+ * selected paragraphs with it (a new one-level list, `defineList`).
+ */
+export function ListLibrary({
+  kind,
+  disabled,
+  onPick,
+}: {
+  kind: 'bullet' | 'numbering';
+  disabled: boolean;
+  onPick: (level: ListLevelSpec) => void;
+}) {
+  const { t } = useTranslation();
+  const choices = kind === 'bullet' ? BULLET_LIBRARY : NUMBERING_LIBRARY;
+  const label = t(kind === 'bullet' ? 'listLibrary.bullets' : 'listLibrary.numbering');
+  return (
+    <Popover
+      label={label}
+      disabled={disabled}
+      testId={`${kind}-library`}
+      className={styles.libraryTrigger}
+      trigger={<ChevronDown size={12} />}
+    >
+      {(close) => (
+        <div className={styles.library} role="menu" aria-label={label}>
+          {choices.map((c) => (
+            <button
+              key={c.id}
+              type="button"
+              role="menuitem"
+              className={styles.libraryTile}
+              data-list-choice={c.id}
+              aria-label={t('listLibrary.item', { sample: c.sample.join(' ') })}
+              title={c.sample.join(' ')}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                close();
+                onPick(c.level);
+              }}
+            >
+              {c.sample.map((line, i) => (
+                <span key={i} className={styles.libraryLine}>
+                  <span>{line}</span>
+                  <span className={styles.libraryRule} />
+                </span>
+              ))}
+            </button>
+          ))}
+        </div>
+      )}
+    </Popover>
+  );
+}

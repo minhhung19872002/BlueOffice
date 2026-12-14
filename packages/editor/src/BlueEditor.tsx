@@ -396,7 +396,7 @@ import {
   SpacingMenu,
   nextFontSize,
 } from './FontControls';
-import { DefineListDialog, MultilevelMenu, SetNumberingDialog } from './ListDialogs';
+import { DefineListDialog, ListLibrary, MultilevelMenu, SetNumberingDialog } from './ListDialogs';
 import {
   PageBordersDialog,
   StyleSetGallery,
@@ -612,7 +612,9 @@ const ONLINE_ROW = new Set([
   'format.highlight',
   'format.color',
   'format.bullets',
+  'format.bulletLibrary',
   'format.numbering',
+  'format.numberingLibrary',
   'format.outdent',
   'format.indent',
   'format.alignLeft',
@@ -4527,7 +4529,24 @@ function EditorInner({
           label: t('ribbon.groups.paragraph'),
           items: [
             s('format.bullets', 'commands.format.bullets', <List size={SMALL} />),
+            // ▾ beside the list buttons: the bullet / numbering libraries.
+            custom(
+              'format.bulletLibrary',
+              <ListLibrary
+                kind="bullet"
+                disabled={noDoc}
+                onPick={(level) => void runFocus({ cmd: 'defineList', levels: [level] })}
+              />,
+            ),
             s('format.numbering', 'commands.format.numbering', <ListOrdered size={SMALL} />),
+            custom(
+              'format.numberingLibrary',
+              <ListLibrary
+                kind="numbering"
+                disabled={noDoc}
+                onPick={(level) => void runFocus({ cmd: 'defineList', levels: [level] })}
+              />,
+            ),
             custom(
               'format.multilevel',
               <MultilevelMenu

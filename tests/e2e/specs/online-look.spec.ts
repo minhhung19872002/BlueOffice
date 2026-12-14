@@ -36,6 +36,13 @@ test('BlueDoc one-row ribbon: paragraph commands and the style box', async ({ pa
   await page.keyboard.insertText('Title text');
   await box.selectOption('Heading1');
   await expect(box).toHaveValue('Heading1');
+  // The ▾ beside Numbering opens its library; a pick numbers the paragraph.
+  await page.getByTestId('numbering-library').click();
+  await page.locator('[data-list-choice="upperRoman"]').click();
+  await expect(ribbon.locator('[data-command="format.numbering"]').first()).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
 });
 
 for (const app of ['/sheet', '/slide']) {

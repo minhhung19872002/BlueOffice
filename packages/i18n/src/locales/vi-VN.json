@@ -848,7 +848,9 @@
       "wordArt": "Định dạng hiệu ứng chữ",
       "pictureStyles": "Định dạng ảnh"
     },
-    "shape": { "styleMore": "Thêm kiểu hình" }
+    "shape": {
+      "styleMore": "Thêm kiểu hình"
+    }
   },
   "status": {
     "page": "Trang {{current}}/{{total}}",
@@ -17551,5 +17553,10 @@
     "applyWhole": "Toàn bộ tài liệu",
     "applyForward": "Từ vị trí này trở đi",
     "colStartNew": "Bắt đầu cột mới"
+  },
+  "listLibrary": {
+    "bullets": "Thư viện dấu đầu dòng",
+    "numbering": "Thư viện đánh số",
+    "item": "Danh sách: {{sample}}"
   }
 }

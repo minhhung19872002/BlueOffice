@@ -455,6 +455,50 @@
   background: var(--bo-active);
 }
 
+/* Bullet / numbering library (ListLibrary): the ▾ beside the list button and its tiles. */
+.libraryTrigger {
+  min-width: 16px;
+  padding: 0 2px;
+}
+
+.library {
+  display: grid;
+  grid-template-columns: repeat(3, 64px);
+  gap: 6px;
+  padding: 4px;
+}
+
+.libraryTile {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  min-height: 64px;
+  padding: 6px;
+  border: 1px solid var(--bo-border);
+  border-radius: 4px;
+  background: var(--bo-surface);
+  color: var(--bo-text);
+}
+
+.libraryTile:hover,
+.libraryTile:focus-visible {
+  border-color: var(--bo-app-accent);
+}
+
+.libraryLine {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  line-height: 1;
+}
+
+.libraryRule {
+  flex: 1;
+  border-top: 1px solid var(--bo-text-muted, #888);
+}
+
 .menuTitle {
   margin-top: 4px;
   color: var(--bo-text-muted);

@@ -848,7 +848,9 @@
       "wordArt": "Format Text Effects",
       "pictureStyles": "Format Picture"
     },
-    "shape": { "styleMore": "More Shape Styles" }
+    "shape": {
+      "styleMore": "More Shape Styles"
+    }
   },
   "status": {
     "page": "Page {{current}} of {{total}}",
@@ -17551,5 +17553,10 @@
     "applyWhole": "Whole document",
     "applyForward": "This point forward",
     "colStartNew": "Start new column"
+  },
+  "listLibrary": {
+    "bullets": "Bullet library",
+    "numbering": "Numbering library",
+    "item": "List: {{sample}}"
   }
 }

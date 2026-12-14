@@ -27,6 +27,8 @@ struct StyleDef {
     master_page: Option<String>,
     /// fo:break-after="page" (§20.191).
     break_after: bool,
+    /// §20.322 style:page-number: the page number the master page starts with.
+    page_number: Option<u32>,
     /// Properties of the table, column, row and cell families.
     table: TableBits,
 }
@@ -207,7 +209,7 @@ struct Styles {
     defs: HashMap<(String, String), StyleDef>,
     /// font-face name → family (§16.23 `style:font-face`).
     fonts: HashMap<String, String>,
-    page_layouts: HashMap<String, (PageSetup, Option<bo_model::PageBorders>, bo_model::Columns)>,
+    page_layouts: HashMap<String, PageLayout>,
     /// master page name → page layout name.
     masters: Vec<(String, String)>,
     default_para: ParaProps,
@@ -380,6 +382,11 @@ impl Styles {
                         .child(STYLE, "paragraph-properties")
                         .and_then(|p| p.attr(FO, "break-after"))
                         == Some("page"),
+                    page_number: e
+                        .child(STYLE, "paragraph-properties")
+                        .or_else(|| e.child(STYLE, "table-properties"))
+                        .and_then(|p| p.attr(STYLE, "page-number"))
+                        .and_then(|n| n.parse::<u32>().ok()),
                     table: table_bits(e),
                 };
                 self.defs.insert((family.to_owned(), name.to_owned()), def);
@@ -443,6 +450,7 @@ impl Styles {
             if i == 0 {
                 out.master_page.clone_from(&def.master_page);
                 out.break_after = def.break_after;
+                out.page_number = def.page_number;
                 out.table = def.table.clone();
             }
         }
@@ -476,6 +484,16 @@ impl Styles {
             .find(|(n, _)| n == master)
             .map(|(_, l)| l)?;
         Some(self.page_layouts.get(layout)?.2.clone())
+    }
+
+    /// Page number format of the master page's layout.
+    fn page_format(&self, master: &str) -> Option<bo_model::PageNumberFormat> {
+        let layout = self
+            .masters
+            .iter()
+            .find(|(n, _)| n == master)
+            .map(|(_, l)| l)?;
+        Some(self.page_layouts.get(layout)?.3)
     }
 
     fn default_page(&self) -> PageSetup {
@@ -625,10 +643,29 @@ fn page_props(e: &Element) -> PageSetup {
     }
 }
 
+/// §20.314 style:num-format of a page layout's page numbers.
+fn page_number_format(e: &Element) -> bo_model::PageNumberFormat {
+    match e.attr(STYLE, "num-format") {
+        Some("a") => bo_model::PageNumberFormat::LowerLetter,
+        Some("A") => bo_model::PageNumberFormat::UpperLetter,
+        Some("i") => bo_model::PageNumberFormat::LowerRoman,
+        Some("I") => bo_model::PageNumberFormat::UpperRoman,
+        _ => bo_model::PageNumberFormat::Decimal,
+    }
+}
+
 /// A `style:page-layout` (§16.5). A header (footer) area (§16.6 style:header-style) sits
 /// inside the page margin: the header distance is the page margin and the body starts below
 /// the area (its height plus its spacing), as in a word processing page.
-fn page_layout(e: &Element) -> (PageSetup, Option<bo_model::PageBorders>, bo_model::Columns) {
+/// A page layout: page, borders, text columns, page number format.
+type PageLayout = (
+    PageSetup,
+    Option<bo_model::PageBorders>,
+    bo_model::Columns,
+    bo_model::PageNumberFormat,
+);
+
+fn page_layout(e: &Element) -> PageLayout {
     let props = e.child(STYLE, "page-layout-properties");
     let mut page = props.map_or_else(PageSetup::default, page_props);
     // Page borders (§20.176, §20.218): the text starts inside the border and its padding.
@@ -677,7 +714,8 @@ fn page_layout(e: &Element) -> (PageSetup, Option<bo_model::PageBorders>, bo_mod
         .and_then(|p| p.child(STYLE, "columns"))
         .map(|c| page_columns(c, page.width.0 - page.margin_left.0 - page.margin_right.0))
         .unwrap_or_default();
-    (page, borders, columns)
+    let format = props.map_or_else(Default::default, page_number_format);
+    (page, borders, columns, format)
 }
 
 /// `style:columns` (ODF 1.3 Part 3, §17.12): the count and gap (§20.188, §20.189), a
@@ -1483,7 +1521,7 @@ impl Reader<'_> {
             .resolve("paragraph", el.attr(TEXT, "style-name"));
         let props = style.para;
         if let Some(master) = &style.master_page {
-            self.start_master(master);
+            self.start_master(master, style.page_number);
         }
         let mut b = RunBuilder {
             runs: Vec::new(),
@@ -1742,7 +1780,7 @@ impl Reader<'_> {
     }
 
     /// A block of the body whose style names a master page starts a section with that page.
-    fn start_master(&mut self, master: &str) {
+    fn start_master(&mut self, master: &str, page_number: Option<u32>) {
         if !self.cells.is_empty() {
             return;
         }
@@ -1751,6 +1789,7 @@ impl Reader<'_> {
             if has_content {
                 self.sections.push(Section {
                     page,
+                    page_number_start: page_number,
                     ..Section::default()
                 });
                 self.section_masters.push(Some(master.to_owned()));
@@ -1758,6 +1797,7 @@ impl Reader<'_> {
                 self.after_inline = false;
             } else if let Some(first) = self.sections.first_mut() {
                 first.page = page;
+                first.page_number_start = page_number;
                 if let Some(m) = self.section_masters.first_mut() {
                     *m = Some(master.to_owned());
                 }
@@ -1820,7 +1860,7 @@ impl Reader<'_> {
         }
         let ts = self.styles.resolve("table", el.attr(TABLE, "style-name"));
         if let Some(master) = &ts.master_page {
-            self.start_master(master);
+            self.start_master(master, ts.page_number);
         }
         let mut cols = Vec::new();
         let mut parts = Vec::new();
@@ -2085,6 +2125,9 @@ pub fn read_odt(bytes: &[u8]) -> Result<Document> {
                 reader.sections.get_mut(i),
             ) {
                 sec.page_borders = styles.page_borders(n);
+                if let Some(f) = styles.page_format(n) {
+                    sec.layout.page_number_format = f;
+                }
                 if !reader.inline.get(i).copied().unwrap_or(false) {
                     if let Some(c) = styles.page_columns(n) {
                         sec.columns = c;

@@ -167,6 +167,7 @@ fn page_layout(
     footer: bool,
     borders: Option<&bo_model::PageBorders>,
     columns: &bo_model::Columns,
+    number_format: bo_model::PageNumberFormat,
 ) -> String {
     let orientation = if p.width > p.height {
         "landscape"
@@ -198,6 +199,17 @@ fn page_layout(
     // from the text so the text stays in place.
     let mut margins = [top, bottom, p.margin_left, p.margin_right];
     let mut border_attrs = String::new();
+    // §20.314 style:num-format of the page numbers (ECMA-376 Part 1, §17.6.12 pgNumType fmt).
+    let fmt = match number_format {
+        bo_model::PageNumberFormat::LowerLetter => "a",
+        bo_model::PageNumberFormat::UpperLetter => "A",
+        bo_model::PageNumberFormat::LowerRoman => "i",
+        bo_model::PageNumberFormat::UpperRoman => "I",
+        bo_model::PageNumberFormat::Decimal | bo_model::PageNumberFormat::NumberInDash => "",
+    };
+    if !fmt.is_empty() {
+        border_attrs.push_str(&format!(r#" style:num-format="{fmt}""#));
+    }
     if let Some(b) = borders {
         let edges = [
             b.top.as_ref(),
@@ -1125,6 +1137,8 @@ struct Ctx<'a> {
     doc: &'a Document,
     para_styles: Vec<ParaKey>,
     para_index: HashMap<ParaKey, usize>,
+    /// Master page → the page number its first page starts with (§20.322 style:page-number).
+    page_numbers: HashMap<String, u32>,
     text_styles: HashMap<RunProps, String>,
     text_order: Vec<RunProps>,
     fonts: Vec<String>,
@@ -1801,6 +1815,11 @@ impl Ctx<'_> {
             Some(Alignment::Right) => "right",
             _ => "left",
         };
+        let page_number = master
+            .as_ref()
+            .and_then(|m| self.page_numbers.get(m))
+            .map(|n| format!(r#" style:page-number="{n}""#))
+            .unwrap_or_default();
         let master = master
             .map(|m| format!(r#" style:master-page-name="{m}""#))
             .unwrap_or_default();
@@ -1811,7 +1830,7 @@ impl Ctx<'_> {
             .map(|i| format!(r#" fo:margin-left="{}""#, fmt_pt(i)))
             .unwrap_or_default();
         self.table_styles.push_str(&format!(
-            r#"<style:style style:name="{name}" style:family="table"{master}><style:table-properties style:width="{}"{rel} table:align="{align}"{margin}/></style:style>"#,
+            r#"<style:style style:name="{name}" style:family="table"{master}><style:table-properties style:width="{}"{rel} table:align="{align}"{margin}{page_number}/></style:style>"#,
             fmt_pt(bo_model::Twips(width))
         ));
         out.push_str(&format!(
@@ -2178,6 +2197,7 @@ impl<'a> Ctx<'a> {
             doc,
             para_styles: Vec::new(),
             para_index: HashMap::new(),
+            page_numbers: HashMap::new(),
             text_styles: HashMap::new(),
             text_order: Vec::new(),
             fonts: Vec::new(),
@@ -2213,6 +2233,9 @@ impl<'a> Ctx<'a> {
                 .map(|m| format!(r#" style:master-page-name="{m}""#))
                 .unwrap_or_default();
             let mut attrs = para_attrs(&k.props);
+            if let Some(n) = k.master.as_ref().and_then(|m| self.page_numbers.get(m)) {
+                attrs.push_str(&format!(r#" style:page-number="{n}""#));
+            }
             if k.break_after {
                 // §20.183 fo:break-after
                 attrs.push_str(r#" fo:break-after="page""#);
@@ -2275,7 +2298,14 @@ pub fn write_odt(doc: &Document) -> Result<Vec<u8>> {
             body.push_str("</text:section>");
             continue;
         }
-        let master = (si > 0).then(|| format!("Section{}", si + 1));
+        let master = if si > 0 {
+            Some(format!("Section{}", si + 1))
+        } else {
+            section.page_number_start.map(|_| "Standard".to_owned())
+        };
+        if let (Some(m), Some(n)) = (&master, section.page_number_start) {
+            ctx.page_numbers.insert(m.clone(), n);
+        }
         ctx.blocks(&mut body, &section.blocks, master.as_deref(), None, 0);
     }
     // §5.5.1 text:tracked-changes opens office:text.
@@ -2339,6 +2369,7 @@ pub fn write_odt(doc: &Document) -> Result<Vec<u8>> {
             has(f),
             sec.page_borders.as_ref(),
             &sec.columns,
+            sec.layout.page_number_format,
         ));
         masters.push_str(&format!(
             r#"<style:master-page style:name="{name}" style:page-layout-name="pm{}">{regions}</style:master-page>"#,
@@ -3454,6 +3485,67 @@ mod tests {
             .map(|s| (s.break_type, &s.columns, s.blocks.len()))
             .collect();
         assert_eq!(got, want);
+    }
+
+    #[test]
+    fn page_numbering_round_trips() {
+        use bo_model::PageNumberFormat;
+        let section = |text: &str, start: Option<u32>, fmt: PageNumberFormat, table: bool| {
+            let mut sec = Section {
+                blocks: vec![Block::Paragraph(Paragraph::new(
+                    ParaProps::default(),
+                    vec![Run::text(text, RunProps::default())],
+                ))],
+                page_number_start: start,
+                ..Section::default()
+            };
+            sec.layout.page_number_format = fmt;
+            if table {
+                sec.blocks.insert(
+                    0,
+                    Block::Table(bo_model::Table {
+                        grid: vec![Twips(2000)],
+                        rows: vec![bo_model::Row {
+                            cells: vec![bo_model::Cell {
+                                blocks: vec![Block::Paragraph(Paragraph::new(
+                                    ParaProps::default(),
+                                    vec![Run::text("ô", RunProps::default())],
+                                ))],
+                                ..bo_model::Cell::default()
+                            }],
+                            ..bo_model::Row::default()
+                        }],
+                        ..bo_model::Table::default()
+                    }),
+                );
+            }
+            sec
+        };
+        let doc = Document {
+            sections: vec![
+                section("Bìa", Some(0), PageNumberFormat::LowerRoman, false),
+                section("Nội dung", Some(1), PageNumberFormat::Decimal, false),
+                section("Phụ lục", None, PageNumberFormat::UpperLetter, true),
+                section("Bảng", Some(5), PageNumberFormat::Decimal, true),
+            ],
+            ..Document::default()
+        };
+        let bytes = write_odt(&doc).unwrap();
+        let back = read_odt(&bytes).unwrap();
+        let got: Vec<_> = back
+            .sections
+            .iter()
+            .map(|s| (s.page_number_start, s.layout.page_number_format))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                (Some(0), PageNumberFormat::LowerRoman),
+                (Some(1), PageNumberFormat::Decimal),
+                (None, PageNumberFormat::UpperLetter),
+                (Some(5), PageNumberFormat::Decimal),
+            ]
+        );
     }
 
     #[test]

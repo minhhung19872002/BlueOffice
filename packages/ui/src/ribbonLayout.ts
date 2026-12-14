@@ -40,7 +40,12 @@ export function planRibbonLayout(
   groups: readonly GroupWidths[],
   available: number,
   overflowButton = 48,
+  options: { overflowFirst?: boolean } = {},
 ): RibbonLayoutPlan {
+  if (options.overflowFirst) {
+    const plan = planOverflowFirst(groups, available, overflowButton);
+    if (plan) return plan;
+  }
   const levels: CollapseLevel[] = groups.map(() => 'full');
   let total = groups.reduce((sum, g) => sum + g.full, 0);
   const fits = () => total <= available;
@@ -72,6 +77,36 @@ export function planRibbonLayout(
     }
   }
   return { levels, overflowFrom };
+}
+
+/**
+ * The one-row ribbon of the online office apps: trailing groups move into the "more" menu
+ * before any group folds into a dropdown, so the groups on the left keep their commands.
+ * Labels still hide first (right to left). At most half the groups go to the menu; null
+ * when that is not enough (the classic plan then applies).
+ */
+function planOverflowFirst(
+  groups: readonly GroupWidths[],
+  available: number,
+  overflowButton: number,
+): RibbonLayoutPlan | null {
+  const n = groups.length;
+  for (let k = 0; k <= Math.floor(n / 2); k += 1) {
+    const shown = n - k;
+    const room = k > 0 ? available - overflowButton : available;
+    const levels: CollapseLevel[] = groups.map(() => 'full');
+    let total = 0;
+    for (let i = 0; i < shown; i += 1) total += groups[i]?.full ?? 0;
+    for (let i = shown - 1; i >= 0 && total > room; i -= 1) {
+      const g = groups[i];
+      if (g && g.compact < g.full) {
+        levels[i] = 'compact';
+        total += g.compact - g.full;
+      }
+    }
+    if (total <= room) return { levels, overflowFrom: shown };
+  }
+  return null;
 }
 
 /** Estimates widths not measured yet from the ones that are (first layout pass). */

@@ -512,14 +512,15 @@ function RibbonPanel({
       cache.set(key, { ...cache.get(key), [level]: measured });
     }
     const widths = keys.map((k) => estimateWidths(cache.get(k) ?? {}));
-    const next = planRibbonLayout(widths, width);
+    // The one-row ribbon moves trailing groups into "…" before folding one into a dropdown.
+    const next = planRibbonLayout(widths, width, 48, { overflowFirst: simplified });
     if (passes.current < 12 && !samePlan(next, plan)) {
       passes.current += 1;
       setPlan(next);
     }
     // `keys` is derived from `signature`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [el, width, plan, signature, cache, resized]);
+  }, [el, width, plan, signature, cache, resized, simplified]);
 
   useLayoutEffect(() => {
     passes.current = 0;

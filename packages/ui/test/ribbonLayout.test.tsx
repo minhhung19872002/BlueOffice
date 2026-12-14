@@ -17,6 +17,21 @@ const g = (full: number, compact: number, collapsed: number): GroupWidths => ({
 describe('planRibbonLayout', () => {
   const groups = [g(200, 120, 60), g(300, 150, 60), g(100, 100, 60)];
 
+  it('overflow first: trailing groups go to "more" before any group folds', () => {
+    const row = [g(100, 100, 40), g(400, 400, 60), g(300, 300, 60), g(70, 70, 40), g(100, 100, 40)];
+    // 970 needed; 860 available: the last two groups move to "more" (800 + 48 button).
+    expect(planRibbonLayout(row, 860, 48, { overflowFirst: true })).toEqual({
+      levels: ['full', 'full', 'full', 'full', 'full'],
+      overflowFrom: 3,
+    });
+    // The classic plan folds groups into dropdowns instead.
+    expect(planRibbonLayout(row, 860).overflowFrom).toBe(5);
+    // Too narrow even with half the groups in "more": the classic plan applies.
+    expect(planRibbonLayout(row, 300, 48, { overflowFirst: true })).toEqual(
+      planRibbonLayout(row, 300),
+    );
+  });
+
   it('keeps every group full when it fits', () => {
     expect(planRibbonLayout(groups, 600)).toEqual({
       levels: ['full', 'full', 'full'],

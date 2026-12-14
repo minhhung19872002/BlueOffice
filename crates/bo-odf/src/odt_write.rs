@@ -166,6 +166,7 @@ fn page_layout(
     header: bool,
     footer: bool,
     borders: Option<&bo_model::PageBorders>,
+    columns: &bo_model::Columns,
 ) -> String {
     let orientation = if p.width > p.height {
         "landscape"
@@ -229,16 +230,73 @@ fn page_layout(
         }
     }
     format!(
-        r#"<style:page-layout style:name="{name}"><style:page-layout-properties fo:page-width="{}" fo:page-height="{}" style:print-orientation="{orientation}" fo:margin-top="{}" fo:margin-bottom="{}" fo:margin-left="{}" fo:margin-right="{}"{border_attrs}/>{}{}</style:page-layout>"#,
+        r#"<style:page-layout style:name="{name}"><style:page-layout-properties fo:page-width="{}" fo:page-height="{}" style:print-orientation="{orientation}" fo:margin-top="{}" fo:margin-bottom="{}" fo:margin-left="{}" fo:margin-right="{}"{border_attrs}>{}</style:page-layout-properties>{}{}</style:page-layout>"#,
         fmt_pt(p.width),
         fmt_pt(p.height),
         fmt_pt(margins[0]),
         fmt_pt(margins[1]),
         fmt_pt(margins[2]),
         fmt_pt(margins[3]),
+        columns_xml(columns),
         area("header-style", header, p.margin_top.0 - top.0),
         area("footer-style", footer, p.margin_bottom.0 - bottom.0),
     )
+}
+
+/// Whether `sec` starts on the page of `prev` (ECMA-376 Part 1, §17.18.77 continuous) with the
+/// same page, borders, headers and footers (its own or none, §17.10.5 inherited): only its
+/// columns may differ.
+fn continues_page(prev: &bo_model::Section, sec: &bo_model::Section) -> bool {
+    let none = bo_model::HeaderFooter::default();
+    sec.break_type == bo_model::SectionBreak::Continuous
+        && sec.page == prev.page
+        && sec.page_borders == prev.page_borders
+        && (sec.headers == prev.headers || sec.headers == none)
+        && (sec.footers == prev.footers || sec.footers == none)
+        && sec.title_page == prev.title_page
+}
+
+/// `style:columns` (ODF 1.3 Part 3, §17.12) of the section's text columns (ECMA-376 Part 1,
+/// §17.6.4 cols): count and gap, `style:column-sep` for `w:sep`, and one `style:column`
+/// per column of its own width (§17.6.3 col; `style:rel-width` in twips, indents half the
+/// gaps on each side).
+fn columns_xml(c: &bo_model::Columns) -> String {
+    let count = if c.cols.len() > 1 {
+        c.cols.len()
+    } else {
+        usize::from(c.count)
+    };
+    if count <= 1 {
+        return String::new();
+    }
+    let mut out = format!(
+        r#"<style:columns fo:column-count="{count}" fo:column-gap="{}">"#,
+        fmt_pt(c.space)
+    );
+    if c.separator {
+        out.push_str(
+            r##"<style:column-sep style:style="solid" style:width="0.5pt" style:height="100%" style:color="#000000"/>"##,
+        );
+    }
+    if c.cols.len() > 1 {
+        let n = c.cols.len();
+        for (i, d) in c.cols.iter().enumerate() {
+            let start = if i == 0 { 0 } else { c.cols[i - 1].space.0 / 2 };
+            let end = if i + 1 == n {
+                0
+            } else {
+                d.space.0 - d.space.0 / 2
+            };
+            out.push_str(&format!(
+                r#"<style:column style:rel-width="{}*" fo:start-indent="{}" fo:end-indent="{}"/>"#,
+                (d.width.0 + start + end).max(1),
+                fmt_pt(bo_model::Twips(start)),
+                fmt_pt(bo_model::Twips(end))
+            ));
+        }
+    }
+    out.push_str("</style:columns>");
+    out
 }
 
 fn font_decls(fonts: &[String]) -> String {
@@ -2197,10 +2255,27 @@ pub fn write_odt(doc: &Document) -> Result<Vec<u8>> {
     let mut ctx = Ctx::new(doc, "");
     ctx.add_font(doc.default_run.font.as_ref());
     let mut body = String::new();
+    let mut section_styles = String::new();
     for (si, section) in doc.sections.iter().enumerate() {
-        let master = (si > 0).then(|| format!("Section{}", si + 1));
         let pg = &section.page;
         ctx.page_text_width = (pg.width.0 - pg.margin_left.0 - pg.margin_right.0).max(0);
+        if si > 0 && continues_page(&doc.sections[si - 1], section) {
+            // §5.4 text:section: a section on the same page (ECMA-376 Part 1, §17.18.77
+            // continuous) with its columns in a section style (§17.11).
+            section_styles.push_str(&format!(
+                r#"<style:style style:name="Sect{n}" style:family="section"><style:section-properties>{}</style:section-properties></style:style>"#,
+                columns_xml(&section.columns),
+                n = si + 1
+            ));
+            body.push_str(&format!(
+                r#"<text:section text:style-name="Sect{n}" text:name="Section{n}">"#,
+                n = si + 1
+            ));
+            ctx.blocks(&mut body, &section.blocks, None, None, 0);
+            body.push_str("</text:section>");
+            continue;
+        }
+        let master = (si > 0).then(|| format!("Section{}", si + 1));
         ctx.blocks(&mut body, &section.blocks, master.as_deref(), None, 0);
     }
     // §5.5.1 text:tracked-changes opens office:text.
@@ -2213,7 +2288,7 @@ pub fn write_odt(doc: &Document) -> Result<Vec<u8>> {
             ),
         );
     }
-    let body_styles = ctx.automatic_styles();
+    let body_styles = ctx.automatic_styles() + &section_styles;
 
     // Headers and footers live in styles.xml with their own automatic styles; their pictures
     // join the body's in Pictures/.
@@ -2263,6 +2338,7 @@ pub fn write_odt(doc: &Document) -> Result<Vec<u8>> {
             has(h),
             has(f),
             sec.page_borders.as_ref(),
+            &sec.columns,
         ));
         masters.push_str(&format!(
             r#"<style:master-page style:name="{name}" style:page-layout-name="pm{}">{regions}</style:master-page>"#,
@@ -3298,6 +3374,86 @@ mod tests {
                 r#"text:[DATE \@ "dd/MM/yyyy"][SEQ Hình \* ARABIC]"#,
             ]
         );
+    }
+
+    #[test]
+    fn page_columns_round_trip() {
+        use bo_model::{ColumnDef, Columns};
+        let section = |text: &str, columns: Columns| Section {
+            blocks: vec![Block::Paragraph(Paragraph::new(
+                ParaProps::default(),
+                vec![Run::text(text, RunProps::default())],
+            ))],
+            columns,
+            ..Section::default()
+        };
+        let page = PageSetup::default();
+        let width = page.width.0 - page.margin_left.0 - page.margin_right.0;
+        let unequal = Columns {
+            count: 2,
+            space: Twips(720),
+            separator: true,
+            cols: vec![
+                ColumnDef {
+                    width: Twips(width - 3000 - 567),
+                    space: Twips(567),
+                },
+                ColumnDef {
+                    width: Twips(3000),
+                    space: Twips(0),
+                },
+            ],
+        };
+        let equal = Columns {
+            count: 3,
+            space: Twips(425),
+            separator: false,
+            cols: Vec::new(),
+        };
+        let doc = Document {
+            sections: vec![
+                section("Hai cột", unequal.clone()),
+                section("Ba cột", equal.clone()),
+                section("Một cột", Columns::default()),
+            ],
+            ..Document::default()
+        };
+        let bytes = write_odt(&doc).unwrap();
+        let back = read_odt(&bytes).unwrap();
+        let got: Vec<&Columns> = back.sections.iter().map(|s| &s.columns).collect();
+        assert_eq!(got, [&unequal, &equal, &Columns::default()]);
+
+        // Sections on the same page (continuous) as text:section with their own columns.
+        let continuous = |text: &str, columns: Columns| Section {
+            break_type: bo_model::SectionBreak::Continuous,
+            ..section(text, columns)
+        };
+        let doc = Document {
+            sections: vec![
+                section("Đầu trang", Columns::default()),
+                continuous("Hai cột", unequal.clone()),
+                continuous("Ba cột", equal.clone()),
+                continuous("Lại một cột", Columns::default()),
+                section("Trang mới", equal.clone()),
+            ],
+            ..Document::default()
+        };
+        let bytes = write_odt(&doc).unwrap();
+        if let Ok(path) = std::env::var("BO_ODT_SECTION_SAMPLE") {
+            std::fs::write(path, &bytes).unwrap();
+        }
+        let back = read_odt(&bytes).unwrap();
+        let got: Vec<_> = back
+            .sections
+            .iter()
+            .map(|s| (s.break_type, &s.columns, s.blocks.len()))
+            .collect();
+        let want: Vec<_> = doc
+            .sections
+            .iter()
+            .map(|s| (s.break_type, &s.columns, s.blocks.len()))
+            .collect();
+        assert_eq!(got, want);
     }
 
     #[test]

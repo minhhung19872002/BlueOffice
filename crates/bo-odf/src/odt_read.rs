@@ -207,13 +207,15 @@ struct Styles {
     defs: HashMap<(String, String), StyleDef>,
     /// font-face name → family (§16.23 `style:font-face`).
     fonts: HashMap<String, String>,
-    page_layouts: HashMap<String, (PageSetup, Option<bo_model::PageBorders>)>,
+    page_layouts: HashMap<String, (PageSetup, Option<bo_model::PageBorders>, bo_model::Columns)>,
     /// master page name → page layout name.
     masters: Vec<(String, String)>,
     default_para: ParaProps,
     default_text: RunProps,
     /// `text:list-style` name → its levels (§16.30) with the text style of each label.
     lists: HashMap<String, Vec<(Level, Option<String>)>>,
+    /// Section style name → its columns (§17.11 `style:section-properties`).
+    section_columns: HashMap<String, RawColumns>,
 }
 
 /// The number format of a `style:num-format` (ODF 1.3 Part 3, §19.500).
@@ -350,6 +352,16 @@ impl Styles {
                 else {
                     continue;
                 };
+                if family == "section" {
+                    if let Some(c) = e
+                        .child(STYLE, "section-properties")
+                        .and_then(|p| p.child(STYLE, "columns"))
+                    {
+                        self.section_columns
+                            .insert(name.to_owned(), RawColumns::parse(c));
+                    }
+                    continue;
+                }
                 let def = StyleDef {
                     parent: e.attr(STYLE, "parent-style-name").map(str::to_owned),
                     para: e
@@ -454,6 +466,16 @@ impl Styles {
             .find(|(n, _)| n == master)
             .map(|(_, l)| l)?;
         self.page_layouts.get(layout)?.1.clone()
+    }
+
+    /// Text columns of the master page's layout.
+    fn page_columns(&self, master: &str) -> Option<bo_model::Columns> {
+        let layout = self
+            .masters
+            .iter()
+            .find(|(n, _)| n == master)
+            .map(|(_, l)| l)?;
+        Some(self.page_layouts.get(layout)?.2.clone())
     }
 
     fn default_page(&self) -> PageSetup {
@@ -606,7 +628,7 @@ fn page_props(e: &Element) -> PageSetup {
 /// A `style:page-layout` (§16.5). A header (footer) area (§16.6 style:header-style) sits
 /// inside the page margin: the header distance is the page margin and the body starts below
 /// the area (its height plus its spacing), as in a word processing page.
-fn page_layout(e: &Element) -> (PageSetup, Option<bo_model::PageBorders>) {
+fn page_layout(e: &Element) -> (PageSetup, Option<bo_model::PageBorders>, bo_model::Columns) {
     let props = e.child(STYLE, "page-layout-properties");
     let mut page = props.map_or_else(PageSetup::default, page_props);
     // Page borders (§20.176, §20.218): the text starts inside the border and its padding.
@@ -651,7 +673,103 @@ fn page_layout(e: &Element) -> (PageSetup, Option<bo_model::PageBorders>) {
         page.footer = page.margin_bottom;
         page.margin_bottom = Twips(page.margin_bottom.0 + room);
     }
-    (page, borders)
+    let columns = props
+        .and_then(|p| p.child(STYLE, "columns"))
+        .map(|c| page_columns(c, page.width.0 - page.margin_left.0 - page.margin_right.0))
+        .unwrap_or_default();
+    (page, borders, columns)
+}
+
+/// `style:columns` (ODF 1.3 Part 3, §17.12): the count and gap (§20.188, §20.189), a
+/// separator line (§17.13 `style:column-sep`) and columns of their own width (§17.14
+/// `style:column`: `style:rel-width` share of `text_width`, its start and end indents
+/// halves of the gaps).
+fn page_columns(e: &Element, text_width: i32) -> bo_model::Columns {
+    RawColumns::parse(e).resolve(text_width)
+}
+
+/// A `style:columns` as written: count, gap, separator and each column's
+/// (`style:rel-width`, start indent, end indent).
+#[derive(Debug, Clone, Default)]
+struct RawColumns {
+    count: u16,
+    gap: Option<Twips>,
+    separator: bool,
+    cols: Vec<(i64, i32, i32)>,
+}
+
+impl RawColumns {
+    fn parse(e: &Element) -> RawColumns {
+        RawColumns {
+            count: e
+                .attr(FO, "column-count")
+                .and_then(|n| n.parse::<u16>().ok())
+                .unwrap_or(1)
+                .clamp(1, 45),
+            gap: e.attr(FO, "column-gap").and_then(parse_length),
+            separator: e
+                .child(STYLE, "column-sep")
+                .is_some_and(|s| s.attr(STYLE, "style") != Some("none")),
+            cols: e
+                .children_named(STYLE, "column")
+                .take(45)
+                .map(|col| {
+                    let rel = col
+                        .attr(STYLE, "rel-width")
+                        .and_then(|w| w.trim_end_matches('*').parse::<i64>().ok())
+                        .unwrap_or(0)
+                        .clamp(0, 1 << 40);
+                    let len =
+                        |n: &str| col.attr(FO, n).and_then(parse_length).unwrap_or_default().0;
+                    (rel, len("start-indent"), len("end-indent"))
+                })
+                .collect(),
+        }
+    }
+
+    /// The columns on a text area `text_width` wide (`style:rel-width` shares of it).
+    fn resolve(&self, text_width: i32) -> bo_model::Columns {
+        let mut c = bo_model::Columns {
+            count: self.count,
+            separator: self.separator,
+            ..bo_model::Columns::default()
+        };
+        if let Some(gap) = self.gap {
+            c.space = Twips(gap.0.clamp(0, 31_680));
+        }
+        let cols = &self.cols;
+        let total: i64 = cols.iter().map(|c| c.0).sum();
+        if cols.len() > 1 && total > 0 && text_width > 0 {
+            let scale = |rel: i64| i32::try_from(rel * i64::from(text_width) / total).unwrap_or(0);
+            c.count = u16::try_from(cols.len()).unwrap_or(1);
+            c.cols = cols
+                .iter()
+                .enumerate()
+                .map(|(i, (rel, start, end))| {
+                    let next_start = cols.get(i + 1).map_or(0, |n| n.1);
+                    bo_model::ColumnDef {
+                        width: Twips((scale(*rel) - start - end).max(0)),
+                        space: Twips(if i + 1 < cols.len() {
+                            end + next_start
+                        } else {
+                            0
+                        }),
+                    }
+                })
+                .collect();
+            // Columns of one width are equal columns.
+            let first = c.cols[0];
+            if c.cols[..c.cols.len() - 1]
+                .iter()
+                .all(|d| (d.width.0 - first.width.0).abs() <= 1 && d.space == first.space)
+                && (c.cols[c.cols.len() - 1].width.0 - first.width.0).abs() <= 1
+            {
+                c.space = first.space;
+                c.cols.clear();
+            }
+        }
+        c
+    }
 }
 
 /// The DrawingML preset of a shape element (§10.6.1 draw:custom-shape by its
@@ -794,6 +912,10 @@ struct Reader<'a> {
     ins: Option<bo_model::RevMark>,
     /// Bookmark name → (`w:id`, its end is still to come).
     bookmark_ids: HashMap<String, (usize, bool)>,
+    /// Sections read from a `text:section` (their columns are their own).
+    inline: Vec<bool>,
+    /// The body continues after a `text:section`: its next block starts a section.
+    after_inline: bool,
 }
 
 /// A tracked change of `text:tracked-changes` (ODF 1.3 Part 3, §5.5).
@@ -1577,9 +1699,46 @@ impl Reader<'_> {
     fn push(&mut self, b: Block) {
         if let Some(cell) = self.cells.last_mut() {
             cell.push(b);
-        } else if let Some(sec) = self.sections.last_mut() {
+            return;
+        }
+        if std::mem::take(&mut self.after_inline) {
+            self.continuous_section(None);
+        }
+        if let Some(sec) = self.sections.last_mut() {
             sec.blocks.push(b);
         }
+    }
+
+    /// Start a section on the same page (ECMA-376 Part 1, §17.18.77 continuous) with `columns`
+    /// of its own (a `text:section`) or the page's (`None`).
+    fn continuous_section(&mut self, columns: Option<bo_model::Columns>) {
+        let Some(last) = self.sections.last() else {
+            return;
+        };
+        if self.sections.len() >= 10_000 {
+            return;
+        }
+        let own = columns.is_some();
+        if last.blocks.is_empty() {
+            // An empty section takes the columns.
+            if let (Some(c), Some(sec)) = (columns, self.sections.last_mut()) {
+                sec.columns = c;
+                if let Some(f) = self.inline.last_mut() {
+                    *f = true;
+                }
+            }
+            return;
+        }
+        let page = last.page;
+        let master = self.section_masters.last().cloned().flatten();
+        self.sections.push(Section {
+            page,
+            break_type: bo_model::SectionBreak::Continuous,
+            columns: columns.unwrap_or_default(),
+            ..Section::default()
+        });
+        self.section_masters.push(master);
+        self.inline.push(own);
     }
 
     /// A block of the body whose style names a master page starts a section with that page.
@@ -1595,6 +1754,8 @@ impl Reader<'_> {
                     ..Section::default()
                 });
                 self.section_masters.push(Some(master.to_owned()));
+                self.inline.push(false);
+                self.after_inline = false;
             } else if let Some(first) = self.sections.first_mut() {
                 first.page = page;
                 if let Some(m) = self.section_masters.first_mut() {
@@ -1796,6 +1957,21 @@ impl Reader<'_> {
                     }
                     self.block(e, depth + 1);
                 }
+                // §5.4 text:section of the body: a section on the same page with the columns
+                // of its style (§17.11).
+                (TEXT, "section") if depth == 0 && self.cells.is_empty() => {
+                    let tw = self.sections.last().map_or(0, |s| {
+                        s.page.width.0 - s.page.margin_left.0 - s.page.margin_right.0
+                    });
+                    let columns = e
+                        .attr(TEXT, "style-name")
+                        .and_then(|n| self.styles.section_columns.get(n))
+                        .map_or_else(bo_model::Columns::default, |c| c.resolve(tw));
+                    self.after_inline = false;
+                    self.continuous_section(Some(columns));
+                    self.block(e, depth + 1);
+                    self.after_inline = true;
+                }
                 // Sections, indexes, list headers (no label): descend into their paragraphs.
                 (
                     TEXT,
@@ -1859,6 +2035,8 @@ pub fn read_odt(bytes: &[u8]) -> Result<Document> {
         changes: read_changes(text),
         ins: None,
         bookmark_ids: HashMap::new(),
+        inline: vec![false],
+        after_inline: false,
         pkg: &pkg,
         media: RefCell::new(Media::default()),
     };
@@ -1907,6 +2085,11 @@ pub fn read_odt(bytes: &[u8]) -> Result<Document> {
                 reader.sections.get_mut(i),
             ) {
                 sec.page_borders = styles.page_borders(n);
+                if !reader.inline.get(i).copied().unwrap_or(false) {
+                    if let Some(c) = styles.page_columns(n) {
+                        sec.columns = c;
+                    }
+                }
             }
             let Some(m) = name
                 .as_ref()

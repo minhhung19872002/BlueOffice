@@ -589,6 +589,9 @@ export function BlueEditor(props: BlueEditorProps) {
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 
+/** Picture tools commands that only read the picture. */
+const PICTURE_QUERIES = new Set(['pictureInfo', 'picturePreviews', 'pictureBackgroundPreview']);
+
 /**
  * The commands of Home kept in the one-row (simplified) ribbon, as the online word processor
  * shows them: undo / redo, paste and the format painter, the font box, size, grow / shrink,
@@ -3884,7 +3887,11 @@ function EditorInner({
     labels: pictureTabLabels(t),
     enabled: !!state.doc && !!fs?.pictureTools,
     selectionKey: JSON.stringify(state.edit?.selection ?? null),
-    run: (c) => controller.current?.run(c) ?? Promise.resolve(null),
+    // Reading the picture (info, previews) is not an edit: it keeps the paste options of a
+    // picture just pasted.
+    run: (c) =>
+      (PICTURE_QUERIES.has(c.cmd) ? controller.current?.query(c) : controller.current?.run(c)) ??
+      Promise.resolve(null),
     exec: (id) => void registry.execute(id, store.getState()),
     pickFile: () => platform.files.openFile(['.png', '.jpg', '.jpeg', '.gif', '.bmp', '.svg']),
     // SVG pictures convert to shapes (CORE-PIC-001).

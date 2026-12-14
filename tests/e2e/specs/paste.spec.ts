@@ -54,8 +54,9 @@ test('BlueDoc: paste options switch the last paste in one undo step', async ({ p
 
   // As a picture (the copy carries a picture of the selection), then text only again.
   await choose(page, /Dạng ảnh/);
-  // The picture counts as one object word, like an equation: "Một hai" + picture.
-  await expect(words).toHaveText('3 từ');
+  // A picture is not a word (an equation is, as in the reference word processor).
+  await expect(words).toHaveText('2 từ');
+  await expect(page.getByTestId('paste-options')).toBeVisible();
   await choose(page, /Chỉ văn bản thuần/);
   await expect(words).toHaveText('4 từ');
 

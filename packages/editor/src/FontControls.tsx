@@ -46,7 +46,11 @@ export const HIGHLIGHT_PALETTE = [
 
 const HEX = /^#?([0-9a-f]{6})$/i;
 
-/** Font family list: loaded families plus substituted names (e.g. "Times New Roman → Tinos"). */
+/**
+ * Font family list: loaded families plus substituted names. As in the desktop word processor,
+ * the box and the list show the font's own name; a substitute (e.g. Tinos for Times New Roman)
+ * is told in the tooltip.
+ */
 export function FontFamilyPicker({
   format,
   fonts,
@@ -65,12 +69,18 @@ export function FontFamilyPicker({
   const { t } = useTranslation();
   const current = format?.font ?? '';
   const known = fonts.some((f) => f.name === current);
+  const substituted = (f: FontChoice) =>
+    !f.available && f.substitute
+      ? t('font.substitute', { name: f.name, substitute: f.substitute })
+      : undefined;
+  const shown = fonts.find((f) => f.name === current);
+  const note = shown ? substituted(shown) : undefined;
   return (
     <select
       className={styles.fontFamily}
       data-testid={testId}
       aria-label={t('font.family')}
-      title={t('font.family')}
+      title={note ? `${t('font.family')}: ${note}` : t('font.family')}
       disabled={disabled}
       value={current}
       onChange={(e) => {
@@ -81,10 +91,8 @@ export function FontFamilyPicker({
     >
       {!known && <option value={current}>{current || t('font.default')}</option>}
       {fonts.map((f) => (
-        <option key={f.name} value={f.name}>
-          {f.available || !f.substitute
-            ? f.name
-            : t('font.substitute', { name: f.name, substitute: f.substitute })}
+        <option key={f.name} value={f.name} title={substituted(f)}>
+          {f.name}
         </option>
       ))}
     </select>

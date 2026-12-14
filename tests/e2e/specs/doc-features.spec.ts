@@ -58,7 +58,7 @@ test('font picker, size, colour, format painter; kept after save and reopen', as
   await page.keyboard.press('Control+Home');
   await page.keyboard.press('Shift+End');
   const family = page.getByTestId('font-family');
-  await expect(family.locator('option', { hasText: 'Times New Roman → Tinos' })).toHaveCount(1);
+  await expect(family.locator('option[value="Times New Roman"]')).toHaveAttribute('title', /Tinos/);
   await family.selectOption('Liberation Sans');
   await expect(family).toHaveValue('Liberation Sans');
   const size = page.getByTestId('font-size');

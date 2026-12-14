@@ -4589,7 +4589,7 @@
   "font": {
     "family": "Font",
     "default": "(Default font)",
-    "substitute": "{{name}} → {{substitute}}",
+    "substitute": "{{name}} is not installed; shown with {{substitute}}",
     "size": "Font size",
     "automatic": "Automatic",
     "noFill": "No colour",

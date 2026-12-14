@@ -4589,7 +4589,7 @@
   "font": {
     "family": "Phông chữ",
     "default": "(Phông mặc định)",
-    "substitute": "{{name}} → {{substitute}}",
+    "substitute": "Máy chưa có {{name}}; hiển thị bằng {{substitute}}",
     "size": "Cỡ chữ",
     "automatic": "Tự động",
     "noFill": "Không màu",

@@ -73,7 +73,10 @@ describe('font controls', () => {
     );
     const select = screen.getByTestId('font-family') as HTMLSelectElement;
     expect(select.value).toBe('Times New Roman');
-    expect(screen.getByText('Times New Roman → Tinos')).toBeTruthy();
+    // The box shows the font's own name, the substitute is in the tooltip.
+    const option = screen.getByRole('option', { name: 'Times New Roman' });
+    expect(option.getAttribute('title')).toBe('Máy chưa có Times New Roman; hiển thị bằng Tinos');
+    expect(select.title).toContain('hiển thị bằng Tinos');
     fireEvent.change(select, { target: { value: 'Tinos' } });
     expect(commands[0]).toEqual({ cmd: 'formatText', format: { kind: 'font', name: 'Tinos' } });
   });

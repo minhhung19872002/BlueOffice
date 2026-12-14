@@ -226,6 +226,8 @@ test('date picker calendar and gallery on the control, properties, temporary, pi
   await page.getByRole('tab', { name: 'Chèn' }).click();
   // A date picker: its calendar opens from the button on the control; a day is clicked.
   await insertControl(page, 'date');
+  // The status bar counts the placeholder once the engine result is drawn.
+  await expect.poll(() => words(page)).toBeGreaterThan(0);
   const placeholder = await words(page);
   await page.getByTestId('control-drop').click();
   await expect(page.getByTestId('control-calendar')).toBeVisible();

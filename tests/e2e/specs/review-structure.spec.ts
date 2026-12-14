@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // Track changes for table structure, headers/footers, notes and floating pictures,
-// and footnotes continued on the next page (ECMA-376 Part 1, §17.13.5, §17.11).
+// and footnotes edited in place (ECMA-376 Part 1, §17.13.5, §17.11).
 
 const corpus = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'corpus', 'doc');
 const cmd = (page: Page, id: string) => page.locator(`[data-command="${id}"]`);
@@ -122,21 +122,22 @@ test('floating picture moved with track changes: moveFrom/moveTo, rejected', asy
   expect(errors).toEqual([]);
 });
 
-test('long footnote continues on the next page and can be edited there', async ({ page }) => {
+test('long footnote stays whole on its page and is edited there', async ({ page }) => {
   await openCorpus(page, 'notes-05-long-footnote.docx');
-  // The note starts on page 2 and continues at the bottom of page 3 (§17.11.1).
-  const p3 = pageN(page, 3);
-  // Bring the bottom of page 3 into view.
-  await p3.evaluate((el) => el.scrollIntoView({ block: 'end' }));
-  await expect(p3).toHaveAttribute('data-rendered', 'true');
+  // The note fits under the text of page 2, as on the reference, so it is not split
+  // (§17.11.1; longer notes continue on the next page, covered by the engine tests).
+  const p2 = pageN(page, 2);
+  // Bring the bottom of page 2 into view.
+  await p2.evaluate((el) => el.scrollIntoView({ block: 'end' }));
+  await expect(p2).toHaveAttribute('data-rendered', 'true');
   await page.waitForTimeout(300);
-  const b = (await p3.boundingBox())!;
-  // A click on the continued part edits the note in place on page 3.
+  const b = (await p2.boundingBox())!;
+  // A click on the note edits it in place at the bottom of page 2.
   await page.mouse.click(b.x + b.width * 0.4, b.y + b.height * 0.88);
   await expect
     .poll(async () => {
       const c = await caretBox(page);
-      const now = (await p3.boundingBox())!;
+      const now = (await p2.boundingBox())!;
       return (c.y - now.y) / now.height;
     })
     .toBeGreaterThan(0.7);

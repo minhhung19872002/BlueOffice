@@ -340,6 +340,13 @@
   white-space: nowrap;
 }
 
+/* In the one-row ribbon a collapsed group stays one line: icon, label and arrow side by side. */
+.simplePanel .collapsedTrigger {
+  flex-direction: row;
+  padding: 2px 6px;
+  min-height: var(--bo-control-h, 28px);
+}
+
 /* Vertical command list inside a collapsed group / the overflow menu. */
 .menu {
   display: flex;

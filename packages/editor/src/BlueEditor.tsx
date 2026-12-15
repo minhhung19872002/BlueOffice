@@ -565,6 +565,13 @@ const SMALL = 16;
 /** Room the docked reviewing pane takes from the pages (CSS px, see ReviewingPane.module.css). */
 const REVIEWING_SIZE = { left: 300, bottom: 220 };
 /** Offline-cache keys of the crash-recovery copy (prompt §6 Phase 2: autosave + recovery). */
+/** Text of a file: UTF-8 (a BOM is dropped), else UTF-16 with its BOM. */
+export function textFromBytes(bytes: Uint8Array): string {
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes.slice(2));
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be').decode(bytes.slice(2));
+  return new TextDecoder('utf-8').decode(bytes).replace(/^\uFEFF/, '');
+}
+
 export const AUTOSAVE_KEY = 'bluedoc.autosave.docx';
 export const AUTOSAVE_NAME_KEY = 'bluedoc.autosave.name';
 
@@ -2356,6 +2363,24 @@ function EditorInner({
           view.current?.focus();
         } catch (e) {
           fail('errors.image', e);
+        }
+      },
+    });
+    // Insert › Object › Text from File: plain text or a web page's content at the caret
+    // (HTML goes through the paste filter: no scripts, no external resources).
+    r.register({
+      id: 'insert.textFromFile',
+      isEnabled: hasDoc,
+      run: async () => {
+        try {
+          const file = await platform.files.openFile(['.txt', '.html', '.htm', '.md', '.csv']);
+          if (!file) return;
+          const text = textFromBytes(file.bytes);
+          const html = /\.html?$/i.test(file.name);
+          await controller.current?.run(html ? { cmd: 'paste', html: text } : { cmd: 'paste', text });
+          view.current?.focus();
+        } catch (e) {
+          fail('errors.open', e);
         }
       },
     });
@@ -5047,6 +5072,7 @@ function EditorInner({
                 ]
               : []),
             item('object.insert', 'commands.object.insert', <FileSpreadsheet size={ICON} />),
+            s('insert.textFromFile', 'commands.insert.textFromFile', <FileText size={SMALL} />),
             s('object.updateLinks', 'commands.object.updateLinks', <RefreshCw size={SMALL} />),
             item('insert.smartart', 'commands.insert.smartart', <Network size={ICON} />),
             item('insert.chart', 'commands.insert.chart', <ChartColumn size={ICON} />),

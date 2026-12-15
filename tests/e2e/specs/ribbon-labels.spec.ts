@@ -933,3 +933,26 @@ test('Home Editor opens the spelling and grammar check', async ({ page }) => {
   await editor.click();
   await expect(page.getByTestId('spellcheck-dialog')).toBeVisible();
 });
+
+// Insert › Object › Text from File: a text file's content at the caret.
+test('Text from file inserts the file content', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.keyboard.insertText('Start ');
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+  const chooser = page.waitForEvent('filechooser');
+  await page.locator('[data-command="insert.textFromFile"]').first().click();
+  await (await chooser).setFiles({
+    name: 'notes.html',
+    mimeType: 'text/html',
+    buffer: Buffer.from('<p>From <b>file</b></p><script>alert(1)</script>'),
+  });
+  await page.getByRole('tab', { name: 'View', exact: true }).click();
+  await page.locator('[data-command="view.focusedReader"]').first().click();
+  const text = page.getByTestId('reader-text');
+  await expect(text).toContainText('From file');
+  await expect(text).not.toContainText('alert');
+});

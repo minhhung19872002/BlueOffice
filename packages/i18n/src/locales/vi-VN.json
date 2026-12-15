@@ -671,6 +671,7 @@
       "pageWidth": "Vừa chiều rộng trang"
     },
     "review": {
+      "deleteAllComments": "Xoá mọi chú thích",
       "editor": "Soát lỗi",
       "readAloud": "Đọc to",
       "readAloudPause": "Tạm dừng hoặc tiếp tục đọc",
@@ -735,6 +736,7 @@
       "wordCount": "Đếm từ"
     },
     "references": {
+      "removeToc": "Xoá mục lục",
       "updateFigures": "Cập nhật bảng",
       "updateIndex": "Cập nhật chỉ mục",
       "insertToc": "Mục lục",
@@ -902,6 +904,7 @@
     }
   },
   "status": {
+    "noToc": "Tài liệu không có mục lục",
     "designDefault": "Tài liệu trống mới sẽ dùng chủ đề và bộ kiểu này",
     "noUnsaved": "Không có tài liệu chưa lưu để khôi phục.",
     "recoveredSuffix": "Đã khôi phục",

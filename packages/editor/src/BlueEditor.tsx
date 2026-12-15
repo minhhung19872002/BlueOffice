@@ -193,6 +193,8 @@ import {
   PanelRight,
   Pilcrow,
   ArrowDownAZ,
+  Trash2,
+  ListX,
   AlignHorizontalJustifyCenter,
   SendToBack,
   BringToFront,
@@ -2493,6 +2495,15 @@ function EditorInner({
         }
       },
     });
+    // References › Table of Contents › Remove Table of Contents.
+    r.register({
+      id: 'references.removeToc',
+      isEnabled: hasDoc,
+      run: async () => {
+        const res = await controller.current?.run({ cmd: 'removeToc' });
+        if (res?.error) store.setState({ status: { kind: 'info', key: 'status.noToc' } });
+      },
+    });
     // Insert › Online Video: a poster frame linked to the video's address.
     r.register({
       id: 'insert.onlineVideo',
@@ -3615,6 +3626,14 @@ function EditorInner({
       run: async (s) => {
         const c = current(s);
         if (c) await run({ cmd: 'deleteComment', id: c.id });
+      },
+    });
+    r.register({
+      id: 'review.deleteAllComments',
+      isEnabled: hasComments,
+      run: async (s) => {
+        const ids = (rv(s)?.comments ?? []).map((c) => c.id);
+        if (ids.length) await run({ cmd: 'deleteComments', ids });
       },
     });
     r.register({
@@ -5754,6 +5773,7 @@ function EditorInner({
               <AddTextMenu disabled={noDoc} run={(cmd) => void runFocus(cmd)} />,
             ),
             sl('references.updateToc', 'commands.references.updateToc', <RefreshCw size={SMALL} />),
+            sl('references.removeToc', 'commands.references.removeToc', <Trash2 size={SMALL} />),
           ],
         },
         {
@@ -6190,6 +6210,11 @@ function EditorInner({
               <CircleCheck size={SMALL} />,
             ),
             s('review.deleteComment', 'commands.review.deleteComment', <X size={SMALL} />),
+            s(
+              'review.deleteAllComments',
+              'commands.review.deleteAllComments',
+              <ListX size={SMALL} />,
+            ),
             s(
               'review.previousComment',
               'commands.review.previousComment',

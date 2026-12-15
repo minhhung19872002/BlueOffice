@@ -1453,3 +1453,46 @@ test('Arrange menus wrap, rotate and align the picture', async ({ page }) => {
   await page.getByRole('tab', { name: 'Layout', exact: true }).click();
   await changes('arrange-wrap-menu', 'picture.wrap.behind');
 });
+
+// Remove table of contents, delete all comments.
+test('Remove TOC and delete all comments', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.keyboard.press('Control+Alt+1');
+  await page.keyboard.insertText('Chapter one');
+  // Table of contents in, then out.
+  await page.getByRole('tab', { name: 'References', exact: true }).click();
+  await page.keyboard.press('Control+Home');
+  await page.locator('[data-command="references.insertToc"]').first().click();
+  await page.getByRole('tab', { name: 'View', exact: true }).click();
+  await page.locator('[data-command="view.focusedReader"]').first().click();
+  const reader = page.getByTestId('reader-text');
+  await expect(reader).toContainText(/Chapter one[\s\S]*Chapter one/);
+  await page.keyboard.press('Escape');
+  await page.getByRole('tab', { name: 'References', exact: true }).click();
+  await page.locator('[data-command="references.removeToc"]').first().click();
+  await page.getByRole('tab', { name: 'View', exact: true }).click();
+  await page.locator('[data-command="view.focusedReader"]').first().click();
+  await expect(reader).not.toContainText(/Chapter one[\s\S]*Chapter one/);
+  await page.keyboard.press('Escape');
+  await page.getByRole('tab', { name: 'References', exact: true }).click();
+  await page.locator('[data-command="references.removeToc"]').first().click();
+  await expect(page.getByTestId('status-info')).toHaveText('The document has no table of contents');
+  // Two comments, then none.
+  await page.getByRole('tab', { name: 'Review', exact: true }).click();
+  for (const text of ['First', 'Second']) {
+    await page.locator('canvas').first().focus();
+    await page.keyboard.press('Control+a');
+    await page.locator('[data-command="review.newComment"]').first().click();
+    await page.getByTestId('comment-input').fill(text);
+    await page.getByTestId('comment-add').click();
+  }
+  await expect(page.getByTestId('comment')).toHaveCount(2);
+  const deleteAll = page.locator('[data-command="review.deleteAllComments"]').first();
+  await deleteAll.click();
+  await expect(page.getByTestId('comment')).toHaveCount(0);
+  await expect(deleteAll).toHaveAttribute('aria-disabled', 'true');
+});

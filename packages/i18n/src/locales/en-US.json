@@ -671,6 +671,7 @@
       "pageWidth": "Page Width"
     },
     "review": {
+      "deleteAllComments": "Delete all comments",
       "editor": "Editor",
       "readAloud": "Read aloud",
       "readAloudPause": "Pause or resume reading",
@@ -735,6 +736,7 @@
       "wordCount": "Word Count"
     },
     "references": {
+      "removeToc": "Remove table of contents",
       "updateFigures": "Update table",
       "updateIndex": "Update index",
       "insertToc": "Table of contents",
@@ -902,6 +904,7 @@
     }
   },
   "status": {
+    "noToc": "The document has no table of contents",
     "designDefault": "New blank documents will use this theme and style set",
     "noUnsaved": "No unsaved documents to recover.",
     "recoveredSuffix": "Recovered",

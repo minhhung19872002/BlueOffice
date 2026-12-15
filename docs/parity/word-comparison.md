@@ -84,7 +84,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 
 | Word | BlueDoc | Trạng thái | Ghi chú |
 |---|---|---|---|
-| Pages › Cover Page | Cover page | Có | |
+| Pages › Cover Page | Cover page | Có | chưa có Remove Current Cover Page cho trang bìa chèn từ thư viện khối (engine chưa bọc content control Cover Pages — cần Rust) |
 | Pages › Blank Page | Blank page | Có | một bước hoàn tác |
 | Pages › Page Break | Page break | Có | |
 | Tables › Table (lưới, Insert Table, Draw, Convert text, Excel, Quick Tables) | Table, Text to table…, Quick Tables (danh sách, ma trận, tiêu đề phụ, lịch tháng) | Một phần | chưa có Draw Table, bảng tính nhúng |
@@ -158,7 +158,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 
 | Word | BlueDoc | Trạng thái | Ghi chú |
 |---|---|---|---|
-| Table of Contents (gallery, Custom, Remove) | Table of contents | Có | |
+| Table of Contents (gallery, Custom, Remove) | Table of contents, Update, Remove table of contents | Có | |
 | Add Text | Add text | Có | Level 1–3 áp kiểu Heading; "không hiện" đặt cấp dàn ý văn bản thường |
 | Update Table | Update table | Có | |
 | Footnotes › Insert Footnote / Endnote | Insert footnote, Insert endnote | Có | |
@@ -202,7 +202,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Accessibility › Check Accessibility | Check document | Có | |
 | Language › Translate | Translate, Translate document | Có | qua provider |
 | Language › Language (proofing) | Proofing language… | Có | |
-| Comments › New, Delete, Previous, Next, Show Comments | Có đủ | Có | |
+| Comments › New, Delete, Previous, Next, Show Comments | Có đủ, kể cả Delete all comments | Có | |
 | Comments › Resolve, @mention | Resolve comment, @mention | Có | |
 | Tracking › Track Changes (+ Lock Tracking) | Track changes, Lock tracking… | Có | |
 | Tracking › Display for Review (Simple / All / No / Original) | How changes appear | Có | |

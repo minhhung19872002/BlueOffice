@@ -9,7 +9,13 @@ const note = (id: number, para: number, offset: number, endnote = false): NoteIn
   para,
   offset,
 });
-const notes = [note(1, 3, 5), note(2, 1, 4), note(3, 1, 9), note(4, 2, 0, true), { ...note(5, 0, 0), para: null }];
+const notes = [
+  note(1, 3, 5),
+  note(2, 1, 4),
+  note(3, 1, 9),
+  note(4, 2, 0, true),
+  { ...note(5, 0, 0), para: null },
+];
 
 describe('next footnote', () => {
   it('steps to the next / previous footnote reference in document order', () => {

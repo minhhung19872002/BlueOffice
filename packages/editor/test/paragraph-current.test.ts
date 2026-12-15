@@ -8,7 +8,12 @@ const item = (key: string, value: string, group: RevealItem['group'] = 'paragrap
 describe('paragraph dialog current values', () => {
   it('reads the break flags and the outline level', () => {
     const c = paragraphCurrent(
-      [item('keepNext', 'true'), item('widowControl', 'false'), item('outlineLevel', '2'), item('keepNext', 'x', 'font')],
+      [
+        item('keepNext', 'true'),
+        item('widowControl', 'false'),
+        item('outlineLevel', '2'),
+        item('keepNext', 'x', 'font'),
+      ],
       { suppressLineNumbers: true, suppressAutoHyphens: false },
     );
     expect(c.outline).toBe('2');

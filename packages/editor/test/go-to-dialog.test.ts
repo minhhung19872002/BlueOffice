@@ -2,7 +2,12 @@ import type { CommentInfo, OutlineItem } from '@blueoffice/platform';
 import { describe, expect, it } from 'vitest';
 import { goToTarget } from '../src/GoToDialog';
 
-const para = (p: number, page: number, section: number, level: number | null = null): OutlineItem => ({
+const para = (
+  p: number,
+  page: number,
+  section: number,
+  level: number | null = null,
+): OutlineItem => ({
   para: p,
   level,
   text: '',
@@ -10,18 +15,16 @@ const para = (p: number, page: number, section: number, level: number | null = n
   page,
 });
 // Pages 0-2: page 1 has paragraphs 2-3, page 2 starts with paragraph 4; section 1 from paragraph 3.
-const outline = [
-  para(0, 0, 0, 0),
-  para(1, 0, 0),
-  para(2, 1, 0),
-  para(3, 1, 1, 1),
-  para(4, 2, 1),
-];
+const outline = [para(0, 0, 0, 0), para(1, 0, 0), para(2, 1, 0), para(3, 1, 1, 1), para(4, 2, 1)];
 const comment = (id: number, p: number, parent: number | null = null) =>
   ({ id, parent, start: { p, o: 1 } }) as unknown as CommentInfo;
 
 describe('go to', () => {
-  const src = (p: number) => ({ outline, comments: [comment(1, 4), comment(2, 1), comment(3, 1, 2)], para: p });
+  const src = (p: number) => ({
+    outline,
+    comments: [comment(1, 4), comment(2, 1), comment(3, 1, 2)],
+    para: p,
+  });
 
   it('goes to a page or section by number', () => {
     expect(goToTarget('page', '2', 0, src(0))).toEqual({ p: 2, o: 0 });

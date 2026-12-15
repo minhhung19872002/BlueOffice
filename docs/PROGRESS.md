@@ -147,6 +147,10 @@ neo tuyệt đối, dán slide sang deck khác, connector trong nhóm lật) đ�
   Chờ người dùng: "build desktop" / "chạy tiếp" cho việc Rust (dấu đầu dòng U+F0B7, Cover page, Picture styles,
   bookmark, Arrange cho hình, `canUndo` trong hộp chữ, gõ đè vùng chọn thành 2 bước hoàn tác); "commit server" cho
   chuỗi tiếng Anh ở server. Lỗi chập chờn đã biết: E2E "Next footnote" (~1/12), "Block selection" (1 lần).
+  Chưa commit (dở, chưa chạy kiểm): Text from File nhận `.odt` — `packages/editor/src/odtToHtml.ts`, test
+  `packages/editor/test/odt-to-html.test.ts`, nối vào `insert.textFromFile` trong `BlueEditor.tsx`. Mai: chạy tsc +
+  vitest + E2E ribbon-labels, sửa nếu đỏ, rồi commit. Lần chạy tiếp test Rust bị bộ phân loại an toàn chặn: cần
+  người dùng nói lại "chạy tiếp test rust".
 - 2026-12-14: giao diện mặc định tiếng Anh ở mọi app; web BlueDoc theo dáng bản online (thanh tiêu đề sáng, tên tệp bên
   trái, ribbon một hàng giữ đủ nhóm Paragraph — nhóm cuối vào "…" trước khi nhóm nào gập lại — và ô chọn kiểu, không
   thước; `blueoffice.webLayout=classic` trả dáng cũ); ribbon/thanh trạng thái dùng được ở cửa sổ hẹp (375–1920 px);

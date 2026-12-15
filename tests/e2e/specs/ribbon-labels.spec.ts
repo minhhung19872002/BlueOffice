@@ -1260,3 +1260,26 @@ test('Border painter paints the cells it reaches', async ({ page }) => {
   await page.waitForTimeout(500);
   expect((await shot()).equals(still)).toBe(true);
 });
+
+// Design › Set as Default: new blank documents start with the chosen design.
+test('Design set as default applies to new documents', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.getByRole('tab', { name: 'Design', exact: true }).click();
+  await page.getByTestId('document-style-sets').click();
+  await page.locator('[data-document-style-set="capital"]').click();
+  await page.locator('[data-command="design.setDefault"]').first().click();
+  await expect(page.getByTestId('status-info')).toHaveText(
+    'New blank documents will use this theme and style set',
+  );
+  await page.reload();
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.keyboard.press('Control+Alt+1');
+  await page.keyboard.insertText('Chapter');
+  // Capitals: Heading 1 at 14 pt (16 pt in the built-in design).
+  await expect(page.getByTestId('font-size')).toHaveValue('14');
+});

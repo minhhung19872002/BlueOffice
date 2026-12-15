@@ -192,6 +192,7 @@ import {
   PanelRight,
   Pilcrow,
   ArrowDownAZ,
+  BadgeCheck,
   GraduationCap,
   Crop,
   Camera,
@@ -323,6 +324,7 @@ import { SortTextDialog } from './SortTextDialog';
 import { FindRecipientDialog } from './FindRecipientDialog';
 import { autosaveInterval, loadAutosavePref, onAutosavePref } from './autosavePref';
 import { QuickTablesMenu, quickTableCommands, quickTableSpec } from './QuickTables';
+import { loadDesignDefaults, saveDesignDefaults } from './designDefaults';
 import { TrainingPane } from './TrainingPane';
 import { MergeWizardPane } from './MergeWizardPane';
 import { MatchFieldsDialog, MergeBlockDialog, type MergeBlockKind } from './MergeBlockDialog';
@@ -857,6 +859,8 @@ function EditorInner({
    */
   const [borderPainter, setBorderPainter] = useState(false);
   const borderPainterRef = useRef(false);
+  /** Design › Document Formatting: the set last applied (for Set as Default). */
+  const documentStyleSet = useRef<string | null>(null);
   const paintedSelection = useRef('');
   /** Table Design: the quick look last applied and its style options (this session). */
   const [tableLook, setTableLook] = useState<{ preset: string; options: LookOptions }>({
@@ -1107,6 +1111,19 @@ function EditorInner({
       templateFile.current = null;
       savedOdt.current = false;
       await loaded(await platform.engine.newDocument(t('app.newDocName')));
+      // Design › Set as Default: the chosen theme and style set, the document still unmodified.
+      const defaults = loadDesignDefaults();
+      if (defaults) {
+        const c = controller.current;
+        if (defaults.theme) await c?.run({ cmd: 'applyTheme', id: defaults.theme });
+        if (defaults.styleSet) await c?.run({ cmd: 'applyStyleSet', id: defaults.styleSet });
+        if (defaults.documentStyleSet) {
+          await c?.run({ cmd: 'applyDocumentStyleSet', id: defaults.documentStyleSet });
+        }
+        documentStyleSet.current = defaults.documentStyleSet ?? null;
+        await platform.engine.markSaved();
+        await c?.run({ cmd: 'state' });
+      }
     } catch (e) {
       fail('errors.open', e);
     }
@@ -2518,6 +2535,20 @@ function EditorInner({
       id: 'design.removeWatermark',
       isEnabled: hasDoc,
       run: () => run({ cmd: 'setWatermark' }),
+    });
+    r.register({
+      id: 'design.setDefault',
+      isEnabled: hasDoc,
+      run: async () => {
+        const d = (await controller.current?.run({ cmd: 'design' }))?.design;
+        if (!d) return;
+        saveDesignDefaults({
+          theme: d.theme,
+          styleSet: d.styleSet,
+          documentStyleSet: documentStyleSet.current,
+        });
+        store.setState({ status: { kind: 'info', key: 'status.designDefault' } });
+      },
     });
     // Theme files (CORE-FMT-001): apply the theme of a .thmx (or another file), save ours.
     r.register({
@@ -5420,7 +5451,14 @@ function EditorInner({
             custom('design.themes', <ThemeGallery run={runCommand} disabled={noDoc} />),
             custom(
               'design.documentStyleSets',
-              <DocumentStyleSetGallery run={runCommand} disabled={noDoc} />,
+              <DocumentStyleSetGallery
+                run={(c) => {
+                  // Remembered for Set as Default (the design state does not report it).
+                  if (c.cmd === 'applyDocumentStyleSet') documentStyleSet.current = c.id;
+                  return runCommand(c);
+                }}
+                disabled={noDoc}
+              />,
             ),
             custom(
               'design.colors',
@@ -5445,6 +5483,12 @@ function EditorInner({
               'design.saveThemeFile',
               'fileVariants.saveThemeFile',
               <Save size={ICON} />,
+              'small',
+            ),
+            item(
+              'design.setDefault',
+              'commands.design.setDefault',
+              <BadgeCheck size={ICON} />,
               'small',
             ),
           ]),

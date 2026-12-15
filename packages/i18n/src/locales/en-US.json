@@ -434,6 +434,7 @@
       "analyze": "BlueAI: analyse data"
     },
     "design": {
+      "setDefault": "Set as default",
       "pageColor": "Page colour",
       "pageBorders": "Page borders",
       "watermark": "Watermark",
@@ -895,6 +896,7 @@
     }
   },
   "status": {
+    "designDefault": "New blank documents will use this theme and style set",
     "noUnsaved": "No unsaved documents to recover.",
     "recoveredSuffix": "Recovered",
     "page": "Page {{current}} of {{total}}",

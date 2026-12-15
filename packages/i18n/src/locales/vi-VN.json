@@ -434,6 +434,7 @@
       "analyze": "BlueAI: phân tích dữ liệu"
     },
     "design": {
+      "setDefault": "Đặt làm mặc định",
       "pageColor": "Màu trang",
       "pageBorders": "Viền trang",
       "watermark": "Hình mờ",
@@ -895,6 +896,7 @@
     }
   },
   "status": {
+    "designDefault": "Tài liệu trống mới sẽ dùng chủ đề và bộ kiểu này",
     "noUnsaved": "Không có tài liệu chưa lưu để khôi phục.",
     "recoveredSuffix": "Đã khôi phục",
     "page": "Trang {{current}}/{{total}}",

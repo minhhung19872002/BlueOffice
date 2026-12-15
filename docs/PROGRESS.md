@@ -113,14 +113,18 @@ neo tuyệt đối, dán slide sang deck khác, connector trong nhóm lật) đ�
 
 ## Lịch sử
 - 2026-12-15: bảng đối chiếu BlueDoc với Word theo từng tab / nhóm / lệnh (`docs/parity/word-comparison.md`, 194 dòng,
-  đếm bằng `python scripts/word-comparison-count.py`): từ 74 % lên 79 % trong ngày. Thêm ở BlueDoc (chỉ TypeScript):
+  đếm bằng `python scripts/word-comparison-count.py`): từ 74 % lên 83 % trong ngày. Thêm ở BlueDoc (chỉ TypeScript):
   hộp thoại Paragraph (Home / Layout), Borders and Shading cho đoạn, Sort / Show-Hide ¶ / Shading / Borders ở Home ›
   Paragraph, menu kiểu gạch chân, Text Effects and Typography, menu Breaks (Layout), Blank Page, Comment ở Insert, hộp
   thoại Date and Time, Style set (7 bộ kiểu tài liệu của engine) tách khỏi Paragraph spacing, Add Text (mục lục), One Page /
   Multiple Pages / hộp thoại Zoom (cả từ số % ở thanh trạng thái), Gridlines, Page Movement dọc / ngang, Mailings First /
   Last / ô số bản ghi / Update Labels. Web hẹp (điện thoại, máy tính bảng dọc) mở tài liệu ở mức vừa chiều rộng trang.
   Còn cần engine Rust: Shapes, Text Box, WordArt, bookmark, ngắt cột, Wrap Text / thứ tự lớp / Selection Pane, Picture
-  Format, tab Draw; trạng thái ô đánh dấu của hộp thoại Paragraph.
+  Format, tab Draw. Sau đó: Address Block / Greeting Line / Find Recipient, Go To (Ctrl+G), Next Footnote, hộp thoại
+  Sort Text, Tabs…, Mirror indents, màu gạch chân, Switch Windows, Save a Copy, Send a copy / PDF (Web Share),
+  trang Home của File, Insert › Screenshot + Screen Clipping, gallery kiểu bảng + Table Style Options + bút viền
+  bảng, nút Editor ở Home; hộp thoại Paragraph / Borders and Shading hiện giá trị đang có (sửa lỗi: chỉ đổi tô nền
+  không còn tự thêm viền hộp).
 - 2026-12-14: giao diện mặc định tiếng Anh ở mọi app; web BlueDoc theo dáng bản online (thanh tiêu đề sáng, tên tệp bên
   trái, ribbon một hàng giữ đủ nhóm Paragraph — nhóm cuối vào "…" trước khi nhóm nào gập lại — và ô chọn kiểu, không
   thước; `blueoffice.webLayout=classic` trả dáng cũ); ribbon/thanh trạng thái dùng được ở cửa sổ hẹp (375–1920 px);

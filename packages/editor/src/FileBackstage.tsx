@@ -44,7 +44,8 @@ import { clampMinutes, loadAutosavePref, saveAutosavePref } from './autosavePref
 export interface BackstageCommandAccess {
   has(id: string): boolean;
   enabled(id: string): boolean;
-  run(id: string): void;
+  /** Runs the command; a promise settles once an asynchronous one is done. */
+  run(id: string): void | Promise<unknown>;
   /** On / off state of a toggle command (Options › Display); absent: not shown as toggles. */
   checked?(id: string): boolean;
 }
@@ -243,6 +244,8 @@ export function FileBackstage(p: FileBackstageProps) {
   };
   /** Re-reads the Display toggles after one is changed. */
   const [, setToggleTick] = useState(0);
+  // Options checkboxes being changed: the value chosen, shown until the command is done.
+  const [pendingToggles, setPendingToggles] = useState<Record<string, boolean>>({});
   const themeSetting = useThemePref('auto');
   const { properties, shell, hasDocument } = p;
   // Each time the screen opens: the start page (set while rendering), then the
@@ -425,6 +428,17 @@ export function FileBackstage(p: FileBackstageProps) {
           </label>
         </fieldset>
       )}
+      {p.app === 'doc' && (
+        // Trust Center: what BlueOffice does with active and external content (fixed, not settings).
+        <section className={styles.optionToggles} data-testid="backstage-trust">
+          <h3>{t('backstage.options.trust.title')}</h3>
+          <ul>
+            <li>{t('backstage.options.trust.macros')}</li>
+            <li>{t('backstage.options.trust.external')}</li>
+            <li>{t('backstage.options.trust.files')}</li>
+          </ul>
+        </section>
+      )}
       {hasDocument &&
         toggleGroups.map((g) => (
           <fieldset key={g.id} className={styles.optionToggles} data-testid={`backstage-${g.id}`}>
@@ -434,11 +448,16 @@ export function FileBackstage(p: FileBackstageProps) {
                 <input
                   type="checkbox"
                   data-option={id}
-                  checked={commands.checked?.(id) ?? false}
+                  checked={pendingToggles[id] ?? commands.checked?.(id) ?? false}
                   disabled={!commands.enabled(id)}
-                  onChange={() => {
-                    commands.run(id);
-                    setToggleTick((n) => n + 1);
+                  onChange={(e) => {
+                    const value = e.target.checked;
+                    setPendingToggles((m) => ({ ...m, [id]: value }));
+                    // Some toggles ask the engine: the real state is shown once done.
+                    void Promise.resolve(commands.run(id)).finally(() => {
+                      setPendingToggles(({ [id]: _, ...rest }) => rest);
+                      setToggleTick((n) => n + 1);
+                    });
                   }}
                 />
                 {t(`backstage.options.toggles.${id.replace('.', '_')}`)}

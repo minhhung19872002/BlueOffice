@@ -9065,6 +9065,12 @@
       "unavailable": "Sharing is available when the file is opened from storage (BlueDrive or a server)."
     },
     "options": {
+      "trust": {
+        "title": "Trust Center",
+        "macros": "Macros (VBA) are kept in the file when its type allows them and are never run.",
+        "external": "Links to external content (pictures, data, templates) are never loaded or followed when a file opens.",
+        "files": "Files from others are read with size and nesting limits; nothing in them is run."
+      },
       "proofing": "Proofing",
       "advanced": "Advanced",
       "save": "Save",

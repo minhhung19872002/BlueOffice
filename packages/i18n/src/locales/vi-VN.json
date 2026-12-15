@@ -9065,6 +9065,12 @@
       "unavailable": "Chia sẻ có khi tệp được mở từ kho lưu trữ (BlueDrive hoặc máy chủ)."
     },
     "options": {
+      "trust": {
+        "title": "Trung tâm tin cậy",
+        "macros": "Macro (VBA) được giữ trong tệp khi kiểu tệp cho phép và không bao giờ được chạy.",
+        "external": "Liên kết tới nội dung bên ngoài (ảnh, dữ liệu, mẫu) không bao giờ được tải hay mở khi mở tệp.",
+        "files": "Tệp từ người khác được đọc với giới hạn kích thước và độ sâu; không có gì trong tệp được chạy."
+      },
       "proofing": "Soát lỗi",
       "advanced": "Nâng cao",
       "save": "Lưu",

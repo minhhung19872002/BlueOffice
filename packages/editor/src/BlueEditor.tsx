@@ -4296,7 +4296,7 @@ function EditorInner({
     () => ({
       has: (id: string) => registry.has(id),
       enabled: (id: string) => registry.isEnabled(id, store.getState()),
-      run: (id: string) => void registry.execute(id, store.getState()),
+      run: (id: string) => registry.execute(id, store.getState()),
       checked: (id: string) => registry.isChecked(id, store.getState()),
     }),
     [registry, store],

@@ -1373,3 +1373,17 @@ test('Options proofing and advanced toggles change the document view', async ({ 
     'false',
   );
 });
+
+// File › Options › Trust Center: how active and external content is handled.
+test('Options shows the trust center', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.getByTestId('file-tab').click();
+  await page.locator('[data-testid="backstage"] [data-section="options"]').click();
+  const trust = page.getByTestId('backstage-trust');
+  await expect(trust.getByRole('heading', { name: 'Trust Center' })).toBeVisible();
+  await expect(trust).toContainText('never run');
+});

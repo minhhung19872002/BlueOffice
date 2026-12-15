@@ -835,6 +835,10 @@
       }
     },
     "picture": {
+      "wrapText": "Ngắt dòng quanh",
+      "through": "Xuyên qua",
+      "align": "Căn",
+      "rotate": "Xoay",
       "position": "Vị trí ảnh"
     },
     "equation": {

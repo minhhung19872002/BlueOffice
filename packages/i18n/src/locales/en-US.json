@@ -835,6 +835,10 @@
       }
     },
     "picture": {
+      "wrapText": "Wrap text",
+      "through": "Through",
+      "align": "Align",
+      "rotate": "Rotate",
       "position": "Picture position"
     },
     "equation": {

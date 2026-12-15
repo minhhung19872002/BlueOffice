@@ -193,6 +193,9 @@ import {
   PanelRight,
   Pilcrow,
   ArrowDownAZ,
+  AlignHorizontalJustifyCenter,
+  SendToBack,
+  BringToFront,
   BadgeCheck,
   GraduationCap,
   Crop,
@@ -578,6 +581,19 @@ const SMALL = 16;
 const REVIEWING_SIZE = { left: 300, bottom: 220 };
 /** Offline-cache keys of the crash-recovery copy (prompt §6 Phase 2: autosave + recovery). */
 /** Text of a file: UTF-8 (a BOM is dropped), else UTF-16 with its BOM. */
+/** Wrap Text menu entries (picture wrapping kinds). */
+const PICTURE_WRAPS = [
+  'inline',
+  'square',
+  'tight',
+  'through',
+  'topAndBottom',
+  'behind',
+  'inFront',
+] as const;
+/** Align menu entries (relative to the margins). */
+const PICTURE_ALIGNS = ['left', 'center', 'right', 'top', 'middle', 'bottom'] as const;
+
 export function textFromBytes(bytes: Uint8Array): string {
   if (bytes[0] === 0xff && bytes[1] === 0xfe)
     return new TextDecoder('utf-16le').decode(bytes.slice(2));
@@ -4020,6 +4036,47 @@ function EditorInner({
       isEnabled: (s) => hasDoc(s) && !!f(s)?.picture,
       run: () => store.setState({ dialog: 'picturePosition' }),
     });
+    // Arrange (Layout / Picture tools): wrap, order, align, rotate the selected picture
+    // (§20.4.2.3 anchor, §20.4.2.15–20.4.2.20 wrapping, relativeHeight, §20.1.7.6 xfrm).
+    const onPicture = (s: EditorState) => hasDoc(s) && !!(f(s)?.picture || f(s)?.pictureTools);
+    for (const wrap of PICTURE_WRAPS) {
+      r.register({
+        id: `picture.wrap.${wrap}`,
+        isEnabled: onPicture,
+        run: () => run({ cmd: 'pictureWrap', wrap }),
+      });
+    }
+    for (const order of ['forward', 'front', 'backward', 'back'] as const) {
+      r.register({
+        id: `picture.order.${order}`,
+        isEnabled: onPicture,
+        run: () => run({ cmd: 'pictureOrder', order }),
+      });
+    }
+    for (const align of PICTURE_ALIGNS) {
+      r.register({
+        id: `picture.align.${align}`,
+        isEnabled: onPicture,
+        run: () => run({ cmd: 'pictureAlign', align }),
+      });
+    }
+    r.register({
+      id: 'picture.rotate.right',
+      isEnabled: onPicture,
+      run: () => run({ cmd: 'pictureRotate', degrees: 90 }),
+    });
+    r.register({
+      id: 'picture.rotate.left',
+      isEnabled: onPicture,
+      run: () => run({ cmd: 'pictureRotate', degrees: -90 }),
+    });
+    for (const axis of ['horizontal', 'vertical'] as const) {
+      r.register({
+        id: `picture.flip.${axis}`,
+        isEnabled: onPicture,
+        run: () => run({ cmd: 'pictureFlip', axis }),
+      });
+    }
     // Picture tools (CORE-PIC-001): buttons of the "Picture tools" tab.
     registerPictureCommands(
       r,
@@ -4374,7 +4431,86 @@ function EditorInner({
     onError: (code) => fail(`pictureTools.error.${code}`, code),
     hub: pictureHub,
   });
-  const pictureTab: RibbonTab[] = picture.tab ? [picture.tab] : [];
+  const noPicture = !state.doc || !(fs?.picture || fs?.pictureTools);
+  /** Arrange group of Layout and Picture tools. */
+  const arrangeGroup = (id: string) => ({
+    id,
+    label: t('ribbon.groups.arrange'),
+    items: [
+      item('picture.position', 'commands.picture.position', <Image size={ICON} />),
+      custom(
+        'picture.wrapText',
+        <CommandMenu
+          label={t('commands.picture.wrapText')}
+          icon={<WrapText size={SMALL} />}
+          testId={`${id}-wrap-menu`}
+          disabled={noPicture}
+          entries={PICTURE_WRAPS.map((w) =>
+            menuEntry(
+              `picture.wrap.${w}`,
+              w === 'through' ? 'commands.picture.through' : `docChart.wrap.${w}`,
+            ),
+          )}
+        />,
+      ),
+      custom(
+        'picture.bringForward',
+        <CommandMenu
+          label={t('commands.arrange.forward')}
+          icon={<BringToFront size={SMALL} />}
+          testId={`${id}-forward-menu`}
+          disabled={noPicture}
+          entries={[
+            menuEntry('picture.order.forward', 'commands.arrange.forward'),
+            menuEntry('picture.order.front', 'commands.arrange.front'),
+          ]}
+        />,
+      ),
+      custom(
+        'picture.sendBackward',
+        <CommandMenu
+          label={t('commands.arrange.backward')}
+          icon={<SendToBack size={SMALL} />}
+          testId={`${id}-backward-menu`}
+          disabled={noPicture}
+          entries={[
+            menuEntry('picture.order.backward', 'commands.arrange.backward'),
+            menuEntry('picture.order.back', 'commands.arrange.back'),
+          ]}
+        />,
+      ),
+      custom(
+        'picture.align',
+        <CommandMenu
+          label={t('commands.picture.align')}
+          icon={<AlignHorizontalJustifyCenter size={SMALL} />}
+          testId={`${id}-align-menu`}
+          disabled={noPicture}
+          entries={PICTURE_ALIGNS.map((a) =>
+            menuEntry(`picture.align.${a}`, `docR3.align${a[0]!.toUpperCase()}${a.slice(1)}`),
+          )}
+        />,
+      ),
+      custom(
+        'picture.rotate',
+        <CommandMenu
+          label={t('commands.picture.rotate')}
+          icon={<RotateCw size={SMALL} />}
+          testId={`${id}-rotate-menu`}
+          disabled={noPicture}
+          entries={[
+            menuEntry('picture.rotate.right', 'docR3.rotateRight'),
+            menuEntry('picture.rotate.left', 'docR3.rotateLeft'),
+            menuEntry('picture.flip.vertical', 'docR3.flipVertical'),
+            menuEntry('picture.flip.horizontal', 'docR3.flipHorizontal'),
+          ]}
+        />,
+      ),
+    ],
+  });
+  const pictureTab: RibbonTab[] = picture.tab
+    ? [{ ...picture.tab, groups: [...picture.tab.groups, arrangeGroup('pictureArrange')] }]
+    : [];
   // Embedded / linked workbooks (CORE-EMBED-001): insert dialog, editing grid, update links.
   const objects = useObjectTools({
     labels: objectToolsLabels(t),
@@ -5601,11 +5737,7 @@ function EditorInner({
             ),
           ],
         },
-        {
-          id: 'arrange',
-          label: t('ribbon.groups.arrange'),
-          items: [item('picture.position', 'commands.picture.position', <Image size={ICON} />)],
-        },
+        arrangeGroup('arrange'),
       ],
     },
     {

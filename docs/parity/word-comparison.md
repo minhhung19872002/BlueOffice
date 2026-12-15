@@ -149,10 +149,10 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Paragraph › Indent Left / Right | Left, Right | Có | |
 | Paragraph › Spacing Before / After | Before, After | Có | |
 | Arrange › Position | Picture position | Một phần | chỉ ảnh trôi nổi, tắt khi không chọn ảnh |
-| Arrange › Wrap Text | — | Chưa | cần lệnh engine |
-| Arrange › Bring Forward / Send Backward | — | Chưa | cần lệnh engine (BlueSlide đã có `zOrder`) |
+| Arrange › Wrap Text | Wrap text (7 kiểu) | Có | ở Layout và Picture tools; chưa có Edit Wrap Points |
+| Arrange › Bring Forward / Send Backward | Bring forward / to front, Send backward / to back | Có | |
 | Arrange › Selection Pane | — | Chưa | |
-| Arrange › Align, Group, Rotate | — | Chưa | |
+| Arrange › Align, Group, Rotate | Align (6 cạnh theo lề), Rotate 90° / lật ngang, dọc | Một phần | chưa có Group (chưa có hình trong BlueDoc), căn theo trang |
 
 ## References
 
@@ -244,7 +244,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 |---|---|---|---|
 | Table Design (kiểu bảng, shading, borders) | Table styles (8 kiểu riêng), Table style options (6 ô), bút viền (kiểu, độ dày, màu) + menu 10 kiểu viền, tô nền | Một phần | Border Painter tô viền ngoài theo bút cho ô được bấm / kéo qua (chưa tô từng cạnh như bản desktop); chưa có New Table Style |
 | Table Layout (chèn / xoá / gộp / tách, kích thước, căn, sort, formula, convert) | Table tools | Có | |
-| Picture Format (điều chỉnh, kiểu, viền, hiệu ứng, crop, alt text, wrap) | Picture Format: Corrections, Color, Transparency, Remove background, Crop (fill / fit / tuỳ chỉnh), Compress, Change, Reset, chuyển SVG thành hình, Picture position | Một phần | chưa có kiểu ảnh, viền, hiệu ứng, alt text, Wrap Text, xếp lớp (cần lệnh engine) |
+| Picture Format (điều chỉnh, kiểu, viền, hiệu ứng, crop, alt text, wrap) | Picture Format: Corrections, Color, Transparency, Remove background, Crop (fill / fit / tuỳ chỉnh), Compress, Change, Reset, chuyển SVG thành hình, Picture position | Một phần | có nhóm Arrange (wrap, lớp, căn, xoay); chưa có kiểu ảnh, viền, hiệu ứng, alt text (engine đã có lệnh, cần build lại WASM) |
 | Header & Footer (khác trang đầu / chẵn lẻ, liên kết, vị trí) | Header & footer tools | Có | |
 | Equation (công cụ, ký hiệu, cấu trúc) | Equation tools | Có | sửa tại chỗ ADR-0015 |
 | Chart Design / Format | Chart tools | Có | |

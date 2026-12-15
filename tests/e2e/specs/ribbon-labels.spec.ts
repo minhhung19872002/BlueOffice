@@ -1417,3 +1417,39 @@ test('Online video inserts a poster and a link to the video', async ({ page }) =
     'https://video.example.com/watch/42',
   );
 });
+
+// Layout / Picture tools › Arrange: wrap, rotate, align and order the selected picture.
+test('Arrange menus wrap, rotate and align the picture', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.keyboard.insertText('Text before the picture. '.repeat(12));
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+  const chooser = page.waitForEvent('filechooser');
+  await page.locator('[data-command="insert.image"]').first().click();
+  await (
+    await chooser
+  ).setFiles(
+    join(dirname(fileURLToPath(import.meta.url)), '../../../assets/templates/doc/bao-cao.png'),
+  );
+  await expect(page.getByRole('tab', { name: 'Picture tools', exact: true })).toBeVisible();
+  await page.addStyleTag({ content: '[data-testid="caret"] { visibility: hidden !important; }' });
+  const canvas = page.locator('canvas').first();
+  const shot = () => canvas.screenshot();
+  const changes = async (menu: string, entry: string) => {
+    const before = await shot();
+    await page.getByTestId(menu).click();
+    await page.locator(`[role="menu"] [data-command="${entry}"]`).click();
+    await expect.poll(async () => (await shot()).equals(before)).toBe(false);
+  };
+  // Picture tools tab carries the Arrange group too.
+  await page.getByRole('tab', { name: 'Picture tools', exact: true }).click();
+  await changes('pictureArrange-wrap-menu', 'picture.wrap.square');
+  await changes('pictureArrange-align-menu', 'picture.align.right');
+  await changes('pictureArrange-rotate-menu', 'picture.rotate.right');
+  // The same commands on the Layout tab.
+  await page.getByRole('tab', { name: 'Layout', exact: true }).click();
+  await changes('arrange-wrap-menu', 'picture.wrap.behind');
+});

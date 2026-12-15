@@ -6958,7 +6958,12 @@ function EditorInner({
               />
             )}
             {state.dialog === 'paragraphBorders' && (
-              <ParagraphBordersDialog run={runCommand} onClose={closeDialog} />
+              <ParagraphBordersDialog
+                run={runCommand}
+                query={queryCommand}
+                shading={state.edit?.format?.shading ?? null}
+                onClose={closeDialog}
+              />
             )}
             {state.dialog === 'dateTime' && (
               <DateTimeDialog language={state.language} run={runCommand} onClose={closeDialog} />

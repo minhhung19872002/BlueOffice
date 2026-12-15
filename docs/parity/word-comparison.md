@@ -292,7 +292,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 
 ## Thứ tự làm tiếp (việc người dùng Word gặp hằng ngày trước)
 
-1. Borders and Shading đọc viền hiện có.
+1. Borders and Shading: đọc độ dày, màu, từng cạnh của viền đang có (engine mới trả kiểu viền).
 2. Ngắt cột (cần lệnh engine).
 3. Insert › Bookmark (cần lệnh engine).
 4. Mailings › Highlight Merge Fields, Check for Errors (cần engine liệt kê trường trộn trong tài liệu), Match Fields.

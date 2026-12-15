@@ -398,6 +398,41 @@ test('Borders and Shading dialog sets paragraph borders and fill', async ({ page
   expect(errors).toEqual([]);
 });
 
+// Borders and Shading shows what the paragraph has; changing only the fill keeps no box.
+test('Borders and Shading starts from the paragraph and sends only what changed', async ({
+  page,
+}) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.keyboard.insertText('Plain');
+  const open = async () => {
+    await page.getByTestId('paragraph-borders').click();
+    await page.locator('[data-border="dialog"]').click();
+    return page.getByTestId('paragraph-borders-dialog');
+  };
+  let dialog = await open();
+  // No border yet: None.
+  await expect(dialog.getByTestId('pb-setting-none')).toBeChecked();
+  await dialog.getByTestId('pb-tab-shading').click();
+  await dialog.getByTestId('pb-fill-on').check();
+  await dialog.getByTestId('paragraph-borders-ok').click();
+  dialog = await open();
+  await expect(dialog.getByTestId('pb-setting-none')).toBeChecked();
+  await dialog.getByTestId('pb-tab-shading').click();
+  await expect(dialog.getByTestId('pb-fill-on')).toBeChecked();
+  // A double box is shown as such next time.
+  await dialog.getByTestId('pb-tab-borders').click();
+  await dialog.getByTestId('pb-setting-box').check();
+  await dialog.getByTestId('pb-style').selectOption('double');
+  await dialog.getByTestId('paragraph-borders-ok').click();
+  dialog = await open();
+  await expect(dialog.getByTestId('pb-setting-box')).toBeChecked();
+  await expect(dialog.getByTestId('pb-style')).toHaveValue('double');
+});
+
 // Home › Font › Underline ▾: underline styles.
 test('Underline styles menu applies a double underline and removes it', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));

@@ -1,7 +1,7 @@
 import { useTranslation } from '@blueoffice/i18n';
 import type { BorderPen, EditCommand, EditResult } from '@blueoffice/platform';
 import { Dialog } from '@blueoffice/ui';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import styles from './Editor.module.css';
 
 type Run = (cmd: EditCommand) => Promise<EditResult | null>;
@@ -27,10 +27,24 @@ const cssStyle = (s: string) =>
  * Home › Paragraph › Borders › Borders and Shading: exact paragraph borders
  * (§17.3.1.24 pBdr) and fill (§17.3.1.31 shd) of the selected paragraphs.
  */
-export function ParagraphBordersDialog({ run, onClose }: { run: Run; onClose: () => void }) {
+export function ParagraphBordersDialog({
+  run,
+  query,
+  shading = null,
+  onClose,
+}: {
+  run: Run;
+  /** Read-only engine queries: the border the paragraph has now (Reveal Formatting). */
+  query?: Run;
+  /** The paragraph's fill now (`RRGGBB`), null when none. */
+  shading?: string | null;
+  onClose: () => void;
+}) {
   const { t } = useTranslation();
   const [tab, setTab] = useState<'borders' | 'shading'>('borders');
-  const [setting, setSetting] = useState<Setting>('box');
+  const [setting, setSetting] = useState<Setting>(query ? 'none' : 'box');
+  /** Borders are sent only when the person changed them (a fill alone keeps them). */
+  const [bordersTouched, setBordersTouched] = useState(false);
   const [style, setStyle] = useState('single');
   const [width, setWidth] = useState(4);
   const [color, setColor] = useState('000000');
@@ -42,9 +56,25 @@ export function ParagraphBordersDialog({ run, onClose }: { run: Run; onClose: ()
     right: true,
     between: false,
   });
-  const [fill, setFill] = useState('FFFF00');
-  const [fillOn, setFillOn] = useState(false);
+  const [fill, setFill] = useState(shading ?? 'FFFF00');
+  const [fillOn, setFillOn] = useState(!!shading);
   const [fillTouched, setFillTouched] = useState(false);
+
+  // The paragraph's border now: its line style, shown as a box.
+  useEffect(() => {
+    if (!query) return;
+    let live = true;
+    void query({ cmd: 'revealFormatting' }).then((r) => {
+      if (!live) return;
+      const b = r?.styleMgr?.reveal?.find((i) => i.group === 'paragraph' && i.key === 'borders');
+      if (!b?.value || b.value === 'none' || b.value === 'nil') return;
+      setSetting((cur) => (cur === 'none' ? 'box' : cur));
+      setStyle(STYLES.includes(b.value) ? b.value : 'single');
+    });
+    return () => {
+      live = false;
+    };
+  }, [query]);
 
   const pick = (s: Setting) => {
     setSetting(s);
@@ -63,17 +93,19 @@ export function ParagraphBordersDialog({ run, onClose }: { run: Run; onClose: ()
   const apply = async () => {
     const p = pen();
     const at = (e: Edge) => (shown(e) ? p : null);
-    await run({
-      cmd: 'formatParagraph',
-      format: {
-        kind: 'setBorders',
-        top: at('top'),
-        bottom: at('bottom'),
-        left: at('left'),
-        right: at('right'),
-        between: at('between'),
-      },
-    });
+    if (bordersTouched) {
+      await run({
+        cmd: 'formatParagraph',
+        format: {
+          kind: 'setBorders',
+          top: at('top'),
+          bottom: at('bottom'),
+          left: at('left'),
+          right: at('right'),
+          between: at('between'),
+        },
+      });
+    }
     if (fillTouched) {
       await run({ cmd: 'formatParagraph', format: { kind: 'shading', hex: fillOn ? fill : null } });
     }
@@ -124,7 +156,11 @@ export function ParagraphBordersDialog({ run, onClose }: { run: Run; onClose: ()
         ))}
       </div>
       {tab === 'borders' ? (
-        <div role="tabpanel" className={styles.bordersDialog}>
+        <div
+          role="tabpanel"
+          className={styles.bordersDialog}
+          onChangeCapture={() => setBordersTouched(true)}
+        >
           <div role="radiogroup" aria-label={t('paragraphBordersDialog.setting')}>
             {(['none', 'box', 'shadow', 'custom'] as const).map((s) => (
               <label key={s} className={styles.field}>

@@ -747,6 +747,8 @@
       "preview": "Xem trước kết quả",
       "nextRecord": "Bản ghi tiếp",
       "firstRecord": "Bản ghi đầu",
+      "addressBlock": "Khối địa chỉ",
+      "greetingLine": "Lời chào",
       "goToRecord": "Tới bản ghi",
       "lastRecord": "Bản ghi cuối",
       "updateLabels": "Cập nhật nhãn",
@@ -17767,5 +17769,15 @@
     "label": "Thêm vào mục lục",
     "none": "Không hiện trong mục lục",
     "level": "Cấp {{level}}"
+  },
+  "mergeBlock": {
+    "addressTitle": "Chèn khối địa chỉ",
+    "greetingTitle": "Chèn lời chào",
+    "dear": "Kính gửi",
+    "salutation": "Lời chào:",
+    "name": "Tên:",
+    "punctuation": "Dấu câu:",
+    "noPunctuation": "(không)",
+    "noAddress": "Danh sách người nhận không có cột tên hay địa chỉ."
   }
 }

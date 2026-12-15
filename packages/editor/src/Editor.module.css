@@ -538,6 +538,15 @@
   padding-bottom: 2px;
 }
 
+.mergePreview {
+  margin: 8px 0 0;
+  padding: 8px;
+  border: 1px solid var(--bo-border);
+  border-radius: 4px;
+  font: inherit;
+  white-space: pre-wrap;
+}
+
 .recordBox {
   width: 48px;
   min-height: 24px;

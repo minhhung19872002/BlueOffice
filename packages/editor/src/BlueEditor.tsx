@@ -191,6 +191,8 @@ import {
   PanelRight,
   Pilcrow,
   ArrowDownAZ,
+  MessageSquareText,
+  IdCard,
   Keyboard,
   CircleHelp,
   CalendarClock,
@@ -293,6 +295,7 @@ import { useScriptBindings } from './scriptBindings';
 import { DocController, MATH_UNSUPPORTED, type EditView } from './controller';
 import { AddTextMenu } from './AddTextMenu';
 import { BreaksMenu } from './BreaksMenu';
+import { MergeBlockDialog, type MergeBlockKind } from './MergeBlockDialog';
 import { ParagraphBordersDialog } from './ParagraphBordersDialog';
 import { DateTimeDialog } from './DateTimeDialog';
 import { TextEffectsMenu } from './TextEffectsMenu';
@@ -794,6 +797,8 @@ function EditorInner({
   /** View layout last sent to the engine (`mode:width`). */
   const sentLayout = useRef('print:0');
   const [searchOpen, setSearchOpen] = useState(false);
+  /** Mailings › Address Block / Greeting Line dialog. */
+  const [mergeBlock, setMergeBlock] = useState<MergeBlockKind | null>(null);
   // Task pane layout of BlueDoc, remembered per app (CORE-UI-006).
   const [paneLayout, setPaneLayout] = useTaskPaneLayout('doc', platform.preferences);
   const paneLayoutRef = useRef(paneLayout);
@@ -2631,6 +2636,16 @@ function EditorInner({
           fail('errors.open', e);
         }
       },
+    });
+    r.register({
+      id: 'mailings.addressBlock',
+      isEnabled: hasData,
+      run: () => setMergeBlock('address'),
+    });
+    r.register({
+      id: 'mailings.greetingLine',
+      isEnabled: hasData,
+      run: () => setMergeBlock('greeting'),
     });
     r.register({
       id: 'mailings.insertField',
@@ -5267,6 +5282,12 @@ function EditorInner({
               'commands.mailings.selectRecipients',
               <FileSpreadsheet size={ICON} />,
             ),
+            item('mailings.addressBlock', 'commands.mailings.addressBlock', <IdCard size={ICON} />),
+            item(
+              'mailings.greetingLine',
+              'commands.mailings.greetingLine',
+              <MessageSquareText size={ICON} />,
+            ),
             item('mailings.insertField', 'commands.mailings.insertField', <Mails size={ICON} />),
             sl(
               'mailings.editRecipients',
@@ -6795,6 +6816,17 @@ function EditorInner({
                 onApply={(levels, apply) => {
                   closeDialog();
                   void runFocus({ cmd: 'defineList', levels, apply });
+                }}
+              />
+            )}
+            {mergeBlock && (
+              <MergeBlockDialog
+                kind={mergeBlock}
+                merge={state.merge}
+                run={runCommand}
+                onClose={() => {
+                  setMergeBlock(null);
+                  focusDoc();
                 }}
               />
             )}

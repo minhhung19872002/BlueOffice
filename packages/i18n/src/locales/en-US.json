@@ -747,6 +747,8 @@
       "preview": "Preview results",
       "nextRecord": "Next record",
       "firstRecord": "First record",
+      "addressBlock": "Address block",
+      "greetingLine": "Greeting line",
       "goToRecord": "Go to record",
       "lastRecord": "Last record",
       "updateLabels": "Update labels",
@@ -17767,5 +17769,15 @@
     "label": "Add text",
     "none": "Do not show in table of contents",
     "level": "Level {{level}}"
+  },
+  "mergeBlock": {
+    "addressTitle": "Insert Address Block",
+    "greetingTitle": "Insert Greeting Line",
+    "dear": "Dear",
+    "salutation": "Salutation:",
+    "name": "Name:",
+    "punctuation": "Punctuation:",
+    "noPunctuation": "(none)",
+    "noAddress": "The recipient list has no name or address columns."
   }
 }

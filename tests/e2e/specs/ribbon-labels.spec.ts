@@ -498,3 +498,36 @@ test('Help tab opens the command search and the shortcuts', async ({ page }) => 
   await page.locator('[data-command="options.shortcuts"]').first().click();
   await expect(page.getByTestId('shortcuts-dialog')).toBeVisible();
 });
+
+// Mailings › Greeting Line / Address Block: merge fields composed from the source's columns.
+test('Mailings greeting line and address block insert merge fields', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.getByRole('tab', { name: 'Mailings', exact: true }).click();
+  const chooser = page.waitForEvent('filechooser');
+  await page.locator('[data-command="mailings.selectRecipients"]').first().click();
+  await (await chooser).setFiles({
+    name: 'people.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('FirstName,LastName,Address,City\nAlice,Ng,1 Main St,Hue\n'),
+  });
+  await page.locator('[data-command="mailings.greetingLine"]').first().click();
+  const dialog = page.getByTestId('merge-block-dialog');
+  await expect(dialog.getByTestId('merge-block-preview')).toHaveText('Dear «FirstName»,');
+  await dialog.getByTestId('merge-block-ok').click();
+  await expect(dialog).toHaveCount(0);
+  await page.locator('[data-command="mailings.addressBlock"]').first().click();
+  await expect(dialog.getByTestId('merge-block-preview')).toHaveText(
+    '«FirstName» «LastName»\n«Address»\n«City»',
+  );
+  await dialog.getByTestId('merge-block-ok').click();
+  await expect(dialog).toHaveCount(0);
+  await page.getByRole('tab', { name: 'Home', exact: true }).click();
+  await expect(page.locator('[data-command="edit.undo"]').first()).toHaveAttribute(
+    'aria-disabled',
+    'false',
+  );
+});

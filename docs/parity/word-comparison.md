@@ -181,7 +181,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Select Recipients | Select recipients | Có | CSV / sổ tính / danh sách mới |
 | Edit Recipient List | Edit recipient list | Có | bật khi đã có nguồn |
 | Highlight Merge Fields | — | Chưa | |
-| Address Block, Greeting Line | — | Chưa | dùng Insert merge field |
+| Address Block, Greeting Line | Address block, Greeting line | Một phần | ghép từ cột của nguồn (tên, địa chỉ, thành phố…); chưa có trường ADDRESSBLOCK / GREETINGLINE và Match Fields |
 | Insert Merge Field | Insert merge field | Có | |
 | Rules | Rules | Có | |
 | Match Fields | — | Chưa | |

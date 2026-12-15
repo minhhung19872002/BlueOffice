@@ -7736,7 +7736,22 @@ function EditorInner({
               <DropCapDialog run={runCommand} language={state.language} onClose={closeDialog} />
             )}
             {state.dialog === 'fontEffects' && (
-              <FontEffectsDialog run={runCommand} onClose={closeDialog} />
+              <FontEffectsDialog
+                run={runCommand}
+                onClose={closeDialog}
+                onSetDefault={() => {
+                  // Font › Set As Default (this document): §17.7.5.1 docDefaults rPrDefault.
+                  const fmt = state.edit?.format;
+                  closeDialog();
+                  const format: Record<string, string | number> = {};
+                  if (fmt?.font) format.font = fmt.font;
+                  if (fmt?.sizeHalfPoints) format.size = fmt.sizeHalfPoints;
+                  if (Object.keys(format).length === 0) return;
+                  void runFocus({ cmd: 'setDocDefaults', format }).then(() =>
+                    store.setState({ status: { kind: 'info', key: 'status.fontDefault' } }),
+                  );
+                }}
+              />
             )}
             {state.dialog === 'phoneticGuide' && (
               <PhoneticGuideDialog run={runCommand} onClose={closeDialog} />

@@ -906,6 +906,7 @@
     }
   },
   "status": {
+    "fontDefault": "The font and size are now the defaults of this document",
     "noToc": "The document has no table of contents",
     "designDefault": "New blank documents will use this theme and style set",
     "noUnsaved": "No unsaved documents to recover.",
@@ -7143,6 +7144,7 @@
     }
   },
   "charFx": {
+    "setDefault": "Set as default",
     "title": "Character effects and spacing",
     "ok": "Apply",
     "cancel": "Cancel",

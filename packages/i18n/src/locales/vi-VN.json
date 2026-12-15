@@ -906,6 +906,7 @@
     }
   },
   "status": {
+    "fontDefault": "Phông và cỡ chữ này giờ là mặc định của tài liệu",
     "noToc": "Tài liệu không có mục lục",
     "designDefault": "Tài liệu trống mới sẽ dùng chủ đề và bộ kiểu này",
     "noUnsaved": "Không có tài liệu chưa lưu để khôi phục.",
@@ -7143,6 +7144,7 @@
     }
   },
   "charFx": {
+    "setDefault": "Đặt làm mặc định",
     "title": "Hiệu ứng và giãn cách ký tự",
     "ok": "Áp dụng",
     "cancel": "Huỷ",

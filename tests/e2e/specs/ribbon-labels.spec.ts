@@ -1528,3 +1528,33 @@ test('AutoFormat now applies smart quotes to pasted text', async ({ page }) => {
   await page.keyboard.press('Control+Alt+K');
   await expect.poll(readerText).toContain('“hello”');
 });
+
+// Font dialog › Set As Default: the selection's size becomes the document default.
+test('Font set as default changes the document default size', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.keyboard.insertText('Body text');
+  await page.keyboard.press('Control+a');
+  const size = page.getByTestId('font-size');
+  const before = await size.inputValue();
+  await size.fill('20');
+  await size.press('Enter');
+  await expect(size).toHaveValue('20');
+  await page.locator('canvas').first().focus();
+  // Clearing the character formatting falls back to the default size.
+  await page.keyboard.press('Control+Space');
+  await expect(size).toHaveValue(before);
+  await page.keyboard.press('Control+z');
+  await expect(size).toHaveValue('20');
+  await page.keyboard.press('Control+d');
+  await page.getByTestId('font-effects-set-default').click();
+  await expect(page.getByTestId('status-info')).toHaveText(
+    'The font and size are now the defaults of this document',
+  );
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Control+Space');
+  await expect(size).toHaveValue('20');
+});

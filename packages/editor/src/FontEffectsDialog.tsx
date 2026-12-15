@@ -238,7 +238,16 @@ const BORDER_STYLES = ['single', 'double', 'dotted', 'dashed', 'thick'];
 export const BRACKETS = ['', 'round', 'square', 'angle', 'curly'];
 
 /** Text effects, borders and character spacing of the selection. */
-export function FontEffectsDialog({ run, onClose }: { run: Run; onClose: () => void }) {
+export function FontEffectsDialog({
+  run,
+  onClose,
+  onSetDefault,
+}: {
+  run: Run;
+  onClose: () => void;
+  /** Set As Default: the selection's font and size become the document's defaults. */
+  onSetDefault?: () => void;
+}) {
   const { t } = useTranslation();
   const [v, setV] = useState<CharAdvanced | null>(null);
   const initial = useAdvanced(run, setV);
@@ -653,7 +662,21 @@ export function FontEffectsDialog({ run, onClose }: { run: Run; onClose: () => v
       title={t('charFx.title')}
       width={520}
       testId="font-effects-dialog"
-      footer={<Footer onClose={onClose} onApply={apply} testId="font-effects" />}
+      footer={
+        <>
+          {onSetDefault && (
+            <button
+              type="button"
+              className={styles.dialogButton}
+              data-testid="font-effects-set-default"
+              onClick={onSetDefault}
+            >
+              {t('charFx.setDefault')}
+            </button>
+          )}
+          <Footer onClose={onClose} onApply={apply} testId="font-effects" />
+        </>
+      }
     >
       <div role="tablist" className={styles.formGrid}>
         <div>

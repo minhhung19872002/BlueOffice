@@ -57,7 +57,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Font › Strikethrough, Sub/Superscript | Có đủ | Có | |
 | Font › Text Effects and Typography | Text effects and typography | Có | 6 mẫu riêng + viền, bóng, phản chiếu, phát sáng, kiểu số, chữ ghép, bộ kiểu |
 | Font › Highlight, Font Color | Highlight, Font colour | Có | |
-| Font › hộp thoại Font (Ctrl+D) | Character effects… | Có | |
+| Font › hộp thoại Font (Ctrl+D) | Character effects…, Set as default (phông, cỡ của vùng chọn cho tài liệu này) | Có | Set as default chưa có lựa chọn "mọi tài liệu mới" |
 | Font › Phonetic Guide, Enclose characters | Pronunciation guide…, Two lines in one… | Một phần | chưa có Enclose characters |
 | Paragraph › Bullets, Numbering (+ thư viện) | Bullets, Numbering, thư viện | Có | |
 | Paragraph › Multilevel List | Multilevel list | Có | |

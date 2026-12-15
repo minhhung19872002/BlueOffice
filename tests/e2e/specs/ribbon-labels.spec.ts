@@ -218,3 +218,30 @@ test('Insert blank page adds an empty page in one undo step', async ({ page }) =
   await page.keyboard.press('Control+z');
   await expect(page.getByTestId('status-page')).toHaveText(/1\D+1/);
 });
+
+// View › Zoom › One Page / Multiple Pages fit whole pages into the window.
+test('View one page and multiple pages zoom to whole pages', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.keyboard.press('Control+Enter');
+  await page.getByRole('tab', { name: 'View', exact: true }).click();
+  const zoom = page.getByTestId('status-zoom');
+  await page.locator('[data-command="view.onePage"]').first().click();
+  await expect(zoom).not.toHaveText(/100\s*%/);
+  const pages = page.locator('canvas');
+  const one = await pages.first().boundingBox();
+  expect(one!.y + one!.height).toBeLessThanOrEqual(782);
+  await page.locator('[data-command="view.multiplePages"]').first().click();
+  await expect.poll(async () => {
+    const [a, b] = [await pages.nth(0).boundingBox(), await pages.nth(1).boundingBox()];
+    return a && b ? Math.abs(a.y - b.y) < 2 && b.x > a.x : false;
+  }).toBe(true);
+  await page.locator('[data-command="view.fitWidth"]').first().click();
+  await expect.poll(async () => {
+    const [a, b] = [await pages.nth(0).boundingBox(), await pages.nth(1).boundingBox()];
+    return a && b ? b.y > a.y + a.height - 2 : false;
+  }).toBe(true);
+});

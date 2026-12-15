@@ -799,10 +799,45 @@ export class DocumentView {
     this.schedule();
   }
 
+  /** Pages side by side in print layout (View › Multiple Pages); 1 = one column. */
+  private across = 1;
+
+  get pagesAcross(): number {
+    return this.across;
+  }
+
+  /**
+   * Lay pages `n` across (wrapping rows) and zoom so that `n` whole pages fit the
+   * viewport (View › One Page with 1, Multiple Pages with 2).
+   */
+  showPagesAcross(n: number): void {
+    const page = this.info?.pages[0];
+    if (!page) return;
+    this.across = Math.max(1, Math.floor(n));
+    const gap = this.opts.pageGap;
+    this.content.style.flexDirection = this.across > 1 ? 'row' : 'column';
+    this.content.style.flexWrap = this.across > 1 ? 'wrap' : 'nowrap';
+    this.content.style.justifyContent = this.across > 1 ? 'center' : '';
+    this.content.style.alignItems = this.across > 1 ? 'flex-start' : 'center';
+    const w = page.width + (this.slots[0]?.markupWidth ?? 0);
+    const byWidth =
+      (this.scroller.clientWidth - (this.across + 1) * gap - 16) / (this.across * w * PX_PER_PT);
+    const byHeight = (this.scroller.clientHeight - 2 * gap) / (page.height * PX_PER_PT);
+    this.setZoom(Math.min(byWidth, byHeight));
+    this.slots[Math.max(0, this.currentPage)]?.el.scrollIntoView({ block: 'start' });
+  }
+
   /** Fit page width (with its markup area) into the viewport. */
   fitWidth(): void {
     const page = this.info?.pages[0]?.width;
     if (!page) return;
+    if (this.across > 1) {
+      this.across = 1;
+      this.content.style.flexDirection = 'column';
+      this.content.style.flexWrap = 'nowrap';
+      this.content.style.justifyContent = '';
+      this.content.style.alignItems = 'center';
+    }
     const w = page + (this.slots[0]?.markupWidth ?? 0);
     this.setZoom((this.scroller.clientWidth - 2 * this.opts.pageGap - 16) / (w * PX_PER_PT));
   }

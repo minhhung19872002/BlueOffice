@@ -162,6 +162,7 @@ import {
   FileSpreadsheet,
   Files,
   FilePlus,
+  File as FileIcon,
   FileText,
   FolderOpen,
   Image,
@@ -2466,6 +2467,17 @@ function EditorInner({
       run: () => activeView()?.setZoom(1),
     });
     r.register({ id: 'view.fitWidth', isEnabled: hasDoc, run: () => activeView()?.fitWidth() });
+    // View › Zoom › One Page / Multiple Pages: whole pages in the window.
+    r.register({
+      id: 'view.onePage',
+      isEnabled: hasDoc,
+      run: () => activeView()?.showPagesAcross(1),
+    });
+    r.register({
+      id: 'view.multiplePages',
+      isEnabled: hasDoc,
+      run: () => activeView()?.showPagesAcross(2),
+    });
     // Window (CORE-UI-007): second window, split panes, side by side.
     const paged = (s: EditorState) =>
       hasDoc(s) && s.viewMode !== 'outline' && s.viewMode !== 'read';
@@ -5436,7 +5448,9 @@ function EditorInner({
               'commands.view.zoomReset',
               <span style={{ fontWeight: 700, fontSize: 13 }}>1:1</span>,
             ),
-            item('view.fitWidth', 'commands.view.fitWidth', <Maximize2 size={ICON} />),
+            sl('view.onePage', 'commands.view.onePage', <FileIcon size={SMALL} />),
+            sl('view.multiplePages', 'commands.view.multiplePages', <Columns2 size={SMALL} />),
+            sl('view.fitWidth', 'commands.view.pageWidth', <Maximize2 size={SMALL} />),
           ],
         },
         {

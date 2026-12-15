@@ -645,6 +645,7 @@
       "guides": "Guides",
       "layout": "Views",
       "onePage": "One Page",
+      "multiplePages": "Multiple Pages",
       "pageWidth": "Page Width"
     },
     "review": {

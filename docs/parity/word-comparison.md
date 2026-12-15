@@ -224,7 +224,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Immersive › Focus, Immersive Reader | Focus, Focused reader | Có | |
 | Page Movement › Vertical / Side to Side | — | Chưa | |
 | Show › Ruler, Gridlines, Navigation Pane | Ruler, Navigation pane | Một phần | chưa có Gridlines |
-| Zoom › Zoom, 100 %, One Page, Multiple Pages, Page Width | Zoom in / out, 100 %, Fit width | Một phần | chưa có One Page, Multiple Pages, hộp thoại Zoom |
+| Zoom › Zoom, 100 %, One Page, Multiple Pages, Page Width | Zoom in / out, 100 %, One Page, Multiple Pages, Page Width | Một phần | chưa có hộp thoại Zoom (tỉ lệ tuỳ chọn, nhiều hơn 2 trang) |
 | Window › New Window, Arrange All, Split | Có đủ | Có | |
 | Window › View Side by Side, Synchronous Scrolling, Reset Window Position | Có đủ | Có | hai nút sau bật khi đang so sánh |
 | Window › Switch Windows | — | Chưa | |

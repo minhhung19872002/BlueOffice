@@ -395,3 +395,23 @@ test('Borders and Shading dialog sets paragraph borders and fill', async ({ page
     .toBe(false);
   expect(errors).toEqual([]);
 });
+
+// Home › Font › Underline ▾: underline styles.
+test('Underline styles menu applies a double underline and removes it', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.keyboard.insertText('Underlined');
+  await page.keyboard.press('Control+a');
+  const underline = page.locator('[data-command="format.underline"]').first();
+  await expect(underline).toHaveAttribute('aria-pressed', 'false');
+  await page.getByTestId('underline-styles').first().click();
+  await expect(page.locator('[data-underline]')).toHaveCount(9);
+  await page.locator('[data-underline="double"]').click();
+  await expect(underline).toHaveAttribute('aria-pressed', 'true');
+  await page.getByTestId('underline-styles').first().click();
+  await page.locator('[data-underline="none"]').click();
+  await expect(underline).toHaveAttribute('aria-pressed', 'false');
+});

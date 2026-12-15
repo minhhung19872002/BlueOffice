@@ -17699,5 +17699,19 @@
       "between": "Between paragraphs"
     },
     "fill": "Fill"
+  },
+  "underlineMenu": {
+    "label": "Underline style",
+    "none": "No underline",
+    "styles": {
+      "single": "Single",
+      "double": "Double",
+      "thick": "Thick",
+      "dotted": "Dotted",
+      "dash": "Dashed",
+      "dotDash": "Dot-dash",
+      "dotDotDash": "Dot-dot-dash",
+      "wave": "Wave"
+    }
   }
 }

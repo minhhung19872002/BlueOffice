@@ -17699,5 +17699,19 @@
       "between": "Giữa các đoạn"
     },
     "fill": "Tô nền"
+  },
+  "underlineMenu": {
+    "label": "Kiểu gạch chân",
+    "none": "Bỏ gạch chân",
+    "styles": {
+      "single": "Nét đơn",
+      "double": "Nét đôi",
+      "thick": "Nét đậm",
+      "dotted": "Chấm",
+      "dash": "Gạch",
+      "dotDash": "Chấm-gạch",
+      "dotDotDash": "Chấm-chấm-gạch",
+      "wave": "Sóng"
+    }
   }
 }

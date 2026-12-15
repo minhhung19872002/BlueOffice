@@ -292,6 +292,7 @@ import { DocController, MATH_UNSUPPORTED, type EditView } from './controller';
 import { BreaksMenu } from './BreaksMenu';
 import { ParagraphBordersDialog } from './ParagraphBordersDialog';
 import { DateTimeDialog } from './DateTimeDialog';
+import { UnderlineMenu } from './UnderlineMenu';
 import { ZoomDialog } from './ZoomDialog';
 import { ParagraphDialog } from './ParagraphDialog';
 import { ParagraphBordersMenu } from './ParagraphBorders';
@@ -622,6 +623,7 @@ const ONLINE_ROW = new Set([
   'format.bold',
   'format.italic',
   'format.underline',
+  'format.underlineStyles',
   'format.highlight',
   'format.color',
   'format.bullets',
@@ -4603,6 +4605,13 @@ function EditorInner({
             s('format.bold', 'commands.format.bold', <Bold size={SMALL} />),
             s('format.italic', 'commands.format.italic', <Italic size={SMALL} />),
             s('format.underline', 'commands.format.underline', <Underline size={SMALL} />),
+            custom(
+              'format.underlineStyles',
+              <UnderlineMenu
+                disabled={noDoc}
+                onPick={(format) => void runFocus({ cmd: 'formatText', format })}
+              />,
+            ),
             s('format.strike', 'commands.format.strike', <Strikethrough size={SMALL} />),
             s('format.subscript', 'commands.format.subscript', <Subscript size={SMALL} />),
             s('format.superscript', 'commands.format.superscript', <Superscript size={SMALL} />),

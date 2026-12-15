@@ -496,6 +496,10 @@
   color: inherit;
 }
 
+.underlineSample {
+  padding-bottom: 2px;
+}
+
 .recordBox {
   width: 48px;
   min-height: 24px;

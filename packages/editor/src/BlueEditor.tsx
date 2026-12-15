@@ -4797,6 +4797,18 @@ function EditorInner({
           items: [item('insert.link', 'commands.insert.link', <Link2 size={ICON} />)],
         },
         {
+          // Insert › Comments, as word processors offer it beside Review › Comments.
+          id: 'insertComments',
+          label: t('ribbon.groups.comments'),
+          items: [
+            item(
+              'review.newComment',
+              'commands.review.newComment',
+              <MessageSquarePlus size={ICON} />,
+            ),
+          ],
+        },
+        {
           id: 'headerFooter',
           stacked: true,
           label: t('ribbon.groups.headerFooter'),

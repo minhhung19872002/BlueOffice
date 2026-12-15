@@ -98,7 +98,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Links › Link | Insert link | Có | |
 | Links › Bookmark | — | Chưa | engine đọc / giữ bookmark, chưa có lệnh chèn |
 | Links › Cross-reference | References › Cross-reference | Có | Word có ở cả hai tab |
-| Comments › Comment | Review › New comment | Một phần | chưa đặt ở tab Insert |
+| Comments › Comment | Insert › Comments, Review › New comment | Có | |
 | Header & Footer › Header, Footer, Page Number | Header, Footer, Page number | Có | |
 | Text › Text Box | — | Chưa | |
 | Text › Quick Parts (AutoText, Document Property, Field, Building Blocks Organizer) | Building blocks, Field… | Có | |

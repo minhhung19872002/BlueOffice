@@ -50,11 +50,13 @@ export interface BackstageCommandAccess {
 }
 
 /** Options › Display: view toggles shown as checkboxes (where the app has them). */
-const DISPLAY_TOGGLES = [
-  'view.formattingMarks',
-  'view.ruler',
-  'view.gridlines',
-  'view.navigationPane',
+const TOGGLE_GROUPS = [
+  {
+    id: 'display',
+    commands: ['view.formattingMarks', 'view.ruler', 'view.gridlines', 'view.navigationPane'],
+  },
+  { id: 'proofing', commands: ['review.spelling', 'review.grammar'] },
+  { id: 'advanced', commands: ['fields.toggleCodes', 'review.showEditableRegions'] },
 ] as const;
 
 /** Reads / changes the document properties (`docProperties` / `setDocProperties`). */
@@ -385,7 +387,13 @@ export function FileBackstage(p: FileBackstageProps) {
   );
 
   const optionCommands = list(BACKSTAGE_COMMANDS.options);
-  const displayToggles = commands.checked ? DISPLAY_TOGGLES.filter((id) => commands.has(id)) : [];
+  // Options checkboxes: each group with the commands this app has.
+  const toggleGroups = commands.checked
+    ? TOGGLE_GROUPS.map((g) => ({
+        id: g.id,
+        ids: g.commands.filter((id) => commands.has(id)),
+      })).filter((g) => g.ids.length > 0)
+    : [];
   const optionsPage = (
     <>
       <BackstageCommands title={t('backstage.options.general')} commands={optionCommands} />
@@ -417,26 +425,27 @@ export function FileBackstage(p: FileBackstageProps) {
           </label>
         </fieldset>
       )}
-      {displayToggles.length > 0 && hasDocument && (
-        <fieldset className={styles.optionToggles} data-testid="backstage-display">
-          <legend>{t('backstage.options.display')}</legend>
-          {displayToggles.map((id) => (
-            <label key={id}>
-              <input
-                type="checkbox"
-                data-option={id}
-                checked={commands.checked?.(id) ?? false}
-                disabled={!commands.enabled(id)}
-                onChange={() => {
-                  commands.run(id);
-                  setToggleTick((n) => n + 1);
-                }}
-              />
-              {t(`backstage.options.toggles.${id.replace('.', '_')}`)}
-            </label>
-          ))}
-        </fieldset>
-      )}
+      {hasDocument &&
+        toggleGroups.map((g) => (
+          <fieldset key={g.id} className={styles.optionToggles} data-testid={`backstage-${g.id}`}>
+            <legend>{t(`backstage.options.${g.id}`)}</legend>
+            {g.ids.map((id) => (
+              <label key={id}>
+                <input
+                  type="checkbox"
+                  data-option={id}
+                  checked={commands.checked?.(id) ?? false}
+                  disabled={!commands.enabled(id)}
+                  onChange={() => {
+                    commands.run(id);
+                    setToggleTick((n) => n + 1);
+                  }}
+                />
+                {t(`backstage.options.toggles.${id.replace('.', '_')}`)}
+              </label>
+            ))}
+          </fieldset>
+        ))}
       <div>
         <label>
           {t('backstage.options.themeLabel')}{' '}

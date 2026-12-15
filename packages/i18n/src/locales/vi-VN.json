@@ -9065,12 +9065,18 @@
       "unavailable": "Chia sẻ có khi tệp được mở từ kho lưu trữ (BlueDrive hoặc máy chủ)."
     },
     "options": {
+      "proofing": "Soát lỗi",
+      "advanced": "Nâng cao",
       "save": "Lưu",
       "autosave": "Lưu thông tin khôi phục tự động mỗi",
       "autosaveMinutes": "Chu kỳ tự khôi phục tính bằng phút",
       "minutes": "phút",
       "display": "Hiển thị",
       "toggles": {
+        "review_spelling": "Kiểm tra chính tả khi gõ",
+        "review_grammar": "Đánh dấu lỗi ngữ pháp khi gõ",
+        "fields_toggleCodes": "Hiện mã trường thay cho giá trị",
+        "review_showEditableRegions": "Tô sáng vùng tôi được sửa",
         "view_formattingMarks": "Hiện dấu định dạng",
         "view_ruler": "Hiện thước",
         "view_gridlines": "Hiện đường lưới",

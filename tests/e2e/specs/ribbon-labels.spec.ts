@@ -1344,3 +1344,32 @@ test('Text from file inserts a docx', async ({ page }) => {
   await expect(text).toContainText('Đề mục cấp 3');
   await expect(text).toContainText('Trích dẫn nổi bật của báo cáo.');
 });
+
+// File › Options › Proofing / Advanced: spelling as you type and field codes as checkboxes.
+test('Options proofing and advanced toggles change the document view', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.getByTestId('file-tab').click();
+  await page.locator('[data-testid="backstage"] [data-section="options"]').click();
+  const spelling = page.locator(
+    '[data-testid="backstage-proofing"] [data-option="review.spelling"]',
+  );
+  await expect(spelling).toBeChecked();
+  await spelling.uncheck();
+  await expect(spelling).not.toBeChecked();
+  const codes = page.locator(
+    '[data-testid="backstage-advanced"] [data-option="fields.toggleCodes"]',
+  );
+  await expect(codes).not.toBeChecked();
+  await codes.check();
+  await expect(codes).toBeChecked();
+  await page.getByTestId('backstage-back').click();
+  await page.getByRole('tab', { name: 'Review', exact: true }).click();
+  await expect(page.locator('[data-command="review.spelling"]').first()).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
+});

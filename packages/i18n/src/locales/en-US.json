@@ -9065,12 +9065,18 @@
       "unavailable": "Sharing is available when the file is opened from storage (BlueDrive or a server)."
     },
     "options": {
+      "proofing": "Proofing",
+      "advanced": "Advanced",
       "save": "Save",
       "autosave": "Save AutoRecover information every",
       "autosaveMinutes": "AutoRecover interval in minutes",
       "minutes": "minutes",
       "display": "Display",
       "toggles": {
+        "review_spelling": "Check spelling as you type",
+        "review_grammar": "Mark grammar errors as you type",
+        "fields_toggleCodes": "Show field codes instead of their values",
+        "review_showEditableRegions": "Highlight the regions I can edit",
         "view_formattingMarks": "Show formatting marks",
         "view_ruler": "Show the ruler",
         "view_gridlines": "Show gridlines",

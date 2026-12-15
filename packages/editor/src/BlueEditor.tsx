@@ -2297,6 +2297,25 @@ function EditorInner({
       isEnabled: hasDoc,
       run: () => run({ cmd: 'insertPageBreak' }),
     });
+    // Insert › Blank Page: a page break on each side of an empty page, the caret on it;
+    // one undo step.
+    r.register({
+      id: 'insert.blankPage',
+      isEnabled: hasDoc,
+      run: async () => {
+        const c = controller.current;
+        if (!c) return;
+        const depth = (await c.run({ cmd: 'historyLen' }))?.count ?? null;
+        try {
+          await c.run({ cmd: 'insertPageBreak' });
+          await c.run({ cmd: 'insertPageBreak' });
+          await c.run({ cmd: 'move', motion: 'left' });
+        } finally {
+          if (depth !== null) await c.run({ cmd: 'mergeHistory', since: depth });
+        }
+        view.current?.focus();
+      },
+    });
     r.register({
       id: 'insert.sectionBreak',
       isEnabled: hasDoc,
@@ -4759,6 +4778,7 @@ function EditorInner({
           id: 'pages',
           label: t('ribbon.groups.pages'),
           items: [
+            item('insert.blankPage', 'commands.insert.blankPage', <FilePlus size={ICON} />),
             item(
               'insert.pageBreak',
               'commands.insert.pageBreak',

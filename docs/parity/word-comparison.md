@@ -84,7 +84,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Word | BlueDoc | Trạng thái | Ghi chú |
 |---|---|---|---|
 | Pages › Cover Page | Cover page | Có | |
-| Pages › Blank Page | — | Chưa | dùng hai Page break |
+| Pages › Blank Page | Blank page | Có | một bước hoàn tác |
 | Pages › Page Break | Page break | Có | |
 | Tables › Table (lưới, Insert Table, Draw, Convert text, Excel, Quick Tables) | Table, Text to table… | Một phần | chưa có Draw Table, Quick Tables, bảng tính nhúng |
 | Illustrations › Pictures | Picture | Có | |
@@ -292,7 +292,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 ## Thứ tự làm tiếp (việc người dùng Word gặp hằng ngày trước)
 
 1. Hộp thoại Borders and Shading cho đoạn (engine đã có `setBorders`); hộp thoại Paragraph đọc trạng thái ô đánh dấu.
-2. Insert › Blank Page; ngắt cột (cần lệnh engine).
+2. Ngắt cột (cần lệnh engine).
 3. Insert › Bookmark, Date & Time (hộp thoại), Comment ở tab Insert.
 4. View › One Page / Multiple Pages / hộp thoại Zoom, Gridlines, Switch Windows.
 5. Mailings › Highlight Merge Fields, Address Block, Greeting Line, First / Last record, Check for Errors.

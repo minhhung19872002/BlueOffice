@@ -203,3 +203,18 @@ test('Layout breaks menu inserts page and section breaks', async ({ page }) => {
   await expect(page.locator('[role="menu"]')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
+
+// Insert › Blank Page: an empty page with the caret on it, undone in one step.
+test('Insert blank page adds an empty page in one undo step', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.keyboard.insertText('One');
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+  await page.locator('[data-command="insert.blankPage"]').first().click();
+  await expect(page.getByTestId('status-page')).toHaveText(/2\D+3/);
+  await page.keyboard.press('Control+z');
+  await expect(page.getByTestId('status-page')).toHaveText(/1\D+1/);
+});

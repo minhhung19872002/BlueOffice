@@ -553,6 +553,7 @@
       "table": "Table",
       "image": "Picture",
       "pageBreak": "Page break",
+      "blankPage": "Blank page",
       "sectionBreak": "Section break",
       "symbol": "Symbol",
       "icon": "Icons",

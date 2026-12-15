@@ -127,6 +127,9 @@ neo tuyệt đối, dán slide sang deck khác, connector trong nhóm lật) đ�
   không còn tự thêm viền hộp). Tiếp: Options › Display / Save (tự khôi phục mỗi N phút), Info › Recover unsaved
   documents, Text from File (.txt/.html), Update Table / Update Index, Match Fields, trình hướng dẫn trộn thư 5 bước,
   Quick Tables, Horizontal Line; kiểm E2E không nút ribbon nào hiện key i18n thô.
+  Rồi: trộn thư ra email không cần máy chủ (bản nháp .eml trong .zip), Help › Show training, Border Painter; corpus
+  .docx do python-docx ghi (`tests/corpus/external`, `docs/parity/docx-external-corpus.md`: 10/10 round-trip,
+  phát hiện dấu đầu dòng phông Symbol U+F0B7 hiện ô vuông — cần sửa Rust); kiểm 375–1920 px sáng/tối có tài liệu mở.
 - 2026-12-14: giao diện mặc định tiếng Anh ở mọi app; web BlueDoc theo dáng bản online (thanh tiêu đề sáng, tên tệp bên
   trái, ribbon một hàng giữ đủ nhóm Paragraph — nhóm cuối vào "…" trước khi nhóm nào gập lại — và ô chọn kiểu, không
   thước; `blueoffice.webLayout=classic` trả dáng cũ); ribbon/thanh trạng thái dùng được ở cửa sổ hẹp (375–1920 px);

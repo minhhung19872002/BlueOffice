@@ -191,6 +191,7 @@ import {
   PanelRight,
   Pilcrow,
   ArrowDownAZ,
+  CalendarClock,
   ChevronsRight,
   ChevronsLeft,
   Printer,
@@ -289,6 +290,7 @@ import { CommandRegistry } from './commands';
 import { useScriptBindings } from './scriptBindings';
 import { DocController, MATH_UNSUPPORTED, type EditView } from './controller';
 import { BreaksMenu } from './BreaksMenu';
+import { DateTimeDialog } from './DateTimeDialog';
 import { ZoomDialog } from './ZoomDialog';
 import { ParagraphDialog } from './ParagraphDialog';
 import { ParagraphBordersMenu } from './ParagraphBorders';
@@ -2198,6 +2200,12 @@ function EditorInner({
         run: () => run({ cmd: 'insertField', instr }),
       });
     }
+    // Insert › Text › Date & Time.
+    r.register({
+      id: 'insert.dateTime',
+      isEnabled: hasDoc,
+      run: () => store.setState({ dialog: 'dateTime' }),
+    });
     // Ctrl+K: insert or edit a hyperlink (§17.16.22 hyperlink).
     r.register({
       id: 'insert.link',
@@ -4817,6 +4825,7 @@ function EditorInner({
             s('insert.control', 'commands.insert.control', <ListChecks size={SMALL} />),
             s('insert.xmlMapping', 'commands.insert.xmlMapping', <FileCode size={SMALL} />),
             s('insert.signatureLine', 'commands.insert.signatureLine', <PenLine size={SMALL} />),
+            s('insert.dateTime', 'commands.insert.dateTime', <CalendarClock size={SMALL} />),
           ],
         },
         {
@@ -6737,6 +6746,9 @@ function EditorInner({
                   void runFocus({ cmd: 'defineList', levels, apply });
                 }}
               />
+            )}
+            {state.dialog === 'dateTime' && (
+              <DateTimeDialog language={state.language} run={runCommand} onClose={closeDialog} />
             )}
             {state.dialog === 'zoom' && (
               <ZoomDialog

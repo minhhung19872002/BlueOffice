@@ -17661,5 +17661,10 @@
     "onePage": "Whole page",
     "twoPages": "Two pages",
     "percent": "Percent:"
+  },
+  "dateTimeDialog": {
+    "title": "Date and Time",
+    "formats": "Available formats:",
+    "update": "Update automatically"
   }
 }

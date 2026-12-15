@@ -451,6 +451,15 @@
   border-color: transparent;
 }
 
+.dateTimeList {
+  width: 100%;
+  min-width: 260px;
+  border: 1px solid var(--bo-border);
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+}
+
 .recordBox {
   width: 48px;
   min-height: 24px;

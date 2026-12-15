@@ -103,6 +103,7 @@ export interface EditorState {
     | 'setNumbering'
     | 'paragraph'
     | 'zoom'
+    | 'dateTime'
     | 'autoCorrect'
     | 'adminFormat'
     | 'pageBorders'

@@ -105,7 +105,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Text › WordArt | — | Chưa | |
 | Text › Drop Cap | Large initial | Có | |
 | Text › Signature Line | Signature line… | Có | |
-| Text › Date & Time | Field (DATE / TIME) | Một phần | chưa có hộp thoại Date and Time riêng |
+| Text › Date & Time | Date & Time | Có | 17 định dạng (en) / 10 (vi), chèn chữ hoặc trường DATE / TIME tự cập nhật |
 | Text › Object (đối tượng, Text from File) | Workbook object, Update links | Một phần | chưa có Text from File |
 | Symbols › Equation | Equation | Có | |
 | Symbols › Symbol | Symbol | Có | |
@@ -293,7 +293,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 
 1. Hộp thoại Borders and Shading cho đoạn (engine đã có `setBorders`); hộp thoại Paragraph đọc trạng thái ô đánh dấu.
 2. Ngắt cột (cần lệnh engine).
-3. Insert › Bookmark, Date & Time (hộp thoại), Comment ở tab Insert.
+3. Insert › Bookmark (cần lệnh engine).
 4. View › Switch Windows.
 5. Mailings › Highlight Merge Fields, Address Block, Greeting Line, First / Last record, Check for Errors.
 6. Cần engine Rust (chờ biên dịch): Shapes, Text Box, WordArt, Wrap Text, thứ tự lớp, Selection Pane, Picture Format, tab Draw.

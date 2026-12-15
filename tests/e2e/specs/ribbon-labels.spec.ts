@@ -336,3 +336,29 @@ test('Mailings first and last record previews', async ({ page }) => {
   await page.locator('[data-command="mailings.nextRecord"]').first().click();
   await expect(record).toHaveValue('3');
 });
+
+// Insert › Text › Date & Time: the current date as text or as a DATE field.
+test('Date and Time dialog inserts the date as text or a field', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+  await page.locator('[data-command="insert.dateTime"]').first().click();
+  const dialog = page.getByTestId('date-time-dialog');
+  const year = String(new Date().getFullYear());
+  await expect(dialog.getByTestId('date-time-formats').locator('option').first()).toContainText(
+    year,
+  );
+  await dialog.getByTestId('date-time-formats').selectOption('4'); // yyyy-MM-dd
+  await dialog.getByTestId('date-time-ok').click();
+  await expect(dialog).toHaveCount(0);
+  await page.locator('[data-command="insert.dateTime"]').first().click();
+  await dialog.getByTestId('date-time-update').check();
+  await dialog.getByTestId('date-time-ok').click();
+  // Text and field both read back as the date in the focused reader.
+  await page.getByRole('tab', { name: 'View', exact: true }).click();
+  await page.locator('[data-command="view.focusedReader"]').first().click();
+  await expect(page.getByTestId('reader-text')).toContainText(`${year}-`);
+});

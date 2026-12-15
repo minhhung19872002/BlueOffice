@@ -17661,5 +17661,10 @@
     "onePage": "Cả trang",
     "twoPages": "Hai trang",
     "percent": "Phần trăm:"
+  },
+  "dateTimeDialog": {
+    "title": "Ngày và giờ",
+    "formats": "Các định dạng:",
+    "update": "Tự cập nhật"
   }
 }

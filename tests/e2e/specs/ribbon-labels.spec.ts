@@ -284,3 +284,28 @@ test('View gridlines toggle a grid over the pages', async ({ page }) => {
   await grid.click();
   await expect(overlay).toHaveCSS('background-image', 'none');
 });
+
+// View › Page Movement › Side to Side: whole pages in one row, back to vertical.
+test('View page movement side to side and vertical', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.keyboard.press('Control+Enter');
+  await page.keyboard.press('Control+Enter');
+  await page.getByRole('tab', { name: 'View', exact: true }).click();
+  const side = page.locator('[data-command="view.pageMovementSide"]').first();
+  await side.click();
+  await expect(side).toHaveAttribute('aria-pressed', 'true');
+  const pages = page.locator('.bo-page');
+  await expect.poll(async () => {
+    const [a, b] = [await pages.nth(0).boundingBox(), await pages.nth(1).boundingBox()];
+    return a && b ? Math.abs(a.y - b.y) < 2 && b.x > a.x + a.width - 2 : false;
+  }).toBe(true);
+  await page.locator('[data-command="view.pageMovementVertical"]').first().click();
+  await expect.poll(async () => {
+    const [a, b] = [await pages.nth(0).boundingBox(), await pages.nth(1).boundingBox()];
+    return a && b ? b.y > a.y + a.height - 2 : false;
+  }).toBe(true);
+});

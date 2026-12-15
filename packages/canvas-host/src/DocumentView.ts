@@ -816,6 +816,8 @@ export class DocumentView {
     const page = this.info?.pages[0];
     if (!page) return;
     this.across = Math.max(1, Math.floor(n));
+    this.sideways = false;
+    this.content.style.padding = `${this.opts.pageGap}px 0`;
     const gap = this.opts.pageGap;
     this.content.style.flexDirection = this.across > 1 ? 'row' : 'column';
     this.content.style.flexWrap = this.across > 1 ? 'wrap' : 'nowrap';
@@ -829,12 +831,37 @@ export class DocumentView {
     this.slots[Math.max(0, this.currentPage)]?.el.scrollIntoView({ block: 'start' });
   }
 
+  /** View › Page Movement › Side to Side: one row of whole pages, scrolled sideways. */
+  private sideways = false;
+
+  get sideToSide(): boolean {
+    return this.sideways;
+  }
+
+  setSideToSide(on: boolean): void {
+    const page = this.info?.pages[0];
+    if (!page) return;
+    this.sideways = on;
+    this.across = 1;
+    this.content.style.flexDirection = on ? 'row' : 'column';
+    this.content.style.flexWrap = 'nowrap';
+    this.content.style.justifyContent = '';
+    this.content.style.alignItems = on ? 'flex-start' : 'center';
+    this.content.style.padding = on ? `${this.opts.pageGap}px` : `${this.opts.pageGap}px 0`;
+    if (on) {
+      this.setZoom((this.scroller.clientHeight - 2 * this.opts.pageGap - 16) / (page.height * PX_PER_PT));
+    }
+    this.slots[Math.max(0, this.currentPage)]?.el.scrollIntoView({ block: 'nearest', inline: 'start' });
+  }
+
   /** Fit page width (with its markup area) into the viewport. */
   fitWidth(): void {
     const page = this.info?.pages[0]?.width;
     if (!page) return;
-    if (this.across > 1) {
+    if (this.across > 1 || this.sideways) {
       this.across = 1;
+      this.sideways = false;
+      this.content.style.padding = `${this.opts.pageGap}px 0`;
       this.content.style.flexDirection = 'column';
       this.content.style.flexWrap = 'nowrap';
       this.content.style.justifyContent = '';
@@ -964,10 +991,16 @@ export class DocumentView {
     const bottom = top + this.scroller.clientHeight;
     let first = -1;
     let last = -1;
+    const left = this.scroller.scrollLeft;
+    const right = left + this.scroller.clientWidth;
     this.slots.forEach((s, i) => {
       const y = s.el.offsetTop;
       const h = s.el.offsetHeight;
-      if (y + h >= top && y <= bottom) {
+      const x = s.el.offsetLeft;
+      const w = s.el.offsetWidth;
+      // Side to side: pages share a row, so the horizontal extent decides.
+      const seen = this.sideways ? x + w >= left && x <= right : y + h >= top && y <= bottom;
+      if (seen) {
         if (first < 0) first = i;
         last = i;
       }

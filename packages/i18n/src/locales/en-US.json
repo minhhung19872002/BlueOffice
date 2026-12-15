@@ -102,6 +102,7 @@
       "tracking": "Tracking",
       "changes": "Changes",
       "comments": "Comments",
+      "pageMovement": "Page movement",
       "protect": "Protect",
       "toc": "Table of contents",
       "captions": "Captions",
@@ -646,6 +647,8 @@
       "layout": "Views",
       "onePage": "One Page",
       "multiplePages": "Multiple Pages",
+      "pageMovementVertical": "Vertical",
+      "pageMovementSide": "Side to side",
       "zoomDialog": "Zoom…",
       "pageWidth": "Page Width"
     },

@@ -102,6 +102,7 @@
       "tracking": "Theo dõi",
       "changes": "Thay đổi",
       "comments": "Chú thích",
+      "pageMovement": "Lật trang",
       "protect": "Bảo vệ",
       "toc": "Mục lục",
       "captions": "Tiêu đề hình/bảng",
@@ -646,6 +647,8 @@
       "layout": "Chế độ xem",
       "onePage": "Một trang",
       "multiplePages": "Nhiều trang",
+      "pageMovementVertical": "Dọc",
+      "pageMovementSide": "Sang ngang",
       "zoomDialog": "Thu phóng…",
       "pageWidth": "Vừa chiều rộng trang"
     },

@@ -179,6 +179,8 @@ export interface EditorState {
   showMarks: boolean;
   /** View › Gridlines (display only). */
   gridlines: boolean;
+  /** View › Page Movement › Side to Side. */
+  sideToSide: boolean;
   /** Document outline (outline view, navigation pane headings). */
   outline: OutlineItem[] | null;
   /** Bumped whenever page content changes (thumbnails, outline follow it). */
@@ -227,6 +229,7 @@ export const initialState = (language: Language, theme: ThemeSetting): EditorSta
   taskPanes: [],
   showMarks: false,
   gridlines: false,
+  sideToSide: false,
   outline: null,
   layoutVersion: 0,
 });

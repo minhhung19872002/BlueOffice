@@ -2468,6 +2468,25 @@ function EditorInner({
       run: () => activeView()?.setZoom(1),
     });
     r.register({ id: 'view.fitWidth', isEnabled: hasDoc, run: () => activeView()?.fitWidth() });
+    // View › Page Movement: vertical (the default) or side to side.
+    r.register({
+      id: 'view.pageMovementVertical',
+      isEnabled: hasDoc,
+      isChecked: (s) => !s.sideToSide,
+      run: () => {
+        activeView()?.setSideToSide(false);
+        store.setState({ sideToSide: false });
+      },
+    });
+    r.register({
+      id: 'view.pageMovementSide',
+      isEnabled: hasDoc,
+      isChecked: (s) => s.sideToSide,
+      run: () => {
+        activeView()?.setSideToSide(true);
+        store.setState({ sideToSide: true });
+      },
+    });
     r.register({
       id: 'view.gridlines',
       isEnabled: hasDoc,
@@ -5443,6 +5462,22 @@ function EditorInner({
             sl('view.draft', 'commands.view.draft', <ScrollText size={SMALL} />),
             sl('view.focus', 'commands.view.focus', <Focus size={SMALL} />),
             sl('view.focusedReader', 'commands.view.focusedReader', <BookOpenText size={SMALL} />),
+          ],
+        },
+        {
+          id: 'pageMovement',
+          label: t('ribbon.groups.pageMovement'),
+          items: [
+            item(
+              'view.pageMovementVertical',
+              'commands.view.pageMovementVertical',
+              <ArrowDownUp size={ICON} />,
+            ),
+            item(
+              'view.pageMovementSide',
+              'commands.view.pageMovementSide',
+              <ArrowLeftRight size={ICON} />,
+            ),
           ],
         },
         {

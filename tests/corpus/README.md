@@ -221,3 +221,9 @@ Kiểm thử: `cargo test -p bo-docx --test corpus` (round-trip, ngưỡng ≥ 9
 | `macro/macro-vba.docm`, `.xlsm`, `.pptm` | Tự sinh: `cargo run -p bo-cli -- sample-macros tests/corpus/macro` (`crates/bo-cli/src/macro_samples.rs`); test `committed_corpus_is_up_to_date` bảo đảm file khớp generator | CORE-VBA-002: tệp có macro với dự án VBA **tự sinh từ mã nguồn** theo [MS-OVBA] (`bo_binary::vba_write`: compound file, stream `dir` nén, module nén, bảng mã 1258; không có mã biên dịch, không lấy byte nào từ phần mềm khác) — một module tài liệu và `Module1` có chú thích tiếng Việt. Dùng cho trình xem macro chỉ đọc, giữ nguyên dự án khi lưu, fuzz smoke |
 
 Phase 3 (`sheet/`), Phase 4 (`slide/`) bổ sung sau.
+
+## external/doc — tệp từ bộ ghi độc lập
+
+10 tệp `.docx` do python-docx (MIT, công cụ sinh tệp thử, không đóng gói) ghi:
+`python scripts/gen-external-docx-corpus.py`. Kiểm BlueDoc trên tệp không do BlueOffice tạo; không nằm
+trong `doc/` nên test Rust `corpus` không quét. Kết quả và phát hiện: `docs/parity/docx-external-corpus.md`.

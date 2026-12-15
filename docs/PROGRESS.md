@@ -113,7 +113,7 @@ neo tuyệt đối, dán slide sang deck khác, connector trong nhóm lật) đ�
 
 ## Lịch sử
 - 2026-12-15: bảng đối chiếu BlueDoc với Word theo từng tab / nhóm / lệnh (`docs/parity/word-comparison.md`, 194 dòng,
-  đếm bằng `python scripts/word-comparison-count.py`): từ 74 % lên 86 % trong ngày. Thêm ở BlueDoc (chỉ TypeScript):
+  đếm bằng `python scripts/word-comparison-count.py`): từ 74 % lên 87 % trong ngày. Thêm ở BlueDoc (chỉ TypeScript):
   hộp thoại Paragraph (Home / Layout), Borders and Shading cho đoạn, Sort / Show-Hide ¶ / Shading / Borders ở Home ›
   Paragraph, menu kiểu gạch chân, Text Effects and Typography, menu Breaks (Layout), Blank Page, Comment ở Insert, hộp
   thoại Date and Time, Style set (7 bộ kiểu tài liệu của engine) tách khỏi Paragraph spacing, Add Text (mục lục), One Page /
@@ -132,6 +132,7 @@ neo tuyệt đối, dán slide sang deck khác, connector trong nhóm lật) đ�
   phát hiện dấu đầu dòng phông Symbol U+F0B7 hiện ô vuông — cần sửa Rust); kiểm 375–1920 px sáng/tối có tài liệu mở.
   Tiếp: Design › Set as Default, Mailings › Check for Errors, Text from File nhận .docx, Options › Proofing /
   Advanced / Trust Center, Insert › Online Video (ảnh xem trước + liên kết).
+  Rồi: nhóm Arrange cho ảnh (wrap, lớp, căn, xoay — lệnh engine sẵn có), Remove TOC, Delete all comments.
 - 2026-12-14: giao diện mặc định tiếng Anh ở mọi app; web BlueDoc theo dáng bản online (thanh tiêu đề sáng, tên tệp bên
   trái, ribbon một hàng giữ đủ nhóm Paragraph — nhóm cuối vào "…" trước khi nhóm nào gập lại — và ô chọn kiểu, không
   thước; `blueoffice.webLayout=classic` trả dáng cũ); ribbon/thanh trạng thái dùng được ở cửa sổ hẹp (375–1920 px);

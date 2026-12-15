@@ -278,7 +278,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Insert | 19 | 3 | 5 | 0 | 0 | 27 |
 | Draw | 0 | 0 | 4 | 0 | 0 | 4 |
 | Design | 9 | 1 | 0 | 0 | 0 | 10 |
-| Layout | 7 | 2 | 4 | 0 | 0 | 13 |
+| Layout | 9 | 3 | 1 | 0 | 0 | 13 |
 | References | 12 | 0 | 0 | 1 | 1 | 14 |
 | Mailings | 10 | 2 | 1 | 0 | 0 | 13 |
 | Review | 15 | 1 | 1 | 1 | 2 | 20 |
@@ -286,9 +286,9 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Help | 0 | 1 | 0 | 0 | 0 | 1 |
 | Tab ngữ cảnh | 5 | 2 | 1 | 0 | 0 | 8 |
 | Ngoài ribbon | 11 | 1 | 0 | 0 | 1 | 13 |
-| **Tổng** | **146** | **20** | **16** | **5** | **8** | **195** |
+| **Tổng** | **148** | **21** | **13** | **5** | **8** | **195** |
 
-Đạt (Có + Cố ý khác + ½ Một phần, không tính Ngoài phạm vi): 161/187 = 86 %
+Đạt (Có + Cố ý khác + ½ Một phần, không tính Ngoài phạm vi): 163.5/187 = 87 %
 
 ## Thứ tự làm tiếp (việc người dùng Word gặp hằng ngày trước)
 

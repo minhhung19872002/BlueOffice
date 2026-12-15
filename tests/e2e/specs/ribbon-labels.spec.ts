@@ -919,3 +919,17 @@ test('Screenshot inserts a picture of the picked screen', async ({ page }) => {
     'false',
   );
 });
+
+// Home › Editor: the spelling and grammar check, as at the end of word processors' Home tab.
+test('Home Editor opens the spelling and grammar check', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.keyboard.insertText('Helo world');
+  const editor = page.locator('[data-group="homeEditor"] [data-command="review.spellingDialog"]');
+  await expect(editor).toHaveAccessibleName(/Editor/);
+  await editor.click();
+  await expect(page.getByTestId('spellcheck-dialog')).toBeVisible();
+});

@@ -84,6 +84,7 @@
       "links": "Liên kết",
       "ai": "BlueAI",
       "speech": "Giọng nói",
+      "homeEditor": "Soát lỗi",
       "documentFormatting": "Định dạng tài liệu",
       "pageBackground": "Nền trang",
       "document": "Tài liệu",
@@ -665,6 +666,7 @@
       "pageWidth": "Vừa chiều rộng trang"
     },
     "review": {
+      "editor": "Soát lỗi",
       "readAloud": "Đọc to",
       "readAloudPause": "Tạm dừng hoặc tiếp tục đọc",
       "readAloudPrevious": "Đọc lại phần trước",

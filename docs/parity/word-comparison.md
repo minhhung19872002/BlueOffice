@@ -76,7 +76,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Editing › Find › Go To (Ctrl+G) | Go to | Có | trang, phần, đề mục, bình luận; số hoặc ±n; chưa có dòng, bookmark, chú thích, bảng |
 | Editing › Select (All, Objects, Similar formatting, Selection Pane) | Select all | Một phần | chỉ Select all |
 | Voice › Dictate | Dictate | Có | qua provider |
-| Editor (Microsoft Editor) | Spelling and grammar | Một phần | ở tab Review |
+| Editor (kiểm tra văn bản) | Home › Editor, Review › Spelling and grammar | Có | chính tả + ngữ pháp; chưa có gợi ý văn phong (Refinements) |
 | Add-ins | Add-in (ADR-0014) | Một phần | danh mục tổ chức, mặc định tắt |
 | Copilot | — | Ngoài phạm vi | BlueAI là tính năng riêng |
 

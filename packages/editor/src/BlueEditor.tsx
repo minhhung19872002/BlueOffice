@@ -5015,6 +5015,14 @@ function EditorInner({
           label: t('ribbon.groups.speech'),
           items: [item('edit.dictate', 'commands.edit.dictate', <Mic size={ICON} />)],
         },
+        // Editor: spelling and grammar of the whole document (also in Review › Proofing).
+        {
+          id: 'homeEditor',
+          label: t('ribbon.groups.homeEditor'),
+          items: [
+            item('review.spellingDialog', 'commands.review.editor', <SpellCheck2 size={ICON} />),
+          ],
+        },
       ],
     },
     {

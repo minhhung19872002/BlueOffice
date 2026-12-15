@@ -84,6 +84,7 @@
       "links": "Links",
       "ai": "BlueAI",
       "speech": "Speech",
+      "homeEditor": "Editor",
       "documentFormatting": "Document formatting",
       "pageBackground": "Page background",
       "document": "Document",
@@ -665,6 +666,7 @@
       "pageWidth": "Page Width"
     },
     "review": {
+      "editor": "Editor",
       "readAloud": "Read aloud",
       "readAloudPause": "Pause or resume reading",
       "readAloudPrevious": "Go back one part",

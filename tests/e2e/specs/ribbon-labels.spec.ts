@@ -179,3 +179,27 @@ test('Paragraph dialog sets indents, spacing and line breaks', async ({ page }) 
   await expect(page.getByTestId('layout-indentLeft')).toHaveValue('0.5');
   expect(errors).toEqual([]);
 });
+
+// Layout › Breaks: page and section breaks as word processors list them.
+test('Layout breaks menu inserts page and section breaks', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.keyboard.insertText('One');
+  await page.getByRole('tab', { name: 'Layout', exact: true }).click();
+  await page.getByTestId('layout-breaks').click();
+  await expect(page.locator('[data-break]')).toHaveCount(6);
+  await page.locator('[data-break="page"]').click();
+  await expect(page.getByTestId('status-page')).toContainText('2');
+  await page.getByTestId('layout-breaks').click();
+  await page.locator('[data-break="nextPage"]').click();
+  await expect(page.getByTestId('status-page')).toContainText('3');
+  await page.getByTestId('layout-breaks').click();
+  await page.locator('[data-break="textWrapping"]').click();
+  await expect(page.locator('[role="menu"]')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

@@ -140,7 +140,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Word | BlueDoc | Trạng thái | Ghi chú |
 |---|---|---|---|
 | Page Setup › Margins, Orientation, Size, Columns | Có đủ | Có | |
-| Page Setup › Breaks | Insert › Page break, Section break | Một phần | chưa có menu Breaks ở tab Layout (column / text wrapping break) |
+| Page Setup › Breaks | Breaks (trang, xuống dòng, 4 kiểu section) | Một phần | chưa có ngắt cột (cần lệnh engine) |
 | Page Setup › Line Numbers | Line numbers | Có | |
 | Page Setup › Hyphenation | Hyphenation | Có | quy tắc riêng, ADR-0011 |
 | Page Setup › Text Direction | Page text direction | Có | |
@@ -292,7 +292,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 ## Thứ tự làm tiếp (việc người dùng Word gặp hằng ngày trước)
 
 1. Hộp thoại Borders and Shading cho đoạn (engine đã có `setBorders`); hộp thoại Paragraph đọc trạng thái ô đánh dấu.
-2. Layout › Breaks (column, text wrapping) và Insert › Blank Page — kiểm lệnh engine `insertSectionBreak` / ngắt cột.
+2. Insert › Blank Page; ngắt cột (cần lệnh engine).
 3. Insert › Bookmark, Date & Time (hộp thoại), Comment ở tab Insert.
 4. View › One Page / Multiple Pages / hộp thoại Zoom, Gridlines, Switch Windows.
 5. Mailings › Highlight Merge Fields, Address Block, Greeting Line, First / Last record, Check for Errors.

@@ -285,6 +285,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { CommandRegistry } from './commands';
 import { useScriptBindings } from './scriptBindings';
 import { DocController, MATH_UNSUPPORTED, type EditView } from './controller';
+import { BreaksMenu } from './BreaksMenu';
 import { ParagraphDialog } from './ParagraphDialog';
 import { ParagraphBordersMenu } from './ParagraphBorders';
 import styles from './Editor.module.css';
@@ -4947,6 +4948,10 @@ function EditorInner({
             item('layout.size', 'commands.layout.size', <Scaling size={ICON} />),
             item('layout.columns', 'commands.layout.columns', <Columns2 size={ICON} />),
             item('layout.pageSetup', 'commands.layout.pageSetup', <Ruler size={ICON} />),
+            custom(
+              'layout.breaks',
+              <BreaksMenu disabled={noDoc} run={(cmd) => void runFocus(cmd)} />,
+            ),
             sl('layout.lineNumbers', 'commands.layout.lineNumbers', <Rows4 size={SMALL} />),
             sl('layout.hyphenation', 'commands.layout.hyphenation', <WrapText size={SMALL} />),
             sl('layout.textDirection', 'commands.layout.textDirection', <RotateCw size={SMALL} />),

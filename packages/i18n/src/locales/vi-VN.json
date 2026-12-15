@@ -17627,5 +17627,21 @@
       "exactly": "Chính xác",
       "multiple": "Bội số"
     }
+  },
+  "breaks": {
+    "pageHeading": "Ngắt trang",
+    "sectionHeading": "Ngắt section",
+    "page": "Trang",
+    "pageHint": "Đưa phần chữ sau sang trang mới.",
+    "textWrapping": "Xuống dòng",
+    "textWrappingHint": "Tiếp tục chữ ở dòng sau, vẫn trong đoạn này.",
+    "nextPage": "Trang kế tiếp",
+    "nextPageHint": "Bắt đầu section mới ở trang sau.",
+    "continuous": "Liên tục",
+    "continuousHint": "Bắt đầu section mới ngay trên trang này.",
+    "evenPage": "Trang chẵn",
+    "evenPageHint": "Bắt đầu section mới ở trang chẵn kế tiếp.",
+    "oddPage": "Trang lẻ",
+    "oddPageHint": "Bắt đầu section mới ở trang lẻ kế tiếp."
   }
 }

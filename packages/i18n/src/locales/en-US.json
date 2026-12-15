@@ -17627,5 +17627,21 @@
       "exactly": "Exactly",
       "multiple": "Multiple"
     }
+  },
+  "breaks": {
+    "pageHeading": "Page breaks",
+    "sectionHeading": "Section breaks",
+    "page": "Page",
+    "pageHint": "Start the next text on a new page.",
+    "textWrapping": "Text wrapping",
+    "textWrappingHint": "Continue the text on the next line of the same paragraph.",
+    "nextPage": "Next page",
+    "nextPageHint": "Start a new section on the next page.",
+    "continuous": "Continuous",
+    "continuousHint": "Start a new section on the same page.",
+    "evenPage": "Even page",
+    "evenPageHint": "Start a new section on the next even page.",
+    "oddPage": "Odd page",
+    "oddPageHint": "Start a new section on the next odd page."
   }
 }

@@ -21,6 +21,12 @@ const MOTIONS: Record<string, [Motion, Motion]> = {
   PageDown: ['pageDown', 'pageDown'],
 };
 
+/** Block selection extended from the keyboard (Ctrl+Shift+F8 then the arrows): the motion. */
+export function blockMotion(k: KeyPress): Motion | null {
+  const m = MOTIONS[k.key];
+  return m && !k.alt ? (k.ctrl ? m[1] : m[0]) : null;
+}
+
 /**
  * Editing keys handled directly by the document (caret movement, deletion,
  * Enter, Tab). Ctrl+letter shortcuts go through the command registry instead.

@@ -34,6 +34,8 @@ export interface PagePointer {
   count: number;
   /** Ctrl (Cmd) held: a click selects the sentence, or follows a hyperlink. */
   ctrl?: boolean;
+  /** Alt held when the press started: block (column) selection. */
+  alt?: boolean;
   /** Viewport point of the pointer (mouse-up: where the mini toolbar shows). */
   clientX?: number;
   clientY?: number;
@@ -706,6 +708,7 @@ export class DocumentView {
         shift: e.shiftKey,
         count: Math.min(3, e.detail || 1),
         ctrl: e.ctrlKey || e.metaKey,
+        alt: e.altKey,
       });
     }
     this.ime.focus();

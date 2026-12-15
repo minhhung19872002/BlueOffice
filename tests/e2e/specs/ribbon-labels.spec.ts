@@ -1558,3 +1558,55 @@ test('Font set as default changes the document default size', async ({ page }) =
   await page.keyboard.press('Control+Space');
   await expect(size).toHaveValue('20');
 });
+
+// Block (column) selection: Ctrl+Shift+F8 + arrows, or Alt+drag; Delete removes the block.
+test('Block selection from the keyboard and with Alt+drag', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  const caret = page.getByTestId('caret');
+  await expect(caret).toBeVisible();
+  const lines = async () => {
+    await page.getByRole('tab', { name: 'View', exact: true }).click();
+    await page.locator('[data-command="view.focusedReader"]').first().click();
+    const text = (await page.getByTestId('reader-text').innerText()).trim();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('reader-text')).toHaveCount(0);
+    await page.locator('canvas').first().focus();
+    return text.split(/\n+/).map((l) => l.trim());
+  };
+  const type = async () => {
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('Delete');
+    for (const [i, l] of ['123456', '234567', '345678'].entries()) {
+      if (i) await page.keyboard.press('Enter');
+      await page.keyboard.insertText(l);
+    }
+    await page.keyboard.press('Control+Home');
+    await page.keyboard.press('ArrowRight');
+  };
+  // Keyboard: from after the first digit, two characters right and two lines down.
+  await type();
+  await page.keyboard.press('Control+Shift+F8');
+  for (const k of ['ArrowRight', 'ArrowRight', 'ArrowDown', 'ArrowDown'])
+    await page.keyboard.press(k);
+  await page.keyboard.press('Delete');
+  expect(await lines()).toEqual(['1456', '2567', '3678']);
+  // Mouse: Alt+drag over the same rectangle.
+  await type();
+  const from = (await caret.boundingBox())!;
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  const to = (await caret.boundingBox())!;
+  await page.keyboard.down('Alt');
+  await page.mouse.move(from.x + 1, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(to.x + 1, to.y + to.height / 2, { steps: 5 });
+  await page.mouse.up();
+  await page.keyboard.up('Alt');
+  await page.keyboard.press('Delete');
+  expect(await lines()).toEqual(['1456', '2567', '3678']);
+});

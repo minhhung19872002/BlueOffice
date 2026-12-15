@@ -3306,6 +3306,13 @@ function EditorInner({
         await controller.current?.run({ cmd: 'setSpelling', on: !s.spellingOn });
       },
     });
+    // Block (column) selection from the keyboard; Alt+drag selects one with the mouse.
+    r.register({
+      id: 'edit.blockSelect',
+      shortcut: 'Ctrl+Shift+F8',
+      isEnabled: hasDoc,
+      run: () => controller.current?.startBlockSelection(),
+    });
     // AutoFormat Now: the AutoFormat rules over the whole body (one undo step).
     r.register({
       id: 'format.autoFormat',

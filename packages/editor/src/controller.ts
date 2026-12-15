@@ -6,7 +6,7 @@ import type {
   EngineHost,
   ClipboardAccess,
 } from '@blueoffice/platform';
-import { keyToCommand } from './keys';
+import { blockMotion, keyToCommand } from './keys';
 import { DOC_REPEATABLE, RepeatTracker } from './repeat';
 import { clipboardHistory, type ClipboardHistory, type ClipItem } from './clipboard/history';
 import { CopyInFlight } from './clipboard/copyInFlight';
@@ -201,7 +201,34 @@ export class DocController {
   /** Ctrl+click on a hyperlink: follow it (BlueEditor opens the target). */
   onFollowLink: ((target: string) => void) | null = null;
 
+  /** A block (column) selection is being dragged (Alt held when the press started). */
+  private blockDrag = false;
+  /** Ctrl+Shift+F8 pressed: the arrows extend a block selection from the caret. */
+  private blockKeys = false;
+
+  /** Start a block selection at the caret, extended with the arrow keys (Ctrl+Shift+F8). */
+  startBlockSelection(): void {
+    this.blockKeys = true;
+  }
+
   pointer(e: PagePointer): void {
+    // Alt+drag: block selection (one rectangle across lines).
+    if (e.type === 'down' && e.alt && !e.ctrl && e.count === 1) {
+      this.blockDrag = true;
+      void this.run({ cmd: 'blockSelect', page: e.page, x: e.x, y: e.y });
+      return;
+    }
+    if (this.blockDrag) {
+      if (e.type === 'drag') {
+        this.drag({ cmd: 'blockSelect', page: e.page, x: e.x, y: e.y, extend: true });
+        return;
+      }
+      if (e.type === 'up') {
+        this.blockDrag = false;
+        return;
+      }
+      this.blockDrag = false;
+    }
     if (e.type === 'down' && e.ctrl && !e.shift && e.count === 1) {
       // Ctrl+click: a hyperlink is followed, other text selects its sentence.
       // One step of the queue: a copy pressed right after sees the sentence selected.
@@ -258,6 +285,19 @@ export class DocController {
         void this.run({ cmd: 'insertText', text: e.text });
         break;
       case 'key': {
+        // Block selection from the keyboard: the arrows extend it, Esc ends it.
+        if (this.blockKeys) {
+          const motion = blockMotion(e);
+          if (motion) {
+            void this.run({ cmd: 'blockMove', motion });
+            break;
+          }
+          this.blockKeys = false;
+          if (e.key === 'Escape') {
+            void this.run({ cmd: 'blockClear' });
+            break;
+          }
+        }
         const c = keyToCommand(e);
         // Enter on a selected equation edits it in the equation dialog. Decided in turn, once
         // the keys before it are applied (End then Enter splits after the equation).

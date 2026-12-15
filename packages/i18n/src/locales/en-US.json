@@ -467,6 +467,7 @@
       "exportPdfOptions": "Export PDF/A, tagged PDF…"
     },
     "edit": {
+      "blockSelect": "Block selection",
       "paste": "Paste",
       "copy": "Copy",
       "cut": "Cut",

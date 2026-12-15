@@ -467,6 +467,7 @@
       "exportPdfOptions": "Xuất PDF/A, PDF có thẻ…"
     },
     "edit": {
+      "blockSelect": "Chọn khối",
       "paste": "Dán",
       "copy": "Sao chép",
       "cut": "Cắt",

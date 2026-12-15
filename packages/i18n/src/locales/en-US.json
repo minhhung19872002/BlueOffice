@@ -299,6 +299,7 @@
       "icons": "Icons",
       "smartArt": "SmartArt",
       "screenshot": "Screenshot",
+      "screenClipping": "Screen clipping",
       "models3d": "3D Models",
       "timeline": "Timeline",
       "equation": "Equation",
@@ -17911,5 +17912,12 @@
       "insideH": "Inside horizontal border",
       "insideV": "Inside vertical border"
     }
+  },
+  "screenClip": {
+    "title": "Screen Clipping",
+    "hint": "Drag over the part of the screen to insert.",
+    "picture": "Captured screen",
+    "insert": "Insert selection",
+    "whole": "Insert whole screen"
   }
 }

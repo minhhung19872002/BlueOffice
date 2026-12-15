@@ -898,6 +898,21 @@ test('Screenshot inserts a picture of the picked screen', async ({ page }) => {
   await page.getByRole('tab', { name: 'Insert', exact: true }).click();
   await page.locator('[data-command="insert.screenshot"]').first().click();
   await expect.poll(async () => (await shot()).equals(before)).toBe(false);
+  // Screen Clipping: drag over a part; the dialog closes with the part inserted.
+  const after = await shot();
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+  await page.locator('[data-command="insert.screenClipping"]').first().click();
+  const area = page.getByTestId('screen-clip-area');
+  await expect(area.locator('img')).toBeVisible();
+  const box = (await area.boundingBox())!;
+  await page.mouse.move(box.x + 10, box.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 4 });
+  await page.mouse.up();
+  await expect(page.getByTestId('screen-clip-rect')).toBeVisible();
+  await page.getByTestId('screen-clip-insert').click();
+  await expect(page.getByTestId('screen-clip-dialog')).toHaveCount(0);
+  await expect.poll(async () => (await shot()).equals(after)).toBe(false);
   await page.getByRole('tab', { name: 'Home', exact: true }).click();
   await expect(page.locator('[data-command="edit.undo"]').first()).toHaveAttribute(
     'aria-disabled',

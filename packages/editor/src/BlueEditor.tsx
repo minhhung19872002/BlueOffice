@@ -191,6 +191,7 @@ import {
   PanelRight,
   Pilcrow,
   ArrowDownAZ,
+  Crop,
   Camera,
   ArrowRightToLine,
   SearchCheck,
@@ -315,6 +316,7 @@ import {
 } from './TableBorderPen';
 import { TabsDialog } from './TabsDialog';
 import { SwitchWindowsMenu } from './SwitchWindowsMenu';
+import { ScreenClipDialog } from './ScreenClipDialog';
 import { SortTextDialog } from './SortTextDialog';
 import { FindRecipientDialog } from './FindRecipientDialog';
 import { MergeBlockDialog, type MergeBlockKind } from './MergeBlockDialog';
@@ -827,6 +829,8 @@ function EditorInner({
   const [sortOpen, setSortOpen] = useState(false);
   /** Find › Go To dialog. */
   const [goToOpen, setGoToOpen] = useState(false);
+  /** Insert › Screenshot › Screen Clipping: the captured screen being clipped. */
+  const [screenClip, setScreenClip] = useState<Uint8Array | null>(null);
   /** Table Design › Borders: the pen border presets draw with. */
   const [tablePenState, setTablePenState] = useState<TablePen>(DEFAULT_TABLE_PEN);
   const tablePen = useRef<TablePen>(DEFAULT_TABLE_PEN);
@@ -2366,6 +2370,19 @@ function EditorInner({
             const png = await capture();
             if (png) await controller.current?.insertImage(png, 'Screenshot.png');
             view.current?.focus();
+          } catch (e) {
+            fail('errors.image', e);
+          }
+        },
+      });
+      // Screen Clipping: the captured screen, then the part dragged over.
+      r.register({
+        id: 'insert.screenClipping',
+        isEnabled: hasDoc,
+        run: async () => {
+          try {
+            const png = await capture();
+            if (png) setScreenClip(png);
           } catch (e) {
             fail('errors.image', e);
           }
@@ -5012,7 +5029,14 @@ function EditorInner({
             s('table.fromText', 'commands.table.fromText', <Table2 size={SMALL} />),
             item('insert.image', 'commands.insert.image', <Image size={ICON} />),
             ...(registry.has('insert.screenshot')
-              ? [s('insert.screenshot', 'commands.insert.screenshot', <Camera size={SMALL} />)]
+              ? [
+                  s('insert.screenshot', 'commands.insert.screenshot', <Camera size={SMALL} />),
+                  s(
+                    'insert.screenClipping',
+                    'commands.insert.screenClipping',
+                    <Crop size={SMALL} />,
+                  ),
+                ]
               : []),
             item('object.insert', 'commands.object.insert', <FileSpreadsheet size={ICON} />),
             s('object.updateLinks', 'commands.object.updateLinks', <RefreshCw size={SMALL} />),
@@ -7032,6 +7056,21 @@ function EditorInner({
                 onApply={(levels, apply) => {
                   closeDialog();
                   void runFocus({ cmd: 'defineList', levels, apply });
+                }}
+              />
+            )}
+            {screenClip && (
+              <ScreenClipDialog
+                png={screenClip}
+                onInsert={(png) => {
+                  setScreenClip(null);
+                  void controller.current
+                    ?.insertImage(png, 'Screen clipping.png')
+                    .then(() => focusDoc());
+                }}
+                onClose={() => {
+                  setScreenClip(null);
+                  focusDoc();
                 }}
               />
             )}

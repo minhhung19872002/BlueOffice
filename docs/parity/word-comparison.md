@@ -94,7 +94,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Illustrations › 3D Models | — | Chưa | có ở BlueSlide |
 | Illustrations › SmartArt | Smart diagram | Có | |
 | Illustrations › Chart | Chart | Có | |
-| Illustrations › Screenshot | Screenshot | Một phần | cửa sổ / màn hình chọn trong trình chọn của hệ thống (getDisplayMedia); chưa có Screen Clipping và ô thu nhỏ các cửa sổ |
+| Illustrations › Screenshot | Screenshot, Screen clipping | Có | cửa sổ / màn hình chọn trong trình chọn của hệ thống (getDisplayMedia) thay cho ô thu nhỏ; cắt vùng bằng kéo chuột hoặc chèn cả màn hình |
 | Media › Online Video | — | Chưa | |
 | Links › Link | Insert link | Có | |
 | Links › Bookmark | — | Chưa | engine đọc / giữ bookmark, chưa có lệnh chèn |

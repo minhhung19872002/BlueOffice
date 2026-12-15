@@ -299,6 +299,7 @@
       "icons": "Biểu tượng",
       "smartArt": "SmartArt",
       "screenshot": "Ảnh chụp màn hình",
+      "screenClipping": "Cắt vùng màn hình",
       "models3d": "Mô hình 3D",
       "timeline": "Dòng thời gian",
       "equation": "Phương trình",
@@ -17911,5 +17912,12 @@
       "insideH": "Viền ngang bên trong",
       "insideV": "Viền dọc bên trong"
     }
+  },
+  "screenClip": {
+    "title": "Cắt vùng màn hình",
+    "hint": "Kéo chuột trên phần màn hình cần chèn.",
+    "picture": "Màn hình đã chụp",
+    "insert": "Chèn vùng đã chọn",
+    "whole": "Chèn cả màn hình"
   }
 }

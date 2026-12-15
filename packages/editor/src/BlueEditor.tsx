@@ -335,6 +335,7 @@ import { TrainingPane } from './TrainingPane';
 import { MergeWizardPane } from './MergeWizardPane';
 import { docxToHtml } from './docxToHtml';
 import { OnlineVideoDialog, videoPoster } from './OnlineVideoDialog';
+import { ShapesMenu } from './ShapesMenu';
 import { MergeCheckDialog } from './MergeCheckDialog';
 import { MatchFieldsDialog, MergeBlockDialog, type MergeBlockKind } from './MergeBlockDialog';
 import { ParagraphBordersDialog } from './ParagraphBordersDialog';
@@ -2503,6 +2504,12 @@ function EditorInner({
         const res = await controller.current?.run({ cmd: 'removeToc' });
         if (res?.error) store.setState({ status: { kind: 'info', key: 'status.noToc' } });
       },
+    });
+    // Insert › Text Box: a text box at the caret, open for typing.
+    r.register({
+      id: 'insert.textBox',
+      isEnabled: hasDoc,
+      run: () => run({ cmd: 'insertShape', textBox: true, width: 144, height: 72 }),
     });
     // Insert › Online Video: a poster frame linked to the video's address.
     r.register({
@@ -5448,6 +5455,20 @@ function EditorInner({
               />,
             ),
             item('insert.image', 'commands.insert.image', <Image size={ICON} />),
+            custom(
+              'insert.shapes',
+              <ShapesMenu
+                disabled={noDoc}
+                onPick={(shape) =>
+                  void runFocus({
+                    cmd: 'insertShape',
+                    preset: shape.preset,
+                    width: shape.size[0],
+                    height: shape.size[1],
+                  })
+                }
+              />,
+            ),
             ...(registry.has('insert.screenshot')
               ? [
                   s('insert.screenshot', 'commands.insert.screenshot', <Camera size={SMALL} />),
@@ -5494,6 +5515,7 @@ function EditorInner({
           id: 'text',
           label: t('ribbon.groups.text'),
           items: [
+            item('insert.textBox', 'commands.insert.textBox', <TextCursorInput size={ICON} />),
             s('insert.field', 'commands.insert.field', <Braces size={SMALL} />),
             s('insert.control', 'commands.insert.control', <ListChecks size={SMALL} />),
             s('insert.xmlMapping', 'commands.insert.xmlMapping', <FileCode size={SMALL} />),

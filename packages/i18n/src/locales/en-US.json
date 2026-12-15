@@ -18088,5 +18088,21 @@
     "address": "Video address",
     "name": "Title (shown on the picture)",
     "insert": "Insert"
+  },
+  "shapes": {
+    "rect": "Rectangle",
+    "roundRect": "Rounded rectangle",
+    "ellipse": "Oval",
+    "triangle": "Triangle",
+    "rtTriangle": "Right triangle",
+    "diamond": "Diamond",
+    "pentagon": "Pentagon arrow",
+    "hexagon": "Hexagon",
+    "rightArrow": "Right arrow",
+    "leftArrow": "Left arrow",
+    "upArrow": "Up arrow",
+    "downArrow": "Down arrow",
+    "star5": "Five-point star",
+    "wedgeRectCallout": "Rectangular callout"
   }
 }

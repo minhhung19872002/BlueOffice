@@ -18088,5 +18088,21 @@
     "address": "Địa chỉ video",
     "name": "Tiêu đề (hiện trên ảnh)",
     "insert": "Chèn"
+  },
+  "shapes": {
+    "rect": "Hình chữ nhật",
+    "roundRect": "Hình chữ nhật bo góc",
+    "ellipse": "Hình bầu dục",
+    "triangle": "Tam giác",
+    "rtTriangle": "Tam giác vuông",
+    "diamond": "Hình thoi",
+    "pentagon": "Mũi tên ngũ giác",
+    "hexagon": "Lục giác",
+    "rightArrow": "Mũi tên phải",
+    "leftArrow": "Mũi tên trái",
+    "upArrow": "Mũi tên lên",
+    "downArrow": "Mũi tên xuống",
+    "star5": "Sao năm cánh",
+    "wedgeRectCallout": "Chú thích hình chữ nhật"
   }
 }

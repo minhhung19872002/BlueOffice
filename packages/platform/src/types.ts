@@ -1071,6 +1071,11 @@ export type EditCommand =
   | { cmd: 'insertField'; instr: string }
   | { cmd: 'insertNote'; endnote?: boolean; text?: string }
   | { cmd: 'setNoteText'; endnote?: boolean; id: number; text: string }
+  /**
+   * A shape (`preset`, §20.1.10.56 ST_ShapeType; default `rect`) or a text box anchored at the
+   * caret, `width` × `height` points; a text box opens for typing.
+   */
+  | { cmd: 'insertShape'; preset?: string; textBox?: boolean; width: number; height: number }
   | { cmd: 'newFromTemplate'; id: string; name: string }
   | { cmd: 'checkAdminFormat' }
   /** Correct the fixable Nghị định 30/2020 deviations (issue ids; all when omitted), one undoable edit. */

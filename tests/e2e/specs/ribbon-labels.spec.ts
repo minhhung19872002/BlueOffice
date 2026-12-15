@@ -1643,3 +1643,33 @@ test('Dragging the selection moves the text', async ({ page }) => {
   await page.keyboard.press('Control+z');
   await expect.poll(text).toBe('one two three');
 });
+
+// Insert › Shapes and Text Box: drawing objects at the caret; typing fills the text box.
+test('Shapes and text box insert drawing objects', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.keyboard.insertText('Before the shapes.');
+  await page.addStyleTag({ content: '[data-testid="caret"] { visibility: hidden !important; }' });
+  const canvas = page.locator('canvas').first();
+  const shot = () => canvas.screenshot();
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+  let before = await shot();
+  await page.getByTestId('shapes-menu').click();
+  await expect(page.locator('[data-shape-preset]')).toHaveCount(14);
+  await page.locator('[data-shape-preset="star5"]').click();
+  await expect.poll(async () => (await shot()).equals(before)).toBe(false);
+  // A text box takes the typed text.
+  await page.locator('canvas').first().focus();
+  await page.keyboard.press('Control+End');
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+  before = await shot();
+  await page.locator('[data-command="insert.textBox"]').first().click();
+  await expect.poll(async () => (await shot()).equals(before)).toBe(false);
+  // (The reading view shows the body text only: the typed text shows on the page.)
+  before = await shot();
+  await page.keyboard.insertText('Inside the box');
+  await expect.poll(async () => (await shot()).equals(before)).toBe(false);
+});

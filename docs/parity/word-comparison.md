@@ -89,7 +89,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Pages › Page Break | Page break | Có | |
 | Tables › Table (lưới, Insert Table, Draw, Convert text, Excel, Quick Tables) | Table, Text to table…, Quick Tables (danh sách, ma trận, tiêu đề phụ, lịch tháng) | Một phần | chưa có Draw Table, bảng tính nhúng |
 | Illustrations › Pictures | Picture | Có | |
-| Illustrations › Shapes | — | Chưa | engine tài liệu chưa có lệnh chèn hình |
+| Illustrations › Shapes | Shapes (14 hình: chữ nhật, bầu dục, tam giác, thoi, đa giác, mũi tên, sao, chú thích) | Một phần | chèn tại con trỏ cỡ mặc định; chưa vẽ bằng kéo chuột, chưa đủ thư viện hình |
 | Illustrations › Icons | Icons | Có | thư viện riêng |
 | Illustrations › 3D Models | — | Chưa | có ở BlueSlide |
 | Illustrations › SmartArt | Smart diagram | Có | |
@@ -101,7 +101,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Links › Cross-reference | References › Cross-reference | Có | Word có ở cả hai tab |
 | Comments › Comment | Insert › Comments, Review › New comment | Có | |
 | Header & Footer › Header, Footer, Page Number | Header, Footer, Page number | Có | |
-| Text › Text Box | — | Chưa | |
+| Text › Text Box | Text box | Một phần | hộp 2 × 1 inch tại con trỏ, gõ chữ ngay; chưa có thư viện hộp dựng sẵn, chưa vẽ bằng kéo chuột |
 | Text › Quick Parts (AutoText, Document Property, Field, Building Blocks Organizer) | Building blocks, Field… | Có | |
 | Text › WordArt | — | Chưa | |
 | Text › Drop Cap | Large initial | Có | |

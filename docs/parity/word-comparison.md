@@ -1,0 +1,299 @@
+# BlueDoc so với Word (bản desktop Microsoft 365 và bản web)
+
+Bảng đối chiếu từng tab, nhóm, lệnh của Word với BlueDoc. Nguồn phía Word: tài liệu công khai trên
+support.microsoft.com / learn.microsoft.com và quan sát black-box (clean-room, `CLAUDE.md`). Nguồn phía BlueDoc:
+ribbon trích từ bản web đang chạy (`tests/e2e`, 2026-12-15, cửa sổ 2560 px, tiếng Anh), `EditCommand`
+(`packages/platform/src/types.ts`) và `docs/parity/MATRIX.md`.
+
+Trạng thái: **Có** (dùng được như Word) · **Một phần** (có nhưng thiếu tuỳ chọn, hoặc nằm ở chỗ khác) · **Chưa** ·
+**Cố ý khác** (có lý do ghi bên cạnh) · **Ngoài phạm vi** (Copilot, dịch vụ AI / đám mây riêng của Microsoft).
+Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm lại.
+
+## File (Backstage)
+
+| Word | BlueDoc | Trạng thái | Ghi chú |
+|---|---|---|---|
+| Home (trang chủ Backstage) | New / Open / Recent | Một phần | không có trang Home riêng; New + Open + Recent tách mục |
+| New › Blank document | File › New | Có | |
+| New › Templates | New from template | Có | mẫu riêng (8 mẫu NĐ 30 + mẫu chung) |
+| Open › Recent, pinned | Open › Pinned and recent | Có | |
+| Open › Browse / This PC | Open › Browse | Có | |
+| Open › OneDrive / SharePoint | BlueDrive / host WOPI | Cố ý khác | kho của bộ Blue thay cho OneDrive |
+| Info › Properties | Info › Properties | Có | 13 thuộc tính core/app |
+| Info › Protect document | Info › Protect (mật khẩu, chỉ điền biểu mẫu, đánh dấu bản cuối) | Một phần | chưa có Restrict editing theo vùng người dùng |
+| Info › Inspect document | Check document | Có | thông tin cá nhân, nội dung ẩn, trợ năng, tương thích |
+| Info › Version history | Version history | Có | |
+| Info › Manage document (khôi phục bản chưa lưu) | — | Chưa | |
+| Save | Save (Ctrl+S) | Có | |
+| Save As | Save as | Có | .docx / .docm / .dotx / .dotm |
+| Save As › định dạng khác | PDF, HTML, MHT, Flat XML, EPUB, ODT | Có | |
+| Save a Copy | — | Một phần | dùng Save as |
+| Print (xem trước + thiết lập) | Print | Có | luồng in chung CORE-PRINT-001 |
+| Share › mời người | Share | Một phần | chỉ khi mở từ BlueDrive / server |
+| Share › gửi email / PDF đính kèm | — | Chưa | |
+| Export › Create PDF/XPS | Export PDF, PDF/A, PDF có thẻ | Có | không có XPS (Cố ý khác) |
+| Export › Change file type | Save as | Có | |
+| Transform (Sway) | — | Ngoài phạm vi | dịch vụ riêng của Microsoft |
+| Close | Close | Có | |
+| Account | Tài khoản BlueID | Cố ý khác | BlueID thay tài khoản Microsoft |
+| Options | Options (ngôn ngữ, giao diện, mật độ, chính tả) | Một phần | thiếu nhiều trang tuỳ chọn (Advanced, Trust Center, Save) |
+| Feedback | — | Ngoài phạm vi | |
+
+## Home
+
+| Word | BlueDoc | Trạng thái | Ghi chú |
+|---|---|---|---|
+| Undo / Redo | Undo, Redo | Có | thanh truy cập nhanh + Home |
+| Clipboard › Paste (tuỳ chọn dán) | Paste + tuỳ chọn dán | Có | CORE-PASTE-001 |
+| Clipboard › Paste Special | Paste special… | Có | |
+| Clipboard › Cut / Copy | Cut, Copy | Có | |
+| Clipboard › Format Painter | Format Painter | Có | |
+| Clipboard › ngăn Clipboard | Show clipboard history | Có | |
+| Font › Font, Size | Font, Font size | Có | |
+| Font › Grow / Shrink | Increase / Decrease font size | Có | |
+| Font › Change Case | Change case | Có | |
+| Font › Clear Formatting | Clear formatting | Có | |
+| Font › Bold / Italic / Underline (kiểu gạch) | Bold, Italic, Underline | Một phần | chưa có menu kiểu gạch chân trên ribbon (có trong hộp thoại) |
+| Font › Strikethrough, Sub/Superscript | Có đủ | Có | |
+| Font › Text Effects and Typography | — | Chưa | bóng / viền chữ có trong hộp thoại Font |
+| Font › Highlight, Font Color | Highlight, Font colour | Có | |
+| Font › hộp thoại Font (Ctrl+D) | Character effects… | Có | |
+| Font › Phonetic Guide, Enclose characters | Pronunciation guide…, Two lines in one… | Một phần | chưa có Enclose characters |
+| Paragraph › Bullets, Numbering (+ thư viện) | Bullets, Numbering, thư viện | Có | |
+| Paragraph › Multilevel List | Multilevel list | Có | |
+| Paragraph › Decrease / Increase Indent | Có | Có | |
+| Paragraph › Sort | Sort | Một phần | sắp tăng dần theo đoạn; chưa có hộp thoại Sort Text |
+| Paragraph › Show/Hide ¶ | Formatting marks | Có | |
+| Paragraph › Align L/C/R/Justify | Có | Có | |
+| Paragraph › Line and Paragraph Spacing | Line spacing | Có | |
+| Paragraph › Shading | Shading | Có | |
+| Paragraph › Borders (menu) | Borders | Một phần | 8 kiểu viền; chưa có đường chéo, đường kẻ ngang, Draw Table, hộp thoại Borders and Shading |
+| Paragraph › hộp thoại Paragraph | — | Chưa | thụt lề / giãn cách có ở tab Layout, chưa có hộp thoại đầy đủ |
+| Styles › gallery | Styles gallery | Có | |
+| Styles › ngăn Styles | Styles pane | Có | |
+| Editing › Find (Navigation) | Find | Có | CORE-FIND-001 |
+| Editing › Replace | Replace | Có | |
+| Editing › Select (All, Objects, Similar formatting, Selection Pane) | Select all | Một phần | chỉ Select all |
+| Voice › Dictate | Dictate | Có | qua provider |
+| Editor (Microsoft Editor) | Spelling and grammar | Một phần | ở tab Review |
+| Add-ins | Add-in (ADR-0014) | Một phần | danh mục tổ chức, mặc định tắt |
+| Copilot | — | Ngoài phạm vi | BlueAI là tính năng riêng |
+
+## Insert
+
+| Word | BlueDoc | Trạng thái | Ghi chú |
+|---|---|---|---|
+| Pages › Cover Page | Cover page | Có | |
+| Pages › Blank Page | — | Chưa | dùng hai Page break |
+| Pages › Page Break | Page break | Có | |
+| Tables › Table (lưới, Insert Table, Draw, Convert text, Excel, Quick Tables) | Table, Text to table… | Một phần | chưa có Draw Table, Quick Tables, bảng tính nhúng |
+| Illustrations › Pictures | Picture | Có | |
+| Illustrations › Shapes | — | Chưa | engine tài liệu chưa có lệnh chèn hình |
+| Illustrations › Icons | Icons | Có | thư viện riêng |
+| Illustrations › 3D Models | — | Chưa | có ở BlueSlide |
+| Illustrations › SmartArt | Smart diagram | Có | |
+| Illustrations › Chart | Chart | Có | |
+| Illustrations › Screenshot | — | Chưa | |
+| Media › Online Video | — | Chưa | |
+| Links › Link | Insert link | Có | |
+| Links › Bookmark | — | Chưa | engine đọc / giữ bookmark, chưa có lệnh chèn |
+| Links › Cross-reference | References › Cross-reference | Có | Word có ở cả hai tab |
+| Comments › Comment | Review › New comment | Một phần | chưa đặt ở tab Insert |
+| Header & Footer › Header, Footer, Page Number | Header, Footer, Page number | Có | |
+| Text › Text Box | — | Chưa | |
+| Text › Quick Parts (AutoText, Document Property, Field, Building Blocks Organizer) | Building blocks, Field… | Có | |
+| Text › WordArt | — | Chưa | |
+| Text › Drop Cap | Large initial | Có | |
+| Text › Signature Line | Signature line… | Có | |
+| Text › Date & Time | Field (DATE / TIME) | Một phần | chưa có hộp thoại Date and Time riêng |
+| Text › Object (đối tượng, Text from File) | Workbook object, Update links | Một phần | chưa có Text from File |
+| Symbols › Equation | Equation | Có | |
+| Symbols › Symbol | Symbol | Có | |
+| Content controls, legacy forms (tab Developer) | Content control…, Classic forms | Có | Word đặt ở tab Developer |
+
+## Draw
+
+| Word | BlueDoc | Trạng thái | Ghi chú |
+|---|---|---|---|
+| Tab Draw (bút, bút dạ, tẩy, chọn lasso) | — | Chưa | mực InkML có ở BlueSlide (CORE-INK-001), chưa có trong BlueDoc |
+| Ink to Shape / Ink to Math | — | Chưa | |
+| Drawing Canvas | — | Chưa | |
+| Replay ink | — | Chưa | |
+
+## Design
+
+| Word | BlueDoc | Trạng thái | Ghi chú |
+|---|---|---|---|
+| Themes | Themes | Có | chủ đề riêng của BlueOffice |
+| Style Set gallery | Style set (ô trang thu nhỏ) | Một phần | 4 bộ giãn cách; chưa đổi phông / màu tiêu đề theo bộ |
+| Colors | Colors | Có | |
+| Fonts | Fonts | Có | |
+| Paragraph Spacing | (trong Style set) | Một phần | Word tách nút riêng |
+| Effects | Effects | Có | |
+| Set as Default | — | Chưa | |
+| Watermark | Watermark | Có | |
+| Page Color | Page colour | Có | |
+| Page Borders | Page borders | Có | |
+
+## Layout
+
+| Word | BlueDoc | Trạng thái | Ghi chú |
+|---|---|---|---|
+| Page Setup › Margins, Orientation, Size, Columns | Có đủ | Có | |
+| Page Setup › Breaks | Insert › Page break, Section break | Một phần | chưa có menu Breaks ở tab Layout (column / text wrapping break) |
+| Page Setup › Line Numbers | Line numbers | Có | |
+| Page Setup › Hyphenation | Hyphenation | Có | quy tắc riêng, ADR-0011 |
+| Page Setup › Text Direction | Page text direction | Có | |
+| Page Setup › hộp thoại Page Setup | Page setup… | Có | |
+| Paragraph › Indent Left / Right | Left, Right | Có | |
+| Paragraph › Spacing Before / After | Before, After | Có | |
+| Arrange › Position | Picture position | Một phần | chỉ ảnh trôi nổi, tắt khi không chọn ảnh |
+| Arrange › Wrap Text | — | Chưa | cần lệnh engine |
+| Arrange › Bring Forward / Send Backward | — | Chưa | cần lệnh engine (BlueSlide đã có `zOrder`) |
+| Arrange › Selection Pane | — | Chưa | |
+| Arrange › Align, Group, Rotate | — | Chưa | |
+
+## References
+
+| Word | BlueDoc | Trạng thái | Ghi chú |
+|---|---|---|---|
+| Table of Contents (gallery, Custom, Remove) | Table of contents | Có | |
+| Add Text | — | Chưa | |
+| Update Table | Update table | Có | |
+| Footnotes › Insert Footnote / Endnote | Insert footnote, Insert endnote | Có | |
+| Footnotes › Next Footnote, Show Notes | Notes pane | Một phần | chưa có Next Footnote |
+| Footnotes › hộp thoại (Convert…) | Convert notes | Có | |
+| Research › Search / Researcher | — | Ngoài phạm vi | dịch vụ tìm kiếm của Microsoft |
+| Citations › Insert Citation, Manage Sources, Style, Bibliography | Có đủ | Có | |
+| Captions › Insert Caption, Table of Figures, Cross-reference | Có đủ | Có | |
+| Captions › Update Table (of figures) | Update fields | Một phần | |
+| Index › Mark Entry, Insert Index | Mark entry, Insert index | Có | |
+| Index › Update Index | Update fields | Một phần | |
+| Table of Authorities › Mark Citation, Insert | Mark citation, Insert table of authorities | Có | |
+| Fields (Update, codes, lock, unlink) | Fields group | Cố ý khác | Word chỉ có qua phím tắt / menu chuột phải; BlueDoc thêm nhóm |
+
+## Mailings
+
+| Word | BlueDoc | Trạng thái | Ghi chú |
+|---|---|---|---|
+| Create › Envelopes, Labels | Envelopes, Labels | Có | |
+| Start Mail Merge (kiểu tài liệu, trình hướng dẫn) | — | Một phần | kiểu tài liệu chọn khi trộn; chưa có trình hướng dẫn từng bước |
+| Select Recipients | Select recipients | Có | CSV / sổ tính / danh sách mới |
+| Edit Recipient List | Edit recipient list | Có | bật khi đã có nguồn |
+| Highlight Merge Fields | — | Chưa | |
+| Address Block, Greeting Line | — | Chưa | dùng Insert merge field |
+| Insert Merge Field | Insert merge field | Có | |
+| Rules | Rules | Có | |
+| Match Fields | — | Chưa | |
+| Update Labels | (lệnh engine `mergeUpdateLabels`) | Một phần | chưa có nút |
+| Preview Results, First / Previous / Next / Last | Preview results, Previous, Next | Một phần | chưa có First / Last / Find recipient |
+| Check for Errors | — | Chưa | |
+| Finish & Merge (in, tài liệu, email) | Merge to document, Merge to PDF, Finish & merge | Một phần | chưa gửi email |
+
+## Review
+
+| Word | BlueDoc | Trạng thái | Ghi chú |
+|---|---|---|---|
+| Proofing › Spelling & Grammar (Editor) | Check spelling and grammar | Có | tiếng Việt + tiếng Anh |
+| Proofing › Thesaurus | Thesaurus | Có | |
+| Proofing › Word Count | Word Count | Có | |
+| Speech › Read Aloud | Read aloud | Có | |
+| Accessibility › Check Accessibility | Check document | Có | |
+| Language › Translate | Translate, Translate document | Có | qua provider |
+| Language › Language (proofing) | Proofing language… | Có | |
+| Comments › New, Delete, Previous, Next, Show Comments | Có đủ | Có | |
+| Comments › Resolve, @mention | Resolve comment, @mention | Có | |
+| Tracking › Track Changes (+ Lock Tracking) | Track changes, Lock tracking… | Có | |
+| Tracking › Display for Review (Simple / All / No / Original) | How changes appear | Có | |
+| Tracking › Show Markup | Marks to show | Có | |
+| Tracking › Reviewing Pane | Change list pane / bottom | Có | |
+| Changes › Accept / Reject / Previous / Next | Có đủ | Có | |
+| Compare › Compare, Combine | Compare with original…, Combine revisions… | Có | |
+| Protect › Block Authors | — | Ngoài phạm vi | cần SharePoint |
+| Protect › Restrict Editing | Save with password, Restrict to form filling… | Một phần | chưa có ngoại lệ theo người dùng |
+| Ink › Hide Ink | — | Chưa | |
+| OneNote › Linked Notes | — | Ngoài phạm vi | |
+| Check administrative format (NĐ 30) | Check administrative format | Cố ý khác | tính năng riêng cho văn bản hành chính Việt Nam |
+
+## View
+
+| Word | BlueDoc | Trạng thái | Ghi chú |
+|---|---|---|---|
+| Views › Read Mode, Print Layout, Web Layout | Có đủ | Có | |
+| Views › Outline, Draft | Outline, Draft | Có | |
+| Immersive › Focus, Immersive Reader | Focus, Focused reader | Có | |
+| Page Movement › Vertical / Side to Side | — | Chưa | |
+| Show › Ruler, Gridlines, Navigation Pane | Ruler, Navigation pane | Một phần | chưa có Gridlines |
+| Zoom › Zoom, 100 %, One Page, Multiple Pages, Page Width | Zoom in / out, 100 %, Fit width | Một phần | chưa có One Page, Multiple Pages, hộp thoại Zoom |
+| Window › New Window, Arrange All, Split | Có đủ | Có | |
+| Window › View Side by Side, Synchronous Scrolling, Reset Window Position | Có đủ | Có | hai nút sau bật khi đang so sánh |
+| Window › Switch Windows | — | Chưa | |
+| Macros › View / Record Macros | BlueScript editor, Record actions, View macros (VBA) | Cố ý khác | VBA chỉ xem, không chạy; tự động hoá bằng BlueScript (ADR-0012) |
+| SharePoint › Properties | — | Ngoài phạm vi | |
+
+## Help
+
+| Word | BlueDoc | Trạng thái | Ghi chú |
+|---|---|---|---|
+| Tab Help (Help, Contact Support, Feedback, Show Training, What's New) | — | Chưa | ô tìm lệnh Alt+Q đã có |
+
+## Tab ngữ cảnh
+
+| Word | BlueDoc | Trạng thái | Ghi chú |
+|---|---|---|---|
+| Table Design (kiểu bảng, shading, borders) | Table tools | Một phần | có viền / tô nền / hàng tiêu đề; thiếu gallery kiểu bảng đầy đủ, Border Painter |
+| Table Layout (chèn / xoá / gộp / tách, kích thước, căn, sort, formula, convert) | Table tools | Có | |
+| Picture Format (điều chỉnh, kiểu, viền, hiệu ứng, crop, alt text, wrap) | Picture position | Một phần | bộ công cụ ảnh có ở BlueSlide / BlueSheet; BlueDoc mới có vị trí |
+| Header & Footer (khác trang đầu / chẵn lẻ, liên kết, vị trí) | Header & footer tools | Có | |
+| Equation (công cụ, ký hiệu, cấu trúc) | Equation tools | Có | sửa tại chỗ ADR-0015 |
+| Chart Design / Format | Chart tools | Có | |
+| SmartArt Design / Format | SmartArt tools | Có | |
+| Shape Format | — | Chưa | chưa có hình trong BlueDoc |
+
+## Ngoài ribbon
+
+| Word | BlueDoc | Trạng thái | Ghi chú |
+|---|---|---|---|
+| Thanh trạng thái (trang, số từ, ngôn ngữ, track changes, chế độ xem, zoom) | Status bar | Có | |
+| Menu chuột phải | Context menu | Có | |
+| Mini toolbar | Thanh nổi | Có | |
+| KeyTips (Alt) | KeyTips | Có | |
+| Phím tắt chuẩn | Phím tắt | Có | `docs/ui/shortcuts.md` |
+| Tell me / Search (Alt+Q) | Find a command (Alt+Q) | Có | |
+| AutoCorrect, AutoFormat as you type | AutoCorrect options… | Một phần | chưa có ở header / footer / text box |
+| Đồng tác giả thời gian thực | Cộng tác (Yrs) | Có | khi mở từ host |
+| Lịch sử phiên bản | Version history | Có | |
+| Thu gọn ribbon, ribbon đơn giản | Có | Có | |
+| Thước ngang / dọc | Ruler | Có | |
+| Quick Access Toolbar tuỳ biến | Có | Có | |
+| Copilot | — | Ngoài phạm vi | |
+
+## Tổng (2026-12-15)
+
+| Phần | Có | Một phần | Chưa | Cố ý khác | Ngoài phạm vi | Hàng |
+|---|---|---|---|---|---|---|
+| File (Backstage) | 14 | 5 | 2 | 2 | 2 | 25 |
+| Home | 25 | 7 | 2 | 0 | 1 | 35 |
+| Insert | 15 | 4 | 8 | 0 | 0 | 27 |
+| Draw | 0 | 0 | 4 | 0 | 0 | 4 |
+| Design | 7 | 2 | 1 | 0 | 0 | 10 |
+| Layout | 7 | 2 | 4 | 0 | 0 | 13 |
+| References | 8 | 3 | 1 | 1 | 1 | 14 |
+| Mailings | 5 | 4 | 4 | 0 | 0 | 13 |
+| Review | 15 | 1 | 1 | 1 | 2 | 20 |
+| View | 5 | 2 | 2 | 1 | 1 | 11 |
+| Help | 0 | 0 | 1 | 0 | 0 | 1 |
+| Tab ngữ cảnh | 5 | 2 | 1 | 0 | 0 | 8 |
+| Ngoài ribbon | 11 | 1 | 0 | 0 | 1 | 13 |
+| **Tổng** | **117** | **33** | **31** | **5** | **8** | **194** |
+
+Đạt (Có + Cố ý khác + ½ Một phần, không tính Ngoài phạm vi): 138.5/186 = 74 %
+
+## Thứ tự làm tiếp (việc người dùng Word gặp hằng ngày trước)
+
+1. Hộp thoại Paragraph (Home › Paragraph launcher) và hộp thoại Borders and Shading cho đoạn — chỉ TypeScript, engine đã có `props` / `setBorders`.
+2. Layout › Breaks (column, text wrapping) và Insert › Blank Page — kiểm lệnh engine `insertSectionBreak` / ngắt cột.
+3. Insert › Bookmark, Date & Time (hộp thoại), Comment ở tab Insert.
+4. View › One Page / Multiple Pages / hộp thoại Zoom, Gridlines, Switch Windows.
+5. Mailings › Highlight Merge Fields, Address Block, Greeting Line, First / Last record, Check for Errors.
+6. Cần engine Rust (chờ biên dịch): Shapes, Text Box, WordArt, Wrap Text, thứ tự lớp, Selection Pane, Picture Format, tab Draw.

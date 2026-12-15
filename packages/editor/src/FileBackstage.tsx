@@ -445,6 +445,18 @@ export function FileBackstage(p: FileBackstageProps) {
       enabled: commands.has('file.save') && commands.enabled('file.save'),
       onSelect: () => commands.run('file.save'),
     },
+    // Save a Copy: a new file; the open document keeps its name and place.
+    ...(commands.has('file.saveCopy')
+      ? [
+          {
+            id: 'saveCopy',
+            label: t('backstage.nav.saveCopy'),
+            command: 'file.saveCopy',
+            enabled: commands.enabled('file.saveCopy'),
+            onSelect: () => commands.run('file.saveCopy'),
+          },
+        ]
+      : []),
     {
       id: 'saveAs',
       label: t('backstage.nav.saveAs'),

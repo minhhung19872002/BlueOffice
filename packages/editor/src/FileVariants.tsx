@@ -116,3 +116,9 @@ export function saveName(
 ): string {
   return withExtension(name, variantOf(variant)?.ext ?? fallback);
 }
+
+/** The name a copy is offered under: "Report - Copy.docx" (suffix from the UI language). */
+export function copyName(name: string, suffix: string): string {
+  const dot = name.lastIndexOf('.');
+  return dot > 0 ? `${name.slice(0, dot)} - ${suffix}${name.slice(dot)}` : `${name} - ${suffix}`;
+}

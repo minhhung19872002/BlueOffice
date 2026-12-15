@@ -27,7 +27,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Save | Save (Ctrl+S) | Có | |
 | Save As | Save as | Có | .docx / .docm / .dotx / .dotm |
 | Save As › định dạng khác | PDF, HTML, MHT, Flat XML, EPUB, ODT | Có | |
-| Save a Copy | — | Một phần | dùng Save as |
+| Save a Copy | Save a copy | Có | tệp mới "… - Copy"; tài liệu đang mở giữ tên và trạng thái chưa lưu |
 | Print (xem trước + thiết lập) | Print | Có | luồng in chung CORE-PRINT-001 |
 | Share › mời người | Share | Một phần | chỉ khi mở từ BlueDrive / server |
 | Share › gửi email / PDF đính kèm | — | Chưa | |

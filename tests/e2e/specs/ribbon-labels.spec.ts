@@ -675,3 +675,20 @@ test('Underline color underlines the selection in a colour', async ({ page }) =>
     'true',
   );
 });
+
+// File › Save a Copy: a new file named "… - Copy"; the open document keeps its name.
+test('Save a copy downloads a copy and keeps the document', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.keyboard.insertText('Draft');
+  await page.getByTestId('file-tab').click();
+  const download = page.waitForEvent('download');
+  await page.locator('[data-section="saveCopy"]').click();
+  expect((await download).suggestedFilename()).toBe('New document - Copy.docx');
+  await expect(page.getByTestId('status-info')).toHaveText(/^Copy saved as /);
+  // Still the unsaved original.
+  await expect(page.getByText('Not saved')).toBeVisible();
+});

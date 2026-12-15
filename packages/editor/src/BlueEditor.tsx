@@ -326,7 +326,7 @@ import {
   reviewErrorKey,
 } from './TrackingControls';
 import { PasswordDialog, SavePasswordPanel } from './SecurityPanels';
-import { SaveAsTypeDialog, planOpen, saveName } from './FileVariants';
+import { SaveAsTypeDialog, copyName, planOpen, saveName } from './FileVariants';
 import {
   BlockGalleryMenu,
   BlocksOrganizer,
@@ -1670,6 +1670,29 @@ function EditorInner({
       shortcut: 'F12',
       isEnabled: hasDoc,
       run: () => setSaveAsType(true),
+    });
+    // Save a Copy: the document's bytes to a new file; the open document keeps its file
+    // and its unsaved state.
+    r.register({
+      id: 'file.saveCopy',
+      isEnabled: hasDoc,
+      run: async () => {
+        const s = store.getState();
+        if (!s.doc) return;
+        try {
+          await controller.current?.idle();
+          const bytes = await platform.engine.saveDocx();
+          const name = copyName(saveName(s.doc.name, s.doc.variant, 'docx'), t('status.copySuffix'));
+          const doc = await platform.storage.saveAs(name, bytes);
+          if (doc) {
+            store.setState({
+              status: { kind: 'info', key: 'status.savedCopy', params: { name: doc.ref.name } },
+            });
+          }
+        } catch (e) {
+          fail('errors.save', e);
+        }
+      },
     });
     r.register({
       id: 'file.saveAsType',

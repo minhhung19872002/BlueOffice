@@ -52,7 +52,7 @@ export interface BackstagePropertiesAccess {
 }
 
 export type BackstagePageId =
-  'new' | 'open' | 'info' | 'saveAs' | 'print' | 'share' | 'export' | 'options';
+  'home' | 'new' | 'open' | 'info' | 'saveAs' | 'print' | 'share' | 'export' | 'options';
 
 export interface FileBackstageProps {
   app: VariantApp;
@@ -214,7 +214,7 @@ const DENSITIES = ['normal', 'compact', 'touch'] as const;
 export function FileBackstage(p: FileBackstageProps) {
   const { t, i18n } = useTranslation();
   const { app, open, onClose, commands } = p;
-  const [page, setPage] = useState<string>(p.initialPage ?? (p.hasDocument ? 'info' : 'open'));
+  const [page, setPage] = useState<string>(p.initialPage ?? (p.hasDocument ? 'info' : 'home'));
   const [props, setProps] = useState<DocProperties | null>(null);
   const [recent, setRecent] = useState<RecentFile[]>([]);
   const { pinned, toggle } = usePinnedFiles(p.shell, app);
@@ -227,7 +227,7 @@ export function FileBackstage(p: FileBackstageProps) {
   if (wasOpen !== open) {
     setWasOpen(open);
     if (open) {
-      setPage(p.initialPage ?? (hasDocument ? 'info' : 'open'));
+      setPage(p.initialPage ?? (hasDocument ? 'info' : 'home'));
       setProps(null);
     }
   }
@@ -407,7 +407,34 @@ export function FileBackstage(p: FileBackstageProps) {
     </>
   );
 
+  const recentFiles = (
+    <BackstageFiles
+      title={t('backstage.open.recent')}
+      files={files}
+      empty={t('backstage.open.noRecent')}
+      canOpen={!!p.openPath}
+      onOpen={openFile}
+      onTogglePin={(f) => toggle({ name: f.name, path: f.id })}
+      pinLabel={t('backstage.open.pin')}
+      unpinLabel={t('backstage.open.unpin')}
+    />
+  );
+
   const sections: BackstageSection[] = [
+    // Home: a new document, browsing and the recent files on one page.
+    {
+      id: 'home',
+      label: t('backstage.nav.home'),
+      content: (
+        <>
+          <BackstageCommands
+            title={t('backstage.nav.new')}
+            commands={list([...BACKSTAGE_COMMANDS.new, 'file.open'])}
+          />
+          {recentFiles}
+        </>
+      ),
+    },
     {
       id: 'new',
       label: t('backstage.nav.new'),
@@ -422,16 +449,7 @@ export function FileBackstage(p: FileBackstageProps) {
             title={t('backstage.open.browse')}
             commands={list(BACKSTAGE_COMMANDS.browse)}
           />
-          <BackstageFiles
-            title={t('backstage.open.recent')}
-            files={files}
-            empty={t('backstage.open.noRecent')}
-            canOpen={!!p.openPath}
-            onOpen={openFile}
-            onTogglePin={(f) => toggle({ name: f.name, path: f.id })}
-            pinLabel={t('backstage.open.pin')}
-            unpinLabel={t('backstage.open.unpin')}
-          />
+          {recentFiles}
         </>
       ),
     },

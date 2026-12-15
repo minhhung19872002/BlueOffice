@@ -8979,6 +8979,7 @@
   "backstage": {
     "back": "Back",
     "nav": {
+      "home": "Home",
       "new": "New",
       "open": "Open",
       "info": "Info",

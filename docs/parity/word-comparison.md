@@ -13,7 +13,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 
 | Word | BlueDoc | Trạng thái | Ghi chú |
 |---|---|---|---|
-| Home (trang chủ Backstage) | New / Open / Recent | Một phần | không có trang Home riêng; New + Open + Recent tách mục |
+| Home (trang chủ Backstage) | Home (New, Open, Recent) | Có | trang mặc định khi chưa mở tài liệu; có tài liệu thì mở Info |
 | New › Blank document | File › New | Có | |
 | New › Templates | New from template | Có | mẫu riêng (8 mẫu NĐ 30 + mẫu chung) |
 | Open › Recent, pinned | Open › Pinned and recent | Có | |

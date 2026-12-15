@@ -59,7 +59,8 @@ test('edits the title on File › Info, saves, reopens: the title is kept', asyn
   // Reopen through File › Open › browse.
   await page.reload();
   await page.getByTestId('file-tab').click();
-  await expect(page.getByTestId('backstage')).toHaveAttribute('data-page', 'open');
+  // No document: the Home page (new, browse, recent files).
+  await expect(page.getByTestId('backstage')).toHaveAttribute('data-page', 'home');
   const chooser = page.waitForEvent('filechooser');
   await page.locator('[data-testid="backstage"] [data-command="file.open"]').click();
   await (await chooser).setFiles(path);

@@ -327,6 +327,7 @@ import { QuickTablesMenu, quickTableCommands, quickTableSpec } from './QuickTabl
 import { loadDesignDefaults, saveDesignDefaults } from './designDefaults';
 import { TrainingPane } from './TrainingPane';
 import { MergeWizardPane } from './MergeWizardPane';
+import { MergeCheckDialog } from './MergeCheckDialog';
 import { MatchFieldsDialog, MergeBlockDialog, type MergeBlockKind } from './MergeBlockDialog';
 import { ParagraphBordersDialog } from './ParagraphBordersDialog';
 import { DateTimeDialog } from './DateTimeDialog';
@@ -842,6 +843,9 @@ function EditorInner({
   const [mergeBlock, setMergeBlock] = useState<MergeBlockKind | null>(null);
   /** Mailings › Match Fields dialog. */
   const [matchFieldsOpen, setMatchFieldsOpen] = useState(false);
+  /** Mailings › Check for Errors dialog. */
+  const [mergeCheckOpen, setMergeCheckOpen] = useState(false);
+  const saveDocxForCheck = useCallback(() => basePlatform.engine.saveDocx(), [basePlatform]);
   /** Mailings › Find Recipient dialog. */
   const [findRecipientOpen, setFindRecipientOpen] = useState(false);
   /** Home › Paragraph › Sort dialog. */
@@ -2925,6 +2929,11 @@ function EditorInner({
       isEnabled: hasDoc,
       isChecked: (s) => s.taskPanes.includes('mergeWizard'),
       run: (s) => store.setState({ taskPanes: togglePaneShown(s.taskPanes, 'mergeWizard') }),
+    });
+    r.register({
+      id: 'mailings.checkErrors',
+      isEnabled: hasData,
+      run: () => setMergeCheckOpen(true),
     });
     r.register({
       id: 'mailings.matchFields',
@@ -5839,6 +5848,11 @@ function EditorInner({
               'commands.mailings.findRecipient',
               <SearchCheck size={SMALL} />,
             ),
+            sl(
+              'mailings.checkErrors',
+              'commands.mailings.checkErrors',
+              <ListChecks size={SMALL} />,
+            ),
           ],
         },
         {
@@ -7389,6 +7403,20 @@ function EditorInner({
                 run={runCommand}
                 onClose={() => {
                   setFindRecipientOpen(false);
+                  focusDoc();
+                }}
+              />
+            )}
+            {mergeCheckOpen && (
+              <MergeCheckDialog
+                merge={state.merge}
+                saveDocx={saveDocxForCheck}
+                onMatchFields={() => {
+                  setMergeCheckOpen(false);
+                  setMatchFieldsOpen(true);
+                }}
+                onClose={() => {
+                  setMergeCheckOpen(false);
                   focusDoc();
                 }}
               />

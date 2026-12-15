@@ -25,6 +25,7 @@ export * from './cite';
 export type * from './mailMerge';
 export { emlDraftsProvider, emlMessage, emlName, headerText } from './emlDrafts';
 export { crc32, zipStore } from './zip';
+export { unzipEntries } from './unzip';
 export * from './people';
 export { PASSWORD_REQUIRED, WRONG_PASSWORD, policyBlocksCommand } from './types';
 export {

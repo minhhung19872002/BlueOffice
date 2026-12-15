@@ -188,7 +188,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Match Fields | Match fields | Có | chọn cột cho 11 phần địa chỉ, lưu theo bộ cột của nguồn; Address Block / Greeting Line dùng theo |
 | Update Labels | Update labels | Có | |
 | Preview Results, First / Previous / Next / Last, Go to Record | Preview results, First, Previous, ô số bản ghi, Next, Last , Find recipient | Có | |
-| Check for Errors | — | Chưa | |
+| Check for Errors | Check for errors | Một phần | liệt kê trường trộn (thân, đầu / chân trang, chú thích) không có cột trong danh sách người nhận, mở Match Fields; chưa có chế độ "trộn thử rồi báo lỗi" |
 | Finish & Merge (in, tài liệu, email) | Merge to document, Merge to PDF, Finish & merge (tài liệu, PDF, email) | Có | email qua dịch vụ gửi thư của máy chủ; không có thì lưu bản nháp .eml trong .zip để gửi bằng ứng dụng thư |
 
 ## Review

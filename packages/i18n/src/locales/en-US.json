@@ -755,6 +755,7 @@
       "toc": "Table of Contents"
     },
     "mailings": {
+      "checkErrors": "Check for errors",
       "wizard": "Step-by-step merge wizard",
       "matchFields": "Match fields",
       "selectRecipients": "Select recipients",
@@ -18049,5 +18050,11 @@
         "mailings_wizard": "Follow the mail merge steps: recipients, fields, preview and finish."
       }
     }
+  },
+  "mergeCheck": {
+    "title": "Check for Errors",
+    "checking": "Checking the merge fields…",
+    "none": "No mail merge errors have been found ({{count}} recipients).",
+    "missing": "These merge fields of the document are not in the recipient list {{source}}, so they would merge empty:"
   }
 }

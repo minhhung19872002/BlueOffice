@@ -755,6 +755,7 @@
       "toc": "Mục lục"
     },
     "mailings": {
+      "checkErrors": "Kiểm tra lỗi",
       "wizard": "Trình hướng dẫn trộn thư",
       "matchFields": "Ghép trường",
       "selectRecipients": "Chọn nguồn dữ liệu",
@@ -18049,5 +18050,11 @@
         "mailings_wizard": "Làm theo các bước trộn thư: người nhận, trường, xem trước và hoàn tất."
       }
     }
+  },
+  "mergeCheck": {
+    "title": "Kiểm tra lỗi",
+    "checking": "Đang kiểm tra các trường trộn…",
+    "none": "Không phát hiện lỗi trộn thư ({{count}} người nhận).",
+    "missing": "Các trường trộn sau của tài liệu không có trong danh sách người nhận {{source}} nên sẽ trộn ra rỗng:"
   }
 }

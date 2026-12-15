@@ -1283,3 +1283,36 @@ test('Design set as default applies to new documents', async ({ page }) => {
   // Capitals: Heading 1 at 14 pt (16 pt in the built-in design).
   await expect(page.getByTestId('font-size')).toHaveValue('14');
 });
+
+// Mailings › Check for Errors: merge fields the recipient list has no column for.
+test('Mailings check for errors lists fields missing from the list', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.getByRole('tab', { name: 'Mailings', exact: true }).click();
+  const pick = async (name: string, csv: string) => {
+    const chooser = page.waitForEvent('filechooser');
+    await page.locator('[data-command="mailings.selectRecipients"]').first().click();
+    await (await chooser).setFiles({ name, mimeType: 'text/csv', buffer: Buffer.from(csv) });
+  };
+  await pick('people.csv', 'FirstName,City\nAlice,Hue\n');
+  await page.locator('[data-command="mailings.greetingLine"]').first().click();
+  const block = page.getByTestId('merge-block-dialog');
+  await block.getByTestId('merge-block-ok').click();
+  await expect(block).toHaveCount(0);
+  const check = page.getByTestId('merge-check-dialog');
+  await page.locator('[data-command="mailings.checkErrors"]').first().click();
+  await expect(check.getByTestId('merge-check-result')).toContainText(
+    'No mail merge errors have been found',
+  );
+  await check.getByRole('button', { name: 'OK' }).click();
+  await expect(check).toHaveCount(0);
+  // Another list without FirstName: the greeting's field would merge empty.
+  await pick('others.csv', 'Name,City\nBob,Hanoi\n');
+  await page.locator('[data-command="mailings.checkErrors"]').first().click();
+  await expect(check.getByTestId('merge-check-missing')).toHaveText('«FirstName»');
+  await check.getByRole('button', { name: 'Match fields' }).click();
+  await expect(page.getByTestId('match-fields-dialog')).toBeVisible();
+});

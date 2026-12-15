@@ -1142,6 +1142,7 @@ function EditorInner({
     paneOptions.current = viewOptions;
     const v = new DocumentView(viewHost.current, platform.engine, {
       ...viewOptions,
+      fitNarrow: true,
       onPointer: (e) => {
         if (e.type === 'down') activatePane(0);
         viewOptions.onPointer?.(e);

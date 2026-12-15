@@ -58,3 +58,22 @@ for (const scheme of ['light', 'dark'] as const) {
     });
   }
 }
+
+test('BlueDoc fits the page width on a phone and keeps 100 % on a wide window', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 740 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  const zoom = page.getByTestId('status-zoom');
+  await expect(zoom).not.toHaveText(/100\s*%/);
+  const box = await page.locator('canvas').first().boundingBox();
+  expect(box, 'the page is drawn').not.toBeNull();
+  expect(box!.x).toBeGreaterThanOrEqual(0);
+  expect(box!.x + box!.width).toBeLessThanOrEqual(375);
+
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await expect(page.getByTestId('status-zoom')).toHaveText(/100\s*%/);
+});

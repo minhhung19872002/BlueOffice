@@ -45,6 +45,11 @@ export interface DocumentViewOptions {
   /** Extra pages rendered above/below the viewport. */
   overscan?: number;
   onPageChange?: (page: number) => void;
+  /**
+   * Zoom to page width when a document opens in a viewport narrower than its first page
+   * (phones, tablets in portrait, narrow browser windows); wider viewports keep 100 %.
+   */
+  fitNarrow?: boolean;
   onZoomChange?: (zoom: number) => void;
   onInput?: (e: ImeEvent) => void;
   onPointer?: (e: PagePointer) => void;
@@ -172,7 +177,7 @@ export class DocumentView {
     private readonly engine: EngineHost,
     opts: DocumentViewOptions = {},
   ) {
-    this.opts = { pageGap: 16, overscan: 1, ...opts };
+    this.opts = { pageGap: 16, overscan: 1, fitNarrow: false, ...opts };
     this.glyphs = new GlyphStore(engine);
     this.images = new ImageStore(engine);
     this.scroller = document.createElement('div');
@@ -244,6 +249,11 @@ export class DocumentView {
     this.slots = info.pages.map((_, i) => this.makeSlot(i));
     this.currentPage = -1;
     this.layoutSlots();
+    const page = info.pages[0]?.width;
+    if (this.opts.fitNarrow && this.zoomValue === 1 && page) {
+      const room = this.scroller.clientWidth - 2 * this.opts.pageGap - 16;
+      if (room > 0 && page * PX_PER_PT > room) this.fitWidth();
+    }
   }
 
   /**

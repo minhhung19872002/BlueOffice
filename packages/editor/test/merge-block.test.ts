@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { findRecipient } from '../src/FindRecipientDialog';
 import { addressFields, greetingField } from '../src/MergeBlockDialog';
 
 describe('address block and greeting line fields', () => {
@@ -25,5 +26,27 @@ describe('address block and greeting line fields', () => {
     expect(greetingField(['Email', 'Name'])).toBe('Name');
     expect(greetingField(['Email'])).toBe('Email');
     expect(greetingField([])).toBeNull();
+  });
+});
+
+describe('find recipient', () => {
+  const rows = [
+    { index: 0, values: ['Alice', 'Hue'], included: true, position: 0 },
+    { index: 1, values: ['Bob', 'Hanoi'], included: false },
+    { index: 2, values: ['Carol', 'Hanoi'], included: true, position: 1 },
+    { index: 3, values: ['Dan', 'Hue'], included: true, position: 2 },
+  ];
+
+  it('finds the next listed record after the one shown, wrapping', () => {
+    expect(findRecipient(rows, 'hue', -1, null)).toBe(0);
+    expect(findRecipient(rows, 'hue', -1, 0)).toBe(2);
+    expect(findRecipient(rows, 'hue', -1, 2)).toBe(0);
+  });
+
+  it('skips excluded records and can look in one column', () => {
+    expect(findRecipient(rows, 'hanoi', -1, null)).toBe(1);
+    expect(findRecipient(rows, 'hanoi', 0, null)).toBeNull();
+    expect(findRecipient(rows, 'dan', 0, null)).toBe(2);
+    expect(findRecipient(rows, '  ', -1, null)).toBeNull();
   });
 });

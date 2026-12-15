@@ -751,6 +751,7 @@
       "greetingLine": "Lời chào",
       "goToRecord": "Tới bản ghi",
       "lastRecord": "Bản ghi cuối",
+      "findRecipient": "Tìm người nhận",
       "updateLabels": "Cập nhật nhãn",
       "previousRecord": "Bản ghi trước",
       "mergeDocument": "Trộn thành tài liệu",
@@ -17779,5 +17780,14 @@
     "punctuation": "Dấu câu:",
     "noPunctuation": "(không)",
     "noAddress": "Danh sách người nhận không có cột tên hay địa chỉ."
+  },
+  "findRecipient": {
+    "title": "Tìm người nhận",
+    "find": "Tìm:",
+    "lookIn": "Tìm trong:",
+    "allFields": "Mọi trường",
+    "findNext": "Tìm tiếp",
+    "close": "Đóng",
+    "none": "Không có người nhận khớp."
   }
 }

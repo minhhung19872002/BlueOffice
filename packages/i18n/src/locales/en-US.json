@@ -751,6 +751,7 @@
       "greetingLine": "Greeting line",
       "goToRecord": "Go to record",
       "lastRecord": "Last record",
+      "findRecipient": "Find recipient",
       "updateLabels": "Update labels",
       "previousRecord": "Previous record",
       "mergeDocument": "Merge to document",
@@ -17779,5 +17780,14 @@
     "punctuation": "Punctuation:",
     "noPunctuation": "(none)",
     "noAddress": "The recipient list has no name or address columns."
+  },
+  "findRecipient": {
+    "title": "Find Entry",
+    "find": "Find:",
+    "lookIn": "Look in:",
+    "allFields": "All fields",
+    "findNext": "Find next",
+    "close": "Close",
+    "none": "No matching recipient."
   }
 }

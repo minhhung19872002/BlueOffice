@@ -191,6 +191,7 @@ import {
   PanelRight,
   Pilcrow,
   ArrowDownAZ,
+  SearchCheck,
   MessageSquareText,
   IdCard,
   Keyboard,
@@ -295,6 +296,7 @@ import { useScriptBindings } from './scriptBindings';
 import { DocController, MATH_UNSUPPORTED, type EditView } from './controller';
 import { AddTextMenu } from './AddTextMenu';
 import { BreaksMenu } from './BreaksMenu';
+import { FindRecipientDialog } from './FindRecipientDialog';
 import { MergeBlockDialog, type MergeBlockKind } from './MergeBlockDialog';
 import { ParagraphBordersDialog } from './ParagraphBordersDialog';
 import { DateTimeDialog } from './DateTimeDialog';
@@ -799,6 +801,8 @@ function EditorInner({
   const [searchOpen, setSearchOpen] = useState(false);
   /** Mailings › Address Block / Greeting Line dialog. */
   const [mergeBlock, setMergeBlock] = useState<MergeBlockKind | null>(null);
+  /** Mailings › Find Recipient dialog. */
+  const [findRecipientOpen, setFindRecipientOpen] = useState(false);
   // Task pane layout of BlueDoc, remembered per app (CORE-UI-006).
   const [paneLayout, setPaneLayout] = useTaskPaneLayout('doc', platform.preferences);
   const paneLayoutRef = useRef(paneLayout);
@@ -2675,6 +2679,11 @@ function EditorInner({
       isEnabled: hasData,
       run: (s) =>
         run({ cmd: 'mergePreview', record: Math.max(0, (mg(s)?.active ?? mg(s)?.count ?? 1) - 1) }),
+    });
+    r.register({
+      id: 'mailings.findRecipient',
+      isEnabled: hasData,
+      run: () => setFindRecipientOpen(true),
     });
     // Mailings › Write & Insert Fields › Update Labels: the first label's layout to all labels.
     r.register({
@@ -5349,6 +5358,7 @@ function EditorInner({
             s('mailings.nextRecord', 'commands.mailings.nextRecord', <ChevronRight size={SMALL} />),
             s('mailings.firstRecord', 'commands.mailings.firstRecord', <ChevronsLeft size={SMALL} />),
             s('mailings.lastRecord', 'commands.mailings.lastRecord', <ChevronsRight size={SMALL} />),
+            sl('mailings.findRecipient', 'commands.mailings.findRecipient', <SearchCheck size={SMALL} />),
           ],
         },
         {
@@ -6816,6 +6826,16 @@ function EditorInner({
                 onApply={(levels, apply) => {
                   closeDialog();
                   void runFocus({ cmd: 'defineList', levels, apply });
+                }}
+              />
+            )}
+            {findRecipientOpen && (
+              <FindRecipientDialog
+                merge={state.merge}
+                run={runCommand}
+                onClose={() => {
+                  setFindRecipientOpen(false);
+                  focusDoc();
                 }}
               />
             )}

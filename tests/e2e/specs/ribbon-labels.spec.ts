@@ -531,3 +531,31 @@ test('Mailings greeting line and address block insert merge fields', async ({ pa
     'false',
   );
 });
+
+// Mailings › Find Recipient: previews the next record whose values match.
+test('Mailings find recipient previews the matching record', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.getByRole('tab', { name: 'Mailings', exact: true }).click();
+  const chooser = page.waitForEvent('filechooser');
+  await page.locator('[data-command="mailings.selectRecipients"]').first().click();
+  await (await chooser).setFiles({
+    name: 'people.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('Name,City\nAlice,Hue\nBob,Hanoi\nCarol,Hanoi\n'),
+  });
+  await page.locator('[data-command="mailings.preview"]').first().click();
+  await page.locator('[data-command="mailings.findRecipient"]').first().click();
+  const dialog = page.getByTestId('find-recipient-dialog');
+  await dialog.getByTestId('find-recipient-text').fill('hanoi');
+  await dialog.getByTestId('find-recipient-next').click();
+  await expect(page.getByTestId('merge-record')).toHaveValue('2');
+  await dialog.getByTestId('find-recipient-next').click();
+  await expect(page.getByTestId('merge-record')).toHaveValue('3');
+  await dialog.getByTestId('find-recipient-text').fill('nobody');
+  await dialog.getByTestId('find-recipient-next').click();
+  await expect(dialog.getByTestId('find-recipient-missing')).toBeVisible();
+});

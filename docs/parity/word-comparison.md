@@ -186,7 +186,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Rules | Rules | Có | |
 | Match Fields | — | Chưa | |
 | Update Labels | Update labels | Có | |
-| Preview Results, First / Previous / Next / Last, Go to Record | Preview results, First, Previous, ô số bản ghi, Next, Last | Một phần | chưa có Find Recipient |
+| Preview Results, First / Previous / Next / Last, Go to Record | Preview results, First, Previous, ô số bản ghi, Next, Last , Find recipient | Có | |
 | Check for Errors | — | Chưa | |
 | Finish & Merge (in, tài liệu, email) | Merge to document, Merge to PDF, Finish & merge | Một phần | chưa gửi email |
 
@@ -295,5 +295,5 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 2. Ngắt cột (cần lệnh engine).
 3. Insert › Bookmark (cần lệnh engine).
 4. View › Switch Windows.
-5. Mailings › Highlight Merge Fields, Address Block, Greeting Line, First / Last record, Check for Errors.
+5. Mailings › Highlight Merge Fields (cần engine), Check for Errors, Match Fields.
 6. Cần engine Rust (chờ biên dịch): Shapes, Text Box, WordArt, Wrap Text, thứ tự lớp, Selection Pane, Picture Format, tab Draw.

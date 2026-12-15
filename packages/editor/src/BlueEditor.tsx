@@ -299,6 +299,13 @@ import { AddTextMenu } from './AddTextMenu';
 import { BreaksMenu } from './BreaksMenu';
 import { NextNoteMenu, noteTarget } from './NextNoteMenu';
 import { GoToDialog } from './GoToDialog';
+import {
+  DEFAULT_LOOK_OPTIONS,
+  TableStyleOptions,
+  TableStylesGallery,
+  lookEdit,
+  type LookOptions,
+} from './TableStyles';
 import { TabsDialog } from './TabsDialog';
 import { SwitchWindowsMenu } from './SwitchWindowsMenu';
 import { SortTextDialog } from './SortTextDialog';
@@ -813,6 +820,11 @@ function EditorInner({
   const [sortOpen, setSortOpen] = useState(false);
   /** Find › Go To dialog. */
   const [goToOpen, setGoToOpen] = useState(false);
+  /** Table Design: the quick look last applied and its style options (this session). */
+  const [tableLook, setTableLook] = useState<{ preset: string; options: LookOptions }>({
+    preset: 'gridLight',
+    options: DEFAULT_LOOK_OPTIONS,
+  });
   // Task pane layout of BlueDoc, remembered per app (CORE-UI-006).
   const [paneLayout, setPaneLayout] = useTaskPaneLayout('doc', platform.preferences);
   const paneLayoutRef = useRef(paneLayout);
@@ -4418,6 +4430,43 @@ function EditorInner({
                   <TableCellsSplit size={ICON} />,
                 ),
                 item('table.deleteTable', 'commands.table.deleteTable', <Trash size={ICON} />),
+              ],
+            },
+            {
+              id: 'tableStyleOptions',
+              label: t('ribbon.groups.tableStyleOptions'),
+              items: [
+                custom(
+                  'table.styleOptions',
+                  <TableStyleOptions
+                    options={tableLook.options}
+                    disabled={noDoc}
+                    onChange={(options) => {
+                      setTableLook((cur) => ({ ...cur, options }));
+                      void runFocus({ cmd: 'tableEdit', edit: lookEdit(tableLook.preset, options) });
+                    }}
+                  />,
+                ),
+              ],
+            },
+            {
+              id: 'tableStyles',
+              label: t('ribbon.groups.tableStyles'),
+              items: [
+                custom(
+                  'table.styles',
+                  <TableStylesGallery
+                    options={tableLook.options}
+                    disabled={noDoc}
+                    onPick={(preset) => {
+                      setTableLook((cur) => ({ ...cur, preset }));
+                      void runFocus({
+                        cmd: 'tableEdit',
+                        edit: lookEdit(preset, tableLook.options),
+                      });
+                    }}
+                  />,
+                ),
               ],
             },
             {

@@ -820,3 +820,27 @@ test('Send a copy shares the document, or saves it to attach', async ({ page }) 
   expect((await download).suggestedFilename()).toBe('New document.docx');
   await expect(page.getByTestId('status-info')).toHaveText(/attach it to the new email/);
 });
+
+// Table Design: quick table styles and their style options restyle the table.
+test('Table styles and style options restyle the table', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+  await page.locator('[data-command="insert.table"]').first().click();
+  await page.keyboard.insertText('A');
+  await page.getByRole('tab', { name: 'Table', exact: true }).click();
+  const canvas = page.locator('canvas').first();
+  const shot = () => canvas.screenshot({ mask: [page.getByTestId('caret')] });
+  const before = await shot();
+  await page.getByTestId('table-styles').click();
+  await expect(page.locator('[data-table-look]')).toHaveCount(8);
+  await page.locator('[data-table-look="gridBlue"]').click();
+  await expect.poll(async () => (await shot()).equals(before)).toBe(false);
+  const blue = await shot();
+  // Banded rows off: the table is drawn again.
+  await page.locator('[data-look-option="bandedRows"]').uncheck();
+  await expect.poll(async () => (await shot()).equals(blue)).toBe(false);
+});

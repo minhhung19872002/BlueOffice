@@ -242,7 +242,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 
 | Word | BlueDoc | Trạng thái | Ghi chú |
 |---|---|---|---|
-| Table Design (kiểu bảng, shading, borders) | Table tools | Một phần | có viền / tô nền / hàng tiêu đề; thiếu gallery kiểu bảng đầy đủ, Border Painter |
+| Table Design (kiểu bảng, shading, borders) | Table styles (8 kiểu riêng), Table style options (6 ô), viền, tô nền | Một phần | chưa có Border Painter, New Table Style |
 | Table Layout (chèn / xoá / gộp / tách, kích thước, căn, sort, formula, convert) | Table tools | Có | |
 | Picture Format (điều chỉnh, kiểu, viền, hiệu ứng, crop, alt text, wrap) | Picture position | Một phần | bộ công cụ ảnh có ở BlueSlide / BlueSheet; BlueDoc mới có vị trí |
 | Header & Footer (khác trang đầu / chẵn lẻ, liên kết, vị trí) | Header & footer tools | Có | |

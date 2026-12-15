@@ -116,6 +116,8 @@
       "mergeFinish": "Finish",
       "rowsColumns": "Rows & columns",
       "merge": "Merge",
+      "tableStyleOptions": "Table style options",
+      "tableStyles": "Table styles",
       "tableStyle": "Table style",
       "cellSize": "Size",
       "tableData": "Data",
@@ -17865,6 +17867,28 @@
       "dot": "Dots ……",
       "hyphen": "Dashes ------",
       "underscore": "Line ______"
+    }
+  },
+  "tableStyles": {
+    "label": "Table styles",
+    "options": "Table style options",
+    "optionNames": {
+      "headerRow": "Header row",
+      "firstColumn": "First column",
+      "totalRow": "Total row",
+      "lastColumn": "Last column",
+      "bandedRows": "Banded rows",
+      "bandedColumns": "Banded columns"
+    },
+    "looks": {
+      "plain": "Plain",
+      "grid": "Grid",
+      "gridLight": "Grid light",
+      "listLight": "List light",
+      "gridBlue": "Grid blue",
+      "listBlue": "List blue",
+      "gridGreen": "Grid green",
+      "gridOrange": "Grid orange"
     }
   }
 }

@@ -116,6 +116,8 @@
       "mergeFinish": "Hoàn tất",
       "rowsColumns": "Hàng và cột",
       "merge": "Gộp",
+      "tableStyleOptions": "Tuỳ chọn kiểu bảng",
+      "tableStyles": "Kiểu bảng",
       "tableStyle": "Kiểu bảng",
       "cellSize": "Kích thước",
       "tableData": "Dữ liệu",
@@ -17865,6 +17867,28 @@
       "dot": "Chấm ……",
       "hyphen": "Gạch ------",
       "underscore": "Đường kẻ ______"
+    }
+  },
+  "tableStyles": {
+    "label": "Kiểu bảng",
+    "options": "Tuỳ chọn kiểu bảng",
+    "optionNames": {
+      "headerRow": "Hàng tiêu đề",
+      "firstColumn": "Cột đầu",
+      "totalRow": "Hàng tổng",
+      "lastColumn": "Cột cuối",
+      "bandedRows": "Hàng xen màu",
+      "bandedColumns": "Cột xen màu"
+    },
+    "looks": {
+      "plain": "Trơn",
+      "grid": "Lưới",
+      "gridLight": "Lưới nhạt",
+      "listLight": "Danh sách nhạt",
+      "gridBlue": "Lưới xanh dương",
+      "listBlue": "Danh sách xanh dương",
+      "gridGreen": "Lưới xanh lá",
+      "gridOrange": "Lưới cam"
     }
   }
 }

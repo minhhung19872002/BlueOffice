@@ -23,7 +23,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Info › Protect document | Info › Protect (mật khẩu, chỉ điền biểu mẫu, đánh dấu bản cuối) | Một phần | chưa có Restrict editing theo vùng người dùng |
 | Info › Inspect document | Check document | Có | thông tin cá nhân, nội dung ẩn, trợ năng, tương thích |
 | Info › Version history | Version history | Có | |
-| Info › Manage document (khôi phục bản chưa lưu) | Khôi phục khi mở lại | Một phần | bản tự lưu được đề nghị khôi phục khi mở lại; chưa có danh sách bản chưa lưu trong Info |
+| Info › Manage document (khôi phục bản chưa lưu) | Khôi phục khi mở lại, Info › Recover unsaved documents | Có | bản tự lưu (15 s) mở thành tài liệu mới "… - Recovered"; chỉ giữ bản gần nhất |
 | Save | Save (Ctrl+S) | Có | |
 | Save As | Save as | Có | .docx / .docm / .dotx / .dotm |
 | Save As › định dạng khác | PDF, HTML, MHT, Flat XML, EPUB, ODT | Có | |

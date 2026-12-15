@@ -1859,6 +1859,21 @@ function EditorInner({
       isEnabled: canSign,
       run: () => openSign('signPdf'),
     });
+    // File › Info › Manage Document › Recover Unsaved Documents: the last autosaved copy
+    // (kept until the document is saved) opens as a new, unsaved document.
+    r.register({
+      id: 'file.recoverUnsaved',
+      run: async () => {
+        const bytes = await platform.offline.get(AUTOSAVE_KEY);
+        if (!bytes) {
+          store.setState({ status: { kind: 'info', key: 'status.noUnsaved' } });
+          return;
+        }
+        const saved = await platform.offline.get(AUTOSAVE_NAME_KEY);
+        const name = (saved && new TextDecoder().decode(saved)) || 'document.docx';
+        await openFile({ name: copyName(name, t('status.recoveredSuffix')), bytes });
+      },
+    });
     r.register({
       id: 'file.verifySignatures',
       isEnabled: (s) => canSign(s) && !!openedBytes.current,

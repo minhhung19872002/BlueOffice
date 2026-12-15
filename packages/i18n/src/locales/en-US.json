@@ -449,6 +449,7 @@
       "effects": "Effects"
     },
     "file": {
+      "recoverUnsaved": "Recover unsaved documents",
       "open": "Open file",
       "openSample": "Sample document",
       "exportPdf": "Export PDF",
@@ -892,6 +893,8 @@
     }
   },
   "status": {
+    "noUnsaved": "No unsaved documents to recover.",
+    "recoveredSuffix": "Recovered",
     "page": "Page {{current}} of {{total}}",
     "words": "{{count}} words",
     "word": "{{count}} word",
@@ -9081,6 +9084,7 @@
       }
     },
     "describe": {
+      "file_recoverUnsaved": "Open the copy saved automatically before the last changes were lost.",
       "file_sendCopy": "Attach the document to an email or share it with another app.",
       "file_sendPdf": "Attach a PDF of the document to an email or share it.",
       "file_new": "A blank document.",

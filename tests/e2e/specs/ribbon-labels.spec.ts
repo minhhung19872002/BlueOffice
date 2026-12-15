@@ -1054,3 +1054,25 @@ test('Mail merge wizard walks through the steps', async ({ page }) => {
   await expect(wizard).toHaveAttribute('data-step', 'complete');
   await expect(wizard.locator('[data-wizard-command="mailings.finishDocument"]')).toBeEnabled();
 });
+
+// File › Info › Recover unsaved documents: the autosaved copy opens as a new document.
+test('Recover unsaved documents opens the autosaved copy', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  const recover = async () => {
+    await page.getByTestId('file-tab').click();
+    await page.locator('[data-testid="backstage"] [data-section="info"]').click();
+    await page.locator('[data-testid="backstage"] [data-command="file.recoverUnsaved"]').click();
+  };
+  await recover();
+  await expect(page.getByTestId('status-info')).toHaveText('No unsaved documents to recover.');
+  await page.keyboard.insertText('Draft kept by autosave');
+  // Autosave runs every 15 s.
+  await expect(page.getByTestId('status-info')).toHaveText(/^Autosaved/, { timeout: 30_000 });
+  await recover();
+  await expect(page.getByTestId('doc-name')).toContainText('Recovered');
+});

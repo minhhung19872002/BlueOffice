@@ -449,6 +449,7 @@
       "effects": "Hiệu ứng"
     },
     "file": {
+      "recoverUnsaved": "Khôi phục tài liệu chưa lưu",
       "open": "Mở tệp",
       "openSample": "Tài liệu mẫu",
       "exportPdf": "Xuất PDF",
@@ -892,6 +893,8 @@
     }
   },
   "status": {
+    "noUnsaved": "Không có tài liệu chưa lưu để khôi phục.",
+    "recoveredSuffix": "Đã khôi phục",
     "page": "Trang {{current}}/{{total}}",
     "words": "{{count}} từ",
     "word": "{{count}} từ",
@@ -9081,6 +9084,7 @@
       }
     },
     "describe": {
+      "file_recoverUnsaved": "Mở bản được tự động lưu trước khi các thay đổi cuối bị mất.",
       "file_sendCopy": "Đính kèm tài liệu vào thư hoặc chia sẻ qua ứng dụng khác.",
       "file_sendPdf": "Đính kèm bản PDF của tài liệu vào thư hoặc chia sẻ.",
       "file_new": "Tài liệu trống.",

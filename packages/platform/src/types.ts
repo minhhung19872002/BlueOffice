@@ -3718,6 +3718,11 @@ export interface ShellIntegration {
    * `unsupported` where the platform cannot share files (the caller saves it instead).
    */
   shareFile?(file: { name: string; bytes: Uint8Array; type: string }): Promise<ShareOutcome>;
+  /**
+   * Insert › Screenshot: a PNG of a window or screen the person picks (the browser's or
+   * webview's own picker); null when cancelled. Absent where screens cannot be captured.
+   */
+  captureScreen?(): Promise<Uint8Array | null>;
   /** Sign-in redirects to the app (`bluedoc://auth?code=…&state=…`). */
   onAuthCallback?(handler: (url: string) => void): () => void;
 }

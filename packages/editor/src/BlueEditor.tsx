@@ -191,6 +191,7 @@ import {
   PanelRight,
   Pilcrow,
   ArrowDownAZ,
+  Camera,
   ArrowRightToLine,
   SearchCheck,
   MessageSquareText,
@@ -2354,6 +2355,23 @@ function EditorInner({
         }
       },
     });
+    // Insert › Screenshot: a window or screen picked in the system picker, as a picture.
+    const capture = platform.shell.captureScreen;
+    if (capture) {
+      r.register({
+        id: 'insert.screenshot',
+        isEnabled: hasDoc,
+        run: async () => {
+          try {
+            const png = await capture();
+            if (png) await controller.current?.insertImage(png, 'Screenshot.png');
+            view.current?.focus();
+          } catch (e) {
+            fail('errors.image', e);
+          }
+        },
+      });
+    }
     // Design: page borders and watermarks (dialogs), watermark removal.
     r.register({
       id: 'design.pageBorders',
@@ -4993,6 +5011,9 @@ function EditorInner({
             item('insert.table', 'commands.insert.table', <Table size={ICON} />),
             s('table.fromText', 'commands.table.fromText', <Table2 size={SMALL} />),
             item('insert.image', 'commands.insert.image', <Image size={ICON} />),
+            ...(registry.has('insert.screenshot')
+              ? [s('insert.screenshot', 'commands.insert.screenshot', <Camera size={SMALL} />)]
+              : []),
             item('object.insert', 'commands.object.insert', <FileSpreadsheet size={ICON} />),
             s('object.updateLinks', 'commands.object.updateLinks', <RefreshCw size={SMALL} />),
             item('insert.smartart', 'commands.insert.smartart', <Network size={ICON} />),

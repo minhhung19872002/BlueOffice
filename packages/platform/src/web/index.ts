@@ -38,6 +38,7 @@ import { defaultHandwriting } from '../handwriting';
 import { WebDisplays, presentationReceiverBus } from './displays';
 import { FetchRemoteImages } from '../remoteImages';
 import { createBrowserQueryData } from '../queryData';
+import { canCaptureScreen, captureScreenPng } from './screenCapture';
 
 export { WebSigning } from './signing';
 export type { SignatureBackend, WebSigningOptions } from './signing';
@@ -281,6 +282,8 @@ export function isExternalUrl(url: string): boolean {
 }
 
 export class WebShell implements ShellIntegration {
+  /** Insert › Screenshot (getDisplayMedia; see `web/screenCapture.ts`). */
+  captureScreen = canCaptureScreen() ? captureScreenPng : undefined;
   private recent = new LocalRecentFiles();
   async recentFiles() {
     return this.recent.list();

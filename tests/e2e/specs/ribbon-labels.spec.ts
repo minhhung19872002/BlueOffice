@@ -868,3 +868,39 @@ test('Table border pen draws the border presets', async ({ page }) => {
   await expect.poll(async () => (await shot()).equals(before)).toBe(false);
   await page.screenshot({ path: 'test-results/table-pen.png' });
 });
+
+// Insert › Screenshot: a frame of the picked surface goes in as a picture.
+test('Screenshot inserts a picture of the picked screen', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('blueoffice.language', 'en-US');
+    // The share picker answers with a red 320 × 200 surface.
+    navigator.mediaDevices.getDisplayMedia = async () => {
+      const c = document.createElement('canvas');
+      c.width = 320;
+      c.height = 200;
+      const ctx = c.getContext('2d')!;
+      const paint = () => {
+        ctx.fillStyle = '#c00000';
+        ctx.fillRect(0, 0, 320, 200);
+        requestAnimationFrame(paint);
+      };
+      paint();
+      return c.captureStream(30);
+    };
+  });
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  const canvas = page.locator('canvas').first();
+  const shot = () => canvas.screenshot({ mask: [page.getByTestId('caret')] });
+  const before = await shot();
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+  await page.locator('[data-command="insert.screenshot"]').first().click();
+  await expect.poll(async () => (await shot()).equals(before)).toBe(false);
+  await page.getByRole('tab', { name: 'Home', exact: true }).click();
+  await expect(page.locator('[data-command="edit.undo"]').first()).toHaveAttribute(
+    'aria-disabled',
+    'false',
+  );
+});

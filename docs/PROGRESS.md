@@ -136,6 +136,17 @@ neo tuyệt đối, dán slide sang deck khác, connector trong nhóm lật) đ�
   Sau đó (lệnh engine sẵn có, chưa có giao diện): AutoFormat Now, dấu tách kiểu, Font › Set As Default, chọn khối
   (Alt+kéo, Ctrl+Shift+F8), kéo-thả chữ đang chọn, Insert › Shapes (14 hình) / Text Box / WordArt (6 kiểu riêng), tab
   Shape Format (tô, viền, độ dày, đổi hình), kéo thân hình để dời và góc để đổi cỡ.
+  Rồi: vẽ hình / hộp chữ bằng kéo trên trang (con trỏ chữ thập, Esc huỷ), Text Box thành dropdown lớn (4 hộp dựng
+  sẵn + Draw Text Box). Tổng so với Word: 89 %.
+  **Tạm dừng cuối ngày 2026-12-15 (theo yêu cầu chủ dự án).** Đã đẩy hết lên `feat/blueid` (tới `f3207034`).
+  Đang dở: `cargo test` theo từng crate (chạy bằng vòng `cargo test -p <crate>`, xoá `.pdb` sau mỗi crate vì ổ D đầy) —
+  8/39 crate xanh (bo-binary, bo-encoding, bo-model, bo-opc, bo-cli, bo-crypto, bo-docx, bo-drawingml), dừng ở
+  bo-engine; chạy cả workspace một lần làm đầy ổ D (PDB ~18 GB) và hết RAM khi link. Cây làm việc vẫn có thay đổi
+  chưa commit của phiên khác (Rust page_master / spell / slide_edit / edit.rs, chuỗi server) — test Rust chạy trên chúng.
+  Tiếp theo: chạy nốt test Rust từ bo-engine; hàng còn "Chưa" / "Một phần" chỉ TS: Select Objects / Selection Pane.
+  Chờ người dùng: "build desktop" / "chạy tiếp" cho việc Rust (dấu đầu dòng U+F0B7, Cover page, Picture styles,
+  bookmark, Arrange cho hình, `canUndo` trong hộp chữ, gõ đè vùng chọn thành 2 bước hoàn tác); "commit server" cho
+  chuỗi tiếng Anh ở server. Lỗi chập chờn đã biết: E2E "Next footnote" (~1/12), "Block selection" (1 lần).
 - 2026-12-14: giao diện mặc định tiếng Anh ở mọi app; web BlueDoc theo dáng bản online (thanh tiêu đề sáng, tên tệp bên
   trái, ribbon một hàng giữ đủ nhóm Paragraph — nhóm cuối vào "…" trước khi nhóm nào gập lại — và ô chọn kiểu, không
   thước; `blueoffice.webLayout=classic` trả dáng cũ); ribbon/thanh trạng thái dùng được ở cửa sổ hẹp (375–1920 px);

@@ -185,7 +185,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Address Block, Greeting Line | Address block, Greeting line | Một phần | ghép từ cột của nguồn (tên, địa chỉ, thành phố…); chưa có trường ADDRESSBLOCK / GREETINGLINE và Match Fields |
 | Insert Merge Field | Insert merge field | Có | |
 | Rules | Rules | Có | |
-| Match Fields | — | Chưa | |
+| Match Fields | Match fields | Có | chọn cột cho 11 phần địa chỉ, lưu theo bộ cột của nguồn; Address Block / Greeting Line dùng theo |
 | Update Labels | Update labels | Có | |
 | Preview Results, First / Previous / Next / Last, Go to Record | Preview results, First, Previous, ô số bản ghi, Next, Last , Find recipient | Có | |
 | Check for Errors | — | Chưa | |

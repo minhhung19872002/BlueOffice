@@ -319,7 +319,7 @@ import { SwitchWindowsMenu } from './SwitchWindowsMenu';
 import { ScreenClipDialog } from './ScreenClipDialog';
 import { SortTextDialog } from './SortTextDialog';
 import { FindRecipientDialog } from './FindRecipientDialog';
-import { MergeBlockDialog, type MergeBlockKind } from './MergeBlockDialog';
+import { MatchFieldsDialog, MergeBlockDialog, type MergeBlockKind } from './MergeBlockDialog';
 import { ParagraphBordersDialog } from './ParagraphBordersDialog';
 import { DateTimeDialog } from './DateTimeDialog';
 import { TextEffectsMenu } from './TextEffectsMenu';
@@ -830,6 +830,8 @@ function EditorInner({
   const [searchOpen, setSearchOpen] = useState(false);
   /** Mailings › Address Block / Greeting Line dialog. */
   const [mergeBlock, setMergeBlock] = useState<MergeBlockKind | null>(null);
+  /** Mailings › Match Fields dialog. */
+  const [matchFieldsOpen, setMatchFieldsOpen] = useState(false);
   /** Mailings › Find Recipient dialog. */
   const [findRecipientOpen, setFindRecipientOpen] = useState(false);
   /** Home › Paragraph › Sort dialog. */
@@ -2799,6 +2801,11 @@ function EditorInner({
       id: 'mailings.greetingLine',
       isEnabled: hasData,
       run: () => setMergeBlock('greeting'),
+    });
+    r.register({
+      id: 'mailings.matchFields',
+      isEnabled: hasData,
+      run: () => setMatchFieldsOpen(true),
     });
     r.register({
       id: 'mailings.insertField',
@@ -5568,6 +5575,11 @@ function EditorInner({
               'commands.mailings.greetingLine',
               <MessageSquareText size={ICON} />,
             ),
+            s(
+              'mailings.matchFields',
+              'commands.mailings.matchFields',
+              <ArrowLeftRight size={SMALL} />,
+            ),
             item('mailings.insertField', 'commands.mailings.insertField', <Mails size={ICON} />),
             sl(
               'mailings.editRecipients',
@@ -7165,6 +7177,15 @@ function EditorInner({
                 run={runCommand}
                 onClose={() => {
                   setFindRecipientOpen(false);
+                  focusDoc();
+                }}
+              />
+            )}
+            {matchFieldsOpen && (
+              <MatchFieldsDialog
+                merge={state.merge}
+                onClose={() => {
+                  setMatchFieldsOpen(false);
                   focusDoc();
                 }}
               />

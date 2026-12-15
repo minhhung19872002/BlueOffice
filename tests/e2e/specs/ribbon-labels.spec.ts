@@ -991,3 +991,30 @@ test('Options display toggles follow the view commands', async ({ page }) => {
     'true',
   );
 });
+
+// Mailings › Match Fields: the chosen columns make up the address block.
+test('Mailings match fields changes the address block', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.getByRole('tab', { name: 'Mailings', exact: true }).click();
+  const chooser = page.waitForEvent('filechooser');
+  await page.locator('[data-command="mailings.selectRecipients"]').first().click();
+  await (await chooser).setFiles({
+    name: 'people.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('Ten,Ho,DiaChi\nAn,Nguyen,1 Le Loi\n'),
+  });
+  await page.locator('[data-command="mailings.matchFields"]').first().click();
+  const match = page.getByTestId('match-fields-dialog');
+  await match.locator('[data-match-part="first"]').selectOption('Ten');
+  await match.locator('[data-match-part="last"]').selectOption('Ho');
+  await match.locator('[data-match-part="address1"]').selectOption('DiaChi');
+  await match.getByTestId('match-fields-ok').click();
+  await expect(match).toHaveCount(0);
+  await page.locator('[data-command="mailings.addressBlock"]').first().click();
+  const dialog = page.getByTestId('merge-block-dialog');
+  await expect(dialog.getByTestId('merge-block-preview')).toHaveText('«Ten» «Ho»\n«DiaChi»');
+});

@@ -752,6 +752,7 @@
       "toc": "Table of Contents"
     },
     "mailings": {
+      "matchFields": "Match fields",
       "selectRecipients": "Select recipients",
       "insertField": "Insert merge field",
       "preview": "Preview results",
@@ -17931,5 +17932,23 @@
     "picture": "Captured screen",
     "insert": "Insert selection",
     "whole": "Insert whole screen"
+  },
+  "matchFields": {
+    "title": "Match Fields",
+    "hint": "Choose the column of your recipient list that holds each part of the address. Address Block and Greeting Line use these columns.",
+    "notMatched": "(not matched)",
+    "parts": {
+      "title": "Courtesy title",
+      "first": "First name",
+      "last": "Last name",
+      "name": "Full name",
+      "company": "Company",
+      "address1": "Address 1",
+      "address2": "Address 2",
+      "city": "City",
+      "state": "State",
+      "zip": "Postal code",
+      "country": "Country or region"
+    }
   }
 }

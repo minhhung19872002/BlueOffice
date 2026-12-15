@@ -752,6 +752,7 @@
       "toc": "Mục lục"
     },
     "mailings": {
+      "matchFields": "Ghép trường",
       "selectRecipients": "Chọn nguồn dữ liệu",
       "insertField": "Chèn trường trộn",
       "preview": "Xem trước kết quả",
@@ -17931,5 +17932,23 @@
     "picture": "Màn hình đã chụp",
     "insert": "Chèn vùng đã chọn",
     "whole": "Chèn cả màn hình"
+  },
+  "matchFields": {
+    "title": "Ghép trường",
+    "hint": "Chọn cột của danh sách người nhận chứa từng phần của địa chỉ. Khối địa chỉ và Dòng chào dùng các cột này.",
+    "notMatched": "(chưa ghép)",
+    "parts": {
+      "title": "Danh xưng",
+      "first": "Tên",
+      "last": "Họ",
+      "name": "Họ và tên",
+      "company": "Công ty",
+      "address1": "Địa chỉ 1",
+      "address2": "Địa chỉ 2",
+      "city": "Thành phố",
+      "state": "Tỉnh / bang",
+      "zip": "Mã bưu chính",
+      "country": "Quốc gia / vùng"
+    }
   }
 }

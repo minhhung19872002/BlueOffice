@@ -7,6 +7,24 @@ import styles from './Editor.module.css';
 type Run = (cmd: EditCommand) => Promise<EditResult | null>;
 export type MergeBlockKind = 'address' | 'greeting';
 
+/** Address parts in block order (Match Fields rows; i18n `matchFields.parts.*`). */
+export const ADDRESS_PART_KEYS = [
+  'title',
+  'first',
+  'last',
+  'name',
+  'company',
+  'address1',
+  'address2',
+  'city',
+  'state',
+  'zip',
+  'country',
+] as const;
+export type AddressPart = (typeof ADDRESS_PART_KEYS)[number];
+/** Match Fields: the source column chosen for a part; '' = not matched. Absent = guessed. */
+export type FieldMatch = Partial<Record<AddressPart, string>>;
+
 /** Field name patterns of an address, in block order (case-insensitive, first match wins). */
 const ADDRESS_PARTS: RegExp[] = [
   /^(title|honorific|danh ?xưng)$/i,
@@ -21,19 +39,22 @@ const ADDRESS_PARTS: RegExp[] = [
   /^(zip|postal ?code|postcode)$/i,
   /^(country|quốc ?gia)$/i,
 ];
-const FIRST_LAST = [ADDRESS_PARTS[1] as RegExp, ADDRESS_PARTS[2] as RegExp];
 /** Parts that share a line with the next one (title first last; city state zip). */
 const SAME_LINE = new Set([0, 1, 7, 8]);
 
 /** The fields of the source that make up an address block, in order, with line breaks. */
-export function addressFields(fields: string[]): { field: string; newLine: boolean }[] {
+export function addressFields(
+  fields: string[],
+  match: FieldMatch = {},
+): { field: string; newLine: boolean }[] {
   const out: { field: string; newLine: boolean }[] = [];
   let prevSameLine = false;
-  ADDRESS_PARTS.forEach((re, i) => {
-    const f = fields.find((x) => re.test(x.trim()));
+  const matched = matchFields(fields, match);
+  ADDRESS_PARTS.forEach((_re, i) => {
+    const f = matched[ADDRESS_PART_KEYS[i] as AddressPart];
     if (!f || out.some((o) => o.field === f)) return;
     // A full name only when there is no first / last name.
-    if (i === 3 && out.some((o) => FIRST_LAST.some((r) => r.test(o.field.trim())))) return;
+    if (i === 3 && (matched.first || matched.last)) return;
     out.push({ field: f, newLine: out.length > 0 && !prevSameLine });
     prevSameLine = SAME_LINE.has(i);
   });
@@ -41,12 +62,106 @@ export function addressFields(fields: string[]): { field: string; newLine: boole
 }
 
 /** The name fields of a greeting: first name, else a full name, else the first field. */
-export function greetingField(fields: string[]): string | null {
+export function greetingField(fields: string[], match: FieldMatch = {}): string | null {
+  const matched = matchFields(fields, match);
+  return matched.first || matched.name || fields[0] || null;
+}
+
+/** The column of each address part: the chosen one, else the one whose name fits. */
+export function matchFields(fields: string[], match: FieldMatch = {}): Record<AddressPart, string> {
+  const out = {} as Record<AddressPart, string>;
+  ADDRESS_PART_KEYS.forEach((key, i) => {
+    const chosen = match[key];
+    if (chosen !== undefined && (chosen === '' || fields.includes(chosen))) {
+      out[key] = chosen;
+      return;
+    }
+    const re = ADDRESS_PARTS[i] as RegExp;
+    out[key] = fields.find((x) => re.test(x.trim())) ?? '';
+  });
+  return out;
+}
+
+/** Match Fields choices are kept per set of source columns. */
+const MATCH_KEY = 'bluedoc.mergeMatch';
+const sourceKey = (fields: string[]) => fields.join('\u001f');
+
+export function loadFieldMatch(fields: string[]): FieldMatch {
+  try {
+    const all = JSON.parse(localStorage.getItem(MATCH_KEY) ?? '{}') as Record<string, FieldMatch>;
+    return all[sourceKey(fields)] ?? {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveFieldMatch(fields: string[], match: FieldMatch): void {
+  try {
+    const all = JSON.parse(localStorage.getItem(MATCH_KEY) ?? '{}') as Record<string, FieldMatch>;
+    all[sourceKey(fields)] = match;
+    localStorage.setItem(MATCH_KEY, JSON.stringify(all));
+  } catch {
+    // Storage full or unavailable: the choice lasts for this dialog only.
+  }
+}
+
+/** Mailings › Match Fields: which source column holds each address part. */
+export function MatchFieldsDialog({
+  merge,
+  onClose,
+}: {
+  merge: MergeState | null;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const fields = merge?.fields ?? [];
+  const [match, setMatch] = useState(() => matchFields(fields, loadFieldMatch(fields)));
   return (
-    fields.find((f) => /^(first ?name|given ?name|tên)$/i.test(f.trim())) ??
-    fields.find((f) => /^(name|full ?name|họ ?tên|họ và tên)$/i.test(f.trim())) ??
-    fields[0] ??
-    null
+    <Dialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={t('matchFields.title')}
+      testId="match-fields-dialog"
+      footer={
+        <>
+          <button type="button" className={styles.dialogButton} onClick={onClose}>
+            {t('security.cancel')}
+          </button>
+          <button
+            type="button"
+            className={styles.dialogPrimary}
+            data-testid="match-fields-ok"
+            onClick={() => {
+              saveFieldMatch(fields, match);
+              onClose();
+            }}
+          >
+            {t('listDialog.ok')}
+          </button>
+        </>
+      }
+    >
+      <p className={styles.hint}>{t('matchFields.hint')}</p>
+      <div className={styles.formGrid}>
+        {ADDRESS_PART_KEYS.map((key) => (
+          <label key={key} className={styles.field}>
+            <span>{t(`matchFields.parts.${key}`)}</span>
+            <select
+              data-match-part={key}
+              value={match[key]}
+              onChange={(e) => setMatch({ ...match, [key]: e.target.value })}
+            >
+              <option value="">{t('matchFields.notMatched')}</option>
+              {fields.map((f) => (
+                <option key={f} value={f}>
+                  {f}
+                </option>
+              ))}
+            </select>
+          </label>
+        ))}
+      </div>
+    </Dialog>
   );
 }
 
@@ -67,9 +182,10 @@ export function MergeBlockDialog({
 }) {
   const { t } = useTranslation();
   const fields = merge?.fields ?? [];
-  const address = useMemo(() => addressFields(fields), [fields]);
+  const match = useMemo(() => loadFieldMatch(fields), [fields]);
+  const address = useMemo(() => addressFields(fields, match), [fields, match]);
   const [salutation, setSalutation] = useState(t('mergeBlock.dear'));
-  const [nameField, setNameField] = useState(greetingField(fields) ?? '');
+  const [nameField, setNameField] = useState(greetingField(fields, match) ?? '');
   const [punctuation, setPunctuation] = useState(',');
   const apply = async () => {
     if (kind === 'address') {

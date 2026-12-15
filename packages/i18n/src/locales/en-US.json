@@ -469,6 +469,7 @@
       "selectAll": "Select all",
       "find": "Find",
       "replace": "Replace",
+      "goTo": "Go to",
       "pasteSpecial": "Paste special…",
       "repeat": "Repeat last action",
       "dictate": "Dictate",
@@ -17802,5 +17803,22 @@
     "ascending": "Ascending",
     "descending": "Descending",
     "dayFirst": "Day before month (31/12)"
+  },
+  "goTo": {
+    "title": "Go To",
+    "what": "Go to what:",
+    "enter": "Enter {{kind}} number:",
+    "hint": "Enter + and - to move relative to the current location. Example: +4 moves forward four items.",
+    "previous": "Previous",
+    "next": "Next",
+    "goTo": "Go To",
+    "close": "Close",
+    "none": "There is no such item in the document.",
+    "kinds": {
+      "page": "Page",
+      "section": "Section",
+      "heading": "Heading",
+      "comment": "Comment"
+    }
   }
 }

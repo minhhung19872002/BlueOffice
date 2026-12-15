@@ -73,6 +73,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Styles › ngăn Styles | Styles pane | Có | |
 | Editing › Find (Navigation) | Find | Có | CORE-FIND-001 |
 | Editing › Replace | Replace | Có | |
+| Editing › Find › Go To (Ctrl+G) | Go to | Có | trang, phần, đề mục, bình luận; số hoặc ±n; chưa có dòng, bookmark, chú thích, bảng |
 | Editing › Select (All, Objects, Similar formatting, Selection Pane) | Select all | Một phần | chỉ Select all |
 | Voice › Dictate | Dictate | Có | qua provider |
 | Editor (Microsoft Editor) | Spelling and grammar | Một phần | ở tab Review |

@@ -191,6 +191,7 @@ import {
   PanelRight,
   Pilcrow,
   ArrowDownAZ,
+  ArrowRightToLine,
   SearchCheck,
   MessageSquareText,
   IdCard,
@@ -296,6 +297,7 @@ import { useScriptBindings } from './scriptBindings';
 import { DocController, MATH_UNSUPPORTED, type EditView } from './controller';
 import { AddTextMenu } from './AddTextMenu';
 import { BreaksMenu } from './BreaksMenu';
+import { GoToDialog } from './GoToDialog';
 import { SortTextDialog } from './SortTextDialog';
 import { FindRecipientDialog } from './FindRecipientDialog';
 import { MergeBlockDialog, type MergeBlockKind } from './MergeBlockDialog';
@@ -806,6 +808,8 @@ function EditorInner({
   const [findRecipientOpen, setFindRecipientOpen] = useState(false);
   /** Home › Paragraph › Sort dialog. */
   const [sortOpen, setSortOpen] = useState(false);
+  /** Find › Go To dialog. */
+  const [goToOpen, setGoToOpen] = useState(false);
   // Task pane layout of BlueDoc, remembered per app (CORE-UI-006).
   const [paneLayout, setPaneLayout] = useTaskPaneLayout('doc', platform.preferences);
   const paneLayoutRef = useRef(paneLayout);
@@ -1890,6 +1894,13 @@ function EditorInner({
       shortcut: 'Ctrl+H',
       isEnabled: hasDoc,
       run: () => store.setState({ panel: 'replace' }),
+    });
+    // Find › Go To: a page, section, heading or comment.
+    r.register({
+      id: 'edit.goTo',
+      shortcut: 'Ctrl+G',
+      isEnabled: hasDoc,
+      run: () => setGoToOpen(true),
     });
 
     // Character formatting.
@@ -4815,6 +4826,7 @@ function EditorInner({
           items: [
             s('edit.find', 'commands.edit.find', <Search size={SMALL} />),
             s('edit.replace', 'commands.edit.replace', <Replace size={SMALL} />),
+            s('edit.goTo', 'commands.edit.goTo', <ArrowRightToLine size={SMALL} />),
             s(
               'edit.selectAll',
               'commands.edit.selectAll',
@@ -6830,6 +6842,33 @@ function EditorInner({
                 onApply={(levels, apply) => {
                   closeDialog();
                   void runFocus({ cmd: 'defineList', levels, apply });
+                }}
+              />
+            )}
+            {goToOpen && (
+              <GoToDialog
+                sources={async () => {
+                  const c = controller.current;
+                  const [o, rv] = await Promise.all([
+                    c?.query({ cmd: 'outline' }),
+                    c?.query({ cmd: 'review' }),
+                  ]);
+                  const st = store.getState();
+                  return {
+                    outline: o?.outline ?? [],
+                    comments: rv?.review?.comments ?? st.review?.comments ?? [],
+                    para: st.edit?.selection.focus.p ?? 0,
+                  };
+                }}
+                onGo={(pos) =>
+                  void controller.current?.run({
+                    cmd: 'setSelection',
+                    selection: { anchor: pos, focus: pos },
+                  })
+                }
+                onClose={() => {
+                  setGoToOpen(false);
+                  focusDoc();
                 }}
               />
             )}

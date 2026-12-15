@@ -469,6 +469,7 @@
       "selectAll": "Chọn tất cả",
       "find": "Tìm",
       "replace": "Thay thế",
+      "goTo": "Đi tới",
       "pasteSpecial": "Dán đặc biệt…",
       "repeat": "Lặp lại thao tác",
       "dictate": "Đọc chính tả",
@@ -17802,5 +17803,22 @@
     "ascending": "Tăng dần",
     "descending": "Giảm dần",
     "dayFirst": "Ngày trước tháng (31/12)"
+  },
+  "goTo": {
+    "title": "Đi tới",
+    "what": "Đi tới:",
+    "enter": "Nhập số {{kind}}:",
+    "hint": "Nhập + hoặc - để đi tương đối từ vị trí hiện tại. Ví dụ: +4 đi tới bốn mục.",
+    "previous": "Trước",
+    "next": "Tiếp",
+    "goTo": "Đi tới",
+    "close": "Đóng",
+    "none": "Tài liệu không có mục này.",
+    "kinds": {
+      "page": "Trang",
+      "section": "Phần",
+      "heading": "Đề mục",
+      "comment": "Bình luận"
+    }
   }
 }

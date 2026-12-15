@@ -586,3 +586,42 @@ test('Sort Text dialog sorts paragraphs by number, descending', async ({ page })
   const text = page.getByTestId('reader-text').locator('p');
   await expect(text).toHaveText(['100', '25', '9']);
 });
+
+// Home › Editing › Go To (Ctrl+G): page by number, headings by Next / Previous.
+test('Go To moves the caret to a page and between headings', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.keyboard.press('Control+Alt+1');
+  await page.keyboard.insertText('First');
+  await page.keyboard.press('Enter');
+  await page.keyboard.insertText('Body');
+  await page.keyboard.press('Control+Enter');
+  await page.keyboard.press('Control+Alt+1');
+  await page.keyboard.insertText('Second');
+  await page.keyboard.press('Control+Home');
+  const dialog = page.getByTestId('go-to-dialog');
+  // Page 2 by number, then the heading before the caret.
+  await page.keyboard.press('Control+g');
+  await dialog.getByTestId('go-to-input').fill('2');
+  await dialog.getByTestId('go-to-next').click();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await page.keyboard.insertText('X');
+  await page.keyboard.press('Control+g');
+  await dialog.getByTestId('go-to-kind').selectOption('heading');
+  await dialog.getByTestId('go-to-previous').click();
+  await dialog.getByTestId('go-to-input').fill('9');
+  await dialog.getByTestId('go-to-next').click();
+  await expect(dialog.getByTestId('go-to-missing')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await page.keyboard.insertText('Y');
+  await page.getByRole('tab', { name: 'View', exact: true }).click();
+  await page.locator('[data-command="view.focusedReader"]').first().click();
+  const text = page.getByTestId('reader-text');
+  await expect(text).toContainText('YFirst');
+  await expect(text).toContainText('XSecond');
+});

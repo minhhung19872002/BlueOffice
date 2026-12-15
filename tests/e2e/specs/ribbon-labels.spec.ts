@@ -1695,7 +1695,8 @@ test('Shapes and text box are drawn on the page', async ({ page }) => {
   await expect.poll(async () => (await shot()).equals(before)).toBe(false);
   // A text box drawn by dragging takes the typed text.
   await insertTab.click();
-  await page.locator('[data-command="insert.textBox"]').first().click();
+  await page.getByTestId('textbox-menu').click();
+  await page.locator('[data-textbox="draw"]').click();
   before = await shot();
   await pageDrag(page, 100, 320, 220, 60);
   await expect.poll(async () => (await shot()).equals(before)).toBe(false);
@@ -1806,4 +1807,33 @@ test('WordArt inserts styled text that typing replaces', async ({ page }) => {
   const placeholder = await shot();
   await page.keyboard.insertText('Big');
   await expect.poll(async () => (await shot()).equals(placeholder)).toBe(false);
+});
+
+// Insert › Text Box › built-in boxes: placeholder text selected for typing, one undo step.
+test('Built-in text boxes insert with placeholder text', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.addStyleTag({ content: '[data-testid="caret"] { visibility: hidden !important; }' });
+  const canvas = page.locator('canvas').first();
+  const shot = () => canvas.screenshot();
+  const empty = await shot();
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+  await page.getByTestId('textbox-menu').click();
+  await expect(page.locator('[data-textbox]')).toHaveCount(5);
+  await page.locator('[data-textbox="banner"]').click();
+  await expect.poll(async () => (await shot()).equals(empty)).toBe(false);
+  await page.waitForTimeout(300);
+  const placeholder = await shot();
+  await page.keyboard.insertText('Spring sale');
+  await expect.poll(async () => (await shot()).equals(placeholder)).toBe(false);
+  // One undo step for the whole box (Esc leaves its text first).
+  await page.keyboard.press('Escape');
+  const qat = page.getByRole('toolbar', { name: 'Quick access' });
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+z');
+  await expect(qat.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
 });

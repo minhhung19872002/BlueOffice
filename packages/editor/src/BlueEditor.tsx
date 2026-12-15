@@ -337,6 +337,7 @@ import { MergeWizardPane } from './MergeWizardPane';
 import { docxToHtml } from './docxToHtml';
 import { OnlineVideoDialog, videoPoster } from './OnlineVideoDialog';
 import { DOC_SHAPES, ShapesMenu } from './ShapesMenu';
+import { insertDocTextBox, TextBoxMenu } from './TextBoxMenu';
 import { insertDocWordArt, WordArtMenu } from './WordArtMenu';
 import { MergeCheckDialog } from './MergeCheckDialog';
 import { MatchFieldsDialog, MergeBlockDialog, type MergeBlockKind } from './MergeBlockDialog';
@@ -5608,7 +5609,25 @@ function EditorInner({
           id: 'text',
           label: t('ribbon.groups.text'),
           items: [
-            item('insert.textBox', 'commands.insert.textBox', <TextCursorInput size={ICON} />),
+            {
+              ...custom(
+                'insert.textBox',
+                <TextBoxMenu
+                  disabled={noDoc}
+                  onDraw={() => {
+                    void registry.execute('insert.textBox', store.getState());
+                    focusDoc();
+                  }}
+                  onPick={(preset) => {
+                    const c = controller.current;
+                    if (c) {
+                      void insertDocTextBox(c, preset, t('textBoxes.placeholder')).then(focusDoc);
+                    }
+                  }}
+                />,
+              ),
+              size: 'large' as const,
+            },
             s('insert.field', 'commands.insert.field', <Braces size={SMALL} />),
             s('insert.control', 'commands.insert.control', <ListChecks size={SMALL} />),
             s('insert.xmlMapping', 'commands.insert.xmlMapping', <FileCode size={SMALL} />),

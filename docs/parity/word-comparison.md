@@ -101,7 +101,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Links › Cross-reference | References › Cross-reference | Có | Word có ở cả hai tab |
 | Comments › Comment | Insert › Comments, Review › New comment | Có | |
 | Header & Footer › Header, Footer, Page Number | Header, Footer, Page number | Có | |
-| Text › Text Box | Text box | Một phần | vẽ bằng kéo trên trang (bấm: 2 × 1 inch), gõ chữ ngay; chưa có thư viện hộp dựng sẵn |
+| Text › Text Box | Text box: Draw text box (kéo trên trang) + 4 hộp dựng sẵn riêng (đơn giản, trích dẫn, thanh bên, băng tiêu đề) có chữ mẫu được chọn sẵn | Có | |
 | Text › Quick Parts (AutoText, Document Property, Field, Building Blocks Organizer) | Building blocks, Field… | Có | |
 | Text › WordArt | WordArt (6 kiểu riêng: tô, viền, chuyển sắc, bóng, phát sáng, phản chiếu) | Một phần | hộp chữ không nền / viền, chữ 36 pt có hiệu ứng w14, gõ thay chữ mẫu; chưa có Transform (uốn chữ), chưa đổi kiểu sau khi chèn |
 | Text › Drop Cap | Large initial | Có | |

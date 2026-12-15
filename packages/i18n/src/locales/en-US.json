@@ -18123,5 +18123,13 @@
     "shadowGray": "Gray with shadow",
     "glowGold": "Gold glow",
     "reflectionTeal": "Teal with reflection"
+  },
+  "textBoxes": {
+    "placeholder": "Type your text here",
+    "simple": "Simple text box",
+    "quote": "Quote",
+    "sidebar": "Sidebar",
+    "banner": "Banner",
+    "draw": "Draw text box"
   }
 }

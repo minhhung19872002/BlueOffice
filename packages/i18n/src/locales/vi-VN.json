@@ -18123,5 +18123,13 @@
     "shadowGray": "Xám có bóng",
     "glowGold": "Phát sáng vàng",
     "reflectionTeal": "Xanh mòng két có phản chiếu"
+  },
+  "textBoxes": {
+    "placeholder": "Nhập văn bản tại đây",
+    "simple": "Hộp chữ đơn giản",
+    "quote": "Trích dẫn",
+    "sidebar": "Thanh bên",
+    "banner": "Băng tiêu đề",
+    "draw": "Vẽ hộp chữ"
   }
 }

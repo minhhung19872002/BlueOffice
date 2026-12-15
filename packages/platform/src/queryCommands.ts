@@ -36,6 +36,8 @@ export const DOC_QUERY_COMMANDS: readonly string[] = [
   'docProperties',
   'crossReferenceTargets',
   'notes',
+  // Comments and revisions (Go To a comment).
+  'review',
   // The ASK / FILLIN questions asked before an update of the fields.
   'fieldPrompts',
   // The building blocks a gallery content control offers.

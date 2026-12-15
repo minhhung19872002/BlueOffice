@@ -1673,6 +1673,33 @@ function EditorInner({
       isEnabled: hasDoc,
       run: () => setSaveAsType(true),
     });
+    // Share › Send a copy: the document (or its PDF) to the system share sheet (mail…);
+    // where there is none, the file is saved and a new mail opened to attach it to.
+    const sendCopy = async (pdf: boolean) => {
+      const s = store.getState();
+      if (!s.doc) return;
+      try {
+        await controller.current?.idle();
+        const bytes = pdf ? await printLayoutPdf() : await platform.engine.saveDocx();
+        const base = saveName(s.doc.name, s.doc.variant, 'docx');
+        const name = pdf ? base.replace(/\.[^.]+$/, '') + '.pdf' : base;
+        const type = pdf
+          ? 'application/pdf'
+          : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+        const outcome = (await platform.shell.shareFile?.({ name, bytes, type })) ?? 'unsupported';
+        if (outcome !== 'unsupported') return;
+        const saved = await platform.files.saveFile(bytes, name, type);
+        if (!saved) return;
+        void platform.shell
+          .openExternal?.(`mailto:?subject=${encodeURIComponent(name)}`)
+          .catch(() => {});
+        store.setState({ status: { kind: 'info', key: 'status.attachSaved', params: { name } } });
+      } catch (e) {
+        fail('errors.export', e);
+      }
+    };
+    r.register({ id: 'file.sendCopy', isEnabled: hasDoc, run: () => sendCopy(false) });
+    r.register({ id: 'file.sendPdf', isEnabled: hasDoc, run: () => sendCopy(true) });
     // Save a Copy: the document's bytes to a new file; the open document keeps its file
     // and its unsaved state.
     r.register({

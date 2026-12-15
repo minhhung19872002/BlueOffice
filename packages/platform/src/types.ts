@@ -3683,6 +3683,9 @@ export interface HostFileLink {
   token?: string;
 }
 
+/** How a {@link ShellIntegration.shareFile} ended. */
+export type ShareOutcome = 'shared' | 'cancelled' | 'unsupported';
+
 export interface ShellIntegration {
   recentFiles(): Promise<RecentFile[]>;
   addRecentFile(file: RecentFile): Promise<void>;
@@ -3710,6 +3713,11 @@ export interface ShellIntegration {
    * Only `http`, `https` and — where the host can — `mailto` URLs; rejects the rest.
    */
   openExternal?(url: string): Promise<void>;
+  /**
+   * Hands a file to the system share sheet (mail, chat…) — File › Share › Send a copy.
+   * `unsupported` where the platform cannot share files (the caller saves it instead).
+   */
+  shareFile?(file: { name: string; bytes: Uint8Array; type: string }): Promise<ShareOutcome>;
   /** Sign-in redirects to the app (`bluedoc://auth?code=…&state=…`). */
   onAuthCallback?(handler: (url: string) => void): () => void;
 }

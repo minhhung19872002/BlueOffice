@@ -85,6 +85,8 @@ export interface FileBackstageProps {
 /** i18n key of each command shown on a page. */
 const COMMAND_LABELS: Record<string, string> = {
   'file.new': 'commands.file.new',
+  'file.sendCopy': 'backstage.share.sendCopy',
+  'file.sendPdf': 'backstage.share.sendPdf',
   'file.newFromTemplate': 'commands.file.newFromTemplate',
   'file.open': 'commands.file.open',
   'file.openSample': 'commands.file.openSample',
@@ -131,7 +133,7 @@ const COMMAND_LABELS: Record<string, string> = {
 
 /** Commands of each page, in order (the ones the app registers are shown). */
 export const BACKSTAGE_COMMANDS: Record<
-  'new' | 'browse' | 'info' | 'print' | 'export' | 'options',
+  'new' | 'browse' | 'info' | 'print' | 'share' | 'export' | 'options',
   readonly string[]
 > = {
   new: ['file.new', 'file.newFromTemplate'],
@@ -147,6 +149,7 @@ export const BACKSTAGE_COMMANDS: Record<
     'file.verifySignatures',
   ],
   print: ['file.print', 'file.printNow'],
+  share: ['file.sendCopy', 'file.sendPdf'],
   export: [
     'file.exportPdf',
     'file.exportPdfOptions',
@@ -483,8 +486,8 @@ export function FileBackstage(p: FileBackstageProps) {
       content: (
         <BackstageCommands
           empty={t('backstage.share.unavailable')}
-          commands={
-            p.onShare
+          commands={[
+            ...(p.onShare
               ? [
                   {
                     id: 'host.share',
@@ -496,8 +499,9 @@ export function FileBackstage(p: FileBackstageProps) {
                     },
                   },
                 ]
-              : []
-          }
+              : []),
+            ...list(BACKSTAGE_COMMANDS.share),
+          ]}
         />
       ),
     },

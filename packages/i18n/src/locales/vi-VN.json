@@ -890,6 +890,7 @@
     "loading": "Đang mở…",
     "exporting": "Đang xuất PDF…",
     "saved": "Đã lưu {{name}}",
+    "attachSaved": "Đã lưu {{name}}: đính kèm vào thư mới",
     "savedCopy": "Đã lưu bản sao: {{name}}",
     "copySuffix": "Bản sao",
     "modified": "Chưa lưu",
@@ -9036,6 +9037,8 @@
       "preview": "In… (xem trước và thiết lập)"
     },
     "share": {
+      "sendCopy": "Gửi bản sao",
+      "sendPdf": "Gửi dạng PDF",
       "describe": "Mời người khác xem hoặc cùng sửa tệp này.",
       "unavailable": "Chia sẻ có khi tệp được mở từ kho lưu trữ (BlueDrive hoặc máy chủ)."
     },
@@ -9059,6 +9062,8 @@
       }
     },
     "describe": {
+      "file_sendCopy": "Đính kèm tài liệu vào thư hoặc chia sẻ qua ứng dụng khác.",
+      "file_sendPdf": "Đính kèm bản PDF của tài liệu vào thư hoặc chia sẻ.",
       "file_new": "Tài liệu trống.",
       "file_newFromTemplate": "Bắt đầu từ một mẫu có sẵn.",
       "file_open": "Chọn tệp trên máy này.",

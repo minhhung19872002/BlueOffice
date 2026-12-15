@@ -890,6 +890,7 @@
     "loading": "Opening…",
     "exporting": "Exporting PDF…",
     "saved": "Saved {{name}}",
+    "attachSaved": "Saved {{name}}: attach it to the new email",
     "savedCopy": "Copy saved as {{name}}",
     "copySuffix": "Copy",
     "modified": "Unsaved",
@@ -9036,6 +9037,8 @@
       "preview": "Print… (preview and settings)"
     },
     "share": {
+      "sendCopy": "Send a copy",
+      "sendPdf": "Send as PDF",
       "describe": "Invite others to view or edit this file together.",
       "unavailable": "Sharing is available when the file is opened from storage (BlueDrive or a server)."
     },
@@ -9059,6 +9062,8 @@
       }
     },
     "describe": {
+      "file_sendCopy": "Attach the document to an email or share it with another app.",
+      "file_sendPdf": "Attach a PDF of the document to an email or share it.",
       "file_new": "A blank document.",
       "file_newFromTemplate": "Start from a ready-made template.",
       "file_open": "Pick a file on this computer.",

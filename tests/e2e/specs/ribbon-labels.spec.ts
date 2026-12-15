@@ -783,3 +783,40 @@ test('Tabs dialog sets a tab stop on the paragraph', async ({ page }) => {
   await page.getByTestId('paragraph-tabs').click();
   await expect(dialog.locator('[data-tab-pos]')).toHaveCount(0);
 });
+
+// File › Share › Send a copy / Send as PDF: the share sheet, else a saved file to attach.
+test('Send a copy shares the document, or saves it to attach', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('blueoffice.language', 'en-US');
+    const w = window as unknown as { shared: string[] };
+    w.shared = [];
+    Object.defineProperty(navigator, 'canShare', { value: () => true, configurable: true });
+    Object.defineProperty(navigator, 'share', {
+      configurable: true,
+      value: async (data: { files: File[] }) => {
+        w.shared.push(...data.files.map((f) => `${f.name} ${f.type} ${f.size > 0}`));
+      },
+    });
+  });
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.keyboard.insertText('Report');
+  await page.getByTestId('file-tab').click();
+  await page.locator('[data-section="share"]').click();
+  await page.locator('[data-command="file.sendPdf"]').click();
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { shared: string[] }).shared))
+    .toEqual(['New document.pdf application/pdf true']);
+  // Without a share sheet the file is saved to be attached.
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'canShare', { value: undefined, configurable: true });
+  });
+  await page.getByTestId('file-tab').click();
+  await page.locator('[data-section="share"]').click();
+  const download = page.waitForEvent('download');
+  await page.locator('[data-command="file.sendCopy"]').click();
+  expect((await download).suggestedFilename()).toBe('New document.docx');
+  await expect(page.getByTestId('status-info')).toHaveText(/attach it to the new email/);
+});

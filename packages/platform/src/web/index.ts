@@ -17,6 +17,7 @@ import type {
   OrganizationPolicy,
   Platform,
   PrintService,
+  ShareOutcome,
   ShellIntegration,
   WindowManager,
 } from '../types';
@@ -295,6 +296,20 @@ export class WebShell implements ShellIntegration {
    * reach this page (`rel="noopener noreferrer"`). Anything but `http`, `https`
    * and `mailto` is refused here too, whatever the caller checked.
    */
+  /** Web Share API level 2 (files): the system share sheet where the browser has one. */
+  async shareFile(file: { name: string; bytes: Uint8Array; type: string }): Promise<ShareOutcome> {
+    const nav = typeof navigator === 'undefined' ? null : navigator;
+    if (!nav?.share || !nav.canShare) return 'unsupported';
+    const f = new File([file.bytes as BlobPart], file.name, { type: file.type });
+    if (!nav.canShare({ files: [f] })) return 'unsupported';
+    try {
+      await nav.share({ files: [f], title: file.name });
+      return 'shared';
+    } catch (e) {
+      // AbortError: the person closed the sheet; NotAllowedError etc.: not available here.
+      return e instanceof DOMException && e.name === 'AbortError' ? 'cancelled' : 'unsupported';
+    }
+  }
   async openExternal(url: string): Promise<void> {
     if (!isExternalUrl(url)) throw new Error('openExternal.refused');
     const a = document.createElement('a');

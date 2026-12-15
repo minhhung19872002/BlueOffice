@@ -23,14 +23,14 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Info › Protect document | Info › Protect (mật khẩu, chỉ điền biểu mẫu, đánh dấu bản cuối) | Một phần | chưa có Restrict editing theo vùng người dùng |
 | Info › Inspect document | Check document | Có | thông tin cá nhân, nội dung ẩn, trợ năng, tương thích |
 | Info › Version history | Version history | Có | |
-| Info › Manage document (khôi phục bản chưa lưu) | — | Chưa | |
+| Info › Manage document (khôi phục bản chưa lưu) | Khôi phục khi mở lại | Một phần | bản tự lưu được đề nghị khôi phục khi mở lại; chưa có danh sách bản chưa lưu trong Info |
 | Save | Save (Ctrl+S) | Có | |
 | Save As | Save as | Có | .docx / .docm / .dotx / .dotm |
 | Save As › định dạng khác | PDF, HTML, MHT, Flat XML, EPUB, ODT | Có | |
 | Save a Copy | Save a copy | Có | tệp mới "… - Copy"; tài liệu đang mở giữ tên và trạng thái chưa lưu |
 | Print (xem trước + thiết lập) | Print | Có | luồng in chung CORE-PRINT-001 |
 | Share › mời người | Share | Một phần | chỉ khi mở từ BlueDrive / server |
-| Share › gửi email / PDF đính kèm | — | Chưa | |
+| Share › gửi email / PDF đính kèm | Send a copy, Send as PDF | Có | bảng chia sẻ của hệ điều hành (Web Share); không có thì lưu tệp và mở thư mới để đính kèm |
 | Export › Create PDF/XPS | Export PDF, PDF/A, PDF có thẻ | Có | không có XPS (Cố ý khác) |
 | Export › Change file type | Save as | Có | |
 | Transform (Sway) | — | Ngoài phạm vi | dịch vụ riêng của Microsoft |

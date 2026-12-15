@@ -244,7 +244,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 |---|---|---|---|
 | Table Design (kiểu bảng, shading, borders) | Table styles (8 kiểu riêng), Table style options (6 ô), bút viền (kiểu, độ dày, màu) + menu 10 kiểu viền, tô nền | Một phần | chưa có Border Painter (kẻ viền bằng chuột), New Table Style |
 | Table Layout (chèn / xoá / gộp / tách, kích thước, căn, sort, formula, convert) | Table tools | Có | |
-| Picture Format (điều chỉnh, kiểu, viền, hiệu ứng, crop, alt text, wrap) | Picture position | Một phần | bộ công cụ ảnh có ở BlueSlide / BlueSheet; BlueDoc mới có vị trí |
+| Picture Format (điều chỉnh, kiểu, viền, hiệu ứng, crop, alt text, wrap) | Picture Format: Corrections, Color, Transparency, Remove background, Crop (fill / fit / tuỳ chỉnh), Compress, Change, Reset, chuyển SVG thành hình, Picture position | Một phần | chưa có kiểu ảnh, viền, hiệu ứng, alt text, Wrap Text, xếp lớp (cần lệnh engine) |
 | Header & Footer (khác trang đầu / chẵn lẻ, liên kết, vị trí) | Header & footer tools | Có | |
 | Equation (công cụ, ký hiệu, cấu trúc) | Equation tools | Có | sửa tại chỗ ADR-0015 |
 | Chart Design / Format | Chart tools | Có | |

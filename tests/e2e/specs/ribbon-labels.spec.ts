@@ -267,3 +267,20 @@ test('Zoom dialog sets a percentage and whole pages', async ({ page }) => {
   await expect(dialog).toHaveCount(0);
   await expect(zoom).not.toHaveText('150%');
 });
+
+// View › Show › Gridlines: a display-only grid over the pages.
+test('View gridlines toggle a grid over the pages', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.getByRole('tab', { name: 'View', exact: true }).click();
+  const grid = page.locator('[data-command="view.gridlines"]').first();
+  const overlay = page.locator('.bo-overlay').first();
+  await grid.click();
+  await expect(grid).toHaveAttribute('aria-pressed', 'true');
+  await expect(overlay).toHaveCSS('background-image', /linear-gradient/);
+  await grid.click();
+  await expect(overlay).toHaveCSS('background-image', 'none');
+});

@@ -2469,6 +2469,17 @@ function EditorInner({
     });
     r.register({ id: 'view.fitWidth', isEnabled: hasDoc, run: () => activeView()?.fitWidth() });
     r.register({
+      id: 'view.gridlines',
+      isEnabled: hasDoc,
+      isChecked: (s) => s.gridlines,
+      run: (s) => {
+        const on = !s.gridlines;
+        view.current?.setGridlines(on);
+        splitView.current?.setGridlines(on);
+        store.setState({ gridlines: on });
+      },
+    });
+    r.register({
       id: 'view.zoomDialog',
       isEnabled: hasDoc,
       run: () => store.setState({ dialog: 'zoom' }),
@@ -5441,6 +5452,7 @@ function EditorInner({
             item('view.navigationPane', 'commands.view.navigationPane', <PanelLeft size={ICON} />),
             item('view.stylesPane', 'commands.view.stylesPane', <Palette size={ICON} />),
             item('view.formattingMarks', 'commands.view.formattingMarks', <Pilcrow size={ICON} />),
+            sl('view.gridlines', 'commands.view.gridlines', <Grid3x3 size={SMALL} />),
           ],
         },
         {

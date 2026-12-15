@@ -77,6 +77,8 @@ export interface DocumentViewOptions {
   mirrorLabels?: MirrorLabels;
 }
 
+/** Spacing of View › Gridlines, points. */
+export const GRID_PITCH_PT = 9;
 export const MIN_ZOOM = 0.25;
 export const MAX_ZOOM = 5;
 
@@ -924,7 +926,32 @@ export class DocumentView {
       slot.el.style.height = `${p.height * PX_PER_PT * this.zoomValue}px`;
       // The view's page grows by its markup area (the page itself keeps its size).
       slot.el.style.marginRight = `${Math.round(slot.markupWidth * PX_PER_PT * this.zoomValue)}px`;
+      this.paintGrid(slot.overlay);
     });
+  }
+
+  /** View › Gridlines: a light drawing grid over the pages (not printed, not saved). */
+  private grid = false;
+
+  get gridlines(): boolean {
+    return this.grid;
+  }
+
+  setGridlines(on: boolean): void {
+    this.grid = on;
+    for (const slot of this.slots) this.paintGrid(slot.overlay);
+  }
+
+  private paintGrid(overlay: HTMLElement): void {
+    if (!this.grid) {
+      overlay.style.backgroundImage = '';
+      return;
+    }
+    // A 0.125-inch (9 pt) pitch, the default drawing grid of word processors.
+    const pitch = GRID_PITCH_PT * PX_PER_PT * this.zoomValue;
+    const line = 'rgba(80,120,170,.22)';
+    overlay.style.backgroundImage = `linear-gradient(to bottom, ${line} 1px, transparent 1px), linear-gradient(to right, ${line} 1px, transparent 1px)`;
+    overlay.style.backgroundSize = `${pitch}px ${pitch}px`;
   }
 
   private schedule = () => {

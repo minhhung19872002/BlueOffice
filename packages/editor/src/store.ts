@@ -177,6 +177,8 @@ export interface EditorState {
   taskPanes: DocTaskPane[];
   /** Formatting marks (¶ · →) shown. */
   showMarks: boolean;
+  /** View › Gridlines (display only). */
+  gridlines: boolean;
   /** Document outline (outline view, navigation pane headings). */
   outline: OutlineItem[] | null;
   /** Bumped whenever page content changes (thumbnails, outline follow it). */
@@ -224,6 +226,7 @@ export const initialState = (language: Language, theme: ThemeSetting): EditorSta
   navPane: null,
   taskPanes: [],
   showMarks: false,
+  gridlines: false,
   outline: null,
   layoutVersion: 0,
 });

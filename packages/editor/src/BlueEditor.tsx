@@ -297,6 +297,7 @@ import { useScriptBindings } from './scriptBindings';
 import { DocController, MATH_UNSUPPORTED, type EditView } from './controller';
 import { AddTextMenu } from './AddTextMenu';
 import { BreaksMenu } from './BreaksMenu';
+import { NextNoteMenu, noteTarget } from './NextNoteMenu';
 import { GoToDialog } from './GoToDialog';
 import { SortTextDialog } from './SortTextDialog';
 import { FindRecipientDialog } from './FindRecipientDialog';
@@ -5185,6 +5186,26 @@ function EditorInner({
           items: [
             item('insert.footnote', 'commands.insert.footnote', <StickyNote size={ICON} />),
             sl('insert.endnote', 'commands.insert.endnote', <StickyNote size={SMALL} />),
+            custom(
+              'references.nextFootnote',
+              <NextNoteMenu
+                disabled={noDoc}
+                onStep={(step) => {
+                  void (async () => {
+                    const c = controller.current;
+                    const caret = store.getState().edit?.selection.focus;
+                    const notes = (await c?.query({ cmd: 'notes' }))?.notes ?? [];
+                    const pos = caret ? noteTarget(notes, step, caret) : null;
+                    if (pos) {
+                      await c?.run({ cmd: 'setSelection', selection: { anchor: pos, focus: pos } });
+                    } else {
+                      store.setState({ status: { kind: 'info', key: 'nextNote.none' } });
+                    }
+                    view.current?.focus();
+                  })();
+                }}
+              />,
+            ),
             sl('references.notes', 'commands.references.notes', <PanelRight size={SMALL} />),
             s(
               'references.convertNotes',

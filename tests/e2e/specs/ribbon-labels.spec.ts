@@ -625,3 +625,35 @@ test('Go To moves the caret to a page and between headings', async ({ page }) =>
   await expect(text).toContainText('YFirst');
   await expect(text).toContainText('XSecond');
 });
+
+// References › Footnotes › Next Footnote: the caret goes to the next note reference.
+test('Next footnote moves the caret to the reference mark', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.keyboard.insertText('One');
+  await page.keyboard.press('Control+Alt+f');
+  await page.keyboard.insertText('Note');
+  // Back to the body text, then to its start.
+  await page.mouse.move(683, 400);
+  await page.mouse.wheel(0, -5000);
+  await expect
+    .poll(async () => (await page.locator('canvas').first().boundingBox())?.y ?? 0)
+    .toBeGreaterThan(200);
+  const box = (await page.locator('canvas').first().boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + 100);
+  await page.keyboard.press('Control+Home');
+  await page.getByRole('tab', { name: 'References', exact: true }).click();
+  await page.getByTestId('next-footnote').click();
+  await page.locator('[data-note-step="nextFootnote"]').click();
+  await page.keyboard.insertText('Z');
+  // No footnote before the first one.
+  await page.getByTestId('next-footnote').click();
+  await page.locator('[data-note-step="previousFootnote"]').click();
+  await expect(page.getByTestId('status-info')).toHaveText('No more notes that way.');
+  await page.getByRole('tab', { name: 'View', exact: true }).click();
+  await page.locator('[data-command="view.focusedReader"]').first().click();
+  await expect(page.getByTestId('reader-text')).toContainText('OneZ');
+});

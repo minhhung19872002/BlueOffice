@@ -17820,5 +17820,12 @@
       "heading": "Đề mục",
       "comment": "Bình luận"
     }
+  },
+  "nextNote": {
+    "nextFootnote": "Chú thích tiếp",
+    "previousFootnote": "Chú thích trước",
+    "nextEndnote": "Chú thích cuối tiếp",
+    "previousEndnote": "Chú thích cuối trước",
+    "none": "Không còn chú thích theo hướng này."
   }
 }

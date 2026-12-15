@@ -17820,5 +17820,12 @@
       "heading": "Heading",
       "comment": "Comment"
     }
+  },
+  "nextNote": {
+    "nextFootnote": "Next footnote",
+    "previousFootnote": "Previous footnote",
+    "nextEndnote": "Next endnote",
+    "previousEndnote": "Previous endnote",
+    "none": "No more notes that way."
   }
 }

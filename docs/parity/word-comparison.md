@@ -162,7 +162,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Add Text | Add text | Có | Level 1–3 áp kiểu Heading; "không hiện" đặt cấp dàn ý văn bản thường |
 | Update Table | Update table | Có | |
 | Footnotes › Insert Footnote / Endnote | Insert footnote, Insert endnote | Có | |
-| Footnotes › Next Footnote, Show Notes | Notes pane | Một phần | chưa có Next Footnote |
+| Footnotes › Next Footnote, Show Notes | Next footnote (tiếp / trước, chú thích cuối trang / cuối tài liệu), Notes pane | Có | |
 | Footnotes › hộp thoại (Convert…) | Convert notes | Có | |
 | Research › Search / Researcher | — | Ngoài phạm vi | dịch vụ tìm kiếm của Microsoft |
 | Citations › Insert Citation, Manage Sources, Style, Bibliography | Có đủ | Có | |

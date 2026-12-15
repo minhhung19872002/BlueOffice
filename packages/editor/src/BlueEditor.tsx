@@ -299,6 +299,7 @@ import { AddTextMenu } from './AddTextMenu';
 import { BreaksMenu } from './BreaksMenu';
 import { NextNoteMenu, noteTarget } from './NextNoteMenu';
 import { GoToDialog } from './GoToDialog';
+import { TabsDialog } from './TabsDialog';
 import { SwitchWindowsMenu } from './SwitchWindowsMenu';
 import { SortTextDialog } from './SortTextDialog';
 import { FindRecipientDialog } from './FindRecipientDialog';
@@ -6981,6 +6982,15 @@ function EditorInner({
                 language={state.language}
                 run={runCommand}
                 query={queryCommand}
+                onTabs={() => store.setState({ dialog: 'tabs' })}
+                onClose={closeDialog}
+              />
+            )}
+            {state.dialog === 'tabs' && (
+              <TabsDialog
+                tabs={state.edit?.format?.tabs ?? []}
+                language={state.language}
+                run={runCommand}
                 onClose={closeDialog}
               />
             )}

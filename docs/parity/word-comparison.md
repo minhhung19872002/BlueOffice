@@ -68,7 +68,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Paragraph › Line and Paragraph Spacing | Line spacing | Có | |
 | Paragraph › Shading | Shading | Có | |
 | Paragraph › Borders (menu + Borders and Shading) | Borders, Borders and Shading… | Một phần | 8 kiểu viền + hộp thoại (kiểu, độ dày, màu, cạnh, đổ bóng, tô nền); chưa có Horizontal Line, Draw Table, viền trang trong cùng hộp thoại |
-| Paragraph › hộp thoại Paragraph | Paragraph… (Home / Layout) | Một phần | thụt lề, giãn cách, cấp dàn ý, ngắt dòng / trang (hiện giá trị đang có theo style); chưa có Tabs…, Mirror indents |
+| Paragraph › hộp thoại Paragraph | Paragraph… (Home / Layout) | Một phần | thụt lề, giãn cách, cấp dàn ý, ngắt dòng / trang (hiện giá trị đang có theo style), Tabs… (vị trí, căn, ký tự dẫn, mặc định); chưa có Mirror indents |
 | Styles › gallery | Styles gallery | Có | |
 | Styles › ngăn Styles | Styles pane | Có | |
 | Editing › Find (Navigation) | Find | Có | CORE-FIND-001 |
@@ -292,7 +292,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 
 ## Thứ tự làm tiếp (việc người dùng Word gặp hằng ngày trước)
 
-1. Hộp thoại Paragraph: trang Tabs…; Borders and Shading đọc viền hiện có.
+1. Borders and Shading đọc viền hiện có.
 2. Ngắt cột (cần lệnh engine).
 3. Insert › Bookmark (cần lệnh engine).
 4. Mailings › Highlight Merge Fields, Check for Errors (cần engine liệt kê trường trộn trong tài liệu), Match Fields.

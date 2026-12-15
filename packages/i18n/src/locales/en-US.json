@@ -17623,6 +17623,7 @@
     "dialog": "Borders and shading…"
   },
   "paragraphDialog": {
+    "tabs": "Tabs…",
     "title": "Paragraph",
     "indents": "Indents and spacing",
     "breaks": "Line and page breaks",
@@ -17833,5 +17834,29 @@
     "nextEndnote": "Next endnote",
     "previousEndnote": "Previous endnote",
     "none": "No more notes that way."
+  },
+  "tabsDialog": {
+    "title": "Tabs",
+    "position": "Tab stop position:",
+    "default": "Default tab stops:",
+    "stops": "Tab stops",
+    "alignment": "Alignment:",
+    "leader": "Leader:",
+    "set": "Set",
+    "clear": "Clear",
+    "clearAll": "Clear all",
+    "aligns": {
+      "left": "Left",
+      "center": "Center",
+      "right": "Right",
+      "decimal": "Decimal",
+      "bar": "Bar"
+    },
+    "leaders": {
+      "none": "None",
+      "dot": "Dots ……",
+      "hyphen": "Dashes ------",
+      "underscore": "Line ______"
+    }
   }
 }

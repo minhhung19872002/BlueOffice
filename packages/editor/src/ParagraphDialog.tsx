@@ -78,6 +78,7 @@ export function ParagraphDialog({
   language,
   run,
   query,
+  onTabs,
   onClose,
 }: {
   format: FormatState | null;
@@ -85,6 +86,8 @@ export function ParagraphDialog({
   run: Run;
   /** Read-only engine queries (Reveal Formatting, Layout state) for the current values. */
   query?: Run;
+  /** Tabs…: closes this dialog for the Tabs dialog (absent: no button). */
+  onTabs?: () => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -207,6 +210,16 @@ export function ParagraphDialog({
       width={480}
       footer={
         <>
+          {onTabs && (
+            <button
+              type="button"
+              className={styles.dialogButton}
+              data-testid="paragraph-tabs"
+              onClick={onTabs}
+            >
+              {t('paragraphDialog.tabs')}
+            </button>
+          )}
           <button type="button" className={styles.dialogButton} onClick={onClose}>
             {t('security.cancel')}
           </button>

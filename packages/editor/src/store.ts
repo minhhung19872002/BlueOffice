@@ -102,6 +102,7 @@ export interface EditorState {
     | 'defineList'
     | 'setNumbering'
     | 'paragraph'
+    | 'tabs'
     | 'zoom'
     | 'dateTime'
     | 'paragraphBorders'

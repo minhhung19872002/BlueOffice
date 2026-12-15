@@ -714,3 +714,33 @@ test('Paragraph dialog shows the heading outline level and keep with next', asyn
   await page.locator('[data-command="format.paragraphDialog"]').first().click();
   await expect(dialog.getByTestId('para-outline')).toHaveValue('10');
 });
+
+// Paragraph › Tabs…: set a right tab with a dot leader; it is there when reopened.
+test('Tabs dialog sets a tab stop on the paragraph', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.keyboard.insertText('Chapter');
+  await page.locator('[data-command="format.paragraphDialog"]').first().click();
+  await page.getByTestId('paragraph-tabs').click();
+  const dialog = page.getByTestId('tabs-dialog');
+  await dialog.getByTestId('tabs-position').fill('2');
+  await dialog.getByTestId('tabs-align').selectOption('right');
+  await dialog.getByTestId('tabs-leader').selectOption('dot');
+  await dialog.getByTestId('tabs-set').click();
+  await expect(dialog.locator('[data-tab-pos="2880"]')).toHaveText(/Right/);
+  await dialog.getByTestId('tabs-ok').click();
+  await expect(dialog).toHaveCount(0);
+  await page.locator('[data-command="format.paragraphDialog"]').first().click();
+  await page.getByTestId('paragraph-tabs').click();
+  await expect(dialog.locator('[data-tab-pos="2880"]')).toBeVisible();
+  // Clear all removes it.
+  await dialog.getByTestId('tabs-clear-all').click();
+  await dialog.getByTestId('tabs-position').fill('');
+  await dialog.getByTestId('tabs-ok').click();
+  await page.locator('[data-command="format.paragraphDialog"]').first().click();
+  await page.getByTestId('paragraph-tabs').click();
+  await expect(dialog.locator('[data-tab-pos]')).toHaveCount(0);
+});

@@ -17623,6 +17623,7 @@
     "dialog": "Viền và tô nền…"
   },
   "paragraphDialog": {
+    "tabs": "Tab…",
     "title": "Đoạn văn",
     "indents": "Thụt lề và giãn cách",
     "breaks": "Ngắt dòng và trang",
@@ -17833,5 +17834,29 @@
     "nextEndnote": "Chú thích cuối tiếp",
     "previousEndnote": "Chú thích cuối trước",
     "none": "Không còn chú thích theo hướng này."
+  },
+  "tabsDialog": {
+    "title": "Tab",
+    "position": "Vị trí điểm dừng tab:",
+    "default": "Điểm dừng tab mặc định:",
+    "stops": "Điểm dừng tab",
+    "alignment": "Căn lề:",
+    "leader": "Ký tự dẫn:",
+    "set": "Đặt",
+    "clear": "Xoá",
+    "clearAll": "Xoá hết",
+    "aligns": {
+      "left": "Trái",
+      "center": "Giữa",
+      "right": "Phải",
+      "decimal": "Thập phân",
+      "bar": "Vạch"
+    },
+    "leaders": {
+      "none": "Không",
+      "dot": "Chấm ……",
+      "hyphen": "Gạch ------",
+      "underscore": "Đường kẻ ______"
+    }
   }
 }

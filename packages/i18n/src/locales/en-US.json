@@ -9053,6 +9053,13 @@
       "unavailable": "Sharing is available when the file is opened from storage (BlueDrive or a server)."
     },
     "options": {
+      "display": "Display",
+      "toggles": {
+        "view_formattingMarks": "Show formatting marks",
+        "view_ruler": "Show the ruler",
+        "view_gridlines": "Show gridlines",
+        "view_navigationPane": "Show the navigation pane"
+      },
       "general": "General",
       "language": "Display language (Tiếng Việt / English)",
       "theme": "Light / dark / high contrast",

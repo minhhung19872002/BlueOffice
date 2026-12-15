@@ -36,7 +36,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Transform (Sway) | — | Ngoài phạm vi | dịch vụ riêng của Microsoft |
 | Close | Close | Có | |
 | Account | Tài khoản BlueID | Cố ý khác | BlueID thay tài khoản Microsoft |
-| Options | Options (ngôn ngữ, giao diện, mật độ, chính tả) | Một phần | thiếu nhiều trang tuỳ chọn (Advanced, Trust Center, Save) |
+| Options | Options (ngôn ngữ, giao diện, mật độ, chính tả, Display: dấu định dạng / thước / lưới / ngăn điều hướng) | Một phần | thiếu trang Advanced, Trust Center, Save |
 | Feedback | — | Ngoài phạm vi | |
 
 ## Home

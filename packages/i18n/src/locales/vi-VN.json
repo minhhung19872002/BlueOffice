@@ -9053,6 +9053,13 @@
       "unavailable": "Chia sẻ có khi tệp được mở từ kho lưu trữ (BlueDrive hoặc máy chủ)."
     },
     "options": {
+      "display": "Hiển thị",
+      "toggles": {
+        "view_formattingMarks": "Hiện dấu định dạng",
+        "view_ruler": "Hiện thước",
+        "view_gridlines": "Hiện đường lưới",
+        "view_navigationPane": "Hiện ngăn điều hướng"
+      },
       "general": "Chung",
       "language": "Ngôn ngữ giao diện (Tiếng Việt / English)",
       "theme": "Giao diện sáng / tối / tương phản cao",

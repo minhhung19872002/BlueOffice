@@ -970,3 +970,24 @@ test('Update table of figures and update index refresh the fields', async ({ pag
     await expect(page.getByTestId('status-info')).toHaveText(/updated/i);
   }
 });
+
+// File › Options › Display: view toggles as checkboxes that follow the ribbon state.
+test('Options display toggles follow the view commands', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.getByTestId('file-tab').click();
+  await page.locator('[data-testid="backstage"] [data-section="options"]').click();
+  const marks = page.locator('[data-testid="backstage-display"] [data-option="view.formattingMarks"]');
+  await expect(marks).not.toBeChecked();
+  await marks.check();
+  await expect(marks).toBeChecked();
+  await page.getByTestId('backstage-back').click();
+  await page.getByRole('tab', { name: 'Home', exact: true }).click();
+  await expect(page.locator('[data-command="view.formattingMarks"]').first()).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+});

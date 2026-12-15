@@ -282,9 +282,9 @@ describe('FileBackstage', () => {
     expect(screen.queryByRole('button', { name: 'Đóng' })).toBeNull();
   });
 
-  it('without a document: opens on Open and disables the document pages', () => {
+  it('without a document: opens on Home and disables the document pages', () => {
     setup({ hasDocument: false, onCloseDocument: () => {} });
-    expect(screen.getByTestId('backstage').dataset.page).toBe('open');
+    expect(screen.getByTestId('backstage').dataset.page).toBe('home');
     expect((nav('Thông tin') as HTMLButtonElement).disabled).toBe(true);
     expect((nav('Lưu thành') as HTMLButtonElement).disabled).toBe(true);
     expect(nav('Đóng')).toBeTruthy();

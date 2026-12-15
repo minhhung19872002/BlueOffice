@@ -37,13 +37,24 @@ import {
   type SettingStore,
 } from '@blueoffice/ui';
 import { useCallback, useEffect, useState } from 'react';
+import styles from './Editor.module.css';
 
 /** Access to the app's command registry. */
 export interface BackstageCommandAccess {
   has(id: string): boolean;
   enabled(id: string): boolean;
   run(id: string): void;
+  /** On / off state of a toggle command (Options › Display); absent: not shown as toggles. */
+  checked?(id: string): boolean;
 }
+
+/** Options › Display: view toggles shown as checkboxes (where the app has them). */
+const DISPLAY_TOGGLES = [
+  'view.formattingMarks',
+  'view.ruler',
+  'view.gridlines',
+  'view.navigationPane',
+] as const;
 
 /** Reads / changes the document properties (`docProperties` / `setDocProperties`). */
 export interface BackstagePropertiesAccess {
@@ -219,6 +230,8 @@ export function FileBackstage(p: FileBackstageProps) {
   const [recent, setRecent] = useState<RecentFile[]>([]);
   const { pinned, toggle } = usePinnedFiles(p.shell, app);
   const [density, setDensityState] = useState(getDensity);
+  /** Re-reads the Display toggles after one is changed. */
+  const [, setToggleTick] = useState(0);
   const themeSetting = useThemePref('auto');
   const { properties, shell, hasDocument } = p;
   // Each time the screen opens: the start page (set while rendering), then the
@@ -363,9 +376,32 @@ export function FileBackstage(p: FileBackstageProps) {
   );
 
   const optionCommands = list(BACKSTAGE_COMMANDS.options);
+  const displayToggles = commands.checked
+    ? DISPLAY_TOGGLES.filter((id) => commands.has(id))
+    : [];
   const optionsPage = (
     <>
       <BackstageCommands title={t('backstage.options.general')} commands={optionCommands} />
+      {displayToggles.length > 0 && hasDocument && (
+        <fieldset className={styles.optionToggles} data-testid="backstage-display">
+          <legend>{t('backstage.options.display')}</legend>
+          {displayToggles.map((id) => (
+            <label key={id}>
+              <input
+                type="checkbox"
+                data-option={id}
+                checked={commands.checked?.(id) ?? false}
+                disabled={!commands.enabled(id)}
+                onChange={() => {
+                  commands.run(id);
+                  setToggleTick((n) => n + 1);
+                }}
+              />
+              {t(`backstage.options.toggles.${id.replace('.', '_')}`)}
+            </label>
+          ))}
+        </fieldset>
+      )}
       <div>
         <label>
           {t('backstage.options.themeLabel')}{' '}

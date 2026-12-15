@@ -285,10 +285,9 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Help | 0 | 0 | 1 | 0 | 0 | 1 |
 | Tab ngữ cảnh | 5 | 2 | 1 | 0 | 0 | 8 |
 | Ngoài ribbon | 11 | 1 | 0 | 0 | 1 | 13 |
-| Tổng (2026-12-15) | 0 | 1 | 0 | 0 | 0 | 1 |
-| **Tổng** | **117** | **35** | **30** | **5** | **8** | **195** |
+| **Tổng** | **117** | **34** | **30** | **5** | **8** | **194** |
 
-Đạt (Có + Cố ý khác + ½ Một phần, không tính Ngoài phạm vi): 139.5/187 = 75 %
+Đạt (Có + Cố ý khác + ½ Một phần, không tính Ngoài phạm vi): 139/186 = 75 %
 
 ## Thứ tự làm tiếp (việc người dùng Word gặp hằng ngày trước)
 

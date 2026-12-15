@@ -9,7 +9,7 @@ counts: dict[str, dict[str, int]] = {}
 for line in path.read_text(encoding="utf-8").splitlines():
     if line.startswith("## "):
         section = line[3:].strip()
-    elif line.startswith("|") and section and not line.startswith("|---"):
+    elif line.startswith("|") and section and not section.startswith("Tổng") and not line.startswith("|---"):
         cells = [c.strip() for c in line.strip("|").split("|")]
         if len(cells) >= 3 and cells[2] in STATUSES:
             counts.setdefault(section, dict.fromkeys(STATUSES, 0))[cells[2]] += 1

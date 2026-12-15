@@ -107,3 +107,35 @@ test('Design tab style set tiles show a miniature page and apply the set', async
     'false',
   );
 });
+
+// Home › Paragraph carries Sort, Show/Hide ¶, Shading and Borders, as word processors do.
+test('Home paragraph sort, shading and borders change the document', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.keyboard.insertText('Pear');
+  await page.keyboard.press('Enter');
+  await page.keyboard.insertText('Apple');
+  await page.keyboard.press('Control+a');
+  await page.locator('[data-command="format.sort"]').first().click();
+  await page.getByTestId('paragraph-shading').click();
+  await page.locator('[data-color]:not([data-color="auto"])').first().click();
+  await page.getByTestId('paragraph-borders').click();
+  await expect(page.locator('[data-border]')).toHaveCount(8);
+  await page.locator('[data-border="outside"]').click();
+  await expect(page.locator('[role="menu"]')).toHaveCount(0);
+  const marks = page.locator('[data-command="view.formattingMarks"]').first();
+  await marks.click();
+  await expect(marks).toHaveAttribute('aria-pressed', 'true');
+  // The sorted text, read back through the focused reader.
+  await page.getByRole('tab', { name: 'View', exact: true }).click();
+  await page.locator('[data-command="view.focusedReader"]').first().click();
+  const text = page.getByTestId('reader-text').locator('p');
+  await expect(text.first()).toHaveText('Apple');
+  await expect(text.nth(1)).toHaveText('Pear');
+  expect(errors).toEqual([]);
+});

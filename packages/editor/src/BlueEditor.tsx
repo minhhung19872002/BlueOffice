@@ -189,6 +189,7 @@ import {
   PanelLeft,
   PanelRight,
   Pilcrow,
+  ArrowDownAZ,
   Printer,
   Redo2,
   RectangleHorizontal,
@@ -284,6 +285,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { CommandRegistry } from './commands';
 import { useScriptBindings } from './scriptBindings';
 import { DocController, MATH_UNSUPPORTED, type EditView } from './controller';
+import { ParagraphBordersMenu } from './ParagraphBorders';
 import styles from './Editor.module.css';
 import { FindPanel } from './Panels';
 import { SymbolPanel } from './SymbolPanel';
@@ -2004,6 +2006,12 @@ function EditorInner({
         run: () => para({ kind: 'align', align }),
       });
     }
+    // Home › Paragraph › Sort: the selected paragraphs in ascending order.
+    r.register({
+      id: 'format.sort',
+      isEnabled: hasDoc,
+      run: () => run({ cmd: 'sortParagraphs' }),
+    });
     r.register({
       id: 'format.bullets',
       isEnabled: hasDoc,
@@ -4534,7 +4542,7 @@ function EditorInner({
           id: 'paragraph',
           label: t('ribbon.groups.paragraph'),
           // Two rows as in word processors: lists and indents on top, alignment below.
-          items: twoRows(7, [
+          items: twoRows(9, [
             s('format.bullets', 'commands.format.bullets', <List size={SMALL} />),
             // ▾ beside the list buttons: the bullet / numbering libraries.
             custom(
@@ -4573,6 +4581,8 @@ function EditorInner({
             ),
             s('format.outdent', 'commands.format.outdent', <ListIndentDecrease size={SMALL} />),
             s('format.indent', 'commands.format.indent', <ListIndentIncrease size={SMALL} />),
+            s('format.sort', 'commands.format.sort', <ArrowDownAZ size={SMALL} />),
+            s('view.formattingMarks', 'commands.view.formattingMarks', <Pilcrow size={SMALL} />),
             s('format.alignLeft', 'commands.format.alignLeft', <AlignLeft size={SMALL} />),
             s('format.alignCenter', 'commands.format.alignCenter', <AlignCenter size={SMALL} />),
             s('format.alignRight', 'commands.format.alignRight', <AlignRight size={SMALL} />),
@@ -4580,6 +4590,26 @@ function EditorInner({
             custom(
               'format.spacing',
               <SpacingMenu format={fs} run={runCommand} disabled={noDoc} onDone={focusDoc} />,
+            ),
+            custom(
+              'format.shading',
+              <ColorPicker
+                kind="shading"
+                label={t('commands.format.shading')}
+                testId="paragraph-shading"
+                value={undefined}
+                disabled={noDoc}
+                onPick={(hex) =>
+                  void runFocus({ cmd: 'formatParagraph', format: { kind: 'shading', hex } })
+                }
+              />,
+            ),
+            custom(
+              'format.borders',
+              <ParagraphBordersMenu
+                disabled={noDoc}
+                onPick={(format) => void runFocus({ cmd: 'formatParagraph', format })}
+              />,
             ),
           ]),
         },

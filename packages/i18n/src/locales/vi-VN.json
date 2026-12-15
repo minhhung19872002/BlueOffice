@@ -487,6 +487,8 @@
       "alignCenter": "Căn giữa",
       "alignRight": "Căn phải",
       "justify": "Căn đều",
+      "sort": "Sắp xếp",
+      "borders": "Viền",
       "strike": "Gạch ngang",
       "subscript": "Chỉ số dưới",
       "superscript": "Chỉ số trên",
@@ -17573,5 +17575,16 @@
     "bullets": "Thư viện dấu đầu dòng",
     "numbering": "Thư viện đánh số",
     "item": "Danh sách: {{sample}}"
+  },
+  "paragraphBorders": {
+    "bottom": "Viền dưới",
+    "top": "Viền trên",
+    "left": "Viền trái",
+    "right": "Viền phải",
+    "none": "Không viền",
+    "all": "Mọi viền",
+    "outside": "Viền ngoài",
+    "inside": "Viền ngang bên trong",
+    "dialog": "Viền và tô nền…"
   }
 }

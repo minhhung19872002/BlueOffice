@@ -487,6 +487,8 @@
       "alignCenter": "Center",
       "alignRight": "Align right",
       "justify": "Justify",
+      "sort": "Sort",
+      "borders": "Borders",
       "strike": "Strikethrough",
       "subscript": "Subscript",
       "superscript": "Superscript",
@@ -17573,5 +17575,16 @@
     "bullets": "Bullet library",
     "numbering": "Numbering library",
     "item": "List: {{sample}}"
+  },
+  "paragraphBorders": {
+    "bottom": "Bottom border",
+    "top": "Top border",
+    "left": "Left border",
+    "right": "Right border",
+    "none": "No border",
+    "all": "All borders",
+    "outside": "Outside borders",
+    "inside": "Inside horizontal border",
+    "dialog": "Borders and shading…"
   }
 }

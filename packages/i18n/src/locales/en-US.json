@@ -561,6 +561,7 @@
       "paragraphSettings": "Paragraph settings"
     },
     "insert": {
+      "onlineVideo": "Online video",
       "rect": "Rectangle",
       "ellipse": "Oval",
       "triangle": "Triangle",
@@ -18068,5 +18069,12 @@
     "checking": "Checking the merge fields…",
     "none": "No mail merge errors have been found ({{count}} recipients).",
     "missing": "These merge fields of the document are not in the recipient list {{source}}, so they would merge empty:"
+  },
+  "onlineVideo": {
+    "title": "Insert a video",
+    "hint": "Paste the address of an online video. It is inserted as a picture with a link to the video under it (Ctrl+click opens it); nothing is downloaded.",
+    "address": "Video address",
+    "name": "Title (shown on the picture)",
+    "insert": "Insert"
   }
 }

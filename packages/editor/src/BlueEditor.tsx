@@ -165,6 +165,7 @@ import {
   FilePlus,
   File as FileIcon,
   FileText,
+  Film,
   FolderOpen,
   Image,
   Italic,
@@ -328,6 +329,7 @@ import { loadDesignDefaults, saveDesignDefaults } from './designDefaults';
 import { TrainingPane } from './TrainingPane';
 import { MergeWizardPane } from './MergeWizardPane';
 import { docxToHtml } from './docxToHtml';
+import { OnlineVideoDialog, videoPoster } from './OnlineVideoDialog';
 import { MergeCheckDialog } from './MergeCheckDialog';
 import { MatchFieldsDialog, MergeBlockDialog, type MergeBlockKind } from './MergeBlockDialog';
 import { ParagraphBordersDialog } from './ParagraphBordersDialog';
@@ -2474,6 +2476,12 @@ function EditorInner({
           fail('errors.image', e);
         }
       },
+    });
+    // Insert › Online Video: a poster frame linked to the video's address.
+    r.register({
+      id: 'insert.onlineVideo',
+      isEnabled: hasDoc,
+      run: () => store.setState({ dialog: 'onlineVideo' }),
     });
     // Insert › Object › Text from File: plain text or a web page's content at the caret
     // (HTML goes through the paste filter: no scripts, no external resources).
@@ -5274,6 +5282,7 @@ function EditorInner({
                   ),
                 ]
               : []),
+            item('insert.onlineVideo', 'commands.insert.onlineVideo', <Film size={ICON} />),
             item('object.insert', 'commands.object.insert', <FileSpreadsheet size={ICON} />),
             s('insert.textFromFile', 'commands.insert.textFromFile', <FileText size={SMALL} />),
             s('object.updateLinks', 'commands.object.updateLinks', <RefreshCw size={SMALL} />),
@@ -7324,6 +7333,31 @@ function EditorInner({
                 onInsert={(instr) => {
                   closeDialog();
                   void insertFieldAsking(instr);
+                }}
+              />
+            )}
+            {state.dialog === 'onlineVideo' && (
+              <OnlineVideoDialog
+                onClose={closeDialog}
+                onInsert={(url, title) => {
+                  closeDialog();
+                  void (async () => {
+                    try {
+                      const c = controller.current;
+                      const poster = await videoPoster(url, title);
+                      await c?.insertImage(poster, 'video.png');
+                      // Under the poster, a line linking to the video (Ctrl+click opens it).
+                      await c?.run({ cmd: 'splitParagraph' });
+                      await c?.run({
+                        cmd: 'setLink',
+                        target: url,
+                        display: `▶ ${title.trim() || url}`,
+                      });
+                      view.current?.focus();
+                    } catch (e) {
+                      fail('errors.image', e);
+                    }
+                  })();
                 }}
               />
             )}

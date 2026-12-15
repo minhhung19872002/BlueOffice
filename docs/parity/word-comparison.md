@@ -95,7 +95,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Illustrations › SmartArt | Smart diagram | Có | |
 | Illustrations › Chart | Chart | Có | |
 | Illustrations › Screenshot | Screenshot, Screen clipping | Có | cửa sổ / màn hình chọn trong trình chọn của hệ thống (getDisplayMedia) thay cho ô thu nhỏ; cắt vùng bằng kéo chuột hoặc chèn cả màn hình |
-| Media › Online Video | — | Chưa | |
+| Media › Online Video | Online video | Một phần | ảnh xem trước tự vẽ (tiêu đề, tên miền) + dòng liên kết tới video, không tải gì về; chưa phát video trong tài liệu (cần engine) |
 | Links › Link | Insert link | Có | |
 | Links › Bookmark | — | Chưa | engine đọc / giữ bookmark, chưa có lệnh chèn |
 | Links › Cross-reference | References › Cross-reference | Có | Word có ở cả hai tab |

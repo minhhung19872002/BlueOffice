@@ -87,6 +87,7 @@ export interface EditorState {
   dialog:
     | 'pageSetup'
     | 'link'
+    | 'onlineVideo'
     | 'pasteSpecial'
     | 'tableProperties'
     | 'tableSort'

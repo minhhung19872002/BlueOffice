@@ -185,6 +185,7 @@ test('BlueDoc: start screen, ribbon, File screen, dialogs, task panes, themes', 
     tab(page, 'Trang đầu').then(() => page.getByTestId('line-spacing').click()),
   );
   await scanDialog(page, 'doc Find & Replace', () => run(page, 'Trang đầu', 'edit.replace'));
+  await scanDialog(page, 'doc Online video', () => run(page, 'Chèn', 'insert.onlineVideo'));
   // Insert › Table inserts a 3 × 3 table at once: scan the table tools tabs, then the table
   // properties dialog.
   await run(page, 'Chèn', 'insert.table');

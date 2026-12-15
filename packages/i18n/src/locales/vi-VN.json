@@ -561,6 +561,7 @@
       "paragraphSettings": "Thiết lập đoạn văn"
     },
     "insert": {
+      "onlineVideo": "Video trực tuyến",
       "rect": "Hình chữ nhật",
       "ellipse": "Hình bầu dục",
       "triangle": "Hình tam giác",
@@ -18068,5 +18069,12 @@
     "checking": "Đang kiểm tra các trường trộn…",
     "none": "Không phát hiện lỗi trộn thư ({{count}} người nhận).",
     "missing": "Các trường trộn sau của tài liệu không có trong danh sách người nhận {{source}} nên sẽ trộn ra rỗng:"
+  },
+  "onlineVideo": {
+    "title": "Chèn video",
+    "hint": "Dán địa chỉ video trực tuyến. Video được chèn dạng ảnh, bên dưới là liên kết tới video (Ctrl+bấm để mở); không tải gì về.",
+    "address": "Địa chỉ video",
+    "name": "Tiêu đề (hiện trên ảnh)",
+    "insert": "Chèn"
   }
 }

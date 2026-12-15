@@ -1387,3 +1387,33 @@ test('Options shows the trust center', async ({ page }) => {
   await expect(trust.getByRole('heading', { name: 'Trust Center' })).toBeVisible();
   await expect(trust).toContainText('never run');
 });
+
+// Insert › Online Video: a poster picture linked to the video address.
+test('Online video inserts a poster and a link to the video', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+  await page.locator('[data-command="insert.onlineVideo"]').first().click();
+  const dialog = page.getByTestId('online-video-dialog');
+  const insert = dialog.getByTestId('online-video-insert');
+  await dialog.getByTestId('online-video-address').fill('javascript:alert(1)');
+  await expect(insert).toBeDisabled();
+  await dialog.getByTestId('online-video-address').fill('https://video.example.com/watch/42');
+  await dialog.getByTestId('online-video-name').fill('Quarterly review');
+  await insert.click();
+  await expect(dialog).toHaveCount(0);
+  // Under the poster, a line linking to the video: Edit Link shows its address.
+  await page.getByRole('tab', { name: 'View', exact: true }).click();
+  await page.locator('[data-command="view.focusedReader"]').first().click();
+  await expect(page.getByTestId('reader-text')).toContainText('▶ Quarterly review');
+  await page.keyboard.press('Escape');
+  await page.locator('canvas').first().focus();
+  await page.keyboard.press('Shift+Home');
+  await page.keyboard.press('Control+K');
+  await expect(page.getByTestId('doc-link-address')).toHaveValue(
+    'https://video.example.com/watch/42',
+  );
+});

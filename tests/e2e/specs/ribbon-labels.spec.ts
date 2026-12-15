@@ -1076,3 +1076,27 @@ test('Recover unsaved documents opens the autosaved copy', async ({ page }) => {
   await recover();
   await expect(page.getByTestId('doc-name')).toContainText('Recovered');
 });
+
+// File › Options › Save: AutoRecover off stops the autosave.
+test('Options save turns autosave off', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.getByTestId('file-tab').click();
+  await page.locator('[data-testid="backstage"] [data-section="options"]').click();
+  const on = page.getByTestId('backstage-autosave');
+  await expect(on).toBeChecked();
+  await page.getByTestId('backstage-autosave-minutes').fill('3');
+  await on.uncheck();
+  await expect(page.getByTestId('backstage-autosave-minutes')).toBeDisabled();
+  await page.getByTestId('backstage-back').click();
+  await page.keyboard.insertText('Not autosaved');
+  await page.waitForTimeout(17_000);
+  await expect(page.getByTestId('status-info').filter({ hasText: /^Autosaved/ })).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem('bluedoc.autosave.pref'))).toBe(
+    '{"on":false,"minutes":3}',
+  );
+});

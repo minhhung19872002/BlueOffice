@@ -9058,6 +9058,10 @@
       "unavailable": "Sharing is available when the file is opened from storage (BlueDrive or a server)."
     },
     "options": {
+      "save": "Save",
+      "autosave": "Save AutoRecover information every",
+      "autosaveMinutes": "AutoRecover interval in minutes",
+      "minutes": "minutes",
       "display": "Display",
       "toggles": {
         "view_formattingMarks": "Show formatting marks",

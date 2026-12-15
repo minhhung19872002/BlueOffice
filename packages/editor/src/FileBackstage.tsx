@@ -38,6 +38,7 @@ import {
 } from '@blueoffice/ui';
 import { useCallback, useEffect, useState } from 'react';
 import styles from './Editor.module.css';
+import { clampMinutes, loadAutosavePref, saveAutosavePref } from './autosavePref';
 
 /** Access to the app's command registry. */
 export interface BackstageCommandAccess {
@@ -232,6 +233,12 @@ export function FileBackstage(p: FileBackstageProps) {
   const [recent, setRecent] = useState<RecentFile[]>([]);
   const { pinned, toggle } = usePinnedFiles(p.shell, app);
   const [density, setDensityState] = useState(getDensity);
+  /** Options › Save: AutoRecover on / off and its interval. */
+  const [autosave, setAutosave] = useState(() => loadAutosavePref() ?? { on: true, minutes: 10 });
+  const changeAutosave = (next: { on: boolean; minutes: number }) => {
+    setAutosave(next);
+    saveAutosavePref(next);
+  };
   /** Re-reads the Display toggles after one is changed. */
   const [, setToggleTick] = useState(0);
   const themeSetting = useThemePref('auto');
@@ -384,6 +391,34 @@ export function FileBackstage(p: FileBackstageProps) {
   const optionsPage = (
     <>
       <BackstageCommands title={t('backstage.options.general')} commands={optionCommands} />
+      {p.app === 'doc' && (
+        <fieldset className={styles.optionToggles} data-testid="backstage-save-options">
+          <legend>{t('backstage.options.save')}</legend>
+          <label>
+            <input
+              type="checkbox"
+              data-testid="backstage-autosave"
+              checked={autosave.on}
+              onChange={(e) => changeAutosave({ ...autosave, on: e.target.checked })}
+            />
+            {t('backstage.options.autosave')}
+            <input
+              type="number"
+              min={1}
+              max={120}
+              data-testid="backstage-autosave-minutes"
+              aria-label={t('backstage.options.autosaveMinutes')}
+              disabled={!autosave.on}
+              value={autosave.minutes}
+              onChange={(e) =>
+                changeAutosave({ ...autosave, minutes: clampMinutes(Number(e.target.value)) })
+              }
+              style={{ width: '5em' }}
+            />
+            {t('backstage.options.minutes')}
+          </label>
+        </fieldset>
+      )}
       {displayToggles.length > 0 && hasDocument && (
         <fieldset className={styles.optionToggles} data-testid="backstage-display">
           <legend>{t('backstage.options.display')}</legend>

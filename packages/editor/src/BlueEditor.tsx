@@ -319,6 +319,7 @@ import { SwitchWindowsMenu } from './SwitchWindowsMenu';
 import { ScreenClipDialog } from './ScreenClipDialog';
 import { SortTextDialog } from './SortTextDialog';
 import { FindRecipientDialog } from './FindRecipientDialog';
+import { autosaveInterval, loadAutosavePref, onAutosavePref } from './autosavePref';
 import { MergeWizardPane } from './MergeWizardPane';
 import { MatchFieldsDialog, MergeBlockDialog, type MergeBlockKind } from './MergeBlockDialog';
 import { ParagraphBordersDialog } from './ParagraphBordersDialog';
@@ -1521,9 +1522,13 @@ function EditorInner({
     );
   }, [state.peers, state.showPeers, t]);
 
+  // File › Options › Save overrides the interval (or turns autosave off).
+  const [autosavePref, setAutosavePref] = useState(loadAutosavePref);
+  useEffect(() => onAutosavePref(() => setAutosavePref(loadAutosavePref())), []);
+  const autosaveEvery = autosaveInterval(autosavePref, autosaveMs);
   // Autosave of modified documents into the offline cache.
   useEffect(() => {
-    if (!autosaveMs) return;
+    if (!autosaveEvery) return;
     const timer = setInterval(() => {
       const s = store.getState();
       if (!s.edit?.modified || !s.doc) return;
@@ -1541,9 +1546,9 @@ function EditorInner({
           });
         })
         .catch(() => {});
-    }, autosaveMs);
+    }, autosaveEvery);
     return () => clearInterval(timer);
-  }, [autosaveMs, platform, store]);
+  }, [autosaveEvery, platform, store]);
 
   const restore = useCallback(async () => {
     const name = store.getState().recovery ?? 'document.docx';

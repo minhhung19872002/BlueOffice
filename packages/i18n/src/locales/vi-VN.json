@@ -9058,6 +9058,10 @@
       "unavailable": "Chia sẻ có khi tệp được mở từ kho lưu trữ (BlueDrive hoặc máy chủ)."
     },
     "options": {
+      "save": "Lưu",
+      "autosave": "Lưu thông tin khôi phục tự động mỗi",
+      "autosaveMinutes": "Chu kỳ tự khôi phục tính bằng phút",
+      "minutes": "phút",
       "display": "Hiển thị",
       "toggles": {
         "view_formattingMarks": "Hiện dấu định dạng",

@@ -3608,6 +3608,8 @@ export interface WindowManager {
    * Absent where the platform cannot move windows (browser tabs).
    */
   arrangeAll?(): Promise<number>;
+  /** Brings this window to the front (View › Switch Windows); best effort in browsers. */
+  focus?(): Promise<void>;
   /**
    * The window's own caption (desktop, ADR-0016): present where the app title bar is the window
    * caption and draws the window buttons (Windows); absent on the web and on native frames.

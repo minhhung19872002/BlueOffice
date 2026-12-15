@@ -228,7 +228,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Zoom › Zoom, 100 %, One Page, Multiple Pages, Page Width | Zoom in / out, 100 %, One Page, Multiple Pages, Page Width | Có | hộp thoại Zoom (mở từ ribbon và số % ở thanh trạng thái); Multiple Pages tối đa 2 trang |
 | Window › New Window, Arrange All, Split | Có đủ | Có | |
 | Window › View Side by Side, Synchronous Scrolling, Reset Window Position | Có đủ | Có | hai nút sau bật khi đang so sánh |
-| Window › Switch Windows | — | Chưa | |
+| Window › Switch Windows | Switch windows | Có | tài liệu đang mở cùng ứng dụng; desktop đưa cửa sổ lên trước, trình duyệt tuỳ tab có cho không |
 | Macros › View / Record Macros | BlueScript editor, Record actions, View macros (VBA) | Cố ý khác | VBA chỉ xem, không chạy; tự động hoá bằng BlueScript (ADR-0012) |
 | SharePoint › Properties | — | Ngoài phạm vi | |
 

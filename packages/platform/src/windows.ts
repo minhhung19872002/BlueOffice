@@ -174,7 +174,9 @@ export type WindowMessage =
   /** Synchronous scrolling on / off for the pair (both windows follow). */
   | { t: 'sync'; from: string; to: string; on: boolean; f: ScrollFraction }
   | { t: 'scroll'; from: string; to: string; f: ScrollFraction }
-  | { t: 'reset'; from: string; to: string; f: ScrollFraction };
+  | { t: 'reset'; from: string; to: string; f: ScrollFraction }
+  /** View › Switch Windows: `to` comes to the front. */
+  | { t: 'focus'; from: string; to: string };
 
 export const WINDOWS_CHANNEL = 'windows';
 
@@ -197,6 +199,8 @@ export interface WindowLinkEvents {
   peers: (peers: WindowPeer[]) => void;
   /** Side by side started (`peer`) or ended (`null`). */
   paired: (peer: WindowPeer | null) => void;
+  /** Another window asked this one to come to the front. */
+  focus: () => void;
 }
 
 /**
@@ -213,6 +217,7 @@ export class WindowLink {
   private readonly listeners: { [K in keyof WindowLinkEvents]: Set<WindowLinkEvents[K]> } = {
     peers: new Set(),
     paired: new Set(),
+    focus: new Set(),
   };
 
   constructor(
@@ -251,6 +256,12 @@ export class WindowLink {
     if (title === this.me.title) return;
     this.me = { ...this.me, title };
     this.bus.post({ t: 'here', peer: this.me } satisfies WindowMessage);
+  }
+
+  /** View › Switch Windows: asks `peerId` to come to the front. */
+  switchTo(peerId: string): void {
+    if (!this.others.has(peerId)) return;
+    this.bus.post({ t: 'focus', from: this.me.id, to: peerId } satisfies WindowMessage);
   }
 
   /** View side by side with `peerId` (synchronous scrolling on). */
@@ -376,6 +387,10 @@ export class WindowLink {
         if (m.peer.id === this.me.id) return;
         this.others.set(m.peer.id, m.peer);
         this.changed();
+        break;
+      case 'focus':
+        if (m.to !== this.me.id) return;
+        for (const fn of this.listeners.focus) fn();
         break;
       case 'bye':
         if (!this.others.delete(m.id)) return;

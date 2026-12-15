@@ -223,6 +223,25 @@ describe('window link', () => {
     a.dispose();
     b.dispose();
   });
+
+  it('switch windows asks only the chosen window to come to the front', () => {
+    const bus = hub();
+    const a = new WindowLink(bus(), { id: 'a', app: 'doc', title: 'A' }, () => null);
+    const b = new WindowLink(bus(), { id: 'b', app: 'doc', title: 'B' }, () => null);
+    const c = new WindowLink(bus(), { id: 'c', app: 'doc', title: 'C' }, () => null);
+    const [fb, fc] = [vi.fn(), vi.fn()];
+    b.on('focus', fb);
+    c.on('focus', fc);
+    a.switchTo('c');
+    expect(fc).toHaveBeenCalledTimes(1);
+    expect(fb).not.toHaveBeenCalled();
+    // An unknown window is ignored.
+    a.switchTo('zzz');
+    expect(fc).toHaveBeenCalledTimes(1);
+    a.dispose();
+    b.dispose();
+    c.dispose();
+  });
 });
 
 function memoryCache(): OfflineCache {

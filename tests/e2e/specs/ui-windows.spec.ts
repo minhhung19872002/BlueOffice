@@ -298,3 +298,32 @@ test('New Window opens the same document in a second window; edits appear in bot
   await expect.poll(() => words(a)).toBe(n + 3);
   await expect.poll(() => words(b)).toBe(n + 3);
 });
+
+test('BlueDoc: Switch Windows lists the open documents and brings one to the front', async ({
+  context,
+}) => {
+  const a = await context.newPage();
+  const b = await context.newPage();
+  await openSample(a);
+  await b.goto('/doc');
+  await b.getByTestId('new-document').click();
+  await expect(b.getByTestId('caret')).toBeVisible();
+  // B is asked to come to the front: record it.
+  await b.evaluate(() => {
+    (window as unknown as { focused: number }).focused = 0;
+    const own = window.focus.bind(window);
+    window.focus = () => {
+      (window as unknown as { focused: number }).focused += 1;
+      own();
+    };
+  });
+  await viewTab(a).click();
+  await a.getByTestId('switch-windows').click();
+  const items = a.locator('[data-window]');
+  await expect(items).toHaveCount(2);
+  await expect(items.first()).toHaveAttribute('aria-checked', 'true');
+  await items.nth(1).click();
+  await expect
+    .poll(() => b.evaluate(() => (window as unknown as { focused: number }).focused))
+    .toBe(1);
+});

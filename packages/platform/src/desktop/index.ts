@@ -430,6 +430,13 @@ class DesktopWindow implements WindowManager {
   arrangeAll(): Promise<number> {
     return this.call<number>('arrange_windows');
   }
+  /** Restores and focuses this window (View › Switch Windows). */
+  async focus(): Promise<void> {
+    const { getCurrentWindow } = await import('@tauri-apps/api/window');
+    const w = getCurrentWindow();
+    await w.unminimize();
+    await w.setFocus();
+  }
 }
 
 type WindowApp = 'doc' | 'sheet' | 'slide';

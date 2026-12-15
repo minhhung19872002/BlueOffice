@@ -65,6 +65,8 @@ export interface WindowTools {
   sideBySide: () => void;
   toggleSynchronous: () => void;
   resetPosition: () => void;
+  /** View › Switch Windows: brings another window of this app to the front. */
+  switchTo: (peerId: string) => void;
   /** The "compare with" chooser (render it once). */
   element: ReactNode;
 }
@@ -100,12 +102,19 @@ export function useWindowTools(o: WindowToolsOptions): WindowTools {
       setPaired(p);
       setSynchronous(l.synchronous);
     });
+    // Another window chose this one in Switch Windows.
+    const offFocus = l.on('focus', () => {
+      const w = opts.current.platform.window;
+      if (w.focus) void w.focus().catch(() => {});
+      else window.focus();
+    });
     const bye = () => l.dispose();
     window.addEventListener('pagehide', bye);
     return () => {
       window.removeEventListener('pagehide', bye);
       offPeers();
       offPaired();
+      offFocus();
       l.dispose();
       link.current = null;
     };
@@ -172,6 +181,8 @@ export function useWindowTools(o: WindowToolsOptions): WindowTools {
     void opts.current.platform.window.arrangeAll?.().catch(() => {});
   }, []);
 
+  const switchTo = useCallback((peerId: string) => link.current?.switchTo(peerId), []);
+
   const element = choosing ? (
     <Dialog
       open
@@ -214,6 +225,7 @@ export function useWindowTools(o: WindowToolsOptions): WindowTools {
     sideBySide,
     toggleSynchronous,
     resetPosition,
+    switchTo,
     element,
   };
 }

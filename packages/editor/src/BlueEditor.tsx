@@ -299,6 +299,7 @@ import { AddTextMenu } from './AddTextMenu';
 import { BreaksMenu } from './BreaksMenu';
 import { NextNoteMenu, noteTarget } from './NextNoteMenu';
 import { GoToDialog } from './GoToDialog';
+import { SwitchWindowsMenu } from './SwitchWindowsMenu';
 import { SortTextDialog } from './SortTextDialog';
 import { FindRecipientDialog } from './FindRecipientDialog';
 import { MergeBlockDialog, type MergeBlockKind } from './MergeBlockDialog';
@@ -5703,6 +5704,14 @@ function EditorInner({
             item('window.arrangeAll', 'commands.window.arrangeAll', <LayoutGrid size={ICON} />),
             item('window.split', 'commands.window.split', <Rows2 size={ICON} />),
             item('window.sideBySide', 'commands.window.sideBySide', <Columns2 size={ICON} />),
+            custom(
+              'window.switch',
+              <SwitchWindowsMenu
+                title={state.doc?.name ?? ''}
+                peers={windowTools.peers}
+                onSwitch={windowTools.switchTo}
+              />,
+            ),
             item('window.syncScroll', 'commands.window.syncScroll', <ArrowDownUp size={ICON} />),
             item(
               'window.resetPosition',

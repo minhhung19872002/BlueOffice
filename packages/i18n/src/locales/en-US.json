@@ -857,6 +857,7 @@
       "remove": "Remove link"
     },
     "window": {
+      "switch": "Switch windows",
       "new": "New Window",
       "arrangeAll": "Arrange All",
       "split": "Split",

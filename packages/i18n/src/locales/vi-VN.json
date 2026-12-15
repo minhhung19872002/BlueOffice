@@ -300,8 +300,6 @@
       "icons": "Biểu tượng",
       "smartArt": "SmartArt",
       "screenshot": "Ảnh chụp màn hình",
-      "screenClipping": "Cắt vùng màn hình",
-      "textFromFile": "Văn bản từ tệp",
       "models3d": "Mô hình 3D",
       "timeline": "Dòng thời gian",
       "equation": "Phương trình",
@@ -568,6 +566,8 @@
       "table": "Bảng",
       "image": "Ảnh",
       "screenshot": "Ảnh chụp màn hình",
+      "screenClipping": "Cắt vùng màn hình",
+      "textFromFile": "Văn bản từ tệp",
       "pageBreak": "Ngắt trang",
       "blankPage": "Trang trắng",
       "sectionBreak": "Ngắt phần",
@@ -17644,6 +17644,7 @@
     "item": "Danh sách: {{sample}}"
   },
   "paragraphBorders": {
+    "horizontalLine": "Đường kẻ ngang",
     "bottom": "Viền dưới",
     "top": "Viền trên",
     "left": "Viền trái",
@@ -17989,5 +17990,19 @@
     "stepOf": "Bước {{step}} / {{count}}",
     "back": "Trước",
     "next": "Tiếp"
+  },
+  "quickTables": {
+    "title": "Bảng nhanh",
+    "kinds": {
+      "list": "Danh sách dạng bảng",
+      "matrix": "Ma trận",
+      "subheads": "Có tiêu đề phụ",
+      "calendar": "Lịch"
+    },
+    "data": {
+      "list": "Mục|Số lượng\nSách|1\nTạp chí|3\nVở|1\nTập giấy|1\nBút bi|3\nBút chì|2\nBút dạ quang|2 màu\nKéo|1 cái",
+      "matrix": "|Điểm A|Điểm B|Điểm C|Điểm D\nĐiểm A|—|87|64|37\nĐiểm B|87|—|56|93\nĐiểm C|64|56|—|28\nĐiểm D|37|93|28|—",
+      "subheads": "Trường|Sinh viên mới|Sinh viên tốt nghiệp|Chênh lệch\n# Đại học\nĐại học Tùng|110|103|+7\nCao đẳng Du|223|214|+9\nHọc viện Phong|197|120|+77\n# Sau đại học\nĐại học Tùng|24|20|+4\nCao đẳng Du|43|53|−10\nHọc viện Phong|3|11|−8"
+    }
   }
 }

@@ -127,7 +127,7 @@ test('Home paragraph sort, shading and borders change the document', async ({ pa
   await page.getByTestId('paragraph-shading').click();
   await page.locator('[data-color]:not([data-color="auto"])').first().click();
   await page.getByTestId('paragraph-borders').click();
-  await expect(page.locator('[data-border]')).toHaveCount(9);
+  await expect(page.locator('[data-border]')).toHaveCount(10);
   await page.locator('[data-border="outside"]').click();
   await expect(page.locator('[role="menu"]')).toHaveCount(0);
   const marks = page.locator('[data-command="view.formattingMarks"]').first();
@@ -1099,4 +1099,50 @@ test('Options save turns autosave off', async ({ page }) => {
   expect(await page.evaluate(() => localStorage.getItem('bluedoc.autosave.pref'))).toBe(
     '{"on":false,"minutes":3}',
   );
+});
+
+// Insert › Table › Quick Tables and Home › Borders › Horizontal Line.
+test('Quick tables and horizontal line insert content', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  const canvas = page.locator('canvas').first();
+  const shot = () => canvas.screenshot({ mask: [page.getByTestId('caret')] });
+  const before = await shot();
+  await page.getByTestId('paragraph-borders').click();
+  await page.locator('[data-border="horizontalLine"]').click();
+  await expect.poll(async () => (await shot()).equals(before)).toBe(false);
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+  await page.getByTestId('quick-tables').click();
+  await page.locator('[data-quick-table="list"]').click();
+  // The table tools appear with the caret in the new table.
+  await expect(page.getByRole('tab', { name: 'Table', exact: true })).toBeVisible();
+  await page.getByRole('tab', { name: 'View', exact: true }).click();
+  await page.locator('[data-command="view.focusedReader"]').first().click();
+  await expect(page.getByTestId('reader-text')).toContainText('Magazines');
+});
+
+// Every tab: no control shows an untranslated i18n key.
+test('No ribbon control shows a raw translation key', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1920, height: 1000 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  const tabs = page.getByRole('tablist').first().getByRole('tab');
+  const count = await tabs.count();
+  for (let i = 0; i < count; i++) {
+    await tabs.nth(i).click();
+    const raw = await page
+      .getByRole('tabpanel')
+      .locator('button, [role="button"], label, span')
+      .evaluateAll((els) =>
+        els
+          .map((e) => (e.getAttribute('aria-label') ?? '') + ' ' + (e.textContent ?? ''))
+          .filter((x) => /\b(commands|ribbon|backstage)\.[a-zA-Z]+\.[a-zA-Z]/.test(x)),
+      );
+    expect(raw, await tabs.nth(i).innerText()).toEqual([]);
+  }
 });

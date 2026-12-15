@@ -320,6 +320,7 @@ import { ScreenClipDialog } from './ScreenClipDialog';
 import { SortTextDialog } from './SortTextDialog';
 import { FindRecipientDialog } from './FindRecipientDialog';
 import { autosaveInterval, loadAutosavePref, onAutosavePref } from './autosavePref';
+import { QuickTablesMenu, quickTableCommands, quickTableSpec } from './QuickTables';
 import { MergeWizardPane } from './MergeWizardPane';
 import { MatchFieldsDialog, MergeBlockDialog, type MergeBlockKind } from './MergeBlockDialog';
 import { ParagraphBordersDialog } from './ParagraphBordersDialog';
@@ -5020,6 +5021,24 @@ function EditorInner({
                 disabled={noDoc}
                 onPick={(format) => void runFocus({ cmd: 'formatParagraph', format })}
                 onBordersDialog={() => store.setState({ dialog: 'paragraphBorders' })}
+                // Horizontal Line: a rule paragraph, as the HTML `hr` becomes (bottom border).
+                onHorizontalLine={() =>
+                  // A paragraph of its own with a bottom border; typing goes on below it.
+                  void (async () => {
+                    const c = controller.current;
+                    await c?.run({ cmd: 'splitParagraph' });
+                    await c?.run({
+                      cmd: 'formatParagraph',
+                      format: { kind: 'borders', preset: 'bottom' },
+                    });
+                    await c?.run({ cmd: 'splitParagraph' });
+                    await c?.run({
+                      cmd: 'formatParagraph',
+                      format: { kind: 'borders', preset: 'none' },
+                    });
+                    focusDoc();
+                  })()
+                }
               />,
             ),
           ]),
@@ -5099,6 +5118,21 @@ function EditorInner({
           items: [
             item('insert.table', 'commands.insert.table', <Table size={ICON} />),
             s('table.fromText', 'commands.table.fromText', <Table2 size={SMALL} />),
+            custom(
+              'insert.quickTables',
+              <QuickTablesMenu
+                disabled={noDoc}
+                onPick={(kind) =>
+                  void (async () => {
+                    const spec = quickTableSpec(kind, (k) => t(k), state.language);
+                    for (const cmd of quickTableCommands(spec, DEFAULT_LOOK_OPTIONS)) {
+                      await controller.current?.run(cmd);
+                    }
+                    focusDoc();
+                  })()
+                }
+              />,
+            ),
             item('insert.image', 'commands.insert.image', <Image size={ICON} />),
             ...(registry.has('insert.screenshot')
               ? [

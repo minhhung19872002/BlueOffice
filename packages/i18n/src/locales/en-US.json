@@ -300,8 +300,6 @@
       "icons": "Icons",
       "smartArt": "SmartArt",
       "screenshot": "Screenshot",
-      "screenClipping": "Screen clipping",
-      "textFromFile": "Text from file",
       "models3d": "3D Models",
       "timeline": "Timeline",
       "equation": "Equation",
@@ -568,6 +566,8 @@
       "table": "Table",
       "image": "Picture",
       "screenshot": "Screenshot",
+      "screenClipping": "Screen clipping",
+      "textFromFile": "Text from file",
       "pageBreak": "Page break",
       "blankPage": "Blank page",
       "sectionBreak": "Section break",
@@ -17644,6 +17644,7 @@
     "item": "List: {{sample}}"
   },
   "paragraphBorders": {
+    "horizontalLine": "Horizontal Line",
     "bottom": "Bottom border",
     "top": "Top border",
     "left": "Left border",
@@ -17989,5 +17990,19 @@
     "stepOf": "Step {{step}} of {{count}}",
     "back": "Previous",
     "next": "Next"
+  },
+  "quickTables": {
+    "title": "Quick Tables",
+    "kinds": {
+      "list": "Tabular list",
+      "matrix": "Matrix",
+      "subheads": "With subheads",
+      "calendar": "Calendar"
+    },
+    "data": {
+      "list": "Item|Needed\nBooks|1\nMagazines|3\nNotebooks|1\nPaper pads|1\nPens|3\nPencils|2\nHighlighter|2 colors\nScissors|1 pair",
+      "matrix": "|Point A|Point B|Point C|Point D\nPoint A|—|87|64|37\nPoint B|87|—|56|93\nPoint C|64|56|—|28\nPoint D|37|93|28|—",
+      "subheads": "College|New students|Graduating students|Change\n# Undergraduate\nCedar University|110|103|+7\nElm College|223|214|+9\nMaple Academy|197|120|+77\n# Graduate\nCedar University|24|20|+4\nElm College|43|53|−10\nMaple Academy|3|11|−8"
+    }
   }
 }

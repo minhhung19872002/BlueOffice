@@ -67,7 +67,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Paragraph › Align L/C/R/Justify | Có | Có | |
 | Paragraph › Line and Paragraph Spacing | Line spacing | Có | |
 | Paragraph › Shading | Shading | Có | |
-| Paragraph › Borders (menu + Borders and Shading) | Borders, Borders and Shading… | Một phần | 8 kiểu viền + hộp thoại (kiểu, độ dày, màu, cạnh, đổ bóng, tô nền); chưa có Horizontal Line, Draw Table, viền trang trong cùng hộp thoại |
+| Paragraph › Borders (menu + Borders and Shading) | Borders, Horizontal Line, Borders and Shading… | Một phần | 8 kiểu viền + đường kẻ ngang (đoạn riêng có viền dưới) + hộp thoại (kiểu, độ dày, màu, cạnh, đổ bóng, tô nền); chưa có Draw Table, viền trang trong cùng hộp thoại |
 | Paragraph › hộp thoại Paragraph | Paragraph… (Home / Layout) | Có | thụt lề (cả Mirror indents), giãn cách, cấp dàn ý, ngắt dòng / trang (hiện giá trị đang có theo style), Tabs… |
 | Styles › gallery | Styles gallery | Có | |
 | Styles › ngăn Styles | Styles pane | Có | |
@@ -87,7 +87,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Pages › Cover Page | Cover page | Có | |
 | Pages › Blank Page | Blank page | Có | một bước hoàn tác |
 | Pages › Page Break | Page break | Có | |
-| Tables › Table (lưới, Insert Table, Draw, Convert text, Excel, Quick Tables) | Table, Text to table… | Một phần | chưa có Draw Table, Quick Tables, bảng tính nhúng |
+| Tables › Table (lưới, Insert Table, Draw, Convert text, Excel, Quick Tables) | Table, Text to table…, Quick Tables (danh sách, ma trận, tiêu đề phụ, lịch tháng) | Một phần | chưa có Draw Table, bảng tính nhúng |
 | Illustrations › Pictures | Picture | Có | |
 | Illustrations › Shapes | — | Chưa | engine tài liệu chưa có lệnh chèn hình |
 | Illustrations › Icons | Icons | Có | thư viện riêng |

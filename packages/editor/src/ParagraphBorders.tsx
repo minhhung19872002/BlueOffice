@@ -3,6 +3,7 @@ import type { ParaFormat } from '@blueoffice/platform';
 import { Popover } from '@blueoffice/ui';
 import {
   ChevronDown,
+  Minus,
   PanelBottom,
   PanelLeft,
   PanelRight,
@@ -43,11 +44,14 @@ export function ParagraphBordersMenu({
   disabled,
   onPick,
   onBordersDialog,
+  onHorizontalLine,
 }: {
   disabled: boolean;
   onPick: (format: ParaFormat) => void;
   /** Opens the exact borders and shading settings. */
   onBordersDialog?: () => void;
+  /** Inserts a horizontal line at the caret. */
+  onHorizontalLine?: () => void;
 }) {
   const { t } = useTranslation();
   return (
@@ -83,6 +87,21 @@ export function ParagraphBordersMenu({
               </button>
             );
           })}
+          {onHorizontalLine && (
+            <button
+              type="button"
+              role="menuitem"
+              data-border="horizontalLine"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                close();
+                onHorizontalLine();
+              }}
+            >
+              <Minus size={16} aria-hidden="true" />
+              {t('paragraphBorders.horizontalLine')}
+            </button>
+          )}
           {onBordersDialog && (
             <button
               type="button"

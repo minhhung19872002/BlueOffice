@@ -273,28 +273,28 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 
 | Phần | Có | Một phần | Chưa | Cố ý khác | Ngoài phạm vi | Hàng |
 |---|---|---|---|---|---|---|
-| File (Backstage) | 14 | 5 | 2 | 2 | 2 | 25 |
-| Home | 26 | 8 | 0 | 0 | 1 | 35 |
+| File (Backstage) | 15 | 4 | 2 | 2 | 2 | 25 |
+| Home | 29 | 6 | 0 | 0 | 1 | 36 |
 | Insert | 18 | 2 | 7 | 0 | 0 | 27 |
 | Draw | 0 | 0 | 4 | 0 | 0 | 4 |
 | Design | 9 | 0 | 1 | 0 | 0 | 10 |
 | Layout | 7 | 2 | 4 | 0 | 0 | 13 |
-| References | 9 | 3 | 0 | 1 | 1 | 14 |
-| Mailings | 6 | 3 | 4 | 0 | 0 | 13 |
+| References | 10 | 2 | 0 | 1 | 1 | 14 |
+| Mailings | 7 | 3 | 3 | 0 | 0 | 13 |
 | Review | 15 | 1 | 1 | 1 | 2 | 20 |
-| View | 8 | 0 | 1 | 1 | 1 | 11 |
-| Help | 0 | 0 | 1 | 0 | 0 | 1 |
+| View | 9 | 0 | 0 | 1 | 1 | 11 |
+| Help | 0 | 1 | 0 | 0 | 0 | 1 |
 | Tab ngữ cảnh | 5 | 2 | 1 | 0 | 0 | 8 |
 | Ngoài ribbon | 11 | 1 | 0 | 0 | 1 | 13 |
-| **Tổng** | **128** | **27** | **26** | **5** | **8** | **194** |
+| **Tổng** | **135** | **24** | **23** | **5** | **8** | **195** |
 
-Đạt (Có + Cố ý khác + ½ Một phần, không tính Ngoài phạm vi): 146.5/186 = 79 %
+Đạt (Có + Cố ý khác + ½ Một phần, không tính Ngoài phạm vi): 152/187 = 81 %
 
 ## Thứ tự làm tiếp (việc người dùng Word gặp hằng ngày trước)
 
 1. Hộp thoại Paragraph đọc trạng thái ô đánh dấu; Borders and Shading đọc viền hiện có.
 2. Ngắt cột (cần lệnh engine).
 3. Insert › Bookmark (cần lệnh engine).
-4. View › Switch Windows.
-5. Mailings › Highlight Merge Fields (cần engine), Check for Errors, Match Fields.
+4. Mailings › Highlight Merge Fields, Check for Errors (cần engine liệt kê trường trộn trong tài liệu), Match Fields.
+5. Home › Select (Objects, Similar formatting) — cần engine.
 6. Cần engine Rust (chờ biên dịch): Shapes, Text Box, WordArt, Wrap Text, thứ tự lớp, Selection Pane, Picture Format, tab Draw.

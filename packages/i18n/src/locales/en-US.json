@@ -50,6 +50,7 @@
     },
     "more": "More commands",
     "tabs": {
+      "help": "Help",
       "headerFooter": "Header & footer",
       "design": "Design",
       "file": "File",
@@ -141,6 +142,11 @@
     "comingLater": "Coming in a later release"
   },
   "commands": {
+    "help": {
+      "search": "Help",
+      "shortcuts": "Keyboard shortcuts",
+      "whatsNew": "What's new"
+    },
     "home": {
       "addins": "Add-ins"
     },

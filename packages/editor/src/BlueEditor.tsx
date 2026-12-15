@@ -191,6 +191,8 @@ import {
   PanelRight,
   Pilcrow,
   ArrowDownAZ,
+  Keyboard,
+  CircleHelp,
   CalendarClock,
   ChevronsRight,
   ChevronsLeft,
@@ -1790,6 +1792,8 @@ function EditorInner({
       },
     });
     r.register({ id: 'file.printNow', isEnabled: hasDoc, run: printNow });
+    // Help › Help: the command search box (Alt+Q).
+    r.register({ id: 'help.search', run: () => setSearchOpen(true) });
     const updates = platform.updates;
     if (updates) {
       // Desktop auto-update: the result shows in the status line.
@@ -5623,6 +5627,24 @@ function EditorInner({
             sl('script.record', 'commands.view.recordScript', <CircleDot size={SMALL} />),
             sl('script.convertVba', 'commands.view.convertVba', <FileCode2 size={SMALL} />),
             sl('script.viewMacros', 'commands.view.viewMacros', <FileSearch size={SMALL} />),
+          ],
+        },
+      ],
+    },
+    {
+      // Help: find a command (the help box of word processors), keyboard shortcuts, updates.
+      id: 'help',
+      label: t('ribbon.tabs.help'),
+      groups: [
+        {
+          id: 'help',
+          label: t('ribbon.tabs.help'),
+          items: [
+            item('help.search', 'commands.help.search', <CircleHelp size={ICON} />),
+            item('options.shortcuts', 'commands.help.shortcuts', <Keyboard size={ICON} />),
+            ...(platform.updates
+              ? [item('file.checkUpdates', 'commands.help.whatsNew', <Sparkles size={ICON} />)]
+              : []),
           ],
         },
       ],

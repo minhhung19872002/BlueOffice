@@ -831,6 +831,17 @@ export function Ribbon({
       setRevealed(false);
     }
   };
+  // A narrow window scrolls the one-row tab strip: keep the selected tab whole in view
+  // (scrollLeft is whole pixels, so round the distance up).
+  useLayoutEffect(() => {
+    const list = root.current?.querySelector<HTMLElement>('[role="tablist"]');
+    const sel = list?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+    if (!list || !sel || list.scrollWidth <= list.clientWidth) return;
+    const s = list.getBoundingClientRect();
+    const t = sel.getBoundingClientRect();
+    if (t.right > s.right) list.scrollLeft += Math.ceil(t.right - s.right);
+    else if (t.left < s.left) list.scrollLeft -= Math.ceil(s.left - t.left);
+  }, [active]);
   return (
     <Tooltip.Provider delayDuration={400}>
       <Tabs.Root

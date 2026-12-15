@@ -235,7 +235,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 
 | Word | BlueDoc | Trạng thái | Ghi chú |
 |---|---|---|---|
-| Tab Help (Help, Contact Support, Feedback, Show Training, What's New) | — | Chưa | ô tìm lệnh Alt+Q đã có |
+| Tab Help (Help, Contact Support, Feedback, Show Training, What's New) | Help: Help (tìm lệnh), Keyboard shortcuts, What's new (desktop) | Một phần | chưa có Contact Support, Show Training; Feedback ngoài phạm vi |
 
 ## Tab ngữ cảnh
 

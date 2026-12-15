@@ -482,3 +482,19 @@ test('Design style set restyles headings', async ({ page }) => {
   await page.locator('[data-command="edit.undo"]').first().click();
   await expect(size).toHaveValue('16');
 });
+
+// Help tab: the command search box and the keyboard shortcuts.
+test('Help tab opens the command search and the shortcuts', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.getByRole('tab', { name: 'Help', exact: true }).click();
+  await page.locator('[data-command="help.search"]').first().click();
+  await expect(page.getByTestId('command-search-input')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await page.getByRole('tab', { name: 'Help', exact: true }).click();
+  await page.locator('[data-command="options.shortcuts"]').first().click();
+  await expect(page.getByTestId('shortcuts-dialog')).toBeVisible();
+});

@@ -23,7 +23,15 @@
   overflow-y: hidden;
   scrollbar-width: none;
   gap: 2px;
-  padding: 0 var(--bo-space-2, 8px);
+  padding: 0 0 0 var(--bo-space-2, 8px);
+}
+
+/* The end padding of a scrolled flex row is not part of its scroll range: a spacer keeps the
+   last tab clear of the edge when the strip is scrolled to the end. */
+.tabList::after {
+  content: '';
+  flex: none;
+  width: calc(var(--bo-space-2, 8px) - 2px);
 }
 
 .tabList::-webkit-scrollbar {

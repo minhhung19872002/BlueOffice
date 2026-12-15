@@ -50,6 +50,7 @@
     },
     "more": "Thêm lệnh",
     "tabs": {
+      "help": "Trợ giúp",
       "headerFooter": "Đầu & chân trang",
       "design": "Thiết kế",
       "file": "Tệp",
@@ -141,6 +142,11 @@
     "comingLater": "Sẽ có ở phiên bản sau"
   },
   "commands": {
+    "help": {
+      "search": "Trợ giúp",
+      "shortcuts": "Phím tắt",
+      "whatsNew": "Có gì mới"
+    },
     "home": {
       "addins": "Phần bổ trợ"
     },

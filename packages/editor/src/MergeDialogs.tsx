@@ -706,6 +706,8 @@ export interface FinishHost {
   saveZip: (bytes: Uint8Array, name: string) => Promise<unknown>;
   /** Send e-mails (absent: the e-mail mode is unavailable). */
   mail?: MailProvider;
+  /** `mail` saves the messages as drafts (.eml files) instead of sending them. */
+  mailDrafts?: boolean;
 }
 
 /** Answer the prompts, then merge to one document, to PDFs (zip) or to e-mails. */
@@ -771,6 +773,12 @@ export function FinishDialog({
         const mails: MailMessage[] = r?.mergeOut?.mails ?? [];
         if (!r || r.error) throw new Error(r?.error ?? t('mailMerge.failed'));
         const sent: MailSendResult = await host.mail.send(mails);
+        if (host.mailDrafts) {
+          if (sent.sent > 0) {
+            setDone(t('mailMerge.finish.draftsDone', { count: sent.sent }));
+          }
+          return;
+        }
         setDone(
           t('mailMerge.finish.mailDone', {
             sent: sent.sent,
@@ -905,6 +913,7 @@ export function FinishDialog({
               </select>
             </label>
             {!host.mail && <p>{t('mailMerge.finish.noMail')}</p>}
+            {host.mailDrafts && <p className={styles.hint}>{t('mailMerge.finish.draftsHint')}</p>}
           </>
         )}
         {busy && <p data-testid="merge-busy">{t('mailMerge.finish.working')}</p>}

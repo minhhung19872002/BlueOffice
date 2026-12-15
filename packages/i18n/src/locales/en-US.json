@@ -7530,6 +7530,8 @@
       "pdfsDone": "{{count}} PDF files saved in one zip archive",
       "mailDone": "{{sent}} e-mails sent, {{failed}} failed, {{skipped}} without an address",
       "noMail": "No e-mail service is set up for this installation",
+      "draftsHint": "No mail service is set up: each message is saved as an .eml draft in a .zip, to open and send from your mail app.",
+      "draftsDone": "{{count}} messages saved as drafts",
       "perRecord": "A different answer for each record",
       "recordN": "Record {{n}}",
       "fileName": "File name",

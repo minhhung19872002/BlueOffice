@@ -23,6 +23,8 @@ export * from './slideMedia';
 export type * from './customXml';
 export * from './cite';
 export type * from './mailMerge';
+export { emlDraftsProvider, emlMessage, emlName, headerText } from './emlDrafts';
+export { crc32, zipStore } from './zip';
 export * from './people';
 export { PASSWORD_REQUIRED, WRONG_PASSWORD, policyBlocksCommand } from './types';
 export {

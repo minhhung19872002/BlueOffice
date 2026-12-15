@@ -60,6 +60,7 @@ import {
   withExtension,
   organizationOdf,
   policyBlocksCommand,
+  emlDraftsProvider,
 } from '@blueoffice/platform';
 import {
   Ribbon,
@@ -2959,7 +2960,7 @@ function EditorInner({
     r.register({ id: 'mailings.finishPdfs', isEnabled: hasData, run: finish('pdfs') });
     r.register({
       id: 'mailings.finishEmail',
-      isEnabled: (s) => hasData(s) && !!platform.mail,
+      isEnabled: hasData,
       run: finish('email'),
     });
     // References: TOC, captions, cross-references (ECMA-376 Part 1, §17.16).
@@ -7509,7 +7510,14 @@ function EditorInner({
                     await loaded(res.info);
                   },
                   saveZip: (bytes, name) => platform.files.saveFile(bytes, name, 'application/zip'),
-                  mail: platform.mail,
+                  // Without a mail service the messages are saved as .eml drafts.
+                  mail:
+                    platform.mail ??
+                    emlDraftsProvider(
+                      (bytes, name) => platform.files.saveFile(bytes, name, 'application/zip'),
+                      `${state.merge?.name.replace(/\.[^.]+$/, '') ?? 'mail-merge'}-emails.zip`,
+                    ),
+                  mailDrafts: !platform.mail,
                 }}
                 onClose={closeDialog}
               />

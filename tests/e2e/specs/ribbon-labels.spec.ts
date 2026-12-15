@@ -1168,3 +1168,39 @@ test('No ribbon control shows a raw translation key', async ({ page }) => {
     expect(raw, await tabs.nth(i).innerText()).toEqual([]);
   }
 });
+
+// Finish & Merge › Send email messages without a mail service: .eml drafts in a zip.
+test('Merge to e-mail saves drafts when no mail service is set up', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.keyboard.insertText('Hello ');
+  await page.getByRole('tab', { name: 'Mailings', exact: true }).click();
+  const chooser = page.waitForEvent('filechooser');
+  await page.locator('[data-command="mailings.selectRecipients"]').first().click();
+  await (
+    await chooser
+  ).setFiles({
+    name: 'people.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('Name,Email\nAn,an@example.com\nBinh,binh@example.com\n'),
+  });
+  await page.getByTestId('merge-finish-menu').click();
+  await page.locator('[role="menuitem"][data-command="mailings.finishEmail"]').click();
+  const dialog = page.getByTestId('merge-finish');
+  await expect(dialog).toContainText('.eml');
+  await dialog.getByTestId('merge-mail-to').selectOption('Email');
+  await dialog.getByTestId('merge-mail-subject').fill('Thư mời');
+  const download = page.waitForEvent('download');
+  await dialog.getByTestId('merge-finish-ok').click();
+  const file = await download;
+  expect(file.suggestedFilename()).toMatch(/emails\.zip$/);
+  // Stored entries: the .eml text is readable in the zip as is.
+  const zip = (await import('node:fs')).readFileSync((await file.path())!).toString('latin1');
+  expect(zip).toContain('001-an@example.com.eml');
+  expect(zip).toContain('To: binh@example.com');
+  expect(zip).toContain('Subject: =?UTF-8?B?');
+  await expect(dialog.getByTestId('merge-done')).toHaveText('2 messages saved as drafts');
+});

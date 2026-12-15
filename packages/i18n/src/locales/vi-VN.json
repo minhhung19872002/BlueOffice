@@ -7530,6 +7530,8 @@
       "pdfsDone": "Đã lưu {{count}} tệp PDF trong một tệp nén zip",
       "mailDone": "Đã gửi {{sent}} thư, lỗi {{failed}}, {{skipped}} người không có địa chỉ",
       "noMail": "Bản cài đặt này chưa cấu hình dịch vụ thư điện tử",
+      "draftsHint": "Chưa có dịch vụ gửi thư: mỗi thư được lưu thành bản nháp .eml trong một tệp .zip để mở và gửi bằng ứng dụng thư của bạn.",
+      "draftsDone": "Đã lưu {{count}} thư dạng bản nháp",
       "perRecord": "Mỗi bản ghi một câu trả lời",
       "recordN": "Bản ghi {{n}}",
       "fileName": "Tên tệp",

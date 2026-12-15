@@ -189,7 +189,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Update Labels | Update labels | Có | |
 | Preview Results, First / Previous / Next / Last, Go to Record | Preview results, First, Previous, ô số bản ghi, Next, Last , Find recipient | Có | |
 | Check for Errors | — | Chưa | |
-| Finish & Merge (in, tài liệu, email) | Merge to document, Merge to PDF, Finish & merge | Một phần | chưa gửi email |
+| Finish & Merge (in, tài liệu, email) | Merge to document, Merge to PDF, Finish & merge (tài liệu, PDF, email) | Có | email qua dịch vụ gửi thư của máy chủ; không có thì lưu bản nháp .eml trong .zip để gửi bằng ứng dụng thư |
 
 ## Review
 

@@ -849,9 +849,14 @@ export class DocumentView {
     this.content.style.alignItems = on ? 'flex-start' : 'center';
     this.content.style.padding = on ? `${this.opts.pageGap}px` : `${this.opts.pageGap}px 0`;
     if (on) {
-      this.setZoom((this.scroller.clientHeight - 2 * this.opts.pageGap - 16) / (page.height * PX_PER_PT));
+      this.setZoom(
+        (this.scroller.clientHeight - 2 * this.opts.pageGap - 16) / (page.height * PX_PER_PT),
+      );
     }
-    this.slots[Math.max(0, this.currentPage)]?.el.scrollIntoView({ block: 'nearest', inline: 'start' });
+    this.slots[Math.max(0, this.currentPage)]?.el.scrollIntoView({
+      block: 'nearest',
+      inline: 'start',
+    });
   }
 
   /** Fit page width (with its markup area) into the viewport. */

@@ -1,3 +1,5 @@
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 
 // Compact groups must not truncate their names as the ribbon replans on resize.
@@ -1315,4 +1317,30 @@ test('Mailings check for errors lists fields missing from the list', async ({ pa
   await expect(check.getByTestId('merge-check-missing')).toHaveText('«FirstName»');
   await check.getByRole('button', { name: 'Match fields' }).click();
   await expect(page.getByTestId('match-fields-dialog')).toBeVisible();
+});
+
+// Insert › Text from File with a .docx (made by another word processor): its text comes in.
+test('Text from file inserts a docx', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+  const chooser = page.waitForEvent('filechooser');
+  await page.locator('[data-command="insert.textFromFile"]').first().click();
+  await (
+    await chooser
+  ).setFiles(
+    join(
+      dirname(fileURLToPath(import.meta.url)),
+      '../../corpus/external/doc/ext-styles-01-headings.docx',
+    ),
+  );
+  await page.getByRole('tab', { name: 'View', exact: true }).click();
+  await page.locator('[data-command="view.focusedReader"]').first().click();
+  const text = page.getByTestId('reader-text');
+  await expect(text).toContainText('Báo cáo quý');
+  await expect(text).toContainText('Đề mục cấp 3');
+  await expect(text).toContainText('Trích dẫn nổi bật của báo cáo.');
 });

@@ -327,6 +327,7 @@ import { QuickTablesMenu, quickTableCommands, quickTableSpec } from './QuickTabl
 import { loadDesignDefaults, saveDesignDefaults } from './designDefaults';
 import { TrainingPane } from './TrainingPane';
 import { MergeWizardPane } from './MergeWizardPane';
+import { docxToHtml } from './docxToHtml';
 import { MergeCheckDialog } from './MergeCheckDialog';
 import { MatchFieldsDialog, MergeBlockDialog, type MergeBlockKind } from './MergeBlockDialog';
 import { ParagraphBordersDialog } from './ParagraphBordersDialog';
@@ -2481,8 +2482,22 @@ function EditorInner({
       isEnabled: hasDoc,
       run: async () => {
         try {
-          const file = await platform.files.openFile(['.txt', '.html', '.htm', '.md', '.csv']);
+          const file = await platform.files.openFile([
+            '.txt',
+            '.html',
+            '.htm',
+            '.md',
+            '.csv',
+            '.docx',
+          ]);
           if (!file) return;
+          if (/\.docx$/i.test(file.name)) {
+            const body = await docxToHtml(file.bytes);
+            if (body === null) throw new Error(file.name);
+            await controller.current?.run({ cmd: 'paste', html: body });
+            view.current?.focus();
+            return;
+          }
           const text = textFromBytes(file.bytes);
           const html = /\.html?$/i.test(file.name);
           await controller.current?.run(

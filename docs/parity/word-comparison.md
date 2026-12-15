@@ -107,7 +107,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Text › Drop Cap | Large initial | Có | |
 | Text › Signature Line | Signature line… | Có | |
 | Text › Date & Time | Date & Time | Có | 17 định dạng (en) / 10 (vi), chèn chữ hoặc trường DATE / TIME tự cập nhật |
-| Text › Object (đối tượng, Text from File) | Workbook object, Update links, Text from file | Một phần | Text from file nhận .txt / .html / .md / .csv; chưa nhận .docx |
+| Text › Object (đối tượng, Text from File) | Workbook object, Update links, Text from file | Một phần | Text from file nhận .txt / .html / .md / .csv / .docx (văn bản, đề mục, định dạng ký tự, căn lề; bảng thành dòng cách tab); chưa nhận .doc / .odt |
 | Symbols › Equation | Equation | Có | |
 | Symbols › Symbol | Symbol | Có | |
 | Content controls, legacy forms (tab Developer) | Content control…, Classic forms | Có | Word đặt ở tab Developer |
@@ -182,7 +182,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Select Recipients | Select recipients | Có | CSV / sổ tính / danh sách mới |
 | Edit Recipient List | Edit recipient list | Có | bật khi đã có nguồn |
 | Highlight Merge Fields | — | Chưa | |
-| Address Block, Greeting Line | Address block, Greeting line | Một phần | ghép từ cột của nguồn (tên, địa chỉ, thành phố…); chưa có trường ADDRESSBLOCK / GREETINGLINE và Match Fields |
+| Address Block, Greeting Line | Address block, Greeting line | Một phần | ghép từ cột của nguồn (tên, địa chỉ, thành phố…); có Match Fields; chưa có trường ADDRESSBLOCK / GREETINGLINE |
 | Insert Merge Field | Insert merge field | Có | |
 | Rules | Rules | Có | |
 | Match Fields | Match fields | Có | chọn cột cho 11 phần địa chỉ, lưu theo bộ cột của nguồn; Address Block / Greeting Line dùng theo |

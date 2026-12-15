@@ -1,6 +1,6 @@
 import { useTranslation } from '@blueoffice/i18n';
 import type { CharFormat } from '@blueoffice/platform';
-import { Popover } from '@blueoffice/ui';
+import { Popover, TEXT_COLORS } from '@blueoffice/ui';
 import { ChevronDown } from 'lucide-react';
 import styles from './Editor.module.css';
 
@@ -31,9 +31,12 @@ const SAMPLE: Record<(typeof UNDERLINE_STYLES)[number], string> = {
 /** The ▾ beside Underline: underline styles and none. */
 export function UnderlineMenu({
   disabled,
+  underlined = false,
   onPick,
 }: {
   disabled: boolean;
+  /** The selection is underlined: a colour keeps its style, else it adds a single line. */
+  underlined?: boolean;
   onPick: (format: CharFormat) => void;
 }) {
   const { t } = useTranslation();
@@ -84,6 +87,36 @@ export function UnderlineMenu({
           >
             {t('underlineMenu.none')}
           </button>
+          {/* Underline Color (§17.3.2.40 u@w:color): automatic or a colour. */}
+          <div role="group" aria-label={t('underlineMenu.color')}>
+            <div className={styles.menuHeading}>{t('underlineMenu.color')}</div>
+            <div className={styles.effectsRow}>
+              {[{ id: 'auto', hex: null as string | null }, ...TEXT_COLORS].map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  role="menuitem"
+                  data-underline-color={c.id}
+                  aria-label={c.hex ? `#${c.hex}` : t('underlineMenu.automatic')}
+                  title={c.hex ? `#${c.hex}` : t('underlineMenu.automatic')}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    close();
+                    onPick({
+                      kind: 'advanced',
+                      patch: { underlineColor: c.hex, ...(underlined ? {} : { underline: 'single' }) },
+                    });
+                  }}
+                >
+                  {c.hex ? (
+                    <span className={styles.effectsSwatch} style={{ background: `#${c.hex}` }} />
+                  ) : (
+                    t('underlineMenu.automatic')
+                  )}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
       )}
     </Popover>

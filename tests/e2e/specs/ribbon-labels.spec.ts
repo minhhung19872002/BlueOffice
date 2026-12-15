@@ -657,3 +657,21 @@ test('Next footnote moves the caret to the reference mark', async ({ page }) => 
   await page.locator('[data-command="view.focusedReader"]').first().click();
   await expect(page.getByTestId('reader-text')).toContainText('OneZ');
 });
+
+// Home › Font › Underline ▾ › Underline Color: colours the line, underlining plain text.
+test('Underline color underlines the selection in a colour', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.keyboard.insertText('Coloured line');
+  await page.keyboard.press('Control+a');
+  await page.getByTestId('underline-styles').click();
+  await expect(page.locator('[data-underline-color]')).toHaveCount(9);
+  await page.locator('[data-underline-color="red"]').click();
+  await expect(page.locator('[data-command="format.underline"]').first()).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+});

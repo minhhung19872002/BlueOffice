@@ -4656,6 +4656,7 @@ function EditorInner({
               'format.underlineStyles',
               <UnderlineMenu
                 disabled={noDoc}
+                underlined={!!state.edit?.format?.underline}
                 onPick={(format) => void runFocus({ cmd: 'formatText', format })}
               />,
             ),

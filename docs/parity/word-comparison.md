@@ -53,7 +53,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Font › Grow / Shrink | Increase / Decrease font size | Có | |
 | Font › Change Case | Change case | Có | |
 | Font › Clear Formatting | Clear formatting | Có | |
-| Font › Bold / Italic / Underline (kiểu gạch) | Bold, Italic, Underline + menu kiểu gạch | Một phần | 8 kiểu gạch; chưa chọn màu gạch trên menu (có trong hộp thoại) |
+| Font › Bold / Italic / Underline (kiểu gạch) | Bold, Italic, Underline + menu kiểu gạch | Có | 8 kiểu gạch, màu gạch (tự động + 8 màu; More colors trong hộp thoại Font) |
 | Font › Strikethrough, Sub/Superscript | Có đủ | Có | |
 | Font › Text Effects and Typography | Text effects and typography | Có | 6 mẫu riêng + viền, bóng, phản chiếu, phát sáng, kiểu số, chữ ghép, bộ kiểu |
 | Font › Highlight, Font Color | Highlight, Font colour | Có | |

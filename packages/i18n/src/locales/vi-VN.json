@@ -17721,6 +17721,8 @@
     "fill": "Tô nền"
   },
   "underlineMenu": {
+    "color": "Màu gạch chân",
+    "automatic": "Tự động",
     "label": "Kiểu gạch chân",
     "none": "Bỏ gạch chân",
     "styles": {

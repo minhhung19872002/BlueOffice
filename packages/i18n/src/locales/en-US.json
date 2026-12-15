@@ -17721,6 +17721,8 @@
     "fill": "Fill"
   },
   "underlineMenu": {
+    "color": "Underline color",
+    "automatic": "Automatic",
     "label": "Underline style",
     "none": "No underline",
     "styles": {

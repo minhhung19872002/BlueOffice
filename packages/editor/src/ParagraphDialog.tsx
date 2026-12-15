@@ -1,7 +1,7 @@
 import { useTranslation } from '@blueoffice/i18n';
-import type { EditCommand, EditResult, FormatState } from '@blueoffice/platform';
+import type { EditCommand, EditResult, FormatState, RevealItem } from '@blueoffice/platform';
 import { Dialog } from '@blueoffice/ui';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import styles from './Editor.module.css';
 
 type Run = (cmd: EditCommand) => Promise<EditResult | null>;
@@ -38,6 +38,36 @@ function spacingOf(f: FormatState | null): { kind: Spacing; at: string } {
   return { kind: 'multiple', at: String(round2(ls.value / 240)) };
 }
 
+/** Paragraph values the dialog shows: outline level and the line / page break flags. */
+export interface ParagraphCurrent {
+  /** '1'–'9', or '10' for body text. */
+  outline: string;
+  flags: Partial<Record<Flag, boolean>>;
+}
+
+/**
+ * The caret paragraph's outline level and flags from Reveal Formatting (values resolved
+ * through the styles) and the Layout state (line numbers, hyphenation).
+ */
+export function paragraphCurrent(
+  reveal: RevealItem[],
+  layout?: { suppressLineNumbers?: boolean; suppressAutoHyphens?: boolean } | null,
+): ParagraphCurrent {
+  const para = new Map(reveal.filter((r) => r.group === 'paragraph').map((r) => [r.key, r.value]));
+  const flags: Partial<Record<Flag, boolean>> = {};
+  for (const k of ['widowControl', 'keepNext', 'keepLines', 'pageBreakBefore'] as const) {
+    const v = para.get(k);
+    if (v === 'true' || v === 'false') flags[k] = v === 'true';
+  }
+  if (layout?.suppressLineNumbers !== undefined) flags.suppressLineNumbers = layout.suppressLineNumbers;
+  if (layout?.suppressAutoHyphens !== undefined) flags.suppressAutoHyphens = layout.suppressAutoHyphens;
+  const level = Number(para.get('outlineLevel'));
+  return {
+    outline: Number.isInteger(level) && level >= 1 && level <= 9 ? String(level) : '10',
+    flags,
+  };
+}
+
 /**
  * Format › Paragraph (Home / Layout › Paragraph launcher): indents and spacing, line and
  * page breaks (ECMA-376 Part 1, §17.3.1 pPr). Only the settings the person changes are sent,
@@ -47,11 +77,14 @@ export function ParagraphDialog({
   format,
   language,
   run,
+  query,
   onClose,
 }: {
   format: FormatState | null;
   language: string;
   run: Run;
+  /** Read-only engine queries (Reveal Formatting, Layout state) for the current values. */
+  query?: Run;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -82,6 +115,20 @@ export function ParagraphDialog({
   const [spacing, setSpacing] = useState<Spacing>(initialSpacing.kind);
   const [at, setAt] = useState(initialSpacing.at);
   const [flags, setFlags] = useState<Partial<Record<Flag, boolean>>>({});
+  /** What the paragraph has now (checkbox states and outline level shown, not sent). */
+  const [current, setCurrent] = useState<ParagraphCurrent | null>(null);
+  useEffect(() => {
+    if (!query) return;
+    let live = true;
+    void Promise.all([query({ cmd: 'revealFormatting' }), query({ cmd: 'pageLayout' })]).then(
+      ([r, l]) => {
+        if (live) setCurrent(paragraphCurrent(r?.styleMgr?.reveal ?? [], l?.pageLayout));
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [query]);
   const [touched, setTouched] = useState<Set<string>>(new Set());
   const touch = (k: string) => setTouched((s) => new Set(s).add(k));
 
@@ -144,7 +191,7 @@ export function ParagraphDialog({
       <input
         type="checkbox"
         data-testid={`para-${k}`}
-        checked={flags[k] ?? (k === 'widowControl')}
+        checked={flags[k] ?? current?.flags[k] ?? k === 'widowControl'}
         onChange={(e) => setFlags((s) => ({ ...s, [k]: e.target.checked }))}
       />
       {t(`paragraphDialog.${k}`)}
@@ -212,7 +259,7 @@ export function ParagraphDialog({
             <span>{t('paragraphDialog.outline')}</span>
             <select
               data-testid="para-outline"
-              value={outline}
+              value={outline || current?.outline || ''}
               onChange={(e) => {
                 setOutline(e.target.value);
                 touch('outline');

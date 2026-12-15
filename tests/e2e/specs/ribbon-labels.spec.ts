@@ -692,3 +692,25 @@ test('Save a copy downloads a copy and keeps the document', async ({ page }) => 
   // Still the unsaved original.
   await expect(page.getByText('Not saved')).toBeVisible();
 });
+
+// The Paragraph dialog shows what the paragraph has: Heading 1 keeps with next, level 1.
+test('Paragraph dialog shows the heading outline level and keep with next', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.keyboard.press('Control+Alt+1');
+  await page.keyboard.insertText('Title');
+  await page.locator('[data-command="format.paragraphDialog"]').first().click();
+  const dialog = page.getByTestId('paragraph-dialog');
+  await expect(dialog.getByTestId('para-outline')).toHaveValue('1');
+  await dialog.getByTestId('para-tab-breaks').click();
+  await expect(dialog.getByTestId('para-keepNext')).toBeChecked();
+  await expect(dialog.getByTestId('para-pageBreakBefore')).not.toBeChecked();
+  await page.keyboard.press('Escape');
+  // Body text: no outline level.
+  await page.keyboard.press('Enter');
+  await page.locator('[data-command="format.paragraphDialog"]').first().click();
+  await expect(dialog.getByTestId('para-outline')).toHaveValue('10');
+});

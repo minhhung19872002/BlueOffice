@@ -6980,6 +6980,7 @@ function EditorInner({
                 format={state.edit?.format ?? null}
                 language={state.language}
                 run={runCommand}
+                query={queryCommand}
                 onClose={closeDialog}
               />
             )}

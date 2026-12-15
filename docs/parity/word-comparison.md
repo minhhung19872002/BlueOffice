@@ -67,7 +67,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Paragraph › Align L/C/R/Justify | Có | Có | |
 | Paragraph › Line and Paragraph Spacing | Line spacing | Có | |
 | Paragraph › Shading | Shading | Có | |
-| Paragraph › Borders (menu) | Borders | Một phần | 8 kiểu viền; chưa có đường chéo, đường kẻ ngang, Draw Table, hộp thoại Borders and Shading |
+| Paragraph › Borders (menu + Borders and Shading) | Borders, Borders and Shading… | Một phần | 8 kiểu viền + hộp thoại (kiểu, độ dày, màu, cạnh, đổ bóng, tô nền); chưa có Horizontal Line, Draw Table, viền trang trong cùng hộp thoại |
 | Paragraph › hộp thoại Paragraph | Paragraph… (Home / Layout) | Một phần | thụt lề, giãn cách, cấp dàn ý, ngắt dòng / trang; ô đánh dấu chưa đọc trạng thái hiện có, chưa có Tabs… |
 | Styles › gallery | Styles gallery | Có | |
 | Styles › ngăn Styles | Styles pane | Có | |
@@ -291,7 +291,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 
 ## Thứ tự làm tiếp (việc người dùng Word gặp hằng ngày trước)
 
-1. Hộp thoại Borders and Shading cho đoạn (engine đã có `setBorders`); hộp thoại Paragraph đọc trạng thái ô đánh dấu.
+1. Hộp thoại Paragraph đọc trạng thái ô đánh dấu; Borders and Shading đọc viền hiện có.
 2. Ngắt cột (cần lệnh engine).
 3. Insert › Bookmark (cần lệnh engine).
 4. View › Switch Windows.

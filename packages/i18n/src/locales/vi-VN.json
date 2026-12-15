@@ -17666,5 +17666,38 @@
     "title": "Ngày và giờ",
     "formats": "Các định dạng:",
     "update": "Tự cập nhật"
+  },
+  "paragraphBordersDialog": {
+    "title": "Viền và tô nền",
+    "borders": "Viền",
+    "shading": "Tô nền",
+    "setting": "Kiểu đặt",
+    "settings": {
+      "none": "Không",
+      "box": "Hộp",
+      "shadow": "Đổ bóng",
+      "custom": "Tuỳ chỉnh"
+    },
+    "style": "Kiểu nét:",
+    "width": "Độ dày:",
+    "color": "Màu:",
+    "automatic": "Màu tự động",
+    "styles": {
+      "single": "Nét đơn",
+      "double": "Nét đôi",
+      "dotted": "Chấm",
+      "dashed": "Gạch",
+      "thick": "Nét đậm",
+      "thinThickSmallGap": "Mảnh-đậm",
+      "wave": "Sóng"
+    },
+    "edges": {
+      "top": "Trên",
+      "bottom": "Dưới",
+      "left": "Trái",
+      "right": "Phải",
+      "between": "Giữa các đoạn"
+    },
+    "fill": "Tô nền"
   }
 }

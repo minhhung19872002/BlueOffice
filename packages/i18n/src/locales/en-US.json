@@ -17666,5 +17666,38 @@
     "title": "Date and Time",
     "formats": "Available formats:",
     "update": "Update automatically"
+  },
+  "paragraphBordersDialog": {
+    "title": "Borders and Shading",
+    "borders": "Borders",
+    "shading": "Shading",
+    "setting": "Setting",
+    "settings": {
+      "none": "None",
+      "box": "Box",
+      "shadow": "Shadow",
+      "custom": "Custom"
+    },
+    "style": "Style:",
+    "width": "Width:",
+    "color": "Colour:",
+    "automatic": "Automatic colour",
+    "styles": {
+      "single": "Single",
+      "double": "Double",
+      "dotted": "Dotted",
+      "dashed": "Dashed",
+      "thick": "Thick",
+      "thinThickSmallGap": "Thin-thick",
+      "wave": "Wave"
+    },
+    "edges": {
+      "top": "Top",
+      "bottom": "Bottom",
+      "left": "Left",
+      "right": "Right",
+      "between": "Between paragraphs"
+    },
+    "fill": "Fill"
   }
 }

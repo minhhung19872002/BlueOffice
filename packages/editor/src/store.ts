@@ -104,6 +104,7 @@ export interface EditorState {
     | 'paragraph'
     | 'zoom'
     | 'dateTime'
+    | 'paragraphBorders'
     | 'autoCorrect'
     | 'adminFormat'
     | 'pageBorders'

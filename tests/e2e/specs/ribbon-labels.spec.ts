@@ -125,7 +125,7 @@ test('Home paragraph sort, shading and borders change the document', async ({ pa
   await page.getByTestId('paragraph-shading').click();
   await page.locator('[data-color]:not([data-color="auto"])').first().click();
   await page.getByTestId('paragraph-borders').click();
-  await expect(page.locator('[data-border]')).toHaveCount(8);
+  await expect(page.locator('[data-border]')).toHaveCount(9);
   await page.locator('[data-border="outside"]').click();
   await expect(page.locator('[role="menu"]')).toHaveCount(0);
   const marks = page.locator('[data-command="view.formattingMarks"]').first();
@@ -361,4 +361,37 @@ test('Date and Time dialog inserts the date as text or a field', async ({ page }
   await page.getByRole('tab', { name: 'View', exact: true }).click();
   await page.locator('[data-command="view.focusedReader"]').first().click();
   await expect(page.getByTestId('reader-text')).toContainText(`${year}-`);
+});
+
+// Home › Paragraph › Borders › Borders and Shading: exact borders and fill.
+test('Borders and Shading dialog sets paragraph borders and fill', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.keyboard.insertText('Boxed text');
+  const undo = page.locator('[data-command="edit.undo"]').first();
+  const before = await page.locator('canvas').first().screenshot();
+  await page.getByTestId('paragraph-borders').click();
+  await page.locator('[data-border="dialog"]').click();
+  const dialog = page.getByTestId('paragraph-borders-dialog');
+  await dialog.getByTestId('pb-setting-shadow').check();
+  await dialog.getByTestId('pb-style').selectOption('double');
+  await dialog.getByTestId('pb-width').selectOption('12');
+  await dialog.getByTestId('pb-edge-left').uncheck();
+  await expect(dialog.getByTestId('pb-setting-custom')).toBeChecked();
+  await expect(dialog.getByTestId('pb-preview')).toHaveCSS('border-left-color', 'rgba(0, 0, 0, 0)');
+  await dialog.getByTestId('pb-tab-shading').click();
+  await dialog.getByTestId('pb-fill-on').check();
+  await dialog.getByTestId('paragraph-borders-ok').click();
+  await expect(dialog).toHaveCount(0);
+  await expect(undo).toHaveAttribute('aria-disabled', 'false');
+  // The page is drawn again with the border and fill.
+  await expect
+    .poll(async () => (await page.locator('canvas').first().screenshot()).equals(before))
+    .toBe(false);
+  expect(errors).toEqual([]);
 });

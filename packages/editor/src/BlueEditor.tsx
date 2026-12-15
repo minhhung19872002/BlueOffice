@@ -290,6 +290,7 @@ import { CommandRegistry } from './commands';
 import { useScriptBindings } from './scriptBindings';
 import { DocController, MATH_UNSUPPORTED, type EditView } from './controller';
 import { BreaksMenu } from './BreaksMenu';
+import { ParagraphBordersDialog } from './ParagraphBordersDialog';
 import { DateTimeDialog } from './DateTimeDialog';
 import { ZoomDialog } from './ZoomDialog';
 import { ParagraphDialog } from './ParagraphDialog';
@@ -4716,6 +4717,7 @@ function EditorInner({
               <ParagraphBordersMenu
                 disabled={noDoc}
                 onPick={(format) => void runFocus({ cmd: 'formatParagraph', format })}
+                onBordersDialog={() => store.setState({ dialog: 'paragraphBorders' })}
               />,
             ),
           ]),
@@ -6746,6 +6748,9 @@ function EditorInner({
                   void runFocus({ cmd: 'defineList', levels, apply });
                 }}
               />
+            )}
+            {state.dialog === 'paragraphBorders' && (
+              <ParagraphBordersDialog run={runCommand} onClose={closeDialog} />
             )}
             {state.dialog === 'dateTime' && (
               <DateTimeDialog language={state.language} run={runCommand} onClose={closeDialog} />

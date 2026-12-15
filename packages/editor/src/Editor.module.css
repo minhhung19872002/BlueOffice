@@ -451,6 +451,42 @@
   border-color: transparent;
 }
 
+/* Borders and Shading (paragraphs): settings, line choices, preview with edge toggles. */
+.bordersDialog {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px;
+}
+
+.bordersPreview {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 16px;
+  align-items: center;
+}
+
+.bordersSample {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 160px;
+  padding: 10px;
+  background: #fff;
+}
+
+.bordersSample span {
+  display: block;
+  height: 24px;
+  background: repeating-linear-gradient(to bottom, #b8b8b8 0 2px, transparent 2px 6px);
+}
+
+.bordersEdges {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
 .dateTimeList {
   width: 100%;
   min-width: 260px;

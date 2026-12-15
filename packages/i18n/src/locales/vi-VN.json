@@ -17623,6 +17623,9 @@
     "dialog": "Viền và tô nền…"
   },
   "paragraphDialog": {
+    "inside": "Bên trong",
+    "outside": "Bên ngoài",
+    "mirrorIndents": "Thụt lề đối xứng",
     "tabs": "Tab…",
     "title": "Đoạn văn",
     "indents": "Thụt lề và giãn cách",

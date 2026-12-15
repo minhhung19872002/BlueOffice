@@ -68,7 +68,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Paragraph › Line and Paragraph Spacing | Line spacing | Có | |
 | Paragraph › Shading | Shading | Có | |
 | Paragraph › Borders (menu + Borders and Shading) | Borders, Borders and Shading… | Một phần | 8 kiểu viền + hộp thoại (kiểu, độ dày, màu, cạnh, đổ bóng, tô nền); chưa có Horizontal Line, Draw Table, viền trang trong cùng hộp thoại |
-| Paragraph › hộp thoại Paragraph | Paragraph… (Home / Layout) | Một phần | thụt lề, giãn cách, cấp dàn ý, ngắt dòng / trang (hiện giá trị đang có theo style), Tabs… (vị trí, căn, ký tự dẫn, mặc định); chưa có Mirror indents |
+| Paragraph › hộp thoại Paragraph | Paragraph… (Home / Layout) | Có | thụt lề (cả Mirror indents), giãn cách, cấp dàn ý, ngắt dòng / trang (hiện giá trị đang có theo style), Tabs… |
 | Styles › gallery | Styles gallery | Có | |
 | Styles › ngăn Styles | Styles pane | Có | |
 | Editing › Find (Navigation) | Find | Có | CORE-FIND-001 |

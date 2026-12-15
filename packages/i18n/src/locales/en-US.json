@@ -17623,6 +17623,9 @@
     "dialog": "Borders and shading…"
   },
   "paragraphDialog": {
+    "inside": "Inside",
+    "outside": "Outside",
+    "mirrorIndents": "Mirror indents",
     "tabs": "Tabs…",
     "title": "Paragraph",
     "indents": "Indents and spacing",

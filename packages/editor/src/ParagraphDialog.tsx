@@ -16,7 +16,7 @@ const FLAGS = [
   'suppressLineNumbers',
   'suppressAutoHyphens',
 ] as const;
-type Flag = (typeof FLAGS)[number] | 'contextualSpacing';
+type Flag = (typeof FLAGS)[number] | 'contextualSpacing' | 'mirrorIndents';
 
 /** Twips per display unit: inches for en-US, centimetres otherwise (as the ruler). */
 const lengthPer = (language: string) => (language === 'en-US' ? 1440 : 567);
@@ -287,8 +287,22 @@ export function ParagraphDialog({
               ))}
             </select>
           </label>
-          {lengthField('left', t('docR4.left'), left, setLeft, unit)}
-          {lengthField('right', t('docR4.right'), right, setRight, unit)}
+          {/* Mirror indents: inside / outside on facing pages (§17.3.1.18). */}
+          {lengthField(
+            'left',
+            flags.mirrorIndents ? t('paragraphDialog.inside') : t('docR4.left'),
+            left,
+            setLeft,
+            unit,
+          )}
+          {lengthField(
+            'right',
+            flags.mirrorIndents ? t('paragraphDialog.outside') : t('docR4.right'),
+            right,
+            setRight,
+            unit,
+          )}
+          {check('mirrorIndents')}
           <label className={styles.field}>
             <span>{t('paragraphDialog.special')}</span>
             <select

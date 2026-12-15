@@ -1,6 +1,6 @@
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 // Compact groups must not truncate their names as the ribbon replans on resize.
 test('ribbon group names fit at desktop widths in all apps and tabs', async ({ page }) => {
@@ -1644,8 +1644,25 @@ test('Dragging the selection moves the text', async ({ page }) => {
   await expect.poll(text).toBe('one two three');
 });
 
-// Insert › Shapes and Text Box: drawing objects at the caret; typing fills the text box.
-test('Shapes and text box insert drawing objects', async ({ page }) => {
+/** Screen point of (`x`, `y`) points on the first page (read now: the view may scroll). */
+async function pagePoint(page: Page, x: number, y: number) {
+  const box = (await page.locator('canvas').first().boundingBox())!;
+  const k = box.width / 595.3; // A4 page width in points
+  return { x: box.x + x * k, y: box.y + y * k, k };
+}
+
+/** Mouse drag from (`x`, `y`) page points by (`dx`, `dy`) points. */
+async function pageDrag(page: Page, x: number, y: number, dx: number, dy: number) {
+  const from = await pagePoint(page, x, y);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x + dx * from.k, from.y + dy * from.k, { steps: 6 });
+  await page.mouse.up();
+}
+
+// Insert › Shapes and Text Box: after picking one, a click on the page draws it at the
+// default size and a drag gives its frame (Esc cancels); typing fills the text box.
+test('Shapes and text box are drawn on the page', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
   await page.setViewportSize({ width: 1366, height: 782 });
   await page.goto('/doc');
@@ -1655,26 +1672,41 @@ test('Shapes and text box insert drawing objects', async ({ page }) => {
   await page.addStyleTag({ content: '[data-testid="caret"] { visibility: hidden !important; }' });
   const canvas = page.locator('canvas').first();
   const shot = () => canvas.screenshot();
-  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+  const insertTab = page.getByRole('tab', { name: 'Insert', exact: true });
+  await insertTab.click();
+  const p00 = await pagePoint(page, 300, 300);
+  await page.mouse.click(p00.x, p00.y);
+  await page.waitForTimeout(400);
   let before = await shot();
+  // Esc after picking: nothing is drawn.
   await page.getByTestId('shapes-menu').click();
   await expect(page.locator('[data-shape-preset]')).toHaveCount(14);
   await page.locator('[data-shape-preset="star5"]').click();
+  await page.keyboard.press('Escape');
+  const p0 = await pagePoint(page, 300, 300);
+  await page.mouse.click(p0.x, p0.y);
+  await page.waitForTimeout(400);
+  expect((await shot()).equals(before)).toBe(true);
+  await insertTab.click();
+  await page.getByTestId('shapes-menu').click();
+  await page.locator('[data-shape-preset="star5"]').click();
+  const p1 = await pagePoint(page, 300, 200);
+  await page.mouse.click(p1.x, p1.y);
   await expect.poll(async () => (await shot()).equals(before)).toBe(false);
-  // A text box takes the typed text.
-  await page.locator('canvas').first().focus();
-  await page.keyboard.press('Control+End');
-  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
-  before = await shot();
+  // A text box drawn by dragging takes the typed text.
+  await insertTab.click();
   await page.locator('[data-command="insert.textBox"]').first().click();
+  before = await shot();
+  await pageDrag(page, 100, 320, 220, 60);
   await expect.poll(async () => (await shot()).equals(before)).toBe(false);
   // (The reading view shows the body text only: the typed text shows on the page.)
+  await page.waitForTimeout(300);
   before = await shot();
   await page.keyboard.insertText('Inside the box');
   await expect.poll(async () => (await shot()).equals(before)).toBe(false);
 });
 
-// Shape Format: fill, outline weight and change shape of the shape just inserted.
+// Shape Format: fill, outline weight and change shape of the shape just drawn.
 test('Shape format fills, outlines and changes the shape', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
   await page.setViewportSize({ width: 1366, height: 782 });
@@ -1687,6 +1719,8 @@ test('Shape format fills, outlines and changes the shape', async ({ page }) => {
   await page.getByRole('tab', { name: 'Insert', exact: true }).click();
   await page.getByTestId('shapes-menu').click();
   await page.locator('[data-shape-preset="rect"]').click();
+  const at = await pagePoint(page, 150, 150);
+  await page.mouse.click(at.x, at.y);
   const tab = page.getByRole('tab', { name: 'Shape Format', exact: true });
   await expect(tab).toBeVisible();
   await tab.click();
@@ -1709,7 +1743,8 @@ test('Shape format fills, outlines and changes the shape', async ({ page }) => {
   });
 });
 
-// A selected shape moves when its body is dragged and resizes from its bottom-right corner.
+// A shape drawn by dragging moves when its body is dragged and resizes from its
+// bottom-right corner.
 test('Dragging a shape moves and resizes it', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
   await page.setViewportSize({ width: 1366, height: 782 });
@@ -1717,31 +1752,23 @@ test('Dragging a shape moves and resizes it', async ({ page }) => {
   await page.getByTestId('new-document').click();
   await expect(page.getByTestId('caret')).toBeVisible();
   await page.addStyleTag({ content: '[data-testid="caret"] { visibility: hidden !important; }' });
+  const canvas = page.locator('canvas').first();
+  const shot = () => canvas.screenshot();
   await page.getByRole('tab', { name: 'Insert', exact: true }).click();
   await page.getByTestId('shapes-menu').click();
   await page.locator('[data-shape-preset="rect"]').click();
-  const canvas = page.locator('canvas').first();
-  // A4 page: 595.3 pt wide. The rectangle is 96 × 72 pt at (85, 56.7) pt on the page.
-  // The page box is read at each drag: the view may scroll to the caret after an edit.
-  const at = async (x: number, y: number) => {
-    const box = (await canvas.boundingBox())!;
-    const k = box.width / 595.3;
-    return { x: box.x + x * k, y: box.y + y * k, k };
-  };
-  const shot = () => canvas.screenshot();
-  const drag = async (from: { x: number; y: number; k: number }, dx: number, dy: number) => {
-    await page.mouse.move(from.x, from.y);
-    await page.mouse.down();
-    await page.mouse.move(from.x + dx * from.k, from.y + dy * from.k, { steps: 6 });
-    await page.mouse.up();
-  };
+  const empty = await shot();
+  // Drawn as 96 × 72 pt at (100, 80) pt on the page.
+  await pageDrag(page, 100, 80, 96, 72);
+  await expect.poll(async () => (await shot()).equals(empty)).toBe(false);
+  await page.waitForTimeout(500);
   const start = await shot();
-  await drag(await at(85 + 48, 56.7 + 36), 120, 60);
+  await pageDrag(page, 100 + 48, 80 + 36, 120, 60);
   await expect.poll(async () => (await shot()).equals(start)).toBe(false);
   await page.waitForTimeout(500);
   const moved = await shot();
-  // Now at (205, 116.7): its bottom-right corner is at (301, 188.7).
-  await drag(await at(301, 188.7), 60, 40);
+  // Now at (220, 140): its bottom-right corner is at (316, 212).
+  await pageDrag(page, 316, 212, 60, 40);
   await expect.poll(async () => (await shot()).equals(moved)).toBe(false);
   await page.keyboard.press('Control+z');
   await expect.poll(async () => (await shot()).equals(moved)).toBe(true);

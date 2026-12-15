@@ -36,6 +36,12 @@
   inset: 0;
 }
 
+/* Insert › Shapes / Text Box armed: the next press on the page draws the object. */
+.viewHost[data-draw],
+.viewHost[data-draw] * {
+  cursor: crosshair !important;
+}
+
 .start {
   position: absolute;
   inset: 0;

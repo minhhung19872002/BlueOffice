@@ -1655,6 +1655,14 @@ function EditorInner({
   }, [t]);
   const [pictureHub] = useState(() => new PictureActionsHub());
   const [shortcutsShown, setShortcutsShown] = useState(false);
+  // Insert › Shapes / Text Box: the next press on the page draws the object (crosshair).
+  const armDraw = (cmd: Extract<EditCommand, { cmd: 'insertShape' }>) => {
+    const c = controller.current;
+    const host = viewHost.current;
+    if (!c) return;
+    host?.setAttribute('data-draw', '');
+    c.armDraw(cmd, () => host?.removeAttribute('data-draw'));
+  };
   // Command callbacks only dereference refs when executed (event time), never during render.
   /* eslint-disable react-hooks/refs */
   const registry: Registry = useMemo(() => {
@@ -2513,7 +2521,7 @@ function EditorInner({
     r.register({
       id: 'insert.textBox',
       isEnabled: hasDoc,
-      run: () => run({ cmd: 'insertShape', textBox: true, width: 144, height: 72 }),
+      run: () => armDraw({ cmd: 'insertShape', textBox: true, width: 144, height: 72 }),
     });
     // Insert › Online Video: a poster frame linked to the video's address.
     r.register({
@@ -5543,14 +5551,15 @@ function EditorInner({
               'insert.shapes',
               <ShapesMenu
                 disabled={noDoc}
-                onPick={(shape) =>
-                  void runFocus({
+                onPick={(shape) => {
+                  armDraw({
                     cmd: 'insertShape',
                     preset: shape.preset,
                     width: shape.size[0],
                     height: shape.size[1],
-                  })
-                }
+                  });
+                  focusDoc();
+                }}
               />,
             ),
             ...(registry.has('insert.screenshot')

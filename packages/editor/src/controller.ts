@@ -280,7 +280,86 @@ export class DocController {
     moved: boolean;
   } | null = null;
 
+  /**
+   * Insert › Shapes / Text Box: the next press on a page draws the object (Word's crosshair):
+   * a drag gives its frame, a plain click the default size at that point. `onEnd` runs when
+   * the object is drawn or drawing is cancelled.
+   */
+  private drawArmed: {
+    cmd: Extract<EditCommand, { cmd: 'insertShape' }>;
+    onEnd: () => void;
+    start?: { page: number; x: number; y: number };
+  } | null = null;
+
+  armDraw(cmd: Extract<EditCommand, { cmd: 'insertShape' }>, onEnd: () => void): void {
+    this.drawArmed?.onEnd();
+    this.drawArmed = { cmd, onEnd };
+  }
+
+  /** Esc while drawing is armed: back to the I-beam without inserting. */
+  cancelDraw(): boolean {
+    const a = this.drawArmed;
+    if (!a) return false;
+    this.drawArmed = null;
+    a.onEnd();
+    return true;
+  }
+
+  get drawArming(): boolean {
+    return this.drawArmed !== null;
+  }
+
+  /** Inserts the armed object with its frame from `from` to `to` (page points). */
+  private async drawObject(
+    cmd: Extract<EditCommand, { cmd: 'insertShape' }>,
+    from: { page: number; x: number; y: number },
+    to: { x: number; y: number },
+  ): Promise<void> {
+    const dragged = Math.abs(to.x - from.x) >= 4 && Math.abs(to.y - from.y) >= 4;
+    const width = dragged ? Math.abs(to.x - from.x) : cmd.width;
+    const height = dragged ? Math.abs(to.y - from.y) : cmd.height;
+    const left = dragged ? Math.min(from.x, to.x) : from.x;
+    const top = dragged ? Math.min(from.y, to.y) : from.y;
+    const depth = (await this.run({ cmd: 'historyLen' }))?.count ?? null;
+    try {
+      // The anchor goes to the paragraph under the press; the frame then moves to the point.
+      await this.run({
+        cmd: 'click',
+        page: from.page,
+        x: from.x,
+        y: from.y,
+        extend: false,
+        count: 1,
+      });
+      const r = await this.run({ ...cmd, width, height });
+      const d = r?.drawing;
+      if (d && d.anchored && (d.x !== left || d.y !== top)) {
+        await this.run({
+          cmd: 'setDrawingFrame',
+          para: d.para,
+          at: d.at,
+          dx: left - d.x,
+          dy: top - d.y,
+        });
+      }
+    } finally {
+      if (depth !== null) await this.run({ cmd: 'mergeHistory', since: depth });
+    }
+  }
+
   pointer(e: PagePointer): void {
+    const armed = this.drawArmed;
+    if (armed) {
+      if (e.type === 'down') armed.start = { page: e.page, x: e.x, y: e.y };
+      else if (e.type === 'up' && armed.start) {
+        this.drawArmed = null;
+        const start = armed.start;
+        void this.drawObject(armed.cmd, start, e.page === start.page ? e : start).finally(
+          armed.onEnd,
+        );
+      }
+      return;
+    }
     // The drawing selected by the last click: drag its body to move it (floating objects),
     // its bottom-right corner to resize it.
     const d = this.drawing?.d;
@@ -435,6 +514,7 @@ export class DocController {
         void this.run({ cmd: 'insertText', text: e.text });
         break;
       case 'key': {
+        if (e.key === 'Escape' && this.cancelDraw()) break;
         // Block selection from the keyboard: the arrows extend it, Esc ends it.
         if (this.blockKeys) {
           const motion = blockMotion(e);

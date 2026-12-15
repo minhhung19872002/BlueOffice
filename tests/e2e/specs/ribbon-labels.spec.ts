@@ -844,3 +844,27 @@ test('Table styles and style options restyle the table', async ({ page }) => {
   await page.locator('[data-look-option="bandedRows"]').uncheck();
   await expect.poll(async () => (await shot()).equals(blue)).toBe(false);
 });
+
+// Table Design › Borders: the pen (style, weight, colour) draws the chosen border preset.
+test('Table border pen draws the border presets', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+  await page.locator('[data-command="insert.table"]').first().click();
+  await page.keyboard.insertText('A');
+  await page.getByRole('tab', { name: 'Table', exact: true }).click();
+  await page.getByTestId('table-pen-style').selectOption('double');
+  await page.getByTestId('table-pen-size').selectOption('12');
+  await page.getByTestId('table-pen-color').fill('#c00000');
+  const canvas = page.locator('canvas').first();
+  const shot = () => canvas.screenshot({ mask: [page.getByTestId('caret')] });
+  const before = await shot();
+  await page.getByTestId('table-borders').click();
+  await expect(page.locator('[data-table-border]')).toHaveCount(10);
+  await page.locator('[data-table-border="outside"]').click();
+  await expect.poll(async () => (await shot()).equals(before)).toBe(false);
+  await page.screenshot({ path: 'test-results/table-pen.png' });
+});

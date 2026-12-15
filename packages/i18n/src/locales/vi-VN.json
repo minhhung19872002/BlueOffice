@@ -17890,5 +17890,24 @@
       "gridGreen": "Lưới xanh lá",
       "gridOrange": "Lưới cam"
     }
+  },
+  "tableBorders": {
+    "pen": "Bút kẻ viền",
+    "lineStyle": "Kiểu đường",
+    "lineWeight": "Độ dày",
+    "penColor": "Màu bút",
+    "borders": "Viền",
+    "presets": {
+      "bottom": "Viền dưới",
+      "top": "Viền trên",
+      "left": "Viền trái",
+      "right": "Viền phải",
+      "none": "Không viền",
+      "all": "Mọi viền",
+      "outside": "Viền ngoài",
+      "inside": "Viền trong",
+      "insideH": "Viền ngang bên trong",
+      "insideV": "Viền dọc bên trong"
+    }
   }
 }

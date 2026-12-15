@@ -17890,5 +17890,24 @@
       "gridGreen": "Grid green",
       "gridOrange": "Grid orange"
     }
+  },
+  "tableBorders": {
+    "pen": "Border pen",
+    "lineStyle": "Line style",
+    "lineWeight": "Line weight",
+    "penColor": "Pen color",
+    "borders": "Borders",
+    "presets": {
+      "bottom": "Bottom border",
+      "top": "Top border",
+      "left": "Left border",
+      "right": "Right border",
+      "none": "No border",
+      "all": "All borders",
+      "outside": "Outside borders",
+      "inside": "Inside borders",
+      "insideH": "Inside horizontal border",
+      "insideV": "Inside vertical border"
+    }
   }
 }

@@ -538,6 +538,31 @@
   padding-bottom: 2px;
 }
 
+.penControls {
+  display: grid;
+  gap: 2px;
+  font-size: 12px;
+}
+
+.penControls select {
+  min-height: 24px;
+  max-width: 120px;
+}
+
+.penColor {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+}
+
+.penColor input {
+  width: 28px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--bo-border);
+}
+
 .lookGrid {
   display: grid;
   grid-template-columns: repeat(4, auto);

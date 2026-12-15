@@ -306,6 +306,12 @@ import {
   lookEdit,
   type LookOptions,
 } from './TableStyles';
+import {
+  DEFAULT_TABLE_PEN,
+  TableBordersMenu,
+  TablePenControls,
+  type TablePen,
+} from './TableBorderPen';
 import { TabsDialog } from './TabsDialog';
 import { SwitchWindowsMenu } from './SwitchWindowsMenu';
 import { SortTextDialog } from './SortTextDialog';
@@ -820,6 +826,9 @@ function EditorInner({
   const [sortOpen, setSortOpen] = useState(false);
   /** Find › Go To dialog. */
   const [goToOpen, setGoToOpen] = useState(false);
+  /** Table Design › Borders: the pen border presets draw with. */
+  const [tablePenState, setTablePenState] = useState<TablePen>(DEFAULT_TABLE_PEN);
+  const tablePen = useRef<TablePen>(DEFAULT_TABLE_PEN);
   /** Table Design: the quick look last applied and its style options (this session). */
   const [tableLook, setTableLook] = useState<{ preset: string; options: LookOptions }>({
     preset: 'gridLight',
@@ -3722,7 +3731,10 @@ function EditorInner({
       ['table.bordersInside', { kind: 'borders', preset: 'inside' }],
     ];
     for (const [id, edit, enabled] of tableCmds) {
-      r.register({ id, isEnabled: enabled ?? inTable, run: () => tbl(edit) });
+      // Border presets draw with the Table Design pen (line style, weight, colour).
+      const withPen = (): TableEdit =>
+        edit.kind === 'borders' && edit.preset !== 'none' ? { ...edit, pen: tablePen.current } : edit;
+      r.register({ id, isEnabled: enabled ?? inTable, run: () => tbl(withPen()) });
     }
     r.register({
       id: 'table.headerRow',
@@ -4473,6 +4485,32 @@ function EditorInner({
               id: 'tableStyle',
               label: t('ribbon.groups.tableStyle'),
               items: [
+                custom(
+                  'table.pen',
+                  <TablePenControls
+                    pen={tablePenState}
+                    disabled={noDoc}
+                    onChange={(pen) => {
+                      tablePen.current = pen;
+                      setTablePenState(pen);
+                    }}
+                  />,
+                ),
+                custom(
+                  'table.bordersMenu',
+                  <TableBordersMenu
+                    disabled={noDoc}
+                    onPick={(preset) =>
+                      void runFocus({
+                        cmd: 'tableEdit',
+                        edit:
+                          preset === 'none'
+                            ? { kind: 'borders', preset }
+                            : { kind: 'borders', preset, pen: tablePen.current },
+                      })
+                    }
+                  />,
+                ),
                 s('table.bordersAll', 'commands.table.bordersAll', <Grid3x3 size={SMALL} />),
                 s(
                   'table.bordersOutside',

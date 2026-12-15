@@ -1,6 +1,6 @@
 import { useTranslation } from '@blueoffice/i18n';
 import type { ParaFormat } from '@blueoffice/platform';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import styles from './Editor.module.css';
 
 /** Twips per display unit: inches for en-US, centimetres otherwise (as the ruler). */
@@ -33,7 +33,12 @@ function Field({
 }) {
   const shown = Math.round((twips / per) * 100) / 100;
   const [text, setText] = useState(String(shown));
-  useEffect(() => setText(String(shown)), [shown]);
+  // A new value from the document replaces the typed text (state derived during render).
+  const [prevShown, setPrevShown] = useState(shown);
+  if (prevShown !== shown) {
+    setPrevShown(shown);
+    setText(String(shown));
+  }
   const commit = (raw: string) => {
     const n = Number(raw.replace(',', '.'));
     if (!Number.isFinite(n)) return setText(String(shown));

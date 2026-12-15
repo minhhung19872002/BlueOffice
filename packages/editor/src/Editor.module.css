@@ -510,7 +510,9 @@
 }
 
 .effectsSample {
-  font: 700 20px/1 Georgia, serif;
+  font:
+    700 20px/1 Georgia,
+    serif;
 }
 
 .effectsRow {

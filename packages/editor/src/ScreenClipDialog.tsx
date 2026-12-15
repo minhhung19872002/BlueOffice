@@ -44,11 +44,23 @@ export function ScreenClipDialog({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const [url] = useState(() => URL.createObjectURL(new Blob([png as BlobPart], { type: 'image/png' })));
+  const [url] = useState(() =>
+    URL.createObjectURL(new Blob([png as BlobPart], { type: 'image/png' })),
+  );
   useEffect(() => () => URL.revokeObjectURL(url), [url]);
   const img = useRef<HTMLImageElement>(null);
   const start = useRef<{ x: number; y: number } | null>(null);
   const [clip, setClip] = useState<Clip | null>(null);
+  /** The selection as drawn over the shown picture (CSS px). */
+  const [shownRect, setShownRect] = useState<Clip | null>(null);
+  const select = (c: Clip | null) => {
+    setClip(c);
+    const el = img.current;
+    if (!c || !el) return setShownRect(null);
+    const sx = el.clientWidth / el.naturalWidth;
+    const sy = el.clientHeight / el.naturalHeight;
+    setShownRect({ x: c.x * sx, y: c.y * sy, w: c.w * sx, h: c.h * sy });
+  };
 
   /** Pointer position in the picture's own pixels. */
   const at = (e: ReactPointerEvent) => {
@@ -70,8 +82,6 @@ export function ScreenClipDialog({
     const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/png'));
     if (blob) onInsert(new Uint8Array(await blob.arrayBuffer()));
   };
-  const scale = (v: number, natural: number, shown: number) => (v / natural) * shown;
-  const el = img.current;
   return (
     <Dialog
       open
@@ -111,27 +121,27 @@ export function ScreenClipDialog({
         onPointerDown={(e) => {
           e.currentTarget.setPointerCapture(e.pointerId);
           start.current = at(e);
-          setClip(null);
+          select(null);
         }}
         onPointerMove={(e) => {
           const s = start.current;
           const i = img.current;
-          if (s && i) setClip(clipBetween(s, at(e), i.naturalWidth, i.naturalHeight));
+          if (s && i) select(clipBetween(s, at(e), i.naturalWidth, i.naturalHeight));
         }}
         onPointerUp={() => {
           start.current = null;
         }}
       >
         <img ref={img} src={url} alt={t('screenClip.picture')} draggable={false} />
-        {clip && el && (
+        {shownRect && (
           <span
             className={styles.clipRect}
             data-testid="screen-clip-rect"
             style={{
-              left: scale(clip.x, el.naturalWidth, el.clientWidth),
-              top: scale(clip.y, el.naturalHeight, el.clientHeight),
-              width: scale(clip.w, el.naturalWidth, el.clientWidth),
-              height: scale(clip.h, el.naturalHeight, el.clientHeight),
+              left: shownRect.x,
+              top: shownRect.y,
+              width: shownRect.w,
+              height: shownRect.h,
             }}
           />
         )}

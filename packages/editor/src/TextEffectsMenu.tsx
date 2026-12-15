@@ -6,40 +6,41 @@ import type { CSSProperties } from 'react';
 import styles from './Editor.module.css';
 
 /** Ready-made effect sets (own combinations of w14 text effects, ECMA-376 extensions). */
-export const TEXT_EFFECT_PRESETS: { id: string; patch: CharAdvancedPatch; look: CSSProperties }[] = [
-  {
-    id: 'outlineBlue',
-    patch: { textOutline: { color: '2F5597', width: 0.75 }, gradient: null, glow: null },
-    look: { color: '#fff', WebkitTextStroke: '1px #2F5597' },
-  },
-  {
-    id: 'gradientSea',
-    patch: { gradient: { from: '1F6FEB', to: '0EA5A4', angle: 90 }, textOutline: null },
-    look: { color: '#1F6FEB' },
-  },
-  {
-    id: 'shadowSoft',
-    patch: {
-      softShadow: { color: '000000', blur: 4, distance: 3, angle: 45, transparency: 60 },
+export const TEXT_EFFECT_PRESETS: { id: string; patch: CharAdvancedPatch; look: CSSProperties }[] =
+  [
+    {
+      id: 'outlineBlue',
+      patch: { textOutline: { color: '2F5597', width: 0.75 }, gradient: null, glow: null },
+      look: { color: '#fff', WebkitTextStroke: '1px #2F5597' },
     },
-    look: { textShadow: '2px 2px 3px rgba(0,0,0,.45)' },
-  },
-  {
-    id: 'glowGold',
-    patch: { glow: { color: 'F2B705', radius: 5, transparency: 40 } },
-    look: { textShadow: '0 0 4px #F2B705, 0 0 6px #F2B705' },
-  },
-  {
-    id: 'reflection',
-    patch: { reflection: { size: 50, transparency: 50, distance: 0 } },
-    look: { WebkitBoxReflect: 'below -4px linear-gradient(transparent 40%, rgba(0,0,0,.35))' },
-  },
-  {
-    id: 'clear',
-    patch: { textOutline: null, gradient: null, softShadow: null, glow: null, reflection: null },
-    look: {},
-  },
-];
+    {
+      id: 'gradientSea',
+      patch: { gradient: { from: '1F6FEB', to: '0EA5A4', angle: 90 }, textOutline: null },
+      look: { color: '#1F6FEB' },
+    },
+    {
+      id: 'shadowSoft',
+      patch: {
+        softShadow: { color: '000000', blur: 4, distance: 3, angle: 45, transparency: 60 },
+      },
+      look: { textShadow: '2px 2px 3px rgba(0,0,0,.45)' },
+    },
+    {
+      id: 'glowGold',
+      patch: { glow: { color: 'F2B705', radius: 5, transparency: 40 } },
+      look: { textShadow: '0 0 4px #F2B705, 0 0 6px #F2B705' },
+    },
+    {
+      id: 'reflection',
+      patch: { reflection: { size: 50, transparency: 50, distance: 0 } },
+      look: { WebkitBoxReflect: 'below -4px linear-gradient(transparent 40%, rgba(0,0,0,.35))' },
+    },
+    {
+      id: 'clear',
+      patch: { textOutline: null, gradient: null, softShadow: null, glow: null, reflection: null },
+      look: {},
+    },
+  ];
 
 const GLOW_COLORS = ['F2B705', '1F6FEB', '0EA5A4', 'D9480F', '7048E8'];
 
@@ -134,12 +135,22 @@ export function TextEffectsMenu({
           {row(
             'shadow',
             [
-              { id: 'none', label: t('textEffects.none'), patch: { softShadow: null, shadow: false } },
+              {
+                id: 'none',
+                label: t('textEffects.none'),
+                patch: { softShadow: null, shadow: false },
+              },
               {
                 id: 'outer',
                 label: t('textEffects.outer'),
                 patch: {
-                  softShadow: { color: '000000', blur: 4, distance: 3, angle: 45, transparency: 60 },
+                  softShadow: {
+                    color: '000000',
+                    blur: 4,
+                    distance: 3,
+                    angle: 45,
+                    transparency: 60,
+                  },
                 },
               },
             ],
@@ -149,7 +160,13 @@ export function TextEffectsMenu({
             'reflection',
             [
               { id: 'none', label: t('textEffects.none'), patch: { reflection: null } },
-              ...([['tight', 25], ['half', 50], ['full', 90]] as const).map(([id, size]) => ({
+              ...(
+                [
+                  ['tight', 25],
+                  ['half', 50],
+                  ['full', 90],
+                ] as const
+              ).map(([id, size]) => ({
                 id,
                 label: t(`textEffects.${id}`),
                 patch: { reflection: { size, transparency: 50, distance: 0 } },

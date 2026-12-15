@@ -5,9 +5,7 @@ import styles from './Editor.module.css';
 
 /** What the Zoom dialog sets: a percentage, the page width or whole pages across. */
 export type ZoomChoice =
-  | { kind: 'percent'; zoom: number }
-  | { kind: 'pageWidth' }
-  | { kind: 'pages'; across: number };
+  { kind: 'percent'; zoom: number } | { kind: 'pageWidth' } | { kind: 'pages'; across: number };
 
 const PRESETS = [200, 100, 75] as const;
 

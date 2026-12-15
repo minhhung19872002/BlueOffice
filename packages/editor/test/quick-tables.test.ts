@@ -26,7 +26,13 @@ describe('quick tables', () => {
   });
   it('types the cells with Tab between them, then applies the look', () => {
     const cmds = quickTableCommands(
-      { rows: [['A', 'B'], ['', '1']], look: 'listBlue' },
+      {
+        rows: [
+          ['A', 'B'],
+          ['', '1'],
+        ],
+        look: 'listBlue',
+      },
       DEFAULT_LOOK_OPTIONS,
     );
     expect(cmds.map((c) => c.cmd)).toEqual([

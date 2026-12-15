@@ -104,7 +104,10 @@ export function UnderlineMenu({
                     close();
                     onPick({
                       kind: 'advanced',
-                      patch: { underlineColor: c.hex, ...(underlined ? {} : { underline: 'single' }) },
+                      patch: {
+                        underlineColor: c.hex,
+                        ...(underlined ? {} : { underline: 'single' }),
+                      },
                     });
                   }}
                 >

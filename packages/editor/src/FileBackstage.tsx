@@ -385,9 +385,7 @@ export function FileBackstage(p: FileBackstageProps) {
   );
 
   const optionCommands = list(BACKSTAGE_COMMANDS.options);
-  const displayToggles = commands.checked
-    ? DISPLAY_TOGGLES.filter((id) => commands.has(id))
-    : [];
+  const displayToggles = commands.checked ? DISPLAY_TOGGLES.filter((id) => commands.has(id)) : [];
   const optionsPage = (
     <>
       <BackstageCommands title={t('backstage.options.general')} commands={optionCommands} />

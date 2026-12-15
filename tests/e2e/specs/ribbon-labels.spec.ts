@@ -237,15 +237,19 @@ test('View one page and multiple pages zoom to whole pages', async ({ page }) =>
   const one = await pages.first().boundingBox();
   expect(one!.y + one!.height).toBeLessThanOrEqual(782);
   await page.locator('[data-command="view.multiplePages"]').first().click();
-  await expect.poll(async () => {
-    const [a, b] = [await pages.nth(0).boundingBox(), await pages.nth(1).boundingBox()];
-    return a && b ? Math.abs(a.y - b.y) < 2 && b.x > a.x : false;
-  }).toBe(true);
+  await expect
+    .poll(async () => {
+      const [a, b] = [await pages.nth(0).boundingBox(), await pages.nth(1).boundingBox()];
+      return a && b ? Math.abs(a.y - b.y) < 2 && b.x > a.x : false;
+    })
+    .toBe(true);
   await page.locator('[data-command="view.fitWidth"]').first().click();
-  await expect.poll(async () => {
-    const [a, b] = [await pages.nth(0).boundingBox(), await pages.nth(1).boundingBox()];
-    return a && b ? b.y > a.y + a.height - 2 : false;
-  }).toBe(true);
+  await expect
+    .poll(async () => {
+      const [a, b] = [await pages.nth(0).boundingBox(), await pages.nth(1).boundingBox()];
+      return a && b ? b.y > a.y + a.height - 2 : false;
+    })
+    .toBe(true);
 });
 
 // View › Zoom… and the status bar percentage open the Zoom dialog.
@@ -301,15 +305,19 @@ test('View page movement side to side and vertical', async ({ page }) => {
   await side.click();
   await expect(side).toHaveAttribute('aria-pressed', 'true');
   const pages = page.locator('.bo-page');
-  await expect.poll(async () => {
-    const [a, b] = [await pages.nth(0).boundingBox(), await pages.nth(1).boundingBox()];
-    return a && b ? Math.abs(a.y - b.y) < 2 && b.x > a.x + a.width - 2 : false;
-  }).toBe(true);
+  await expect
+    .poll(async () => {
+      const [a, b] = [await pages.nth(0).boundingBox(), await pages.nth(1).boundingBox()];
+      return a && b ? Math.abs(a.y - b.y) < 2 && b.x > a.x + a.width - 2 : false;
+    })
+    .toBe(true);
   await page.locator('[data-command="view.pageMovementVertical"]').first().click();
-  await expect.poll(async () => {
-    const [a, b] = [await pages.nth(0).boundingBox(), await pages.nth(1).boundingBox()];
-    return a && b ? b.y > a.y + a.height - 2 : false;
-  }).toBe(true);
+  await expect
+    .poll(async () => {
+      const [a, b] = [await pages.nth(0).boundingBox(), await pages.nth(1).boundingBox()];
+      return a && b ? b.y > a.y + a.height - 2 : false;
+    })
+    .toBe(true);
 });
 
 // Mailings › Preview Results › First / Last record.
@@ -322,7 +330,9 @@ test('Mailings first and last record previews', async ({ page }) => {
   await page.getByRole('tab', { name: 'Mailings', exact: true }).click();
   const chooser = page.waitForEvent('filechooser');
   await page.locator('[data-command="mailings.selectRecipients"]').first().click();
-  await (await chooser).setFiles({
+  await (
+    await chooser
+  ).setFiles({
     name: 'people.csv',
     mimeType: 'text/csv',
     buffer: Buffer.from('Name\nAlice\nBob\nCarol\n'),
@@ -546,7 +556,9 @@ test('Mailings greeting line and address block insert merge fields', async ({ pa
   await page.getByRole('tab', { name: 'Mailings', exact: true }).click();
   const chooser = page.waitForEvent('filechooser');
   await page.locator('[data-command="mailings.selectRecipients"]').first().click();
-  await (await chooser).setFiles({
+  await (
+    await chooser
+  ).setFiles({
     name: 'people.csv',
     mimeType: 'text/csv',
     buffer: Buffer.from('FirstName,LastName,Address,City\nAlice,Ng,1 Main St,Hue\n'),
@@ -579,7 +591,9 @@ test('Mailings find recipient previews the matching record', async ({ page }) =>
   await page.getByRole('tab', { name: 'Mailings', exact: true }).click();
   const chooser = page.waitForEvent('filechooser');
   await page.locator('[data-command="mailings.selectRecipients"]').first().click();
-  await (await chooser).setFiles({
+  await (
+    await chooser
+  ).setFiles({
     name: 'people.csv',
     mimeType: 'text/csv',
     buffer: Buffer.from('Name,City\nAlice,Hue\nBob,Hanoi\nCarol,Hanoi\n'),
@@ -945,7 +959,9 @@ test('Text from file inserts the file content', async ({ page }) => {
   await page.getByRole('tab', { name: 'Insert', exact: true }).click();
   const chooser = page.waitForEvent('filechooser');
   await page.locator('[data-command="insert.textFromFile"]').first().click();
-  await (await chooser).setFiles({
+  await (
+    await chooser
+  ).setFiles({
     name: 'notes.html',
     mimeType: 'text/html',
     buffer: Buffer.from('<p>From <b>file</b></p><script>alert(1)</script>'),
@@ -980,7 +996,9 @@ test('Options display toggles follow the view commands', async ({ page }) => {
   await expect(page.getByTestId('caret')).toBeVisible();
   await page.getByTestId('file-tab').click();
   await page.locator('[data-testid="backstage"] [data-section="options"]').click();
-  const marks = page.locator('[data-testid="backstage-display"] [data-option="view.formattingMarks"]');
+  const marks = page.locator(
+    '[data-testid="backstage-display"] [data-option="view.formattingMarks"]',
+  );
   await expect(marks).not.toBeChecked();
   await marks.check();
   await expect(marks).toBeChecked();
@@ -1002,7 +1020,9 @@ test('Mailings match fields changes the address block', async ({ page }) => {
   await page.getByRole('tab', { name: 'Mailings', exact: true }).click();
   const chooser = page.waitForEvent('filechooser');
   await page.locator('[data-command="mailings.selectRecipients"]').first().click();
-  await (await chooser).setFiles({
+  await (
+    await chooser
+  ).setFiles({
     name: 'people.csv',
     mimeType: 'text/csv',
     buffer: Buffer.from('Ten,Ho,DiaChi\nAn,Nguyen,1 Le Loi\n'),
@@ -1035,7 +1055,9 @@ test('Mail merge wizard walks through the steps', async ({ page }) => {
   await expect(wizard.getByTestId('merge-wizard-next')).toBeDisabled();
   const chooser = page.waitForEvent('filechooser');
   await wizard.locator('[data-wizard-command="mailings.selectRecipients"]').click();
-  await (await chooser).setFiles({
+  await (
+    await chooser
+  ).setFiles({
     name: 'people.csv',
     mimeType: 'text/csv',
     buffer: Buffer.from('FirstName,City\nAlice,Hue\nBinh,Hanoi\n'),

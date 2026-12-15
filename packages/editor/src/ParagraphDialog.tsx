@@ -59,8 +59,10 @@ export function paragraphCurrent(
     const v = para.get(k);
     if (v === 'true' || v === 'false') flags[k] = v === 'true';
   }
-  if (layout?.suppressLineNumbers !== undefined) flags.suppressLineNumbers = layout.suppressLineNumbers;
-  if (layout?.suppressAutoHyphens !== undefined) flags.suppressAutoHyphens = layout.suppressAutoHyphens;
+  if (layout?.suppressLineNumbers !== undefined)
+    flags.suppressLineNumbers = layout.suppressLineNumbers;
+  if (layout?.suppressAutoHyphens !== undefined)
+    flags.suppressAutoHyphens = layout.suppressAutoHyphens;
   const level = Number(para.get('outlineLevel'));
   return {
     outline: Number.isInteger(level) && level >= 1 && level <= 9 ? String(level) : '10',
@@ -338,13 +340,11 @@ export function ParagraphDialog({
                 touch('spacing');
               }}
             >
-              {(['single', '1.5', 'double', 'atLeast', 'exactly', 'multiple'] as const).map(
-                (s) => (
-                  <option key={s} value={s}>
-                    {t(`paragraphDialog.spacings.${s === '1.5' ? 'oneHalf' : s}`)}
-                  </option>
-                ),
-              )}
+              {(['single', '1.5', 'double', 'atLeast', 'exactly', 'multiple'] as const).map((s) => (
+                <option key={s} value={s}>
+                  {t(`paragraphDialog.spacings.${s === '1.5' ? 'oneHalf' : s}`)}
+                </option>
+              ))}
             </select>
           </label>
           {lengthField(

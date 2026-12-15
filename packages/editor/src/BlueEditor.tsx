@@ -570,8 +570,10 @@ const REVIEWING_SIZE = { left: 300, bottom: 220 };
 /** Offline-cache keys of the crash-recovery copy (prompt §6 Phase 2: autosave + recovery). */
 /** Text of a file: UTF-8 (a BOM is dropped), else UTF-16 with its BOM. */
 export function textFromBytes(bytes: Uint8Array): string {
-  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes.slice(2));
-  if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be').decode(bytes.slice(2));
+  if (bytes[0] === 0xff && bytes[1] === 0xfe)
+    return new TextDecoder('utf-16le').decode(bytes.slice(2));
+  if (bytes[0] === 0xfe && bytes[1] === 0xff)
+    return new TextDecoder('utf-16be').decode(bytes.slice(2));
   return new TextDecoder('utf-8').decode(bytes).replace(/^\uFEFF/, '');
 }
 
@@ -1565,6 +1567,11 @@ function EditorInner({
   }, [platform, store]);
 
   /** Actions of the picture tools tab (CORE-PIC-001), behind the `picture.*` commands. */
+  /** The latest `t` for command callbacks (the registry is not rebuilt on a language change). */
+  const tLatest = useRef(t);
+  useEffect(() => {
+    tLatest.current = t;
+  }, [t]);
   const [pictureHub] = useState(() => new PictureActionsHub());
   const [shortcutsShown, setShortcutsShown] = useState(false);
   // Command callbacks only dereference refs when executed (event time), never during render.
@@ -1753,7 +1760,10 @@ function EditorInner({
         try {
           await controller.current?.idle();
           const bytes = await platform.engine.saveDocx();
-          const name = copyName(saveName(s.doc.name, s.doc.variant, 'docx'), t('status.copySuffix'));
+          const name = copyName(
+            saveName(s.doc.name, s.doc.variant, 'docx'),
+            tLatest.current('status.copySuffix'),
+          );
           const doc = await platform.storage.saveAs(name, bytes);
           if (doc) {
             store.setState({
@@ -1877,7 +1887,7 @@ function EditorInner({
         }
         const saved = await platform.offline.get(AUTOSAVE_NAME_KEY);
         const name = (saved && new TextDecoder().decode(saved)) || 'document.docx';
-        await openFile({ name: copyName(name, t('status.recoveredSuffix')), bytes });
+        await openFile({ name: copyName(name, tLatest.current('status.recoveredSuffix')), bytes });
       },
     });
     r.register({
@@ -2401,7 +2411,9 @@ function EditorInner({
           if (!file) return;
           const text = textFromBytes(file.bytes);
           const html = /\.html?$/i.test(file.name);
-          await controller.current?.run(html ? { cmd: 'paste', html: text } : { cmd: 'paste', text });
+          await controller.current?.run(
+            html ? { cmd: 'paste', html: text } : { cmd: 'paste', text },
+          );
           view.current?.focus();
         } catch (e) {
           fail('errors.open', e);
@@ -3832,7 +3844,9 @@ function EditorInner({
     for (const [id, edit, enabled] of tableCmds) {
       // Border presets draw with the Table Design pen (line style, weight, colour).
       const withPen = (): TableEdit =>
-        edit.kind === 'borders' && edit.preset !== 'none' ? { ...edit, pen: tablePen.current } : edit;
+        edit.kind === 'borders' && edit.preset !== 'none'
+          ? { ...edit, pen: tablePen.current }
+          : edit;
       r.register({ id, isEnabled: enabled ?? inTable, run: () => tbl(withPen()) });
     }
     r.register({
@@ -4555,7 +4569,10 @@ function EditorInner({
                     disabled={noDoc}
                     onChange={(options) => {
                       setTableLook((cur) => ({ ...cur, options }));
-                      void runFocus({ cmd: 'tableEdit', edit: lookEdit(tableLook.preset, options) });
+                      void runFocus({
+                        cmd: 'tableEdit',
+                        edit: lookEdit(tableLook.preset, options),
+                      });
                     }}
                   />,
                 ),
@@ -5667,7 +5684,11 @@ function EditorInner({
                 )}
               />,
             ),
-            sl('mailings.updateLabels', 'commands.mailings.updateLabels', <RefreshCw size={SMALL} />),
+            sl(
+              'mailings.updateLabels',
+              'commands.mailings.updateLabels',
+              <RefreshCw size={SMALL} />,
+            ),
           ],
         },
         {
@@ -5701,9 +5722,21 @@ function EditorInner({
               />,
             ),
             s('mailings.nextRecord', 'commands.mailings.nextRecord', <ChevronRight size={SMALL} />),
-            s('mailings.firstRecord', 'commands.mailings.firstRecord', <ChevronsLeft size={SMALL} />),
-            s('mailings.lastRecord', 'commands.mailings.lastRecord', <ChevronsRight size={SMALL} />),
-            sl('mailings.findRecipient', 'commands.mailings.findRecipient', <SearchCheck size={SMALL} />),
+            s(
+              'mailings.firstRecord',
+              'commands.mailings.firstRecord',
+              <ChevronsLeft size={SMALL} />,
+            ),
+            s(
+              'mailings.lastRecord',
+              'commands.mailings.lastRecord',
+              <ChevronsRight size={SMALL} />,
+            ),
+            sl(
+              'mailings.findRecipient',
+              'commands.mailings.findRecipient',
+              <SearchCheck size={SMALL} />,
+            ),
           ],
         },
         {

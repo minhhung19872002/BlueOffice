@@ -59,7 +59,9 @@ for (const scheme of ['light', 'dark'] as const) {
   }
 }
 
-test('BlueDoc fits the page width on a phone and keeps 100 % on a wide window', async ({ page }) => {
+test('BlueDoc fits the page width on a phone and keeps 100 % on a wide window', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 375, height: 740 });
   await page.goto('/doc');
   await page.getByTestId('new-document').click();

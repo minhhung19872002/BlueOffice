@@ -989,7 +989,12 @@ export type EditCommand =
     }
   /** Sort the selected paragraphs by their text (Vietnamese dictionary order). */
   | { cmd: 'sortParagraphs'; descending?: boolean }
-  | { cmd: 'sortParagraphsBy'; descending?: boolean; by?: 'text' | 'number' | 'date'; dayFirst?: boolean }
+  | {
+      cmd: 'sortParagraphsBy';
+      descending?: boolean;
+      by?: 'text' | 'number' | 'date';
+      dayFirst?: boolean;
+    }
   | { cmd: 'move'; motion: Motion; extend?: boolean }
   | { cmd: 'insertText'; text: string }
   | { cmd: 'formatText'; format: CharFormat }

@@ -181,7 +181,7 @@ export function MergeBlockDialog({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const fields = merge?.fields ?? [];
+  const fields = useMemo(() => merge?.fields ?? [], [merge?.fields]);
   const match = useMemo(() => loadFieldMatch(fields), [fields]);
   const address = useMemo(() => addressFields(fields, match), [fields, match]);
   const [salutation, setSalutation] = useState(t('mergeBlock.dear'));
@@ -191,7 +191,8 @@ export function MergeBlockDialog({
     if (kind === 'address') {
       for (const part of address) {
         // A line break inside the paragraph (§17.3.3.1 br) or a space between parts.
-        if (part !== address[0]) await run({ cmd: 'insertText', text: part.newLine ? '\u000b' : ' ' });
+        if (part !== address[0])
+          await run({ cmd: 'insertText', text: part.newLine ? '\u000b' : ' ' });
         await run({ cmd: 'mergeInsertField', name: part.field });
       }
     } else if (nameField) {

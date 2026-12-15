@@ -15,12 +15,19 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 
 /** `tabs` with a stop set at `spec.pos` (a stop within 1 twip is replaced), in order. */
 export function setTab(tabs: TabSpec[], spec: TabSpec): TabSpec[] {
-  return [...tabs.filter((t) => Math.abs(t.pos - spec.pos) > 1), spec].sort((a, b) => a.pos - b.pos);
+  return [...tabs.filter((t) => Math.abs(t.pos - spec.pos) > 1), spec].sort(
+    (a, b) => a.pos - b.pos,
+  );
 }
 
 /** Parses a position typed in the display unit ("1,5" or "1.5"); null when not a length ≥ 0. */
 export function parseTabPos(text: string, per: number): number | null {
-  const n = Number(text.trim().replace(',', '.').replace(/["″]|cm$/i, ''));
+  const n = Number(
+    text
+      .trim()
+      .replace(',', '.')
+      .replace(/["″]|cm$/i, ''),
+  );
   return text.trim() !== '' && Number.isFinite(n) && n >= 0 ? Math.round(n * per) : null;
 }
 
@@ -165,7 +172,12 @@ export function TabsDialog({
         <button type="button" className={styles.dialogButton} data-testid="tabs-set" onClick={set}>
           {t('tabsDialog.set')}
         </button>
-        <button type="button" className={styles.dialogButton} data-testid="tabs-clear" onClick={clear}>
+        <button
+          type="button"
+          className={styles.dialogButton}
+          data-testid="tabs-clear"
+          onClick={clear}
+        >
           {t('tabsDialog.clear')}
         </button>
         <button

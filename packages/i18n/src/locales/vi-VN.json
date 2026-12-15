@@ -146,6 +146,7 @@
   },
   "commands": {
     "help": {
+      "training": "Xem hướng dẫn",
       "search": "Trợ giúp",
       "shortcuts": "Phím tắt",
       "whatsNew": "Có gì mới"
@@ -18005,6 +18006,45 @@
       "list": "Mục|Số lượng\nSách|1\nTạp chí|3\nVở|1\nTập giấy|1\nBút bi|3\nBút chì|2\nBút dạ quang|2 màu\nKéo|1 cái",
       "matrix": "|Điểm A|Điểm B|Điểm C|Điểm D\nĐiểm A|—|87|64|37\nĐiểm B|87|—|56|93\nĐiểm C|64|56|—|28\nĐiểm D|37|93|28|—",
       "subheads": "Trường|Sinh viên mới|Sinh viên tốt nghiệp|Chênh lệch\n# Đại học\nĐại học Tùng|110|103|+7\nCao đẳng Du|223|214|+9\nHọc viện Phong|197|120|+77\n# Sau đại học\nĐại học Tùng|24|20|+4\nCao đẳng Du|43|53|−10\nHọc viện Phong|3|11|−8"
+    }
+  },
+  "training": {
+    "title": "Hướng dẫn",
+    "intro": "Các bài ngắn về những việc chính. Nút Thử chạy đúng lệnh mà bước đó mô tả.",
+    "tryIt": "Thử",
+    "lessons": {
+      "write": {
+        "title": "Soạn thảo và định dạng",
+        "view_stylesPane": "Dùng kiểu để đề mục và thân bài có diện mạo thống nhất.",
+        "format_fontDialog": "Đặt phông, cỡ chữ, màu và hiệu ứng cho đoạn chữ đang chọn.",
+        "format_paragraphDialog": "Đặt căn lề, thụt lề và giãn cách cho đoạn văn.",
+        "review_spellingDialog": "Kiểm tra chính tả và ngữ pháp cả tài liệu."
+      },
+      "layout": {
+        "title": "Bảng, ảnh và trang",
+        "insert_table": "Chèn bảng để sắp chữ và số theo hàng và cột.",
+        "insert_image": "Chèn ảnh từ thiết bị này.",
+        "insert_header": "Thêm đầu trang lặp lại ở mỗi trang.",
+        "insert_pageNumber": "Đánh số trang."
+      },
+      "long": {
+        "title": "Tài liệu dài",
+        "view_navigationPane": "Di chuyển giữa các đề mục, trang và kết quả tìm kiếm.",
+        "references_insertToc": "Chèn mục lục dựng từ các đề mục.",
+        "edit_goTo": "Đi tới trang, phần, dòng hoặc dấu trang.",
+        "edit_replace": "Tìm chữ và thay thế ở mọi chỗ."
+      },
+      "together": {
+        "title": "Cùng làm việc",
+        "review_newComment": "Để lại ghi chú cho phần đang chọn.",
+        "review_trackChanges": "Theo dõi thay đổi để người khác xem lại phần bạn sửa.",
+        "review_comments": "Xem mọi ghi chú và trả lời.",
+        "file_exportPdf": "Chia sẻ bản PDF hiển thị giống nhau ở mọi nơi."
+      },
+      "merge": {
+        "title": "Thư gửi nhiều người",
+        "mailings_wizard": "Làm theo các bước trộn thư: người nhận, trường, xem trước và hoàn tất."
+      }
     }
   }
 }

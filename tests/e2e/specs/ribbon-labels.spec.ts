@@ -1204,3 +1204,19 @@ test('Merge to e-mail saves drafts when no mail service is set up', async ({ pag
   expect(zip).toContain('Subject: =?UTF-8?B?');
   await expect(dialog.getByTestId('merge-done')).toHaveText('2 messages saved as drafts');
 });
+
+// Help › Show training: lessons whose steps run their commands.
+test('Show training lessons run their commands', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.getByRole('tab', { name: 'Help', exact: true }).click();
+  await page.locator('[data-command="help.training"]').first().click();
+  const pane = page.getByTestId('training-pane');
+  await expect(pane.locator('[data-training-command]')).toHaveCount(4);
+  await pane.getByRole('button', { name: 'Long documents' }).click();
+  await pane.locator('[data-training-command="edit.goTo"]').click();
+  await expect(page.getByTestId('go-to-dialog')).toBeVisible();
+});

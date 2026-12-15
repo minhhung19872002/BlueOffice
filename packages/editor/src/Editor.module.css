@@ -585,6 +585,30 @@
   flex: 1;
 }
 
+.trainingLesson {
+  width: 100%;
+  min-height: 28px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-align: start;
+  cursor: pointer;
+}
+
+.trainingSteps {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding-inline-start: 20px;
+}
+
+.trainingSteps li span {
+  display: block;
+  margin-bottom: 4px;
+}
+
 .optionToggles {
   display: grid;
   gap: 4px;

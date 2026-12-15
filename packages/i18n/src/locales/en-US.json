@@ -146,6 +146,7 @@
   },
   "commands": {
     "help": {
+      "training": "Show training",
       "search": "Help",
       "shortcuts": "Keyboard shortcuts",
       "whatsNew": "What's new"
@@ -18005,6 +18006,45 @@
       "list": "Item|Needed\nBooks|1\nMagazines|3\nNotebooks|1\nPaper pads|1\nPens|3\nPencils|2\nHighlighter|2 colors\nScissors|1 pair",
       "matrix": "|Point A|Point B|Point C|Point D\nPoint A|—|87|64|37\nPoint B|87|—|56|93\nPoint C|64|56|—|28\nPoint D|37|93|28|—",
       "subheads": "College|New students|Graduating students|Change\n# Undergraduate\nCedar University|110|103|+7\nElm College|223|214|+9\nMaple Academy|197|120|+77\n# Graduate\nCedar University|24|20|+4\nElm College|43|53|−10\nMaple Academy|3|11|−8"
+    }
+  },
+  "training": {
+    "title": "Training",
+    "intro": "Short lessons on the main tasks. Try it runs the command the step describes.",
+    "tryIt": "Try it",
+    "lessons": {
+      "write": {
+        "title": "Write and format",
+        "view_stylesPane": "Give headings and body text a consistent look with styles.",
+        "format_fontDialog": "Set the font, size, colour and effects of the selected text.",
+        "format_paragraphDialog": "Set alignment, indents and spacing of paragraphs.",
+        "review_spellingDialog": "Check spelling and grammar of the whole document."
+      },
+      "layout": {
+        "title": "Tables, pictures and pages",
+        "insert_table": "Insert a table to arrange text and numbers in rows and columns.",
+        "insert_image": "Insert a picture from this device.",
+        "insert_header": "Add a header that repeats at the top of every page.",
+        "insert_pageNumber": "Number the pages."
+      },
+      "long": {
+        "title": "Long documents",
+        "view_navigationPane": "Move between headings, pages and search results.",
+        "references_insertToc": "Insert a table of contents built from the headings.",
+        "edit_goTo": "Go to a page, section, line or bookmark.",
+        "edit_replace": "Find text and replace it everywhere."
+      },
+      "together": {
+        "title": "Work together",
+        "review_newComment": "Leave a comment on the selection.",
+        "review_trackChanges": "Track changes so others can review your edits.",
+        "review_comments": "See all comments and replies.",
+        "file_exportPdf": "Share a PDF that looks the same everywhere."
+      },
+      "merge": {
+        "title": "Letters to many people",
+        "mailings_wizard": "Follow the mail merge steps: recipients, fields, preview and finish."
+      }
     }
   }
 }

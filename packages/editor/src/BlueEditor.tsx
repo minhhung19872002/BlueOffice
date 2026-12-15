@@ -192,6 +192,7 @@ import {
   PanelRight,
   Pilcrow,
   ArrowDownAZ,
+  GraduationCap,
   Crop,
   Camera,
   ArrowRightToLine,
@@ -322,6 +323,7 @@ import { SortTextDialog } from './SortTextDialog';
 import { FindRecipientDialog } from './FindRecipientDialog';
 import { autosaveInterval, loadAutosavePref, onAutosavePref } from './autosavePref';
 import { QuickTablesMenu, quickTableCommands, quickTableSpec } from './QuickTables';
+import { TrainingPane } from './TrainingPane';
 import { MergeWizardPane } from './MergeWizardPane';
 import { MatchFieldsDialog, MergeBlockDialog, type MergeBlockKind } from './MergeBlockDialog';
 import { ParagraphBordersDialog } from './ParagraphBordersDialog';
@@ -1931,6 +1933,12 @@ function EditorInner({
     r.register({ id: 'file.printNow', isEnabled: hasDoc, run: printNow });
     // Help › Help: the command search box (Alt+Q).
     r.register({ id: 'help.search', run: () => setSearchOpen(true) });
+    r.register({
+      id: 'help.training',
+      isEnabled: hasDoc,
+      isChecked: (s) => s.taskPanes.includes('training'),
+      run: (s) => store.setState({ taskPanes: togglePaneShown(s.taskPanes, 'training') }),
+    });
     const updates = platform.updates;
     if (updates) {
       // Desktop auto-update: the result shows in the status line.
@@ -6060,6 +6068,7 @@ function EditorInner({
           items: [
             item('help.search', 'commands.help.search', <CircleHelp size={ICON} />),
             item('options.shortcuts', 'commands.help.shortcuts', <Keyboard size={ICON} />),
+            item('help.training', 'commands.help.training', <GraduationCap size={ICON} />),
             ...(platform.updates
               ? [item('file.checkUpdates', 'commands.help.whatsNew', <Sparkles size={ICON} />)]
               : []),
@@ -6211,6 +6220,13 @@ function EditorInner({
         content: (
           <StyleInspectorPane query={queryCommand} run={runCommand} refreshKey={state.edit} />
         ),
+      });
+    } else if (id === 'training') {
+      paneDefs.push({
+        id,
+        title: t('training.title'),
+        icon: <GraduationCap size={14} aria-hidden />,
+        content: <TrainingPane commands={backstageCommands} />,
       });
     } else if (id === 'mergeWizard') {
       paneDefs.push({

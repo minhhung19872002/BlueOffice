@@ -197,6 +197,7 @@ test('BlueDoc: start screen, ribbon, File screen, dialogs, task panes, themes', 
     ['review.comments', 'Xem lại', 'Comments'],
     ['script.editor', 'Xem', 'BlueScript'],
     ['mailings.wizard', 'Gửi thư', 'Mail merge wizard'],
+    ['help.training', 'Trợ giúp', 'Training'],
   ] as const) {
     await run(page, tabName, id);
     await page.waitForTimeout(300);

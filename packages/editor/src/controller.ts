@@ -198,6 +198,39 @@ export class DocController {
     void next();
   }
 
+  /**
+   * Drop the dragged selection at page point `e`: the drop position comes from a click
+   * there, then the selection is restored and moved (Ctrl: copied) — one undo step.
+   */
+  private dropText(e: PagePointer): void {
+    const from = this.last?.selection;
+    if (!from) return;
+    this.setPaste(null);
+    const p = this.queue.then(async () => {
+      try {
+        const at = this.apply(
+          await this.engine.command({
+            cmd: 'click',
+            page: e.page,
+            x: e.x,
+            y: e.y,
+            extend: false,
+            count: 1,
+            now: Date.now(),
+          }),
+        );
+        this.apply(await this.engine.command({ cmd: 'setSelection', selection: from }));
+        return this.apply(
+          await this.engine.command({ cmd: 'moveText', to: at.selection.focus, copy: !!e.ctrl }),
+        );
+      } catch (err) {
+        this.onError(err);
+        return null;
+      }
+    });
+    this.queue = p;
+  }
+
   /** Ctrl+click on a hyperlink: follow it (BlueEditor opens the target). */
   onFollowLink: ((target: string) => void) | null = null;
 
@@ -211,7 +244,53 @@ export class DocController {
     this.blockKeys = true;
   }
 
+  /** A press inside the selection: dragging it moves the text (Ctrl: copies it). */
+  private textDrag: { moved: boolean } | null = null;
+
+  /** Whether page point `e` lies in the selection's highlight. */
+  private inSelection(e: PagePointer): boolean {
+    const sel = this.last?.selection;
+    if (!sel || JSON.stringify(sel.anchor) === JSON.stringify(sel.focus)) return false;
+    return (this.last?.rects ?? []).some(
+      (r) => r.page === e.page && e.x >= r.x && e.x <= r.x + r.w && e.y >= r.y && e.y <= r.y + r.h,
+    );
+  }
+
   pointer(e: PagePointer): void {
+    // Drag-and-drop of the selected text: press in the selection, release elsewhere.
+    if (
+      e.type === 'down' &&
+      e.count === 1 &&
+      !e.shift &&
+      !e.alt &&
+      !e.ctrl &&
+      this.inSelection(e)
+    ) {
+      this.textDrag = { moved: false };
+      return;
+    }
+    if (this.textDrag) {
+      if (e.type === 'drag') {
+        this.textDrag.moved = true;
+        return;
+      }
+      const { moved } = this.textDrag;
+      this.textDrag = null;
+      if (e.type === 'up') {
+        if (moved) this.dropText(e);
+        // A click in the selection without dragging places the caret there.
+        else
+          void this.run({
+            cmd: 'click',
+            page: e.page,
+            x: e.x,
+            y: e.y,
+            extend: false,
+            count: 1,
+          }).then((r) => this.onClicked?.(e, r));
+        return;
+      }
+    }
     // Alt+drag: block selection (one rectangle across lines).
     if (e.type === 'down' && e.alt && !e.ctrl && e.count === 1) {
       this.blockDrag = true;

@@ -730,6 +730,7 @@ export class DocumentView {
         ...p,
         shift: e.shiftKey,
         count: 1,
+        ctrl: e.ctrlKey || e.metaKey,
         clientX: e.clientX,
         clientY: e.clientY,
       });

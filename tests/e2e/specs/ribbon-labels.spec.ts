@@ -1610,3 +1610,36 @@ test('Block selection from the keyboard and with Alt+drag', async ({ page }) => 
   await page.keyboard.press('Delete');
   expect(await lines()).toEqual(['1456', '2567', '3678']);
 });
+
+// Drag-and-drop of selected text: press in the selection, release elsewhere (one undo step).
+test('Dragging the selection moves the text', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  const caret = page.getByTestId('caret');
+  await expect(caret).toBeVisible();
+  await page.keyboard.insertText('one two three');
+  const text = async () => {
+    await page.getByRole('tab', { name: 'View', exact: true }).click();
+    await page.locator('[data-command="view.focusedReader"]').first().click();
+    const t = (await page.getByTestId('reader-text').innerText()).trim();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('reader-text')).toHaveCount(0);
+    await page.locator('canvas').first().focus();
+    return t;
+  };
+  const end = (await caret.boundingBox())!;
+  await page.keyboard.press('Home');
+  const start = (await caret.boundingBox())!;
+  await page.keyboard.press('Control+Shift+ArrowRight');
+  const y = start.y + start.height / 2;
+  await page.mouse.move(start.x + 6, y);
+  await page.mouse.down();
+  await page.mouse.move(end.x + 1, y, { steps: 6 });
+  await page.mouse.up();
+  // Spaces adjusted as in smart cut and paste.
+  await expect.poll(text).toBe('two three one');
+  await page.keyboard.press('Control+z');
+  await expect.poll(text).toBe('one two three');
+});

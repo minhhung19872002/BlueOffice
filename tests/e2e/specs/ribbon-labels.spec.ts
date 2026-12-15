@@ -1496,3 +1496,35 @@ test('Remove TOC and delete all comments', async ({ page }) => {
   await expect(page.getByTestId('comment')).toHaveCount(0);
   await expect(deleteAll).toHaveAttribute('aria-disabled', 'true');
 });
+
+// AutoFormat Now (Ctrl+Alt+K, AutoCorrect dialog): the AutoFormat rules over the document.
+test('AutoFormat now applies smart quotes to pasted text', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+  const chooser = page.waitForEvent('filechooser');
+  await page.locator('[data-command="insert.textFromFile"]').first().click();
+  await (
+    await chooser
+  ).setFiles({
+    name: 'notes.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('He said "hello" to me.'),
+  });
+  const reader = page.getByTestId('reader-text');
+  const readerText = async () => {
+    await page.getByRole('tab', { name: 'View', exact: true }).click();
+    await page.locator('[data-command="view.focusedReader"]').first().click();
+    const text = await reader.textContent();
+    await page.keyboard.press('Escape');
+    await expect(reader).toHaveCount(0);
+    return text ?? '';
+  };
+  expect(await readerText()).toContain('"hello"');
+  await page.locator('canvas').first().focus();
+  await page.keyboard.press('Control+Alt+K');
+  await expect.poll(readerText).toContain('“hello”');
+});

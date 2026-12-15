@@ -483,6 +483,7 @@
       "dictateStop": "Dừng đọc chính tả"
     },
     "format": {
+      "autoFormat": "Tự định dạng ngay",
       "fontTab": "Định dạng ô: phông chữ",
       "numGeneral": "Định dạng chung",
       "numNumber": "Định dạng số có hai chữ số thập phân",
@@ -561,6 +562,7 @@
       "paragraphSettings": "Thiết lập đoạn văn"
     },
     "insert": {
+      "styleSeparator": "Dấu tách kiểu",
       "onlineVideo": "Video trực tuyến",
       "rect": "Hình chữ nhật",
       "ellipse": "Hình bầu dục",

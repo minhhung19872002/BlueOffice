@@ -78,10 +78,13 @@ const lines = (s: string) =>
 export function AutoCorrectDialog({
   run,
   onClose,
+  onAutoFormat,
   onSaved,
 }: {
   run: Run;
   onClose: () => void;
+  /** AutoFormat Now over the document with the kept options (absent: no button). */
+  onAutoFormat?: () => void;
   /** The options the user confirmed (`null` after restoring the defaults). */
   onSaved?: (options: AutoCorrectOptions | null) => void;
 }) {
@@ -165,6 +168,16 @@ export function AutoCorrectDialog({
           >
             {t('autoCorrect.reset')}
           </button>
+          {onAutoFormat && (
+            <button
+              type="button"
+              className={styles.dialogButton}
+              data-testid="autocorrect-autoformat"
+              onClick={onAutoFormat}
+            >
+              {t('commands.format.autoFormat')}
+            </button>
+          )}
           <button type="button" className={styles.dialogButton} onClick={onClose}>
             {t('autoCorrect.cancel')}
           </button>

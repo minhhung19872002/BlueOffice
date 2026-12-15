@@ -3306,6 +3306,20 @@ function EditorInner({
         await controller.current?.run({ cmd: 'setSpelling', on: !s.spellingOn });
       },
     });
+    // AutoFormat Now: the AutoFormat rules over the whole body (one undo step).
+    r.register({
+      id: 'format.autoFormat',
+      shortcut: 'Ctrl+Alt+K',
+      isEnabled: hasDoc,
+      run: () => run({ cmd: 'autoFormatDocument' }),
+    });
+    // Style separator: a hidden paragraph mark joining two paragraphs on one line.
+    r.register({
+      id: 'insert.styleSeparator',
+      shortcut: 'Ctrl+Alt+Enter',
+      isEnabled: hasDoc,
+      run: () => run({ cmd: 'insertStyleSeparator' }),
+    });
     r.register({
       id: 'review.autoCorrect',
       isEnabled: hasDoc,
@@ -7322,7 +7336,14 @@ function EditorInner({
               />
             )}
             {state.dialog === 'autoCorrect' && (
-              <AutoCorrectDialog run={runCommand} onClose={closeDialog} />
+              <AutoCorrectDialog
+                run={runCommand}
+                onClose={closeDialog}
+                onAutoFormat={() => {
+                  closeDialog();
+                  void registry.execute('format.autoFormat', store.getState());
+                }}
+              />
             )}
             {macroViewer.open && (
               <MacroViewer

@@ -261,7 +261,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | KeyTips (Alt) | KeyTips | Có | |
 | Phím tắt chuẩn | Phím tắt | Có | `docs/ui/shortcuts.md` |
 | Tell me / Search (Alt+Q) | Find a command (Alt+Q) | Có | |
-| AutoCorrect, AutoFormat as you type | AutoCorrect options… | Một phần | chưa có ở header / footer / text box |
+| AutoCorrect, AutoFormat as you type | AutoCorrect options…, AutoFormat now (Ctrl+Alt+K) | Một phần | chưa có ở header / footer / text box |
 | Đồng tác giả thời gian thực | Cộng tác (Yrs) | Có | khi mở từ host |
 | Lịch sử phiên bản | Version history | Có | |
 | Thu gọn ribbon, ribbon đơn giản | Có | Có | |

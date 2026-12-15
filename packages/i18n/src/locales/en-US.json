@@ -483,6 +483,7 @@
       "dictateStop": "Stop dictation"
     },
     "format": {
+      "autoFormat": "AutoFormat now",
       "fontTab": "Format cells: font",
       "numGeneral": "General format",
       "numNumber": "Number format with two decimals",
@@ -561,6 +562,7 @@
       "paragraphSettings": "Paragraph settings"
     },
     "insert": {
+      "styleSeparator": "Style separator",
       "onlineVideo": "Online video",
       "rect": "Rectangle",
       "ellipse": "Oval",

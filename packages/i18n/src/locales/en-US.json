@@ -18104,5 +18104,14 @@
     "downArrow": "Down arrow",
     "star5": "Five-point star",
     "wedgeRectCallout": "Rectangular callout"
+  },
+  "shapeFormat": {
+    "tab": "Shape Format",
+    "styles": "Shape styles",
+    "fill": "Shape fill",
+    "outline": "Shape outline",
+    "weight": "Weight",
+    "points": "{{n}} pt",
+    "change": "Change shape"
   }
 }

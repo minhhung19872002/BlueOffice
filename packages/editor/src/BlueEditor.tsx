@@ -193,6 +193,7 @@ import {
   PanelRight,
   Pilcrow,
   ArrowDownAZ,
+  Minus,
   Trash2,
   ListX,
   AlignHorizontalJustifyCenter,
@@ -335,7 +336,7 @@ import { TrainingPane } from './TrainingPane';
 import { MergeWizardPane } from './MergeWizardPane';
 import { docxToHtml } from './docxToHtml';
 import { OnlineVideoDialog, videoPoster } from './OnlineVideoDialog';
-import { ShapesMenu } from './ShapesMenu';
+import { DOC_SHAPES, ShapesMenu } from './ShapesMenu';
 import { MergeCheckDialog } from './MergeCheckDialog';
 import { MatchFieldsDialog, MergeBlockDialog, type MergeBlockKind } from './MergeBlockDialog';
 import { ParagraphBordersDialog } from './ParagraphBordersDialog';
@@ -584,6 +585,8 @@ const SMALL = 16;
 const REVIEWING_SIZE = { left: 300, bottom: 220 };
 /** Offline-cache keys of the crash-recovery copy (prompt §6 Phase 2: autosave + recovery). */
 /** Text of a file: UTF-8 (a BOM is dropped), else UTF-16 with its BOM. */
+/** Shape Outline › Weight entries, points. */
+const SHAPE_WEIGHTS = [0.75, 1.5, 2.25, 3, 4.5, 6] as const;
 /** Wrap Text menu entries (picture wrapping kinds). */
 const PICTURE_WRAPS = [
   'inline',
@@ -4085,7 +4088,8 @@ function EditorInner({
     });
     // Arrange (Layout / Picture tools): wrap, order, align, rotate the selected picture
     // (§20.4.2.3 anchor, §20.4.2.15–20.4.2.20 wrapping, relativeHeight, §20.1.7.6 xfrm).
-    const onPicture = (s: EditorState) => hasDoc(s) && !!(f(s)?.picture || f(s)?.pictureTools);
+    // Pictures only: the engine's picture commands do not act on shapes.
+    const onPicture = (s: EditorState) => hasDoc(s) && !!f(s)?.pictureTools;
     for (const wrap of PICTURE_WRAPS) {
       r.register({
         id: `picture.wrap.${wrap}`,
@@ -4478,7 +4482,7 @@ function EditorInner({
     onError: (code) => fail(`pictureTools.error.${code}`, code),
     hub: pictureHub,
   });
-  const noPicture = !state.doc || !(fs?.picture || fs?.pictureTools);
+  const noPicture = !state.doc || !fs?.pictureTools;
   /** Arrange group of Layout and Picture tools. */
   const arrangeGroup = (id: string) => ({
     id,
@@ -5072,10 +5076,89 @@ function EditorInner({
   // Equation and embedded object tabs (CORE-UI-008); the object tab comes before the picture
   // tab its preview also shows, so selecting an object activates it.
   const objectTabs = docObjectTabs(t, item, docObjectContexts(state.edit));
+  // Shape Format (a shape or text box at the selection: a floating drawing that is not a
+  // picture): fill (§20.1.8.54 solidFill), outline (§20.1.2.2.24 ln), change shape
+  // (§20.1.9.18 prstGeom).
+  const shapeTab: RibbonTab[] =
+    fs?.picture && !fs.pictureTools && !fs.smartArt && !fs.chart
+      ? [
+          {
+            id: 'shapeFormat',
+            context: 'shape',
+            label: t('shapeFormat.tab'),
+            groups: [
+              {
+                id: 'shapeStyles',
+                label: t('shapeFormat.styles'),
+                items: [
+                  custom(
+                    'shape.fill',
+                    <ColorPicker
+                      kind="shading"
+                      label={t('shapeFormat.fill')}
+                      testId="shape-fill"
+                      value={null}
+                      disabled={!state.doc}
+                      onPick={(hex) =>
+                        void runFocus({ cmd: 'pictureShapeFill', color: hex ?? 'none' })
+                      }
+                    />,
+                  ),
+                  custom(
+                    'shape.outline',
+                    <ColorPicker
+                      kind="shading"
+                      label={t('shapeFormat.outline')}
+                      testId="shape-outline"
+                      value={null}
+                      disabled={!state.doc}
+                      onPick={(hex) =>
+                        void runFocus({ cmd: 'pictureShapeOutline', color: hex ?? 'none' })
+                      }
+                    />,
+                  ),
+                  custom(
+                    'shape.weight',
+                    <CommandMenu
+                      label={t('shapeFormat.weight')}
+                      icon={<Minus size={SMALL} />}
+                      testId="shape-weight-menu"
+                      disabled={!state.doc}
+                      entries={SHAPE_WEIGHTS.map((w) => ({
+                        id: `shape.weight.${w}`,
+                        label: t('shapeFormat.points', { n: w }),
+                        enabled: true,
+                        onSelect: () => void runFocus({ cmd: 'pictureShapeOutline', weight: w }),
+                      }))}
+                    />,
+                  ),
+                  custom(
+                    'shape.change',
+                    <CommandMenu
+                      label={t('shapeFormat.change')}
+                      icon={<Shapes size={SMALL} />}
+                      testId="shape-change-menu"
+                      disabled={!state.doc}
+                      entries={DOC_SHAPES.map((sh) => ({
+                        id: `shape.change.${sh.preset}`,
+                        label: t(`shapes.${sh.preset}`),
+                        enabled: true,
+                        onSelect: () =>
+                          void runFocus({ cmd: 'pictureShapePreset', preset: sh.preset }),
+                      }))}
+                    />,
+                  ),
+                ],
+              },
+            ],
+          },
+        ]
+      : [];
   const contextTabs = [
     ...tableTab,
     ...objectTabs,
     ...pictureTab,
+    ...shapeTab,
     ...smartArtTab,
     ...chartTabs,
     ...headerFooterTab,

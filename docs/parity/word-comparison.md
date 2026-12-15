@@ -249,7 +249,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Equation (công cụ, ký hiệu, cấu trúc) | Equation tools | Có | sửa tại chỗ ADR-0015 |
 | Chart Design / Format | Chart tools | Có | |
 | SmartArt Design / Format | SmartArt tools | Có | |
-| Shape Format | — | Chưa | chưa có hình trong BlueDoc |
+| Shape Format | Shape Format: Shape fill, Shape outline (màu, độ dày), Change shape | Một phần | chưa có kiểu hình, hiệu ứng, WordArt, Arrange cho hình (lệnh ảnh của engine chưa nhận hình), di chuyển / đổi cỡ bằng chuột |
 
 ## Ngoài ribbon
 

@@ -250,7 +250,10 @@ export class DocController {
   /** Whether page point `e` lies in the selection's highlight. */
   private inSelection(e: PagePointer): boolean {
     const sel = this.last?.selection;
-    if (!sel || JSON.stringify(sel.anchor) === JSON.stringify(sel.focus)) return false;
+    if (!sel) return false;
+    const { anchor: a, focus: f } = sel;
+    // A collapsed selection (its highlight rects are other marks): nothing to drag.
+    if (a.p === f.p && a.o === f.o) return false;
     return (this.last?.rects ?? []).some(
       (r) => r.page === e.page && e.x >= r.x && e.x <= r.x + r.w && e.y >= r.y && e.y <= r.y + r.h,
     );

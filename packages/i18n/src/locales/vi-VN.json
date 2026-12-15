@@ -18104,5 +18104,14 @@
     "downArrow": "Mũi tên xuống",
     "star5": "Sao năm cánh",
     "wedgeRectCallout": "Chú thích hình chữ nhật"
+  },
+  "shapeFormat": {
+    "tab": "Định dạng hình",
+    "styles": "Kiểu hình",
+    "fill": "Tô hình",
+    "outline": "Viền hình",
+    "weight": "Độ dày",
+    "points": "{{n}} pt",
+    "change": "Đổi hình"
   }
 }

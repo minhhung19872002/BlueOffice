@@ -1673,3 +1673,38 @@ test('Shapes and text box insert drawing objects', async ({ page }) => {
   await page.keyboard.insertText('Inside the box');
   await expect.poll(async () => (await shot()).equals(before)).toBe(false);
 });
+
+// Shape Format: fill, outline weight and change shape of the shape just inserted.
+test('Shape format fills, outlines and changes the shape', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.addStyleTag({ content: '[data-testid="caret"] { visibility: hidden !important; }' });
+  const canvas = page.locator('canvas').first();
+  const shot = () => canvas.screenshot();
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+  await page.getByTestId('shapes-menu').click();
+  await page.locator('[data-shape-preset="rect"]').click();
+  const tab = page.getByRole('tab', { name: 'Shape Format', exact: true });
+  await expect(tab).toBeVisible();
+  await tab.click();
+  const changes = async (act: () => Promise<void>) => {
+    const before = await shot();
+    await act();
+    await expect.poll(async () => (await shot()).equals(before)).toBe(false);
+  };
+  await changes(async () => {
+    await page.getByTestId('shape-fill').click();
+    await page.locator('[data-color="C62828"]').first().click();
+  });
+  await changes(async () => {
+    await page.getByTestId('shape-weight-menu').click();
+    await page.locator('[role="menu"] [data-command="shape.weight.6"]').click();
+  });
+  await changes(async () => {
+    await page.getByTestId('shape-change-menu').click();
+    await page.locator('[role="menu"] [data-command="shape.change.ellipse"]').click();
+  });
+});

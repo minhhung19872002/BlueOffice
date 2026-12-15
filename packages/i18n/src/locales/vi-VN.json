@@ -17963,7 +17963,7 @@
   },
   "mergeWizard": {
     "title": "Trộn thư",
-    "typeLegend": "Chọn kiểu tài liệu",
+    "typeLegend": "Bạn đang soạn loại tài liệu nào?",
     "types": {
       "letters": "Thư",
       "email": "Thư điện tử",

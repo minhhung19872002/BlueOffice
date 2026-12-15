@@ -17963,7 +17963,7 @@
   },
   "mergeWizard": {
     "title": "Mail Merge",
-    "typeLegend": "Select document type",
+    "typeLegend": "What type of document are you working on?",
     "types": {
       "letters": "Letters",
       "email": "Email messages",

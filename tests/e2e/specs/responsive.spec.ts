@@ -77,3 +77,50 @@ test('BlueDoc fits the page width on a phone and keeps 100 % on a wide window', 
   await expect(page.getByTestId('caret')).toBeVisible();
   await expect(page.getByTestId('status-zoom')).toHaveText(/100\s*%/);
 });
+
+// BlueDoc with a document: every ribbon tab and a task pane stay inside the window at each
+// size, light and dark (the tab strip may scroll, the page itself never).
+for (const scheme of ['light', 'dark'] as const) {
+  for (const [width, height] of sizes) {
+    test(`BlueDoc document, ribbon tabs and task pane fit ${width}×${height} ${scheme}`, async ({
+      page,
+    }) => {
+      test.setTimeout(90_000);
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.setViewportSize({ width, height });
+      await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+      await page.goto('/doc');
+      await page.getByTestId('new-document').click();
+      await expect(page.getByTestId('caret')).toBeVisible();
+      const overflow = () =>
+        page.evaluate(() => {
+          const vw = document.documentElement.clientWidth;
+          const panel = document.querySelector('[role="tabpanel"]')?.getBoundingClientRect();
+          return {
+            page: document.documentElement.scrollWidth - vw,
+            panel: panel ? Math.max(0, panel.right - vw - 1, -panel.left - 1) : 0,
+          };
+        });
+      const tabs = page.getByRole('tablist').first().getByRole('tab');
+      const count = await tabs.count();
+      for (let i = 0; i < count; i++) {
+        await tabs.nth(i).scrollIntoViewIfNeeded();
+        await tabs.nth(i).click();
+        const o = await overflow();
+        const name = await tabs.nth(i).innerText();
+        expect(o.page, `${name}: page scrolls sideways`).toBeLessThanOrEqual(0);
+        expect(o.panel, `${name}: ribbon panel outside the window`).toBe(0);
+      }
+      // On a phone the Mailings groups are collapsed: run the command from command search.
+      await page.keyboard.press('Alt+q');
+      await page.getByTestId('command-search-input').fill('Step-by-step merge wizard');
+      await page.keyboard.press('Enter');
+      const wizard = page.getByTestId('merge-wizard');
+      await expect(wizard).toBeVisible();
+      const box = (await wizard.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(-1);
+      expect(box.x + box.width).toBeLessThanOrEqual(width + 1);
+      expect((await overflow()).page).toBeLessThanOrEqual(0);
+    });
+  }
+}

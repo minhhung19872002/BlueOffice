@@ -101,6 +101,7 @@ export interface EditorState {
     | 'lockTracking'
     | 'defineList'
     | 'setNumbering'
+    | 'paragraph'
     | 'autoCorrect'
     | 'adminFormat'
     | 'pageBorders'

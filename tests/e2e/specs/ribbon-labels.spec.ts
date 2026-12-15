@@ -139,3 +139,43 @@ test('Home paragraph sort, shading and borders change the document', async ({ pa
   await expect(text.nth(1)).toHaveText('Pear');
   expect(errors).toEqual([]);
 });
+
+// Home › Paragraph launcher opens the Paragraph dialog; its values come back from the engine.
+test('Paragraph dialog sets indents, spacing and line breaks', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.keyboard.insertText('Hello world');
+  await page.getByRole('button', { name: 'Paragraph…' }).first().click();
+  const dialog = page.getByTestId('paragraph-dialog');
+  await expect(dialog).toBeVisible();
+  await dialog.getByTestId('para-align').selectOption('center');
+  await dialog.getByTestId('para-left').fill('0.5');
+  await dialog.getByTestId('para-special').selectOption('hanging');
+  await dialog.getByTestId('para-by').fill('0.25');
+  await dialog.getByTestId('para-after').fill('18');
+  await dialog.getByTestId('para-spacing').selectOption('double');
+  await dialog.getByTestId('para-tab-breaks').click();
+  await dialog.getByTestId('para-keepNext').check();
+  await dialog.getByTestId('paragraph-ok').click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator('[data-command="format.alignCenter"]').first()).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  // Reopened, the dialog shows the paragraph's new values.
+  await page.getByRole('button', { name: 'Paragraph…' }).first().click();
+  await expect(dialog.getByTestId('para-left')).toHaveValue('0.5');
+  await expect(dialog.getByTestId('para-special')).toHaveValue('hanging');
+  await expect(dialog.getByTestId('para-by')).toHaveValue('0.25');
+  await expect(dialog.getByTestId('para-after')).toHaveValue('18');
+  await expect(dialog.getByTestId('para-spacing')).toHaveValue('double');
+  await page.keyboard.press('Escape');
+  await page.getByRole('tab', { name: 'Layout', exact: true }).click();
+  await expect(page.getByTestId('layout-indentLeft')).toHaveValue('0.5');
+  expect(errors).toEqual([]);
+});

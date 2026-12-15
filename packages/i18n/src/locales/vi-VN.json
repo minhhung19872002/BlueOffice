@@ -488,6 +488,7 @@
       "alignRight": "Căn phải",
       "justify": "Căn đều",
       "sort": "Sắp xếp",
+      "paragraphDialog": "Đoạn văn…",
       "borders": "Viền",
       "strike": "Gạch ngang",
       "subscript": "Chỉ số dưới",
@@ -17586,5 +17587,45 @@
     "outside": "Viền ngoài",
     "inside": "Viền ngang bên trong",
     "dialog": "Viền và tô nền…"
+  },
+  "paragraphDialog": {
+    "title": "Đoạn văn",
+    "indents": "Thụt lề và giãn cách",
+    "breaks": "Ngắt dòng và trang",
+    "alignment": "Căn lề:",
+    "outline": "Cấp dàn ý:",
+    "unchanged": "(giữ nguyên)",
+    "bodyText": "Văn bản thường",
+    "level": "Cấp {{level}}",
+    "special": "Đặc biệt:",
+    "by": "Khoảng:",
+    "lineSpacing": "Giãn dòng:",
+    "at": "Giá trị:",
+    "widowControl": "Tránh dòng mồ côi",
+    "keepNext": "Đi cùng đoạn sau",
+    "keepLines": "Giữ các dòng cùng nhau",
+    "pageBreakBefore": "Ngắt trang trước đoạn",
+    "suppressLineNumbers": "Không đánh số dòng",
+    "suppressAutoHyphens": "Không gạch nối",
+    "contextualSpacing": "Không thêm khoảng cách giữa các đoạn cùng kiểu",
+    "align": {
+      "left": "Trái",
+      "center": "Giữa",
+      "right": "Phải",
+      "both": "Đều hai bên"
+    },
+    "specials": {
+      "none": "(không)",
+      "firstLine": "Dòng đầu",
+      "hanging": "Treo"
+    },
+    "spacings": {
+      "single": "Đơn",
+      "oneHalf": "1,5 dòng",
+      "double": "Đôi",
+      "atLeast": "Tối thiểu",
+      "exactly": "Chính xác",
+      "multiple": "Bội số"
+    }
   }
 }

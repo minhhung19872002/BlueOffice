@@ -285,6 +285,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { CommandRegistry } from './commands';
 import { useScriptBindings } from './scriptBindings';
 import { DocController, MATH_UNSUPPORTED, type EditView } from './controller';
+import { ParagraphDialog } from './ParagraphDialog';
 import { ParagraphBordersMenu } from './ParagraphBorders';
 import styles from './Editor.module.css';
 import { FindPanel } from './Panels';
@@ -2007,6 +2008,11 @@ function EditorInner({
       });
     }
     // Home › Paragraph › Sort: the selected paragraphs in ascending order.
+    r.register({
+      id: 'format.paragraphDialog',
+      isEnabled: hasDoc,
+      run: () => store.setState({ dialog: 'paragraph' }),
+    });
     r.register({
       id: 'format.sort',
       isEnabled: hasDoc,
@@ -4541,6 +4547,11 @@ function EditorInner({
         {
           id: 'paragraph',
           label: t('ribbon.groups.paragraph'),
+          launcher: {
+            id: 'format.paragraphDialog',
+            label: t('commands.format.paragraphDialog'),
+            onSelect: () => void registry.execute('format.paragraphDialog', store.getState()),
+          },
           // Two rows as in word processors: lists and indents on top, alignment below.
           items: twoRows(9, [
             s('format.bullets', 'commands.format.bullets', <List size={SMALL} />),
@@ -4945,6 +4956,11 @@ function EditorInner({
           // Indent and spacing boxes of the selected paragraphs.
           id: 'layoutParagraph',
           label: t('ribbon.groups.paragraph'),
+          launcher: {
+            id: 'format.paragraphDialog',
+            label: t('commands.format.paragraphDialog'),
+            onSelect: () => void registry.execute('format.paragraphDialog', store.getState()),
+          },
           items: [
             custom(
               'layout.paragraph',
@@ -6572,6 +6588,14 @@ function EditorInner({
                   closeDialog();
                   void runFocus({ cmd: 'defineList', levels, apply });
                 }}
+              />
+            )}
+            {state.dialog === 'paragraph' && (
+              <ParagraphDialog
+                format={state.edit?.format ?? null}
+                language={state.language}
+                run={runCommand}
+                onClose={closeDialog}
               />
             )}
             {state.dialog === 'setNumbering' && (

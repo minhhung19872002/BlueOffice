@@ -488,6 +488,7 @@
       "alignRight": "Align right",
       "justify": "Justify",
       "sort": "Sort",
+      "paragraphDialog": "Paragraph…",
       "borders": "Borders",
       "strike": "Strikethrough",
       "subscript": "Subscript",
@@ -17586,5 +17587,45 @@
     "outside": "Outside borders",
     "inside": "Inside horizontal border",
     "dialog": "Borders and shading…"
+  },
+  "paragraphDialog": {
+    "title": "Paragraph",
+    "indents": "Indents and spacing",
+    "breaks": "Line and page breaks",
+    "alignment": "Alignment:",
+    "outline": "Outline level:",
+    "unchanged": "(unchanged)",
+    "bodyText": "Body text",
+    "level": "Level {{level}}",
+    "special": "Special:",
+    "by": "By:",
+    "lineSpacing": "Line spacing:",
+    "at": "At:",
+    "widowControl": "Widow/orphan control",
+    "keepNext": "Keep with next",
+    "keepLines": "Keep lines together",
+    "pageBreakBefore": "Page break before",
+    "suppressLineNumbers": "Suppress line numbers",
+    "suppressAutoHyphens": "Don't hyphenate",
+    "contextualSpacing": "Don't add space between paragraphs of the same style",
+    "align": {
+      "left": "Left",
+      "center": "Centered",
+      "right": "Right",
+      "both": "Justified"
+    },
+    "specials": {
+      "none": "(none)",
+      "firstLine": "First line",
+      "hanging": "Hanging"
+    },
+    "spacings": {
+      "single": "Single",
+      "oneHalf": "1.5 lines",
+      "double": "Double",
+      "atLeast": "At least",
+      "exactly": "Exactly",
+      "multiple": "Multiple"
+    }
   }
 }

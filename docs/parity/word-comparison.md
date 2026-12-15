@@ -68,7 +68,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Paragraph › Line and Paragraph Spacing | Line spacing | Có | |
 | Paragraph › Shading | Shading | Có | |
 | Paragraph › Borders (menu) | Borders | Một phần | 8 kiểu viền; chưa có đường chéo, đường kẻ ngang, Draw Table, hộp thoại Borders and Shading |
-| Paragraph › hộp thoại Paragraph | — | Chưa | thụt lề / giãn cách có ở tab Layout, chưa có hộp thoại đầy đủ |
+| Paragraph › hộp thoại Paragraph | Paragraph… (Home / Layout) | Một phần | thụt lề, giãn cách, cấp dàn ý, ngắt dòng / trang; ô đánh dấu chưa đọc trạng thái hiện có, chưa có Tabs… |
 | Styles › gallery | Styles gallery | Có | |
 | Styles › ngăn Styles | Styles pane | Có | |
 | Editing › Find (Navigation) | Find | Có | CORE-FIND-001 |
@@ -273,7 +273,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Phần | Có | Một phần | Chưa | Cố ý khác | Ngoài phạm vi | Hàng |
 |---|---|---|---|---|---|---|
 | File (Backstage) | 14 | 5 | 2 | 2 | 2 | 25 |
-| Home | 25 | 7 | 2 | 0 | 1 | 35 |
+| Home | 25 | 8 | 1 | 0 | 1 | 35 |
 | Insert | 15 | 4 | 8 | 0 | 0 | 27 |
 | Draw | 0 | 0 | 4 | 0 | 0 | 4 |
 | Design | 7 | 2 | 1 | 0 | 0 | 10 |
@@ -285,13 +285,14 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Help | 0 | 0 | 1 | 0 | 0 | 1 |
 | Tab ngữ cảnh | 5 | 2 | 1 | 0 | 0 | 8 |
 | Ngoài ribbon | 11 | 1 | 0 | 0 | 1 | 13 |
-| **Tổng** | **117** | **33** | **31** | **5** | **8** | **194** |
+| Tổng (2026-12-15) | 0 | 1 | 0 | 0 | 0 | 1 |
+| **Tổng** | **117** | **35** | **30** | **5** | **8** | **195** |
 
-Đạt (Có + Cố ý khác + ½ Một phần, không tính Ngoài phạm vi): 138.5/186 = 74 %
+Đạt (Có + Cố ý khác + ½ Một phần, không tính Ngoài phạm vi): 139.5/187 = 75 %
 
 ## Thứ tự làm tiếp (việc người dùng Word gặp hằng ngày trước)
 
-1. Hộp thoại Paragraph (Home › Paragraph launcher) và hộp thoại Borders and Shading cho đoạn — chỉ TypeScript, engine đã có `props` / `setBorders`.
+1. Hộp thoại Borders and Shading cho đoạn (engine đã có `setBorders`); hộp thoại Paragraph đọc trạng thái ô đánh dấu.
 2. Layout › Breaks (column, text wrapping) và Insert › Blank Page — kiểm lệnh engine `insertSectionBreak` / ngắt cột.
 3. Insert › Bookmark, Date & Time (hộp thoại), Comment ở tab Insert.
 4. View › One Page / Multiple Pages / hộp thoại Zoom, Gridlines, Switch Windows.

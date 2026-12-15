@@ -55,7 +55,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Font › Clear Formatting | Clear formatting | Có | |
 | Font › Bold / Italic / Underline (kiểu gạch) | Bold, Italic, Underline + menu kiểu gạch | Một phần | 8 kiểu gạch; chưa chọn màu gạch trên menu (có trong hộp thoại) |
 | Font › Strikethrough, Sub/Superscript | Có đủ | Có | |
-| Font › Text Effects and Typography | — | Chưa | bóng / viền chữ có trong hộp thoại Font |
+| Font › Text Effects and Typography | Text effects and typography | Có | 6 mẫu riêng + viền, bóng, phản chiếu, phát sáng, kiểu số, chữ ghép, bộ kiểu |
 | Font › Highlight, Font Color | Highlight, Font colour | Có | |
 | Font › hộp thoại Font (Ctrl+D) | Character effects… | Có | |
 | Font › Phonetic Guide, Enclose characters | Pronunciation guide…, Two lines in one… | Một phần | chưa có Enclose characters |

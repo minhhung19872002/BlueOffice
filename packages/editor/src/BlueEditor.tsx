@@ -292,6 +292,7 @@ import { DocController, MATH_UNSUPPORTED, type EditView } from './controller';
 import { BreaksMenu } from './BreaksMenu';
 import { ParagraphBordersDialog } from './ParagraphBordersDialog';
 import { DateTimeDialog } from './DateTimeDialog';
+import { TextEffectsMenu } from './TextEffectsMenu';
 import { UnderlineMenu } from './UnderlineMenu';
 import { ZoomDialog } from './ZoomDialog';
 import { ParagraphDialog } from './ParagraphDialog';
@@ -4618,6 +4619,13 @@ function EditorInner({
             s('format.growStep', 'commands.format.growStep', <AArrowUp size={SMALL} />),
             s('format.shrinkStep', 'commands.format.shrinkStep', <AArrowDown size={SMALL} />),
             s('format.changeCase', 'commands.format.changeCase', <CaseSensitive size={SMALL} />),
+            custom(
+              'format.textEffects',
+              <TextEffectsMenu
+                disabled={noDoc}
+                onPick={(format) => void runFocus({ cmd: 'formatText', format })}
+              />,
+            ),
             custom(
               'format.color',
               <ColorPicker

@@ -496,6 +496,44 @@
   color: inherit;
 }
 
+.effectsGrid {
+  display: grid;
+  grid-template-columns: repeat(6, 32px);
+  gap: 4px;
+  padding: 4px;
+}
+
+.effectsGrid button {
+  min-width: 32px;
+  min-height: 32px;
+  text-align: center;
+}
+
+.effectsSample {
+  font: 700 20px/1 Georgia, serif;
+}
+
+.effectsRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 0 4px 4px;
+}
+
+.effectsRow button {
+  min-width: 24px;
+  min-height: 24px;
+}
+
+.effectsSwatch {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--bo-border);
+  border-radius: 2px;
+  vertical-align: middle;
+}
+
 .underlineSample {
   padding-bottom: 2px;
 }

@@ -415,3 +415,27 @@ test('Underline styles menu applies a double underline and removes it', async ({
   await page.locator('[data-underline="none"]').click();
   await expect(underline).toHaveAttribute('aria-pressed', 'false');
 });
+
+// Home › Font › Text Effects and Typography: presets and single effects redraw the text.
+test('Text effects menu applies a preset and clears it', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.keyboard.insertText('Shiny words');
+  await page.keyboard.press('Control+a');
+  const canvas = page.locator('canvas').first();
+  const plain = await canvas.screenshot();
+  await page.getByTestId('text-effects').click();
+  await page.locator('[data-effect="preset-glowGold"]').click();
+  await expect.poll(async () => (await canvas.screenshot()).equals(plain)).toBe(false);
+  await page.getByTestId('text-effects').click();
+  await page.locator('[data-effect="ligatures-all"]').click();
+  await page.getByTestId('text-effects').click();
+  await page.locator('[data-effect="preset-clear"]').click();
+  await expect(page.locator('[role="menu"]')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

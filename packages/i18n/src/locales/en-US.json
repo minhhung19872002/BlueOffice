@@ -17713,5 +17713,38 @@
       "dotDotDash": "Dot-dot-dash",
       "wave": "Wave"
     }
+  },
+  "textEffects": {
+    "label": "Text effects and typography",
+    "none": "None",
+    "outer": "Outer",
+    "tight": "Tight",
+    "half": "Half",
+    "full": "Full",
+    "outline": "Outline",
+    "shadow": "Shadow",
+    "reflection": "Reflection",
+    "glow": "Glow",
+    "numberStyles": "Number styles",
+    "ligatures": "Ligatures",
+    "stylisticSets": "Stylistic sets",
+    "presets": {
+      "outlineBlue": "Blue outline, white fill",
+      "gradientSea": "Blue to teal gradient",
+      "shadowSoft": "Soft shadow",
+      "glowGold": "Gold glow",
+      "reflection": "Half reflection",
+      "clear": "Clear text effects"
+    },
+    "numForms": {
+      "default": "Default",
+      "lining": "Lining",
+      "oldStyle": "Old-style"
+    },
+    "ligatureKinds": {
+      "none": "None",
+      "standard": "Standard",
+      "all": "All"
+    }
   }
 }

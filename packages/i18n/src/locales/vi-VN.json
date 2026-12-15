@@ -17713,5 +17713,38 @@
       "dotDotDash": "Chấm-chấm-gạch",
       "wave": "Sóng"
     }
+  },
+  "textEffects": {
+    "label": "Hiệu ứng chữ và kiểu chữ",
+    "none": "Không",
+    "outer": "Bên ngoài",
+    "tight": "Sát",
+    "half": "Một nửa",
+    "full": "Toàn bộ",
+    "outline": "Viền chữ",
+    "shadow": "Đổ bóng",
+    "reflection": "Phản chiếu",
+    "glow": "Phát sáng",
+    "numberStyles": "Kiểu chữ số",
+    "ligatures": "Chữ ghép",
+    "stylisticSets": "Bộ kiểu chữ",
+    "presets": {
+      "outlineBlue": "Viền xanh, nền trắng",
+      "gradientSea": "Chuyển màu xanh sang ngọc",
+      "shadowSoft": "Bóng mờ",
+      "glowGold": "Phát sáng vàng",
+      "reflection": "Phản chiếu một nửa",
+      "clear": "Xoá hiệu ứng chữ"
+    },
+    "numForms": {
+      "default": "Mặc định",
+      "lining": "Thẳng hàng",
+      "oldStyle": "Kiểu cổ"
+    },
+    "ligatureKinds": {
+      "none": "Không",
+      "standard": "Chuẩn",
+      "all": "Tất cả"
+    }
   }
 }

@@ -1747,3 +1747,36 @@ test('Dragging a shape moves and resizes it', async ({ page }) => {
   await expect.poll(async () => (await shot()).equals(moved)).toBe(true);
 });
 
+// Insert › WordArt: styled text in a box without fill or outline, one undo step; typing
+// replaces the selected placeholder.
+test('WordArt inserts styled text that typing replaces', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.addStyleTag({ content: '[data-testid="caret"] { visibility: hidden !important; }' });
+  const canvas = page.locator('canvas').first();
+  const shot = () => canvas.screenshot();
+  const empty = await shot();
+  const insert = async () => {
+    await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+    await page.getByTestId('wordart-menu').click();
+    await expect(page.locator('[data-wordart]')).toHaveCount(6);
+    await page.locator('[data-wordart="glowGold"]').click();
+    await expect.poll(async () => (await shot()).equals(empty)).toBe(false);
+  };
+  await insert();
+  // Out of the box (Esc): one undo takes the whole WordArt away (nothing left to undo).
+  await page.keyboard.press('Escape');
+  const qat = page.getByRole('toolbar', { name: 'Quick access' });
+  await expect(qat.getByRole('button', { name: 'Undo', exact: true })).toBeEnabled();
+  await page.keyboard.press('Control+z');
+  await expect(qat.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
+  await expect(qat.getByRole('button', { name: 'Redo', exact: true })).toBeEnabled();
+  await insert();
+  await page.waitForTimeout(300);
+  const placeholder = await shot();
+  await page.keyboard.insertText('Big');
+  await expect.poll(async () => (await shot()).equals(placeholder)).toBe(false);
+});

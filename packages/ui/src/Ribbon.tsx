@@ -285,7 +285,8 @@ function RibbonButton({
 function itemsClass(g: RibbonGroup): string {
   if (g.stacked) return styles.stackedRows ?? '';
   if (g.items.some((i) => i.row)) return styles.twoRows ?? '';
-  if (g.items.some((i) => i.render)) return styles.mixed ?? '';
+  // A small custom control (e.g. an icon-only dropdown) sits in the small-button columns.
+  if (g.items.some((i) => i.render && i.size !== 'small')) return styles.mixed ?? '';
   if (g.items.length > 3 && g.items.every((i) => i.size === 'small')) return styles.compact ?? '';
   return '';
 }
@@ -410,7 +411,7 @@ function withSmallColumns(items: RibbonItem[]): (RibbonItem | RibbonItem[])[] {
     run = [];
   };
   for (const i of items) {
-    if (i.size === 'small' && !i.render) run.push(i);
+    if (i.size === 'small') run.push(i);
     else {
       flush();
       out.push(i);

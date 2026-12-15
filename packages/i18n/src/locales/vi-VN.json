@@ -615,6 +615,7 @@
       "picture": "Ảnh",
       "shapes": "Hình",
       "textBox": "Hộp văn bản",
+      "wordArt": "Chữ nghệ thuật",
       "dateTime": "Ngày & giờ"
     },
     "layout": {
@@ -18113,5 +18114,14 @@
     "weight": "Độ dày",
     "points": "{{n}} pt",
     "change": "Đổi hình"
+  },
+  "wordArt": {
+    "placeholder": "Nhập chữ của bạn",
+    "fillBlue": "Tô xanh",
+    "outlineBlue": "Viền xanh",
+    "gradientSea": "Chuyển sắc biển",
+    "shadowGray": "Xám có bóng",
+    "glowGold": "Phát sáng vàng",
+    "reflectionTeal": "Xanh mòng két có phản chiếu"
   }
 }

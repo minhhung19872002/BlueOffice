@@ -103,7 +103,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Header & Footer › Header, Footer, Page Number | Header, Footer, Page number | Có | |
 | Text › Text Box | Text box | Một phần | hộp 2 × 1 inch tại con trỏ, gõ chữ ngay; chưa có thư viện hộp dựng sẵn, chưa vẽ bằng kéo chuột |
 | Text › Quick Parts (AutoText, Document Property, Field, Building Blocks Organizer) | Building blocks, Field… | Có | |
-| Text › WordArt | — | Chưa | |
+| Text › WordArt | WordArt (6 kiểu riêng: tô, viền, chuyển sắc, bóng, phát sáng, phản chiếu) | Một phần | hộp chữ không nền / viền, chữ 36 pt có hiệu ứng w14, gõ thay chữ mẫu; chưa có Transform (uốn chữ), chưa đổi kiểu sau khi chèn |
 | Text › Drop Cap | Large initial | Có | |
 | Text › Signature Line | Signature line… | Có | |
 | Text › Date & Time | Date & Time | Có | 17 định dạng (en) / 10 (vi), chèn chữ hoặc trường DATE / TIME tự cập nhật |

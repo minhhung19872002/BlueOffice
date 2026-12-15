@@ -337,6 +337,7 @@ import { MergeWizardPane } from './MergeWizardPane';
 import { docxToHtml } from './docxToHtml';
 import { OnlineVideoDialog, videoPoster } from './OnlineVideoDialog';
 import { DOC_SHAPES, ShapesMenu } from './ShapesMenu';
+import { insertDocWordArt, WordArtMenu } from './WordArtMenu';
 import { MergeCheckDialog } from './MergeCheckDialog';
 import { MatchFieldsDialog, MergeBlockDialog, type MergeBlockKind } from './MergeBlockDialog';
 import { ParagraphBordersDialog } from './ParagraphBordersDialog';
@@ -5604,6 +5605,21 @@ function EditorInner({
             s('insert.xmlMapping', 'commands.insert.xmlMapping', <FileCode size={SMALL} />),
             s('insert.signatureLine', 'commands.insert.signatureLine', <PenLine size={SMALL} />),
             s('insert.dateTime', 'commands.insert.dateTime', <CalendarClock size={SMALL} />),
+            {
+              ...custom(
+                'insert.wordArt',
+                <WordArtMenu
+                  disabled={noDoc}
+                  onPick={(style) => {
+                    const c = controller.current;
+                    if (c) {
+                      void insertDocWordArt(c, style, t('wordArt.placeholder')).then(focusDoc);
+                    }
+                  }}
+                />,
+              ),
+              size: 'small' as const,
+            },
           ],
         },
         {

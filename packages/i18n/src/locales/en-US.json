@@ -615,6 +615,7 @@
       "picture": "Pictures",
       "shapes": "Shapes",
       "textBox": "Text box",
+      "wordArt": "WordArt",
       "dateTime": "Date & Time"
     },
     "layout": {
@@ -18113,5 +18114,14 @@
     "weight": "Weight",
     "points": "{{n}} pt",
     "change": "Change shape"
+  },
+  "wordArt": {
+    "placeholder": "Your text here",
+    "fillBlue": "Blue fill",
+    "outlineBlue": "Blue outline",
+    "gradientSea": "Sea gradient",
+    "shadowGray": "Gray with shadow",
+    "glowGold": "Gold glow",
+    "reflectionTeal": "Teal with reflection"
   }
 }

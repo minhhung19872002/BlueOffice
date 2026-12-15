@@ -125,10 +125,10 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Word | BlueDoc | Trạng thái | Ghi chú |
 |---|---|---|---|
 | Themes | Themes | Có | chủ đề riêng của BlueOffice |
-| Style Set gallery | Style set (ô trang thu nhỏ) | Một phần | 4 bộ giãn cách; chưa đổi phông / màu tiêu đề theo bộ |
+| Style Set gallery | Style set (7 bộ, ô trang thu nhỏ) | Có | bộ kiểu riêng: cỡ, đậm, chữ hoa, giãn chữ của Title / Heading 1 / Heading 2 |
 | Colors | Colors | Có | |
 | Fonts | Fonts | Có | |
-| Paragraph Spacing | (trong Style set) | Một phần | Word tách nút riêng |
+| Paragraph Spacing | Paragraph spacing | Có | 4 mức giãn cách |
 | Effects | Effects | Có | |
 | Set as Default | — | Chưa | |
 | Watermark | Watermark | Có | |
@@ -158,7 +158,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Word | BlueDoc | Trạng thái | Ghi chú |
 |---|---|---|---|
 | Table of Contents (gallery, Custom, Remove) | Table of contents | Có | |
-| Add Text | — | Chưa | |
+| Add Text | Add text | Có | Level 1–3 áp kiểu Heading; "không hiện" đặt cấp dàn ý văn bản thường |
 | Update Table | Update table | Có | |
 | Footnotes › Insert Footnote / Endnote | Insert footnote, Insert endnote | Có | |
 | Footnotes › Next Footnote, Show Notes | Notes pane | Một phần | chưa có Next Footnote |

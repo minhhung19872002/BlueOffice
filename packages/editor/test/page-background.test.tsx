@@ -10,6 +10,7 @@ import {
   PageBordersDialog,
   parseHex,
   StyleSetGallery,
+  DocumentStyleSetGallery,
   ThemeGallery,
   WatermarkDialog,
   WatermarkMenu,
@@ -304,5 +305,14 @@ describe('theme and style set galleries', () => {
     fireEvent.click(screen.getByTestId('style-set-gallery'));
     fireEvent.click(document.querySelector('[data-style-set="airy"]') as HTMLElement);
     expect(sent[0]).toEqual({ cmd: 'applyStyleSet', id: 'airy' });
+  });
+
+  it('applies a document style set from its page tile', () => {
+    const { run, sent } = engine();
+    wrap(<DocumentStyleSetGallery run={run} disabled={false} />);
+    fireEvent.click(screen.getByTestId('document-style-sets'));
+    expect(document.querySelectorAll('[data-document-style-set]').length).toBe(7);
+    fireEvent.click(document.querySelector('[data-document-style-set="capital"]') as HTMLElement);
+    expect(sent[0]).toEqual({ cmd: 'applyDocumentStyleSet', id: 'capital' });
   });
 });

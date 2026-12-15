@@ -431,6 +431,7 @@
       "removeWatermark": "Remove watermark",
       "themes": "Themes",
       "styleSets": "Paragraph spacing",
+      "documentStyleSets": "Style set",
       "ideas": "Design suggestions",
       "colors": "Colors",
       "fonts": "Fonts",
@@ -5846,6 +5847,15 @@
       "balanced": "Balanced",
       "airy": "Airy",
       "double": "Double"
+    },
+    "documentStyleSets": {
+      "standard": "Standard",
+      "capital": "Capitals",
+      "lotus": "Lotus",
+      "river": "River",
+      "harbor": "Harbour",
+      "quiet": "Quiet",
+      "bold": "Bold"
     },
     "sampleTitle": "Title",
     "sampleHeading": "Heading 1",
@@ -17746,5 +17756,10 @@
       "standard": "Standard",
       "all": "All"
     }
+  },
+  "addText": {
+    "label": "Add text",
+    "none": "Do not show in table of contents",
+    "level": "Level {{level}}"
   }
 }

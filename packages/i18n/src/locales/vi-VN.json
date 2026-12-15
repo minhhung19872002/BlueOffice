@@ -431,6 +431,7 @@
       "removeWatermark": "Gỡ hình mờ",
       "themes": "Chủ đề",
       "styleSets": "Giãn cách đoạn",
+      "documentStyleSets": "Bộ kiểu",
       "ideas": "Gợi ý thiết kế",
       "colors": "Màu",
       "fonts": "Phông",
@@ -5846,6 +5847,15 @@
       "balanced": "Cân đối",
       "airy": "Thoáng",
       "double": "Giãn đôi"
+    },
+    "documentStyleSets": {
+      "standard": "Chuẩn",
+      "capital": "Chữ hoa",
+      "lotus": "Sen",
+      "river": "Sông",
+      "harbor": "Bến cảng",
+      "quiet": "Nhẹ nhàng",
+      "bold": "Đậm"
     },
     "sampleTitle": "Tiêu đề",
     "sampleHeading": "Đề mục 1",
@@ -17746,5 +17756,10 @@
       "standard": "Chuẩn",
       "all": "Tất cả"
     }
+  },
+  "addText": {
+    "label": "Thêm vào mục lục",
+    "none": "Không hiện trong mục lục",
+    "level": "Cấp {{level}}"
   }
 }

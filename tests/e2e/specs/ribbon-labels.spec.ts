@@ -439,3 +439,46 @@ test('Text effects menu applies a preset and clears it', async ({ page }) => {
   await expect(page.locator('[role="menu"]')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
+
+// References › Table of Contents › Add Text: a level applies the heading style.
+test('Add text puts the paragraph in the table of contents', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.keyboard.insertText('Chapter one');
+  await page.getByRole('tab', { name: 'References', exact: true }).click();
+  await page.getByTestId('add-text').click();
+  await expect(page.locator('[data-add-text]')).toHaveCount(4);
+  await page.locator('[data-add-text="1"]').click();
+  await page.getByRole('tab', { name: 'Home', exact: true }).click();
+  await expect(page.locator('[data-style-id="Heading1"]').first()).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+});
+
+// Design › Document Formatting › Style set: Title / Heading looks per set, one undo step.
+test('Design style set restyles headings', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.keyboard.press('Control+Alt+1');
+  await page.keyboard.insertText('Chapter');
+  const size = page.getByTestId('font-size');
+  // Heading 1 of a new document: 16 pt.
+  await expect(size).toHaveValue('16');
+  await page.getByRole('tab', { name: 'Design', exact: true }).click();
+  await page.getByTestId('document-style-sets').click();
+  await expect(page.locator('[data-document-style-set]')).toHaveCount(7);
+  // Capitals: Heading 1 at 14 pt.
+  await page.locator('[data-document-style-set="capital"]').click();
+  await page.getByRole('tab', { name: 'Home', exact: true }).click();
+  await expect(size).toHaveValue('14');
+  // One undo step takes the set back.
+  await page.locator('[data-command="edit.undo"]').first().click();
+  await expect(size).toHaveValue('16');
+});

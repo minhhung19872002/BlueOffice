@@ -465,6 +465,82 @@ export function ThemeGallery({ run, disabled }: { run: Run; disabled: boolean })
   );
 }
 
+/**
+ * Document style sets (Design › Document Formatting): the look of Title, Heading 1 and
+ * Heading 2 per set, mirroring `bo_edit::design::DOC_STYLE_SETS` (half-points, bold, caps).
+ */
+export const DOCUMENT_STYLE_SETS: {
+  id: string;
+  title: [number, boolean, boolean];
+  heading1: [number, boolean, boolean];
+}[] = [
+  { id: 'standard', title: [56, false, false], heading1: [32, false, false] },
+  { id: 'capital', title: [52, false, true], heading1: [28, true, true] },
+  { id: 'lotus', title: [64, true, false], heading1: [30, true, false] },
+  { id: 'river', title: [48, false, false], heading1: [28, false, true] },
+  { id: 'harbor', title: [60, true, true], heading1: [32, true, false] },
+  { id: 'quiet', title: [44, false, false], heading1: [26, false, false] },
+  { id: 'bold', title: [72, true, false], heading1: [36, true, false] },
+];
+
+/** The miniature-page tiles of the document style sets. */
+export function DocumentStyleSetGallery({ run, disabled }: { run: Run; disabled: boolean }) {
+  const { t } = useTranslation();
+  const look = ([size, bold, caps]: [number, boolean, boolean], scale: number) => ({
+    fontSize: `${Math.max(5, (size / 2) * scale)}px`,
+    fontWeight: bold ? 700 : 400,
+    textTransform: caps ? ('uppercase' as const) : undefined,
+  });
+  return (
+    <Popover
+      label={t('commands.design.documentStyleSets')}
+      disabled={disabled}
+      testId="document-style-sets"
+      trigger={
+        <>
+          <Rows3 size={16} />
+          <span className={own.triggerLabel}>{t('commands.design.documentStyleSets')}</span>
+          <ChevronDown size={12} />
+        </>
+      }
+    >
+      {(close) => (
+        <div className={own.styleSetGallery} role="menu">
+          {DOCUMENT_STYLE_SETS.map((set) => (
+            <button
+              key={set.id}
+              type="button"
+              role="menuitem"
+              data-document-style-set={set.id}
+              className={own.styleSetTile}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                close();
+                void run({ cmd: 'applyDocumentStyleSet', id: set.id });
+              }}
+            >
+              <span className={own.miniPage} aria-hidden="true">
+                <span className={own.miniTitle} style={look(set.title, 0.33)}>
+                  {t('design.sampleTitle')}
+                </span>
+                <span className={own.miniHeading} style={look(set.heading1, 0.33)}>
+                  {t('design.sampleHeading')}
+                </span>
+                <span className={own.miniBody} style={{ gap: '2px' }}>
+                  {[0, 1, 2].map((i) => (
+                    <span key={i} />
+                  ))}
+                </span>
+              </span>
+              <span className={own.styleSetName}>{t(`design.documentStyleSets.${set.id}`)}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </Popover>
+  );
+}
+
 /** Style set gallery (paragraph spacing presets). */
 export function StyleSetGallery({ run, disabled }: { run: Run; disabled: boolean }) {
   const { t } = useTranslation();

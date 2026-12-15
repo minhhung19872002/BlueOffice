@@ -289,6 +289,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { CommandRegistry } from './commands';
 import { useScriptBindings } from './scriptBindings';
 import { DocController, MATH_UNSUPPORTED, type EditView } from './controller';
+import { AddTextMenu } from './AddTextMenu';
 import { BreaksMenu } from './BreaksMenu';
 import { ParagraphBordersDialog } from './ParagraphBordersDialog';
 import { DateTimeDialog } from './DateTimeDialog';
@@ -414,6 +415,7 @@ import { DefineListDialog, ListLibrary, MultilevelMenu, SetNumberingDialog } fro
 import {
   PageBordersDialog,
   StyleSetGallery,
+  DocumentStyleSetGallery,
   ThemePartMenu,
   ThemeGallery,
   WatermarkDialog,
@@ -5002,8 +5004,12 @@ function EditorInner({
           id: 'documentFormatting',
           label: t('ribbon.groups.documentFormatting'),
           // Two rows as in word processors: theme, colours, fonts; spacing, effects below.
-          items: twoRows(3, [
+          items: twoRows(4, [
             custom('design.themes', <ThemeGallery run={runCommand} disabled={noDoc} />),
+            custom(
+              'design.documentStyleSets',
+              <DocumentStyleSetGallery run={runCommand} disabled={noDoc} />,
+            ),
             custom(
               'design.colors',
               <ThemePartMenu part="colors" run={runCommand} disabled={noDoc} />,
@@ -5122,6 +5128,10 @@ function EditorInner({
           label: t('ribbon.groups.toc'),
           items: [
             item('references.insertToc', 'commands.references.insertToc', <ListTree size={ICON} />),
+            custom(
+              'references.addText',
+              <AddTextMenu disabled={noDoc} run={(cmd) => void runFocus(cmd)} />,
+            ),
             sl('references.updateToc', 'commands.references.updateToc', <RefreshCw size={SMALL} />),
           ],
         },

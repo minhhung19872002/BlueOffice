@@ -62,7 +62,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Paragraph › Bullets, Numbering (+ thư viện) | Bullets, Numbering, thư viện | Có | |
 | Paragraph › Multilevel List | Multilevel list | Có | |
 | Paragraph › Decrease / Increase Indent | Có | Có | |
-| Paragraph › Sort | Sort | Một phần | sắp tăng dần theo đoạn; chưa có hộp thoại Sort Text |
+| Paragraph › Sort | Sort (hộp thoại Sort Text) | Có | theo đoạn: văn bản / số / ngày, tăng / giảm; chưa sắp theo cột trường (Then by) |
 | Paragraph › Show/Hide ¶ | Formatting marks | Có | |
 | Paragraph › Align L/C/R/Justify | Có | Có | |
 | Paragraph › Line and Paragraph Spacing | Line spacing | Có | |

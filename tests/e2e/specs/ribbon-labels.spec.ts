@@ -122,6 +122,8 @@ test('Home paragraph sort, shading and borders change the document', async ({ pa
   await page.keyboard.insertText('Apple');
   await page.keyboard.press('Control+a');
   await page.locator('[data-command="format.sort"]').first().click();
+  await page.getByTestId('sort-text-ok').click();
+  await expect(page.getByTestId('sort-text-dialog')).toHaveCount(0);
   await page.getByTestId('paragraph-shading').click();
   await page.locator('[data-color]:not([data-color="auto"])').first().click();
   await page.getByTestId('paragraph-borders').click();
@@ -558,4 +560,29 @@ test('Mailings find recipient previews the matching record', async ({ page }) =>
   await dialog.getByTestId('find-recipient-text').fill('nobody');
   await dialog.getByTestId('find-recipient-next').click();
   await expect(dialog.getByTestId('find-recipient-missing')).toBeVisible();
+});
+
+// Home › Paragraph › Sort: the Sort Text dialog sorts numbers, descending.
+test('Sort Text dialog sorts paragraphs by number, descending', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  for (const n of ['9', '100', '25']) {
+    await page.keyboard.insertText(n);
+    await page.keyboard.press('Enter');
+  }
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('Control+a');
+  await page.locator('[data-command="format.sort"]').first().click();
+  const dialog = page.getByTestId('sort-text-dialog');
+  await dialog.getByTestId('sort-text-type').selectOption('number');
+  await dialog.getByTestId('sort-text-descending').check();
+  await dialog.getByTestId('sort-text-ok').click();
+  await expect(dialog).toHaveCount(0);
+  await page.getByRole('tab', { name: 'View', exact: true }).click();
+  await page.locator('[data-command="view.focusedReader"]').first().click();
+  const text = page.getByTestId('reader-text').locator('p');
+  await expect(text).toHaveText(['100', '25', '9']);
 });

@@ -17789,5 +17789,18 @@
     "findNext": "Tìm tiếp",
     "close": "Đóng",
     "none": "Không có người nhận khớp."
+  },
+  "sortText": {
+    "title": "Sắp xếp văn bản",
+    "sortBy": "Sắp theo:",
+    "paragraphs": "Đoạn văn",
+    "type": "Kiểu:",
+    "text": "Văn bản",
+    "number": "Số",
+    "date": "Ngày",
+    "order": "Thứ tự",
+    "ascending": "Tăng dần",
+    "descending": "Giảm dần",
+    "dayFirst": "Ngày trước tháng (31/12)"
   }
 }

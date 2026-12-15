@@ -296,6 +296,7 @@ import { useScriptBindings } from './scriptBindings';
 import { DocController, MATH_UNSUPPORTED, type EditView } from './controller';
 import { AddTextMenu } from './AddTextMenu';
 import { BreaksMenu } from './BreaksMenu';
+import { SortTextDialog } from './SortTextDialog';
 import { FindRecipientDialog } from './FindRecipientDialog';
 import { MergeBlockDialog, type MergeBlockKind } from './MergeBlockDialog';
 import { ParagraphBordersDialog } from './ParagraphBordersDialog';
@@ -803,6 +804,8 @@ function EditorInner({
   const [mergeBlock, setMergeBlock] = useState<MergeBlockKind | null>(null);
   /** Mailings › Find Recipient dialog. */
   const [findRecipientOpen, setFindRecipientOpen] = useState(false);
+  /** Home › Paragraph › Sort dialog. */
+  const [sortOpen, setSortOpen] = useState(false);
   // Task pane layout of BlueDoc, remembered per app (CORE-UI-006).
   const [paneLayout, setPaneLayout] = useTaskPaneLayout('doc', platform.preferences);
   const paneLayoutRef = useRef(paneLayout);
@@ -2042,7 +2045,8 @@ function EditorInner({
     r.register({
       id: 'format.sort',
       isEnabled: hasDoc,
-      run: () => run({ cmd: 'sortParagraphs' }),
+      // Sort Text: by text, number or date, ascending or descending.
+      run: () => setSortOpen(true),
     });
     r.register({
       id: 'format.bullets',
@@ -6826,6 +6830,15 @@ function EditorInner({
                 onApply={(levels, apply) => {
                   closeDialog();
                   void runFocus({ cmd: 'defineList', levels, apply });
+                }}
+              />
+            )}
+            {sortOpen && (
+              <SortTextDialog
+                onSort={(cmd) => void runCommand(cmd)}
+                onClose={() => {
+                  setSortOpen(false);
+                  focusDoc();
                 }}
               />
             )}

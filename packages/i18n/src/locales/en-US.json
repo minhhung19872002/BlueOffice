@@ -17789,5 +17789,18 @@
     "findNext": "Find next",
     "close": "Close",
     "none": "No matching recipient."
+  },
+  "sortText": {
+    "title": "Sort Text",
+    "sortBy": "Sort by:",
+    "paragraphs": "Paragraphs",
+    "type": "Type:",
+    "text": "Text",
+    "number": "Number",
+    "date": "Date",
+    "order": "Order",
+    "ascending": "Ascending",
+    "descending": "Descending",
+    "dayFirst": "Day before month (31/12)"
   }
 }

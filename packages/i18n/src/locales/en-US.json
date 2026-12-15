@@ -782,6 +782,7 @@
       "recipients": "Select Recipients"
     },
     "table": {
+      "borderPainter": "Border painter",
       "insertRowAbove": "Insert row above",
       "insertRowBelow": "Insert row below",
       "insertColumnLeft": "Insert column left",

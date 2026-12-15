@@ -847,7 +847,9 @@ test('Table styles and style options restyle the table', async ({ page }) => {
   await page.keyboard.insertText('A');
   await page.getByRole('tab', { name: 'Table', exact: true }).click();
   const canvas = page.locator('canvas').first();
-  const shot = () => canvas.screenshot({ mask: [page.getByTestId('caret')] });
+  // The caret is hidden (not masked): a mask would move with it.
+  await page.addStyleTag({ content: '[data-testid="caret"] { visibility: hidden !important; }' });
+  const shot = () => canvas.screenshot();
   const before = await shot();
   await page.getByTestId('table-styles').click();
   await expect(page.locator('[data-table-look]')).toHaveCount(8);
@@ -874,7 +876,9 @@ test('Table border pen draws the border presets', async ({ page }) => {
   await page.getByTestId('table-pen-size').selectOption('12');
   await page.getByTestId('table-pen-color').fill('#c00000');
   const canvas = page.locator('canvas').first();
-  const shot = () => canvas.screenshot({ mask: [page.getByTestId('caret')] });
+  // The caret is hidden (not masked): a mask would move with it.
+  await page.addStyleTag({ content: '[data-testid="caret"] { visibility: hidden !important; }' });
+  const shot = () => canvas.screenshot();
   const before = await shot();
   await page.getByTestId('table-borders').click();
   await expect(page.locator('[data-table-border]')).toHaveCount(10);
@@ -907,7 +911,9 @@ test('Screenshot inserts a picture of the picked screen', async ({ page }) => {
   await page.getByTestId('new-document').click();
   await expect(page.getByTestId('caret')).toBeVisible();
   const canvas = page.locator('canvas').first();
-  const shot = () => canvas.screenshot({ mask: [page.getByTestId('caret')] });
+  // The caret is hidden (not masked): a mask would move with it.
+  await page.addStyleTag({ content: '[data-testid="caret"] { visibility: hidden !important; }' });
+  const shot = () => canvas.screenshot();
   const before = await shot();
   await page.getByRole('tab', { name: 'Insert', exact: true }).click();
   await page.locator('[data-command="insert.screenshot"]').first().click();
@@ -1131,7 +1137,9 @@ test('Quick tables and horizontal line insert content', async ({ page }) => {
   await page.getByTestId('new-document').click();
   await expect(page.getByTestId('caret')).toBeVisible();
   const canvas = page.locator('canvas').first();
-  const shot = () => canvas.screenshot({ mask: [page.getByTestId('caret')] });
+  // The caret is hidden (not masked): a mask would move with it.
+  await page.addStyleTag({ content: '[data-testid="caret"] { visibility: hidden !important; }' });
+  const shot = () => canvas.screenshot();
   const before = await shot();
   await page.getByTestId('paragraph-borders').click();
   await page.locator('[data-border="horizontalLine"]').click();
@@ -1219,4 +1227,36 @@ test('Show training lessons run their commands', async ({ page }) => {
   await pane.getByRole('button', { name: 'Long documents' }).click();
   await pane.locator('[data-training-command="edit.goTo"]').click();
   await expect(page.getByTestId('go-to-dialog')).toBeVisible();
+});
+
+// Table Design › Border Painter: cells moved into get the pen's borders; Esc stops it.
+test('Border painter paints the cells it reaches', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+  await page.locator('[data-command="insert.table"]').first().click();
+  await page.getByRole('tab', { name: 'Table', exact: true }).click();
+  // A thick red pen shows where it paints.
+  await page.getByTestId('table-pen-size').selectOption({ index: 4 });
+  // The caret is hidden (not masked): a mask would move with it.
+  await page.addStyleTag({ content: '[data-testid="caret"] { visibility: hidden !important; }' });
+  const canvas = page.locator('canvas').first();
+  const shot = () => canvas.screenshot();
+  const painter = page.locator('[data-command="table.borderPainter"]').first();
+  await painter.click();
+  await expect(painter).toHaveAttribute('aria-pressed', 'true');
+  const before = await shot();
+  await page.keyboard.press('Tab');
+  await expect.poll(async () => (await shot()).equals(before)).toBe(false);
+  await page.keyboard.press('Escape');
+  await expect(painter).toHaveAttribute('aria-pressed', 'false');
+  // Off: moving to the next cell changes nothing on the page.
+  await page.waitForTimeout(300);
+  const still = await shot();
+  await page.keyboard.press('Tab');
+  await page.waitForTimeout(500);
+  expect((await shot()).equals(still)).toBe(true);
 });

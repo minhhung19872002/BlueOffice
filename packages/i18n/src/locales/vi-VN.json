@@ -782,6 +782,7 @@
       "recipients": "Chọn người nhận"
     },
     "table": {
+      "borderPainter": "Cọ kẻ viền",
       "insertRowAbove": "Chèn hàng phía trên",
       "insertRowBelow": "Chèn hàng phía dưới",
       "insertColumnLeft": "Chèn cột bên trái",

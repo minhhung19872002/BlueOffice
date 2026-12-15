@@ -851,6 +851,13 @@ function EditorInner({
   /** Table Design › Borders: the pen border presets draw with. */
   const [tablePenState, setTablePenState] = useState<TablePen>(DEFAULT_TABLE_PEN);
   const tablePen = useRef<TablePen>(DEFAULT_TABLE_PEN);
+  /**
+   * Table Design › Border Painter: while on, the cells clicked or dragged over get the
+   * pen's outside borders (Esc or the button turns it off).
+   */
+  const [borderPainter, setBorderPainter] = useState(false);
+  const borderPainterRef = useRef(false);
+  const paintedSelection = useRef('');
   /** Table Design: the quick look last applied and its style options (this session). */
   const [tableLook, setTableLook] = useState<{ preset: string; options: LookOptions }>({
     preset: 'gridLight',
@@ -1556,6 +1563,30 @@ function EditorInner({
     return () => clearInterval(timer);
   }, [autosaveEvery, platform, store]);
 
+  // Border Painter: each new selection in a table gets the pen's outside borders.
+  const editSelection = state.edit?.selection;
+  const inTable = !!state.edit?.format.table;
+  useEffect(() => {
+    if (!borderPainter) return;
+    const key = JSON.stringify(editSelection ?? null);
+    if (!inTable || key === paintedSelection.current) return;
+    paintedSelection.current = key;
+    void controller.current?.run({
+      cmd: 'tableEdit',
+      edit: { kind: 'borders', preset: 'outside', pen: tablePen.current },
+    });
+  }, [borderPainter, editSelection, inTable]);
+  useEffect(() => {
+    if (!borderPainter) return;
+    const off = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      borderPainterRef.current = false;
+      setBorderPainter(false);
+    };
+    window.addEventListener('keydown', off, true);
+    return () => window.removeEventListener('keydown', off, true);
+  }, [borderPainter]);
+
   const restore = useCallback(async () => {
     const name = store.getState().recovery ?? 'document.docx';
     store.setState({ recovery: null });
@@ -1932,6 +1963,19 @@ function EditorInner({
     });
     r.register({ id: 'file.printNow', isEnabled: hasDoc, run: printNow });
     // Help › Help: the command search box (Alt+Q).
+    r.register({
+      id: 'table.borderPainter',
+      isEnabled: (s) => hasDoc(s) && !!s.edit?.format.table,
+      isChecked: () => borderPainterRef.current,
+      run: (s) => {
+        const on = !borderPainterRef.current;
+        borderPainterRef.current = on;
+        // The selection at the moment it is turned on is not painted.
+        paintedSelection.current = JSON.stringify(s.edit?.selection ?? null);
+        setBorderPainter(on);
+        view.current?.focus();
+      },
+    });
     r.register({ id: 'help.search', run: () => setSearchOpen(true) });
     r.register({
       id: 'help.training',
@@ -4621,6 +4665,11 @@ function EditorInner({
                       setTablePenState(pen);
                     }}
                   />,
+                ),
+                s(
+                  'table.borderPainter',
+                  'commands.table.borderPainter',
+                  <Paintbrush size={SMALL} />,
                 ),
                 custom(
                   'table.bordersMenu',

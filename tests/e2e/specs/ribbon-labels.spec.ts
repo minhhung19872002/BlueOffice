@@ -245,3 +245,25 @@ test('View one page and multiple pages zoom to whole pages', async ({ page }) =>
     return a && b ? b.y > a.y + a.height - 2 : false;
   }).toBe(true);
 });
+
+// View › Zoom… and the status bar percentage open the Zoom dialog.
+test('Zoom dialog sets a percentage and whole pages', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  const zoom = page.getByTestId('status-zoom');
+  await zoom.click();
+  const dialog = page.getByTestId('zoom-dialog');
+  await expect(dialog).toBeVisible();
+  await dialog.getByTestId('zoom-percent').fill('150');
+  await dialog.getByTestId('zoom-ok').click();
+  await expect(zoom).toHaveText('150%');
+  await page.getByRole('tab', { name: 'View', exact: true }).click();
+  await page.locator('[data-command="view.zoomDialog"]').first().click();
+  await dialog.getByTestId('zoom-onePage').check();
+  await dialog.getByTestId('zoom-ok').click();
+  await expect(dialog).toHaveCount(0);
+  await expect(zoom).not.toHaveText('150%');
+});

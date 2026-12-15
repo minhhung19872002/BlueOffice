@@ -224,7 +224,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Immersive › Focus, Immersive Reader | Focus, Focused reader | Có | |
 | Page Movement › Vertical / Side to Side | — | Chưa | |
 | Show › Ruler, Gridlines, Navigation Pane | Ruler, Navigation pane | Một phần | chưa có Gridlines |
-| Zoom › Zoom, 100 %, One Page, Multiple Pages, Page Width | Zoom in / out, 100 %, One Page, Multiple Pages, Page Width | Một phần | chưa có hộp thoại Zoom (tỉ lệ tuỳ chọn, nhiều hơn 2 trang) |
+| Zoom › Zoom, 100 %, One Page, Multiple Pages, Page Width | Zoom in / out, 100 %, One Page, Multiple Pages, Page Width | Có | hộp thoại Zoom (mở từ ribbon và số % ở thanh trạng thái); Multiple Pages tối đa 2 trang |
 | Window › New Window, Arrange All, Split | Có đủ | Có | |
 | Window › View Side by Side, Synchronous Scrolling, Reset Window Position | Có đủ | Có | hai nút sau bật khi đang so sánh |
 | Window › Switch Windows | — | Chưa | |
@@ -294,6 +294,6 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 1. Hộp thoại Borders and Shading cho đoạn (engine đã có `setBorders`); hộp thoại Paragraph đọc trạng thái ô đánh dấu.
 2. Ngắt cột (cần lệnh engine).
 3. Insert › Bookmark, Date & Time (hộp thoại), Comment ở tab Insert.
-4. View › One Page / Multiple Pages / hộp thoại Zoom, Gridlines, Switch Windows.
+4. View › Gridlines, Switch Windows, Page Movement.
 5. Mailings › Highlight Merge Fields, Address Block, Greeting Line, First / Last record, Check for Errors.
 6. Cần engine Rust (chờ biên dịch): Shapes, Text Box, WordArt, Wrap Text, thứ tự lớp, Selection Pane, Picture Format, tab Draw.

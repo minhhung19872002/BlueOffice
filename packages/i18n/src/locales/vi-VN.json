@@ -646,6 +646,7 @@
       "layout": "Chế độ xem",
       "onePage": "Một trang",
       "multiplePages": "Nhiều trang",
+      "zoomDialog": "Thu phóng…",
       "pageWidth": "Vừa chiều rộng trang"
     },
     "review": {
@@ -17645,5 +17646,13 @@
     "evenPageHint": "Bắt đầu section mới ở trang chẵn kế tiếp.",
     "oddPage": "Trang lẻ",
     "oddPageHint": "Bắt đầu section mới ở trang lẻ kế tiếp."
+  },
+  "zoomDialog": {
+    "title": "Thu phóng",
+    "zoomTo": "Thu phóng tới",
+    "pageWidth": "Vừa chiều rộng trang",
+    "onePage": "Cả trang",
+    "twoPages": "Hai trang",
+    "percent": "Phần trăm:"
   }
 }

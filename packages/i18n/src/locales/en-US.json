@@ -646,6 +646,7 @@
       "layout": "Views",
       "onePage": "One Page",
       "multiplePages": "Multiple Pages",
+      "zoomDialog": "Zoom…",
       "pageWidth": "Page Width"
     },
     "review": {
@@ -17645,5 +17646,13 @@
     "evenPageHint": "Start a new section on the next even page.",
     "oddPage": "Odd page",
     "oddPageHint": "Start a new section on the next odd page."
+  },
+  "zoomDialog": {
+    "title": "Zoom",
+    "zoomTo": "Zoom to",
+    "pageWidth": "Page width",
+    "onePage": "Whole page",
+    "twoPages": "Two pages",
+    "percent": "Percent:"
   }
 }

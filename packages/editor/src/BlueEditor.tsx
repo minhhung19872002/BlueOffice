@@ -287,6 +287,7 @@ import { CommandRegistry } from './commands';
 import { useScriptBindings } from './scriptBindings';
 import { DocController, MATH_UNSUPPORTED, type EditView } from './controller';
 import { BreaksMenu } from './BreaksMenu';
+import { ZoomDialog } from './ZoomDialog';
 import { ParagraphDialog } from './ParagraphDialog';
 import { ParagraphBordersMenu } from './ParagraphBorders';
 import styles from './Editor.module.css';
@@ -2467,6 +2468,11 @@ function EditorInner({
       run: () => activeView()?.setZoom(1),
     });
     r.register({ id: 'view.fitWidth', isEnabled: hasDoc, run: () => activeView()?.fitWidth() });
+    r.register({
+      id: 'view.zoomDialog',
+      isEnabled: hasDoc,
+      run: () => store.setState({ dialog: 'zoom' }),
+    });
     // View › Zoom › One Page / Multiple Pages: whole pages in the window.
     r.register({
       id: 'view.onePage',
@@ -5441,6 +5447,7 @@ function EditorInner({
           id: 'zoom',
           label: t('ribbon.groups.zoom'),
           items: [
+            item('view.zoomDialog', 'commands.view.zoomDialog', <Search size={ICON} />),
             item('view.zoomIn', 'commands.view.zoomIn', <ZoomIn size={ICON} />),
             item('view.zoomOut', 'commands.view.zoomOut', <ZoomOut size={ICON} />),
             item(
@@ -6641,6 +6648,19 @@ function EditorInner({
                 }}
               />
             )}
+            {state.dialog === 'zoom' && (
+              <ZoomDialog
+                zoom={state.zoom}
+                onClose={closeDialog}
+                onApply={(c) => {
+                  const v = activeView();
+                  if (!v) return;
+                  if (c.kind === 'pageWidth') v.fitWidth();
+                  else if (c.kind === 'pages') v.showPagesAcross(c.across);
+                  else v.setZoom(c.zoom);
+                }}
+              />
+            )}
             {state.dialog === 'paragraph' && (
               <ParagraphDialog
                 format={state.edit?.format ?? null}
@@ -7266,7 +7286,7 @@ function EditorInner({
                   onStep={(d: 1 | -1) =>
                     void registry.execute(d > 0 ? 'view.zoomIn' : 'view.zoomOut', state)
                   }
-                  onPercent={() => void registry.execute('view.zoomReset', state)}
+                  onPercent={() => void registry.execute('view.zoomDialog', state)}
                   labels={{
                     slider: t('statusBar.zoomSlider'),
                     zoomIn: t('commands.view.zoomIn'),

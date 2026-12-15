@@ -35,7 +35,9 @@ export type DocTaskPane =
   | 'script'
   /** Style Inspector and Reveal Formatting (DOC-STYLE-001). */
   | 'styleInspector'
-  | 'revealFormatting';
+  | 'revealFormatting'
+  /** Mailings › Step-by-Step Mail Merge Wizard. */
+  | 'mergeWizard';
 
 /** `panes` with `id` shown (`on`) or hidden. */
 export function togglePane(panes: DocTaskPane[], id: DocTaskPane, on = !panes.includes(id)) {

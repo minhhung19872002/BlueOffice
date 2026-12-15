@@ -752,6 +752,7 @@
       "toc": "Table of Contents"
     },
     "mailings": {
+      "wizard": "Step-by-step merge wizard",
       "matchFields": "Match fields",
       "selectRecipients": "Select recipients",
       "insertField": "Insert merge field",
@@ -17950,5 +17951,35 @@
       "zip": "Postal code",
       "country": "Country or region"
     }
+  },
+  "mergeWizard": {
+    "title": "Mail Merge",
+    "typeLegend": "Select document type",
+    "types": {
+      "letters": "Letters",
+      "email": "Email messages",
+      "envelopes": "Envelopes",
+      "labels": "Labels",
+      "directory": "Directory"
+    },
+    "steps": {
+      "type": "Select document type",
+      "recipients": "Select recipients",
+      "write": "Write your letter",
+      "preview": "Preview your letters",
+      "complete": "Complete the merge"
+    },
+    "help": {
+      "type": "The current document is used as the starting document. Envelopes and labels are set up in their own dialog.",
+      "recipients": "Use an existing list (CSV, spreadsheet) or the server's data, then edit the list to filter, sort or leave out recipients.",
+      "write": "Type your letter in the document and add the recipient information where it belongs.",
+      "preview": "Look through the merged letters one recipient at a time.",
+      "complete": "Merge into a new document, one PDF per recipient, or email messages."
+    },
+    "recipients": "{{count}} recipients from {{name}}",
+    "previewing": "Recipient {{index}} of {{count}}",
+    "stepOf": "Step {{step}} of {{count}}",
+    "back": "Previous",
+    "next": "Next"
   }
 }

@@ -178,7 +178,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Word | BlueDoc | Trạng thái | Ghi chú |
 |---|---|---|---|
 | Create › Envelopes, Labels | Envelopes, Labels | Có | |
-| Start Mail Merge (kiểu tài liệu, trình hướng dẫn) | — | Một phần | kiểu tài liệu chọn khi trộn; chưa có trình hướng dẫn từng bước |
+| Start Mail Merge (kiểu tài liệu, trình hướng dẫn) | Step-by-step merge wizard | Có | ngăn tác vụ 5 bước (kiểu tài liệu, người nhận, soạn thư, xem trước, hoàn tất) dùng các lệnh Mailings |
 | Select Recipients | Select recipients | Có | CSV / sổ tính / danh sách mới |
 | Edit Recipient List | Edit recipient list | Có | bật khi đã có nguồn |
 | Highlight Merge Fields | — | Chưa | |

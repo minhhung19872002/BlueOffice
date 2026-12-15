@@ -752,6 +752,7 @@
       "toc": "Mục lục"
     },
     "mailings": {
+      "wizard": "Trình hướng dẫn trộn thư",
       "matchFields": "Ghép trường",
       "selectRecipients": "Chọn nguồn dữ liệu",
       "insertField": "Chèn trường trộn",
@@ -17950,5 +17951,35 @@
       "zip": "Mã bưu chính",
       "country": "Quốc gia / vùng"
     }
+  },
+  "mergeWizard": {
+    "title": "Trộn thư",
+    "typeLegend": "Chọn kiểu tài liệu",
+    "types": {
+      "letters": "Thư",
+      "email": "Thư điện tử",
+      "envelopes": "Phong bì",
+      "labels": "Nhãn",
+      "directory": "Danh bạ"
+    },
+    "steps": {
+      "type": "Chọn kiểu tài liệu",
+      "recipients": "Chọn người nhận",
+      "write": "Soạn thư",
+      "preview": "Xem trước thư",
+      "complete": "Hoàn tất trộn thư"
+    },
+    "help": {
+      "type": "Tài liệu hiện tại được dùng làm tài liệu gốc. Phong bì và nhãn được thiết lập trong hộp thoại riêng.",
+      "recipients": "Dùng danh sách có sẵn (CSV, bảng tính) hoặc dữ liệu từ máy chủ, rồi sửa danh sách để lọc, sắp xếp hay bỏ bớt người nhận.",
+      "write": "Soạn thư trong tài liệu và chèn thông tin người nhận vào đúng chỗ.",
+      "preview": "Xem lần lượt từng thư đã trộn theo người nhận.",
+      "complete": "Trộn thành tài liệu mới, mỗi người nhận một PDF, hoặc thư điện tử."
+    },
+    "recipients": "{{count}} người nhận từ {{name}}",
+    "previewing": "Người nhận {{index}} / {{count}}",
+    "stepOf": "Bước {{step}} / {{count}}",
+    "back": "Trước",
+    "next": "Tiếp"
   }
 }

@@ -319,6 +319,7 @@ import { SwitchWindowsMenu } from './SwitchWindowsMenu';
 import { ScreenClipDialog } from './ScreenClipDialog';
 import { SortTextDialog } from './SortTextDialog';
 import { FindRecipientDialog } from './FindRecipientDialog';
+import { MergeWizardPane } from './MergeWizardPane';
 import { MatchFieldsDialog, MergeBlockDialog, type MergeBlockKind } from './MergeBlockDialog';
 import { ParagraphBordersDialog } from './ParagraphBordersDialog';
 import { DateTimeDialog } from './DateTimeDialog';
@@ -2801,6 +2802,12 @@ function EditorInner({
       id: 'mailings.greetingLine',
       isEnabled: hasData,
       run: () => setMergeBlock('greeting'),
+    });
+    r.register({
+      id: 'mailings.wizard',
+      isEnabled: hasDoc,
+      isChecked: (s) => s.taskPanes.includes('mergeWizard'),
+      run: (s) => store.setState({ taskPanes: togglePaneShown(s.taskPanes, 'mergeWizard') }),
     });
     r.register({
       id: 'mailings.matchFields',
@@ -5569,6 +5576,7 @@ function EditorInner({
               'commands.mailings.selectRecipients',
               <FileSpreadsheet size={ICON} />,
             ),
+            s('mailings.wizard', 'commands.mailings.wizard', <ListOrdered size={SMALL} />),
             item('mailings.addressBlock', 'commands.mailings.addressBlock', <IdCard size={ICON} />),
             item(
               'mailings.greetingLine',
@@ -6115,6 +6123,13 @@ function EditorInner({
         content: (
           <StyleInspectorPane query={queryCommand} run={runCommand} refreshKey={state.edit} />
         ),
+      });
+    } else if (id === 'mergeWizard') {
+      paneDefs.push({
+        id,
+        title: t('mergeWizard.title'),
+        icon: <Mails size={14} aria-hidden />,
+        content: <MergeWizardPane merge={state.merge} commands={backstageCommands} />,
       });
     } else if (id === 'revealFormatting') {
       paneDefs.push({

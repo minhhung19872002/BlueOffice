@@ -1018,3 +1018,39 @@ test('Mailings match fields changes the address block', async ({ page }) => {
   const dialog = page.getByTestId('merge-block-dialog');
   await expect(dialog.getByTestId('merge-block-preview')).toHaveText('«Ten» «Ho»\n«DiaChi»');
 });
+
+// Mailings › Step-by-step merge wizard: a pane walking through the merge.
+test('Mail merge wizard walks through the steps', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.getByRole('tab', { name: 'Mailings', exact: true }).click();
+  await page.locator('[data-command="mailings.wizard"]').first().click();
+  const wizard = page.getByTestId('merge-wizard');
+  await expect(wizard).toHaveAttribute('data-step', 'type');
+  await wizard.getByTestId('merge-wizard-next').click();
+  await expect(wizard).toHaveAttribute('data-step', 'recipients');
+  await expect(wizard.getByTestId('merge-wizard-next')).toBeDisabled();
+  const chooser = page.waitForEvent('filechooser');
+  await wizard.locator('[data-wizard-command="mailings.selectRecipients"]').click();
+  await (await chooser).setFiles({
+    name: 'people.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('FirstName,City\nAlice,Hue\nBinh,Hanoi\n'),
+  });
+  await expect(wizard.getByTestId('merge-wizard-status')).toContainText('2 recipients');
+  await wizard.getByTestId('merge-wizard-next').click();
+  await expect(wizard).toHaveAttribute('data-step', 'write');
+  await wizard.locator('[data-wizard-command="mailings.greetingLine"]').click();
+  await page.getByTestId('merge-block-ok').click();
+  await wizard.getByTestId('merge-wizard-next').click();
+  await expect(wizard).toHaveAttribute('data-step', 'preview');
+  await expect(wizard.getByTestId('merge-wizard-status')).toHaveText('Recipient 1 of 2');
+  await wizard.locator('[data-wizard-command="mailings.nextRecord"]').click();
+  await expect(wizard.getByTestId('merge-wizard-status')).toHaveText('Recipient 2 of 2');
+  await wizard.getByTestId('merge-wizard-next').click();
+  await expect(wizard).toHaveAttribute('data-step', 'complete');
+  await expect(wizard.locator('[data-wizard-command="mailings.finishDocument"]')).toBeEnabled();
+});

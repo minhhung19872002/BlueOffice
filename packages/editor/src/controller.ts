@@ -1,6 +1,7 @@
 import type { ImeEvent, PagePointer } from '@blueoffice/canvas-host';
 import type {
   ClipPayload,
+  DrawingInfo,
   EditCommand,
   EditResult,
   EngineHost,
@@ -89,8 +90,18 @@ export class DocController {
     this.view.setSelection(r.caret, r.rects);
     this.view.setAccessibleSelection?.(r.selection.focus, r.dirty.length > 0);
     this.last = r;
+    this.trackDrawing(r);
     this.onResult(r);
     return r;
+  }
+
+  /** The drawing the last click selected, while the selection stays on it (queries omit it). */
+  private drawing: { d: DrawingInfo; sel: string } | null = null;
+
+  private trackDrawing(r: EditResult): void {
+    const sel = JSON.stringify(r.selection);
+    if (r.drawing) this.drawing = { d: r.drawing, sel };
+    else if (this.drawing && this.drawing.sel !== sel) this.drawing = null;
   }
 
   /** Show a result produced elsewhere (a collaborator's edit): no scrolling to the caret. */
@@ -98,6 +109,7 @@ export class DocController {
     if (r.dirty.length || r.info) this.view.refresh(r.info, r.dirty);
     this.view.setSelection(r.caret, r.rects, false);
     this.last = r;
+    this.trackDrawing(r);
     this.onResult(r);
   }
 
@@ -259,7 +271,63 @@ export class DocController {
     );
   }
 
+  /** A press on the selected drawing: dragging moves it, or resizes it from its corner. */
+  private objectDrag: {
+    d: DrawingInfo;
+    x: number;
+    y: number;
+    resize: boolean;
+    moved: boolean;
+  } | null = null;
+
   pointer(e: PagePointer): void {
+    // The drawing selected by the last click: drag its body to move it (floating objects),
+    // its bottom-right corner to resize it.
+    const d = this.drawing?.d;
+    if (
+      e.type === 'down' &&
+      e.count === 1 &&
+      !e.shift &&
+      !e.alt &&
+      !e.ctrl &&
+      d &&
+      d.page === e.page
+    ) {
+      const corner = Math.abs(e.x - (d.x + d.w)) <= 8 && Math.abs(e.y - (d.y + d.h)) <= 8;
+      const inside = e.x >= d.x && e.x <= d.x + d.w && e.y >= d.y && e.y <= d.y + d.h;
+      if (corner || (inside && d.anchored)) {
+        this.objectDrag = { d, x: e.x, y: e.y, resize: corner, moved: false };
+        return;
+      }
+    }
+    if (this.objectDrag) {
+      const o = this.objectDrag;
+      if (e.type === 'drag') {
+        o.moved = true;
+        return;
+      }
+      this.objectDrag = null;
+      if (e.type === 'up') {
+        const dx = e.x - o.x;
+        const dy = e.y - o.y;
+        if (o.moved && (dx !== 0 || dy !== 0)) {
+          void this.run(
+            o.resize
+              ? {
+                  cmd: 'setDrawingFrame',
+                  para: o.d.para,
+                  at: o.d.at,
+                  width: Math.max(8, o.d.w + dx),
+                  height: Math.max(8, o.d.h + dy),
+                }
+              : { cmd: 'setDrawingFrame', para: o.d.para, at: o.d.at, dx, dy },
+          );
+        } else {
+          void this.run({ cmd: 'click', page: e.page, x: e.x, y: e.y, extend: false, count: 1 });
+        }
+        return;
+      }
+    }
     // Drag-and-drop of the selected text: press in the selection, release elsewhere.
     if (
       e.type === 'down' &&

@@ -1708,3 +1708,42 @@ test('Shape format fills, outlines and changes the shape', async ({ page }) => {
     await page.locator('[role="menu"] [data-command="shape.change.ellipse"]').click();
   });
 });
+
+// A selected shape moves when its body is dragged and resizes from its bottom-right corner.
+test('Dragging a shape moves and resizes it', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.addStyleTag({ content: '[data-testid="caret"] { visibility: hidden !important; }' });
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+  await page.getByTestId('shapes-menu').click();
+  await page.locator('[data-shape-preset="rect"]').click();
+  const canvas = page.locator('canvas').first();
+  // A4 page: 595.3 pt wide. The rectangle is 96 × 72 pt at (85, 56.7) pt on the page.
+  // The page box is read at each drag: the view may scroll to the caret after an edit.
+  const at = async (x: number, y: number) => {
+    const box = (await canvas.boundingBox())!;
+    const k = box.width / 595.3;
+    return { x: box.x + x * k, y: box.y + y * k, k };
+  };
+  const shot = () => canvas.screenshot();
+  const drag = async (from: { x: number; y: number; k: number }, dx: number, dy: number) => {
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x + dx * from.k, from.y + dy * from.k, { steps: 6 });
+    await page.mouse.up();
+  };
+  const start = await shot();
+  await drag(await at(85 + 48, 56.7 + 36), 120, 60);
+  await expect.poll(async () => (await shot()).equals(start)).toBe(false);
+  await page.waitForTimeout(500);
+  const moved = await shot();
+  // Now at (205, 116.7): its bottom-right corner is at (301, 188.7).
+  await drag(await at(301, 188.7), 60, 40);
+  await expect.poll(async () => (await shot()).equals(moved)).toBe(false);
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await shot()).equals(moved)).toBe(true);
+});
+

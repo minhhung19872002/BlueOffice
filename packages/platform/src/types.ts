@@ -1076,6 +1076,16 @@ export type EditCommand =
    * caret, `width` × `height` points; a text box opens for typing.
    */
   | { cmd: 'insertShape'; preset?: string; textBox?: boolean; width: number; height: number }
+  /** Move the drawing at (`para`, `at`) by (`dx`, `dy`) points and / or resize it (§20.4.2.3, §20.4.2.7). */
+  | {
+      cmd: 'setDrawingFrame';
+      para: number;
+      at: number;
+      dx?: number;
+      dy?: number;
+      width?: number;
+      height?: number;
+    }
   | { cmd: 'newFromTemplate'; id: string; name: string }
   | { cmd: 'checkAdminFormat' }
   /** Correct the fixable Nghị định 30/2020 deviations (issue ids; all when omitted), one undoable edit. */
@@ -1533,7 +1543,24 @@ export interface DocChartInfo {
 }
 
 /** Result of an editing command. */
+/** A drawing object (shape, text box) under the last click or just changed (points). */
+export interface DrawingInfo {
+  /** Body paragraph id and index-text offset of the object (command address). */
+  para: number;
+  at: number;
+  page: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  textBox: boolean;
+  /** Floating: it can be moved; inline objects only resize. */
+  anchored: boolean;
+}
+
 export interface EditResult {
+  /** Drawing object under the last click or just changed. */
+  drawing?: DrawingInfo;
   /** The SmartArt at the selection after a SmartArt command (`null`: none). */
   smartArt?: DocSmartArtInfo | null;
   /** Answer of `smartArtPreviews`: thumbnails of the layout library. */

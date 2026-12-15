@@ -89,7 +89,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Pages › Page Break | Page break | Có | |
 | Tables › Table (lưới, Insert Table, Draw, Convert text, Excel, Quick Tables) | Table, Text to table…, Quick Tables (danh sách, ma trận, tiêu đề phụ, lịch tháng) | Một phần | chưa có Draw Table, bảng tính nhúng |
 | Illustrations › Pictures | Picture | Có | |
-| Illustrations › Shapes | Shapes (14 hình: chữ nhật, bầu dục, tam giác, thoi, đa giác, mũi tên, sao, chú thích) | Một phần | chèn tại con trỏ cỡ mặc định; chưa vẽ bằng kéo chuột, chưa đủ thư viện hình |
+| Illustrations › Shapes | Shapes (14 hình: chữ nhật, bầu dục, tam giác, thoi, đa giác, mũi tên, sao, chú thích) | Một phần | chèn tại con trỏ cỡ mặc định, kéo thân hình để dời, kéo góc dưới phải để đổi cỡ; chưa vẽ bằng kéo chuột, chưa đủ thư viện hình, chưa có tay nắm ở các cạnh |
 | Illustrations › Icons | Icons | Có | thư viện riêng |
 | Illustrations › 3D Models | — | Chưa | có ở BlueSlide |
 | Illustrations › SmartArt | Smart diagram | Có | |
@@ -249,7 +249,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Equation (công cụ, ký hiệu, cấu trúc) | Equation tools | Có | sửa tại chỗ ADR-0015 |
 | Chart Design / Format | Chart tools | Có | |
 | SmartArt Design / Format | SmartArt tools | Có | |
-| Shape Format | Shape Format: Shape fill, Shape outline (màu, độ dày), Change shape | Một phần | chưa có kiểu hình, hiệu ứng, WordArt, Arrange cho hình (lệnh ảnh của engine chưa nhận hình), di chuyển / đổi cỡ bằng chuột |
+| Shape Format | Shape Format: Shape fill, Shape outline (màu, độ dày), Change shape | Một phần | chưa có kiểu hình, hiệu ứng, WordArt, Arrange cho hình (lệnh ảnh của engine chưa nhận hình); dời / đổi cỡ bằng chuột có (góc dưới phải) |
 
 ## Ngoài ribbon
 

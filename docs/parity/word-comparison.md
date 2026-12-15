@@ -273,21 +273,21 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Phần | Có | Một phần | Chưa | Cố ý khác | Ngoài phạm vi | Hàng |
 |---|---|---|---|---|---|---|
 | File (Backstage) | 14 | 5 | 2 | 2 | 2 | 25 |
-| Home | 25 | 8 | 1 | 0 | 1 | 35 |
+| Home | 26 | 8 | 0 | 0 | 1 | 35 |
 | Insert | 18 | 2 | 7 | 0 | 0 | 27 |
 | Draw | 0 | 0 | 4 | 0 | 0 | 4 |
-| Design | 7 | 2 | 1 | 0 | 0 | 10 |
+| Design | 9 | 0 | 1 | 0 | 0 | 10 |
 | Layout | 7 | 2 | 4 | 0 | 0 | 13 |
-| References | 8 | 3 | 1 | 1 | 1 | 14 |
+| References | 9 | 3 | 0 | 1 | 1 | 14 |
 | Mailings | 6 | 3 | 4 | 0 | 0 | 13 |
 | Review | 15 | 1 | 1 | 1 | 2 | 20 |
 | View | 8 | 0 | 1 | 1 | 1 | 11 |
 | Help | 0 | 0 | 1 | 0 | 0 | 1 |
 | Tab ngữ cảnh | 5 | 2 | 1 | 0 | 0 | 8 |
 | Ngoài ribbon | 11 | 1 | 0 | 0 | 1 | 13 |
-| **Tổng** | **124** | **29** | **28** | **5** | **8** | **194** |
+| **Tổng** | **128** | **27** | **26** | **5** | **8** | **194** |
 
-Đạt (Có + Cố ý khác + ½ Một phần, không tính Ngoài phạm vi): 143.5/186 = 77 %
+Đạt (Có + Cố ý khác + ½ Một phần, không tính Ngoài phạm vi): 146.5/186 = 79 %
 
 ## Thứ tự làm tiếp (việc người dùng Word gặp hằng ngày trước)
 

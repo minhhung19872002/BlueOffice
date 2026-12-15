@@ -956,3 +956,17 @@ test('Text from file inserts the file content', async ({ page }) => {
   await expect(text).toContainText('From file');
   await expect(text).not.toContainText('alert');
 });
+
+// References › Captions › Update Table and Index › Update Index refresh the fields.
+test('Update table of figures and update index refresh the fields', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.getByRole('tab', { name: 'References', exact: true }).click();
+  for (const id of ['references.updateFigures', 'references.updateIndex']) {
+    await page.locator(`[data-command="${id}"]`).first().click();
+    await expect(page.getByTestId('status-info')).toHaveText(/updated/i);
+  }
+});

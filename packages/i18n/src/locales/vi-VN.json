@@ -731,6 +731,8 @@
       "wordCount": "Đếm từ"
     },
     "references": {
+      "updateFigures": "Cập nhật bảng",
+      "updateIndex": "Cập nhật chỉ mục",
       "insertToc": "Mục lục",
       "updateToc": "Cập nhật mục lục",
       "insertCaption": "Chèn tiêu đề hình/bảng",

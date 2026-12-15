@@ -2945,6 +2945,10 @@ function EditorInner({
       run: () => run({ cmd: 'insertToc' }),
     });
     r.register({ id: 'references.updateToc', isEnabled: hasDoc, run: () => updateFields() });
+    // Captions › Update Table and Index › Update Index: the document's fields again
+    // (tables of figures and indexes are TOC / INDEX fields).
+    r.register({ id: 'references.updateFigures', isEnabled: hasDoc, run: () => updateFields() });
+    r.register({ id: 'references.updateIndex', isEnabled: hasDoc, run: () => updateFields() });
     r.register({
       id: 'references.updateFields',
       shortcut: 'F9',
@@ -5452,6 +5456,11 @@ function EditorInner({
               'commands.references.tableOfFigures',
               <ListTree size={SMALL} />,
             ),
+            s(
+              'references.updateFigures',
+              'commands.references.updateFigures',
+              <RefreshCw size={SMALL} />,
+            ),
           ],
         },
         {
@@ -5463,6 +5472,11 @@ function EditorInner({
               'references.insertIndex',
               'commands.references.insertIndex',
               <ListTree size={SMALL} />,
+            ),
+            s(
+              'references.updateIndex',
+              'commands.references.updateIndex',
+              <RefreshCw size={SMALL} />,
             ),
           ],
         },

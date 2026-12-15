@@ -167,9 +167,9 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Research › Search / Researcher | — | Ngoài phạm vi | dịch vụ tìm kiếm của Microsoft |
 | Citations › Insert Citation, Manage Sources, Style, Bibliography | Có đủ | Có | |
 | Captions › Insert Caption, Table of Figures, Cross-reference | Có đủ | Có | |
-| Captions › Update Table (of figures) | Update fields | Một phần | |
+| Captions › Update Table (of figures) | Update table | Có | cập nhật các trường của tài liệu (bảng hình là trường TOC) |
 | Index › Mark Entry, Insert Index | Mark entry, Insert index | Có | |
-| Index › Update Index | Update fields | Một phần | |
+| Index › Update Index | Update index | Có | cập nhật các trường (chỉ mục là trường INDEX) |
 | Table of Authorities › Mark Citation, Insert | Mark citation, Insert table of authorities | Có | |
 | Fields (Update, codes, lock, unlink) | Fields group | Cố ý khác | Word chỉ có qua phím tắt / menu chuột phải; BlueDoc thêm nhóm |
 

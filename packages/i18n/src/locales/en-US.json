@@ -731,6 +731,8 @@
       "wordCount": "Word Count"
     },
     "references": {
+      "updateFigures": "Update table",
+      "updateIndex": "Update index",
       "insertToc": "Table of contents",
       "updateToc": "Update table",
       "insertCaption": "Insert caption",

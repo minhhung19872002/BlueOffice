@@ -309,3 +309,30 @@ test('View page movement side to side and vertical', async ({ page }) => {
     return a && b ? b.y > a.y + a.height - 2 : false;
   }).toBe(true);
 });
+
+// Mailings › Preview Results › First / Last record.
+test('Mailings first and last record previews', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.getByRole('tab', { name: 'Mailings', exact: true }).click();
+  const chooser = page.waitForEvent('filechooser');
+  await page.locator('[data-command="mailings.selectRecipients"]').first().click();
+  await (await chooser).setFiles({
+    name: 'people.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('Name\nAlice\nBob\nCarol\n'),
+  });
+  await page.getByTestId('merge-field').filter({ hasText: 'Name' }).click();
+  const record = page.getByTestId('merge-record');
+  await page.locator('[data-command="mailings.lastRecord"]').first().click();
+  await expect(record).toHaveValue('3');
+  await page.locator('[data-command="mailings.firstRecord"]').first().click();
+  await expect(record).toHaveValue('1');
+  await record.fill('2');
+  await expect(record).toHaveValue('2');
+  await page.locator('[data-command="mailings.nextRecord"]').first().click();
+  await expect(record).toHaveValue('3');
+});

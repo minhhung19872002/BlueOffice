@@ -451,6 +451,16 @@
   border-color: transparent;
 }
 
+.recordBox {
+  width: 48px;
+  min-height: 24px;
+  padding: 1px 4px;
+  border: 1px solid var(--bo-border);
+  border-radius: 3px;
+  background: var(--bo-surface, transparent);
+  color: inherit;
+}
+
 .menuHeading {
   padding: 4px 8px 2px;
   color: var(--bo-text-muted);

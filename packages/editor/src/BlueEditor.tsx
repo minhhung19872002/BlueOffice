@@ -191,6 +191,8 @@ import {
   PanelRight,
   Pilcrow,
   ArrowDownAZ,
+  ChevronsRight,
+  ChevronsLeft,
   Printer,
   Redo2,
   RectangleHorizontal,
@@ -2628,6 +2630,24 @@ function EditorInner({
       id: 'mailings.nextRecord',
       isEnabled: hasData,
       run: (s) => run({ cmd: 'mergePreview', record: (mg(s)?.preview ?? -1) + 1 }),
+    });
+    // Mailings › Preview Results › First / Last record.
+    r.register({
+      id: 'mailings.firstRecord',
+      isEnabled: hasData,
+      run: () => run({ cmd: 'mergePreview', record: 0 }),
+    });
+    r.register({
+      id: 'mailings.lastRecord',
+      isEnabled: hasData,
+      run: (s) =>
+        run({ cmd: 'mergePreview', record: Math.max(0, (mg(s)?.active ?? mg(s)?.count ?? 1) - 1) }),
+    });
+    // Mailings › Write & Insert Fields › Update Labels: the first label's layout to all labels.
+    r.register({
+      id: 'mailings.updateLabels',
+      isEnabled: hasDoc,
+      run: () => run({ cmd: 'mergeUpdateLabels' }),
     });
     r.register({
       id: 'mailings.previousRecord',
@@ -5230,6 +5250,7 @@ function EditorInner({
                 )}
               />,
             ),
+            sl('mailings.updateLabels', 'commands.mailings.updateLabels', <RefreshCw size={SMALL} />),
           ],
         },
         {
@@ -5242,7 +5263,29 @@ function EditorInner({
               'commands.mailings.previousRecord',
               <ChevronLeft size={SMALL} />,
             ),
+            // Go to Record: the previewed record's number, typed to jump to another one.
+            custom(
+              'mailings.goToRecord',
+              <input
+                type="number"
+                min={1}
+                max={state.merge?.active ?? state.merge?.count ?? 1}
+                className={styles.recordBox}
+                data-testid="merge-record"
+                aria-label={t('commands.mailings.goToRecord')}
+                disabled={state.merge?.preview == null}
+                value={state.merge?.preview == null ? '' : state.merge.preview + 1}
+                onChange={(e) => {
+                  const n = Number(e.target.value);
+                  if (Number.isInteger(n) && n >= 1) {
+                    void runCommand({ cmd: 'mergePreview', record: n - 1 });
+                  }
+                }}
+              />,
+            ),
             s('mailings.nextRecord', 'commands.mailings.nextRecord', <ChevronRight size={SMALL} />),
+            s('mailings.firstRecord', 'commands.mailings.firstRecord', <ChevronsLeft size={SMALL} />),
+            s('mailings.lastRecord', 'commands.mailings.lastRecord', <ChevronsRight size={SMALL} />),
           ],
         },
         {

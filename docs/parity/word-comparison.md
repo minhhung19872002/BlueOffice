@@ -185,8 +185,8 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Insert Merge Field | Insert merge field | Có | |
 | Rules | Rules | Có | |
 | Match Fields | — | Chưa | |
-| Update Labels | (lệnh engine `mergeUpdateLabels`) | Một phần | chưa có nút |
-| Preview Results, First / Previous / Next / Last | Preview results, Previous, Next | Một phần | chưa có First / Last / Find recipient |
+| Update Labels | Update labels | Có | |
+| Preview Results, First / Previous / Next / Last, Go to Record | Preview results, First, Previous, ô số bản ghi, Next, Last | Một phần | chưa có Find Recipient |
 | Check for Errors | — | Chưa | |
 | Finish & Merge (in, tài liệu, email) | Merge to document, Merge to PDF, Finish & merge | Một phần | chưa gửi email |
 

@@ -1265,6 +1265,34 @@ test('Border painter paints the cells it reaches', async ({ page }) => {
   expect((await shot()).equals(still)).toBe(true);
 });
 
+// Borders and Shading › Page Border: the section's page borders from the same dialog; the
+// paragraph tabs keep their settings when the person comes back to them.
+test('Borders and shading has a page border tab', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.keyboard.insertText('Page with a border');
+  await page.addStyleTag({ content: '[data-testid="caret"] { visibility: hidden !important; }' });
+  const canvas = page.locator('canvas').first();
+  const before = await canvas.screenshot();
+  await page.getByTestId('paragraph-borders').click();
+  await page.locator('[data-border="dialog"]').click();
+  await page.getByTestId('pb-style').selectOption('double');
+  await page.getByTestId('pb-tab-page').click();
+  const pageDialog = page.getByTestId('page-borders-dialog');
+  await expect(pageDialog).toBeVisible();
+  await expect(pageDialog.getByRole('heading')).toHaveText('Borders and Shading');
+  await pageDialog.getByTestId('pb-tab-borders').click();
+  await expect(page.getByTestId('pb-style')).toHaveValue('double');
+  await page.getByTestId('pb-tab-page').click();
+  await pageDialog.getByTestId('borders-setting-box').click();
+  await pageDialog.getByTestId('page-borders-ok').click();
+  await expect(pageDialog).toHaveCount(0);
+  await expect.poll(async () => (await canvas.screenshot()).equals(before)).toBe(false);
+});
+
 // Design › Set as Default: new blank documents start with the chosen design.
 test('Design set as default applies to new documents', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
@@ -1954,6 +1982,33 @@ test('Built-in text boxes insert with placeholder text', async ({ page }) => {
   const qat = page.getByRole('toolbar', { name: 'Quick access' });
   await page.keyboard.press('Control+z');
   await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+z');
+  await expect(qat.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
+});
+
+// Insert › Table › Draw Table: a box drawn on the page makes a one-cell table, a vertical
+// line in it splits the cell; the pencil stays on until Esc; each stroke is one undo step.
+test('Draw table makes a table and splits its cell', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.addStyleTag({ content: '[data-testid="caret"] { visibility: hidden !important; }' });
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+  await page.locator('[data-command="table.draw"]').first().click();
+  // A 216 × 40 pt box from the start of the text area (85, 72) pt.
+  await pageDrag(page, 86, 74, 216, 40);
+  await expect(page.getByRole('tab', { name: 'Table', exact: true })).toBeVisible();
+  const canvas = page.locator('canvas').first();
+  const oneCell = await canvas.screenshot();
+  // A vertical line in the middle of the cell: two columns.
+  await pageDrag(page, 190, 78, 0, 30);
+  await expect.poll(async () => (await canvas.screenshot()).equals(oneCell)).toBe(false);
+  await page.keyboard.press('Escape');
+  const qat = page.getByRole('toolbar', { name: 'Quick access' });
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await canvas.screenshot()).equals(oneCell)).toBe(true);
   await page.keyboard.press('Control+z');
   await expect(qat.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
 });

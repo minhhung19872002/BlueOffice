@@ -286,12 +286,13 @@ export class DocController {
    * the object is drawn or drawing is cancelled.
    */
   private drawArmed: {
-    cmd: Extract<EditCommand, { cmd: 'insertShape' }>;
+    /** The object to insert, or `table` for the Draw Table pencil (stays on until Esc). */
+    cmd: Extract<EditCommand, { cmd: 'insertShape' }> | 'table';
     onEnd: () => void;
     start?: { page: number; x: number; y: number };
   } | null = null;
 
-  armDraw(cmd: Extract<EditCommand, { cmd: 'insertShape' }>, onEnd: () => void): void {
+  armDraw(cmd: Extract<EditCommand, { cmd: 'insertShape' }> | 'table', onEnd: () => void): void {
     this.drawArmed?.onEnd();
     this.drawArmed = { cmd, onEnd };
   }
@@ -347,16 +348,63 @@ export class DocController {
     }
   }
 
+  /**
+   * Draw Table pencil stroke from `from` to `to` (page points), one undo step: outside a
+   * table a box makes a one-cell table of that size; in a cell a vertical line splits it
+   * into two columns and a horizontal one adds a row below.
+   */
+  private async drawTable(
+    from: { page: number; x: number; y: number },
+    to: { x: number; y: number },
+  ): Promise<void> {
+    const dx = Math.abs(to.x - from.x);
+    const dy = Math.abs(to.y - from.y);
+    if (dx < 4 && dy < 4) return;
+    const depth = (await this.run({ cmd: 'historyLen' }))?.count ?? null;
+    try {
+      const at = await this.run({
+        cmd: 'click',
+        page: from.page,
+        x: Math.min(from.x, to.x),
+        y: Math.min(from.y, to.y),
+        extend: false,
+        count: 1,
+      });
+      if (at?.format?.table) {
+        await this.run({
+          cmd: 'tableEdit',
+          edit: dy > dx ? { kind: 'splitCell' } : { kind: 'insertRow', below: true },
+        });
+        return;
+      }
+      if (dx < 12 || dy < 6) return;
+      const r = await this.run({ cmd: 'insertTable', rows: 1, cols: 1 });
+      if (!r?.format?.table) return;
+      // Sizes in twips (20 per point).
+      await this.run({
+        cmd: 'tableEdit',
+        edit: { kind: 'columnWidth', twips: Math.round(dx * 20) },
+      });
+      await this.run({ cmd: 'tableEdit', edit: { kind: 'rowHeight', twips: Math.round(dy * 20) } });
+    } finally {
+      if (depth !== null) await this.run({ cmd: 'mergeHistory', since: depth });
+    }
+  }
+
   pointer(e: PagePointer): void {
     const armed = this.drawArmed;
     if (armed) {
       if (e.type === 'down') armed.start = { page: e.page, x: e.x, y: e.y };
       else if (e.type === 'up' && armed.start) {
-        this.drawArmed = null;
         const start = armed.start;
-        void this.drawObject(armed.cmd, start, e.page === start.page ? e : start).finally(
-          armed.onEnd,
-        );
+        const end = e.page === start.page ? e : start;
+        if (armed.cmd === 'table') {
+          armed.start = undefined;
+          void this.drawTable(start, end);
+        } else {
+          this.drawArmed = null;
+          void this.drawObject(armed.cmd, start, end).finally(armed.onEnd);
+        }
       }
       return;
     }

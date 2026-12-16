@@ -619,7 +619,19 @@ export function bordersCommand(
 }
 
 /** Page borders dialog: setting, line or art style, colour, width, edges, apply to, offset. */
-export function PageBordersDialog({ run, onClose }: { run: Run; onClose: () => void }) {
+export function PageBordersDialog({
+  run,
+  onClose,
+  title,
+  tabs,
+}: {
+  run: Run;
+  onClose: () => void;
+  /** Title when shown as the Page Border tab of Borders and Shading. */
+  title?: string;
+  /** That dialog's tab strip, above the page border settings. */
+  tabs?: ReactNode;
+}) {
   const { t } = useTranslation();
   const [design, setDesign] = useState<DesignState | null>(null);
   const [setting, setSetting] = useState<Setting>('box');
@@ -678,7 +690,7 @@ export function PageBordersDialog({ run, onClose }: { run: Run; onClose: () => v
     <Dialog
       open
       onOpenChange={(o) => !o && onClose()}
-      title={t('design.borders.title')}
+      title={title ?? t('design.borders.title')}
       width={560}
       testId="page-borders-dialog"
       footer={
@@ -700,6 +712,7 @@ export function PageBordersDialog({ run, onClose }: { run: Run; onClose: () => v
         </>
       }
     >
+      {tabs}
       <div className={own.columns}>
         <div className={own.settings} role="radiogroup" aria-label={t('design.borders.setting')}>
           {(['none', 'box', 'shadow', 'custom'] as const).map((s) => (

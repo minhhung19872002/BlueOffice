@@ -3,6 +3,7 @@ import type { BorderPen, EditCommand, EditResult } from '@blueoffice/platform';
 import { Dialog } from '@blueoffice/ui';
 import { useEffect, useState } from 'react';
 import styles from './Editor.module.css';
+import { PageBordersDialog } from './PageBackgroundDialogs';
 
 type Run = (cmd: EditCommand) => Promise<EditResult | null>;
 type Setting = 'none' | 'box' | 'shadow' | 'custom';
@@ -41,7 +42,7 @@ export function ParagraphBordersDialog({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const [tab, setTab] = useState<'borders' | 'shading'>('borders');
+  const [tab, setTab] = useState<'borders' | 'page' | 'shading'>('borders');
   const [setting, setSetting] = useState<Setting>(query ? 'none' : 'box');
   /** Borders are sent only when the person changed them (a fill alone keeps them). */
   const [bordersTouched, setBordersTouched] = useState(false);
@@ -117,6 +118,36 @@ export function ParagraphBordersDialog({
       ? `${Math.max(1, Math.round(width / 4))}px ${cssStyle(style)} #${auto ? '000000' : color}`
       : '1px dashed transparent';
 
+  // Borders / Page Border / Shading, as in desktop word processors.
+  const tabs = (
+    <div role="tablist" className={styles.fieldset}>
+      {(['borders', 'page', 'shading'] as const).map((k) => (
+        <button
+          key={k}
+          type="button"
+          role="tab"
+          aria-selected={tab === k}
+          data-testid={`pb-tab-${k}`}
+          className={styles.dialogButton}
+          onClick={() => setTab(k)}
+        >
+          {t(`paragraphBordersDialog.${k}`)}
+        </button>
+      ))}
+    </div>
+  );
+  // Page Border: the page borders of the section (Design › Page Borders), same dialog title.
+  if (tab === 'page') {
+    return (
+      <PageBordersDialog
+        run={run}
+        onClose={onClose}
+        title={t('paragraphBordersDialog.title')}
+        tabs={tabs}
+      />
+    );
+  }
+
   return (
     <Dialog
       open
@@ -140,21 +171,7 @@ export function ParagraphBordersDialog({
         </>
       }
     >
-      <div role="tablist" className={styles.fieldset}>
-        {(['borders', 'shading'] as const).map((k) => (
-          <button
-            key={k}
-            type="button"
-            role="tab"
-            aria-selected={tab === k}
-            data-testid={`pb-tab-${k}`}
-            className={styles.dialogButton}
-            onClick={() => setTab(k)}
-          >
-            {t(`paragraphBordersDialog.${k}`)}
-          </button>
-        ))}
-      </div>
+      {tabs}
       {tab === 'borders' ? (
         <div
           role="tabpanel"

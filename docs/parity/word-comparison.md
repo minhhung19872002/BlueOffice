@@ -67,7 +67,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Paragraph › Align L/C/R/Justify | Có | Có | |
 | Paragraph › Line and Paragraph Spacing | Line spacing | Có | |
 | Paragraph › Shading | Shading | Có | |
-| Paragraph › Borders (menu + Borders and Shading) | Borders, Horizontal Line, Borders and Shading… | Một phần | 8 kiểu viền + đường kẻ ngang (đoạn riêng có viền dưới) + hộp thoại (kiểu, độ dày, màu, cạnh, đổ bóng, tô nền); chưa có Draw Table, viền trang trong cùng hộp thoại |
+| Paragraph › Borders (menu + Borders and Shading) | Borders, Horizontal Line, Borders and Shading… | Một phần | 8 kiểu viền + đường kẻ ngang (đoạn riêng có viền dưới) + hộp thoại Borders / Page Border / Shading (kiểu, độ dày, màu, cạnh, đổ bóng, tô nền, viền trang); chưa có Draw Table |
 | Paragraph › hộp thoại Paragraph | Paragraph… (Home / Layout) | Có | thụt lề (cả Mirror indents), giãn cách, cấp dàn ý, ngắt dòng / trang (hiện giá trị đang có theo style), Tabs… |
 | Styles › gallery | Styles gallery | Có | |
 | Styles › ngăn Styles | Styles pane | Có | |
@@ -87,7 +87,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Pages › Cover Page | Cover page | Có | chưa có Remove Current Cover Page cho trang bìa chèn từ thư viện khối (engine chưa bọc content control Cover Pages — cần Rust) |
 | Pages › Blank Page | Blank page | Có | một bước hoàn tác |
 | Pages › Page Break | Page break | Có | |
-| Tables › Table (lưới, Insert Table, Draw, Convert text, Excel, Quick Tables) | Table, Text to table…, Quick Tables (danh sách, ma trận, tiêu đề phụ, lịch tháng) | Một phần | chưa có Draw Table, bảng tính nhúng |
+| Tables › Table (lưới, Insert Table, Draw, Convert text, Excel, Quick Tables) | Table, Text to table…, Draw Table (khung → bảng 1 ô, kẻ dọc tách cột, kẻ ngang thêm hàng), Quick Tables (danh sách, ma trận, tiêu đề phụ, lịch tháng) | Một phần | kẻ ngang thêm cả hàng (chưa tách riêng một ô theo chiều dọc), chưa có tẩy; chưa có bảng tính nhúng |
 | Illustrations › Pictures | Picture | Có | |
 | Illustrations › Shapes | Shapes (14 hình: chữ nhật, bầu dục, tam giác, thoi, đa giác, mũi tên, sao, chú thích) | Một phần | chọn hình rồi kéo trên trang để vẽ (bấm: cỡ mặc định, Esc huỷ), kéo thân để dời, góc dưới phải để đổi cỡ; chưa đủ thư viện hình, chưa có tay nắm ở các cạnh |
 | Illustrations › Icons | Icons | Có | thư viện riêng |

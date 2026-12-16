@@ -819,6 +819,7 @@
       "formula": "Công thức…",
       "toText": "Đổi bảng thành văn bản…",
       "fromText": "Đổi văn bản thành bảng…",
+      "draw": "Vẽ bảng",
       "textDirection": "Xoay chữ",
       "wrap": "Cho chữ bao quanh bảng"
     },
@@ -17764,6 +17765,7 @@
   "paragraphBordersDialog": {
     "title": "Viền và tô nền",
     "borders": "Viền",
+    "page": "Viền trang",
     "shading": "Tô nền",
     "setting": "Kiểu đặt",
     "settings": {

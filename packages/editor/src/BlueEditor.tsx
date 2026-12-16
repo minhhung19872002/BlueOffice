@@ -300,6 +300,7 @@ import {
   Rows2,
   RotateCcw,
   BookA,
+  PencilLine,
 } from 'lucide-react';
 import { docScriptHost, recordEngine, ScriptPane, ScriptRecorder } from '@blueoffice/script';
 import { docSelection, useAddins } from '@blueoffice/addins';
@@ -1671,7 +1672,7 @@ function EditorInner({
   const [pictureHub] = useState(() => new PictureActionsHub());
   const [shortcutsShown, setShortcutsShown] = useState(false);
   // Insert › Shapes / Text Box: the next press on the page draws the object (crosshair).
-  const armDraw = (cmd: Extract<EditCommand, { cmd: 'insertShape' }>) => {
+  const armDraw = (cmd: Extract<EditCommand, { cmd: 'insertShape' }> | 'table') => {
     const c = controller.current;
     const host = viewHost.current;
     if (!c) return;
@@ -2509,6 +2510,15 @@ function EditorInner({
       id: 'insert.table',
       isEnabled: hasDoc,
       run: () => run({ cmd: 'insertTable', rows: 3, cols: 3 }),
+    });
+    // Insert › Table › Draw Table: a pencil on the page until Esc.
+    r.register({
+      id: 'table.draw',
+      isEnabled: hasDoc,
+      run: () => {
+        armDraw('table');
+        view.current?.focus();
+      },
     });
     r.register({
       id: 'insert.image',
@@ -5569,6 +5579,7 @@ function EditorInner({
           items: [
             item('insert.table', 'commands.insert.table', <Table size={ICON} />),
             s('table.fromText', 'commands.table.fromText', <Table2 size={SMALL} />),
+            s('table.draw', 'commands.table.draw', <PencilLine size={SMALL} />),
             custom(
               'insert.quickTables',
               <QuickTablesMenu

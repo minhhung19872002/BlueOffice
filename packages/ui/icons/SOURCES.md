@@ -70,6 +70,7 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `edit.fillRight` | Lucide (ISC) `ArrowRightToLine` |
 | `edit.find` | Lucide (ISC) `Search` |
 | `edit.goto` | Lucide (ISC) `LocateFixed` |
+| `edit.goTo` | Lucide (ISC) `ArrowRightToLine` |
 | `edit.paste` | Lucide (ISC) `ClipboardPaste` |
 | `edit.pasteSpecial` | Lucide (ISC) `ClipboardType` |
 | `edit.redo` | Lucide (ISC) `Redo2` |
@@ -164,6 +165,7 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `format.phoneticGuide` | Lucide (ISC) `Languages` |
 | `format.shrink` | Lucide (ISC) `AArrowDown` |
 | `format.shrinkStep` | Lucide (ISC) `AArrowDown` |
+| `format.sort` | Lucide (ISC) `ArrowDownAZ` |
 | `format.strike` | Lucide (ISC) `Strikethrough` |
 | `format.subscript` | Lucide (ISC) `Subscript` |
 | `format.superscript` | Lucide (ISC) `Superscript` |
@@ -328,6 +330,7 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `view.collaborators` | Lucide (ISC) `Users` |
 | `view.density` | Lucide (ISC) `Rows4` |
 | `view.fitWidth` | Lucide (ISC) `Maximize2` |
+| `view.formattingMarks` | Lucide (ISC) `Pilcrow` |
 | `view.freezeFirstCol` | Lucide (ISC) `PanelLeft` |
 | `view.freezePanes` | Lucide (ISC) `Snowflake` |
 | `view.freezeTopRow` | Lucide (ISC) `PanelTop` |

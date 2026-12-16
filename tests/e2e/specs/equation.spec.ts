@@ -21,7 +21,8 @@ test('inserts an equation, switches its format, keeps it after save and reopen',
 
   // Insert x^2+1 typed in UnicodeMath.
   await page.getByRole('tab', { name: 'Chèn' }).click();
-  await expect(cmd(page, 'equation.linear')).toBeDisabled();
+  // No equation yet: no Equation tab.
+  await expect(page.getByRole('tab', { name: 'Phương trình', exact: true })).toHaveCount(0);
   await cmd(page, 'insert.equation').click();
   const dialog = page.getByTestId('equation-dialog');
   await dialog.getByTestId('equation-input').fill('x^2+1');
@@ -30,7 +31,8 @@ test('inserts an equation, switches its format, keeps it after save and reopen',
   // The equation is one object: "Ta có" + equation.
   await expect(page.getByTestId('status-words')).toHaveText('3 từ');
 
-  // Linear form, then built up again.
+  // Linear form, then built up again (Equation tab, shown while the caret is at it).
+  await page.getByRole('tab', { name: 'Phương trình', exact: true }).click();
   await expect(cmd(page, 'equation.linear')).toBeEnabled();
   await cmd(page, 'equation.linear').click();
   await expect(cmd(page, 'equation.professional')).toBeEnabled();

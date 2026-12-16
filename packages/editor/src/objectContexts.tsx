@@ -37,7 +37,10 @@ export function docObjectTabs(t: T, item: Item, contexts: readonly RibbonContext
           {
             id: 'equationEdit',
             label: t('ribbon.objectTabs.groupEquation'),
-            items: [item('insert.equation', 'commands.insert.equation', <Sigma size={ICON} />)],
+            items: [
+              item('insert.equation', 'commands.insert.equation', <Sigma size={ICON} />),
+              item('equation.editInPlace', 'commands.equation.editInPlace', <Pencil size={ICON} />),
+            ],
           },
           {
             id: 'equationConvert',

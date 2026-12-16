@@ -60,6 +60,7 @@
       "view": "Xem",
       "references": "Tham chiếu",
       "mailings": "Gửi thư",
+      "developer": "Nhà phát triển",
       "review": "Xem lại",
       "table": "Bảng",
       "tableDesign": "Thiết kế bảng",
@@ -140,6 +141,9 @@
       "window": "Cửa sổ",
       "buildingBlocks": "Khối dựng sẵn",
       "illustrations": "Minh họa",
+      "tables": "Bảng",
+      "controls": "Điều khiển",
+      "media": "Phương tiện",
       "text": "Văn bản"
     },
     "comingLater": "Sẽ có ở phiên bản sau"

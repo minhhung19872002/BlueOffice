@@ -2001,14 +2001,17 @@ test('Draw table makes a table and splits its cell', async ({ page }) => {
   await pageDrag(page, 86, 74, 216, 40);
   await expect(page.getByRole('tab', { name: 'Table', exact: true })).toBeVisible();
   const canvas = page.locator('canvas').first();
-  const oneCell = await canvas.screenshot();
+  // The status bar lies over the canvas: masked so only the page is compared.
+  const mask = [page.getByTestId('status-bar')];
+  const shot = () => canvas.screenshot({ mask });
+  const oneCell = await shot();
   // A vertical line in the middle of the cell: two columns.
   await pageDrag(page, 190, 78, 0, 30);
-  await expect.poll(async () => (await canvas.screenshot()).equals(oneCell)).toBe(false);
+  await expect.poll(async () => (await shot()).equals(oneCell)).toBe(false);
   await page.keyboard.press('Escape');
   const qat = page.getByRole('toolbar', { name: 'Quick access' });
   await page.keyboard.press('Control+z');
-  await expect.poll(async () => (await canvas.screenshot()).equals(oneCell)).toBe(true);
+  await expect.poll(async () => (await shot()).equals(oneCell)).toBe(true);
   await page.keyboard.press('Control+z');
   await expect(qat.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
 });

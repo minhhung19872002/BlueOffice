@@ -96,8 +96,8 @@ export function QuickTablesMenu({
       testId="quick-tables"
       trigger={
         <>
+          {/* Icon only, beside Convert to table and Draw table; the name is the tooltip. */}
           <TableProperties size={16} />
-          <span>{label}</span>
           <ChevronDown size={12} />
         </>
       }

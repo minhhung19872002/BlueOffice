@@ -60,6 +60,7 @@
       "view": "View",
       "references": "References",
       "mailings": "Mailings",
+      "developer": "Developer",
       "review": "Review",
       "table": "Table",
       "tableDesign": "Table Design",
@@ -140,6 +141,9 @@
       "window": "Window",
       "buildingBlocks": "Building blocks",
       "illustrations": "Illustrations",
+      "tables": "Tables",
+      "controls": "Controls",
+      "media": "Media",
       "text": "Text"
     },
     "comingLater": "Coming in a later release"

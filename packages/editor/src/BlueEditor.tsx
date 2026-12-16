@@ -225,7 +225,6 @@ import {
   Scaling,
   Scissors,
   Search,
-  SeparatorHorizontal,
   Share2,
   SquareDashedMousePointer,
   SquareSplitVertical,
@@ -5574,124 +5573,55 @@ function EditorInner({
       label: t('ribbon.tabs.insert'),
       groups: [
         {
-          id: 'objects',
-          label: t('ribbon.groups.insertObjects'),
+          // Insert › Pages, Tables, Illustrations… laid out as word processors do (one ribbon
+          // high: a large button, then columns of three small ones).
+          id: 'pages',
+          stacked: true,
+          label: t('ribbon.groups.pages'),
+          items: [
+            custom(
+              'insert.coverPageGallery',
+              <BlockGalleryMenu
+                groups={['coverPage']}
+                label={t('commands.insert.coverPage')}
+                icon={<LayoutTemplate size={16} />}
+                testId="cover-page-gallery"
+                disabled={noDoc}
+                run={runFocus}
+                query={queryCommand}
+                page={blockPage}
+                actions={[blockAction('insert.blocksOrganizer', 'commands.insert.blocksOrganizer')]}
+              />,
+            ),
+            sl('insert.blankPage', 'commands.insert.blankPage', <FilePlus size={SMALL} />),
+            sl(
+              'insert.pageBreak',
+              'commands.insert.pageBreak',
+              <SquareSplitVertical size={SMALL} />,
+            ),
+          ],
+        },
+        {
+          id: 'tables',
+          label: t('ribbon.groups.tables'),
           items: [
             item('insert.table', 'commands.insert.table', <Table size={ICON} />),
             s('table.fromText', 'commands.table.fromText', <Table2 size={SMALL} />),
             s('table.draw', 'commands.table.draw', <PencilLine size={SMALL} />),
-            custom(
-              'insert.quickTables',
-              <QuickTablesMenu
-                disabled={noDoc}
-                onPick={(kind) =>
-                  void (async () => {
-                    const spec = quickTableSpec(kind, (k) => t(k), state.language);
-                    for (const cmd of quickTableCommands(spec, DEFAULT_LOOK_OPTIONS)) {
-                      await controller.current?.run(cmd);
-                    }
-                    focusDoc();
-                  })()
-                }
-              />,
-            ),
-            item('insert.image', 'commands.insert.image', <Image size={ICON} />),
-            custom(
-              'insert.shapes',
-              <ShapesMenu
-                disabled={noDoc}
-                onPick={(shape) => {
-                  armDraw({
-                    cmd: 'insertShape',
-                    preset: shape.preset,
-                    width: shape.size[0],
-                    height: shape.size[1],
-                  });
-                  focusDoc();
-                }}
-              />,
-            ),
-            ...(registry.has('insert.screenshot')
-              ? [
-                  s('insert.screenshot', 'commands.insert.screenshot', <Camera size={SMALL} />),
-                  s(
-                    'insert.screenClipping',
-                    'commands.insert.screenClipping',
-                    <Crop size={SMALL} />,
-                  ),
-                ]
-              : []),
-            item('insert.onlineVideo', 'commands.insert.onlineVideo', <Film size={ICON} />),
-            item('object.insert', 'commands.object.insert', <FileSpreadsheet size={ICON} />),
-            s('insert.textFromFile', 'commands.insert.textFromFile', <FileText size={SMALL} />),
-            s('object.updateLinks', 'commands.object.updateLinks', <RefreshCw size={SMALL} />),
-            item('insert.smartart', 'commands.insert.smartart', <Network size={ICON} />),
-            item('insert.chart', 'commands.insert.chart', <ChartColumn size={ICON} />),
-          ],
-        },
-        {
-          id: 'symbols',
-          label: t('ribbon.groups.symbols'),
-          items: [
-            item('insert.symbol', 'commands.insert.symbol', <Omega size={ICON} />),
-            item('insert.icon', 'commands.insert.icon', <Shapes size={ICON} />),
-            item('insert.dropCap', 'commands.insert.dropCap', <Type size={ICON} />),
-          ],
-        },
-        {
-          id: 'equation',
-          label: t('ribbon.groups.equation'),
-          items: [
-            item('insert.equation', 'commands.insert.equation', <Sigma size={ICON} />),
-            s(
-              'equation.professional',
-              'commands.equation.professional',
-              <SquareFunction size={SMALL} />,
-            ),
-            s('equation.linear', 'commands.equation.linear', <TextCursorInput size={SMALL} />),
-            s('equation.editInPlace', 'commands.equation.editInPlace', <Pencil size={SMALL} />),
-          ],
-        },
-        {
-          // Fields, controls and the signature line, as word processors group them under Text.
-          id: 'text',
-          label: t('ribbon.groups.text'),
-          items: [
             {
               ...custom(
-                'insert.textBox',
-                <TextBoxMenu
+                'insert.quickTables',
+                <QuickTablesMenu
                   disabled={noDoc}
-                  onDraw={() => {
-                    void registry.execute('insert.textBox', store.getState());
-                    focusDoc();
-                  }}
-                  onPick={(preset) => {
-                    const c = controller.current;
-                    if (c) {
-                      void insertDocTextBox(c, preset, t('textBoxes.placeholder')).then(focusDoc);
-                    }
-                  }}
-                />,
-              ),
-              size: 'large' as const,
-            },
-            s('insert.field', 'commands.insert.field', <Braces size={SMALL} />),
-            s('insert.control', 'commands.insert.control', <ListChecks size={SMALL} />),
-            s('insert.xmlMapping', 'commands.insert.xmlMapping', <FileCode size={SMALL} />),
-            s('insert.signatureLine', 'commands.insert.signatureLine', <PenLine size={SMALL} />),
-            s('insert.dateTime', 'commands.insert.dateTime', <CalendarClock size={SMALL} />),
-            {
-              ...custom(
-                'insert.wordArt',
-                <WordArtMenu
-                  disabled={noDoc}
-                  onPick={(style) => {
-                    const c = controller.current;
-                    if (c) {
-                      void insertDocWordArt(c, style, t('wordArt.placeholder')).then(focusDoc);
-                    }
-                  }}
+                  onPick={(kind) =>
+                    void (async () => {
+                      const spec = quickTableSpec(kind, (k) => t(k), state.language);
+                      for (const cmd of quickTableCommands(spec, DEFAULT_LOOK_OPTIONS)) {
+                        await controller.current?.run(cmd);
+                      }
+                      focusDoc();
+                    })()
+                  }
                 />,
               ),
               size: 'small' as const,
@@ -5699,44 +5629,47 @@ function EditorInner({
           ],
         },
         {
-          id: 'formFields',
-          label: t('ribbon.groups.formFields'),
+          id: 'illustrations',
+          label: t('ribbon.groups.illustrations'),
           items: [
-            item('insert.formText', 'commands.insert.formText', <TextCursorInput size={ICON} />),
-            s('insert.formCheckBox', 'commands.insert.formCheckBox', <SquareCheck size={SMALL} />),
-            s(
-              'insert.formDropDown',
-              'commands.insert.formDropDown',
-              <SquareChevronDown size={SMALL} />,
-            ),
-            s(
-              'insert.formProperties',
-              'commands.insert.formProperties',
-              <SlidersHorizontal size={SMALL} />,
-            ),
-            item(
-              'review.protectForms',
-              'commands.review.protectForms',
-              <LockKeyhole size={ICON} />,
-            ),
+            item('insert.image', 'commands.insert.image', <Image size={ICON} />),
+            {
+              ...custom(
+                'insert.shapes',
+                <ShapesMenu
+                  disabled={noDoc}
+                  onPick={(shape) => {
+                    armDraw({
+                      cmd: 'insertShape',
+                      preset: shape.preset,
+                      width: shape.size[0],
+                      height: shape.size[1],
+                    });
+                    focusDoc();
+                  }}
+                />,
+              ),
+              size: 'small' as const,
+            },
+            sl('insert.icon', 'commands.insert.icon', <Shapes size={SMALL} />),
+            sl('insert.smartart', 'commands.insert.smartart', <Network size={SMALL} />),
+            sl('insert.chart', 'commands.insert.chart', <ChartColumn size={SMALL} />),
+            ...(registry.has('insert.screenshot')
+              ? [
+                  sl('insert.screenshot', 'commands.insert.screenshot', <Camera size={SMALL} />),
+                  sl(
+                    'insert.screenClipping',
+                    'commands.insert.screenClipping',
+                    <Crop size={SMALL} />,
+                  ),
+                ]
+              : []),
           ],
         },
         {
-          id: 'pages',
-          label: t('ribbon.groups.pages'),
-          items: [
-            item('insert.blankPage', 'commands.insert.blankPage', <FilePlus size={ICON} />),
-            item(
-              'insert.pageBreak',
-              'commands.insert.pageBreak',
-              <SquareSplitVertical size={ICON} />,
-            ),
-            item(
-              'insert.sectionBreak',
-              'commands.insert.sectionBreak',
-              <SeparatorHorizontal size={ICON} />,
-            ),
-          ],
+          id: 'media',
+          label: t('ribbon.groups.media'),
+          items: [item('insert.onlineVideo', 'commands.insert.onlineVideo', <Film size={ICON} />)],
         },
         {
           id: 'links',
@@ -5805,42 +5738,84 @@ function EditorInner({
           ],
         },
         {
-          id: 'buildingBlocks',
-          stacked: true,
-          label: t('ribbon.groups.buildingBlocks'),
+          // Text box, then building blocks, WordArt, drop cap; signature line, date, object;
+          // fields and controls — small buttons in columns as word processors group them.
+          id: 'text',
+          label: t('ribbon.groups.text'),
           items: [
-            custom(
-              'insert.coverPageGallery',
-              <BlockGalleryMenu
-                groups={['coverPage']}
-                label={t('commands.insert.coverPage')}
-                icon={<LayoutTemplate size={16} />}
-                testId="cover-page-gallery"
-                disabled={noDoc}
-                run={runFocus}
-                query={queryCommand}
-                page={blockPage}
-                actions={[blockAction('insert.blocksOrganizer', 'commands.insert.blocksOrganizer')]}
-              />,
-            ),
-            custom(
-              'insert.buildingBlocks',
-              <BlockGalleryMenu
-                groups={['quickParts', 'textBox', 'table']}
-                label={t('commands.insert.buildingBlocks')}
-                icon={<LibraryBig size={16} />}
-                testId="building-blocks"
-                disabled={noDoc}
-                run={runFocus}
-                query={queryCommand}
-                page={blockPage}
-                actions={[
-                  blockAction('insert.autoText', 'commands.insert.autoText'),
-                  blockAction('insert.saveBlock', 'commands.insert.saveBlock'),
-                  blockAction('insert.blocksOrganizer', 'commands.insert.blocksOrganizer'),
-                ]}
-              />,
-            ),
+            {
+              ...custom(
+                'insert.textBox',
+                <TextBoxMenu
+                  disabled={noDoc}
+                  onDraw={() => {
+                    void registry.execute('insert.textBox', store.getState());
+                    focusDoc();
+                  }}
+                  onPick={(preset) => {
+                    const c = controller.current;
+                    if (c) {
+                      void insertDocTextBox(c, preset, t('textBoxes.placeholder')).then(focusDoc);
+                    }
+                  }}
+                />,
+              ),
+              size: 'large' as const,
+            },
+            {
+              ...custom(
+                'insert.buildingBlocks',
+                <BlockGalleryMenu
+                  groups={['quickParts', 'textBox', 'table']}
+                  label={t('commands.insert.buildingBlocks')}
+                  icon={<LibraryBig size={16} />}
+                  iconOnly
+                  testId="building-blocks"
+                  disabled={noDoc}
+                  run={runFocus}
+                  query={queryCommand}
+                  page={blockPage}
+                  actions={[
+                    blockAction('insert.autoText', 'commands.insert.autoText'),
+                    blockAction('insert.saveBlock', 'commands.insert.saveBlock'),
+                    blockAction('insert.blocksOrganizer', 'commands.insert.blocksOrganizer'),
+                  ]}
+                />,
+              ),
+              size: 'small' as const,
+            },
+            {
+              ...custom(
+                'insert.wordArt',
+                <WordArtMenu
+                  disabled={noDoc}
+                  onPick={(style) => {
+                    const c = controller.current;
+                    if (c) {
+                      void insertDocWordArt(c, style, t('wordArt.placeholder')).then(focusDoc);
+                    }
+                  }}
+                />,
+              ),
+              size: 'small' as const,
+            },
+            s('insert.dropCap', 'commands.insert.dropCap', <Type size={SMALL} />),
+            s('insert.signatureLine', 'commands.insert.signatureLine', <PenLine size={SMALL} />),
+            s('insert.dateTime', 'commands.insert.dateTime', <CalendarClock size={SMALL} />),
+            s('object.insert', 'commands.object.insert', <FileSpreadsheet size={SMALL} />),
+            s('insert.field', 'commands.insert.field', <Braces size={SMALL} />),
+            s('insert.textFromFile', 'commands.insert.textFromFile', <FileText size={SMALL} />),
+          ],
+        },
+        {
+          // Equation ▾ and Symbol ▾ stacked as word processors show them; the equation tools
+          // live on the Equation tab that shows while the caret is in an equation.
+          id: 'symbols',
+          stacked: true,
+          label: t('ribbon.groups.symbols'),
+          items: [
+            sl('insert.equation', 'commands.insert.equation', <Sigma size={SMALL} />),
+            sl('insert.symbol', 'commands.insert.symbol', <Omega size={SMALL} />),
           ],
         },
       ],
@@ -6556,6 +6531,45 @@ function EditorInner({
             sl('script.record', 'commands.view.recordScript', <CircleDot size={SMALL} />),
             sl('script.convertVba', 'commands.view.convertVba', <FileCode2 size={SMALL} />),
             sl('script.viewMacros', 'commands.view.viewMacros', <FileSearch size={SMALL} />),
+          ],
+        },
+      ],
+    },
+    {
+      // Developer: content controls, XML mapping and the classic (legacy) form fields with
+      // form protection, as word processors keep them out of Insert.
+      id: 'developer',
+      label: t('ribbon.tabs.developer'),
+      groups: [
+        {
+          id: 'controls',
+          label: t('ribbon.groups.controls'),
+          items: [
+            item('insert.control', 'commands.insert.control', <ListChecks size={ICON} />),
+            item('insert.xmlMapping', 'commands.insert.xmlMapping', <FileCode size={ICON} />),
+          ],
+        },
+        {
+          id: 'formFields',
+          label: t('ribbon.groups.formFields'),
+          items: [
+            item('insert.formText', 'commands.insert.formText', <TextCursorInput size={ICON} />),
+            s('insert.formCheckBox', 'commands.insert.formCheckBox', <SquareCheck size={SMALL} />),
+            s(
+              'insert.formDropDown',
+              'commands.insert.formDropDown',
+              <SquareChevronDown size={SMALL} />,
+            ),
+            s(
+              'insert.formProperties',
+              'commands.insert.formProperties',
+              <SlidersHorizontal size={SMALL} />,
+            ),
+            item(
+              'review.protectForms',
+              'commands.review.protectForms',
+              <LockKeyhole size={ICON} />,
+            ),
           ],
         },
       ],

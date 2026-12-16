@@ -183,6 +183,7 @@ export function BlockGalleryMenu({
   query,
   page,
   actions,
+  iconOnly = false,
 }: {
   groups: BlockGalleryGroup[];
   label: string;
@@ -194,6 +195,8 @@ export function BlockGalleryMenu({
   /** Page whose header / footer a header, footer or page number block replaces. */
   page: number;
   actions: BlockMenuAction[];
+  /** Icon and arrow only (a small button of the Text group); the name stays the tooltip. */
+  iconOnly?: boolean;
 }) {
   const { t } = useTranslation();
   return (
@@ -204,7 +207,7 @@ export function BlockGalleryMenu({
       trigger={
         <>
           {icon}
-          <span className={own.triggerLabel}>{label}</span>
+          {!iconOnly && <span className={own.triggerLabel}>{label}</span>}
           <ChevronDown size={12} />
         </>
       }

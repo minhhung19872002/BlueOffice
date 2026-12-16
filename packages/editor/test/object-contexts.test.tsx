@@ -39,7 +39,12 @@ describe('docObjectTabs', () => {
     const ids = (tab: RibbonTab | undefined) =>
       tab?.groups.flatMap((g) => g.items.map((i) => i.id));
     expect(eq?.context).toBe('equation');
-    expect(ids(eq)).toEqual(['insert.equation', 'equation.professional', 'equation.linear']);
+    expect(ids(eq)).toEqual([
+      'insert.equation',
+      'equation.editInPlace',
+      'equation.professional',
+      'equation.linear',
+    ]);
     expect(obj?.context).toBe('object');
     expect(ids(obj)).toEqual(['object.edit', 'object.saveCopy', 'object.updateLinks']);
     for (const id of ids(obj) ?? []) expect(OBJECT_COMMANDS).toContain(id);

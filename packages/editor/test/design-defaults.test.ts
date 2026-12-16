@@ -17,4 +17,29 @@ describe('design defaults', () => {
     localStorage.setItem('bluedoc.design.default', '{oops');
     expect(loadDesignDefaults()).toBeNull();
   });
+
+  it('keeps theme colours and fonts picked apart, drops malformed ones', () => {
+    const colors = Array.from({ length: 12 }, (_, i) => `00000${i.toString(16)}`.slice(-6));
+    saveDesignDefaults({
+      theme: null,
+      styleSet: null,
+      documentStyleSet: null,
+      colors,
+      major: 'Georgia',
+      minor: 'Verdana',
+    });
+    expect(loadDesignDefaults()).toEqual({
+      theme: null,
+      styleSet: null,
+      documentStyleSet: null,
+      colors,
+      major: 'Georgia',
+      minor: 'Verdana',
+    });
+    localStorage.setItem(
+      'bluedoc.design.default',
+      JSON.stringify({ colors: ['red', 'blue'], major: 'Georgia' }),
+    );
+    expect(loadDesignDefaults()).toBeNull();
+  });
 });

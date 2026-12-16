@@ -1,6 +1,7 @@
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { crc32 } from 'node:zlib';
+import { readFileSync } from 'node:fs';
+import { crc32, inflateRawSync } from 'node:zlib';
 import { expect, test, type Page } from '@playwright/test';
 
 // Compact groups must not truncate their names as the ribbon replans on resize.
@@ -1287,6 +1288,32 @@ test('Design set as default applies to new documents', async ({ page }) => {
   await expect(page.getByTestId('font-size')).toHaveValue('14');
 });
 
+// Design › Set as Default keeps theme fonts picked on their own (Design › Fonts).
+test('Design set as default keeps the picked theme fonts', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.getByRole('tab', { name: 'Design', exact: true }).click();
+  await page.getByTestId('theme-fonts').click();
+  await page.locator('[data-theme-part="sunset"]').click();
+  await page.locator('[data-command="design.setDefault"]').first().click();
+  await expect(page.getByTestId('status-info')).toHaveText(
+    'New blank documents will use this theme and style set',
+  );
+  await page.reload();
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  // The new document's theme (saved as a .thmx) has the picked fonts.
+  await page.getByRole('tab', { name: 'Design', exact: true }).click();
+  const download = page.waitForEvent('download');
+  await page.locator('[data-command="design.saveThemeFile"]').first().click();
+  const file = await (await download).path();
+  const theme = zipText(readFileSync(file), /theme\d*\.xml$/);
+  expect(theme).toContain('<a:majorFont><a:latin typeface="Arial"');
+});
+
 // Mailings › Check for Errors: merge fields the recipient list has no column for.
 test('Mailings check for errors lists fields missing from the list', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
@@ -1345,6 +1372,23 @@ test('Text from file inserts a docx', async ({ page }) => {
   await expect(text).toContainText('Đề mục cấp 3');
   await expect(text).toContainText('Trích dẫn nổi bật của báo cáo.');
 });
+
+/** Text of the first zip entry whose name matches (stored or deflated). */
+function zipText(zip: Buffer, name: RegExp): string {
+  for (let i = zip.indexOf(LOCAL_HEADER); i >= 0; i = zip.indexOf(LOCAL_HEADER, i + 4)) {
+    const method = zip.readUInt16LE(i + 8);
+    const size = zip.readUInt32LE(i + 18);
+    const nameLen = zip.readUInt16LE(i + 26);
+    const extra = zip.readUInt16LE(i + 28);
+    const entry = zip.subarray(i + 30, i + 30 + nameLen).toString();
+    if (!name.test(entry)) continue;
+    const data = zip.subarray(i + 30 + nameLen + extra, i + 30 + nameLen + extra + size);
+    return (method === 8 ? inflateRawSync(data) : data).toString('utf8');
+  }
+  return '';
+}
+
+const LOCAL_HEADER = Buffer.from([0x50, 0x4b, 3, 4]);
 
 /** A zip of stored (uncompressed) entries: enough for a small OpenDocument package. */
 function storedZip(entries: [string, string][]): Buffer {

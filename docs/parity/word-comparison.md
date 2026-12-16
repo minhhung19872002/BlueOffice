@@ -131,7 +131,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Fonts | Fonts | Có | |
 | Paragraph Spacing | Paragraph spacing | Có | 4 mức giãn cách |
 | Effects | Effects | Có | |
-| Set as Default | Set as default | Một phần | chủ đề, giãn cách đoạn và bộ kiểu tài liệu đã chọn áp cho tài liệu trống mới (lưu trên thiết bị); chưa lưu màu / phông chủ đề tuỳ chỉnh |
+| Set as Default | Set as default | Có | chủ đề, màu / phông chủ đề chọn riêng, giãn cách đoạn và bộ kiểu tài liệu đã chọn áp cho tài liệu trống mới (lưu trên thiết bị) |
 | Watermark | Watermark | Có | |
 | Page Color | Page colour | Có | |
 | Page Borders | Page borders | Có | |

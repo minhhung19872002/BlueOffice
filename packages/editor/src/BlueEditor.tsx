@@ -331,7 +331,7 @@ import { SortTextDialog } from './SortTextDialog';
 import { FindRecipientDialog } from './FindRecipientDialog';
 import { autosaveInterval, loadAutosavePref, onAutosavePref } from './autosavePref';
 import { QuickTablesMenu, quickTableCommands, quickTableSpec } from './QuickTables';
-import { loadDesignDefaults, saveDesignDefaults } from './designDefaults';
+import { loadDesignDefaults, saveDesignDefaults, type ThemeParts } from './designDefaults';
 import { TrainingPane } from './TrainingPane';
 import { MergeWizardPane } from './MergeWizardPane';
 import { docxToHtml } from './docxToHtml';
@@ -893,6 +893,8 @@ function EditorInner({
   const borderPainterRef = useRef(false);
   /** Design › Document Formatting: the set last applied (for Set as Default). */
   const documentStyleSet = useRef<string | null>(null);
+  // Theme colours / fonts picked on their own (Design › Colors / Fonts), for Set as Default.
+  const themeParts = useRef<ThemeParts>({});
   const paintedSelection = useRef('');
   /** Table Design: the quick look last applied and its style options (this session). */
   const [tableLook, setTableLook] = useState<{ preset: string; options: LookOptions }>({
@@ -1148,6 +1150,17 @@ function EditorInner({
       if (defaults) {
         const c = controller.current;
         if (defaults.theme) await c?.run({ cmd: 'applyTheme', id: defaults.theme });
+        if (defaults.colors || defaults.major) {
+          await c?.run({
+            cmd: 'applyThemeParts',
+            ...(defaults.colors ? { colors: defaults.colors } : {}),
+            ...(defaults.major ? { major: defaults.major, minor: defaults.minor } : {}),
+          });
+        }
+        themeParts.current = {
+          ...(defaults.colors ? { colors: defaults.colors } : {}),
+          ...(defaults.major ? { major: defaults.major, minor: defaults.minor } : {}),
+        };
         if (defaults.styleSet) await c?.run({ cmd: 'applyStyleSet', id: defaults.styleSet });
         if (defaults.documentStyleSet) {
           await c?.run({ cmd: 'applyDocumentStyleSet', id: defaults.documentStyleSet });
@@ -2627,6 +2640,7 @@ function EditorInner({
           theme: d.theme,
           styleSet: d.styleSet,
           documentStyleSet: documentStyleSet.current,
+          ...themeParts.current,
         });
         store.setState({ status: { kind: 'info', key: 'status.designDefault' } });
       },
@@ -4233,6 +4247,22 @@ function EditorInner({
     (c: EditCommand) => controller.current?.run(c) ?? Promise.resolve(null),
     [],
   );
+  /** Design commands that change what Set as Default keeps, remembered as they run. */
+  const runDesign = useCallback(
+    (c: EditCommand) => {
+      if (c.cmd === 'applyTheme') themeParts.current = {};
+      else if (c.cmd === 'applyThemeParts') {
+        const { colors, major, minor } = c;
+        themeParts.current = {
+          ...themeParts.current,
+          ...(colors ? { colors } : {}),
+          ...(major ? { major, minor } : {}),
+        };
+      }
+      return runCommand(c);
+    },
+    [runCommand],
+  );
   // The dialog of diagrams: layout thumbnails from the engine, node pictures from a file.
   const loadSmartArtPreviews = useCallback<SmartArtPreviewLoader>(
     // A query: its answer is not an edit result to apply to the view.
@@ -5813,7 +5843,7 @@ function EditorInner({
           label: t('ribbon.groups.documentFormatting'),
           // Two rows as in word processors: theme, colours, fonts; spacing, effects below.
           items: twoRows(4, [
-            custom('design.themes', <ThemeGallery run={runCommand} disabled={noDoc} />),
+            custom('design.themes', <ThemeGallery run={runDesign} disabled={noDoc} />),
             custom(
               'design.documentStyleSets',
               <DocumentStyleSetGallery
@@ -5827,12 +5857,9 @@ function EditorInner({
             ),
             custom(
               'design.colors',
-              <ThemePartMenu part="colors" run={runCommand} disabled={noDoc} />,
+              <ThemePartMenu part="colors" run={runDesign} disabled={noDoc} />,
             ),
-            custom(
-              'design.fonts',
-              <ThemePartMenu part="fonts" run={runCommand} disabled={noDoc} />,
-            ),
+            custom('design.fonts', <ThemePartMenu part="fonts" run={runDesign} disabled={noDoc} />),
             custom('design.styleSets', <StyleSetGallery run={runCommand} disabled={noDoc} />),
             custom(
               'design.effects',

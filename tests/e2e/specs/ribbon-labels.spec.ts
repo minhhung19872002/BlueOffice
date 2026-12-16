@@ -1,5 +1,6 @@
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { crc32 } from 'node:zlib';
 import { expect, test, type Page } from '@playwright/test';
 
 // Compact groups must not truncate their names as the ribbon replans on resize.
@@ -1343,6 +1344,81 @@ test('Text from file inserts a docx', async ({ page }) => {
   await expect(text).toContainText('Báo cáo quý');
   await expect(text).toContainText('Đề mục cấp 3');
   await expect(text).toContainText('Trích dẫn nổi bật của báo cáo.');
+});
+
+/** A zip of stored (uncompressed) entries: enough for a small OpenDocument package. */
+function storedZip(entries: [string, string][]): Buffer {
+  const locals: Buffer[] = [];
+  const central: Buffer[] = [];
+  let offset = 0;
+  for (const [name, text] of entries) {
+    const data = Buffer.from(text, 'utf8');
+    const fname = Buffer.from(name, 'utf8');
+    const crc = crc32(data);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt32LE(crc, 14);
+    local.writeUInt32LE(data.length, 18);
+    local.writeUInt32LE(data.length, 22);
+    local.writeUInt16LE(fname.length, 26);
+    const dir = Buffer.alloc(46);
+    dir.writeUInt32LE(0x02014b50, 0);
+    dir.writeUInt16LE(20, 4);
+    dir.writeUInt16LE(20, 6);
+    dir.writeUInt32LE(crc, 16);
+    dir.writeUInt32LE(data.length, 20);
+    dir.writeUInt32LE(data.length, 24);
+    dir.writeUInt16LE(fname.length, 28);
+    dir.writeUInt32LE(offset, 42);
+    locals.push(local, fname, data);
+    central.push(dir, fname);
+    offset += 30 + fname.length + data.length;
+  }
+  const dirSize = central.reduce((n, b) => n + b.length, 0);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(entries.length, 8);
+  end.writeUInt16LE(entries.length, 10);
+  end.writeUInt32LE(dirSize, 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...locals, ...central, end]);
+}
+
+// Insert › Text from File with an .odt (OpenDocument text): its headings and paragraphs come in.
+test('Text from file inserts an odt', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1366, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  const content = `<?xml version="1.0" encoding="UTF-8"?>
+<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"
+  xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" office:version="1.3">
+  <office:body><office:text>
+    <text:h text:outline-level="1">Kế hoạch quý</text:h>
+    <text:p>Đoạn mở đầu của tệp ODF.</text:p>
+  </office:text></office:body>
+</office:document-content>`;
+  const odt = storedZip([
+    ['mimetype', 'application/vnd.oasis.opendocument.text'],
+    ['content.xml', content],
+  ]);
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+  const chooser = page.waitForEvent('filechooser');
+  await page.locator('[data-command="insert.textFromFile"]').first().click();
+  await (
+    await chooser
+  ).setFiles({
+    name: 'plan.odt',
+    mimeType: 'application/vnd.oasis.opendocument.text',
+    buffer: odt,
+  });
+  await page.getByRole('tab', { name: 'View', exact: true }).click();
+  await page.locator('[data-command="view.focusedReader"]').first().click();
+  const text = page.getByTestId('reader-text');
+  await expect(text).toContainText('Kế hoạch quý');
+  await expect(text).toContainText('Đoạn mở đầu của tệp ODF.');
 });
 
 // File › Options › Proofing / Advanced: spelling as you type and field codes as checkboxes.

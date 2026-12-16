@@ -107,7 +107,7 @@ Tổng số ở cuối tệp do `python scripts/word-comparison-count.py` đếm
 | Text › Drop Cap | Large initial | Có | |
 | Text › Signature Line | Signature line… | Có | |
 | Text › Date & Time | Date & Time | Có | 17 định dạng (en) / 10 (vi), chèn chữ hoặc trường DATE / TIME tự cập nhật |
-| Text › Object (đối tượng, Text from File) | Workbook object, Update links, Text from file | Một phần | Text from file nhận .txt / .html / .md / .csv / .docx (văn bản, đề mục, định dạng ký tự, căn lề; bảng thành dòng cách tab); chưa nhận .doc / .odt |
+| Text › Object (đối tượng, Text from File) | Workbook object, Update links, Text from file | Một phần | Text from file nhận .txt / .html / .md / .csv / .docx / .odt (văn bản, đề mục, định dạng ký tự, căn lề, danh sách; bảng thành dòng cách tab); chưa nhận .doc |
 | Symbols › Equation | Equation | Có | |
 | Symbols › Symbol | Symbol | Có | |
 | Content controls, legacy forms (tab Developer) | Content control…, Classic forms | Có | Word đặt ở tab Developer |

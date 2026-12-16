@@ -335,6 +335,7 @@ import { loadDesignDefaults, saveDesignDefaults } from './designDefaults';
 import { TrainingPane } from './TrainingPane';
 import { MergeWizardPane } from './MergeWizardPane';
 import { docxToHtml } from './docxToHtml';
+import { odtToHtml } from './odtToHtml';
 import { OnlineVideoDialog, videoPoster } from './OnlineVideoDialog';
 import { DOC_SHAPES, ShapesMenu } from './ShapesMenu';
 import { insertDocTextBox, TextBoxMenu } from './TextBoxMenu';
@@ -2544,10 +2545,16 @@ function EditorInner({
             '.md',
             '.csv',
             '.docx',
+            '.odt',
           ]);
           if (!file) return;
-          if (/\.docx$/i.test(file.name)) {
-            const body = await docxToHtml(file.bytes);
+          const packaged = /\.docx$/i.test(file.name)
+            ? docxToHtml
+            : /\.odt$/i.test(file.name)
+              ? odtToHtml
+              : null;
+          if (packaged) {
+            const body = await packaged(file.bytes);
             if (body === null) throw new Error(file.name);
             await controller.current?.run({ cmd: 'paste', html: body });
             view.current?.focus();

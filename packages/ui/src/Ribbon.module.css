@@ -209,7 +209,9 @@
   justify-content: flex-start;
   gap: 4px;
   min-width: 56px;
-  max-width: 84px;
+  /* Two-word names wrap under the icon (Online / video, New / comment) as in desktop word
+     processors, keeping large buttons about as narrow as theirs. */
+  max-width: 72px;
   min-height: var(--bo-ribbon-large-h, 66px);
   padding: 6px 6px 4px;
   border-radius: var(--bo-radius);

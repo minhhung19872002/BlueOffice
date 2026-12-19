@@ -334,6 +334,11 @@
   --bo-font-display: 'Be Vietnam Pro', 'Inter', 'Segoe UI', system-ui, -apple-system, 'Noto Sans', Roboto, sans-serif;
 }
 
+:root[data-os='windows']:not([data-density]) {
+  --bo-control-h: 24px;
+  --bo-ribbon-large-h: 58px;
+}
+
 :root {
   --bo-caption-close-bg: #C42B1C;
   --bo-caption-close-active: #A1271A;

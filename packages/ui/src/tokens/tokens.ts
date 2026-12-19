@@ -507,6 +507,12 @@ export function renderTokensCss(): string {
         `  --bo-font-display: ${FONT_UI_OS[os].display};\n}`,
     )
     .join('\n\n');
+  // Windows desktop with mouse: the ribbon rows of the desktop word processor (24 px small
+  // buttons, measured black-box), unless the user picked a density.
+  const osDensity =
+    `:root[data-os='windows']:not([data-density]) {\n` +
+    `  --bo-control-h: ${DENSITY.compact.control}px;\n` +
+    `  --bo-ribbon-large-h: ${DENSITY.compact.ribbonLarge}px;\n}`;
   return `/* Generated from tokens.ts — do not edit by hand (BO_WRITE_TOKENS=1 pnpm --filter @blueoffice/ui test). */
 :root {
 ${scale}
@@ -526,6 +532,8 @@ ${apps}
 ${density}
 
 ${osFonts}
+
+${osDensity}
 
 :root {
   --bo-caption-close-bg: ${CAPTION_CLOSE.bg};

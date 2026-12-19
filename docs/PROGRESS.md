@@ -157,6 +157,10 @@ neo tuyệt đối, dán slide sang deck khác, connector trong nhóm lật) đ�
   biểu tượng Sort / ¶ / Go To. `out\desktop\bluedoc.exe` là bản 15:32 (chưa có thẻ Insert mới): lần build lại bị dừng vì
   thiếu RAM. Tiếp theo: "build desktop" rồi chụp thẻ Insert cạnh Word; test Rust từ bo-engine; a11y BlueSheet bị quá
   thời gian một lần (chưa chạy lại).
+  **2026-12-19/20:** `bd4db166` — ribbon desktop Windows thấp như Word (nút 24 px, nút lớn 58 px khi chưa chọn mật
+  độ), tên nút lớn hai từ xuống dòng dưới biểu tượng (rộng tối đa 72 px), nhóm Symbols đủ chữ ở 1282 px. Bản
+  `out\desktop\bluedoc.exe` 2026-12-19 23:09 có thẻ Insert mới nhưng chưa có `bd4db166`: lần build sau bị dừng vì thiếu
+  RAM (cần ≥ 8 GB trống).
 - 2026-12-14: giao diện mặc định tiếng Anh ở mọi app; web BlueDoc theo dáng bản online (thanh tiêu đề sáng, tên tệp bên
   trái, ribbon một hàng giữ đủ nhóm Paragraph — nhóm cuối vào "…" trước khi nhóm nào gập lại — và ô chọn kiểu, không
   thước; `blueoffice.webLayout=classic` trả dáng cũ); ribbon/thanh trạng thái dùng được ở cửa sổ hẹp (375–1920 px);

@@ -163,7 +163,11 @@ neo tuyệt đối, dán slide sang deck khác, connector trong nhóm lật) đ�
   thứ tự nhóm và nhãn khớp; còn thiếu 3D Models / Screenshot (desktop), Links là một nút thay vì menu.
   **2026-12-21:** test Rust xanh ở mọi crate còn lại (bo-engine 1.153, 28 crate sau 2.741 test; chạy từng crate với
   `CARGO_PROFILE_DEV_DEBUG=0` vì `.pdb` của bo-engine làm đầy ổ D); a11y BlueSheet qua; Insert › Links thêm
-  Cross-reference. Tiếp theo: các mục Word cần engine (bullet U+F0B7, xoá trang bìa, kiểu ảnh, bookmark, Arrange, Selection Pane).
+  Cross-reference. Sau đó: dấu đầu dòng phông Symbol/Wingdings (U+F0B7…) hiện đúng; Remove Current Cover Page (bìa từ
+  thư viện vào control trang bìa); hộp thoại Bookmark (lệnh `bookmark*` qua cầu JSON); biểu tượng ribbon màu riêng
+  (`packages/ui/src/icons/color.tsx`, thẻ Insert + Clipboard/Editing/Dictate), nút lớn 32 px, nút nhỏ desktop 16 px;
+  Home desktop bỏ nhóm History, Font hai hàng + nút góc, dãy Styles hiện trên ribbon ở 1294 px. Còn: nhãn
+  Find/Replace/Select, Arrange, Selection Pane, kiểu ảnh. Tiếp theo: các mục Word cần engine (bullet U+F0B7, xoá trang bìa, kiểu ảnh, bookmark, Arrange, Selection Pane).
 - 2026-12-14: giao diện mặc định tiếng Anh ở mọi app; web BlueDoc theo dáng bản online (thanh tiêu đề sáng, tên tệp bên
   trái, ribbon một hàng giữ đủ nhóm Paragraph — nhóm cuối vào "…" trước khi nhóm nào gập lại — và ô chọn kiểu, không
   thước; `blueoffice.webLayout=classic` trả dáng cũ); ribbon/thanh trạng thái dùng được ở cửa sổ hẹp (375–1920 px);

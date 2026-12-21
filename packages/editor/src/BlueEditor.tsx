@@ -204,7 +204,6 @@ import {
   GraduationCap,
   Crop,
   Camera,
-  ArrowRightToLine,
   SearchCheck,
   MessageSquareText,
   IdCard,
@@ -5570,10 +5569,11 @@ function EditorInner({
           id: 'editing',
           label: t('ribbon.groups.editing'),
           items: [
-            s('edit.find', 'commands.edit.find', <Search size={SMALL} />),
-            s('edit.replace', 'commands.edit.replace', <Replace size={SMALL} />),
-            s('edit.goTo', 'commands.edit.goTo', <ArrowRightToLine size={SMALL} />),
-            s(
+            // Find, Replace and Select with their names, as desktop word processors show them;
+            // Go To stays on Ctrl+G and in Find a command.
+            sl('edit.find', 'commands.edit.find', <Search size={SMALL} />),
+            sl('edit.replace', 'commands.edit.replace', <Replace size={SMALL} />),
+            sl(
               'edit.selectAll',
               'commands.edit.selectAll',
               <SquareDashedMousePointer size={SMALL} />,

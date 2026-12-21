@@ -611,6 +611,7 @@
       "actionButtons": "Nút hành động",
       "buildingBlocks": "Khối dựng sẵn",
       "coverPage": "Trang bìa",
+      "removeCoverPage": "Xoá trang bìa hiện tại",
       "saveBlock": "Lưu vùng chọn thành khối dựng sẵn…",
       "blocksOrganizer": "Quản lý khối dựng sẵn…",
       "autoText": "Chèn khối có tên vừa gõ trước con trỏ",

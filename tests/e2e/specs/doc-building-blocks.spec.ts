@@ -152,6 +152,10 @@ test('header, page number and cover page galleries of the library', async ({ pag
     .locator('[data-testid="block-gallery-coverPage"] [data-block="Bìa – Khung giữa"]')
     .click();
   await expect(page.locator('.bo-page')).toHaveCount(2);
+  // Remove Current Cover Page, below the gallery, takes the page away again.
+  await page.getByTestId('cover-page-gallery').click();
+  await cmd(page, 'insert.removeCoverPage').click();
+  await expect(page.locator('.bo-page')).toHaveCount(1);
 
   // The existing "edit header" command is the action below the gallery.
   await page.getByTestId('header-gallery').click();

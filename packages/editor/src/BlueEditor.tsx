@@ -2499,6 +2499,12 @@ function EditorInner({
       },
     });
     r.register({
+      // Insert › Cover Page › Remove Current Cover Page (the cover-page control, §17.5.2.11).
+      id: 'insert.removeCoverPage',
+      isEnabled: hasDoc,
+      run: () => run({ cmd: 'removeCoverPage' }),
+    });
+    r.register({
       id: 'insert.removeLink',
       isEnabled: (s) => !!f(s)?.link,
       run: () => run({ cmd: 'setLink', target: '' }),
@@ -5590,7 +5596,10 @@ function EditorInner({
                 run={runFocus}
                 query={queryCommand}
                 page={blockPage}
-                actions={[blockAction('insert.blocksOrganizer', 'commands.insert.blocksOrganizer')]}
+                actions={[
+                  blockAction('insert.removeCoverPage', 'commands.insert.removeCoverPage'),
+                  blockAction('insert.blocksOrganizer', 'commands.insert.blocksOrganizer'),
+                ]}
               />,
             ),
             sl('insert.blankPage', 'commands.insert.blankPage', <FilePlus size={SMALL} />),

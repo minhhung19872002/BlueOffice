@@ -5320,15 +5320,21 @@ function EditorInner({
       id: 'home',
       label: t('ribbon.tabs.home'),
       groups: [
-        {
-          id: 'history',
-          label: t('ribbon.groups.history'),
-          items: [
-            s('edit.undo', 'commands.edit.undo', <Undo2 size={SMALL} />),
-            s('edit.redo', 'commands.edit.redo', <Redo2 size={SMALL} />),
-            s('file.save', 'commands.file.save', <Save size={SMALL} />),
-          ],
-        },
+        // The online look starts Home with Undo / Redo (and Save); desktop word processors keep
+        // them on the title bar's quick access toolbar and start with Clipboard.
+        ...(basePlatform.kind === 'desktop'
+          ? []
+          : [
+              {
+                id: 'history',
+                label: t('ribbon.groups.history'),
+                items: [
+                  s('edit.undo', 'commands.edit.undo', <Undo2 size={SMALL} />),
+                  s('edit.redo', 'commands.edit.redo', <Redo2 size={SMALL} />),
+                  s('file.save', 'commands.file.save', <Save size={SMALL} />),
+                ],
+              },
+            ]),
         {
           id: 'clipboard',
           label: t('ribbon.groups.clipboard'),

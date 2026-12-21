@@ -240,6 +240,15 @@ export interface Pos {
   o: number;
 }
 
+/** A bookmark of the main text (`bookmarkList`). */
+export interface BookmarkInfo {
+  name: string;
+  start: Pos;
+  end: Pos;
+  /** Hidden (`_Ref…`, `_Toc…`): shown only with "Hidden bookmarks". */
+  hidden: boolean;
+}
+
 export interface Selection {
   anchor: Pos;
   focus: Pos;
@@ -967,6 +976,10 @@ export type EditCommand =
   /** Insert › Cover Page: the cover at the document's start (replaces the current one). */
   | { cmd: 'insertCoverPage'; html: string }
   | { cmd: 'removeCoverPage' }
+  /** Insert › Links › Bookmark (§17.13.6.2 bookmarkStart): around the selection, delete, select. */
+  | { cmd: 'bookmarkAdd'; name: string; hidden?: boolean }
+  | { cmd: 'bookmarkDelete' | 'bookmarkGoTo'; name: string }
+  | { cmd: 'bookmarkList' }
   /** Undo history length → `count`; join the steps after `since` into one (BlueScript, CORE-SCRIPT-001). */
   | { cmd: 'historyLen' }
   | { cmd: 'mergeHistory'; since: number }
@@ -1657,6 +1670,8 @@ export interface EditResult {
   links?: import('./ole').OleLink[];
   /** Document outline (`outline` and outline commands). */
   outline?: OutlineItem[];
+  /** Bookmarks of the main text (`bookmarkList`, §17.13.6.2). */
+  bookmarks?: BookmarkInfo[];
   /** Find results with context (`findResults`). */
   results?: FindResult[];
   /** Layout tab state (page layout commands). */

@@ -310,6 +310,7 @@ import { DocController, MATH_UNSUPPORTED, type EditView } from './controller';
 import { AddTextMenu } from './AddTextMenu';
 import { BreaksMenu } from './BreaksMenu';
 import { NextNoteMenu, noteTarget } from './NextNoteMenu';
+import { BookmarkDialog } from './BookmarkDialog';
 import { GoToDialog } from './GoToDialog';
 import {
   DEFAULT_LOOK_OPTIONS,
@@ -880,6 +881,7 @@ function EditorInner({
   const [sortOpen, setSortOpen] = useState(false);
   /** Find › Go To dialog. */
   const [goToOpen, setGoToOpen] = useState(false);
+  const [bookmarkOpen, setBookmarkOpen] = useState(false);
   /** Insert › Screenshot › Screen Clipping: the captured screen being clipped. */
   const [screenClip, setScreenClip] = useState<Uint8Array | null>(null);
   /** Table Design › Borders: the pen border presets draw with. */
@@ -2497,6 +2499,12 @@ function EditorInner({
         const link = f(s)?.link;
         if (link && !link.startsWith('#')) void platform.shell.openExternal?.(link).catch(() => {});
       },
+    });
+    r.register({
+      // Insert › Links › Bookmark (§17.13.6.2 bookmarkStart).
+      id: 'insert.bookmark',
+      isEnabled: hasDoc,
+      run: () => setBookmarkOpen(true),
     });
     r.register({
       // Insert › Cover Page › Remove Current Cover Page (the cover-page control, §17.5.2.11).
@@ -5686,6 +5694,7 @@ function EditorInner({
           // Word processors list Cross-reference under Link here as well as on References.
           items: [
             item('insert.link', 'commands.insert.link', <Link2 size={ICON} />),
+            sl('insert.bookmark', 'commands.insert.bookmark', <Bookmark size={SMALL} />),
             sl(
               'references.crossReference',
               'commands.references.crossReference',
@@ -7816,6 +7825,27 @@ function EditorInner({
                 }}
                 onClose={() => {
                   setScreenClip(null);
+                  focusDoc();
+                }}
+              />
+            )}
+            {bookmarkOpen && (
+              <BookmarkDialog
+                list={async () =>
+                  (await controller.current?.query({ cmd: 'bookmarkList' }))?.bookmarks ?? []
+                }
+                add={async (name) => {
+                  const r = await controller.current?.run({ cmd: 'bookmarkAdd', name });
+                  return r?.error ?? null;
+                }}
+                remove={async (name) => {
+                  await controller.current?.run({ cmd: 'bookmarkDelete', name });
+                }}
+                goTo={async (name) => {
+                  await controller.current?.run({ cmd: 'bookmarkGoTo', name });
+                }}
+                onClose={() => {
+                  setBookmarkOpen(false);
                   focusDoc();
                 }}
               />

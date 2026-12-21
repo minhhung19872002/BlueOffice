@@ -174,6 +174,7 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `format.unmerge` | Lucide (ISC) `TableCellsSplit` |
 | `format.wrap` | Lucide (ISC) `TextWrap` |
 | `insert.arrow` | Lucide (ISC) `ArrowRight` |
+| `insert.bookmark` | Lucide (ISC) `Bookmark` |
 | `insert.chart` | Lucide (ISC) `ChartColumn` |
 | `insert.connector` | Lucide (ISC) `Spline` |
 | `insert.control` | Lucide (ISC) `ListChecks` |

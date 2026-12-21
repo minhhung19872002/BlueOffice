@@ -621,7 +621,8 @@
       "shapes": "Shapes",
       "textBox": "Text box",
       "wordArt": "WordArt",
-      "dateTime": "Date & Time"
+      "dateTime": "Date & Time",
+      "bookmark": "Bookmark"
     },
     "layout": {
       "margins": "Margins",
@@ -17886,6 +17887,20 @@
     "ascending": "Ascending",
     "descending": "Descending",
     "dayFirst": "Day before month (31/12)"
+  },
+  "bookmark": {
+    "title": "Bookmark",
+    "name": "Bookmark name",
+    "list": "Bookmarks",
+    "add": "Add",
+    "delete": "Delete",
+    "goTo": "Go To",
+    "close": "Close",
+    "sortBy": "Sort by",
+    "byName": "Name",
+    "byLocation": "Location",
+    "hidden": "Hidden bookmarks",
+    "invalid": "A bookmark name starts with a letter and has only letters, numbers and underscores (at most 40)."
   },
   "goTo": {
     "title": "Go To",

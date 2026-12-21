@@ -621,7 +621,8 @@
       "shapes": "Hình",
       "textBox": "Hộp văn bản",
       "wordArt": "Chữ nghệ thuật",
-      "dateTime": "Ngày & giờ"
+      "dateTime": "Ngày & giờ",
+      "bookmark": "Dấu trang"
     },
     "layout": {
       "margins": "Lề",
@@ -17886,6 +17887,20 @@
     "ascending": "Tăng dần",
     "descending": "Giảm dần",
     "dayFirst": "Ngày trước tháng (31/12)"
+  },
+  "bookmark": {
+    "title": "Dấu trang",
+    "name": "Tên dấu trang",
+    "list": "Các dấu trang",
+    "add": "Thêm",
+    "delete": "Xoá",
+    "goTo": "Đi tới",
+    "close": "Đóng",
+    "sortBy": "Sắp xếp theo",
+    "byName": "Tên",
+    "byLocation": "Vị trí",
+    "hidden": "Dấu trang ẩn",
+    "invalid": "Tên dấu trang bắt đầu bằng chữ cái, chỉ gồm chữ, số và dấu gạch dưới (tối đa 40 ký tự)."
   },
   "goTo": {
     "title": "Đi tới",

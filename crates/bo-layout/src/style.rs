@@ -665,7 +665,65 @@ impl ListCounters {
                 label = label.replace(&pat, &bo_model::format_number(value, &fmt));
             }
         }
+        let label = symbol_font_text(&label, level.rpr.font.as_deref());
         Some((label, level.rpr.clone(), level.suffix.clone()))
+    }
+}
+
+/// Bullets written in a symbol font's private-use range (U+F020–U+F0FF, ECMA-376 Part 1
+/// §17.3.3.30 `w:sym` / §17.9.11 `lvlText`), e.g. the usual U+F0B7 of the Symbol font,
+/// show as their standard Unicode characters: the bundled fonts have no glyph there.
+pub(crate) fn symbol_font_text(text: &str, font: Option<&str>) -> String {
+    if !text.chars().any(|c| ('\u{F020}'..='\u{F0FF}').contains(&c)) {
+        return text.to_owned();
+    }
+    let wingdings = font.is_some_and(|f| f.to_ascii_lowercase().contains("wingdings"));
+    text.chars()
+        .map(|c| {
+            let u = u32::from(c);
+            if !(0xF020..=0xF0FF).contains(&u) {
+                return c;
+            }
+            let b = u - 0xF000;
+            if wingdings {
+                match b {
+                    0x6C => '\u{25CF}', // black circle
+                    0x6E => '\u{25A0}', // black square
+                    0x71 => '\u{2751}', // shadowed white square
+                    0x76 => '\u{2756}', // black diamond minus white X
+                    0xA7 => '\u{25AA}', // small black square
+                    0xD8 => '\u{27A2}', // arrowhead
+                    0xFC => '\u{2714}', // heavy check mark
+                    _ => '\u{2022}',
+                }
+            } else {
+                // Symbol font encoding; 0xB7 (and anything else) is the bullet.
+                match b {
+                    0xA7 => '\u{2663}', // club
+                    0xA8 => '\u{2666}', // diamond
+                    0xA9 => '\u{2665}', // heart
+                    0xAA => '\u{2660}', // spade
+                    0xB0 => '\u{00B0}', // degree
+                    0x2D => '\u{2212}', // minus
+                    0x20..=0x7E => char::from_u32(b).unwrap_or('\u{2022}'),
+                    _ => '\u{2022}',
+                }
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod symbol_font_tests {
+    use super::symbol_font_text;
+
+    #[test]
+    fn private_use_bullets_become_unicode() {
+        assert_eq!(symbol_font_text("\u{F0B7}", Some("Symbol")), "\u{2022}");
+        assert_eq!(symbol_font_text("\u{F0A7}", Some("Wingdings")), "\u{25AA}");
+        assert_eq!(symbol_font_text("\u{F0D8}", Some("Wingdings")), "\u{27A2}");
+        assert_eq!(symbol_font_text("o", Some("Courier New")), "o");
+        assert_eq!(symbol_font_text("%1.", None), "%1.");
     }
 }
 

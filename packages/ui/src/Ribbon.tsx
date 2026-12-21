@@ -217,12 +217,12 @@ type ButtonMode = 'normal' | 'iconOnly' | 'menu';
 
 /**
  * The item's icon: the BlueOffice icon of its command id (UI-ICONS-002: one look for every
- * ribbon), else the one it brings — 24px on large buttons (fits the 66px row with a two-line
- * label), 20px elsewhere.
+ * ribbon), else the one it brings — 32px on large buttons as desktop word processors (fits the
+ * 66px row with a two-line label), 20px elsewhere.
  */
 function itemIcon(item: RibbonItem, iconOnly = false): ReactNode {
   if (hasIcon(item.id)) {
-    return <Icon name={item.id} size={item.size === 'small' || iconOnly ? 20 : 24} />;
+    return <Icon name={item.id} size={item.size === 'small' || iconOnly ? 20 : 32} />;
   }
   return item.icon;
 }

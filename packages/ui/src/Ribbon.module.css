@@ -207,13 +207,14 @@
   flex-direction: column;
   align-items: center;
   justify-content: flex-start;
-  gap: 4px;
+  gap: 2px;
   min-width: 56px;
   /* Two-word names wrap under the icon (Online / video, New / comment) as in desktop word
      processors, keeping large buttons about as narrow as theirs. */
   max-width: 72px;
   min-height: var(--bo-ribbon-large-h, 66px);
-  padding: 6px 6px 4px;
+  /* A 32px icon and a two-line name fill the 66px row. */
+  padding: 2px 4px 2px;
   border-radius: var(--bo-radius);
   cursor: pointer;
   text-align: center;

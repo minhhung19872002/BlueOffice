@@ -41,7 +41,7 @@ describe('Ribbon', () => {
     // Large button: 24px set icon, visible label.
     const save = btn('file.save').querySelector('svg.bo-icon')!;
     expect(save.getAttribute('data-icon')).toBe('file.save');
-    expect(save.getAttribute('width')).toBe('24');
+    expect(save.getAttribute('width')).toBe('32');
     // Small button: 20px set icon and its label stays visible.
     const bold = btn('format.bold');
     expect(bold.querySelector('svg.bo-icon')!.getAttribute('width')).toBe('20');

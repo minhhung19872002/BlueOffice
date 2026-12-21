@@ -145,7 +145,7 @@ export function TextBoxMenu({
       trigger={
         // A large ribbon button: icon over the label and the arrow.
         <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
-          <Icon name="insert.textBox" size={24} />
+          <Icon name="insert.textBox" size={32} />
           <span>
             {label} <ChevronDown size={10} aria-hidden="true" />
           </span>

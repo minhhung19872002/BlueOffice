@@ -1627,6 +1627,16 @@ impl crate::Engine {
             let r = self.doc_style_command(sc)?;
             return Ok(serde_json::to_string(&r).unwrap_or_default());
         }
+        // Insert › Links › Bookmark (§17.13.6.2 bookmarkStart): add / delete / go to, and the
+        // list of the main text's bookmarks (`bookmarkList` → `{"bookmarks":[…]}`).
+        if v.get("cmd").and_then(serde_json::Value::as_str) == Some("bookmarkList") {
+            let list = self.doc_bookmarks();
+            return Ok(serde_json::json!({ "bookmarks": list }).to_string());
+        }
+        if let Some(bc) = crate::doc_bookmarks17::BookmarkCommand::parse(&v) {
+            let r = self.doc_bookmark_command(bc)?;
+            return Ok(serde_json::to_string(&r).unwrap_or_default());
+        }
         if let Some(bc) = crate::blocks::BlockCommand::parse(&v) {
             let r = self.doc_block_command(bc)?;
             return Ok(serde_json::to_string(&r).unwrap_or_default());

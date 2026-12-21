@@ -129,4 +129,23 @@ mod tests {
         .expect("delete");
         assert_eq!(back.doc_bookmarks(), Vec::new());
     }
+
+    #[test]
+    fn bookmark_commands_over_the_json_bridge() {
+        let mut e = Engine::with_bundled_fonts();
+        e.new_document("b.docx").expect("new");
+        e.command_json(r#"{"cmd":"insertText","text":"Alpha beta"}"#)
+            .expect("text");
+        let r = e
+            .command_json(r#"{"cmd":"bookmarkAdd","name":"Here"}"#)
+            .expect("add");
+        assert!(!r.contains("\"error\":\""), "{r}");
+        let list = e.command_json(r#"{"cmd":"bookmarkList"}"#).expect("list");
+        let v: serde_json::Value = serde_json::from_str(&list).expect("json");
+        assert_eq!(v["bookmarks"][0]["name"], "Here");
+        e.command_json(r#"{"cmd":"bookmarkDelete","name":"Here"}"#)
+            .expect("delete");
+        let list = e.command_json(r#"{"cmd":"bookmarkList"}"#).expect("list");
+        assert!(list.contains("\"bookmarks\":[]"), "{list}");
+    }
 }

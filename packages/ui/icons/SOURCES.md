@@ -174,35 +174,39 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `format.unmerge` | Lucide (ISC) `TableCellsSplit` |
 | `format.wrap` | Lucide (ISC) `TextWrap` |
 | `insert.arrow` | Lucide (ISC) `ArrowRight` |
-| `insert.bookmark` | Lucide (ISC) `Bookmark` |
-| `insert.chart` | Lucide (ISC) `ChartColumn` |
+| `insert.blankPage` | Bluestar — tự vẽ (`custom.tsx` ColorBlankPage) |
+| `insert.bookmark` | Bluestar — tự vẽ (`custom.tsx` ColorBookmark) |
+| `insert.chart` | Bluestar — tự vẽ (`custom.tsx` ColorChart) |
 | `insert.connector` | Lucide (ISC) `Spline` |
 | `insert.control` | Lucide (ISC) `ListChecks` |
+| `insert.coverPage` | Bluestar — tự vẽ (`custom.tsx` ColorCoverPage) |
 | `insert.elbowConnector` | Lucide (ISC) `CornerDownRight` |
 | `insert.ellipse` | Lucide (ISC) `Circle` |
 | `insert.endnote` | Lucide (ISC) `StickyNote` |
-| `insert.equation` | Lucide (ISC) `Sigma` |
+| `insert.equation` | Bluestar — tự vẽ (`custom.tsx` ColorEquation) |
 | `insert.field` | Lucide (ISC) `Braces` |
-| `insert.footer` | Lucide (ISC) `PanelBottom` |
+| `insert.footer` | Bluestar — tự vẽ (`custom.tsx` ColorFooter) |
 | `insert.footnote` | Lucide (ISC) `StickyNote` |
-| `insert.header` | Lucide (ISC) `PanelTop` |
-| `insert.icon` | Lucide (ISC) `Shapes` |
-| `insert.image` | Lucide (ISC) `Image` |
-| `insert.link` | Lucide (ISC) `Link2` |
+| `insert.header` | Bluestar — tự vẽ (`custom.tsx` ColorHeader) |
+| `insert.icon` | Bluestar — tự vẽ (`custom.tsx` ColorIcons) |
+| `insert.image` | Bluestar — tự vẽ (`custom.tsx` ColorPicture) |
+| `insert.link` | Bluestar — tự vẽ (`custom.tsx` ColorLink) |
 | `insert.media` | Lucide (ISC) `Clapperboard` |
-| `insert.pageBreak` | Lucide (ISC) `SquareSplitVertical` |
-| `insert.pageNumber` | Lucide (ISC) `Hash` |
+| `insert.onlineVideo` | Bluestar — tự vẽ (`custom.tsx` ColorOnlineVideo) |
+| `insert.pageBreak` | Bluestar — tự vẽ (`custom.tsx` ColorPageBreak) |
+| `insert.pageNumber` | Bluestar — tự vẽ (`custom.tsx` ColorPageNumber) |
 | `insert.photoAlbum` | Lucide (ISC) `Images` |
 | `insert.picture` | Lucide (ISC) `ImagePlus` |
 | `insert.pivot` | Lucide (ISC) `TableProperties` |
 | `insert.rect` | Lucide (ISC) `Square` |
 | `insert.sectionBreak` | Lucide (ISC) `SeparatorHorizontal` |
+| `insert.shapes` | Bluestar — tự vẽ (`custom.tsx` ColorShapes) |
 | `insert.signatureLine` | Lucide (ISC) `PenLine` |
 | `insert.slicer` | Lucide (ISC) `ListFilter` |
-| `insert.smartart` | Lucide (ISC) `Network` |
-| `insert.symbol` | Lucide (ISC) `Omega` |
-| `insert.table` | Lucide (ISC) `Table` |
-| `insert.textBox` | Lucide (ISC) `Type` |
+| `insert.smartart` | Bluestar — tự vẽ (`custom.tsx` ColorSmartArt) |
+| `insert.symbol` | Bluestar — tự vẽ (`custom.tsx` ColorSymbol) |
+| `insert.table` | Bluestar — tự vẽ (`custom.tsx` ColorTable) |
+| `insert.textBox` | Bluestar — tự vẽ (`custom.tsx` ColorTextBox) |
 | `insert.timeline` | Lucide (ISC) `CalendarRange` |
 | `insert.triangle` | Lucide (ISC) `Triangle` |
 | `layout.columns` | Lucide (ISC) `Columns2` |
@@ -241,7 +245,7 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `pivot.showDetails` | Lucide (ISC) `ListChecks` |
 | `pivot.ungroupSelection` | Lucide (ISC) `Ungroup` |
 | `pivot.valuesOnRows` | Lucide (ISC) `Rows3` |
-| `references.crossReference` | Lucide (ISC) `Link2` |
+| `references.crossReference` | Bluestar — tự vẽ (`custom.tsx` ColorCrossReference) |
 | `references.insertCaption` | Lucide (ISC) `Tag` |
 | `references.insertToc` | Lucide (ISC) `ListTree` |
 | `references.notes` | Lucide (ISC) `PanelRight` |
@@ -254,7 +258,7 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `review.comments` | Lucide (ISC) `MessagesSquare` |
 | `review.compare` | Lucide (ISC) `GitCompare` |
 | `review.grammar` | Lucide (ISC) `SpellCheck2` |
-| `review.newComment` | Lucide (ISC) `MessageSquarePlus` |
+| `review.newComment` | Bluestar — tự vẽ (`custom.tsx` ColorNewComment) |
 | `review.next` | Lucide (ISC) `ChevronRight` |
 | `review.nextComment` | Lucide (ISC) `ChevronRight` |
 | `review.pane` | Lucide (ISC) `PanelRight` |

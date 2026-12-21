@@ -5,7 +5,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { ICONS } from '../src/icons/Icon';
+import { LINE_ICONS as ICONS } from '../src/icons/Icon';
 
 const jsonPath = fileURLToPath(new URL('../../../assets/icons/ui-icons.json', import.meta.url));
 

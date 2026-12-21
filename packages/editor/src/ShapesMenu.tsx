@@ -1,6 +1,6 @@
 import { useTranslation } from '@blueoffice/i18n';
-import { Popover } from '@blueoffice/ui';
-import { ChevronDown, Shapes } from 'lucide-react';
+import { Icon, Popover } from '@blueoffice/ui';
+import { ChevronDown } from 'lucide-react';
 
 /**
  * Insert › Shapes: preset geometries (ECMA-376 Part 1, §20.1.10.56 ST_ShapeType) with the
@@ -48,7 +48,7 @@ export function ShapesMenu({
       testId="shapes-menu"
       trigger={
         <>
-          <Shapes size={16} />
+          <Icon name="insert.shapes" size={20} />
           <span>{label}</span>
           <ChevronDown size={12} />
         </>

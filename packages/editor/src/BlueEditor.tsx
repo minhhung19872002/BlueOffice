@@ -103,6 +103,7 @@ import {
   DOC_MENUS,
   MiniToolbar,
   Popover,
+  Icon,
   isContextMenuKey,
   menuPointOf,
   registryMenuLookup,
@@ -5598,7 +5599,7 @@ function EditorInner({
               <BlockGalleryMenu
                 groups={['coverPage']}
                 label={t('commands.insert.coverPage')}
-                icon={<LayoutTemplate size={16} />}
+                icon={<Icon name="insert.coverPage" size={20} />}
                 testId="cover-page-gallery"
                 disabled={noDoc}
                 run={runFocus}
@@ -5724,7 +5725,7 @@ function EditorInner({
               <BlockGalleryMenu
                 groups={['header']}
                 label={t('commands.insert.header')}
-                icon={<PanelTop size={16} />}
+                icon={<Icon name="insert.header" size={20} />}
                 testId="header-gallery"
                 disabled={noDoc}
                 run={runFocus}
@@ -5738,7 +5739,7 @@ function EditorInner({
               <BlockGalleryMenu
                 groups={['footer']}
                 label={t('commands.insert.footer')}
-                icon={<PanelBottom size={16} />}
+                icon={<Icon name="insert.footer" size={20} />}
                 testId="footer-gallery"
                 disabled={noDoc}
                 run={runFocus}
@@ -5752,7 +5753,7 @@ function EditorInner({
               <BlockGalleryMenu
                 groups={['pageNumber']}
                 label={t('commands.insert.pageNumber')}
-                icon={<Hash size={16} />}
+                icon={<Icon name="insert.pageNumber" size={20} />}
                 testId="page-number-gallery"
                 disabled={noDoc}
                 run={runFocus}

@@ -1,7 +1,7 @@
 import { useTranslation } from '@blueoffice/i18n';
 import type { Alignment, DrawingInfo, EditCommand, EditResult } from '@blueoffice/platform';
-import { Popover } from '@blueoffice/ui';
-import { ChevronDown, PenLine, TextCursorInput } from 'lucide-react';
+import { Icon, Popover } from '@blueoffice/ui';
+import { ChevronDown, PenLine } from 'lucide-react';
 import styles from './Editor.module.css';
 
 /**
@@ -145,7 +145,7 @@ export function TextBoxMenu({
       trigger={
         // A large ribbon button: icon over the label and the arrow.
         <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
-          <TextCursorInput size={24} aria-hidden="true" />
+          <Icon name="insert.textBox" size={24} />
           <span>
             {label} <ChevronDown size={10} aria-hidden="true" />
           </span>

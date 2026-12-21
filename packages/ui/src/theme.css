@@ -167,6 +167,38 @@
   color: currentColor;
 }
 
+/* Colour ribbon icons (icons/color.tsx): white page, dark outline, blue / green / orange accents. */
+:root {
+  --bo-ic-page: #ffffff;
+  --bo-ic-ink: #5c5c5c;
+  --bo-ic-blue: #2a72c6;
+  --bo-ic-green: #2f9a48;
+  --bo-ic-orange: #e07a22;
+  --bo-ic-soft: #9fb7d3;
+}
+[data-theme='dark'] {
+  --bo-ic-page: #3b3b3b;
+  --bo-ic-ink: #c8c8c8;
+  --bo-ic-blue: #5aa0ec;
+  --bo-ic-green: #4fbf69;
+  --bo-ic-orange: #f0974a;
+  --bo-ic-soft: #6f86a3;
+}
+[data-theme='hc'] {
+  --bo-ic-page: transparent;
+  --bo-ic-ink: currentColor;
+  --bo-ic-blue: currentColor;
+  --bo-ic-green: currentColor;
+  --bo-ic-orange: currentColor;
+  --bo-ic-soft: currentColor;
+}
+/* A disabled button greys its colour icon like the line icons. */
+[aria-disabled='true'] .bo-icon-color,
+:disabled .bo-icon-color {
+  filter: grayscale(1);
+  opacity: 0.5;
+}
+
 /* Windows high contrast / forced colours: let system colours through and keep focus visible. */
 @media (forced-colors: active) {
   .bo-root *:focus-visible {
@@ -181,5 +213,13 @@
   .bo-icon-accent {
     color: CanvasText;
     forced-color-adjust: auto;
+  }
+  .bo-root {
+    --bo-ic-page: Canvas;
+    --bo-ic-ink: CanvasText;
+    --bo-ic-blue: CanvasText;
+    --bo-ic-green: CanvasText;
+    --bo-ic-orange: CanvasText;
+    --bo-ic-soft: CanvasText;
   }
 }

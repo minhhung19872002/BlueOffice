@@ -1,9 +1,16 @@
+import { COLOR_ICONS } from './color';
 import { CUSTOM_ICONS } from './custom';
 import { LUCIDE_ICONS } from './lucide';
 import type { IconSpec } from './types';
 
-/** All icons by command id (custom drawings win over lucide on the same id). */
-export const ICONS: Readonly<Record<string, IconSpec>> = { ...LUCIDE_ICONS, ...CUSTOM_ICONS };
+/**
+ * The line drawings by command id (custom drawings win over lucide). The native interface
+ * (`assets/icons/ui-icons.json`) is exported from these: it draws its own colours.
+ */
+export const LINE_ICONS: Readonly<Record<string, IconSpec>> = { ...LUCIDE_ICONS, ...CUSTOM_ICONS };
+
+/** All icons by command id: the colour ribbon drawings win over the line ones. */
+export const ICONS: Readonly<Record<string, IconSpec>> = { ...LINE_ICONS, ...COLOR_ICONS };
 
 /** Sizes of the icon system: 16 (menus), 20 (small ribbon buttons), 24, 32 (large ribbon buttons). */
 export type IconSize = 16 | 20 | 24 | 32;

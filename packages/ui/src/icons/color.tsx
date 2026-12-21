@@ -249,4 +249,94 @@ export const COLOR_ICONS: Record<string, IconSpec> = {
       'ColorSymbol',
     ),
   ),
+  'edit.paste': own(
+    frame(
+      <>
+        <rect x="3.5" y="4" width="12" height="16.5" rx="1.5" fill={ORANGE} stroke={ORANGE} />
+        <path d="M7 4V3a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v1h1v2.5H6V4z" fill={PAGE} />
+        <path d="M10 9.5h7l3.5 3.5v8.5H10z" fill={PAGE} />
+        <path d="M12.5 15h5.5M12.5 18h5.5" stroke={BLUE} />
+      </>,
+      'ColorPaste',
+    ),
+  ),
+  'edit.cut': own(
+    frame(
+      <>
+        <path d="M9 9.5L18.5 3M15 9.5L5.5 3" />
+        <circle cx="7" cy="17" r="3.2" stroke={BLUE} strokeWidth={2} />
+        <circle cx="17" cy="17" r="3.2" stroke={BLUE} strokeWidth={2} />
+        <path d="M9.2 14.6L15 9.5M14.8 14.6L9 9.5" />
+      </>,
+      'ColorCut',
+    ),
+  ),
+  'edit.copy': own(
+    frame(
+      <>
+        <path d="M4 2.5h9l3 3V17H4z" fill={PAGE} />
+        <path d="M8 7h9l3 3v11.5H8z" fill={PAGE} />
+        <path d="M11 13h6M11 16h6M11 19h4" stroke={BLUE} />
+      </>,
+      'ColorCopy',
+    ),
+  ),
+  'format.painter': own(
+    frame(
+      <>
+        <path d="M4 3.5h13v5H4z" fill={ORANGE} stroke={ORANGE} />
+        <path d="M17 6h2.5v5.5h-8V14" />
+        <rect x="9.5" y="14" width="4" height="7.5" rx="1" fill={INK} />
+      </>,
+      'ColorFormatPainter',
+    ),
+  ),
+  'edit.find': own(
+    frame(
+      <>
+        <circle cx="10" cy="10" r="6.5" fill={SOFT} fillOpacity={0.45} />
+        <path d="M15 15l5.5 5.5" stroke={BLUE} strokeWidth={2.6} />
+      </>,
+      'ColorFind',
+    ),
+  ),
+  'edit.replace': own(
+    frame(
+      <>
+        <path d="M3 5.5h8M3 9h6" />
+        <path d="M13 15h8M13 18.5h6" />
+        <path d="M14 4.5a5 5 0 0 1 5 5v2" stroke={BLUE} strokeWidth={1.8} />
+        <path d="M17 9.5l2 2.5 2-2.5" stroke={BLUE} strokeWidth={1.8} />
+      </>,
+      'ColorReplace',
+    ),
+  ),
+  'edit.selectAll': own(
+    frame(
+      <>
+        <rect x="3" y="3" width="15" height="13" rx="1" strokeDasharray="2 1.8" />
+        <path d="M12 10l8.5 3.2-3.7 1.3-1.3 3.7z" fill={BLUE} stroke={BLUE} />
+      </>,
+      'ColorSelect',
+    ),
+  ),
+  'edit.dictate': own(
+    frame(
+      <>
+        <rect x="9" y="2.5" width="6" height="11.5" rx="3" fill={BLUE} stroke={BLUE} />
+        <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5v4M8.5 21.5h7" />
+      </>,
+      'ColorDictate',
+    ),
+  ),
+  'review.editor': own(
+    frame(
+      <>
+        {sheet}
+        <path d="M8 9h7M8 12h5" stroke={SOFT} />
+        <path d="M8.5 16.5l2.5 2.5 5-5.5" stroke={GREEN} strokeWidth={2.2} />
+      </>,
+      'ColorEditor',
+    ),
+  ),
 };

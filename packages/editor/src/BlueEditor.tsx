@@ -5343,10 +5343,21 @@ function EditorInner({
             onSelect: () => setClipPanel((o) => !o),
           },
           items: [
-            item('edit.paste', 'commands.edit.paste', <ClipboardPaste size={ICON} />),
+            // Paste ▾ as a split button with Paste Special… in its menu, so cut, copy and the
+            // format painter make one column beside it, as in desktop word processors.
+            {
+              ...item('edit.paste', 'commands.edit.paste', <ClipboardPaste size={ICON} />),
+              menu: [
+                item('edit.paste', 'commands.edit.paste', <ClipboardPaste size={SMALL} />),
+                item(
+                  'edit.pasteSpecial',
+                  'commands.edit.pasteSpecial',
+                  <ClipboardType size={SMALL} />,
+                ),
+              ],
+            },
             s('edit.cut', 'commands.edit.cut', <Scissors size={SMALL} />),
             s('edit.copy', 'commands.edit.copy', <Copy size={SMALL} />),
-            s('edit.pasteSpecial', 'commands.edit.pasteSpecial', <ClipboardType size={SMALL} />),
             s('format.painter', 'commands.format.painter', <Paintbrush size={SMALL} />),
           ],
         },

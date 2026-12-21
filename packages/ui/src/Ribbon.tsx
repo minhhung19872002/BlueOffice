@@ -68,6 +68,11 @@ export interface RibbonItem {
    */
   labelled?: boolean;
   /**
+   * A large split button: the icon runs the command, the name below opens these commands
+   * (e.g. Paste ▾ with Paste Special…), as desktop word processors split their large buttons.
+   */
+  menu?: RibbonItem[];
+  /**
    * Kept in the simplified (single-row) ribbon. When no item of a group sets it, the first
    * {@link SIMPLIFIED_COUNT} items are kept; the others move into the group's "…" menu.
    */
@@ -246,6 +251,9 @@ function RibbonButton({
     Boolean(icon) &&
     (mode === 'iconOnly' || (item.size === 'small' && Boolean(item.icon) && !item.labelled));
   const sizeClass = mode === 'menu' ? styles.menuItem : item.size === 'small' ? styles.small : '';
+  if (mode === 'normal' && item.size !== 'small' && item.menu?.length) {
+    return <SplitButton item={item} icon={icon} onDone={onDone} />;
+  }
   const button = (
     <button
       type="button"
@@ -279,6 +287,76 @@ function RibbonButton({
         </Tooltip.Content>
       </Tooltip.Portal>
     </Tooltip.Root>
+  );
+}
+
+/** A large split button: the icon half runs the command, the name half opens its menu. */
+function SplitButton({
+  item,
+  icon,
+  onDone,
+}: {
+  item: RibbonItem;
+  icon: ReactNode;
+  onDone?: () => void;
+}) {
+  const disabled = item.enabled === false;
+  const tip = [item.label, item.tooltip, item.shortcut].filter(Boolean).join(' · ');
+  return (
+    <div className={styles.split} data-split={item.id}>
+      <Tooltip.Root>
+        <Tooltip.Trigger asChild>
+          <button
+            type="button"
+            className={`${styles.button} ${styles.splitTop}`}
+            data-command={item.id}
+            aria-label={item.label}
+            aria-disabled={disabled}
+            aria-keyshortcuts={item.shortcut}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              if (disabled) return;
+              item.onSelect();
+              onDone?.();
+            }}
+          >
+            {icon && <span className={styles.icon}>{icon}</span>}
+          </button>
+        </Tooltip.Trigger>
+        <Tooltip.Portal>
+          <Tooltip.Content className={styles.tooltip} sideOffset={4}>
+            {tip}
+          </Tooltip.Content>
+        </Tooltip.Portal>
+      </Tooltip.Root>
+      <Popover
+        label={item.label}
+        testId={`${item.id}-menu`}
+        className={styles.splitBottom}
+        trigger={
+          <>
+            <span>{item.label}</span>
+            <ChevronDown size={12} aria-hidden />
+          </>
+        }
+      >
+        {(close) => (
+          <div className={styles.menu} role="menu" aria-label={item.label}>
+            {(item.menu ?? []).map((m) => (
+              <RibbonButton
+                key={m.id}
+                item={m}
+                mode="menu"
+                onDone={() => {
+                  close();
+                  onDone?.();
+                }}
+              />
+            ))}
+          </div>
+        )}
+      </Popover>
+    </div>
   );
 }
 

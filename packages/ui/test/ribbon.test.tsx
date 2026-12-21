@@ -6,6 +6,41 @@ import { Popover, Ribbon } from '../src';
 afterEach(cleanup);
 
 describe('Ribbon', () => {
+  it('splits a large button with a menu: the icon runs it, the name opens the menu', () => {
+    const paste = vi.fn();
+    const special = vi.fn();
+    const { container } = render(
+      <Ribbon
+        tabs={[
+          {
+            id: 'home',
+            label: 'Home',
+            groups: [
+              {
+                id: 'clipboard',
+                label: 'Clipboard',
+                items: [
+                  {
+                    id: 'edit.paste',
+                    label: 'Paste',
+                    onSelect: paste,
+                    menu: [{ id: 'edit.pasteSpecial', label: 'Paste Special', onSelect: special }],
+                  },
+                ],
+              },
+            ],
+          },
+        ]}
+      />,
+    );
+    fireEvent.click(container.querySelector('button[data-command="edit.paste"]')!);
+    expect(paste).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId('edit.paste-menu'));
+    fireEvent.click(document.querySelector('button[data-command="edit.pasteSpecial"]')!);
+    expect(special).toHaveBeenCalledTimes(1);
+    expect(paste).toHaveBeenCalledTimes(1);
+  });
+
   it("shows the icon of each command id, else the item's own (UI-ICONS-002)", () => {
     const noop = () => {};
     const { container } = render(

@@ -5354,7 +5354,16 @@ function EditorInner({
         {
           id: 'font',
           label: t('ribbon.groups.font'),
-          items: [
+          launcher: {
+            id: 'format.fontDialog',
+            label: t('commands.format.fontDialog'),
+            onSelect: () => void registry.execute('format.fontDialog', store.getState()),
+          },
+          // Two rows as in word processors: font, size, grow / shrink, case and clear on top;
+          // character formats, effects, highlight and colour below.
+          // Phonetic Guide and Combine Characters (East Asian typography) are in Find a
+          // command, as desktop word processors show them only with an East Asian language.
+          items: twoRows(6, [
             custom(
               'format.fontFamily',
               <FontFamilyPicker
@@ -5369,6 +5378,10 @@ function EditorInner({
               'format.fontSize',
               <FontSizeBox format={fs} run={runCommand} disabled={noDoc} onDone={focusDoc} />,
             ),
+            s('format.growStep', 'commands.format.growStep', <AArrowUp size={SMALL} />),
+            s('format.shrinkStep', 'commands.format.shrinkStep', <AArrowDown size={SMALL} />),
+            s('format.changeCase', 'commands.format.changeCase', <CaseSensitive size={SMALL} />),
+            s('format.clear', 'commands.format.clear', <RemoveFormatting size={SMALL} />),
             s('format.bold', 'commands.format.bold', <Bold size={SMALL} />),
             s('format.italic', 'commands.format.italic', <Italic size={SMALL} />),
             s('format.underline', 'commands.format.underline', <Underline size={SMALL} />),
@@ -5383,27 +5396,11 @@ function EditorInner({
             s('format.strike', 'commands.format.strike', <Strikethrough size={SMALL} />),
             s('format.subscript', 'commands.format.subscript', <Subscript size={SMALL} />),
             s('format.superscript', 'commands.format.superscript', <Superscript size={SMALL} />),
-            s('format.growStep', 'commands.format.growStep', <AArrowUp size={SMALL} />),
-            s('format.shrinkStep', 'commands.format.shrinkStep', <AArrowDown size={SMALL} />),
-            s('format.changeCase', 'commands.format.changeCase', <CaseSensitive size={SMALL} />),
             custom(
               'format.textEffects',
               <TextEffectsMenu
                 disabled={noDoc}
                 onPick={(format) => void runFocus({ cmd: 'formatText', format })}
-              />,
-            ),
-            custom(
-              'format.color',
-              <ColorPicker
-                kind="color"
-                label={t('commands.format.color')}
-                testId="text-color"
-                value={fs?.color}
-                disabled={noDoc}
-                onPick={(hex) =>
-                  void runFocus({ cmd: 'formatText', format: { kind: 'color', hex } })
-                }
               />,
             ),
             custom(
@@ -5419,11 +5416,20 @@ function EditorInner({
                 }
               />,
             ),
-            s('format.clear', 'commands.format.clear', <RemoveFormatting size={SMALL} />),
-            s('format.fontDialog', 'commands.format.fontDialog', <WandSparkles size={SMALL} />),
-            s('format.phoneticGuide', 'commands.format.phoneticGuide', <Languages size={SMALL} />),
-            s('format.combineChars', 'commands.format.combineChars', <Rows3 size={SMALL} />),
-          ],
+            custom(
+              'format.color',
+              <ColorPicker
+                kind="color"
+                label={t('commands.format.color')}
+                testId="text-color"
+                value={fs?.color}
+                disabled={noDoc}
+                onPick={(hex) =>
+                  void runFocus({ cmd: 'formatText', format: { kind: 'color', hex } })
+                }
+              />,
+            ),
+          ]),
         },
         {
           id: 'paragraph',

@@ -233,6 +233,16 @@
   padding: 0 6px;
 }
 
+/* Desktop (Windows, default density): small buttons as narrow as the desktop word processor's
+   — a 16px icon in a 24px square (black-box measurement at 125 %, docs/ui/REPORT.md). */
+:global(:root[data-os='windows']:not([data-density])) .button.small {
+  padding: 0 4px;
+}
+:global(:root[data-os='windows']:not([data-density])) .button.small .icon svg {
+  width: 16px;
+  height: 16px;
+}
+
 .button:hover:not([aria-disabled='true']) {
   background: var(--bo-hover);
 }

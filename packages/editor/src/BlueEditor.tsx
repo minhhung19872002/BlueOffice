@@ -5674,7 +5674,15 @@ function EditorInner({
         {
           id: 'links',
           label: t('ribbon.groups.links'),
-          items: [item('insert.link', 'commands.insert.link', <Link2 size={ICON} />)],
+          // Word processors list Cross-reference under Link here as well as on References.
+          items: [
+            item('insert.link', 'commands.insert.link', <Link2 size={ICON} />),
+            sl(
+              'references.crossReference',
+              'commands.references.crossReference',
+              <Link2 size={SMALL} />,
+            ),
+          ],
         },
         {
           // Insert › Comments, as word processors offer it beside Review › Comments.

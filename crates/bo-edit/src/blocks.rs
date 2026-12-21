@@ -306,7 +306,41 @@ impl Session {
     /// `target`, as one undo step. `behavior` is the block's §17.18.14 behaviour:
     /// `content` joins a single paragraph into the text at the caret, `p` puts the
     /// block in paragraphs of its own, `pg` on a page of its own.
+    ///
+    /// At [`BlockTarget::DocStart`] the block is the document's cover page: it replaces the
+    /// current one and goes in a cover-page control (§17.5.2.11 docPartObj "Cover Pages") so
+    /// Remove Current Cover Page finds it.
     pub fn insert_building_block(
+        &mut self,
+        from: &Document,
+        blocks: &[Block],
+        behavior: &str,
+        target: BlockTarget,
+    ) -> Result<Selection> {
+        if !matches!(target, BlockTarget::DocStart) || blocks.is_empty() {
+            return self.insert_block_content(from, blocks, behavior, target);
+        }
+        let depth = self.history_len();
+        let res = (|| {
+            self.remove_cover_page()?;
+            let before = body_paragraphs(&self.doc).len();
+            let sel = self.insert_block_content(from, blocks, behavior, target)?;
+            let added = body_paragraphs(&self.doc).len().saturating_sub(before);
+            self.wrap_cover(added.saturating_sub(1))?;
+            self.set_selection(sel);
+            Ok(sel)
+        })();
+        if res.is_err() {
+            while self.history_len() > depth {
+                self.undo();
+            }
+            return res;
+        }
+        self.merge_history_since(depth);
+        res
+    }
+
+    fn insert_block_content(
         &mut self,
         from: &Document,
         blocks: &[Block],
@@ -682,6 +716,29 @@ mod tests {
         let brk = d.sections[0].blocks[1].as_paragraph().unwrap();
         assert!(matches!(brk.runs[0].content[0], RunContent::PageBreak));
         assert_eq!(texts(d)[2], "Thân");
+    }
+
+    #[test]
+    fn gallery_cover_page_replaces_and_removes() {
+        let mut s = Session::new(doc(vec![para("Thân")]));
+        let from = Document::default();
+        s.insert_building_block(&from, &[para("Bìa 1")], "pg", BlockTarget::DocStart)
+            .unwrap();
+        assert!(s.cover_page().is_some());
+        s.insert_building_block(
+            &from,
+            &[para("Bìa 2"), para("Phụ đề")],
+            "pg",
+            BlockTarget::DocStart,
+        )
+        .unwrap();
+        assert_eq!(texts(s.doc())[0], "Bìa 2");
+        assert!(!texts(s.doc()).iter().any(|t| t == "Bìa 1"));
+        assert!(s.remove_cover_page().unwrap());
+        assert_eq!(texts(s.doc()), vec!["Thân".to_owned()]);
+        // Both the insertion and the removal are single undo steps.
+        s.undo();
+        assert_eq!(texts(s.doc())[0], "Bìa 2");
     }
 
     #[test]

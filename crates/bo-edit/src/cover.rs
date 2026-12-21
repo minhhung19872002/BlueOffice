@@ -81,7 +81,13 @@ impl Session {
         self.paste_html(html)?;
         let added = body_paragraphs(&self.doc).len().saturating_sub(before);
         // The pasted paragraphs and the one holding the page break.
-        let last = added;
+        self.wrap_cover(added)?;
+        Ok(start)
+    }
+
+    /// Put body paragraphs `0..=last` (the cover and its page break) in a cover-page control.
+    pub(crate) fn wrap_cover(&mut self, last: usize) -> Result<()> {
+        let start = self.selection;
         let id = max_control_id(&self.doc) + 1;
         self.edit(|tx, _| {
             let (path, p, mut atoms) = tx.atoms(0)?;
@@ -101,7 +107,8 @@ impl Session {
                 tx.replace_para(&path, para::with_atoms(&p, atoms))?;
             }
             Ok(start)
-        })
+        })?;
+        Ok(())
     }
 
     /// Delete the document's cover page (the cover-page control and its paragraphs).

@@ -1899,7 +1899,7 @@
         "monthsField": "Tháng",
         "group": "Nhóm {n}"
       },
-      "tab": "Bảng tổng hợp",
+      "tab": "Phân tích bảng tổng hợp",
       "groupData": "Dữ liệu",
       "groupCalc": "Tính toán",
       "groupActions": "Thao tác",
@@ -9485,7 +9485,8 @@
       "workbook": "Nguồn: sổ làm việc {{key}}",
       "folder": "Nguồn: thư mục {{key}}",
       "web": "Nguồn: web {{key}}",
-      "query": "Nguồn: truy vấn {{key}}"
+      "query": "Nguồn: truy vấn {{key}}",
+      "table": "Nguồn: bảng {{key}}"
     },
     "allColumns": "mọi cột",
     "types": {
@@ -11560,7 +11561,7 @@
     "browsedPages": "Trang đã xem",
     "recentFiles": "Tệp gần đây",
     "existing": "Tệp hoặc trang web có sẵn",
-    "place": "Vị trí trong tài liệu này",
+    "place": "Vị trí trong sổ này",
     "newDoc": "Tạo tài liệu mới",
     "email": "Địa chỉ e-mail",
     "editTitle": "Sửa siêu liên kết",
@@ -11572,7 +11573,17 @@
     "mail": "Địa chỉ e-mail:",
     "subject": "Chủ đề:",
     "tipTitle": "Đặt mẹo màn hình cho siêu liên kết",
-    "tipText": "Văn bản mẹo màn hình:"
+    "tipText": "Văn bản mẹo màn hình:",
+    "title": "Liên kết",
+    "kind": "Liên kết tới",
+    "web": "Trang web hoặc địa chỉ e-mail",
+    "text": "Chữ hiển thị",
+    "address": "Địa chỉ",
+    "sheet": "Trang tính",
+    "cell": "Tham chiếu ô",
+    "tip": "Chú giải",
+    "remove": "Bỏ liên kết",
+    "refused": "Không mở được liên kết {{target}}"
   },
   "sheetAcc": {
     "title": "Trợ năng",
@@ -18226,14 +18237,11 @@
   "sheetRibbon": {
     "unprotectSheet": "Bỏ bảo vệ trang tính",
     "unprotectWorkbook": "Bỏ bảo vệ sổ tính",
-    "formatTable": "Định dạng dạng bảng",
     "pageWidth": "Rộng:",
     "pageHeight": "Cao:",
     "scale": "Tỷ lệ:",
     "automatic": "Tự động",
     "pages": "{{n}} trang",
-    "printGridlines": "In đường lưới",
-    "printHeadings": "In tiêu đề hàng, cột",
     "group": {
       "tables": "Bảng",
       "illustrations": "Minh họa",
@@ -18273,7 +18281,26 @@
       "macros": "Macro",
       "formControls": "Điều khiển biểu mẫu",
       "controlEdit": "Điều khiển đang chọn",
-      "chartData": "Dữ liệu"
+      "chartData": "Dữ liệu",
+      "links": "Liên kết",
+      "text": "Văn bản",
+      "pivotTable": "Bảng tổng hợp",
+      "pivotField": "Trường hiện hoạt",
+      "pivotGroup": "Nhóm",
+      "pivotFilter": "Lọc",
+      "pivotData": "Dữ liệu",
+      "pivotActions": "Thao tác",
+      "pivotCalc": "Tính toán",
+      "pivotTools": "Công cụ",
+      "pivotShow": "Hiển thị",
+      "pivotLayout": "Bố cục",
+      "pivotStyleOptions": "Tuỳ chọn kiểu bảng tổng hợp",
+      "pivotStyles": "Kiểu bảng tổng hợp",
+      "tableProps": "Thuộc tính",
+      "tableTools": "Công cụ",
+      "tableOptions": "Tuỳ chọn kiểu bảng",
+      "tableStyles": "Kiểu bảng",
+      "tableAuto": "Tự động"
     },
     "cmd": {
       "insert": {
@@ -18299,7 +18326,9 @@
         "sparklinesWinLoss": "Thắng/thua",
         "slicer": "Slicer",
         "timeline": "Timeline",
-        "symbol": "Ký tự đặc biệt"
+        "symbol": "Ký tự đặc biệt",
+        "link": "Liên kết",
+        "headerFooter": "Đầu trang & chân trang"
       },
       "cell": {
         "pictureAltText": "Văn bản thay thế của ảnh",
@@ -18307,7 +18336,40 @@
       },
       "pivot": {
         "chart": "Biểu đồ tổng hợp",
-        "refreshAll": "Làm mới tất cả"
+        "refreshAll": "Làm mới tất cả",
+        "options": "Tuỳ chọn",
+        "fieldSettings": "Cài đặt trường",
+        "showDetails": "Hiện chi tiết",
+        "groupSelection": "Nhóm mục đã chọn",
+        "ungroupSelection": "Bỏ nhóm",
+        "refresh": "Làm mới",
+        "changeSource": "Đổi nguồn dữ liệu",
+        "move": "Di chuyển bảng tổng hợp",
+        "delete": "Xoá bảng tổng hợp",
+        "calculatedField": "Trường tính toán",
+        "calculatedItem": "Mục tính toán",
+        "fieldList": "Danh sách trường",
+        "subtotals": "Tổng phụ",
+        "subtotalsShow": "Hiện tổng phụ",
+        "subtotalsHide": "Không hiện tổng phụ",
+        "grandTotals": "Tổng cộng",
+        "grandTotalsRows": "Dòng tổng cộng (tổng của mỗi cột)",
+        "grandTotalsColumns": "Cột tổng cộng (tổng của mỗi hàng)",
+        "reportLayout": "Bố cục báo cáo",
+        "layoutCompact": "Dạng thu gọn",
+        "layoutOutline": "Dạng phác thảo",
+        "layoutTabular": "Dạng bảng",
+        "valuesOnRows": "Giá trị trên hàng",
+        "blankRows": "Dòng trống",
+        "blankRowsInsert": "Chèn dòng trống sau mỗi mục",
+        "blankRowsRemove": "Bỏ dòng trống sau mỗi mục",
+        "style": {
+          "rowHeaders": "Tiêu đề hàng",
+          "colHeaders": "Tiêu đề cột",
+          "rowStripes": "Tô xen kẽ hàng",
+          "colStripes": "Tô xen kẽ cột"
+        },
+        "styles": "Kiểu bảng tổng hợp"
       },
       "slicer": {
         "settings": "Tuỳ chọn slicer / timeline",
@@ -18340,7 +18402,11 @@
         "printTitles": "Tiêu đề in",
         "setup": "Thiết lập trang",
         "scaleToFit": "Co giãn cho vừa",
-        "sheetOptions": "Tùy chọn trang tính"
+        "sheetOptions": "Tùy chọn trang tính",
+        "themeColors": "Màu",
+        "themeFonts": "Phông chữ",
+        "themeEffects": "Hiệu ứng",
+        "background": "Nền"
       },
       "file": {
         "themeFile": "Chủ đề từ tệp…",
@@ -18422,7 +18488,12 @@
         "hideDetail": "Ẩn chi tiết",
         "analysis": "Phân tích dữ liệu",
         "solver": "Giải bài toán tối ưu",
-        "sortFilterMenu": "Sắp xếp & lọc"
+        "sortFilterMenu": "Sắp xếp & lọc",
+        "fromTable": "Từ bảng/vùng",
+        "recentSources": "Nguồn gần đây",
+        "connections": "Kết nối hiện có",
+        "reapply": "Áp dụng lại",
+        "forecastSheet": "Trang dự báo"
       },
       "review": {
         "spellingDialog": "Soát chính tả và ngữ pháp…",
@@ -18437,7 +18508,11 @@
         "protectSheet": "Bảo vệ trang tính",
         "protectWorkbook": "Bảo vệ sổ tính",
         "savePassword": "Lưu kèm mật khẩu",
-        "readAloud": "Đọc to"
+        "readAloud": "Đọc to",
+        "newComment": "Bình luận mới",
+        "deleteComment": "Xoá bình luận",
+        "prevComment": "Bình luận trước",
+        "nextComment": "Bình luận sau"
       },
       "format": {
         "lockCell": "Khoá ô",
@@ -18479,7 +18554,8 @@
         "conditionalManage": "Quản lý quy tắc",
         "clearConditional": "Xoá quy tắc điều kiện",
         "cellStyles": "Kiểu ô",
-        "quickAnalysis": "Phân tích nhanh"
+        "quickAnalysis": "Phân tích nhanh",
+        "asTable": "Định dạng thành bảng"
       },
       "ai": {
         "pane": "BlueAI"
@@ -18499,7 +18575,10 @@
         "freezePanes": "Cố định ô",
         "freezeTopRow": "Cố định hàng đầu",
         "freezeFirstCol": "Cố định cột đầu",
-        "unfreeze": "Bỏ cố định"
+        "unfreeze": "Bỏ cố định",
+        "gridlines": "Đường lưới",
+        "headings": "Tiêu đề hàng, cột",
+        "zoomSelection": "Thu phóng theo vùng chọn"
       },
       "window": {
         "new": "Cửa sổ mới",
@@ -18543,10 +18622,37 @@
         "formatMenu": "Định dạng"
       },
       "chart": {
+        "addElement": "Thêm thành phần biểu đồ",
+        "format": "Định dạng biểu đồ",
         "edit": "Sửa biểu đồ",
         "delete": "Xoá biểu đồ"
+      },
+      "tableDesign": {
+        "resize": "Đổi kích thước bảng",
+        "convert": "Chuyển thành vùng",
+        "removeDuplicates": "Loại bỏ hàng trùng lặp",
+        "slicer": "Chèn Slicer",
+        "headerRow": "Hàng tiêu đề",
+        "totalsRow": "Hàng tổng",
+        "bandedRows": "Tô xen kẽ hàng",
+        "bandedColumns": "Tô xen kẽ cột",
+        "firstColumn": "Nhấn cột đầu",
+        "lastColumn": "Nhấn cột cuối",
+        "filterButton": "Nút lọc",
+        "totals": "Hàm hàng tổng",
+        "autoExpand": "Tự mở rộng bảng",
+        "autoCalc": "Tự điền cột công thức"
       }
-    }
+    },
+    "view": "Xem",
+    "print": "In",
+    "deleteBackground": "Xoá nền",
+    "badPicture": "Tệp này không phải ảnh dùng làm nền trang tính được.",
+    "reapplied": "Đã áp dụng lại; {{count}} hàng bị ẩn",
+    "nothingToReapply": "Không có bộ lọc hay thứ tự sắp xếp nào để áp dụng lại ở đây",
+    "pivotDesign": "Thiết kế bảng tổng hợp",
+    "tableName": "Tên bảng:",
+    "summarizePivot": "Tóm tắt bằng bảng tổng hợp"
   },
   "slideRibbon": {
     "layout": "Bố cục",
@@ -18730,5 +18836,69 @@
     "switchWindows": "Chuyển cửa sổ",
     "macros": "Macro",
     "theme": "Sáng / Tối"
+  },
+  "sheetConnections": {
+    "title": "Kết nối hiện có",
+    "recentTitle": "Nguồn gần đây",
+    "none": "Sổ này không có truy vấn hay sổ liên kết nào.",
+    "noRecent": "Chưa dùng nguồn dữ liệu nào trên thiết bị này.",
+    "name": "Tên",
+    "kind": "Loại",
+    "where": "Vị trí",
+    "open": "Mở",
+    "query": "Truy vấn",
+    "link": "Sổ liên kết",
+    "only": "Chỉ kết nối",
+    "kinds": {
+      "csv": "Văn bản/CSV",
+      "json": "JSON",
+      "xml": "XML",
+      "workbook": "Sổ tính",
+      "folder": "Thư mục",
+      "web": "Web"
+    }
+  },
+  "sheetForecast": {
+    "title": "Tạo trang dự báo",
+    "create": "Tạo",
+    "source": "{{values}} theo {{timeline}}: {{count}} điểm",
+    "noData": "Chọn một cột ngày hoặc số cách đều và một cột giá trị bên cạnh, rồi thử lại.",
+    "chart": "Biểu đồ",
+    "line": "Đường",
+    "columns": "Cột",
+    "end": "Dự báo đến",
+    "start": "Dự báo từ",
+    "bounds": "Khoảng tin cậy",
+    "level": "Mức tin cậy (%)",
+    "season": "Độ dài mùa vụ",
+    "detected": "Tự phát hiện",
+    "missing": "Điểm thiếu",
+    "interpolate": "Nội suy",
+    "zeros": "Số 0",
+    "duplicates": "Gộp điểm trùng",
+    "aggregation": {
+      "1": "Trung bình",
+      "2": "Đếm số",
+      "3": "Đếm tất cả",
+      "4": "Lớn nhất",
+      "5": "Trung vị",
+      "6": "Nhỏ nhất",
+      "7": "Tổng"
+    },
+    "statistics": "Kèm thống kê dự báo",
+    "problem": {
+      "start": "Điểm bắt đầu phải nằm trong dòng thời gian.",
+      "end": "Điểm kết thúc phải sau điểm bắt đầu.",
+      "level": "Mức tin cậy phải nằm giữa 0 và 100.",
+      "season": "Độ dài mùa vụ phải là số nguyên từ 1 trở lên."
+    },
+    "sheetName": "Dự báo",
+    "timeline": "Dòng thời gian",
+    "values": "Giá trị",
+    "columnForecast": "Dự báo ({name})",
+    "columnLower": "Cận dưới ({name})",
+    "columnUpper": "Cận trên ({name})",
+    "statistic": "Thống kê",
+    "value": "Giá trị"
   }
 }

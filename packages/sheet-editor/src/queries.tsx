@@ -47,6 +47,7 @@ import {
   type ColumnAction,
   type QuerySourceKind,
 } from './queryModel';
+import { rememberSource, type RecentSource } from './recentSources';
 import styles from './SheetEditor.module.css';
 import q from './queries.module.css';
 
@@ -192,6 +193,7 @@ export function useSheetQueries(o: SheetQueriesOptions) {
           if (!f) return;
           const key = f.path ?? f.name;
           await provide(key, 'folder', f.files);
+          rememberSource({ kind, key });
           const fileKind = guessFolderKind(f.files.map((x) => x.name));
           await startEditor(initialSource('folder', key, fileKind), baseName(f.name));
           return;
@@ -200,6 +202,7 @@ export function useSheetQueries(o: SheetQueriesOptions) {
         if (!f) return;
         const key = f.path ?? f.name;
         await provide(key, 'file', [{ name: f.name, bytes: f.bytes }]);
+        rememberSource({ kind, key });
         await startEditor(initialSource(kind, key), baseName(f.name));
       } catch (e) {
         fail(e);
@@ -208,12 +211,26 @@ export function useSheetQueries(o: SheetQueriesOptions) {
     [host, platform, provide, startEditor, t, fail],
   );
 
+  /** Data ▸ From Table/Range: a query over table `table` of the workbook. */
+  const startFromTable = useCallback(
+    async (table: string) => {
+      if (!host) return;
+      try {
+        await startEditor({ kind: 'table', table }, table);
+      } catch (e) {
+        fail(e);
+      }
+    },
+    [host, startEditor, fail],
+  );
+
   const onWebUrl = useCallback(
     async (url: string) => {
       setWebPrompt(false);
       setBusy(true);
       try {
         await fetchWeb(url);
+        rememberSource({ kind: 'web', key: url });
         let host_ = url;
         try {
           host_ = new URL(url).hostname;
@@ -228,6 +245,39 @@ export function useSheetQueries(o: SheetQueriesOptions) {
       }
     },
     [fetchWeb, startEditor, webError],
+  );
+
+  /** Data ▸ Recent Sources: read a source used before again (a file is picked where it cannot be). */
+  const startRecent = useCallback(
+    async (s: RecentSource) => {
+      if (!host) return;
+      try {
+        if (s.kind === 'web') {
+          await onWebUrl(s.key);
+          return;
+        }
+        const path = /^([a-zA-Z]:[\\/]|\/)/.test(s.key);
+        if (s.kind === 'folder' && path && platform.dataSources?.readFolder) {
+          const f = await platform.dataSources.readFolder(s.key);
+          await provide(s.key, 'folder', f.files);
+          rememberSource(s);
+          const fileKind = guessFolderKind(f.files.map((x) => x.name));
+          await startEditor(initialSource('folder', s.key, fileKind), baseName(s.key));
+          return;
+        }
+        if (s.kind !== 'folder' && path && platform.files.openPath) {
+          const f = await platform.files.openPath(s.key);
+          await provide(s.key, 'file', [{ name: f.name, bytes: f.bytes }]);
+          rememberSource(s);
+          await startEditor(initialSource(s.kind, s.key), baseName(f.name));
+          return;
+        }
+        await startFrom(s.kind);
+      } catch (e) {
+        fail(e);
+      }
+    },
+    [host, platform, provide, startEditor, startFrom, onWebUrl, fail],
   );
 
   /** Edit a saved query. */
@@ -458,6 +508,8 @@ export function useSheetQueries(o: SheetQueriesOptions) {
 
   return {
     startFrom,
+    startFromTable,
+    startRecent,
     refresh,
     edit,
     paneOpen,

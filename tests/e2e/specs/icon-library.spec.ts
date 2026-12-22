@@ -47,6 +47,9 @@ function pngSize(png: Buffer): [number, number] {
 
 async function openIcons(page: Page) {
   await page.getByRole('tab', { name: 'Chèn' }).click();
+  // BlueSheet folds the Illustrations group at this width.
+  const folded = page.getByTestId('ribbon-group-illustrations');
+  if (await folded.isVisible()) await folded.click();
   await page.locator('[data-command="insert.icon"]').first().click();
   const panel = page.getByRole('dialog', { name: 'Chèn biểu tượng' });
   await expect(panel).toBeVisible();

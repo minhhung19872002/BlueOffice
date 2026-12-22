@@ -2780,6 +2780,12 @@ impl SheetEngine {
         if let Some(mc) = super::model_cmd::ModelCommand::parse(&v) {
             return Ok(self.model_command_checked(mc?)?.to_string());
         }
+        if let Some(lc) = super::look_cmd::LookCommand::parse(&v) {
+            return Ok(self.look_command(lc?)?.to_string());
+        }
+        if let Some(fc) = super::forecast_cmd::ForecastCommand::parse(&v) {
+            return Ok(self.forecast_command(fc?)?.to_string());
+        }
         // Quick Analysis and recommended charts (CORE-DESIGN-001): read only.
         if let Some(qc) = super::quick_cmd::QuickCommand::parse(&v) {
             return Ok(self.quick_command(&qc)?.to_string());

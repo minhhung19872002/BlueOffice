@@ -10,6 +10,9 @@ const cmd = (page: Page, id: string) => page.locator(`[data-command="${id}"]`);
 
 async function insertProcess(page: Page) {
   await page.getByRole('tab', { name: 'Chèn' }).click();
+  // BlueSheet folds the Illustrations group at this width.
+  const folded = page.getByTestId('ribbon-group-illustrations');
+  if (await folded.isVisible()) await folded.click();
   await cmd(page, 'insert.smartart').click();
   const dialog = page.getByTestId('smartart-dialog');
   await expect(dialog.getByTestId('smartart-layout-process')).toBeChecked();

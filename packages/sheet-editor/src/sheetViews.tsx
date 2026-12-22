@@ -124,7 +124,19 @@ export function useSheetViews({
     });
     if (s) setState(s);
   }, [exec, sheet, state]);
-  return { state, mode, setMode, toggleFormulas, toggleOutlineSymbols };
+  /** Gridlines and row / column headings of the sheet (`showGridLines`, `showRowColHeaders`). */
+  const toggleShown = useCallback(
+    async (what: 'gridlines' | 'headings') => {
+      const s = await exec<SheetViewState>({
+        cmd: 'setSheetView',
+        sheet,
+        [what]: !(state?.[what] ?? true),
+      });
+      if (s) setState(s);
+    },
+    [exec, sheet, state],
+  );
+  return { state, mode, setMode, toggleFormulas, toggleOutlineSymbols, toggleShown };
 }
 
 /** A temporary view kept by the editor for this session (never written to the file). */

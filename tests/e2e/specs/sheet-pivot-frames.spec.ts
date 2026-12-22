@@ -22,7 +22,7 @@ async function valueOf(page: Page, ref: string) {
 }
 
 async function pivotCommand(page: Page, id: string) {
-  await page.getByRole('tab', { name: 'Bảng tổng hợp', exact: true }).click();
+  await page.getByRole('tab', { name: 'Phân tích bảng tổng hợp', exact: true }).click();
   await page.locator(`[data-command="${id}"]`).click();
 }
 

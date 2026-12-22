@@ -166,9 +166,30 @@ struct EngineResolver<'a> {
     sources: &'a QuerySources,
     defs: &'a [Query],
     locale: Locale,
+    wb: Option<&'a Workbook>,
 }
 
 impl Resolver for EngineResolver<'_> {
+    fn table(&self, name: &str) -> Option<QTable> {
+        let wb = self.wb?;
+        let mut t = bo_query::workbook_src::read_item(wb, name, bo_query::ItemKind::Table).ok()?;
+        let (s, ti) = find_table(wb, name)?;
+        let (ws, table) = (&wb.sheets[s], &wb.sheets[s].tables[ti]);
+        let first = table.range.first.row + table.header_row_count.unwrap_or(1);
+        // Numbers shown as dates are dates (1900 date system serials).
+        let shift = if wb.date1904 { 1462.0 } else { 0.0 };
+        for (r, row) in (first..).zip(&mut t.rows) {
+            for (c, v) in (table.range.first.col..).zip(row) {
+                if let bo_query::Val::Num(n) = *v {
+                    if bo_sheet::chart_recommend::is_date(wb, ws, r, c) {
+                        *v = bo_query::Val::Date(n + shift);
+                    }
+                }
+            }
+        }
+        Some(t)
+    }
+
     fn file(&self, key: &str) -> Option<&[u8]> {
         self.sources.files.get(key).map(Vec::as_slice)
     }
@@ -655,6 +676,7 @@ impl SheetEngine {
             sources: &self.query_sources,
             defs,
             locale: self.locale,
+            wb: self.wb.as_deref(),
         }
     }
 
@@ -858,7 +880,7 @@ impl SheetEngine {
                         .collect::<Vec<_>>());
                 }
             }
-            Source::Query { .. } => {}
+            Source::Table { .. } | Source::Query { .. } => {}
         }
         let ev = Evaluator::new(&r);
         match ev.source(source) {
@@ -1055,6 +1077,7 @@ fn source_kind(s: &Source) -> &'static str {
         Source::Workbook { .. } => "workbook",
         Source::Folder { .. } => "folder",
         Source::Web { .. } => "web",
+        Source::Table { .. } => "table",
         Source::Query { .. } => "query",
     }
 }

@@ -48,6 +48,8 @@ export type QuerySource =
       promoteHeaders?: boolean;
     }
   | { kind: 'web'; url: string; table?: number }
+  /** A table of the open workbook. */
+  | { kind: 'table'; table: string }
   | { kind: 'query'; query: string };
 
 /** One step of a query (`op` names it). */

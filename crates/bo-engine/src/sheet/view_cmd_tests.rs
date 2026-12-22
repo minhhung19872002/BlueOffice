@@ -486,3 +486,46 @@ fn zoom_does_not_move_page_breaks() {
     e.set_print_scale(None);
     assert!((row(&mut e) - h60).abs() < 1e-9);
 }
+
+// source: ECMA-376 Part 1, §18.3.1.87 sheetView (showGridLines, showRowColHeaders)
+#[test]
+fn gridlines_and_headings_are_view_state() {
+    let mut e = engine();
+    let s = run(&mut e, json!({ "cmd": "sheetViewState", "sheet": 0 }));
+    assert_eq!(
+        (&s["gridlines"], &s["headings"]),
+        (&json!(true), &json!(true))
+    );
+    let req = super::super::ViewRequest {
+        sheet: 0,
+        scroll_x: 0.0,
+        scroll_y: 0.0,
+        width: 300.0,
+        height: 200.0,
+    };
+    // (2, 2) is the corner while the headings show, then cell A1.
+    assert!(!matches!(
+        e.hit_test(&req, 2.0, 2.0).unwrap(),
+        super::super::HitInfo::Cell { .. }
+    ));
+    let s = run(
+        &mut e,
+        json!({ "cmd": "setSheetView", "sheet": 0, "gridlines": false, "headings": false }),
+    );
+    assert_eq!(
+        (&s["gridlines"], &s["headings"]),
+        (&json!(false), &json!(false))
+    );
+    assert!(matches!(
+        e.hit_test(&req, 2.0, 2.0).unwrap(),
+        super::super::HitInfo::Cell { row: 0, col: 0 }
+    ));
+    let bytes = e.save("xlsx", 0).unwrap();
+    let mut back = SheetEngine::with_bundled_fonts();
+    back.open(&bytes, "x.xlsx").unwrap();
+    let s = run(&mut back, json!({ "cmd": "sheetViewState", "sheet": 0 }));
+    assert_eq!(
+        (&s["gridlines"], &s["headings"]),
+        (&json!(false), &json!(false))
+    );
+}

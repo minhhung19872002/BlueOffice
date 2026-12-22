@@ -4495,8 +4495,29 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
       iconName: SLIDE_ICONS[id],
       onSelect: () => exec(id),
     });
-    return { t, item, state, edit, run, exec, slides: selectedSlides(), gallery: loadStyles };
-  }, [t, registry, state, edit, run, exec, selectedSlides, shortcutsVersion, loadStyles]);
+    return {
+      t,
+      item,
+      state,
+      edit,
+      run,
+      exec,
+      slides: selectedSlides(),
+      gallery: loadStyles,
+      diagrams: loadSmartArtPreviews,
+    };
+  }, [
+    t,
+    registry,
+    state,
+    edit,
+    run,
+    exec,
+    selectedSlides,
+    shortcutsVersion,
+    loadStyles,
+    loadSmartArtPreviews,
+  ]);
   const ribbonTabs: RibbonTab[] = useMemo(() => {
     const rc = ribbonContext;
     const { item } = rc;

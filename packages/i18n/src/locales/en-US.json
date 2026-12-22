@@ -18251,6 +18251,7 @@
     "wordArtStyles": "WordArt Styles",
     "wordArtN": "WordArt style {{n}}",
     "wordArtText": "Your text here",
-    "clearWordArt": "Clear WordArt"
+    "clearWordArt": "Clear WordArt",
+    "toDiagram": "Convert to Diagram"
   }
 }

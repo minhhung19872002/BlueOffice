@@ -18251,6 +18251,7 @@
     "wordArtStyles": "Kiểu chữ nghệ thuật",
     "wordArtN": "Kiểu chữ nghệ thuật {{n}}",
     "wordArtText": "Chữ của bạn ở đây",
-    "clearWordArt": "Xoá kiểu chữ nghệ thuật"
+    "clearWordArt": "Xoá kiểu chữ nghệ thuật",
+    "toDiagram": "Chuyển thành sơ đồ"
   }
 }

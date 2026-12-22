@@ -24,13 +24,16 @@ import {
   toSec,
   transitionDirs,
 } from './AnimationPane';
+import type { SmartArtPreviewLoader } from '@blueoffice/editor';
 import { CASE_MODES } from './editing';
 import styles from './ribbonTabs.module.css';
 import { BackgroundColor, type MasterState } from './masterView';
 import {
   EffectsPanel,
   QuickStylesPanel,
+  ToDiagramPanel,
   WordArtPanel,
+  canConvert,
   styleItems,
   type GalleryLoader,
 } from './styleTools';
@@ -62,6 +65,7 @@ export interface RibbonContext {
     hasSelection: boolean;
     isShape?: boolean;
     mergeable?: boolean;
+    multi?: boolean;
     styleable?: boolean;
     pageMaster?: unknown;
     transition?: string;
@@ -73,6 +77,8 @@ export interface RibbonContext {
   slides: number[];
   /** What the style galleries show in this slide's theme. */
   gallery?: GalleryLoader;
+  /** Thumbnails of the smart diagram layouts. */
+  diagrams?: SmartArtPreviewLoader;
 }
 
 /** Drawings of commands whose icon in the set belongs to another app or has one colour. */
@@ -670,6 +676,7 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
   const f = edit?.format;
   const text = state.hasText;
   const more = t('slideRibbon.moreColors');
+  const diagrams = styleItems(t, item).diagrams();
   const colorDrop = (
     id: string,
     label: string,
@@ -868,6 +875,20 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
             TEXT_ANCHORS.map((a) => item(`format.anchor.${a}`, t(`slideRibbon.anchor.${a}`), null)),
             { size: 'small', labelled: true, aside: true, enabled: text },
           ),
+          drop('format.toDiagramMenu', t('slideStyles.toDiagram'), 'slide.toDiagram', diagrams, {
+            size: 'small',
+            labelled: true,
+            aside: true,
+            enabled: canConvert(state),
+            menuContent: (close) => (
+              <ToDiagramPanel
+                t={t}
+                items={new Map(diagrams.map((i) => [i.id, i]))}
+                load={c.diagrams ?? (() => Promise.resolve([]))}
+                close={close}
+              />
+            ),
+          }),
         ],
       },
       {

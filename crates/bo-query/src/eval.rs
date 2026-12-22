@@ -16,6 +16,10 @@ pub trait Resolver {
     fn folder(&self, key: &str) -> Option<Vec<(&str, &[u8])>>;
     /// Another query of the workbook by name (case-insensitive).
     fn query(&self, name: &str) -> Option<Query>;
+    /// A table of the workbook the queries belong to (`None`: there is none of this name).
+    fn table(&self, _name: &str) -> Option<QTable> {
+        None
+    }
     /// Read a workbook file (the host knows every format; this default reads .xlsx).
     fn workbook(&self, bytes: &[u8], _name: &str) -> Result<Workbook, String> {
         bo_xlsx::read_xlsx(bytes).map_err(|e| e.to_string())
@@ -186,6 +190,10 @@ impl<'a> Evaluator<'a> {
                 }
                 Ok(crate::steps::combine(tables))
             }
+            Source::Table { table } => self
+                .r
+                .table(table)
+                .ok_or_else(|| QueryError::Source(format!("no table {table}"))),
             Source::Query { query } => self.named(query),
         }
     }

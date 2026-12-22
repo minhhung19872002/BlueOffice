@@ -25,9 +25,31 @@ const GLOBE_CUT: &str = "M20 11.5A8.5 8.5 0 1 0 10.5 20 M3 11.5h9.5 M11.5 3c-3.9
 /// Corner marks of a scanned area.
 const CORNERS: &str = "M3 7.5V3h4.5 M16.5 3H21v4.5 M21 16.5V21h-4.5 M7.5 21H3v-4.5";
 
+/// Shapes of round 19: touch mode, the Find box's buttons, the Security and Fields panels.
+fn shape19(name: &str) -> Option<&'static [Part]> {
+    Some(match name {
+        "touch" => &[S("M9.5 13.5V6.2a1.5 1.5 0 0 1 3 0v5.3 M12.5 11.2a1.4 1.4 0 0 1 2.8 0v1 M15.3 12a1.4 1.4 0 0 1 2.8 0v3.8a5.2 5.2 0 0 1-5.2 5.2h-.9a4.6 4.6 0 0 1-3.7-1.9l-3-4.2a1.5 1.5 0 0 1 2.4-1.8l1.8 1.9"), A("M6.6 7.6a4.4 4.4 0 1 1 8.8 0")],
+        "findKinds" => &[S("M3 5.5h8 M3 11h5.5 M3 16.5h7"), A("M15.7 7.6a4.4 4.4 0 1 0 .01 0z M18.9 15.3l3 3")],
+        "more3" => &[S("M12 4.1a1 1 0 1 0 .01 0z M12 11a1 1 0 1 0 .01 0z M12 17.9a1 1 0 1 0 .01 0z")],
+        "security19" => &[S("M5.5 10.5h13v10.3h-13z M8.3 10.5V7.2a3.7 3.7 0 0 1 7.4 0v3.3"), A("M12 14v3")],
+        "fields19" => &[S(PAGE), T("M8 12.2h8v4H8z")],
+        "fieldsPage" => &[S(CUT), S("M8 9h3"), T("M10.5 13.5h11v6h-11z")],
+        "tabOrder19" => &[S("M3.5 5h17v14h-17z M10.5 9.5h7 M10.5 14.5h7"), A("M6.5 9.5h1.2 M6.5 14.5h1.2")],
+        "calcReset" => &[S("M12 8.2a3.8 3.8 0 1 0 .01 0z M12 3v3 M12 18v3 M3 12h3 M18 12h3 M5.6 5.6l2.2 2.2 M16.2 16.2l2.2 2.2 M18.4 5.6l-2.2 2.2 M7.8 16.2l-2.2 2.2")],
+        "calcAddLine" => &[S("M4 5h16 M4 19h16 M4 12h8 M17 9v6 M14 12h6")],
+        "calcDelLine" => &[S("M4 5h16 M4 19h16 M4 12h8 M14.5 9.5l5 5 M19.5 9.5l-5 5")],
+        "calcClear" => &[S("M19.5 10A8 8 0 0 0 5 8.5 M4.5 14A8 8 0 0 0 19 15.5 M4.8 4.5v4.2H9 M19.2 19.5v-4.2H15")],
+        "sort19" => &[S("M4 10.5L6.7 4l2.7 6.5 M5 8.3h3.4 M4.3 14h4.8l-4.8 6.3h4.8"), A("M16.5 4v16 M13.3 16.8l3.2 3.2 3.2-3.2")],
+        _ => return None,
+    })
+}
+
 /// Shape of icon `name` when this round redrew it.
 #[allow(clippy::too_many_lines)]
 pub(crate) fn shape(name: &str) -> Option<&'static [Part]> {
+    if let Some(s) = shape19(name) {
+        return Some(s);
+    }
     Some(match name {
         // Pointer tools and the Home tab.
         "select" => &[S("M3 4h11.5 M8.7 4v16 M6.8 20h3.8"), T("M14 11.5l7.8 3.7-3.2 1.1 2 3.5-1.7 1-2.1-3.5-2.3 2.4z")],

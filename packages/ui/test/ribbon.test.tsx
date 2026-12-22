@@ -41,6 +41,23 @@ describe('Ribbon', () => {
     expect(columns(false)).toBe(0);
   });
 
+  it('large buttons break long names in two lines, the arrow after the second', () => {
+    const items = [
+      { id: 'x.layout', label: 'Print Layout', onSelect: () => {} },
+      { id: 'x.toc', label: 'Table of Contents', onSelect: () => {}, menuOnly: true },
+      { id: 'x.small', label: 'Update Table', size: 'small' as const, onSelect: () => {} },
+    ].map((i) => ({ ...i, icon: <i />, menu: i.menuOnly ? [{ ...i, id: 'x.m' }] : undefined }));
+    const { container } = render(
+      <Ribbon tabs={[{ id: 'a', label: 'A', groups: [{ id: 'g', label: 'G', items }] }]} />,
+    );
+    const names = [...container.querySelectorAll('[class*="twoLineName"]')];
+    expect(names.map((n) => n.textContent)).toEqual(['Print\nLayout', 'Table of\nContents']);
+    expect(names.map((n) => n.querySelectorAll('svg').length)).toEqual([0, 1]);
+    // The break reads as a space.
+    expect(screen.getByRole('button', { name: 'Print Layout' })).toBeTruthy();
+    expect(screen.getByText('Table of Contents')).toBeTruthy();
+  });
+
   it('splits a large button with a menu: the icon runs it, the name opens the menu', () => {
     const paste = vi.fn();
     const special = vi.fn();

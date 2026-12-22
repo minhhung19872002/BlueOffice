@@ -1,6 +1,6 @@
 /**
  * Controls of the Page Layout tab that show the sheet's print settings: Scale to Fit (pages
- * across / down, scale) and Sheet Options (print gridlines / headings). ECMA-376 Part 1,
+ * across / down, scale) and Sheet Options (gridlines / headings on screen and paper). ECMA-376 Part 1,
  * §18.3.1.63 pageSetup (fitToWidth, fitToHeight, scale), §18.3.1.70 printOptions.
  */
 import { useTranslation } from '@blueoffice/i18n';
@@ -100,32 +100,47 @@ export function ScaleToFit(props: Props) {
   );
 }
 
-export function SheetOptions(props: Props) {
+/** Gridlines and Headings, each with a View and a Print box (§18.3.1.87 sheetView, §18.3.1.70). */
+export function SheetOptions(props: Props & { view: { gridlines: boolean; headings: boolean } }) {
   const { t } = useTranslation();
-  const { sheet, exec } = props;
+  const { sheet, exec, view } = props;
   const info = usePageSetup(props);
+  const column = (what: 'gridlines' | 'headings', printed: boolean) => {
+    const title = t(`sheetRibbon.cmd.view.${what}`);
+    const box = (id: 'view' | 'print', checked: boolean, change: (on: boolean) => void) => (
+      <label className={styles.pageRow}>
+        <input
+          type="checkbox"
+          data-testid={`page-${id}-${what}`}
+          aria-label={`${title}: ${t(`sheetRibbon.${id}`)}`}
+          disabled={!info}
+          checked={checked}
+          onChange={(e) => change(e.target.checked)}
+        />
+        <span>{t(`sheetRibbon.${id}`)}</span>
+      </label>
+    );
+    return (
+      <fieldset>
+        <legend>{title}</legend>
+        {box('view', view[what], (on) => void exec({ cmd: 'setSheetView', sheet, [what]: on }))}
+        {box(
+          'print',
+          printed,
+          (on) =>
+            void exec({
+              cmd: 'setPageSetup',
+              sheet,
+              ...(what === 'gridlines' ? { gridLines: on } : { headings: on }),
+            }),
+        )}
+      </fieldset>
+    );
+  };
   return (
-    <div className={styles.pageControls}>
-      <label className={styles.pageRow}>
-        <input
-          type="checkbox"
-          data-testid="page-print-gridlines"
-          disabled={!info}
-          checked={info?.gridLines ?? false}
-          onChange={(e) => void exec({ cmd: 'setPageSetup', sheet, gridLines: e.target.checked })}
-        />
-        <span>{t('sheetRibbon.printGridlines')}</span>
-      </label>
-      <label className={styles.pageRow}>
-        <input
-          type="checkbox"
-          data-testid="page-print-headings"
-          disabled={!info}
-          checked={info?.extra.headings ?? false}
-          onChange={(e) => void exec({ cmd: 'setPageSetup', sheet, headings: e.target.checked })}
-        />
-        <span>{t('sheetRibbon.printHeadings')}</span>
-      </label>
+    <div className={styles.optionColumns}>
+      {column('gridlines', info?.gridLines ?? false)}
+      {column('headings', info?.extra.headings ?? false)}
     </div>
   );
 }

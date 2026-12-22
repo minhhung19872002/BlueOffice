@@ -57,14 +57,17 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `chart.type.pie` | Lucide (ISC) `ChartPie` |
 | `data.advancedFilter` | Bluestar — tự vẽ (`custom.tsx` ColorAdvancedFilter) |
 | `data.analysis` | Bluestar — tự vẽ (`custom.tsx` ColorDataAnalysis) |
+| `data.connections` | Bluestar — tự vẽ (`custom.tsx` ColorConnections) |
 | `data.consolidate` | Bluestar — tự vẽ (`custom.tsx` ColorConsolidate) |
 | `data.dataTable` | Lucide (ISC) `Grid3x3` |
 | `data.editLinks` | Bluestar — tự vẽ (`custom.tsx` ColorWorkbookLinks) |
 | `data.filter` | Bluestar — tự vẽ (`custom.tsx` ColorFilter) |
 | `data.flashFill` | Bluestar — tự vẽ (`custom.tsx` ColorFlashFill) |
+| `data.forecastSheet` | Bluestar — tự vẽ (`custom.tsx` ColorForecastSheet) |
 | `data.fromCsv` | Bluestar — tự vẽ (`custom.tsx` ColorFromText) |
 | `data.fromFolder` | Bluestar — tự vẽ (`custom.tsx` ColorFromFolder) |
 | `data.fromJson` | Bluestar — tự vẽ (`custom.tsx` ColorFromJson) |
+| `data.fromTable` | Bluestar — tự vẽ (`custom.tsx` ColorFromTable) |
 | `data.fromWeb` | Bluestar — tự vẽ (`custom.tsx` ColorFromWeb) |
 | `data.fromWorkbook` | Bluestar — tự vẽ (`custom.tsx` ColorFromWorkbook) |
 | `data.fromXml` | Bluestar — tự vẽ (`custom.tsx` ColorFromXml) |
@@ -74,6 +77,8 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `data.hideDetail` | Bluestar — tự vẽ (`custom.tsx` ColorHideDetail) |
 | `data.modelMenu` | Bluestar — tự vẽ (`custom.tsx` ColorDataModel) |
 | `data.queries` | Bluestar — tự vẽ (`custom.tsx` ColorQueries) |
+| `data.reapply` | Bluestar — tự vẽ (`custom.tsx` ColorReapply) |
+| `data.recentSources` | Bluestar — tự vẽ (`custom.tsx` ColorRecentSources) |
 | `data.refreshAll` | Bluestar — tự vẽ (`custom.tsx` ColorRefreshAll) |
 | `data.removeDuplicates` | Bluestar — tự vẽ (`custom.tsx` ColorRemoveDuplicates) |
 | `data.scenarios` | Lucide (ISC) `Layers` |
@@ -92,6 +97,93 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `design.ideas` | Bluestar — tự vẽ (`custom.tsx` ColorSlideIdeas) |
 | `design.saveThemeFile` | Lucide (ISC) `SwatchBook` |
 | `design.slideSize` | Bluestar — tự vẽ (`custom.tsx` ColorSlideSize) |
+| `doc.accept` | Bluestar — tự vẽ (`custom.tsx` ColorDocAccept) |
+| `doc.align` | Bluestar — tự vẽ (`custom.tsx` ColorDocAlign) |
+| `doc.authorities` | Bluestar — tự vẽ (`custom.tsx` ColorDocAuthorities) |
+| `doc.authorityMark` | Bluestar — tự vẽ (`custom.tsx` ColorDocAuthorityMark) |
+| `doc.backward` | Bluestar — tự vẽ (`custom.tsx` ColorDocBackward) |
+| `doc.bibliography` | Bluestar — tự vẽ (`custom.tsx` ColorDocBibliography) |
+| `doc.breaks` | Bluestar — tự vẽ (`custom.tsx` ColorDocBreaks) |
+| `doc.caption` | Bluestar — tự vẽ (`custom.tsx` ColorDocCaption) |
+| `doc.changeNext` | Bluestar — tự vẽ (`custom.tsx` ColorDocChangeNext) |
+| `doc.changePrevious` | Bluestar — tự vẽ (`custom.tsx` ColorDocChangePrevious) |
+| `doc.citation` | Bluestar — tự vẽ (`custom.tsx` ColorDocCitation) |
+| `doc.citeStyle` | Bluestar — tự vẽ (`custom.tsx` ColorDocCiteStyle) |
+| `doc.columns` | Bluestar — tự vẽ (`custom.tsx` ColorDocColumns) |
+| `doc.commentDelete` | Bluestar — tự vẽ (`custom.tsx` ColorDocCommentDelete) |
+| `doc.commentNext` | Bluestar — tự vẽ (`custom.tsx` ColorDocCommentNext) |
+| `doc.commentPrevious` | Bluestar — tự vẽ (`custom.tsx` ColorDocCommentPrevious) |
+| `doc.commentResolve` | Bluestar — tự vẽ (`custom.tsx` ColorDocCommentResolve) |
+| `doc.compare` | Bluestar — tự vẽ (`custom.tsx` ColorDocCompare) |
+| `doc.density` | Bluestar — tự vẽ (`custom.tsx` ColorDocDensity) |
+| `doc.draft` | Bluestar — tự vẽ (`custom.tsx` ColorDocDraft) |
+| `doc.effects` | Bluestar — tự vẽ (`custom.tsx` ColorDocEffects) |
+| `doc.endnote` | Bluestar — tự vẽ (`custom.tsx` ColorDocEndnote) |
+| `doc.fieldCodes` | Bluestar — tự vẽ (`custom.tsx` ColorDocFieldCodes) |
+| `doc.fieldUpdate` | Bluestar — tự vẽ (`custom.tsx` ColorDocFieldUpdate) |
+| `doc.figures` | Bluestar — tự vẽ (`custom.tsx` ColorDocFigures) |
+| `doc.focus` | Bluestar — tự vẽ (`custom.tsx` ColorDocFocus) |
+| `doc.footnote` | Bluestar — tự vẽ (`custom.tsx` ColorDocFootnote) |
+| `doc.forward` | Bluestar — tự vẽ (`custom.tsx` ColorDocForward) |
+| `doc.group` | Bluestar — tự vẽ (`custom.tsx` ColorDocGroup) |
+| `doc.hyphenation` | Bluestar — tự vẽ (`custom.tsx` ColorDocHyphenation) |
+| `doc.immersive` | Bluestar — tự vẽ (`custom.tsx` ColorDocImmersive) |
+| `doc.indentLeft` | Bluestar — tự vẽ (`custom.tsx` ColorDocIndentLeft) |
+| `doc.indentRight` | Bluestar — tự vẽ (`custom.tsx` ColorDocIndentRight) |
+| `doc.index` | Bluestar — tự vẽ (`custom.tsx` ColorDocIndex) |
+| `doc.indexMark` | Bluestar — tự vẽ (`custom.tsx` ColorDocIndexMark) |
+| `doc.language` | Bluestar — tự vẽ (`custom.tsx` ColorDocLanguage) |
+| `doc.lineNumbers` | Bluestar — tự vẽ (`custom.tsx` ColorDocLineNumbers) |
+| `doc.lock` | Bluestar — tự vẽ (`custom.tsx` ColorDocLock) |
+| `doc.margins` | Bluestar — tự vẽ (`custom.tsx` ColorDocMargins) |
+| `doc.markupMode` | Bluestar — tự vẽ (`custom.tsx` ColorDocMarkupMode) |
+| `doc.moveSide` | Bluestar — tự vẽ (`custom.tsx` ColorDocMoveSide) |
+| `doc.moveVertical` | Bluestar — tự vẽ (`custom.tsx` ColorDocMoveVertical) |
+| `doc.multiplePages` | Bluestar — tự vẽ (`custom.tsx` ColorDocMultiplePages) |
+| `doc.nextNote` | Bluestar — tự vẽ (`custom.tsx` ColorDocNextNote) |
+| `doc.notes` | Bluestar — tự vẽ (`custom.tsx` ColorDocNotes) |
+| `doc.onePage` | Bluestar — tự vẽ (`custom.tsx` ColorDocOnePage) |
+| `doc.orientation` | Bluestar — tự vẽ (`custom.tsx` ColorDocOrientation) |
+| `doc.outline` | Bluestar — tự vẽ (`custom.tsx` ColorDocOutline) |
+| `doc.pageBorders` | Bluestar — tự vẽ (`custom.tsx` ColorDocPageBorders) |
+| `doc.pageColor` | Bluestar — tự vẽ (`custom.tsx` ColorDocPageColor) |
+| `doc.pageSize` | Bluestar — tự vẽ (`custom.tsx` ColorDocPageSize) |
+| `doc.pageWidth` | Bluestar — tự vẽ (`custom.tsx` ColorDocPageWidth) |
+| `doc.people` | Bluestar — tự vẽ (`custom.tsx` ColorDocPeople) |
+| `doc.position` | Bluestar — tự vẽ (`custom.tsx` ColorDocPosition) |
+| `doc.printLayout` | Bluestar — tự vẽ (`custom.tsx` ColorDocPrintLayout) |
+| `doc.protect` | Bluestar — tự vẽ (`custom.tsx` ColorDocProtect) |
+| `doc.readMode` | Bluestar — tự vẽ (`custom.tsx` ColorDocReadMode) |
+| `doc.reject` | Bluestar — tự vẽ (`custom.tsx` ColorDocReject) |
+| `doc.reviewingPane` | Bluestar — tự vẽ (`custom.tsx` ColorDocReviewingPane) |
+| `doc.rotate` | Bluestar — tự vẽ (`custom.tsx` ColorDocRotate) |
+| `doc.selectionPane` | Bluestar — tự vẽ (`custom.tsx` ColorDocSelectionPane) |
+| `doc.setDefault` | Bluestar — tự vẽ (`custom.tsx` ColorDocSetDefault) |
+| `doc.showMarkup` | Bluestar — tự vẽ (`custom.tsx` ColorDocShowMarkup) |
+| `doc.sources` | Bluestar — tự vẽ (`custom.tsx` ColorDocSources) |
+| `doc.spaceAfter` | Bluestar — tự vẽ (`custom.tsx` ColorDocSpaceAfter) |
+| `doc.spaceBefore` | Bluestar — tự vẽ (`custom.tsx` ColorDocSpaceBefore) |
+| `doc.spelling` | Bluestar — tự vẽ (`custom.tsx` ColorDocSpelling) |
+| `doc.split` | Bluestar — tự vẽ (`custom.tsx` ColorDocSplit) |
+| `doc.textDirection` | Bluestar — tự vẽ (`custom.tsx` ColorDocTextDirection) |
+| `doc.theme` | Bluestar — tự vẽ (`custom.tsx` ColorDocTheme) |
+| `doc.themes` | Bluestar — tự vẽ (`custom.tsx` ColorDocThemes) |
+| `doc.toc` | Bluestar — tự vẽ (`custom.tsx` ColorDocToc) |
+| `doc.tocAdd` | Bluestar — tự vẽ (`custom.tsx` ColorDocTocAdd) |
+| `doc.track` | Bluestar — tự vẽ (`custom.tsx` ColorDocTrack) |
+| `doc.uiLanguage` | Bluestar — tự vẽ (`custom.tsx` ColorDocUiLanguage) |
+| `doc.unlink` | Bluestar — tự vẽ (`custom.tsx` ColorDocUnlink) |
+| `doc.unlock` | Bluestar — tự vẽ (`custom.tsx` ColorDocUnlock) |
+| `doc.update` | Bluestar — tự vẽ (`custom.tsx` ColorDocUpdate) |
+| `doc.versions` | Bluestar — tự vẽ (`custom.tsx` ColorDocVersions) |
+| `doc.watermark` | Bluestar — tự vẽ (`custom.tsx` ColorDocWatermark) |
+| `doc.webLayout` | Bluestar — tự vẽ (`custom.tsx` ColorDocWebLayout) |
+| `doc.windowReset` | Bluestar — tự vẽ (`custom.tsx` ColorDocWindowReset) |
+| `doc.windowSwitch` | Bluestar — tự vẽ (`custom.tsx` ColorDocWindowSwitch) |
+| `doc.wordCount` | Bluestar — tự vẽ (`custom.tsx` ColorDocWordCount) |
+| `doc.wrap` | Bluestar — tự vẽ (`custom.tsx` ColorDocWrap) |
+| `doc.zoom` | Bluestar — tự vẽ (`custom.tsx` ColorDocZoom) |
+| `doc.zoom100` | Bluestar — tự vẽ (`custom.tsx` ColorDocZoom100) |
 | `edit.clear` | Lucide (ISC) `Eraser` |
 | `edit.clearMenu` | Bluestar — tự vẽ (`custom.tsx` ColorClear) |
 | `edit.copy` | Bluestar — tự vẽ (`custom.tsx` ColorCopy) |
@@ -304,6 +396,7 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `mailings.preview` | Lucide (ISC) `Eye` |
 | `mailings.previousRecord` | Lucide (ISC) `ChevronLeft` |
 | `mailings.selectRecipients` | Lucide (ISC) `FileSpreadsheet` |
+| `page.background` | Bluestar — tự vẽ (`custom.tsx` ColorSheetBackground) |
 | `page.breaks` | Bluestar — tự vẽ (`custom.tsx` ColorSheetBreaks) |
 | `page.clearPrintArea` | Lucide (ISC) `Eraser` |
 | `page.margins` | Bluestar — tự vẽ (`custom.tsx` ColorSheetMargins) |
@@ -313,6 +406,9 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `page.setPrintArea` | Lucide (ISC) `Rows2` |
 | `page.setup` | Lucide (ISC) `FileCog` |
 | `page.size` | Bluestar — tự vẽ (`custom.tsx` ColorSheetPageSize) |
+| `page.themeColors` | Bluestar — tự vẽ (`custom.tsx` ColorThemeColors) |
+| `page.themeEffects` | Bluestar — tự vẽ (`custom.tsx` ColorThemeEffects) |
+| `page.themeFonts` | Bluestar — tự vẽ (`custom.tsx` ColorThemeFonts) |
 | `page.themes` | Bluestar — tự vẽ (`custom.tsx` ColorSheetThemes) |
 | `picture.position` | Lucide (ISC) `Image` |
 | `pivot.calculatedField` | Lucide (ISC) `Sigma` |
@@ -369,13 +465,47 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `script.run` | Lucide (ISC) `Play` |
 | `sheet.add` | Lucide (ISC) `Plus` |
 | `sheet.ai.pane` | Bluestar — tự vẽ (`custom.tsx` ColorSheetAi) |
+| `sheet.chart.addElement` | Bluestar — tự vẽ (`custom.tsx` ColorChartAddElement) |
+| `sheet.chart.colors` | Bluestar — tự vẽ (`custom.tsx` ColorChartColors) |
+| `sheet.chart.delete` | Bluestar — tự vẽ (`custom.tsx` ColorChartDelete) |
+| `sheet.chart.edit` | Bluestar — tự vẽ (`custom.tsx` ColorChartEdit) |
+| `sheet.chart.exportTemplate` | Bluestar — tự vẽ (`custom.tsx` ColorChartExportTemplate) |
+| `sheet.chart.format` | Bluestar — tự vẽ (`custom.tsx` ColorChartFormat) |
+| `sheet.chart.importTemplate` | Bluestar — tự vẽ (`custom.tsx` ColorChartImportTemplate) |
+| `sheet.chart.quickLayout` | Bluestar — tự vẽ (`custom.tsx` ColorChartLayout) |
+| `sheet.chart.saveTemplate` | Bluestar — tự vẽ (`custom.tsx` ColorChartSaveTemplate) |
+| `sheet.chart.styles` | Bluestar — tự vẽ (`custom.tsx` ColorChartStyles) |
 | `sheet.delete` | Lucide (ISC) `Trash` |
 | `sheet.file.protect` | Bluestar — tự vẽ (`custom.tsx` ColorProtectFile) |
 | `sheet.format.lockCell` | Bluestar — tự vẽ (`custom.tsx` ColorLockCell) |
 | `sheet.formatTable` | Bluestar — tự vẽ (`custom.tsx` ColorFormatTable) |
+| `sheet.insert.headerFooter` | Bluestar — tự vẽ (`custom.tsx` ColorSheetHeaderFooter) |
+| `sheet.insert.link` | Bluestar — tự vẽ (`custom.tsx` ColorSheetLink) |
+| `sheet.pivot.blankRows` | Bluestar — tự vẽ (`custom.tsx` ColorPivotBlankRows) |
+| `sheet.pivot.calculatedField` | Bluestar — tự vẽ (`custom.tsx` ColorPivotCalcField) |
+| `sheet.pivot.calculatedItem` | Bluestar — tự vẽ (`custom.tsx` ColorPivotCalcItem) |
+| `sheet.pivot.changeSource` | Bluestar — tự vẽ (`custom.tsx` ColorPivotSource) |
+| `sheet.pivot.delete` | Bluestar — tự vẽ (`custom.tsx` ColorPivotDelete) |
+| `sheet.pivot.fieldList` | Bluestar — tự vẽ (`custom.tsx` ColorPivotFieldList) |
+| `sheet.pivot.fieldSettings` | Bluestar — tự vẽ (`custom.tsx` ColorPivotField) |
+| `sheet.pivot.grandTotals` | Bluestar — tự vẽ (`custom.tsx` ColorPivotGrandTotals) |
+| `sheet.pivot.groupSelection` | Bluestar — tự vẽ (`custom.tsx` ColorPivotGroup) |
+| `sheet.pivot.move` | Bluestar — tự vẽ (`custom.tsx` ColorPivotMove) |
+| `sheet.pivot.options` | Bluestar — tự vẽ (`custom.tsx` ColorPivotOptions) |
+| `sheet.pivot.refresh` | Bluestar — tự vẽ (`custom.tsx` ColorPivotRefresh) |
+| `sheet.pivot.refreshAll` | Bluestar — tự vẽ (`custom.tsx` ColorPivotRefreshAll) |
+| `sheet.pivot.reportLayout` | Bluestar — tự vẽ (`custom.tsx` ColorPivotLayout) |
+| `sheet.pivot.showDetails` | Bluestar — tự vẽ (`custom.tsx` ColorPivotDetails) |
+| `sheet.pivot.styles` | Bluestar — tự vẽ (`custom.tsx` ColorPivotStyles) |
+| `sheet.pivot.subtotals` | Bluestar — tự vẽ (`custom.tsx` ColorPivotSubtotals) |
+| `sheet.pivot.ungroupSelection` | Bluestar — tự vẽ (`custom.tsx` ColorPivotUngroup) |
 | `sheet.rename` | Lucide (ISC) `Table2` |
 | `sheet.review.checkDocument` | Bluestar — tự vẽ (`custom.tsx` ColorCheckWorkbook) |
 | `sheet.review.comments` | Bluestar — tự vẽ (`custom.tsx` ColorShowComments) |
+| `sheet.review.deleteComment` | Bluestar — tự vẽ (`custom.tsx` ColorDeleteComment) |
+| `sheet.review.newComment` | Bluestar — tự vẽ (`custom.tsx` ColorNewComment) |
+| `sheet.review.nextComment` | Bluestar — tự vẽ (`custom.tsx` ColorNextComment) |
+| `sheet.review.prevComment` | Bluestar — tự vẽ (`custom.tsx` ColorPrevComment) |
 | `sheet.review.protectWorkbook` | Bluestar — tự vẽ (`custom.tsx` ColorProtectWorkbook) |
 | `sheet.review.readAloud` | Bluestar — tự vẽ (`custom.tsx` ColorReadAloud) |
 | `sheet.review.savePassword` | Bluestar — tự vẽ (`custom.tsx` ColorPassword) |
@@ -386,6 +516,11 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `sheet.script.editor` | Bluestar — tự vẽ (`custom.tsx` ColorScriptEditor) |
 | `sheet.script.record` | Bluestar — tự vẽ (`custom.tsx` ColorRecordActions) |
 | `sheet.script.viewMacros` | Bluestar — tự vẽ (`custom.tsx` ColorMacros) |
+| `sheet.tableDesign.convert` | Bluestar — tự vẽ (`custom.tsx` ColorTableConvert) |
+| `sheet.tableDesign.removeDuplicates` | Bluestar — tự vẽ (`custom.tsx` ColorTableDuplicates) |
+| `sheet.tableDesign.resize` | Bluestar — tự vẽ (`custom.tsx` ColorTableResize) |
+| `sheet.tableDesign.slicer` | Bluestar — tự vẽ (`custom.tsx` ColorTableSlicer) |
+| `sheet.tableDesign.totals` | Bluestar — tự vẽ (`custom.tsx` ColorTableTotals) |
 | `sheet.view.normal` | Bluestar — tự vẽ (`custom.tsx` ColorNormalView) |
 | `sheet.view.zoomIn` | Bluestar — tự vẽ (`custom.tsx` ColorZoomIn) |
 | `sheet.view.zoomOut` | Bluestar — tự vẽ (`custom.tsx` ColorZoomOut) |
@@ -540,7 +675,9 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `view.freezePanes` | Lucide (ISC) `Snowflake` |
 | `view.freezeTopRow` | Lucide (ISC) `PanelTop` |
 | `view.grayscale` | Bluestar — tự vẽ (`custom.tsx` ColorSlideGrayscale) |
+| `view.gridlines` | Bluestar — tự vẽ (`custom.tsx` ColorGridlines) |
 | `view.handoutMaster` | Bluestar — tự vẽ (`custom.tsx` ColorSlideHandoutMaster) |
+| `view.headings` | Bluestar — tự vẽ (`custom.tsx` ColorHeadings) |
 | `view.normal` | Lucide (ISC) `Rows3` |
 | `view.notesMaster` | Bluestar — tự vẽ (`custom.tsx` ColorSlideNotesMaster) |
 | `view.outlineSymbols` | Bluestar — tự vẽ (`custom.tsx` ColorOutlineSymbols) |
@@ -558,6 +695,7 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `view.zoom100` | Bluestar — tự vẽ (`custom.tsx` ColorZoomActual) |
 | `view.zoomIn` | Lucide (ISC) `ZoomIn` |
 | `view.zoomOut` | Lucide (ISC) `ZoomOut` |
+| `view.zoomSelection` | Bluestar — tự vẽ (`custom.tsx` ColorZoomSelection) |
 | `window.close` | Bluestar — tự vẽ (`custom.tsx` WindowClose) |
 | `window.maximize` | Bluestar — tự vẽ (`custom.tsx` WindowMaximize) |
 | `window.minimize` | Bluestar — tự vẽ (`custom.tsx` WindowMinimize) |

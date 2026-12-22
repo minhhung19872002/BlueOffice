@@ -126,12 +126,18 @@ pub const EFFECT_SETS: &[(&str, &str, [&str; 3])] = &[
 /// The document's theme part with effect set `id` as its fmtScheme effect styles (the
 /// first BlueOffice theme when the document has none); `None` for an unknown set.
 fn effects_theme(doc: &bo_model::Document, id: &str) -> Option<String> {
-    let (_, name, lists) = EFFECT_SETS.iter().find(|(k, ..)| *k == id)?;
     let theme = crate::doc_chart::doc_theme(doc).or_else(|| {
         let xml = bo_edit::design::theme_xml(THEMES.first()?);
         bo_drawingml::theme::parse_theme(xml.as_bytes(), "/word/theme/theme1.xml").ok()
     })?;
-    let xml = String::from_utf8(bo_drawingml::theme::write_theme(&theme)).ok()?;
+    with_effects(&theme, id)
+}
+
+/// `theme` as a theme part with effect set `id` as its fmtScheme effect styles; `None` for an
+/// unknown set.
+pub(crate) fn with_effects(theme: &bo_model::slide::Theme, id: &str) -> Option<String> {
+    let (_, name, lists) = EFFECT_SETS.iter().find(|(k, ..)| *k == id)?;
+    let xml = String::from_utf8(bo_drawingml::theme::write_theme(theme)).ok()?;
     let start = xml.find("<a:effectStyleLst")?;
     let end = xml
         .find("</a:effectStyleLst>")

@@ -22,6 +22,8 @@ TCVN3/VNI; dấu phân cách `,` `;` tab `|` dò trên 20 dòng đầu; tách tr
 `json` (mảng bản ghi theo `path`), `xml` (phần tử lặp `element`), `workbook` (trang tính hoặc bảng của tệp
 .xlsx/.xlsm/.xls/.xlsb/.ods/.csv — đọc bằng các bộ đọc sẵn có), `folder` (mọi tệp một loại, nối lại, thêm cột
 `Source.Name`), `web` (bảng HTML thứ `table` của trang), `query` (kết quả truy vấn khác).
+`table` (`{ "kind": "table", "table": "Sales" }`): một bảng của chính sổ đang mở, đọc thẳng từ ô mỗi lần làm mới
+(không cần host cấp byte; ô số có định dạng ngày thành cột ngày) — lệnh Dữ liệu ▸ Từ bảng/vùng.
 
 Bước (`op`): `promoteHeaders`, `demoteHeaders`, `changeType`, `filterRows`, `removeColumns`, `keepColumns`,
 `renameColumns`, `reorderColumns`, `splitColumn`, `replaceValues`, `groupBy` (sum/average/min/max/count/countDistinct/

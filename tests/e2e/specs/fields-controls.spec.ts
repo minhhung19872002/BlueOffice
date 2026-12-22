@@ -137,7 +137,7 @@ test('content controls: placeholder click, check box by Space and mouse, repeati
   await page.goto('/doc');
   await page.getByTestId('new-document').click();
   await expect(page.getByTestId('caret')).toBeVisible();
-  await page.getByRole('tab', { name: 'Chèn' }).click();
+  await page.getByRole('tab', { name: 'Nhà phát triển' }).click();
   // A plain text control: its frame shows around it; a click in the placeholder selects it all.
   await cmd(page, 'insert.control').click();
   await page.getByTestId('control-ok').click();
@@ -223,7 +223,7 @@ test('date picker calendar and gallery on the control, properties, temporary, pi
   await page.goto('/doc');
   await page.getByTestId('new-document').click();
   await expect(page.getByTestId('caret')).toBeVisible();
-  await page.getByRole('tab', { name: 'Chèn' }).click();
+  await page.getByRole('tab', { name: 'Nhà phát triển' }).click();
   // A date picker: its calendar opens from the button on the control; a day is clicked.
   await insertControl(page, 'date');
   // The status bar counts the placeholder once the engine result is drawn.

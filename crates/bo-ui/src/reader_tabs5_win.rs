@@ -170,8 +170,6 @@ impl ReaderWindow {
         match id {
             "prot.validate" => Some(self.tabs5.sig_selected.is_some()),
             "form.reset" => Some(self.has_form()),
-            // The reference keeps it grey until a comment tool is chosen.
-            "comment.keep" => Some(false),
             _ => None,
         }
     }
@@ -186,6 +184,7 @@ impl ReaderWindow {
             "fill.dot" => fill(Fill::Dot),
             "fill.line" => fill(Fill::Line),
             "comment.file" => self.tabs5.attach,
+            "comment.keep" => self.one_shot19().is_some_and(|t| self.kept19(t)),
             "prot.fillSign" => self.tabs5.fill_mode,
             _ => false,
         }
@@ -336,8 +335,14 @@ impl ReaderWindow {
                 self.menu_here(&items, "menu.commentExport");
             }
             "menu.commentOptions" => {
+                // The editor's comment tools have their properties in its Format pane.
+                let props = if self.profile.is_some() {
+                    "cmt8.props"
+                } else {
+                    "draw.props"
+                };
                 let items = [
-                    ("draw.props", "pdfDraw.properties"),
+                    (props, "pdfDraw.properties"),
                     ("panel.comments", "pdfComment.list"),
                 ];
                 self.menu_here(&items, "menu.commentOptions");
@@ -848,7 +853,7 @@ impl ReaderWindow {
                     if let Some((page, px, py)) = hit {
                         if self.tabs5.attach {
                             self.tabs5.attach_at = Some((page, [px, py]));
-                            self.tabs5.attach = false;
+                            self.tabs5.attach = self.kept19("comment.file");
                             self.requests.push(ReaderRequest::PickFile {
                                 purpose: "attach".into(),
                                 filters: vec![(self.t("pdfComment.allFiles"), "*.*".into())],

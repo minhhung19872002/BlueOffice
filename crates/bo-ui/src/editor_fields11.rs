@@ -34,6 +34,10 @@ pub(crate) struct Fields11 {
     pub manual: Option<Vec<FormField>>,
     /// Where the field context menu opened (its sub-menus open there too).
     pub menu_at: [f32; 2],
+    /// Fields show and are picked without a field tool (the Fields panel is in use).
+    pub show: bool,
+    /// Show Tab Numbers.
+    pub numbers: bool,
 }
 
 /// Pages of the Properties dialog.
@@ -607,7 +611,10 @@ impl EditorWindow {
     /// Field mode on the page: every field's box with its name, the selection's handles, and
     /// the tab order numbers while ordering by hand.
     pub(crate) fn paint_fields11(&mut self, p: &mut dyn Painter) {
-        if self.design.tool.is_none() || !self.showing_doc() || self.organize_on() {
+        if (self.design.tool.is_none() && !self.f11.show)
+            || !self.showing_doc()
+            || self.organize_on()
+        {
             return;
         }
         let fields = self.fields();
@@ -630,7 +637,26 @@ impl EditorWindow {
             .moving
             .map_or((0.0, 0.0), |(_, a, b)| (b.0 - a.0, b.1 - a.1));
         let s = v.scale();
-        for f in fields.iter().filter(|f| visible.contains(&f.page)) {
+        let numbers: Vec<(usize, usize)> = if self.f11.numbers && order.is_empty() {
+            visible
+                .iter()
+                .flat_map(|&page| {
+                    let tabs = v.doc().tab_order(page);
+                    crate::reader_window::r19::tab_sorted(&fields, page, &tabs)
+                        .into_iter()
+                        .enumerate()
+                        .map(|(n, (i, _))| (i, n + 1))
+                        .collect::<Vec<_>>()
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        for (at, f) in fields
+            .iter()
+            .enumerate()
+            .filter(|(_, f)| visible.contains(&f.page))
+        {
             let picked = self.f11.selected.iter().any(|x| x.same_widget(f));
             let Some(mut r) = v.doc_rect_to_window(f.page, f.rect) else {
                 continue;
@@ -657,9 +683,12 @@ impl EditorWindow {
                 None,
                 Some((edge, 1.0)),
             );
-            // The name tag in the middle (as the reference: red with white text when selected).
-            let tag = if order.is_empty() {
-                f.name.rsplit('.').next().unwrap_or(&f.name).to_owned()
+            // The name tag in the middle (as the reference: white on black, on red when selected).
+            let number = numbers.iter().find(|n| n.0 == at).map(|n| n.1);
+            let tag = if let Some(n) = number {
+                n.to_string()
+            } else if order.is_empty() {
+                f.name.clone()
             } else {
                 order
                     .iter()
@@ -667,14 +696,14 @@ impl EditorWindow {
                     .map_or_else(String::new, |i| (i + 1).to_string())
             };
             if !tag.is_empty() {
-                let tw = crate::editor_form8::text_w(&tag, style.size) * 0.9;
+                let tw = crate::editor_form8::text_w(&tag, style.size) * 1.08;
                 let th = style.size * 1.3;
                 let tx = ((x0 + x1 - tw) / 2.0).round();
                 let ty = ((y0 + y1 - th) / 2.0).round();
                 let (bg, fg) = if picked || !order.is_empty() {
                     (Rgba(0xFF, 0, 0, 255), Rgba(255, 255, 255, 255))
                 } else {
-                    (Rgba(0xFF, 0xFF, 0xFF, 200), Rgba(0x40, 0x40, 0x40, 255))
+                    (Rgba(0, 0, 0, 255), Rgba(255, 255, 255, 255))
                 };
                 p.fill_rect(tx - 2.0, ty, tw + 4.0, th, bg);
                 p.text(&tag, tx, ty, style, fg);

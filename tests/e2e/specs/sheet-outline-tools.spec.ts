@@ -77,9 +77,11 @@ test('outline bar: level buttons, −/+ on the summary row, Show / Hide Detail, 
   // Data › Hide Detail / Show Detail with the summary cell active.
   await page.getByRole('tab', { name: 'Dữ liệu' }).click();
   await goTo(page, 'A5');
+  await page.getByTestId('ribbon-group-outline').click();
   await cmd(page, 'data.hideDetail').click();
   await expect(toggle).toHaveText('+');
   await goTo(page, 'A5');
+  await page.getByTestId('ribbon-group-outline').click();
   await cmd(page, 'data.showDetail').click();
   await expect(toggle).toHaveText('−');
 

@@ -19,6 +19,7 @@ import {
   editorWidth,
   loadCellFonts,
   resizeTip,
+  selectionZoom,
   wheelRows,
   wheelScrollPt,
   type FontMetrics,
@@ -61,7 +62,11 @@ import type {
   FormControlInfo,
   SheetSecurityResult,
   SparklineGroupInfo,
+  ForecastInfo,
   TableInfo,
+  TableList,
+  PivotSettings,
+  PivotStyle,
   TableStyleEntry,
 } from '@blueoffice/platform';
 import {
@@ -126,34 +131,18 @@ import {
   AArrowDown,
   AArrowUp,
   Bold,
-  CalendarRange,
-  ChartColumn,
   History,
-  Columns3,
   FileDown,
   FilePlus,
   FolderOpen,
-  Grid2x2,
   Italic,
-  ListIndentIncrease,
-  ListTree,
   Lock,
-  MoveHorizontal,
   Plus,
   Printer,
-  RefreshCw,
-  Rows3,
   Save,
   SeparatorHorizontal,
-  Settings,
-  Settings2,
   Sparkles,
   Grid3x3,
-  ListChecks,
-  ListFilter,
-  Sigma,
-  Group,
-  Ungroup,
   Table2,
   Trash2,
   Pencil,
@@ -248,7 +237,8 @@ import {
   type OpenContextMenu,
   pictureTabLabels,
   ChartFormatPane,
-  chartElementsGroup,
+  CHART_FORMAT_COMMAND,
+  ChartElementsList,
   registerChartElementCommands,
   PasteOptionsButton,
 } from '@blueoffice/editor';
@@ -323,10 +313,10 @@ import {
   TableAutoBar,
   TableNameDialog,
   TableResizeDialog,
+  TableStyleGrid,
   TableTotalsDialog,
   registerTableCommands,
   tableAt,
-  tableDesignTabGroups,
   useTables,
 } from './tableDesign';
 import {
@@ -423,6 +413,11 @@ import {
   useSheetViews,
   useTempViews,
 } from './sheetViews';
+import { findComment } from './commentNav';
+import { PIVOT_STYLE_OPTIONS, pivotTabs, tableDesignTab } from './contextTabs';
+import { ConnectionsDialog, RecentSourcesDialog } from './connections';
+import { ForecastDialog } from './forecast';
+import { LinkDialog, linkCommands, type CellLink } from './hyperlinks';
 import { OutlineBar, outlineBarSize } from './outlineBar';
 import { PivotDialog, PivotPanel, pivotAt, pivotSelectionItems, usePivotLabels } from './pivot';
 import {
@@ -746,7 +741,11 @@ type DialogState =
   /** Writing over cells that hold data: asked first, `run` does the write. */
   | { kind: 'replaceWarn'; run: () => void }
   /** Create table: its range and whether the first row holds the names. */
-  | { kind: 'table'; range: string; headers: boolean }
+  | { kind: 'table'; range: string; headers: boolean; style?: string; query?: boolean }
+  | { kind: 'link'; row: number; col: number; link: CellLink | null; text: string; locked: boolean }
+  | { kind: 'recentSources' }
+  | { kind: 'connections' }
+  | { kind: 'forecast'; range: SheetRange; info: ForecastInfo }
   | { kind: 'sort' }
   /** A quick sort of one column inside a wider block: expand the selection? */
   | { kind: 'sortWarning'; descending: boolean; col: number; range: SheetRange }
@@ -781,7 +780,7 @@ type DialogState =
   | { kind: 'find'; replace: boolean }
   | { kind: 'goto' }
   | { kind: 'pasteSpecial' }
-  | { kind: 'pageSetup'; tab?: 'margins' | 'sheet' }
+  | { kind: 'pageSetup'; tab?: 'margins' | 'headerFooter' | 'sheet' }
   | { kind: 'printPreview' }
   | { kind: 'customViews' }
   | { kind: 'tempViews' }
@@ -933,7 +932,12 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       live = false;
     };
   }, [platform.fonts, cellFamily]);
-  const [presets, setPresets] = useState<{ numberFormats: NumberPreset[]; cellStyles: string[] }>({
+  const [presets, setPresets] = useState<{
+    numberFormats: NumberPreset[];
+    cellStyles: string[];
+    pivotStyles: string[];
+  }>({
+    pivotStyles: [],
     numberFormats: [],
     cellStyles: [],
   });
@@ -1271,8 +1275,8 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     ).catch(fail);
     let cancelled = false;
     void host
-      .exec<{ numberFormats: NumberPreset[]; cellStyles: string[] }>({ cmd: 'presets' })
-      .then((p) => !cancelled && p && setPresets(p))
+      .exec<typeof presets>({ cmd: 'presets' })
+      .then((p) => !cancelled && p && setPresets((old) => ({ ...old, ...p })))
       .catch(() => {});
     const un = platform.shell.onOpenRequest((f) => {
       void openFile(f).catch(fail);
@@ -2003,6 +2007,9 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
   });
   const {
     startFrom: queryFrom,
+    startFromTable: queryTable,
+    startRecent: queryRecent,
+    edit: queryEdit,
     refresh: queryRefresh,
     togglePane: toggleQueries,
     paneOpen: queriesOpen,
@@ -2161,7 +2168,15 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     setZoom,
     exec,
   });
-  const { mode: viewMode, setMode: setViewMode, toggleFormulas, toggleOutlineSymbols } = sheetViews;
+  const {
+    mode: viewMode,
+    setMode: setViewMode,
+    toggleFormulas,
+    toggleOutlineSymbols,
+    toggleShown,
+  } = sheetViews;
+  const gridlinesShown = sheetViews.state?.gridlines ?? true;
+  const headingsShown = sheetViews.state?.headings ?? true;
   // Page layout view: when the editor drawn on a page goes away (Enter, Esc), the keys
   // go back to the pages.
   const editingNow = !!edit;
@@ -2271,17 +2286,23 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
   // ------------------------------------------------------------- comments
 
   const [threadsRev, setThreadsRev] = useState(0);
+  const hasBook = !!info;
   useEffect(() => {
-    if (!host || !commentsOpen) return;
+    if (!host || !hasBook) return;
     let cancelled = false;
     void host
       .exec<SheetThreadInfo[]>({ cmd: 'comments', sheet })
-      .then((r) => !cancelled && setThreads(Array.isArray(r) ? r : []))
+      .then((r) => {
+        if (cancelled) return;
+        const next = Array.isArray(r) ? r : [];
+        // The same threads keep their array: nothing renders again after a cell edit.
+        setThreads((old) => (JSON.stringify(old) === JSON.stringify(next) ? old : next));
+      })
       .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [host, sheet, commentsOpen, revision, threadsRev]);
+  }, [host, sheet, hasBook, revision, threadsRev]);
   /** Runs a comment command (one undo step) and reloads the threads. */
   const commentCmd = useCallback(
     async (cmd: SheetCommand) => {
@@ -2291,6 +2312,59 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     },
     [exec],
   );
+  /** The thread on the active cell (Review ▸ Delete). */
+  const activeThread = useMemo(
+    () =>
+      threads.find((x) => x.row === selection.active.row && x.col === selection.active.col)?.id ??
+      null,
+    [threads, selection.active.row, selection.active.col],
+  );
+  // Page Layout ▸ Background: whether the sheet has a picture behind its cells.
+  const [background, setBackground] = useState(false);
+  useEffect(() => {
+    if (!host || !hasBook) return;
+    let cancelled = false;
+    void host
+      .exec<{ image: string | null }>({ cmd: 'sheetBackground', sheet })
+      .then((r) => !cancelled && setBackground(!!r?.image))
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [host, sheet, hasBook, revision]);
+  /** Where the grid scrolls once a new zoom is laid out (View ▸ Zoom to Selection), in pixels. */
+  const [scrollGoal, setScrollGoal] = useState<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    if (scrollGoal) scrollerRef.current?.scrollTo(scrollGoal.x, scrollGoal.y);
+  }, [scrollGoal]);
+  /** Cells to fill the window with (10–400 %, as the zoom box), brought to its corner. */
+  const [zoomGoal, setZoomGoal] = useState<{ sheet: number; range: SheetRange } | null>(null);
+  useEffect(() => {
+    const el = scrollerRef.current;
+    if (!zoomGoal || !host || !el) return;
+    let cancelled = false;
+    const { sheet: at, range: r } = zoomGoal;
+    const all = { sheet: at, scrollX: 0, scrollY: 0, width: 1e6, height: 1e6 };
+    void Promise.all([host.rangeRect(all, r.r0, r.c0, r.r1, r.c1), host.rangeRect(all, 0, 0, 0, 0)])
+      .then(([box, first]) => {
+        if (cancelled || !box || !first) return;
+        const fit = selectionZoom(
+          { w: box.w, h: box.h },
+          { w: el.clientWidth, h: el.clientHeight },
+          { w: first.x, h: first.y },
+          PX_PER_PT,
+        );
+        setZoom(fit);
+        setScrollGoal({
+          x: (box.x - first.x) * PX_PER_PT * fit,
+          y: (box.y - first.y) * PX_PER_PT * fit,
+        });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [zoomGoal, host]);
   /** Posts a comment / reply with its @mentions and task, then notifies the people (CORE-COMMENT-001). */
   const postComment = useCallback(
     async (target: { row: number; col: number } | { parent: string }, extra: MentionSubmit) => {
@@ -2969,13 +3043,26 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
    * above the data first, all in one undo step.
    */
   const createTable = useCallback(
-    async (r: Range, headers: boolean) => {
-      if (!host) return;
-      if (headers) {
-        await exec({ cmd: 'createTable', sheet, range: toRange(r) });
-        return;
+    async (r: Range, headers: boolean, style?: string): Promise<number | null> => {
+      if (!host) return null;
+      if (headers && !style) {
+        const made = await exec<{ index: number }>({
+          cmd: 'createTable',
+          sheet,
+          range: toRange(r),
+        });
+        return made?.index ?? null;
       }
       const since = (await host.exec<{ history: number } | null>({ cmd: 'historyLen' }))?.history;
+      /** The new table with the style picked under Format as Table ▾. */
+      const make = async (range: SheetRange) => {
+        const made = await exec<{ index: number }>({ cmd: 'createTable', sheet, range });
+        if (made && style) await exec({ cmd: 'tableUpdate', sheet, table: made.index, style });
+        if (since !== undefined) await host.exec({ cmd: 'mergeHistory', since });
+        await refreshInfo();
+        return made?.index ?? null;
+      };
+      if (headers) return make(toRange(r));
       await exec({
         cmd: 'shiftCells',
         sheet,
@@ -2995,15 +3082,26 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
             ],
         ),
       );
-      await exec({
-        cmd: 'createTable',
-        sheet,
-        range: { r0: r.r0, c0: r.c0, r1: r.r1 + 1, c1: r.c1 },
-      });
-      if (since !== undefined) await host.exec({ cmd: 'mergeHistory', since });
-      await refreshInfo();
+      return make({ r0: r.r0, c0: r.c0, r1: r.r1 + 1, c1: r.c1 });
     },
     [host, exec, sheet, t, refreshInfo],
+  );
+  /**
+   * The create-table question (Ctrl+T, Format as Table ▾): the data around a single cell,
+   * "the first row holds the names" guessed from the cells.
+   */
+  const askTable = useCallback(
+    async (at: Range, more: { style?: string; query?: boolean } = {}) => {
+      if (!host) return;
+      let r = at;
+      if (cellsOf(r) === 1) {
+        const reg = await exec<SheetRange>({ cmd: 'region', sheet, range: toRange(r) });
+        if (reg) r = { r0: reg.r0, c0: reg.c0, r1: reg.r1, c1: reg.c1 };
+      }
+      const headers = await guessHeaders(host, sheet, r);
+      setDialog({ kind: 'table', range: rangeA1(r), headers, ...more });
+    },
+    [host, exec, sheet],
   );
   const focusBox = useCallback((testId: string) => {
     document.querySelector<HTMLElement>(`[data-testid="${testId}"]`)?.focus();
@@ -3771,6 +3869,44 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       ...has,
       isChecked: () => commentsOpen,
     });
+    add(
+      'review.newComment',
+      async () => {
+        setCommentsOpen(true);
+        // The composer is there after the pane has opened.
+        setTimeout(
+          () =>
+            document
+              .querySelector<HTMLElement>('[data-testid="comment-threads"] :is(textarea, input)')
+              ?.focus(),
+          60,
+        );
+      },
+      has,
+    );
+    add(
+      'review.deleteComment',
+      async (s) => {
+        if (activeThread !== null)
+          await commentCmd({ cmd: 'deleteComment', sheet: s.sheet, id: activeThread });
+      },
+      { isEnabled: () => activeThread !== null },
+    );
+    const toComment = (forward: boolean) => async (s: SheetEditorState) => {
+      const to = await findComment(
+        s.host,
+        info?.sheets.length ?? 1,
+        { sheet: s.sheet, ...s.selection.active },
+        forward,
+      );
+      if (!to) {
+        setStatus(t('sheetEditor.comments.empty'));
+        return;
+      }
+      goToRange({ sheet: to.sheet, r0: to.row, c0: to.col, r1: to.row, c1: to.col });
+    };
+    add('review.prevComment', toComment(false), has);
+    add('review.nextComment', toComment(true), has);
     add('review.versions', async () => setVersionsOpen((o) => !o), {
       ...has,
       isChecked: () => versionsOpen,
@@ -3894,21 +4030,23 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     add('insert.symbol', async () => setSymbolsOpen(true), has);
     add('insert.icon', async () => setIconsOpen(true), has);
     add('insert.pivot', open({ kind: 'pivot' }), has);
-    // Ctrl+T / Ctrl+L: the data around a single cell, then the create-table question
-    // (range, "the first row holds the names" guessed from the cells).
     add(
-      'insert.table',
+      'insert.link',
       async (s) => {
-        let r = rangeOf(s.selection);
-        if (cellsOf(r) === 1) {
-          const reg = await exec<SheetRange>({ cmd: 'region', sheet: s.sheet, range: toRange(r) });
-          if (reg) r = { r0: reg.r0, c0: reg.c0, r1: reg.r1, c1: reg.c1 };
-        }
-        const headers = await guessHeaders(s.host, s.sheet, r);
-        setDialog({ kind: 'table', range: rangeA1(r), headers });
+        const { row, col } = s.selection.active;
+        const [link, cell] = await Promise.all([
+          s.host.exec<CellLink | null>({ cmd: 'hyperlink', sheet: s.sheet, row, col }),
+          s.host.cell(s.sheet, row, col),
+        ]);
+        const input = cell.input;
+        const locked =
+          input.startsWith('=') ||
+          (input !== '' && Number.isFinite(Number(input.replace(',', '.'))));
+        setDialog({ kind: 'link', row, col, link, text: input, locked });
       },
-      { shortcut: 'Ctrl+T', ...has },
+      { shortcut: 'Ctrl+K', ...has },
     );
+    add('insert.table', (s) => askTable(rangeOf(s.selection)), { shortcut: 'Ctrl+T', ...has });
     registerSparklineCommands(add, {
       range: rng,
       exec: (cmd) => exec(cmd),
@@ -4156,6 +4294,56 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       },
       { ...inPivot, isChecked: () => !!activePivot?.rowGrandTotals },
     );
+    // PivotTable Design: subtotals and blank rows of every group but the innermost, style.
+    const setPivot = (patch: (p: PivotInfo) => PivotSettings) => async (s: SheetEditorState) => {
+      if (s.pivot === null || !activePivot) return;
+      await exec({
+        cmd: 'pivotUpdate',
+        sheet: s.sheet,
+        index: s.pivot,
+        labels: pivotLabels,
+        ...areasOf(activePivot),
+        ...patch(activePivot),
+      });
+    };
+    const groups = (p: PivotInfo) =>
+      [...p.rows.slice(0, -1), ...p.cols.slice(0, -1)].filter((f) => f >= 0);
+    const outer = {
+      isEnabled: (s: SheetEditorState) =>
+        s.pivot !== null && !!activePivot && groups(activePivot).length > 0,
+    };
+    for (const [id, options] of Object.entries({
+      'pivot.subtotalsShow': { subtotal: true },
+      'pivot.subtotalsHide': { subtotal: false },
+      'pivot.blankRowsInsert': { blankRow: true },
+      'pivot.blankRowsRemove': { blankRow: false },
+    }))
+      add(
+        id,
+        setPivot((p) => ({ fieldOptions: groups(p).map((field) => ({ field, ...options })) })),
+        outer,
+      );
+    const styleOf = (p: PivotInfo): PivotStyle =>
+      p.style ?? {
+        name: 'PivotStyleLight16',
+        rowHeaders: true,
+        colHeaders: true,
+        rowStripes: false,
+        colStripes: false,
+        lastColumn: true,
+      };
+    for (const k of PIVOT_STYLE_OPTIONS)
+      add(
+        `pivot.style.${k}`,
+        setPivot((p) => ({ style: { ...styleOf(p), [k]: !styleOf(p)[k] } })),
+        { ...inPivot, isChecked: () => !!activePivot && styleOf(activePivot)[k] },
+      );
+    for (const name of presets.pivotStyles)
+      add(
+        `pivot.styleName.${name}`,
+        setPivot((p) => ({ style: { ...styleOf(p), name } })),
+        { ...inPivot, isChecked: () => activePivot?.style?.name === name },
+      );
     add(
       'pivot.valuesOnRows',
       async (s) => {
@@ -4303,6 +4491,46 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       isChecked: () => !!summary?.autoFilter,
     });
     add('data.advancedFilter', open({ kind: 'advancedFilter' }));
+    add(
+      'data.reapply',
+      async (s) => {
+        const { row, col } = s.selection.active;
+        const r = await exec<{ applied: boolean; hidden: number }>({
+          cmd: 'reapplyFilter',
+          sheet: s.sheet,
+          row,
+          col,
+        });
+        if (r)
+          setStatus(
+            r.applied
+              ? t('sheetRibbon.reapplied', { count: r.hidden })
+              : t('sheetRibbon.nothingToReapply'),
+          );
+      },
+      { shortcut: 'Ctrl+Alt+L', ...has },
+    );
+    add(
+      'data.forecastSheet',
+      async (s) => {
+        const range = rng(s);
+        try {
+          const found = await s.host.exec<ForecastInfo>({
+            cmd: 'forecastInfo',
+            sheet: s.sheet,
+            range,
+          });
+          setDialog({ kind: 'forecast', range, info: found });
+        } catch {
+          setDialog({
+            kind: 'message',
+            title: t('sheetForecast.title'),
+            message: t('sheetForecast.noData'),
+          });
+        }
+      },
+      has,
+    );
     add('data.showAllData', (s) => exec({ cmd: 'showAllData', sheet: s.sheet }));
     add('data.validation', open({ kind: 'dv' }));
     add(
@@ -4334,6 +4562,17 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     add('data.fromWorkbook', () => queryFrom('workbook'));
     add('data.fromFolder', () => queryFrom('folder'));
     add('data.fromWeb', () => queryFrom('web'));
+    // The table at the active cell, or a new one around it.
+    add(
+      'data.fromTable',
+      async (s) => {
+        if (s.table) await queryTable(s.table.name);
+        else await askTable(rangeOf(s.selection), { query: true });
+      },
+      has,
+    );
+    add('data.recentSources', open({ kind: 'recentSources' }), has);
+    add('data.connections', open({ kind: 'connections' }), has);
     add('data.queries', async () => toggleQueries(), {
       isChecked: () => queriesOpen,
     });
@@ -4437,6 +4676,31 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     // Page layout
     add('page.setup', open({ kind: 'pageSetup' }), has);
     add('page.marginsTab', open({ kind: 'pageSetup', tab: 'margins' }), has);
+    add('insert.headerFooter', open({ kind: 'pageSetup', tab: 'headerFooter' }), has);
+    // Picture behind the cells, or none again (§18.3.1.67 picture).
+    add(
+      'page.background',
+      async (s) => {
+        if (background) {
+          await exec({ cmd: 'setSheetBackground', sheet: s.sheet });
+          return;
+        }
+        const f = await platform.files.openFile(['.png', '.jpg', '.jpeg', '.gif', '.bmp']);
+        if (!f) return;
+        try {
+          await s.host.exec({
+            cmd: 'setSheetBackground',
+            sheet: s.sheet,
+            image: toBase64(f.bytes),
+          });
+          await refreshInfo();
+        } catch (e) {
+          if (String(e).includes('badPicture')) setStatus(t('sheetRibbon.badPicture'));
+          else fail(e);
+        }
+      },
+      has,
+    );
     add('page.printTitles', open({ kind: 'pageSetup', tab: 'sheet' }), has);
     // The choices of the Margins, Orientation and Size menus.
     for (const [id, margins] of Object.entries(MARGIN_PRESETS))
@@ -4514,6 +4778,15 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       isEnabled: () => (summary?.frozenRows ?? 0) + (summary?.frozenCols ?? 0) > 0,
     });
     add('view.zoom100', async () => setZoom(1), { isChecked: () => zoom === 1 });
+    add('view.zoomSelection', async (s) => setZoomGoal({ sheet: s.sheet, range: rng(s) }), has);
+    add('view.gridlines', () => toggleShown('gridlines'), {
+      isChecked: () => gridlinesShown,
+      ...has,
+    });
+    add('view.headings', () => toggleShown('headings'), {
+      isChecked: () => headingsShown,
+      ...has,
+    });
     add('view.zoomIn', async () => setZoom((z) => ZOOMS.find((v) => v > z) ?? z));
     add('view.zoomOut', async () => setZoom((z) => [...ZOOMS].reverse().find((v) => v < z) ?? z));
     // Workbook views (SHEET-VIEW-001).
@@ -4627,6 +4900,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     fileName,
     templateFile,
     refreshInfo,
+    askTable,
     copy,
     paste,
     clearSelection,
@@ -4671,6 +4945,14 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     recorder,
     queryFrom,
     queryRefresh,
+    queryTable,
+    background,
+    toggleShown,
+    gridlinesShown,
+    headingsShown,
+    goToRange,
+    activeThread,
+    commentCmd,
     toggleQueries,
     queriesOpen,
     openModel,
@@ -5965,6 +6247,25 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
   };
 
   // Mouse-up ends drags anywhere on the page.
+  /** Opens the link of a cell: a place of the workbook or an address (the platform checks it). */
+  const followLink = async (row: number, col: number) => {
+    const link = await host
+      ?.exec<CellLink | null>({ cmd: 'hyperlink', sheet, row, col })
+      .catch(() => null);
+    if (link?.target) {
+      await platform.shell
+        .openExternal?.(link.target)
+        .catch(() => setStatus(t('sheetLink.refused', { target: link.target })));
+    } else if (link?.location) {
+      const to = await query<{ sheet: number; range: SheetRange }>({
+        cmd: 'resolve',
+        sheet,
+        text: link.location,
+      });
+      if (to) goToRange({ sheet: to.sheet, ...to.range });
+      else setStatus(t('sheetLink.refused', { target: link.location }));
+    }
+  };
   const endDrag = useRef<(e: MouseEvent) => void>(() => {});
   const onDragEnd = (e: MouseEvent) => {
     const d = drag.current;
@@ -6044,6 +6345,17 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       const to = rangeOf(selection);
       if (!painterKeep.sticky) setPainter(null);
       void exec({ cmd: 'paintFormat', sheet, from: toRange(painter), to: toRange(to) });
+    } else if (
+      d.kind === 'select' &&
+      e.button === 0 &&
+      e.detail === 1 &&
+      !e.shiftKey &&
+      !e.ctrlKey
+    ) {
+      // A plain click on a cell with a hyperlink follows it (§18.3.1.47).
+      const { row, col } = selection.active;
+      const r = rangeOf(selection);
+      if (extra.length === 0 && r.r0 === r.r1 && r.c0 === r.c1) void followLink(row, col);
     }
   };
   useEffect(() => {
@@ -6492,10 +6804,23 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
                 b.named('format.conditionalMenu'),
                 b.menu('format.conditional', 'format.conditionalManage', 'format.clearConditional'),
               ),
-              b.named('insert.table', {
-                label: t('sheetRibbon.formatTable'),
-                iconName: 'sheet.formatTable',
-              }),
+              {
+                ...b.named('format.asTable', { iconName: 'sheet.formatTable' }),
+                enabled: !!state?.hasWorkbook,
+                menuOnly: true,
+                menuContent: (close) => (
+                  <TableStyleGrid
+                    load={loadTableStyles}
+                    current={state?.table?.style ?? undefined}
+                    onPick={(name) => {
+                      close();
+                      // In a table: its new style; elsewhere the cells become a table with it.
+                      if (state?.table) run(`tableDesign.style.${name}`);
+                      else if (state) void askTable(rangeOf(state.selection), { style: name });
+                    }}
+                  />
+                ),
+              },
               b.named('format.cellStyles', { opensPanel: true }),
             ],
           },
@@ -6554,153 +6879,16 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         sheetProtected: !!state?.sheetProtected,
         structureLocked: !!state?.structureLocked,
         frozen: frozenPanes,
+        view: { gridlines: gridlinesShown, headings: headingsShown },
+        background,
         insertFunction,
       }),
     ];
-    // PivotTable contextual tab while the active cell is in a pivot table.
+    // PivotTable contextual tabs while the active cell is in a pivot table.
     if (state && state.pivot !== null) {
-      tabs.push({
-        id: 'pivot',
-        context: 'pivot',
-        label: t('sheetEditor.pivot.tab'),
-        groups: [
-          {
-            id: 'pivotData',
-            label: t('sheetEditor.pivot.groupData'),
-            items: [
-              item('pivot.refresh', t('sheetEditor.pivot.refresh'), <RefreshCw size={18} />),
-              item(
-                'pivot.refreshAll',
-                t('sheetEditor.pivot.refreshAll'),
-                <RefreshCw size={s} />,
-                'small',
-              ),
-              item(
-                'pivot.changeSource',
-                t('sheetEditor.pivot.changeSource'),
-                <Table2 size={s} />,
-                'small',
-              ),
-            ],
-          },
-          {
-            id: 'pivotLayout',
-            label: t('sheetEditor.pivot.reportLayout'),
-            items: [
-              item(
-                'pivot.layoutCompact',
-                t('sheetEditor.pivot.layoutForm.compact'),
-                <ListIndentIncrease size={s} />,
-                'small',
-              ),
-              item(
-                'pivot.layoutOutline',
-                t('sheetEditor.pivot.layoutForm.outline'),
-                <ListTree size={s} />,
-                'small',
-              ),
-              item(
-                'pivot.layoutTabular',
-                t('sheetEditor.pivot.layoutForm.tabular'),
-                <Grid2x2 size={s} />,
-                'small',
-              ),
-              item(
-                'pivot.grandTotalsRows',
-                t('sheetEditor.pivot.colGrandTotals'),
-                <Rows3 size={s} />,
-                'small',
-              ),
-              item(
-                'pivot.grandTotalsColumns',
-                t('sheetEditor.pivot.rowGrandTotals'),
-                <Columns3 size={s} />,
-                'small',
-              ),
-            ],
-          },
-          {
-            id: 'pivotCalc',
-            label: t('sheetEditor.pivot.groupCalc'),
-            items: [
-              item(
-                'pivot.fieldSettings',
-                t('sheetEditor.pivot.fieldSettingsCmd'),
-                <Settings size={18} />,
-              ),
-              item(
-                'pivot.calculatedField',
-                t('sheetEditor.pivot.calcField'),
-                <Sigma size={s} />,
-                'small',
-              ),
-              item(
-                'pivot.calculatedItem',
-                t('sheetEditor.pivot.calcItem'),
-                <Sigma size={s} />,
-                'small',
-              ),
-              item(
-                'pivot.groupSelection',
-                t('sheetEditor.pivot.groupSelection'),
-                <Group size={s} />,
-                'small',
-              ),
-              item(
-                'pivot.ungroupSelection',
-                t('sheetEditor.pivot.ungroupSelection'),
-                <Ungroup size={s} />,
-                'small',
-              ),
-              item(
-                'pivot.valuesOnRows',
-                t('sheetEditor.pivot.valuesOnRows'),
-                <Rows3 size={s} />,
-                'small',
-              ),
-              item(
-                'pivot.options',
-                t('sheetEditor.pivot.options'),
-                <Settings2 size={s} />,
-                'small',
-              ),
-            ],
-          },
-          {
-            id: 'pivotActions',
-            label: t('sheetEditor.pivot.groupActions'),
-            items: [
-              item('pivot.chart', t('sheetEditor.pivot.chart'), <ChartColumn size={18} />),
-              item(
-                'insert.slicer',
-                t('sheetEditor.slicer.insert'),
-                <ListFilter size={s} />,
-                'small',
-              ),
-              item(
-                'insert.timeline',
-                t('sheetSlicer.insertTimeline'),
-                <CalendarRange size={s} />,
-                'small',
-              ),
-              item(
-                'pivot.showDetails',
-                t('sheetSlicer.showDetails'),
-                <ListChecks size={s} />,
-                'small',
-              ),
-              item(
-                'pivot.fieldList',
-                t('sheetEditor.pivot.fieldList'),
-                <ListTree size={s} />,
-                'small',
-              ),
-              item('pivot.move', t('sheetEditor.pivot.move'), <MoveHorizontal size={s} />, 'small'),
-              item('pivot.delete', t('sheetEditor.pivot.delete'), <Trash2 size={s} />, 'small'),
-            ],
-          },
-        ],
-      });
+      tabs.push(
+        ...pivotTabs({ t, item }, { pivot: activePivot, styles: presets.pivotStyles, run }),
+      );
     }
     // Sparkline contextual tab (SHEET-SPARK-001) while the active cell shows a sparkline.
     if (state?.sparkline) {
@@ -6713,16 +6901,18 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     }
     // Table Design contextual tab (SHEET-TABLE-001) while the active cell is in a table.
     if (state?.table) {
-      tabs.push({
-        id: 'tableDesign',
-        context: 'table',
-        label: t('tableDesign.tab'),
-        groups: tableDesignTabGroups(t, item, {
-          table: state.table,
-          loadStyles: loadTableStyles,
-          run,
-        }),
-      });
+      tabs.push(
+        tableDesignTab(
+          { t, item },
+          {
+            table: state.table,
+            sheet,
+            exec: (cmd) => exec(cmd),
+            loadStyles: loadTableStyles,
+            run,
+          },
+        ),
+      );
     }
     // SmartArt contextual tab (CORE-SMART-005) while a diagram is selected.
     if (smartArt !== null) {
@@ -6750,6 +6940,35 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     }
     // Chart Design contextual tab (CORE-CHART-007) while a chart is selected.
     if (chart === null) return tabs;
+    const [layouts, looks, ...templates] = chartDesignGroups({
+      t,
+      sheet,
+      index: chart,
+      load: loadGallery,
+      exec: (cmd) => exec(cmd),
+      onSaveTemplate: () => setSaveTemplate(true),
+      onExportTemplate: () => {
+        if (!host) return;
+        void exportChartTemplate(
+          loadGallery,
+          host,
+          platform.files,
+          fileName.replace(/\.(xlsx|xlsm|csv)$/i, '') || t('sheetEditor.untitled'),
+        )
+          .then((saved) => {
+            if (saved) setStatus(t('chartDesign.templateSaved', { name: saved }));
+          })
+          .catch(fail);
+      },
+      onImportTemplate: () => {
+        if (!host) return;
+        void importChartTemplate(host, platform.files)
+          .then((name) => {
+            if (name) setStatus(t('chartDesign.templateSaved', { name }));
+          })
+          .catch(fail);
+      },
+    });
     return [
       ...tabs,
       {
@@ -6757,43 +6976,33 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         context: 'chart',
         label: t('chartDesign.tab'),
         groups: [
+          // Add Chart Element, Quick Layout and the format pane share the first group.
+          ...(layouts
+            ? [
+                {
+                  ...layouts,
+                  items: [
+                    b.big('chart.addElement', {
+                      menuOnly: true,
+                      enabled: !!chartInfo?.elements,
+                      menuContent: (close) => (
+                        <ChartElementsList
+                          t={t}
+                          info={chartInfo?.elements}
+                          run={run}
+                          close={close}
+                        />
+                      ),
+                    }),
+                    ...layouts.items,
+                    b.big(CHART_FORMAT_COMMAND, { checked: chartFormatOpen }),
+                  ],
+                },
+              ]
+            : []),
+          ...(looks ? [looks] : []),
           b.group('chartData', [b.big('chart.edit'), b.big('chart.delete')]),
-          chartElementsGroup({
-            t,
-            info: chartInfo?.elements,
-            run,
-            enabled: true,
-            paneOpen: chartFormatOpen,
-          }),
-          ...chartDesignGroups({
-            t,
-            sheet,
-            index: chart,
-            load: loadGallery,
-            exec: (cmd) => exec(cmd),
-            onSaveTemplate: () => setSaveTemplate(true),
-            onExportTemplate: () => {
-              if (!host) return;
-              void exportChartTemplate(
-                loadGallery,
-                host,
-                platform.files,
-                fileName.replace(/\.(xlsx|xlsm|csv)$/i, '') || t('sheetEditor.untitled'),
-              )
-                .then((saved) => {
-                  if (saved) setStatus(t('chartDesign.templateSaved', { name: saved }));
-                })
-                .catch(fail);
-            },
-            onImportTemplate: () => {
-              if (!host) return;
-              void importChartTemplate(host, platform.files)
-                .then((name) => {
-                  if (name) setStatus(t('chartDesign.templateSaved', { name }));
-                })
-                .catch(fail);
-            },
-          }),
+          ...templates,
         ],
       },
     ];
@@ -6821,8 +7030,13 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     lastUsed,
     revision,
     frozenPanes,
+    gridlinesShown,
+    headingsShown,
+    background,
+    activePivot,
     insertFunction,
     smartApi,
+    askTable,
   ]);
 
   // Context menus (CORE-UI-003): cell, row / column header, sheet tab, chart, picture.
@@ -8672,7 +8886,94 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
             const at = parseA1(text);
             common.onClose();
             if (!at) return;
-            void createTable(rangeOf(at), headers);
+            void createTable(rangeOf(at), headers, dialog.style).then(async (index) => {
+              if (index === null || !dialog.query) return;
+              const made = await query<TableList>({ cmd: 'tables', sheet });
+              const name = made?.tables.find((x) => x.index === index)?.name;
+              if (name) await queryTable(name);
+            });
+          }}
+        />
+      )}
+      {dialog?.kind === 'link' && (
+        <LinkDialog
+          link={dialog.link}
+          text={dialog.text}
+          textLocked={dialog.locked}
+          sheets={info?.sheets.map((x) => x.name) ?? []}
+          onClose={common.onClose}
+          onRemove={() => {
+            common.onClose();
+            void exec({
+              cmd: 'batch',
+              cmds: linkCommands(sheet, dialog.row, dialog.col, null, null),
+            });
+          }}
+          onApply={(link, text) => {
+            common.onClose();
+            void exec({
+              cmd: 'batch',
+              cmds: linkCommands(sheet, dialog.row, dialog.col, link, text),
+            });
+          }}
+        />
+      )}
+      {dialog?.kind === 'recentSources' && (
+        <RecentSourcesDialog onClose={common.onClose} onOpen={(s) => void queryRecent(s)} />
+      )}
+      {dialog?.kind === 'connections' && host && (
+        <ConnectionsDialog
+          host={host}
+          onClose={common.onClose}
+          onLinks={() => setDialog({ kind: 'editLinks' })}
+          onQuery={(q) => {
+            // A loaded query: its table; one that is only a connection opens in the editor.
+            void (async () => {
+              const list =
+                q.sheet !== null ? await query<TableList>({ cmd: 'tables', sheet: q.sheet }) : null;
+              const made = list?.tables.find((x) => x.name === q.table);
+              if (q.sheet !== null && made) goToRange({ sheet: q.sheet, ...made.range });
+              else await queryEdit(q.name);
+            })();
+          }}
+        />
+      )}
+      {dialog?.kind === 'forecast' && (
+        <ForecastDialog
+          info={dialog.info}
+          onClose={common.onClose}
+          onApply={(o) => {
+            const { range } = dialog;
+            common.onClose();
+            void exec<{ sheet: number }>({
+              cmd: 'forecastSheet',
+              sheet,
+              range,
+              ...o,
+              texts: {
+                sheet: t('sheetForecast.sheetName'),
+                timeline: t('sheetForecast.timeline'),
+                values: t('sheetForecast.values'),
+                forecast: t('sheetForecast.columnForecast'),
+                lower: t('sheetForecast.columnLower'),
+                upper: t('sheetForecast.columnUpper'),
+                statistics: [
+                  t('sheetForecast.statistic'),
+                  t('sheetForecast.value'),
+                  'Alpha',
+                  'Beta',
+                  'Gamma',
+                  'MASE',
+                  'SMAPE',
+                  'MAE',
+                  'RMSE',
+                ],
+              },
+            }).then((r) => {
+              if (!r) return;
+              setSheet(r.sheet);
+              setSelection(single({ row: 0, col: 0 }));
+            });
           }}
         />
       )}

@@ -14,16 +14,20 @@ use bo_render::PathSeg;
 /// Width of the window frame (logical px).
 const FRAME: f32 = 7.2;
 
-/// The quick access commands: id, icon, name in the Customize menu, and whether only windows
-/// built on this one offer it.
-const QUICK: [(&str, &str, &str, bool); 6] = [
+/// The quick access commands: id, icon, name in the Customize menu, and whether BlueReader
+/// has [`CREATE`] in its place.
+const QUICK: [(&str, &str, &str, bool); 7] = [
     ("file.open", "open", "pdfReader.open", false),
     ("file.save", "save", "pdfReader.save", false),
     ("file.print", "print", "pdfReader.print", false),
     ("file.new18", "newFile", "pdfTip.file.new18", true),
     ("edit.undo", "undo", "pdfRound18.undo", false),
     ("edit.redo", "redo", "pdfRound18.redo", false),
+    ("menu.touch19", "touch", "pdfRound19.touchMouse", false),
 ];
+
+/// BlueReader's Create PDF.
+const CREATE: (&str, &str, &str) = ("menu.create19", "newFile", "pdfRound19.create");
 
 /// Commands of the Comment tab whose rows carry no name when squeezed (the reference's last
 /// column); their names stay as tooltips and in the full-width ribbon.
@@ -308,8 +312,14 @@ impl ReaderWindow {
         QUICK
             .iter()
             .enumerate()
-            .filter(|(i, q)| shown & (1 << i) != 0 && (!q.3 || self.profile.is_some()))
-            .map(|(_, q)| (q.0, q.1))
+            .filter(|(i, _)| shown & (1 << i) != 0)
+            .map(|(_, q)| {
+                if q.3 && self.profile.is_none() {
+                    (CREATE.0, CREATE.1)
+                } else {
+                    (q.0, q.1)
+                }
+            })
             .collect()
     }
 
@@ -419,6 +429,7 @@ impl ReaderWindow {
             kind: Kind::Small(if hidden { "ribbonShow" } else { "ribbonHide" }),
             r: [(cx - s / 2.0).round(), (cy - s / 2.0).round(), s, s],
         });
+        self.lay_find19();
         self.r18.list = [0.0; 4];
         if self.tabs.is_empty() {
             return;
@@ -488,8 +499,14 @@ impl ReaderWindow {
                 let mut v: Vec<MenuItem> = QUICK
                     .iter()
                     .enumerate()
-                    .filter(|(_, q)| !q.3 || self.profile.is_some())
-                    .map(|(i, q)| item(self.t(q.2), format!("quick18.{i}"), shown & (1 << i) != 0))
+                    .map(|(i, q)| {
+                        let name = if q.3 && self.profile.is_none() {
+                            CREATE.2
+                        } else {
+                            q.2
+                        };
+                        item(self.t(name), format!("quick18.{i}"), shown & (1 << i) != 0)
+                    })
                     .collect();
                 v.push(item(
                     self.t("pdfRound18.collapseRibbon"),
@@ -512,7 +529,10 @@ impl ReaderWindow {
                     item(t.name.clone(), format!("docTab18.{i}"), on)
                 })
                 .collect(),
-            _ => return false,
+            _ => match self.menu19(id) {
+                Some(v) => v,
+                None => return false,
+            },
         };
         self.menu = Some((self.reader_menu(items, r), id));
         true
@@ -558,7 +578,9 @@ impl ReaderWindow {
 
     /// Quick access commands stored by the host, for windows with their own preferences.
     pub(crate) fn set_quick18(&mut self, text: &str) {
-        self.prefs6.prefs.quick = super::prefs6::Prefs::from_text(text).quick;
+        let p = super::prefs6::Prefs::from_text(text);
+        self.prefs6.prefs.quick = p.quick;
+        self.prefs6.prefs.touch = p.touch;
     }
 
     // ---- Paint --------------------------------------------------------------------------------
@@ -576,6 +598,7 @@ impl ReaderWindow {
             p.fill_rect(w - f, 1.0, f - 1.0, h - 2.0, c);
             p.fill_rect(1.0, h - f, w - 2.0, f - 1.0, self.look.nav_bg);
         }
+        self.paint_quick19(p);
         let r = self.r18.list;
         if r[2] > 0.0 {
             if self.hover == Some("menu.docTabs18") {

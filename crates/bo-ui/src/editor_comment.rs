@@ -372,6 +372,7 @@ impl EditorWindow {
             Vec::new(),
             name.to_owned(),
         );
+        self.after_comment14(CommentTool::File);
     }
 
     pub(crate) fn add_comment(

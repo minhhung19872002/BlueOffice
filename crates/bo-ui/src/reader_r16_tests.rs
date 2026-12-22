@@ -113,13 +113,19 @@ fn ctrl_shift_n_picks_the_note_tool_with_its_format_pane() {
     let (icon, alpha) = doc.note_style(&a).expect("style");
     assert_eq!(icon, "Key");
     assert!((alpha - 0.5).abs() < 0.02, "{alpha}");
-    // × closes the pane; picking another tool hides it too.
+    // × closes the pane; picking another tool keeps it, greyed, as the reference does
+    // (checked again in round 19: the zoom stays the same with Hand and Select).
     click(&mut w, x0 + px(84.8), y0 + px(17.6));
     assert!(w.right_pane_rect()[2] <= 0.0);
     key(&mut w, Key::Letter('n'), true, true);
     assert!(w.right_pane_rect()[2] > 0.0);
     w.run_command("tool.hand", &Fixed);
     w.handle(Input::Tick, &Fixed);
+    assert!(w.right_pane_rect()[2] > 0.0);
+    let style = w.r16.style;
+    click(&mut w, x0 + px(198.4), y0 + px(196.0));
+    assert_eq!(w.r16.style, style, "a greyed pane changes nothing");
+    click(&mut w, x0 + px(84.8), y0 + px(17.6));
     assert!(w.right_pane_rect()[2] <= 0.0);
 }
 

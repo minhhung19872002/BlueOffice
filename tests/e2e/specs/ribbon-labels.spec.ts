@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
 import { crc32, inflateRawSync } from 'node:zlib';
 import { expect, test, type Page } from '@playwright/test';
+import { docCommand, openDocMenu, runDocCommand } from './docRibbon';
 
 // Compact groups must not truncate their names as the ribbon replans on resize.
 test('ribbon group names fit at desktop widths in all apps and tabs', async ({ page }) => {
@@ -76,16 +77,16 @@ test('Design tab theme colours, fonts and effects', async ({ page }) => {
   const undo = page.locator('[data-command="edit.undo"]').first();
   await expect(undo).toHaveAttribute('aria-disabled', 'true');
   await page.getByRole('tab', { name: 'Design', exact: true }).click();
-  await page.getByTestId('theme-fonts').click();
+  await page.getByTestId('design.fonts-menu').click();
   await page.locator('[data-theme-part="sunset"]').click();
   // Undo sits on the Home tab.
   await page.getByRole('tab', { name: 'Home', exact: true }).click();
   await expect(undo).toHaveAttribute('aria-disabled', 'false');
   await page.getByRole('tab', { name: 'Design', exact: true }).click();
-  await page.getByTestId('theme-colors').click();
+  await page.getByTestId('design.colors-menu').click();
   await expect(page.locator('[role="menu"] [data-theme-part]')).not.toHaveCount(0);
   await page.locator('[role="menu"] [data-theme-part]').nth(1).click();
-  await page.getByTestId('theme-effects').click();
+  await page.getByTestId('design.effects-menu').click();
   await page.locator('[data-effects-id="soft"]').click();
   await expect(page.locator('[role="menu"]')).toHaveCount(0);
   expect(errors).toEqual([]);
@@ -98,7 +99,7 @@ test('Design tab style set tiles show a miniature page and apply the set', async
   await page.getByTestId('new-document').click();
   await expect(page.getByTestId('caret')).toBeVisible();
   await page.getByRole('tab', { name: 'Design', exact: true }).click();
-  await page.getByTestId('style-set-gallery').click();
+  await page.getByTestId('design.styleSets-menu').click();
   const tiles = page.locator('[data-style-set]');
   await expect(tiles).toHaveCount(4);
   await expect(tiles.first()).toContainText('Title');
@@ -197,14 +198,14 @@ test('Layout breaks menu inserts page and section breaks', async ({ page }) => {
   await expect(page.getByTestId('caret')).toBeVisible();
   await page.keyboard.insertText('One');
   await page.getByRole('tab', { name: 'Layout', exact: true }).click();
-  await page.getByTestId('layout-breaks').click();
+  await page.getByTestId('layout.breaks-menu').click();
   await expect(page.locator('[data-break]')).toHaveCount(6);
   await page.locator('[data-break="page"]').click();
   await expect(page.getByTestId('status-page')).toContainText('2');
-  await page.getByTestId('layout-breaks').click();
+  await page.getByTestId('layout.breaks-menu').click();
   await page.locator('[data-break="nextPage"]').click();
   await expect(page.getByTestId('status-page')).toContainText('3');
-  await page.getByTestId('layout-breaks').click();
+  await page.getByTestId('layout.breaks-menu').click();
   await page.locator('[data-break="textWrapping"]').click();
   await expect(page.locator('[role="menu"]')).toHaveCount(0);
   expect(errors).toEqual([]);
@@ -500,9 +501,9 @@ test('Add text puts the paragraph in the table of contents', async ({ page }) =>
   await expect(page.getByTestId('caret')).toBeVisible();
   await page.keyboard.insertText('Chapter one');
   await page.getByRole('tab', { name: 'References', exact: true }).click();
-  await page.getByTestId('add-text').click();
-  await expect(page.locator('[data-add-text]')).toHaveCount(4);
-  await page.locator('[data-add-text="1"]').click();
+  await page.getByTestId('references.addText-menu').click();
+  await expect(page.locator('[data-command^="references.addText."]')).toHaveCount(4);
+  await page.locator('[data-command="references.addText.1"]').click();
   await page.getByRole('tab', { name: 'Home', exact: true }).click();
   await expect(page.locator('[data-style-id="Heading1"]').first()).toHaveAttribute(
     'aria-pressed',
@@ -524,9 +525,9 @@ test('Design style set restyles headings', async ({ page }) => {
   await expect(size).toHaveValue('16');
   await page.getByRole('tab', { name: 'Design', exact: true }).click();
   await page.getByTestId('document-style-sets').click();
-  await expect(page.locator('[data-document-style-set]')).toHaveCount(7);
+  await expect(page.locator('[role="menu"] [data-document-style-set]')).toHaveCount(7);
   // Capitals: Heading 1 at 14 pt.
-  await page.locator('[data-document-style-set="capital"]').click();
+  await page.locator('[role="menu"] [data-document-style-set="capital"]').click();
   await page.getByRole('tab', { name: 'Home', exact: true }).click();
   await expect(size).toHaveValue('14');
   // One undo step takes the set back.
@@ -699,12 +700,12 @@ test('Next footnote moves the caret to the reference mark', async ({ page }) => 
   await page.mouse.click(box.x + box.width / 2, box.y + 100);
   await page.keyboard.press('Control+Home');
   await page.getByRole('tab', { name: 'References', exact: true }).click();
-  await page.getByTestId('next-footnote').click();
-  await page.locator('[data-note-step="nextFootnote"]').click();
+  await page.getByTestId('references.nextFootnote-menu').click();
+  await page.locator('[data-command="references.note.nextFootnote"]').click();
   await page.keyboard.insertText('Z');
   // No footnote before the first one.
-  await page.getByTestId('next-footnote').click();
-  await page.locator('[data-note-step="previousFootnote"]').click();
+  await page.getByTestId('references.nextFootnote-menu').click();
+  await page.locator('[data-command="references.note.previousFootnote"]').click();
   await expect(page.getByTestId('status-info')).toHaveText('No more notes that way.');
   await page.getByRole('tab', { name: 'View', exact: true }).click();
   await page.locator('[data-command="view.focusedReader"]').first().click();
@@ -1302,7 +1303,7 @@ test('Design set as default applies to new documents', async ({ page }) => {
   await expect(page.getByTestId('caret')).toBeVisible();
   await page.getByRole('tab', { name: 'Design', exact: true }).click();
   await page.getByTestId('document-style-sets').click();
-  await page.locator('[data-document-style-set="capital"]').click();
+  await page.locator('[role="menu"] [data-document-style-set="capital"]').click();
   await page.locator('[data-command="design.setDefault"]').first().click();
   await expect(page.getByTestId('status-info')).toHaveText(
     'New blank documents will use this theme and style set',
@@ -1324,7 +1325,7 @@ test('Design set as default keeps the picked theme fonts', async ({ page }) => {
   await page.getByTestId('new-document').click();
   await expect(page.getByTestId('caret')).toBeVisible();
   await page.getByRole('tab', { name: 'Design', exact: true }).click();
-  await page.getByTestId('theme-fonts').click();
+  await page.getByTestId('design.fonts-menu').click();
   await page.locator('[data-theme-part="sunset"]').click();
   await page.locator('[data-command="design.setDefault"]').first().click();
   await expect(page.getByTestId('status-info')).toHaveText(
@@ -1336,7 +1337,7 @@ test('Design set as default keeps the picked theme fonts', async ({ page }) => {
   // The new document's theme (saved as a .thmx) has the picked fonts.
   await page.getByRole('tab', { name: 'Design', exact: true }).click();
   const download = page.waitForEvent('download');
-  await page.locator('[data-command="design.saveThemeFile"]').first().click();
+  await runDocCommand(page, 'design.saveThemeFile');
   const file = await (await download).path();
   const theme = zipText(readFileSync(file), /theme\d*\.xml$/);
   expect(theme).toContain('<a:majorFont><a:latin typeface="Arial"');
@@ -1516,10 +1517,7 @@ test('Options proofing and advanced toggles change the document view', async ({ 
   await expect(codes).toBeChecked();
   await page.getByTestId('backstage-back').click();
   await page.getByRole('tab', { name: 'Review', exact: true }).click();
-  await expect(page.locator('[data-command="review.spelling"]').first()).toHaveAttribute(
-    'aria-pressed',
-    'false',
-  );
+  await expect(await docCommand(page, 'review.spelling')).toHaveAttribute('aria-pressed', 'false');
 });
 
 // File › Options › Trust Center: how active and external content is handled.
@@ -1586,20 +1584,20 @@ test('Arrange menus wrap, rotate and align the picture', async ({ page }) => {
   await page.addStyleTag({ content: '[data-testid="caret"] { visibility: hidden !important; }' });
   const canvas = page.locator('canvas').first();
   const shot = () => canvas.screenshot();
-  const changes = async (menu: string, entry: string) => {
+  const changes = async (group: string, menu: string, entry: string) => {
     const before = await shot();
-    await page.getByTestId(menu).click();
-    await page.locator(`[role="menu"] [data-command="${entry}"]`).click();
+    await openDocMenu(page, menu, group);
+    await page.locator(`[data-command="${entry}"]:visible`).last().click();
     await expect.poll(async () => (await shot()).equals(before)).toBe(false);
   };
   // Picture tools tab carries the Arrange group too.
   await page.getByRole('tab', { name: 'Picture tools', exact: true }).click();
-  await changes('pictureArrange-wrap-menu', 'picture.wrap.square');
-  await changes('pictureArrange-align-menu', 'picture.align.right');
-  await changes('pictureArrange-rotate-menu', 'picture.rotate.right');
+  await changes('pictureArrange', 'picture.wrapMenu', 'picture.wrap.square');
+  await changes('pictureArrange', 'picture.alignMenu', 'picture.align.right');
+  await changes('pictureArrange', 'picture.rotateMenu', 'picture.rotate.right');
   // The same commands on the Layout tab.
   await page.getByRole('tab', { name: 'Layout', exact: true }).click();
-  await changes('arrange-wrap-menu', 'picture.wrap.behind');
+  await changes('arrange', 'picture.wrapMenu', 'picture.wrap.behind');
 });
 
 // Remove table of contents, delete all comments.
@@ -1621,13 +1619,13 @@ test('Remove TOC and delete all comments', async ({ page }) => {
   await expect(reader).toContainText(/Chapter one[\s\S]*Chapter one/);
   await page.keyboard.press('Escape');
   await page.getByRole('tab', { name: 'References', exact: true }).click();
-  await page.locator('[data-command="references.removeToc"]').first().click();
+  await runDocCommand(page, 'references.removeToc');
   await page.getByRole('tab', { name: 'View', exact: true }).click();
   await page.locator('[data-command="view.focusedReader"]').first().click();
   await expect(reader).not.toContainText(/Chapter one[\s\S]*Chapter one/);
   await page.keyboard.press('Escape');
   await page.getByRole('tab', { name: 'References', exact: true }).click();
-  await page.locator('[data-command="references.removeToc"]').first().click();
+  await runDocCommand(page, 'references.removeToc');
   await expect(page.getByTestId('status-info')).toHaveText('The document has no table of contents');
   // Two comments, then none.
   await page.getByRole('tab', { name: 'Review', exact: true }).click();
@@ -1639,10 +1637,13 @@ test('Remove TOC and delete all comments', async ({ page }) => {
     await page.getByTestId('comment-add').click();
   }
   await expect(page.getByTestId('comment')).toHaveCount(2);
-  const deleteAll = page.locator('[data-command="review.deleteAllComments"]').first();
-  await deleteAll.click();
+  await runDocCommand(page, 'review.deleteAllComments');
   await expect(page.getByTestId('comment')).toHaveCount(0);
-  await expect(deleteAll).toHaveAttribute('aria-disabled', 'true');
+  // Nothing left to delete: the button is off, and so is its menu.
+  await expect(page.locator('[data-command="review.deleteComment"]').first()).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  );
 });
 
 // AutoFormat Now (Ctrl+Alt+K, AutoCorrect dialog): the AutoFormat rules over the document.
@@ -2014,4 +2015,21 @@ test('Draw table makes a table and splits its cell', async ({ page }) => {
   await expect.poll(async () => (await shot()).equals(oneCell)).toBe(true);
   await page.keyboard.press('Control+z');
   await expect(qat.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
+});
+
+// Rows of a ribbon menu are as low as in desktop menus, not as tall as a large button, and never
+// under the 24 px target size (WCAG 2.5.8).
+test('ribbon menu rows are one line high', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.locator('[data-testid="ribbon"] [role="tab"][data-tab="review"]').click();
+  await openDocMenu(page, 'review.compareMenu', 'compare');
+  const row = page
+    .getByTestId('review.compareMenu-menu-panel')
+    .locator('[data-command="review.combine"]');
+  const height = (await row.boundingBox())?.height ?? 0;
+  expect(height).toBeGreaterThanOrEqual(24);
+  expect(height).toBeLessThanOrEqual(34);
 });

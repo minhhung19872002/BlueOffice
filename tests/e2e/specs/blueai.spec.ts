@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { docCommand } from './docRibbon';
 
 // CORE-AI-001: the BlueAI task pane. The BlueOffice server's /api/ai endpoints are faked by
 // routing (as translate.spec does for /api/translate); without routing the static preview has
@@ -198,12 +199,14 @@ test('BlueDoc: rewrite the selection — preview, then Replace as one tracked, u
   // Tracked: the replaced words stay as a deletion beside the inserted ones, and the change
   // shows a change bar.
   await expect(page.getByTestId('change-bar').first()).toBeVisible();
-  await expect(cmd(page, 'review.acceptAll')).toBeEnabled();
+  await expect(await docCommand(page, 'review.acceptAll')).toBeEnabled();
+  await page.keyboard.press('Escape');
   // One undo step takes the whole replacement back.
   await page.keyboard.press('Control+z');
   await expect(page.getByTestId('change-bar')).toHaveCount(0);
   await expect(page.getByTestId('status-words')).toHaveText(/7 từ$/);
-  await expect(cmd(page, 'review.acceptAll')).toBeDisabled();
+  // Nothing left to accept: the button is off, and so is its menu.
+  await expect(cmd(page, 'review.accept')).toBeDisabled();
   expect(errors).toEqual([]);
 });
 

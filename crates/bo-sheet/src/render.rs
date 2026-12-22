@@ -74,6 +74,9 @@ pub struct RenderOptions {
     /// Page break preview: cells outside these ranges (the print areas) take the colour
     /// as their background instead of [`RenderOptions::background`].
     pub outside: Option<(Vec<CellRange>, Rgba)>,
+    /// Sheet background (ECMA-376 Part 1, §18.3.1.67 `picture`): image id and tile size in
+    /// points, repeated from A1 behind the cells. Screen only (never printed).
+    pub backdrop: Option<(String, f64, f64)>,
 }
 
 /// Vector drawing of a SmartArt fallback ([MS-ODRAWXML] `dsp:drawing`), drawn
@@ -109,6 +112,7 @@ impl Default for RenderOptions {
             show_formulas: None,
             images: std::sync::Arc::default(),
             outside: None,
+            backdrop: None,
         }
     }
 }
@@ -370,6 +374,46 @@ impl Renderer<'_> {
         }
     }
 
+    /// The sheet's background picture, tiled from the top left of A1 over the pane.
+    fn backdrop(&mut self, p: &PaneRegion) {
+        /// Tiles drawn per pane at most (a tiny picture on a large screen).
+        const MAX_TILES: usize = 4000;
+        let Some((image, w, h)) = self.opts.backdrop.clone() else {
+            return;
+        };
+        if !(w >= 1.0 && h >= 1.0) {
+            return;
+        }
+        let s = p.screen;
+        // Screen position of the sheet's origin, then the first tile reaching the pane.
+        let (ox, oy) = (p.to_screen_x(0.0), p.to_screen_y(0.0));
+        let first = |edge: f64, origin: f64, size: f64| {
+            origin + ((edge - origin) / size).floor().max(0.0) * size
+        };
+        let (x0, mut y) = (first(s.x, ox, w), first(s.y, oy, h));
+        let mut left = MAX_TILES;
+        while y < s.y + s.h {
+            let mut x = x0;
+            while x < s.x + s.w {
+                if left == 0 {
+                    return;
+                }
+                left -= 1;
+                self.out.push(Command::Image {
+                    x: f(x),
+                    y: f(y),
+                    w: f(w),
+                    h: f(h),
+                    image: image.clone(),
+                    crop: None,
+                    rotation: 0.0,
+                });
+                x += w;
+            }
+            y += h;
+        }
+    }
+
     fn pane(&mut self, p: &PaneRegion, show_grid: bool) {
         let s = p.screen;
         if s.w <= 0.0 || s.h <= 0.0 {
@@ -390,6 +434,7 @@ impl Renderer<'_> {
                 self.fill_rect(r, self.opts.background);
             }
         }
+        self.backdrop(p);
         let merges: Vec<CellRange> = self
             .geom
             .merges()

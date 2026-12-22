@@ -1,5 +1,6 @@
 import { useTranslation } from '@blueoffice/i18n';
 import type { ParaFormat } from '@blueoffice/platform';
+import { Icon } from '@blueoffice/ui';
 import { useState } from 'react';
 import styles from './Editor.module.css';
 
@@ -47,6 +48,7 @@ function Field({
   };
   return (
     <label className={styles.layoutField}>
+      <Icon name={`doc.${id}`} size={16} />
       <span>{label}</span>
       <input
         type="number"

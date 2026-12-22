@@ -8,6 +8,7 @@
 
 use super::stats::norm_s_inv_f;
 use super::{f, flatten, num, opt_bool, opt_num, shape, FnSpec};
+use crate::date::MonthScale;
 use crate::eval::{Ctx, R};
 use crate::value::{Array, ErrorKind, Value};
 
@@ -386,6 +387,18 @@ struct Series {
     y: Vec<f64>,
     start: f64,
     step: f64,
+    /// The timeline counts calendar months (`start` and `step` are in months).
+    months: Option<MonthScale>,
+}
+
+impl Series {
+    /// A point of the timeline in the units of `start` and `step`.
+    fn at(&self, target: f64) -> Result<f64, ErrorKind> {
+        match self.months {
+            Some(m) => m.position(target).ok_or(ErrorKind::Num),
+            None => Ok(target),
+        }
+    }
 }
 
 /// Values sorted by the timeline, duplicates aggregated, missing points completed (linear
@@ -415,6 +428,14 @@ fn series(
     }
     if pts.len() < 3 {
         return Err(ErrorKind::Num);
+    }
+    // Monthly, quarterly and yearly dates are evenly spaced in months.
+    let serials: Vec<f64> = pts.iter().map(|p| p.0).collect();
+    let months = MonthScale::detect(&serials, ctx.date_system);
+    if let Some(m) = months {
+        for p in &mut pts {
+            p.0 = m.position(p.0).ok_or(ErrorKind::Num)?;
+        }
     }
     pts.sort_by(|a, b| a.0.total_cmp(&b.0));
     // Aggregate equal time points (1 AVERAGE, 2 COUNT, 3 COUNTA, 4 MAX, 5 MEDIAN, 6 MIN, 7 SUM).
@@ -474,7 +495,12 @@ fn series(
         }
     }
     y.push(pts[pts.len() - 1].1);
-    Ok(Series { y, start, step })
+    Ok(Series {
+        y,
+        start,
+        step,
+        months,
+    })
 }
 
 /// Season length: the lag (2 ..= n/2) with the strongest autocorrelation of the detrended
@@ -648,6 +674,7 @@ fn ets(ctx: &Ctx, args: &[Value], vi: usize) -> Result<(Series, usize, Model), E
 
 /// Steps from the last observation to `target`.
 fn horizon(s: &Series, target: f64) -> Result<f64, ErrorKind> {
+    let target = s.at(target)?;
     if target < s.start {
         return Err(ErrorKind::Num);
     }
@@ -660,7 +687,7 @@ fn forecast_ets(ctx: &mut Ctx, args: &[Value]) -> R {
     let h = horizon(&s, target)?;
     if h <= 0.0 {
         // Inside the history: the observed (completed) series, interpolated.
-        let pos = (target - s.start) / s.step;
+        let pos = (s.at(target)? - s.start) / s.step;
         let i = pos.floor() as usize;
         let fr = pos - pos.floor();
         let a = s.y[i];

@@ -72,10 +72,13 @@ test('BlueSheet: group a pivot date field by month, outline layout, % of total, 
 
   // Outline layout from the ribbon (command pivot.layoutOutline).
   await goTo(page, 'A3');
-  await page.getByRole('tab', { name: 'Bảng tổng hợp', exact: true }).click();
+  await page.getByRole('tab', { name: 'Thiết kế bảng tổng hợp', exact: true }).click();
+  await page.getByTestId('pivot.reportLayout-menu').click();
   const outline = page.locator('[data-command="pivot.layoutOutline"]');
   await outline.click();
+  await page.getByTestId('pivot.reportLayout-menu').click();
   await expect(outline).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Escape');
 
   // Value field settings → show values as % of the grand total (0.00 % format; the
   // formula bar shows the value).
@@ -105,11 +108,13 @@ test('BlueSheet: group a pivot date field by month, outline layout, % of total, 
   // The settings come back: outline layout, grouping by month, % of total.
   await goTo(page, 'A3');
   await expect(page.getByTestId('pivot-panel')).toBeVisible();
-  await page.getByRole('tab', { name: 'Bảng tổng hợp', exact: true }).click();
+  await page.getByRole('tab', { name: 'Thiết kế bảng tổng hợp', exact: true }).click();
+  await page.getByTestId('pivot.reportLayout-menu').click();
   await expect(page.locator('[data-command="pivot.layoutOutline"]')).toHaveAttribute(
     'aria-pressed',
     'true',
   );
+  await page.keyboard.press('Escape');
   await page.getByTestId('pivot-settings-values-0').click();
   await expect(page.getByTestId('pivot-show-as')).toHaveValue('percentOfTotal');
   await page.getByRole('button', { name: 'Huỷ' }).click();

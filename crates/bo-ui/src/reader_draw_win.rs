@@ -250,6 +250,29 @@ impl ReaderWindow {
         self.menu = Some((self.reader_menu(items, r), id));
     }
 
+    /// The drawing tool in use when it ends after one comment (the pencil stays).
+    pub(crate) fn draw_one_shot19(&self) -> Option<&'static str> {
+        self.draw
+            .tool
+            .filter(|t| *t != DrawTool::Pencil)
+            .map(DrawTool::command)
+    }
+
+    /// Keys can finish the drawing.
+    pub(crate) fn draw_clicks19(&self) -> bool {
+        self.draw.tool.is_some_and(DrawTool::by_clicks)
+    }
+
+    pub(crate) fn draw_asks19(&self) -> bool {
+        self.draw.text.is_some()
+    }
+
+    pub(crate) fn drop_draw19(&mut self) {
+        if self.draw.tool.is_some() {
+            self.set_draw_tool(None);
+        }
+    }
+
     fn set_draw_tool(&mut self, tool: Option<DrawTool>) {
         if let Some(old) = self.draw.tool {
             self.on.remove(old.command());

@@ -22,7 +22,8 @@ use bo_opc::{rels_part_name, resolve_target, Relationship, TargetMode};
 use crate::formctl::{attr_of, first_free_block, tags, TagKind, CT_VML, REL_VML};
 
 /// Relationship type of an image (ECMA-376 Part 1, §15.2.14).
-const REL_IMAGE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image";
+pub(crate) const REL_IMAGE: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image";
 /// Content type of a relationships part (ECMA-376 Part 2, §9.3).
 const CT_RELS: &str = "application/vnd.openxmlformats-package.relationships+xml";
 
@@ -220,7 +221,7 @@ pub struct NewPicture<'a> {
     pub title: &'a str,
 }
 
-fn image_content_type(ext: &str) -> &'static str {
+pub(crate) fn image_content_type(ext: &str) -> &'static str {
     match ext.to_ascii_lowercase().as_str() {
         "jpg" | "jpeg" => "image/jpeg",
         "gif" => "image/gif",
@@ -230,7 +231,7 @@ fn image_content_type(ext: &str) -> &'static str {
 }
 
 /// A part name `prefix{n}.ext` not used yet.
-fn fresh(parts: &[OpaquePart], prefix: &str, ext: &str) -> String {
+pub(crate) fn fresh(parts: &[OpaquePart], prefix: &str, ext: &str) -> String {
     (1..=parts.len() + 1)
         .map(|n| format!("{prefix}{n}.{ext}"))
         .find(|n| part(parts, n).is_none())
@@ -238,14 +239,19 @@ fn fresh(parts: &[OpaquePart], prefix: &str, ext: &str) -> String {
 }
 
 /// A relationship id not among `ids`.
-fn fresh_rid(ids: &[&str]) -> String {
+pub(crate) fn fresh_rid(ids: &[&str]) -> String {
     (1..=ids.len() + 1)
         .map(|n| format!("rId{n}"))
         .find(|c| !ids.contains(&c.as_str()))
         .unwrap_or_default()
 }
 
-fn put(parts: &mut Vec<OpaquePart>, name: &str, content_type: Option<&str>, data: Vec<u8>) {
+pub(crate) fn put(
+    parts: &mut Vec<OpaquePart>,
+    name: &str,
+    content_type: Option<&str>,
+    data: Vec<u8>,
+) {
     if let Some(p) = parts.iter_mut().find(|p| p.name.eq_ignore_ascii_case(name)) {
         p.data = data;
         if content_type.is_some() {

@@ -51,14 +51,14 @@ describe('BlueSheet Chart Design tab', () => {
         />
       </I18nextProvider>,
     );
-    fireEvent.click(screen.getByTestId('chart-styles'));
+    fireEvent.click(screen.getByTestId('chart.styles-menu'));
     const night = await screen.findByTestId('chart-styles-grid-night');
     // Style names come from the locale.
     expect(night.getAttribute('aria-label')).toBe('Night');
     fireEvent.click(night);
-    fireEvent.click(screen.getByTestId('chart-colors'));
+    fireEvent.click(screen.getByTestId('chart.colors-menu'));
     fireEvent.click(await screen.findByTestId('chart-colors-lotus'));
-    fireEvent.click(screen.getByTestId('chart-layouts'));
+    fireEvent.click(screen.getByTestId('chart.quickLayout-menu'));
     fireEvent.click(await screen.findByTestId('chart-layouts-grid-layout3'));
     await waitFor(() => expect(calls).toHaveLength(3));
     expect(calls[0]).toMatchObject({ cmd: 'chartDesign', sheet: 1, index: 2, style: 'night' });

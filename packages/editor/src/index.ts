@@ -29,6 +29,7 @@ export {
   CHART_FORMAT_COMMAND,
   ChartElementsMenu,
   chartElementLabelKey,
+  ChartElementsList,
   chartElementsGroup,
   registerChartElementCommands,
   type ChartCommandSpec,

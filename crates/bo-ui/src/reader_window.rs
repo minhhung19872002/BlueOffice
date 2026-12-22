@@ -61,7 +61,7 @@ mod marks9;
 mod menus9;
 // Pop-up notes on the page, the selection toolbar, Paste (BlueReader round 10).
 #[path = "reader_panels8_win.rs"]
-mod panels8;
+pub(crate) mod panels8;
 #[path = "reader_popups10_win.rs"]
 mod popups10;
 #[path = "reader_prefs6_win.rs"]
@@ -99,6 +99,9 @@ mod r17;
 // (round 18, BlueReader and BlueEditor).
 #[path = "reader_r18_win.rs"]
 mod r18;
+// Keep Tool Selected, Find menus, Security and Fields panels, touch mode (round 19).
+#[path = "reader_r19_win.rs"]
+pub(crate) mod r19;
 pub use r12::{AccessItem, AccessRole};
 pub use r16::AccessText;
 
@@ -157,6 +160,10 @@ pub enum Panel {
     Layers,
     /// Files attached to the document and its pages (BlueReader).
     Attachments,
+    /// Encryption and permissions (BlueEditor).
+    Security,
+    /// Form fields by page (BlueEditor).
+    Fields,
 }
 
 /// A navigation panel supplied by a window built on this one: its column icon and rows.
@@ -524,7 +531,7 @@ pub struct ReaderWindow {
     /// Closing a tab asks the owner first (a `Command("ed.closeTab.N")` request).
     pub(crate) close_guard: bool,
     start_tab: [f32; 4],
-    search: [f32; 4],
+    pub(crate) search: [f32; 4],
     search_text: String,
     search_focus: bool,
     hover: Option<&'static str>,
@@ -595,6 +602,7 @@ pub struct ReaderWindow {
     keys7: keys7::KeyLevel,
     r15: r15::R15,
     r18: r18::R18,
+    pub(crate) r19: r19::R19,
     r16: r16::R16,
     r17: r17::R17,
     /// Layers / Attachments panels and the comment list of round 8.
@@ -693,6 +701,7 @@ impl ReaderWindow {
             keys7: keys7::KeyLevel::Off,
             r15: r15::R15::default(),
             r18: r18::R18::default(),
+            r19: r19::R19::default(),
             r16: r16::R16::default(),
             r17: r17::R17::default(),
             panels8: panels8::Panels8::default(),
@@ -718,11 +727,12 @@ impl ReaderWindow {
     /// 125 % (rows 30 px, label 13 px at 41 px from the frame, 20 px icons at 10 px, frame
     /// 195 on 251, 251, 253); BlueEditor keeps the shared look.
     pub(crate) fn reader_menu(&self, items: Vec<MenuItem>, anchor: [f32; 4]) -> Menu {
-        let look = if self.profile.is_none() {
+        let mut look = if self.profile.is_none() {
             READER_MENU
         } else {
             MenuLook::default()
         };
+        look.item_h += self.touch19(10.0);
         Menu::open_with(items, anchor, self.size, self.scale, look)
     }
 
@@ -1176,16 +1186,17 @@ impl ReaderWindow {
         self.controls.clear();
         let th = self.title_h();
         // Title bar quick access (125 %: icons 40 px apart from x 85).
-        let qs = self.px(self.look.quick_step);
+        let qs = self.px(self.quick_step19());
         let mut x = self.ox18(self.look.quick_x);
         let tc = self.title_mid18();
         for (id, icon) in self.quick18() {
+            let arrow = self.px(self.quick_arrow19(id));
             self.controls.push(Control {
                 id,
                 kind: Kind::Quick(icon),
-                r: [x, (tc - qs / 2.0).round(), qs, qs],
+                r: [x, (tc - qs / 2.0).round(), qs + arrow, qs],
             });
-            x += qs;
+            x += qs + arrow;
         }
         self.controls.push(Control {
             id: "menu.quick18",
@@ -1243,9 +1254,9 @@ impl ReaderWindow {
             // 125 %: 28 px after "File", 35–37 px between the other labels.
             x += lw
                 + if key == "pdfReader.tabs.file" {
-                    self.px(self.look.tab_gap_first)
+                    self.px(self.look.tab_gap_first + self.touch19(8.0))
                 } else {
-                    self.px(self.look.tab_gap)
+                    self.px(self.look.tab_gap + self.touch19(8.0))
                 };
         }
         self.lay_ribbon18(m);
@@ -1266,7 +1277,7 @@ impl ReaderWindow {
         }
         let is = self.px(32.0);
         for (k, (id, panel)) in icons.into_iter().enumerate() {
-            let cy = top + self.px(36.0) + k as f32 * self.px(44.0);
+            let cy = top + self.px(36.0) + k as f32 * self.px(44.0 + self.touch19(10.0));
             self.controls.push(Control {
                 id,
                 kind: Kind::Nav(panel),
@@ -1438,7 +1449,7 @@ impl ReaderWindow {
                         kind,
                         r: [x, by, bw, bh],
                     });
-                    x += bw + self.px(self.look.big_gap);
+                    x += bw + self.px(self.look.big_gap + self.touch19(8.0));
                 }
                 Kind::Small(_) => {
                     // A 2 × 2 grid of small buttons.
@@ -1576,7 +1587,11 @@ impl ReaderWindow {
     #[allow(clippy::too_many_lines)]
     pub fn handle(&mut self, input: Input, m: &dyn TextMeasure) -> bool {
         let (before, nav) = (self.snap15(), Self::nav_input15(&input));
+        let placing = self.before_keep19(&input, self.asking19());
         let redraw = self.handle_input(input, m);
+        if self.placed19(placing) {
+            self.drop_tool19();
+        }
         self.after15(before, nav);
         let redraw = self.after16() || redraw;
         // Reflowed text follows the page and the window width.
@@ -1584,6 +1599,7 @@ impl ReaderWindow {
         self.measure10(m);
         self.measure15(m);
         self.measure16(m);
+        self.measure19(m);
         redraw
     }
 
@@ -2361,6 +2377,9 @@ impl ReaderWindow {
     }
 
     fn run_search(&mut self, forward: bool) {
+        if self.find_wide19() {
+            return;
+        }
         let q = self.search_text.clone();
         let (case, word) = self.find_options8();
         let Some(t) = self.tabs.get_mut(self.active) else {
@@ -2538,7 +2557,7 @@ impl ReaderWindow {
 
     #[allow(clippy::too_many_lines)]
     fn command(&mut self, cmd: &str, m: &dyn TextMeasure) {
-        if self.command18(cmd, m) || self.command17(cmd) {
+        if self.command19(cmd, m) || self.command18(cmd, m) || self.command17(cmd) {
             return;
         }
         if self.command_extra(cmd, m) {
@@ -2836,8 +2855,7 @@ impl ReaderWindow {
         p.fill_rect(self.ox18(46.4), sep_y, 1.0, self.px(16.0), title_edge);
         let title = self.title();
         let tstyle = self.style(self.look.title_font.0, self.look.title_font.1);
-        let qe = self.ox18(self.look.quick_x)
-            + self.quick18().len() as f32 * self.px(self.look.quick_step);
+        let qe = self.quick_end19();
         p.fill_rect(qe + self.px(6.4), sep_y, 1.0, self.px(16.0), title_edge);
         let mut tx = qe + self.px(38.4);
         let mut max_tx = self.search[0] - self.px(6.4);
@@ -3036,6 +3054,8 @@ impl ReaderWindow {
                         Kind::Nav(Panel::Extra) => self.extra_panel.as_ref().map_or("", |e| e.icon),
                         Kind::Nav(Panel::Layers) => "layers",
                         Kind::Nav(Panel::Attachments) => "attach",
+                        Kind::Nav(Panel::Security) => "security19",
+                        Kind::Nav(Panel::Fields) => "fields19",
                         Kind::Small(i) | Kind::Quick(i) => i,
                         _ => "",
                     };
@@ -3090,7 +3110,7 @@ impl ReaderWindow {
                     reader_icons::draw_weight(
                         p,
                         icon,
-                        r[0] + ((r[2] - is) / 2.0).round(),
+                        r[0] + ((r[2] - self.px(self.quick_arrow19(c.id)) - is) / 2.0).round(),
                         r[1] + ((r[3] - is) / 2.0).round(),
                         is,
                         ink2,
@@ -3278,12 +3298,14 @@ impl ReaderWindow {
                     "nav.attachments" | "panel.attachments",
                     Some(Panel::Attachments)
                 )
+                | ("nav.security", Some(Panel::Security))
+                | ("nav.fields", Some(Panel::Fields))
         ) || (self.panel_open() == Some(Panel::Extra)
             && self.extra_panel.as_ref().is_some_and(|e| e.nav_id == id))
     }
 
-    fn enabled(&self, id: &str) -> bool {
-        if let Some(e) = self.enabled18(id) {
+    pub(crate) fn enabled(&self, id: &str) -> bool {
+        if let Some(e) = self.enabled19(id).or_else(|| self.enabled18(id)) {
             return e;
         }
         if let Some(&e) = self.enabled_override.get(id) {
@@ -3540,6 +3562,8 @@ impl ReaderWindow {
                 .map_or_else(String::new, |e| e.title.clone()),
             Panel::Layers => self.t("pdfPanels.layers"),
             Panel::Attachments => self.t("pdfPanels.attachments"),
+            Panel::Security => self.t("pdfRound19.security"),
+            Panel::Fields => self.t("pdfRound19.fields"),
         };
         if self.panel8(panel) {
             // Measured at 125 %: title 3 px higher and larger than the shared one.
@@ -3700,7 +3724,7 @@ impl ReaderWindow {
                 }
                 self.panel_rows = rows;
             }
-            Panel::Layers | Panel::Attachments => {}
+            Panel::Layers | Panel::Attachments | Panel::Security | Panel::Fields => {}
             Panel::Extra => {
                 let extra = self.extra_panel.clone().unwrap_or_default();
                 if extra.rows.is_empty() {

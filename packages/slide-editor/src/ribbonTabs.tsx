@@ -25,6 +25,7 @@ import {
   transitionDirs,
 } from './AnimationPane';
 import type { SmartArtPreviewLoader } from '@blueoffice/editor';
+import { COLOR_MODES, type ColorMode } from './colorMode';
 import { CASE_MODES } from './editing';
 import styles from './ribbonTabs.module.css';
 import { BackgroundColor, type MasterState } from './masterView';
@@ -1789,7 +1790,11 @@ export interface ViewAids {
 }
 
 /** The View tab. */
-export function viewTab(c: RibbonContext, aids: ViewAids): RibbonTab {
+export function viewTab(
+  c: RibbonContext,
+  aids: ViewAids,
+  colorMode: ColorMode = 'color',
+): RibbonTab {
   const { t, item } = c;
   const { named, check, drop } = kit(c);
   return {
@@ -1830,6 +1835,14 @@ export function viewTab(c: RibbonContext, aids: ViewAids): RibbonTab {
         id: 'zoom',
         label: t('ribbon.groups.zoom'),
         items: [item('view.fitWindow', t('commands.view.fitSlide'), null)],
+      },
+      {
+        id: 'colorMode',
+        label: t('slideColor.group'),
+        items: COLOR_MODES.map((m) => ({
+          ...item(`view.${m}`, t(`slideColor.${m}`), null, 'small', colorMode === m),
+          labelled: true,
+        })),
       },
       {
         id: 'window',

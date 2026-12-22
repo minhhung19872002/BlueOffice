@@ -351,6 +351,7 @@ import {
 import { SlideCanvas } from './SlideCanvas';
 import { SlideStageMirror, ThumbDescription, thumbLabel, useSlideOutline } from './SlideA11y';
 import { DesignIdeasPane } from './designIdeas';
+import { COLOR_MODES, type ColorMode } from './colorMode';
 import {
   MonitorField,
   audienceTarget,
@@ -2375,6 +2376,8 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
       return { ruler: false, grid: false, guides: false };
     }
   });
+  // View › Color / Grayscale / Black and White: how slides are drawn, for this session.
+  const [colorMode, setColorMode] = useState<ColorMode>('color');
   const toggleAid = useCallback((k: 'ruler' | 'grid' | 'guides') => {
     setAids((a) => {
       const n = { ...a, [k]: !a[k] };
@@ -3553,6 +3556,13 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
       isChecked: () => notesShown,
       run: async () => setNotesShown((o) => !o),
     });
+    for (const mode of COLOR_MODES)
+      reg.register({
+        id: `view.${mode}`,
+        isEnabled: deck,
+        isChecked: () => colorMode === mode,
+        run: () => setColorMode(mode),
+      });
     reg.register({
       id: 'view.fitWindow',
       isEnabled: deck,
@@ -3882,6 +3892,7 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
     drawing,
     painter,
     aids,
+    colorMode,
     toggleAid,
     togglePainter,
     selectedSlides,
@@ -4794,7 +4805,7 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
         slideObjectContexts(edit?.selection, draw.state.tool),
         draw.state,
       ),
-      stacked(viewTab(rc, aids)),
+      stacked(viewTab(rc, aids, colorMode)),
     ];
   }, [
     t,
@@ -4802,6 +4813,7 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
     platform,
     state,
     aids,
+    colorMode,
     painter,
     ribbonContext,
     fontBox,
@@ -4942,6 +4954,7 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
       revision={revision(index)}
       className={className}
       label={t('slideEditor.slideOf', { n: index + 1, total: count })}
+      colorMode={view === 'show' || view === 'presenter' ? 'color' : colorMode}
     />
   );
 

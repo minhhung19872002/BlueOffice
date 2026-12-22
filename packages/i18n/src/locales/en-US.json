@@ -18261,5 +18261,11 @@
     "primary": "Monitor {{n}} (primary)",
     "screen": "Monitor {{n}}",
     "usePresenter": "Use Presenter View"
+  },
+  "slideColor": {
+    "group": "Color/Grayscale",
+    "color": "Color",
+    "grayscale": "Grayscale",
+    "blackWhite": "Black and White"
   }
 }

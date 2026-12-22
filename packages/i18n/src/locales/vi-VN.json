@@ -18261,5 +18261,11 @@
     "primary": "Màn hình {{n}} (chính)",
     "screen": "Màn hình {{n}}",
     "usePresenter": "Dùng dạng xem người thuyết trình"
+  },
+  "slideColor": {
+    "group": "Màu / Thang xám",
+    "color": "Màu",
+    "grayscale": "Thang xám",
+    "blackWhite": "Đen trắng"
   }
 }

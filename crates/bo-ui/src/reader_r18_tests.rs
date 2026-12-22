@@ -86,7 +86,7 @@ fn comment_groups_become_rows_from_the_right() {
     w.set_ribbon_tab(1, &Fixed);
     assert!(tall(&w, "comment.summarize") && tall(&w, "comment.keep"));
     let mut last = 4;
-    for width in [2400.0_f32, 1600.0, 1400.0, 1250.0, 1100.0] {
+    for width in [2400.0_f32, 1600.0, 1400.0, 1250.0] {
         size(&mut w, width);
         let states = [
             tall(&w, "tool.note"),
@@ -105,6 +105,12 @@ fn comment_groups_become_rows_from_the_right() {
         }
     }
     assert!(last < 4);
+    // Narrower than all rows: one button whose menu has the group's commands.
+    size(&mut w, 800.0);
+    let b = w.control_rect("menu.comments18").expect("one button");
+    assert!(w.control_rect("comment.summarize").is_none());
+    click(&mut w, b[0] + 4.0, b[1] + 4.0, 1);
+    assert!(w.menu.is_some());
 }
 
 #[test]

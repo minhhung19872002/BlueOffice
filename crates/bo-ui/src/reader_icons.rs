@@ -130,7 +130,6 @@ fn shape(name: &str) -> &'static [Part] {
         "zoomPlus" => &[F("M6.5 11h4.5V6.5h2V11h4.5v2H13v4.5h-2V13H6.5z")],
         "ribbonHide" => &[S("M7 14.5l5-5 5 5")],
         "ribbonShow" => &[S("M7 9.5l5 5 5-5")],
-        "" => &[],
         "first" => &[S("M12 6l-6 6 6 6 M18 6l-6 6 6 6")],
         "prev" => &[S("M15 5l-7 7 7 7")],
         "next" => &[S("M9 5l7 7-7 7")],
@@ -215,7 +214,7 @@ fn shape(name: &str) -> &'static [Part] {
         "userManual" => &[S("M12 6c-2.5-1.8-5.5-2.3-8.5-1.8v14c3-.5 6 0 8.5 1.8 2.5-1.8 5.5-2.3 8.5-1.8v-14c-3-.5-6 0-8.5 1.8z M12 6v14")],
         "cmdLine" => &[S("M2.5 4.5h19v15h-19z M2.5 8h19"), A("M6 11.5l3 2.5-3 2.5 M11 16.5h5")],
         "defaultApp" => &[S("M5 2.5h10l4 4v15H5z M15 2.5v4h4"), A("M12 9.5l1.5 3 3.2.4-2.4 2.2.7 3.2-3-1.7-3 1.7.7-3.2-2.4-2.2 3.2-.4z")],
-        "app" | "appEditor" => &[],
+        "" | "app" | "appEditor" => &[],
         "editText" => &[A("M3 4.5h18v15H3z"), S("M7.5 8.5h9 M12 8.5v8 M10 16.5h4")],
         "editObject" => &[S("M3.5 3.5h11v11h-11z"), A("M12 12l8.5 3.5-3.5 1.2 3.5 3.5-1.4 1.4-3.5-3.5-1.2 3.5z")],
         "insertPage" => &[S("M5 2.5h10l4 4v15H5z M15 2.5v4h4"), A("M12 10v8 M8 14h8")],
@@ -399,8 +398,10 @@ pub(crate) fn draw_weight(
 /// slanted lines and free curves keep their exact shape.
 fn place_all(segs: &[PathSeg], x: f32, y: f32, k: f32, off: f32) -> Vec<PathSeg> {
     let end = |s: &PathSeg| match *s {
-        PathSeg::M(a, b) | PathSeg::L(a, b) => Some((a, b)),
-        PathSeg::Q(_, _, a, b) | PathSeg::C(_, _, _, _, a, b) => Some((a, b)),
+        PathSeg::M(a, b)
+        | PathSeg::L(a, b)
+        | PathSeg::Q(_, _, a, b)
+        | PathSeg::C(_, _, _, _, a, b) => Some((a, b)),
         PathSeg::Z => None,
     };
     let n = segs.len();
@@ -417,8 +418,8 @@ fn place_all(segs: &[PathSeg], x: f32, y: f32, k: f32, off: f32) -> Vec<PathSeg>
             }
         }
     };
-    for i in 0..n {
-        match segs[i] {
+    for (i, s) in segs.iter().enumerate() {
+        match s {
             PathSeg::M(..) => start = i,
             PathSeg::L(..) if i > 0 => mark(&mut snap, i - 1, i),
             PathSeg::Z if i > 0 => mark(&mut snap, i - 1, start),

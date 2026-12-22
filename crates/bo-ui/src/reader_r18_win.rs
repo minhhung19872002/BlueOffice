@@ -343,9 +343,50 @@ impl ReaderWindow {
             self.controls.truncate(first);
             let squeezed = squeeze(&items, &groups[..level]);
             if self.lay_items(&squeezed, m) <= limit {
-                break;
+                return;
             }
         }
+        if comment {
+            // Still too wide: the last group becomes one button with a menu.
+            self.controls.truncate(first);
+            let rest: Vec<_> = squeeze(&items, groups)
+                .into_iter()
+                .filter_map(|(id, kind)| match id {
+                    "comment.fdfMail" => Some((
+                        "menu.comments18",
+                        Kind::Big("commentOptions", "pdfComment12.manage", true),
+                    )),
+                    _ if groups[0].contains(&id) => None,
+                    _ => Some((id, kind)),
+                })
+                .collect();
+            self.lay_items(&rest, m);
+        }
+    }
+
+    /// The commands of the Comment tab's last group, for its one-button form.
+    fn comment_menu18(&self) -> Vec<(&'static str, &'static str)> {
+        let mut v = if self.profile.is_some() {
+            vec![
+                ("cm.summary", "pdfEditor.summarize"),
+                ("cm.import", "pdfComment.import"),
+                ("cm.exportXfdf", "pdfEditor.exportCommentsXfdf"),
+                ("cm.exportHighlights", "pdfEditor.exportHighlights"),
+            ]
+        } else {
+            vec![
+                ("comment.summarize", "pdfComment.summarize"),
+                ("comment.import", "pdfComment.import"),
+                ("comment.exportFdf", "pdfComment.exportFdf"),
+                ("comment.exportXfdf", "pdfComment.exportXfdf"),
+            ]
+        };
+        v.extend([
+            ("comment.fdfMail", "pdfComment12.fdfMail"),
+            ("draw.props", "pdfDraw.properties"),
+            ("panel.comments", "pdfComment.list"),
+        ]);
+        v
     }
 
     /// Space added before ribbon item `id` (logical px), measured on the reference.
@@ -428,6 +469,7 @@ impl ReaderWindow {
         match id {
             "menu.quick18" | "ribbon.toggle" | "menu.docTabs18" => Some(true),
             "file.new18" => Some(self.profile.is_some()),
+            "menu.comments18" => Some(self.showing_doc()),
             _ => None,
         }
     }
@@ -456,6 +498,11 @@ impl ReaderWindow {
                 ));
                 v
             }
+            "menu.comments18" => self
+                .comment_menu18()
+                .into_iter()
+                .map(|(cmd, key)| item(self.t(key), cmd.to_owned(), false))
+                .collect(),
             "menu.docTabs18" => self
                 .tabs
                 .iter()

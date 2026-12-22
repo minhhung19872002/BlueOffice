@@ -794,6 +794,14 @@ impl<'a> FormFont<'a> {
     }
 }
 
+/// Hexadecimal string of a text-showing operand.
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().fold(String::new(), |mut s, b| {
+        let _ = write!(s, "{b:02X}");
+        s
+    })
+}
+
 /// Bundled face `face`, parsed once for a widget.
 fn bundled(face: usize) -> Option<ttf_parser::Face<'static>> {
     fallback::face_data(face).and_then(|d| ttf_parser::Face::parse(d, 0).ok())
@@ -865,7 +873,7 @@ pub(crate) fn draw<'a>(
                 rgb(look.ink, "rg")
             });
             if own(&r.text).is_some() {
-                let hex: String = r.text.bytes().map(|b| format!("{b:02X}")).collect();
+                let hex: String = hex(r.text.as_bytes());
                 let _ = writeln!(
                     s,
                     "BT /{} {} Tf {} {} Td <{hex}> Tj ET",
@@ -954,7 +962,7 @@ impl PdfDocument {
                 );
                 for r in &look.runs {
                     let (_, bytes) = self.embed_text(face, &r.text)?;
-                    let hex: String = bytes.iter().map(|b| format!("{b:02X}")).collect();
+                    let hex: String = hex(&bytes);
                     let ink = if r.light {
                         "1 g ".to_owned()
                     } else {

@@ -153,7 +153,7 @@ fn flattening_keeps_values_that_had_no_appearance() {
         )],
     );
     assert_eq!(doc.flatten_form().expect("flattens"), 1);
-    assert!(doc.form_fields().is_empty());
+    assert_eq!(doc.form_fields().len(), 0);
     assert_eq!(plain(&mut doc).0, "Ann");
 }
 

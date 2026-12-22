@@ -368,6 +368,11 @@
   align-items: center;
   gap: 2px;
 }
+/* Desktop (Windows, default density): the 24px buttons of a row touch, as in the desktop word
+   processor; it leaves room for the names of the last groups. */
+:global(:root[data-os='windows']:not([data-density])) .itemRow {
+  gap: 0;
+}
 
 /* Keep group names readable; the layout planner measures the resulting width. */
 .compactGroup .groupLabel {

@@ -806,6 +806,7 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
           id: 'format.fontDialog',
           label: t('slideFeel.font.title'),
           onSelect: () => exec('format.fontDialog'),
+          enabled: item('format.fontDialog', '', null).enabled,
         },
         items: [
           control('format.fontName', t('slideEditor.font'), o.fontBox, { row: 1 }),
@@ -870,6 +871,7 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
           id: 'format.paragraphDialog',
           label: t('slideFormat.paragraph'),
           onSelect: () => exec('format.paragraphDialog'),
+          enabled: item('format.paragraphDialog', '', null).enabled,
         },
         items: [
           tiny('format.bullets', t('slideEditor.bullets'), { row: 1, checked: !!f?.bullets }),
@@ -938,6 +940,7 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
           id: 'format.shapePane',
           label: t('slideFormat.shape'),
           onSelect: () => exec('format.shapePane'),
+          enabled: item('format.shapePane', '', null).enabled,
         },
         items: [
           shapesMenu(c),

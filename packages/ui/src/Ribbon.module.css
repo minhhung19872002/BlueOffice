@@ -194,7 +194,12 @@
   cursor: pointer;
 }
 
-.launcher:hover,
+.launcher[aria-disabled='true'] {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.launcher:hover:not([aria-disabled='true']),
 .launcher:focus-visible {
   color: var(--bo-text);
   background: var(--bo-hover, rgb(0 0 0 / 8%));

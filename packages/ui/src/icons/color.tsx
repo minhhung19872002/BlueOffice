@@ -4,6 +4,7 @@
 // drawn from scratch on a 24×24 grid with plain geometric metaphors — none is traced from, or
 // modelled on, another product's icon. Colours come from `--bo-ic-*` (theme.css): dark theme
 // darkens the page, high contrast and forced colours draw everything in the text colour.
+import { DOC_COLOR_ICONS } from './color-doc';
 import { SLIDE_COLOR_ICONS } from './color-slide';
 import type { IconDrawingProps, IconSpec } from './types';
 
@@ -525,5 +526,6 @@ export const COLOR_ICONS: Record<string, IconSpec> = {
       'ColorBottomBorder',
     ),
   ),
+  ...DOC_COLOR_ICONS,
   ...SLIDE_COLOR_ICONS,
 };

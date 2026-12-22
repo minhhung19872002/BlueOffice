@@ -42,6 +42,7 @@ test('BlueSheet: workbook views — formulas, page breaks, page layout, custom v
   // A manual break before row 4 (Page layout tab), then page break preview.
   await goTo(page, 'A4');
   await page.getByRole('tab', { name: 'Bố cục trang', exact: true }).click();
+  await page.getByTestId('page.breaks-menu').click();
   await cmd(page, 'page.insertBreak').click();
   await viewTab(page).click();
   await cmd(page, 'view.pageBreakPreview').click();

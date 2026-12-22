@@ -23,37 +23,12 @@ import type {
   WatchRow,
 } from '@blueoffice/platform';
 import { Dialog } from '@blueoffice/ui';
-import {
-  ArrowRightFromLine,
-  ArrowRightToLine,
-  Calculator,
-  Eraser,
-  Eye,
-  Footprints,
-  RefreshCw,
-  RotateCw,
-  Settings2,
-  TriangleAlert,
-} from 'lucide-react';
+import { TriangleAlert } from 'lucide-react';
 import { type SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { a1, type Range } from './grid';
 import { ConfirmDialog } from './homeControls';
 import styles from './SheetEditor.module.css';
 import css from './audit.module.css';
-
-/** Ribbon icons of the Formulas tab. */
-export const AuditIcons = {
-  precedents: ArrowRightToLine,
-  dependents: ArrowRightFromLine,
-  removeArrows: Eraser,
-  errors: TriangleAlert,
-  evaluate: Footprints,
-  watch: Eye,
-  options: Settings2,
-  calcNow: RefreshCw,
-  calcSheet: RotateCw,
-  calcFull: Calculator,
-};
 
 /** Highest "maximum iterations" accepted by the options dialog (own limit). */
 export const MAX_ITERATIONS = 10000;

@@ -24,16 +24,7 @@ import type {
   SheetViewMode,
   SheetViewState,
 } from '@blueoffice/platform';
-import { Dialog, type RibbonGroup, type RibbonItem } from '@blueoffice/ui';
-import {
-  BookmarkPlus,
-  FileText,
-  Glasses,
-  Grid3x3,
-  ListTree,
-  SeparatorHorizontal,
-  SquareFunction,
-} from 'lucide-react';
+import { Dialog } from '@blueoffice/ui';
 import {
   useCallback,
   useEffect,
@@ -49,8 +40,6 @@ import {
 import styles from './SheetEditor.module.css';
 import css from './sheetViews.module.css';
 
-type T = ReturnType<typeof useTranslation>['t'];
-type Item = (id: string, label: string, icon: ReactNode, size?: 'large' | 'small') => RibbonItem;
 type Exec = <R>(cmd: SheetCommand) => Promise<R | null>;
 
 /** Most page spans measured on screen per print area and axis (own limit). */
@@ -159,47 +148,6 @@ export function useTempViews() {
     [],
   );
   return { views, add, remove };
-}
-
-// ------------------------------------------------------------------ ribbon
-
-/** Groups added to the View tab. */
-export function sheetViewTabGroups(t: T, item: Item): RibbonGroup[] {
-  const s = 16;
-  return [
-    {
-      id: 'workbookViews',
-      label: t('sheetViews.groupViews'),
-      items: [
-        item('view.normal', t('sheetViews.normal'), <Grid3x3 size={18} />),
-        item(
-          'view.pageBreakPreview',
-          t('sheetViews.pageBreakPreview'),
-          <SeparatorHorizontal size={18} />,
-        ),
-        item('view.pageLayout', t('sheetViews.pageLayout'), <FileText size={18} />),
-        item('view.customViews', t('sheetViews.customViews'), <BookmarkPlus size={s} />, 'small'),
-      ],
-    },
-    {
-      id: 'viewShow',
-      label: t('sheetViews.groupShow'),
-      items: [
-        item(
-          'view.showFormulas',
-          t('sheetViews.showFormulas'),
-          <SquareFunction size={s} />,
-          'small',
-        ),
-        item('view.outlineSymbols', t('sheetOutline.symbols'), <ListTree size={s} />, 'small'),
-      ],
-    },
-    {
-      id: 'sheetView',
-      label: t('sheetViews.groupTemp'),
-      items: [item('view.tempViews', t('sheetViews.tempViews'), <Glasses size={s} />, 'small')],
-    },
-  ];
 }
 
 // ------------------------------------------------------------------ page break preview

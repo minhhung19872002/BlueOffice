@@ -1180,8 +1180,14 @@ impl EditorWindow {
         let s = self.ui_scale();
         let px = |v: f32| (v * s).round();
         let (w, _) = self.window_size();
-        let find_x = w - px(38.4) - px(90.4);
-        [find_x - px(72.8) - px(88.0), px(40.0), px(88.0), px(22.4)]
+        // 125 %, against a 1500 px window: x 1167–1278, y 41–69.
+        let find_x = w - self.r.ox18(38.4) - px(90.4);
+        [
+            find_x - px(56.8) - px(89.6),
+            self.r.ox18(40.0),
+            px(89.6),
+            px(22.4),
+        ]
     }
 
     /// Input of the command search box; true when used.
@@ -1380,7 +1386,7 @@ impl EditorWindow {
             Some((ink, 1.0)),
         );
         let style = crate::TextStyle {
-            size: 15.0 / 1.375 * s,
+            size: 14.0 / 1.375 * s,
             bold: false,
         };
         let (text, col) = if self.tools.search.is_empty() {
@@ -1395,7 +1401,7 @@ impl EditorWindow {
         p.push_clip(b[0], b[1], b[2] - 4.0 * s, b[3]);
         p.text(
             &text,
-            b[0] + 24.0 * s,
+            b[0] + 21.0 * s,
             b[1] + ((b[3] - th) / 2.0).round(),
             style,
             col,
@@ -1403,7 +1409,7 @@ impl EditorWindow {
         if self.tools.search_on {
             let (tw, _) = m.measure(&self.tools.search, style);
             p.fill_rect(
-                b[0] + 24.0 * s + tw + 1.0,
+                b[0] + 21.0 * s + tw + 1.0,
                 b[1] + 4.0 * s,
                 1.0,
                 b[3] - 8.0 * s,

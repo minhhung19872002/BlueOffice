@@ -189,6 +189,7 @@ test.describe('Trang đầu › Điền (fill handle, Ctrl+D / Ctrl+R)', () => {
     // 06/11/2026 is a Friday.
     await typeRows(page, 'A1', [['5', '06/11/2026']]);
     await goTo(page, 'A1:A8');
+    await page.getByTestId('edit.fillMenu-menu').click();
     await page.locator('[data-command="edit.fillSeries"]').click();
     const dialog = page.getByTestId('series-dialog');
     // A column selected: series in columns, linear, step 1.
@@ -204,6 +205,7 @@ test.describe('Trang đầu › Điền (fill handle, Ctrl+D / Ctrl+R)', () => {
     await expectEmpty(page, 'A6');
     // Dates: the type is proposed; working days skip the weekend (Mon 09, Tue 10).
     await goTo(page, 'B1:B3');
+    await page.getByTestId('edit.fillMenu-menu').click();
     await page.locator('[data-command="edit.fillSeries"]').click();
     await expect(page.getByTestId('series-type-date')).toBeChecked();
     await page.getByTestId('series-unit-weekday').check();
@@ -291,11 +293,13 @@ test.describe('Dữ liệu › Sắp xếp', () => {
     await goTo(page, 'A2:A4');
     await page.keyboard.press('Alt+Shift+ArrowRight');
     await page.getByRole('tab', { name: 'Dữ liệu' }).click();
+    await page.getByTestId('data.ungroup-menu').click();
     await page.locator('[data-command="data.collapseOutline"]').click();
     // Rows 2–4 are hidden: Down from A1 lands on A5.
     await goTo(page, 'A1');
     await page.keyboard.press('ArrowDown');
     await expect(page.getByLabel('Hộp tên')).toHaveValue('A5');
+    await page.getByTestId('data.group-menu').click();
     await page.locator('[data-command="data.expandOutline"]').click();
     await goTo(page, 'A1');
     await page.keyboard.press('ArrowDown');

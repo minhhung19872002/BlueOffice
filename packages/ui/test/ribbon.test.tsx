@@ -76,6 +76,79 @@ describe('Ribbon', () => {
     expect(paste).toHaveBeenCalledTimes(1);
   });
 
+  describe('small buttons with a menu', () => {
+    const show = (item: Partial<RibbonItem>) => {
+      const run = vi.fn();
+      const { container } = render(
+        <Ribbon
+          tabs={[
+            {
+              id: 'home',
+              label: 'Home',
+              groups: [
+                {
+                  id: 'cells',
+                  label: 'Cells',
+                  items: [
+                    {
+                      id: 'x.main',
+                      label: 'Insert',
+                      size: 'small',
+                      labelled: true,
+                      onSelect: run,
+                      ...item,
+                    },
+                  ],
+                },
+              ],
+            },
+          ]}
+        />,
+      );
+      return { run, button: (id: string) => container.querySelector(`[data-command="${id}"]`)! };
+    };
+    const choice = (onSelect: () => void): RibbonItem[] => [
+      { id: 'x.choice', label: 'Rows', onSelect },
+    ];
+
+    it('split: the button runs, the arrow opens the menu', () => {
+      const pick = vi.fn();
+      const { run, button } = show({ menu: choice(pick) });
+      fireEvent.click(button('x.main'));
+      expect(run).toHaveBeenCalledTimes(1);
+      fireEvent.click(screen.getByTestId('x.main-menu'));
+      fireEvent.click(document.querySelector('[data-command="x.choice"]')!);
+      expect(pick).toHaveBeenCalledTimes(1);
+      expect(run).toHaveBeenCalledTimes(1);
+      expect(document.querySelector('[data-command="x.choice"]')).toBeNull();
+    });
+
+    it('a menu opened from the keyboard gives the focus back to the document', () => {
+      const { button } = show({ menu: choice(() => {}) });
+      const cell = document.createElement('input');
+      document.body.appendChild(cell);
+      cell.focus();
+      // KeyTips click the arrow without moving the focus.
+      fireEvent.click(screen.getByTestId('x.main-menu'), { detail: 0 });
+      const first = document.querySelector<HTMLElement>('[data-command="x.choice"]')!;
+      expect(document.activeElement).toBe(first);
+      fireEvent.click(first, { detail: 0 });
+      expect(button('x.choice')).toBeNull();
+      expect(document.activeElement).toBe(cell);
+      cell.remove();
+    });
+
+    it('menuOnly: the whole button opens the menu', () => {
+      const pick = vi.fn();
+      const { run, button } = show({ menuOnly: true, menu: choice(pick) });
+      expect(button('x.main')).toBeNull();
+      fireEvent.click(screen.getByTestId('x.main-menu'));
+      expect(run).not.toHaveBeenCalled();
+      fireEvent.click(document.querySelector('[data-command="x.choice"]')!);
+      expect(pick).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it("shows the icon of each command id, else the item's own (UI-ICONS-002)", () => {
     const noop = () => {};
     const { container } = render(

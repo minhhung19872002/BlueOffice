@@ -17,6 +17,7 @@ export type RibbonContext =
   | 'object'
   | 'media'
   | 'sparkline'
+  | 'pivot'
   | 'model3d'
   | 'zoom';
 
@@ -32,6 +33,7 @@ export const RIBBON_CONTEXTS: readonly RibbonContext[] = [
   'object',
   'media',
   'sparkline',
+  'pivot',
   'model3d',
   'zoom',
 ];

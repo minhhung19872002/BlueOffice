@@ -60,9 +60,11 @@ export interface RibbonItem {
   /**
    * Row of a two-row group (1 = top, 2 = bottom): a group whose items set it is laid out as
    * those two rows (e.g. font name, size on top; bold, italic … below), as wide as its
-   * longest row.
+   * longest row. A third row holds what a compact group moves out of the second.
    */
-  row?: 1 | 2;
+  row?: 1 | 2 | 3;
+  /** Row of the item while the group is compact (e.g. the decimal buttons under the others). */
+  compactRow?: 1 | 2 | 3;
   /**
    * A small button that shows its name beside the icon while the group has room (e.g.
    * Insert Endnote, Line Numbers); hidden with the other labels when the group compacts.
@@ -77,6 +79,8 @@ export interface RibbonItem {
   menuOnly?: boolean;
   /** A large split button keeps the arrow of its menu when its group shrinks to icons. */
   compactMenu?: boolean;
+  /** Draws a menu arrow: the item's own command opens a panel of the editor (Cell Styles ▾). */
+  opensPanel?: boolean;
   /** A gallery shown instead of the `menu` list; called while the menu opens. */
   menuContent?: (close: () => void) => ReactNode;
   /** Title above this command in its menu (e.g. Order objects). */
@@ -106,6 +110,10 @@ export interface RibbonGroup {
   smallColumns?: boolean;
   /** Small fields and named buttons only, yet three rows high (Timing groups). */
   threeRows?: boolean;
+  /** Compact level: icons in columns of up to three instead of two rows. */
+  compactColumns?: boolean;
+  /** Hides its labels before the other groups do (default: from the right). */
+  compactFirst?: boolean;
 }
 
 export interface RibbonLauncher {
@@ -303,6 +311,7 @@ function RibbonButton({
       data-checkbox={item.checkbox ? '' : undefined}
       aria-disabled={disabled}
       aria-pressed={item.checked ?? undefined}
+      aria-haspopup={item.opensPanel ? 'menu' : undefined}
       aria-keyshortcuts={item.shortcut}
       // Keep keyboard focus in the document (caret, IME) when clicking the ribbon.
       onMouseDown={(e) => e.preventDefault()}
@@ -314,6 +323,9 @@ function RibbonButton({
     >
       {icon && <span className={styles.icon}>{icon}</span>}
       <span className={hideLabel ? styles.srOnly : undefined}>{item.label}</span>
+      {item.opensPanel && mode !== 'menu' && (
+        <ChevronDown size={12} className={styles.dropArrow} aria-hidden />
+      )}
     </button>
   );
   const tip = [hideLabel ? item.label : '', item.tooltip, item.shortcut]
@@ -561,6 +573,14 @@ function RibbonGroupView({ group, level }: { group: RibbonGroup; level: Collapse
       </div>
     );
   }
+  const columns =
+    level === 'compact' ? !!group.compactColumns : !!group.smallColumns && !itemsClass(group);
+  // Icon columns of a compact group: every button small, whatever its full size (`labelled`
+  // stacks them; compact buttons hide the name).
+  const columnItems: RibbonItem[] =
+    level === 'compact'
+      ? group.items.map((i) => ({ ...i, size: 'small', labelled: true }))
+      : group.items;
   return (
     <div
       className={`${styles.group} ${level === 'compact' ? styles.compactGroup : ''}`}
@@ -574,7 +594,9 @@ function RibbonGroupView({ group, level }: { group: RibbonGroup; level: Collapse
           styles.groupItems,
           group.items.some((i) => i.aside) ? '' : itemsClass(group),
           // Compact level: three or more plain buttons stack in two rows of icons.
-          level === 'compact' && !itemsClass(group) && group.items.length > 2 ? styles.stacked : '',
+          level === 'compact' && !columns && !itemsClass(group) && group.items.length > 2
+            ? styles.stacked
+            : '',
         ]
           .filter(Boolean)
           .join(' ')}
@@ -593,8 +615,8 @@ function RibbonGroupView({ group, level }: { group: RibbonGroup; level: Collapse
             ]
           : group.items.some((i) => i.row)
             ? itemRows(group.items, level)
-            : level === 'full' && group.smallColumns && !itemsClass(group)
-              ? withSmallColumns(group.items).map((part) =>
+            : columns
+              ? withSmallColumns(columnItems).map((part) =>
                   Array.isArray(part) ? (
                     <div key={part[0]?.id} className={styles.smallColumn}>
                       {part.map((i) => groupItem(i, level))}
@@ -613,13 +635,16 @@ function RibbonGroupView({ group, level }: { group: RibbonGroup; level: Collapse
   );
 }
 
-/** The two rows of a group whose items set `row`. */
+/** The rows of a group whose items set `row`: two, and a third when something is in it. */
 function itemRows(items: RibbonItem[], level: CollapseLevel) {
-  return ([1, 2] as const).map((row) => (
-    <div key={row} className={styles.itemRow}>
-      {items.filter((i) => (i.row ?? 1) === row).map((i) => groupItem(i, level))}
-    </div>
-  ));
+  const rowOf = (i: RibbonItem) => (level === 'compact' && i.compactRow) || i.row || 1;
+  return ([1, 2, 3] as const)
+    .filter((row) => row < 3 || items.some((i) => rowOf(i) === row))
+    .map((row) => (
+      <div key={row} className={styles.itemRow}>
+        {items.filter((i) => rowOf(i) === row).map((i) => groupItem(i, level))}
+      </div>
+    ));
 }
 
 /**
@@ -793,7 +818,10 @@ function RibbonPanel({
       if (measured <= 0) continue;
       cache.set(key, { ...cache.get(key), [level]: measured });
     }
-    const widths = keys.map((k) => estimateWidths(cache.get(k) ?? {}));
+    const widths = keys.map((k, i) => ({
+      ...estimateWidths(cache.get(k) ?? {}),
+      ...(tab.groups[i]?.compactFirst ? { compactFirst: true } : {}),
+    }));
     // The one-row ribbon moves trailing groups into "…" before folding one into a dropdown.
     const next = planRibbonLayout(widths, width, 48, { overflowFirst: simplified });
     if (passes.current < 12 && !samePlan(next, plan)) {

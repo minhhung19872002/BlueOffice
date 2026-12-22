@@ -13,12 +13,12 @@ import {
 
 const context = (over: Partial<RibbonContext> = {}): RibbonContext => ({
   t: ((key: string) => key) as RibbonContext['t'],
-  item: ((id: string, label: string, icon: ReactNode, extra?: Partial<RibbonItem>) => ({
+  item: ((id: string, label: string, icon: ReactNode, size: RibbonItem['size'] = 'large') => ({
     id,
     label,
     icon,
+    size,
     onSelect: () => undefined,
-    ...extra,
   })) as RibbonContext['item'],
   state: { hasDeck: true, hasText: true, hasSelection: true } as RibbonContext['state'],
   edit: null,
@@ -47,6 +47,20 @@ describe('BlueSlide ribbon tabs', () => {
     const order = ['clipboard', 'slides', 'font', 'paragraph', 'drawing', 'find'];
     expect(groups(home(true)).slice(0, order.length)).toEqual(order);
     expect(groups(home(false)).slice(0, order.length + 2)).toEqual(['file', 'history', ...order]);
+  });
+
+  it('Home: on the desktop Clipboard, Slides and Drawing name only their large buttons', () => {
+    const small = (tab: RibbonTab) =>
+      tab.groups
+        .filter((g) => ['clipboard', 'slides', 'drawing'].includes(g.id))
+        .flatMap((g) => g.items.filter((i) => i.size === 'small'));
+    expect(small(home(true)).map((i) => i.id)).toEqual(small(home(false)).map((i) => i.id));
+    expect(small(home(true)).length).toBeGreaterThan(6);
+    for (const i of small(home(true))) {
+      expect(i.labelled, i.id).toBe(false);
+      expect(i.icon, i.id).toBeTruthy();
+    }
+    expect(small(home(false)).some((i) => i.labelled)).toBe(true);
   });
 
   it('Home: the slide commands without a button are in the menu of New slide', () => {

@@ -1027,3 +1027,25 @@ lớn nhất 13,1 ms.
 Còn lại: Wrap Long Bookmarks; nút thùng rác của Recent Files; biểu tượng tệp PDF màu của danh sách gần đây; ngăn Format
 của bản đối chiếu còn mở sau khi bỏ chọn (ta đóng); Shift+nhấp trên bản đối chiếu vẫn chưa đo chắc; chọn nhiều chú
 thích (Align / Distribute); kéo chọn qua nhiều trang; khung PgDn đầu tiên 18 ms.
+
+## Vòng 18 (2026-12-22): ribbon và khung cửa sổ
+
+So hai cửa sổ cùng cỡ 1500 × 1102 px ở 125 %, từng thẻ ribbon. Mô-đun: `reader_r18_win.rs` (+ `reader_r18_tests.rs`),
+`reader_icons18.rs` (khoảng 140 hình tự vẽ lại, không sao chép hình của bản đối chiếu).
+
+| Hạng mục | Bản đối chiếu | Trước | Nay |
+| --- | --- | --- | --- |
+| Tên thẻ ribbon | đậm 700, 16 px, xám 81; gạch chân dày 4 px bo tròn | nửa đậm 17 px, gần đen; gạch 3 px | = |
+| Biểu tượng | nét 1,25 px, cao khoảng 30 px, phần nhấn tô nhạt | nét 2 px, nhỏ hơn | nét 1,25 px, cùng cỡ, tô nhạt 11 % màu nhấn (hình của ta) |
+| Nhãn nút | 13 px, gần đen | 14 px, xám 51 | = |
+| Vạch ngăn nhóm | nhạt (230, 233, 240), cao hết nút, có vạch sau nhóm cuối | đậm hơn, ngắn hơn, thiếu vạch cuối | = |
+| Vị trí nút / vạch | — | lệch dồn tới 18 px | bảng bù theo thẻ (`NUDGE_READER`): Home, Form, Protect lệch ≤ 1 px; View ≤ 6 px; Comment ≤ 10 px |
+| Thẻ Comment khi hẹp | nhóm chuyển thành hàng nhỏ từ phải sang trái; nhóm cuối: 3 hàng có chữ + cột 3 biểu tượng | nút lớn cố định, tràn | = ở 1500 px; hẹp hơn nữa: nhóm cuối thành một nút Manage Comments ▾ như bản editor đối chiếu |
+| Thu gọn ribbon | nút ^ góc phải | — | nút ^, nhấp đúp thẻ, Ctrl+F1; bấm thẻ thì hiện tạm |
+| Danh sách tài liệu | ▾ cuối dải thẻ tài liệu | — | = |
+| Thanh truy cập nhanh | nút tuỳ chỉnh | — | nút tuỳ chỉnh, lưu trong Preferences (`quick=`) |
+| Phóng to cửa sổ | khung 9 px mất đi | khung vẫn còn | = |
+
+Còn lại: nút tạo PDF và nút chế độ chạm ở thanh truy cập nhanh; Keep Tool Selected vẫn xám;
+bản đối chiếu có thẻ ký điện tử và trợ lý AI (dịch vụ trực tuyến) — ta không có; thẻ Share / Help khác nội dung nên
+không so vị trí; hình biểu tượng là thiết kế riêng nên khác hình.

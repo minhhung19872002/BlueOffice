@@ -1,4 +1,5 @@
 import { COLOR_ICONS } from './color';
+import { SHEET_COLOR_ICONS } from './color-sheet';
 import { CUSTOM_ICONS } from './custom';
 import { LUCIDE_ICONS } from './lucide';
 import type { IconSpec } from './types';
@@ -10,7 +11,11 @@ import type { IconSpec } from './types';
 export const LINE_ICONS: Readonly<Record<string, IconSpec>> = { ...LUCIDE_ICONS, ...CUSTOM_ICONS };
 
 /** All icons by command id: the colour ribbon drawings win over the line ones. */
-export const ICONS: Readonly<Record<string, IconSpec>> = { ...LINE_ICONS, ...COLOR_ICONS };
+export const ICONS: Readonly<Record<string, IconSpec>> = {
+  ...LINE_ICONS,
+  ...COLOR_ICONS,
+  ...SHEET_COLOR_ICONS,
+};
 
 /** Sizes of the icon system: 16 (menus), 20 (small ribbon buttons), 24, 32 (large ribbon buttons). */
 export type IconSize = 16 | 20 | 24 | 32;

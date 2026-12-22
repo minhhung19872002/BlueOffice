@@ -313,10 +313,10 @@ impl ReaderWindow {
         self.px(v125 / 1.25)
     }
 
-    /// Whether the round 8 panels draw `panel` (BlueReader only; BlueEditor keeps its list).
+    /// Whether the round 8 panels draw `panel` (BlueEditor keeps its own comment list).
     pub(crate) fn panel8(&self, panel: Panel) -> bool {
-        self.profile.is_none()
-            && matches!(panel, Panel::Layers | Panel::Attachments | Panel::Comments)
+        matches!(panel, Panel::Layers | Panel::Attachments)
+            || (self.profile.is_none() && panel == Panel::Comments)
     }
 
     /// The panel a new document opens with: Attachments when it has embedded files or asks
@@ -330,9 +330,6 @@ impl ReaderWindow {
 
     /// Navigation column icons the round 8 panels add after Comments.
     pub(crate) fn nav8(&self) -> Vec<(&'static str, Panel)> {
-        if self.profile.is_some() {
-            return Vec::new();
-        }
         let mut v = Vec::new();
         if self
             .tabs
@@ -476,7 +473,7 @@ impl ReaderWindow {
             let d = t.view.doc();
             !d.embedded_files().is_empty() || (d.page_count() <= 300 && !d.attachments().is_empty())
         });
-        if self.profile.is_none() && has {
+        if has {
             let (cx, cy) = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
             p.path(
                 &circle(cx + self.q(11.5), cy - self.q(9.5), self.q(3.4)),
@@ -1506,7 +1503,7 @@ impl ReaderWindow {
         true
     }
 
-    fn panel_command8(&mut self, id: &str, m: &dyn TextMeasure) {
+    pub(crate) fn panel_command8(&mut self, id: &str, m: &dyn TextMeasure) {
         match id {
             "cm.expandAll" => {
                 self.panels8.all_open = Some(true);
@@ -1545,6 +1542,10 @@ impl ReaderWindow {
                 if let Some(i) = self.panels8.attach_selected {
                     self.save_attachment(i);
                 }
+            }
+            // BlueEditor has its own File Attachment tool.
+            "att.add" if self.profile.is_some() => {
+                self.requests.push(ReaderRequest::Command("cm.file".into()));
             }
             "att.add" => self.command("comment.file", m),
             // Open the selected comment's text (the sixth tool of the reference's row).

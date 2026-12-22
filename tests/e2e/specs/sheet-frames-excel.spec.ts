@@ -142,7 +142,7 @@ test('BlueSheet: Insert › Charts gives the default look (title, legend at the 
   await cmd(page, 'insert.chart').click();
   await page.getByTestId('menu-chart').locator('[data-menu="column"]').click();
   await expect(page.getByTestId('chart-selection')).toBeVisible();
-  await page.getByRole('tab', { name: 'Chèn' }).click();
+  await page.locator('[data-tab="chartDesign"]').click();
   await cmd(page, 'chart.edit').click();
   const dlg = page.getByTestId('chart-dialog');
   await expect(dlg.getByTestId('chart-title')).toHaveValue('Tiêu đề biểu đồ');
@@ -156,7 +156,7 @@ test('BlueSheet: Insert › Charts gives the default look (title, legend at the 
   await cmd(page, 'insert.chart').click();
   await page.getByTestId('menu-chart').locator('[data-menu="line"]').click();
   await expect(page.getByTestId('chart-selection')).toBeVisible();
-  await page.getByRole('tab', { name: 'Chèn' }).click();
+  await page.locator('[data-tab="chartDesign"]').click();
   await cmd(page, 'chart.edit').click();
   await expect(dlg.getByTestId('chart-title')).toHaveValue('2024');
   await expect(dlg.getByTestId('chart-legend')).toHaveValue('none');

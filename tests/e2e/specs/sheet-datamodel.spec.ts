@@ -65,6 +65,7 @@ test('BlueSheet: two tables, a relationship, a measure and a pivot by dimension 
 
   // Data › Data model › Manage: both tables join the model.
   await page.getByRole('tab', { name: 'Dữ liệu', exact: true }).click();
+  await page.getByTestId('data.modelMenu-menu').click();
   await page.locator('[data-command="data.modelTables"]').click();
   const tables = page.getByTestId('model-tables-dialog');
   await expect(tables).toBeVisible();
@@ -79,6 +80,7 @@ test('BlueSheet: two tables, a relationship, a measure and a pivot by dimension 
 
   // Relationships: Products[Mã] ↔ Sales[Mã SP] is detected one to many and stored the other
   // way round (Sales is the many side).
+  await page.getByTestId('data.modelMenu-menu').click();
   await page.locator('[data-command="data.modelRelationships"]').click();
   const rel = page.getByTestId('model-rel-dialog');
   await expect(rel).toBeVisible();
@@ -92,6 +94,7 @@ test('BlueSheet: two tables, a relationship, a measure and a pivot by dimension 
   await page.getByTestId('model-close').click();
 
   // Measures: the formula box suggests the columns and reports syntax errors.
+  await page.getByTestId('data.modelMenu-menu').click();
   await page.locator('[data-command="data.modelMeasures"]').click();
   const dlg = page.getByTestId('model-measure-dialog');
   await expect(dlg).toBeVisible();
@@ -120,6 +123,7 @@ test('BlueSheet: two tables, a relationship, a measure and a pivot by dimension 
 
   // Pivot table from the model: fields grouped by table; rows from the dimension, the
   // measure from the fact table.
+  await page.getByTestId('data.modelMenu-menu').click();
   await page.locator('[data-command="data.modelPivot"]').click();
   await expect(page.getByRole('tab', { name: 'Sheet2' })).toHaveAttribute('aria-selected', 'true');
   const panel = page.getByTestId('pivot-panel');

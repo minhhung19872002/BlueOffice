@@ -8,14 +8,14 @@ import { DOC_COLOR_ICONS } from './color-doc';
 import { SLIDE_COLOR_ICONS } from './color-slide';
 import type { IconDrawingProps, IconSpec } from './types';
 
-const PAGE = 'var(--bo-ic-page)';
-const INK = 'var(--bo-ic-ink)';
-const BLUE = 'var(--bo-ic-blue)';
-const GREEN = 'var(--bo-ic-green)';
-const ORANGE = 'var(--bo-ic-orange)';
-const SOFT = 'var(--bo-ic-soft)';
+export const PAGE = 'var(--bo-ic-page)';
+export const INK = 'var(--bo-ic-ink)';
+export const BLUE = 'var(--bo-ic-blue)';
+export const GREEN = 'var(--bo-ic-green)';
+export const ORANGE = 'var(--bo-ic-orange)';
+export const SOFT = 'var(--bo-ic-soft)';
 
-function frame(children: React.ReactNode, label: string) {
+export function frame(children: React.ReactNode, label: string) {
   const Drawing = ({ size = 24, strokeWidth = 1.5, ...rest }: IconDrawingProps) => (
     <svg
       width={size}
@@ -36,7 +36,7 @@ function frame(children: React.ReactNode, label: string) {
   return Drawing;
 }
 
-const own = (svg: IconSpec['svg']): IconSpec => ({ svg, source: 'bluestar' });
+export const own = (svg: IconSpec['svg']): IconSpec => ({ svg, source: 'bluestar' });
 
 /** A portrait sheet with a folded top-right corner (x 5–19, y 2.5–21.5). */
 const SHEET = 'M5.5 2.5h9.5l4 4v15h-13.5z';

@@ -509,6 +509,24 @@ export function stacked(tab: RibbonTab): RibbonTab {
   };
 }
 
+/**
+ * Desktop Home: the small buttons of these groups show only their icon (the name is in the
+ * tooltip), as the desktop presentation app does, so Shapes and Arrange keep their large buttons.
+ */
+const ICON_ONLY_GROUPS = ['clipboard', 'slides', 'drawing'];
+
+function iconOnly(group: RibbonGroup): RibbonGroup {
+  if (!ICON_ONLY_GROUPS.includes(group.id)) return group;
+  return {
+    ...group,
+    items: group.items.map((i) =>
+      i.size === 'small'
+        ? { ...i, labelled: false, icon: i.icon ?? <Icon name={i.iconName ?? i.id} size={20} /> }
+        : i,
+    ),
+  };
+}
+
 /** The layouts of the deck as menu entries (`id` prefix and what picking one does). */
 function layoutItems(
   { state, edit }: RibbonContext,
@@ -692,7 +710,7 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
     ...item(id, label, null, 'small', checked),
     row: 2,
   });
-  return {
+  const tab: RibbonTab = {
     id: 'home',
     label: t('ribbon.tabs.home'),
     groups: [
@@ -914,6 +932,7 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
       },
     ],
   };
+  return o.desktop ? { ...tab, groups: tab.groups.map(iconOnly) } : tab;
 }
 
 /** Files and history on the web, where no title bar or menu of the desktop app has them. */

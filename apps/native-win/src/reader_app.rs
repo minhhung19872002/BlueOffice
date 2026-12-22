@@ -378,6 +378,13 @@ impl TextMeasure for Measure<'_> {
     }
     fn measure_font(&self, text: &str, font: &Font<'_>) -> (f32, f32) {
         match self.0 {
+            // No family: the interface font, as `text_font` draws it.
+            Some(d) if font.family.is_empty() => {
+                let mut f = spec(font);
+                f.family = "Segoe UI";
+                f.size = ui_size(font.size);
+                d.measure_font(text, &f)
+            }
             Some(d) => d.measure_font(text, &spec(font)),
             None => (
                 text.chars().count() as f32 * font.size * 0.55,

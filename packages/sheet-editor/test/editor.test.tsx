@@ -659,7 +659,7 @@ describe('BlueSheetEditor', () => {
         patch: { bold: true },
       }),
     );
-    fireEvent.click(screen.getByText('Merge & center'));
+    fireEvent.click(document.querySelector('[data-command="format.mergeCenter"]')!);
     await waitFor(() =>
       expect(host.exec).toHaveBeenCalledWith(
         expect.objectContaining({ cmd: 'merge', center: true }),
@@ -777,7 +777,8 @@ describe('BlueSheetEditor', () => {
     render(<BlueSheetEditor platform={p} language="en-US" />);
     await screen.findByRole('tab', { name: 'Sheet1' });
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'Insert' }), { button: 0 });
-    fireEvent.click(screen.getByText('Pivot table'));
+    expect(document.querySelector('[data-tab="pivot"]')).toBeNull();
+    fireEvent.click(document.querySelector('[data-command="insert.pivot"]')!);
     await screen.findByTestId('pivot-dialog');
     await waitFor(() =>
       expect((screen.getByTestId('pivot-source') as HTMLInputElement).value).toBe('A1:B5'),
@@ -795,6 +796,8 @@ describe('BlueSheetEditor', () => {
     );
     // The selection moves into the new pivot table: its field list opens.
     await screen.findByTestId('pivot-panel');
+    // Its ribbon tab shows while the active cell is in it (the first pivot table has index 0).
+    expect(document.querySelector('[data-tab="pivot"]')).not.toBeNull();
     fireEvent.click(await screen.findByTestId('pivot-field-0'));
     await waitFor(() =>
       expect(host.exec).toHaveBeenCalledWith(

@@ -1,0 +1,142 @@
+// @vitest-environment happy-dom
+import { createI18n } from '@blueoffice/i18n';
+import { commandsOf, hasIcon, type RibbonItem } from '@blueoffice/ui';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { FUNCTION_CATEGORIES, recentFunctions, rememberFunction } from '../src/functionCategories';
+import {
+  accountingCode,
+  CHART_FAMILIES,
+  sheetRibbonTabs,
+  type TabContext,
+} from '../src/ribbonTabs';
+import { CHART_TYPES } from '../src/dialogs';
+
+function tabs(patch: Partial<TabContext> = {}, language: 'en-US' | 'vi-VN' = 'en-US') {
+  const i18n = createI18n(language);
+  return sheetRibbonTabs({
+    t: (key, options) => i18n.t(key, options ?? {}),
+    item: (id, label, icon, size) => ({ id, label, icon, size, onSelect: () => undefined }),
+    host: {} as TabContext['host'],
+    sheet: 0,
+    revision: 0,
+    exec: () => Promise.resolve(null),
+    hasWorkbook: true,
+    frameSelected: false,
+    sheetProtected: false,
+    structureLocked: false,
+    frozen: false,
+    insertFunction: () => undefined,
+    ...patch,
+  });
+}
+const groupsOf = (id: string, patch?: Partial<TabContext>) =>
+  tabs(patch)
+    .find((x) => x.id === id)!
+    .groups.map((g) => g.label);
+const find = (id: string, patch?: Partial<TabContext>): RibbonItem =>
+  tabs(patch)
+    .flatMap((x) => x.groups.flatMap((g) => g.items))
+    .find((i) => i.id === id)!;
+
+describe('ribbon tabs after Home', () => {
+  it('come in the order of the desktop spreadsheet', () => {
+    expect(tabs().map((x) => x.label)).toEqual([
+      'Insert',
+      'Page Layout',
+      'Formulas',
+      'Data',
+      'Review',
+      'View',
+      'Developer',
+    ]);
+    expect(groupsOf('data')).toEqual([
+      'Get & Transform Data',
+      'Queries & Connections',
+      'Sort & Filter',
+      'Data Tools',
+      'Forecast',
+      'Outline',
+      'Analyze',
+    ]);
+    expect(groupsOf('page')).toEqual(['Themes', 'Page Setup', 'Scale to Fit', 'Sheet Options']);
+    expect(groupsOf('formulas')).toEqual([
+      'Function Library',
+      'Defined Names',
+      'Formula Auditing',
+      'Calculation',
+    ]);
+  });
+
+  it.each(['en-US', 'vi-VN'] as const)('has a %s name for every button, menu and group', (lang) => {
+    for (const tab of tabs({ frameSelected: true }, lang))
+      for (const g of tab.groups) {
+        expect(g.label, g.id).not.toMatch(/^sheetRibbon\./);
+        for (const i of g.items.flatMap((x) => [x, ...commandsOf(x)]))
+          expect(i.label, i.id).not.toMatch(/^(sheetRibbon|sheetEditor)\./);
+      }
+  });
+
+  it('shows an icon on every button', () => {
+    const bare = tabs({ frameSelected: true })
+      .flatMap((x) => x.groups.flatMap((g) => g.items))
+      .filter((i) => !i.render && !i.icon && !hasIcon(i.iconName ?? i.id));
+    expect(bare.map((i) => i.id)).toEqual([]);
+  });
+
+  it('offers every chart type in one family (the map has a button of its own)', () => {
+    const inMenus = Object.values(CHART_FAMILIES).flat();
+    expect([...inMenus, 'regionMap'].sort()).toEqual([...CHART_TYPES].sort());
+  });
+
+  it('shows the slicer commands only while a slicer is selected', () => {
+    expect(find('slicer.settings')).toBeUndefined();
+    expect(find('slicer.settings', { frameSelected: true })).toBeDefined();
+  });
+
+  it('reads Unfreeze while panes are frozen and Unprotect on a protected sheet', () => {
+    const first = (patch?: Partial<TabContext>) => find('view.freezeMenu', patch).menu![0]!;
+    expect(first().label).toBe('Freeze Panes');
+    expect(first({ frozen: true })).toMatchObject({
+      id: 'view.freezePanes',
+      label: 'Unfreeze Panes',
+    });
+    expect(find('review.protectSheet', { sheetProtected: true }).label).toBe('Unprotect Sheet');
+  });
+
+  it('a function of a category menu goes into the cell', () => {
+    const insertFunction = vi.fn();
+    const menu = find('formula.catLogical', { insertFunction }).menu!;
+    menu.find((i) => i.label === 'IFERROR')!.onSelect();
+    expect(insertFunction).toHaveBeenCalledWith('IFERROR');
+  });
+});
+
+describe('accounting formats', () => {
+  it('put the symbol where the currency writes it', () => {
+    expect(accountingCode('Usd')).toBe(
+      '_-[$$-409]* #,##0.00_-;-[$$-409]* #,##0.00_-;_-[$$-409]* "-"??_-;_-@_-',
+    );
+    expect(accountingCode('Vnd')).toBe(
+      '_-* #,##0 [$₫-42A]_-;-* #,##0 [$₫-42A]_-;_-* "-" [$₫-42A]_-;_-@_-',
+    );
+  });
+});
+
+describe('recently used functions', () => {
+  beforeEach(() => localStorage.clear());
+
+  it('starts with common ones and puts the last one inserted first', () => {
+    expect(recentFunctions()[0]).toBe('SUM');
+    rememberFunction('XLOOKUP');
+    expect(recentFunctions().slice(0, 2)).toEqual(['XLOOKUP', 'SUM']);
+    for (const n of FUNCTION_CATEGORIES.date) rememberFunction(n);
+    expect(recentFunctions()).toHaveLength(10);
+  });
+
+  it('ignores a broken stored list', () => {
+    localStorage.setItem('blueoffice.sheet.recentFunctions', '{"a":1');
+    expect(recentFunctions()[0]).toBe('SUM');
+    localStorage.setItem('blueoffice.sheet.recentFunctions', '["=HACK(",3]');
+    expect(recentFunctions()[0]).toBe('SUM');
+  });
+});

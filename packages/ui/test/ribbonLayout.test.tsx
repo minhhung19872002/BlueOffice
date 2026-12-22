@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { planRibbonLayout, Ribbon, type GroupWidths, type RibbonTab } from '../src';
+import { breakName } from '../src/ribbonLayout';
 
 afterEach(() => {
   cleanup();
@@ -219,5 +220,20 @@ describe('Ribbon collapse', () => {
       );
     }
     expect(screen.getByText('Lệnh g3')).toBeTruthy();
+  });
+});
+
+describe('breakName', () => {
+  it('splits a name of several words into two even lines', () => {
+    expect(breakName('Zoom')).toBe('Zoom');
+    expect(breakName('Print Layout')).toBe('Print\nLayout');
+    expect(breakName('Side to Side')).toBe('Side\nto Side');
+    expect(breakName('Table of Contents', true)).toBe('Table of\nContents');
+    expect(breakName('Chèn bảng số liệu')).toBe('Chèn bảng\nsố liệu');
+  });
+
+  it('keeps a sign on the first line', () => {
+    expect(breakName('Spelling & Grammar')).toBe('Spelling &\nGrammar');
+    expect(breakName('Cut &')).toBe('Cut &');
   });
 });

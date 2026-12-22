@@ -190,7 +190,7 @@
 }
 
 .stylePicker select {
-  max-width: 170px;
+  width: 92px;
   padding: 2px 4px;
   border: 1px solid var(--bo-border);
   border-radius: 4px;

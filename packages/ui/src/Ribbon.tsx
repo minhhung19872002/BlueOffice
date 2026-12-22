@@ -16,6 +16,7 @@ import { hasIcon, Icon } from './icons';
 import { Popover } from './Popover';
 import styles from './Ribbon.module.css';
 import {
+  breakName,
   estimateWidths,
   planRibbonLayout,
   samePlan,
@@ -276,6 +277,30 @@ function itemIcon(item: RibbonItem, iconOnly = false): ReactNode {
   return item.icon;
 }
 
+/**
+ * The name of a large button and the arrow of its menu. A name of two or more words carries a
+ * line break ({@link breakName}) that only the desktop look draws: there the arrow ends the
+ * second line, as in desktop word processors; elsewhere it is a space, the arrow below.
+ */
+function LargeName({ label, arrow }: { label: string; arrow?: boolean }) {
+  const text = breakName(label, arrow);
+  const mark = arrow && <ChevronDown size={12} className={styles.nameArrow} aria-hidden />;
+  if (text === label) {
+    return (
+      <>
+        <span>{label}</span>
+        {mark}
+      </>
+    );
+  }
+  return (
+    <span className={styles.twoLineName}>
+      {text}
+      {mark}
+    </span>
+  );
+}
+
 function RibbonButton({
   item,
   mode = 'normal',
@@ -303,11 +328,14 @@ function RibbonButton({
   if (mode === 'normal' && item.size !== 'small' && hasMenu(item)) {
     return <SplitButton item={item} icon={icon} onDone={onDone} />;
   }
+  const large = mode === 'normal' && item.size !== 'small';
   const button = (
     <button
       type="button"
       className={`${styles.button} ${sizeClass}`}
       data-command={item.id}
+      // The drawn name may hold a line break.
+      aria-label={large ? item.label : undefined}
       data-checkbox={item.checkbox ? '' : undefined}
       aria-disabled={disabled}
       aria-pressed={item.checked ?? undefined}
@@ -322,8 +350,12 @@ function RibbonButton({
       }}
     >
       {icon && <span className={styles.icon}>{icon}</span>}
-      <span className={hideLabel ? styles.srOnly : undefined}>{item.label}</span>
-      {item.opensPanel && mode !== 'menu' && (
+      {large ? (
+        <LargeName label={item.label} arrow={item.opensPanel} />
+      ) : (
+        <span className={hideLabel ? styles.srOnly : undefined}>{item.label}</span>
+      )}
+      {item.opensPanel && mode !== 'menu' && !large && (
         <ChevronDown size={12} className={styles.dropArrow} aria-hidden />
       )}
     </button>
@@ -354,7 +386,7 @@ function menuPanel(item: RibbonItem, close: () => void, onDone?: () => void): Re
   };
   if (item.menuContent) return item.menuContent(done);
   return (
-    <div className={styles.menu} role="group" aria-label={item.label}>
+    <div className={`${styles.menu} ${styles.menuList}`} role="group" aria-label={item.label}>
       {(item.menu ?? []).map((m) => (
         <Fragment key={m.id}>
           {m.menuHeading && (
@@ -416,8 +448,14 @@ function DropButton({
       trigger={
         <>
           {icon && <span className={styles.icon}>{icon}</span>}
-          {named && <span>{item.label}</span>}
-          {arrow}
+          {named && !small ? (
+            <LargeName label={item.label} arrow />
+          ) : (
+            <>
+              {named && <span>{item.label}</span>}
+              {arrow}
+            </>
+          )}
         </>
       }
     >
@@ -471,12 +509,7 @@ function SplitButton({
         testId={`${item.id}-menu`}
         menuId={item.id}
         className={styles.splitBottom}
-        trigger={
-          <>
-            <span>{item.label}</span>
-            <ChevronDown size={12} aria-hidden />
-          </>
-        }
+        trigger={<LargeName label={item.label} arrow />}
       >
         {(close) => menuPanel(item, close, onDone)}
       </Popover>

@@ -149,3 +149,25 @@ export function samePlan(a: RibbonLayoutPlan, b: RibbonLayoutPlan): boolean {
     a.levels.every((l, i) => l === b.levels[i])
   );
 }
+
+/**
+ * The name of a large button with a line break where its two lines come out most even
+ * (`Table of⏎Contents`, `Side⏎to Side`); `arrow`: a menu arrow follows the second line. A sign
+ * such as `&` stays on the first line. One word: unchanged.
+ */
+export function breakName(label: string, arrow = false): string {
+  const words = label.trim().split(/\s+/);
+  let best = label;
+  let width = Infinity;
+  for (let i = 1; i < words.length; i++) {
+    if (!/[\p{L}\p{N}]/u.test(words[i] ?? '')) continue;
+    const first = words.slice(0, i).join(' ');
+    const second = words.slice(i).join(' ');
+    const w = Math.max(first.length, second.length + (arrow ? 2 : 0));
+    if (w < width) {
+      width = w;
+      best = `${first}\n${second}`;
+    }
+  }
+  return best;
+}

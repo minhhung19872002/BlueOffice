@@ -19,8 +19,11 @@ import {
   PictureCorrectionsGallery,
   PictureCropDialog,
   PictureCropMenu,
+  PictureCropPanel,
+  PictureGalleryPanel,
   PictureTransparencyGallery,
   type CropAction,
+  type PictureGalleryKind,
   type PictureFxValue,
   type PictureToolsLabels,
 } from './PictureTools';
@@ -68,6 +71,9 @@ export interface PictureToolsInfo {
   pixelWidth: number;
   pixelHeight: number;
   bytes: number;
+  /** Size as shown (points). */
+  width?: number;
+  height?: number;
   ppi: number;
   svg: boolean;
   previews?: string[];
@@ -116,6 +122,8 @@ export interface PictureToolsHost {
   enabled: boolean;
   /** Changes when the selection changes (the picture info is read again). */
   selectionKey: string;
+  /** Changes with every edit: the size and adjustments shown are read again. */
+  revision?: unknown;
   run: (
     cmd: PictureToolsCommand,
   ) => Promise<{ picture?: PictureToolsInfo | null; error?: string | null } | null>;
@@ -160,11 +168,20 @@ export function toBase64(bytes: Uint8Array): string {
 
 type Dialogs = 'adjust' | 'crop' | 'compress' | 'background' | null;
 
+/** Contents of the menus, for a host that builds the Adjust and Size groups itself. */
+export interface PicturePanels {
+  gallery: (kind: PictureGalleryKind, close: () => void) => ReactNode;
+  crop: (close: () => void) => ReactNode;
+}
+
 /** The picture format tab, its dialogs and the actions of its registry commands. */
 export function usePictureTools(host: PictureToolsHost): {
   tab: RibbonTab | null;
   dialogs: ReactNode;
   actions: PictureActions;
+  /** The selected picture, as last read. */
+  info: PictureToolsInfo | null;
+  panels: PicturePanels;
 } {
   const { labels: l, enabled, exec, hub } = host;
   const [read, setInfo] = useState<PictureToolsInfo | null>(null);
@@ -185,7 +202,7 @@ export function usePictureTools(host: PictureToolsHost): {
 
   useEffect(() => {
     if (enabled) void send({ cmd: 'pictureInfo' });
-  }, [enabled, host.selectionKey, send]);
+  }, [enabled, host.selectionKey, host.revision, send]);
 
   const fx = info?.fx ?? {};
   const fxKey = JSON.stringify(info?.fx ?? null);
@@ -404,5 +421,19 @@ export function usePictureTools(host: PictureToolsHost): {
       )}
     </>
   );
-  return { tab, dialogs, actions };
+  const panels: PicturePanels = {
+    gallery: (kind, done) => (
+      <PictureGalleryPanel
+        kind={kind}
+        current={fx}
+        load={load}
+        onPick={setFx}
+        labels={l}
+        onOptions={kind === 'transparency' ? undefined : () => exec('picture.adjust')}
+        close={done}
+      />
+    ),
+    crop: (done) => <PictureCropPanel labels={l} onCrop={onCrop} close={done} />,
+  };
+  return { tab, dialogs, actions, info, panels };
 }

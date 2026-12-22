@@ -279,6 +279,7 @@ export {
   toBase64,
   usePictureTools,
   type PictureActions,
+  type PicturePanels,
   type PictureTabLabels,
   type PictureToolsCommand,
   type PictureToolsHost,

@@ -5,13 +5,13 @@ import { useState } from 'react';
 import styles from './Editor.module.css';
 
 /** Twips per display unit: inches for en-US, centimetres otherwise (as the ruler). */
-function lengthUnit(language: string) {
+export function lengthUnit(language: string) {
   return language === 'en-US'
     ? { per: 1440, label: '"', step: 0.1 }
     : { per: 567, label: ' cm', step: 0.1 };
 }
 
-function Field({
+export function Field({
   id,
   label,
   twips,
@@ -20,6 +20,7 @@ function Field({
   step,
   min,
   disabled,
+  iconOnly,
   onCommit,
 }: {
   id: string;
@@ -30,6 +31,8 @@ function Field({
   step: number;
   min: number;
   disabled: boolean;
+  /** The name in the tooltip only. */
+  iconOnly?: boolean;
   onCommit: (twips: number) => void;
 }) {
   const shown = Math.round((twips / per) * 100) / 100;
@@ -47,9 +50,9 @@ function Field({
     if (tw !== Math.round(twips)) onCommit(tw);
   };
   return (
-    <label className={styles.layoutField}>
+    <label className={styles.layoutField} title={iconOnly ? label.replace(/:$/, '') : undefined}>
       <Icon name={`doc.${id}`} size={16} />
-      <span>{label}</span>
+      {!iconOnly && <span>{label}</span>}
       <input
         type="number"
         data-testid={`layout-${id}`}

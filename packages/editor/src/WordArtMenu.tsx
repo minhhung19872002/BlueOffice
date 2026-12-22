@@ -1,7 +1,7 @@
 import { useTranslation } from '@blueoffice/i18n';
 import type { CharAdvancedPatch, DrawingInfo, EditCommand, EditResult } from '@blueoffice/platform';
-import { Popover } from '@blueoffice/ui';
-import { ChevronDown, Type } from 'lucide-react';
+import { Icon, Popover } from '@blueoffice/ui';
+import { ChevronDown } from 'lucide-react';
 import type { CSSProperties } from 'react';
 
 /**
@@ -120,7 +120,7 @@ export function WordArtMenu({
       trigger={
         // Icon only: a small item in the Text group's columns, named by its label.
         <>
-          <Type size={16} />
+          <Icon name="doc.wordArt" size={20} />
           <ChevronDown size={12} />
         </>
       }

@@ -1,9 +1,17 @@
 import type { EditCommand, EditResult } from '@blueoffice/platform';
-import { Icon, type RibbonGroup, type RibbonItem, type RibbonTab } from '@blueoffice/ui';
+import {
+  Icon,
+  type PicturePanels,
+  type PictureToolsInfo,
+  type RibbonGroup,
+  type RibbonItem,
+  type RibbonTab,
+} from '@blueoffice/ui';
 import { Check } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { BreaksPanel } from './BreaksMenu';
 import { CitationStylePicker } from './CitationDialogs';
+import { BibliographyPanel, CitationPanel } from './CitationMenus';
 import { MARGINS, marginsOf, PAPER, paperOf } from './DocDialogs';
 import { ColorPalette } from './FontControls';
 import { COLUMN_PRESETS, columnsPreset } from './LayoutDialogs';
@@ -17,6 +25,7 @@ import {
   ThemePartPanel,
   WatermarkPanel,
 } from './PageBackgroundDialogs';
+import { ArtisticPanel, PictureSize, PositionPanel } from './PictureFormat';
 import { PictureBorderPanel, PictureEffectsPanel, QuickStylesPanel } from './PictureStyles';
 import { setupOf } from './Ruler';
 import styles from './Editor.module.css';
@@ -43,6 +52,10 @@ export interface DocRibbonContext {
   run: Run;
   /** Engine command, then the focus goes back to the document. */
   runFocus: Run;
+  /** Reads without an undo step. */
+  query: Run;
+  /** Citation command that reports its refusal, then the focus goes back to the document. */
+  runCite: Run;
   /** Theme commands (the picked theme is remembered for Set as Default). */
   runDesign: Run;
   exec: (id: string) => void;
@@ -477,7 +490,25 @@ export function arrangeGroup(c: DocRibbonContext, id: string, large: boolean): R
     label: t('ribbon.groups.arrange'),
     smallColumns: !large,
     items: [
-      big('picture.position', 'docRibbon.position', 'doc.position'),
+      // An inline picture can take a place too: it becomes a floating one. Shapes and text
+      // boxes have the dialog only (the engine places pictures).
+      enabled.enabled
+        ? drop(
+            'picture.positionMenu',
+            'docRibbon.position',
+            'doc.position',
+            [entry('picture.position', 'docRibbon.morePositions')],
+            {
+              menuContent: (close) => (
+                <PositionPanel
+                  send={(cmd) => void c.runFocus(cmd)}
+                  close={close}
+                  onMore={state.edit?.format.picture ? () => c.exec('picture.position') : undefined}
+                />
+              ),
+            },
+          )
+        : big('picture.position', 'docRibbon.position', 'doc.position'),
       drop(
         'picture.wrapMenu',
         'docRibbon.wrapText',
@@ -528,17 +559,62 @@ export function arrangeGroup(c: DocRibbonContext, id: string, large: boolean): R
   };
 }
 
-/**
- * The Picture Format tab: the picture tools' own groups (Adjust, Size), with Picture Styles,
- * Accessibility and Arrange between them.
- */
-export function pictureTabGroups(c: DocRibbonContext, tools: RibbonGroup[]): RibbonGroup[] {
+/** What the Picture Format tab takes from the shared picture tools. */
+export interface DocPictureTools {
+  info: PictureToolsInfo | null;
+  panels: PicturePanels;
+  onResize: (width: number, height: number) => void;
+}
+
+/** The Picture Format tab: Adjust, Picture Styles, Accessibility, Arrange and Size. */
+export function pictureTabGroups(c: DocRibbonContext, tools: DocPictureTools): RibbonGroup[] {
   const { t, state } = c;
-  const { big, drop, small } = kit(c);
+  const { big, named, tiny, entry, drop, split, control, small } = kit(c);
+  const { info, panels } = tools;
   const enabled = { enabled: !!state.doc && !!state.edit?.format.pictureTools };
   const send = (cmd: EditCommand) => void c.runFocus(cmd);
+  const options = [entry('picture.adjust', 'pictureTools.adjust')];
+  const remove = big(
+    'picture.removeBackground',
+    'pictureTools.removeBackground',
+    'doc.removeBackground',
+  );
   return [
-    ...tools.filter((g) => g.id !== 'pictureSize'),
+    {
+      id: 'pictureAdjust',
+      label: t('pictureTools.groupAdjust'),
+      smallColumns: true,
+      items: [
+        { ...remove, enabled: remove.enabled && info?.removable !== false },
+        drop('picture.corrections', 'docRibbon.corrections', 'doc.corrections', options, {
+          ...enabled,
+          menuContent: (close) => panels.gallery('corrections', close),
+        }),
+        drop('picture.color', 'docRibbon.color', 'doc.pictureColor', [], {
+          ...small,
+          ...enabled,
+          menuContent: (close) => panels.gallery('color', close),
+        }),
+        drop('picture.artistic', 'docRibbon.artistic', 'doc.artistic', [], {
+          ...small,
+          ...enabled,
+          menuContent: (close) => <ArtisticPanel send={send} close={close} />,
+        }),
+        drop('picture.transparency', 'docRibbon.transparency', 'doc.transparency', [], {
+          ...small,
+          ...enabled,
+          menuContent: (close) => panels.gallery('transparency', close),
+        }),
+        // Icons only, as the reference: Arrange keeps its names instead.
+        tiny('picture.compress', 'docRibbon.compress', 'doc.compress'),
+        tiny('picture.change', 'docRibbon.changePicture', 'doc.changePicture'),
+        split(tiny('picture.reset', 'docRibbon.resetPicture', 'doc.resetPicture'), [
+          entry('picture.reset', 'docRibbon.resetPicture', 'doc.resetPicture'),
+          entry('picture.resetSize', 'docRibbon.resetSize'),
+        ]),
+        ...(info?.svg ? [named('picture.toShapes', 'pictureTools.toShapes', 'insert.shapes')] : []),
+      ],
+    },
     {
       id: 'pictureStyles',
       label: t('docRibbon.groups.pictureStyles'),
@@ -566,7 +642,32 @@ export function pictureTabGroups(c: DocRibbonContext, tools: RibbonGroup[]): Rib
       items: [big('picture.altText', 'docRibbon.altText', 'doc.altText')],
     },
     arrangeGroup(c, 'pictureArrange', false),
-    ...tools.filter((g) => g.id === 'pictureSize'),
+    {
+      id: 'pictureSize',
+      label: t('pictureTools.groupSize'),
+      items: [
+        drop(
+          'picture.crop',
+          'pictureTools.crop',
+          'doc.crop',
+          [
+            entry('picture.customCrop', 'pictureTools.customCrop'),
+            entry('picture.fill', 'pictureTools.fill'),
+            entry('picture.fit', 'pictureTools.fit'),
+          ],
+          { ...enabled, menuContent: panels.crop },
+        ),
+        control(
+          'picture.size',
+          t('pictureTools.groupSize'),
+          <PictureSize
+            size={info?.width && info.height ? { width: info.width, height: info.height } : null}
+            language={state.language}
+            onResize={tools.onResize}
+          />,
+        ),
+      ],
+    },
   ];
 }
 
@@ -587,6 +688,8 @@ export function referencesTab(c: DocRibbonContext): RibbonTab {
       }),
     ),
   ];
+  // Fields of the main text only, as the registry commands.
+  const canCite = !!state.doc && !state.edit?.story;
   const steps = NOTE_STEPS.map((step) =>
     choice(`references.note.${step}`, t(`docRibbon.noteSteps.${step}`), () => c.onNoteStep(step)),
   );
@@ -634,7 +737,27 @@ export function referencesTab(c: DocRibbonContext): RibbonTab {
         id: 'citations',
         label: t('docRibbon.groups.citations'),
         items: [
-          big('references.insertCitation', 'docRibbon.insertCitation', 'doc.citation'),
+          drop(
+            'references.citationMenu',
+            'docRibbon.insertCitation',
+            'doc.citation',
+            [
+              entry('references.newSource', 'docRibbon.newSource'),
+              entry('references.insertCitation', 'docRibbon.moreCitations'),
+            ],
+            {
+              enabled: canCite,
+              menuContent: (close) => (
+                <CitationPanel
+                  query={c.query}
+                  run={c.runCite}
+                  language={state.language}
+                  exec={exec}
+                  close={close}
+                />
+              ),
+            },
+          ),
           named('references.manageSources', 'docRibbon.manageSources', 'doc.sources'),
           control(
             'references.citationStyle',
@@ -645,7 +768,24 @@ export function referencesTab(c: DocRibbonContext): RibbonTab {
               refreshKey={`${state.doc?.name ?? ''}|${state.dialog ?? ''}`}
             />,
           ),
-          named('references.insertBibliography', 'docRibbon.bibliography', 'doc.bibliography'),
+          drop(
+            'references.bibliographyMenu',
+            'docRibbon.bibliography',
+            'doc.bibliography',
+            [entry('references.insertBibliography', 'docRibbon.bibliographyMore')],
+            {
+              ...small,
+              enabled: canCite,
+              menuContent: (close) => (
+                <BibliographyPanel
+                  run={c.runCite}
+                  language={state.language}
+                  exec={exec}
+                  close={close}
+                />
+              ),
+            },
+          ),
         ],
       },
       {
@@ -677,6 +817,7 @@ export function referencesTab(c: DocRibbonContext): RibbonTab {
         items: [
           big('references.markCitation', 'docRibbon.markCitation', 'doc.authorityMark'),
           tiny('references.insertToa', 'docRibbon.insertToa', 'doc.authorities'),
+          tiny('references.updateToa', 'docRibbon.updateToa', 'doc.update'),
         ],
       },
       {

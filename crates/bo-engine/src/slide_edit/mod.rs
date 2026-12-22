@@ -1600,7 +1600,14 @@ impl Outcome {
             match op {
                 SlideOp::Slides { .. } => self.all = true,
                 SlideOp::Parts { .. } => self.parts = true,
-                SlideOp::Pres { .. } => {}
+                // What every slide draws with: also when undone outside the master view.
+                SlideOp::Pres { before, after } => {
+                    self.all |= before.themes != after.themes
+                        || before.masters != after.masters
+                        || before.layouts != after.layouts
+                        || before.slide_size != after.slide_size
+                        || before.default_text_style != after.default_text_style;
+                }
                 _ => {
                     if let Some(s) = op.touched_slide() {
                         self.touched.insert(s);

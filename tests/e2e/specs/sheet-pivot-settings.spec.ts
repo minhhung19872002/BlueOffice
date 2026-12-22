@@ -77,7 +77,7 @@ test('BlueSheet: group a pivot date field by month, outline layout, % of total, 
   const outline = page.locator('[data-command="pivot.layoutOutline"]');
   await outline.click();
   await page.getByTestId('pivot.reportLayout-menu').click();
-  await expect(outline).toHaveAttribute('aria-checked', 'true');
+  await expect(outline).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.press('Escape');
 
   // Value field settings → show values as % of the grand total (0.00 % format; the
@@ -111,7 +111,7 @@ test('BlueSheet: group a pivot date field by month, outline layout, % of total, 
   await page.getByRole('tab', { name: 'Thiết kế bảng tổng hợp', exact: true }).click();
   await page.getByTestId('pivot.reportLayout-menu').click();
   await expect(page.locator('[data-command="pivot.layoutOutline"]')).toHaveAttribute(
-    'aria-checked',
+    'aria-pressed',
     'true',
   );
   await page.keyboard.press('Escape');

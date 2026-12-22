@@ -119,7 +119,7 @@ test('BlueSheet comments and BlueSlide selection panes use the shared host', asy
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/sheet');
   await expect(page.getByTestId('sheet-canvas')).toHaveAttribute('data-rendered', /\d+/);
-  await page.getByRole('tab', { name: 'Chèn', exact: true }).click();
+  await page.getByRole('tab', { name: 'Xem lại', exact: true }).click();
   await cmd(page, 'review.comments').click();
   const sheetDock = page.getByTestId('taskpane-dock-right');
   await expect(sheetDock.getByTestId('comment-threads')).toBeVisible();

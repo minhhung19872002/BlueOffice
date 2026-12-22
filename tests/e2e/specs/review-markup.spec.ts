@@ -19,15 +19,15 @@ async function focusText(page: Page) {
   await page.keyboard.press('Control+End');
 }
 
-/** The Tracking group's control (opening the group when the ribbon collapsed it). */
-async function tracking(page: Page, testId: string) {
+/** The Markup group's control (opening the group when the ribbon collapsed it). */
+async function markupControl(page: Page, testId: string) {
   const el = page.getByTestId(testId);
-  if (!(await el.isVisible())) await page.getByTestId('ribbon-group-tracking').click();
+  if (!(await el.isVisible())) await page.getByTestId('ribbon-group-markup').click();
   return el;
 }
 
 async function mode(page: Page, id: string) {
-  await (await tracking(page, 'markup-mode')).selectOption(id);
+  await (await markupControl(page, 'markup-mode')).selectOption(id);
 }
 
 test('markup modes: bars, balloons, icons, options and the change list', async ({ page }) => {
@@ -85,7 +85,7 @@ test('markup modes: bars, balloons, icons, options and the change list', async (
   // Back to every change; comments hidden from the "marks to show" menu.
   await mode(page, 'review.markup.all');
   await expect(balloon).toHaveCount(1);
-  await (await tracking(page, 'show-markup')).click();
+  await (await markupControl(page, 'review.showMarkup-menu')).click();
   await page.locator('[data-command="review.markup.comments"] input').click();
   await expect(balloon).toHaveCount(0);
   await expect(bars).toHaveCount(1);

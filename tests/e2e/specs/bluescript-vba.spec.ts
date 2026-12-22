@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { runDocCommand } from './docRibbon';
 
 // CORE-SCRIPT-003: "Convert macro VBA to BlueScript" — pasted VBA becomes a BlueScript
 // draft (a new unsaved script) with the list of what could not be converted. The draft
@@ -66,7 +67,7 @@ test('BlueDoc: the command opens the converter and a document macro is drafted',
   await page.getByTestId('new-document').click();
   await expect(page.getByTestId('caret')).toBeVisible();
   await page.getByRole('tab', { name: 'Xem', exact: true }).click();
-  await cmd(page, 'script.convertVba').click();
+  await runDocCommand(page, 'script.convertVba');
   const pane = page.getByTestId('script-pane');
   await pane
     .getByTestId('script-vba-source')

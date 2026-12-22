@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { runDocCommand } from './docRibbon';
 
 async function newDocument(page: Page) {
   await page.goto('/doc');
@@ -31,7 +32,7 @@ test('track changes: record edits, reject all, accept all', async ({ page }) => 
   // Replace "1" by "2": a tracked deletion and a tracked insertion.
   await page.keyboard.press('Backspace');
   await page.keyboard.insertText('2 bản');
-  await cmd(page, 'review.pane').click();
+  await runDocCommand(page, 'review.pane');
   await expect(page.getByTestId('review-pane')).toBeVisible();
   await expect(page.getByTestId('revision-count')).toHaveText('2 thay đổi');
   await expect(page.getByTestId('revision')).toHaveCount(2);
@@ -39,7 +40,7 @@ test('track changes: record edits, reject all, accept all', async ({ page }) => 
   await expect(page.getByTestId('status-words')).toHaveText('5 từ');
 
   // Reject all: back to the original text.
-  await cmd(page, 'review.rejectAll').click();
+  await runDocCommand(page, 'review.rejectAll');
   await expect(page.getByTestId('revision-count')).toHaveText('0 thay đổi');
   await expect(page.getByTestId('status-words')).toHaveText('4 từ');
 
@@ -50,7 +51,7 @@ test('track changes: record edits, reject all, accept all', async ({ page }) => 
   await expect(page.getByTestId('revision-count')).toHaveText('2 thay đổi');
   await page.getByTestId('revision').first().getByRole('button', { name: 'Chấp nhận' }).click();
   await expect(page.getByTestId('revision-count')).toHaveText('1 thay đổi');
-  await cmd(page, 'review.acceptAll').click();
+  await runDocCommand(page, 'review.acceptAll');
   await expect(page.getByTestId('revision-count')).toHaveText('0 thay đổi');
 
   // The accepted text is the document text now.
@@ -78,7 +79,7 @@ test('track changes: tracked table row insert, kept after reopen, rejected', asy
   await cmd(page, 'table.insertRowBelow').click();
   await page.keyboard.insertText('Mới');
   await page.getByRole('tab', { name: 'Xem lại' }).click();
-  await cmd(page, 'review.pane').click();
+  await runDocCommand(page, 'review.pane');
   await expect(page.getByTestId('review-pane')).toBeVisible();
   await expect(page.getByTestId('revision').filter({ hasText: 'Thêm hàng' })).toHaveCount(1);
   await expect(page.getByTestId('status-words')).toHaveText('2 từ');
@@ -92,10 +93,10 @@ test('track changes: tracked table row insert, kept after reopen, rejected', asy
   await (await chooser).setFiles(path);
   await expect(page.locator('.bo-page[data-page="1"]')).toHaveAttribute('data-rendered', 'true');
   await page.getByRole('tab', { name: 'Xem lại' }).click();
-  await cmd(page, 'review.pane').click();
+  await runDocCommand(page, 'review.pane');
   await expect(page.getByTestId('revision').filter({ hasText: 'Thêm hàng' })).toHaveCount(1);
   // Reject all: the inserted row (and its text) is gone.
-  await cmd(page, 'review.rejectAll').click();
+  await runDocCommand(page, 'review.rejectAll');
   await expect(page.getByTestId('revision-count')).toHaveText('0 thay đổi');
   await expect(page.getByTestId('status-words')).toHaveText('1 từ');
   expect(errors).toEqual([]);
@@ -136,12 +137,12 @@ test('compare with the original: the differences become tracked changes', async 
   await expect(page.getByTestId('status-words')).toHaveText('6 từ');
   await page.getByRole('tab', { name: 'Xem lại' }).click();
   const chooser = page.waitForEvent('filechooser');
-  await cmd(page, 'review.compare').click();
+  await runDocCommand(page, 'review.compare');
   await (await chooser).setFiles(original);
-  await cmd(page, 'review.pane').click();
+  await runDocCommand(page, 'review.pane');
   await expect(page.getByTestId('revision-count')).toHaveText('1 thay đổi');
   // Rejecting the comparison's change gives the original text back.
-  await cmd(page, 'review.rejectAll').click();
+  await runDocCommand(page, 'review.rejectAll');
   await expect(page.getByTestId('status-words')).toHaveText('4 từ');
   expect(errors).toEqual([]);
 });
@@ -163,13 +164,13 @@ test('combine with another copy: both reviewers changes as tracked changes', asy
   await cmd(page, 'review.trackChanges').click();
   await focusText(page);
   await page.keyboard.insertText(' VNĐ');
-  await cmd(page, 'review.pane').click();
+  await runDocCommand(page, 'review.pane');
   await expect(page.getByTestId('revision-count')).toHaveText('1 thay đổi');
   const chooser = page.waitForEvent('filechooser');
-  await cmd(page, 'review.combine').click();
+  await runDocCommand(page, 'review.combine');
   await (await chooser).setFiles(copy);
   await expect(page.getByTestId('revision-count')).toHaveText('2 thay đổi');
-  await cmd(page, 'review.rejectAll').click();
+  await runDocCommand(page, 'review.rejectAll');
   await expect(page.getByTestId('status-words')).toHaveText('3 từ');
   expect(errors).toEqual([]);
 });

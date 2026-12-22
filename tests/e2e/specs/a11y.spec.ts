@@ -194,7 +194,7 @@ test('BlueDoc: start screen, ribbon, File screen, dialogs, task panes, themes', 
   await scan(page, 'doc table inserted');
   await scanDialog(page, 'doc Table properties', () => runAnywhere(page, 'table.properties'));
   for (const [id, tabName, label] of [
-    ['view.stylesPane', 'Xem', 'Styles'],
+    ['view.stylesPane', 'Trang đầu', 'Styles'],
     ['view.navigationPane', 'Xem', 'Navigation'],
     ['review.comments', 'Xem lại', 'Comments'],
     ['script.editor', 'Xem', 'BlueScript'],

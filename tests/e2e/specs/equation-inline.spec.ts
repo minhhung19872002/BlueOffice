@@ -3,6 +3,7 @@ import { copyFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inflateRawSync } from 'node:zlib';
+import { runDocCommand } from './docRibbon';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const outDir = join(here, '..', '..', 'fidelity', 'output');
@@ -170,7 +171,7 @@ test('with track changes an in-place edit is one revision; rejecting it restores
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('bo-math-zone')).toHaveCount(0);
   await page.getByRole('tab', { name: 'Xem lại' }).click();
-  await cmd(page, 'review.pane').click();
+  await runDocCommand(page, 'review.pane');
   await expect(page.getByTestId('review-pane')).toBeVisible();
   await expect(page.getByTestId('revision-count')).toHaveText('1 thay đổi');
   await expect(page.getByTestId('revision')).toHaveCount(1);

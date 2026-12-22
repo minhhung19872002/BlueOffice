@@ -27,8 +27,8 @@ test('BlueDoc styles pane: apply, float, dock back, tabs, keyboard, remembered',
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await newDoc(page);
-  await viewTab(page);
-  await cmd(page, 'view.stylesPane').click();
+  // The Styles group's launcher.
+  await cmd(page, 'view.stylesPane').first().click();
 
   // Docked right by default, as a labelled complementary region.
   const right = page.getByTestId('taskpane-dock-right');
@@ -73,6 +73,7 @@ test('BlueDoc styles pane: apply, float, dock back, tabs, keyboard, remembered',
   await win.getByTestId('taskpane-to-left').click();
   const left = page.getByTestId('taskpane-dock-left');
   await expect(left).toHaveAttribute('data-active', 'styles');
+  await viewTab(page);
   await cmd(page, 'view.navigationPane').click();
   await expect(left.getByRole('tablist', { name: 'Các ngăn' }).getByRole('tab')).toHaveCount(2);
   await expect(left).toHaveAttribute('data-active', 'navigation');

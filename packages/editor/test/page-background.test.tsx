@@ -9,11 +9,11 @@ import {
   bordersCommand,
   PageBordersDialog,
   parseHex,
-  StyleSetGallery,
+  StyleSetPanel,
   DocumentStyleSetGallery,
-  ThemeGallery,
+  ThemePanel,
   WatermarkDialog,
-  WatermarkMenu,
+  WatermarkPanel,
   watermarkCommand,
 } from '../src/PageBackgroundDialogs';
 
@@ -271,28 +271,28 @@ describe('watermark dialog and menu', () => {
   it('menu presets, custom and removal', () => {
     const { run, sent } = engine();
     const custom = vi.fn();
-    wrap(<WatermarkMenu run={run} disabled={false} onCustom={custom} />);
-    fireEvent.click(screen.getByTestId('watermark-menu'));
+    const close = vi.fn();
+    wrap(<WatermarkPanel run={run} close={close} onCustom={custom} />);
     fireEvent.click(document.querySelector('[data-preset="confidential"]') as HTMLElement);
     expect(sent[0]).toEqual({ cmd: 'setWatermark', watermark: { text: 'CONFIDENTIAL' } });
-    fireEvent.click(screen.getByTestId('watermark-menu'));
     fireEvent.click(
       document.querySelector('[data-command="design.customWatermark"]') as HTMLElement,
     );
     expect(custom).toHaveBeenCalled();
-    fireEvent.click(screen.getByTestId('watermark-menu'));
     fireEvent.click(
       document.querySelector('[data-command="design.removeWatermark"]') as HTMLElement,
     );
     expect(sent[1]).toEqual({ cmd: 'setWatermark' });
+    expect(close).toHaveBeenCalledTimes(3);
   });
 });
 
 describe('theme and style set galleries', () => {
   it('applies a theme', async () => {
     const { run, sent } = engine();
-    wrap(<ThemeGallery run={run} disabled={false} />);
-    fireEvent.click(screen.getByTestId('theme-gallery'));
+    wrap(<ThemePanel run={run} close={() => {}} actions={<button>Browse</button>} />);
+    // The theme file commands under the gallery.
+    expect(screen.getByText('Browse')).toBeTruthy();
     const item = await screen.findByText('Ocean');
     expect(screen.getByText('Headings: Cambria · Body: Calibri')).toBeTruthy();
     fireEvent.click(item);
@@ -301,8 +301,7 @@ describe('theme and style set galleries', () => {
 
   it('applies a style set', () => {
     const { run, sent } = engine();
-    wrap(<StyleSetGallery run={run} disabled={false} />);
-    fireEvent.click(screen.getByTestId('style-set-gallery'));
+    wrap(<StyleSetPanel run={run} close={() => {}} />);
     fireEvent.click(document.querySelector('[data-style-set="airy"]') as HTMLElement);
     expect(sent[0]).toEqual({ cmd: 'applyStyleSet', id: 'airy' });
   });
@@ -310,9 +309,16 @@ describe('theme and style set galleries', () => {
   it('applies a document style set from its page tile', () => {
     const { run, sent } = engine();
     wrap(<DocumentStyleSetGallery run={run} disabled={false} />);
-    fireEvent.click(screen.getByTestId('document-style-sets'));
-    expect(document.querySelectorAll('[data-document-style-set]').length).toBe(7);
-    fireEvent.click(document.querySelector('[data-document-style-set="capital"]') as HTMLElement);
+    // The tiles on the ribbon itself.
+    const strip = screen.getByTestId('style-set-strip');
+    expect(strip.querySelectorAll('[data-document-style-set]').length).toBe(7);
+    fireEvent.click(strip.querySelector('[data-document-style-set="capital"]') as HTMLElement);
     expect(sent[0]).toEqual({ cmd: 'applyDocumentStyleSet', id: 'capital' });
+    // All of them with their names under the arrow.
+    fireEvent.click(screen.getByTestId('document-style-sets'));
+    const menu = '[role="menuitem"][data-document-style-set]';
+    expect(document.querySelectorAll(menu).length).toBe(7);
+    fireEvent.click(document.querySelector(menu) as HTMLElement);
+    expect(sent[1]).toMatchObject({ cmd: 'applyDocumentStyleSet' });
   });
 });

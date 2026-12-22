@@ -168,7 +168,76 @@ export function FontSizeBox({
   );
 }
 
+type ColorKind = 'color' | 'highlight' | 'shading';
+
 /** Colour palette with "automatic"/"none" and a custom hex value. */
+export function ColorPalette({
+  kind,
+  value,
+  onPick,
+  testId,
+}: {
+  kind: ColorKind;
+  value: string | null | undefined;
+  onPick: (hex: string | null) => void;
+  testId: string;
+}) {
+  const { t } = useTranslation();
+  const [custom, setCustom] = useState('');
+  const palette = kind === 'highlight' ? HIGHLIGHT_PALETTE : TEXT_PALETTE;
+  return (
+    <div className={styles.palette}>
+      <button
+        type="button"
+        className={styles.paletteWide}
+        data-color="auto"
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => onPick(null)}
+      >
+        {t(kind === 'color' ? 'font.automatic' : 'font.noFill')}
+      </button>
+      {palette.map((row, i) => (
+        <div key={i} className={styles.paletteRow}>
+          {row.map((hex) => (
+            <button
+              key={hex}
+              type="button"
+              className={styles.swatch}
+              data-color={hex}
+              aria-label={`#${hex}`}
+              aria-pressed={value?.toUpperCase() === hex}
+              title={`#${hex}`}
+              style={{ background: `#${hex}` }}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => onPick(hex)}
+            />
+          ))}
+        </div>
+      ))}
+      <form
+        className={styles.customColor}
+        onSubmit={(e) => {
+          e.preventDefault();
+          const m = HEX.exec(custom.trim());
+          if (m?.[1]) onPick(m[1].toUpperCase());
+        }}
+      >
+        <input
+          aria-label={t('font.customColor')}
+          placeholder="#1D4F91"
+          value={custom}
+          data-testid={`${testId}-custom`}
+          onChange={(e) => setCustom(e.target.value)}
+        />
+        <button type="submit" disabled={!HEX.test(custom.trim())}>
+          {t('font.apply')}
+        </button>
+      </form>
+    </div>
+  );
+}
+
+/** A colour button: its icon with the current colour, and the palette under its arrow. */
 export function ColorPicker({
   kind,
   value,
@@ -178,20 +247,13 @@ export function ColorPicker({
   testId,
 }: {
   /** `color` = text, `highlight` = §17.18.40 names, `shading` = cell / paragraph fill. */
-  kind: 'color' | 'highlight' | 'shading';
+  kind: ColorKind;
   value: string | null | undefined;
   onPick: (hex: string | null) => void;
   disabled: boolean;
   label: string;
   testId: string;
 }) {
-  const { t } = useTranslation();
-  const [custom, setCustom] = useState('');
-  const palette = kind === 'highlight' ? HIGHLIGHT_PALETTE : TEXT_PALETTE;
-  const pick = (hex: string | null, close: () => void) => {
-    close();
-    onPick(hex);
-  };
   const icon =
     kind === 'color'
       ? 'format.fontColor'
@@ -223,54 +285,15 @@ export function ColorPicker({
       }
     >
       {(close) => (
-        <div className={styles.palette}>
-          <button
-            type="button"
-            className={styles.paletteWide}
-            data-color="auto"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => pick(null, close)}
-          >
-            {t(kind === 'color' ? 'font.automatic' : 'font.noFill')}
-          </button>
-          {palette.map((row, i) => (
-            <div key={i} className={styles.paletteRow}>
-              {row.map((hex) => (
-                <button
-                  key={hex}
-                  type="button"
-                  className={styles.swatch}
-                  data-color={hex}
-                  aria-label={`#${hex}`}
-                  aria-pressed={value?.toUpperCase() === hex}
-                  title={`#${hex}`}
-                  style={{ background: `#${hex}` }}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => pick(hex, close)}
-                />
-              ))}
-            </div>
-          ))}
-          <form
-            className={styles.customColor}
-            onSubmit={(e) => {
-              e.preventDefault();
-              const m = HEX.exec(custom.trim());
-              if (m?.[1]) pick(m[1].toUpperCase(), close);
-            }}
-          >
-            <input
-              aria-label={t('font.customColor')}
-              placeholder="#1D4F91"
-              value={custom}
-              data-testid={`${testId}-custom`}
-              onChange={(e) => setCustom(e.target.value)}
-            />
-            <button type="submit" disabled={!HEX.test(custom.trim())}>
-              {t('font.apply')}
-            </button>
-          </form>
-        </div>
+        <ColorPalette
+          kind={kind}
+          value={value}
+          testId={testId}
+          onPick={(hex) => {
+            close();
+            onPick(hex);
+          }}
+        />
       )}
     </Popover>
   );

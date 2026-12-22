@@ -120,10 +120,6 @@ import {
   AArrowDown,
   AArrowUp,
   CaseSensitive,
-  ArrowDownToLine,
-  ArrowUpToLine,
-  WandSparkles,
-  ClipboardCheck,
   AlignCenter,
   AlignJustify,
   AlignLeft,
@@ -145,62 +141,41 @@ import {
   Hash,
   Rows3,
   SquareDashed,
-  StickyNote,
   TableCellsMerge,
   TableCellsSplit,
   TableProperties,
   Trash,
-  Check,
-  CheckCheck,
   ChevronLeft,
   ChevronRight,
-  CircleX,
   ClipboardPaste,
-  CircleCheck,
   Copy,
   Eye,
   FileDown,
-  FilePenLine,
   FileSpreadsheet,
   Files,
   FilePlus,
-  File as FileIcon,
   FileText,
   Film,
   FolderOpen,
   Image,
   Italic,
-  KeyRound,
-  Languages,
   Sparkles,
   Link2,
   List,
   ListIndentDecrease,
   ListIndentIncrease,
   ListOrdered,
-  ListTree,
   Lock,
   Mails,
   Mail,
   Database,
   Tags,
-  Maximize2,
   MessageSquarePlus,
-  MessagesSquare,
-  MoonStar,
-  Rows4,
   Omega,
   PanelLeft,
-  PanelRight,
   Pilcrow,
   ArrowDownAZ,
   Minus,
-  Trash2,
-  ListX,
-  AlignHorizontalJustifyCenter,
-  SendToBack,
-  BringToFront,
-  BadgeCheck,
   GraduationCap,
   Crop,
   Camera,
@@ -214,15 +189,12 @@ import {
   ChevronsLeft,
   Printer,
   Redo2,
-  RectangleHorizontal,
   RefreshCw,
   RemoveFormatting,
   Replace,
-  Ruler,
   Save,
   ShieldCheck,
   Signature,
-  Scaling,
   Scissors,
   Search,
   Share2,
@@ -232,28 +204,18 @@ import {
   Subscript,
   Superscript,
   Table,
-  Tag,
   Type,
   Underline,
   Undo2,
-  Users,
   X,
-  ZoomIn,
-  ZoomOut,
-  SpellCheck,
   SpellCheck2,
-  FileCheck2,
   Sigma,
   SquareFunction,
   TextCursorInput,
-  GitCompare,
   History,
-  GitMerge,
   Braces,
   ListChecks,
   FileCode,
-  LockOpen,
-  Unlink,
   AlignHorizontalSpaceAround,
   AlignVerticalSpaceAround,
   ArrowDownUp,
@@ -262,23 +224,15 @@ import {
   Shrink,
   Table2,
   WrapText,
-  Frame,
   SquareCheck,
   SquareChevronDown,
   SlidersHorizontal,
   LockKeyhole,
   BookOpen,
-  BookOpenText,
   Globe,
-  ScrollText,
-  Focus,
   PenLine,
   ArrowLeftRight,
   Bookmark,
-  Library,
-  Quote,
-  Scale,
-  Volume2,
   Mic,
   Network,
   ChartArea,
@@ -290,14 +244,7 @@ import {
   Palette,
   MessageSquare,
   SquareTerminal,
-  FileCode2,
-  FileSearch,
-  CircleDot,
   Shapes,
-  AppWindow,
-  LayoutGrid,
-  Rows2,
-  RotateCcw,
   BookA,
   PencilLine,
 } from 'lucide-react';
@@ -307,9 +254,19 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { CommandRegistry } from './commands';
 import { useScriptBindings } from './scriptBindings';
 import { DocController, MATH_UNSUPPORTED, type EditView } from './controller';
-import { AddTextMenu } from './AddTextMenu';
-import { BreaksMenu } from './BreaksMenu';
-import { NextNoteMenu, noteTarget } from './NextNoteMenu';
+import {
+  arrangeGroup,
+  designTab,
+  layoutTab,
+  PICTURE_ALIGNS,
+  PICTURE_WRAPS,
+  referencesTab,
+  reviewTab,
+  searchOnlyTab,
+  viewTab,
+  type DocRibbonContext,
+} from './docRibbonTabs';
+import { noteTarget } from './NextNoteMenu';
 import { BookmarkDialog } from './BookmarkDialog';
 import { GoToDialog } from './GoToDialog';
 import {
@@ -326,7 +283,6 @@ import {
   type TablePen,
 } from './TableBorderPen';
 import { TabsDialog } from './TabsDialog';
-import { SwitchWindowsMenu } from './SwitchWindowsMenu';
 import { ScreenClipDialog } from './ScreenClipDialog';
 import { SortTextDialog } from './SortTextDialog';
 import { FindRecipientDialog } from './FindRecipientDialog';
@@ -358,7 +314,6 @@ import { insertDocIcons } from './insertIcons';
 import { DocClipboardUi } from './clipboard/DocClipboardUi';
 import { CaptionPanel, CrossRefPanel, MergeFieldPanel } from './ReferencePanels';
 import { CommentsPanel, ReviewPanel } from './ReviewPanel';
-import { MarkupModeSelect, reviewersOf, ShowMarkupMenu } from './MarkupMenus';
 import { ReviewingPane } from './ReviewingPane';
 import {
   balloonLabel,
@@ -462,17 +417,8 @@ import {
   SpacingMenu,
   nextFontSize,
 } from './FontControls';
-import { LayoutParagraph } from './LayoutParagraph';
 import { DefineListDialog, ListLibrary, MultilevelMenu, SetNumberingDialog } from './ListDialogs';
-import {
-  PageBordersDialog,
-  StyleSetGallery,
-  DocumentStyleSetGallery,
-  ThemePartMenu,
-  ThemeGallery,
-  WatermarkDialog,
-  WatermarkMenu,
-} from './PageBackgroundDialogs';
+import { PageBordersDialog, WatermarkDialog } from './PageBackgroundDialogs';
 import {
   ColumnsDialog,
   DropCapDialog,
@@ -483,7 +429,7 @@ import {
 import { PdfExportDialog } from './PdfExportDialog';
 import { CombineCharsDialog, FontEffectsDialog, PhoneticGuideDialog } from './FontEffectsDialog';
 import { isReferenceDialog, ReferenceDialog } from './ReferenceDialogs';
-import { CitationDialog, CitationStylePicker, isCitationDialog } from './CitationDialogs';
+import { CitationDialog, isCitationDialog } from './CitationDialogs';
 import { Rulers, type PageBox } from './Ruler';
 import { NavigationPane } from './NavigationPane';
 import { XmlMappingPane } from './XmlMappingPane';
@@ -591,18 +537,7 @@ const REVIEWING_SIZE = { left: 300, bottom: 220 };
 /** Text of a file: UTF-8 (a BOM is dropped), else UTF-16 with its BOM. */
 /** Shape Outline › Weight entries, points. */
 const SHAPE_WEIGHTS = [0.75, 1.5, 2.25, 3, 4.5, 6] as const;
-/** Wrap Text menu entries (picture wrapping kinds). */
-const PICTURE_WRAPS = [
-  'inline',
-  'square',
-  'tight',
-  'through',
-  'topAndBottom',
-  'behind',
-  'inFront',
-] as const;
 /** Align menu entries (relative to the margins). */
-const PICTURE_ALIGNS = ['left', 'center', 'right', 'top', 'middle', 'bottom'] as const;
 
 export function textFromBytes(bytes: Uint8Array): string {
   if (bytes[0] === 0xff && bytes[1] === 0xfe)
@@ -4552,86 +4487,6 @@ function EditorInner({
     onError: (code) => fail(`pictureTools.error.${code}`, code),
     hub: pictureHub,
   });
-  const noPicture = !state.doc || !fs?.pictureTools;
-  /** Arrange group of Layout and Picture tools. */
-  const arrangeGroup = (id: string) => ({
-    id,
-    label: t('ribbon.groups.arrange'),
-    items: [
-      item('picture.position', 'commands.picture.position', <Image size={ICON} />),
-      custom(
-        'picture.wrapText',
-        <CommandMenu
-          label={t('commands.picture.wrapText')}
-          icon={<WrapText size={SMALL} />}
-          testId={`${id}-wrap-menu`}
-          disabled={noPicture}
-          entries={PICTURE_WRAPS.map((w) =>
-            menuEntry(
-              `picture.wrap.${w}`,
-              w === 'through' ? 'commands.picture.through' : `docChart.wrap.${w}`,
-            ),
-          )}
-        />,
-      ),
-      custom(
-        'picture.bringForward',
-        <CommandMenu
-          label={t('commands.arrange.forward')}
-          icon={<BringToFront size={SMALL} />}
-          testId={`${id}-forward-menu`}
-          disabled={noPicture}
-          entries={[
-            menuEntry('picture.order.forward', 'commands.arrange.forward'),
-            menuEntry('picture.order.front', 'commands.arrange.front'),
-          ]}
-        />,
-      ),
-      custom(
-        'picture.sendBackward',
-        <CommandMenu
-          label={t('commands.arrange.backward')}
-          icon={<SendToBack size={SMALL} />}
-          testId={`${id}-backward-menu`}
-          disabled={noPicture}
-          entries={[
-            menuEntry('picture.order.backward', 'commands.arrange.backward'),
-            menuEntry('picture.order.back', 'commands.arrange.back'),
-          ]}
-        />,
-      ),
-      custom(
-        'picture.align',
-        <CommandMenu
-          label={t('commands.picture.align')}
-          icon={<AlignHorizontalJustifyCenter size={SMALL} />}
-          testId={`${id}-align-menu`}
-          disabled={noPicture}
-          entries={PICTURE_ALIGNS.map((a) =>
-            menuEntry(`picture.align.${a}`, `docR3.align${a[0]!.toUpperCase()}${a.slice(1)}`),
-          )}
-        />,
-      ),
-      custom(
-        'picture.rotate',
-        <CommandMenu
-          label={t('commands.picture.rotate')}
-          icon={<RotateCw size={SMALL} />}
-          testId={`${id}-rotate-menu`}
-          disabled={noPicture}
-          entries={[
-            menuEntry('picture.rotate.right', 'docR3.rotateRight'),
-            menuEntry('picture.rotate.left', 'docR3.rotateLeft'),
-            menuEntry('picture.flip.vertical', 'docR3.flipVertical'),
-            menuEntry('picture.flip.horizontal', 'docR3.flipHorizontal'),
-          ]}
-        />,
-      ),
-    ],
-  });
-  const pictureTab: RibbonTab[] = picture.tab
-    ? [{ ...picture.tab, groups: [...picture.tab.groups, arrangeGroup('pictureArrange')] }]
-    : [];
   // Embedded / linked workbooks (CORE-EMBED-001): insert dialog, editing grid, update links.
   const objects = useObjectTools({
     labels: objectToolsLabels(t),
@@ -5224,6 +5079,60 @@ function EditorInner({
           },
         ]
       : [];
+  /** What the Design … View tabs are built from (docRibbonTabs.tsx). */
+  const docRibbon: DocRibbonContext = {
+    t,
+    item,
+    markupEntry,
+    state,
+    run: runCommand,
+    runFocus,
+    runDesign,
+    exec: (id) => void registry.execute(id, store.getState()),
+    onStyleSet: (id) => {
+      // Remembered for Set as Default (the design state does not report it).
+      documentStyleSet.current = id;
+    },
+    onNoteStep: (step) => {
+      void (async () => {
+        const c = controller.current;
+        const caret = store.getState().edit?.selection.focus;
+        const notes = (await c?.query({ cmd: 'notes' }))?.notes ?? [];
+        const pos = caret ? noteTarget(notes, step, caret) : null;
+        if (pos) {
+          await c?.run({ cmd: 'setSelection', selection: { anchor: pos, focus: pos } });
+        } else {
+          store.setState({ status: { kind: 'info', key: 'nextNote.none' } });
+        }
+        view.current?.focus();
+      })();
+    },
+    windows: {
+      title: state.doc?.name ?? '',
+      peers: windowTools.peers,
+      switchTo: windowTools.switchTo,
+    },
+    density,
+  };
+  // The callbacks of the context read refs when a command runs, never while rendering.
+  /* eslint-disable react-hooks/refs */
+  const docTabs = {
+    design: designTab(docRibbon),
+    layout: layoutTab(docRibbon, arrangeGroup(docRibbon, 'arrange', true)),
+    references: referencesTab(docRibbon),
+    review: reviewTab(docRibbon),
+    view: viewTab(docRibbon),
+    searchOnly: searchOnlyTab(docRibbon),
+  };
+  const pictureTab: RibbonTab[] = picture.tab
+    ? [
+        {
+          ...picture.tab,
+          groups: [...picture.tab.groups, arrangeGroup(docRibbon, 'pictureArrange', false)],
+        },
+      ]
+    : [];
+  /* eslint-enable react-hooks/refs */
   const contextTabs = [
     ...tableTab,
     ...objectTabs,
@@ -5872,287 +5781,9 @@ function EditorInner({
         },
       ],
     },
-    {
-      id: 'design',
-      label: t('ribbon.tabs.design'),
-      groups: [
-        {
-          id: 'documentFormatting',
-          label: t('ribbon.groups.documentFormatting'),
-          // Two rows as in word processors: theme, colours, fonts; spacing, effects below.
-          items: twoRows(4, [
-            custom('design.themes', <ThemeGallery run={runDesign} disabled={noDoc} />),
-            custom(
-              'design.documentStyleSets',
-              <DocumentStyleSetGallery
-                run={(c) => {
-                  // Remembered for Set as Default (the design state does not report it).
-                  if (c.cmd === 'applyDocumentStyleSet') documentStyleSet.current = c.id;
-                  return runCommand(c);
-                }}
-                disabled={noDoc}
-              />,
-            ),
-            custom(
-              'design.colors',
-              <ThemePartMenu part="colors" run={runDesign} disabled={noDoc} />,
-            ),
-            custom('design.fonts', <ThemePartMenu part="fonts" run={runDesign} disabled={noDoc} />),
-            custom('design.styleSets', <StyleSetGallery run={runCommand} disabled={noDoc} />),
-            custom(
-              'design.effects',
-              <ThemePartMenu part="effects" run={runCommand} disabled={noDoc} />,
-            ),
-            item(
-              'design.themeFile',
-              'fileVariants.applyThemeFile',
-              <FolderOpen size={ICON} />,
-              'small',
-            ),
-            item(
-              'design.saveThemeFile',
-              'fileVariants.saveThemeFile',
-              <Save size={ICON} />,
-              'small',
-            ),
-            item(
-              'design.setDefault',
-              'commands.design.setDefault',
-              <BadgeCheck size={ICON} />,
-              'small',
-            ),
-          ]),
-        },
-        {
-          id: 'pageBackground',
-          label: t('ribbon.groups.pageBackground'),
-          items: [
-            custom(
-              'design.watermark',
-              <WatermarkMenu
-                run={runCommand}
-                disabled={noDoc}
-                onCustom={() => void registry.execute('design.customWatermark', store.getState())}
-              />,
-            ),
-            custom(
-              'design.pageColor',
-              <ColorPicker
-                kind="shading"
-                label={t('commands.design.pageColor')}
-                testId="page-color"
-                value={null}
-                disabled={noDoc}
-                onPick={(hex) => void runFocus({ cmd: 'setPageColor', color: hex })}
-              />,
-            ),
-            item('design.pageBorders', 'commands.design.pageBorders', <Frame size={ICON} />),
-          ],
-        },
-      ],
-    },
-    {
-      id: 'layout',
-      label: t('ribbon.tabs.layout'),
-      groups: [
-        {
-          id: 'pageSetup',
-          label: t('ribbon.groups.pageSetup'),
-          items: [
-            item('layout.margins', 'commands.layout.margins', <Ruler size={ICON} />),
-            item(
-              'layout.orientation',
-              'commands.layout.orientation',
-              <RectangleHorizontal size={ICON} />,
-            ),
-            item('layout.size', 'commands.layout.size', <Scaling size={ICON} />),
-            item('layout.columns', 'commands.layout.columns', <Columns2 size={ICON} />),
-            item('layout.pageSetup', 'commands.layout.pageSetup', <Ruler size={ICON} />),
-            custom(
-              'layout.breaks',
-              <BreaksMenu disabled={noDoc} run={(cmd) => void runFocus(cmd)} />,
-            ),
-            sl('layout.lineNumbers', 'commands.layout.lineNumbers', <Rows4 size={SMALL} />),
-            sl('layout.hyphenation', 'commands.layout.hyphenation', <WrapText size={SMALL} />),
-            sl('layout.textDirection', 'commands.layout.textDirection', <RotateCw size={SMALL} />),
-          ],
-        },
-        {
-          // Indent and spacing boxes of the selected paragraphs.
-          id: 'layoutParagraph',
-          label: t('ribbon.groups.paragraph'),
-          launcher: {
-            id: 'format.paragraphDialog',
-            label: t('commands.format.paragraphDialog'),
-            onSelect: () => void registry.execute('format.paragraphDialog', store.getState()),
-          },
-          items: [
-            custom(
-              'layout.paragraph',
-              <LayoutParagraph
-                format={fs ?? null}
-                language={state.language}
-                disabled={noDoc}
-                run={(format) => void runFocus({ cmd: 'formatParagraph', format })}
-              />,
-            ),
-          ],
-        },
-        arrangeGroup('arrange'),
-      ],
-    },
-    {
-      id: 'references',
-      label: t('ribbon.tabs.references'),
-      groups: [
-        {
-          id: 'toc',
-          label: t('ribbon.groups.toc'),
-          items: [
-            item('references.insertToc', 'commands.references.insertToc', <ListTree size={ICON} />),
-            custom(
-              'references.addText',
-              <AddTextMenu disabled={noDoc} run={(cmd) => void runFocus(cmd)} />,
-            ),
-            sl('references.updateToc', 'commands.references.updateToc', <RefreshCw size={SMALL} />),
-            sl('references.removeToc', 'commands.references.removeToc', <Trash2 size={SMALL} />),
-          ],
-        },
-        {
-          id: 'footnotes',
-          label: t('ribbon.groups.footnotes'),
-          items: [
-            item('insert.footnote', 'commands.insert.footnote', <StickyNote size={ICON} />),
-            sl('insert.endnote', 'commands.insert.endnote', <StickyNote size={SMALL} />),
-            custom(
-              'references.nextFootnote',
-              <NextNoteMenu
-                disabled={noDoc}
-                onStep={(step) => {
-                  void (async () => {
-                    const c = controller.current;
-                    const caret = store.getState().edit?.selection.focus;
-                    const notes = (await c?.query({ cmd: 'notes' }))?.notes ?? [];
-                    const pos = caret ? noteTarget(notes, step, caret) : null;
-                    if (pos) {
-                      await c?.run({ cmd: 'setSelection', selection: { anchor: pos, focus: pos } });
-                    } else {
-                      store.setState({ status: { kind: 'info', key: 'nextNote.none' } });
-                    }
-                    view.current?.focus();
-                  })();
-                }}
-              />,
-            ),
-            sl('references.notes', 'commands.references.notes', <PanelRight size={SMALL} />),
-            s(
-              'references.convertNotes',
-              'commands.references.convertNotes',
-              <ArrowLeftRight size={SMALL} />,
-            ),
-          ],
-        },
-        {
-          id: 'captions',
-          label: t('ribbon.groups.captions'),
-          items: [
-            item(
-              'references.insertCaption',
-              'commands.references.insertCaption',
-              <Tag size={ICON} />,
-            ),
-            item(
-              'references.crossReference',
-              'commands.references.crossReference',
-              <Link2 size={ICON} />,
-            ),
-            s(
-              'references.tableOfFigures',
-              'commands.references.tableOfFigures',
-              <ListTree size={SMALL} />,
-            ),
-            s(
-              'references.updateFigures',
-              'commands.references.updateFigures',
-              <RefreshCw size={SMALL} />,
-            ),
-          ],
-        },
-        {
-          id: 'refIndex',
-          label: t('ribbon.groups.refIndex'),
-          items: [
-            item('references.markEntry', 'commands.references.markEntry', <Bookmark size={ICON} />),
-            s(
-              'references.insertIndex',
-              'commands.references.insertIndex',
-              <ListTree size={SMALL} />,
-            ),
-            s(
-              'references.updateIndex',
-              'commands.references.updateIndex',
-              <RefreshCw size={SMALL} />,
-            ),
-          ],
-        },
-        {
-          id: 'citations',
-          label: t('ribbon.groups.citations'),
-          items: [
-            item(
-              'references.insertCitation',
-              'commands.references.insertCitation',
-              <Quote size={ICON} />,
-            ),
-            s(
-              'references.manageSources',
-              'commands.references.manageSources',
-              <Library size={SMALL} />,
-            ),
-            custom(
-              'references.citationStyle',
-              <CitationStylePicker
-                run={runCommand}
-                disabled={noDoc || !!state.edit?.story}
-                refreshKey={`${state.doc?.name ?? ''}|${state.dialog ?? ''}`}
-              />,
-            ),
-            s(
-              'references.insertBibliography',
-              'commands.references.insertBibliography',
-              <BookOpen size={SMALL} />,
-            ),
-          ],
-        },
-        {
-          id: 'authorities',
-          label: t('ribbon.groups.authorities'),
-          items: [
-            item(
-              'references.markCitation',
-              'commands.references.markCitation',
-              <Scale size={ICON} />,
-            ),
-            s('references.insertToa', 'commands.references.insertToa', <ListTree size={SMALL} />),
-          ],
-        },
-        {
-          id: 'fields',
-          label: t('ribbon.groups.fields'),
-          items: [
-            item(
-              'references.updateFields',
-              'commands.references.updateFields',
-              <RefreshCw size={ICON} />,
-            ),
-            s('fields.toggleCodes', 'commands.fields.toggleCodes', <Braces size={SMALL} />),
-            s('fields.lock', 'commands.fields.lock', <Lock size={SMALL} />),
-            s('fields.unlock', 'commands.fields.unlock', <LockOpen size={SMALL} />),
-            s('fields.unlink', 'commands.fields.unlink', <Unlink size={SMALL} />),
-          ],
-        },
-      ],
-    },
+    docTabs.design,
+    docTabs.layout,
+    docTabs.references,
     {
       id: 'mailings',
       label: t('ribbon.tabs.mailings'),
@@ -6303,290 +5934,8 @@ function EditorInner({
         },
       ],
     },
-    {
-      id: 'review',
-      label: t('ribbon.tabs.review'),
-      groups: [
-        {
-          id: 'proofing',
-          label: t('ribbon.groups.proofing'),
-          items: [
-            item('review.spelling', 'commands.review.spelling', <SpellCheck size={ICON} />),
-            item('review.grammar', 'commands.review.grammar', <SpellCheck2 size={ICON} />),
-            item(
-              'review.spellingDialog',
-              'commands.review.spellingDialog',
-              <SpellCheck size={ICON} />,
-            ),
-            item('review.thesaurus', 'commands.review.thesaurus', <BookA size={ICON} />),
-            item('review.language', 'commands.review.language', <Languages size={ICON} />),
-            item('review.wordCount', 'commands.review.wordCount', <Hash size={ICON} />),
-            item('review.autoCorrect', 'commands.review.autoCorrect', <WandSparkles size={ICON} />),
-            item('review.checkDocument', 'inspect.command', <ClipboardCheck size={ICON} />),
-            item(
-              'review.checkAdminFormat',
-              'commands.review.checkAdminFormat',
-              <FileCheck2 size={ICON} />,
-            ),
-          ],
-        },
-        {
-          id: 'speech',
-          label: t('ribbon.groups.speech'),
-          items: [item('review.readAloud', 'commands.review.readAloud', <Volume2 size={ICON} />)],
-        },
-        {
-          id: 'language',
-          label: t('ribbon.groups.language'),
-          items: [
-            item('review.translate', 'commands.review.translate', <Languages size={ICON} />),
-            item(
-              'review.translateDocument',
-              'commands.review.translateDocument',
-              <FileText size={ICON} />,
-            ),
-          ],
-        },
-        {
-          id: 'ai',
-          label: t('ribbon.groups.ai'),
-          items: [item('ai.pane', 'commands.ai.pane', <Sparkles size={ICON} />)],
-        },
-        {
-          id: 'tracking',
-          label: t('ribbon.groups.tracking'),
-          // Two rows: the switch, lock and markup mode on top; what is shown below.
-          items: twoRows(5, [
-            item(
-              'review.trackChanges',
-              'commands.review.trackChanges',
-              <FilePenLine size={ICON} />,
-            ),
-            s('review.lockTracking', 'commands.review.lockTracking', <Lock size={SMALL} />),
-            s(
-              'review.moveParagraphUp',
-              'commands.review.moveParagraphUp',
-              <ArrowUpToLine size={SMALL} />,
-            ),
-            s(
-              'review.moveParagraphDown',
-              'commands.review.moveParagraphDown',
-              <ArrowDownToLine size={SMALL} />,
-            ),
-            custom(
-              'review.markupMode',
-              <MarkupModeSelect
-                disabled={noDoc}
-                entries={(
-                  [
-                    ['review.markup.simple', 'commands.review.markupSimple'],
-                    ['review.markup.all', 'commands.review.markupAll'],
-                    ['review.markup.none', 'commands.review.markupNone'],
-                    ['review.markup.original', 'commands.review.markupOriginal'],
-                  ] as const
-                ).map(([id, key]) => markupEntry(id, key))}
-              />,
-            ),
-            custom(
-              'review.showMarkup',
-              <ShowMarkupMenu
-                disabled={noDoc}
-                entries={(
-                  [
-                    ['review.markup.insDel', 'commands.review.markupInsDel'],
-                    ['review.markup.formatting', 'commands.review.markupFormatting'],
-                    ['review.markup.comments', 'commands.review.markupComments'],
-                    ['review.markup.balloons', 'commands.review.markupBalloons'],
-                  ] as const
-                ).map(([id, key]) => markupEntry(id, key))}
-                reviewers={reviewersOf(state.review)}
-                hidden={state.review?.markup?.hiddenReviewers ?? []}
-                onReviewers={(hiddenReviewers) =>
-                  void runCommand({ cmd: 'setMarkup', hiddenReviewers })
-                }
-              />,
-            ),
-            s('review.reviewingPane', 'commands.review.reviewingPane', <PanelLeft size={SMALL} />),
-            s(
-              'review.reviewingPaneBottom',
-              'commands.review.reviewingPaneBottom',
-              <PanelBottom size={SMALL} />,
-            ),
-            s('review.pane', 'commands.review.pane', <PanelRight size={SMALL} />),
-          ]),
-        },
-        {
-          id: 'changes',
-          label: t('ribbon.groups.changes'),
-          items: [
-            item('review.accept', 'commands.review.accept', <Check size={ICON} />),
-            item('review.reject', 'commands.review.reject', <CircleX size={ICON} />),
-            s('review.acceptAll', 'commands.review.acceptAll', <CheckCheck size={SMALL} />),
-            s('review.rejectAll', 'commands.review.rejectAll', <X size={SMALL} />),
-            s('review.previous', 'commands.review.previous', <ChevronLeft size={SMALL} />),
-            s('review.next', 'commands.review.next', <ChevronRight size={SMALL} />),
-          ],
-        },
-        {
-          id: 'compare',
-          label: t('ribbon.groups.compare'),
-          items: [
-            item('review.compare', 'commands.review.compare', <GitCompare size={ICON} />),
-            item('review.combine', 'commands.review.combine', <GitMerge size={ICON} />),
-            item('review.versions', 'commands.review.versions', <History size={ICON} />),
-          ],
-        },
-        {
-          id: 'comments',
-          label: t('ribbon.groups.comments'),
-          items: [
-            item(
-              'review.newComment',
-              'commands.review.newComment',
-              <MessageSquarePlus size={ICON} />,
-            ),
-            item('review.comments', 'commands.review.comments', <MessagesSquare size={ICON} />),
-            s(
-              'review.resolveComment',
-              'commands.review.resolveComment',
-              <CircleCheck size={SMALL} />,
-            ),
-            s('review.deleteComment', 'commands.review.deleteComment', <X size={SMALL} />),
-            s(
-              'review.deleteAllComments',
-              'commands.review.deleteAllComments',
-              <ListX size={SMALL} />,
-            ),
-            s(
-              'review.previousComment',
-              'commands.review.previousComment',
-              <ChevronLeft size={SMALL} />,
-            ),
-            s('review.nextComment', 'commands.review.nextComment', <ChevronRight size={SMALL} />),
-          ],
-        },
-        {
-          id: 'protect',
-          label: t('ribbon.groups.protect'),
-          items: [
-            item('review.savePassword', 'commands.review.savePassword', <KeyRound size={ICON} />),
-            item(
-              'review.protectForms',
-              'commands.review.protectForms',
-              <LockKeyhole size={ICON} />,
-            ),
-          ],
-        },
-      ],
-    },
-    {
-      id: 'view',
-      label: t('ribbon.tabs.view'),
-      groups: [
-        {
-          id: 'views',
-          label: t('ribbon.groups.views'),
-          items: [
-            item('view.readMode', 'commands.view.readMode', <BookOpen size={ICON} />),
-            item('view.printLayout', 'commands.view.printLayout', <FileText size={ICON} />),
-            item('view.webLayout', 'commands.view.webLayout', <Globe size={ICON} />),
-            // As word processors: three large views, the others small with their names.
-            sl('view.outline', 'commands.view.outline', <ListTree size={SMALL} />),
-            sl('view.draft', 'commands.view.draft', <ScrollText size={SMALL} />),
-            sl('view.focus', 'commands.view.focus', <Focus size={SMALL} />),
-            sl('view.focusedReader', 'commands.view.focusedReader', <BookOpenText size={SMALL} />),
-          ],
-        },
-        {
-          id: 'pageMovement',
-          label: t('ribbon.groups.pageMovement'),
-          items: [
-            item(
-              'view.pageMovementVertical',
-              'commands.view.pageMovementVertical',
-              <ArrowDownUp size={ICON} />,
-            ),
-            item(
-              'view.pageMovementSide',
-              'commands.view.pageMovementSide',
-              <ArrowLeftRight size={ICON} />,
-            ),
-          ],
-        },
-        {
-          id: 'show',
-          label: t('ribbon.groups.show'),
-          items: [
-            item('view.navigationPane', 'commands.view.navigationPane', <PanelLeft size={ICON} />),
-            item('view.stylesPane', 'commands.view.stylesPane', <Palette size={ICON} />),
-            item('view.formattingMarks', 'commands.view.formattingMarks', <Pilcrow size={ICON} />),
-            sl('view.gridlines', 'commands.view.gridlines', <Grid3x3 size={SMALL} />),
-          ],
-        },
-        {
-          id: 'zoom',
-          label: t('ribbon.groups.zoom'),
-          items: [
-            item('view.zoomDialog', 'commands.view.zoomDialog', <Search size={ICON} />),
-            item('view.zoomIn', 'commands.view.zoomIn', <ZoomIn size={ICON} />),
-            item('view.zoomOut', 'commands.view.zoomOut', <ZoomOut size={ICON} />),
-            item(
-              'view.zoomReset',
-              'commands.view.zoomReset',
-              <span style={{ fontWeight: 700, fontSize: 13 }}>1:1</span>,
-            ),
-            sl('view.onePage', 'commands.view.onePage', <FileIcon size={SMALL} />),
-            sl('view.multiplePages', 'commands.view.multiplePages', <Columns2 size={SMALL} />),
-            sl('view.fitWidth', 'commands.view.pageWidth', <Maximize2 size={SMALL} />),
-          ],
-        },
-        {
-          id: 'appearance',
-          label: t('ribbon.groups.appearance'),
-          items: [
-            item('view.ruler', 'commands.view.ruler', <Ruler size={ICON} />),
-            item('view.collaborators', 'commands.view.collaborators', <Users size={ICON} />),
-            item('view.toggleTheme', 'commands.view.toggleTheme', <MoonStar size={ICON} />),
-            item('view.density', `commands.view.densityIs.${density}`, <Rows4 size={ICON} />),
-            item('view.toggleLanguage', 'commands.view.toggleLanguage', <Languages size={ICON} />),
-          ],
-        },
-        {
-          id: 'window',
-          label: t('ribbon.groups.window'),
-          items: [
-            item('window.new', 'commands.window.new', <AppWindow size={ICON} />),
-            item('window.arrangeAll', 'commands.window.arrangeAll', <LayoutGrid size={ICON} />),
-            item('window.split', 'commands.window.split', <Rows2 size={ICON} />),
-            item('window.sideBySide', 'commands.window.sideBySide', <Columns2 size={ICON} />),
-            custom(
-              'window.switch',
-              <SwitchWindowsMenu
-                title={state.doc?.name ?? ''}
-                peers={windowTools.peers}
-                onSwitch={windowTools.switchTo}
-              />,
-            ),
-            item('window.syncScroll', 'commands.window.syncScroll', <ArrowDownUp size={ICON} />),
-            item(
-              'window.resetPosition',
-              'commands.window.resetPosition',
-              <RotateCcw size={ICON} />,
-            ),
-          ],
-        },
-        {
-          id: 'automation',
-          label: t('ribbon.groups.automation'),
-          items: [
-            item('script.editor', 'commands.view.scriptEditor', <SquareTerminal size={ICON} />),
-            sl('script.record', 'commands.view.recordScript', <CircleDot size={SMALL} />),
-            sl('script.convertVba', 'commands.view.convertVba', <FileCode2 size={SMALL} />),
-            sl('script.viewMacros', 'commands.view.viewMacros', <FileSearch size={SMALL} />),
-          ],
-        },
-      ],
-    },
+    docTabs.review,
+    docTabs.view,
     {
       // Developer: content controls, XML mapping and the classic (legacy) form fields with
       // form protection, as word processors keep them out of Insert.
@@ -7231,7 +6580,7 @@ function EditorInner({
       {app === 'doc' ? (
         <>
           <CommandSearch
-            tabs={[...tabs, ...contextTabs]}
+            tabs={[...tabs, ...contextTabs, docTabs.searchOnly]}
             open={searchOpen}
             onClose={() => {
               setSearchOpen(false);

@@ -115,7 +115,15 @@
   cursor: pointer;
 }
 
+.modeField {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 4px;
+}
+
 .modeSelect {
+  width: 146px;
+  height: 24px;
   font-size: 12px;
-  max-width: 190px;
 }

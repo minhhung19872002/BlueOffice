@@ -14,7 +14,7 @@ import type {
   WatermarkSpec,
 } from '@blueoffice/platform';
 import { Dialog, Popover } from '@blueoffice/ui';
-import { ChevronDown, Droplets, Palette, Rows3 } from 'lucide-react';
+import { ChevronDown } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import styles from './Editor.module.css';
 import own from './PageBackgroundDialogs.module.css';
@@ -337,131 +337,110 @@ export function BorderPreview({ spec }: { spec: PageBordersSpec | null }) {
   );
 }
 
-/** Watermark dropdown: text presets, custom watermark, remove. */
-export function WatermarkMenu({
+/** Content of Design › Watermark ▾: text presets, custom watermark, remove. */
+export function WatermarkPanel({
   run,
-  disabled,
+  close,
   onCustom,
 }: {
   run: Run;
-  disabled: boolean;
+  close: () => void;
   onCustom: () => void;
 }) {
   const { t } = useTranslation();
   return (
-    <Popover
-      label={t('commands.design.watermark')}
-      disabled={disabled}
-      testId="watermark-menu"
-      trigger={
-        <>
-          <Droplets size={16} />
-          <span className={own.triggerLabel}>{t('commands.design.watermark')}</span>
-          <ChevronDown size={12} />
-        </>
-      }
-    >
-      {(close) => (
-        <div className={styles.menu} role="menu">
-          {WATERMARK_PRESETS.map((p) => (
-            <button
-              key={p}
-              type="button"
-              role="menuitem"
-              data-preset={p}
-              className={own.preset}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => {
-                close();
-                void run({ cmd: 'setWatermark', watermark: { text: t(`design.presets.${p}`) } });
-              }}
-            >
-              <span className={own.presetSample}>{t(`design.presets.${p}`)}</span>
-            </button>
-          ))}
-          <button
-            type="button"
-            role="menuitem"
-            data-command="design.customWatermark"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => {
-              close();
-              onCustom();
-            }}
-          >
-            {t('commands.design.customWatermark')}
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            data-command="design.removeWatermark"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => {
-              close();
-              void run({ cmd: 'setWatermark' });
-            }}
-          >
-            {t('commands.design.removeWatermark')}
-          </button>
-        </div>
-      )}
-    </Popover>
-  );
-}
-
-function ThemeList({ run, close }: { run: Run; close: () => void }) {
-  const { t } = useTranslation();
-  const design = useDesign(run);
-  if (!design) return <div className={styles.hint}>…</div>;
-  return (
-    <div className={own.gallery} role="menu">
-      {design.themes.map((th) => (
+    <div className={styles.menu} role="menu">
+      {WATERMARK_PRESETS.map((p) => (
         <button
-          key={th.id}
+          key={p}
           type="button"
-          role="menuitemradio"
-          aria-checked={design.theme === th.id}
-          data-theme-id={th.id}
-          className={own.galleryItem}
+          role="menuitem"
+          data-preset={p}
+          className={own.preset}
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => {
             close();
-            void run({ cmd: 'applyTheme', id: th.id });
+            void run({ cmd: 'setWatermark', watermark: { text: t(`design.presets.${p}`) } });
           }}
         >
-          <span className={own.galleryName}>{t(`design.themes.${th.id}`)}</span>
-          <span className={own.swatches}>
-            {th.colors.slice(4, 10).map((c) => (
-              <span key={c} className={own.swatch} style={{ background: `#${c}` }} />
-            ))}
-          </span>
-          <span className={styles.hint}>
-            {t('design.themeFonts', { major: th.major, minor: th.minor })}
-          </span>
+          <span className={own.presetSample}>{t(`design.presets.${p}`)}</span>
         </button>
       ))}
+      <button
+        type="button"
+        role="menuitem"
+        data-command="design.customWatermark"
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => {
+          close();
+          onCustom();
+        }}
+      >
+        {t('commands.design.customWatermark')}
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        data-command="design.removeWatermark"
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => {
+          close();
+          void run({ cmd: 'setWatermark' });
+        }}
+      >
+        {t('commands.design.removeWatermark')}
+      </button>
     </div>
   );
 }
 
-/** Theme gallery (BlueOffice themes: own palettes and font pairs). */
-export function ThemeGallery({ run, disabled }: { run: Run; disabled: boolean }) {
+/** Content of Design › Themes ▾ (BlueOffice themes: own palettes and font pairs), then `actions`. */
+export function ThemePanel({
+  run,
+  close,
+  actions,
+}: {
+  run: Run;
+  close: () => void;
+  actions?: ReactNode;
+}) {
   const { t } = useTranslation();
+  const design = useDesign(run);
   return (
-    <Popover
-      label={t('commands.design.themes')}
-      disabled={disabled}
-      testId="theme-gallery"
-      trigger={
-        <>
-          <Palette size={16} />
-          <span className={own.triggerLabel}>{t('commands.design.themes')}</span>
-          <ChevronDown size={12} />
-        </>
-      }
-    >
-      {(close) => <ThemeList run={run} close={close} />}
-    </Popover>
+    <>
+      {design ? (
+        <div className={own.gallery} role="menu">
+          {design.themes.map((th) => (
+            <button
+              key={th.id}
+              type="button"
+              role="menuitemradio"
+              aria-checked={design.theme === th.id}
+              data-theme-id={th.id}
+              className={own.galleryItem}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                close();
+                void run({ cmd: 'applyTheme', id: th.id });
+              }}
+            >
+              <span className={own.galleryName}>{t(`design.themes.${th.id}`)}</span>
+              <span className={own.swatches}>
+                {th.colors.slice(4, 10).map((c) => (
+                  <span key={c} className={own.swatch} style={{ background: `#${c}` }} />
+                ))}
+              </span>
+              <span className={styles.hint}>
+                {t('design.themeFonts', { major: th.major, minor: th.minor })}
+              </span>
+            </button>
+          ))}
+        </div>
+      ) : (
+        <div className={styles.hint}>…</div>
+      )}
+      {actions}
+    </>
   );
 }
 
@@ -483,112 +462,144 @@ export const DOCUMENT_STYLE_SETS: {
   { id: 'bold', title: [72, true, false], heading1: [36, true, false] },
 ];
 
-/** The miniature-page tiles of the document style sets. */
-export function DocumentStyleSetGallery({ run, disabled }: { run: Run; disabled: boolean }) {
+/** Miniature pages of the document style sets, one button each. */
+function StyleSetTiles({
+  run,
+  close,
+  disabled,
+  scale,
+  role,
+}: {
+  run: Run;
+  close?: () => void;
+  disabled?: boolean;
+  scale: number;
+  /** `menuitem` in the drop-down; plain buttons on the ribbon. */
+  role?: 'menuitem';
+}) {
   const { t } = useTranslation();
-  const look = ([size, bold, caps]: [number, boolean, boolean], scale: number) => ({
+  const look = ([size, bold, caps]: [number, boolean, boolean]) => ({
     fontSize: `${Math.max(5, (size / 2) * scale)}px`,
     fontWeight: bold ? 700 : 400,
     textTransform: caps ? ('uppercase' as const) : undefined,
   });
-  return (
+  return DOCUMENT_STYLE_SETS.map((set) => (
+    <button
+      key={set.id}
+      type="button"
+      role={role}
+      data-document-style-set={set.id}
+      className={own.styleSetTile}
+      title={t(`design.documentStyleSets.${set.id}`)}
+      aria-label={t(`design.documentStyleSets.${set.id}`)}
+      disabled={disabled}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={() => {
+        close?.();
+        void run({ cmd: 'applyDocumentStyleSet', id: set.id });
+      }}
+    >
+      <span className={own.miniPage} aria-hidden="true">
+        <span className={own.miniTitle} style={look(set.title)}>
+          {t('design.sampleTitle')}
+        </span>
+        <span className={own.miniHeading} style={look(set.heading1)}>
+          {t('design.sampleHeading')}
+        </span>
+        <span className={own.miniBody} style={{ gap: '2px' }}>
+          {[0, 1, 2].map((i) => (
+            <span key={i} />
+          ))}
+        </span>
+      </span>
+      {role && <span className={own.styleSetName}>{t(`design.documentStyleSets.${set.id}`)}</span>}
+    </button>
+  ));
+}
+
+/**
+ * Design › Style Set: the document style sets as page tiles on the ribbon (fewer in a narrow
+ * window, see the style sheet) and, under the arrow, all of them with their names.
+ */
+export function DocumentStyleSetGallery({
+  run,
+  disabled,
+  compact,
+}: {
+  run: Run;
+  disabled: boolean;
+  /** Only the drop-down (the one-row ribbon). */
+  compact?: boolean;
+}) {
+  const { t } = useTranslation();
+  const label = t('commands.design.documentStyleSets');
+  const more = (
     <Popover
-      label={t('commands.design.documentStyleSets')}
+      label={label}
       disabled={disabled}
       testId="document-style-sets"
+      menuId="design.documentStyleSets"
+      className={compact ? undefined : own.stripMore}
       trigger={
-        <>
-          <Rows3 size={16} />
-          <span className={own.triggerLabel}>{t('commands.design.documentStyleSets')}</span>
-          <ChevronDown size={12} />
-        </>
+        compact ? (
+          <>
+            <span className={own.triggerLabel}>{label}</span>
+            <ChevronDown size={12} />
+          </>
+        ) : (
+          <ChevronDown size={14} />
+        )
       }
     >
       {(close) => (
-        <div className={own.styleSetGallery} role="menu">
-          {DOCUMENT_STYLE_SETS.map((set) => (
-            <button
-              key={set.id}
-              type="button"
-              role="menuitem"
-              data-document-style-set={set.id}
-              className={own.styleSetTile}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => {
-                close();
-                void run({ cmd: 'applyDocumentStyleSet', id: set.id });
-              }}
-            >
-              <span className={own.miniPage} aria-hidden="true">
-                <span className={own.miniTitle} style={look(set.title, 0.33)}>
-                  {t('design.sampleTitle')}
-                </span>
-                <span className={own.miniHeading} style={look(set.heading1, 0.33)}>
-                  {t('design.sampleHeading')}
-                </span>
-                <span className={own.miniBody} style={{ gap: '2px' }}>
-                  {[0, 1, 2].map((i) => (
-                    <span key={i} />
-                  ))}
-                </span>
-              </span>
-              <span className={own.styleSetName}>{t(`design.documentStyleSets.${set.id}`)}</span>
-            </button>
-          ))}
+        <div className={own.styleSetGallery} role="menu" aria-label={label}>
+          <StyleSetTiles run={run} close={close} scale={0.33} role="menuitem" />
         </div>
       )}
     </Popover>
   );
+  if (compact) return more;
+  return (
+    <div className={own.strip} role="group" aria-label={label} data-testid="style-set-strip">
+      <StyleSetTiles run={run} disabled={disabled} scale={0.46} />
+      {more}
+    </div>
+  );
 }
 
-/** Style set gallery (paragraph spacing presets). */
-export function StyleSetGallery({ run, disabled }: { run: Run; disabled: boolean }) {
+/** Content of Design › Paragraph Spacing ▾ (paragraph spacing presets). */
+export function StyleSetPanel({ run, close }: { run: Run; close: () => void }) {
   const { t } = useTranslation();
   return (
-    <Popover
-      label={t('commands.design.styleSets')}
-      disabled={disabled}
-      testId="style-set-gallery"
-      trigger={
-        <>
-          <Rows3 size={16} />
-          <span className={own.triggerLabel}>{t('commands.design.styleSets')}</span>
-          <ChevronDown size={12} />
-        </>
-      }
-    >
-      {(close) => (
-        <div className={own.styleSetGallery} role="menu">
-          {Object.entries(STYLE_SET_SPACING).map(([id, [after, line]]) => (
-            <button
-              key={id}
-              type="button"
-              role="menuitem"
-              data-style-set={id}
-              className={own.styleSetTile}
-              title={t('design.styleSetHint', { after, line })}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => {
-                close();
-                void run({ cmd: 'applyStyleSet', id });
-              }}
-            >
-              {/* A miniature page: title, heading and body lines spaced like the set. */}
-              <span className={own.miniPage} aria-hidden="true">
-                <span className={own.miniTitle}>{t('design.sampleTitle')}</span>
-                <span className={own.miniHeading}>{t('design.sampleHeading')}</span>
-                <span className={own.miniBody} style={{ gap: `${1 + after / 4}px` }}>
-                  {[0, 1, 2, 3].map((i) => (
-                    <span key={i} style={{ marginBottom: (line - 1) * 3 }} />
-                  ))}
-                </span>
-              </span>
-              <span className={own.styleSetName}>{t(`design.styleSets.${id}`)}</span>
-            </button>
-          ))}
-        </div>
-      )}
-    </Popover>
+    <div className={own.styleSetGallery} role="menu">
+      {Object.entries(STYLE_SET_SPACING).map(([id, [after, line]]) => (
+        <button
+          key={id}
+          type="button"
+          role="menuitem"
+          data-style-set={id}
+          className={own.styleSetTile}
+          title={t('design.styleSetHint', { after, line })}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => {
+            close();
+            void run({ cmd: 'applyStyleSet', id });
+          }}
+        >
+          {/* A miniature page: title, heading and body lines spaced like the set. */}
+          <span className={own.miniPage} aria-hidden="true">
+            <span className={own.miniTitle}>{t('design.sampleTitle')}</span>
+            <span className={own.miniHeading}>{t('design.sampleHeading')}</span>
+            <span className={own.miniBody} style={{ gap: `${1 + after / 4}px` }}>
+              {[0, 1, 2, 3].map((i) => (
+                <span key={i} style={{ marginBottom: (line - 1) * 3 }} />
+              ))}
+            </span>
+          </span>
+          <span className={own.styleSetName}>{t(`design.styleSets.${id}`)}</span>
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -1178,58 +1189,42 @@ const THEME_EFFECTS = [
 ] as const;
 
 /**
- * Design › Colors / Fonts / Effects: one part of a theme (its twelve colours, its heading
- * and body fonts, or an effect set) without the rest, as word processors offer beside the
- * theme gallery (DrawingML clrScheme / fontScheme / fmtScheme, ECMA-376 Part 1, §20.1.4).
+ * Content of Design › Colors / Fonts / Effects ▾: one part of a theme (its twelve colours, its
+ * heading and body fonts, or an effect set) without the rest, as word processors offer beside
+ * the theme gallery (DrawingML clrScheme / fontScheme / fmtScheme, ECMA-376 Part 1, §20.1.4).
  */
-export function ThemePartMenu({
+export function ThemePartPanel({
   part,
   run,
-  disabled,
+  close,
 }: {
   part: 'colors' | 'fonts' | 'effects';
   run: Run;
-  disabled: boolean;
+  close: () => void;
 }) {
   const { t } = useTranslation();
   const label = t(`commands.design.${part}`);
-  return (
-    <Popover
-      label={label}
-      disabled={disabled}
-      testId={`theme-${part}`}
-      trigger={
-        <>
-          <span className={own.triggerLabel}>{label}</span>
-          <ChevronDown size={12} />
-        </>
-      }
-    >
-      {(close) =>
-        part === 'effects' ? (
-          <div className={own.gallery} role="menu" aria-label={label}>
-            {THEME_EFFECTS.map((id) => (
-              <button
-                key={id}
-                type="button"
-                role="menuitem"
-                data-effects-id={id}
-                className={own.galleryItem}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => {
-                  close();
-                  void run({ cmd: 'applyThemeEffects', id });
-                }}
-              >
-                <span className={own.galleryName}>{t(`design.effects.${id}`)}</span>
-              </button>
-            ))}
-          </div>
-        ) : (
-          <ThemePartList part={part} run={run} close={close} label={label} />
-        )
-      }
-    </Popover>
+  return part === 'effects' ? (
+    <div className={own.gallery} role="menu" aria-label={label}>
+      {THEME_EFFECTS.map((id) => (
+        <button
+          key={id}
+          type="button"
+          role="menuitem"
+          data-effects-id={id}
+          className={own.galleryItem}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => {
+            close();
+            void run({ cmd: 'applyThemeEffects', id });
+          }}
+        >
+          <span className={own.galleryName}>{t(`design.effects.${id}`)}</span>
+        </button>
+      ))}
+    </div>
+  ) : (
+    <ThemePartList part={part} run={run} close={close} label={label} />
   );
 }
 

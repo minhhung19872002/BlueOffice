@@ -6,6 +6,41 @@ import { Popover, Ribbon } from '../src';
 afterEach(cleanup);
 
 describe('Ribbon', () => {
+  it('stacks named small buttons in a column when the group asks for it', () => {
+    const small = (id: string, labelled: boolean) => ({
+      id,
+      label: id,
+      size: 'small' as const,
+      labelled,
+      onSelect: () => {},
+    });
+    const columns = (labelled: boolean) => {
+      const { container, unmount } = render(
+        <Ribbon
+          tabs={[
+            {
+              id: 'home',
+              label: 'Home',
+              groups: [
+                {
+                  id: 'editing',
+                  label: 'Editing',
+                  smallColumns: true,
+                  items: ['x.a', 'x.b', 'x.c'].map((id) => small(id, labelled)),
+                },
+              ],
+            },
+          ]}
+        />,
+      );
+      const n = container.querySelectorAll('[class*="smallColumn"]').length;
+      unmount();
+      return n;
+    };
+    expect(columns(true)).toBe(1);
+    expect(columns(false)).toBe(0);
+  });
+
   it('splits a large button with a menu: the icon runs it, the name opens the menu', () => {
     const paste = vi.fn();
     const special = vi.fn();

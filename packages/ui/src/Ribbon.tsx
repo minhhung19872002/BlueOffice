@@ -478,7 +478,8 @@ function RibbonGroupView({ group, level }: { group: RibbonGroup; level: Collapse
  * small button stays as it is.
  */
 function withSmallColumns(items: RibbonItem[]): (RibbonItem | RibbonItem[])[] {
-  if (!items.some((i) => i.size !== 'small')) return items;
+  // A group of small icons only keeps its row; named ones stack (Find / Replace / Select).
+  if (!items.some((i) => i.size !== 'small' || i.labelled)) return items;
   const out: (RibbonItem | RibbonItem[])[] = [];
   let run: RibbonItem[] = [];
   const flush = () => {

@@ -5579,6 +5579,7 @@ function EditorInner({
         {
           id: 'editing',
           label: t('ribbon.groups.editing'),
+          smallColumns: true,
           items: [
             // Find, Replace and Select with their names, as desktop word processors show them;
             // Go To stays on Ctrl+G and in Find a command.

@@ -353,6 +353,11 @@
   font-size: 12px;
 }
 
+/* Desktop on Windows has room for the whole default font name (Times New Roman). */
+:global(:root[data-os='windows']:not([data-density])) .fontFamily {
+  width: 144px;
+}
+
 /* The one-row ribbon of the web look keeps a narrower font box (theme.css light chrome), so
    the paragraph commands stay on the row as online. */
 :global(:root[data-chrome='light']) :global([data-simplified='true']) .fontFamily {

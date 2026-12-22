@@ -1,22 +1,4 @@
 import type { RibbonTab } from '@blueoffice/ui';
-import {
-  Captions,
-  Cast,
-  Circle,
-  CircleOff,
-  Eraser,
-  Mic,
-  Link2,
-  ListVideo,
-  MonitorPlay,
-  Play,
-  Presentation,
-  Radio,
-  Settings2,
-  Smartphone,
-  Timer,
-  TimerOff,
-} from 'lucide-react';
 import type { ReactNode } from 'react';
 
 type Item = (
@@ -39,7 +21,11 @@ export function slideShowTab(
   narration = false,
   captions = false,
 ): RibbonTab {
-  const sm = 'small' as const;
+  const check = (id: string, label: string, on: boolean) => ({
+    ...item(id, label, null, 'small', on),
+    labelled: true,
+    checkbox: true,
+  });
   return {
     id: 'slideShow',
     label: t('showTools.tab'),
@@ -48,82 +34,63 @@ export function slideShowTab(
         id: 'showStart',
         label: t('showTools.groupStart'),
         items: [
-          item('show.fromStart', t('showTools.fromStart'), <Play size={18} />),
-          item('show.fromCurrent', t('showTools.fromCurrent'), <MonitorPlay size={16} />, sm),
-          item('show.presenter', t('showTools.presenter'), <Presentation size={16} />, sm),
-          item('show.customShows', t('showTools.customShows'), <ListVideo size={16} />, sm),
+          item('show.fromStart', t('showTools.fromStart'), null),
+          item('show.fromCurrent', t('showTools.fromCurrent'), null),
+          {
+            ...item('show.customShows', t('showTools.customShows'), null),
+            menu: [
+              item('show.customShows', t('showTools.customShows'), null),
+              item('show.linkCustom', t('showTools.linkShape'), null),
+            ],
+          },
         ],
       },
       {
         id: 'showSetup',
         label: t('showTools.groupSetup'),
         items: [
-          item('show.setup', t('showTools.setup'), <Settings2 size={18} />),
-          item('show.rehearse', t('showTools.rehearse'), <Timer size={16} />, sm),
-          item('show.useTimings', t('showTools.useTimings'), <Timer size={16} />, sm, useTimings),
-          item('show.linkCustom', t('showTools.linkShape'), <Link2 size={16} />, sm),
-        ],
-      },
-      {
-        // Recording the show (SLIDE-REC-001).
-        id: 'showRecord',
-        label: t('showRecord.groupRecord'),
-        items: [
-          item('show.recordFromCurrent', t('showRecord.recordFromCurrent'), <Circle size={18} />),
-          item('show.recordFromStart', t('showRecord.recordFromStart'), <Circle size={16} />, sm),
-          item(
-            'show.playNarration',
-            t('showRecord.playNarration'),
-            <Mic size={16} />,
-            sm,
-            narration,
-          ),
-          item(
-            'show.clearRecordingCurrent',
-            t('showRecord.clearRecordingCurrent'),
-            <Eraser size={16} />,
-            sm,
-          ),
-          item(
-            'show.clearRecordingAll',
-            t('showRecord.clearRecordingAll'),
-            <CircleOff size={16} />,
-            sm,
-          ),
-          item(
-            'show.clearTimingCurrent',
-            t('showRecord.clearTimingCurrent'),
-            <TimerOff size={16} />,
-            sm,
-          ),
-          item('show.clearTimingAll', t('showRecord.clearTimingAll'), <TimerOff size={16} />, sm),
+          item('show.setup', t('showTools.setup'), null),
+          item('slide.hide', t('slideEditor.hideSlide'), null),
+          item('show.rehearse', t('showTools.rehearse'), null),
+          {
+            // Recording the show (SLIDE-REC-001).
+            ...item('show.recordFromCurrent', t('showRecord.groupRecord'), null),
+            tooltip: t('showRecord.recordFromCurrent'),
+            menu: [
+              item('show.recordFromCurrent', t('showRecord.recordFromCurrent'), null),
+              item('show.recordFromStart', t('showRecord.recordFromStart'), null),
+              item('show.clearTimingCurrent', t('showRecord.clearTimingCurrent'), null),
+              item('show.clearTimingAll', t('showRecord.clearTimingAll'), null),
+              item('show.clearRecordingCurrent', t('showRecord.clearRecordingCurrent'), null),
+              item('show.clearRecordingAll', t('showRecord.clearRecordingAll'), null),
+            ],
+          },
+          check('show.playNarration', t('showRecord.playNarration'), narration),
+          check('show.useTimings', t('showTools.useTimings'), useTimings),
         ],
       },
       {
         id: 'showScreens',
         label: t('showTools.groupScreens'),
-        items: [item('show.audience', t('showTools.audience'), <Cast size={18} />)],
+        items: [
+          item('show.presenter', t('showTools.presenter'), null),
+          item('show.audience', t('showTools.audience'), null),
+        ],
       },
       {
         // Phone remote, online presentation, live subtitles (SLIDE-REMOTE-001).
         id: 'showRemote',
         label: t('remoteShow.groupRemote'),
         items: [
-          item('show.remote', t('remoteShow.remoteControl'), <Smartphone size={18} />),
-          item('show.online', t('remoteShow.online'), <Radio size={16} />, sm),
-          item(
-            'show.captions',
-            t('remoteShow.captionsToggle'),
-            <Captions size={16} />,
-            sm,
-            captions,
-          ),
-          item(
-            'show.captionSettings',
-            t('remoteShow.captionSettings'),
-            <Settings2 size={16} />,
-            sm,
-          ),
+          item('show.remote', t('remoteShow.remoteControl'), null),
+          item('show.online', t('remoteShow.online'), null),
+          {
+            ...item('show.captions', t('remoteShow.captionsToggle'), null, 'large', captions),
+            menu: [
+              item('show.captions', t('remoteShow.captionsToggle'), null, 'large', captions),
+              item('show.captionSettings', t('remoteShow.captionSettings'), null),
+            ],
+          },
         ],
       },
     ],

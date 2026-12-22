@@ -30,8 +30,7 @@ test('BlueSlide: a design suggestion is applied, undone and saved', async ({ pag
   await expect(page.getByTestId('slide-status')).toHaveText('Slide 2 / 3');
 
   // The objects of the slide in the Selection pane show the accent shapes a layout adds.
-  await page.getByRole('tab', { name: 'Sắp xếp' }).click();
-  await cmd(page, 'view.selectionPane').click();
+  await page.keyboard.press('Alt+F10');
   const objects = page.getByTestId('selection-item');
   await expect(objects.first()).toBeVisible();
   const before = await objects.count();

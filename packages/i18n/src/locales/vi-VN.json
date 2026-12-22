@@ -18282,7 +18282,6 @@
       "formula": {
         "insertFunction": "Chèn hàm",
         "autoSum": "Tự tính tổng",
-        "autoSumMenu": "Các phép tính nhanh khác",
         "catRecent": "Dùng gần đây",
         "catFinancial": "Tài chính",
         "catLogical": "Logic",
@@ -18394,7 +18393,6 @@
         "indentInc": "Tăng thụt lề",
         "wrap": "Xuống dòng",
         "mergeCenter": "Gộp và căn giữa",
-        "mergeMenu": "Các cách gộp ô",
         "alignTab": "Thiết lập căn chỉnh",
         "currency": "Định dạng kế toán (₫)",
         "accountingVnd": "₫ Việt Nam",
@@ -18473,9 +18471,7 @@
       },
       "cells": {
         "insert": "Chèn",
-        "insertMenu": "Chèn ô, hàng, cột, trang tính",
         "delete": "Xóa",
-        "deleteMenu": "Xoá ô, hàng, cột, trang tính",
         "formatMenu": "Định dạng"
       },
       "chart": {
@@ -18483,5 +18479,75 @@
         "delete": "Xoá biểu đồ"
       }
     }
+  },
+  "slideRibbon": {
+    "layout": "Bố cục",
+    "newWithLayout": "Slide mới theo bố cục",
+    "section": "Phần",
+    "moreColors": "Màu khác…",
+    "textShadow": "Bóng chữ",
+    "charSpacing": "Giãn cách ký tự",
+    "moreSpacing": "Giãn cách khác…",
+    "columns": "Cột",
+    "textDirection": "Hướng chữ",
+    "alignText": "Căn chữ theo chiều dọc",
+    "shapeFill": "Tô hình",
+    "shapeOutline": "Viền hình",
+    "noOutline": "Không viền",
+    "shapeEffects": "Hiệu ứng hình",
+    "select": "Chọn",
+    "panes": "Ngăn",
+    "images": "Hình ảnh",
+    "comment": "Bình luận",
+    "dateTime": "Ngày và giờ",
+    "slideNumber": "Số slide",
+    "fromFile": "Từ tệp",
+    "colors": "Màu",
+    "fonts": "Phông chữ",
+    "background": "Kiểu nền",
+    "transitionGroup": "Chuyển sang slide này",
+    "effectOptions": "Tuỳ chọn hiệu ứng",
+    "advanceSlide": "Chuyển slide:",
+    "onClick": "Khi bấm chuột",
+    "animationGroup": "Hiệu ứng động",
+    "noAnimation": "Không có",
+    "advancedAnimation": "Hiệu ứng nâng cao",
+    "addAnimation": "Thêm hiệu ứng động",
+    "animationPainter": "Chổi sao hiệu ứng",
+    "reorder": "Đổi thứ tự hiệu ứng",
+    "spelling": "Chính tả",
+    "accessibility": "Khả năng tiếp cận",
+    "presentationViews": "Dạng xem bản trình chiếu",
+    "macros": "Macro",
+    "spacing": {
+      "veryTight": "Rất khít",
+      "tight": "Khít",
+      "normal": "Bình thường",
+      "loose": "Thưa",
+      "veryLoose": "Rất thưa"
+    },
+    "columnCount": {
+      "1": "Một cột",
+      "2": "Hai cột",
+      "3": "Ba cột"
+    },
+    "direction": {
+      "horz": "Ngang",
+      "vert": "Xoay toàn bộ chữ 90°",
+      "vert270": "Xoay toàn bộ chữ 270°",
+      "wordArtVert": "Xếp chồng"
+    },
+    "anchor": {
+      "t": "Trên",
+      "ctr": "Giữa",
+      "b": "Dưới"
+    },
+    "headerFooter": "Đầu trang và chân trang",
+    "newComment": "Chú thích mới",
+    "showComments": "Hiện chú thích",
+    "readAloud": "Đọc to",
+    "compareVersions": "So sánh phiên bản",
+    "checkDocument": "Kiểm tra tài liệu",
+    "designIdeas": "Gợi ý thiết kế"
   }
 }

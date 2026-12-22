@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runSlideCommand } from './slideRibbon';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const corpus = join(here, '..', '..', 'corpus', 'slide');
@@ -365,7 +366,7 @@ test('exports PNG pictures, reorders slides in the sorter and reads in reading v
   expect(total).toBeGreaterThanOrEqual(3);
 
   // PNG of the current slide, then of every slide (one .zip).
-  await page.getByRole('button', { name: 'Xuất ảnh PNG' }).click();
+  await runSlideCommand(page, 'file.exportPng');
   await expect(page.getByTestId('export-png-dialog')).toBeVisible();
   let download = page.waitForEvent('download');
   await page.getByTestId('export-png-ok').click();
@@ -375,7 +376,7 @@ test('exports PNG pictures, reorders slides in the sorter and reads in reading v
   expect(png.subarray(0, 8)).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
   // 2 px per point by default: 1920 px wide for a 960 pt slide.
   expect(png.readUInt32BE(16)).toBe(1920);
-  await page.getByRole('button', { name: 'Xuất ảnh PNG' }).click();
+  await runSlideCommand(page, 'file.exportPng');
   await page.getByTestId('export-png-all').check();
   await page.getByTestId('export-png-scale').selectOption('1');
   download = page.waitForEvent('download');

@@ -433,6 +433,20 @@ function fakePlatform() {
   return { p, engine, saved, cmds, st, open: (f: OpenedFile) => openHandler?.(f) };
 }
 
+/** Opens the menu of ribbon command `id` and runs its entry `command`. */
+async function pickFromMenu(id: string, command: string) {
+  fireEvent.click(await screen.findByTestId(`${id}-menu`));
+  fireEvent.click(
+    await waitFor(() => {
+      const el = document.querySelector(
+        `[data-testid="${id}-menu-panel"] [data-command="${command}"]`,
+      );
+      if (!el) throw new Error(command);
+      return el;
+    }),
+  );
+}
+
 async function openDeck(p: Platform, label = 'Mở') {
   fireEvent.click(screen.getByText(label));
   await screen.findByDisplayValue('Ghi chú 1');
@@ -593,7 +607,8 @@ describe('BlueSlideEditor', () => {
     const { p } = fakePlatform();
     render(<BlueSlideEditor platform={p} language="en-US" />);
     await openDeck(p, 'Open');
-    fireEvent.click(screen.getByText('Presenter view'));
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Slide Show' }));
+    fireEvent.click(await screen.findByText('Presenter View'));
     await screen.findByText('Next slide', { selector: 'h3' });
     expect(screen.getByText('00:00')).toBeTruthy();
     await screen.findByText('Ghi chú 1');
@@ -623,8 +638,8 @@ describe('BlueSlideEditor', () => {
     }));
     render(<BlueSlideEditor platform={p} language="vi-VN" />);
     await openDeck(p);
-    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Chèn' }));
-    fireEvent.click(await screen.findByText('Bình luận'));
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Xem lại' }));
+    fireEvent.click(await screen.findByText('Hiện chú thích'));
     const thread = await screen.findByTestId('comment-thread');
     expect(thread.textContent).toContain('Đổi màu tiêu đề');
     expect(thread.textContent).toContain('Slide 1 / 3');
@@ -655,7 +670,7 @@ describe('BlueSlideEditor', () => {
     render(<BlueSlideEditor platform={p} language="en-US" />);
     await openDeck(p, 'Open');
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'View' }));
-    fireEvent.click(await screen.findByText('Slide sorter'));
+    fireEvent.click(await screen.findByText('Slide Sorter'));
     const items = await screen.findAllByRole('img', { name: /Slide \d of 3/ });
     fireEvent.doubleClick(items[2]!.parentElement!);
     await screen.findByDisplayValue('Ghi chú 3');
@@ -726,9 +741,8 @@ describe('BlueSlideEditor', () => {
     expect(screen.queryByTestId('slide-text-editor')).toBeNull();
     await screen.findByTestId('status-modified');
 
-    // Arrange tab: bring to front; Delete removes the selection.
-    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Sắp xếp' }));
-    fireEvent.click(await screen.findByText('Đưa lên trên cùng'));
+    // Home › Arrange: bring to front; Delete removes the selection.
+    await pickFromMenu('slide.arrange', 'arrange.front');
     await waitFor(() => expect(cmds()).toContainEqual({ cmd: 'zOrder', to: 'front' }));
     fireEvent.keyDown(window, { key: 'Delete' });
     await waitFor(() => expect(cmds()).toContainEqual({ cmd: 'delete' }));
@@ -1011,7 +1025,7 @@ describe('BlueSlideEditor', () => {
     );
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'Chèn' }));
     // The button arms the drawing pointer; Enter puts the shape in the middle of the slide.
-    fireEvent.click(await screen.findByText('Hình elip'));
+    await pickFromMenu('insert.shapes', 'insert.ellipse');
     expect(cmds()).not.toContainEqual({ cmd: 'insertShape', preset: 'ellipse' });
     fireEvent.keyDown(window, { key: 'Enter' });
     await waitFor(() => expect(cmds()).toContainEqual({ cmd: 'insertShape', preset: 'ellipse' }));
@@ -1713,11 +1727,11 @@ describe('BlueSlideEditor transitions, effects, charts and pictures', () => {
       const { p, saved } = fakePlatform();
       render(<BlueSlideEditor platform={p} language="vi-VN" />);
       await openDeck(p);
-      fireEvent.click(screen.getByText('Xuất ảnh PNG'));
+      await pickFromMenu('file.more', 'file.exportPng');
       await screen.findByTestId('export-png-dialog');
       fireEvent.click(screen.getByTestId('export-png-ok'));
       await waitFor(() => expect(saved).toContain('Báo cáo-1.png'));
-      fireEvent.click(screen.getByText('Xuất ảnh PNG'));
+      await pickFromMenu('file.more', 'file.exportPng');
       fireEvent.click(await screen.findByTestId('export-png-all'));
       fireEvent.change(screen.getByTestId('export-png-scale'), { target: { value: '1' } });
       fireEvent.click(screen.getByTestId('export-png-ok'));
@@ -1734,14 +1748,14 @@ describe('BlueSlideEditor transitions, effects, charts and pictures', () => {
     render(<BlueSlideEditor platform={p} language="en-US" />);
     await openDeck(p, 'Open');
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'View' }));
-    fireEvent.click(await screen.findByText('Slide sorter'));
+    fireEvent.click(await screen.findByText('Slide Sorter'));
     const first = await screen.findByTestId('sorter-1');
     const third = screen.getByTestId('sorter-3');
     fireEvent.dragStart(first);
     fireEvent.dragOver(third);
     fireEvent.drop(third);
     await waitFor(() => expect(cmds()).toContainEqual({ cmd: 'moveSlide', from: 0, to: 2 }));
-    fireEvent.click(screen.getByText('Reading view'));
+    fireEvent.click(screen.getByText('Reading View'));
     await screen.findByTestId('reading-view');
     expect(screen.getByTestId('reading-status').textContent).toBe('Slide 1 of 3');
     // Slide 1 has one click step: the first "next" plays it, the second changes slide.

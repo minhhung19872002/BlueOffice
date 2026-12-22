@@ -192,7 +192,6 @@ export {
   relatedCommands,
   searchCommands,
   type SearchEntry,
-  commandsOf,
 } from './searchRank';
 export {
   ContextMenu,

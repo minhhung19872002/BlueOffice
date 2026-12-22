@@ -11,10 +11,7 @@ for (const app of ['doc', 'sheet', 'slide'] as const) {
     await expect(home).toBeVisible();
     await home.click();
     const panel = page.getByRole('tabpanel').first();
-    // (the arrow half of a split button has no icon of its own)
-    const buttons = panel.locator(
-      'button[data-command]:not([data-launcher]):not([data-split-arrow])',
-    );
+    const buttons = panel.locator('button[data-command]:not([data-launcher])');
     await expect(buttons.first()).toBeVisible();
     const missing = await buttons.evaluateAll((els) =>
       els

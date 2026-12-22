@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runSlideCommand } from './slideRibbon';
 
 // SLIDE-ANIM-003 / 004: effects run word by word and letter by letter, colour changes shown in
 // the show, see-through layers, motion paths drawn on the slide (reverse, lock, edit points) and
@@ -120,7 +121,7 @@ test('draws a motion path, reverses, locks and edits it, saves and reopens', asy
   await page.mouse.click(o.x + o.width * 0.48, o.y + o.height * 0.3);
   await expect(page.getByTestId('selection-box')).toHaveCount(1);
   await page.getByRole('tab', { name: 'Hiệu ứng' }).click();
-  await page.getByRole('button', { name: 'Vẽ đường chuyển động' }).click();
+  await runSlideCommand(page, 'anim.drawPath');
   const draw = page.getByTestId('motion-paths');
   await expect(draw).toBeVisible();
   // Two corners: a quarter of the slide right and a tenth down; Enter ends the path.

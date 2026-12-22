@@ -148,6 +148,50 @@ describe('Ribbon collapse', () => {
     expect(screen.queryByText('Lệnh g3')).toBeNull();
   });
 
+  it('compact groups move items to their compact row and stack icons in columns', async () => {
+    const button = (id: string, more: object = {}) => ({
+      id,
+      label: id,
+      icon: <svg />,
+      size: 'small' as const,
+      onSelect: () => {},
+      ...more,
+    });
+    const home: RibbonTab = {
+      id: 'home',
+      label: 'Home',
+      groups: [
+        {
+          id: 'number',
+          label: 'Number',
+          items: [button('a', { row: 1 }), button('b', { row: 2, compactRow: 3 })],
+        },
+        {
+          id: 'editing',
+          label: 'Editing',
+          smallColumns: true,
+          compactColumns: true,
+          items: ['c', 'd', 'e', 'f'].map((id) => button(id, { size: 'large' })),
+        },
+      ],
+    };
+    const shown = async (width: number) => {
+      fakeLayout(width);
+      await act(async () => {
+        render(<Ribbon tabs={[home]} />);
+      });
+      const n = (group: string, part: string) =>
+        document.querySelectorAll(`[data-group="${group}"] [class*="${part}"]`).length;
+      const counts = [n('number', 'itemRow'), n('editing', 'smallColumn')];
+      cleanup();
+      vi.restoreAllMocks();
+      return counts;
+    };
+    expect(await shown(700)).toEqual([2, 0]);
+    // Compact: a third row; four icons in a column of three and one alone.
+    expect(await shown(410)).toEqual([3, 1]);
+  });
+
   it('puts what still does not fit into the overflow menu', async () => {
     fakeLayout(150);
     await act(async () => {

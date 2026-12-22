@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { commandsOf, Popover, Ribbon, type RibbonItem } from '../src';
+import { flattenRibbon, Popover, Ribbon, ribbonMenuLookup, type RibbonItem } from '../src';
 
 afterEach(cleanup);
 
@@ -123,36 +123,30 @@ describe('Ribbon', () => {
       expect(document.querySelector('[data-command="x.choice"]')).toBeNull();
     });
 
-    it('split with an arrow command: the arrow runs it', () => {
-      const open = vi.fn();
-      const { run, button } = show({
-        arrow: { id: 'x.arrow', label: 'Insert options', onSelect: open },
-      });
-      expect(button('x.arrow').getAttribute('aria-haspopup')).toBe('menu');
-      fireEvent.click(button('x.arrow'));
-      expect(open).toHaveBeenCalledTimes(1);
-      expect(run).not.toHaveBeenCalled();
+    it('a menu opened from the keyboard gives the focus back to the document', () => {
+      const { button } = show({ menu: choice(() => {}) });
+      const cell = document.createElement('input');
+      document.body.appendChild(cell);
+      cell.focus();
+      // KeyTips click the arrow without moving the focus.
+      fireEvent.click(screen.getByTestId('x.main-menu'), { detail: 0 });
+      const first = document.querySelector<HTMLElement>('[data-command="x.choice"]')!;
+      expect(document.activeElement).toBe(first);
+      fireEvent.click(first, { detail: 0 });
+      expect(button('x.choice')).toBeNull();
+      expect(document.activeElement).toBe(cell);
+      cell.remove();
     });
 
-    it('dropdown: the whole button opens the menu', () => {
+    it('menuOnly: the whole button opens the menu', () => {
       const pick = vi.fn();
-      const { run, button } = show({ dropdown: true, menu: choice(pick) });
-      fireEvent.click(button('x.main'));
+      const { run, button } = show({ menuOnly: true, menu: choice(pick) });
+      expect(button('x.main')).toBeNull();
+      fireEvent.click(screen.getByTestId('x.main-menu'));
       expect(run).not.toHaveBeenCalled();
       fireEvent.click(document.querySelector('[data-command="x.choice"]')!);
       expect(pick).toHaveBeenCalledTimes(1);
     });
-  });
-
-  it('commandsOf unfolds menus and leaves out a button that only opens one', () => {
-    const noop = () => {};
-    const leaf = (id: string): RibbonItem => ({ id, label: id, onSelect: noop });
-    const ids = (i: RibbonItem) => commandsOf(i).map((x) => x.id);
-    expect(ids(leaf('a'))).toEqual(['a']);
-    expect(ids({ ...leaf('a'), menu: [leaf('b')] })).toEqual(['a', 'b']);
-    expect(ids({ ...leaf('a'), menu: [leaf('b')], dropdown: true })).toEqual(['b']);
-    expect(ids({ ...leaf('a'), dropdown: true })).toEqual(['a']);
-    expect(ids({ ...leaf('a'), arrow: leaf('c') })).toEqual(['a', 'c']);
   });
 
   it("shows the icon of each command id, else the item's own (UI-ICONS-002)", () => {
@@ -285,5 +279,169 @@ describe('Ribbon', () => {
     fireEvent.click(screen.getByText('Đỏ'));
     expect(pick).toHaveBeenCalledTimes(1);
     expect(screen.queryByText('Đỏ')).toBeNull();
+  });
+});
+
+describe('Ribbon menus of buttons', () => {
+  const on = vi.fn();
+  const cmd = (id: string, extra: Partial<RibbonItem> = {}): RibbonItem => ({
+    id,
+    label: id,
+    onSelect: () => on(id),
+    ...extra,
+  });
+  const show = (items: RibbonItem[], smallColumns = false) =>
+    render(
+      <Ribbon
+        tabs={[
+          { id: 'home', label: 'Home', groups: [{ id: 'g', label: 'Group', smallColumns, items }] },
+        ]}
+      />,
+    );
+
+  it('a menu-only button opens its menu, with a title above each part', () => {
+    on.mockClear();
+    show([
+      cmd('arrange', {
+        menuOnly: true,
+        menu: [
+          cmd('front', { menuHeading: 'Order' }),
+          cmd('back'),
+          cmd('group', { menuHeading: 'Group objects' }),
+        ],
+      }),
+    ]);
+    const button = screen.getByTestId('arrange-menu');
+    fireEvent.click(button);
+    expect(on).not.toHaveBeenCalled();
+    const panel = screen.getByTestId('arrange-menu-panel');
+    expect(panel.textContent).toBe('OrderfrontbackGroup objectsgroup');
+    fireEvent.click(screen.getByText('back'));
+    expect(on).toHaveBeenCalledWith('back');
+    expect(screen.queryByTestId('arrange-menu-panel')).toBeNull();
+  });
+
+  it('a small button keeps its command next to the arrow of its menu', () => {
+    on.mockClear();
+    const { container } = show([cmd('copy', { size: 'small', menu: [cmd('duplicate')] })]);
+    fireEvent.click(container.querySelector('[data-command="copy"]')!);
+    expect(on).toHaveBeenLastCalledWith('copy');
+    fireEvent.click(screen.getByTestId('copy-menu'));
+    fireEvent.click(screen.getByText('duplicate'));
+    expect(on).toHaveBeenLastCalledWith('duplicate');
+  });
+
+  it('draws a gallery and closes it from the inside', () => {
+    show([
+      cmd('shapes', {
+        menuOnly: true,
+        menuContent: (close) => (
+          <button type="button" onClick={close}>
+            star
+          </button>
+        ),
+      }),
+    ]);
+    fireEvent.click(screen.getByTestId('shapes-menu'));
+    fireEvent.click(screen.getByText('star'));
+    expect(screen.queryByText('star')).toBeNull();
+  });
+
+  it('opened from the keyboard the menu takes the focus; arrows move, Escape goes back', () => {
+    show([cmd('arrange', { menuOnly: true, menu: [cmd('front'), cmd('back')] })]);
+    const button = screen.getByTestId('arrange-menu');
+    button.focus();
+    // Enter and Space click with `detail` 0.
+    fireEvent.click(button, { detail: 0 });
+    const [front, back] = ['front', 'back'].map((id) =>
+      document.querySelector(`[data-command="${id}"]`)!,
+    );
+    expect(document.activeElement).toBe(front);
+    // The app's own keys (arrows change the slide) do not run meanwhile.
+    const app = vi.fn();
+    window.addEventListener('keydown', app);
+    fireEvent.keyDown(front!, { key: 'ArrowDown' });
+    window.removeEventListener('keydown', app);
+    expect(app).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(back);
+    fireEvent.keyDown(back!, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(front);
+    fireEvent.keyDown(front!, { key: 'Escape' });
+    expect(document.activeElement).toBe(button);
+    expect(screen.queryByTestId('arrange-menu-panel')).toBeNull();
+  });
+
+  it('a large split button shows that its command is on', () => {
+    const { container } = show([cmd('captions', { checked: true, menu: [cmd('settings')] })]);
+    const button = container.querySelector('[data-command="captions"]')!;
+    expect(button.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('a large split button shrunk to its icon keeps the arrow of its menu (compactMenu)', () => {
+    render(
+      <Ribbon
+        simplified
+        tabs={[
+          {
+            id: 'home',
+            label: 'Home',
+            groups: [
+              {
+                id: 'g',
+                label: 'Group',
+                items: [cmd('new', { compactMenu: true, menu: [cmd('duplicate')] })],
+              },
+            ],
+          },
+        ]}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('new-menu'));
+    fireEvent.click(screen.getByText('duplicate'));
+    expect(on).toHaveBeenLastCalledWith('duplicate');
+  });
+
+  it('shows the state of a check box command and puts items beside two rows', () => {
+    const { container } = show([
+      cmd('ruler', { size: 'small', labelled: true, checkbox: true, checked: true, row: 1 }),
+      cmd('beside', { size: 'small', labelled: true, aside: true }),
+    ]);
+    const ruler = container.querySelector('[data-command="ruler"]')!;
+    expect(ruler.getAttribute('aria-pressed')).toBe('true');
+    expect(ruler.querySelector('svg.bo-icon path')).not.toBeNull();
+    expect(
+      container.querySelector('[class*="smallColumn"] [data-command="beside"]'),
+    ).not.toBeNull();
+  });
+
+  it('commands inside menus are found by the command search and the menus of the pointer', () => {
+    const tabs = [
+      {
+        id: 'home',
+        label: 'Home',
+        groups: [
+          {
+            id: 'g',
+            label: 'Group',
+            items: [cmd('arrange', { menuOnly: true, menu: [cmd('order.front')] })],
+          },
+        ],
+      },
+    ];
+    // The button itself runs nothing, so it is not offered.
+    const labelled = tabs.map((x) => ({
+      ...x,
+      groups: x.groups.map((g) => ({
+        ...g,
+        items: g.items.map((i) => ({
+          ...i,
+          label: 'Arrange',
+          menu: i.menu?.map((m) => ({ ...m, label: 'Bring to front' })),
+        })),
+      })),
+    }));
+    expect(flattenRibbon(labelled).map((e) => e.id)).toEqual(['order.front']);
+    expect(ribbonMenuLookup(labelled)('order.front')?.id).toBe('order.front');
+    expect(ribbonMenuLookup(labelled)('arrange')).toBeFalsy();
   });
 });

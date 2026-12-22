@@ -508,7 +508,7 @@ describe('BlueSheetEditor', () => {
     render(<BlueSheetEditor platform={p} language="en-US" />);
     await screen.findByRole('tab', { name: 'Sheet1' });
     // Cells › Insert menu (the spreadsheet's Insert drop-down).
-    fireEvent.click(document.querySelector('[data-command="cells.insertMenu"]')!);
+    fireEvent.click(screen.getByTestId('cells.insert-menu'));
     fireEvent.click(await screen.findByText('Insert row'));
     await waitFor(() => expect(host.structural).toHaveBeenCalledWith(0, true, 0, 1, false));
     const input = screen.getByLabelText('Cell editor');
@@ -1071,10 +1071,10 @@ describe('BlueSheet auto total (Σ, Alt+=)', { timeout: 30_000 }, () => {
     const { sent, select } = await open({ mode: 'none' });
     select('C2:C4');
     await waitFor(() => expect(nameBox()).toBe('C2:C4'));
-    const more = document.querySelector<HTMLElement>('[data-command="formula.autoSumMenu"]')!;
+    const more = screen.getByTestId('formula.autoSum-menu');
     fireEvent.click(more);
-    const menu = await screen.findByTestId('menu-autoSum');
-    expect([...menu.querySelectorAll('[data-menu]')].map((b) => b.textContent)).toEqual([
+    const menu = await screen.findByTestId('formula.autoSum-menu-panel');
+    expect([...menu.querySelectorAll('[data-command]')].map((b) => b.textContent)).toEqual([
       'Sum',
       'Average',
       'Count numbers',
@@ -1082,7 +1082,7 @@ describe('BlueSheet auto total (Σ, Alt+=)', { timeout: 30_000 }, () => {
       'Min',
       'More functions…',
     ]);
-    fireEvent.click(menu.querySelector('[data-menu="average"]')!);
+    fireEvent.click(menu.querySelector('[data-command="formula.autoAverage"]')!);
     await waitFor(() =>
       expect(sent).toContainEqual(expect.objectContaining({ cmd: 'autoSum', function: 'average' })),
     );
@@ -1094,7 +1094,9 @@ describe('BlueSheet auto total (Σ, Alt+=)', { timeout: 30_000 }, () => {
     );
     fireEvent.click(more);
     fireEvent.click(
-      (await screen.findByTestId('menu-autoSum')).querySelector('[data-menu="more"]')!,
+      (await screen.findByTestId('formula.autoSum-menu-panel')).querySelector(
+        '[data-command="formula.moreFunctions"]',
+      )!,
     );
     expect(await screen.findByTestId('insert-function-dialog')).toBeTruthy();
   });

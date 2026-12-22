@@ -1,4 +1,4 @@
-import type { RibbonItem, RibbonTab } from './Ribbon';
+import type { RibbonTab } from './Ribbon';
 
 /** A command the search box can run (flattened from the ribbon). */
 export interface SearchEntry {
@@ -22,24 +22,22 @@ export function normalize(s: string): string {
     .trim();
 }
 
-/**
- * The commands behind a ribbon item: itself and the ones of its menu (Paste ▾ › Paste
- * Special…); a button that only opens its menu is no command of its own.
- */
-export function commandsOf(item: RibbonItem): RibbonItem[] {
-  const own = item.dropdown && item.menu?.length ? [] : [{ ...item, menu: undefined }];
-  const arrow = item.arrow && { ...item.arrow, enabled: item.enabled };
-  return [...own, ...(arrow ? [arrow] : []), ...(item.menu ?? [])];
-}
-
 /** Every ribbon command once (first occurrence wins); custom controls are left out. */
 export function flattenRibbon(tabs: RibbonTab[]): SearchEntry[] {
   const seen = new Set<string>();
   const out: SearchEntry[] = [];
   for (const tab of tabs)
     for (const group of tab.groups)
-      for (const item of group.items.flatMap(commandsOf)) {
-        if (item.render || seen.has(item.id) || !item.label || item.label === item.id) continue;
+      // With the commands of button menus (New slide ▾, Arrange ▾).
+      for (const item of group.items.flatMap((i) => [i, ...(i.menu ?? [])])) {
+        if (
+          item.render ||
+          item.menuOnly ||
+          seen.has(item.id) ||
+          !item.label ||
+          item.label === item.id
+        )
+          continue;
         seen.add(item.id);
         out.push({
           id: item.id,

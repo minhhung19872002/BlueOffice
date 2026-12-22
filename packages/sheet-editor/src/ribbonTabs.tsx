@@ -18,6 +18,7 @@ import {
   Type,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { AUTO_SUM_COMMANDS, AUTO_SUM_FUNCTIONS } from './autoSum';
 import { INSERTABLE } from './formControls';
 import { FUNCTION_CATEGORIES, recentFunctions, type FunctionCategory } from './functionCategories';
 import { ScaleToFit, SheetOptions } from './pageControls';
@@ -155,15 +156,23 @@ export function ribbonButtons({ t, item }: RibbonTools) {
       ...extra,
     };
   };
-  const big = (id: string, extra?: Partial<RibbonItem>) => make(id, 'large', extra);
+  const big = (id: string, extra?: Partial<RibbonItem>) =>
+    make(id, 'large', { compactMenu: true, ...extra });
   const named = (id: string, extra?: Partial<RibbonItem>) =>
     make(id, 'small', { labelled: true, ...extra });
   const mini = (id: string, extra?: Partial<RibbonItem>) => make(id, 'small', extra);
   const menu = (...ids: string[]) => ids.map((id) => make(id, 'small'));
+  /** Σ ▾: the totals, then the function list. */
+  const autoSumMenu = () => [
+    ...AUTO_SUM_FUNCTIONS.map((f) =>
+      item(AUTO_SUM_COMMANDS[f], t(`autoSum.fn.${f}`), null, 'small'),
+    ),
+    item('formula.moreFunctions', t('autoSum.more'), null, 'small'),
+  ];
   /** Turns a button into one that only opens a menu of `items`. */
   const drop = (i: RibbonItem, items: RibbonItem[]): RibbonItem => ({
     ...i,
-    dropdown: true,
+    menuOnly: true,
     menu: items,
     enabled: items.some((x) => x.enabled !== false),
   });
@@ -179,7 +188,7 @@ export function ribbonButtons({ t, item }: RibbonTools) {
     const i = make(id, 'small');
     return { id, label: i.label, onSelect: i.onSelect };
   };
-  return { label, make, big, named, mini, menu, drop, group, launcher };
+  return { label, make, big, named, mini, menu, autoSumMenu, drop, group, launcher };
 }
 
 export interface TabContext extends RibbonTools {
@@ -314,7 +323,7 @@ function formulasTab(c: TabContext): RibbonTab {
     const button = b.named(id);
     return {
       ...button,
-      dropdown: true,
+      menuOnly: true,
       enabled: c.hasWorkbook,
       menu: [
         ...names.map((name) => ({
@@ -328,16 +337,13 @@ function formulasTab(c: TabContext): RibbonTab {
     };
   };
   const of = (id: string, k: FunctionCategory) => category(id, FUNCTION_CATEGORIES[k]);
-  const sumMenu = b.make('formula.autoSumMenu', 'small');
   return {
     id: 'formulas',
     label: c.t('sheetAudit.tab'),
     groups: [
       b.group('functionLibrary', [
         b.big('formula.insertFunction'),
-        b.big('formula.autoSum', {
-          arrow: { id: sumMenu.id, label: sumMenu.label, onSelect: sumMenu.onSelect },
-        }),
+        b.big('formula.autoSum', { menu: b.autoSumMenu() }),
         category('formula.catRecent', recentFunctions()),
         of('formula.catFinancial', 'financial'),
         of('formula.catLogical', 'logical'),
@@ -511,7 +517,10 @@ function viewTab(c: TabContext): RibbonTab {
         b.big('view.pageLayout'),
         b.big('view.customViews'),
       ]),
-      b.group('show', [b.named('view.showFormulas'), b.named('view.outlineSymbols')]),
+      b.group('show', [
+        b.named('view.showFormulas', { checkbox: true }),
+        b.named('view.outlineSymbols', { checkbox: true }),
+      ]),
       b.group('zoom', [b.big('view.zoom100'), b.named('view.zoomIn'), b.named('view.zoomOut')]),
       b.group('window', [
         b.big('window.new'),

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { createI18n } from '@blueoffice/i18n';
-import { commandsOf, hasIcon, type RibbonItem } from '@blueoffice/ui';
+import { hasIcon, type RibbonItem } from '@blueoffice/ui';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { FUNCTION_CATEGORIES, recentFunctions, rememberFunction } from '../src/functionCategories';
 import {
@@ -71,7 +71,7 @@ describe('ribbon tabs after Home', () => {
     for (const tab of tabs({ frameSelected: true }, lang))
       for (const g of tab.groups) {
         expect(g.label, g.id).not.toMatch(/^sheetRibbon\./);
-        for (const i of g.items.flatMap((x) => [x, ...commandsOf(x)]))
+        for (const i of g.items.flatMap((x) => [x, ...(x.menu ?? [])]))
           expect(i.label, i.id).not.toMatch(/^(sheetRibbon|sheetEditor)\./);
       }
   });

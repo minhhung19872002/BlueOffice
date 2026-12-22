@@ -2,6 +2,7 @@ import * as Tabs from '@radix-ui/react-tabs';
 import * as Tooltip from '@radix-ui/react-tooltip';
 import { ChevronDown, ChevronUp, PanelTopClose, Rows2, Rows3 } from 'lucide-react';
 import {
+  Fragment,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -13,7 +14,6 @@ import {
 import { useDensity } from './density';
 import { hasIcon, Icon } from './icons';
 import { Popover } from './Popover';
-import popover from './Popover.module.css';
 import styles from './Ribbon.module.css';
 import {
   estimateWidths,
@@ -39,7 +39,6 @@ import {
 } from './ribbonMode';
 import { KeyTipsLayer } from './KeyTipsLayer';
 import { ContextMenu, type MenuLine } from './ContextMenu';
-import { commandsOf } from './searchRank';
 import { applyRibbonCustomization, type RibbonCustomization } from './ribbonCustomize';
 
 export interface RibbonItem {
@@ -61,8 +60,7 @@ export interface RibbonItem {
   /**
    * Row of a two-row group (1 = top, 2 = bottom): a group whose items set it is laid out as
    * those two rows (e.g. font name, size on top; bold, italic … below), as wide as its
-   * longest row.
-   * A third row holds what a narrow group moves out of the second (see `compactRow`).
+   * longest row. A third row holds what a compact group moves out of the second.
    */
   row?: 1 | 2 | 3;
   /** Row of the item while the group is compact (e.g. the decimal buttons under the others). */
@@ -73,23 +71,26 @@ export interface RibbonItem {
    */
   labelled?: boolean;
   /**
-   * A split button: the icon runs the command, the name below (large) or the arrow beside it
-   * (small) opens these commands (e.g. Paste ▾ with Paste Special…), as desktop word
-   * processors split their buttons. With `dropdown` the whole button opens them.
+   * A large split button: the icon runs the command, the name below opens these commands
+   * (e.g. Paste ▾ with Paste Special…), as desktop word processors split their large buttons.
    */
   menu?: RibbonItem[];
-  /**
-   * The arrow of a split button when the editor shows the menu itself: a command of its own
-   * instead of a `menu` (e.g. the sheet's insert choices).
-   */
-  arrow?: { id: string; label: string; onSelect: () => void };
-  /** Icon-set name when the command shows another icon here than its own id's. */
+  /** The whole button opens its menu (Shapes ▾, Arrange ▾) instead of running a command. */
+  menuOnly?: boolean;
+  /** A large split button keeps the arrow of its menu when its group shrinks to icons. */
+  compactMenu?: boolean;
+  /** Draws a menu arrow: the item's own command opens a panel of the editor (Cell Styles ▾). */
+  opensPanel?: boolean;
+  /** A gallery shown instead of the `menu` list; called while the menu opens. */
+  menuContent?: (close: () => void) => ReactNode;
+  /** Title above this command in its menu (e.g. Order objects). */
+  menuHeading?: string;
+  /** Icon of the set to draw instead of the command's own (`Icon` name). */
   iconName?: string;
-  /**
-   * An arrow follows the name: the button opens its `menu` (Freeze Panes ▾, Fill ▾), or its
-   * command opens one of its own.
-   */
-  dropdown?: boolean;
+  /** A small named button drawn as a check box (Ruler, Gridlines), `checked` its state. */
+  checkbox?: boolean;
+  /** Beside a two-row group: in a column of small buttons after the rows. */
+  aside?: boolean;
   /**
    * Kept in the simplified (single-row) ribbon. When no item of a group sets it, the first
    * {@link SIMPLIFIED_COUNT} items are kept; the others move into the group's "…" menu.
@@ -107,6 +108,8 @@ export interface RibbonGroup {
   stacked?: boolean;
   /** Small buttons between large ones stack in columns of up to three (full level). */
   smallColumns?: boolean;
+  /** Small fields and named buttons only, yet three rows high (Timing groups). */
+  threeRows?: boolean;
   /** Compact level: icons in columns of up to three instead of two rows. */
   compactColumns?: boolean;
   /** Hides its labels before the other groups do (default: from the right). */
@@ -242,12 +245,30 @@ export function simplifiedItems(group: RibbonGroup): { shown: RibbonItem[]; rest
 
 type ButtonMode = 'normal' | 'iconOnly' | 'menu';
 
+/** The box of a check box command. */
+function CheckMark({ on }: { on: boolean }) {
+  return (
+    <svg
+      className="bo-icon"
+      width={16}
+      height={16}
+      viewBox="0 0 16 16"
+      fill="none"
+      aria-hidden="true"
+    >
+      <rect x="1.5" y="1.5" width="13" height="13" fill="var(--bo-surface)" stroke="currentColor" />
+      {on && <path d="M4 8.2l2.7 2.7L12 5.4" stroke="currentColor" strokeWidth="1.6" />}
+    </svg>
+  );
+}
+
 /**
  * The item's icon: the BlueOffice icon of its command id (UI-ICONS-002: one look for every
  * ribbon), else the one it brings — 32px on large buttons as desktop word processors (fits the
  * 66px row with a two-line label), 20px elsewhere.
  */
 function itemIcon(item: RibbonItem, iconOnly = false): ReactNode {
+  if (item.checkbox) return <CheckMark on={!!item.checked} />;
   const name = item.iconName ?? item.id;
   if (hasIcon(name)) {
     return <Icon name={name} size={item.size === 'small' || iconOnly ? 20 : 32} />;
@@ -266,29 +287,31 @@ function RibbonButton({
 }) {
   const disabled = item.enabled === false;
   const icon = itemIcon(item, mode === 'iconOnly');
+  const drops = item.menuOnly || item.size === 'small' || (mode === 'iconOnly' && item.compactMenu);
+  if (mode !== 'menu' && hasMenu(item) && drops) {
+    return <DropButton item={item} icon={icon} compact={mode === 'iconOnly'} onDone={onDone} />;
+  }
   // Compact groups, and small buttons that bring their own icon, show only the icon; the label
   // stays for screen readers and tests, and moves into the tooltip. A small button whose icon
   // comes from the icon set keeps its visible label.
   const hideLabel =
     mode !== 'menu' &&
     Boolean(icon) &&
-    (mode === 'iconOnly' || (item.size === 'small' && Boolean(item.icon) && !item.labelled));
+    ((mode === 'iconOnly' && !item.checkbox) ||
+      (item.size === 'small' && Boolean(item.icon) && !item.labelled));
   const sizeClass = mode === 'menu' ? styles.menuItem : item.size === 'small' ? styles.small : '';
-  if (mode !== 'menu' && (item.menu?.length || item.arrow)) {
-    if (item.dropdown && item.menu)
-      return <DropdownButton item={item} icon={icon} hideLabel={hideLabel} />;
-    if (item.size === 'small')
-      return <SmallSplitButton item={item} iconOnly={mode === 'iconOnly'} onDone={onDone} />;
-    if (mode === 'normal') return <SplitButton item={item} icon={icon} onDone={onDone} />;
+  if (mode === 'normal' && item.size !== 'small' && hasMenu(item)) {
+    return <SplitButton item={item} icon={icon} onDone={onDone} />;
   }
   const button = (
     <button
       type="button"
       className={`${styles.button} ${sizeClass}`}
       data-command={item.id}
+      data-checkbox={item.checkbox ? '' : undefined}
       aria-disabled={disabled}
       aria-pressed={item.checked ?? undefined}
-      aria-haspopup={item.dropdown ? 'menu' : undefined}
+      aria-haspopup={item.opensPanel ? 'menu' : undefined}
       aria-keyshortcuts={item.shortcut}
       // Keep keyboard focus in the document (caret, IME) when clicking the ribbon.
       onMouseDown={(e) => e.preventDefault()}
@@ -300,7 +323,9 @@ function RibbonButton({
     >
       {icon && <span className={styles.icon}>{icon}</span>}
       <span className={hideLabel ? styles.srOnly : undefined}>{item.label}</span>
-      {item.dropdown && <ChevronDown size={12} className={styles.dropArrow} aria-hidden />}
+      {item.opensPanel && mode !== 'menu' && (
+        <ChevronDown size={12} className={styles.dropArrow} aria-hidden />
+      )}
     </button>
   );
   const tip = [hideLabel ? item.label : '', item.tooltip, item.shortcut]
@@ -319,121 +344,85 @@ function RibbonButton({
   );
 }
 
-/** The commands of a button's menu. */
-function ItemMenu({ item, onDone }: { item: RibbonItem; onDone: () => void }) {
+const hasMenu = (i: RibbonItem) => Boolean(i.menuContent ?? i.menu?.length);
+
+/** The panel of a button's menu: its gallery, or its commands one per row. */
+function menuPanel(item: RibbonItem, close: () => void, onDone?: () => void): ReactNode {
+  const done = () => {
+    close();
+    onDone?.();
+  };
+  if (item.menuContent) return item.menuContent(done);
   return (
-    <div className={styles.menu} role="menu" aria-label={item.label}>
+    <div className={styles.menu} role="group" aria-label={item.label}>
       {(item.menu ?? []).map((m) => (
-        <RibbonButton key={m.id} item={m} mode="menu" onDone={onDone} />
+        <Fragment key={m.id}>
+          {m.menuHeading && (
+            <div className={styles.menuHeading} role="presentation">
+              {m.menuHeading}
+            </div>
+          )}
+          <RibbonButton item={m} mode="menu" onDone={done} />
+        </Fragment>
       ))}
     </div>
   );
 }
 
-/** A button that only opens its menu (Freeze Panes ▾): icon, name and arrow in one. */
-function DropdownButton({
+/**
+ * A button with a menu other than the large split one: the whole button opens it (`menuOnly`,
+ * large or small), or a small button runs its command and the arrow beside it opens the menu.
+ */
+function DropButton({
   item,
   icon,
-  hideLabel,
+  compact,
+  onDone,
 }: {
   item: RibbonItem;
   icon: ReactNode;
-  hideLabel: boolean;
+  compact: boolean;
+  onDone?: () => void;
 }) {
+  const small = compact || item.size === 'small';
+  const named = !compact && (!small || !!item.labelled || !icon);
+  const arrow = <ChevronDown size={12} aria-hidden />;
+  if (!item.menuOnly) {
+    // Without its menu: the plain button of the command.
+    const plain: RibbonItem = { ...item, menu: undefined, menuContent: undefined };
+    return (
+      <div className={styles.smallSplit} data-split={item.id}>
+        <RibbonButton item={plain} mode={compact ? 'iconOnly' : 'normal'} onDone={onDone} />
+        <Popover
+          label={item.label}
+          testId={`${item.id}-menu`}
+          menuId={item.id}
+          className={styles.smallArrow}
+          disabled={item.enabled === false && !item.menu?.some((m) => m.enabled !== false)}
+          trigger={arrow}
+        >
+          {(close) => menuPanel(item, close, onDone)}
+        </Popover>
+      </div>
+    );
+  }
   return (
     <Popover
       label={item.label}
       testId={`${item.id}-menu`}
-      command={item.id}
+      menuId={item.id}
       disabled={item.enabled === false}
-      className={`${styles.button} ${item.size === 'small' ? styles.small : ''}`}
+      className={`${styles.button} ${small ? styles.small : styles.dropLarge}`}
       trigger={
         <>
           {icon && <span className={styles.icon}>{icon}</span>}
-          {!hideLabel && <span>{item.label}</span>}
-          <ChevronDown size={12} className={styles.dropArrow} aria-hidden />
+          {named && <span>{item.label}</span>}
+          {arrow}
         </>
       }
     >
-      {(close) => <ItemMenu item={item} onDone={close} />}
+      {(close) => menuPanel(item, close, onDone)}
     </Popover>
-  );
-}
-
-/** The arrow of a split button whose menu the editor shows (`arrow`). */
-function ArrowButton({
-  item,
-  arrow,
-  className,
-  children,
-}: {
-  item: RibbonItem;
-  arrow: NonNullable<RibbonItem['arrow']>;
-  className?: string;
-  children: ReactNode;
-}) {
-  const disabled = item.enabled === false;
-  return (
-    <button
-      type="button"
-      className={className}
-      data-command={arrow.id}
-      data-split-arrow=""
-      aria-label={arrow.label}
-      title={arrow.label}
-      aria-haspopup="menu"
-      aria-disabled={disabled}
-      onMouseDown={(e) => e.preventDefault()}
-      onClick={() => {
-        if (!disabled) arrow.onSelect();
-      }}
-    >
-      {children}
-    </button>
-  );
-}
-
-/** A small split button: the command, then a narrow arrow with its menu (Insert ▾). */
-function SmallSplitButton({
-  item,
-  iconOnly,
-  onDone,
-}: {
-  item: RibbonItem;
-  iconOnly: boolean;
-  onDone?: () => void;
-}) {
-  const command: RibbonItem = { ...item, menu: undefined, arrow: undefined };
-  return (
-    <div className={styles.smallSplit} data-split={item.id}>
-      <RibbonButton item={command} mode={iconOnly ? 'iconOnly' : 'normal'} onDone={onDone} />
-      {item.arrow ? (
-        <ArrowButton
-          item={item}
-          arrow={item.arrow}
-          className={`${popover.trigger} ${styles.smallSplitArrow}`}
-        >
-          <ChevronDown size={12} aria-hidden />
-        </ArrowButton>
-      ) : (
-        <Popover
-          label={`${item.label} ▾`}
-          testId={`${item.id}-menu`}
-          className={styles.smallSplitArrow}
-          trigger={<ChevronDown size={12} aria-hidden />}
-        >
-          {(close) => (
-            <ItemMenu
-              item={item}
-              onDone={() => {
-                close();
-                onDone?.();
-              }}
-            />
-          )}
-        </Popover>
-      )}
-    </div>
   );
 }
 
@@ -459,6 +448,7 @@ function SplitButton({
             data-command={item.id}
             aria-label={item.label}
             aria-disabled={disabled}
+            aria-pressed={item.checked ?? undefined}
             aria-keyshortcuts={item.shortcut}
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => {
@@ -476,40 +466,27 @@ function SplitButton({
           </Tooltip.Content>
         </Tooltip.Portal>
       </Tooltip.Root>
-      {item.arrow ? (
-        <ArrowButton item={item} arrow={item.arrow} className={styles.splitBottom}>
-          <span>{item.label}</span>
-          <ChevronDown size={12} aria-hidden />
-        </ArrowButton>
-      ) : (
-        <Popover
-          label={item.label}
-          testId={`${item.id}-menu`}
-          className={styles.splitBottom}
-          trigger={
-            <>
-              <span>{item.label}</span>
-              <ChevronDown size={12} aria-hidden />
-            </>
-          }
-        >
-          {(close) => (
-            <ItemMenu
-              item={item}
-              onDone={() => {
-                close();
-                onDone?.();
-              }}
-            />
-          )}
-        </Popover>
-      )}
+      <Popover
+        label={item.label}
+        testId={`${item.id}-menu`}
+        menuId={item.id}
+        className={styles.splitBottom}
+        trigger={
+          <>
+            <span>{item.label}</span>
+            <ChevronDown size={12} aria-hidden />
+          </>
+        }
+      >
+        {(close) => menuPanel(item, close, onDone)}
+      </Popover>
     </div>
   );
 }
 
 function itemsClass(g: RibbonGroup): string {
   if (g.stacked) return styles.stackedRows ?? '';
+  if (g.threeRows) return '';
   if (g.items.some((i) => i.row)) return styles.twoRows ?? '';
   // A custom control with a size (an icon-only dropdown, a large dropdown button) sits with
   // the group's buttons and small-button columns.
@@ -518,23 +495,37 @@ function itemsClass(g: RibbonGroup): string {
   return '';
 }
 
-/** A group's items with the menus of its split and dropdown buttons unfolded, each id once. */
-function menuItems(group: RibbonGroup): RibbonItem[] {
-  const all = group.items.flatMap(commandsOf);
-  return all.filter((i, n) => all.findIndex((x) => x.id === i.id) === n);
-}
-
 /** The commands of a group as a vertical menu (collapsed group and overflow menu). */
 function GroupMenu({ group, close }: { group: RibbonGroup; close: () => void }) {
   return (
     <div className={styles.menu} role="group" aria-label={group.label}>
-      {menuItems(group).map((i) =>
+      {group.items.map((i) =>
         i.render ? (
           <div key={i.id} className={styles.control} data-control={i.id}>
             {i.render}
           </div>
+        ) : i.menuContent ? (
+          <DropButton
+            key={i.id}
+            item={{ ...i, size: 'small', labelled: true }}
+            icon={itemIcon(i, true)}
+            compact={false}
+            onDone={close}
+          />
         ) : (
-          <RibbonButton key={i.id} item={i} mode="menu" onDone={close} />
+          <Fragment key={i.id}>
+            {!i.menuOnly && <RibbonButton item={i} mode="menu" onDone={close} />}
+            {i.menuOnly && (
+              <div className={styles.menuHeading} role="presentation">
+                {i.label}
+              </div>
+            )}
+            {(i.menu ?? [])
+              .filter((m) => m.id !== i.id)
+              .map((m) => (
+                <RibbonButton key={m.id} item={m} mode="menu" onDone={close} />
+              ))}
+          </Fragment>
         ),
       )}
       {group.launcher && (
@@ -583,9 +574,13 @@ function RibbonGroupView({ group, level }: { group: RibbonGroup; level: Collapse
     );
   }
   const columns =
+    level === 'compact' ? !!group.compactColumns : !!group.smallColumns && !itemsClass(group);
+  // Icon columns of a compact group: every button small, whatever its full size (`labelled`
+  // stacks them; compact buttons hide the name).
+  const columnItems: RibbonItem[] =
     level === 'compact'
-      ? !!group.compactColumns
-      : !!group.smallColumns && (!itemsClass(group) || !!group.compactColumns);
+      ? group.items.map((i) => ({ ...i, size: 'small', labelled: true }))
+      : group.items;
   return (
     <div
       className={`${styles.group} ${level === 'compact' ? styles.compactGroup : ''}`}
@@ -597,43 +592,40 @@ function RibbonGroupView({ group, level }: { group: RibbonGroup; level: Collapse
       <div
         className={[
           styles.groupItems,
-          columns ? '' : itemsClass(group),
+          group.items.some((i) => i.aside) ? '' : itemsClass(group),
           // Compact level: three or more plain buttons stack in two rows of icons.
-          level === 'compact' &&
-          !group.compactColumns &&
-          !itemsClass(group) &&
-          group.items.length > 2
+          level === 'compact' && !columns && !itemsClass(group) && group.items.length > 2
             ? styles.stacked
             : '',
         ]
           .filter(Boolean)
           .join(' ')}
       >
-        {group.items.some((i) => i.row)
-          ? ([1, 2, 3] as const)
-              .map((row) => ({ row, items: group.items.filter((i) => rowOf(i, level) === row) }))
-              // The first two rows always stand (one may be empty for a moment).
-              .filter((x) => x.row < 3 || x.items.length > 0)
-              .map(({ row, items }) => (
-                <div key={row} className={styles.itemRow}>
-                  {items.map((i) => groupItem(i, level))}
-                </div>
-              ))
-          : columns
-            ? withSmallColumns(
-                level === 'compact'
-                  ? group.items.map((i) => ({ ...i, size: 'small' as const, labelled: true }))
-                  : group.items,
-              ).map((part) =>
-                Array.isArray(part) ? (
-                  <div key={part[0]?.id} className={styles.smallColumn}>
-                    {part.map((i) => groupItem(i, level))}
-                  </div>
-                ) : (
-                  groupItem(part, level)
-                ),
-              )
-            : group.items.map((i) => groupItem(i, level))}
+        {group.items.some((i) => i.aside)
+          ? [
+              <div key="rows" className={styles.twoRows}>
+                {itemRows(
+                  group.items.filter((i) => !i.aside),
+                  level,
+                )}
+              </div>,
+              <div key="aside" className={styles.smallColumn}>
+                {group.items.filter((i) => i.aside).map((i) => groupItem(i, level))}
+              </div>,
+            ]
+          : group.items.some((i) => i.row)
+            ? itemRows(group.items, level)
+            : columns
+              ? withSmallColumns(columnItems).map((part) =>
+                  Array.isArray(part) ? (
+                    <div key={part[0]?.id} className={styles.smallColumn}>
+                      {part.map((i) => groupItem(i, level))}
+                    </div>
+                  ) : (
+                    groupItem(part, level)
+                  ),
+                )
+              : group.items.map((i) => groupItem(i, level))}
       </div>
       <div className={styles.groupLabel}>
         {group.label}
@@ -643,8 +635,16 @@ function RibbonGroupView({ group, level }: { group: RibbonGroup; level: Collapse
   );
 }
 
-function rowOf(i: RibbonItem, level: CollapseLevel): 1 | 2 | 3 {
-  return (level === 'compact' ? i.compactRow : undefined) ?? i.row ?? 1;
+/** The rows of a group whose items set `row`: two, and a third when something is in it. */
+function itemRows(items: RibbonItem[], level: CollapseLevel) {
+  const rowOf = (i: RibbonItem) => (level === 'compact' && i.compactRow) || i.row || 1;
+  return ([1, 2, 3] as const)
+    .filter((row) => row < 3 || items.some((i) => rowOf(i) === row))
+    .map((row) => (
+      <div key={row} className={styles.itemRow}>
+        {items.filter((i) => rowOf(i) === row).map((i) => groupItem(i, level))}
+      </div>
+    ));
 }
 
 /**

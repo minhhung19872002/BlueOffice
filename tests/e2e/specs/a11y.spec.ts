@@ -3,6 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { appendFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runSlideCommand } from './slideRibbon';
 
 const deck = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -282,13 +283,31 @@ test('BlueSlide: ribbon, File screen, dialogs, task panes, themes', async ({ pag
   await page.waitForTimeout(400);
   await scan(page, 'slide table inserted');
   await scanDialog(page, 'slide Insert chart', () => run(page, 'Chèn', 'insert.chart'));
+  // The menus, galleries and palettes of the ribbon's buttons.
+  for (const [tabName, menu] of [
+    ['Trang đầu', 'slide.new-menu'],
+    ['Trang đầu', 'format.colorMenu-menu'],
+    ['Chèn', 'insert.shapes-menu'],
+    ['Thiết kế', 'design.themes-gallery'],
+    ['Chuyển trang', 'transition.gallery-gallery'],
+    ['Hiệu ứng', 'anim.gallery-gallery'],
+  ] as const) {
+    await tab(page, tabName);
+    await page.getByTestId(menu).first().click({ force: true });
+    await scan(page, `slide menu ${menu}`);
+    await page.keyboard.press('Escape');
+  }
+  await page.keyboard.press('Alt+F10');
+  await expect(page.getByTestId('selection-item').first()).toBeVisible();
+  await scan(page, 'slide pane Selection');
+  await closeWithEscape(page);
   for (const [id, tabName, label] of [
-    ['view.selectionPane', 'Sắp xếp', 'Selection'],
     ['view.animationPane', 'Hiệu ứng', 'Animation'],
-    ['review.comments', 'Chèn', 'Comments'],
+    ['review.comments', 'Xem lại', 'Comments'],
     ['script.editor', 'Xem', 'BlueScript'],
   ] as const) {
-    await run(page, tabName, id);
+    await tab(page, tabName);
+    await runSlideCommand(page, id);
     await page.waitForTimeout(300);
     await scan(page, `slide pane ${label}`);
     await closeWithEscape(page);

@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runSlideCommand, slideCommand } from './slideRibbon';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const deck = join(here, '..', '..', 'corpus', 'slide', 'slide-text-bullets.pptx');
@@ -170,12 +171,12 @@ test('pastes a slide copied from another deck, with its pictures; kept after reo
   await page.goto('/slide');
   // Copy the first slide (pictures) of one deck…
   await openDeck(page, join(here, '..', '..', 'corpus', 'slide', 'slide-images-crop.pptx'));
-  await page.getByRole('button', { name: 'Sao chép slide' }).click();
+  await runSlideCommand(page, 'slide.copy');
   // …and paste it into another deck after its first slide.
   await openDeck(page, deck);
   const status = await page.getByTestId('slide-status').textContent();
   const n = Number(/\/ (\d+)/.exec(status ?? '')?.[1] ?? 0);
-  const paste = page.getByRole('button', { name: 'Dán slide' });
+  const paste = await slideCommand(page, 'slide.paste');
   await expect(paste).toBeEnabled();
   await paste.click();
   await expect(page.getByTestId('slide-status')).toHaveText(`Slide 2 / ${n + 1}`);
@@ -202,11 +203,11 @@ test('pastes a chart slide (chart, workbook) into another deck; kept after reope
   await openDeck(page, join(here, '..', '..', 'corpus', 'slide', 'slide-edit-paste-chart.pptx'));
   await page.getByTestId('thumb-2').click();
   await expect(page.getByTestId('slide-status')).toHaveText(/^Slide 2 \//);
-  await page.getByRole('button', { name: 'Sao chép slide' }).click();
+  await runSlideCommand(page, 'slide.copy');
   await openDeck(page, join(here, '..', '..', 'corpus', 'slide', 'slide-shapes-presets.pptx'));
   const status = await page.getByTestId('slide-status').textContent();
   const n = Number(/\/ (\d+)/.exec(status ?? '')?.[1] ?? 0);
-  await page.getByRole('button', { name: 'Dán slide' }).click();
+  await runSlideCommand(page, 'slide.paste');
   await expect(page.getByTestId('slide-status')).toHaveText(`Slide 2 / ${n + 1}`);
   const download = page.waitForEvent('download');
   await page.keyboard.press('Control+s');

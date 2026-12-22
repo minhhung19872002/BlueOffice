@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runSlideCommand, slideCommand } from './slideRibbon';
 
 // Everyday behaviour of BlueSlide, action by action, the way presentation programs of the
 // OOXML family behave (docs/parity/office-behaviour-slide.md). Every expected value below is
@@ -186,7 +187,8 @@ test.describe('Slide panel', () => {
     const items = page.locator('[role="menu"] [role^="menuitem"]');
     await items.filter({ hasText: 'Ẩn slide' }).click();
     await expect(page.getByTestId('thumb-2')).toHaveAttribute('data-hidden', 'true');
-    await expect(command(page, 'slide.hide')).toHaveAttribute('aria-pressed', 'true');
+    await expect(await slideCommand(page, 'slide.hide')).toHaveAttribute('aria-pressed', 'true');
+    await page.keyboard.press('Escape');
     // The slide stays in the deck, selected; only the show leaves it out.
     await expect(thumbs(page)).toHaveCount(3);
     await expect(status(page)).toHaveText('Slide 2 / 3');
@@ -199,7 +201,7 @@ test.describe('Slide panel', () => {
     await expect(stage).toHaveCount(0);
     // The same command shows it again; undo hides it once more.
     await page.getByTestId('thumb-2').click();
-    await command(page, 'slide.hide').click();
+    await runSlideCommand(page, 'slide.hide');
     await expect(page.getByTestId('thumb-2')).not.toHaveAttribute('data-hidden', 'true');
     await page.keyboard.press('Control+z');
     await expect(page.getByTestId('thumb-2')).toHaveAttribute('data-hidden', 'true');
@@ -332,7 +334,7 @@ test.describe('Objects on the slide', () => {
 
     // A new shape: Ctrl+D puts a copy a little down-right and selects the copy.
     await tab(page, 'Chèn');
-    await page.getByRole('button', { name: 'Hình chữ nhật' }).click();
+    await runSlideCommand(page, 'insert.rect');
     // The button arms the pointer; a click on the slide puts the shape there.
     await clickSlide(page, 0.05, 0.85);
     await expect.poll(() => boxes(page)).toHaveLength(1);
@@ -364,7 +366,7 @@ test.describe('Objects on the slide', () => {
     await openDeck(page);
     await page.getByTestId('thumb-2').click();
     await tab(page, 'Chèn');
-    await page.getByRole('button', { name: 'Hình chữ nhật' }).click();
+    await runSlideCommand(page, 'insert.rect');
     await clickSlide(page, 0.3, 0.7);
     await expect.poll(() => boxes(page)).toHaveLength(1);
     const [start] = await boxes(page);
@@ -804,7 +806,7 @@ test.describe('File, View, status bar', () => {
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);
 
-    await tab(page, 'Chèn');
+    await tab(page, 'Xem lại');
     await expect(command(page, 'review.comments')).toHaveAttribute('aria-pressed', 'false');
     await clickSlide(page, 0.01, 0.02);
     await page.keyboard.press('Control+Alt+m');
@@ -872,10 +874,8 @@ test.describe('Pass 2: inserting objects', () => {
     await openDeck(page);
     await page.getByTestId('thumb-3').click();
     await tab(page, 'Chèn');
-    const rect = page.getByRole('button', { name: 'Hình chữ nhật' });
     // The button arms the pointer (pressed); nothing is inserted yet.
-    await rect.click();
-    await expect(rect).toHaveAttribute('aria-pressed', 'true');
+    await runSlideCommand(page, 'insert.rect');
     await expect(page.getByTestId('slide-overlay')).toHaveAttribute('data-drawing', 'shape');
     // A click: 1 inch × 1 inch with its top-left corner at the point (on the 1/12 inch grid).
     let p = await slidePoint(page, 60, 300);
@@ -883,7 +883,7 @@ test.describe('Pass 2: inserting objects', () => {
     await expect.poll(() => boxes(page)).toEqual([[60, 300, 72, 72]]);
     await expect(page.getByTestId('slide-overlay')).not.toHaveAttribute('data-drawing', /./);
     // A drag: the dragged box, the rubber band shown while dragging.
-    await rect.click();
+    await runSlideCommand(page, 'insert.rect');
     p = await slidePoint(page, 300, 300);
     const q = await slidePoint(page, 480, 396);
     await page.mouse.move(p.x, p.y);
@@ -894,7 +894,7 @@ test.describe('Pass 2: inserting objects', () => {
     await page.mouse.up();
     await expect.poll(() => boxes(page)).toEqual([[300, 300, 180, 96]]);
     // Shift while dragging: a square of the larger side.
-    await page.getByRole('button', { name: 'Hình elip' }).click();
+    await runSlideCommand(page, 'insert.ellipse');
     p = await slidePoint(page, 600, 300);
     const r = await slidePoint(page, 720, 360);
     await page.mouse.move(p.x, p.y);
@@ -905,10 +905,10 @@ test.describe('Pass 2: inserting objects', () => {
     await page.keyboard.up('Shift');
     await expect.poll(() => boxes(page)).toEqual([[600, 300, 120, 120]]);
     // Esc leaves the drawing pointer without inserting; Enter inserts in the middle.
-    await rect.click();
+    await runSlideCommand(page, 'insert.rect');
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('slide-overlay')).not.toHaveAttribute('data-drawing', /./);
-    await rect.click();
+    await runSlideCommand(page, 'insert.rect');
     await page.keyboard.press('Enter');
     await expect.poll(async () => (await boxes(page))[0]?.slice(2)).toEqual([240, 135]);
     // Each insertion is one undo step.
@@ -989,7 +989,7 @@ test.describe('Pass 2: slide panel selection', () => {
     await page.getByTestId('thumb-2').click({ modifiers: ['Control'] });
     await expect.poll(sel).toEqual(['thumb-1', 'thumb-3']);
     // Hide slide: both selected slides.
-    await command(page, 'slide.hide').click();
+    await runSlideCommand(page, 'slide.hide');
     await expect(page.getByTestId('thumb-1')).toHaveAttribute('data-hidden', 'true');
     await expect(page.getByTestId('thumb-3')).toHaveAttribute('data-hidden', 'true');
     await expect(page.getByTestId('thumb-2')).not.toHaveAttribute('data-hidden', 'true');
@@ -1054,12 +1054,25 @@ test.describe('Pass 2: formatting', () => {
     await page.keyboard.press('Enter');
     await expect(editor(page)).toBeFocused();
     await page.keyboard.press('Control+Shift+Equal');
-    await expect(command(page, 'format.superscript')).toHaveAttribute('aria-pressed', 'true');
+    // The font dialog shows them (the ribbon has no button for them).
+    // It opens with the format known at that moment: asked again until the engine answered.
+    const shown = (which: string, on: boolean) =>
+      expect(async () => {
+        await page.keyboard.press('Control+t');
+        const box = page.getByTestId(`font-dialog-${which}`);
+        await expect(box).toBeVisible();
+        const checked = await box.isChecked();
+        await page.getByRole('button', { name: 'Huỷ' }).click();
+        await expect(page.getByTestId('font-dialog')).toHaveCount(0);
+        await editor(page).focus();
+        expect(checked).toBe(on);
+      }).toPass();
+    await shown('superscript', true);
     await page.keyboard.press('Control+Equal');
-    await expect(command(page, 'format.subscript')).toHaveAttribute('aria-pressed', 'true');
-    await expect(command(page, 'format.superscript')).toHaveAttribute('aria-pressed', 'false');
+    await shown('subscript', true);
+    await shown('superscript', false);
     await page.keyboard.press('Control+Equal');
-    await expect(command(page, 'format.subscript')).toHaveAttribute('aria-pressed', 'false');
+    await shown('subscript', false);
     // The font dialog: small capitals and 2 pt spacing, applied as one undo step.
     await page.keyboard.press('Control+t');
     const dialog = page.getByTestId('font-dialog');
@@ -1104,7 +1117,8 @@ test.describe('Pass 2: formatting', () => {
     await expect(command(page, 'format.italic')).toHaveAttribute('aria-pressed', 'true');
     await page.keyboard.press('Control+Space');
     await expect(command(page, 'format.italic')).toHaveAttribute('aria-pressed', 'false');
-    await expect(command(page, 'format.superscript')).toHaveAttribute('aria-pressed', 'false');
+    await page.keyboard.press('Control+t');
+    await expect(page.getByTestId('font-dialog-superscript')).not.toBeChecked();
   });
 
   test('Ctrl+Alt+V: paste special as shapes, picture or text only', async ({ page }) => {
@@ -1201,7 +1215,7 @@ test.describe('Pass 2: view aids, header and footer, the show', () => {
   }) => {
     await openDeck(page);
     await page.getByTestId('thumb-2').click();
-    await command(page, 'slide.hide').click();
+    await runSlideCommand(page, 'slide.hide');
     await expect(page.getByTestId('thumb-2')).toHaveAttribute('data-hidden', 'true');
     await page.keyboard.press('F5');
     const stage = page.getByTestId('show-stage');

@@ -121,7 +121,6 @@ import {
   BackgroundRemovalMode,
   type BackgroundPreviewValue,
   Icon,
-  commandsOf,
 } from '@blueoffice/ui';
 import {
   AArrowDown,
@@ -3574,7 +3573,6 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       await exec(cmds.length === 1 ? cmds[0]! : { cmd: 'batch', cmds });
       if (since !== undefined) await s.host.exec({ cmd: 'mergeHistory', since });
     });
-    add('edit.clearMenu', popup('clear', 'edit.clearMenu'));
     // Protection (§18.3.1.85, §18.2.29) and encryption ([MS-OFFCRYPTO])
     add('format.lockCell', async (s) => formatSel({ locked: !(s.fmt?.locked ?? true) }), {
       ...has,
@@ -3669,10 +3667,6 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     };
     add('cells.insert', cellsCmd(true));
     add('cells.delete', cellsCmd(false));
-    add('cells.insertMenu', popup('insert', 'cells.insertMenu'));
-    add('cells.deleteMenu', popup('delete', 'cells.deleteMenu'));
-    add('cells.formatMenu', popup('cellFormat', 'cells.formatMenu'));
-    add('format.mergeMenu', popup('merge', 'format.mergeMenu'));
     // Format › Column width / Row height: the size of the active cell's column / row.
     const sizeDialog = (rows: boolean) => async (s: SheetEditorState) => {
       const { row, col } = s.selection.active;
@@ -4567,7 +4561,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         (s) => runAutoSum(s, fn),
         fn === 'sum' ? { shortcut: 'Alt+=', ...has } : has,
       );
-    add('formula.autoSumMenu', popup('autoSum', 'formula.autoSumMenu'), has);
+    add('formula.moreFunctions', async () => setFnDialog(true), has);
     add('formula.insertFunction', async () => setFnDialog(true), { shortcut: 'Shift+F3', ...has });
     // Defined names.
     add('formulas.nameManager', open({ kind: 'nameManager' }), { shortcut: 'Ctrl+F3', ...has });
@@ -6272,10 +6266,9 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     });
     const s = 16;
     const b = ribbonButtons({ t, item });
-    const arrow = (id: string) => {
-      const i = b.make(id, 'small');
-      return { id, label: i.label, onSelect: i.onSelect };
-    };
+    /** The commands of a Home menu (Insert ▾, Merge ▾) under their menu names. */
+    const listed = (kind: string) =>
+      (COMMAND_MENUS[kind] ?? []).map(([id, label]) => item(id, t(label), null, 'small'));
     // Desktop: New … Print are on the File screen, Save / Undo / Redo in the title bar.
     const desktop = platform.kind === 'desktop';
     const tabs: RibbonTab[] = [
@@ -6447,14 +6440,14 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
               b.mini('format.alignTop'),
               b.mini('format.alignMiddle'),
               b.mini('format.alignBottom'),
-              b.mini('format.orientation', { dropdown: true }),
+              b.mini('format.orientation', { opensPanel: true }),
               b.named('format.wrap'),
               b.mini('format.alignLeft'),
               b.mini('format.alignCenter'),
               b.mini('format.alignRight'),
               b.mini('format.indentDec'),
               b.mini('format.indentInc'),
-              b.named('format.mergeCenter', { arrow: arrow('format.mergeMenu') }),
+              b.named('format.mergeCenter', { menu: listed('merge') }),
             ]),
           },
           {
@@ -6503,7 +6496,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
                 label: t('sheetRibbon.formatTable'),
                 iconName: 'sheet.formatTable',
               }),
-              b.named('format.cellStyles', { dropdown: true }),
+              b.named('format.cellStyles', { opensPanel: true }),
             ],
           },
           {
@@ -6511,9 +6504,9 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
             label: t('sheetEditor.groupCells'),
             smallColumns: true,
             items: [
-              b.named('cells.insert', { arrow: arrow('cells.insertMenu') }),
-              b.named('cells.delete', { arrow: arrow('cells.deleteMenu') }),
-              b.named('cells.formatMenu', { dropdown: true }),
+              b.named('cells.insert', { menu: listed('insert') }),
+              b.named('cells.delete', { menu: listed('delete') }),
+              b.drop(b.named('cells.formatMenu'), listed('cellFormat')),
             ],
           },
           {
@@ -6523,12 +6516,12 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
             compactColumns: true,
             compactFirst: true,
             items: [
-              b.named('formula.autoSum', { arrow: arrow('formula.autoSumMenu') }),
+              b.named('formula.autoSum', { menu: b.autoSumMenu() }),
               b.drop(
                 b.named('edit.fillMenu'),
                 b.menu('edit.fillDown', 'edit.fillRight', 'edit.fillSeries', 'data.flashFill'),
               ),
-              b.named('edit.clearMenu', { dropdown: true }),
+              b.drop(b.named('edit.clearMenu'), listed('clear')),
               b.drop(
                 b.big('data.sortFilterMenu'),
                 b.menu(
@@ -6861,17 +6854,16 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
   useEffect(() => {
     ribbonTabsRef.current = shownTabs;
   });
-  // Command search also finds the commands of the Home drop-down menus (insert / delete
-  // sheet, row height, merge across, …) that have no button of their own.
+  // Command search also finds the commands that have no button or menu entry.
   const onRibbon = new Set(
     shownTabs
-      .flatMap((tab) => tab.groups.flatMap((g) => g.items.flatMap(commandsOf)))
+      .flatMap((tab) => tab.groups.flatMap((g) => g.items.flatMap((i) => [i, ...(i.menu ?? [])])))
       .map((i) => i.id),
   );
-  const menuCommands = [
-    ...Object.values(COMMAND_MENUS).flat(),
-    ...SEARCH_ONLY.map((id): [string, string] => [id, `sheetRibbon.cmd.${id}`]),
-  ].filter(([id], i, all) => !onRibbon.has(id) && all.findIndex(([x]) => x === id) === i);
+  const menuCommands = SEARCH_ONLY.filter((id) => !onRibbon.has(id)).map((id): [string, string] => [
+    id,
+    `sheetRibbon.cmd.${id}`,
+  ]);
   const searchTabs: RibbonTab[] = [
     ...shownTabs,
     {
@@ -6995,22 +6987,11 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
 
   const menuItems = (kind: string): MenuItem[] => {
     switch (kind) {
-      case 'autoSum':
-        return [
-          ...AUTO_SUM_FUNCTIONS.map((f) => ({ id: f, label: t(`autoSum.fn.${f}`) })),
-          { id: 'more', label: t('autoSum.more') },
-        ];
       case 'borders':
         return [
           ...Object.keys(BORDER_MENU).map((p) => ({ id: p, label: t(`sheetEditor.border.${p}`) })),
           { id: 'more', label: t('sheetEditor.border.more') },
         ];
-      case 'clear':
-      case 'merge':
-      case 'insert':
-      case 'delete':
-      case 'cellFormat':
-        return (COMMAND_MENUS[kind] ?? []).map(([id, label]) => ({ id, label: t(label) }));
       case 'orientation':
         return [
           ...Object.keys(ORIENTATIONS).map((id) => ({
@@ -7063,20 +7044,6 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     });
   };
   const pickMenu = (kind: string, id: string) => {
-    if (kind === 'autoSum') {
-      if (id === 'more') {
-        run('formula.insertFunction');
-        return;
-      }
-      focusInput();
-      run(AUTO_SUM_COMMANDS[id as AutoSumFunction]);
-      return;
-    }
-    if (COMMAND_MENUS[kind]) {
-      focusInput();
-      run(id);
-      return;
-    }
     if (kind === 'orientation') {
       if (id === 'more') {
         setDialog({ kind: 'format', tab: 'alignment' });

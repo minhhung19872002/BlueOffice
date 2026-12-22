@@ -46,8 +46,8 @@ const cmd = (page: Page, id: string) => page.locator(`[data-command="${id}"]`).f
 
 /** A command of the Cells › Format menu (row height, column width, …). */
 async function cellFormat(page: Page, id: string) {
-  await cmd(page, 'cells.formatMenu').click();
-  await page.getByTestId('menu-cellFormat').locator(`[data-menu="${id}"]`).click();
+  await page.getByTestId('cells.formatMenu-menu').click();
+  await page.getByTestId('cells.formatMenu-menu-panel').locator(`[data-command="${id}"]`).click();
 }
 
 /** Opens Format Cells (Ctrl+1) on `ref` at `tab` and returns the dialog. */
@@ -412,8 +412,8 @@ test.describe('Home › Cells', () => {
     await goTo(page, 'B2');
     await page.keyboard.press('Control+b');
     await said(page, 'B2', 'B2: 10%, đậm, định dạng 0%');
-    await cmd(page, 'edit.clearMenu').click();
-    await page.getByTestId('menu-clear').locator('[data-menu="edit.clearAll"]').click();
+    await page.getByTestId('edit.clearMenu-menu').click();
+    await cmd(page, 'edit.clearAll').click();
     await said(page, 'B2', 'B2: trống');
     // Typing 5 now gives a plain 5 (the percent format went too).
     await typeAt(page, 'B2', '5');

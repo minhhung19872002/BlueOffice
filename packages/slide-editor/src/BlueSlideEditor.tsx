@@ -90,7 +90,6 @@ import type {
   SlideIssue,
   DocInfo,
   Platform,
-  SlideAnimEffect,
   SlideChartInfo,
   SlideChartKind,
   SlideCommand,
@@ -172,143 +171,36 @@ import {
   type SlideMenuContext,
 } from '@blueoffice/ui';
 import {
-  AArrowDown,
-  AArrowUp,
-  FileSpreadsheet,
-  RefreshCw,
-  AlignCenter,
-  AlignCenterHorizontal,
-  AlignCenterVertical,
-  AlignEndHorizontal,
-  AlignEndVertical,
-  AlignHorizontalDistributeCenter,
-  AlignJustify,
-  AlignLeft,
-  AlignRight,
-  AlignStartHorizontal,
-  AlignStartVertical,
-  AlignVerticalDistributeCenter,
-  ArrowDown,
   ArrowDownToLine,
   ArrowLeftToLine,
-  ArrowRight,
   ArrowRightToLine,
-  ArrowUp,
   ArrowUpToLine,
-  ArrowRightLeft,
-  Baseline,
-  Blend,
-  Bold,
   BookOpen,
-  BoxSelect,
-  BringToFront,
-  Cast,
   ChartArea,
   ChartBar,
   ChartColumn,
   ChartLine,
   ChartPie,
-  Circle,
-  CircleDot,
-  Clapperboard,
-  ClipboardCheck,
   History,
   Layers,
-  SpellCheck,
-  ClipboardPaste,
-  Copy,
   Columns3,
-  CopyPlus,
-  CornerDownRight,
-  Eraser,
-  Eye,
-  EyeOff,
-  FileDown,
-  FileImage,
-  FilePlus,
   FileStack,
-  Files,
-  Film,
-  KeyRound,
-  Lock,
-  FolderOpen,
-  Group,
-  Highlighter,
-  ImagePlus,
-  Images,
-  IndentDecrease,
-  IndentIncrease,
-  Italic,
   LayoutGrid,
-  List,
-  ListOrdered,
-  ListPlus,
-  ListTree,
-  NotebookText,
-  Languages,
   StickyNote,
-  LogIn,
-  LogOut,
   Merge,
-  MonitorPlay,
   PaintBucket,
   PanelRight,
   PanelTop,
-  Network,
-  Omega,
   Pencil,
-  PenLine,
-  Play,
-  Presentation,
-  Printer,
-  Redo2,
   Rows3,
-  Replace,
-  Save,
-  Scissors,
-  Search,
-  SendToBack,
-  Slash,
   SlidersHorizontal,
   Sparkles,
-  Spline,
   Split,
-  Square,
-  SquarePlus,
-  Strikethrough,
-  Table,
-  Trash,
-  Triangle,
-  Type,
-  Underline,
-  Undo2,
-  Ungroup,
   MessageSquareText,
-  MousePointerClick,
-  Link2,
-  Unlink,
-  Shapes,
-  Volume2,
-  Mic,
   SquareTerminal,
-  AppWindow,
-  RotateCcw,
-  ArrowDownUp,
-  Columns2,
   Maximize2,
   MessageSquare,
-  FileCode2,
-  FileSearch,
   BookA,
-  CaseSensitive,
-  Grid3x3,
-  RemoveFormatting,
-  SquareDashed,
-  Paintbrush,
-  PanelBottom,
-  Ruler,
-  Subscript,
-  Superscript,
 } from 'lucide-react';
 import { recordEngine, ScriptPane, ScriptRecorder, slideScriptHost } from '@blueoffice/script';
 import { slideSelection, useAddins } from '@blueoffice/addins';
@@ -324,7 +216,7 @@ import {
 } from 'react';
 import { ActionButtonsDialog, ActionDialog, LinkDialog, ShowLinkPrompt } from './actionDialogs';
 import { actionPolicy, isAllowedUrl, type ActionPolicy } from './actions';
-import { AnimationPane } from './AnimationPane';
+import { AnimationPane, TRANSITIONS } from './AnimationPane';
 import { SelectionPane } from './SelectionPane';
 import { AudienceLink } from './audience';
 import {
@@ -354,7 +246,9 @@ import { SlideSpellDialog, SlideSpellLayer, useSlideSpelling } from './spelling'
 import { SlideVersionsPane } from './compareVersions';
 import { useAlbumTools } from './album/useAlbumTools';
 import {
+  CASE_MODES,
   FONT_SIZES,
+  convertCase,
   fromEditorText,
   hexOf,
   isTypingKey,
@@ -416,6 +310,27 @@ import {
   type ZoomTransform,
 } from './presenting';
 import { SetupShowDialog } from './setupShow';
+import {
+  ANIMATION_CLASSES,
+  CHAR_SPACINGS,
+  SHAPE_TILES,
+  SLIDE_ICONS,
+  TEXT_ANCHORS,
+  TEXT_COLUMNS,
+  TEXT_DIRECTIONS,
+  animationsTab,
+  currentAnimation,
+  designTab,
+  homeTab,
+  insertTab,
+  reviewTab,
+  searchOnlyTab,
+  stacked,
+  transitionsTab,
+  viewTab,
+  type RibbonContext,
+} from './ribbonTabs';
+import ribbonStyles from './ribbonTabs.module.css';
 import { slideShowTab } from './showTab';
 import {
   EndShowDialog,
@@ -454,7 +369,6 @@ import {
 } from './zoom';
 import {
   Model3dAltTextDialog,
-  Model3dIcon,
   model3dTab,
   registerModel3dCommands,
   type Model3dState,
@@ -463,7 +377,6 @@ import { registerShapeEffects, shapeEffectsGroup, warpPreviewLoader } from './sh
 import {
   RenameDialog,
   SlideSizeDialog,
-  designTab,
   masterState,
   masterTab,
   masterThumbLabel,
@@ -488,7 +401,6 @@ import {
   paneEntries,
   registerSectionCommands,
   sectionState,
-  sectionsGroup,
   type SectionState,
 } from './sections';
 
@@ -587,6 +499,10 @@ export interface SlideEditorState
 const onStage = () =>
   !!document.activeElement?.closest('[tabindex]')?.querySelector('[data-testid="slide-overlay"]');
 
+/** The keyboard back to the text being edited (after a list of the ribbon). */
+const refocusText = () =>
+  (document.querySelector('[data-testid="slide-text-editor"]') as HTMLElement | null)?.focus();
+
 /** Keyboard focus to the slide (the element around the overlay that takes the keys). */
 const focusStage = () =>
   (
@@ -611,17 +527,6 @@ const MEDIA_FILES = [
   '.ogg',
   '.oga',
 ];
-
-/** Ribbon transitions (the pane offers every kind). */
-const RIBBON_TRANSITIONS: SlideTransitionKind[] = [
-  'none',
-  'fade',
-  'push',
-  'wipe',
-  'cover',
-  'split',
-];
-const ENTRANCES: SlideAnimEffect[] = ['appear', 'fade', 'flyIn', 'wipe'];
 
 /** Show position; `at` = place in the playing order (SLIDE-SHOW-001). */
 type Pos = ShowPos & { from: number | null; at?: number };
@@ -919,6 +824,9 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
     result: SlideEditResult;
   } | null>(null);
   const [previewToken, setPreviewToken] = useState(0);
+  // Bumped by the ribbon's animation painter; forgotten with the pane.
+  const [painterToken, setPainterToken] = useState(0);
+  if (!paneOpen && painterToken) setPainterToken(0);
   const [ribbonTab, setRibbonTab] = useState('home');
   const [searchOpen, setSearchOpen] = useState(false);
   useCommandSearchShortcut(() => setSearchOpen(true));
@@ -1874,9 +1782,6 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
   );
 
   /** Give the keyboard back to the shape text after using a control. */
-  const refocusText = () =>
-    (document.querySelector('[data-testid="slide-text-editor"]') as HTMLElement | null)?.focus();
-
   /** Give the keyboard back to the slide (task panes: Escape, F6). */
   const focusSlide = useCallback(() => slideRef.current?.focus(), []);
 
@@ -2778,7 +2683,7 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
     });
 
     // Transitions (§19.3.1.50) and animations (§19.5).
-    for (const k of RIBBON_TRANSITIONS) {
+    for (const k of TRANSITIONS) {
       reg.register({
         id: `transition.${k}`,
         isEnabled: deck,
@@ -2805,10 +2710,89 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
         });
       },
     });
-    for (const e of ENTRANCES) simple(`anim.in.${e}`, { cmd: 'addAnimation', effect: e }, sel);
-    for (const e of ['fade', 'flyIn', 'wipe'] as const) {
-      simple(`anim.out.${e}`, { cmd: 'addAnimation', effect: e, class: 'exit' }, sel);
+    reg.register({
+      id: 'transition.onClick',
+      isEnabled: deck,
+      run: () =>
+        run({
+          cmd: 'setTransition',
+          transition: {
+            kind: 'keep',
+            advanceOnClick: !(cur()?.transition?.advanceOnClick ?? true),
+          },
+        }),
+    });
+    // The gallery gives the selection this effect (in place of the one it has); Add animation
+    // adds one more.
+    for (const { cls, effects } of ANIMATION_CLASSES) {
+      const kind = cls === 'entr' ? 'in' : cls === 'exit' ? 'out' : 'emph';
+      for (const effect of effects) {
+        const add: SlideCommand = {
+          cmd: 'addAnimation',
+          effect,
+          ...(cls === 'exit' ? { class: 'exit' } : {}),
+        };
+        simple(`anim.add.${kind}.${effect}`, add, sel);
+        reg.register({
+          id: `anim.${kind}.${effect}`,
+          isEnabled: sel,
+          isChecked: () => {
+            const a = currentAnimation(cur());
+            return a?.class === cls && a.effect === effect;
+          },
+          run: async () => {
+            const a = currentAnimation(cur());
+            if (!a) run(add);
+            else if (a.class === cls) run({ cmd: 'setAnimation', index: a.index, effect });
+            else await runAsOne([{ cmd: 'removeAnimation', index: a.index }, add]);
+          },
+        });
+      }
     }
+    // None: the selected shapes lose every effect.
+    reg.register({
+      id: 'anim.none',
+      isEnabled: sel,
+      isChecked: () => (cur()?.selection.length ?? 0) > 0 && !currentAnimation(cur()),
+      run: async () => {
+        const ids = new Set((cur()?.selection ?? []).map((x) => x.id));
+        const own = (cur()?.animations ?? []).filter((a) => ids.has(a.shapeId));
+        await runAsOne(
+          own
+            .map((a) => a.index)
+            .sort((a, b) => b - a)
+            .map((index): SlideCommand => ({ cmd: 'removeAnimation', index })),
+        );
+      },
+    });
+    for (const [id, by] of [
+      ['anim.moveEarlier', -1],
+      ['anim.moveLater', 1],
+    ] as const) {
+      const target = () => {
+        const r = cur();
+        const a = currentAnimation(r);
+        const to = (a?.index ?? -1) + by;
+        return a && to >= 0 && to < (r?.animations?.length ?? 0) ? { from: a.index, to } : null;
+      };
+      reg.register({
+        id,
+        isEnabled: () => target() !== null,
+        run: () => {
+          const m = target();
+          if (m) run({ cmd: 'moveAnimation', ...m });
+        },
+      });
+    }
+    // Animation painter: the next shape picked gets the effects of the selected one.
+    reg.register({
+      id: 'anim.painter',
+      isEnabled: () => !!currentAnimation(cur()),
+      run: () => {
+        setPaneOpen(true);
+        setPainterToken((n) => n + 1);
+      },
+    });
     reg.register({
       id: 'anim.drawPath',
       isEnabled: sel,
@@ -3058,15 +3042,18 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
           setPasteSpecial({ choices, clip: sys });
         }),
     });
-    reg.register({
-      id: 'insert.headerFooter',
-      isEnabled: deck,
-      run: () =>
-        guard(async () => {
-          const r = await ctrl.query({ cmd: 'headerFooterInfo' });
-          setHfDialog(r?.headerFooter ?? { slideNumber: false, notOnTitle: false });
-        }),
-    });
+    // Date & time and Slide number are fields of the same dialog.
+    for (const id of ['insert.headerFooter', 'insert.dateTime', 'insert.slideNumber']) {
+      reg.register({
+        id,
+        isEnabled: deck,
+        run: () =>
+          guard(async () => {
+            const r = await ctrl.query({ cmd: 'headerFooterInfo' });
+            setHfDialog(r?.headerFooter ?? { slideNumber: false, notOnTitle: false });
+          }),
+      });
+    }
     for (const [id, k, key] of [
       ['view.ruler', 'ruler', undefined],
       ['view.gridlines', 'grid', 'Shift+F9'],
@@ -3203,29 +3190,34 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
     );
     // Shift+F3: lower case → UPPER CASE → Each Word Capitalised (the selected text, the word at
     // the caret, or all the text of the selected shape).
+    const changeCase = (to: (text: string) => string) =>
+      guard(async () => {
+        const r = cur();
+        const te = r?.textEdit;
+        if (te) {
+          let [a, z] = [Math.min(te.start, te.end), Math.max(te.start, te.end)];
+          if (a === z) [a, z] = wordRange(te.text, a);
+          if (a === z) return;
+          const next = te.text.slice(0, a) + to(te.text.slice(a, z)) + te.text.slice(z);
+          await ctrl.run({ cmd: 'setText', id: te.id, text: next, sel: [a, z], cell: te.cell });
+          return;
+        }
+        const one = r?.selection.length === 1 ? r.selection[0] : undefined;
+        if (one?.text) await ctrl.run({ cmd: 'setText', id: one.id, text: to(one.text) });
+      });
     reg.register({
       id: 'format.changeCase',
       shortcut: 'Shift+F3',
       isEnabled: text,
-      run: () =>
-        guard(async () => {
-          const r = cur();
-          const te = r?.textEdit;
-          if (te) {
-            let [a, z] = [Math.min(te.start, te.end), Math.max(te.start, te.end)];
-            if (a === z) [a, z] = wordRange(te.text, a);
-            if (a === z) return;
-            const next =
-              te.text.slice(0, a) + nextCase(te.text.slice(a, z), uiLang) + te.text.slice(z);
-            await ctrl.run({ cmd: 'setText', id: te.id, text: next, sel: [a, z], cell: te.cell });
-            return;
-          }
-          const one = r?.selection.length === 1 ? r.selection[0] : undefined;
-          if (one?.text) {
-            await ctrl.run({ cmd: 'setText', id: one.id, text: nextCase(one.text, uiLang) });
-          }
-        }),
+      run: () => changeCase((x) => nextCase(x, uiLang)),
     });
+    for (const mode of CASE_MODES) {
+      reg.register({
+        id: `format.case.${mode}`,
+        isEnabled: text,
+        run: () => changeCase((x) => convertCase(x, mode, uiLang)),
+      });
+    }
     reg.register({
       id: 'format.fontDialog',
       shortcut: 'Ctrl+T',
@@ -3290,8 +3282,38 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
         text,
       );
     }
+    simple('format.shadow', { cmd: 'formatText', format: { kind: 'shadow' } }, text);
+    for (const [k, points] of CHAR_SPACINGS) {
+      simple(
+        `format.charSpacing.${k}`,
+        { cmd: 'formatText', format: { kind: 'spacing', points } },
+        text,
+      );
+    }
+    for (const columns of TEXT_COLUMNS) {
+      simple(
+        `format.columns.${columns}`,
+        { cmd: 'formatText', format: { kind: 'body', columns } },
+        text,
+      );
+    }
+    for (const vert of TEXT_DIRECTIONS) {
+      simple(
+        `format.direction.${vert}`,
+        { cmd: 'formatText', format: { kind: 'body', vert } },
+        text,
+      );
+    }
+    for (const anchor of TEXT_ANCHORS) {
+      simple(
+        `format.anchor.${anchor}`,
+        { cmd: 'formatText', format: { kind: 'body', anchor } },
+        text,
+      );
+    }
     reg.register({ id: 'format.fill', isEnabled: sel, run: () => pickColor('fill') });
     simple('format.noFill', { cmd: 'setFill', color: null }, sel);
+    simple('format.noLine', { cmd: 'setLine', color: null }, sel);
     reg.register({ id: 'format.line', isEnabled: sel, run: () => pickColor('line') });
 
     // Insert.
@@ -3299,13 +3321,17 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
     // straight into it.
     // Like the reference: the button arms the pointer, a click on the slide puts the object
     // at its default size, a drag at the dragged size (Enter: the default size in the middle).
-    for (const [id, mode] of [
+    const armed: [string, NonNullable<typeof drawing>][] = [
       ['insert.textBox', { kind: 'text' }],
       ['insert.rect', { kind: 'shape', preset: 'rect' }],
       ['insert.ellipse', { kind: 'shape', preset: 'ellipse' }],
       ['insert.arrow', { kind: 'shape', preset: 'rightArrow' }],
       ['insert.triangle', { kind: 'shape', preset: 'triangle' }],
-    ] as const) {
+      ...SHAPE_TILES.flatMap((x): [string, NonNullable<typeof drawing>][] =>
+        x.preset ? [[x.id, { kind: 'shape', preset: x.preset }]] : [],
+      ),
+    ];
+    for (const [id, mode] of armed) {
       reg.register({
         id,
         isEnabled: deck,
@@ -3749,6 +3775,7 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
     view,
     startShow,
     run,
+    runAsOne,
     ctrl,
     pickColor,
     toSystem,
@@ -4383,7 +4410,55 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
     run: (id) => exec(id),
   });
   const shortcutsVersion = shortcuts.version;
-  const ribbonTabs: RibbonTab[] = useMemo(() => {
+  // Font name and size boxes of the Home tab and the floating mini toolbar (CORE-UI-003).
+  const fontBox = useCallback(
+    (testId: string) => (
+      <select
+        className={ribbonStyles.fontBox}
+        data-testid={testId}
+        aria-label={t('slideEditor.font')}
+        disabled={!state.hasText}
+        value={edit?.format.font ?? ''}
+        onChange={(e) => {
+          exec(`format.font.${e.target.value}`);
+          refocusText();
+        }}
+      >
+        {[...new Set([edit?.format.font ?? '', ...FONTS])].map((f) => (
+          <option key={f} value={f} disabled={!FONTS.includes(f)}>
+            {f}
+          </option>
+        ))}
+      </select>
+    ),
+    [t, state.hasText, edit, exec],
+  );
+  const sizeBox = useCallback(
+    (testId: string) => (
+      <select
+        className={ribbonStyles.sizeBox}
+        data-testid={testId}
+        aria-label={t('slideEditor.fontSize')}
+        disabled={!state.hasText}
+        value={String(edit?.format.size ?? '')}
+        onChange={(e) => {
+          const points = Number(e.target.value);
+          if (points > 0) run({ cmd: 'formatText', format: { kind: 'size', points } });
+          refocusText();
+        }}
+      >
+        {[...new Set([edit?.format.size ?? null, ...FONT_SIZES])]
+          .sort((a, b) => (a ?? 0) - (b ?? 0))
+          .map((v) => (
+            <option key={v ?? ''} value={String(v ?? '')} disabled={v === null}>
+              {v === null ? '' : v.toLocaleString()}
+            </option>
+          ))}
+      </select>
+    ),
+    [t, state.hasText, edit, run],
+  );
+  const ribbonContext: RibbonContext = useMemo(() => {
     // Rebuilt when the user's shortcuts change (tooltips show them).
     void shortcutsVersion;
     const item = (
@@ -4400,549 +4475,35 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
       shortcut: registry.get(id)?.shortcut,
       enabled: registry.isEnabled(id, state),
       checked: checked ?? registry.isChecked(id, state),
+      iconName: SLIDE_ICONS[id],
       onSelect: () => exec(id),
     });
-    const f = edit?.format;
+    return { t, item, state, edit, run, exec, slides: selectedSlides() };
+  }, [t, registry, state, edit, run, exec, selectedSlides, shortcutsVersion]);
+  const ribbonTabs: RibbonTab[] = useMemo(() => {
+    const rc = ribbonContext;
+    const { item } = rc;
     const sm = 'small' as const;
     return [
       ...(state.masterView ? [masterTab(t, item, state, run)] : []),
       ...(state.pageMaster ? [pageMasterTab(t, item, state.pageMaster)] : []),
-      {
-        id: 'home',
-        label: t('ribbon.tabs.home'),
-        groups: [
-          {
-            id: 'file',
-            label: t('slideEditor.groupFile'),
-            items: [
-              item('file.new', t('commands.file.new'), <FilePlus size={18} />),
-              item('file.open', t('slideEditor.open'), <FolderOpen size={18} />),
-              item('file.save', t('slideEditor.save'), <Save size={18} />),
-              item('file.saveAs', t('commands.file.saveAs'), <Save size={16} />, sm),
-              item(
-                'file.editTemplate',
-                t('fileVariants.editTemplate'),
-                <FolderOpen size={16} />,
-                sm,
-              ),
-              item('design.saveThemeFile', t('fileVariants.saveThemeFile'), <Save size={16} />, sm),
-              item(
-                'file.savePassword',
-                t('commands.review.savePassword'),
-                <KeyRound size={16} />,
-                sm,
-              ),
-              item('file.protect', t('protect.cmd.protect'), <Lock size={16} />, sm),
-              item('file.exportPdf', t('slideEditor.exportPdf'), <FileDown size={16} />, sm),
-              item('file.exportPng', t('slideEditor.exportPng'), <FileImage size={16} />, sm),
-              item('file.exportVideo', t('slideEditor.exportVideo'), <Film size={16} />, sm),
-              item('file.exportDocs', t('slideExport.title'), <FileStack size={16} />, sm),
-              item(
-                'file.exportPdfOptions',
-                t('commands.file.exportPdfOptions'),
-                <FileDown size={16} />,
-                sm,
-              ),
-              item('file.print', t('slideEditor.print'), <Printer size={16} />, sm),
-            ],
-          },
-          {
-            id: 'history',
-            label: t('slideEditor.groupHistory'),
-            items: [
-              item('edit.undo', t('slideEditor.undo'), <Undo2 size={16} />, sm),
-              item('edit.redo', t('slideEditor.redo'), <Redo2 size={16} />, sm),
-            ],
-          },
-          {
-            id: 'clipboard',
-            label: t('slideEditor.groupClipboard'),
-            launcher: {
-              id: 'edit.clipboardPanel',
-              label: t('clipHistory.open'),
-              onSelect: () => setClipPanel((o) => !o),
-            },
-            items: [
-              item('edit.paste', t('slideEditor.paste'), <ClipboardPaste size={18} />),
-              item('edit.cut', t('slideEditor.cut'), <Scissors size={16} />, sm),
-              item('edit.copy', t('slideEditor.copy'), <Copy size={16} />, sm),
-              item(
-                'format.painter',
-                t('commands.format.painter'),
-                <Paintbrush size={16} />,
-                sm,
-                !!painter,
-              ),
-            ],
-          },
-          {
-            id: 'slides',
-            label: t('slideEditor.groupSlides'),
-            items: [
-              item('slide.new', t('slideEditor.newSlide'), <SquarePlus size={18} />),
-              item(
-                'slide.fromOutline',
-                t('slideEditor.outlineImport.command'),
-                <ListPlus size={16} />,
-                sm,
-              ),
-              item('slide.reuse', t('slideEditor.reuse.command'), <FileStack size={16} />, sm),
-              item('slide.duplicate', t('slideEditor.duplicateSlide'), <CopyPlus size={16} />, sm),
-              item('slide.delete', t('slideEditor.deleteSlide'), <Trash size={16} />, sm),
-              item('slide.hide', t('slideEditor.hideSlide'), <EyeOff size={16} />, sm),
-              item('slide.moveUp', t('slideEditor.moveSlideUp'), <ArrowUp size={16} />, sm),
-              item('slide.moveDown', t('slideEditor.moveSlideDown'), <ArrowDown size={16} />, sm),
-              item('slide.copy', t('slideEditor.copySlide'), <Files size={16} />, sm),
-              item('slide.cut', t('slideEditor.cutSlide'), <Scissors size={16} />, sm),
-              item('slide.paste', t('slideEditor.pasteSlide'), <ClipboardPaste size={16} />, sm),
-            ],
-          },
-          {
-            id: 'font',
-            label: t('slideEditor.groupFont'),
-            launcher: {
-              id: 'format.fontDialog',
-              label: t('slideFeel.font.title'),
-              onSelect: () => exec('format.fontDialog'),
-            },
-            items: [
-              item('format.bold', t('slideEditor.bold'), <Bold size={16} />, sm, f?.bold),
-              item('format.italic', t('slideEditor.italic'), <Italic size={16} />, sm, f?.italic),
-              item(
-                'format.underline',
-                t('slideEditor.underline'),
-                <Underline size={16} />,
-                sm,
-                f?.underline,
-              ),
-              item('format.grow', t('slideEditor.growFont'), <AArrowUp size={16} />, sm),
-              item('format.shrink', t('slideEditor.shrinkFont'), <AArrowDown size={16} />, sm),
-              item(
-                'format.strike',
-                t('slideEditor.strike'),
-                <Strikethrough size={16} />,
-                sm,
-                f?.strike,
-              ),
-              item(
-                'format.superscript',
-                t('commands.format.superscript'),
-                <Superscript size={16} />,
-                sm,
-                (f?.baseline ?? 0) > 0,
-              ),
-              item(
-                'format.subscript',
-                t('commands.format.subscript'),
-                <Subscript size={16} />,
-                sm,
-                (f?.baseline ?? 0) < 0,
-              ),
-              item(
-                'format.changeCase',
-                t('commands.format.changeCase'),
-                <CaseSensitive size={16} />,
-                sm,
-              ),
-              item(
-                'format.clearChar',
-                t('commands.format.clearChar'),
-                <RemoveFormatting size={16} />,
-                sm,
-              ),
-              item('format.color', t('slideEditor.fontColor'), <Baseline size={16} />, sm),
-              item('format.highlight', t('slideEditor.highlight'), <Highlighter size={16} />, sm),
-              item('format.noHighlight', t('slideEditor.noHighlight'), <Eraser size={16} />, sm),
-            ],
-          },
-          {
-            id: 'paragraph',
-            label: t('slideEditor.groupParagraph'),
-            items: [
-              item(
-                'format.alignLeft',
-                t('slideEditor.alignLeft'),
-                <AlignLeft size={16} />,
-                sm,
-                f?.hasText ? f.align === 'left' : false,
-              ),
-              item(
-                'format.alignCenter',
-                t('slideEditor.alignCenter'),
-                <AlignCenter size={16} />,
-                sm,
-                f?.align === 'center',
-              ),
-              item(
-                'format.alignRight',
-                t('slideEditor.alignRight'),
-                <AlignRight size={16} />,
-                sm,
-                f?.align === 'right',
-              ),
-              item(
-                'format.justify',
-                t('commands.format.justify'),
-                <AlignJustify size={16} />,
-                sm,
-                f?.align === 'justify',
-              ),
-              item('format.bullets', t('slideEditor.bullets'), <List size={16} />, sm, f?.bullets),
-              item(
-                'format.numbering',
-                t('slideEditor.numbering'),
-                <ListOrdered size={16} />,
-                sm,
-                f?.numbering,
-              ),
-              item('format.outdent', t('slideEditor.outdent'), <IndentDecrease size={16} />, sm),
-              item('format.indent', t('slideEditor.indent'), <IndentIncrease size={16} />, sm),
-            ],
-          },
-          {
-            id: 'drawing',
-            label: t('slideEditor.groupDrawing'),
-            items: [
-              item('format.fill', t('slideEditor.fillColor'), <PaintBucket size={16} />, sm),
-              item('format.noFill', t('slideEditor.noFill'), <Slash size={16} />, sm),
-              item('format.line', t('slideEditor.lineColor'), <PenLine size={16} />, sm),
-            ],
-          },
-          {
-            id: 'find',
-            label: t('slideEditor.find.group'),
-            items: [
-              item('edit.find', t('commands.edit.find'), <Search size={16} />, sm),
-              item('edit.replace', t('commands.edit.replace'), <Replace size={16} />, sm),
-              item('edit.selectAll', t('commands.edit.selectAll'), <BoxSelect size={16} />, sm),
-            ],
-          },
-          {
-            id: 'voice',
-            label: t('ribbon.groups.speech'),
-            items: [item('edit.dictate', t('commands.edit.dictate'), <Mic size={18} />)],
-          },
-          {
-            id: 'show',
-            label: t('slideEditor.groupShow'),
-            items: [
-              item('show.fromStart', t('slideEditor.fromStart'), <Play size={18} />),
-              item('show.fromCurrent', t('slideEditor.fromCurrent'), <MonitorPlay size={16} />, sm),
-              item('show.presenter', t('slideEditor.presenter'), <Presentation size={16} />, sm),
-              item('show.audience', t('slideEditor.audienceWindow'), <Cast size={16} />, sm),
-            ],
-          },
-        ],
-      },
-      {
-        id: 'insert',
-        label: t('ribbon.tabs.insert'),
-        groups: [
-          {
-            id: 'slides',
-            label: t('slideEditor.groupSlides'),
-            items: [
-              item('slide.new', t('slideEditor.newSlide'), <SquarePlus size={18} />),
-              item(
-                'slide.fromOutline',
-                t('slideEditor.outlineImport.command'),
-                <ListPlus size={16} />,
-                sm,
-              ),
-              item('slide.reuse', t('slideEditor.reuse.command'), <FileStack size={16} />, sm),
-            ],
-          },
-          {
-            id: 'text',
-            label: t('slideEditor.groupText'),
-            items: [
-              item('insert.textBox', t('slideEditor.textBox'), <Type size={18} />),
-              item(
-                'insert.headerFooter',
-                t('commands.insert.headerFooter'),
-                <PanelBottom size={18} />,
-              ),
-              item(
-                'review.comments',
-                t('slideEditor.comments.title'),
-                <MessageSquareText size={18} />,
-              ),
-            ],
-          },
-          {
-            id: 'symbols',
-            label: t('ribbon.groups.symbols'),
-            items: [
-              item('insert.symbol', t('commands.insert.symbol'), <Omega size={18} />),
-              item('insert.icon', t('commands.insert.icon'), <Shapes size={18} />),
-            ],
-          },
-          {
-            id: 'shapes',
-            label: t('slideEditor.groupShapes'),
-            items: [
-              item('insert.rect', t('slideEditor.rect'), <Square size={16} />, sm),
-              item('insert.ellipse', t('slideEditor.ellipse'), <Circle size={16} />, sm),
-              item('insert.arrow', t('slideEditor.arrow'), <ArrowRight size={16} />, sm),
-              item('insert.triangle', t('slideEditor.triangle'), <Triangle size={16} />, sm),
-              item('insert.connector', t('slideEditor.connect'), <Spline size={16} />, sm),
-              item(
-                'insert.elbowConnector',
-                t('slideEditor.connector'),
-                <CornerDownRight size={16} />,
-                sm,
-              ),
-            ],
-          },
-          {
-            id: 'links',
-            label: t('slideActions.group'),
-            items: [
-              item('insert.link', t('slideActions.link'), <Link2 size={18} />),
-              item('insert.action', t('slideActions.action'), <MousePointerClick size={18} />),
-              item('insert.actionButtons', t('slideActions.buttons'), <Play size={16} />, sm),
-              item('link.remove', t('slideActions.removeLink'), <Unlink size={16} />, sm),
-            ],
-          },
-          {
-            id: 'media',
-            label: t('slideEditor.groupMedia'),
-            items: [
-              item('insert.picture', t('slideEditor.picture'), <ImagePlus size={18} />),
-              item('insert.photoAlbum', t('slideEditor.album.command'), <Images size={18} />),
-              item('insert.table', t('slideEditor.table'), <Table size={18} />),
-              item('insert.chart', t('slideEditor.chart'), <ChartColumn size={18} />),
-              item('object.insert', t('commands.object.insert'), <FileSpreadsheet size={18} />),
-              item('object.updateLinks', t('commands.object.updateLinks'), <RefreshCw size={18} />),
-              item('insert.smartart', t('slideEditor.smartart.button'), <Network size={18} />),
-              item('insert.media', t('slideEditor.media'), <Clapperboard size={18} />),
-              item('insert.model3d', t('slideEditor.model3d.insert'), <Model3dIcon />),
-            ],
-          },
-          {
-            id: 'zoomInsert',
-            label: t('slideEditor.zoom.group'),
-            items: zoomInsertItems(t, item),
-          },
-        ],
-      },
-      designTab(t, item, edit?.design, state, selectedSlides(), run),
-      {
-        id: 'transitions',
-        label: t('slideEditor.transitionTab'),
-        groups: [
-          {
-            id: 'transitionEffects',
-            label: t('slideEditor.groupTransition'),
-            items: RIBBON_TRANSITIONS.map((k) =>
-              item(
-                `transition.${k}`,
-                t(`slideEditor.transition.${k}`),
-                k === 'none' ? (
-                  <Slash size={18} />
-                ) : k === 'fade' ? (
-                  <Blend size={18} />
-                ) : (
-                  <ArrowRightLeft size={18} />
-                ),
-              ),
-            ),
-          },
-          {
-            id: 'transitionTiming',
-            label: t('slideEditor.groupTiming'),
-            items: [
-              item('transition.applyAll', t('slideEditor.applyAll'), <Files size={16} />, sm),
-              item('anim.preview', t('slideEditor.preview'), <Eye size={16} />, sm),
-              item('view.animationPane', t('slideEditor.animPane'), <PanelRight size={16} />, sm),
-            ],
-          },
-        ],
-      },
-      {
-        id: 'animations',
-        label: t('slideEditor.animationsTab'),
-        groups: [
-          {
-            id: 'entrance',
-            label: t('slideEditor.groupEntrance'),
-            items: ENTRANCES.map((e) =>
-              item(`anim.in.${e}`, t(`slideEditor.effect.${e}`), <LogIn size={18} />),
-            ),
-          },
-          {
-            id: 'exit',
-            label: t('slideEditor.groupExit'),
-            items: (['fade', 'flyIn', 'wipe'] as const).map((e) =>
-              item(`anim.out.${e}`, t(`slideEditor.effectOut.${e}`), <LogOut size={16} />, sm),
-            ),
-          },
-          {
-            id: 'animPath',
-            label: t('slideEditor.effectGroup.path'),
-            items: [item('anim.drawPath', t('slideEditor.drawPath'), <Spline size={18} />)],
-          },
-          {
-            id: 'animPreview',
-            label: t('slideEditor.groupPreview'),
-            items: [
-              item('anim.preview', t('slideEditor.preview'), <Sparkles size={18} />),
-              item('view.animationPane', t('slideEditor.animPane'), <PanelRight size={16} />, sm),
-            ],
-          },
-        ],
-      },
+      stacked(
+        homeTab(rc, {
+          desktop: platform.kind === 'desktop',
+          painterOn: !!painter,
+          fontBox: fontBox('slide-font'),
+          sizeBox: sizeBox('slide-font-size'),
+          lineSpacings: LINE_SPACINGS,
+          onClipboardPane: () => setClipPanel((o) => !o),
+        }),
+      ),
+      stacked(insertTab(rc, zoomInsertItems(t, item))),
       drawTab(t, item, draw.state, draw.handwriting),
-      slideShowTab(t, item, setup.useTimings, setup.narration, captionSettings.enabled),
-      {
-        id: 'review',
-        label: t('ribbon.tabs.review'),
-        groups: [
-          {
-            id: 'check',
-            label: t('inspect.title'),
-            items: [
-              item('review.checkDocument', t('inspect.command'), <ClipboardCheck size={18} />),
-            ],
-          },
-          {
-            id: 'versions',
-            label: t('versions.group'),
-            items: [item('review.versions', t('versions.compareVersions'), <History size={18} />)],
-          },
-          {
-            id: 'proofing',
-            label: t('ribbon.groups.proofing'),
-            items: [
-              item(
-                'review.spellingDialog',
-                t('commands.review.spellingDialog'),
-                <SpellCheck size={18} />,
-              ),
-              item('review.spelling', t('commands.review.spelling'), <SpellCheck size={16} />, sm),
-              item('review.thesaurus', t('commands.review.thesaurus'), <BookA size={16} />, sm),
-            ],
-          },
-          {
-            id: 'speech',
-            label: t('ribbon.groups.speech'),
-            items: [
-              item('review.readAloud', t('commands.review.readAloud'), <Volume2 size={18} />),
-              item(
-                'review.readAloudNotes',
-                t('readAloud.withNotes'),
-                <NotebookText size={16} />,
-                sm,
-              ),
-            ],
-          },
-          {
-            id: 'language',
-            label: t('ribbon.groups.language'),
-            items: [
-              item('review.translate', t('commands.review.translate'), <Languages size={18} />),
-              item(
-                'review.translateDeck',
-                t('commands.review.translateDeck'),
-                <Languages size={16} />,
-                sm,
-              ),
-            ],
-          },
-          {
-            id: 'ai',
-            label: t('ribbon.groups.ai'),
-            items: [item('ai.pane', t('commands.ai.pane'), <Sparkles size={18} />)],
-          },
-        ],
-      },
-      {
-        id: 'arrange',
-        label: t('slideEditor.arrangeTab'),
-        groups: [
-          {
-            id: 'order',
-            label: t('slideEditor.groupOrder'),
-            items: [
-              item('arrange.front', t('slideEditor.bringToFront'), <BringToFront size={16} />, sm),
-              item('arrange.back', t('slideEditor.sendToBack'), <SendToBack size={16} />, sm),
-              item('arrange.forward', t('slideEditor.bringForward'), <ArrowUp size={16} />, sm),
-              item('arrange.backward', t('slideEditor.sendBackward'), <ArrowDown size={16} />, sm),
-              item('view.selectionPane', t('slideEditor.selectionPane'), <Layers size={16} />, sm),
-            ],
-          },
-          {
-            id: 'group',
-            label: t('slideEditor.groupGroup'),
-            items: [
-              item('arrange.group', t('slideEditor.group'), <Group size={16} />, sm),
-              item('arrange.ungroup', t('slideEditor.ungroup'), <Ungroup size={16} />, sm),
-            ],
-          },
-          {
-            id: 'align',
-            label: t('slideEditor.groupAlign'),
-            items: [
-              item(
-                'arrange.align.left',
-                t('slideEditor.objLeft'),
-                <AlignStartVertical size={16} />,
-                sm,
-              ),
-              item(
-                'arrange.align.center',
-                t('slideEditor.objCenter'),
-                <AlignCenterVertical size={16} />,
-                sm,
-              ),
-              item(
-                'arrange.align.right',
-                t('slideEditor.objRight'),
-                <AlignEndVertical size={16} />,
-                sm,
-              ),
-              item(
-                'arrange.align.top',
-                t('slideEditor.objTop'),
-                <AlignStartHorizontal size={16} />,
-                sm,
-              ),
-              item(
-                'arrange.align.middle',
-                t('slideEditor.objMiddle'),
-                <AlignCenterHorizontal size={16} />,
-                sm,
-              ),
-              item(
-                'arrange.align.bottom',
-                t('slideEditor.objBottom'),
-                <AlignEndHorizontal size={16} />,
-                sm,
-              ),
-              item(
-                'arrange.distributeH',
-                t('slideEditor.distributeH'),
-                <AlignHorizontalDistributeCenter size={16} />,
-                sm,
-              ),
-              item(
-                'arrange.distributeV',
-                t('slideEditor.distributeV'),
-                <AlignVerticalDistributeCenter size={16} />,
-                sm,
-              ),
-            ],
-          },
-          {
-            id: 'edit',
-            label: t('slideEditor.groupEdit'),
-            items: [
-              item('edit.duplicate', t('slideEditor.duplicate'), <Copy size={16} />, sm),
-              item('edit.delete', t('slideEditor.delete'), <Trash size={16} />, sm),
-            ],
-          },
-        ],
-      },
+      stacked(designTab(rc)),
+      stacked(transitionsTab(rc, { pickSound: () => platform.files.openFile(['.wav']) })),
+      stacked(animationsTab(rc)),
+      stacked(slideShowTab(t, item, setup.useTimings, setup.narration, captionSettings.enabled)),
+      stacked(reviewTab(rc)),
       ...(state.isShape || state.mergeable
         ? [
             shapeFormatTab({
@@ -5122,131 +4683,39 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
         slideObjectContexts(edit?.selection, draw.state.tool),
         draw.state,
       ),
-      {
-        id: 'view',
-        label: t('slideEditor.viewTab'),
-        groups: [
-          {
-            id: 'views',
-            label: t('slideEditor.groupViews'),
-            items: [
-              item('view.normal', t('slideEditor.normal'), <Rows3 size={18} />),
-              item('view.sorter', t('slideEditor.sorter'), <LayoutGrid size={18} />),
-              item('view.reading', t('slideEditor.reading'), <BookOpen size={18} />),
-              item('view.outline', t('slideEditor.views.outline'), <ListTree size={18} />),
-              item('view.notesPage', t('slideEditor.views.notesPage'), <NotebookText size={18} />),
-              item('view.animationPane', t('slideEditor.animPane'), <PanelRight size={16} />, sm),
-            ],
-          },
-          {
-            id: 'showAids',
-            label: t('ribbon.groups.show'),
-            items: [
-              item('view.ruler', t('commands.view.ruler'), <Ruler size={16} />, sm, aids.ruler),
-              item(
-                'view.gridlines',
-                t('commands.view.gridlines'),
-                <Grid3x3 size={16} />,
-                sm,
-                aids.grid,
-              ),
-              item(
-                'view.guides',
-                t('commands.view.guides'),
-                <SquareDashed size={16} />,
-                sm,
-                aids.guides,
-              ),
-            ],
-          },
-          {
-            id: 'masterViews',
-            label: t('slideEditor.views.groupMasters'),
-            items: [
-              item('view.slideMaster', t('slideEditor.master.view'), <PanelTop size={18} />),
-              item(
-                'view.handoutMaster',
-                t('slideEditor.views.handoutMaster'),
-                <Printer size={16} />,
-                sm,
-              ),
-              item(
-                'view.notesMaster',
-                t('slideEditor.views.notesMaster'),
-                <StickyNote size={16} />,
-                sm,
-              ),
-            ],
-          },
-          sectionsGroup(t, item),
-          {
-            id: 'window',
-            label: t('ribbon.groups.window'),
-            items: [
-              item('window.new', t('commands.window.new'), <AppWindow size={18} />),
-              item('window.arrangeAll', t('commands.window.arrangeAll'), <LayoutGrid size={18} />),
-              item(
-                'window.sideBySide',
-                t('commands.window.sideBySide'),
-                <Columns2 size={16} />,
-                sm,
-              ),
-              item(
-                'window.syncScroll',
-                t('commands.window.syncScroll'),
-                <ArrowDownUp size={16} />,
-                sm,
-              ),
-              item(
-                'window.resetPosition',
-                t('commands.window.resetPosition'),
-                <RotateCcw size={16} />,
-                sm,
-              ),
-            ],
-          },
-          {
-            id: 'automation',
-            label: t('ribbon.groups.automation'),
-            items: [
-              item('script.editor', t('commands.view.scriptEditor'), <SquareTerminal size={18} />),
-              item('script.record', t('commands.view.recordScript'), <CircleDot size={18} />),
-              item('script.convertVba', t('commands.view.convertVba'), <FileCode2 size={18} />),
-              item('script.viewMacros', t('commands.view.viewMacros'), <FileSearch size={18} />),
-            ],
-          },
-        ],
-      },
+      stacked(viewTab(rc, aids)),
     ];
   }, [
     t,
     registry,
+    platform,
     state,
     aids,
     painter,
-    selectedSlides,
+    ribbonContext,
+    fontBox,
+    sizeBox,
     chartFormatOpen,
     exec,
     edit,
     run,
     loadGallery,
     setSaveTemplate,
-    current,
     setup.useTimings,
     setup.narration,
     captionSettings.enabled,
     loadWarpPreviews,
     draw.state,
     draw.handwriting,
-    shortcutsVersion,
     smartApi,
   ]);
 
   // Context menus (CORE-UI-003): shape, picture, table, chart, text, thumbnail, empty slide.
   // With the add-ins' commands and the Add-in tab (CORE-ADDIN-001).
   const allRibbonTabs = addins.applyTabs([...ribbonTabs, ...extraTabs]);
+  // Commands on no tab (Delete…) keep their entry in the context menus.
   const menuLookup = ribbonMenuLookup(
-    allRibbonTabs,
+    [...allRibbonTabs, searchOnlyTab(ribbonContext)],
     registryMenuLookup(
       registry,
       () => state,
@@ -5316,47 +4785,11 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
   // Mini toolbar over text selected with the mouse in a shape (CORE-UI-003).
   const [mini, setMini] = useState<{ x: number; y: number } | null>(null);
   const homeItems = new Map<string, RibbonItem>(
-    ribbonTabs.flatMap((tb) => tb.groups.flatMap((g) => g.items.map((i) => [i.id, i] as const))),
-  );
-  // Font name and size boxes of the format bar and the floating mini toolbar (CORE-UI-003).
-  const fontBox = (testId: string) => (
-    <select
-      data-testid={testId}
-      aria-label={t('slideEditor.font')}
-      disabled={!state.hasText}
-      value={edit?.format.font ?? ''}
-      onChange={(e) => {
-        exec(`format.font.${e.target.value}`);
-        refocusText();
-      }}
-    >
-      {[...new Set([edit?.format.font ?? '', ...FONTS])].map((f) => (
-        <option key={f} value={f} disabled={!FONTS.includes(f)}>
-          {f}
-        </option>
-      ))}
-    </select>
-  );
-  const sizeBox = (testId: string) => (
-    <select
-      data-testid={testId}
-      aria-label={t('slideEditor.fontSize')}
-      disabled={!state.hasText}
-      value={String(edit?.format.size ?? '')}
-      onChange={(e) => {
-        const points = Number(e.target.value);
-        if (points > 0) run({ cmd: 'formatText', format: { kind: 'size', points } });
-        refocusText();
-      }}
-    >
-      {[...new Set([edit?.format.size ?? null, ...FONT_SIZES])]
-        .sort((a, b) => (a ?? 0) - (b ?? 0))
-        .map((v) => (
-          <option key={v ?? ''} value={String(v ?? '')} disabled={v === null}>
-            {v === null ? '' : v.toLocaleString()}
-          </option>
-        ))}
-    </select>
+    ribbonTabs.flatMap((tb) =>
+      tb.groups.flatMap((g) =>
+        g.items.flatMap((i) => (i.menuOnly ? (i.menu ?? []) : [i])).map((i) => [i.id, i] as const),
+      ),
+    ),
   );
   const miniBox = (id: string, render: ReactNode): RibbonItem => ({
     id,
@@ -5803,7 +5236,7 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
       {ribbonCustom.element}
       {addins.element}
       <CommandSearch
-        tabs={allRibbonTabs}
+        tabs={searchOpen ? [...allRibbonTabs, searchOnlyTab(ribbonContext)] : allRibbonTabs}
         open={searchOpen}
         onClose={() => setSearchOpen(false)}
         labels={{
@@ -5913,32 +5346,6 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
         <div className={styles.normal}>
           {thumbs}
           <div className={styles.center}>
-            {count > 0 && (
-              <div
-                className={styles.formatBar}
-                role="toolbar"
-                aria-label={t('slideEditor.groupFont')}
-              >
-                {fontBox('slide-font')}
-                {sizeBox('slide-font-size')}
-                <select
-                  data-testid="slide-line-spacing"
-                  aria-label={t('slideEditor.lineSpacing')}
-                  disabled={!state.hasText}
-                  value={String(edit?.format.lineSpacing ?? 1)}
-                  onChange={(e) => {
-                    exec(`format.lineSpacing.${e.target.value}`);
-                    refocusText();
-                  }}
-                >
-                  {[...new Set([edit?.format.lineSpacing ?? 1, ...LINE_SPACINGS])].map((v) => (
-                    <option key={v} value={String(v)} disabled={!LINE_SPACINGS.includes(v)}>
-                      {v.toLocaleString()}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
             <div
               className={styles.stage}
               ref={stageRef}
@@ -6335,6 +5742,7 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
                           run={run}
                           onClose={() => setPaneOpen(false)}
                           previewToken={previewToken}
+                          painterToken={painterToken}
                           pickSound={() => platform.files.openFile(['.wav'])}
                           onDrawPath={() => exec('anim.drawPath')}
                           editingPath={pathEdit}

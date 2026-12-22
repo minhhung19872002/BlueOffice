@@ -258,6 +258,55 @@
 .splitBottom:hover:not([aria-disabled='true']) {
   background: var(--bo-hover);
 }
+/* A button whose whole face opens a menu (Shapes ▾): name and arrow under the 32px icon. */
+.button.dropLarge {
+  gap: 1px;
+}
+/* A small button with a menu arrow beside it (Copy ▾, Bullets ▾). */
+.smallSplit {
+  display: flex;
+  align-items: stretch;
+  border-radius: var(--bo-radius);
+}
+.smallSplit:hover {
+  box-shadow: inset 0 0 0 1px var(--bo-border);
+}
+.smallArrow {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* WCAG 2.5.8 target size. */
+  width: 24px;
+  border-radius: 0 var(--bo-radius) var(--bo-radius) 0;
+  cursor: pointer;
+  color: var(--bo-text);
+}
+.smallArrow:hover:not([aria-disabled='true']) {
+  background: var(--bo-hover);
+}
+.smallArrow[aria-disabled='true'] {
+  opacity: 0.4;
+  cursor: default;
+}
+.menuHeading {
+  padding: 4px 8px 2px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--bo-text-muted);
+}
+/* Check box commands (Ruler, Gridlines): the box shows the state, not the button's fill. */
+.button[data-checkbox] {
+  gap: 6px;
+}
+.button[data-checkbox][aria-pressed='true']:not(:hover) {
+  background: transparent;
+}
+.button[data-checkbox][aria-pressed='true'] .icon {
+  color: var(--bo-text);
+}
+.smallArrow:focus-visible,
 .splitBottom:focus-visible {
   outline: 2px solid var(--bo-focus, var(--bo-accent));
   outline-offset: -2px;
@@ -282,23 +331,8 @@
   height: 16px;
 }
 
-/* Small split button (Insert ▾): the command and a narrow arrow, one highlight around both. */
-.smallSplit {
-  display: flex;
-  align-items: stretch;
-  border-radius: var(--bo-radius);
-}
-.smallSplit:hover {
-  box-shadow: inset 0 0 0 1px var(--bo-border);
-}
-.smallSplitArrow {
-  /* A target of its own (WCAG 2.2 §2.5.8). */
-  min-width: 24px;
-  justify-content: center;
-  padding: 0;
-}
-:global([data-density='touch']) .smallSplitArrow {
-  min-width: 40px;
+:global([data-density='touch']) .smallArrow {
+  width: 40px;
 }
 
 /* Arrow of a command that opens a menu: below a large name, after a small one. */
@@ -394,6 +428,11 @@
   display: flex;
   align-items: center;
   gap: 2px;
+}
+/* Desktop (Windows, default density): the 24px buttons of a row touch, as in the desktop word
+   processor; it leaves room for the names of the last groups. */
+:global(:root[data-os='windows']:not([data-density])) .itemRow {
+  gap: 0;
 }
 
 /* Keep group names readable; the layout planner measures the resulting width. */

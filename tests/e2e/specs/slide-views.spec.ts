@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runSlideCommand } from './slideRibbon';
 
 // SLIDE-VIEW-001: outline view, notes pages, handout / notes master views, sections.
 
@@ -147,8 +148,9 @@ test('sections: add, rename, collapse, move; handout and notes masters; saved', 
   expect(n).toBeGreaterThan(1);
   await page.getByTestId('thumb-2').click();
   await expect(page.getByTestId('slide-status')).toHaveText(`Slide 2 / ${n}`);
-  await viewTab(page);
-  await button(page, 'Thêm phần');
+  // Home › Section ▾ holds the commands of the sections.
+  await page.getByRole('tab', { name: 'Trang đầu', exact: true }).click();
+  await runSlideCommand(page, 'section.add');
   await expect(page.getByTestId('section-header-1')).toBeVisible();
   await expect(page.getByTestId('section-name-1')).toContainText('Phần đầu');
   await expect(page.getByTestId('section-name-2')).toContainText('Phần mới');
@@ -169,7 +171,7 @@ test('sections: add, rename, collapse, move; handout and notes masters; saved', 
 
   // Move "Phần đầu" below "Kết quả".
   await page.getByTestId('section-name-1').click();
-  await button(page, 'Đưa phần xuống');
+  await runSlideCommand(page, 'section.moveDown');
   await expect(page.getByTestId('section-name-1')).toContainText('Kết quả');
   await expect(page.getByTestId('section-name-2')).toContainText('Phần đầu');
 

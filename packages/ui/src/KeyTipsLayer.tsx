@@ -52,6 +52,7 @@ function labelOf(el: Element, fallback: string): string {
 /** Commands of the active tab panel reachable from the keyboard, in ribbon order. */
 function itemTargets(panel: HTMLElement): { id: string; label: string; el: HTMLElement }[] {
   const out: { id: string; label: string; el: HTMLElement }[] = [];
+  const menus: typeof out = [];
   const groups = panel.querySelectorAll<HTMLElement>(':scope > [data-group]');
   groups.forEach((g) => {
     const gid = g.dataset.group ?? '';
@@ -69,11 +70,16 @@ function itemTargets(panel: HTMLElement): { id: string; label: string; el: HTMLE
         : el.getAttribute('aria-label') || el.textContent?.trim() || id;
       out.push({ id, label, el });
     });
+    // Menus of commands (Shapes ▾, the arrow of New slide): last, so they change no other code.
+    g.querySelectorAll<HTMLElement>('button[data-menu]').forEach((el) => {
+      menus.push({ id: `menu:${el.dataset.menu}`, label: labelOf(el, ''), el });
+    });
     const more = g.querySelector<HTMLElement>(`[data-testid="ribbon-group-more-${gid}"]`);
     if (more) out.push({ id: `more:${gid}`, label: labelOf(more, gid), el: more });
   });
   const overflow = panel.querySelector<HTMLElement>('[data-testid="ribbon-more"]');
   if (overflow) out.push({ id: 'more', label: labelOf(overflow, 'more'), el: overflow });
+  out.push(...menus);
   return out;
 }
 

@@ -748,3 +748,22 @@ gọn ribbon, danh sách tài liệu, tuỳ chỉnh truy cập nhanh): xem REPOR
 Còn lại: các nút vẫn xám vì chưa có tính năng (máy quét, nhận dạng chữ, From Web Page, Accounting Calculator, Preflight,
 Designer Assistant, Keep Tool Selected); cột điều hướng của bản đối chiếu còn bảng Security và Fields; thẻ ký điện tử và
 Accessibility; menu chọn kiểu tìm cạnh ô Find; mũi tên ▾ ở ô chia cửa sổ trong lưới trang.
+
+## Vòng 14 (2026-12-22): bảng Security / Fields, menu tìm, máy tính kế toán
+
+Mô-đun: `editor_r14.rs`, `editor_calc14.rs`, `bo-pdfread/src/tape14.rs`; phần dùng chung (Keep Tool Selected, chế độ chạm,
+tạo PDF) ở REPORT-reader vòng 19.
+
+- **Menu cạnh ô Find**: Advanced Search, Search & Replace, Search & Redact, Search & Highlight; menu ⋮: Whole Words Only,
+  Case-Sensitive, Include Bookmarks, Include Comments, Highlight All Text.
+- **Bảng Security**: trạng thái mã hoá và liên kết Permission details → File › Properties › Security.
+- **Bảng Fields**: cây trang → trường có hình theo loại; bấm thì chọn trường trên trang và hiện tên trường; menu thứ tự
+  Tab (hàng / cột / cấu trúc / tay / không đặt, hiện số) và menu sắp xếp (tên / thứ tự Tab).
+- **Accounting Calculator**: bàn phím và băng tính như bản đối chiếu (đọc lại băng của cùng dãy phím: 2 + 3 × 4 = 14,
+  phần trăm chờ dấu, Subtotal, Grand Total); thêm / xoá / sửa dòng thì tổng tính lại; To PDF đặt băng lên trang thành chú thích.
+- **Ngăn Format của công cụ chú thích**: mở từ menu tuỳ chọn chú thích (trước không có lối vào); còn mở và xám sau khi công cụ
+  về Hand, chỉ × mới đóng, như bản đối chiếu (69,02 % trước và sau một ghi chú), nên trang không nhảy cỡ.
+- **Help**: Command Line Help, Set to Default, About.
+
+Còn lại: máy quét, nhận dạng chữ, From Web Page, Preflight, Designer Assistant vẫn xám; mục Properties của menu ⋮; bảng
+Cross References; thẻ ký điện tử và Accessibility; băng tính trên trang dùng phông không chân (bản đối chiếu: phông đều nét).

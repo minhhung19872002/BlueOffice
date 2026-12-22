@@ -1049,3 +1049,18 @@ So hai cửa sổ cùng cỡ 1500 × 1102 px ở 125 %, từng thẻ ribbon. Mô
 Còn lại: nút tạo PDF và nút chế độ chạm ở thanh truy cập nhanh; Keep Tool Selected vẫn xám;
 bản đối chiếu có thẻ ký điện tử và trợ lý AI (dịch vụ trực tuyến) — ta không có; thẻ Share / Help khác nội dung nên
 không so vị trí; hình biểu tượng là thiết kế riêng nên khác hình.
+
+## Vòng 19 (2026-12-22): giữ công cụ, tạo PDF, chế độ chạm
+
+Mô-đun: `reader_r19_win.rs` (+ `reader_r19_tests.rs`).
+
+| Hạng mục | Bản đối chiếu | Trước | Nay |
+| --- | --- | --- | --- |
+| Keep Tool Selected | công cụ chú thích về Hand sau một chú thích; bấm nút thì giữ; đánh dấu chữ giữ sẵn; Pencil luôn giữ, nút xám | nút xám, công cụ luôn giữ | = |
+| Tạo PDF ở thanh truy cập nhanh | nút trang giấy (bấm không thấy kết quả trên bản đối chiếu) | — | menu: trang trắng, từ ảnh, từ ảnh trong clipboard; mở thành tài liệu mới |
+| Chế độ chạm | menu Mouse Mode / Touch Mode, hai dòng có hình và mô tả | — | menu có dấu ✓; chế độ chạm nới cột điều hướng, thanh truy cập nhanh; lưu `touch=` trong Preferences |
+| Ngăn Format sau khi đặt ghi chú | ngăn còn mở, xám; mức phóng giữ 93,54 % trước, trong và sau khi bỏ chọn; chỉ × mới đóng | ngăn đóng khi hết chọn: trang vừa bề rộng nhảy cỡ | = (test so vị trí và mức phóng) |
+
+Chế độ chạm của bản đối chiếu không được bật thử (không đổi thiết lập máy chủ dự án), nên mức nới khoảng cách là của ta.
+
+Còn lại: menu chế độ chạm chưa có hình và dòng mô tả; thẻ ký điện tử và trợ lý AI (dịch vụ trực tuyến) không làm.

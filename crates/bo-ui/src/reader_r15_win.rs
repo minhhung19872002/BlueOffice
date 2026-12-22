@@ -506,6 +506,7 @@ impl ReaderWindow {
             (true, true) => Some(FIND_CURRENT),
             (true, false) => None,
             (false, true) => Some(crate::reader_view::HIT_CURRENT),
+            (false, false) if self.r19.current_only => None,
             (false, false) => Some(crate::reader_view::HIT),
         }
     }

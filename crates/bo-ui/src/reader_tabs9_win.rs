@@ -111,7 +111,10 @@ impl ReaderWindow {
         r: [f32; 4],
         ink: bo_render::Rgba,
     ) {
-        if self.profile.is_some() || !id.starts_with("menu.") {
+        if !id.starts_with("menu.")
+            || matches!(id, "menu.findMore19" | "menu.docTabs18")
+            || (self.profile.is_some() && id != "menu.split")
+        {
             return;
         }
         let a = (2.4 * self.scale).round();

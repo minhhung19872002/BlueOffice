@@ -765,5 +765,11 @@ tạo PDF) ở REPORT-reader vòng 19.
   về Hand, chỉ × mới đóng, như bản đối chiếu (69,02 % trước và sau một ghi chú), nên trang không nhảy cỡ.
 - **Help**: Command Line Help, Set to Default, About.
 
+- **Advanced Search** trong editor trước đây bị ngăn Format vẽ đè; nay hiện đúng, công cụ Note không đóng hay làm nhảy trang.
+- Ngày giờ trên dấu động và băng tính là giờ địa phương (trước là UTC); thẻ tên trường hiện tên đầy đủ.
+
+Ảnh: `pdfeditor-fields-panel`, `pdfeditor-calculator`, `pdfeditor-advanced-search`, `reader-note-pane-stays`.
+
 Còn lại: máy quét, nhận dạng chữ, From Web Page, Preflight, Designer Assistant vẫn xám; mục Properties của menu ⋮; bảng
-Cross References; thẻ ký điện tử và Accessibility; băng tính trên trang dùng phông không chân (bản đối chiếu: phông đều nét).
+Cross References; thẻ ký điện tử và Accessibility; băng tính trên trang dùng phông không chân (bản đối chiếu: phông đều nét); trường biểu mẫu không có
+hình hiển thị (`/AP`) chưa được vẽ trên trang (bản đối chiếu tự dựng khung và giá trị).

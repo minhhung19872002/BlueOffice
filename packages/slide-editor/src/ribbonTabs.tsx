@@ -27,7 +27,7 @@ import {
 import { CASE_MODES } from './editing';
 import styles from './ribbonTabs.module.css';
 import { BackgroundColor, type MasterState } from './masterView';
-import { QuickStylesPanel, styleItems, type GalleryLoader } from './styleTools';
+import { EffectsPanel, QuickStylesPanel, styleItems, type GalleryLoader } from './styleTools';
 import { TRANSITION_GROUPS } from './transitionFx';
 
 /**
@@ -57,6 +57,7 @@ export interface RibbonContext {
     isShape?: boolean;
     mergeable?: boolean;
     styleable?: boolean;
+    pageMaster?: unknown;
     transition?: string;
   };
   edit: SlideEditResult | null;
@@ -1137,6 +1138,7 @@ export function designTab(c: RibbonContext): RibbonTab {
     ),
     iconName: '',
   }));
+  const effects = styleItems(t, item).effects();
   const themeFile = item('design.themeFile', t('slideEditor.design.themeFile'), null);
   const label = t('slideEditor.design.groupThemes');
   const hide = `design.hideGraphics.${state.hideGraphics ? 'off' : 'on'}`;
@@ -1185,6 +1187,12 @@ export function designTab(c: RibbonContext): RibbonTab {
         items: [
           drop('design.colorsMenu', t('slideRibbon.colors'), 'slide.themeColors', colors),
           drop('design.fontsMenu', t('slideRibbon.fonts'), 'slide.themeFonts', fonts),
+          drop('design.effectsMenu', t('slideStyles.effects'), 'slide.themeEffects', effects, {
+            enabled: state.hasDeck && !state.pageMaster,
+            menuContent: (close) => (
+              <EffectsPanel items={effects} load={c.gallery ?? noGallery} close={close} />
+            ),
+          }),
           drop(
             'design.backgroundMenu',
             t('slideRibbon.background'),

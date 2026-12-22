@@ -18245,6 +18245,7 @@
       "8": "Shaded fill"
     },
     "reset": "Reset",
-    "resetTip": "Put the placeholders back to the position, size and formatting of the layout"
+    "resetTip": "Put the placeholders back to the position, size and formatting of the layout",
+    "effects": "Effects"
   }
 }

@@ -134,7 +134,10 @@ describe('SpellCheckDialog', () => {
       'document',
     );
     expect((screen.getByTestId('spellcheck-language') as HTMLSelectElement).value).toBe('en-US');
-    expect(onShow).toHaveBeenCalledWith(expect.objectContaining({ word: 'documnet' }));
+    // Reported in an effect, after the issue is drawn.
+    await waitFor(() =>
+      expect(onShow).toHaveBeenCalledWith(expect.objectContaining({ word: 'documnet' })),
+    );
     fireEvent.click(screen.getByTestId('spellcheck-ignore-once'));
     // A grammar issue: rule text and explanation, no dictionary actions.
     await waitFor(() => expect(word()).toBe('xin'));

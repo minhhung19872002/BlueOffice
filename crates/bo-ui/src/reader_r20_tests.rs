@@ -213,3 +213,56 @@ fn ribbon_tabs_scroll_in_a_narrow_window() {
     size(&mut w, 1500.0);
     assert_eq!(shown(&w).len(), n);
 }
+
+/// Drawing commands per stored image.
+#[derive(Default)]
+struct Counts(std::collections::HashMap<usize, usize>);
+
+impl crate::PdfStore for Counts {
+    fn update(
+        &mut self,
+        key: usize,
+        list: &bo_render::PageList,
+        _: &bo_text::FontManager,
+        _: &std::collections::HashMap<String, std::sync::Arc<bo_pdfread::Image>>,
+        _: f32,
+    ) -> Result<(), String> {
+        self.0.insert(key, list.commands.len());
+        Ok(())
+    }
+    fn remove(&mut self, key: usize) {
+        self.0.remove(&key);
+    }
+}
+
+#[test]
+fn the_print_preview_shows_what_prints() {
+    use bo_pdfread::PrintWhat;
+    let bytes = crate::editor_round7_tests::build(&[
+        "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] >> >>".to_owned(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [4 0 R] >>".to_owned(),
+        "<< /FT /Tx /T (name) /V (x) /F 4 /Subtype /Widget /Rect [100 700 300 720] /P 3 0 R >>"
+            .to_owned(),
+    ]);
+    let doc = PdfDocument::open(bytes, bo_pdfread::standard_fonts()).expect("pdf");
+    let mut w = reader();
+    w.open(doc, "form.pdf", None);
+    let mut store = Counts::default();
+    let v = w.view_mut().expect("view");
+    v.set_field_tint(Some(bo_render::Rgba(220, 228, 255, 255)));
+    let key = crate::reader_view::PREVIEW_KEY + 1;
+    let mut count = |v: &mut crate::ReaderView, what: Option<PrintWhat>| {
+        match what {
+            Some(what) => v.want_printed(&[(0, 1.0)], (what, false)),
+            None => v.want_previews(&[(0, 1.0)]),
+        }
+        v.prepare(&mut store, 1000);
+        store.0[&key]
+    };
+    let screen = count(v, None);
+    let printed = count(v, Some(PrintWhat::DocumentAndMarkups));
+    assert_eq!(printed + 1, screen, "no highlight on paper");
+    assert!(count(v, Some(PrintWhat::Document)) <= printed);
+    assert_eq!(count(v, None), screen);
+}

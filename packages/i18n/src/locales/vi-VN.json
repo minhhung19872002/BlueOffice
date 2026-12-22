@@ -18246,6 +18246,11 @@
     },
     "reset": "Đặt lại",
     "resetTip": "Đưa vị trí, kích thước và định dạng của các khung giữ chỗ về như bố cục",
-    "effects": "Hiệu ứng"
+    "effects": "Hiệu ứng",
+    "wordArt": "Chữ nghệ thuật",
+    "wordArtStyles": "Kiểu chữ nghệ thuật",
+    "wordArtN": "Kiểu chữ nghệ thuật {{n}}",
+    "wordArtText": "Chữ của bạn ở đây",
+    "clearWordArt": "Xoá kiểu chữ nghệ thuật"
   }
 }

@@ -18246,6 +18246,11 @@
     },
     "reset": "Reset",
     "resetTip": "Put the placeholders back to the position, size and formatting of the layout",
-    "effects": "Effects"
+    "effects": "Effects",
+    "wordArt": "WordArt",
+    "wordArtStyles": "WordArt Styles",
+    "wordArtN": "WordArt style {{n}}",
+    "wordArtText": "Your text here",
+    "clearWordArt": "Clear WordArt"
   }
 }

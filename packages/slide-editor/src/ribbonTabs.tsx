@@ -27,7 +27,13 @@ import {
 import { CASE_MODES } from './editing';
 import styles from './ribbonTabs.module.css';
 import { BackgroundColor, type MasterState } from './masterView';
-import { EffectsPanel, QuickStylesPanel, styleItems, type GalleryLoader } from './styleTools';
+import {
+  EffectsPanel,
+  QuickStylesPanel,
+  WordArtPanel,
+  styleItems,
+  type GalleryLoader,
+} from './styleTools';
 import { TRANSITION_GROUPS } from './transitionFx';
 
 /**
@@ -1028,6 +1034,7 @@ function sectionItems({ t, item }: RibbonContext): RibbonItem[] {
 export function insertTab(c: RibbonContext, zoomItems: RibbonItem[]): RibbonTab {
   const { t, item } = c;
   const { named, tiny, split, drop } = kit(c);
+  const wordArt = styleItems(t, item).wordArt('insert');
   return {
     id: 'insert',
     label: t('ribbon.tabs.insert'),
@@ -1083,6 +1090,11 @@ export function insertTab(c: RibbonContext, zoomItems: RibbonItem[]): RibbonTab 
         items: [
           item('insert.textBox', t('slideEditor.textBox'), null),
           item('insert.headerFooter', t('slideRibbon.headerFooter'), null),
+          drop('insert.wordArtMenu', t('slideStyles.wordArt'), 'slide.wordArt', wordArt, {
+            menuContent: (close) => (
+              <WordArtPanel items={wordArt} load={c.gallery ?? noGallery} close={close} />
+            ),
+          }),
           tiny('insert.dateTime', t('slideRibbon.dateTime')),
           tiny('insert.slideNumber', t('slideRibbon.slideNumber')),
           tiny('object.insert', t('commands.object.insert'), {

@@ -5347,6 +5347,7 @@ function EditorInner({
             // format painter make one column beside it, as in desktop word processors.
             {
               ...item('edit.paste', 'commands.edit.paste', <ClipboardPaste size={ICON} />),
+              compactMenu: true,
               menu: [
                 item('edit.paste', 'commands.edit.paste', <ClipboardPaste size={SMALL} />),
                 item(

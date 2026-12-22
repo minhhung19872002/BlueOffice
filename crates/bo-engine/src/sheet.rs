@@ -548,6 +548,8 @@ pub struct SheetEngine {
     wb: Option<wb_slot::WbSlot>,
     geometry: Vec<Option<SheetGeometry>>,
     locale: Locale,
+    /// The generated names of `locale` were chosen by [`Self::set_ui_language`].
+    ui_language: bool,
     /// Paper of sheets whose page setup names none (§18.3.1.63 `paperSize` absent): the
     /// system's default paper ([`SheetEngine::set_default_paper`]); A4 when unset.
     pub(crate) default_paper: Option<u32>,
@@ -4039,6 +4041,7 @@ impl SheetEngine {
             wb: None,
             geometry: Vec::new(),
             locale: Locale::VI_VN,
+            ui_language: false,
             default_paper: None,
             undo: Vec::new(),
             redo: Vec::new(),
@@ -4136,11 +4139,28 @@ impl SheetEngine {
 
     /// Locale for input parsing and display (`vi-VN` default).
     pub fn set_locale(&mut self, tag: &str) {
+        let names = self.locale;
         self.locale = if tag.eq_ignore_ascii_case("en-US") {
             Locale::EN_US
         } else {
             Locale::VI_VN
         };
+        if self.ui_language {
+            self.locale = self.locale.with_names_of(&names);
+        }
+    }
+
+    /// Language of the interface: the names of new tables and of their columns without a
+    /// header follow it, the numbers keep [`Self::set_locale`].
+    pub fn set_ui_language(&mut self, tag: &str) {
+        let english = tag.get(..2).is_some_and(|t| t.eq_ignore_ascii_case("en"));
+        let names = if english {
+            Locale::EN_US
+        } else {
+            Locale::VI_VN
+        };
+        self.ui_language = true;
+        self.locale = self.locale.with_names_of(&names);
     }
 
     /// Short date and long time of the user's region as Windows patterns (`M/d/yyyy`,

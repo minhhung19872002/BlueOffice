@@ -152,7 +152,7 @@ fn unique_name(base: &str, names: &[String]) -> String {
 }
 
 /// Turn `range` of sheet `sheet` into a table whose first row holds the column names (blank
-/// or repeated headers get `Cột n`). Returns the table's index on the sheet.
+/// or repeated headers get `Column1` or `Cột 1`, by the locale's names). Returns the table's index on the sheet.
 ///
 /// # Errors
 /// A range of one row, or one that overlaps another table.
@@ -174,7 +174,7 @@ pub fn create_table(
     for (k, col) in (range.first.col..=range.last.col).enumerate() {
         let text = cell_text(wb, ws, range.first.row, col, locale);
         let base = if text.is_empty() {
-            format!("Cột {}", k + 1)
+            format!("{}{}", locale.column_name, k + 1)
         } else {
             text
         };
@@ -190,10 +190,10 @@ pub fn create_table(
         .unwrap_or(0)
         + 1;
     let mut n = id;
-    let mut name = format!("Bảng{n}");
+    let mut name = format!("{}{n}", locale.table_name);
     while name_taken(wb, &name, None) {
         n += 1;
-        name = format!("Bảng{n}");
+        name = format!("{}{n}", locale.table_name);
     }
     // The workbook's default table style (§18.8.41 defaultTableStyle), as the reference.
     let style_name = wb
@@ -852,7 +852,7 @@ pub fn resize_table(
             String::new()
         };
         let base = if text.is_empty() {
-            format!("Cột {}", k + 1)
+            format!("{}{}", locale.column_name, k + 1)
         } else {
             text.clone()
         };
@@ -1115,7 +1115,7 @@ pub fn sync_headers(
             .map(|(_, x)| x.name.clone())
             .collect();
         let base = if text.is_empty() {
-            format!("Cột {}", k + 1)
+            format!("{}{}", locale.column_name, k + 1)
         } else {
             text.clone()
         };

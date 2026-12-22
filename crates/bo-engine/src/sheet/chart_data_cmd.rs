@@ -241,6 +241,44 @@ impl SheetEngine {
         }))
     }
 
+    /// `chartData` with a `range`: what the chart would plot over it (series by row or by
+    /// column; default: as now), in the shape of [`Self::chart_data`].
+    pub(super) fn chart_data_preview(
+        &self,
+        sheet: usize,
+        index: usize,
+        range: &str,
+        by_row: Option<bool>,
+    ) -> Result<Value> {
+        let wb = self.wb()?;
+        let c = self
+            .sheet(sheet)?
+            .charts
+            .get(index)
+            .ok_or_else(|| bad("no such chart"))?;
+        let (si, r) = resolve_ref(wb, sheet, range).ok_or_else(|| bad("not a range"))?;
+        let by_row = by_row.unwrap_or_else(|| source(wb, sheet, c).is_some_and(|s| s.by_row));
+        let series: Vec<Value> = series_for(wb, si, r, by_row)
+            .iter()
+            .map(|s| {
+                let (name, cats, _) = bo_sheet::chart::series_data(wb, sheet, s, &self.locale);
+                json!({
+                    "name": name.or_else(|| s.name.clone()),
+                    "nameRef": s.name_ref,
+                    "valRef": s.val_ref,
+                    "catRef": s.cat_ref,
+                    "categories": cats,
+                })
+            })
+            .collect();
+        Ok(json!({
+            "range": abs_ref(&wb.sheets[si].name, r),
+            "byRow": by_row,
+            "categories": series.first().map(|s| s["catRef"].clone()),
+            "series": series,
+        }))
+    }
+
     /// `setChartData`: plot `range` (series by row or by column; default: as now, or by column),
     /// or the given `series` list; `categories` sets every series' category labels.
     pub(super) fn set_chart_data(
@@ -508,6 +546,28 @@ mod tests {
         let d = data(&mut back);
         assert_eq!(d["byRow"], true);
         assert_eq!(d["series"][2]["valRef"], "Sheet1!$B$4:$C$4");
+    }
+
+    #[test]
+    fn chart_data_of_another_range_leaves_the_chart_alone() {
+        let mut e = book();
+        let before = data(&mut e);
+        let d = run(
+            &mut e,
+            &json!({ "cmd": "chartData", "sheet": 0, "index": 0,
+                     "range": "=Sheet1!$A$1:$C$4", "byRow": true }),
+        );
+        assert_eq!(d["byRow"], true);
+        assert_eq!(d["range"], "Sheet1!$A$1:$C$4");
+        let s = d["series"].as_array().unwrap();
+        assert_eq!(s.len(), 3);
+        assert_eq!(s[1]["name"], "Q2");
+        assert_eq!(s[1]["valRef"], "Sheet1!$B$3:$C$3");
+        assert_eq!(d["categories"], "Sheet1!$B$1:$C$1");
+        assert_eq!(data(&mut e), before);
+        assert!(e
+            .exec_json(r#"{"cmd":"chartData","sheet":0,"index":0,"range":"nope!"}"#)
+            .is_err());
     }
 
     #[test]

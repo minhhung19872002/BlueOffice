@@ -1855,6 +1855,37 @@ fn cross() -> Workbook {
     wb
 }
 
+#[test]
+fn active_field_of_a_report_cell() {
+    let wb = cross();
+    let at = |r: u32, c: u32| active_field(&wb, 1, r, c).unwrap();
+    // Row labels, their heading and the total line: the row field.
+    for (r, c) in [(2, 0), (1, 0), (5, 0)] {
+        assert_eq!((at(r, c).name.as_str(), at(r, c).field), ("Vùng", Some(0)));
+    }
+    // Column labels and their heading: the column field.
+    for (r, c) in [(0, 1), (1, 1), (1, 2)] {
+        assert_eq!((at(r, c).name.as_str(), at(r, c).field), ("Loại", Some(1)));
+    }
+    // Values and totals: the value field, by its shown name.
+    for (r, c) in [(2, 1), (4, 2), (5, 3)] {
+        assert_eq!((at(r, c).value, at(r, c).field), (Some(0), None));
+        assert!(at(r, c).name.contains("Doanh thu"), "{}", at(r, c).name);
+    }
+    assert_eq!(active_field(&wb, 1, 20, 20), None);
+    assert_eq!(active_field(&wb, 0, 0, 0), None);
+}
+
+#[test]
+fn style_gallery_lists_the_built_in_styles_with_colours() {
+    let g = style::gallery(None);
+    assert_eq!(g.len(), 84);
+    assert_eq!(g[0].name, "PivotStyleLight1");
+    assert_eq!(g[83].name, "PivotStyleDark28");
+    let light16 = g.iter().find(|s| s.name == style::DEFAULT_STYLE).unwrap();
+    assert!(light16.header.is_some() && light16.totals.is_some());
+}
+
 /// The detail sheet as rows of texts.
 fn sheet_rows(ws: &Worksheet) -> Vec<Vec<String>> {
     let last = ws.used_range().unwrap().last;

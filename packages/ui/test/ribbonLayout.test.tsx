@@ -47,6 +47,13 @@ describe('planRibbonLayout', () => {
     expect(planRibbonLayout(groups, 430).levels).toEqual(['compact', 'compact', 'full']);
   });
 
+  it('a group marked compactFirst hides its labels before the ones right of it', () => {
+    const row = [{ ...g(200, 120, 60), compactFirst: true }, g(300, 150, 60), g(100, 100, 60)];
+    expect(planRibbonLayout(row, 550).levels).toEqual(['compact', 'full', 'full']);
+    expect(planRibbonLayout(row, 430).levels).toEqual(['compact', 'compact', 'full']);
+    expect(planRibbonLayout(row, 600).levels).toEqual(['full', 'full', 'full']);
+  });
+
   it('collapses whole groups into dropdowns once labels are all hidden', () => {
     // compact everywhere = 370; collapsing the last (100 → 60) gives 330.
     expect(planRibbonLayout(groups, 340).levels).toEqual(['compact', 'compact', 'collapsed']);

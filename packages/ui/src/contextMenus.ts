@@ -6,6 +6,7 @@
  */
 import type { MenuEntry, MenuLine } from './ContextMenu';
 import type { RibbonTab } from './Ribbon';
+import { commandsOf } from './searchRank';
 
 /** `-` separates groups of a menu. */
 export type MenuSpec = readonly string[];
@@ -267,7 +268,7 @@ export function ribbonMenuLookup(tabs: readonly RibbonTab[], fallback?: MenuLook
   const byId = new Map<string, MenuEntry>();
   for (const tab of tabs)
     for (const group of tab.groups) {
-      for (const item of group.items) {
+      for (const item of group.items.flatMap(commandsOf)) {
         if (item.render || byId.has(item.id) || !item.label || item.label === item.id) continue;
         byId.set(item.id, {
           id: item.id,

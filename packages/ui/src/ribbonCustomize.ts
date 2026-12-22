@@ -177,7 +177,8 @@ export function ribbonItems(tabs: readonly RibbonTab[]): Map<string, RibbonItem>
   const m = new Map<string, RibbonItem>();
   for (const t of tabs)
     for (const g of t.groups)
-      for (const i of g.items) if (!i.render && !m.has(i.id)) m.set(i.id, i);
+      for (const i of g.items.flatMap((x) => [x, ...(x.menu ?? [])]))
+        if (!i.render && !m.has(i.id)) m.set(i.id, i);
   return m;
 }
 

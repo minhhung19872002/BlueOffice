@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Popover, Ribbon } from '../src';
+import { commandsOf, Popover, Ribbon, type RibbonItem } from '../src';
 
 afterEach(cleanup);
 
@@ -74,6 +74,85 @@ describe('Ribbon', () => {
     fireEvent.click(document.querySelector('button[data-command="edit.pasteSpecial"]')!);
     expect(special).toHaveBeenCalledTimes(1);
     expect(paste).toHaveBeenCalledTimes(1);
+  });
+
+  describe('small buttons with a menu', () => {
+    const show = (item: Partial<RibbonItem>) => {
+      const run = vi.fn();
+      const { container } = render(
+        <Ribbon
+          tabs={[
+            {
+              id: 'home',
+              label: 'Home',
+              groups: [
+                {
+                  id: 'cells',
+                  label: 'Cells',
+                  items: [
+                    {
+                      id: 'x.main',
+                      label: 'Insert',
+                      size: 'small',
+                      labelled: true,
+                      onSelect: run,
+                      ...item,
+                    },
+                  ],
+                },
+              ],
+            },
+          ]}
+        />,
+      );
+      return { run, button: (id: string) => container.querySelector(`[data-command="${id}"]`)! };
+    };
+    const choice = (onSelect: () => void): RibbonItem[] => [
+      { id: 'x.choice', label: 'Rows', onSelect },
+    ];
+
+    it('split: the button runs, the arrow opens the menu', () => {
+      const pick = vi.fn();
+      const { run, button } = show({ menu: choice(pick) });
+      fireEvent.click(button('x.main'));
+      expect(run).toHaveBeenCalledTimes(1);
+      fireEvent.click(screen.getByTestId('x.main-menu'));
+      fireEvent.click(document.querySelector('[data-command="x.choice"]')!);
+      expect(pick).toHaveBeenCalledTimes(1);
+      expect(run).toHaveBeenCalledTimes(1);
+      expect(document.querySelector('[data-command="x.choice"]')).toBeNull();
+    });
+
+    it('split with an arrow command: the arrow runs it', () => {
+      const open = vi.fn();
+      const { run, button } = show({
+        arrow: { id: 'x.arrow', label: 'Insert options', onSelect: open },
+      });
+      expect(button('x.arrow').getAttribute('aria-haspopup')).toBe('menu');
+      fireEvent.click(button('x.arrow'));
+      expect(open).toHaveBeenCalledTimes(1);
+      expect(run).not.toHaveBeenCalled();
+    });
+
+    it('dropdown: the whole button opens the menu', () => {
+      const pick = vi.fn();
+      const { run, button } = show({ dropdown: true, menu: choice(pick) });
+      fireEvent.click(button('x.main'));
+      expect(run).not.toHaveBeenCalled();
+      fireEvent.click(document.querySelector('[data-command="x.choice"]')!);
+      expect(pick).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('commandsOf unfolds menus and leaves out a button that only opens one', () => {
+    const noop = () => {};
+    const leaf = (id: string): RibbonItem => ({ id, label: id, onSelect: noop });
+    const ids = (i: RibbonItem) => commandsOf(i).map((x) => x.id);
+    expect(ids(leaf('a'))).toEqual(['a']);
+    expect(ids({ ...leaf('a'), menu: [leaf('b')] })).toEqual(['a', 'b']);
+    expect(ids({ ...leaf('a'), menu: [leaf('b')], dropdown: true })).toEqual(['b']);
+    expect(ids({ ...leaf('a'), dropdown: true })).toEqual(['a']);
+    expect(ids({ ...leaf('a'), arrow: leaf('c') })).toEqual(['a', 'c']);
   });
 
   it("shows the icon of each command id, else the item's own (UI-ICONS-002)", () => {

@@ -14,6 +14,8 @@ export interface PopoverProps {
   /** Pressed look of the trigger. */
   active?: boolean;
   className?: string;
+  /** Command id of the trigger (`data-command`: KeyTips, customise menu). */
+  command?: string;
 }
 
 /**
@@ -30,6 +32,7 @@ export function Popover({
   testId,
   active,
   className,
+  command,
 }: PopoverProps) {
   const [open, setOpen] = useState(false);
   const [host, setHost] = useState<HTMLElement | null>(null);
@@ -86,6 +89,7 @@ export function Popover({
         aria-disabled={disabled}
         aria-pressed={active ?? undefined}
         data-testid={testId}
+        data-command={command}
         onMouseDown={(e) => e.preventDefault()}
         onClick={(e) => {
           if (disabled) return;

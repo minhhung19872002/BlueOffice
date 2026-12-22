@@ -644,7 +644,8 @@ impl EditorWindow {
     pub(crate) fn paint_format(&mut self, p: &mut dyn Painter) {
         let r = self.r.right_pane_rect();
         self.pane.hits.clear();
-        if r[2] <= 0.0 {
+        // Advanced Search has the place while it is open.
+        if r[2] <= 0.0 || self.r.search_pane19() > 0.0 {
             return;
         }
         if !self.format_open8 {

@@ -883,7 +883,7 @@ impl EditorWindow {
             ]
         };
         let style = |px: f32| TextStyle {
-            size: px / 1.375 * 1.1 * k,
+            size: px / 1.375 * 1.25 * k,
             bold: false,
         };
         // Text in box `r`: `side` 0 left, 1 centred, 2 right.

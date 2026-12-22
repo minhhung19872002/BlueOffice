@@ -225,7 +225,7 @@ impl ReaderWindow {
         if !live {
             self.r16.closed = false;
         }
-        if want && self.search9.open {
+        if want && self.search9.open && self.profile.is_none() {
             // One pane at a time: the Format pane replaces Advanced Search.
             self.search9.open = false;
         }

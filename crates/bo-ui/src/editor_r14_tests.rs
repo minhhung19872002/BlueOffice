@@ -153,7 +153,30 @@ fn find_box_menus_search_bookmarks_and_comments() {
     assert_eq!(w.r.menu19("menu.findKind19").map(|v| v.len()), Some(4));
     assert_eq!(w.r.menu19("menu.findMore19").map(|v| v.len()), Some(5));
     w.run("search.advanced", &Fixed);
-    assert!(w.r.right_pane_rect()[2] > 100.0);
+    let width = w.r.right_pane_rect()[2];
+    assert!(width > 100.0);
+    // The pane shows the search, not the Format pane; the Note tool leaves it there.
+    let texts = |w: &mut EditorWindow| {
+        let mut p = Rec::default();
+        w.paint(&mut p);
+        p.texts
+    };
+    let t = texts(&mut w);
+    assert!(t.iter().any(|t| t == "Advanced Search"), "{t:?}");
+    assert!(!t.iter().any(|t| t == "Appearance"), "{t:?}");
+    w.run("tool.note", &Fixed);
+    w.handle(Input::Tick, &Fixed);
+    assert!((w.r.right_pane_rect()[2] - width).abs() < 0.1);
+    assert!(texts(&mut w).iter().any(|t| t == "Advanced Search"));
+    // It replaces the properties an ended comment tool left.
+    w.run("tool.hand", &Fixed);
+    w.r.drop_search19();
+    w.run("cmt8.props", &Fixed);
+    assert!(texts(&mut w).iter().any(|t| t == "Appearance"));
+    w.run("search.advanced", &Fixed);
+    let t = texts(&mut w);
+    assert!(t.iter().any(|t| t == "Advanced Search"), "{t:?}");
+    assert!(!t.iter().any(|t| t == "Appearance"), "{t:?}");
     w.run("find19.redact", &Fixed);
     assert_eq!(w.form8.len(), 1);
 }

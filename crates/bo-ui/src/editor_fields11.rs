@@ -688,7 +688,7 @@ impl EditorWindow {
             let tag = if let Some(n) = number {
                 n.to_string()
             } else if order.is_empty() {
-                f.name.rsplit('.').next().unwrap_or(&f.name).to_owned()
+                f.name.clone()
             } else {
                 order
                     .iter()
@@ -696,7 +696,7 @@ impl EditorWindow {
                     .map_or_else(String::new, |i| (i + 1).to_string())
             };
             if !tag.is_empty() {
-                let tw = crate::editor_form8::text_w(&tag, style.size) * 0.9;
+                let tw = crate::editor_form8::text_w(&tag, style.size) * 1.08;
                 let th = style.size * 1.3;
                 let tx = ((x0 + x1 - tw) / 2.0).round();
                 let ty = ((y0 + y1 - th) / 2.0).round();

@@ -237,7 +237,8 @@ import {
   type OpenContextMenu,
   pictureTabLabels,
   ChartFormatPane,
-  chartElementsGroup,
+  CHART_FORMAT_COMMAND,
+  ChartElementsList,
   registerChartElementCommands,
   PasteOptionsButton,
 } from '@blueoffice/editor';
@@ -4945,7 +4946,6 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     queryFrom,
     queryRefresh,
     queryTable,
-    queryRecent,
     background,
     toggleShown,
     gridlinesShown,
@@ -6940,13 +6940,6 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     }
     // Chart Design contextual tab (CORE-CHART-007) while a chart is selected.
     if (chart === null) return tabs;
-    const elements = chartElementsGroup({
-      t,
-      info: chartInfo?.elements,
-      run,
-      enabled: true,
-      paneOpen: chartFormatOpen,
-    });
     const [layouts, looks, ...templates] = chartDesignGroups({
       t,
       sheet,
@@ -6983,8 +6976,30 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         context: 'chart',
         label: t('chartDesign.tab'),
         groups: [
-          // Add Chart Element, the format pane and Quick Layout share the first group.
-          ...(layouts ? [{ ...layouts, items: [...elements.items, ...layouts.items] }] : []),
+          // Add Chart Element, Quick Layout and the format pane share the first group.
+          ...(layouts
+            ? [
+                {
+                  ...layouts,
+                  items: [
+                    b.big('chart.addElement', {
+                      menuOnly: true,
+                      enabled: !!chartInfo?.elements,
+                      menuContent: (close) => (
+                        <ChartElementsList
+                          t={t}
+                          info={chartInfo?.elements}
+                          run={run}
+                          close={close}
+                        />
+                      ),
+                    }),
+                    ...layouts.items,
+                    b.big(CHART_FORMAT_COMMAND, { checked: chartFormatOpen }),
+                  ],
+                },
+              ]
+            : []),
           ...(looks ? [looks] : []),
           b.group('chartData', [b.big('chart.edit'), b.big('chart.delete')]),
           ...templates,

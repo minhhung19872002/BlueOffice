@@ -228,17 +228,21 @@ function insertTab(c: TabContext): RibbonTab {
         b.big('insert.pivot', { menu: b.menu('insert.pivot', 'data.modelPivot') }),
         b.big('insert.table'),
       ]),
-      b.group('illustrations', [
-        b.big('insert.pictureInCell', {
-          menu: b.menu(
-            'insert.pictureInCell',
-            'cell.pictureAltText',
-            'cell.pictureRemoveBackground',
-          ),
-        }),
-        b.big('insert.icon'),
-        b.big('insert.smartart'),
-      ]),
+      b.group(
+        'illustrations',
+        [
+          b.big('insert.pictureInCell', {
+            menu: b.menu(
+              'insert.pictureInCell',
+              'cell.pictureAltText',
+              'cell.pictureRemoveBackground',
+            ),
+          }),
+          b.big('insert.icon'),
+          b.big('insert.smartart'),
+        ],
+        { collapseFirst: true },
+      ),
       b.group('cellControls', [b.big('insert.checkbox')]),
       b.group(
         'charts',

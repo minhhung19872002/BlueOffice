@@ -266,6 +266,8 @@ export function TableStyleGrid({
         title={label}
         aria-label={label}
         data-testid={`table-style-${e.name}`}
+        // The grid keeps the keyboard.
+        onMouseDown={(ev) => ev.preventDefault()}
         onClick={() => onPick(e.name)}
       >
         <Swatch entry={e} />
@@ -293,6 +295,7 @@ export function TableStyleGrid({
           className={tstyles.galleryNone}
           aria-pressed={current === null}
           data-testid="table-style-none"
+          onMouseDown={(e) => e.preventDefault()}
           onClick={onNone}
         >
           {t('tableDesign.styleNone')}

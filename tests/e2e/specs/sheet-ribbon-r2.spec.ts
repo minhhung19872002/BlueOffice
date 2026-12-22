@@ -65,15 +65,16 @@ test('Format as Table: the picked style makes a styled table, then restyles it',
   await dialog.getByTestId('create-table-ok').click();
   await expect(dialog).toBeHidden();
   await goTo(page, 'A2');
+  const before = await grid(page);
   await page.getByTestId('format.asTable-menu').click();
   await expect(page.getByTestId('table-style-TableStyleMedium3')).toBeVisible();
-  const before = await grid(page);
   await page.getByTestId('table-style-TableStyleDark1').click();
   await expect(page.getByTestId('create-table')).toHaveCount(0);
   await expect.poll(() => grid(page)).not.toBe(before);
-  // The table and its style are one undo step each.
+  // The table and its style are one undo step each; the grid still has the keyboard.
   await page.keyboard.press('Control+z');
   await expect(page.locator('[role="tab"][data-tab="tableDesign"]')).toBeVisible();
+  await expect.poll(() => grid(page)).toBe(before);
   await page.keyboard.press('Control+z');
   await expect(page.locator('[role="tab"][data-tab="tableDesign"]')).toHaveCount(0);
   expect(errors).toEqual([]);
@@ -95,9 +96,9 @@ test('Gridlines and headings: View boxes of both tabs, one state', async ({ page
   await page.getByTestId('sheet-overlay').click({ position: { x: 8, y: 8 }, force: true });
   await expect(nameBox(page)).toHaveValue('A1');
   await tab(page, 'view');
-  await expect(page.getByRole('checkbox', { name: 'Đường lưới' })).not.toBeChecked();
-  await page.getByRole('checkbox', { name: 'Tiêu đề hàng, cột' }).click();
-  await page.getByRole('checkbox', { name: 'Đường lưới' }).click();
+  await expect(command(page, 'view.gridlines')).toHaveAttribute('aria-pressed', 'false');
+  await command(page, 'view.headings').click();
+  await command(page, 'view.gridlines').click();
   await goTo(page, 'B2');
   await expect.poll(() => grid(page)).toBe(all);
   expect(errors).toEqual([]);
@@ -105,13 +106,13 @@ test('Gridlines and headings: View boxes of both tabs, one state', async ({ page
 
 test('Zoom to Selection fills the window with the selected cells', async ({ page }) => {
   await open(page);
-  await goTo(page, 'D10:E12');
+  await goTo(page, 'D10:K30');
   await tab(page, 'view');
   await command(page, 'view.zoomSelection').click();
   await grid(page);
   const box = await page.getByTestId('sheet-canvas').boundingBox();
   await page.mouse.click(box!.x + box!.width / 2, box!.y + box!.height / 2);
-  await expect(nameBox(page)).toHaveValue(/^[DE]1[0-2]$/);
+  await expect(nameBox(page)).toHaveValue(/^[E-J](1[2-9]|2[0-8])$/);
   await command(page, 'view.zoom100').click();
   await grid(page);
 });

@@ -234,6 +234,7 @@ export {
 } from './MiniToolbar';
 export {
   CHART_TEMPLATES_KEY,
+  ChartChoices,
   ChartColorsMenu,
   ChartLayoutMenu,
   ChartStyleGallery,

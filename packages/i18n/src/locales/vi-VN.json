@@ -18563,6 +18563,8 @@
         "formatMenu": "Định dạng"
       },
       "chart": {
+        "addElement": "Thêm thành phần biểu đồ",
+        "format": "Định dạng biểu đồ",
         "edit": "Sửa biểu đồ",
         "delete": "Xoá biểu đồ"
       },

@@ -378,6 +378,16 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `script.run` | Lucide (ISC) `Play` |
 | `sheet.add` | Lucide (ISC) `Plus` |
 | `sheet.ai.pane` | Bluestar — tự vẽ (`custom.tsx` ColorSheetAi) |
+| `sheet.chart.addElement` | Bluestar — tự vẽ (`custom.tsx` ColorChartAddElement) |
+| `sheet.chart.colors` | Bluestar — tự vẽ (`custom.tsx` ColorChartColors) |
+| `sheet.chart.delete` | Bluestar — tự vẽ (`custom.tsx` ColorChartDelete) |
+| `sheet.chart.edit` | Bluestar — tự vẽ (`custom.tsx` ColorChartEdit) |
+| `sheet.chart.exportTemplate` | Bluestar — tự vẽ (`custom.tsx` ColorChartExportTemplate) |
+| `sheet.chart.format` | Bluestar — tự vẽ (`custom.tsx` ColorChartFormat) |
+| `sheet.chart.importTemplate` | Bluestar — tự vẽ (`custom.tsx` ColorChartImportTemplate) |
+| `sheet.chart.quickLayout` | Bluestar — tự vẽ (`custom.tsx` ColorChartLayout) |
+| `sheet.chart.saveTemplate` | Bluestar — tự vẽ (`custom.tsx` ColorChartSaveTemplate) |
+| `sheet.chart.styles` | Bluestar — tự vẽ (`custom.tsx` ColorChartStyles) |
 | `sheet.delete` | Lucide (ISC) `Trash` |
 | `sheet.file.protect` | Bluestar — tự vẽ (`custom.tsx` ColorProtectFile) |
 | `sheet.format.lockCell` | Bluestar — tự vẽ (`custom.tsx` ColorLockCell) |

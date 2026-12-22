@@ -1597,6 +1597,87 @@ export const SHEET_COLOR_ICONS: Record<string, IconSpec> = {
       <path d="M12 21l1-3 5.5-5.5a1.6 1.6 0 0 1 2.4 2.4L15.3 20z" fill={ORANGE} stroke={ORANGE} />
     </>,
   ),
+  'sheet.chart.addElement': icon(
+    'ColorChartAddElement',
+    <>
+      <path d="M4 20V9h4v11zM9.5 20V4h4v16z" fill={BLUE} stroke={BLUE} />
+      <path d="M17.5 12v8M13.8 16h7.4" stroke={PAGE} strokeWidth={4.4} />
+      <path d="M17.5 12.4v7.2M13.9 16h7.2" stroke={GREEN} strokeWidth={2.4} />
+    </>,
+  ),
+  'sheet.chart.quickLayout': icon(
+    'ColorChartLayout',
+    <>
+      <rect x="3" y="3" width="18" height="18" rx="1.5" fill={PAGE} />
+      <path d="M7 6.5h10" stroke={ORANGE} strokeWidth={2} />
+      <path d="M6.5 18v-4M9.8 18v-7M13.1 18v-5" stroke={BLUE} strokeWidth={2.2} />
+      <path d="M16.5 11.5h2M16.5 14.5h2M16.5 17.5h2" stroke={GREEN} strokeWidth={1.8} />
+    </>,
+  ),
+  'sheet.chart.format': icon(
+    'ColorChartFormat',
+    <>
+      <path d="M3.5 6h17M3.5 12h17M3.5 18h17" />
+      <circle cx="9" cy="6" r="2.4" fill={BLUE} stroke={BLUE} />
+      <circle cx="15.5" cy="12" r="2.4" fill={ORANGE} stroke={ORANGE} />
+      <circle cx="7" cy="18" r="2.4" fill={GREEN} stroke={GREEN} />
+    </>,
+  ),
+  'sheet.chart.colors': icon(
+    'ColorChartColors',
+    <>
+      <path d="M4 20V11h4v9z" fill={BLUE} stroke={BLUE} />
+      <path d="M10 20V4h4v16z" fill={ORANGE} stroke={ORANGE} />
+      <path d="M16 20v-6h4v6z" fill={GREEN} stroke={GREEN} />
+    </>,
+  ),
+  'sheet.chart.styles': icon(
+    'ColorChartStyles',
+    <>
+      <rect x="2.5" y="3" width="16" height="14" rx="1" fill={PAGE} />
+      <path d="M6 14v-3M9.3 14V7M12.6 14v-5" stroke={BLUE} strokeWidth={2.2} />
+      <path d="M20.5 9.5l-5.6 7" stroke={ORANGE} strokeWidth={2.4} />
+      <path d="M14.6 16.2c-1.9 0-1.5 3-3.6 4 2.3.9 5.4.2 5.4-2.4z" fill={ORANGE} stroke={ORANGE} />
+    </>,
+  ),
+  'sheet.chart.edit': icon(
+    'ColorChartEdit',
+    <>
+      <path d="M3.5 3.5v17h8" />
+      <path d="M7 17v-5M10.5 17V7M14 11V9" stroke={BLUE} strokeWidth={2.4} />
+      <path d="M12.8 20.8l.8-3.4 5.6-5.6 2.6 2.6-5.6 5.6z" fill={ORANGE} stroke={ORANGE} />
+    </>,
+  ),
+  'sheet.chart.delete': icon(
+    'ColorChartDelete',
+    <>
+      <path d="M3.5 3.5v17h9" />
+      <path d="M7 17v-5M10.5 17V7M14 13V9" stroke={BLUE} strokeWidth={2.4} />
+      {cross(15.5, 15.5)}
+    </>,
+  ),
+  'sheet.chart.saveTemplate': icon(
+    'ColorChartSaveTemplate',
+    <>
+      <path d="M4 3.5h13l3.5 3.5v13.5H4z" fill={PAGE} />
+      <path d="M8 3.5v4.5h7V3.5" stroke={SOFT} />
+      <path d="M8.5 18v-3M12 18v-6M15.5 18v-4" stroke={BLUE} strokeWidth={2.2} />
+    </>,
+  ),
+  'sheet.chart.exportTemplate': icon(
+    'ColorChartExportTemplate',
+    <>
+      <path d="M4 14v6.5h16V14" />
+      <path d="M12 16V4.5M7.8 8.5L12 4.3l4.2 4.2" stroke={BLUE} strokeWidth={2.2} />
+    </>,
+  ),
+  'sheet.chart.importTemplate': icon(
+    'ColorChartImportTemplate',
+    <>
+      <path d="M4 14v6.5h16V14" />
+      <path d="M12 4v11.5M7.8 11.5L12 15.7l4.2-4.2" stroke={GREEN} strokeWidth={2.2} />
+    </>,
+  ),
   'sheet.tableDesign.resize': icon(
     'ColorTableResize',
     <>

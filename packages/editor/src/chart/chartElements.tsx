@@ -369,6 +369,75 @@ export function registerChartElementCommands<S>(
   });
 }
 
+/** The elements of a chart as a menu, checked while they show, and the format pane. */
+export function ChartElementsList({
+  t,
+  info,
+  run,
+  close,
+}: {
+  t: T;
+  info: Info;
+  /** Runs a command of the host's registry. */
+  run: (id: string) => void;
+  close: () => void;
+}) {
+  const groups: string[] = [];
+  for (const a of CHART_ELEMENT_ACTIONS) if (!groups.includes(a.group)) groups.push(a.group);
+  return (
+    <div className={styles.menu} role="menu" data-testid="chart-add-element-menu">
+      {groups.map((g) => (
+        <div
+          key={g}
+          className={styles.menuGroup}
+          role="group"
+          aria-label={t(`chartFormat.el.${g}.label`)}
+        >
+          <div className={styles.menuHead}>{t(`chartFormat.el.${g}.label`)}</div>
+          {CHART_ELEMENT_ACTIONS.filter((a) => a.group === g).map((a) => {
+            const on = !!info && a.checked(info);
+            return (
+              <button
+                key={a.id}
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked={on}
+                data-command={a.id}
+                className={styles.menuItem}
+                disabled={!info || !a.enabled(info)}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  run(a.id);
+                  close();
+                }}
+              >
+                <span className={styles.menuCheck} aria-hidden="true">
+                  {on ? '✓' : ''}
+                </span>
+                {t(chartElementLabelKey(a.id))}
+              </button>
+            );
+          })}
+        </div>
+      ))}
+      <button
+        type="button"
+        role="menuitem"
+        data-command={CHART_FORMAT_COMMAND}
+        className={styles.menuItem}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => {
+          run(CHART_FORMAT_COMMAND);
+          close();
+        }}
+      >
+        <span className={styles.menuCheck} aria-hidden="true" />
+        {t('chartFormat.moreOptions')}
+      </button>
+    </div>
+  );
+}
+
 /** The "Add chart element" dropdown: one section per element, a check mark on the current state. */
 export function ChartElementsMenu({
   t,
@@ -382,8 +451,6 @@ export function ChartElementsMenu({
   run: (id: string) => void;
   disabled?: boolean;
 }) {
-  const groups: string[] = [];
-  for (const a of CHART_ELEMENT_ACTIONS) if (!groups.includes(a.group)) groups.push(a.group);
   return (
     <Popover
       label={t('chartFormat.addElement')}
@@ -391,58 +458,7 @@ export function ChartElementsMenu({
       disabled={disabled || !info}
       trigger={<ListPlus size={18} aria-hidden="true" />}
     >
-      {(close) => (
-        <div className={styles.menu} role="menu" data-testid="chart-add-element-menu">
-          {groups.map((g) => (
-            <div
-              key={g}
-              className={styles.menuGroup}
-              role="group"
-              aria-label={t(`chartFormat.el.${g}.label`)}
-            >
-              <div className={styles.menuHead}>{t(`chartFormat.el.${g}.label`)}</div>
-              {CHART_ELEMENT_ACTIONS.filter((a) => a.group === g).map((a) => {
-                const on = !!info && a.checked(info);
-                return (
-                  <button
-                    key={a.id}
-                    type="button"
-                    role="menuitemcheckbox"
-                    aria-checked={on}
-                    data-command={a.id}
-                    className={styles.menuItem}
-                    disabled={!info || !a.enabled(info)}
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => {
-                      run(a.id);
-                      close();
-                    }}
-                  >
-                    <span className={styles.menuCheck} aria-hidden="true">
-                      {on ? '✓' : ''}
-                    </span>
-                    {t(chartElementLabelKey(a.id))}
-                  </button>
-                );
-              })}
-            </div>
-          ))}
-          <button
-            type="button"
-            role="menuitem"
-            data-command={CHART_FORMAT_COMMAND}
-            className={styles.menuItem}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => {
-              run(CHART_FORMAT_COMMAND);
-              close();
-            }}
-          >
-            <span className={styles.menuCheck} aria-hidden="true" />
-            {t('chartFormat.moreOptions')}
-          </button>
-        </div>
-      )}
+      {(close) => <ChartElementsList t={t} info={info} run={run} close={close} />}
     </Popover>
   );
 }

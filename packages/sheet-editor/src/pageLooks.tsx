@@ -79,7 +79,14 @@ export function ThemeGallery({
     };
   }, [host]);
   return (
-    <div className={styles.gallery} role="menu" aria-label={label} data-testid={`theme-${part}`}>
+    <div
+      className={styles.gallery}
+      role="menu"
+      aria-label={label}
+      data-testid={`theme-${part}`}
+      // The grid keeps the keyboard.
+      onMouseDown={(e) => e.preventDefault()}
+    >
       {themes &&
         entries(part, themes, t).map((e) => (
           <button

@@ -4786,15 +4786,15 @@
     "columns": "Number of columns"
   },
   "chartDesign": {
-    "groupLayouts": "Chart layouts",
-    "groupStyles": "Chart styles",
+    "groupLayouts": "Chart Layouts",
+    "groupStyles": "Chart Styles",
     "groupTemplates": "Template",
     "tab": "Chart Design",
-    "styles": "Chart styles",
-    "colors": "Change colours",
-    "layouts": "Quick layout",
+    "styles": "Chart Styles",
+    "colors": "Change Colors",
+    "layouts": "Quick Layout",
     "loading": "Loading previews…",
-    "saveTemplate": "Save as template…",
+    "saveTemplate": "Save as Template…",
     "saveTemplateTitle": "Save chart template",
     "templateName": "Template name",
     "templateSaved": "Chart template \"{{name}}\" saved",
@@ -18563,6 +18563,8 @@
         "formatMenu": "Format"
       },
       "chart": {
+        "addElement": "Add Chart Element",
+        "format": "Format Chart",
         "edit": "Edit Chart",
         "delete": "Delete Chart"
       },

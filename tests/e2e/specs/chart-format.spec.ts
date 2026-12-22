@@ -132,7 +132,7 @@ test('BlueSheet: log axis with a fixed maximum, percentage labels, polynomial tr
   await page.getByRole('tab', { name: 'Thiết kế biểu đồ' }).click();
 
   // The quick menu adds gridlines; the pane shows the same state.
-  await page.getByTestId('chart-add-element').click();
+  await page.getByTestId('chart.addElement-menu').click();
   await cmd(page, 'chart.el.gridlines.valMinor').click();
   await pick(page, 'gridlines');
   await expect(page.getByTestId('cf-grid-val-minor')).toBeChecked();

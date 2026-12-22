@@ -659,6 +659,23 @@ fn blend(fg: Rgba, bg: Rgba, k: f64) -> Rgba {
     Rgba(m(fg.0, bg.0), m(fg.1, bg.1), m(fg.2, bg.2), fg.3.max(bg.3))
 }
 
+/// Left, top, right and bottom of a path (its control points included).
+fn seg_bounds(segs: &[PathSeg]) -> Option<[f32; 4]> {
+    let mut b = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+    for s in segs {
+        let pts: &[(f32, f32)] = &match *s {
+            PathSeg::M(x, y) | PathSeg::L(x, y) => [(x, y), (x, y), (x, y)],
+            PathSeg::Q(a, c, x, y) => [(a, c), (x, y), (x, y)],
+            PathSeg::C(a, c, d, e, x, y) => [(a, c), (d, e), (x, y)],
+            PathSeg::Z => continue,
+        };
+        for (x, y) in pts {
+            b = [b[0].min(*x), b[1].min(*y), b[2].max(*x), b[3].max(*y)];
+        }
+    }
+    (b[0] <= b[2]).then_some(b)
+}
+
 fn pattern_fill(preset: &str, fg: Rgba, bg: Rgba, segs: &[PathSeg], out: &mut Vec<Command>) {
     // (horizontal, vertical, down-diagonal, up-diagonal, spacing pt, width pt)
     let hatch = match preset {
@@ -679,11 +696,9 @@ fn pattern_fill(preset: &str, fg: Rgba, bg: Rgba, segs: &[PathSeg], out: &mut Ve
         _ => None,
     };
     let Some((h, v, dn, up, gap, width)) = hatch else {
-        // Percent / dotted presets: average coverage.
-        let k = preset
-            .strip_prefix("pct")
-            .and_then(|n| n.parse::<f64>().ok())
-            .map_or(0.5, |n| n / 100.0);
+        // The other presets: their average colour, and over it on screens the pixels.
+        let tile = crate::pattern::tile(preset);
+        let k = tile.map_or(0.5, crate::pattern::coverage);
         out.push(Command::Path {
             segs: segs.to_vec(),
             fill: Some(Paint::Solid {
@@ -691,6 +706,21 @@ fn pattern_fill(preset: &str, fg: Rgba, bg: Rgba, segs: &[PathSeg], out: &mut Ve
             }),
             stroke: None,
         });
+        if let (Some(tile), Some([x0, y0, x1, y1])) = (tile, seg_bounds(segs)) {
+            out.push(Command::PushClipPath {
+                segs: segs.to_vec(),
+            });
+            out.push(Command::FillPattern {
+                x: x0,
+                y: y0,
+                w: x1 - x0,
+                h: y1 - y0,
+                tile,
+                fg,
+                bg,
+            });
+            out.push(Command::PopClip);
+        }
         return;
     };
     out.push(Command::Path {
@@ -698,21 +728,9 @@ fn pattern_fill(preset: &str, fg: Rgba, bg: Rgba, segs: &[PathSeg], out: &mut Ve
         fill: Some(Paint::Solid { color: bg }),
         stroke: None,
     });
-    let mut b = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
-    for s in segs {
-        let pts: &[(f32, f32)] = &match *s {
-            PathSeg::M(x, y) | PathSeg::L(x, y) => [(x, y), (x, y), (x, y)],
-            PathSeg::Q(a, c, x, y) => [(a, c), (x, y), (x, y)],
-            PathSeg::C(a, c, d, e, x, y) => [(a, c), (d, e), (x, y)],
-            PathSeg::Z => continue,
-        };
-        for (x, y) in pts {
-            b = [b[0].min(*x), b[1].min(*y), b[2].max(*x), b[3].max(*y)];
-        }
-    }
-    if b[0] > b[2] {
+    let Some(b) = seg_bounds(segs) else {
         return;
-    }
+    };
     let (x0, y0, x1, y1) = (
         f64::from(b[0]),
         f64::from(b[1]),
@@ -1178,7 +1196,37 @@ fn draw_glow(
 fn draw_shadow(cx: &Ctx<'_>, s: &OuterShadow, geom: &Evaluated, aff: Aff, out: &mut Vec<Command>) {
     let dist = s.dist.unwrap_or(0) as f64 / EMU_PT;
     let dir = f64::from(s.dir.unwrap_or(0)) / 60_000.0 * std::f64::consts::PI / 180.0;
-    let off = Aff::translate(dist * dir.cos(), dist * dir.sin()).then(aff);
+    let mut off = Aff::translate(dist * dir.cos(), dist * dir.sin()).then(aff);
+    // §20.1.8.49 sx / sy: the shadow scaled about the point of the shape `algn` names (`b` by
+    // default).
+    let attr = |k: &str| {
+        s.attrs
+            .iter()
+            .find(|(n, _)| n == k)
+            .map(|(_, v)| v.as_str())
+    };
+    let scale = |k: &str| {
+        attr(k)
+            .and_then(|v| v.parse::<f64>().ok())
+            .map_or(1.0, |v| v / 100_000.0)
+    };
+    let (sx, sy) = (scale("sx"), scale("sy"));
+    if (sx - 1.0).abs() > 1e-6 || (sy - 1.0).abs() > 1e-6 {
+        if let Some([x0, y0, x1, y1]) = geom.bounds() {
+            let algn = attr("algn").unwrap_or("b");
+            let along = |low: char, high: char, a: f64, b: f64| {
+                if algn != "ctr" && algn.contains(low) {
+                    a
+                } else if algn != "ctr" && algn.contains(high) {
+                    b
+                } else {
+                    f64::midpoint(a, b)
+                }
+            };
+            let (px, py) = (along('l', 'r', x0, x1), along('t', 'b', y0, y1));
+            off = off.then(Aff([sx, 0.0, 0.0, sy, px * (1.0 - sx), py * (1.0 - sy)]));
+        }
+    }
     let color = s
         .color
         .as_ref()

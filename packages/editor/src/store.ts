@@ -31,6 +31,8 @@ export type Status =
 export type DocTaskPane =
   | 'styles'
   | 'comments'
+  /** Layout › Arrange › Selection Pane. */
+  | 'objects'
   | 'versions'
   | 'script'
   /** Style Inspector and Reveal Formatting (DOC-STYLE-001). */
@@ -109,6 +111,7 @@ export interface EditorState {
     | 'paragraph'
     | 'tabs'
     | 'zoom'
+    | 'altText'
     | 'dateTime'
     | 'paragraphBorders'
     | 'autoCorrect'

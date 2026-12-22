@@ -6690,6 +6690,16 @@
   },
   "cite": {
     "style": "Kiểu",
+    "shortStyles": {
+      "APA": "APA",
+      "MLA": "MLA",
+      "Chicago": "Chicago",
+      "IEEE": "IEEE",
+      "Harvard": "Harvard",
+      "ISO690": "ISO 690",
+      "ISO690Numeric": "ISO 690 (1)",
+      "VNThesis": "Luận văn"
+    },
     "styles": {
       "APA": "APA (ấn bản 7)",
       "MLA": "MLA (ấn bản 9)",
@@ -18573,7 +18583,8 @@
       "markup": "Đánh dấu",
       "immersive": "Tập trung",
       "pageMovement": "Lật trang",
-      "macros": "Macro"
+      "macros": "Macro",
+      "pictureStyles": "Kiểu ảnh"
     },
     "browseThemes": "Mở tệp chủ đề…",
     "saveTheme": "Lưu chủ đề hiện tại…",
@@ -18671,6 +18682,101 @@
     "navigationPane": "Ngăn điều hướng",
     "switchWindows": "Chuyển cửa sổ",
     "macros": "Macro",
-    "theme": "Sáng / Tối"
+    "theme": "Sáng / Tối",
+    "altText": "Văn bản thay thế",
+    "selectionPane": "Ngăn vùng chọn",
+    "models3d": "Mô hình 3D",
+    "pictures": "Ảnh",
+    "comment": "Chú thích mới",
+    "object": "Đối tượng",
+    "moreTables": "Vẽ hoặc chuyển đổi"
+  },
+  "pictureStyles": {
+    "quick": "Kiểu nhanh",
+    "border": "Viền ảnh",
+    "effects": "Hiệu ứng ảnh",
+    "weight": "Độ dày",
+    "dashes": "Nét đứt",
+    "look": {
+      "whiteFrame": "Khung trắng",
+      "thickBlack": "Khung đen dày",
+      "shadow": "Bóng mềm",
+      "softEdge": "Mép mềm",
+      "softOval": "Bầu dục mép mềm",
+      "roundedReflection": "Bo góc, phản chiếu",
+      "tiltedFrame": "Khung trắng, ngả sau",
+      "reflection": "Phản chiếu",
+      "greyBevel": "Khung nổi xám",
+      "darkBevel": "Khung nổi sẫm",
+      "ovalFrame": "Khung bầu dục trắng",
+      "turnedLeft": "Xoay sang trái",
+      "turnedRight": "Xoay sang phải",
+      "roundedFrame": "Khung bo góc, phản chiếu",
+      "thinLine": "Viền mảnh, bóng trong",
+      "softRounded": "Bo góc, mép mềm"
+    },
+    "dash": {
+      "solid": "Liền",
+      "sysDot": "Chấm",
+      "sysDash": "Gạch ngắn",
+      "dash": "Gạch",
+      "dashDot": "Gạch chấm",
+      "lgDash": "Gạch dài",
+      "lgDashDot": "Gạch dài chấm"
+    },
+    "kind": {
+      "preset": "Mẫu sẵn",
+      "shadow": "Bóng",
+      "reflection": "Phản chiếu",
+      "glow": "Phát sáng",
+      "softEdge": "Mép mềm",
+      "bevel": "Vát cạnh",
+      "rotation": "Xoay 3D"
+    },
+    "no": "Không có: {{effect}}",
+    "presetN": "Mẫu {{n}}",
+    "outer": "Bóng ngoài, {{side}}",
+    "inner": "Bóng trong, {{side}}",
+    "side": {
+      "topLeft": "trên trái",
+      "top": "trên",
+      "topRight": "trên phải",
+      "left": "trái",
+      "center": "giữa",
+      "right": "phải",
+      "bottomLeft": "dưới trái",
+      "bottom": "dưới",
+      "bottomRight": "dưới phải"
+    },
+    "reflect": {
+      "tight": "Ngắn",
+      "half": "Một nửa",
+      "full": "Toàn bộ"
+    },
+    "touching": "chạm ảnh",
+    "gap": "cách {{n}} pt",
+    "bevel": {
+      "circle": "Tròn",
+      "relaxedInset": "Lõm nhẹ",
+      "cross": "Chữ thập",
+      "coolSlant": "Nghiêng",
+      "angle": "Góc cạnh",
+      "softRound": "Tròn mềm",
+      "convex": "Lồi",
+      "slope": "Dốc",
+      "divot": "Hõm",
+      "riblet": "Gân",
+      "hardEdge": "Cạnh sắc",
+      "artDeco": "Bậc thang"
+    },
+    "object": {
+      "picture": "Ảnh {{n}}",
+      "shape": "Hình {{n}}",
+      "textBox": "Hộp văn bản {{n}}",
+      "embedded": "Đối tượng {{n}}"
+    },
+    "noObjects": "Tài liệu này chưa có ảnh, hình hay hộp văn bản.",
+    "altHint": "Mô tả ảnh cho người không nhìn thấy",
+    "cancel": "Huỷ"
   }
 }

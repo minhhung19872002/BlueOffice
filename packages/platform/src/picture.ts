@@ -206,15 +206,28 @@ export type PictureCommand =
    */
   | { cmd: 'shapeTextInsets'; insets: [number, number, number, number] }
   | { cmd: 'shapeRotateWithShape'; on: boolean }
-  | { cmd: 'shapeTextLayout'; vert?: 'horz' | 'vert' | 'vert270'; autoFit?: boolean; wrap?: boolean }
+  | {
+      cmd: 'shapeTextLayout';
+      vert?: 'horz' | 'vert' | 'vert270';
+      autoFit?: boolean;
+      wrap?: boolean;
+    }
   | { cmd: 'shapeTextWarp'; preset: string };
+
+/** A drawing object of a document (mirrors `bo_engine::doc_objects::DocObject`). */
+export interface DocObject {
+  kind: 'picture' | 'shape' | 'textBox' | 'embedded';
+  /** Number among the objects of its kind (from 1). */
+  number: number;
+  /** Alternative text. */
+  alt: string;
+  /** Floating, so its layer can change. */
+  floating: boolean;
+  /** The selection that covers it. */
+  selection: { anchor: { p: number; o: number }; focus: { p: number; o: number } };
+  selected: boolean;
+}
 
 /** Text wrapping of a picture (Wrap Text menu). */
 export type PictureWrap =
-  | 'inline'
-  | 'square'
-  | 'tight'
-  | 'through'
-  | 'topAndBottom'
-  | 'behind'
-  | 'inFront';
+  'inline' | 'square' | 'tight' | 'through' | 'topAndBottom' | 'behind' | 'inFront';

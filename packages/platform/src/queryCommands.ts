@@ -26,6 +26,8 @@ export const DOC_QUERY_COMMANDS: readonly string[] = [
   'speechLine',
   'speechTree',
   // Object and document information.
+  'docObjects',
+  'bookmarkList',
   'oleInfo',
   'oleLinks',
   'smartArtInfo',

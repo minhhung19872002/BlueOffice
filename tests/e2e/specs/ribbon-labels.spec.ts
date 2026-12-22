@@ -969,7 +969,7 @@ test('Text from file inserts the file content', async ({ page }) => {
   await page.keyboard.insertText('Start ');
   await page.getByRole('tab', { name: 'Insert', exact: true }).click();
   const chooser = page.waitForEvent('filechooser');
-  await page.locator('[data-command="insert.textFromFile"]').first().click();
+  await (await docCommand(page, 'insert.textFromFile')).click();
   await (
     await chooser
   ).setFiles({
@@ -1385,7 +1385,7 @@ test('Text from file inserts a docx', async ({ page }) => {
   await expect(page.getByTestId('caret')).toBeVisible();
   await page.getByRole('tab', { name: 'Insert', exact: true }).click();
   const chooser = page.waitForEvent('filechooser');
-  await page.locator('[data-command="insert.textFromFile"]').first().click();
+  await (await docCommand(page, 'insert.textFromFile')).click();
   await (
     await chooser
   ).setFiles(
@@ -1479,7 +1479,7 @@ test('Text from file inserts an odt', async ({ page }) => {
   ]);
   await page.getByRole('tab', { name: 'Insert', exact: true }).click();
   const chooser = page.waitForEvent('filechooser');
-  await page.locator('[data-command="insert.textFromFile"]').first().click();
+  await (await docCommand(page, 'insert.textFromFile')).click();
   await (
     await chooser
   ).setFiles({
@@ -1655,7 +1655,7 @@ test('AutoFormat now applies smart quotes to pasted text', async ({ page }) => {
   await expect(page.getByTestId('caret')).toBeVisible();
   await page.getByRole('tab', { name: 'Insert', exact: true }).click();
   const chooser = page.waitForEvent('filechooser');
-  await page.locator('[data-command="insert.textFromFile"]').first().click();
+  await (await docCommand(page, 'insert.textFromFile')).click();
   await (
     await chooser
   ).setFiles({
@@ -1997,7 +1997,7 @@ test('Draw table makes a table and splits its cell', async ({ page }) => {
   await expect(page.getByTestId('caret')).toBeVisible();
   await page.addStyleTag({ content: '[data-testid="caret"] { visibility: hidden !important; }' });
   await page.getByRole('tab', { name: 'Insert', exact: true }).click();
-  await page.locator('[data-command="table.draw"]').first().click();
+  await (await docCommand(page, 'table.draw')).click();
   // A 216 × 40 pt box from the start of the text area (85, 72) pt.
   await pageDrag(page, 86, 74, 216, 40);
   await expect(page.getByRole('tab', { name: 'Table', exact: true })).toBeVisible();

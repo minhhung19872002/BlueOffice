@@ -208,9 +208,9 @@ describe('SmartArt node operations', () => {
 
 // ADR-0006: the feature is named with BlueOffice's own words in the interface.
 describe('Naming of the diagram feature', () => {
-  it('shows "Smart diagram" / "Sơ đồ thông minh", never the trademark', () => {
+  it('shows "Smart Diagram" / "Sơ đồ thông minh", never the trademark', () => {
     for (const [lang, name] of [
-      ['en-US', 'Smart diagram'],
+      ['en-US', 'Smart Diagram'],
       ['vi-VN', 'Sơ đồ thông minh'],
     ] as const) {
       const tr = createI18n(lang);

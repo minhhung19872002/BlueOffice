@@ -32,10 +32,12 @@ mod comments;
 mod compare_cmd;
 mod datatools_cmd;
 mod drawing_insert;
+mod forecast_cmd;
 mod formctl_cmd;
 mod inspect_cmd;
 mod light_undo;
 mod links_cmd;
+mod look_cmd;
 pub mod model_cmd;
 mod names_cmd;
 mod ole_cmd;
@@ -75,7 +77,7 @@ fn diagram_overlays(wb: &Workbook, fonts: &mut FontManager) -> BTreeMap<String, 
     const EMU_PER_PT: f64 = 12_700.0;
     let mut out = BTreeMap::new();
     // What the shapes are drawn with: the workbook's theme colours and its image parts.
-    let theme = wb.theme.as_ref().map(diagram_theme);
+    let theme = shape_theme(wb);
     let image = |name: &str| smartart_cmd::image_bytes(wb, name).map(<[u8]>::to_vec);
     let assets = bo_pptx::diagram::DiagramAssets {
         theme: theme.as_ref(),
@@ -164,6 +166,12 @@ fn diagram_overlays(wb: &Workbook, fonts: &mut FontManager) -> BTreeMap<String, 
     out
 }
 
+/// The theme the drawings of the sheets use: the whole theme part (§14.2.7), so shapes with
+/// a style show its fonts and effects, else the colours of the workbook.
+fn shape_theme(wb: &Workbook) -> Option<bo_model::slide::Theme> {
+    theme_file::parsed_theme(wb).or_else(|| wb.theme.as_ref().map(diagram_theme))
+}
+
 /// The theme a diagram's scheme colours resolve against: the workbook's colour scheme
 /// (ECMA-376 Part 1, §20.1.6.2 clrScheme: dk1, lt1, dk2, lt2, accent1–6, hlink, folHlink).
 fn diagram_theme(colors: &bo_model::sheet::ThemeColors) -> bo_model::slide::Theme {
@@ -191,6 +199,14 @@ fn diagram_theme(colors: &bo_model::sheet::ThemeColors) -> bo_model::slide::Them
 fn diagrams_key(wb: &Workbook) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
+    // The drawings take the theme's colours, fonts and effects.
+    if wb
+        .sheets
+        .iter()
+        .any(|ws| !ws.diagrams.is_empty() || !ws.shape_groups.is_empty())
+    {
+        theme_file::theme_bytes(wb).hash(&mut h);
+    }
     for (i, ws) in wb.sheets.iter().enumerate() {
         for d in &ws.diagrams {
             (i, &d.part, d.from.row, d.from.col).hash(&mut h);
@@ -4515,6 +4531,7 @@ impl SheetEngine {
             now: self.live.now(),
             drawings: self.drawings.clone(),
             images: self.web_images.states(),
+            backdrop: look_cmd::backdrop(wb, req.sheet),
             ..RenderOptions::default()
         };
         Ok(render_viewport(
@@ -4599,7 +4616,13 @@ impl SheetEngine {
             .get(req.sheet)
             .and_then(Option::as_ref)
             .ok_or(EngineError::NoDocument)?;
-        Ok((ViewLayout::for_sheet(geom, ws, &req.viewport()), geom))
+        let mut vp = req.viewport();
+        // Hidden headings (§18.3.1.87 showRowColHeaders) take no room, as when drawing.
+        if ws.views.first().and_then(|v| v.show_headers) == Some(false) {
+            vp.header_width = 0.0;
+            vp.header_height = 0.0;
+        }
+        Ok((ViewLayout::for_sheet(geom, ws, &vp), geom))
     }
 
     /// What is under a viewport point (header edges within 3 pt of a border,

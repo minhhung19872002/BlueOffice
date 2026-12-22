@@ -194,6 +194,7 @@ impl EditorWindow {
             return false;
         };
         self.tw_commit();
+        self.r.commit_typed20();
         if self.tab_modified(i) {
             self.ask_close(Closing::Tab(i));
         } else {
@@ -206,7 +207,8 @@ impl EditorWindow {
     /// The window is asked to close: false while a changed document needs an answer.
     pub fn close_requested(&mut self) -> bool {
         self.tw_commit();
-        if self.dialog_open() || self.close_box.is_some() {
+        self.r.commit_typed20();
+        if self.dialog_open() || self.close_box.is_some() || self.r.typing_dialog20() {
             return false;
         }
         match (0..self.r.tab_count()).find(|&i| self.tab_modified(i)) {

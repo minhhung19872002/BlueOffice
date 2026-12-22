@@ -541,6 +541,7 @@ fn page_transitions_dialog_works_like_the_reference() {
 #[test]
 fn file_page_has_the_reference_entries_and_batch_print() {
     let mut w = crate::editor_tests::window(1);
+    w.r.set_path("test.pdf".into());
     w.run("file.backstage", &Fixed);
     let mut p = crate::editor_tests::Rec::default();
     w.paint(&mut p);

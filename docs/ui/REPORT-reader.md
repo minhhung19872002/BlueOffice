@@ -1092,6 +1092,8 @@ trị của trường chưa có hình.
 - Khung chọn chú thích không còn theo sang tài liệu khác khi đổi thẻ.
 - **Đóng tài liệu có thay đổi**: trước đây đóng thẻ hay cửa sổ là mất chữ đã điền và chú thích, không hỏi; nay hỏi lưu (Yes / No /
   Cancel, hộp của BlueEditor). Ghi tệp thất bại thì tài liệu vẫn tính là chưa lưu; Save trên tài liệu mới chưa có tệp mở Save As.
+  Chữ đang gõ dở (trường, Add Text, ghi chú bật lên) được ghi vào tài liệu trước khi hỏi, lưu hay in, và gõ tiếp được sau Ctrl+S.
+  Tài liệu mới chưa có tệp lưu được ngay (trước Save xám tới khi có thay đổi), cả trong BlueEditor.
 - **Xem trước khi in**: vẽ như bản in (không nền Highlight, không nút ▾, không chú thích không in, theo Print What và Simulate
   Overprinting); trước dùng lại ảnh trên màn hình.
 - Trường chữ ký chưa ký có nền tím (213, 196, 255) như bản đối chiếu.

@@ -910,7 +910,7 @@ impl ReaderWindow {
                 return false;
             }
             "file.save" | "file.saveAs" => {
-                self.commit_field11();
+                self.keep_field11();
                 if self.eleven.flatten_on_save {
                     let r = self
                         .tabs
@@ -1158,7 +1158,7 @@ impl ReaderWindow {
         }
     }
 
-    fn commit_typing11(&mut self) {
+    pub(crate) fn commit_typing11(&mut self) {
         let Some((page, p, text)) = self.eleven.typing.take() else {
             return;
         };
@@ -1529,6 +1529,18 @@ impl ReaderWindow {
         };
         if e.text != e.f.value {
             self.set_field(&e.f, Some(&e.text), None);
+        }
+    }
+
+    /// Write the text being typed into its field and go on typing there.
+    pub(crate) fn keep_field11(&mut self) {
+        let Some(e) = self.eleven.edit.clone() else {
+            return;
+        };
+        self.commit_field11();
+        self.refocus11(&e.f);
+        if let Some(f) = self.eleven.focus.clone().filter(|f| f.same_widget(&e.f)) {
+            self.eleven.edit = Some(FieldEdit { f, ..e });
         }
     }
 

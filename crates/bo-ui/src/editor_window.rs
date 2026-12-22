@@ -687,6 +687,10 @@ impl EditorWindow {
 
     /// Requests since the last call.
     pub fn take_requests(&mut self) -> Vec<ReaderRequest> {
+        if self.requests.iter().any(ReaderRequest::reads_document) {
+            self.tw_commit();
+            self.r.commit_typed20();
+        }
         std::mem::take(&mut self.requests)
     }
 

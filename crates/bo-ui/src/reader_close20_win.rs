@@ -15,6 +15,27 @@ pub(crate) struct Close20 {
 }
 
 impl ReaderWindow {
+    /// Put text still being typed (a form field, Add Text, a pop-up note) into the document:
+    /// before it is saved, printed or asked to close.
+    pub(crate) fn commit_typed20(&mut self) {
+        self.keep_field11();
+        self.commit_typing11();
+        self.commit_edit10();
+    }
+
+    /// A comment or field value is being typed in its own dialog: it is finished or cancelled
+    /// before the window closes.
+    pub(crate) fn typing_dialog20(&self) -> bool {
+        self.asking19() || self.tabs4.field_dialog.is_some()
+    }
+
+    /// [`Self::commit_typed20`] before another document comes to the front: typing ends.
+    pub(crate) fn end_typed20(&mut self) {
+        self.commit_typed20();
+        self.eleven.edit = None;
+        self.eleven.focus = None;
+    }
+
     fn unsaved20(&self, i: usize) -> bool {
         self.tabs.get(i).is_some_and(|t| t.view.modified())
     }
@@ -28,7 +49,11 @@ impl ReaderWindow {
 
     /// Tab `i` is asked to close; true when the question is shown instead.
     pub(crate) fn hold_tab20(&mut self, i: usize) -> bool {
-        if self.profile.is_some() || !self.unsaved20(i) {
+        if self.profile.is_some() {
+            return false;
+        }
+        self.commit_typed20();
+        if !self.unsaved20(i) {
             return false;
         }
         self.ask20(Closing::Tab(i));
@@ -40,9 +65,10 @@ impl ReaderWindow {
         if self.profile.is_some() {
             return true;
         }
-        if self.close20.shown.is_some() {
+        if self.close20.shown.is_some() || self.typing_dialog20() {
             return false;
         }
+        self.commit_typed20();
         match (0..self.tabs.len()).find(|&i| self.unsaved20(i)) {
             Some(i) => {
                 self.ask20(Closing::Window(i));

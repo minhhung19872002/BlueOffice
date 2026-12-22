@@ -277,6 +277,20 @@ pub enum ReaderRequest {
     },
 }
 
+impl ReaderRequest {
+    /// The host reads the document for it: text still being typed goes in first.
+    pub(crate) fn reads_document(&self) -> bool {
+        matches!(
+            self,
+            Self::Save
+                | Self::SaveAs
+                | Self::Print
+                | Self::PrintPages(_)
+                | Self::RenderPages { .. }
+        )
+    }
+}
+
 /// What a window built on this one changes (BlueEditor): app name, ribbon tabs and items, File
 /// menu and a coloured title bar.
 pub(crate) struct Profile {
@@ -884,6 +898,7 @@ impl ReaderWindow {
 
     /// Open `doc` named `name` in a new tab and show it.
     pub fn open(&mut self, doc: PdfDocument, name: &str, path: Option<std::path::PathBuf>) {
+        self.end_typed20();
         let outline = doc.outline();
         // The reference shows bookmarks when the document asks (/PageMode /UseOutlines).
         let panel = (!outline.is_empty() && doc.page_mode().as_deref() == Some("UseOutlines"))
@@ -940,6 +955,9 @@ impl ReaderWindow {
 
     /// Requests since the last call.
     pub fn take_requests(&mut self) -> Vec<ReaderRequest> {
+        if self.requests.iter().any(ReaderRequest::reads_document) {
+            self.commit_typed20();
+        }
         std::mem::take(&mut self.requests)
     }
 
@@ -3389,7 +3407,8 @@ impl ReaderWindow {
             "view.prev" => self.has_view15(true),
             "view.next" => self.has_view15(false),
             "edit.undo" | "edit.redo" => false,
-            "file.save" => v.modified(),
+            // A new document without a file yet can be saved as it is.
+            "file.save" => v.modified() || self.path().is_none(),
             _ => true,
         }
     }
@@ -4216,6 +4235,9 @@ impl ReaderWindow {
     /// Show document tab `i`.
     pub(crate) fn select_tab(&mut self, i: usize) {
         if i < self.tabs.len() {
+            if i != self.active {
+                self.end_typed20();
+            }
             self.active = i;
             self.show_start = false;
             self.layout_doc();

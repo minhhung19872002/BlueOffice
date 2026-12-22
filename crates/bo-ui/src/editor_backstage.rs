@@ -203,6 +203,7 @@ impl EditorWindow {
         let item = self.bs_style(17.0);
         let doc = self.showing_doc() || self.view().is_some();
         let modified = self.view().is_some_and(|v| v.doc().modified());
+        let save = modified || self.r.path().is_none();
         let accent = self.accent();
         let mut y = top + px(11.2);
         let mut tips = Vec::new();
@@ -217,7 +218,12 @@ impl EditorWindow {
             let tip = BS_NOT_OFFERED.iter().find(|t| t.0 == cmd).map(|t| t.1);
             // Save and Revert are grey until the document changes, as in the reference.
             let enabled = tip.is_none()
-                && ((doc && (!matches!(cmd, "file.save" | "bs.revert") || modified))
+                && ((doc
+                    && match cmd {
+                        "file.save" => save,
+                        "bs.revert" => modified,
+                        _ => true,
+                    })
                     || matches!(cmd, "bs.create" | "bs.open" | "bs.preferences" | "bs.skins"));
             let r = [px(17.6), y, cw - px(29.6), px(31.2)];
             let chosen = cmd == self.bs.page;

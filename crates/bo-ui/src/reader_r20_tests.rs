@@ -303,6 +303,10 @@ fn closing_a_changed_document_asks_to_save_it() {
     }
     // The window: No drops the changes and closes; nothing changed closes at once.
     open(&mut w, "one.pdf");
+    // A new document can be saved before it changes, one read from a file only after.
+    assert!(w.enabled("file.save"));
+    w.set_path("one.pdf".into());
+    assert!(!w.enabled("file.save"));
     assert!(w.close_requested());
     note(&mut w, "drop me");
     w.take_requests();

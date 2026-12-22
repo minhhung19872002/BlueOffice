@@ -26,6 +26,7 @@ export const DOC_READ_COMMANDS: ReadonlySet<string> = new Set([
   'state',
   'selectAll',
   'setSelection',
+  'selectDrawing',
   'click',
   'dragTo',
   'move',

@@ -172,6 +172,15 @@ test('prompts of a new slide, the Paragraph dialog, Format Shape and Replace Fon
   await cmd(page, 'slide.new').click();
   const prompts = page.getByTestId('placeholder-prompt');
   await expect(prompts.first()).toBeVisible();
+  // A table goes into the content placeholder, in one step.
+  const inserts = page.getByTestId('placeholder-inserts');
+  await inserts.locator('[data-insert="table"]').click();
+  await page.locator('[data-cell="3x2"]').click();
+  await expect(inserts).toHaveCount(0);
+  await expect(prompts).toHaveCount(1);
+  await page.keyboard.press('Control+z');
+  await expect(inserts).toHaveCount(1);
+  await expect(page.getByTestId('selection-box')).toHaveCount(0);
   // Never in the thumbnails.
   await expect(
     page.locator('[data-testid^="thumb-"] [data-testid="placeholder-prompt"]'),
@@ -195,11 +204,19 @@ test('prompts of a new slide, the Paragraph dialog, Format Shape and Replace Fon
   await fromMenu(page, 'insert.wordArtMenu', 'insert.wordArt.4');
   await tab(page, 'home');
   await cmd(page, 'format.shapePane').click();
+  await page.getByTestId('format-page-size').click();
   const x = page.getByTestId('format-x');
   await changes(page, async () => {
     await x.fill('1');
     await x.press('Enter');
   });
   await expect(x).toHaveValue('1');
-  await changes(page, () => page.getByTestId('format-fill').selectOption('solid'));
+  await page.getByTestId('format-page-paint').click();
+  for (const kind of ['gradient', 'pattern', 'solid'])
+    await changes(page, () => page.getByTestId(`format-fill-${kind}`).click());
+  // Undo works from the pane.
+  await changes(page, () => page.keyboard.press('Control+z'));
+  await expect(page.getByTestId('format-fill-pattern')).toBeChecked();
+  await page.getByTestId('format-section-line').click();
+  await changes(page, () => page.getByTestId('format-line-solid').click());
 });

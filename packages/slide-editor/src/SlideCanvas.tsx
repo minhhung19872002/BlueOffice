@@ -1,6 +1,7 @@
 import { GlyphStore, ImageStore, renderPage } from '@blueoffice/canvas-host';
 import type { EngineHost } from '@blueoffice/platform';
 import { useEffect, useRef } from 'react';
+import { canvasFilter, recolor, type ColorMode } from './colorMode';
 
 export interface SlideCanvasProps {
   engine: EngineHost;
@@ -15,6 +16,8 @@ export interface SlideCanvasProps {
   revision?: number;
   className?: string;
   label?: string;
+  /** View › Color / Grayscale / Black and White. */
+  colorMode?: ColorMode;
 }
 
 /** One slide drawn from its engine display list. */
@@ -28,6 +31,7 @@ export function SlideCanvas({
   revision = 0,
   className,
   label,
+  colorMode = 'color',
 }: SlideCanvasProps) {
   const ref = useRef<HTMLCanvasElement>(null);
   const height = slide.width > 0 ? Math.round((width * slide.height) / slide.width) : 0;
@@ -44,18 +48,19 @@ export function SlideCanvas({
       const dpr = window.devicePixelRatio || 1;
       canvas.width = Math.round(width * dpr);
       canvas.height = Math.round(height * dpr);
-      renderPage(ctx, page, glyphs, (width / page.width) * dpr, images);
+      renderPage(ctx, recolor(page, colorMode), glyphs, (width / page.width) * dpr, images);
     })().catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [engine, glyphs, images, index, width, height, revision]);
+  }, [engine, glyphs, images, index, width, height, revision, colorMode]);
 
   return (
     <canvas
       ref={ref}
       className={className}
-      style={{ width, height }}
+      style={{ width, height, filter: canvasFilter(colorMode) }}
+      data-color-mode={colorMode}
       role="img"
       aria-label={label}
     />

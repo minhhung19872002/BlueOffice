@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inflateRawSync } from 'node:zlib';
+import { runSlideCommand } from './slideRibbon';
 
 /**
  * CORE-ICON-001: the icon library — search without accents, insert into a BlueDoc
@@ -223,7 +224,7 @@ test('BlueSlide: inserts icons as SVG pictures with a PNG fallback; they survive
   await page.reload();
   await openDeck(first.path);
   await page.getByRole('tab', { name: 'Chèn' }).click();
-  await page.getByRole('button', { name: 'Hình elip' }).click();
+  await runSlideCommand(page, 'insert.ellipse');
   // The button arms the drawing pointer; Enter puts the object in the middle of the slide.
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('status-modified')).toBeVisible();

@@ -13,6 +13,7 @@ import {
   FileBackstage,
   useWindowTools,
   SavePasswordPanel,
+  ScreenClipDialog,
   SmartArtDialog,
   smartArtPicturePicker,
   type SmartArtPreviewLoader,
@@ -116,7 +117,6 @@ import {
   WEB_FORMAT_COMMANDS,
   webFormats,
   webOpenExtensions,
-  type DisplayTarget,
   type MediaCaptureSession,
   type SlideRecordingInput,
   type SlideActionInfo,
@@ -128,7 +128,9 @@ import {
   type RemoteAction,
   organizationOdf,
   policyBlocksCommand,
+  updateNotice,
   withExtension,
+  type ScreenRecorder,
 } from '@blueoffice/platform';
 import {
   CommentThreads,
@@ -193,6 +195,7 @@ import {
   PanelTop,
   Pencil,
   Rows3,
+  Shapes,
   SlidersHorizontal,
   Sparkles,
   Split,
@@ -351,6 +354,19 @@ import {
 import { SlideCanvas } from './SlideCanvas';
 import { SlideStageMirror, ThumbDescription, thumbLabel, useSlideOutline } from './SlideA11y';
 import { DesignIdeasPane } from './designIdeas';
+import { FormatShapePane, ParagraphDialog, ReplaceFontsDialog } from './formatDialogs';
+import { registerStyleTools, shapeStyleGroups, type GalleryLoader } from './styleTools';
+import { SlideTraining, helpTab, recordTab } from './recordHelpTabs';
+import { ScreenRecordingBar } from './screenRecording';
+import { COLOR_MODES, type ColorMode } from './colorMode';
+import {
+  MonitorField,
+  audienceTarget,
+  loadMonitor,
+  saveMonitor,
+  wantsMonitor,
+  type MonitorChoice,
+} from './monitor';
 import { zipStore } from './zip';
 import styles from './SlideEditor.module.css';
 import { SlideOverlay, type TextEditing } from './SlideOverlay';
@@ -461,6 +477,8 @@ export function slideMenuContext(r: {
 
 export interface SlideEditorState
   extends MasterState, SectionState, PageMasterState, Model3dState, ZoomState {
+  /** The selection takes a Quick Style (shapes, lines, groups). */
+  styleable?: boolean;
   hasDeck: boolean;
   current: number;
   /** Number of slides. */
@@ -515,18 +533,9 @@ const PPTX_MIME = 'application/vnd.openxmlformats-officedocument.presentationml.
 const deckBase = (name: string) => name.replace(/\.(pptx|pptm|potx|potm|ppsx|ppsm|xml|odp)$/i, '');
 
 /** Files offered by "Insert video / audio" (played when the platform has the codec). */
-const MEDIA_FILES = [
-  '.mp4',
-  '.m4v',
-  '.webm',
-  '.ogv',
-  '.mov',
-  '.mp3',
-  '.m4a',
-  '.wav',
-  '.ogg',
-  '.oga',
-];
+const VIDEO_FILES = ['.mp4', '.m4v', '.webm', '.ogv', '.mov'];
+const AUDIO_FILES = ['.mp3', '.m4a', '.wav', '.ogg', '.oga'];
+const MEDIA_FILES = [...VIDEO_FILES, ...AUDIO_FILES];
 
 /** Show position; `at` = place in the playing order (SLIDE-SHOW-001). */
 type Pos = ShowPos & { from: number | null; at?: number };
@@ -755,7 +764,16 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
   } | null>(null);
   const [linkNotice, setLinkNotice] = useState<{ reason: string; detail: string } | null>(null);
   const [setupOpen, setSetupOpen] = useState(false);
-  const [displayTarget, setDisplayTarget] = useState<DisplayTarget>({ kind: 'window' });
+  // The monitor of the show and the presenter view, kept on this device.
+  const [monitor, setMonitorState] = useState<MonitorChoice>(loadMonitor);
+  const displayTarget = monitor.target;
+  const setMonitor = useCallback((patch: Partial<MonitorChoice>) => {
+    setMonitorState((m) => {
+      const next = { ...m, ...patch };
+      saveMonitor(next);
+      return next;
+    });
+  }, []);
   const [paneOpen, setPaneOpen] = useState(false);
   // Motion paths (§19.5.4): drawing a new one, editing the points of effect n.
   const [pathDraw, setPathDraw] = useState(false);
@@ -787,6 +805,13 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
   const [selectionOpen, setSelectionOpen] = useState(false);
   // Design suggestions pane (CORE-DESIGN-001).
   const [designOpen, setDesignOpen] = useState(false);
+  const [formatOpen, setFormatOpen] = useState(false);
+  const [replaceFonts, setReplaceFonts] = useState(false);
+  /** The captured screen a part of is being picked (Screenshot › Screen clipping). */
+  const [screenClip, setScreenClip] = useState<Uint8Array | null>(null);
+  /** The screen being recorded (Record › Screen Recording). */
+  const [screenRec, setScreenRec] = useState<ScreenRecorder | null>(null);
+  const [trainingOpen, setTrainingOpen] = useState(false);
   // Task pane layout of BlueSlide, remembered per app (CORE-UI-006).
   const [paneLayout, setPaneLayout] = useTaskPaneLayout('slide', platform.preferences);
   // Selection, animation and comments panes come back when left open (CORE-UI-006).
@@ -954,6 +979,7 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
   const loadGallery = useMemo(() => slideGalleryLoader((cmd) => ctrl.run(cmd)), [ctrl]);
   const [saveTemplate, setSaveTemplate] = useState(false);
   const runResult = useCallback((cmd: SlideCommand) => ctrl.run(cmd), [ctrl]);
+  const queryResult = useCallback((cmd: SlideCommand) => ctrl.query(cmd), [ctrl]);
   /** Posts a comment / reply with its @mentions and task, then notifies the people (CORE-COMMENT-001). */
   const postComment = useCallback(
     async (parent: string | null, extra: MentionSubmit) => {
@@ -2338,6 +2364,7 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
   // Format painter: loaded (one use) or kept (double-click), until Esc.
   const [painter, setPainter] = useState<{ sticky: boolean; at: number } | null>(null);
   const [fontDialog, setFontDialog] = useState<FontChoice | null>(null);
+  const [paragraphOpen, setParagraphOpen] = useState(false);
   // Paste special: its choices and what the clipboard held when it opened.
   const [pasteSpecial, setPasteSpecial] = useState<{
     choices: PasteSpecialChoice[];
@@ -2356,6 +2383,8 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
       return { ruler: false, grid: false, guides: false };
     }
   });
+  // View › Color / Grayscale / Black and White: how slides are drawn, for this session.
+  const [colorMode, setColorMode] = useState<ColorMode>('color');
   const toggleAid = useCallback((k: 'ruler' | 'grid' | 'guides') => {
     setAids((a) => {
       const n = { ...a, [k]: !a[k] };
@@ -2551,6 +2580,12 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
       shortcut: 'Ctrl+Shift+S',
       isEnabled: deck,
       run: () => setSaveAsType(true),
+    });
+    // A show: the file opens straight into the slide show.
+    reg.register({
+      id: 'file.saveAsShow',
+      isEnabled: deck,
+      run: () => saveAsTypeChosen('ppsx'),
     });
 
     // Theme files (CORE-FMT-001): the deck's theme as a .thmx (apply one: design.themeFile).
@@ -2810,17 +2845,36 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
         setPreviewToken((n) => n + 1);
       },
     });
+    // The slides go to the chosen monitor (or another one than this) with the presenter view
+    // here; with one monitor, a browsed show or a kiosk the show plays in this window.
+    const playOnMonitor = (from: number) => {
+      const speaker = (cur()?.presenting?.setup ?? DEFAULT_SHOW_SETUP).showType === 'speaker';
+      if (!speaker || !wantsMonitor(platform, monitor)) return startShow(from, false);
+      return guard(async () => {
+        const target = await audienceTarget(platform, monitor).catch(() => null);
+        if (!target) return startShow(from, false);
+        await ctrl.idle();
+        await audience.start(from, target);
+        startShow(from, monitor.presenter);
+      });
+    };
     reg.register({
       id: 'show.fromStart',
       shortcut: 'F5',
       isEnabled: deck,
-      run: () => startShow(0, false),
+      run: () => playOnMonitor(0),
     });
     reg.register({
       id: 'show.fromCurrent',
       shortcut: 'Shift+F5',
       isEnabled: deck,
-      run: (s) => startShow(s.current, false),
+      run: (s) => playOnMonitor(s.current),
+    });
+    reg.register({
+      id: 'show.usePresenter',
+      isEnabled: deck,
+      isChecked: () => monitor.presenter,
+      run: () => setMonitor({ presenter: !monitor.presenter }),
     });
     reg.register({
       id: 'show.presenter',
@@ -2999,6 +3053,25 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
       isEnabled: deck,
       run: () => guard(() => ctrl.repeat()),
     });
+    // The Help tab.
+    reg.register({ id: 'help.search', run: () => setSearchOpen(true) });
+    reg.register({
+      id: 'help.training',
+      isEnabled: deck,
+      isChecked: () => trainingOpen,
+      run: () => setTrainingOpen((o) => !o),
+    });
+    const updates = platform.updates;
+    if (updates)
+      reg.register({
+        id: 'file.checkUpdates',
+        run: () =>
+          guard(async () => {
+            setStatus(t('updates.checking'));
+            const n = updateNotice(await updates.check());
+            setStatus(t(n.key, n.params));
+          }),
+      });
     reg.register({ id: 'options.shortcuts', run: () => setShortcutsShown(true) });
     reg.register({ id: 'edit.cut', shortcut: 'Ctrl+X', isEnabled: deck, run: copyCmd(true) });
     reg.register({
@@ -3223,6 +3296,22 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
       shortcut: 'Ctrl+T',
       isEnabled: text,
       run: async () => setFontDialog(fontChoiceOf(cur()?.format)),
+    });
+    reg.register({
+      id: 'format.paragraphDialog',
+      isEnabled: text,
+      run: () => setParagraphOpen(true),
+    });
+    reg.register({
+      id: 'format.shapePane',
+      isEnabled: deck,
+      isChecked: () => formatOpen,
+      run: () => setFormatOpen((o) => !o),
+    });
+    reg.register({
+      id: 'edit.replaceFonts',
+      isEnabled: deck,
+      run: () => setReplaceFonts(true),
     });
     // Format painter (Home › Clipboard): a click loads it once, a double-click keeps it.
     reg.register({
@@ -3515,6 +3604,13 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
       isChecked: () => notesShown,
       run: async () => setNotesShown((o) => !o),
     });
+    for (const mode of COLOR_MODES)
+      reg.register({
+        id: `view.${mode}`,
+        isEnabled: deck,
+        isChecked: () => colorMode === mode,
+        run: () => setColorMode(mode),
+      });
     reg.register({
       id: 'view.fitWindow',
       isEnabled: deck,
@@ -3603,6 +3699,24 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
           } else if (f) await ctrl.insertPicture(f.bytes, f.name);
         }),
     });
+    // A window or screen picked in the system's own picker, whole or a part of it.
+    const capture = platform.shell.captureScreen;
+    if (capture) {
+      reg.register({
+        id: 'insert.screenshot',
+        isEnabled: deck,
+        run: () =>
+          guard(async () => {
+            const png = await capture();
+            if (png) await ctrl.insertPicture(png, 'Screenshot.png');
+          }),
+      });
+      reg.register({
+        id: 'insert.screenClipping',
+        isEnabled: deck,
+        run: () => guard(async () => setScreenClip(await capture())),
+      });
+    }
     reg.register({
       id: 'insert.model3d',
       isEnabled: deck,
@@ -3612,6 +3726,39 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
           if (f) await ctrl.insertPicture(f.bytes, f.name);
         }),
     });
+    const record = platform.shell.recordScreen;
+    if (record)
+      reg.register({
+        id: 'insert.screenRecording',
+        isEnabled: (s) => s.hasDeck && !screenRec,
+        isChecked: () => !!screenRec,
+        run: () =>
+          guard(async () => {
+            const rec = await record();
+            if (!rec) return;
+            setScreenRec(rec);
+            try {
+              const clip = await rec.done;
+              const ext = clip?.mime === 'video/mp4' ? 'mp4' : 'webm';
+              if (clip) await ctrl.insertPicture(clip.bytes, `Screen recording.${ext}`);
+            } finally {
+              setScreenRec(null);
+            }
+          }),
+      });
+    for (const [id, files] of [
+      ['insert.video', VIDEO_FILES],
+      ['insert.audio', AUDIO_FILES],
+    ] as const)
+      reg.register({
+        id,
+        isEnabled: deck,
+        run: () =>
+          guard(async () => {
+            const f = await platform.files.openFile(files);
+            if (f) await ctrl.insertPicture(f.bytes, f.name);
+          }),
+      });
     reg.register({
       id: 'insert.media',
       isEnabled: deck,
@@ -3784,12 +3931,18 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
     showCache,
     count,
     displayTarget,
+    monitor,
+    setMonitor,
     captionsEnabled,
     captionsAvailable,
     paneOpen,
     pathDraw,
     selectionOpen,
     designOpen,
+    formatOpen,
+    screenRec,
+    trainingOpen,
+    saveAsTypeChosen,
     commentsOpen,
     notesShown,
     stageZoom,
@@ -3824,6 +3977,7 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
     drawing,
     painter,
     aids,
+    colorMode,
     toggleAid,
     togglePainter,
     selectedSlides,
@@ -3886,6 +4040,7 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
         s.length === 1 && s[0]?.kind === 'model3d' && panZoomFor === (edit?.model3d?.id ?? null),
       transition: edit?.transition?.kind ?? 'none',
       isShape: s.length === 1 && s[0]?.kind === 'shape',
+      styleable: s.some((x) => ['shape', 'connector', 'group'].includes(x.kind)),
       mergeable: s.length > 1 && s.every((x) => x.kind === 'shape'),
       editingPoints: pointsFor !== null && pointsFor === selectedId,
       ...masterState(edit),
@@ -3909,6 +4064,22 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
   );
   useEffect(() => registerShapeEffects(registry, run), [registry, run]);
 
+  useEffect(
+    () =>
+      registerStyleTools(registry, {
+        run,
+        slides: selectedSlides,
+        wordArtText: () => t('slideStyles.wordArtText'),
+      }),
+    [registry, run, selectedSlides, t],
+  );
+  // The style galleries are drawn in the theme of the current slide: asked again with it.
+  const styleKey = `${designJson}|${current}`;
+  const loadStyles = useMemo<GalleryLoader>(
+    () => async () =>
+      styleKey ? ((await runResult({ cmd: 'styleGallery' }))?.styleGallery ?? null) : null,
+    [runResult, styleKey],
+  );
   const loadWarpPreviews = useMemo(() => warpPreviewLoader(runResult), [runResult]);
   const exec = useCallback(
     (id: string) => {
@@ -4478,12 +4649,38 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
       iconName: SLIDE_ICONS[id],
       onSelect: () => exec(id),
     });
-    return { t, item, state, edit, run, exec, slides: selectedSlides() };
-  }, [t, registry, state, edit, run, exec, selectedSlides, shortcutsVersion]);
+    return {
+      t,
+      item,
+      state,
+      edit,
+      run,
+      exec,
+      slides: selectedSlides(),
+      gallery: loadStyles,
+      diagrams: loadSmartArtPreviews,
+    };
+  }, [
+    t,
+    registry,
+    state,
+    edit,
+    run,
+    exec,
+    selectedSlides,
+    shortcutsVersion,
+    loadStyles,
+    loadSmartArtPreviews,
+  ]);
   const ribbonTabs: RibbonTab[] = useMemo(() => {
     const rc = ribbonContext;
     const { item } = rc;
     const sm = 'small' as const;
+    const host = {
+      capture: !!platform.shell.captureScreen,
+      record: !!platform.shell.recordScreen,
+      updates: !!platform.updates,
+    };
     return [
       ...(state.masterView ? [masterTab(t, item, state, run)] : []),
       ...(state.pageMaster ? [pageMasterTab(t, item, state.pageMaster)] : []),
@@ -4497,12 +4694,25 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
           onClipboardPane: () => setClipPanel((o) => !o),
         }),
       ),
-      stacked(insertTab(rc, zoomInsertItems(t, item))),
+      stacked(insertTab(rc, zoomInsertItems(t, item), !!platform.shell.captureScreen)),
       drawTab(t, item, draw.state, draw.handwriting),
       stacked(designTab(rc)),
       stacked(transitionsTab(rc, { pickSound: () => platform.files.openFile(['.wav']) })),
       stacked(animationsTab(rc)),
-      stacked(slideShowTab(t, item, setup.useTimings, setup.narration, captionSettings.enabled)),
+      stacked(
+        slideShowTab(t, item, setup.useTimings, setup.narration, captionSettings.enabled, {
+          presenter: monitor.presenter,
+          field: (
+            <MonitorField
+              t={t}
+              platform={platform}
+              value={monitor.target}
+              onChange={(target) => setMonitor({ target })}
+            />
+          ),
+        }),
+      ),
+      recordTab(rc, host),
       stacked(reviewTab(rc)),
       ...(state.isShape || state.mergeable
         ? [
@@ -4511,7 +4721,10 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
               state,
               enabled: (id) => registry.isEnabled(id, state),
               exec,
-              extraGroups: [shapeEffectsGroup({ t, state, exec, loadPreviews: loadWarpPreviews })],
+              extraGroups: [
+                ...shapeStyleGroups(t, item, loadStyles, state.hasText),
+                shapeEffectsGroup({ t, state, exec, loadPreviews: loadWarpPreviews }),
+              ],
             }),
           ]
         : []),
@@ -4683,7 +4896,8 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
         slideObjectContexts(edit?.selection, draw.state.tool),
         draw.state,
       ),
-      stacked(viewTab(rc, aids)),
+      stacked(viewTab(rc, aids, colorMode)),
+      helpTab(rc, host),
     ];
   }, [
     t,
@@ -4691,6 +4905,7 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
     platform,
     state,
     aids,
+    colorMode,
     painter,
     ribbonContext,
     fontBox,
@@ -4704,7 +4919,10 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
     setup.useTimings,
     setup.narration,
     captionSettings.enabled,
+    monitor,
+    setMonitor,
     loadWarpPreviews,
+    loadStyles,
     draw.state,
     draw.handwriting,
     smartApi,
@@ -4828,6 +5046,7 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
       revision={revision(index)}
       className={className}
       label={t('slideEditor.slideOf', { n: index + 1, total: count })}
+      colorMode={view === 'show' || view === 'presenter' ? 'color' : colorMode}
     />
   );
 
@@ -5197,6 +5416,27 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
               .then(() => refocusText())
               .catch(fail);
           }}
+        />
+      )}
+      {paragraphOpen && (
+        <ParagraphDialog
+          format={edit?.format}
+          onClose={() => setParagraphOpen(false)}
+          onApply={(changes) => {
+            setParagraphOpen(false);
+            void runAsOne(changes.map((format): SlideCommand => ({ cmd: 'formatText', format })))
+              .then(() => refocusText())
+              .catch(fail);
+          }}
+        />
+      )}
+      {replaceFonts && (
+        <ReplaceFontsDialog
+          fonts={FONTS}
+          current={edit?.format.font ?? null}
+          query={queryResult}
+          onReplace={(from, to) => ctrl.run({ cmd: 'replaceFont', from, to }).catch(fail)}
+          onClose={() => setReplaceFonts(false)}
         />
       )}
       {pasteSpecial && (
@@ -5690,6 +5930,15 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
             layout={paneLayout}
             onLayout={setPaneLayout}
             panes={[
+              ...(trainingOpen && count > 0
+                ? [
+                    {
+                      id: 'training',
+                      title: t('training.title'),
+                      content: <SlideTraining commands={backstageCommands} />,
+                    } satisfies TaskPaneDef,
+                  ]
+                : []),
               ...(designOpen && count > 0
                 ? [
                     {
@@ -5705,6 +5954,16 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
                           run={runResult}
                         />
                       ),
+                    } satisfies TaskPaneDef,
+                  ]
+                : []),
+              ...(formatOpen && count > 0
+                ? [
+                    {
+                      id: 'formatShape',
+                      title: t('slideFormat.shape'),
+                      icon: <Shapes size={14} aria-hidden />,
+                      content: <FormatShapePane edit={edit} query={queryResult} run={run} />,
                     } satisfies TaskPaneDef,
                   ]
                 : []),
@@ -6235,6 +6494,17 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
           onClose={() => setCaptionsOpen(false)}
         />
       )}
+      {screenRec && <ScreenRecordingBar recorder={screenRec} />}
+      {screenClip && (
+        <ScreenClipDialog
+          png={screenClip}
+          onInsert={(png) => {
+            setScreenClip(null);
+            void ctrl.insertPicture(png, 'Screenshot.png').catch(fail);
+          }}
+          onClose={() => setScreenClip(null)}
+        />
+      )}
       {setupOpen && (
         <SetupShowDialog
           open
@@ -6246,7 +6516,7 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
           target={displayTarget}
           onClose={() => setSetupOpen(false)}
           onApply={(s, target) => {
-            setDisplayTarget(target);
+            setMonitor({ target });
             setSetupOpen(false);
             run({ cmd: 'setShowSetup', setup: s });
           }}

@@ -256,7 +256,7 @@ pub fn camera_known(name: &str) -> bool {
 }
 
 /// Every run property of a text body (runs, breaks, fields, end of paragraph).
-fn each_rpr(tb: &mut TextBody, f: &mut impl FnMut(&mut bo_model::slide::RunProps)) {
+pub(super) fn each_rpr(tb: &mut TextBody, f: &mut impl FnMut(&mut bo_model::slide::RunProps)) {
     for p in &mut tb.paragraphs {
         for r in &mut p.runs {
             match r {

@@ -1,0 +1,108 @@
+/**
+ * Ready-made looks of BlueSlide (`bo_engine::slide_edit::style_cmds`): Quick Styles of shapes,
+ * WordArt, theme effects, Reset and text to SmartArt.
+ */
+import type {
+  SlideRect,
+  SlideSmartArtColors,
+  SlideSmartArtLayout,
+  SlideSmartArtStyle,
+} from './types';
+
+export type SlideStyleCommand =
+  /** The galleries in the current slide's theme → `styleGallery` (nothing changes). */
+  | { cmd: 'styleGallery' }
+  /** Shape style `style` of the gallery for the selected shapes. */
+  | { cmd: 'quickStyle'; style: number }
+  /** Effect set `id` for the theme of the current slide (`all`: of every master). */
+  | { cmd: 'themeEffects'; id: string; all?: boolean }
+  /** A new WordArt in the middle of the slide or in `rect`. */
+  | { cmd: 'insertWordArt'; style: number; text: string; rect?: SlideRect }
+  /** WordArt style for the text of the selected shapes; without `style` it is cleared. */
+  | { cmd: 'wordArtStyle'; style?: number }
+  /** Placeholders of `slides` (default: the current one) back to their layout. */
+  | { cmd: 'resetSlide'; slides?: number[] }
+  /** The selected shape's text as a SmartArt in its place. */
+  | {
+      cmd: 'textToSmartArt';
+      layout: SlideSmartArtLayout;
+      colors?: SlideSmartArtColors;
+      style?: SlideSmartArtStyle;
+    }
+  /** The typefaces of the deck → `fontsUsed` (nothing changes). */
+  | { cmd: 'fontsUsed' }
+  /** One typeface for another in the whole deck. */
+  | { cmd: 'replaceFont'; from: string; to: string }
+  /** Fill, outline and box of the one selected shape → `shapeFormat` (nothing changes). */
+  | { cmd: 'shapeFormat' }
+  | { cmd: 'setShapeBox'; box: SlideShapeBox };
+
+/** Box of a shape before its rotation: points from the slide's corner, degrees clockwise. */
+export interface SlideShapeBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  rot: number;
+}
+
+/** Answer of `shapeFormat`: the numbers of the Format Shape pane. Colours are `RRGGBB`. */
+export interface SlideShapeFormat {
+  id: number;
+  box: SlideShapeBox;
+  fill: 'none' | 'solid' | 'other';
+  fillColor: string | null;
+  line: 'none' | 'solid' | 'other';
+  lineColor: string | null;
+  /** Points. */
+  lineWidth: number;
+  fillable: boolean;
+  lineable: boolean;
+}
+
+/** How the prompt of an empty placeholder is written. Lengths are points. */
+export interface SlidePromptLook {
+  font: string | null;
+  size: number;
+  bold: boolean;
+  italic: boolean;
+  /** `RRGGBB`. */
+  color: string | null;
+  align: import('./types').SlideAlign;
+  /** ST_TextAnchoringType: `t`, `ctr` or `b`. */
+  anchor: string;
+  bullet: boolean;
+  /** Left, top, right, bottom. */
+  insets: [number, number, number, number];
+}
+
+/** What a gallery tile looks like. Colours are `#rrggbbaa`, lengths points. */
+export interface SlideLook {
+  /** Nothing, one colour, or the ends of a gradient. */
+  fill: string[];
+  /** The gradient runs from left to right (else top to bottom). */
+  across?: boolean;
+  line?: string;
+  lineWidth: number;
+  text?: string;
+  /** Right, down, blur, colour. */
+  shadow?: [number, number, number, string];
+  /** Radius, colour. */
+  glow?: [number, string];
+  /** The shadow falls inside. */
+  inset?: boolean;
+  reflection?: boolean;
+}
+
+/** Answer of `styleGallery` and `themeEffects`. */
+export interface SlideStyleGallery {
+  /** Shape styles, row by row; the rows after `themeRows` are presets. */
+  quick: SlideLook[];
+  columns: number;
+  themeRows: number;
+  wordArt: SlideLook[];
+  /** Effect sets of the theme: their moderate and intense effect. */
+  effects: { id: string; looks: [SlideLook, SlideLook] }[];
+  /** The set the theme uses; `null`: effects of its own. */
+  effect: string | null;
+}

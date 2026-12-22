@@ -217,15 +217,18 @@ impl ReaderWindow {
     /// ×, as on the reference, so the page does not rescale after each note. BlueEditor has
     /// its own pane (`editor_format`).
     pub(crate) fn after16(&mut self) -> bool {
+        if self.profile.is_some() {
+            return false;
+        }
         let live = self.pane_live16();
         // Advanced Search takes the place of a pane nobody uses.
         let replaced = self.search9.open && !live;
-        let stays = self.r16.pane && self.profile.is_none() && !replaced;
+        let stays = self.r16.pane && !replaced;
         let want = (live || stays) && !self.r16.closed && !self.tabs.is_empty();
         if !live {
             self.r16.closed = false;
         }
-        if want && self.search9.open && self.profile.is_none() {
+        if want && self.search9.open {
             // One pane at a time: the Format pane replaces Advanced Search.
             self.search9.open = false;
         }

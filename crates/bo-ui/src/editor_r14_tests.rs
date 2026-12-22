@@ -164,13 +164,18 @@ fn find_box_menus_search_bookmarks_and_comments() {
     let t = texts(&mut w);
     assert!(t.iter().any(|t| t == "Advanced Search"), "{t:?}");
     assert!(!t.iter().any(|t| t == "Appearance"), "{t:?}");
+    let scale = w.view().map(crate::ReaderView::scale);
     w.run("tool.note", &Fixed);
     w.handle(Input::Tick, &Fixed);
+    assert_eq!(w.view().map(crate::ReaderView::scale), scale);
+    let c = w.r.search_close19().expect("close");
     assert!((w.r.right_pane_rect()[2] - width).abs() < 0.1);
     assert!(texts(&mut w).iter().any(|t| t == "Advanced Search"));
+    // Its buttons work with the Note tool on.
+    press(&mut w, c[0] + c[2] / 2.0, c[1] + c[3] / 2.0);
+    assert!(w.r.search_pane19() <= 0.0);
     // It replaces the properties an ended comment tool left.
     w.run("tool.hand", &Fixed);
-    w.r.drop_search19();
     w.run("cmt8.props", &Fixed);
     assert!(texts(&mut w).iter().any(|t| t == "Appearance"));
     w.run("search.advanced", &Fixed);

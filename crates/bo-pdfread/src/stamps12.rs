@@ -22,6 +22,16 @@ pub struct StampLook {
     pub solid: bool,
 }
 
+/// What a placed drawing says about itself.
+#[derive(Clone, Copy)]
+pub(crate) struct Label<'a> {
+    /// `/Name`.
+    pub name: &'a str,
+    pub contents: &'a str,
+    pub color: [f32; 3],
+    pub author: &'a str,
+}
+
 /// Table 181 names.
 const STANDARD: [&str; 14] = [
     "Approved",
@@ -40,7 +50,7 @@ const STANDARD: [&str; 14] = [
     "ForPublicRelease",
 ];
 
-fn n(v: f32) -> String {
+pub(crate) fn n(v: f32) -> String {
     let s = format!("{v:.2}");
     let s = s.trim_end_matches('0').trim_end_matches('.');
     if s == "-0" {
@@ -51,7 +61,7 @@ fn n(v: f32) -> String {
 }
 
 /// Outlined text of `s` at `size` with its baseline at (`x`, `y`) (PDF space); its width.
-fn outlined(s: &str, size: f32, x: f32, y: f32) -> (String, f32) {
+pub(crate) fn outlined(s: &str, size: f32, x: f32, y: f32) -> (String, f32) {
     let Some(data) = crate::fallback::face_data(crate::fallback::SANS) else {
         return (String::new(), 0.0);
     };
@@ -96,7 +106,6 @@ impl PdfDocument {
         if self.doc.is_encrypted() && self.doc.encryption_state.is_none() {
             return Err("comments cannot be added to an encrypted document".into());
         }
-        let info = self.pages.get(page).ok_or("no such page")?.clone();
         let title = look.title.to_uppercase();
         let h = height.max(12.0);
         let dynamic = !look.sub.trim().is_empty();
@@ -106,11 +115,6 @@ impl PdfDocument {
         let (_, sw) = outlined(&look.sub, sub_size, 0.0, 0.0);
         let pad = h * 0.28;
         let w = tw.max(sw) + 2.0 * pad;
-        // Page points (y down) → user space.
-        let inv = invert(crate::page_matrix(info.crop, info.rotate)).ok_or("page matrix")?;
-        let a = apply(inv, at[0], at[1]);
-        let b = apply(inv, at[0] + w, at[1] + h);
-        let rect = [a.0.min(b.0), a.1.min(b.1), a.0.max(b.0), a.1.max(b.1)];
         // The appearance is drawn upright in a w × h box; /Matrix-free, the BBox is the box.
         let [r, g, bl] = look.color.map(|c| f32::from(c) / 255.0);
         let mut s = String::new();
@@ -152,6 +156,59 @@ impl PdfDocument {
             s.push_str(&p);
             s.push_str("f ");
         }
+        let name: String = STANDARD
+            .iter()
+            .find(|s| s.eq_ignore_ascii_case(&look.title.replace(' ', "")))
+            .map_or_else(
+                || {
+                    look.title
+                        .chars()
+                        .filter(char::is_ascii_alphanumeric)
+                        .collect()
+                },
+                |s| (*s).to_owned(),
+            );
+        let contents = if dynamic {
+            format!("{}\n{}", look.title, look.sub)
+        } else {
+            look.title.clone()
+        };
+        self.place_drawing(
+            page,
+            at,
+            [w, h],
+            s,
+            &Label {
+                name: &name,
+                contents: &contents,
+                color: [r, g, bl],
+                author,
+            },
+        )
+    }
+
+    /// Put a drawing (content stream for an upright `size` box, origin bottom left) on `page` as
+    /// a stamp annotation with its top-left corner at `at`; one undo step. Returns its box.
+    pub(crate) fn place_drawing(
+        &mut self,
+        page: usize,
+        at: [f32; 2],
+        [w, h]: [f32; 2],
+        s: String,
+        label: &Label<'_>,
+    ) -> Result<[f32; 4], String> {
+        let Label {
+            name,
+            contents,
+            color,
+            author,
+        } = *label;
+        let info = self.pages.get(page).ok_or("no such page")?.clone();
+        // Page points (y down) → user space.
+        let inv = invert(crate::page_matrix(info.crop, info.rotate)).ok_or("page matrix")?;
+        let a = apply(inv, at[0], at[1]);
+        let b = apply(inv, at[0] + w, at[1] + h);
+        let rect = [a.0.min(b.0), a.1.min(b.1), a.0.max(b.0), a.1.max(b.1)];
         // Rotated pages: draw the upright stamp turned with the page.
         let (bw, bh, matrix) = match info.rotate {
             90 => (w, h, Some([0.0, 1.0, -1.0, 0.0, h, 0.0])),
@@ -167,18 +224,6 @@ impl PdfDocument {
             ap.set("Matrix", nums(&m));
         }
         ap.set("Resources", Dictionary::new());
-        let name: String = STANDARD
-            .iter()
-            .find(|s| s.eq_ignore_ascii_case(&look.title.replace(' ', "")))
-            .map_or_else(
-                || {
-                    look.title
-                        .chars()
-                        .filter(char::is_ascii_alphanumeric)
-                        .collect()
-                },
-                |s| (*s).to_owned(),
-            );
         self.begin("stamp");
         let ap_id = self.add(Object::Stream(Stream::new(ap, s.into_bytes())));
         let mut apd = Dictionary::new();
@@ -188,17 +233,12 @@ impl PdfDocument {
         d.set("Type", Object::Name(b"Annot".to_vec()));
         d.set("Subtype", Object::Name(b"Stamp".to_vec()));
         d.set("Rect", nums(&rect));
-        d.set("Name", Object::Name(name.into_bytes()));
-        d.set("C", nums(&[r, g, bl]));
+        d.set("Name", Object::Name(name.as_bytes().to_vec()));
+        d.set("C", nums(&color));
         d.set("F", 4);
         d.set("P", Object::Reference(info.id));
         d.set("T", text_obj(author));
-        let contents = if dynamic {
-            format!("{}\n{}", look.title, look.sub)
-        } else {
-            look.title.clone()
-        };
-        d.set("Contents", text_obj(&contents));
+        d.set("Contents", text_obj(contents));
         d.set("M", text_obj(&now));
         d.set("CreationDate", text_obj(&now));
         d.set("NM", text_obj(&format!("bo-{}-{}", ap_id.0, now)));

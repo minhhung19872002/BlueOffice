@@ -49,6 +49,7 @@ pub mod page_master;
 pub mod picture;
 pub mod present;
 pub mod record;
+mod reset;
 pub mod reuse;
 pub mod rich;
 pub mod sections;
@@ -56,8 +57,10 @@ pub mod shape_props;
 pub mod show;
 pub mod smartart;
 pub mod spell;
+pub mod style_cmds;
 pub mod table;
 pub mod text;
+mod to_smartart;
 pub mod video;
 pub mod views;
 pub mod zoom;
@@ -1443,6 +1446,9 @@ pub struct SlideEditResult {
     /// Answer of `designIdeas` (CORE-DESIGN-001).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub design_ideas: Option<designer::DesignIdeasOut>,
+    /// Answer of `styleGallery` and `themeEffects`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub style_gallery: Option<Box<style_cmds::StyleGalleryOut>>,
 }
 
 /// System clipboard content of a copy: plain text and a PNG (base64).
@@ -4198,6 +4204,11 @@ impl Engine {
             let r = self.slide_props_command(pc)?;
             return Ok(serde_json::to_string(&r).unwrap_or_default());
         }
+        // Quick styles, WordArt, theme effects, reset, text to SmartArt.
+        if let Some(sc) = style_cmds::StyleCommand::parse(json) {
+            let r = self.slide_style_command(sc?)?;
+            return Ok(serde_json::to_string(&r).unwrap_or_default());
+        }
         // Hyperlinks and actions (SLIDE-ACTION-001).
         if let Some(ac) = serde_json::from_str::<serde_json::Value>(json)
             .ok()
@@ -6212,6 +6223,7 @@ impl Engine {
                 _ => None,
             },
             design_ideas: None,
+            style_gallery: None,
         })
     }
 }

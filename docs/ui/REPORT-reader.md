@@ -1064,3 +1064,38 @@ Mô-đun: `reader_r19_win.rs` (+ `reader_r19_tests.rs`).
 Chế độ chạm của bản đối chiếu không được bật thử (không đổi thiết lập máy chủ dự án), nên mức nới khoảng cách là của ta.
 
 Còn lại: menu chế độ chạm chưa có hình và dòng mô tả; thẻ ký điện tử và trợ lý AI (dịch vụ trực tuyến) không làm.
+
+## Vòng 20 (2026-12-23): trường biểu mẫu không có hình, hoàn tác, dải ngăn Format
+
+Mô-đun: `bo-pdfread/src/widget_look15.rs` (dùng chung với BlueEditor), `reader_r20_win.rs`; mỗi tệp có test riêng.
+
+**Trường không có `/AP`, hoặc biểu mẫu đặt `/NeedAppearances`** (ISO 32000-2 §12.7.4.3, §12.7.5): vẽ từ từ điển của trường ở
+màn hình, bản in và xuất trang (cùng một đường vẽ). Đo trên tệp thử 37 trường, bản đối chiếu ở 140,87 %.
+
+| Hạng mục | Bản đối chiếu | Nay |
+| --- | --- | --- |
+| Khung | liền, gạch, nổi, chìm, gạch chân; nền `/BG`; nút chọn tròn có khung tròn | = |
+| Chữ | bắt đầu ở mép trong khung; cỡ tự động = chiều cao trong / 1,15; căn trái / giữa / phải; ô nhiều dòng tự ngắt, dòng cách 1,115 em | = (chữ ngoài phông của biểu mẫu vẽ bằng phông đóng gói) |
+| Ô chia (comb), mật khẩu | vạch chia theo `/MaxLen`; dấu `*` | = |
+| Hộp thả | giá trị hiển thị (không phải giá trị xuất), nút ▾ trên màn hình | =; nút không in |
+| Danh sách | dòng chọn nền xanh đậm chữ trắng, bắt đầu từ `/TI` | = |
+| Dấu chọn | 6 kiểu của `/MK /CA`, cỡ theo ô | = (hình của ta) |
+| Trường có sẵn hình khi `/NeedAppearances` | dựng lại | dựng lại, trừ nút bấm, chữ ký và giá trị có định dạng (kết quả của script chỉ nằm trong hình cũ) |
+| Không có `/AP`, không có `/NeedAppearances` | chỉ nền Highlight, không khung, không giá trị | **khác có chủ ý**: vẫn vẽ khung và giá trị để thấy chỗ điền |
+
+Kèm theo: ô đánh dấu và nút chọn không có trạng thái nay chọn được; điền chữ không làm mất khung; làm phẳng biểu mẫu giữ giá
+trị của trường chưa có hình.
+
+- **Hoàn tác / làm lại**: nút ở thanh truy cập nhanh trước luôn xám; nay dùng được, có Ctrl+Z / Ctrl+Y; mỗi thao tác là một bước.
+- **Dải ngăn Format**: × (hoặc ▸ ở mép ngăn) thu ngăn thành dải 18 px có ◂; chọn lại Note không mở, bấm dải mới mở.
+- **Cửa sổ hẹp**: thẻ ribbon không đủ chỗ thì cuộn bằng ◂ ▸.
+- Khung chọn chú thích không còn theo sang tài liệu khác khi đổi thẻ.
+- **Đóng tài liệu có thay đổi**: trước đây đóng thẻ hay cửa sổ là mất chữ đã điền và chú thích, không hỏi; nay hỏi lưu (Yes / No /
+  Cancel, hộp của BlueEditor). Ghi tệp thất bại thì tài liệu vẫn tính là chưa lưu; Save trên tài liệu mới chưa có tệp mở Save As.
+- **Xem trước khi in**: vẽ như bản in (không nền Highlight, không nút ▾, không chú thích không in, theo Print What và Simulate
+  Overprinting); trước dùng lại ảnh trên màn hình.
+- Trường chữ ký chưa ký có nền tím (213, 196, 255) như bản đối chiếu.
+- Tên tài liệu trên thanh tiêu đề không còn vẽ dưới các nút cửa sổ khi cửa sổ rất hẹp.
+
+Còn lại: ribbon rất hẹp của bản đối chiếu gộp mọi nhóm thành nút thả (ta mới gộp nhóm cuối và chuyển hàng nhỏ); nền Highlight
+của bản đối chiếu nhân màu lên trên trường (ta vẽ bên dưới, nên trường có nền riêng không đổi màu); menu chế độ chạm chưa có hình.

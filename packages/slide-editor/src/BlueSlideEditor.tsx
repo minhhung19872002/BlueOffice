@@ -355,6 +355,7 @@ import { SlideCanvas } from './SlideCanvas';
 import { SlideStageMirror, ThumbDescription, thumbLabel, useSlideOutline } from './SlideA11y';
 import { DesignIdeasPane } from './designIdeas';
 import { FormatShapePane } from './format/FormatShapePane';
+import type { PaletteLoader } from './format/ShapeColorMenu';
 import { ParagraphDialog, ReplaceFontsDialog } from './formatDialogs';
 import { registerStyleTools, shapeStyleGroups, type GalleryLoader } from './styleTools';
 import { SlideTraining, helpTab, recordTab } from './recordHelpTabs';
@@ -4135,6 +4136,11 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
       styleKey ? ((await runResult({ cmd: 'styleGallery' }))?.styleGallery ?? null) : null,
     [runResult, styleKey],
   );
+  const loadPalette = useMemo<PaletteLoader>(
+    () => async () =>
+      styleKey ? ((await queryResult({ cmd: 'paintPalette' }))?.paintPalette ?? null) : null,
+    [queryResult, styleKey],
+  );
   const loadWarpPreviews = useMemo(() => warpPreviewLoader(runResult), [runResult]);
   const exec = useCallback(
     (id: string) => {
@@ -4727,6 +4733,7 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
       exec,
       slides: selectedSlides(),
       gallery: loadStyles,
+      palette: loadPalette,
       diagrams: loadSmartArtPreviews,
     };
   }, [

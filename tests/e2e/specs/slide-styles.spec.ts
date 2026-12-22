@@ -214,7 +214,13 @@ test('prompts of a new slide, the Paragraph dialog, Format Shape and Replace Fon
   await page.getByTestId('format-page-paint').click();
   for (const kind of ['gradient', 'pattern', 'solid'])
     await changes(page, () => page.getByTestId(`format-fill-${kind}`).click());
+  // Shape Fill offers the same theme colours; the pane shows the choice.
+  await page.getByTestId('format.fillMenu-menu').first().click();
+  await changes(page, () => page.locator('[data-color="accent2"]').click());
+  await expect(page.getByTestId('format-fill-solid')).toBeChecked();
+  await changes(page, () => page.keyboard.press('Control+z'));
   // Undo works from the pane.
+  await page.getByTestId('format-fill-solid').focus();
   await changes(page, () => page.keyboard.press('Control+z'));
   await expect(page.getByTestId('format-fill-pattern')).toBeChecked();
   await page.getByTestId('format-section-line').click();

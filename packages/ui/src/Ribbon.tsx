@@ -114,6 +114,8 @@ export interface RibbonGroup {
   compactColumns?: boolean;
   /** Hides its labels before the other groups do (default: from the right). */
   compactFirst?: boolean;
+  /** Folds into one button before the other groups hide their labels. */
+  collapseFirst?: boolean;
 }
 
 export interface RibbonLauncher {
@@ -821,6 +823,7 @@ function RibbonPanel({
     const widths = keys.map((k, i) => ({
       ...estimateWidths(cache.get(k) ?? {}),
       ...(tab.groups[i]?.compactFirst ? { compactFirst: true } : {}),
+      ...(tab.groups[i]?.collapseFirst ? { collapseFirst: true } : {}),
     }));
     // The one-row ribbon moves trailing groups into "…" before folding one into a dropdown.
     const next = planRibbonLayout(widths, width, 48, { overflowFirst: simplified });

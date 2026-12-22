@@ -39,6 +39,13 @@ describe('planRibbonLayout', () => {
     });
   });
 
+  it('folds a secondary group before any other loses its labels', () => {
+    const row = [g(200, 120, 60), { ...g(200, 150, 60), collapseFirst: true }, g(200, 120, 60)];
+    expect(planRibbonLayout(row, 600).levels).toEqual(['full', 'full', 'full']);
+    expect(planRibbonLayout(row, 599).levels).toEqual(['full', 'collapsed', 'full']);
+    expect(planRibbonLayout(row, 459).levels).toEqual(['full', 'collapsed', 'compact']);
+  });
+
   it('hides labels from the right first, skipping groups it would not narrow', () => {
     // 600 needed; 550 available: the last group cannot get narrower by hiding
     // labels (100 → 100), so the middle one goes compact (300 → 150).
@@ -63,6 +70,19 @@ describe('planRibbonLayout', () => {
       levels: ['collapsed', 'collapsed', 'collapsed'],
       overflowFrom: 3,
     });
+  });
+
+  it('groups marked compactFirst hide and show their labels together', () => {
+    const first = (full: number, compact: number) => ({
+      ...g(full, compact, 60),
+      compactFirst: true,
+    });
+    const row = [g(200, 150, 60), first(270, 200), first(170, 110), g(180, 180, 60)];
+    expect(planRibbonLayout(row, 820).levels).toEqual(['full', 'full', 'full', 'full']);
+    // One of the two alone would do, or could come back: neither is shown on its own.
+    for (const width of [819, 750, 690])
+      expect(planRibbonLayout(row, width).levels).toEqual(['full', 'compact', 'compact', 'full']);
+    expect(planRibbonLayout(row, 689).levels).toEqual(['compact', 'compact', 'compact', 'full']);
   });
 
   it('gives width left over back to the leading groups', () => {

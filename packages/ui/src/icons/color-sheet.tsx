@@ -23,6 +23,25 @@ const cellsBadge = (
     <rect x="2.5" y="3" width="16" height="14" rx="1" />
   </>
 );
+/** A small report: a header row and a label column in colour. */
+const report = (
+  <>
+    <rect x="2.5" y="3" width="16" height="14" rx="1" fill={PAGE} />
+    <path d="M2.5 3h16v4H7.5v10h-5z" fill={BLUE} stroke={BLUE} fillOpacity={0.85} />
+    <path d="M7.5 12h11M13 7v10" stroke={SOFT} />
+    <rect x="2.5" y="3" width="16" height="14" rx="1" />
+  </>
+);
+/** Text lines of a report, the `strong` ones as totals. */
+const lines = (strong: number[]) =>
+  [4.5, 8.5, 12.5, 16.5, 20].map((y, i) => (
+    <path
+      key={y}
+      d={strong.includes(i) ? `M4 ${y}h16` : `M7 ${y}h13`}
+      stroke={strong.includes(i) ? BLUE : SOFT}
+      strokeWidth={strong.includes(i) ? 2.4 : 1.6}
+    />
+  ));
 const page = <path d="M5.5 2.5H15l4 4v15H5.5zM15 2.5v4h4" fill={PAGE} />;
 /** Axes of the chart icons. */
 const axes = <path d="M3.5 3.5v17h17" />;
@@ -1275,6 +1294,354 @@ export const SHEET_COLOR_ICONS: Record<string, IconSpec> = {
       <rect x="3" y="4" width="12" height="12" rx="1.5" fill={PAGE} />
       <path d="M6 10l2.5 2.5L12.5 7" stroke={BLUE} strokeWidth={2} />
       {cross(15.5, 15.5)}
+    </>,
+  ),
+  // ---------------------------------------------------------------- Round 2: page, data, review
+  'page.themeColors': icon(
+    'ColorThemeColors',
+    <>
+      <rect x="3" y="3" width="8" height="8" rx="1" fill={BLUE} stroke={BLUE} />
+      <rect x="13" y="3" width="8" height="8" rx="1" fill={ORANGE} stroke={ORANGE} />
+      <rect x="3" y="13" width="8" height="8" rx="1" fill={GREEN} stroke={GREEN} />
+      <rect x="13" y="13" width="8" height="8" rx="1" fill={PAGE} />
+    </>,
+  ),
+  'page.themeFonts': icon(
+    'ColorThemeFonts',
+    <>
+      <path d="M2.5 19.5L8 4.5h1l5.5 15M4.6 14h7.8" strokeWidth={1.9} />
+      <circle cx="18" cy="16.4" r="3" stroke={BLUE} strokeWidth={1.8} />
+      <path d="M21.2 13v6.8" stroke={BLUE} strokeWidth={1.8} />
+    </>,
+  ),
+  'page.themeEffects': icon(
+    'ColorThemeEffects',
+    <>
+      <rect x="7" y="7" width="14" height="14" rx="2" fill={SOFT} stroke="none" />
+      <circle cx="10.5" cy="10.5" r="8" fill={BLUE} stroke={BLUE} />
+      <path d="M6 9.5a5 5 0 0 1 4-3.8" stroke={PAGE} strokeWidth={1.8} />
+    </>,
+  ),
+  'page.background': icon(
+    'ColorSheetBackground',
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="1" fill={PAGE} />
+      <path d="M3 17l5-6 4.5 5 3-3L21 18v2H3z" fill={GREEN} stroke={GREEN} />
+      <circle cx="16" cy="8.5" r="2" fill={ORANGE} stroke={ORANGE} />
+      <path d="M3 9.3h18M9 4v16M15 4v16" stroke={SOFT} />
+      <rect x="3" y="4" width="18" height="16" rx="1" />
+    </>,
+  ),
+  'view.gridlines': icon(
+    'ColorGridlines',
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="1" fill={PAGE} />
+      <path d="M3 9.3h18M3 14.7h18M9 4v16M15 4v16" stroke={BLUE} strokeWidth={1.6} />
+    </>,
+  ),
+  'view.headings': icon(
+    'ColorHeadings',
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="1" fill={PAGE} />
+      <path d="M3 4h18v4.5H8.5V20H3z" fill={BLUE} stroke={BLUE} />
+      <path d="M12.8 4v4.5M17 4v4.5M3 12.3h5.5M3 16.2h5.5" stroke={PAGE} />
+      <rect x="3" y="4" width="18" height="16" rx="1" />
+    </>,
+  ),
+  'view.zoomSelection': icon(
+    'ColorZoomSelection',
+    <>
+      <rect
+        x="2.5"
+        y="3"
+        width="13"
+        height="11"
+        fill={PAGE}
+        stroke={GREEN}
+        strokeDasharray="2.5 2"
+      />
+      <circle cx="13" cy="12.5" r="5.5" fill={PAGE} />
+      <path d="M10.3 11h5.4v3h-5.4z" fill={GREEN} stroke={GREEN} />
+      <path d="M17.2 16.7l4.3 4.3" stroke={BLUE} strokeWidth={2.6} />
+    </>,
+  ),
+  'sheet.insert.link': icon(
+    'ColorSheetLink',
+    <>
+      <path d="M10 7.5H7a4.5 4.5 0 0 0 0 9h3" stroke={BLUE} strokeWidth={2.4} />
+      <path d="M14 7.5h3a4.5 4.5 0 0 1 0 9h-3" stroke={BLUE} strokeWidth={2.4} />
+      <path d="M8.5 12h7" strokeWidth={2.2} />
+    </>,
+  ),
+  'sheet.insert.headerFooter': icon(
+    'ColorSheetHeaderFooter',
+    <>
+      <path d="M4.5 2.5h15v19h-15z" fill={PAGE} />
+      <path d="M7 5h10v3H7zM7 16h10v3H7z" fill={ORANGE} stroke={ORANGE} />
+      <path d="M7 11h10M7 13.3h7" stroke={SOFT} />
+    </>,
+  ),
+  'sheet.review.newComment': icon(
+    'ColorNewComment',
+    <>
+      <path d={bubble} fill={PAGE} />
+      <path d="M11.5 6.5v7M8 10h7" stroke={GREEN} strokeWidth={2.2} />
+    </>,
+  ),
+  'sheet.review.deleteComment': icon(
+    'ColorDeleteComment',
+    <>
+      <path d={bubble} fill={PAGE} />
+      {cross(15.5, 15.5)}
+    </>,
+  ),
+  'sheet.review.prevComment': icon(
+    'ColorPrevComment',
+    <>
+      <path d={bubble} fill={PAGE} />
+      <path d="M15 10H8M10.8 7L8 10l2.8 3" stroke={BLUE} strokeWidth={2} />
+    </>,
+  ),
+  'sheet.review.nextComment': icon(
+    'ColorNextComment',
+    <>
+      <path d={bubble} fill={PAGE} />
+      <path d="M8 10h7M12.2 7l2.8 3-2.8 3" stroke={BLUE} strokeWidth={2} />
+    </>,
+  ),
+  'data.fromTable': icon(
+    'ColorFromTable',
+    <>
+      <rect x="2.5" y="3" width="16" height="14" rx="1" fill={PAGE} />
+      <path d="M2.5 3h16v4.7h-16z" fill={BLUE} stroke={BLUE} />
+      <path d="M2.5 12.3h16M7.8 7.7V17M13.2 7.7V17" stroke={SOFT} />
+      <rect x="2.5" y="3" width="16" height="14" rx="1" />
+      <path d="M12.5 19h8M17.8 16.2l3 2.8-3 2.8" stroke={GREEN} strokeWidth={2} />
+    </>,
+  ),
+  'data.recentSources': icon(
+    'ColorRecentSources',
+    <>
+      {page}
+      <circle cx="15.5" cy="16" r="5.5" fill={PAGE} stroke={BLUE} strokeWidth={1.8} />
+      <path d="M15.5 13v3.2l2.3 1.4" stroke={BLUE} strokeWidth={1.7} />
+    </>,
+  ),
+  'data.connections': icon(
+    'ColorConnections',
+    <>
+      <ellipse cx="9" cy="5" rx="6" ry="2.3" fill={PAGE} />
+      <path d="M3 5v10c0 1.3 2.7 2.3 6 2.3s6-1 6-2.3V5" fill={PAGE} />
+      <path d="M3 10c0 1.3 2.7 2.3 6 2.3s6-1 6-2.3" />
+      <ellipse cx="9" cy="5" rx="6" ry="2.3" fill={ORANGE} stroke={ORANGE} />
+      <path d="M12 19h4.5v-3M16.5 19v2.5M14 13.5h5v2.7h-5z" stroke={BLUE} strokeWidth={1.7} />
+    </>,
+  ),
+  'data.reapply': icon(
+    'ColorReapply',
+    <>
+      <path d={funnel} fill={PAGE} />
+      <path d="M20.5 15.5a4.3 4.3 0 1 0 .3 3.2" stroke={GREEN} strokeWidth={2} />
+      <path d="M21.3 12.5v3.4h-3.4" stroke={GREEN} strokeWidth={2} />
+    </>,
+  ),
+  'data.forecastSheet': icon(
+    'ColorForecastSheet',
+    <>
+      {axes}
+      <path d="M5.5 16.5l3.5-4 3 2 2.5-4" stroke={BLUE} strokeWidth={2} />
+      <path
+        d="M14.5 10.5L21 4.5M14.5 10.5l6.5-1M14.5 10.5l6.5 3.8"
+        stroke={ORANGE}
+        strokeWidth={1.7}
+        strokeDasharray="2.6 1.8"
+      />
+    </>,
+  ),
+  // ---------------------------------------------------------------- PivotTable, table, chart tabs
+  'sheet.pivot.options': icon(
+    'ColorPivotOptions',
+    <>
+      {report}
+      <circle cx="17" cy="17" r="3.4" fill={PAGE} stroke={ORANGE} strokeWidth={2.4} />
+      <path d="M17 11.8v1.6M17 20.6v1.6M11.8 17h1.6M20.6 17h1.6" stroke={ORANGE} strokeWidth={2} />
+    </>,
+  ),
+  'sheet.pivot.fieldSettings': icon(
+    'ColorPivotField',
+    <>
+      <rect x="3" y="4" width="18" height="6.5" rx="1" fill={BLUE} stroke={BLUE} />
+      <path d="M6 7.2h8" stroke={PAGE} strokeWidth={1.8} />
+      <path d="M3 14.5h8M3 18.5h6" stroke={SOFT} strokeWidth={1.8} />
+      <circle cx="17" cy="17" r="3.4" fill={PAGE} stroke={ORANGE} strokeWidth={2.4} />
+      <path d="M17 11.8v1.6M17 20.6v1.6M11.8 17h1.6M20.6 17h1.6" stroke={ORANGE} strokeWidth={2} />
+    </>,
+  ),
+  'sheet.pivot.showDetails': icon(
+    'ColorPivotDetails',
+    <>
+      {report}
+      <path d="M12.5 17.5h8M16.5 13.5v8" stroke={GREEN} strokeWidth={2.4} />
+    </>,
+  ),
+  'sheet.pivot.groupSelection': icon(
+    'ColorPivotGroup',
+    <>
+      <rect x="8.5" y="3" width="12.5" height="5" rx="1" fill={BLUE} stroke={BLUE} />
+      <rect x="8.5" y="10" width="12.5" height="5" rx="1" fill={BLUE} stroke={BLUE} />
+      <path d="M6.5 5.5h-3v14h3" strokeWidth={1.8} />
+      <path d="M8.5 19.5h12.5" stroke={SOFT} strokeWidth={2} />
+    </>,
+  ),
+  'sheet.pivot.ungroupSelection': icon(
+    'ColorPivotUngroup',
+    <>
+      <rect x="8.5" y="3" width="12.5" height="5" rx="1" fill={PAGE} />
+      <rect x="8.5" y="10" width="12.5" height="5" rx="1" fill={PAGE} />
+      <path d="M6.5 5.5h-3v4M3.5 14v5.5h3" strokeWidth={1.8} />
+      {cross(12, 16.5)}
+    </>,
+  ),
+  'sheet.pivot.refresh': icon(
+    'ColorPivotRefresh',
+    <>
+      {report}
+      <path d="M20.8 15.8a4.4 4.4 0 1 0 .2 3" stroke={GREEN} strokeWidth={2} />
+      <path d="M21.6 12.8v3.4h-3.4" stroke={GREEN} strokeWidth={2} />
+    </>,
+  ),
+  'sheet.pivot.refreshAll': icon(
+    'ColorPivotRefreshAll',
+    <>
+      {page}
+      <path d="M20.8 15.8a4.4 4.4 0 1 0 .2 3" stroke={GREEN} strokeWidth={2} />
+      <path d="M21.6 12.8v3.4h-3.4" stroke={GREEN} strokeWidth={2} />
+    </>,
+  ),
+  'sheet.pivot.changeSource': icon(
+    'ColorPivotSource',
+    <>
+      {report}
+      <path d="M12.5 19h8M17.8 16.2l3 2.8-3 2.8" stroke={ORANGE} strokeWidth={2} />
+    </>,
+  ),
+  'sheet.pivot.move': icon(
+    'ColorPivotMove',
+    <>
+      {report}
+      <path
+        d="M17 13v8.5M12.8 17.2h8.5M15.4 14.4L17 12.8l1.6 1.6M15.4 20.1l1.6 1.6 1.6-1.6"
+        stroke={ORANGE}
+        strokeWidth={1.6}
+      />
+    </>,
+  ),
+  'sheet.pivot.delete': icon(
+    'ColorPivotDelete',
+    <>
+      {report}
+      {cross(15.5, 15.5)}
+    </>,
+  ),
+  'sheet.pivot.calculatedField': icon(
+    'ColorPivotCalcField',
+    <>
+      <path d="M9.5 5.5c-2.6-.8-3.4.8-3.7 2.8L4.3 18M3.5 10.5h5" stroke={BLUE} strokeWidth={2} />
+      <rect x="11" y="4" width="10.5" height="5.5" rx="1" fill={ORANGE} stroke={ORANGE} />
+      <path d="M12 13.5h8.5M12 17.5h6" stroke={SOFT} strokeWidth={1.8} />
+    </>,
+  ),
+  'sheet.pivot.calculatedItem': icon(
+    'ColorPivotCalcItem',
+    <>
+      <path d="M9.5 5.5c-2.6-.8-3.4.8-3.7 2.8L4.3 18M3.5 10.5h5" stroke={BLUE} strokeWidth={2} />
+      <path d="M12 5.5h8.5M12 9.5h6" stroke={SOFT} strokeWidth={1.8} />
+      <rect x="11" y="13" width="10.5" height="5.5" rx="1" fill={ORANGE} stroke={ORANGE} />
+    </>,
+  ),
+  'sheet.pivot.fieldList': icon(
+    'ColorPivotFieldList',
+    <>
+      <rect x="4" y="2.5" width="16" height="19" rx="1" fill={PAGE} />
+      <path d="M4 2.5h16v4H4z" fill={BLUE} stroke={BLUE} />
+      <path d="M6.8 10l1.2 1.2 2-2.2M6.8 15l1.2 1.2 2-2.2" stroke={GREEN} strokeWidth={1.7} />
+      <path d="M12.5 10.5h5M12.5 15.5h5" stroke={SOFT} strokeWidth={1.8} />
+    </>,
+  ),
+  'sheet.pivot.subtotals': icon('ColorPivotSubtotals', <>{lines([0, 3])}</>),
+  'sheet.pivot.grandTotals': icon(
+    'ColorPivotGrandTotals',
+    <>
+      {lines([4])}
+      <path d="M20 4v16" stroke={BLUE} strokeWidth={2.4} />
+    </>,
+  ),
+  'sheet.pivot.reportLayout': icon(
+    'ColorPivotLayout',
+    <>
+      <path d="M4 4.5h9M4 12.5h9" stroke={BLUE} strokeWidth={2.4} />
+      <path d="M8 8.5h12M8 16.5h12M8 20h12" stroke={SOFT} strokeWidth={1.8} />
+    </>,
+  ),
+  'sheet.pivot.blankRows': icon(
+    'ColorPivotBlankRows',
+    <>
+      <path d="M4 4.5h16M4 8h16M4 16h16M4 19.5h16" stroke={SOFT} strokeWidth={1.8} />
+      <path d="M4 12h12M13.5 9.8l2.7 2.2-2.7 2.2" stroke={GREEN} strokeWidth={2} />
+    </>,
+  ),
+  'sheet.pivot.styles': icon(
+    'ColorPivotStyles',
+    <>
+      {report}
+      <path d="M12 21l1-3 5.5-5.5a1.6 1.6 0 0 1 2.4 2.4L15.3 20z" fill={ORANGE} stroke={ORANGE} />
+    </>,
+  ),
+  'sheet.tableDesign.resize': icon(
+    'ColorTableResize',
+    <>
+      <rect x="5" y="6" width="14" height="12" rx="1" fill={PAGE} />
+      <path d="M5 6h14v3.5H5z" fill={BLUE} stroke={BLUE} />
+      <path d="M12 9.5V18M5 13.8h14" stroke={SOFT} />
+      <path d="M12 4V1.8M12 20v2.2M3.2 12H1.5M20.8 12h1.7" stroke={ORANGE} strokeWidth={2.2} />
+    </>,
+  ),
+  'sheet.tableDesign.removeDuplicates': icon(
+    'ColorTableDuplicates',
+    <>
+      <path d="M3 3.5h8v4H3zM3 16h8v4H3z" fill={BLUE} stroke={BLUE} />
+      <path d="M3 9.8h8v4H3z" fill={PAGE} />
+      <path d="M13.5 5.5h7M13.5 18h7" stroke={SOFT} strokeWidth={1.8} />
+      {cross(14, 9.3)}
+    </>,
+  ),
+  'sheet.tableDesign.convert': icon(
+    'ColorTableConvert',
+    <>
+      <rect x="2.5" y="3" width="12" height="9" rx="1" fill={PAGE} />
+      <path d="M2.5 3h12v3h-12z" fill={BLUE} stroke={BLUE} />
+      <rect x="10" y="12.5" width="11.5" height="8.5" fill={PAGE} />
+      <path d="M10 16.7h11.5M15.7 12.5V21" stroke={SOFT} />
+      <path d="M3.5 14.5v4h4M5.6 16.4l2 2.1-2 2.1" stroke={ORANGE} strokeWidth={1.8} />
+    </>,
+  ),
+  'sheet.tableDesign.slicer': icon(
+    'ColorTableSlicer',
+    <>
+      <rect x="3" y="2.5" width="14" height="17" rx="1" fill={PAGE} />
+      <path d="M3 2.5h14v3.7H3z" fill={BLUE} stroke={BLUE} />
+      <path d="M5.5 9h9v3h-9z" fill={GREEN} stroke={GREEN} />
+      <path d="M5.5 14.5h5" stroke={SOFT} strokeWidth={2.6} />
+      <path d="M11 13.5h11l-4 4.3v4l-3-1.6v-2.4z" fill={ORANGE} stroke={ORANGE} />
+    </>,
+  ),
+  'sheet.tableDesign.totals': icon(
+    'ColorTableTotals',
+    <>
+      <rect x="2.5" y="3" width="19" height="11" rx="1" fill={PAGE} />
+      <path d="M2.5 6.7h19M9 3v11M15 3v11" stroke={SOFT} />
+      <path d="M2.5 16h19v5h-19z" fill={BLUE} stroke={BLUE} />
+      <path d="M9.5 17.3h4M9.5 17.3l2 1.3-2 1.3h4" stroke={PAGE} strokeWidth={1.2} />
     </>,
   ),
 };

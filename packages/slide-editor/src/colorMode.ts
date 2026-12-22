@@ -67,7 +67,10 @@ function command(c: DisplayCommand, bw: boolean, first = false): DisplayCommand 
 /** `page` drawn in `mode`. */
 export function recolor(page: PageDisplayList, mode: ColorMode): PageDisplayList {
   if (mode === 'color') return page;
-  return { ...page, commands: page.commands.map((c, i) => command(c, mode === 'blackWhite', i === 0)) };
+  return {
+    ...page,
+    commands: page.commands.map((c, i) => command(c, mode === 'blackWhite', i === 0)),
+  };
 }
 
 /** CSS filter of the canvas: pictures lose their colours too. */

@@ -291,7 +291,6 @@ fn text_becomes_a_smartart_in_its_place() {
     let r = run(&mut e, r#"{"cmd":"textToSmartArt","layout":"process"}"#);
     assert_eq!(shapes(&e, 1).len(), before.len());
     let items = r["smartart"]["items"].as_array().unwrap();
-    assert!(!items.is_empty());
     assert_eq!(items[0]["level"], 0);
     // The text of the shape, in its box, still the body placeholder.
     let ShapeNode::Shape(old) = &before[1] else {

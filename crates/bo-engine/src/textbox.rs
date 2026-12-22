@@ -322,6 +322,37 @@ impl Engine {
                 r.collab = self.collab_after_edit();
                 Ok(Some(r))
             }
+            Command::SelectDrawing { selection } => {
+                self.close_text_box()?;
+                let s = self.session.as_mut().ok_or(EngineError::NoDocument)?;
+                s.set_selection(*selection);
+                let mut r = self.edit_result(Vec::new(), (None, None, None), None)?;
+                r.drawing = self.drawing_frame(selection.anchor.para, selection.anchor.offset);
+                Ok(Some(r))
+            }
+            Command::SetDrawingLabel {
+                para,
+                at,
+                name,
+                hidden,
+            } => {
+                self.close_text_box()?;
+                let s = self.session.as_mut().ok_or(EngineError::NoDocument)?;
+                let floating = s.drawing(*para, *at).is_some_and(|i| i.anchor.is_some());
+                let error = if *hidden == Some(true) && !floating {
+                    Some("inlinePicture".to_owned())
+                } else {
+                    s.edit_drawing(*para, *at, |img| {
+                        crate::doc_objects::set_label(img, name.as_deref(), *hidden);
+                    })
+                    .err()
+                    .map(|e| e.to_string())
+                };
+                let dirty = self.relayout()?;
+                let mut r = self.edit_result(dirty, (None, None, None), error)?;
+                r.collab = self.collab_after_edit();
+                Ok(Some(r))
+            }
             Command::EditTextBox { para, at } => {
                 let page = self.drawing_frame(*para, *at).map_or(0, |d| d.page);
                 if let Err(e) = self.open_text_box(*para, *at, page) {
@@ -469,6 +500,7 @@ mod tests {
 
     fn linked_box(seq: u16, y: i64) -> RunContent {
         RunContent::Image(Box::new(Image {
+            label: None,
             media: String::new(),
             width: Emu(1_270_000),
             height: Emu(508_000),

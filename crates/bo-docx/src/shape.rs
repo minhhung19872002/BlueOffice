@@ -626,6 +626,7 @@ mod tests {
     #[test]
     fn linked_text_box_ids_survive_shape_regeneration() {
         let img = Image {
+            label: None,
             media: String::new(),
             width: Emu(100),
             height: Emu(100),
@@ -694,6 +695,7 @@ mod tests {
                 ..Shape::default()
             };
             Image {
+                label: None,
                 media: String::new(),
                 width: Emu(914_400),
                 height: Emu(457_200),

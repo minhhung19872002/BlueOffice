@@ -1116,6 +1116,7 @@ impl<'a> Ctx<'a> {
             p,
             &inl.rp,
             RunContent::Image(Box::new(Image {
+                label: None,
                 media,
                 width: Emu((w * 12_700.0).round() as i64),
                 height: Emu((h * 12_700.0).round() as i64),

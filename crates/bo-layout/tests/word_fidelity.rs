@@ -332,6 +332,7 @@ fn line_spacing_may_reach_into_a_top_and_bottom_picture() {
             ..Default::default()
         };
         let pic = RunContent::Image(Box::new(Image {
+            label: None,
             media: "/word/media/image1.png".into(),
             width: Emu(914_400),
             height: Emu(228_600),
@@ -817,6 +818,7 @@ fn a_split_row_ends_below_its_last_line() {
 fn a_left_wrapped_picture_keeps_its_right_side_empty() {
     let pic = |x_pt: i64, h_pt: i64, side: bo_model::WrapText| {
         RunContent::Image(Box::new(Image {
+            label: None,
             media: "/word/media/image1.png".into(),
             width: Emu(914_400),
             height: Emu(h_pt * 12_700),
@@ -1035,6 +1037,7 @@ fn an_empty_section_mark_before_a_continuous_section_takes_no_room() {
 fn line_spacing_multiples_do_not_scale_inline_pictures() {
     let pic = || {
         RunContent::Image(Box::new(Image {
+            label: None,
             media: "/word/media/image1.png".into(),
             width: Emu(914_400),
             height: Emu(54 * 12_700),
@@ -1342,6 +1345,7 @@ fn a_first_line_beside_a_wrapped_object_keeps_its_indent() {
     // (567 twips) on its first line: the first line starts 1 cm right of the box's wrap
     // edge, the next lines at the edge.
     let pic = RunContent::Image(Box::new(Image {
+        label: None,
         media: "/word/media/image1.png".into(),
         width: Emu(1_645_920),
         height: Emu(914_400),
@@ -1409,6 +1413,7 @@ fn single_words_beside_a_picture_go_right_and_long_words_move_below_it() {
     // word wider than the segment but not the column moves below the picture, unbroken.
     let (pic_w, pic_h) = (395.0_f32, 300.0_f32);
     let pic = RunContent::Image(Box::new(Image {
+        label: None,
         media: "/word/media/image1.png".into(),
         width: Emu((pic_w * 12_700.0) as i64),
         height: Emu((pic_h * 12_700.0) as i64),

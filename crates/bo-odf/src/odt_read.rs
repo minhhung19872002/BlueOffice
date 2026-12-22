@@ -1396,6 +1396,7 @@ impl Reader<'_> {
             a.y = Emu(y0);
         }
         Some(Image {
+            label: None,
             media: key,
             width: Emu(frame.0),
             height: Emu(frame.1),
@@ -1448,6 +1449,7 @@ impl Reader<'_> {
             })
             .unwrap_or_default();
         Some(Image {
+            label: None,
             media: key,
             width,
             height,
@@ -1519,6 +1521,7 @@ impl Reader<'_> {
             ..bo_model::Shape::default()
         };
         Some(Image {
+            label: None,
             media: String::new(),
             width,
             height,

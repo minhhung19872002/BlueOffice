@@ -984,6 +984,7 @@ fn math_object(
     };
     let emu = |pt: f32| bo_model::Emu((pt * 12_700.0).round() as i64);
     let image = Image {
+        label: None,
         media: String::new(),
         width: emu(b.w),
         height: emu(top),
@@ -1268,8 +1269,10 @@ fn layout_uncached(
         if let RunContent::Image(img) = item {
             if img.anchor.is_some() {
                 // A floating picture deleted (final view) or inserted (original view)
-                // by a tracked change is not shown (§17.13.5.14, §17.13.5.18).
-                if !styles[style].hidden {
+                // by a tracked change is not shown (§17.13.5.14, §17.13.5.18), nor is a
+                // hidden object (§20.4.2.5 docPr), which leaves its place to the text
+                // (measured: the text flows as without it).
+                if !styles[style].hidden && !img.is_hidden() {
                     floats.push(Float {
                         img: (**img).clone(),
                         drawing,

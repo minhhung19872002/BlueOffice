@@ -59,6 +59,7 @@ fn text(seed: u32, words: u32) -> String {
 
 fn image(wrap: Wrap) -> RunContent {
     RunContent::Image(Box::new(Image {
+        label: None,
         media: "/word/media/image1.png".into(),
         width: Emu(914_400),
         height: Emu(685_800),

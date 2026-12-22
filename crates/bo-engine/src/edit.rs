@@ -1023,6 +1023,26 @@ pub enum Command {
         /// Height in points.
         height: f32,
     },
+    /// Selection pane: select a drawing object of the body. An open text box, header or note
+    /// closes first; `setSelection` would move the caret inside it.
+    SelectDrawing {
+        /// The selection that covers it (`docObjects`).
+        selection: Selection,
+    },
+    /// Selection pane: name the drawing object at (`para`, `at`), hide it or show it again
+    /// (§20.4.2.5 docPr `name` / `hidden`). Only a floating object can be hidden.
+    SetDrawingLabel {
+        /// Body paragraph id of the anchor.
+        para: usize,
+        /// Index-text offset of the anchor in that paragraph.
+        at: usize,
+        /// New name; empty gives back the automatic one.
+        #[serde(default)]
+        name: Option<String>,
+        /// Hide or show.
+        #[serde(default)]
+        hidden: Option<bool>,
+    },
     /// Move the drawing object at (`para`, `at`) by (`dx`, `dy`) points and/or resize
     /// it to `width` × `height` points (§20.4.2.3 anchor, §20.4.2.7 extent).
     SetDrawingFrame {
@@ -1807,6 +1827,7 @@ impl crate::Engine {
                     | Command::EditTextBox { .. }
                     | Command::InsertShape { .. }
                     | Command::SetDrawingFrame { .. }
+                    | Command::SetDrawingLabel { .. }
                     | Command::SetHeaderLink { .. }
             )
         {
@@ -2103,6 +2124,8 @@ impl crate::Engine {
                     | Command::FontList
                     | Command::InsertShape { .. }
                     | Command::SetDrawingFrame { .. }
+                    | Command::SelectDrawing { .. }
+                    | Command::SetDrawingLabel { .. }
                     | Command::EditTextBox { .. }
                     | Command::CloseTextBox
                     | Command::StyleList

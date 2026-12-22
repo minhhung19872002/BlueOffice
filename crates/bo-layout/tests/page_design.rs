@@ -235,6 +235,7 @@ fn watermark(art: ShapeArt, w: f32, h: f32, rotation: i32) -> Run {
     Run {
         props: RunProps::default(),
         content: vec![RunContent::Image(Box::new(Image {
+            label: None,
             media: String::new(),
             width: Emu::from_pt(w),
             height: Emu::from_pt(h),

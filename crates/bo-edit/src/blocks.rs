@@ -745,6 +745,7 @@ mod tests {
     fn pictures_are_copied_under_a_free_name() {
         let img = |name: &str| {
             let image = bo_model::Image {
+                label: None,
                 media: name.into(),
                 width: bo_model::Emu(100),
                 height: bo_model::Emu(100),

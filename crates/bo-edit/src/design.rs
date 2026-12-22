@@ -826,6 +826,7 @@ impl Session {
             let mut art = w.art.clone();
             art.watermark = true;
             let img = Image {
+                label: None,
                 media: String::new(),
                 width: w.width,
                 height: w.height,

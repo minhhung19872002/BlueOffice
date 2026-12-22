@@ -4,7 +4,7 @@ use crate::editor_fields12::tests::form_window;
 use crate::editor_tests::{Fixed, Rec};
 use crate::reader_window::r19::Row19;
 use crate::reader_window::Panel;
-use crate::{EditorWindow, Input};
+use crate::{EditorWindow, Input, Key, Mods};
 
 fn press(w: &mut EditorWindow, x: f32, y: f32) {
     w.handle(
@@ -279,8 +279,18 @@ fn the_format_pane_sets_the_look_of_new_notes() {
     w.run("tool.note", &Fixed);
     let strip = w.r.right_pane_rect();
     press(&mut w, strip[0] + 8.0, strip[1] + 200.0);
-    w.run("fmt.cColor.5", &Fixed);
-    w.run("fmt.cOpacity.50", &Fixed);
+    // The swatch and the opacity box open their menus.
+    for (box_, item) in [
+        ("fmt.cColor", "fmt.cColor.5"),
+        ("fmt.cOpacity", "fmt.cOpacity.50"),
+    ] {
+        w.paint(&mut Rec::default());
+        let h = w.pane.hits.iter().find(|h| h.1 == box_).expect("box").0;
+        press(&mut w, h[0] + 4.0, h[1] + 4.0);
+        assert!(w.r.modal_open(), "{box_}");
+        w.handle(Input::Key(Key::Escape, Mods::default()), &Fixed);
+        w.run(item, &Fixed);
+    }
     let mut rec = Rec::default();
     w.paint(&mut rec);
     assert!(rec.texts.iter().any(|t| t == "50%"), "{:?}", rec.texts);

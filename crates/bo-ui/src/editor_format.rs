@@ -633,6 +633,7 @@ impl EditorWindow {
             } else if typing
                 || cmd == "fmt.close"
                 || self.comment.tool.is_some()
+                || self.note15()
                 || (self.object_text_active()
                     && crate::editor_objtext::OBJECT_TEXT_CMDS.contains(&cmd))
             {

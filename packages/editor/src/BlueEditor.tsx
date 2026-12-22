@@ -2010,7 +2010,8 @@ function EditorInner({
     r.register({
       id: 'edit.undo',
       shortcut: 'Ctrl+Z',
-      isEnabled: (s) => !!f(s)?.canUndo,
+      // Pressed while an insertion of several steps runs, it undoes that insertion.
+      isEnabled: (s) => !!f(s)?.canUndo || !!controller.current?.inAtomic,
       run: () => run({ cmd: 'undo' }),
     });
     r.register({
@@ -2687,14 +2688,16 @@ function EditorInner({
       run: async () => {
         const c = controller.current;
         if (!c) return;
-        const depth = (await c.run({ cmd: 'historyLen' }))?.count ?? null;
-        try {
-          await c.run({ cmd: 'insertPageBreak' });
-          await c.run({ cmd: 'insertPageBreak' });
-          await c.run({ cmd: 'move', motion: 'left' });
-        } finally {
-          if (depth !== null) await c.run({ cmd: 'mergeHistory', since: depth });
-        }
+        await c.atomic(async (s) => {
+          const depth = (await s.run({ cmd: 'historyLen' }))?.count ?? null;
+          try {
+            await s.run({ cmd: 'insertPageBreak' });
+            await s.run({ cmd: 'insertPageBreak' });
+            await s.run({ cmd: 'move', motion: 'left' });
+          } finally {
+            if (depth !== null) await s.run({ cmd: 'mergeHistory', since: depth });
+          }
+        });
         view.current?.focus();
       },
     });
@@ -5604,9 +5607,11 @@ function EditorInner({
                   onPick={(kind) =>
                     void (async () => {
                       const spec = quickTableSpec(kind, (k) => t(k), state.language);
-                      for (const cmd of quickTableCommands(spec, DEFAULT_LOOK_OPTIONS)) {
-                        await controller.current?.run(cmd);
-                      }
+                      await controller.current?.atomic(async (s) => {
+                        for (const cmd of quickTableCommands(spec, DEFAULT_LOOK_OPTIONS)) {
+                          await s.run(cmd);
+                        }
+                      });
                       focusDoc();
                     })()
                   }
@@ -5749,7 +5754,9 @@ function EditorInner({
                   onPick={(preset) => {
                     const c = controller.current;
                     if (c) {
-                      void insertDocTextBox(c, preset, t('textBoxes.placeholder')).then(focusDoc);
+                      void c
+                        .atomic((s) => insertDocTextBox(s, preset, t('textBoxes.placeholder')))
+                        .then(focusDoc);
                     }
                   }}
                 />,
@@ -5787,7 +5794,9 @@ function EditorInner({
                   onPick={(style) => {
                     const c = controller.current;
                     if (c) {
-                      void insertDocWordArt(c, style, t('wordArt.placeholder')).then(focusDoc);
+                      void c
+                        .atomic((s) => insertDocWordArt(s, style, t('wordArt.placeholder')))
+                        .then(focusDoc);
                     }
                   }}
                 />,
@@ -7807,7 +7816,7 @@ function EditorInner({
                   if (!c) return;
                   try {
                     // One operation for a save: the placeholder is swapped before saving.
-                    await c.hold(insertDocIcons(c, icons));
+                    await c.atomic((s) => insertDocIcons(s, icons));
                   } catch (e) {
                     fail('errors.image', e);
                   }

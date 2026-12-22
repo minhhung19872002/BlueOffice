@@ -57,6 +57,7 @@ mod editor_arrange;
 mod editor_arrange_tests;
 mod editor_backstage;
 mod editor_bsprops12;
+mod editor_calc14;
 mod editor_close;
 #[cfg(test)]
 mod editor_close_tests;
@@ -108,6 +109,7 @@ mod editor_pages5;
 mod editor_pages9;
 mod editor_portfolio;
 mod editor_prot10;
+mod editor_r14;
 mod editor_rot8;
 #[cfg(test)]
 mod editor_round10_tests;

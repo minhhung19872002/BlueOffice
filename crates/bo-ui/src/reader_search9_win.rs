@@ -249,6 +249,16 @@ impl ReaderWindow {
         self.set_right_pane(PANE_W);
     }
 
+    /// The pane's close button, from the last paint.
+    #[cfg(test)]
+    pub(crate) fn search_close19(&self) -> Option<[f32; 4]> {
+        self.search9
+            .hits
+            .iter()
+            .find(|h| matches!(h.1, Action::Close))
+            .map(|h| h.0)
+    }
+
     fn close_search9(&mut self) {
         self.search9.open = false;
         self.search9.focus = false;

@@ -17,6 +17,7 @@
 #![forbid(unsafe_code)]
 
 mod autofilter;
+pub mod background;
 mod cellctl;
 mod cf_ext;
 mod chart;

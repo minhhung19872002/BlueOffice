@@ -293,13 +293,14 @@ test.describe('Dữ liệu › Sắp xếp', () => {
     await goTo(page, 'A2:A4');
     await page.keyboard.press('Alt+Shift+ArrowRight');
     await page.getByRole('tab', { name: 'Dữ liệu' }).click();
-    await page.getByTestId('data.ungroup-menu').click();
+    // At this width the Outline group is one button with all its commands.
+    await page.getByTestId('ribbon-group-outline').click();
     await page.locator('[data-command="data.collapseOutline"]').click();
     // Rows 2–4 are hidden: Down from A1 lands on A5.
     await goTo(page, 'A1');
     await page.keyboard.press('ArrowDown');
     await expect(page.getByLabel('Hộp tên')).toHaveValue('A5');
-    await page.getByTestId('data.group-menu').click();
+    await page.getByTestId('ribbon-group-outline').click();
     await page.locator('[data-command="data.expandOutline"]').click();
     await goTo(page, 'A1');
     await page.keyboard.press('ArrowDown');

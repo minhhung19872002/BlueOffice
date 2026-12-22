@@ -14,6 +14,10 @@ export interface SheetViewState {
   showFormulas: boolean;
   /** The outline bar is shown when the sheet has an outline (`showOutlineSymbols`). */
   outlineSymbols?: boolean;
+  /** `showGridLines`. */
+  gridlines?: boolean;
+  /** `showRowColHeaders`. */
+  headings?: boolean;
   /** Zoom percent of the current view type. */
   zoom: number;
   /** Zoom percent kept for each view type. */
@@ -94,6 +98,8 @@ export type SheetViewCommand =
       view?: SheetViewMode;
       showFormulas?: boolean;
       outlineSymbols?: boolean;
+      gridlines?: boolean;
+      headings?: boolean;
       zoom?: number;
     }
   /** Cell rectangle on a page of the page layout view (points) → `{ x, y, w, h }` | `null`. */

@@ -302,6 +302,16 @@ fn wrap(s: &str, per: f32, max: f32, limit: usize) -> Vec<String> {
     out
 }
 
+/// "YYYY-MM-DD HH:MM" now, local time (the offset the host set).
+pub(crate) fn local_now() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
+        + i64::from(UTC_OFFSET.load(Ordering::Relaxed)) * 60;
+    let day = secs.rem_euclid(86_400);
+    format!("{} {:02}:{:02}", today(), day / 3600, day % 3600 / 60)
+}
+
 impl ReaderWindow {
     /// Set the local time offset from UTC in minutes (dates of the comment list).
     pub fn set_local_offset(minutes: i32) {
@@ -315,8 +325,10 @@ impl ReaderWindow {
 
     /// Whether the round 8 panels draw `panel` (BlueEditor keeps its own comment list).
     pub(crate) fn panel8(&self, panel: Panel) -> bool {
-        matches!(panel, Panel::Layers | Panel::Attachments)
-            || (self.profile.is_none() && panel == Panel::Comments)
+        matches!(
+            panel,
+            Panel::Layers | Panel::Attachments | Panel::Security | Panel::Fields
+        ) || (self.profile.is_none() && panel == Panel::Comments)
     }
 
     /// The panel a new document opens with: Attachments when it has embedded files or asks
@@ -331,14 +343,20 @@ impl ReaderWindow {
     /// Navigation column icons the round 8 panels add after Comments.
     pub(crate) fn nav8(&self) -> Vec<(&'static str, Panel)> {
         let mut v = Vec::new();
-        if self
-            .tabs
-            .get(self.active)
-            .is_some_and(|t| t.view.doc().layer_count() > 0)
+        // The reference editor always offers Layers; the reader only when there are some.
+        if self.profile.is_some()
+            || self
+                .tabs
+                .get(self.active)
+                .is_some_and(|t| t.view.doc().layer_count() > 0)
         {
             v.push(("nav.layers", Panel::Layers));
         }
         v.push(("nav.attachments", Panel::Attachments));
+        if self.profile.is_some() {
+            v.push(("nav.security", Panel::Security));
+            v.push(("nav.fields", Panel::Fields));
+        }
         v
     }
 
@@ -593,6 +611,22 @@ impl ReaderWindow {
         match panel {
             Panel::Layers => self.paint_layers8(p, r),
             Panel::Attachments => self.paint_attachments8(p, r),
+            Panel::Security => self.paint_security19(p, r),
+            Panel::Fields => {
+                let is = self.q(22.0);
+                let cy = (r[1] + self.q(52.5) - is / 2.0).round();
+                for (k, (id, icon)) in [
+                    ("fields19.order", "tabOrder19"),
+                    ("fields19.sort", "sort19"),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    let x = (r[0] + self.q(20.5 + 32.0 * k as f32) - is / 2.0).round();
+                    self.tool8(p, id, icon, [x, cy, is, is], true);
+                }
+                self.paint_fields19(p, r);
+            }
             _ => self.paint_comments8(p, r),
         }
     }
@@ -1257,9 +1291,14 @@ impl ReaderWindow {
                 }
                 if let Some(t) = self.panels8.tools.iter().find(|t| inside(t.1, x, y)) {
                     let (id, on) = (t.0, t.2);
-                    if on {
+                    let b = t.1;
+                    if on && !self.panel_tool19(id, b) {
                         self.panel_command8(id, m);
                     }
+                    return Some(true);
+                }
+                if matches!(panel, Panel::Security | Panel::Fields) {
+                    self.panel_press19(x, y, false);
                     return Some(true);
                 }
                 if panel == Panel::Comments {
@@ -1317,6 +1356,10 @@ impl ReaderWindow {
                 Some(true)
             }
             Input::Context { x, y } if inside(self.panel_rect, *x, *y) => {
+                if matches!(panel, Panel::Security | Panel::Fields) {
+                    self.panel_press19(*x, *y, true);
+                    return Some(true);
+                }
                 let hit = self
                     .panels8
                     .rows

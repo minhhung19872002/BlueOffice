@@ -101,6 +101,11 @@ pub enum Source {
         #[serde(default)]
         table: usize,
     },
+    /// A table of this workbook (From Table/Range).
+    Table {
+        /// Name of the table.
+        table: String,
+    },
     /// The result of another query of the workbook.
     Query {
         /// Name of the query.
@@ -133,7 +138,7 @@ impl Source {
             | Source::Workbook { file, .. } => Some(file),
             Source::Folder { folder, .. } => Some(folder),
             Source::Web { url, .. } => Some(url),
-            Source::Query { .. } => None,
+            Source::Query { .. } | Source::Table { .. } => None,
         }
     }
 
@@ -142,7 +147,8 @@ impl Source {
         match self {
             Source::Folder { .. } => "folder",
             Source::Web { .. } => "web",
-            Source::Query { .. } => "query",
+            // Nothing to fetch: the workbook has the data.
+            Source::Query { .. } | Source::Table { .. } => "query",
             _ => "file",
         }
     }

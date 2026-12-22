@@ -24,10 +24,9 @@ pub(crate) enum More2Ask {
 }
 
 /// Grey commands of these tabs with their tooltip.
-pub(crate) const NOT_OFFERED2: [(&str, &str); 3] = [
+pub(crate) const NOT_OFFERED2: [(&str, &str); 2] = [
     ("conv.form", "pdfEditor.tipForm"),
     ("conv.preflight", "pdfEditor.tipPreflight"),
-    ("cm.calculator", "pdfEditor.tipCalculator"),
 ];
 
 const DATA_FILTERS: &str = "*.xfdf;*.fdf;*.csv";

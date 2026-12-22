@@ -299,6 +299,23 @@ impl ReaderWindow {
         true
     }
 
+    /// Area Highlight or a picture stamp in use.
+    pub(crate) fn box_one_shot19(&self) -> Option<&'static str> {
+        match self.tabs4.tool {
+            Some(Tool4::AreaHighlight) => Some("comment.areaHighlight"),
+            Some(Tool4::ImageStamp(_)) => Some("menu.customStamp"),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn drop_box19(&mut self) {
+        if self.box_one_shot19().is_some() {
+            self.tabs4.tool = None;
+            self.tabs4.drag = None;
+            self.on.remove("comment.areaHighlight");
+        }
+    }
+
     fn toggle_tool4(&mut self, tool: Tool4) {
         self.tabs4.tool = if self.tabs4.tool.as_ref() == Some(&tool) {
             None
@@ -498,7 +515,9 @@ impl ReaderWindow {
                         Tool4::AreaHighlight => self.area_highlight((x0, y0), (*x, *y)),
                         Tool4::ImageStamp(bytes) => {
                             self.place_image_stamp((x0, y0), (*x, *y), &bytes);
-                            self.tabs4.tool = None;
+                            if !self.kept19("menu.customStamp") {
+                                self.tabs4.tool = None;
+                            }
                         }
                     }
                     return Some(true);

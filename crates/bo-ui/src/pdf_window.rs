@@ -212,6 +212,7 @@ impl PdfWindow for ReaderWindow {
         if ReaderWindow::file_picked11(self, purpose, bytes)
             || ReaderWindow::file_picked9(self, purpose, path)
             || ReaderWindow::file_picked10(self, purpose, bytes)
+            || ReaderWindow::file_picked19(self, purpose, path, bytes)
         {
             return;
         }

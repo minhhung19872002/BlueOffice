@@ -17,8 +17,13 @@ export interface GroupWidths {
   full: number;
   compact: number;
   collapsed: number;
-  /** Goes compact before the groups without it, and gets its labels back after them. */
+  /**
+   * Goes compact before the groups without it, together with the others that have it, and
+   * gets its labels back after them, together again.
+   */
   compactFirst?: boolean;
+  /** Folds into its dropdown before any other group loses a label. */
+  collapseFirst?: boolean;
 }
 
 export interface RibbonLayoutPlan {
@@ -52,6 +57,27 @@ export function planRibbonLayout(
   let total = groups.reduce((sum, g) => sum + g.full, 0);
   const fits = () => total <= available;
 
+  // Step 0: secondary groups fold at once, right to left.
+  for (let i = groups.length - 1; i >= 0 && !fits(); i--) {
+    const g = groups[i];
+    if (!g?.collapseFirst || g.collapsed >= g.full) continue;
+    levels[i] = 'collapsed';
+    total += g.collapsed - g.full;
+  }
+
+  const together = [...groups.keys()].filter((i) => {
+    const g = groups[i];
+    return g?.compactFirst && levels[i] === 'full' && g.compact < g.full;
+  });
+  const togetherGain = together.reduce(
+    (sum, i) => sum + (groups[i]?.full ?? 0) - (groups[i]?.compact ?? 0),
+    0,
+  );
+  if (!fits()) {
+    for (const i of together) levels[i] = 'compact';
+    total -= togetherGain;
+  }
+
   // Steps 1 and 2: hide labels, then collapse into a dropdown, right to left.
   const rightToLeft = groups.map((_, i) => groups.length - 1 - i);
   const first = (i: number) => (groups[i]?.compactFirst ? 0 : 1);
@@ -80,6 +106,8 @@ export function planRibbonLayout(
         const g = groups[i];
         const from = levels[i];
         if (!g || !from || ORDER.indexOf(from) <= ORDER.indexOf(target)) continue;
+        if (g.collapseFirst && target === 'compact') continue;
+        if (g.compactFirst && target === 'full') continue;
         const grow = widthAt(g, target) - widthAt(g, from);
         if (total + grow <= available) {
           levels[i] = target;
@@ -87,6 +115,16 @@ export function planRibbonLayout(
         }
       }
     }
+  }
+
+  // The groups that went compact together come back together, once nobody else waits.
+  if (
+    together.length > 0 &&
+    total + togetherGain <= available &&
+    levels.every((l, i) => l === (together.includes(i) ? 'compact' : 'full'))
+  ) {
+    for (const i of together) levels[i] = 'full';
+    total += togetherGain;
   }
 
   // Step 3: move trailing groups into the overflow menu until the rest fits.

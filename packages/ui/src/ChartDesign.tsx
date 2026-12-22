@@ -90,12 +90,41 @@ function PreviewGrid({
           title={name(p.id)}
           aria-label={name(p.id)}
           data-testid={`${testId}-${p.id}`}
+          onMouseDown={(e) => e.preventDefault()}
           onClick={() => pick(p.id)}
         >
           <img src={svgUrl(p.svg)} alt="" draggable={false} />
         </button>
       ))}
     </div>
+  );
+}
+
+/** Panel of a ribbon menu: the presets of `kind`; a pick closes it. */
+export function ChartChoices({
+  kind,
+  load,
+  onPick,
+  labels,
+  close,
+}: Pick<DropdownProps, 'load' | 'onPick' | 'labels'> & {
+  kind: 'styles' | 'layouts' | 'colors';
+  close: () => void;
+}) {
+  const pick = (id: string) => {
+    close();
+    onPick(id);
+  };
+  if (kind === 'colors') return <ColorList load={load} labels={labels} pick={pick} />;
+  return (
+    <PreviewGrid
+      load={load}
+      kind={kind}
+      name={kind === 'styles' ? labels.styleName : labels.layoutName}
+      loading={labels.loading}
+      testId={`chart-${kind}-grid`}
+      pick={pick}
+    />
   );
 }
 
@@ -171,6 +200,7 @@ function ColorList({
           role="menuitem"
           className={styles.colorRow}
           data-testid={`chart-colors-${c.id}`}
+          onMouseDown={(e) => e.preventDefault()}
           onClick={() => pick(c.id)}
         >
           <span className={styles.swatches} aria-hidden="true">

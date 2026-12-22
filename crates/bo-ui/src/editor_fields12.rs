@@ -911,4 +911,4 @@ impl Ctl12 {
 
 #[cfg(test)]
 #[path = "editor_fields12_tests.rs"]
-mod tests;
+pub(crate) mod tests;

@@ -93,7 +93,7 @@ pub(crate) struct R16 {
     /// Shift+Space went down: the space text that follows pages up.
     shift_space: bool,
     pub(crate) style: NoteStyle,
-    /// The Format pane shows (Note tool) and was not closed with ×.
+    /// The Format pane shows: opened by the Note tool or a selected note, closed with ×.
     pub(crate) pane: bool,
     closed: bool,
     hits: Vec<([f32; 4], Part)>,
@@ -208,12 +208,24 @@ impl ReaderWindow {
         }
     }
 
-    /// After every input: the pane follows the Note tool.
+    /// Whether the pane changes something: the Note tool is on or a note is selected.
+    fn pane_live16(&self) -> bool {
+        self.tool == Tool::Note || self.note_selected17()
+    }
+
+    /// After every input: the pane opens with the Note tool and stays (greyed) after it, until
+    /// ×, as on the reference, so the page does not rescale after each note. BlueEditor has
+    /// its own pane (`editor_format`).
     pub(crate) fn after16(&mut self) -> bool {
-        let want = (self.tool == Tool::Note || self.note_selected17())
-            && !self.r16.closed
-            && !self.tabs.is_empty();
-        if self.tool != Tool::Note && !self.note_selected17() {
+        if self.profile.is_some() {
+            return false;
+        }
+        let live = self.pane_live16();
+        // Advanced Search takes the place of a pane nobody uses.
+        let replaced = self.search9.open && !live;
+        let stays = self.r16.pane && !replaced;
+        let want = (live || stays) && !self.r16.closed && !self.tabs.is_empty();
+        if !live {
             self.r16.closed = false;
         }
         if want && self.search9.open {
@@ -222,7 +234,7 @@ impl ReaderWindow {
         }
         let changed = want != self.r16.pane;
         self.r16.pane = want;
-        if changed {
+        if changed && !replaced {
             self.set_right_pane(if want { PANE_W } else { 0.0 });
         }
         if want {
@@ -273,11 +285,13 @@ impl ReaderWindow {
     }
 
     fn pane_hit16(&self, x: f32, y: f32) -> Option<Part> {
+        let live = self.pane_live16();
         self.r16
             .hits
             .iter()
             .find(|(r, _)| inside(*r, x, y))
             .map(|(_, p)| *p)
+            .filter(|p| live || *p == Part::Close)
     }
 
     fn slide16(&mut self, x: f32) {
@@ -761,6 +775,12 @@ impl ReaderWindow {
             Some((KNOB_RING, one)),
         );
         p.path(&circle(kx, oy, px(4.0)), Some(accent), None);
+        if !self.pane_live16() {
+            // Nothing to style: icons, colours and the slider at half strength.
+            let veil = Rgba(PANE_BG.0, PANE_BG.1, PANE_BG.2, 140);
+            p.fill_rect(x0 + px(30.0), y0 + px(174.0), px(310.0), px(202.0), veil);
+            p.fill_rect(sl[0] - px(8.0), sl[1], sl[2] + px(16.0), sl[3], veil);
+        }
         // Arrange: dim with nothing selected; Page Center on for a selected note (round 17).
         let centre_on = self.note_selected17();
         section(p, "pdfReader16.arrange", 436.8);

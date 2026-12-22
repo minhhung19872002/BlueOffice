@@ -213,7 +213,8 @@ test('BlueDoc: start screen, ribbon, File screen, dialogs, task panes, themes', 
 });
 
 test('BlueSheet: ribbon, File screen, dialogs, task panes, themes', async ({ page }) => {
-  test.setTimeout(240_000);
+  // About 4 minutes on a busy machine.
+  test.setTimeout(420_000);
   await page.goto('/sheet');
   await expect(page.getByTestId('sheet-canvas')).toHaveAttribute('data-rendered', /\d+/);
   await page.getByLabel('Ô đang nhập').focus();
@@ -248,7 +249,7 @@ test('BlueSheet: ribbon, File screen, dialogs, task panes, themes', async ({ pag
     await page.keyboard.press('Control+h');
   });
   for (const [id, tabName, label] of [
-    ['review.comments', 'Chèn', 'Comments'],
+    ['review.comments', 'Xem lại', 'Comments'],
     ['script.editor', 'Xem', 'BlueScript'],
   ] as const) {
     await run(page, tabName, id);

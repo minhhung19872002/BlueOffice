@@ -15,16 +15,13 @@ import type {
   SheetHost,
 } from '@blueoffice/platform';
 import {
-  ChartColorsMenu,
-  ChartLayoutMenu,
-  ChartStyleGallery,
+  ChartChoices,
   Dialog,
   loadChartTemplates,
   saveChartTemplate,
   type ChartDesignLabels,
   type RibbonGroup,
 } from '@blueoffice/ui';
-import { Download, LayoutDashboard, Palette, Paintbrush, Save, Upload } from 'lucide-react';
 import { useCallback, useState } from 'react';
 import styles from './SheetEditor.module.css';
 
@@ -121,15 +118,19 @@ export function chartDesignGroups({
       items: [
         {
           id: 'chart.quickLayout',
+          iconName: 'sheet.chart.quickLayout',
           label: labels.layouts,
+          icon: null,
+          size: 'large',
+          menuOnly: true,
           onSelect: none,
           enabled: !disabled,
-          render: (
-            <ChartLayoutMenu
+          menuContent: (close) => (
+            <ChartChoices
+              kind="layouts"
               load={load}
               labels={labels}
-              disabled={disabled}
-              icon={<LayoutDashboard size={18} aria-hidden="true" />}
+              close={close}
               onPick={(layout) => design({ layout })}
             />
           ),
@@ -142,30 +143,38 @@ export function chartDesignGroups({
       items: [
         {
           id: 'chart.colors',
+          iconName: 'sheet.chart.colors',
           label: labels.colors,
+          icon: null,
+          size: 'large',
+          menuOnly: true,
           onSelect: none,
           enabled: !disabled,
-          render: (
-            <ChartColorsMenu
+          menuContent: (close) => (
+            <ChartChoices
+              kind="colors"
               load={load}
               labels={labels}
-              disabled={disabled}
-              icon={<Palette size={18} aria-hidden="true" />}
+              close={close}
               onPick={(colors) => design({ colors })}
             />
           ),
         },
         {
           id: 'chart.styles',
+          iconName: 'sheet.chart.styles',
           label: labels.styles,
+          icon: null,
+          size: 'large',
+          menuOnly: true,
           onSelect: none,
           enabled: !disabled,
-          render: (
-            <ChartStyleGallery
+          menuContent: (close) => (
+            <ChartChoices
+              kind="styles"
               load={load}
               labels={labels}
-              disabled={disabled}
-              icon={<Paintbrush size={18} aria-hidden="true" />}
+              close={close}
               onPick={(style) => design({ style })}
             />
           ),
@@ -175,11 +184,13 @@ export function chartDesignGroups({
     {
       id: 'chartTemplates',
       label: t('chartDesign.groupTemplates'),
+      smallColumns: true,
       items: [
         {
           id: 'chart.saveTemplate',
           label: t('chartDesign.saveTemplate'),
-          icon: <Save size={18} aria-hidden="true" />,
+          iconName: 'sheet.chart.saveTemplate',
+          icon: null,
           size: 'large',
           enabled: !disabled,
           onSelect: onSaveTemplate,
@@ -189,8 +200,10 @@ export function chartDesignGroups({
               {
                 id: 'chart.exportTemplate',
                 label: t('chartDesign.exportTemplate'),
-                icon: <Download size={16} aria-hidden="true" />,
+                iconName: 'sheet.chart.exportTemplate',
+                icon: null,
                 size: 'small' as const,
+                labelled: true,
                 enabled: !disabled,
                 onSelect: onExportTemplate,
               },
@@ -201,8 +214,10 @@ export function chartDesignGroups({
               {
                 id: 'chart.importTemplate',
                 label: t('chartDesign.importTemplate'),
-                icon: <Upload size={16} aria-hidden="true" />,
+                iconName: 'sheet.chart.importTemplate',
+                icon: null,
                 size: 'small' as const,
+                labelled: true,
                 enabled: true,
                 onSelect: onImportTemplate,
               },

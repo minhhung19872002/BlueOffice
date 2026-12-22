@@ -86,6 +86,8 @@ pub(crate) struct Prefs {
     pub speech_rate: usize,
     /// Round 18. Commands shown in the title bar's quick access (one bit each).
     pub quick: u8,
+    /// Round 19. More room between controls, for fingers.
+    pub touch: bool,
 }
 
 impl Default for Prefs {
@@ -105,6 +107,7 @@ impl Default for Prefs {
             search_case: false,
             speech_rate: 2,
             quick: u8::MAX,
+            touch: false,
         }
     }
 }
@@ -124,7 +127,7 @@ impl Prefs {
 ",
             self.skin
         ) + &format!(
-            "formsHighlight={}\nfsEscape={}\nfsClick={}\nhistory={}\nsearchWhole={}\nsearchCase={}\nspeechRate={}\nquick={}\n",
+            "formsHighlight={}\nfsEscape={}\nfsClick={}\nhistory={}\nsearchWhole={}\nsearchCase={}\nspeechRate={}\nquick={}\ntouch={}\n",
             u8::from(self.forms_highlight),
             u8::from(self.fs_escape),
             u8::from(self.fs_click),
@@ -132,7 +135,8 @@ impl Prefs {
             u8::from(self.search_whole),
             u8::from(self.search_case),
             RATES[self.speech_rate.min(RATES.len() - 1)].1,
-            self.quick
+            self.quick,
+            u8::from(self.touch)
         )
     }
 
@@ -161,6 +165,7 @@ impl Prefs {
                 "searchWhole" => p.search_whole = v == "1",
                 "searchCase" => p.search_case = v == "1",
                 "quick" => p.quick = v.parse().unwrap_or(u8::MAX),
+                "touch" => p.touch = v == "1",
                 "speechRate" => {
                     let r: i32 = v.parse().unwrap_or(0);
                     p.speech_rate = RATES.iter().position(|x| x.1 == r).unwrap_or(2);
@@ -754,6 +759,7 @@ mod tests {
             search_case: false,
             speech_rate: 4,
             quick: 0b10_1011,
+            touch: true,
         };
         let t = p.to_text();
         assert!(t.contains("zoom=width") && t.contains("units=mm"));

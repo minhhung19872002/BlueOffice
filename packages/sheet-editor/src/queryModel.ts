@@ -285,7 +285,9 @@ export function sourceLabel(source: QuerySource, t: Tr): string {
         ? source.folder
         : 'file' in source
           ? source.file
-          : source.query;
+          : source.kind === 'table'
+            ? source.table
+            : source.query;
   return t(`sheetQuery.sourceText.${source.kind}`, { key: baseName(key) || key });
 }
 

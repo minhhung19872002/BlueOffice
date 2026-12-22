@@ -289,14 +289,16 @@ describe('BlueSheetEditor', () => {
     render(<BlueSheetEditor platform={p} language="vi-VN" />);
     await screen.findByRole('tab', { name: 'Sheet1' });
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'Chèn' }));
-    fireEvent.click(await screen.findByText('Bình luận'));
+    fireEvent.click(await screen.findByRole('button', { name: /^Bình luận mới/ }));
     const thread = await screen.findByTestId('comment-thread');
     expect(thread.textContent).toContain('Kiểm tra số liệu');
     expect(thread.textContent).toContain('Trần Bình');
     // The active cell (A1) has no thread: a new one can be started there.
     const box = screen.getByLabelText('Nhập bình luận (Ctrl+Enter để gửi)');
     fireEvent.change(box, { target: { value: 'Ô đầu' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Bình luận mới' }));
+    fireEvent.click(
+      within(screen.getByTestId('comment-threads')).getByRole('button', { name: 'Bình luận mới' }),
+    );
     await waitFor(() =>
       expect(sent).toContainEqual(
         expect.objectContaining({ cmd: 'addComment', row: 0, col: 0, text: 'Ô đầu' }),

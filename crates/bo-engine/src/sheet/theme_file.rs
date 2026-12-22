@@ -10,28 +10,56 @@
 use super::{SheetEngine, UndoEntry};
 use crate::variant::{thmx_package, CT_THEME, REL_THEME};
 use crate::{EngineError, Result};
-use bo_model::sheet::{OpaquePart, OpaqueRel};
+use bo_model::sheet::{OpaquePart, OpaqueRel, Workbook};
 
 /// Name of the theme part added to a workbook that has none.
 const THEME_PART: &str = "/xl/theme/theme1.xml";
 
+/// Index of the theme part of `wb` among its opaque parts.
+fn part_index(wb: &Workbook) -> Option<usize> {
+    let rel = wb
+        .opaque
+        .workbook_rels
+        .iter()
+        .find(|r| r.rel_type == REL_THEME && !r.external)?;
+    wb.opaque
+        .parts
+        .iter()
+        .position(|p| p.name.eq_ignore_ascii_case(&rel.target))
+}
+
+/// The bytes of the workbook's theme part.
+pub(super) fn theme_bytes(wb: &Workbook) -> Option<&[u8]> {
+    part_index(wb).map(|i| wb.opaque.parts[i].data.as_slice())
+}
+
+/// The workbook's theme part, parsed.
+pub(super) fn parsed_theme(wb: &Workbook) -> Option<bo_model::slide::Theme> {
+    bo_drawingml::theme::parse_theme(theme_bytes(wb)?, THEME_PART).ok()
+}
+
+/// Give the fonts that follow the theme (§18.8.35 `scheme`) the typefaces of `theme`.
+fn follow_theme_fonts(wb: &mut Workbook, theme: &bo_model::slide::Theme) {
+    let face = |c: &bo_model::slide::FontCollection| {
+        Some(c.latin.typeface.trim().to_owned()).filter(|n| !n.is_empty())
+    };
+    let (major, minor) = (face(&theme.fonts.major), face(&theme.fonts.minor));
+    for f in &mut wb.styles.fonts {
+        let name = match f.scheme.as_deref() {
+            Some("major") => &major,
+            Some("minor") => &minor,
+            _ => continue,
+        };
+        if name.is_some() {
+            f.name.clone_from(name);
+        }
+    }
+}
+
 impl SheetEngine {
     /// Index of the workbook's theme part among the opaque parts.
     fn theme_part(&self) -> Result<Option<usize>> {
-        let wb = self.wb()?;
-        let Some(rel) = wb
-            .opaque
-            .workbook_rels
-            .iter()
-            .find(|r| r.rel_type == REL_THEME && !r.external)
-        else {
-            return Ok(None);
-        };
-        Ok(wb
-            .opaque
-            .parts
-            .iter()
-            .position(|p| p.name.eq_ignore_ascii_case(&rel.target)))
+        Ok(part_index(self.wb()?))
     }
 
     /// The workbook's theme as a `.thmx` package; [`EngineError::Unsupported`]
@@ -49,6 +77,11 @@ impl SheetEngine {
         let Some(xml) = crate::theme_file::theme_xml_of(bytes) else {
             return Ok(false);
         };
+        self.set_theme_xml(xml)
+    }
+
+    /// Make `xml` the workbook's theme part (one undo step); `false` without a colour scheme.
+    pub(super) fn set_theme_xml(&mut self, xml: Vec<u8>) -> Result<bool> {
         let Some(colors) = bo_xlsx::theme_colors(&xml) else {
             return Ok(false);
         };
@@ -92,6 +125,9 @@ impl SheetEngine {
             });
         }
         wb.theme = Some(colors);
+        if let Some(theme) = parsed_theme(wb) {
+            follow_theme_fonts(wb, &theme);
+        }
         self.live.rebuild(wb);
         self.invalidate(None);
         self.push_undo(UndoEntry::Workbook(before));

@@ -34,8 +34,8 @@ use serde_json::{json, Value};
 pub enum ViewCommand {
     /// View type, show formulas and zoom of a sheet → `{ view, showFormulas, zoom, zooms }`.
     SheetViewState { sheet: usize },
-    /// Changes the view type, show formulas, the outline bar and / or the zoom (no
-    /// undo step).
+    /// Changes the view type, show formulas, the outline bar, the gridlines, the row and
+    /// column headings and / or the zoom (no undo step).
     SetSheetView {
         sheet: usize,
         #[serde(default)]
@@ -45,6 +45,12 @@ pub enum ViewCommand {
         /// `showOutlineSymbols` (§18.3.1.87).
         #[serde(default)]
         outline_symbols: Option<bool>,
+        /// `showGridLines` (§18.3.1.87).
+        #[serde(default)]
+        gridlines: Option<bool>,
+        /// `showRowColHeaders` (§18.3.1.87).
+        #[serde(default)]
+        headings: Option<bool>,
         /// Zoom percent of the (new) view type, 10–400.
         #[serde(default)]
         zoom: Option<u32>,
@@ -217,6 +223,8 @@ fn state_json(ws: &Worksheet) -> Value {
         "view": t,
         "showFormulas": v.is_some_and(SheetView::show_formulas),
         "outlineSymbols": v.is_none_or(SheetView::show_outline_symbols),
+        "gridlines": v.and_then(|v| v.show_grid_lines).unwrap_or(true),
+        "headings": v.and_then(|v| v.show_headers).unwrap_or(true),
         "zoom": v.and_then(|v| v.zoom_scale).filter(|z| *z > 0).unwrap_or_else(|| zoom_for(v, t)),
         "zooms": {
             "normal": zoom_for(v, SheetViewType::Normal),
@@ -249,9 +257,11 @@ impl SheetEngine {
                 view,
                 show_formulas,
                 outline_symbols,
+                gridlines,
+                headings,
                 zoom,
             } => {
-                if let Some(on) = outline_symbols {
+                if outline_symbols.is_some() || gridlines.is_some() || headings.is_some() {
                     let ws = self
                         .wb
                         .as_deref_mut()
@@ -259,7 +269,16 @@ impl SheetEngine {
                         .sheets
                         .get_mut(sheet)
                         .ok_or(EngineError::PageOutOfRange(sheet))?;
-                    view_mut(ws).set_show_outline_symbols(on);
+                    let v = view_mut(ws);
+                    if let Some(on) = outline_symbols {
+                        v.set_show_outline_symbols(on);
+                    }
+                    if let Some(on) = gridlines {
+                        v.show_grid_lines = Some(on);
+                    }
+                    if let Some(on) = headings {
+                        v.show_headers = Some(on);
+                    }
                 }
                 self.set_sheet_view(sheet, view, show_formulas, zoom)
             }

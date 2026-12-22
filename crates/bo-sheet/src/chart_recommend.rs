@@ -72,7 +72,7 @@ fn is_text(v: &CellValue) -> bool {
 }
 
 /// A date: an ISO date value or a number shown with a date format.
-fn is_date(wb: &Workbook, ws: &Worksheet, r: u32, c: u32) -> bool {
+pub fn is_date(wb: &Workbook, ws: &Worksheet, r: u32, c: u32) -> bool {
     let Some(cell) = ws.cell(r, c) else {
         return false;
     };

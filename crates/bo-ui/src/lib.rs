@@ -135,6 +135,7 @@ mod nav_pane;
 mod pdf_window;
 mod popup;
 mod reader_icons;
+mod reader_icons18;
 mod reader_impose;
 mod reader_ink15;
 mod reader_print;

@@ -20,6 +20,7 @@ export function slideShowTab(
   useTimings: boolean,
   narration = false,
   captions = false,
+  monitors?: { field: ReactNode; presenter: boolean },
 ): RibbonTab {
   const check = (id: string, label: string, on: boolean) => ({
     ...item(id, label, null, 'small', on),
@@ -73,8 +74,19 @@ export function slideShowTab(
         id: 'showScreens',
         label: t('showTools.groupScreens'),
         items: [
-          item('show.presenter', t('showTools.presenter'), null),
-          item('show.audience', t('showTools.audience'), null),
+          ...(monitors
+            ? [
+                {
+                  id: 'show.monitor',
+                  label: t('slideMonitor.monitor'),
+                  size: 'small' as const,
+                  onSelect: () => undefined,
+                  render: monitors.field,
+                },
+              ]
+            : []),
+          check('show.usePresenter', t('slideMonitor.usePresenter'), !!monitors?.presenter),
+          { ...item('show.audience', t('showTools.audience'), null, 'small'), labelled: true },
         ],
       },
       {

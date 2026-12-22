@@ -18254,5 +18254,12 @@
     "clearWordArt": "Clear WordArt",
     "toDiagram": "Convert to Diagram",
     "screenshotWhole": "Window or screen…"
+  },
+  "slideMonitor": {
+    "monitor": "Monitor:",
+    "automatic": "Automatic",
+    "primary": "Monitor {{n}} (primary)",
+    "screen": "Monitor {{n}}",
+    "usePresenter": "Use Presenter View"
   }
 }

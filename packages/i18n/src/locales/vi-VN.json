@@ -18254,5 +18254,12 @@
     "clearWordArt": "Xoá kiểu chữ nghệ thuật",
     "toDiagram": "Chuyển thành sơ đồ",
     "screenshotWhole": "Cửa sổ hoặc màn hình…"
+  },
+  "slideMonitor": {
+    "monitor": "Màn hình:",
+    "automatic": "Tự động",
+    "primary": "Màn hình {{n}} (chính)",
+    "screen": "Màn hình {{n}}",
+    "usePresenter": "Dùng dạng xem người thuyết trình"
   }
 }

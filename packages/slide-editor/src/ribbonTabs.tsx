@@ -1028,6 +1028,7 @@ export function searchOnlyTab(c: RibbonContext): RibbonTab {
           item('edit.undo', t('slideEditor.undo'), null),
           item('edit.redo', t('slideEditor.redo'), null),
           item('edit.delete', t('slideEditor.delete'), null),
+          item('show.presenter', t('showTools.presenter'), null),
           item('format.superscript', t('commands.format.superscript'), null),
           item('format.subscript', t('commands.format.subscript'), null),
         ],

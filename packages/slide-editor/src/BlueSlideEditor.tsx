@@ -117,7 +117,6 @@ import {
   WEB_FORMAT_COMMANDS,
   webFormats,
   webOpenExtensions,
-  type DisplayTarget,
   type MediaCaptureSession,
   type SlideRecordingInput,
   type SlideActionInfo,
@@ -352,6 +351,14 @@ import {
 import { SlideCanvas } from './SlideCanvas';
 import { SlideStageMirror, ThumbDescription, thumbLabel, useSlideOutline } from './SlideA11y';
 import { DesignIdeasPane } from './designIdeas';
+import {
+  MonitorField,
+  audienceTarget,
+  loadMonitor,
+  saveMonitor,
+  wantsMonitor,
+  type MonitorChoice,
+} from './monitor';
 import { zipStore } from './zip';
 import styles from './SlideEditor.module.css';
 import { SlideOverlay, type TextEditing } from './SlideOverlay';
@@ -756,7 +763,16 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
   } | null>(null);
   const [linkNotice, setLinkNotice] = useState<{ reason: string; detail: string } | null>(null);
   const [setupOpen, setSetupOpen] = useState(false);
-  const [displayTarget, setDisplayTarget] = useState<DisplayTarget>({ kind: 'window' });
+  // The monitor of the show and the presenter view, kept on this device.
+  const [monitor, setMonitorState] = useState<MonitorChoice>(loadMonitor);
+  const displayTarget = monitor.target;
+  const setMonitor = useCallback((patch: Partial<MonitorChoice>) => {
+    setMonitorState((m) => {
+      const next = { ...m, ...patch };
+      saveMonitor(next);
+      return next;
+    });
+  }, []);
   const [paneOpen, setPaneOpen] = useState(false);
   // Motion paths (§19.5.4): drawing a new one, editing the points of effect n.
   const [pathDraw, setPathDraw] = useState(false);
@@ -2813,17 +2829,36 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
         setPreviewToken((n) => n + 1);
       },
     });
+    // The slides go to the chosen monitor (or another one than this) with the presenter view
+    // here; with one monitor, a browsed show or a kiosk the show plays in this window.
+    const playOnMonitor = (from: number) => {
+      const speaker = (cur()?.presenting?.setup ?? DEFAULT_SHOW_SETUP).showType === 'speaker';
+      if (!speaker || !wantsMonitor(platform, monitor)) return startShow(from, false);
+      return guard(async () => {
+        const target = await audienceTarget(platform, monitor).catch(() => null);
+        if (!target) return startShow(from, false);
+        await ctrl.idle();
+        await audience.start(from, target);
+        startShow(from, monitor.presenter);
+      });
+    };
     reg.register({
       id: 'show.fromStart',
       shortcut: 'F5',
       isEnabled: deck,
-      run: () => startShow(0, false),
+      run: () => playOnMonitor(0),
     });
     reg.register({
       id: 'show.fromCurrent',
       shortcut: 'Shift+F5',
       isEnabled: deck,
-      run: (s) => startShow(s.current, false),
+      run: (s) => playOnMonitor(s.current),
+    });
+    reg.register({
+      id: 'show.usePresenter',
+      isEnabled: deck,
+      isChecked: () => monitor.presenter,
+      run: () => setMonitor({ presenter: !monitor.presenter }),
     });
     reg.register({
       id: 'show.presenter',
@@ -3805,6 +3840,8 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
     showCache,
     count,
     displayTarget,
+    monitor,
+    setMonitor,
     captionsEnabled,
     captionsAvailable,
     paneOpen,
@@ -4561,7 +4598,19 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
       stacked(designTab(rc)),
       stacked(transitionsTab(rc, { pickSound: () => platform.files.openFile(['.wav']) })),
       stacked(animationsTab(rc)),
-      stacked(slideShowTab(t, item, setup.useTimings, setup.narration, captionSettings.enabled)),
+      stacked(
+        slideShowTab(t, item, setup.useTimings, setup.narration, captionSettings.enabled, {
+          presenter: monitor.presenter,
+          field: (
+            <MonitorField
+              t={t}
+              platform={platform}
+              value={monitor.target}
+              onChange={(target) => setMonitor({ target })}
+            />
+          ),
+        }),
+      ),
       stacked(reviewTab(rc)),
       ...(state.isShape || state.mergeable
         ? [
@@ -4766,6 +4815,8 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
     setup.useTimings,
     setup.narration,
     captionSettings.enabled,
+    monitor,
+    setMonitor,
     loadWarpPreviews,
     loadStyles,
     draw.state,
@@ -6319,7 +6370,7 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
           target={displayTarget}
           onClose={() => setSetupOpen(false)}
           onApply={(s, target) => {
-            setDisplayTarget(target);
+            setMonitor({ target });
             setSetupOpen(false);
             run({ cmd: 'setShowSetup', setup: s });
           }}

@@ -359,7 +359,7 @@ fn ribbon(tab: usize) -> Vec<(&'static str, Kind)> {
         n if n == TABS.len() => v = crate::editor_combine9::ribbon_items(),
         _ => {
             v.clear();
-            v.push(("help.about", Big("info", "pdfReader.about", false)));
+            v.extend(crate::editor_r14::help_items14());
         }
     }
     v
@@ -469,7 +469,7 @@ pub enum EditTool {
 
 /// What a dialog of the editor asks.
 #[derive(Debug, Clone, PartialEq)]
-enum Ask {
+pub(crate) enum Ask {
     Split,
     Password,
     OpenPassword(std::path::PathBuf),
@@ -480,12 +480,12 @@ pub struct EditorWindow {
     pub(crate) r: ReaderWindow,
     pub(crate) org: Organize,
     tool: Option<EditTool>,
-    dialog: Option<(Dialog, Ask)>,
+    pub(crate) dialog: Option<(Dialog, Ask)>,
     pub(crate) requests: Vec<ReaderRequest>,
     /// Panel shown before the page grid hid it.
     panel_before: Option<Panel>,
     /// Pointer position (window pixels).
-    pointer: (f32, f32),
+    pub(crate) pointer: (f32, f32),
     /// Edit Text / Edit Object / Add Text state.
     pub(crate) edit: crate::editor_edit::Editing,
     /// Format pane hit boxes; the pane was closed with its close box.
@@ -497,6 +497,8 @@ pub struct EditorWindow {
     pub(crate) comment: crate::editor_comment::CommentState,
     /// Typewriter text being typed on the page.
     pub(crate) tw: Option<crate::editor_typewriter::TwDraft>,
+    /// The Accounting Calculator, while open.
+    pub(crate) calc14: Option<crate::editor_calc14::Calc>,
     /// Tab to close once the host saved it (Yes in the close question).
     pub(crate) close_after_save: Option<usize>,
     /// The save-changes question being shown.
@@ -621,6 +623,7 @@ impl EditorWindow {
             sig: crate::editor_sign::SignState::default(),
             comment: crate::editor_comment::CommentState::default(),
             tw: None,
+            calc14: None,
             close_after_save: None,
             trans: None,
             form8: Vec::new(),
@@ -871,8 +874,7 @@ impl EditorWindow {
         )
     }
 
-    /// Handle an input event; true when the window needs a new frame.
-    pub fn handle(&mut self, input: Input, m: &dyn TextMeasure) -> bool {
+    pub(crate) fn handle_input(&mut self, input: Input, m: &dyn TextMeasure) -> bool {
         self.edit.object_lines = self.tool == Some(EditTool::Object);
         if let Input::Move { x, y } | Input::Drag { x, y } = input {
             self.pointer = (x, y);
@@ -889,6 +891,7 @@ impl EditorWindow {
             return true;
         }
         if self.close_box_input(&input)
+            || self.calc14_input(&input)
             || self.trans_input(&input)
             || self.form8_input(&input)
             || self.rot8_input(&input)
@@ -951,6 +954,9 @@ impl EditorWindow {
                 used = self.fields12_input(&input)
                     || self.fields11_input(&input, m)
                     || self.design_input(&input);
+            }
+            if !used && self.f11.show && self.r.showing_doc() && !self.organize_on() {
+                used = self.fields12_input(&input) || self.fields11_input(&input, m);
             }
             if !used && self.tools.tool.is_some() && self.r.showing_doc() && !self.organize_on() {
                 used = self.tools_input(&input);
@@ -1139,7 +1145,8 @@ impl EditorWindow {
             }
             return;
         }
-        if self.stamps12_command(cmd)
+        if self.command14(cmd, m)
+            || self.stamps12_command(cmd)
             || self.measure12_command(cmd)
             || self.prot10_command(cmd)
             || self.share11_command(cmd)
@@ -1760,7 +1767,7 @@ impl EditorWindow {
     }
 
     /// Keep the reader window's pressed / enabled states and the page grid in step.
-    fn sync(&mut self) {
+    pub(crate) fn sync(&mut self) {
         let organize = self.organize_on();
         if organize != self.r.doc_hidden {
             self.r.doc_hidden = organize;
@@ -1872,6 +1879,7 @@ impl EditorWindow {
         let (w, _) = self.r.window_size();
         self.org.frame = [area[0], area[1], (w - 1.0 - area[0]).max(1.0), area[3]];
         self.org.scale = self.r.ui_scale();
+        self.sync14();
         self.sync_format();
     }
 
@@ -2043,7 +2051,7 @@ impl EditorWindow {
         self.paint_fields11(p);
         self.paint_fields12(p);
         // Round 11: a menu stays over the field boxes and the Edit Text frames.
-        if self.design.tool.is_some() || self.tool.is_some() {
+        if self.design.tool.is_some() || self.tool.is_some() || self.f11.show {
             self.r.paint_open_menu(p);
         }
         self.paint_tools(p, &Estimate);
@@ -2052,6 +2060,7 @@ impl EditorWindow {
         self.paint_backstage(p);
         self.paint_shapes11(p);
         self.paint_stamps12(p);
+        self.paint_calc14(p);
         // Round 7: every BlueEditor dialog has the reference editor's caption and buttons.
         let (size, scale) = (self.r.window_size(), self.r.ui_scale());
         for d in [

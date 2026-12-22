@@ -253,12 +253,12 @@ fn center_moves_the_note_to_the_middle_and_the_pane_shows() {
         "{:?}",
         a.rect
     );
-    // Another tool hides the pane again.
+    // The pane stays with another tool and nothing selected, as on the reference (round 19).
     w.run_command("tool.select", &Fixed);
     w.extra.selected = None;
     w.handle(Input::Tick, &Fixed);
     assert_eq!(w.tool, Tool::Select);
-    assert!(w.right_pane_rect()[2] <= 0.0);
+    assert!(w.right_pane_rect()[2] > 0.0);
 }
 
 #[test]

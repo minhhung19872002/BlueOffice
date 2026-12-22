@@ -190,7 +190,8 @@ fn the_editor_shows_the_attachments_panel() {
     let doc = PdfDocument::open(pdf(2), bo_pdfread::standard_fonts()).expect("pdf");
     w.open(doc, "one.pdf", None);
     size(&mut w, 1501.0);
-    assert!(w.r.control_rect("nav.layers").is_none(), "no layers here");
+    // Round 14: the editor always offers Layers, as the reference editor does.
+    assert!(w.r.control_rect("nav.layers").is_some());
     w.r.run_command("nav.attachments", &Fixed);
     assert!(w.r.panel8(crate::reader_window::Panel::Attachments));
     w.r.panel_command8("att.add", &Fixed);

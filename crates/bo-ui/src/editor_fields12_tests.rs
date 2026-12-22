@@ -8,7 +8,7 @@ use crate::Input;
 use bo_pdfread::PdfDocument;
 
 /// `pages` pages, the first with a text field and a combo box.
-fn form_window(pages: usize) -> EditorWindow {
+pub(crate) fn form_window(pages: usize) -> EditorWindow {
     let mut objs = vec![
         "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R 5 0 R] >> >>".to_owned(),
         format!(

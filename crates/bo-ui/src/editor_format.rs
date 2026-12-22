@@ -290,6 +290,7 @@ impl EditorWindow {
             }
             "fmt.close" => {
                 self.format_closed = true;
+                self.comment_pane8 = false;
                 return true;
             }
             "fmt.cColor" => {
@@ -532,9 +533,10 @@ impl EditorWindow {
     /// Whether the Format pane is shown: Edit Text is on and it was not closed.
     fn format_shown(&self) -> bool {
         // Round 8: a comment tool does not open the pane (nor shrink the page) by itself, as
-        // in the reference; its properties show when asked for (`cmt8.props`).
+        // in the reference; its properties show when asked for (`cmt8.props`). Round 14: they
+        // stay, greyed, after the tool ends, until ×.
         (matches!(self.edit_tool(), Some(EditTool::Text | EditTool::Object))
-            || (self.comment.tool.is_some() && self.comment_pane8)
+            || self.comment_pane8
             || matches!(
                 self.tools.tool,
                 Some(crate::editor_tools::BoxTool::Shape(_))
@@ -553,7 +555,10 @@ impl EditorWindow {
             )
         {
             self.format_closed = false;
-            self.comment_pane8 = false;
+            if self.r.search_pane19() > 0.0 {
+                // Advanced Search takes the place of a pane nobody uses.
+                self.comment_pane8 = false;
+            }
         }
         let w = if !self.format_shown() {
             0.0
@@ -562,7 +567,10 @@ impl EditorWindow {
         } else {
             STRIP_W
         };
-        self.r.set_right_pane(w);
+        if w > 0.0 {
+            self.r.drop_search19();
+        }
+        self.r.set_right_pane(w.max(self.r.search_pane19()));
     }
 
     /// A press in the Format pane; false when it is elsewhere.
@@ -581,6 +589,10 @@ impl EditorWindow {
         let Input::Press { x, y, .. } = *input else {
             return false;
         };
+        // The pane shows Advanced Search.
+        if self.r.search_pane19() > 0.0 {
+            return false;
+        }
         let pane = self.r.right_pane_rect();
         if !self.format_open8 && pane[2] > 0.0 && inside(pane, x, y) {
             // The collapsed strip: open the pane.
@@ -713,6 +725,20 @@ impl EditorWindow {
             Some(crate::editor_tools::BoxTool::Shape(_))
         ) {
             self.paint_shape_pane11(p, x0, y0);
+            return;
+        }
+        if !matches!(self.edit_tool(), Some(EditTool::Text | EditTool::Object)) {
+            // The comment tool ended: its properties, greyed (only × works).
+            self.paint_comment_props(p, x0, y0);
+            self.pane.hits.retain(|h| h.1 == "fmt.close");
+            let y = y0 + px(64.0);
+            p.fill_rect(
+                x0 + px(18.0),
+                y,
+                r[2] - px(18.0),
+                px(116.0),
+                Rgba(255, 255, 255, 140),
+            );
             return;
         }
         // Edit Object: a text object shows Text Style, Split and Arrange (the pane scrolls),

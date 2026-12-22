@@ -62,6 +62,19 @@
   color: #333;
 }
 
+/* Eight rows, each with the line the style draws above and below it. */
+.lined {
+  grid-template-rows: repeat(8, 1fr);
+  border-color: transparent;
+}
+
+.lined > span {
+  box-sizing: border-box;
+  min-height: 0;
+  border: 0 solid transparent;
+  border-width: 1px 0;
+}
+
 /* The text of the cells: a short line in each of five columns. */
 .preview > span::before {
   content: '';

@@ -13,7 +13,7 @@
 
 use super::compute::{ColKind, Layout, RowKind};
 use crate::style::{apply_borders, apply_patch, BorderPreset, BorderSpec, StylePatch};
-use crate::table_style::GalleryEntry;
+use crate::table_style::{GalleryEntry, PreviewRow};
 use bo_model::sheet::{CellRange, CellRef, PivotStyleInfo, ThemeColors, Workbook};
 
 /// The theme colour of a style number (`RRGGBB`): dark 1, then accent 1–6 in turn
@@ -54,7 +54,19 @@ pub fn gallery(theme: Option<&ThemeColors>) -> Vec<GalleryEntry> {
         for n in 1..=28 {
             let name = format!("PivotStyle{family}{n}");
             let p = palette_themed(&name, theme);
-            let bands = elements(&name, theme).and_then(|e| e.get(6).and_then(|x| x.fill.clone()));
+            let cells = elements(&name, theme).unwrap_or_default();
+            let bands = cells.get(6).and_then(|x| x.fill.clone());
+            // Header, a group (its name and two rows), another one, the grand total.
+            let rows = [0, 2, 4, 4, 2, 4, 10, 8]
+                .iter()
+                .filter_map(|i| cells.get(*i))
+                .map(|e| PreviewRow {
+                    fill: e.fill.clone(),
+                    font: e.font.clone(),
+                    top: e.top.as_ref().map(|b| b.0.clone()),
+                    bottom: e.bottom.as_ref().map(|b| b.0.clone()),
+                })
+                .collect();
             out.push(GalleryEntry {
                 name,
                 family: key,
@@ -63,6 +75,7 @@ pub fn gallery(theme: Option<&ThemeColors>) -> Vec<GalleryEntry> {
                 header_font: p.header_font,
                 stripe: bands.unwrap_or_default(),
                 totals: p.grand_fill,
+                rows,
             });
         }
     }

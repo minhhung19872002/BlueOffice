@@ -3,7 +3,7 @@
   display: flex;
   align-items: stretch;
   gap: 1px;
-  height: 56px;
+  height: 62px;
   padding: 2px;
   border: 1px solid var(--bo-border);
   border-radius: var(--bo-radius);
@@ -17,6 +17,11 @@
   border: 1px solid transparent;
   border-radius: 2px;
   cursor: pointer;
+}
+
+.wide .choice {
+  width: 88px;
+  padding: 1px;
 }
 
 .choice:hover,

@@ -123,7 +123,9 @@ test('BlueSheet: the Σ button totals a column selected with the mouse', async (
   await expectCell(page, 'C5', '=SUM(C2:C4)', '75');
   // The same button in the Formulas tab, with its label.
   await page.getByRole('tab', { name: 'Công thức' }).click();
-  await expect(page.locator('[data-command="formula.autoSum"]')).toContainText('Tự tính tổng');
+  // (a large split button: the icon runs it, the name opens the menu)
+  await expect(page.locator('[data-command="formula.autoSum"]')).toBeVisible();
+  await expect(page.getByTestId('formula.autoSum-menu')).toContainText('Tự tính tổng');
   expect(errors).toEqual([]);
 });
 
@@ -236,9 +238,9 @@ test('BlueSheet: the Σ menu averages, and More functions starts a formula', asy
   // The function library is the first group of the Formulas tab.
   await page.getByRole('tab', { name: 'Công thức' }).click();
   await goTo(page, 'C2:C4');
-  await page.locator('[data-command="formula.autoSumMenu"]').click();
-  const menu = page.getByTestId('menu-autoSum');
-  await expect(menu.locator('[data-menu]')).toHaveText([
+  await page.getByTestId('formula.autoSum-menu').click();
+  const menu = page.getByTestId('formula.autoSum-menu-panel');
+  await expect(menu.locator('[data-command]')).toHaveText([
     'Tổng',
     'Trung bình',
     'Đếm số',
@@ -246,7 +248,7 @@ test('BlueSheet: the Σ menu averages, and More functions starts a formula', asy
     'Nhỏ nhất',
     'Hàm khác…',
   ]);
-  await menu.locator('[data-menu="average"]').click();
+  await menu.locator('[data-command="formula.autoAverage"]').click();
   await expect(page.getByLabel('Hộp tên')).toHaveValue('C2:C5');
   // (12,5 + 25 + 37,5) / 3 = 25
   await expectCell(page, 'C5', '=AVERAGE(C2:C4)', '25');
@@ -254,21 +256,27 @@ test('BlueSheet: the Σ menu averages, and More functions starts a formula', asy
   await expectEmpty(page, 'C5');
   // Count numbers, largest and smallest of the same cells.
   for (const [id, formula, value] of [
-    ['count', '=COUNT(C2:C4)', '3'],
-    ['max', '=MAX(C2:C4)', '37,5'],
-    ['min', '=MIN(C2:C4)', '12,5'],
+    ['autoCount', '=COUNT(C2:C4)', '3'],
+    ['autoMax', '=MAX(C2:C4)', '37,5'],
+    ['autoMin', '=MIN(C2:C4)', '12,5'],
   ] as const) {
     await goTo(page, 'C2:C4');
-    await page.locator('[data-command="formula.autoSumMenu"]').click();
-    await page.getByTestId('menu-autoSum').locator(`[data-menu="${id}"]`).click();
+    await page.getByTestId('formula.autoSum-menu').click();
+    await page
+      .getByTestId('formula.autoSum-menu-panel')
+      .locator(`[data-command="formula.${id}"]`)
+      .click();
     await expectCell(page, 'C5', formula, value);
     await page.keyboard.press('Control+z');
     await expectEmpty(page, 'C5');
   }
   // More functions…: the list of the engine's functions; the pick starts the formula.
   await goTo(page, 'E2');
-  await page.locator('[data-command="formula.autoSumMenu"]').click();
-  await page.getByTestId('menu-autoSum').locator('[data-menu="more"]').click();
+  await page.getByTestId('formula.autoSum-menu').click();
+  await page
+    .getByTestId('formula.autoSum-menu-panel')
+    .locator('[data-command="formula.moreFunctions"]')
+    .click();
   const dialog = page.getByTestId('insert-function-dialog');
   await expect(dialog).toBeVisible();
   await page.getByTestId('insert-function-search').fill('MEDIAN');

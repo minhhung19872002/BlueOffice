@@ -41,6 +41,36 @@
   color: inherit;
 }
 
+/* Page Layout tab: the print settings shown on the ribbon, one per row. */
+.pageControls {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pageRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.pageRow > span:first-child {
+  min-width: 42px;
+}
+
+.pageRow input[type='number'] {
+  width: 56px;
+}
+
+/* Alignment group: Orientation is as wide as the two indent buttons under it, so Wrap Text and
+   Merge & Center start at the same place. */
+.root [data-command='format.orientation'] {
+  min-width: 50px;
+}
+
 /* Split button of the Home tab: the last choice, then a narrow arrow with the choices. */
 .split {
   display: inline-flex;

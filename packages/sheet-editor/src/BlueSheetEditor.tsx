@@ -125,142 +125,43 @@ import {
 import {
   AArrowDown,
   AArrowUp,
-  AlignVerticalJustifyCenter,
-  ArrowDownAZ,
-  ArrowDownToLine,
-  ArrowDownZA,
-  ArrowRightToLine,
-  ArrowUpDown,
-  ArrowUpToLine,
   Bold,
   CalendarRange,
   ChartColumn,
-  ChartSpline,
-  ClipboardCheck,
   History,
-  SpellCheck,
-  ClipboardList,
-  ClipboardPaste,
-  Coins,
-  DecimalsArrowLeft,
-  DecimalsArrowRight,
-  Columns2,
   Columns3,
-  Copy,
-  Eraser,
-  Eye,
-  FileCog,
   FileDown,
   FilePlus,
   FolderOpen,
-  Funnel,
   Grid2x2,
-  Hash,
-  Highlighter,
   Italic,
-  KeyRound,
-  ListIndentDecrease,
   ListIndentIncrease,
-  ListOrdered,
   ListTree,
-  LocateFixed,
-  Layers,
   Lock,
-  LockOpen,
   MoveHorizontal,
-  Omega,
-  Shapes,
-  Paintbrush,
-  Palette,
-  PanelLeft,
-  PanelTop,
-  PencilLine,
-  Percent,
   Plus,
   Printer,
-  Redo2,
   RefreshCw,
-  Replace,
-  Rows2,
   Rows3,
   Save,
-  Scissors,
-  Search,
   SeparatorHorizontal,
   Settings,
   Settings2,
-  ShieldCheck,
-  Target,
   Sparkles,
   Grid3x3,
   ListChecks,
   ListFilter,
-  FunnelX,
-  FunnelPlus,
-  Calculator,
   Sigma,
-  SquareFunction,
-  ChevronDown,
   Group,
   Ungroup,
-  Snowflake,
   Table2,
-  TableProperties,
-  Tag,
-  Tags,
-  TableCellsMerge,
-  TextAlignCenter,
-  TextAlignEnd,
-  TextAlignStart,
-  TextWrap,
-  Trash,
   Trash2,
-  Network,
   Pencil,
-  Underline,
-  Undo2,
-  ZoomIn,
-  ZoomOut,
   MessageSquareText,
-  RectangleHorizontal,
-  SquareCheck,
-  CircleDot,
-  SquareChevronDown,
-  List,
-  GalleryVertical,
-  ChevronsUpDown,
-  SquareMinus,
-  SquarePlus,
-  SquareDashed,
-  Type,
   SlidersHorizontal,
-  CopyX,
-  Combine,
-  CircleSlash,
-  ChevronsDownUp,
-  WandSparkles,
-  Languages,
-  ListX,
-  ImagePlus,
-  ScanText,
-  Volume2,
-  Mic,
   SquareTerminal,
-  FileCode2,
-  FileSearch,
-  Braces,
-  Database,
-  FileCode,
-  FileSpreadsheet,
   FileText,
-  Globe,
-  AppWindow,
-  LayoutGrid,
-  RotateCcw,
-  ArrowDownUp,
-  Zap,
   BookA,
-  Link2,
 } from 'lucide-react';
 import { SplitPane } from './SplitPane';
 import {
@@ -397,7 +298,6 @@ import {
   type CircleRect,
 } from './dataTools';
 import {
-  AuditIcons,
   CalcOptionsDialog,
   CalcStatus,
   CircularWarning,
@@ -502,6 +402,16 @@ import {
 } from './homeControls';
 import { VERTICAL_TEXT } from './orientation';
 import { PageSetupDialog, PrintPreviewDialog } from './pageSetup';
+import { rememberFunction } from './functionCategories';
+import {
+  ACCOUNTING_CURRENCIES,
+  accountingCode,
+  CHART_FAMILIES,
+  MARGIN_PRESETS,
+  PAPER_PRESETS,
+  ribbonButtons,
+  sheetRibbonTabs,
+} from './ribbonTabs';
 import { AdvancedFilterDialog, SortDialog, SortWarningDialog } from './sortFilter';
 import { CreateNamesDialog, NameEditDialog, NameManagerDialog, absoluteRef } from './names';
 import { SeriesDialog } from './fillSeries';
@@ -509,7 +419,6 @@ import {
   CustomViewsDialog,
   PageBreakOverlay,
   PageLayoutView,
-  sheetViewTabGroups,
   TempViewsDialog,
   useSheetViews,
   useTempViews,
@@ -555,7 +464,9 @@ import styles from './SheetEditor.module.css';
  * Contexts whose tab is activated when they appear (CORE-UI-001);
  * the active cell moves through tables and sparklines while typing: those tabs only show.
  */
-const AUTO_CONTEXTS = RIBBON_CONTEXTS.filter((c) => c !== 'table' && c !== 'sparkline');
+const AUTO_CONTEXTS = RIBBON_CONTEXTS.filter(
+  (c) => c !== 'table' && c !== 'sparkline' && c !== 'pivot',
+);
 
 export interface BlueSheetEditorProps {
   platform: Platform;
@@ -609,8 +520,27 @@ function twoRows(top: string[], items: RibbonItem[]): RibbonItem[] {
 }
 /** Font group: name, size and the size steps on top; styles, borders and colours below. */
 const FONT_TOP_ROW = ['format.fontName', 'format.fontSize', 'format.fontGrow', 'format.fontShrink'];
-/** Number group: the format box (and its menu) on top, the format buttons below. */
-const NUMBER_TOP_ROW = ['format.numberFormatBox', 'format.numberFormat'];
+/** Alignment group: vertical alignment, orientation and wrapping on top. */
+const ALIGN_TOP_ROW = [
+  'format.alignTop',
+  'format.alignMiddle',
+  'format.alignBottom',
+  'format.orientation',
+  'format.wrap',
+];
+/** Number group: the format box on top, the format buttons below. */
+const NUMBER_TOP_ROW = ['format.numberFormatBox'];
+/** Commands without a ribbon button of their own that the command search still finds. */
+const SEARCH_ONLY = [
+  'format.strike',
+  'format.numberFormat',
+  'format.quickAnalysis',
+  'chart.edit',
+  'chart.delete',
+  'format.fontTab',
+  'format.alignTab',
+  'format.numberTab',
+];
 
 /**
  * Drop-down menus of the Home tab that list commands (command id, label key): Clear, the
@@ -833,7 +763,7 @@ type DialogState =
   | { kind: 'dv' }
   | { kind: 'goalSeek' }
   | { kind: 'scenarios' }
-  | { kind: 'sparklineInsert' }
+  | { kind: 'sparklineInsert'; type?: 'column' | 'stacked' }
   | { kind: 'sparklineOptions' }
   | { kind: 'sparklineData'; single?: boolean }
   | { kind: 'tableRename' }
@@ -851,7 +781,7 @@ type DialogState =
   | { kind: 'find'; replace: boolean }
   | { kind: 'goto' }
   | { kind: 'pasteSpecial' }
-  | { kind: 'pageSetup' }
+  | { kind: 'pageSetup'; tab?: 'margins' | 'sheet' }
   | { kind: 'printPreview' }
   | { kind: 'customViews' }
   | { kind: 'tempViews' }
@@ -3501,6 +3431,11 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       shortcut: 'Ctrl+U',
       isChecked: (s) => !!s.fmt?.underline,
     });
+    add(
+      'format.doubleUnderline',
+      (s) => formatSel({ underline: s.fmt?.underline === 'double' ? 'none' : 'double' }),
+      { isChecked: (s) => s.fmt?.underline === 'double' },
+    );
     add('format.strike', toggle('strike'), {
       shortcut: 'Ctrl+5',
       isChecked: (s) => !!s.fmt?.strike,
@@ -3514,6 +3449,8 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     add('format.fontName', async () => focusBox('sheet-font-name'));
     add('format.fontSize', async () => focusBox('sheet-font-size'));
     add('format.fontTab', open({ kind: 'format', tab: 'font' }));
+    add('format.alignTab', open({ kind: 'format', tab: 'alignment' }));
+    add('format.numberTab', open({ kind: 'format', tab: 'number' }));
     add('format.fontColor', popup('fontColor', 'format.fontColor'));
     add('format.fillColor', popup('fillColor', 'format.fillColor'));
     // Split buttons: the colour / border used last (red text, yellow fill, bottom border
@@ -3580,6 +3517,8 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       'format.currency',
       preset('accounting', '_-* #,##0 [$₫-42A]_-;-* #,##0 [$₫-42A]_-;_-* "-" [$₫-42A]_-;_-@_-'),
     );
+    for (const id of Object.keys(ACCOUNTING_CURRENCIES))
+      add(`format.accounting${id}`, () => formatSel({ numFmt: accountingCode(id) }));
     add('format.percent', preset('percent', '0%'), { shortcut: 'Ctrl+Shift+%' });
     add('format.comma', () => formatSel({ numFmt: COMMA_STYLE }));
     add('format.date', preset('date', 'dd/mm/yyyy'));
@@ -3634,7 +3573,6 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       await exec(cmds.length === 1 ? cmds[0]! : { cmd: 'batch', cmds });
       if (since !== undefined) await s.host.exec({ cmd: 'mergeHistory', since });
     });
-    add('edit.clearMenu', popup('clear', 'edit.clearMenu'));
     // Protection (§18.3.1.85, §18.2.29) and encryption ([MS-OFFCRYPTO])
     add('format.lockCell', async (s) => formatSel({ locked: !(s.fmt?.locked ?? true) }), {
       ...has,
@@ -3729,10 +3667,6 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     };
     add('cells.insert', cellsCmd(true));
     add('cells.delete', cellsCmd(false));
-    add('cells.insertMenu', popup('insert', 'cells.insertMenu'));
-    add('cells.deleteMenu', popup('delete', 'cells.deleteMenu'));
-    add('cells.formatMenu', popup('cellFormat', 'cells.formatMenu'));
-    add('format.mergeMenu', popup('merge', 'format.mergeMenu'));
     // Format › Column width / Row height: the size of the active cell's column / row.
     const sizeDialog = (rows: boolean) => async (s: SheetEditorState) => {
       const { row, col } = s.selection.active;
@@ -3872,6 +3806,24 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
 
     // Insert
     add('insert.chart', popup('chart', 'insert.chart'), has);
+    add('insert.sparklinesColumn', open({ kind: 'sparklineInsert', type: 'column' }), has);
+    add('insert.sparklinesWinLoss', open({ kind: 'sparklineInsert', type: 'stacked' }), has);
+    // The chart types of the family buttons, over the selection's data.
+    for (const kind of [...Object.values(CHART_FAMILIES).flat(), 'regionMap'])
+      add(
+        kind === 'regionMap' ? 'insert.chartMap' : `insert.chartKind.${kind}`,
+        async (s) => {
+          const res = await exec<{ index: number }>({
+            cmd: 'insertChart',
+            sheet: s.sheet,
+            range: rng(s),
+            kind,
+            texts: layoutTexts(t),
+          });
+          if (res) setChart(res.index);
+        },
+        has,
+      );
     // Alt+F1: a clustered column chart of the selection's data on this sheet, selected.
     add(
       'insert.chartDefault',
@@ -4483,7 +4435,20 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     });
 
     // Page layout
-    add('page.setup', open({ kind: 'pageSetup' }));
+    add('page.setup', open({ kind: 'pageSetup' }), has);
+    add('page.marginsTab', open({ kind: 'pageSetup', tab: 'margins' }), has);
+    add('page.printTitles', open({ kind: 'pageSetup', tab: 'sheet' }), has);
+    // The choices of the Margins, Orientation and Size menus.
+    for (const [id, margins] of Object.entries(MARGIN_PRESETS))
+      add(`page.${id}`, (s) => exec({ cmd: 'setPageSetup', sheet: s.sheet, margins }), has);
+    for (const orientation of ['portrait', 'landscape'] as const)
+      add(
+        `page.${orientation}`,
+        (s) => exec({ cmd: 'setPageSetup', sheet: s.sheet, orientation }),
+        has,
+      );
+    for (const [id, paperSize] of Object.entries(PAPER_PRESETS))
+      add(`page.${id}`, (s) => exec({ cmd: 'setPageSetup', sheet: s.sheet, paperSize }), has);
     add('page.setPrintArea', (s) =>
       exec({ cmd: 'setPageSetup', sheet: s.sheet, printArea: rng(s) }),
     );
@@ -4548,6 +4513,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     add('view.unfreeze', freeze(0, 0), {
       isEnabled: () => (summary?.frozenRows ?? 0) + (summary?.frozenCols ?? 0) > 0,
     });
+    add('view.zoom100', async () => setZoom(1), { isChecked: () => zoom === 1 });
     add('view.zoomIn', async () => setZoom((z) => ZOOMS.find((v) => v > z) ?? z));
     add('view.zoomOut', async () => setZoom((z) => [...ZOOMS].reverse().find((v) => v < z) ?? z));
     // Workbook views (SHEET-VIEW-001).
@@ -4595,7 +4561,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         (s) => runAutoSum(s, fn),
         fn === 'sum' ? { shortcut: 'Alt+=', ...has } : has,
       );
-    add('formula.autoSumMenu', popup('autoSum', 'formula.autoSumMenu'), has);
+    add('formula.moreFunctions', async () => setFnDialog(true), has);
     add('formula.insertFunction', async () => setFnDialog(true), { shortcut: 'Shift+F3', ...has });
     // Defined names.
     add('formulas.nameManager', open({ kind: 'nameManager' }), { shortcut: 'Ctrl+F3', ...has });
@@ -4710,6 +4676,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     openModel,
     modelPivot,
     runAutoSum,
+    zoom,
   ]);
 
   // Add-ins of the organisation catalogue (CORE-ADDIN-001): ribbon commands, task panes.
@@ -6267,6 +6234,18 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     run: (id) => run(id),
   });
   const shortcutsVersion = shortcuts.version;
+  const shownSheet = info?.sheets[sheet];
+  const frozenPanes = (shownSheet?.frozenRows ?? 0) + (shownSheet?.frozenCols ?? 0) > 0;
+  /** `=NAME()` in the active cell, the caret between the parentheses. */
+  const active = selection.active;
+  const insertFunction = useCallback(
+    (name: string) => {
+      rememberFunction(name);
+      const text = `=${name}()`;
+      autoSumLink.propose(active, text, text.length - 1, text.length - 1);
+    },
+    [autoSumLink, active],
+  );
   const ribbonTabs: RibbonTab[] = useMemo(() => {
     // Rebuilt when the user's shortcuts change (tooltips show them).
     void shortcutsVersion;
@@ -6286,49 +6265,63 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       onSelect: () => run(id),
     });
     const s = 16;
+    const b = ribbonButtons({ t, item });
+    /** The commands of a Home menu (Insert ▾, Merge ▾) under their menu names. */
+    const listed = (kind: string) =>
+      (COMMAND_MENUS[kind] ?? []).map(([id, label]) => item(id, t(label), null, 'small'));
+    // Desktop: New … Print are on the File screen, Save / Undo / Redo in the title bar.
+    const desktop = platform.kind === 'desktop';
     const tabs: RibbonTab[] = [
       {
         id: 'home',
         label: t('ribbon.tabs.home'),
         groups: [
-          {
-            id: 'file',
-            label: t('sheetEditor.groupFile'),
-            items: [
-              item('file.new', t('sheetEditor.newWorkbook'), <FilePlus size={18} />),
-              item('file.open', t('sheetEditor.open'), <FolderOpen size={18} />),
-              item('file.save', t('sheetEditor.save'), <Save size={18} />),
-              item('file.saveAs', t('commands.file.saveAs'), <Save size={s} />, 'small'),
-              item('file.exportPdf', t('sheetEditor.exportPdf'), <FileDown size={s} />, 'small'),
-              item('file.print', t('sheetEditor.print'), <Printer size={s} />, 'small'),
-            ],
-          },
+          ...(desktop
+            ? []
+            : [
+                {
+                  id: 'file',
+                  label: t('sheetEditor.groupFile'),
+                  items: [
+                    item('file.new', t('sheetEditor.newWorkbook'), <FilePlus size={18} />),
+                    item('file.open', t('sheetEditor.open'), <FolderOpen size={18} />),
+                    item('file.save', t('sheetEditor.save'), <Save size={18} />),
+                    item('file.saveAs', t('commands.file.saveAs'), <Save size={s} />, 'small'),
+                    item(
+                      'file.exportPdf',
+                      t('sheetEditor.exportPdf'),
+                      <FileDown size={s} />,
+                      'small',
+                    ),
+                    item('file.print', t('sheetEditor.print'), <Printer size={s} />, 'small'),
+                  ],
+                },
+                {
+                  id: 'history',
+                  label: t('ribbon.groups.history'),
+                  items: [b.mini('edit.undo'), b.mini('edit.redo')],
+                },
+              ]),
           {
             id: 'clipboard',
             label: t('ribbon.groups.clipboard'),
+            smallColumns: true,
             launcher: {
               id: 'edit.clipboardPanel',
               label: t('clipHistory.open'),
               onSelect: () => setClipPanel((o) => !o),
             },
             items: [
-              item('edit.paste', t('sheetEditor.paste'), <ClipboardPaste size={18} />),
-              item(
-                'edit.pasteSpecial',
-                t('sheetEditor.pasteSpecial.title'),
-                <ClipboardList size={s} />,
-                'small',
-              ),
-              item('edit.cut', t('sheetEditor.cut'), <Scissors size={s} />, 'small'),
-              item('edit.copy', t('sheetEditor.copy'), <Copy size={s} />, 'small'),
-              item('format.painter', t('sheetEditor.painter'), <Paintbrush size={s} />, 'small'),
-              item('edit.undo', t('sheetEditor.undo'), <Undo2 size={s} />, 'small'),
-              item('edit.redo', t('sheetEditor.redo'), <Redo2 size={s} />, 'small'),
+              b.big('edit.paste', { menu: b.menu('edit.paste', 'edit.pasteSpecial') }),
+              b.mini('edit.cut'),
+              b.mini('edit.copy'),
+              b.mini('format.painter'),
             ],
           },
           {
             id: 'font',
             label: t('sheetEditor.groupFont'),
+            launcher: b.launcher('format.fontTab'),
             items: twoRows(FONT_TOP_ROW, [
               {
                 ...item('format.fontName', t('sheetEditor.fontName'), null, 'small'),
@@ -6354,7 +6347,9 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
               },
               item('format.bold', t('sheetEditor.bold'), <Bold size={s} />, 'small'),
               item('format.italic', t('sheetEditor.italic'), <Italic size={s} />, 'small'),
-              item('format.underline', t('sheetEditor.underline'), <Underline size={s} />, 'small'),
+              b.mini('format.underline', {
+                menu: b.menu('format.underline', 'format.doubleUnderline'),
+              }),
               item('format.fontGrow', t('sheetEditor.fontGrow'), <AArrowUp size={s} />, 'small'),
               item(
                 'format.fontShrink',
@@ -6439,79 +6434,27 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
           {
             id: 'alignment',
             label: t('sheetEditor.groupAlignment'),
-            items: [
-              item(
-                'format.alignLeft',
-                t('sheetEditor.alignLeft'),
-                <TextAlignStart size={s} />,
-                'small',
-              ),
-              item(
-                'format.alignCenter',
-                t('sheetEditor.alignCenter'),
-                <TextAlignCenter size={s} />,
-                'small',
-              ),
-              item(
-                'format.alignRight',
-                t('sheetEditor.alignRight'),
-                <TextAlignEnd size={s} />,
-                'small',
-              ),
-              item(
-                'format.alignTop',
-                t('sheetEditor.alignTop'),
-                <ArrowUpToLine size={s} />,
-                'small',
-              ),
-              item(
-                'format.alignMiddle',
-                t('sheetEditor.alignMiddle'),
-                <AlignVerticalJustifyCenter size={s} />,
-                'small',
-              ),
-              item(
-                'format.alignBottom',
-                t('sheetEditor.alignBottom'),
-                <ArrowDownToLine size={s} />,
-                'small',
-              ),
-              item(
-                'format.orientation',
-                t('sheetEditor.orientation.title'),
-                <RotateCcw size={s} />,
-                'small',
-              ),
-              item('format.wrap', t('sheetEditor.wrap'), <TextWrap size={s} />, 'small'),
-              item(
-                'format.mergeCenter',
-                t('sheetEditor.mergeCenter'),
-                <TableCellsMerge size={s} />,
-                'small',
-              ),
-              item(
-                'format.mergeMenu',
-                t('sheetEditor.mergeMenu'),
-                <ChevronDown size={12} />,
-                'small',
-              ),
-              item(
-                'format.indentInc',
-                t('sheetEditor.indentInc'),
-                <ListIndentIncrease size={s} />,
-                'small',
-              ),
-              item(
-                'format.indentDec',
-                t('sheetEditor.indentDec'),
-                <ListIndentDecrease size={s} />,
-                'small',
-              ),
-            ],
+            compactFirst: true,
+            launcher: b.launcher('format.alignTab'),
+            items: twoRows(ALIGN_TOP_ROW, [
+              b.mini('format.alignTop'),
+              b.mini('format.alignMiddle'),
+              b.mini('format.alignBottom'),
+              b.mini('format.orientation', { opensPanel: true }),
+              b.named('format.wrap'),
+              b.mini('format.alignLeft'),
+              b.mini('format.alignCenter'),
+              b.mini('format.alignRight'),
+              b.mini('format.indentDec'),
+              b.mini('format.indentInc'),
+              b.named('format.mergeCenter', { menu: listed('merge') }),
+            ]),
           },
           {
             id: 'number',
             label: t('sheetEditor.groupNumber'),
+            compactFirst: true,
+            launcher: b.launcher('format.numberTab'),
             items: twoRows(NUMBER_TOP_ROW, [
               {
                 ...item('format.numberFormatBox', t('sheetEditor.numberFormatBox'), null, 'small'),
@@ -6528,274 +6471,97 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
                   />
                 ),
               },
-              item(
-                'format.numberFormat',
-                t('sheetEditor.numberFormat'),
-                <Hash size={s} />,
-                'small',
-              ),
-              item('format.currency', t('sheetEditor.currency'), <Coins size={s} />, 'small'),
-              item('format.percent', t('sheetEditor.percent'), <Percent size={s} />, 'small'),
-              item('format.comma', t('sheetEditor.comma'), <Hash size={s} />, 'small'),
-              item(
-                'format.decimalInc',
-                t('sheetEditor.decimalInc'),
-                <DecimalsArrowRight size={s} />,
-                'small',
-              ),
-              item(
-                'format.decimalDec',
-                t('sheetEditor.decimalDec'),
-                <DecimalsArrowLeft size={s} />,
-                'small',
-              ),
+              b.mini('format.currency', {
+                menu: b.menu(
+                  ...Object.keys(ACCOUNTING_CURRENCIES).map((x) => `format.accounting${x}`),
+                  'format.numberTab',
+                ),
+              }),
+              b.mini('format.percent'),
+              b.mini('format.comma'),
+              b.mini('format.decimalInc', { compactRow: 3 }),
+              b.mini('format.decimalDec', { compactRow: 3 }),
             ]),
           },
           {
             id: 'styles',
             label: t('sheetEditor.groupStyles'),
+            smallColumns: true,
             items: [
-              item('format.cellStyles', t('sheetEditor.cellStyles'), <Palette size={18} />),
-              item(
-                'format.conditional',
-                t('sheetEditor.conditional'),
-                <Highlighter size={s} />,
-                'small',
+              b.drop(
+                b.named('format.conditionalMenu'),
+                b.menu('format.conditional', 'format.conditionalManage', 'format.clearConditional'),
               ),
-              item(
-                'format.conditionalManage',
-                t('sheetEditor.cfm.manage'),
-                <ListOrdered size={s} />,
-                'small',
-              ),
-              item(
-                'format.clearConditional',
-                t('sheetEditor.clearConditional'),
-                <Eraser size={s} />,
-                'small',
-              ),
-              item('format.cells', t('sheetEditor.fmt.title'), <PencilLine size={s} />, 'small'),
-              item('format.clear', t('sheetEditor.clearFormats'), <Eraser size={s} />, 'small'),
+              b.named('insert.table', {
+                label: t('sheetRibbon.formatTable'),
+                iconName: 'sheet.formatTable',
+              }),
+              b.named('format.cellStyles', { opensPanel: true }),
             ],
           },
           {
             id: 'cells',
             label: t('sheetEditor.groupCells'),
+            smallColumns: true,
             items: [
-              item('cells.insert', t('sheetEditor.insertCells'), <Plus size={s} />, 'small'),
-              item(
-                'cells.insertMenu',
-                t('sheetEditor.insertMenu'),
-                <ChevronDown size={12} />,
-                'small',
-              ),
-              item('cells.delete', t('sheetEditor.deleteCells'), <Trash2 size={s} />, 'small'),
-              item(
-                'cells.deleteMenu',
-                t('sheetEditor.deleteMenu'),
-                <ChevronDown size={12} />,
-                'small',
-              ),
-              item(
-                'cells.formatMenu',
-                t('sheetEditor.cellFormatMenu'),
-                <Rows3 size={s} />,
-                'small',
-              ),
+              b.named('cells.insert', { menu: listed('insert') }),
+              b.named('cells.delete', { menu: listed('delete') }),
+              b.drop(b.named('cells.formatMenu'), listed('cellFormat')),
             ],
           },
           {
             id: 'editing',
             label: t('sheetEditor.groupEditing'),
+            smallColumns: true,
+            compactColumns: true,
+            compactFirst: true,
             items: [
-              item('formula.autoSum', t('autoSum.button'), <Sigma size={s} />, 'small'),
-              item('formula.autoSumMenu', t('autoSum.menu'), <ChevronDown size={12} />, 'small'),
-              item('edit.clear', t('sheetEditor.clear'), <Eraser size={s} />, 'small'),
-              item(
-                'edit.clearMenu',
-                t('sheetEditor.clearMenu'),
-                <ChevronDown size={12} />,
-                'small',
+              b.named('formula.autoSum', { menu: b.autoSumMenu() }),
+              b.drop(
+                b.named('edit.fillMenu'),
+                b.menu('edit.fillDown', 'edit.fillRight', 'edit.fillSeries', 'data.flashFill'),
               ),
-              item(
-                'edit.fillDown',
-                t('sheetEditor.fillDown'),
-                <ArrowDownToLine size={s} />,
-                'small',
+              b.drop(b.named('edit.clearMenu'), listed('clear')),
+              b.drop(
+                b.big('data.sortFilterMenu'),
+                b.menu(
+                  'data.sortAsc',
+                  'data.sortDesc',
+                  'data.sort',
+                  'data.filter',
+                  'data.showAllData',
+                ),
               ),
-              item(
-                'edit.fillRight',
-                t('sheetEditor.fillRight'),
-                <ArrowRightToLine size={s} />,
-                'small',
-              ),
-              item(
-                'edit.fillSeries',
-                t('sheetEditor.series.title'),
-                <ListOrdered size={s} />,
-                'small',
-              ),
-              item('edit.find', t('sheetEditor.find.title'), <Search size={s} />, 'small'),
-              item(
-                'edit.replace',
-                t('sheetEditor.find.replaceTitle'),
-                <Replace size={s} />,
-                'small',
-              ),
-              item('edit.goto', t('sheetEditor.goto.title'), <LocateFixed size={s} />, 'small'),
+              b.drop(b.big('edit.findMenu'), b.menu('edit.find', 'edit.replace', 'edit.goto')),
             ],
           },
           {
             id: 'voice',
             label: t('ribbon.groups.speech'),
-            items: [item('edit.dictate', t('commands.edit.dictate'), <Mic size={18} />)],
+            items: [b.big('edit.dictate')],
           },
         ],
       },
-      {
-        id: 'insert',
-        label: t('ribbon.tabs.insert'),
-        groups: [
-          {
-            id: 'charts',
-            label: t('sheetEditor.groupCharts'),
-            items: [
-              item('insert.chart', t('sheetEditor.chart.insert'), <ChartColumn size={18} />),
-              item(
-                'insert.chartRecommended',
-                t('quickAnalysis.recommended.command'),
-                <ChartColumn size={16} />,
-                'small',
-              ),
-              item('format.quickAnalysis', t('quickAnalysis.button'), <Zap size={16} />, 'small'),
-              item('insert.smartart', t('slideEditor.smartart.button'), <Network size={18} />),
-              item('insert.sparklines', t('sparkline.insert'), <ChartSpline size={18} />),
-              item(
-                'insert.pictureInCell',
-                t('sheetEditor.cellMedia.pictureInCell'),
-                <ImagePlus size={18} />,
-              ),
-              item(
-                'insert.checkbox',
-                t('sheetEditor.cellMedia.checkbox'),
-                <SquareCheck size={s} />,
-                'small',
-              ),
-              item(
-                'cell.pictureAltText',
-                t('sheetEditor.cellMedia.altText'),
-                <ScanText size={s} />,
-                'small',
-              ),
-              item(
-                'cell.pictureRemoveBackground',
-                t('pictureTools.removeBackground'),
-                <Eraser size={s} />,
-                'small',
-              ),
-              item(
-                'review.comments',
-                t('sheetEditor.comments.title'),
-                <MessageSquareText size={18} />,
-              ),
-              item(
-                'chart.edit',
-                t('sheetEditor.chart.editTitle'),
-                <PencilLine size={s} />,
-                'small',
-              ),
-              item('chart.delete', t('sheetEditor.chart.delete'), <Trash size={s} />, 'small'),
-            ],
-          },
-          {
-            id: 'tables',
-            label: t('sheetEditor.groupTables'),
-            items: [
-              item('insert.pivot', t('sheetEditor.pivot.insert'), <TableProperties size={18} />),
-              item('insert.table', t('sheetEditor.table.insert'), <Table2 size={18} />),
-              item('insert.slicer', t('sheetEditor.slicer.insert'), <ListFilter size={18} />),
-              item(
-                'insert.timeline',
-                t('sheetSlicer.insertTimeline'),
-                <CalendarRange size={s} />,
-                'small',
-              ),
-              item(
-                'slicer.settings',
-                t('sheetSlicer.frameOptions'),
-                <Settings2 size={s} />,
-                'small',
-              ),
-              item('slicer.delete', t('sheetSlicer.frameDelete'), <Trash2 size={s} />, 'small'),
-              item(
-                'pivot.options',
-                t('sheetEditor.pivot.options'),
-                <Settings2 size={s} />,
-                'small',
-              ),
-              item(
-                'pivot.refresh',
-                t('sheetEditor.pivot.refresh'),
-                <RefreshCw size={s} />,
-                'small',
-              ),
-              item(
-                'pivot.fieldList',
-                t('sheetEditor.pivot.fieldList'),
-                <ListTree size={s} />,
-                'small',
-              ),
-            ],
-          },
-          {
-            id: 'formControls',
-            label: t('sheetEditor.formControl.group'),
-            items: [
-              ...INSERTABLE.map((kind) =>
-                item(
-                  `insert.formControl.${kind}`,
-                  t(`sheetEditor.formControl.kinds.${kind}`),
-                  {
-                    button: <RectangleHorizontal size={s} />,
-                    checkBox: <SquareCheck size={s} />,
-                    optionButton: <CircleDot size={s} />,
-                    comboBox: <SquareChevronDown size={s} />,
-                    listBox: <List size={s} />,
-                    scrollBar: <GalleryVertical size={s} />,
-                    spinner: <ChevronsUpDown size={s} />,
-                    groupBox: <SquareDashed size={s} />,
-                    label: <Type size={s} />,
-                    activeX: null,
-                  }[kind],
-                  'small',
-                ),
-              ),
-              item(
-                'formControl.format',
-                t('sheetEditor.formControl.format'),
-                <SlidersHorizontal size={s} />,
-                'small',
-              ),
-              item(
-                'formControl.delete',
-                t('sheetEditor.formControl.delete'),
-                <Trash size={s} />,
-                'small',
-              ),
-            ],
-          },
-          {
-            id: 'symbols',
-            label: t('ribbon.groups.symbols'),
-            items: [
-              item('insert.symbol', t('commands.insert.symbol'), <Omega size={18} />),
-              item('insert.icon', t('commands.insert.icon'), <Shapes size={18} />),
-            ],
-          },
-        ],
-      },
-      {
+      ...sheetRibbonTabs({
+        t,
+        item,
+        host: host ?? null,
+        sheet,
+        revision,
+        exec: (cmd) => exec(cmd),
+        hasWorkbook: !!state?.hasWorkbook,
+        frameSelected: !!state && registry.isEnabled('slicer.settings', state),
+        sheetProtected: !!state?.sheetProtected,
+        structureLocked: !!state?.structureLocked,
+        frozen: frozenPanes,
+        insertFunction,
+      }),
+    ];
+    // PivotTable contextual tab while the active cell is in a pivot table.
+    if (state && state.pivot !== null) {
+      tabs.push({
         id: 'pivot',
+        context: 'pivot',
         label: t('sheetEditor.pivot.tab'),
         groups: [
           {
@@ -6934,512 +6700,8 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
             ],
           },
         ],
-      },
-      {
-        id: 'formulas',
-        label: t('sheetAudit.tab'),
-        groups: [
-          {
-            id: 'functionLibrary',
-            label: t('autoSum.group'),
-            items: [
-              item(
-                'formula.insertFunction',
-                t('autoSum.insertFunction.title'),
-                <SquareFunction size={18} />,
-              ),
-              item('formula.autoSum', t('autoSum.button'), <Sigma size={18} />),
-              item('formula.autoSumMenu', t('autoSum.menu'), <ChevronDown size={12} />, 'small'),
-            ],
-          },
-          {
-            id: 'definedNames',
-            label: t('sheetNames.group'),
-            items: [
-              item('formulas.nameManager', t('sheetNames.manager'), <Tags size={18} />),
-              item('formulas.defineName', t('sheetNames.define'), <Tag size={s} />, 'small'),
-              item(
-                'formulas.createFromSelection',
-                t('sheetNames.createFromSelection'),
-                <TableProperties size={s} />,
-                'small',
-              ),
-            ],
-          },
-          {
-            id: 'formulaAudit',
-            label: t('sheetAudit.groupAudit'),
-            items: [
-              item(
-                'formulas.tracePrecedents',
-                t('sheetAudit.tracePrecedents'),
-                <AuditIcons.precedents size={s} />,
-                'small',
-              ),
-              item(
-                'formulas.traceDependents',
-                t('sheetAudit.traceDependents'),
-                <AuditIcons.dependents size={s} />,
-                'small',
-              ),
-              item(
-                'formulas.removeArrows',
-                t('sheetAudit.removeArrows'),
-                <AuditIcons.removeArrows size={s} />,
-                'small',
-              ),
-              item(
-                'formulas.errorCheck',
-                t('sheetAudit.errorCheck'),
-                <AuditIcons.errors size={18} />,
-              ),
-              item(
-                'formulas.evaluate',
-                t('sheetAudit.evaluate'),
-                <AuditIcons.evaluate size={18} />,
-              ),
-              item('formulas.watch', t('sheetAudit.watch'), <AuditIcons.watch size={18} />),
-              // Show formulas (Ctrl+`) also sits with the auditing tools.
-              item(
-                'view.showFormulas',
-                t('sheetViews.showFormulas'),
-                <SquareFunction size={s} />,
-                'small',
-              ),
-            ],
-          },
-          {
-            id: 'calculation',
-            label: t('sheetAudit.groupCalc'),
-            items: [
-              item(
-                'formulas.calcOptions',
-                t('sheetAudit.options'),
-                <AuditIcons.options size={18} />,
-              ),
-              item(
-                'formulas.calcNow',
-                t('sheetAudit.calcNow'),
-                <AuditIcons.calcNow size={s} />,
-                'small',
-              ),
-              item(
-                'formulas.calcSheet',
-                t('sheetAudit.calcSheet'),
-                <AuditIcons.calcSheet size={s} />,
-                'small',
-              ),
-              item(
-                'formulas.calcFull',
-                t('sheetAudit.calcFull'),
-                <AuditIcons.calcFull size={s} />,
-                'small',
-              ),
-            ],
-          },
-        ],
-      },
-      {
-        id: 'data',
-        label: t('sheetEditor.tabData'),
-        groups: [
-          {
-            id: 'getData',
-            label: t('sheetQuery.group'),
-            items: [
-              item('data.fromCsv', t('sheetQuery.ribbon.fromCsv'), <FileText size={18} />),
-              item('data.fromJson', t('sheetQuery.ribbon.fromJson'), <Braces size={s} />, 'small'),
-              item('data.fromXml', t('sheetQuery.ribbon.fromXml'), <FileCode size={s} />, 'small'),
-              item(
-                'data.fromWorkbook',
-                t('sheetQuery.ribbon.fromWorkbook'),
-                <FileSpreadsheet size={s} />,
-                'small',
-              ),
-              item(
-                'data.fromFolder',
-                t('sheetQuery.ribbon.fromFolder'),
-                <FolderOpen size={s} />,
-                'small',
-              ),
-              item('data.fromWeb', t('sheetQuery.ribbon.fromWeb'), <Globe size={s} />, 'small'),
-              item('data.queries', t('sheetQuery.ribbon.queries'), <Database size={18} />),
-              item('data.refreshAll', t('sheetQuery.ribbon.refreshAll'), <RefreshCw size={18} />),
-              item('data.editLinks', t('sheetLinks.command'), <Link2 size={s} />, 'small'),
-            ],
-          },
-          {
-            id: 'dataModel',
-            label: t('sheetModel.group'),
-            items: [
-              item('data.modelTables', t('sheetModel.ribbon.tables'), <Database size={18} />),
-              item(
-                'data.modelRelationships',
-                t('sheetModel.ribbon.relationships'),
-                <Network size={s} />,
-                'small',
-              ),
-              item(
-                'data.modelMeasures',
-                t('sheetModel.ribbon.measures'),
-                <Sigma size={s} />,
-                'small',
-              ),
-              item(
-                'data.modelPivot',
-                t('sheetModel.ribbon.pivot'),
-                <TableProperties size={s} />,
-                'small',
-              ),
-            ],
-          },
-          {
-            id: 'sortFilter',
-            label: t('sheetEditor.groupSortFilter'),
-            items: [
-              item('data.sortAsc', t('sheetEditor.sortAsc'), <ArrowDownAZ size={s} />, 'small'),
-              item('data.sortDesc', t('sheetEditor.sortDesc'), <ArrowDownZA size={s} />, 'small'),
-              item('data.sort', t('sheetEditor.sort.title'), <ArrowUpDown size={18} />),
-              item('data.filter', t('sheetEditor.filter.toggle'), <Funnel size={18} />),
-              item('data.advancedFilter', t('sheetEditor.adv.title'), <FunnelPlus size={18} />),
-              item('data.showAllData', t('sheetEditor.adv.showAll'), <FunnelX size={18} />),
-            ],
-          },
-          {
-            id: 'tools',
-            label: t('sheetEditor.groupDataTools'),
-            items: [
-              item('data.validation', t('sheetEditor.dv.title'), <ShieldCheck size={18} />),
-              item('data.flashFill', t('sheetEditor.flashFill.title'), <Sparkles size={18} />),
-              item('data.goalSeek', t('sheetEditor.goalSeek.title'), <Target size={18} />),
-              item('data.scenarios', t('sheetEditor.scenario.title'), <Layers size={18} />),
-              item('data.dataTable', t('sheetEditor.dataTable.title'), <Grid3x3 size={18} />),
-              item('data.solver', t('sheetEditor.solver.title'), <Calculator size={18} />),
-              item(
-                'data.textToColumns',
-                t('sheetEditor.dataTools.split.title'),
-                <Columns3 size={s} />,
-                'small',
-              ),
-              item(
-                'data.removeDuplicates',
-                t('sheetEditor.dataTools.dedupe.title'),
-                <CopyX size={s} />,
-                'small',
-              ),
-              item(
-                'data.consolidate',
-                t('sheetEditor.dataTools.consolidate.title'),
-                <Combine size={s} />,
-                'small',
-              ),
-              item(
-                'data.circleInvalid',
-                t('sheetEditor.dataTools.invalid.circle'),
-                <CircleSlash size={s} />,
-                'small',
-              ),
-              item(
-                'data.clearCircles',
-                t('sheetEditor.dataTools.invalid.clear'),
-                <Eraser size={s} />,
-                'small',
-              ),
-            ],
-          },
-          {
-            id: 'outline',
-            label: t('sheetEditor.groupOutline'),
-            items: [
-              item('data.subtotal', t('sheetEditor.dataTools.subtotal.title'), <Sigma size={18} />),
-              item(
-                'data.groupRows',
-                t('sheetEditor.dataTools.outline.groupRows'),
-                <Group size={s} />,
-                'small',
-              ),
-              item(
-                'data.ungroupRows',
-                t('sheetEditor.dataTools.outline.ungroupRows'),
-                <Ungroup size={s} />,
-                'small',
-              ),
-              item(
-                'data.groupCols',
-                t('sheetEditor.dataTools.outline.groupCols'),
-                <Group size={s} />,
-                'small',
-              ),
-              item(
-                'data.ungroupCols',
-                t('sheetEditor.dataTools.outline.ungroupCols'),
-                <Ungroup size={s} />,
-                'small',
-              ),
-              item(
-                'data.autoOutline',
-                t('sheetEditor.dataTools.outline.auto'),
-                <WandSparkles size={s} />,
-                'small',
-              ),
-              item(
-                'data.clearOutline',
-                t('sheetEditor.dataTools.outline.clear'),
-                <ListX size={s} />,
-                'small',
-              ),
-              item(
-                'data.collapseOutline',
-                t('sheetEditor.dataTools.outline.collapse'),
-                <ChevronsDownUp size={s} />,
-                'small',
-              ),
-              item(
-                'data.expandOutline',
-                t('sheetEditor.dataTools.outline.expand'),
-                <ChevronsUpDown size={s} />,
-                'small',
-              ),
-              item(
-                'data.showDetail',
-                t('sheetOutline.showDetail'),
-                <SquarePlus size={s} />,
-                'small',
-              ),
-              item(
-                'data.hideDetail',
-                t('sheetOutline.hideDetail'),
-                <SquareMinus size={s} />,
-                'small',
-              ),
-            ],
-          },
-          {
-            id: 'analysis',
-            label: t('sheetEditor.groupAnalysis'),
-            items: [item('data.analysis', t('sheetEditor.analysis.title'), <Sigma size={18} />)],
-          },
-        ],
-      },
-      {
-        id: 'page',
-        label: t('sheetEditor.tabPage'),
-        groups: [
-          {
-            id: 'pageSetup',
-            label: t('sheetEditor.groupPageSetup'),
-            items: [
-              item('page.setup', t('sheetEditor.page.title'), <FileCog size={18} />),
-              item('page.setPrintArea', t('sheetEditor.page.setArea'), <Rows2 size={s} />, 'small'),
-              item(
-                'page.clearPrintArea',
-                t('sheetEditor.page.clearArea'),
-                <Eraser size={s} />,
-                'small',
-              ),
-              item('file.exportPdf', t('sheetEditor.exportPdf'), <FileDown size={s} />, 'small'),
-              item('page.preview', t('sheetEditor.printSetup.preview'), <Eye size={s} />, 'small'),
-              item(
-                'page.insertBreak',
-                t('sheetEditor.printSetup.insertBreak'),
-                <SeparatorHorizontal size={s} />,
-                'small',
-              ),
-              item(
-                'page.removeBreak',
-                t('sheetEditor.printSetup.removeBreak'),
-                <SeparatorHorizontal size={s} />,
-                'small',
-              ),
-              item(
-                'page.resetBreaks',
-                t('sheetEditor.printSetup.resetBreaks'),
-                <Eraser size={s} />,
-                'small',
-              ),
-            ],
-          },
-        ],
-      },
-      {
-        id: 'review',
-        label: t('ribbon.tabs.review'),
-        groups: [
-          {
-            id: 'protect',
-            label: t('sheetEditor.protection.group'),
-            items: [
-              item(
-                'review.protectSheet',
-                state?.sheetProtected
-                  ? t('sheetEditor.protection.unprotectSheet')
-                  : t('sheetEditor.protection.protectSheet'),
-                state?.sheetProtected ? <LockOpen size={18} /> : <Lock size={18} />,
-              ),
-              item(
-                'review.protectWorkbook',
-                state?.structureLocked
-                  ? t('sheetEditor.protection.unprotectWorkbook')
-                  : t('sheetEditor.protection.protectWorkbook'),
-                <ShieldCheck size={18} />,
-              ),
-              item(
-                'format.lockCell',
-                t('sheetEditor.protection.lockCell'),
-                <Lock size={s} />,
-                'small',
-              ),
-              item(
-                'review.savePassword',
-                t('commands.review.savePassword'),
-                <KeyRound size={s} />,
-                'small',
-              ),
-              item('file.protect', t('protect.cmd.protect'), <ShieldCheck size={s} />, 'small'),
-            ],
-          },
-          {
-            id: 'check',
-            label: t('inspect.title'),
-            items: [
-              item('review.checkDocument', t('inspect.command'), <ClipboardCheck size={18} />),
-            ],
-          },
-          {
-            id: 'versions',
-            label: t('versions.group'),
-            items: [item('review.versions', t('versions.showChanges'), <History size={18} />)],
-          },
-          {
-            id: 'proofing',
-            label: t('ribbon.groups.proofing'),
-            items: [
-              item(
-                'review.spellingDialog',
-                t('commands.review.spellingDialog'),
-                <SpellCheck size={18} />,
-              ),
-              item(
-                'review.spelling',
-                t('commands.review.spelling'),
-                <SpellCheck size={s} />,
-                'small',
-              ),
-              item('review.thesaurus', t('commands.review.thesaurus'), <BookA size={s} />, 'small'),
-            ],
-          },
-          {
-            id: 'speech',
-            label: t('ribbon.groups.speech'),
-            items: [
-              item('review.readAloud', t('commands.review.readAloud'), <Volume2 size={18} />),
-            ],
-          },
-          {
-            id: 'language',
-            label: t('ribbon.groups.language'),
-            items: [
-              item('review.translate', t('commands.review.translate'), <Languages size={18} />),
-              item(
-                'review.translateCells',
-                t('commands.review.translateCells'),
-                <Languages size={s} />,
-                'small',
-              ),
-              item(
-                'review.translateCellsInPlace',
-                t('commands.review.translateCellsInPlace'),
-                <Languages size={s} />,
-                'small',
-              ),
-            ],
-          },
-          {
-            id: 'ai',
-            label: t('ribbon.groups.ai'),
-            items: [item('ai.pane', t('commands.ai.pane'), <Sparkles size={18} />)],
-          },
-        ],
-      },
-      {
-        id: 'view',
-        label: t('ribbon.tabs.view'),
-        groups: [
-          {
-            id: 'freeze',
-            label: t('sheetEditor.groupFreeze'),
-            items: [
-              item(
-                'view.freezePanes',
-                (info?.sheets[sheet]?.frozenRows ?? 0) + (info?.sheets[sheet]?.frozenCols ?? 0) > 0
-                  ? t('sheetEditor.unfreeze')
-                  : t('sheetEditor.freezePanes'),
-                <Snowflake size={18} />,
-              ),
-              item(
-                'view.freezeTopRow',
-                t('sheetEditor.freezeTopRow'),
-                <PanelTop size={s} />,
-                'small',
-              ),
-              item(
-                'view.freezeFirstCol',
-                t('sheetEditor.freezeFirstCol'),
-                <PanelLeft size={s} />,
-                'small',
-              ),
-              item('view.unfreeze', t('sheetEditor.unfreeze'), <Columns2 size={s} />, 'small'),
-            ],
-          },
-          {
-            id: 'zoom',
-            label: t('sheetEditor.groupZoom'),
-            items: [
-              item('view.zoomIn', t('sheetEditor.zoomIn'), <ZoomIn size={s} />, 'small'),
-              item('view.zoomOut', t('sheetEditor.zoomOut'), <ZoomOut size={s} />, 'small'),
-            ],
-          },
-          ...sheetViewTabGroups(t, item),
-          {
-            id: 'window',
-            label: t('ribbon.groups.window'),
-            items: [
-              item('window.new', t('commands.window.new'), <AppWindow size={18} />),
-              item('window.arrangeAll', t('commands.window.arrangeAll'), <LayoutGrid size={18} />),
-              item('window.split', t('commands.window.split'), <Rows2 size={18} />),
-              item(
-                'window.sideBySide',
-                t('commands.window.sideBySide'),
-                <Columns2 size={s} />,
-                'small',
-              ),
-              item(
-                'window.syncScroll',
-                t('commands.window.syncScroll'),
-                <ArrowDownUp size={s} />,
-                'small',
-              ),
-              item(
-                'window.resetPosition',
-                t('commands.window.resetPosition'),
-                <RotateCcw size={s} />,
-                'small',
-              ),
-            ],
-          },
-          {
-            id: 'automation',
-            label: t('ribbon.groups.automation'),
-            items: [
-              item('script.editor', t('commands.view.scriptEditor'), <SquareTerminal size={18} />),
-              item('script.record', t('commands.view.recordScript'), <CircleDot size={18} />),
-              item('script.convertVba', t('commands.view.convertVba'), <FileCode2 size={18} />),
-              item('script.viewMacros', t('commands.view.viewMacros'), <FileSearch size={18} />),
-            ],
-          },
-        ],
-      },
-    ];
+      });
+    }
     // Sparkline contextual tab (SHEET-SPARK-001) while the active cell shows a sparkline.
     if (state?.sparkline) {
       tabs.push({
@@ -7495,6 +6757,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         context: 'chart',
         label: t('chartDesign.tab'),
         groups: [
+          b.group('chartData', [b.big('chart.edit'), b.big('chart.delete')]),
           chartElementsGroup({
             t,
             info: chartInfo?.elements,
@@ -7556,7 +6819,9 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     formatSel,
     focusInput,
     lastUsed,
-    info,
+    revision,
+    frozenPanes,
+    insertFunction,
     smartApi,
   ]);
 
@@ -7589,14 +6854,16 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
   useEffect(() => {
     ribbonTabsRef.current = shownTabs;
   });
-  // Command search also finds the commands of the Home drop-down menus (insert / delete
-  // sheet, row height, merge across, …) that have no button of their own.
+  // Command search also finds the commands that have no button or menu entry.
   const onRibbon = new Set(
-    shownTabs.flatMap((tab) => tab.groups.flatMap((g) => g.items.map((i) => i.id))),
+    shownTabs
+      .flatMap((tab) => tab.groups.flatMap((g) => g.items.flatMap((i) => [i, ...(i.menu ?? [])])))
+      .map((i) => i.id),
   );
-  const menuCommands = Object.values(COMMAND_MENUS)
-    .flat()
-    .filter(([id], i, all) => !onRibbon.has(id) && all.findIndex(([x]) => x === id) === i);
+  const menuCommands = SEARCH_ONLY.filter((id) => !onRibbon.has(id)).map((id): [string, string] => [
+    id,
+    `sheetRibbon.cmd.${id}`,
+  ]);
   const searchTabs: RibbonTab[] = [
     ...shownTabs,
     {
@@ -7720,22 +6987,11 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
 
   const menuItems = (kind: string): MenuItem[] => {
     switch (kind) {
-      case 'autoSum':
-        return [
-          ...AUTO_SUM_FUNCTIONS.map((f) => ({ id: f, label: t(`autoSum.fn.${f}`) })),
-          { id: 'more', label: t('autoSum.more') },
-        ];
       case 'borders':
         return [
           ...Object.keys(BORDER_MENU).map((p) => ({ id: p, label: t(`sheetEditor.border.${p}`) })),
           { id: 'more', label: t('sheetEditor.border.more') },
         ];
-      case 'clear':
-      case 'merge':
-      case 'insert':
-      case 'delete':
-      case 'cellFormat':
-        return (COMMAND_MENUS[kind] ?? []).map(([id, label]) => ({ id, label: t(label) }));
       case 'orientation':
         return [
           ...Object.keys(ORIENTATIONS).map((id) => ({
@@ -7788,20 +7044,6 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     });
   };
   const pickMenu = (kind: string, id: string) => {
-    if (kind === 'autoSum') {
-      if (id === 'more') {
-        run('formula.insertFunction');
-        return;
-      }
-      focusInput();
-      run(AUTO_SUM_COMMANDS[id as AutoSumFunction]);
-      return;
-    }
-    if (COMMAND_MENUS[kind]) {
-      focusInput();
-      run(id);
-      return;
-    }
     if (kind === 'orientation') {
       if (id === 'more') {
         setDialog({ kind: 'format', tab: 'alignment' });
@@ -9705,6 +8947,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       {dialog?.kind === 'sparklineInsert' && (
         <InsertSparklinesDialog
           sheet={sheet}
+          initialType={dialog.type}
           selection={rangeOf(selection)}
           exec={(cmd) => exec(cmd)}
           onClose={common.onClose}
@@ -9809,11 +9052,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       {fnDialog && (
         <InsertFunctionDialog
           query={query}
-          onInsert={(name) => {
-            // `=NAME()` with the caret between the parentheses.
-            const text = `=${name}()`;
-            proposeFormula(selection.active, text, text.length - 1, text.length - 1);
-          }}
+          onInsert={insertFunction}
           onClose={() => {
             setFnDialog(false);
             focusInput();
@@ -10050,6 +9289,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       {dialog?.kind === 'pageSetup' && (
         <PageSetupDialog
           {...common}
+          initialTab={dialog.tab}
           range={toRange(r)}
           pickFile={(accept) => platform.files.openFile(accept)}
         />

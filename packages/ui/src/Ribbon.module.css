@@ -331,6 +331,18 @@
   height: 16px;
 }
 
+:global([data-density='touch']) .smallArrow {
+  width: 40px;
+}
+
+/* Arrow of a command that opens a menu: below a large name, after a small one. */
+.dropArrow {
+  flex: none;
+}
+.button.small .dropArrow {
+  margin-left: -1px;
+}
+
 .button:hover:not([aria-disabled='true']) {
   background: var(--bo-hover);
 }

@@ -93,7 +93,7 @@ export function FontNameBox(props: {
       list={SHEET_FONTS}
       label={t('sheetEditor.fontName')}
       testId="sheet-font-name"
-      width={104}
+      width={125}
       valid={(v) => v.trim().length > 0}
     />
   );
@@ -116,7 +116,7 @@ export function FontSizeBox(props: {
       list={SHEET_FONT_SIZES.map(String)}
       label={t('sheetEditor.fontSizeBox')}
       testId="sheet-font-size"
-      width={44}
+      width={59}
       valid={(v) => Number.isFinite(num(v)) && num(v) >= 1 && num(v) <= 409}
       onApply={(v) => props.onApply(Math.round(num(v) * 2) / 2)}
     />
@@ -217,7 +217,7 @@ export function NumberFormatBox({
   return (
     <select
       className={styles.ribbonBox}
-      style={{ width: 116 }}
+      style={{ width: 100 }}
       data-testid="sheet-number-format"
       aria-label={label}
       title={label}

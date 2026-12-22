@@ -40,8 +40,7 @@ test('BlueSheet: group a pivot date field by month, outline layout, % of total, 
   // Format the dates (dd/mm/yyyy) so the field list treats them as dates.
   await goTo(page, 'A2:A5');
   await page.getByRole('tab', { name: 'Trang đầu' }).click();
-  await page.locator('[data-command="format.numberFormat"]').click();
-  await page.locator('[data-menu="dd/mm/yyyy"]').click();
+  await page.getByTestId('sheet-number-format').selectOption('date');
   await expect(await valueOf(page, 'C5')).toHaveValue('40');
 
   // Insert a pivot table on a new sheet: Ngày → Rows, Doanh thu → Values.

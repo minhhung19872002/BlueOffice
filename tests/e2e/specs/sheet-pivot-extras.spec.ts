@@ -29,9 +29,17 @@ async function saveAndReopen(page: Page) {
   const path = await (await download).path();
   await page.reload();
   await expect(page.getByRole('tab', { name: 'Sheet1' })).toBeVisible();
+  // Wait for the file itself: loading it puts the cursor back on A1.
+  const root = page.locator('[data-app="sheet"]');
+  await expect(root).toHaveAttribute('aria-busy', 'false');
+  const seq = Number(await root.getAttribute('data-load-seq'));
   const chooser = page.waitForEvent('filechooser');
   await page.locator('[data-command="file.open"]').click();
   await (await chooser).setFiles(path);
+  await expect
+    .poll(async () => Number(await root.getAttribute('data-load-seq')))
+    .toBeGreaterThan(seq);
+  await expect(root).toHaveAttribute('aria-busy', 'false');
 }
 
 test('BlueSheet: typed dates, manual groups, calculated item, date filter and summary chart survive save', async ({

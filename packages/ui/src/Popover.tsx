@@ -71,6 +71,7 @@ export function Popover({
   const panel = useRef<HTMLDivElement>(null);
   const close = () => setOpen(false);
   const byKeyboard = useRef(false);
+  const cameFrom = useRef<Element | null>(null);
 
   useLayoutEffect(() => {
     if (!open || !button.current) return;
@@ -86,6 +87,16 @@ export function Popover({
   useEffect(() => {
     if (open && host && menuId && byKeyboard.current) commandsOf(panel.current)[0]?.focus();
   }, [open, host, menuId]);
+
+  // A command chosen in it removes the focused menu: the focus goes back to where it was (the
+  // document, for a menu opened with KeyTips), unless the command moved it itself.
+  useEffect(() => {
+    if (open || !byKeyboard.current) return;
+    byKeyboard.current = false;
+    const from = cameFrom.current;
+    if (menuId && document.activeElement === document.body && from instanceof HTMLElement)
+      from.focus({ preventScroll: true });
+  }, [open, menuId]);
 
   useEffect(() => {
     if (!open) return;
@@ -131,6 +142,7 @@ export function Popover({
         onClick={(e) => {
           if (disabled) return;
           byKeyboard.current = e.detail === 0;
+          if (!open) cameFrom.current = document.activeElement;
           setHost((e.currentTarget.closest('.bo-root') as HTMLElement | null) ?? document.body);
           setOpen(!open);
         }}

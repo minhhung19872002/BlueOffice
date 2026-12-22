@@ -224,6 +224,10 @@ impl ReaderWindow {
     }
 
     /// Document area and controls for the current mode (after the normal layout).
+    pub(crate) fn normal_mode18(&self) -> bool {
+        self.extra.mode == Mode::Normal
+    }
+
     pub(crate) fn mode_layout(&mut self) {
         let (w, h) = self.size;
         match self.extra.mode {

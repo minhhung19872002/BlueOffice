@@ -47,6 +47,13 @@ describe('planRibbonLayout', () => {
     expect(planRibbonLayout(groups, 430).levels).toEqual(['compact', 'compact', 'full']);
   });
 
+  it('a group marked compactFirst hides its labels before the ones right of it', () => {
+    const row = [{ ...g(200, 120, 60), compactFirst: true }, g(300, 150, 60), g(100, 100, 60)];
+    expect(planRibbonLayout(row, 550).levels).toEqual(['compact', 'full', 'full']);
+    expect(planRibbonLayout(row, 430).levels).toEqual(['compact', 'compact', 'full']);
+    expect(planRibbonLayout(row, 600).levels).toEqual(['full', 'full', 'full']);
+  });
+
   it('collapses whole groups into dropdowns once labels are all hidden', () => {
     // compact everywhere = 370; collapsing the last (100 → 60) gives 330.
     expect(planRibbonLayout(groups, 340).levels).toEqual(['compact', 'compact', 'collapsed']);
@@ -139,6 +146,50 @@ describe('Ribbon collapse', () => {
     expect(bold).toHaveBeenCalledTimes(1);
     // Choosing a command closes the dropdown.
     expect(screen.queryByText('Lệnh g3')).toBeNull();
+  });
+
+  it('compact groups move items to their compact row and stack icons in columns', async () => {
+    const button = (id: string, more: object = {}) => ({
+      id,
+      label: id,
+      icon: <svg />,
+      size: 'small' as const,
+      onSelect: () => {},
+      ...more,
+    });
+    const home: RibbonTab = {
+      id: 'home',
+      label: 'Home',
+      groups: [
+        {
+          id: 'number',
+          label: 'Number',
+          items: [button('a', { row: 1 }), button('b', { row: 2, compactRow: 3 })],
+        },
+        {
+          id: 'editing',
+          label: 'Editing',
+          smallColumns: true,
+          compactColumns: true,
+          items: ['c', 'd', 'e', 'f'].map((id) => button(id, { size: 'large' })),
+        },
+      ],
+    };
+    const shown = async (width: number) => {
+      fakeLayout(width);
+      await act(async () => {
+        render(<Ribbon tabs={[home]} />);
+      });
+      const n = (group: string, part: string) =>
+        document.querySelectorAll(`[data-group="${group}"] [class*="${part}"]`).length;
+      const counts = [n('number', 'itemRow'), n('editing', 'smallColumn')];
+      cleanup();
+      vi.restoreAllMocks();
+      return counts;
+    };
+    expect(await shown(700)).toEqual([2, 0]);
+    // Compact: a third row; four icons in a column of three and one alone.
+    expect(await shown(410)).toEqual([3, 1]);
   });
 
   it('puts what still does not fit into the overflow menu', async () => {

@@ -249,8 +249,11 @@ export function InsertSparklinesDialog({
   selection,
   exec,
   onClose,
+  initialType = 'line',
 }: {
   sheet: number;
+  /** Type chosen on the ribbon. */
+  initialType?: SparklineType;
   /** The selection, proposed as the data range. */
   selection: Range;
   /** Runs a command; resolves to `null` when it failed (the error is shown by the caller). */
@@ -259,7 +262,7 @@ export function InsertSparklinesDialog({
 }) {
   const { t } = useTranslation();
   const multi = selection.r0 !== selection.r1 || selection.c0 !== selection.c1;
-  const [type, setType] = useState<SparklineType>('line');
+  const [type, setType] = useState<SparklineType>(initialType);
   const [data, setData] = useState(multi ? rangeA1(selection) : '');
   const [location, setLocation] = useState(
     multi ? rangeA1(proposeLocation(selection)) : rangeA1(selection),

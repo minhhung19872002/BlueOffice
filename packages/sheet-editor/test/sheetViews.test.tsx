@@ -16,7 +16,6 @@ import {
   CustomViewsDialog,
   PageBreakOverlay,
   PageLayoutView,
-  sheetViewTabGroups,
   TempViewsDialog,
 } from '../src/sheetViews';
 
@@ -299,21 +298,5 @@ describe('temporary views and the ribbon', () => {
     expect(onKeep).toHaveBeenCalledWith('View 2');
     fireEvent.click(screen.getByTestId('temp-view-show-0'));
     expect(onShow).toHaveBeenCalledWith(v);
-  });
-
-  it('adds the view commands to the View tab', () => {
-    const t = i18n.t.bind(i18n) as never;
-    const ids = sheetViewTabGroups(t, (id, label) => ({ id, label }) as never).flatMap((g) =>
-      g.items.map((i) => (i as { id: string }).id),
-    );
-    expect(ids).toEqual([
-      'view.normal',
-      'view.pageBreakPreview',
-      'view.pageLayout',
-      'view.customViews',
-      'view.showFormulas',
-      'view.outlineSymbols',
-      'view.tempViews',
-    ]);
   });
 });

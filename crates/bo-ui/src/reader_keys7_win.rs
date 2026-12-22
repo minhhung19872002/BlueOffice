@@ -146,6 +146,7 @@ impl ReaderWindow {
             self.ribbon_tab = i - 1;
             self.relayout(m);
         }
+        self.peek18(m);
         self.keys7 = KeyLevel::Items { focus: 0 };
     }
 

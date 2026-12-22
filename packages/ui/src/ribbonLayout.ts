@@ -17,6 +17,8 @@ export interface GroupWidths {
   full: number;
   compact: number;
   collapsed: number;
+  /** Goes compact before the groups without it, and gets its labels back after them. */
+  compactFirst?: boolean;
 }
 
 export interface RibbonLayoutPlan {
@@ -51,8 +53,12 @@ export function planRibbonLayout(
   const fits = () => total <= available;
 
   // Steps 1 and 2: hide labels, then collapse into a dropdown, right to left.
+  const rightToLeft = groups.map((_, i) => groups.length - 1 - i);
+  const first = (i: number) => (groups[i]?.compactFirst ? 0 : 1);
+  const compactOrder = [...rightToLeft].sort((a, b) => first(a) - first(b));
   for (const target of ORDER.slice(1)) {
-    for (let i = groups.length - 1; i >= 0 && !fits(); i -= 1) {
+    for (const i of target === 'compact' ? compactOrder : rightToLeft) {
+      if (fits()) break;
       const g = groups[i];
       const from = levels[i];
       if (!g || !from || ORDER.indexOf(from) >= ORDER.indexOf(target)) continue;
@@ -70,7 +76,7 @@ export function planRibbonLayout(
   // leading groups whole.
   if (fits()) {
     for (const target of ['compact', 'full'] as const) {
-      for (let i = 0; i < groups.length; i += 1) {
+      for (const i of target === 'full' ? [...compactOrder].reverse() : groups.keys()) {
         const g = groups[i];
         const from = levels[i];
         if (!g || !from || ORDER.indexOf(from) <= ORDER.indexOf(target)) continue;

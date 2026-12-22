@@ -45,7 +45,7 @@ pub(crate) fn protect_tab_items() -> Vec<(&'static str, Kind)> {
         ),
         (
             "prot.batchEncrypt",
-            Big("secure", "pdfEditor.batchEncrypt", false),
+            Big("batchLock", "pdfEditor.batchEncrypt", false),
         ),
         // Round 11: Settings ▾ and Sensitivity ▾ as the reference's.
         (

@@ -214,10 +214,11 @@ export function PageSetupDialog({
   onDone,
   fail,
   pickFile,
-}: Common & { range: SheetRange }) {
+  initialTab = 'page',
+}: Common & { range: SheetRange; initialTab?: Tab }) {
   const { t } = useTranslation();
   const [pending, setPending] = useState<Record<string, PendingPicture>>({});
-  const [tab, setTab] = useState<Tab>('page');
+  const [tab, setTab] = useState<Tab>(initialTab);
   const [info, setInfo] = useState<PageSetupInfo | null>(null);
   const [fit, setFit] = useState(false);
   const [first, setFirst] = useState('');

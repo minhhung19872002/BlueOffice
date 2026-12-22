@@ -69,7 +69,15 @@ fn click_doc(w: &mut EditorWindow, page: usize, x: f32, y: f32, count: u8) {
 #[test]
 fn fill_fields_by_clicking() {
     let mut w = form_window();
+    // Highlight Fields starts on, as in the reference, and the choice outlives the document.
+    let mut store = crate::editor_tests::Store::default();
+    let tinted = |w: &mut EditorWindow, store: &mut crate::editor_tests::Store| {
+        w.prepare(store);
+        w.view().and_then(crate::ReaderView::field_tint).is_some()
+    };
+    assert!(tinted(&mut w, &mut store));
     w.run("form.highlight", &Fixed);
+    assert!(!tinted(&mut w, &mut store));
     let mut rec = crate::editor_tests::Rec::default();
     w.paint(&mut rec);
     // The check box (page points: y down from the 792 pt top).

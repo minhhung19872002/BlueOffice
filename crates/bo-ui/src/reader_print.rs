@@ -449,6 +449,11 @@ impl PrintDialog {
         self.printers.get(self.printer).map(String::as_str)
     }
 
+    /// What of the pages prints, and whether overprinting is simulated.
+    pub(crate) fn print_look(&self) -> (PrintWhat, bool) {
+        (self.what, self.overprint)
+    }
+
     /// Page images the preview shows: (page, device pixels per point), one per page placed on
     /// the sheet shown; the host answers with [`PrintDialog::set_preview_keys`].
     pub fn preview_requests(&self) -> Vec<(usize, f32)> {

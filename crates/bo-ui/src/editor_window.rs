@@ -490,7 +490,7 @@ pub struct EditorWindow {
     pub(crate) edit: crate::editor_edit::Editing,
     /// Format pane hit boxes; the pane was closed with its close box.
     pub(crate) pane: crate::editor_format::FormatPane,
-    pub(crate) format_closed: bool,
+    pub(crate) strip15: bool,
     /// Signature placement and the Signatures panel.
     pub(crate) sig: crate::editor_sign::SignState,
     /// Comment tools and the properties of new comments.
@@ -619,7 +619,7 @@ impl EditorWindow {
             pointer: (0.0, 0.0),
             edit: crate::editor_edit::Editing::default(),
             pane: crate::editor_format::FormatPane::default(),
-            format_closed: false,
+            strip15: false,
             sig: crate::editor_sign::SignState::default(),
             comment: crate::editor_comment::CommentState::default(),
             tw: None,
@@ -665,7 +665,9 @@ impl EditorWindow {
     /// Open `doc` named `name` in a new tab.
     pub fn open(&mut self, doc: PdfDocument, name: &str, path: Option<std::path::PathBuf>) {
         self.edit.reset(self.r.view_mut());
+        let plain_fields = self.x.plain_fields;
         self.x = crate::editor_actions::Extras::default();
+        self.x.plain_fields = plain_fields;
         self.r.open(doc, name, path);
         self.portfolio_opened();
         self.apply_view_prefs();
@@ -685,6 +687,10 @@ impl EditorWindow {
 
     /// Requests since the last call.
     pub fn take_requests(&mut self) -> Vec<ReaderRequest> {
+        if self.requests.iter().any(ReaderRequest::reads_document) {
+            self.tw_commit();
+            self.r.commit_typed20();
+        }
         std::mem::take(&mut self.requests)
     }
 
@@ -1989,6 +1995,11 @@ impl EditorWindow {
     /// Bring page images up to date; true when more work remains.
     pub fn prepare(&mut self, store: &mut dyn PdfStore) -> bool {
         let closed = self.close_pending();
+        // Round 15: Highlight Fields is drawn with the page, under the fields.
+        let tint = (!self.x.plain_fields).then_some(crate::reader_window::fill11::FIELD_TINT);
+        if let Some(v) = self.r.view_mut() {
+            v.set_field_tint(tint);
+        }
         if self.organize_on() {
             if let Some(v) = self.r.view_mut() {
                 let n = v.page_count();
@@ -2056,6 +2067,13 @@ impl EditorWindow {
         }
         self.paint_tools(p, &Estimate);
         self.paint_format(p);
+        // The pane is drawn over the reader window: an open menu shows over it.
+        let pane = self.r.right_pane_rect();
+        if pane[2] > 0.0 {
+            p.push_clip(pane[0], pane[1], pane[2], pane[3]);
+            self.r.paint_open_menu(p);
+            p.pop_clip();
+        }
         self.paint_more_tip(p);
         self.paint_backstage(p);
         self.paint_shapes11(p);

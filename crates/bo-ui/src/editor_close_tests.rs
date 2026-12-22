@@ -126,3 +126,28 @@ fn close_question_box_buttons_and_keys() {
     );
     assert_eq!(w.r.tab_count(), 0);
 }
+
+#[test]
+fn a_note_being_typed_keeps_the_window_open() {
+    let mut w = window(1);
+    w.run("tool.note", &Fixed);
+    let r = w.view().and_then(|v| v.page_rect(0)).expect("page");
+    let (x, y) = (r[0] + 200.0, r[1] + 200.0);
+    let press = crate::Input::Press {
+        x,
+        y,
+        count: 1,
+        shift: false,
+    };
+    w.handle(press, &Fixed);
+    w.handle(crate::Input::Release { x, y }, &Fixed);
+    w.handle(crate::Input::Text("half".into()), &Fixed);
+    assert!(!w.close_requested());
+    assert!(asked(&w).is_none());
+    // Finished, the note is an unsaved change like any other.
+    key(&mut w, Key::Enter, false, false);
+    assert!(!w.close_requested());
+    assert_eq!(asked(&w), Some(Closing::Window(0)));
+    let notes = w.view().expect("view").doc().annotations();
+    assert_eq!(notes[0].contents, "half");
+}

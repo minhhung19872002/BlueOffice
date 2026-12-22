@@ -1460,7 +1460,7 @@ impl Writer<'_> {
         // §20.4.2.5 docPr: the object's own name, and whether it is hidden.
         let label = img.label.as_deref();
         let name = match label.filter(|l| !l.name.is_empty()) {
-            Some(l) => escape(&l.name).to_string(),
+            Some(l) => escape(&l.name),
             None => format!("{kind} {id}"),
         };
         let hidden = if label.is_some_and(|l| l.hidden) {

@@ -159,6 +159,50 @@ pub fn serial_to_ymd(serial: f64, system: DateSystem) -> Option<(i64, u32, u32)>
     }
 }
 
+/// A timeline of calendar months: the dates fall on one day of the month (the last day of a
+/// shorter month for days 29–31), so they are evenly spaced in months, not in days.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MonthScale {
+    day: u32,
+    system: DateSystem,
+}
+
+impl MonthScale {
+    /// The scale of `serials` when they are whole dates in different months on one day of the
+    /// month; `None` otherwise (also for small numbers, which are hardly dates).
+    pub fn detect(serials: &[f64], system: DateSystem) -> Option<MonthScale> {
+        let mut dates = Vec::with_capacity(serials.len());
+        for &s in serials {
+            if s < 367.0 || s.fract() != 0.0 {
+                return None;
+            }
+            dates.push(serial_to_ymd(s, system)?);
+        }
+        let day = dates.iter().map(|d| d.2).max()?;
+        let same = dates
+            .iter()
+            .all(|&(y, m, d)| d == day.min(days_in_month(y, m)));
+        let mut months: Vec<i64> = dates.iter().map(|d| d.0 * 12 + i64::from(d.1)).collect();
+        months.sort_unstable();
+        months.dedup();
+        (same && months.len() > 1).then_some(MonthScale { day, system })
+    }
+
+    /// Position of a date in months (whole on the scale's day, a fraction between).
+    pub fn position(self, serial: f64) -> Option<f64> {
+        let (y, m, d) = serial_to_ymd(serial, self.system)?;
+        let len = days_in_month(y, m);
+        let off = f64::from(d) + serial.fract() - f64::from(self.day.min(len));
+        Some((y * 12 + i64::from(m) - 1) as f64 + off / f64::from(len))
+    }
+
+    /// The date at whole month `month` of the scale.
+    pub fn serial(self, month: i64) -> Option<f64> {
+        let (y, m) = (month.div_euclid(12), month.rem_euclid(12) as u32 + 1);
+        ymd_to_serial(y, m, self.day.min(days_in_month(y, m)), self.system)
+    }
+}
+
 /// Time-of-day fraction for hours, minutes, seconds.
 pub fn time_fraction(h: f64, m: f64, s: f64) -> f64 {
     (h * 3600.0 + m * 60.0 + s) / 86_400.0
@@ -381,6 +425,24 @@ pub fn now_serial(system: DateSystem) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn month_scales_follow_the_calendar() {
+        let sys = DateSystem::Date1900;
+        let d = |y, m, d| ymd_to_serial(y, m, d, sys).unwrap();
+        // Month ends, across a leap February.
+        let ends = [d(2024, 1, 31), d(2024, 2, 29), d(2024, 4, 30)];
+        let m = MonthScale::detect(&ends, sys).unwrap();
+        let p: Vec<f64> = ends.iter().map(|t| m.position(*t).unwrap()).collect();
+        assert_eq!([p[1] - p[0], p[2] - p[0]], [1.0, 3.0]);
+        assert_eq!(m.serial(p[0] as i64 + 4), Some(d(2024, 5, 31)));
+        // Weeks and plain numbers are not months.
+        assert_eq!(
+            MonthScale::detect(&[d(2024, 1, 1), d(2024, 1, 8), d(2024, 1, 15)], sys),
+            None
+        );
+        assert_eq!(MonthScale::detect(&[1.0, 2.0, 3.0], sys), None);
+    }
 
     // source: ECMA-376 Part 1, §18.17.4.1 (1900 date system incl. serial 60 = 1900-02-29)
     #[test]

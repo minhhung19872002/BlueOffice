@@ -1263,6 +1263,8 @@ export type EditCommand =
   /** Check document (CORE-INSPECT-001): `inspect`, `inspectRemove`, `inspectKeep` → `inspection`. */
   | InspectCommand
   | { cmd: 'inspectFix'; fix: InspectFix }
+  /** Drawing objects of the document → `objects` (Selection pane). */
+  | { cmd: 'docObjects' }
   /** View layouts, formatting marks, outline, navigation-pane results. */
   | ViewCommand
   /** Layout tab state (columns, line numbers, hyphenation, text direction, drop cap). */
@@ -1658,6 +1660,8 @@ export interface EditResult {
   design?: DesignState;
   /** Protection state (security commands; after edits while regions are shown). */
   security?: import('./security').SecurityInfo;
+  /** Drawing objects of the document (`docObjects`). */
+  objects?: import('./picture').DocObject[];
   /** The picture at the selection (picture tools commands, CORE-PIC-001). */
   picture?: import('./picture').PictureInfo;
   /** Custom XML parts (`customXml*` commands, §15.2.4). */

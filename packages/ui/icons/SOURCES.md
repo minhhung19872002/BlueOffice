@@ -99,6 +99,7 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `design.slideSize` | Bluestar — tự vẽ (`custom.tsx` ColorSlideSize) |
 | `doc.accept` | Bluestar — tự vẽ (`custom.tsx` ColorDocAccept) |
 | `doc.align` | Bluestar — tự vẽ (`custom.tsx` ColorDocAlign) |
+| `doc.altText` | Bluestar — tự vẽ (`custom.tsx` ColorDocAltText) |
 | `doc.authorities` | Bluestar — tự vẽ (`custom.tsx` ColorDocAuthorities) |
 | `doc.authorityMark` | Bluestar — tự vẽ (`custom.tsx` ColorDocAuthorityMark) |
 | `doc.backward` | Bluestar — tự vẽ (`custom.tsx` ColorDocBackward) |
@@ -150,9 +151,12 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `doc.pageSize` | Bluestar — tự vẽ (`custom.tsx` ColorDocPageSize) |
 | `doc.pageWidth` | Bluestar — tự vẽ (`custom.tsx` ColorDocPageWidth) |
 | `doc.people` | Bluestar — tự vẽ (`custom.tsx` ColorDocPeople) |
+| `doc.pictureBorder` | Bluestar — tự vẽ (`custom.tsx` ColorDocPictureBorder) |
+| `doc.pictureEffects` | Bluestar — tự vẽ (`custom.tsx` ColorDocPictureEffects) |
 | `doc.position` | Bluestar — tự vẽ (`custom.tsx` ColorDocPosition) |
 | `doc.printLayout` | Bluestar — tự vẽ (`custom.tsx` ColorDocPrintLayout) |
 | `doc.protect` | Bluestar — tự vẽ (`custom.tsx` ColorDocProtect) |
+| `doc.quickStyles` | Bluestar — tự vẽ (`custom.tsx` ColorDocQuickStyles) |
 | `doc.readMode` | Bluestar — tự vẽ (`custom.tsx` ColorDocReadMode) |
 | `doc.reject` | Bluestar — tự vẽ (`custom.tsx` ColorDocReject) |
 | `doc.reviewingPane` | Bluestar — tự vẽ (`custom.tsx` ColorDocReviewingPane) |

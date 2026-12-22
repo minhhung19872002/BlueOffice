@@ -4,6 +4,9 @@ import type { Locator, Page } from '@playwright/test';
 const MENU_OF: Record<string, [string, string]> = {
   'design.themeFile': ['design.themes', 'documentFormatting'],
   'design.saveThemeFile': ['design.themes', 'documentFormatting'],
+  'table.draw': ['insert.tableMenu', 'tables'],
+  'object.insert': ['insert.objectMenu', 'text'],
+  'insert.textFromFile': ['insert.objectMenu', 'text'],
   'layout.margins': ['layout.marginsMenu', 'pageSetup'],
   'layout.portrait': ['layout.orientationMenu', 'pageSetup'],
   'layout.landscape': ['layout.orientationMenu', 'pageSetup'],

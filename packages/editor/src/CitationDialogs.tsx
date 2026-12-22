@@ -159,8 +159,8 @@ export function CitationStylePicker({
         onChange={(e) => void choose(e.target.value as CiteStyleId)}
       >
         {CITE_STYLES.map((s) => (
-          <option key={s} value={s}>
-            {t(`cite.styles.${s}`)}
+          <option key={s} value={s} title={t(`cite.styles.${s}`)}>
+            {t(`cite.shortStyles.${s}`)}
           </option>
         ))}
       </select>

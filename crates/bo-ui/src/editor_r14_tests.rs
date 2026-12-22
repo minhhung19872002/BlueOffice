@@ -272,3 +272,21 @@ fn the_format_strip_comes_with_a_comment_tool_and_opens_the_pane() {
     w.handle(Input::Tick, &Fixed);
     assert_eq!(w.r.right_pane_rect(), strip);
 }
+
+#[test]
+fn the_format_pane_sets_the_look_of_new_notes() {
+    let mut w = form_window(1);
+    w.run("tool.note", &Fixed);
+    let strip = w.r.right_pane_rect();
+    press(&mut w, strip[0] + 8.0, strip[1] + 200.0);
+    w.run("fmt.cColor.5", &Fixed);
+    w.run("fmt.cOpacity.50", &Fixed);
+    let mut rec = Rec::default();
+    w.paint(&mut rec);
+    assert!(rec.texts.iter().any(|t| t == "50%"), "{:?}", rec.texts);
+    assert!(!rec.texts.iter().any(|t| t == "Thickness"));
+    let style = w.r.r16.style;
+    let first = crate::reader_window::r16::NoteStyle::default();
+    assert_eq!(style.opacity, 50);
+    assert_ne!(style.colour, first.colour);
+}

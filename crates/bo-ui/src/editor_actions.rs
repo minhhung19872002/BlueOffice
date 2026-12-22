@@ -47,7 +47,8 @@ pub(crate) type Marking = (usize, (f32, f32), (f32, f32));
 /// Editor state for forms, comments, redaction and signing.
 #[derive(Debug, Default)]
 pub(crate) struct Extras {
-    pub highlight_fields: bool,
+    /// Highlight Fields is off (the reference starts with it on).
+    pub plain_fields: bool,
     pub selected_comment: Option<Annot>,
     /// Redaction marks: page, box in page points.
     pub marks: Vec<(usize, [f32; 4])>,
@@ -138,7 +139,7 @@ impl EditorWindow {
         match cmd {
             "form.fill" => {
                 self.set_tool(None);
-                self.x.highlight_fields = true;
+                self.x.plain_fields = false;
                 let msg = if self.fields().is_empty() {
                     self.t("pdfEditor.noFields")
                 } else {
@@ -146,7 +147,7 @@ impl EditorWindow {
                 };
                 self.set_status(&msg);
             }
-            "form.highlight" => self.x.highlight_fields = !self.x.highlight_fields,
+            "form.highlight" => self.x.plain_fields = !self.x.plain_fields,
             "form.reset" => {
                 let r = self.doc_edit(PdfDocument::reset_form);
                 self.edited(r);
@@ -568,26 +569,15 @@ impl EditorWindow {
         }
     }
 
-    /// Paint field highlights, the selected comment and redaction marks.
+    /// Paint the selected comment and redaction marks.
     pub(crate) fn paint_extras(&mut self, p: &mut dyn Painter) {
         if !self.showing_doc() || self.organize_on() {
             return;
         }
         let accent = self.accent();
-        let fields = if self.x.highlight_fields {
-            self.fields()
-        } else {
-            Vec::new()
-        };
         let Some(v) = self.view() else { return };
         let frame = v.frame();
         p.push_clip(frame[0], frame[1], frame[2], frame[3]);
-        let visible = v.visible_pages();
-        for f in fields.iter().filter(|f| visible.contains(&f.page)) {
-            if let Some(r) = v.doc_rect_to_window(f.page, f.rect) {
-                p.fill_rect(r[0], r[1], r[2], r[3], Rgba(204, 215, 255, 140));
-            }
-        }
         let outline = |p: &mut dyn Painter, r: [f32; 4], c: Rgba| {
             let (x0, y0) = (r[0].round() + 0.5, r[1].round() + 0.5);
             let (x1, y1) = ((r[0] + r[2]).round() - 0.5, (r[1] + r[3]).round() - 0.5);

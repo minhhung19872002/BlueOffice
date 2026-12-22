@@ -665,7 +665,9 @@ impl EditorWindow {
     /// Open `doc` named `name` in a new tab.
     pub fn open(&mut self, doc: PdfDocument, name: &str, path: Option<std::path::PathBuf>) {
         self.edit.reset(self.r.view_mut());
+        let plain_fields = self.x.plain_fields;
         self.x = crate::editor_actions::Extras::default();
+        self.x.plain_fields = plain_fields;
         self.r.open(doc, name, path);
         self.portfolio_opened();
         self.apply_view_prefs();
@@ -1989,6 +1991,11 @@ impl EditorWindow {
     /// Bring page images up to date; true when more work remains.
     pub fn prepare(&mut self, store: &mut dyn PdfStore) -> bool {
         let closed = self.close_pending();
+        // Round 15: Highlight Fields is drawn with the page, under the fields.
+        let tint = (!self.x.plain_fields).then_some(crate::reader_window::fill11::FIELD_TINT);
+        if let Some(v) = self.r.view_mut() {
+            v.set_field_tint(tint);
+        }
         if self.organize_on() {
             if let Some(v) = self.r.view_mut() {
                 let n = v.page_count();

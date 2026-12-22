@@ -497,11 +497,6 @@ impl ReaderWindow {
         self.tabs4.highlight_fields
     }
 
-    /// The form highlight is drawn with the page (BlueReader).
-    pub(crate) fn tint11_on(&self) -> bool {
-        self.eleven_on()
-    }
-
     /// First use: fields highlighted as the reference does by default.
     fn init11(&mut self) {
         if self.eleven.init || !self.eleven_on() {
@@ -904,7 +899,8 @@ impl ReaderWindow {
                 self.set_mark11(Mark11::Predef(a));
             }
             "fill.predef.date" => self.set_mark11(Mark11::Predef(today11())),
-            "form.highlight" => {
+            // BlueEditor has its own switch (`editor_actions`).
+            "form.highlight" if self.eleven_on() => {
                 self.tabs4.highlight_fields = !self.tabs4.highlight_fields;
                 self.sync_tint11();
             }

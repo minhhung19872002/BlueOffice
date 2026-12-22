@@ -295,7 +295,7 @@ impl EditorWindow {
                 return true;
             }
             "fmt.cColor" => {
-                let cur = self.comment.color;
+                let cur = self.comment_look15().0;
                 let items = COLORS
                     .iter()
                     .enumerate()
@@ -305,7 +305,7 @@ impl EditorWindow {
                 return true;
             }
             "fmt.cOpacity" => {
-                let cur = self.comment.opacity;
+                let cur = self.comment_look15().1;
                 let items = [100, 75, 50, 25]
                     .iter()
                     .map(|v| {
@@ -474,14 +474,22 @@ impl EditorWindow {
                     .and_then(|s| s.parse::<usize>().ok())
                     .and_then(|i| COLORS.get(i))
                 {
-                    self.comment.color = *c;
+                    if self.note15() {
+                        self.r.r16.style.colour = *c;
+                    } else {
+                        self.comment.color = *c;
+                    }
                     return true;
                 }
                 if let Some(v) = cmd
                     .strip_prefix("fmt.cOpacity.")
                     .and_then(|s| s.parse::<f32>().ok())
                 {
-                    self.comment.opacity = (v / 100.0).clamp(0.05, 1.0);
+                    if self.note15() {
+                        self.r.r16.style.opacity = v.clamp(5.0, 100.0) as u8;
+                    } else {
+                        self.comment.opacity = (v / 100.0).clamp(0.05, 1.0);
+                    }
                     return true;
                 }
                 if let Some(v) = cmd
@@ -710,7 +718,9 @@ impl EditorWindow {
             [cx - px(4.0), cy - px(4.0), c + px(8.0), c + px(8.0)],
             "fmt.close",
         ));
-        if self.comment.tool.is_some() && self.edit_tool() != Some(EditTool::Text) {
+        if (self.comment.tool.is_some() || self.note15())
+            && self.edit_tool() != Some(EditTool::Text)
+        {
             self.paint_comment_props(p, x0, y0);
             return;
         }
@@ -1102,6 +1112,21 @@ impl EditorWindow {
         });
     }
 
+    /// The Note tool is on: the pane sets how new notes look (round 15).
+    fn note15(&self) -> bool {
+        self.comment.tool.is_none() && self.r.current_tool() == crate::reader_window::Tool::Note
+    }
+
+    /// Colour and opacity the pane shows for the current comment tool.
+    fn comment_look15(&self) -> ([u8; 3], f32) {
+        if self.note15() {
+            let s = self.r.r16.style;
+            (s.colour, f32::from(s.opacity) / 100.0)
+        } else {
+            (self.comment.color, self.comment.opacity)
+        }
+    }
+
     /// The Format pane of a comment tool: colour, opacity and line width of new comments.
     fn paint_comment_props(&mut self, p: &mut dyn Painter, x0: f32, y0: f32) {
         let k = self.r.ui_scale();
@@ -1118,12 +1143,19 @@ impl EditorWindow {
             style(17.0),
             TEXT,
         );
+        let note = self.note15();
+        let (color, opacity) = self.comment_look15();
+        let label = if note {
+            "pdfExtra.color"
+        } else {
+            "pdfEditor.fontColor"
+        };
         let rows = [
-            ("fmt.cColor", self.t("pdfEditor.fontColor"), None),
+            ("fmt.cColor", self.t(label), None),
             (
                 "fmt.cOpacity",
                 self.t("pdfEditor.opacity"),
-                Some(format!("{}%", (self.comment.opacity * 100.0).round())),
+                Some(format!("{}%", (opacity * 100.0).round())),
             ),
             (
                 "fmt.cWidth",
@@ -1131,7 +1163,9 @@ impl EditorWindow {
                 Some(format!("{} pt", self.comment.width)),
             ),
         ];
-        for (i, (cmd, label, value)) in rows.into_iter().enumerate() {
+        // A note has no line.
+        let shown = if note { 2 } else { 3 };
+        for (i, (cmd, label, value)) in rows.into_iter().take(shown).enumerate() {
             let y = y0 + px(68.0 + 36.0 * i as f32);
             p.text(&label, x0 + px(20.0), y + px(4.0), style(16.0), TEXT);
             let bx = x0 + px(150.0);
@@ -1154,7 +1188,7 @@ impl EditorWindow {
                     r
                 }
                 None => {
-                    let c = self.comment.color;
+                    let c = color;
                     let r = [bx, y + px(1.0), px(22.0), px(22.0)];
                     p.fill_rect(r[0], r[1], r[2], r[3], Rgba(c[0], c[1], c[2], 255));
                     frame(p, r, EDGE);

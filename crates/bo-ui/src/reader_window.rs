@@ -95,6 +95,10 @@ mod r16;
 // the Format pane for a selected note (BlueReader round 17).
 #[path = "reader_r17_win.rs"]
 mod r17;
+// Window frame, collapsing ribbon, Comment tab squeeze, quick access menu, document list
+// (round 18, BlueReader and BlueEditor).
+#[path = "reader_r18_win.rs"]
+mod r18;
 pub use r12::{AccessItem, AccessRole};
 pub use r16::AccessText;
 
@@ -347,6 +351,25 @@ pub(crate) struct Look {
     pub arrow_w: f32,
     /// Label padding of large buttons with a one-line label.
     pub big_pad_one: f32,
+    /// Round 18. Ribbon tab labels (bold 700): size (125 % px) and grey; how far the underline
+    /// reaches past the label on each side.
+    pub tab_font: f32,
+    pub tab_ink: Rgba,
+    pub underline_out: f32,
+    /// Ribbon labels and group separators.
+    pub label_ink: Rgba,
+    pub sep: Rgba,
+    /// Title text: size (125 % px), semibold, colour (`None`: the title bar's ink).
+    pub title_font: (f32, bool),
+    pub title_ink: Option<Rgba>,
+    /// Document tabs: label size (125 % px), semibold when current, width of the Start tab.
+    pub doc_tab_font: f32,
+    pub doc_tab_bold: bool,
+    pub start_tab_w: f32,
+    /// Fill of the document tabs that are not current.
+    pub tab_idle: Rgba,
+    /// The window keeps a visible frame round its content while not maximised.
+    pub framed: bool,
 }
 
 impl Look {
@@ -357,15 +380,17 @@ impl Look {
         doc_tabs_h: 35.2,
         status_h: 36.8,
         tab_h: 26.4,
-        tab_gap_first: 22.4,
-        tab_gap: 27.5,
-        underline_up: 2.4,
+        tab_gap_first: 21.6,
+        tab_gap: 28.0,
+        underline_up: 6.4,
         body_h: 72.8,
         // Round 12, measured at 125 %: icons drawn 31 px high from y 112, labels from y 154
         // (8 px lower than before), second lines 19 px apart.
-        icon: 28.0,
-        icon_y: 4.0,
-        label: 14.0,
+        // Round 18: the reference's current build draws 30 px of ink with 1.25 px lines and
+        // 13 px labels.
+        icon: 30.4,
+        icon_y: 2.8,
+        label: 13.0,
         label_y: 35.2,
         quick_x: 52.0,
         quick_step: 32.0,
@@ -383,12 +408,12 @@ impl Look {
         search_hint: "pdfReader.searchPlaceholder",
         strip: STRIP,
         strip_lines: false,
-        box_edge: Rgba(175, 175, 176, 255),
-        status_font: 12.5,
+        box_edge: EDGE,
+        status_font: 13.0,
         body_gap: 0.8,
         status_box_h: 19.2,
         status_box_top: None,
-        icon_stroke: 1.5,
+        icon_stroke: 0.79,
         // Round 12: label centres 13–15 px further apart than the labels' half widths (the
         // reference's buttons are label + 10 px, 2 px apart; Hand keeps 52 px).
         big_pad: 8.0,
@@ -397,6 +422,18 @@ impl Look {
         sep_space: (2.4, 6.4),
         arrow_w: 0.0,
         big_pad_one: 8.0,
+        tab_font: 16.0,
+        tab_ink: Rgba(81, 81, 81, 255),
+        underline_out: 0.0,
+        label_ink: Rgba(19, 19, 19, 255),
+        sep: STRIP,
+        title_font: (12.0, true),
+        title_ink: Some(MUTED),
+        doc_tab_font: 13.0,
+        doc_tab_bold: false,
+        start_tab_w: 144.0,
+        tab_idle: CANVAS,
+        framed: true,
     };
 }
 
@@ -557,6 +594,7 @@ pub struct ReaderWindow {
     /// Keyboard access to the ribbon (key tips, focus ring).
     keys7: keys7::KeyLevel,
     r15: r15::R15,
+    r18: r18::R18,
     r16: r16::R16,
     r17: r17::R17,
     /// Layers / Attachments panels and the comment list of round 8.
@@ -654,6 +692,7 @@ impl ReaderWindow {
             prefs6: prefs6::Prefs6::default(),
             keys7: keys7::KeyLevel::Off,
             r15: r15::R15::default(),
+            r18: r18::R18::default(),
             r16: r16::R16::default(),
             r17: r17::R17::default(),
             panels8: panels8::Panels8::default(),
@@ -968,7 +1007,7 @@ impl ReaderWindow {
     // ---- Layout ------------------------------------------------------------------------
 
     fn title_h(&self) -> f32 {
-        self.px(self.look.title_h)
+        self.px(self.look.title_h) - self.trim18()
     }
 
     fn tabs_y(&self) -> f32 {
@@ -976,8 +1015,11 @@ impl ReaderWindow {
     }
 
     fn ribbon_bottom(&self) -> f32 {
+        if self.ribbon_hidden18() {
+            return self.tabs_y() + self.px(self.look.tab_h + 2.4);
+        }
         // Title 70 px, tabs + body to the line at 200 px (125 %).
-        self.px(self.look.ribbon_bottom)
+        self.px(self.look.ribbon_bottom) - self.trim18()
     }
 
     fn doc_tabs_h(&self) -> f32 {
@@ -985,7 +1027,7 @@ impl ReaderWindow {
     }
 
     fn status_h(&self) -> f32 {
-        self.px(self.look.status_h)
+        self.px(self.look.status_h) - self.trim18()
     }
 
     fn ribbon_items(&self) -> Vec<(&'static str, Kind)> {
@@ -1043,16 +1085,16 @@ impl ReaderWindow {
                     // Order of the reference's Comment tab: note | typewriter, text box, callout |
                     // drawing, pencil | measure | stamp.
                     ("tool.note", Big("note", "pdfReader.note", false)),
-                    ("comment.file", Big("attach", "pdfComment.file", false)),
+                    ("comment.file", Big("fileAttach", "pdfComment.file", false)),
                     ("sep3", Sep),
                     (
                         "draw.typewriter",
                         Big("typewriter", "pdfDraw.typewriter", false),
                     ),
-                    ("tool.textbox", Big("textbox", "pdfReader.textbox", false)),
+                    ("tool.textbox", Big("textbox", "pdfEditor11.textbox", false)),
                     ("draw.callout", Big("callout", "pdfDraw.callout", false)),
                     ("sep5", Sep),
-                    ("menu.drawing", Big("rectangle", "pdfDraw.drawing", true)),
+                    ("menu.drawing", Big("drawing", "pdfDraw.drawing", true)),
                     ("draw.pencil", Big("pencil", "pdfDraw.pencil", false)),
                     ("comment.eraser", Big("eraser", "pdfComment.eraser", false)),
                     ("sep8", Sep),
@@ -1135,21 +1177,21 @@ impl ReaderWindow {
         let th = self.title_h();
         // Title bar quick access (125 %: icons 40 px apart from x 85).
         let qs = self.px(self.look.quick_step);
-        let mut x = self.px(self.look.quick_x);
-        for (id, icon) in [
-            ("file.open", "open"),
-            ("file.save", "save"),
-            ("file.print", "print"),
-            ("edit.undo", "undo"),
-            ("edit.redo", "redo"),
-        ] {
+        let mut x = self.ox18(self.look.quick_x);
+        let tc = self.title_mid18();
+        for (id, icon) in self.quick18() {
             self.controls.push(Control {
                 id,
                 kind: Kind::Quick(icon),
-                r: [x, ((th - qs) / 2.0).round(), qs, qs],
+                r: [x, (tc - qs / 2.0).round(), qs, qs],
             });
             x += qs;
         }
+        self.controls.push(Control {
+            id: "menu.quick18",
+            kind: Kind::Quick("customize"),
+            r: [x + self.px(9.6), (tc - qs / 2.0).round(), self.px(24.0), qs],
+        });
         // Window buttons, 52 px apart.
         let bw = self.px(41.6);
         for (i, (id, k)) in [
@@ -1163,30 +1205,39 @@ impl ReaderWindow {
             self.controls.push(Control {
                 id,
                 kind: Kind::Win(k),
-                r: [w - bw * (3 - i) as f32, 0.0, bw, th],
+                r: [
+                    w - self.frame18() - bw * (3 - i) as f32,
+                    self.frame18(),
+                    bw,
+                    th - self.frame18(),
+                ],
             });
         }
         // Search box 458 × 40 px from x 580.
         let sw = self.px(366.4).min((w - self.px(560.0)).max(self.px(120.0)));
         self.search = match self.look.search_in_tabs {
             Some([right, y, sw, sh]) => [
-                w - self.px(right) - self.px(sw),
-                self.px(y),
+                w - self.ox18(right) - self.px(sw),
+                self.ox18(y),
                 self.px(sw),
                 self.px(sh),
             ],
-            None => [self.px(464.0), self.px(16.0), sw, self.px(32.0)],
+            None => [
+                self.ox18(464.0),
+                (tc - self.px(16.0)).round(),
+                sw,
+                self.px(32.0),
+            ],
         };
         // Ribbon tabs: label + 35 px between labels, first at x 27.
-        let tab_style = self.style(17.0, true);
         let labels = self.tab_label_keys();
         self.tab_rects.clear();
-        let mut x = self.px(21.6);
+        let mut x = self.ox18(21.6);
         let ty = self.tabs_y();
         let tab_h = self.px(self.look.tab_h);
         for key in labels {
             let label = self.t(key);
-            let lw = self.measure(m, &label, tab_style);
+            let lw = m.measure_font(&label, &self.tab_font18()).0.round();
             self.tab_rects
                 .push([x - self.px(4.0), ty, lw + self.px(8.0), tab_h]);
             // 125 %: 28 px after "File", 35–37 px between the other labels.
@@ -1197,15 +1248,117 @@ impl ReaderWindow {
                     self.px(self.look.tab_gap)
                 };
         }
-        // Ribbon body: buttons 91 px high from y 104.
-        let by = ty + tab_h + self.px(self.look.body_gap);
+        self.lay_ribbon18(m);
+        // Navigation column and status bar.
+        let top = self.ribbon_bottom() + 1.0 + self.doc_tabs_h();
+        let sh = self.status_h();
+        let nav_x = self.frame18();
+        let nav_w = self.px(40.0);
+        self.nav_rect = [nav_x, top, nav_w, h - sh - top];
+        let mut icons = vec![
+            ("nav.bookmarks", Panel::Bookmarks),
+            ("nav.pages", Panel::Pages),
+            ("nav.comments", Panel::Comments),
+        ];
+        icons.extend(self.nav8());
+        if let Some(e) = &self.extra_panel {
+            icons.push((e.nav_id, Panel::Extra));
+        }
+        let is = self.px(32.0);
+        for (k, (id, panel)) in icons.into_iter().enumerate() {
+            let cy = top + self.px(36.0) + k as f32 * self.px(44.0);
+            self.controls.push(Control {
+                id,
+                kind: Kind::Nav(panel),
+                r: [
+                    nav_x + ((nav_w - is) / 2.0).round(),
+                    (cy - is / 2.0).round(),
+                    is,
+                    is,
+                ],
+            });
+        }
+        // Status bar controls (125 %: first 38, prev 72, page box 91–232, next 250, last 284).
+        let sy = h - sh;
+        let s = self.px(24.0);
+        let mid = sy + (sh - self.frame18()) / 2.0;
+        let cy = (mid - s / 2.0).round();
+        let status = [
+            ("page.first", "first", 18.4),
+            ("page.prev", "prev", 45.6),
+            ("page.next", "next", 187.6),
+            ("page.last", "last", 214.8),
+            ("view.prev", "prevView", 242.8),
+            ("view.next", "nextView", 270.0),
+        ];
+        for (id, icon, xd) in status {
+            self.controls.push(Control {
+                id,
+                kind: Kind::Small(icon),
+                r: [self.ox18(xd), cy, s, s],
+            });
+        }
+        let bh = self.px(self.look.status_box_h);
+        self.page_box = [
+            self.ox18(72.8),
+            self.look
+                .status_box_top
+                .map_or((mid - bh / 2.0).round(), |t| (sy + self.px(t)).round()),
+            self.px(113.6),
+            bh,
+        ];
+        // Right side, from the right edge (125 %): full screen at w − 48, zoom box w − 165…
+        let right = [
+            ("view.single", "single", 381.2),
+            ("view.continuous", "continuous", 354.0),
+            ("view.facing", "facing", 327.2),
+            ("view.contFacing", "contFacing", 300.0),
+            ("zoom.out", "zoomMinus", 280.4),
+            ("zoom.in", "zoomPlus", 153.2),
+            ("view.fullscreen", "fullscreen", 50.8),
+        ];
+        for (id, icon, xd) in right {
+            self.controls.push(Control {
+                id,
+                kind: Kind::Small(icon),
+                r: [w - self.ox18(xd), cy, s, s],
+            });
+        }
+        self.slider = [w - self.ox18(261.6), cy, self.px(113.6), s];
+        self.zoom_box = [w - self.ox18(132.8), self.page_box[1], self.px(79.2), bh];
+        self.lay_shell18();
+        // Texts drawn centred or elided later.
+        let title = self.title();
+        let ts = self.style(self.look.title_font.0, self.look.title_font.1);
+        self.measure(m, &title, ts);
+        let names: Vec<String> = self.tabs.iter().map(|t| t.name.clone()).collect();
+        for bold in [false, true] {
+            let ds = self.style(self.look.doc_tab_font, bold);
+            for n in &names {
+                self.measure(m, n, ds);
+            }
+        }
+        // Fill & Sign's signature gallery is wider than a button (round 11).
+        self.relayout11();
+        self.layout_doc();
+    }
+
+    /// Lay out ribbon `items` from the left; returns where they end.
+    #[allow(clippy::too_many_lines)]
+    fn lay_items(&mut self, items: &[(&'static str, Kind)], m: &dyn TextMeasure) -> f32 {
+        let by = self.tabs_y() + self.px(self.look.tab_h) + self.px(self.look.body_gap);
         let bh = self.px(self.look.body_h);
         let label_style = self.style(self.look.label, false);
-        let mut x = self.px(11.2);
+        let mut x = self.ox18(11.2);
         let mut small_col = 0_usize;
         // Columns of three rows (round 5): rows in the column and its width.
         let (mut row_n, mut row_w) = (0_usize, 0.0_f32);
-        for (id, kind) in self.ribbon_items() {
+        let mut prev = "";
+        for &(id, kind) in items {
+            let after_select = matches!(
+                std::mem::replace(&mut prev, id),
+                "tool.select" | "ed.selectMenu"
+            );
             if let Kind::Row(_, label, dropdown) = kind {
                 if row_n == 3 {
                     x += row_w + self.px(2.4);
@@ -1225,7 +1378,7 @@ impl ReaderWindow {
                     + self.px(4.0))
                 .round();
                 // 125 %: rows 29 px apart from y 105 (measured).
-                let h = self.px(23.2);
+                let h = self.px(if self.profile.is_none() { 24.0 } else { 23.2 });
                 self.controls.push(Control {
                     id,
                     kind,
@@ -1276,7 +1429,7 @@ impl ReaderWindow {
                     } else {
                         self.look.big_pad_one
                     };
-                    x += self.px(self.nudge14(id));
+                    x += self.px(self.nudge18(id));
                     let bw = ((lw + self.px(pad)).max(self.px(self.big_min12(id)))
                         + self.px(self.widen14(id)))
                     .round();
@@ -1311,107 +1464,27 @@ impl ReaderWindow {
                         x += self.px(lead + 28.0 * cols + gap * (cols - 1.0) + 4.0 + tail);
                         small_col = 0;
                     }
-                    x += self.px(self.look.sep_space.0);
+                    // 125 %: the separator after Select stands 4 px further off.
+                    let off = match (after_select, self.profile.is_some()) {
+                        (true, true) => 4.0,
+                        (true, false) => 3.2,
+                        _ => 0.0,
+                    };
+                    x += self.px(self.look.sep_space.0 + self.nudge18(id) + off);
                     self.controls.push(Control {
                         id,
                         kind,
-                        r: [x, by + self.px(2.4), 1.0, bh - self.px(4.8)],
+                        r: [x, by, 1.0, bh + self.px(0.8)],
                     });
                     x += self.px(self.look.sep_space.1);
                 }
                 _ => {}
             }
         }
-        // Navigation column and status bar.
-        let top = self.ribbon_bottom() + 1.0 + self.doc_tabs_h();
-        let sh = self.status_h();
-        let nav_x = self.px(7.2);
-        let nav_w = self.px(40.0);
-        self.nav_rect = [nav_x, top, nav_w, h - sh - top];
-        let mut icons = vec![
-            ("nav.bookmarks", Panel::Bookmarks),
-            ("nav.pages", Panel::Pages),
-            ("nav.comments", Panel::Comments),
-        ];
-        icons.extend(self.nav8());
-        if let Some(e) = &self.extra_panel {
-            icons.push((e.nav_id, Panel::Extra));
+        if row_n > 0 {
+            x += row_w;
         }
-        let is = self.px(32.0);
-        for (k, (id, panel)) in icons.into_iter().enumerate() {
-            let cy = top + self.px(36.0) + k as f32 * self.px(44.0);
-            self.controls.push(Control {
-                id,
-                kind: Kind::Nav(panel),
-                r: [
-                    nav_x + ((nav_w - is) / 2.0).round(),
-                    (cy - is / 2.0).round(),
-                    is,
-                    is,
-                ],
-            });
-        }
-        // Status bar controls (125 %: first 38, prev 72, page box 91–232, next 250, last 284).
-        let sy = h - sh;
-        let s = self.px(24.0);
-        let cy = (sy + (sh - s) / 2.0).round();
-        let status = [
-            ("page.first", "first", 18.4),
-            ("page.prev", "prev", 45.6),
-            ("page.next", "next", 187.6),
-            ("page.last", "last", 214.8),
-            ("view.prev", "prevView", 242.8),
-            ("view.next", "nextView", 270.0),
-        ];
-        for (id, icon, xd) in status {
-            self.controls.push(Control {
-                id,
-                kind: Kind::Small(icon),
-                r: [self.px(xd), cy, s, s],
-            });
-        }
-        let bh = self.px(self.look.status_box_h);
-        self.page_box = [
-            self.px(72.8),
-            self.look
-                .status_box_top
-                .map_or((sy + (sh - bh) / 2.0).round(), |t| {
-                    (sy + self.px(t)).round()
-                }),
-            self.px(113.6),
-            bh,
-        ];
-        // Right side, from the right edge (125 %): full screen at w − 48, zoom box w − 165…
-        let right = [
-            ("view.single", "single", 381.2),
-            ("view.continuous", "continuous", 354.0),
-            ("view.facing", "facing", 327.2),
-            ("view.contFacing", "contFacing", 300.0),
-            ("zoom.out", "minus", 280.4),
-            ("zoom.in", "plus", 153.2),
-            ("view.fullscreen", "fullscreen", 50.8),
-        ];
-        for (id, icon, xd) in right {
-            self.controls.push(Control {
-                id,
-                kind: Kind::Small(icon),
-                r: [w - self.px(xd), cy, s, s],
-            });
-        }
-        self.slider = [w - self.px(261.6), cy, self.px(113.6), s];
-        self.zoom_box = [w - self.px(132.8), self.page_box[1], self.px(79.2), bh];
-        // Texts drawn centred or elided later.
-        let title = self.title();
-        let ts = self.style(14.0, true);
-        self.measure(m, &title, ts);
-        let names: Vec<String> = self.tabs.iter().map(|t| t.name.clone()).collect();
-        let ds = self.style(14.0, false);
-        for n in names {
-            self.measure(m, &n, ds);
-        }
-        // Fill & Sign's signature gallery is wider than a button (round 11).
-        self.relayout11();
-        self.layout_doc();
+        x
     }
 
     fn panel_open(&self) -> Option<Panel> {
@@ -1454,7 +1527,7 @@ impl ReaderWindow {
         self.strip_rect = [nav_end + panel_w, top, strip_w, h - sh - top];
         let dx = nav_end + panel_w + strip_w;
         let sbw = self.px(16.8);
-        let margin = self.px(6.4);
+        let margin = self.frame18();
         let rp = self.px(self.right_pane);
         self.vbar = [w - rp - margin - sbw, top, sbw, h - sh - top];
         self.doc_rect = [
@@ -1529,6 +1602,7 @@ impl ReaderWindow {
             }
             Input::Maximized(on) => {
                 self.maximized = on;
+                self.relayout(m);
                 true
             }
             Input::Tick => {
@@ -1732,6 +1806,7 @@ impl ReaderWindow {
     #[allow(clippy::too_many_lines)]
     fn press(&mut self, x: f32, y: f32, count: u8, shift: bool, m: &dyn TextMeasure) -> bool {
         self.pressed = None;
+        self.unpeek18(y, m);
         let was_search = self.search_focus;
         self.search_focus = inside(self.search, x, y);
         if self.search_focus {
@@ -1750,8 +1825,7 @@ impl ReaderWindow {
                 } else if i == 0 {
                     self.open_file_menu(r);
                 } else {
-                    self.ribbon_tab = i - 1;
-                    self.relayout(m);
+                    self.tab_click18(i - 1, count, m);
                 }
                 return true;
             }
@@ -2206,6 +2280,10 @@ impl ReaderWindow {
                 _ => {}
             }
         }
+        if k == Key::F(1) && mods.ctrl {
+            self.command18("ribbon.toggle", m);
+            return true;
+        }
         if let Some(r) = self.key15(k, mods, m) {
             return r;
         }
@@ -2333,7 +2411,7 @@ impl ReaderWindow {
     }
 
     fn click(&mut self, id: &'static str, r: [f32; 4], m: &dyn TextMeasure) {
-        if self.click12(id, r) {
+        if self.click18(id, r, m) || self.click12(id, r) {
             return;
         }
         match id {
@@ -2460,7 +2538,7 @@ impl ReaderWindow {
 
     #[allow(clippy::too_many_lines)]
     fn command(&mut self, cmd: &str, m: &dyn TextMeasure) {
-        if self.command17(cmd) {
+        if self.command18(cmd, m) || self.command17(cmd) {
             return;
         }
         if self.command_extra(cmd, m) {
@@ -2742,25 +2820,27 @@ impl ReaderWindow {
                 p.fill_rect(0.0, 0.0, w, th, c);
                 (WHITE, Rgba(255, 255, 255, 90), Rgba(255, 255, 255, 46))
             }
-            None => (TEXT, self.look.edge, self.look.hover),
+            None => (TEXT, self.look.sep, self.look.hover),
         };
+        let tc = self.title_mid18();
         let mark = self.px(16.0);
         reader_icons::draw(
             p,
             self.profile.as_ref().map_or("app", |p| p.app_icon),
-            self.px(19.2),
-            ((th - mark) / 2.0).round(),
+            self.ox18(19.2),
+            (tc - mark / 2.0).round(),
             mark,
             ink,
         );
-        let sep_y = ((th - self.px(16.0)) / 2.0).round();
-        p.fill_rect(self.px(46.4), sep_y, 1.0, self.px(16.0), title_edge);
+        let sep_y = (tc - self.px(8.0)).round();
+        p.fill_rect(self.ox18(46.4), sep_y, 1.0, self.px(16.0), title_edge);
         let title = self.title();
-        let tstyle = self.style(14.0, true);
-        let qe = self.px(self.look.quick_x) + 5.0 * self.px(self.look.quick_step);
+        let tstyle = self.style(self.look.title_font.0, self.look.title_font.1);
+        let qe = self.ox18(self.look.quick_x)
+            + self.quick18().len() as f32 * self.px(self.look.quick_step);
         p.fill_rect(qe + self.px(6.4), sep_y, 1.0, self.px(16.0), title_edge);
-        let mut tx = qe + self.px(19.2);
-        let mut max_tx = self.search[0] - self.px(12.0);
+        let mut tx = qe + self.px(38.4);
+        let mut max_tx = self.search[0] - self.px(6.4);
         if self.look.title_center {
             let tw = self.width_of(&title, tstyle);
             max_tx = w - self.px(41.6) * 3.0 - self.px(12.0);
@@ -2775,9 +2855,9 @@ impl ReaderWindow {
         p.text(
             &shown,
             tx,
-            ((th - tstyle.size * 1.33) / 2.0).round(),
+            (tc - tstyle.size * 1.33 / 2.0).round(),
             tstyle,
-            title_ink,
+            self.look.title_ink.unwrap_or(title_ink),
         );
         // Search box.
         let s = self.search;
@@ -2787,7 +2867,13 @@ impl ReaderWindow {
             self.look.edge
         };
         p.path(
-            &rounded(s[0] + 0.5, s[1] + 0.5, s[2] - 1.0, s[3] - 1.0, self.px(4.0)),
+            &rounded(
+                s[0] + 0.5,
+                s[1] + 0.5,
+                s[2] - 1.0,
+                s[3] - 1.0,
+                self.search_radius18(),
+            ),
             Some(WHITE),
             Some((edge, 1.0)),
         );
@@ -2803,7 +2889,7 @@ impl ReaderWindow {
                 accent: TEXT,
             },
         );
-        let sst = self.style(13.0, false);
+        let sst = self.style(self.search_font18(), false);
         let (stext, scol) = if self.search_text.is_empty() && !self.search_focus {
             (self.t(self.look.search_hint), MUTED)
         } else {
@@ -2819,7 +2905,7 @@ impl ReaderWindow {
             p.fill_rect(0.0, th, w, 1.0, self.look.edge);
         }
         // Ribbon tabs.
-        let tab_style = self.style(17.0, true);
+        let tab_font = self.tab_font18();
         let labels = self.tab_label_keys();
         for (i, r) in self.tab_rects.iter().enumerate() {
             let label = self.strings.get(labels[i]);
@@ -2828,14 +2914,24 @@ impl ReaderWindow {
             } else {
                 i > 0 && i - 1 == self.ribbon_tab
             };
-            let color = if active { self.theme.accent_text } else { TEXT };
-            let ty = r[1] + ((r[3] - tab_style.size * 1.33) / 2.0).round();
-            p.text(label, r[0] + self.px(4.0), ty, tab_style, color);
+            let color = if active {
+                self.theme.accent_text
+            } else {
+                self.look.tab_ink
+            };
+            let ty = r[1] + ((r[3] - tab_font.size * 1.33) / 2.0).round() - self.px(0.8);
+            p.text_font(label, r[0] + self.px(4.0), ty, &tab_font, color);
             if active {
                 let lw = r[2] - self.px(8.0);
                 let uy = r[1] + r[3] - self.px(self.look.underline_up);
                 p.path(
-                    &rounded(r[0] + self.px(4.0), uy, lw, self.px(2.4), self.px(1.2)),
+                    &rounded(
+                        r[0] + self.px(4.0 - self.look.underline_out),
+                        uy,
+                        lw + self.px(2.0 * self.look.underline_out),
+                        self.px(3.2),
+                        self.px(1.6),
+                    ),
                     Some(self.theme.accent),
                     None,
                 );
@@ -2864,7 +2960,7 @@ impl ReaderWindow {
                         let g = Rgba(175, 175, 176, 255);
                         (Ink { ink: g, accent: g }, g)
                     } else {
-                        (ink, TEXT)
+                        (ink, self.look.label_ink)
                     };
                     if !off && (on || down || hot) {
                         let fill = if on || down {
@@ -2914,8 +3010,8 @@ impl ReaderWindow {
                         if dropdown && k == n - 1 && n > 1 {
                             tri(
                                 p,
-                                lx + lw + self.px(2.0),
-                                ly + lh * 0.45,
+                                lx + lw + self.px(1.0),
+                                ly + lh * 0.35,
                                 self.px(3.2),
                                 label_ink,
                             );
@@ -2963,8 +3059,9 @@ impl ReaderWindow {
                         );
                     }
                     let is = match c.kind {
-                        Kind::Quick(_) => self.px(19.2),
-                        Kind::Nav(_) => self.px(20.8),
+                        Kind::Quick(_) => self.px(20.0),
+                        Kind::Nav(_) => self.px(24.0),
+                        Kind::Small(i) if Self::layout_icon18(i) => self.px(20.8),
                         // Text markup marks are drawn larger, like the reference's (round 5).
                         Kind::Small(i) if tabs5::markup_icon(i) => self.px(20.8),
                         _ => self.px(17.6),
@@ -2975,6 +3072,8 @@ impl ReaderWindow {
                         (true, false) => TEXT,
                         (false, false) => Rgba(175, 175, 176, 255),
                     };
+                    // One line weight whatever the icon's size.
+                    let stroke = self.look.icon_stroke * self.px(self.look.icon) / is;
                     let accent = if matches!(c.kind, Kind::Nav(_)) && on {
                         self.theme.accent
                     } else {
@@ -2995,7 +3094,7 @@ impl ReaderWindow {
                         r[1] + ((r[3] - is) / 2.0).round(),
                         is,
                         ink2,
-                        self.look.icon_stroke,
+                        stroke,
                     );
                     if c.kind == Kind::Nav(Panel::Attachments) {
                         self.paint_nav_badge8(p, r);
@@ -3019,11 +3118,12 @@ impl ReaderWindow {
                         );
                     }
                     let col = if enabled {
-                        TEXT
+                        self.look.label_ink
                     } else {
                         Rgba(175, 175, 176, 255)
                     };
                     let is = self.px(17.6);
+                    let stroke = self.look.icon_stroke * self.px(self.look.icon) / is;
                     let ix = r[0] + self.px(4.0);
                     reader_icons::draw_weight(
                         p,
@@ -3032,10 +3132,10 @@ impl ReaderWindow {
                         r[1] + ((r[3] - is) / 2.0).round(),
                         is,
                         Ink {
-                            ink: col,
-                            accent: col,
+                            ink: if enabled { TEXT } else { col },
+                            accent: if enabled { TEXT } else { col },
                         },
-                        self.look.icon_stroke,
+                        stroke,
                     );
                     let mut tx = ix + is;
                     if !label.is_empty() {
@@ -3064,7 +3164,7 @@ impl ReaderWindow {
                     let col = if hot && close { WHITE } else { title_ink };
                     win_glyph(p, k, r, self.scale, self.maximized, col);
                 }
-                Kind::Sep => p.fill_rect(r[0], r[1], 1.0, r[3], self.look.edge),
+                Kind::Sep => p.fill_rect(r[0], r[1], 1.0, r[3], self.look.sep),
             }
         }
         let rb = self.ribbon_bottom();
@@ -3086,7 +3186,7 @@ impl ReaderWindow {
             let open = self.panel_open().is_some();
             let ay = sr[1] + sr[3] / 2.0;
             let ax = sr[0] + sr[2] / 2.0;
-            let a = self.px(3.2);
+            let a = self.px(4.8);
             let segs = if open {
                 vec![
                     PathSeg::M(ax + a / 2.0, ay - a),
@@ -3115,6 +3215,7 @@ impl ReaderWindow {
         let sh = self.status_h();
         p.fill_rect(0.0, h - sh, w, 1.0, self.look.edge);
         self.paint_status(p);
+        self.paint_shell18(p);
         // Window border (1 px, measured).
         p.fill_rect(0.0, 0.0, 1.0, h, self.look.edge);
         p.fill_rect(w - 1.0, 0.0, 1.0, h, self.look.edge);
@@ -3182,6 +3283,9 @@ impl ReaderWindow {
     }
 
     fn enabled(&self, id: &str) -> bool {
+        if let Some(e) = self.enabled18(id) {
+            return e;
+        }
         if let Some(&e) = self.enabled_override.get(id) {
             return e;
         }
@@ -3229,14 +3333,16 @@ impl ReaderWindow {
         let (w, _) = self.size;
         let hgt = self.doc_tabs_h() - 1.0;
         p.fill_rect(1.0, y, w - 2.0, hgt, self.look.strip_bg);
-        let st = self.style(14.0, false);
+        let st = self.style(self.look.doc_tab_font, false);
+        let on_st = self.style(self.look.doc_tab_font, self.look.doc_tab_bold);
+        let start_w = self.px(self.look.start_tab_w);
         let tab_w = self.px(self.look.doc_tab_w);
         let ty0 = y + self.px(7.2);
         let th = hgt - self.px(7.2);
-        let mut x = self.px(10.4);
+        let mut x = self.ox18(10.4);
         // Start tab.
         let start_on = self.show_start || self.tabs.is_empty();
-        self.start_tab = [x, ty0, tab_w, th];
+        self.start_tab = [x, ty0, start_w, th];
         // Round 17: the current Start tab has the accent label and a close mark, as the
         // reference's (closing it goes back to the last document).
         self.paint_tab(
@@ -3245,7 +3351,7 @@ impl ReaderWindow {
             &self.t("pdfReader.start"),
             start_on,
             start_on && !self.tabs.is_empty(),
-            st,
+            if start_on { on_st } else { st },
         );
         if start_on && !self.tabs.is_empty() {
             let r = self.start_tab;
@@ -3262,7 +3368,7 @@ impl ReaderWindow {
                 },
             );
         }
-        x += tab_w + self.px(1.6);
+        x += start_w + self.px(1.6);
         let mut rects = Vec::new();
         for i in 0..self.tabs.len() {
             let r = [x, ty0, tab_w, th];
@@ -3270,7 +3376,7 @@ impl ReaderWindow {
             let name = self.tabs[i].name.clone();
             let modified = self.tabs[i].view.modified();
             let label = if modified { format!("{name}*") } else { name };
-            self.paint_tab(p, r, &label, on, true, st);
+            self.paint_tab(p, r, &label, on, true, if on { on_st } else { st });
             let cs = self.px(12.8);
             let close = [
                 r[0] + r[2] - cs - self.px(6.4),
@@ -3306,23 +3412,22 @@ impl ReaderWindow {
         closable: bool,
         st: TextStyle,
     ) {
+        // Round 18: top corners rounded as the reference's.
+        let fill = if on { WHITE } else { self.look.tab_idle };
+        let foot = if on { r[3] + 1.0 } else { r[3] };
+        p.path(
+            &r18::tab_shape18(r[0] + 0.5, r[1] + 0.5, r[2] - 1.0, foot, self.px(3.2)),
+            Some(fill),
+            Some((self.look.edge, 1.0)),
+        );
+        // The strip's line runs under the other tabs; the current one is open below.
         if on {
-            p.fill_rect(r[0], r[1], r[2], r[3] + 1.0, self.look.edge);
-            p.fill_rect(r[0] + 1.0, r[1] + 1.0, r[2] - 2.0, r[3] + 1.0, WHITE);
-        } else {
-            p.fill_rect(r[0], r[1], r[2], r[3], self.look.edge);
-            p.fill_rect(
-                r[0] + 1.0,
-                r[1] + 1.0,
-                r[2] - 2.0,
-                r[3] - 1.0,
-                self.look.canvas,
-            );
+            p.fill_rect(r[0] + 1.0, r[1] + r[3] - 1.0, r[2] - 2.0, 2.0, WHITE);
         }
         let color = if on && closable {
             self.theme.accent_text
         } else {
-            TEXT
+            self.look.label_ink
         };
         let max = r[2] - self.px(30.0);
         let shown = elide(label, self.width_of(label, st), max, st.size);
@@ -3733,7 +3838,7 @@ impl ReaderWindow {
             b[0] + self.px(4.0),
             b[1] + ((b[3] - st.size * 1.33) / 2.0).round(),
             st,
-            TEXT,
+            self.look.label_ink,
         );
         tri(
             p,
@@ -3754,7 +3859,7 @@ impl ReaderWindow {
             z[0] + self.px(4.0),
             z[1] + ((z[3] - st.size * 1.33) / 2.0).round(),
             st,
-            TEXT,
+            self.look.label_ink,
         );
         tri(
             p,
@@ -3765,11 +3870,17 @@ impl ReaderWindow {
         );
         let sl = self.slider;
         let cy = (sl[1] + sl[3] / 2.0).round();
-        p.fill_rect(sl[0], cy, sl[2], 1.0, Rgba(160, 160, 162, 255));
+        p.fill_rect(
+            sl[0],
+            cy,
+            sl[2],
+            self.px(1.6).max(1.0),
+            Rgba(191, 191, 192, 255),
+        );
         let kx = sl[0] + self.slider_pos() * sl[2];
-        let kr = self.px(5.6);
+        let kr = self.px(4.8);
         p.path(
-            &circle(kx, cy + 0.5, kr),
+            &circle(kx, cy + 1.0, kr),
             Some(WHITE),
             Some((Rgba(100, 100, 101, 255), 1.0)),
         );
@@ -3956,7 +4067,7 @@ fn tri(p: &mut dyn Painter, x: f32, y: f32, s: f32, c: Rgba) {
         &[
             PathSeg::M(x, y),
             PathSeg::L(x + 2.0 * s, y),
-            PathSeg::L(x + s, y + s),
+            PathSeg::L(x + s, y + (s * 1.2).round()),
             PathSeg::Z,
         ],
         Some(c),
@@ -3965,7 +4076,7 @@ fn tri(p: &mut dyn Painter, x: f32, y: f32, s: f32, c: Rgba) {
 }
 
 fn win_glyph(p: &mut dyn Painter, k: NcHit, b: [f32; 4], scale: f32, maximized: bool, c: Rgba) {
-    let g = (12.0 * scale).round();
+    let g = (14.4 * scale).round();
     let (cx, cy) = (
         (b[0] + b[2] / 2.0).round() + 0.5,
         (b[1] + b[3] / 2.0).round() + 0.5,

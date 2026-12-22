@@ -726,3 +726,25 @@ Còn lại: gõ trên trang rất dài (1 000 đoạn) vẫn ~ 30 ms CPU mỗi p
 (Arrange) khi chọn trường; cột ba nút nhỏ cuối tab Comment (danh sách bình luận, tuỳ chọn hiển thị ▾, giữ công cụ) của
 bản đối chiếu — ta còn nút lớn Comment List; Organize của bản đối chiếu giữ trang tài liệu (ảnh thu nhỏ ở ngăn Pages),
 ta hiện lưới trang; kéo thả sắp trang, Insert từ tệp có hộp vị trí, Page Labels; các mục còn lại của vòng 11.
+
+## Vòng 13 (2026-12-22): ribbon và khung cửa sổ
+
+So hai cửa sổ cùng cỡ 1500 × 1102 px ở 125 %. Phần dùng chung với BlueReader (tên thẻ đậm, nét biểu tượng, vạch ngăn, thu
+gọn ribbon, danh sách tài liệu, tuỳ chỉnh truy cập nhanh): xem REPORT-reader vòng 18.
+
+- **Khung**: nội dung sát mép cửa sổ như bản đối chiếu (trước thụt 9 px ở mọi phía); tiêu đề chữ thường 16 px; thẻ Start
+  rộng 167 px, thẻ tài liệu 188 px, góc bo, nền trắng; ô Find dạng viên thuốc.
+- **Comment**: Drawing / Pencil / Eraser, Stamp / Create và nhóm dữ liệu là nút lớn khi đủ chỗ, thành hàng khi hẹp; thêm
+  FDF via Email, Manage Comments ▾ (chứa danh sách chú thích, thay nút lớn Comment List), Keep Tool Selected.
+- **View**: thêm Assistant ▾ (Marquee, Loupe, Magnifier).
+- **Form**: lưới trường xếp theo hàng như bản đối chiếu (nút, đánh dấu, chọn một, chữ ký, chữ / hộp thả, danh sách, mã
+  vạch, ảnh, ngày).
+- **Cột điều hướng**: thêm Attachments, và Layers khi tài liệu có lớp (bảng của BlueReader vòng 8; nút thêm dùng công cụ
+  File Attachment của editor).
+- **Thanh truy cập nhanh**: thêm PDF trống mới. Lựa chọn hiện / ẩn lưu ở `editor-prefs.txt`.
+- Vị trí nút, vạch ngăn: bảng bù theo thẻ (`NUDGE_EDITOR`), trước lệch dồn tới 24 px; nay ≤ 1 px ở
+  Home, Convert, Organize, Protect, ≤ 4 px ở Edit, View, Form, ≤ 9 px ở nhóm cuối thẻ Comment. Thẻ Share / Help khác nội dung.
+
+Còn lại: các nút vẫn xám vì chưa có tính năng (máy quét, nhận dạng chữ, From Web Page, Accounting Calculator, Preflight,
+Designer Assistant, Keep Tool Selected); cột điều hướng của bản đối chiếu còn bảng Security và Fields; thẻ ký điện tử và
+Accessibility; menu chọn kiểu tìm cạnh ô Find; mũi tên ▾ ở ô chia cửa sổ trong lưới trang.

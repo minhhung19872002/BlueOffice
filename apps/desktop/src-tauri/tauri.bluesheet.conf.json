@@ -6,7 +6,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "BlueSheet – Bảng tính",
+        "title": "BlueSheet",
         "url": "index.html?app=sheet",
         "width": 1280,
         "height": 860,

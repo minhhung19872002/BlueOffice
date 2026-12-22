@@ -6,7 +6,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "BlueSlide – Trình chiếu",
+        "title": "BlueSlide",
         "url": "index.html?app=slide",
         "width": 1280,
         "height": 860,

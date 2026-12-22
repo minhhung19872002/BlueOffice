@@ -40,6 +40,7 @@ import { BlueSheetEditor } from '@blueoffice/sheet-editor';
 import { BlueSlideEditor, RemotePage, WatchView } from '@blueoffice/slide-editor';
 import { LocalStorageProvider } from '@blueoffice/storage-providers';
 import { setRibbonDefaults, type ThemeSetting } from '@blueoffice/ui';
+import { createI18n } from '@blueoffice/i18n';
 import { StrictMode, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { AccountChip, authText } from './Account';
@@ -451,6 +452,8 @@ async function standalone(): Promise<void> {
     // Old routes (/write, /docs, /sheets, /slides) keep working.
     window.history.replaceState(null, '', redirect + window.location.search + window.location.hash);
   }
+  // The product's display name until the editor names its document (ADR-0006).
+  document.title = createI18n(language).t(`appTitle.${app}`);
   // The organization's policy (BlueAdmin): signing, BlueScript, time-stamping authority.
   const policy = await fetchOrganizationPolicy(api, auth);
   let platform = createWebPlatform({

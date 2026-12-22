@@ -31,7 +31,7 @@ function paint(p: Paint, bw: boolean): Paint {
   return { ...p, stops: p.stops.map((s) => ({ ...s, color: grey(s.color) })) };
 }
 
-function command(c: DisplayCommand, bw: boolean): DisplayCommand {
+function command(c: DisplayCommand, bw: boolean, first = false): DisplayCommand {
   const line = bw ? ink : grey;
   switch (c.op) {
     case 'fillRect': {
@@ -48,9 +48,9 @@ function command(c: DisplayCommand, bw: boolean): DisplayCommand {
     case 'path': {
       const fill = c.fill && paint(c.fill, bw);
       const stroke = c.stroke && { ...c.stroke, color: line(c.stroke.color) };
-      // White on white: a filled shape without an outline gets one.
+      // White on white: a filled shape without an outline gets one (not the slide's background).
       const edge =
-        bw && fill && !stroke
+        bw && fill && !stroke && !first
           ? { width: 0.75, color: BLACK, dash: [], cap: 'butt', join: 'miter' }
           : stroke;
       return { ...c, fill, stroke: edge };
@@ -67,7 +67,7 @@ function command(c: DisplayCommand, bw: boolean): DisplayCommand {
 /** `page` drawn in `mode`. */
 export function recolor(page: PageDisplayList, mode: ColorMode): PageDisplayList {
   if (mode === 'color') return page;
-  return { ...page, commands: page.commands.map((c) => command(c, mode === 'blackWhite')) };
+  return { ...page, commands: page.commands.map((c, i) => command(c, mode === 'blackWhite', i === 0)) };
 }
 
 /** CSS filter of the canvas: pictures lose their colours too. */

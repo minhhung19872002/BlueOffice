@@ -63,7 +63,11 @@ const DIAGRAMS = SMARTART_LIBRARY.filter((g) => g.category !== 'picture');
 /** Register the commands of the galleries; returns the unregister function. */
 export function registerStyleTools<S extends StyleState>(
   reg: CommandRegistry<S>,
-  { run, slides, wordArtText }: {
+  {
+    run,
+    slides,
+    wordArtText,
+  }: {
     run: (cmd: SlideCommand) => void;
     /** Slides selected in the slide pane. */
     slides: () => number[];
@@ -148,7 +152,13 @@ export function WordArtTile({ look: l, size = 32 }: { look: SlideLook; size?: nu
     ? `drop-shadow(${px(l.shadow[0])} ${px(l.shadow[1])} ${px(l.shadow[2] / 2)} ${l.shadow[3]})`
     : undefined;
   return (
-    <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true" style={{ filter: shadow }}>
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 32 32"
+      aria-hidden="true"
+      style={{ filter: shadow }}
+    >
       {l.fill.length > 1 && (
         <defs>
           <linearGradient id={gradient} x1="0" y1="0" x2={l.across ? 1 : 0} y2={l.across ? 0 : 1}>

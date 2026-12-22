@@ -2,7 +2,12 @@
  * Ready-made looks of BlueSlide (`bo_engine::slide_edit::style_cmds`): Quick Styles of shapes,
  * WordArt, theme effects, Reset and text to SmartArt.
  */
-import type { SlideRect, SlideSmartArtColors, SlideSmartArtLayout, SlideSmartArtStyle } from './types';
+import type {
+  SlideRect,
+  SlideSmartArtColors,
+  SlideSmartArtLayout,
+  SlideSmartArtStyle,
+} from './types';
 
 export type SlideStyleCommand =
   /** The galleries in the current slide's theme → `styleGallery` (nothing changes). */

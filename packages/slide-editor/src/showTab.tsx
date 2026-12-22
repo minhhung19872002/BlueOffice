@@ -75,7 +75,14 @@ export function slideShowTab(
               ]
             : []),
           check('show.usePresenter', t('slideMonitor.usePresenter'), !!monitors?.presenter),
-          { ...item('show.audience', t('showTools.audience'), null, 'small'), labelled: true },
+          {
+            ...item('show.audience', t('showTools.audience'), null, 'small'),
+            labelled: true,
+            menu: [
+              item('show.audience', t('showTools.audience'), null),
+              item('show.presenter', t('showTools.presenter'), null),
+            ],
+          },
         ],
       },
       {

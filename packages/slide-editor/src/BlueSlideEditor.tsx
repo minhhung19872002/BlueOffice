@@ -353,6 +353,7 @@ import {
 import { SlideCanvas } from './SlideCanvas';
 import { SlideStageMirror, ThumbDescription, thumbLabel, useSlideOutline } from './SlideA11y';
 import { DesignIdeasPane } from './designIdeas';
+import { registerStyleTools, shapeStyleGroups, type GalleryLoader } from './styleTools';
 import { SlideTraining, helpTab, recordTab } from './recordHelpTabs';
 import { ScreenRecordingBar } from './screenRecording';
 import { COLOR_MODES, type ColorMode } from './colorMode';
@@ -474,6 +475,8 @@ export function slideMenuContext(r: {
 
 export interface SlideEditorState
   extends MasterState, SectionState, PageMasterState, Model3dState, ZoomState {
+  /** The selection takes a Quick Style (shapes, lines, groups). */
+  styleable?: boolean;
   hasDeck: boolean;
   current: number;
   /** Number of slides. */

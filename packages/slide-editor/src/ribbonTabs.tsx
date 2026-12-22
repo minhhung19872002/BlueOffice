@@ -652,12 +652,18 @@ const noGallery: GalleryLoader = () => Promise.resolve(null);
 /** Quick Styles ▾: the shape styles of the theme. */
 function quickStylesMenu(c: RibbonContext): RibbonItem {
   const items = styleItems(c.t, c.item).quick();
-  return kit(c).drop('slide.quickStyles', c.t('slideStyles.quickStyles'), 'slide.quickStyles', items, {
-    enabled: !!c.state.styleable,
-    menuContent: (close) => (
-      <QuickStylesPanel t={c.t} items={items} load={c.gallery ?? noGallery} close={close} />
-    ),
-  });
+  return kit(c).drop(
+    'slide.quickStyles',
+    c.t('slideStyles.quickStyles'),
+    'slide.quickStyles',
+    items,
+    {
+      enabled: !!c.state.styleable,
+      menuContent: (close) => (
+        <QuickStylesPanel t={c.t} items={items} load={c.gallery ?? noGallery} close={close} />
+      ),
+    },
+  );
 }
 
 /** An icon over a bar of the colour in use (font colour, highlight). */
@@ -1038,7 +1044,6 @@ export function searchOnlyTab(c: RibbonContext): RibbonTab {
           item('edit.undo', t('slideEditor.undo'), null),
           item('edit.redo', t('slideEditor.redo'), null),
           item('edit.delete', t('slideEditor.delete'), null),
-          item('show.presenter', t('showTools.presenter'), null),
           item('format.superscript', t('commands.format.superscript'), null),
           item('format.subscript', t('commands.format.subscript'), null),
         ],

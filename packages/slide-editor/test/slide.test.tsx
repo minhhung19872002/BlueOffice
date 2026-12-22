@@ -607,8 +607,7 @@ describe('BlueSlideEditor', () => {
     const { p } = fakePlatform();
     render(<BlueSlideEditor platform={p} language="en-US" />);
     await openDeck(p, 'Open');
-    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Slide Show' }));
-    fireEvent.click(await screen.findByText('Presenter View'));
+    fireEvent.keyDown(window, { key: 'F5', altKey: true });
     await screen.findByText('Next slide', { selector: 'h3' });
     expect(screen.getByText('00:00')).toBeTruthy();
     await screen.findByText('Ghi chú 1');

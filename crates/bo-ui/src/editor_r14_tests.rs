@@ -288,6 +288,13 @@ fn the_format_pane_sets_the_look_of_new_notes() {
         let h = w.pane.hits.iter().find(|h| h.1 == box_).expect("box").0;
         press(&mut w, h[0] + 4.0, h[1] + 4.0);
         assert!(w.r.modal_open(), "{box_}");
+        if box_ == "fmt.cOpacity" {
+            // Drawn over the pane, not under it.
+            let mut rec = Rec::default();
+            w.paint(&mut rec);
+            let last = |t: &str| rec.texts.iter().rposition(|x| x == t);
+            assert!(last("25%") > last("Appearance"), "{:?}", rec.texts);
+        }
         w.handle(Input::Key(Key::Escape, Mods::default()), &Fixed);
         w.run(item, &Fixed);
     }

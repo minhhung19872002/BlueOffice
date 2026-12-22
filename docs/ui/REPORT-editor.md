@@ -785,6 +785,8 @@ Phần vẽ trường biểu mẫu (`widget_look15.rs`), thẻ ribbon ở cửa 
 - **Dải ngăn Format**: hiện khi chọn công cụ chú thích hoặc Edit Text và ở lại sau đó, kể cả với Hand (đo lại trên bản đối
   chiếu); bấm mở ngăn (xám khi không có công cụ), × thu lại thành dải. Trang vừa bề rộng hẹp đi 18 px, như bản đối chiếu.
 - Ngăn Format với công cụ Note: đặt màu và độ mờ của ghi chú mới (trước xám).
+- Menu của ngăn Format (màu, độ mờ, độ dày) và menu ribbon chồng lên ngăn trước bị ngăn che; nay vẽ trên ngăn.
+- Đóng cửa sổ khi hộp Note hay hộp giá trị trường đang mở không còn làm mất chữ đang gõ.
 - **Cửa sổ hẹp**: thẻ ribbon trước bị ô Commands và Find đè; nay cuộn bằng ◂ ▸ trước ô Commands.
 
 Còn lại: như vòng 14 (máy quét, nhận dạng chữ, From Web Page, Preflight, Designer Assistant; Properties của menu ⋮; Cross

@@ -2067,6 +2067,13 @@ impl EditorWindow {
         }
         self.paint_tools(p, &Estimate);
         self.paint_format(p);
+        // The pane is drawn over the reader window: an open menu shows over it.
+        let pane = self.r.right_pane_rect();
+        if pane[2] > 0.0 {
+            p.push_clip(pane[0], pane[1], pane[2], pane[3]);
+            self.r.paint_open_menu(p);
+            p.pop_clip();
+        }
         self.paint_more_tip(p);
         self.paint_backstage(p);
         self.paint_shapes11(p);

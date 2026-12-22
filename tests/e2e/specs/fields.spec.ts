@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { openDocMenu } from './docRibbon';
 
 const cmd = (page: import('@playwright/test').Page, id: string) =>
   page.locator(`[data-command="${id}"]`);
@@ -49,9 +50,15 @@ test('field codes, lock and unlink from the References tab', async ({ page }) =>
   // Alt+F9 shows the codes; again shows the results.
   await page.getByRole('tab', { name: 'Tham chiếu' }).click();
   await page.keyboard.press('Alt+F9');
+  await openDocMenu(page, 'references.fieldsMenu', 'fields');
   await expect(cmd(page, 'fields.toggleCodes')).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Escape');
+  await page.locator('canvas').first().focus();
   await page.keyboard.press('Alt+F9');
+  await openDocMenu(page, 'references.fieldsMenu', 'fields');
   await expect(cmd(page, 'fields.toggleCodes')).toHaveAttribute('aria-pressed', 'false');
+  await page.keyboard.press('Escape');
+  await page.locator('canvas').first().focus();
   // Locked, the field is not updated; unlocked, it is.
   await page.keyboard.press('Control+F11');
   await page.keyboard.press('F9');

@@ -1,5 +1,6 @@
 import type { EditCommand, EditResult } from '@blueoffice/platform';
-import type { RibbonGroup, RibbonItem, RibbonTab } from '@blueoffice/ui';
+import { Icon, type RibbonGroup, type RibbonItem, type RibbonTab } from '@blueoffice/ui';
+import { Check } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { BreaksPanel } from './BreaksMenu';
 import { CitationStylePicker } from './CitationDialogs';
@@ -56,6 +57,43 @@ export interface DocRibbonContext {
 
 const none = () => undefined;
 
+/** View › Window › Switch Windows: the open documents, this window checked. */
+function WindowList({
+  label,
+  windows,
+  close,
+}: {
+  label: string;
+  windows: RibbonItem[];
+  close: () => void;
+}) {
+  return (
+    <div className={styles.menu} role="menu" aria-label={label}>
+      {windows.map((w) => (
+        <button
+          key={w.id}
+          type="button"
+          role="menuitemradio"
+          aria-checked={!!w.checked}
+          data-command={w.id}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => {
+            close();
+            w.onSelect();
+          }}
+        >
+          {w.checked ? (
+            <Check size={14} aria-hidden="true" />
+          ) : (
+            <span style={{ width: 14 }} aria-hidden="true" />
+          )}
+          <span>{w.label}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /** Builders of the ribbon items; `icon` is a name of the icon set. */
 function kit({ item, state, t }: DocRibbonContext) {
   const noDoc = !state.doc;
@@ -70,6 +108,11 @@ function kit({ item, state, t }: DocRibbonContext) {
       ...item(id, key, null, 'small'),
       iconName: icon,
       labelled: true,
+    }),
+    /** A small button showing only its icon, the name in the tooltip. */
+    tiny: (id: string, key: string, icon: string): RibbonItem => ({
+      ...item(id, key, <Icon name={icon} size={20} />, 'small'),
+      iconName: icon,
     }),
     /** A command in a menu. */
     entry: (id: string, key: string, icon?: string): RibbonItem => ({
@@ -485,7 +528,7 @@ export function arrangeGroup(c: DocRibbonContext, id: string, large: boolean): R
 /** The References tab. */
 export function referencesTab(c: DocRibbonContext): RibbonTab {
   const { t, state, exec, runFocus } = c;
-  const { big, named, entry, choice, split, drop, control, small } = kit(c);
+  const { big, named, tiny, entry, choice, split, drop, control, small } = kit(c);
   const addText = [
     choice('references.addText.none', t('addText.none'), () => {
       void runFocus({
@@ -588,7 +631,7 @@ export function referencesTab(c: DocRibbonContext): RibbonTab {
         label: t('docRibbon.groups.authorities'),
         items: [
           big('references.markCitation', 'docRibbon.markCitation', 'doc.authorityMark'),
-          named('references.insertToa', 'docRibbon.insertToa', 'doc.authorities'),
+          tiny('references.insertToa', 'docRibbon.insertToa', 'doc.authorities'),
         ],
       },
       {
@@ -596,11 +639,13 @@ export function referencesTab(c: DocRibbonContext): RibbonTab {
         id: 'fields',
         label: t('ribbon.groups.fields'),
         items: [
-          big('references.updateFields', 'docRibbon.updateFields', 'doc.fieldUpdate'),
-          named('fields.toggleCodes', 'docRibbon.fieldCodes', 'doc.fieldCodes'),
-          named('fields.lock', 'docRibbon.lockFields', 'doc.lock'),
-          named('fields.unlock', 'docRibbon.unlockFields', 'doc.unlock'),
-          named('fields.unlink', 'docRibbon.unlinkFields', 'doc.unlink'),
+          drop('references.fieldsMenu', 'ribbon.groups.fields', 'doc.fieldUpdate', [
+            entry('references.updateFields', 'docRibbon.updateFields', 'doc.fieldUpdate'),
+            entry('fields.toggleCodes', 'docRibbon.fieldCodes', 'doc.fieldCodes'),
+            entry('fields.lock', 'docRibbon.lockFields', 'doc.lock'),
+            entry('fields.unlock', 'docRibbon.unlockFields', 'doc.unlock'),
+            entry('fields.unlink', 'docRibbon.unlinkFields', 'doc.unlink'),
+          ]),
         ],
       },
     ],
@@ -771,7 +816,7 @@ export function reviewTab(c: DocRibbonContext): RibbonTab {
 /** The View tab. */
 export function viewTab(c: DocRibbonContext): RibbonTab {
   const { t, windows } = c;
-  const { big, named, entry, choice, split, drop, check } = kit(c);
+  const { big, named, tiny, entry, choice, split, drop, check } = kit(c);
   const untitled = t('windows.untitled');
   const open = [
     choice('window.self', `1 ${windows.title || untitled}`, none, { checked: true, enabled: true }),
@@ -848,11 +893,14 @@ export function viewTab(c: DocRibbonContext): RibbonTab {
           named('window.new', 'commands.window.new', 'slide.windowNew'),
           named('window.arrangeAll', 'commands.window.arrangeAll', 'slide.windowArrange'),
           named('window.split', 'commands.window.split', 'doc.split'),
-          named('window.sideBySide', 'commands.window.sideBySide', 'slide.windowSide'),
-          named('window.syncScroll', 'commands.window.syncScroll', 'slide.windowSync'),
-          named('window.resetPosition', 'commands.window.resetPosition', 'doc.windowReset'),
+          tiny('window.sideBySide', 'commands.window.sideBySide', 'slide.windowSide'),
+          tiny('window.syncScroll', 'commands.window.syncScroll', 'slide.windowSync'),
+          tiny('window.resetPosition', 'commands.window.resetPosition', 'doc.windowReset'),
           drop('window.switch', 'docRibbon.switchWindows', 'doc.windowSwitch', open, {
             enabled: true,
+            menuContent: (close) => (
+              <WindowList label={t('docRibbon.switchWindows')} windows={open} close={close} />
+            ),
           }),
         ],
       },
@@ -871,6 +919,7 @@ export function viewTab(c: DocRibbonContext): RibbonTab {
       {
         // BlueDoc's own: who is here, and how the interface looks.
         id: 'appearance',
+        compactFirst: true,
         label: t('ribbon.groups.appearance'),
         items: [
           big('view.collaborators', 'commands.view.collaborators', 'doc.people'),

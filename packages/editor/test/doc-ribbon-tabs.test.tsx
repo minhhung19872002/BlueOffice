@@ -226,6 +226,10 @@ describe('References and View menus', () => {
     ]);
     menu[1]?.onSelect();
     expect(exec).toHaveBeenCalledWith('p');
+    // One of the open windows is the current one: a radio item, not a toggle.
+    const html = renderToString(<>{find(viewTab(c), 'window.switch').menuContent?.(() => {})}</>);
+    expect(html.match(/role="menuitemradio" aria-checked="true"/g)?.length).toBe(1);
+    expect(html.match(/role="menuitemradio" aria-checked="false"/g)?.length).toBe(1);
   });
 
   it('the style-set gallery remembers the picked set', () => {

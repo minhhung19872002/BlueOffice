@@ -3314,6 +3314,8 @@ export interface SlideEditResult {
   styleGallery?: import('./slideStyles').SlideStyleGallery;
   /** Answer of `fontsUsed`. */
   fontsUsed?: string[];
+  /** Answer of `shapeFormat`; absent unless one shape is selected. */
+  shapeFormat?: import('./slideStyles').SlideShapeFormat;
 }
 
 // ---------------------------------------------------------------- services

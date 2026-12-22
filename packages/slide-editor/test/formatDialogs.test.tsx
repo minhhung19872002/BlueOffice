@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
 import { createI18n, I18nextProvider } from '@blueoffice/i18n';
-import type { SlideEditResult, SlideFormatState } from '@blueoffice/platform';
+import type { SlideEditResult, SlideFormatState, SlideShapeFormat } from '@blueoffice/platform';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  FormatShapePane,
   ParagraphDialog,
   ReplaceFontsDialog,
   paragraphChanges,
@@ -84,4 +85,41 @@ it('Replace Fonts offers the fonts of the deck and asks again after a replacemen
   fireEvent.click(screen.getByTestId('replace-fonts-ok'));
   expect(onReplace).toHaveBeenCalledWith('Tinos', 'Carlito');
   await waitFor(() => expect(from.value).toBe('Arimo'));
+});
+
+describe('Format Shape pane', () => {
+  const shape: SlideShapeFormat = {
+    id: 4,
+    box: { x: 72, y: 72, w: 144, h: 72, rot: 0 },
+    fill: 'solid',
+    fillColor: 'FF8800',
+    line: 'none',
+    lineColor: null,
+    lineWidth: 1,
+    fillable: true,
+    lineable: true,
+  };
+  const one = answer({ selection: [{ id: 4 }] as SlideEditResult['selection'] });
+
+  it('shows and sets numbers', async () => {
+    const run = vi.fn();
+    const query = () => Promise.resolve(answer({ shapeFormat: shape }));
+    show(<FormatShapePane edit={one} query={query} run={run} />);
+    const w = await screen.findByTestId<HTMLInputElement>('format-w');
+    expect(w.value).toBe('5.08');
+    fireEvent.change(w, { target: { value: '2.54' } });
+    fireEvent.blur(w);
+    expect(run).toHaveBeenLastCalledWith({ cmd: 'setShapeBox', box: { ...shape.box, w: 72 } });
+    fireEvent.change(screen.getByTestId('format-fill'), { target: { value: 'none' } });
+    expect(run).toHaveBeenLastCalledWith({ cmd: 'setFill', color: null });
+    fireEvent.change(screen.getByTestId('format-line'), { target: { value: 'solid' } });
+    expect(run).toHaveBeenLastCalledWith({ cmd: 'setLine', color: '4472C4' });
+  });
+
+  it('asks for one selected object', () => {
+    const query = vi.fn();
+    show(<FormatShapePane edit={answer({ selection: [] })} query={query} run={() => undefined} />);
+    expect(screen.getByText('Select one object to format it.')).toBeTruthy();
+    expect(query).not.toHaveBeenCalled();
+  });
 });

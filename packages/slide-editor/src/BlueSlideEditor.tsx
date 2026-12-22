@@ -195,6 +195,7 @@ import {
   PanelTop,
   Pencil,
   Rows3,
+  Shapes,
   SlidersHorizontal,
   Sparkles,
   Split,
@@ -353,7 +354,7 @@ import {
 import { SlideCanvas } from './SlideCanvas';
 import { SlideStageMirror, ThumbDescription, thumbLabel, useSlideOutline } from './SlideA11y';
 import { DesignIdeasPane } from './designIdeas';
-import { ParagraphDialog, ReplaceFontsDialog } from './formatDialogs';
+import { FormatShapePane, ParagraphDialog, ReplaceFontsDialog } from './formatDialogs';
 import { registerStyleTools, shapeStyleGroups, type GalleryLoader } from './styleTools';
 import { SlideTraining, helpTab, recordTab } from './recordHelpTabs';
 import { ScreenRecordingBar } from './screenRecording';
@@ -804,6 +805,7 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
   const [selectionOpen, setSelectionOpen] = useState(false);
   // Design suggestions pane (CORE-DESIGN-001).
   const [designOpen, setDesignOpen] = useState(false);
+  const [formatOpen, setFormatOpen] = useState(false);
   const [replaceFonts, setReplaceFonts] = useState(false);
   /** The captured screen a part of is being picked (Screenshot › Screen clipping). */
   const [screenClip, setScreenClip] = useState<Uint8Array | null>(null);
@@ -3301,6 +3303,12 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
       run: () => setParagraphOpen(true),
     });
     reg.register({
+      id: 'format.shapePane',
+      isEnabled: deck,
+      isChecked: () => formatOpen,
+      run: () => setFormatOpen((o) => !o),
+    });
+    reg.register({
       id: 'edit.replaceFonts',
       isEnabled: deck,
       run: () => setReplaceFonts(true),
@@ -3931,6 +3939,7 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
     pathDraw,
     selectionOpen,
     designOpen,
+    formatOpen,
     screenRec,
     trainingOpen,
     saveAsTypeChosen,
@@ -5945,6 +5954,16 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
                           run={runResult}
                         />
                       ),
+                    } satisfies TaskPaneDef,
+                  ]
+                : []),
+              ...(formatOpen && count > 0
+                ? [
+                    {
+                      id: 'formatShape',
+                      title: t('slideFormat.shape'),
+                      icon: <Shapes size={14} aria-hidden />,
+                      content: <FormatShapePane edit={edit} query={queryResult} run={run} />,
                     } satisfies TaskPaneDef,
                   ]
                 : []),

@@ -9,10 +9,12 @@ import type {
   SlideCommand,
   SlideEditResult,
   SlideFormatState,
+  SlideShapeBox,
+  SlideShapeFormat,
   SlideTextFormat,
 } from '@blueoffice/platform';
 import { Dialog } from '@blueoffice/ui';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import styles from './officeFeel.module.css';
 
 type Run = (cmd: SlideCommand) => Promise<SlideEditResult | null>;
@@ -339,5 +341,135 @@ export function ReplaceFontsDialog({
         </label>
       </div>
     </Dialog>
+  );
+}
+
+// ---------------------------------------------------------------- Format Shape
+
+const Section = ({ title, children }: { title: string; children: ReactNode }) => (
+  <fieldset className={styles.paneSection}>
+    <legend>{title}</legend>
+    <div className={styles.form}>{children}</div>
+  </fieldset>
+);
+
+/** Home › Drawing ⤡: the Format Shape pane of the selected shape. */
+export function FormatShapePane({
+  edit,
+  query,
+  run,
+}: {
+  /** Asked again whenever the engine answers an edit. */
+  edit: SlideEditResult | null;
+  query: Run;
+  run: (cmd: SlideCommand) => void;
+}) {
+  const { t } = useTranslation();
+  const [f, setF] = useState<SlideShapeFormat | null>(null);
+  const one = edit?.selection.length === 1;
+  useEffect(() => {
+    let live = true;
+    const ask = one
+      ? query({ cmd: 'shapeFormat' }).then((r) => r?.shapeFormat ?? null)
+      : Promise.resolve(null);
+    void ask.then((x) => live && setF(x));
+    return () => {
+      live = false;
+    };
+  }, [query, edit, one]);
+  if (!f) return <p className={styles.paneHint}>{t('slideFormat.selectOne')}</p>;
+  const box = (patch: Partial<SlideShapeBox>) =>
+    run({ cmd: 'setShapeBox', box: { ...f.box, ...patch } });
+  const cm = (k: 'x' | 'y' | 'w' | 'h', label: string) => (
+    <NumberField
+      id={`format-${k}`}
+      label={label}
+      value={round(f.box[k] / CM)}
+      min={k === 'x' || k === 'y' ? -300 : 0}
+      max={300}
+      step={0.1}
+      onChange={(v) => box({ [k]: v * CM })}
+    />
+  );
+  const paint = (
+    id: 'fill' | 'line',
+    kind: SlideShapeFormat['fill'],
+    color: string | null,
+    set: (color: string | null) => void,
+  ) => (
+    <>
+      <label>
+        {t(`slideFormat.${id}Kind`)}
+        <select
+          data-testid={`format-${id}`}
+          value={kind}
+          onChange={(e) => set(e.target.value === 'none' ? null : (color ?? '4472C4'))}
+        >
+          <option value="none">
+            {t(id === 'fill' ? 'slideFormat.noFill' : 'slideFormat.noLine')}
+          </option>
+          <option value="solid">{t('slideFormat.solid')}</option>
+          {kind === 'other' && <option value="other">{t('slideFormat.other')}</option>}
+        </select>
+      </label>
+      {kind === 'solid' && (
+        <label>
+          {t('slideFormat.color')}
+          <input
+            type="color"
+            data-testid={`format-${id}-color`}
+            key={color}
+            defaultValue={`#${(color ?? '000000').toLowerCase()}`}
+            // One undo step per choice, not per shade passed over in the picker.
+            onBlur={(e) => {
+              const hex = e.currentTarget.value.slice(1).toUpperCase();
+              if (hex !== color) set(hex);
+            }}
+          />
+        </label>
+      )}
+    </>
+  );
+  return (
+    <div className={styles.pane} data-testid="format-shape">
+      {f.fillable && (
+        <Section title={t('slideFormat.fill')}>
+          {paint('fill', f.fill, f.fillColor, (color) => run({ cmd: 'setFill', color }))}
+        </Section>
+      )}
+      {f.lineable && (
+        <Section title={t('slideFormat.line')}>
+          {paint('line', f.line, f.lineColor, (color) => run({ cmd: 'setLine', color }))}
+          {f.line === 'solid' && (
+            <NumberField
+              id="format-width"
+              label={t('slideFormat.width')}
+              value={round(f.lineWidth)}
+              min={0}
+              max={1584}
+              step={0.25}
+              onChange={(width) => run({ cmd: 'setLine', color: f.lineColor, width })}
+            />
+          )}
+        </Section>
+      )}
+      <Section title={t('slideFormat.size')}>
+        {cm('h', t('slideFormat.h'))}
+        {cm('w', t('slideFormat.w'))}
+        <NumberField
+          id="format-rot"
+          label={t('slideFormat.rot')}
+          value={round(f.box.rot, 1)}
+          min={-360}
+          max={360}
+          step={1}
+          onChange={(rot) => box({ rot })}
+        />
+      </Section>
+      <Section title={t('slideFormat.position')}>
+        {cm('x', t('slideFormat.x'))}
+        {cm('y', t('slideFormat.y'))}
+      </Section>
+    </div>
   );
 }

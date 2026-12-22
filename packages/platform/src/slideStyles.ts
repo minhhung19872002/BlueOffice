@@ -32,7 +32,33 @@ export type SlideStyleCommand =
   /** The typefaces of the deck → `fontsUsed` (nothing changes). */
   | { cmd: 'fontsUsed' }
   /** One typeface for another in the whole deck. */
-  | { cmd: 'replaceFont'; from: string; to: string };
+  | { cmd: 'replaceFont'; from: string; to: string }
+  /** Fill, outline and box of the one selected shape → `shapeFormat` (nothing changes). */
+  | { cmd: 'shapeFormat' }
+  | { cmd: 'setShapeBox'; box: SlideShapeBox };
+
+/** Box of a shape before its rotation: points from the slide's corner, degrees clockwise. */
+export interface SlideShapeBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  rot: number;
+}
+
+/** Answer of `shapeFormat`: the numbers of the Format Shape pane. Colours are `RRGGBB`. */
+export interface SlideShapeFormat {
+  id: number;
+  box: SlideShapeBox;
+  fill: 'none' | 'solid' | 'other';
+  fillColor: string | null;
+  line: 'none' | 'solid' | 'other';
+  lineColor: string | null;
+  /** Points. */
+  lineWidth: number;
+  fillable: boolean;
+  lineable: boolean;
+}
 
 /** How the prompt of an empty placeholder is written. Lengths are points. */
 export interface SlidePromptLook {

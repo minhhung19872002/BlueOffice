@@ -112,6 +112,7 @@ export const SLIDE_READ: ReadonlySet<string> = new Set([
   'smartArtNodeAt',
   'styleGallery',
   'fontsUsed',
+  'shapeFormat',
   'security',
   'setIdentity',
   'setReadOnly',

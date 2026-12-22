@@ -90,6 +90,14 @@ pub enum StyleCommand {
         /// Its replacement.
         to: String,
     },
+    /// Read-only: fill, outline and box of the selected shape → `shapeFormat`.
+    ShapeFormat,
+    /// Size, position and rotation of the selected shape.
+    SetShapeBox {
+        /// The new box.
+        #[serde(rename = "box")]
+        to: super::shape_box::ShapeBox,
+    },
 }
 
 /// Command names of [`StyleCommand`].
@@ -103,6 +111,8 @@ pub const COMMANDS: &[&str] = &[
     "textToSmartArt",
     "fontsUsed",
     "replaceFont",
+    "shapeFormat",
+    "setShapeBox",
 ];
 
 impl StyleCommand {
@@ -774,6 +784,7 @@ impl Engine {
     pub fn slide_style_command(&mut self, cmd: StyleCommand) -> crate::Result<SlideEditResult> {
         let mut out = Outcome::default();
         let wants_fonts = matches!(cmd, StyleCommand::FontsUsed);
+        let wants_format = matches!(cmd, StyleCommand::ShapeFormat);
         let wants_gallery = matches!(
             cmd,
             StyleCommand::StyleGallery | StyleCommand::ThemeEffects { .. }
@@ -791,18 +802,28 @@ impl Engine {
             let mark = ed.history_mark();
             let any_view = ed.in_any_master_view();
             let view = ed.in_master_view();
-            let query = matches!(cmd, StyleCommand::StyleGallery | StyleCommand::FontsUsed);
+            let query = matches!(
+                cmd,
+                StyleCommand::StyleGallery | StyleCommand::FontsUsed | StyleCommand::ShapeFormat
+            );
             if !query {
                 ed.text = None;
                 ed.table = None;
             }
             match cmd {
-                StyleCommand::StyleGallery | StyleCommand::FontsUsed => {}
+                StyleCommand::StyleGallery
+                | StyleCommand::FontsUsed
+                | StyleCommand::ShapeFormat => {}
                 StyleCommand::ReplaceFont { from, to } => {
                     ed.mutate(pres, &mut out, |tx, _| {
                         super::replace_fonts::cmd_replace_font(tx, &from, &to)
                     });
                     out.all = true;
+                }
+                StyleCommand::SetShapeBox { to } => {
+                    ed.mutate(pres, &mut out, |tx, sel| {
+                        super::shape_box::cmd_set_box(tx, sel, to)
+                    });
                 }
                 StyleCommand::ThemeEffects { .. }
                 | StyleCommand::ResetSlide { .. }
@@ -862,9 +883,14 @@ impl Engine {
             let pres = self.pres.as_ref().ok_or(EngineError::NoDocument)?;
             r.style_gallery = Some(Box::new(gallery(pres, r.slide)));
         }
-        if wants_fonts {
+        if wants_fonts || wants_format {
             let pres = self.pres.as_ref().ok_or(EngineError::NoDocument)?;
-            r.fonts_used = Some(super::replace_fonts::fonts_used(pres));
+            if wants_fonts {
+                r.fonts_used = Some(super::replace_fonts::fonts_used(pres));
+            } else {
+                r.shape_format =
+                    super::shape_box::shape_format(pres, &self.slides.sel).map(Box::new);
+            }
         }
         r.collab = self.slide_collab_after_edit();
         Ok(r)

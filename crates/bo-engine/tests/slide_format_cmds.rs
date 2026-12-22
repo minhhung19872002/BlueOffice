@@ -97,6 +97,45 @@ fn a_font_is_replaced_in_text_and_theme_as_one_step() {
 }
 
 #[test]
+fn the_format_pane_reads_and_sets_a_shape() {
+    let mut e = open();
+    // Nothing selected: nothing to show.
+    let r = run(&mut e, &json!({"cmd":"shapeFormat"}));
+    assert!(r.get("shapeFormat").is_none());
+    run(
+        &mut e,
+        &json!({"cmd":"insertShape","preset":"rect","rect":{"x":100,"y":80,"w":200,"h":100}}),
+    );
+    run(&mut e, &json!({"cmd":"setFill","color":"FF8800"}));
+    run(&mut e, &json!({"cmd":"setLine","color":"112233","width":3}));
+    let f = run(&mut e, &json!({"cmd":"shapeFormat"}))["shapeFormat"].clone();
+    assert_eq!(
+        (&f["fill"], &f["fillColor"]),
+        (&json!("solid"), &json!("FF8800"))
+    );
+    assert_eq!(
+        (&f["line"], &f["lineColor"]),
+        (&json!("solid"), &json!("112233"))
+    );
+    assert!((f["lineWidth"].as_f64().unwrap() - 3.0).abs() < 1e-6);
+    let near = |v: &Value, want: f64| (v.as_f64().unwrap() - want).abs() < 0.01;
+    assert!(near(&f["box"]["x"], 100.0) && near(&f["box"]["w"], 200.0));
+    let to = json!({"x":50,"y":60,"w":120,"h":40,"rot":-30});
+    run(&mut e, &json!({"cmd":"setShapeBox","box":to}));
+    let b = run(&mut e, &json!({"cmd":"shapeFormat"}))["shapeFormat"]["box"].clone();
+    assert!(near(&b["x"], 50.0) && near(&b["y"], 60.0), "{b}");
+    assert!(
+        near(&b["w"], 120.0) && near(&b["h"], 40.0) && near(&b["rot"], 330.0),
+        "{b}"
+    );
+    // A style of the gallery: the theme's fill in the style's colour.
+    run(&mut e, &json!({"cmd":"quickStyle","style":8}));
+    let f = run(&mut e, &json!({"cmd":"shapeFormat"}))["shapeFormat"].clone();
+    assert_eq!(f["fill"], "solid");
+    assert!(f["fillColor"].as_str().is_some_and(|c| c != "FF8800"));
+}
+
+#[test]
 fn a_page_master_tells_its_prompts_after_sections_moved() {
     let mut e = open();
     run(&mut e, &json!({"cmd":"goTo","slide":1}));

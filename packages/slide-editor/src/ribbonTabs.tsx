@@ -934,6 +934,11 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
       {
         id: 'drawing',
         label: t('slideEditor.groupDrawing'),
+        launcher: {
+          id: 'format.shapePane',
+          label: t('slideFormat.shape'),
+          onSelect: () => exec('format.shapePane'),
+        },
         items: [
           shapesMenu(c),
           arrangeMenu(c),

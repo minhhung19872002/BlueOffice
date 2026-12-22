@@ -137,6 +137,7 @@ export const SLIDE_READ_COMMANDS: ReadonlySet<string> = new Set([
   // What the style galleries show.
   'styleGallery',
   'fontsUsed',
+  'shapeFormat',
 ]);
 
 /** BlueSheet `exec` commands that only read. */

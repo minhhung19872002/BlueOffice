@@ -55,6 +55,7 @@ mod reset;
 pub mod reuse;
 pub mod rich;
 pub mod sections;
+pub mod shape_box;
 pub mod shape_props;
 pub mod show;
 pub mod smartart;
@@ -1457,6 +1458,9 @@ pub struct SlideEditResult {
     /// Answer of `fontsUsed`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fonts_used: Option<Vec<String>>,
+    /// Answer of `shapeFormat`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shape_format: Option<Box<shape_box::ShapeFormat>>,
 }
 
 /// System clipboard content of a copy: plain text and a PNG (base64).
@@ -6243,6 +6247,7 @@ impl Engine {
             design_ideas: None,
             style_gallery: None,
             fonts_used: None,
+            shape_format: None,
         })
     }
 }

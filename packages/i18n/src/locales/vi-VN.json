@@ -18663,6 +18663,25 @@
     "replaceFrom": "Thay",
     "replaceTo": "Bằng",
     "replace": "Thay",
-    "close": "Đóng"
+    "close": "Đóng",
+    "shape": "Định dạng hình",
+    "selectOne": "Chọn một đối tượng để định dạng.",
+    "fill": "Màu tô",
+    "line": "Đường viền",
+    "size": "Kích thước",
+    "position": "Vị trí",
+    "fillKind": "Kiểu tô",
+    "lineKind": "Kiểu viền",
+    "noFill": "Không tô",
+    "noLine": "Không viền",
+    "solid": "Một màu",
+    "other": "Khác",
+    "color": "Màu",
+    "width": "Độ dày (pt)",
+    "h": "Cao (cm)",
+    "w": "Rộng (cm)",
+    "rot": "Xoay (°)",
+    "x": "Ngang (cm)",
+    "y": "Dọc (cm)"
   }
 }

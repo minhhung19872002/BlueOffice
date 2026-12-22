@@ -18663,6 +18663,25 @@
     "replaceFrom": "Replace",
     "replaceTo": "With",
     "replace": "Replace",
-    "close": "Close"
+    "close": "Close",
+    "shape": "Format Shape",
+    "selectOne": "Select one object to format it.",
+    "fill": "Fill",
+    "line": "Line",
+    "size": "Size",
+    "position": "Position",
+    "fillKind": "Fill type",
+    "lineKind": "Line type",
+    "noFill": "No fill",
+    "noLine": "No line",
+    "solid": "Solid color",
+    "other": "Other",
+    "color": "Color",
+    "width": "Width (pt)",
+    "h": "Height (cm)",
+    "w": "Width (cm)",
+    "rot": "Rotation (°)",
+    "x": "Horizontal (cm)",
+    "y": "Vertical (cm)"
   }
 }

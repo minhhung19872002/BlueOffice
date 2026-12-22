@@ -386,7 +386,7 @@ function menuPanel(item: RibbonItem, close: () => void, onDone?: () => void): Re
   };
   if (item.menuContent) return item.menuContent(done);
   return (
-    <div className={styles.menu} role="group" aria-label={item.label}>
+    <div className={`${styles.menu} ${styles.menuList}`} role="group" aria-label={item.label}>
       {(item.menu ?? []).map((m) => (
         <Fragment key={m.id}>
           {m.menuHeading && (

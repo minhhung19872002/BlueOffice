@@ -2016,3 +2016,20 @@ test('Draw table makes a table and splits its cell', async ({ page }) => {
   await page.keyboard.press('Control+z');
   await expect(qat.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
 });
+
+// Rows of a ribbon menu are as low as in desktop menus, not as tall as a large button, and never
+// under the 24 px target size (WCAG 2.5.8).
+test('ribbon menu rows are one line high', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.locator('[data-testid="ribbon"] [role="tab"][data-tab="review"]').click();
+  await openDocMenu(page, 'review.compareMenu', 'compare');
+  const row = page
+    .getByTestId('review.compareMenu-menu-panel')
+    .locator('[data-command="review.combine"]');
+  const height = (await row.boundingBox())?.height ?? 0;
+  expect(height).toBeGreaterThanOrEqual(24);
+  expect(height).toBeLessThanOrEqual(34);
+});

@@ -4,7 +4,7 @@
  * (black-box measurement of a 1600 px wide window at 125 %). Every button runs a registry
  * command; a menu lists the commands that share its subject.
  */
-import type { SheetHost } from '@blueoffice/platform';
+import type { SheetHost, ThemePart } from '@blueoffice/platform';
 import { hasIcon, Icon, type RibbonGroup, type RibbonItem, type RibbonTab } from '@blueoffice/ui';
 import {
   ChevronsUpDown,
@@ -22,6 +22,7 @@ import { AUTO_SUM_COMMANDS, AUTO_SUM_FUNCTIONS } from './autoSum';
 import { INSERTABLE } from './formControls';
 import { FUNCTION_CATEGORIES, recentFunctions, type FunctionCategory } from './functionCategories';
 import { ScaleToFit, SheetOptions } from './pageControls';
+import { ThemeGallery } from './pageLooks';
 
 type T = (key: string, options?: Record<string, unknown>) => string;
 
@@ -202,6 +203,10 @@ export interface TabContext extends RibbonTools {
   sheetProtected: boolean;
   structureLocked: boolean;
   frozen: boolean;
+  /** Gridlines and headings shown on the sheet. */
+  view: { gridlines: boolean; headings: boolean };
+  /** The sheet has a background picture. */
+  background: boolean;
   insertFunction: (name: string) => void;
 }
 
@@ -255,7 +260,9 @@ function insertTab(c: TabContext): RibbonTab {
         b.big('insert.timeline'),
         ...(c.frameSelected ? [b.named('slicer.settings'), b.named('slicer.delete')] : []),
       ]),
-      b.group('comments', [b.big('review.comments')]),
+      b.group('links', [b.big('insert.link')]),
+      b.group('comments', [b.big('review.newComment')]),
+      b.group('text', [b.big('insert.headerFooter')]),
       b.group('symbols', [b.big('insert.symbol')]),
     ],
   };
@@ -270,13 +277,39 @@ function pageTab(c: TabContext): RibbonTab {
     onSelect: () => undefined,
     render,
   });
+  /** Themes / Colors / Fonts / Effects ▾: a gallery of the workbook's choices. */
+  const gallery = (button: RibbonItem, part: ThemePart, more?: RibbonItem[]): RibbonItem => {
+    const { host } = c;
+    return {
+      ...button,
+      menuOnly: true,
+      enabled: c.hasWorkbook && host !== null,
+      ...(host
+        ? {
+            menuContent: (close: () => void) => (
+              <ThemeGallery
+                part={part}
+                label={button.label}
+                host={host}
+                exec={c.exec}
+                close={close}
+                more={more}
+              />
+            ),
+          }
+        : {}),
+    };
+  };
   const props = { sheet: c.sheet, revision: c.revision, exec: c.exec };
   return {
     id: 'page',
     label: c.t('sheetEditor.tabPage'),
     groups: [
       b.group('themes', [
-        b.drop(b.big('page.themes'), b.menu('file.themeFile', 'file.saveThemeFile')),
+        gallery(b.big('page.themes'), 'all', b.menu('file.themeFile', 'file.saveThemeFile')),
+        gallery(b.named('page.themeColors'), 'colors'),
+        gallery(b.named('page.themeFonts'), 'fonts'),
+        gallery(b.named('page.themeEffects'), 'effects'),
       ]),
       b.group(
         'pageSetup',
@@ -295,6 +328,10 @@ function pageTab(c: TabContext): RibbonTab {
             b.big('page.breaks'),
             b.menu('page.insertBreak', 'page.removeBreak', 'page.resetBreaks'),
           ),
+          b.big(
+            'page.background',
+            c.background ? { label: c.t('sheetRibbon.deleteBackground') } : undefined,
+          ),
           b.big('page.printTitles'),
         ],
         { launcher: b.launcher('page.setup') },
@@ -308,7 +345,12 @@ function pageTab(c: TabContext): RibbonTab {
             ),
             b.group(
               'sheetOptions',
-              [control('page.sheetOptions', <SheetOptions host={c.host} {...props} />)],
+              [
+                control(
+                  'page.sheetOptions',
+                  <SheetOptions host={c.host} view={c.view} {...props} />,
+                ),
+              ],
               { launcher: b.launcher('page.printTitles') },
             ),
           ]
@@ -353,11 +395,15 @@ function formulasTab(c: TabContext): RibbonTab {
         of('formula.catMath', 'math'),
         of('formula.catMore', 'more'),
       ]),
-      b.group('definedNames', [
-        b.big('formulas.nameManager'),
-        b.named('formulas.defineName'),
-        b.named('formulas.createFromSelection'),
-      ]),
+      b.group(
+        'definedNames',
+        [
+          b.big('formulas.nameManager'),
+          b.named('formulas.defineName'),
+          b.named('formulas.createFromSelection'),
+        ],
+        { collapseFirst: true },
+      ),
       b.group('formulaAudit', [
         b.named('formulas.tracePrecedents'),
         b.named('formulas.traceDependents'),
@@ -398,7 +444,9 @@ function dataTab(c: TabContext): RibbonTab {
         ),
         b.named('data.fromCsv'),
         b.named('data.fromWeb'),
-        b.named('data.fromWorkbook'),
+        b.named('data.fromTable'),
+        b.named('data.recentSources'),
+        b.named('data.connections'),
       ]),
       b.group('queries', [
         b.big('data.refreshAll', { menu: b.menu('data.refreshAll', 'pivot.refreshAll') }),
@@ -411,6 +459,7 @@ function dataTab(c: TabContext): RibbonTab {
         b.big('data.sort'),
         b.big('data.filter'),
         b.named('data.showAllData'),
+        b.named('data.reapply'),
         b.named('data.advancedFilter'),
       ]),
       b.group(
@@ -437,28 +486,33 @@ function dataTab(c: TabContext): RibbonTab {
       ),
       b.group('forecast', [
         b.drop(b.big('data.whatIf'), b.menu('data.scenarios', 'data.goalSeek', 'data.dataTable')),
+        b.big('data.forecastSheet'),
       ]),
-      b.group('outline', [
-        b.big('data.group', {
-          menu: b.menu(
-            'data.groupRows',
-            'data.groupCols',
-            'data.autoOutline',
-            'data.expandOutline',
-          ),
-        }),
-        b.big('data.ungroup', {
-          menu: b.menu(
-            'data.ungroupRows',
-            'data.ungroupCols',
-            'data.clearOutline',
-            'data.collapseOutline',
-          ),
-        }),
-        b.big('data.subtotal'),
-        b.mini('data.showDetail'),
-        b.mini('data.hideDetail'),
-      ]),
+      b.group(
+        'outline',
+        [
+          b.big('data.group', {
+            menu: b.menu(
+              'data.groupRows',
+              'data.groupCols',
+              'data.autoOutline',
+              'data.expandOutline',
+            ),
+          }),
+          b.big('data.ungroup', {
+            menu: b.menu(
+              'data.ungroupRows',
+              'data.ungroupCols',
+              'data.clearOutline',
+              'data.collapseOutline',
+            ),
+          }),
+          b.big('data.subtotal'),
+          b.mini('data.showDetail'),
+          b.mini('data.hideDetail'),
+        ],
+        { collapseFirst: true },
+      ),
       b.group('analysis', [b.named('data.analysis'), b.named('data.solver')]),
     ],
   };
@@ -484,7 +538,13 @@ function reviewTab(c: TabContext): RibbonTab {
         }),
       ]),
       b.group('changes', [b.big('review.versions')]),
-      b.group('comments', [b.big('review.comments')]),
+      b.group('comments', [
+        b.big('review.newComment'),
+        b.big('review.deleteComment'),
+        b.big('review.prevComment'),
+        b.big('review.nextComment'),
+        b.big('review.comments'),
+      ]),
       b.group('protect', [
         b.big(
           'review.protectSheet',
@@ -518,10 +578,17 @@ function viewTab(c: TabContext): RibbonTab {
         b.big('view.customViews'),
       ]),
       b.group('show', [
+        b.named('view.gridlines', { checkbox: true }),
+        b.named('view.headings', { checkbox: true }),
         b.named('view.showFormulas', { checkbox: true }),
         b.named('view.outlineSymbols', { checkbox: true }),
       ]),
-      b.group('zoom', [b.big('view.zoom100'), b.named('view.zoomIn'), b.named('view.zoomOut')]),
+      b.group('zoom', [
+        b.big('view.zoom100'),
+        b.big('view.zoomSelection'),
+        b.named('view.zoomIn'),
+        b.named('view.zoomOut'),
+      ]),
       b.group('window', [
         b.big('window.new'),
         b.big('window.arrangeAll'),

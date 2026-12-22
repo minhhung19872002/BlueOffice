@@ -16,18 +16,9 @@ import type {
   TableStyleEntry,
   TableTotalFunction,
 } from '@blueoffice/platform';
-import { Dialog, Popover, type RibbonGroup, type RibbonItem } from '@blueoffice/ui';
-import {
-  Columns3,
-  Eraser,
-  ListFilter,
-  Paintbrush,
-  PencilLine,
-  Scaling,
-  Sigma,
-  Table2,
-} from 'lucide-react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { Dialog, Popover } from '@blueoffice/ui';
+import { ChevronDown, Columns3 } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { parseA1, rangeA1, rangeOf, type Range } from './grid';
 import styles from './SheetEditor.module.css';
 import tstyles from './tableDesign.module.css';
@@ -234,19 +225,20 @@ export function registerTableCommands<S extends TableState>(
   );
 }
 
-type Item = (id: string, label: string, icon: ReactNode, size?: 'large' | 'small') => RibbonItem;
-
-/** The style gallery: a dropdown of swatches, one per style. */
-export function TableStyleGallery({
+/** The swatches of the style gallery, one per style (Table Styles, Format as Table ▾). */
+export function TableStyleGrid({
   load,
   current,
-  run,
+  onPick,
+  onNone,
 }: {
   /** Loads the gallery (`tableStyles`). */
   load: () => Promise<TableStyleEntry[]>;
-  current: string | null;
-  /** Runs a command id. */
-  run: (id: string) => void;
+  /** The table's style (`null`: none, `undefined`: not in a table). */
+  current?: string | null;
+  onPick: (name: string) => void;
+  /** Offers "None". */
+  onNone?: () => void;
 }) {
   const { t } = useTranslation();
   const [entries, setEntries] = useState<TableStyleEntry[] | null>(null);
@@ -263,53 +255,111 @@ export function TableStyleGallery({
       live = false;
     };
   }, [load]);
+  const family = (f: string) => (entries ?? []).filter((e) => e.family === f.toLowerCase());
+  const swatch = (e: TableStyleEntry) => {
+    const label = styleLabel(t, e.name);
+    return (
+      <button
+        key={e.name}
+        type="button"
+        className={current === e.name ? tstyles.swatchOn : tstyles.swatch}
+        title={label}
+        aria-label={label}
+        data-testid={`table-style-${e.name}`}
+        onClick={() => onPick(e.name)}
+      >
+        <Swatch entry={e} />
+      </button>
+    );
+  };
+  return (
+    <div className={tstyles.galleryPane} data-testid="table-style-gallery">
+      {entries === null && <p className={styles.hint}>{t('tableDesign.loading')}</p>}
+      {TABLE_STYLE_FAMILIES.map((f) => {
+        const list = family(f);
+        if (list.length === 0) return null;
+        return (
+          <section key={f} aria-label={t(`tableDesign.family${f}`)}>
+            <div className={tstyles.galleryHead} aria-hidden="true">
+              {t(`tableDesign.family${f}`)}
+            </div>
+            <div className={tstyles.gallery}>{list.map(swatch)}</div>
+          </section>
+        );
+      })}
+      {onNone && (
+        <button
+          type="button"
+          className={tstyles.galleryNone}
+          aria-pressed={current === null}
+          data-testid="table-style-none"
+          onClick={onNone}
+        >
+          {t('tableDesign.styleNone')}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** Styles shown on the ribbon itself. */
+const STRIP = 3;
+
+/** The style gallery of Table Design: a dropdown of swatches. */
+export function TableStyleGallery({
+  load,
+  current,
+  run,
+}: {
+  load: () => Promise<TableStyleEntry[]>;
+  current: string | null;
+  /** Runs a command id. */
+  run: (id: string) => void;
+}) {
+  const { t } = useTranslation();
+  const [entries, setEntries] = useState<TableStyleEntry[]>([]);
+  useEffect(() => {
+    let live = true;
+    load()
+      .then((e) => {
+        if (live && Array.isArray(e)) setEntries(e);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [load]);
+  // The table's style between its neighbours, as the ribbon's one gallery row.
+  const at = Math.max(0, entries.findIndex((e) => e.name === current) - 1);
+  const strip = entries.slice(Math.min(at, Math.max(0, entries.length - STRIP)), at + STRIP);
   return (
     <Popover
       trigger={
         <span className={tstyles.trigger}>
-          <Paintbrush size={18} aria-hidden="true" />
-          <span>{t('tableDesign.styles')}</span>
+          {strip.map((e) => (
+            <span key={e.name} className={tstyles.stripItem} data-on={current === e.name}>
+              <Swatch entry={e} />
+            </span>
+          ))}
+          <ChevronDown size={14} aria-hidden="true" />
         </span>
       }
       label={t('tableDesign.styles')}
       testId="table-styles"
     >
       {(close) => (
-        <div className={tstyles.gallery} data-testid="table-style-gallery">
-          <button
-            type="button"
-            className={current === null ? tstyles.swatchOn : tstyles.swatch}
-            title={t('tableDesign.styleNone')}
-            aria-label={t('tableDesign.styleNone')}
-            data-testid="table-style-none"
-            onClick={() => {
-              close();
-              run('tableDesign.styleNone');
-            }}
-          >
-            <span className={tstyles.none}>∅</span>
-          </button>
-          {(entries ?? []).map((e) => {
-            const label = styleLabel(t, e.name);
-            return (
-              <button
-                key={e.name}
-                type="button"
-                className={current === e.name ? tstyles.swatchOn : tstyles.swatch}
-                title={label}
-                aria-label={label}
-                data-testid={`table-style-${e.name}`}
-                onClick={() => {
-                  close();
-                  run(`tableDesign.style.${e.name}`);
-                }}
-              >
-                <Swatch entry={e} />
-              </button>
-            );
-          })}
-          {entries === null && <p className={styles.hint}>{t('tableDesign.loading')}</p>}
-        </div>
+        <TableStyleGrid
+          load={load}
+          current={current}
+          onPick={(name) => {
+            close();
+            run(`tableDesign.style.${name}`);
+          }}
+          onNone={() => {
+            close();
+            run('tableDesign.styleNone');
+          }}
+        />
       )}
     </Popover>
   );
@@ -327,90 +377,6 @@ function Swatch({ entry }: { entry: TableStyleEntry }) {
       <span style={{ background: hex(entry.totals) }} />
     </span>
   );
-}
-
-/** Groups of the Table Design contextual tab. */
-export function tableDesignTabGroups(
-  t: T,
-  item: Item,
-  deps: {
-    table: TableInfo;
-    loadStyles: () => Promise<TableStyleEntry[]>;
-    run: (id: string) => void;
-  },
-): RibbonGroup[] {
-  const s = 16;
-  const check = (id: string, key: string): RibbonItem => item(id, t(key), null, 'small');
-  return [
-    {
-      id: 'tableProps',
-      label: t('tableDesign.groupProperties'),
-      items: [
-        {
-          id: 'tableDesign.name',
-          label: t('tableDesign.name'),
-          onSelect: () => deps.run('tableDesign.rename'),
-          render: (
-            <span className={tstyles.name} data-testid="table-name">
-              {deps.table.name}
-            </span>
-          ),
-        },
-        item('tableDesign.rename', t('tableDesign.rename'), <PencilLine size={s} />, 'small'),
-        item('tableDesign.resize', t('tableDesign.resize'), <Scaling size={s} />, 'small'),
-      ],
-    },
-    {
-      id: 'tableTools',
-      label: t('tableDesign.groupTools'),
-      items: [
-        item('tableDesign.convert', t('tableDesign.convert'), <Table2 size={s} />, 'small'),
-        item(
-          'tableDesign.removeDuplicates',
-          t('tableDesign.removeDuplicates'),
-          <Eraser size={s} />,
-          'small',
-        ),
-        item('tableDesign.slicer', t('tableDesign.slicer'), <ListFilter size={s} />, 'small'),
-      ],
-    },
-    {
-      id: 'tableOptions',
-      label: t('tableDesign.groupOptions'),
-      items: [
-        check('tableDesign.headerRow', 'tableDesign.headerRow'),
-        check('tableDesign.totalsRow', 'tableDesign.totalsRow'),
-        check('tableDesign.bandedRows', 'tableDesign.bandedRows'),
-        check('tableDesign.firstColumn', 'tableDesign.firstColumn'),
-        check('tableDesign.lastColumn', 'tableDesign.lastColumn'),
-        check('tableDesign.bandedColumns', 'tableDesign.bandedColumns'),
-        check('tableDesign.filterButton', 'tableDesign.filterButton'),
-      ],
-    },
-    {
-      id: 'tableStyles',
-      label: t('tableDesign.groupStyles'),
-      items: [
-        {
-          id: 'tableDesign.styles',
-          label: t('tableDesign.styles'),
-          onSelect: () => undefined,
-          render: (
-            <TableStyleGallery load={deps.loadStyles} current={deps.table.style} run={deps.run} />
-          ),
-        },
-        item('tableDesign.totals', t('tableDesign.totals'), <Sigma size={18} />),
-      ],
-    },
-    {
-      id: 'tableAuto',
-      label: t('tableDesign.groupAuto'),
-      items: [
-        check('tableDesign.autoExpand', 'tableDesign.autoExpand'),
-        check('tableDesign.autoCalc', 'tableDesign.autoCalc'),
-      ],
-    },
-  ];
 }
 
 /** Table Design › Rename. */

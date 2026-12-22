@@ -777,6 +777,7 @@ export type SheetCommand =
   | import('./versions').CompareWorkbookCommand
   /** Workbook views (SHEET-VIEW-001). */
   | import('./sheetViews').SheetViewCommand
+  | import('./sheetLooks').SheetLookCommand
   | { cmd: 'presets' }
   /** File › Info document properties (CORE-UI-002) → `DocProperties`. */
   | import('./docProperties').DocPropertiesCommand

@@ -25,6 +25,8 @@ function tabs(patch: Partial<TabContext> = {}, language: 'en-US' | 'vi-VN' = 'en
     sheetProtected: false,
     structureLocked: false,
     frozen: false,
+    view: { gridlines: true, headings: true },
+    background: false,
     insertFunction: () => undefined,
     ...patch,
   });
@@ -91,6 +93,40 @@ describe('ribbon tabs after Home', () => {
   it('shows the slicer commands only while a slicer is selected', () => {
     expect(find('slicer.settings')).toBeUndefined();
     expect(find('slicer.settings', { frameSelected: true })).toBeDefined();
+  });
+
+  it('has the page looks, comment steps and data tools of the desktop spreadsheet', () => {
+    const ids = (tab: string, group: string) =>
+      tabs()
+        .find((x) => x.id === tab)!
+        .groups.find((g) => g.id === group)!
+        .items.map((i) => i.id);
+    expect(ids('page', 'themes')).toEqual([
+      'page.themes',
+      'page.themeColors',
+      'page.themeFonts',
+      'page.themeEffects',
+    ]);
+    expect(ids('review', 'comments')).toEqual([
+      'review.newComment',
+      'review.deleteComment',
+      'review.prevComment',
+      'review.nextComment',
+      'review.comments',
+    ]);
+    expect(ids('data', 'getData')).toEqual([
+      'data.getData',
+      'data.fromCsv',
+      'data.fromWeb',
+      'data.fromTable',
+      'data.recentSources',
+      'data.connections',
+    ]);
+    expect(groupsOf('insert')).toEqual(expect.arrayContaining(['Links', 'Text']));
+    expect(find('page.background').label).toBe('Background');
+    expect(find('page.background', { background: true }).label).toBe('Delete Background');
+    for (const id of ['page.themes', 'page.themeColors', 'page.themeFonts', 'page.themeEffects'])
+      expect(find(id).menuContent, id).toBeDefined();
   });
 
   it('reads Unfreeze while panes are frozen and Unprotect on a protected sheet', () => {

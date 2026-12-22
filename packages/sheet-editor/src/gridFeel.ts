@@ -195,3 +195,21 @@ export function caretAt(text: string, x: number, measure: (s: string) => number)
 export function editorWidth(textW: number, cellW: number, pad: number, max: number): number {
   return Math.max(cellW, Math.min(max, Math.ceil(textW + 2 * pad + 4)));
 }
+
+/**
+ * Zoom at which `box` (points) fills the `window` (pixels) beside the `headers` (points):
+ * whole percents from 10 to 400, as the zoom of a sheet view (§18.3.1.87 zoomScale).
+ */
+export function selectionZoom(
+  box: { w: number; h: number },
+  window: { w: number; h: number },
+  headers: { w: number; h: number },
+  pxPerPt: number,
+): number {
+  if (box.w <= 0 || box.h <= 0) return 1;
+  const fit = Math.min(
+    window.w / ((box.w + headers.w) * pxPerPt),
+    window.h / ((box.h + headers.h) * pxPerPt),
+  );
+  return Math.min(4, Math.max(0.1, Math.floor(fit * 100) / 100));
+}

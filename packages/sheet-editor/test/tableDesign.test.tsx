@@ -7,6 +7,7 @@ import {
   TABLE_STYLE_NAMES,
   TableAutoBar,
   TableResizeDialog,
+  TableStyleGrid,
   TableTotalsDialog,
   parseTableRange,
   registerTableCommands,
@@ -75,9 +76,9 @@ describe('helpers', () => {
     const t = i18n.t.bind(i18n);
     expect(styleLabel(t, 'TableStyleMedium2')).toBe('Medium · Blue');
     // 9 → (9 − 1) mod 7 + 1 = accent 2.
-    expect(styleLabel(t, 'TableStyleLight9')).toBe('Soft · Blue');
-    expect(styleLabel(t, 'TableStyleDark7')).toBe('Strong · Brick');
-    expect(styleLabel(t, null)).toBe('No colors');
+    expect(styleLabel(t, 'TableStyleLight9')).toBe('Light · Blue');
+    expect(styleLabel(t, 'TableStyleDark7')).toBe('Dark · Brick');
+    expect(styleLabel(t, null)).toBe('None');
     expect(styleLabel(t, 'MyStyle')).toBe('MyStyle');
     expect(TABLE_STYLE_NAMES).toHaveLength(21);
     expect(TABLE_STYLE_NAMES[8]).toBe('TableStyleMedium2');
@@ -263,5 +264,37 @@ describe('dialogs', () => {
     );
     fireEvent.click(screen.getByTestId('table-auto-stop'));
     expect(run).toHaveBeenLastCalledWith('tableDesign.autoCalc');
+  });
+});
+
+describe('style gallery', () => {
+  const entry = (name: string, family: 'light' | 'medium' | 'dark') => ({
+    name,
+    family,
+    accent: 1,
+    header: '4472C4',
+    headerFont: null,
+    stripe: 'D9E2F3',
+    totals: null,
+  });
+
+  it('groups the swatches by family and reports the pick', async () => {
+    const onPick = vi.fn();
+    const load = () =>
+      Promise.resolve([
+        entry('TableStyleLight1', 'light'),
+        entry('TableStyleMedium2', 'medium'),
+        entry('TableStyleDark3', 'dark'),
+      ]);
+    wrap(<TableStyleGrid load={load} onPick={onPick} />);
+    expect(await screen.findByRole('region', { name: 'Light' })).toBeTruthy();
+    expect(screen.getAllByRole('region').map((r) => r.getAttribute('aria-label'))).toEqual([
+      'Light',
+      'Medium',
+      'Dark',
+    ]);
+    expect(screen.queryByTestId('table-style-none')).toBeNull();
+    fireEvent.click(screen.getByTestId('table-style-TableStyleMedium2'));
+    expect(onPick).toHaveBeenCalledWith('TableStyleMedium2');
   });
 });

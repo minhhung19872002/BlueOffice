@@ -5,6 +5,7 @@ export type * from './inspect';
 export type * from './vba';
 export type * from './audit';
 export type * from './sheetViews';
+export type * from './sheetLooks';
 export type * from './views';
 export type * from './sparkline';
 export type * from './sheetTable';

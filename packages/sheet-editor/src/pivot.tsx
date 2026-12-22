@@ -6,6 +6,7 @@
  */
 import { useTranslation } from '@blueoffice/i18n';
 import type {
+  PivotActiveField,
   PivotAreas,
   PivotFunction,
   PivotInfo,
@@ -96,6 +97,38 @@ export function modelGroups(p: PivotInfo): { table: string | null; fields: numbe
 /** The pivot table whose cells contain the given cell. */
 export function pivotAt(list: PivotInfo[], row: number, col: number): PivotInfo | null {
   return list.find((p) => contains(p.area, row, col)) ?? null;
+}
+
+/** Wait before the engine looks up the active field: moving through a report stays quick. */
+const FIELD_DELAY = 120;
+
+/** The field of the active cell of a report (`null` outside one). */
+export function usePivotField(
+  host: SheetHost | undefined,
+  sheet: number,
+  inPivot: boolean,
+  row: number,
+  col: number,
+  revision: number,
+): PivotActiveField | null {
+  const [field, setField] = useState<PivotActiveField | null>(null);
+  useEffect(() => {
+    if (!host || !inPivot) return;
+    let live = true;
+    const timer = setTimeout(() => {
+      host
+        .exec<PivotActiveField | null>({ cmd: 'pivotActiveField', sheet, row, col })
+        .then((f) => {
+          if (live) setField((old) => (JSON.stringify(old) === JSON.stringify(f) ? old : f));
+        })
+        .catch(() => live && setField(null));
+    }, FIELD_DELAY);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [host, sheet, inPivot, row, col, revision]);
+  return inPivot ? field : null;
 }
 
 // ----------------------------------------------------------------- insert dialog

@@ -1,23 +1,5 @@
 /* Table Design contextual tab (SHEET-TABLE-001). */
 
-.trigger {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.stripItem {
-  width: 52px;
-  height: 44px;
-  padding: 2px;
-  border: 1px solid transparent;
-}
-
-.stripItem[data-on='true'] {
-  border-color: var(--bo-sheet-accent, #2f6fb3);
-  background: var(--bo-surface-alt, #f3f5f7);
-}
-
 .gallery {
   display: grid;
   grid-template-columns: repeat(7, 44px);
@@ -75,6 +57,23 @@
   width: 100%;
   height: 100%;
   border: 1px solid var(--bo-border, #c8cdd4);
+  /* The colours of the sheet, whatever the theme of the window. */
+  background: #fff;
+  color: #333;
+}
+
+/* The text of the cells: a short line in each of five columns. */
+.preview > span::before {
+  content: '';
+  display: block;
+  height: 100%;
+  background: repeating-linear-gradient(
+      90deg,
+      transparent 0 5%,
+      currentcolor 5% 15%,
+      transparent 15% 20%
+    )
+    center / 100% 1px no-repeat;
 }
 
 .totals {

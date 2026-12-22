@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { createI18n, I18nextProvider } from '@blueoffice/i18n';
-import type { PivotInfo, TableInfo } from '@blueoffice/platform';
+import type { PivotActiveField, PivotInfo, TableInfo, TableStyleEntry } from '@blueoffice/platform';
 import { hasIcon, type RibbonTab } from '@blueoffice/ui';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -17,12 +17,29 @@ const tools = (language: 'en-US' | 'vi-VN'): RibbonTools => {
     item: (id, label, icon, size) => ({ id, label, icon, size, onSelect: () => undefined }),
   };
 };
-function all(language: 'en-US' | 'vi-VN' = 'en-US', run = vi.fn(), exec = vi.fn(async () => null)) {
+const styleEntry = (name: string): TableStyleEntry => ({
+  name,
+  family: 'light',
+  accent: 1,
+  header: 'DDEBF7',
+  headerFont: null,
+  stripe: '',
+  totals: null,
+});
+function all(
+  language: 'en-US' | 'vi-VN' = 'en-US',
+  run = vi.fn(),
+  exec = vi.fn(async () => null),
+  field: PivotActiveField | null = null,
+  renameValue = vi.fn(),
+) {
   const pivot = { style: { name: 'PivotStyleLight16' } } as PivotInfo;
   const tabs: RibbonTab[] = [
     ...pivotTabs(tools(language), {
       pivot,
-      styles: ['PivotStyleLight15', 'PivotStyleLight16'],
+      field,
+      loadStyles: () => Promise.resolve(['PivotStyleLight15', 'PivotStyleLight16'].map(styleEntry)),
+      renameValue,
       run,
     }),
     tableDesignTab(tools(language), {
@@ -70,15 +87,46 @@ describe('contextual tabs', () => {
     expect(bare.map((i) => i.id)).toEqual([]);
   });
 
-  it('mark the current PivotTable style and run the picked one', () => {
+  it('mark the current PivotTable style and run the picked one', async () => {
     const { tabs, run } = all();
-    const menu = tabs[1]!.groups[2]!.items[0]!.menu!;
-    expect(menu.map((i) => [i.label, i.checked])).toEqual([
-      ['Light 15', false],
-      ['Light 16', true],
-    ]);
-    menu[0]!.onSelect();
+    render(
+      <I18nextProvider i18n={createI18n('en-US')}>
+        {tabs[1]!.groups[2]!.items[0]!.render}
+      </I18nextProvider>,
+    );
+    const other = await screen.findByRole('button', { name: 'Light 15' });
+    expect(other.getAttribute('aria-pressed')).toBe('false');
+    expect(screen.getByRole('button', { name: 'Light 16' }).getAttribute('aria-pressed')).toBe(
+      'true',
+    );
+    fireEvent.click(other);
     expect(run).toHaveBeenCalledWith('pivot.styleName.PivotStyleLight15');
+    // The arrow opens the whole gallery.
+    fireEvent.click(screen.getByTestId('pivot-styles'));
+    fireEvent.click(await screen.findByTestId('pivot-style-PivotStyleLight16'));
+    expect(run).toHaveBeenLastCalledWith('pivot.styleName.PivotStyleLight16');
+    expect(screen.queryByTestId('pivot-style-gallery')).toBeNull();
+  });
+
+  it('show the active field and rename a value field', () => {
+    const box = (field: PivotActiveField, renameValue = vi.fn()) => {
+      cleanup();
+      const { tabs } = all('en-US', vi.fn(), undefined, field, renameValue);
+      render(
+        <I18nextProvider i18n={createI18n('en-US')}>
+          {tabs[0]!.groups[1]!.items[0]!.render}
+        </I18nextProvider>,
+      );
+      return screen.getByLabelText<HTMLInputElement>('Active Field:');
+    };
+    expect(box({ name: 'Region', field: 0 }).readOnly).toBe(true);
+    const rename = vi.fn();
+    const value = box({ name: 'Sum of Sales', value: 1 }, rename);
+    expect(value.value).toBe('Sum of Sales');
+    fireEvent.change(value, { target: { value: 'Revenue' } });
+    fireEvent.keyDown(value, { key: 'Enter' });
+    fireEvent.blur(value);
+    expect(rename.mock.calls).toEqual([[1, 'Revenue']]);
   });
 
   it('rename the table in its box', () => {

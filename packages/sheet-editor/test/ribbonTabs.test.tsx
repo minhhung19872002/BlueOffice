@@ -25,6 +25,7 @@ function tabs(patch: Partial<TabContext> = {}, language: 'en-US' | 'vi-VN' = 'en
     sheetProtected: false,
     structureLocked: false,
     frozen: false,
+    windows: { title: 'Book1.xlsx', peers: [], switchTo: () => undefined },
     view: { gridlines: true, headings: true },
     background: false,
     insertFunction: () => undefined,
@@ -83,6 +84,19 @@ describe('ribbon tabs after Home', () => {
       .flatMap((x) => x.groups.flatMap((g) => g.items))
       .filter((i) => !i.render && !i.icon && !hasIcon(i.iconName ?? i.id));
     expect(bare.map((i) => i.id)).toEqual([]);
+  });
+
+  it('lists the open windows, this one checked', () => {
+    const switchTo = vi.fn();
+    const menu = find('window.switch', {
+      windows: { title: 'Book1.xlsx', peers: [{ id: 'w2', title: '' }], switchTo },
+    }).menu!;
+    expect(menu.map((i) => [i.label, i.checked])).toEqual([
+      ['1 Book1.xlsx', true],
+      ['2 Untitled', false],
+    ]);
+    menu[1]!.onSelect();
+    expect(switchTo).toHaveBeenCalledWith('w2');
   });
 
   it('offers every chart type in one family (the map has a button of its own)', () => {

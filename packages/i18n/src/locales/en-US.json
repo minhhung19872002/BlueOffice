@@ -18300,7 +18300,9 @@
       "tableTools": "Tools",
       "tableOptions": "Table Style Options",
       "tableStyles": "Table Styles",
-      "tableAuto": "Automatic"
+      "tableAuto": "Automatic",
+      "chartType": "Type",
+      "chartLocation": "Location"
     },
     "cmd": {
       "insert": {
@@ -18578,7 +18580,9 @@
         "unfreeze": "Unfreeze Panes",
         "gridlines": "Gridlines",
         "headings": "Headings",
-        "zoomSelection": "Zoom to Selection"
+        "zoomSelection": "Zoom to Selection",
+        "zoom": "Zoom",
+        "showFormulaBar": "Formula Bar"
       },
       "window": {
         "new": "New Window",
@@ -18586,7 +18590,8 @@
         "split": "Split",
         "sideBySide": "View Side by Side",
         "syncScroll": "Synchronous Scrolling",
-        "resetPosition": "Reset Window Position"
+        "resetPosition": "Reset Window Position",
+        "switch": "Switch Windows"
       },
       "script": {
         "viewMacros": "Macros",
@@ -18624,8 +18629,11 @@
       "chart": {
         "addElement": "Add Chart Element",
         "format": "Format Chart",
-        "edit": "Edit Chart",
-        "delete": "Delete Chart"
+        "edit": "Change Chart Type",
+        "delete": "Delete Chart",
+        "switchRowColumn": "Switch Row/Column",
+        "selectData": "Select Data",
+        "move": "Move Chart"
       },
       "tableDesign": {
         "resize": "Resize Table",
@@ -18652,7 +18660,8 @@
     "nothingToReapply": "There is no filter or sort to reapply here",
     "pivotDesign": "PivotTable Design",
     "tableName": "Table Name:",
-    "summarizePivot": "Summarize with PivotTable"
+    "summarizePivot": "Summarize with PivotTable",
+    "activeField": "Active Field:"
   },
   "slideRibbon": {
     "layout": "Layout",
@@ -18900,5 +18909,35 @@
     "columnUpper": "Upper bound ({name})",
     "statistic": "Statistic",
     "value": "Value"
+  },
+  "chartSource": {
+    "selectTitle": "Select Data Source",
+    "range": "Chart data range",
+    "manyRanges": "The series come from several ranges. A range typed here replaces them all.",
+    "series": "Series",
+    "unnamed": "Series {{n}}",
+    "add": "Add",
+    "remove": "Remove",
+    "up": "Move up",
+    "down": "Move down",
+    "seriesName": "Series name",
+    "seriesValues": "Series values",
+    "categories": "Category labels",
+    "invalid": "This is not a range of the workbook.",
+    "noValues": "Every series needs a range of values.",
+    "moveTitle": "Move Chart",
+    "where": "Choose where the chart goes",
+    "newSheet": "New sheet:",
+    "objectIn": "Object in:",
+    "sheetName": "Chart",
+    "badName": "This sheet name is taken or not allowed.",
+    "notMoved": "The chart could not be moved to this sheet."
+  },
+  "sheetZoom": {
+    "title": "Zoom",
+    "magnification": "Magnification",
+    "fit": "Fit selection",
+    "custom": "Custom:",
+    "range": "Type a number from {{min}} to {{max}}."
   }
 }

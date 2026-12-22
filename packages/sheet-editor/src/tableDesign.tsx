@@ -16,8 +16,8 @@ import type {
   TableStyleEntry,
   TableTotalFunction,
 } from '@blueoffice/platform';
-import { Dialog, Popover } from '@blueoffice/ui';
-import { ChevronDown, Columns3 } from 'lucide-react';
+import { Dialog, StyleStrip } from '@blueoffice/ui';
+import { Columns3 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { parseA1, rangeA1, rangeOf, type Range } from './grid';
 import styles from './SheetEditor.module.css';
@@ -231,14 +231,20 @@ export function TableStyleGrid({
   current,
   onPick,
   onNone,
+  kind = 'table',
+  nameOf,
 }: {
-  /** Loads the gallery (`tableStyles`). */
+  /** Loads the gallery (`tableStyles`, `pivotStyles`). */
   load: () => Promise<TableStyleEntry[]>;
   /** The table's style (`null`: none, `undefined`: not in a table). */
   current?: string | null;
   onPick: (name: string) => void;
   /** Offers "None". */
   onNone?: () => void;
+  /** Prefix of the test ids. */
+  kind?: 'table' | 'pivot';
+  /** Shown name of a style (default: the table style's). */
+  nameOf?: (name: string) => string;
 }) {
   const { t } = useTranslation();
   const [entries, setEntries] = useState<TableStyleEntry[] | null>(null);
@@ -257,7 +263,7 @@ export function TableStyleGrid({
   }, [load]);
   const family = (f: string) => (entries ?? []).filter((e) => e.family === f.toLowerCase());
   const swatch = (e: TableStyleEntry) => {
-    const label = styleLabel(t, e.name);
+    const label = nameOf ? nameOf(e.name) : styleLabel(t, e.name);
     return (
       <button
         key={e.name}
@@ -265,7 +271,7 @@ export function TableStyleGrid({
         className={current === e.name ? tstyles.swatchOn : tstyles.swatch}
         title={label}
         aria-label={label}
-        data-testid={`table-style-${e.name}`}
+        data-testid={`${kind}-style-${e.name}`}
         // The grid keeps the keyboard.
         onMouseDown={(ev) => ev.preventDefault()}
         onClick={() => onPick(e.name)}
@@ -275,7 +281,7 @@ export function TableStyleGrid({
     );
   };
   return (
-    <div className={tstyles.galleryPane} data-testid="table-style-gallery">
+    <div className={tstyles.galleryPane} data-testid={`${kind}-style-gallery`}>
       {entries === null && <p className={styles.hint}>{t('tableDesign.loading')}</p>}
       {TABLE_STYLE_FAMILIES.map((f) => {
         const list = family(f);
@@ -305,19 +311,28 @@ export function TableStyleGrid({
   );
 }
 
-/** Styles shown on the ribbon itself. */
-const STRIP = 3;
+/** Styles shown on the ribbon itself, as many as the desktop spreadsheet at 1600 px. */
+const STRIP = 7;
 
-/** The style gallery of Table Design: a dropdown of swatches. */
+/** The style gallery of a contextual tab: a strip of previews, the arrow opening them all. */
 export function TableStyleGallery({
   load,
   current,
-  run,
+  onPick,
+  onNone,
+  kind = 'table',
+  nameOf,
+  label,
 }: {
   load: () => Promise<TableStyleEntry[]>;
   current: string | null;
-  /** Runs a command id. */
-  run: (id: string) => void;
+  onPick: (name: string) => void;
+  onNone?: () => void;
+  kind?: 'table' | 'pivot';
+  /** Shown name of a style (default: the table style's). */
+  nameOf?: (name: string) => string;
+  /** Name of the gallery. */
+  label: string;
 }) {
   const { t } = useTranslation();
   const [entries, setEntries] = useState<TableStyleEntry[]>([]);
@@ -332,39 +347,39 @@ export function TableStyleGallery({
       live = false;
     };
   }, [load]);
-  // The table's style between its neighbours, as the ribbon's one gallery row.
-  const at = Math.max(0, entries.findIndex((e) => e.name === current) - 1);
-  const strip = entries.slice(Math.min(at, Math.max(0, entries.length - STRIP)), at + STRIP);
   return (
-    <Popover
-      trigger={
-        <span className={tstyles.trigger}>
-          {strip.map((e) => (
-            <span key={e.name} className={tstyles.stripItem} data-on={current === e.name}>
-              <Swatch entry={e} />
-            </span>
-          ))}
-          <ChevronDown size={14} aria-hidden="true" />
-        </span>
-      }
-      label={t('tableDesign.styles')}
-      testId="table-styles"
+    <StyleStrip
+      label={label}
+      choices={entries.map((e) => ({
+        id: e.name,
+        label: nameOf ? nameOf(e.name) : styleLabel(t, e.name),
+        preview: <Swatch entry={e} />,
+      }))}
+      current={current}
+      count={STRIP}
+      onPick={onPick}
+      testId={`${kind}-styles`}
     >
       {(close) => (
         <TableStyleGrid
           load={load}
           current={current}
+          kind={kind}
+          nameOf={nameOf}
           onPick={(name) => {
             close();
-            run(`tableDesign.style.${name}`);
+            onPick(name);
           }}
-          onNone={() => {
-            close();
-            run('tableDesign.styleNone');
-          }}
+          onNone={
+            onNone &&
+            (() => {
+              close();
+              onNone();
+            })
+          }
         />
       )}
-    </Popover>
+    </StyleStrip>
   );
 }
 
@@ -373,7 +388,12 @@ function Swatch({ entry }: { entry: TableStyleEntry }) {
   const hex = (c: string | null) => (c ? `#${c}` : 'transparent');
   return (
     <span className={tstyles.preview} aria-hidden="true">
-      <span style={{ background: hex(entry.header) }} />
+      <span
+        style={{
+          background: hex(entry.header),
+          color: entry.headerFont ? `#${entry.headerFont}` : undefined,
+        }}
+      />
       <span style={{ background: hex(entry.stripe) }} />
       <span />
       <span style={{ background: hex(entry.stripe) }} />

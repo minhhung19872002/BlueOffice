@@ -18300,7 +18300,9 @@
       "tableTools": "Công cụ",
       "tableOptions": "Tuỳ chọn kiểu bảng",
       "tableStyles": "Kiểu bảng",
-      "tableAuto": "Tự động"
+      "tableAuto": "Tự động",
+      "chartType": "Kiểu",
+      "chartLocation": "Vị trí"
     },
     "cmd": {
       "insert": {
@@ -18578,7 +18580,9 @@
         "unfreeze": "Bỏ cố định",
         "gridlines": "Đường lưới",
         "headings": "Tiêu đề hàng, cột",
-        "zoomSelection": "Thu phóng theo vùng chọn"
+        "zoomSelection": "Thu phóng theo vùng chọn",
+        "zoom": "Thu phóng",
+        "showFormulaBar": "Thanh công thức"
       },
       "window": {
         "new": "Cửa sổ mới",
@@ -18586,7 +18590,8 @@
         "split": "Tách",
         "sideBySide": "Xem song song",
         "syncScroll": "Cuộn đồng bộ",
-        "resetPosition": "Đặt lại vị trí cửa sổ"
+        "resetPosition": "Đặt lại vị trí cửa sổ",
+        "switch": "Chuyển cửa sổ"
       },
       "script": {
         "viewMacros": "Xem macro (VBA)…",
@@ -18624,8 +18629,11 @@
       "chart": {
         "addElement": "Thêm thành phần biểu đồ",
         "format": "Định dạng biểu đồ",
-        "edit": "Sửa biểu đồ",
-        "delete": "Xoá biểu đồ"
+        "edit": "Đổi kiểu biểu đồ",
+        "delete": "Xoá biểu đồ",
+        "switchRowColumn": "Đổi hàng/cột",
+        "selectData": "Chọn dữ liệu",
+        "move": "Di chuyển biểu đồ"
       },
       "tableDesign": {
         "resize": "Đổi kích thước bảng",
@@ -18652,7 +18660,8 @@
     "nothingToReapply": "Không có bộ lọc hay thứ tự sắp xếp nào để áp dụng lại ở đây",
     "pivotDesign": "Thiết kế bảng tổng hợp",
     "tableName": "Tên bảng:",
-    "summarizePivot": "Tóm tắt bằng bảng tổng hợp"
+    "summarizePivot": "Tóm tắt bằng bảng tổng hợp",
+    "activeField": "Trường hiện hoạt:"
   },
   "slideRibbon": {
     "layout": "Bố cục",
@@ -18900,5 +18909,35 @@
     "columnUpper": "Cận trên ({name})",
     "statistic": "Thống kê",
     "value": "Giá trị"
+  },
+  "chartSource": {
+    "selectTitle": "Chọn nguồn dữ liệu",
+    "range": "Vùng dữ liệu biểu đồ",
+    "manyRanges": "Các chuỗi lấy từ nhiều vùng. Vùng nhập ở đây sẽ thay tất cả.",
+    "series": "Chuỗi",
+    "unnamed": "Chuỗi {{n}}",
+    "add": "Thêm",
+    "remove": "Xoá",
+    "up": "Đưa lên",
+    "down": "Đưa xuống",
+    "seriesName": "Tên chuỗi",
+    "seriesValues": "Giá trị chuỗi",
+    "categories": "Nhãn danh mục",
+    "invalid": "Đây không phải một vùng của sổ làm việc.",
+    "noValues": "Mỗi chuỗi cần một vùng giá trị.",
+    "moveTitle": "Di chuyển biểu đồ",
+    "where": "Chọn nơi đặt biểu đồ",
+    "newSheet": "Trang tính mới:",
+    "objectIn": "Đối tượng trong:",
+    "sheetName": "Biểu đồ",
+    "badName": "Tên trang tính đã có hoặc không hợp lệ.",
+    "notMoved": "Không chuyển được biểu đồ sang trang tính này."
+  },
+  "sheetZoom": {
+    "title": "Thu phóng",
+    "magnification": "Mức thu phóng",
+    "fit": "Vừa vùng chọn",
+    "custom": "Tuỳ chỉnh:",
+    "range": "Nhập một số từ {{min}} đến {{max}}."
   }
 }

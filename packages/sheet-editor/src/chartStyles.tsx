@@ -16,6 +16,7 @@ import type {
 } from '@blueoffice/platform';
 import {
   ChartChoices,
+  ChartStyleStrip,
   Dialog,
   loadChartTemplates,
   saveChartTemplate,
@@ -139,6 +140,7 @@ export function chartDesignGroups({
     },
     {
       id: 'chartStyles',
+      threeRows: true,
       label: t('chartDesign.groupStyles'),
       items: [
         {
@@ -162,19 +164,15 @@ export function chartDesignGroups({
         },
         {
           id: 'chart.styles',
-          iconName: 'sheet.chart.styles',
           label: labels.styles,
           icon: null,
-          size: 'large',
-          menuOnly: true,
           onSelect: none,
           enabled: !disabled,
-          menuContent: (close) => (
-            <ChartChoices
-              kind="styles"
+          render: (
+            <ChartStyleStrip
               load={load}
               labels={labels}
-              close={close}
+              disabled={disabled}
               onPick={(style) => design({ style })}
             />
           ),

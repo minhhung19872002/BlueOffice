@@ -5724,7 +5724,7 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
                     onClicked={smartClicked}
                     onExitEdit={exitEdit}
                     onTextShortcut={textShortcut}
-                    onPromptInsert={promptInsert}
+                    onPromptInsert={drawing || painter ? undefined : promptInsert}
                     onNextPlaceholder={() => void nextPlaceholder().catch(fail)}
                     onTextSelectEnd={onTextSelectEnd}
                     label={t('slideEditor.editor')}

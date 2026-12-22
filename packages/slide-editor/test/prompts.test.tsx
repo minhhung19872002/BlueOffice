@@ -60,11 +60,12 @@ it('offers to insert what the placeholder holds', () => {
     insets: [0, 0, 0, 0] as [number, number, number, number],
   };
   const edit = answer({
-    placeholders: [box(50), box(150), box(250)],
-    placeholderKinds: ['title', 'pic', 'obj'],
-    placeholderPrompts: ['', '', ''],
-    placeholderLooks: [look, look, look],
-    placeholderIds: [2, 3, 4],
+    placeholders: [box(50), box(150), box(250), box(350)],
+    placeholderKinds: ['title', 'pic', 'obj', 'chart'],
+    placeholderPrompts: ['', '', '', ''],
+    placeholderLooks: [look, look, look, look],
+    // Something lies over the last one.
+    placeholderIds: [2, 3, 4, null],
   });
   const onInsert = vi.fn();
   render(

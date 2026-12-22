@@ -1306,9 +1306,10 @@ pub struct SlideEditResult {
     /// How the prompt of each empty placeholder is written.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub placeholder_looks: Vec<prompts::PromptLook>,
-    /// Shape id of each of them.
+    /// Shape id of each of them; `None` where another object lies over its middle, so nothing
+    /// can be put into it with a click.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub placeholder_ids: Vec<u32>,
+    pub placeholder_ids: Vec<Option<u32>>,
     /// Slides whose display list changed.
     pub dirty: Vec<usize>,
     /// The slide list changed (count or order).
@@ -6171,7 +6172,8 @@ impl Engine {
                     s.nv.placeholder.as_ref().map(|ph| {
                         placeholder_prompts.push(custom_prompt(pres, slide, ph));
                         placeholder_looks.push(prompts::look(pres, slide, s));
-                        placeholder_ids.push(p.id);
+                        placeholder_ids
+                            .push(prompts::is_open(pres, slide, &placed, p).then_some(p.id));
                         // A filled one (master page only) gets no prompt: kind "filled".
                         let kind = if empty {
                             ph.kind.clone().unwrap_or_else(|| "obj".to_owned())

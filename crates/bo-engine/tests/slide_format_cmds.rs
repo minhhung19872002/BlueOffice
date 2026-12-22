@@ -362,6 +362,16 @@ fn an_object_goes_into_an_empty_placeholder() {
         r["placeholderIds"][at].clone(),
         r["placeholders"][at].clone(),
     );
+    // An object over its middle: nothing can be put into it with a click.
+    let (cx, cy) = (to["cx"].as_f64().unwrap(), to["cy"].as_f64().unwrap());
+    let over = json!({"x":cx - 50.0,"y":cy - 30.0,"w":100,"h":60});
+    let r = run(
+        &mut e,
+        &json!({"cmd":"insertShape","preset":"rect","rect":over}),
+    );
+    assert_eq!(r["placeholderIds"][at], Value::Null);
+    let r = run(&mut e, &json!({"cmd":"undo"}));
+    assert_eq!(r["placeholderIds"][at], id);
     run(&mut e, &json!({"cmd":"insertTable","rows":2,"cols":3}));
     let r = run(&mut e, &json!({"cmd":"fillPlaceholder","id":id}));
     assert_eq!(

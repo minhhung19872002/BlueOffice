@@ -3187,8 +3187,8 @@ export interface SlideEditResult {
   placeholderPrompts?: string[];
   /** How the prompt of each is written. */
   placeholderLooks?: import('./slideStyles').SlidePromptLook[];
-  /** Shape id of each of them. */
-  placeholderIds?: number[];
+  /** Shape id of each of them; `null`: another object lies over its middle. */
+  placeholderIds?: (number | null)[];
   dirty: number[];
   slidesChanged: boolean;
   modified: boolean;

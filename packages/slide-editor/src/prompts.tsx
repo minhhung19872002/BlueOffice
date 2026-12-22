@@ -70,7 +70,7 @@ export function PlaceholderPrompts({
     const custom = kind === 'filled' ? '' : edit.placeholderPrompts?.[i]?.trim();
     const text = custom || (key && t(key));
     const id = edit.placeholderIds?.[i];
-    const inserts = onInsert && id !== undefined ? promptInserts(kind) : [];
+    const inserts = onInsert && id != null ? promptInserts(kind) : [];
     if ((!text && !inserts.length) || !look) return null;
     if (editing && Math.abs(editing.cx - b.cx) < 0.5 && Math.abs(editing.cy - b.cy) < 0.5)
       return null;

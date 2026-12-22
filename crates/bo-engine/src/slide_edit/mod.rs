@@ -50,6 +50,7 @@ pub mod picture;
 pub mod present;
 pub mod prompts;
 pub mod record;
+pub mod replace_fonts;
 mod reset;
 pub mod reuse;
 pub mod rich;
@@ -1453,6 +1454,9 @@ pub struct SlideEditResult {
     /// Answer of `styleGallery` and `themeEffects`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub style_gallery: Option<Box<style_cmds::StyleGalleryOut>>,
+    /// Answer of `fontsUsed`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fonts_used: Option<Vec<String>>,
 }
 
 /// System clipboard content of a copy: plain text and a PNG (base64).
@@ -6238,6 +6242,7 @@ impl Engine {
             },
             design_ideas: None,
             style_gallery: None,
+            fonts_used: None,
         })
     }
 }

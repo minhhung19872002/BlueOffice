@@ -81,6 +81,15 @@ pub enum StyleCommand {
         #[serde(default)]
         style: Option<String>,
     },
+    /// Read-only: the typefaces of the deck → `fontsUsed`.
+    FontsUsed,
+    /// One typeface for another in the whole deck.
+    ReplaceFont {
+        /// Typeface to replace.
+        from: String,
+        /// Its replacement.
+        to: String,
+    },
 }
 
 /// Command names of [`StyleCommand`].
@@ -92,6 +101,8 @@ pub const COMMANDS: &[&str] = &[
     "wordArtStyle",
     "resetSlide",
     "textToSmartArt",
+    "fontsUsed",
+    "replaceFont",
 ];
 
 impl StyleCommand {
@@ -244,13 +255,14 @@ fn style_node(n: &mut ShapeNode, i: usize) -> bool {
             c.style = Some(st);
             true
         }
-        ShapeNode::Group(g) => g
-            .children
-            .iter_mut()
-            // Every child, not only up to the first that changed.
-            .filter_map(|c| style_node(c, i).then_some(()))
-            .count()
-            > 0,
+        ShapeNode::Group(g) => {
+            g.children
+                .iter_mut()
+                // Every child, not only up to the first that changed.
+                .filter_map(|c| style_node(c, i).then_some(()))
+                .count()
+                > 0
+        }
         _ => false,
     }
 }
@@ -472,12 +484,13 @@ fn word_art_node(n: &mut ShapeNode, w: Option<&WordArt>) -> bool {
             super::effects::each_rpr(tb, &mut |rp| word_art_run(rp, w));
             true
         }
-        ShapeNode::Group(g) => g
-            .children
-            .iter_mut()
-            .filter_map(|c| word_art_node(c, w).then_some(()))
-            .count()
-            > 0,
+        ShapeNode::Group(g) => {
+            g.children
+                .iter_mut()
+                .filter_map(|c| word_art_node(c, w).then_some(()))
+                .count()
+                > 0
+        }
         _ => false,
     }
 }
@@ -760,6 +773,7 @@ impl Engine {
     /// Run a [`StyleCommand`].
     pub fn slide_style_command(&mut self, cmd: StyleCommand) -> crate::Result<SlideEditResult> {
         let mut out = Outcome::default();
+        let wants_fonts = matches!(cmd, StyleCommand::FontsUsed);
         let wants_gallery = matches!(
             cmd,
             StyleCommand::StyleGallery | StyleCommand::ThemeEffects { .. }
@@ -777,12 +791,19 @@ impl Engine {
             let mark = ed.history_mark();
             let any_view = ed.in_any_master_view();
             let view = ed.in_master_view();
-            if !matches!(cmd, StyleCommand::StyleGallery) {
+            let query = matches!(cmd, StyleCommand::StyleGallery | StyleCommand::FontsUsed);
+            if !query {
                 ed.text = None;
                 ed.table = None;
             }
             match cmd {
-                StyleCommand::StyleGallery => {}
+                StyleCommand::StyleGallery | StyleCommand::FontsUsed => {}
+                StyleCommand::ReplaceFont { from, to } => {
+                    ed.mutate(pres, &mut out, |tx, _| {
+                        super::replace_fonts::cmd_replace_font(tx, &from, &to)
+                    });
+                    out.all = true;
+                }
                 StyleCommand::ThemeEffects { .. }
                 | StyleCommand::ResetSlide { .. }
                 | StyleCommand::TextToSmartArt { .. }
@@ -840,6 +861,10 @@ impl Engine {
         if wants_gallery {
             let pres = self.pres.as_ref().ok_or(EngineError::NoDocument)?;
             r.style_gallery = Some(Box::new(gallery(pres, r.slide)));
+        }
+        if wants_fonts {
+            let pres = self.pres.as_ref().ok_or(EngineError::NoDocument)?;
+            r.fonts_used = Some(super::replace_fonts::fonts_used(pres));
         }
         r.collab = self.slide_collab_after_edit();
         Ok(r)

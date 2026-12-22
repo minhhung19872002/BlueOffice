@@ -28,7 +28,11 @@ export type SlideStyleCommand =
       layout: SlideSmartArtLayout;
       colors?: SlideSmartArtColors;
       style?: SlideSmartArtStyle;
-    };
+    }
+  /** The typefaces of the deck → `fontsUsed` (nothing changes). */
+  | { cmd: 'fontsUsed' }
+  /** One typeface for another in the whole deck. */
+  | { cmd: 'replaceFont'; from: string; to: string };
 
 /** How the prompt of an empty placeholder is written. Lengths are points. */
 export interface SlidePromptLook {

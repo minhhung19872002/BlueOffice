@@ -981,7 +981,15 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
         label: t('slideEditor.groupEdit'),
         items: [
           named('edit.find', t('commands.edit.find')),
-          named('edit.replace', t('commands.edit.replace')),
+          named('edit.replace', t('commands.edit.replace'), {
+            menu: [
+              item('edit.replace', t('commands.edit.replace'), null),
+              {
+                ...item('edit.replaceFonts', t('slideFormat.replaceFontsMenu'), null),
+                iconName: 'format.fontDialog',
+              },
+            ],
+          }),
           drop(
             'slide.select',
             t('slideRibbon.select'),

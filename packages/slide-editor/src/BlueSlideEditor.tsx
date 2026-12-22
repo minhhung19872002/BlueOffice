@@ -353,7 +353,7 @@ import {
 import { SlideCanvas } from './SlideCanvas';
 import { SlideStageMirror, ThumbDescription, thumbLabel, useSlideOutline } from './SlideA11y';
 import { DesignIdeasPane } from './designIdeas';
-import { ParagraphDialog } from './formatDialogs';
+import { ParagraphDialog, ReplaceFontsDialog } from './formatDialogs';
 import { registerStyleTools, shapeStyleGroups, type GalleryLoader } from './styleTools';
 import { SlideTraining, helpTab, recordTab } from './recordHelpTabs';
 import { ScreenRecordingBar } from './screenRecording';
@@ -804,6 +804,7 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
   const [selectionOpen, setSelectionOpen] = useState(false);
   // Design suggestions pane (CORE-DESIGN-001).
   const [designOpen, setDesignOpen] = useState(false);
+  const [replaceFonts, setReplaceFonts] = useState(false);
   /** The captured screen a part of is being picked (Screenshot › Screen clipping). */
   const [screenClip, setScreenClip] = useState<Uint8Array | null>(null);
   /** The screen being recorded (Record › Screen Recording). */
@@ -976,6 +977,7 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
   const loadGallery = useMemo(() => slideGalleryLoader((cmd) => ctrl.run(cmd)), [ctrl]);
   const [saveTemplate, setSaveTemplate] = useState(false);
   const runResult = useCallback((cmd: SlideCommand) => ctrl.run(cmd), [ctrl]);
+  const queryResult = useCallback((cmd: SlideCommand) => ctrl.query(cmd), [ctrl]);
   /** Posts a comment / reply with its @mentions and task, then notifies the people (CORE-COMMENT-001). */
   const postComment = useCallback(
     async (parent: string | null, extra: MentionSubmit) => {
@@ -3298,6 +3300,11 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
       isEnabled: text,
       run: () => setParagraphOpen(true),
     });
+    reg.register({
+      id: 'edit.replaceFonts',
+      isEnabled: deck,
+      run: () => setReplaceFonts(true),
+    });
     // Format painter (Home › Clipboard): a click loads it once, a double-click keeps it.
     reg.register({
       id: 'format.painter',
@@ -5412,6 +5419,15 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
               .then(() => refocusText())
               .catch(fail);
           }}
+        />
+      )}
+      {replaceFonts && (
+        <ReplaceFontsDialog
+          fonts={FONTS}
+          current={edit?.format.font ?? null}
+          query={queryResult}
+          onReplace={(from, to) => ctrl.run({ cmd: 'replaceFont', from, to }).catch(fail)}
+          onClose={() => setReplaceFonts(false)}
         />
       )}
       {pasteSpecial && (

@@ -18657,6 +18657,12 @@
     "lineSpacing": "Giãn dòng",
     "multiple": "Bội số",
     "exactly": "Chính xác (pt)",
-    "at": "Giá trị"
+    "at": "Giá trị",
+    "replaceFonts": "Thay phông chữ",
+    "replaceFontsMenu": "Thay phông chữ…",
+    "replaceFrom": "Thay",
+    "replaceTo": "Bằng",
+    "replace": "Thay",
+    "close": "Đóng"
   }
 }

@@ -18657,6 +18657,12 @@
     "lineSpacing": "Line spacing",
     "multiple": "Multiple",
     "exactly": "Exactly (pt)",
-    "at": "At"
+    "at": "At",
+    "replaceFonts": "Replace Fonts",
+    "replaceFontsMenu": "Replace Fonts…",
+    "replaceFrom": "Replace",
+    "replaceTo": "With",
+    "replace": "Replace",
+    "close": "Close"
   }
 }

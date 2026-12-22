@@ -51,6 +51,52 @@ fn a_new_slide_tells_how_its_prompts_are_written() {
 }
 
 #[test]
+fn a_font_is_replaced_in_text_and_theme_as_one_step() {
+    let mut e = open();
+    run(&mut e, &json!({"cmd":"goTo","slide":1}));
+    run(&mut e, &json!({"cmd":"selectAll"}));
+    run(
+        &mut e,
+        &json!({"cmd":"formatText","format":{"kind":"font","typeface":"Tinos"}}),
+    );
+    let fonts = |e: &mut Engine| -> Vec<String> {
+        serde_json::from_value(run(e, &json!({"cmd":"fontsUsed"}))["fontsUsed"].clone()).unwrap()
+    };
+    let before = fonts(&mut e);
+    assert!(before.contains(&"Tinos".to_owned()), "{before:?}");
+    let depth = run(&mut e, &json!({"cmd":"historyLen"}))["history"].clone();
+    run(
+        &mut e,
+        &json!({"cmd":"replaceFont","from":"Tinos","to":"Arimo"}),
+    );
+    let after = fonts(&mut e);
+    assert!(after.contains(&"Arimo".to_owned()) && !after.contains(&"Tinos".to_owned()));
+    assert_eq!(
+        run(&mut e, &json!({"cmd":"historyLen"}))["history"].as_u64(),
+        depth.as_u64().map(|d| d + 1)
+    );
+    // A theme font: every text that follows the theme changes with it.
+    let theme = e.presentation().unwrap().themes[0]
+        .fonts
+        .minor
+        .latin
+        .typeface
+        .clone();
+    run(
+        &mut e,
+        &json!({"cmd":"replaceFont","from":theme,"to":"Cousine"}),
+    );
+    let bytes = e.save_pptx().unwrap();
+    let mut back = Engine::with_bundled_fonts();
+    back.open(&bytes, DECK).unwrap();
+    let t = &back.presentation().unwrap().themes[0].fonts.minor.latin;
+    assert_eq!(t.typeface, "Cousine");
+    run(&mut e, &json!({"cmd":"undo"}));
+    run(&mut e, &json!({"cmd":"undo"}));
+    assert_eq!(fonts(&mut e), before);
+}
+
+#[test]
 fn a_page_master_tells_its_prompts_after_sections_moved() {
     let mut e = open();
     run(&mut e, &json!({"cmd":"goTo","slide":1}));

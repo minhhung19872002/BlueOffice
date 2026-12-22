@@ -3312,6 +3312,8 @@ export interface SlideEditResult {
   designIdeas?: import('./designIdeas').SlideDesignIdeas;
   /** Answer of `styleGallery` and `themeEffects`. */
   styleGallery?: import('./slideStyles').SlideStyleGallery;
+  /** Answer of `fontsUsed`. */
+  fontsUsed?: string[];
 }
 
 // ---------------------------------------------------------------- services

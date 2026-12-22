@@ -1,11 +1,12 @@
 // @vitest-environment happy-dom
 import { createI18n, I18nextProvider } from '@blueoffice/i18n';
-import type { SlideFormatState } from '@blueoffice/platform';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import type { SlideEditResult, SlideFormatState } from '@blueoffice/platform';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ParagraphDialog,
+  ReplaceFontsDialog,
   paragraphChanges,
   paragraphChoiceOf,
 } from '../src/formatDialogs';
@@ -14,6 +15,7 @@ afterEach(cleanup);
 
 const i18n = createI18n('en-US');
 const show = (ui: ReactElement) => render(<I18nextProvider i18n={i18n}>{ui}</I18nextProvider>);
+const answer = (r: Partial<SlideEditResult>) => r as SlideEditResult;
 
 const format = {
   align: 'left',
@@ -59,4 +61,27 @@ describe('Paragraph dialog', () => {
       },
     ]);
   });
+});
+
+it('Replace Fonts offers the fonts of the deck and asks again after a replacement', async () => {
+  let used = ['Arimo', 'Tinos'];
+  const query = vi.fn(() => Promise.resolve(answer({ fontsUsed: used })));
+  const onReplace = vi.fn(() => {
+    used = ['Arimo', 'Carlito'];
+    return Promise.resolve();
+  });
+  show(
+    <ReplaceFontsDialog
+      fonts={['Carlito', 'Arimo']}
+      current="Tinos"
+      query={query}
+      onReplace={onReplace}
+      onClose={() => undefined}
+    />,
+  );
+  const from = screen.getByTestId<HTMLSelectElement>('replace-fonts-from');
+  await waitFor(() => expect(from.value).toBe('Tinos'));
+  fireEvent.click(screen.getByTestId('replace-fonts-ok'));
+  expect(onReplace).toHaveBeenCalledWith('Tinos', 'Carlito');
+  await waitFor(() => expect(from.value).toBe('Arimo'));
 });

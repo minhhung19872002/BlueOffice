@@ -6,12 +6,16 @@
 import { useTranslation } from '@blueoffice/i18n';
 import type {
   SlideAlign,
+  SlideCommand,
+  SlideEditResult,
   SlideFormatState,
   SlideTextFormat,
 } from '@blueoffice/platform';
 import { Dialog } from '@blueoffice/ui';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import styles from './officeFeel.module.css';
+
+type Run = (cmd: SlideCommand) => Promise<SlideEditResult | null>;
 
 const CM = 72 / 2.54;
 const round = (v: number, digits = 2) => Number(v.toFixed(digits));
@@ -246,6 +250,93 @@ export function ParagraphDialog({
           step={v.spacing === 'exactly' ? 1 : 0.1}
           onChange={(at) => set({ at })}
         />
+      </div>
+    </Dialog>
+  );
+}
+
+// --------------------------------------------------------------- Replace Fonts
+
+/** Home › Replace ▾ Replace Fonts. */
+export function ReplaceFontsDialog({
+  fonts,
+  current,
+  query,
+  onReplace,
+  onClose,
+}: {
+  /** Typefaces that can be chosen. */
+  fonts: readonly string[];
+  /** Font of the selection, offered first. */
+  current: string | null;
+  query: Run;
+  onReplace: (from: string, to: string) => Promise<unknown>;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const [used, setUsed] = useState<string[]>([]);
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState(fonts[0] ?? '');
+  // Asked again after each replacement (the dialog stays open for the next one).
+  const [round, setRound] = useState(0);
+  useEffect(() => {
+    let live = true;
+    void query({ cmd: 'fontsUsed' }).then((r) => {
+      const list = r?.fontsUsed;
+      if (!live || !list) return;
+      setUsed(list);
+      setFrom((f) =>
+        list.includes(f) ? f : current && list.includes(current) ? current : (list[0] ?? ''),
+      );
+    });
+    return () => {
+      live = false;
+    };
+  }, [query, current, round]);
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={t('slideFormat.replaceFonts')}
+      testId="replace-fonts"
+      width={380}
+      footer={
+        <>
+          <button
+            type="button"
+            data-testid="replace-fonts-ok"
+            disabled={!from || !to || from === to}
+            onClick={() => void onReplace(from, to).then(() => setRound((n) => n + 1))}
+          >
+            {t('slideFormat.replace')}
+          </button>
+          <button type="button" onClick={onClose}>
+            {t('slideFormat.close')}
+          </button>
+        </>
+      }
+    >
+      <div className={styles.form}>
+        <label>
+          {t('slideFormat.replaceFrom')}
+          <select
+            data-testid="replace-fonts-from"
+            value={from}
+            onChange={(e) => setFrom(e.target.value)}
+          >
+            {used.map((f) => (
+              <option key={f}>{f}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          {t('slideFormat.replaceTo')}
+          <select data-testid="replace-fonts-to" value={to} onChange={(e) => setTo(e.target.value)}>
+            {fonts.map((f) => (
+              <option key={f}>{f}</option>
+            ))}
+          </select>
+        </label>
       </div>
     </Dialog>
   );

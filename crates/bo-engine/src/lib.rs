@@ -32,6 +32,7 @@ pub mod custom_xml;
 pub mod design;
 pub mod doc_bookmarks17;
 pub mod doc_chart;
+pub mod doc_objects;
 mod doc_ole;
 pub mod doc_picstyle;
 mod doc_picture;

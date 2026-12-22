@@ -354,7 +354,8 @@ import {
 import { SlideCanvas } from './SlideCanvas';
 import { SlideStageMirror, ThumbDescription, thumbLabel, useSlideOutline } from './SlideA11y';
 import { DesignIdeasPane } from './designIdeas';
-import { FormatShapePane, ParagraphDialog, ReplaceFontsDialog } from './formatDialogs';
+import { FormatShapePane } from './format/FormatShapePane';
+import { ParagraphDialog, ReplaceFontsDialog } from './formatDialogs';
 import { registerStyleTools, shapeStyleGroups, type GalleryLoader } from './styleTools';
 import { SlideTraining, helpTab, recordTab } from './recordHelpTabs';
 import { ScreenRecordingBar } from './screenRecording';
@@ -2145,6 +2146,11 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
       live = false;
     };
   }, [ctrl, smartId, smartNode, smartItems]);
+  /** Picture of a shape's fill. */
+  const pickPictureData = useCallback(async () => {
+    const f = await platform.files.openFile(['.png', '.jpg', '.jpeg', '.gif']);
+    return f ? pictureBase64(f.bytes) : null;
+  }, [platform]);
   const openChart = useCallback(() => {
     const c = ctrl.last?.chart;
     if (c) setChartDialog({ mode: 'edit', initial: chartDraftOf(c) });
@@ -3304,7 +3310,8 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
     });
     reg.register({
       id: 'format.shapePane',
-      isEnabled: deck,
+      // Open, it can be closed whatever is selected.
+      isEnabled: (s) => s.hasSelection || formatOpen,
       isChecked: () => formatOpen,
       run: () => setFormatOpen((o) => !o),
     });
@@ -4196,7 +4203,21 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) {
+        // In a number, a choice or a slider of a pane: Save; where nothing is typed, Undo too.
+        const type = (target as HTMLInputElement).type;
+        const works = /^(radio|checkbox|range)$/.test(type)
+          ? ['file.save', 'edit.undo', 'edit.redo']
+          : type === 'number'
+            ? ['file.save']
+            : [];
+        const id = e.ctrlKey || e.metaKey ? registry.match(e)?.id : undefined;
+        if (id && works.includes(id)) {
+          e.preventDefault();
+          exec(id);
+        }
+        return;
+      }
       if ((view === 'show' || view === 'presenter') && (linkAsk || linkNotice)) {
         // The show waits for the answer about a link: Esc says no, other keys do nothing.
         if (e.key === 'Escape') {
@@ -5963,7 +5984,15 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
                       id: 'formatShape',
                       title: t('slideFormat.shape'),
                       icon: <Shapes size={14} aria-hidden />,
-                      content: <FormatShapePane edit={edit} query={queryResult} run={run} />,
+                      content: (
+                        <FormatShapePane
+                          edit={edit}
+                          query={queryResult}
+                          run={run}
+                          pickPicture={pickPictureData}
+                          slideSize={[slideSize.width, slideSize.height]}
+                        />
+                      ),
                     } satisfies TaskPaneDef,
                   ]
                 : []),

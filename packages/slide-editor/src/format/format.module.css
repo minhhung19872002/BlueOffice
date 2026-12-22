@@ -1,0 +1,375 @@
+.pane {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 6px 12px 16px;
+  font-size: 12px;
+}
+
+.hint {
+  margin: 0;
+  padding: 12px;
+  font-size: 13px;
+}
+
+.kinds {
+  display: flex;
+  gap: 14px;
+}
+
+.kinds button {
+  min-height: 28px;
+  padding: 2px 4px 4px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.kinds button[aria-selected='true'] {
+  border-bottom-color: var(--bo-app-accent-strong, #ad1457);
+  font-weight: 600;
+}
+
+.kinds button:disabled {
+  color: var(--bo-text-muted, #6b7280);
+  cursor: default;
+}
+
+.pages {
+  display: flex;
+  gap: 6px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--bo-border, #d0d7de);
+}
+
+.pages button {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+.pages button:hover {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+
+.pages button[aria-selected='true'] {
+  border-color: var(--bo-border-strong, #8a929e);
+  background: color-mix(in srgb, currentColor 14%, transparent);
+  color: var(--bo-app-accent-text, #ad1457);
+}
+
+.fold {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 26px;
+  padding: 2px 4px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: start;
+  cursor: pointer;
+}
+
+.fold:hover {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px 0 10px 24px;
+}
+
+.body hr {
+  width: 100%;
+  margin: 2px 0;
+  border: 0;
+  border-top: 1px solid var(--bo-border, #d0d7de);
+}
+
+.radios {
+  display: flex;
+  flex-direction: column;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 25px;
+  cursor: pointer;
+}
+
+.check input {
+  margin: 0;
+  accent-color: var(--bo-app-accent-strong, #ad1457);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+}
+
+.row select,
+.row input,
+.row button {
+  font: inherit;
+}
+
+.row select,
+.row > button {
+  min-width: 0;
+  max-width: 62%;
+  min-height: 26px;
+}
+
+.number {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.number input[type='range'] {
+  width: 56px;
+  min-height: 24px;
+  margin: 0;
+  accent-color: var(--bo-app-accent-strong, #ad1457);
+}
+
+/* A number, its unit and an always visible spinner. */
+.spin {
+  position: relative;
+  display: inline-flex;
+}
+
+.spin input {
+  box-sizing: border-box;
+  width: 84px;
+  min-height: 26px;
+  padding-inline-end: 2px;
+}
+
+.spin[data-unit] input {
+  padding-inline-end: 2px;
+}
+
+.spin input::-webkit-inner-spin-button {
+  opacity: 1;
+}
+
+.spin[data-unit] input::-webkit-inner-spin-button {
+  margin-inline-start: 24px;
+}
+
+.spin > span {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 22px;
+  display: flex;
+  align-items: center;
+  pointer-events: none;
+}
+
+.drop {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 52px;
+  min-height: 28px;
+  padding: 2px 6px;
+  border: 1px solid var(--bo-border-strong, #8a929e);
+  border-radius: 2px;
+  background: var(--bo-surface, #fff);
+  color: var(--bo-text, #1b1f24);
+}
+
+.arrow {
+  width: 0;
+  height: 0;
+  margin-inline-start: auto;
+  border: 4px solid transparent;
+  border-top-color: currentColor;
+  border-bottom: 0;
+}
+
+.chip,
+.chipWide {
+  width: 24px;
+  height: 16px;
+  border: 1px solid var(--bo-border-strong, #8a929e);
+}
+
+.tiles {
+  display: grid;
+  gap: 3px;
+  padding: 6px;
+}
+
+.tiles button {
+  display: grid;
+  place-items: center;
+  min-width: 26px;
+  min-height: 26px;
+  padding: 2px;
+  border: 1px solid transparent;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+.tiles button:hover,
+.tiles button[aria-pressed='true'] {
+  border-color: var(--bo-app-accent-strong, #ad1457);
+}
+
+.body .tiles {
+  gap: 1px;
+  padding: 0;
+}
+
+.tileFill {
+  width: 32px;
+  height: 32px;
+}
+
+/* The object of an effect preset. */
+.shape {
+  width: 22px;
+  height: 14px;
+  margin: 9px;
+  border: 1px solid var(--bo-border-strong, #8a929e);
+  background: #fff;
+}
+
+.drop .shape {
+  margin: 0;
+}
+
+.mirror {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.mirror .shape {
+  margin: 4px 9px 0;
+}
+
+.mirror > span:last-child {
+  width: 22px;
+  background: linear-gradient(rgb(0 0 0 / 30%), transparent);
+}
+
+.palette {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  font-size: 12px;
+}
+
+.heading {
+  font-weight: 600;
+}
+
+.swatches {
+  display: grid;
+  grid-template-columns: repeat(10, 24px);
+}
+
+.swatches button {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 3px solid var(--bo-surface, #fff);
+  outline: 1px solid var(--bo-border, #d0d7de);
+  outline-offset: -4px;
+  cursor: pointer;
+}
+
+.swatches button:hover,
+.swatches button[aria-pressed='true'],
+.swatches button:focus-visible {
+  outline: 2px solid var(--bo-app-accent-strong, #ad1457);
+  outline-offset: -3px;
+}
+
+.more {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 28px;
+}
+
+.stopsHead {
+  padding-top: 4px;
+}
+
+.stops {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 0 6px 12px;
+}
+
+.bar {
+  position: relative;
+  flex: 1;
+  height: 16px;
+  margin-inline-end: 14px;
+  border: 1px solid var(--bo-border-strong, #8a929e);
+}
+
+.stop {
+  position: absolute;
+  top: -2px;
+  width: 24px;
+  height: 30px;
+  margin-inline-start: -12px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.stop::after {
+  position: absolute;
+  inset: 2px 7px 4px;
+  border: 1px solid var(--bo-text, #1b1f24);
+  border-radius: 1px 1px 5px 5px;
+  background: var(--stop);
+  content: '';
+}
+
+.stop[aria-pressed='true']::after {
+  outline: 2px solid var(--bo-app-accent-strong, #ad1457);
+}
+
+.icon {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+}

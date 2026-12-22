@@ -18243,6 +18243,8 @@
       "6": "Outline only",
       "7": "See-through fill",
       "8": "Shaded fill"
-    }
+    },
+    "reset": "Reset",
+    "resetTip": "Put the placeholders back to the position, size and formatting of the layout"
   }
 }

@@ -743,6 +743,7 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
         items: [
           newSlide(c),
           { ...layoutMenu(c, 'small'), labelled: true },
+          named('slide.reset', t('slideStyles.reset'), { tooltip: t('slideStyles.resetTip') }),
           drop('slide.section', t('slideRibbon.section'), 'slide.section', sectionItems(c), {
             size: 'small',
             labelled: true,

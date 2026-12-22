@@ -262,6 +262,27 @@
 .button.dropLarge {
   gap: 1px;
 }
+/* Names of two or more words: the arrow below, or on the desktop at the end of the second line. */
+.twoLineName {
+  text-align: center;
+}
+.twoLineName .nameArrow {
+  display: block;
+  margin: 1px auto 0;
+}
+:global(:root[data-os]) .twoLineName {
+  white-space: pre;
+}
+:global(:root[data-os]) .twoLineName .nameArrow {
+  display: inline;
+  margin: 0 0 0 3px;
+  vertical-align: -2px;
+}
+/* The desktop's large buttons are as wide as the longer line of their name. */
+:global(:root[data-os] [data-level='full']) .button:not(.small, .menuItem) {
+  min-width: 44px;
+  max-width: none;
+}
 /* A small button with a menu arrow beside it (Copy ▾, Bullets ▾). */
 .smallSplit {
   display: flex;

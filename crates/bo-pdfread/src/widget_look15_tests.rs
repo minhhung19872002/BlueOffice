@@ -130,6 +130,14 @@ fn check_boxes_and_radio_buttons_without_states_can_be_chosen() {
             format!("/FT /Btn /T (done) /V /Yes /AS /Yes /Rect [60 250 80 270] {BORDER}"),
         ],
     );
+    // Drawn ticked, so the first click has to clear it.
+    let f = field(&doc, "done");
+    assert!(f.checked && !field(&doc, "agree").checked);
+    let ticked = plain(&mut doc).1;
+    doc.set_field_checked(&f, false).expect("clears");
+    assert!(!field(&doc, "done").checked);
+    assert_eq!(plain(&mut doc).1, ticked - 1);
+    assert!(doc.undo());
     let before = plain(&mut doc).1;
     let f = field(&doc, "agree");
     doc.set_field_checked(&f, true).expect("checks");
@@ -211,4 +219,23 @@ fn a_long_value_is_laid_out_quickly() {
     let t = std::time::Instant::now();
     plain(&mut doc);
     assert!(t.elapsed().as_secs() < 20, "{:?}", t.elapsed());
+}
+
+#[test]
+fn every_field_to_fill_or_sign_gets_a_highlight() {
+    let mut doc = form(
+        false,
+        &[
+            "/FT /Tx /T (name) /Rect [20 250 200 270]".into(),
+            "/FT /Sig /T (sign) /Rect [20 220 200 240]".into(),
+            "/FT /Sig /T (signed) /V << /Type /Sig >> /Rect [20 190 200 210]".into(),
+            "/FT /Btn /Ff 65536 /T (send) /Rect [20 160 200 180]".into(),
+        ],
+    );
+    let count = plain(&mut doc).1;
+    let tinted = RenderExtra {
+        field_tint: Some(bo_render::Rgba(221, 228, 255, 255)),
+        ..RenderExtra::default()
+    };
+    assert_eq!(page(&mut doc, tinted).1, count + 2);
 }

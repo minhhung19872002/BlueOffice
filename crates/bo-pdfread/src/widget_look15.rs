@@ -96,7 +96,7 @@ pub(crate) struct Traits {
 }
 
 /// An attribute of the widget `d`, inherited from its field and the field's parents (§12.7.4.1).
-fn attr<'a>(doc: &'a Document, d: &'a Dictionary, key: &[u8]) -> Option<&'a Object> {
+pub(crate) fn attr<'a>(doc: &'a Document, d: &'a Dictionary, key: &[u8]) -> Option<&'a Object> {
     let mut cur = d;
     for _ in 0..32 {
         // `null` is the same as absent (§7.3.9).
@@ -221,14 +221,7 @@ pub(crate) fn traits(doc: &Document, d: &Dictionary) -> Option<Traits> {
         }
         _ => {}
     }
-    let state = get(doc, d, b"AS").and_then(|o| o.as_name().ok());
-    let on = match (state, v.and_then(|o| o.as_name().ok())) {
-        (Some(s), _) => s != b"Off",
-        // Without a state the field's value decides; several radio buttons then share one
-        // value and none can be told from the others.
-        (None, Some(v)) => kind == FieldKind::CheckBox && v != b"Off",
-        (None, None) => false,
-    };
+    let on = marked(doc, d, kind, v);
     let mark = mk
         .and_then(|m| get(doc, m, b"CA"))
         .map(obj_text)
@@ -791,6 +784,19 @@ impl<'a> FormFont<'a> {
                     .unwrap_or(0.5)
             })
             .sum()
+    }
+}
+
+/// Whether a check box or radio button without appearance states is on; `v` is the field's
+/// value.
+pub(crate) fn marked(doc: &Document, d: &Dictionary, kind: FieldKind, v: Option<&Object>) -> bool {
+    let state = get(doc, d, b"AS").and_then(|o| o.as_name().ok());
+    match (state, v.and_then(|o| o.as_name().ok())) {
+        (Some(s), _) => s != b"Off",
+        // Without a state the field's value decides; several radio buttons then share one
+        // value and none can be told from the others.
+        (None, Some(v)) => kind == FieldKind::CheckBox && v != b"Off",
+        (None, None) => false,
     }
 }
 

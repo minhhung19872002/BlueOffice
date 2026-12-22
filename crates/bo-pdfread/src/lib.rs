@@ -850,7 +850,7 @@ impl PdfDocument {
                     let rect = no_zoom_rect(d, rect, extra.no_zoom);
                     if let (Some(c), false, b"Widget") = (extra.field_tint, extra.printing, subtype)
                     {
-                        field_tint(&mut it, d, rect, c);
+                        field_tint(&mut it, doc, d, rect, c);
                     }
                     draw_annotation(&mut it, doc, d, rect);
                     // A viewer passes its zoom or a tint; thumbnails and exports pass neither.
@@ -1018,11 +1018,19 @@ fn no_zoom_rect(d: &Dictionary, rect: [f32; 4], k: f32) -> [f32; 4] {
 
 /// A viewer's field highlight behind a widget (not for hidden widgets, push buttons or
 /// signature fields, like the reference reader's Highlight Fields).
-fn field_tint(it: &mut Interp<'_, '_>, d: &Dictionary, rect: [f32; 4], c: Rgba) {
+fn field_tint(it: &mut Interp<'_, '_>, doc: &Document, d: &Dictionary, rect: [f32; 4], c: Rgba) {
+    let get = |k: &[u8]| widget_look15::attr(doc, d, k);
     let flags = d.get(b"F").ok().and_then(|o| o.as_i64().ok()).unwrap_or(0);
-    let ff = d.get(b"Ff").ok().and_then(|o| o.as_i64().ok()).unwrap_or(0);
-    let ft = d.get(b"FT").and_then(Object::as_name).unwrap_or(b"");
-    if flags & 2 != 0 || ft == b"Sig" || (ft == b"Btn" && ff & (1 << 16) != 0) {
+    let ff = get(b"Ff").and_then(|o| o.as_i64().ok()).unwrap_or(0);
+    let ft = get(b"FT").and_then(|o| o.as_name().ok()).unwrap_or(b"");
+    // A field waiting for a signature is violet (measured on the reference); a signed one
+    // keeps its own look.
+    let c = match ft {
+        b"Sig" if get(b"V").is_some() => return,
+        b"Sig" => Rgba(213, 196, 255, 255),
+        _ => c,
+    };
+    if flags & 2 != 0 || (ft == b"Btn" && ff & (1 << 16) != 0) {
         return;
     }
     let f = |v: u8| f32::from(v) / 255.0;

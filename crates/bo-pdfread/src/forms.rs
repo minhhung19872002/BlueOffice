@@ -203,9 +203,8 @@ impl PdfDocument {
                 Some(b"Sig") => FieldKind::Signature,
                 _ => continue,
             };
-            let value = field_attr(doc, id, b"V")
-                .map(|v| obj_text(&v))
-                .unwrap_or_default();
+            let v = field_attr(doc, id, b"V");
+            let value = v.as_ref().map(obj_text).unwrap_or_default();
             let options: Vec<String> = field_attr(doc, id, b"Opt")
                 .and_then(|o| o.as_array().ok().cloned())
                 .map(|a| {
@@ -235,9 +234,10 @@ impl PdfDocument {
                 let rect = crate::device_rect(page_matrix(info.crop, info.rotate), r);
                 let on = on_state(doc, wd);
                 let checked = matches!(kind, FieldKind::CheckBox | FieldKind::Radio)
-                    && get(doc, wd, b"AS")
-                        .and_then(|a| a.as_name().ok())
-                        .is_some_and(|a| Some(a) == on.as_deref());
+                    && match on.as_deref() {
+                        Some(s) => get(doc, wd, b"AS").and_then(|a| a.as_name().ok()) == Some(s),
+                        None => crate::widget_look15::marked(doc, wd, kind, v.as_ref()),
+                    };
                 out.push(FormField {
                     name: name.clone(),
                     kind,

@@ -12,7 +12,6 @@ import {
   SLIDE_SIZE_MIN,
   SLIDE_SIZES,
   type SlideCommand,
-  type SlideDesignChoice,
   type SlideDesignInfo,
   type SlideEditResult,
   type SlideMasterItem,
@@ -23,15 +22,12 @@ import { Dialog, type RibbonTab } from '@blueoffice/ui';
 import {
   Copy,
   FilePlus,
-  FolderOpen,
   Image,
   LayoutTemplate,
   Paintbrush,
   PanelTop,
   Pencil,
   Pin,
-  Proportions,
-  Sparkles,
   SquareDashed,
   Trash,
   Type,
@@ -215,19 +211,6 @@ export function registerDesignChoices<S extends MasterState>(
   return () => off.forEach((f) => f());
 }
 
-/** Colour preview of a theme or variant. */
-export function Swatch({ choice }: { choice: SlideDesignChoice }) {
-  return (
-    <span className={styles.swatch} aria-hidden="true">
-      {choice.colors.length > 0
-        ? choice.colors.map((c, i) => (
-            <span key={i} className={styles.chip} style={{ background: `#${c}` }} />
-          ))
-        : (choice.fonts?.[0] ?? '').slice(0, 2)}
-    </span>
-  );
-}
-
 type Item = (
   id: string,
   label: string,
@@ -237,7 +220,7 @@ type Item = (
 ) => RibbonTab['groups'][number]['items'][number];
 
 /** Background colour picker shown in the ribbon. */
-function BackgroundColor({
+export function BackgroundColor({
   label,
   onPick,
   testId,
@@ -368,112 +351,6 @@ export function masterTab(
         label: t('slideEditor.master.groupClose'),
         items: [item('master.close', t('slideEditor.master.close'), <X size={18} />)],
       },
-    ],
-  };
-}
-
-/** The Design tab: themes, variants, background, slide size, layouts. */
-export function designTab(
-  t: (key: string, o?: Record<string, unknown>) => string,
-  item: Item,
-  design: SlideDesignInfo | undefined,
-  state: MasterState,
-  /** The slides a layout goes to: the current one, or those selected in the slide panel. */
-  slides: number[],
-  run: (cmd: SlideCommand) => void,
-): RibbonTab {
-  const sm = 'small' as const;
-  const swatchItem = (prefix: string, c: SlideDesignChoice, label: string) =>
-    item(`design.${prefix}.${c.id}`, label, <Swatch choice={c} />, sm);
-  const layouts = state.masterView
-    ? []
-    : (design?.masters ?? []).flatMap((m) =>
-        m.layouts.map((l) => ({
-          id: `design.layout.${l.index}`,
-          label: design && design.masters.length > 1 ? `${m.name} · ${l.name}` : l.name,
-          size: sm,
-          enabled: state.hasDeck,
-          onSelect: () => run({ cmd: 'applyLayout', layout: l.index, slides }),
-        })),
-      );
-  return {
-    id: 'design',
-    label: t('slideEditor.design.tab'),
-    groups: [
-      {
-        id: 'designThemes',
-        label: t('slideEditor.design.groupThemes'),
-        items: [
-          ...(design?.themes ?? []).map((c) =>
-            swatchItem('theme', c, t(`slideEditor.design.theme.${c.id}`)),
-          ),
-          item('design.themeFile', t('slideEditor.design.themeFile'), <FolderOpen size={16} />, sm),
-        ],
-      },
-      {
-        id: 'designVariants',
-        label: t('slideEditor.design.groupVariants'),
-        items: [
-          ...(design?.colorVariants ?? []).map((c) =>
-            swatchItem(
-              'colors',
-              c,
-              t('slideEditor.design.colorsOf', { name: t(`slideEditor.design.theme.${c.id}`) }),
-            ),
-          ),
-          ...(design?.fontVariants ?? []).map((c) =>
-            swatchItem(
-              'fonts',
-              c,
-              t('slideEditor.design.fontsOf', { major: c.fonts?.[0], minor: c.fonts?.[1] }),
-            ),
-          ),
-        ],
-      },
-      ...(state.masterView
-        ? []
-        : [
-            {
-              id: 'designIdeas',
-              label: t('designIdeas.group'),
-              items: [item('design.ideas', t('designIdeas.command'), <Sparkles size={18} />)],
-            },
-          ]),
-      {
-        id: 'designCustomize',
-        label: t('slideEditor.design.groupCustomize'),
-        items: [
-          item('design.slideSize', t('slideEditor.design.slideSize'), <Proportions size={18} />),
-          {
-            id: 'design.backgroundColor',
-            label: t('slideEditor.design.background'),
-            onSelect: () => undefined,
-            render: (
-              <BackgroundColor
-                label={t('slideEditor.design.background')}
-                testId="design-background"
-                onPick={(color) => run({ cmd: 'setBackground', color })}
-              />
-            ),
-          },
-          item(
-            'design.resetBackground',
-            t('slideEditor.design.resetBackground'),
-            <Paintbrush size={16} />,
-            sm,
-          ),
-          item(
-            `design.hideGraphics.${state.hideGraphics ? 'off' : 'on'}`,
-            t('slideEditor.design.hideGraphics'),
-            <SquareDashed size={16} />,
-            sm,
-            !!state.hideGraphics,
-          ),
-        ],
-      },
-      ...(layouts.length
-        ? [{ id: 'designLayouts', label: t('slideEditor.design.groupLayouts'), items: layouts }]
-        : []),
     ],
   };
 }

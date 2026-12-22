@@ -9,7 +9,13 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 
 | Command id | Nguồn |
 |---|---|
-| `anim.preview` | Lucide (ISC) `Eye` |
+| `anim.in.fade` | Bluestar — tự vẽ (`custom.tsx` ColorSlideAnimFade) |
+| `anim.in.flyIn` | Bluestar — tự vẽ (`custom.tsx` ColorSlideAnimFlyIn) |
+| `anim.in.wipe` | Bluestar — tự vẽ (`custom.tsx` ColorSlideAnimWipe) |
+| `anim.moveEarlier` | Bluestar — tự vẽ (`custom.tsx` ColorSlideMoveEarlier) |
+| `anim.moveLater` | Bluestar — tự vẽ (`custom.tsx` ColorSlideMoveLater) |
+| `anim.none` | Bluestar — tự vẽ (`custom.tsx` ColorSlideAnimNone) |
+| `anim.preview` | Bluestar — tự vẽ (`custom.tsx` ColorSlidePreview) |
 | `app.doc` | Bluestar — tự vẽ (`custom.tsx` AppDoc) |
 | `app.sheet` | Bluestar — tự vẽ (`custom.tsx` AppSheet) |
 | `app.slide` | Bluestar — tự vẽ (`custom.tsx` AppSlide) |
@@ -59,7 +65,9 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `data.sortAsc` | Lucide (ISC) `ArrowDownAZ` |
 | `data.sortDesc` | Lucide (ISC) `ArrowDownZA` |
 | `data.validation` | Lucide (ISC) `ShieldCheck` |
+| `design.ideas` | Bluestar — tự vẽ (`custom.tsx` ColorSlideIdeas) |
 | `design.saveThemeFile` | Lucide (ISC) `SwatchBook` |
+| `design.slideSize` | Bluestar — tự vẽ (`custom.tsx` ColorSlideSize) |
 | `edit.clear` | Lucide (ISC) `Eraser` |
 | `edit.copy` | Bluestar — tự vẽ (`custom.tsx` ColorCopy) |
 | `edit.cut` | Bluestar — tự vẽ (`custom.tsx` ColorCut) |
@@ -178,6 +186,7 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `format.underline` | Lucide (ISC) `Underline` |
 | `format.unmerge` | Lucide (ISC) `TableCellsSplit` |
 | `format.wrap` | Lucide (ISC) `TextWrap` |
+| `insert.action` | Bluestar — tự vẽ (`custom.tsx` ColorSlideAction) |
 | `insert.arrow` | Lucide (ISC) `ArrowRight` |
 | `insert.blankPage` | Bluestar — tự vẽ (`custom.tsx` ColorBlankPage) |
 | `insert.bookmark` | Bluestar — tự vẽ (`custom.tsx` ColorBookmark) |
@@ -196,11 +205,12 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `insert.icon` | Bluestar — tự vẽ (`custom.tsx` ColorIcons) |
 | `insert.image` | Bluestar — tự vẽ (`custom.tsx` ColorPicture) |
 | `insert.link` | Bluestar — tự vẽ (`custom.tsx` ColorLink) |
-| `insert.media` | Lucide (ISC) `Clapperboard` |
+| `insert.media` | Bluestar — tự vẽ (`custom.tsx` ColorSlideMedia) |
+| `insert.model3d` | Bluestar — tự vẽ (`custom.tsx` ColorSlideModel3d) |
 | `insert.onlineVideo` | Bluestar — tự vẽ (`custom.tsx` ColorOnlineVideo) |
 | `insert.pageBreak` | Bluestar — tự vẽ (`custom.tsx` ColorPageBreak) |
 | `insert.pageNumber` | Bluestar — tự vẽ (`custom.tsx` ColorPageNumber) |
-| `insert.photoAlbum` | Lucide (ISC) `Images` |
+| `insert.photoAlbum` | Bluestar — tự vẽ (`custom.tsx` ColorSlidePhotoAlbum) |
 | `insert.picture` | Lucide (ISC) `ImagePlus` |
 | `insert.pivot` | Lucide (ISC) `TableProperties` |
 | `insert.rect` | Lucide (ISC) `Square` |
@@ -284,23 +294,78 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `sheet.add` | Lucide (ISC) `Plus` |
 | `sheet.delete` | Lucide (ISC) `Trash` |
 | `sheet.rename` | Lucide (ISC) `Table2` |
-| `show.audience` | Lucide (ISC) `Cast` |
-| `show.fromCurrent` | Lucide (ISC) `MonitorPlay` |
-| `show.fromStart` | Lucide (ISC) `Play` |
-| `show.presenter` | Lucide (ISC) `Presentation` |
+| `show.audience` | Bluestar — tự vẽ (`custom.tsx` ColorSlideAudience) |
+| `show.captions` | Bluestar — tự vẽ (`custom.tsx` ColorSlideCaptions) |
+| `show.customShows` | Bluestar — tự vẽ (`custom.tsx` ColorSlideCustomShows) |
+| `show.fromCurrent` | Bluestar — tự vẽ (`custom.tsx` ColorSlideFromCurrent) |
+| `show.fromStart` | Bluestar — tự vẽ (`custom.tsx` ColorSlideFromStart) |
+| `show.online` | Bluestar — tự vẽ (`custom.tsx` ColorSlideOnline) |
+| `show.presenter` | Bluestar — tự vẽ (`custom.tsx` ColorSlidePresenter) |
+| `show.recordFromCurrent` | Bluestar — tự vẽ (`custom.tsx` ColorSlideRecord) |
+| `show.rehearse` | Bluestar — tự vẽ (`custom.tsx` ColorSlideRehearse) |
+| `show.remote` | Bluestar — tự vẽ (`custom.tsx` ColorSlideRemote) |
+| `show.setup` | Bluestar — tự vẽ (`custom.tsx` ColorSlideSetup) |
 | `slicer.delete` | Lucide (ISC) `Trash` |
 | `slicer.settings` | Lucide (ISC) `Settings2` |
+| `slide.addAnimation` | Bluestar — tự vẽ (`custom.tsx` ColorSlideAddAnimation) |
+| `slide.ai` | Bluestar — tự vẽ (`custom.tsx` ColorSlideAi) |
+| `slide.anchor` | Bluestar — tự vẽ (`custom.tsx` ColorSlideAnchor) |
+| `slide.arrange` | Bluestar — tự vẽ (`custom.tsx` ColorSlideArrange) |
+| `slide.background` | Bluestar — tự vẽ (`custom.tsx` ColorSlideBackground) |
+| `slide.charSpacing` | Bluestar — tự vẽ (`custom.tsx` ColorSlideCharSpacing) |
+| `slide.check` | Bluestar — tự vẽ (`custom.tsx` ColorSlideCheck) |
+| `slide.clock` | Bluestar — tự vẽ (`custom.tsx` ColorSlideClock) |
+| `slide.columns` | Bluestar — tự vẽ (`custom.tsx` ColorSlideColumns) |
+| `slide.comments` | Bluestar — tự vẽ (`custom.tsx` ColorSlideComments) |
+| `slide.compare` | Bluestar — tự vẽ (`custom.tsx` ColorSlideCompare) |
 | `slide.copy` | Lucide (ISC) `Files` |
 | `slide.cut` | Lucide (ISC) `Scissors` |
+| `slide.date` | Bluestar — tự vẽ (`custom.tsx` ColorSlideDate) |
 | `slide.delete` | Lucide (ISC) `Trash` |
 | `slide.duplicate` | Lucide (ISC) `CopyPlus` |
+| `slide.effectOptions` | Bluestar — tự vẽ (`custom.tsx` ColorSlideEffectOptions) |
+| `slide.effects` | Bluestar — tự vẽ (`custom.tsx` ColorSlideEffects) |
+| `slide.emphasis` | Bluestar — tự vẽ (`custom.tsx` ColorSlideEmphasis) |
+| `slide.entrance` | Bluestar — tự vẽ (`custom.tsx` ColorSlideEntrance) |
+| `slide.exit` | Bluestar — tự vẽ (`custom.tsx` ColorSlideExit) |
+| `slide.fill` | Bluestar — tự vẽ (`custom.tsx` ColorSlideFill) |
 | `slide.fromOutline` | Lucide (ISC) `ListPlus` |
-| `slide.hide` | Lucide (ISC) `EyeOff` |
+| `slide.headerFooter` | Bluestar — tự vẽ (`custom.tsx` ColorSlideHeaderFooter) |
+| `slide.hide` | Bluestar — tự vẽ (`custom.tsx` ColorSlideHide) |
+| `slide.layout` | Bluestar — tự vẽ (`custom.tsx` ColorSlideLayout) |
+| `slide.macros` | Bluestar — tự vẽ (`custom.tsx` ColorSlideMacros) |
 | `slide.moveDown` | Lucide (ISC) `ArrowDown` |
 | `slide.moveUp` | Lucide (ISC) `ArrowUp` |
-| `slide.new` | Lucide (ISC) `SquarePlus` |
+| `slide.new` | Bluestar — tự vẽ (`custom.tsx` ColorSlideNew) |
+| `slide.notes` | Bluestar — tự vẽ (`custom.tsx` ColorSlideNotes) |
+| `slide.number` | Bluestar — tự vẽ (`custom.tsx` ColorSlideNumber) |
+| `slide.object` | Bluestar — tự vẽ (`custom.tsx` ColorSlideObject) |
+| `slide.outline` | Bluestar — tự vẽ (`custom.tsx` ColorSlideOutline) |
 | `slide.paste` | Lucide (ISC) `ClipboardPaste` |
+| `slide.path` | Bluestar — tự vẽ (`custom.tsx` ColorSlidePath) |
+| `slide.readAloud` | Bluestar — tự vẽ (`custom.tsx` ColorSlideReadAloud) |
 | `slide.reuse` | Lucide (ISC) `FileStack` |
+| `slide.section` | Bluestar — tự vẽ (`custom.tsx` ColorSlideSection) |
+| `slide.select` | Bluestar — tự vẽ (`custom.tsx` ColorSlideSelect) |
+| `slide.shadow` | Bluestar — tự vẽ (`custom.tsx` ColorSlideShadow) |
+| `slide.sound` | Bluestar — tự vẽ (`custom.tsx` ColorSlideSound) |
+| `slide.textDirection` | Bluestar — tự vẽ (`custom.tsx` ColorSlideTextDirection) |
+| `slide.themeColors` | Bluestar — tự vẽ (`custom.tsx` ColorSlideThemeColors) |
+| `slide.themeFonts` | Bluestar — tự vẽ (`custom.tsx` ColorSlideThemeFonts) |
+| `slide.thesaurus` | Bluestar — tự vẽ (`custom.tsx` ColorSlideThesaurus) |
+| `slide.transition` | Bluestar — tự vẽ (`custom.tsx` ColorSlideTransition) |
+| `slide.translate` | Bluestar — tự vẽ (`custom.tsx` ColorSlideTranslate) |
+| `slide.trigger` | Bluestar — tự vẽ (`custom.tsx` ColorSlideTrigger) |
+| `slide.viewNormal` | Bluestar — tự vẽ (`custom.tsx` ColorSlideViewNormal) |
+| `slide.viewNotesPage` | Bluestar — tự vẽ (`custom.tsx` ColorSlideViewNotesPage) |
+| `slide.viewOutline` | Bluestar — tự vẽ (`custom.tsx` ColorSlideViewOutline) |
+| `slide.viewReading` | Bluestar — tự vẽ (`custom.tsx` ColorSlideViewReading) |
+| `slide.viewSorter` | Bluestar — tự vẽ (`custom.tsx` ColorSlideViewSorter) |
+| `slide.windowArrange` | Bluestar — tự vẽ (`custom.tsx` ColorSlideWindowArrange) |
+| `slide.windowNew` | Bluestar — tự vẽ (`custom.tsx` ColorSlideWindowNew) |
+| `slide.windowSide` | Bluestar — tự vẽ (`custom.tsx` ColorSlideWindowSide) |
+| `slide.windowSync` | Bluestar — tự vẽ (`custom.tsx` ColorSlideWindowSync) |
+| `slide.zoom` | Bluestar — tự vẽ (`custom.tsx` ColorSlideZoom) |
 | `smartart.delete` | Lucide (ISC) `Trash` |
 | `smartart.edit` | Lucide (ISC) `Pencil` |
 | `smartart.toShapes` | Lucide (ISC) `Shapes` |
@@ -334,19 +399,31 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `table.properties` | Lucide (ISC) `TableProperties` |
 | `table.split` | Lucide (ISC) `Split` |
 | `table.splitCell` | Lucide (ISC) `TableCellsSplit` |
-| `transition.applyAll` | Lucide (ISC) `Files` |
+| `transition.applyAll` | Bluestar — tự vẽ (`custom.tsx` ColorSlideApplyAll) |
+| `transition.cover` | Bluestar — tự vẽ (`custom.tsx` ColorSlideTransitionCover) |
+| `transition.fade` | Bluestar — tự vẽ (`custom.tsx` ColorSlideTransitionFade) |
+| `transition.morph` | Bluestar — tự vẽ (`custom.tsx` ColorSlideTransitionMorph) |
+| `transition.none` | Bluestar — tự vẽ (`custom.tsx` ColorSlideTransitionNone) |
+| `transition.push` | Bluestar — tự vẽ (`custom.tsx` ColorSlideTransitionPush) |
+| `transition.reveal` | Bluestar — tự vẽ (`custom.tsx` ColorSlideTransitionReveal) |
+| `transition.split` | Bluestar — tự vẽ (`custom.tsx` ColorSlideTransitionSplit) |
+| `transition.wipe` | Bluestar — tự vẽ (`custom.tsx` ColorSlideTransitionWipe) |
 | `ui.menuArrow` | Lucide (ISC) `ChevronDown` |
-| `view.animationPane` | Lucide (ISC) `PanelRight` |
+| `view.animationPane` | Bluestar — tự vẽ (`custom.tsx` ColorSlideAnimationPane) |
 | `view.collaborators` | Lucide (ISC) `Users` |
 | `view.density` | Lucide (ISC) `Rows4` |
 | `view.fitWidth` | Lucide (ISC) `Maximize2` |
+| `view.fitWindow` | Bluestar — tự vẽ (`custom.tsx` ColorSlideFitWindow) |
 | `view.formattingMarks` | Lucide (ISC) `Pilcrow` |
 | `view.freezeFirstCol` | Lucide (ISC) `PanelLeft` |
 | `view.freezePanes` | Lucide (ISC) `Snowflake` |
 | `view.freezeTopRow` | Lucide (ISC) `PanelTop` |
+| `view.handoutMaster` | Bluestar — tự vẽ (`custom.tsx` ColorSlideHandoutMaster) |
 | `view.normal` | Lucide (ISC) `Rows3` |
+| `view.notesMaster` | Bluestar — tự vẽ (`custom.tsx` ColorSlideNotesMaster) |
 | `view.reading` | Lucide (ISC) `BookOpen` |
 | `view.ruler` | Lucide (ISC) `Ruler` |
+| `view.slideMaster` | Bluestar — tự vẽ (`custom.tsx` ColorSlideSlideMaster) |
 | `view.sorter` | Lucide (ISC) `LayoutGrid` |
 | `view.toggleLanguage` | Lucide (ISC) `Languages` |
 | `view.toggleTheme` | Lucide (ISC) `MoonStar` |

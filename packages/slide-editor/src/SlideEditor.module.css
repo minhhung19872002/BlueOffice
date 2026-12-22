@@ -508,20 +508,6 @@
   pointer-events: none;
 }
 
-.formatBar {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-  padding: 4px 8px;
-  border-bottom: 1px solid var(--bo-border, #d0d7de);
-}
-
-.formatBar select {
-  font: inherit;
-  font-size: 12px;
-  padding: 2px 4px;
-}
-
 .marquee {
   fill: rgb(37 99 235 / 10%);
   stroke: #2563eb;

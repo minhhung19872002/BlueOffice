@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inflateRawSync } from 'node:zlib';
+import { runSlideCommand } from './slideRibbon';
 
 /**
  * SLIDE-REC-001: recording a slide show — narration and camera from Chromium's fake devices
@@ -70,7 +71,7 @@ async function slideShowTab(page: Page) {
 }
 
 async function command(page: Page, id: string) {
-  await page.locator(`[data-command="${id}"]`).first().click();
+  await runSlideCommand(page, id);
 }
 
 test('a recorded show keeps narration, camera, ink and timings, plays them and is cleared', async ({

@@ -291,6 +291,7 @@ test('slide: the mini toolbar has font name / size boxes; spelling uses the shar
   await expect(mini).toBeVisible();
   await expect(mini.getByTestId('mini-font-family')).toBeVisible();
   await mini.getByTestId('mini-font-size').selectOption('32');
+  await page.getByRole('tab', { name: 'Trang đầu', exact: true }).click();
   await expect(page.getByTestId('slide-font-size')).toHaveValue('32');
   expect(errors).toEqual([]);
 });

@@ -41,7 +41,7 @@ export function transitionDirs(kind: string): string[] {
 }
 
 /** Bytes → base64 (a WAV sound for the engine). */
-function base64Of(bytes: Uint8Array): string {
+export function base64Of(bytes: Uint8Array): string {
   let s = '';
   for (let i = 0; i < bytes.length; i += 0x8000) {
     s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
@@ -158,8 +158,8 @@ export function dropIndex(from: number, over: number, count: number): number | n
 }
 
 /** Seconds field ↔ milliseconds. */
-const toSec = (ms: number) => Math.round(ms / 100) / 10;
-const toMs = (v: string) => {
+export const toSec = (ms: number) => Math.round(ms / 100) / 10;
+export const toMs = (v: string) => {
   const n = Number(v.replace(',', '.'));
   return Number.isFinite(n) && n >= 0 ? Math.round(n * 1000) : null;
 };
@@ -176,6 +176,8 @@ export interface AnimationPaneProps {
   onClose: () => void;
   /** Start the preview from outside (ribbon command). */
   previewToken: number;
+  /** Bumped to pick up the effects of the selected shape (ribbon command `anim.painter`). */
+  painterToken?: number;
   /** Ask for a WAV file (through the platform); `null` when cancelled. */
   pickSound?: () => Promise<{ bytes: Uint8Array; name: string } | null>;
   /** Inside a task pane (CORE-UI-006): the host draws the title bar and close button. */
@@ -247,6 +249,7 @@ export function AnimationPane({
   run,
   onClose,
   previewToken,
+  painterToken = 0,
   pickSound,
   embedded = false,
   onDrawPath,
@@ -282,6 +285,16 @@ export function AnimationPane({
     if (firstSelected !== painter) {
       setPainter(null);
       run({ cmd: 'copyAnimations', from: painter });
+    }
+  }
+
+  const [painterAsked, setPainterAsked] = useState(0);
+  if (painterAsked !== painterToken) {
+    // Asked from the ribbon, which may have opened this pane.
+    setPainterAsked(painterToken);
+    if (painterToken > 0) {
+      setPainterSeen(firstSelected);
+      setPainter(painter === null ? firstSelected : null);
     }
   }
 

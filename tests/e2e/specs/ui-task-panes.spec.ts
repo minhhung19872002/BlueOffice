@@ -147,8 +147,7 @@ test('BlueSheet comments and BlueSlide selection panes use the shared host', asy
   await page.getByRole('button', { name: 'Mở', exact: true }).click();
   await (await chooser).setFiles(deck);
   await expect(page.getByTestId('slide-status')).toHaveText(/^Slide 1 \/ \d+$/);
-  await page.getByRole('tab', { name: 'Sắp xếp' }).click();
-  await cmd(page, 'view.selectionPane').click();
+  await page.keyboard.press('Alt+F10');
   const slideDock = page.getByTestId('taskpane-dock-right');
   const objects = slideDock.getByTestId('selection-item');
   await expect(objects.first()).toBeVisible();

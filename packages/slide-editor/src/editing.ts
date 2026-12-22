@@ -266,3 +266,34 @@ export function snapTo(v: number, step: number, tol: number): number {
   const s = Math.round(v / step) * step;
   return Math.abs(s - v) <= tol ? s : v;
 }
+
+/** Choices of Change case. */
+export const CASE_MODES = ['sentence', 'lower', 'upper', 'title', 'toggle'] as const;
+export type CaseMode = (typeof CASE_MODES)[number];
+
+/** `text` in another case (same length for the scripts the editor offers fonts for). */
+export function convertCase(text: string, mode: CaseMode, lang?: string): string {
+  const lower = text.toLocaleLowerCase(lang);
+  switch (mode) {
+    case 'lower':
+      return lower;
+    case 'upper':
+      return text.toLocaleUpperCase(lang);
+    case 'title':
+      return lower.replace(
+        /(^|[^\p{L}\p{N}'’])(\p{L})/gu,
+        (_, a: string, c: string) => a + c.toLocaleUpperCase(lang),
+      );
+    case 'sentence':
+      // The first letter of the text, of each paragraph and after . ! ?
+      return lower.replace(
+        /(^|[\n\v]|[.!?]\s+)(\P{L}*?)(\p{L})/gu,
+        (_, a: string, b: string, c: string) => a + b + c.toLocaleUpperCase(lang),
+      );
+    case 'toggle':
+      return Array.from(text, (c) => {
+        const up = c.toLocaleUpperCase(lang);
+        return c === up ? c.toLocaleLowerCase(lang) : up;
+      }).join('');
+  }
+}

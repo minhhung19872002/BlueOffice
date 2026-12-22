@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inflateRawSync } from 'node:zlib';
+import { runSlideCommand } from './slideRibbon';
 
 /**
  * SLIDE-SHOW-001: custom shows, show setup, show hyperlinks, presenter tools
@@ -65,7 +66,7 @@ async function slideShowTab(page: Page) {
 }
 
 async function command(page: Page, id: string) {
-  await page.locator(`[data-command="${id}"]`).first().click();
+  await runSlideCommand(page, id);
 }
 
 async function clickSlide(page: Page, fx: number, fy: number) {

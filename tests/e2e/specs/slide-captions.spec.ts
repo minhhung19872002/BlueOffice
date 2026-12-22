@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runSlideCommand } from './slideRibbon';
 
 // SLIDE-REMOTE-001: live subtitles in the slide show from the dictation provider — here the
 // browser's recogniser, replaced by a scripted `SpeechRecognition` (no microphone, no network);
@@ -86,7 +87,7 @@ test('live subtitles show the speech over the slide show, where and how big they
   await expect(page.getByTestId('online-start')).toHaveCount(0);
   await page.getByTestId('online-close').click();
 
-  await cmd(page, 'show.captionSettings').click();
+  await runSlideCommand(page, 'show.captionSettings');
   await expect(page.getByTestId('captions-dialog')).toBeVisible();
   await expect(page.getByTestId('captions-unavailable')).toHaveCount(0);
   await page.getByTestId('captions-on').check();

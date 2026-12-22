@@ -7,20 +7,9 @@
 import type { CommandRegistry } from '@blueoffice/editor';
 import { useTranslation } from '@blueoffice/i18n';
 import type { SlideCommand, SlideSection } from '@blueoffice/platform';
-import { Dialog, type RibbonTab } from '@blueoffice/ui';
-import {
-  ChevronDown,
-  ChevronRight,
-  ChevronsDownUp,
-  ChevronsUpDown,
-  FolderMinus,
-  FolderPlus,
-  MoveDown,
-  MoveUp,
-  Pencil,
-  Trash,
-} from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { Dialog } from '@blueoffice/ui';
+import { ChevronDown, ChevronRight } from 'lucide-react';
+import { useState } from 'react';
 import styles from './views.module.css';
 
 /** What the section commands look at. */
@@ -145,51 +134,6 @@ export function registerSectionCommands<S extends SectionState>(
     isEnabled: (s) => s.hasDeck && (s.sectionCount ?? 0) > 0,
     run: () => deps.collapse([]),
   });
-}
-
-type Item = (
-  id: string,
-  label: string,
-  icon: ReactNode,
-  size?: 'large' | 'small',
-) => RibbonTab['groups'][number]['items'][number];
-
-/** The "Sections" ribbon group. */
-export function sectionsGroup(
-  t: (key: string, o?: Record<string, unknown>) => string,
-  item: Item,
-): RibbonTab['groups'][number] {
-  const sm = 'small' as const;
-  return {
-    id: 'sections',
-    label: t('slideEditor.sections.group'),
-    items: [
-      item('section.add', t('slideEditor.sections.add'), <FolderPlus size={18} />),
-      item('section.rename', t('slideEditor.sections.rename'), <Pencil size={16} />, sm),
-      item('section.remove', t('slideEditor.sections.remove'), <FolderMinus size={16} />, sm),
-      item(
-        'section.removeWithSlides',
-        t('slideEditor.sections.removeWithSlides'),
-        <Trash size={16} />,
-        sm,
-      ),
-      item('section.removeAll', t('slideEditor.sections.removeAll'), <Trash size={16} />, sm),
-      item('section.moveUp', t('slideEditor.sections.moveUp'), <MoveUp size={16} />, sm),
-      item('section.moveDown', t('slideEditor.sections.moveDown'), <MoveDown size={16} />, sm),
-      item(
-        'section.collapseAll',
-        t('slideEditor.sections.collapseAll'),
-        <ChevronsDownUp size={16} />,
-        sm,
-      ),
-      item(
-        'section.expandAll',
-        t('slideEditor.sections.expandAll'),
-        <ChevronsUpDown size={16} />,
-        sm,
-      ),
-    ],
-  };
 }
 
 /** Header of a section in the slide pane / sorter. */

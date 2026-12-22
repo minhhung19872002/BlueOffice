@@ -1,0 +1,719 @@
+// BlueSlide's own full-colour ribbon icons, merged into COLOR_ICONS (color.tsx has the drawing
+// rules: own geometric shapes on a 24×24 grid, a white object with a dark outline and solid
+// blue / green / orange accents). Names starting with `slide.` that are not command ids are used
+// through `RibbonItem.iconName`, for commands other apps also have (their look stays theirs).
+import type { ReactNode } from 'react';
+import type { IconDrawingProps, IconSpec } from './types';
+
+const PAGE = 'var(--bo-ic-page)';
+const INK = 'var(--bo-ic-ink)';
+const BLUE = 'var(--bo-ic-blue)';
+const GREEN = 'var(--bo-ic-green)';
+const ORANGE = 'var(--bo-ic-orange)';
+const SOFT = 'var(--bo-ic-soft)';
+
+function own(label: string, children: ReactNode): IconSpec {
+  const Drawing = ({ size = 24, strokeWidth = 1.5, ...rest }: IconDrawingProps) => (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke={INK}
+      strokeWidth={strokeWidth}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      {...rest}
+      className={['bo-icon-color', rest.className].filter(Boolean).join(' ')}
+    >
+      {children}
+    </svg>
+  );
+  Drawing.displayName = `ColorSlide${label}`;
+  return { svg: Drawing, source: 'bluestar' };
+}
+
+/** A filled shape without an outline of another colour. */
+const solid = (d: string, c: string) => <path d={d} fill={c} stroke={c} />;
+const line = (d: string, c: string = INK, w = 1.5) => <path d={d} stroke={c} strokeWidth={w} />;
+/** The slide: a landscape sheet (x 2.5–21.5, y 5–19). */
+const slide = <rect x="2.5" y="5" width="19" height="14" rx="1" fill={PAGE} />;
+/** A round badge at the bottom right corner. */
+const badge = (c: string, mark: string) => (
+  <>
+    <circle cx="18" cy="17.5" r="4.5" fill={c} stroke={c} />
+    <path d={mark} stroke={PAGE} strokeWidth={1.6} />
+  </>
+);
+const PLUS = 'M18 15.3v4.4M15.8 17.5h4.4';
+/** A projection screen on a stand. */
+const screen = (
+  <>
+    <rect x="3" y="3.5" width="18" height="12" rx="0.5" fill={PAGE} />
+    <path d="M2 3.5h20M12 15.5v3M8 21l4-2.5 4 2.5" />
+  </>
+);
+/** The moving object of an animation: a rounded tile with a star cut into it. */
+const STAR = 'M12 5l2 4.4 4.8.5-3.6 3.2 1 4.7-4.2-2.4-4.2 2.4 1-4.7-3.6-3.2 4.8-.5z';
+const star = (c: string) => solid(STAR, c);
+
+export const SLIDE_COLOR_ICONS: Record<string, IconSpec> = {
+  // Home
+  'slide.new': own(
+    'New',
+    <>
+      {slide}
+      {line('M6 9h8M6 12.5h5', SOFT)}
+      {badge(GREEN, PLUS)}
+    </>,
+  ),
+  'slide.layout': own(
+    'Layout',
+    <>
+      {slide}
+      {solid('M5 7.5h14v2.5H5z', BLUE)}
+      <path d="M5 13h6v3.5H5zM13.5 13H19v3.5h-5.5z" />
+    </>,
+  ),
+  'slide.section': own(
+    'Section',
+    <>
+      {solid('M3 3.5h8l2 2-2 2H3z', ORANGE)}
+      <rect x="6" y="10" width="15" height="4" fill={PAGE} />
+      <rect x="6" y="16.5" width="15" height="4" fill={PAGE} />
+    </>,
+  ),
+  'slide.shadow': own(
+    'Shadow',
+    <>
+      {line('M18.5 8.2c-1-2-7.5-2.5-7.5 1.3s8 2.5 8 6.5-7.5 4-9 1.3', SOFT, 2.6)}
+      {line('M16 6.2c-1-2-7.5-2.5-7.5 1.3s8 2.5 8 6.5-7.5 4-9 1.3', INK, 2.2)}
+    </>,
+  ),
+  'slide.charSpacing': own(
+    'CharSpacing',
+    <>
+      {line('M2.5 13.5L6.5 4l4 9.5M4 10.5h5M12.5 4l4 9.5 4-9.5', INK, 1.8)}
+      {line('M3 19h18M5.5 16.5L3 19l2.5 2.5M18.5 16.5L21 19l-2.5 2.5', BLUE, 1.7)}
+    </>,
+  ),
+  'slide.columns': own(
+    'Columns',
+    <>
+      {line('M3 5h7M3 9.5h7M3 14h7M3 18.5h7')}
+      {line('M14 5h7M14 9.5h7M14 14h7M14 18.5h7', BLUE)}
+    </>,
+  ),
+  'slide.textDirection': own(
+    'TextDirection',
+    <>
+      {line('M4 3.5v17M8 3.5v17')}
+      {line('M12.5 11L16 3.5l3.5 7.5M13.7 8.5h4.6')}
+      {line('M16 14v6.5M13.5 18l2.5 2.5 2.5-2.5', BLUE, 1.8)}
+    </>,
+  ),
+  'slide.anchor': own(
+    'Anchor',
+    <>
+      <rect x="3" y="3" width="18" height="18" strokeDasharray="2 1.8" fill={PAGE} />
+      {line('M7 12h10')}
+      {line('M12 5v4M10.3 7.5L12 9.2l1.7-1.7M12 19v-4M10.3 16.5l1.7-1.7 1.7 1.7', BLUE)}
+    </>,
+  ),
+  'slide.arrange': own(
+    'Arrange',
+    <>
+      {solid('M3 3h9v9H3z', ORANGE)}
+      <path d="M8 8h9v9H8z" fill={PAGE} />
+      {solid('M13 13h8v8h-8z', BLUE)}
+    </>,
+  ),
+  'slide.fill': own(
+    'Fill',
+    <>
+      <path d="M4 11.5L11 4.5l7 7-7 7z" fill={PAGE} />
+      {solid('M5.5 12h12l-6.5 6z', BLUE)}
+      {line('M4 11.5L11 4.5l7 7-7 7zM9 2.5l4 4')}
+      {solid('M20.5 15.5c1 1.7 1.2 2.4 1 3a1.2 1.2 0 0 1-2 0c-.2-.6 0-1.3 1-3z', BLUE)}
+    </>,
+  ),
+  'slide.outline': own(
+    'Outline',
+    <>
+      {line('M12 4.5H4v15h15V12', BLUE, 2.2)}
+      <path d="M10 11.5L18.5 3l2.5 2.5-8.5 8.5-3.3.8z" fill={PAGE} />
+      {solid('M10 11.5l2.5 2.5-3.3.8z', ORANGE)}
+    </>,
+  ),
+  'slide.effects': own(
+    'Effects',
+    <>
+      {solid('M7 8h14v13H7z', SOFT)}
+      <rect x="3" y="4" width="14" height="13" rx="1" fill={PAGE} />
+      {solid('M10 6.5l1.2 2.8 2.8 1.2-2.8 1.2L10 14.5l-1.2-2.8L6 10.5l2.8-1.2z', ORANGE)}
+    </>,
+  ),
+  'slide.select': own('Select', solid('M6 3l12 10.5-5.5.7-3 5.3z', BLUE)),
+  // Insert
+  'insert.photoAlbum': own(
+    'PhotoAlbum',
+    <>
+      <rect x="6" y="3" width="15.5" height="13" rx="1" fill={SOFT} />
+      <rect x="2.5" y="7" width="15.5" height="13" rx="1" fill={PAGE} />
+      {solid('M4 18.5l4-5 3 3 2-2 3.5 4z', GREEN)}
+      <circle cx="13.5" cy="10.5" r="1.3" fill={ORANGE} stroke={ORANGE} />
+    </>,
+  ),
+  'insert.model3d': own(
+    'Model3d',
+    <>
+      <path d="M12 2.5l8.5 4.7v9.6L12 21.5l-8.5-4.7V7.2z" fill={PAGE} />
+      {solid('M12 12l8.5-4.8v9.6L12 21.5z', BLUE)}
+      {line('M3.5 7.2L12 12l8.5-4.8M12 12v9.5')}
+    </>,
+  ),
+  'slide.zoom': own(
+    'Zoom',
+    <>
+      {slide}
+      {solid('M5 8h6v4H5z', BLUE)}
+      <circle cx="15" cy="13.5" r="4" fill={PAGE} />
+      {line('M18 16.5l3.5 4', ORANGE, 2.6)}
+    </>,
+  ),
+  'insert.action': own(
+    'Action',
+    <>
+      <rect x="2.5" y="4" width="16" height="11" rx="2" fill={PAGE} />
+      {line('M6 9.5h8M11.5 7l2.5 2.5-2.5 2.5', BLUE, 1.8)}
+      {solid('M13 12.5l8 3-3.5 1.5-1.5 3.5z', ORANGE)}
+    </>,
+  ),
+  'slide.headerFooter': own(
+    'HeaderFooter',
+    <>
+      <rect x="4" y="2.5" width="16" height="19" rx="1" fill={PAGE} />
+      {solid('M6.5 5h11v3h-11zM6.5 16h11v3h-11z', ORANGE)}
+      {line('M7 12h10', SOFT)}
+    </>,
+  ),
+  'slide.date': own(
+    'Date',
+    <>
+      <rect x="3" y="4.5" width="18" height="16" rx="1" fill={PAGE} />
+      {solid('M3.5 5h17v3.5h-17z', BLUE)}
+      {line('M7.5 2.5v3M16.5 2.5v3')}
+      {solid('M7 12h2v2H7zM11 12h2v2h-2zM15 12h2v2h-2zM7 16h2v2H7z', INK)}
+    </>,
+  ),
+  'slide.number': own(
+    'Number',
+    <>
+      {slide}
+      {line('M10.5 8l-1.2 8M14.7 8l-1.2 8M8 10.7h8.3M7.5 13.5h8.3', BLUE, 1.7)}
+    </>,
+  ),
+  'slide.object': own(
+    'Object',
+    <>
+      <rect x="8" y="3" width="13" height="11" rx="1" fill={PAGE} />
+      {solid('M8.5 3.5h12v2.5h-12z', BLUE)}
+      <rect x="3" y="10" width="11" height="11" rx="1" fill={PAGE} />
+      {line('M3 14h11M3 17.5h11M7 10v11', GREEN)}
+    </>,
+  ),
+  'insert.media': own(
+    'Media',
+    <>
+      <rect x="2.5" y="4" width="19" height="16" rx="1.5" fill={PAGE} />
+      {solid('M3.5 5h3v14h-3zM17.5 5h3v14h-3z', SOFT)}
+      {solid('M10 8.5v7l5.5-3.5z', BLUE)}
+    </>,
+  ),
+  // Design
+  'slide.themeColors': own(
+    'ThemeColors',
+    <>
+      {solid('M3 3h8.5v8.5H3z', BLUE)}
+      {solid('M12.5 3H21v8.5h-8.5z', ORANGE)}
+      {solid('M3 12.5h8.5V21H3z', GREEN)}
+      {solid('M12.5 12.5H21V21h-8.5z', SOFT)}
+    </>,
+  ),
+  'slide.themeFonts': own(
+    'ThemeFonts',
+    <>
+      {line('M2.5 19L8 5h1l5.5 14M4.5 14h8', INK, 2)}
+      <circle cx="18" cy="15.5" r="3.3" stroke={BLUE} strokeWidth={1.9} />
+      {line('M21.3 12v7', BLUE, 1.9)}
+    </>,
+  ),
+  'slide.background': own(
+    'Background',
+    <>
+      {slide}
+      {solid('M3 15.5L12 5.5h9V18.5H3z', SOFT)}
+      {solid('M3 18.5L16 5.5h5V18.5z', BLUE)}
+      <rect x="2.5" y="5" width="19" height="14" rx="1" />
+    </>,
+  ),
+  'design.slideSize': own(
+    'Size',
+    <>
+      <rect x="7" y="8" width="14.5" height="11" rx="1" fill={PAGE} />
+      {line('M7 4h14.5M9 2.3L7 4l2 1.7M19.5 2.3l2 1.7-2 1.7', BLUE)}
+      {line('M3.5 8v11M1.8 10l1.7-2 1.7 2M1.8 17l1.7 2 1.7-2', BLUE)}
+    </>,
+  ),
+  'design.ideas': own(
+    'Ideas',
+    <>
+      {slide}
+      {line('M5.5 9h6M5.5 12h4', SOFT)}
+      {solid('M16 7l1.7 4.3L22 13l-4.3 1.7L16 19l-1.7-4.3L10 13l4.3-1.7z', ORANGE)}
+    </>,
+  ),
+  // Transitions
+  'transition.none': own('TransitionNone', slide),
+  'transition.morph': own(
+    'TransitionMorph',
+    <>
+      {slide}
+      <circle cx="7.5" cy="12" r="2.8" fill={SOFT} stroke={SOFT} />
+      {line('M11 12h2.5', BLUE)}
+      {solid('M15 9.5h4.5v5H15z', BLUE)}
+    </>,
+  ),
+  'transition.fade': own(
+    'TransitionFade',
+    <>
+      <rect x="2.5" y="4" width="14" height="11" rx="1" fill={PAGE} />
+      <rect x="7.5" y="9" width="14" height="11" rx="1" fill={BLUE} fillOpacity={0.55} />
+    </>,
+  ),
+  'transition.push': own(
+    'TransitionPush',
+    <>
+      {slide}
+      {solid('M3.2 12.5h17.6v5.8H3.2z', BLUE)}
+      {line('M12 16.5V7.5M9 10.3l3-3 3 3', ORANGE, 2)}
+    </>,
+  ),
+  'transition.wipe': own(
+    'TransitionWipe',
+    <>
+      {slide}
+      {solid('M12.5 5.7h8.3v12.6h-8.3z', BLUE)}
+      {line('M10.5 12H5.5M8 9.5L5.5 12 8 14.5', ORANGE, 2)}
+    </>,
+  ),
+  'transition.split': own(
+    'TransitionSplit',
+    <>
+      {slide}
+      {solid('M9.5 5.7h5v12.6h-5z', BLUE)}
+      {line('M7.5 12H4.8M6 10.3L4.5 12 6 13.7M16.5 12h2.7M18 10.3l1.5 1.7-1.5 1.7', ORANGE)}
+    </>,
+  ),
+  'transition.reveal': own(
+    'TransitionReveal',
+    <>
+      <rect x="6" y="7" width="15.5" height="12.5" rx="1" fill={BLUE} stroke={BLUE} />
+      <path d="M2.5 4h13l-2 11.5h-11z" fill={PAGE} />
+    </>,
+  ),
+  'transition.cover': own(
+    'TransitionCover',
+    <>
+      {slide}
+      <rect x="9" y="8" width="13" height="12" rx="1" fill={BLUE} stroke={BLUE} />
+      {line('M19 14h-6M15.5 11.5L13 14l2.5 2.5', PAGE, 1.8)}
+    </>,
+  ),
+  'slide.transition': own(
+    'Transition',
+    <>
+      {slide}
+      {solid('M3.2 18.3L12 5.7h8.8v12.6z', BLUE)}
+    </>,
+  ),
+  'slide.effectOptions': own(
+    'EffectOptions',
+    <>
+      {slide}
+      {line('M12 7.5v9M7.5 12h9', BLUE, 1.8)}
+      {line('M10.5 8.8L12 7.3l1.5 1.5M10.5 15.2l1.5 1.5 1.5-1.5', BLUE)}
+      {line('M8.8 10.5L7.3 12l1.5 1.5M15.2 10.5l1.5 1.5-1.5 1.5', BLUE)}
+    </>,
+  ),
+  'transition.applyAll': own(
+    'ApplyAll',
+    <>
+      <rect x="6.5" y="3" width="15" height="10" rx="1" fill={PAGE} />
+      <rect x="2.5" y="7" width="15" height="10" rx="1" fill={PAGE} />
+      {line('M9 20h9M15.5 17.5L18 20l-2.5 2.5', BLUE, 1.9)}
+    </>,
+  ),
+  'slide.sound': own(
+    'Sound',
+    <>
+      {solid('M3 9.5h4l5-4.5v14l-5-4.5H3z', INK)}
+      {line('M15 9a4 4 0 0 1 0 6M17.5 6.5a8 8 0 0 1 0 11', BLUE, 1.8)}
+    </>,
+  ),
+  'slide.clock': own(
+    'Clock',
+    <>
+      <circle cx="12" cy="12" r="9" fill={PAGE} stroke={BLUE} strokeWidth={1.8} />
+      {line('M12 7v5l3.5 2.5')}
+    </>,
+  ),
+  // Animations
+  'anim.preview': own(
+    'Preview',
+    <>
+      {slide}
+      {solid('M9.5 8.5v7l6-3.5z', GREEN)}
+    </>,
+  ),
+  'anim.none': own('AnimNone', <path d={STAR} fill={PAGE} strokeDasharray="2 1.8" />),
+  'slide.entrance': own('Entrance', star(GREEN)),
+  'slide.emphasis': own('Emphasis', star(ORANGE)),
+  'slide.exit': own(
+    'Exit',
+    <>
+      <path d={STAR} fill={SOFT} />
+      {line('M6 20.5L18.5 4', ORANGE, 2)}
+    </>,
+  ),
+  'slide.path': own(
+    'Path',
+    <>
+      {line('M4 18c2-10 7-1 9-7s5-5 7-5', BLUE, 1.9)}
+      <circle cx="4" cy="18.5" r="1.9" fill={GREEN} stroke={GREEN} />
+      <circle cx="20" cy="6" r="1.9" fill={ORANGE} stroke={ORANGE} />
+    </>,
+  ),
+  'anim.in.fade': own(
+    'AnimFade',
+    <>
+      <path d={STAR} fill={GREEN} fillOpacity={0.35} stroke={GREEN} />
+      {solid('M12 5l2 4.4 4.8.5-3.6 3.2 1 4.7-4.2-2.4z', GREEN)}
+    </>,
+  ),
+  'anim.in.flyIn': own(
+    'AnimFlyIn',
+    <>
+      <g transform="translate(0 -3)">{star(GREEN)}</g>
+      {line('M7 21v-4M12 22v-6M17 21v-4', SOFT, 1.9)}
+    </>,
+  ),
+  'anim.in.wipe': own(
+    'AnimWipe',
+    <>
+      {star(GREEN)}
+      {line('M3 3.5v17', ORANGE, 1.9)}
+    </>,
+  ),
+  'slide.addAnimation': own(
+    'AddAnimation',
+    <>
+      <g transform="translate(-2 -2)">{star(ORANGE)}</g>
+      {badge(GREEN, PLUS)}
+    </>,
+  ),
+  'view.animationPane': own(
+    'AnimationPane',
+    <>
+      <rect x="2.5" y="4" width="19" height="16" rx="1" fill={PAGE} />
+      {line('M12.5 4v16')}
+      {solid('M14.5 7.5H20v2h-5.5z', GREEN)}
+      {solid('M14.5 11.5H18v2h-3.5z', ORANGE)}
+      {solid('M14.5 15.5H20v2h-5.5z', BLUE)}
+    </>,
+  ),
+  'slide.trigger': own('Trigger', solid('M13.5 2.5L5 13.5h5.5L9 21.5l9-11.5h-6z', ORANGE)),
+  'anim.moveEarlier': own('MoveEarlier', solid('M12 7l7 9H5z', BLUE)),
+  'anim.moveLater': own('MoveLater', solid('M12 17l7-9H5z', BLUE)),
+  // Slide show
+  'show.fromStart': own(
+    'FromStart',
+    <>
+      {screen}
+      {solid('M9.5 6v7l6-3.5z', GREEN)}
+    </>,
+  ),
+  'show.fromCurrent': own(
+    'FromCurrent',
+    <>
+      {screen}
+      {solid('M5.5 6h5v7h-5z', SOFT)}
+      {solid('M13 6v7l5.5-3.5z', GREEN)}
+    </>,
+  ),
+  'show.customShows': own(
+    'CustomShows',
+    <>
+      {screen}
+      {solid('M5.5 6h3v2.5h-3zM5.5 10.5h3V13h-3z', BLUE)}
+      {line('M11 7.3h7.5M11 11.7h7.5')}
+    </>,
+  ),
+  'show.setup': own(
+    'Setup',
+    <>
+      {screen}
+      {line('M6 7.5h12M6 11.5h12', SOFT)}
+      {solid('M8 6h3v3H8zM13.5 10h3v3h-3z', BLUE)}
+    </>,
+  ),
+  'slide.hide': own(
+    'Hide',
+    <>
+      <rect x="2.5" y="5" width="19" height="14" rx="1" fill={PAGE} strokeDasharray="2 1.8" />
+      {line('M4 20.5L20 3.5', ORANGE, 2)}
+    </>,
+  ),
+  'show.rehearse': own(
+    'Rehearse',
+    <>
+      {slide}
+      <circle cx="16" cy="15" r="5.5" fill={PAGE} stroke={BLUE} strokeWidth={1.8} />
+      {line('M16 12v3l2 1.5')}
+    </>,
+  ),
+  'show.recordFromCurrent': own(
+    'Record',
+    <>
+      {slide}
+      <circle cx="16.5" cy="15.5" r="5" fill={PAGE} stroke={ORANGE} />
+      <circle cx="16.5" cy="15.5" r="2.8" fill={ORANGE} stroke={ORANGE} />
+    </>,
+  ),
+  'show.presenter': own(
+    'Presenter',
+    <>
+      <rect x="2.5" y="3.5" width="19" height="13" rx="1" fill={PAGE} />
+      {solid('M5 6h8.5v6H5z', BLUE)}
+      {line('M15.5 7H19M15.5 10H19M5 14.3h8.5', SOFT)}
+      {line('M8 20.5h8M12 16.5v4')}
+    </>,
+  ),
+  'show.audience': own(
+    'Audience',
+    <>
+      <rect x="4" y="3" width="16" height="10" rx="0.5" fill={BLUE} stroke={BLUE} />
+      {line('M4 21a3 3 0 0 1 6 0M14 21a3 3 0 0 1 6 0')}
+      <circle cx="7" cy="16" r="1.6" fill={INK} />
+      <circle cx="17" cy="16" r="1.6" fill={INK} />
+    </>,
+  ),
+  'show.remote': own(
+    'Remote',
+    <>
+      <rect x="3" y="2.5" width="10" height="19" rx="2" fill={PAGE} />
+      {solid('M6.5 8.5v6l4-3z', BLUE)}
+      {line('M16 9a4.5 4.5 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11', GREEN, 1.8)}
+    </>,
+  ),
+  'show.online': own(
+    'Online',
+    <>
+      <circle cx="12" cy="12" r="9" fill={PAGE} />
+      <path d="M3 12h18M12 3c-5 5-5 13 0 18 5-5 5-13 0-18" stroke={BLUE} />
+    </>,
+  ),
+  'show.captions': own(
+    'Captions',
+    <>
+      <rect x="2.5" y="4.5" width="19" height="15" rx="1.5" fill={PAGE} />
+      {solid('M5.5 13.5h7v1h-7zM14.5 13.5h4v1h-4zM5.5 16.5h4v1h-4zM11.5 16.5h7v1h-7z', BLUE)}
+    </>,
+  ),
+  // Review
+  'slide.thesaurus': own(
+    'Thesaurus',
+    <>
+      <path
+        d="M12 6c-2.5-2-6-2-9-1.5v14c3-.5 6.5-.5 9 1.5 2.5-2 6-2 9-1.5v-14C18 4 14.5 4 12 6z"
+        fill={PAGE}
+      />
+      {line('M12 6v14')}
+      {line('M5.5 9h4M5.5 12.5h4M14.5 9h4M14.5 12.5h4', BLUE)}
+    </>,
+  ),
+  'slide.check': own(
+    'Check',
+    <>
+      <path d="M4.5 2.5H13l4 4v15H4.5z" fill={PAGE} />
+      {line('M7.5 9h6M7.5 12h4', SOFT)}
+      {badge(BLUE, 'M15.9 17.6l1.5 1.5 2.7-3')}
+    </>,
+  ),
+  'slide.readAloud': own(
+    'ReadAloud',
+    <>
+      {line('M2.5 18L7 5.5h1L12.5 18M4 14h7', INK, 1.9)}
+      {line('M15 9a4 4 0 0 1 0 6M17.8 6.5a8 8 0 0 1 0 11', BLUE, 1.8)}
+    </>,
+  ),
+  'slide.translate': own(
+    'Translate',
+    <>
+      <rect x="2.5" y="3" width="12" height="12" rx="1" fill={BLUE} stroke={BLUE} />
+      {line('M5.5 12l3-6.5 3 6.5M6.5 10h4', PAGE, 1.5)}
+      <rect x="10.5" y="10" width="11" height="11" rx="1" fill={PAGE} />
+      {line(
+        'M13 13.5h6M16 12v1.5M18 13.5c-.5 2.5-2.5 4.5-4.5 5.2M14 13.5c.8 2.5 2.5 4.5 5 5.2',
+        GREEN,
+      )}
+    </>,
+  ),
+  'slide.comments': own(
+    'Comments',
+    <>
+      <rect x="2.5" y="4" width="19" height="16" rx="1" fill={PAGE} />
+      {solid('M3.2 4.7h17.6v2.5H3.2z', BLUE)}
+      {line('M13.5 7.5V20')}
+      {solid('M15.5 10H19v2.5h-3.5zM15.5 15H19v2.5h-3.5z', GREEN)}
+    </>,
+  ),
+  'slide.compare': own(
+    'Compare',
+    <>
+      <rect x="2.5" y="3.5" width="9" height="13" rx="1" fill={PAGE} />
+      <rect x="12.5" y="7.5" width="9" height="13" rx="1" fill={PAGE} />
+      {line('M5 7.5h4M5 10.5h4', ORANGE)}
+      {line('M15 11.5h4M15 14.5h4', BLUE)}
+    </>,
+  ),
+  'slide.ai': own(
+    'Ai',
+    <>
+      {solid('M10 3l2.2 5.8L18 11l-5.8 2.2L10 19l-2.2-5.8L2 11l5.8-2.2z', BLUE)}
+      {solid('M18.5 14.5l1 2.5 2.5 1-2.5 1-1 2.5-1-2.5-2.5-1 2.5-1z', ORANGE)}
+    </>,
+  ),
+  // View
+  'slide.viewNormal': own(
+    'ViewNormal',
+    <>
+      <rect x="2.5" y="4" width="19" height="16" rx="1" fill={PAGE} />
+      {solid('M4.5 6.5h3v2.5h-3zM4.5 11h3v2.5h-3z', ORANGE)}
+      {line('M9.5 4v16')}
+      <rect x="12" y="7" width="7" height="6" stroke={BLUE} />
+      {line('M12 16.5h7', SOFT)}
+    </>,
+  ),
+  'slide.viewOutline': own(
+    'ViewOutline',
+    <>
+      <rect x="2.5" y="4" width="19" height="16" rx="1" fill={PAGE} />
+      {line('M4.5 7.5H9M6 10.5h3M6 13.5h3M4.5 16.5H9', ORANGE)}
+      {line('M11 4v16')}
+      <rect x="13" y="7" width="6.5" height="6" stroke={BLUE} />
+    </>,
+  ),
+  'slide.viewSorter': own(
+    'ViewSorter',
+    <>
+      <path d="M3 4.5h8v6H3zM13 4.5h8v6h-8zM3 13.5h8v6H3zM13 13.5h8v6h-8z" fill={PAGE} />
+      {solid('M5 6.5h4v2H5zM15 6.5h4v2h-4zM5 15.5h4v2H5zM15 15.5h4v2h-4z', ORANGE)}
+    </>,
+  ),
+  'slide.viewNotesPage': own(
+    'ViewNotesPage',
+    <>
+      <rect x="4.5" y="2.5" width="15" height="19" rx="1" fill={PAGE} />
+      {solid('M7.5 5.5h9v6h-9z', BLUE)}
+      {line('M7.5 14.5h9M7.5 17.5h6', SOFT)}
+    </>,
+  ),
+  'slide.viewReading': own(
+    'ViewReading',
+    <>
+      <rect x="2.5" y="4" width="19" height="13" rx="1" fill={PAGE} />
+      {solid('M5 6.5h14v8H5z', BLUE)}
+      {line('M7 20.5h10M9.5 19L8 20.5 9.5 22M14.5 19l1.5 1.5-1.5 1.5')}
+    </>,
+  ),
+  'view.slideMaster': own(
+    'SlideMaster',
+    <>
+      {slide}
+      {solid('M5.5 7.5h13v3h-13z', ORANGE)}
+      <path d="M5.5 13h13v3.5h-13z" stroke={BLUE} strokeDasharray="1.5 1.5" />
+    </>,
+  ),
+  'view.handoutMaster': own(
+    'HandoutMaster',
+    <>
+      <rect x="4.5" y="2.5" width="15" height="19" rx="1" fill={PAGE} />
+      <path d="M7 5.5h4v3.5H7zM13 5.5h4v3.5h-4zM7 11h4v3.5H7zM13 11h4v3.5h-4z" stroke={BLUE} />
+      {solid('M7 17.5h10v1.3H7z', ORANGE)}
+    </>,
+  ),
+  'view.notesMaster': own(
+    'NotesMaster',
+    <>
+      <rect x="4.5" y="2.5" width="15" height="19" rx="1" fill={PAGE} />
+      <path d="M7.5 5.5h9v5.5h-9z" stroke={BLUE} />
+      {solid('M7.5 14h9v1.3h-9zM7.5 17.5h6v1.3h-6z', ORANGE)}
+    </>,
+  ),
+  'slide.notes': own(
+    'Notes',
+    <>
+      <rect x="2.5" y="4" width="19" height="16" rx="1" fill={PAGE} />
+      {solid('M3.2 14h17.6v5.3H3.2z', BLUE)}
+      {line('M6 16.7h12', PAGE)}
+      <rect x="7" y="6.5" width="10" height="5" />
+    </>,
+  ),
+  'view.fitWindow': own(
+    'FitWindow',
+    <>
+      <rect x="7" y="8" width="10" height="8" fill={PAGE} />
+      {line('M3 7V3.5h3.5M21 7V3.5h-3.5M3 17v3.5h3.5M21 17v3.5h-3.5', BLUE, 2)}
+    </>,
+  ),
+  'slide.windowNew': own(
+    'WindowNew',
+    <>
+      <rect x="2.5" y="4" width="15" height="12" rx="1" fill={PAGE} />
+      {solid('M3.2 4.7h13.6v2.6H3.2z', BLUE)}
+      {badge(GREEN, PLUS)}
+    </>,
+  ),
+  'slide.windowArrange': own(
+    'WindowArrange',
+    <>
+      <path d="M3 3.5h18v7.5H3zM3 13h18v7.5H3z" fill={PAGE} />
+      {solid('M3.7 4h16.6v2H3.7zM3.7 13.5h16.6v2H3.7z', BLUE)}
+    </>,
+  ),
+  'slide.windowSide': own(
+    'WindowSide',
+    <>
+      <path d="M3 4h8v16H3zM13 4h8v16h-8z" fill={PAGE} />
+      {solid('M3.7 4.7h6.6v2H3.7zM13.7 4.7h6.6v2h-6.6z', BLUE)}
+    </>,
+  ),
+  'slide.windowSync': own(
+    'WindowSync',
+    <>
+      <path d="M3 4h7v16H3zM14 4h7v16h-7z" fill={PAGE} />
+      {line('M6.5 8v8M5 9.5L6.5 8 8 9.5M5 14.5L6.5 16 8 14.5', BLUE)}
+      {line('M17.5 8v8M16 9.5L17.5 8 19 9.5M16 14.5l1.5 1.5 1.5-1.5', BLUE)}
+    </>,
+  ),
+  'slide.macros': own(
+    'Macros',
+    <>
+      <rect x="2.5" y="3.5" width="17" height="14" rx="1" fill={PAGE} />
+      {solid('M3.2 4.2h15.6v2.6H3.2z', BLUE)}
+      {line('M6 10l2 2-2 2M10 14h4')}
+      {solid('M15 14v7.5l6-3.7z', GREEN)}
+    </>,
+  ),
+};

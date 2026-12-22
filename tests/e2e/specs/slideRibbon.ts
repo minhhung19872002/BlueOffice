@@ -1,0 +1,49 @@
+import type { Locator, Page } from '@playwright/test';
+
+/** BlueSlide commands in the menu of a ribbon button: command → button. */
+const MENU_OF: Record<string, string> = {
+  'slide.duplicate': 'slide.new',
+  'slide.fromOutline': 'slide.new',
+  'slide.reuse': 'slide.new',
+  'slide.delete': 'slide.new',
+  'slide.hide': 'slide.new',
+  'slide.moveUp': 'slide.new',
+  'slide.moveDown': 'slide.new',
+  'slide.copy': 'slide.new',
+  'slide.cut': 'slide.new',
+  'slide.paste': 'slide.new',
+  'section.add': 'slide.section',
+  'section.moveDown': 'slide.section',
+  'insert.rect': 'insert.shapes',
+  'insert.ellipse': 'insert.shapes',
+  'insert.arrow': 'insert.shapes',
+  'insert.triangle': 'insert.shapes',
+  'insert.actionButtons': 'insert.action',
+  'insert.zoom.summary': 'insert.zoom',
+  'insert.zoom.section': 'insert.zoom',
+  'insert.zoom.slide': 'insert.zoom',
+  'link.remove': 'insert.link',
+  'file.exportPng': 'file.more',
+  'file.exportVideo': 'file.more',
+  'anim.drawPath': 'anim.addMenu',
+  'show.linkCustom': 'show.customShows',
+  'show.recordFromStart': 'show.recordFromCurrent',
+  'show.clearRecordingAll': 'show.recordFromCurrent',
+  'show.clearTimingAll': 'show.recordFromCurrent',
+  'show.captionSettings': 'show.captions',
+  'script.editor': 'script.menu',
+};
+
+/** The button of command `id` on the open ribbon tab, its menu opened when it is in one. */
+export async function slideCommand(page: Page, id: string): Promise<Locator> {
+  const menu = MENU_OF[id];
+  if (!menu) return page.locator(`[data-command="${id}"]`).first();
+  const panel = page.getByTestId(`${menu}-menu-panel`);
+  if ((await panel.count()) === 0) await page.getByTestId(`${menu}-menu`).first().click();
+  return panel.locator(`[data-command="${id}"]`).first();
+}
+
+/** Runs command `id` of the open ribbon tab. */
+export async function runSlideCommand(page: Page, id: string): Promise<void> {
+  await (await slideCommand(page, id)).click();
+}

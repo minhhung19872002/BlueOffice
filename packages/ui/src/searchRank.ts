@@ -28,8 +28,16 @@ export function flattenRibbon(tabs: RibbonTab[]): SearchEntry[] {
   const out: SearchEntry[] = [];
   for (const tab of tabs)
     for (const group of tab.groups)
-      for (const item of group.items) {
-        if (item.render || seen.has(item.id) || !item.label || item.label === item.id) continue;
+      // With the commands of button menus (New slide ▾, Arrange ▾).
+      for (const item of group.items.flatMap((i) => [i, ...(i.menu ?? [])])) {
+        if (
+          item.render ||
+          item.menuOnly ||
+          seen.has(item.id) ||
+          !item.label ||
+          item.label === item.id
+        )
+          continue;
         seen.add(item.id);
         out.push({
           id: item.id,

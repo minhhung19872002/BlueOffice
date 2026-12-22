@@ -8,7 +8,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   RenameDialog,
   SlideSizeDialog,
-  designTab,
   masterState,
   masterTab,
   registerDesignChoices,
@@ -17,6 +16,7 @@ import {
   toBase64,
   type MasterState,
 } from '../src/masterView';
+import { designTab } from '../src/ribbonTabs';
 
 afterEach(cleanup);
 
@@ -188,7 +188,15 @@ describe('BlueSlide master commands', () => {
     const run = (c: SlideCommand) => sent.push(c);
     const tabs = [
       masterTab(t, item, state, run),
-      designTab(t, item, design, { hasDeck: true, masterView: false }, [3], run),
+      designTab({
+        t,
+        item,
+        state: { hasDeck: true, masterView: false, hasText: false, hasSelection: false },
+        edit: { design } as SlideEditResult,
+        run,
+        exec: () => undefined,
+        slides: [3],
+      }),
     ];
     render(
       <I18nextProvider i18n={i18n}>
@@ -198,16 +206,18 @@ describe('BlueSlide master commands', () => {
     expect(tabs[0]!.label).toBe('Trang chiếu cái');
     expect(tabs[1]!.groups.map((g) => g.id)).toEqual([
       'designThemes',
-      'designVariants',
-      'designIdeas',
       'designCustomize',
-      'designLayouts',
+      'designSlides',
+      'designIdeas',
     ]);
-    expect(tabs[1]!.groups[0]!.items[0]!.label).toBe('Bến cảng');
+    expect(tabs[1]!.groups[0]!.items[0]!.menu![0]!.label).toBe('Bến cảng');
+    expect(screen.getByRole('button', { name: 'Bến cảng' })).toBeTruthy();
     // Design suggestions (CORE-DESIGN-001) open their pane through the command registry.
-    expect(tabs[1]!.groups[2]!.items[0]!.id).toBe('design.ideas');
+    expect(tabs[1]!.groups[3]!.items[0]!.id).toBe('design.ideas');
     // Applying a layout to the current slide.
-    tabs[1]!.groups[4]!.items[1]!.onSelect();
+    fireEvent.click(screen.getByTestId('slide.layout-menu'));
+    fireEvent.click(document.querySelector('[data-command="design.layout.1"]')!);
+    fireEvent.click(screen.getByTestId('design.backgroundMenu-menu'));
     fireEvent.input(screen.getByTestId('design-background'), { target: { value: '#ff8800' } });
     fireEvent.change(screen.getByTestId('design-background'), { target: { value: '#ff8800' } });
     expect(sent[0]).toEqual({ cmd: 'applyLayout', layout: 1, slides: [3] });

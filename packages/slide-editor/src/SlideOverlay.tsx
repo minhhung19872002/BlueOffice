@@ -1,3 +1,4 @@
+import { useTranslation } from '@blueoffice/i18n';
 import type {
   HandleKind,
   SlideBox,
@@ -31,6 +32,7 @@ import {
   wordRange,
 } from './editing';
 import { nearestSite } from './editPoints';
+import { PlaceholderPrompts } from './prompts';
 import shapeStyles from './shapeFormat.module.css';
 import styles from './SlideEditor.module.css';
 
@@ -189,6 +191,7 @@ export function SlideOverlay({
   onGuideMove,
   guideLabel,
 }: SlideOverlayProps) {
+  const { t } = useTranslation();
   const svgRef = useRef<SVGSVGElement>(null);
   const drag = useRef<Drag | null>(null);
   const textDrag = useRef<{ busy: boolean; pending: { x: number; y: number } | null } | null>(null);
@@ -771,6 +774,13 @@ export function SlideOverlay({
             );
           })}
         {edit?.placeholders.map((b, i) => boxRect(b, styles.placeholder, `ph${i}`))}
+        {edit && (
+          <PlaceholderPrompts
+            t={t}
+            edit={edit}
+            editing={editing && !editing.cell ? editing.rect : null}
+          />
+        )}
         {peers.map((p) => (
           <g key={`peer${p.clientId}`} data-testid="peer-selection" aria-label={p.label}>
             <title>{p.label}</title>

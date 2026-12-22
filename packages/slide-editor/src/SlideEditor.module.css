@@ -306,6 +306,23 @@
   stroke-dasharray: 4 3;
 }
 
+/* "Click to add title" in an empty placeholder, while editing only. */
+.prompt {
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.prompt > div {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  color: #404040;
+  line-height: 1.2;
+  user-select: none;
+}
+
 /* A collaborator's selected object (stroke colour per user). */
 .peer {
   fill: none;

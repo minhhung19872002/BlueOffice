@@ -3171,7 +3171,14 @@ export interface SlideEditResult {
   selection: SlideShapeInfo[];
   bounds: SlideBox | null;
   handles: SlideHandle[];
+  /** Empty placeholders of the slide. */
   placeholders: SlideBox[];
+  /** Type of each of them (ST_PlaceholderType; `filled` on a master page). */
+  placeholderKinds?: string[];
+  /** The layout's own prompt of each, empty for the standard one; absent when none has one. */
+  placeholderPrompts?: string[];
+  /** How the prompt of each is written. */
+  placeholderLooks?: import('./slideStyles').SlidePromptLook[];
   dirty: number[];
   slidesChanged: boolean;
   modified: boolean;

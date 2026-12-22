@@ -30,6 +30,22 @@ export type SlideStyleCommand =
       style?: SlideSmartArtStyle;
     };
 
+/** How the prompt of an empty placeholder is written. Lengths are points. */
+export interface SlidePromptLook {
+  font: string | null;
+  size: number;
+  bold: boolean;
+  italic: boolean;
+  /** `RRGGBB`. */
+  color: string | null;
+  align: import('./types').SlideAlign;
+  /** ST_TextAnchoringType: `t`, `ctr` or `b`. */
+  anchor: string;
+  bullet: boolean;
+  /** Left, top, right, bottom. */
+  insets: [number, number, number, number];
+}
+
 /** What a gallery tile looks like. Colours are `#rrggbbaa`, lengths points. */
 export interface SlideLook {
   /** Nothing, one colour, or the ends of a gradient. */

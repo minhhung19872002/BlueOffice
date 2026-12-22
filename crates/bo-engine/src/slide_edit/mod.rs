@@ -48,6 +48,7 @@ pub mod outline;
 pub mod page_master;
 pub mod picture;
 pub mod present;
+pub mod prompts;
 pub mod record;
 mod reset;
 pub mod reuse;
@@ -1298,6 +1299,9 @@ pub struct SlideEditResult {
     /// placeholder when it has `hasCustomPrompt` (§19.3.1.36 ph), empty for the default prompt.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub placeholder_prompts: Vec<String>,
+    /// How the prompt of each empty placeholder is written.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub placeholder_looks: Vec<prompts::PromptLook>,
     /// Slides whose display list changed.
     pub dirty: Vec<usize>,
     /// The slide list changed (count or order).
@@ -6110,6 +6114,7 @@ impl Engine {
             many => Rect::union_all(many.iter().map(|p| p.b.bounds())).map(BoxR::from_rect),
         };
         let mut placeholder_prompts = Vec::new();
+        let mut placeholder_looks = Vec::new();
         // A handout / notes master page outlines every placeholder, filled or not
         // (reference: the date and page number boxes are dashed too).
         let all_outlined = ed.page.is_some();
@@ -6123,6 +6128,7 @@ impl Engine {
                     let empty = s.text.as_ref().is_none_or(|t| t.text().trim().is_empty());
                     s.nv.placeholder.as_ref().map(|ph| {
                         placeholder_prompts.push(custom_prompt(pres, slide, ph));
+                        placeholder_looks.push(prompts::look(pres, slide, s));
                         // A filled one (master page only) gets no prompt: kind "filled".
                         let kind = if empty {
                             ph.kind.clone().unwrap_or_else(|| "obj".to_owned())
@@ -6147,6 +6153,7 @@ impl Engine {
             placeholders,
             placeholder_kinds,
             placeholder_prompts,
+            placeholder_looks,
             dirty,
             slides_changed: out.all,
             modified: ed.is_modified() || self.sec.dirty(),

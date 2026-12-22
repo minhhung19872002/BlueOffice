@@ -23,8 +23,8 @@ use bo_drawingml::color::{resolve, ColorContext, Rgba};
 use bo_drawingml::dom::El;
 use bo_drawingml::text::rpr_key;
 use bo_model::slide::{
-    Color, ColorMod, Effect, Extra, Fill, FontRef, GradientFill, GradientShade, GradientStop,
-    Line, Presentation, RunProps, ShapeNode, ShapeProps, ShapeStyle, StyleRef, Theme, XmlElement,
+    Color, ColorMod, Effect, Extra, Fill, FontRef, GradientFill, GradientShade, GradientStop, Line,
+    Presentation, RunProps, ShapeNode, ShapeProps, ShapeStyle, StyleRef, Theme, XmlElement,
 };
 use bo_pptx::inherit::{clr_map_of, theme_of, Level};
 use serde::{Deserialize, Serialize};
@@ -164,7 +164,11 @@ fn quick_style(i: usize) -> Option<(ShapeStyle, Option<Fill>, Option<Line>)> {
         // Filled, with a light outline.
         2 => of((3, Color::scheme("lt1")), (1, plain()), 1, "lt1"),
         // Subtle, moderate and intense: the theme's fill and effect styles.
-        3 => of((1, plain()), (2, plain()), 1, "dk1"),
+        // (Light text on the dark colour: the theme shades it only a little.)
+        3 => {
+            let text = if col == "dk1" { "lt1" } else { "dk1" };
+            of((1, plain()), (2, plain()), 1, text)
+        }
         4 => of((0, plain()), (1, plain()), 2, "lt1"),
         5 => of((0, plain()), (3, plain()), 3, "lt1"),
         // Presets: outline only; see-through fill; shaded from light to dark.
@@ -227,13 +231,13 @@ fn style_node(n: &mut ShapeNode, i: usize) -> bool {
                 .map(|l| (l.head.clone(), l.tail.clone()));
             clear(&mut c.props);
             c.props.fill = None;
-            c.props.line = ends.filter(|e| e.0.is_some() || e.1.is_some()).map(
-                |(head, tail)| Line {
+            c.props.line = ends
+                .filter(|e| e.0.is_some() || e.1.is_some())
+                .map(|(head, tail)| Line {
                     head,
                     tail,
                     ..Line::default()
-                },
-            );
+                });
             let mut st = style;
             st.ln_ref.idx = st.ln_ref.idx.max(1);
             st.ln_ref.color = Some(Color::scheme(COLUMNS[i % COLUMNS.len()]));
@@ -243,7 +247,10 @@ fn style_node(n: &mut ShapeNode, i: usize) -> bool {
         ShapeNode::Group(g) => g
             .children
             .iter_mut()
-            .fold(false, |any, c| style_node(c, i) || any),
+            // Every child, not only up to the first that changed.
+            .filter_map(|c| style_node(c, i).then_some(()))
+            .count()
+            > 0,
         _ => false,
     }
 }
@@ -343,11 +350,7 @@ enum Paint {
 }
 
 /// A WordArt style: fill, outline (colour, points) and shadow (distance in points, alpha %).
-type WordArt = (
-    Paint,
-    Option<(&'static str, f64)>,
-    Option<(f64, i32)>,
-);
+type WordArt = (Paint, Option<(&'static str, f64)>, Option<(f64, i32)>);
 
 /// The WordArt gallery, five in a row (BlueOffice's own styles).
 const WORD_ART: &[WordArt] = &[
@@ -374,7 +377,11 @@ const WORD_ART: &[WordArt] = &[
     (Paint::Blend("accent4", "accent6"), None, None),
     (Paint::Solid("accent1"), Some(("bg1", 1.5)), Some((3.0, 50))),
     (Paint::Solid("accent2"), Some(("bg1", 1.5)), Some((3.0, 50))),
-    (Paint::Shaded("accent6"), Some(("tx1", 0.75)), Some((3.0, 40))),
+    (
+        Paint::Shaded("accent6"),
+        Some(("tx1", 0.75)),
+        Some((3.0, 40)),
+    ),
 ];
 
 /// Font size of a new WordArt (points).
@@ -468,7 +475,9 @@ fn word_art_node(n: &mut ShapeNode, w: Option<&WordArt>) -> bool {
         ShapeNode::Group(g) => g
             .children
             .iter_mut()
-            .fold(false, |any, c| word_art_node(c, w) || any),
+            .filter_map(|c| word_art_node(c, w).then_some(()))
+            .count()
+            > 0,
         _ => false,
     }
 }
@@ -599,10 +608,7 @@ fn fill_css(f: &Fill, cx: &ColorContext<'_>) -> (Vec<String>, bool) {
                 across,
             )
         }
-        Fill::Pattern(p) => (
-            p.fg.iter().map(|c| css(resolve(c, cx))).collect(),
-            false,
-        ),
+        Fill::Pattern(p) => (p.fg.iter().map(|c| css(resolve(c, cx))).collect(), false),
         Fill::None | Fill::Picture(_) | Fill::Group => (Vec::new(), false),
     }
 }
@@ -841,11 +847,7 @@ impl Engine {
 }
 
 /// Replace a slide as a whole (one op).
-pub(super) fn replace_slide(
-    tx: &mut Tx<'_>,
-    index: usize,
-    new: bo_model::slide::Slide,
-) -> R<()> {
+pub(super) fn replace_slide(tx: &mut Tx<'_>, index: usize, new: bo_model::slide::Slide) -> R<()> {
     let old = tx
         .pres
         .slides

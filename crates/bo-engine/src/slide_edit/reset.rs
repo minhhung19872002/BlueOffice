@@ -8,8 +8,8 @@ use super::style_cmds::replace_slide;
 use super::{build, R};
 use bo_drawingml::text::rpr_key;
 use bo_model::slide::{
-    BodyProps, GraphicContent, GraphicFrame, ListStyle, ParaProps, Picture, Presentation,
-    RunProps, Shape, ShapeNode, ShapeProps, TextRun, Xfrm,
+    BodyProps, GraphicContent, GraphicFrame, ListStyle, ParaProps, Picture, Presentation, RunProps,
+    Shape, ShapeNode, ShapeProps, TextRun, Xfrm,
 };
 use bo_pptx::inherit::{chain, effective_xfrm, find_placeholder, Level};
 
@@ -72,10 +72,7 @@ fn fit(area: &Xfrm, w: i64, h: i64) -> Option<Xfrm> {
         return None;
     }
     let k = (aw as f64 / w as f64).min(ah as f64 / h as f64);
-    let (nw, nh) = (
-        (w as f64 * k).round() as i64,
-        (h as f64 * k).round() as i64,
-    );
+    let (nw, nh) = ((w as f64 * k).round() as i64, (h as f64 * k).round() as i64);
     Some(Xfrm {
         off: Some((x + (aw - nw) / 2, y + (ah - nh) / 2)),
         ext: Some((nw, nh)),
@@ -164,7 +161,11 @@ pub(super) fn cmd_reset(tx: &mut Tx<'_>, slides: &[usize]) -> R<()> {
             if present {
                 continue;
             }
-            if let Some(p) = build::placeholder(next, ph.kind.as_deref(), ph.idx, &lp.nv.name) {
+            if let Some(mut p) = build::placeholder(next, ph.kind.as_deref(), ph.idx, &lp.nv.name) {
+                // As the others, so that a second Reset finds nothing to do.
+                if let ShapeNode::Shape(sh) = &mut p {
+                    reset_shape(sh);
+                }
                 s.data.shapes.push(p);
                 next += 1;
             }

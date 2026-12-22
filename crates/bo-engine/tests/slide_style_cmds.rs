@@ -82,10 +82,7 @@ fn gallery_lists_styles_in_theme_colours() {
 fn quick_style_replaces_the_look_of_a_shape() {
     let mut e = open();
     let id = add_shape(&mut e);
-    run(
-        &mut e,
-        r#"{"cmd":"shapeFill","fill":{"kind":"solid","color":"FF0000"}}"#,
-    );
+    run(&mut e, r#"{"cmd":"setFill","color":"FF0000"}"#);
     let before = shapes(&e, 0).last().unwrap().clone();
     run(&mut e, r#"{"cmd":"quickStyle","style":37}"#);
     let check = |e: &Engine| {
@@ -204,7 +201,7 @@ fn word_art_is_inserted_restyled_and_cleared() {
 fn reset_puts_placeholders_back_to_the_layout() {
     let mut e = open();
     let fresh = shapes(&e, 1).to_vec();
-    run(&mut e, r#"{"cmd":"gotoSlide","index":1}"#);
+    run(&mut e, r#"{"cmd":"goTo","slide":1}"#);
     let r = run(&mut e, r#"{"cmd":"selectAll"}"#);
     let ids: Vec<u64> = r["selection"]
         .as_array()
@@ -214,15 +211,15 @@ fn reset_puts_placeholders_back_to_the_layout() {
         .collect();
     assert_eq!(ids.len(), 2, "title and body");
     // Move both, make them bold, then delete the title and add a free shape.
-    run(&mut e, r#"{"cmd":"move","dx":40,"dy":30}"#);
     run(
         &mut e,
-        r#"{"cmd":"format","format":{"kind":"bold","value":true}}"#,
+        r#"{"cmd":"transform","transform":{"kind":"move","dx":40,"dy":30}}"#,
     );
     run(
         &mut e,
-        &format!(r#"{{"cmd":"select","ids":[{}]}}"#, ids[0]),
+        r#"{"cmd":"formatText","format":{"kind":"bold","value":true}}"#,
     );
+    run(&mut e, &format!(r#"{{"cmd":"select","ids":[{}]}}"#, ids[0]));
     run(&mut e, r#"{"cmd":"delete"}"#);
     let free = add_shape(&mut e);
     let depth = run(&mut e, r#"{"cmd":"historyLen"}"#)["history"].clone();
@@ -285,7 +282,7 @@ fn reset_puts_placeholders_back_to_the_layout() {
 #[test]
 fn text_becomes_a_smartart_in_its_place() {
     let mut e = open();
-    run(&mut e, r#"{"cmd":"gotoSlide","index":1}"#);
+    run(&mut e, r#"{"cmd":"goTo","slide":1}"#);
     let r = run(&mut e, r#"{"cmd":"selectAll"}"#);
     let body = &r["selection"][1];
     let (id, rect) = (body["id"].as_u64().unwrap(), body["rect"].clone());

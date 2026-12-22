@@ -61,6 +61,11 @@ pub(super) fn cmd_text_to_smartart(
     if let ShapeNode::Frame(f) = &mut n {
         f.nv.placeholder.clone_from(&s.nv.placeholder);
     }
-    tx.insert_nodes(sel.slide, &[], path.first().map_or(last, |i| (*i).min(last)), vec![n])?;
+    tx.insert_nodes(
+        sel.slide,
+        &[],
+        path.first().map_or(last, |i| (*i).min(last)),
+        vec![n],
+    )?;
     Ok(())
 }

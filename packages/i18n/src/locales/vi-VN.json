@@ -18223,5 +18223,26 @@
     "compareVersions": "So sánh phiên bản",
     "checkDocument": "Kiểm tra tài liệu",
     "designIdeas": "Gợi ý thiết kế"
+  },
+  "slideStyles": {
+    "quickStyles": "Kiểu nhanh",
+    "shapeStyles": "Kiểu hình",
+    "themeStyles": "Kiểu theo chủ đề",
+    "presets": "Kiểu dựng sẵn",
+    "sample": "Abc",
+    "quickName": "{{look}}, {{color}}",
+    "dark": "màu tối",
+    "accent": "màu nhấn {{n}}",
+    "row": {
+      "0": "Viền màu",
+      "1": "Tô màu",
+      "2": "Tô màu, viền sáng",
+      "3": "Hiệu ứng nhẹ",
+      "4": "Hiệu ứng vừa",
+      "5": "Hiệu ứng mạnh",
+      "6": "Chỉ có viền",
+      "7": "Tô trong suốt",
+      "8": "Tô chuyển sắc"
+    }
   }
 }

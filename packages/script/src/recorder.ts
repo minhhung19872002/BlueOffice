@@ -110,6 +110,7 @@ export const SLIDE_READ: ReadonlySet<string> = new Set([
   'chartGallery',
   'smartArtPreviews',
   'smartArtNodeAt',
+  'styleGallery',
   'security',
   'setIdentity',
   'setReadOnly',

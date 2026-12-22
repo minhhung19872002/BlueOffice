@@ -18223,5 +18223,26 @@
     "compareVersions": "Compare Versions",
     "checkDocument": "Check Document",
     "designIdeas": "Design Suggestions"
+  },
+  "slideStyles": {
+    "quickStyles": "Quick Styles",
+    "shapeStyles": "Shape Styles",
+    "themeStyles": "Theme Styles",
+    "presets": "Presets",
+    "sample": "Abc",
+    "quickName": "{{look}}, {{color}}",
+    "dark": "Dark",
+    "accent": "Accent {{n}}",
+    "row": {
+      "0": "Colored outline",
+      "1": "Colored fill",
+      "2": "Colored fill, light outline",
+      "3": "Subtle effect",
+      "4": "Moderate effect",
+      "5": "Intense effect",
+      "6": "Outline only",
+      "7": "See-through fill",
+      "8": "Shaded fill"
+    }
   }
 }

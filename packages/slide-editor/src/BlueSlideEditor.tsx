@@ -3886,6 +3886,7 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
         s.length === 1 && s[0]?.kind === 'model3d' && panZoomFor === (edit?.model3d?.id ?? null),
       transition: edit?.transition?.kind ?? 'none',
       isShape: s.length === 1 && s[0]?.kind === 'shape',
+      styleable: s.some((x) => ['shape', 'connector', 'group'].includes(x.kind)),
       mergeable: s.length > 1 && s.every((x) => x.kind === 'shape'),
       editingPoints: pointsFor !== null && pointsFor === selectedId,
       ...masterState(edit),
@@ -3909,6 +3910,22 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
   );
   useEffect(() => registerShapeEffects(registry, run), [registry, run]);
 
+  useEffect(
+    () =>
+      registerStyleTools(registry, {
+        run,
+        slides: selectedSlides,
+        wordArtText: () => t('slideStyles.wordArtText'),
+      }),
+    [registry, run, selectedSlides, t],
+  );
+  // The style galleries are drawn in the theme of the current slide: asked again with it.
+  const styleKey = `${designJson}|${current}`;
+  const loadStyles = useMemo<GalleryLoader>(
+    () => async () =>
+      styleKey ? ((await runResult({ cmd: 'styleGallery' }))?.styleGallery ?? null) : null,
+    [runResult, styleKey],
+  );
   const loadWarpPreviews = useMemo(() => warpPreviewLoader(runResult), [runResult]);
   const exec = useCallback(
     (id: string) => {
@@ -4478,8 +4495,8 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
       iconName: SLIDE_ICONS[id],
       onSelect: () => exec(id),
     });
-    return { t, item, state, edit, run, exec, slides: selectedSlides() };
-  }, [t, registry, state, edit, run, exec, selectedSlides, shortcutsVersion]);
+    return { t, item, state, edit, run, exec, slides: selectedSlides(), gallery: loadStyles };
+  }, [t, registry, state, edit, run, exec, selectedSlides, shortcutsVersion, loadStyles]);
   const ribbonTabs: RibbonTab[] = useMemo(() => {
     const rc = ribbonContext;
     const { item } = rc;
@@ -4511,7 +4528,10 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
               state,
               enabled: (id) => registry.isEnabled(id, state),
               exec,
-              extraGroups: [shapeEffectsGroup({ t, state, exec, loadPreviews: loadWarpPreviews })],
+              extraGroups: [
+                ...shapeStyleGroups(t, item, loadStyles, state.hasText),
+                shapeEffectsGroup({ t, state, exec, loadPreviews: loadWarpPreviews }),
+              ],
             }),
           ]
         : []),
@@ -4705,6 +4725,7 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
     setup.narration,
     captionSettings.enabled,
     loadWarpPreviews,
+    loadStyles,
     draw.state,
     draw.handwriting,
     smartApi,

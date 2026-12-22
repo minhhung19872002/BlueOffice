@@ -27,6 +27,7 @@ import {
 import { CASE_MODES } from './editing';
 import styles from './ribbonTabs.module.css';
 import { BackgroundColor, type MasterState } from './masterView';
+import { QuickStylesPanel, styleItems, type GalleryLoader } from './styleTools';
 import { TRANSITION_GROUPS } from './transitionFx';
 
 /**
@@ -55,6 +56,7 @@ export interface RibbonContext {
     hasSelection: boolean;
     isShape?: boolean;
     mergeable?: boolean;
+    styleable?: boolean;
     transition?: string;
   };
   edit: SlideEditResult | null;
@@ -62,6 +64,8 @@ export interface RibbonContext {
   exec: (id: string) => void;
   /** Slides selected in the slide pane. */
   slides: number[];
+  /** What the style galleries show in this slide's theme. */
+  gallery?: GalleryLoader;
 }
 
 /** Drawings of commands whose icon in the set belongs to another app or has one colour. */
@@ -619,6 +623,19 @@ function arrangeMenu(c: RibbonContext): RibbonItem {
   ]);
 }
 
+const noGallery: GalleryLoader = () => Promise.resolve(null);
+
+/** Quick Styles ▾: the shape styles of the theme. */
+function quickStylesMenu(c: RibbonContext): RibbonItem {
+  const items = styleItems(c.t, c.item).quick();
+  return kit(c).drop('slide.quickStyles', c.t('slideStyles.quickStyles'), 'slide.quickStyles', items, {
+    enabled: !!c.state.styleable,
+    menuContent: (close) => (
+      <QuickStylesPanel t={c.t} items={items} load={c.gallery ?? noGallery} close={close} />
+    ),
+  });
+}
+
 /** An icon over a bar of the colour in use (font colour, highlight). */
 function colorIcon(name: string, hex: string | null | undefined, fallback: string) {
   return (
@@ -851,6 +868,7 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
         items: [
           shapesMenu(c),
           arrangeMenu(c),
+          quickStylesMenu(c),
           {
             ...colorDrop(
               'format.fill',

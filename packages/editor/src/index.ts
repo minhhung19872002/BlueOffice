@@ -233,8 +233,10 @@ export { HYPHENATION_LIMITS, SYLLABLE_LIMITS, hyphenPoints, syllables } from './
 // SmartArt dialog shared with BlueSheet / BlueSlide (CORE-SMART-005).
 export {
   SMARTART_LAYOUTS,
+  SMARTART_LIBRARY,
   SmartArtDialog,
   smartArtPicturePicker,
+  smartArtPreviews,
   type SmartArtPreviewLoader,
   itemsOf as smartArtItemsOf,
   textOf as smartArtTextOf,

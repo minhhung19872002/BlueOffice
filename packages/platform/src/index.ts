@@ -70,6 +70,7 @@ export * from './slideInk';
 export * from './slideModel3d';
 export * from './slideZoom';
 export * from './designIdeas';
+export * from './slideStyles';
 export {
   WebCodecsVideo,
   VIDEO_CODECS,

@@ -2377,6 +2377,8 @@ export type SlideCommand =
   | import('./slideZoom').SlideZoomCommand
   /** Design suggestions of the current slide (CORE-DESIGN-001). */
   | import('./designIdeas').SlideDesignCommand
+  /** Quick styles, WordArt, theme effects, reset, text to SmartArt. */
+  | import('./slideStyles').SlideStyleCommand
   /** Spelling and grammar of the deck (CORE-SPELL-006). */
   | import('./spelling').SlideSpellCommand
   /** Compare with another version of the deck (CORE-VERSION-001) → `DeckCompareResult`. */
@@ -3293,6 +3295,8 @@ export interface SlideEditResult {
   zoom?: import('./slideZoom').SlideZoomInfo;
   /** Answer of `designIdeas` (CORE-DESIGN-001). */
   designIdeas?: import('./designIdeas').SlideDesignIdeas;
+  /** Answer of `styleGallery` and `themeEffects`. */
+  styleGallery?: import('./slideStyles').SlideStyleGallery;
 }
 
 // ---------------------------------------------------------------- services

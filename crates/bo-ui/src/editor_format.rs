@@ -102,7 +102,10 @@ pub(crate) fn edit_tab_items() -> Vec<(&'static str, crate::reader_window::Kind)
         ("ed.bookmark", Big("bookmark", "pdfEditor.bookmark", false)),
         ("ed.crossRef", Big("crossRef", "pdfEditor.crossRef", false)),
         ("sep6", Sep),
-        ("cm.file", Big("attach", "pdfEditor.fileAttachment", false)),
+        (
+            "cm.file",
+            Big("fileAttach", "pdfEditor.fileAttachment", false),
+        ),
         (
             "ed.imageAnnot",
             Big("imageAnnot", "pdfEditor.imageAnnot", false),

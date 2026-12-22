@@ -12692,6 +12692,10 @@
     "properties": "Properties..."
   },
   "pdfTip": {
+    "ribbon.toggle": "Collapse or show the ribbon (Ctrl+F1)",
+    "menu.quick18": "Customize Quick Access",
+    "menu.docTabs18": "Open documents",
+    "file.new18": "New blank PDF",
     "help.manual": "User Manual: not included in this build",
     "help.center": "Help Center: no support address is set in this build",
     "fill.check": "Check Mark",
@@ -13886,6 +13890,11 @@
     "boldReveal": "Bold Reveal",
     "waveText": "Wave",
     "customPath": "Custom Path"
+  },
+  "pdfRound18": {
+    "undo": "Undo",
+    "redo": "Redo",
+    "collapseRibbon": "Collapse the Ribbon"
   },
   "pdfView12": {
     "assistant": "Assistant",

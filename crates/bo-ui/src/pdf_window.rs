@@ -321,6 +321,9 @@ impl PdfWindow for EditorWindow {
     fn caret(&self) -> Option<[f32; 4]> {
         EditorWindow::caret(self)
     }
+    fn set_preferences(&mut self, text: &str) {
+        self.r.set_quick18(text);
+    }
     fn take_batch(&mut self) -> Vec<usize> {
         self.r.take_batch()
     }

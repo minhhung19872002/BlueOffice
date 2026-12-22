@@ -3,8 +3,8 @@
 //! - Ribbon metrics: icons drawn 31 px high from y 112, labels from y 154, second lines 19 px
 //!   apart, buttons label + 10 px wide and 2 px apart (Hand 52 px).
 //! - Home / every tab: Select opens Select Text and Image / Select Annotation from its label.
-//! - Comment: Summarize Comments, Import, Export as large buttons, then FDF via Email, Manage
-//!   Comments and Keep Tool Selected as labelled rows.
+//! - Comment: Summarize Comments, Import, Export, FDF via Email, Manage Comments and Keep Tool
+//!   Selected (large buttons, rows in narrow windows: round 18).
 //! - View: Assistant (Marquee zoom; Loupe and Magnifier in round 13).
 //! - Form: Form to sheet has its drop-down.
 //! - Share: the reference's online commands, grey (they need a review / cloud service).
@@ -155,13 +155,13 @@ impl ReaderWindow {
 
     /// Small-button grids (text markup, page display): gap between columns, space before the
     /// first column and after the last (logical px). BlueReader, measured: columns 44 px apart,
-    /// the Comment tab's grid from x 138 and Note 49 px after it; windows built on it keep 6 / 0
-    /// / 0.
+    /// round 18: the first column 4 px nearer the separator; BlueEditor has the same columns
+    /// with its own margins.
     pub(crate) fn grid12(&self) -> (f32, f32, f32) {
         if self.profile.is_none() {
-            (7.2, 9.2, 10.8)
+            (7.2, 6.0, 10.8)
         } else {
-            (6.0, 0.0, 0.0)
+            (7.2, 6.8, 10.4)
         }
     }
 
@@ -180,7 +180,7 @@ impl ReaderWindow {
 
     /// BlueReader's ribbon items after round 12's changes (windows built on it keep theirs).
     pub(crate) fn ribbon12(&self, items: Vec<(&'static str, Kind)>) -> Vec<(&'static str, Kind)> {
-        use Kind::{Big, Row, Sep};
+        use Kind::{Big, Sep};
         if self.profile.is_some() {
             return items;
         }
@@ -247,13 +247,13 @@ impl ReaderWindow {
                 ),
                 (
                     "comment.fdfMail",
-                    Row("mail", "pdfComment12.fdfMail", false),
+                    Big("mailComment", "pdfComment12.fdfMail", false),
                 ),
                 (
                     "menu.commentOptions",
-                    Row("commentOptions", "pdfComment12.manage", true),
+                    Big("commentOptions", "pdfComment12.manage", true),
                 ),
-                ("comment.keep", Row("pin", "pdfComment12.keep", false)),
+                ("comment.keep", Big("pin", "pdfComment12.keep", false)),
             ]);
         }
         out

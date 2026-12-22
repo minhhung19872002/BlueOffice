@@ -158,7 +158,7 @@ fn ribbon(tab: usize) -> Vec<(&'static str, Kind)> {
             ("sep5", Sep),
             (
                 "conv.preflight",
-                Big("validate", "pdfEditor.preflight", false),
+                Big("preflight", "pdfEditor.preflight", false),
             ),
             ("sep6", Sep),
         ]),
@@ -242,7 +242,7 @@ fn ribbon(tab: usize) -> Vec<(&'static str, Kind)> {
             ("comment.insert", Small("insertText")),
             ("sep2", Sep),
             ("tool.note", Big("note", "pdfReader.note", false)),
-            ("cm.file", Big("attach", "pdfEditor.file", false)),
+            ("cm.file", Big("fileAttach", "pdfEditor.file", false)),
             ("sep3", Sep),
             (
                 "cm.typewriter",
@@ -251,9 +251,9 @@ fn ribbon(tab: usize) -> Vec<(&'static str, Kind)> {
             ("tool.textbox", Big("textbox", "pdfEditor11.textbox", false)),
             ("cm.callout", Big("callout", "pdfEditor.callout", false)),
             ("sep4", Sep),
-            ("cm.drawing", Row("drawing", "pdfEditor.drawing", true)),
-            ("cm.pencil", Row("pencil", "pdfEditor.pencil", false)),
-            ("comment.eraser", Row("eraser", "pdfComment.eraser", false)),
+            ("cm.drawing", Big("drawing", "pdfEditor.drawing", true)),
+            ("cm.pencil", Big("pencil", "pdfEditor.pencil", false)),
+            ("comment.eraser", Big("eraser", "pdfComment.eraser", false)),
             ("sep5", Sep),
             (
                 "comment.areaHighlight",
@@ -270,20 +270,31 @@ fn ribbon(tab: usize) -> Vec<(&'static str, Kind)> {
                 Big("calculator", "pdfEditor.calculator", false),
             ),
             ("sep7", Sep),
-            ("cm.stamp", Row("stamp", "pdfEditor.stamp", true)),
+            ("cm.stamp", Big("stamp", "pdfEditor.stamp", true)),
             (
                 "cm.createMenu",
-                Row("createStamp", "pdfEditor.createStamp", true),
+                Big("createStamp", "pdfEditor.createStamp", true),
             ),
             ("sep8", Sep),
-            ("cm.summary", Row("summary", "pdfEditor.summarize", false)),
-            ("cm.import", Row("import", "pdfComment.import", false)),
-            ("cm.exportMenu", Row("export", "pdfComment.export", true)),
-            ("sep9", Sep),
+            ("cm.summary", Big("summary", "pdfEditor.summarize", false)),
             (
-                "panel.comments",
-                Big("comments", "pdfReader.commentList", false),
+                "cm.import",
+                Big("importComments", "pdfComment.import", false),
             ),
+            (
+                "cm.exportMenu",
+                Big("exportComments", "pdfComment.export", true),
+            ),
+            (
+                "comment.fdfMail",
+                Big("mailComment", "pdfComment12.fdfMail", false),
+            ),
+            // Holds the Comments List, whose panel also has its navigation icon.
+            (
+                "menu.commentOptions",
+                Big("commentOptions", "pdfComment12.manage", true),
+            ),
+            ("comment.keep", Big("pin", "pdfComment12.keep", false)),
             ("sep10", Sep),
         ]),
         // The reference editor's View tab: Read Mode, Reflow, Reverse View, Night Mode, Text
@@ -319,6 +330,11 @@ fn ribbon(tab: usize) -> Vec<(&'static str, Kind)> {
             (
                 "view.transitions",
                 Big("transitions", "pdfEditor.pageTransitions", false),
+            ),
+            ("sep5b", Sep),
+            (
+                "menu.assistant",
+                Big("assistant", "pdfView12.assistant", true),
             ),
             ("sep6", Sep),
             ("menu.read", Big("read", "pdfView.read", true)),
@@ -384,15 +400,16 @@ const LOOK: Look = Look {
     tab_gap: 25.6,
     underline_up: 4.8,
     body_h: 73.6,
-    icon: 28.8,
-    icon_y: 4.8,
+    // Round 18: 1.25 px lines, 30 px of ink.
+    icon: 31.2,
+    icon_y: 3.6,
     label: 16.2,
     label_y: 36.0,
     quick_x: 54.8,
     quick_step: 28.0,
     title_center: true,
     search_in_tabs: Some([38.4, 40.0, 90.4, 22.4]),
-    doc_tab_w: 140.0,
+    doc_tab_w: 150.4,
     chrome: Rgba(255, 255, 255, 255),
     edge: Rgba(224, 224, 224, 255),
     canvas: Rgba(240, 240, 240, 255),
@@ -405,13 +422,12 @@ const LOOK: Look = Look {
     strip: Rgba(226, 226, 226, 255),
     strip_lines: true,
     box_edge: Rgba(224, 224, 224, 255),
-    status_font: 17.0,
+    status_font: 16.0,
     body_gap: 4.0,
     // Reference: status bar 45 px, boxes 28 px high 4 px below its edge (125 %).
     status_box_h: 22.4,
     status_box_top: Some(3.2),
-    // The reference's toolbar icons are drawn with 1 px lines at 36 px.
-    icon_stroke: 0.66,
+    icon_stroke: 0.77,
     // Reference at 125 % with 110 % text: labels 9 % narrower than BlueReader's, buttons the
     // label plus 18 px, at least 49 px, side by side; 1 px before a separator, 8 px after
     // (Edit tab: Hand 14–65, Edit Text 131–179, separators at 123 and 470).
@@ -424,6 +440,18 @@ const LOOK: Look = Look {
     // One-line labels: about 12 px between neighbouring labels (Home: Select 111 →
     // SnapShot 123, Clipboard 270 → Bookmark 281).
     big_pad_one: 9.6,
+    tab_font: 16.0,
+    tab_ink: Rgba(96, 96, 96, 255),
+    underline_out: 3.2,
+    label_ink: Rgba(34, 34, 34, 255),
+    sep: Rgba(224, 224, 224, 255),
+    title_font: (16.0, false),
+    title_ink: None,
+    doc_tab_font: 15.0,
+    doc_tab_bold: true,
+    start_tab_w: 133.6,
+    tab_idle: Rgba(255, 255, 255, 255),
+    framed: false,
 };
 
 /// Editor tool that takes the document area's pointer input.
@@ -1832,7 +1860,11 @@ impl EditorWindow {
         if self.tools.reflow {
             self.r.on.insert("ed.reflow");
         }
-        self.r.tool_hidden = self.tool.is_some()
+        if self.r.assisting18() {
+            self.r.on.insert("menu.assistant");
+        }
+        self.r.tool_hidden = self.r.assisting18()
+            || self.tool.is_some()
             || self.comment.tool.is_some()
             || self.design.tool.is_some()
             || self.tools.tool.is_some();

@@ -12692,6 +12692,10 @@
     "properties": "Thuộc tính..."
   },
   "pdfTip": {
+    "ribbon.toggle": "Thu gọn hoặc hiện ribbon (Ctrl+F1)",
+    "menu.quick18": "Tuỳ chỉnh truy cập nhanh",
+    "menu.docTabs18": "Tài liệu đang mở",
+    "file.new18": "PDF trống mới",
     "help.manual": "Hướng dẫn sử dụng: chưa có trong bản này",
     "help.center": "Trung tâm trợ giúp: bản này chưa đặt địa chỉ hỗ trợ",
     "fill.check": "Dấu tích",
@@ -13886,6 +13890,11 @@
     "boldReveal": "Hiện đậm",
     "waveText": "Sóng",
     "customPath": "Đường tùy chỉnh"
+  },
+  "pdfRound18": {
+    "undo": "Hoàn tác",
+    "redo": "Làm lại",
+    "collapseRibbon": "Thu gọn ribbon"
   },
   "pdfView12": {
     "assistant": "Hỗ trợ xem",

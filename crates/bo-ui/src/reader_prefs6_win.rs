@@ -84,6 +84,8 @@ pub(crate) struct Prefs {
     pub search_case: bool,
     /// Speech › index into [`RATES`].
     pub speech_rate: usize,
+    /// Round 18. Commands shown in the title bar's quick access (one bit each).
+    pub quick: u8,
 }
 
 impl Default for Prefs {
@@ -102,6 +104,7 @@ impl Default for Prefs {
             search_whole: false,
             search_case: false,
             speech_rate: 2,
+            quick: u8::MAX,
         }
     }
 }
@@ -121,14 +124,15 @@ impl Prefs {
 ",
             self.skin
         ) + &format!(
-            "formsHighlight={}\nfsEscape={}\nfsClick={}\nhistory={}\nsearchWhole={}\nsearchCase={}\nspeechRate={}\n",
+            "formsHighlight={}\nfsEscape={}\nfsClick={}\nhistory={}\nsearchWhole={}\nsearchCase={}\nspeechRate={}\nquick={}\n",
             u8::from(self.forms_highlight),
             u8::from(self.fs_escape),
             u8::from(self.fs_click),
             HISTORY[self.history.min(HISTORY.len() - 1)],
             u8::from(self.search_whole),
             u8::from(self.search_case),
-            RATES[self.speech_rate.min(RATES.len() - 1)].1
+            RATES[self.speech_rate.min(RATES.len() - 1)].1,
+            self.quick
         )
     }
 
@@ -156,6 +160,7 @@ impl Prefs {
                 }
                 "searchWhole" => p.search_whole = v == "1",
                 "searchCase" => p.search_case = v == "1",
+                "quick" => p.quick = v.parse().unwrap_or(u8::MAX),
                 "speechRate" => {
                     let r: i32 = v.parse().unwrap_or(0);
                     p.speech_rate = RATES.iter().position(|x| x.1 == r).unwrap_or(2);
@@ -748,6 +753,7 @@ mod tests {
             search_whole: true,
             search_case: false,
             speech_rate: 4,
+            quick: 0b10_1011,
         };
         let t = p.to_text();
         assert!(t.contains("zoom=width") && t.contains("units=mm"));

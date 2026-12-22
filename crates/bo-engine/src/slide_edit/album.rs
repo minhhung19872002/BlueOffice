@@ -7,6 +7,7 @@
 //! `title`), its placeholders empty.
 
 use super::build;
+use bo_model::slide::{Bullet, ParaProps, Presentation, RunProps, ShapeNode};
 use bo_pptx::build::{DeckSpec, LayoutKind, SlideSpec};
 
 /// Widescreen slide size in EMU (§19.2.1.39 sldSz): 13.333 in × 7.5 in.
@@ -26,6 +27,7 @@ pub fn new_deck(title: &str) -> crate::Result<Vec<u8>> {
     let bytes =
         bo_pptx::build::build_pptx(&spec).map_err(|e| crate::EngineError::Format(e.to_string()))?;
     let mut pres = bo_pptx::read_pptx(&bytes)?;
+    title_layout_style(&mut pres);
     // The title slide gets the placeholders of its layout.
     if let Some(first) = pres.slides.first().cloned() {
         let mut slide = build::slide_from_layout(&pres, first.layout);
@@ -35,6 +37,41 @@ pub fn new_deck(title: &str) -> crate::Result<Vec<u8>> {
         pres.slides[0] = slide;
     }
     Ok(bo_pptx::write_pptx(&pres)?)
+}
+
+/// Title and subtitle of the title layout centred, 60 and 24 points, the subtitle without a
+/// bullet (§21.1.2.4.12 lstStyle, §21.1.2.4.13 lvl1pPr, §21.1.2.4.8 buNone).
+fn title_layout_style(pres: &mut Presentation) {
+    for layout in &mut pres.layouts {
+        if layout.kind.as_deref() != Some("title") {
+            continue;
+        }
+        for node in &mut layout.data.shapes {
+            let ShapeNode::Shape(s) = node else { continue };
+            let kind = s.nv.placeholder.as_ref().and_then(|p| p.kind.as_deref());
+            let size = match kind {
+                Some("ctrTitle") => 6000,
+                Some("subTitle") => 2400,
+                _ => continue,
+            };
+            let Some(text) = &mut s.text else { continue };
+            let mut first = ParaProps {
+                algn: Some("ctr".to_owned()),
+                ..ParaProps::default()
+            };
+            first.def_rpr = Some(RunProps {
+                sz: Some(size),
+                ..RunProps::default()
+            });
+            if kind == Some("subTitle") {
+                first.mar_l = Some(0);
+                first.indent = Some(0);
+                first.bullet = Some(Bullet::None);
+            }
+            let style = text.list_style.get_or_insert_with(Default::default);
+            style.levels[0] = Some(first);
+        }
+    }
 }
 
 impl crate::Engine {
@@ -61,6 +98,11 @@ mod tests {
     #[test]
     fn new_deck_has_one_title_slide_with_empty_placeholders() {
         let bytes = new_deck("Kỳ nghỉ hè").expect("deck");
+        // With `BO_STYLE_OUT` the file is also written there, for the schema validator.
+        if let Ok(dir) = std::env::var("BO_STYLE_OUT") {
+            std::fs::write(std::path::Path::new(&dir).join("new-deck.pptx"), &bytes)
+                .expect("write");
+        }
         let p = bo_pptx::read_pptx(&bytes).expect("read");
         assert_eq!(p.slides.len(), 1);
         assert_eq!((p.slide_size.cx, p.slide_size.cy), WIDE);
@@ -73,6 +115,14 @@ mod tests {
         let mut e = crate::Engine::with_bundled_fonts();
         e.open(&bytes, "album.pptx").expect("open");
         assert_eq!(e.slide_count(), 1);
+        // Both prompts are centred, the subtitle has no bullet.
+        let r = e.slide_command_json(r#"{"cmd":"state"}"#).expect("state");
+        let r: serde_json::Value = serde_json::from_str(&r).expect("json");
+        let looks = r["placeholderLooks"].as_array().expect("looks");
+        let of = |k: &str| looks.iter().map(|l| l[k].clone()).collect::<Vec<_>>();
+        assert_eq!(of("align"), ["center", "center"]);
+        assert_eq!(of("size"), [60.0, 24.0]);
+        assert_eq!(of("bullet"), [false, false]);
         let r = crate::Engine::new_deck_json(r#"{"cmd":"newDeck","title":"A"}"#)
             .expect("handled")
             .expect("ok");

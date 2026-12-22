@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { docCommand } from './docRibbon';
 
 // CORE-UI-001: contextual ribbon tabs, simplified ribbon, collapse / expand (Ctrl+F1).
 // CORE-UI-008: equation / ink / embedded object tabs, auto-hidden ribbon.
@@ -138,7 +139,7 @@ test('doc: an embedded object activates the Object tab', async ({ page }) => {
   page.on('pageerror', (e) => errors.push(e.message));
   await newDocument(page);
   await page.getByRole('tab', { name: 'Chèn' }).click();
-  await cmd(page, 'object.insert').click();
+  await (await docCommand(page, 'object.insert')).click();
   const dialog = page.getByTestId('object-insert-dialog');
   await dialog.getByTestId('object-insert-ok').click();
   await expect(dialog).toHaveCount(0);

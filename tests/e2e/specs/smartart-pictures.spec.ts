@@ -149,7 +149,7 @@ test('BlueDoc: a diagram is converted to a group of shapes, kept in the file', a
 
   // Convert to shapes: the frame is no diagram any more, its tab goes.
   await page.getByRole('tab', { name: NAME }).click();
-  await expect(cmd(page, 'smartart.toShapes')).toHaveText(/Chuyển thành hình/);
+  await expect(cmd(page, 'smartart.toShapes')).toHaveText(/Chuyển\s+thành\s+hình/);
   await cmd(page, 'smartart.toShapes').click();
   await expect(page.getByRole('tab', { name: NAME })).toHaveCount(0);
   // One undo step brings the diagram back; redo converts again.

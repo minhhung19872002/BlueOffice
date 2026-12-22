@@ -137,3 +137,36 @@
   font-size: 9px;
   font-family: var(--bo-font-ui, system-ui, sans-serif);
 }
+
+/* The Format Shape pane. */
+.pane {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
+  font-size: 13px;
+}
+
+.paneSection {
+  margin: 0;
+  padding: 0 0 10px;
+  border: 0;
+  border-bottom: 1px solid var(--bo-border, #d0d7de);
+}
+
+.paneSection legend {
+  padding: 0 0 6px;
+  font-weight: 600;
+}
+
+.pane input,
+.pane select {
+  min-width: 0;
+  min-height: 26px;
+}
+
+.paneHint {
+  margin: 0;
+  padding: 12px;
+  font-size: 13px;
+}

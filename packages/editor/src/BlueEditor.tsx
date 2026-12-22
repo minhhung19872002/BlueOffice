@@ -61,6 +61,7 @@ import {
   organizationOdf,
   policyBlocksCommand,
   emlDraftsProvider,
+  MODEL3D_FILES,
 } from '@blueoffice/platform';
 import {
   Ribbon,
@@ -165,6 +166,7 @@ import {
   ListIndentDecrease,
   ListIndentIncrease,
   ListOrdered,
+  Layers,
   Lock,
   Mails,
   Mail,
@@ -213,7 +215,6 @@ import {
   SquareFunction,
   TextCursorInput,
   History,
-  Braces,
   ListChecks,
   FileCode,
   AlignHorizontalSpaceAround,
@@ -258,6 +259,7 @@ import {
   arrangeGroup,
   designTab,
   layoutTab,
+  pictureTabGroups,
   PICTURE_ALIGNS,
   PICTURE_WRAPS,
   referencesTab,
@@ -268,6 +270,7 @@ import {
 } from './docRibbonTabs';
 import { noteTarget } from './NextNoteMenu';
 import { BookmarkDialog } from './BookmarkDialog';
+import { AltTextDialog, DocSelectionPane } from './DocSelectionPane';
 import { GoToDialog } from './GoToDialog';
 import {
   DEFAULT_LOOK_OPTIONS,
@@ -2480,6 +2483,32 @@ function EditorInner({
           fail('errors.image', e);
         }
       },
+    });
+    // Insert › 3D Models: the model drawn by the engine, as a picture.
+    r.register({
+      id: 'insert.model3d',
+      isEnabled: hasDoc,
+      run: async () => {
+        try {
+          const file = await platform.files.openFile(MODEL3D_FILES);
+          if (file) await controller.current?.insertImage(file.bytes, file.name);
+          view.current?.focus();
+        } catch (e) {
+          fail('errors.image', e);
+        }
+      },
+    });
+    // Layout / Picture Format › Arrange › Selection Pane, and Alt Text of the picture.
+    r.register({
+      id: 'layout.selectionPane',
+      isEnabled: hasDoc,
+      isChecked: (s) => s.taskPanes.includes('objects'),
+      run: (s) => store.setState({ taskPanes: togglePaneShown(s.taskPanes, 'objects') }),
+    });
+    r.register({
+      id: 'picture.altText',
+      isEnabled: (s) => hasDoc(s) && !!s.edit?.format.pictureTools,
+      run: () => store.setState({ dialog: 'altText' }),
     });
     // References › Table of Contents › Remove Table of Contents.
     r.register({
@@ -5128,7 +5157,7 @@ function EditorInner({
     ? [
         {
           ...picture.tab,
-          groups: [...picture.tab.groups, arrangeGroup(docRibbon, 'pictureArrange', false)],
+          groups: pictureTabGroups(docRibbon, picture.tab.groups),
         },
       ]
     : [];
@@ -5558,8 +5587,15 @@ function EditorInner({
           label: t('ribbon.groups.tables'),
           items: [
             item('insert.table', 'commands.insert.table', <Table size={ICON} />),
-            s('table.fromText', 'commands.table.fromText', <Table2 size={SMALL} />),
-            s('table.draw', 'commands.table.draw', <PencilLine size={SMALL} />),
+            {
+              ...s('insert.tableMenu', 'docRibbon.moreTables', <PencilLine size={SMALL} />),
+              enabled: !noDoc,
+              menuOnly: true,
+              menu: [
+                s('table.draw', 'commands.table.draw', <PencilLine size={SMALL} />),
+                s('table.fromText', 'commands.table.fromText', <Table2 size={SMALL} />),
+              ],
+            },
             {
               ...custom(
                 'insert.quickTables',
@@ -5584,7 +5620,7 @@ function EditorInner({
           id: 'illustrations',
           label: t('ribbon.groups.illustrations'),
           items: [
-            item('insert.image', 'commands.insert.image', <Image size={ICON} />),
+            item('insert.image', 'docRibbon.pictures', <Image size={ICON} />),
             {
               ...custom(
                 'insert.shapes',
@@ -5604,6 +5640,7 @@ function EditorInner({
               size: 'small' as const,
             },
             sl('insert.icon', 'commands.insert.icon', <Shapes size={SMALL} />),
+            sl('insert.model3d', 'docRibbon.models3d', null),
             sl('insert.smartart', 'commands.insert.smartart', <Network size={SMALL} />),
             sl('insert.chart', 'commands.insert.chart', <ChartColumn size={SMALL} />),
             ...(registry.has('insert.screenshot')
@@ -5642,11 +5679,7 @@ function EditorInner({
           id: 'insertComments',
           label: t('ribbon.groups.comments'),
           items: [
-            item(
-              'review.newComment',
-              'commands.review.newComment',
-              <MessageSquarePlus size={ICON} />,
-            ),
+            item('review.newComment', 'docRibbon.comment', <MessageSquarePlus size={ICON} />),
           ],
         },
         {
@@ -5737,6 +5770,7 @@ function EditorInner({
                   query={queryCommand}
                   page={blockPage}
                   actions={[
+                    blockAction('insert.field', 'commands.insert.field'),
                     blockAction('insert.autoText', 'commands.insert.autoText'),
                     blockAction('insert.saveBlock', 'commands.insert.saveBlock'),
                     blockAction('insert.blocksOrganizer', 'commands.insert.blocksOrganizer'),
@@ -5763,9 +5797,16 @@ function EditorInner({
             s('insert.dropCap', 'commands.insert.dropCap', <Type size={SMALL} />),
             s('insert.signatureLine', 'commands.insert.signatureLine', <PenLine size={SMALL} />),
             s('insert.dateTime', 'commands.insert.dateTime', <CalendarClock size={SMALL} />),
-            s('object.insert', 'commands.object.insert', <FileSpreadsheet size={SMALL} />),
-            s('insert.field', 'commands.insert.field', <Braces size={SMALL} />),
-            s('insert.textFromFile', 'commands.insert.textFromFile', <FileText size={SMALL} />),
+            {
+              // Object ▾: a new object or the text of a file.
+              ...s('insert.objectMenu', 'docRibbon.object', <FileSpreadsheet size={SMALL} />),
+              enabled: !noDoc,
+              menuOnly: true,
+              menu: [
+                s('object.insert', 'commands.object.insert', <FileSpreadsheet size={SMALL} />),
+                s('insert.textFromFile', 'commands.insert.textFromFile', <FileText size={SMALL} />),
+              ],
+            },
           ],
         },
         {
@@ -6176,6 +6217,20 @@ function EditorInner({
               closeTaskPane(id);
               focusDoc();
             }}
+          />
+        ),
+      });
+    } else if (id === 'objects') {
+      paneDefs.push({
+        id,
+        title: t('taskPane.selection.title'),
+        icon: <Layers size={14} aria-hidden />,
+        content: (
+          <DocSelectionPane
+            query={(c) => controller.current?.query(c) ?? Promise.resolve(null)}
+            run={(c) => void runCommand(c)}
+            // Every edit answers with a new result (an alternative text changes no page).
+            refreshKey={state.edit}
           />
         ),
       });
@@ -7315,6 +7370,13 @@ function EditorInner({
             )}
             {state.dialog === 'dateTime' && (
               <DateTimeDialog language={state.language} run={runCommand} onClose={closeDialog} />
+            )}
+            {state.dialog === 'altText' && (
+              <AltTextDialog
+                query={(c) => controller.current?.query(c) ?? Promise.resolve(null)}
+                run={runCommand}
+                onClose={closeDialog}
+              />
             )}
             {state.dialog === 'zoom' && (
               <ZoomDialog

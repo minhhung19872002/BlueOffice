@@ -796,4 +796,42 @@ export const DOC_COLOR_ICONS: Record<string, IconSpec> = {
       {line('M3 12h18M12 3c-5 5-5 13 0 18 5-5 5-13 0-18', BLUE)}
     </>,
   ),
+  // Picture Format
+  'doc.quickStyles': own(
+    'QuickStyles',
+    <>
+      {paper('M2.5 4h15v14h-15z')}
+      {solid('M4.5 16l4-5.5 3 3.5 1.5-1.5 2.5 3.5z', GREEN)}
+      <circle cx="13.5" cy="7.8" r="1.5" fill={ORANGE} stroke={ORANGE} />
+      {line('M20.5 9.5l-5 7.5', BLUE, 2.6)}
+      {solid('M14.8 17.5c-1.8 0-2 2-3.8 2.700 2.200 1.300 5 .6 5.200-1.700z', INK)}
+    </>,
+  ),
+  'doc.pictureBorder': own(
+    'PictureBorder',
+    <>
+      {solid('M3 18.5h18v3H3z', BLUE)}
+      {paper('M6 15.5l1-4L16.5 2l3 3L10 14.5z')}
+      {line('M14 4.5l3 3', BLUE)}
+    </>,
+  ),
+  'doc.pictureEffects': own(
+    'PictureEffects',
+    <>
+      {solid('M7 7h15v14H7z', SOFT)}
+      {paper('M3 3h15v14H3z')}
+      {solid('M5 15l4-5.5 3 3.5 1.5-1.5L16 15z', GREEN)}
+      <circle cx="13.5" cy="7" r="1.5" fill={ORANGE} stroke={ORANGE} />
+    </>,
+  ),
+  'doc.altText': own(
+    'AltText',
+    <>
+      {paper('M2.5 3h16v12h-16z')}
+      {solid('M4.5 13l4-5.5 3 3.5 1.5-1.5 3 3.5z', GREEN)}
+      <circle cx="14" cy="6.5" r="1.4" fill={ORANGE} stroke={ORANGE} />
+      {paper('M8.5 13.5h13v7.5h-13z')}
+      {line('M11 16h8M11 18.5h5', BLUE)}
+    </>,
+  ),
 };

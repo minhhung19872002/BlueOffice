@@ -17,6 +17,7 @@ import {
   ThemePartPanel,
   WatermarkPanel,
 } from './PageBackgroundDialogs';
+import { PictureBorderPanel, PictureEffectsPanel, QuickStylesPanel } from './PictureStyles';
 import { setupOf } from './Ruler';
 import styles from './Editor.module.css';
 import type { EditorState } from './store';
@@ -474,6 +475,7 @@ export function arrangeGroup(c: DocRibbonContext, id: string, large: boolean): R
   return {
     id,
     label: t('ribbon.groups.arrange'),
+    smallColumns: !large,
     items: [
       big('picture.position', 'docRibbon.position', 'doc.position'),
       drop(
@@ -496,6 +498,7 @@ export function arrangeGroup(c: DocRibbonContext, id: string, large: boolean): R
         entry('picture.order.backward', 'commands.arrange.backward', 'doc.backward'),
         entry('picture.order.back', 'commands.arrange.back', 'doc.backward'),
       ]),
+      layer('layout.selectionPane', 'docRibbon.selectionPane', 'doc.selectionPane'),
       drop(
         'picture.alignMenu',
         'commands.picture.align',
@@ -523,6 +526,48 @@ export function arrangeGroup(c: DocRibbonContext, id: string, large: boolean): R
       ),
     ],
   };
+}
+
+/**
+ * The Picture Format tab: the picture tools' own groups (Adjust, Size), with Picture Styles,
+ * Accessibility and Arrange between them.
+ */
+export function pictureTabGroups(c: DocRibbonContext, tools: RibbonGroup[]): RibbonGroup[] {
+  const { t, state } = c;
+  const { big, drop, small } = kit(c);
+  const enabled = { enabled: !!state.doc && !!state.edit?.format.pictureTools };
+  const send = (cmd: EditCommand) => void c.runFocus(cmd);
+  return [
+    ...tools.filter((g) => g.id !== 'pictureSize'),
+    {
+      id: 'pictureStyles',
+      label: t('docRibbon.groups.pictureStyles'),
+      smallColumns: true,
+      items: [
+        drop('picture.quickStyles', 'pictureStyles.quick', 'doc.quickStyles', [], {
+          ...enabled,
+          menuContent: (close) => <QuickStylesPanel send={send} close={close} />,
+        }),
+        drop('picture.border', 'pictureStyles.border', 'doc.pictureBorder', [], {
+          ...small,
+          ...enabled,
+          menuContent: (close) => <PictureBorderPanel send={send} close={close} />,
+        }),
+        drop('picture.effects', 'pictureStyles.effects', 'doc.pictureEffects', [], {
+          ...small,
+          ...enabled,
+          menuContent: (close) => <PictureEffectsPanel send={send} close={close} />,
+        }),
+      ],
+    },
+    {
+      id: 'pictureAccessibility',
+      label: t('docRibbon.groups.accessibility'),
+      items: [big('picture.altText', 'docRibbon.altText', 'doc.altText')],
+    },
+    arrangeGroup(c, 'pictureArrange', false),
+    ...tools.filter((g) => g.id === 'pictureSize'),
+  ];
 }
 
 /** The References tab. */
@@ -955,6 +1000,7 @@ export function searchOnlyTab(c: DocRibbonContext): RibbonTab {
         items: [
           item('layout.pageSetup', 'commands.layout.pageSetup', null),
           item('references.convertNotes', 'commands.references.convertNotes', null),
+          item('insert.field', 'commands.insert.field', null),
         ],
       },
     ],

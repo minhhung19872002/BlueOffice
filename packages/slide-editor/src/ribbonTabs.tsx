@@ -24,9 +24,20 @@ import {
   toSec,
   transitionDirs,
 } from './AnimationPane';
+import type { SmartArtPreviewLoader } from '@blueoffice/editor';
+import { COLOR_MODES, type ColorMode } from './colorMode';
 import { CASE_MODES } from './editing';
 import styles from './ribbonTabs.module.css';
 import { BackgroundColor, type MasterState } from './masterView';
+import {
+  EffectsPanel,
+  QuickStylesPanel,
+  ToDiagramPanel,
+  WordArtPanel,
+  canConvert,
+  styleItems,
+  type GalleryLoader,
+} from './styleTools';
 import { TRANSITION_GROUPS } from './transitionFx';
 
 /**
@@ -55,6 +66,9 @@ export interface RibbonContext {
     hasSelection: boolean;
     isShape?: boolean;
     mergeable?: boolean;
+    multi?: boolean;
+    styleable?: boolean;
+    pageMaster?: unknown;
     transition?: string;
   };
   edit: SlideEditResult | null;
@@ -62,6 +76,10 @@ export interface RibbonContext {
   exec: (id: string) => void;
   /** Slides selected in the slide pane. */
   slides: number[];
+  /** What the style galleries show in this slide's theme. */
+  gallery?: GalleryLoader;
+  /** Thumbnails of the smart diagram layouts. */
+  diagrams?: SmartArtPreviewLoader;
 }
 
 /** Drawings of commands whose icon in the set belongs to another app or has one colour. */
@@ -70,6 +88,16 @@ export const SLIDE_ICONS: Record<string, string> = {
   'format.shrink': 'format.shrinkStep',
   'format.clearChar': 'format.clear',
   'insert.picture': 'insert.image',
+  'insert.screenshot': 'slide.screenshot',
+  'insert.screenRecording': 'slide.screenRecording',
+  'insert.video': 'slide.video',
+  'insert.audio': 'slide.audio',
+  'file.saveAsShow': 'slide.saveShow',
+  'file.exportVideo': 'slide.exportVideo',
+  'file.checkUpdates': 'slide.whatsNew',
+  'help.search': 'slide.help',
+  'help.training': 'slide.training',
+  'options.shortcuts': 'slide.shortcuts',
   'insert.headerFooter': 'slide.headerFooter',
   'insert.dateTime': 'slide.date',
   'insert.slideNumber': 'slide.number',
@@ -637,6 +665,25 @@ function arrangeMenu(c: RibbonContext): RibbonItem {
   ]);
 }
 
+const noGallery: GalleryLoader = () => Promise.resolve(null);
+
+/** Quick Styles ▾: the shape styles of the theme. */
+function quickStylesMenu(c: RibbonContext): RibbonItem {
+  const items = styleItems(c.t, c.item).quick();
+  return kit(c).drop(
+    'slide.quickStyles',
+    c.t('slideStyles.quickStyles'),
+    'slide.quickStyles',
+    items,
+    {
+      enabled: !!c.state.styleable,
+      menuContent: (close) => (
+        <QuickStylesPanel t={c.t} items={items} load={c.gallery ?? noGallery} close={close} />
+      ),
+    },
+  );
+}
+
 /** An icon over a bar of the colour in use (font colour, highlight). */
 function colorIcon(name: string, hex: string | null | undefined, fallback: string) {
   return (
@@ -664,6 +711,7 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
   const f = edit?.format;
   const text = state.hasText;
   const more = t('slideRibbon.moreColors');
+  const diagrams = styleItems(t, item).diagrams();
   const colorDrop = (
     id: string,
     label: string,
@@ -744,6 +792,7 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
         items: [
           newSlide(c),
           { ...layoutMenu(c, 'small'), labelled: true },
+          named('slide.reset', t('slideStyles.reset'), { tooltip: t('slideStyles.resetTip') }),
           drop('slide.section', t('slideRibbon.section'), 'slide.section', sectionItems(c), {
             size: 'small',
             labelled: true,
@@ -817,6 +866,11 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
       {
         id: 'paragraph',
         label: t('slideEditor.groupParagraph'),
+        launcher: {
+          id: 'format.paragraphDialog',
+          label: t('slideFormat.paragraph'),
+          onSelect: () => exec('format.paragraphDialog'),
+        },
         items: [
           tiny('format.bullets', t('slideEditor.bullets'), { row: 1, checked: !!f?.bullets }),
           tiny('format.numbering', t('slideEditor.numbering'), { row: 1, checked: !!f?.numbering }),
@@ -861,14 +915,34 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
             TEXT_ANCHORS.map((a) => item(`format.anchor.${a}`, t(`slideRibbon.anchor.${a}`), null)),
             { size: 'small', labelled: true, aside: true, enabled: text },
           ),
+          drop('format.toDiagramMenu', t('slideStyles.toDiagram'), 'slide.toDiagram', diagrams, {
+            size: 'small',
+            labelled: true,
+            aside: true,
+            enabled: canConvert(state),
+            menuContent: (close) => (
+              <ToDiagramPanel
+                t={t}
+                items={new Map(diagrams.map((i) => [i.id, i]))}
+                load={c.diagrams ?? (() => Promise.resolve([]))}
+                close={close}
+              />
+            ),
+          }),
         ],
       },
       {
         id: 'drawing',
         label: t('slideEditor.groupDrawing'),
+        launcher: {
+          id: 'format.shapePane',
+          label: t('slideFormat.shape'),
+          onSelect: () => exec('format.shapePane'),
+        },
         items: [
           shapesMenu(c),
           arrangeMenu(c),
+          quickStylesMenu(c),
           {
             ...colorDrop(
               'format.fill',
@@ -912,7 +986,15 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
         label: t('slideEditor.groupEdit'),
         items: [
           named('edit.find', t('commands.edit.find')),
-          named('edit.replace', t('commands.edit.replace')),
+          named('edit.replace', t('commands.edit.replace'), {
+            menu: [
+              item('edit.replace', t('commands.edit.replace'), null),
+              {
+                ...item('edit.replaceFonts', t('slideFormat.replaceFontsMenu'), null),
+                iconName: 'format.fontDialog',
+              },
+            ],
+          }),
           drop(
             'slide.select',
             t('slideRibbon.select'),
@@ -1023,10 +1105,31 @@ function sectionItems({ t, item }: RibbonContext): RibbonItem[] {
   ).map((k) => item(`section.${k}`, t(`slideEditor.sections.${k}`), null));
 }
 
+/** Screenshot ▾: a whole window or screen, or a part of it. */
+export function screenshotMenu({ t, item }: RibbonContext, size: 'large' | 'small'): RibbonItem {
+  return {
+    ...item('insert.screenshot', t('commands.insert.screenshot'), null, size),
+    labelled: size === 'small',
+    menu: [
+      item('insert.screenshot', t('slideStyles.screenshotWhole'), null),
+      {
+        ...item('insert.screenClipping', t('commands.insert.screenClipping'), null),
+        iconName: 'insert.screenshot',
+      },
+    ],
+  };
+}
+
 /** The Insert tab. */
-export function insertTab(c: RibbonContext, zoomItems: RibbonItem[]): RibbonTab {
+export function insertTab(
+  c: RibbonContext,
+  zoomItems: RibbonItem[],
+  /** Windows and screens can be captured here. */
+  capture = false,
+): RibbonTab {
   const { t, item } = c;
   const { named, tiny, split, drop } = kit(c);
+  const wordArt = styleItems(t, item).wordArt('insert');
   return {
     id: 'insert',
     label: t('ribbon.tabs.insert'),
@@ -1042,6 +1145,7 @@ export function insertTab(c: RibbonContext, zoomItems: RibbonItem[]): RibbonTab 
         label: t('slideRibbon.images'),
         items: [
           item('insert.picture', t('slideEditor.picture'), null),
+          ...(capture ? [screenshotMenu(c, 'small')] : []),
           named('insert.photoAlbum', t('slideEditor.album.command')),
         ],
       },
@@ -1082,6 +1186,11 @@ export function insertTab(c: RibbonContext, zoomItems: RibbonItem[]): RibbonTab 
         items: [
           item('insert.textBox', t('slideEditor.textBox'), null),
           item('insert.headerFooter', t('slideRibbon.headerFooter'), null),
+          drop('insert.wordArtMenu', t('slideStyles.wordArt'), 'slide.wordArt', wordArt, {
+            menuContent: (close) => (
+              <WordArtPanel items={wordArt} load={c.gallery ?? noGallery} close={close} />
+            ),
+          }),
           tiny('insert.dateTime', t('slideRibbon.dateTime')),
           tiny('insert.slideNumber', t('slideRibbon.slideNumber')),
           tiny('object.insert', t('commands.object.insert'), {
@@ -1137,6 +1246,7 @@ export function designTab(c: RibbonContext): RibbonTab {
     ),
     iconName: '',
   }));
+  const effects = styleItems(t, item).effects();
   const themeFile = item('design.themeFile', t('slideEditor.design.themeFile'), null);
   const label = t('slideEditor.design.groupThemes');
   const hide = `design.hideGraphics.${state.hideGraphics ? 'off' : 'on'}`;
@@ -1185,6 +1295,12 @@ export function designTab(c: RibbonContext): RibbonTab {
         items: [
           drop('design.colorsMenu', t('slideRibbon.colors'), 'slide.themeColors', colors),
           drop('design.fontsMenu', t('slideRibbon.fonts'), 'slide.themeFonts', fonts),
+          drop('design.effectsMenu', t('slideStyles.effects'), 'slide.themeEffects', effects, {
+            enabled: state.hasDeck && !state.pageMaster,
+            menuContent: (close) => (
+              <EffectsPanel items={effects} load={c.gallery ?? noGallery} close={close} />
+            ),
+          }),
           drop(
             'design.backgroundMenu',
             t('slideRibbon.background'),
@@ -1728,7 +1844,11 @@ export interface ViewAids {
 }
 
 /** The View tab. */
-export function viewTab(c: RibbonContext, aids: ViewAids): RibbonTab {
+export function viewTab(
+  c: RibbonContext,
+  aids: ViewAids,
+  colorMode: ColorMode = 'color',
+): RibbonTab {
   const { t, item } = c;
   const { named, check, drop } = kit(c);
   return {
@@ -1769,6 +1889,14 @@ export function viewTab(c: RibbonContext, aids: ViewAids): RibbonTab {
         id: 'zoom',
         label: t('ribbon.groups.zoom'),
         items: [item('view.fitWindow', t('commands.view.fitSlide'), null)],
+      },
+      {
+        id: 'colorMode',
+        label: t('slideColor.group'),
+        items: COLOR_MODES.map((m) => ({
+          ...item(`view.${m}`, t(`slideColor.${m}`), null, 'small', colorMode === m),
+          labelled: true,
+        })),
       },
       {
         id: 'window',

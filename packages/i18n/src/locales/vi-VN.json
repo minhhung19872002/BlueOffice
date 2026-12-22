@@ -6690,6 +6690,16 @@
   },
   "cite": {
     "style": "Kiểu",
+    "shortStyles": {
+      "APA": "APA",
+      "MLA": "MLA",
+      "Chicago": "Chicago",
+      "IEEE": "IEEE",
+      "Harvard": "Harvard",
+      "ISO690": "ISO 690",
+      "ISO690Numeric": "ISO 690 (1)",
+      "VNThesis": "Luận văn"
+    },
     "styles": {
       "APA": "APA (ấn bản 7)",
       "MLA": "MLA (ấn bản 9)",
@@ -18176,6 +18186,33 @@
       "merge": {
         "title": "Thư gửi nhiều người",
         "mailings_wizard": "Làm theo các bước trộn thư: người nhận, trường, xem trước và hoàn tất."
+      },
+      "slides": {
+        "title": "Slide",
+        "slide_new": "Thêm slide; mũi tên dưới nút cho chọn bố cục.",
+        "slide_reset": "Đưa các khung giữ chỗ của slide về đúng bố cục.",
+        "view_sorter": "Xem mọi slide cùng lúc và sắp lại thứ tự.",
+        "design_slideSize": "Chọn khổ rộng, khổ chuẩn hoặc khổ riêng."
+      },
+      "objects": {
+        "title": "Hình, biểu đồ và sơ đồ",
+        "insert_picture": "Chèn ảnh từ thiết bị này.",
+        "insert_chart": "Chèn biểu đồ rồi nhập số liệu của bạn.",
+        "insert_smartart": "Trình bày danh sách hoặc quy trình bằng sơ đồ.",
+        "design_ideas": "Xem gợi ý sắp xếp cho slide này."
+      },
+      "motion": {
+        "title": "Chuyển slide và hiệu ứng",
+        "transition_fade": "Cho slide này hiện dần khi chuyển tới.",
+        "anim_in_fade": "Cho đối tượng đang chọn hiện dần.",
+        "anim_preview": "Xem thử hiệu ứng của slide."
+      },
+      "present": {
+        "title": "Trình chiếu",
+        "show_setup": "Chọn cách trình chiếu: có người nói, xem trong cửa sổ hoặc tự chạy.",
+        "show_rehearse": "Tập nói và ghi lại thời gian của từng slide.",
+        "show_recordFromCurrent": "Ghi lời thuyết minh, nét mực và thời gian.",
+        "show_fromStart": "Bắt đầu trình chiếu từ slide đầu."
       }
     }
   },
@@ -18746,7 +18783,8 @@
       "markup": "Đánh dấu",
       "immersive": "Tập trung",
       "pageMovement": "Lật trang",
-      "macros": "Macro"
+      "macros": "Macro",
+      "pictureStyles": "Kiểu ảnh"
     },
     "browseThemes": "Mở tệp chủ đề…",
     "saveTheme": "Lưu chủ đề hiện tại…",
@@ -18844,7 +18882,14 @@
     "navigationPane": "Ngăn điều hướng",
     "switchWindows": "Chuyển cửa sổ",
     "macros": "Macro",
-    "theme": "Sáng / Tối"
+    "theme": "Sáng / Tối",
+    "altText": "Văn bản thay thế",
+    "selectionPane": "Ngăn vùng chọn",
+    "models3d": "Mô hình 3D",
+    "pictures": "Ảnh",
+    "comment": "Chú thích mới",
+    "object": "Đối tượng",
+    "moreTables": "Vẽ hoặc chuyển đổi"
   },
   "sheetConnections": {
     "title": "Kết nối hiện có",
@@ -18939,5 +18984,191 @@
     "fit": "Vừa vùng chọn",
     "custom": "Tuỳ chỉnh:",
     "range": "Nhập một số từ {{min}} đến {{max}}."
+  },
+  "slideStyles": {
+    "quickStyles": "Kiểu nhanh",
+    "shapeStyles": "Kiểu hình",
+    "themeStyles": "Kiểu theo chủ đề",
+    "presets": "Kiểu dựng sẵn",
+    "sample": "Abc",
+    "quickName": "{{look}}, {{color}}",
+    "dark": "màu tối",
+    "accent": "màu nhấn {{n}}",
+    "row": {
+      "0": "Viền màu",
+      "1": "Tô màu",
+      "2": "Tô màu, viền sáng",
+      "3": "Hiệu ứng nhẹ",
+      "4": "Hiệu ứng vừa",
+      "5": "Hiệu ứng mạnh",
+      "6": "Chỉ có viền",
+      "7": "Tô trong suốt",
+      "8": "Tô chuyển sắc"
+    },
+    "reset": "Đặt lại",
+    "resetTip": "Đưa vị trí, kích thước và định dạng của các khung giữ chỗ về như bố cục",
+    "effects": "Hiệu ứng",
+    "wordArt": "Chữ nghệ thuật",
+    "wordArtStyles": "Kiểu chữ nghệ thuật",
+    "wordArtN": "Kiểu chữ nghệ thuật {{n}}",
+    "wordArtText": "Chữ của bạn ở đây",
+    "clearWordArt": "Xoá kiểu chữ nghệ thuật",
+    "toDiagram": "Chuyển thành sơ đồ",
+    "screenshotWhole": "Cửa sổ hoặc màn hình…"
+  },
+  "slideMonitor": {
+    "monitor": "Màn hình:",
+    "automatic": "Tự động",
+    "primary": "Màn hình {{n}} (chính)",
+    "screen": "Màn hình {{n}}",
+    "usePresenter": "Dùng dạng xem người thuyết trình"
+  },
+  "slideColor": {
+    "group": "Màu / Thang xám",
+    "color": "Màu",
+    "grayscale": "Thang xám",
+    "blackWhite": "Đen trắng"
+  },
+  "recordTab": {
+    "tab": "Ghi",
+    "content": "Nội dung",
+    "media": "Đa phương tiện tự phát",
+    "save": "Lưu",
+    "screen": "Quay màn hình",
+    "video": "Video",
+    "audio": "Âm thanh",
+    "saveShow": "Lưu thành bản trình chiếu",
+    "exportVideo": "Xuất thành video",
+    "recording": "Đang quay màn hình · {{time}}",
+    "stop": "Dừng"
+  },
+  "slideFormat": {
+    "paragraph": "Đoạn văn",
+    "alignment": "Căn lề",
+    "beforeText": "Trước văn bản (cm)",
+    "special": "Đặc biệt",
+    "none": "(không có)",
+    "firstLine": "Dòng đầu",
+    "hanging": "Treo",
+    "by": "Khoảng (cm)",
+    "spaceBefore": "Cách trước (pt)",
+    "spaceAfter": "Cách sau (pt)",
+    "lineSpacing": "Giãn dòng",
+    "multiple": "Bội số",
+    "exactly": "Chính xác (pt)",
+    "at": "Giá trị",
+    "replaceFonts": "Thay phông chữ",
+    "replaceFontsMenu": "Thay phông chữ…",
+    "replaceFrom": "Thay",
+    "replaceTo": "Bằng",
+    "replace": "Thay",
+    "close": "Đóng",
+    "shape": "Định dạng hình",
+    "selectOne": "Chọn một đối tượng để định dạng.",
+    "fill": "Màu tô",
+    "line": "Đường viền",
+    "size": "Kích thước",
+    "position": "Vị trí",
+    "fillKind": "Kiểu tô",
+    "lineKind": "Kiểu viền",
+    "noFill": "Không tô",
+    "noLine": "Không viền",
+    "solid": "Một màu",
+    "other": "Khác",
+    "color": "Màu",
+    "width": "Độ dày (pt)",
+    "h": "Cao (cm)",
+    "w": "Rộng (cm)",
+    "rot": "Xoay (°)",
+    "x": "Ngang (cm)",
+    "y": "Dọc (cm)"
+  },
+  "pictureStyles": {
+    "quick": "Kiểu nhanh",
+    "border": "Viền ảnh",
+    "effects": "Hiệu ứng ảnh",
+    "weight": "Độ dày",
+    "dashes": "Nét đứt",
+    "look": {
+      "whiteFrame": "Khung trắng",
+      "thickBlack": "Khung đen dày",
+      "shadow": "Bóng mềm",
+      "softEdge": "Mép mềm",
+      "softOval": "Bầu dục mép mềm",
+      "roundedReflection": "Bo góc, phản chiếu",
+      "tiltedFrame": "Khung trắng, ngả sau",
+      "reflection": "Phản chiếu",
+      "greyBevel": "Khung nổi xám",
+      "darkBevel": "Khung nổi sẫm",
+      "ovalFrame": "Khung bầu dục trắng",
+      "turnedLeft": "Xoay sang trái",
+      "turnedRight": "Xoay sang phải",
+      "roundedFrame": "Khung bo góc, phản chiếu",
+      "thinLine": "Viền mảnh, bóng trong",
+      "softRounded": "Bo góc, mép mềm"
+    },
+    "dash": {
+      "solid": "Liền",
+      "sysDot": "Chấm",
+      "sysDash": "Gạch ngắn",
+      "dash": "Gạch",
+      "dashDot": "Gạch chấm",
+      "lgDash": "Gạch dài",
+      "lgDashDot": "Gạch dài chấm"
+    },
+    "kind": {
+      "preset": "Mẫu sẵn",
+      "shadow": "Bóng",
+      "reflection": "Phản chiếu",
+      "glow": "Phát sáng",
+      "softEdge": "Mép mềm",
+      "bevel": "Vát cạnh",
+      "rotation": "Xoay 3D"
+    },
+    "no": "Không có: {{effect}}",
+    "presetN": "Mẫu {{n}}",
+    "outer": "Bóng ngoài, {{side}}",
+    "inner": "Bóng trong, {{side}}",
+    "side": {
+      "topLeft": "trên trái",
+      "top": "trên",
+      "topRight": "trên phải",
+      "left": "trái",
+      "center": "giữa",
+      "right": "phải",
+      "bottomLeft": "dưới trái",
+      "bottom": "dưới",
+      "bottomRight": "dưới phải"
+    },
+    "reflect": {
+      "tight": "Ngắn",
+      "half": "Một nửa",
+      "full": "Toàn bộ"
+    },
+    "touching": "chạm ảnh",
+    "gap": "cách {{n}} pt",
+    "bevel": {
+      "circle": "Tròn",
+      "relaxedInset": "Lõm nhẹ",
+      "cross": "Chữ thập",
+      "coolSlant": "Nghiêng",
+      "angle": "Góc cạnh",
+      "softRound": "Tròn mềm",
+      "convex": "Lồi",
+      "slope": "Dốc",
+      "divot": "Hõm",
+      "riblet": "Gân",
+      "hardEdge": "Cạnh sắc",
+      "artDeco": "Bậc thang"
+    },
+    "object": {
+      "picture": "Ảnh {{n}}",
+      "shape": "Hình {{n}}",
+      "textBox": "Hộp văn bản {{n}}",
+      "embedded": "Đối tượng {{n}}"
+    },
+    "noObjects": "Tài liệu này chưa có ảnh, hình hay hộp văn bản.",
+    "altHint": "Mô tả ảnh cho người không nhìn thấy",
+    "cancel": "Huỷ"
   }
 }

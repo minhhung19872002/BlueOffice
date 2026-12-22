@@ -1263,6 +1263,8 @@ export type EditCommand =
   /** Check document (CORE-INSPECT-001): `inspect`, `inspectRemove`, `inspectKeep` → `inspection`. */
   | InspectCommand
   | { cmd: 'inspectFix'; fix: InspectFix }
+  /** Drawing objects of the document → `objects` (Selection pane). */
+  | { cmd: 'docObjects' }
   /** View layouts, formatting marks, outline, navigation-pane results. */
   | ViewCommand
   /** Layout tab state (columns, line numbers, hyphenation, text direction, drop cap). */
@@ -1658,6 +1660,8 @@ export interface EditResult {
   design?: DesignState;
   /** Protection state (security commands; after edits while regions are shown). */
   security?: import('./security').SecurityInfo;
+  /** Drawing objects of the document (`docObjects`). */
+  objects?: import('./picture').DocObject[];
   /** The picture at the selection (picture tools commands, CORE-PIC-001). */
   picture?: import('./picture').PictureInfo;
   /** Custom XML parts (`customXml*` commands, §15.2.4). */
@@ -2186,6 +2190,14 @@ export interface SlideFormatState {
   doubleStrike?: boolean;
   /** Text shadow (sent only when on). */
   shadow?: boolean;
+  /** Indents and spacing in points (`null`: given in percent; `lineExact`: not exact). */
+  paragraph?: {
+    beforeText: number;
+    firstLine: number;
+    spaceBefore: number | null;
+    spaceAfter: number | null;
+    lineExact: number | null;
+  };
 }
 
 /** Text being edited inside a shape (offsets in UTF-16 code units). */
@@ -2377,6 +2389,8 @@ export type SlideCommand =
   | import('./slideZoom').SlideZoomCommand
   /** Design suggestions of the current slide (CORE-DESIGN-001). */
   | import('./designIdeas').SlideDesignCommand
+  /** Quick styles, WordArt, theme effects, reset, text to SmartArt. */
+  | import('./slideStyles').SlideStyleCommand
   /** Spelling and grammar of the deck (CORE-SPELL-006). */
   | import('./spelling').SlideSpellCommand
   /** Compare with another version of the deck (CORE-VERSION-001) → `DeckCompareResult`. */
@@ -3169,7 +3183,14 @@ export interface SlideEditResult {
   selection: SlideShapeInfo[];
   bounds: SlideBox | null;
   handles: SlideHandle[];
+  /** Empty placeholders of the slide. */
   placeholders: SlideBox[];
+  /** Type of each of them (ST_PlaceholderType; `filled` on a master page). */
+  placeholderKinds?: string[];
+  /** The layout's own prompt of each, empty for the standard one; absent when none has one. */
+  placeholderPrompts?: string[];
+  /** How the prompt of each is written. */
+  placeholderLooks?: import('./slideStyles').SlidePromptLook[];
   dirty: number[];
   slidesChanged: boolean;
   modified: boolean;
@@ -3293,6 +3314,12 @@ export interface SlideEditResult {
   zoom?: import('./slideZoom').SlideZoomInfo;
   /** Answer of `designIdeas` (CORE-DESIGN-001). */
   designIdeas?: import('./designIdeas').SlideDesignIdeas;
+  /** Answer of `styleGallery` and `themeEffects`. */
+  styleGallery?: import('./slideStyles').SlideStyleGallery;
+  /** Answer of `fontsUsed`. */
+  fontsUsed?: string[];
+  /** Answer of `shapeFormat`; absent unless one shape is selected. */
+  shapeFormat?: import('./slideStyles').SlideShapeFormat;
 }
 
 // ---------------------------------------------------------------- services
@@ -3738,6 +3765,15 @@ export interface HostFileLink {
 /** How a {@link ShellIntegration.shareFile} ended. */
 export type ShareOutcome = 'shared' | 'cancelled' | 'unsupported';
 
+/** A screen being recorded ({@link ShellIntegration.recordScreen}). */
+export interface ScreenRecorder {
+  /** Ends the recording; `done` resolves with it. */
+  stop(): void;
+  /** Ends it and drops what was recorded; `done` resolves with null. */
+  cancel(): void;
+  readonly done: Promise<{ bytes: Uint8Array; mime: string } | null>;
+}
+
 export interface ShellIntegration {
   recentFiles(): Promise<RecentFile[]>;
   addRecentFile(file: RecentFile): Promise<void>;
@@ -3775,6 +3811,11 @@ export interface ShellIntegration {
    * webview's own picker); null when cancelled. Absent where screens cannot be captured.
    */
   captureScreen?(): Promise<Uint8Array | null>;
+  /**
+   * Record › Screen Recording: a video of a window or screen the person picks, until
+   * `stop` or until they end the sharing; null when cancelled. Absent where it cannot be done.
+   */
+  recordScreen?(): Promise<ScreenRecorder | null>;
   /** Sign-in redirects to the app (`bluedoc://auth?code=…&state=…`). */
   onAuthCallback?(handler: (url: string) => void): () => void;
 }

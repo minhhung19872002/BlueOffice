@@ -48,16 +48,22 @@ pub mod outline;
 pub mod page_master;
 pub mod picture;
 pub mod present;
+pub mod prompts;
 pub mod record;
+pub mod replace_fonts;
+mod reset;
 pub mod reuse;
 pub mod rich;
 pub mod sections;
+pub mod shape_box;
 pub mod shape_props;
 pub mod show;
 pub mod smartart;
 pub mod spell;
+pub mod style_cmds;
 pub mod table;
 pub mod text;
+mod to_smartart;
 pub mod video;
 pub mod views;
 pub mod zoom;
@@ -1295,6 +1301,9 @@ pub struct SlideEditResult {
     /// placeholder when it has `hasCustomPrompt` (§19.3.1.36 ph), empty for the default prompt.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub placeholder_prompts: Vec<String>,
+    /// How the prompt of each empty placeholder is written.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub placeholder_looks: Vec<prompts::PromptLook>,
     /// Slides whose display list changed.
     pub dirty: Vec<usize>,
     /// The slide list changed (count or order).
@@ -1443,6 +1452,15 @@ pub struct SlideEditResult {
     /// Answer of `designIdeas` (CORE-DESIGN-001).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub design_ideas: Option<designer::DesignIdeasOut>,
+    /// Answer of `styleGallery` and `themeEffects`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub style_gallery: Option<Box<style_cmds::StyleGalleryOut>>,
+    /// Answer of `fontsUsed`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fonts_used: Option<Vec<String>>,
+    /// Answer of `shapeFormat`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shape_format: Option<Box<shape_box::ShapeFormat>>,
 }
 
 /// System clipboard content of a copy: plain text and a PNG (base64).
@@ -1594,7 +1612,14 @@ impl Outcome {
             match op {
                 SlideOp::Slides { .. } => self.all = true,
                 SlideOp::Parts { .. } => self.parts = true,
-                SlideOp::Pres { .. } => {}
+                // What every slide draws with: also when undone outside the master view.
+                SlideOp::Pres { before, after } => {
+                    self.all |= before.themes != after.themes
+                        || before.masters != after.masters
+                        || before.layouts != after.layouts
+                        || before.slide_size != after.slide_size
+                        || before.default_text_style != after.default_text_style;
+                }
                 _ => {
                     if let Some(s) = op.touched_slide() {
                         self.touched.insert(s);
@@ -4198,6 +4223,11 @@ impl Engine {
             let r = self.slide_props_command(pc)?;
             return Ok(serde_json::to_string(&r).unwrap_or_default());
         }
+        // Quick styles, WordArt, theme effects, reset, text to SmartArt.
+        if let Some(sc) = style_cmds::StyleCommand::parse(json) {
+            let r = self.slide_style_command(sc?)?;
+            return Ok(serde_json::to_string(&r).unwrap_or_default());
+        }
         // Hyperlinks and actions (SLIDE-ACTION-001).
         if let Some(ac) = serde_json::from_str::<serde_json::Value>(json)
             .ok()
@@ -6092,6 +6122,7 @@ impl Engine {
             many => Rect::union_all(many.iter().map(|p| p.b.bounds())).map(BoxR::from_rect),
         };
         let mut placeholder_prompts = Vec::new();
+        let mut placeholder_looks = Vec::new();
         // A handout / notes master page outlines every placeholder, filled or not
         // (reference: the date and page number boxes are dashed too).
         let all_outlined = ed.page.is_some();
@@ -6105,6 +6136,7 @@ impl Engine {
                     let empty = s.text.as_ref().is_none_or(|t| t.text().trim().is_empty());
                     s.nv.placeholder.as_ref().map(|ph| {
                         placeholder_prompts.push(custom_prompt(pres, slide, ph));
+                        placeholder_looks.push(prompts::look(pres, slide, s));
                         // A filled one (master page only) gets no prompt: kind "filled".
                         let kind = if empty {
                             ph.kind.clone().unwrap_or_else(|| "obj".to_owned())
@@ -6129,6 +6161,7 @@ impl Engine {
             placeholders,
             placeholder_kinds,
             placeholder_prompts,
+            placeholder_looks,
             dirty,
             slides_changed: out.all,
             modified: ed.is_modified() || self.sec.dirty(),
@@ -6212,6 +6245,9 @@ impl Engine {
                 _ => None,
             },
             design_ideas: None,
+            style_gallery: None,
+            fonts_used: None,
+            shape_format: None,
         })
     }
 }

@@ -13,6 +13,7 @@ test('inserts fields from the dialog: a formula in words and a formatted date', 
   await page.getByTestId('new-document').click();
   await expect(page.getByTestId('caret')).toBeVisible();
   await page.getByRole('tab', { name: 'Chèn' }).click();
+  await page.getByTestId('building-blocks').click();
   await cmd(page, 'insert.field').click();
   await expect(page.getByTestId('field-dialog')).toBeVisible();
   await page.getByTestId('field-kind').selectOption('=');
@@ -24,6 +25,7 @@ test('inserts fields from the dialog: a formula in words and a formatted date', 
   await expect(page.getByTestId('status-words')).toHaveText('3 từ');
   // A date with its own picture.
   await page.keyboard.insertText(' — ');
+  await page.getByTestId('building-blocks').click();
   await cmd(page, 'insert.field').click();
   await page.getByTestId('field-kind').selectOption('DATE');
   await page.getByTestId('field-picture').fill("'năm' yyyy");
@@ -42,6 +44,7 @@ test('field codes, lock and unlink from the References tab', async ({ page }) =>
   await page.getByTestId('new-document').click();
   await expect(page.getByTestId('caret')).toBeVisible();
   await page.getByRole('tab', { name: 'Chèn' }).click();
+  await page.getByTestId('building-blocks').click();
   await cmd(page, 'insert.field').click();
   await page.getByTestId('field-kind').selectOption('=');
   await page.getByTestId('field-args').fill('1+1');

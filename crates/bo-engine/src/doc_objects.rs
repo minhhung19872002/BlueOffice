@@ -1,0 +1,173 @@
+//! Drawing objects of a document: the list of the Selection pane (`{"cmd":"docObjects"}`,
+//! ECMA-376 Part 1, §17.3.3.9 drawing) and Insert › 3D Models, whose glTF / OBJ / STL model
+//! is drawn by `bo-model3d` and placed as a picture (the model itself is not kept).
+
+use crate::edit::EditResult;
+use crate::{EngineError, Result};
+use bo_edit::Selection;
+use bo_model3d::view::View3d;
+use serde::Serialize;
+
+/// EMU per point.
+const EMU_PT: f64 = 12_700.0;
+/// Resolution of the drawn model and its largest side in pixels.
+const MODEL_DPI: f64 = 192.0;
+const MODEL_MAX: u32 = 1_600;
+/// Largest height of an inserted model (points).
+const MODEL_HEIGHT: f64 = 288.0;
+
+/// Kind of a drawing object.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ObjectKind {
+    /// A picture.
+    Picture,
+    /// A shape, or a group of them.
+    Shape,
+    /// A shape holding text.
+    TextBox,
+    /// An embedded or linked object (`w:object`).
+    Embedded,
+}
+
+/// A drawing object of the main text, in reading order.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DocObject {
+    /// What it is.
+    pub kind: ObjectKind,
+    /// Number among the objects of its kind (from 1).
+    pub number: usize,
+    /// Alternative text (§20.4.2.5 docPr `descr`).
+    pub alt: String,
+    /// Floating (`wp:anchor`), so its layer can change.
+    pub floating: bool,
+    /// The selection that covers it (`setSelection`).
+    pub selection: Selection,
+    /// It is what is selected now.
+    pub selected: bool,
+}
+
+/// PNG of a 3D model with its size in points, at most `max_w` wide; `None` when the file is
+/// not a model that can be read.
+pub(crate) fn model_picture(bytes: &[u8], name: &str, max_w: f64) -> Option<(Vec<u8>, f64, f64)> {
+    let (scene, _) = bo_model3d::load(bytes, name).ok()?;
+    if scene.triangles() == 0 {
+        return None;
+    }
+    let (lo, hi) = scene.bounds()?;
+    let mut view = View3d::fit(lo, hi);
+    let (w, h) = view.frame_for(&scene, max_w * EMU_PT, MODEL_HEIGHT * EMU_PT);
+    let (pw, ph) = bo_model3d::raster::picture_size(w, h, MODEL_DPI, MODEL_MAX);
+    let png = bo_model3d::raster::render_png(&scene, &view, w, h, pw, ph);
+    Some((png, w / EMU_PT, h / EMU_PT))
+}
+
+impl crate::Engine {
+    /// The drawing objects of the document (`docObjects`).
+    pub fn doc_objects(&self) -> Result<Vec<DocObject>> {
+        let s = self.session.as_ref().ok_or(EngineError::NoDocument)?;
+        let current = s.selection().ordered();
+        let mut counts = [0_usize; 4];
+        let mut out = Vec::new();
+        for para in 0..s.paragraph_count() {
+            let Some(p) = bo_model::index::para_by_id(s.doc(), para) else {
+                continue;
+            };
+            let text = bo_model::index::para_index_text(p);
+            for (at, _) in text
+                .char_indices()
+                .filter(|(_, ch)| *ch == bo_model::index::OBJECT)
+            {
+                let (Some(img), Some(selection)) =
+                    (s.drawing(para, at), s.drawing_selection(para, at))
+                else {
+                    continue;
+                };
+                let kind = match &img.shape {
+                    _ if img.ole.is_some() => ObjectKind::Embedded,
+                    Some(sh) if sh.text.is_some() => ObjectKind::TextBox,
+                    Some(_) => ObjectKind::Shape,
+                    None => ObjectKind::Picture,
+                };
+                let n = &mut counts[kind as usize];
+                *n += 1;
+                out.push(DocObject {
+                    kind,
+                    number: *n,
+                    alt: img.description.clone(),
+                    floating: img.anchor.is_some(),
+                    selection,
+                    selected: selection.ordered() == current,
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    /// Answer of `{"cmd":"docObjects"}`.
+    pub(crate) fn doc_objects_result(&mut self) -> Result<EditResult> {
+        let objects = self.doc_objects()?;
+        let mut r = self.query_result()?;
+        r.objects = Some(objects);
+        Ok(r)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Engine;
+
+    fn doc() -> Engine {
+        let mut e = Engine::with_bundled_fonts();
+        e.new_document("a.docx").expect("doc");
+        e
+    }
+
+    #[test]
+    fn a_model_is_inserted_as_a_picture_and_listed() {
+        let mut e = doc();
+        let glb = bo_model3d::glb::write(&bo_model3d::sample::cube());
+        let r = e.insert_image(glb, "cube.glb").expect("insert");
+        assert_eq!(r.error, None);
+        let objects = e.doc_objects().expect("objects");
+        assert_eq!(objects.len(), 1);
+        assert_eq!(objects[0].kind, ObjectKind::Picture);
+        assert_eq!(objects[0].number, 1);
+        assert!(!objects[0].floating);
+        // Not taller than the limit, and drawn (not an empty picture).
+        let img = e
+            .session()
+            .and_then(|s| {
+                let at = objects[0].selection.anchor;
+                s.drawing(at.para, at.offset).cloned()
+            })
+            .expect("picture");
+        assert!(img.height.0 as f64 <= MODEL_HEIGHT * EMU_PT + 1.0);
+        let media = e.session().and_then(|s| s.doc().media.get(&img.media));
+        assert!(media.is_some_and(|b| b.starts_with(b"\x89PNG") && b.len() > 1_000));
+    }
+
+    #[test]
+    fn a_broken_model_is_refused() {
+        let mut e = doc();
+        assert!(e.insert_image(b"glTF broken".to_vec(), "x.glb").is_err());
+        assert_eq!(e.doc_objects().expect("objects").len(), 0);
+    }
+
+    #[test]
+    fn the_command_answers_with_the_selected_object() {
+        let mut e = doc();
+        let glb = bo_model3d::glb::write(&bo_model3d::sample::cube());
+        e.insert_image(glb, "cube.glb").expect("insert");
+        let sel = e.doc_objects().expect("objects")[0].selection;
+        let set = serde_json::json!({ "cmd": "setSelection", "selection": sel });
+        e.command_json(&set.to_string()).expect("select");
+        let out = e.command_json(r#"{"cmd":"docObjects"}"#).expect("list");
+        let v: serde_json::Value = serde_json::from_str(&out).expect("json");
+        assert_eq!(v["objects"][0]["kind"], "picture");
+        assert_eq!(v["objects"][0]["selected"], true);
+        assert_eq!(v["objects"][0]["selection"]["anchor"]["p"], 0);
+    }
+}

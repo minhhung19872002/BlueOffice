@@ -828,7 +828,7 @@ fn restructure(
 }
 
 /// Change presentation-level fields (both views).
-fn pres_edit(tx: &mut Tx<'_>, f: impl FnOnce(&mut PresFields) -> R<()>) -> R<()> {
+pub(super) fn pres_edit(tx: &mut Tx<'_>, f: impl FnOnce(&mut PresFields) -> R<()>) -> R<()> {
     let before = PresFields::of(tx.pres);
     let mut after = before.clone();
     f(&mut after)?;
@@ -948,7 +948,7 @@ pub(super) fn format_style(
 }
 
 /// Master of the current slide (normal view) or view slide.
-fn current_master(pres: &Presentation, sel: &SlideSel, view: bool) -> Option<usize> {
+pub(super) fn current_master(pres: &Presentation, sel: &SlideSel, view: bool) -> Option<usize> {
     if view {
         return match current_target(pres, sel)? {
             Target::Master(m) => Some(m),
@@ -1923,7 +1923,7 @@ fn apply_style(ls: &mut ListStyle, level: Option<u8>, p: &StyleProps) -> R<()> {
 
 /// Themes to change: the current master's (copied first when other masters
 /// share it), or every master's.
-fn themes_to_edit(p: &mut PresFields, m: usize, all: bool) -> Vec<usize> {
+pub(super) fn themes_to_edit(p: &mut PresFields, m: usize, all: bool) -> Vec<usize> {
     if all {
         let mut v: Vec<usize> = p.masters.iter().map(|x| x.theme).collect();
         v.sort_unstable();

@@ -1507,6 +1507,9 @@ pub struct EditResult {
     /// Pictures for signing a line (`SignatureLineImages`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub signature_line_images: Option<crate::sigline::SignatureLineImages>,
+    /// Drawing objects of the document (`docObjects`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub objects: Option<Vec<crate::doc_objects::DocObject>>,
     /// The picture at the selection (picture tools commands, CORE-PIC-001).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub picture: Option<Box<crate::picture_tools::PictureInfo>>,
@@ -1583,6 +1586,11 @@ impl crate::Engine {
                 s.set_style_key(key, style).err().map(|e| e.to_string())
             };
             let r = self.edit_result(Vec::new(), (None, None, None), error)?;
+            return Ok(serde_json::to_string(&r).unwrap_or_default());
+        }
+        // The drawing objects of the Selection pane.
+        if v.get("cmd").and_then(serde_json::Value::as_str) == Some("docObjects") {
+            let r = self.doc_objects_result()?;
             return Ok(serde_json::to_string(&r).unwrap_or_default());
         }
         // Round 19: Picture Styles (border, effects, artistic effects, quick styles).
@@ -3008,6 +3016,25 @@ impl crate::Engine {
             r.collab = self.collab_after_edit();
             return Ok(r);
         }
+        // Insert › 3D Models: the model as BlueOffice's renderer draws it.
+        if bo_model3d::is_model_name(name) {
+            let s = self
+                .session
+                .as_mut()
+                .ok_or(crate::EngineError::NoDocument)?;
+            let max_w = s.doc().sections.first().map_or(453.0, |sec| {
+                f64::from(sec.page.width.0 - sec.page.margin_left.0 - sec.page.margin_right.0)
+                    / 20.0
+            });
+            let (png, w, h) = crate::doc_objects::model_picture(&bytes, name, max_w)
+                .ok_or_else(|| crate::EngineError::Unsupported(name.to_owned()))?;
+            let res = s.insert_image(png, "png", (w * 12_700.0) as i64, (h * 12_700.0) as i64);
+            let error = res.err().map(|e| e.to_string());
+            let dirty = self.relayout()?;
+            let mut r = self.edit_result(dirty, (None, None, None), error)?;
+            r.collab = self.collab_after_edit();
+            return Ok(r);
+        }
         // GIF, BMP and TIFF pictures are stored as PNG.
         let bytes = if image_size(&bytes).is_none() {
             bo_raster::transcode_to_png(&bytes).unwrap_or(bytes)
@@ -3157,6 +3184,7 @@ impl crate::Engine {
             admin_format: None,
             signature_lines: None,
             signature_line_images: None,
+            objects: None,
             picture: None,
             custom_xml: None,
             cite: None,

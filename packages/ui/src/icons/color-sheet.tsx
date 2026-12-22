@@ -1162,6 +1162,23 @@ export const SHEET_COLOR_ICONS: Record<string, IconSpec> = {
       <path d="M5 8.5V19h3M3.8 6h2.4" stroke={BLUE} strokeWidth={1.5} />
     </>,
   ),
+  'sheet.view.zoom': icon(
+    'ColorZoom',
+    <>
+      <circle cx="10" cy="10" r="6.5" fill={PAGE} />
+      <path d="M7.2 9.2a3.6 3.6 0 0 1 2.6-2.4" stroke={BLUE} strokeWidth={1.6} />
+      <path d="M15 15l5.5 5.5" stroke={BLUE} strokeWidth={2.6} />
+    </>,
+  ),
+  'view.showFormulaBar': icon(
+    'ColorFormulaBar',
+    <>
+      <rect x="2.5" y="7" width="19" height="10" rx="1" fill={PAGE} />
+      <path d="M8.5 7v10" stroke={SOFT} />
+      <path d="M4.3 10l2.4 4M6.7 10l-2.4 4" stroke={BLUE} strokeWidth={1.6} />
+      <path d="M11 12h7" />
+    </>,
+  ),
   'view.zoom100': icon(
     'ColorZoomActual',
     <>
@@ -1228,6 +1245,15 @@ export const SHEET_COLOR_ICONS: Record<string, IconSpec> = {
     <>
       {windowAt(2.5, 4, 8.5, 16)}
       {windowAt(13, 4, 8.5, 16)}
+    </>,
+  ),
+  'sheet.window.switch': icon(
+    'ColorSwitchWindows',
+    <>
+      {windowAt(2.5, 3, 12, 9)}
+      {windowAt(9.5, 12, 12, 9)}
+      <path d="M17.5 4.5v4.5M15.6 7.2l1.9 1.9 1.9-1.9" stroke={GREEN} strokeWidth={1.7} />
+      <path d="M6 20v-4.5M4.1 17.3L6 15.4l1.9 1.9" stroke={GREEN} strokeWidth={1.7} />
     </>,
   ),
   'sheet.window.syncScroll': icon(
@@ -1646,6 +1672,33 @@ export const SHEET_COLOR_ICONS: Record<string, IconSpec> = {
       <path d="M3.5 3.5v17h8" />
       <path d="M7 17v-5M10.5 17V7M14 11V9" stroke={BLUE} strokeWidth={2.4} />
       <path d="M12.8 20.8l.8-3.4 5.6-5.6 2.6 2.6-5.6 5.6z" fill={ORANGE} stroke={ORANGE} />
+    </>,
+  ),
+  'sheet.chart.switchRowColumn': icon(
+    'ColorChartSwitch',
+    <>
+      <rect x="2.5" y="12" width="9.5" height="9" rx="1" fill={PAGE} />
+      <path d="M2.5 15h9.5" stroke={BLUE} strokeWidth={2.2} />
+      <rect x="12" y="2.5" width="9.5" height="9" rx="1" fill={PAGE} />
+      <path d="M15 2.5v9" stroke={BLUE} strokeWidth={2.2} />
+      <path d="M4.5 9.5a5 5 0 0 1 4.6-5M7.6 3l1.8 1.5L7.9 6.3" stroke={ORANGE} />
+      <path d="M19.5 14.5a5 5 0 0 1-4.6 5M16.4 21l-1.8-1.5 1.5-1.8" stroke={ORANGE} />
+    </>,
+  ),
+  'sheet.chart.selectData': icon(
+    'ColorChartSelectData',
+    <>
+      {cellsBadge}
+      <rect x="7.8" y="7.7" width="10.7" height="9.3" stroke={GREEN} strokeWidth={2} />
+      <path d="M14 21.5v-4M17.5 21.5v-7M21 21.5v-5" stroke={BLUE} strokeWidth={2.2} />
+    </>,
+  ),
+  'sheet.chart.move': icon(
+    'ColorChartMove',
+    <>
+      <rect x="2.5" y="3" width="13" height="11" rx="1" fill={PAGE} />
+      <path d="M6 11.5V9M9 11.5V6M12 11.5V8" stroke={BLUE} strokeWidth={2} />
+      <path d="M9 18h10M15.8 14.8L19.2 18l-3.4 3.2" stroke={GREEN} strokeWidth={2.2} />
     </>,
   ),
   'sheet.chart.delete': icon(

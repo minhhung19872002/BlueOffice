@@ -160,7 +160,14 @@ export const SHEET_MENUS: Record<SheetMenuContext, MenuSpec> = {
     '-',
     'review.protectSheet',
   ],
-  chart: ['chart.edit', 'chart.styles', 'chart.saveTemplate', '-', 'chart.delete'],
+  chart: [
+    'chart.edit',
+    'chart.saveTemplate',
+    'chart.selectData',
+    'chart.move',
+    '-',
+    'chart.delete',
+  ],
   picture: [...CLIPBOARD, '-', 'cell.pictureAltText', 'edit.clear', '-', 'format.cells'],
 };
 

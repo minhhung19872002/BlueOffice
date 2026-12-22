@@ -1,0 +1,53 @@
+/* A gallery's first choices on the ribbon itself, a small button opening the rest. */
+.strip {
+  display: flex;
+  align-items: stretch;
+  gap: 1px;
+  height: 56px;
+  padding: 2px;
+  border: 1px solid var(--bo-border);
+  border-radius: var(--bo-radius);
+}
+
+.choice {
+  all: unset;
+  box-sizing: border-box;
+  width: 60px;
+  padding: 3px;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+.choice:hover,
+.choice:focus-visible {
+  border-color: var(--bo-accent);
+}
+
+.choice[aria-pressed='true'] {
+  border-color: var(--bo-accent);
+  background: var(--bo-hover);
+}
+
+.choice:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.choice img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* A group short of room keeps a few choices (see SHORT in StyleStrip.tsx). */
+:global([data-level='compact']) .choice:nth-of-type(n + 5) {
+  display: none;
+}
+
+.more {
+  align-self: stretch;
+  min-width: 24px;
+  padding: 0 4px;
+}

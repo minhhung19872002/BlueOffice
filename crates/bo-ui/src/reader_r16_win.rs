@@ -95,7 +95,14 @@ pub(crate) struct R16 {
     pub(crate) style: NoteStyle,
     /// The Format pane shows: opened by the Note tool or a selected note, closed with ×.
     pub(crate) pane: bool,
-    closed: bool,
+    /// Closed with ×: the pane is a thin strip until that is clicked (round 20).
+    pub(crate) closed: bool,
+    /// The document shown after the last input (round 20: `after20`).
+    pub(crate) shown20: Option<usize>,
+    /// First ribbon tab after "File" shown in a narrow window, and the tab last brought into
+    /// view (round 20: `fit_tabs20`).
+    pub(crate) first_tab20: usize,
+    pub(crate) tab_seen20: Option<usize>,
     hits: Vec<([f32; 4], Part)>,
     hover: Option<Part>,
     slider: [f32; 4],
@@ -147,6 +154,13 @@ impl ReaderWindow {
             self.r16.closed = false;
             return Some(true);
         }
+        if let Input::Press { x, y, .. } = *input {
+            if self.strip16() && inside(self.right_pane_rect(), x, y) {
+                self.r16.closed = false;
+                self.r16.pane = true;
+                return Some(true);
+            }
+        }
         if self.r16.pane {
             if let Some(r) = self.route_pane16(input) {
                 return Some(r);
@@ -191,7 +205,7 @@ impl ReaderWindow {
     /// With the pane shown the document's scroll bar meets the pane (the reference keeps no
     /// margin there); called after the document area's layout.
     pub(crate) fn layout16(&mut self) {
-        if !self.r16.pane || self.right_pane_rect()[2] <= 0.0 {
+        if !(self.r16.pane || self.strip16()) || self.right_pane_rect()[2] <= 0.0 {
             return;
         }
         let margin = self.px16(6.4);
@@ -213,9 +227,15 @@ impl ReaderWindow {
         self.tool == Tool::Note || self.note_selected17()
     }
 
+    /// The closed pane's strip shows (not while Advanced Search has its place).
+    fn strip16(&self) -> bool {
+        self.profile.is_none() && self.r16.closed && !self.search9.open && self.strip_room20()
+    }
+
     /// After every input: the pane opens with the Note tool and stays (greyed) after it, until
-    /// ×, as on the reference, so the page does not rescale after each note. BlueEditor has
-    /// its own pane (`editor_format`).
+    /// ×, as on the reference, so the page does not rescale after each note. × leaves a strip;
+    /// the Note tool does not open the pane again then, a click on the strip does (round 20).
+    /// BlueEditor has its own pane (`editor_format`).
     pub(crate) fn after16(&mut self) -> bool {
         if self.profile.is_some() {
             return false;
@@ -225,18 +245,20 @@ impl ReaderWindow {
         let replaced = self.search9.open && !live;
         let stays = self.r16.pane && !replaced;
         let want = (live || stays) && !self.r16.closed && !self.tabs.is_empty();
-        if !live {
-            self.r16.closed = false;
-        }
         if want && self.search9.open {
             // One pane at a time: the Format pane replaces Advanced Search.
             self.search9.open = false;
         }
-        let changed = want != self.r16.pane;
+        let before = (self.r16.pane, self.right_pane);
         self.r16.pane = want;
-        if changed && !replaced {
-            self.set_right_pane(if want { PANE_W } else { 0.0 });
-        }
+        self.set_right_pane(if want {
+            PANE_W
+        } else if self.strip16() {
+            super::r20::STRIP_W
+        } else {
+            self.search_pane19()
+        });
+        let changed = before != (want, self.right_pane);
         if want {
             self.layout_pane16();
         }
@@ -253,6 +275,12 @@ impl ReaderWindow {
                 inside(pane, x, y).then_some(changed)
             }
             Input::Press { x, y, .. } if inside(pane, x, y) => {
+                // The pane's own strip at its left edge folds it away as × does.
+                if x < pane[0] + self.px16(13.6) && y > pane[1] + self.px16(35.2) {
+                    self.r16.closed = true;
+                    self.r16.hover = None;
+                    return Some(true);
+                }
                 match self.pane_hit16(x, y) {
                     Some(Part::Close) => {
                         self.r16.closed = true;
@@ -535,11 +563,12 @@ impl ReaderWindow {
         if let Some((ax, ay)) = self.r16.autoscroll {
             self.paint_anchor16(p, ax, ay);
         }
-        if !self.r16.pane {
+        let r = self.right_pane_rect();
+        if r[2] > 0.0 && self.strip16() {
+            super::r20::paint_strip20(p, r, self.scale / 1.25, STRIP, EDGE, true);
             return;
         }
-        let r = self.right_pane_rect();
-        if r[2] <= 0.0 {
+        if !self.r16.pane || r[2] <= 0.0 {
             return;
         }
         let px = |v: f32| (v * self.scale).round();

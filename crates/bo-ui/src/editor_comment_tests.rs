@@ -53,12 +53,14 @@ fn comment_tools_add_comments() {
     let mut w = window(1);
     let zoom = w.view().map(crate::ReaderView::scale);
     w.run("cm.rect", &Fixed);
-    // Round 8: picking the tool neither opens the Format pane nor changes the zoom (as in
-    // the reference); asked for, the pane shows the comment properties.
-    assert!(w.r.right_pane_rect()[2] <= 0.0);
-    assert_eq!(w.view().map(crate::ReaderView::scale), zoom);
+    // Round 8: picking the tool does not open the Format pane; its strip (round 15) takes
+    // 18 px, which a page fitted to the width follows, as in the reference. Asked for, the
+    // pane shows the comment properties.
+    assert!(w.r.right_pane_rect()[2] < 20.0);
+    let now = w.view().map(crate::ReaderView::scale);
+    assert!(now.zip(zoom).is_some_and(|(a, b)| a / b > 0.98));
     w.run("cmt8.props", &Fixed);
-    assert!(w.r.right_pane_rect()[2] > 0.0);
+    assert!(w.r.right_pane_rect()[2] > 100.0);
     w.run("fmt.cOpacity.50", &Fixed);
     w.run("fmt.cWidth.4", &Fixed);
     w.run("fmt.cColor.5", &Fixed);

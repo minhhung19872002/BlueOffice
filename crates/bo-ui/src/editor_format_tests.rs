@@ -124,13 +124,16 @@ fn format_pane_follows_edit_text() {
     // One undo step for the whole session.
     key(&mut w, Key::Letter('z'), true, false);
     assert_eq!(texts(&mut w), ["Page 1"]);
-    // The close box hides the pane until Edit Text is turned on again.
+    // The close box folds the pane into the strip; a click on that opens it (round 15).
     let at = hit(&w, "fmt.close");
     press(&mut w, at);
-    assert_eq!(w.r.right_pane_rect()[2], 0.0);
+    let strip = w.r.right_pane_rect();
+    assert!((strip[2] - 18.0).abs() < 1.0, "{strip:?}");
     w.run("ed.editText", &Fixed);
     w.run("ed.editText", &Fixed);
-    assert!(w.r.right_pane_rect()[2] > 0.0);
+    assert!((w.r.right_pane_rect()[2] - strip[2]).abs() < 0.1);
+    press(&mut w, (strip[0] + 5.0, strip[1] + 100.0));
+    assert!((w.r.right_pane_rect()[2] - PANE_W * 1.25).abs() < 1.0);
 }
 
 #[test]

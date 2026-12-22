@@ -490,7 +490,7 @@ pub struct EditorWindow {
     pub(crate) edit: crate::editor_edit::Editing,
     /// Format pane hit boxes; the pane was closed with its close box.
     pub(crate) pane: crate::editor_format::FormatPane,
-    pub(crate) format_closed: bool,
+    pub(crate) strip15: bool,
     /// Signature placement and the Signatures panel.
     pub(crate) sig: crate::editor_sign::SignState,
     /// Comment tools and the properties of new comments.
@@ -619,7 +619,7 @@ impl EditorWindow {
             pointer: (0.0, 0.0),
             edit: crate::editor_edit::Editing::default(),
             pane: crate::editor_format::FormatPane::default(),
-            format_closed: false,
+            strip15: false,
             sig: crate::editor_sign::SignState::default(),
             comment: crate::editor_comment::CommentState::default(),
             tw: None,

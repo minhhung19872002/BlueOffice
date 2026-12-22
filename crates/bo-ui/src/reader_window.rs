@@ -102,6 +102,9 @@ mod r18;
 // Keep Tool Selected, Find menus, Security and Fields panels, touch mode (round 19).
 #[path = "reader_r19_win.rs"]
 pub(crate) mod r19;
+// Undo in the reader, the closed Format pane's strip (round 20).
+#[path = "reader_r20_win.rs"]
+pub(crate) mod r20;
 pub use r12::{AccessItem, AccessRole};
 pub use r16::AccessText;
 
@@ -1259,6 +1262,7 @@ impl ReaderWindow {
                     self.px(self.look.tab_gap + self.touch19(8.0))
                 };
         }
+        self.fit_tabs20();
         self.lay_ribbon18(m);
         // Navigation column and status bar.
         let top = self.ribbon_bottom() + 1.0 + self.doc_tabs_h();
@@ -1588,11 +1592,13 @@ impl ReaderWindow {
     pub fn handle(&mut self, input: Input, m: &dyn TextMeasure) -> bool {
         let (before, nav) = (self.snap15(), Self::nav_input15(&input));
         let placing = self.before_keep19(&input, self.asking19());
+        let edits = self.edits20();
         let redraw = self.handle_input(input, m);
         if self.placed19(placing) {
             self.drop_tool19();
         }
         self.after15(before, nav);
+        self.after20(edits);
         let redraw = self.after16() || redraw;
         // Reflowed text follows the page and the window width.
         self.reflow_layout(m);
@@ -2358,6 +2364,12 @@ impl ReaderWindow {
             (Key::Letter('o'), true) => self.requests.push(ReaderRequest::Open(None)),
             (Key::Letter('s'), true) if mods.shift => self.requests.push(ReaderRequest::SaveAs),
             (Key::Letter('s'), true) => self.requests.push(ReaderRequest::Save),
+            (Key::Letter('z'), true) if self.profile.is_none() => {
+                self.command20(if mods.shift { "edit.redo" } else { "edit.undo" }, m);
+            }
+            (Key::Letter('y'), true) if self.profile.is_none() => {
+                self.command20("edit.redo", m);
+            }
             (Key::Letter('p'), true) => self.requests.push(ReaderRequest::Print),
             (Key::Letter('w'), true) => {
                 let a = self.active;
@@ -2557,7 +2569,11 @@ impl ReaderWindow {
 
     #[allow(clippy::too_many_lines)]
     fn command(&mut self, cmd: &str, m: &dyn TextMeasure) {
-        if self.command19(cmd, m) || self.command18(cmd, m) || self.command17(cmd) {
+        if self.command20(cmd, m)
+            || self.command19(cmd, m)
+            || self.command18(cmd, m)
+            || self.command17(cmd)
+        {
             return;
         }
         if self.command_extra(cmd, m) {
@@ -2926,6 +2942,9 @@ impl ReaderWindow {
         let tab_font = self.tab_font18();
         let labels = self.tab_label_keys();
         for (i, r) in self.tab_rects.iter().enumerate() {
+            if r[2] <= 0.0 {
+                continue;
+            }
             let label = self.strings.get(labels[i]);
             let active = if self.backstage_open {
                 i == 0
@@ -3305,7 +3324,8 @@ impl ReaderWindow {
     }
 
     pub(crate) fn enabled(&self, id: &str) -> bool {
-        if let Some(e) = self.enabled19(id).or_else(|| self.enabled18(id)) {
+        let recent = self.enabled20(id).or_else(|| self.enabled19(id));
+        if let Some(e) = recent.or_else(|| self.enabled18(id)) {
             return e;
         }
         if let Some(&e) = self.enabled_override.get(id) {

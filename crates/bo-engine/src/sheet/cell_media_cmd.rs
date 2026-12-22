@@ -471,8 +471,7 @@ impl SheetEngine {
                     // An image part a diagram or a group of shapes shows.
                     self.wb
                         .as_deref()
-                        .and_then(|wb| super::smartart_cmd::image_bytes(wb, &id))
-                        .map(<[u8]>::to_vec)
+                        .and_then(|wb| super::look_cmd::picture(wb, &id))
                 } else {
                     self.wb.as_deref().and_then(|wb| {
                         wb.sheets

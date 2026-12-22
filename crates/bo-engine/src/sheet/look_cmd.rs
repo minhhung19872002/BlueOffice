@@ -91,13 +91,63 @@ impl LookCommand {
     }
 }
 
-/// The background of a sheet for the screen: image part and tile size in points (one image
-/// pixel = 1/96 inch).
+/// Smallest side in pixels of the tile the background is drawn with.
+const MIN_TILE: u32 = 64;
+/// Marks the image id of a small background repeated to a larger tile ([`tiled`]).
+const TILED: &str = "#tiled";
+
+/// How often a small picture repeats in its tile, across and down.
+fn repeats((w, h): (u32, u32)) -> (u32, u32) {
+    (
+        MIN_TILE.div_ceil(w.max(1)).max(1),
+        MIN_TILE.div_ceil(h.max(1)).max(1),
+    )
+}
+
+/// The background of a sheet for the screen: image id and tile size in points (one image
+/// pixel = 1/96 inch). A small pattern becomes one larger tile, so that a screen takes few of
+/// them.
 pub(super) fn backdrop(wb: &Workbook, sheet: usize) -> Option<(String, f64, f64)> {
     let part = bo_xlsx::background::image_part(wb.sheets.get(sheet)?)?;
     let data = super::smartart_cmd::image_bytes(wb, part)?;
     let (w, h) = bo_sheet::cell_image::pixel_size(data)?;
-    Some((part.to_owned(), f64::from(w) * 0.75, f64::from(h) * 0.75))
+    let (nx, ny) = repeats((w, h));
+    let id = if (nx, ny) == (1, 1) {
+        part.to_owned()
+    } else {
+        format!("{part}{TILED}")
+    };
+    Some((id, f64::from(w * nx) * 0.75, f64::from(h * ny) * 0.75))
+}
+
+/// Bytes of an image part, or of the larger tile of a small background.
+pub(super) fn picture(wb: &Workbook, id: &str) -> Option<Vec<u8>> {
+    match id.strip_suffix(TILED) {
+        Some(part) => tiled(super::smartart_cmd::image_bytes(wb, part)?),
+        None => super::smartart_cmd::image_bytes(wb, id).map(<[u8]>::to_vec),
+    }
+}
+
+/// A PNG of the picture repeated to [`MIN_TILE`] pixels at least.
+fn tiled(bytes: &[u8]) -> Option<Vec<u8>> {
+    let img = bo_raster::decode_png_rgba(bytes)
+        .or_else(|| bo_raster::decode_png_rgba(&bo_raster::transcode_to_png(bytes)?))?;
+    let (w, h) = (img.width, img.height);
+    let (nx, ny) = repeats((w, h));
+    let row = w as usize * 4;
+    let mut pixels = Vec::with_capacity(img.pixels.len() * (nx * ny) as usize);
+    for y in 0..h * ny {
+        let from = (y % h) as usize * row;
+        let line = img.pixels.get(from..from + row)?;
+        for _ in 0..nx {
+            pixels.extend_from_slice(line);
+        }
+    }
+    bo_raster::rgba_to_png(bo_raster::codecs::Rgba {
+        width: w * nx,
+        height: h * ny,
+        pixels,
+    })
 }
 
 fn parsed(def: &ThemeDef) -> Result<Theme> {

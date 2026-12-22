@@ -27,11 +27,15 @@ fn view() -> ViewRequest {
 
 /// A 40 × 20 pixel PNG.
 fn png() -> String {
+    png_of(80, 64)
+}
+
+fn png_of(width: u32, height: u32) -> String {
     use base64::Engine as _;
     let img = bo_raster::rgba_to_png(bo_raster::codecs::Rgba {
-        width: 40,
-        height: 20,
-        pixels: vec![200u8; 40 * 20 * 4],
+        width,
+        height,
+        pixels: vec![200u8; (width * height * 4) as usize],
     })
     .unwrap();
     base64::engine::general_purpose::STANDARD.encode(img)
@@ -102,7 +106,7 @@ fn a_background_is_tiled_behind_the_cells_and_undone() {
             .unwrap()
             .commands
             .iter()
-            .filter(|c| matches!(c, Command::Image { w, h, .. } if (*w, *h) == (30.0, 15.0)))
+            .filter(|c| matches!(c, Command::Image { w, h, .. } if (*w, *h) == (60.0, 48.0)))
             .count()
     };
     assert_eq!(images(&mut e), 0);
@@ -112,8 +116,8 @@ fn a_background_is_tiled_behind_the_cells_and_undone() {
     );
     let part = v["image"].as_str().unwrap().to_owned();
     let n = images(&mut e);
-    // 40 × 20 px = 30 × 15 pt: at most 10 × 14 tiles fill a 300 × 200 pt view.
-    assert!((80..=140).contains(&n), "{n}");
+    // 80 × 64 px = 60 × 48 pt: at most 5 × 5 tiles fill a 300 × 200 pt view.
+    assert!((12..=25).contains(&n), "{n}");
     assert_eq!(
         run(&mut e, json!({ "cmd": "sheetBackground", "sheet": 0 }))["image"],
         json!(part)
@@ -125,6 +129,35 @@ fn a_background_is_tiled_behind_the_cells_and_undone() {
     assert_eq!(images(&mut e), 0);
     assert!(e.undo().unwrap());
     assert_eq!(images(&mut e), n);
+}
+
+// source: ECMA-376 Part 1, §18.3.1.67 picture
+#[test]
+fn a_tiny_background_is_drawn_with_a_larger_tile() {
+    use base64::Engine as _;
+    let mut e = engine();
+    run(
+        &mut e,
+        json!({ "cmd": "setSheetBackground", "sheet": 0, "image": png_of(1, 3) }),
+    );
+    let list = e.render(&view()).unwrap();
+    let tiles: Vec<(&String, f32, f32)> = list
+        .commands
+        .iter()
+        .filter_map(|c| match c {
+            Command::Image { image, w, h, .. } => Some((image, *w, *h)),
+            _ => None,
+        })
+        .collect();
+    // 64 × 1 px across, 22 × 3 px down.
+    assert!(!tiles.is_empty() && tiles.len() < 60, "{}", tiles.len());
+    assert!(tiles.iter().all(|t| (t.1, t.2) == (48.0, 49.5)));
+    let id = tiles[0].0.clone();
+    let data = run(&mut e, json!({ "cmd": "cellMedia", "id": id }));
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(data.as_str().unwrap())
+        .unwrap();
+    assert_eq!(bo_sheet::cell_image::pixel_size(&bytes), Some((64, 66)));
 }
 
 fn list(e: &mut SheetEngine) {

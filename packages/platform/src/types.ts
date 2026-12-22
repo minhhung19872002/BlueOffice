@@ -2186,6 +2186,14 @@ export interface SlideFormatState {
   doubleStrike?: boolean;
   /** Text shadow (sent only when on). */
   shadow?: boolean;
+  /** Indents and spacing in points (`null`: given in percent; `lineExact`: not exact). */
+  paragraph?: {
+    beforeText: number;
+    firstLine: number;
+    spaceBefore: number | null;
+    spaceAfter: number | null;
+    lineExact: number | null;
+  };
 }
 
 /** Text being edited inside a shape (offsets in UTF-16 code units). */

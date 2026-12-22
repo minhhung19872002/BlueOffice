@@ -18642,5 +18642,21 @@
     "exportVideo": "Export to Video",
     "recording": "Recording the screen · {{time}}",
     "stop": "Stop"
+  },
+  "slideFormat": {
+    "paragraph": "Paragraph",
+    "alignment": "Alignment",
+    "beforeText": "Before text (cm)",
+    "special": "Special",
+    "none": "(none)",
+    "firstLine": "First line",
+    "hanging": "Hanging",
+    "by": "By (cm)",
+    "spaceBefore": "Before (pt)",
+    "spaceAfter": "After (pt)",
+    "lineSpacing": "Line spacing",
+    "multiple": "Multiple",
+    "exactly": "Exactly (pt)",
+    "at": "At"
   }
 }

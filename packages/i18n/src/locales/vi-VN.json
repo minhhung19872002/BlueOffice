@@ -18642,5 +18642,21 @@
     "exportVideo": "Xuất thành video",
     "recording": "Đang quay màn hình · {{time}}",
     "stop": "Dừng"
+  },
+  "slideFormat": {
+    "paragraph": "Đoạn văn",
+    "alignment": "Căn lề",
+    "beforeText": "Trước văn bản (cm)",
+    "special": "Đặc biệt",
+    "none": "(không có)",
+    "firstLine": "Dòng đầu",
+    "hanging": "Treo",
+    "by": "Khoảng (cm)",
+    "spaceBefore": "Cách trước (pt)",
+    "spaceAfter": "Cách sau (pt)",
+    "lineSpacing": "Giãn dòng",
+    "multiple": "Bội số",
+    "exactly": "Chính xác (pt)",
+    "at": "Giá trị"
   }
 }

@@ -353,6 +353,7 @@ import {
 import { SlideCanvas } from './SlideCanvas';
 import { SlideStageMirror, ThumbDescription, thumbLabel, useSlideOutline } from './SlideA11y';
 import { DesignIdeasPane } from './designIdeas';
+import { ParagraphDialog } from './formatDialogs';
 import { registerStyleTools, shapeStyleGroups, type GalleryLoader } from './styleTools';
 import { SlideTraining, helpTab, recordTab } from './recordHelpTabs';
 import { ScreenRecordingBar } from './screenRecording';
@@ -2359,6 +2360,7 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
   // Format painter: loaded (one use) or kept (double-click), until Esc.
   const [painter, setPainter] = useState<{ sticky: boolean; at: number } | null>(null);
   const [fontDialog, setFontDialog] = useState<FontChoice | null>(null);
+  const [paragraphOpen, setParagraphOpen] = useState(false);
   // Paste special: its choices and what the clipboard held when it opened.
   const [pasteSpecial, setPasteSpecial] = useState<{
     choices: PasteSpecialChoice[];
@@ -3290,6 +3292,11 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
       shortcut: 'Ctrl+T',
       isEnabled: text,
       run: async () => setFontDialog(fontChoiceOf(cur()?.format)),
+    });
+    reg.register({
+      id: 'format.paragraphDialog',
+      isEnabled: text,
+      run: () => setParagraphOpen(true),
     });
     // Format painter (Home › Clipboard): a click loads it once, a double-click keeps it.
     reg.register({
@@ -5389,6 +5396,18 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
           onClose={() => setFontDialog(null)}
           onApply={(changes) => {
             setFontDialog(null);
+            void runAsOne(changes.map((format): SlideCommand => ({ cmd: 'formatText', format })))
+              .then(() => refocusText())
+              .catch(fail);
+          }}
+        />
+      )}
+      {paragraphOpen && (
+        <ParagraphDialog
+          format={edit?.format}
+          onClose={() => setParagraphOpen(false)}
+          onApply={(changes) => {
+            setParagraphOpen(false);
             void runAsOne(changes.map((format): SlideCommand => ({ cmd: 'formatText', format })))
               .then(() => refocusText())
               .catch(fail);

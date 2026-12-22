@@ -866,6 +866,11 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
       {
         id: 'paragraph',
         label: t('slideEditor.groupParagraph'),
+        launcher: {
+          id: 'format.paragraphDialog',
+          label: t('slideFormat.paragraph'),
+          onSelect: () => exec('format.paragraphDialog'),
+        },
         items: [
           tiny('format.bullets', t('slideEditor.bullets'), { row: 1, checked: !!f?.bullets }),
           tiny('format.numbering', t('slideEditor.numbering'), { row: 1, checked: !!f?.numbering }),
@@ -1094,7 +1099,10 @@ export function screenshotMenu({ t, item }: RibbonContext, size: 'large' | 'smal
     labelled: size === 'small',
     menu: [
       item('insert.screenshot', t('slideStyles.screenshotWhole'), null),
-      item('insert.screenClipping', t('commands.insert.screenClipping'), null),
+      {
+        ...item('insert.screenClipping', t('commands.insert.screenClipping'), null),
+        iconName: 'insert.screenshot',
+      },
     ],
   };
 }

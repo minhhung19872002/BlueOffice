@@ -18096,6 +18096,33 @@
       "merge": {
         "title": "Thư gửi nhiều người",
         "mailings_wizard": "Làm theo các bước trộn thư: người nhận, trường, xem trước và hoàn tất."
+      },
+      "slides": {
+        "title": "Slide",
+        "slide_new": "Thêm slide; mũi tên dưới nút cho chọn bố cục.",
+        "slide_reset": "Đưa các khung giữ chỗ của slide về đúng bố cục.",
+        "view_sorter": "Xem mọi slide cùng lúc và sắp lại thứ tự.",
+        "design_slideSize": "Chọn khổ rộng, khổ chuẩn hoặc khổ riêng."
+      },
+      "objects": {
+        "title": "Hình, biểu đồ và sơ đồ",
+        "insert_picture": "Chèn ảnh từ thiết bị này.",
+        "insert_chart": "Chèn biểu đồ rồi nhập số liệu của bạn.",
+        "insert_smartart": "Trình bày danh sách hoặc quy trình bằng sơ đồ.",
+        "design_ideas": "Xem gợi ý sắp xếp cho slide này."
+      },
+      "motion": {
+        "title": "Chuyển slide và hiệu ứng",
+        "transition_fade": "Cho slide này hiện dần khi chuyển tới.",
+        "anim_in_fade": "Cho đối tượng đang chọn hiện dần.",
+        "anim_preview": "Xem thử hiệu ứng của slide."
+      },
+      "present": {
+        "title": "Trình chiếu",
+        "show_setup": "Chọn cách trình chiếu: có người nói, xem trong cửa sổ hoặc tự chạy.",
+        "show_rehearse": "Tập nói và ghi lại thời gian của từng slide.",
+        "show_recordFromCurrent": "Ghi lời thuyết minh, nét mực và thời gian.",
+        "show_fromStart": "Bắt đầu trình chiếu từ slide đầu."
       }
     }
   },
@@ -18267,5 +18294,18 @@
     "color": "Màu",
     "grayscale": "Thang xám",
     "blackWhite": "Đen trắng"
+  },
+  "recordTab": {
+    "tab": "Ghi",
+    "content": "Nội dung",
+    "media": "Đa phương tiện tự phát",
+    "save": "Lưu",
+    "screen": "Quay màn hình",
+    "video": "Video",
+    "audio": "Âm thanh",
+    "saveShow": "Lưu thành bản trình chiếu",
+    "exportVideo": "Xuất thành video",
+    "recording": "Đang quay màn hình · {{time}}",
+    "stop": "Dừng"
   }
 }

@@ -18096,6 +18096,33 @@
       "merge": {
         "title": "Letters to many people",
         "mailings_wizard": "Follow the mail merge steps: recipients, fields, preview and finish."
+      },
+      "slides": {
+        "title": "Slides",
+        "slide_new": "Add a slide; the arrow under the button offers the layouts.",
+        "slide_reset": "Put the placeholders of a slide back to its layout.",
+        "view_sorter": "See every slide at once and change their order.",
+        "design_slideSize": "Choose a wide, standard or custom slide size."
+      },
+      "objects": {
+        "title": "Pictures, charts and diagrams",
+        "insert_picture": "Insert a picture from this device.",
+        "insert_chart": "Insert a chart and type your own numbers.",
+        "insert_smartart": "Show a list or a process as a diagram.",
+        "design_ideas": "See suggestions for arranging this slide."
+      },
+      "motion": {
+        "title": "Transitions and animations",
+        "transition_fade": "Fade to this slide in the show.",
+        "anim_in_fade": "Let the selected object fade in.",
+        "anim_preview": "Preview the animations of the slide."
+      },
+      "present": {
+        "title": "Present",
+        "show_setup": "Choose how the show runs: by a speaker, in a window or on its own.",
+        "show_rehearse": "Practise and keep the time of each slide.",
+        "show_recordFromCurrent": "Record narration, ink and timings.",
+        "show_fromStart": "Start the show from the first slide."
       }
     }
   },
@@ -18267,5 +18294,18 @@
     "color": "Color",
     "grayscale": "Grayscale",
     "blackWhite": "Black and White"
+  },
+  "recordTab": {
+    "tab": "Record",
+    "content": "Content",
+    "media": "Auto-play Media",
+    "save": "Save",
+    "screen": "Screen Recording",
+    "video": "Video",
+    "audio": "Audio",
+    "saveShow": "Save as Show",
+    "exportVideo": "Export to Video",
+    "recording": "Recording the screen · {{time}}",
+    "stop": "Stop"
   }
 }

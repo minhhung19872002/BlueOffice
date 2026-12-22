@@ -128,7 +128,9 @@ import {
   type RemoteAction,
   organizationOdf,
   policyBlocksCommand,
+  updateNotice,
   withExtension,
+  type ScreenRecorder,
 } from '@blueoffice/platform';
 import {
   CommentThreads,
@@ -351,6 +353,8 @@ import {
 import { SlideCanvas } from './SlideCanvas';
 import { SlideStageMirror, ThumbDescription, thumbLabel, useSlideOutline } from './SlideA11y';
 import { DesignIdeasPane } from './designIdeas';
+import { SlideTraining, helpTab, recordTab } from './recordHelpTabs';
+import { ScreenRecordingBar } from './screenRecording';
 import { COLOR_MODES, type ColorMode } from './colorMode';
 import {
   MonitorField,
@@ -524,18 +528,9 @@ const PPTX_MIME = 'application/vnd.openxmlformats-officedocument.presentationml.
 const deckBase = (name: string) => name.replace(/\.(pptx|pptm|potx|potm|ppsx|ppsm|xml|odp)$/i, '');
 
 /** Files offered by "Insert video / audio" (played when the platform has the codec). */
-const MEDIA_FILES = [
-  '.mp4',
-  '.m4v',
-  '.webm',
-  '.ogv',
-  '.mov',
-  '.mp3',
-  '.m4a',
-  '.wav',
-  '.ogg',
-  '.oga',
-];
+const VIDEO_FILES = ['.mp4', '.m4v', '.webm', '.ogv', '.mov'];
+const AUDIO_FILES = ['.mp3', '.m4a', '.wav', '.ogg', '.oga'];
+const MEDIA_FILES = [...VIDEO_FILES, ...AUDIO_FILES];
 
 /** Show position; `at` = place in the playing order (SLIDE-SHOW-001). */
 type Pos = ShowPos & { from: number | null; at?: number };
@@ -807,6 +802,9 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
   const [designOpen, setDesignOpen] = useState(false);
   /** The captured screen a part of is being picked (Screenshot › Screen clipping). */
   const [screenClip, setScreenClip] = useState<Uint8Array | null>(null);
+  /** The screen being recorded (Record › Screen Recording). */
+  const [screenRec, setScreenRec] = useState<ScreenRecorder | null>(null);
+  const [trainingOpen, setTrainingOpen] = useState(false);
   // Task pane layout of BlueSlide, remembered per app (CORE-UI-006).
   const [paneLayout, setPaneLayout] = useTaskPaneLayout('slide', platform.preferences);
   // Selection, animation and comments panes come back when left open (CORE-UI-006).
@@ -2574,6 +2572,12 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
       isEnabled: deck,
       run: () => setSaveAsType(true),
     });
+    // A show: the file opens straight into the slide show.
+    reg.register({
+      id: 'file.saveAsShow',
+      isEnabled: deck,
+      run: () => saveAsTypeChosen('ppsx'),
+    });
 
     // Theme files (CORE-FMT-001): the deck's theme as a .thmx (apply one: design.themeFile).
     reg.register({
@@ -3040,6 +3044,25 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
       isEnabled: deck,
       run: () => guard(() => ctrl.repeat()),
     });
+    // The Help tab.
+    reg.register({ id: 'help.search', run: () => setSearchOpen(true) });
+    reg.register({
+      id: 'help.training',
+      isEnabled: deck,
+      isChecked: () => trainingOpen,
+      run: () => setTrainingOpen((o) => !o),
+    });
+    const updates = platform.updates;
+    if (updates)
+      reg.register({
+        id: 'file.checkUpdates',
+        run: () =>
+          guard(async () => {
+            setStatus(t('updates.checking'));
+            const n = updateNotice(await updates.check());
+            setStatus(t(n.key, n.params));
+          }),
+      });
     reg.register({ id: 'options.shortcuts', run: () => setShortcutsShown(true) });
     reg.register({ id: 'edit.cut', shortcut: 'Ctrl+X', isEnabled: deck, run: copyCmd(true) });
     reg.register({
@@ -3678,6 +3701,39 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
           if (f) await ctrl.insertPicture(f.bytes, f.name);
         }),
     });
+    const record = platform.shell.recordScreen;
+    if (record)
+      reg.register({
+        id: 'insert.screenRecording',
+        isEnabled: (s) => s.hasDeck && !screenRec,
+        isChecked: () => !!screenRec,
+        run: () =>
+          guard(async () => {
+            const rec = await record();
+            if (!rec) return;
+            setScreenRec(rec);
+            try {
+              const clip = await rec.done;
+              const ext = clip?.mime === 'video/mp4' ? 'mp4' : 'webm';
+              if (clip) await ctrl.insertPicture(clip.bytes, `Screen recording.${ext}`);
+            } finally {
+              setScreenRec(null);
+            }
+          }),
+      });
+    for (const [id, files] of [
+      ['insert.video', VIDEO_FILES],
+      ['insert.audio', AUDIO_FILES],
+    ] as const)
+      reg.register({
+        id,
+        isEnabled: deck,
+        run: () =>
+          guard(async () => {
+            const f = await platform.files.openFile(files);
+            if (f) await ctrl.insertPicture(f.bytes, f.name);
+          }),
+      });
     reg.register({
       id: 'insert.media',
       isEnabled: deck,
@@ -3858,6 +3914,9 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
     pathDraw,
     selectionOpen,
     designOpen,
+    screenRec,
+    trainingOpen,
+    saveAsTypeChosen,
     commentsOpen,
     notesShown,
     stageZoom,
@@ -4591,6 +4650,11 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
     const rc = ribbonContext;
     const { item } = rc;
     const sm = 'small' as const;
+    const host = {
+      capture: !!platform.shell.captureScreen,
+      record: !!platform.shell.recordScreen,
+      updates: !!platform.updates,
+    };
     return [
       ...(state.masterView ? [masterTab(t, item, state, run)] : []),
       ...(state.pageMaster ? [pageMasterTab(t, item, state.pageMaster)] : []),
@@ -4622,6 +4686,7 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
           ),
         }),
       ),
+      recordTab(rc, host),
       stacked(reviewTab(rc)),
       ...(state.isShape || state.mergeable
         ? [
@@ -4806,6 +4871,7 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
         draw.state,
       ),
       stacked(viewTab(rc, aids, colorMode)),
+      helpTab(rc, host),
     ];
   }, [
     t,
@@ -5817,6 +5883,15 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
             layout={paneLayout}
             onLayout={setPaneLayout}
             panes={[
+              ...(trainingOpen && count > 0
+                ? [
+                    {
+                      id: 'training',
+                      title: t('training.title'),
+                      content: <SlideTraining commands={backstageCommands} />,
+                    } satisfies TaskPaneDef,
+                  ]
+                : []),
               ...(designOpen && count > 0
                 ? [
                     {
@@ -6362,6 +6437,7 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
           onClose={() => setCaptionsOpen(false)}
         />
       )}
+      {screenRec && <ScreenRecordingBar recorder={screenRec} />}
       {screenClip && (
         <ScreenClipDialog
           png={screenClip}

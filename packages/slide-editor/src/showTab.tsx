@@ -1,5 +1,6 @@
 import type { RibbonTab } from '@blueoffice/ui';
 import type { ReactNode } from 'react';
+import { recordMenu } from './recordHelpTabs';
 
 type Item = (
   id: string,
@@ -53,19 +54,7 @@ export function slideShowTab(
           item('show.setup', t('showTools.setup'), null),
           item('slide.hide', t('slideEditor.hideSlide'), null),
           item('show.rehearse', t('showTools.rehearse'), null),
-          {
-            // Recording the show (SLIDE-REC-001).
-            ...item('show.recordFromCurrent', t('showRecord.groupRecord'), null),
-            tooltip: t('showRecord.recordFromCurrent'),
-            menu: [
-              item('show.recordFromCurrent', t('showRecord.recordFromCurrent'), null),
-              item('show.recordFromStart', t('showRecord.recordFromStart'), null),
-              item('show.clearTimingCurrent', t('showRecord.clearTimingCurrent'), null),
-              item('show.clearTimingAll', t('showRecord.clearTimingAll'), null),
-              item('show.clearRecordingCurrent', t('showRecord.clearRecordingCurrent'), null),
-              item('show.clearRecordingAll', t('showRecord.clearRecordingAll'), null),
-            ],
-          },
+          recordMenu(t, item),
           check('show.playNarration', t('showRecord.playNarration'), narration),
           check('show.useTimings', t('showTools.useTimings'), useTimings),
         ],

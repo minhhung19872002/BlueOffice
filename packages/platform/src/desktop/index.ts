@@ -59,7 +59,12 @@ import type { PickedFolder, QueryDataSources } from '../sheetQuery';
 import { webDictation } from '../dictation';
 import { webHandwriting } from '../handwriting';
 import { webMediaCapture } from '../mediaCapture';
-import { canCaptureScreen, captureScreenPng } from '../web/screenCapture';
+import {
+  canCaptureScreen,
+  canRecordScreen,
+  captureScreenPng,
+  recordScreenVideo,
+} from '../web/screenCapture';
 
 export { DesktopAuth, DESKTOP_OIDC_PATH, isOidcCallback } from './auth';
 export { DesktopChrome, initWindowChrome, MAX_BUTTON_EVENT } from './chrome';
@@ -455,6 +460,7 @@ const SERVER_KEY = 'blueoffice.desktop.server';
 class DesktopShell implements ShellIntegration {
   /** Insert › Screenshot (getDisplayMedia; see `web/screenCapture.ts`). */
   captureScreen = canCaptureScreen() ? captureScreenPng : undefined;
+  recordScreen = canRecordScreen() ? recordScreenVideo : undefined;
   private recent = new LocalRecentFiles('blueoffice.desktop.recent');
   constructor(private readonly call: Invoke) {}
   async recentFiles(): Promise<RecentFile[]> {

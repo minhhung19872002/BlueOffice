@@ -3742,6 +3742,15 @@ export interface HostFileLink {
 /** How a {@link ShellIntegration.shareFile} ended. */
 export type ShareOutcome = 'shared' | 'cancelled' | 'unsupported';
 
+/** A screen being recorded ({@link ShellIntegration.recordScreen}). */
+export interface ScreenRecorder {
+  /** Ends the recording; `done` resolves with it. */
+  stop(): void;
+  /** Ends it and drops what was recorded; `done` resolves with null. */
+  cancel(): void;
+  readonly done: Promise<{ bytes: Uint8Array; mime: string } | null>;
+}
+
 export interface ShellIntegration {
   recentFiles(): Promise<RecentFile[]>;
   addRecentFile(file: RecentFile): Promise<void>;
@@ -3779,6 +3788,11 @@ export interface ShellIntegration {
    * webview's own picker); null when cancelled. Absent where screens cannot be captured.
    */
   captureScreen?(): Promise<Uint8Array | null>;
+  /**
+   * Record › Screen Recording: a video of a window or screen the person picks, until
+   * `stop` or until they end the sharing; null when cancelled. Absent where it cannot be done.
+   */
+  recordScreen?(): Promise<ScreenRecorder | null>;
   /** Sign-in redirects to the app (`bluedoc://auth?code=…&state=…`). */
   onAuthCallback?(handler: (url: string) => void): () => void;
 }

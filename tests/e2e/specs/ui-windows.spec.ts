@@ -318,10 +318,10 @@ test('BlueDoc: Switch Windows lists the open documents and brings one to the fro
     };
   });
   await viewTab(a).click();
-  await a.getByTestId('switch-windows').click();
-  const items = a.locator('[data-window]');
+  await a.getByTestId('window.switch-menu').click();
+  const items = a.getByTestId('window.switch-menu-panel').locator('[data-command^="window."]');
   await expect(items).toHaveCount(2);
-  await expect(items.first()).toHaveAttribute('aria-checked', 'true');
+  await expect(items.first()).toHaveAttribute('aria-pressed', 'true');
   await items.nth(1).click();
   await expect
     .poll(() => b.evaluate(() => (window as unknown as { focused: number }).focused))

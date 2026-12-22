@@ -66,7 +66,8 @@ test('formatting marks toggle with Ctrl+Shift+8', async ({ page }) => {
   await expect(page1(page)).toHaveAttribute('data-marks', '0');
   await page.keyboard.press('Control+Shift+8');
   await expect(page1(page)).not.toHaveAttribute('data-marks', '0');
-  await viewTab(page);
+  // Show/Hide ¶ is on the Home tab, as in word processors.
+  await page.getByRole('tab', { name: 'Trang đầu', exact: true }).click();
   await expect(cmd(page, 'view.formattingMarks')).toHaveAttribute('aria-pressed', 'true');
   await cmd(page, 'view.formattingMarks').click();
   await expect(page1(page)).toHaveAttribute('data-marks', '0');

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { openDocMenu } from './docRibbon';
 
 // CORE-SCRIPT-002: record typing + bold in BlueDoc, stop, save the script with a Quick Access
 // Toolbar button, then run it on a new document → same text and formatting.
@@ -34,7 +35,9 @@ test('BlueDoc: a recorded macro replays on a new document', async ({ page }) => 
   // Record: type, Ctrl+B, type.
   await pane.getByTestId('script-record').click();
   await expect(pane.getByTestId('script-recording')).toBeVisible();
+  await openDocMenu(page, 'script.editor', 'macros');
   await expect(cmd(page, 'script.record')).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Escape');
   await page.getByTestId('document-view').click();
   await page.keyboard.type('Xin chào ');
   await page.keyboard.press('Control+b');

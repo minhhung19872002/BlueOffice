@@ -36,6 +36,7 @@ export const MARGINS: Record<string, [number, number, number, number]> = {
   nd30: [1134, 1134, 1701, 851],
   normal: [1440, 1440, 1440, 1440],
   narrow: [720, 720, 720, 720],
+  moderate: [1440, 1440, 1080, 1080],
   wide: [1440, 1440, 2880, 2880],
 };
 
@@ -43,7 +44,7 @@ function unitOf(language: string) {
   return language === 'en-US' ? { per: 1440, label: 'in' } : { per: 567, label: 'cm' };
 }
 
-function paperOf(w: number, h: number): string {
+export function paperOf(w: number, h: number): string {
   const [a, b] = w < h ? [w, h] : [h, w];
   return (
     Object.entries(PAPER).find(
@@ -52,7 +53,7 @@ function paperOf(w: number, h: number): string {
   );
 }
 
-function marginsOf(s: PageSetupSpec): string {
+export function marginsOf(s: PageSetupSpec): string {
   return (
     Object.entries(MARGINS).find(([, m]) =>
       [s.marginTop, s.marginBottom, s.marginLeft, s.marginRight].every(

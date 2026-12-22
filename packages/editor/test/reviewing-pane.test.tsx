@@ -4,7 +4,7 @@ import type { EditCommand, ReviewState } from '@blueoffice/platform';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { MarkupModeSelect, reviewersOf, ShowMarkupMenu } from '../src/MarkupMenus';
+import { MarkupModeSelect, reviewersOf, ShowMarkupPanel } from '../src/MarkupMenus';
 import { markKindOf, reviewCounts, reviewEntries, ReviewingPane } from '../src/ReviewingPane';
 
 afterEach(cleanup);
@@ -176,8 +176,7 @@ describe('markup menus', () => {
     const comments = vi.fn();
     const onReviewers = vi.fn();
     wrap(
-      <ShowMarkupMenu
-        disabled={false}
+      <ShowMarkupPanel
         entries={[
           entry('review.markup.insDel', true),
           entry('review.markup.comments', true, comments),
@@ -187,7 +186,6 @@ describe('markup menus', () => {
         onReviewers={onReviewers}
       />,
     );
-    fireEvent.click(screen.getByTestId('show-markup'));
     const box = document.querySelector<HTMLInputElement>(
       '[data-command="review.markup.comments"] input',
     )!;

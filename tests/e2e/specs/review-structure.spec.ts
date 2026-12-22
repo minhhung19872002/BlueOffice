@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runDocCommand } from './docRibbon';
 
 // Track changes for table structure, headers/footers, notes and floating pictures,
 // and footnotes edited in place (ECMA-376 Part 1, §17.13.5, §17.11).
@@ -31,7 +32,8 @@ async function trackOn(page: Page) {
 
 async function reviewPane(page: Page) {
   await page.getByRole('tab', { name: 'Xem lại' }).click();
-  if (!(await page.getByTestId('review-pane').isVisible())) await cmd(page, 'review.pane').click();
+  if (!(await page.getByTestId('review-pane').isVisible()))
+    await runDocCommand(page, 'review.pane');
   await expect(page.getByTestId('review-pane')).toBeVisible();
 }
 
@@ -72,7 +74,7 @@ test('tracked column insert and cell delete: listed, rejected', async ({ page })
   await expect(page.getByTestId('revision').filter({ hasText: 'Xoá ô/cột' })).toHaveCount(1);
   // The deleted cell's text is still counted until the change is accepted.
   await expect(page.getByTestId('status-words')).toHaveText('1 từ');
-  await cmd(page, 'review.rejectAll').click();
+  await runDocCommand(page, 'review.rejectAll');
   await expect(page.getByTestId('revision-count')).toHaveText('0 thay đổi');
   await expect(page.getByTestId('status-words')).toHaveText('1 từ');
   expect(errors).toEqual([]);
@@ -117,7 +119,7 @@ test('floating picture moved with track changes: moveFrom/moveTo, rejected', asy
   await reviewPane(page);
   await expect(page.getByTestId('revision').filter({ hasText: 'Chuyển đi' })).toHaveCount(1);
   await expect(page.getByTestId('revision').filter({ hasText: 'Chuyển đến' })).toHaveCount(1);
-  await cmd(page, 'review.rejectAll').click();
+  await runDocCommand(page, 'review.rejectAll');
   await expect(page.getByTestId('revision-count')).toHaveText('0 thay đổi');
   expect(errors).toEqual([]);
 });

@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { docCommand } from './docRibbon';
 
 const outDir = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'fidelity', 'output');
 const cmd = (page: Page, id: string) => page.locator(`[data-command="${id}"]`);
@@ -252,7 +253,7 @@ test('page setup dialog and the administrative template', async ({ page }) => {
   await expect(page.getByTestId('status-page')).toHaveText('Trang 1/1');
   // Landscape A5 with normal margins for the whole document.
   await page.getByRole('tab', { name: 'Bố cục' }).click();
-  await cmd(page, 'layout.pageSetup').click();
+  await cmd(page, 'layout.pageSetup').first().click();
   await expect(page.getByTestId('page-setup')).toBeVisible();
   await page.getByTestId('page-paper').selectOption('a5');
   await page.getByTestId('page-landscape').check();
@@ -262,5 +263,5 @@ test('page setup dialog and the administrative template', async ({ page }) => {
   await expect(page.getByTestId('ruler-margin-left')).toHaveAttribute('data-twips', '1440');
   const box = (await page1(page).boundingBox())!;
   expect(box.width).toBeGreaterThan(box.height);
-  await expect(cmd(page, 'layout.orientation')).toHaveAttribute('aria-pressed', 'true');
+  await expect(await docCommand(page, 'layout.landscape')).toHaveAttribute('aria-pressed', 'true');
 });

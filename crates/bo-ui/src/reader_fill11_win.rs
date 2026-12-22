@@ -1637,9 +1637,9 @@ impl ReaderWindow {
                         let Some((_, _, py)) = self.page_point11(x, y) else {
                             return Some(true);
                         };
-                        // Rows of the list box: its font's line height from the top.
-                        let row = 13.0;
-                        let k = ((py - f.rect[1] - 2.0) / row).floor().max(0.0) as usize;
+                        let k = self
+                            .view()
+                            .map_or(0, |v| v.doc().field_row_at(&f, py - f.rect[1]));
                         if let Some(v) = f.options.get(k).cloned() {
                             self.set_field(&f, Some(&v), None);
                             self.refocus11(&f);
@@ -1701,11 +1701,10 @@ impl ReaderWindow {
         k.min(text.chars().count())
     }
 
-    /// Text size of a field being typed in (device pixels): its box height, as its appearance.
+    /// Text size of a field being typed in (device pixels), as its appearance.
     fn field_font11(&self, f: &FormField) -> f32 {
-        let s = self.view().map_or(1.0, super::ReaderView::px_per_pt);
-        let h = f.rect[3] - f.rect[1];
-        (h * 0.7).clamp(4.0, 12.0) * s
+        self.view()
+            .map_or(12.0, |v| v.doc().field_text_size(f) * v.px_per_pt())
     }
 
     #[allow(clippy::too_many_lines)]

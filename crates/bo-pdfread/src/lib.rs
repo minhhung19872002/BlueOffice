@@ -84,6 +84,9 @@ mod transitions;
 mod type1;
 mod typing_fast;
 mod viewer;
+mod widget_look15;
+#[cfg(test)]
+mod widget_look15_tests;
 mod write;
 mod xfa;
 
@@ -850,8 +853,10 @@ impl PdfDocument {
                         field_tint(&mut it, d, rect, c);
                     }
                     draw_annotation(&mut it, doc, d, rect);
-                    if extra.field_tint.is_some() && !extra.printing && subtype == b"Widget" {
-                        combo_button(&mut it, doc, d, rect);
+                    // A viewer passes its zoom or a tint; thumbnails and exports pass neither.
+                    let on_screen = extra.field_tint.is_some() || extra.no_zoom > 0.0;
+                    if on_screen && !extra.printing && subtype == b"Widget" {
+                        combo_button(&mut it, doc, d, rect, extra.field_tint.is_some());
                     }
                 }
             }
@@ -1035,10 +1040,17 @@ fn field_tint(it: &mut Interp<'_, '_>, d: &Dictionary, rect: [f32; 4], c: Rgba) 
 }
 
 /// A viewer's drop-down button at the right end of a combo box widget (§12.7.4.4, `/FT /Ch`
-/// with the Combo flag, bit 18), drawn with Highlight Fields on as the reference reader draws
-/// it on screen (measured on a 20 pt field: 9.3 pt wide, black frame 0.9 pt, face 217, 192,
-/// 219, a black arrow 5.3 × 2.7 pt in the middle). Our own drawing; nothing is printed.
-fn combo_button(it: &mut Interp<'_, '_>, doc: &Document, d: &Dictionary, rect: [f32; 4]) {
+/// with the Combo flag, bit 18), drawn on screen as the reference viewer draws it (measured on
+/// a 20 pt field: 9.3 pt wide, black frame 0.9 pt, face 217, 192, 219 with Highlight Fields on
+/// and grey 192 without, a black arrow 5.3 × 2.7 pt in the middle). Our own drawing; nothing is
+/// printed.
+fn combo_button(
+    it: &mut Interp<'_, '_>,
+    doc: &Document,
+    d: &Dictionary,
+    rect: [f32; 4],
+    tinted: bool,
+) {
     // Field keys may sit on the parent field (§12.7.4.1 inheritable entries).
     let parent = d
         .get(b"Parent")
@@ -1068,8 +1080,13 @@ fn combo_button(it: &mut Interp<'_, '_>, doc: &Document, d: &Dictionary, rect: [
     let (bx, cy) = (x1 - w, y0 + h / 2.0);
     let line = (h * 0.045).clamp(0.5, 1.2);
     let (aw, ah) = (w * 0.57, w * 0.29);
+    let face = if tinted {
+        "0.851 0.753 0.859"
+    } else {
+        "0.753 0.753 0.753"
+    };
     let content = format!(
-        "0.851 0.753 0.859 rg {bx} {y0} {w} {h} re f \
+        "{face} rg {bx} {y0} {w} {h} re f \
          0 G {line} w {} {} {} {} re S \
          0 g {} {} m {} {} l {} {} l f",
         bx + line / 2.0,
@@ -1119,6 +1136,11 @@ fn draw_annotation<'a>(
         }
         _ => None,
     };
+    // Form fields without an appearance, or in a form that asks for new ones, are drawn from
+    // their dictionaries (§12.7.4.3, §12.7.3 /NeedAppearances).
+    if subtype == b"Widget" && widget_look15::draw(it, doc, d, rect, ap.is_some()) {
+        return;
+    }
     if let Some(s) = stream {
         let Ok(content) = filters::stream_bytes(doc, s) else {
             return;

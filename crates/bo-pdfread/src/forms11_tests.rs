@@ -200,9 +200,9 @@ fn combo_boxes_get_a_drop_button_on_screen_only() {
     };
     let plain = count(&mut doc, false, false);
     let tinted = count(&mut doc, true, false);
-    // Two tints (combo and list box) and the combo's button (face, frame, arrow); the list box
-    // gets no button.
-    assert_eq!(tinted - plain, 2 + 3, "{plain} {tinted}");
+    // A group with two tints (combo and list box) and the combo's button (frame, dark and
+    // light edge, face, arrow); the list box gets no button.
+    assert_eq!(tinted - plain, 4 + 5, "{plain} {tinted}");
     assert_eq!(count(&mut doc, true, true), plain);
 }
 

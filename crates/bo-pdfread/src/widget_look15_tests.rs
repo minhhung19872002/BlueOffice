@@ -74,12 +74,12 @@ fn fields_without_an_appearance_are_drawn_on_screen_and_in_print() {
         ..RenderExtra::default()
     };
     assert_eq!(page(&mut doc, printing), (text.clone(), count));
-    // On screen the combo box gets its button (face, frame, arrow), with or without a tint.
+    // On screen the combo box gets its button (frame, two edges, face, arrow), with or without a tint.
     let screen = RenderExtra {
         no_zoom: 1.0,
         ..RenderExtra::default()
     };
-    assert_eq!(page(&mut doc, screen), (text, count + 3));
+    assert_eq!(page(&mut doc, screen), (text, count + 5));
 }
 
 #[test]
@@ -237,5 +237,98 @@ fn every_field_to_fill_or_sign_gets_a_highlight() {
         field_tint: Some(bo_render::Rgba(221, 228, 255, 255)),
         ..RenderExtra::default()
     };
-    assert_eq!(page(&mut doc, tinted).1, count + 2);
+    // One group with both.
+    assert_eq!(page(&mut doc, tinted).1, count + 4);
+}
+
+fn colours(doc: &mut PdfDocument, extra: RenderExtra) -> Vec<(u8, u8, u8)> {
+    use bo_render::{Command, Paint};
+    let p = doc
+        .render_extra(0, RenderOptions::default(), extra)
+        .expect("renders");
+    let mut out = Vec::new();
+    for c in &p.list.commands {
+        match c {
+            Command::FillRect { color, .. }
+            | Command::Path {
+                fill: Some(Paint::Solid { color }),
+                ..
+            } => out.push((color.0, color.1, color.2)),
+            _ => {}
+        }
+    }
+    out
+}
+
+#[test]
+fn the_highlight_tints_fields_with_their_own_background() {
+    let mut doc = form(
+        true,
+        &[
+            "/FT /Tx /T (fill) /Rect [20 250 200 270] /MK << /BG [1 1 .8] >>".into(),
+            "/FT /Tx /T (bev) /Rect [20 220 200 240] /MK << /BG [.749 .749 .749] >>".into(),
+        ],
+    );
+    let tinted = RenderExtra {
+        field_tint: Some(bo_render::Rgba(221, 228, 255, 255)),
+        ..RenderExtra::default()
+    };
+    let c = colours(&mut doc, tinted);
+    // Measured on the reference.
+    assert!(c.contains(&(221, 228, 204)), "{c:?}");
+    assert!(c.contains(&(157, 164, 191)), "{c:?}");
+    let c = colours(&mut doc, RenderExtra::default());
+    assert!(
+        c.contains(&(255, 255, 204)) && !c.contains(&(221, 228, 255)),
+        "{c:?}"
+    );
+}
+
+#[test]
+fn the_combo_button_sits_inside_the_border() {
+    use bo_render::Command;
+    let combo = |h: f32, w: u32| {
+        let mut doc = form(
+            true,
+            &[format!(
+                "/FT /Ch /Ff 131072 /T (c) /Rect [20 100 200 {}] /MK << /BC [0 0 0] >> /BS << /W {w} >> {HELV}",
+                100.0 + h
+            )],
+        );
+        let extra = RenderExtra {
+            field_tint: Some(bo_render::Rgba(221, 228, 255, 255)),
+            ..RenderExtra::default()
+        };
+        let p = doc
+            .render_extra(0, RenderOptions::default(), extra)
+            .expect("renders");
+        // The button's black box: right edge and width.
+        let boxes: Vec<(f32, f32)> = p
+            .list
+            .commands
+            .iter()
+            .filter_map(|c| match c {
+                Command::FillRect { x, w, .. } if (w - 9.0).abs() < 0.01 => Some((x + w, *w)),
+                Command::Path { segs, .. } => {
+                    let xs: Vec<f32> = segs
+                        .iter()
+                        .filter_map(|s| match s {
+                            bo_render::PathSeg::M(x, _) | bo_render::PathSeg::L(x, _) => Some(*x),
+                            _ => None,
+                        })
+                        .collect();
+                    let a = xs.iter().copied().fold(f32::MAX, f32::min);
+                    let b = xs.iter().copied().fold(f32::MIN, f32::max);
+                    ((b - a - 9.0).abs() < 0.01).then_some((b, b - a))
+                }
+                _ => None,
+            })
+            .collect();
+        boxes.first().map(|b| b.0.round() as i32)
+    };
+    // Measured: 1 pt and 3 pt borders, fields high enough or not.
+    assert_eq!(combo(20.0, 1), Some(199));
+    assert_eq!(combo(50.0, 3), Some(197));
+    assert_eq!(combo(8.0, 1), Some(200));
+    assert_eq!(combo(12.0, 3), Some(200));
 }

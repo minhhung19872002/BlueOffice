@@ -155,16 +155,16 @@ test('doc: a custom shortcut set in Options works and is kept after reload', asy
   await row.getByTestId('shortcut-change').click();
   await page.keyboard.press('Control+i');
   await expect(row.getByTestId('shortcut-conflict')).toContainText('Nghiêng');
-  await page.keyboard.press('Control+Alt+k');
+  await page.keyboard.press('Control+Alt+j');
   await expect(row.getByTestId('shortcut-conflict')).toHaveCount(0);
   await row.getByTestId('shortcut-assign').click();
-  await expect(row.getByTestId('shortcut-value')).toHaveText('Ctrl+Alt+K');
+  await expect(row.getByTestId('shortcut-value')).toHaveText('Ctrl+Alt+J');
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
 
   await page.keyboard.insertText('abc');
   await page.keyboard.press('Shift+Home');
-  await page.keyboard.press('Control+Alt+k');
+  await page.keyboard.press('Control+Alt+j');
   await expect(cmd(page, 'format.bold')).toHaveAttribute('aria-pressed', 'true');
 
   await page.reload();
@@ -172,7 +172,7 @@ test('doc: a custom shortcut set in Options works and is kept after reload', asy
   await expect(page.getByTestId('caret')).toBeVisible();
   await page.keyboard.insertText('xyz');
   await page.keyboard.press('Shift+Home');
-  await page.keyboard.press('Control+Alt+k');
+  await page.keyboard.press('Control+Alt+j');
   await expect(cmd(page, 'format.bold')).toHaveAttribute('aria-pressed', 'true');
 });
 

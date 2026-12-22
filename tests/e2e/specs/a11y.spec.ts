@@ -222,7 +222,7 @@ test('BlueSheet: ribbon, File screen, dialogs, task panes, themes', async ({ pag
   await scan(page, 'sheet workbook');
   await scanTabs(page, 'sheet');
   await scanFileScreen(page, 'sheet');
-  await scanDialog(page, 'sheet Format Cells', () => run(page, 'Trang đầu', 'format.cells'));
+  await scanDialog(page, 'sheet Format Cells', () => run(page, 'Trang đầu', 'format.fontTab'));
   await scanDialog(page, 'sheet Insert chart', () => run(page, 'Chèn', 'insert.chart'));
   await scanDialog(page, 'sheet Text to Columns', () => run(page, 'Dữ liệu', 'data.textToColumns'));
   // Step 2 of the fixed-width split: the ruler with its break lines.
@@ -257,7 +257,7 @@ test('BlueSheet: ribbon, File screen, dialogs, task panes, themes', async ({ pag
   }
   await themes(page, 'sheet', async () => {
     await scanDialog(page, 'sheet Format Cells (theme)', () =>
-      run(page, 'Trang đầu', 'format.cells'),
+      run(page, 'Trang đầu', 'format.fontTab'),
     );
   });
   report('BlueSheet');

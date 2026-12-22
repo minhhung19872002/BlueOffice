@@ -17,7 +17,7 @@ async function goTo(page: Page, ref: string) {
 const cmd = (page: Page, id: string) => page.locator(`[data-command="${id}"]`);
 
 async function openChartDialog(page: Page) {
-  await page.getByRole('tab', { name: 'Chèn' }).click();
+  await page.locator('[data-tab="chartDesign"]').click();
   await cmd(page, 'chart.edit').click();
   const dlg = page.getByTestId('chart-dialog');
   await expect(dlg).toBeVisible();
@@ -70,6 +70,8 @@ test('BlueSheet: insert a country map, set its options, save and reopen', async 
   await page.getByTestId('chart-ok').click();
   await expect(dlg).toBeHidden();
 
+  const box = (await page.getByTestId('chart-selection').boundingBox())!;
+
   // Save (Ctrl+S) and reopen: the options are those of the file.
   await page.getByLabel('Ô đang nhập').focus();
   const download = page.waitForEvent('download');
@@ -81,6 +83,11 @@ test('BlueSheet: insert a country map, set its options, save and reopen', async 
   await cmd(page, 'file.open').click();
   await (await chooser).setFiles(path);
   await expect(page.getByLabel('Thanh công thức')).toBeVisible();
+  // The chart is where it was: a click selects it and brings the Chart Design tab.
+  await expect(async () => {
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(page.getByTestId('chart-selection')).toBeVisible({ timeout: 1000 });
+  }).toPass();
   dlg = await openChartDialog(page);
   await expect(dlg.getByRole('combobox', { name: 'Loại', exact: true })).toHaveValue('regionMap');
   await expect(dlg.getByTestId('map-projection')).toHaveValue('robinson');

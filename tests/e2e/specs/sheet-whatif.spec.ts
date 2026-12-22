@@ -20,6 +20,7 @@ test('BlueSheet: Goal Seek finds an input and applies it as one undo step', asyn
   await page.keyboard.press('Enter');
   await goTo(page, 'B1');
   await page.getByRole('tab', { name: 'Dữ liệu' }).click();
+  await page.getByTestId('data.whatIf-menu').click();
   await page.locator('[data-command="data.goalSeek"]').click();
   await expect(page.getByTestId('goalseek-dialog')).toBeVisible();
   await expect(page.getByTestId('goalseek-target')).toHaveValue('B1');
@@ -56,6 +57,7 @@ test('BlueSheet: a one-variable data table fills its results', async ({ page }) 
   }
   await goTo(page, 'A2:B5');
   await page.getByRole('tab', { name: 'Dữ liệu' }).click();
+  await page.getByTestId('data.whatIf-menu').click();
   await page.locator('[data-command="data.dataTable"]').click();
   await page.getByTestId('datatable-col').fill('A1');
   await page.getByTestId('datatable-ok').click();

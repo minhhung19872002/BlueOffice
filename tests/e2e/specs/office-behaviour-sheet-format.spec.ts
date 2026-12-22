@@ -545,13 +545,19 @@ test.describe('Sheets, View and Format Cells', () => {
     const errors = await openSheet(page);
     await goTo(page, 'B3');
     await page.getByRole('tab', { name: 'Xem', exact: true }).click();
+    // The first choice of the Freeze Panes menu.
     const freeze = cmd(page, 'view.freezePanes');
+    const openMenu = () => page.getByTestId('view.freezeMenu-menu').click();
+    await openMenu();
     await expect(freeze).toContainText('Cố định ô');
     await freeze.click();
-    // Frozen: the same button now unfreezes.
+    // Frozen: the same choice now unfreezes.
+    await openMenu();
     await expect(freeze).toContainText('Bỏ cố định');
     await freeze.click();
+    await openMenu();
     await expect(freeze).toContainText('Cố định ô');
+    await page.keyboard.press('Escape');
     // Ctrl+wheel over the grid: 100 % → 110 %, and back.
     const canvas = page.getByTestId('sheet-canvas');
     const b = (await canvas.boundingBox())!;
@@ -563,7 +569,7 @@ test.describe('Sheets, View and Format Cells', () => {
     await page.keyboard.down('Control');
     await page.mouse.wheel(0, 100);
     await page.keyboard.up('Control');
-    await expect(page.getByText('100%', { exact: true })).toBeVisible();
+    await expect(page.getByTestId('status-zoom')).toHaveText('100%');
     // Format Cells: six tabs; Ctrl+Shift+F opens it on Font.
     await goTo(page, 'B3');
     await page.keyboard.press('Control+Shift+F');

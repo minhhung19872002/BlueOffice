@@ -149,6 +149,7 @@ test('BlueSheet: Quick Analysis data bars, total row and recommended chart', asy
   // The data bars are a conditional format of B2:C4.
   await goTo(page, 'B2');
   await page.getByRole('tab', { name: 'Trang đầu' }).click();
+  await page.getByTestId('format.conditionalMenu-menu').click();
   await cmd(page, 'format.conditionalManage').click();
   await expect(page.getByTestId('cf-rule-0')).toBeVisible();
   await page.keyboard.press('Escape');
@@ -170,9 +171,16 @@ test('BlueSheet: Quick Analysis data bars, total row and recommended chart', asy
     .toBeGreaterThan(seq);
   await expect(root).toHaveAttribute('aria-busy', 'false');
   await expect(await formulaOf(page, 'B5')).toHaveValue('=SUM(B2:B4)');
-  await page.getByRole('tab', { name: 'Chèn', exact: true }).click();
-  await expect(cmd(page, 'chart.edit').first()).toBeEnabled();
+  // The sheet has its chart: "Edit chart" is offered by the command search.
+  await page.keyboard.press('Alt+q');
+  await page.getByTestId('command-search-input').fill('chart.edit');
+  await expect(page.locator('[data-command-result="chart.edit"]')).toHaveAttribute(
+    'aria-disabled',
+    'false',
+  );
+  await page.keyboard.press('Escape');
   await page.getByRole('tab', { name: 'Trang đầu' }).click();
+  await page.getByTestId('format.conditionalMenu-menu').click();
   await cmd(page, 'format.conditionalManage').click();
   await expect(page.getByTestId('cf-rule-0')).toBeVisible();
   expect(errors).toEqual([]);

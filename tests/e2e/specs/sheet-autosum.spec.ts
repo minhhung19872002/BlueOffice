@@ -123,7 +123,9 @@ test('BlueSheet: the Σ button totals a column selected with the mouse', async (
   await expectCell(page, 'C5', '=SUM(C2:C4)', '75');
   // The same button in the Formulas tab, with its label.
   await page.getByRole('tab', { name: 'Công thức' }).click();
-  await expect(page.locator('[data-command="formula.autoSum"]')).toContainText('Tự tính tổng');
+  // (a large split button: the icon runs it, the name opens the menu)
+  await expect(page.locator('[data-command="formula.autoSum"]')).toBeVisible();
+  await expect(page.locator('[data-command="formula.autoSumMenu"]')).toContainText('Tự tính tổng');
   expect(errors).toEqual([]);
 });
 

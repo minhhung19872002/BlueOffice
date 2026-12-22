@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deflateSync, inflateRawSync } from 'node:zlib';
+import { runSlideCommand, slideCommand } from './slideRibbon';
 
 /**
  * SLIDE-ALBUM-001: a photo album from picked pictures, slides from an outline
@@ -28,7 +29,7 @@ async function openDeck(page: Page, path: string) {
 
 async function command(page: Page, tab: string, id: string) {
   await page.getByRole('tab', { name: tab, exact: true }).click();
-  await page.locator(`[data-command="${id}"]`).first().click();
+  await runSlideCommand(page, id);
 }
 
 /** Save with Ctrl+S; returns the saved bytes and opens the copy again. */
@@ -317,10 +318,8 @@ test('reuse two slides of another presentation, keeping their formatting; saved'
   await command(page, 'Trang đầu', 'slide.reuse');
   const pane = page.getByTestId('reuse-pane');
   await expect(pane).toBeVisible();
-  await expect(page.locator('[data-command="slide.reuse"]').first()).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
+  await expect(await slideCommand(page, 'slide.reuse')).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Escape');
   const chooser = page.waitForEvent('filechooser');
   await page.getByTestId('reuse-open').click();
   await (await chooser).setFiles(bullets);

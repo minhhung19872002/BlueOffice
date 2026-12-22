@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runSlideCommand } from './slideRibbon';
 
 /**
  * SLIDE-ZOOM-001: insert a summary zoom ("Thu phóng tổng quan"), present it, click a zoom,
@@ -30,7 +31,7 @@ test('summary zoom: insert, present, click a zoom, come back', async ({ page }) 
 
   // Insert › Summary zoom of slides 2 and 3.
   await page.getByRole('tab', { name: 'Chèn' }).click();
-  await page.getByRole('button', { name: 'Thu phóng tổng quan', exact: true }).click();
+  await runSlideCommand(page, 'insert.zoom.summary');
   const dialog = page.getByTestId('zoom-dialog');
   await expect(dialog).toBeVisible();
   await expect(page.getByTestId('zoom-insert')).toBeDisabled();

@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runSlideCommand } from './slideRibbon';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const outDir = join(here, '..', '..', 'fidelity', 'output');
@@ -97,7 +98,7 @@ test('inserts a shape, shows smart guides, adds a slide and edits notes', async 
   await page.goto('/slide');
   await openDeck(page, deck);
   await page.getByRole('tab', { name: 'Chèn' }).click();
-  await page.getByRole('button', { name: 'Hình elip' }).click();
+  await runSlideCommand(page, 'insert.ellipse');
   // The button arms the drawing pointer; Enter puts the object in the middle of the slide.
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('selection-box')).toHaveCount(1);

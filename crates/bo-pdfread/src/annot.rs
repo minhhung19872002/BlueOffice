@@ -652,6 +652,12 @@ impl PdfDocument {
         !self.changed.is_empty() || self.edit.edits > 0
     }
 
+    /// The bytes [`PdfDocument::save`] returned could not be written: the document still has
+    /// changes to save.
+    pub fn save_failed(&mut self) {
+        self.edit.edits = self.edit.edits.max(1);
+    }
+
     /// The document with the changes appended as an incremental update; afterwards the
     /// document is unmodified and the returned bytes are its new original.
     /// Page tree edits rewrite the whole file instead ([`PdfDocument::save_full`]); comments,
@@ -661,6 +667,8 @@ impl PdfDocument {
             return self.save_full(crate::SaveOptions::default());
         }
         if self.changed.is_empty() {
+            // Nothing new, or the bytes of a save that could not be written.
+            self.edit.edits = 0;
             return Ok(self.bytes.to_vec());
         }
         self.compress_changed();

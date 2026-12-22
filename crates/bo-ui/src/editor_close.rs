@@ -22,6 +22,148 @@ pub(crate) struct CloseBox {
 }
 
 impl CloseBox {
+    /// The question about document `name`, in the words of `t`.
+    pub(crate) fn new(what: Closing, name: &str, t: &dyn Fn(&str) -> String) -> Self {
+        Self {
+            what,
+            text: t("pdfEditor.saveChangesQ").replace("{name}", name),
+            labels: [t("pdfEditor.yes"), t("pdfEditor.no"), t("pdfEditor.cancel")],
+            hover: None,
+            hits: Vec::new(),
+        }
+    }
+
+    /// Input the question lets through to the window (resizing); it keeps everything else.
+    pub(crate) fn passes(input: &Input) -> bool {
+        matches!(
+            input,
+            Input::Resize { .. } | Input::Scale(_) | Input::Maximized(_) | Input::Tick
+        )
+    }
+
+    /// The answer `input` gives, if it is one.
+    pub(crate) fn input(&mut self, input: &Input) -> Option<DialogButton> {
+        match input {
+            Input::Move { x, y } => {
+                self.hover = self.hits.iter().position(|(r, _)| inside(*r, *x, *y));
+                None
+            }
+            Input::Press { x, y, .. } => self
+                .hits
+                .iter()
+                .find(|(r, _)| inside(*r, *x, *y))
+                .map(|(_, k)| *k),
+            Input::Key(Key::Enter | Key::Letter('y'), _) => Some(DialogButton::Ok),
+            Input::Key(Key::Letter('n'), _) => Some(DialogButton::Extra(3)),
+            Input::Key(Key::Escape, _) => Some(DialogButton::Cancel),
+            _ => None,
+        }
+    }
+
+    /// The question as the reference's message box: caption with the app name and a close
+    /// mark, white body, information mark, the text, and Yes / No / Cancel pill buttons at the
+    /// bottom right. Measured at 125 % (pixels / 1.25 here): 634 x 154, caption 25.6, mark 25.6
+    /// at (28, 50), text 13.4 from x 70.4, buttons 80 x 28 radius 14, 10.4 apart and from the edges.
+    /// `look` is the display scale (the host scales UI text by the Windows text size on top)
+    /// and the accent.
+    pub(crate) fn paint(
+        &mut self,
+        p: &mut dyn Painter,
+        app: &str,
+        look: (f32, Rgba),
+        (ww, wh): (f32, f32),
+    ) {
+        let (k, accent) = look;
+        let px = |v: f32| (v * k).round();
+        let (w, h) = (px(634.0), px(154.0));
+        let x = ((ww - w) / 2.0).round();
+        let y = ((wh - h) / 2.0).round();
+        // Shadow, body, caption.
+        for (d, a) in [(3.0, 18), (2.0, 28), (1.0, 40)] {
+            p.fill_rect(
+                x - d,
+                y - d + 1.0,
+                w + 2.0 * d,
+                h + 2.0 * d,
+                Rgba(0, 0, 0, a),
+            );
+        }
+        p.fill_rect(x, y, w, h, Rgba(255, 255, 255, 255));
+        let cap = px(25.6);
+        p.fill_rect(x, y, w, cap, Rgba(243, 243, 243, 255));
+        let grey = Rgba(145, 145, 145, 255);
+        let small = TextStyle {
+            size: px(11.0),
+            bold: false,
+        };
+        p.text(app, x + px(6.0), y + px(5.0), small, grey);
+        let (cx, cy, r) = (x + w - px(16.0), y + cap / 2.0, px(4.4));
+        p.path(
+            &[
+                PathSeg::M(cx - r, cy - r),
+                PathSeg::L(cx + r, cy + r),
+                PathSeg::M(cx + r, cy - r),
+                PathSeg::L(cx - r, cy + r),
+            ],
+            None,
+            Some((grey, 1.0_f32.max(k))),
+        );
+        // Information mark (our own drawing: a filled circle with an "i").
+        let d = px(25.6);
+        let (mx, my) = (x + px(28.0), y + px(50.0));
+        p.path(
+            &circle(mx + d / 2.0, my + d / 2.0, d / 2.0),
+            Some(accent),
+            None,
+        );
+        let white = Rgba(255, 255, 255, 255);
+        let sw = px(2.6);
+        p.fill_rect(mx + (d - sw) / 2.0, my + px(6.0), sw, sw, white);
+        p.fill_rect(mx + (d - sw) / 2.0, my + px(10.5), sw, px(9.0), white);
+        let body = TextStyle {
+            size: px(13.4),
+            bold: false,
+        };
+        p.text(
+            &self.text,
+            x + px(70.4),
+            (my + d / 2.0 - body.size * 0.66).round(),
+            body,
+            Rgba(34, 34, 34, 255),
+        );
+        // Buttons, Yes first; Cancel ends at the right edge.
+        self.hits.clear();
+        let (bw, bh, gap) = (px(80.0), px(28.0), px(10.4));
+        let by = y + h - gap - bh;
+        let keys = [
+            DialogButton::Ok,
+            DialogButton::Extra(3),
+            DialogButton::Cancel,
+        ];
+        for (j, (label, key)) in self.labels.iter().zip(keys).enumerate() {
+            let left = 3.0 - j as f32;
+            let bx = x + w - gap - left * bw - (left - 1.0) * gap;
+            let shape = rounded(bx, by, bw, bh, bh / 2.0);
+            let hot = self.hover == Some(j);
+            let dark = Rgba(34, 34, 34, 255);
+            let (fill, edge, ink) = match (j, hot) {
+                (0, _) => (accent, accent, white),
+                (_, true) => (Rgba(243, 243, 243, 255), Rgba(190, 190, 190, 255), dark),
+                _ => (white, Rgba(213, 213, 213, 255), dark),
+            };
+            p.path(&shape, Some(fill), Some((edge, 1.0)));
+            let tw = label.chars().count() as f32 * body.size * 0.5;
+            p.text(
+                label,
+                (bx + (bw - tw) / 2.0).round(),
+                by + (bh - body.size * 1.33) / 2.0,
+                body,
+                ink,
+            );
+            self.hits.push(([bx, by, bw, bh], key));
+        }
+    }
+
     /// Box of button `j` (Yes, No, Cancel) from the last paint.
     #[cfg(test)]
     pub(crate) fn button(&self, j: usize) -> [f32; 4] {
@@ -80,19 +222,7 @@ impl EditorWindow {
         let (Closing::Tab(i) | Closing::Window(i)) = what;
         self.r.select_tab(i);
         let name = self.r.doc_tab_name(i).unwrap_or_default().to_owned();
-        let text = self.t("pdfEditor.saveChangesQ").replace("{name}", &name);
-        let labels = [
-            self.t("pdfEditor.yes"),
-            self.t("pdfEditor.no"),
-            self.t("pdfEditor.cancel"),
-        ];
-        self.close_box = Some(CloseBox {
-            what,
-            text,
-            labels,
-            hover: None,
-            hits: Vec::new(),
-        });
+        self.close_box = Some(CloseBox::new(what, &name, &|k| self.t(k)));
     }
 
     /// Input while the question is shown: it keeps everything but resizing.
@@ -101,24 +231,10 @@ impl EditorWindow {
             return false;
         };
         let what = b.what;
-        let pick = match input {
-            Input::Resize { .. } | Input::Scale(_) | Input::Maximized(_) | Input::Tick => {
-                return false
-            }
-            Input::Move { x, y } => {
-                b.hover = b.hits.iter().position(|(r, _)| inside(*r, *x, *y));
-                return true;
-            }
-            Input::Press { x, y, .. } => b
-                .hits
-                .iter()
-                .find(|(r, _)| inside(*r, *x, *y))
-                .map(|(_, k)| *k),
-            Input::Key(Key::Enter | Key::Letter('y'), _) => Some(DialogButton::Ok),
-            Input::Key(Key::Letter('n'), _) => Some(DialogButton::Extra(3)),
-            Input::Key(Key::Escape, _) => Some(DialogButton::Cancel),
-            _ => None,
-        };
+        if CloseBox::passes(input) {
+            return false;
+        }
+        let pick = b.input(input);
         if let Some(k) = pick {
             self.close_box = None;
             self.close_answer(what, k);
@@ -126,105 +242,11 @@ impl EditorWindow {
         true
     }
 
-    /// The question as the reference's message box: caption with the app name and a close
-    /// mark, white body, information mark, the text, and Yes / No / Cancel pill buttons at the
-    /// bottom right. Measured at 125 % (pixels / 1.25 here): 634 x 154, caption 25.6, mark 25.6
-    /// at (28, 50), text 13.4 from x 70.4, buttons 80 x 28 radius 14, 10.4 apart and from the edges.
     pub(crate) fn paint_close_box(&mut self, p: &mut dyn Painter) {
-        // Display scale; the host scales UI text by the Windows text size on top.
-        let k = self.r.ui_scale();
-        let accent = self.r.theme().accent_strong;
-        let (ww, wh) = self.r.window_size();
-        let Some(b) = self.close_box.as_mut() else {
-            return;
-        };
-        let px = |v: f32| (v * k).round();
-        let (w, h) = (px(634.0), px(154.0));
-        let x = ((ww - w) / 2.0).round();
-        let y = ((wh - h) / 2.0).round();
-        // Shadow, body, caption.
-        for (d, a) in [(3.0, 18), (2.0, 28), (1.0, 40)] {
-            p.fill_rect(
-                x - d,
-                y - d + 1.0,
-                w + 2.0 * d,
-                h + 2.0 * d,
-                Rgba(0, 0, 0, a),
-            );
-        }
-        p.fill_rect(x, y, w, h, Rgba(255, 255, 255, 255));
-        let cap = px(25.6);
-        p.fill_rect(x, y, w, cap, Rgba(243, 243, 243, 255));
-        let grey = Rgba(145, 145, 145, 255);
-        let small = TextStyle {
-            size: px(11.0),
-            bold: false,
-        };
-        p.text("BlueEditor", x + px(6.0), y + px(5.0), small, grey);
-        let (cx, cy, r) = (x + w - px(16.0), y + cap / 2.0, px(4.4));
-        p.path(
-            &[
-                PathSeg::M(cx - r, cy - r),
-                PathSeg::L(cx + r, cy + r),
-                PathSeg::M(cx + r, cy - r),
-                PathSeg::L(cx - r, cy + r),
-            ],
-            None,
-            Some((grey, 1.0_f32.max(k))),
-        );
-        // Information mark (our own drawing: a filled circle with an "i").
-        let d = px(25.6);
-        let (mx, my) = (x + px(28.0), y + px(50.0));
-        p.path(
-            &circle(mx + d / 2.0, my + d / 2.0, d / 2.0),
-            Some(accent),
-            None,
-        );
-        let white = Rgba(255, 255, 255, 255);
-        let sw = px(2.6);
-        p.fill_rect(mx + (d - sw) / 2.0, my + px(6.0), sw, sw, white);
-        p.fill_rect(mx + (d - sw) / 2.0, my + px(10.5), sw, px(9.0), white);
-        let body = TextStyle {
-            size: px(13.4),
-            bold: false,
-        };
-        p.text(
-            &b.text,
-            x + px(70.4),
-            (my + d / 2.0 - body.size * 0.66).round(),
-            body,
-            Rgba(34, 34, 34, 255),
-        );
-        // Buttons, Yes first; Cancel ends at the right edge.
-        b.hits.clear();
-        let (bw, bh, gap) = (px(80.0), px(28.0), px(10.4));
-        let by = y + h - gap - bh;
-        let keys = [
-            DialogButton::Ok,
-            DialogButton::Extra(3),
-            DialogButton::Cancel,
-        ];
-        for (j, (label, key)) in b.labels.iter().zip(keys).enumerate() {
-            let left = 3.0 - j as f32;
-            let bx = x + w - gap - left * bw - (left - 1.0) * gap;
-            let shape = rounded(bx, by, bw, bh, bh / 2.0);
-            let hot = b.hover == Some(j);
-            let dark = Rgba(34, 34, 34, 255);
-            let (fill, edge, ink) = match (j, hot) {
-                (0, _) => (accent, accent, white),
-                (_, true) => (Rgba(243, 243, 243, 255), Rgba(190, 190, 190, 255), dark),
-                _ => (white, Rgba(213, 213, 213, 255), dark),
-            };
-            p.path(&shape, Some(fill), Some((edge, 1.0)));
-            let tw = label.chars().count() as f32 * body.size * 0.5;
-            p.text(
-                label,
-                (bx + (bw - tw) / 2.0).round(),
-                by + (bh - body.size * 1.33) / 2.0,
-                body,
-                ink,
-            );
-            b.hits.push(([bx, by, bw, bh], key));
+        let look = (self.r.ui_scale(), self.r.theme().accent_strong);
+        let size = self.r.window_size();
+        if let Some(b) = self.close_box.as_mut() {
+            b.paint(p, "BlueEditor", look, size);
         }
     }
 

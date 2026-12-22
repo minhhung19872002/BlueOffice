@@ -74,7 +74,7 @@ mod skins8;
 mod tabs9;
 // Forms, Fill & Sign, comment tool behaviour, accessibility (BlueReader round 11).
 #[path = "reader_fill11_win.rs"]
-mod fill11;
+pub(crate) mod fill11;
 // Ribbon metrics, Select / Assistant menus, Comment / Share tab ends (BlueReader round 12).
 #[path = "reader_r12_win.rs"]
 mod r12;
@@ -90,7 +90,7 @@ mod r15;
 // Shift+Space, Ctrl+Shift+N and the note Format pane, triple click, auto-scroll, UIA text
 // (BlueReader round 16).
 #[path = "reader_r16_win.rs"]
-mod r16;
+pub(crate) mod r16;
 // Character-boundary drags with edge scrolling, cascading context menus, Arrange › Center,
 // the Format pane for a selected note (BlueReader round 17).
 #[path = "reader_r17_win.rs"]
@@ -103,6 +103,8 @@ mod r18;
 #[path = "reader_r19_win.rs"]
 pub(crate) mod r19;
 // Undo in the reader, the closed Format pane's strip (round 20).
+#[path = "reader_close20_win.rs"]
+mod close20;
 #[path = "reader_r20_win.rs"]
 pub(crate) mod r20;
 pub use r12::{AccessItem, AccessRole};
@@ -533,6 +535,7 @@ pub struct ReaderWindow {
     doc_tab_rects: Vec<([f32; 4], [f32; 4])>,
     /// Closing a tab asks the owner first (a `Command("ed.closeTab.N")` request).
     pub(crate) close_guard: bool,
+    close20: close20::Close20,
     start_tab: [f32; 4],
     pub(crate) search: [f32; 4],
     search_text: String,
@@ -606,7 +609,7 @@ pub struct ReaderWindow {
     r15: r15::R15,
     r18: r18::R18,
     pub(crate) r19: r19::R19,
-    r16: r16::R16,
+    pub(crate) r16: r16::R16,
     r17: r17::R17,
     /// Layers / Attachments panels and the comment list of round 8.
     panels8: panels8::Panels8,
@@ -656,6 +659,7 @@ impl ReaderWindow {
             tab_rects: Vec::new(),
             doc_tab_rects: Vec::new(),
             close_guard: false,
+            close20: close20::Close20::default(),
             start_tab: [0.0; 4],
             search: [0.0; 4],
             search_text: String::new(),
@@ -1590,6 +1594,9 @@ impl ReaderWindow {
     /// Handle an input event; true when the window needs a new frame.
     #[allow(clippy::too_many_lines)]
     pub fn handle(&mut self, input: Input, m: &dyn TextMeasure) -> bool {
+        if self.input20(&input) {
+            return true;
+        }
         let (before, nav) = (self.snap15(), Self::nav_input15(&input));
         let placing = self.before_keep19(&input, self.asking19());
         let edits = self.edits20();
@@ -2215,6 +2222,9 @@ impl ReaderWindow {
                 .push(ReaderRequest::Command(format!("ed.closeTab.{i}")));
             return;
         }
+        if self.hold_tab20(i) {
+            return;
+        }
         self.close_tab_now(i);
     }
 
@@ -2782,6 +2792,7 @@ impl ReaderWindow {
 
     /// Bring page images up to date; true when more work remains.
     pub fn prepare(&mut self, store: &mut dyn PdfStore) -> bool {
+        self.saved20();
         for k in std::mem::take(&mut self.twelve.freed14) {
             store.remove(k);
         }
@@ -2830,12 +2841,16 @@ impl ReaderWindow {
     #[allow(clippy::too_many_lines)]
     pub fn paint(&mut self, p: &mut dyn Painter) {
         if self.paint_full(p) {
+            self.paint_question20(p);
             return;
         }
         if self.dark_skin() {
-            self.paint_skin(&mut dark9::DarkPainter::new(p));
+            let mut p = dark9::DarkPainter::new(p);
+            self.paint_skin(&mut p);
+            self.paint_question20(&mut p);
         } else {
             self.paint_skin(p);
+            self.paint_question20(p);
         }
     }
 
@@ -2874,18 +2889,26 @@ impl ReaderWindow {
         let qe = self.quick_end19();
         p.fill_rect(qe + self.px(6.4), sep_y, 1.0, self.px(16.0), title_edge);
         let mut tx = qe + self.px(38.4);
-        let mut max_tx = self.search[0] - self.px(6.4);
+        // A narrow window has no search box there: the title ends before the window buttons.
+        let buttons = w - self.px(41.6) * 3.0 - self.px(12.0);
+        let mut max_tx = buttons;
+        if self.search[2] > 0.0 && !self.look.title_center {
+            max_tx = max_tx.min(self.search[0] - self.px(6.4));
+        }
         if self.look.title_center {
             let tw = self.width_of(&title, tstyle);
-            max_tx = w - self.px(41.6) * 3.0 - self.px(12.0);
             tx = ((w - tw) / 2.0).round().max(tx);
         }
-        let shown = elide(
-            &title,
-            self.width_of(&title, tstyle),
-            max_tx - tx,
-            tstyle.size,
-        );
+        let shown = if max_tx - tx < self.px(32.0) {
+            String::new()
+        } else {
+            elide(
+                &title,
+                self.width_of(&title, tstyle),
+                max_tx - tx,
+                tstyle.size,
+            )
+        };
         p.text(
             &shown,
             tx,

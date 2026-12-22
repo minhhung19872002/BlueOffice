@@ -266,3 +266,51 @@ fn the_print_preview_shows_what_prints() {
     assert!(count(v, Some(PrintWhat::Document)) <= printed);
     assert_eq!(count(v, None), screen);
 }
+
+#[test]
+fn closing_a_changed_document_asks_to_save_it() {
+    use crate::Request;
+    let mut w = reader();
+    let labels = |w: &mut ReaderWindow| {
+        let mut p = crate::reader_tests::Rec::default();
+        w.paint(&mut p);
+        p.texts
+    };
+    let question = "Do you want to save changes to 'one.pdf' before closing?";
+    note(&mut w, "keep me");
+    w.take_requests();
+    // Cancel keeps it.
+    ctrl(&mut w, 'w');
+    assert!(labels(&mut w).iter().any(|t| t == question));
+    w.handle(Input::Key(Key::Escape, Mods::default()), &Fixed);
+    assert_eq!((w.tab_count(), comments(&w)), (1, 1));
+    assert!(!labels(&mut w).iter().any(|t| t == question));
+    // Yes saves; a failed save keeps the tab, a good one closes it.
+    let mut store = Counts::default();
+    for written in [false, true] {
+        w.run_command("file.close", &Fixed);
+        w.handle(Input::Key(Key::Enter, Mods::default()), &Fixed);
+        assert!(matches!(&w.take_requests()[..], [ReaderRequest::Save]));
+        let doc = w.view_mut().expect("view").doc_mut();
+        let bytes = doc.save().expect("saves");
+        if !written {
+            doc.save_failed();
+        }
+        let again = PdfDocument::open(bytes, bo_pdfread::standard_fonts()).expect("reads");
+        assert_eq!(again.annotations().len(), 1);
+        w.prepare(&mut store);
+        assert_eq!(w.tab_count(), usize::from(!written));
+    }
+    // The window: No drops the changes and closes; nothing changed closes at once.
+    open(&mut w, "one.pdf");
+    assert!(w.close_requested());
+    note(&mut w, "drop me");
+    w.take_requests();
+    assert!(!w.close_requested());
+    w.handle(Input::Key(Key::Letter('n'), Mods::default()), &Fixed);
+    assert!(matches!(
+        &w.take_requests()[..],
+        [ReaderRequest::Window(Request::Close)]
+    ));
+    assert!(w.close_requested());
+}

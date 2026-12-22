@@ -13,6 +13,7 @@ import {
   FileBackstage,
   useWindowTools,
   SavePasswordPanel,
+  ScreenClipDialog,
   SmartArtDialog,
   smartArtPicturePicker,
   type SmartArtPreviewLoader,
@@ -787,6 +788,8 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
   const [selectionOpen, setSelectionOpen] = useState(false);
   // Design suggestions pane (CORE-DESIGN-001).
   const [designOpen, setDesignOpen] = useState(false);
+  /** The captured screen a part of is being picked (Screenshot › Screen clipping). */
+  const [screenClip, setScreenClip] = useState<Uint8Array | null>(null);
   // Task pane layout of BlueSlide, remembered per app (CORE-UI-006).
   const [paneLayout, setPaneLayout] = useTaskPaneLayout('slide', platform.preferences);
   // Selection, animation and comments panes come back when left open (CORE-UI-006).
@@ -3603,6 +3606,24 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
           } else if (f) await ctrl.insertPicture(f.bytes, f.name);
         }),
     });
+    // A window or screen picked in the system's own picker, whole or a part of it.
+    const capture = platform.shell.captureScreen;
+    if (capture) {
+      reg.register({
+        id: 'insert.screenshot',
+        isEnabled: deck,
+        run: () =>
+          guard(async () => {
+            const png = await capture();
+            if (png) await ctrl.insertPicture(png, 'Screenshot.png');
+          }),
+      });
+      reg.register({
+        id: 'insert.screenClipping',
+        isEnabled: deck,
+        run: () => guard(async () => setScreenClip(await capture())),
+      });
+    }
     reg.register({
       id: 'insert.model3d',
       isEnabled: deck,
@@ -4535,7 +4556,7 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
           onClipboardPane: () => setClipPanel((o) => !o),
         }),
       ),
-      stacked(insertTab(rc, zoomInsertItems(t, item))),
+      stacked(insertTab(rc, zoomInsertItems(t, item), !!platform.shell.captureScreen)),
       drawTab(t, item, draw.state, draw.handwriting),
       stacked(designTab(rc)),
       stacked(transitionsTab(rc, { pickSound: () => platform.files.openFile(['.wav']) })),
@@ -6275,6 +6296,16 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
           captions={captions}
           onChange={setCaptionSettings}
           onClose={() => setCaptionsOpen(false)}
+        />
+      )}
+      {screenClip && (
+        <ScreenClipDialog
+          png={screenClip}
+          onInsert={(png) => {
+            setScreenClip(null);
+            void ctrl.insertPicture(png, 'Screenshot.png').catch(fail);
+          }}
+          onClose={() => setScreenClip(null)}
         />
       )}
       {setupOpen && (

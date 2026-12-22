@@ -87,6 +87,7 @@ export const SLIDE_ICONS: Record<string, string> = {
   'format.shrink': 'format.shrinkStep',
   'format.clearChar': 'format.clear',
   'insert.picture': 'insert.image',
+  'insert.screenshot': 'slide.screenshot',
   'insert.headerFooter': 'slide.headerFooter',
   'insert.dateTime': 'slide.date',
   'insert.slideNumber': 'slide.number',
@@ -1051,8 +1052,25 @@ function sectionItems({ t, item }: RibbonContext): RibbonItem[] {
   ).map((k) => item(`section.${k}`, t(`slideEditor.sections.${k}`), null));
 }
 
+/** Screenshot ▾: a whole window or screen, or a part of it. */
+export function screenshotMenu({ t, item }: RibbonContext, size: 'large' | 'small'): RibbonItem {
+  return {
+    ...item('insert.screenshot', t('commands.insert.screenshot'), null, size),
+    labelled: size === 'small',
+    menu: [
+      item('insert.screenshot', t('slideStyles.screenshotWhole'), null),
+      item('insert.screenClipping', t('commands.insert.screenClipping'), null),
+    ],
+  };
+}
+
 /** The Insert tab. */
-export function insertTab(c: RibbonContext, zoomItems: RibbonItem[]): RibbonTab {
+export function insertTab(
+  c: RibbonContext,
+  zoomItems: RibbonItem[],
+  /** Windows and screens can be captured here. */
+  capture = false,
+): RibbonTab {
   const { t, item } = c;
   const { named, tiny, split, drop } = kit(c);
   const wordArt = styleItems(t, item).wordArt('insert');
@@ -1071,6 +1089,7 @@ export function insertTab(c: RibbonContext, zoomItems: RibbonItem[]): RibbonTab 
         label: t('slideRibbon.images'),
         items: [
           item('insert.picture', t('slideEditor.picture'), null),
+          ...(capture ? [screenshotMenu(c, 'small')] : []),
           named('insert.photoAlbum', t('slideEditor.album.command')),
         ],
       },

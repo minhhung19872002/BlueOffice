@@ -18252,6 +18252,7 @@
     "wordArtN": "WordArt style {{n}}",
     "wordArtText": "Your text here",
     "clearWordArt": "Clear WordArt",
-    "toDiagram": "Convert to Diagram"
+    "toDiagram": "Convert to Diagram",
+    "screenshotWhole": "Window or screen…"
   }
 }

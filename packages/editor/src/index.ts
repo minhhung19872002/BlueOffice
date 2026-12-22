@@ -230,6 +230,7 @@ export {
 } from './focusedReaderPrefs';
 export { docReaderBlocks, readerStart } from './docFocusedReader';
 export { HYPHENATION_LIMITS, SYLLABLE_LIMITS, hyphenPoints, syllables } from './syllables';
+export { ScreenClipDialog } from './ScreenClipDialog';
 // SmartArt dialog shared with BlueSheet / BlueSlide (CORE-SMART-005).
 export {
   SMARTART_LAYOUTS,

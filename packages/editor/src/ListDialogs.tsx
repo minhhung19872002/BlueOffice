@@ -6,8 +6,8 @@ import type {
   ListNumbering,
   ListNumFormat,
 } from '@blueoffice/platform';
-import { Dialog, Popover } from '@blueoffice/ui';
-import { ChevronDown, ListTree } from 'lucide-react';
+import { Dialog, Icon, Popover } from '@blueoffice/ui';
+import { ChevronDown } from 'lucide-react';
 import { useState } from 'react';
 import styles from './Editor.module.css';
 
@@ -429,7 +429,7 @@ export function MultilevelMenu({
       testId="multilevel-list"
       trigger={
         <>
-          <ListTree size={16} />
+          <Icon name="format.multilevel" size={16} />
           <ChevronDown size={12} />
         </>
       }

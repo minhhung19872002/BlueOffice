@@ -1,7 +1,7 @@
 import { useTranslation } from '@blueoffice/i18n';
 import type { CharAdvancedPatch, CharFormat } from '@blueoffice/platform';
-import { Popover } from '@blueoffice/ui';
-import { ChevronDown, Sparkles } from 'lucide-react';
+import { Icon, Popover } from '@blueoffice/ui';
+import { ChevronDown } from 'lucide-react';
 import type { CSSProperties } from 'react';
 import styles from './Editor.module.css';
 
@@ -94,7 +94,7 @@ export function TextEffectsMenu({
       testId="text-effects"
       trigger={
         <>
-          <Sparkles size={16} />
+          <Icon name="format.textEffects" size={16} />
           <ChevronDown size={12} />
         </>
       }

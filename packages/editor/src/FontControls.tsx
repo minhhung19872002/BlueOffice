@@ -1,7 +1,7 @@
 import { useTranslation } from '@blueoffice/i18n';
 import type { EditCommand, FontChoice, FormatState } from '@blueoffice/platform';
-import { Popover } from '@blueoffice/ui';
-import { Baseline, ChevronDown, Highlighter, ListChevronsUpDown, PaintBucket } from 'lucide-react';
+import { Icon, Popover } from '@blueoffice/ui';
+import { ChevronDown } from 'lucide-react';
 import { useState } from 'react';
 import styles from './Editor.module.css';
 
@@ -192,7 +192,12 @@ export function ColorPicker({
     close();
     onPick(hex);
   };
-  const Icon = kind === 'color' ? Baseline : kind === 'highlight' ? Highlighter : PaintBucket;
+  const icon =
+    kind === 'color'
+      ? 'format.fontColor'
+      : kind === 'highlight'
+        ? 'format.highlighter'
+        : 'format.shading';
   return (
     <Popover
       label={label}
@@ -201,7 +206,7 @@ export function ColorPicker({
       trigger={
         <>
           <span className={styles.colorIcon}>
-            <Icon size={16} />
+            <Icon name={icon} size={16} />
             <span
               className={styles.colorBar}
               style={{
@@ -300,7 +305,7 @@ export function SpacingMenu({
       testId="line-spacing"
       trigger={
         <>
-          <ListChevronsUpDown size={16} />
+          <Icon name="format.spacing" size={16} />
           <ChevronDown size={12} />
         </>
       }

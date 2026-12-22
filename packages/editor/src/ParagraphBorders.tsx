@@ -1,6 +1,6 @@
 import { useTranslation } from '@blueoffice/i18n';
 import type { ParaFormat } from '@blueoffice/platform';
-import { Popover } from '@blueoffice/ui';
+import { Icon as SetIcon, Popover } from '@blueoffice/ui';
 import {
   ChevronDown,
   Minus,
@@ -61,7 +61,7 @@ export function ParagraphBordersMenu({
       testId="paragraph-borders"
       trigger={
         <>
-          <PanelBottom size={16} />
+          <SetIcon name="format.bottomBorder" size={16} />
           <ChevronDown size={12} />
         </>
       }

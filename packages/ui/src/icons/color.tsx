@@ -329,7 +329,8 @@ export const COLOR_ICONS: Record<string, IconSpec> = {
       'ColorDictate',
     ),
   ),
-  'review.editor': own(
+  // The Editor button (spelling and grammar of the document).
+  'review.spellingDialog': own(
     frame(
       <>
         {sheet}
@@ -337,6 +338,190 @@ export const COLOR_ICONS: Record<string, IconSpec> = {
         <path d="M8.5 16.5l2.5 2.5 5-5.5" stroke={GREEN} strokeWidth={2.2} />
       </>,
       'ColorEditor',
+    ),
+  ),
+  'format.growStep': own(
+    frame(
+      <>
+        <path d="M3 19L8.5 5.5h1L15 19M5.2 14h7.6" strokeWidth={1.9} />
+        <path d="M15.5 8l3-4 3 4z" fill={BLUE} stroke={BLUE} />
+      </>,
+      'ColorGrowFont',
+    ),
+  ),
+  'format.shrinkStep': own(
+    frame(
+      <>
+        <path d="M4 19l4.5-11h1L14 19M5.8 15h6.4" strokeWidth={1.9} />
+        <path d="M15.5 4.5l3 4 3-4z" fill={BLUE} stroke={BLUE} />
+      </>,
+      'ColorShrinkFont',
+    ),
+  ),
+  'format.clear': own(
+    frame(
+      <>
+        <path d="M3 16L8 3.5h1L14 16M5 11.5h7" strokeWidth={1.9} />
+        <path d="M10.5 17.5l6-6 5 5-4 4h-4z" fill={ORANGE} stroke={ORANGE} />
+        <path d="M13.5 14.5l5 5" stroke={PAGE} />
+      </>,
+      'ColorClearFormat',
+    ),
+  ),
+  'format.subscript': own(
+    frame(
+      <>
+        <path d="M3 5l9 11M12 5L3 16" strokeWidth={1.9} />
+        <path d="M16 15.5a2.2 2.2 0 1 1 4 1.3L16 21h4.5" stroke={BLUE} strokeWidth={1.9} />
+      </>,
+      'ColorSubscript',
+    ),
+  ),
+  'format.superscript': own(
+    frame(
+      <>
+        <path d="M3 8l9 11M12 8L3 19" strokeWidth={1.9} />
+        <path d="M16 5a2.2 2.2 0 1 1 4 1.3l-4 4.2h4.5" stroke={BLUE} strokeWidth={1.9} />
+      </>,
+      'ColorSuperscript',
+    ),
+  ),
+  'format.textEffects': own(
+    frame(
+      <>
+        <path
+          d="M4 20L10.5 4h3L20 20h-3.6l-1.5-4H9.1l-1.5 4zM10.2 13h3.6L12 8z"
+          fill={PAGE}
+          stroke={BLUE}
+          strokeWidth={1.7}
+        />
+      </>,
+      'ColorTextEffects',
+    ),
+  ),
+  'format.highlighter': own(
+    frame(
+      <>
+        <path d="M9.5 12.5l8-9 4 3.5-8 9z" fill={PAGE} />
+        <path d="M9.5 12.5l4 3.5-2.5 2.5H5.5z" fill={ORANGE} stroke={ORANGE} />
+        <path d="M3 11V5M1.8 5h2.4M1.8 11h2.4" />
+      </>,
+      'ColorHighlighter',
+    ),
+  ),
+  'format.fontColor': own(
+    frame(
+      <>
+        <path d="M5 19L11.3 4h1.4L19 19M7.4 13.8h9.2" strokeWidth={2.1} />
+      </>,
+      'ColorFontColor',
+    ),
+  ),
+  'format.bullets': own(
+    frame(
+      <>
+        <path d="M9.5 5.5H21M9.5 12H21M9.5 18.5H21" />
+        <path
+          d="M3 4h3v3H3zM3 10.5h3v3H3zM3 17h3v3H3z"
+          fill={BLUE}
+          stroke={BLUE}
+          strokeWidth={0.8}
+        />
+      </>,
+      'ColorBullets',
+    ),
+  ),
+  'format.numbering': own(
+    frame(
+      <>
+        <path d="M10.5 5.5H21M10.5 12H21M10.5 18.5H21" />
+        <path
+          d="M3.5 4L5 3v5M3.2 11a1.5 1.5 0 1 1 2.6 1L3.2 14.6h3M3.3 17.3h2.6l-1.4 1.7a1.4 1.4 0 1 1-1.4 2"
+          stroke={BLUE}
+          strokeWidth={1.4}
+        />
+      </>,
+      'ColorNumbering',
+    ),
+  ),
+  'format.multilevel': own(
+    frame(
+      <>
+        <path d="M8 5H21M12 12H21M16 19H21" />
+        <path
+          d="M3 3.5h3v3H3zM7 10.5h3v3H7zM11 17.5h3v3h-3z"
+          fill={BLUE}
+          stroke={BLUE}
+          strokeWidth={0.8}
+        />
+      </>,
+      'ColorMultilevel',
+    ),
+  ),
+  'format.outdent': own(
+    frame(
+      <>
+        <path d="M3 4H21M12.5 9.3H21M12.5 14.7H21M3 20H21" />
+        <path d="M9.5 12H3M5.7 9.2L3 12l2.7 2.8" stroke={BLUE} strokeWidth={2} />
+      </>,
+      'ColorOutdent',
+    ),
+  ),
+  'format.indent': own(
+    frame(
+      <>
+        <path d="M3 4H21M12.5 9.3H21M12.5 14.7H21M3 20H21" />
+        <path d="M3 12h6.5M6.8 9.2L9.5 12l-2.7 2.8" stroke={BLUE} strokeWidth={2} />
+      </>,
+      'ColorIndent',
+    ),
+  ),
+  'format.sort': own(
+    frame(
+      <>
+        <path d="M3.5 10.5L6.6 3h.8l3.1 7.5M4.6 8h4.8" stroke={BLUE} strokeWidth={1.7} />
+        <path d="M4 14h6l-6 7h6" stroke={ORANGE} strokeWidth={1.7} />
+        <path d="M17 3v17M13.8 16.8L17 20.5l3.2-3.7" />
+      </>,
+      'ColorSort',
+    ),
+  ),
+  'format.spacing': own(
+    frame(
+      <>
+        <path d="M11 5H21M11 12H21M11 19H21" />
+        <path
+          d="M5 4v16M2.5 6.8L5 4l2.5 2.8M2.5 17.2L5 20l2.5-2.8"
+          stroke={BLUE}
+          strokeWidth={1.8}
+        />
+      </>,
+      'ColorSpacing',
+    ),
+  ),
+  'format.shading': own(
+    frame(
+      <>
+        <path d="M4 12.5L11.5 5l7 7-7 7z" fill={PAGE} />
+        <path d="M4.6 12.5h13.4l-6.5 6.5z" fill={SOFT} stroke="none" />
+        <path d="M4 12.5L11.5 5l7 7-7 7zM9.5 2.5l4 4" />
+        <path
+          d="M21 15.5c1.2 1.8 1.4 2.6 1.2 3.3a1.3 1.3 0 0 1-2.4 0c-.2-.7 0-1.5 1.2-3.3z"
+          fill={BLUE}
+          stroke={BLUE}
+          strokeWidth={0.8}
+        />
+      </>,
+      'ColorShading',
+    ),
+  ),
+  'format.bottomBorder': own(
+    frame(
+      <>
+        <path d="M4 4h16M4 12h16M4 4v14M12 4v14M20 4v14" stroke={SOFT} strokeDasharray="1.5 2.5" />
+        <path d="M3.5 20h17" strokeWidth={2.2} />
+      </>,
+      'ColorBottomBorder',
     ),
   ),
 };

@@ -115,11 +115,12 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `format.bold` | Lucide (ISC) `LetterB` |
 | `format.borders` | Lucide (ISC) `Grid2x2` |
 | `format.bordersLast` | Lucide (ISC) `Grid2x2` |
-| `format.bullets` | Lucide (ISC) `List` |
+| `format.bottomBorder` | Bluestar — tự vẽ (`custom.tsx` ColorBottomBorder) |
+| `format.bullets` | Bluestar — tự vẽ (`custom.tsx` ColorBullets) |
 | `format.cells` | Lucide (ISC) `PencilLine` |
 | `format.cellStyles` | Lucide (ISC) `Palette` |
 | `format.changeCase` | Lucide (ISC) `CaseSensitive` |
-| `format.clear` | Lucide (ISC) `RemoveFormatting` |
+| `format.clear` | Bluestar — tự vẽ (`custom.tsx` ColorClearFormat) |
 | `format.clearChar` | Lucide (ISC) `RemoveFormatting` |
 | `format.clearConditional` | Lucide (ISC) `Eraser` |
 | `format.color` | Lucide (ISC) `Baseline` |
@@ -135,15 +136,16 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `format.fill` | Lucide (ISC) `PaintBucket` |
 | `format.fillColor` | Lucide (ISC) `PaintBucket` |
 | `format.fillColorLast` | Lucide (ISC) `PaintBucket` |
-| `format.fontColor` | Lucide (ISC) `Baseline` |
+| `format.fontColor` | Bluestar — tự vẽ (`custom.tsx` ColorFontColor) |
 | `format.fontColorLast` | Lucide (ISC) `Baseline` |
 | `format.fontDialog` | Lucide (ISC) `ALargeSmall` |
 | `format.fontGrow` | Lucide (ISC) `AArrowUp` |
 | `format.fontShrink` | Lucide (ISC) `AArrowDown` |
 | `format.grow` | Lucide (ISC) `AArrowUp` |
-| `format.growStep` | Lucide (ISC) `AArrowUp` |
+| `format.growStep` | Bluestar — tự vẽ (`custom.tsx` ColorGrowFont) |
 | `format.highlight` | Lucide (ISC) `Highlighter` |
-| `format.indent` | Lucide (ISC) `ListIndentIncrease` |
+| `format.highlighter` | Bluestar — tự vẽ (`custom.tsx` ColorHighlighter) |
+| `format.indent` | Bluestar — tự vẽ (`custom.tsx` ColorIndent) |
 | `format.indentDec` | Lucide (ISC) `ListIndentDecrease` |
 | `format.indentInc` | Lucide (ISC) `ListIndentIncrease` |
 | `format.italic` | Lucide (ISC) `Italic` |
@@ -153,22 +155,25 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `format.lockCell` | Lucide (ISC) `Lock` |
 | `format.mergeCenter` | Lucide (ISC) `TableCellsMerge` |
 | `format.mergeMenu` | Lucide (ISC) `ChevronDown` |
-| `format.multilevel` | Lucide (ISC) `ListTree` |
+| `format.multilevel` | Bluestar — tự vẽ (`custom.tsx` ColorMultilevel) |
 | `format.noFill` | Lucide (ISC) `Slash` |
 | `format.noHighlight` | Lucide (ISC) `Eraser` |
 | `format.numberFormat` | Lucide (ISC) `Hash` |
-| `format.numbering` | Lucide (ISC) `ListOrdered` |
+| `format.numbering` | Bluestar — tự vẽ (`custom.tsx` ColorNumbering) |
 | `format.orientation` | Lucide (ISC) `RotateCcw` |
-| `format.outdent` | Lucide (ISC) `ListIndentDecrease` |
+| `format.outdent` | Bluestar — tự vẽ (`custom.tsx` ColorOutdent) |
 | `format.painter` | Bluestar — tự vẽ (`custom.tsx` ColorFormatPainter) |
 | `format.percent` | Lucide (ISC) `Percent` |
 | `format.phoneticGuide` | Lucide (ISC) `Languages` |
+| `format.shading` | Bluestar — tự vẽ (`custom.tsx` ColorShading) |
 | `format.shrink` | Lucide (ISC) `AArrowDown` |
-| `format.shrinkStep` | Lucide (ISC) `AArrowDown` |
-| `format.sort` | Lucide (ISC) `ArrowDownAZ` |
+| `format.shrinkStep` | Bluestar — tự vẽ (`custom.tsx` ColorShrinkFont) |
+| `format.sort` | Bluestar — tự vẽ (`custom.tsx` ColorSort) |
+| `format.spacing` | Bluestar — tự vẽ (`custom.tsx` ColorSpacing) |
 | `format.strike` | Lucide (ISC) `Strikethrough` |
-| `format.subscript` | Lucide (ISC) `Subscript` |
-| `format.superscript` | Lucide (ISC) `Superscript` |
+| `format.subscript` | Bluestar — tự vẽ (`custom.tsx` ColorSubscript) |
+| `format.superscript` | Bluestar — tự vẽ (`custom.tsx` ColorSuperscript) |
+| `format.textEffects` | Bluestar — tự vẽ (`custom.tsx` ColorTextEffects) |
 | `format.thousands` | Bluestar — tự vẽ (`custom.tsx` Thousands) |
 | `format.underline` | Lucide (ISC) `Underline` |
 | `format.unmerge` | Lucide (ISC) `TableCellsSplit` |
@@ -257,7 +262,6 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `review.combine` | Lucide (ISC) `GitMerge` |
 | `review.comments` | Lucide (ISC) `MessagesSquare` |
 | `review.compare` | Lucide (ISC) `GitCompare` |
-| `review.editor` | Bluestar — tự vẽ (`custom.tsx` ColorEditor) |
 | `review.grammar` | Lucide (ISC) `SpellCheck2` |
 | `review.newComment` | Bluestar — tự vẽ (`custom.tsx` ColorNewComment) |
 | `review.next` | Lucide (ISC) `ChevronRight` |
@@ -270,7 +274,7 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `review.resolveComment` | Lucide (ISC) `CircleCheck` |
 | `review.savePassword` | Lucide (ISC) `Lock` |
 | `review.spelling` | Lucide (ISC) `SpellCheck` |
-| `review.spellingDialog` | Lucide (ISC) `SpellCheck` |
+| `review.spellingDialog` | Bluestar — tự vẽ (`custom.tsx` ColorEditor) |
 | `review.trackChanges` | Lucide (ISC) `FilePenLine` |
 | `review.versions` | Lucide (ISC) `RotateCcwClock` |
 | `review.viewFinal` | Lucide (ISC) `Eye` |

@@ -435,6 +435,8 @@ export interface BlueSlideEditorProps {
   language?: Language;
   /** Open as the audience screen of a presenter window (channel id). */
   audience?: string;
+  /** Start with a new presentation instead of the empty window (Start screen › Blank). */
+  startBlank?: boolean;
   /** Light, dark or follow the OS (the embedding host sets it, prompt §6A.2). */
   theme?: ThemeSetting;
 }
@@ -624,7 +626,11 @@ function useSize(): [(el: HTMLElement | null) => void, { width: number; height: 
   return [setEl, size];
 }
 
-function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideEditorProps) {
+function SlideEditorInner({
+  platform,
+  startBlank = false,
+  theme: themeSetting = 'auto',
+}: BlueSlideEditorProps) {
   const { t, i18n } = useTranslation();
   // Macro recorder (CORE-SCRIPT-002): it sees every slide command the editor sends.
   const [recorder] = useState(() => new ScriptRecorder('slide'));
@@ -4154,6 +4160,12 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
     },
     [registry, state, run],
   );
+  const startedBlank = useRef(false);
+  useEffect(() => {
+    if (!startBlank || startedBlank.current) return;
+    startedBlank.current = true;
+    exec('file.new');
+  }, [startBlank, exec]);
   // The File screen (CORE-UI-002).
   const [backstage, setBackstage] = useState(false);
   const closeBackstage = useCallback(() => setBackstage(false), []);

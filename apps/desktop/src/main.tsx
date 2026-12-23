@@ -136,11 +136,11 @@ function withFile(file: OpenedFile | null): Platform {
   };
 }
 
-function Editor({ app, platform }: { app: HostedApp; platform: Platform }) {
-  return <Suspense fallback={<EditorSkeleton />}>{editorOf(app, platform)}</Suspense>;
+function Editor(p: { app: HostedApp; platform: Platform; blank?: boolean }) {
+  return <Suspense fallback={<EditorSkeleton />}>{editorOf(p.app, p.platform, p.blank)}</Suspense>;
 }
 
-function editorOf(app: HostedApp, platform: Platform) {
+function editorOf(app: HostedApp, platform: Platform, blank = false) {
   return app === 'sheet' ? (
     <BlueSheetEditor platform={platform} language={language} />
   ) : app === 'slide' ? (
@@ -148,6 +148,7 @@ function editorOf(app: HostedApp, platform: Platform) {
       platform={platform}
       language={language}
       audience={query.get('audience') ?? undefined}
+      startBlank={blank}
     />
   ) : (
     <BlueEditor
@@ -374,7 +375,14 @@ function showStart(): void {
 
 function showEditor(app: HostedApp, file: OpenedFile | null, p?: Platform): void {
   view = 'editor';
-  editor = <Editor key={`${app}:${Date.now()}`} app={app} platform={p ?? withFile(file)} />;
+  editor = (
+    <Editor
+      key={`${app}:${Date.now()}`}
+      app={app}
+      platform={p ?? withFile(file)}
+      blank={!file && !p}
+    />
+  );
   render();
 }
 

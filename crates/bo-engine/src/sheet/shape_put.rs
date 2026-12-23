@@ -15,11 +15,16 @@ use bo_sheet::viewport::Hit;
 use serde_json::{json, Value};
 
 /// Shapes that are lines (§20.5.2.13 cxnSp): name, geometry, arrow heads at start and end.
-const LINES: [(&str, &str, bool, bool); 4] = [
+const LINES: [(&str, &str, bool, bool); 9] = [
     ("line", "line", false, false),
     ("lineArrow", "straightConnector1", false, true),
     ("lineDoubleArrow", "straightConnector1", true, true),
     ("elbow", "bentConnector3", false, false),
+    ("elbowArrow", "bentConnector3", false, true),
+    ("elbowDoubleArrow", "bentConnector3", true, true),
+    ("curve", "curvedConnector3", false, false),
+    ("curveArrow", "curvedConnector3", false, true),
+    ("curveDoubleArrow", "curvedConnector3", true, true),
 ];
 
 fn bad(msg: &str) -> EngineError {

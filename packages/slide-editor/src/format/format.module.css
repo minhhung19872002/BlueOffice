@@ -17,6 +17,10 @@
   gap: 14px;
 }
 
+.kinds[hidden] {
+  display: none;
+}
+
 .kinds button {
   min-height: 28px;
   padding: 2px 4px 4px;

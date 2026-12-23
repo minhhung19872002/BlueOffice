@@ -572,6 +572,10 @@
   white-space: nowrap;
   color: var(--bo-chrome-band-context-text, var(--bo-app-accent-on));
 }
+/* Desktop office apps name the object only in the tab (Shape Format). */
+:global(:root[data-os]) .contextLabel {
+  display: none;
+}
 
 .tab[data-context][data-state='active'] {
   box-shadow: inset 0 2px 0 var(--bo-app-accent);

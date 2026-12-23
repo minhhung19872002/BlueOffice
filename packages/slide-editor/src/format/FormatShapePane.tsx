@@ -1607,7 +1607,13 @@ export function FormatShapePane({
   return (
     // Another object: its own fields, not the numbers typed for the last one.
     <div className={styles.pane} data-testid="format-shape" key={f.id} onKeyDown={paneKeys}>
-      <div role="tablist" aria-label={t('slideFormat.shape')} className={styles.kinds}>
+      {/* A picture has no text: the kinds are for shapes. */}
+      <div
+        role="tablist"
+        aria-label={t('slideFormat.shape')}
+        className={styles.kinds}
+        hidden={!!f.original && !f.text}
+      >
         {([false, true] as const).map((text) => (
           <button
             key={String(text)}

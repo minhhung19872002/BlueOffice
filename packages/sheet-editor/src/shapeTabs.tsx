@@ -6,11 +6,10 @@
  */
 import {
   ArtisticPanel,
-  DOC_SHAPES,
   PictureBorderPanel,
   PictureEffectsPanel,
-  PictureQuickStylesPanel,
   PictureSize,
+  QuickStylesStrip,
   pictureTabLabels,
   registerPictureCommands,
   type CommandRegistry,
@@ -31,19 +30,27 @@ import {
   QUICK_ROWS,
   ShapeColorMenu,
   WORD_ART,
+  WordArtPanel,
+  WordArtTile,
   shapeStyleGroups,
+  useGallery,
   warpPreviewLoader,
   type GalleryLoader,
   type PaletteLoader,
 } from '@blueoffice/slide-editor/shapes';
 import {
   Icon,
+  PRESET_SHAPES,
   PictureActionsHub,
+  Popover,
+  SHAPE_GROUPS,
   ShapeEffectsMenu,
+  StyleStrip,
   TextEffectsMenu,
   WARP_PRESETS,
   allEffectIds,
   effectOpOf,
+  shapeIconPath,
   toBase64,
   usePictureTools,
   type EffectLabel,
@@ -51,6 +58,7 @@ import {
   type RibbonItem,
   type RibbonTab,
 } from '@blueoffice/ui';
+import { ChevronDown } from 'lucide-react';
 import { useCallback, useMemo, useRef, type ReactNode } from 'react';
 import styles from './SheetEditor.module.css';
 import { arrangeItems, ribbonButtons, type RibbonTools } from './ribbonTabs';
@@ -61,19 +69,53 @@ type Result = SlideEditResult | null;
 export type ShapeFormatCommand =
   SlideCommand | PictureCommand | { cmd: 'changeShape'; preset: string };
 
-/** Shapes to insert: lines and the text box, then the preset geometries of the documents. */
-export const SHEET_SHAPES: readonly { id: string; path: string }[] = [
-  { id: 'textBox', path: 'M3 5h18v14H3zM8 9h8M12 9v7' },
-  { id: 'line', path: 'M4 4l16 16' },
-  { id: 'lineArrow', path: 'M4 4l16 16M20 13v7h-7' },
-  { id: 'elbow', path: 'M4 5h8v14h8' },
-  ...DOC_SHAPES.map((s) => ({ id: s.preset, path: s.path })),
+/** The text box and the lines, with their drawings; the engine knows them by these names. */
+const LINES: Record<string, string> = {
+  textBox: 'M3 5h18v14H3zM8 9h8M12 9v7',
+  line: 'M4 4l16 16',
+  lineArrow: 'M4 4l16 16M20 13v7h-7',
+  lineDoubleArrow: 'M4 4l16 16M20 13v7h-7M4 11V4h7',
+  elbow: 'M4 5h8v14h8',
+  elbowArrow: 'M4 5h8v14h8M16 15l4 4-4 4',
+  elbowDoubleArrow: 'M4 5h8v14h8M16 15l4 4-4 4M8 1L4 5l4 4',
+  curve: 'M4 5c8 0 8 14 16 14',
+  curveArrow: 'M4 5c8 0 8 14 16 14M16 15l4 4-4 4',
+  curveDoubleArrow: 'M4 5c8 0 8 14 16 14M16 15l4 4-4 4M8 1L4 5l4 4',
+};
+type ShapeGroup = (typeof SHAPE_GROUPS)[number];
+const LINE_GROUP: ShapeGroup = { id: 'lines', shapes: Object.keys(LINES) };
+
+/** Shapes to insert: the text box and the lines, then the preset geometries. */
+export const SHEET_SHAPES: readonly string[] = [...LINE_GROUP.shapes, ...PRESET_SHAPES];
+
+/** Those on the ribbon itself: three rows of seven, or two of eleven. */
+const SHOWN = [
+  'textBox',
+  'line',
+  'lineArrow',
+  'rect',
+  'ellipse',
+  'roundRect',
+  'triangle',
+  'elbow',
+  'elbowArrow',
+  'curve',
+  'rightArrow',
+  'downArrow',
+  'leftArrow',
+  'upArrow',
+  'diamond',
+  'pentagon',
+  'hexagon',
+  'star5',
+  'flowChartDocument',
+  'cloud',
+  'wedgeRectCallout',
 ];
-const isGeometry = (id: string) => !['textBox', 'line', 'lineArrow', 'elbow'].includes(id);
 
 /** Name of a shape of [`SHEET_SHAPES`]. */
 export const shapeLabel = (t: T, id: string) =>
-  isGeometry(id) ? t(`shapes.${id}`) : t(`sheetEditor.shapeTools.${id}`);
+  id in LINES ? t(`sheetEditor.shapeTools.${id}`) : t(`presetShapes.name.${id}`);
 
 /** What the commands need of the editor's state. */
 export interface ShapeFormatState {
@@ -110,13 +152,13 @@ export function registerShapeFormat<S extends ShapeFormatState>(
     const op = effectOpOf(id);
     if (op) add(id, shapes, { cmd: 'shapeEffects', op });
   }
-  for (const { id } of SHEET_SHAPES) {
+  for (const id of SHEET_SHAPES) {
     reg.register({
       id: `insert.shape.${id}`,
       isEnabled: (s) => s.hasWorkbook,
       run: () => o.arm(id),
     });
-    if (isGeometry(id)) add(`shape.change.${id}`, some, { cmd: 'changeShape', preset: id });
+    if (!(id in LINES)) add(`shape.change.${id}`, some, { cmd: 'changeShape', preset: id });
   }
   reg.register({
     id: 'shape.formatPane',
@@ -132,50 +174,138 @@ export function registerShapeFormat<S extends ShapeFormatState>(
   );
 }
 
+function ShapeTile({ item: i, onDone }: { item: RibbonItem; onDone?: () => void }) {
+  const id = i.id.slice(i.id.lastIndexOf('.') + 1);
+  return (
+    <button
+      type="button"
+      role={onDone && 'menuitem'}
+      data-command={i.id}
+      title={i.label}
+      aria-label={i.label}
+      disabled={i.enabled === false}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={() => {
+        onDone?.();
+        i.onSelect();
+      }}
+    >
+      <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+        <path
+          d={LINES[id] ?? shapeIconPath(id)}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.3"
+        />
+      </svg>
+    </button>
+  );
+}
+
+/** The shapes under the names of their kinds. */
 function ShapeTiles({
   t,
-  ids,
+  groups,
   item,
   close,
 }: {
   t: T;
-  ids: readonly { id: string; path: string }[];
+  groups: readonly ShapeGroup[];
   item: (id: string) => RibbonItem;
   close: () => void;
 }) {
   return (
-    <div className={styles.shapeTiles} role="menu" aria-label={t('commands.insert.shapes')}>
-      {ids.map((s) => {
-        const i = item(s.id);
-        return (
-          <button
-            key={s.id}
-            type="button"
-            role="menuitem"
-            data-command={i.id}
-            title={i.label}
-            aria-label={i.label}
-            disabled={i.enabled === false}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => {
-              close();
-              i.onSelect();
-            }}
-          >
-            <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
-              <path d={s.path} fill="none" stroke="currentColor" strokeWidth="1.5" />
-            </svg>
-          </button>
-        );
-      })}
+    <div className={styles.shapeMenu} role="menu" aria-label={t('commands.insert.shapes')}>
+      {groups.map((g) => (
+        <div key={g.id} role="group" aria-label={t(`presetShapes.group.${g.id}`)}>
+          <div className={styles.shapeKind} aria-hidden="true">
+            {t(`presetShapes.group.${g.id}`)}
+          </div>
+          <div className={styles.shapeTiles}>
+            {g.shapes.map((id) => (
+              <ShapeTile key={id} item={item(id)} onDone={close} />
+            ))}
+          </div>
+        </div>
+      ))}
     </div>
   );
 }
 
-/** Insert › Shapes ▾ (also the first group of Shape Format). */
+const ALL_GROUPS = [LINE_GROUP, ...SHAPE_GROUPS];
+
+/** Insert Shapes: the usual shapes on the ribbon, all of them under the arrow. */
+function shapesStrip({ t, item }: RibbonTools): RibbonItem {
+  const one = (id: string) => item(`insert.shape.${id}`, shapeLabel(t, id), null, 'small');
+  const label = t('commands.insert.shapes');
+  return {
+    id: 'insert.shapes',
+    label,
+    size: 'large',
+    menu: SHEET_SHAPES.map(one),
+    onSelect: () => undefined,
+    render: (
+      <div className={styles.shapeStrip} role="group" aria-label={label}>
+        <div>
+          {SHOWN.map((id) => (
+            <ShapeTile key={id} item={one(id)} />
+          ))}
+        </div>
+        <Popover
+          label={label}
+          testId="insert.shapes-menu"
+          menuId="insert.shapes"
+          className={styles.shapeMore}
+          trigger={<ChevronDown size={14} aria-hidden="true" />}
+        >
+          {(close) => <ShapeTiles t={t} groups={ALL_GROUPS} item={one} close={close} />}
+        </Popover>
+      </div>
+    ),
+  };
+}
+
+/** WordArt looks on the ribbon, as many as the desktop shows. */
+const WORD_ART_SHOWN = 3;
+
+/** WordArt Styles: the first looks on the ribbon, all of them under the arrow. */
+function WordArtStrip({
+  label,
+  items,
+  clear,
+  load,
+  disabled,
+}: {
+  label: string;
+  items: RibbonItem[];
+  clear: RibbonItem | undefined;
+  load: GalleryLoader;
+  disabled: boolean;
+}) {
+  const g = useGallery(load);
+  return (
+    <StyleStrip
+      label={label}
+      count={WORD_ART_SHOWN}
+      disabled={disabled}
+      testId="format.wordArtMenu-menu"
+      choices={items.map((i, k) => {
+        const look = g?.wordArt[k];
+        return { id: i.id, label: i.label, preview: look && <WordArtTile look={look} size={50} /> };
+      })}
+      onPick={(id) => items.find((i) => i.id === id)?.onSelect()}
+    >
+      {(close) => (
+        <WordArtPanel items={items} {...(clear ? { clear } : {})} load={load} close={close} />
+      )}
+    </StyleStrip>
+  );
+}
+
+/** Insert › Shapes ▾. */
 export function shapesDrop({ t, item }: RibbonTools, size: 'large' | 'small'): RibbonItem {
   const one = (id: string) => item(`insert.shape.${id}`, shapeLabel(t, id), null, 'small');
-  const items = SHEET_SHAPES.map((s) => one(s.id));
+  const items = SHEET_SHAPES.map(one);
   return {
     id: 'insert.shapes',
     label: t('commands.insert.shapes'),
@@ -187,7 +317,7 @@ export function shapesDrop({ t, item }: RibbonTools, size: 'large' | 'small'): R
     menu: items,
     enabled: items.some((i) => i.enabled !== false),
     onSelect: () => undefined,
-    menuContent: (close) => <ShapeTiles t={t} ids={SHEET_SHAPES} item={one} close={close} />,
+    menuContent: (close) => <ShapeTiles t={t} groups={ALL_GROUPS} item={one} close={close} />,
   };
 }
 
@@ -409,20 +539,21 @@ export function useShapeFormat(o: ShapeFormatOptions): ShapeFormat {
       text,
     );
     const change = (id: string) => item(`shape.change.${id}`, shapeLabel(t, id), null, 'small');
-    const geometries = SHEET_SHAPES.filter((s) => isGeometry(s.id));
+    const wordArt = art?.items[0];
+    const arts = wordArt?.menu ?? [];
     tabs.push({
       id: 'shapeFormat',
       context: 'shape',
       label: t('shapeFormat.tab'),
       groups: [
         b.group('insertShapes', [
-          shapesDrop(tools, 'large'),
+          shapesStrip(tools),
           drop(
             'shape.change',
             t('sheetEditor.shapeTools.change'),
             'insert.shapes',
-            (close) => <ShapeTiles t={t} ids={geometries} item={change} close={close} />,
-            { menu: geometries.map((s) => change(s.id)) },
+            (close) => <ShapeTiles t={t} groups={SHAPE_GROUPS} item={change} close={close} />,
+            { menu: PRESET_SHAPES.map(change) },
           ),
           b.named('insert.shape.textBox', {
             label: shapeLabel(t, 'textBox'),
@@ -456,7 +587,23 @@ export function useShapeFormat(o: ShapeFormatOptions): ShapeFormat {
           label: art?.label ?? '',
           smallColumns: true,
           items: [
-            ...(art?.items ?? []),
+            ...(wordArt
+              ? [
+                  {
+                    ...wordArt,
+                    menuOnly: false,
+                    render: (
+                      <WordArtStrip
+                        label={art.label}
+                        items={arts.slice(0, WORD_ART)}
+                        clear={arts[WORD_ART]}
+                        load={loadStyles}
+                        disabled={!text}
+                      />
+                    ),
+                  },
+                ]
+              : []),
             drop(
               'shape.textFill',
               t('slideFormat.textFill'),
@@ -565,13 +712,13 @@ export function useShapeFormat(o: ShapeFormatOptions): ShapeFormat {
           smallColumns: true,
           launcher,
           items: [
-            drop(
-              'picture.quickStyles',
-              t('pictureStyles.quick'),
-              'doc.quickStyles',
-              (close) => <PictureQuickStylesPanel send={style} close={close} />,
-              large,
-            ),
+            {
+              id: 'picture.quickStyles',
+              label: t('pictureStyles.quick'),
+              size: 'large',
+              onSelect: () => undefined,
+              render: <QuickStylesStrip send={style} />,
+            },
             drop('picture.border', t('pictureStyles.border'), 'doc.pictureBorder', (close) =>
               outline(close, (line) => run({ cmd: 'setShapeLine', line })),
             ),

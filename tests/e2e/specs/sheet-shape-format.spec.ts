@@ -66,6 +66,13 @@ test('a shape is drawn, coloured, described and changed on Shape Format', async 
   await page.keyboard.press('Control+y');
   await expect.poll(() => painted(page, [255, 0, 0])).toBe(true);
 
+  // The galleries are on the ribbon; the whole list has every kind of shape.
+  await expect(command(page, 'insert.shape.cloud')).toBeVisible();
+  await expect(page.locator('[data-testid^="format.wordArtMenu-menu-strip-"]')).toHaveCount(3);
+  await menu(page, 'insert.shapes').click();
+  await expect(page.locator('[role="menu"] [data-command^="insert.shape."]')).toHaveCount(157);
+  await page.keyboard.press('Escape');
+
   // Another geometry, an outline, an effect and a description.
   await menu(page, 'shape.change').click();
   await command(page, 'shape.change.hexagon').click();
@@ -106,6 +113,18 @@ test('a picture takes a style, a border and a size on Picture Format', async ({ 
     .toBe(1);
   await expect(tab(page, 'shapeFormat')).toHaveCount(0);
   await tab(page, 'pictureFormat').click();
+  await expect(page.locator('[data-testid^="picture.quickStyles-menu-strip-"]')).toHaveCount(5);
+  // Artistic Effects draws the picture with each effect.
+  await menu(page, 'picture.artistic').click();
+  await expect(
+    page.locator('[role="menu"] img[src^="data:"], [role="menu"] img[src^="blob:"]').nth(3),
+  ).toBeVisible();
+  await page.keyboard.press('Escape');
+  // A picture has a page of its own in the pane, and no text.
+  await page.keyboard.press('Control+1');
+  await expect(page.getByTestId('format-page-picture')).toBeVisible();
+  await expect(page.getByTestId('format-text-options')).toBeHidden();
+  await page.keyboard.press('Control+1');
   await menu(page, 'picture.border').click();
   await page.locator('[data-color="#FF0000"], [data-color="FF0000"]').last().click();
   await menu(page, 'picture.border').click();

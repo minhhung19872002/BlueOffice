@@ -972,5 +972,19 @@ mod tests {
             "{xml}"
         );
         assert!(xml.contains("flipV"), "{xml}");
+        // The connectors, each with its arrow heads (§20.1.10.56).
+        for (shape, geom, heads) in [
+            ("elbowArrow", "bentConnector3", 1),
+            ("curve", "curvedConnector3", 0),
+            ("curveDoubleArrow", "curvedConnector3", 2),
+        ] {
+            let mut e = open(&file());
+            let put = json!({ "cmd": "putDrawing", "sheet": 0, "rect": [10, 10, 50, 30],
+                "shape": shape, "name": "Line" });
+            run(&mut e, &put);
+            let xml = drawing_part(&e.save("xlsx", 0).unwrap());
+            assert!(xml.contains(geom), "{shape}: {xml}");
+            assert_eq!(xml.matches(r#"type="triangle""#).count(), heads, "{shape}");
+        }
     }
 }

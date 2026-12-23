@@ -164,6 +164,8 @@ import {
   SquareTerminal,
   FileText,
   BookA,
+  Check,
+  X,
 } from 'lucide-react';
 import { SplitPane } from './SplitPane';
 import {
@@ -418,6 +420,7 @@ import {
   sheetRibbonTabs,
 } from './ribbonTabs';
 import { AdvancedFilterDialog, SortDialog, SortWarningDialog } from './sortFilter';
+import { NameList } from './NameList';
 import { CreateNamesDialog, NameEditDialog, NameManagerDialog, absoluteRef } from './names';
 import { SeriesDialog } from './fillSeries';
 import {
@@ -7935,26 +7938,65 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         </div>
       )}
       <div className={styles.formulaBar} hidden={!barShown}>
-        <input
-          className={styles.nameBox}
-          aria-label={t('sheetEditor.nameBox')}
-          defaultValue={boxName}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault();
-              onNameBox(e.currentTarget.value);
-            }
-          }}
-          onFocus={(e) => e.currentTarget.select()}
-          onBlur={(e) => {
-            e.currentTarget.value = boxName;
-          }}
-          ref={(el) => {
-            // Uncontrolled typing, controlled display when not focused.
-            if (el && document.activeElement !== el) el.value = boxName;
-          }}
-        />
-        <span className={styles.fx}>fx</span>
+        <div className={styles.nameField}>
+          <input
+            className={styles.nameBox}
+            aria-label={t('sheetEditor.nameBox')}
+            defaultValue={boxName}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                onNameBox(e.currentTarget.value);
+              }
+            }}
+            onFocus={(e) => e.currentTarget.select()}
+            onBlur={(e) => {
+              e.currentTarget.value = boxName;
+            }}
+            ref={(el) => {
+              // Uncontrolled typing, controlled display when not focused.
+              if (el && document.activeElement !== el) el.value = boxName;
+            }}
+          />
+          <NameList host={host} t={t} onPick={onNameBox} />
+        </div>
+        <div className={styles.barButtons}>
+          <button
+            type="button"
+            data-testid="formula-cancel"
+            title={t('sheetEditor.cancelEntry')}
+            aria-label={t('sheetEditor.cancelEntry')}
+            disabled={!edit}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={cancelEdit}
+          >
+            <X size={15} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            data-testid="formula-enter"
+            title={t('sheetEditor.enterEntry')}
+            aria-label={t('sheetEditor.enterEntry')}
+            disabled={!edit}
+            onMouseDown={(e) => e.preventDefault()}
+            // The cell stays the active one.
+            onClick={() => edit && void commit(single(edit.pos), true)}
+          >
+            <Check size={15} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            data-testid="formula-insert-function"
+            title={`${t('sheetEditor.insertFn')} (Shift+F3)`}
+            aria-label={t('sheetEditor.insertFn')}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => run('formula.insertFunction')}
+          >
+            <span className={styles.fx} aria-hidden="true">
+              fx
+            </span>
+          </button>
+        </div>
         <textarea
           className={styles.formulaInput}
           ref={barRef}

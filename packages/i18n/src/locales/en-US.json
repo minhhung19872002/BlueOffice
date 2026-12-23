@@ -13927,6 +13927,12 @@
     "roundHalf": "Rounding",
     "roundDown": "Rounding down"
   },
+  "pdfEditor16": {
+    "highlightStyle": "Highlight Style",
+    "automatic": "Automatic",
+    "shades": "Theme Colors",
+    "standard": "Standard Colors"
+  },
   "pdfRound19": {
     "commandLineIntro": "BlueEditor runs from a command prompt:",
     "create": "Create PDF",

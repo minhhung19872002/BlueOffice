@@ -13927,6 +13927,12 @@
     "roundHalf": "Làm tròn 4/5",
     "roundDown": "Làm tròn xuống"
   },
+  "pdfEditor16": {
+    "highlightStyle": "Kiểu tô sáng",
+    "automatic": "Tự động",
+    "shades": "Màu chủ đề",
+    "standard": "Màu chuẩn"
+  },
   "pdfRound19": {
     "commandLineIntro": "BlueEditor chạy được từ dòng lệnh:",
     "create": "Tạo PDF",

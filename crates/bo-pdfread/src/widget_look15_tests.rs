@@ -332,3 +332,39 @@ fn the_combo_button_sits_inside_the_border() {
     assert_eq!(combo(8.0, 1), Some(200));
     assert_eq!(combo(12.0, 3), Some(200));
 }
+
+#[test]
+fn a_faded_comment_keeps_its_opacity_when_its_colour_changes() {
+    let mut doc = form(true, &["/FT /Tx /T (a) /Rect [20 250 200 270]".into()]);
+    let new = crate::NewAnnot {
+        kind: crate::AnnotKind::Underline,
+        page: 0,
+        rects: vec![[20.0, 100.0, 120.0, 112.0]],
+        color: [255, 0, 0],
+        author: String::new(),
+        contents: String::new(),
+    };
+    doc.add_annotation_with(&new, 0.5).expect("adds");
+    let stroke = |doc: &mut PdfDocument| {
+        let p = doc
+            .render_extra(0, RenderOptions::default(), RenderExtra::default())
+            .expect("renders");
+        p.list.commands.iter().find_map(|c| match c {
+            bo_render::Command::Path {
+                stroke: Some(s), ..
+            } if s.color.3 < 255 => Some(s.color),
+            bo_render::Command::Line { color, .. } if color.3 < 255 => Some(*color),
+            _ => None,
+        })
+    };
+    let c = stroke(&mut doc).expect("line");
+    assert!(c.0 == 255 && c.3.abs_diff(128) < 2, "{c:?}");
+    let a = doc
+        .annotations()
+        .into_iter()
+        .find(|a| a.kind == crate::AnnotKind::Underline)
+        .expect("comment");
+    doc.set_annotation_color(&a, [0, 0, 255]).expect("changes");
+    let c = stroke(&mut doc).expect("line");
+    assert!(c.2 == 255 && c.3.abs_diff(128) < 2, "{c:?}");
+}

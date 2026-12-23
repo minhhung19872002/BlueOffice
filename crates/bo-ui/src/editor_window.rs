@@ -490,6 +490,8 @@ pub struct EditorWindow {
     pub(crate) edit: crate::editor_edit::Editing,
     /// Format pane hit boxes; the pane was closed with its close box.
     pub(crate) pane: crate::editor_format::FormatPane,
+    /// Look of text markup and notes in the pane (round 16).
+    pub(crate) f16: crate::editor_format16::Format16,
     pub(crate) strip15: bool,
     /// Signature placement and the Signatures panel.
     pub(crate) sig: crate::editor_sign::SignState,
@@ -619,6 +621,7 @@ impl EditorWindow {
             pointer: (0.0, 0.0),
             edit: crate::editor_edit::Editing::default(),
             pane: crate::editor_format::FormatPane::default(),
+            f16: crate::editor_format16::Format16::default(),
             strip15: false,
             sig: crate::editor_sign::SignState::default(),
             comment: crate::editor_comment::CommentState::default(),
@@ -673,6 +676,12 @@ impl EditorWindow {
         self.apply_view_prefs();
         self.org = Organize::default();
         self.sync();
+    }
+
+    /// Open a document made here, in no file yet ([`ReaderWindow::open_new`]).
+    pub fn open_new(&mut self, mut doc: PdfDocument, name: &str) {
+        doc.mark_unsaved();
+        self.open(doc, name, None);
     }
 
     /// Recent files shown on the start page.
@@ -901,6 +910,7 @@ impl EditorWindow {
             || self.trans_input(&input)
             || self.form8_input(&input)
             || self.rot8_input(&input)
+            || self.pop_input16(&input)
         {
             return true;
         }
@@ -1886,6 +1896,7 @@ impl EditorWindow {
         self.org.frame = [area[0], area[1], (w - 1.0 - area[0]).max(1.0), area[3]];
         self.org.scale = self.r.ui_scale();
         self.sync14();
+        self.sync16();
         self.sync_format();
     }
 
@@ -2071,9 +2082,10 @@ impl EditorWindow {
         let pane = self.r.right_pane_rect();
         if pane[2] > 0.0 {
             p.push_clip(pane[0], pane[1], pane[2], pane[3]);
-            self.r.paint_open_menu(p);
+            self.r.paint_top21(p);
             p.pop_clip();
         }
+        self.paint_pop16(p);
         self.paint_more_tip(p);
         self.paint_backstage(p);
         self.paint_shapes11(p);

@@ -262,7 +262,8 @@ fn the_print_preview_shows_what_prints() {
     };
     let screen = count(v, None);
     let printed = count(v, Some(PrintWhat::DocumentAndMarkups));
-    assert_eq!(printed + 1, screen, "no highlight on paper");
+    // The highlight: a fill in its own group.
+    assert_eq!(printed + 3, screen, "no highlight on paper");
     assert!(count(v, Some(PrintWhat::Document)) <= printed);
     assert_eq!(count(v, None), screen);
 }

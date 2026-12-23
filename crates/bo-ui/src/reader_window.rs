@@ -107,6 +107,9 @@ pub(crate) mod r19;
 mod close20;
 #[path = "reader_r20_win.rs"]
 pub(crate) mod r20;
+// Look of new text markup, documents made here, folding ribbon groups (round 21).
+#[path = "reader_r21_win.rs"]
+pub(crate) mod r21;
 pub use r12::{AccessItem, AccessRole};
 pub use r16::AccessText;
 
@@ -624,6 +627,7 @@ pub struct ReaderWindow {
     r18: r18::R18,
     pub(crate) r19: r19::R19,
     pub(crate) r16: r16::R16,
+    pub(crate) r21: r21::R21,
     r17: r17::R17,
     /// Layers / Attachments panels and the comment list of round 8.
     panels8: panels8::Panels8,
@@ -724,6 +728,7 @@ impl ReaderWindow {
             r18: r18::R18::default(),
             r19: r19::R19::default(),
             r16: r16::R16::default(),
+            r21: r21::R21::default(),
             r17: r17::R17::default(),
             panels8: panels8::Panels8::default(),
             nine: dark9::Nine::default(),
@@ -2147,14 +2152,7 @@ impl ReaderWindow {
             .map(|r| t.view.unrotate_rect(page, *r))
             .collect();
         let text = t.view.selected_text().unwrap_or_default();
-        let color = self
-            .nine
-            .default_color(kind)
-            .unwrap_or(if kind == AnnotKind::Highlight {
-                COLOR_HIGHLIGHT
-            } else {
-                COLOR_MARK
-            });
+        let color = self.markup_look21(kind).0;
         self.add_annot(kind, page, rects, color, text);
         if let Some(t) = self.tabs.get_mut(self.active) {
             t.view.set_selection(None);
@@ -2170,17 +2168,19 @@ impl ReaderWindow {
         contents: String,
     ) {
         let author = self.author.clone();
+        let opacity = f32::from(self.markup_look21(kind).1) / 100.0;
         let Some(t) = self.tabs.get_mut(self.active) else {
             return;
         };
-        let r = t.view.doc_mut().add_annotation(&bo_pdfread::NewAnnot {
+        let new = bo_pdfread::NewAnnot {
             kind,
             page,
             rects,
             color,
             author,
             contents,
-        });
+        };
+        let r = t.view.doc_mut().add_annotation_with(&new, opacity);
         match r {
             Ok(()) => t.view.invalidate_page(page),
             Err(e) => self.status = e,
@@ -3307,16 +3307,7 @@ impl ReaderWindow {
         self.paint_bar10(p);
         self.paint_eleven(p);
         self.paint_twelve(p);
-        if let Some((menu, _)) = &self.menu {
-            menu.paint(p, &self.theme, &self.icons);
-        }
-        self.paint17(p);
-        if let Some((d, _)) = &self.dialog {
-            d.paint(p, &self.theme, self.size, true);
-        }
-        self.paint_extra_dialogs(p);
-        self.paint_panels8_overlay(p);
-        self.paint_tip9(p);
+        self.paint_top21(p);
     }
 
     fn tool_id(&self) -> &'static str {
@@ -4134,7 +4125,7 @@ pub(crate) fn rounded(x: f32, y: f32, w: f32, h: f32, r: f32) -> Vec<PathSeg> {
     ]
 }
 
-fn circle(cx: f32, cy: f32, r: f32) -> Vec<PathSeg> {
+pub(crate) fn circle(cx: f32, cy: f32, r: f32) -> Vec<PathSeg> {
     let k = 0.552_284_8 * r;
     vec![
         PathSeg::M(cx + r, cy),

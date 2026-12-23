@@ -487,6 +487,7 @@ async function openHostFile(ref: HostFileRef, name: string): Promise<void> {
     void current?.close();
     const h = await openHosted({
       platform,
+      language,
       api: srv,
       base: srv,
       ref,

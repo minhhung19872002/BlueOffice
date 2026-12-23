@@ -152,6 +152,16 @@ pub enum StyleCommand {
         /// Keep them.
         on: bool,
     },
+    /// The selected objects turned by `degrees`, clockwise.
+    TurnShapes {
+        /// How far.
+        degrees: f64,
+    },
+    /// The selected objects mirrored.
+    FlipShapes {
+        /// Left to right (else top to bottom).
+        horizontal: bool,
+    },
     /// The selected object into the empty placeholder `id`.
     FillPlaceholder {
         /// Shape id of the placeholder.
@@ -184,6 +194,8 @@ pub const COMMANDS: &[&str] = &[
     "setBackgroundPaint",
     "textures",
     "setLockAspect",
+    "turnShapes",
+    "flipShapes",
 ];
 
 impl StyleCommand {
@@ -899,6 +911,16 @@ impl Engine {
                 StyleCommand::SetLockAspect { on } => {
                     ed.mutate(pres, &mut out, |tx, sel| {
                         super::shape_box::cmd_lock_aspect(tx, sel, on)
+                    });
+                }
+                StyleCommand::TurnShapes { degrees } => {
+                    ed.mutate(pres, &mut out, |tx, sel| {
+                        super::turn::cmd_turn(tx, sel, degrees)
+                    });
+                }
+                StyleCommand::FlipShapes { horizontal } => {
+                    ed.mutate(pres, &mut out, |tx, sel| {
+                        super::turn::cmd_flip(tx, sel, horizontal)
                     });
                 }
                 StyleCommand::SetShapeFill { fill } => {

@@ -156,6 +156,14 @@ export {
 export { fromBase64, toBase64 } from './clipboard/docPaste';
 export { CopyInFlight } from './clipboard/copyInFlight';
 export { pictureTabLabels, presetName, registerPictureCommands } from './pictureTools';
+// Shapes and pictures of BlueSheet have the same menus.
+export { ArtisticPanel, PictureSize } from './PictureFormat';
+export {
+  PictureBorderPanel,
+  PictureEffectsPanel,
+  QuickStylesPanel as PictureQuickStylesPanel,
+} from './PictureStyles';
+export { DOC_SHAPES } from './ShapesMenu';
 export { objectPlatform, objectToolsLabels, registerObjectCommands } from './objectTools';
 // Spelling shared with BlueSheet / BlueSlide (CORE-SPELL-006).
 export {
@@ -331,3 +339,10 @@ export {
   registerDictationCommands,
 } from './dictationCommands';
 export { DOC_LINE_BREAK, docDictationTarget, type DictationPreviewer } from './docDictation';
+export { ArtisticPanel, PictureSize } from './PictureFormat';
+export {
+  PictureBorderPanel,
+  PictureEffectsPanel,
+  QuickStylesPanel,
+  QuickStylesStrip,
+} from './PictureStyles';

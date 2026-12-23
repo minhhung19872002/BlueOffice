@@ -106,8 +106,6 @@ test('replaces a word from the task pane, looks up inflected words and searches'
 test('BlueSlide: synonyms of the word at the caret of an edited text box', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  // New text is tagged Vietnamese, so an English word is marked and has the spelling menu instead.
-  await page.addInitScript(() => localStorage.setItem('bo.spell.slideAsYouType', '0'));
   await page.goto('/slide');
   const chooser = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: 'Mở', exact: true }).click();

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { runSlideCommand } from './slideRibbon';
+import { openPresentation, runSlideCommand } from './slideRibbon';
 
 // SLIDE-VIEW-001: outline view, notes pages, handout / notes master views, sections.
 
@@ -9,9 +9,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const deck = join(here, '..', '..', 'corpus', 'slide', 'slide-text-bullets.pptx');
 
 async function openDeck(page: Page, path: string) {
-  const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Mở', exact: true }).click();
-  await (await chooser).setFiles(path);
+  await openPresentation(page, path);
   await expect(page.getByTestId('slide-status')).toHaveText(/^Slide 1 \/ \d+$/);
   await expect(page.getByTestId('slide-overlay')).toBeVisible();
 }

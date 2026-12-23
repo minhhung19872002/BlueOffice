@@ -1,5 +1,6 @@
 import { useTranslation } from '@blueoffice/i18n';
 import type { PictureCommand } from '@blueoffice/platform';
+import { StyleStrip } from '@blueoffice/ui';
 import { useState, type CSSProperties, type ReactNode } from 'react';
 import { ColorPalette } from './FontControls';
 import styles from './PictureStyles.module.css';
@@ -108,6 +109,26 @@ function Tile({
   );
 }
 
+/** The first quick styles on the ribbon itself, the arrow opening all of them. */
+export function QuickStylesStrip({ send, count = 5 }: { send: Send; count?: number }) {
+  const { t } = useTranslation();
+  return (
+    <StyleStrip
+      label={t('pictureStyles.quick')}
+      choices={QUICK_LOOKS.map((q, i) => ({
+        id: String(i),
+        label: t(`pictureStyles.look.${q.name}`),
+        preview: <Thumb style={lookStyle(q)} reflection={q.reflection} />,
+      }))}
+      count={count}
+      onPick={(id) => send({ cmd: 'pictureQuickStyle', index: Number(id) })}
+      testId="picture.quickStyles-menu"
+    >
+      {(close) => <QuickStylesPanel send={send} close={close} />}
+    </StyleStrip>
+  );
+}
+
 /** Content of Quick Styles ▾. */
 export function QuickStylesPanel({ send, close }: { send: Send; close: () => void }) {
   const { t } = useTranslation();
@@ -145,7 +166,16 @@ export const BORDER_DASHES: [string, string][] = [
 ];
 
 /** Content of Picture Border ▾: colour, no outline, weight, dashes. */
-export function PictureBorderPanel({ send, close }: { send: Send; close: () => void }) {
+export function PictureBorderPanel({
+  send,
+  close,
+  colors,
+}: {
+  send: Send;
+  close: () => void;
+  /** The colours to choose from, of the file's theme (default: the document's). */
+  colors?: ReactNode;
+}) {
   const { t } = useTranslation();
   const set = (v: { color?: string; weight?: number; dash?: string }) => {
     close();
@@ -153,13 +183,15 @@ export function PictureBorderPanel({ send, close }: { send: Send; close: () => v
   };
   return (
     <div>
-      <ColorPalette
-        kind="shading"
-        value={null}
-        testId="picture-border"
-        // "No fill" of the palette is the picture without a border.
-        onPick={(hex) => set({ color: hex ?? 'none' })}
-      />
+      {colors ?? (
+        <ColorPalette
+          kind="shading"
+          value={null}
+          testId="picture-border"
+          // "No fill" of the palette is the picture without a border.
+          onPick={(hex) => set({ color: hex ?? 'none' })}
+        />
+      )}
       <div className={styles.heading}>{t('pictureStyles.weight')}</div>
       <div className={styles.rows} role="menu" aria-label={t('pictureStyles.weight')}>
         {BORDER_WEIGHTS.map((w) => (

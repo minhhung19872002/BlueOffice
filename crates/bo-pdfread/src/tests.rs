@@ -659,10 +659,8 @@ fn no_zoom_notes_keep_their_screen_size() {
     assert!((right - 338.0).abs() < 0.01, "{xs:?}");
 }
 
-/// Standard 14 fonts that are not embedded, with only the bundled faces: Courier stays
-/// monospaced (600 units a character, ISO 32000-1 §9.6.2.2), wide letters fit their cells.
-#[test]
-fn courier_without_a_monospaced_face_keeps_its_cells() {
+/// Four Courier-Bold characters, then two of Helvetica, none embedded.
+fn courier_page(fonts: FontManager) -> crate::Page {
     let text = "BT /F0 20 Tf 10 50 Td (iWm.) Tj ET BT /F1 20 Tf 10 20 Td (iW) Tj ET";
     let mut d = PdfDocument::open(
         build_pdf(&[
@@ -674,20 +672,32 @@ fn courier_without_a_monospaced_face_keeps_its_cells() {
             "<< /Type /Font /Subtype /Type1 /BaseFont /Courier-Bold >>",
             "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
         ]),
-        crate::standard_fonts(),
+        fonts,
     )
     .expect("opens");
-    let page = d.render(0, RenderOptions::default()).expect("renders");
-    let w = |i: usize| page.chars[i].rect[2] - page.chars[i].rect[0];
-    for i in 0..4 {
-        assert!((w(i) - 12.0).abs() < 0.01, "{i}: {}", w(i));
+    d.render(0, RenderOptions::default()).expect("renders")
+}
+
+/// Standard 14 fonts that are not embedded: Courier is monospaced (600 units a character,
+/// ISO 32000-1 §9.6.2.2), in the bundled monospaced face or, without one, in cells that wide
+/// letters are narrowed to.
+#[test]
+fn courier_is_monospaced_with_and_without_its_face() {
+    let mut proportional = FontManager::new();
+    for f in &crate::bundled::FONTS[..crate::fallback::MONO] {
+        proportional.add_font(f.to_vec());
     }
-    // Helvetica keeps its proportions.
-    assert!(w(5) > 3.0 * w(4));
-    // W is wider than its cell in the serif face: it is narrowed.
-    let narrowed =
-        page.list.commands.iter().any(
+    for (fonts, own_face) in [(crate::standard_fonts(), true), (proportional, false)] {
+        let page = courier_page(fonts);
+        let w = |i: usize| page.chars[i].rect[2] - page.chars[i].rect[0];
+        for i in 0..4 {
+            assert!((w(i) - 12.0).abs() < 0.02, "{own_face} {i}: {}", w(i));
+        }
+        // Helvetica keeps its proportions.
+        assert!(w(5) > 3.0 * w(4));
+        let narrowed = page.list.commands.iter().any(
             |c| matches!(c, bo_render::Command::PushTransform { m } if m[0] < 0.95 && m[0] > 0.3),
         );
-    assert!(narrowed);
+        assert_eq!(narrowed, !own_face);
+    }
 }

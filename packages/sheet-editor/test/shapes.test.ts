@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { dragChange, keyChange } from '../src/shapes';
+import { cursorOf, dragChange, dragChanges, keyChange, turnAt, turnedChange } from '../src/shapes';
 
 const box = { x: 10, y: 20, w: 100, h: 50 };
 
 describe('the frame of a picture or shape', () => {
   it('moves whole, or by the edges of a handle', () => {
-    expect(dragChange(box, null, 5, -3, true)).toEqual({ by: [5, -3], size: [0, 0] });
+    expect(dragChange(box, null, 5, -3, false)).toEqual({ by: [5, -3], size: [0, 0] });
+    // Shift: along the row or the column only.
+    expect(dragChange(box, null, 5, -3, true)).toEqual({ by: [5, 0], size: [0, 0] });
     expect(dragChange(box, [1, 0], 5, 9, false)).toEqual({ by: [0, 0], size: [5, 0] });
     expect(dragChange(box, [-1, -1], 5, 9, false)).toEqual({ by: [5, 9], size: [-5, -9] });
   });
@@ -28,5 +30,68 @@ describe('the frame of a picture or shape', () => {
     expect(back.by[1]).toBeCloseTo(2.5);
     expect(back.size[1]).toBeCloseTo(-5);
     expect(keyChange('Enter', false, box, 0.75)).toBeNull();
+  });
+
+  it('sizes the other selected objects by as much of their own size', () => {
+    const objects = [
+      { index: 4, rect: box, lockAspect: false },
+      { index: 7, rect: { x: 300, y: 20, w: 200, h: 25 }, lockAspect: false },
+    ];
+    const drag = { index: 4, dx: 10, dy: 10, shift: false };
+    expect(dragChanges(objects, { ...drag, handle: [1, 1] })).toEqual([
+      { by: [0, 0], size: [10, 10] },
+      { by: [0, 0], size: [20, 5] },
+    ]);
+    expect(dragChanges(objects, { ...drag, handle: null })).toEqual([
+      { by: [10, 10], size: [0, 0] },
+      { by: [10, 10], size: [0, 0] },
+    ]);
+  });
+
+  it('keeps the corner opposite the handle of a turned object where it is', () => {
+    const corner = (b: typeof box, deg: number) => {
+      const a = (deg * Math.PI) / 180;
+      const [cx, cy, x, y] = [b.x + b.w / 2, b.y + b.h / 2, -b.w / 2, -b.h / 2];
+      return [
+        cx + x * Math.cos(a) - y * Math.sin(a),
+        cy + x * Math.sin(a) + y * Math.cos(a),
+      ] as const;
+    };
+    const [c] = dragChanges([{ index: 0, rect: box, lockAspect: false, rotation: 30 }], {
+      index: 0,
+      handle: [1, 1],
+      dx: 12,
+      dy: 7,
+      shift: false,
+    });
+    const now = {
+      x: box.x + c!.by[0],
+      y: box.y + c!.by[1],
+      w: box.w + c!.size[0],
+      h: box.h + c!.size[1],
+    };
+    expect(corner(now, 30)[0]).toBeCloseTo(corner(box, 30)[0]);
+    expect(corner(now, 30)[1]).toBeCloseTo(corner(box, 30)[1]);
+    // The corner held went where the mouse did.
+    const far = (b: typeof box, deg: number) => {
+      const [x, y] = corner(b, deg);
+      return [2 * (b.x + b.w / 2) - x, 2 * (b.y + b.h / 2) - y] as const;
+    };
+    expect(far(now, 30)[0] - far(box, 30)[0]).toBeCloseTo(12);
+    expect(far(now, 30)[1] - far(box, 30)[1]).toBeCloseTo(7);
+    const flat = { by: [1, 2] as [number, number], size: [3, 4] as [number, number] };
+    expect(turnedChange(flat, 0)).toBe(flat);
+  });
+
+  it('turns by whole degrees, with Shift by 15', () => {
+    expect(turnAt(0, -10, false)).toBe(0);
+    expect(turnAt(10, 0, false)).toBe(90);
+    expect(turnAt(-10, 0, false)).toBe(270);
+    expect(turnAt(5, -10, false)).toBe(27);
+    expect(turnAt(5, -10, true)).toBe(30);
+    expect(cursorOf([1, 0])).toBe('ew-resize');
+    expect(cursorOf([1, 0], 90)).toBe('ns-resize');
+    expect(cursorOf([-1, -1])).toBe('nwse-resize');
+    expect(cursorOf([1, -1])).toBe('nesw-resize');
   });
 });

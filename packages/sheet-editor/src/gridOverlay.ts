@@ -32,7 +32,7 @@ export interface OverlayState {
   wholeRowsFrom: number;
   wholeColsFrom: number;
   accent: Rgba;
-  /** Whether to draw the border and fill handle (hidden while a chart is selected). */
+  /** Whether the cells are what is selected (`false` while a chart or another object is). */
   showRange: boolean;
   /** Format painter: the border is drawn by the dashed DOM frame instead. */
   painter?: boolean;
@@ -144,8 +144,11 @@ export function overlayCommands(
       out.push({ op: 'popClip' });
     }
   };
-  headers(false);
-  headers(true);
+  // An object is selected instead of the cells: no header is marked.
+  if (st.showRange) {
+    headers(false);
+    headers(true);
+  }
 
   // ---- select-all triangle in the corner
   {
@@ -181,9 +184,8 @@ export function overlayCommands(
     a.c1 === activeArea.c1;
   /** Device-pixel box of a cell area: from its near grid line to its far one. */
   const dev = (b: Box) => ({ x0: px(b.x), y0: px(b.y), x1: px(b.x + b.w), y1: px(b.y + b.h) });
-  for (const [i, a] of areas.entries()) {
+  for (const [i, a] of (st.showRange ? areas : []).entries()) {
     const isMain = i === areas.length - 1;
-    if (!st.showRange && isMain) continue;
     for (const pb of rangeBoxes(g, a, st.hidden)) {
       out.push({ op: 'pushClip', ...pb.clip });
       const d = dev(pb.rect);

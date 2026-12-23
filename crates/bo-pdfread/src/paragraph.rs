@@ -681,6 +681,7 @@ fn family_of(font: Option<&lopdf::Dictionary>) -> String {
 
 const FAMILY_SERIF: &str = "Tinos";
 const FAMILY_SANS: &str = "Liberation Sans";
+const FAMILY_MONO: &str = "Liberation Mono";
 
 fn mat_str(m: M) -> String {
     m.iter().map(|v| num(*v)).collect::<Vec<_>>().join(" ")
@@ -935,6 +936,8 @@ impl PdfDocument {
         st.italic = face & 2 != 0;
         st.family = if face < fallback::SANS {
             FAMILY_SERIF
+        } else if face >= fallback::MONO {
+            FAMILY_MONO
         } else {
             FAMILY_SANS
         }
@@ -1328,19 +1331,22 @@ impl PdfDocument {
         for k in used {
             let mut st = e.styles[k].clone();
             let mut face = st.face;
-            let bundled = |serif: bool, bold: bool, italic: bool| {
-                (if serif { 0 } else { fallback::SANS })
-                    + usize::from(bold)
-                    + 2 * usize::from(italic)
+            let bundled = |family: usize, bold: bool, italic: bool| {
+                family + usize::from(bold) + 2 * usize::from(italic)
             };
-            let serif_now = match st.face {
-                Some(f) => f < fallback::SANS,
-                None => self.fallback_face(e.page, &st.ts.font) < fallback::SANS,
-            };
+            // First face of the family the text has now.
+            let now = st
+                .face
+                .unwrap_or_else(|| self.fallback_face(e.page, &st.ts.font))
+                / 4
+                * 4;
             match change {
-                StyleChange::Bold(b) => face = Some(bundled(serif_now, *b, st.italic)),
-                StyleChange::Italic(i) => face = Some(bundled(serif_now, st.bold, *i)),
-                StyleChange::Serif(s) => face = Some(bundled(*s, st.bold, st.italic)),
+                StyleChange::Bold(b) => face = Some(bundled(now, *b, st.italic)),
+                StyleChange::Italic(i) => face = Some(bundled(now, st.bold, *i)),
+                StyleChange::Serif(s) => {
+                    let family = if *s { 0 } else { fallback::SANS };
+                    face = Some(bundled(family, st.bold, st.italic));
+                }
                 StyleChange::Size(s) => {
                     if st.size > 0.0 && *s > 0.0 {
                         st.ts.size *= s / st.size;

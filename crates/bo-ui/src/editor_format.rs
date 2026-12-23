@@ -257,7 +257,10 @@ impl EditorWindow {
                     (
                         "fmt.family.sans".to_owned(),
                         self.t("pdfEditor.sans"),
-                        !serif,
+                        !serif
+                            && style
+                                .as_ref()
+                                .is_none_or(|(s, _)| !s.family.contains("Mono")),
                     ),
                 ];
                 self.pane_menu(items, cmd);

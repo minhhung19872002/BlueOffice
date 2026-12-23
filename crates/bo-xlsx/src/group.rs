@@ -306,6 +306,77 @@ pub fn remove_shape(wb: &mut Workbook, sheet: usize, index: usize) -> bool {
     removed
 }
 
+/// Change the element of object `index` of `sheet` with `change`, on the drawn copy and on the
+/// original in the drawing part, which has what the copy leaves out (`extLst`) and may use other
+/// prefixes. `false`: there is no such object, or `change` refused it.
+pub fn edit_object(
+    wb: &mut Workbook,
+    sheet: usize,
+    index: usize,
+    change: &dyn Fn(&str) -> Option<String>,
+) -> bool {
+    let Some(ws) = wb.sheets.get_mut(sheet) else {
+        return false;
+    };
+    let Some(g) = ws.shape_groups.get(index) else {
+        return false;
+    };
+    let Some(drawn) = change(&g.grp_sp) else {
+        return false;
+    };
+    let edited = !g.in_file
+        || ws
+            .rels
+            .iter()
+            .filter(|r| !r.external && r.rel_type.ends_with("/drawing"))
+            .any(|r| {
+                let Some(part) = wb.opaque.parts.iter_mut().find(|p| p.name == r.target) else {
+                    return false;
+                };
+                let list = draw_order::anchors(&part.data).unwrap_or_default();
+                let at = draw_order::shapes_of(&list, ws)
+                    .iter()
+                    .position(|s| *s == Some(index));
+                let Some(a) = at.and_then(|i| list.get(i)) else {
+                    return false;
+                };
+                let Some((start, end)) = object_range(&part.data, a.start, a.end) else {
+                    return false;
+                };
+                let Some(new) = std::str::from_utf8(&part.data[start..end])
+                    .ok()
+                    .and_then(change)
+                else {
+                    return false;
+                };
+                part.data.splice(start..end, new.into_bytes());
+                true
+            });
+    if edited {
+        if let Some(g) = ws.shape_groups.get_mut(index) {
+            g.hidden = parse_dom(drawn.as_bytes(), "drawing").is_some_and(|n| is_hidden(&n));
+            g.grp_sp = drawn;
+        }
+    }
+    edited
+}
+
+/// Where the object of the anchor at `start..end` of a drawing part is.
+fn object_range(data: &[u8], start: usize, end: usize) -> Option<(usize, usize)> {
+    let text = std::str::from_utf8(data).ok()?;
+    let els = crate::xmlpatch::index(data, "drawing")?;
+    let anchor = els.iter().position(|e| e.start == start)?;
+    let e = els.iter().find(|e| {
+        e.parent == Some(anchor) && matches!(e.local.as_str(), "grpSp" | "sp" | "pic" | "cxnSp")
+    })?;
+    let e_end = if e.empty {
+        e.tag_end
+    } else {
+        e.inner_end + text[e.inner_end..].find('>')? + 1
+    };
+    (e_end <= end).then_some((e.start, e_end))
+}
+
 /// Groups of `ws` that are not in the file yet.
 pub(crate) fn new_groups(ws: &Worksheet) -> Vec<&SheetShapeGroup> {
     ws.shape_groups.iter().filter(|g| !g.in_file).collect()
@@ -356,7 +427,9 @@ fn finish(grp_sp: &str, next: &mut u32, rel: &mut dyn FnMut(&str) -> String) -> 
     out.push_str(rest);
     if pictures {
         // The relationship namespace may be undeclared in the drawing part.
-        out = out.replacen("<xdr:grpSp>", &format!("<xdr:grpSp xmlns:r=\"{R_NS}\">"), 1);
+        if let Some(i) = out.find([' ', '>']) {
+            out.insert_str(i, &format!(" xmlns:r=\"{R_NS}\""));
+        }
     }
     out
 }
@@ -403,9 +476,15 @@ pub(crate) fn append_new(
             g.from.row.saturating_add(10),
             g.from.col.saturating_add(6),
         ));
+        // §20.5.3.2 ST_EditAs; `twoCell` is the default.
+        let follows = match g.placement {
+            ControlPlacement::Move => " editAs=\"oneCell\"",
+            ControlPlacement::MoveAndSize => "",
+            ControlPlacement::Fixed => " editAs=\"absolute\"",
+        };
         let _ = write!(
             anchors,
-            "<xdr:twoCellAnchor editAs=\"oneCell\"><xdr:from><xdr:col>{}</xdr:col><xdr:colOff>{}</xdr:colOff><xdr:row>{}</xdr:row><xdr:rowOff>{}</xdr:rowOff></xdr:from><xdr:to><xdr:col>{}</xdr:col><xdr:colOff>{}</xdr:colOff><xdr:row>{}</xdr:row><xdr:rowOff>{}</xdr:rowOff></xdr:to>{grp}<xdr:clientData/></xdr:twoCellAnchor>",
+            "<xdr:twoCellAnchor{follows}><xdr:from><xdr:col>{}</xdr:col><xdr:colOff>{}</xdr:colOff><xdr:row>{}</xdr:row><xdr:rowOff>{}</xdr:rowOff></xdr:from><xdr:to><xdr:col>{}</xdr:col><xdr:colOff>{}</xdr:colOff><xdr:row>{}</xdr:row><xdr:rowOff>{}</xdr:rowOff></xdr:to>{grp}<xdr:clientData/></xdr:twoCellAnchor>",
             g.from.col, g.from_off.0, g.from.row, g.from_off.1, to.col, g.to_off.0, to.row, g.to_off.1
         );
         for (name, bytes) in &g.images {

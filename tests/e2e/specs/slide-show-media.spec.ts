@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { runSlideCommand } from './slideRibbon';
+import { openPresentation, runSlideCommand } from './slideRibbon';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const corpus = join(here, '..', '..', 'corpus', 'slide');
@@ -12,11 +12,7 @@ const video = join(corpus, 'slide-media-video.pptx');
 const outDir = join(here, '..', '..', 'fidelity', 'output');
 
 async function openDeck(page: Page, path: string) {
-  // "Open" is on the Home tab.
-  await page.getByRole('tab', { name: 'Trang đầu' }).click();
-  const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Mở', exact: true }).click();
-  await (await chooser).setFiles(path);
+  await openPresentation(page, path);
   await expect(page.getByTestId('slide-status')).toHaveText(/^Slide 1 \/ \d+$/);
   await expect(page.getByTestId('slide-overlay')).toBeVisible();
 }
@@ -296,16 +292,17 @@ test('inserts a chart, edits its data, saves and reopens it editable', async ({ 
   await expect(dialog).toHaveCount(0);
   await expect(page.getByTestId('selection-box')).toHaveCount(1);
   // The chart tab changes the type of the selected chart.
-  await page.getByRole('tab', { name: 'Biểu đồ' }).click();
-  await page.getByRole('button', { name: 'Đường', exact: true }).click();
+  await page.getByRole('tab', { name: 'Thiết kế biểu đồ' }).click();
+  await page.getByTestId('chart.changeType-menu').first().click();
+  await page.locator('[data-command="chart.type.line"]').click();
   await expect(page.getByTestId('status-modified')).toBeVisible();
 
   await saveAndReopen(page, 'chart.pptx');
   await page.getByTestId('thumb-2').click();
   await clickSlide(page, 0.5, 0.5);
   await expect(page.getByTestId('selection-box')).toHaveCount(1);
-  await page.getByRole('tab', { name: 'Biểu đồ' }).click();
-  await page.getByRole('button', { name: 'Sửa biểu đồ' }).click();
+  await page.getByRole('tab', { name: 'Thiết kế biểu đồ' }).click();
+  await page.locator('[data-command="chart.edit"]').click();
   await expect(page.getByTestId('chart-dialog')).toBeVisible();
   await expect(page.getByTestId('chart-kind')).toHaveValue('line');
   await expect(page.getByTestId('chart-title')).toHaveValue('Doanh thu 2026');

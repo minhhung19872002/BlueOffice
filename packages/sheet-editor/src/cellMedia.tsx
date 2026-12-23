@@ -304,13 +304,14 @@ export function CellPictureAltDialog({
   onApply,
 }: {
   initial: string;
-  decorative: boolean;
+  /** Left out: the dialog does not ask. */
+  decorative?: boolean;
   onClose: () => void;
   onApply: (alt: string | null, decorative: boolean) => void | Promise<void>;
 }) {
   const { t } = useTranslation();
   const [alt, setAlt] = useState(initial);
-  const [decorative, setDecorative] = useState(initialDecorative);
+  const [decorative, setDecorative] = useState(!!initialDecorative);
   return (
     <Dialog
       open
@@ -345,15 +346,17 @@ export function CellPictureAltDialog({
           onChange={(e) => setAlt(e.target.value)}
         />
       </label>
-      <label className={editorStyles.check}>
-        <input
-          type="checkbox"
-          data-testid="cell-picture-decorative"
-          checked={decorative}
-          onChange={(e) => setDecorative(e.target.checked)}
-        />
-        {t('sheetEditor.cellMedia.decorative')}
-      </label>
+      {initialDecorative !== undefined && (
+        <label className={editorStyles.check}>
+          <input
+            type="checkbox"
+            data-testid="cell-picture-decorative"
+            checked={decorative}
+            onChange={(e) => setDecorative(e.target.checked)}
+          />
+          {t('sheetEditor.cellMedia.decorative')}
+        </label>
+      )}
     </Dialog>
   );
 }

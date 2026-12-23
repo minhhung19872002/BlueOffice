@@ -211,9 +211,10 @@ test('BlueSlide: a trend line from the Add chart element menu, its equation from
   await expect(page.getByTestId('chart-dialog')).toBeHidden();
   await expect(page.getByTestId('selection-box').first()).toBeVisible();
 
-  await page.getByRole('tab', { name: 'Biểu đồ' }).click();
-  await page.getByTestId('chart-add-element').click();
+  await page.getByRole('tab', { name: 'Thiết kế biểu đồ' }).click();
+  await page.getByTestId('chart.addElement-menu').first().click();
   await cmd(page, 'chart.el.trendline.linear').click();
+  await page.getByRole('tab', { name: 'Định dạng', exact: true }).click();
   await cmd(page, 'chart.format').click();
   await expect(page.getByTestId('chart-format-pane')).toBeVisible();
   await pick(page, 'trendline');

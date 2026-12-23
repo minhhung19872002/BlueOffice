@@ -12,6 +12,7 @@
 use super::build;
 use super::geom::{node_xfrm, place_slide};
 use super::ops::{node_at, OpError, SlideOp, Tx};
+use super::picture_style::{clear_style, draw_layer, original_of, restore_original};
 use super::{
     insert_top, next_shape_id, selected, slide_size, EditError, Outcome, SlideEditResult, SlideSel,
     R,
@@ -20,8 +21,8 @@ use crate::picture_bg::{self as bg, RemovalSpec};
 use crate::picture_tools::{self as pt, CompressReport, PictureInfo, EMU_PER_PX};
 use crate::{EngineError, Result};
 use bo_drawingml::picture::{
-    read_background_removal, read_fx, svg_blip_embed, write_background_removal, write_fx,
-    SVG_BLIP_EXT,
+    layer_embed, read_artistic, read_background_removal, read_fx, svg_blip_embed, write_artistic,
+    write_background_removal, write_fx, SVG_BLIP_EXT,
 };
 use bo_drawingml::svg::{parse_svg, SvgDoc};
 use bo_model::picture::{aspect_crop, aspect_ratio, fill_crop, fit_size, PictureFx, PCT};
@@ -35,7 +36,7 @@ pub use crate::picture_tools::PictureCommand;
 const EMU_PT: f64 = 12_700.0;
 
 /// Paths of the selected pictures.
-fn picture_paths(pres: &Presentation, sel: &SlideSel) -> Vec<Vec<usize>> {
+pub(super) fn picture_paths(pres: &Presentation, sel: &SlideSel) -> Vec<Vec<usize>> {
     let placed = place_slide(pres, sel.slide);
     selected(&placed, &sel.ids)
         .into_iter()
@@ -59,14 +60,18 @@ pub(super) fn rel_part(pres: &Presentation, slide: usize, rid: &str) -> Option<S
         .map(|r| bo_opc::resolve_target(&s.info.part_name, &r.target))
 }
 
-fn picture_at(pres: &Presentation, slide: usize, path: &[usize]) -> R<Picture> {
+pub(super) fn picture_at(pres: &Presentation, slide: usize, path: &[usize]) -> R<Picture> {
     match node_at(pres, slide, path) {
         Some(ShapeNode::Picture(p)) => Ok((**p).clone()),
         _ => Err(EditError::Refused("noPicture")),
     }
 }
 
-fn image_of(pres: &Presentation, slide: usize, pic: &Picture) -> Option<(String, Vec<u8>)> {
+pub(super) fn image_of(
+    pres: &Presentation,
+    slide: usize,
+    pic: &Picture,
+) -> Option<(String, Vec<u8>)> {
     let part = rel_part(pres, slide, pic.blip.embed.as_deref()?)?;
     let data = pres.part_data(&part)?.to_vec();
     Some((part, data))
@@ -81,7 +86,7 @@ fn frame(pres: &Presentation, slide: usize, pic: &Picture) -> Xfrm {
         .unwrap_or_default()
 }
 
-fn put(tx: &mut Tx<'_>, slide: usize, path: &[usize], pic: Picture) -> R<()> {
+pub(super) fn put(tx: &mut Tx<'_>, slide: usize, path: &[usize], pic: Picture) -> R<()> {
     tx.replace_node(slide, path, ShapeNode::Picture(Box::new(pic)))?;
     Ok(())
 }
@@ -129,11 +134,11 @@ fn removal_of(
     bg::removable(&data).then_some((rid, data, settings))
 }
 
-/// The picture the background removal works on: the original when the background
-/// was removed before, else the picture itself.
+/// The picture the background removal works on: the original when the picture shown is a
+/// copy (without its background, or with an artistic effect), else the picture itself.
 fn removal_source(pres: &Presentation, slide: usize, pic: &Picture) -> Option<Vec<u8>> {
-    removal_of(pres, slide, pic)
-        .map(|(_, d, _)| d)
+    original_of(pres, slide, pic)
+        .map(|(_, d)| d)
         .or_else(|| image_of(pres, slide, pic).map(|(_, d)| d))
 }
 
@@ -415,6 +420,14 @@ impl crate::Engine {
                         }
                     }
                 }
+                PictureCommand::PictureArtisticPreviews { size } => {
+                    let paths = picture_paths(pres, &ed.sel);
+                    if let Some(pic) = paths.first().and_then(|p| picture_at(pres, slide, p).ok()) {
+                        if let Some(d) = super::picture_style::before_effect(pres, slide, &pic) {
+                            previews = pt::artistic_previews(&d, size.unwrap_or(96));
+                        }
+                    }
+                }
                 PictureCommand::PictureFx { fx } => ed.mutate(pres, &mut out, |tx, sel| {
                     let paths = picture_paths(tx.pres, sel);
                     if paths.is_empty() {
@@ -594,8 +607,9 @@ impl crate::Engine {
                         // The relationship may be shared: give the picture its own.
                         let new_rid = add_rel(tx, sel.slide, &part)?;
                         pic.blip.embed = Some(new_rid);
-                        // A removed background belonged to the old picture.
-                        let layer = read_background_removal(&pic.blip.blip_children).and_then(|(r, _)| r);
+                        // A removed background and an effect belonged to the old picture.
+                        let layer = layer_embed(&pic.blip.blip_children);
+                        write_artistic(&mut pic.blip.blip_children, None);
                         write_background_removal(&mut pic.blip.blip_children, None);
                         // Drop a previous SVG version, add the new one.
                         pic.blip.blip_children.retain(|c| svg_blip_embed(std::slice::from_ref(c)).is_none());
@@ -635,13 +649,10 @@ impl crate::Engine {
                     for p in picture_paths(tx.pres, sel) {
                         let mut pic = picture_at(tx.pres, sel.slide, &p)?;
                         write_fx(&mut pic.blip.blip_children, &PictureFx::default());
-                        // A removed background comes back: the original is shown again.
-                        let restored = removal_of(tx.pres, sel.slide, &pic).map(|(rid, _, _)| rid);
-                        let result = restored.as_ref().and(pic.blip.embed.clone());
-                        if let Some(rid) = &restored {
-                            pic.blip.embed = Some(rid.clone());
-                            write_background_removal(&mut pic.blip.blip_children, None);
-                        }
+                        // A removed background comes back, an artistic effect goes: the
+                        // original is shown again, without border and effects.
+                        let result = restore_original(tx.pres, sel.slide, &mut pic);
+                        clear_style(&mut pic.props);
                         if size {
                             let px = image_of(tx.pres, sel.slide, &pic).and_then(|(_, d)| pixels(&d));
                             let mut x = frame(tx.pres, sel.slide, &pic);
@@ -710,8 +721,8 @@ impl crate::Engine {
                         let mut pic = picture_at(tx.pres, sel.slide, p)?;
                         let shown = pic.blip.embed.clone().ok_or(EditError::Refused("noPicture"))?;
                         // The original: the one kept by an earlier removal, else the picture shown.
-                        let (layer, original) = if let Some((rid, data, _)) = removal_of(tx.pres, sel.slide, &pic) {
-                            (rid, data)
+                        let (layer, original) = if let Some(o) = original_of(tx.pres, sel.slide, &pic) {
+                            o
                         } else {
                             let (_, d) = image_of(tx.pres, sel.slide, &pic)
                                 .ok_or(EditError::Refused("noPicture"))?;
@@ -720,7 +731,9 @@ impl crate::Engine {
                         if !bg::removable(&original) {
                             return Err(EditError::Refused("badImage"));
                         }
-                        let png = bg::remove(&original, &spec).ok_or(EditError::Refused("badImage"))?;
+                        let art = read_artistic(&pic.blip.blip_children);
+                        let png = draw_layer(&original, Some(&spec), art.as_ref())
+                            .ok_or(EditError::Refused("badImage"))?;
                         let part = add_part(tx, png, "png", "image/png")?;
                         fresh.push(part.clone());
                         pic.blip.embed = Some(add_rel(tx, sel.slide, &part)?);
@@ -747,7 +760,6 @@ impl crate::Engine {
                 // arrange and rotate through their own commands.
                 PictureCommand::PictureWrap { .. }
                 | PictureCommand::PicturePosition { .. }
-                | PictureCommand::PictureArtisticPreviews { .. }
                 | PictureCommand::PictureSize { .. }
                 | PictureCommand::PictureAlign { .. }
                 | PictureCommand::PictureRotate { .. }
@@ -790,7 +802,7 @@ impl crate::Engine {
 }
 
 /// Remove relationship `rid` of `slide` when no picture of the slide uses it.
-fn unlink_if_unused(tx: &mut Tx<'_>, slide: usize, rid: &str) -> R<()> {
+pub(super) fn unlink_if_unused(tx: &mut Tx<'_>, slide: usize, rid: &str) -> R<()> {
     let Some(s) = tx.pres.slides.get(slide) else {
         return Ok(());
     };
@@ -799,10 +811,7 @@ fn unlink_if_unused(tx: &mut Tx<'_>, slide: usize, rid: &str) -> R<()> {
         if let ShapeNode::Picture(p) = n {
             used |= p.blip.embed.as_deref() == Some(rid)
                 || svg_blip_embed(&p.blip.blip_children).as_deref() == Some(rid)
-                || read_background_removal(&p.blip.blip_children)
-                    .and_then(|(r, _)| r)
-                    .as_deref()
-                    == Some(rid);
+                || layer_embed(&p.blip.blip_children).as_deref() == Some(rid);
         }
         if let ShapeNode::Shape(sh) = n {
             if let Some(Fill::Picture(b)) = &sh.props.fill {

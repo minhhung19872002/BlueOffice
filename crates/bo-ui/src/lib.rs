@@ -58,6 +58,9 @@ mod editor_arrange_tests;
 mod editor_backstage;
 mod editor_bsprops12;
 mod editor_calc14;
+mod editor_check18;
+#[cfg(test)]
+mod editor_check18_tests;
 mod editor_close;
 #[cfg(test)]
 mod editor_close_tests;

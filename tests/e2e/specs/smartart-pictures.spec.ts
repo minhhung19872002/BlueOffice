@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { copyFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { openPresentation } from './slideRibbon';
 
 // CORE-SMART-003 / 004: the feature's own name in the interface ("Sơ đồ thông minh"), layout
 // thumbnails in the dialog, a picture on a node (kept after save and reopen), editing a node's
@@ -14,9 +15,7 @@ const NAME = 'Sơ đồ thông minh';
 const cmd = (page: Page, id: string) => page.locator(`[data-command="${id}"]`);
 
 async function openDeck(page: Page, path: string) {
-  const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Mở', exact: true }).click();
-  await (await chooser).setFiles(path);
+  await openPresentation(page, path);
   await expect(page.getByTestId('slide-status')).toHaveText(/^Slide 1 \/ \d+$/);
   await expect(page.getByTestId('slide-overlay')).toBeVisible();
 }

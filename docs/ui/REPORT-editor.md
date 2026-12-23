@@ -864,9 +864,35 @@ Số đo của bản đối chiếu lấy ở 125 % bằng thông điệp gửi 
 - **Select… trong More Colors**: hộp ẩn đi, con trỏ thành dấu thập, bấm vào đâu trong cửa sổ của ta thì lấy màu ở đó; Esc thôi. Không
   chụp ngoài cửa sổ của ứng dụng.
 
+- **Sửa chữ Courier**: ký tự phông gốc không có (vd "ệ"), chữ đậm / nghiêng đều chuyển sang Liberation Mono nên vẫn đều nét.
+- **Ô Shape Style**: hình vuông 28 px viền 2 px như số đo; ba ô chỉ viền, ba ô có màu nền; bấm một ô đặt cả viền lẫn nền trong một
+  bước. Ở bản đối chiếu đã thấy ô chỉ viền bỏ màu nền; ô có nền chưa bấm được bằng thông điệp nên phần đó là suy ra.
+- Nét đứt trong bảng chọn vẽ theo độ dài đo được của bản đối chiếu.
+
 Khác / chưa kiểm:
 
 - "…" của bản đối chiếu không thấy tác dụng bằng thông điệp; ta cho mở ngăn Format. Nút Select… ở đó xám trong trạng thái đã thấy.
-- Bốn màu của thanh nhỏ là màu của ta. Nút nền ô vuông (hoạ tiết) chưa có: bản đối chiếu để xám ở mọi trạng thái đã thấy.
+- Bốn màu của thanh nhỏ là màu của ta.
 
-Ảnh: `pdfeditor-pane-empty`, `pdfeditor-fill-line`, `pdfeditor-align-bar`.
+Ảnh: `pdfeditor-pane-empty`, `pdfeditor-fill-line`, `pdfeditor-align-bar`, `pdfeditor-colour-picker`.
+
+## Vòng 19 (2026-12-23): Form, From Web Page, Preflight, thẻ Accessibility
+
+- **Convert › Form**: From a file (lấy PDF từ tệp chọn, nhận các ô điền trong đó) và Blank form.
+- **From Web Page**: hộp có ô địa chỉ, Browse, Settings…, Create. Chỉ tải đúng một địa chỉ http(s) người dùng gõ, không theo chuyển
+  hướng: trang đã dời thì địa chỉ mới được điền vào ô và hỏi trước. Không tải ảnh, kiểu dáng, khung; không chạy script; không gửi
+  cookie hay mật khẩu. Giới hạn 50 MB, thời gian chờ đặt được từ 5 đến 600 giây. Tệp HTML trên máy cũng được. Kết quả vì vậy là chữ và bố
+  cục đơn giản, không giống trang trong trình duyệt.
+- **Preflight** (`bo_pdfread::check18`): phân tích PDF và dấu hiệu PDF/A-1b, 2b, 3b (phông nhúng, không gian màu, mã hoá, XMP, output intent,
+  script, tệp đính kèm…). Hộp ghi rõ đây là dấu hiệu đọc được trong tệp, không phải chứng nhận. Lưu báo cáo thành HTML. Phân tích thường chỉ nêu
+  dữ kiện ("Fonts not embedded: None"), không chấm đạt hay không đạt.
+- **Thẻ Accessibility**: Full Check, Accessibility Report, Reading Order (cây thẻ của trang, chỉ xem), Set Alternate Text. Mục máy không
+  tự quyết được ghi "Check by hand". Bảy lệnh còn lại xám: Autotag Document / Form Field, Setup Assistant, Reading Option, ba
+  lệnh Area Reading Order.
+
+Khác bản đối chiếu: Preflight không có PDF/E, /UA, /VT, /X và không sửa tệp; Reading Order chưa kéo đổi thứ tự được. Bộ kiểm tra khả năng
+tiếp cận của bản đối chiếu không chạy (nó ghi báo cáo vào Documents của chủ máy), nên kết quả kiểm không so được.
+
+Ô nhập trong hộp thoại đo bề rộng chữ theo bảng đo của phông giao diện, nên con trỏ và vùng chọn hết đúng ở cuối chữ (trước đó cắt mất chữ cuối).
+
+Ảnh: `pdfeditor-web-page`, `pdfeditor-preflight`, `pdfeditor-accessibility`.

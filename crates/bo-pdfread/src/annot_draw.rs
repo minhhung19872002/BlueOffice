@@ -512,6 +512,76 @@ fn wrap_text(text: &str, width: f32, size: f32) -> Vec<String> {
     out
 }
 
+/// What a rectangle or an ellipse has besides [`Style`]: its fill (`/IC`, ISO 32000-1
+/// §12.5.6.8) and its dash (`/BS /S /D`, §12.5.4), kept when it is drawn again.
+#[derive(Debug, Clone, Default)]
+struct Kept {
+    fill: Option<[f32; 3]>,
+    dash: Vec<f32>,
+}
+
+impl Kept {
+    fn of(doc: &crate::store::Document, d: &Dictionary) -> Self {
+        let list = |o: &Object| -> Vec<f32> {
+            resolve(doc, o)
+                .as_array()
+                .map(|v| v.iter().filter_map(|x| x.as_float().ok()).collect())
+                .unwrap_or_default()
+        };
+        let fill = d.get(b"IC").ok().map(list).and_then(|v| match *v {
+            [g] => Some([g; 3]),
+            [r, g, b] => Some([r, g, b]),
+            [c, m, y, k] => Some(crate::cmyk::cmyk_to_rgb(c, m, y, k)),
+            _ => None,
+        });
+        let bs = d
+            .get(b"BS")
+            .ok()
+            .and_then(|o| resolve(doc, o).as_dict().ok());
+        let dashed = bs
+            .and_then(|b| b.get(b"S").ok())
+            .and_then(|s| s.as_name().ok())
+            .is_some_and(|s| s == b"D");
+        let dash = if dashed {
+            let v = bs
+                .and_then(|b| b.get(b"D").ok())
+                .map(list)
+                .unwrap_or_default();
+            // Table 166: without /D the dash is 3 units.
+            if v.iter().any(|x| *x > 0.0) && v.iter().all(|x| *x >= 0.0) {
+                v
+            } else {
+                vec![3.0]
+            }
+        } else {
+            Vec::new()
+        };
+        Self { fill, dash }
+    }
+
+    /// Operators before the path: fill colour and dash.
+    fn setup(&self) -> String {
+        let mut s = String::new();
+        if let Some([r, g, b]) = self.fill {
+            let _ = write!(s, "{r} {g} {b} rg ");
+        }
+        if !self.dash.is_empty() {
+            let v: Vec<String> = self.dash.iter().map(ToString::to_string).collect();
+            let _ = write!(s, "[{}] 0 d ", v.join(" "));
+        }
+        s
+    }
+
+    /// Operator painting the path.
+    fn paint(&self) -> &'static str {
+        if self.fill.is_some() {
+            "B\n"
+        } else {
+            "S\n"
+        }
+    }
+}
+
 /// Appearance content and resources of `shape`; `m` maps page points to user space.
 #[allow(clippy::too_many_lines)]
 fn appearance(
@@ -520,6 +590,7 @@ fn appearance(
     text: &str,
     m: M,
     unit: &MeasureUnit,
+    look: &Kept,
 ) -> (String, Dictionary) {
     let [r, g, b] = style.color.map(|c| f32::from(c) / 255.0);
     let w = style.width.max(0.1);
@@ -527,6 +598,9 @@ fn appearance(
         m,
         s: format!("/GS0 gs {r} {g} {b} RG {r} {g} {b} rg {w} w 1 J 1 j\n"),
     };
+    if matches!(shape, Shape::Oval(_) | Shape::Rect(_)) {
+        pen.s.push_str(&look.setup());
+    }
     let mut res = Dictionary::new();
     let mut gs = Dictionary::new();
     gs.set("Type", Object::Name(b"ExtGState".to_vec()));
@@ -576,11 +650,11 @@ fn appearance(
         }
         Shape::Oval(q) => {
             pen.oval(grow(*q, -w / 2.0));
-            pen.s.push_str("S\n");
+            pen.s.push_str(look.paint());
         }
         Shape::Rect(q) => {
             pen.rect(grow(*q, -w / 2.0));
-            pen.s.push_str("S\n");
+            pen.s.push_str(look.paint());
         }
         Shape::Callout { rect, tip } => {
             pen.s.push_str("q 1 1 1 rg ");
@@ -791,7 +865,14 @@ impl PdfDocument {
         d.set("Rect", nums(&rect));
         d.set("C", nums(&[cr, cg, cb]));
         d.set("CA", Object::Real(style.opacity.clamp(0.0, 1.0)));
-        let mut bs = Dictionary::new();
+        // The dash and the fill of a shape drawn elsewhere stay.
+        let look = Kept::of(&self.doc, &d);
+        let mut bs = d
+            .get(b"BS")
+            .ok()
+            .and_then(|o| resolve(&self.doc, o).as_dict().ok())
+            .cloned()
+            .unwrap_or_default();
         bs.set("W", Object::Real(style.width));
         d.set("BS", bs);
         d.set("M", text_obj(&pdf_date()));
@@ -899,7 +980,7 @@ impl PdfDocument {
             }
             Shape::Stamp(_, k) => d.set("Name", name(k.name())),
         }
-        let (content, res) = appearance(shape, style, text, inv, unit);
+        let (content, res) = appearance(shape, style, text, inv, unit, &look);
         let mut ap_dict = Dictionary::new();
         ap_dict.set("Type", Object::Name(b"XObject".to_vec()));
         ap_dict.set("Subtype", Object::Name(b"Form".to_vec()));
@@ -1099,6 +1180,12 @@ impl PdfDocument {
             let shape = shape.mapped(from, rect);
             return self.update_drawing(a, &shape, &style, &text);
         }
+        self.set_annotation_rect(a, rect)
+    }
+
+    /// Give a comment the rectangle `rect` (page points); its appearance is scaled into it
+    /// (§12.5.5).
+    pub(crate) fn set_annotation_rect(&mut self, a: &Annot, rect: [f32; 4]) -> Result<(), String> {
         let id = a.id.ok_or("the comment cannot be changed")?;
         let (_, inv) = self.user_matrix(a.page)?;
         let u = |x: f32, y: f32| {

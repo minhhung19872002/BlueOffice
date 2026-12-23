@@ -13936,7 +13936,19 @@
     "rearrangeQ": "Các trang sẽ được sắp xếp lại theo thứ tự dấu trang, bạn có muốn tiếp tục không?",
     "rearrangeTitle": "Sắp xếp lại trang",
     "dontAsk": "Không hỏi lại",
-    "inOrder": "Các trang đã theo đúng thứ tự dấu trang."
+    "inOrder": "Các trang đã theo đúng thứ tự dấu trang.",
+    "colors": "Màu",
+    "standardTab": "Chuẩn",
+    "customTab": "Tùy chỉnh",
+    "colorsLabel": "Màu:",
+    "new": "Mới",
+    "current": "Hiện tại",
+    "red": "Đỏ:",
+    "green": "Lục:",
+    "blue": "Lam:",
+    "moreColors": "Màu khác…",
+    "shapeStyle": "Kiểu hình",
+    "matchSize": "Cùng kích thước"
   },
   "pdfFold21": {
     "tools": "Công cụ",

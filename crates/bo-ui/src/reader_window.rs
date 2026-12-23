@@ -64,6 +64,7 @@ mod menus9;
 pub(crate) mod panels8;
 #[path = "reader_popups10_win.rs"]
 mod popups10;
+pub(crate) use popups10::resized_box;
 #[path = "reader_prefs6_win.rs"]
 mod prefs6;
 #[path = "reader_search9_win.rs"]

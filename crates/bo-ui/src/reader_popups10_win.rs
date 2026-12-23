@@ -16,6 +16,7 @@ use std::collections::HashMap;
 // Handles of the selected comment (round 10).
 #[path = "reader_handles10_win.rs"]
 mod handles;
+pub(crate) use handles::resized_box;
 
 /// Header rows (date, author) and where the text area starts.
 const ROW_H: f32 = 20.0;

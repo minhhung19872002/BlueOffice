@@ -569,12 +569,11 @@ impl EditorWindow {
         }
     }
 
-    /// Paint the selected comment and redaction marks.
+    /// Paint the redaction marks.
     pub(crate) fn paint_extras(&mut self, p: &mut dyn Painter) {
         if !self.showing_doc() || self.organize_on() {
             return;
         }
-        let accent = self.accent();
         let Some(v) = self.view() else { return };
         let frame = v.frame();
         p.push_clip(frame[0], frame[1], frame[2], frame[3]);
@@ -593,11 +592,6 @@ impl EditorWindow {
                 Some((c, 1.0)),
             );
         };
-        if let Some(a) = &self.x.selected_comment {
-            if let Some(r) = v.doc_rect_to_window(a.page, a.rect) {
-                outline(p, [r[0] - 2.0, r[1] - 2.0, r[2] + 4.0, r[3] + 4.0], accent);
-            }
-        }
         let red = Rgba(220, 30, 30, 255);
         let mut marks = self.x.marks.clone();
         if let Some((page, a, b)) = self.x.marking {

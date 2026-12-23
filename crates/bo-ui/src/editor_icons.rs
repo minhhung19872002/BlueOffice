@@ -113,6 +113,13 @@ pub(crate) fn shape(name: &str) -> &'static [Part] {
         "objCenterDown" => &[S("M3 12h18 M7 5h10v14H7z")],
         "objCenterAcross" => &[S("M12 3v18 M5 7h14v10H5z")],
         "objCenterBoth" => &[S("M3 3h18v18H3z M8 8h8v8H8z M12 5v2 M12 17v2 M5 12h2 M17 12h2")],
+        // Arrange of selected comments (round 17): a page or a pair of boxes and arrows.
+        "cmPageDown" => &[S("M4 3h16v18H4z M9 10h6v4H9z"), A("M12 4.5v4 M10.5 7L12 8.5 13.5 7 M12 19.5v-4 M10.5 17l1.5-1.5 1.5 1.5")],
+        "cmPageAcross" => &[S("M3 4h18v16H3z M10 9h4v6h-4z"), A("M4.5 12h4 M7 10.5L8.5 12 7 13.5 M19.5 12h-4 M17 10.5L15.5 12l1.5 1.5")],
+        "cmPageBoth" => &[S("M3 3h18v18H3z M9 9h6v6H9z"), A("M12 4v3.5 M12 20v-3.5 M4 12h3.5 M20 12h-3.5")],
+        "cmSameHeight" => &[S("M3 6h5v12H3z M16 6h5v12h-5z"), A("M12 6v12 M10.5 8L12 6l1.5 2 M10.5 16l1.5 2 1.5-2")],
+        "cmSameWidth" => &[S("M6 3h12v5H6z M6 16h12v5H6z"), A("M6 12h12 M8 10.5L6 12l2 1.5 M16 10.5l2 1.5-2 1.5")],
+        "cmSameSize" => &[S("M3 3h8v8H3z M13 13h8v8h-8z"), A("M15 5h4v4 M19 5l-4 4 M9 19H5v-4 M5 19l4-4")],
         "objAlignLeft" => &[S("M4 3v18 M7 6h13v4H7z M7 14h8v4H7z")],
         "objAlignCenter" => &[S("M12 3v18 M5 6h14v4H5z M8 14h8v4H8z")],
         "objAlignRight" => &[S("M20 3v18 M4 6h13v4H4z M9 14h8v4H9z")],

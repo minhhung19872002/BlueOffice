@@ -13936,7 +13936,19 @@
     "rearrangeQ": "Pages will be rearranged by bookmark order, do you want to continue?",
     "rearrangeTitle": "Rearrange Pages",
     "dontAsk": "Don't ask again",
-    "inOrder": "The pages are in bookmark order already."
+    "inOrder": "The pages are in bookmark order already.",
+    "colors": "Colors",
+    "standardTab": "Standard",
+    "customTab": "Custom",
+    "colorsLabel": "Colors:",
+    "new": "New",
+    "current": "Current",
+    "red": "Red:",
+    "green": "Green:",
+    "blue": "Blue:",
+    "moreColors": "More Colors…",
+    "shapeStyle": "Shape Style",
+    "matchSize": "Match Size"
   },
   "pdfFold21": {
     "tools": "Tools",

@@ -61,6 +61,7 @@ mod editor_calc14;
 mod editor_close;
 #[cfg(test)]
 mod editor_close_tests;
+mod editor_colors17;
 mod editor_combine9;
 mod editor_comment;
 #[cfg(test)]
@@ -99,6 +100,9 @@ mod editor_more;
 mod editor_more2;
 #[cfg(test)]
 mod editor_more_tests;
+mod editor_multi17;
+#[cfg(test)]
+mod editor_multi17_tests;
 mod editor_objtext;
 #[cfg(test)]
 mod editor_objtext_tests;

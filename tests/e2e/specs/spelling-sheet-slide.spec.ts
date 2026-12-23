@@ -99,7 +99,7 @@ test('BlueSlide: underlines text box words, corrects while editing, F7 walks the
   await expect(page.getByTestId('slide-overlay')).toBeVisible();
 
   // A new slide with a text box keeps the test away from the deck's own text.
-  await page.getByRole('button', { name: '+ Thêm slide' }).click();
+  await page.keyboard.press('Control+m');
   await expect(page.getByTestId('slide-status')).toHaveText(/^Slide 2 \/ \d+$/);
   await page.getByRole('tab', { name: 'Chèn' }).click();
   await page.getByRole('button', { name: 'Hộp văn bản' }).click();

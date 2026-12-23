@@ -1045,7 +1045,7 @@ describe('BlueSlideEditor', () => {
     expect(cmds()).not.toContainEqual({ cmd: 'insertShape', preset: 'ellipse' });
     fireEvent.keyDown(window, { key: 'Enter' });
     await waitFor(() => expect(cmds()).toContainEqual({ cmd: 'insertShape', preset: 'ellipse' }));
-    fireEvent.click(screen.getByText('+ Thêm slide'));
+    fireEvent.keyDown(window, { key: 'm', ctrlKey: true });
     await waitFor(() => expect(cmds()).toContainEqual({ cmd: 'addSlide' }));
     // Drag a thumbnail onto another to reorder.
     const t1 = screen.getByTestId('thumb-1');

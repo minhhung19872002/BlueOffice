@@ -17,13 +17,17 @@
   display: flex;
 }
 
+/* The slide panel, measured on the reference presentation app: 199 px wide, pictures of 138 px
+   every 99 px, the number beside the frame. */
 .thumbs {
-  width: 190px;
+  width: 199px;
+  box-sizing: border-box;
+  flex: none;
   overflow-y: auto;
-  padding: 8px;
+  padding: 14px 8px 8px 8px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 14px;
   border-right: 1px solid var(--bo-border, #d0d7de);
   background: var(--bo-surface, #fff);
 }
@@ -32,24 +36,26 @@
 .thumbActive {
   position: relative;
   display: flex;
-  gap: 6px;
+  gap: 8px;
   align-items: flex-start;
-  padding: 4px;
-  border: 2px solid transparent;
-  border-radius: 4px;
+  padding: 3px;
+  border: 0;
+  border-radius: 2px;
   background: transparent;
   cursor: pointer;
   color: inherit;
 }
 
-.thumbActive {
-  border-color: var(--bo-slide-accent, #c2185b);
+.thumbNo {
+  width: 20px;
+  flex: none;
+  text-align: center;
+  font-size: 14px;
+  line-height: 1.2;
 }
 
-.thumbNo {
-  width: 14px;
-  font-size: 11px;
-  opacity: 0.7;
+.thumbActive .thumbNo {
+  color: var(--bo-slide-accent-text, #ad1457);
 }
 
 /* A slide hidden from the show: its number struck through, its picture faded. */
@@ -62,7 +68,16 @@
 }
 
 .thumb canvas,
-.thumbActive canvas,
+.thumbActive canvas {
+  background: #fff;
+  outline: 1px solid #c8c6c4;
+}
+
+.thumbActive canvas {
+  outline: 2px solid var(--bo-slide-accent, #c2185b);
+  outline-offset: 1px;
+}
+
 .sortItem canvas,
 .sortItemActive canvas {
   box-shadow: 0 1px 3px rgb(0 0 0 / 25%);
@@ -574,16 +589,6 @@
   color: inherit;
   font: inherit;
   outline: none;
-}
-
-.thumbAdd {
-  padding: 6px;
-  border: 1px dashed var(--bo-border, #d0d7de);
-  border-radius: 4px;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-  font: inherit;
 }
 
 .thumbDrop {

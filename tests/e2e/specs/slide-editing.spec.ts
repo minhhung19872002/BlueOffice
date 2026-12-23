@@ -114,7 +114,7 @@ test('inserts a shape, shows smart guides, adds a slide and edits notes', async 
   await page.keyboard.press('Delete');
   await expect(page.getByTestId('selection-box')).toHaveCount(0);
   const count = await page.locator('[data-testid^="thumb-"]').count();
-  await page.getByRole('button', { name: '+ Thêm slide' }).click();
+  await page.keyboard.press('Control+m');
   await expect(page.locator('[data-testid^="thumb-"]')).toHaveCount(count + 1);
   await expect(page.getByTestId('slide-status')).toHaveText(`Slide 2 / ${count + 1}`);
   const notes = page.getByTestId('notes-editor');

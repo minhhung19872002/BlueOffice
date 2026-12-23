@@ -5444,7 +5444,7 @@ function SlideEditorInner({
           >
             <span className={styles.thumbNo}>{i + 1}</span>
             <ThumbDescription id={`slide-a11y-thumb-${i}`} shapes={outline[i]} />
-            {canvas(i, 150)}
+            {canvas(i, 138)}
             <PeerBadges peers={peersOn.get(i)} />
             {edit?.masterView?.items[i] && (
               <span className={masterStyles.thumbName}>
@@ -5454,11 +5454,6 @@ function SlideEditorInner({
           </button>
         );
       })}
-      {count > 0 && !state.masterView && !state.pageMaster && (
-        <button type="button" className={styles.thumbAdd} onClick={() => exec('slide.new')}>
-          {t('slideEditor.addSlide')}
-        </button>
-      )}
     </nav>
   );
 

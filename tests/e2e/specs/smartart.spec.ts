@@ -22,12 +22,12 @@ test('inserts, edits and converts a SmartArt; kept after save and reopen', async
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/slide');
   await openDeck(page, deck);
-  await page.getByRole('button', { name: '+ Thêm slide' }).click();
+  await page.keyboard.press('Control+m');
   await expect(page.getByTestId('slide-status')).toHaveText(/^Slide 2 \/ \d+$/);
 
   // Insert: a process of three steps typed in the text pane.
   await page.getByRole('tab', { name: 'Chèn' }).click();
-  await page.getByRole('button', { name: 'Sơ đồ thông minh' }).click();
+  await page.getByRole('button', { name: 'Sơ đồ thông minh', exact: true }).click();
   const dialog = page.getByTestId('smartart-dialog');
   await expect(dialog.getByTestId('smartart-layout-process')).toBeChecked();
   await dialog.getByTestId('smartart-text').fill('Tiếp nhận\nXử lý\nTrả kết quả');

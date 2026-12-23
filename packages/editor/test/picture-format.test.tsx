@@ -21,7 +21,7 @@ describe('Picture Format menus', () => {
     const items = screen.getAllByRole('menuitem');
     expect(items).toHaveLength(ARTISTIC_EFFECTS.length);
     expect(items.every((i) => i.textContent === i.title)).toBe(true);
-    fireEvent.click(items[1]);
+    fireEvent.click(items[1]!);
     expect(send).toHaveBeenCalledTimes(1);
   });
 

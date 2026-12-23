@@ -30,6 +30,7 @@ import type {
   OpenedFile,
   ParaFormat,
   DocPasteMode,
+  EquationTemplate,
   PdfExport,
   Platform,
   RecentFile,
@@ -891,7 +892,7 @@ function EditorInner({
   const [pasteAvail, setPasteAvail] = useState({ html: false, text: false });
   /** Clipboard history panel (Home › Clipboard launcher). */
   const [clipPanel, setClipPanel] = useState(false);
-  const [equationTemplates, setEquationTemplates] = useState<{ id: string; linear: string }[]>([]);
+  const [equationTemplates, setEquationTemplates] = useState<EquationTemplate[]>([]);
   /** SmartArt dialog (CORE-SMART-005): insert from the layout library or edit the selected one. */
   const [smartArtDialog, setSmartArtDialog] = useState<{
     mode: 'insert' | 'edit';

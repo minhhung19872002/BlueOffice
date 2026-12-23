@@ -1591,6 +1591,23 @@ export interface DrawingInfo {
   anchored: boolean;
 }
 
+/** A ready-made equation (`equationTemplates`). */
+export interface EquationTemplate {
+  id: string;
+  /** UnicodeMath. */
+  linear: string;
+  /** Built up, for menus: points around a baseline at y = 0. */
+  picture?: {
+    w: number;
+    asc: number;
+    desc: number;
+    /** x, y, scale and the outline in font units. */
+    glyphs: [number, number, number, string][];
+    /** x1, y1, x2, y2, width. */
+    rules: [number, number, number, number, number][];
+  };
+}
+
 export interface EditResult {
   /** Drawing object under the last click or just changed. */
   drawing?: DrawingInfo;
@@ -1669,7 +1686,7 @@ export interface EditResult {
   /** The document's editing restriction, when it has one. */
   protection?: ProtectionInfo;
   /** Equation templates (`equationTemplates`). */
-  templates?: { id: string; linear: string }[];
+  templates?: EquationTemplate[];
   /** Current AutoCorrect options (`autoCorrect`). */
   autocorrect?: AutoCorrectOptions;
   /** The AutoCorrect rule applied after the typed character (undo reverts only it). */

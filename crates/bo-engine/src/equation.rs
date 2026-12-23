@@ -132,6 +132,38 @@ pub fn reformat(xml: &str, linear: bool) -> Option<String> {
     }
 }
 
+impl crate::Engine {
+    /// `linear` (UnicodeMath) built up as a display equation, for the Equation menu.
+    pub(crate) fn equation_picture(
+        &mut self,
+        linear: &str,
+    ) -> Option<crate::edit::EquationPicture> {
+        let face = self
+            .fonts
+            .resolve("cambria", false, false)
+            .unwrap_or(bo_text::FaceId(0));
+        let xml = build(linear, false, true);
+        let g = bo_layout::layout_equation(&xml, 11.0, &mut self.fonts, face)?;
+        let mut glyphs = Vec::new();
+        for (x, y, face, size, _, run) in &g.runs {
+            let k = size / f32::from(self.fonts.info(*face).units_per_em);
+            for (id, dx, dy, _) in run {
+                let path = bo_text::outline_svg_path(&self.fonts.outline(*face, *id));
+                if !path.is_empty() {
+                    glyphs.push((x + dx, y + dy, k, path));
+                }
+            }
+        }
+        Some(crate::edit::EquationPicture {
+            w: g.w,
+            asc: g.asc,
+            desc: g.desc,
+            glyphs,
+            rules: g.rules,
+        })
+    }
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
@@ -249,5 +281,19 @@ mod tests {
         let x = build("a", false, false);
         assert!(!is_display(&x));
         assert!(bo_model::index::is_math_xml(&x));
+    }
+
+    #[test]
+    fn every_template_is_drawn_built_up() {
+        let mut e = crate::Engine::with_bundled_fonts();
+        for (id, linear) in TEMPLATES {
+            let p = e.equation_picture(linear).expect(id);
+            assert!(p.w > 5.0 && p.asc > 3.0, "{id}: {} x {}", p.w, p.asc);
+            assert!(!p.glyphs.is_empty(), "{id}");
+        }
+        // A fraction has its bar and is taller than one line.
+        let p = e.equation_picture("a/b").expect("fraction");
+        assert_eq!(p.rules.len(), 1);
+        assert!(p.asc + p.desc > 18.0, "{} + {}", p.asc, p.desc);
     }
 }

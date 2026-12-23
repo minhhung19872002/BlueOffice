@@ -135,6 +135,7 @@ impl Engine {
                             .map(|(id, linear)| crate::edit::EquationTemplate {
                                 id: (*id).to_owned(),
                                 linear: (*linear).to_owned(),
+                                picture: self.equation_picture(linear),
                             })
                             .collect(),
                     );

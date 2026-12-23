@@ -365,6 +365,10 @@ function pageTab(c: TabContext): RibbonTab {
             ),
           ]
         : []),
+      b.group('arrange', [
+        b.named('arrange.forward', { menu: b.menu('arrange.forward', 'arrange.front') }),
+        b.named('arrange.backward', { menu: b.menu('arrange.backward', 'arrange.back') }),
+      ]),
     ],
   };
 }

@@ -366,10 +366,16 @@ async function autoCheckUpdates(): Promise<void> {
   }
 }
 
+/** The start screen's window: the product's display name in the interface language (ADR-0006). */
+function nameWindow(): void {
+  base.window.setTitle(tr(`appTitle.${shellApp}`));
+}
+
 function showStart(): void {
   void current?.close();
   current = null;
   view = 'start';
+  nameWindow();
   void loadSettings();
 }
 
@@ -610,6 +616,7 @@ window.addEventListener('keydown', (e) => {
 });
 
 // The window frame first; settings, the launch file and the editor's code load meanwhile.
+nameWindow();
 render();
 void (async () => {
   await loadSettings();

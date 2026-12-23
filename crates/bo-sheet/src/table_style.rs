@@ -687,6 +687,22 @@ pub struct GalleryEntry {
     pub stripe: String,
     /// Totals row fill.
     pub totals: Option<String>,
+    /// The preview row by row, for styles told apart by their lines and fonts (`PivotTable`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub rows: Vec<PreviewRow>,
+}
+
+/// A row of a style preview: colours `RRGGBB`, `None` = nothing drawn / automatic.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PreviewRow {
+    /// Background.
+    pub fill: Option<String>,
+    /// Text.
+    pub font: Option<String>,
+    /// Line above the row.
+    pub top: Option<String>,
+    /// Line below the row.
+    pub bottom: Option<String>,
 }
 
 /// The styles offered by the table gallery, as the reference's: Light 1–21, Medium 1–28,
@@ -710,6 +726,7 @@ pub fn gallery() -> Vec<GalleryEntry> {
                 header_font: get("B1").and_then(|l| l.font.clone()),
                 stripe: fill("B2").unwrap_or_default(),
                 totals: fill("B6"),
+                rows: Vec::new(),
                 name,
             });
         }

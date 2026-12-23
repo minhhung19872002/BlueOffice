@@ -1884,6 +1884,11 @@ fn style_gallery_lists_the_built_in_styles_with_colours() {
     assert_eq!(g[83].name, "PivotStyleDark28");
     let light16 = g.iter().find(|s| s.name == style::DEFAULT_STYLE).unwrap();
     assert!(light16.header.is_some() && light16.totals.is_some());
+    // The rows tell styles without a header fill apart by their lines and fonts.
+    assert!(g.iter().all(|s| s.rows.len() == 8));
+    let rows = |n: &str| &g.iter().find(|s| s.name == n).unwrap().rows;
+    assert!(rows("PivotStyleLight14")[0].top.is_some());
+    assert_ne!(rows("PivotStyleLight13"), rows("PivotStyleLight14"));
 }
 
 /// The detail sheet as rows of texts.

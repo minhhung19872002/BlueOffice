@@ -61,7 +61,13 @@ describe('ribbon tabs after Home', () => {
       'Outline',
       'Analyze',
     ]);
-    expect(groupsOf('page')).toEqual(['Themes', 'Page Setup', 'Scale to Fit', 'Sheet Options']);
+    expect(groupsOf('page')).toEqual([
+      'Themes',
+      'Page Setup',
+      'Scale to Fit',
+      'Sheet Options',
+      'Arrange',
+    ]);
     expect(groupsOf('formulas')).toEqual([
       'Function Library',
       'Defined Names',

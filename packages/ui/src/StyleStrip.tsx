@@ -14,19 +14,23 @@ export interface StripChoice {
 const SHORT = 4;
 
 /**
- * The choices to show on the ribbon: a run of `count` with the current one among the first,
- * so that it stays visible when the group shrinks.
+ * The choices to show on the ribbon: the row of the whole gallery (`count` a row, `lead` cells
+ * such as "None" before the first choice) with the current one, or a run that has it among the
+ * first `SHORT`, so that it stays visible when the group shrinks.
  */
 export function stripRun<T extends { id: string }>(
   choices: readonly T[],
   current: string | null | undefined,
   count: number,
+  lead = 0,
 ): T[] {
   const at = Math.max(
     0,
     choices.findIndex((c) => c.id === current),
   );
-  const start = Math.floor(at / SHORT) * SHORT;
+  const cell = at + lead;
+  const row = cell - (cell % count);
+  const start = Math.max(0, (cell - row < SHORT ? row : cell - (cell % SHORT)) - lead);
   return choices.slice(start, start + count);
 }
 
@@ -42,6 +46,8 @@ export function StyleStrip({
   onPick,
   disabled,
   testId,
+  lead,
+  wide,
   children,
 }: {
   /** Name of the gallery (the strip and its arrow). */
@@ -54,12 +60,16 @@ export function StyleStrip({
   disabled?: boolean;
   /** Test id of the arrow; a preview gets `<testId>-strip-<id>`. */
   testId: string;
+  /** Cells before the first choice in the gallery's first row ("None"). */
+  lead?: number;
+  /** Wider previews (charts). */
+  wide?: boolean;
   /** The whole gallery. */
   children: (close: () => void) => ReactNode;
 }) {
   return (
-    <div className={styles.strip} role="group" aria-label={label}>
-      {stripRun(choices, current, count).map((c) => (
+    <div className={`${styles.strip} ${wide ? styles.wide : ''}`} role="group" aria-label={label}>
+      {stripRun(choices, current, count, lead).map((c) => (
         <button
           key={c.id}
           type="button"

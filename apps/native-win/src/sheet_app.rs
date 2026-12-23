@@ -39,6 +39,8 @@ pub fn run() -> Result<(), String> {
     // BlueSheet editions; BLUEOFFICE_SHEET_LOCALE=en-US selects a decimal point.
     let numbers = std::env::var("BLUEOFFICE_SHEET_LOCALE").unwrap_or_else(|_| "vi-VN".into());
     engine.set_locale(&numbers);
+    // New tables and their columns are named in the interface language, whatever the numbers.
+    engine.set_ui_language(&locale);
     // Dates as the Windows region shows them (BLUEOFFICE_SHEET_LOCALE keeps the locale's own).
     if std::env::var_os("BLUEOFFICE_SHEET_LOCALE").is_none() {
         engine.set_region_dates(

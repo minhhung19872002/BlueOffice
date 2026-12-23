@@ -249,6 +249,7 @@ pub(crate) fn read_diagrams(
                 continue;
             };
             out.push(SheetDiagram {
+                z: None,
                 from: anchor.child("from").map(anchor_cell).unwrap_or_default(),
                 to: anchor.child("to").map(anchor_cell),
                 part,

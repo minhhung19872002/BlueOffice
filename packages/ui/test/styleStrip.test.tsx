@@ -16,7 +16,17 @@ describe('StyleStrip', () => {
     expect(ids(null)).toEqual(['s0', 's1', 's2', 's3', 's4', 's5']);
     expect(ids('s3')[0]).toBe('s0');
     expect(ids('s5')).toEqual(['s4', 's5', 's6', 's7', 's8', 's9']);
-    expect(ids('s9')).toEqual(['s8', 's9']);
+    expect(ids('s9')).toEqual(['s6', 's7', 's8', 's9']);
+  });
+
+  it('shows the row of the gallery with the current style', () => {
+    const many = Array.from({ length: 28 }, (_, i) => ({ id: `s${i}` }));
+    const ids = (current: string) => stripRun(many, current, 7, 1).map((c) => c.id);
+    // "None", s0–s5 | s6–s12 | s13–s19 | …
+    expect(ids('s15')).toEqual(['s13', 's14', 's15', 's16', 's17', 's18', 's19']);
+    expect(ids('s2')[0]).toBe('s0');
+    // Too far to the right in its row for a short group.
+    expect(ids('s18').slice(0, 4)).toContain('s18');
   });
 
   it('applies a preview at a click and opens the whole gallery with its arrow', () => {

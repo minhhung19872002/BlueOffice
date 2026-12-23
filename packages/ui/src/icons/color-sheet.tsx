@@ -568,6 +568,38 @@ export const SHEET_COLOR_ICONS: Record<string, IconSpec> = {
       <rect x="3" y="4" width="18" height="16" rx="1" />
     </>,
   ),
+  'sheet.arrange.forward': icon(
+    'ColorSheetForward',
+    <>
+      <rect x="2.5" y="2.5" width="11" height="11" fill={PAGE} />
+      <rect x="7" y="7" width="11" height="11" fill={BLUE} stroke={BLUE} />
+      <path d="M21 21V11.5M18.8 13.7L21 11.5l2.2 2.2" stroke={ORANGE} strokeWidth={1.8} />
+    </>,
+  ),
+  'sheet.arrange.front': icon(
+    'ColorSheetFront',
+    <>
+      <rect x="2.5" y="2.5" width="8.5" height="8.5" fill={PAGE} />
+      <rect x="13" y="13" width="8.5" height="8.5" fill={PAGE} />
+      <rect x="6.5" y="6.5" width="11" height="11" fill={BLUE} stroke={BLUE} />
+    </>,
+  ),
+  'sheet.arrange.backward': icon(
+    'ColorSheetBackward',
+    <>
+      <rect x="7" y="7" width="11" height="11" fill={BLUE} stroke={BLUE} />
+      <rect x="2.5" y="2.5" width="11" height="11" fill={PAGE} />
+      <path d="M21 11.5V21M18.8 18.8L21 21l2.2-2.2" stroke={ORANGE} strokeWidth={1.8} />
+    </>,
+  ),
+  'sheet.arrange.back': icon(
+    'ColorSheetBack',
+    <>
+      <rect x="6.5" y="6.5" width="11" height="11" fill={BLUE} stroke={BLUE} />
+      <rect x="2.5" y="2.5" width="8.5" height="8.5" fill={PAGE} />
+      <rect x="13" y="13" width="8.5" height="8.5" fill={PAGE} />
+    </>,
+  ),
   // ------------------------------------------------------------ Formulas
   'formula.insertFunction': icon(
     'ColorInsertFunction',

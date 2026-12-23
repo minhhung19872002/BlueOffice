@@ -18344,7 +18344,8 @@
       "tableStyles": "Table Styles",
       "tableAuto": "Automatic",
       "chartType": "Type",
-      "chartLocation": "Location"
+      "chartLocation": "Location",
+      "arrange": "Arrange"
     },
     "cmd": {
       "insert": {
@@ -18692,6 +18693,12 @@
         "totals": "Totals Functions",
         "autoExpand": "Grow Automatically",
         "autoCalc": "Fill Formula Columns"
+      },
+      "arrange": {
+        "forward": "Bring Forward",
+        "front": "Bring to Front",
+        "backward": "Send Backward",
+        "back": "Send to Back"
       }
     },
     "view": "View",

@@ -517,6 +517,10 @@ pub struct EditorWindow {
     /// The More Colors dialog, while open.
     /// Fill, line style and the toolbar over the selection (`editor_look18`).
     pub(crate) c18: crate::editor_check18::Check18,
+    /// Round 20: the outline dialog and the reading-order areas.
+    pub(crate) t20: crate::editor_tags20::Tags20,
+    pub(crate) area20: crate::editor_area20::Areas20,
+    pub(crate) setup20: crate::editor_setup20::Setup20,
     pub(crate) k18: crate::editor_look18::Look18,
     pub(crate) colors17: Option<crate::editor_colors17::Colors17>,
     /// The save-changes question being shown.
@@ -666,6 +670,9 @@ impl EditorWindow {
             marks17: crate::editor_rearrange17::Marks17::default(),
             m17: crate::editor_multi17::Multi17::default(),
             c18: crate::editor_check18::Check18::default(),
+            t20: crate::editor_tags20::Tags20::default(),
+            area20: crate::editor_area20::Areas20::default(),
+            setup20: crate::editor_setup20::Setup20::default(),
             k18: crate::editor_look18::Look18::default(),
             colors17: None,
             design: crate::editor_design::DesignState::default(),
@@ -695,6 +702,7 @@ impl EditorWindow {
         self.r.open(doc, name, path);
         self.portfolio_opened();
         self.apply_view_prefs();
+        self.r.apply_access20();
         self.org = Organize::default();
         self.sync();
     }
@@ -897,6 +905,11 @@ impl EditorWindow {
         self.doc_edit(f)
     }
 
+    /// Ribbon states after a change made on the page or in a dialog.
+    pub(crate) fn refresh20(&mut self) {
+        self.sync();
+    }
+
     /// The document changed: redraw it.
     pub(crate) fn after_doc_edit(&mut self) {
         self.after_edit();
@@ -1005,6 +1018,9 @@ impl EditorWindow {
             }
             if !used && self.f11.show && self.r.showing_doc() && !self.organize_on() {
                 used = self.fields12_input(&input) || self.fields11_input(&input, m);
+            }
+            if !used && self.r.showing_doc() && !self.organize_on() {
+                used = self.area20_input(&input);
             }
             if !used && self.tools.tool.is_some() && self.r.showing_doc() && !self.organize_on() {
                 used = self.tools_input(&input);
@@ -1196,6 +1212,7 @@ impl EditorWindow {
             }
             return;
         }
+        self.area20_leave(cmd);
         if self.command14(cmd, m)
             || self.stamps12_command(cmd)
             || self.measure12_command(cmd)
@@ -1892,6 +1909,7 @@ impl EditorWindow {
         }
         self.r.enabled_override.insert("prot.timestamp", doc);
         let reported = doc && self.c18_reported();
+        let (areas, fields) = (self.areas20(), doc && self.fields_untagged20());
         for (id, on) in [
             ("conv.web", true),
             ("conv.form", true),
@@ -1900,8 +1918,18 @@ impl EditorWindow {
             ("acc.report", reported),
             ("acc.order", doc),
             ("acc.alt", doc),
+            ("acc.autotag", doc),
+            ("acc.autotagField", fields),
+            ("acc.setup", true),
+            ("acc.option", doc),
+            ("acc.area", doc),
+            ("acc.areaChange", doc && areas > 1),
+            ("acc.areaApply", doc && areas > 1),
         ] {
             self.r.enabled_override.insert(id, on);
+        }
+        if let Some(id) = self.area20_command_on() {
+            self.r.on.insert(id);
         }
         let marks = doc && self.rearrange17_on();
         self.r.enabled_override.insert("org.rearrange", marks);
@@ -1909,7 +1937,6 @@ impl EditorWindow {
             .iter()
             .chain(&crate::editor_design::FORM_TAB_LATER)
             .chain(&crate::editor_share11::SHARE_LATER)
-            .chain(&crate::editor_check18::ACCESS_LATER)
         {
             self.r.enabled_override.insert(id, false);
         }
@@ -2141,6 +2168,8 @@ impl EditorWindow {
             self.r.paint_open_menu(p);
         }
         self.paint_tools(p, &Estimate);
+        self.paint_areas20(p);
+        self.paint_tags20(p);
         self.paint_format(p);
         // The pane is drawn over the reader window: an open menu shows over it.
         let pane = self.r.right_pane_rect();

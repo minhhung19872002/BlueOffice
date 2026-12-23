@@ -19,6 +19,8 @@ pub enum Verdict {
     Look,
     /// A fact, neither good nor bad.
     Fact,
+    /// The file has nothing the check is about.
+    Absent,
 }
 
 /// One line of a report.
@@ -54,6 +56,15 @@ fn found(key: &'static str, ok: bool, detail: String, pages: Vec<usize>) -> Find
         verdict: if ok { Verdict::Pass } else { Verdict::Fail },
         detail,
         pages,
+    }
+}
+
+fn absent(key: &'static str) -> Finding {
+    Finding {
+        key,
+        verdict: Verdict::Absent,
+        detail: String::new(),
+        pages: Vec::new(),
     }
 }
 
@@ -549,6 +560,7 @@ impl PdfDocument {
             owned.extend(&n.content);
         }
         let (mut pictures, mut loose, mut unknown) = (Vec::new(), Vec::new(), Vec::new());
+        let mut drawn = Vec::new();
         let mut letters = 0;
         for i in 0..self.pages.len() {
             let Ok(p) = self.render(i, crate::RenderOptions::default()) else {
@@ -556,6 +568,9 @@ impl PdfDocument {
             };
             let shown = p.chars.iter().filter(|c| !c.text.trim().is_empty()).count();
             letters += shown;
+            if !p.images.is_empty() {
+                drawn.push(i);
+            }
             if shown == 0 && !p.images.is_empty() {
                 pictures.push(i);
             }
@@ -605,7 +620,11 @@ impl PdfDocument {
             Vec::new(),
         ));
         let small = self.pages.len() < LARGE;
-        out.push(plain("bookmarks", small || !self.outline().is_empty()));
+        out.push(if small && self.outline().is_empty() {
+            absent("bookmarks")
+        } else {
+            plain("bookmarks", !self.outline().is_empty())
+        });
         out.push(look("contrast"));
 
         // Page content.
@@ -628,15 +647,18 @@ impl PdfDocument {
                 })
                 .collect()
         };
+        // Comments, links and fields: checked when there are any.
+        let any = |list: Vec<usize>, key, wrong: Vec<usize>| {
+            if list.is_empty() {
+                absent(key)
+            } else {
+                found(key, wrong.is_empty(), String::new(), wrong)
+            }
+        };
         let untagged = on(&|_, d| !d.has(b"StructParent"));
-        out.push(found(
-            "annotations",
-            untagged.is_empty(),
-            String::new(),
-            untagged,
-        ));
+        out.push(any(on(&|_, _| true), "annotations", untagged));
         let tabs = on(&|p, _| p.get(b"Tabs").and_then(Object::as_name).ok() != Some(b"S"));
-        out.push(found("tabs", tabs.is_empty(), String::new(), tabs));
+        out.push(any(on(&|_, _| true), "tabs", tabs));
         out.push(found(
             "encoding",
             unknown.is_empty(),
@@ -651,19 +673,24 @@ impl PdfDocument {
         });
 
         // Form fields: a description for each (§12.7.3.1 `/TU`), on the field or its parent.
+        let field =
+            |d: &Dictionary| d.get(b"Subtype").and_then(Object::as_name).ok() == Some(b"Widget");
         let nameless = on(&|_, d| {
             let parent = d.get(b"Parent").map(|p| resolve(&self.doc, p));
-            d.get(b"Subtype").and_then(Object::as_name).ok() == Some(b"Widget")
+            field(d)
                 && text(Some(d), b"TU").is_empty()
                 && text(parent.ok().and_then(|p| p.as_dict().ok()), b"TU").is_empty()
         });
-        out.push(found(
-            "fields",
-            nameless.is_empty(),
-            String::new(),
-            nameless,
-        ));
-        out.extend(structure_checks(&nodes));
+        out.push(any(on(&|_, d| field(d)), "fields", nameless));
+        let mut tags = structure_checks(&nodes);
+        // Pictures no tag speaks of: whether they need one is for a person to say.
+        if let Some(f) = tags.iter_mut().find(|f| f.key == "figures") {
+            if f.verdict == Verdict::Absent && !drawn.is_empty() {
+                f.verdict = Verdict::Look;
+                f.pages = drawn;
+            }
+        }
+        out.extend(tags);
         out
     }
 }
@@ -671,7 +698,11 @@ impl PdfDocument {
 /// Alternate text, tables, lists and headings (§14.8.4).
 fn structure_checks(nodes: &[TagNode]) -> Vec<Finding> {
     let parent = |n: &TagNode| n.parent.map_or("", |p| nodes[p].kind.as_str());
-    let check = |key, wrong: &dyn Fn(usize, &TagNode) -> bool| {
+    // `about`: the elements a check is about; without any it does not apply.
+    let check = |key, about: &dyn Fn(&TagNode) -> bool, wrong: &dyn Fn(usize, &TagNode) -> bool| {
+        if !nodes.iter().any(about) {
+            return absent(key);
+        }
         let bad: Vec<usize> = (0..nodes.len()).filter(|i| wrong(*i, &nodes[*i])).collect();
         let mut pages: Vec<usize> = bad.iter().filter_map(|i| tag_page(nodes, *i)).collect();
         pages.sort_unstable();
@@ -692,11 +723,11 @@ fn structure_checks(nodes: &[TagNode]) -> Vec<Finding> {
             .take_while(|n| n.depth > nodes[i].depth)
             .any(|n| n.kind == kind)
     };
+    let level = |n: &TagNode| n.kind.strip_prefix('H').and_then(|r| r.parse::<u8>().ok());
     let mut levels: Vec<Option<u8>> = vec![None; nodes.len()];
     let mut last = 0;
     for (i, n) in nodes.iter().enumerate() {
-        let level = n.kind.strip_prefix('H').and_then(|r| r.parse::<u8>().ok());
-        if let Some(l) = level {
+        if let Some(l) = level(n) {
             // A level was left out on the way down.
             if l > last + 1 {
                 levels[i] = Some(l);
@@ -705,10 +736,12 @@ fn structure_checks(nodes: &[TagNode]) -> Vec<Finding> {
         }
     }
     vec![
-        check("figures", &|_, n| {
-            matches!(n.kind.as_str(), "Figure" | "Formula") && empty(&n.alt)
-        }),
-        check("nestedAlt", &|_, n| {
+        check(
+            "figures",
+            &|n| matches!(n.kind.as_str(), "Figure" | "Formula"),
+            &|_, n| matches!(n.kind.as_str(), "Figure" | "Formula") && empty(&n.alt),
+        ),
+        check("nestedAlt", &|n| !empty(&n.alt), &|_, n| {
             !empty(&n.alt) && {
                 let mut up = n.parent;
                 let mut hit = false;
@@ -719,19 +752,31 @@ fn structure_checks(nodes: &[TagNode]) -> Vec<Finding> {
                 hit
             }
         }),
-        check("rows", &|_, n| {
+        check("rows", &|n| n.kind == "TR", &|_, n| {
             n.kind == "TR" && !["Table", "THead", "TBody", "TFoot"].contains(&parent(n))
         }),
-        check("cells", &|_, n| {
-            matches!(n.kind.as_str(), "TH" | "TD") && parent(n) != "TR"
+        check(
+            "cells",
+            &|n| matches!(n.kind.as_str(), "TH" | "TD"),
+            &|_, n| matches!(n.kind.as_str(), "TH" | "TD") && parent(n) != "TR",
+        ),
+        check("headers", &|n| n.kind == "Table", &|i, n| {
+            n.kind == "Table" && !below(i, "TH")
         }),
-        check("headers", &|i, n| n.kind == "Table" && !below(i, "TH")),
-        check("listItems", &|_, n| n.kind == "LI" && parent(n) != "L"),
-        check("listParts", &|i, n| {
-            (matches!(n.kind.as_str(), "Lbl" | "LBody") && parent(n) == "L")
-                || (n.kind == "L" && children(i).next().is_none())
+        check("listItems", &|n| n.kind == "LI", &|_, n| {
+            n.kind == "LI" && parent(n) != "L"
         }),
-        check("headings", &|i, _| levels[i].is_some()),
+        check(
+            "listParts",
+            &|n| matches!(n.kind.as_str(), "L" | "Lbl" | "LBody"),
+            &|i, n| {
+                (matches!(n.kind.as_str(), "Lbl" | "LBody") && parent(n) == "L")
+                    || (n.kind == "L" && children(i).next().is_none())
+            },
+        ),
+        check("headings", &|n| level(n).is_some(), &|i, _| {
+            levels[i].is_some()
+        }),
     ]
 }
 
@@ -791,8 +836,12 @@ mod tests {
     fn accessibility_finds_what_is_wrong_and_alt_text_mends_it() {
         let mut d = tagged();
         let c = d.check_accessibility();
-        for key in ["permission", "isTagged", "language", "content", "bookmarks"] {
+        for key in ["permission", "isTagged", "language", "content"] {
             assert_eq!(of(&c, key).verdict, Verdict::Pass, "{key}");
+        }
+        // Nothing to check is not a pass.
+        for key in ["bookmarks", "rows", "headers", "listItems", "fields"] {
+            assert_eq!(of(&c, key).verdict, Verdict::Absent, "{key}");
         }
         assert_eq!(of(&c, "order").verdict, Verdict::Look);
         assert_eq!(of(&c, "contrast").verdict, Verdict::Look);

@@ -1588,6 +1588,9 @@ impl EditorWindow {
         if let Some(used) = self.tags20_page_input(input) {
             return used;
         }
+        if self.preflight20_wheel(input) {
+            return true;
+        }
         let Some((f, _)) = self.form8.last_mut() else {
             return false;
         };

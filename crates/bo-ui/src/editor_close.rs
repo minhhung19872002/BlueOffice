@@ -198,6 +198,7 @@ impl EditorWindow {
         if self.tab_modified(i) {
             self.ask_close(Closing::Tab(i));
         } else {
+            self.keep_place20(i);
             self.r.close_tab_now(i);
             self.after_close();
         }
@@ -208,16 +209,20 @@ impl EditorWindow {
     pub fn close_requested(&mut self) -> bool {
         self.tw_commit();
         self.r.commit_typed20();
+        if !self.leave_tags20() {
+            return false;
+        }
         if self.dialog_open() || self.close_box.is_some() || self.r.typing_dialog20() {
             return false;
         }
-        match (0..self.r.tab_count()).find(|&i| self.tab_modified(i)) {
-            Some(i) => {
-                self.ask_close(Closing::Window(i));
-                false
-            }
-            None => true,
+        if let Some(i) = (0..self.r.tab_count()).find(|&i| self.tab_modified(i)) {
+            self.ask_close(Closing::Window(i));
+            return false;
         }
+        for i in 0..self.r.tab_count() {
+            self.keep_place20(i);
+        }
+        true
     }
 
     fn ask_close(&mut self, what: Closing) {
@@ -268,6 +273,7 @@ impl EditorWindow {
             }
             DialogButton::Extra(3) => {
                 // Close without saving.
+                self.keep_place20(i);
                 self.r.close_tab_now(i);
                 self.after_close();
                 if let Closing::Window(_) = what {
@@ -286,9 +292,17 @@ impl EditorWindow {
         if self.tab_modified(i) {
             return false;
         }
+        self.keep_place20(i);
         self.r.close_tab_now(i);
         self.after_close();
         true
+    }
+
+    /// The page shown of tab `i` is where its file opens again.
+    fn keep_place20(&mut self, i: usize) {
+        if self.r.keep_place20(i) {
+            self.push(ReaderRequest::SavePreferences(self.r.preferences()));
+        }
     }
 
     fn after_close(&mut self) {

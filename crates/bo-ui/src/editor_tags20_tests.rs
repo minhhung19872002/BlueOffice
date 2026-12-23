@@ -290,13 +290,18 @@ fn setup_assistant_keeps_what_was_chosen() {
     form(&mut w).set("kind20", Val::Pick(1));
     assert!(w.c18_button("next18"));
     form(&mut w).set("dark20", Val::Pick(1));
+    form(&mut w).set("pair20", Val::Pick(1));
+    form(&mut w).set("req20", Val::Pick(4));
     form(&mut w).set("fields20", Val::Pick(0));
-    assert!(w.c18_button("next18"));
+    // Enter presses Next.
+    key(&mut w, Key::Enter, false, false);
     assert!(!usable(&mut w, "next18") && usable(&mut w, "ok"));
     form(&mut w).set("layout20", Val::Pick(1));
     form(&mut w).set("pages20", Val::Text("20".into()));
     ok(&mut w);
-    assert!(w.view().is_some_and(crate::ReaderView::night));
+    let yellow = crate::reader_window::prefs6::PAIRS[1];
+    assert_eq!(w.view().and_then(crate::ReaderView::contrast), Some(yellow));
+    assert!(w.x.plain_fields, "the highlight of this window follows");
     let saved = w.take_requests().into_iter().find_map(|r| match r {
         ReaderRequest::SavePreferences(t) => Some(t),
         _ => None,
@@ -304,14 +309,155 @@ fn setup_assistant_keeps_what_was_chosen() {
     let saved = saved.expect("stored");
     for line in [
         "accDark=1",
+        "accPair=1",
+        "accRequired=4",
         "accLarge=20",
         "accLayout=single",
         "formsHighlight=0",
     ] {
         assert!(saved.contains(line), "{line} in {saved}");
     }
+    // The next start knows them.
+    let mut again = EditorWindow::new("en-US");
+    crate::pdf_window::PdfWindow::set_preferences(&mut again, &saved);
+    assert!(again.x.plain_fields && again.r.access20().dark);
     // The recommended settings undo it.
     w.run("acc.setup", &Fixed);
     assert!(w.c18_button("skip20"));
-    assert!(!w.view().is_some_and(crate::ReaderView::night));
+    assert_eq!(w.view().and_then(crate::ReaderView::contrast), None);
+    assert!(!w.x.plain_fields);
+}
+
+#[test]
+fn a_document_opens_at_the_page_last_seen() {
+    let long = format!(
+        "<html><body>{}</body></html>",
+        "<p>Line of text</p>".repeat(200)
+    );
+    let pdf = crate::editor_conv9b::html_to_pdf(long.as_bytes(), false, false).expect("pdf");
+    let path = std::path::PathBuf::from("C:/x/long.pdf");
+    let start = |prefs: &str| {
+        let mut w = open(HTML, false);
+        crate::pdf_window::PdfWindow::set_preferences(&mut w, prefs);
+        let doc = PdfDocument::open(pdf.clone(), standard_fonts()).expect("opens");
+        w.open(doc, "long.pdf", Some(path.clone()));
+        w
+    };
+    let page = |w: &EditorWindow| w.view().map(crate::ReaderView::current_page);
+    let mut w = start("");
+    assert_eq!(page(&w), Some(0));
+    w.r.view_mut().expect("view").go_to(2, None);
+    w.take_requests();
+    assert!(w.close_requested());
+    let saved = w.take_requests().into_iter().find_map(|r| match r {
+        ReaderRequest::SavePreferences(t) => Some(t),
+        _ => None,
+    });
+    let saved = saved.expect("stored");
+    assert!(saved.contains("lastPage=2|C:/x/long.pdf"), "{saved}");
+    assert_eq!(page(&start(&saved)), Some(2));
+    assert_eq!(page(&start(&format!("{saved}accReopen=0\n"))), Some(0));
+}
+
+#[test]
+fn the_report_lists_what_to_check_and_goes_there() {
+    use crate::reader_window::Panel;
+    let mut w = open(HTML, false);
+    w.run("acc.autotag", &Fixed);
+    // The heading drawn as a figure has no description.
+    let b = place(&mut w, "First words");
+    draw(&mut w, [b[0] - 4.0, b[1] - 2.0, b[2] + 4.0, b[3] + 2.0]);
+    assert!(w.c18_button("t20.Figure"));
+    ok(&mut w);
+    assert_eq!(w.r.panel(), Some(Panel::Report));
+    let cmds = |w: &EditorWindow| -> Vec<String> {
+        let p = w.r.report_panel.as_ref().expect("report");
+        p.rows
+            .iter()
+            .map(|r| r.3.clone())
+            .filter(|c| !c.is_empty())
+            .collect()
+    };
+    assert!(
+        cmds(&w).contains(&"acc.report.f0".to_owned()),
+        "{:?}",
+        cmds(&w)
+    );
+    let mut before = Rec::default();
+    w.paint(&mut before);
+    w.run("acc.report.f0", &Fixed);
+    let mut p = Rec::default();
+    w.paint(&mut p);
+    assert!(p.texts.iter().any(|t| t == "Autotag Report"));
+    // Described: it leaves the list.
+    w.run("acc.alt", &Fixed);
+    form(&mut w).set("alt", Val::Text("The title".into()));
+    ok(&mut w);
+    w.sync_report20();
+    assert!(!cmds(&w).contains(&"acc.report.f0".to_owned()));
+    // Without the tags there is no report.
+    w.run("edit.undo", &Fixed);
+    w.run("edit.undo", &Fixed);
+    w.sync_report20();
+    assert!(w.r.report_panel.is_none());
+    assert_eq!(w.r.panel(), None);
+}
+
+#[test]
+fn boxes_join_like_elements_and_plates_keep_off_the_text() {
+    use crate::editor_tags20::{plate, shown_boxes, Boxes20};
+    let mut w = open(HTML, true);
+    w.run("acc.order", &Fixed);
+    let tags = w.t20.pages[0].clone();
+    let kinds = |show: Boxes20| -> Vec<String> {
+        shown_boxes(&tags, show)
+            .iter()
+            .map(|b| b.1.to_owned())
+            .collect()
+    };
+    let all = Boxes20::default();
+    assert_eq!(
+        kinds(all),
+        ["H1", "P", "LI", "LI", "Table", "TH", "TH", "TD", "TD"]
+    );
+    let apart = kinds(Boxes20 { like: false, ..all });
+    assert_eq!(
+        apart.iter().filter(|k| *k == "LBody").count(),
+        2,
+        "{apart:?}"
+    );
+    assert!(!kinds(Boxes20 {
+        cells: false,
+        ..all
+    })
+    .contains(&"TD".to_owned()));
+    assert!(!kinds(Boxes20 {
+        tables: false,
+        ..all
+    })
+    .contains(&"Table".to_owned()));
+    // Beside the box; over it where something stands on the left; else in its corner.
+    let area = [0.0, 0.0, 500.0, 500.0];
+    let b = [100.0, 100.0, 200.0, 20.0];
+    assert!(plate(b, 30.0, 0, &[b], area)[0] < 70.0);
+    let left = [40.0, 100.0, 55.0, 20.0];
+    assert!(plate(b, 30.0, 0, &[b, left], area)[1] < 84.0);
+    let shut = [0.0, 0.0, 99.0, 400.0];
+    let over = [99.0, 60.0, 400.0, 39.0];
+    let right = [301.0, 99.0, 100.0, 60.0];
+    assert_eq!(plate(b, 30.0, 0, &[b, shut, over, right], area)[0], 103.0);
+}
+
+#[test]
+fn the_window_closes_over_an_unchanged_outline_only() {
+    let mut w = open(HTML, true);
+    w.run("acc.order", &Fixed);
+    row(&mut w, 0);
+    assert!(w.c18_button("t20.down"));
+    assert!(!w.close_requested(), "changes are not lost");
+    assert_eq!(dialog(&w), Some(Dlg18::Tags));
+    assert!(w.c18_button("cancel"));
+    w.run("acc.order", &Fixed);
+    assert!(w.close_requested());
+    assert_eq!(dialog(&w), None);
 }

@@ -6,7 +6,7 @@
 //! conforming.
 use crate::editor_check18::Dlg18;
 use crate::editor_dlg8::FormWhat;
-use crate::editor_form8::{button, combo, label, radio, Ctl, Form, On, Val};
+use crate::editor_form8::{button, check, combo, label, radio, Ctl, Form, On, Val};
 use crate::editor_window::{inside, EditorWindow};
 use crate::{Input, Key, Painter, TextStyle};
 use bo_pdfread::PageTags;
@@ -14,10 +14,10 @@ use bo_render::{PathSeg, Rgba};
 use std::collections::BTreeSet;
 
 /// Rows of the outline shown at once.
-const ROWS: usize = 11;
+const ROWS: usize = 8;
 
 /// Buttons that give the drawn area or the chosen element a type: control, type, label.
-const TYPES: [(&str, &str, &str); 16] = [
+const TYPES: [(&str, &str, &str); 19] = [
     ("t20.P", "P", "text"),
     ("t20.H1", "H1", "h1"),
     ("t20.H2", "H2", "h2"),
@@ -33,6 +33,9 @@ const TYPES: [(&str, &str, &str); 16] = [
     ("t20.Quote", "BlockQuote", "quote"),
     ("t20.Note", "Note", "note"),
     ("t20.Reference", "Reference", "reference"),
+    ("t20.Form", "Form", "formField"),
+    ("t20.FigureCaption", "FigureCaption", "figureCaption"),
+    ("t20.Cell", "Cell", "cell"),
     ("t20.Artifact", "Artifact", "artifact"),
 ];
 
@@ -48,12 +51,35 @@ pub(crate) enum Tags20For {
     Order,
 }
 
+/// What the boxes on the page show; kept while the program runs.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Boxes20 {
+    /// Cells of tables.
+    pub cells: bool,
+    /// Outlines of tables, and figures.
+    pub tables: bool,
+    /// One box for a list item and for paragraphs that follow each other.
+    pub like: bool,
+}
+
+impl Default for Boxes20 {
+    fn default() -> Self {
+        Self {
+            cells: true,
+            tables: true,
+            like: true,
+        }
+    }
+}
+
 /// State of the outline dialog.
 #[derive(Debug, Default)]
 pub(crate) struct Tags20 {
     what: Tags20For,
     /// Outlines read or proposed so far.
     pub pages: Vec<PageTags>,
+    /// The user corrected something.
+    touched: bool,
     /// Pages the user changed.
     changed: BTreeSet<usize>,
     /// Outline shown (index into `pages`), element chosen, first row shown.
@@ -185,6 +211,22 @@ impl EditorWindow {
         }
     }
 
+    /// The window is to close: the dialog beside the page goes when nothing was changed in it;
+    /// false when the user has to say what becomes of the changes.
+    pub(crate) fn leave_tags20(&mut self) -> bool {
+        if !self.tags20_open() {
+            return true;
+        }
+        if self.t20.touched {
+            let text = self.t("pdfEditor20.finishFirst");
+            self.set_status(&text);
+            return false;
+        }
+        self.form8.pop();
+        self.t20 = Tags20::default();
+        true
+    }
+
     fn open_tags20(&mut self, state: Tags20) {
         self.t20 = state;
         self.form8.push((
@@ -249,7 +291,7 @@ impl EditorWindow {
             label(14.0, 52.0, t(intro[0])),
             label(14.0, 73.0, t(intro[1])),
             Ctl::Table {
-                r: [14.0, 90.0, 507.0, 296.0],
+                r: [14.0, 90.0, 507.0, 224.0],
                 cols: vec![
                     ("#".into(), 40.0),
                     (self.t("pdfEditor18.colTag"), 145.0),
@@ -260,75 +302,79 @@ impl EditorWindow {
             },
             button(
                 "t20.prev",
-                [14.0, 394.0, 40.0, 30.0],
+                [14.0, 322.0, 40.0, 30.0],
                 "<".into(),
                 on(page > 0),
             ),
             button(
                 "t20.next",
-                [58.0, 394.0, 40.0, 30.0],
+                [58.0, 322.0, 40.0, 30.0],
                 ">".into(),
                 on(page + 1 < n && (s.what != Tags20For::Fields || s.at + 1 < s.pages.len())),
             ),
-            label(108.0, 409.0, head),
+            label(108.0, 337.0, head),
             button(
                 "t20.up",
-                [310.0, 394.0, 102.0, 30.0],
+                [310.0, 322.0, 102.0, 30.0],
                 t("up"),
                 on(row.is_some_and(|r| p.clone().move_item(r, true).is_some())),
             ),
             button(
                 "t20.down",
-                [419.0, 394.0, 102.0, 30.0],
+                [419.0, 322.0, 102.0, 30.0],
                 t("down"),
                 on(row.is_some_and(|r| p.clone().move_item(r, false).is_some())),
             ),
         ];
         #[allow(clippy::cast_precision_loss)]
         for (k, (id, tag, key)) in TYPES.iter().enumerate() {
-            let (x, y) = (14.0 + 128.0 * (k % 4) as f32, 434.0 + 35.0 * (k / 4) as f32);
+            let (x, y) = (14.0 + 128.0 * (k % 4) as f32, 362.0 + 35.0 * (k / 4) as f32);
             // A table is read from an area; the others also from the chosen element.
-            let can = s.area.is_some()
-                || (*tag != "Table" && kind != *tag && choices.iter().any(|c| c == tag));
+            let inner = matches!(*tag, "Table" | "Cell" | "FigureCaption");
+            let can =
+                s.area.is_some() || (!inner && kind != *tag && choices.iter().any(|c| c == tag));
             c.push(button(id, [x, y, 123.0, 30.0], t(key), on(can)));
         }
         c.extend([
-            label(14.0, 594.0, t("tag")),
+            label(14.0, 557.0, t("tag")),
             combo(
                 "kind",
-                [64.0, 580.0, 130.0, 28.0],
+                [64.0, 543.0, 130.0, 28.0],
                 choices,
                 on(row.is_some()),
             ),
-            label(210.0, 594.0, t("alt")),
+            label(210.0, 557.0, t("alt")),
             Ctl::Edit {
                 id: "alt20",
-                r: [330.0, 580.0, 191.0, 28.0],
+                r: [330.0, 543.0, 191.0, 28.0],
                 multi: false,
                 on: on(alt),
             },
-            label(14.0, 630.0, t("show")),
-            radio("show20", 0, 110.0, 630.0, t("types")),
-            radio("show20", 1, 290.0, 630.0, t("numbers")),
-            label(14.0, 660.0, t("unsure")),
+            label(14.0, 591.0, t("show")),
+            radio("show20", 0, 110.0, 591.0, t("types")),
+            radio("show20", 1, 290.0, 591.0, t("numbers")),
+            check("cells20", 14.0, 621.0, t("showCells")),
+            check("tables20", 290.0, 621.0, t("showTables")),
+            check("like20", 14.0, 651.0, t("single")),
+            label(14.0, 681.0, t("unsure")),
         ]);
         if s.what == Tags20For::Order {
             c.push(button(
                 "t20.clear",
-                [14.0, 686.0, 215.0, 33.0],
+                [14.0, 705.0, 215.0, 33.0],
                 t("clear"),
                 On::Always,
             ));
         }
         c.push(button(
             "ok",
-            [287.0, 686.0, 112.0, 33.0],
+            [287.0, 705.0, 112.0, 33.0],
             t("apply"),
             on(s.what == Tags20For::Document || !s.changed.is_empty()),
         ));
         c.push(button(
             "cancel",
-            [409.0, 686.0, 112.0, 33.0],
+            [409.0, 705.0, 112.0, 33.0],
             self.t("pdfReader.cancel"),
             On::Always,
         ));
@@ -338,9 +384,12 @@ impl EditorWindow {
             Tags20For::Order => "pdfEditor18.order",
         });
         let title = title.replace('\u{a0}', " ");
-        let mut f = Form::new(title, (535.0, 736.0), c)
+        let mut f = Form::new(title, (535.0, 755.0), c)
             .with("kind", Val::Pick(at))
             .with("show20", Val::Pick(usize::from(s.numbers)))
+            .with("cells20", Val::Pick(usize::from(self.boxes20.cells)))
+            .with("tables20", Val::Pick(usize::from(self.boxes20.tables)))
+            .with("like20", Val::Pick(usize::from(self.boxes20.like)))
             .with(
                 "alt20",
                 Val::Text(row.and_then(|r| p.items[r].alt.clone()).unwrap_or_default()),
@@ -374,6 +423,7 @@ impl EditorWindow {
         {
             p.set_alt(r, &text);
             s.changed.insert(p.page);
+            s.touched = true;
         }
     }
 
@@ -457,6 +507,7 @@ impl EditorWindow {
                 };
                 if let Some(to) = p.move_item(r, id == "t20.up") {
                     s.changed.insert(p.page);
+                    s.touched = true;
                     self.t20.row = None;
                     self.choose20(Some(to));
                 }
@@ -487,10 +538,10 @@ impl EditorWindow {
         let page = p.page;
         if let Some(a) = s.area {
             let Some(at) = p.take_area(a, kind) else {
-                let key = if kind == "Table" {
-                    "noTable"
-                } else {
-                    "nothing"
+                let key = match kind {
+                    "Table" => "noTable",
+                    "Cell" => "noCells",
+                    _ => "nothing",
                 };
                 let text = self.t(&format!("pdfEditor20.{key}"));
                 self.set_status(&text);
@@ -504,6 +555,7 @@ impl EditorWindow {
             return;
         }
         s.changed.insert(page);
+        s.touched = true;
         let row = self.t20.row;
         // The description box belongs to the element as it was.
         self.t20.row = None;
@@ -525,6 +577,7 @@ impl EditorWindow {
             self.t20.pages = vec![p];
             self.t20.at = 0;
             self.t20.changed.clear();
+            self.t20.touched = false;
             self.fresh20();
         } else {
             self.form8.pop();
@@ -541,6 +594,13 @@ impl EditorWindow {
             return;
         }
         let (kind, numbers) = (f.pick("kind"), f.pick("show20") == 1);
+        let on = |id: &str| f.pick(id) == 1;
+        let boxes = Boxes20 {
+            cells: on("cells20"),
+            tables: on("tables20"),
+            like: on("like20"),
+        };
+        self.boxes20 = boxes;
         self.t20.numbers = numbers;
         let (Some(r), Some(p)) = (self.t20.row, self.tags20()) else {
             return;
@@ -573,6 +633,9 @@ impl EditorWindow {
                 .t("pdfEditor20.applied")
                 .replace("{{pages}}", &list.len().to_string());
             self.set_status(&text);
+            if whole {
+                self.report20(&list);
+            }
         }
     }
 
@@ -687,33 +750,26 @@ impl EditorWindow {
             size: 13.0,
             bold: false,
         };
-        let mut n = 0;
-        for (i, t) in tags.items.iter().enumerate() {
-            let leaf = tags.end_of(i) == i + 1 || matches!(t.kind.as_str(), "Table" | "TD" | "TH");
-            if !leaf || t.kind == "Artifact" {
-                continue;
-            }
-            n += 1;
-            let Some(w) = v.doc_rect_to_window(tags.page, t.bbox) else {
+        let boxes = shown_boxes(tags, self.boxes20);
+        let shown: Vec<[f32; 4]> = boxes
+            .iter()
+            .filter_map(|b| v.doc_rect_to_window(tags.page, b.0))
+            .collect();
+        for (n, (b, kind)) in boxes.iter().enumerate() {
+            let Some(w) = v.doc_rect_to_window(tags.page, *b) else {
                 continue;
             };
-            if t.kind != "Table" {
+            if *kind != "Table" {
                 p.fill_rect(w[0], w[1], w[2], w[3], Rgba(0, 0, 0, 40));
             }
             outline(p, w, Rgba(0, 0, 0, 255));
             let name = if self.t20.numbers {
-                n.to_string()
+                (n + 1).to_string()
             } else {
-                t.kind.clone()
+                (*kind).to_owned()
             };
             let tw = crate::editor_form8::typed_w(&name, 12.0) + 8.0;
-            // Tables carry their plate above the first cell's.
-            let y = if t.kind == "Table" {
-                w[1] - 18.0
-            } else {
-                w[1] + 2.0
-            };
-            let plate = [w[0] + 3.0, y, tw, 17.0];
+            let plate = plate(w, tw, n, &shown, area);
             p.fill_rect(
                 plate[0],
                 plate[1],
@@ -742,4 +798,93 @@ impl EditorWindow {
         }
         p.pop_clip();
     }
+}
+
+/// Height of a name plate.
+const PLATE: f32 = 17.0;
+
+/// Where the plate of box `n` goes: beside the box or over it when nothing else is there, so
+/// that it hides no text; else in the corner of the box.
+pub(crate) fn plate(w: [f32; 4], tw: f32, n: usize, all: &[[f32; 4]], area: [f32; 4]) -> [f32; 4] {
+    let y = w[1] + ((w[3].min(26.0) - PLATE) / 2.0).max(0.0);
+    let free = |r: &[f32; 4]| {
+        let hit = |b: &[f32; 4]| {
+            r[0] < b[0] + b[2] && b[0] < r[0] + r[2] && r[1] < b[1] + b[3] && b[1] < r[1] + r[3]
+        };
+        // A box around this one (the table of a cell) is no obstacle.
+        let holds = |b: &[f32; 4]| {
+            b[0] <= w[0] + 1.0
+                && b[1] <= w[1] + 1.0
+                && b[0] + b[2] >= w[0] + w[2] - 1.0
+                && b[1] + b[3] >= w[1] + w[3] - 1.0
+        };
+        let inside = r[0] >= area[0] && r[1] >= area[1];
+        inside
+            && !all
+                .iter()
+                .enumerate()
+                .any(|(i, b)| i != n && !holds(b) && hit(b))
+    };
+    let places = [
+        [w[0] - tw - 2.0, y, tw, PLATE],
+        [w[0], w[1] - PLATE - 1.0, tw, PLATE],
+        [w[0] + w[2] + 2.0, y, tw, PLATE],
+    ];
+    let corner = [w[0] + 3.0, w[1] + 2.0, tw, PLATE];
+    places.into_iter().find(free).unwrap_or(corner)
+}
+
+/// The boxes drawn for the elements of a page and their names, in reading order.
+pub(crate) fn shown_boxes(tags: &PageTags, show: Boxes20) -> Vec<([f32; 4], &str)> {
+    let mut out: Vec<([f32; 4], &str)> = Vec::new();
+    // Paragraph the last box ends with.
+    let mut run: Option<usize> = None;
+    let mut i = 0;
+    while i < tags.items.len() {
+        let t = &tags.items[i];
+        let kind = t.kind.as_str();
+        let end = tags.end_of(i);
+        let cell = matches!(kind, "TD" | "TH");
+        let whole = cell
+            || (kind == "LI" && show.like && !tags.items[i + 1..end].iter().any(|x| x.kind == "L"));
+        let leaf = end == i + 1 || whole || kind == "Table" || matches!(kind, "Figure" | "Formula");
+        let wanted = match kind {
+            "Artifact" => false,
+            "TD" | "TH" => show.cells,
+            "Table" | "Figure" => show.tables,
+            _ => leaf,
+        };
+        if wanted && t.bbox != [0.0; 4] {
+            let joined = run
+                .filter(|k| {
+                    show.like && kind == "P" && end == i + 1 && tags.items[*k].depth == t.depth
+                })
+                .and_then(|_| {
+                    let last = out.last()?.0;
+                    let b = [
+                        last[0].min(t.bbox[0]),
+                        last[1].min(t.bbox[1]),
+                        last[2].max(t.bbox[2]),
+                        last[3].max(t.bbox[3]),
+                    ];
+                    // Not over a column gap or over something that stands between them.
+                    let over = last[0] < t.bbox[2] && t.bbox[0] < last[2] && last[1] <= t.bbox[1];
+                    let between = tags.items.iter().any(|x| {
+                        x.kind != "P"
+                            && x.bbox[0] < b[2]
+                            && b[0] < x.bbox[2]
+                            && x.bbox[1] < b[3]
+                            && b[1] < x.bbox[3]
+                    });
+                    (over && !between).then_some(b)
+                });
+            match (joined, out.last_mut()) {
+                (Some(b), Some(last)) => last.0 = b,
+                _ => out.push((t.bbox, kind)),
+            }
+        }
+        run = (wanted && kind == "P").then_some(i);
+        i = if whole { end } else { i + 1 };
+    }
+    out
 }

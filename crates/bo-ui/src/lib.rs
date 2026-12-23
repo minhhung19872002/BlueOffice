@@ -52,6 +52,7 @@ mod doc_wm14;
 mod editor_actions;
 #[cfg(test)]
 mod editor_actions_tests;
+mod editor_alt20;
 mod editor_area20;
 mod editor_arrange;
 #[cfg(test)]
@@ -120,9 +121,13 @@ mod editor_pagenum9;
 mod editor_pages5;
 mod editor_pages9;
 mod editor_portfolio;
+mod editor_preflight20;
+#[cfg(test)]
+mod editor_preflight20_tests;
 mod editor_prot10;
 mod editor_r14;
 mod editor_rearrange17;
+mod editor_report20;
 mod editor_rot8;
 #[cfg(test)]
 mod editor_round10_tests;
@@ -146,6 +151,7 @@ mod editor_tools;
 #[cfg(test)]
 mod editor_tools_tests;
 mod editor_trans7;
+mod editor_tree20;
 mod editor_typewriter;
 mod editor_window;
 mod icons;

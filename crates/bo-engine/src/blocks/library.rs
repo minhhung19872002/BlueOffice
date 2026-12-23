@@ -523,6 +523,7 @@ fn text_box(
         ..Shape::default()
     };
     let image = Image {
+        label: None,
         media: String::new(),
         width: Emu(width),
         height: Emu(height),

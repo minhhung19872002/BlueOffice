@@ -357,6 +357,7 @@ export function TableStyleGallery({
       }))}
       current={current}
       count={STRIP}
+      lead={1}
       onPick={onPick}
       testId={`${kind}-styles`}
     >
@@ -386,6 +387,22 @@ export function TableStyleGallery({
 /** A small picture of a style: header row, two banded rows, totals row. */
 function Swatch({ entry }: { entry: TableStyleEntry }) {
   const hex = (c: string | null) => (c ? `#${c}` : 'transparent');
+  if (entry.rows)
+    return (
+      <span className={`${tstyles.preview} ${tstyles.lined}`} aria-hidden="true">
+        {entry.rows.map((r, i) => (
+          <span
+            key={i}
+            style={{
+              background: hex(r.fill),
+              color: r.font ? `#${r.font}` : undefined,
+              borderTopColor: hex(r.top),
+              borderBottomColor: hex(r.bottom),
+            }}
+          />
+        ))}
+      </span>
+    );
   return (
     <span className={tstyles.preview} aria-hidden="true">
       <span

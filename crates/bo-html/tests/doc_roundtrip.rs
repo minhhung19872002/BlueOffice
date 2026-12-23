@@ -173,6 +173,7 @@ fn sample() -> Document {
         vec![Run {
             props: RunProps::default(),
             content: vec![RunContent::Image(Box::new(Image {
+                label: None,
                 media: "/word/media/image1.png".into(),
                 width: Emu(914_400),
                 height: Emu(457_200),

@@ -481,6 +481,7 @@ impl crate::Engine {
                 let built =
                     dl::build_parts_with(&nodes, cat, &styling, (cx, cy), DRAWING_REL_PLACEHOLDER);
                 let img = Image {
+                    label: None,
                     media: names[4].clone(),
                     width: Emu(cx),
                     height: Emu(cy),

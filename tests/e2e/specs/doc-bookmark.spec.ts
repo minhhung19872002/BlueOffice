@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { unfoldGroup } from './docRibbon';
 
 // Insert › Links › Bookmark: add one around the selection, list it, go to it, delete it
 // (ECMA-376 Part 1, §17.13.6.2 bookmarkStart).
@@ -15,6 +16,7 @@ test('Bookmark dialog adds, goes to and deletes a bookmark', async ({ page }) =>
   await page.keyboard.press('Shift+Home');
 
   await page.getByRole('tab', { name: 'Chèn' }).click();
+  await unfoldGroup(page, 'links');
   await cmd(page, 'insert.bookmark').click();
   const dlg = page.getByTestId('bookmark-dialog');
   await expect(dlg).toBeVisible();
@@ -28,6 +30,7 @@ test('Bookmark dialog adds, goes to and deletes a bookmark', async ({ page }) =>
 
   // Open the dialog again: the bookmark is listed; Go To and Delete.
   await page.getByRole('tab', { name: 'Chèn' }).click();
+  await unfoldGroup(page, 'links');
   await cmd(page, 'insert.bookmark').click();
   await expect(dlg.getByTestId('bookmark-list').locator('option')).toHaveText(['Start']);
   await dlg.getByTestId('bookmark-list').selectOption('Start');

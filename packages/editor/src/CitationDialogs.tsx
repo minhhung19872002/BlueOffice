@@ -45,7 +45,13 @@ import editorStyles from './Editor.module.css';
 type Run = (cmd: EditCommand) => Promise<EditResult | null>;
 
 /** Dialogs of this file (values of the editor's `dialog` state). */
-export const CITATION_DIALOGS = ['insertCitation', 'manageSources', 'insertBibliography'] as const;
+export const CITATION_DIALOGS = [
+  'insertCitation',
+  // Insert citation, starting with a new source.
+  'newSource',
+  'manageSources',
+  'insertBibliography',
+] as const;
 export type CitationDialogId = (typeof CITATION_DIALOGS)[number];
 
 export function isCitationDialog(d: string | null): d is CitationDialogId {
@@ -63,7 +69,7 @@ const ERRORS = [
   'protected',
   'readOnly',
 ];
-const errorKey = (e: string) => `cite.errors.${ERRORS.includes(e) ? e : 'failed'}`;
+export const errorKey = (e: string) => `cite.errors.${ERRORS.includes(e) ? e : 'failed'}`;
 
 function Cancel({ onClick, label }: { onClick: () => void; label?: string }) {
   const { t } = useTranslation();
@@ -430,11 +436,14 @@ export function InsertCitationDialog({
   run,
   settings,
   language,
+  create = false,
   onClose,
 }: {
   run: Run;
   settings: SettingStore;
   language: string;
+  /** Start with the form of a new source. */
+  create?: boolean;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -443,7 +452,9 @@ export function InsertCitationDialog({
   // `null` until the user changes the choice: an existing citation's sources stand.
   const [chosen, setChosen] = useState<CiteItem[] | null>(null);
   const [placeholders, setPlaceholders] = useState<string[]>([]);
-  const [editing, setEditing] = useState<Editing | null>(null);
+  const [editing, setEditing] = useState<Editing | null>(() =>
+    create ? { source: emptySource(language), target: 'document' } : null,
+  );
   const [toMaster, setToMaster] = useState(true);
   // Editing the citation at the caret: start from its sources.
   const [existing, setExisting] = useState<CiteInfo['citation']>();
@@ -1032,8 +1043,15 @@ export function CitationDialog({
 }) {
   switch (which) {
     case 'insertCitation':
+    case 'newSource':
       return (
-        <InsertCitationDialog run={run} settings={settings} language={language} onClose={onClose} />
+        <InsertCitationDialog
+          run={run}
+          settings={settings}
+          language={language}
+          create={which === 'newSource'}
+          onClose={onClose}
+        />
       );
     case 'manageSources':
       return (

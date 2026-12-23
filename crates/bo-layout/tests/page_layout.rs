@@ -771,6 +771,7 @@ fn floating_paragraph_keeps_its_anchored_picture() {
     picture_run.content.insert(
         0,
         bo_model::RunContent::Image(Box::new(bo_model::Image {
+            label: None,
             media: "/word/media/picture.png".into(),
             width: bo_model::Emu(127_000),
             height: bo_model::Emu(127_000),

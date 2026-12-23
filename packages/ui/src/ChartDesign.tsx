@@ -135,7 +135,7 @@ export function ChartStyleStrip({
   onPick,
   labels,
   disabled,
-  count = 6,
+  count = 5,
 }: Omit<DropdownProps, 'icon'> & {
   /** Previews on the ribbon while there is room. */
   count?: number;
@@ -153,6 +153,7 @@ export function ChartStyleStrip({
       onPick={onPick}
       disabled={disabled}
       testId="chart.styles-menu"
+      wide
     >
       {(close) => (
         <ChartChoices kind="styles" load={load} labels={labels} close={close} onPick={onPick} />

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { unfoldGroup } from './docRibbon';
 
 // DOC-BB-001: save the selection as a building block (the user's store), insert it in a
 // new document by typing its name and pressing F3 and from the gallery; a block kept in
@@ -147,12 +148,14 @@ test('header, page number and cover page galleries of the library', async ({ pag
 
   // A cover page adds a page before the text.
   await expect(page.locator('.bo-page')).toHaveCount(1);
+  await unfoldGroup(page, 'pages');
   await page.getByTestId('cover-page-gallery').click();
   await page
     .locator('[data-testid="block-gallery-coverPage"] [data-block="Bìa – Khung giữa"]')
     .click();
   await expect(page.locator('.bo-page')).toHaveCount(2);
   // Remove Current Cover Page, below the gallery, takes the page away again.
+  await unfoldGroup(page, 'pages');
   await page.getByTestId('cover-page-gallery').click();
   await cmd(page, 'insert.removeCoverPage').click();
   await expect(page.locator('.bo-page')).toHaveCount(1);

@@ -262,7 +262,8 @@ fn the_print_preview_shows_what_prints() {
     };
     let screen = count(v, None);
     let printed = count(v, Some(PrintWhat::DocumentAndMarkups));
-    assert_eq!(printed + 1, screen, "no highlight on paper");
+    // The highlight: a fill in its own group.
+    assert_eq!(printed + 3, screen, "no highlight on paper");
     assert!(count(v, Some(PrintWhat::Document)) <= printed);
     assert_eq!(count(v, None), screen);
 }
@@ -316,5 +317,16 @@ fn closing_a_changed_document_asks_to_save_it() {
         &w.take_requests()[..],
         [ReaderRequest::Window(Request::Close)]
     ));
+    assert!(w.close_requested());
+}
+
+#[test]
+fn closing_a_document_made_here_asks_to_save_it() {
+    let mut w = reader();
+    let doc = PdfDocument::open(pdf(1), bo_pdfread::standard_fonts()).expect("pdf");
+    w.open_new(doc, "Untitled.pdf");
+    assert!(!w.close_requested());
+    // The other tab was opened from a file and has no change.
+    let mut w = reader();
     assert!(w.close_requested());
 }

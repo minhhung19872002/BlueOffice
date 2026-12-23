@@ -392,6 +392,7 @@ mod tests {
     fn linked_story_root_uses_body_offsets_and_avoids_ambiguous_defaults() {
         let picture = |link: Option<crate::TextBoxLink>| {
             RunContent::Image(Box::new(Image {
+                label: None,
                 media: String::new(),
                 width: Emu(1),
                 height: Emu(1),
@@ -494,6 +495,7 @@ mod tests {
     fn linked_follower_edits_the_root_story() {
         let image = |seq| {
             RunContent::Image(Box::new(Image {
+                label: None,
                 media: String::new(),
                 width: Emu(1),
                 height: Emu(1),
@@ -538,6 +540,7 @@ mod tests {
     #[test]
     fn index_text_and_paths() {
         let img = RunContent::Image(Box::new(Image {
+            label: None,
             media: "/word/media/a.png".into(),
             width: Emu(1),
             height: Emu(1),

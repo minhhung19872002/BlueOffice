@@ -72,6 +72,15 @@ enum Ask {
     Stamp,
 }
 
+/// What the Form tab needs to know of a document.
+#[derive(Debug, Default, Clone, Copy)]
+struct FormFacts {
+    fields: bool,
+    /// A field is worked out from others (§12.6.4.16, `/AA /C` or `/CO`).
+    calculates: bool,
+    static_xfa: bool,
+}
+
 /// A document state: bytes address and length, edit count.
 type DocKey = (usize, usize, u32);
 
@@ -110,7 +119,7 @@ pub(crate) struct Tabs5 {
     pub(crate) bm_search_box: [f32; 4],
     /// Whether the document has form fields / signatures, for the bytes and edit count it
     /// was worked out for.
-    facts: Cell<Option<(DocKey, bool)>>,
+    facts: Cell<Option<(DocKey, FormFacts)>>,
 }
 
 impl ReaderWindow {
@@ -169,7 +178,11 @@ impl ReaderWindow {
     pub(crate) fn tabs5_enabled(&self, id: &str) -> Option<bool> {
         match id {
             "prot.validate" => Some(self.tabs5.sig_selected.is_some()),
-            "form.reset" => Some(self.has_form()),
+            "form.reset" | "form.importData" | "form.exportMenu" | "form.settings" => {
+                Some(self.has_form())
+            }
+            "form.calcOrder" => Some(self.form_facts().calculates),
+            "form.xfa" => Some(self.form_facts().static_xfa),
             _ => None,
         }
     }
@@ -196,8 +209,12 @@ impl ReaderWindow {
     }
 
     fn has_form(&self) -> bool {
+        self.form_facts().fields
+    }
+
+    fn form_facts(&self) -> FormFacts {
         let Some(t) = self.tabs.get(self.active) else {
-            return false;
+            return FormFacts::default();
         };
         let doc = t.view.doc();
         let bytes = doc.bytes();
@@ -207,7 +224,13 @@ impl ReaderWindow {
                 return v;
             }
         }
-        let v = !doc.form_fields().is_empty();
+        let fields = !doc.form_fields().is_empty();
+        let v = FormFacts {
+            fields,
+            calculates: fields
+                && !(doc.calculation_order().is_empty() && doc.calculations().is_empty()),
+            static_xfa: doc.xfa_kind() == bo_pdfread::XfaKind::Static,
+        };
         self.tabs5.facts.set(Some((key, v)));
         v
     }

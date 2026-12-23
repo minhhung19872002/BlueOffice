@@ -418,6 +418,7 @@ fn widow_control_never_leaves_single_lines() {
 
 fn image(w: i64, h: i64, anchor: Option<Anchor>) -> RunContent {
     RunContent::Image(Box::new(Image {
+        label: None,
         media: "/word/media/image1.png".into(),
         width: Emu(w),
         height: Emu(h),

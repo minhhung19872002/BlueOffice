@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "BlueDoc – Soạn thảo văn bản",
+        "title": "BlueDoc",
         "url": "index.html?app=doc",
         "width": 1280,
         "height": 860,

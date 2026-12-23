@@ -22,11 +22,13 @@ use std::fmt;
 
 mod cell_media;
 mod custom_view;
+mod draw_order;
 mod form_control;
 pub use cell_media::{
     CellImage, CellImageSource, ImageSizing, CALC_ORIGIN_DECORATIVE, CALC_ORIGIN_STANDALONE,
 };
 pub use custom_view::{CustomSheetView, CustomWorkbookView, SheetViewType};
+pub use draw_order::{DrawingKind, DrawingMove, DrawingRef, OtherDrawing, DRAW_ORDER_STEP};
 pub use form_control::{
     CheckState, ControlAnchor, ControlPlacement, FormControl, FormControlKind, SelType,
 };
@@ -450,6 +452,9 @@ pub struct Worksheet {
     /// Groups of shapes on the sheet (drawn above the cells).
     #[serde(default)]
     pub shape_groups: Vec<SheetShapeGroup>,
+    /// Anchors of the sheet's drawing the model does not read, for the draw order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub other_drawings: Vec<OtherDrawing>,
     /// Slicers of the sheet ([MS-XLSX] slicers and slicer caches).
     #[serde(default)]
     pub slicers: Vec<Slicer>,
@@ -1517,6 +1522,9 @@ pub struct CustomFilter {
 /// `dirty` set (edited) is regenerated as a `c:chartSpace` part on write.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Chart {
+    /// Place in the draw order ([`Worksheet::drawings`]); `None`: new, on top.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub z: Option<i64>,
     /// Absolute name of the chart part, e.g. `/xl/charts/chart1.xml`; empty for a new chart.
     pub part: String,
     /// Regenerate the chart part on write (title, legend, axis titles or type changed).
@@ -1869,6 +1877,9 @@ pub struct ErrorBars {
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SheetDiagram {
+    /// Place in the draw order ([`Worksheet::drawings`]); `None`: new, on top.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub z: Option<i64>,
     /// Anchor cells (zero-based) of the drawing anchor (§20.5.2.33 twoCellAnchor).
     pub from: CellRef,
     /// End anchor cell (`None`: one-cell anchor).
@@ -1907,6 +1918,9 @@ pub struct SheetDiagram {
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SheetShapeGroup {
+    /// Place in the draw order ([`Worksheet::drawings`]); `None`: new, on top.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub z: Option<i64>,
     /// Top-left anchor cell (zero-based).
     pub from: CellRef,
     /// Bottom-right anchor cell (`None`: one-cell anchor).
@@ -1924,6 +1938,9 @@ pub struct SheetShapeGroup {
     /// The group is in the file's drawing part (kept there as read); `false`: written on save.
     #[serde(default)]
     pub in_file: bool,
+    /// `cNvPr@id` (§20.5.2.8) of a group in the file, which finds its anchor on save.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shape_id: Option<u32>,
 }
 
 /// A slicer: a box of item buttons that filters a pivot table field or a table column
@@ -1932,6 +1949,9 @@ pub struct SheetShapeGroup {
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Slicer {
+    /// Place in the draw order ([`Worksheet::drawings`]); `None`: new, on top.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub z: Option<i64>,
     /// `slicer/@name` (also the drawing frame's `sle:slicer/@name`).
     pub name: String,
     /// `slicer/@caption`, the header text.
@@ -1964,6 +1984,9 @@ pub struct Slicer {
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Timeline {
+    /// Place in the draw order ([`Worksheet::drawings`]); `None`: new, on top.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub z: Option<i64>,
     /// `timeline/@name`.
     pub name: String,
     /// `timeline/@caption`.

@@ -564,6 +564,7 @@ mod tests {
         let picture = Run {
             props: RunProps::default(),
             content: vec![RunContent::Image(Box::new(Image {
+                label: None,
                 media: String::new(),
                 width: Emu(914_400),
                 height: Emu(914_400),

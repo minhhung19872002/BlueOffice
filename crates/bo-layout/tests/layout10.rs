@@ -424,6 +424,7 @@ fn floating_picture_in_a_frame_is_placed_from_the_frame_y() {
     for (y_attr, expected_y) in [(None, 20.0), (Some(Twips(1440)), 92.0)] {
         let emu = |pt: f32| bo_model::Emu((pt * 12_700.0) as i64);
         let picture = RunContent::Image(Box::new(bo_model::Image {
+            label: None,
             media: "/word/media/p.png".into(),
             width: emu(30.0),
             height: emu(30.0),
@@ -629,6 +630,7 @@ fn linked_box(
 ) -> RunContent {
     let emu = |pt: f32| bo_model::Emu((pt * 12_700.0) as i64);
     RunContent::Image(Box::new(bo_model::Image {
+        label: None,
         media: String::new(),
         width: emu(w),
         height: emu(h),

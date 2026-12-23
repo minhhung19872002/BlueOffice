@@ -135,7 +135,6 @@ import {
   Grid2x2,
   Grid3x3,
   LayoutTemplate,
-  LibraryBig,
   Paintbrush,
   PanelBottom,
   PanelTop,
@@ -186,7 +185,6 @@ import {
   IdCard,
   Keyboard,
   CircleHelp,
-  CalendarClock,
   ChevronsRight,
   ChevronsLeft,
   Printer,
@@ -206,7 +204,6 @@ import {
   Subscript,
   Superscript,
   Table,
-  Type,
   Underline,
   Undo2,
   X,
@@ -432,7 +429,7 @@ import {
 import { PdfExportDialog } from './PdfExportDialog';
 import { CombineCharsDialog, FontEffectsDialog, PhoneticGuideDialog } from './FontEffectsDialog';
 import { isReferenceDialog, ReferenceDialog } from './ReferenceDialogs';
-import { CitationDialog, isCitationDialog } from './CitationDialogs';
+import { CitationDialog, isCitationDialog, errorKey as citeErrorKey } from './CitationDialogs';
 import { Rulers, type PageBox } from './Ruler';
 import { NavigationPane } from './NavigationPane';
 import { XmlMappingPane } from './XmlMappingPane';
@@ -2010,7 +2007,8 @@ function EditorInner({
     r.register({
       id: 'edit.undo',
       shortcut: 'Ctrl+Z',
-      isEnabled: (s) => !!f(s)?.canUndo,
+      // Pressed while an insertion of several steps runs, it undoes that insertion.
+      isEnabled: (s) => !!f(s)?.canUndo || !!controller.current?.inAtomic,
       run: () => run({ cmd: 'undo' }),
     });
     r.register({
@@ -2687,14 +2685,16 @@ function EditorInner({
       run: async () => {
         const c = controller.current;
         if (!c) return;
-        const depth = (await c.run({ cmd: 'historyLen' }))?.count ?? null;
-        try {
-          await c.run({ cmd: 'insertPageBreak' });
-          await c.run({ cmd: 'insertPageBreak' });
-          await c.run({ cmd: 'move', motion: 'left' });
-        } finally {
-          if (depth !== null) await c.run({ cmd: 'mergeHistory', since: depth });
-        }
+        await c.atomic(async (s) => {
+          const depth = (await s.run({ cmd: 'historyLen' }))?.count ?? null;
+          try {
+            await s.run({ cmd: 'insertPageBreak' });
+            await s.run({ cmd: 'insertPageBreak' });
+            await s.run({ cmd: 'move', motion: 'left' });
+          } finally {
+            if (depth !== null) await s.run({ cmd: 'mergeHistory', since: depth });
+          }
+        });
         view.current?.focus();
       },
     });
@@ -3167,6 +3167,7 @@ function EditorInner({
     // (tables of figures and indexes are TOC / INDEX fields).
     r.register({ id: 'references.updateFigures', isEnabled: hasDoc, run: () => updateFields() });
     r.register({ id: 'references.updateIndex', isEnabled: hasDoc, run: () => updateFields() });
+    r.register({ id: 'references.updateToa', isEnabled: hasDoc, run: () => updateFields() });
     r.register({
       id: 'references.updateFields',
       shortcut: 'F9',
@@ -3305,6 +3306,7 @@ function EditorInner({
       ['references.convertNotes', 'convertNotes'],
       // Citations and bibliography (CitationDialogs, CORE-CITE-001).
       ['references.insertCitation', 'insertCitation'],
+      ['references.newSource', 'newSource'],
       ['references.manageSources', 'manageSources'],
       ['references.insertBibliography', 'insertBibliography'],
     ] as const) {
@@ -4118,7 +4120,9 @@ function EditorInner({
     for (const order of ['forward', 'front', 'backward', 'back'] as const) {
       r.register({
         id: `picture.order.${order}`,
-        isEnabled: onPicture,
+        // Shapes and text boxes share the layers of the pictures.
+        isEnabled: (s) =>
+          onPicture(s) || (hasDoc(s) && !!f(s)?.picture && !f(s)?.smartArt && !f(s)?.chart),
         run: () => run({ cmd: 'pictureOrder', order }),
       });
     }
@@ -4478,6 +4482,11 @@ function EditorInner({
     ...s(id, key, icon),
     labelled: true,
   });
+  /** A small button with a coloured icon of the set. */
+  const tinyIcon = (id: string, key: string, icon: string) => ({
+    ...s(id, key, <Icon name={icon} size={20} />),
+    iconName: icon,
+  });
   /** Lay a group out in two rows: the first `top` items on top, the rest below. */
   const twoRows = <T extends object>(top: number, items: T[]) =>
     items.map((it, i) => ({ ...it, row: (i < top ? 1 : 2) as 1 | 2 }));
@@ -4504,6 +4513,8 @@ function EditorInner({
     labels: pictureTabLabels(t),
     enabled: !!state.doc && !!fs?.pictureTools,
     selectionKey: JSON.stringify(state.edit?.selection ?? null),
+    // Every edit answers with a new result (a resize, its undo).
+    revision: state.edit,
     // Reading the picture (info, previews) is not an edit: it keeps the paste options of a
     // picture just pasted.
     run: (c) =>
@@ -5116,6 +5127,12 @@ function EditorInner({
     state,
     run: runCommand,
     runFocus,
+    query: queryCommand,
+    runCite: async (cmd) => {
+      const r = await runFocus(cmd);
+      if (r?.error) fail(citeErrorKey(r.error), r.error);
+      return r;
+    },
     runDesign,
     exec: (id) => void registry.execute(id, store.getState()),
     onStyleSet: (id) => {
@@ -5157,7 +5174,19 @@ function EditorInner({
     ? [
         {
           ...picture.tab,
-          groups: pictureTabGroups(docRibbon, picture.tab.groups),
+          label: t('docRibbon.pictureFormat'),
+          groups: pictureTabGroups(docRibbon, {
+            info: picture.info,
+            panels: picture.panels,
+            onResize: (width, height) =>
+              void (async () => {
+                const r = await queryCommand({ cmd: 'docObjects' });
+                const at = r?.objects?.find((o) => o.selected)?.selection.anchor;
+                if (at) {
+                  await runCommand({ cmd: 'setDrawingFrame', para: at.p, at: at.o, width, height });
+                }
+              })(),
+          }),
         },
       ]
     : [];
@@ -5555,6 +5584,8 @@ function EditorInner({
           // high: a large button, then columns of three small ones).
           id: 'pages',
           stacked: true,
+          // Folds first, with Links: the other groups keep their names longer.
+          collapseFirst: true,
           label: t('ribbon.groups.pages'),
           items: [
             custom(
@@ -5588,7 +5619,7 @@ function EditorInner({
           items: [
             item('insert.table', 'commands.insert.table', <Table size={ICON} />),
             {
-              ...s('insert.tableMenu', 'docRibbon.moreTables', <PencilLine size={SMALL} />),
+              ...tinyIcon('insert.tableMenu', 'docRibbon.moreTables', 'doc.drawTable'),
               enabled: !noDoc,
               menuOnly: true,
               menu: [
@@ -5604,9 +5635,11 @@ function EditorInner({
                   onPick={(kind) =>
                     void (async () => {
                       const spec = quickTableSpec(kind, (k) => t(k), state.language);
-                      for (const cmd of quickTableCommands(spec, DEFAULT_LOOK_OPTIONS)) {
-                        await controller.current?.run(cmd);
-                      }
+                      await controller.current?.atomic(async (s) => {
+                        for (const cmd of quickTableCommands(spec, DEFAULT_LOOK_OPTIONS)) {
+                          await s.run(cmd);
+                        }
+                      });
                       focusDoc();
                     })()
                   }
@@ -5662,6 +5695,7 @@ function EditorInner({
         },
         {
           id: 'links',
+          collapseFirst: true,
           label: t('ribbon.groups.links'),
           // Word processors list Cross-reference under Link here as well as on References.
           items: [
@@ -5749,7 +5783,9 @@ function EditorInner({
                   onPick={(preset) => {
                     const c = controller.current;
                     if (c) {
-                      void insertDocTextBox(c, preset, t('textBoxes.placeholder')).then(focusDoc);
+                      void c
+                        .atomic((s) => insertDocTextBox(s, preset, t('textBoxes.placeholder')))
+                        .then(focusDoc);
                     }
                   }}
                 />,
@@ -5762,7 +5798,7 @@ function EditorInner({
                 <BlockGalleryMenu
                   groups={['quickParts', 'textBox', 'table']}
                   label={t('commands.insert.buildingBlocks')}
-                  icon={<LibraryBig size={16} />}
+                  icon={<Icon name="doc.quickParts" size={20} />}
                   iconOnly
                   testId="building-blocks"
                   disabled={noDoc}
@@ -5787,19 +5823,21 @@ function EditorInner({
                   onPick={(style) => {
                     const c = controller.current;
                     if (c) {
-                      void insertDocWordArt(c, style, t('wordArt.placeholder')).then(focusDoc);
+                      void c
+                        .atomic((s) => insertDocWordArt(s, style, t('wordArt.placeholder')))
+                        .then(focusDoc);
                     }
                   }}
                 />,
               ),
               size: 'small' as const,
             },
-            s('insert.dropCap', 'commands.insert.dropCap', <Type size={SMALL} />),
-            s('insert.signatureLine', 'commands.insert.signatureLine', <PenLine size={SMALL} />),
-            s('insert.dateTime', 'commands.insert.dateTime', <CalendarClock size={SMALL} />),
+            tinyIcon('insert.dropCap', 'commands.insert.dropCap', 'doc.dropCap'),
+            tinyIcon('insert.signatureLine', 'commands.insert.signatureLine', 'doc.signature'),
+            tinyIcon('insert.dateTime', 'commands.insert.dateTime', 'doc.dateTime'),
             {
               // Object ▾: a new object or the text of a file.
-              ...s('insert.objectMenu', 'docRibbon.object', <FileSpreadsheet size={SMALL} />),
+              ...tinyIcon('insert.objectMenu', 'docRibbon.object', 'doc.object'),
               enabled: !noDoc,
               menuOnly: true,
               menu: [
@@ -7807,7 +7845,7 @@ function EditorInner({
                   if (!c) return;
                   try {
                     // One operation for a save: the placeholder is swapped before saving.
-                    await c.hold(insertDocIcons(c, icons));
+                    await c.atomic((s) => insertDocIcons(s, icons));
                   } catch (e) {
                     fail('errors.image', e);
                   }

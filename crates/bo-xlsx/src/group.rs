@@ -120,6 +120,8 @@ pub(crate) fn read_groups(
                 continue;
             }
             out.push(SheetShapeGroup {
+                z: None,
+                shape_id: None,
                 from: anchor.child("from").map(anchor_cell).unwrap_or_default(),
                 to: anchor.child("to").map(anchor_cell),
                 // Unique in the workbook: the drawing part and the anchor's place in it.
@@ -268,6 +270,8 @@ mod tests {
     #[test]
     fn a_new_group_is_an_anchor_with_image_relationships_and_fresh_ids() {
         let g = SheetShapeGroup {
+            z: None,
+            shape_id: None,
             from: bo_model::sheet::CellRef::new(2, 1),
             to: Some(bo_model::sheet::CellRef::new(12, 7)),
             key: "/xl/shapegroups/drawing1.xml".into(),

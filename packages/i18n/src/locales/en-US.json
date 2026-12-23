@@ -13958,6 +13958,41 @@
     "roundHalf": "Rounding",
     "roundDown": "Rounding down"
   },
+  "pdfEditor16": {
+    "highlightStyle": "Highlight Style",
+    "automatic": "Automatic",
+    "shades": "Theme Colors",
+    "standard": "Standard Colors"
+  },
+  "pdfFold21": {
+    "tools": "Tools",
+    "view": "View",
+    "edit": "Edit",
+    "comment": "Comment",
+    "pageOrganization": "Page Organization",
+    "convert": "Convert",
+    "create": "Create",
+    "export": "Export",
+    "addContent": "Add Content",
+    "links": "Links",
+    "pin": "Pin",
+    "insert": "Insert",
+    "pages": "Pages",
+    "transform": "Transform",
+    "pageMarks": "Page Marks",
+    "textMarkup": "Text Markup",
+    "stamps": "Stamps",
+    "manageComments": "Manage Comments",
+    "documentViews": "Document Views",
+    "displayMode": "Display Mode",
+    "review": "Review",
+    "formRecognition": "Form Recognition",
+    "formFields": "Form Fields",
+    "formData": "Form Data",
+    "redaction": "Redaction",
+    "signature": "Signature",
+    "sendTo": "Send To"
+  },
   "pdfRound19": {
     "commandLineIntro": "BlueEditor runs from a command prompt:",
     "create": "Create PDF",
@@ -18347,7 +18382,8 @@
       "tableStyles": "Table Styles",
       "tableAuto": "Automatic",
       "chartType": "Type",
-      "chartLocation": "Location"
+      "chartLocation": "Location",
+      "arrange": "Arrange"
     },
     "cmd": {
       "insert": {
@@ -18695,6 +18731,12 @@
         "totals": "Totals Functions",
         "autoExpand": "Grow Automatically",
         "autoCalc": "Fill Formula Columns"
+      },
+      "arrange": {
+        "forward": "Bring Forward",
+        "front": "Bring to Front",
+        "backward": "Send Backward",
+        "back": "Send to Back"
       }
     },
     "view": "View",
@@ -18897,7 +18939,38 @@
     "pictures": "Pictures",
     "comment": "Comment",
     "object": "Object",
-    "moreTables": "Draw or Convert"
+    "moreTables": "Draw or Convert",
+    "pictureFormat": "Picture Format",
+    "corrections": "Corrections",
+    "color": "Color",
+    "artistic": "Artistic Effects",
+    "transparency": "Transparency",
+    "compress": "Compress Pictures",
+    "changePicture": "Change Picture",
+    "resetPicture": "Reset Picture",
+    "resetSize": "Reset Picture & Size",
+    "morePositions": "More Position Options…",
+    "height": "Height:",
+    "width": "Width:",
+    "updateToa": "Update Table of Authorities",
+    "newSource": "Add New Source…",
+    "moreCitations": "More Citation Options…",
+    "bibliographyPlain": "Insert without a Heading",
+    "bibliographyMore": "Other Heading…",
+    "place": {
+      "inline": "In line with text",
+      "tl": "Top left",
+      "tc": "Top center",
+      "tr": "Top right",
+      "ml": "Middle left",
+      "mc": "Middle center",
+      "mr": "Middle right",
+      "bl": "Bottom left",
+      "bc": "Bottom center",
+      "br": "Bottom right",
+      "headingInline": "In Line with Text",
+      "headingWrap": "With Text Wrapping"
+    }
   },
   "sheetConnections": {
     "title": "Existing Connections",
@@ -19402,6 +19475,38 @@
     },
     "noObjects": "This document has no pictures, shapes or text boxes.",
     "altHint": "Describe the picture for people who cannot see it",
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "show": "Show {{name}}",
+    "hide": "Hide {{name}}",
+    "showAll": "Show All",
+    "hideAll": "Hide All",
+    "rename": "Rename",
+    "newName": "Name of {{name}}",
+    "inlineShown": "An object in line with the text cannot be hidden. Choose another text wrapping first.",
+    "artistic": {
+      "none": "No effect",
+      "Marker": "Marker pen",
+      "PencilGrayscale": "Grey pencil",
+      "PencilSketch": "Pencil sketch",
+      "LineDrawing": "Line drawing",
+      "ChalkSketch": "Chalk",
+      "PaintBrush": "Paint brush",
+      "GlowDiffused": "Soft light",
+      "Blur": "Blur",
+      "LightScreen": "Light grid",
+      "WatercolorSponge": "Watercolour",
+      "FilmGrain": "Film grain",
+      "MosaicBubbles": "Bubbles",
+      "Glass": "Glass",
+      "Cement": "Cement",
+      "Texturizer": "Canvas texture",
+      "CrisscrossEtching": "Crossed etching",
+      "PastelsSmooth": "Pastels",
+      "PlasticWrap": "Plastic film",
+      "Cutout": "Paper cutout",
+      "Photocopy": "Photocopy",
+      "GlowEdges": "Glowing edges",
+      "PaintStrokes": "Paint strokes"
+    }
   }
 }

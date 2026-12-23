@@ -6,6 +6,7 @@
  * command bridge (`insertPivotSlicer`, `slicerOptions`, `slicerConnect`, `moveSlicer`,
  * `insertTimeline`, `timelineOptions`, `timelineConnect`, `moveTimeline`, `pivotFieldItems`).
  */
+import { clipHoles, type FrameLayer } from './arrange';
 import { useTranslation } from '@blueoffice/i18n';
 import type {
   FrameColors,
@@ -129,13 +130,18 @@ export function selectionLabel(info: TimelineInfo, t: T): string {
   return first === last ? first.label : `${first.label} – ${last.label}`;
 }
 
-function frameVars(colors: FrameColors | undefined, rect: Box): CSSProperties {
+function frameVars(colors: FrameColors | undefined, rect: Box, layer?: FrameLayer): CSSProperties {
   const vars: Record<string, string | number> = {
     left: rect.x,
     top: rect.y,
     width: rect.w,
     height: rect.h,
   };
+  if (layer) {
+    vars.zIndex = layer.z;
+    const clip = clipHoles(rect.w, rect.h, layer.holes);
+    if (clip) vars.clipPath = clip;
+  }
   if (colors) {
     vars['--frame-on'] = colors.selected;
     vars['--frame-on-text'] = colors.selectedText;
@@ -158,6 +164,8 @@ interface Box {
 
 interface FrameCommon {
   rect: Box;
+  /** Its place among the objects of the sheet. */
+  layer?: FrameLayer | undefined;
   selected: boolean;
   /** The sheet can be edited (move, size, options, delete). */
   editable: boolean;
@@ -251,7 +259,7 @@ export function SlicerFrame({
       role="group"
       aria-label={info.caption}
       tabIndex={0}
-      style={frameVars(info.colors, c.rect)}
+      style={frameVars(info.colors, c.rect, c.layer)}
       onMouseDown={(e) => {
         e.stopPropagation();
         c.onSelect();
@@ -481,7 +489,7 @@ export function TimelineFrame({
       role="group"
       aria-label={info.caption}
       tabIndex={0}
-      style={frameVars(info.colors, c.rect)}
+      style={frameVars(info.colors, c.rect, c.layer)}
       onMouseDown={(e) => {
         e.stopPropagation();
         c.onSelect();

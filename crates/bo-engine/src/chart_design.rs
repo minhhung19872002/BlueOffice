@@ -89,6 +89,8 @@ pub fn gallery(c: &Chart, accents: &[u32; 6], w: f64, h: f64, color: &ColorFn<'_
         .map(|id| {
             let mut x = c.clone();
             cs::apply_style(&mut x, id);
+            // A style says nothing about the legend: the plot takes its room.
+            x.legend = None;
             json!({ "id": id, "svg": cs::preview_svg(&x, w, h, color) })
         })
         .collect();

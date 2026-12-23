@@ -87,7 +87,7 @@ impl PdfDocument {
         let [r, g, b] = color.map(|c| f32::from(c) / 255.0);
         self.begin("comment colour");
         self.touch(id);
-        let (rect, quads, kind_markup) = {
+        let (rect, quads, kind_markup, opacity) = {
             let d = self.doc.get_dictionary_mut(id).map_err(|e| e.to_string())?;
             d.set("C", crate::annot::nums(&[r, g, b]));
             d.set("M", crate::annot::text_obj(&crate::annot::pdf_date()));
@@ -116,6 +116,9 @@ impl PdfDocument {
                         | AnnotKind::Circle
                         | AnnotKind::Note
                 ),
+                d.get(b"CA")
+                    .and_then(Object::as_float)
+                    .map_or(1.0, |v| v.clamp(0.0, 1.0)),
             )
         };
         // A new appearance for the kinds this reader draws itself; others keep theirs (with
@@ -146,10 +149,15 @@ impl PdfDocument {
                         let mut gs = Dictionary::new();
                         gs.set("Type", Object::Name(b"ExtGState".to_vec()));
                         gs.set("BM", Object::Name(b"Multiply".to_vec()));
-                        gs.set("ca", Object::Real(alpha.max(0.4)));
+                        gs.set("ca", Object::Real(alpha.max(0.4) * opacity));
                         let mut ext = Dictionary::new();
                         ext.set("GS0", gs);
                         res.set("ExtGState", ext);
+                        let mut c = b"/GS0 gs\n".to_vec();
+                        c.extend_from_slice(&content);
+                        content = c;
+                    } else if opacity < 0.999 {
+                        res.set("ExtGState", crate::annot::alpha_state(opacity));
                         let mut c = b"/GS0 gs\n".to_vec();
                         c.extend_from_slice(&content);
                         content = c;

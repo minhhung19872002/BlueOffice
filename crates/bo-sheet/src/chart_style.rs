@@ -26,16 +26,16 @@ pub const DEFAULT_ACCENTS: [u32; 6] = [
 /// Chart style ids, in gallery order.
 pub const STYLES: &[&str] = &[
     "clean",
-    "crisp",
-    "soft",
-    "gradient",
     "outline",
-    "shadow",
+    "slate",
+    "gradient",
+    "night",
+    "soft",
     "bold",
     "paper",
-    "slate",
-    "night",
+    "crisp",
     "blueprint",
+    "shadow",
     "minimal",
 ];
 
@@ -673,10 +673,33 @@ pub fn commands_svg(cmds: &[Command], w: f64, h: f64) -> String {
     out
 }
 
-/// A thumbnail of `c` drawn by the shared chart renderer at `w × h` points, as SVG. Labels are
-/// drawn as bars of their ink (the thumbnail is too small to read them).
+/// Height (points) a chart is laid out at for its thumbnail: at the size of the thumbnail
+/// itself the title, legend and axis labels would leave the plot next to no room.
+const PREVIEW_HEIGHT: f64 = 170.0;
+
+/// A thumbnail of `c` as an SVG of `w × h`: the chart as the shared renderer draws it on the
+/// sheet, scaled down. Labels are drawn as bars of their ink (too small to read), lines keep a
+/// visible width.
 #[must_use]
 pub fn preview_svg(c: &Chart, w: f64, h: f64, color: &ColorFn<'_>) -> String {
+    let k = (PREVIEW_HEIGHT / h.max(1.0)).max(1.0);
+    let (sw, sh) = (w * k, h * k);
+    let mut cmds = preview_commands(c, sw, sh, color);
+    // Half of the scale: thin lines stay lines without filling the plot.
+    let thicker = (k * 0.55).max(1.0) as f32;
+    for cmd in &mut cmds {
+        match cmd {
+            Command::Line { width, .. } => *width *= thicker,
+            Command::Path {
+                stroke: Some(s), ..
+            } => s.width *= thicker,
+            _ => {}
+        }
+    }
+    commands_svg(&cmds, sw, sh)
+}
+
+fn preview_commands(c: &Chart, w: f64, h: f64, color: &ColorFn<'_>) -> Vec<Command> {
     let wb = Workbook::default();
     let mut cmds = Vec::new();
     let mut label = |text: &str,
@@ -715,7 +738,7 @@ pub fn preview_svg(c: &Chart, w: f64, h: f64, color: &ColorFn<'_>) -> String {
         &mut label,
         &mut cmds,
     );
-    commands_svg(&cmds, w, h)
+    cmds
 }
 
 #[cfg(test)]
@@ -907,6 +930,33 @@ mod tests {
             .any(|c| matches!(c, Command::Line { color, .. } if *color == grid)));
         let svg = preview_svg(&c, 120.0, 80.0, &chart::default_color);
         assert!(svg.starts_with("<svg") && svg.contains("#1E2530"));
+    }
+
+    #[test]
+    fn thumbnails_show_the_plot() {
+        // The bars take a good part of the thumbnail, whatever its size.
+        let c = sample();
+        let cmds = preview_commands(&c, 255.0, PREVIEW_HEIGHT, &chart::default_color);
+        let tallest = cmds
+            .iter()
+            .filter_map(|c| match c {
+                Command::FillRect { w, h, .. } if *w < 60.0 => Some(*h),
+                _ => None,
+            })
+            .fold(0.0f32, f32::max);
+        assert!(f64::from(tallest) > PREVIEW_HEIGHT * 0.3, "{tallest}");
+        let svg = preview_svg(&c, 96.0, 64.0, &chart::default_color);
+        assert!(svg.contains("viewBox=\"0 0 255 170\""), "{svg}");
+        // Neighbours of the gallery look different.
+        let all: Vec<String> = STYLES
+            .iter()
+            .map(|id| {
+                let mut x = sample();
+                apply_style(&mut x, id);
+                preview_svg(&x, 96.0, 64.0, &chart::default_color)
+            })
+            .collect();
+        assert!(all.windows(2).all(|w| w[0] != w[1]));
     }
 
     #[test]

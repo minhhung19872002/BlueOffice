@@ -30,6 +30,7 @@ pub mod chartex_map;
 mod csv;
 mod custom_views;
 pub mod diagram_write;
+mod draw_order;
 pub mod extlink;
 pub mod formctl;
 mod group;

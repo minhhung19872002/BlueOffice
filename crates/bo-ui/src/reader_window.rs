@@ -107,6 +107,11 @@ pub(crate) mod r19;
 mod close20;
 #[path = "reader_r20_win.rs"]
 pub(crate) mod r20;
+// Look of new text markup, documents made here, folding ribbon groups (round 21).
+#[path = "reader_fold21_win.rs"]
+pub(crate) mod fold21;
+#[path = "reader_r21_win.rs"]
+pub(crate) mod r21;
 pub use r12::{AccessItem, AccessRole};
 pub use r16::AccessText;
 
@@ -250,6 +255,14 @@ pub enum ReaderRequest {
     },
     /// Open a PDF made in memory (converted, new blank) in a new tab without a file yet.
     OpenDocument {
+        /// Tab name.
+        name: String,
+        /// PDF bytes.
+        bytes: Vec<u8>,
+    },
+    /// Open a PDF that is part of another one (an attachment, a portfolio file): as it is,
+    /// nothing to save yet.
+    OpenPart {
         /// Tab name.
         name: String,
         /// PDF bytes.
@@ -483,7 +496,7 @@ pub(crate) enum Kind {
 }
 
 #[derive(Debug, Clone, Copy)]
-struct Control {
+pub(crate) struct Control {
     id: &'static str,
     kind: Kind,
     r: [f32; 4],
@@ -624,6 +637,7 @@ pub struct ReaderWindow {
     r18: r18::R18,
     pub(crate) r19: r19::R19,
     pub(crate) r16: r16::R16,
+    pub(crate) r21: r21::R21,
     r17: r17::R17,
     /// Layers / Attachments panels and the comment list of round 8.
     panels8: panels8::Panels8,
@@ -724,6 +738,7 @@ impl ReaderWindow {
             r18: r18::R18::default(),
             r19: r19::R19::default(),
             r16: r16::R16::default(),
+            r21: r21::R21::default(),
             r17: r17::R17::default(),
             panels8: panels8::Panels8::default(),
             nine: dark9::Nine::default(),
@@ -1250,7 +1265,7 @@ impl ReaderWindow {
             });
         }
         // Search box 458 × 40 px from x 580.
-        let sw = self.px(366.4).min((w - self.px(560.0)).max(self.px(120.0)));
+        let sw = self.search_width21();
         self.search = match self.look.search_in_tabs {
             Some([right, y, sw, sh]) => [
                 w - self.ox18(right) - self.px(sw),
@@ -1265,6 +1280,7 @@ impl ReaderWindow {
                 self.px(32.0),
             ],
         };
+        self.search_focus &= self.search[2] > 0.0;
         // Ribbon tabs: label + 35 px between labels, first at x 27.
         let labels = self.tab_label_keys();
         self.tab_rects.clear();
@@ -1378,15 +1394,26 @@ impl ReaderWindow {
         // Fill & Sign's signature gallery is wider than a button (round 11).
         self.relayout11();
         self.layout_doc();
+        self.lay_fold21(m);
     }
 
     /// Lay out ribbon `items` from the left; returns where they end.
     #[allow(clippy::too_many_lines)]
     fn lay_items(&mut self, items: &[(&'static str, Kind)], m: &dyn TextMeasure) -> f32 {
-        let by = self.tabs_y() + self.px(self.look.tab_h) + self.px(self.look.body_gap);
+        self.lay_items_from(items, m, self.ox18(11.2), self.body_y21())
+    }
+
+    /// Lay out ribbon `items` from `x` at `by`; the end of the last one.
+    #[allow(clippy::too_many_lines)]
+    fn lay_items_from(
+        &mut self,
+        items: &[(&'static str, Kind)],
+        m: &dyn TextMeasure,
+        mut x: f32,
+        by: f32,
+    ) -> f32 {
         let bh = self.px(self.look.body_h);
         let label_style = self.style(self.look.label, false);
-        let mut x = self.ox18(11.2);
         let mut small_col = 0_usize;
         // Columns of three rows (round 5): rows in the column and its width.
         let (mut row_n, mut row_w) = (0_usize, 0.0_f32);
@@ -1467,6 +1494,13 @@ impl ReaderWindow {
                         self.look.big_pad_one
                     };
                     x += self.px(self.nudge18(id));
+                    // A folded group's button is closer to its separators (measured).
+                    let tight = match (id.starts_with("fold."), two) {
+                        (true, false) => self.px(4.0),
+                        (true, true) => self.px(1.0),
+                        _ => 0.0,
+                    };
+                    x -= tight;
                     let bw = ((lw + self.px(pad)).max(self.px(self.big_min12(id)))
                         + self.px(self.widen14(id)))
                     .round();
@@ -1475,7 +1509,7 @@ impl ReaderWindow {
                         kind,
                         r: [x, by, bw, bh],
                     });
-                    x += bw + self.px(self.look.big_gap + self.touch19(8.0));
+                    x += bw + self.px(self.look.big_gap + self.touch19(8.0)) - tight;
                 }
                 Kind::Small(_) => {
                     // A 2 × 2 grid of small buttons.
@@ -1520,6 +1554,11 @@ impl ReaderWindow {
         }
         if row_n > 0 {
             x += row_w;
+        }
+        if small_col > 0 {
+            let cols = small_col.div_ceil(2) as f32;
+            let (gap, lead, _) = self.grid12();
+            x += self.px(lead + 28.0 * cols + gap * (cols - 1.0));
         }
         x
     }
@@ -1618,7 +1657,9 @@ impl ReaderWindow {
         let (before, nav) = (self.snap15(), Self::nav_input15(&input));
         let placing = self.before_keep19(&input, self.asking19());
         let edits = self.edits20();
+        let had_menu = self.menu.is_some();
         let redraw = self.handle_input(input, m);
+        self.after_fold21(had_menu, m);
         if self.placed19(placing) {
             self.drop_tool19();
         }
@@ -1684,6 +1725,9 @@ impl ReaderWindow {
 
     #[allow(clippy::too_many_lines)]
     fn route(&mut self, input: Input, m: &dyn TextMeasure) -> bool {
+        if let Some(redraw) = self.fold_input21(&input, m) {
+            return redraw;
+        }
         if let Some(redraw) = self.route17(&input, m) {
             return redraw;
         }
@@ -2147,14 +2191,7 @@ impl ReaderWindow {
             .map(|r| t.view.unrotate_rect(page, *r))
             .collect();
         let text = t.view.selected_text().unwrap_or_default();
-        let color = self
-            .nine
-            .default_color(kind)
-            .unwrap_or(if kind == AnnotKind::Highlight {
-                COLOR_HIGHLIGHT
-            } else {
-                COLOR_MARK
-            });
+        let color = self.markup_look21(kind).0;
         self.add_annot(kind, page, rects, color, text);
         if let Some(t) = self.tabs.get_mut(self.active) {
             t.view.set_selection(None);
@@ -2170,17 +2207,19 @@ impl ReaderWindow {
         contents: String,
     ) {
         let author = self.author.clone();
+        let opacity = f32::from(self.markup_look21(kind).1) / 100.0;
         let Some(t) = self.tabs.get_mut(self.active) else {
             return;
         };
-        let r = t.view.doc_mut().add_annotation(&bo_pdfread::NewAnnot {
+        let new = bo_pdfread::NewAnnot {
             kind,
             page,
             rects,
             color,
             author,
             contents,
-        });
+        };
+        let r = t.view.doc_mut().add_annotation_with(&new, opacity);
         match r {
             Ok(()) => t.view.invalidate_page(page),
             Err(e) => self.status = e,
@@ -2371,7 +2410,7 @@ impl ReaderWindow {
                 self.tool = Tool::Hand;
             }
             (Key::F(3), _) => t.view.next_hit(!mods.shift),
-            (Key::Letter('f'), true) => self.search_focus = true,
+            (Key::Letter('f'), true) => self.focus_search21(),
             (Key::Letter('c'), true) => {
                 if let Some(s) = t.view.selected_text() {
                     self.requests.push(ReaderRequest::Copy(s));
@@ -2659,7 +2698,7 @@ impl ReaderWindow {
                     self.requests.push(ReaderRequest::Copy(s));
                 }
             }
-            "find" => self.search_focus = true,
+            "find" => self.focus_search21(),
             "help.about" => {
                 let d = Dialog::new(
                     DialogKind::WordCount,
@@ -2883,12 +2922,12 @@ impl ReaderWindow {
         // Title bar.
         let th = self.title_h();
         let band = self.profile.as_ref().and_then(|p| p.title_band);
-        let (title_ink, title_edge, title_hover) = match band {
+        let (title_ink, title_edge) = match band {
             Some(c) => {
                 p.fill_rect(0.0, 0.0, w, th, c);
-                (WHITE, Rgba(255, 255, 255, 90), Rgba(255, 255, 255, 46))
+                (WHITE, Rgba(255, 255, 255, 90))
             }
-            None => (TEXT, self.look.sep, self.look.hover),
+            None => (TEXT, self.look.sep),
         };
         let tc = self.title_mid18();
         let mark = self.px(16.0);
@@ -2934,48 +2973,7 @@ impl ReaderWindow {
             tstyle,
             self.look.title_ink.unwrap_or(title_ink),
         );
-        // Search box.
-        let s = self.search;
-        let edge = if self.search_focus {
-            self.theme.accent
-        } else {
-            self.look.edge
-        };
-        p.path(
-            &rounded(
-                s[0] + 0.5,
-                s[1] + 0.5,
-                s[2] - 1.0,
-                s[3] - 1.0,
-                self.search_radius18(),
-            ),
-            Some(WHITE),
-            Some((edge, 1.0)),
-        );
-        let si = self.px(19.2);
-        reader_icons::draw(
-            p,
-            "search",
-            s[0] + self.px(6.4),
-            s[1] + ((s[3] - si) / 2.0).round(),
-            si,
-            Ink {
-                ink: Rgba(90, 90, 92, 255),
-                accent: TEXT,
-            },
-        );
-        let sst = self.style(self.search_font18(), false);
-        let (stext, scol) = if self.search_text.is_empty() && !self.search_focus {
-            (self.t(self.look.search_hint), MUTED)
-        } else {
-            (self.search_text.clone(), TEXT)
-        };
-        let sty = s[1] + ((s[3] - sst.size * 1.33) / 2.0).round();
-        p.text(&stext, s[0] + self.px(33.6), sty, sst, scol);
-        if self.search_focus {
-            let cx = s[0] + self.px(33.6) + self.width_of(&self.search_text, sst) + 1.0;
-            p.fill_rect(cx.round(), sty, 1.0, sst.size * 1.33, TEXT);
-        }
+        self.paint_search21(p);
         if band.is_none() {
             p.fill_rect(0.0, th, w, 1.0, self.look.edge);
         }
@@ -3018,10 +3016,95 @@ impl ReaderWindow {
         // Navigation column (its icons are controls drawn below).
         let nr = self.nav_rect;
         p.fill_rect(nr[0], nr[1], nr[2], nr[3], self.look.nav_bg);
-        // Ribbon controls.
+        // Ribbon controls (the open group's come over the document).
+        let (a, b) = self.r21.fold.range;
+        let list: Vec<Control> = self
+            .controls
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| *i < a || *i >= b)
+            .map(|(_, c)| *c)
+            .collect();
+        self.paint_controls(p, &list);
+        self.paint_scroll21(p);
+        let rb = self.ribbon_bottom();
+        p.fill_rect(0.0, rb, w, 1.0, self.look.edge);
+        // Document tabs strip.
+        self.paint_doc_tabs(p, rb + 1.0);
+        let top = rb + 1.0 + self.doc_tabs_h();
+        p.fill_rect(0.0, top - 1.0, w, 1.0, self.look.edge);
+        if self.show_start || self.tabs.is_empty() {
+            self.paint_start(p);
+        } else {
+            self.paint_panel(p);
+            let sr = self.strip_rect;
+            p.fill_rect(sr[0], sr[1], sr[2], sr[3], self.look.strip);
+            if self.look.strip_lines {
+                p.fill_rect(sr[0], sr[1], 1.0, sr[3], self.look.edge);
+                p.fill_rect(sr[0] + sr[2] - 1.0, sr[1], 1.0, sr[3], self.look.edge);
+            }
+            let open = self.panel_open().is_some();
+            let ay = sr[1] + sr[3] / 2.0;
+            let ax = sr[0] + sr[2] / 2.0;
+            let a = self.px(4.8);
+            let segs = if open {
+                vec![
+                    PathSeg::M(ax + a / 2.0, ay - a),
+                    PathSeg::L(ax - a / 2.0, ay),
+                    PathSeg::L(ax + a / 2.0, ay + a),
+                    PathSeg::Z,
+                ]
+            } else {
+                vec![
+                    PathSeg::M(ax - a / 2.0, ay - a),
+                    PathSeg::L(ax + a / 2.0, ay),
+                    PathSeg::L(ax - a / 2.0, ay + a),
+                    PathSeg::Z,
+                ]
+            };
+            p.path(&segs, Some(Rgba(20, 20, 20, 255)), None);
+            if self.doc_hidden {
+                let d = self.doc_rect;
+                p.fill_rect(d[0], d[1], d[2] + self.vbar[2], d[3], self.look.canvas);
+            } else {
+                self.paint_doc(p);
+                self.paint_vbar(p);
+            }
+        }
+        // Status bar.
+        let sh = self.status_h();
+        p.fill_rect(0.0, h - sh, w, 1.0, self.look.edge);
+        self.paint_status(p);
+        self.paint_shell18(p);
+        // Window border (1 px, measured).
+        p.fill_rect(0.0, 0.0, 1.0, h, self.look.edge);
+        p.fill_rect(w - 1.0, 0.0, 1.0, h, self.look.edge);
+        p.fill_rect(0.0, h - 1.0, w, 1.0, self.look.edge);
+        self.paint_extra(p);
+        self.paint_search9(p);
+        self.paint_marks9(p);
+        self.paint_popups10(p);
+        self.paint_bar10(p);
+        self.paint_eleven(p);
+        self.paint_twelve(p);
+        self.paint_top21(p);
+    }
+
+    /// Paint ribbon, title bar and status bar controls.
+    #[allow(clippy::too_many_lines)]
+    pub(crate) fn paint_controls(&mut self, p: &mut dyn Painter, list: &[Control]) {
+        let ink = Ink {
+            ink: TEXT,
+            accent: self.theme.accent,
+        };
+        let band = self.profile.as_ref().and_then(|p| p.title_band);
+        let (title_ink, title_hover) = match band {
+            Some(_) => (WHITE, Rgba(255, 255, 255, 46)),
+            None => (TEXT, self.look.hover),
+        };
         let label_style = self.style(self.look.label, false);
         let tool_id = self.tool_id();
-        for c in self.controls.clone() {
+        for &c in list {
             let hot = self.hover == Some(c.id);
             let down = self.pressed == Some(c.id) && hot;
             let on = c.id == tool_id
@@ -3247,76 +3330,6 @@ impl ReaderWindow {
                 Kind::Sep => p.fill_rect(r[0], r[1], 1.0, r[3], self.look.sep),
             }
         }
-        let rb = self.ribbon_bottom();
-        p.fill_rect(0.0, rb, w, 1.0, self.look.edge);
-        // Document tabs strip.
-        self.paint_doc_tabs(p, rb + 1.0);
-        let top = rb + 1.0 + self.doc_tabs_h();
-        p.fill_rect(0.0, top - 1.0, w, 1.0, self.look.edge);
-        if self.show_start || self.tabs.is_empty() {
-            self.paint_start(p);
-        } else {
-            self.paint_panel(p);
-            let sr = self.strip_rect;
-            p.fill_rect(sr[0], sr[1], sr[2], sr[3], self.look.strip);
-            if self.look.strip_lines {
-                p.fill_rect(sr[0], sr[1], 1.0, sr[3], self.look.edge);
-                p.fill_rect(sr[0] + sr[2] - 1.0, sr[1], 1.0, sr[3], self.look.edge);
-            }
-            let open = self.panel_open().is_some();
-            let ay = sr[1] + sr[3] / 2.0;
-            let ax = sr[0] + sr[2] / 2.0;
-            let a = self.px(4.8);
-            let segs = if open {
-                vec![
-                    PathSeg::M(ax + a / 2.0, ay - a),
-                    PathSeg::L(ax - a / 2.0, ay),
-                    PathSeg::L(ax + a / 2.0, ay + a),
-                    PathSeg::Z,
-                ]
-            } else {
-                vec![
-                    PathSeg::M(ax - a / 2.0, ay - a),
-                    PathSeg::L(ax + a / 2.0, ay),
-                    PathSeg::L(ax - a / 2.0, ay + a),
-                    PathSeg::Z,
-                ]
-            };
-            p.path(&segs, Some(Rgba(20, 20, 20, 255)), None);
-            if self.doc_hidden {
-                let d = self.doc_rect;
-                p.fill_rect(d[0], d[1], d[2] + self.vbar[2], d[3], self.look.canvas);
-            } else {
-                self.paint_doc(p);
-                self.paint_vbar(p);
-            }
-        }
-        // Status bar.
-        let sh = self.status_h();
-        p.fill_rect(0.0, h - sh, w, 1.0, self.look.edge);
-        self.paint_status(p);
-        self.paint_shell18(p);
-        // Window border (1 px, measured).
-        p.fill_rect(0.0, 0.0, 1.0, h, self.look.edge);
-        p.fill_rect(w - 1.0, 0.0, 1.0, h, self.look.edge);
-        p.fill_rect(0.0, h - 1.0, w, 1.0, self.look.edge);
-        self.paint_extra(p);
-        self.paint_search9(p);
-        self.paint_marks9(p);
-        self.paint_popups10(p);
-        self.paint_bar10(p);
-        self.paint_eleven(p);
-        self.paint_twelve(p);
-        if let Some((menu, _)) = &self.menu {
-            menu.paint(p, &self.theme, &self.icons);
-        }
-        self.paint17(p);
-        if let Some((d, _)) = &self.dialog {
-            d.paint(p, &self.theme, self.size, true);
-        }
-        self.paint_extra_dialogs(p);
-        self.paint_panels8_overlay(p);
-        self.paint_tip9(p);
     }
 
     fn tool_id(&self) -> &'static str {
@@ -4134,7 +4147,7 @@ pub(crate) fn rounded(x: f32, y: f32, w: f32, h: f32, r: f32) -> Vec<PathSeg> {
     ]
 }
 
-fn circle(cx: f32, cy: f32, r: f32) -> Vec<PathSeg> {
+pub(crate) fn circle(cx: f32, cy: f32, r: f32) -> Vec<PathSeg> {
     let k = 0.552_284_8 * r;
     vec![
         PathSeg::M(cx + r, cy),

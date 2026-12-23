@@ -52,6 +52,12 @@ export function equationSelected(r: EditResult | null | undefined): boolean {
  * single source of truth), applies each result to the view and reports it.
  * Mouse drags are coalesced so only the latest pointer position is sent.
  */
+/** The commands of an operation that runs as one unit (`DocController.atomic`). */
+export interface DocSteps {
+  run(cmd: EditCommand): Promise<EditResult | null>;
+  insertImage(bytes: Uint8Array, name: string): Promise<EditResult | null>;
+}
+
 export class DocController {
   private queue: Promise<unknown> = Promise.resolve();
   private dragPending: EditCommand | null = null;
@@ -149,16 +155,44 @@ export class DocController {
 
   /** `instead`, checked once the commands before are applied, can take the place of `cmd`. */
   private exec(cmd: EditCommand, instead?: () => boolean): Promise<EditResult | null> {
-    const p = this.queue.then(async () => {
-      if (instead?.()) return null;
-      try {
-        return this.apply(await this.engine.command({ ...cmd, now: Date.now() }));
-      } catch (e) {
-        this.onError(e);
-        return null;
-      }
-    });
+    const p = this.queue.then(() => (instead?.() ? null : this.execNow(cmd)));
     this.queue = p;
+    return p;
+  }
+
+  private async execNow(cmd: EditCommand): Promise<EditResult | null> {
+    try {
+      return this.apply(await this.engine.command({ ...cmd, now: Date.now() }));
+    } catch (e) {
+      this.onError(e);
+      return null;
+    }
+  }
+
+  private atomics = 0;
+
+  /** An operation of `atomic` is waiting or running: undo has something to wait for. */
+  get inAtomic(): boolean {
+    return this.atomics > 0;
+  }
+
+  /**
+   * Runs an operation of several commands as one unit of the queue: keys pressed meanwhile
+   * (typing, Ctrl+Z) wait for its end instead of landing between two of its steps. `job` only
+   * uses the steps it is given; `run` of the controller would wait for `job` itself.
+   */
+  atomic<T>(job: (steps: DocSteps) => Promise<T>): Promise<T> {
+    this.setPaste(null);
+    this.atomics += 1;
+    const steps: DocSteps = {
+      run: (cmd) => {
+        this.repeats.record(cmd);
+        return this.execNow(cmd);
+      },
+      insertImage: (bytes, name) => this.insertImageNow(bytes, name),
+    };
+    const p = this.queue.then(() => job(steps)).finally(() => (this.atomics -= 1));
+    this.queue = p.catch(() => null);
     return p;
   }
 
@@ -184,16 +218,18 @@ export class DocController {
   }
 
   private insertImageRaw(bytes: Uint8Array, name: string): Promise<EditResult | null> {
-    const p = this.queue.then(async () => {
-      try {
-        return this.apply(await this.engine.insertImage(bytes, name));
-      } catch (e) {
-        this.onError(e);
-        return null;
-      }
-    });
+    const p = this.queue.then(() => this.insertImageNow(bytes, name));
     this.queue = p;
     return p;
+  }
+
+  private async insertImageNow(bytes: Uint8Array, name: string): Promise<EditResult | null> {
+    try {
+      return this.apply(await this.engine.insertImage(bytes, name));
+    } catch (e) {
+      this.onError(e);
+      return null;
+    }
   }
 
   private drag(cmd: EditCommand): void {
@@ -312,6 +348,7 @@ export class DocController {
 
   /** Inserts the armed object with its frame from `from` to `to` (page points). */
   private async drawObject(
+    steps: DocSteps,
     cmd: Extract<EditCommand, { cmd: 'insertShape' }>,
     from: { page: number; x: number; y: number },
     to: { x: number; y: number },
@@ -321,10 +358,10 @@ export class DocController {
     const height = dragged ? Math.abs(to.y - from.y) : cmd.height;
     const left = dragged ? Math.min(from.x, to.x) : from.x;
     const top = dragged ? Math.min(from.y, to.y) : from.y;
-    const depth = (await this.run({ cmd: 'historyLen' }))?.count ?? null;
+    const depth = (await steps.run({ cmd: 'historyLen' }))?.count ?? null;
     try {
       // The anchor goes to the paragraph under the press; the frame then moves to the point.
-      await this.run({
+      await steps.run({
         cmd: 'click',
         page: from.page,
         x: from.x,
@@ -332,10 +369,10 @@ export class DocController {
         extend: false,
         count: 1,
       });
-      const r = await this.run({ ...cmd, width, height });
+      const r = await steps.run({ ...cmd, width, height });
       const d = r?.drawing;
       if (d && d.anchored && (d.x !== left || d.y !== top)) {
-        await this.run({
+        await steps.run({
           cmd: 'setDrawingFrame',
           para: d.para,
           at: d.at,
@@ -344,7 +381,7 @@ export class DocController {
         });
       }
     } finally {
-      if (depth !== null) await this.run({ cmd: 'mergeHistory', since: depth });
+      if (depth !== null) await steps.run({ cmd: 'mergeHistory', since: depth });
     }
   }
 
@@ -354,15 +391,16 @@ export class DocController {
    * into two columns and a horizontal one adds a row below.
    */
   private async drawTable(
+    steps: DocSteps,
     from: { page: number; x: number; y: number },
     to: { x: number; y: number },
   ): Promise<void> {
     const dx = Math.abs(to.x - from.x);
     const dy = Math.abs(to.y - from.y);
     if (dx < 4 && dy < 4) return;
-    const depth = (await this.run({ cmd: 'historyLen' }))?.count ?? null;
+    const depth = (await steps.run({ cmd: 'historyLen' }))?.count ?? null;
     try {
-      const at = await this.run({
+      const at = await steps.run({
         cmd: 'click',
         page: from.page,
         x: Math.min(from.x, to.x),
@@ -371,23 +409,26 @@ export class DocController {
         count: 1,
       });
       if (at?.format?.table) {
-        await this.run({
+        await steps.run({
           cmd: 'tableEdit',
           edit: dy > dx ? { kind: 'splitCell' } : { kind: 'insertRow', below: true },
         });
         return;
       }
       if (dx < 12 || dy < 6) return;
-      const r = await this.run({ cmd: 'insertTable', rows: 1, cols: 1 });
+      const r = await steps.run({ cmd: 'insertTable', rows: 1, cols: 1 });
       if (!r?.format?.table) return;
       // Sizes in twips (20 per point).
-      await this.run({
+      await steps.run({
         cmd: 'tableEdit',
         edit: { kind: 'columnWidth', twips: Math.round(dx * 20) },
       });
-      await this.run({ cmd: 'tableEdit', edit: { kind: 'rowHeight', twips: Math.round(dy * 20) } });
+      await steps.run({
+        cmd: 'tableEdit',
+        edit: { kind: 'rowHeight', twips: Math.round(dy * 20) },
+      });
     } finally {
-      if (depth !== null) await this.run({ cmd: 'mergeHistory', since: depth });
+      if (depth !== null) await steps.run({ cmd: 'mergeHistory', since: depth });
     }
   }
 
@@ -400,10 +441,11 @@ export class DocController {
         const end = e.page === start.page ? e : start;
         if (armed.cmd === 'table') {
           armed.start = undefined;
-          void this.drawTable(start, end);
+          void this.atomic((steps) => this.drawTable(steps, start, end));
         } else {
+          const { cmd, onEnd } = armed;
           this.drawArmed = null;
-          void this.drawObject(armed.cmd, start, end).finally(armed.onEnd);
+          void this.atomic((steps) => this.drawObject(steps, cmd, start, end)).finally(onEnd);
         }
       }
       return;
@@ -740,29 +782,8 @@ export class DocController {
     await this.paste(text, '');
   }
 
-  /** Multi-step operations in progress (see {@link hold}). */
-  private readonly held = new Set<Promise<unknown>>();
-
-  /**
-   * Registers an operation made of several queued commands (e.g. insert a picture, then
-   * swap its data, then merge the history): {@link idle} waits for it as a whole, so a save
-   * cannot slip in between its steps.
-   */
-  hold<T>(op: Promise<T>): Promise<T> {
-    this.held.add(op);
-    const done = () => this.held.delete(op);
-    op.then(done, done);
-    return op;
-  }
-
-  /** Wait for queued commands and for operations registered with {@link hold}. */
-  async idle(): Promise<unknown> {
-    let last: unknown;
-    // An operation may queue more commands while it runs: wait until both are drained.
-    for (;;) {
-      last = await this.queue;
-      if (this.held.size === 0) return last;
-      await Promise.allSettled([...this.held]);
-    }
+  /** Wait for queued commands; an operation of several ({@link atomic}) counts as one. */
+  idle(): Promise<unknown> {
+    return this.queue;
   }
 }

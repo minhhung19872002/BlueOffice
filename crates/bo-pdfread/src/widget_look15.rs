@@ -19,8 +19,8 @@ use std::fmt::Write as _;
 const LEADING: f32 = 1.115;
 /// Height of the first line's baseline below its top, in em (Helvetica's ascent).
 const ASCENT: f32 = 0.905;
-/// Bar behind a chosen list box row.
-const LIST_BAR: &str = "0 0.141 0.439 rg";
+/// Bar behind a chosen list box row: (0, 32, 112) on screen under the field highlight.
+const LIST_BAR: &str = "0 0.231 0.439 rg";
 
 fn n(v: f32) -> String {
     crate::objects::num(v)
@@ -122,6 +122,21 @@ fn value_text(doc: &Document, o: &Object) -> String {
     }
 }
 
+/// Border width of the widget `d` (§12.5.4 `/BS`, or the older `/Border` array).
+pub(crate) fn border_width(doc: &Document, d: &Dictionary) -> f32 {
+    get(doc, d, b"BS")
+        .and_then(|o| o.as_dict().ok())
+        .and_then(|b| get(doc, b, b"W"))
+        .and_then(|o| o.as_float().ok())
+        .or_else(|| {
+            // Corner radii, then the width (§12.5.2 Table 166).
+            let a = get(doc, d, b"Border")?.as_array().ok()?;
+            resolve(doc, a.get(2)?).as_float().ok()
+        })
+        .unwrap_or(1.0)
+        .clamp(0.0, 12.0)
+}
+
 /// Read what decides the look of the widget `d`.
 pub(crate) fn traits(doc: &Document, d: &Dictionary) -> Option<Traits> {
     let int = |k: &[u8]| attr(doc, d, k).and_then(|o| o.as_i64().ok());
@@ -147,16 +162,7 @@ pub(crate) fn traits(doc: &Document, d: &Dictionary) -> Option<Traits> {
     let mk = get(doc, d, b"MK").and_then(|o| o.as_dict().ok());
     let bs = get(doc, d, b"BS").and_then(|o| o.as_dict().ok());
     let border = color_of(mk.and_then(|m| get(doc, m, b"BC")));
-    let width = bs
-        .and_then(|b| get(doc, b, b"W"))
-        .and_then(|o| o.as_float().ok())
-        .or_else(|| {
-            // The older /Border array: corner radii, then the width (§12.5.2 Table 166).
-            let a = get(doc, d, b"Border")?.as_array().ok()?;
-            resolve(doc, a.get(2)?).as_float().ok()
-        })
-        .unwrap_or(1.0)
-        .clamp(0.0, 12.0);
+    let width = border_width(doc, d);
     let da = attr(doc, d, b"DA")
         .or_else(|| acro_form(doc).and_then(|a| get(doc, a, b"DA")))
         .map(obj_text)

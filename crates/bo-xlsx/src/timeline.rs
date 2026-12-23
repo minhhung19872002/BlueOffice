@@ -137,6 +137,7 @@ pub(crate) fn read_timelines(
             // [MS-XLSX] CT_Timeline booleans default to true: only an explicit false hides.
             let off = |a: &str| t.attr(a).is_some_and(|v| v == "0" || v == "false");
             out.push(Timeline {
+                z: None,
                 hide_header: off("showHeader"),
                 hide_selection_label: off("showSelectionLabel"),
                 hide_time_level: off("showTimeLevel"),

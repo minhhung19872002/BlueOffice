@@ -872,6 +872,12 @@ impl Shell {
                 }
                 ReaderRequest::OpenDocument { name, bytes } => {
                     match PdfDocument::open(bytes, document_fonts()) {
+                        Ok(doc) => self.window.open_new(doc, &name),
+                        Err(e) => self.window.set_status(&e),
+                    }
+                }
+                ReaderRequest::OpenPart { name, bytes } => {
+                    match PdfDocument::open(bytes, document_fonts()) {
                         Ok(doc) => self.window.open(doc, &name, None),
                         Err(e) => self.window.set_status(&e),
                     }

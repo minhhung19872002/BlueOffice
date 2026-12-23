@@ -64,6 +64,8 @@ export interface TableStyleEntry {
   headerFont: string | null;
   stripe: string;
   totals: string | null;
+  /** The preview row by row (PivotTable styles). */
+  rows?: { fill: string | null; font: string | null; top: string | null; bottom: string | null }[];
 }
 
 /** Changes of `tableUpdate`. */

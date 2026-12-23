@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { EditCommand, EditResult } from '@blueoffice/platform';
-import { DocController } from '../src/controller';
+import { DocController, type DocSteps } from '../src/controller';
 
 /**
  * A save waits for `idle()`. An operation of several queued commands (insert a picture,
  * swap its data, merge the history) leaves the queue empty between its steps, so without
- * `hold` a save could slip in between them (the icon insertion saved a placeholder and the
+ * `atomic` a save could slip in between them (the icon insertion saved a placeholder and the
  * document was modified again right after the save).
  */
-describe('DocController.hold', () => {
+describe('DocController.atomic', () => {
   function controller() {
     const sent: string[] = [];
     const engine = {
@@ -34,23 +34,23 @@ describe('DocController.hold', () => {
     return { c, sent };
   }
 
-  async function steps(c: DocController) {
+  async function steps(c: DocSteps) {
     await c.run({ cmd: 'insertText', text: 'a' } as EditCommand);
     // A pause between steps, like rendering a PNG between two engine calls.
     await new Promise((r) => setTimeout(r, 15));
     await c.run({ cmd: 'insertText', text: 'b' } as EditCommand);
   }
 
-  it('idle waits for a held operation as a whole', async () => {
+  it('idle waits for an atomic operation as a whole', async () => {
     const { c, sent } = controller();
-    void c.hold(steps(c));
+    void c.atomic(steps);
     await new Promise((r) => setTimeout(r, 5));
     await c.idle();
     sent.push('save');
     expect(sent).toEqual(['insertText', 'insertText', 'save']);
   });
 
-  it('without hold a save can come between the steps (the race this prevents)', async () => {
+  it('without it a save can come between the steps (the race this prevents)', async () => {
     const { c, sent } = controller();
     void steps(c);
     await new Promise((r) => setTimeout(r, 5));
@@ -59,12 +59,34 @@ describe('DocController.hold', () => {
     expect(sent).toEqual(['insertText', 'save']);
   });
 
-  it('a failed held operation does not block idle', async () => {
+  it('a failed atomic operation does not block idle', async () => {
     const { c } = controller();
-    const op = c.hold(Promise.reject(new Error('boom')));
+    const op = c.atomic(() => Promise.reject(new Error('boom')));
     await expect(op).rejects.toThrow('boom');
     let done = false;
     await c.idle().then(() => (done = true));
     expect(done).toBe(true);
+  });
+
+  it('a key pressed during an atomic operation waits for its end', async () => {
+    const { c, sent } = controller();
+    const done = c.atomic(async (s) => {
+      await s.run({ cmd: 'insertText', text: 'a' });
+      await new Promise((r) => setTimeout(r, 15));
+      await s.run({ cmd: 'mergeHistory', since: 0 });
+    });
+    await new Promise((r) => setTimeout(r, 5));
+    expect(c.inAtomic).toBe(true);
+    await c.run({ cmd: 'undo' });
+    expect(sent).toEqual(['insertText', 'mergeHistory', 'undo']);
+    await done;
+    expect(c.inAtomic).toBe(false);
+  });
+
+  it('a failed atomic operation does not block the commands after it', async () => {
+    const { c, sent } = controller();
+    await expect(c.atomic(() => Promise.reject(new Error('no')))).rejects.toThrow('no');
+    await c.run({ cmd: 'undo' });
+    expect(sent).toEqual(['undo']);
   });
 });

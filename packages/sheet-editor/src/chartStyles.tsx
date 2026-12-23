@@ -181,6 +181,8 @@ export function chartDesignGroups({
     },
     {
       id: 'chartTemplates',
+      // One button before the previews or other names give way.
+      collapseFirst: true,
       label: t('chartDesign.groupTemplates'),
       smallColumns: true,
       items: [

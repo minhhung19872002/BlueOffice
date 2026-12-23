@@ -67,6 +67,7 @@ pub fn signature_line(spec: &SignatureLineSpec, id: &str) -> SignatureLine {
 #[must_use]
 pub fn signature_line_image(line: SignatureLine, media: &str, width: i64, height: i64) -> Image {
     Image {
+        label: None,
         media: String::new(),
         width: Emu(width.max(12_700)),
         height: Emu(height.max(12_700)),

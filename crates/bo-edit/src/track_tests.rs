@@ -51,6 +51,7 @@ fn doc() -> Document {
         }
     }
     let img = Image {
+        label: None,
         media: "/word/media/image1.png".into(),
         width: bo_model::Emu(914_400),
         height: bo_model::Emu(914_400),

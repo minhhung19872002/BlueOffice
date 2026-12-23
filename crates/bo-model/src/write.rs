@@ -2612,12 +2612,51 @@ pub struct Image {
     /// Embedded or linked object this picture previews (`w:object`, CORE-EMBED-001).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ole: Option<Box<crate::ole::OleObject>>,
+    /// The name given to the object and whether it is hidden (Selection pane).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<Box<ObjectLabel>>,
     /// Original `w:drawing` XML.
     #[serde(skip)]
     pub src: Option<Raw>,
 }
 
+/// What the Selection pane sets on a drawing object (ECMA-376 Part 1, §20.4.2.5 docPr).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ObjectLabel {
+    /// `name`; empty for one made up by the application (`Picture 3`).
+    pub name: String,
+    /// `hidden`: a floating object is not drawn and text does not wrap around it.
+    pub hidden: bool,
+}
+
+impl ObjectLabel {
+    /// The label of a `docPr`: `None` for a shown object without a name of its own. Names
+    /// of a kind and a number are the application's.
+    pub fn read(name: &str, hidden: bool) -> Option<Box<Self>> {
+        const KINDS: [&str; 7] = [
+            "picture", "image", "shape", "text box", "textbox", "object", "chart",
+        ];
+        let name = name.trim();
+        let auto = name.rsplit_once(' ').is_some_and(|(kind, n)| {
+            n.bytes().all(|b| b.is_ascii_digit())
+                && KINDS.iter().any(|k| kind.eq_ignore_ascii_case(k))
+        });
+        let name = if auto { "" } else { name };
+        (hidden || !name.is_empty()).then(|| {
+            Box::new(Self {
+                name: name.to_owned(),
+                hidden,
+            })
+        })
+    }
+}
+
 impl Image {
+    /// The object is floating and hidden (§20.4.2.5 docPr `hidden`).
+    pub fn is_hidden(&self) -> bool {
+        self.anchor.is_some() && self.label.as_ref().is_some_and(|l| l.hidden)
+    }
+
     /// Image id the renderers draw: the media part, or a derived id carrying the
     /// picture's adjustments and crop shape ([`crate::picture::display_id`]).
     pub fn display_id(&self) -> String {
@@ -3959,6 +3998,7 @@ mod tests {
         // Measured on the reference word processor: "alpha beta" + an inline picture = 2
         // words, + an equation = 3.
         let picture = RunContent::Image(Box::new(Image {
+            label: None,
             media: String::new(),
             width: crate::Emu(1),
             height: crate::Emu(1),

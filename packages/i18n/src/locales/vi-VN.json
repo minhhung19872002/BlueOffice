@@ -13958,6 +13958,41 @@
     "roundHalf": "Làm tròn 4/5",
     "roundDown": "Làm tròn xuống"
   },
+  "pdfEditor16": {
+    "highlightStyle": "Kiểu tô sáng",
+    "automatic": "Tự động",
+    "shades": "Màu chủ đề",
+    "standard": "Màu chuẩn"
+  },
+  "pdfFold21": {
+    "tools": "Công cụ",
+    "view": "Xem",
+    "edit": "Sửa",
+    "comment": "Nhận xét",
+    "pageOrganization": "Tổ chức trang",
+    "convert": "Chuyển đổi",
+    "create": "Tạo",
+    "export": "Xuất",
+    "addContent": "Thêm nội dung",
+    "links": "Liên kết",
+    "pin": "Ghim",
+    "insert": "Chèn",
+    "pages": "Trang",
+    "transform": "Biến đổi",
+    "pageMarks": "Dấu trang in",
+    "textMarkup": "Đánh dấu văn bản",
+    "stamps": "Con dấu",
+    "manageComments": "Quản lý nhận xét",
+    "documentViews": "Kiểu xem tài liệu",
+    "displayMode": "Chế độ hiển thị",
+    "review": "Xem lại",
+    "formRecognition": "Nhận dạng biểu mẫu",
+    "formFields": "Trường biểu mẫu",
+    "formData": "Dữ liệu biểu mẫu",
+    "redaction": "Che thông tin",
+    "signature": "Chữ ký",
+    "sendTo": "Gửi tới"
+  },
   "pdfRound19": {
     "commandLineIntro": "BlueEditor chạy được từ dòng lệnh:",
     "create": "Tạo PDF",
@@ -18347,7 +18382,8 @@
       "tableStyles": "Kiểu bảng",
       "tableAuto": "Tự động",
       "chartType": "Kiểu",
-      "chartLocation": "Vị trí"
+      "chartLocation": "Vị trí",
+      "arrange": "Sắp xếp"
     },
     "cmd": {
       "insert": {
@@ -18695,6 +18731,12 @@
         "totals": "Hàm hàng tổng",
         "autoExpand": "Tự mở rộng bảng",
         "autoCalc": "Tự điền cột công thức"
+      },
+      "arrange": {
+        "forward": "Đưa lên một lớp",
+        "front": "Đưa lên trên cùng",
+        "backward": "Đưa xuống một lớp",
+        "back": "Đưa xuống dưới cùng"
       }
     },
     "view": "Xem",
@@ -18897,7 +18939,38 @@
     "pictures": "Ảnh",
     "comment": "Chú thích mới",
     "object": "Đối tượng",
-    "moreTables": "Vẽ hoặc chuyển đổi"
+    "moreTables": "Vẽ hoặc chuyển đổi",
+    "pictureFormat": "Định dạng ảnh",
+    "corrections": "Hiệu chỉnh",
+    "color": "Màu",
+    "artistic": "Hiệu ứng nghệ thuật",
+    "transparency": "Độ trong suốt",
+    "compress": "Nén ảnh",
+    "changePicture": "Thay ảnh",
+    "resetPicture": "Đặt lại ảnh",
+    "resetSize": "Đặt lại ảnh và kích thước",
+    "morePositions": "Tùy chọn vị trí…",
+    "height": "Cao:",
+    "width": "Rộng:",
+    "updateToa": "Cập nhật danh mục căn cứ",
+    "newSource": "Thêm nguồn mới…",
+    "moreCitations": "Trích dẫn khác…",
+    "bibliographyPlain": "Chèn không có đề mục",
+    "bibliographyMore": "Đề mục khác…",
+    "place": {
+      "inline": "Cùng dòng với chữ",
+      "tl": "Trên, bên trái",
+      "tc": "Trên, ở giữa",
+      "tr": "Trên, bên phải",
+      "ml": "Giữa trang, bên trái",
+      "mc": "Giữa trang, ở giữa",
+      "mr": "Giữa trang, bên phải",
+      "bl": "Dưới, bên trái",
+      "bc": "Dưới, ở giữa",
+      "br": "Dưới, bên phải",
+      "headingInline": "Cùng dòng với chữ",
+      "headingWrap": "Chữ bao quanh"
+    }
   },
   "sheetConnections": {
     "title": "Kết nối hiện có",
@@ -19402,6 +19475,38 @@
     },
     "noObjects": "Tài liệu này chưa có ảnh, hình hay hộp văn bản.",
     "altHint": "Mô tả ảnh cho người không nhìn thấy",
-    "cancel": "Huỷ"
+    "cancel": "Huỷ",
+    "show": "Hiện {{name}}",
+    "hide": "Ẩn {{name}}",
+    "showAll": "Hiện tất cả",
+    "hideAll": "Ẩn tất cả",
+    "rename": "Đổi tên",
+    "newName": "Tên của {{name}}",
+    "inlineShown": "Đối tượng nằm cùng dòng chữ không ẩn được. Hãy chọn kiểu ngắt dòng khác trước.",
+    "artistic": {
+      "none": "Không có hiệu ứng",
+      "Marker": "Bút dạ",
+      "PencilGrayscale": "Bút chì xám",
+      "PencilSketch": "Phác thảo bút chì",
+      "LineDrawing": "Nét vẽ",
+      "ChalkSketch": "Phấn",
+      "PaintBrush": "Cọ vẽ",
+      "GlowDiffused": "Sáng dịu",
+      "Blur": "Làm mờ",
+      "LightScreen": "Lưới sáng",
+      "WatercolorSponge": "Màu nước",
+      "FilmGrain": "Hạt phim",
+      "MosaicBubbles": "Bong bóng",
+      "Glass": "Kính",
+      "Cement": "Xi măng",
+      "Texturizer": "Vải thô",
+      "CrisscrossEtching": "Khắc chéo",
+      "PastelsSmooth": "Phấn màu",
+      "PlasticWrap": "Bọc nhựa",
+      "Cutout": "Cắt giấy",
+      "Photocopy": "Bản sao chụp",
+      "GlowEdges": "Viền sáng",
+      "PaintStrokes": "Nét cọ"
+    }
   }
 }

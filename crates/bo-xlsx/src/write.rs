@@ -743,6 +743,26 @@ fn write_charts(
         && new_diagrams.is_empty()
         && new_groups.is_empty()
     {
+        for r in ws
+            .rels
+            .iter()
+            .filter(|r| !r.external && r.rel_type.ends_with("/drawing"))
+        {
+            let rels_name = bo_opc::rels_part_name(&r.target);
+            let part = |name: &str| {
+                overrides
+                    .get(name)
+                    .cloned()
+                    .or_else(|| opaque(name).map(|p| p.data.clone()))
+            };
+            let Some(data) = part(&r.target) else {
+                continue;
+            };
+            let rels = part(&rels_name).unwrap_or_default();
+            if let Some(d) = draw_sorted(&data, ws, &r.target, &rels, &[]) {
+                overrides.insert(r.target.clone(), d);
+            }
+        }
         return None;
     }
     let is_ex = |c: &bo_model::sheet::Chart| c.plots.first().is_some_and(|p| p.kind.is_ex());
@@ -818,16 +838,21 @@ fn write_charts(
         out_parts,
     );
     anchors.push_str(&group_anchors);
+    // The order the objects are drawn in (§20.5.2.35 wsDr).
+    let places = crate::draw_order::new_places(ws, crate::draw_order::count(extra_anchors));
+    let drels = rels_bytes.clone();
     if opaque(&rels_name).is_some() {
         overrides.insert(rels_name, rels_bytes);
     } else {
         out_parts.push((rels_name, None, rels_bytes));
     }
     if created {
+        let data = drawing_xml(&anchors).into_bytes();
+        let sorted = draw_sorted(&data, ws, &dpath, &drels, &places);
         out_parts.push((
             dpath.clone(),
             Some(CT_DRAWING.into()),
-            drawing_xml(&anchors).into_bytes(),
+            sorted.unwrap_or(data),
         ));
         let id = ids.alloc();
         rels.push(Relationship {
@@ -844,10 +869,31 @@ fn write_charts(
             .or_else(|| opaque(&dpath).map(|p| p.data.clone()))
             .unwrap_or_default();
         if let Some(d) = append_to_drawing(&base, &anchors) {
-            overrides.insert(dpath, d);
+            let sorted = draw_sorted(&d, ws, &dpath, &drels, &places);
+            overrides.insert(dpath, sorted.unwrap_or(d));
         }
         None
     }
+}
+
+/// The drawing part `dpath` with its anchors in the draw order of `ws`; `None` when they are.
+fn draw_sorted(
+    data: &[u8],
+    ws: &Worksheet,
+    dpath: &str,
+    rels: &[u8],
+    new: &[Option<i64>],
+) -> Option<Vec<u8>> {
+    let targets = std::str::from_utf8(rels)
+        .map(crate::chart_write::relationship_targets)
+        .unwrap_or_default();
+    let chart_part = |id: &str| {
+        targets
+            .iter()
+            .find(|(i, _)| i == id)
+            .map(|(_, t)| bo_opc::resolve_target(dpath, t))
+    };
+    crate::draw_order::sort_anchors(data, ws, &chart_part, new)
 }
 
 /// Writes the parts of new and refreshed pivot caches; returns the workbook

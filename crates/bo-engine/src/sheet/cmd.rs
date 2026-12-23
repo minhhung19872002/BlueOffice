@@ -11,11 +11,11 @@ use super::pivot_cmd::{
 };
 use super::{date_input, input_to_cell, number_input, SheetEngine, UndoEntry, MAX_COLS, MAX_ROWS};
 use crate::{EngineError, Result};
-use bo_model::sheet::PivotFilter;
 use bo_model::sheet::{
     AutoFilter, Cell, CellRange, CellRef, CellValue, ColumnFilter, CustomFilter, FilterColumn,
     PageMargins, Workbook, Worksheet,
 };
+use bo_model::sheet::{DrawingKind, DrawingMove, DrawingRef, PivotFilter};
 use bo_sheet::calc::FormulaAdjuster;
 use bo_sheet::cf::CfRuleSpec;
 use bo_sheet::pivot::{PivotLabels, PivotSpec};
@@ -945,6 +945,22 @@ pub enum SheetCommand {
         sheet: usize,
         /// 0-based index of the chart in the sheet.
         index: usize,
+    },
+    /// The objects over the cells from back to front: `[{ kind, index, from, to }]`.
+    Drawings {
+        /// 0-based sheet index.
+        sheet: usize,
+    },
+    /// Moves an object in the draw order (Bring Forward, Send to Back, …): `{ changed }`.
+    DrawingOrder {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// The list `index` is in.
+        kind: DrawingKind,
+        /// 0-based index of the object in the list of its kind.
+        index: usize,
+        /// Where it goes.
+        to: DrawingMove,
     },
     /// Moves / resizes a chart: top-left cell `from` and the cell holding its
     /// bottom-right corner `to` (`[row, col]`, zero-based).
@@ -2918,6 +2934,7 @@ impl SheetEngine {
             | C::SetChartMap { sheet, .. }
             | C::DeleteChart { sheet, .. }
             | C::MoveChart { sheet, .. }
+            | C::DrawingOrder { sheet, .. }
             | C::SetChartData { sheet, .. }
             | C::SwitchRowColumn { sheet, .. }
             | C::MoveChartTo { sheet, .. }
@@ -2999,6 +3016,10 @@ impl SheetEngine {
         if let Err(e) = locked_cells_unchanged(&before, wb, &self.open_ranges) {
             *wb = *before;
             return Err(e);
+        }
+        // Objects the edit added are above those that were there.
+        for ws in &mut wb.sheets {
+            ws.place_new_drawings();
         }
         match recalc {
             Recalc::No => {}
@@ -5099,6 +5120,8 @@ impl SheetEngine {
                     );
                     let ws = wb.sheets.get_mut(sheet).ok_or_else(|| bad("no such sheet"))?;
                     ws.shape_groups.push(bo_model::sheet::SheetShapeGroup {
+                z: None,
+                shape_id: None,
                         from,
                         to: Some(to),
                         key,
@@ -5116,6 +5139,36 @@ impl SheetEngine {
                     Err(bad("no such chart"))
                 }
             }),
+            C::Drawings { sheet } => {
+                let ws = self.sheet(sheet)?;
+                let list: Vec<Value> = ws
+                    .drawings()
+                    .into_iter()
+                    .filter_map(|(r, _)| {
+                        let (from, to) = super::drawing_cells(ws, r)?;
+                        Some(json!({ "kind": r.kind, "index": r.index,
+                            "from": [from.row, from.col], "to": [to.row, to.col] }))
+                    })
+                    .collect();
+                Ok(Value::Array(list))
+            }
+            C::DrawingOrder {
+                sheet,
+                kind,
+                index,
+                to,
+            } => {
+                let r = DrawingRef { kind, index };
+                let ws = self.sheet(sheet)?;
+                super::drawing_cells(ws, r).ok_or_else(|| bad("no such object"))?;
+                // Already there: nothing to undo.
+                if ws.moved_drawing(r, to).is_none() {
+                    return Ok(json!({ "changed": false }));
+                }
+                self.edit(sheet, Recalc::No, |wb, _| {
+                    Ok(json!({ "changed": wb.sheets[sheet].move_drawing(r, to) }))
+                })
+            }
             C::MoveChart {
                 sheet,
                 index,
@@ -7328,6 +7381,86 @@ mod tests {
         assert_eq!(gone.workbook().unwrap().sheets[0].charts.len(), 0);
         assert!(gone
             .exec(SheetCommand::DeleteChart { sheet: 0, index: 0 })
+            .is_err());
+    }
+
+    #[test]
+    fn drawing_order_moves_objects_and_is_saved() {
+        let mut e = engine();
+        e.set_input(0, 0, 0, "1").unwrap();
+        for _ in 0..2 {
+            run(
+                &mut e,
+                json!({ "cmd": "insertChart", "sheet": 0, "range": rng(0, 0, 1, 1), "kind": "column" }),
+            );
+        }
+        run(
+            &mut e,
+            json!({ "cmd": "insertDrawing", "sheet": 0, "from": [1, 1], "to": [6, 4],
+                "shape": "ellipse" }),
+        );
+        for index in 0..2 {
+            run(
+                &mut e,
+                json!({ "cmd": "moveChart", "sheet": 0, "index": index, "from": [2, 3], "to": [12, 9] }),
+            );
+        }
+        let order = |e: &mut SheetEngine| -> Vec<String> {
+            run(e, json!({ "cmd": "drawings", "sheet": 0 }))
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|d| format!("{}{}", d["kind"].as_str().unwrap(), d["index"]))
+                .collect()
+        };
+        let req = ViewRequest {
+            sheet: 0,
+            scroll_x: 0.0,
+            scroll_y: 0.0,
+            width: 900.0,
+            height: 400.0,
+        };
+        let r = e.range_rect(&req, (3, 5), (3, 5)).unwrap().unwrap();
+        let hit = |e: &mut SheetEngine| match e.hit_test(&req, r.x + 2.0, r.y + 2.0).unwrap() {
+            HitInfo::Chart { index, .. } => index,
+            other => panic!("{other:?}"),
+        };
+        // Newest on top.
+        assert_eq!(order(&mut e), ["chart0", "chart1", "shapeGroup0"]);
+        assert_eq!(hit(&mut e), 1);
+        let to = |e: &mut SheetEngine, to: &str| {
+            run(
+                e,
+                json!({ "cmd": "drawingOrder", "sheet": 0, "kind": "chart", "index": 0, "to": to }),
+            )["changed"]
+                .clone()
+        };
+        assert_eq!(to(&mut e, "forward"), true);
+        assert_eq!(order(&mut e), ["chart1", "chart0", "shapeGroup0"]);
+        assert_eq!(hit(&mut e), 0);
+        assert_eq!(to(&mut e, "front"), true);
+        assert_eq!(to(&mut e, "front"), false);
+        let want = ["chart1", "shapeGroup0", "chart0"];
+        assert_eq!(order(&mut e), want);
+        // Drawn in that order: the shape under the last chart.
+        let page = e.render(&req).unwrap();
+        assert!(!page.commands.is_empty());
+        // The step that changed nothing left nothing to undo.
+        assert!(e.undo().unwrap());
+        assert_eq!(order(&mut e), ["chart1", "chart0", "shapeGroup0"]);
+        assert!(e.redo().unwrap());
+        // In the file the charts are numbered in the order of their anchors.
+        let mut back = reopen(&mut e);
+        assert_eq!(order(&mut back), ["chart0", "shapeGroup0", "chart1"]);
+        // A file whose order did not change keeps its drawing part; a moved anchor is saved.
+        assert_eq!(to(&mut back, "front"), true);
+        let mut again = reopen(&mut back);
+        assert_eq!(order(&mut again), ["shapeGroup0", "chart0", "chart1"]);
+        assert!(again
+            .exec_json(
+                &json!({ "cmd": "drawingOrder", "sheet": 0, "kind": "slicer", "index": 0, "to": "back" })
+                    .to_string()
+            )
             .is_err());
     }
 

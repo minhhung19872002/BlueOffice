@@ -1139,3 +1139,17 @@ Ribbon quá hẹp: ta cuộn từng nhóm trọn vẹn, bản đối chiếu c�
 Còn khác ở thẻ Help: không có Support Center, Plug-Ins, Register.
 
 Ảnh: `reader-help-guide`.
+
+## Vòng 23 (2026-12-23): 14 phông chuẩn không nhúng
+
+- Mọi tài liệu, kể cả PDF ứng dụng tự dựng (hướng dẫn, gộp tệp, chèn trang, tìm trong tệp khác, in), nay dùng cùng một bộ phông: phông
+  mở đóng gói rồi tới phông cài trên máy (`bo_pdfread::use_installed_fonts`). Trước đây chỉ tệp mở từ đĩa có phông cài.
+- **Courier không có phông đều nét nào trên máy**: kho phông đóng gói không có phông monospace, nên chữ được đặt trong ô 600 đơn
+  vị (ISO 32000-1 §9.6.2.2), chữ rộng như W được bóp vừa ô: cột vẫn thẳng, nét vẫn là nét của phông thay thế. Trên Windows
+  thường thì Courier New được dùng và giống bản đối chiếu.
+
+Còn lại: ZapfDingbats không có Segoe UI Symbol thì chỉ hiện 3 trong số các hình thử; sửa chữ Courier với ký tự phông không có thì
+chữ thêm vào không đều nét. Muốn giống hẳn khi máy không có Courier New cần đóng gói thêm một phông monospace mã nguồn mở (vd Liberation
+Mono, OFL) — chờ chủ dự án quyết.
+
+Ảnh: `reader-standard14`.

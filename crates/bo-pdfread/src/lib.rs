@@ -546,12 +546,31 @@ mod bundled {
     ];
 }
 
-/// A font manager with the bundled substitutes for the standard fonts.
+/// Finds the installed fonts, called once when the first document needs them.
+#[cfg(not(target_arch = "wasm32"))]
+type InstalledFonts = fn() -> bo_text::SystemFontIndex;
+#[cfg(not(target_arch = "wasm32"))]
+static INSTALLED: std::sync::OnceLock<InstalledFonts> = std::sync::OnceLock::new();
+
+/// Let every document opened with [`standard_fonts`] use the installed fonts too (desktop
+/// hosts): also those an application makes itself, such as a help page or a combined file.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn use_installed_fonts(find: InstalledFonts) {
+    let _ = INSTALLED.set(find);
+}
+
+/// A font manager with the bundled substitutes for the standard fonts, and the installed
+/// fonts after [`use_installed_fonts`].
 #[cfg(feature = "bundled-fonts")]
 pub fn standard_fonts() -> FontManager {
     let mut m = FontManager::new();
     for f in bundled::FONTS {
         m.add_font(f.to_vec());
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(find) = INSTALLED.get() {
+        static INDEX: std::sync::OnceLock<bo_text::SystemFontIndex> = std::sync::OnceLock::new();
+        m.set_system_fonts(INDEX.get_or_init(*find).clone());
     }
     m
 }

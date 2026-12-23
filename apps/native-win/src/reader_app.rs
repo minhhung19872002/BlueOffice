@@ -69,29 +69,33 @@ fn ui_size(size: f32) -> f32 {
     (size * f32::from_bits(TEXT_SCALE.load(Ordering::Relaxed)) - 0.01).round()
 }
 
-/// Fonts for one document: bundled stand-ins for the standard 14 fonts, then installed fonts.
-fn document_fonts() -> bo_text::FontManager {
-    let mut fonts = bo_pdfread::standard_fonts();
-    if std::env::var("BLUEOFFICE_SYSTEM_FONTS").as_deref() != Ok("0") {
-        let cache = std::env::var_os("LOCALAPPDATA").map(|d| {
-            std::path::PathBuf::from(d)
-                .join("BlueOffice")
-                .join("system-fonts.txt")
-        });
-        if let Some(dir) = cache.as_ref().and_then(|c| c.parent()) {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        fonts.set_system_fonts(bo_engine::SystemFontIndex::scan_cached(
-            &bo_engine::SystemFontIndex::default_dirs(),
-            cache.as_deref(),
-        ));
+/// Installed fonts (their list is kept in `system-fonts.txt`).
+fn installed_fonts() -> bo_engine::SystemFontIndex {
+    let cache = std::env::var_os("LOCALAPPDATA").map(|d| {
+        std::path::PathBuf::from(d)
+            .join("BlueOffice")
+            .join("system-fonts.txt")
+    });
+    if let Some(dir) = cache.as_ref().and_then(|c| c.parent()) {
+        let _ = std::fs::create_dir_all(dir);
     }
-    fonts
+    bo_engine::SystemFontIndex::scan_cached(
+        &bo_engine::SystemFontIndex::default_dirs(),
+        cache.as_deref(),
+    )
+}
+
+/// Give every document, also those the window makes itself, the bundled stand-ins for the
+/// standard 14 fonts and then the installed fonts. Looked up when the first one opens.
+fn register_fonts() {
+    if std::env::var("BLUEOFFICE_SYSTEM_FONTS").as_deref() != Ok("0") {
+        bo_pdfread::use_installed_fonts(installed_fonts);
+    }
 }
 
 fn open_pdf(path: &std::path::Path) -> Result<PdfDocument, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    PdfDocument::open(bytes, document_fonts())
+    PdfDocument::open(bytes, bo_pdfread::standard_fonts())
 }
 
 fn recent_file(app: &str) -> Option<std::path::PathBuf> {
@@ -152,6 +156,7 @@ fn save_recent(app: &str, list: &[std::path::PathBuf]) {
 /// Open the PDFs named on the command line and run the window (BlueEditor when `editor`).
 pub fn run(editor: bool) -> Result<(), String> {
     boot_step("start");
+    register_fonts();
     let locale = std::env::var("BLUEOFFICE_LOCALE").unwrap_or_else(|_| "en-US".into());
     let mut window: Box<dyn PdfWindow> = if editor {
         Box::new(EditorWindow::new(&locale))
@@ -859,7 +864,11 @@ impl Shell {
                     let r = std::fs::read(&path)
                         .map_err(|e| e.to_string())
                         .and_then(|b| {
-                            PdfDocument::open_with_password(b, document_fonts(), &password)
+                            PdfDocument::open_with_password(
+                                b,
+                                bo_pdfread::standard_fonts(),
+                                &password,
+                            )
                         });
                     match r {
                         Ok(doc) => {
@@ -873,13 +882,13 @@ impl Shell {
                     }
                 }
                 ReaderRequest::OpenDocument { name, bytes } => {
-                    match PdfDocument::open(bytes, document_fonts()) {
+                    match PdfDocument::open(bytes, bo_pdfread::standard_fonts()) {
                         Ok(doc) => self.window.open_new(doc, &name),
                         Err(e) => self.window.set_status(&e),
                     }
                 }
                 ReaderRequest::OpenPart { name, bytes } => {
-                    match PdfDocument::open(bytes, document_fonts()) {
+                    match PdfDocument::open(bytes, bo_pdfread::standard_fonts()) {
                         Ok(doc) => self.window.open(doc, &name, None),
                         Err(e) => self.window.set_status(&e),
                     }
@@ -1502,6 +1511,7 @@ fn search_tool(doc: &mut PdfDocument, query: &str, open_ms: f64) -> Result<(), S
 /// `--text in.pdf`.
 #[allow(clippy::too_many_lines)]
 pub fn tool(args: &[String]) -> Result<(), String> {
+    register_fonts();
     let path = args.get(1).ok_or("missing PDF path")?;
     let t0 = Instant::now();
     let mut doc = open_pdf(std::path::Path::new(path))?;

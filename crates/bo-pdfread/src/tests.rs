@@ -658,3 +658,36 @@ fn no_zoom_notes_keep_their_screen_size() {
     let right = xs.iter().copied().fold(f32::MIN, f32::max);
     assert!((right - 338.0).abs() < 0.01, "{xs:?}");
 }
+
+/// Standard 14 fonts that are not embedded, with only the bundled faces: Courier stays
+/// monospaced (600 units a character, ISO 32000-1 §9.6.2.2), wide letters fit their cells.
+#[test]
+fn courier_without_a_monospaced_face_keeps_its_cells() {
+    let text = "BT /F0 20 Tf 10 50 Td (iWm.) Tj ET BT /F1 20 Tf 10 20 Td (iW) Tj ET";
+    let mut d = PdfDocument::open(
+        build_pdf(&[
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 4 0 R \
+             /Resources << /Font << /F0 5 0 R /F1 6 0 R >> >> >>",
+            &format!("<< /Length {} >>\nstream\n{text}\nendstream", text.len()),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Courier-Bold >>",
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        ]),
+        crate::standard_fonts(),
+    )
+    .expect("opens");
+    let page = d.render(0, RenderOptions::default()).expect("renders");
+    let w = |i: usize| page.chars[i].rect[2] - page.chars[i].rect[0];
+    for i in 0..4 {
+        assert!((w(i) - 12.0).abs() < 0.01, "{i}: {}", w(i));
+    }
+    // Helvetica keeps its proportions.
+    assert!(w(5) > 3.0 * w(4));
+    // W is wider than its cell in the serif face: it is narrowed.
+    let narrowed =
+        page.list.commands.iter().any(
+            |c| matches!(c, bo_render::Command::PushTransform { m } if m[0] < 0.95 && m[0] > 0.3),
+        );
+    assert!(narrowed);
+}

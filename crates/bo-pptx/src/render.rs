@@ -709,16 +709,19 @@ fn pattern_fill(preset: &str, fg: Rgba, bg: Rgba, segs: &[PathSeg], out: &mut Ve
         _ => None,
     };
     let Some((h, v, dn, up, gap, width)) = hatch else {
-        // The other presets: their average colour, and over it the pixels.
+        // The other presets: their average colour, and over it the pixels (which replace it: a
+        // transparent pattern has the pixels only).
         let tile = crate::pattern::tile(preset);
         let k = tile.map_or(0.5, crate::pattern::coverage);
-        out.push(Command::Path {
-            segs: segs.to_vec(),
-            fill: Some(Paint::Solid {
-                color: blend(fg, bg, k),
-            }),
-            stroke: None,
-        });
+        if tile.is_none() || (fg.3 == 255 && bg.3 == 255) {
+            out.push(Command::Path {
+                segs: segs.to_vec(),
+                fill: Some(Paint::Solid {
+                    color: blend(fg, bg, k),
+                }),
+                stroke: None,
+            });
+        }
         if let (Some(tile), Some([x0, y0, x1, y1])) = (tile, seg_bounds(segs)) {
             out.push(Command::PushClipPath {
                 segs: segs.to_vec(),
@@ -1153,7 +1156,7 @@ fn effects_of(cx: &Ctx<'_>, effects: Option<&Vec<Effect>>, st: Option<&ShapeStyl
 
 /// §20.1.8.53 softEdge: the flat drawing `content` of a `w × h` shape (fill and outline)
 /// drawn in steps clipped to its outline inset towards the centre (see
-/// [`bo_drawingml::effects::soft_edge_steps`]).
+/// [`bo_drawingml::effects::soft_edge_blur_steps`]).
 fn soft_edged(
     rad: f64,
     geom: &Evaluated,
@@ -1168,7 +1171,7 @@ fn soft_edged(
         .filter(|p| p.fill != FillMode::None)
         .flat_map(|p| p.segs.iter().copied())
         .collect();
-    let steps = bo_drawingml::effects::soft_edge_steps(rad, w, h);
+    let steps = bo_drawingml::effects::soft_edge_blur_steps(rad, w, h);
     if outline.is_empty() || content.is_empty() || steps.is_empty() {
         out.extend(content);
         return;
@@ -1237,7 +1240,14 @@ fn draw_shadow(cx: &Ctx<'_>, s: &OuterShadow, geom: &Evaluated, aff: Aff, out: &
             .map_or(1.0, |v| v / 100_000.0)
     };
     let (sx, sy) = (scale("sx"), scale("sy"));
-    if (sx - 1.0).abs() > 1e-6 || (sy - 1.0).abs() > 1e-6 {
+    // kx / ky: skew of the unscaled shape about the same point.
+    let skew = |k: &str| {
+        attr(k)
+            .and_then(|v| v.parse::<f64>().ok())
+            .map_or(0.0, |v| libm::tan((v / 60_000.0).to_radians()))
+    };
+    let (kx, ky) = (skew("kx"), skew("ky"));
+    if (sx - 1.0).abs() > 1e-6 || (sy - 1.0).abs() > 1e-6 || kx != 0.0 || ky != 0.0 {
         if let Some([x0, y0, x1, y1]) = geom.bounds() {
             let algn = attr("algn").unwrap_or("b");
             let along = |low: char, high: char, a: f64, b: f64| {
@@ -1250,7 +1260,10 @@ fn draw_shadow(cx: &Ctx<'_>, s: &OuterShadow, geom: &Evaluated, aff: Aff, out: &
                 }
             };
             let (px, py) = (along('l', 'r', x0, x1), along('t', 'b', y0, y1));
-            off = off.then(Aff([sx, 0.0, 0.0, sy, px * (1.0 - sx), py * (1.0 - sy)]));
+            off = off
+                .then(Aff::translate(px, py))
+                .then(Aff([sx, ky, kx, sy, 0.0, 0.0]))
+                .then(Aff::translate(-px, -py));
         }
     }
     let color = s
@@ -1463,6 +1476,7 @@ fn draw_solid(
     aff: Aff,
     size: (f64, f64),
     fill: Option<(&Fill, Option<bo_drawingml::Rgba>)>,
+    outline: Option<Rgba>,
 ) -> (Vec<Command>, Vec<Command>, Aff) {
     let (w, h) = size;
     let [a, b, c, d] = solid.face();
@@ -1480,6 +1494,7 @@ fn draw_solid(
         .extrusion_color
         .as_ref()
         .map(|c| cx.color(c, None))
+        .or(outline)
         .or(base)
         .unwrap_or(Rgba(96, 96, 96, 255));
     let polys: Vec<Vec<(f64, f64)>> = geom
@@ -1508,9 +1523,7 @@ fn draw_solid(
         front: solid_fill,
     };
     let (behind, over) =
-        crate::mesh3d::render(&polys, size, &solid.view_for(w, h), &model, &|x, y| {
-            aff.apply(x, y)
-        });
+        crate::mesh3d::render(&polys, size, &solid.view(), &model, &|x, y| aff.apply(x, y));
     (behind, over, face)
 }
 
@@ -1677,7 +1690,12 @@ fn draw_node(
                         draw_shadow(cx, sh, &geom, aff, out);
                     }
                     let fill = fill.as_ref().map(|f| (f, fph));
-                    let (behind, over, face) = draw_solid(cx, sd, &geom, aff, (r.2, r.3), fill);
+                    let edge = line
+                        .as_ref()
+                        .and_then(|l| make_stroke(cx, l, lph, 1.0))
+                        .map(|s| s.color);
+                    let (behind, over, face) =
+                        draw_solid(cx, sd, &geom, aff, (r.2, r.3), fill, edge);
                     out.extend(behind);
                     let solid_fill = matches!(fill, Some((Fill::Solid(_), _)));
                     if !solid_fill {
@@ -1988,7 +2006,24 @@ fn draw_shape_text(
                 );
             }
         },
-        |l| make_stroke(cx, l, None, 1.0),
+        |l, segs, ink, o| {
+            let Some(s) = make_stroke(cx, l, None, 1.0) else {
+                return;
+            };
+            // §20.1.8.33 gradFill of a:ln runs across the text, as the gradient of the fill does.
+            let (at, size) = (
+                Aff::translate(ink[0], ink[1]),
+                (ink[2] - ink[0], ink[3] - ink[1]),
+            );
+            match line_deco(cx, l, None, &s, at, size) {
+                Some(d) => bo_render::linefmt::commands(segs, &s, &d, 1.0, (0.0, 0.0), o),
+                None => o.push(Command::Path {
+                    segs: segs.to_vec(),
+                    fill: None,
+                    stroke: Some(s),
+                }),
+            }
+        },
     );
     wrap_transform(aff, cmds, out);
 }

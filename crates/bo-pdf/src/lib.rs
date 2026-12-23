@@ -402,7 +402,7 @@ pub fn write_pdf_with_options(
                     fg,
                     bg,
                     paper: true,
-                } if fg.3 == 255 && bg.3 == 255 => {
+                } => {
                     let key = (*tile, res.mix(*fg, true), res.mix(*bg, true));
                     let n = patterns
                         .iter()
@@ -989,14 +989,21 @@ struct PendingPattern {
 fn write_pattern(pdf: &mut Pdf, p: &PendingPattern, h: f32) {
     let (tile, fg, bg) = p.key;
     let mut c = Content::new();
-    set_fill(&mut c, bg);
-    c.rect(0.0, 0.0, 8.0, 8.0);
-    c.fill_nonzero();
-    set_fill(&mut c, fg);
-    for (x, y, len) in bo_render::tile_runs(&tile) {
-        c.rect(f32::from(x), f32::from(7 - y), f32::from(len), 1.0);
-    }
-    c.fill_nonzero();
+    let clear = fg.3 < 255 || bg.3 < 255;
+    // A transparent pattern: each colour on its own pixels, with its own opacity (ISO 32000-1
+    // §11.6.4.4 constant alpha).
+    let mut layer = |tile: [u8; 8], color: Rgba| {
+        if clear {
+            c.set_parameters(Name(alpha_name(color.3).as_bytes()));
+        }
+        set_fill(&mut c, color);
+        for (x, y, len) in bo_render::tile_runs(&tile) {
+            c.rect(f32::from(x), f32::from(7 - y), f32::from(len), 1.0);
+        }
+        c.fill_nonzero();
+    };
+    layer(if clear { tile.map(|r| !r) } else { [0xFF; 8] }, bg);
+    layer(tile, fg);
     let content = c.finish();
     let px = bo_render::PAPER_PIXEL;
     let mut t = pdf.tiling_pattern(p.id, &content);
@@ -1006,7 +1013,18 @@ fn write_pattern(pdf: &mut Pdf, p: &PendingPattern, h: f32) {
         .x_step(8.0)
         .y_step(8.0)
         .matrix([px, 0.0, 0.0, px, 0.0, h - 8.0 * px]);
-    t.resources();
+    let mut r = t.resources();
+    if clear {
+        let mut states = r.ext_g_states();
+        let mut alphas = vec![fg.3, bg.3];
+        alphas.dedup();
+        for a in alphas {
+            states
+                .insert(Name(alpha_name(a).as_bytes()))
+                .start::<pdf_writer::writers::ExtGraphicsState<'_>>()
+                .non_stroking_alpha(f32::from(a) / 255.0);
+        }
+    }
 }
 
 /// Image XObject ready to be written (decoded once per document).
@@ -1678,6 +1696,14 @@ mod tests {
             let b = write_pdf_with_images(&list, &fonts, &PdfMeta::default(), &images).unwrap();
             String::from_utf8_lossy(&b).into_owned()
         };
+        // Transparent colours: both opacities are in the pattern's own resources.
+        let mut soft = fill(true);
+        if let Command::FillPattern { fg, bg, .. } = &mut soft {
+            (fg.3, bg.3) = (128, 0);
+        }
+        let s = pdf(vec![soft]);
+        assert_eq!(s.matches("/PatternType 1").count(), 1);
+        assert!(s.contains("/ca 0.5019") && s.contains("/ca 0"), "{s}");
         // The same pattern twice is written once.
         let s = pdf(vec![fill(true), fill(true)]);
         assert_eq!(s.matches("/PatternType 1").count(), 1);

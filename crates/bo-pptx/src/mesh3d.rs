@@ -220,7 +220,8 @@ fn newell(pts: &[V3]) -> V3 {
 fn shade(c: Rgba, n: V3, eye: V3, m: &Model) -> Rgba {
     // Ambient + Lambert, scaled so that the front face keeps its colour.
     let diffuse = dot(n, m.light).max(0.0) / m.light[2].max(0.2);
-    let k = (0.45 + 0.55 * diffuse).min(1.3);
+    // Measured on the reference app: the right side is much darker than the left.
+    let k = (0.45 + 0.55 * diffuse).min(1.3) * (1.0 - 0.7 * n[0].max(0.0));
     let (s, e) = m.specular;
     // Blinn-Phong half vector between the light and the viewer.
     let half = norm([
@@ -229,7 +230,11 @@ fn shade(c: Rgba, n: V3, eye: V3, m: &Model) -> Rgba {
         m.light[2] + eye[2],
     ]);
     let spec = if s > 0.0 {
-        s * libm::pow(dot(n, half).max(0.0), e)
+        // Only what shines more than the flat front: that one keeps its colour (measured).
+        let front = norm([m.light[0], m.light[1], m.light[2] + 1.0]);
+        let flat = libm::pow(front[2].max(0.0), e);
+        let here = libm::pow(dot(n, half).max(0.0), e);
+        s * ((here - flat) / (1.0 - flat).max(1e-6)).max(0.0)
     } else {
         0.0
     };

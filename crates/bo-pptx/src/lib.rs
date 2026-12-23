@@ -28,7 +28,7 @@ mod render;
 mod shape_fx;
 pub mod table_style;
 mod text_layout;
-mod three_d;
+pub mod three_d;
 pub mod transitions;
 mod wordart;
 mod write;

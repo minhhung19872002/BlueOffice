@@ -67,6 +67,15 @@ export interface WindowTools {
   resetPosition: () => void;
   /** View › Switch Windows: brings another window of this app to the front. */
   switchTo: (peerId: string) => void;
+  /** View › Hide: this window's document is not shown until Unhide. */
+  hidden: boolean;
+  hide: () => void;
+  /** Shows this window's document again: another one was opened in it. */
+  reveal: () => void;
+  /** Some window of the app is hidden. */
+  canUnhide: boolean;
+  /** Asks which hidden window to show. */
+  unhide: () => void;
   /** The "compare with" chooser (render it once). */
   element: ReactNode;
 }
@@ -77,6 +86,10 @@ export function useWindowTools(o: WindowToolsOptions): WindowTools {
   const [paired, setPaired] = useState<WindowPeer | null>(null);
   const [synchronous, setSynchronous] = useState(true);
   const [choosing, setChoosing] = useState(false);
+  const [hidden, setHidden] = useState(false);
+  const [unhiding, setUnhiding] = useState(false);
+  /** Which of them is chosen in the dialog. */
+  const [chosen, setChosen] = useState(0);
   const link = useRef<WindowLink | null>(null);
   const opts = useRef(o);
   useEffect(() => {
@@ -108,6 +121,11 @@ export function useWindowTools(o: WindowToolsOptions): WindowTools {
       if (w.focus) void w.focus().catch(() => {});
       else window.focus();
     });
+    // With no other window visible the frame stays, empty, for Unhide.
+    const offHidden = l.on('hidden', (h, alone) => {
+      setHidden(h);
+      void opts.current.platform.window.setVisible?.(!h || alone).catch(() => {});
+    });
     const bye = () => l.dispose();
     window.addEventListener('pagehide', bye);
     return () => {
@@ -115,6 +133,7 @@ export function useWindowTools(o: WindowToolsOptions): WindowTools {
       offPeers();
       offPaired();
       offFocus();
+      offHidden();
       l.dispose();
       link.current = null;
     };
@@ -181,9 +200,71 @@ export function useWindowTools(o: WindowToolsOptions): WindowTools {
     void opts.current.platform.window.arrangeAll?.().catch(() => {});
   }, []);
 
+  const hide = useCallback(() => {
+    if (link.current) link.current.setHidden(true);
+    else setHidden(true);
+  }, []);
+  const unhide = useCallback(() => {
+    setChosen(0);
+    setUnhiding(true);
+  }, []);
+  const reveal = useCallback(() => {
+    if (link.current) link.current.setHidden(false);
+    else setHidden(false);
+  }, []);
+  const away: { id: string | null; title: string }[] = [
+    ...(hidden ? [{ id: null, title: o.title }] : []),
+    ...peers.filter((p) => p.hidden),
+  ];
+  const show = () => {
+    setUnhiding(false);
+    const id = away[chosen]?.id;
+    if (id === undefined) return;
+    if (id) link.current?.unhide(id);
+    else if (link.current) link.current.setHidden(false);
+    else setHidden(false);
+  };
+
   const switchTo = useCallback((peerId: string) => link.current?.switchTo(peerId), []);
 
-  const element = choosing ? (
+  const element = unhiding ? (
+    <Dialog
+      open
+      onOpenChange={(open) => !open && setUnhiding(false)}
+      title={t('windows.unhide')}
+      testId="window-unhide-dialog"
+      footer={
+        <>
+          <button type="button" onClick={() => setUnhiding(false)}>
+            {t('windows.cancel')}
+          </button>
+          <button type="button" data-testid="window-unhide-ok" onClick={show}>
+            {t('windows.ok')}
+          </button>
+        </>
+      }
+    >
+      <select
+        size={Math.min(8, Math.max(4, away.length))}
+        aria-label={t('windows.unhide')}
+        style={{ width: '100%', font: 'inherit' }}
+        value={chosen}
+        onChange={(e) => setChosen(Number(e.target.value))}
+        onKeyDown={(e) => {
+          if (e.key !== 'Enter') return;
+          e.preventDefault();
+          show();
+        }}
+        onDoubleClick={show}
+      >
+        {away.map((p, i) => (
+          <option key={p.id ?? ''} value={i} data-testid="window-unhide-item">
+            {p.title || t('windows.untitled')}
+          </option>
+        ))}
+      </select>
+    </Dialog>
+  ) : choosing ? (
     <Dialog
       open
       onOpenChange={(open) => !open && setChoosing(false)}
@@ -226,6 +307,11 @@ export function useWindowTools(o: WindowToolsOptions): WindowTools {
     toggleSynchronous,
     resetPosition,
     switchTo,
+    hidden,
+    hide,
+    reveal,
+    canUnhide: away.length > 0,
+    unhide,
     element,
   };
 }

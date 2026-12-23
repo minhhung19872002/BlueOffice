@@ -642,6 +642,7 @@ function viewTab(c: TabContext): RibbonTab {
       b.group(
         'show',
         [
+          b.named('view.ruler', { checkbox: true }),
           b.named('view.gridlines', { checkbox: true }),
           b.named('view.showFormulaBar', { checkbox: true }),
           b.named('view.headings', { checkbox: true }),
@@ -664,7 +665,9 @@ function viewTab(c: TabContext): RibbonTab {
             ),
             ...b.menu('view.freezeTopRow', 'view.freezeFirstCol'),
           ]),
-          b.big('window.split'),
+          b.named('window.split'),
+          b.named('window.hide'),
+          b.named('window.unhide'),
           b.named('window.sideBySide'),
           b.named('window.syncScroll'),
           b.named('window.resetPosition'),

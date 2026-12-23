@@ -2330,6 +2330,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
   const showingFormulas = !!sheetViews.state?.showFormulas;
   // The outline bar beside the grid (SHEET-DATA-002), unless hidden (Ctrl+8).
   const outlineShown = sheetViews.state?.outlineSymbols ?? true;
+  const rulerShown = sheetViews.state?.ruler ?? true;
   const outlineSize = outlineBarSize(
     viewMode !== 'pageLayout' && outlineShown ? summary?.outline : null,
   );
@@ -3385,6 +3386,12 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
   } = windowTools;
   const windowPaired = !!windowTools.paired;
   const { peers: windowPeers, switchTo: windowSwitch } = windowTools;
+  const { hidden: windowHidden, hide: windowHide, unhide: windowUnhide } = windowTools;
+  const { canUnhide: windowCanUnhide, reveal: windowReveal } = windowTools;
+  useEffect(() => {
+    // A workbook opened in a hidden window is seen.
+    if (loadSeq > 0) windowReveal();
+  }, [loadSeq, windowReveal]);
   const statusBar = useStatusBarPrefs(platform.shell, 'sheet');
 
   /** Split at the active cell (again: remove the split). A frozen sheet is unfrozen first. */
@@ -5072,36 +5079,54 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     // Freezing a split sheet removes the split (frozen panes take its place).
     const freezeTop = freeze(1, 0);
     const freezeFirst = freeze(0, 1);
-    add('view.freezeTopRow', (s) => {
-      setSplit(null);
-      return freezeTop(s);
-    });
-    add('view.freezeFirstCol', (s) => {
-      setSplit(null);
-      return freezeFirst(s);
-    });
-    add('view.freezePanes', (s) => {
-      // Frozen: the button unfreezes (it reads "Unfreeze panes" then).
-      if (!split && (summary?.frozenRows ?? 0) + (summary?.frozenCols ?? 0) > 0)
-        return exec({ cmd: 'freeze', sheet: s.sheet, rows: 0, cols: 0 });
-      // On a split sheet the split becomes frozen panes at the cell it was made at.
-      const at = split
-        ? freezeFromSplit(split)
-        : { rows: s.selection.active.row, cols: s.selection.active.col };
-      if (split) {
+    add(
+      'view.freezeTopRow',
+      (s) => {
         setSplit(null);
-        setStatus(t('windows.splitToFreeze'));
-      }
-      return exec({ cmd: 'freeze', sheet: s.sheet, ...at });
-    });
+        return freezeTop(s);
+      },
+      has,
+    );
+    add(
+      'view.freezeFirstCol',
+      (s) => {
+        setSplit(null);
+        return freezeFirst(s);
+      },
+      has,
+    );
+    add(
+      'view.freezePanes',
+      (s) => {
+        // Frozen: the button unfreezes (it reads "Unfreeze panes" then).
+        if (!split && (summary?.frozenRows ?? 0) + (summary?.frozenCols ?? 0) > 0)
+          return exec({ cmd: 'freeze', sheet: s.sheet, rows: 0, cols: 0 });
+        // On a split sheet the split becomes frozen panes at the cell it was made at.
+        const at = split
+          ? freezeFromSplit(split)
+          : { rows: s.selection.active.row, cols: s.selection.active.col };
+        if (split) {
+          setSplit(null);
+          setStatus(t('windows.splitToFreeze'));
+        }
+        return exec({ cmd: 'freeze', sheet: s.sheet, ...at });
+      },
+      has,
+    );
     // Window (CORE-UI-007): second window, split panes, side by side.
-    add('window.new', () => windowNew());
-    add('window.arrangeAll', () => windowArrange());
+    const seen = { isEnabled: () => !windowHidden };
+    add('window.new', () => windowNew(), seen);
+    add('window.arrangeAll', () => windowArrange(), seen);
     add('window.split', async (s) => toggleSplit(s), {
       isChecked: () => !!split,
-      isEnabled: () => !!info && viewMode !== 'pageLayout',
+      isEnabled: (s) => s.hasWorkbook && viewMode !== 'pageLayout',
     });
-    add('window.sideBySide', async () => windowSideBySide(), { isChecked: () => windowPaired });
+    add('window.hide', async () => windowHide(), { isEnabled: (s) => s.hasWorkbook });
+    add('window.unhide', async () => windowUnhide(), { isEnabled: () => windowCanUnhide });
+    add('window.sideBySide', async () => windowSideBySide(), {
+      isChecked: () => windowPaired,
+      ...seen,
+    });
     add('window.syncScroll', async () => windowToggleSync(), {
       isEnabled: () => windowPaired,
       isChecked: () => windowPaired && windowSync,
@@ -5110,8 +5135,8 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     add('view.unfreeze', freeze(0, 0), {
       isEnabled: () => (summary?.frozenRows ?? 0) + (summary?.frozenCols ?? 0) > 0,
     });
-    add('view.zoom', open({ kind: 'zoom' }));
-    add('view.zoom100', async () => setZoom(1), { isChecked: () => zoom === 1 });
+    add('view.zoom', open({ kind: 'zoom' }), seen);
+    add('view.zoom100', async () => setZoom(1), { isChecked: () => zoom === 1, ...seen });
     add('view.zoomSelection', async (s) => setZoomGoal({ sheet: s.sheet, range: rng(s) }), has);
     add('view.gridlines', () => toggleShown('gridlines'), {
       isChecked: () => gridlinesShown,
@@ -5120,6 +5145,10 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     add('view.headings', () => toggleShown('headings'), {
       isChecked: () => headingsShown,
       ...has,
+    });
+    add('view.ruler', () => toggleShown('ruler'), {
+      isChecked: () => rulerShown,
+      isEnabled: (s) => s.hasWorkbook && viewMode === 'pageLayout',
     });
     add('view.zoomIn', async () => setZoom((z) => ZOOMS.find((v) => v > z) ?? z));
     add('view.zoomOut', async () => setZoom((z) => [...ZOOMS].reverse().find((v) => v < z) ?? z));
@@ -5286,6 +5315,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     setViewMode,
     toggleFormulas,
     toggleOutlineSymbols,
+    rulerShown,
     sheetViews.state,
     showingFormulas,
     split,
@@ -5293,6 +5323,10 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     windowNew,
     windowArrange,
     windowSideBySide,
+    windowHide,
+    windowUnhide,
+    windowCanUnhide,
+    windowHidden,
     windowToggleSync,
     windowReset,
     windowPaired,
@@ -5370,7 +5404,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
             host,
             sheet,
             selection,
-            hasWorkbook: !!info,
+            hasWorkbook: !!info && !windowHidden,
             fmt,
             chart,
             chartElements: chart !== null ? (chartInfo?.elements ?? null) : null,
@@ -5396,6 +5430,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       chartInfo,
       selection,
       info,
+      windowHidden,
       fmt,
       chart,
       smartArt,
@@ -8021,7 +8056,11 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         sheet={sheet}
         selectionRef={rangeA1(rangeOf(selection))}
       />
-      <div className={styles.workArea}>
+      <div
+        className={styles.workArea}
+        data-testid="sheet-work-area"
+        style={windowHidden ? { visibility: 'hidden' } : undefined}
+      >
         {viewMode === 'pageLayout' && host && (
           <PageLayoutView
             host={host}
@@ -8045,6 +8084,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
             }}
             onHeaderFooter={() => setDialog({ kind: 'pageSetup' })}
             regionRef={pageLayoutRef}
+            ruler={rulerShown}
             active={selection.active}
             {...(pageEditor ? { editor: pageEditor } : {})}
             onKeyDown={(e) => {
@@ -9107,7 +9147,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
           focusApp={focusInput}
         />
       </div>
-      <div className={styles.tabs}>
+      <div className={styles.tabs} style={windowHidden ? { visibility: 'hidden' } : undefined}>
         {/* Only tabs inside the tab list (WAI-ARIA tabs pattern); "add sheet" sits beside it. */}
         <div className={styles.tabList} role="tablist" aria-label={t('sheetEditor.tabs')}>
           {info?.sheets.map((s, i) =>

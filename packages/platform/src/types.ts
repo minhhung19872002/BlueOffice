@@ -3697,6 +3697,8 @@ export interface WindowManager {
   arrangeAll?(): Promise<number>;
   /** Brings this window to the front (View › Switch Windows); best effort in browsers. */
   focus?(): Promise<void>;
+  /** Hides or shows this window (View › Hide); absent where a page cannot (browser tabs). */
+  setVisible?(visible: boolean): Promise<void>;
   /**
    * The window's own caption (desktop, ADR-0016): present where the app title bar is the window
    * caption and draws the window buttons (Windows); absent on the web and on native frames.

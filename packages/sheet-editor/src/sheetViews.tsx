@@ -8,7 +8,7 @@
  * (§18.3.1.87) and paginates; this module only draws and forwards commands
  * (`@blueoffice/platform` `SheetViewCommand`).
  */
-import { GlyphStore, PX_PER_PT, renderPage } from '@blueoffice/canvas-host';
+import { GlyphStore, ImageStore, PX_PER_PT, renderPage } from '@blueoffice/canvas-host';
 import { useTranslation } from '@blueoffice/i18n';
 import type {
   AppliedCustomView,
@@ -37,6 +37,7 @@ import {
   type ReactNode,
   type MutableRefObject,
 } from 'react';
+import { sheetMediaSource } from './cellMedia';
 import styles from './SheetEditor.module.css';
 import css from './sheetViews.module.css';
 
@@ -124,9 +125,9 @@ export function useSheetViews({
     });
     if (s) setState(s);
   }, [exec, sheet, state]);
-  /** Gridlines and row / column headings of the sheet (`showGridLines`, `showRowColHeaders`). */
+  /** Gridlines, headings and rulers (`showGridLines`, `showRowColHeaders`, `showRuler`). */
   const toggleShown = useCallback(
-    async (what: 'gridlines' | 'headings') => {
+    async (what: 'gridlines' | 'headings' | 'ruler') => {
       const s = await exec<SheetViewState>({
         cmd: 'setSheetView',
         sheet,
@@ -467,6 +468,7 @@ export function PageBreakOverlay({
 function LayoutPage({
   host,
   glyphs,
+  images,
   sheet,
   index,
   page,
@@ -481,6 +483,7 @@ function LayoutPage({
 }: {
   host: SheetHost;
   glyphs: GlyphStore;
+  images: ImageStore;
   sheet: number;
   index: number;
   page: PageLayoutPage;
@@ -521,18 +524,18 @@ function LayoutPage({
       const el = canvas.current;
       const ctx = el?.getContext('2d');
       if (!live || !r.page || !el || !ctx) return;
-      await glyphs.ensure(r.page);
+      await Promise.all([glyphs.ensure(r.page), images.ensure(r.page)]);
       if (!live) return;
       const dpr = window.devicePixelRatio || 1;
       el.width = Math.round(r.page.width * scale * dpr);
       el.height = Math.round(r.page.height * scale * dpr);
-      renderPage(ctx, r.page, glyphs, scale * dpr);
+      renderPage(ctx, r.page, glyphs, scale * dpr, images);
       el.dataset.rendered = String(revision);
     })().catch(fail);
     return () => {
       live = false;
     };
-  }, [host, glyphs, sheet, index, scale, revision, visible, fail]);
+  }, [host, glyphs, images, sheet, index, scale, revision, visible, fail]);
   // The active cell's box on this page (kept with the cell it belongs to).
   const [mark, setMark] = useState<{ row: number; col: number; r: ScreenRect } | null>(null);
   const cells = page.cells;
@@ -663,6 +666,115 @@ function LayoutPage({
   );
 }
 
+/** Marks of a ruler `length` points long whose zero is at `zero` (the margin). */
+export function rulerMarks(length: number, zero: number, metric: boolean) {
+  // Eighths of an inch, or half centimetres.
+  const [step, per] = metric ? [72 / 2.54 / 2, 2] : [9, 8];
+  const out: { at: number; size: 'unit' | 'half' | 'small'; label?: number }[] = [];
+  for (let n = Math.ceil(-zero / step); zero + n * step <= length; n++) {
+    const unit = n % per === 0;
+    out.push({
+      at: zero + n * step,
+      size: unit ? 'unit' : !metric && n % 4 === 0 ? 'half' : 'small',
+      ...(unit && n !== 0 ? { label: Math.abs(n / per) } : {}),
+    });
+  }
+  return out;
+}
+
+const RULER = 18;
+const MARK = { unit: RULER, half: 8, small: 5 };
+
+/** Rulers of one page, measured from its margins; they follow the scrolling. */
+function PageRulers({
+  scroller,
+  page,
+  index,
+  scale,
+  metric,
+}: {
+  scroller: MutableRefObject<HTMLDivElement | null>;
+  page: PageLayoutPage;
+  index: number;
+  scale: number;
+  metric: boolean;
+}) {
+  const [at, setAt] = useState({ x: 0, y: 0 });
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const measure = () => {
+      const p = el.querySelector(`[data-testid="page-layout-page-${index}"]`);
+      if (!p) return;
+      const [a, b] = [p.getBoundingClientRect(), el.getBoundingClientRect()];
+      setAt((o) => (o.x === a.x - b.x && o.y === a.y - b.y ? o : { x: a.x - b.x, y: a.y - b.y }));
+    };
+    measure();
+    el.addEventListener('scroll', measure, { passive: true });
+    const size = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    size?.observe(el);
+    return () => {
+      el.removeEventListener('scroll', measure);
+      size?.disconnect();
+    };
+  }, [scroller, index, scale, page]);
+  const [ml, mr, mt, mb] = page.margins;
+  const ruler = (down: boolean) => {
+    const length = down ? page.height : page.width;
+    const [first, last] = down ? [mt, mb] : [ml, mr];
+    const w = length * scale;
+    // Drawn lying; the one beside the page is turned.
+    return (
+      <div
+        className={down ? css.rulerV : css.rulerH}
+        data-testid={down ? 'page-ruler-v' : 'page-ruler-h'}
+        aria-hidden
+      >
+        <svg
+          width={down ? RULER : w}
+          height={down ? w : RULER}
+          style={{ transform: down ? `translateY(${at.y}px)` : `translateX(${at.x}px)` }}
+        >
+          <g transform={down ? 'matrix(0 1 1 0 0 0)' : undefined}>
+            <rect className={css.rulerMargin} width={w} height={RULER} />
+            <rect
+              className={css.rulerBody}
+              x={first * scale}
+              width={Math.max(0, w - (first + last) * scale)}
+              height={RULER}
+            />
+            {rulerMarks(length, first, metric).map((m) => (
+              <path key={m.at} d={`M${m.at * scale} 0v${MARK[m.size]}`} />
+            ))}
+          </g>
+          {rulerMarks(length, first, metric).map(
+            (m) =>
+              m.label !== undefined && (
+                <text
+                  key={m.at}
+                  textAnchor="end"
+                  transform={
+                    down
+                      ? `translate(${RULER - 7} ${m.at * scale + 3}) rotate(-90)`
+                      : `translate(${m.at * scale - 2} 9)`
+                  }
+                >
+                  {m.label}
+                </text>
+              ),
+          )}
+        </svg>
+      </div>
+    );
+  };
+  return (
+    <>
+      {ruler(false)}
+      {ruler(true)}
+    </>
+  );
+}
+
 /** Page layout view: the sheet's printed pages one below the other. */
 export function PageLayoutView({
   host,
@@ -676,12 +788,15 @@ export function PageLayoutView({
   regionRef,
   active,
   editor,
+  ruler = false,
   fail,
 }: {
   host: SheetHost;
   sheet: number;
   revision: number;
   zoom: number;
+  /** Rulers above and beside the page of the active cell. */
+  ruler?: boolean;
   onCell: (row: number, col: number) => void;
   /** Double-click on a cell (edit it in place). */
   onCellDouble?: (row: number, col: number) => void;
@@ -696,9 +811,12 @@ export function PageLayoutView({
   editor?: (fontScale: number) => ReactNode;
   fail: (e: unknown) => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [pages, setPages] = useState<PageLayoutPage[]>([]);
+  const scroller = useRef<HTMLDivElement | null>(null);
   const glyphs = useMemo(() => new GlyphStore(host), [host]);
+  const images = useMemo(() => new ImageStore(sheetMediaSource(host)), [host]);
+  useEffect(() => () => images.clear(), [images]);
   useEffect(() => {
     let live = true;
     void host
@@ -710,34 +828,60 @@ export function PageLayoutView({
     };
   }, [host, sheet, revision, fail]);
   const scale = PX_PER_PT * zoom;
+  const on = active
+    ? pages.findIndex(
+        ({ cells: c }) =>
+          !!c &&
+          active.row >= c.r0 &&
+          active.row <= c.r1 &&
+          active.col >= c.c0 &&
+          active.col <= c.c1,
+      )
+    : -1;
+  const measured = Math.max(0, on);
   return (
-    <div
-      className={css.layout}
-      data-testid="page-layout-view"
-      role="region"
-      aria-label={t('sheetViews.layoutView')}
-      tabIndex={0}
-      ref={regionRef}
-      onKeyDown={onKeyDown}
-    >
-      {pages.map((p, i) => (
-        <LayoutPage
-          key={i}
-          host={host}
-          glyphs={glyphs}
-          sheet={sheet}
-          index={i}
-          page={p}
+    <div className={`${css.layoutFrame} ${ruler ? css.withRulers : ''}`}>
+      {ruler && pages[measured] && (
+        <PageRulers
+          scroller={scroller}
+          page={pages[measured]}
+          index={measured}
           scale={scale}
-          revision={revision}
-          onCell={onCell}
-          {...(onCellDouble ? { onCellDouble } : {})}
-          onHeaderFooter={onHeaderFooter}
-          active={active}
-          {...(editor ? { editor } : {})}
-          fail={fail}
+          metric={!i18n.language.startsWith('en-US')}
         />
-      ))}
+      )}
+      <div
+        className={css.layout}
+        data-testid="page-layout-view"
+        role="region"
+        aria-label={t('sheetViews.layoutView')}
+        tabIndex={0}
+        ref={(el) => {
+          scroller.current = el;
+          if (regionRef) regionRef.current = el;
+        }}
+        onKeyDown={onKeyDown}
+      >
+        {pages.map((p, i) => (
+          <LayoutPage
+            key={i}
+            host={host}
+            glyphs={glyphs}
+            images={images}
+            sheet={sheet}
+            index={i}
+            page={p}
+            scale={scale}
+            revision={revision}
+            onCell={onCell}
+            {...(onCellDouble ? { onCellDouble } : {})}
+            onHeaderFooter={onHeaderFooter}
+            active={active}
+            {...(editor ? { editor } : {})}
+            fail={fail}
+          />
+        ))}
+      </div>
     </div>
   );
 }

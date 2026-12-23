@@ -10200,7 +10200,9 @@
     "splitBar": "Thanh tách (kéo hoặc dùng phím mũi tên; nhấp đúp để bỏ tách)",
     "splitPane": "Ngăn thứ hai",
     "splitUnfroze": "Đã bỏ cố định ngăn để tách.",
-    "splitToFreeze": "Đã chuyển vạch tách thành ngăn cố định."
+    "splitToFreeze": "Đã chuyển vạch tách thành ngăn cố định.",
+    "ok": "OK",
+    "unhide": "Hiện cửa sổ sổ tính"
   },
   "blocks": {
     "groups": {
@@ -18736,7 +18738,8 @@
         "headings": "Tiêu đề hàng, cột",
         "zoomSelection": "Thu phóng theo vùng chọn",
         "zoom": "Thu phóng",
-        "showFormulaBar": "Thanh công thức"
+        "showFormulaBar": "Thanh công thức",
+        "ruler": "Thước"
       },
       "window": {
         "new": "Cửa sổ mới",
@@ -18745,7 +18748,9 @@
         "sideBySide": "Xem song song",
         "syncScroll": "Cuộn đồng bộ",
         "resetPosition": "Đặt lại vị trí cửa sổ",
-        "switch": "Chuyển cửa sổ"
+        "switch": "Chuyển cửa sổ",
+        "hide": "Ẩn",
+        "unhide": "Hiện"
       },
       "script": {
         "viewMacros": "Xem macro (VBA)…",

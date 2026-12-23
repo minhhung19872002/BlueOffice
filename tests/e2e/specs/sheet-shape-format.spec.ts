@@ -123,5 +123,21 @@ test('a picture takes a style, a border and a size on Picture Format', async ({ 
   const download = page.waitForEvent('download');
   await page.keyboard.press('Control+s');
   await (await download).saveAs(test.info().outputPath('picture.xlsx'));
+
+  // The pages have it too, not a grey stand-in.
+  await tab(page, 'view').click();
+  await command(page, 'view.pageLayout').click();
+  await expect
+    .poll(() =>
+      page.getByTestId('page-layout-page-0').evaluate((el) => {
+        const c = el.querySelector('canvas')!;
+        const d = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
+        const [seen, grey] = [new Set<number>(), 0xe0e0e0];
+        for (let i = 0; i < d.length; i += 4)
+          seen.add((d[i]! << 16) | (d[i + 1]! << 8) | d[i + 2]!);
+        return seen.has(0xff0000) && !seen.has(grey);
+      }),
+    )
+    .toBe(true);
   expect(errors).toEqual([]);
 });

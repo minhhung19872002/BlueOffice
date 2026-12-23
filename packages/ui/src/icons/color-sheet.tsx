@@ -1299,6 +1299,14 @@ export const SHEET_COLOR_ICONS: Record<string, IconSpec> = {
       <path d="M3 12h18M12 3.5v17" stroke={BLUE} strokeWidth={2.2} />
     </>,
   ),
+  'sheet.window.hide': icon(
+    'ColorHideWindow',
+    <>
+      <path d="M3 9v11h18V9" fill="none" stroke={BLUE} strokeWidth={1.4} strokeDasharray="2 1.7" />
+      <path d="M3 6h18" stroke={BLUE} strokeWidth={4} />
+    </>,
+  ),
+  'sheet.window.unhide': icon('ColorUnhideWindow', windowAt(3, 4, 18, 16)),
   'sheet.window.sideBySide': icon(
     'ColorSideBySide',
     <>

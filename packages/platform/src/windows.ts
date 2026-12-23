@@ -162,6 +162,8 @@ export interface WindowPeer {
   app: WindowApp;
   /** Document name shown when choosing the window to compare with. */
   title: string;
+  /** Hidden by View › Hide. */
+  hidden?: boolean;
 }
 
 export type WindowMessage =
@@ -176,7 +178,9 @@ export type WindowMessage =
   | { t: 'scroll'; from: string; to: string; f: ScrollFraction }
   | { t: 'reset'; from: string; to: string; f: ScrollFraction }
   /** View › Switch Windows: `to` comes to the front. */
-  | { t: 'focus'; from: string; to: string };
+  | { t: 'focus'; from: string; to: string }
+  /** View › Unhide: `to` is shown again. */
+  | { t: 'unhide'; from: string; to: string };
 
 export const WINDOWS_CHANNEL = 'windows';
 
@@ -201,6 +205,8 @@ export interface WindowLinkEvents {
   paired: (peer: WindowPeer | null) => void;
   /** Another window asked this one to come to the front. */
   focus: () => void;
+  /** This window is hidden or shown (`alone`: no window of the app is visible besides). */
+  hidden: (hidden: boolean, alone: boolean) => void;
 }
 
 /**
@@ -218,6 +224,7 @@ export class WindowLink {
     peers: new Set(),
     paired: new Set(),
     focus: new Set(),
+    hidden: new Set(),
   };
 
   constructor(
@@ -256,6 +263,29 @@ export class WindowLink {
     if (title === this.me.title) return;
     this.me = { ...this.me, title };
     this.bus.post({ t: 'here', peer: this.me } satisfies WindowMessage);
+  }
+
+  /** View › Hide and Unhide of this window. */
+  setHidden(hidden: boolean): void {
+    if (hidden === !!this.me.hidden) return;
+    this.me = { ...this.me, hidden };
+    this.bus.post({ t: 'here', peer: this.me } satisfies WindowMessage);
+    this.tellHidden();
+  }
+
+  /** View › Unhide: shows window `peerId` again. */
+  unhide(peerId: string): void {
+    if (peerId === this.me.id) this.setHidden(false);
+    else this.bus.post({ t: 'unhide', from: this.me.id, to: peerId } satisfies WindowMessage);
+  }
+
+  /** No other window is visible, and of the hidden ones this one is first. */
+  private get alone(): boolean {
+    return [...this.others.values()].every((p) => p.hidden && p.id > this.me.id);
+  }
+
+  private tellHidden(): void {
+    for (const f of this.listeners.hidden) f(!!this.me.hidden, this.alone);
   }
 
   /** View › Switch Windows: asks `peerId` to come to the front. */
@@ -371,6 +401,8 @@ export class WindowLink {
   private changed(): void {
     const peers = this.peers();
     for (const f of this.listeners.peers) f(peers);
+    // The last visible window went away: a hidden one takes its place.
+    if (this.me.hidden) this.tellHidden();
   }
 
   private receive(raw: unknown): void {
@@ -391,6 +423,9 @@ export class WindowLink {
       case 'focus':
         if (m.to !== this.me.id) return;
         for (const fn of this.listeners.focus) fn();
+        break;
+      case 'unhide':
+        if (m.to === this.me.id) this.setHidden(false);
         break;
       case 'bye':
         if (!this.others.delete(m.id)) return;

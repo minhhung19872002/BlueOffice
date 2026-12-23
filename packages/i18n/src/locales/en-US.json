@@ -10200,7 +10200,9 @@
     "splitBar": "Split bar (drag or use the arrow keys; double-click to remove the split)",
     "splitPane": "Second pane",
     "splitUnfroze": "Panes were unfrozen to split.",
-    "splitToFreeze": "The split became frozen panes."
+    "splitToFreeze": "The split became frozen panes.",
+    "ok": "OK",
+    "unhide": "Unhide workbook window"
   },
   "blocks": {
     "groups": {
@@ -18736,7 +18738,8 @@
         "headings": "Headings",
         "zoomSelection": "Zoom to Selection",
         "zoom": "Zoom",
-        "showFormulaBar": "Formula Bar"
+        "showFormulaBar": "Formula Bar",
+        "ruler": "Ruler"
       },
       "window": {
         "new": "New Window",
@@ -18745,7 +18748,9 @@
         "sideBySide": "View Side by Side",
         "syncScroll": "Synchronous Scrolling",
         "resetPosition": "Reset Window Position",
-        "switch": "Switch Windows"
+        "switch": "Switch Windows",
+        "hide": "Hide",
+        "unhide": "Unhide"
       },
       "script": {
         "viewMacros": "Macros",

@@ -1,6 +1,6 @@
 import type { DocObject } from '@blueoffice/platform';
 import { describe, expect, it } from 'vitest';
-import { groupable, keepPicks, objectAt, togglePick } from '../src/DocSelectionPane';
+import { currentObject, groupable, keepPicks, objectAt, togglePick } from '../src/DocSelectionPane';
 
 const object = (p: number, more: Partial<DocObject> = {}): DocObject => ({
   kind: 'shape',
@@ -22,6 +22,14 @@ describe('objects picked together', () => {
     expect(togglePick(both, a, a)).toEqual([b]);
     // The selected object alone: nothing else to pick.
     expect(togglePick([], a, a)).toEqual([]);
+  });
+
+  it('starts from the shape just drawn while the caret is still after it', () => {
+    const [a, b] = [object(1), object(2)];
+    expect(currentObject([a, b], { para: 2, at: 0 })).toBe(b);
+    expect(currentObject([a, b], null)).toBeUndefined();
+    const chosen = object(1, { selected: true });
+    expect(currentObject([chosen, b], { para: 2, at: 0 })).toBe(chosen);
   });
 
   it('groups floating shapes and pictures, never an embedded or hidden object', () => {

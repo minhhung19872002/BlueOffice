@@ -432,9 +432,9 @@ export class DocController {
     }
   }
 
-  /** A drawing object is selected: Ctrl / Shift with a click on another one picks both. */
-  get objectSelected(): boolean {
-    return this.drawing !== null && this.drawArmed === null;
+  /** The object last clicked or drawn: Ctrl / Shift with a click on another one picks both. */
+  get currentObject(): DrawingInfo | null {
+    return this.drawArmed === null ? (this.drawing?.d ?? null) : null;
   }
 
   pointer(e: PagePointer): void {

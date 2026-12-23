@@ -14,6 +14,17 @@ export function groupable(objects: DocObject[]): boolean {
   );
 }
 
+/** The selected object, or the one just drawn (`drawn`): the caret is after that one, not on it. */
+export function currentObject(
+  objects: DocObject[],
+  drawn: { para: number; at: number } | null | undefined,
+): DocObject | undefined {
+  return (
+    objects.find((o) => o.selected) ??
+    objects.find(({ selection: { anchor } }) => anchor.p === drawn?.para && anchor.o === drawn.at)
+  );
+}
+
 /** The objects picked after `o` joins or leaves them; `current` is the one selected so far. */
 export function togglePick(
   picked: DocObject[],

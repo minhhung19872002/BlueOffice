@@ -238,6 +238,7 @@ import { noteTarget } from './NextNoteMenu';
 import { BookmarkDialog } from './BookmarkDialog';
 import {
   AltTextDialog,
+  currentObject,
   DocSelectionPane,
   groupable,
   keepPicks,
@@ -1134,12 +1135,12 @@ function EditorInner({
     const pickObjectAt = async (at: { page: number; x: number; y: number }) => {
       const objects = (await controller.current?.query({ cmd: 'docObjects' }))?.objects ?? [];
       const hit = objectAt(objects, at);
-      const current = objects.find((o) => o.selected);
+      const current = currentObject(objects, controller.current?.currentObject);
       if (!hit || !current?.floating) return false;
       const picked = togglePick(store.getState().pickedObjects, hit, current);
       store.setState({ pickedObjects: picked.length > 1 ? picked : [] });
-      // The selection stays on one of them.
-      const next = picked.at(-1);
+      // The selection stays on the first of them.
+      const next = picked[0];
       if (next && !picked.some((o) => o.selected))
         await controller.current?.run({ cmd: 'selectDrawing', selection: next.selection });
       return true;
@@ -1160,7 +1161,7 @@ function EditorInner({
           e.type === 'down' &&
           e.count === 1 &&
           (e.ctrl || e.shift) &&
-          controller.current?.objectSelected
+          controller.current?.currentObject
         ) {
           pickGesture = true;
           setMini(null);

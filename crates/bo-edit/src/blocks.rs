@@ -553,7 +553,8 @@ impl Session {
     }
 
     /// AutoText (F3): replace the text from `start` to the caret in the caret's
-    /// paragraph by the building block (one undo step).
+    /// paragraph by the building block (one undo step, which leaves the caret after the
+    /// typed name again, not the name selected).
     pub fn expand_autotext(
         &mut self,
         start: usize,
@@ -563,6 +564,7 @@ impl Session {
     ) -> Result<Selection> {
         let caret = self.selection.focus;
         let before = self.selection;
+        let steps = self.undo.len();
         self.selection = Selection {
             anchor: Pos::new(caret.para, start),
             focus: caret,
@@ -570,6 +572,8 @@ impl Session {
         let res = self.insert_building_block(from, blocks, behavior, BlockTarget::Caret);
         if res.is_err() {
             self.selection = before;
+        } else if self.undo.len() > steps {
+            self.undo[steps].before = before;
         }
         res
     }
@@ -817,6 +821,13 @@ mod tests {
         s.expand_autotext("Thưa ".len(), &from, &[para("Nơi nhận:")], "content")
             .unwrap();
         assert_eq!(texts(s.doc()), ["Thưa Nơi nhận:"]);
+        // Undo: the typed name is back with the caret after it, so F3 works again.
+        assert!(s.undo());
+        assert_eq!(texts(s.doc()), ["Thưa NƠI NHẬN"]);
+        assert_eq!(
+            s.selection(),
+            Selection::caret(Pos::new(0, "Thưa NƠI NHẬN".len()))
+        );
     }
 
     #[test]

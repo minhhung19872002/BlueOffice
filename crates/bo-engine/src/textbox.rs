@@ -407,6 +407,15 @@ impl Engine {
                     }
                 }
             }
+            // Nothing of the open box left to undo: the document's last step goes, as when an
+            // inserted box is taken back at once.
+            Command::Undo
+                if self.textbox.as_ref().is_some_and(|b| !b.sub.can_undo())
+                    && self.session.as_ref().is_some_and(Session::can_undo) =>
+            {
+                self.close_text_box()?;
+                Ok(None)
+            }
             _ if self.textbox.is_some() => self.text_box_command(cmd),
             _ => Ok(None),
         }
@@ -467,8 +476,10 @@ impl Engine {
                 r.rects = nav::selection_rects(layout, sel);
             });
             let section = r.format.section;
+            let can_undo = r.format.can_undo;
             r.format = be.sub.format_state();
             r.format.section = section;
+            r.format.can_undo |= can_undo;
             r.format.table = None;
             r.story = Some(StoryState {
                 kind: "textBox",
@@ -493,6 +504,30 @@ impl Engine {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn undo_in_an_open_box_goes_on_with_the_document() {
+        let mut e = Engine::with_bundled_fonts();
+        e.new_document("a.docx").unwrap();
+        let r = e
+            .command(Command::InsertShape {
+                preset: "rect".into(),
+                text_box: true,
+                width: 200.0,
+                height: 60.0,
+            })
+            .unwrap();
+        assert!(r.story.is_some() && r.format.can_undo);
+        e.command(Command::InsertText { text: "abc".into() })
+            .unwrap();
+        // First what was typed in the box, which stays open; then the box itself.
+        let r = e.command(Command::Undo).unwrap();
+        assert!(r.story.is_some() && r.format.can_undo);
+        assert_eq!(e.doc_objects().unwrap().len(), 1);
+        let r = e.command(Command::Undo).unwrap();
+        assert!(r.story.is_none() && !r.format.can_undo && r.format.can_redo);
+        assert_eq!(e.doc_objects().unwrap().len(), 0);
+    }
     use bo_model::{
         Anchor, Color, Emu, Image, ParaProps, Run, RunContent, RunProps, Shape, ShapeLine,
         TextAnchor, TextBoxLink, Wrap,

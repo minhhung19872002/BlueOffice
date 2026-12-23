@@ -230,7 +230,7 @@ mod tests {
         e
     }
 
-    fn label(o: &DocObject, more: serde_json::Value) -> serde_json::Value {
+    fn label(o: &DocObject, more: &serde_json::Value) -> serde_json::Value {
         let at = o.selection.anchor;
         let mut c =
             serde_json::json!({ "cmd": "setDrawingLabel", "para": at.para, "at": at.offset });
@@ -256,14 +256,14 @@ mod tests {
         let mut e = boxes();
         let shown = text_end(&mut e);
         for o in e.doc_objects().expect("objects") {
-            let r = run(&mut e, &label(&o, serde_json::json!({ "hidden": true })));
+            let r = run(&mut e, &label(&o, &serde_json::json!({ "hidden": true })));
             assert!(r["error"].is_null(), "{r}");
         }
         assert!(text_end(&mut e) < shown, "the text no longer wraps");
         let first = e.doc_objects().expect("objects")[0].clone();
         run(
             &mut e,
-            &label(&first, serde_json::json!({ "name": "Logo & sign" })),
+            &label(&first, &serde_json::json!({ "name": "Logo & sign" })),
         );
 
         let bytes = e.save_docx().expect("save");
@@ -276,7 +276,7 @@ mod tests {
         for x in &o {
             run(
                 &mut again,
-                &label(x, serde_json::json!({ "hidden": false, "name": "Second" })),
+                &label(x, &serde_json::json!({ "hidden": false, "name": "Second" })),
             );
         }
         assert!((text_end(&mut again) - shown).abs() < 0.5);
@@ -296,9 +296,9 @@ mod tests {
         let glb = bo_model3d::glb::write(&bo_model3d::sample::cube());
         e.insert_image(glb, "cube.glb").expect("insert");
         let o = e.doc_objects().expect("objects")[0].clone();
-        let r = run(&mut e, &label(&o, serde_json::json!({ "hidden": true })));
+        let r = run(&mut e, &label(&o, &serde_json::json!({ "hidden": true })));
         assert_eq!(r["error"], "inlinePicture");
-        run(&mut e, &label(&o, serde_json::json!({ "name": "Cube" })));
+        run(&mut e, &label(&o, &serde_json::json!({ "name": "Cube" })));
         assert_eq!(e.doc_objects().expect("objects")[0].name, "Cube");
     }
 

@@ -1,4 +1,4 @@
-//! Arrange › Group of BlueDoc: floating shapes, text boxes and groups become one group
+//! Arrange › Group of BlueDoc: floating shapes, text boxes, pictures and groups become one group
 //! ([MS-ODRAWXML] wordprocessingGroup), and a group comes apart again. Commands
 //! `{"cmd":"groupDrawings","at":[[para, offset], …]}` and `{"cmd":"ungroupDrawing"}` (the group at
 //! the selection), one undo step each.
@@ -424,7 +424,7 @@ mod tests {
     }
 
     #[test]
-    fn a_picture_or_one_object_cannot_be_grouped() {
+    fn one_object_cannot_be_grouped() {
         let mut e = two_shapes();
         let at = objects(&e)[0].0;
         let r = e
@@ -432,5 +432,64 @@ mod tests {
             .expect("command");
         assert!(r.contains("cannotGroup"));
         assert_eq!(objects(&e).len(), 2);
+    }
+
+    #[test]
+    fn two_copies_of_a_picture_and_a_shape_are_grouped_where_they_are() {
+        let mut e = two_shapes();
+        let glb = bo_model3d::glb::write(&bo_model3d::sample::cube());
+        e.insert_image(glb, "cube.glb").expect("picture");
+        // Floating, and once more with the same image further down.
+        run(&mut e, r#"{"cmd":"picturePosition","position":"mc"}"#);
+        let (at, img) = objects(&e)
+            .into_iter()
+            .find(|o| !o.1.media.is_empty())
+            .expect("picture");
+        let mut copy = img.clone();
+        let a = copy.anchor.as_mut().expect("floating");
+        a.h_align = None;
+        a.v_align = None;
+        a.h_relative = "page".into();
+        a.v_relative = "page".into();
+        a.x = super::Emu(914_400);
+        a.y = super::Emu(6_000_000);
+        e.session
+            .as_mut()
+            .expect("session")
+            .replace_drawings(&[(0, at)], vec![img.clone(), copy], Vec::new())
+            .expect("copy");
+        e.relayout().expect("layout");
+        let before = objects(&e);
+        assert_eq!(before.len(), 4);
+        let shown = places(&e);
+        let two: Vec<usize> = (0..4).filter(|i| before[*i].1.media == img.media).collect();
+        assert!(!near(&shown[two[0]], &shown[two[1]]), "{shown:?}");
+        let all: Vec<String> = before.iter().map(|o| format!("[0,{}]", o.0)).collect();
+        run(
+            &mut e,
+            &format!(r#"{{"cmd":"groupDrawings","at":[{}]}}"#, all.join(",")),
+        );
+        assert_eq!(objects(&e).len(), 1);
+        // Written as a group that holds the pictures, and one group again when opened.
+        let bytes = e.save_docx().expect("save");
+        let mut again = Engine::with_bundled_fonts();
+        again.open(&bytes, "g.docx").expect("open");
+        let group = objects(&again);
+        assert_eq!(group.len(), 1);
+        assert!(bo_model::diagram::is_group_name(&group[0].1.media));
+        run(&mut e, r#"{"cmd":"ungroupDrawing"}"#);
+        let after = places(&e);
+        assert_eq!(after.len(), 4);
+        for b in &shown {
+            assert!(
+                after.iter().any(|a| near(a, b)),
+                "{b:?} is not in {after:?}"
+            );
+        }
+        let pictures = objects(&e)
+            .into_iter()
+            .filter(|o| o.1.media == img.media)
+            .count();
+        assert_eq!(pictures, 2);
     }
 }

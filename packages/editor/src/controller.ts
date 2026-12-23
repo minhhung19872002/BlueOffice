@@ -432,6 +432,11 @@ export class DocController {
     }
   }
 
+  /** A drawing object is selected: Ctrl / Shift with a click on another one picks both. */
+  get objectSelected(): boolean {
+    return this.drawing !== null && this.drawArmed === null;
+  }
+
   pointer(e: PagePointer): void {
     const armed = this.drawArmed;
     if (armed) {

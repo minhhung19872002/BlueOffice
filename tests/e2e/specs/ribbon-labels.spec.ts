@@ -2147,3 +2147,49 @@ test('Header & Footer tab moves between stories and sets options', async ({ page
   await page.locator('[data-command="hf.close"]').click();
   await expect(page.getByTestId('hf-bar')).toHaveCount(0);
 });
+
+// Ctrl+click on the page picks a second object; pictures group with shapes.
+test('Ctrl+click on the page picks a shape and a picture, and they are grouped', async ({
+  page,
+}) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1500, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+  const chooser = page.waitForEvent('filechooser');
+  await page.locator('[data-command="insert.image"]').first().click();
+  await (
+    await chooser
+  ).setFiles({
+    name: 'dot.svg',
+    mimeType: 'image/svg+xml',
+    buffer: Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="#c00"/></svg>',
+    ),
+  });
+  await page.getByRole('tab', { name: 'Picture Format', exact: true }).click();
+  await openDocMenu(page, 'picture.positionMenu', 'pictureArrange');
+  await page.locator('[data-place="tl"]').click();
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+  await page.getByTestId('shapes-menu').click();
+  await page.locator('[data-shape-preset="rect"]').click();
+  const shape = await pagePoint(page, 300, 300);
+  await page.mouse.click(shape.x, shape.y);
+  await expect(page.getByRole('tab', { name: 'Shape Format', exact: true })).toBeVisible();
+  const picture = await pagePoint(page, 110, 100);
+  await page.keyboard.down('Control');
+  await page.mouse.click(picture.x, picture.y);
+  await page.keyboard.up('Control');
+  await expect(page.getByTestId('object-frame')).toHaveCount(2);
+  await page.getByRole('tab', { name: 'Shape Format', exact: true }).click();
+  await openDocMenu(page, 'arrange.groupMenu', 'shapeArrange');
+  await page.locator('[data-command="arrange.group"]').click();
+  await expect(page.getByTestId('object-frame')).toHaveCount(0);
+  await openDocMenu(page, 'arrange.groupMenu', 'shapeArrange');
+  await expect(page.locator('[data-command="arrange.ungroup"]')).toHaveAttribute(
+    'aria-disabled',
+    'false',
+  );
+});

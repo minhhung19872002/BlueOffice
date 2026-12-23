@@ -235,7 +235,14 @@ import {
 } from './docRibbonTabs';
 import { noteTarget } from './NextNoteMenu';
 import { BookmarkDialog } from './BookmarkDialog';
-import { AltTextDialog, DocSelectionPane, groupable } from './DocSelectionPane';
+import {
+  AltTextDialog,
+  DocSelectionPane,
+  groupable,
+  keepPicks,
+  objectAt,
+  togglePick,
+} from './DocSelectionPane';
 import {
   headerFooterTab,
   mailingsTab,
@@ -1118,6 +1125,21 @@ function EditorInner({
   // Engine + view lifecycle.
   useEffect(() => {
     if (app !== 'doc' || !viewHost.current) return;
+    // The press that picks an object: its drag and release do nothing else.
+    let pickGesture = false;
+    const pickObjectAt = async (at: { page: number; x: number; y: number }) => {
+      const objects = (await controller.current?.query({ cmd: 'docObjects' }))?.objects ?? [];
+      const hit = objectAt(objects, at);
+      const current = objects.find((o) => o.selected);
+      if (!hit || !current?.floating) return false;
+      const picked = togglePick(store.getState().pickedObjects, hit, current);
+      store.setState({ pickedObjects: picked.length > 1 ? picked : [] });
+      // The selection stays on one of them.
+      const next = picked.at(-1);
+      if (next && !picked.some((o) => o.selected))
+        await controller.current?.run({ cmd: 'selectDrawing', selection: next.selection });
+      return true;
+    };
     const viewOptions: DocumentViewOptions = {
       onPageChange: (page) => {
         if (activePane.current === 0) store.setState({ page });
@@ -1127,6 +1149,24 @@ function EditorInner({
       },
       onInput: handleInput,
       onPointer: (e) => {
+        if (e.type === 'down') pickGesture = false;
+        if (pickGesture) return;
+        // Ctrl / Shift + click on another floating object: both are picked (Arrange › Group).
+        if (
+          e.type === 'down' &&
+          e.count === 1 &&
+          (e.ctrl || e.shift) &&
+          controller.current?.objectSelected
+        ) {
+          pickGesture = true;
+          setMini(null);
+          void pickObjectAt(e).then((hit) => {
+            if (hit) return;
+            controller.current?.pointer(e);
+            controller.current?.pointer({ ...e, type: 'up' });
+          });
+          return;
+        }
         controller.current?.pointer(e);
         if (e.type === 'down') setMini(null);
         // Mouse-up after selecting text: the mini toolbar near the pointer.
@@ -1261,6 +1301,13 @@ function EditorInner({
           ...(r.merge ? { merge: r.merge } : {}),
           ...(r.security ? { security: r.security } : {}),
         });
+        if (store.getState().pickedObjects.length > 0)
+          void controller.current?.query({ cmd: 'docObjects' }).then((q) => {
+            if (q?.objects)
+              store.setState({
+                pickedObjects: keepPicks(store.getState().pickedObjects, q.objects),
+              });
+          });
         // The user's building blocks file changed: keep it through the platform.
         if (r.blocks?.store)
           void platform.offline.put(BLOCK_STORE_KEY, fromBase64(r.blocks.store)).catch(() => {});
@@ -1326,6 +1373,14 @@ function EditorInner({
       controller.current = null;
     };
   }, [app, platform, store, fail, measure, i18nInstance, objectHub, handleInput, activatePane]);
+
+  // The objects picked together are framed on the page.
+  const picks = state.pickedObjects;
+  useEffect(() => {
+    const frames = picks.length > 1 ? picks.flatMap((o) => o.frame ?? []) : [];
+    view.current?.setObjectFrames(frames);
+    splitView.current?.setObjectFrames(frames);
+  }, [picks]);
 
   // Split view (CORE-UI-007): a second page view of the same document, below the first,
   // with its own scroll position and zoom. Edits made in either pane show in both.

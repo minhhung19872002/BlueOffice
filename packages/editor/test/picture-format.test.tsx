@@ -83,10 +83,11 @@ describe('Selection pane', () => {
     ...more,
   });
 
-  it('floating shapes, text boxes and groups can be grouped', () => {
+  it('floating shapes, text boxes, pictures and groups can be grouped', () => {
     expect(groupable([object(1), object(4, { kind: 'textBox' })])).toBe(true);
     expect(groupable([object(1)])).toBe(false);
-    expect(groupable([object(1), object(4, { kind: 'picture' })])).toBe(false);
+    expect(groupable([object(1), object(4, { kind: 'picture' })])).toBe(true);
+    expect(groupable([object(1), object(4, { kind: 'embedded' })])).toBe(false);
     expect(groupable([object(1), object(4, { floating: false })])).toBe(false);
   });
 

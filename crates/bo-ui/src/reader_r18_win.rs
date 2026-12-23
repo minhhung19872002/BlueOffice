@@ -29,39 +29,6 @@ const QUICK: [(&str, &str, &str, bool); 7] = [
 /// BlueReader's Create PDF.
 const CREATE: (&str, &str, &str) = ("menu.create19", "newFile", "pdfRound19.create");
 
-/// Commands of the Comment tab whose rows carry no name when squeezed (the reference's last
-/// column); their names stay as tooltips and in the full-width ribbon.
-const NAMELESS: [&str; 3] = ["comment.fdfMail", "menu.commentOptions", "comment.keep"];
-
-/// Groups of the Comment tab in the order they turn into rows.
-const SQUEEZE_READER: [&[&str]; 4] = [
-    &[
-        "comment.summarize",
-        "comment.import",
-        "menu.commentExport",
-        "comment.fdfMail",
-        "menu.commentOptions",
-        "comment.keep",
-    ],
-    &["menu.drawing", "draw.pencil", "comment.eraser"],
-    &["draw.typewriter", "tool.textbox", "draw.callout"],
-    &["tool.note", "comment.file"],
-];
-const SQUEEZE_EDITOR: [&[&str]; 5] = [
-    &[
-        "cm.summary",
-        "cm.import",
-        "cm.exportMenu",
-        "comment.fdfMail",
-        "menu.commentOptions",
-        "comment.keep",
-    ],
-    &["cm.stamp", "cm.createMenu"],
-    &["cm.drawing", "cm.pencil", "comment.eraser"],
-    &["cm.typewriter", "tool.textbox", "cm.callout"],
-    &["tool.note", "cm.file"],
-];
-
 /// Space added before ribbon items (tab, item, device px at 125 %) so that buttons and
 /// separators stand where the reference reader's and editor's do in a 1500 px window; the
 /// labels' own widths leave drifts of up to 24 px over a tab.
@@ -309,7 +276,7 @@ impl ReaderWindow {
     /// Quick access commands shown in the title bar.
     pub(crate) fn quick18(&self) -> Vec<(&'static str, &'static str)> {
         let shown = self.prefs6.prefs.quick;
-        QUICK
+        let list = QUICK
             .iter()
             .enumerate()
             .filter(|(i, _)| shown & (1 << i) != 0)
@@ -320,7 +287,8 @@ impl ReaderWindow {
                     (q.0, q.1)
                 }
             })
-            .collect()
+            .collect();
+        self.quick_that_fits21(list)
     }
 
     // ---- Ribbon -------------------------------------------------------------------------------
@@ -330,7 +298,7 @@ impl ReaderWindow {
         self.r18.hidden && !self.r18.peek
     }
 
-    /// Lay out the ribbon body: the Comment tab's groups become rows until it fits.
+    /// Lay out the ribbon body; groups fold until it fits (round 21).
     pub(crate) fn lay_ribbon18(&mut self, m: &dyn TextMeasure) {
         if self.ribbon_hidden18() {
             return;
@@ -340,63 +308,7 @@ impl ReaderWindow {
         if !matches!(items.last(), None | Some((_, Kind::Sep))) {
             items.push(("sepEnd", Kind::Sep));
         }
-        let groups: &[&[&str]] = if self.profile.is_some() {
-            &SQUEEZE_EDITOR
-        } else {
-            &SQUEEZE_READER
-        };
-        let comment = items.iter().any(|(id, _)| *id == "comment.fdfMail");
-        let steps = if comment { groups.len() } else { 0 };
-        let first = self.controls.len();
-        let limit = self.size.0 - self.ox18(32.0);
-        for level in 0..=steps {
-            self.controls.truncate(first);
-            let squeezed = squeeze(&items, &groups[..level]);
-            if self.lay_items(&squeezed, m) <= limit {
-                return;
-            }
-        }
-        if comment {
-            // Still too wide: the last group becomes one button with a menu.
-            self.controls.truncate(first);
-            let rest: Vec<_> = squeeze(&items, groups)
-                .into_iter()
-                .filter_map(|(id, kind)| match id {
-                    "comment.fdfMail" => Some((
-                        "menu.comments18",
-                        Kind::Big("commentOptions", "pdfComment12.manage", true),
-                    )),
-                    _ if groups[0].contains(&id) => None,
-                    _ => Some((id, kind)),
-                })
-                .collect();
-            self.lay_items(&rest, m);
-        }
-    }
-
-    /// The commands of the Comment tab's last group, for its one-button form.
-    fn comment_menu18(&self) -> Vec<(&'static str, &'static str)> {
-        let mut v = if self.profile.is_some() {
-            vec![
-                ("cm.summary", "pdfEditor.summarize"),
-                ("cm.import", "pdfComment.import"),
-                ("cm.exportXfdf", "pdfEditor.exportCommentsXfdf"),
-                ("cm.exportHighlights", "pdfEditor.exportHighlights"),
-            ]
-        } else {
-            vec![
-                ("comment.summarize", "pdfComment.summarize"),
-                ("comment.import", "pdfComment.import"),
-                ("comment.exportFdf", "pdfComment.exportFdf"),
-                ("comment.exportXfdf", "pdfComment.exportXfdf"),
-            ]
-        };
-        v.extend([
-            ("comment.fdfMail", "pdfComment12.fdfMail"),
-            ("draw.props", "pdfDraw.properties"),
-            ("panel.comments", "pdfComment.list"),
-        ]);
-        v
+        self.fit_ribbon21(items, m);
     }
 
     /// Space added before ribbon item `id` (logical px), measured on the reference.
@@ -480,13 +392,16 @@ impl ReaderWindow {
         match id {
             "menu.quick18" | "ribbon.toggle" | "menu.docTabs18" => Some(true),
             "file.new18" => Some(self.profile.is_some()),
-            "menu.comments18" => Some(self.showing_doc()),
+            _ if id.starts_with("fold.") => Some(true),
             _ => None,
         }
     }
 
     /// A click on a round 18 button that opens a menu: `true` when it was one.
-    pub(crate) fn click18(&mut self, id: &'static str, r: [f32; 4], _m: &dyn TextMeasure) -> bool {
+    pub(crate) fn click18(&mut self, id: &'static str, r: [f32; 4], m: &dyn TextMeasure) -> bool {
+        if self.click_fold21(id, m) {
+            return true;
+        }
         let item = |label: String, cmd: String, checked: bool| MenuItem {
             label,
             choice: Choice::Command(cmd),
@@ -515,11 +430,6 @@ impl ReaderWindow {
                 ));
                 v
             }
-            "menu.comments18" => self
-                .comment_menu18()
-                .into_iter()
-                .map(|(cmd, key)| item(self.t(key), cmd.to_owned(), false))
-                .collect(),
             "menu.docTabs18" => self
                 .tabs
                 .iter()
@@ -616,20 +526,6 @@ impl ReaderWindow {
             );
         }
     }
-}
-
-/// `items` with the commands of `groups` as rows of small icons and names.
-fn squeeze(items: &[(&'static str, Kind)], groups: &[&[&str]]) -> Vec<(&'static str, Kind)> {
-    items
-        .iter()
-        .map(|&(id, kind)| match kind {
-            Kind::Big(icon, label, drop) if groups.iter().any(|g| g.contains(&id)) => {
-                let label = if NAMELESS.contains(&id) { "" } else { label };
-                (id, Kind::Row(icon, label, drop))
-            }
-            _ => (id, kind),
-        })
-        .collect()
 }
 
 /// Outline of a document tab: rounded at the top, straight sides down to `y + h`.

@@ -4,7 +4,7 @@ use crate::editor_fields12::tests::form_window;
 use crate::editor_tests::{Fixed, Rec};
 use crate::reader_window::r19::Row19;
 use crate::reader_window::Panel;
-use crate::{EditorWindow, Input, Key, Mods};
+use crate::{EditorWindow, Input};
 
 fn press(w: &mut EditorWindow, x: f32, y: f32) {
     w.handle(
@@ -163,7 +163,7 @@ fn find_box_menus_search_bookmarks_and_comments() {
     };
     let t = texts(&mut w);
     assert!(t.iter().any(|t| t == "Advanced Search"), "{t:?}");
-    assert!(!t.iter().any(|t| t == "Appearance"), "{t:?}");
+    assert!(!t.iter().any(|t| t == "Note Style"), "{t:?}");
     let scale = w.view().map(crate::ReaderView::scale);
     w.run("tool.note", &Fixed);
     w.handle(Input::Tick, &Fixed);
@@ -177,11 +177,11 @@ fn find_box_menus_search_bookmarks_and_comments() {
     // It replaces the properties an ended comment tool left.
     w.run("tool.hand", &Fixed);
     w.run("cmt8.props", &Fixed);
-    assert!(texts(&mut w).iter().any(|t| t == "Appearance"));
+    assert!(texts(&mut w).iter().any(|t| t == "Note Style"));
     w.run("search.advanced", &Fixed);
     let t = texts(&mut w);
     assert!(t.iter().any(|t| t == "Advanced Search"), "{t:?}");
-    assert!(!t.iter().any(|t| t == "Appearance"), "{t:?}");
+    assert!(!t.iter().any(|t| t == "Note Style"), "{t:?}");
     w.run("find19.redact", &Fixed);
     assert_eq!(w.form8.len(), 1);
 }
@@ -274,36 +274,16 @@ fn the_format_strip_comes_with_a_comment_tool_and_opens_the_pane() {
 }
 
 #[test]
-fn the_format_pane_sets_the_look_of_new_notes() {
-    let mut w = form_window(1);
-    w.run("tool.note", &Fixed);
-    let strip = w.r.right_pane_rect();
-    press(&mut w, strip[0] + 8.0, strip[1] + 200.0);
-    // The swatch and the opacity box open their menus.
-    for (box_, item) in [
-        ("fmt.cColor", "fmt.cColor.5"),
-        ("fmt.cOpacity", "fmt.cOpacity.50"),
-    ] {
-        w.paint(&mut Rec::default());
-        let h = w.pane.hits.iter().find(|h| h.1 == box_).expect("box").0;
-        press(&mut w, h[0] + 4.0, h[1] + 4.0);
-        assert!(w.r.modal_open(), "{box_}");
-        if box_ == "fmt.cOpacity" {
-            // Drawn over the pane, not under it.
-            let mut rec = Rec::default();
-            w.paint(&mut rec);
-            let last = |t: &str| rec.texts.iter().rposition(|x| x == t);
-            assert!(last("25%") > last("Appearance"), "{:?}", rec.texts);
-        }
-        w.handle(Input::Key(Key::Escape, Mods::default()), &Fixed);
-        w.run(item, &Fixed);
+fn form_commands_need_what_they_work_on() {
+    let plain = crate::editor_tests::window(1);
+    let form = form_window(1);
+    for id in ["form.importData", "form.exportMenu", "form.settings"] {
+        assert!(!plain.r.enabled(id), "{id}");
+        assert!(form.r.enabled(id), "{id}");
     }
-    let mut rec = Rec::default();
-    w.paint(&mut rec);
-    assert!(rec.texts.iter().any(|t| t == "50%"), "{:?}", rec.texts);
-    assert!(!rec.texts.iter().any(|t| t == "Thickness"));
-    let style = w.r.r16.style;
-    let first = crate::reader_window::r16::NoteStyle::default();
-    assert_eq!(style.opacity, 50);
-    assert_ne!(style.colour, first.colour);
+    // Nothing is calculated there, and it is no XFA form.
+    for id in ["form.calcOrder", "form.xfa"] {
+        assert!(!form.r.enabled(id), "{id}");
+    }
+    assert!(plain.r.enabled("form.pageTemplates"));
 }

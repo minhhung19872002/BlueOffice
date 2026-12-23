@@ -105,12 +105,12 @@ fn comment_groups_become_rows_from_the_right() {
         }
     }
     assert!(last < 4);
-    // Narrower than all rows: one button whose menu has the group's commands.
+    // Narrower than all rows: one button that shows the group's commands.
     size(&mut w, 800.0);
-    let b = w.control_rect("menu.comments18").expect("one button");
+    let b = w.control_rect("fold.8").expect("one button");
     assert!(w.control_rect("comment.summarize").is_none());
     click(&mut w, b[0] + 4.0, b[1] + 4.0, 1);
-    assert!(w.menu.is_some());
+    assert!(w.control_rect("comment.summarize").is_some());
 }
 
 #[test]

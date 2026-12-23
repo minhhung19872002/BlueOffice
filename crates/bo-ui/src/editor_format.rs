@@ -35,7 +35,7 @@ const COLORS: [(&str, [u8; 3]); 8] = [
     ("pdfEditor.colors.white", [0xFF, 0xFF, 0xFF]),
 ];
 
-const TEXT: Rgba = Rgba(51, 51, 51, 255);
+pub(crate) const TEXT: Rgba = Rgba(51, 51, 51, 255);
 const MUTED: Rgba = Rgba(160, 160, 160, 255);
 const EDGE: Rgba = Rgba(204, 204, 204, 255);
 const LINE: Rgba = Rgba(224, 224, 224, 255);
@@ -295,7 +295,7 @@ impl EditorWindow {
                 return true;
             }
             "fmt.cColor" => {
-                let cur = self.comment_look15().0;
+                let cur = self.comment.color;
                 let items = COLORS
                     .iter()
                     .enumerate()
@@ -305,7 +305,7 @@ impl EditorWindow {
                 return true;
             }
             "fmt.cOpacity" => {
-                let cur = self.comment_look15().1;
+                let cur = self.comment.opacity;
                 let items = [100, 75, 50, 25]
                     .iter()
                     .map(|v| {
@@ -474,22 +474,14 @@ impl EditorWindow {
                     .and_then(|s| s.parse::<usize>().ok())
                     .and_then(|i| COLORS.get(i))
                 {
-                    if self.note15() {
-                        self.r.r16.style.colour = *c;
-                    } else {
-                        self.comment.color = *c;
-                    }
+                    self.comment.color = *c;
                     return true;
                 }
                 if let Some(v) = cmd
                     .strip_prefix("fmt.cOpacity.")
                     .and_then(|s| s.parse::<f32>().ok())
                 {
-                    if self.note15() {
-                        self.r.r16.style.opacity = v.clamp(5.0, 100.0) as u8;
-                    } else {
-                        self.comment.opacity = (v / 100.0).clamp(0.05, 1.0);
-                    }
+                    self.comment.opacity = (v / 100.0).clamp(0.05, 1.0);
                     return true;
                 }
                 if let Some(v) = cmd
@@ -630,10 +622,12 @@ impl EditorWindow {
                 if !self.split_command(cmd) && !self.image_command(cmd) {
                     self.arrange_command(cmd);
                 }
+            } else if self.command16(cmd) {
+                // The look of text markup and notes (round 16).
             } else if typing
                 || cmd == "fmt.close"
                 || self.comment.tool.is_some()
-                || self.note15()
+                || self.look_kind16().is_some()
                 || (self.object_text_active()
                     && crate::editor_objtext::OBJECT_TEXT_CMDS.contains(&cmd))
             {
@@ -719,9 +713,10 @@ impl EditorWindow {
             [cx - px(4.0), cy - px(4.0), c + px(8.0), c + px(8.0)],
             "fmt.close",
         ));
-        if (self.comment.tool.is_some() || self.note15())
-            && self.edit_tool() != Some(EditTool::Text)
-        {
+        if self.paint_look16(p, x0, y0) {
+            return;
+        }
+        if self.comment.tool.is_some() && self.edit_tool() != Some(EditTool::Text) {
             self.paint_comment_props(p, x0, y0);
             return;
         }
@@ -1031,7 +1026,7 @@ fn icon_at(p: &mut dyn Painter, name: &str, cx: f32, cy: f32, size: f32, ink: Rg
 }
 
 /// A small drop-down triangle with its top-left at (`x`, `y`).
-fn arrow(p: &mut dyn Painter, x: f32, y: f32, w: f32, c: Rgba) {
+pub(crate) fn arrow(p: &mut dyn Painter, x: f32, y: f32, w: f32, c: Rgba) {
     p.path(
         &[
             PathSeg::M(x, y),
@@ -1113,21 +1108,6 @@ impl EditorWindow {
         });
     }
 
-    /// The Note tool is on: the pane sets how new notes look (round 15).
-    fn note15(&self) -> bool {
-        self.comment.tool.is_none() && self.r.current_tool() == crate::reader_window::Tool::Note
-    }
-
-    /// Colour and opacity the pane shows for the current comment tool.
-    fn comment_look15(&self) -> ([u8; 3], f32) {
-        if self.note15() {
-            let s = self.r.r16.style;
-            (s.colour, f32::from(s.opacity) / 100.0)
-        } else {
-            (self.comment.color, self.comment.opacity)
-        }
-    }
-
     /// The Format pane of a comment tool: colour, opacity and line width of new comments.
     fn paint_comment_props(&mut self, p: &mut dyn Painter, x0: f32, y0: f32) {
         let k = self.r.ui_scale();
@@ -1144,15 +1124,9 @@ impl EditorWindow {
             style(17.0),
             TEXT,
         );
-        let note = self.note15();
-        let (color, opacity) = self.comment_look15();
-        let label = if note {
-            "pdfExtra.color"
-        } else {
-            "pdfEditor.fontColor"
-        };
+        let (color, opacity) = (self.comment.color, self.comment.opacity);
         let rows = [
-            ("fmt.cColor", self.t(label), None),
+            ("fmt.cColor", self.t("pdfEditor.fontColor"), None),
             (
                 "fmt.cOpacity",
                 self.t("pdfEditor.opacity"),
@@ -1164,9 +1138,7 @@ impl EditorWindow {
                 Some(format!("{} pt", self.comment.width)),
             ),
         ];
-        // A note has no line.
-        let shown = if note { 2 } else { 3 };
-        for (i, (cmd, label, value)) in rows.into_iter().take(shown).enumerate() {
+        for (i, (cmd, label, value)) in rows.into_iter().enumerate() {
             let y = y0 + px(68.0 + 36.0 * i as f32);
             p.text(&label, x0 + px(20.0), y + px(4.0), style(16.0), TEXT);
             let bx = x0 + px(150.0);
@@ -1201,7 +1173,7 @@ impl EditorWindow {
     }
 }
 
-fn frame(p: &mut dyn Painter, r: [f32; 4], c: Rgba) {
+pub(crate) fn frame(p: &mut dyn Painter, r: [f32; 4], c: Rgba) {
     let (x, y) = (r[0].round() + 0.5, r[1].round() + 0.5);
     let (x1, y1) = ((r[0] + r[2]).round() - 0.5, (r[1] + r[3]).round() - 0.5);
     p.path(

@@ -28,20 +28,22 @@ async function findText(p: Participant, text: string) {
   await q.press('Escape');
 }
 
-/** Clicks a ribbon command, opening the collapsed group that holds it when the ribbon is narrow. */
-async function runCommand(f: FrameLocator, id: string) {
-  const button = f.locator(`[data-command="${id}"]:visible`).first();
-  if (await button.count()) {
+/**
+ * Clicks a ribbon command, opening the collapsed group that holds it when the ribbon is narrow;
+ * `menu` is the split button whose menu has the command.
+ */
+async function runCommand(f: FrameLocator, id: string, menu?: string) {
+  const command = f.locator(`[data-command="${id}"]:visible`).first();
+  const button = menu ? f.locator(`[data-split="${menu}"]:visible button`).last() : command;
+  const click = async () => {
     await button.click();
-    return;
-  }
+    if (menu) await command.click();
+  };
+  if (await button.count()) return click();
   const groups = f.locator('[data-group][data-level="collapsed"]');
   for (let i = 0; i < (await groups.count()); i++) {
     await groups.nth(i).getByRole('button').first().click();
-    if (await button.count()) {
-      await button.click();
-      return;
-    }
+    if (await button.count()) return click();
     await groups.nth(i).getByRole('button').first().click();
   }
   throw new Error(`command ${id} not found in the ribbon`);
@@ -116,7 +118,7 @@ test('a row inserted by one user moves the other user’s cells and references',
   await expect(b.frame.getByLabel('Thanh công thức')).toHaveValue('=J40*2');
   // B inserts a row above row 40.
   await goTo(b.frame, 'J40');
-  await runCommand(b.frame, 'cells.insertRow');
+  await runCommand(b.frame, 'cells.insertRow', 'cells.insert');
   // A sees the value one row lower and its formula following it.
   await goTo(a.frame, 'J41');
   await expect(a.frame.getByLabel('Thanh công thức')).toHaveValue('5');

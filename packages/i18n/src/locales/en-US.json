@@ -6366,6 +6366,14 @@
     "layoutView": "Pages of the sheet",
     "headerArea": "Header — click to edit",
     "footerArea": "Footer — click to edit",
+    "addHeader": "Add header",
+    "addData": "Click to add data",
+    "addFooter": "Add footer",
+    "section": {
+      "left": "left",
+      "center": "centre",
+      "right": "right"
+    },
     "customTitle": "Custom views",
     "saved": "Saved views",
     "none": "No saved views yet.",

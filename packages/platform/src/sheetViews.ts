@@ -70,7 +70,18 @@ export interface PageLayoutPage {
     /** Page position of the first body cell. */
     x: number;
     y: number;
+    /** Column widths and row heights on the page, as runs `[count, points]` of equal ones. */
+    colW: [number, number][];
+    rowH: [number, number][];
   } | null;
+  /** Place of a page of cells: print area, pages before it across and down. */
+  at: [number, number, number] | null;
+  /** Header and footer text with its `&` codes, and the pages it is for. */
+  header: string | null;
+  footer: string | null;
+  hf: 'odd' | 'even' | 'first';
+  /** Not printed: an empty page after the others. */
+  spare: boolean;
 }
 
 /** A custom view of the workbook. */
@@ -119,7 +130,7 @@ export type SheetViewCommand =
       to: number;
     }
   /** → `{ pages: PageLayoutPage[] }`. */
-  | { cmd: 'pageLayout'; sheet: number }
+  | { cmd: 'pageLayout'; sheet: number; spare?: boolean }
   /** → `{ row, col } | null`. */
   | { cmd: 'pageHit'; sheet: number; page: number; x: number; y: number }
   /** → {@link CustomViewInfo}[]. */

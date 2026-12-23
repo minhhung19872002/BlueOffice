@@ -6366,6 +6366,14 @@
     "layoutView": "Các trang của trang tính",
     "headerArea": "Đầu trang — bấm để sửa",
     "footerArea": "Chân trang — bấm để sửa",
+    "addHeader": "Thêm đầu trang",
+    "addData": "Bấm để thêm dữ liệu",
+    "addFooter": "Thêm chân trang",
+    "section": {
+      "left": "trái",
+      "center": "giữa",
+      "right": "phải"
+    },
     "customTitle": "Dạng xem tùy chỉnh",
     "saved": "Các dạng xem đã lưu",
     "none": "Chưa có dạng xem nào.",

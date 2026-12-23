@@ -555,3 +555,93 @@ fn rulers_are_shown_until_turned_off() {
     run(&mut back, on);
     assert!(!part(&mut back).1.contains("showRuler"));
 }
+
+/// Two pages across: their places, the sizes of their cells and the text of their headers.
+#[test]
+fn pages_tell_their_place_their_cells_and_their_header() {
+    let mut e = hundred_rows();
+    e.set_input(0, 0, 14, "far").unwrap();
+    run(
+        &mut e,
+        json!({ "cmd": "setPageSetup", "sheet": 0,
+            "headerFooter": { "oddHeader": "&CReport", "firstFooter": "&LOnce",
+                "differentFirst": true } }),
+    );
+    let r = run(&mut e, json!({ "cmd": "pageLayout", "sheet": 0 }));
+    let pages = r["pages"].as_array().unwrap();
+    // Down, then over (§18.3.1.63 pageOrder).
+    let at: Vec<&Value> = pages.iter().map(|p| &p["at"]).collect();
+    assert_eq!(at[0], &json!([0, 0, 0]));
+    assert_eq!(at[1], &json!([0, 0, 1]));
+    assert_eq!(at[pages.len() / 2], &json!([0, 1, 0]));
+    // 36 rows of 20 pt.
+    assert_eq!(pages[0]["cells"]["rowH"], json!([[36, 20.0]]));
+    let cols = pages[0]["cells"]["colW"].as_array().unwrap();
+    let n: u64 = cols.iter().map(|c| c[0].as_u64().unwrap()).sum();
+    assert_eq!(json!(n - 1), pages[0]["cells"]["c1"]);
+    assert_eq!(pages[0]["footer"], "&LOnce");
+    assert_eq!(
+        (&pages[0]["hf"], &pages[1]["hf"]),
+        (&json!("first"), &json!("odd"))
+    );
+    assert_eq!(pages[1]["header"], "&CReport");
+}
+
+/// The page layout view goes on after the printed pages: a column and a row of empty ones.
+#[test]
+fn empty_pages_stand_beside_and_below_the_printed_ones() {
+    let mut e = hundred_rows();
+    let r = run(
+        &mut e,
+        json!({ "cmd": "pageLayout", "sheet": 0, "spare": true }),
+    );
+    let pages = r["pages"].as_array().unwrap();
+    let at: Vec<(&Value, &Value)> = pages.iter().map(|p| (&p["at"], &p["spare"])).collect();
+    let (no, yes) = (json!(false), json!(true));
+    // Three printed pages, then the fourth below them and four beside.
+    assert_eq!(at.len(), 8);
+    assert_eq!(at[2], (&json!([0, 0, 2]), &no));
+    assert_eq!(at[3], (&json!([0, 0, 3]), &yes));
+    assert_eq!(at[7], (&json!([0, 1, 3]), &yes));
+    let (first, beside) = (&pages[0]["cells"], &pages[4]["cells"]);
+    assert_eq!(
+        beside["c0"].as_u64().unwrap(),
+        first["c1"].as_u64().unwrap() + 1
+    );
+    // Drawn as page 5, but there are three to print.
+    let p = run(
+        &mut e,
+        json!({ "cmd": "printPreview", "sheet": 0, "page": 4, "layout": true }),
+    );
+    assert_eq!(p["pages"], json!(3));
+    assert!(p["page"].is_object());
+}
+
+/// A shape past the last cell with data is printed, on every page it reaches.
+#[test]
+fn a_shape_past_the_data_is_printed_on_the_pages_it_reaches() {
+    let mut e = SheetEngine::with_bundled_fonts();
+    e.new_workbook("Book1.xlsx").unwrap();
+    // Nothing to print, then one page of a cell, then a shape over the edge of that page.
+    let p = json!({ "cmd": "printPreview", "sheet": 0, "page": 0 });
+    assert_eq!(run(&mut e, p.clone())["pages"], json!(0));
+    e.set_input(0, 0, 0, "x").unwrap();
+    assert_eq!(run(&mut e, p.clone())["pages"], json!(1));
+    run(
+        &mut e,
+        json!({ "cmd": "putDrawing", "sheet": 0, "rect": [440, 40, 200, 100],
+            "shape": "rect", "name": "Box" }),
+    );
+    assert_eq!(run(&mut e, p)["pages"], json!(2));
+    for page in 0..2 {
+        let r = run(
+            &mut e,
+            json!({ "cmd": "printPreview", "sheet": 0, "page": page, "layout": true }),
+        );
+        let list = r["page"]["commands"].to_string();
+        assert!(
+            list.contains("path") || list.contains("Path"),
+            "page {page}: {list}"
+        );
+    }
+}

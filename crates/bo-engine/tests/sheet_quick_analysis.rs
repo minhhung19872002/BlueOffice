@@ -81,7 +81,23 @@ fn recommended_charts_follow_the_data() {
     assert!(k.contains(&"stackedColumn".to_owned()));
     for c in r["charts"].as_array().unwrap() {
         let svg = c["svg"].as_str().unwrap();
-        assert!(svg.starts_with("<svg") && svg.contains("120"), "{svg}");
+        // Every tile is drawn 170 high in the proportions asked for (120 : 80), with the data
+        // in the first series' colour.
+        assert!(
+            svg.starts_with("<svg")
+                && svg.contains("viewBox=\"0 0 255 170\" width=\"255\" height=\"170\""),
+            "{svg}"
+        );
+        assert!(svg.contains("#2E6DB4"), "{svg}");
+    }
+    // Clustered columns: three bars a series beside its legend key.
+    let svg = r["charts"][0]["svg"].as_str().unwrap();
+    for color in ["#2E6DB4", "#F28C28"] {
+        assert_eq!(
+            svg.matches(&format!("fill=\"{color}\"")).count(),
+            4,
+            "{svg}"
+        );
     }
     // One series of positive parts: a pie.
     let mut e = book(&[&["Loại", "Số"], &["A", "3"], &["B", "5"], &["C", "2"]]);

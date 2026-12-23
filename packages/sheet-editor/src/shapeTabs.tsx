@@ -83,10 +83,17 @@ const LINES: Record<string, string> = {
   curveDoubleArrow: 'M4 5c8 0 8 14 16 14M16 15l4 4-4 4M8 1L4 5l4 4',
 };
 type ShapeGroup = (typeof SHAPE_GROUPS)[number];
-const LINE_GROUP: ShapeGroup = { id: 'lines', shapes: Object.keys(LINES) };
+const LINE_GROUP: ShapeGroup = {
+  id: 'lines',
+  shapes: Object.keys(LINES).filter((s) => s !== 'textBox'),
+};
+/** The text box is the first of the basic shapes. */
+const PRESET_GROUPS: readonly ShapeGroup[] = SHAPE_GROUPS.map((g) =>
+  g.id === 'basic' ? { ...g, shapes: ['textBox', ...g.shapes] } : g,
+);
 
 /** Shapes to insert: the text box and the lines, then the preset geometries. */
-export const SHEET_SHAPES: readonly string[] = [...LINE_GROUP.shapes, ...PRESET_SHAPES];
+export const SHEET_SHAPES: readonly string[] = ['textBox', ...LINE_GROUP.shapes, ...PRESET_SHAPES];
 
 /** Those on the ribbon itself: three rows of seven, or two of eleven. */
 const SHOWN = [
@@ -232,7 +239,7 @@ function ShapeTiles({
   );
 }
 
-const ALL_GROUPS = [LINE_GROUP, ...SHAPE_GROUPS];
+const ALL_GROUPS = [LINE_GROUP, ...PRESET_GROUPS];
 
 /** Insert Shapes: the usual shapes on the ribbon, all of them under the arrow. */
 function shapesStrip({ t, item }: RibbonTools): RibbonItem {
@@ -586,6 +593,8 @@ export function useShapeFormat(o: ShapeFormatOptions): ShapeFormat {
           id: 'wordArtStyles',
           label: art?.label ?? '',
           smallColumns: true,
+          // Its names go before those of Arrange, as in the desktop spreadsheet.
+          compactFirst: true,
           items: [
             ...(wordArt
               ? [

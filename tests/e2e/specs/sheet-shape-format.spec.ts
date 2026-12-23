@@ -120,6 +120,10 @@ test('a picture takes a style, a border and a size on Picture Format', async ({ 
     page.locator('[role="menu"] img[src^="data:"], [role="menu"] img[src^="blob:"]').nth(3),
   ).toBeVisible();
   await page.keyboard.press('Escape');
+  // The gallery takes the focus and gives it back.
+  await menu(page, 'picture.quickStyles').click();
+  await expect(page.getByTestId('picture.quickStyles-menu-panel')).toBeVisible();
+  await page.keyboard.press('Escape');
   // A picture has a page of its own in the pane, and no text.
   await page.keyboard.press('Control+1');
   await expect(page.getByTestId('format-page-picture')).toBeVisible();
@@ -142,6 +146,22 @@ test('a picture takes a style, a border and a size on Picture Format', async ({ 
   const download = page.waitForEvent('download');
   await page.keyboard.press('Control+s');
   await (await download).saveAs(test.info().outputPath('picture.xlsx'));
+
+  // From a shape, which has a text box, to the picture: the keys still reach the sheet.
+  await tab(page, 'insert').click();
+  await menu(page, 'insert.shapes').click();
+  await command(page, 'insert.shape.ellipse').click();
+  await page.mouse.move(c.x + 800, c.y + 300);
+  await page.mouse.down();
+  await page.mouse.move(c.x + 850, c.y + 340);
+  await page.mouse.move(c.x + 900, c.y + 380);
+  await page.mouse.up();
+  await expect(tab(page, 'shapeFormat')).toHaveCount(1);
+  await page.mouse.click(c.x + 173, c.y + 80);
+  await expect(tab(page, 'pictureFormat')).toHaveCount(1);
+  await page.keyboard.press('Control+1');
+  await expect(page.getByTestId('format-page-picture')).toBeVisible();
+  await page.keyboard.press('Control+z');
 
   // The pages have it too, not a grey stand-in.
   await tab(page, 'view').click();

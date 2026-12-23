@@ -1,6 +1,7 @@
 //! Drawings of the preset shapes for the Shapes galleries, evaluated from the definitions of
 //! ECMA-376 Part 1, Annex D (§20.1.9.18 prstGeom) in a square of 24 units.
 //! `BO_WRITE_ICONS=1 cargo test -p bo-drawingml --test shape_icons` writes them again.
+#![allow(clippy::unwrap_used)]
 
 use bo_drawingml::geom::{eval_preset, Seg};
 use bo_drawingml::preset_names;

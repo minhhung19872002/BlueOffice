@@ -256,6 +256,10 @@ pub enum StyleOp {
     Bevel(f64, f64),
     /// `cam=preset`: 3-D rotation (perspective warp).
     Camera(String),
+    /// `warp=kw,kh,x0,y0,…,x3,y3`: the picture on a plane turned by a camera (BlueSlide):
+    /// size of the drawn box against the picture's, then where its corners (from the top left,
+    /// clockwise) lie in that box (fractions).
+    Warp((f64, f64), [(f64, f64); 4]),
     /// `ish=RRGGBB,alpha,bx,by,dx,dy`: inner shadow (alpha 0..=1; fractions).
     InnerShadow(u32, f64, f64, f64, f64, f64),
     /// `shadow=RRGGBB,alpha,bx,by,px,py`: silhouette of the picture in a colour, blurred,
@@ -302,6 +306,10 @@ pub fn style_ops(id: &str) -> Vec<StyleOp> {
             }
             "soft" if n.len() == 2 => Some(StyleOp::Soft(n[0] / FRAC, n[1] / FRAC)),
             "bevel" if n.len() == 2 => Some(StyleOp::Bevel(n[0] / FRAC, n[1] / FRAC)),
+            "warp" if n.len() == 10 => {
+                let at = |i: usize| (n[i] / FRAC, n[i + 1] / FRAC);
+                Some(StyleOp::Warp(at(0), [at(2), at(4), at(6), at(8)]))
+            }
             "cam" => Some(StyleOp::Camera(v.to_owned())),
             "ish" | "shadow" | "glow" | "refl" => {
                 let parts: Vec<&str> = v.split(',').collect();
@@ -341,7 +349,7 @@ pub fn strip_style(id: &str) -> std::borrow::Cow<'_, str> {
         return std::borrow::Cow::Borrowed(id);
     };
     let own = |t: &str| {
-        ["crop=", "art=", "soft=", "bevel=", "cam=", "ish="]
+        ["crop=", "art=", "soft=", "bevel=", "cam=", "warp=", "ish="]
             .iter()
             .any(|p| t.starts_with(p))
     };

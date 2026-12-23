@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inflateRawSync } from 'node:zlib';
-import { runSlideCommand } from './slideRibbon';
+import { openPresentation, runSlideCommand } from './slideRibbon';
 
 /**
  * SLIDE-SHOW-001: custom shows, show setup, show hyperlinks, presenter tools
@@ -16,10 +16,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const bullets = join(here, '..', '..', 'corpus', 'slide', 'slide-text-bullets.pptx');
 
 async function openDeck(page: Page, path: string) {
-  await page.getByRole('tab', { name: 'Trang đầu' }).click();
-  const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Mở', exact: true }).click();
-  await (await chooser).setFiles(path);
+  await openPresentation(page, path);
   await expect(page.getByTestId('slide-status')).toHaveText(/^Slide 1 \/ \d+$/);
   await expect(page.getByTestId('slide-overlay')).toBeVisible();
 }

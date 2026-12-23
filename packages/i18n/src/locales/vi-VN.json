@@ -19680,5 +19680,26 @@
       "GlowEdges": "Viền sáng",
       "PaintStrokes": "Nét cọ"
     }
+  },
+  "slideObject": {
+    "chartDesign": "Thiết kế biểu đồ",
+    "format": "Định dạng",
+    "sizeOptions": "Kích thước và vị trí",
+    "data": "Dữ liệu",
+    "switchRowColumn": "Đổi hàng/cột",
+    "editData": "Sửa dữ liệu",
+    "type": "Loại",
+    "changeType": "Đổi loại biểu đồ",
+    "currentSelection": "Phần đang chọn",
+    "chartElement": "Phần tử biểu đồ",
+    "formatSelection": "Định dạng phần đang chọn",
+    "rotate": "Xoay",
+    "rotateRight": "Xoay phải 90°",
+    "rotateLeft": "Xoay trái 90°",
+    "flipVertical": "Lật dọc",
+    "flipHorizontal": "Lật ngang",
+    "altTitle": "Văn bản thay thế",
+    "altLabel": "Mô tả đối tượng này cho người không nhìn thấy",
+    "decorative": "Đánh dấu là trang trí"
   }
 }

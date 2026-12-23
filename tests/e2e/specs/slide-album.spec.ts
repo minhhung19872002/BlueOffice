@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deflateSync, inflateRawSync } from 'node:zlib';
-import { runSlideCommand, slideCommand } from './slideRibbon';
+import { openPresentation, runSlideCommand, slideCommand } from './slideRibbon';
 
 /**
  * SLIDE-ALBUM-001: a photo album from picked pictures, slides from an outline
@@ -19,10 +19,7 @@ const presets = join(corpus, 'slide', 'slide-shapes-presets.pptx');
 const headings = join(corpus, 'doc', 'lists-04-heading-linked.docx');
 
 async function openDeck(page: Page, path: string) {
-  await page.getByRole('tab', { name: 'Trang đầu' }).click();
-  const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Mở', exact: true }).click();
-  await (await chooser).setFiles(path);
+  await openPresentation(page, path);
   await expect(page.getByTestId('slide-status')).toHaveText(/^Slide 1 \/ \d+$/);
   await expect(page.getByTestId('slide-overlay')).toBeVisible();
 }
@@ -174,7 +171,7 @@ test('photo album from three pictures: order, captions, one undo step, saved', a
   // The whole album is one undo step.
   await command(page, 'Trang đầu', 'edit.undo');
   await expect(page.getByTestId('slide-status')).toHaveText(/ \/ 3$/);
-  await expect(page.locator('[data-command="edit.undo"]').first()).toBeDisabled();
+  await expect(page.locator('[data-command="qat:edit.undo"]')).toBeDisabled();
   await command(page, 'Trang đầu', 'edit.redo');
   await expect(page.getByTestId('slide-status')).toHaveText(/ \/ 5$/);
 

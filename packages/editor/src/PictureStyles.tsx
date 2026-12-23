@@ -1,5 +1,6 @@
 import { useTranslation } from '@blueoffice/i18n';
 import type { PictureCommand } from '@blueoffice/platform';
+import { StyleStrip } from '@blueoffice/ui';
 import { useState, type CSSProperties, type ReactNode } from 'react';
 import { ColorPalette } from './FontControls';
 import styles from './PictureStyles.module.css';
@@ -105,6 +106,26 @@ function Tile({
     >
       {children}
     </button>
+  );
+}
+
+/** The first quick styles on the ribbon itself, the arrow opening all of them. */
+export function QuickStylesStrip({ send, count = 5 }: { send: Send; count?: number }) {
+  const { t } = useTranslation();
+  return (
+    <StyleStrip
+      label={t('pictureStyles.quick')}
+      choices={QUICK_LOOKS.map((q, i) => ({
+        id: String(i),
+        label: t(`pictureStyles.look.${q.name}`),
+        preview: <Thumb style={lookStyle(q)} reflection={q.reflection} />,
+      }))}
+      count={count}
+      onPick={(id) => send({ cmd: 'pictureQuickStyle', index: Number(id) })}
+      testId="picture.quickStyles-menu"
+    >
+      {(close) => <QuickStylesPanel send={send} close={close} />}
+    </StyleStrip>
   );
 }
 

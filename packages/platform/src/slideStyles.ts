@@ -43,7 +43,20 @@ export type SlideStyleCommand =
   | { cmd: 'replaceFont'; from: string; to: string }
   /** What the Format Shape pane shows of the first selected shape → `shapeFormat` (nothing changes). */
   | { cmd: 'shapeFormat' }
-  | { cmd: 'setShapeBox'; box: SlideShapeBox };
+  | { cmd: 'setShapeBox'; box: SlideShapeBox }
+  /** The selected objects, clockwise about their own centre. */
+  | { cmd: 'turnShapes'; degrees: number }
+  /** Left to right, else top to bottom. */
+  | { cmd: 'flipShapes'; horizontal: boolean }
+  /** Name, alternative text and visibility of any object of the slide. */
+  | {
+      cmd: 'setShapeProps';
+      id: number;
+      name?: string;
+      descr?: string;
+      hidden?: boolean;
+      decorative?: boolean;
+    };
 
 /** Box of a shape before its rotation: points from the slide's corner, degrees clockwise. */
 export interface SlideShapeBox {
@@ -69,6 +82,10 @@ export interface SlideShapeFormat {
   fillable: boolean;
   lineable: boolean;
   lockAspect: boolean;
+  /** Alternative text. */
+  descr: string;
+  /** It needs none. */
+  decorative: boolean;
   /** A picture: width and height in its file, without the parts cropped away. */
   original?: [number, number];
 }

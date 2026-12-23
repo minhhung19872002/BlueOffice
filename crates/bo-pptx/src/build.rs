@@ -859,7 +859,7 @@ fn theme(name: &str) -> String {
         r#"{DECL}<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="{name}"><a:themeElements><a:clrScheme name="{name}"><a:dk1><a:sysClr val="windowText" lastClr="000000"/></a:dk1><a:lt1><a:sysClr val="window" lastClr="FFFFFF"/></a:lt1>{dk2}{lt2}{a1}{a2}{a3}{a4}{a5}{a6}{h}{fh}</a:clrScheme><a:fontScheme name="{name}"><a:majorFont><a:latin typeface="Calibri Light"/><a:ea typeface=""/><a:cs typeface=""/></a:majorFont><a:minorFont><a:latin typeface="Calibri"/><a:ea typeface=""/><a:cs typeface=""/></a:minorFont></a:fontScheme><a:fmtScheme name="{name}"><a:fillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"><a:tint val="50000"/></a:schemeClr></a:solidFill><a:solidFill><a:schemeClr val="phClr"><a:shade val="80000"/></a:schemeClr></a:solidFill></a:fillStyleLst><a:lnStyleLst>{l1}{l2}{l3}</a:lnStyleLst><a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle></a:effectStyleLst><a:bgFillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"><a:tint val="95000"/></a:schemeClr></a:solidFill><a:solidFill><a:schemeClr val="phClr"><a:shade val="90000"/></a:schemeClr></a:solidFill></a:bgFillStyleLst></a:fmtScheme></a:themeElements><a:objectDefaults/><a:extraClrSchemeLst/></a:theme>"#,
         dk2 = clr("dk2", "1F3864"),
         lt2 = clr("lt2", "E7E6E6"),
-        a1 = clr("accent1", "2E75B6"),
+        a1 = clr("accent1", "4472C4"),
         a2 = clr("accent2", "ED7D31"),
         a3 = clr("accent3", "A5A5A5"),
         a4 = clr("accent4", "FFC000"),
@@ -889,26 +889,31 @@ fn ph_shape(
     )
 }
 
+/// `n` hundred-thousandths of `v`: the boxes of the layouts, measured on the slides of the
+/// reference presentation app.
+fn part(v: i64, n: i64) -> i64 {
+    (v * n + 50_000) / 100_000
+}
+
 fn master(w: i64, h: i64) -> String {
-    let m = w / 24;
     let title = ph_shape(
         2,
         "Title Placeholder 1",
         r#"<p:ph type="title"/>"#,
-        m,
-        h / 20,
-        w - 2 * m,
-        h / 6,
+        part(w, 6_875),
+        part(h, 5_324),
+        part(w, 86_250),
+        part(h, 19_329),
         r#" anchor="ctr""#,
     );
     let body = ph_shape(
         3,
         "Text Placeholder 2",
         r#"<p:ph type="body" idx="1"/>"#,
-        m,
-        h / 4,
-        w - 2 * m,
-        h * 2 / 3,
+        part(w, 6_875),
+        part(h, 26_620),
+        part(w, 86_250),
+        part(h, 63_449),
         "",
     );
     let lvl = |n: u8, mar: i64, sz: u32| {
@@ -931,7 +936,6 @@ fn layout(kind: &str, name: &str, shapes: &str) -> String {
 }
 
 fn layouts(w: i64, h: i64) -> [String; 3] {
-    let m = w / 12;
     [
         layout(
             "title",
@@ -940,19 +944,19 @@ fn layouts(w: i64, h: i64) -> [String; 3] {
                 2,
                 "Title 1",
                 r#"<p:ph type="ctrTitle"/>"#,
-                m,
-                h / 4,
-                w - 2 * m,
-                h / 4,
+                part(w, 12_500),
+                part(h, 16_366),
+                part(w, 75_000),
+                part(h, 34_815),
                 r#" anchor="b""#,
             ) + &ph_shape(
                 3,
                 "Subtitle 2",
                 r#"<p:ph type="subTitle" idx="1"/>"#,
-                m,
-                h * 9 / 16,
-                w - 2 * m,
-                h / 5,
+                part(w, 12_500),
+                part(h, 52_523),
+                part(w, 75_000),
+                part(h, 24_143),
                 "",
             )),
         ),
@@ -963,19 +967,19 @@ fn layouts(w: i64, h: i64) -> [String; 3] {
                 2,
                 "Title 1",
                 r#"<p:ph type="title"/>"#,
-                w / 24,
-                h / 20,
-                w - w / 12,
-                h / 6,
+                part(w, 6_875),
+                part(h, 5_324),
+                part(w, 86_250),
+                part(h, 19_329),
                 r#" anchor="ctr""#,
             ) + &ph_shape(
                 3,
                 "Content Placeholder 2",
                 r#"<p:ph idx="1"/>"#,
-                w / 24,
-                h / 4,
-                w - w / 12,
-                h * 2 / 3,
+                part(w, 6_875),
+                part(h, 26_620),
+                part(w, 86_250),
+                part(h, 63_449),
                 "",
             )),
         ),

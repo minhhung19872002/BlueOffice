@@ -31,6 +31,8 @@ import type { OpenedFile } from '@blueoffice/platform';
 export interface OpenHostedOptions {
   /** The shell's platform (web or desktop). */
   platform: Platform;
+  /** Of the text of a new, empty presentation (default: the engine's). */
+  language?: string;
   /** Server base: `""` for same origin, else e.g. `https://office.example.vn`. */
   api: string;
   /** What the relative `collab.url` resolves against (`api`, or the page URL when same origin). */
@@ -126,7 +128,7 @@ export async function openHosted(o: OpenHostedOptions): Promise<HostedEditor> {
   if (file.bytes.length === 0) {
     file = {
       name: file.name,
-      bytes: await blankFile(o.platform, appForFile(file.name), file.name),
+      bytes: await blankFile(o.platform, appForFile(file.name), file.name, o.language),
     };
   }
   // An `.xml` file says which app it belongs to in its content (CORE-FMT-003).

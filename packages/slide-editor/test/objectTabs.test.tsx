@@ -1,0 +1,190 @@
+// @vitest-environment happy-dom
+import { createI18n, I18nextProvider } from '@blueoffice/i18n';
+import type {
+  ChartGallery,
+  PictureCommand,
+  SlideCommand,
+  SlideEditResult,
+} from '@blueoffice/platform';
+import { Ribbon, type RibbonItem, type RibbonTab } from '@blueoffice/ui';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { AltTextDialog } from '../src/altText';
+import { slideGalleryLoader } from '../src/chartStyles';
+import { chartTabs, pictureTab, transposed } from '../src/objectTabs';
+import type { RibbonContext } from '../src/ribbonTabs';
+
+afterEach(cleanup);
+
+const i18n = createI18n('vi-VN');
+const t = i18n.t.bind(i18n);
+const svg = '<svg xmlns="http://www.w3.org/2000/svg"></svg>';
+const gallery: ChartGallery = {
+  styles: [{ id: 'paper', svg }],
+  colors: [{ id: 'monoAccent1', colors: ['#123456'] }],
+  layouts: [{ id: 'layout6', svg }],
+  template: { name: '', kind: 'column' },
+};
+
+const context = (over: Partial<RibbonContext> = {}): RibbonContext => ({
+  t: t as unknown as RibbonContext['t'],
+  item: ((id: string, label: string, icon: ReactNode, size: RibbonItem['size'] = 'large') => ({
+    id,
+    label,
+    icon,
+    size,
+    onSelect: () => undefined,
+  })) as RibbonContext['item'],
+  state: { hasDeck: true, hasText: false, hasSelection: true } as RibbonContext['state'],
+  edit: null,
+  run: vi.fn<(cmd: SlideCommand) => void>(),
+  exec: vi.fn(),
+  slides: [0],
+  ...over,
+});
+const object = { language: 'en-US', size: { width: 72, height: 36 }, onResize: vi.fn() };
+const groups = (tab: RibbonTab) => tab.groups.map((g) => g.id);
+const show = (tab: RibbonTab) =>
+  render(
+    <I18nextProvider i18n={i18n}>
+      <Ribbon tabs={[tab]} />
+    </I18nextProvider>,
+  );
+
+const picture = (send: (c: PictureCommand) => void, artistic = async () => ['QUJD']) =>
+  pictureTab(context(), {
+    ...object,
+    info: null,
+    panels: { gallery: () => null, crop: () => null },
+    send,
+    artistic,
+  });
+
+const chart = (c: RibbonContext, load: () => Promise<ChartGallery | null>) =>
+  chartTabs(c, {
+    ...object,
+    tr: t,
+    load,
+    onSaveTemplate: vi.fn(),
+    element: 'chartArea',
+    onElement: vi.fn(),
+    paneOpen: false,
+  });
+
+describe('Picture Format', () => {
+  it('has the groups of the reference, in its order', () => {
+    expect(groups(picture(vi.fn()))).toEqual([
+      'pictureAdjust',
+      'pictureStyles',
+      'pictureAccessibility',
+      'pictureArrange',
+      'pictureSize',
+    ]);
+  });
+
+  it('a quick style on the ribbon and an artistic effect from its gallery', async () => {
+    const send = vi.fn();
+    show(picture(send));
+    fireEvent.click(screen.getByTestId('picture.quickStyles-menu-strip-0'));
+    expect(send).toHaveBeenLastCalledWith({ cmd: 'pictureQuickStyle', index: 0 });
+    fireEvent.click(screen.getByTestId('picture.artistic-menu'));
+    const blur = await waitFor(() => {
+      const b = document.querySelector<HTMLElement>('[data-artistic="Blur"]');
+      expect(b).toBeTruthy();
+      return b!;
+    });
+    fireEvent.click(blur);
+    expect(send).toHaveBeenLastCalledWith({ cmd: 'pictureArtistic', name: 'artisticBlur' });
+  });
+});
+
+describe('Chart Design and Format', () => {
+  it('has the groups of the reference, in its order', () => {
+    const [design, format] = chart(context(), async () => gallery);
+    expect(groups(design!)).toEqual([
+      'chartLayouts',
+      'chartStyles',
+      'chartData',
+      'chartType',
+      'chartTemplates',
+    ]);
+    expect(groups(format!)).toEqual([
+      'chartSelection',
+      'chartAccessibility',
+      'chartArrange',
+      'chartSize',
+    ]);
+  });
+
+  it('loads the gallery through the slide command channel and applies with setChart', async () => {
+    const sent: SlideCommand[] = [];
+    const load = slideGalleryLoader(async (c) => {
+      sent.push(c);
+      return { chartGallery: gallery } as unknown as SlideEditResult;
+    });
+    const c = context();
+    show(chart(c, load)[0]!);
+    const paper = await screen.findByRole('button', { name: 'Giấy' });
+    expect(sent[0]).toMatchObject({ cmd: 'chartGallery' });
+    fireEvent.click(paper);
+    expect(c.run).toHaveBeenLastCalledWith(
+      expect.objectContaining({ cmd: 'setChart', style: 'paper' }),
+    );
+    fireEvent.click(screen.getByTestId('chart.colors-menu'));
+    fireEvent.click(await screen.findByTestId('chart-colors-monoAccent1'));
+    expect(c.run).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        cmd: 'setChart',
+        colors: 'monoAccent1',
+        texts: expect.objectContaining({ title: 'Tiêu đề biểu đồ' }) as unknown,
+      }),
+    );
+  });
+
+  it('Switch Row/Column turns categories into series and back', () => {
+    const data = {
+      categories: ['Q1', 'Q2', 'Q3'],
+      series: [
+        { name: 'North', values: [1, 2, 3] },
+        { name: 'South', values: [4, null, 6] },
+      ],
+    };
+    const turned = transposed(data);
+    expect(turned).toEqual({
+      categories: ['North', 'South'],
+      series: [
+        { name: 'Q1', values: [1, 4] },
+        { name: 'Q2', values: [2, null] },
+        { name: 'Q3', values: [3, 6] },
+      ],
+    });
+    expect(transposed(turned)).toEqual(data);
+  });
+});
+
+describe('Alt Text', () => {
+  it('saves the description; a decorative object has none', () => {
+    const onSave = vi.fn();
+    const dialog = () =>
+      render(
+        <I18nextProvider i18n={i18n}>
+          <AltTextDialog
+            shape={{ id: 7, descr: 'Old', decorative: false }}
+            onClose={vi.fn()}
+            onSave={onSave}
+          />
+        </I18nextProvider>,
+      );
+    dialog();
+    expect(screen.getByTestId<HTMLTextAreaElement>('alt-text').value).toBe('Old');
+    fireEvent.change(screen.getByTestId('alt-text'), { target: { value: 'A lake' } });
+    fireEvent.click(screen.getByTestId('alt-text-save'));
+    expect(onSave).toHaveBeenLastCalledWith({ id: 7, descr: 'A lake', decorative: false });
+    cleanup();
+    dialog();
+    fireEvent.click(screen.getByTestId('alt-text-decorative'));
+    fireEvent.click(screen.getByTestId('alt-text-save'));
+    expect(onSave).toHaveBeenLastCalledWith({ id: 7, descr: '', decorative: true });
+  });
+});

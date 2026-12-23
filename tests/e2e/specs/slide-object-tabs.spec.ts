@@ -1,0 +1,161 @@
+import { test, expect, type Page } from '@playwright/test';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { deflateSync, inflateRawSync } from 'node:zlib';
+import { openPresentation } from './slideRibbon';
+
+// Picture Format, Chart Design and Format of BlueSlide: every group works on the selected
+// object, is undone in one step and is saved.
+
+const here = dirname(fileURLToPath(import.meta.url));
+const deck = join(here, '..', '..', 'corpus', 'slide', 'slide-text-bullets.pptx');
+test.use({ viewport: { width: 1600, height: 900 } });
+
+const cmd = (page: Page, id: string) => page.locator(`[data-command="${id}"]:visible`).first();
+const menu = (page: Page, id: string) => page.getByTestId(`${id}-menu`).first().click();
+
+/** A 32 × 24 RGB PNG, blue left and orange right. */
+function png(): Buffer {
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type, 'latin1'), data]);
+    let c = 0xffffffff;
+    for (const b of body) {
+      c ^= b;
+      for (let i = 0; i < 8; i++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1;
+    }
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE((c ^ 0xffffffff) >>> 0);
+    return Buffer.concat([len, body, crc]);
+  };
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(32, 0);
+  head.writeUInt32BE(24, 4);
+  head.set([8, 2, 0, 0, 0], 8);
+  const row = Buffer.from([
+    0,
+    ...Array.from({ length: 32 }, (_, x) => (x < 16 ? [20, 60, 200] : [240, 150, 40])).flat(),
+  ]);
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', head),
+    chunk('IDAT', deflateSync(Buffer.concat(Array.from({ length: 24 }, () => row)))),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+/** Text of the zip entries whose name matches. */
+function parts(zip: Buffer, name: RegExp): string {
+  let out = '';
+  let eocd = zip.length - 22;
+  while (zip.readUInt32LE(eocd) !== 0x06054b50) eocd--;
+  let p = zip.readUInt32LE(eocd + 16);
+  for (let i = zip.readUInt16LE(eocd + 10); i > 0; i--) {
+    const [n, x, c] = [28, 30, 32].map((o) => zip.readUInt16LE(p + o)) as [number, number, number];
+    const at = zip.readUInt32LE(p + 42);
+    if (name.test(zip.toString('utf8', p + 46, p + 46 + n))) {
+      const start = at + 30 + zip.readUInt16LE(at + 26) + zip.readUInt16LE(at + 28);
+      const data = zip.subarray(start, start + zip.readUInt32LE(p + 20));
+      out += (zip.readUInt16LE(p + 10) === 0 ? data : inflateRawSync(data)).toString('utf8');
+    }
+    p += 46 + n + x + c;
+  }
+  return out;
+}
+
+async function saved(page: Page): Promise<Buffer> {
+  const download = page.waitForEvent('download');
+  await page.keyboard.press('Control+s');
+  return readFileSync(await (await download).path());
+}
+
+async function start(page: Page): Promise<string[]> {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('/slide');
+  await openPresentation(page, deck);
+  await expect(page.getByTestId('slide-status')).toHaveText(/^Slide 1 \/ \d+$/);
+  await page.keyboard.press('Control+m');
+  await expect(page.getByTestId('slide-status')).toHaveText(/^Slide 2 \/ \d+$/);
+  await page.getByRole('tab', { name: 'Chèn' }).click();
+  return errors;
+}
+
+test('Picture Format: styles, border, effects, artistic effects, rotate, size, alt text; saved', async ({
+  page,
+}) => {
+  const errors = await start(page);
+  const file = join(mkdtempSync(join(tmpdir(), 'bo-e2e-obj-')), 'picture.png');
+  writeFileSync(file, png());
+  const chooser = page.waitForEvent('filechooser');
+  await cmd(page, 'insert.picture').click();
+  await (await chooser).setFiles(file);
+  // The tab comes forward with the new picture.
+  await expect(page.getByRole('tab', { name: 'Định dạng ảnh' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await page.getByTestId('picture.quickStyles-menu-strip-0').click();
+  await menu(page, 'picture.effects');
+  await page.keyboard.press('Escape');
+  await menu(page, 'picture.artistic');
+  const gallery = page.locator('[data-artistic]');
+  await expect(gallery).toHaveCount(23);
+  // Each choice shows the picture itself.
+  await expect(gallery.locator('img')).toHaveCount(23);
+  await page.locator('[data-artistic="PencilSketch"]').click();
+  await menu(page, 'arrange.rotateMenu');
+  await cmd(page, 'arrange.rotate.right').click();
+  await cmd(page, 'format.altText').click();
+  await page.getByTestId('alt-text').fill('Hai màu');
+  await page.getByTestId('alt-text-save').click();
+  await expect(page.getByTestId('alt-text-dialog')).toHaveCount(0);
+
+  const xml = parts(await saved(page), /^ppt\/slides\/slide\d+\.xml$/);
+  expect(xml).toContain('descr="Hai màu"');
+  expect(xml).toContain('rot="5400000"');
+  expect(xml).toContain('artisticPencilSketch');
+  // The first quick style: a white frame and a shadow.
+  expect(xml).toMatch(/<a:ln w="\d+"/);
+  expect(xml).toContain('<a:outerShdw');
+  // One undo step each: text, turn, effect, style.
+  const undo = page.locator('[data-command="qat:edit.undo"]');
+  for (let i = 0; i < 4; i++) await undo.click();
+  const back = parts(await saved(page), /^ppt\/slides\/slide\d+\.xml$/);
+  expect(back).toContain('<p:pic>');
+  for (const s of ['Hai màu', 'rot="5400000"', 'artisticPencilSketch', '<a:outerShdw'])
+    expect(back).not.toContain(s);
+  expect(errors).toEqual([]);
+});
+
+test('Chart Design and Format: row and column switched, type, element, size; saved', async ({
+  page,
+}) => {
+  const errors = await start(page);
+  await cmd(page, 'insert.chart').click();
+  await page.getByTestId('chart-ok').click();
+  await expect(page.getByTestId('chart-dialog')).toHaveCount(0);
+  await page.getByRole('tab', { name: 'Thiết kế biểu đồ' }).click();
+  const series = async () =>
+    (parts(await saved(page), /^ppt\/charts\/chart\d+\.xml$/).match(/<c:ser>/g) ?? []).length;
+  const before = await series();
+  await cmd(page, 'chart.switchRowColumn').click();
+  await expect.poll(series).not.toBe(before);
+  await cmd(page, 'chart.switchRowColumn').click();
+  await expect.poll(series).toBe(before);
+  await menu(page, 'chart.changeType');
+  await cmd(page, 'chart.type.line').click();
+
+  await page.getByRole('tab', { name: 'Định dạng', exact: true }).click();
+  await page.getByTestId('chart-element-box').selectOption('legend');
+  await cmd(page, 'chart.format').click();
+  await expect(page.getByTestId('chart-format-pane')).toBeVisible();
+  await expect(page.getByTestId('cf-legend-pos')).toBeVisible();
+  // A chart does not turn.
+  await expect(page.getByTestId('arrange.rotateMenu-menu').first()).toBeDisabled();
+  expect(parts(await saved(page), /^ppt\/charts\/chart\d+\.xml$/)).toContain('<c:lineChart>');
+  expect(errors).toEqual([]);
+});

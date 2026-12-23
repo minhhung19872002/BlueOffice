@@ -795,7 +795,7 @@ describe('BlueSlideEditor', () => {
     st.sel = [];
     st.chart = true;
     click(12);
-    await waitFor(() => expect(active()).toBe('Biểu đồ'));
+    await waitFor(() => expect(active()).toBe('Thiết kế biểu đồ'));
     expect(ribbon.queryByRole('tab', { name: 'Hình' })).toBeNull();
   });
 
@@ -1696,8 +1696,8 @@ describe('BlueSlideEditor transitions, effects, charts and pictures', () => {
     expect(ins.data?.series[0]!.values[0]).toBe(7.5);
     expect(ins.data?.series[0]!.values[4]).toBeNull();
     // The chart tab edits the selected chart.
-    fireEvent.mouseDown(await screen.findByRole('tab', { name: 'Biểu đồ' }));
-    fireEvent.click(await screen.findByText('Sửa biểu đồ'));
+    fireEvent.mouseDown(await screen.findByRole('tab', { name: 'Thiết kế biểu đồ' }));
+    fireEvent.click(await screen.findByText('Sửa dữ liệu'));
     await screen.findByTestId('chart-dialog');
     expect((screen.getByTestId('chart-title') as HTMLInputElement).value).toBe('Doanh thu');
     fireEvent.change(screen.getByTestId('chart-legend'), { target: { value: 'none' } });
@@ -1743,11 +1743,18 @@ describe('BlueSlideEditor transitions, effects, charts and pictures', () => {
       const { p, saved } = fakePlatform();
       render(<BlueSlideEditor platform={p} language="vi-VN" />);
       await openDeck(p);
-      await pickFromMenu('file.more', 'file.exportPng');
+      const exportPng = async () => {
+        fireEvent.click(screen.getByTestId('file-tab'));
+        const page = await screen.findByTestId('backstage');
+        fireEvent.click(within(page).getByRole('button', { name: 'Xuất' }));
+        const button = page.querySelector('[data-command="file.exportPng"]');
+        fireEvent.click(button!);
+      };
+      await exportPng();
       await screen.findByTestId('export-png-dialog');
       fireEvent.click(screen.getByTestId('export-png-ok'));
       await waitFor(() => expect(saved).toContain('Báo cáo-1.png'));
-      await pickFromMenu('file.more', 'file.exportPng');
+      await exportPng();
       fireEvent.click(await screen.findByTestId('export-png-all'));
       fireEvent.change(screen.getByTestId('export-png-scale'), { target: { value: '1' } });
       fireEvent.click(screen.getByTestId('export-png-ok'));

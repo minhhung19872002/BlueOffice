@@ -1,15 +1,14 @@
 import { expect, test, type Page } from '@playwright/test';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { openPresentation } from './slideRibbon';
 
 // CORE-CHART-004: chartex charts ([MS-ODRAWXML] 2.24) made, edited and kept on a slide.
 const here = dirname(fileURLToPath(import.meta.url));
 const deck = join(here, '..', '..', 'corpus', 'slide', 'slide-text-bullets.pptx');
 
 async function openDeck(page: Page, path: string) {
-  const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Mở', exact: true }).click();
-  await (await chooser).setFiles(path);
+  await openPresentation(page, path);
   await expect(page.getByTestId('slide-status')).toHaveText(/^Slide 1 \/ \d+$/);
   await expect(page.getByTestId('slide-overlay')).toBeVisible();
 }
@@ -34,8 +33,8 @@ test('inserts a waterfall chart on a slide, edits it, saves and reopens it as a 
   await expect(page.getByTestId('selection-box').first()).toBeVisible();
 
   // The chart tab edits the selected chartex chart: same type, new title.
-  await page.getByRole('tab', { name: 'Biểu đồ' }).click();
-  await page.getByText('Sửa biểu đồ').click();
+  await page.getByRole('tab', { name: 'Thiết kế biểu đồ' }).click();
+  await page.locator('[data-command="chart.edit"]').click();
   await expect(page.getByTestId('chart-dialog')).toBeVisible();
   await expect(page.getByTestId('chart-kind')).toHaveValue('waterfall');
   await expect(page.getByTestId('chart-title')).toHaveValue('Dòng tiền');
@@ -55,8 +54,8 @@ test('inserts a waterfall chart on a slide, edits it, saves and reopens it as a 
   const o = await page.getByTestId('slide-overlay').boundingBox();
   expect(o).not.toBeNull();
   await page.mouse.click(o!.x + o!.width / 2, o!.y + o!.height / 2);
-  await page.getByRole('tab', { name: 'Biểu đồ' }).click();
-  await page.getByText('Sửa biểu đồ').click();
+  await page.getByRole('tab', { name: 'Thiết kế biểu đồ' }).click();
+  await page.locator('[data-command="chart.edit"]').click();
   await expect(page.getByTestId('chart-kind')).toHaveValue('funnel');
   await expect(page.getByTestId('chart-title')).toHaveValue('Phễu bán hàng');
   expect(errors).toEqual([]);

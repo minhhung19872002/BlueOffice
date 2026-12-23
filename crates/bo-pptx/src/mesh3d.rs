@@ -83,6 +83,13 @@ impl View {
         ]
     }
 
+    /// Where a point of the front face (z = 0) of a `size` shape is seen, in shape coordinates.
+    pub fn point(&self, p: (f64, f64), size: (f64, f64)) -> (f64, f64) {
+        let (cx, cy) = (size.0 / 2.0, size.1 / 2.0);
+        let (x, y) = self.project(self.apply([p.0 - cx, p.1 - cy, 0.0]));
+        (x + cx, y + cy)
+    }
+
     /// Screen position of a view-space point (relative to the centre of the shape).
     fn project(&self, v: V3) -> (f64, f64) {
         match self.eye {

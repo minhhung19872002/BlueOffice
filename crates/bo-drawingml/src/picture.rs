@@ -9,6 +9,7 @@
 use crate::color::{is_color_element, parse_color, resolve, ColorContext};
 use crate::dom::{attr_int, El};
 use bo_model::picture::{BackgroundMark, BackgroundRemoval, ColorChange, PictureFx};
+use bo_model::picture_style::{PicArtistic, ARTISTIC};
 use bo_model::slide::{Color, XmlElement, XmlNode};
 
 /// [MS-ODRAWXML] extension URI of `a14:imgProps` in `a:blip/a:extLst`.
@@ -458,7 +459,10 @@ pub fn write_background_removal(
                 continue;
             }
             layer.children.retain(|n| !is_removal_effect(n));
-            layer.attrs.retain(|(k, _)| !k.ends_with(":embed"));
+            // An artistic effect is drawn from the same original.
+            if !layer.children.iter().any(is_artistic_effect) {
+                layer.attrs.retain(|(k, _)| !k.ends_with(":embed"));
+            }
         }
         props.children.retain(|n| match n {
             XmlNode::Element(e) => {
@@ -533,7 +537,11 @@ pub fn write_background_removal(
             }
         }
     }
-    // Drop an emptied imgProps extension and an emptied extLst.
+    drop_empty_img_props(children);
+}
+
+/// Drop an emptied imgProps extension and an emptied extLst.
+fn drop_empty_img_props(children: &mut Vec<XmlElement>) {
     if let Some(li) = children.iter().position(|c| c.local() == "extLst") {
         let list = &mut children[li];
         list.children.retain(|n| match n {
@@ -546,6 +554,108 @@ pub fn write_background_removal(
             children.remove(li);
         }
     }
+}
+
+fn is_artistic_effect(n: &XmlNode) -> bool {
+    matches!(n, XmlNode::Element(e) if e.local() == "imgEffect"
+        && e.elements().any(|c| ARTISTIC.iter().any(|a| a.0 == c.local())))
+}
+
+fn img_layers(children: &[XmlElement]) -> impl Iterator<Item = &XmlElement> {
+    children
+        .iter()
+        .filter(|c| c.local() == "extLst")
+        .flat_map(XmlElement::elements)
+        .filter(|e| e.attr("uri") == Some(IMG_PROPS_EXT))
+        .flat_map(XmlElement::elements)
+        .filter(|e| e.local() == "imgProps")
+        .flat_map(XmlElement::elements)
+        .filter(|e| e.local() == "imgLayer")
+}
+
+/// Relationship id of the original of a picture drawn with an effect ([MS-ODRAWXML]
+/// `a14:imgLayer@r:embed`).
+pub fn layer_embed(children: &[XmlElement]) -> Option<String> {
+    img_layers(children).find_map(embed_attr)
+}
+
+/// Artistic effect of a blip ([MS-ODRAWXML] 2.3.1 `a14:imgEffect` child).
+pub fn read_artistic(children: &[XmlElement]) -> Option<PicArtistic> {
+    let e = img_layers(children)
+        .flat_map(XmlElement::elements)
+        .filter(|e| e.local() == "imgEffect")
+        .flat_map(XmlElement::elements)
+        .find(|e| ARTISTIC.iter().any(|a| a.0 == e.local()))?;
+    Some(PicArtistic {
+        name: e.local().to_owned(),
+        attrs: e.attrs.clone(),
+        rendered: None,
+        original: None,
+    })
+}
+
+/// Set the artistic effect of a blip that shows a copy drawn with it, `rid` being the
+/// relationship of the original; `None` removes the effect.
+pub fn write_artistic(children: &mut Vec<XmlElement>, value: Option<(&str, &PicArtistic)>) {
+    if let Some(props) = img_props_mut(children) {
+        for n in &mut props.children {
+            let XmlNode::Element(layer) = n else { continue };
+            if !layer.children.iter().any(is_artistic_effect) {
+                continue;
+            }
+            layer.children.retain(|n| !is_artistic_effect(n));
+            // A removed background is drawn from the same original.
+            if !layer.children.iter().any(is_removal_effect) {
+                layer.attrs.retain(|(k, _)| !k.ends_with(":embed"));
+            }
+        }
+        props.children.retain(|n| match n {
+            XmlNode::Element(e) => {
+                e.local() != "imgLayer" || e.elements().next().is_some() || embed_attr(e).is_some()
+            }
+            XmlNode::Text(_) => true,
+        });
+    }
+    if let Some((rid, art)) = value {
+        if img_props_mut(children).is_none() {
+            let li = children
+                .iter()
+                .position(|c| c.local() == "extLst")
+                .unwrap_or_else(|| {
+                    children.push(El::new("a:extLst").done());
+                    children.len() - 1
+                });
+            let ext = El::new("a:ext")
+                .a("uri", IMG_PROPS_EXT)
+                .child(El::new("a14:imgProps").a("xmlns:a14", NS_A14).done())
+                .done();
+            children[li].children.insert(0, XmlNode::Element(ext));
+        }
+        if let Some(props) = img_props_mut(children) {
+            let prefix = props.name.split(':').next().unwrap_or("a14").to_owned();
+            if !props.elements().any(|e| e.local() == "imgLayer") {
+                props
+                    .children
+                    .push(XmlNode::Element(XmlElement::new(&format!(
+                        "{prefix}:imgLayer"
+                    ))));
+            }
+            let layer = props.children.iter_mut().find_map(|n| match n {
+                XmlNode::Element(e) if e.local() == "imgLayer" => Some(e),
+                _ => None,
+            });
+            if let Some(layer) = layer {
+                layer.attrs.retain(|(k, _)| !k.ends_with(":embed"));
+                layer.attrs.push(("r:embed".into(), rid.to_owned()));
+                let mut e = XmlElement::new(&format!("{prefix}:{}", art.name));
+                e.attrs.clone_from(&art.attrs);
+                layer.children.push(XmlNode::Element(
+                    El::new(&format!("{prefix}:imgEffect")).child(e).done(),
+                ));
+            }
+        }
+    }
+    drop_empty_img_props(children);
 }
 
 /// Relationship id of the SVG picture of a blip ([MS-ODRAWXML] `asvg:svgBlip@r:embed`

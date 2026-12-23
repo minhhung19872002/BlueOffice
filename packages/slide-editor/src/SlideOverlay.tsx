@@ -14,6 +14,7 @@ import type {
 } from '@blueoffice/platform';
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -92,6 +93,8 @@ export interface SlideOverlayProps {
   onNextPlaceholder?: () => void;
   /** What lies over the empty placeholders. */
   covers?: readonly SlideCover[];
+  /** Input language of the keyboard, when known. */
+  inputLanguage?: () => string | undefined;
   /** A button of an empty placeholder (picture, chart, table). */
   onPromptInsert?: (what: PromptInsert, placeholder: number, button: DOMRect) => void;
   /** Mouse-up after selecting text in the edited shape (viewport point; mini toolbar). */
@@ -182,6 +185,7 @@ export function SlideOverlay({
   onTextShortcut,
   onNextPlaceholder,
   covers,
+  inputLanguage,
   onPromptInsert,
   onTextSelectEnd,
   label,
@@ -1012,6 +1016,7 @@ export function SlideOverlay({
           controller={controller}
           onExit={onExitEdit}
           onShortcut={onTextShortcut}
+          inputLanguage={inputLanguage}
           onCell={onStartCellEdit}
           onNextPlaceholder={onNextPlaceholder}
           list={edit?.format.numbering ? 'numbering' : edit?.format.bullets ? 'bullets' : null}
@@ -1043,6 +1048,7 @@ function GridLines({ width, height, step }: { width: number; height: number; ste
 }
 
 interface TextEditorProps {
+  inputLanguage?: () => string | undefined;
   editing: TextEditing;
   textEdit: SlideTextEdit | null;
   /** Bumped after a caret placement with the pointer. */
@@ -1074,6 +1080,7 @@ function TextEditor({
   controller,
   onExit,
   onShortcut,
+  inputLanguage,
   onCell,
   onNextPlaceholder,
   list,
@@ -1139,13 +1146,16 @@ function TextEditor({
         merge: true,
         sel: selection(),
         cell: editing.cell,
+        lang: inputLanguage?.(),
       })
       .finally(() => {
         inflight.current -= 1;
       });
   };
 
-  useEffect(() => {
+  // Before the next key can arrive: one typed between the mount and a later effect would find an
+  // editor without the focus and be lost.
+  useLayoutEffect(() => {
     const ta = ref.current;
     if (!ta) return;
     ta.focus();

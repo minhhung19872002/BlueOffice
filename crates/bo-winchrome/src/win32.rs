@@ -8,16 +8,18 @@
 use crate::PhysRect;
 use std::sync::{Arc, Mutex, Once};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows_sys::Win32::Globalization::LCIDToLocaleName;
 use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    TrackMouseEvent, TME_LEAVE, TME_NONCLIENT, TRACKMOUSEEVENT,
+    GetKeyboardLayout, TrackMouseEvent, TME_LEAVE, TME_NONCLIENT, TRACKMOUSEEVENT,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, EnableMenuItem, GetClientRect, GetSystemMenu,
-    IsWindow, IsZoomed, LoadCursorW, PostMessageW, RegisterClassExW, SetCursor,
-    SetLayeredWindowAttributes, SetMenuDefaultItem, SetWindowPos, TrackPopupMenu, HTMAXBUTTON,
-    HWND_TOP, IDC_ARROW, LWA_ALPHA, MA_NOACTIVATE, MF_BYCOMMAND, MF_ENABLED, MF_GRAYED, SC_CLOSE,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, EnableMenuItem, GetClientRect,
+    GetForegroundWindow, GetGUIThreadInfo, GetSystemMenu, GetWindowThreadProcessId, IsWindow,
+    IsZoomed, LoadCursorW, PostMessageW, RegisterClassExW, SetCursor, SetLayeredWindowAttributes,
+    SetMenuDefaultItem, SetWindowPos, TrackPopupMenu, GUITHREADINFO, HTMAXBUTTON, HWND_TOP,
+    IDC_ARROW, LWA_ALPHA, MA_NOACTIVATE, MF_BYCOMMAND, MF_ENABLED, MF_GRAYED, SC_CLOSE,
     SC_MAXIMIZE, SC_MINIMIZE, SC_MOVE, SC_RESTORE, SC_SIZE, SWP_HIDEWINDOW, SWP_NOACTIVATE,
     SWP_NOOWNERZORDER, SWP_SHOWWINDOW, TPM_RETURNCMD, TPM_RIGHTBUTTON, WM_MOUSEACTIVATE,
     WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP,
@@ -69,6 +71,35 @@ const CLASS: &[u16] = &[
 /// The running Windows build (e.g. 22631), for the Mica fallback.
 pub fn os_build() -> u32 {
     windows_version::OsVersion::current().build
+}
+
+/// Language of the keyboard the person types with (`en-US`), `None` when Windows does not name it.
+///
+/// The keys go to the web view, whose window belongs to another thread than the app's: the
+/// layout is that of the thread owning the focused window.
+pub fn input_language() -> Option<String> {
+    // SAFETY: `info` is a valid out structure with its size set; the handles are only passed on,
+    // and a stale one gives thread 0 (this thread's layout).
+    let layout = unsafe {
+        let front = GetWindowThreadProcessId(GetForegroundWindow(), std::ptr::null_mut());
+        let mut info: GUITHREADINFO = std::mem::zeroed();
+        info.cbSize = std::mem::size_of::<GUITHREADINFO>() as u32;
+        let focus = if GetGUIThreadInfo(front, &raw mut info) != 0 && !info.hwndFocus.is_null() {
+            GetWindowThreadProcessId(info.hwndFocus, std::ptr::null_mut())
+        } else {
+            front
+        };
+        GetKeyboardLayout(focus)
+    };
+    // The low word of the layout is its language identifier.
+    let lang = (layout as usize & 0xffff) as u32;
+    let mut name = [0u16; 85];
+    // SAFETY: the buffer and its length match.
+    let n = unsafe { LCIDToLocaleName(lang, name.as_mut_ptr(), name.len() as i32, 0) };
+    let n = usize::try_from(n).ok()?.checked_sub(1)?;
+    String::from_utf16(name.get(..n)?)
+        .ok()
+        .filter(|s| !s.is_empty())
 }
 
 fn hwnd(h: isize) -> HWND {
@@ -348,5 +379,14 @@ fn show_system_menu_at_screen(parent: isize, x: i32, y: i32) {
         if cmd != 0 {
             post_syscommand(parent, cmd as u32);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_keyboard_has_a_language() {
+        let l = super::input_language();
+        assert!(l.is_none_or(|l| l.len() >= 2 && l.is_ascii()));
     }
 }

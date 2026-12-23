@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EngineHost } from '@blueoffice/platform';
 import { NotesPane, NOTES_MIN } from '../src/NotesPane';
 import { CoverMasks, coverMask, useSlideCovers } from '../src/covers';
+import { useInputLanguage } from '../src/inputLanguage';
 
 afterEach(() => {
   cleanup();
@@ -78,5 +79,19 @@ describe('covers', () => {
     expect(container.querySelector('mask#ph-cover-7 path')?.getAttribute('d')).toBe('M0 0Z');
     rerender(<Probe ids={[7, 8]} />);
     expect(slideCommand.mock.calls).toEqual([[{ cmd: 'slideCovers', slide: 2, ids: [7, 8] }]]);
+  });
+});
+
+describe('useInputLanguage', () => {
+  it('reads the keyboard at start and after a key that may switch it', async () => {
+    let now = 'en-US';
+    const shell = { inputLanguage: vi.fn(async () => now) };
+    const { result } = renderHook(() => useInputLanguage(shell));
+    await waitFor(() => expect(result.current()).toBe('en-US'));
+    now = 'vi-VN';
+    fireEvent.keyUp(window, { key: 'a' });
+    expect(shell.inputLanguage).toHaveBeenCalledTimes(1);
+    fireEvent.keyUp(window, { key: 'Shift' });
+    await waitFor(() => expect(result.current()).toBe('vi-VN'));
   });
 });

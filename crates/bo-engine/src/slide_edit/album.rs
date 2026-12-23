@@ -1,7 +1,7 @@
 //! A new, empty deck for the photo album (SLIDE-ALBUM-001): the album's
 //! pictures are then inserted by the ordinary slide commands.
 //!
-//! `{"cmd":"newDeck","title"}` (a query, also without an open document) answers
+//! `{"cmd":"newDeck","title","lang"}` (a query, also without an open document) answers
 //! `{ file }`: a `.pptx` (base64) with one title slide made from the title
 //! layout (ECMA-376 Part 1, §19.3.1.39 sldLayout, §19.7.15 ST_SlideLayoutType
 //! `title`), its placeholders empty.
@@ -15,6 +15,12 @@ const WIDE: (i64, i64) = (12_192_000, 6_858_000);
 
 /// A deck with one empty title slide; `title` becomes `dc:title`.
 pub fn new_deck(title: &str) -> crate::Result<Vec<u8>> {
+    new_deck_in(title, build::LANG)
+}
+
+/// [`new_deck`] whose text is in `lang` (§19.2.1.8 defaultTextStyle, §21.1.2.3.9 rPr@lang) until
+/// something else is typed.
+pub fn new_deck_in(title: &str, lang: &str) -> crate::Result<Vec<u8>> {
     let spec = DeckSpec {
         width: WIDE.0,
         height: WIDE.1,
@@ -24,8 +30,11 @@ pub fn new_deck(title: &str) -> crate::Result<Vec<u8>> {
         }],
         title: Some(title.to_owned()).filter(|t| !t.is_empty()),
     };
-    let bytes =
+    let mut bytes =
         bo_pptx::build::build_pptx(&spec).map_err(|e| crate::EngineError::Format(e.to_string()))?;
+    if lang != build::LANG && super::typed_lang::valid(lang) {
+        bytes = relabel(&bytes, lang)?;
+    }
     let mut pres = bo_pptx::read_pptx(&bytes)?;
     title_layout_style(&mut pres);
     // The title slide gets the placeholders of its layout.
@@ -37,6 +46,29 @@ pub fn new_deck(title: &str) -> crate::Result<Vec<u8>> {
         pres.slides[0] = slide;
     }
     Ok(bo_pptx::write_pptx(&pres)?)
+}
+
+/// Every text of a package without text of its own, tagged `lang` instead of the template's
+/// language.
+fn relabel(bytes: &[u8], lang: &str) -> crate::Result<Vec<u8>> {
+    let fail = |e: bo_opc::OpcError| crate::EngineError::Format(e.to_string());
+    let mut pkg = bo_opc::Package::read(bytes, &bo_opc::Limits::default()).map_err(fail)?;
+    let (from, to) = (
+        format!(r#"lang="{}""#, build::LANG),
+        format!(r#"lang="{lang}""#),
+    );
+    let changed: Vec<(String, String)> = pkg
+        .parts()
+        .iter()
+        .filter(|p| p.name.starts_with("/ppt/") && p.name.ends_with(".xml"))
+        .filter_map(|p| Some((p.name.clone(), std::str::from_utf8(&p.data).ok()?)))
+        .filter(|(_, s)| s.contains(&from))
+        .map(|(n, s)| (n, s.replace(&from, &to)))
+        .collect();
+    for (name, xml) in changed {
+        pkg.put_part(&name, xml.into_bytes());
+    }
+    pkg.write().map_err(fail)
 }
 
 /// Title and subtitle of the title layout centred, 60 and 24 points, the subtitle without a
@@ -83,7 +115,8 @@ impl crate::Engine {
             return None;
         }
         let title = v.get("title").and_then(|t| t.as_str()).unwrap_or("");
-        Some(new_deck(title).map(|b| {
+        let lang = v.get("lang").and_then(|t| t.as_str());
+        Some(new_deck_in(title, lang.unwrap_or(build::LANG)).map(|b| {
             serde_json::json!({ "file": base64::engine::general_purpose::STANDARD.encode(b) })
                 .to_string()
         }))

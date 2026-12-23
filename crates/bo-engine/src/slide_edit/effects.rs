@@ -200,7 +200,12 @@ pub(super) fn set_effect(list: &mut Vec<Effect>, name: &str, new: Option<XmlElem
 }
 
 /// Replace (or remove) a `spPr` / `bodyPr` child kept in `extra`, keyed by `schema`.
-fn set_extra(extra: &mut Vec<Extra>, schema: &[&str], name: &str, new: Option<XmlElement>) {
+pub(super) fn set_extra(
+    extra: &mut Vec<Extra>,
+    schema: &[&str],
+    name: &str,
+    new: Option<XmlElement>,
+) {
     extra.retain(|e| e.xml.name != name);
     if let Some(xml) = new {
         extra.push(Extra {
@@ -209,6 +214,20 @@ fn set_extra(extra: &mut Vec<Extra>, schema: &[&str], name: &str, new: Option<Xm
         });
         extra.sort_by_key(|e| e.key);
     }
+}
+
+/// §20.1.5.9 scene3d: the camera preset and a light rig (both required by the schema).
+pub(super) fn scene3d(camera: &str) -> XmlElement {
+    let mut sc = XmlElement::new("a:scene3d");
+    push_child(&mut sc, el("a:camera", &[("prst", camera.to_owned())]));
+    push_child(
+        &mut sc,
+        el(
+            "a:lightRig",
+            &[("rig", "threePt".into()), ("dir", "t".into())],
+        ),
+    );
+    sc
 }
 
 fn reflection_el(size: f64, distance: f64) -> XmlElement {
@@ -367,19 +386,7 @@ pub fn cmd_effects(tx: &mut Tx<'_>, sel: &SlideSel, op: &EffectOp) -> R<()> {
             }
             EffectOp::Rotation3d { preset } => {
                 let schema = bo_drawingml::props::SP_PR;
-                let scene = preset.as_ref().map(|p| {
-                    // §20.1.5.1 scene3d: camera + light rig (both required by the schema).
-                    let mut sc = XmlElement::new("a:scene3d");
-                    push_child(&mut sc, el("a:camera", &[("prst", p.clone())]));
-                    push_child(
-                        &mut sc,
-                        el(
-                            "a:lightRig",
-                            &[("rig", "threePt".into()), ("dir", "t".into())],
-                        ),
-                    );
-                    sc
-                });
+                let scene = preset.as_deref().map(scene3d);
                 set_extra(&mut s.props.extra, schema, "a:scene3d", scene);
             }
             EffectOp::TextWarp { preset } => {

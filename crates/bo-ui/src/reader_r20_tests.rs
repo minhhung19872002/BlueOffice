@@ -319,3 +319,14 @@ fn closing_a_changed_document_asks_to_save_it() {
     ));
     assert!(w.close_requested());
 }
+
+#[test]
+fn closing_a_document_made_here_asks_to_save_it() {
+    let mut w = reader();
+    let doc = PdfDocument::open(pdf(1), bo_pdfread::standard_fonts()).expect("pdf");
+    w.open_new(doc, "Untitled.pdf");
+    assert!(!w.close_requested());
+    // The other tab was opened from a file and has no change.
+    let mut w = reader();
+    assert!(w.close_requested());
+}

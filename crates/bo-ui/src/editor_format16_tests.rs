@@ -162,3 +162,12 @@ fn the_pane_greys_when_the_tool_ends_and_dialogs_dim_it() {
         .expect("dimming");
     assert!(dim > back, "{dim} {back}");
 }
+
+#[test]
+fn a_new_document_asks_to_be_saved_when_closed() {
+    let mut w = EditorWindow::new("en-US");
+    let doc = PdfDocument::open(pdf(1), bo_pdfread::standard_fonts()).expect("pdf");
+    w.open_new(doc, "Untitled.pdf");
+    assert!(!w.close_requested());
+    assert!(w.close_box.is_some());
+}

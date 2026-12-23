@@ -84,7 +84,7 @@ impl EditorWindow {
         };
         match self.with_doc(|d| d.embedded_file_bytes(i)) {
             Ok(bytes) if bytes.starts_with(b"%PDF") => {
-                self.push(ReaderRequest::OpenDocument { name, bytes });
+                self.push(ReaderRequest::OpenPart { name, bytes });
             }
             Ok(bytes) => self.push(ReaderRequest::SaveBytes { name, bytes }),
             Err(e) => self.r.set_status(&e),

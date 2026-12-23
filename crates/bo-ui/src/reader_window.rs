@@ -258,6 +258,14 @@ pub enum ReaderRequest {
         /// PDF bytes.
         bytes: Vec<u8>,
     },
+    /// Open a PDF that is part of another one (an attachment, a portfolio file): as it is,
+    /// nothing to save yet.
+    OpenPart {
+        /// Tab name.
+        name: String,
+        /// PDF bytes.
+        bytes: Vec<u8>,
+    },
     /// Show the driver settings of this printer (the Print dialog's Properties); the host
     /// keeps them for printing and passes the paper back ([`ReaderWindow::set_print_paper`]).
     PrinterProperties(String),

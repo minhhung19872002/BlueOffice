@@ -50,6 +50,7 @@ pub mod ops;
 pub mod outline;
 pub mod page_master;
 pub mod picture;
+mod picture_style;
 pub mod present;
 pub mod prompts;
 pub mod record;
@@ -70,6 +71,7 @@ pub mod tabs;
 pub mod text;
 pub mod textures;
 mod to_smartart;
+mod turn;
 mod typed_lang;
 pub mod video;
 pub mod views;
@@ -4329,6 +4331,14 @@ impl Engine {
             .and_then(|v| designer::DesignCommand::parse(&v))
         {
             let r = self.slide_design_command(dc)?;
+            return Ok(serde_json::to_string(&r).unwrap_or_default());
+        }
+        // Picture styles and artistic effects.
+        if let Some(pc) = serde_json::from_str::<serde_json::Value>(json)
+            .ok()
+            .and_then(|v| crate::doc_picstyle::PicStyleCommand::parse(&v))
+        {
+            let r = self.slide_picture_style(&pc)?;
             return Ok(serde_json::to_string(&r).unwrap_or_default());
         }
         if let Some(pc) = serde_json::from_str::<serde_json::Value>(json)

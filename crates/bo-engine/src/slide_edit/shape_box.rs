@@ -56,6 +56,10 @@ pub struct ShapeFormat {
     pub fillable: bool,
     /// It can have an outline and effects of its own.
     pub lineable: bool,
+    /// Alternative text (`cNvPr@descr`).
+    pub descr: String,
+    /// It needs none ([MS-ODRAWXML] `adec:decorative`).
+    pub decorative: bool,
     /// Its proportions are kept.
     pub lock_aspect: bool,
     /// A picture: width and height it has in its file at 96 pixels per inch, without the parts
@@ -175,6 +179,11 @@ pub fn shape_format(pres: &Presentation, sel: &SlideSel) -> Option<ShapeFormat> 
         rotation3d: camera.filter(|c| c != "orthographicFront"),
         fillable: shape.is_some(),
         lineable: props.is_some(),
+        descr: node
+            .nv()
+            .and_then(|nv| nv.descr.clone())
+            .unwrap_or_default(),
+        decorative: node.nv().is_some_and(super::shape_props::is_decorative),
         lock_aspect: ops::node_at(pres, sel.slide, &p.path).is_some_and(aspect_locked),
         original: match node {
             ShapeNode::Picture(x) => super::picture::info_of(pres, sel.slide, x).map(|i| {

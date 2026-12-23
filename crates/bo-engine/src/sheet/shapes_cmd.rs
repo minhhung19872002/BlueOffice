@@ -878,6 +878,18 @@ mod tests {
     #[test]
     fn a_picture_is_cropped_styled_and_drawn_with_an_effect() {
         let mut e = open(&file());
+        // The menu of the artistic effects only reads: the picture as it is, then each effect.
+        let r = format(
+            &mut e,
+            &[0],
+            &json!({ "cmd": "pictureArtisticPreviews", "size": 24 }),
+        );
+        assert_eq!(r["changed"], false, "{r}");
+        let previews = r["result"]["picture"]["previews"].as_array().unwrap();
+        assert_eq!(
+            previews.len(),
+            crate::doc_picstyle::artistic_names().count() + 1
+        );
         let [x, y, w, h] = rect(&list(&mut e)[0]);
         let r = format(
             &mut e,

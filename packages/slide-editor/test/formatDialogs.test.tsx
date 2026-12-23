@@ -9,7 +9,9 @@ import type {
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { BackgroundPane } from '../src/format/BackgroundPane';
 import { FormatShapePane } from '../src/format/FormatShapePane';
+import { cropOf, placeOf } from '../src/format/PicturePage';
 import {
   ParagraphDialog,
   ReplaceFontsDialog,
@@ -118,6 +120,7 @@ describe('Format Shape pane', () => {
     line: {
       fill: { kind: 'none' },
       width: 1,
+      compound: 'sng',
       dash: 'solid',
       cap: 'flat',
       join: 'round',
@@ -130,20 +133,26 @@ describe('Format Shape pane', () => {
     rotation3d: null,
     fillable: true,
     lineable: true,
+    lockAspect: false,
   };
   const palette: SlidePaintPalette = {
     theme: [{ colors: [{ rgb: '4472C4', scheme: 'accent1', transparency: 0 }] }],
     patterns: [{ preset: 'pct5', tile: [128, 0, 0, 0, 8, 0, 0, 0] }],
   };
   const one = answer({ selection: [{ id: 4 }] as SlideEditResult['selection'] });
-  const pane = (f: SlideShapeFormat = shape, pick: string | null = null) => {
+  const pane = (
+    f: SlideShapeFormat = shape,
+    pick: string | null = null,
+    more: Partial<SlideEditResult> = {},
+  ) => {
     const run = vi.fn();
     show(
       <FormatShapePane
         edit={one}
-        query={() => Promise.resolve(answer({ shapeFormat: f, paintPalette: palette }))}
+        query={() => Promise.resolve(answer({ shapeFormat: f, paintPalette: palette, ...more }))}
         run={run}
         pickPicture={() => Promise.resolve(pick)}
+        clipboardPicture={() => Promise.resolve('Q0xJUA==')}
       />,
     );
     return run;
@@ -200,6 +209,140 @@ describe('Format Shape pane', () => {
         fill: { kind: 'picture', data: 'UE5H' },
       }),
     );
+  });
+
+  it('fills with a texture and with the picture on the clipboard', async () => {
+    const textures = [
+      { id: 'paper', png: 'QQ==' },
+      { id: 'oak', png: 'Qg==' },
+    ];
+    const run = pane(shape, null, { textures });
+    fireEvent.click(await screen.findByTestId('format-fill-picture'));
+    await waitFor(() =>
+      expect(run.mock.lastCall?.[0]).toMatchObject({
+        fill: { kind: 'picture', data: 'QQ==', tile: { sx: 100, algn: 'tl' } },
+      }),
+    );
+    cleanup();
+    const fill = {
+      kind: 'picture' as const,
+      offsets: [0, 0, 0, 0] as [number, number, number, number],
+      transparency: 20,
+      rotate: true,
+    };
+    const next = pane({ ...shape, fill }, null, { textures });
+    fireEvent.click(await screen.findByTestId('format-fill-texture'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Oak' }));
+    expect(next.mock.lastCall?.[0]).toMatchObject({
+      fill: { data: 'Qg==', transparency: 20, tile: { flip: 'none' } },
+    });
+    fireEvent.click(screen.getByTestId('format-fill-clipboard'));
+    await waitFor(() =>
+      expect(next.mock.lastCall?.[0]).toEqual({
+        cmd: 'setShapeFill',
+        fill: { ...fill, data: 'Q0xJUA==' },
+      }),
+    );
+  });
+
+  it('draws compound and gradient outlines and an inner shadow', async () => {
+    const line = { ...shape.line, fill: { kind: 'solid' as const, color: orange } };
+    const run = pane({ ...shape, line });
+    fireEvent.click(await screen.findByTestId('format-section-line'));
+    fireEvent.click(screen.getByTestId('format-line-compound'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Thick and thin' }));
+    expect(run).toHaveBeenLastCalledWith({
+      cmd: 'setShapeLine',
+      line: { compound: 'thickThin' },
+    });
+    fireEvent.click(screen.getByTestId('format-line-gradient'));
+    expect(run.mock.lastCall?.[0]).toMatchObject({ line: { fill: { kind: 'gradient' } } });
+    fireEvent.click(screen.getByTestId('format-page-effects'));
+    if (!screen.queryByTestId('format-shadow-presets'))
+      fireEvent.click(screen.getByTestId('format-section-shadow'));
+    fireEvent.click(screen.getByTestId('format-shadow-presets'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Inside, towards 45°' }));
+    expect(run.mock.lastCall?.[0]).toMatchObject({
+      cmd: 'setShapeEffect',
+      effect: { kind: 'shadow', inner: true, angle: 45 },
+    });
+  });
+
+  it('keeps the proportions and scales from the original size', async () => {
+    const run = pane({ ...shape, lockAspect: true, original: [288, 144] });
+    fireEvent.click(await screen.findByTestId('format-page-size'));
+    const scale = screen.getByTestId<HTMLInputElement>('format-scale-w');
+    expect(scale.value).toBe('50');
+    fireEvent.change(scale, { target: { value: '100' } });
+    fireEvent.blur(scale);
+    expect(run).toHaveBeenLastCalledWith({
+      cmd: 'setShapeBox',
+      box: { ...shape.box, w: 288, h: 144 },
+    });
+    fireEvent.click(screen.getByTestId('format-lock-aspect'));
+    expect(run).toHaveBeenLastCalledWith({ cmd: 'setLockAspect', on: false });
+    fireEvent.click(screen.getByTestId('format-reset-size'));
+    expect(run).toHaveBeenLastCalledWith({
+      cmd: 'setShapeBox',
+      box: { ...shape.box, w: 288, h: 144 },
+    });
+  });
+
+  it('changes the colours of a picture and what its crop shows', async () => {
+    const picture = {
+      fx: { bright: 20_000 },
+      crop: [25_000, 0, 25_000, 0],
+    } as unknown as SlideEditResult['picture'];
+    const run = pane({ ...shape, original: [144, 72] }, null, { picture });
+    fireEvent.click(await screen.findByTestId('format-page-picture'));
+    const contrast = await screen.findByTestId('format-picture-contrast');
+    fireEvent.change(contrast, { target: { value: '-30' } });
+    fireEvent.blur(contrast);
+    expect(run).toHaveBeenLastCalledWith({
+      cmd: 'pictureFx',
+      fx: { bright: 20_000, contrast: -30_000 },
+    });
+    fireEvent.click(screen.getByTestId('format-section-crop'));
+    const width = screen.getByTestId<HTMLInputElement>('format-crop-picture-w');
+    expect(width.value).toBe('4');
+    fireEvent.change(width, { target: { value: '2' } });
+    fireEvent.blur(width);
+    expect(run).toHaveBeenLastCalledWith({
+      cmd: 'pictureCrop',
+      crop: [0, 0, 0, 0],
+      keepFrame: true,
+    });
+    const crop: [number, number, number, number] = [0.1, 0.2, 0.3, 0.05];
+    cropOf(shape.box, placeOf(shape.box, crop)).forEach((v, i) => expect(v).toBeCloseTo(crop[i]!));
+  });
+
+  it('formats the background of one slide or of all', async () => {
+    const run = vi.fn();
+    const fill = { kind: 'solid' as const, color: orange };
+    const query = () =>
+      Promise.resolve(answer({ backgroundFormat: { fill, own: true }, paintPalette: palette }));
+    const onHide = vi.fn();
+    show(
+      <BackgroundPane
+        edit={one}
+        slide={0}
+        sources={{ query, file: () => Promise.resolve(null) }}
+        run={run}
+        hidden={false}
+        onHide={onHide}
+        onReset={() => undefined}
+      />,
+    );
+    fireEvent.click(await screen.findByTestId('format-background-all'));
+    expect(run).toHaveBeenLastCalledWith({ cmd: 'setBackgroundPaint', fill, all: true });
+    expect(screen.queryByTestId('format-background-fill-none')).toBeNull();
+    fireEvent.click(screen.getByTestId('format-background-fill-pattern'));
+    expect(run.mock.lastCall?.[0]).toMatchObject({
+      cmd: 'setBackgroundPaint',
+      fill: { kind: 'pattern', fg: orange },
+    });
+    fireEvent.click(screen.getByTestId('format-background-hide'));
+    expect(onHide).toHaveBeenCalled();
   });
 
   it('adds an effect when one of its numbers is set', async () => {

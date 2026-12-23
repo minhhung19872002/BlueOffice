@@ -2,7 +2,16 @@
 import { useTranslation } from '@blueoffice/i18n';
 import type { SlidePaintColor, SlidePaintPalette } from '@blueoffice/platform';
 import { Popover } from '@blueoffice/ui';
-import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
+import { ChevronDown, ChevronRight } from 'lucide-react';
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import styles from './format.module.css';
 
 /** Lengths as people write them: inches in American English, else centimetres. */
@@ -294,15 +303,80 @@ export function cssOf(c: SlidePaintColor): string {
 const sameColor = (a: SlidePaintColor, b: SlidePaintColor) =>
   a.scheme === b.scheme && a.lumMod === b.lumMod && a.lumOff === b.lumOff && a.rgb === b.rgb;
 
+export const scheme = (name: string, lumMod?: number, lumOff?: number): SlidePaintColor => ({
+  rgb: '',
+  scheme: name,
+  ...(lumMod === undefined ? {} : { lumMod }),
+  ...(lumOff === undefined ? {} : { lumOff }),
+  transparency: 0,
+});
+
+/** `c` as the palette draws it (a colour made here has no `rgb` yet). */
+export function drawn(c: SlidePaintColor, palette: SlidePaintPalette | null): SlidePaintColor {
+  if (c.rgb) return c;
+  const same = palette?.theme
+    .flatMap((x) => x.colors)
+    .find((x) => x.scheme === c.scheme && x.lumMod === c.lumMod && x.lumOff === c.lumOff);
+  return { ...c, rgb: same?.rgb ?? '808080' };
+}
+
+/** Arrows, Enter and letters belong to the field of a pane, not to the shape on the slide. */
+export function paneKeys(e: KeyboardEvent) {
+  const plainKey = !e.ctrlKey && !e.metaKey && !/^(F\d+|Escape)$/.test(e.key);
+  if (plainKey || e.key.startsWith('Arrow')) e.stopPropagation();
+}
+
+/** A section of a pane that folds away. */
+export function Section({
+  id,
+  title,
+  open: first = false,
+  children,
+}: {
+  id: string;
+  title: string;
+  open?: boolean;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(first);
+  const body = useId();
+  return (
+    <section className={styles.section}>
+      <button
+        type="button"
+        className={styles.fold}
+        data-testid={`format-section-${id}`}
+        aria-expanded={open}
+        aria-controls={body}
+        onClick={() => setOpen((o) => !o)}
+      >
+        {open ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
+        {title}
+      </button>
+      {open && (
+        <div id={body} className={styles.body}>
+          {children}
+        </div>
+      )}
+    </section>
+  );
+}
+
 /** Theme colours with their lighter and darker variants, the standard ones, any other. */
 export function ColorPalette({
   palette,
   value,
+  standard = STANDARD,
   onPick,
+  onMore,
 }: {
   palette: SlidePaintPalette | null;
   value: SlidePaintColor | null;
+  /** Colours under those of the theme. */
+  standard?: readonly string[];
   onPick: (c: SlidePaintColor) => void;
+  /** More Colours… opens the caller's picker (one that outlives a menu). */
+  onMore?: () => void;
 }) {
   const { t } = useTranslation();
   const own = useRef<HTMLInputElement>(null);
@@ -328,7 +402,13 @@ export function ColorPalette({
   const columns = palette?.theme.map((x) => x.colors) ?? [];
   const rows = columns[0]?.length ?? 0;
   return (
-    <div className={styles.palette}>
+    // The text being edited keeps the focus.
+    <div
+      className={styles.palette}
+      onMouseDown={(e) => {
+        if (!(e.target instanceof HTMLInputElement)) e.preventDefault();
+      }}
+    >
       <div className={styles.heading}>{t('slideFormat.themeColors')}</div>
       <div className={styles.swatches}>
         {Array.from({ length: rows }, (_, r) => columns.map((c) => c[r]!))
@@ -336,16 +416,27 @@ export function ColorPalette({
           .map((c) => swatch(c, name(c)))}
       </div>
       <div className={styles.heading}>{t('slideFormat.standardColors')}</div>
-      <div className={styles.swatches}>{STANDARD.map((c) => swatch(plain(c), `#${c}`))}</div>
-      <label className={styles.more}>
-        {t('slideFormat.moreColors')}
-        <input
-          ref={own}
-          type="color"
+      <div className={styles.swatches}>{standard.map((c) => swatch(plain(c), `#${c}`))}</div>
+      {onMore ? (
+        <button
+          type="button"
+          className={styles.moreButton}
           data-testid="palette-more"
-          defaultValue={`#${(value?.rgb ?? '000000').toLowerCase()}`}
-        />
-      </label>
+          onClick={onMore}
+        >
+          {t('slideFormat.moreColors')}
+        </button>
+      ) : (
+        <label className={styles.more}>
+          {t('slideFormat.moreColors')}
+          <input
+            ref={own}
+            type="color"
+            data-testid="palette-more"
+            defaultValue={`#${(value?.rgb ?? '000000').toLowerCase()}`}
+          />
+        </label>
+      )}
     </div>
   );
 }

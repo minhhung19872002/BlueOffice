@@ -356,6 +356,7 @@ import { SlideStageMirror, ThumbDescription, thumbLabel, useSlideOutline } from 
 import { DesignIdeasPane } from './designIdeas';
 import { FormatShapePane } from './format/FormatShapePane';
 import type { PaletteLoader } from './format/ShapeColorMenu';
+import { BackgroundPane } from './format/BackgroundPane';
 import { ParagraphDialog, ReplaceFontsDialog } from './formatDialogs';
 import { registerStyleTools, shapeStyleGroups, type GalleryLoader } from './styleTools';
 import { SlideTraining, helpTab, recordTab } from './recordHelpTabs';
@@ -2203,6 +2204,12 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
     const f = await platform.files.openFile(['.png', '.jpg', '.jpeg', '.gif']);
     return f ? pictureBase64(f.bytes) : null;
   }, [platform]);
+  const clipboardPicture = useCallback(async () => {
+    const read = platform.clipboard.read?.bind(platform.clipboard);
+    const c = read ? await read().catch(() => null) : null;
+    if (!c?.image) setStatus(t('slideFormat.noClipboardPicture'));
+    return c?.image ? pictureBase64(c.image) : null;
+  }, [platform, setStatus, t]);
   const openChart = useCallback(() => {
     const c = ctrl.last?.chart;
     if (c) setChartDialog({ mode: 'edit', initial: chartDraftOf(c) });
@@ -3366,6 +3373,15 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
       isEnabled: (s) => s.hasSelection || formatOpen,
       isChecked: () => formatOpen,
       run: () => setFormatOpen((o) => !o),
+    });
+    // The pane shows the background while no object is selected.
+    reg.register({
+      id: 'design.formatBackground',
+      isEnabled: (s) => s.hasDeck && !s.pageMaster,
+      run: () => {
+        run({ cmd: 'select', ids: [] });
+        setFormatOpen(true);
+      },
     });
     reg.register({
       id: 'edit.replaceFonts',
@@ -4769,7 +4785,7 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
       updates: !!platform.updates,
     };
     return [
-      ...(state.masterView ? [masterTab(t, item, state, run)] : []),
+      ...(state.masterView ? [masterTab(t, item, state, run, rc.palette)] : []),
       ...(state.pageMaster ? [pageMasterTab(t, item, state.pageMaster)] : []),
       stacked(
         homeTab(rc, {
@@ -6050,17 +6066,42 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
                 ? [
                     {
                       id: 'formatShape',
-                      title: t('slideFormat.shape'),
-                      icon: <Shapes size={14} aria-hidden />,
-                      content: (
-                        <FormatShapePane
-                          edit={edit}
-                          query={queryResult}
-                          run={run}
-                          pickPicture={pickPictureData}
-                          slideSize={[slideSize.width, slideSize.height]}
-                        />
+                      title: t(
+                        state.hasSelection || state.pageMaster
+                          ? state.isPicture
+                            ? 'slideFormat.formatPicture'
+                            : 'slideFormat.shape'
+                          : 'slideFormat.formatBackground',
                       ),
+                      icon: <Shapes size={14} aria-hidden />,
+                      content:
+                        state.hasSelection || state.pageMaster ? (
+                          <FormatShapePane
+                            edit={edit}
+                            query={queryResult}
+                            run={run}
+                            pickPicture={pickPictureData}
+                            clipboardPicture={clipboardPicture}
+                            slideSize={[slideSize.width, slideSize.height]}
+                          />
+                        ) : (
+                          <BackgroundPane
+                            edit={edit}
+                            slide={shown}
+                            master={!!state.masterView}
+                            sources={{
+                              query: queryResult,
+                              file: pickPictureData,
+                              clipboard: clipboardPicture,
+                            }}
+                            run={run}
+                            hidden={!!state.hideGraphics}
+                            onHide={() =>
+                              exec(`design.hideGraphics.${state.hideGraphics ? 'off' : 'on'}`)
+                            }
+                            onReset={() => exec('design.resetBackground')}
+                          />
+                        ),
                     } satisfies TaskPaneDef,
                   ]
                 : []),

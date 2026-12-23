@@ -450,3 +450,144 @@ fn undoing_theme_effects_draws_the_slides_again() {
         r["dirty"]
     );
 }
+
+#[test]
+fn text_takes_theme_colours_and_follows_the_theme() {
+    let mut e = open();
+    a_rect(&mut e);
+    run(&mut e, &json!({"cmd":"setText","text":"Hello"}));
+    let accent = json!({"rgb":"","scheme":"accent2","lumMod":60,"lumOff":40,"transparency":0});
+    for highlight in [false, true] {
+        run(
+            &mut e,
+            &json!({"cmd":"formatText","format":{"kind":"themeColor","highlight":highlight,"color":accent}}),
+        );
+    }
+    let f = run(&mut e, &json!({"cmd":"state"}))["format"].clone();
+    assert_eq!(f["color"], f["highlight"]);
+    // The highlight is drawn.
+    let page = serde_json::to_value(e.page(0).unwrap()).unwrap();
+    let marks = page["commands"].as_array().unwrap().iter();
+    assert_eq!(marks.filter(|c| c["op"] == "fillRect").count(), 1);
+    let xml = slide_xml(&e);
+    assert!(
+        xml.contains("<a:highlight><a:schemeClr val=\"accent2\">"),
+        "{xml}"
+    );
+    // The run and the end of the paragraph.
+    assert_eq!(xml.matches("<a:lumMod val=\"60000\"/>").count(), 4);
+}
+
+/// XML of the first slide as saved.
+fn slide_xml(e: &Engine) -> String {
+    let bytes = e.save_pptx().unwrap();
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+    let mut out = String::new();
+    std::io::Read::read_to_string(&mut zip.by_name("ppt/slides/slide1.xml").unwrap(), &mut out)
+        .unwrap();
+    out
+}
+
+#[test]
+fn an_outline_is_compound_and_shaded_and_a_shadow_lies_inside() {
+    let mut e = open();
+    a_rect(&mut e);
+    let color = |s: &str| json!({"rgb":"","scheme":s,"transparency":0});
+    let fill = json!({"kind":"gradient","angle":90,"rotate":true,
+        "stops":[{"pos":0,"color":color("accent1")},{"pos":100,"color":color("accent2")}]});
+    run(
+        &mut e,
+        &json!({"cmd":"setShapeLine","line":{"width":9,"compound":"thickThin","fill":fill}}),
+    );
+    let shadow = json!({"kind":"shadow","inner":true,"color":color("tx1"),"size":100,"blur":5,"angle":45,"distance":4});
+    run(&mut e, &json!({"cmd":"setShapeEffect","effect":shadow}));
+    let mut e = reopen(&e);
+    run(&mut e, &json!({"cmd":"selectAll"}));
+    let xml = slide_xml(&e);
+    assert!(xml.contains("cmpd=\"thickThin\""), "{xml}");
+    assert!(xml.contains("<a:innerShdw blurRad=\"63500\" dist=\"50800\" dir=\"2700000\">"));
+    let page = serde_json::to_string(&e.page(0).unwrap()).unwrap();
+    assert!(page.contains("blurPath"), "the inner shadow is drawn");
+    // An outer shadow takes its place, and clearing removes either.
+    let ids = run(&mut e, &json!({"cmd":"state"}))["selection"].clone();
+    let last = ids.as_array().unwrap().last().unwrap()["id"].clone();
+    run(&mut e, &json!({"cmd":"select","ids":[last]}));
+    let f = shape(&mut e);
+    assert_eq!(f["line"]["compound"], "thickThin");
+    assert_eq!(f["line"]["fill"]["kind"], "gradient");
+    assert_eq!(f["effects"][0]["inner"], true);
+    let mut outer = shadow;
+    outer["inner"] = json!(false);
+    run(&mut e, &json!({"cmd":"setShapeEffect","effect":outer}));
+    let f = shape(&mut e);
+    assert_eq!(f["effects"].as_array().unwrap().len(), 1);
+    assert!(f["effects"][0].get("inner").is_none());
+    run(&mut e, &json!({"cmd":"clearShapeEffect","effect":"shadow"}));
+    assert_eq!(shape(&mut e)["effects"], json!([]));
+}
+
+#[test]
+fn columns_and_proportions_are_set() {
+    let mut e = open();
+    a_rect(&mut e);
+    assert_eq!(shape(&mut e)["lockAspect"], false);
+    run(&mut e, &json!({"cmd":"setLockAspect","on":true}));
+    run(
+        &mut e,
+        &json!({"cmd":"setTextBox","to":{"columns":3,"columnGap":18}}),
+    );
+    let f = shape(&mut e);
+    assert_eq!(f["lockAspect"], true);
+    assert_eq!(
+        (&f["textBox"]["columns"], &f["textBox"]["columnGap"]),
+        (&json!(3), &json!(18.0))
+    );
+    let xml = slide_xml(&e);
+    assert!(xml.contains("<a:spLocks noChangeAspect=\"1\"/>"), "{xml}");
+    assert!(xml.contains("numCol=\"3\" spcCol=\"228600\""), "{xml}");
+    run(&mut e, &json!({"cmd":"setLockAspect","on":false}));
+    assert_eq!(shape(&mut e)["lockAspect"], false);
+}
+
+#[test]
+fn the_background_takes_every_fill_and_textures() {
+    let mut e = open();
+    let get =
+        |e: &mut Engine| run(e, &json!({"cmd":"backgroundFormat"}))["backgroundFormat"].clone();
+    let before = get(&mut e);
+    assert_eq!(before["own"], false);
+    assert_eq!(before["fill"]["kind"], "solid");
+    let fill = json!({"kind":"solid","color":{"rgb":"","scheme":"accent3","transparency":0}});
+    run(&mut e, &json!({"cmd":"setBackgroundPaint","fill":fill}));
+    let now = get(&mut e);
+    assert_eq!(
+        (&now["own"], &now["fill"]["color"]["scheme"]),
+        (&json!(true), &json!("accent3"))
+    );
+    let textures = run(&mut e, &json!({"cmd":"textures"}))["textures"].clone();
+    assert_eq!(textures.as_array().unwrap().len(), 12);
+    let tile = json!({"tx":3,"ty":0,"sx":50,"sy":50,"algn":"ctr","flip":"x"});
+    run(
+        &mut e,
+        &json!({"cmd":"setBackgroundPaint","all":true,"fill":{"kind":"picture","data":textures[0]["png"],
+            "tile":tile,"offsets":[0,0,0,0],"transparency":10,"rotate":true}}),
+    );
+    run(&mut e, &json!({"cmd":"goTo","slide":1}));
+    let now = get(&mut e);
+    assert_eq!(now["fill"]["tile"]["flip"], "x");
+    // One step back for every slide; a colour takes the picture out of the file.
+    // Undo goes back to the slide the command was given on.
+    run(&mut e, &json!({"cmd":"undo"}));
+    assert_eq!(get(&mut e)["fill"]["kind"], "solid");
+    run(&mut e, &json!({"cmd":"goTo","slide":1}));
+    assert_eq!(get(&mut e)["own"], false);
+    run(&mut e, &json!({"cmd":"redo"}));
+    run(
+        &mut e,
+        &json!({"cmd":"setBackgroundPaint","all":true,"fill":fill}),
+    );
+    let zip = zip::ZipArchive::new(std::io::Cursor::new(e.save_pptx().unwrap())).unwrap();
+    assert!(!zip
+        .file_names()
+        .any(|n| n.is_ok_and(|n| n.starts_with("ppt/media/"))));
+}

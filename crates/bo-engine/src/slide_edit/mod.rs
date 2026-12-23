@@ -17,6 +17,7 @@ pub mod action;
 pub mod album;
 pub mod anim_build;
 pub mod anim_text;
+pub mod background;
 pub mod build;
 pub mod chart;
 pub mod clip;
@@ -65,6 +66,7 @@ pub mod spell;
 pub mod style_cmds;
 pub mod table;
 pub mod text;
+pub mod textures;
 mod to_smartart;
 pub mod video;
 pub mod views;
@@ -1470,6 +1472,12 @@ pub struct SlideEditResult {
     /// Answer of `paintPalette`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub paint_palette: Option<Box<shape_paint::PaintPalette>>,
+    /// Answer of `backgroundFormat`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub background_format: Option<Box<background::BackgroundFormat>>,
+    /// Answer of `textures`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub textures: Vec<textures::Texture>,
 }
 
 /// System clipboard content of a copy: plain text and a PNG (base64).
@@ -6079,16 +6087,6 @@ impl Engine {
                 }
                 _ => (None, false),
             };
-            let lock_aspect = match n {
-                ShapeNode::Picture(pic) => pic
-                    .nv
-                    .drawing_props
-                    .as_ref()
-                    .and_then(|d| d.child("a:picLocks"))
-                    .and_then(|l| l.attr("noChangeAspect"))
-                    .is_none_or(|v| v == "1" || v == "true"),
-                _ => false,
-            };
             selection.push(ShapeInfo {
                 id: nv.id,
                 name: nv.name.clone(),
@@ -6099,7 +6097,7 @@ impl Engine {
                     .placeholder
                     .as_ref()
                     .map(|ph| ph.kind.clone().unwrap_or_else(|| "obj".into())),
-                lock_aspect,
+                lock_aspect: shape_box::aspect_locked(n),
                 editable_text: editable,
                 equation: has_equation(n),
             });
@@ -6287,6 +6285,8 @@ impl Engine {
             fonts_used: None,
             shape_format: None,
             paint_palette: None,
+            background_format: None,
+            textures: Vec::new(),
         })
     }
 }

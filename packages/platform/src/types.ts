@@ -2228,6 +2228,7 @@ export type SlideTextFormat =
     }
   | { kind: 'size' | 'sizeBy'; points: number }
   | { kind: 'color' | 'highlight'; hex: string | null }
+  | { kind: 'themeColor'; highlight?: boolean; color: import('./slidePaint').SlidePaintColor }
   | { kind: 'font'; typeface: string }
   | { kind: 'align'; align: SlideAlign }
   | { kind: 'level'; delta: number }
@@ -3324,6 +3325,10 @@ export interface SlideEditResult {
   shapeFormat?: import('./slideStyles').SlideShapeFormat;
   /** Answer of `paintPalette`. */
   paintPalette?: import('./slidePaint').SlidePaintPalette;
+  /** Answer of `backgroundFormat`. */
+  backgroundFormat?: import('./slidePaint').SlideBackgroundFormat;
+  /** Answer of `textures`. */
+  textures?: import('./slidePaint').SlideTexture[];
 }
 
 // ---------------------------------------------------------------- services

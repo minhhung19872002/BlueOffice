@@ -336,6 +336,25 @@ test('BlueSlide: ribbon, File screen, dialogs, task panes, themes', async ({ pag
   await page.getByTestId('format-page-effects').click();
   await page.getByTestId('format-section-shadow').click();
   await scan(page, 'slide pane Format Shape effects');
+  await page.getByTestId('format-page-paint').click();
+  await page.getByTestId('format-fill-picture').click();
+  await page.getByTestId('format-fill-texture').click();
+  await expect(page.locator('[data-tile="oak"]')).toBeVisible();
+  await scan(page, 'slide pane Format Shape textures');
+  await page.keyboard.press('Escape');
+  await tab(page, 'Thiết kế');
+  await page.getByTestId('design.backgroundMenu-menu').first().click();
+  await cmd(page, 'design.formatBackground').click();
+  await expect(page.getByTestId('format-background')).toBeVisible();
+  await scan(page, 'slide pane Format Background');
+  // A picture of the slide itself.
+  const buffer = await page.getByTestId('slide-stage').screenshot();
+  const photo = page.waitForEvent('filechooser');
+  await run(page, 'Chèn', 'insert.picture');
+  await (await photo).setFiles({ name: 'photo.png', mimeType: 'image/png', buffer });
+  await page.getByTestId('format-page-picture').click();
+  await page.getByTestId('format-section-crop').click();
+  await scan(page, 'slide pane Format Picture');
   // It stays open: the themes are scanned with it.
   await themes(page, 'slide', async () => {
     await scanDialog(page, 'slide Insert chart (theme)', () => run(page, 'Chèn', 'insert.chart'));

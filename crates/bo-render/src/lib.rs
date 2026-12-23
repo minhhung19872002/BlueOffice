@@ -10,7 +10,7 @@
 
 pub mod diff;
 pub mod image;
-mod linefmt;
+pub mod linefmt;
 pub mod metafile;
 mod page_fill;
 mod textfx;

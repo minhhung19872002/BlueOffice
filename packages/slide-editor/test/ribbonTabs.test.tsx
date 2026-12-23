@@ -28,9 +28,8 @@ const context = (over: Partial<RibbonContext> = {}): RibbonContext => ({
   ...over,
 });
 
-const home = (desktop: boolean) =>
+const home = () =>
   homeTab(context(), {
-    desktop,
     painterOn: false,
     canCopy: false,
     fontBox: null,
@@ -44,28 +43,32 @@ const commands = (tab: RibbonTab) =>
   tab.groups.flatMap((g) => g.items.flatMap((i) => [i.id, ...(i.menu ?? []).map((m) => m.id)]));
 
 describe('BlueSlide ribbon tabs', () => {
-  it('Home: the desktop app has no File and no History group', () => {
-    const order = ['clipboard', 'slides', 'font', 'paragraph', 'drawing', 'find'];
-    expect(groups(home(true)).slice(0, order.length)).toEqual(order);
-    expect(groups(home(false)).slice(0, order.length + 2)).toEqual(['file', 'history', ...order]);
+  it('Home: files and undo are in the File screen and the title bar', () => {
+    expect(groups(home())).toEqual([
+      'clipboard',
+      'slides',
+      'font',
+      'paragraph',
+      'drawing',
+      'find',
+      'voice',
+    ]);
   });
 
-  it('Home: on the desktop Clipboard, Slides and Drawing name only their large buttons', () => {
+  it('Home: Clipboard, Slides and Drawing name only their large buttons', () => {
     const small = (tab: RibbonTab) =>
       tab.groups
         .filter((g) => ['clipboard', 'slides', 'drawing'].includes(g.id))
         .flatMap((g) => g.items.filter((i) => i.size === 'small'));
-    expect(small(home(true)).map((i) => i.id)).toEqual(small(home(false)).map((i) => i.id));
-    expect(small(home(true)).length).toBeGreaterThan(6);
-    for (const i of small(home(true))) {
+    expect(small(home()).length).toBeGreaterThan(6);
+    for (const i of small(home())) {
       expect(i.labelled, i.id).toBe(false);
       expect(i.icon, i.id).toBeTruthy();
     }
-    expect(small(home(false)).some((i) => i.labelled)).toBe(true);
   });
 
   it('Home: the slide commands without a button are in the menu of New slide', () => {
-    const slides = home(true).groups.find((g) => g.id === 'slides')!;
+    const slides = home().groups.find((g) => g.id === 'slides')!;
     const menu = slides.items.find((i) => i.id === 'slide.new')!.menu!.map((m) => m.id);
     for (const id of ['slide.duplicate', 'slide.delete', 'slide.hide', 'slide.moveUp'])
       expect(menu).toContain(id);
@@ -78,12 +81,12 @@ describe('BlueSlide ribbon tabs', () => {
   });
 
   it('small buttons stand in columns except where a group has two rows', () => {
-    const tab = stacked(home(true));
+    const tab = stacked(home());
     for (const g of tab.groups) expect(!!g.smallColumns, g.id).toBe(!g.items.some((i) => i.row));
   });
 
   it('no command id twice in a tab', () => {
-    for (const tab of [home(true), home(false)]) {
+    for (const tab of [home(), stacked(home())]) {
       const ids = tab.groups.flatMap((g) => g.items.map((i) => i.id));
       expect(new Set(ids).size).toBe(ids.length);
     }

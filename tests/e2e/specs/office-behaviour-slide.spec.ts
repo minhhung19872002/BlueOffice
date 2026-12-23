@@ -790,11 +790,11 @@ test.describe('File, View, status bar', () => {
     await page.getByTestId('thumb-2').click();
     await expect(notes).toHaveValue('Ghi chú của tôi');
     await tab(page, 'Trang đầu');
-    await expect(command(page, 'edit.undo')).toBeEnabled();
-    await command(page, 'edit.undo').click();
+    await expect(command(page, 'qat:edit.undo')).toBeEnabled();
+    await command(page, 'qat:edit.undo').click();
     await expect(notes).toHaveValue('');
-    await expect(command(page, 'edit.redo')).toBeEnabled();
-    await command(page, 'edit.redo').click();
+    await expect(command(page, 'qat:edit.redo')).toBeEnabled();
+    await command(page, 'qat:edit.redo').click();
     await expect(notes).toHaveValue('Ghi chú của tôi');
   });
 

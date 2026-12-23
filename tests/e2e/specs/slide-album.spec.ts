@@ -39,6 +39,7 @@ async function saveAndReopen(page: Page, name: string): Promise<Buffer> {
   const bytes = readFileSync(await (await download).path());
   const copy = join(mkdtempSync(join(tmpdir(), 'bo-e2e-album-')), name);
   writeFileSync(copy, bytes);
+  await page.goto('/slide');
   await openDeck(page, copy);
   return bytes;
 }
@@ -174,7 +175,7 @@ test('photo album from three pictures: order, captions, one undo step, saved', a
   // The whole album is one undo step.
   await command(page, 'Trang đầu', 'edit.undo');
   await expect(page.getByTestId('slide-status')).toHaveText(/ \/ 3$/);
-  await expect(page.locator('[data-command="edit.undo"]').first()).toBeDisabled();
+  await expect(page.locator('[data-command="qat:edit.undo"]')).toBeDisabled();
   await command(page, 'Trang đầu', 'edit.redo');
   await expect(page.getByTestId('slide-status')).toHaveText(/ \/ 5$/);
 

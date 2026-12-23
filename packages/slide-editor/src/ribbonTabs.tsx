@@ -482,7 +482,7 @@ export function stacked(tab: RibbonTab): RibbonTab {
 }
 
 /**
- * Desktop Home: the small buttons of these groups show only their icon (the name is in the
+ * Home: the small buttons of these groups show only their icon (the name is in the
  * tooltip), as the desktop presentation app does, so Shapes and Arrange keep their large buttons.
  */
 const ICON_ONLY_GROUPS = ['clipboard', 'slides', 'drawing'];
@@ -640,8 +640,6 @@ function colorIcon(name: string, hex: string | null | undefined, fallback: strin
 }
 
 export interface HomeOptions {
-  /** Desktop: Save, Undo and Redo are in the title bar and files in the File screen. */
-  desktop: boolean;
   painterOn: boolean;
   /** Shapes or slides are selected. */
   canCopy: boolean;
@@ -651,7 +649,7 @@ export interface HomeOptions {
   onClipboardPane: () => void;
 }
 
-/** The Home tab. */
+/** The Home tab. Save, Undo and Redo are in the title bar, files in the File screen. */
 export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
   const { t, item, state, edit, run, exec } = c;
   const { named, tiny, split, drop, control } = kit(c);
@@ -741,7 +739,6 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
     id: 'home',
     label: t('ribbon.tabs.home'),
     groups: [
-      ...(o.desktop ? [] : webFileGroups(c)),
       {
         id: 'clipboard',
         label: t('slideEditor.groupClipboard'),
@@ -982,34 +979,7 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
       },
     ],
   };
-  return o.desktop ? { ...tab, groups: tab.groups.map(iconOnly) } : tab;
-}
-
-/** Files and history on the web, where no title bar or menu of the desktop app has them. */
-function webFileGroups(c: RibbonContext): RibbonGroup[] {
-  const { t } = c;
-  const { named, tiny, drop } = kit(c);
-  return [
-    {
-      id: 'file',
-      label: t('slideEditor.groupFile'),
-      items: [
-        named('file.new', t('commands.file.new')),
-        named('file.open', t('slideEditor.open')),
-        named('file.save', t('slideEditor.save')),
-        drop('file.more', t('slideEditor.export'), 'file.exportPdf', fileItems(c)),
-      ],
-    },
-    {
-      id: 'history',
-      label: t('slideEditor.groupHistory'),
-      // Icons only (an item that brings its icon hides its name): Home stays whole at 1366 px.
-      items: [
-        tiny('edit.undo', t('slideEditor.undo'), { icon: <Icon name="edit.undo" /> }),
-        tiny('edit.redo', t('slideEditor.redo'), { icon: <Icon name="edit.redo" /> }),
-      ],
-    },
-  ];
+  return { ...tab, groups: tab.groups.map(iconOnly) };
 }
 
 function fileItems({ t, item }: RibbonContext): RibbonItem[] {

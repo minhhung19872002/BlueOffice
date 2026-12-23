@@ -4834,7 +4834,6 @@ function SlideEditorInner({
       ...(state.pageMaster ? [pageMasterTab(t, item, state.pageMaster)] : []),
       stacked(
         homeTab(rc, {
-          desktop: platform.kind === 'desktop',
           painterOn: !!painter,
           canCopy: state.hasSelection || panelUsed,
           fontBox: fontBox('slide-font'),
@@ -5999,6 +5998,9 @@ function SlideEditorInner({
                     onClick={() => exec('file.new')}
                   >
                     {t('slideEditor.newDeck')}
+                  </button>{' '}
+                  <button type="button" onClick={() => exec('file.open')}>
+                    {t('slideEditor.open')}
                   </button>
                 </div>
               )}

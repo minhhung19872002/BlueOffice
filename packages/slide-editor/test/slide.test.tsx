@@ -1743,11 +1743,18 @@ describe('BlueSlideEditor transitions, effects, charts and pictures', () => {
       const { p, saved } = fakePlatform();
       render(<BlueSlideEditor platform={p} language="vi-VN" />);
       await openDeck(p);
-      await pickFromMenu('file.more', 'file.exportPng');
+      const exportPng = async () => {
+        fireEvent.click(screen.getByTestId('file-tab'));
+        const page = await screen.findByTestId('backstage');
+        fireEvent.click(within(page).getByRole('button', { name: 'Xuất' }));
+        const button = page.querySelector('[data-command="file.exportPng"]');
+        fireEvent.click(button!);
+      };
+      await exportPng();
       await screen.findByTestId('export-png-dialog');
       fireEvent.click(screen.getByTestId('export-png-ok'));
       await waitFor(() => expect(saved).toContain('Báo cáo-1.png'));
-      await pickFromMenu('file.more', 'file.exportPng');
+      await exportPng();
       fireEvent.click(await screen.findByTestId('export-png-all'));
       fireEvent.change(screen.getByTestId('export-png-scale'), { target: { value: '1' } });
       fireEvent.click(screen.getByTestId('export-png-ok'));

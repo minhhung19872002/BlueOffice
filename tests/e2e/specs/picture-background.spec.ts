@@ -241,8 +241,8 @@ test('BlueSlide: remove the background of a picture, undo / redo, saved', async 
   await (await chooser).setFiles(file);
   await removeBackground(page);
   // One undo step: undo and redo the removal.
-  await command(page, 'Trang đầu', 'edit.undo');
-  await command(page, 'Trang đầu', 'edit.redo');
+  await command(page, 'Trang đầu', 'qat:edit.undo');
+  await command(page, 'Trang đầu', 'qat:edit.redo');
   const download = page.waitForEvent('download');
   await page.keyboard.press('Control+s');
   const zip = zipEntries(readFileSync(await (await download).path()));

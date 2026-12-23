@@ -225,10 +225,14 @@ test.describe('Window', () => {
   }) => {
     await openDeck(page);
     await page.getByTestId('thumb-2').click();
-    const border = (n: number) =>
-      page.getByTestId(`thumb-${n}`).evaluate((e) => getComputedStyle(e).borderTopColor);
-    expect(await border(2)).not.toBe(await border(1));
-    expect(await border(1)).toBe('rgba(0, 0, 0, 0)');
+    // The frame of the current slide is drawn around its picture.
+    const frame = (n: number) =>
+      page
+        .getByTestId(`thumb-${n}`)
+        .locator('canvas')
+        .evaluate((e) => getComputedStyle(e).outline);
+    await expect.poll(() => frame(2)).toContain('2px');
+    expect(await frame(1)).toContain('1px');
     // While a slide is dragged over another, that one shows the drop line.
     const dt = await page.evaluateHandle(() => new DataTransfer());
     await page.getByTestId('thumb-1').dispatchEvent('dragstart', { dataTransfer: dt });

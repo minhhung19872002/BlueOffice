@@ -238,7 +238,7 @@ function semantic(theme: ThemeName): Semantic {
     hover: light ? 'rgba(27, 36, 48, 0.06)' : 'rgba(227, 233, 241, 0.08)',
     active: light ? 'rgba(27, 36, 48, 0.12)' : 'rgba(227, 233, 241, 0.16)',
     focus: light ? BRAND : '#7FB0FF',
-    'canvas-bg': light ? '#e3e7ee' : '#0d1015',
+    'canvas-bg': light ? '#e6e6e6' : '#0d1015',
     brand: light ? '#1A5FCC' : '#173B73',
     'brand-strong': light ? '#154FA9' : '#102C57',
     'brand-contrast': light ? '#ffffff' : '#E8EEF7',

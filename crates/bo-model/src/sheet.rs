@@ -1912,9 +1912,10 @@ pub struct SheetDiagram {
     pub moved: bool,
 }
 
-/// A group of shapes on a sheet: an `xdr:grpSp` (ECMA-376 Part 1, §20.5.2.17) in a two-cell
-/// anchor (§20.5.2.33) — what "Convert to shapes" makes of a diagram (CORE-SMART-004), or a
-/// group of preset shapes with text read from the file.
+/// A group of shapes on a sheet: an `xdr:grpSp` (ECMA-376 Part 1, §20.5.2.17) in an anchor
+/// (§20.5.2.33) — what "Convert to shapes" makes of a diagram (CORE-SMART-004) — or an object
+/// read from the file: a group, a picture (§20.5.2.25 pic), a shape (§20.5.2.29 sp) or a
+/// connector (§20.5.2.13 cxnSp).
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SheetShapeGroup {
@@ -1925,10 +1926,26 @@ pub struct SheetShapeGroup {
     pub from: CellRef,
     /// Bottom-right anchor cell (`None`: one-cell anchor).
     pub to: Option<CellRef>,
+    /// Offset into the top-left cell, (column, row) in EMU (§20.5.2.15 from); for an absolute
+    /// anchor the place on the sheet (§20.5.2.25 pos).
+    #[serde(default)]
+    pub from_off: (i64, i64),
+    /// Offset into the bottom-right cell (§20.5.2.32 to).
+    #[serde(default)]
+    pub to_off: (i64, i64),
+    /// Size in EMU of a one-cell or absolute anchor (§20.5.2.14 ext).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ext: Option<(i64, i64)>,
+    /// How the object follows its cells (§20.5.3.2 ST_EditAs); an absolute anchor is `Fixed`.
+    #[serde(default)]
+    pub placement: ControlPlacement,
+    /// `cNvPr@hidden` (§20.5.2.8): not drawn.
+    #[serde(default)]
+    pub hidden: bool,
     /// Key of the group's drawing for the renderer, unique in the workbook
     /// ([`crate::diagram::group_name`]).
     pub key: String,
-    /// The `xdr:grpSp` element: `xdr:sp` shapes (§20.5.2.29) with DrawingML shape properties
+    /// The object's element, mostly an `xdr:grpSp`: `xdr:sp` shapes (§20.5.2.29) with DrawingML shape properties
     /// and text bodies, and nested groups. Picture fills name their image part
     /// (`a:blip@r:embed="/xl/media/…"`); the writer gives them relationships.
     pub grp_sp: String,

@@ -511,6 +511,9 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `sheet.formatTable` | Bluestar — tự vẽ (`custom.tsx` ColorFormatTable) |
 | `sheet.insert.headerFooter` | Bluestar — tự vẽ (`custom.tsx` ColorSheetHeaderFooter) |
 | `sheet.insert.link` | Bluestar — tự vẽ (`custom.tsx` ColorSheetLink) |
+| `sheet.page.fitHeight` | Bluestar — tự vẽ (`custom.tsx` ColorSheetFitHeight) |
+| `sheet.page.fitWidth` | Bluestar — tự vẽ (`custom.tsx` ColorSheetFitWidth) |
+| `sheet.page.scale` | Bluestar — tự vẽ (`custom.tsx` ColorSheetPageScale) |
 | `sheet.pivot.blankRows` | Bluestar — tự vẽ (`custom.tsx` ColorPivotBlankRows) |
 | `sheet.pivot.calculatedField` | Bluestar — tự vẽ (`custom.tsx` ColorPivotCalcField) |
 | `sheet.pivot.calculatedItem` | Bluestar — tự vẽ (`custom.tsx` ColorPivotCalcItem) |

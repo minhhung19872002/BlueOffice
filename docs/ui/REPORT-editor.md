@@ -821,3 +821,52 @@ So mười thẻ với bản đối chiếu, còn khác:
 | (thẻ) | không có Accessibility và thẻ ký điện tử trực tuyến |
 
 Ngăn Format: chưa có "More Colors…" và mục Arrange. Độ đậm của Highlight trên trang chưa đo được ở bản đối chiếu (ta: 40 %).
+
+## Vòng 17 (2026-12-23): Rearrange, mục Arrange, More Colors…
+
+Mọi số đo của bản đối chiếu lấy bằng thông điệp gửi riêng vào cửa sổ đó, không dùng chuột / bàn phím thật.
+
+- **Organize › Rearrange** (`pages_marks.rs`, `editor_rearrange17.rs`): xếp trang theo thứ tự dấu trang, một bước hoàn tác. Mỗi trang có
+  dấu trang kéo theo các trang không có dấu ngay sau nó; trang trước dấu đầu tiên xuống cuối; dấu trùng trang bỏ qua. Xám khi tài
+  liệu không có dấu trang trỏ tới trang; hỏi trước, có ô "Don't ask again". Tệp thử 9 trang ra 5 6 2 3 7 8 9 4 1 ở cả hai bên.
+- **Chọn nhiều chú thích** (`editor_multi17.rs`): Select › Select Annotation kéo khung (chạm là chọn), Ctrl+bấm thêm / bớt, Ctrl+A cả
+  trang; kéo để dời cả nhóm, kéo nút để đổi cỡ, Delete xoá — mỗi việc một bước hoàn tác.
+- **Mục Arrange của ngăn Format**: Page Center từ 1 chú thích (cả nhóm vào giữa trang), Alignment từ 2 (theo chú thích chọn đầu
+  tiên), Distribute từ 3 (chia đều **tâm**); thiếu thì xám, bỏ chọn thì ngăn vẫn mở và xám.
+- Màu, độ mờ, độ dày, hình ghi chú trong ngăn nay đổi cả chú thích đang chọn (nền `/IC` và nét đứt của hình từ nơi khác được giữ).
+- **More Colors…** (`editor_colors17.rs`): hộp 510 × 505 px; thẻ Standard có 127 ô lục giác và dãy xám (màu tính bằng công thức),
+  thẻ Custom có vùng sắc độ, thanh sáng và ô R / G / B.
+- **Form › Actions giữ tên cũ**: menu JavaScript của bản đối chiếu là Document JavaScript, Document Actions, Console, Edit All
+  JavaScripts; menu của ta gán hành động cho nút (đặt lại, hiện, ẩn) — không phải cùng một thứ.
+
+Khác / chưa kiểm:
+
+- Match Size: chưa thấy được kết quả ở bản đối chiếu; của ta làm theo hình trên nút (cùng cao, cùng rộng, cả hai theo cái đầu tiên).
+- Thẻ Custom của More Colors: không mở được ở bản đối chiếu bằng thông điệp, bố cục là của ta. Không có nút hút màu "Select…".
+- Shape Style chưa có màu nền và kiểu nét; không có thanh nhỏ nổi bên cạnh nhóm đang chọn.
+- Chú thích đánh dấu chữ không dời được, nên không tính vào Arrange.
+- Khi không chọn gì: lớp làm mờ cắt mất nửa dưới chữ "Shape Style" và ô độ dày biến mất (bản đối chiếu giữ, màu xám).
+
+Ảnh: `pdfeditor-rearrange`, `pdfeditor-arrange-three`, `pdfeditor-arrange-states`, `pdfeditor-more-colors`.
+
+## Vòng 18 (2026-12-23): màu nền, kiểu nét, thanh nhỏ trên vùng chọn
+
+Số đo của bản đối chiếu lấy ở 125 % bằng thông điệp gửi riêng vào cửa sổ đó, không dùng chuột / bàn phím thật.
+
+- **Ngăn Format khi không chọn gì**: chữ "Shape Style" hiện đủ; ô độ dày, nút màu nền và nút kiểu nét vẫn ở đó, màu xám, giữ giá trị
+  của chú thích chọn sau cùng.
+- **Màu nền** (`annot_look18.rs`, `editor_look18.rs`): nút thùng sơn với bảng màu có "No Color" và More Colors…; ghi `/IC`. Có với hình chữ
+  nhật, elip, đa giác, đám mây.
+- **Kiểu nét**: liền, sáu kiểu nét đứt ([2 2], [3 3], [4 4], [4 3 2 3], [16 3 4 3], [8 4 4 4] pt), hai cỡ viền mây (`/BE`; viền ngoài
+  nới theo `/RD`); chọn bằng chuột hoặc phím mũi tên. Mỗi lần đổi là một bước hoàn tác cho cả nhóm.
+- **Thanh nhỏ trên vùng chọn**: một hình thì bốn vòng màu và "…" (mở ngăn Format); từ hai chú thích thì 11 lệnh căn, chia đều,
+  vào giữa trang; Distribute xám khi dưới ba.
+- **Select… trong More Colors**: hộp ẩn đi, con trỏ thành dấu thập, bấm vào đâu trong cửa sổ của ta thì lấy màu ở đó; Esc thôi. Không
+  chụp ngoài cửa sổ của ứng dụng.
+
+Khác / chưa kiểm:
+
+- "…" của bản đối chiếu không thấy tác dụng bằng thông điệp; ta cho mở ngăn Format. Nút Select… ở đó xám trong trạng thái đã thấy.
+- Bốn màu của thanh nhỏ là màu của ta. Nút nền ô vuông (hoạ tiết) chưa có: bản đối chiếu để xám ở mọi trạng thái đã thấy.
+
+Ảnh: `pdfeditor-pane-empty`, `pdfeditor-fill-line`, `pdfeditor-align-bar`.

@@ -541,6 +541,33 @@ export const SHEET_COLOR_ICONS: Record<string, IconSpec> = {
       />
     </>,
   ),
+  // Rows of Scale to Fit: a page with the measured side marked, and a page inside a larger one.
+  'sheet.page.fitWidth': icon(
+    'ColorSheetFitWidth',
+    <>
+      <path d="M6 9.5h12v12H6z" fill={PAGE} />
+      <path
+        d="M3 5h18M5.5 2.5L3 5l2.5 2.5M18.5 2.5L21 5l-2.5 2.5"
+        stroke={BLUE}
+        strokeWidth={1.8}
+      />
+    </>,
+  ),
+  'sheet.page.fitHeight': icon(
+    'ColorSheetFitHeight',
+    <>
+      <path d="M9.5 6h12v12h-12z" fill={PAGE} />
+      <path d="M5 3v18M2.5 5.5L5 3l2.5 2.5M2.5 18.5L5 21l2.5-2.5" stroke={BLUE} strokeWidth={1.8} />
+    </>,
+  ),
+  'sheet.page.scale': icon(
+    'ColorSheetPageScale',
+    <>
+      <path d="M3 3h18v18H3z" fill={PAGE} />
+      <path d="M3 12h9v9H3z" fill={BLUE} stroke={BLUE} />
+      <path d="M13.5 10.5L18 6M14.5 6H18v3.5" stroke={ORANGE} strokeWidth={1.8} />
+    </>,
+  ),
   'page.printArea': icon(
     'ColorPrintArea',
     <>

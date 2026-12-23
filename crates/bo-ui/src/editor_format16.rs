@@ -6,6 +6,7 @@
 //! opened) and the same two buttons. Every tool keeps its own colour and opacity. Lengths are
 //! logical pixels from the pane's corner; the drawings are our own.
 use crate::editor_format::{arrow, frame, TEXT};
+use crate::editor_multi17::is_text_markup;
 use crate::editor_window::inside;
 use crate::editor_window::EditorWindow;
 use crate::reader_window::{r16::note_glyph, Tool};
@@ -47,6 +48,25 @@ const ICON_CMDS: [&str; 15] = [
     "fmt.n.icon.13",
     "fmt.n.icon.14",
 ];
+
+/// Line colours of the Shape Style tiles (our own choice).
+const LINES: [[u8; 3]; 6] = [
+    [229, 34, 30],
+    [0, 112, 192],
+    [0, 150, 80],
+    [255, 140, 0],
+    [112, 48, 160],
+    [20, 20, 20],
+];
+const LINE_CMDS: [&str; 6] = [
+    "fmt.s.tile.0",
+    "fmt.s.tile.1",
+    "fmt.s.tile.2",
+    "fmt.s.tile.3",
+    "fmt.s.tile.4",
+    "fmt.s.tile.5",
+];
+const WIDTHS: [&str; 9] = ["0.5", "1", "1.5", "2", "3", "4", "6", "8", "12"];
 
 /// Palette: five rows of ten shades, then the row of standard colours.
 const SHADES: [[[u8; 3]; 10]; 5] = [
@@ -139,6 +159,9 @@ pub(crate) struct Format16 {
     pop: Option<(Pop, [f32; 4])>,
     /// What the pane showed last: it stays, greyed, when the tool ends.
     last: Option<AnnotKind>,
+    /// Opacity under the slider while it is dragged for selected comments (round 17): they
+    /// take it on release, as one edit.
+    pending: Option<u8>,
 }
 
 fn rgb(c: [u8; 3]) -> Rgba {
@@ -158,14 +181,16 @@ impl EditorWindow {
         match self.r.current_tool() {
             Tool::Markup(k) => Some(k),
             Tool::Note => Some(AnnotKind::Note),
-            _ => None,
+            _ => self.sel_kind17(),
         }
     }
 
     /// Forget the kept pane when another comment tool takes it.
     pub(crate) fn sync16(&mut self) {
         if let Some(k) = self.look_kind16() {
-            self.f16.last = Some(k);
+            if self.f16.last.replace(k).is_some_and(|l| l != k) {
+                self.f16.pop = None;
+            }
         } else {
             self.f16.pop = None;
             if self.comment.tool.is_some() {
@@ -175,9 +200,20 @@ impl EditorWindow {
     }
 
     fn look16(&self, kind: AnnotKind) -> ([u8; 3], u8) {
+        if let (Some(a), Some(v)) = (self.m17.sel.first(), self.r.view()) {
+            let o = (v.doc().annotation_opacity(a) * 100.0).round() as u8;
+            return (a.color, self.f16.pending.unwrap_or(o));
+        }
+        if let (true, Some(c)) = (self.look_kind16().is_none(), self.k18.shown.colour) {
+            // Nothing is selected: the greyed pane keeps the last comment's colour.
+            return (c, 100);
+        }
         if kind == AnnotKind::Note {
             let s = self.r.r16.style;
             (s.colour, s.opacity)
+        } else if !is_text_markup(kind) {
+            let c = &self.comment;
+            (c.color, (c.opacity * 100.0).round() as u8)
         } else {
             self.r.markup_look21(kind)
         }
@@ -187,6 +223,10 @@ impl EditorWindow {
         let Some(kind) = self.look_kind16() else {
             return;
         };
+        if !self.m17.sel.is_empty() {
+            self.restyle17(colour, opacity, None);
+            return;
+        }
         if kind == AnnotKind::Note {
             let s = &mut self.r.r16.style;
             s.colour = colour.unwrap_or(s.colour);
@@ -201,18 +241,46 @@ impl EditorWindow {
         let index = |p: &str| cmd.strip_prefix(p).and_then(|n| n.parse::<usize>().ok());
         if let Some(c) = index("fmt.m.tile.").and_then(|i| TILES.get(i)) {
             self.set_look16(Some(*c), None);
+        } else if let Some(c) = index("fmt.s.tile.").and_then(|i| LINES.get(i)) {
+            self.set_look16(Some(*c), None);
+        } else if let Some(w) = cmd
+            .strip_prefix("fmt.s.width.")
+            .and_then(|v| v.parse::<f32>().ok())
+        {
+            self.restyle17(None, None, Some(w));
+        } else if cmd == "fmt.s.width" {
+            let now = self.width17();
+            let items = WIDTHS
+                .iter()
+                .map(|v| {
+                    let on = v.parse::<f32>().ok().zip(now);
+                    (
+                        format!("fmt.s.width.{v}"),
+                        format!("{v} pt"),
+                        on.is_some_and(|(a, b)| (a - b).abs() < 0.01),
+                    )
+                })
+                .collect();
+            self.pane_menu(items, cmd);
         } else if let Some(i) = index("fmt.n.icon.").filter(|i| *i < NOTE_ICONS.len()) {
-            self.r.r16.style.icon = i;
+            if self.m17.sel.is_empty() {
+                self.r.r16.style.icon = i;
+            } else {
+                self.set_icons17(NOTE_ICONS[i]);
+            }
         } else if cmd == "fmt.n.more" {
             self.f16.icons_open = !self.f16.icons_open;
-        } else if cmd == "fmt.m.color" || cmd == "fmt.m.opacity" {
+        } else if self.command18(cmd) {
+            return true;
+        } else if ["fmt.m.color", "fmt.s.fill", "fmt.m.opacity"].contains(&cmd) {
+            self.k18.fill = cmd == "fmt.s.fill";
             let Some(b) = self.pane.hits.iter().find(|h| h.1 == cmd).map(|h| h.0) else {
                 return true;
             };
-            let (pop, w, h) = if cmd == "fmt.m.color" {
-                (Pop::Palette, 176.0, 184.0)
-            } else {
+            let (pop, w, h) = if cmd == "fmt.m.opacity" {
                 (Pop::Slider { dragging: false }, 245.6, 36.0)
+            } else {
+                (Pop::Palette, 176.0, 208.0)
             };
             let (w, h) = (self.px16(w), self.px16(h));
             let (sw, sh) = self.r.window_size();
@@ -233,8 +301,21 @@ impl EditorWindow {
         match (*input).clone() {
             Input::Press { x, y, .. } if inside(r, x, y) => match pop {
                 Pop::Palette => {
-                    if let Some(c) = self.palette_at16(r, x, y) {
-                        self.set_look16(Some(c), None);
+                    if y > r[1] + self.px16(184.0) {
+                        self.f16.pop = None;
+                        if let Some(k) = self.look_kind16() {
+                            let c = if self.k18.fill {
+                                self.k18.shown.look.fill.unwrap_or([255; 3])
+                            } else {
+                                self.look16(k).0
+                            };
+                            self.colors17 = Some(crate::editor_colors17::Colors17::new(c));
+                        }
+                    } else if self.k18.fill && inside(self.automatic16(r), x, y) {
+                        self.fill18(None);
+                        self.f16.pop = None;
+                    } else if let Some(c) = self.palette_at16(r, x, y) {
+                        self.pick_colour16(c);
                         self.f16.pop = None;
                     }
                 }
@@ -249,6 +330,9 @@ impl EditorWindow {
             Input::Release { .. } => {
                 if let Pop::Slider { .. } = pop {
                     self.f16.pop = Some((Pop::Slider { dragging: false }, r));
+                }
+                if let Some(v) = self.f16.pending.take() {
+                    self.set_look16(None, Some(v));
                 }
             }
             Input::Key(k @ (Key::Left | Key::Right), _) if matches!(pop, Pop::Slider { .. }) => {
@@ -272,10 +356,31 @@ impl EditorWindow {
         true
     }
 
+    /// The colour picked in More Colors.
+    pub(crate) fn pick_colour16(&mut self, c: [u8; 3]) {
+        if self.k18.fill {
+            self.fill18(Some(c));
+        } else {
+            self.set_look16(Some(c), None);
+        }
+    }
+
+    /// Line width of the first selected drawing, or of the last one once nothing is selected.
+    fn width17(&self) -> Option<f32> {
+        let Some(a) = self.m17.sel.first() else {
+            return self.k18.shown.width;
+        };
+        self.r.view()?.doc().drawing(a).map(|d| d.1.width)
+    }
+
     fn slide16(&mut self, r: [f32; 4], x: f32) {
         let (a, w) = (r[0] + self.px16(50.0), self.px16(128.0));
-        let v = ((x - a) / w * 100.0).round().clamp(0.0, 100.0);
-        self.set_look16(None, Some(v as u8));
+        let v = ((x - a) / w * 100.0).round().clamp(0.0, 100.0) as u8;
+        if self.m17.sel.is_empty() {
+            self.set_look16(None, Some(v));
+        } else {
+            self.f16.pending = Some(v);
+        }
     }
 
     /// Cells of the palette: box and colour.
@@ -324,6 +429,8 @@ impl EditorWindow {
     fn default16(&self, kind: AnnotKind) -> [u8; 3] {
         if kind == AnnotKind::Note {
             crate::reader_window::r16::NoteStyle::default().colour
+        } else if !is_text_markup(kind) {
+            [255, 0, 0]
         } else {
             self.r.markup_colour21(kind)
         }
@@ -343,6 +450,7 @@ impl EditorWindow {
         };
         let px = |v: f32| self.px16(v);
         let (colour, _) = self.look16(kind);
+        let shape = !is_text_markup(kind) && kind != AnnotKind::Note;
         let mut hits: Vec<([f32; 4], &'static str)> = Vec::new();
         let ty = y0 + px(35.0);
         // Text button and opacity button: left edges, and their tops.
@@ -350,6 +458,17 @@ impl EditorWindow {
             self.section_heading(p, x0, ty, "pdfReader16.noteStyle");
             let shown = if self.f16.icons_open { 15 } else { 6 };
             let s = px(16.8);
+            let own = self
+                .m17
+                .sel
+                .first()
+                .and_then(|a| self.r.view()?.doc().note_style(a));
+            let chosen = own.map_or(self.r.r16.style.icon, |(n, _)| {
+                NOTE_ICONS
+                    .iter()
+                    .position(|i| *i == n)
+                    .unwrap_or(usize::MAX)
+            });
             for (i, name) in NOTE_ICONS.iter().enumerate().take(shown) {
                 let (cx, cy) = (
                     x0 + px(36.8 + 41.4 * (i % 6) as f32),
@@ -359,7 +478,7 @@ impl EditorWindow {
                 note_glyph(p, name, x, y, s, Some(rgb(colour)), TEXT);
                 let b = px(32.0);
                 let r = [(cx - b / 2.0).round(), (cy - b / 2.0).round(), b, b];
-                if i == self.r.r16.style.icon {
+                if i == chosen {
                     frame(p, r, self.r.theme().accent);
                 }
                 hits.push((r, ICON_CMDS[i]));
@@ -387,6 +506,42 @@ impl EditorWindow {
             } else {
                 (27.2, 64.0, 142.4)
             }
+        } else if shape {
+            self.section_heading(p, x0, y0 + px(45.0), "pdfEditor17.shapeStyle");
+            for (i, c) in LINES.iter().enumerate() {
+                let s = px(28.0);
+                let r = [x0 + px(29.6 + 40.0 * i as f32), y0 + px(74.4), s, s];
+                frame(p, r, Rgba(204, 204, 204, 255));
+                let (q, w) = (px(6.4), px(1.6));
+                let b = [r[0] + q, r[1] + q, s - 2.0 * q, s - 2.0 * q];
+                p.fill_rect(b[0], b[1], b[2], b[3], rgb(*c));
+                p.fill_rect(
+                    b[0] + w,
+                    b[1] + w,
+                    b[2] - 2.0 * w,
+                    b[3] - 2.0 * w,
+                    Rgba(255, 255, 255, 255),
+                );
+                hits.push((r, LINE_CMDS[i]));
+            }
+            if let Some(w) = self.width17() {
+                // Three lines getting thicker, then the width.
+                for (j, h) in [1.0, 2.0, 3.2].into_iter().enumerate() {
+                    let y = y0 + px(132.8 + 4.8 * j as f32);
+                    p.fill_rect(x0 + px(183.2), y, px(13.6), px(h), TEXT);
+                }
+                let r = [x0 + px(225.6), y0 + px(129.6), px(68.0), px(23.2)];
+                frame(p, r, Rgba(204, 204, 204, 255));
+                let st = TextStyle {
+                    size: 17.0 / 1.375 * self.r.ui_scale(),
+                    bold: false,
+                };
+                p.text(&format!("{w:.2}"), r[0] + px(6.0), r[1] + px(3.2), st, TEXT);
+                arrow(p, r[0] + px(56.0), r[1] + px(10.4), px(6.4), TEXT);
+                hits.push((r, "fmt.s.width"));
+            }
+            hits.extend(self.paint_buttons18(p, x0, y0));
+            (31.2, 140.0, 128.8)
         } else {
             self.section_heading(p, x0, y0 + px(45.0), "pdfEditor16.highlightStyle");
             for (i, c) in TILES.iter().enumerate() {
@@ -429,15 +584,29 @@ impl EditorWindow {
         } else {
             // The tool ended: greyed until ×.
             let w = self.r.right_pane_rect()[2] - px(12.0);
-            let top = y0 + px(56.0);
+            // Below the heading, down to the last row of buttons.
+            let (top, end) = match kind {
+                AnnotKind::Note => (52.0, by + 30.0),
+                _ if shape => (68.0, by + 64.0),
+                _ => (68.0, by + 30.0),
+            };
+            let top = y0 + px(top);
             p.fill_rect(
                 x0 + px(12.0),
                 top,
                 w,
-                y0 + px(by + 30.0) - top,
+                y0 + px(end) - top,
                 Rgba(255, 255, 255, 140),
             );
         }
+        let ty = match kind {
+            AnnotKind::Note if self.f16.icons_open => 266.4,
+            AnnotKind::Note => 184.8,
+            _ if shape => 212.0,
+            _ => 172.8,
+        };
+        let ty = y0 + self.px16(ty);
+        self.paint_arrange17(p, x0, ty, shape);
         true
     }
 
@@ -490,9 +659,27 @@ impl EditorWindow {
             frame(p, a, blue);
             let s = px(14.4);
             let sw = [a[0] + px(2.4), a[1] + px(2.4), s, s];
-            p.fill_rect(sw[0], sw[1], s, s, rgb(self.default16(kind)));
+            let fill = self.k18.fill;
+            let colour = if fill {
+                self.k18.shown.look.fill
+            } else {
+                Some(colour)
+            };
+            if fill {
+                let line = [
+                    PathSeg::M(sw[0] + 1.0, sw[1] + s - 1.0),
+                    PathSeg::L(sw[0] + s - 1.0, sw[1] + 1.0),
+                ];
+                p.path(&line, None, Some((Rgba(229, 34, 30, 255), px(1.6))));
+            } else {
+                p.fill_rect(sw[0], sw[1], s, s, rgb(self.default16(kind)));
+            }
             frame(p, sw, blue);
-            let auto = self.t("pdfEditor16.automatic");
+            let auto = self.t(if fill {
+                "pdfEditor18.noColor"
+            } else {
+                "pdfEditor16.automatic"
+            });
             p.text(&auto, a[0] + px(58.0), a[1] + px(1.6), st, TEXT);
             let shades = self.t("pdfEditor16.shades");
             p.text(&shades, r[0] + px(4.0), r[1] + px(31.0), st, TEXT);
@@ -500,8 +687,13 @@ impl EditorWindow {
             p.text(&std, r[0] + px(4.0), r[1] + px(142.0), st, TEXT);
             for (b, c) in self.palette16(r) {
                 p.fill_rect(b[0], b[1], b[2], b[3], rgb(c));
-                frame(p, b, if c == colour { TEXT } else { blue });
+                frame(p, b, if Some(c) == colour { TEXT } else { blue });
             }
+            p.fill_rect(r[0] + 1.0, r[1] + px(184.0), r[2] - 2.0, 1.0, edge);
+            let more = self.t("pdfEditor17.moreColors");
+            let w = crate::editor_form8::text_w(&more, st.size);
+            let x = (r[0] + (r[2] - w) / 2.0).round();
+            p.text(&more, x, r[1] + px(188.8), st, TEXT);
             return;
         }
         let ty = r[1] + px(8.0);

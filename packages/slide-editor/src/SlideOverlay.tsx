@@ -1102,10 +1102,13 @@ function TextEditor({
   // the effect that follows the engine may run after a later keystroke was already answered,
   // so an echo of an earlier keystroke must not replace what is in the textarea now.
   const sent = useRef<string[]>([]);
-  const engineTextNow = useRef<string | undefined>(textEdit?.text);
+  // Until the engine answers, its text is the one the editor opened with: the key that opened a
+  // new text box is sent at once, and the answer to the opening (still without it) may be
+  // followed late.
+  const engineTextNow = useRef<string>(textEdit?.text ?? editing.text);
   const latestEngineText = textEdit?.text;
   useEffect(() => {
-    engineTextNow.current = latestEngineText;
+    if (latestEngineText !== undefined) engineTextNow.current = latestEngineText;
   }, [latestEngineText]);
   useEffect(
     () => () => {
@@ -1131,7 +1134,7 @@ function TextEditor({
     const ta = ref.current;
     if (!ta) return;
     touched.current = true;
-    if (engineTextNow.current !== undefined && engineTextNow.current !== fromEditorText(ta.value))
+    if (engineTextNow.current !== fromEditorText(ta.value))
       staleText.current = engineTextNow.current;
     inflight.current += 1;
     sent.current = [...sent.current.slice(-63), fromEditorText(ta.value)];

@@ -39,6 +39,25 @@ fn reloaded(wb: &Workbook) -> Workbook {
     model(&e)
 }
 
+#[test]
+fn the_workbook_info_tells_what_can_be_undone() {
+    let mut e = SheetEngine::new();
+    e.new_workbook("Book1.xlsx").unwrap();
+    let state = |e: &SheetEngine| {
+        let i = e.info().unwrap();
+        (i.can_undo, i.can_redo)
+    };
+    assert_eq!(state(&e), (false, false));
+    e.set_inputs(0, &[(0, 0, "1".to_owned())]).unwrap();
+    assert_eq!(state(&e), (true, false));
+    e.undo().unwrap();
+    assert_eq!(state(&e), (false, true));
+    e.redo().unwrap();
+    assert_eq!(state(&e), (true, false));
+    e.new_workbook("Book2.xlsx").unwrap();
+    assert_eq!(state(&e), (false, false));
+}
+
 const REGIONS: [&str; 5] = ["Bắc", "Nam", "Trung", "bắc", "Tây Nguyên"];
 
 /// Sheet `Data`: a header and `n` records in A:D, formulas in E (relative,

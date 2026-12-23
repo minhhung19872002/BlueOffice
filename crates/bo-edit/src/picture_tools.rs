@@ -71,6 +71,17 @@ fn is_shape(item: &RunContent) -> bool {
     matches!(item, RunContent::Image(img) if img.shape.is_some())
 }
 
+/// A group of shapes (`bo_model::diagram::group_name`).
+fn is_group(item: &RunContent) -> bool {
+    matches!(item, RunContent::Image(img)
+        if img.shape.is_none() && bo_model::diagram::is_group_name(&img.media))
+}
+
+/// What the Arrange commands act on: a picture, a shape, a text box or a group.
+fn is_object(item: &RunContent) -> bool {
+    is_picture(item) || is_shape(item) || is_group(item)
+}
+
 /// [`picture_index`] for the objects `pick` accepts.
 fn object_index(
     atoms: &[Atom],
@@ -82,8 +93,11 @@ fn object_index(
     let mut before = None;
     let mut after = None;
     let mut floating = None;
+    let mut other = false;
     for (i, (props, item)) in atoms.iter().enumerate() {
         let l = para::atom_len(item);
+        // The selection is another object: not the paragraph's floating one either.
+        other |= a == off && off + l == b && is_object(item) && !pick(item);
         if pick(item) && props.del.is_none() {
             if b > a && a <= off && off + l <= b {
                 return Some(i);
@@ -104,7 +118,21 @@ fn object_index(
         }
         off += l;
     }
-    before.or(after).or(floating)
+    before.or(after).or(floating.filter(|_| !other))
+}
+
+/// The object the Arrange commands act on, for the ribbon.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DrawingState {
+    /// Width in points.
+    pub width: f32,
+    /// Height in points.
+    pub height: f32,
+    /// Clockwise turn in degrees, 0 to 360.
+    pub rotation: f32,
+    /// It floats (§20.4.2.3 anchor): it has a layer and can be aligned.
+    pub floating: bool,
 }
 
 impl Session {
@@ -132,7 +160,28 @@ impl Session {
     }
 
     /// (paragraph id, atom index) of the shape Shape Format acts on (round 18).
-    fn shape_target(&self) -> Option<(usize, usize)> {
+    pub(crate) fn shape_target(&self) -> Option<(usize, usize)> {
+        self.object_target_of(is_shape)
+    }
+
+    /// (paragraph id, atom index) of the group of shapes at the selection.
+    pub(crate) fn group_target(&self) -> Option<(usize, usize)> {
+        self.object_target_of(is_group)
+    }
+
+    /// (paragraph id, index-text offset) of the group of shapes at the selection.
+    pub fn group_position(&self) -> Option<(usize, usize)> {
+        let (id, k) = self.group_target()?;
+        let p = bo_model::index::para_by_id(&self.doc, id)?;
+        let at = para::flatten(p)
+            .iter()
+            .take(k)
+            .map(|a| para::atom_len(&a.1))
+            .sum();
+        Some((id, at))
+    }
+
+    fn object_target_of(&self, pick: fn(&RunContent) -> bool) -> Option<(usize, usize)> {
         let (a, b) = self.selection.ordered();
         let p = bo_model::index::para_by_id(&self.doc, a.para)?;
         let atoms = para::flatten(p);
@@ -141,7 +190,7 @@ impl Session {
         } else {
             (a.offset, usize::MAX)
         };
-        object_index(&atoms, range, is_shape).map(|i| (a.para, i))
+        object_index(&atoms, range, pick).map(|i| (a.para, i))
     }
 
     /// The shape Shape Format acts on (a copy; round 18).
@@ -154,11 +203,50 @@ impl Session {
         }
     }
 
+    /// The object the Arrange commands act on: a picture, shape, text box or group (a copy).
+    pub fn tools_object(&self) -> Option<Image> {
+        let (id, k) = self.object_target_of(is_object)?;
+        let p = bo_model::index::para_by_id(&self.doc, id)?;
+        match para::flatten(p).into_iter().nth(k)?.1 {
+            RunContent::Image(img) => Some(*img),
+            _ => None,
+        }
+    }
+
+    /// Size, turn and anchoring of the object the Arrange commands act on.
+    pub fn drawing_state(&self) -> Option<DrawingState> {
+        let (id, k) = self.object_target_of(is_object)?;
+        let p = bo_model::index::para_by_id(&self.doc, id)?;
+        // Atoms are the content items in order.
+        match p.runs.iter().flat_map(|r| &r.content).nth(k)? {
+            RunContent::Image(img) => Some(DrawingState {
+                width: img.width.to_pt(),
+                height: img.height.to_pt(),
+                rotation: (f64::from(img.rotation) / 60_000.0).rem_euclid(360.0) as f32,
+                floating: img.anchor.is_some(),
+            }),
+            _ => None,
+        }
+    }
+
+    /// Change the object the Arrange commands act on (one undo step).
+    pub fn update_drawing_object(&mut self, f: impl FnOnce(&mut Image)) -> Result<Selection> {
+        let target = self.object_target_of(is_object);
+        self.update_at(target, f)
+    }
+
     /// Change the shape Shape Format acts on (one undo step; round 18).
     pub fn update_shape(&mut self, f: impl FnOnce(&mut Image)) -> Result<Selection> {
-        let (id, k) = self
-            .shape_target()
-            .ok_or_else(|| EditError::Unsupported("no shape here".into()))?;
+        let target = self.shape_target();
+        self.update_at(target, f)
+    }
+
+    fn update_at(
+        &mut self,
+        target: Option<(usize, usize)>,
+        f: impl FnOnce(&mut Image),
+    ) -> Result<Selection> {
+        let (id, k) = target.ok_or_else(|| EditError::Unsupported("no object here".into()))?;
         self.edit(move |tx, sel| {
             let (path, p, mut atoms) = tx.atoms(id)?;
             let (props, item) = atoms[k].clone();
@@ -441,8 +529,7 @@ impl Session {
     /// the reference writes) when the order changes. `Ok(false)`: nothing moved.
     pub fn restack_picture(&mut self, order: &str) -> Result<bool> {
         let (tid, tk) = self
-            .tools_target()
-            .or_else(|| self.shape_target())
+            .object_target_of(is_object)
             .ok_or_else(|| EditError::Unsupported("no object here".into()))?;
         // (paragraph index, atom index, relativeHeight) of every floating object.
         let paths = body_paragraphs(&self.doc);
@@ -505,6 +592,80 @@ impl Session {
             Ok(sel)
         })?;
         Ok(true)
+    }
+
+    /// Put `new` drawing objects in the place of the first of the objects `at` (paragraph id,
+    /// index-text offset) and take the others out, adding the media `parts` (one undo step):
+    /// grouping and ungrouping. Media no drawing uses any more is removed. The new objects end up
+    /// selected.
+    pub fn replace_drawings(
+        &mut self,
+        at: &[(usize, usize)],
+        new: Vec<Image>,
+        parts: Vec<(String, Arc<Vec<u8>>)>,
+    ) -> Result<Selection> {
+        let mut at = at.to_vec();
+        at.sort_unstable();
+        at.dedup();
+        let old: Vec<String> = at
+            .iter()
+            .filter_map(|&(p, o)| self.drawing(p, o))
+            .map(|i| i.media.clone())
+            .filter(|m| bo_model::diagram::is_group_name(m))
+            .collect();
+        let &(first, start) = at.first().ok_or(EditError::BadPosition)?;
+        self.edit(move |tx, _| {
+            for (name, bytes) in parts {
+                tx.push(Op::Media {
+                    name,
+                    old: None,
+                    new: Some(bytes),
+                })?;
+            }
+            let mut new = Some(new);
+            let mut end = start;
+            let mut i = 0;
+            while i < at.len() {
+                let id = at[i].0;
+                let (path, p, atoms) = tx.atoms(id)?;
+                let mut out: Vec<Atom> = Vec::with_capacity(atoms.len());
+                let mut off = 0;
+                for (props, item) in atoms {
+                    let l = para::atom_len(&item);
+                    if i < at.len() && at[i] == (id, off) && matches!(item, RunContent::Image(_)) {
+                        i += 1;
+                        for img in new.take().into_iter().flatten() {
+                            let item = RunContent::Image(Box::new(img));
+                            end += para::atom_len(&item);
+                            out.push((props.clone(), item));
+                        }
+                    } else {
+                        out.push((props, item));
+                    }
+                    off += l;
+                }
+                if i < at.len() && at[i].0 == id {
+                    return Err(EditError::BadPosition);
+                }
+                tx.replace_para(&path, para::with_atoms(&p, out))?;
+            }
+            for name in old {
+                if !media_in_use(&*tx.doc, &name) {
+                    let old = tx.doc.media.get(&name).cloned();
+                    if old.is_some() {
+                        tx.push(Op::Media {
+                            name,
+                            old,
+                            new: None,
+                        })?;
+                    }
+                }
+            }
+            Ok(Selection {
+                anchor: crate::Pos::new(first, start),
+                focus: crate::Pos::new(first, end),
+            })
+        })
     }
 
     /// A media part name not used yet, `/word/media/image<n>.<ext>`.

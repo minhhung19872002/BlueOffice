@@ -112,3 +112,24 @@ describe('BlueSheet engine binding', () => {
     expect(await input(a, 0, 1)).toBe('=A4*10');
   });
 });
+
+describe('undo state while sharing', () => {
+  it('follows the own edits, not those of others', async () => {
+    const a = peer(1, [[0, 0, '1']]);
+    const b = peer(2, []);
+    const state = async (p: Peer) => {
+      const { canUndo, canRedo } = await p.shared.info();
+      return [canUndo, canRedo];
+    };
+    await a.shared.seed();
+    for (const r of b.engine.receive(a.engine.start())) a.engine.receive(r);
+    for (const r of a.engine.receive(b.engine.start())) b.engine.receive(r);
+    await settle(a, b);
+    await a.shared.setInputs(0, [[1, 0, '2']]);
+    await settle(a, b);
+    expect(await state(a)).toEqual([true, false]);
+    expect(await state(b)).toEqual([false, false]);
+    await a.shared.undo!();
+    expect(await state(a)).toEqual([false, true]);
+  });
+});

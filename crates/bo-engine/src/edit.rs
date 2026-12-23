@@ -1613,6 +1613,9 @@ impl crate::Engine {
             let r = self.doc_objects_result()?;
             return Ok(serde_json::to_string(&r).unwrap_or_default());
         }
+        if let Some(r) = self.doc_group_command(&v)? {
+            return Ok(serde_json::to_string(&r).unwrap_or_default());
+        }
         // Round 19: Picture Styles (border, effects, artistic effects, quick styles).
         if let Some(pc) = crate::doc_picstyle::PicStyleCommand::parse(&v) {
             let r = self.doc_picture_style(&pc)?;

@@ -73,6 +73,31 @@
   padding: 2px 6px 6px;
 }
 
+.shapes {
+  display: grid;
+  grid-template-columns: repeat(9, 30px);
+  gap: 2px;
+  padding: 2px 6px 6px;
+}
+
+.shape {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--bo-radius);
+  background: transparent;
+  color: var(--bo-text);
+  cursor: pointer;
+}
+
+.shape:hover,
+.shape:focus-visible {
+  background: var(--bo-hover, rgba(0, 0, 0, 0.06));
+}
+
 .chip {
   all: unset;
   padding: 3px 8px;

@@ -2,6 +2,7 @@ import type { Language } from '@blueoffice/i18n';
 import type {
   SpellInfo,
   DocInfo,
+  DocObject,
   EditResult,
   FontChoice,
   MergeState,
@@ -83,6 +84,8 @@ export interface EditorState {
   signatures: SignatureReport | null;
   /** Docked list of changes and comments (null: hidden). */
   reviewingPane: 'left' | 'bottom' | null;
+  /** Drawing objects picked with Ctrl+click in the Selection pane (Arrange › Group). */
+  pickedObjects: DocObject[];
   /** Field codes shown instead of field results (Alt+F9). */
   fieldCodes: boolean;
   /** Modal dialog. */
@@ -97,6 +100,7 @@ export interface EditorState {
     | 'textToTable'
     | 'tableToText'
     | 'picturePosition'
+    | 'drawingSize'
     | 'templates'
     | 'equation'
     | 'field'
@@ -220,6 +224,7 @@ export const initialState = (language: Language, theme: ThemeSetting): EditorSta
   legacyNotice: 0,
   signatures: null,
   reviewingPane: null,
+  pickedObjects: [],
   fieldCodes: false,
   peers: [],
   showPeers: true,

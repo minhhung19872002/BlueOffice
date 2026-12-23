@@ -130,6 +130,15 @@ function fakeLayout(panelWidth: number) {
   });
 }
 
+const button = (id: string, more: object = {}) => ({
+  id,
+  label: id,
+  icon: <svg />,
+  size: 'small' as const,
+  onSelect: () => {},
+  ...more,
+});
+
 function tabs(onBold: () => void): RibbonTab[] {
   const group = (id: string): RibbonTab['groups'][number] => ({
     id,
@@ -170,14 +179,6 @@ describe('Ribbon collapse', () => {
   });
 
   it('compact groups move items to their compact row and stack icons in columns', async () => {
-    const button = (id: string, more: object = {}) => ({
-      id,
-      label: id,
-      icon: <svg />,
-      size: 'small' as const,
-      onSelect: () => {},
-      ...more,
-    });
     const home: RibbonTab = {
       id: 'home',
       label: 'Home',
@@ -211,6 +212,43 @@ describe('Ribbon collapse', () => {
     expect(await shown(700)).toEqual([2, 0]);
     // Compact: a third row; four icons in a column of three and one alone.
     expect(await shown(410)).toEqual([3, 1]);
+  });
+
+  it('keeps the large buttons of a compact group that asks for it', async () => {
+    const view: RibbonTab = {
+      id: 'view',
+      label: 'View',
+      groups: [
+        {
+          id: 'window',
+          label: 'Window',
+          smallColumns: true,
+          keepLarge: true,
+          items: [
+            button('big', { size: 'large' }),
+            ...['x', 'y', 'z'].map((id) => button(id, { size: 'small', labelled: true })),
+          ],
+        },
+        {
+          id: 'other',
+          label: 'Other',
+          items: ['p', 'q', 'r'].map((id) => button(id, { size: 'large' })),
+        },
+      ],
+    };
+    fakeLayout(410);
+    await act(async () => {
+      render(<Ribbon tabs={[view]} />);
+    });
+    const group = document.querySelector('[data-group="window"]')!;
+    expect(group.getAttribute('data-level')).toBe('compact');
+    // A hidden name stays for screen readers only.
+    const hidden = (id: string) =>
+      group.querySelectorAll(`[data-command="${id}"] [class*="srOnly"]`).length;
+    expect(hidden('big')).toBe(0);
+    expect(hidden('x')).toBe(1);
+    // The small ones stay in their column beside the large button.
+    expect(group.querySelectorAll('[class*="smallColumn"]')).toHaveLength(1);
   });
 
   it('puts what still does not fit into the overflow menu', async () => {

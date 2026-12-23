@@ -5,29 +5,53 @@ import { ArrowDown, ArrowUp, Eye, EyeOff } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import styles from './PictureStyles.module.css';
 
+const keyOf = (o: DocObject) => `${o.kind}:${o.selection.anchor.p}:${o.selection.anchor.o}`;
+
+/** Two or more floating objects that can become a group (a picture cannot be part of one). */
+export function groupable(objects: DocObject[]): boolean {
+  return (
+    objects.length > 1 &&
+    objects.every((o) => o.floating && !o.hidden && ['shape', 'textBox', 'group'].includes(o.kind))
+  );
+}
+
 /**
  * Selection task pane of BlueDoc: the pictures, shapes and text boxes of the document in
  * reading order (`docObjects`). A click selects the object and shows it, a double click or F2
  * renames it; the arrows move a floating one between layers (ECMA-376 Part 1, §20.4.2.3 anchor
- * `relativeHeight`), the eye hides or shows it (§20.4.2.5 docPr `hidden`).
+ * `relativeHeight`), the eye hides or shows it (§20.4.2.5 docPr `hidden`); an
+ * object in line with the text has no eye, as in the reference, which ignores `hidden` there.
+ * Ctrl+click picks several objects for Arrange › Group.
  */
 export function DocSelectionPane({
   query,
   run,
   refreshKey,
+  picked,
+  onPick,
 }: {
   /** Reads without an undo step. */
   query: (cmd: EditCommand) => Promise<EditResult | null>;
   run: (cmd: EditCommand) => void;
   /** Changes with the document and the selection. */
   refreshKey: unknown;
+  /** Objects picked together. */
+  picked: DocObject[];
+  onPick: (objects: DocObject[]) => void;
 }) {
   const { t } = useTranslation();
   const [objects, setObjects] = useState<DocObject[] | null>(null);
   useEffect(() => {
     let live = true;
     void query({ cmd: 'docObjects' }).then((r) => {
-      if (live && r?.objects) setObjects(r.objects);
+      if (!live || !r?.objects) return;
+      setObjects(r.objects);
+      // The picks hold while they are the same objects and one of them is selected.
+      if (picked.length === 0) return;
+      const now = picked.map((p) => r.objects?.find((o) => keyOf(o) === keyOf(p)));
+      const kept = now.filter((o) => o !== undefined);
+      const holds = kept.length === picked.length && kept.some((o) => o.selected);
+      onPick(holds ? kept : []);
     });
     return () => {
       live = false;
@@ -38,7 +62,6 @@ export function DocSelectionPane({
   /** The object whose name is being typed. */
   const [renaming, setRenaming] = useState<string | null>(null);
   const current = objects?.find((o) => o.selected);
-  const keyOf = (o: DocObject) => `${o.selection.anchor.p}:${o.selection.anchor.o}`;
   const nameOf = (o: DocObject) => o.name || t(`pictureStyles.object.${o.kind}`, { n: o.number });
   const label = (o: DocObject, change: { name?: string; hidden?: boolean }) =>
     run({
@@ -47,6 +70,20 @@ export function DocSelectionPane({
       at: o.selection.anchor.o,
       ...change,
     });
+  const isPicked = (o: DocObject) => picked.some((p) => keyOf(p) === keyOf(o));
+  const choose = (o: DocObject, more: boolean) => {
+    if (!more) {
+      onPick([]);
+      run({ cmd: 'selectDrawing', selection: o.selection });
+    } else if (isPicked(o)) {
+      onPick(picked.filter((p) => keyOf(p) !== keyOf(o)));
+    } else if (picked.length > 0 || current) {
+      onPick([...(picked.length > 0 ? picked : current && current !== o ? [current] : []), o]);
+    } else {
+      onPick([o]);
+      run({ cmd: 'selectDrawing', selection: o.selection });
+    }
+  };
   const all = (hidden: boolean) => {
     for (const o of objects ?? []) if (o.floating && o.hidden !== hidden) label(o, { hidden });
   };
@@ -95,7 +132,7 @@ export function DocSelectionPane({
       {!!objects?.length && (
         <ul aria-label={t('taskPane.selection.title')} className={styles.objects}>
           {objects.map((o) => (
-            <li key={keyOf(o)} data-selected={o.selected}>
+            <li key={keyOf(o)} data-selected={picked.length > 0 ? isPicked(o) : o.selected}>
               {renaming === keyOf(o) ? (
                 <input
                   autoFocus
@@ -117,7 +154,7 @@ export function DocSelectionPane({
                   type="button"
                   aria-current={o.selected}
                   data-testid="selection-item"
-                  onClick={() => run({ cmd: 'selectDrawing', selection: o.selection })}
+                  onClick={(e) => choose(o, e.ctrlKey || e.metaKey)}
                   onDoubleClick={() => setRenaming(keyOf(o))}
                   onKeyDown={(e) => {
                     if (e.key === 'F2') setRenaming(keyOf(o));
@@ -127,21 +164,18 @@ export function DocSelectionPane({
                   {o.alt && <span className={styles.alt}>{o.alt}</span>}
                 </button>
               )}
-              <button
-                type="button"
-                className={styles.eye}
-                data-testid="selection-eye"
-                aria-label={t(`pictureStyles.${o.hidden ? 'show' : 'hide'}`, { name: nameOf(o) })}
-                title={
-                  o.floating
-                    ? t(`pictureStyles.${o.hidden ? 'show' : 'hide'}`, { name: nameOf(o) })
-                    : t('pictureStyles.inlineShown')
-                }
-                disabled={!o.floating}
-                onClick={() => label(o, { hidden: !o.hidden })}
-              >
-                {o.hidden ? <EyeOff size={14} aria-hidden /> : <Eye size={14} aria-hidden />}
-              </button>
+              {o.floating && (
+                <button
+                  type="button"
+                  className={styles.eye}
+                  data-testid="selection-eye"
+                  aria-label={t(`pictureStyles.${o.hidden ? 'show' : 'hide'}`, { name: nameOf(o) })}
+                  title={t(`pictureStyles.${o.hidden ? 'show' : 'hide'}`, { name: nameOf(o) })}
+                  onClick={() => label(o, { hidden: !o.hidden })}
+                >
+                  {o.hidden ? <EyeOff size={14} aria-hidden /> : <Eye size={14} aria-hidden />}
+                </button>
+              )}
             </li>
           ))}
         </ul>

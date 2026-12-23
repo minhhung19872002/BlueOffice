@@ -492,6 +492,18 @@ impl ReaderWindow {
         let p = super::prefs6::Prefs::from_text(text);
         self.prefs6.prefs.quick = p.quick;
         self.prefs6.prefs.touch = p.touch;
+        self.prefs6.prefs.ask_rearrange = p.ask_rearrange;
+    }
+
+    /// Whether Organize › Rearrange asks first (kept with the preferences).
+    pub(crate) fn ask_rearrange(&self) -> bool {
+        self.prefs6.prefs.ask_rearrange
+    }
+
+    /// "Don't ask again" of Organize › Rearrange.
+    pub(crate) fn stop_asking_rearrange(&mut self) -> ReaderRequest {
+        self.prefs6.prefs.ask_rearrange = false;
+        ReaderRequest::SavePreferences(self.preferences())
     }
 
     // ---- Paint --------------------------------------------------------------------------------

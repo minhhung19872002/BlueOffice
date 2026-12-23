@@ -267,7 +267,8 @@ import {
 } from './docRibbonTabs';
 import { noteTarget } from './NextNoteMenu';
 import { BookmarkDialog } from './BookmarkDialog';
-import { AltTextDialog, DocSelectionPane } from './DocSelectionPane';
+import { AltTextDialog, DocSelectionPane, groupable } from './DocSelectionPane';
+import { EquationMenuPanel, SymbolMenuPanel } from './InsertMenus';
 import { GoToDialog } from './GoToDialog';
 import {
   DEFAULT_LOOK_OPTIONS,
@@ -379,6 +380,7 @@ import {
   FieldDialog,
   ControlDialog,
   ControlBar,
+  DrawingSizeDialog,
   PicturePositionDialog,
   TablePropertiesDialog,
 } from './DocDialogs';
@@ -3163,11 +3165,19 @@ function EditorInner({
       run: () => run({ cmd: 'insertToc' }),
     });
     r.register({ id: 'references.updateToc', isEnabled: hasDoc, run: () => updateFields() });
-    // Captions › Update Table and Index › Update Index: the document's fields again
-    // (tables of figures and indexes are TOC / INDEX fields).
-    r.register({ id: 'references.updateFigures', isEnabled: hasDoc, run: () => updateFields() });
-    r.register({ id: 'references.updateIndex', isEnabled: hasDoc, run: () => updateFields() });
-    r.register({ id: 'references.updateToa', isEnabled: hasDoc, run: () => updateFields() });
+    // Captions › Update Table, Index › Update Index, Table of Authorities › Update: the
+    // document's fields again, while the caret is in such a table (as in word processors).
+    for (const [id, kind] of [
+      ['references.updateFigures', 'FIGURES'],
+      ['references.updateIndex', 'INDEX'],
+      ['references.updateToa', 'TOA'],
+    ] as const) {
+      r.register({
+        id,
+        isEnabled: (s) => hasDoc(s) && f(s)?.reference === kind,
+        run: () => updateFields(),
+      });
+    }
     r.register({
       id: 'references.updateFields',
       shortcut: 'F9',
@@ -4018,7 +4028,8 @@ function EditorInner({
     });
     r.register({
       id: 'references.notes',
-      isEnabled: hasDoc,
+      // Open, it can be closed after the last note is gone.
+      isEnabled: (s) => hasDoc(s) && (!!f(s)?.notes || s.panel === 'notes'),
       isChecked: (s) => s.panel === 'notes',
       run: (s) => store.setState({ panel: s.panel === 'notes' ? null : 'notes' }),
     });
@@ -4103,50 +4114,78 @@ function EditorInner({
     // Floating picture position (§20.4.2.3 anchor); a tracked move with track changes on.
     r.register({
       id: 'picture.position',
-      isEnabled: (s) => hasDoc(s) && !!f(s)?.picture,
+      isEnabled: (s) => hasDoc(s) && !!f(s)?.drawing?.floating,
       run: () => store.setState({ dialog: 'picturePosition' }),
+    });
+    r.register({
+      id: 'picture.sizeDialog',
+      isEnabled: (s) => hasDoc(s) && !!f(s)?.drawing,
+      run: () => store.setState({ dialog: 'drawingSize' }),
     });
     // Arrange (Layout / Picture tools): wrap, order, align, rotate the selected picture
     // (§20.4.2.3 anchor, §20.4.2.15–20.4.2.20 wrapping, relativeHeight, §20.1.7.6 xfrm).
-    // Pictures only: the engine's picture commands do not act on shapes.
-    const onPicture = (s: EditorState) => hasDoc(s) && !!f(s)?.pictureTools;
+    // They act on shapes, text boxes and groups too; what is in line with the text has no layer
+    // and no alignment, and a group cannot be turned.
+    const onObject = (s: EditorState) => hasDoc(s) && !!f(s)?.drawing;
+    const onFloating = (s: EditorState) => hasDoc(s) && !!f(s)?.drawing?.floating;
+    const canTurn = (s: EditorState) => onObject(s) && !f(s)?.groupTools;
     for (const wrap of PICTURE_WRAPS) {
       r.register({
         id: `picture.wrap.${wrap}`,
-        isEnabled: onPicture,
+        isEnabled: onObject,
         run: () => run({ cmd: 'pictureWrap', wrap }),
       });
     }
     for (const order of ['forward', 'front', 'backward', 'back'] as const) {
       r.register({
         id: `picture.order.${order}`,
-        // Shapes and text boxes share the layers of the pictures.
-        isEnabled: (s) =>
-          onPicture(s) || (hasDoc(s) && !!f(s)?.picture && !f(s)?.smartArt && !f(s)?.chart),
+        isEnabled: onFloating,
         run: () => run({ cmd: 'pictureOrder', order }),
       });
     }
     for (const align of PICTURE_ALIGNS) {
       r.register({
         id: `picture.align.${align}`,
-        isEnabled: onPicture,
+        isEnabled: onFloating,
         run: () => run({ cmd: 'pictureAlign', align }),
       });
     }
+    // Group: the objects picked in the Selection pane; Ungroup: the group at the selection.
+    const grouping = (cmd: EditCommand) =>
+      void (async () => {
+        const r = await controller.current?.run(cmd);
+        store.setState({ pickedObjects: [] });
+        if (r?.error) fail(`pictureTools.error.${r.error}`, r.error);
+        view.current?.focus();
+      })();
+    r.register({
+      id: 'arrange.group',
+      isEnabled: (s) => hasDoc(s) && groupable(s.pickedObjects),
+      run: (s) =>
+        grouping({
+          cmd: 'groupDrawings',
+          at: s.pickedObjects.map((o) => [o.selection.anchor.p, o.selection.anchor.o]),
+        }),
+    });
+    r.register({
+      id: 'arrange.ungroup',
+      isEnabled: (s) => hasDoc(s) && !!f(s)?.groupTools,
+      run: () => grouping({ cmd: 'ungroupDrawing' }),
+    });
     r.register({
       id: 'picture.rotate.right',
-      isEnabled: onPicture,
+      isEnabled: canTurn,
       run: () => run({ cmd: 'pictureRotate', degrees: 90 }),
     });
     r.register({
       id: 'picture.rotate.left',
-      isEnabled: onPicture,
+      isEnabled: canTurn,
       run: () => run({ cmd: 'pictureRotate', degrees: -90 }),
     });
     for (const axis of ['horizontal', 'vertical'] as const) {
       r.register({
         id: `picture.flip.${axis}`,
-        isEnabled: onPicture,
+        isEnabled: canTurn,
         run: () => run({ cmd: 'pictureFlip', axis }),
       });
     }
@@ -5135,6 +5174,7 @@ function EditorInner({
     },
     runDesign,
     exec: (id) => void registry.execute(id, store.getState()),
+    canGroup: groupable(state.pickedObjects),
     onStyleSet: (id) => {
       // Remembered for Set as Default (the design state does not report it).
       documentStyleSet.current = id;
@@ -5178,14 +5218,10 @@ function EditorInner({
           groups: pictureTabGroups(docRibbon, {
             info: picture.info,
             panels: picture.panels,
-            onResize: (width, height) =>
-              void (async () => {
-                const r = await queryCommand({ cmd: 'docObjects' });
-                const at = r?.objects?.find((o) => o.selected)?.selection.anchor;
-                if (at) {
-                  await runCommand({ cmd: 'setDrawingFrame', para: at.p, at: at.o, width, height });
-                }
-              })(),
+            artistic: async () =>
+              (await queryCommand({ cmd: 'pictureArtisticPreviews', size: 96 }))?.picture
+                ?.previews ?? null,
+            onResize: (width, height) => void runFocus({ cmd: 'pictureSize', width, height }),
           }),
         },
       ]
@@ -5588,23 +5624,27 @@ function EditorInner({
           collapseFirst: true,
           label: t('ribbon.groups.pages'),
           items: [
-            custom(
-              'insert.coverPageGallery',
-              <BlockGalleryMenu
-                groups={['coverPage']}
-                label={t('commands.insert.coverPage')}
-                icon={<Icon name="insert.coverPage" size={20} />}
-                testId="cover-page-gallery"
-                disabled={noDoc}
-                run={runFocus}
-                query={queryCommand}
-                page={blockPage}
-                actions={[
-                  blockAction('insert.removeCoverPage', 'commands.insert.removeCoverPage'),
-                  blockAction('insert.blocksOrganizer', 'commands.insert.blocksOrganizer'),
-                ]}
-              />,
-            ),
+            // The icon of the folded group.
+            {
+              ...custom(
+                'insert.coverPageGallery',
+                <BlockGalleryMenu
+                  groups={['coverPage']}
+                  label={t('commands.insert.coverPage')}
+                  icon={<Icon name="insert.coverPage" size={20} />}
+                  testId="cover-page-gallery"
+                  disabled={noDoc}
+                  run={runFocus}
+                  query={queryCommand}
+                  page={blockPage}
+                  actions={[
+                    blockAction('insert.removeCoverPage', 'commands.insert.removeCoverPage'),
+                    blockAction('insert.blocksOrganizer', 'commands.insert.blocksOrganizer'),
+                  ]}
+                />,
+              ),
+              iconName: 'insert.coverPage',
+            },
             sl('insert.blankPage', 'commands.insert.blankPage', <FilePlus size={SMALL} />),
             sl(
               'insert.pageBreak',
@@ -5673,17 +5713,32 @@ function EditorInner({
               size: 'small' as const,
             },
             sl('insert.icon', 'commands.insert.icon', <Shapes size={SMALL} />),
-            sl('insert.model3d', 'docRibbon.models3d', null),
+            {
+              ...sl('insert.model3d', 'docRibbon.models3d', null),
+              menu: [item('insert.model3d', 'docRibbon.thisDevice', null)],
+            },
             sl('insert.smartart', 'commands.insert.smartart', <Network size={SMALL} />),
             sl('insert.chart', 'commands.insert.chart', <ChartColumn size={SMALL} />),
             ...(registry.has('insert.screenshot')
               ? [
-                  sl('insert.screenshot', 'commands.insert.screenshot', <Camera size={SMALL} />),
-                  sl(
-                    'insert.screenClipping',
-                    'commands.insert.screenClipping',
-                    <Crop size={SMALL} />,
-                  ),
+                  {
+                    ...sl(
+                      'insert.screenshotMenu',
+                      'commands.insert.screenshot',
+                      <Camera size={SMALL} />,
+                    ),
+                    iconName: 'insert.screenshot',
+                    enabled: !noDoc,
+                    menuOnly: true,
+                    menu: [
+                      s('insert.screenshot', 'docRibbon.captureWindow', <Camera size={SMALL} />),
+                      s(
+                        'insert.screenClipping',
+                        'commands.insert.screenClipping',
+                        <Crop size={SMALL} />,
+                      ),
+                    ],
+                  },
                 ]
               : []),
           ],
@@ -5721,20 +5776,24 @@ function EditorInner({
           stacked: true,
           label: t('ribbon.groups.headerFooter'),
           items: [
-            custom(
-              'insert.headerGallery',
-              <BlockGalleryMenu
-                groups={['header']}
-                label={t('commands.insert.header')}
-                icon={<Icon name="insert.header" size={20} />}
-                testId="header-gallery"
-                disabled={noDoc}
-                run={runFocus}
-                query={queryCommand}
-                page={blockPage}
-                actions={[blockAction('insert.header', 'blocks.menu.editHeader')]}
-              />,
-            ),
+            // The icon of the folded group.
+            {
+              ...custom(
+                'insert.headerGallery',
+                <BlockGalleryMenu
+                  groups={['header']}
+                  label={t('commands.insert.header')}
+                  icon={<Icon name="insert.header" size={20} />}
+                  testId="header-gallery"
+                  disabled={noDoc}
+                  run={runFocus}
+                  query={queryCommand}
+                  page={blockPage}
+                  actions={[blockAction('insert.header', 'blocks.menu.editHeader')]}
+                />,
+              ),
+              iconName: 'insert.header',
+            },
             custom(
               'insert.footerGallery',
               <BlockGalleryMenu
@@ -5854,8 +5913,40 @@ function EditorInner({
           stacked: true,
           label: t('ribbon.groups.symbols'),
           items: [
-            sl('insert.equation', 'commands.insert.equation', <Sigma size={SMALL} />),
-            sl('insert.symbol', 'commands.insert.symbol', <Omega size={SMALL} />),
+            {
+              ...sl('insert.equation', 'commands.insert.equation', <Sigma size={SMALL} />),
+              menuContent: (close: () => void) => (
+                <EquationMenuPanel
+                  load={async () =>
+                    (await queryCommand({ cmd: 'equationTemplates' }))?.templates ?? []
+                  }
+                  onPick={(e) =>
+                    void runFocus({
+                      cmd: 'insertEquation',
+                      text: e.linear,
+                      latex: false,
+                      display: false,
+                      replace: false,
+                    })
+                  }
+                  onNew={() => void registry.execute('insert.equation', store.getState())}
+                  close={close}
+                />
+              ),
+            },
+            {
+              ...sl('insert.symbolMenu', 'commands.insert.symbol', <Omega size={SMALL} />),
+              iconName: 'insert.symbol',
+              enabled: !noDoc,
+              menuOnly: true,
+              menuContent: (close: () => void) => (
+                <SymbolMenuPanel
+                  onInsert={(text) => void runFocus({ cmd: 'insertText', text })}
+                  onMore={() => void registry.execute('insert.symbol', store.getState())}
+                  close={close}
+                />
+              ),
+            },
           ],
         },
       ],
@@ -6269,6 +6360,8 @@ function EditorInner({
             run={(c) => void runCommand(c)}
             // Every edit answers with a new result (an alternative text changes no page).
             refreshKey={state.edit}
+            picked={state.pickedObjects}
+            onPick={(pickedObjects) => store.setState({ pickedObjects })}
           />
         ),
       });
@@ -6905,6 +6998,20 @@ function EditorInner({
             {state.dialog === 'picturePosition' && (
               <PicturePositionDialog
                 format={fs}
+                run={runCommand}
+                language={state.language}
+                onClose={closeDialog}
+              />
+            )}
+            {state.dialog === 'drawingSize' && fs?.drawing && (
+              <DrawingSizeDialog
+                drawing={fs.drawing}
+                turns={!fs.groupTools}
+                onReset={
+                  fs.pictureTools
+                    ? () => void registry.execute('picture.resetSize', store.getState())
+                    : undefined
+                }
                 run={runCommand}
                 language={state.language}
                 onClose={closeDialog}

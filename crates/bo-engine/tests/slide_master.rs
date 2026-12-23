@@ -243,8 +243,8 @@ fn master_edits_reach_layouts_live_and_undo_in_the_view() {
     let mut e = open();
     run_json(&mut e, &json!({"cmd":"masterView","on":true}));
     // A new layout's title has no box: it follows the master title
-    // (build master: x = 12 192 000 / 24 = 508 000 EMU = 40 pt,
-    // w = 12 192 000 − 2 · 508 000 = 11 176 000 EMU = 880 pt → centre 480 pt).
+    // (build master: x = 6.875 % of 12 192 000 = 838 200 EMU = 66 pt,
+    // w = 86.25 % of 12 192 000 = 10 515 600 EMU = 828 pt → centre 66 + 414 = 480 pt).
     run_json(&mut e, &json!({"cmd":"insertLayout","name":"Riêng"}));
     let master_title = pres(&e).masters[0]
         .data
@@ -259,7 +259,7 @@ fn master_edits_reach_layouts_live_and_undo_in_the_view() {
         &mut e,
         &json!({"cmd":"transform","transform":{"kind":"move","dx":10,"dy":0},"snap":false}),
     );
-    // The master itself changed at once: 508 000 + 10 · 12 700 = 635 000 EMU.
+    // The master itself changed at once: 838 200 + 10 · 12 700 = 965 200 EMU.
     let off = pres(&e).masters[0]
         .data
         .shapes
@@ -268,7 +268,7 @@ fn master_edits_reach_layouts_live_and_undo_in_the_view() {
         .and_then(xfrm_of)
         .and_then(|x| x.off)
         .unwrap();
-    assert_eq!(off.0, 635_000);
+    assert_eq!(off.0, 965_200);
     // The new layout (view slide 2) shows its title at 490 pt.
     run_json(&mut e, &json!({"cmd":"goTo","slide":2}));
     let r = run_json(&mut e, &json!({"cmd":"selectAll"}));
@@ -289,7 +289,7 @@ fn master_edits_reach_layouts_live_and_undo_in_the_view() {
         .and_then(xfrm_of)
         .and_then(|x| x.off)
         .unwrap();
-    assert_eq!(off.0, 508_000);
+    assert_eq!(off.0, 838_200);
     // Slide-list commands do not apply in the view.
     assert_eq!(
         error_of(&mut e, &json!({"cmd":"addSlide"})).as_deref(),
@@ -501,11 +501,12 @@ fn slide_size_scale_versus_fit() {
     let x = box_xfrm(&e);
     assert_eq!(x.off, Some((914_400, 1_371_600)));
     assert_eq!(x.ext, Some((1_828_800, 1_028_700)));
-    // Master title (508 000, 342 900) 11 176 000 × 1 143 000 →
-    // (381 000, 257 175 + 857 250 = 1 114 425) 8 382 000 × 857 250.
+    // Master title of the template: x 6.875 %, y 5.324 %, w 86.25 %, h 19.329 % of the slide =
+    // (838 200, 365 120) 10 515 600 × 1 325 583 →
+    // (628 650, 273 840 + 857 250 = 1 131 090) 7 886 700 × 994 187 (994 187.25).
     let t = master_title(&e);
-    assert_eq!(t.off, Some((381_000, 1_114_425)));
-    assert_eq!(t.ext, Some((8_382_000, 857_250)));
+    assert_eq!(t.off, Some((628_650, 1_131_090)));
+    assert_eq!(t.ext, Some((7_886_700, 994_187)));
     run_json(&mut e, &json!({"cmd":"undo"}));
     assert_eq!(pres(&e).slide_size.cx, 12_192_000);
     assert_eq!(box_xfrm(&e).off, Some((1_219_200, 685_800)));

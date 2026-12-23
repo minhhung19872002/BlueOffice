@@ -1238,6 +1238,22 @@ impl ReaderWindow {
         self.ribbon12(v)
     }
 
+    /// Lay the chrome out again when a panel that is only there at times (signatures, the
+    /// Autotag report) came or went, so that its button shows at once; true when it did.
+    pub(crate) fn sync_nav20(&mut self, m: &dyn TextMeasure) -> bool {
+        let shown = |p: Panel| {
+            self.controls
+                .iter()
+                .any(|c| matches!(c.kind, Kind::Nav(n) if n == p))
+        };
+        let stale = shown(Panel::Extra) != self.extra_panel.is_some()
+            || shown(Panel::Report) != self.report_panel.is_some();
+        if stale {
+            self.relayout(m);
+        }
+        stale
+    }
+
     fn relayout(&mut self, m: &dyn TextMeasure) {
         let (w, h) = self.size;
         self.controls.clear();

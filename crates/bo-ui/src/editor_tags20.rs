@@ -804,7 +804,8 @@ impl EditorWindow {
 const PLATE: f32 = 17.0;
 
 /// Where the plate of box `n` goes: beside the box or over it when nothing else is there, so
-/// that it hides no text; else in the corner of the box.
+/// that it hides no text; else in the corner of the box. The name of a box around others (a
+/// table) stands over it: the names of its first cells take the place beside it.
 pub(crate) fn plate(w: [f32; 4], tw: f32, n: usize, all: &[[f32; 4]], area: [f32; 4]) -> [f32; 4] {
     let y = w[1] + ((w[3].min(26.0) - PLATE) / 2.0).max(0.0);
     let free = |r: &[f32; 4]| {
@@ -825,11 +826,21 @@ pub(crate) fn plate(w: [f32; 4], tw: f32, n: usize, all: &[[f32; 4]], area: [f32
                 .enumerate()
                 .any(|(i, b)| i != n && !holds(b) && hit(b))
     };
-    let places = [
+    let mut places = [
         [w[0] - tw - 2.0, y, tw, PLATE],
         [w[0], w[1] - PLATE - 1.0, tw, PLATE],
         [w[0] + w[2] + 2.0, y, tw, PLATE],
     ];
+    let around = all.iter().enumerate().any(|(i, b)| {
+        i != n
+            && b[0] >= w[0] - 1.0
+            && b[1] >= w[1] - 1.0
+            && b[0] + b[2] <= w[0] + w[2] + 1.0
+            && b[1] + b[3] <= w[1] + w[3] + 1.0
+    });
+    if around {
+        places.swap(0, 1);
+    }
     let corner = [w[0] + 3.0, w[1] + 2.0, tw, PLATE];
     places.into_iter().find(free).unwrap_or(corner)
 }

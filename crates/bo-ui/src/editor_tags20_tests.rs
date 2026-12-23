@@ -368,8 +368,10 @@ fn the_report_lists_what_to_check_and_goes_there() {
     let b = place(&mut w, "First words");
     draw(&mut w, [b[0] - 4.0, b[1] - 2.0, b[2] + 4.0, b[3] + 2.0]);
     assert!(w.c18_button("t20.Figure"));
-    ok(&mut w);
+    key(&mut w, Key::Enter, false, false);
     assert_eq!(w.r.panel(), Some(Panel::Report));
+    // Its button is in the navigation column at once.
+    assert!(!w.r.sync_nav20(&Fixed));
     let cmds = |w: &EditorWindow| -> Vec<String> {
         let p = w.r.report_panel.as_ref().expect("report");
         p.rows
@@ -442,6 +444,10 @@ fn boxes_join_like_elements_and_plates_keep_off_the_text() {
     assert!(plate(b, 30.0, 0, &[b], area)[0] < 70.0);
     let left = [40.0, 100.0, 55.0, 20.0];
     assert!(plate(b, 30.0, 0, &[b, left], area)[1] < 84.0);
+    // The name of a table does not hide the name of its first cell.
+    let cell = [102.0, 102.0, 40.0, 16.0];
+    assert!(plate(b, 30.0, 0, &[b, cell], area)[1] < 84.0);
+    assert!(plate(cell, 30.0, 1, &[b, cell], area)[0] < 102.0);
     let shut = [0.0, 0.0, 99.0, 400.0];
     let over = [99.0, 60.0, 400.0, 39.0];
     let right = [301.0, 99.0, 100.0, 60.0];

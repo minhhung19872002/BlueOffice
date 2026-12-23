@@ -923,6 +923,11 @@ Số đo của bản đối chiếu lấy bằng thông điệp gửi riêng và
   Xét màu trong form XObject, mẫu tô, chú thích; phiên bản PDF; dấu hiệu PDF/X và PDF/UA, luôn kèm câu đây không phải chứng nhận. Analyze and Fix chỉ
   sửa siêu dữ liệu, mã định danh tệp, tiêu đề và output intent, một bước hoàn tác.
 - **Kiểu đường răng cưa tròn**: hai kiểu cung lệch theo số đo bản đối chiếu.
+- **Form › From a file**: thấy thêm chỗ trống vẽ bằng đường kẻ đứng sau nhãn (trước chỉ thấy gạch dưới, chấm và ô vuông); đường gạch chân, đường kẻ bảng
+  và đường đã có chữ viết trên đó thì không tính.
+- **Xem trong ứng dụng đang chạy** (bản release, thông điệp gửi riêng vào cửa sổ, hồ sơ riêng): nhãn Table không còn nằm dưới nhãn ô đầu, nút của báo cáo
+  hiện ngay ở cột điều hướng. Ảnh: `pdfeditor-autotag-report20`, `pdfeditor-reading-order-boxes20`, `pdfeditor-setup-assistant20b`, `pdfeditor-preflight20`,
+  `pdfeditor-line-styles20`, `pdfeditor-form-from-file20`.
 - **Full Check**: "Không áp dụng" khi tệp không có bảng, hình, danh sách, trường, chú thích… (trước đây ghi đạt).
 - **Thẻ của PDF xuất ra**: bộ xuất dùng chung (`bo_engine::pdf_export`, `bo-pdf`) nay tách số / dấu đầu dòng thành `Lbl` (trước nằm trong `LBody`), danh sách
   con nằm trong `LBody` của mục cha. From Web Page: hàng đầu toàn `<th>` là hàng tiêu đề, nên bảng có Table / TR / TH / TD.

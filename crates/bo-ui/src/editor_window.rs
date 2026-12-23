@@ -848,6 +848,7 @@ impl EditorWindow {
         self.reflow_check();
         self.drain(m);
         self.sync();
+        self.r.sync_nav20(m);
     }
 
     pub(crate) fn t(&self, key: &str) -> String {
@@ -962,6 +963,7 @@ impl EditorWindow {
             || self.input18(&input)
             || self.pop_input16(&input)
         {
+            self.r.sync_nav20(m);
             return true;
         }
         if self.tw_input(&input, m) {
@@ -1073,6 +1075,7 @@ impl EditorWindow {
         self.sync();
         self.sync_signatures();
         self.sync_report20();
+        redraw |= self.r.sync_nav20(m);
         if redraw && self.edit.typing.is_some() {
             if let Some(s) = self.format_status() {
                 self.r.set_status(&s);

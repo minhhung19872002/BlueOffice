@@ -800,3 +800,58 @@ fn a_small_picture_is_not_enlarged_by_its_placeholder() {
     assert!(near(&b["x"], n(&to["cx"]) - n(&free["w"]) / 2.0));
     assert!(near(&b["y"], n(&to["cy"]) - n(&free["h"]) / 2.0));
 }
+
+/// Format Shape › 3-D Format and 3-D Rotation, saved and read back, and taken away again.
+#[test]
+fn a_shape_gets_depth_a_bevel_and_angles() {
+    let mut e = open();
+    a_rect(&mut e);
+    let flat = shape(&mut e)["threeD"].clone();
+    for to in [
+        json!({"top":{"preset":"circle","width":6.0,"height":4.0}}),
+        json!({"depth":{"color":{"rgb":"C00000","transparency":0},"size":20.0}}),
+        json!({"material":"metal","light":"balanced","x":30.0,"perspective":60.0}),
+    ] {
+        let r = run(&mut e, &json!({"cmd":"setThreeD","to":to}));
+        assert_eq!(r["error"], Value::Null);
+    }
+    let f = shape(&mut e);
+    let id = f["id"].clone();
+    let mut back = reopen(&e);
+    run(&mut back, &json!({"cmd":"select","ids":[id]}));
+    let d = shape(&mut back)["threeD"].clone();
+    assert_eq!(d, f["threeD"]);
+    assert_eq!(d["top"]["preset"], "circle");
+    assert!(near(&d["depth"]["size"], 20.0) && near(&d["x"], 30.0));
+    assert!(near(&d["perspective"], 60.0) && d["material"] == "metal");
+    let xml = slide_xml(&back);
+    assert!(xml.contains("extrusionH=\"254000\""), "{xml}");
+    run(&mut e, &json!({"cmd":"resetThreeD","rotation":true}));
+    let d = shape(&mut e)["threeD"].clone();
+    assert!(near(&d["x"], 0.0) && near(&d["depth"]["size"], 20.0));
+    run(&mut e, &json!({"cmd":"resetThreeD"}));
+    assert_eq!(shape(&mut e)["threeD"], flat);
+    let bad = json!({"cmd":"setThreeD","to":{"material":"cheese"}});
+    let r: Value = serde_json::from_str(&e.slide_command_json(&bad.to_string()).unwrap()).unwrap();
+    assert_eq!(r["error"], "badPreset");
+}
+
+/// A shadow on the ground: height, lean and the point it stands on.
+#[test]
+fn a_shadow_leans() {
+    let mut e = open();
+    a_rect(&mut e);
+    let shadow = json!({"kind":"shadow","color":{"rgb":"000000","transparency":80},"size":100.0,"blur":6.0,
+        "angle":225.0,"distance":0.0,"perspective":{"height":23.0,"skew":20.0,"align":"br"}});
+    run(&mut e, &json!({"cmd":"setShapeEffect","effect":shadow}));
+    let id = shape(&mut e)["id"].clone();
+    let mut back = reopen(&e);
+    let xml = slide_xml(&back);
+    assert!(
+        xml.contains("sy=\"23000\"") && xml.contains("kx=\"1200000\""),
+        "{xml}"
+    );
+    run(&mut back, &json!({"cmd":"select","ids":[id]}));
+    let p = shape(&mut back)["effects"][0]["perspective"].clone();
+    assert!(near(&p["height"], 23.0) && near(&p["skew"], 20.0) && p["align"] == "br");
+}

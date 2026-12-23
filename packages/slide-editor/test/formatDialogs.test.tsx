@@ -168,6 +168,19 @@ describe('Format Shape pane', () => {
     text: null,
     textBox: null,
     rotation3d: null,
+    threeD: {
+      top: { preset: 'none', width: 0, height: 0 },
+      bottom: { preset: 'none', width: 0, height: 0 },
+      depth: { size: 0 },
+      contour: { size: 0 },
+      material: 'warmMatte',
+      light: 'threePt',
+      lightAngle: 0,
+      x: 0,
+      y: 0,
+      z: 0,
+      perspective: null,
+    },
     fillable: true,
     lineable: true,
     lockAspect: false,
@@ -206,6 +219,20 @@ describe('Format Shape pane', () => {
     fireEvent.blur(w);
     expect(run).toHaveBeenCalledTimes(1);
     expect(run).toHaveBeenLastCalledWith({ cmd: 'setShapeBox', box: { ...shape.box, w: 72 } });
+  });
+
+  it('sets the 3-D format and takes it away', async () => {
+    const run = pane();
+    fireEvent.click(await screen.findByTestId('format-page-effects'));
+    fireEvent.click(screen.getByTestId('format-section-format3d'));
+    const depth = screen.getByTestId<HTMLInputElement>('format-depth-size');
+    fireEvent.change(depth, { target: { value: '12' } });
+    fireEvent.blur(depth);
+    expect(run).toHaveBeenLastCalledWith({ cmd: 'setThreeD', to: { depth: { size: 12 } } });
+    fireEvent.change(screen.getByTestId('format-material'), { target: { value: 'metal' } });
+    expect(run).toHaveBeenLastCalledWith({ cmd: 'setThreeD', to: { material: 'metal' } });
+    fireEvent.click(screen.getByTestId('format-3d-reset'));
+    expect(run).toHaveBeenLastCalledWith({ cmd: 'resetThreeD' });
   });
 
   it('changes the kind of fill and outline', async () => {

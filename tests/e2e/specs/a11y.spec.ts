@@ -342,8 +342,12 @@ test('BlueSlide: ribbon, File screen, dialogs, task panes, themes', async ({ pag
   await scan(page, 'slide pane Format Shape text');
   await page.getByTestId('format-shape-options').click();
   await page.getByTestId('format-page-effects').click();
-  await page.getByTestId('format-section-shadow').click();
+  for (const s of ['shadow', 'format3d', 'rotation3d'])
+    await page.getByTestId(`format-section-${s}`).click();
   await scan(page, 'slide pane Format Shape effects');
+  await page.getByTestId('format-bevel-top').click();
+  await scan(page, 'slide pane Format Shape bevels');
+  await page.keyboard.press('Escape');
   await page.getByTestId('format-page-paint').click();
   await page.getByTestId('format-fill-picture').click();
   await page.getByTestId('format-fill-texture').click();
@@ -363,6 +367,14 @@ test('BlueSlide: ribbon, File screen, dialogs, task panes, themes', async ({ pag
   await page.getByTestId('format-page-picture').click();
   await page.getByTestId('format-section-crop').click();
   await scan(page, 'slide pane Format Picture');
+  await tab(page, 'Định dạng ảnh');
+  await scan(page, 'slide Picture Format tab');
+  await run(page, 'Chèn', 'insert.chart');
+  await page.getByTestId('chart-ok').click();
+  for (const name of ['Thiết kế biểu đồ', 'Định dạng']) {
+    await tab(page, name);
+    await scan(page, `slide chart tab ${name}`);
+  }
   // It stays open: the themes are scanned with it.
   await themes(page, 'slide', async () => {
     await scanDialog(page, 'slide Insert chart (theme)', () => run(page, 'Chèn', 'insert.chart'));

@@ -76,6 +76,38 @@ export interface SlidePaintLine {
   tail: SlidePaintArrow;
 }
 
+/** A bevel; `none`: there is none. Points. */
+export interface SlideThreeDBevel {
+  preset: string;
+  width: number;
+  height: number;
+}
+
+/** Depth or contour: points, and a colour unless it is automatic. */
+export interface SlideThreeDEdge {
+  color?: SlidePaintColor | null;
+  size: number;
+}
+
+/** The 3-D look of a shape (ECMA-376 Part 1, §20.1.5). */
+export interface SlideThreeD {
+  top: SlideThreeDBevel;
+  bottom: SlideThreeDBevel;
+  depth: SlideThreeDEdge;
+  contour: SlideThreeDEdge;
+  /** ST_PresetMaterialType. */
+  material: string;
+  /** ST_LightRigType. */
+  light: string;
+  lightAngle: number;
+  /** Degrees. */
+  x: number;
+  y: number;
+  z: number;
+  /** Field of view, degrees; `null` (0 in a command): parallel. */
+  perspective: number | null;
+}
+
 export type SlidePaintEffect =
   | {
       kind: 'shadow';
@@ -87,6 +119,8 @@ export type SlidePaintEffect =
       blur: number;
       angle: number;
       distance: number;
+      /** Leaning on the ground or behind: height in %, lean in degrees, where it stands. */
+      perspective?: { height: number; skew: number; align: string };
     }
   | { kind: 'reflection'; transparency: number; size: number; blur: number; distance: number }
   | { kind: 'glow'; color: SlidePaintColor; size: number }
@@ -141,5 +175,9 @@ export type SlidePaintCommand =
   /** → `textures` (nothing changes). */
   | { cmd: 'textures' }
   | { cmd: 'setLockAspect'; on: boolean }
+  /** 3-D look of the selected shapes; what is left out stays. */
+  | { cmd: 'setThreeD'; to: Partial<SlideThreeD> }
+  /** Flat again; `rotation`: only the angles and the perspective. */
+  | { cmd: 'resetThreeD'; rotation?: boolean }
   /** The selected object into the empty placeholder `id`. */
   | { cmd: 'fillPlaceholder'; id: number };

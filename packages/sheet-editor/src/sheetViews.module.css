@@ -61,6 +61,61 @@
   user-select: none;
 }
 
+/* The pages with the rulers of one of them. */
+.layoutFrame {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  background: var(--bo-view-desk, #e6e8ec);
+}
+
+.withRulers {
+  grid-template: 18px minmax(0, 1fr) / 18px minmax(0, 1fr);
+}
+
+.withRulers > .layout {
+  grid-area: 2 / 2;
+}
+
+.rulerH,
+.rulerV {
+  overflow: hidden;
+}
+
+.rulerH {
+  grid-area: 1 / 2;
+}
+
+.rulerV {
+  grid-area: 2 / 1;
+}
+
+.rulerH svg,
+.rulerV svg {
+  display: block;
+  font-size: 9px;
+}
+
+.rulerH path,
+.rulerV path {
+  stroke: #767676;
+  shape-rendering: crispEdges;
+}
+
+.rulerH text,
+.rulerV text {
+  fill: #444;
+}
+
+.rulerMargin {
+  fill: #f0f0f0;
+}
+
+.rulerBody {
+  fill: #dcdee2;
+}
+
 .layout {
   flex: 1;
   min-width: 0;

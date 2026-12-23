@@ -5,7 +5,7 @@
  * pagination as the PDF export (ECMA-376 Part 1, §18.3.1.63 pageSetup,
  * §18.3.1.62 pageMargins, §18.3.1.70 printOptions, §18.3.1.46 headerFooter).
  */
-import { GlyphStore, renderPage } from '@blueoffice/canvas-host';
+import { GlyphStore, ImageStore, renderPage } from '@blueoffice/canvas-host';
 import { useTranslation } from '@blueoffice/i18n';
 import type {
   HeaderFooterSpec,
@@ -19,6 +19,7 @@ import type {
 } from '@blueoffice/platform';
 import { Dialog } from '@blueoffice/ui';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { sheetMediaSource } from './cellMedia';
 import { a1, parseA1, rangeOf } from './grid';
 import {
   HF_FIELDS,
@@ -697,6 +698,8 @@ export function PrintPreviewDialog({
   const [pages, setPages] = useState(0);
   const canvas = useRef<HTMLCanvasElement>(null);
   const glyphs = useMemo(() => new GlyphStore(host), [host]);
+  const images = useMemo(() => new ImageStore(sheetMediaSource(host)), [host]);
+  useEffect(() => () => images.clear(), [images]);
   useEffect(() => {
     let live = true;
     void (async () => {
@@ -706,7 +709,7 @@ export function PrintPreviewDialog({
       const el = canvas.current;
       const ctx = el?.getContext('2d');
       if (!r.page || !el || !ctx) return;
-      await glyphs.ensure(r.page);
+      await Promise.all([glyphs.ensure(r.page), images.ensure(r.page)]);
       if (!live) return;
       // Fit the page into 520 × 560 CSS pixels.
       const scale = Math.min(520 / r.page.width, 560 / r.page.height);
@@ -715,13 +718,13 @@ export function PrintPreviewDialog({
       el.height = Math.round(r.page.height * scale * dpr);
       el.style.width = `${Math.round(r.page.width * scale)}px`;
       el.style.height = `${Math.round(r.page.height * scale)}px`;
-      renderPage(ctx, r.page, glyphs, scale * dpr);
+      renderPage(ctx, r.page, glyphs, scale * dpr, images);
       el.dataset.page = String(page);
     })().catch(fail);
     return () => {
       live = false;
     };
-  }, [host, sheet, page, glyphs, fail]);
+  }, [host, sheet, page, glyphs, images, fail]);
   const last = Math.max(0, pages - 1);
   return (
     <Dialog

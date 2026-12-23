@@ -106,6 +106,16 @@ impl SheetView {
         self.set_attr("showOutlineSymbols", (!on).then(|| "0".to_owned()));
     }
 
+    /// `@showRuler` (§18.3.1.87; default true): the rulers of the page layout view.
+    pub fn show_ruler(&self) -> bool {
+        !matches!(self.attr("showRuler"), Some("0" | "false"))
+    }
+
+    /// Sets `@showRuler`; true (the default) is not written.
+    pub fn set_show_ruler(&mut self, on: bool) {
+        self.set_attr("showRuler", (!on).then(|| "0".to_owned()));
+    }
+
     /// Zoom percent stored for a view type (`0` or absent: none).
     pub fn zoom_of(&self, v: SheetViewType) -> Option<u32> {
         self.attr(v.zoom_attr())

@@ -18,6 +18,8 @@ export interface SheetViewState {
   gridlines?: boolean;
   /** `showRowColHeaders`. */
   headings?: boolean;
+  /** `showRuler`: the rulers of the page layout view. */
+  ruler?: boolean;
   /** Zoom percent of the current view type. */
   zoom: number;
   /** Zoom percent kept for each view type. */
@@ -100,6 +102,7 @@ export type SheetViewCommand =
       outlineSymbols?: boolean;
       gridlines?: boolean;
       headings?: boolean;
+      ruler?: boolean;
       zoom?: number;
     }
   /** Cell rectangle on a page of the page layout view (points) → `{ x, y, w, h }` | `null`. */

@@ -179,9 +179,10 @@
   white-space: nowrap;
 }
 
-/* The name stays clear of the corner button in a group no wider than it. */
+/* The name is centred beside the corner button and stays clear of it, as on the desktop. */
 .groupLabel:has(.launcher) {
-  padding-inline: 14px;
+  box-sizing: border-box;
+  padding-inline: 2px 19px;
 }
 
 /* Group launcher: a small corner button after the group name. */

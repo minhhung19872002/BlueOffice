@@ -25,7 +25,12 @@ test('ribbon group names fit at desktop widths in all apps and tabs', async ({ p
               page.evaluate(() =>
                 [...document.querySelectorAll<HTMLElement>('[data-group] [class*="groupLabel"]')]
                   .filter(
-                    (el) => el.getClientRects().length > 0 && el.scrollWidth > el.clientWidth + 1,
+                    (el) =>
+                      el.getClientRects().length > 0 &&
+                      // Cut off, or over the next group (its corner button would be covered).
+                      (el.scrollWidth > el.clientWidth + 1 ||
+                        el.getBoundingClientRect().right >
+                          el.closest('[data-group]')!.getBoundingClientRect().right + 1),
                   )
                   .map((el) => el.textContent?.trim()),
               ),
@@ -2123,8 +2128,9 @@ test('Header & Footer tab moves between stories and sets options', async ({ page
   await expect(page.getByTestId('caret')).toBeVisible();
   await page.keyboard.press('Control+Enter');
   // The new page scrolled into view: back to the top of the first one.
+  await expect.poll(async () => (await pagePoint(page, 200, 20)).y).toBeLessThan(150);
   await page.keyboard.press('Control+Home');
-  await expect.poll(async () => (await pagePoint(page, 200, 20)).y).toBeGreaterThan(200);
+  await expect.poll(async () => (await pagePoint(page, 200, 20)).y).toBeGreaterThan(150);
   const at = await pagePoint(page, 200, 20);
   await page.mouse.dblclick(at.x, at.y);
   await page.getByRole('tab', { name: 'Header & Footer', exact: true }).click();

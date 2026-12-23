@@ -18,6 +18,7 @@
     "@blueoffice/i18n": "workspace:*",
     "@blueoffice/platform": "workspace:*",
     "@blueoffice/script": "workspace:*",
+    "@blueoffice/slide-editor": "workspace:*",
     "@blueoffice/ui": "workspace:*",
     "lucide-react": "^1.69.0",
     "@blueoffice/editor": "workspace:*"

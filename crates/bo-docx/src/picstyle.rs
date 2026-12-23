@@ -363,6 +363,24 @@ fn child_mut<'a>(el: &'a mut XmlElement, local: &str) -> Option<&'a mut XmlEleme
     })
 }
 
+/// Changes the picture style of `pic`, a picture of any drawing (§19.3.1.37, §20.2.2.5,
+/// §20.5.2.25 pic), with `change`. `layer_embed`: relationship id of the original picture when
+/// the blip shows a copy with an artistic effect.
+///
+/// # Errors
+/// What `change` answers.
+pub fn restyle<E>(
+    pic: &mut XmlElement,
+    layer_embed: Option<&str>,
+    change: impl FnOnce(&mut PictureFormat) -> Result<(), E>,
+) -> Result<(), E> {
+    let mut format = PictureFormat::default();
+    read(pic, &mut format);
+    change(&mut format)?;
+    patch(pic, &format, layer_embed);
+    Ok(())
+}
+
 /// Write the picture style of `format` into `pic` where it differs from what is there.
 pub(crate) fn patch(pic: &mut XmlElement, format: &PictureFormat, layer_embed: Option<&str>) {
     let mut was = PictureFormat::default();

@@ -31,6 +31,7 @@ function tabs(patch: Partial<TabContext> = {}, language: 'en-US' | 'vi-VN' = 'en
     view: { gridlines: true, headings: true },
     background: false,
     insertFunction: () => undefined,
+    shapes: { id: 'insert.shapes', label: 'Shapes', onSelect: () => undefined },
     ...patch,
   });
 }

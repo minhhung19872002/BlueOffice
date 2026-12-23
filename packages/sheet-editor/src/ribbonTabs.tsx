@@ -4,6 +4,7 @@
  * (black-box measurement of a 1600 px wide window at 125 %). Every button runs a registry
  * command; a menu lists the commands that share its subject.
  */
+import { ALIGN_COMMANDS, TURN_COMMANDS } from './arrange';
 import type { SheetHost, ThemePart } from '@blueoffice/platform';
 import { hasIcon, Icon, type RibbonGroup, type RibbonItem, type RibbonTab } from '@blueoffice/ui';
 import {
@@ -138,6 +139,12 @@ const CONTROL_ICONS: Readonly<Record<string, ReactNode>> = {
   label: <Type size={16} />,
 };
 
+/** The icon a button has in the other apps too. */
+const shared = (name: string): Partial<RibbonItem> => ({
+  icon: <Icon name={name} size={16} />,
+  iconName: name,
+});
+
 export interface RibbonTools {
   t: T;
   /** A button of a registry command (label, enabled / pressed state, shortcut). */
@@ -192,6 +199,22 @@ export function ribbonButtons({ t, item }: RibbonTools) {
   return { label, make, big, named, mini, menu, autoSumMenu, drop, group, launcher };
 }
 
+/** Order, Selection Pane, Align, Group and Rotate, on Page Layout and the format tabs. */
+export const arrangeItems = (b: ReturnType<typeof ribbonButtons>): RibbonItem[] => [
+  b.named('arrange.forward', { menu: b.menu('arrange.forward', 'arrange.front') }),
+  b.named('arrange.backward', { menu: b.menu('arrange.backward', 'arrange.back') }),
+  b.named('arrange.selectionPane', shared('doc.selectionPane')),
+  b.drop(b.named('arrange.alignMenu', shared('doc.align')), b.menu(...Object.keys(ALIGN_COMMANDS))),
+  b.drop(
+    b.named('arrange.groupMenu', shared('doc.group')),
+    b.menu('arrange.group', 'arrange.ungroup'),
+  ),
+  b.drop(
+    b.named('arrange.rotateMenu', shared('doc.rotate')),
+    b.menu(...Object.keys(TURN_COMMANDS)),
+  ),
+];
+
 export interface TabContext extends RibbonTools {
   host: SheetHost | null;
   /** The app can look for its own updates. */
@@ -216,6 +239,8 @@ export interface TabContext extends RibbonTools {
   /** The sheet has a background picture. */
   background: boolean;
   insertFunction: (name: string) => void;
+  /** Shapes ▾. */
+  shapes: RibbonItem;
 }
 
 function insertTab(c: TabContext): RibbonTab {
@@ -242,10 +267,12 @@ function insertTab(c: TabContext): RibbonTab {
           b.big('insert.pictureInCell', {
             menu: b.menu(
               'insert.pictureInCell',
+              'insert.pictureOverCells',
               'cell.pictureAltText',
               'cell.pictureRemoveBackground',
             ),
           }),
+          c.shapes,
           b.big('insert.icon'),
           b.big('insert.smartart'),
         ],
@@ -274,7 +301,13 @@ function insertTab(c: TabContext): RibbonTab {
       ]),
       b.group('links', [b.big('insert.link')]),
       b.group('comments', [b.big('review.newComment')]),
-      b.group('text', [b.big('insert.headerFooter')]),
+      b.group('text', [
+        b.big('insert.shape.textBox', {
+          icon: <Icon name="insert.textBox" size={32} />,
+          iconName: 'insert.textBox',
+        }),
+        b.big('insert.headerFooter'),
+      ]),
       b.group('symbols', [b.big('insert.symbol')]),
     ],
   };
@@ -367,10 +400,7 @@ function pageTab(c: TabContext): RibbonTab {
             ),
           ]
         : []),
-      b.group('arrange', [
-        b.named('arrange.forward', { menu: b.menu('arrange.forward', 'arrange.front') }),
-        b.named('arrange.backward', { menu: b.menu('arrange.backward', 'arrange.back') }),
-      ]),
+      b.group('arrange', arrangeItems(b)),
     ],
   };
 }

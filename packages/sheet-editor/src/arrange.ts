@@ -22,6 +22,26 @@ export const ORDER_COMMANDS = {
   'arrange.back': 'back',
 } as const;
 
+/** The commands of Align ▾. */
+export const ALIGN_COMMANDS = {
+  'arrange.align.left': 'left',
+  'arrange.align.center': 'center',
+  'arrange.align.right': 'right',
+  'arrange.align.top': 'top',
+  'arrange.align.middle': 'middle',
+  'arrange.align.bottom': 'bottom',
+  'arrange.distributeH': 'distributeH',
+  'arrange.distributeV': 'distributeV',
+} as const;
+
+/** The commands of Rotate ▾. */
+export const TURN_COMMANDS: Readonly<Record<string, { by?: number; flip?: [boolean, boolean] }>> = {
+  'arrange.rotate.right': { by: 90 },
+  'arrange.rotate.left': { by: -90 },
+  'arrange.flip.vertical': { flip: [false, true] },
+  'arrange.flip.horizontal': { flip: [true, false] },
+};
+
 export interface FrameLayer {
   /** Stacking among the frames. */
   z: number;

@@ -312,6 +312,22 @@ describe('selection layer', () => {
     );
   });
 
+  it('draws nothing of the selected cells while an object is selected', () => {
+    const cmds = overlayCommands(
+      g,
+      {
+        ...base,
+        showRange: false,
+        extra: [{ r0: 4, c0: 0, r1: 4, c1: 1 }],
+        range: { r0: 1, c0: 1, r1: 2, c1: 2 },
+        active: { row: 1, col: 1 },
+      },
+      { s: 4 / 3, dpr: 1 },
+    );
+    // Only the triangle of the Select All corner.
+    expect(cmds.map((c) => c.op)).toEqual(['path']);
+  });
+
   it('marks whole columns with the stronger band', () => {
     const cmds = overlayCommands(
       g,

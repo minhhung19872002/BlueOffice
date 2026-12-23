@@ -175,7 +175,29 @@
       "forward": "Bring Forward",
       "backward": "Send Backward",
       "group": "Group",
-      "ungroup": "Ungroup"
+      "ungroup": "Ungroup",
+      "selectionPane": "Selection Pane",
+      "alignMenu": "Align",
+      "groupMenu": "Group",
+      "rotateMenu": "Rotate",
+      "distributeH": "Distribute Horizontally",
+      "distributeV": "Distribute Vertically",
+      "align": {
+        "left": "Align Left",
+        "center": "Align Center",
+        "right": "Align Right",
+        "top": "Align Top",
+        "middle": "Align Middle",
+        "bottom": "Align Bottom"
+      },
+      "rotate": {
+        "right": "Rotate Right 90°",
+        "left": "Rotate Left 90°"
+      },
+      "flip": {
+        "vertical": "Flip Vertical",
+        "horizontal": "Flip Horizontal"
+      }
     },
     "cells": {
       "insert": "Insert cells…",
@@ -912,6 +934,7 @@
       "pictureStyles": "Format Picture"
     },
     "shape": {
+      "editText": "Edit Text",
       "styleMore": "More Shape Styles"
     }
   },
@@ -1032,7 +1055,16 @@
     "invalid": "The name is not valid."
   },
   "sheetEditor": {
+    "objects": {
+      "none": "No objects on this sheet.",
+      "chart": "Chart {{n}}",
+      "smartArt": "Diagram {{n}}",
+      "shapeGroup": "Shape {{n}}",
+      "slicer": "Slicer {{n}}",
+      "timeline": "Timeline {{n}}"
+    },
     "shape": "Shape",
+    "shapeText": "Text of {{name}}",
     "orientation": {
       "title": "Orientation",
       "ccw": "Tilt up (45°)",
@@ -2580,6 +2612,16 @@
     "replaceWarn": {
       "title": "Replace cell contents",
       "message": "The cells where the data goes are not empty. Replace their contents?"
+    },
+    "shapeTools": {
+      "textBox": "Text Box",
+      "line": "Line",
+      "lineArrow": "Line Arrow",
+      "elbow": "Elbow Connector",
+      "picture": "Picture",
+      "change": "Change Shape",
+      "draw": "Drag over the cells to draw the shape",
+      "formatPicture": "Format Picture"
     }
   },
   "recovery": {
@@ -18585,7 +18627,8 @@
       "chartType": "Type",
       "chartLocation": "Location",
       "arrange": "Arrange",
-      "help": "Help"
+      "help": "Help",
+      "insertShapes": "Insert Shapes"
     },
     "cmd": {
       "insert": {
@@ -18613,7 +18656,11 @@
         "timeline": "Timeline",
         "symbol": "Symbol",
         "link": "Link",
-        "headerFooter": "Header & Footer"
+        "headerFooter": "Header & Footer",
+        "shape": {
+          "textBox": "Text Box"
+        },
+        "pictureOverCells": "Picture over Cells"
       },
       "cell": {
         "pictureAltText": "Alt Text",
@@ -18939,7 +18986,31 @@
         "forward": "Bring Forward",
         "front": "Bring to Front",
         "backward": "Send Backward",
-        "back": "Send to Back"
+        "back": "Send to Back",
+        "selectionPane": "Selection Pane",
+        "alignMenu": "Align",
+        "groupMenu": "Group",
+        "group": "Group",
+        "ungroup": "Ungroup",
+        "rotateMenu": "Rotate",
+        "distributeH": "Distribute Horizontally",
+        "distributeV": "Distribute Vertically",
+        "align": {
+          "left": "Align Left",
+          "center": "Align Center",
+          "right": "Align Right",
+          "top": "Align Top",
+          "middle": "Align Middle",
+          "bottom": "Align Bottom"
+        },
+        "rotate": {
+          "right": "Rotate Right 90°",
+          "left": "Rotate Left 90°"
+        },
+        "flip": {
+          "vertical": "Flip Vertical",
+          "horizontal": "Flip Horizontal"
+        }
       },
       "help": {
         "search": "Help",
@@ -18947,6 +19018,9 @@
       },
       "options": {
         "shortcuts": "Keyboard Shortcuts"
+      },
+      "shape": {
+        "altText": "Alt Text"
       }
     },
     "view": "View",

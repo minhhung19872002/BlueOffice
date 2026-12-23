@@ -339,7 +339,7 @@ import {
 } from './signing';
 import { useDeferredStore } from './deferredStore';
 import { createEditorStore, togglePane, type DocTaskPane, type EditorState } from './store';
-import { StylesBox, StylesGallery } from './StylesGallery';
+import { STYLE_TILE_WIDTH, StylesBox, StylesGallery } from './StylesGallery';
 import { StylesPane, type StylesPaneRequest } from './StylesPane';
 import { RevealFormattingPane, StyleInspectorPane } from './StyleInspector';
 import { taskPaneLabels } from './taskPaneLabels';
@@ -5446,6 +5446,8 @@ function EditorInner({
         {
           id: 'styles',
           label: t('ribbon.groups.styles'),
+          // Room left on the tab shows more tiles.
+          grow: { step: STYLE_TILE_WIDTH, max: 7 },
           launcher: {
             id: 'view.stylesPane',
             label: t('commands.view.stylesPane'),

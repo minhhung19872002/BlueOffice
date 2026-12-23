@@ -24,6 +24,11 @@
   overflow: hidden;
 }
 
+.tile:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
 .tile:hover:not(:disabled) {
   border-color: var(--bo-border-strong, var(--bo-border));
 }

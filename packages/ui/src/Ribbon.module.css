@@ -165,6 +165,8 @@
   align-items: flex-start;
   gap: 2px;
   flex: 1;
+  /* Never lower than three rows of small buttons: every tab is as high as the others. */
+  min-height: max(var(--bo-ribbon-large-h, 66px), 3 * var(--bo-control-h, 28px) + 4px);
 }
 
 .groupLabel {
@@ -175,6 +177,11 @@
   font-size: 11px;
   padding: 2px 0;
   white-space: nowrap;
+}
+
+/* The name stays clear of the corner button in a group no wider than it. */
+.groupLabel:has(.launcher) {
+  padding-inline: 14px;
 }
 
 /* Group launcher: a small corner button after the group name. */
@@ -363,6 +370,24 @@
 
 :global([data-density='touch']) .smallArrow {
   width: 40px;
+}
+
+/* A dropdown of its own in a row or column of small buttons (Header, Cover Page) is as high as
+   they are: three of them make no tab higher than the others. */
+:global(:root[data-os='windows']:not([data-density]))
+  :is(.stackedRows, .smallColumn)
+  > .control
+  > button {
+  height: var(--bo-control-h, 24px);
+  padding-block: 0;
+}
+:global(:root[data-os='windows']:not([data-density]))
+  :is(.stackedRows, .smallColumn)
+  > .control
+  > button
+  > svg:first-child {
+  width: 16px;
+  height: 16px;
 }
 
 /* Arrow of a command that opens a menu: below a large name, after a small one. */

@@ -776,7 +776,8 @@
 
 .recordBox {
   width: 48px;
-  min-height: 24px;
+  box-sizing: border-box;
+  height: 24px;
   padding: 1px 4px;
   border: 1px solid var(--bo-border);
   border-radius: 3px;

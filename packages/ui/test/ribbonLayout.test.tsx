@@ -1,7 +1,13 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { planRibbonLayout, Ribbon, type GroupWidths, type RibbonTab } from '../src';
+import {
+  planRibbonLayout,
+  Ribbon,
+  useRibbonGrowth,
+  type GroupWidths,
+  type RibbonTab,
+} from '../src';
 import { breakName } from '../src/ribbonLayout';
 
 afterEach(() => {
@@ -115,12 +121,13 @@ describe('planRibbonLayout', () => {
 });
 
 // happy-dom has no layout: give elements widths that depend on their collapse level.
-function fakeLayout(panelWidth: number) {
+function fakeLayout(panelWidth: number, grows = false) {
   const widths: Record<string, number> = { full: 300, compact: 200, collapsed: 70 };
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
     this: HTMLElement,
   ) {
-    const w = widths[this.dataset.level ?? ''] ?? 0;
+    const grown = this.querySelector<HTMLElement>('[data-ribbon-grown]')?.dataset.ribbonGrown;
+    const w = (widths[this.dataset.level ?? ''] ?? 0) + (grows ? Number(grown ?? 0) : 0);
     return { width: w, height: 80, x: 0, y: 0, top: 0, left: 0, right: w, bottom: 80 } as DOMRect;
   });
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (
@@ -249,6 +256,62 @@ describe('Ribbon collapse', () => {
     expect(hidden('x')).toBe(1);
     // The small ones stay in their column beside the large button.
     expect(group.querySelectorAll('[class*="smallColumn"]')).toHaveLength(1);
+  });
+
+  it('gives the room left over to the group that grows', async () => {
+    const Gallery = () => {
+      const more = useRibbonGrowth();
+      return <div data-testid="gallery" data-ribbon-grown={more * 50} />;
+    };
+    const home: RibbonTab = {
+      id: 'home',
+      label: 'Home',
+      groups: [
+        {
+          id: 'styles',
+          label: 'Styles',
+          grow: { step: 50, max: 4 },
+          items: [button('gallery', { render: <Gallery /> })],
+        },
+        { id: 'other', label: 'Other', items: [button('x')] },
+      ],
+    };
+    const grown = async (width: number) => {
+      cleanup();
+      fakeLayout(width, true);
+      await act(async () => {
+        render(<Ribbon tabs={[home]} />);
+      });
+      return screen.getByTestId('gallery').dataset.ribbonGrown;
+    };
+    // The two groups are 600 px wide.
+    expect(await grown(640)).toBe('0');
+    expect(await grown(710)).toBe('100');
+    expect(await grown(1200)).toBe('200');
+  });
+
+  it('greys a folded group none of whose commands can be used', async () => {
+    const tab = (enabled: boolean): RibbonTab => ({
+      id: 'insert',
+      label: 'Insert',
+      groups: [
+        {
+          id: 'links',
+          label: 'Links',
+          items: [button('link', { enabled: false }), button('mark', { enabled })],
+        },
+      ],
+    });
+    for (const enabled of [false, true]) {
+      cleanup();
+      fakeLayout(100);
+      await act(async () => {
+        render(<Ribbon tabs={[tab(enabled)]} />);
+      });
+      expect(screen.getByTestId('ribbon-group-links').getAttribute('aria-disabled')).toBe(
+        String(!enabled),
+      );
+    }
   });
 
   it('puts what still does not fit into the overflow menu', async () => {

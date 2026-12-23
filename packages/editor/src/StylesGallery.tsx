@@ -1,12 +1,15 @@
 import type { DocStyleEntry } from '@blueoffice/platform';
 import { useTranslation } from '@blueoffice/i18n';
+import { useRibbonGrowth } from '@blueoffice/ui';
 import { ChevronDown } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { visibleStyles } from './StylesPane';
 import styles from './StylesGallery.module.css';
 
-/** Tiles shown in the ribbon (the rest are in the styles pane). */
+/** Tiles shown in the ribbon at least; more while the tab has room (the rest are in the pane). */
 const TILES = 3;
+/** Width of a tile, CSS px (StylesGallery.module.css). */
+export const STYLE_TILE_WIDTH = 76;
 
 /** Built-in styles: their command (`style.heading1`, on the tile as `data-style-command`) and
  * their name in the UI language. */
@@ -17,6 +20,20 @@ const BUILTIN: Record<string, [string, string]> = {
   Heading2: ['style.heading2', 'commands.format.styleHeading2'],
   Heading3: ['style.heading3', 'commands.format.styleHeading3'],
 };
+
+/** Without a document: the built-in styles, greyed. */
+const NO_DOCUMENT = Object.keys(BUILTIN).map((id) => ({
+  id,
+  name: id,
+  preview: {
+    font: 'Calibri',
+    size: 11,
+    bold: false,
+    italic: false,
+    underline: false,
+    color: '1b2430',
+  },
+}));
 
 export interface StylesGalleryProps {
   /** Paragraph and character styles of the document (`styleList`). */
@@ -56,11 +73,15 @@ export function StylesGallery({
       live = false;
     };
   }, [load, refreshKey, disabled]);
-  const quick = visibleStyles(
-    list.filter((s) => s.quick && s.kind === 'paragraph'),
-    'recommended',
-    '',
-  ).slice(0, TILES);
+  const more = useRibbonGrowth();
+  const all = disabled
+    ? NO_DOCUMENT
+    : visibleStyles(
+        list.filter((s) => s.quick && s.kind === 'paragraph'),
+        'recommended',
+        '',
+      );
+  const quick = all.slice(0, TILES + more);
   const at = current ?? 'Normal';
   return (
     <div
@@ -68,6 +89,7 @@ export function StylesGallery({
       role="group"
       aria-label={t('ribbon.groups.styles')}
       data-testid="styles-gallery"
+      data-ribbon-grown={Math.max(0, quick.length - TILES) * STYLE_TILE_WIDTH}
     >
       {quick.map((s) => {
         const p = s.preview;

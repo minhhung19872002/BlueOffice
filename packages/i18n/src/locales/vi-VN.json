@@ -3559,6 +3559,7 @@
     "delete": "Xoá",
     "modified": "Đã sửa",
     "notesPlaceholder": "Nhấp để thêm ghi chú",
+    "notesResize": "Chiều cao khung ghi chú",
     "editor": "Vùng soạn slide",
     "textEditor": "Sửa văn bản của hình",
     "refused": "Không thực hiện được ({{code}})",

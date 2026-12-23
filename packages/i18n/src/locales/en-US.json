@@ -3559,6 +3559,7 @@
     "delete": "Delete",
     "modified": "Modified",
     "notesPlaceholder": "Click to add notes",
+    "notesResize": "Height of the notes pane",
     "editor": "Slide editing area",
     "textEditor": "Edit shape text",
     "refused": "Cannot do that ({{code}})",

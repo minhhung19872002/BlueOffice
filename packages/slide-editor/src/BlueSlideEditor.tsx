@@ -245,6 +245,7 @@ import {
 } from './chartStyles';
 import { SlideCheckDocumentDialog } from './inspect';
 import { SlideController } from './controller';
+import { NotesPane } from './NotesPane';
 import { useSlideCovers } from './covers';
 import { SlideSpellDialog, SlideSpellLayer, useSlideSpelling } from './spelling';
 import { SlideVersionsPane } from './compareVersions';
@@ -5988,7 +5989,7 @@ function SlideEditorInner({
               )}
             </div>
             {count > 0 && notesShown && !state.masterView && !state.pageMaster && (
-              <section className={styles.notes} aria-label={t('slideEditor.notes')}>
+              <NotesPane label={t('slideEditor.notes')} resizeLabel={t('slideEditor.notesResize')}>
                 <textarea
                   className={styles.notesEditor}
                   data-testid="notes-editor"
@@ -5998,7 +5999,7 @@ function SlideEditorInner({
                   onChange={(e) => setNotesDraft(e.target.value)}
                   onBlur={commitNotes}
                 />
-              </section>
+              </NotesPane>
             )}
           </div>
           {checkOpen && (

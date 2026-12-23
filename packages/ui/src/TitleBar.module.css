@@ -87,7 +87,8 @@
 }
 
 /* One colour on the band, colour icons of added commands included. */
-.qat:not(.qatBelow) .qatButton {
+.qat:not(.qatBelow) .qatButton,
+.search {
   --bo-ic-page: transparent;
   --bo-ic-ink: currentColor;
   --bo-ic-blue: currentColor;

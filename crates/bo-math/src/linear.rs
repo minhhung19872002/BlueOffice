@@ -80,7 +80,14 @@ fn write(s: &mut String, n: &Node) {
             operand(s, den);
         }
         Node::Scripts { base, sub, sup, .. } => {
-            operand(s, base);
+            // Parentheses around a base would show, 〖 〗 only group (UTN #28).
+            if atomic(base) {
+                s.push_str(&to_linear(base));
+            } else {
+                s.push('〖');
+                s.push_str(&to_linear(base));
+                s.push('〗');
+            }
             scripts(s, sub.as_ref(), sup.as_ref());
         }
         Node::Rad { deg, body, .. } => match deg {
@@ -243,6 +250,9 @@ mod tests {
             "a¦b",
             "x^2",
             "x_i^2",
+            "(a+b)^n",
+            "〖ab〗^2",
+            "∑_(k=0)^n▒〖(n¦k) a^k〗",
             "e^(-x)",
             "x^10",
             "f'",

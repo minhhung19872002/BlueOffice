@@ -61,7 +61,7 @@ pub const TEMPLATES: &[(&str, &str)] = &[
     ("quadratic", "x=(-b±√(b^2-4ac))/2a"),
     ("circle", "S=πr^2"),
     ("sphere", "V=4/3 πr^3"),
-    ("binomial", "(a+b)^n=∑_(k=0)^n (n¦k) a^(n-k) b^k"),
+    ("binomial", "(a+b)^n=∑_(k=0)^n▒〖(n¦k) a^(n-k) b^k〗"),
     ("geometric", "∑_(k=0)^(n-1) q^k=(1-q^n)/(1-q)"),
     ("squares", "∑_(k=1)^n k^2=(n(n+1)(2n+1))/6"),
     ("exp", "e^x=∑_(n=0)^∞ x^n/n!"),
@@ -291,6 +291,15 @@ mod tests {
             assert!(p.w > 5.0 && p.asc > 3.0, "{id}: {} x {}", p.w, p.asc);
             assert!(!p.glyphs.is_empty(), "{id}");
         }
+        // The brackets of (a+b)^n and of the binomial coefficient are drawn.
+        let binomial = TEMPLATES
+            .iter()
+            .find(|(id, _)| *id == "binomial")
+            .unwrap()
+            .1;
+        assert_eq!(build(binomial, false, true).matches("<m:d>").count(), 2);
+        let open = e.equation_picture("(a+b)^n").unwrap().glyphs.len();
+        assert_eq!(open, e.equation_picture("a+b^n").unwrap().glyphs.len() + 2);
         // A fraction has its bar and is taller than one line.
         let p = e.equation_picture("a/b").expect("fraction");
         assert_eq!(p.rules.len(), 1);

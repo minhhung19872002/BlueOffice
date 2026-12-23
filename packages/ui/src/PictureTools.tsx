@@ -157,21 +157,81 @@ export const CROP_RATIOS = [
   '16:10',
 ];
 
-/** Preset shapes of the crop menu (§20.1.9.18 ST_ShapeType names). */
+/**
+ * Preset shapes of the crop menu (§20.1.9.18 ST_ShapeType names) with their drawings, 24 units
+ * wide: BlueOffice's own.
+ */
 export const CROP_SHAPES = [
-  'rect',
-  'roundRect',
-  'ellipse',
-  'triangle',
-  'diamond',
-  'pentagon',
-  'hexagon',
-  'octagon',
-  'star5',
-  'heart',
-  'cloud',
-  'snip1Rect',
-];
+  { preset: 'rect', path: 'M3 5h18v14H3z' },
+  {
+    preset: 'roundRect',
+    path: 'M7 5h10a4 4 0 0 1 4 4v6a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a4 4 0 0 1 4-4z',
+  },
+  { preset: 'snip1Rect', path: 'M3 5h13l5 5v9H3z' },
+  { preset: 'snip2SameRect', path: 'M7 5h10l4 4v10H3V9z' },
+  { preset: 'round2SameRect', path: 'M7 5h10a4 4 0 0 1 4 4v10H3V9a4 4 0 0 1 4-4z' },
+  { preset: 'ellipse', path: 'M12 5a9 7 0 1 0 .01 0z' },
+  { preset: 'triangle', path: 'M12 4l9 16H3z' },
+  { preset: 'rtTriangle', path: 'M4 4v16h16z' },
+  { preset: 'parallelogram', path: 'M8 6h14l-6 12H2z' },
+  { preset: 'trapezoid', path: 'M7 6h10l5 12H2z' },
+  { preset: 'diamond', path: 'M12 3l9 9-9 9-9-9z' },
+  { preset: 'pentagon', path: 'M12.0 2.5L21.0 9.1L17.6 19.7L6.4 19.7L3.0 9.1z' },
+  { preset: 'hexagon', path: 'M7 5h10l4 7-4 7H7l-4-7z' },
+  {
+    preset: 'heptagon',
+    path: 'M12.0 2.5L19.4 6.1L21.3 14.1L16.1 20.6L7.9 20.6L2.7 14.1L4.6 6.1z',
+  },
+  {
+    preset: 'octagon',
+    path: 'M21.2 15.8L15.8 21.2L8.2 21.2L2.8 15.8L2.8 8.2L8.2 2.8L15.8 2.8L21.2 8.2z',
+  },
+  {
+    preset: 'decagon',
+    path: 'M12.0 2.5L17.6 4.3L21.0 9.1L21.0 14.9L17.6 19.7L12.0 21.5L6.4 19.7L3.0 14.9L3.0 9.1L6.4 4.3z',
+  },
+  { preset: 'plus', path: 'M8.5 3h7v5.5H21v7h-5.5V21h-7v-5.5H3v-7h5.5z' },
+  { preset: 'donut', path: 'M12 3a9 9 0 1 0 .01 0zM12 8a4 4 0 1 1-.01 0z' },
+  { preset: 'frame', path: 'M3 4h18v16H3zM6.5 7.5v9h11v-9z' },
+  { preset: 'teardrop', path: 'M20 4v8a8 8 0 1 1-8-8z' },
+  {
+    preset: 'heart',
+    path: 'M12 20C5 15 3 12 3 8.8A4.6 4.6 0 0 1 12 7a4.6 4.6 0 0 1 9 1.8C21 12 19 15 12 20z',
+  },
+  {
+    preset: 'cloud',
+    path: 'M7 18.5a4.2 4.2 0 0 1-.6-8.4 5.6 5.6 0 0 1 10.7-1.2 4.8 4.8 0 0 1 .4 9.6z',
+  },
+  {
+    preset: 'sun',
+    path: 'M12.0 2.0L13.8 5.2L17.0 3.3L16.9 7.1L20.7 7.0L18.8 10.2L22.0 12.0L18.8 13.8L20.7 17.0L16.9 16.9L17.0 20.7L13.8 18.8L12.0 22.0L10.2 18.8L7.0 20.7L7.1 16.9L3.3 17.0L5.2 13.8L2.0 12.0L5.2 10.2L3.3 7.0L7.1 7.1L7.0 3.3L10.2 5.2z',
+  },
+  { preset: 'rightArrow', path: 'M3 9h11V5l7 7-7 7v-4H3z' },
+  { preset: 'leftArrow', path: 'M21 9H10V5l-7 7 7 7v-4h11z' },
+  { preset: 'upArrow', path: 'M9 21V10H5l7-7 7 7h-4v11z' },
+  { preset: 'downArrow', path: 'M9 3v11H5l7 7 7-7h-4V3z' },
+  { preset: 'leftRightArrow', path: 'M2 12l6-6v3.5h8V6l6 6-6 6v-3.5H8V18z' },
+  { preset: 'homePlate', path: 'M3 6h13l5 6-5 6H3z' },
+  { preset: 'chevron', path: 'M3 6h12l6 6-6 6H3l6-6z' },
+  {
+    preset: 'star4',
+    path: 'M12.0 2.0L14.5 9.5L22.0 12.0L14.5 14.5L12.0 22.0L9.5 14.5L2.0 12.0L9.5 9.5z',
+  },
+  {
+    preset: 'star5',
+    path: 'M12.0 2.8L14.4 9.6L21.5 9.7L15.8 14.0L17.9 20.9L12.0 16.8L6.1 20.9L8.2 14.0L2.5 9.7L9.6 9.6z',
+  },
+  {
+    preset: 'star6',
+    path: 'M12.0 2.0L14.9 7.0L20.7 7.0L17.8 12.0L20.7 17.0L14.9 17.0L12.0 22.0L9.1 17.0L3.3 17.0L6.2 12.0L3.3 7.0L9.1 7.0z',
+  },
+  {
+    preset: 'star8',
+    path: 'M12.0 2.0L14.5 5.9L19.1 4.9L18.1 9.5L22.0 12.0L18.1 14.5L19.1 19.1L14.5 18.1L12.0 22.0L9.5 18.1L4.9 19.1L5.9 14.5L2.0 12.0L5.9 9.5L4.9 4.9L9.5 5.9z',
+  },
+  { preset: 'wedgeRectCallout', path: 'M3 4h18v11H11l-5 5v-5H3z' },
+  { preset: 'wedgeEllipseCallout', path: 'M9 16.2A9 6.5 0 1 0 5.5 14.4L5 20z' },
+] as const;
 
 /** Current adjustments with a preset applied on top. */
 export function mergeFx(current: PictureFxValue, preset: PictureFxValue): PictureFxValue {
@@ -413,16 +473,20 @@ export function PictureCropPanel({
         ))}
       </div>
       <div className={styles.sectionTitle}>{labels.cropShape}</div>
-      <div className={styles.chips}>
-        {CROP_SHAPES.map((s) => (
+      <div className={styles.shapes}>
+        {CROP_SHAPES.map(({ preset, path }) => (
           <button
-            key={s}
+            key={preset}
             type="button"
-            className={styles.chip}
-            data-testid={`picture-crop-shape-${s}`}
-            onClick={() => go({ kind: 'shape', preset: s })}
+            className={styles.shape}
+            title={labels.shape(preset)}
+            aria-label={labels.shape(preset)}
+            data-testid={`picture-crop-shape-${preset}`}
+            onClick={() => go({ kind: 'shape', preset })}
           >
-            {labels.shape(s)}
+            <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+              <path d={path} fill="none" stroke="currentColor" strokeWidth="1.5" />
+            </svg>
           </button>
         ))}
       </div>

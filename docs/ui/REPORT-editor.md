@@ -864,9 +864,14 @@ Số đo của bản đối chiếu lấy ở 125 % bằng thông điệp gửi 
 - **Select… trong More Colors**: hộp ẩn đi, con trỏ thành dấu thập, bấm vào đâu trong cửa sổ của ta thì lấy màu ở đó; Esc thôi. Không
   chụp ngoài cửa sổ của ứng dụng.
 
+- **Sửa chữ Courier**: ký tự phông gốc không có (vd "ệ"), chữ đậm / nghiêng đều chuyển sang Liberation Mono nên vẫn đều nét.
+- **Ô Shape Style**: hình vuông 28 px viền 2 px như số đo; ba ô chỉ viền, ba ô có màu nền; bấm một ô đặt cả viền lẫn nền trong một
+  bước. Ở bản đối chiếu đã thấy ô chỉ viền bỏ màu nền; ô có nền chưa bấm được bằng thông điệp nên phần đó là suy ra.
+- Nét đứt trong bảng chọn vẽ theo độ dài đo được của bản đối chiếu.
+
 Khác / chưa kiểm:
 
 - "…" của bản đối chiếu không thấy tác dụng bằng thông điệp; ta cho mở ngăn Format. Nút Select… ở đó xám trong trạng thái đã thấy.
-- Bốn màu của thanh nhỏ là màu của ta. Nút nền ô vuông (hoạ tiết) chưa có: bản đối chiếu để xám ở mọi trạng thái đã thấy.
+- Bốn màu của thanh nhỏ là màu của ta.
 
-Ảnh: `pdfeditor-pane-empty`, `pdfeditor-fill-line`, `pdfeditor-align-bar`.
+Ảnh: `pdfeditor-pane-empty`, `pdfeditor-fill-line`, `pdfeditor-align-bar`, `pdfeditor-colour-picker`.

@@ -535,7 +535,9 @@ mod bundled {
             .as_slice()
         };
     }
-    /// Substitutes of Times and Helvetica (metric-compatible, OFL / Apache-2.0).
+    /// Substitutes of Times, Helvetica and Courier (metric-compatible, OFL / Apache-2.0).
+    /// Liberation Mono is only here: the other applications number their faces by
+    /// `assets/fonts/manifest.json`, which leaves it out.
     pub(crate) const FONTS: &[&[u8]] = &[
         font!("Tinos-Regular.ttf"),
         font!("Tinos-Bold.ttf"),
@@ -545,6 +547,10 @@ mod bundled {
         font!("LiberationSans-Bold.ttf"),
         font!("LiberationSans-Italic.ttf"),
         font!("LiberationSans-BoldItalic.ttf"),
+        font!("LiberationMono-Regular.ttf"),
+        font!("LiberationMono-Bold.ttf"),
+        font!("LiberationMono-Italic.ttf"),
+        font!("LiberationMono-BoldItalic.ttf"),
     ];
 }
 

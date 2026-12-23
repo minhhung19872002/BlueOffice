@@ -17,6 +17,7 @@ Bảng dưới liệt kê dependency **trực tiếp**. Danh sách đầy đủ 
 |---|---|---|---|
 | Tinos (Regular/Bold/Italic/BoldItalic) | google/fonts `ofl/tinos` | Apache-2.0 / OFL-1.1 | Thay thế metric-compatible cho Times New Roman |
 | Liberation Sans 2.1.5 | liberationfonts | OFL-1.1 (`OFL-Liberation.txt`) | Thay thế metric-compatible cho Arial |
+| Liberation Mono 2.1.5 (Regular/Bold/Italic/BoldItalic) | liberationfonts, bản phát hành `liberation-fonts-ttf-2.1.5.tar.gz` | OFL-1.1 (`OFL-Liberation.txt`) | Thay thế metric-compatible cho Courier / Courier New; chỉ nhúng trong BlueReader và BlueEditor (`bo-pdfread`), không nằm trong `manifest.json` |
 | Carlito | google/fonts `ofl/carlito` | OFL-1.1 (`OFL-Carlito.txt`) | Thay thế metric-compatible cho Calibri |
 | Caladea 1.002 (Regular/Bold/Italic/BoldItalic) | ChromeOS `crosextrafonts-20130214` (Copyright 2012 Huerta Tipografia) — bản metric-compatible; bản google/fonts 1.001 trước đây khác độ rộng Cambria tới 19 % | Apache-2.0 (`LICENSE-Caladea.txt`) | Thay thế metric-compatible cho Cambria |
 | STIX Two Math 2.13 | stipub/stixfonts `fonts/static_ttf` (Copyright 2001-2021 The STIX Fonts Project Authors; STIX Fonts™ là nhãn hiệu của IEEE; tên font dành riêng "TM Math" của MicroPress) | OFL-1.1 (`OFL-STIXTwo.txt`) | Font toán có bảng OpenType MATH cho phương trình (thay cho Cambria Math), dùng nguyên bản, không sửa |

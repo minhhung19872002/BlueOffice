@@ -1003,6 +1003,8 @@ function SlideEditorInner({
     ...(edit?.placeholderShapes ?? []),
     ...spelling.marks.map((m) => m.id),
   ]);
+  // Cut and Copy take the slides when the slide panel was used last, shapes otherwise.
+  const [panelUsed, setPanelUsed] = useState(false);
   // Chart Design gallery of the selected chart (CORE-CHART-007), loaded when a menu opens.
   const loadGallery = useMemo(() => slideGalleryLoader((cmd) => ctrl.run(cmd)), [ctrl]);
   const [saveTemplate, setSaveTemplate] = useState(false);
@@ -3145,7 +3147,7 @@ function SlideEditorInner({
     const inThumbs = () => !!document.activeElement?.closest('[data-slide-thumbs]');
     const copyCmd = (cut: boolean) => (s: SlideEditorState) =>
       guard(async () => {
-        if (inThumbs()) {
+        if (inThumbs() || (panelUsed && !s.hasSelection)) {
           await ctrl.copy(
             { cmd: cut ? 'cutSlides' : 'copySlides', indices: selectedSlides() },
             toSystem,
@@ -4075,6 +4077,7 @@ function SlideEditorInner({
     objectHub,
     setSpellDialog,
     toggleSpelling,
+    panelUsed,
     asYouType,
     mediaHub,
     drawHub,
@@ -4830,6 +4833,7 @@ function SlideEditorInner({
         homeTab(rc, {
           desktop: platform.kind === 'desktop',
           painterOn: !!painter,
+          canCopy: state.hasSelection || panelUsed,
           fontBox: fontBox('slide-font'),
           sizeBox: sizeBox('slide-font-size'),
           lineSpacings: LINE_SPACINGS,
@@ -5049,6 +5053,7 @@ function SlideEditorInner({
     aids,
     colorMode,
     painter,
+    panelUsed,
     ribbonContext,
     fontBox,
     sizeBox,
@@ -5346,6 +5351,13 @@ function SlideEditorInner({
       aria-label={t('slideEditor.thumbnails')}
       data-slide-thumbs
       ref={thumbsEl}
+      onFocus={() => setPanelUsed(true)}
+      onContextMenu={(e) => {
+        // Beside or under the slides: the same menu, New Slide first.
+        if (e.target !== e.currentTarget || !count) return;
+        e.preventDefault();
+        slideMenu.open({ x: e.clientX, y: e.clientY, context: 'thumbnail' });
+      }}
     >
       {entries.map((en) => {
         if (en.kind === 'section') return sectionHeader(en.index, en.section);
@@ -5728,7 +5740,11 @@ function SlideEditorInner({
       {view === 'normal' && (
         <div className={styles.normal}>
           {thumbs}
-          <div className={styles.center}>
+          <div
+            className={styles.center}
+            onFocus={() => setPanelUsed(false)}
+            onPointerDown={() => setPanelUsed(false)}
+          >
             <div
               className={styles.stage}
               ref={stageRef}

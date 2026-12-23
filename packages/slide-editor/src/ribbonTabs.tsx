@@ -643,6 +643,8 @@ export interface HomeOptions {
   /** Desktop: Save, Undo and Redo are in the title bar and files in the File screen. */
   desktop: boolean;
   painterOn: boolean;
+  /** Shapes or slides are selected. */
+  canCopy: boolean;
   fontBox: ReactNode;
   sizeBox: ReactNode;
   lineSpacings: readonly number[];
@@ -721,8 +723,14 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
     }),
     labelled: true,
   });
-  const font = (id: string, label: string, checked?: boolean): RibbonItem => ({
+  const font = (
+    id: string,
+    label: string,
+    checked: boolean | undefined,
+    iconName: string,
+  ): RibbonItem => ({
     ...item(id, label, null, 'small', checked),
+    iconName,
     row: 2,
   });
   const align = (id: string, label: string, checked: boolean): RibbonItem => ({
@@ -747,8 +755,9 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
             item('edit.paste', t('slideEditor.paste'), null),
             item('edit.pasteSpecial', t('commands.edit.pasteSpecial'), null),
           ]),
-          tiny('edit.cut', t('slideEditor.cut')),
+          tiny('edit.cut', t('slideEditor.cut'), { enabled: o.canCopy }),
           tiny('edit.copy', t('slideEditor.copy'), {
+            enabled: o.canCopy,
             menu: [
               item('edit.copy', t('slideEditor.copy'), null),
               item('edit.duplicate', t('slideEditor.duplicate'), null),
@@ -785,14 +794,11 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
           tiny('format.grow', t('slideEditor.growFont'), { row: 1 }),
           tiny('format.shrink', t('slideEditor.shrinkFont'), { row: 1 }),
           tiny('format.clearChar', t('commands.format.clearChar'), { row: 1 }),
-          font('format.bold', t('slideEditor.bold'), f?.bold),
-          font('format.italic', t('slideEditor.italic'), f?.italic),
-          font('format.underline', t('slideEditor.underline'), f?.underline),
-          {
-            ...font('format.shadow', t('slideRibbon.textShadow'), !!f?.shadow),
-            iconName: 'slide.shadow',
-          },
-          font('format.strike', t('slideEditor.strike'), f?.strike),
+          font('format.bold', t('slideEditor.bold'), f?.bold, 'slide.bold'),
+          font('format.italic', t('slideEditor.italic'), f?.italic, 'slide.italic'),
+          font('format.underline', t('slideEditor.underline'), f?.underline, 'slide.underline'),
+          font('format.shadow', t('slideRibbon.textShadow'), !!f?.shadow, 'slide.shadow'),
+          font('format.strike', t('slideEditor.strike'), f?.strike, 'slide.strike'),
           drop(
             'format.charSpacing',
             t('slideRibbon.charSpacing'),

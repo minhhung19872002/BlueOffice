@@ -25,6 +25,10 @@ const GLOBE_CUT: &str = "M20 11.5A8.5 8.5 0 1 0 10.5 20 M3 11.5h9.5 M11.5 3c-3.9
 /// Corner marks of a scanned area.
 const CORNERS: &str = "M3 7.5V3h4.5 M16.5 3H21v4.5 M21 16.5V21h-4.5 M7.5 21H3v-4.5";
 
+/// Badge: a figure with open arms.
+const PERSON: &str =
+    "M17 11.2a1.3 1.3 0 1 0 .01 0z M13.5 15.2h7 M17 15.2v2.6 M17 17.8l-2 3.7 M17 17.8l2 3.7";
+
 /// Shapes of round 19: touch mode, the Find box's buttons, the Security and Fields panels.
 fn shape19(name: &str) -> Option<&'static [Part]> {
     Some(match name {
@@ -40,6 +44,18 @@ fn shape19(name: &str) -> Option<&'static [Part]> {
         "calcDelLine" => &[S("M4 5h16 M4 19h16 M4 12h8 M14.5 9.5l5 5 M19.5 9.5l-5 5")],
         "calcClear" => &[S("M19.5 10A8 8 0 0 0 5 8.5 M4.5 14A8 8 0 0 0 19 15.5 M4.8 4.5v4.2H9 M19.2 19.5v-4.2H15")],
         "sort19" => &[S("M4 10.5L6.7 4l2.7 6.5 M5 8.3h3.4 M4.3 14h4.8l-4.8 6.3h4.8"), A("M16.5 4v16 M13.3 16.8l3.2 3.2 3.2-3.2")],
+        // Round 18: the Accessibility tab.
+        "accTag" => &[S(CUT), T("M12.5 13.5h4l5 4-5 4h-4z"), A("M15 17.5h.3")],
+        "accTagField" => &[S(CUT), S("M7.5 9h5v3h-5z"), T("M12.5 13.5h4l5 4-5 4h-4z")],
+        "accCheck" => &[S(CUT), S("M7.5 9l1.2 1.2L11 7.8 M7.5 14.5l1.2 1.2 1.6-1.6"), A(PERSON)],
+        "accReport" => &[S(CUT), S("M8 8h4 M8 11.5h4 M8 15h2"), A(PERSON)],
+        "accSetup" => &[S("M9 6a3.5 3.5 0 1 0 .01 0z M9 3v3 M9 13v3 M2.5 9.5h3 M12.5 9.5h3 M4.4 4.9l2.1 2.1 M4.4 14.1l2.1-2.1 M13.6 4.9l-2.1 2.1"), A(PERSON)],
+        "accOption" => &[S("M3 9v6h4l5.5 4.5v-6 M7 9l5.5-4.5v4 M3 9h4"), A(COG)],
+        "accOrder" => &[S("M3 4h10v4H3z M3 10.5h7v4H3z M3 17h10v4H3z"), A("M16 5v14 M13.8 16.8L16 19l2.2-2.2 M20 19V5 M17.8 7.2L20 5l2.2 2.2")],
+        "accAlt" => &[S("M3 3h11v8.5H3z M4.5 10l3-3.5 2 2 1.4-1.4 1.6 2.4"), T("M10.5 13.5H21V21H10.5z"), A("M13 16h5.5 M13 18.6h3.5")],
+        "accArea" => &[S("M3.5 3.5h15v9 M3.5 3.5V19H11 M6.5 7.5h9 M6.5 11h5"), T("M13 12.5l7.5 3.6-3.1 1.1-1.2 3.1z")],
+        "accAreaChange" => &[S("M3 4h7v6H3z M3 14h7v6H3z M13 7h6 M16.5 4.5L19 7l-2.5 2.5"), A(COG)],
+        "accAreaApply" => &[S("M3 4h7v6H3z M3 14h7v6H3z M13 7h6 M16.5 4.5L19 7l-2.5 2.5"), T("M17 12.3a4.8 4.8 0 1 0 .01 0z"), A("M14.9 17.2l1.6 1.6 2.7-3")],
         _ => return None,
     })
 }
@@ -257,6 +273,17 @@ mod tests {
             "preflight",
             "customize",
             "comments",
+            "accTag",
+            "accTagField",
+            "accCheck",
+            "accReport",
+            "accSetup",
+            "accOption",
+            "accOrder",
+            "accAlt",
+            "accArea",
+            "accAreaChange",
+            "accAreaApply",
         ] {
             let parts = shape(name).expect(name);
             for part in parts {

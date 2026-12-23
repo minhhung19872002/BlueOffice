@@ -144,6 +144,48 @@ impl HttpTransport for UreqTransport {
     }
 }
 
+/// An answer to [`fetch_page`].
+#[cfg(feature = "http")]
+#[derive(Debug, Clone)]
+pub struct WebPage {
+    /// HTTP status code.
+    pub status: u16,
+    /// `Content-Type` header, if any.
+    pub content_type: Option<String>,
+    /// `Location` header of a redirect: not followed.
+    pub location: Option<String>,
+    /// Response body.
+    pub body: Vec<u8>,
+}
+
+/// GETs exactly `url`: redirects are reported, not followed; no cookies or credentials are
+/// sent. At most `limit` bytes are taken.
+#[cfg(feature = "http")]
+pub fn fetch_page(url: &str, timeout: std::time::Duration, limit: u64) -> Result<WebPage> {
+    let net = |e: ureq::Error| SignError::Network(format!("{url}: {e}"));
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(timeout))
+        .http_status_as_error(false)
+        .max_redirects(0)
+        .max_redirects_will_error(false)
+        .user_agent("Mozilla/5.0 (compatible; web page to PDF)")
+        .build()
+        .into();
+    let mut resp = agent.get(url).call().map_err(net)?;
+    let text = |name: &str| {
+        let v = resp.headers().get(name)?;
+        v.to_str().ok().map(str::to_owned)
+    };
+    let (content_type, location) = (text("content-type"), text("location"));
+    let body = resp.body_mut().with_config().limit(limit).read_to_vec();
+    Ok(WebPage {
+        status: resp.status().as_u16(),
+        content_type,
+        location,
+        body: body.map_err(net)?,
+    })
+}
+
 #[cfg(feature = "http")]
 fn read_response(url: &str, mut resp: ureq::http::Response<ureq::Body>) -> Result<HttpResponse> {
     let status = resp.status().as_u16();

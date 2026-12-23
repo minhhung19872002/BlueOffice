@@ -313,4 +313,7 @@ fn fallback_face_follows_the_font_name() {
     assert_eq!(face_for("Helvetica-Oblique"), 6);
     assert_eq!(face_for("Arial"), 4);
     assert_eq!(face_for("LiberationSans-Bold"), 5);
+    assert_eq!(face_for("Courier"), 8);
+    assert_eq!(face_for("ABCDEF+CourierNewPS-BoldItalicMT"), 11);
+    assert_eq!(face_for("MonotypeCorsiva"), 4);
 }

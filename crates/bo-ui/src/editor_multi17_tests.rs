@@ -192,8 +192,24 @@ fn colour_width_and_opacity_go_to_the_selection() {
     let mut w = editor();
     frame_all(&mut w);
     open_pane(&mut w);
+    // A tile sets line and fill in one step: the first three are outlines, the others filled.
+    let fills = |w: &EditorWindow| -> Vec<Option<[u8; 3]>> {
+        let d = w.r.view().expect("open").doc();
+        let all = d.annotations();
+        all.iter()
+            .map(|a| d.shape_look(a).and_then(|l| l.fill))
+            .collect()
+    };
+    pane_click(&mut w, "fmt.s.tile.3");
+    assert!(annots(&w).iter().all(|a| a.color == [204, 102, 0]));
+    assert!(fills(&w).iter().all(|f| *f == Some([255, 192, 112])));
     pane_click(&mut w, "fmt.s.tile.1");
     assert!(annots(&w).iter().all(|a| a.color == [0, 112, 192]));
+    assert!(fills(&w).iter().all(Option::is_none));
+    w.run("edit.undo", &Fixed);
+    assert!(annots(&w).iter().all(|a| a.color == [204, 102, 0]));
+    assert!(fills(&w).iter().all(Option::is_some));
+    w.run("edit.redo", &Fixed);
     w.run("fmt.s.width.4", &Fixed);
     let doc = |w: &EditorWindow, f: &dyn Fn(&PdfDocument, &Annot) -> bool| {
         let v = w.r.view().expect("open");

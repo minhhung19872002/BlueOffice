@@ -243,6 +243,30 @@ pub(crate) fn text_w(s: &str, size: f32) -> f32 {
         * 1.1
 }
 
+/// Advances of the printable ASCII characters of the interface font, in 1/1000 of its size
+/// (measured): where the caret and the end of a selection stand has to be exact.
+#[rustfmt::skip]
+const ADVANCES: [u16; 95] = [
+    274, 284, 392, 591, 539, 818, 800, 230, 302, 302, 417, 684, 217, 400, 217, 390,
+    539, 539, 539, 539, 539, 539, 539, 539, 539, 539, 217, 217, 684, 684, 684, 448,
+    955, 645, 573, 619, 701, 506, 488, 686, 710, 266, 357, 580, 471, 898, 748, 754,
+    560, 754, 598, 531, 524, 687, 621, 934, 590, 553, 570, 302, 379, 302, 684, 415,
+    268, 509, 588, 462, 589, 523, 313, 589, 566, 242, 242, 497, 242, 861, 566, 586,
+    588, 589, 348, 424, 339, 566, 479, 723, 459, 484, 452, 302, 239, 302, 684,
+];
+
+/// Width of typed text. The window draws interface text a tenth larger, in whole pixels.
+pub(crate) fn typed_w(s: &str, size: f32) -> f32 {
+    let units: f32 = s
+        .chars()
+        .map(|c| {
+            let at = (c as usize).wrapping_sub(32);
+            ADVANCES.get(at).map_or(550.0, |a| f32::from(*a))
+        })
+        .sum();
+    units / 1000.0 * (size * 1.1 - 0.01).round()
+}
+
 impl Form {
     pub(crate) fn new(title: String, size: (f32, f32), ctls: Vec<Ctl>) -> Self {
         Self {
@@ -681,6 +705,7 @@ impl Form {
         };
         let th = text.size * 1.33;
         let est = |t: &str| text_w(t, text.size);
+        let typed = |t: &str| typed_w(t, text.size);
         let mut hits: Vec<([f32; 4], Hit)> = Vec::new();
         // Backdrop, shadow, frame, caption with the title and the close mark.
         p.fill_rect(0.0, 0.0, win.0, win.1, Rgba(0, 0, 0, 40));
@@ -821,7 +846,7 @@ impl Form {
                         p.fill_rect(
                             b[0] + q(3.0),
                             (first + q(1.0)).round(),
-                            est(&v).round() + q(2.0),
+                            typed(&v).round() + q(2.0),
                             th - q(2.0),
                             FOCUS,
                         );
@@ -845,7 +870,7 @@ impl Form {
                         let last = lines.last().copied().unwrap_or("");
                         let cy = first + th * (lines.len().saturating_sub(1)) as f32;
                         p.fill_rect(
-                            (b[0] + q(4.0) + est(last)).round(),
+                            (b[0] + q(4.0) + typed(last)).round(),
                             cy + q(2.0),
                             s.max(1.0).round(),
                             th - q(4.0),
@@ -928,7 +953,7 @@ impl Form {
                         p.fill_rect(
                             b[0] + q(4.0),
                             (cyy - th / 2.0 + q(1.0)).round(),
-                            est(&v).round() + q(2.0),
+                            typed(&v).round() + q(2.0),
                             th - q(2.0),
                             FOCUS,
                         );
@@ -948,7 +973,7 @@ impl Form {
                     );
                     if focused && caret && on && !sel {
                         p.fill_rect(
-                            (b[0] + q(5.0) + est(&self.text(id))).round(),
+                            (b[0] + q(5.0) + typed(&self.text(id))).round(),
                             b[1] + q(5.0),
                             s.max(1.0).round(),
                             b[3] - q(10.0),

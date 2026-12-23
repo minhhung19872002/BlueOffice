@@ -369,3 +369,39 @@ fn typing_cost_pdf() {
     );
     doc.end_block_edit(&e);
 }
+
+/// Text typed into Courier text that the font has no codes for, and bold given to it, stay
+/// monospaced: every character is 600 units wide.
+#[test]
+fn courier_text_stays_monospaced_while_typing() {
+    let text = "BT /F1 10 Tf 20 150 Td (Column iW) Tj ET";
+    let mut doc = open(build_pdf(&[
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 200] /Contents 4 0 R \
+         /Resources << /Font << /F1 5 0 R >> >> >>",
+        &format!("<< /Length {} >>\nstream\n{text}\nendstream", text.len()),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>",
+    ]));
+    let b = blocks(&mut doc).remove(0);
+    let mut e = doc.begin_block_edit(0, &b).expect("starts");
+    let last = *e.style_of.last().expect("a style");
+    for c in "ệiWđ".chars() {
+        e.text.push(c);
+        e.style_of.push(last);
+    }
+    doc.block_edit_update(&mut e).expect("updates");
+    doc.block_edit_style(&mut e, 0..3, &StyleChange::Bold(true))
+        .expect("bold");
+    doc.end_block_edit(&e);
+    assert_eq!(e.styles[e.style_of[0]].family, "Liberation Mono");
+    let page = doc.render(0, RenderOptions::default()).expect("renders");
+    let shown: String = page.chars.iter().map(|c| c.text.as_str()).collect();
+    assert!(shown.contains("ệiWđ"), "{shown}");
+    for c in &page.chars {
+        let w = c.rect[2] - c.rect[0];
+        assert!((w - 6.0).abs() < 0.02, "{}: {w}", c.text);
+    }
+    let saved = doc.save().expect("saves");
+    assert!(saved.windows(20).any(|w| w == b"BlueOffice-Mono-Bold"));
+}

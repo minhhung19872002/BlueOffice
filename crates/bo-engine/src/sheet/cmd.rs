@@ -7473,7 +7473,7 @@ mod tests {
         assert_eq!(order(&mut e), want);
         // Drawn in that order: the shape under the last chart.
         let page = e.render(&req).unwrap();
-        assert!(!page.commands.is_empty());
+        assert_ne!(page.commands.len(), 0);
         // The step that changed nothing left nothing to undo.
         assert!(e.undo().unwrap());
         assert_eq!(order(&mut e), ["chart1", "chart0", "shapeGroup0"]);

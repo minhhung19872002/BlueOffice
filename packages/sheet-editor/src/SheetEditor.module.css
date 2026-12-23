@@ -56,9 +56,17 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  min-height: 24px;
+  /* As high as the ribbon's small buttons, so the tab is no taller than the others. */
+  height: var(--bo-control-h, 24px);
   font-size: 12px;
   white-space: nowrap;
+}
+
+.pageRow > select,
+.pageRow > input:not([type='checkbox']) {
+  box-sizing: border-box;
+  height: 100%;
+  padding-block: 0;
 }
 
 .pageControls .pageRow > svg + span {
@@ -67,6 +75,34 @@
 
 .pageRow input[type='number'] {
   width: 56px;
+}
+
+/* The ribbon's check mark (Ribbon.tsx CheckMark) on real check boxes. */
+.optionColumns input[type='checkbox'] {
+  position: relative;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin: 1px;
+  appearance: none;
+  border: 1px solid currentColor;
+  background: var(--bo-surface);
+}
+
+.optionColumns input[type='checkbox']:disabled {
+  opacity: 0.45;
+}
+
+.optionColumns input[type='checkbox']:checked::before {
+  position: absolute;
+  top: 1px;
+  left: 4px;
+  width: 3px;
+  height: 7px;
+  border: solid currentColor;
+  border-width: 0 1.6px 1.6px 0;
+  content: '';
+  transform: rotate(45deg);
 }
 
 /* A labelled box above its field (Table Design: Table Name). */
@@ -96,10 +132,10 @@
 }
 
 .optionColumns legend {
-  min-height: 24px;
+  height: var(--bo-control-h, 24px);
   padding: 0;
   font-size: 12px;
-  line-height: 24px;
+  line-height: var(--bo-control-h, 24px);
 }
 
 /* Alignment group: Orientation is as wide as the two indent buttons under it, so Wrap Text and

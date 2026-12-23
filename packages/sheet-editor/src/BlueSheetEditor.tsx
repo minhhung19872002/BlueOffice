@@ -92,6 +92,7 @@ import {
   withExtension,
   organizationOdf,
   policyBlocksCommand,
+  updateNotice,
 } from '@blueoffice/platform';
 import {
   CommentThreads,
@@ -243,6 +244,7 @@ import {
   ChartElementsList,
   registerChartElementCommands,
   PasteOptionsButton,
+  TrainingPane,
 } from '@blueoffice/editor';
 import { cycleReference } from './formulaRef';
 import { editableInput, isArrayEntry } from './arrayFormula';
@@ -354,6 +356,7 @@ import {
   registerCellMediaCommands,
   sheetMediaSource,
 } from './cellMedia';
+import { SHEET_LESSONS } from './lessons';
 import type { CellMediaState, DocProperties, VbaProjectInfo } from '@blueoffice/platform';
 import { CfManagerDialog } from './cfRules';
 import {
@@ -1239,6 +1242,8 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
   // Busy from mount until the start-up workbook (or a file) is shown.
   const [loading, setLoading] = useState(true);
   const [searchOpen, setSearchOpen] = useState(false);
+  /** Help › Show Training. */
+  const [trainingOpen, setTrainingOpen] = useState(false);
   useCommandSearchShortcut(() => setSearchOpen(true));
   const load = useCallback(
     async (start: () => Promise<WorkbookInfo>, name: string) => {
@@ -5014,8 +5019,21 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       { shortcut: 'F4', ...has },
     );
     add('options.shortcuts', async () => setShortcutsShown(true));
+    // The Help tab.
+    add('help.search', async () => setSearchOpen(true));
+    add('help.training', async () => setTrainingOpen((o) => !o), {
+      isChecked: () => trainingOpen,
+    });
+    const updates = platform.updates;
+    if (updates)
+      add('file.checkUpdates', async () => {
+        setStatus(t('updates.checking'));
+        const n = updateNotice(await updates.check());
+        setStatus(t(n.key, n.params));
+      });
     return reg;
   }, [
+    trainingOpen,
     activeField,
     barShown,
     clearShape,
@@ -6805,7 +6823,12 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
                 {
                   id: 'history',
                   label: t('ribbon.groups.history'),
-                  items: [b.mini('edit.undo'), b.mini('edit.redo')],
+                  items: [
+                    // Grey with nothing to undo; the shortcuts always ask the engine, which
+                    // may know of an edit this window has not heard of yet.
+                    b.mini('edit.undo', { enabled: !!info && info.canUndo !== false }),
+                    b.mini('edit.redo', { enabled: !!info && info.canRedo !== false }),
+                  ],
                 },
               ]),
           {
@@ -7065,6 +7088,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         t,
         item,
         host: host ?? null,
+        updates: !!platform.updates,
         sheet,
         revision,
         exec: (cmd) => exec(cmd),
@@ -7250,6 +7274,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     insertFunction,
     smartApi,
     askTable,
+    info,
   ]);
 
   // Context menus (CORE-UI-003): cell, row / column header, sheet tab, chart, picture.
@@ -8491,6 +8516,15 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
           layout={paneLayout}
           onLayout={setPaneLayout}
           panes={[
+            ...(trainingOpen
+              ? [
+                  {
+                    id: 'training',
+                    title: t('training.title'),
+                    content: <TrainingPane commands={backstageCommands} lessons={SHEET_LESSONS} />,
+                  } satisfies TaskPaneDef,
+                ]
+              : []),
             ...(commentsOpen
               ? [
                   {
@@ -8686,13 +8720,15 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
                     ? ai.close()
                     : id === 'pivot'
                       ? setPivotPanel(false)
-                      : id === 'comments'
-                        ? setCommentsOpen(false)
-                        : id === 'script'
-                          ? setScriptOpen(false)
-                          : id === 'chartFormat'
-                            ? setChartFormatOpen(false)
-                            : setVersionsOpen(false)
+                      : id === 'training'
+                        ? setTrainingOpen(false)
+                        : id === 'comments'
+                          ? setCommentsOpen(false)
+                          : id === 'script'
+                            ? setScriptOpen(false)
+                            : id === 'chartFormat'
+                              ? setChartFormatOpen(false)
+                              : setVersionsOpen(false)
           }
           labels={taskPaneLabels(t)}
           focusApp={focusInput}

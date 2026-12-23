@@ -18214,6 +18214,32 @@
         "show_rehearse": "Practise and keep the time of each slide.",
         "show_recordFromCurrent": "Record narration, ink and timings.",
         "show_fromStart": "Start the show from the first slide."
+      },
+      "sheetData": {
+        "title": "Enter and check data",
+        "format_cells": "Set the number format, font, borders and fill of the selected cells.",
+        "data_validation": "Allow only the values you expect, with a list or a rule.",
+        "data_filter": "Show only the rows you need.",
+        "insert_table": "Turn a range into a table with a header, filters and a style."
+      },
+      "sheetFormulas": {
+        "title": "Formulas and summaries",
+        "formula_insertFunction": "Find a function and fill in its arguments.",
+        "insert_pivot": "Summarise a long list in a PivotTable.",
+        "insert_chart": "Draw the selected cells as a chart."
+      },
+      "sheetPrint": {
+        "title": "View and print",
+        "view_freezePanes": "Keep headings in sight while you scroll.",
+        "page_setPrintArea": "Print only the selected cells.",
+        "page_printTitles": "Repeat rows or columns on every printed page.",
+        "page_setup": "Set paper, margins, scaling, headers and footers."
+      },
+      "sheetShare": {
+        "title": "Share and protect",
+        "review_newComment": "Leave a comment on the active cell.",
+        "review_protectSheet": "Choose what others may change on this sheet.",
+        "file_exportPdf": "Save a PDF that looks the same everywhere."
       }
     }
   },
@@ -18341,7 +18367,8 @@
       "tableAuto": "Automatic",
       "chartType": "Type",
       "chartLocation": "Location",
-      "arrange": "Arrange"
+      "arrange": "Arrange",
+      "help": "Help"
     },
     "cmd": {
       "insert": {
@@ -18452,7 +18479,8 @@
       "file": {
         "themeFile": "Theme from a File…",
         "saveThemeFile": "Save Theme…",
-        "protect": "Protect File"
+        "protect": "Protect File",
+        "checkUpdates": "What's New"
       },
       "formula": {
         "insertFunction": "Insert Function",
@@ -18695,6 +18723,13 @@
         "front": "Bring to Front",
         "backward": "Send Backward",
         "back": "Send to Back"
+      },
+      "help": {
+        "search": "Help",
+        "training": "Show Training"
+      },
+      "options": {
+        "shortcuts": "Keyboard Shortcuts"
       }
     },
     "view": "View",

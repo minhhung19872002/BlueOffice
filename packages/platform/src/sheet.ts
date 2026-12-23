@@ -93,6 +93,9 @@ export interface WorkbookInfo {
   variant?: string;
   /** The VBA project of the opened `.xls` was signed: the signature is left out on save. */
   vbaSignatureDropped?: boolean;
+  /** There is an edit to undo / an undone one to redo (absent: not known). */
+  canUndo?: boolean;
+  canRedo?: boolean;
 }
 
 /** What stays allowed on a protected sheet (§18.3.1.85, inverted flags). */

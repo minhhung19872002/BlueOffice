@@ -267,6 +267,10 @@ pub struct WorkbookInfo {
     /// into the new file type and is left out when saving.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub vba_signature_dropped: bool,
+    /// There is an edit to undo.
+    pub can_undo: bool,
+    /// There is an undone edit to redo.
+    pub can_redo: bool,
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)] // the signature serde calls
@@ -4483,6 +4487,8 @@ impl SheetEngine {
                 .save_variant
                 .or(self.file_variant)
                 .map(|v| v.ext().to_owned()),
+            can_undo: self.can_undo(),
+            can_redo: self.can_redo(),
             vba_signature_dropped: self
                 .legacy_vba
                 .as_ref()

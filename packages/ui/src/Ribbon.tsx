@@ -113,6 +113,8 @@ export interface RibbonGroup {
   threeRows?: boolean;
   /** Compact level: icons in columns of up to three instead of two rows. */
   compactColumns?: boolean;
+  /** Compact level: large buttons stay as they are, only the names of the small ones go. */
+  keepLarge?: boolean;
   /** Hides its labels before the other groups do (default: from the right). */
   compactFirst?: boolean;
   /** Folds into one button before the other groups hide their labels. */
@@ -613,17 +615,18 @@ function RibbonGroupView({ group, level }: { group: RibbonGroup; level: Collapse
       </div>
     );
   }
-  const columns =
-    level === 'compact' ? !!group.compactColumns : !!group.smallColumns && !itemsClass(group);
+  const kept = level === 'compact' && !!group.keepLarge;
+  const compact = level === 'compact' && !kept;
+  const levelOf = (i: RibbonItem) => (kept && i.size !== 'small' ? 'full' : level);
+  const columns = compact ? !!group.compactColumns : !!group.smallColumns && !itemsClass(group);
   // Icon columns of a compact group: every button small, whatever its full size (`labelled`
   // stacks them; compact buttons hide the name).
-  const columnItems: RibbonItem[] =
-    level === 'compact'
-      ? group.items.map((i) => ({ ...i, size: 'small', labelled: true }))
-      : group.items;
+  const columnItems: RibbonItem[] = compact
+    ? group.items.map((i) => ({ ...i, size: 'small', labelled: true }))
+    : group.items;
   return (
     <div
-      className={`${styles.group} ${level === 'compact' ? styles.compactGroup : ''}`}
+      className={`${styles.group} ${compact ? styles.compactGroup : ''}`}
       role="group"
       aria-label={group.label}
       data-group={group.id}
@@ -634,9 +637,7 @@ function RibbonGroupView({ group, level }: { group: RibbonGroup; level: Collapse
           styles.groupItems,
           group.items.some((i) => i.aside) ? '' : itemsClass(group),
           // Compact level: three or more plain buttons stack in two rows of icons.
-          level === 'compact' && !columns && !itemsClass(group) && group.items.length > 2
-            ? styles.stacked
-            : '',
+          compact && !columns && !itemsClass(group) && group.items.length > 2 ? styles.stacked : '',
         ]
           .filter(Boolean)
           .join(' ')}
@@ -659,10 +660,10 @@ function RibbonGroupView({ group, level }: { group: RibbonGroup; level: Collapse
               ? withSmallColumns(columnItems).map((part) =>
                   Array.isArray(part) ? (
                     <div key={part[0]?.id} className={styles.smallColumn}>
-                      {part.map((i) => groupItem(i, level))}
+                      {part.map((i) => groupItem(i, levelOf(i)))}
                     </div>
                   ) : (
-                    groupItem(part, level)
+                    groupItem(part, levelOf(part))
                   ),
                 )
               : group.items.map((i) => groupItem(i, level))}

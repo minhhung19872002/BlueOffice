@@ -18214,6 +18214,32 @@
         "show_rehearse": "Tập nói và ghi lại thời gian của từng slide.",
         "show_recordFromCurrent": "Ghi lời thuyết minh, nét mực và thời gian.",
         "show_fromStart": "Bắt đầu trình chiếu từ slide đầu."
+      },
+      "sheetData": {
+        "title": "Nhập và kiểm tra dữ liệu",
+        "format_cells": "Đặt định dạng số, phông chữ, đường viền và màu nền cho ô đang chọn.",
+        "data_validation": "Chỉ cho nhập giá trị hợp lệ theo danh sách hoặc quy tắc.",
+        "data_filter": "Chỉ hiện những hàng cần xem.",
+        "insert_table": "Biến một vùng thành bảng có tiêu đề, bộ lọc và kiểu."
+      },
+      "sheetFormulas": {
+        "title": "Công thức và tổng hợp",
+        "formula_insertFunction": "Tìm một hàm và điền các đối số.",
+        "insert_pivot": "Tổng hợp danh sách dài bằng PivotTable.",
+        "insert_chart": "Vẽ các ô đang chọn thành biểu đồ."
+      },
+      "sheetPrint": {
+        "title": "Xem và in",
+        "view_freezePanes": "Giữ tiêu đề luôn hiện khi cuộn.",
+        "page_setPrintArea": "Chỉ in các ô đang chọn.",
+        "page_printTitles": "Lặp lại hàng hoặc cột trên mọi trang in.",
+        "page_setup": "Đặt khổ giấy, lề, tỷ lệ, đầu trang và chân trang."
+      },
+      "sheetShare": {
+        "title": "Chia sẻ và bảo vệ",
+        "review_newComment": "Để lại nhận xét ở ô hiện hành.",
+        "review_protectSheet": "Chọn những gì người khác được sửa trên trang tính này.",
+        "file_exportPdf": "Lưu bản PDF hiển thị giống nhau ở mọi nơi."
       }
     }
   },
@@ -18341,7 +18367,8 @@
       "tableAuto": "Tự động",
       "chartType": "Kiểu",
       "chartLocation": "Vị trí",
-      "arrange": "Sắp xếp"
+      "arrange": "Sắp xếp",
+      "help": "Trợ giúp"
     },
     "cmd": {
       "insert": {
@@ -18452,7 +18479,8 @@
       "file": {
         "themeFile": "Chủ đề từ tệp…",
         "saveThemeFile": "Lưu chủ đề…",
-        "protect": "Bảo vệ tệp"
+        "protect": "Bảo vệ tệp",
+        "checkUpdates": "Có gì mới"
       },
       "formula": {
         "insertFunction": "Chèn hàm",
@@ -18695,6 +18723,13 @@
         "front": "Đưa lên trên cùng",
         "backward": "Đưa xuống một lớp",
         "back": "Đưa xuống dưới cùng"
+      },
+      "help": {
+        "search": "Trợ giúp",
+        "training": "Bài hướng dẫn"
+      },
+      "options": {
+        "shortcuts": "Phím tắt"
       }
     },
     "view": "Xem",

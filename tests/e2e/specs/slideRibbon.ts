@@ -56,3 +56,23 @@ export async function slideCommand(page: Page, id: string): Promise<Locator> {
 export async function runSlideCommand(page: Page, id: string): Promise<void> {
   await (await slideCommand(page, id)).click();
 }
+
+/**
+ * Opens a presentation: the button of the empty window, or File › Open once one is open.
+ */
+export async function openPresentation(page: Page, path: string): Promise<void> {
+  if ((await page.getByTestId('slide-overlay').count()) === 0) {
+    const chooser = page.waitForEvent('filechooser');
+    await page.getByRole('button', { name: 'Mở', exact: true }).click();
+    await (await chooser).setFiles(path);
+    return;
+  }
+  await page.getByTestId('file-tab').click();
+  await page
+    .getByRole('navigation', { name: 'Tệp' })
+    .getByRole('button', { name: 'Mở', exact: true })
+    .click();
+  const chooser = page.waitForEvent('filechooser');
+  await page.locator('[data-testid="backstage"] [data-command="file.open"]').click();
+  await (await chooser).setFiles(path);
+}

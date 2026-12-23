@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { runSlideCommand } from './slideRibbon';
+import { openPresentation, runSlideCommand } from './slideRibbon';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const corpus = join(here, '..', '..', 'corpus', 'slide');
@@ -12,11 +12,7 @@ const video = join(corpus, 'slide-media-video.pptx');
 const outDir = join(here, '..', '..', 'fidelity', 'output');
 
 async function openDeck(page: Page, path: string) {
-  // "Open" is on the Home tab.
-  await page.getByRole('tab', { name: 'Trang đầu' }).click();
-  const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Mở', exact: true }).click();
-  await (await chooser).setFiles(path);
+  await openPresentation(page, path);
   await expect(page.getByTestId('slide-status')).toHaveText(/^Slide 1 \/ \d+$/);
   await expect(page.getByTestId('slide-overlay')).toBeVisible();
 }

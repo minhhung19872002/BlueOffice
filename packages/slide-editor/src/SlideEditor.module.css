@@ -7,7 +7,6 @@
   flex-direction: column;
   height: 100%;
   min-height: 0;
-  background: var(--bo-slide-desk);
   color: var(--bo-text, #1b1f24);
   font-family: var(--bo-font-ui, system-ui, sans-serif);
 }
@@ -22,6 +21,7 @@
   flex: 1;
   min-height: 0;
   display: flex;
+  background: var(--bo-slide-desk);
 }
 
 /* The slide panel, measured on the reference presentation app: 199 px wide, pictures of 138 px

@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { runSlideCommand } from './slideRibbon';
+import { openPresentation, runSlideCommand } from './slideRibbon';
 
 // SLIDE-ANIM-003 / 004: effects run word by word and letter by letter, colour changes shown in
 // the show, see-through layers, motion paths drawn on the slide (reverse, lock, edit points) and
@@ -24,10 +24,7 @@ async function showPane(page: Page) {
 }
 
 async function openDeck(page: Page, path: string) {
-  await page.getByRole('tab', { name: 'Trang đầu' }).click();
-  const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Mở', exact: true }).click();
-  await (await chooser).setFiles(path);
+  await openPresentation(page, path);
   await expect(page.getByTestId('slide-status')).toHaveText(/^Slide 1 \/ \d+$/);
   await expect(page.getByTestId('slide-overlay')).toBeVisible();
 }

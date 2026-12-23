@@ -14,6 +14,7 @@ import type {
 } from '@blueoffice/platform';
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -92,9 +93,9 @@ export interface SlideOverlayProps {
   onNextPlaceholder?: () => void;
   /** What lies over the empty placeholders. */
   covers?: readonly SlideCover[];
-  /** A button of an empty placeholder (picture, chart, table). */
   /** Input language of the keyboard, when known. */
   inputLanguage?: () => string | undefined;
+  /** A button of an empty placeholder (picture, chart, table). */
   onPromptInsert?: (what: PromptInsert, placeholder: number, button: DOMRect) => void;
   /** Mouse-up after selecting text in the edited shape (viewport point; mini toolbar). */
   onTextSelectEnd?: (at: { x: number; y: number }) => void;
@@ -1149,7 +1150,9 @@ function TextEditor({
       });
   };
 
-  useEffect(() => {
+  // Before the next key can arrive: one typed between the mount and a later effect would find an
+  // editor without the focus and be lost.
+  useLayoutEffect(() => {
     const ta = ref.current;
     if (!ta) return;
     ta.focus();

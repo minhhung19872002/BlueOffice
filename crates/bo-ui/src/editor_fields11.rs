@@ -425,7 +425,7 @@ impl EditorWindow {
                     "form.highlight",
                     "pdfEditor11.highlightFields",
                     false,
-                    self.x.highlight_fields,
+                    !self.x.plain_fields,
                 ),
             ]
         } else {

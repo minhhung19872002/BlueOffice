@@ -419,7 +419,16 @@ import { ConnectionsDialog, RecentSourcesDialog } from './connections';
 import { ForecastDialog } from './forecast';
 import { LinkDialog, linkCommands, type CellLink } from './hyperlinks';
 import { OutlineBar, outlineBarSize } from './outlineBar';
-import { PivotDialog, PivotPanel, pivotAt, pivotSelectionItems, usePivotLabels } from './pivot';
+import {
+  PivotDialog,
+  PivotPanel,
+  pivotAt,
+  pivotSelectionItems,
+  usePivotField,
+  usePivotLabels,
+} from './pivot';
+import { MoveChartDialog, SelectDataDialog } from './chartData';
+import { useFormulaBar, ZoomDialog } from './viewTools';
 import {
   PivotCalcDialog,
   PivotCalcItemDialog,
@@ -532,6 +541,8 @@ const SEARCH_ONLY = [
   'format.quickAnalysis',
   'chart.edit',
   'chart.delete',
+  'view.zoomIn',
+  'view.zoomOut',
   'format.fontTab',
   'format.alignTab',
   'format.numberTab',
@@ -777,6 +788,9 @@ type DialogState =
   | { kind: 'consolidate' }
   | { kind: 'subtotal' }
   | { kind: 'chart'; index: number | null }
+  | { kind: 'chartData'; index: number }
+  | { kind: 'chartMove'; index: number }
+  | { kind: 'zoom' }
   | { kind: 'find'; replace: boolean }
   | { kind: 'goto' }
   | { kind: 'pasteSpecial' }
@@ -900,6 +914,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
   const [engineActiveRect, setActiveRect] = useState<Rect | null>(null);
   /** The formula bar shows several lines (Ctrl+Shift+U). */
   const [barExpanded, setBarExpanded] = useState(false);
+  const [barShown, toggleBar] = useFormulaBar(platform.shell);
   const [status, setStatus] = useState('');
   // Quick Analysis panel and Insert › Recommended charts (CORE-DESIGN-001).
   const [quickOpen, setQuickOpen] = useState(false);
@@ -1880,6 +1895,14 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       ? pivotAt(pivots.list, selection.active.row, selection.active.col)
       : null;
 
+  const activeField = usePivotField(
+    host,
+    sheet,
+    activePivot !== null,
+    selection.active.row,
+    selection.active.col,
+    revision,
+  );
   // Keep the hidden/visible cell input focused so IME composition starts in it.
   const focusInput = useCallback(() => {
     // Page layout view: the pages take the keys (the grid is not shown), or the cell
@@ -1929,6 +1952,28 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     },
     [host, refreshInfo, fail],
   );
+
+  /** Names a value field of the report (the Active Field box). */
+  const renamePivotValue = useCallback(
+    (p: PivotInfo, value: number, name: string) => {
+      const areas = areasOf(p);
+      return exec({
+        cmd: 'pivotUpdate',
+        sheet,
+        index: p.index,
+        labels: pivotLabels,
+        ...areas,
+        values: areas.values.map((v, i) => (i === value ? { ...v, name } : v)),
+      });
+    },
+    [exec, sheet, pivotLabels],
+  );
+
+  // New tables and their unnamed columns are named in the language of the interface.
+  const language = i18n.language;
+  useEffect(() => {
+    void host?.exec({ cmd: 'setUiLanguage', language }).catch(() => undefined);
+  }, [host, language]);
 
   // One element change of the selected chart = one `chartDesign` command (one undo step).
   const sendChartElements = useCallback(
@@ -2209,6 +2254,13 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
   const loadTableStyles = useCallback(
     async () => (host ? ((await host.exec<TableStyleEntry[]>({ cmd: 'tableStyles' })) ?? []) : []),
     [host],
+  );
+  // PivotTable gallery, in the theme colours of the open workbook.
+  const loadPivotStyles = useCallback(
+    async () => (host ? ((await host.exec<TableStyleEntry[]>({ cmd: 'pivotStyles' })) ?? []) : []),
+    // Another workbook has other theme colours.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [host, loadSeq],
   );
   // Chart Design gallery of the selected chart (previews follow the edits).
   const loadGallery = useChartGallery(host, sheet, chart, revision);
@@ -3195,6 +3247,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     synchronous: windowSync,
   } = windowTools;
   const windowPaired = !!windowTools.paired;
+  const { peers: windowPeers, switchTo: windowSwitch } = windowTools;
   const statusBar = useStatusBarPrefs(platform.shell, 'sheet');
 
   /** Split at the active cell (again: remove the split). A frozen sheet is unfrozen first. */
@@ -3516,6 +3569,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     add('view.formulaBar', async () => setBarExpanded((x) => !x), {
       shortcut: 'Ctrl+Shift+U',
     });
+    add('view.showFormulaBar', async () => toggleBar(), { isChecked: () => barShown });
 
     // Font
     const toggle = (key: 'bold' | 'italic' | 'strike') => (s: SheetEditorState) =>
@@ -4218,8 +4272,10 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     add(
       'pivot.fieldSettings',
       withPivot((pivot) => {
-        // The first row / column field, else the first value field.
-        const field = pivot.rows[0] ?? pivot.cols[0];
+        // The active field, else the first row / column field, else the first value field.
+        if (activeField?.value !== undefined)
+          return { kind: 'pivotValue', pivot, idx: activeField.value };
+        const field = activeField?.field ?? pivot.rows[0] ?? pivot.cols[0];
         return field !== undefined
           ? { kind: 'pivotField', pivot, field }
           : { kind: 'pivotValue', pivot, idx: 0 };
@@ -4435,6 +4491,29 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     add('chart.edit', async (s) => setDialog({ kind: 'chart', index: s.chart }), {
       isEnabled: () => (summary?.charts ?? 0) > 0,
     });
+    const onChart = { isEnabled: (s: SheetEditorState) => s.chart !== null };
+    add(
+      'chart.switchRowColumn',
+      async (s) => {
+        if (s.chart !== null)
+          await exec({ cmd: 'switchRowColumn', sheet: s.sheet, index: s.chart });
+      },
+      onChart,
+    );
+    add(
+      'chart.selectData',
+      async (s) => {
+        if (s.chart !== null) setDialog({ kind: 'chartData', index: s.chart });
+      },
+      onChart,
+    );
+    add(
+      'chart.move',
+      async (s) => {
+        if (s.chart !== null) setDialog({ kind: 'chartMove', index: s.chart });
+      },
+      onChart,
+    );
     // Add chart element choices and the Format chart pane (CORE-CHART-005).
     registerChartElementCommands<SheetEditorState>(
       (c) =>
@@ -4777,6 +4856,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     add('view.unfreeze', freeze(0, 0), {
       isEnabled: () => (summary?.frozenRows ?? 0) + (summary?.frozenCols ?? 0) > 0,
     });
+    add('view.zoom', open({ kind: 'zoom' }));
     add('view.zoom100', async () => setZoom(1), { isChecked: () => zoom === 1 });
     add('view.zoomSelection', async (s) => setZoomGoal({ sheet: s.sheet, range: rng(s) }), has);
     add('view.gridlines', () => toggleShown('gridlines'), {
@@ -4867,6 +4947,9 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     add('options.shortcuts', async () => setShortcutsShown(true));
     return reg;
   }, [
+    activeField,
+    barShown,
+    toggleBar,
     saveState,
     borderSel,
     applyLast,
@@ -6879,6 +6962,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         sheetProtected: !!state?.sheetProtected,
         structureLocked: !!state?.structureLocked,
         frozen: frozenPanes,
+        windows: { title: fileName, peers: windowPeers, switchTo: windowSwitch },
         view: { gridlines: gridlinesShown, headings: headingsShown },
         background,
         insertFunction,
@@ -6887,7 +6971,18 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     // PivotTable contextual tabs while the active cell is in a pivot table.
     if (state && state.pivot !== null) {
       tabs.push(
-        ...pivotTabs({ t, item }, { pivot: activePivot, styles: presets.pivotStyles, run }),
+        ...pivotTabs(
+          { t, item },
+          {
+            pivot: activePivot,
+            field: activeField,
+            loadStyles: loadPivotStyles,
+            renameValue: (value, name) => {
+              if (activePivot) void renamePivotValue(activePivot, value, name);
+            },
+            run,
+          },
+        ),
       );
     }
     // Sparkline contextual tab (SHEET-SPARK-001) while the active cell shows a sparkline.
@@ -7001,7 +7096,9 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
               ]
             : []),
           ...(looks ? [looks] : []),
-          b.group('chartData', [b.big('chart.edit'), b.big('chart.delete')]),
+          b.group('chartData', [b.big('chart.switchRowColumn'), b.big('chart.selectData')]),
+          b.group('chartType', [b.big('chart.edit')]),
+          b.group('chartLocation', [b.big('chart.move'), b.big('chart.delete')]),
           ...templates,
         ],
       },
@@ -7023,6 +7120,11 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     fileName,
     fail,
     loadTableStyles,
+    loadPivotStyles,
+    activeField,
+    renamePivotValue,
+    windowPeers,
+    windowSwitch,
     shortcutsVersion,
     presets,
     formatSel,
@@ -7404,7 +7506,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
           </button>
         </div>
       )}
-      <div className={styles.formulaBar}>
+      <div className={styles.formulaBar} hidden={!barShown}>
         <input
           className={styles.nameBox}
           aria-label={t('sheetEditor.nameBox')}
@@ -9350,6 +9452,36 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         />
       )}
       {dialog?.kind === 'chart' && <ChartDialog {...common} index={dialog.index} />}
+      {dialog?.kind === 'chartData' && host && (
+        <SelectDataDialog
+          host={host}
+          sheet={sheet}
+          index={dialog.index}
+          exec={(cmd) => exec(cmd)}
+          onClose={common.onClose}
+        />
+      )}
+      {dialog?.kind === 'chartMove' && info && (
+        <MoveChartDialog
+          sheets={info.sheets.map((s, i) => ({ index: i, name: s.name }))}
+          sheet={sheet}
+          index={dialog.index}
+          exec={(cmd) => exec(cmd)}
+          onMoved={(to) => {
+            setSheet(to.sheet);
+            setChart(to.index);
+          }}
+          onClose={common.onClose}
+        />
+      )}
+      {dialog?.kind === 'zoom' && (
+        <ZoomDialog
+          zoom={zoom}
+          onZoom={setZoom}
+          onFit={() => run('view.zoomSelection')}
+          onClose={common.onClose}
+        />
+      )}
       {fnDialog && (
         <InsertFunctionDialog
           query={query}

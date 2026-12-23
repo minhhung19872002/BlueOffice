@@ -771,5 +771,24 @@ tạo PDF) ở REPORT-reader vòng 19.
 Ảnh: `pdfeditor-fields-panel`, `pdfeditor-calculator`, `pdfeditor-advanced-search`, `reader-note-pane-stays`.
 
 Còn lại: máy quét, nhận dạng chữ, From Web Page, Preflight, Designer Assistant vẫn xám; mục Properties của menu ⋮; bảng
-Cross References; thẻ ký điện tử và Accessibility; băng tính trên trang dùng phông không chân (bản đối chiếu: phông đều nét); trường biểu mẫu không có
-hình hiển thị (`/AP`) chưa được vẽ trên trang (bản đối chiếu tự dựng khung và giá trị).
+Cross References; thẻ ký điện tử và Accessibility; băng tính trên trang dùng phông không chân (bản đối chiếu: phông đều nét).
+
+## Vòng 15 (2026-12-23): trường không có hình, dải ngăn Format
+
+Phần vẽ trường biểu mẫu (`widget_look15.rs`), thẻ ribbon ở cửa sổ hẹp: REPORT-reader vòng 20.
+
+- **Highlight Fields** nay bật sẵn như bản đối chiếu (trước tắt nên trường không khung và ô chữ ký không thấy được), vẽ dưới nội
+  dung trường thay vì phủ lên; lựa chọn giữ khi mở tài liệu khác.
+- **Hộp thả trên trang**: hiện giá trị và nút ▾ (xám khi không bật Highlight Fields) như bản đối chiếu.
+- **Hình của trường** khi đổi thuộc tính hay điền giá trị dùng cùng bố cục với bản vẽ trên trang; nút ▾ không còn nằm trong `/AP`,
+  nên không in.
+- **Dải ngăn Format**: hiện khi chọn công cụ chú thích hoặc Edit Text và ở lại sau đó, kể cả với Hand (đo lại trên bản đối
+  chiếu); bấm mở ngăn (xám khi không có công cụ), × thu lại thành dải. Trang vừa bề rộng hẹp đi 18 px, như bản đối chiếu.
+- Ngăn Format với công cụ Note: đặt màu và độ mờ của ghi chú mới (trước xám).
+- Menu của ngăn Format (màu, độ mờ, độ dày) và menu ribbon chồng lên ngăn trước bị ngăn che; nay vẽ trên ngăn.
+- Đóng cửa sổ khi hộp Note hay hộp giá trị trường đang mở không còn làm mất chữ đang gõ.
+- **Cửa sổ hẹp**: thẻ ribbon trước bị ô Commands và Find đè; nay cuộn bằng ◂ ▸ trước ô Commands.
+
+Còn lại: như vòng 14 (máy quét, nhận dạng chữ, From Web Page, Preflight, Designer Assistant; Properties của menu ⋮; Cross
+References; Accessibility); gộp nhóm ribbon thành nút thả khi rất hẹp; ngăn Format với công cụ đánh
+dấu chữ còn xám, và với Note chưa có chọn hình (BlueReader có).

@@ -84,6 +84,9 @@ mod transitions;
 mod type1;
 mod typing_fast;
 mod viewer;
+mod widget_look15;
+#[cfg(test)]
+mod widget_look15_tests;
 mod write;
 mod xfa;
 
@@ -847,11 +850,13 @@ impl PdfDocument {
                     let rect = no_zoom_rect(d, rect, extra.no_zoom);
                     if let (Some(c), false, b"Widget") = (extra.field_tint, extra.printing, subtype)
                     {
-                        field_tint(&mut it, d, rect, c);
+                        field_tint(&mut it, doc, d, rect, c);
                     }
                     draw_annotation(&mut it, doc, d, rect);
-                    if extra.field_tint.is_some() && !extra.printing && subtype == b"Widget" {
-                        combo_button(&mut it, doc, d, rect);
+                    // A viewer passes its zoom or a tint; thumbnails and exports pass neither.
+                    let on_screen = extra.field_tint.is_some() || extra.no_zoom > 0.0;
+                    if on_screen && !extra.printing && subtype == b"Widget" {
+                        combo_button(&mut it, doc, d, rect, extra.field_tint.is_some());
                     }
                 }
             }
@@ -1013,11 +1018,19 @@ fn no_zoom_rect(d: &Dictionary, rect: [f32; 4], k: f32) -> [f32; 4] {
 
 /// A viewer's field highlight behind a widget (not for hidden widgets, push buttons or
 /// signature fields, like the reference reader's Highlight Fields).
-fn field_tint(it: &mut Interp<'_, '_>, d: &Dictionary, rect: [f32; 4], c: Rgba) {
+fn field_tint(it: &mut Interp<'_, '_>, doc: &Document, d: &Dictionary, rect: [f32; 4], c: Rgba) {
+    let get = |k: &[u8]| widget_look15::attr(doc, d, k);
     let flags = d.get(b"F").ok().and_then(|o| o.as_i64().ok()).unwrap_or(0);
-    let ff = d.get(b"Ff").ok().and_then(|o| o.as_i64().ok()).unwrap_or(0);
-    let ft = d.get(b"FT").and_then(Object::as_name).unwrap_or(b"");
-    if flags & 2 != 0 || ft == b"Sig" || (ft == b"Btn" && ff & (1 << 16) != 0) {
+    let ff = get(b"Ff").and_then(|o| o.as_i64().ok()).unwrap_or(0);
+    let ft = get(b"FT").and_then(|o| o.as_name().ok()).unwrap_or(b"");
+    // A field waiting for a signature is violet (measured on the reference); a signed one
+    // keeps its own look.
+    let c = match ft {
+        b"Sig" if get(b"V").is_some() => return,
+        b"Sig" => Rgba(213, 196, 255, 255),
+        _ => c,
+    };
+    if flags & 2 != 0 || (ft == b"Btn" && ff & (1 << 16) != 0) {
         return;
     }
     let f = |v: u8| f32::from(v) / 255.0;
@@ -1035,10 +1048,17 @@ fn field_tint(it: &mut Interp<'_, '_>, d: &Dictionary, rect: [f32; 4], c: Rgba) 
 }
 
 /// A viewer's drop-down button at the right end of a combo box widget (§12.7.4.4, `/FT /Ch`
-/// with the Combo flag, bit 18), drawn with Highlight Fields on as the reference reader draws
-/// it on screen (measured on a 20 pt field: 9.3 pt wide, black frame 0.9 pt, face 217, 192,
-/// 219, a black arrow 5.3 × 2.7 pt in the middle). Our own drawing; nothing is printed.
-fn combo_button(it: &mut Interp<'_, '_>, doc: &Document, d: &Dictionary, rect: [f32; 4]) {
+/// with the Combo flag, bit 18), drawn on screen as the reference viewer draws it (measured on
+/// a 20 pt field: 9.3 pt wide, black frame 0.9 pt, face 217, 192, 219 with Highlight Fields on
+/// and grey 192 without, a black arrow 5.3 × 2.7 pt in the middle). Our own drawing; nothing is
+/// printed.
+fn combo_button(
+    it: &mut Interp<'_, '_>,
+    doc: &Document,
+    d: &Dictionary,
+    rect: [f32; 4],
+    tinted: bool,
+) {
     // Field keys may sit on the parent field (§12.7.4.1 inheritable entries).
     let parent = d
         .get(b"Parent")
@@ -1068,8 +1088,13 @@ fn combo_button(it: &mut Interp<'_, '_>, doc: &Document, d: &Dictionary, rect: [
     let (bx, cy) = (x1 - w, y0 + h / 2.0);
     let line = (h * 0.045).clamp(0.5, 1.2);
     let (aw, ah) = (w * 0.57, w * 0.29);
+    let face = if tinted {
+        "0.851 0.753 0.859"
+    } else {
+        "0.753 0.753 0.753"
+    };
     let content = format!(
-        "0.851 0.753 0.859 rg {bx} {y0} {w} {h} re f \
+        "{face} rg {bx} {y0} {w} {h} re f \
          0 G {line} w {} {} {} {} re S \
          0 g {} {} m {} {} l {} {} l f",
         bx + line / 2.0,
@@ -1119,6 +1144,11 @@ fn draw_annotation<'a>(
         }
         _ => None,
     };
+    // Form fields without an appearance, or in a form that asks for new ones, are drawn from
+    // their dictionaries (§12.7.4.3, §12.7.3 /NeedAppearances).
+    if subtype == b"Widget" && widget_look15::draw(it, doc, d, rect, ap.is_some()) {
+        return;
+    }
     if let Some(s) = stream {
         let Ok(content) = filters::stream_bytes(doc, s) else {
             return;

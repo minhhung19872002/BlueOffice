@@ -4,7 +4,13 @@
  * 125 %). Every button runs a registry command.
  */
 import { useTranslation } from '@blueoffice/i18n';
-import type { PivotInfo, SheetCommand, TableInfo, TableStyleEntry } from '@blueoffice/platform';
+import type {
+  PivotActiveField,
+  PivotInfo,
+  SheetCommand,
+  TableInfo,
+  TableStyleEntry,
+} from '@blueoffice/platform';
 import type { RibbonItem, RibbonTab } from '@blueoffice/ui';
 import { useState } from 'react';
 import { styleLabel } from './pivot-dialogs';
@@ -20,18 +26,59 @@ export const PIVOT_STYLE_OPTIONS = [
   'colStripes',
 ] as const;
 
+/**
+ * The active field's name. A value field is renamed here (Enter or leaving the box; Escape
+ * puts the name back); the name of a row, column or filter field is its source column's.
+ */
+function ActiveFieldBox({
+  field,
+  rename,
+}: {
+  field: PivotActiveField | null;
+  rename: (value: number, name: string) => void;
+}) {
+  const { t } = useTranslation();
+  const [typed, setTyped] = useState<string | null>(null);
+  const value = field?.value;
+  const apply = () => {
+    const name = typed?.trim();
+    setTyped(null);
+    if (name && value !== undefined && name !== field?.name) rename(value, name);
+  };
+  return (
+    <label className={styles.stackedField}>
+      <span>{t('sheetRibbon.activeField')}</span>
+      <input
+        className={styles.ribbonBox}
+        data-testid="pivot-active-field"
+        value={typed ?? field?.name ?? ''}
+        readOnly={value === undefined}
+        onChange={(e) => setTyped(e.target.value)}
+        onFocus={(e) => e.currentTarget.select()}
+        onBlur={apply}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') apply();
+          else if (e.key === 'Escape') setTyped(null);
+        }}
+      />
+    </label>
+  );
+}
+
 export function pivotTabs(
   tools: RibbonTools,
   deps: {
     pivot: PivotInfo | null;
-    /** Built-in style names. */
-    styles: readonly string[];
+    /** The field of the active cell. */
+    field: PivotActiveField | null;
+    /** Built-in styles with their preview colours. */
+    loadStyles: () => Promise<TableStyleEntry[]>;
+    renameValue: (value: number, name: string) => void;
     run: (id: string) => void;
   },
 ): RibbonTab[] {
   const { t } = tools;
   const b = ribbonButtons(tools);
-  const current = deps.pivot?.style?.name;
   return [
     {
       id: 'pivot',
@@ -39,7 +86,17 @@ export function pivotTabs(
       label: t('sheetEditor.pivot.tab'),
       groups: [
         b.group('pivotTable', [b.big('pivot.options')]),
-        b.group('pivotField', [b.big('pivot.fieldSettings'), b.big('pivot.showDetails')]),
+        b.group('pivotField', [
+          {
+            id: 'pivot.activeField',
+            label: t('sheetRibbon.activeField'),
+            size: 'small',
+            onSelect: () => undefined,
+            render: <ActiveFieldBox field={deps.field} rename={deps.renameValue} />,
+          },
+          b.named('pivot.fieldSettings'),
+          b.big('pivot.showDetails'),
+        ]),
         b.group('pivotGroup', [b.named('pivot.groupSelection'), b.named('pivot.ungroupSelection')]),
         b.group('pivotFilter', [b.named('insert.slicer'), b.named('insert.timeline')]),
         b.group('pivotData', [
@@ -81,18 +138,27 @@ export function pivotTabs(
           'pivotStyleOptions',
           PIVOT_STYLE_OPTIONS.map((k) => b.named(`pivot.style.${k}`, { checkbox: true })),
         ),
-        b.group('pivotStyles', [
-          b.drop(
-            b.big('pivot.styles'),
-            deps.styles.map((name) => ({
-              id: `pivot.styleName.${name}`,
-              label: styleLabel(name, (k) => t(k)),
-              enabled: deps.pivot !== null,
-              checked: name === current,
-              onSelect: () => deps.run(`pivot.styleName.${name}`),
-            })),
-          ),
-        ]),
+        b.group(
+          'pivotStyles',
+          [
+            {
+              id: 'pivot.styles',
+              label: t('sheetRibbon.cmd.pivot.styles'),
+              onSelect: () => undefined,
+              render: (
+                <TableStyleGallery
+                  kind="pivot"
+                  label={t('sheetRibbon.cmd.pivot.styles')}
+                  load={deps.loadStyles}
+                  current={deps.pivot?.style?.name ?? null}
+                  nameOf={(name) => styleLabel(name, (k) => t(k))}
+                  onPick={(name) => deps.run(`pivot.styleName.${name}`)}
+                />
+              ),
+            },
+          ],
+          { threeRows: true },
+        ),
       ],
     },
   ];
@@ -153,7 +219,15 @@ export function tableDesignTab(
     id: 'tableDesign.styles',
     label: t('tableDesign.styles'),
     onSelect: () => undefined,
-    render: <TableStyleGallery load={deps.loadStyles} current={deps.table.style} run={deps.run} />,
+    render: (
+      <TableStyleGallery
+        label={t('tableDesign.styles')}
+        load={deps.loadStyles}
+        current={deps.table.style}
+        onPick={(name) => deps.run(`tableDesign.style.${name}`)}
+        onNone={() => deps.run('tableDesign.styleNone')}
+      />
+    ),
   };
   return {
     id: 'tableDesign',
@@ -186,10 +260,12 @@ export function tableDesignTab(
           check('tableDesign.lastColumn'),
           check('tableDesign.bandedColumns'),
           check('tableDesign.filterButton'),
+          b.named('tableDesign.totals'),
         ],
         { threeRows: true },
       ),
-      b.group('tableStyles', [gallery, b.big('tableDesign.totals')]),
+      // Short of room, the strip gives up previews before other groups lose their names.
+      b.group('tableStyles', [gallery], { threeRows: true, compactFirst: true }),
       b.group('tableAuto', [check('tableDesign.autoExpand'), check('tableDesign.autoCalc')]),
     ],
   };

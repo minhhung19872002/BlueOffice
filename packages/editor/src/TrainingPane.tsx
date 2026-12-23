@@ -20,13 +20,20 @@ export const LESSONS: Record<string, readonly string[]> = {
   merge: ['mailings.wizard'],
 };
 
-export function TrainingPane({ commands }: { commands: BackstageCommandAccess }) {
+export function TrainingPane({
+  commands,
+  lessons = LESSONS,
+}: {
+  commands: BackstageCommandAccess;
+  /** The app's lessons: commands by lesson. */
+  lessons?: Record<string, readonly string[]>;
+}) {
   const { t } = useTranslation();
-  const [open, setOpen] = useState<string | null>('write');
+  const [open, setOpen] = useState<string | null>(() => Object.keys(lessons)[0] ?? null);
   return (
     <div className={styles.mergeWizard} data-testid="training-pane">
       <p className={styles.hint}>{t('training.intro')}</p>
-      {Object.entries(LESSONS).map(([lesson, steps]) => (
+      {Object.entries(lessons).map(([lesson, steps]) => (
         <section key={lesson} data-lesson={lesson}>
           <h3>
             <button
@@ -44,7 +51,7 @@ export function TrainingPane({ commands }: { commands: BackstageCommandAccess })
                 .filter((id) => commands.has(id))
                 .map((id) => (
                   <li key={id}>
-                    <span>{t(`training.lessons.${lesson}.${id.replace('.', '_')}`)}</span>
+                    <span>{t(`training.lessons.${lesson}.${id.replaceAll('.', '_')}`)}</span>
                     <button
                       type="button"
                       className={styles.dialogButton}

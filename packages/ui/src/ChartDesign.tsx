@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Popover } from './Popover';
+import { StyleStrip } from './StyleStrip';
 import styles from './ChartDesign.module.css';
 
 /**
@@ -125,6 +126,38 @@ export function ChartChoices({
       testId={`chart-${kind}-grid`}
       pick={pick}
     />
+  );
+}
+
+/** The first chart styles on the ribbon itself, the arrow opening the whole gallery. */
+export function ChartStyleStrip({
+  load,
+  onPick,
+  labels,
+  disabled,
+  count = 6,
+}: Omit<DropdownProps, 'icon'> & {
+  /** Previews on the ribbon while there is room. */
+  count?: number;
+}) {
+  const data = useGallery(load);
+  return (
+    <StyleStrip
+      label={labels.styles}
+      choices={(data?.styles ?? []).map((p) => ({
+        id: p.id,
+        label: labels.styleName(p.id),
+        preview: <img src={svgUrl(p.svg)} alt="" draggable={false} />,
+      }))}
+      count={count}
+      onPick={onPick}
+      disabled={disabled}
+      testId="chart.styles-menu"
+    >
+      {(close) => (
+        <ChartChoices kind="styles" load={load} labels={labels} close={close} onPick={onPick} />
+      )}
+    </StyleStrip>
   );
 }
 

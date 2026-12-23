@@ -238,6 +238,7 @@ export {
   ChartColorsMenu,
   ChartLayoutMenu,
   ChartStyleGallery,
+  ChartStyleStrip,
   ChartTemplateList,
   deleteChartTemplate,
   loadChartTemplates,
@@ -248,6 +249,7 @@ export {
   type ChartTemplateListLabels,
   type NamedChartTemplate,
 } from './ChartDesign';
+export { StyleStrip, stripRun, type StripChoice } from './StyleStrip';
 export {
   COMPRESS_PPI,
   CROP_RATIOS,

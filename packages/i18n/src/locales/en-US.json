@@ -18134,6 +18134,33 @@
       "merge": {
         "title": "Letters to many people",
         "mailings_wizard": "Follow the mail merge steps: recipients, fields, preview and finish."
+      },
+      "slides": {
+        "title": "Slides",
+        "slide_new": "Add a slide; the arrow under the button offers the layouts.",
+        "slide_reset": "Put the placeholders of a slide back to its layout.",
+        "view_sorter": "See every slide at once and change their order.",
+        "design_slideSize": "Choose a wide, standard or custom slide size."
+      },
+      "objects": {
+        "title": "Pictures, charts and diagrams",
+        "insert_picture": "Insert a picture from this device.",
+        "insert_chart": "Insert a chart and type your own numbers.",
+        "insert_smartart": "Show a list or a process as a diagram.",
+        "design_ideas": "See suggestions for arranging this slide."
+      },
+      "motion": {
+        "title": "Transitions and animations",
+        "transition_fade": "Fade to this slide in the show.",
+        "anim_in_fade": "Let the selected object fade in.",
+        "anim_preview": "Preview the animations of the slide."
+      },
+      "present": {
+        "title": "Present",
+        "show_setup": "Choose how the show runs: by a speaker, in a window or on its own.",
+        "show_rehearse": "Practise and keep the time of each slide.",
+        "show_recordFromCurrent": "Record narration, ink and timings.",
+        "show_fromStart": "Start the show from the first slide."
       }
     }
   },
@@ -18258,7 +18285,9 @@
       "tableTools": "Tools",
       "tableOptions": "Table Style Options",
       "tableStyles": "Table Styles",
-      "tableAuto": "Automatic"
+      "tableAuto": "Automatic",
+      "chartType": "Type",
+      "chartLocation": "Location"
     },
     "cmd": {
       "insert": {
@@ -18536,7 +18565,9 @@
         "unfreeze": "Unfreeze Panes",
         "gridlines": "Gridlines",
         "headings": "Headings",
-        "zoomSelection": "Zoom to Selection"
+        "zoomSelection": "Zoom to Selection",
+        "zoom": "Zoom",
+        "showFormulaBar": "Formula Bar"
       },
       "window": {
         "new": "New Window",
@@ -18544,7 +18575,8 @@
         "split": "Split",
         "sideBySide": "View Side by Side",
         "syncScroll": "Synchronous Scrolling",
-        "resetPosition": "Reset Window Position"
+        "resetPosition": "Reset Window Position",
+        "switch": "Switch Windows"
       },
       "script": {
         "viewMacros": "Macros",
@@ -18582,8 +18614,11 @@
       "chart": {
         "addElement": "Add Chart Element",
         "format": "Format Chart",
-        "edit": "Edit Chart",
-        "delete": "Delete Chart"
+        "edit": "Change Chart Type",
+        "delete": "Delete Chart",
+        "switchRowColumn": "Switch Row/Column",
+        "selectData": "Select Data",
+        "move": "Move Chart"
       },
       "tableDesign": {
         "resize": "Resize Table",
@@ -18610,7 +18645,8 @@
     "nothingToReapply": "There is no filter or sort to reapply here",
     "pivotDesign": "PivotTable Design",
     "tableName": "Table Name:",
-    "summarizePivot": "Summarize with PivotTable"
+    "summarizePivot": "Summarize with PivotTable",
+    "activeField": "Active Field:"
   },
   "slideRibbon": {
     "layout": "Layout",
@@ -19069,5 +19105,133 @@
     "columnUpper": "Upper bound ({name})",
     "statistic": "Statistic",
     "value": "Value"
+  },
+  "chartSource": {
+    "selectTitle": "Select Data Source",
+    "range": "Chart data range",
+    "manyRanges": "The series come from several ranges. A range typed here replaces them all.",
+    "series": "Series",
+    "unnamed": "Series {{n}}",
+    "add": "Add",
+    "remove": "Remove",
+    "up": "Move up",
+    "down": "Move down",
+    "seriesName": "Series name",
+    "seriesValues": "Series values",
+    "categories": "Category labels",
+    "invalid": "This is not a range of the workbook.",
+    "noValues": "Every series needs a range of values.",
+    "moveTitle": "Move Chart",
+    "where": "Choose where the chart goes",
+    "newSheet": "New sheet:",
+    "objectIn": "Object in:",
+    "sheetName": "Chart",
+    "badName": "This sheet name is taken or not allowed.",
+    "notMoved": "The chart could not be moved to this sheet."
+  },
+  "sheetZoom": {
+    "title": "Zoom",
+    "magnification": "Magnification",
+    "fit": "Fit selection",
+    "custom": "Custom:",
+    "range": "Type a number from {{min}} to {{max}}."
+  },
+  "slideStyles": {
+    "quickStyles": "Quick Styles",
+    "shapeStyles": "Shape Styles",
+    "themeStyles": "Theme Styles",
+    "presets": "Presets",
+    "sample": "Abc",
+    "quickName": "{{look}}, {{color}}",
+    "dark": "Dark",
+    "accent": "Accent {{n}}",
+    "row": {
+      "0": "Colored outline",
+      "1": "Colored fill",
+      "2": "Colored fill, light outline",
+      "3": "Subtle effect",
+      "4": "Moderate effect",
+      "5": "Intense effect",
+      "6": "Outline only",
+      "7": "See-through fill",
+      "8": "Shaded fill"
+    },
+    "reset": "Reset",
+    "resetTip": "Put the placeholders back to the position, size and formatting of the layout",
+    "effects": "Effects",
+    "wordArt": "WordArt",
+    "wordArtStyles": "WordArt Styles",
+    "wordArtN": "WordArt style {{n}}",
+    "wordArtText": "Your text here",
+    "clearWordArt": "Clear WordArt",
+    "toDiagram": "Convert to Diagram",
+    "screenshotWhole": "Window or screen…"
+  },
+  "slideMonitor": {
+    "monitor": "Monitor:",
+    "automatic": "Automatic",
+    "primary": "Monitor {{n}} (primary)",
+    "screen": "Monitor {{n}}",
+    "usePresenter": "Use Presenter View"
+  },
+  "slideColor": {
+    "group": "Color/Grayscale",
+    "color": "Color",
+    "grayscale": "Grayscale",
+    "blackWhite": "Black and White"
+  },
+  "recordTab": {
+    "tab": "Record",
+    "content": "Content",
+    "media": "Auto-play Media",
+    "save": "Save",
+    "screen": "Screen Recording",
+    "video": "Video",
+    "audio": "Audio",
+    "saveShow": "Save as Show",
+    "exportVideo": "Export to Video",
+    "recording": "Recording the screen · {{time}}",
+    "stop": "Stop"
+  },
+  "slideFormat": {
+    "paragraph": "Paragraph",
+    "alignment": "Alignment",
+    "beforeText": "Before text (cm)",
+    "special": "Special",
+    "none": "(none)",
+    "firstLine": "First line",
+    "hanging": "Hanging",
+    "by": "By (cm)",
+    "spaceBefore": "Before (pt)",
+    "spaceAfter": "After (pt)",
+    "lineSpacing": "Line spacing",
+    "multiple": "Multiple",
+    "exactly": "Exactly (pt)",
+    "at": "At",
+    "replaceFonts": "Replace Fonts",
+    "replaceFontsMenu": "Replace Fonts…",
+    "replaceFrom": "Replace",
+    "replaceTo": "With",
+    "replace": "Replace",
+    "close": "Close",
+    "shape": "Format Shape",
+    "selectOne": "Select one object to format it.",
+    "fill": "Fill",
+    "line": "Line",
+    "size": "Size",
+    "position": "Position",
+    "fillKind": "Fill type",
+    "lineKind": "Line type",
+    "noFill": "No fill",
+    "noLine": "No line",
+    "solid": "Solid color",
+    "other": "Other",
+    "color": "Color",
+    "width": "Width (pt)",
+    "h": "Height (cm)",
+    "w": "Width (cm)",
+    "rot": "Rotation (°)",
+    "x": "Horizontal (cm)",
+    "y": "Vertical (cm)"
   }
 }

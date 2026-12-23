@@ -13,6 +13,7 @@
 
 use super::compute::{ColKind, Layout, RowKind};
 use crate::style::{apply_borders, apply_patch, BorderPreset, BorderSpec, StylePatch};
+use crate::table_style::GalleryEntry;
 use bo_model::sheet::{CellRange, CellRef, PivotStyleInfo, ThemeColors, Workbook};
 
 /// The theme colour of a style number (`RRGGBB`): dark 1, then accent 1–6 in turn
@@ -26,7 +27,7 @@ fn accent(number: usize, theme: Option<&ThemeColors>) -> String {
 /// Default style of a new pivot table.
 pub const DEFAULT_STYLE: &str = "PivotStyleLight16";
 
-/// Style names offered by the UI (a selection of the built-in names).
+/// Style names offered by a short menu (a selection of the built-in names).
 pub const STYLE_NAMES: &[&str] = &[
     "PivotStyleLight1",
     "PivotStyleLight8",
@@ -43,6 +44,30 @@ pub const STYLE_NAMES: &[&str] = &[
     "PivotStyleDark4",
     "PivotStyleDark6",
 ];
+
+/// The built-in pivot styles with their preview colours, as the reference's gallery: Light,
+/// Medium and Dark 1–28 (§18.8.40), on the colours of `theme`.
+#[must_use]
+pub fn gallery(theme: Option<&ThemeColors>) -> Vec<GalleryEntry> {
+    let mut out = Vec::new();
+    for (family, key) in [("Light", "light"), ("Medium", "medium"), ("Dark", "dark")] {
+        for n in 1..=28 {
+            let name = format!("PivotStyle{family}{n}");
+            let p = palette_themed(&name, theme);
+            let bands = elements(&name, theme).and_then(|e| e.get(6).and_then(|x| x.fill.clone()));
+            out.push(GalleryEntry {
+                name,
+                family: key,
+                accent: (n - 1) % 7 + 1,
+                header: p.header_fill,
+                header_font: p.header_font,
+                stripe: bands.unwrap_or_default(),
+                totals: p.grand_fill,
+            });
+        }
+    }
+    out
+}
 
 /// Colours of one style.
 #[derive(Debug, Clone, PartialEq, Eq)]

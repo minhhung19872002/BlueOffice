@@ -75,6 +75,15 @@ export const SLIDE_COLOR_ICONS: Record<string, IconSpec> = {
       <path d="M5 13h6v3.5H5zM13.5 13H19v3.5h-5.5z" />
     </>,
   ),
+  'slide.reset': own(
+    'Reset',
+    <>
+      <rect x="6" y="5" width="15.5" height="12" rx="1" fill={PAGE} />
+      {line('M10.5 9h8M13.5 12.5h5', SOFT)}
+      {line('M9 21a6 6 0 1 0-5-8.8', BLUE, 2)}
+      {solid('M2.5 8.5v5h5z', BLUE)}
+    </>,
+  ),
   'slide.section': own(
     'Section',
     <>
@@ -128,6 +137,15 @@ export const SLIDE_COLOR_ICONS: Record<string, IconSpec> = {
       {solid('M13 13h8v8h-8z', BLUE)}
     </>,
   ),
+  'slide.quickStyles': own(
+    'QuickStyles',
+    <>
+      <rect x="2.5" y="4" width="16" height="11" rx="3" fill={BLUE} stroke={BLUE} />
+      {line('M7 9.5h7', PAGE, 1.8)}
+      <path d="M11.5 17.5l7.2-7.2 2.5 2.5-7.2 7.2z" fill={PAGE} />
+      {solid('M11.5 17.5l2.5 2.5c-1 1.6-3 1.8-4.8 1.3 1.3-.7 1-2.5 2.3-3.8z', ORANGE)}
+    </>,
+  ),
   'slide.fill': own(
     'Fill',
     <>
@@ -154,7 +172,57 @@ export const SLIDE_COLOR_ICONS: Record<string, IconSpec> = {
     </>,
   ),
   'slide.select': own('Select', solid('M6 3l12 10.5-5.5.7-3 5.3z', BLUE)),
+  'slide.toDiagram': own(
+    'ToDiagram',
+    <>
+      {line('M2.5 4h8M2.5 7.5h8M2.5 11h5')}
+      {solid('M13 9h8v4h-8z', GREEN)}
+      {solid('M13 16.5h8v4h-8z', BLUE)}
+      {line('M4.5 14.5v4H9M7.2 16.5l2 2-2 2', ORANGE, 1.7)}
+    </>,
+  ),
   // Insert
+  'slide.wordArt': own(
+    'WordArt',
+    <>
+      {line('M6.5 20.5L15.5 4l3.5 16.5', SOFT, 4.4)}
+      {line('M4.5 19L13.5 3.5 17 19M8 13.5h7.5', BLUE, 2.8)}
+    </>,
+  ),
+  'slide.screenshot': own(
+    'Screenshot',
+    <>
+      <rect x="2.5" y="3" width="17" height="12.5" strokeDasharray="2 1.8" fill={PAGE} />
+      <path d="M7 12.5h2.2l1.2-2h4.2l1.2 2H18v8H7z" fill={INK} />
+      <circle cx="12.5" cy="16.3" r="2.2" fill={PAGE} />
+      {line('M21 5.5v5M18.5 8h5', GREEN, 2)}
+    </>,
+  ),
+  'slide.screenRecording': own(
+    'ScreenRecording',
+    <>
+      <rect x="2.5" y="3" width="17" height="12.5" strokeDasharray="2 1.8" fill={PAGE} />
+      <path d="M4.5 12h9.5v7.5H4.5zM14 15l4-2.2v6L14 16.6z" fill={BLUE} stroke={BLUE} />
+      <circle cx="7.2" cy="14.7" r="1" fill={PAGE} stroke={PAGE} />
+      {line('M21 5.5v5M18.5 8h5', GREEN, 2)}
+    </>,
+  ),
+  'slide.video': own(
+    'Video',
+    <>
+      <rect x="2.5" y="4" width="19" height="16" fill={PAGE} />
+      {line('M7 4v16M17 4v16')}
+      {line('M4.7 7.5v0M4.7 12v0M4.7 16.5v0M19.3 7.5v0M19.3 12v0M19.3 16.5v0', INK, 2)}
+      {solid('M10 9v6l4.5-3z', BLUE)}
+    </>,
+  ),
+  'slide.audio': own(
+    'Audio',
+    <>
+      <path d="M3 9.5h4L12.5 5v14L7 14.5H3z" fill={PAGE} />
+      {line('M15.5 9a4.5 4.5 0 0 1 0 6M18 6.5a8.3 8.3 0 0 1 0 11', BLUE, 1.9)}
+    </>,
+  ),
   'insert.photoAlbum': own(
     'PhotoAlbum',
     <>
@@ -246,6 +314,15 @@ export const SLIDE_COLOR_ICONS: Record<string, IconSpec> = {
       {line('M2.5 19L8 5h1l5.5 14M4.5 14h8', INK, 2)}
       <circle cx="18" cy="15.5" r="3.3" stroke={BLUE} strokeWidth={1.9} />
       {line('M21.3 12v7', BLUE, 1.9)}
+    </>,
+  ),
+  'slide.themeEffects': own(
+    'ThemeEffects',
+    <>
+      {solid('M5.5 9.5h11v11h-11z', SOFT)}
+      <rect x="3" y="7" width="11" height="11" rx="1" fill={BLUE} stroke={BLUE} />
+      <circle cx="16" cy="8" r="5" fill={ORANGE} stroke={ORANGE} />
+      {line('M13.7 7.2a2.6 2.6 0 0 1 2-1.8', PAGE, 1.5)}
     </>,
   ),
   'slide.background': own(
@@ -508,6 +585,33 @@ export const SLIDE_COLOR_ICONS: Record<string, IconSpec> = {
       <circle cx="17" cy="16" r="1.6" fill={INK} />
     </>,
   ),
+  'slide.monitor': own(
+    'Monitor',
+    <>
+      <rect x="2.5" y="4" width="19" height="12.5" rx="1" fill={PAGE} />
+      {solid('M5 6.5h14v7.5H5z', BLUE)}
+      {line('M12 16.5v4M8 20.5h8')}
+    </>,
+  ),
+  'slide.saveShow': own(
+    'SaveShow',
+    <>
+      <path d="M8 2.5h9l4.5 4.5v14.5H8zM17 2.5V7h4.5" fill={PAGE} />
+      {solid('M2.5 8h11v7h-11z', ORANGE)}
+      {line('M8 15v2.5M5.5 20L8 17.5l2.5 2.5', ORANGE)}
+      {solid('M6.7 9.7v3.6l3-1.8z', PAGE)}
+    </>,
+  ),
+  'slide.exportVideo': own(
+    'ExportVideo',
+    <>
+      <rect x="2.5" y="3" width="13" height="10" rx="1" fill={PAGE} />
+      <circle cx="9" cy="8" r="2.6" fill={ORANGE} stroke={ORANGE} />
+      <rect x="10" y="12.5" width="11.5" height="8.5" fill={PAGE} />
+      {line('M12.7 12.5V21M18.8 12.5V21')}
+      {line('M3 15.5c0 3 1.7 4 4.5 4M5.5 17l2.5 2.5L5.5 22', BLUE, 1.8)}
+    </>,
+  ),
   'show.remote': own(
     'Remote',
     <>
@@ -668,6 +772,67 @@ export const SLIDE_COLOR_ICONS: Record<string, IconSpec> = {
       {solid('M3.2 14h17.6v5.3H3.2z', BLUE)}
       {line('M6 16.7h12', PAGE)}
       <rect x="7" y="6.5" width="10" height="5" />
+    </>,
+  ),
+  'view.color': own(
+    'Color',
+    <>
+      {slide}
+      {solid('M5 7.5h4.7v9H5z', ORANGE)}
+      {solid('M9.7 7.5h4.6v9H9.7z', GREEN)}
+      {solid('M14.3 7.5H19v9h-4.7z', BLUE)}
+    </>,
+  ),
+  'view.grayscale': own(
+    'Grayscale',
+    <>
+      {slide}
+      {solid('M5 7.5h4.7v9H5z', '#c4c8cd')}
+      {solid('M9.7 7.5h4.6v9H9.7z', '#8b9097')}
+      {solid('M14.3 7.5H19v9h-4.7z', '#4c5157')}
+    </>,
+  ),
+  'view.blackWhite': own(
+    'BlackWhite',
+    <>
+      {slide}
+      <path d="M12 7.5h7v9h-7z" fill={INK} />
+      <path d="M5 7.5h7v9H5z" />
+    </>,
+  ),
+  // Help
+  'slide.help': own(
+    'Help',
+    <>
+      <circle cx="12" cy="12" r="9.5" fill={BLUE} stroke={BLUE} />
+      {line('M9 9.3a3 3 0 1 1 4.4 2.6c-1 .6-1.4 1.1-1.4 2.2M12 17.3v0', PAGE, 2.2)}
+    </>,
+  ),
+  'slide.shortcuts': own(
+    'Shortcuts',
+    <>
+      <rect x="2" y="6" width="20" height="12.5" rx="1.5" fill={PAGE} />
+      {line('M5.5 9.5v0M9 9.5v0M12.5 9.5v0M16 9.5v0M5.5 12.5v0M9 12.5v0M12.5 12.5v0', INK, 2)}
+      {solid('M15.3 11.8h3.4v1.4h-3.4z', BLUE)}
+      {line('M7.5 15.7h9')}
+    </>,
+  ),
+  'slide.training': own(
+    'Training',
+    <>
+      <rect x="2.5" y="3" width="14" height="10" rx="0.5" fill={PAGE} />
+      {line('M5 6h9M5 9h5', SOFT)}
+      {solid('M14.5 10.5l8 3.7-8 3.7-8-3.7z', BLUE)}
+      {solid('M10.5 17v2.7c2.3 1.7 5.7 1.7 8 0V17l-4 1.9z', BLUE)}
+      {line('M21.5 14.8v4.5')}
+    </>,
+  ),
+  'slide.whatsNew': own(
+    'WhatsNew',
+    <>
+      {slide}
+      {solid('M12 7l1.4 3.4 3.4 1.4-3.4 1.4L12 16.6l-1.4-3.4-3.4-1.4 3.4-1.4z', ORANGE)}
+      {solid('M18.5 2.5l.8 1.9 1.9.8-1.9.8-.8 1.9-.8-1.9-1.9-.8 1.9-.8z', BLUE)}
     </>,
   ),
   'view.fitWindow': own(

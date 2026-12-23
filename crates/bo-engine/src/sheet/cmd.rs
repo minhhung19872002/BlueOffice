@@ -256,6 +256,12 @@ pub enum SheetCommand {
         /// Inspector categories.
         categories: Vec<crate::inspect::Category>,
     },
+    /// Language of the interface (`en-US`, `vi-VN`): the names given to new tables and to
+    /// their columns without a header. Not part of the workbook.
+    SetUiLanguage {
+        /// Language tag.
+        language: String,
+    },
     /// Choices of the next PDF exports (CORE-FMT-002): PDF/A part (`"1b"`,
     /// `"2b"`, `"3b"`), tagged PDF and bookmarks. Returns the choices.
     SetPdfExport {
@@ -953,11 +959,19 @@ pub enum SheetCommand {
         to: [u32; 2],
     },
     /// The data a chart plots (Select Data Source): `{ range, byRow, series, categories }`.
+    /// With `range`, what it would plot over that range (`byRow`: series in rows); the chart
+    /// stays as it is.
     ChartData {
         /// 0-based sheet index.
         sheet: usize,
         /// 0-based index of the chart in the sheet.
         index: usize,
+        /// Another chart data range (`=Sheet1!$A$1:$C$5`).
+        #[serde(default)]
+        range: Option<String>,
+        /// Series in rows (`true`) or columns, for `range`.
+        #[serde(default)]
+        by_row: Option<bool>,
     },
     /// Changes the data a chart plots: a whole `range` (series by row or column), or the
     /// `series` list; `categories` sets every series' category labels. One undo step.
@@ -1674,6 +1688,19 @@ pub enum SheetCommand {
     },
     /// Styles of the table style gallery (`TableStyleLight1`…`TableStyleDark7`) with preview colours.
     TableStyles,
+    /// Styles of the PivotTable gallery (`PivotStyleLight1`…`PivotStyleDark28`) with preview
+    /// colours on the workbook's theme.
+    PivotStyles,
+    /// The field a cell of a pivot table belongs to (the active field): `{ name, field }` of a
+    /// row, column or filter field, `{ name, value }` of a value field, or `null`.
+    PivotActiveField {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// Row of the cell (0-based).
+        row: u32,
+        /// Its column.
+        col: u32,
+    },
     /// Change a table: name, header / totals rows, style name and options (§18.5.1.5). One undo step.
     TableUpdate {
         /// 0-based sheet index.
@@ -3110,6 +3137,10 @@ impl SheetEngine {
         let locale = self.locale;
         self.guard(&cmd)?;
         match cmd {
+            C::SetUiLanguage { language } => {
+                self.set_ui_language(&language);
+                Ok(json!({ "ok": true }))
+            }
             C::SetPdfExport {
                 pdfa,
                 tagged,
@@ -3485,6 +3516,18 @@ impl SheetEngine {
             }),
             C::Tables { sheet } => self.table_list(sheet),
             C::TableStyles => Ok(Self::table_styles()),
+            C::PivotStyles => Ok(json!(bo_sheet::pivot::style::gallery(
+                self.wb()?.theme.as_ref()
+            ))),
+            C::PivotActiveField { sheet, row, col } => {
+                self.sheet(sheet)?;
+                Ok(json!(bo_sheet::pivot::active_field(
+                    self.wb()?,
+                    sheet,
+                    row,
+                    col
+                )))
+            }
             C::TableUpdate {
                 sheet,
                 table,
@@ -3902,7 +3945,10 @@ impl SheetEngine {
                     .collect::<Vec<_>>(),
                 "cellStyles": bo_sheet::style::NAMED_STYLES.iter().map(|s| s.name).collect::<Vec<_>>(),
                 "chartTypes": bo_sheet::chart::CHART_TYPES,
-                "pivotStyles": bo_sheet::pivot::style::STYLE_NAMES,
+                "pivotStyles": bo_sheet::pivot::style::gallery(None)
+                    .into_iter()
+                    .map(|s| s.name)
+                    .collect::<Vec<_>>(),
             })),
             C::FormatState { sheet, row, col } => {
                 self.sheet(sheet)?;
@@ -5098,7 +5144,13 @@ impl SheetEngine {
                     }
                 })
             }
-            C::ChartData { sheet, index } => self.chart_data(sheet, index),
+            C::ChartData {
+                sheet,
+                index,
+                range: Some(range),
+                by_row,
+            } => self.chart_data_preview(sheet, index, &range, by_row),
+            C::ChartData { sheet, index, .. } => self.chart_data(sheet, index),
             C::SetChartData {
                 sheet,
                 index,

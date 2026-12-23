@@ -259,7 +259,7 @@ impl ReaderWindow {
             .map(|h| h.0)
     }
 
-    fn close_search9(&mut self) {
+    pub(crate) fn close_search9(&mut self) {
         self.search9.open = false;
         self.search9.focus = false;
         self.search9.job = None;

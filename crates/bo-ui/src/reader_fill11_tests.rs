@@ -508,3 +508,41 @@ fn tab_into_a_filled_field_selects_its_value() {
     let e = w.eleven.edit.clone().expect("editing by click");
     assert!(!e.all);
 }
+
+#[test]
+fn text_still_being_typed_is_saved_and_asked_about() {
+    let modified = |w: &ReaderWindow| w.view().is_some_and(|v| v.doc().modified());
+    let mut w = window_with(form_pdf());
+    let p = at(&w, 150.0, 122.0);
+    click(&mut w, p);
+    w.handle(Input::Text("4".into()), &Fixed);
+    assert!(!modified(&w));
+    // Ctrl+S writes it, and typing goes on in the field.
+    let ctrl = Mods {
+        ctrl: true,
+        ..Mods::default()
+    };
+    w.handle(Input::Key(Key::Letter('s'), ctrl), &Fixed);
+    assert_eq!(w.take_requests(), [ReaderRequest::Save]);
+    assert_eq!(
+        (value(&w, "b"), value(&w, "total")),
+        ("4".into(), "6".into())
+    );
+    let doc = w.view_mut().expect("view").doc_mut();
+    doc.save().expect("saves");
+    assert!(!modified(&w));
+    // Closing the window right after the next key asks; Cancel goes on typing.
+    w.handle(Input::Text("0".into()), &Fixed);
+    assert!(!w.close_requested());
+    assert_eq!(value(&w, "b"), "40");
+    key(&mut w, Key::Escape, false);
+    w.handle(Input::Text("1".into()), &Fixed);
+    assert_eq!(w.eleven.edit.as_ref().map(|e| e.text.as_str()), Some("401"));
+    // Another document opened meanwhile does not get the text.
+    let doc = PdfDocument::open(form_pdf(), bo_pdfread::standard_fonts()).expect("pdf");
+    w.open(doc, "two.pdf", None);
+    assert_eq!(value(&w, "b"), "");
+    assert!(w.eleven.edit.is_none() && w.eleven.focus.is_none());
+    w.select_tab(0);
+    assert_eq!(value(&w, "b"), "401");
+}

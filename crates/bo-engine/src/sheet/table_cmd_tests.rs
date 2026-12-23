@@ -94,6 +94,33 @@ fn pasting_below_expands() {
 }
 
 #[test]
+fn new_tables_are_named_in_the_interface_language() {
+    let name = |tag: Option<&str>| {
+        let mut e = SheetEngine::new();
+        e.new_workbook("Book1.xlsx").unwrap();
+        e.set_input(0, 0, 0, "1,5").unwrap();
+        e.set_input(0, 1, 0, "2").unwrap();
+        if let Some(tag) = tag {
+            e.exec_json(&format!(r#"{{"cmd":"setUiLanguage","language":"{tag}"}}"#))
+                .unwrap();
+            // The language of the numbers is another setting.
+            e.set_locale("vi-VN");
+        }
+        e.exec_json(r#"{"cmd":"createTable","sheet":0,"range":{"r0":0,"c0":0,"r1":2,"c1":1}}"#)
+            .unwrap();
+        let t = table(&mut e);
+        let of = |v: &serde_json::Value| v.as_str().unwrap().to_owned();
+        (
+            of(&t["tables"][0]["name"]),
+            of(&t["tables"][0]["columns"][1]["name"]),
+        )
+    };
+    assert_eq!(name(None), ("Bảng1".into(), "Cột 2".into()));
+    assert_eq!(name(Some("en-US")), ("Table1".into(), "Column2".into()));
+    assert_eq!(name(Some("vi-VN")), ("Bảng1".into(), "Cột 2".into()));
+}
+
+#[test]
 fn typing_right_adds_a_named_column() {
     let mut e = engine();
     e.set_input(0, 0, 2, "Số lượng").unwrap();

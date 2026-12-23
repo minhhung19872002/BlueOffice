@@ -136,6 +136,9 @@ pub trait PdfWindow {
 }
 
 impl PdfWindow for ReaderWindow {
+    fn close_requested(&mut self) -> bool {
+        ReaderWindow::close_requested(self)
+    }
     fn handle(&mut self, input: Input, m: &dyn TextMeasure) -> bool {
         ReaderWindow::handle(self, input, m)
     }

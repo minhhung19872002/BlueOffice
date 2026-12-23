@@ -1,0 +1,194 @@
+/* Galleries of ready-made looks (styleTools.tsx). Tiles show the slide's colours, so they stand
+   on white paper in every colour scheme. */
+
+.heading {
+  padding: 6px 4px 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--bo-text-muted);
+}
+
+.quick {
+  display: grid;
+  grid-template-columns: repeat(7, 48px);
+  gap: 2px;
+  padding: 2px;
+  background: #ffffff;
+}
+
+.tile,
+.effect,
+.diagram,
+.wide {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: var(--bo-radius);
+  cursor: pointer;
+}
+
+.tile {
+  width: 48px;
+  height: 38px;
+}
+
+.tile:hover:not([aria-disabled='true']),
+.effect:hover:not([aria-disabled='true']),
+.diagram:hover:not([aria-disabled='true']) {
+  border-color: var(--bo-accent);
+}
+
+.tile:focus-visible,
+.effect:focus-visible,
+.diagram:focus-visible,
+.wide:focus-visible,
+.more:focus-visible {
+  outline: 2px solid var(--bo-accent);
+  outline-offset: -2px;
+}
+
+.tile[aria-disabled='true'],
+.effect[aria-disabled='true'],
+.diagram[aria-disabled='true'],
+.wide[aria-disabled='true'] {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.shape {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 26px;
+  border-radius: 4px;
+  font-size: 12px;
+}
+
+.strip {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: 66px;
+  padding-left: 2px;
+  border: 1px solid var(--bo-border);
+  border-radius: var(--bo-radius);
+  background: #ffffff;
+}
+
+.more {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  align-self: stretch;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  margin-left: 2px;
+  border-left: 1px solid var(--bo-border);
+  background: var(--bo-surface);
+  color: var(--bo-text);
+  cursor: pointer;
+}
+
+.more:hover {
+  background: var(--bo-hover);
+}
+
+.wordArt {
+  display: grid;
+  grid-template-columns: repeat(5, 48px);
+  gap: 2px;
+  padding: 2px;
+  background: #ffffff;
+}
+
+.wordArt .tile {
+  height: 44px;
+}
+
+.wide {
+  width: 100%;
+  min-height: 28px;
+  justify-content: flex-start;
+  padding: 4px 8px;
+  color: var(--bo-text);
+  font-size: 12px;
+}
+
+.wide:hover:not([aria-disabled='true']) {
+  background: var(--bo-hover);
+}
+
+.effects {
+  display: grid;
+  grid-template-columns: repeat(4, 84px);
+  gap: 2px;
+}
+
+.effect {
+  flex-direction: column;
+  gap: 2px;
+  height: 78px;
+  color: var(--bo-text);
+}
+
+.effect[aria-pressed='true'] {
+  border-color: var(--bo-accent);
+  background: var(--bo-hover);
+}
+
+.effectShapes {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 76px;
+  height: 50px;
+  background: #ffffff;
+}
+
+.round,
+.square {
+  box-sizing: border-box;
+  width: 22px;
+  height: 22px;
+}
+
+.round {
+  border-radius: 50%;
+}
+
+.effectName {
+  font-size: 12px;
+}
+
+.diagrams {
+  max-height: min(480px, 70vh);
+  overflow-y: auto;
+}
+
+.diagramRow {
+  display: flex;
+  gap: 4px;
+}
+
+.diagram {
+  width: 96px;
+  height: 66px;
+  padding: 2px;
+  overflow: hidden;
+  background: #ffffff;
+  color: #1f1f1f;
+  font-size: 11px;
+  text-align: center;
+}
+
+.diagram img {
+  max-width: 100%;
+  max-height: 100%;
+}

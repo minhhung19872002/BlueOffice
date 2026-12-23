@@ -14,7 +14,7 @@
 use crate::annot::{nums, text_obj};
 use crate::forms::{FieldKind, FormField};
 use crate::{resolve, text_string, PdfDocument};
-use lopdf::{Dictionary, Object, ObjectId, Stream};
+use lopdf::{Dictionary, Object, ObjectId};
 
 fn n(v: f32) -> String {
     crate::objects::num(v)
@@ -255,11 +255,15 @@ pub const CALC_OPS: [&str; 5] = ["SUM", "PRD", "AVG", "MIN", "MAX"];
 /// Action triggers in the Actions tab's order.
 pub const TRIGGERS: [&str; 6] = ["U", "D", "E", "X", "Fo", "Bl"];
 
-fn get<'a>(doc: &'a crate::store::Document, d: &'a Dictionary, k: &[u8]) -> Option<&'a Object> {
+pub(crate) fn get<'a>(
+    doc: &'a crate::store::Document,
+    d: &'a Dictionary,
+    k: &[u8],
+) -> Option<&'a Object> {
     d.get(k).ok().map(|o| resolve(doc, o))
 }
 
-fn obj_text(o: &Object) -> String {
+pub(crate) fn obj_text(o: &Object) -> String {
     match o {
         Object::String(s, _) => text_string(s),
         Object::Name(n) => String::from_utf8_lossy(n).into_owned(),
@@ -267,7 +271,7 @@ fn obj_text(o: &Object) -> String {
     }
 }
 
-fn color_of(o: Option<&Object>) -> Option<[f32; 3]> {
+pub(crate) fn color_of(o: Option<&Object>) -> Option<[f32; 3]> {
     let a = o?.as_array().ok()?;
     let v: Vec<f32> = a.iter().filter_map(|x| x.as_float().ok()).collect();
     match v.as_slice() {
@@ -283,7 +287,7 @@ fn color_of(o: Option<&Object>) -> Option<[f32; 3]> {
 }
 
 /// Size, colour and font of a `/DA` string (`/Helv 12 Tf 0 0 1 rg`).
-fn parse_da(da: &str) -> (String, f32, [f32; 3]) {
+pub(crate) fn parse_da(da: &str) -> (String, f32, [f32; 3]) {
     let parts: Vec<&str> = da.split_whitespace().collect();
     let mut font = "Helvetica".to_owned();
     let mut size = 0.0;
@@ -1111,252 +1115,13 @@ impl PdfDocument {
                 d.set("AA", aa);
             }
         }
-        let r = self.field_appearance11(f, p);
+        let r = {
+            let on = p.export_value.trim();
+            let on = if on.is_empty() { "Yes" } else { on };
+            self.widget_appearance15(f.widget, on.as_bytes())
+        };
         self.commit();
         r
-    }
-
-    /// Redraw the appearance of widget `f` from its properties: fill, border in its style,
-    /// then the value (text and choice fields), the check mark, or the caption.
-    fn field_appearance11(&mut self, f: &FormField, p: &FieldProps) -> Result<(), String> {
-        let (w, h) = (p.rect[2] - p.rect[0], p.rect[3] - p.rect[1]);
-        let (w, h) = if p.rotation % 180 == 90 {
-            (h, w)
-        } else {
-            (w, h)
-        };
-        let bw = f32::from(p.thickness.min(3));
-        let mut base = String::new();
-        if let Some([r, g, b]) = p.fill_color {
-            base.push_str(&format!(
-                "{} {} {} rg 0 0 {} {} re f\n",
-                n(r),
-                n(g),
-                n(b),
-                n(w),
-                n(h)
-            ));
-        }
-        if let (Some([r, g, b]), true) = (p.border_color, bw > 0.0) {
-            let half = bw / 2.0;
-            base.push_str(&format!("{} {} {} RG {} w ", n(r), n(g), n(b), n(bw)));
-            match p.line_style {
-                4 => base.push_str(&format!("0 {half} m {} {half} l S\n", n(w))),
-                1 => base.push_str(&format!(
-                    "[3] 0 d {half} {half} {} {} re S [] 0 d\n",
-                    n(w - bw),
-                    n(h - bw)
-                )),
-                _ => base.push_str(&format!("{half} {half} {} {} re S\n", n(w - bw), n(h - bw))),
-            }
-            if matches!(p.line_style, 2 | 3) {
-                // Beveled / inset: a light and a dark edge inside the border (§12.7.3.3).
-                let (light, dark) = if p.line_style == 2 {
-                    ("1 g", "0.5 g")
-                } else {
-                    ("0.5 g", "0.75 g")
-                };
-                base.push_str(&format!(
-                    "{light} {bw} {bw} m {bw} {} l {} {} l {} {} l {} {} l {} {} l f\n",
-                    n(h - bw),
-                    n(w - bw),
-                    n(h - bw),
-                    n(w - 2.0 * bw),
-                    n(h - 2.0 * bw),
-                    n(2.0 * bw),
-                    n(h - 2.0 * bw),
-                    n(2.0 * bw),
-                    n(2.0 * bw),
-                ));
-                base.push_str(&format!(
-                    "{dark} {} {bw} m {} {} l {} {} l {} {} l {} {} l {bw} {bw} l f\n",
-                    n(w - bw),
-                    n(w - bw),
-                    n(h - bw),
-                    n(w - 2.0 * bw),
-                    n(h - 2.0 * bw),
-                    n(w - 2.0 * bw),
-                    n(2.0 * bw),
-                    n(2.0 * bw),
-                    n(2.0 * bw),
-                ));
-            }
-        }
-        let matrix = match p.rotation % 360 {
-            90 => Some([0.0, 1.0, -1.0, 0.0, h, 0.0]),
-            180 => Some([-1.0, 0.0, 0.0, -1.0, w, h]),
-            270 => Some([0.0, -1.0, 1.0, 0.0, 0.0, w]),
-            _ => None,
-        };
-        let form = |me: &mut Self, content: String, res: Dictionary| -> ObjectId {
-            let mut d = Dictionary::new();
-            d.set("Type", Object::Name(b"XObject".to_vec()));
-            d.set("Subtype", Object::Name(b"Form".to_vec()));
-            d.set("BBox", nums(&[0.0, 0.0, w, h]));
-            if let Some(m) = matrix {
-                d.set("Matrix", nums(&m));
-            }
-            d.set("Resources", res);
-            me.add(Object::Stream(Stream::new(d, content.into_bytes())))
-        };
-        let [tr, tg, tb] = p.text_color;
-        let ink = format!("{} {} {} rg", n(tr), n(tg), n(tb));
-        let value_text = |me: &mut Self,
-                          value: &str,
-                          align: u8,
-                          multiline: bool|
-         -> Result<(String, Dictionary), String> {
-            let mut res = Dictionary::new();
-            let mut s = String::from("/Tx BMC\n");
-            if !value.is_empty() {
-                let pad = bw.max(1.0) + 1.0;
-                let size = if p.font_size > 0.0 {
-                    p.font_size
-                } else if multiline {
-                    10.0
-                } else {
-                    (h * 0.7).clamp(4.0, 12.0)
-                };
-                let (font, _) = me.embed_text(crate::fallback::SANS, "")?;
-                let mut fonts = Dictionary::new();
-                fonts.set("BoF", Object::Reference(font));
-                res.set("Font", fonts);
-                let lines: Vec<&str> = if multiline {
-                    value.lines().collect()
-                } else {
-                    vec![value.lines().next().unwrap_or("")]
-                };
-                let first_y = if multiline {
-                    h - pad - size
-                } else {
-                    (h - size * 0.7) / 2.0
-                };
-                s.push_str(&format!(
-                    "q {pad} {pad} {} {} re W n BT /BoF {} Tf {ink}\n",
-                    n(w - 2.0 * pad),
-                    n(h - 2.0 * pad),
-                    n(size)
-                ));
-                for (k, line) in lines.iter().enumerate() {
-                    let shown: String = if p.password && f.kind == FieldKind::Text {
-                        "*".repeat(line.chars().count())
-                    } else {
-                        (*line).to_owned()
-                    };
-                    let tw = crate::forms11::typed_width(&shown, crate::fallback::SANS) * size;
-                    let x = match align {
-                        1 => (w - tw) / 2.0,
-                        2 => w - pad - 1.0 - tw,
-                        _ => pad + 1.0,
-                    };
-                    let y = first_y - size * 1.15 * k as f32;
-                    let (_, bytes) = me.embed_text(crate::fallback::SANS, &shown)?;
-                    let mut hex = String::from("<");
-                    for b in bytes {
-                        hex.push_str(&format!("{b:02X}"));
-                    }
-                    hex.push('>');
-                    s.push_str(&format!("1 0 0 1 {} {} Tm {hex} Tj\n", n(x), n(y)));
-                }
-                s.push_str("ET Q\n");
-            }
-            s.push_str("EMC\n");
-            Ok((s, res))
-        };
-        let ap = match f.kind {
-            FieldKind::Text | FieldKind::Combo | FieldKind::List => {
-                let (s, res) = value_text(self, &f.value, p.align, p.multiline)?;
-                let mut content = base.clone();
-                if f.kind == FieldKind::Combo {
-                    let a = (h * 0.8).min(14.0);
-                    content.push_str(&format!(
-                        "0.75 g {} {} {} {} re f 0 g {} {} m {} {} l {} {} l f\n",
-                        n(w - a - bw),
-                        n(bw),
-                        n(a),
-                        n(h - 2.0 * bw),
-                        n(w - a * 0.8 - bw),
-                        n(h * 0.6),
-                        n(w - a * 0.2 - bw),
-                        n(h * 0.6),
-                        n(w - a * 0.5 - bw),
-                        n(h * 0.35)
-                    ));
-                }
-                content.push_str(&s);
-                let id = form(self, content, res);
-                let mut d = Dictionary::new();
-                d.set("N", Object::Reference(id));
-                d
-            }
-            FieldKind::CheckBox | FieldKind::Radio => {
-                let on_name = if p.export_value.trim().is_empty() {
-                    b"Yes".to_vec()
-                } else {
-                    p.export_value.trim().as_bytes().to_vec()
-                };
-                let s = w.min(h);
-                let mark = if f.kind == FieldKind::Radio {
-                    let r = s * 0.25;
-                    let (cx, cy) = (w / 2.0, h / 2.0);
-                    let k = 0.5523 * r;
-                    format!(
-                        "{ink} {} {} m {} {} {} {} {} {} c {} {} {} {} {} {} c {} {} {} {} {} {} c {} {} {} {} {} {} c f\n",
-                        n(cx + r), n(cy),
-                        n(cx + r), n(cy + k), n(cx + k), n(cy + r), n(cx), n(cy + r),
-                        n(cx - k), n(cy + r), n(cx - r), n(cy + k), n(cx - r), n(cy),
-                        n(cx - r), n(cy - k), n(cx - k), n(cy - r), n(cx), n(cy - r),
-                        n(cx + k), n(cy - r), n(cx + r), n(cy - k), n(cx + r), n(cy),
-                    )
-                } else {
-                    format!(
-                        "{} {} {} RG {} w 1 J 1 j {} {} m {} {} l {} {} l S\n",
-                        n(tr),
-                        n(tg),
-                        n(tb),
-                        n((s * 0.1).max(1.0)),
-                        n(w * 0.22),
-                        n(h * 0.5),
-                        n(w * 0.42),
-                        n(h * 0.28),
-                        n(w * 0.78),
-                        n(h * 0.75)
-                    )
-                };
-                let on = form(self, format!("{base}{mark}"), Dictionary::new());
-                let off = form(self, base.clone(), Dictionary::new());
-                let mut states = Dictionary::new();
-                states.set(on_name.clone(), Object::Reference(on));
-                states.set("Off", Object::Reference(off));
-                let checked = f.checked;
-                if let Ok(d) = self.doc.get_dictionary_mut(f.widget) {
-                    d.set(
-                        "AS",
-                        Object::Name(if checked { on_name } else { b"Off".to_vec() }),
-                    );
-                }
-                let mut d = Dictionary::new();
-                d.set("N", states);
-                d
-            }
-            FieldKind::Button => {
-                let (s, res) = value_text(self, &p.caption, 1, false)?;
-                let id = form(self, format!("{base}{s}"), res);
-                let mut d = Dictionary::new();
-                d.set("N", Object::Reference(id));
-                d
-            }
-            FieldKind::Signature => {
-                let id = form(self, base, Dictionary::new());
-                let mut d = Dictionary::new();
-                d.set("N", Object::Reference(id));
-                d
-            }
-        };
-        if let Ok(d) = self.doc.get_dictionary_mut(f.widget) {
-            d.set("AP", ap);
-        }
-        Ok(())
     }
 
     /// Set how Tab moves through the fields of page `page`: `R` rows, `C` columns, `S` document

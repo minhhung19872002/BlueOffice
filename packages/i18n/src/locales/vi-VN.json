@@ -18134,6 +18134,33 @@
       "merge": {
         "title": "Thư gửi nhiều người",
         "mailings_wizard": "Làm theo các bước trộn thư: người nhận, trường, xem trước và hoàn tất."
+      },
+      "slides": {
+        "title": "Slide",
+        "slide_new": "Thêm slide; mũi tên dưới nút cho chọn bố cục.",
+        "slide_reset": "Đưa các khung giữ chỗ của slide về đúng bố cục.",
+        "view_sorter": "Xem mọi slide cùng lúc và sắp lại thứ tự.",
+        "design_slideSize": "Chọn khổ rộng, khổ chuẩn hoặc khổ riêng."
+      },
+      "objects": {
+        "title": "Hình, biểu đồ và sơ đồ",
+        "insert_picture": "Chèn ảnh từ thiết bị này.",
+        "insert_chart": "Chèn biểu đồ rồi nhập số liệu của bạn.",
+        "insert_smartart": "Trình bày danh sách hoặc quy trình bằng sơ đồ.",
+        "design_ideas": "Xem gợi ý sắp xếp cho slide này."
+      },
+      "motion": {
+        "title": "Chuyển slide và hiệu ứng",
+        "transition_fade": "Cho slide này hiện dần khi chuyển tới.",
+        "anim_in_fade": "Cho đối tượng đang chọn hiện dần.",
+        "anim_preview": "Xem thử hiệu ứng của slide."
+      },
+      "present": {
+        "title": "Trình chiếu",
+        "show_setup": "Chọn cách trình chiếu: có người nói, xem trong cửa sổ hoặc tự chạy.",
+        "show_rehearse": "Tập nói và ghi lại thời gian của từng slide.",
+        "show_recordFromCurrent": "Ghi lời thuyết minh, nét mực và thời gian.",
+        "show_fromStart": "Bắt đầu trình chiếu từ slide đầu."
       }
     }
   },
@@ -18258,7 +18285,9 @@
       "tableTools": "Công cụ",
       "tableOptions": "Tuỳ chọn kiểu bảng",
       "tableStyles": "Kiểu bảng",
-      "tableAuto": "Tự động"
+      "tableAuto": "Tự động",
+      "chartType": "Kiểu",
+      "chartLocation": "Vị trí"
     },
     "cmd": {
       "insert": {
@@ -18536,7 +18565,9 @@
         "unfreeze": "Bỏ cố định",
         "gridlines": "Đường lưới",
         "headings": "Tiêu đề hàng, cột",
-        "zoomSelection": "Thu phóng theo vùng chọn"
+        "zoomSelection": "Thu phóng theo vùng chọn",
+        "zoom": "Thu phóng",
+        "showFormulaBar": "Thanh công thức"
       },
       "window": {
         "new": "Cửa sổ mới",
@@ -18544,7 +18575,8 @@
         "split": "Tách",
         "sideBySide": "Xem song song",
         "syncScroll": "Cuộn đồng bộ",
-        "resetPosition": "Đặt lại vị trí cửa sổ"
+        "resetPosition": "Đặt lại vị trí cửa sổ",
+        "switch": "Chuyển cửa sổ"
       },
       "script": {
         "viewMacros": "Xem macro (VBA)…",
@@ -18582,8 +18614,11 @@
       "chart": {
         "addElement": "Thêm thành phần biểu đồ",
         "format": "Định dạng biểu đồ",
-        "edit": "Sửa biểu đồ",
-        "delete": "Xoá biểu đồ"
+        "edit": "Đổi kiểu biểu đồ",
+        "delete": "Xoá biểu đồ",
+        "switchRowColumn": "Đổi hàng/cột",
+        "selectData": "Chọn dữ liệu",
+        "move": "Di chuyển biểu đồ"
       },
       "tableDesign": {
         "resize": "Đổi kích thước bảng",
@@ -18610,7 +18645,8 @@
     "nothingToReapply": "Không có bộ lọc hay thứ tự sắp xếp nào để áp dụng lại ở đây",
     "pivotDesign": "Thiết kế bảng tổng hợp",
     "tableName": "Tên bảng:",
-    "summarizePivot": "Tóm tắt bằng bảng tổng hợp"
+    "summarizePivot": "Tóm tắt bằng bảng tổng hợp",
+    "activeField": "Trường hiện hoạt:"
   },
   "slideRibbon": {
     "layout": "Bố cục",
@@ -19069,5 +19105,133 @@
     "columnUpper": "Cận trên ({name})",
     "statistic": "Thống kê",
     "value": "Giá trị"
+  },
+  "chartSource": {
+    "selectTitle": "Chọn nguồn dữ liệu",
+    "range": "Vùng dữ liệu biểu đồ",
+    "manyRanges": "Các chuỗi lấy từ nhiều vùng. Vùng nhập ở đây sẽ thay tất cả.",
+    "series": "Chuỗi",
+    "unnamed": "Chuỗi {{n}}",
+    "add": "Thêm",
+    "remove": "Xoá",
+    "up": "Đưa lên",
+    "down": "Đưa xuống",
+    "seriesName": "Tên chuỗi",
+    "seriesValues": "Giá trị chuỗi",
+    "categories": "Nhãn danh mục",
+    "invalid": "Đây không phải một vùng của sổ làm việc.",
+    "noValues": "Mỗi chuỗi cần một vùng giá trị.",
+    "moveTitle": "Di chuyển biểu đồ",
+    "where": "Chọn nơi đặt biểu đồ",
+    "newSheet": "Trang tính mới:",
+    "objectIn": "Đối tượng trong:",
+    "sheetName": "Biểu đồ",
+    "badName": "Tên trang tính đã có hoặc không hợp lệ.",
+    "notMoved": "Không chuyển được biểu đồ sang trang tính này."
+  },
+  "sheetZoom": {
+    "title": "Thu phóng",
+    "magnification": "Mức thu phóng",
+    "fit": "Vừa vùng chọn",
+    "custom": "Tuỳ chỉnh:",
+    "range": "Nhập một số từ {{min}} đến {{max}}."
+  },
+  "slideStyles": {
+    "quickStyles": "Kiểu nhanh",
+    "shapeStyles": "Kiểu hình",
+    "themeStyles": "Kiểu theo chủ đề",
+    "presets": "Kiểu dựng sẵn",
+    "sample": "Abc",
+    "quickName": "{{look}}, {{color}}",
+    "dark": "màu tối",
+    "accent": "màu nhấn {{n}}",
+    "row": {
+      "0": "Viền màu",
+      "1": "Tô màu",
+      "2": "Tô màu, viền sáng",
+      "3": "Hiệu ứng nhẹ",
+      "4": "Hiệu ứng vừa",
+      "5": "Hiệu ứng mạnh",
+      "6": "Chỉ có viền",
+      "7": "Tô trong suốt",
+      "8": "Tô chuyển sắc"
+    },
+    "reset": "Đặt lại",
+    "resetTip": "Đưa vị trí, kích thước và định dạng của các khung giữ chỗ về như bố cục",
+    "effects": "Hiệu ứng",
+    "wordArt": "Chữ nghệ thuật",
+    "wordArtStyles": "Kiểu chữ nghệ thuật",
+    "wordArtN": "Kiểu chữ nghệ thuật {{n}}",
+    "wordArtText": "Chữ của bạn ở đây",
+    "clearWordArt": "Xoá kiểu chữ nghệ thuật",
+    "toDiagram": "Chuyển thành sơ đồ",
+    "screenshotWhole": "Cửa sổ hoặc màn hình…"
+  },
+  "slideMonitor": {
+    "monitor": "Màn hình:",
+    "automatic": "Tự động",
+    "primary": "Màn hình {{n}} (chính)",
+    "screen": "Màn hình {{n}}",
+    "usePresenter": "Dùng dạng xem người thuyết trình"
+  },
+  "slideColor": {
+    "group": "Màu / Thang xám",
+    "color": "Màu",
+    "grayscale": "Thang xám",
+    "blackWhite": "Đen trắng"
+  },
+  "recordTab": {
+    "tab": "Ghi",
+    "content": "Nội dung",
+    "media": "Đa phương tiện tự phát",
+    "save": "Lưu",
+    "screen": "Quay màn hình",
+    "video": "Video",
+    "audio": "Âm thanh",
+    "saveShow": "Lưu thành bản trình chiếu",
+    "exportVideo": "Xuất thành video",
+    "recording": "Đang quay màn hình · {{time}}",
+    "stop": "Dừng"
+  },
+  "slideFormat": {
+    "paragraph": "Đoạn văn",
+    "alignment": "Căn lề",
+    "beforeText": "Trước văn bản (cm)",
+    "special": "Đặc biệt",
+    "none": "(không có)",
+    "firstLine": "Dòng đầu",
+    "hanging": "Treo",
+    "by": "Khoảng (cm)",
+    "spaceBefore": "Cách trước (pt)",
+    "spaceAfter": "Cách sau (pt)",
+    "lineSpacing": "Giãn dòng",
+    "multiple": "Bội số",
+    "exactly": "Chính xác (pt)",
+    "at": "Giá trị",
+    "replaceFonts": "Thay phông chữ",
+    "replaceFontsMenu": "Thay phông chữ…",
+    "replaceFrom": "Thay",
+    "replaceTo": "Bằng",
+    "replace": "Thay",
+    "close": "Đóng",
+    "shape": "Định dạng hình",
+    "selectOne": "Chọn một đối tượng để định dạng.",
+    "fill": "Màu tô",
+    "line": "Đường viền",
+    "size": "Kích thước",
+    "position": "Vị trí",
+    "fillKind": "Kiểu tô",
+    "lineKind": "Kiểu viền",
+    "noFill": "Không tô",
+    "noLine": "Không viền",
+    "solid": "Một màu",
+    "other": "Khác",
+    "color": "Màu",
+    "width": "Độ dày (pt)",
+    "h": "Cao (cm)",
+    "w": "Rộng (cm)",
+    "rot": "Xoay (°)",
+    "x": "Ngang (cm)",
+    "y": "Dọc (cm)"
   }
 }

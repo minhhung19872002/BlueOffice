@@ -1,5 +1,6 @@
 import type { RibbonTab } from '@blueoffice/ui';
 import type { ReactNode } from 'react';
+import { recordMenu } from './recordHelpTabs';
 
 type Item = (
   id: string,
@@ -20,6 +21,7 @@ export function slideShowTab(
   useTimings: boolean,
   narration = false,
   captions = false,
+  monitors?: { field: ReactNode; presenter: boolean },
 ): RibbonTab {
   const check = (id: string, label: string, on: boolean) => ({
     ...item(id, label, null, 'small', on),
@@ -52,19 +54,7 @@ export function slideShowTab(
           item('show.setup', t('showTools.setup'), null),
           item('slide.hide', t('slideEditor.hideSlide'), null),
           item('show.rehearse', t('showTools.rehearse'), null),
-          {
-            // Recording the show (SLIDE-REC-001).
-            ...item('show.recordFromCurrent', t('showRecord.groupRecord'), null),
-            tooltip: t('showRecord.recordFromCurrent'),
-            menu: [
-              item('show.recordFromCurrent', t('showRecord.recordFromCurrent'), null),
-              item('show.recordFromStart', t('showRecord.recordFromStart'), null),
-              item('show.clearTimingCurrent', t('showRecord.clearTimingCurrent'), null),
-              item('show.clearTimingAll', t('showRecord.clearTimingAll'), null),
-              item('show.clearRecordingCurrent', t('showRecord.clearRecordingCurrent'), null),
-              item('show.clearRecordingAll', t('showRecord.clearRecordingAll'), null),
-            ],
-          },
+          recordMenu(t, item),
           check('show.playNarration', t('showRecord.playNarration'), narration),
           check('show.useTimings', t('showTools.useTimings'), useTimings),
         ],
@@ -73,8 +63,26 @@ export function slideShowTab(
         id: 'showScreens',
         label: t('showTools.groupScreens'),
         items: [
-          item('show.presenter', t('showTools.presenter'), null),
-          item('show.audience', t('showTools.audience'), null),
+          ...(monitors
+            ? [
+                {
+                  id: 'show.monitor',
+                  label: t('slideMonitor.monitor'),
+                  size: 'small' as const,
+                  onSelect: () => undefined,
+                  render: monitors.field,
+                },
+              ]
+            : []),
+          check('show.usePresenter', t('slideMonitor.usePresenter'), !!monitors?.presenter),
+          {
+            ...item('show.audience', t('showTools.audience'), null, 'small'),
+            labelled: true,
+            menu: [
+              item('show.audience', t('showTools.audience'), null),
+              item('show.presenter', t('showTools.presenter'), null),
+            ],
+          },
         ],
       },
       {

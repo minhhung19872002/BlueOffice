@@ -135,6 +135,10 @@ export const SLIDE_READ_COMMANDS: ReadonlySet<string> = new Set([
   'inkInfo',
   'model3dMesh',
   'historyLen',
+  // What the style galleries show.
+  'styleGallery',
+  'fontsUsed',
+  'shapeFormat',
 ]);
 
 /** BlueSheet `exec` commands that only read. */

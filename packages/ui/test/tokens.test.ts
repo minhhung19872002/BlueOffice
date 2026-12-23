@@ -11,7 +11,6 @@ import {
   FONT_UI,
   FONT_UI_OS,
   gray,
-  MICA_BASE,
   renderTokensCss,
   renderTokensJson,
   STATUS,
@@ -196,28 +195,25 @@ function over(fg: string, alpha: number, bg: string): string {
 }
 
 describe('desktop window chrome (ADR-0016)', () => {
-  // Mica as the wallpaper may tint it: neutral, and tinted towards saturated wallpapers.
-  const micaBases = {
-    light: [MICA_BASE.light, '#DCE4F2', '#EFE3D6'],
-    dark: [MICA_BASE.dark, '#1A2233', '#2A2018'],
-  } as const;
-
-  it.each(['light', 'dark'] as const)('%s: text over the Mica band and ribbon reaches AA', (t) => {
-    const s = THEMES[t];
-    for (const mica of micaBases[t]) {
-      // theme.css: the band is 40 % of --bo-bg over Mica, the ribbon 72 % of --bo-surface over it.
-      const band = over(s.bg, 0.4, mica);
-      const ribbon = over(s.surface, 0.72, band);
-      for (const bg of [band, ribbon]) {
-        expect(contrast(s.text, bg), `${t} ${mica} text`).toBeGreaterThanOrEqual(4.5);
-        expect(contrast(s['text-muted'], bg), `${t} ${mica} muted`).toBeGreaterThanOrEqual(4.5);
-      }
-      // Accent text (selected ribbon controls) sits on the ribbon layer; on the band the
-      // accent is a fill (File tab: on-accent text, checked above) or a subtle chip.
-      for (const [app, a] of Object.entries(ACCENTS[t])) {
-        expect(contrast(a.text, ribbon), `${t} ${mica} ${app}`).toBeGreaterThanOrEqual(4.5);
-      }
+  it.each(['light', 'dark'] as const)('%s: text on the app-coloured band reaches AA', (t) => {
+    for (const [app, a] of Object.entries(ACCENTS[t])) {
+      // theme.css: the band is the strong accent; hover, press and the search box darken it.
+      for (const shade of [0, 0.16, 0.22, 0.26])
+        expect(
+          contrast(a.on, over('#000000', shade, a.strong)),
+          `${t} ${app} ${shade}`,
+        ).toBeGreaterThanOrEqual(4.5);
+      // The selected tab: accent text on the command surface.
+      expect(contrast(a.text, THEMES[t].surface), `${t} ${app} tab`).toBeGreaterThanOrEqual(4.5);
     }
+  });
+
+  it('the Windows 11 backdrop does not take the app colour off the band', () => {
+    const theme = readFileSync(fileURLToPath(new URL('../src/theme.css', import.meta.url)), 'utf8');
+    const mica = theme.match(/:root\[data-backdrop='mica'\][^{]*\{[^}]*\}/g) ?? [];
+    expect(mica.length).toBeGreaterThan(0);
+    expect(mica.join('\n')).not.toMatch(/--bo-chrome-band|--bo-ribbon-bg/);
+    expect(theme).toContain('--bo-chrome-band-bg: var(--bo-app-accent-strong);');
   });
 
   it('the close button keeps its white glyph at AA on hover and press', () => {

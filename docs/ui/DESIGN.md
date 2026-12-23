@@ -47,8 +47,8 @@ luận, Chia sẻ, tài khoản) → hàng tab (Tệp + tab app + tab ngữ cả
 Desktop Windows ([ADR-0016](../adr/0016-desktop-window-chrome.md)): cửa sổ không có khung hệ thống, thanh tiêu đề là caption —
 kéo để di chuyển, nhấp đúp phóng to/khôi phục, chuột phải hoặc Alt+Space mở menu hệ thống, cuối thanh là ba nút cửa sổ 46 × 40px
 (Thu nhỏ, Phóng to/Khôi phục, Đóng; Đóng chuyển đỏ `--bo-caption-close-bg` khi rê — quy ước của hệ điều hành). Rê nút Phóng to hiện
-snap layouts. Windows 11: nền Mica sau thanh tiêu đề + ribbon (`html[data-backdrop='mica']`, chữ trung tính, màu nhấn ở icon app,
-tab Tệp và tab đang chọn); Windows 10, tương phản cao, giảm trong suốt: dải màu nhấn như web. Màu của dải lấy từ token
+snap layouts. Mọi bản Windows: thanh tiêu đề + hàng tab mang màu nhấn
+đậm của app, chữ trắng, tab đang chọn nền trang với chữ màu nhấn (quyết định 2026-12-23, thay nền Mica trung tính). Màu của dải lấy từ token
 `--bo-chrome-band-*` / `--bo-ribbon-bg` trong `theme.css`. Web giữ thanh tiêu đề trong trang, không có nút cửa sổ.
 
 ## Quyết định

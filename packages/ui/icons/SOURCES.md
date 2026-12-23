@@ -605,12 +605,14 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `sheet.view.zoomIn` | Bluestar — tự vẽ (`custom.tsx` ColorZoomIn) |
 | `sheet.view.zoomOut` | Bluestar — tự vẽ (`custom.tsx` ColorZoomOut) |
 | `sheet.window.arrangeAll` | Bluestar — tự vẽ (`custom.tsx` ColorArrangeAll) |
+| `sheet.window.hide` | Bluestar — tự vẽ (`custom.tsx` ColorHideWindow) |
 | `sheet.window.new` | Bluestar — tự vẽ (`custom.tsx` ColorNewWindow) |
 | `sheet.window.resetPosition` | Bluestar — tự vẽ (`custom.tsx` ColorResetPosition) |
 | `sheet.window.sideBySide` | Bluestar — tự vẽ (`custom.tsx` ColorSideBySide) |
 | `sheet.window.split` | Bluestar — tự vẽ (`custom.tsx` ColorSplitWindow) |
 | `sheet.window.switch` | Bluestar — tự vẽ (`custom.tsx` ColorSwitchWindows) |
 | `sheet.window.syncScroll` | Bluestar — tự vẽ (`custom.tsx` ColorSyncScroll) |
+| `sheet.window.unhide` | Bluestar — tự vẽ (`custom.tsx` ColorUnhideWindow) |
 | `show.audience` | Bluestar — tự vẽ (`custom.tsx` ColorSlideAudience) |
 | `show.captions` | Bluestar — tự vẽ (`custom.tsx` ColorSlideCaptions) |
 | `show.customShows` | Bluestar — tự vẽ (`custom.tsx` ColorSlideCustomShows) |

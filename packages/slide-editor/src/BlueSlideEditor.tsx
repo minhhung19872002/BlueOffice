@@ -246,6 +246,7 @@ import {
 import { SlideCheckDocumentDialog } from './inspect';
 import { SlideController } from './controller';
 import { NotesPane } from './NotesPane';
+import { useInputLanguage } from './inputLanguage';
 import { useSlideCovers } from './covers';
 import { SlideSpellDialog, SlideSpellLayer, useSlideSpelling } from './spelling';
 import { SlideVersionsPane } from './compareVersions';
@@ -647,6 +648,7 @@ function SlideEditorInner({
   const readAloud = useReadAloud(platform.speech, 'text');
   const [readAloudLink] = useState(() => new ReadAloudLink());
   const uiLang = i18n.language;
+  const inputLanguage = useInputLanguage(platform.shell);
   useEffect(() => {
     readAloudLink.attach(readAloud);
   });
@@ -1121,6 +1123,7 @@ function SlideEditorInner({
   // Photo album, slides from an outline, reuse slides (SLIDE-ALBUM-001).
   const albumTools = useAlbumTools({
     t,
+    language: uiLang,
     platform,
     engine: platform.engine,
     ctrl,
@@ -2651,7 +2654,7 @@ function SlideEditorInner({
         guard(async () => {
           await ctrl.idle();
           await engine.init();
-          const made = await engine.slideCommand({ cmd: 'newDeck' });
+          const made = await engine.slideCommand({ cmd: 'newDeck', lang: uiLang });
           if (!made.file) throw new Error(made.error ?? 'newDeck');
           await load(fromBase64(made.file), `${t('slideEditor.untitled')}.pptx`);
           saveTarget.untitled = true;
@@ -5803,6 +5806,7 @@ function SlideEditorInner({
                     onExitEdit={exitEdit}
                     onTextShortcut={textShortcut}
                     covers={covers}
+                    inputLanguage={inputLanguage}
                     onPromptInsert={drawing || painter ? undefined : promptInsert}
                     onNextPlaceholder={() => void nextPlaceholder().catch(fail)}
                     onTextSelectEnd={onTextSelectEnd}

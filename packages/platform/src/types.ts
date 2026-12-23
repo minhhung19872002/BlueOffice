@@ -2482,6 +2482,8 @@ export type SlideCommand =
       sel?: [number, number];
       /** Text of table cell `[row, col]` of table `id`. */
       cell?: [number, number];
+      /** Input language of the keyboard, when known; else the text decides. */
+      lang?: string;
     }
   | { cmd: 'formatText'; format: SlideTextFormat; range?: [number, number] }
   | { cmd: 'textSelect'; id?: number; start: number; end: number; cell?: [number, number] }
@@ -3848,6 +3850,8 @@ export interface ShellIntegration {
    * `stop` or until they end the sharing; null when cancelled. Absent where it cannot be done.
    */
   recordScreen?(): Promise<ScreenRecorder | null>;
+  /** Language of the keyboard typed with (`en-US`); null or absent: not known. */
+  inputLanguage?(): Promise<string | null>;
   /** Sign-in redirects to the app (`bluedoc://auth?code=…&state=…`). */
   onAuthCallback?(handler: (url: string) => void): () => void;
 }

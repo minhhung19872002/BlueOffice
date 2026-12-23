@@ -867,6 +867,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             chrome_cmds::chrome_info,
+            chrome_cmds::input_language,
             oidc_cmds::oidc_loopback_start,
             oidc_cmds::oidc_http,
             chrome_cmds::chrome_set_backdrop,

@@ -70,6 +70,7 @@ pub mod tabs;
 pub mod text;
 pub mod textures;
 mod to_smartart;
+mod typed_lang;
 pub mod video;
 pub mod views;
 pub mod zoom;
@@ -382,6 +383,9 @@ pub enum SlideCommand {
         /// Text of table cell `[row, col]` of table `id` instead of the shape's.
         #[serde(default)]
         cell: Option<[usize; 2]>,
+        /// Input language of the keyboard (`en-US`), when the app knows it.
+        #[serde(default)]
+        lang: Option<String>,
     },
     /// Format the text selection (`range`, UTF-16, or the current text
     /// selection) or — outside text editing — the whole text of the selection.
@@ -2766,7 +2770,8 @@ fn cmd_distribute(tx: &mut Tx<'_>, sel: &SlideSel, axis: Axis) -> R<()> {
 }
 
 fn insert_top(tx: &mut Tx<'_>, sel: &mut SlideSel, node: Option<ShapeNode>) -> R<()> {
-    let node = node.ok_or(EditError::Refused("build"))?;
+    let mut node = node.ok_or(EditError::Refused("build"))?;
+    typed_lang::adopt(&mut node, &typed_lang::deck_lang(tx.pres));
     let id = node.nv().map_or(0, |nv| nv.id);
     let len = tx
         .pres
@@ -2800,6 +2805,7 @@ fn cmd_set_text(
     sel: &SlideSel,
     id: Option<u32>,
     value: &str,
+    keyboard: Option<&str>,
     fonts: &mut bo_text::FontManager,
 ) -> R<()> {
     let path = text_target(tx, sel, id)?;
@@ -2813,7 +2819,7 @@ fn cmd_set_text(
         list_style: Some(bo_model::slide::ListStyle::default()),
         ..TextBody::default()
     });
-    text::set_text(tb, value);
+    typed_lang::set_text(tb, value, keyboard);
     // §21.1.2.1.2 spAutoFit / §21.1.2.1.3 normAutofit while typing.
     let fitted = p
         .as_ref()
@@ -3213,7 +3219,7 @@ fn cmd_set_notes(tx: &mut Tx<'_>, slide: usize, value: &str) -> R<()> {
         if let Some(i) = notes_body_index(&notes) {
             if let Some(ShapeNode::Shape(sh)) = notes.data.shapes.get_mut(i) {
                 let tb = sh.text.get_or_insert_with(TextBody::default);
-                text::set_text(tb, value);
+                typed_lang::set_text(tb, value, None);
             }
         } else {
             // No body placeholder: add one (§19.3.1.36 ph type="body").
@@ -4656,6 +4662,7 @@ impl Engine {
                     merge,
                     sel: text_sel,
                     cell: Some([r, c]),
+                    lang,
                 } => {
                     // Text of a table cell edited on the canvas (formatting kept).
                     let target = id.or(ed.text.map(|t| t.id)).or(single(&ed.sel.ids));
@@ -4670,7 +4677,7 @@ impl Engine {
                                         return false;
                                     };
                                     let tb = cell.text.get_or_insert_with(TextBody::default);
-                                    text::set_text(tb, &text);
+                                    typed_lang::set_text(tb, &text, lang.as_deref());
                                     true
                                 })
                             });
@@ -4701,6 +4708,7 @@ impl Engine {
                     merge,
                     sel: text_sel,
                     cell: None,
+                    lang,
                 } => {
                     let target = id.or(single(&ed.sel.ids));
 
@@ -4710,7 +4718,7 @@ impl Engine {
                         None
                     };
                     ed.mutate_as(pres, &mut out, typing, |tx, sel| {
-                        cmd_set_text(tx, sel, id, &text, fonts)
+                        cmd_set_text(tx, sel, id, &text, lang.as_deref(), fonts)
                     });
                     if let (Some(t), Some([a, b]), None) = (target, text_sel, &out.error) {
                         let plain = text.replace("\r\n", "\n").replace('\r', "\n");

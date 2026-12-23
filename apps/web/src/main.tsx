@@ -253,6 +253,7 @@ async function embed(platform: Platform): Promise<void> {
     let synced: string | undefined;
     const h = await openHosted({
       platform,
+      language,
       api,
       base: api || window.location.href,
       ref: init,
@@ -343,6 +344,7 @@ async function wopiEmbed(platform: Platform): Promise<void> {
   try {
     const h = await openHosted({
       platform,
+      language,
       api,
       base: api || window.location.href,
       ref: { host: session.host ?? 'wopi', fileId: session.file.id, accessToken: '' },

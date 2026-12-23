@@ -50,6 +50,7 @@ export function useAlbumTools({
   hasDeck,
   modified,
   slideSize,
+  language,
   setStatus,
   fail,
 }: {
@@ -63,6 +64,8 @@ export function useAlbumTools({
   hasDeck: boolean;
   modified: boolean;
   slideSize: { width: number; height: number };
+  /** Of the text of a new presentation. */
+  language: string;
   setStatus: (message: string) => void;
   fail: (e: unknown) => void;
 }) {
@@ -86,7 +89,11 @@ export function useAlbumTools({
       if (req.target === 'new') {
         await ctrl.idle();
         await engine.init();
-        const made = await engine.slideCommand({ cmd: 'newDeck', title: req.title });
+        const made = await engine.slideCommand({
+          cmd: 'newDeck',
+          title: req.title,
+          lang: language,
+        });
         if (!made.file) throw new Error(made.error ?? 'newDeck');
         await load(fromBase64(made.file), deckFileName(req.title));
         // The album's name on the title slide.
@@ -114,7 +121,7 @@ export function useAlbumTools({
           }),
         );
     },
-    [ctrl, engine, load, slideSize, setStatus, t],
+    [ctrl, engine, load, slideSize, language, setStatus, t],
   );
 
   const pickOutline = useCallback(async () => {

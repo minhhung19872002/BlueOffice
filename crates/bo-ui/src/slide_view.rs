@@ -1367,6 +1367,7 @@ impl SlideView {
         // In a table, the text of the cell being edited (typing went to the frame before).
         let cell = self.text_edit().filter(|t| t.id == id).and_then(|t| t.cell);
         self.run(SlideCommand::SetText {
+            lang: None,
             id: Some(id),
             text,
             merge: true,

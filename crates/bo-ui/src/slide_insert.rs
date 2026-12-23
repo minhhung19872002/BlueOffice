@@ -1970,6 +1970,7 @@ impl SlideWindow {
         let id = t.id;
         let caret = a + u16_len(with);
         self.view.run(SlideCommand::SetText {
+            lang: None,
             id: Some(id),
             text: format!("{before}{with}{after}"),
             merge: false,
@@ -2009,6 +2010,7 @@ impl SlideWindow {
             self.view.go_to(slide);
             for (id, text) in edits {
                 self.view.run(SlideCommand::SetText {
+                    lang: None,
                     id: Some(id),
                     text,
                     merge: false,

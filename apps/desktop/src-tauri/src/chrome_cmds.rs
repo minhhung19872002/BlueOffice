@@ -58,6 +58,19 @@ pub fn chrome_info() -> ChromeInfo {
     info(os_name(), os_build())
 }
 
+/// Language of the keyboard (`en-US`), `None` where it is not known.
+#[tauri::command]
+pub fn input_language() -> Option<String> {
+    #[cfg(windows)]
+    {
+        bo_winchrome::win32::input_language()
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
 /// Event to the web title bar with the native maximise button's hover / press state.
 #[cfg(windows)]
 pub const MAX_BUTTON_EVENT: &str = "bo-chrome:max-button";

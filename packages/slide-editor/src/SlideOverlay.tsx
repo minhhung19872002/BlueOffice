@@ -93,6 +93,8 @@ export interface SlideOverlayProps {
   /** What lies over the empty placeholders. */
   covers?: readonly SlideCover[];
   /** A button of an empty placeholder (picture, chart, table). */
+  /** Input language of the keyboard, when known. */
+  inputLanguage?: () => string | undefined;
   onPromptInsert?: (what: PromptInsert, placeholder: number, button: DOMRect) => void;
   /** Mouse-up after selecting text in the edited shape (viewport point; mini toolbar). */
   onTextSelectEnd?: (at: { x: number; y: number }) => void;
@@ -182,6 +184,7 @@ export function SlideOverlay({
   onTextShortcut,
   onNextPlaceholder,
   covers,
+  inputLanguage,
   onPromptInsert,
   onTextSelectEnd,
   label,
@@ -1012,6 +1015,7 @@ export function SlideOverlay({
           controller={controller}
           onExit={onExitEdit}
           onShortcut={onTextShortcut}
+          inputLanguage={inputLanguage}
           onCell={onStartCellEdit}
           onNextPlaceholder={onNextPlaceholder}
           list={edit?.format.numbering ? 'numbering' : edit?.format.bullets ? 'bullets' : null}
@@ -1043,6 +1047,7 @@ function GridLines({ width, height, step }: { width: number; height: number; ste
 }
 
 interface TextEditorProps {
+  inputLanguage?: () => string | undefined;
   editing: TextEditing;
   textEdit: SlideTextEdit | null;
   /** Bumped after a caret placement with the pointer. */
@@ -1074,6 +1079,7 @@ function TextEditor({
   controller,
   onExit,
   onShortcut,
+  inputLanguage,
   onCell,
   onNextPlaceholder,
   list,
@@ -1136,6 +1142,7 @@ function TextEditor({
         merge: true,
         sel: selection(),
         cell: editing.cell,
+        lang: inputLanguage?.(),
       })
       .finally(() => {
         inflight.current -= 1;

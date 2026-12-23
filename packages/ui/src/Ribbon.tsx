@@ -13,7 +13,7 @@ import {
 } from 'react';
 import { useDensity } from './density';
 import { hasIcon, Icon } from './icons';
-import { Popover } from './Popover';
+import { FoldedGroupContext, Popover } from './Popover';
 import styles from './Ribbon.module.css';
 import {
   breakName,
@@ -537,7 +537,7 @@ function GroupMenu({ group, close }: { group: RibbonGroup; close: () => void }) 
       {group.items.map((i) =>
         i.render ? (
           <div key={i.id} className={styles.control} data-control={i.id}>
-            {i.render}
+            <FoldedGroupContext.Provider value={close}>{i.render}</FoldedGroupContext.Provider>
           </div>
         ) : i.menuContent ? (
           <DropButton

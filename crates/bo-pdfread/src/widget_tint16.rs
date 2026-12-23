@@ -83,7 +83,9 @@ pub(crate) fn over(commands: &mut [Command], tint: Rgba) {
                 match fill {
                     Some(Paint::Solid { color }) => burn(color),
                     Some(Paint::Linear { stops, .. } | Paint::Radial { stops, .. }) => {
-                        stops.iter_mut().for_each(|s| burn(&mut s.color));
+                        for s in stops {
+                            burn(&mut s.color);
+                        }
                     }
                     None => {}
                 }

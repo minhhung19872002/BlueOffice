@@ -1,15 +1,19 @@
 //! Round 21 of the PDF windows (a child of `reader_window`; `docs/ui/REPORT-reader.md`,
 //! "Vòng 21"): the look of new text markup, documents made here, and what shows over a pane
 //! the product paints.
-use super::{ReaderWindow, COLOR_HIGHLIGHT, COLOR_MARK};
+use super::{rounded, ReaderWindow, COLOR_HIGHLIGHT, COLOR_MARK, MUTED, TEXT, WHITE};
+use crate::reader_icons::{self, Ink};
 use crate::Painter;
 use bo_pdfread::{AnnotKind, PdfDocument};
+use bo_render::Rgba;
 
 /// Round 21 state of the window.
 #[derive(Debug, Default)]
 pub(crate) struct R21 {
     /// Opacity of new text markup in per cent, by kind (100 when not listed).
     opacity: Vec<(AnnotKind, u8)>,
+    /// Ribbon groups folded in a narrow window.
+    pub(crate) fold: super::fold21::Fold21,
 }
 
 impl ReaderWindow {
@@ -58,6 +62,7 @@ impl ReaderWindow {
 
     /// What shows over everything else: the open menu, dialogs and the tooltip.
     pub(crate) fn paint_top21(&mut self, p: &mut dyn Painter) {
+        self.paint_fold21(p);
         self.paint_open_menu(p);
         self.paint17(p);
         if let Some((d, _)) = &self.dialog {
@@ -66,5 +71,100 @@ impl ReaderWindow {
         self.paint_extra_dialogs(p);
         self.paint_panels8_overlay(p);
         self.paint_tip9(p);
+    }
+
+    // ---- Title bar of a narrow window ---------------------------------------------------------
+
+    /// Where the window buttons start.
+    fn window_buttons21(&self) -> f32 {
+        self.size.0 - self.frame18() - 3.0 * self.px(41.6)
+    }
+
+    /// The quick access commands with room beside the start of the title: the last ones go
+    /// first, as in the reference.
+    pub(crate) fn quick_that_fits21(
+        &self,
+        mut list: Vec<(&'static str, &'static str)>,
+    ) -> Vec<(&'static str, &'static str)> {
+        // The menu button (24 after a gap of 9.6) and some of the title.
+        let room = self.window_buttons21() - self.ox18(self.look.quick_x) - self.px(33.6 + 80.0);
+        let step = self.px(self.quick_step19());
+        let width = |list: &[(&'static str, &'static str)]| {
+            list.iter()
+                .map(|q| step + self.px(self.quick_arrow19(q.0)))
+                .sum::<f32>()
+        };
+        while !list.is_empty() && width(&list) > room {
+            list.pop();
+        }
+        list
+    }
+
+    /// Width of the title bar's search box; 0 (no box) when it would reach the window buttons.
+    pub(crate) fn search_width21(&self) -> f32 {
+        let least = self.px(120.0);
+        let room = self.window_buttons21() - self.px(8.0) - self.ox18(464.0);
+        if room < least {
+            return 0.0;
+        }
+        self.px(366.4)
+            .min((self.size.0 - self.px(560.0)).max(least))
+            .min(room)
+    }
+
+    /// Type in the search box, or in the search pane when the window has no room for the box.
+    pub(crate) fn focus_search21(&mut self) {
+        if self.search[2] > 0.0 {
+            self.search_focus = true;
+        } else {
+            self.open_search9();
+        }
+    }
+
+    pub(crate) fn paint_search21(&self, p: &mut dyn Painter) {
+        if self.search[2] <= 0.0 {
+            return;
+        }
+        let s = self.search;
+        let edge = if self.search_focus {
+            self.theme.accent
+        } else {
+            self.look.edge
+        };
+        p.path(
+            &rounded(
+                s[0] + 0.5,
+                s[1] + 0.5,
+                s[2] - 1.0,
+                s[3] - 1.0,
+                self.search_radius18(),
+            ),
+            Some(WHITE),
+            Some((edge, 1.0)),
+        );
+        let si = self.px(19.2);
+        reader_icons::draw(
+            p,
+            "search",
+            s[0] + self.px(6.4),
+            s[1] + ((s[3] - si) / 2.0).round(),
+            si,
+            Ink {
+                ink: Rgba(90, 90, 92, 255),
+                accent: TEXT,
+            },
+        );
+        let sst = self.style(self.search_font18(), false);
+        let (stext, scol) = if self.search_text.is_empty() && !self.search_focus {
+            (self.t(self.look.search_hint), MUTED)
+        } else {
+            (self.search_text.clone(), TEXT)
+        };
+        let sty = s[1] + ((s[3] - sst.size * 1.33) / 2.0).round();
+        p.text(&stext, s[0] + self.px(33.6), sty, sst, scol);
+        if self.search_focus {
+            let cx = s[0] + self.px(33.6) + self.width_of(&self.search_text, sst) + 1.0;
+            p.fill_rect(cx.round(), sty, 1.0, sst.size * 1.33, TEXT);
+        }
     }
 }

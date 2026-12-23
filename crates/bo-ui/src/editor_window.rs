@@ -950,7 +950,8 @@ impl EditorWindow {
         if self.tools.search_on && matches!(input, Input::Text(_) | Input::Key(..)) {
             used = self.search_input(&input);
         }
-        if !used && !self.r.modal_open() {
+        // A ribbon group shown below its button covers the page's tools (round 21).
+        if !used && !self.r.modal_open() && !self.r.fold_open21() {
             used = self.search_input(&input);
             if !used {
                 if let Input::Key(k, mods) = input {

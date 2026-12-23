@@ -14,6 +14,10 @@
 
 use bo_drawingml::dom::write_element;
 use bo_model::slide::{XmlElement, XmlNode};
+use bo_model::{
+    Alignment, Block, Color, Emu, HalfPoints, Image, LineSpacing, ParaProps, Paragraph, Run,
+    RunContent, RunProps, Twips, Underline,
+};
 use std::fmt::Write as _;
 
 pub(crate) const WPG_NS: &str = "http://schemas.microsoft.com/office/word/2010/wordprocessingGroup";
@@ -95,6 +99,18 @@ fn w_paragraph(p: &XmlElement) -> String {
                         .is_some_and(|v| v == "1" || v == "true")
                 };
                 let mut props = String::new();
+                // §21.1.2.3.7 latin → §17.3.2.26 rFonts; `+mn-lt` names a theme font.
+                if let Some(f) = rpr
+                    .and_then(|x| kid(x, "latin"))
+                    .and_then(|f| f.attr("typeface"))
+                    .filter(|f| !f.is_empty() && !f.starts_with('+'))
+                {
+                    let f = esc(f);
+                    let _ = write!(
+                        props,
+                        "<w:rFonts w:ascii=\"{f}\" w:hAnsi=\"{f}\" w:eastAsia=\"{f}\" w:cs=\"{f}\"/>"
+                    );
+                }
                 if on("b") {
                     props.push_str("<w:b/>");
                 }
@@ -117,6 +133,9 @@ fn w_paragraph(p: &XmlElement) -> String {
                     let half = (sz / 50).max(2);
                     let _ = write!(props, "<w:sz w:val=\"{half}\"/><w:szCs w:val=\"{half}\"/>");
                 }
+                if rpr.and_then(|x| x.attr("u")).is_some_and(|u| u != "none") {
+                    props.push_str("<w:u w:val=\"single\"/>");
+                }
                 let text = kid(r, "t").map(XmlElement::text).unwrap_or_default();
                 let _ = write!(
                     out,
@@ -132,11 +151,22 @@ fn w_paragraph(p: &XmlElement) -> String {
     out
 }
 
+/// Name given to the shape by the user (`cNvPr@name` in `nv`); names made up by an application
+/// (`Shape 3`) count as none.
+fn own_name(cnv: Option<&XmlElement>) -> Option<String> {
+    let l = bo_model::ObjectLabel::read(cnv?.attr("name")?, false)?;
+    (!l.name.is_empty()).then_some(l.name)
+}
+
 #[allow(clippy::single_match_else)]
 /// One `dsp:sp` → `wps:wsp`, or `dsp:grpSp` → `wpg:grpSp` (`id`: the next free drawing id).
 fn w_node(el: &XmlElement, id: &mut u32, blip: &mut dyn FnMut(&str) -> Option<String>) -> String {
     let me = *id;
     *id += 1;
+    let name = |nv: &str, kind: &str| {
+        let own = own_name(kid(el, nv).and_then(|n| kid(n, "cNvPr")));
+        own.map_or_else(|| format!("{kind} {me}"), |n| esc(&n))
+    };
     match el.local() {
         "grpSp" => {
             let pr = kid(el, "grpSpPr").map_or_else(
@@ -144,7 +174,8 @@ fn w_node(el: &XmlElement, id: &mut u32, blip: &mut dyn FnMut(&str) -> Option<St
                 |p| xml_of(&renamed(p, "wpg:grpSpPr", blip)),
             );
             let mut out = format!(
-                "<wpg:grpSp><wpg:cNvPr id=\"{me}\" name=\"Group {me}\"/><wpg:cNvGrpSpPr/>{pr}"
+                "<wpg:grpSp><wpg:cNvPr id=\"{me}\" name=\"{}\"/><wpg:cNvGrpSpPr/>{pr}",
+                name("nvGrpSpPr", "Group")
             );
             for c in el
                 .elements()
@@ -157,8 +188,10 @@ fn w_node(el: &XmlElement, id: &mut u32, blip: &mut dyn FnMut(&str) -> Option<St
         }
         _ => {
             // [MS-ODRAWXML] wsp: cNvPr?, cNvSpPr, spPr, style?, txbx?, bodyPr.
-            let mut out =
-                format!("<wps:wsp><wps:cNvPr id=\"{me}\" name=\"Shape {me}\"/><wps:cNvSpPr/>");
+            let mut out = format!(
+                "<wps:wsp><wps:cNvPr id=\"{me}\" name=\"{}\"/><wps:cNvSpPr/>",
+                name("nvSpPr", "Shape")
+            );
             match kid(el, "spPr") {
                 Some(p) => out.push_str(&xml_of(&renamed(p, "wps:spPr", blip))),
                 None => out.push_str("<wps:spPr/>"),
@@ -262,12 +295,24 @@ fn a_paragraph(p: &XmlElement) -> String {
             .filter(|v| v.len() == 6 && v.bytes().all(|b| b.is_ascii_hexdigit()))
             .map(|hex| format!("<a:solidFill><a:srgbClr val=\"{hex}\"/></a:solidFill>"))
             .unwrap_or_default();
+        if rpr
+            .and_then(|x| kid(x, "u"))
+            .and_then(|u| u.attr("w:val"))
+            .is_some_and(|u| u != "none")
+        {
+            attrs.push_str(" u=\"sng\"");
+        }
+        let font = rpr
+            .and_then(|x| kid(x, "rFonts"))
+            .and_then(|f| f.attr("w:ascii"))
+            .map(|f| format!("<a:latin typeface=\"{}\"/>", esc(f)))
+            .unwrap_or_default();
         for c in r.elements() {
             match c.local() {
                 "t" => {
                     let _ = write!(
                         out,
-                        "<a:r><a:rPr{attrs}>{fill}</a:rPr><a:t>{}</a:t></a:r>",
+                        "<a:r><a:rPr{attrs}>{fill}{font}</a:rPr><a:t>{}</a:t></a:r>",
                         esc(&c.text())
                     );
                 }
@@ -290,6 +335,7 @@ fn d_node(
 ) -> Option<String> {
     *n += 1;
     let me = *n;
+    let name = own_name(kid(el, "cNvPr")).map_or_else(String::new, |n| esc(&n));
     match el.local() {
         "grpSp" => {
             let pr = kid(el, "grpSpPr").map_or_else(
@@ -297,7 +343,7 @@ fn d_node(
                 |p| xml_of(&renamed(p, "dsp:grpSpPr", blip)),
             );
             let mut out = format!(
-                "<dsp:grpSp><dsp:nvGrpSpPr><dsp:cNvPr id=\"{me}\" name=\"\"/><dsp:cNvGrpSpPr/></dsp:nvGrpSpPr>{pr}"
+                "<dsp:grpSp><dsp:nvGrpSpPr><dsp:cNvPr id=\"{me}\" name=\"{name}\"/><dsp:cNvGrpSpPr/></dsp:nvGrpSpPr>{pr}"
             );
             for c in el.elements() {
                 match c.local() {
@@ -315,7 +361,7 @@ fn d_node(
                 return None;
             }
             let mut out = format!(
-                "<dsp:sp modelId=\"{me}\"><dsp:nvSpPr><dsp:cNvPr id=\"{me}\" name=\"\"/><dsp:cNvSpPr/></dsp:nvSpPr>{}",
+                "<dsp:sp modelId=\"{me}\"><dsp:nvSpPr><dsp:cNvPr id=\"{me}\" name=\"{name}\"/><dsp:cNvSpPr/></dsp:nvSpPr>{}",
                 xml_of(&renamed(sp_pr, "dsp:spPr", blip))
             );
             if let Some(s) = kid(el, "style") {
@@ -366,10 +412,328 @@ pub(crate) fn drawing_from_wgp(
     if shapes == 0 {
         return None;
     }
-    Some(format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<dsp:drawing xmlns:dgm=\"{DGM_NS}\" xmlns:dsp=\"{DSP_NS}\" xmlns:a=\"{A_NS}\" xmlns:r=\"{R_NS}\"><dsp:spTree><dsp:nvGrpSpPr><dsp:cNvPr id=\"0\" name=\"\"/><dsp:cNvGrpSpPr/></dsp:nvGrpSpPr>{}{body}</dsp:spTree></dsp:drawing>",
-        xml_of(&renamed(pr, "dsp:grpSpPr", blip))
+    Some(drawing_xml(
+        &xml_of(&renamed(pr, "dsp:grpSpPr", blip)),
+        &body,
     ))
+}
+
+/// One drawing object taken out of a group ([`ungroup_shapes`]).
+#[derive(Debug, Clone)]
+pub struct Ungrouped {
+    /// The shape, or the frame of a nested group (its media is in `group`).
+    pub image: Image,
+    /// Left and top in the group's frame (EMU).
+    pub at: (i64, i64),
+    /// Shape tree of a nested group.
+    pub group: Option<Vec<u8>>,
+}
+
+fn drawing_xml(gr_pr: &str, body: &str) -> String {
+    format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<dsp:drawing xmlns:dgm=\"{DGM_NS}\" xmlns:dsp=\"{DSP_NS}\" xmlns:a=\"{A_NS}\" xmlns:r=\"{R_NS}\"><dsp:spTree><dsp:nvGrpSpPr><dsp:cNvPr id=\"0\" name=\"\"/><dsp:cNvGrpSpPr/></dsp:nvGrpSpPr>{gr_pr}{body}</dsp:spTree></dsp:drawing>"
+    )
+}
+
+/// §20.1.7.5 group xfrm: place and size of the group, and the space its shapes are laid out in.
+fn group_xfrm((x, y): (i64, i64), (w, h): (i64, i64), (cw, ch): (i64, i64)) -> String {
+    format!(
+        "<dsp:grpSpPr><a:xfrm><a:off x=\"{x}\" y=\"{y}\"/><a:ext cx=\"{w}\" cy=\"{h}\"/><a:chOff x=\"0\" y=\"0\"/><a:chExt cx=\"{cw}\" cy=\"{ch}\"/></a:xfrm></dsp:grpSpPr>"
+    )
+}
+
+/// `w:p` elements of a text box as a group holds them (alignment, line breaks and the runs'
+/// font, size, colour, bold, italic, underline); `None` when it holds more than paragraphs.
+/// Run properties are taken as they are: resolve styles first.
+fn text_xml(blocks: &[Block]) -> Option<String> {
+    let mut out = String::new();
+    for b in blocks {
+        let Block::Paragraph(p) = b else { return None };
+        let jc = match p.props.align {
+            Some(Alignment::Center) => "center",
+            Some(Alignment::Right) => "right",
+            Some(Alignment::Justify | Alignment::Distribute) => "both",
+            _ => "left",
+        };
+        let _ = write!(out, "<w:p><w:pPr><w:jc w:val=\"{jc}\"/></w:pPr>");
+        for r in p.runs.iter().filter(|r| r.props.del.is_none()) {
+            let mut pr = String::new();
+            if let Some(f) = &r.props.font {
+                let _ = write!(pr, "<w:rFonts w:ascii=\"{}\"/>", esc(f));
+            }
+            if r.props.bold == Some(true) {
+                pr.push_str("<w:b/>");
+            }
+            if r.props.italic == Some(true) {
+                pr.push_str("<w:i/>");
+            }
+            if let Some(c) = r.props.color {
+                let _ = write!(pr, "<w:color w:val=\"{}\"/>", c.to_hex());
+            }
+            if let Some(s) = r.props.size {
+                let _ = write!(pr, "<w:sz w:val=\"{}\"/>", s.0);
+            }
+            if r.props.underline.is_some_and(|u| u != Underline::None) {
+                pr.push_str("<w:u w:val=\"single\"/>");
+            }
+            let _ = write!(out, "<w:r><w:rPr>{pr}</w:rPr>");
+            for c in &r.content {
+                match c {
+                    RunContent::LineBreak => out.push_str("<w:br/>"),
+                    // Drawings and controls inside a text box have no place in a group.
+                    RunContent::Image(_) => return None,
+                    c => {
+                        let mut s = String::new();
+                        c.push_text(&mut s);
+                        if !s.is_empty() {
+                            let _ = write!(out, "<w:t>{}</w:t>", esc(&s));
+                        }
+                    }
+                }
+            }
+            out.push_str("</w:r>");
+        }
+        out.push_str("</w:p>");
+    }
+    Some(out)
+}
+
+/// The shape tree (media of a [`bo_model::diagram::group_name`]) of a group of `size` EMU holding
+/// `items`: shapes, text boxes and groups with their left and top in the group, bottom one first.
+/// `None` when one of them has no place in a group: a picture, a freeform, WordArt drawn along a
+/// path, a linked text box, a text box holding a table. `media` gives the shape tree of a group.
+#[must_use]
+pub fn group_shapes(
+    items: &[(Image, (i64, i64))],
+    size: (i64, i64),
+    media: &dyn Fn(&str) -> Option<Vec<u8>>,
+) -> Option<Vec<u8>> {
+    let mut body = String::new();
+    let mut n = 0;
+    for (img, at) in items {
+        let ext = (img.width.0, img.height.0);
+        let name = img.label.as_ref().map_or("", |l| l.name.as_str());
+        let Some(s) = &img.shape else {
+            if !bo_model::diagram::is_group_name(&img.media) {
+                return None;
+            }
+            let root = bo_drawingml::dom::parse(&media(&img.media)?, "/group.xml").ok()?;
+            let tree = kid(&root, "spTree")?;
+            let ch = child_space(tree).unwrap_or(ext);
+            n += 1;
+            let _ = write!(
+                body,
+                "<dsp:grpSp><dsp:nvGrpSpPr><dsp:cNvPr id=\"{n}\" name=\"{}\"/><dsp:cNvGrpSpPr/></dsp:nvGrpSpPr>{}",
+                esc(name),
+                group_xfrm(*at, ext, ch)
+            );
+            for c in tree
+                .elements()
+                .filter(|c| matches!(c.local(), "sp" | "grpSp"))
+            {
+                body.push_str(&xml_of(c));
+            }
+            body.push_str("</dsp:grpSp>");
+            continue;
+        };
+        if s.art.is_some() || s.text_link.is_some() {
+            return None;
+        }
+        let text = match &s.text {
+            Some(b) => Some(text_xml(b)?),
+            None => None,
+        };
+        let fill = s
+            .style
+            .as_deref()
+            .and_then(|st| st.picture.as_ref())
+            .map(|p| p.media.as_str());
+        let xml = crate::shape::shape_graphic(img, s, 0, text.as_deref(), fill);
+        let dom = bo_drawingml::dom::parse(xml.as_bytes(), "/shape.xml").ok()?;
+        let mut wsp = crate::shape::find_local(&dom, "wsp")?.clone();
+        place(&mut wsp, *at);
+        let mut cnv = XmlElement::new("wps:cNvPr");
+        cnv.attrs = vec![("name".into(), name.to_owned())];
+        wsp.children.insert(0, XmlNode::Element(cnv));
+        body.push_str(&d_node(&wsp, &mut n, &mut |part| Some(part.to_owned()))?);
+    }
+    (n > 0).then(|| drawing_xml(&group_xfrm((0, 0), size, size), &body).into_bytes())
+}
+
+/// Move the shape `el` to `at` in its group (§20.1.7.4 off).
+fn place(el: &mut XmlElement, at: (i64, i64)) {
+    for c in &mut el.children {
+        let XmlNode::Element(e) = c else { continue };
+        match e.local() {
+            "off" => {
+                e.attrs = vec![
+                    ("x".into(), at.0.to_string()),
+                    ("y".into(), at.1.to_string()),
+                ];
+                return;
+            }
+            "spPr" | "grpSpPr" | "xfrm" => place(e, at),
+            _ => {}
+        }
+    }
+}
+
+fn pair(el: Option<&XmlElement>, a: &str, b: &str) -> Option<(i64, i64)> {
+    let el = el?;
+    Some((el.attr(a)?.parse().ok()?, el.attr(b)?.parse().ok()?))
+}
+
+/// Size the shapes of a group were laid out for (§20.1.7.2 chExt).
+fn child_space(group: &XmlElement) -> Option<(i64, i64)> {
+    let x = kid(group, "grpSpPr").and_then(|g| kid(g, "xfrm"))?;
+    pair(kid(x, "chExt"), "cx", "cy").filter(|(w, h)| *w > 0 && *h > 0)
+}
+
+/// §21.1.2.2.6 `a:p` → a paragraph of a text box (the inverse of [`text_xml`]).
+fn text_paragraph(p: &XmlElement) -> Paragraph {
+    let align = match kid(p, "pPr").and_then(|pp| pp.attr("algn")) {
+        Some("ctr") => Alignment::Center,
+        Some("r") => Alignment::Right,
+        Some("just" | "dist") => Alignment::Justify,
+        _ => Alignment::Left,
+    };
+    let mut runs: Vec<Run> = Vec::new();
+    for r in p.elements() {
+        match r.local() {
+            "r" | "fld" => {
+                let rpr = kid(r, "rPr");
+                let attr = |a: &str| rpr.and_then(|x| x.attr(a));
+                let on = |a: &str| matches!(attr(a), Some("1" | "true")).then_some(true);
+                let font = rpr
+                    .and_then(|x| kid(x, "latin"))
+                    .and_then(|f| f.attr("typeface"))
+                    .filter(|f| !f.is_empty() && !f.starts_with('+'))
+                    .map(str::to_owned);
+                let props = RunProps {
+                    font_east_asia: font.clone(),
+                    font_cs: font.clone(),
+                    font,
+                    bold: on("b"),
+                    italic: on("i"),
+                    underline: attr("u")
+                        .is_some_and(|u| u != "none")
+                        .then_some(Underline::Single),
+                    size: attr("sz")
+                        .and_then(|v| v.parse::<u32>().ok())
+                        .map(|v| HalfPoints((v / 50).max(2))),
+                    color: rpr
+                        .and_then(|x| kid(x, "solidFill"))
+                        .and_then(|f| kid(f, "srgbClr"))
+                        .and_then(|c| c.attr("val"))
+                        .and_then(Color::from_hex),
+                    ..RunProps::default()
+                };
+                let text = kid(r, "t").map(XmlElement::text).unwrap_or_default();
+                runs.push(Run::text(text, props));
+            }
+            "br" => runs.push(Run {
+                props: RunProps::default(),
+                content: vec![RunContent::LineBreak],
+            }),
+            _ => {}
+        }
+    }
+    // As the shapes of a group are laid out: no space around the paragraphs, single lines.
+    let props = ParaProps {
+        align: Some(align),
+        space_before: Some(Twips(0)),
+        space_after: Some(Twips(0)),
+        line_spacing: Some(LineSpacing::Auto(240)),
+        ..ParaProps::default()
+    };
+    Paragraph::new(props, runs)
+}
+
+/// The shapes of a group's media `drawing` shown in a frame of `size` EMU, bottom one first; a
+/// nested group comes out as a group of its own. `None` when the tree cannot be read.
+#[must_use]
+pub fn ungroup_shapes(
+    drawing: &[u8],
+    size: (i64, i64),
+    theme: Option<&bo_model::slide::Theme>,
+) -> Option<Vec<Ungrouped>> {
+    let root = bo_drawingml::dom::parse(drawing, "/group.xml").ok()?;
+    let tree = kid(&root, "spTree")?;
+    let ch = child_space(tree).unwrap_or(size);
+    let k = (size.0 as f64 / ch.0 as f64, size.1 as f64 / ch.1 as f64);
+    let mut out = Vec::new();
+    for el in tree
+        .elements()
+        .filter(|c| matches!(c.local(), "sp" | "grpSp"))
+    {
+        let nested = el.local() == "grpSp";
+        let (pr, nv) = if nested {
+            ("grpSpPr", "nvGrpSpPr")
+        } else {
+            ("spPr", "nvSpPr")
+        };
+        let x = kid(el, pr).and_then(|p| kid(p, "xfrm"))?;
+        let (ox, oy) = pair(kid(x, "off"), "x", "y")?;
+        let (cx, cy) = pair(kid(x, "ext"), "cx", "cy")?;
+        let scale = |v: i64, k: f64| (v as f64 * k).round() as i64;
+        let ext = (scale(cx, k.0), scale(cy, k.1));
+        let mut image = Image {
+            media: String::new(),
+            width: Emu(ext.0),
+            height: Emu(ext.1),
+            anchor: None,
+            crop: None,
+            rotation: x.attr("rot").and_then(|v| v.parse().ok()).unwrap_or(0),
+            description: String::new(),
+            shape: None,
+            format: None,
+            ole: None,
+            label: own_name(kid(el, nv).and_then(|n| kid(n, "cNvPr")))
+                .and_then(|n| bo_model::ObjectLabel::read(&n, false)),
+            src: None,
+        };
+        let group = if nested {
+            // The shapes keep the space they were laid out for, moved to its corner.
+            let (dx, dy) = pair(kid(x, "chOff"), "x", "y").unwrap_or((0, 0));
+            let mut body = String::new();
+            for c in el
+                .elements()
+                .filter(|c| matches!(c.local(), "sp" | "grpSp"))
+            {
+                let mut c = c.clone();
+                let cpr = kid(&c, "spPr").or_else(|| kid(&c, "grpSpPr"));
+                let off = pair(
+                    cpr.and_then(|p| kid(p, "xfrm")).and_then(|x| kid(x, "off")),
+                    "x",
+                    "y",
+                )?;
+                place(&mut c, (off.0 - dx, off.1 - dy));
+                body.push_str(&xml_of(&c));
+            }
+            let space = child_space(el).unwrap_or((cx, cy));
+            Some(drawing_xml(&group_xfrm((0, 0), ext, space), &body).into_bytes())
+        } else {
+            let mut id = 1;
+            let xml = w_node(el, &mut id, &mut |part| Some(part.to_owned()));
+            let wsp = bo_drawingml::dom::parse(xml.as_bytes(), "/shape.xml").ok()?;
+            let mut shape = crate::shape::shape_from_wsp(&wsp, theme);
+            shape.text_link = None;
+            shape.text = kid(el, "txBody").map(|b| {
+                b.elements()
+                    .filter(|p| p.local() == "p")
+                    .map(|p| Block::Paragraph(text_paragraph(p)))
+                    .collect()
+            });
+            image.shape = Some(Box::new(shape));
+            None
+        };
+        out.push(Ungrouped {
+            image,
+            at: (scale(ox, k.0), scale(oy, k.1)),
+            group,
+        });
+    }
+    (!out.is_empty()).then_some(out)
 }
 
 #[cfg(test)]

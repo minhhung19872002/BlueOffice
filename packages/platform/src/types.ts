@@ -122,6 +122,8 @@ export type DisplayCommand =
       tile: number[];
       fg: Rgba;
       bg: Rgba;
+      /** Drawn in print and exports too (pattern fills of slides). */
+      paper?: boolean;
     };
 
 /** Blend modes of `bo_render::BlendMode` (ISO 32000-1 §11.3.5, Tables 136–137). */
@@ -304,6 +306,16 @@ export interface FormatState {
   picture?: PictureState | null;
   /** A picture the picture tools act on is at the selection (CORE-PIC-001). */
   pictureTools?: boolean;
+  /** A shape or text box is at the selection. */
+  shapeTools?: boolean;
+  /** A group of shapes is at the selection. */
+  groupTools?: boolean;
+  /** The picture, shape or group the Arrange commands act on (points, degrees). */
+  drawing?: { width: number; height: number; rotation: number; floating: boolean } | null;
+  /** The generated table the caret is in. */
+  reference?: 'TOC' | 'FIGURES' | 'INDEX' | 'TOA' | 'BIBLIOGRAPHY';
+  /** The document has footnotes or endnotes. */
+  notes?: boolean;
   /** A SmartArt is at the selection (CORE-SMART-005). */
   smartArt?: boolean;
   /** A chart is at the selection (CORE-CHART-007 in BlueDoc). */
@@ -1094,6 +1106,10 @@ export type EditCommand =
   | { cmd: 'selectDrawing'; selection: import('./picture').DocObject['selection'] }
   /** Selection pane: name, hide or show the drawing object at (`para`, `at`). */
   | { cmd: 'setDrawingLabel'; para: number; at: number; name?: string; hidden?: boolean }
+  /** Arrange › Group: floating shapes, text boxes and groups at [paragraph, offset]. */
+  | { cmd: 'groupDrawings'; at: [number, number][] }
+  /** Arrange › Ungroup: the group at the selection comes apart. */
+  | { cmd: 'ungroupDrawing' }
   | {
       cmd: 'setDrawingFrame';
       para: number;
@@ -2166,7 +2182,19 @@ export interface SlideShapeInfo {
   equation?: boolean;
 }
 
-export type SlideAlign = 'left' | 'center' | 'right' | 'justify';
+export type SlideAlign = 'left' | 'center' | 'right' | 'justify' | 'distribute';
+
+export type SlideTabAlign = 'left' | 'center' | 'right' | 'decimal';
+export interface SlideTabStop {
+  /** Points from the left edge of the text. */
+  pos: number;
+  align: SlideTabAlign;
+}
+/** Tab stops of a paragraph and the distance of the default ones (points). */
+export interface SlideTabs {
+  stops: SlideTabStop[];
+  every: number;
+}
 
 export interface SlideFormatState {
   hasText: boolean;
@@ -2202,6 +2230,7 @@ export interface SlideFormatState {
     spaceAfter: number | null;
     lineExact: number | null;
   };
+  tabs?: SlideTabs;
 }
 
 /** Text being edited inside a shape (offsets in UTF-16 code units). */
@@ -2232,6 +2261,7 @@ export type SlideTextFormat =
     }
   | { kind: 'size' | 'sizeBy'; points: number }
   | { kind: 'color' | 'highlight'; hex: string | null }
+  | { kind: 'themeColor'; highlight?: boolean; color: import('./slidePaint').SlidePaintColor }
   | { kind: 'font'; typeface: string }
   | { kind: 'align'; align: SlideAlign }
   | { kind: 'level'; delta: number }
@@ -2257,6 +2287,8 @@ export type SlideTextFormat =
         lineExact: number | null;
       };
     }
+  /** The tab stops, replacing those there are. */
+  | { kind: 'tabs'; values: SlideTabs }
   /** Proofing language (BCP 47); `null` = do not check spelling. */
   | { kind: 'lang'; lang: string | null }
   /** Text Shadow (outer shadow in the run's effects); toggles without `value`. */
@@ -3197,6 +3229,8 @@ export interface SlideEditResult {
   placeholderLooks?: import('./slideStyles').SlidePromptLook[];
   /** Shape id of each of them; `null`: another object lies over its middle. */
   placeholderIds?: (number | null)[];
+  /** Shape id of each of them, covered or not. */
+  placeholderShapes?: number[];
   dirty: number[];
   slidesChanged: boolean;
   modified: boolean;
@@ -3328,6 +3362,10 @@ export interface SlideEditResult {
   shapeFormat?: import('./slideStyles').SlideShapeFormat;
   /** Answer of `paintPalette`. */
   paintPalette?: import('./slidePaint').SlidePaintPalette;
+  /** Answer of `backgroundFormat`. */
+  backgroundFormat?: import('./slidePaint').SlideBackgroundFormat;
+  /** Answer of `textures`. */
+  textures?: import('./slidePaint').SlideTexture[];
 }
 
 // ---------------------------------------------------------------- services

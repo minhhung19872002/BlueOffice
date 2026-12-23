@@ -1,4 +1,4 @@
-/* Title bar: 40px on the chrome band — the app accent, or Mica on Windows 11 desktop
+/* Title bar: 40px on the chrome band — the app accent (page grey on the web)
    (docs/ui/DESIGN.md, ADR-0016). Colours come from the band tokens in theme.css. */
 .bar {
   display: flex;
@@ -26,7 +26,7 @@
   gap: var(--bo-space-2, 8px);
   font-weight: 600;
   white-space: nowrap;
-  /* The app mark: drawn on-accent over the accent band, in the accent over Mica. */
+  /* The app mark: drawn on-accent over the accent band, in the accent over the web's grey band. */
   --bo-app-accent: var(--bo-chrome-mark, var(--bo-app-accent-on));
   --bo-icon-on: var(--bo-chrome-mark-on, var(--bo-app-accent-strong));
 }
@@ -46,7 +46,7 @@
   border-bottom: 1px solid var(--bo-border);
 }
 
-.qatBelow .qatButton:hover:not(:disabled) {
+.qat.qatBelow .qatButton:hover:not(:disabled) {
   background: var(--bo-hover);
 }
 
@@ -66,17 +66,56 @@
   transition: background-color var(--bo-duration-fast, 120ms) var(--bo-ease, ease);
 }
 
-.qatButton:hover:not(:disabled) {
+/* The button component sets its own colours for a white surface, on the button and again on its
+   icon: these selectors are stronger, so that both follow the band (or the row below it). */
+.qat .qatButton,
+.qat .qatButton svg {
+  color: var(--bo-chrome-band-text);
+}
+
+.qat.qatBelow .qatButton,
+.qat.qatBelow .qatButton svg {
+  color: var(--bo-text);
+}
+
+/* Square, not the wide default of a text button. */
+.qat .qatButton {
+  min-width: 0;
+  width: var(--bo-control-h, 28px);
+  height: var(--bo-control-h, 28px);
+  padding: 0;
+}
+
+/* One colour on the band, colour icons of added commands included. */
+.qat:not(.qatBelow) .qatButton,
+.search {
+  --bo-ic-page: transparent;
+  --bo-ic-ink: currentColor;
+  --bo-ic-blue: currentColor;
+  --bo-ic-green: currentColor;
+  --bo-ic-orange: currentColor;
+  --bo-ic-soft: currentColor;
+  --bo-app-accent: currentColor;
+}
+
+.qat .qatButton:hover:not(:disabled) {
   background: var(--bo-chrome-band-hover);
 }
 
-.qatButton:active:not(:disabled) {
+.qat .qatButton:active:not(:disabled) {
   background: var(--bo-chrome-band-active);
 }
 
-.qatButton:disabled {
+.qat .qatButton:disabled {
+  background: transparent;
   opacity: 0.45;
   cursor: default;
+}
+
+/* Dimmed once, by the button. */
+.qat .qatButton:disabled svg {
+  filter: none;
+  opacity: 1;
 }
 
 .qatButton:focus-visible,
@@ -128,7 +167,7 @@
   min-width: 160px;
   border-radius: var(--bo-radius-sm, 4px);
   /* Accent band: a darker pill with a light edge keeps white text at 4.5:1 on every app accent
-     (a white tint over the BlueSheet teal gave 4.0:1, WCAG 1.4.3). Mica: a surface field. */
+     (a white tint over the BlueSheet teal gave 4.0:1, WCAG 1.4.3). */
   background: var(--bo-chrome-search-bg);
   box-shadow: inset 0 0 0 1px var(--bo-chrome-search-edge);
   cursor: text;
@@ -203,7 +242,7 @@
 }
 
 /* High contrast: the band is yellow on black text; hover uses a solid outline instead. */
-:global([data-theme='hc']) .qatButton:hover:not(:disabled),
+:global([data-theme='hc']) .qat .qatButton:hover:not(:disabled),
 :global([data-theme='hc']) .captionButton:hover,
 :global([data-theme='hc']) .captionButton[data-hover] {
   background: transparent;

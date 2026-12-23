@@ -122,6 +122,8 @@ struct Style {
     underline: bool,
     strike: bool,
     baseline: f64,
+    /// §21.1.2.3.4 highlight.
+    highlight: Option<Rgba>,
     /// Gradient / pattern / picture fill or outline of the glyphs (WordArt, CORE-SHAPE-002).
     fx: Option<Arc<RunFx>>,
     /// Text shadow (§20.1.8.49 outerShdw in the run's effectLst): offset (points) and colour.
@@ -129,6 +131,8 @@ struct Style {
     /// Bold asked of a family without a bold face (`rPr@b` on Calibri Light, Gabriola…):
     /// drawn emboldened on narrower advances, see [`SYNTH_BOLD_ADVANCE`].
     synth_bold: bool,
+    /// Space after each character, points (§21.1.2.3.9 rPr@spc, distributed lines).
+    track: f64,
 }
 
 /// Advance factor of simulated bold. Black-box measurement of the reference presentation
@@ -341,8 +345,13 @@ fn style_for(
         strike: rp.strike.as_deref().is_some_and(|s| s != "noStrike"),
         baseline: baseline * base * scale,
         fx: run_fx(rp),
+        highlight: rp
+            .highlight
+            .as_ref()
+            .map(|c| to_rgba(resolve(c, &env.colors))),
         shadow: run_shadow(rp, scale),
         synth_bold,
+        track: f64::from(rp.spc.unwrap_or(0)) / 100.0 * scale,
     })
 }
 
@@ -375,7 +384,240 @@ fn measure(fonts: &mut FontManager, st: &Style, text: &str) -> f64 {
     for (range, face) in fonts.itemize(st.face, text) {
         w += f64::from(fonts.measure(face, &text[range], st.size as f32));
     }
-    w * st.adv()
+    w *= st.adv();
+    if st.track != 0.0 {
+        w += st.track * clusters(fonts, st, text) as f64;
+    }
+    w
+}
+
+/// Characters of `text` as shaped (a letter and its marks count once): what
+/// [`Style::track`] is added to.
+fn clusters(fonts: &mut FontManager, st: &Style, text: &str) -> usize {
+    let mut n = 0;
+    for (range, face) in fonts.itemize(st.face, text) {
+        let mut last = None;
+        for g in fonts.shape(face, &text[range]).iter() {
+            if last != Some(g.cluster) {
+                n += 1;
+                last = Some(g.cluster);
+            }
+        }
+    }
+    n
+}
+
+/// Tab stops of a paragraph (§21.1.2.2.14 tabLst, §21.1.2.2.7 pPr@defTabSz), points from
+/// the left edge of the text.
+struct TabStops {
+    /// Position and alignment, by position.
+    own: Vec<(f64, TabAlign)>,
+    /// Distance of the default stops.
+    every: f64,
+}
+
+/// §21.1.10.61 ST_TextTabAlignType.
+#[derive(Clone, Copy, PartialEq)]
+enum TabAlign {
+    Left,
+    Center,
+    Right,
+    Decimal,
+}
+
+impl TabStops {
+    fn of(ppr: &ParaProps) -> TabStops {
+        let mut own: Vec<(f64, TabAlign)> = ppr
+            .tabs
+            .iter()
+            .flatten()
+            .filter_map(|t| {
+                let align = match t.algn.as_deref() {
+                    Some("ctr") => TabAlign::Center,
+                    Some("r") => TabAlign::Right,
+                    Some("dec") => TabAlign::Decimal,
+                    _ => TabAlign::Left,
+                };
+                Some((t.pos? as f64 / EMU_PT, align))
+            })
+            .collect();
+        // A hanging first line reaches the text of the paragraph with a tab.
+        let mar_l = ppr.mar_l.unwrap_or(0) as f64 / EMU_PT;
+        if ppr.indent.unwrap_or(0) < 0 && !own.iter().any(|(p, _)| (p - mar_l).abs() < 0.01) {
+            own.push((mar_l, TabAlign::Left));
+        }
+        own.sort_by(|a, b| a.0.total_cmp(&b.0));
+        TabStops {
+            own,
+            every: (ppr.def_tab_sz.unwrap_or(914_400) as f64 / EMU_PT).max(1.0),
+        }
+    }
+
+    /// The first stop right of `x`.
+    fn after(&self, x: f64) -> (f64, TabAlign) {
+        let own = self.own.iter().find(|(p, _)| *p > x + 0.01);
+        own.copied().unwrap_or_else(|| {
+            let n = ((x + 0.01) / self.every).floor() + 1.0;
+            (n * self.every, TabAlign::Left)
+        })
+    }
+}
+
+/// The line being filled: its pieces, and the last tab, whose width follows the text
+/// after it until the next one.
+#[derive(Default)]
+struct Filling {
+    pieces: Vec<Piece>,
+    width: f64,
+    tab: Option<OpenTab>,
+}
+
+struct OpenTab {
+    piece: usize,
+    /// Free space up to the stop.
+    room: f64,
+    align: TabAlign,
+    /// Width of the text after the tab.
+    text: f64,
+    /// Width up to the decimal sign, once met.
+    whole: Option<f64>,
+}
+
+impl Filling {
+    fn push(&mut self, mut p: Piece, start: f64, stops: &TabStops, fonts: &mut FontManager) {
+        if p.text == "\t" {
+            let x = start + self.width;
+            let (stop, align) = stops.after(x);
+            p.width = if align == TabAlign::Left {
+                stop - x
+            } else {
+                0.0
+            };
+            p.trailing = 0.0;
+            self.tab = (align != TabAlign::Left).then_some(OpenTab {
+                piece: self.pieces.len(),
+                room: stop - x,
+                align,
+                text: 0.0,
+                whole: None,
+            });
+        }
+        self.width += p.width;
+        if let Some(t) = self.tab.as_mut().filter(|t| t.piece < self.pieces.len()) {
+            if t.align == TabAlign::Decimal && t.whole.is_none() {
+                if let Some(i) = decimal_sign(&p.text) {
+                    t.whole = Some(t.text + measure(fonts, &p.style, &p.text[..i]));
+                }
+            }
+            t.text += p.width;
+            let before = match t.align {
+                TabAlign::Left => 0.0,
+                TabAlign::Center => (t.text - p.trailing) / 2.0,
+                TabAlign::Right => t.text - p.trailing,
+                TabAlign::Decimal => t.whole.unwrap_or(t.text - p.trailing),
+            };
+            let w = (t.room - before).max(0.0);
+            if let Some(tab) = self.pieces.get_mut(t.piece) {
+                self.width += w - tab.width;
+                tab.width = w;
+            }
+        }
+        self.pieces.push(p);
+    }
+
+    /// Width of the line once `word` is on it (trailing spaces and a tab at its end hang).
+    fn width_with(&self, word: &[Piece]) -> f64 {
+        let text: f64 = word
+            .iter()
+            .map(|p| if p.text == "\t" { 0.0 } else { p.width })
+            .sum::<f64>()
+            - word
+                .last()
+                .filter(|p| p.text != "\t")
+                .map_or(0.0, |p| p.trailing);
+        // The free space an aligned tab still gives up.
+        let slack = self.tab.as_ref().map_or(0.0, |t| {
+            let now = self.pieces.get(t.piece).map_or(0.0, |p| p.width);
+            match t.align {
+                TabAlign::Right => now.min(text),
+                TabAlign::Center => now.min(text / 2.0),
+                TabAlign::Decimal if t.whole.is_none() => now.min(text),
+                _ => 0.0,
+            }
+        });
+        self.width + text - slack
+    }
+
+    /// The pieces of the finished line; an aligned tab with no text after it reaches its stop.
+    fn take(&mut self) -> Vec<Piece> {
+        if let Some(t) = &self.tab {
+            if t.piece + 1 == self.pieces.len() {
+                if let Some(p) = self.pieces.last_mut() {
+                    p.width = t.room;
+                }
+            }
+        }
+        self.tab = None;
+        self.width = 0.0;
+        std::mem::take(&mut self.pieces)
+    }
+}
+
+/// Where the decimal sign of a number stands: the last `.` or `,` with a digit after it.
+fn decimal_sign(text: &str) -> Option<usize> {
+    let mut found = None;
+    let mut chars = text.char_indices().peekable();
+    while let Some((i, c)) = chars.next() {
+        if matches!(c, '.' | ',') && chars.peek().is_some_and(|(_, n)| n.is_ascii_digit()) {
+            found = Some(i);
+        }
+    }
+    found
+}
+
+/// Widen a line to `avail` (§21.1.10.59 ST_TextAlignType `just`, `dist`): at its spaces, or
+/// between all its characters. Text before a tab keeps its place.
+fn stretch(line: &mut Line, distribute: bool, fonts: &mut FontManager) {
+    let extra = line.avail - line.width;
+    let from = line
+        .pieces
+        .iter()
+        .rposition(|p| p.text == "\t")
+        .map_or(0, |i| i + 1);
+    let Some((last, pieces)) = line.pieces.get_mut(from..).and_then(<[_]>::split_last_mut) else {
+        return;
+    };
+    if extra <= 0.0 || last.math.is_some() || pieces.iter().any(|p| p.math.is_some()) {
+        return;
+    }
+    if distribute {
+        let end = last.text.trim_end().to_owned();
+        let count = |p: &Piece, fonts: &mut FontManager| clusters(fonts, &p.style, &p.text);
+        let inner: usize = pieces.iter().map(|p| count(p, fonts)).sum();
+        let tail = clusters(fonts, &last.style, &end);
+        let gaps = (inner + tail).saturating_sub(1);
+        if gaps == 0 {
+            return;
+        }
+        let add = extra / gaps as f64;
+        for p in pieces {
+            p.width += add * count(p, fonts) as f64;
+            p.style.track += add;
+        }
+        last.width += add * count(last, fonts) as f64;
+        last.style.track += add;
+    } else {
+        let gaps = pieces.iter().filter(|p| p.trailing > 0.0).count();
+        if gaps == 0 {
+            return;
+        }
+        let add = extra / gaps as f64;
+        for p in pieces.iter_mut().filter(|p| p.trailing > 0.0) {
+            p.width += add;
+            p.trailing += add;
+        }
+    }
+    line.width = line.avail;
 }
 
 fn spacing(s: Option<Spacing>, size: f64) -> f64 {
@@ -548,6 +790,8 @@ fn layout_paragraph(
             let mut brp = base.clone();
             brp.u = None;
             brp.strike = None;
+            brp.highlight = None;
+            brp.spc = None;
             if let Some(Some(f)) = &ppr.bu_font {
                 brp.latin = Some(f.clone());
             }
@@ -627,6 +871,19 @@ fn layout_paragraph(
         words.push((cur, false));
     }
 
+    // A line may break after every tab, also inside a row of them.
+    let words = words.into_iter().flat_map(|(pieces, forced)| {
+        let mut parts: Vec<(Vec<Piece>, bool)> = pieces
+            .split_inclusive(|p| p.text == "\t")
+            .map(|part| (part.to_vec(), false))
+            .collect();
+        match parts.last_mut() {
+            Some(last) => last.1 = forced,
+            None => parts.push((Vec::new(), forced)),
+        }
+        parts
+    });
+
     let algn = ppr.algn.clone().unwrap_or_else(|| "l".into());
     let pct = match ppr.ln_spc {
         Some(Spacing::Percent(p)) => Some((f64::from(p) / 100_000.0 - ln_reduction).max(0.1)),
@@ -646,8 +903,8 @@ fn layout_paragraph(
     let space_after = spacing(ppr.spc_aft, first_size);
 
     let mut lines: Vec<Line> = Vec::new();
-    let mut line_pieces: Vec<Piece> = Vec::new();
-    let mut line_w = 0.0;
+    let stops = TabStops::of(ppr);
+    let mut fill = Filling::default();
     let new_line_avail = |n: usize| {
         let start = if n == 0 {
             if bullet.is_some() {
@@ -660,55 +917,63 @@ fn layout_paragraph(
         };
         (start, (width - start - mar_r).max(1.0))
     };
-    let finish = |pieces: Vec<Piece>, lines: &mut Vec<Line>, fonts: &FontManager, forced: bool| {
-        let n = lines.len();
-        let (start, avail) = new_line_avail(n);
-        let mut asc: f64 = 0.0;
-        let mut desc: f64 = 0.0;
-        for p in &pieces {
-            let (a, d) = match &p.math {
-                Some(g) => (f64::from(g.asc), f64::from(g.desc)),
-                None => metrics(fonts, &p.style),
-            };
-            asc = asc.max(a);
-            desc = desc.max(d);
-        }
-        if pieces.is_empty() || pieces.iter().all(|p| p.text.is_empty()) {
-            if let Some(es) = &end_style {
-                let (a, d) = metrics(fonts, es);
+    let finish =
+        |mut pieces: Vec<Piece>, lines: &mut Vec<Line>, fonts: &FontManager, forced: bool| {
+            let n = lines.len();
+            let (start, avail) = new_line_avail(n);
+            let mut asc: f64 = 0.0;
+            let mut desc: f64 = 0.0;
+            for p in &pieces {
+                let (a, d) = match &p.math {
+                    Some(g) => (f64::from(g.asc), f64::from(g.desc)),
+                    None => metrics(fonts, &p.style),
+                };
                 asc = asc.max(a);
                 desc = desc.max(d);
             }
-        }
-        let natural = asc + desc;
-        let height = match (pct, ppr.ln_spc) {
-            (Some(p), _) => natural * p,
-            (None, Some(Spacing::Points(v))) => f64::from(v) / 100.0,
-            _ => natural,
+            if pieces.is_empty() || pieces.iter().all(|p| p.text.is_empty()) {
+                if let Some(es) = &end_style {
+                    let (a, d) = metrics(fonts, es);
+                    asc = asc.max(a);
+                    desc = desc.max(d);
+                }
+            }
+            let natural = asc + desc;
+            let height = match (pct, ppr.ln_spc) {
+                (Some(p), _) => natural * p,
+                (None, Some(Spacing::Points(v))) => f64::from(v) / 100.0,
+                _ => natural,
+            };
+            // A tab at the end of the line hangs over its edge.
+            if let Some((p, before)) = pieces.split_last_mut().filter(|(p, _)| p.text == "\t") {
+                let used: f64 = before.iter().map(|p| p.width).sum();
+                p.width = p.width.min((avail - used).max(0.0));
+            }
+            let width: f64 = pieces.iter().map(|p| p.width).sum::<f64>()
+                - pieces.last().map_or(0.0, |p| p.trailing);
+            lines.push(Line {
+                pieces,
+                width,
+                descent: desc,
+                height,
+                indent: start,
+                bullet: None,
+                bullet_x: mar_l + indent,
+                align: String::new(),
+                avail,
+                space_before: 0.0,
+                forced,
+            });
         };
-        let width: f64 =
-            pieces.iter().map(|p| p.width).sum::<f64>() - pieces.last().map_or(0.0, |p| p.trailing);
-        lines.push(Line {
-            pieces,
-            width,
-            descent: desc,
-            height,
-            indent: start,
-            bullet: None,
-            bullet_x: mar_l + indent,
-            align: String::new(),
-            avail,
-            space_before: 0.0,
-            forced,
-        });
-    };
     for (word, forced) in words {
         let ww: f64 = word.iter().map(|p| p.width).sum();
-        let wtrail = word.last().map_or(0.0, |p| p.trailing);
+        let wtrail = word.last().map_or(0.0, |p| match p.text.as_str() {
+            "\t" => p.width,
+            _ => p.trailing,
+        });
         let (_, avail) = new_line_avail(lines.len());
-        if wrap && !line_pieces.is_empty() && line_w + ww - wtrail > avail {
-            finish(std::mem::take(&mut line_pieces), &mut lines, fonts, false);
-            line_w = 0.0;
+        if wrap && !fill.pieces.is_empty() && fill.width_with(&word) > avail {
+            finish(fill.take(), &mut lines, fonts, false);
         }
         let (_, avail) = new_line_avail(lines.len());
         if wrap && ww - wtrail > avail && word.iter().all(|p| p.math.is_none()) {
@@ -722,36 +987,50 @@ fn layout_paragraph(
                 loop {
                     let (_, avail) = new_line_avail(lines.len());
                     let (head, more) =
-                        rest.next_line(avail - line_w, line_pieces.is_empty(), fonts);
+                        rest.next_line(avail - fill.width, fill.pieces.is_empty(), fonts);
                     if let Some(h) = head {
-                        line_w += h.width;
-                        line_pieces.push(h);
+                        let (start, _) = new_line_avail(lines.len());
+                        fill.push(h, start, &stops, fonts);
                     }
                     if !more {
                         break;
                     }
-                    finish(std::mem::take(&mut line_pieces), &mut lines, fonts, false);
-                    line_w = 0.0;
+                    finish(fill.take(), &mut lines, fonts, false);
                 }
             }
         } else {
-            line_w += ww;
-            line_pieces.extend(word);
+            let (start, _) = new_line_avail(lines.len());
+            for p in word {
+                fill.push(p, start, &stops, fonts);
+            }
         }
         if forced {
-            finish(std::mem::take(&mut line_pieces), &mut lines, fonts, true);
-            line_w = 0.0;
+            finish(fill.take(), &mut lines, fonts, true);
         }
     }
-    if !line_pieces.is_empty() || lines.is_empty() {
-        finish(line_pieces, &mut lines, fonts, false);
+    if !fill.pieces.is_empty() || lines.is_empty() {
+        finish(fill.take(), &mut lines, fonts, false);
     }
     if let Some(l) = lines.first_mut() {
         l.bullet = bullet;
         l.space_before = space_before;
     }
-    for l in &mut lines {
+    // §21.1.10.59: justified text leaves the last line and lines ended by a break as they
+    // are; distributed text stretches every line.
+    let count = lines.len();
+    for (i, l) in lines.iter_mut().enumerate() {
         l.align.clone_from(&algn);
+        // Only the spaces at the end of the line hang; the others are underlined.
+        let distribute = algn == "dist";
+        let just = matches!(algn.as_str(), "just" | "justLow" | "thaiDist");
+        if wrap && (distribute || (just && i + 1 < count && !l.forced)) {
+            stretch(l, distribute, fonts);
+        }
+        if let Some((_, inner)) = l.pieces.split_last_mut() {
+            for p in inner {
+                p.trailing = 0.0;
+            }
+        }
     }
     ParaLayout { lines, space_after }
 }
@@ -795,6 +1074,20 @@ fn push_piece(
     if seg.is_empty() {
         return;
     }
+    // A tab is a piece of its own: its width comes from the stops when the line is filled.
+    if seg.len() > 1 && seg.contains('\t') {
+        let map = SrcMap::new(seg, src);
+        let mut pos = 0;
+        for part in seg.split_inclusive('\t') {
+            let end = pos + part.len();
+            let text = part.trim_end_matches('\t');
+            let tab = pos + text.len();
+            push_piece(cur, text, st, fonts, map.range(pos, tab));
+            push_piece(cur, &seg[tab..end], st, fonts, map.range(tab, end));
+            pos = end;
+        }
+        return;
+    }
     let width = measure(fonts, st, seg);
     let trimmed = seg.trim_end();
     let trailing = if trimmed.len() == seg.len() {
@@ -821,6 +1114,7 @@ const LONG_WORD_CHARS: usize = 4096;
 fn prefix_advances(fonts: &mut FontManager, st: &Style, text: &str) -> Vec<f64> {
     let starts: Vec<usize> = text.char_indices().map(|(i, _)| i).collect();
     let mut per_char = vec![0.0f64; starts.len()];
+    let mut last = None;
     for (range, face) in fonts.itemize(st.face, text) {
         let upem = f64::from(fonts.info(face).units_per_em.max(1));
         let k = st.size / upem * st.adv();
@@ -829,6 +1123,10 @@ fn prefix_advances(fonts: &mut FontManager, st: &Style, text: &str) -> Vec<f64> 
             let ci = starts.partition_point(|&b| b <= byte).saturating_sub(1);
             if let Some(w) = per_char.get_mut(ci) {
                 *w += f64::from(g.x_advance) * k;
+                if last != Some(byte) {
+                    *w += st.track;
+                    last = Some(byte);
+                }
             }
         }
     }
@@ -1196,6 +1494,21 @@ pub(crate) fn draw_text_fx(
         if let Some(bu) = &line.bullet {
             emit(fonts, bu, pl.x0 + line.bullet_x, pl.baseline, out, &mut fx);
         }
+        // Highlights lie under all glyphs of the line: a letter may reach over its neighbour's.
+        let mut x = pl.x_start;
+        for p in &line.pieces {
+            if let (Some(color), true) = (p.style.highlight, p.width > 0.0) {
+                let (asc, desc) = metrics(fonts, &p.style);
+                out.push(Command::FillRect {
+                    x: x as f32,
+                    y: (pl.baseline - p.style.baseline - asc) as f32,
+                    w: p.width as f32,
+                    h: (asc + desc) as f32,
+                    color,
+                });
+            }
+            x += p.width;
+        }
         let mut x = pl.x_start;
         for p in &line.pieces {
             emit(fonts, p, x, pl.baseline, out, &mut fx);
@@ -1498,6 +1811,7 @@ fn emit(
         }
         return;
     }
+    // A tab has no glyph (its underline is drawn).
     let text = p.text.trim_end_matches(['\n', '\r']);
     if text.is_empty() {
         return;
@@ -1512,10 +1826,17 @@ fn emit(
         let shaped = fonts.shape(face, sub);
         let mut glyphs = Vec::with_capacity(shaped.len());
         let mut adv = 0.0_f64;
+        // Letter spacing so far.
+        let mut gap = 0.0_f64;
+        let mut last = None;
         for g in shaped.iter() {
+            if last.is_some_and(|c| c != g.cluster) {
+                gap += st.track;
+            }
+            last = Some(g.cluster);
             glyphs.push(Glyph(
                 g.glyph_id,
-                ((adv + f64::from(g.x_offset)) * k) as f32,
+                ((adv + f64::from(g.x_offset)) * k + gap) as f32,
                 (-f64::from(g.y_offset) * k) as f32,
                 g.cluster,
             ));
@@ -1566,7 +1887,7 @@ fn emit(
                 glyphs,
             });
         }
-        gx += adv * k;
+        gx += adv * k + gap + if last.is_some() { st.track } else { 0.0 };
     }
     let info = fonts.info(st.face);
     let upem = f64::from(info.units_per_em.max(1));
@@ -1599,11 +1920,13 @@ fn line_cmd(x1: f64, y: f64, x2: f64, width: f64, color: Rgba) -> Command {
 #[cfg(test)]
 mod tests {
     use super::{
-        auto_number, measure, push_piece, text_geometry, Piece, Style, TextEnv, TextGeometry,
-        WordCursor, GEOMETRY_MEASURES, LONG_WORD_CHARS,
+        auto_number, measure, push_piece, text_geometry, CaretLine, Piece, Style, TextEnv,
+        TextGeometry, WordCursor, GEOMETRY_MEASURES, LONG_WORD_CHARS,
     };
     use crate::inherit::TextStyleStack;
-    use bo_model::slide::{Attrs, BodyProps, Paragraph, RunProps, TextBody, TextFont, TextRun};
+    use bo_model::slide::{
+        Attrs, BodyProps, ParaProps, Paragraph, RunProps, TabStop, TextBody, TextFont, TextRun,
+    };
     use bo_render::Rgba;
     use bo_text::FontManager;
 
@@ -1622,6 +1945,8 @@ mod tests {
             fx: None,
             shadow: None,
             synth_bold: false,
+            highlight: None,
+            track: 0.0,
         };
         (fm, st)
     }
@@ -1744,6 +2069,140 @@ mod tests {
             fm,
         );
         (g, t.elapsed())
+    }
+
+    /// The lines of `runs` in a paragraph with `props`, in a box of 300 pt without insets.
+    fn lines_of(props: ParaProps, run: &RunProps, text: &str) -> Vec<CaretLine> {
+        let (mut fm, _) = fonts_and_style();
+        let body = TextBody {
+            body_pr: BodyProps {
+                l_ins: Some(0),
+                r_ins: Some(0),
+                ..BodyProps::default()
+            },
+            list_style: None,
+            paragraphs: vec![Paragraph {
+                props: Some(props),
+                runs: vec![TextRun::Run {
+                    props: RunProps {
+                        sz: Some(2000),
+                        latin: Some(TextFont {
+                            typeface: "Calibri".into(),
+                            attrs: Attrs::default(),
+                        }),
+                        ..run.clone()
+                    },
+                    text: text.to_owned(),
+                }],
+                end_props: None,
+            }],
+        };
+        let env = TextEnv {
+            theme: None,
+            colors: bo_drawingml::color::ColorContext::default(),
+            slide_number: 1,
+            part: "",
+            rels: &[],
+            followed: &[],
+        };
+        let rect = [0.0, 0.0, 300.0, 400.0];
+        let stack = TextStyleStack::default();
+        text_geometry(&body, &body.body_pr, &stack, rect, &env, &mut fm).lines
+    }
+
+    fn near(a: f64, b: f64) {
+        assert!((a - b).abs() < 0.05, "{a} is not {b}");
+    }
+
+    #[test]
+    fn text_stands_at_its_tab_stops() {
+        let stop = |pos: i64, algn: &str| TabStop {
+            pos: Some(pos * 12_700),
+            algn: Some(algn.into()),
+        };
+        let tabs = |t: Vec<TabStop>| ParaProps {
+            tabs: Some(t),
+            ..ParaProps::default()
+        };
+        let none = RunProps::default();
+        // Default stops, an inch apart; a second tab takes the next one.
+        let l = &lines_of(ParaProps::default(), &none, "a\tb\t\tc")[0];
+        near(l.xs[2], 72.0);
+        near(l.xs[5], 216.0);
+        // Own stops: left, centred, right; the default ones go on after them.
+        let l = &lines_of(tabs(vec![stop(50, "l")]), &none, "a\tb\tc")[0];
+        near(l.xs[2], 50.0);
+        near(l.xs[4], 72.0);
+        let l = &lines_of(
+            tabs(vec![stop(150, "ctr"), stop(280, "r")]),
+            &none,
+            "\tmiddle\tend",
+        )[0];
+        near(f64::midpoint(l.xs[1], l.xs[7]), 150.0);
+        near(l.xs[11], 280.0);
+        // The decimal signs stand under each other.
+        for text in ["\t7.25", "\t1,234.5", "\t12"] {
+            let l = &lines_of(tabs(vec![stop(100, "dec")]), &none, text)[0];
+            let sign = text.rfind('.').unwrap_or(text.len());
+            near(l.xs[sign], 100.0);
+        }
+        // A tab past the edge puts the text on the next line, a row of tabs too.
+        let l = lines_of(ParaProps::default(), &none, "a\t\t\t\t\tb");
+        assert_eq!(l.len(), 2);
+        assert!(l[0].xs.iter().all(|x| *x <= 300.01));
+        // Hanging indent: the first tab reaches the text.
+        let hang = ParaProps {
+            mar_l: Some(30 * 12_700),
+            indent: Some(-30 * 12_700),
+            ..ParaProps::default()
+        };
+        near(lines_of(hang, &none, "a\tb")[0].xs[2], 30.0);
+    }
+
+    #[test]
+    fn a_row_of_a_hundred_thousand_tabs_is_laid_out() {
+        let text = "\t".repeat(100_000);
+        let l = lines_of(ParaProps::default(), &RunProps::default(), &text);
+        assert_eq!(l.last().map(|l| l.end), Some(100_000));
+    }
+
+    #[test]
+    fn justified_and_distributed_lines_reach_the_edge() {
+        let text = "Several words that take more than one line of this narrow box";
+        let of = |algn: &str| {
+            let props = ParaProps {
+                algn: Some(algn.into()),
+                ..ParaProps::default()
+            };
+            lines_of(props, &RunProps::default(), text)
+        };
+        let (left, just, dist) = (of("l"), of("just"), of("dist"));
+        assert_eq!((left.len(), just.len(), dist.len()), (2, 2, 2));
+        let last = |l: &CaretLine| l.xs.last().copied().unwrap_or(0.0);
+        // The last letter ends at the edge, the space after it hangs.
+        let edge = |l: &CaretLine| l.xs[l.xs.len() - 2];
+        assert!(edge(&left[0]) < 299.0);
+        near(edge(&just[0]), 300.0);
+        // (The caret stands after the space of the last letter.)
+        let gap = (dist[0].xs[1] - left[0].xs[1]).max(0.0);
+        near(edge(&dist[0]), 300.0 + gap);
+        // Only distributing moves the letters of a word apart and stretches the last line.
+        near(just[0].xs[3], left[0].xs[3]);
+        assert!(dist[0].xs[3] > left[0].xs[3] + 0.1);
+        near(last(&just[1]), last(&left[1]));
+        assert!(last(&dist[1]) > 299.0);
+    }
+
+    #[test]
+    fn letters_are_spaced() {
+        let wide = RunProps {
+            spc: Some(300),
+            ..RunProps::default()
+        };
+        let a = &lines_of(ParaProps::default(), &RunProps::default(), "word")[0];
+        let b = &lines_of(ParaProps::default(), &wide, "word")[0];
+        near(b.xs[4] - a.xs[4], 12.0);
+        near(b.xs[1] - a.xs[1], 3.0);
     }
 
     /// Clicking into a text box of megabytes without a break opportunity (hostile files)

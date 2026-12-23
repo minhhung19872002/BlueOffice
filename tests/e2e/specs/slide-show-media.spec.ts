@@ -281,7 +281,7 @@ test('inserts a chart, edits its data, saves and reopens it editable', async ({ 
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/slide');
   await openDeck(page, bullets);
-  await page.getByRole('button', { name: '+ Thêm slide' }).click();
+  await page.keyboard.press('Control+m');
   await expect(page.getByTestId('slide-status')).toHaveText(/^Slide 2 \//);
   await page.getByRole('tab', { name: 'Chèn' }).click();
   await page.getByRole('button', { name: 'Biểu đồ', exact: true }).click();

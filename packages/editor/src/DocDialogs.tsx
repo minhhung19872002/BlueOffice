@@ -544,6 +544,117 @@ export function PicturePositionDialog({
   );
 }
 
+/** Size of the picture, shape or group at the selection (§20.4.2.7 extent, §20.1.7.6 rot). */
+export function DrawingSizeDialog({
+  drawing,
+  turns,
+  onReset,
+  run,
+  language,
+  onClose,
+}: {
+  drawing: NonNullable<FormatState['drawing']>;
+  /** It can be turned (a group cannot). */
+  turns: boolean;
+  /** Back to the picture's own size. */
+  onReset?: () => void;
+  run: Run;
+  language: string;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const [size, setSize] = useState({ width: drawing.width, height: drawing.height });
+  const [angle, setAngle] = useState(Math.round(drawing.rotation));
+  const [lock, setLock] = useState(true);
+  const side = (key: 'height' | 'width', twips: number) => {
+    const v = twips / 20;
+    const other = key === 'height' ? 'width' : 'height';
+    const k = v / drawing[key];
+    setSize({ ...size, [key]: v, ...(lock && v > 0 ? { [other]: drawing[other] * k } : {}) });
+  };
+  const apply = async () => {
+    const { width, height } = size;
+    if (width > 0 && height > 0 && (width !== drawing.width || height !== drawing.height)) {
+      await run({ cmd: 'pictureSize', width, height });
+    }
+    const degrees = angle - Math.round(drawing.rotation);
+    if (turns && degrees % 360 !== 0) await run({ cmd: 'pictureRotate', degrees });
+    onClose();
+  };
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={t('docRibbon.size.title')}
+      testId="drawing-size"
+      footer={
+        <>
+          {onReset && (
+            <button
+              type="button"
+              className={styles.dialogButton}
+              data-testid="drawing-size-reset"
+              onClick={() => {
+                onReset();
+                onClose();
+              }}
+            >
+              {t('docRibbon.size.reset')}
+            </button>
+          )}
+          <button type="button" className={styles.dialogButton} onClick={onClose}>
+            {t('security.cancel')}
+          </button>
+          <button
+            type="button"
+            className={styles.dialogPrimary}
+            data-testid="drawing-size-ok"
+            onClick={() => void apply()}
+          >
+            {t('pageSetup.ok')}
+          </button>
+        </>
+      }
+    >
+      <div className={styles.formGrid}>
+        {(['height', 'width'] as const).map((key) => (
+          <Length
+            key={key}
+            label={t(`docRibbon.${key}`)}
+            twips={Math.round(size[key] * 20)}
+            language={language}
+            onChange={(tw) => side(key, tw)}
+            testId={`drawing-${key}`}
+          />
+        ))}
+        {turns && (
+          <label className={styles.field}>
+            <span>{t('docRibbon.size.rotation')}</span>
+            <input
+              type="number"
+              min={-360}
+              max={360}
+              data-testid="drawing-rotation"
+              value={angle}
+              onChange={(e) => setAngle(Math.round(Number(e.target.value)) || 0)}
+            />
+            <span className={styles.unit}>°</span>
+          </label>
+        )}
+      </div>
+      <label>
+        <input
+          type="checkbox"
+          data-testid="drawing-lock"
+          checked={lock}
+          onChange={(e) => setLock(e.target.checked)}
+        />{' '}
+        {t('docRibbon.size.lock')}
+      </label>
+    </Dialog>
+  );
+}
+
 /** Table width and alignment (§17.4.63 tblW, §17.4.29 jc). */
 export function TablePropertiesDialog({
   format,

@@ -3561,7 +3561,6 @@
     "deleteSlide": "Delete slide",
     "moveSlideUp": "Move slide up",
     "moveSlideDown": "Move slide down",
-    "addSlide": "+ Add slide",
     "undo": "Undo",
     "redo": "Redo",
     "bold": "Bold",
@@ -3602,6 +3601,7 @@
     "delete": "Delete",
     "modified": "Modified",
     "notesPlaceholder": "Click to add notes",
+    "notesResize": "Height of the notes pane",
     "editor": "Slide editing area",
     "textEditor": "Edit shape text",
     "refused": "Cannot do that ({{code}})",
@@ -4479,7 +4479,10 @@
     "promptInsert": {
       "picture": "Insert Picture",
       "chart": "Insert Chart",
-      "table": "Insert Table"
+      "table": "Insert Table",
+      "diagram": "Insert Smart Diagram",
+      "icon": "Insert Icon",
+      "video": "Insert Video"
     }
   },
   "review": {
@@ -7200,7 +7203,31 @@
       "star5": "Five-point star",
       "heart": "Heart",
       "cloud": "Cloud",
-      "snip1Rect": "Snipped rectangle"
+      "snip1Rect": "Snipped rectangle",
+      "snip2SameRect": "Two snipped corners",
+      "round2SameRect": "Two rounded corners",
+      "rtTriangle": "Right triangle",
+      "parallelogram": "Parallelogram",
+      "trapezoid": "Trapezoid",
+      "heptagon": "Heptagon",
+      "decagon": "Decagon",
+      "plus": "Cross",
+      "donut": "Ring",
+      "frame": "Frame",
+      "teardrop": "Teardrop",
+      "sun": "Sun",
+      "rightArrow": "Right arrow",
+      "leftArrow": "Left arrow",
+      "upArrow": "Up arrow",
+      "downArrow": "Down arrow",
+      "leftRightArrow": "Left-right arrow",
+      "homePlate": "Pentagon arrow",
+      "chevron": "Chevron",
+      "star4": "Four-point star",
+      "star6": "Six-point star",
+      "star8": "Eight-point star",
+      "wedgeRectCallout": "Rectangular callout",
+      "wedgeEllipseCallout": "Oval callout"
     },
     "error": {
       "noPicture": "Select a picture first.",
@@ -7209,7 +7236,11 @@
       "badCrop": "That crop would leave nothing of the picture.",
       "badRatio": "That aspect ratio is not valid.",
       "badShape": "There is no such shape.",
-      "unsupported": "This is not available for this kind of document yet."
+      "unsupported": "This is not available for this kind of document yet.",
+      "cannotGroup": "Only floating shapes, text boxes and groups can be grouped. Give the object a text wrapping first.",
+      "groupPages": "Objects on different pages cannot be grouped.",
+      "noGroup": "Select a group first.",
+      "groupTurn": "A group cannot be turned. Ungroup it first."
     }
   },
   "charFx": {
@@ -8766,7 +8797,6 @@
     "tipWeb": "Making a PDF from a web page is not offered.",
     "tipOcr": "Text recognition (OCR) is not offered.",
     "tipScanner": "Scanning is not offered.",
-    "tipRearrange": "Drag pages in the page grid to rearrange them.",
     "pagesField": "Pages",
     "beforePage": "Before page",
     "movePages": "Move Pages",
@@ -12728,7 +12758,6 @@
     "copyPath": "Copy File Path",
     "showFolder": "Show in Folder",
     "commandLine": "Command Line Help",
-    "commandLineIntro": "BlueReader runs from a command prompt:",
     "setDefault": "Set to Default PDF Reader",
     "about": "About BlueReader"
   },
@@ -12775,8 +12804,8 @@
     "menu.quick18": "Customize Quick Access",
     "menu.docTabs18": "Open documents",
     "file.new18": "New blank PDF",
-    "help.manual": "User Manual: not included in this build",
-    "help.center": "Help Center: no support address is set in this build",
+    "help.manual": "User Manual: how to use BlueReader",
+    "help.center": "Help Center: questions and answers",
     "fill.check": "Check Mark",
     "fill.cross": "Cross Mark",
     "fill.dot": "Dot",
@@ -14005,6 +14034,28 @@
     "automatic": "Automatic",
     "shades": "Theme Colors",
     "standard": "Standard Colors"
+  },
+  "pdfEditor17": {
+    "rearrangeQ": "Pages will be rearranged by bookmark order, do you want to continue?",
+    "rearrangeTitle": "Rearrange Pages",
+    "dontAsk": "Don't ask again",
+    "inOrder": "The pages are in bookmark order already.",
+    "colors": "Colors",
+    "standardTab": "Standard",
+    "customTab": "Custom",
+    "colorsLabel": "Colors:",
+    "new": "New",
+    "current": "Current",
+    "red": "Red:",
+    "green": "Green:",
+    "blue": "Blue:",
+    "moreColors": "More Colors…",
+    "shapeStyle": "Shape Style",
+    "matchSize": "Match Size"
+  },
+  "pdfEditor18": {
+    "noColor": "No Color",
+    "select": "Select…"
   },
   "pdfFold21": {
     "tools": "Tools",
@@ -19082,6 +19133,15 @@
       "br": "Bottom right",
       "headingInline": "In Line with Text",
       "headingWrap": "With Text Wrapping"
+    },
+    "thisDevice": "This Device…",
+    "newEquation": "Insert New Equation",
+    "captureWindow": "Screen or Window…",
+    "size": {
+      "title": "Size",
+      "rotation": "Rotation:",
+      "lock": "Lock aspect ratio",
+      "reset": "Reset"
     }
   },
   "sheetConnections": {
@@ -19287,7 +19347,7 @@
     "nothingHere": "This object has no options here.",
     "solidFill": "Solid fill",
     "gradientFill": "Gradient fill",
-    "pictureFill": "Picture fill",
+    "pictureFill": "Picture or texture fill",
     "patternFill": "Pattern fill",
     "solidLine": "Solid line",
     "transparency": "Transparency",
@@ -19435,12 +19495,71 @@
       "shrink": "Shrink text on overflow",
       "resize": "Resize shape to fit text"
     },
+    "tabs": "Tabs…",
     "aligns": {
       "left": "Left",
       "center": "Centered",
       "right": "Right",
-      "justify": "Justified"
-    }
+      "justify": "Justified",
+      "distribute": "Distributed"
+    },
+    "textures": {
+      "paper": "Paper",
+      "parchment": "Parchment",
+      "canvas": "Canvas",
+      "linen": "Linen",
+      "denim": "Denim",
+      "sand": "Sand",
+      "cork": "Cork",
+      "granite": "Granite",
+      "marble": "White marble",
+      "greenMarble": "Green marble",
+      "oak": "Oak",
+      "walnut": "Walnut"
+    },
+    "texture": "Texture",
+    "fromClipboard": "Clipboard",
+    "noClipboardPicture": "There is no picture on the clipboard.",
+    "gradientLine": "Gradient line",
+    "compound": "Compound type",
+    "compounds": {
+      "sng": "Simple",
+      "dbl": "Double",
+      "thickThin": "Thick and thin",
+      "thinThick": "Thin and thick",
+      "tri": "Triple"
+    },
+    "innerShadows": "Inner",
+    "innerCenter": "Inside, all around",
+    "innerTo": "Inside, towards {{n}}°",
+    "scaleH": "Scale Height",
+    "scaleW": "Scale Width",
+    "lockAspect": "Lock aspect ratio",
+    "originalSize": "Original size: {{h}} high, {{w}} wide",
+    "reset": "Reset",
+    "columns": "Number of columns",
+    "columnGap": "Space between columns",
+    "formatPicture": "Format Picture",
+    "picture": "Picture",
+    "formatBackground": "Format Background",
+    "formatBackgroundMenu": "Format Background…",
+    "hideGraphics": "Hide background graphics",
+    "applyToAll": "Apply to All",
+    "resetBackground": "Reset Background",
+    "corrections": "Picture Corrections",
+    "pictureColor": "Picture Color",
+    "pictureTransparency": "Picture Transparency",
+    "crop": "Crop",
+    "sharpness": "Sharpness",
+    "brightness": "Brightness",
+    "contrast": "Contrast",
+    "saturation": "Saturation",
+    "recolor": "Recolor",
+    "brightnessContrast": "Brightness/Contrast",
+    "picturePosition": "Picture position",
+    "cropPosition": "Crop position",
+    "left": "Left",
+    "top": "Top"
   },
   "pictureStyles": {
     "quick": "Quick Styles",
@@ -19524,7 +19643,8 @@
       "picture": "Picture {{n}}",
       "shape": "Shape {{n}}",
       "textBox": "Text Box {{n}}",
-      "embedded": "Object {{n}}"
+      "embedded": "Object {{n}}",
+      "group": "Group {{n}}"
     },
     "noObjects": "This document has no pictures, shapes or text boxes.",
     "altHint": "Describe the picture for people who cannot see it",
@@ -19535,7 +19655,6 @@
     "hideAll": "Hide All",
     "rename": "Rename",
     "newName": "Name of {{name}}",
-    "inlineShown": "An object in line with the text cannot be hidden. Choose another text wrapping first.",
     "artistic": {
       "none": "No effect",
       "Marker": "Marker pen",

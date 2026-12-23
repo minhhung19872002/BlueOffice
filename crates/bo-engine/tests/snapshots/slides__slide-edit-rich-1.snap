@@ -21,6 +21,7 @@ transform [1.000 0.000 0.000 1.000 108.0 252.0]
   text 24.0pt 448.1,23.5 #595959ff "2026"
 pop transform
 transform [1.000 0.000 0.000 1.000 60.0 300.0]
+  rect 87.3,3.6 46.7x31.3 #ffff00ff
   text 18.0pt 7.2,28.9 #1f4e79ff "Định "
   text 18.0pt 46.5,28.9 #1f4e79ff "dạng"
   text 28.0pt 87.3,28.9 #000000ff "một"

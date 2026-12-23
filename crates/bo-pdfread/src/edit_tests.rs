@@ -4,7 +4,7 @@ use crate::tests::build_pdf;
 use bo_render::Command;
 
 /// `n` pages of 200 × 100 pt, page `i` showing "Page i".
-fn pages_pdf(n: usize) -> Vec<u8> {
+pub(crate) fn pages_pdf(n: usize) -> Vec<u8> {
     let kids: Vec<String> = (0..n).map(|i| format!("{} 0 R", 4 + 2 * i)).collect();
     let mut objs = vec![
         "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),

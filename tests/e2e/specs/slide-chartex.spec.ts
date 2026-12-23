@@ -21,7 +21,7 @@ test('inserts a waterfall chart on a slide, edits it, saves and reopens it as a 
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/slide');
   await openDeck(page, deck);
-  await page.getByRole('button', { name: '+ Thêm slide' }).click();
+  await page.keyboard.press('Control+m');
   await expect(page.getByTestId('slide-status')).toHaveText(/^Slide 2 \/ \d+$/);
 
   await page.getByRole('tab', { name: 'Chèn' }).click();

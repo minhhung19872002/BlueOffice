@@ -922,12 +922,12 @@ test('Screenshot inserts a picture of the picked screen', async ({ page }) => {
   const shot = () => canvas.screenshot();
   const before = await shot();
   await page.getByRole('tab', { name: 'Insert', exact: true }).click();
-  await page.locator('[data-command="insert.screenshot"]').first().click();
+  await runDocCommand(page, 'insert.screenshot');
   await expect.poll(async () => (await shot()).equals(before)).toBe(false);
   // Screen Clipping: drag over a part; the dialog closes with the part inserted.
   const after = await shot();
   await page.getByRole('tab', { name: 'Insert', exact: true }).click();
-  await page.locator('[data-command="insert.screenClipping"]').first().click();
+  await runDocCommand(page, 'insert.screenClipping');
   const area = page.getByTestId('screen-clip-area');
   await expect(area.locator('img')).toBeVisible();
   const box = (await area.boundingBox())!;
@@ -993,10 +993,19 @@ test('Update table of figures and update index refresh the fields', async ({ pag
   await page.getByTestId('new-document').click();
   await expect(page.getByTestId('caret')).toBeVisible();
   await page.getByRole('tab', { name: 'References', exact: true }).click();
-  for (const id of ['references.updateFigures', 'references.updateIndex']) {
-    await page.locator(`[data-command="${id}"]`).first().click();
-    await expect(page.getByTestId('status-info')).toHaveText(/updated/i);
+  const button = (id: string) => page.locator(`[data-command="${id}"]`).first();
+  // Nothing to update, no notes to show: grey, as in word processors.
+  for (const id of ['references.updateFigures', 'references.updateIndex', 'references.notes']) {
+    await expect(button(id)).toHaveAttribute('aria-disabled', 'true');
   }
+  await runDocCommand(page, 'references.insertIndex');
+  await page.getByTestId('index-ok').click();
+  // The caret stays in the new index, or one step before its end.
+  await page.keyboard.press('ArrowLeft');
+  await expect(button('references.updateIndex')).toHaveAttribute('aria-disabled', 'false');
+  await expect(button('references.updateFigures')).toHaveAttribute('aria-disabled', 'true');
+  await button('references.updateIndex').click();
+  await expect(page.getByTestId('status-info')).toHaveText(/updated/i);
 });
 
 // File › Options › Display: view toggles as checkboxes that follow the ribbon state.

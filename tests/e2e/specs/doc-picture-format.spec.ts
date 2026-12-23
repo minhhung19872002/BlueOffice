@@ -81,9 +81,9 @@ test('Picture Format sizes, places, hides and renames', async ({ page }) => {
   ).setFiles({ name: 'pyramid.obj', mimeType: 'model/obj', buffer: Buffer.from(OBJ) });
   const item = page.getByTestId('selection-item');
   await item.click();
-  // In line with the text: it cannot be hidden.
+  // In line with the text: it cannot be hidden, and has no layer.
   const eye = page.getByTestId('selection-eye');
-  await expect(eye).toBeDisabled();
+  await expect(eye).toHaveCount(0);
 
   await page
     .locator('[data-testid="ribbon"] [role="tab"][data-tab="pictureFormat"]')
@@ -96,11 +96,22 @@ test('Picture Format sizes, places, hides and renames', async ({ page }) => {
   await width.fill('2');
   await width.press('Enter');
   await expect(height).toHaveValue(new RegExp(`^${String(2 / ratio).slice(0, 3)}`));
+  await expect(page.locator('[data-command="picture.order.forward"]').first()).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  );
   await page.getByTestId('picture.artistic-menu').click();
+  await expect(page.locator('[data-artistic] img')).toHaveCount(23);
   await page.locator('[data-artistic="Blur"]').click();
+  await page.getByTestId('picture.crop-menu').click();
+  await page.getByTestId('picture-crop-shape-cloud').click();
+  await page.locator('[data-command="picture.sizeDialog"]').click();
+  await page.getByTestId('drawing-height').fill('1');
+  await page.getByTestId('drawing-size-ok').click();
+  await expect(height).toHaveValue('1');
   await page.getByTestId('picture.positionMenu-menu').click();
   await page.locator('[data-place="mc"]').click();
-  await expect(eye).toBeEnabled();
+  await expect(eye).toBeVisible();
   await eye.click();
   await expect(eye).toHaveAttribute('aria-label', 'Show Picture 1');
   await page.getByTestId('selection-show-all').click();

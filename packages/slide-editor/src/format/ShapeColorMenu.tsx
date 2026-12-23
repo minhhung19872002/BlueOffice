@@ -1,6 +1,6 @@
-/** Shape Fill ▾ and Shape Outline ▾: the colours of the theme, or none. */
+/** Colour menus of the ribbon (fill, outline, text, highlight, background): the theme's, or none. */
 import type { SlidePaintColor, SlidePaintPalette } from '@blueoffice/platform';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { ColorPalette } from './fields';
 import styles from './format.module.css';
 
@@ -9,12 +9,19 @@ export type PaletteLoader = () => Promise<SlidePaintPalette | null>;
 export function ShapeColorMenu({
   load,
   none,
+  standard,
   onPick,
+  onMore,
+  children,
 }: {
   load: PaletteLoader;
   /** Name of the choice without a colour. */
-  none: string;
+  none?: string;
+  standard?: readonly string[];
   onPick: (c: SlidePaintColor | null) => void;
+  onMore?: () => void;
+  /** More of the menu. */
+  children?: ReactNode;
 }) {
   const [palette, setPalette] = useState<SlidePaintPalette | null>(null);
   useEffect(() => {
@@ -29,16 +36,25 @@ export function ShapeColorMenu({
   }, [load]);
   return (
     <div>
-      <ColorPalette palette={palette} value={null} onPick={onPick} />
-      <button
-        type="button"
-        className={styles.none}
-        data-color="none"
-        onMouseDown={(e) => e.preventDefault()}
-        onClick={() => onPick(null)}
-      >
-        {none}
-      </button>
+      <ColorPalette
+        palette={palette}
+        value={null}
+        standard={standard}
+        onPick={onPick}
+        onMore={onMore}
+      />
+      {none && (
+        <button
+          type="button"
+          className={styles.none}
+          data-color="none"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => onPick(null)}
+        >
+          {none}
+        </button>
+      )}
+      {children}
     </div>
   );
 }

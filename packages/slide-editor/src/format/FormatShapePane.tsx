@@ -15,14 +15,14 @@ import type {
   SlidePaintStop,
   SlidePaintTextBox,
   SlidePaintTile,
+  SlideTexture,
   SlideShapeBox,
   SlideShapeFormat,
 } from '@blueoffice/platform';
 import { REFLECTION_PRESETS, ROTATION_PRESETS, SOFT_EDGE_PRESETS } from '@blueoffice/ui';
 import {
   AlignVerticalJustifyCenter,
-  ChevronDown,
-  ChevronRight,
+  Image as ImageIcon,
   Minus,
   Move,
   PaintBucket,
@@ -38,68 +38,20 @@ import {
   Gallery,
   NumberField,
   Radios,
+  Section,
   Tiles,
   cssOf,
+  drawn,
   lengthUnit,
+  paneKeys,
   roundTo,
+  scheme,
 } from './fields';
 import styles from './format.module.css';
+import { PicturePage } from './PicturePage';
 
 type Query = (cmd: SlideCommand) => Promise<SlideEditResult | null>;
 type T = ReturnType<typeof useTranslation>['t'];
-
-const scheme = (name: string, lumMod?: number, lumOff?: number): SlidePaintColor => ({
-  rgb: '',
-  scheme: name,
-  ...(lumMod === undefined ? {} : { lumMod }),
-  ...(lumOff === undefined ? {} : { lumOff }),
-  transparency: 0,
-});
-
-/** `c` as the palette draws it (a colour made here has no `rgb` yet). */
-function drawn(c: SlidePaintColor, palette: SlidePaintPalette | null): SlidePaintColor {
-  if (c.rgb) return c;
-  const same = palette?.theme
-    .flatMap((x) => x.colors)
-    .find((x) => x.scheme === c.scheme && x.lumMod === c.lumMod && x.lumOff === c.lumOff);
-  return { ...c, rgb: same?.rgb ?? '808080' };
-}
-
-/** A section that folds away. */
-function Section({
-  id,
-  title,
-  open: first = false,
-  children,
-}: {
-  id: string;
-  title: string;
-  open?: boolean;
-  children: ReactNode;
-}) {
-  const [open, setOpen] = useState(first);
-  const body = useId();
-  return (
-    <section className={styles.section}>
-      <button
-        type="button"
-        className={styles.fold}
-        data-testid={`format-section-${id}`}
-        aria-expanded={open}
-        aria-controls={body}
-        onClick={() => setOpen((o) => !o)}
-      >
-        {open ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
-        {title}
-      </button>
-      {open && (
-        <div id={body} className={styles.body}>
-          {children}
-        </div>
-      )}
-    </section>
-  );
-}
 
 // ------------------------------------------------------------------------ Fill
 
@@ -173,12 +125,15 @@ function GradientFields({
   fill,
   palette,
   set,
+  background,
 }: {
   id: string;
   t: T;
   fill: Gradient;
   palette: SlidePaintPalette | null;
   set: (f: Gradient) => void;
+  /** Of a slide: nothing it could turn with. */
+  background?: boolean;
 }) {
   const [at, setAt] = useState(0);
   const bar = useRef<HTMLDivElement>(null);
@@ -398,12 +353,14 @@ function GradientFields({
         slider={100}
         onChange={(transparency) => change(i, { color: { ...stop.color, transparency } })}
       />
-      <Check
-        id={`${id}-rotate`}
-        label={t('slideFormat.rotateWithShape')}
-        checked={fill.rotate}
-        onChange={(rotate) => set({ ...fill, rotate })}
-      />
+      {!background && (
+        <Check
+          id={`${id}-rotate`}
+          label={t('slideFormat.rotateWithShape')}
+          checked={fill.rotate}
+          onChange={(rotate) => set({ ...fill, rotate })}
+        />
+      )}
     </>
   );
 }
@@ -434,19 +391,83 @@ function PatternFace({ tile, fg, bg }: { tile: number[]; fg: string; bg: string 
 const TILE: SlidePaintTile = { tx: 0, ty: 0, sx: 100, sy: 100, algn: 'tl', flip: 'none' };
 const ALIGNMENTS = ['tl', 't', 'tr', 'l', 'ctr', 'r', 'bl', 'b', 'br'] as const;
 
+type Picture = Extract<SlidePaintFill, { kind: 'picture' }>;
+
+const PICTURE: Picture = {
+  kind: 'picture',
+  offsets: [0, 0, 0, 0],
+  transparency: 0,
+  rotate: true,
+};
+
+/** Where a picture fill takes its picture from. */
+export interface PictureSources {
+  query: Query;
+  /** A picture file as base64; `null` when none is chosen. */
+  file: () => Promise<string | null>;
+  /** The picture on the clipboard; `null` when there is none. */
+  clipboard?: () => Promise<string | null>;
+}
+
+/** The textures as tiles, asked for when the gallery opens. */
+function TextureTiles({
+  t,
+  query,
+  onPick,
+}: {
+  t: T;
+  query: Query;
+  onPick: (x: SlideTexture) => void;
+}) {
+  const [list, setList] = useState<SlideTexture[]>([]);
+  useEffect(() => {
+    let live = true;
+    void query({ cmd: 'textures' }).then((r) => live && setList(r?.textures ?? []));
+    return () => {
+      live = false;
+    };
+  }, [query]);
+  return (
+    <div className={styles.textures}>
+      <Tiles
+        columns={4}
+        onPick={onPick}
+        items={list.map((x) => ({
+          id: x.id,
+          label: t(`slideFormat.textures.${x.id}`),
+          value: x,
+          face: (
+            <span
+              className={styles.texture}
+              style={{ backgroundImage: `url(data:image/png;base64,${x.png})` }}
+            />
+          ),
+        }))}
+      />
+    </div>
+  );
+}
+
 function PictureFields({
   id,
   t,
   fill,
   set,
-  pick,
+  sources,
+  background,
 }: {
   id: string;
   t: T;
-  fill: Extract<SlidePaintFill, { kind: 'picture' }>;
+  fill: Picture;
   set: (f: SlidePaintFill) => void;
-  pick: () => void;
+  sources: PictureSources;
+  /** Of a slide: nothing it could turn with. */
+  background?: boolean;
 }) {
+  const from = (ask: () => Promise<string | null>) => () =>
+    void ask().then((data) => {
+      if (data) set({ ...fill, data });
+    });
   const tile = fill.tile;
   const num = (
     k: 'tx' | 'ty' | 'sx' | 'sy',
@@ -483,12 +504,33 @@ function PictureFields({
   );
   return (
     <>
-      <div className={styles.row}>
-        <span>{t('slideFormat.pictureSource')}</span>
-        <button type="button" data-testid={`${id}-insert`} onClick={pick}>
+      <div className={styles.stopsHead}>{t('slideFormat.pictureSource')}</div>
+      <div className={styles.sources}>
+        <button type="button" data-testid={`${id}-insert`} onClick={from(sources.file)}>
           {t('slideFormat.insertPicture')}
         </button>
+        {sources.clipboard && (
+          <button type="button" data-testid={`${id}-clipboard`} onClick={from(sources.clipboard)}>
+            {t('slideFormat.fromClipboard')}
+          </button>
+        )}
       </div>
+      <Gallery
+        id={`${id}-texture`}
+        label={t('slideFormat.texture')}
+        face={<span className={styles.chip} />}
+      >
+        {(close) => (
+          <TextureTiles
+            t={t}
+            query={sources.query}
+            onPick={(x) => {
+              close();
+              set({ ...fill, data: x.png, tile: tile ?? TILE });
+            }}
+          />
+        )}
+      </Gallery>
       <NumberField
         id={`${id}-transparency`}
         label={t('slideFormat.transparency')}
@@ -540,12 +582,14 @@ function PictureFields({
           {edge(3, t('slideFormat.offsetBottom'))}
         </>
       )}
-      <Check
-        id={`${id}-rotate`}
-        label={t('slideFormat.rotateWithShape')}
-        checked={fill.rotate}
-        onChange={(rotate) => set({ ...fill, rotate })}
-      />
+      {!background && (
+        <Check
+          id={`${id}-rotate`}
+          label={t('slideFormat.rotateWithShape')}
+          checked={fill.rotate}
+          onChange={(rotate) => set({ ...fill, rotate })}
+        />
+      )}
     </>
   );
 }
@@ -582,13 +626,14 @@ function fillOfKind(kind: SlidePaintFill['kind'], from: SlidePaintFill): SlidePa
   }
 }
 
-function FillFields({
+export function FillFields({
   id,
   t,
   fill,
   palette,
   set,
-  pickPicture,
+  sources,
+  background,
 }: {
   id: string;
   t: T;
@@ -596,7 +641,9 @@ function FillFields({
   palette: SlidePaintPalette | null;
   set: (f: SlidePaintFill) => void;
   /** Left out: text, which takes no picture. */
-  pickPicture?: () => void;
+  sources?: PictureSources;
+  /** Of a slide, which always has one. */
+  background?: boolean;
 }) {
   const pattern = fill.kind === 'pattern' ? fill : null;
   return (
@@ -606,15 +653,21 @@ function FillFields({
         label={t('slideFormat.fillKind')}
         value={fill.kind === 'group' ? null : fill.kind}
         options={[
-          ['none', t('slideFormat.noFill')],
+          ...(background ? [] : ([['none', t('slideFormat.noFill')]] as const)),
           ['solid', t('slideFormat.solidFill')],
           ['gradient', t('slideFormat.gradientFill')],
-          ...(pickPicture ? ([['picture', t('slideFormat.pictureFill')]] as const) : []),
+          ...(sources ? ([['picture', t('slideFormat.pictureFill')]] as const) : []),
           ['pattern', t('slideFormat.patternFill')],
         ]}
         onChange={(kind) => {
-          if (kind === 'picture') pickPicture?.();
-          else set(fillOfKind(kind, fill));
+          if (kind !== 'picture') set(fillOfKind(kind, fill));
+          else if (sources)
+            // The first texture, until another picture is chosen.
+            void sources.query({ cmd: 'textures' }).then(async (r) => {
+              const first = r?.textures?.[0]?.png;
+              const data = first ?? (await sources.file());
+              if (data) set({ ...PICTURE, data, ...(first ? { tile: TILE } : {}) });
+            });
         }}
       />
       {fill.kind !== 'none' && fill.kind !== 'group' && <hr />}
@@ -628,10 +681,24 @@ function FillFields({
         />
       )}
       {fill.kind === 'gradient' && (
-        <GradientFields id={id} t={t} fill={fill} palette={palette} set={set} />
+        <GradientFields
+          id={id}
+          t={t}
+          fill={fill}
+          palette={palette}
+          set={set}
+          background={background}
+        />
       )}
-      {fill.kind === 'picture' && pickPicture && (
-        <PictureFields id={id} t={t} fill={fill} set={set} pick={pickPicture} />
+      {fill.kind === 'picture' && sources && (
+        <PictureFields
+          id={id}
+          t={t}
+          fill={fill}
+          set={set}
+          sources={sources}
+          background={background}
+        />
       )}
       {pattern && (
         <>
@@ -730,10 +797,55 @@ const dashFace = (dash: string) => (
   </svg>
 );
 
+/** Compound lines and the strips they are drawn as: top and height in a 12 px box. */
+const COMPOUNDS = [
+  ['sng', [[3, 6]]],
+  [
+    'dbl',
+    [
+      [2, 3],
+      [7, 3],
+    ],
+  ],
+  [
+    'thickThin',
+    [
+      [2, 5],
+      [9, 2],
+    ],
+  ],
+  [
+    'thinThick',
+    [
+      [1, 2],
+      [5, 5],
+    ],
+  ],
+  [
+    'tri',
+    [
+      [1, 2],
+      [4.5, 3],
+      [9, 2],
+    ],
+  ],
+] as const;
+
+const compoundFace = (kind: string) => (
+  <svg width="64" height="12" aria-hidden="true">
+    {COMPOUNDS.find(([k]) => k === kind)?.[1].map(([y, h]) => (
+      <rect key={y} x="2" y={y} width="60" height={h} fill="currentColor" />
+    ))}
+  </svg>
+);
+
 const ARROWS = ['none', 'triangle', 'arrow', 'stealth', 'diamond', 'oval'] as const;
 const ARROW_SIZES = (['sm', 'med', 'lg'] as const).flatMap((w) =>
   (['sm', 'med', 'lg'] as const).map((len) => `${w}-${len}` as const),
 );
+
+/** A line that had none starts from the first accent. */
+const NEW_LINE: SlidePaintFill = { kind: 'solid', color: scheme('accent1') };
 
 function LineFields({
   id,
@@ -752,6 +864,7 @@ function LineFields({
   set: (l: Partial<SlidePaintLine>) => void;
 }) {
   const color = line.fill.kind === 'solid' ? line.fill.color : null;
+  const gradient = line.fill.kind === 'gradient' ? line.fill : null;
   const end = (k: 'head' | 'tail') => {
     const a = line[k];
     return (
@@ -784,25 +897,40 @@ function LineFields({
       <Radios
         name={id}
         label={t('slideFormat.lineKind')}
-        value={line.fill.kind === 'none' ? 'none' : line.fill.kind === 'solid' ? 'solid' : null}
+        value={line.fill.kind === 'none' ? 'none' : color ? 'solid' : gradient && 'gradient'}
         options={[
           ['none', t('slideFormat.noLine')],
           ['solid', t('slideFormat.solidLine')],
+          ...(text ? [] : ([['gradient', t('slideFormat.gradientLine')]] as const)),
         ]}
         onChange={(kind) =>
-          set({ fill: kind === 'none' ? { kind } : { kind, color: color ?? scheme('accent1') } })
+          set({
+            fill:
+              line.fill.kind === 'none' ? fillOfKind(kind, NEW_LINE) : fillOfKind(kind, line.fill),
+          })
         }
       />
-      {color && (
+      {(color || gradient) && (
         <>
           <hr />
-          <SolidFields
-            id={id}
-            t={t}
-            color={color}
-            palette={palette}
-            set={(c) => set({ fill: { kind: 'solid', color: c } })}
-          />
+          {color && (
+            <SolidFields
+              id={id}
+              t={t}
+              color={color}
+              palette={palette}
+              set={(c) => set({ fill: { kind: 'solid', color: c } })}
+            />
+          )}
+          {gradient && (
+            <GradientFields
+              id={id}
+              t={t}
+              fill={gradient}
+              palette={palette}
+              set={(fill) => set({ fill })}
+            />
+          )}
           <NumberField
             id={`${id}-width`}
             label={t('slideFormat.width')}
@@ -813,6 +941,30 @@ function LineFields({
             step={0.25}
             onChange={(width) => set({ width })}
           />
+          {!text && (
+            <Gallery
+              id={`${id}-compound`}
+              label={t('slideFormat.compound')}
+              face={compoundFace(line.compound)}
+            >
+              {(close) => (
+                <Tiles
+                  columns={1}
+                  onPick={(compound: SlidePaintLine['compound']) => {
+                    close();
+                    set({ compound });
+                  }}
+                  items={COMPOUNDS.map(([k]) => ({
+                    id: k,
+                    label: t(`slideFormat.compounds.${k}`),
+                    value: k,
+                    on: k === line.compound,
+                    face: compoundFace(k),
+                  }))}
+                />
+              )}
+            </Gallery>
+          )}
           <Gallery
             id={`${id}-dash`}
             label={t('slideFormat.dash')}
@@ -873,6 +1025,13 @@ const SHADOW: Effect<'shadow'> = {
   angle: 45,
   distance: 3,
 };
+const INNER: Effect<'shadow'> = {
+  ...SHADOW,
+  inner: true,
+  color: { rgb: '000000', transparency: 50 },
+  blur: 5,
+  distance: 4,
+};
 /** Where the shadow falls: the eight directions around the shape, and behind it. */
 const SHADOWS = [45, 90, 135, 0, null, 180, 315, 270, 225];
 
@@ -912,20 +1071,32 @@ function EffectFields({
     kind: E['kind'],
     columns: number,
     items: { id: string; label: string; value: E; face: ReactNode }[],
+    more?: { label: string; items: typeof items },
   ) {
     return (
       <Gallery id={`format-${kind}-presets`} label={t('slideFormat.presets')} face={box({})}>
-        {(close) => (
-          <Tiles
-            columns={columns}
-            items={[{ ...none, value: null as E | null }, ...items]}
-            onPick={(e) => {
-              close();
-              if (e) set(e);
-              else clear(kind);
-            }}
-          />
-        )}
+        {(close) => {
+          const onPick = (e: E | null) => {
+            close();
+            if (e) set(e);
+            else clear(kind);
+          };
+          return (
+            <>
+              <Tiles
+                columns={columns}
+                items={[{ ...none, value: null as E | null }, ...items]}
+                onPick={onPick}
+              />
+              {more && (
+                <>
+                  <div className={styles.heading}>{more.label}</div>
+                  <Tiles columns={columns} items={more.items} onPick={onPick} />
+                </>
+              )}
+            </>
+          );
+        }}
       </Gallery>
     );
   }
@@ -938,6 +1109,7 @@ function EffectFields({
     unit: string,
     max: number,
     min = 0,
+    disabled = false,
   ) {
     const read = (x: SlidePaintEffect) =>
       key === 'color'
@@ -954,6 +1126,7 @@ function EffectFields({
         min={min}
         max={max}
         slider={unit === '°' ? 359 : Math.min(max, 200)}
+        disabled={disabled}
         onChange={(v) => {
           const x = e ?? base;
           if (key === 'color' && 'color' in x)
@@ -986,6 +1159,22 @@ function EffectFields({
               }),
             };
           }),
+          {
+            label: t('slideFormat.innerShadows'),
+            items: SHADOWS.map((a) => {
+              const rad = ((a ?? 0) * Math.PI) / 180;
+              const d = a === null ? 0 : 3;
+              return {
+                id: a === null ? 'inner-center' : `inner-${a}`,
+                label:
+                  a === null ? t('slideFormat.innerCenter') : t('slideFormat.innerTo', { n: a }),
+                value: a === null ? { ...INNER, blur: 9, distance: 0 } : { ...INNER, angle: a },
+                face: box({
+                  boxShadow: `inset ${(d * Math.cos(rad)).toFixed(1)}px ${(d * Math.sin(rad)).toFixed(1)}px 3px rgb(0 0 0 / 55%)`,
+                }),
+              };
+            }),
+          },
         )}
         <ColorField
           id="format-shadow-rgb"
@@ -995,7 +1184,7 @@ function EffectFields({
           onChange={(color) => set({ ...(shadow ?? SHADOW), color })}
         />
         {num(shadow, SHADOW, 'color', t('slideFormat.transparency'), '%', 100)}
-        {num(shadow, SHADOW, 'size', t('slideFormat.effectSize'), '%', 200, 1)}
+        {num(shadow, SHADOW, 'size', t('slideFormat.effectSize'), '%', 200, 1, !!shadow?.inner)}
         {num(shadow, SHADOW, 'blur', t('slideFormat.blur'), 'pt', 100)}
         {num(shadow, SHADOW, 'angle', t('slideFormat.angle'), '°', 359.9)}
         {num(shadow, SHADOW, 'distance', t('slideFormat.distance'), 'pt', 200)}
@@ -1106,13 +1295,13 @@ function EffectFields({
 
 function SizeFields({
   t,
-  b,
+  f,
   slide,
   unit,
   run,
 }: {
   t: T;
-  b: SlideShapeBox;
+  f: SlideShapeFormat;
   /** Width and height of the slide. */
   slide: readonly [number, number];
   unit: ReturnType<typeof lengthUnit>;
@@ -1122,8 +1311,32 @@ function SizeFields({
     x: 'corner',
     y: 'corner',
   });
-  const set = (patch: Partial<SlideShapeBox>) =>
+  const b = f.box;
+  const lock = f.lockAspect && b.w > 0 && b.h > 0;
+  // 100 %: the size in the file of a picture, else the size when the pane met the object.
+  const [met] = useState([b.w, b.h] as const);
+  const full = f.original ?? met;
+  const set = (patch: Partial<SlideShapeBox>) => {
+    const { w, h } = patch;
+    if (lock && w !== undefined && h === undefined) patch = { w, h: (b.h * w) / b.w };
+    else if (lock && h !== undefined && w === undefined) patch = { h, w: (b.w * h) / b.h };
     run({ cmd: 'setShapeBox', box: { ...b, ...patch } });
+  };
+  const scale = (k: 'w' | 'h', label: string) => {
+    const whole = full[k === 'w' ? 0 : 1];
+    return (
+      <NumberField
+        id={`format-scale-${k}`}
+        label={label}
+        value={whole > 0 ? roundTo((b[k] / whole) * 100, 0) : null}
+        unit="%"
+        min={1}
+        max={10000}
+        disabled={whole <= 0}
+        onChange={(v) => set({ [k]: (whole * v) / 100 })}
+      />
+    );
+  };
   const length = (k: 'x' | 'y' | 'w' | 'h', label: string) => {
     const zero =
       k === 'x' && from.x === 'center'
@@ -1170,6 +1383,34 @@ function SizeFields({
           max={360}
           onChange={(rot) => set({ rot })}
         />
+        {scale('h', t('slideFormat.scaleH'))}
+        {scale('w', t('slideFormat.scaleW'))}
+        <Check
+          id="format-lock-aspect"
+          label={t('slideFormat.lockAspect')}
+          checked={f.lockAspect}
+          onChange={(on) => run({ cmd: 'setLockAspect', on })}
+        />
+        {f.original && (
+          <div className={styles.row}>
+            <span data-testid="format-original">
+              {t('slideFormat.originalSize', {
+                h: `${roundTo(f.original[1] / unit.per)}${unit.label}`,
+                w: `${roundTo(f.original[0] / unit.per)}${unit.label}`,
+              })}
+            </span>
+            <button
+              type="button"
+              data-testid="format-reset-size"
+              onClick={() => {
+                const [w, h] = full;
+                set({ w, h });
+              }}
+            >
+              {t('slideFormat.reset')}
+            </button>
+          </div>
+        )}
       </Section>
       <Section id="position" title={t('slideFormat.position')} open>
         {length('x', t('slideFormat.x'))}
@@ -1260,19 +1501,39 @@ function TextBoxFields({
         checked={b.wrap}
         onChange={(wrap) => set({ wrap })}
       />
+      <NumberField
+        id="format-columns"
+        label={t('slideFormat.columns')}
+        value={b.columns}
+        min={1}
+        max={16}
+        onChange={(n) => set({ columns: Math.round(n) })}
+      />
+      <NumberField
+        id="format-column-gap"
+        label={t('slideFormat.columnGap')}
+        value={roundTo(b.columnGap / unit.per)}
+        unit={unit.label}
+        min={0}
+        max={50}
+        step={unit.step}
+        disabled={b.columns < 2}
+        onChange={(v) => set({ columnGap: v * unit.per })}
+      />
     </>
   );
 }
 
 // ------------------------------------------------------------------------ Pane
 
-type Page = 'paint' | 'effects' | 'size' | 'textPaint' | 'textBox';
+type Page = 'paint' | 'effects' | 'size' | 'picture' | 'textPaint' | 'textBox';
 
 export function FormatShapePane({
   edit,
   query,
   run,
   pickPicture,
+  clipboardPicture,
   slideSize = [960, 540],
 }: {
   /** Asked again whenever the engine answers an edit. */
@@ -1281,6 +1542,8 @@ export function FormatShapePane({
   run: (cmd: SlideCommand) => void;
   /** A picture file as base64; `null` when none is chosen. */
   pickPicture: () => Promise<string | null>;
+  /** The picture on the clipboard. */
+  clipboardPicture?: () => Promise<string | null>;
   /** Points. */
   slideSize?: readonly [number, number];
 }) {
@@ -1314,7 +1577,8 @@ export function FormatShapePane({
   }, [query, theme, changed]);
   if (!f) return <p className={styles.hint}>{t('slideFormat.selectOne')}</p>;
   // Another object may have no text.
-  const page = f.text || !chosen.startsWith('text') ? chosen : 'paint';
+  const lost = chosen.startsWith('text') ? !f.text : chosen === 'picture' && !f.original;
+  const page = lost ? 'paint' : chosen;
   const isText = page === 'textPaint' || page === 'textBox';
   const pages: { id: Page; label: string; icon: ReactNode }[] = isText
     ? [
@@ -1329,29 +1593,20 @@ export function FormatShapePane({
         { id: 'paint', label: t('slideFormat.fillLine'), icon: <PaintBucket size={18} /> },
         { id: 'effects', label: t('slideFormat.effects'), icon: <Pentagon size={18} /> },
         { id: 'size', label: t('slideFormat.sizeProperties'), icon: <Move size={18} /> },
+        ...(f.original
+          ? [
+              {
+                id: 'picture' as const,
+                label: t('slideFormat.picture'),
+                icon: <ImageIcon size={18} />,
+              },
+            ]
+          : []),
       ];
   const setFill = (fill: SlidePaintFill) => run({ cmd: 'setShapeFill', fill });
-  const picture = () =>
-    void pickPicture().then((data) => {
-      if (!data) return;
-      setFill(
-        f.fill.kind === 'picture'
-          ? { ...f.fill, data }
-          : { kind: 'picture', data, offsets: [0, 0, 0, 0], transparency: 0, rotate: true },
-      );
-    });
   return (
     // Another object: its own fields, not the numbers typed for the last one.
-    <div
-      className={styles.pane}
-      data-testid="format-shape"
-      key={f.id}
-      // Arrows, Enter and letters belong to the field here, not to the shape on the slide.
-      onKeyDown={(e) => {
-        const plain = !e.ctrlKey && !e.metaKey && !/^(F\d+|Escape)$/.test(e.key);
-        if (plain || e.key.startsWith('Arrow')) e.stopPropagation();
-      }}
-    >
+    <div className={styles.pane} data-testid="format-shape" key={f.id} onKeyDown={paneKeys}>
       <div role="tablist" aria-label={t('slideFormat.shape')} className={styles.kinds}>
         {([false, true] as const).map((text) => (
           <button
@@ -1394,7 +1649,7 @@ export function FormatShapePane({
                   fill={f.fill}
                   palette={palette}
                   set={setFill}
-                  pickPicture={picture}
+                  sources={{ query, file: pickPicture, clipboard: clipboardPicture }}
                 />
               </Section>
             )}
@@ -1421,7 +1676,7 @@ export function FormatShapePane({
         {page === 'size' && (
           <>
             {edit?.selection.length === 1 && (
-              <SizeFields t={t} b={f.box} slide={slideSize} unit={unit} run={run} />
+              <SizeFields t={t} f={f} slide={slideSize} unit={unit} run={run} />
             )}
             {f.textBox && (
               <Section id="textBox" title={t('slideFormat.textBox')}>
@@ -1429,6 +1684,9 @@ export function FormatShapePane({
               </Section>
             )}
           </>
+        )}
+        {page === 'picture' && (
+          <PicturePage edit={edit} box={f.box} query={query} run={run} unit={unit} />
         )}
         {page === 'textPaint' && f.text && (
           <>

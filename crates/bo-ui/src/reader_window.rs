@@ -64,6 +64,7 @@ mod menus9;
 pub(crate) mod panels8;
 #[path = "reader_popups10_win.rs"]
 mod popups10;
+pub(crate) use popups10::resized_box;
 #[path = "reader_prefs6_win.rs"]
 mod prefs6;
 #[path = "reader_search9_win.rs"]
@@ -72,6 +73,9 @@ mod search9;
 mod skins8;
 #[path = "reader_tabs9_win.rs"]
 mod tabs9;
+// The built-in guide behind the Help tab (BlueReader round 22).
+#[path = "reader_help22_win.rs"]
+mod help22;
 // Forms, Fill & Sign, comment tool behaviour, accessibility (BlueReader round 11).
 #[path = "reader_fill11_win.rs"]
 pub(crate) mod fill11;
@@ -280,6 +284,14 @@ pub enum ReaderRequest {
     },
     /// Reading aloud: 0 stop, 1 pause, 2 resume, 10 + rate: change the rate.
     SpeechControl(i32),
+    /// The colour of this window pixel, given back with `colour_picked` (BlueEditor's colour
+    /// dialog).
+    PickColour {
+        /// Across.
+        x: f32,
+        /// Down.
+        y: f32,
+    },
     /// SnapShot: copy this part of a page (page points: left, top, right, bottom) to the
     /// clipboard as a picture.
     Snapshot {
@@ -3384,6 +3396,10 @@ impl ReaderWindow {
         }
         if let Some(&e) = self.enabled_override.get(id) {
             return e;
+        }
+        // The Help tab works without a document (round 22).
+        if id.starts_with("help.") {
+            return true;
         }
         if let Some(e) = self.sixteen_enabled(id) {
             return e && self.showing_doc();

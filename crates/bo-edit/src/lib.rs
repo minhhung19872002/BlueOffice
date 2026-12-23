@@ -716,6 +716,19 @@ pub struct FormatState {
     pub chart: bool,
     /// A picture the picture tools act on is at the selection (CORE-PIC-001).
     pub picture_tools: bool,
+    /// A shape or text box is at the selection (the Arrange commands act on it too).
+    pub shape_tools: bool,
+    /// A group of shapes is at the selection.
+    pub group_tools: bool,
+    /// The picture, shape, text box or group the Arrange commands act on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub drawing: Option<picture_tools::DrawingState>,
+    /// The generated table the caret is in: `TOC` (table of contents), `FIGURES` (table of
+    /// figures), `INDEX`, `TOA` or `BIBLIOGRAPHY`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reference: Option<String>,
+    /// The document has footnotes or endnotes.
+    pub notes: bool,
     /// An embedded / linked object (§17.3.3.19 object) is at the selection (CORE-UI-008).
     pub ole: bool,
     /// Advanced character formatting (Font dialog).
@@ -4271,6 +4284,15 @@ impl Session {
             table: self.table_state(),
             picture: self.picture_state(),
             picture_tools: self.tools_target().is_some(),
+            shape_tools: self.shape_target().is_some(),
+            group_tools: self.group_target().is_some(),
+            drawing: self.drawing_state(),
+            reference: self.reference_at(at.para),
+            notes: doc
+                .footnotes
+                .keys()
+                .chain(doc.endnotes.keys())
+                .any(|id| *id > 0),
             smart_art: self.smartart_target().is_some(),
             chart: self.chart_target().is_some(),
             ole: self.ole_at_selection().is_some(),

@@ -1,5 +1,6 @@
-import type { SlideBox, SlideEditResult } from '@blueoffice/platform';
-import { ChartColumn, ImagePlus, Table2 } from 'lucide-react';
+import type { SlideBox, SlideCover, SlideEditResult } from '@blueoffice/platform';
+import { Icon } from '@blueoffice/ui';
+import { coverMask } from './covers';
 import styles from './SlideEditor.module.css';
 
 type T = (key: string) => string;
@@ -21,7 +22,7 @@ export function promptKey(kind: string | undefined): string | null {
 }
 
 /** What can be put into an empty placeholder with a click. */
-export type PromptInsert = 'picture' | 'chart' | 'table';
+export type PromptInsert = 'picture' | 'chart' | 'table' | 'diagram' | 'icon' | 'video';
 
 /** The buttons of a placeholder type: its one object, or any of them in a content placeholder. */
 export function promptInserts(kind: string | undefined): readonly PromptInsert[] {
@@ -32,14 +33,27 @@ export function promptInserts(kind: string | undefined): readonly PromptInsert[]
       return ['chart'];
     case 'tbl':
       return ['table'];
+    case 'dgm':
+      return ['diagram'];
+    case 'media':
+      return ['video'];
+    case 'clipArt':
+      return ['icon', 'picture'];
     case 'obj':
-      return ['table', 'chart', 'picture'];
+      return ['picture', 'icon', 'diagram', 'video', 'table', 'chart'];
     default:
       return [];
   }
 }
 
-const INSERT_ICON = { picture: ImagePlus, chart: ChartColumn, table: Table2 };
+const INSERT_ICON: Record<PromptInsert, string> = {
+  picture: 'insert.image',
+  chart: 'insert.chart',
+  table: 'insert.table',
+  diagram: 'insert.smartart',
+  icon: 'insert.icon',
+  video: 'insert.media',
+};
 
 const ANCHOR: Record<string, string> = { ctr: 'center', b: 'flex-end' };
 
@@ -52,6 +66,7 @@ export function PlaceholderPrompts({
   edit,
   editing,
   scale,
+  covers,
   onInsert,
 }: {
   t: T;
@@ -60,6 +75,8 @@ export function PlaceholderPrompts({
   editing: SlideBox | null;
   /** Pixels per point: the buttons keep their size at every zoom. */
   scale: number;
+  /** What lies over the placeholders. */
+  covers?: readonly SlideCover[];
   /** Left out: nothing can be inserted (a view for reading). */
   onInsert?: (what: PromptInsert, placeholder: number, button: DOMRect) => void;
 }) {
@@ -76,67 +93,69 @@ export function PlaceholderPrompts({
       return null;
     const [left, top, right, bottom] = look.insets;
     return (
-      <foreignObject
-        key={`prompt${i}`}
-        className={styles.prompt}
-        x={b.cx - b.w / 2}
-        y={b.cy - b.h / 2}
-        width={Math.max(b.w, 0)}
-        height={Math.max(b.h, 0)}
-        transform={b.rot ? `rotate(${b.rot} ${b.cx} ${b.cy})` : undefined}
-      >
-        {inserts.length > 0 && (
-          <div
-            className={styles.promptInserts}
-            data-testid="placeholder-inserts"
-            style={{ fontSize: 12 / scale }}
-          >
-            {inserts.map((what) => {
-              const Icon = INSERT_ICON[what];
-              const label = t(`slideEditor.promptInsert.${what}`);
-              return (
-                <button
-                  key={what}
-                  type="button"
-                  data-insert={what}
-                  aria-label={label}
-                  title={label}
-                  // The slide below must not take the press as a click on the placeholder.
-                  onPointerDown={(e) => e.stopPropagation()}
-                  onDoubleClick={(e) => e.stopPropagation()}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onInsert?.(what, id!, e.currentTarget.getBoundingClientRect());
-                  }}
-                >
-                  <Icon size={16 / scale} aria-hidden />
-                  {inserts.length === 1 && label}
-                </button>
-              );
-            })}
-          </div>
-        )}
-        {text && (
-          <div
-            data-testid="placeholder-prompt"
-            style={{
-              justifyContent: ANCHOR[look.anchor] ?? 'flex-start',
-              padding: `${top}px ${right}px ${bottom}px ${left}px`,
-              textAlign: look.align,
-              fontFamily: `${look.font ? `"${look.font}", ` : ''}Carlito, sans-serif`,
-              fontSize: look.size,
-              fontWeight: look.bold ? 700 : 400,
-              fontStyle: look.italic ? 'italic' : undefined,
-              color: look.color ? `#${look.color}` : undefined,
-            }}
-          >
-            <span>
-              {look.bullet && '• '}
-              {text}
-            </span>
-          </div>
-        )}
-      </foreignObject>
+      // The mask is on a group: that of a turned object would turn with it.
+      <g key={`prompt${i}`} mask={coverMask(covers, 'ph', edit.placeholderShapes?.[i])}>
+        <foreignObject
+          className={styles.prompt}
+          x={b.cx - b.w / 2}
+          y={b.cy - b.h / 2}
+          width={Math.max(b.w, 0)}
+          height={Math.max(b.h, 0)}
+          transform={b.rot ? `rotate(${b.rot} ${b.cx} ${b.cy})` : undefined}
+        >
+          {inserts.length > 0 && (
+            <div
+              className={styles.promptInserts}
+              data-testid="placeholder-inserts"
+              data-grid={inserts.length > 3 || undefined}
+              style={{ fontSize: 12 / scale }}
+            >
+              {inserts.map((what) => {
+                const label = t(`slideEditor.promptInsert.${what}`);
+                return (
+                  <button
+                    key={what}
+                    type="button"
+                    data-insert={what}
+                    aria-label={label}
+                    title={label}
+                    // The slide below must not take the press as a click on the placeholder.
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onDoubleClick={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onInsert?.(what, id!, e.currentTarget.getBoundingClientRect());
+                    }}
+                  >
+                    <Icon name={INSERT_ICON[what]} size={20} />
+                    {inserts.length === 1 && label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          {text && (
+            <div
+              data-testid="placeholder-prompt"
+              style={{
+                justifyContent: ANCHOR[look.anchor] ?? 'flex-start',
+                padding: `${top}px ${right}px ${bottom}px ${left}px`,
+                textAlign: look.align === 'distribute' ? 'justify' : look.align,
+                fontFamily: `${look.font ? `"${look.font}", ` : ''}Carlito, sans-serif`,
+                fontSize: look.size,
+                fontWeight: look.bold ? 700 : 400,
+                fontStyle: look.italic ? 'italic' : undefined,
+                color: look.color ? `#${look.color}` : undefined,
+              }}
+            >
+              <span>
+                {look.bullet && '• '}
+                {text}
+              </span>
+            </div>
+          )}
+        </foreignObject>
+      </g>
     );
   });
 }

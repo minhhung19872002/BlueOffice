@@ -61,6 +61,7 @@ mod editor_calc14;
 mod editor_close;
 #[cfg(test)]
 mod editor_close_tests;
+mod editor_colors17;
 mod editor_combine9;
 mod editor_comment;
 #[cfg(test)]
@@ -94,11 +95,15 @@ mod editor_format_tests;
 mod editor_frames11;
 mod editor_icons;
 mod editor_join8;
+mod editor_look18;
 mod editor_measure12;
 mod editor_more;
 mod editor_more2;
 #[cfg(test)]
 mod editor_more_tests;
+mod editor_multi17;
+#[cfg(test)]
+mod editor_multi17_tests;
 mod editor_objtext;
 #[cfg(test)]
 mod editor_objtext_tests;
@@ -113,6 +118,7 @@ mod editor_pages9;
 mod editor_portfolio;
 mod editor_prot10;
 mod editor_r14;
+mod editor_rearrange17;
 mod editor_rot8;
 #[cfg(test)]
 mod editor_round10_tests;

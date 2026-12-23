@@ -317,6 +317,14 @@ pub enum TextFormat {
         /// `RRGGBB`; `None` = inherit.
         hex: Option<String>,
     },
+    /// Text colour or highlight from the theme (§20.1.2.3.29 schemeClr).
+    ThemeColor {
+        /// The §21.1.2.3.4 highlight, not the text itself.
+        #[serde(default)]
+        highlight: bool,
+        /// The colour.
+        color: super::shape_paint::PaintColor,
+    },
     /// §21.1.2.3.4 highlight.
     Highlight {
         /// `RRGGBB`; `None` = no highlight.
@@ -357,6 +365,11 @@ pub enum TextFormat {
     Paragraph {
         /// The values.
         values: ParaValues,
+    },
+    /// Tab stops (§21.1.2.2.14 tabLst) and the distance of the default ones.
+    Tabs {
+        /// The stops.
+        values: super::tabs::TabValues,
     },
     /// Superscript / subscript (§21.1.2.3.9 rPr@baseline, ST_Percentage): positive raises,
     /// negative lowers, 0 puts the text back on the line.
@@ -406,6 +419,7 @@ impl TextFormat {
                 | TextFormat::Level { .. }
                 | TextFormat::LineSpacing { .. }
                 | TextFormat::Paragraph { .. }
+                | TextFormat::Tabs { .. }
                 | TextFormat::Body { .. }
         )
     }
@@ -423,6 +437,8 @@ pub enum Align {
     Right,
     /// `just` (and the other justified variants).
     Justify,
+    /// `dist`: every line, also between the letters.
+    Distribute,
 }
 
 impl Align {
@@ -432,6 +448,7 @@ impl Align {
             Align::Center => "ctr",
             Align::Right => "r",
             Align::Justify => "just",
+            Align::Distribute => "dist",
         }
     }
     /// Alignment of an `algn` attribute value (left when absent or unknown).
@@ -439,7 +456,8 @@ impl Align {
         match code {
             Some("ctr") => Align::Center,
             Some("r") => Align::Right,
-            Some("just" | "dist" | "justLow" | "thaiDist") => Align::Justify,
+            Some("just" | "justLow") => Align::Justify,
+            Some("dist" | "thaiDist") => Align::Distribute,
             _ => Align::Left,
         }
     }
@@ -493,6 +511,9 @@ pub struct FormatState {
     /// before / after (§21.1.2.2.10 spcBef / spcAft as points) and an exact line spacing.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub paragraph: Option<ParaValues>,
+    /// Tab stops of the paragraph.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tabs: Option<super::tabs::TabValues>,
 }
 
 /// Paragraph indents and spacing in points (Paragraph dialog).
@@ -653,6 +674,18 @@ pub(super) fn run_change(
                 r.fill = c.map(|v| Fill::Solid(Color::srgb(v)));
             }))
         }
+        TextFormat::ThemeColor { highlight, color } => {
+            // A name that is no theme colour changes nothing.
+            let c = super::shape_paint::color_of(color).ok()?;
+            let highlight = *highlight;
+            Some(Box::new(move |r: &mut RunProps| {
+                if highlight {
+                    r.highlight = Some(c.clone());
+                } else {
+                    r.fill = Some(Fill::Solid(c.clone()));
+                }
+            }))
+        }
         TextFormat::Highlight { hex } => {
             let c = hex.as_deref().and_then(parse_hex);
             Some(Box::new(move |r: &mut RunProps| {
@@ -806,6 +839,7 @@ fn para_change(p: &mut Paragraph, f: &TextFormat, state: &FormatState) {
             let pct = (value.clamp(0.1, 10.0) * 100_000.0).round() as i32;
             pp.ln_spc = Some(Spacing::Percent(pct));
         }
+        TextFormat::Tabs { values } => values.apply(pp),
         TextFormat::Paragraph { values: v } => {
             // ST_Coordinate32 EMU for marL (0–51 206 400) / indent (±51 206 400).
             let emu = |pt: f64| (pt * 12_700.0).round() as i64;

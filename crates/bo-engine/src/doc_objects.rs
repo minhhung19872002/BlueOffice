@@ -22,12 +22,14 @@ const MODEL_HEIGHT: f64 = 288.0;
 pub enum ObjectKind {
     /// A picture.
     Picture,
-    /// A shape, or a group of them.
+    /// A shape.
     Shape,
     /// A shape holding text.
     TextBox,
     /// An embedded or linked object (`w:object`).
     Embedded,
+    /// A group of shapes.
+    Group,
 }
 
 /// A drawing object of the main text, in reading order.
@@ -99,7 +101,7 @@ impl crate::Engine {
     pub fn doc_objects(&self) -> Result<Vec<DocObject>> {
         let s = self.session.as_ref().ok_or(EngineError::NoDocument)?;
         let current = s.selection().ordered();
-        let mut counts = [0_usize; 4];
+        let mut counts = [0_usize; 5];
         let mut out = Vec::new();
         for para in 0..s.paragraph_count() {
             let Some(p) = bo_model::index::para_by_id(s.doc(), para) else {
@@ -119,6 +121,7 @@ impl crate::Engine {
                     _ if img.ole.is_some() => ObjectKind::Embedded,
                     Some(sh) if sh.text.is_some() => ObjectKind::TextBox,
                     Some(_) => ObjectKind::Shape,
+                    None if bo_model::diagram::is_group_name(&img.media) => ObjectKind::Group,
                     None => ObjectKind::Picture,
                 };
                 let n = &mut counts[kind as usize];

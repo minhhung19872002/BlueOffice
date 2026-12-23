@@ -1126,3 +1126,30 @@ So bảy thẻ với bản đối chiếu, còn khác:
 | (thẻ) | không có thẻ ký điện tử trực tuyến và trợ lý AI |
 
 Ribbon quá hẹp: ta cuộn từng nhóm trọn vẹn, bản đối chiếu cắt ngang nhóm ở mép.
+
+## Vòng 22 (2026-12-23): hướng dẫn có sẵn
+
+- **Help › User Manual, Help Center, Command Line Help** mở "BlueReader Help": một PDF tiếng Anh do chương trình tự dựng từ
+  `help/bluereader.txt` (lời của ta, không liên kết web), có mục lục bấm được và dấu trang; ba lệnh mở cùng một thẻ ở ba chương.
+  Chương dòng lệnh sửa chỗ sai trước đây: `--print` cần tên máy in và tệp ra.
+- Các lệnh của thẻ Help dùng được khi chưa mở tài liệu.
+- **Set to Default PDF Reader** trước đây bấm không có gì xảy ra (host chặn địa chỉ `ms-settings:`); nay host cho mở
+  trang Default apps (mới sửa mã, chưa bấm thử để khỏi mở Settings của chủ máy).
+
+Còn khác ở thẻ Help: không có Support Center, Plug-Ins, Register.
+
+Ảnh: `reader-help-guide`.
+
+## Vòng 23 (2026-12-23): 14 phông chuẩn không nhúng
+
+- Mọi tài liệu, kể cả PDF ứng dụng tự dựng (hướng dẫn, gộp tệp, chèn trang, tìm trong tệp khác, in), nay dùng cùng một bộ phông: phông
+  mở đóng gói rồi tới phông cài trên máy (`bo_pdfread::use_installed_fonts`). Trước đây chỉ tệp mở từ đĩa có phông cài.
+- **Courier không có phông đều nét nào trên máy**: kho phông đóng gói không có phông monospace, nên chữ được đặt trong ô 600 đơn
+  vị (ISO 32000-1 §9.6.2.2), chữ rộng như W được bóp vừa ô: cột vẫn thẳng, nét vẫn là nét của phông thay thế. Trên Windows
+  thường thì Courier New được dùng và giống bản đối chiếu.
+
+Còn lại: ZapfDingbats không có Segoe UI Symbol thì chỉ hiện 3 trong số các hình thử; sửa chữ Courier với ký tự phông không có thì
+chữ thêm vào không đều nét. Muốn giống hẳn khi máy không có Courier New cần đóng gói thêm một phông monospace mã nguồn mở (vd Liberation
+Mono, OFL) — chờ chủ dự án quyết.
+
+Ảnh: `reader-standard14`.

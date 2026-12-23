@@ -3561,7 +3561,6 @@
     "deleteSlide": "Xoá slide",
     "moveSlideUp": "Chuyển slide lên",
     "moveSlideDown": "Chuyển slide xuống",
-    "addSlide": "+ Thêm slide",
     "undo": "Hoàn tác",
     "redo": "Làm lại",
     "bold": "Đậm",
@@ -3602,6 +3601,7 @@
     "delete": "Xoá",
     "modified": "Đã sửa",
     "notesPlaceholder": "Nhấp để thêm ghi chú",
+    "notesResize": "Chiều cao khung ghi chú",
     "editor": "Vùng soạn slide",
     "textEditor": "Sửa văn bản của hình",
     "refused": "Không thực hiện được ({{code}})",
@@ -4479,7 +4479,10 @@
     "promptInsert": {
       "picture": "Chèn ảnh",
       "chart": "Chèn biểu đồ",
-      "table": "Chèn bảng"
+      "table": "Chèn bảng",
+      "diagram": "Chèn sơ đồ thông minh",
+      "icon": "Chèn biểu tượng",
+      "video": "Chèn video"
     }
   },
   "review": {
@@ -7200,7 +7203,31 @@
       "star5": "Sao năm cánh",
       "heart": "Trái tim",
       "cloud": "Đám mây",
-      "snip1Rect": "Chữ nhật cắt góc"
+      "snip1Rect": "Chữ nhật cắt góc",
+      "snip2SameRect": "Cắt hai góc",
+      "round2SameRect": "Bo hai góc",
+      "rtTriangle": "Tam giác vuông",
+      "parallelogram": "Hình bình hành",
+      "trapezoid": "Hình thang",
+      "heptagon": "Hình bảy cạnh",
+      "decagon": "Hình mười cạnh",
+      "plus": "Chữ thập",
+      "donut": "Hình vành khuyên",
+      "frame": "Khung",
+      "teardrop": "Giọt nước",
+      "sun": "Mặt trời",
+      "rightArrow": "Mũi tên phải",
+      "leftArrow": "Mũi tên trái",
+      "upArrow": "Mũi tên lên",
+      "downArrow": "Mũi tên xuống",
+      "leftRightArrow": "Mũi tên hai đầu",
+      "homePlate": "Mũi tên ngũ giác",
+      "chevron": "Mũi tên chữ V",
+      "star4": "Sao bốn cánh",
+      "star6": "Sao sáu cánh",
+      "star8": "Sao tám cánh",
+      "wedgeRectCallout": "Chú thích chữ nhật",
+      "wedgeEllipseCallout": "Chú thích hình bầu dục"
     },
     "error": {
       "noPicture": "Hãy chọn một ảnh trước.",
@@ -7209,7 +7236,11 @@
       "badCrop": "Phần cắt quá lớn: ảnh sẽ không còn gì.",
       "badRatio": "Tỷ lệ khung không hợp lệ.",
       "badShape": "Không có hình này.",
-      "unsupported": "Chức năng này chưa có cho loại tài liệu này."
+      "unsupported": "Chức năng này chưa có cho loại tài liệu này.",
+      "cannotGroup": "Chỉ nhóm được hình, hộp văn bản và nhóm đang nổi. Hãy đặt kiểu ngắt dòng cho đối tượng trước.",
+      "groupPages": "Không nhóm được các đối tượng ở nhiều trang.",
+      "noGroup": "Hãy chọn một nhóm trước.",
+      "groupTurn": "Không xoay được nhóm. Hãy bỏ nhóm trước."
     }
   },
   "charFx": {
@@ -8766,7 +8797,6 @@
     "tipWeb": "Chưa hỗ trợ tạo PDF từ trang web.",
     "tipOcr": "Chưa hỗ trợ nhận dạng chữ (OCR).",
     "tipScanner": "Chưa hỗ trợ quét giấy.",
-    "tipRearrange": "Kéo trang trong lưới trang để sắp xếp lại.",
     "pagesField": "Trang",
     "beforePage": "Trước trang",
     "movePages": "Di chuyển trang",
@@ -12728,7 +12758,6 @@
     "copyPath": "Chép đường dẫn tệp",
     "showFolder": "Mở thư mục chứa tệp",
     "commandLine": "Trợ giúp dòng lệnh",
-    "commandLineIntro": "Chạy BlueReader từ dòng lệnh:",
     "setDefault": "Đặt làm trình đọc PDF mặc định",
     "about": "Giới thiệu BlueReader"
   },
@@ -12775,8 +12804,8 @@
     "menu.quick18": "Tuỳ chỉnh truy cập nhanh",
     "menu.docTabs18": "Tài liệu đang mở",
     "file.new18": "PDF trống mới",
-    "help.manual": "Hướng dẫn sử dụng: chưa có trong bản này",
-    "help.center": "Trung tâm trợ giúp: bản này chưa đặt địa chỉ hỗ trợ",
+    "help.manual": "Hướng dẫn sử dụng BlueReader",
+    "help.center": "Trung tâm trợ giúp: hỏi và đáp",
     "fill.check": "Dấu tích",
     "fill.cross": "Dấu chéo",
     "fill.dot": "Dấu chấm",
@@ -14005,6 +14034,28 @@
     "automatic": "Tự động",
     "shades": "Màu chủ đề",
     "standard": "Màu chuẩn"
+  },
+  "pdfEditor17": {
+    "rearrangeQ": "Các trang sẽ được sắp xếp lại theo thứ tự dấu trang, bạn có muốn tiếp tục không?",
+    "rearrangeTitle": "Sắp xếp lại trang",
+    "dontAsk": "Không hỏi lại",
+    "inOrder": "Các trang đã theo đúng thứ tự dấu trang.",
+    "colors": "Màu",
+    "standardTab": "Chuẩn",
+    "customTab": "Tùy chỉnh",
+    "colorsLabel": "Màu:",
+    "new": "Mới",
+    "current": "Hiện tại",
+    "red": "Đỏ:",
+    "green": "Lục:",
+    "blue": "Lam:",
+    "moreColors": "Màu khác…",
+    "shapeStyle": "Kiểu hình",
+    "matchSize": "Cùng kích thước"
+  },
+  "pdfEditor18": {
+    "noColor": "Không màu",
+    "select": "Chọn…"
   },
   "pdfFold21": {
     "tools": "Công cụ",
@@ -19082,6 +19133,15 @@
       "br": "Dưới, bên phải",
       "headingInline": "Cùng dòng với chữ",
       "headingWrap": "Chữ bao quanh"
+    },
+    "thisDevice": "Thiết bị này…",
+    "newEquation": "Chèn phương trình mới",
+    "captureWindow": "Màn hình hoặc cửa sổ…",
+    "size": {
+      "title": "Kích thước",
+      "rotation": "Góc xoay:",
+      "lock": "Khoá tỉ lệ",
+      "reset": "Đặt lại"
     }
   },
   "sheetConnections": {
@@ -19287,7 +19347,7 @@
     "nothingHere": "Đối tượng này không có tùy chọn nào ở đây.",
     "solidFill": "Tô một màu",
     "gradientFill": "Tô chuyển màu",
-    "pictureFill": "Tô bằng ảnh",
+    "pictureFill": "Tô bằng ảnh hoặc họa tiết",
     "patternFill": "Tô mẫu",
     "solidLine": "Nét liền một màu",
     "transparency": "Độ trong suốt",
@@ -19435,12 +19495,71 @@
       "shrink": "Thu nhỏ chữ khi tràn",
       "resize": "Đổi cỡ hình vừa chữ"
     },
+    "tabs": "Điểm dừng tab…",
     "aligns": {
       "left": "Trái",
       "center": "Giữa",
       "right": "Phải",
-      "justify": "Đều hai bên"
-    }
+      "justify": "Đều hai bên",
+      "distribute": "Giãn đều"
+    },
+    "textures": {
+      "paper": "Giấy",
+      "parchment": "Giấy da",
+      "canvas": "Vải bố",
+      "linen": "Vải lanh",
+      "denim": "Vải bò",
+      "sand": "Cát",
+      "cork": "Bấc",
+      "granite": "Đá hoa cương",
+      "marble": "Cẩm thạch trắng",
+      "greenMarble": "Cẩm thạch xanh",
+      "oak": "Gỗ sồi",
+      "walnut": "Gỗ óc chó"
+    },
+    "texture": "Họa tiết",
+    "fromClipboard": "Bảng tạm",
+    "noClipboardPicture": "Bảng tạm không có ảnh.",
+    "gradientLine": "Nét chuyển màu",
+    "compound": "Kiểu nét ghép",
+    "compounds": {
+      "sng": "Đơn",
+      "dbl": "Đôi",
+      "thickThin": "Dày rồi mỏng",
+      "thinThick": "Mỏng rồi dày",
+      "tri": "Ba nét"
+    },
+    "innerShadows": "Bên trong",
+    "innerCenter": "Bên trong, đều các phía",
+    "innerTo": "Bên trong, về phía {{n}}°",
+    "scaleH": "Tỷ lệ chiều cao",
+    "scaleW": "Tỷ lệ chiều rộng",
+    "lockAspect": "Khóa tỷ lệ khung",
+    "originalSize": "Kích thước gốc: cao {{h}}, rộng {{w}}",
+    "reset": "Đặt lại",
+    "columns": "Số cột",
+    "columnGap": "Khoảng cách giữa các cột",
+    "formatPicture": "Định dạng ảnh",
+    "picture": "Ảnh",
+    "formatBackground": "Định dạng nền",
+    "formatBackgroundMenu": "Định dạng nền…",
+    "hideGraphics": "Ẩn đồ họa nền",
+    "applyToAll": "Áp dụng cho tất cả",
+    "resetBackground": "Đặt lại nền",
+    "corrections": "Hiệu chỉnh ảnh",
+    "pictureColor": "Màu ảnh",
+    "pictureTransparency": "Độ trong suốt của ảnh",
+    "crop": "Cắt",
+    "sharpness": "Độ nét",
+    "brightness": "Độ sáng",
+    "contrast": "Độ tương phản",
+    "saturation": "Độ bão hòa",
+    "recolor": "Phối lại màu",
+    "brightnessContrast": "Độ sáng/tương phản",
+    "picturePosition": "Vị trí ảnh",
+    "cropPosition": "Vị trí cắt",
+    "left": "Trái",
+    "top": "Trên"
   },
   "pictureStyles": {
     "quick": "Kiểu nhanh",
@@ -19524,7 +19643,8 @@
       "picture": "Ảnh {{n}}",
       "shape": "Hình {{n}}",
       "textBox": "Hộp văn bản {{n}}",
-      "embedded": "Đối tượng {{n}}"
+      "embedded": "Đối tượng {{n}}",
+      "group": "Nhóm {{n}}"
     },
     "noObjects": "Tài liệu này chưa có ảnh, hình hay hộp văn bản.",
     "altHint": "Mô tả ảnh cho người không nhìn thấy",
@@ -19535,7 +19655,6 @@
     "hideAll": "Ẩn tất cả",
     "rename": "Đổi tên",
     "newName": "Tên của {{name}}",
-    "inlineShown": "Đối tượng nằm cùng dòng chữ không ẩn được. Hãy chọn kiểu ngắt dòng khác trước.",
     "artistic": {
       "none": "Không có hiệu ứng",
       "Marker": "Bút dạ",

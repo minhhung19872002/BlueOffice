@@ -592,7 +592,10 @@ function GroupMenu({ group, close }: { group: RibbonGroup; close: () => void }) 
 
 function RibbonGroupView({ group, level }: { group: RibbonGroup; level: CollapseLevel }) {
   if (level === 'collapsed') {
-    const icon = group.items.map((i) => itemIcon(i)).find(Boolean);
+    const icon = group.items
+      // One size for every folded group.
+      .map((i) => itemIcon({ ...i, size: 'large' }))
+      .find(Boolean);
     return (
       <div
         className={`${styles.group} ${styles.collapsedGroup}`}

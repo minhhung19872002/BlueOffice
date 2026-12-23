@@ -1352,6 +1352,14 @@ impl<'s, 'a> Interp<'s, 'a> {
                     });
                 }
             }
+            let (trm, ox, oy) = match font.cell_fit(code) {
+                Some((sx, dx)) => {
+                    let t = mul([sx, 0.0, 0.0, 1.0, dx, 0.0], trm);
+                    let (x, y) = apply(t, 0.0, 0.0);
+                    (t, x, y)
+                }
+                None => (trm, ox, oy),
+            };
             if visible || clip_mode && fs != 0.0 {
                 if let Some(t3) = font.type3.as_ref().filter(|_| visible) {
                     let name = font.glyph_name(code);

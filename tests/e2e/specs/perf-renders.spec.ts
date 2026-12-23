@@ -88,7 +88,7 @@ test('BlueSlide: typing in a text box does not re-render the ribbon or title bar
   await page.getByRole('button', { name: 'Mở', exact: true }).click();
   await (await chooser).setFiles(deck);
   await expect(page.getByTestId('slide-overlay')).toBeVisible();
-  await page.getByRole('button', { name: '+ Thêm slide' }).click();
+  await page.keyboard.press('Control+m');
   await page.getByRole('tab', { name: 'Chèn' }).click();
   await page.getByRole('button', { name: 'Hộp văn bản' }).click();
   await page.keyboard.press('Enter');

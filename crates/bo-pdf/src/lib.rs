@@ -26,9 +26,9 @@ pub use tags::{auto_grid, auto_paragraphs};
 use bo_render::{Command, DisplayList, GradientStop, ImageSource, Paint, PathSeg, Rgba, Stroke};
 use bo_text::{FaceId, FontManager};
 use pdf_writer::types::{
-    ActionType, AnnotationFlags, AnnotationType, AssociationKind, CidFontType, FontFlags,
-    FunctionShadingType, LineCapStyle, LineJoinStyle, OutputIntentSubtype, PageMode, SystemInfo,
-    UnicodeCmap,
+    ActionType, AnnotationFlags, AnnotationType, AssociationKind, CidFontType, ColorSpaceOperand,
+    FontFlags, FunctionShadingType, LineCapStyle, LineJoinStyle, OutputIntentSubtype, PageMode,
+    PaintType, SystemInfo, TilingType, UnicodeCmap,
 };
 use pdf_writer::{Content, Filter, Finish, Name, Pdf, Rect, Ref, Str, TextStr};
 use std::collections::{BTreeMap, HashMap};
@@ -267,6 +267,7 @@ pub fn write_pdf_with_options(
             ..PageRes::default()
         };
         let mut pending: Vec<PendingShading> = Vec::new();
+        let mut patterns: Vec<PendingPattern> = Vec::new();
         let mut marker = prepared
             .as_ref()
             .map(|p| tags::Marker::new(p.marks.get(page_index).unwrap_or(&no_marks)));
@@ -392,6 +393,32 @@ pub fn write_pdf_with_options(
                     use_alpha(&mut c, &mut res, (a * 255.0).round() as u8);
                 }
                 // Groups (blend modes, soft masks of read PDFs) are written as plain content.
+                Command::FillPattern {
+                    x,
+                    y,
+                    w,
+                    h: rh,
+                    tile,
+                    fg,
+                    bg,
+                    paper: true,
+                } if fg.3 == 255 && bg.3 == 255 => {
+                    let key = (*tile, res.mix(*fg, true), res.mix(*bg, true));
+                    let n = patterns
+                        .iter()
+                        .position(|p| p.key == key)
+                        .unwrap_or_else(|| {
+                            patterns.push(PendingPattern { id: alloc(), key });
+                            patterns.len() - 1
+                        });
+                    c.save_state();
+                    use_alpha(&mut c, &mut res, 255);
+                    c.set_fill_color_space(ColorSpaceOperand::Pattern);
+                    c.set_fill_pattern([], Name(format!("P{n}").as_bytes()));
+                    c.rect(*x, h - y - rh, *w, *rh);
+                    c.fill_nonzero();
+                    c.restore_state();
+                }
                 // §17.18.78: the export keeps a shading pattern's mixed colour (the preceding
                 // `FillRect`); the reference's 1/600" tiles read as that mix.
                 Command::PushGroup { .. } | Command::PopGroup | Command::FillPattern { .. } => {}
@@ -488,6 +515,9 @@ pub fn write_pdf_with_options(
         for s in &pending {
             write_shading(&mut pdf, &mut alloc, s);
         }
+        for p in &patterns {
+            write_pattern(&mut pdf, p, h);
+        }
         for a in &res.alphas {
             if !alpha_refs.contains_key(a) {
                 let id = alloc();
@@ -537,6 +567,12 @@ pub fn write_pdf_with_options(
             let mut d = resources.shadings();
             for (n, r) in &res.shadings {
                 d.pair(Name(n.as_bytes()), *r);
+            }
+        }
+        if !patterns.is_empty() {
+            let mut d = resources.patterns();
+            for (n, p) in patterns.iter().enumerate() {
+                d.pair(Name(format!("P{n}").as_bytes()), p.id);
             }
         }
         if !res.images.is_empty() {
@@ -939,6 +975,38 @@ struct PendingShading {
     radial: bool,
     coords: [f32; 6],
     stops: Vec<GradientStop>,
+}
+
+/// A pattern to be written after the page content.
+struct PendingPattern {
+    id: Ref,
+    /// Tile rows, pattern colour, fill colour.
+    key: ([u8; 8], Rgba, Rgba),
+}
+
+/// Write a pattern tile as a coloured tiling pattern (ISO 32000-1 §8.7.3.2), anchored at the
+/// top-left corner of a page `h` points high.
+fn write_pattern(pdf: &mut Pdf, p: &PendingPattern, h: f32) {
+    let (tile, fg, bg) = p.key;
+    let mut c = Content::new();
+    set_fill(&mut c, bg);
+    c.rect(0.0, 0.0, 8.0, 8.0);
+    c.fill_nonzero();
+    set_fill(&mut c, fg);
+    for (x, y, len) in bo_render::tile_runs(&tile) {
+        c.rect(f32::from(x), f32::from(7 - y), f32::from(len), 1.0);
+    }
+    c.fill_nonzero();
+    let content = c.finish();
+    let px = bo_render::PAPER_PIXEL;
+    let mut t = pdf.tiling_pattern(p.id, &content);
+    t.paint_type(PaintType::Colored)
+        .tiling_type(TilingType::ConstantSpacing)
+        .bbox(Rect::new(0.0, 0.0, 8.0, 8.0))
+        .x_step(8.0)
+        .y_step(8.0)
+        .matrix([px, 0.0, 0.0, px, 0.0, h - 8.0 * px]);
+    t.resources();
 }
 
 /// Image XObject ready to be written (decoded once per document).
@@ -1584,6 +1652,41 @@ mod tests {
                 .unwrap();
         }
         out
+    }
+
+    #[test]
+    fn slide_patterns_are_tiled_and_shading_keeps_its_mix() {
+        let fill = |paper| Command::FillPattern {
+            x: 10.0,
+            y: 10.0,
+            w: 50.0,
+            h: 20.0,
+            tile: [0xF0, 0, 0, 0, 0, 0, 0, 0x81],
+            fg: Rgba(255, 0, 0, 255),
+            bg: Rgba(255, 255, 255, 255),
+            paper,
+        };
+        let pdf = |commands| {
+            let page = PageList {
+                width: 200.0,
+                height: 100.0,
+                commands,
+            };
+            let list = DisplayList { pages: vec![page] };
+            let images: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+            let fonts = FontManager::new();
+            let b = write_pdf_with_images(&list, &fonts, &PdfMeta::default(), &images).unwrap();
+            String::from_utf8_lossy(&b).into_owned()
+        };
+        // The same pattern twice is written once.
+        let s = pdf(vec![fill(true), fill(true)]);
+        assert_eq!(s.matches("/PatternType 1").count(), 1);
+        assert!(s.contains("/P0 "), "{s}");
+        assert!(!pdf(vec![fill(false)]).contains("/PatternType"));
+        assert_eq!(
+            bo_render::tile_runs(&[0xF0, 0, 0, 0, 0, 0, 0, 0x81]),
+            [(0, 0, 4), (0, 7, 1), (7, 7, 1)]
+        );
     }
 
     #[test]

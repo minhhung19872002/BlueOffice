@@ -1,9 +1,8 @@
 //! BlueReader round 9 (a child of `reader_window`): the Share tab and the Help tab laid out like
 //! the reference reader's (black-box, 125 %). Share: e-mail the document, copy its path, show it
-//! in its folder (the reference's cloud and review services are not offered). Help: command
-//! line help, set as the default PDF reader (Windows' Default apps page), About.
+//! in its folder (the reference's cloud and review services are not offered). Help: the
+//! built-in guide (round 22), set as the default PDF reader (Windows' Default apps page), About.
 use super::{Kind, ReaderRequest, ReaderWindow};
-use crate::dialog::{Dialog, DialogButton, DialogKind};
 
 /// Ribbon tab indexes of BlueReader (File not counted).
 pub(crate) const SHARE_TAB: usize = 5;
@@ -57,26 +56,9 @@ impl ReaderWindow {
             "help.default" => self
                 .requests
                 .push(ReaderRequest::OpenUrl("ms-settings:defaultapps".into())),
-            "help.cli" => {
-                let lines = [
-                    "bluereader-native.exe [file.pdf ...]",
-                    "--render in.pdf <page> out.png [zoom%]",
-                    "--text in.pdf",
-                    "--search in.pdf <words>",
-                    "--print in.pdf [--pages 1-3] [--copies n] [--gray] [--nup 2x2]",
-                    "--bench in.pdf",
-                ];
-                let mut text = vec![self.t("pdfTabs9.commandLineIntro")];
-                text.extend(lines.iter().map(|s| (*s).to_owned()));
-                let d = Dialog::new(
-                    DialogKind::WordCount,
-                    self.t("pdfTabs9.commandLine"),
-                    Vec::new(),
-                    vec![(self.t("pdfReader.ok"), DialogButton::Ok)],
-                    text,
-                );
-                self.dialog = Some((d, None));
-            }
+            "help.manual" => self.open_help22(0),
+            "help.center" => self.open_help22(1),
+            "help.cli" => self.open_help22(2),
             _ => return false,
         }
         true
@@ -142,8 +124,6 @@ impl ReaderWindow {
             "share.copy" | "share.folder" => Some(has_path),
             // The reference greys Tool Settings when the document has no form fields.
             "menu.formSettings" => Some(self.has_form9()),
-            // No user guide or support site ships with this build yet: grey, with a tooltip.
-            "help.manual" | "help.center" => Some(false),
             _ => None,
         }
     }
@@ -217,7 +197,7 @@ mod tests {
             .any(|r| matches!(r, ReaderRequest::Copy(p) if p.contains("a.pdf"))));
         w.set_ribbon_tab(super::SHARE_TAB + 1, &Fixed);
         assert!(w.control_rect("help.cli").is_some());
-        assert!(!w.enabled("help.manual"));
+        assert!(w.enabled("help.manual"));
         assert!(w.control_rect("tool.hand").is_none());
         w.run_command("help.default", &Fixed);
         assert!(w

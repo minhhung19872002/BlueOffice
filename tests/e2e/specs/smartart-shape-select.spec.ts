@@ -112,7 +112,7 @@ test('BlueSlide: a click on a shape of the diagram selects it', async ({ page })
   await page.getByRole('button', { name: 'Mở', exact: true }).click();
   await (await chooser).setFiles(deck);
   await expect(page.getByTestId('slide-overlay')).toBeVisible();
-  await page.getByRole('button', { name: '+ Thêm slide' }).click();
+  await page.keyboard.press('Control+m');
   await insertProcess(page);
   await pickFlow(page, page.getByTestId('smartart-frame'));
   expect(errors).toEqual([]);

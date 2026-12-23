@@ -51,6 +51,9 @@ font giao diện của hệ điều hành. Ràng buộc: `#![forbid(unsafe_code)
    màu nhấn chỉ đặt trên lớp ribbon. Không có Mica (Windows 10, HC, giảm trong suốt): dải màu nhấn như web, như trước.
    Màu của dải là token `--bo-chrome-band-*`, `--bo-chrome-search-*`, `--bo-ribbon-bg` trong `theme.css` (khai báo ở mỗi
    phạm vi `[data-app]` để tham chiếu màu nhấn đúng app), thay cho các giá trị `rgb(255 255 255 / x%)` rải trong CSS.
+   **Bổ sung 2026-12-23 (chủ dự án):** dải tiêu đề + hàng tab luôn mang màu nhấn đậm của app, kể cả khi Mica bật, như bản
+   desktop của các bộ office; không còn dải trung tính, lớp phủ 40 % / 72 % và `MICA_BASE`. Rê / nhấn làm nền đậm hơn (không sáng
+   hơn) để chữ trắng giữ ≥ 4.5:1 trên cả màu của BlueSheet (`tokens.test.ts`, sáng và tối).
 5. **Font giao diện của hệ điều hành trên desktop.** Desktop gắn `<html data-os="windows|macos|linux">` (từ Rust
    `std::env::consts::OS`, qua `Platform`, không dò user agent); `tokens.css` sinh `:root[data-os=…]` đổi `--bo-font` và
    `--bo-font-display`: Windows `Segoe UI` (chữ giao diện: bản tĩnh có hinting đầy đủ, nét nhãn ribbon nhỏ rõ hơn bản

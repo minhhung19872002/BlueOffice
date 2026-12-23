@@ -375,12 +375,6 @@ export const FONT_UI_OS = {
  */
 export const CAPTION_CLOSE = { bg: '#C42B1C', active: '#A1271A', text: '#ffffff' } as const;
 
-/**
- * Approximate solid colours of the Windows 11 Mica backdrop (light / dark, before any wallpaper
- * tint): the band tints over Mica are checked against them for WCAG 1.4.3 (tokens.test.ts).
- */
-export const MICA_BASE = { light: '#F3F3F3', dark: '#202020' } as const;
-
 /** 4px spacing grid: --bo-space-1 = 4px … --bo-space-8 = 32px. */
 export const SPACE = [4, 8, 12, 16, 20, 24, 28, 32] as const;
 export const RADIUS = { sm: 4, md: 8 } as const;

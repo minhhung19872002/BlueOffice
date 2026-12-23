@@ -1068,7 +1068,7 @@ test('Mail merge wizard walks through the steps', async ({ page }) => {
   await page.getByTestId('new-document').click();
   await expect(page.getByTestId('caret')).toBeVisible();
   await page.getByRole('tab', { name: 'Mailings', exact: true }).click();
-  await page.locator('[data-command="mailings.wizard"]').first().click();
+  await runDocCommand(page, 'mailings.wizard');
   const wizard = page.getByTestId('merge-wizard');
   await expect(wizard).toHaveAttribute('data-step', 'type');
   await wizard.getByTestId('merge-wizard-next').click();
@@ -1210,8 +1210,7 @@ test('Merge to e-mail saves drafts when no mail service is set up', async ({ pag
     mimeType: 'text/csv',
     buffer: Buffer.from('Name,Email\nAn,an@example.com\nBinh,binh@example.com\n'),
   });
-  await page.getByTestId('merge-finish-menu').click();
-  await page.locator('[role="menuitem"][data-command="mailings.finishEmail"]').click();
+  await runDocCommand(page, 'mailings.finishEmail');
   const dialog = page.getByTestId('merge-finish');
   await expect(dialog).toContainText('.eml');
   await dialog.getByTestId('merge-mail-to').selectOption('Email');

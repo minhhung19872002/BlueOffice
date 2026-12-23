@@ -515,6 +515,12 @@ function SplitButton({
         testId={`${item.id}-menu`}
         menuId={item.id}
         className={styles.splitBottom}
+        disabled={
+          disabled &&
+          !item.menuContent &&
+          !!item.menu?.length &&
+          item.menu.every((m) => m.enabled === false)
+        }
         trigger={<LargeName label={item.label} arrow />}
       >
         {(close) => menuPanel(item, close, onDone)}

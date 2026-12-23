@@ -3,6 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { appendFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runDocCommand } from './docRibbon';
 import { runSlideCommand } from './slideRibbon';
 
 const deck = join(
@@ -201,10 +202,12 @@ test('BlueDoc: start screen, ribbon, File screen, dialogs, task panes, themes', 
     ['mailings.wizard', 'Gửi thư', 'Mail merge wizard'],
     ['help.training', 'Trợ giúp', 'Training'],
   ] as const) {
-    await run(page, tabName, id);
+    await tab(page, tabName);
+    await runDocCommand(page, id);
     await page.waitForTimeout(300);
     await scan(page, `doc pane ${label}`);
-    await run(page, tabName, id);
+    await tab(page, tabName);
+    await runDocCommand(page, id);
   }
   await themes(page, 'doc', async () => {
     await scanDialog(page, 'doc Font (theme)', () => run(page, 'Trang đầu', 'format.fontDialog'));

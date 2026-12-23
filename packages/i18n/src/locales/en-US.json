@@ -19121,6 +19121,23 @@
       "closeGroup": "Close",
       "close": "Close Header and Footer",
       "noStep": "There is no other header or footer that way."
+    },
+    "mail": {
+      "start": "Start Mail Merge",
+      "recipients": "Select Recipients",
+      "fromFile": "Use an Existing List…",
+      "editRecipients": "Edit Recipient List",
+      "write": "Write & Insert Fields",
+      "addressBlock": "Address Block",
+      "greetingLine": "Greeting Line",
+      "insertField": "Insert Merge Field",
+      "matchFields": "Match Fields",
+      "updateLabels": "Update Labels",
+      "preview": "Preview Results",
+      "findRecipient": "Find Recipient",
+      "checkErrors": "Check for Errors",
+      "finishGroup": "Finish",
+      "finish": "Finish & Merge"
     }
   },
   "sheetConnections": {

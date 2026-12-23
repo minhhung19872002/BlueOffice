@@ -136,7 +136,6 @@ import {
   Eye,
   FileDown,
   FileSpreadsheet,
-  Files,
   FilePlus,
   FileText,
   Film,
@@ -152,9 +151,6 @@ import {
   Layers,
   Lock,
   Mails,
-  Mail,
-  Database,
-  Tags,
   MessageSquarePlus,
   Omega,
   PanelLeft,
@@ -163,9 +159,6 @@ import {
   GraduationCap,
   Crop,
   Camera,
-  SearchCheck,
-  MessageSquareText,
-  IdCard,
   Keyboard,
   CircleHelp,
   ChevronsRight,
@@ -205,7 +198,6 @@ import {
   BookOpen,
   Globe,
   PenLine,
-  ArrowLeftRight,
   Bookmark,
   Mic,
   Network,
@@ -244,7 +236,14 @@ import {
 import { noteTarget } from './NextNoteMenu';
 import { BookmarkDialog } from './BookmarkDialog';
 import { AltTextDialog, DocSelectionPane, groupable } from './DocSelectionPane';
-import { headerFooterTab, shapeTab, tableDesignTab, tableLayoutTab } from './docContextTabs';
+import {
+  headerFooterTab,
+  mailingsTab,
+  shapeTab,
+  tableDesignTab,
+  tableLayoutTab,
+} from './docContextTabs';
+import contextStyles from './ContextTabs.module.css';
 import { EquationMenuPanel, SymbolMenuPanel } from './InsertMenus';
 import { GoToDialog } from './GoToDialog';
 import { DEFAULT_LOOK_OPTIONS, type LookOptions } from './TableStyles';
@@ -361,7 +360,6 @@ import {
 import { AdminFormatDialog, TemplateDialog } from './TemplateDialogs';
 import { ConvertDialog, FormulaDialog, SortDialog } from './TableToolDialogs';
 import {
-  CommandMenu,
   EnvelopeDialog,
   FinishDialog,
   LabelsDialog,
@@ -2987,7 +2985,7 @@ function EditorInner({
     });
     r.register({
       id: 'mailings.insertField',
-      isEnabled: hasDoc,
+      isEnabled: hasData,
       isChecked: (s) => s.panel === 'merge',
       run: (s) => store.setState({ panel: s.panel === 'merge' ? null : 'merge' }),
     });
@@ -3022,7 +3020,7 @@ function EditorInner({
     // Mailings › Write & Insert Fields › Update Labels: the first label's layout to all labels.
     r.register({
       id: 'mailings.updateLabels',
-      isEnabled: hasDoc,
+      isEnabled: hasData,
       run: () => run({ cmd: 'mergeUpdateLabels' }),
     });
     r.register({
@@ -3072,7 +3070,7 @@ function EditorInner({
     for (const kind of RULE_KINDS) {
       r.register({
         id: `mailings.rule.${kind}`,
-        isEnabled: hasDoc,
+        isEnabled: hasData,
         run: () => {
           setRuleKind(kind);
           store.setState({ dialog: 'mergeRule' });
@@ -4508,13 +4506,6 @@ function EditorInner({
     items.map((it, i) => ({ ...it, row: (i < top ? 1 : 2) as 1 | 2 }));
   /** A custom ribbon control (combobox, colour picker). */
   const custom = (id: string, render: ReactNode) => ({ id, label: id, onSelect: () => {}, render });
-  /** A registry command shown in a dropdown menu (mail merge Rules ▾ / Finish ▾). */
-  const menuEntry = (id: string, key: string) => ({
-    id,
-    label: t(key),
-    enabled: registry.isEnabled(id, state),
-    onSelect: () => void registry.execute(id, store.getState()),
-  });
   /** A checkable registry command shown in a review markup menu. */
   const markupEntry = (id: string, key: string) => ({
     id,
@@ -4864,6 +4855,19 @@ function EditorInner({
     if (!found) store.setState({ status: { kind: 'info', key: 'docRibbon.hf.noStep' } });
     view.current?.focus();
   };
+  const recordButton = (id: string, icon: ReactNode) => (
+    <button
+      type="button"
+      data-command={id}
+      title={t(`commands.${id}`)}
+      aria-label={t(`commands.${id}`)}
+      disabled={!registry.isEnabled(id, state)}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={() => void registry.execute(id, store.getState())}
+    >
+      {icon}
+    </button>
+  );
   const headerGalleries: RibbonItem[] = [
     // The icon of the folded group.
     {
@@ -5028,6 +5032,33 @@ function EditorInner({
           }),
         ]
       : [];
+  const mailings = mailingsTab(docRibbon, {
+    rules: RULE_KINDS,
+    record: (
+      <div className={contextStyles.records}>
+        {recordButton('mailings.firstRecord', <ChevronsLeft size={SMALL} />)}
+        {recordButton('mailings.previousRecord', <ChevronLeft size={SMALL} />)}
+        <input
+          type="number"
+          min={1}
+          max={state.merge?.active ?? state.merge?.count ?? 1}
+          className={styles.recordBox}
+          data-testid="merge-record"
+          aria-label={t('commands.mailings.goToRecord')}
+          disabled={state.merge?.preview == null}
+          value={state.merge?.preview == null ? '' : state.merge.preview + 1}
+          onChange={(e) => {
+            const n = Number(e.target.value);
+            if (Number.isInteger(n) && n >= 1) {
+              void runCommand({ cmd: 'mergePreview', record: n - 1 });
+            }
+          }}
+        />
+        {recordButton('mailings.nextRecord', <ChevronRight size={SMALL} />)}
+        {recordButton('mailings.lastRecord', <ChevronsRight size={SMALL} />)}
+      </div>
+    ),
+  });
   /* eslint-enable react-hooks/refs */
   const contextTabs = [
     ...tableTabs,
@@ -5679,156 +5710,7 @@ function EditorInner({
     docTabs.design,
     docTabs.layout,
     docTabs.references,
-    {
-      id: 'mailings',
-      label: t('ribbon.tabs.mailings'),
-      groups: [
-        {
-          // Envelopes and labels first, as word processors order the tab.
-          id: 'mergeCreate',
-          stacked: true,
-          label: t('ribbon.groups.mergeCreate'),
-          items: [
-            sl('mailings.envelopes', 'commands.mailings.envelopes', <Mail size={SMALL} />),
-            sl('mailings.labels', 'commands.mailings.labels', <Tags size={SMALL} />),
-          ],
-        },
-        {
-          id: 'mergeData',
-          label: t('ribbon.groups.mergeData'),
-          items: [
-            item(
-              'mailings.selectRecipients',
-              'commands.mailings.selectRecipients',
-              <FileSpreadsheet size={ICON} />,
-            ),
-            s('mailings.wizard', 'commands.mailings.wizard', <ListOrdered size={SMALL} />),
-            item('mailings.addressBlock', 'commands.mailings.addressBlock', <IdCard size={ICON} />),
-            item(
-              'mailings.greetingLine',
-              'commands.mailings.greetingLine',
-              <MessageSquareText size={ICON} />,
-            ),
-            s(
-              'mailings.matchFields',
-              'commands.mailings.matchFields',
-              <ArrowLeftRight size={SMALL} />,
-            ),
-            item('mailings.insertField', 'commands.mailings.insertField', <Mails size={ICON} />),
-            sl(
-              'mailings.editRecipients',
-              'commands.mailings.editRecipients',
-              <ListChecks size={SMALL} />,
-            ),
-            sl('mailings.fromServer', 'commands.mailings.fromServer', <Database size={SMALL} />),
-          ],
-        },
-        {
-          id: 'mergeRules',
-          label: t('ribbon.groups.mergeRules'),
-          items: [
-            custom(
-              'mailings.rules',
-              <CommandMenu
-                label={t('commands.mailings.rules')}
-                icon={<ListChecks size={SMALL} />}
-                testId="merge-rules-menu"
-                disabled={noDoc}
-                entries={RULE_KINDS.map((k) =>
-                  menuEntry(`mailings.rule.${k}`, `mailMerge.rule.${k}`),
-                )}
-              />,
-            ),
-            sl(
-              'mailings.updateLabels',
-              'commands.mailings.updateLabels',
-              <RefreshCw size={SMALL} />,
-            ),
-          ],
-        },
-        {
-          id: 'mergePreview',
-          label: t('ribbon.groups.mergePreview'),
-          items: [
-            item('mailings.preview', 'commands.mailings.preview', <Eye size={ICON} />),
-            s(
-              'mailings.previousRecord',
-              'commands.mailings.previousRecord',
-              <ChevronLeft size={SMALL} />,
-            ),
-            // Go to Record: the previewed record's number, typed to jump to another one.
-            custom(
-              'mailings.goToRecord',
-              <input
-                type="number"
-                min={1}
-                max={state.merge?.active ?? state.merge?.count ?? 1}
-                className={styles.recordBox}
-                data-testid="merge-record"
-                aria-label={t('commands.mailings.goToRecord')}
-                disabled={state.merge?.preview == null}
-                value={state.merge?.preview == null ? '' : state.merge.preview + 1}
-                onChange={(e) => {
-                  const n = Number(e.target.value);
-                  if (Number.isInteger(n) && n >= 1) {
-                    void runCommand({ cmd: 'mergePreview', record: n - 1 });
-                  }
-                }}
-              />,
-            ),
-            s('mailings.nextRecord', 'commands.mailings.nextRecord', <ChevronRight size={SMALL} />),
-            s(
-              'mailings.firstRecord',
-              'commands.mailings.firstRecord',
-              <ChevronsLeft size={SMALL} />,
-            ),
-            s(
-              'mailings.lastRecord',
-              'commands.mailings.lastRecord',
-              <ChevronsRight size={SMALL} />,
-            ),
-            sl(
-              'mailings.findRecipient',
-              'commands.mailings.findRecipient',
-              <SearchCheck size={SMALL} />,
-            ),
-            sl(
-              'mailings.checkErrors',
-              'commands.mailings.checkErrors',
-              <ListChecks size={SMALL} />,
-            ),
-          ],
-        },
-        {
-          id: 'mergeFinish',
-          label: t('ribbon.groups.mergeFinish'),
-          items: [
-            item(
-              'mailings.mergeDocument',
-              'commands.mailings.mergeDocument',
-              <Files size={ICON} />,
-            ),
-            item('mailings.mergePdf', 'commands.mailings.mergePdf', <FileDown size={ICON} />),
-            custom(
-              'mailings.finish',
-              <CommandMenu
-                label={t('commands.mailings.finish')}
-                icon={<Files size={SMALL} />}
-                testId="merge-finish-menu"
-                disabled={noDoc}
-                entries={(
-                  [
-                    ['mailings.finishDocument', 'commands.mailings.finishDocument'],
-                    ['mailings.finishPdfs', 'commands.mailings.finishPdfs'],
-                    ['mailings.finishEmail', 'commands.mailings.finishEmail'],
-                  ] as const
-                ).map(([id, key]) => menuEntry(id, key))}
-              />,
-            ),
-          ],
-        },
-      ],
-    },
+    mailings,
     docTabs.review,
     docTabs.view,
     {

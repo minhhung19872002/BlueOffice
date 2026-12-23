@@ -260,6 +260,10 @@
   line-height: 1.2;
   color: var(--bo-text);
 }
+.splitBottom:is([aria-disabled='true'], :disabled) {
+  opacity: 0.45;
+  cursor: default;
+}
 .splitBottom:hover:not([aria-disabled='true']) {
   background: var(--bo-hover);
 }

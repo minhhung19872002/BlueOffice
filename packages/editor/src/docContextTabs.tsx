@@ -1,6 +1,6 @@
 import type { EditCommand, SectionState, TableEdit, TableState } from '@blueoffice/platform';
 import { ColorPalette } from './FontControls';
-import { StyleStrip, type RibbonItem, type RibbonTab } from '@blueoffice/ui';
+import { StyleStrip, type RibbonGroup, type RibbonItem, type RibbonTab } from '@blueoffice/ui';
 import type { ReactNode } from 'react';
 import { useTranslation } from '@blueoffice/i18n';
 import { arrangeGroup, kit, type DocRibbonContext } from './docRibbonTabs';
@@ -986,4 +986,103 @@ function setup(s: SectionState, key: 'header' | 'footer', twips: number) {
   const next: Partial<SectionState> = { ...s, [key]: twips };
   for (const own of ['index', 'count', 'titlePage', 'evenAndOdd'] as const) delete next[own];
   return next as Omit<SectionState, 'index' | 'count' | 'titlePage' | 'evenAndOdd'>;
+}
+
+// ---------------------------------------------------------------------------- Mailings
+
+export interface DocMailTools {
+  /** Entries of Rules ▾. */
+  rules: readonly string[];
+  /** The box with the number of the record shown. */
+  record: ReactNode;
+}
+
+export function mailingsTab(c: DocRibbonContext, tools: DocMailTools): RibbonTab {
+  const { t, state } = c;
+  const { big, named, entry, choice, split, drop, small, control } = kit(c);
+  const mail = (id: string) => `docRibbon.mail.${id}`;
+  const data = { enabled: !!state.doc && !!state.merge };
+  const groups: RibbonGroup[] = [
+    {
+      id: 'mergeCreate',
+      label: t('ribbon.groups.mergeCreate'),
+      items: [
+        big('mailings.envelopes', 'commands.mailings.envelopes', 'doc.envelope'),
+        big('mailings.labels', 'commands.mailings.labels', 'doc.labels'),
+      ],
+    },
+    {
+      id: 'mergeData',
+      label: t(mail('start')),
+      items: [
+        drop('mailings.start', mail('start'), 'doc.startMerge', [
+          entry('mailings.envelopes', 'commands.mailings.envelopes', 'doc.envelope'),
+          entry('mailings.labels', 'commands.mailings.labels', 'doc.labels'),
+          entry('mailings.wizard', 'commands.mailings.wizard'),
+        ]),
+        split(big('mailings.selectRecipients', mail('recipients'), 'doc.recipients'), [
+          entry('mailings.selectRecipients', mail('fromFile'), 'doc.recipients'),
+          entry('mailings.fromServer', 'commands.mailings.fromServer'),
+        ]),
+        big('mailings.editRecipients', mail('editRecipients'), 'doc.editRecipients'),
+      ],
+    },
+    {
+      id: 'mergeWrite',
+      label: t(mail('write')),
+      smallColumns: true,
+      items: [
+        big('mailings.addressBlock', mail('addressBlock'), 'doc.addressBlock'),
+        big('mailings.greetingLine', mail('greetingLine'), 'doc.greetingLine'),
+        split(big('mailings.insertField', mail('insertField'), 'doc.mergeField'), [
+          ...(state.merge?.fields ?? []).map((name) =>
+            choice(`mailings.field.${name}`, name, () =>
+              c.runFocus({ cmd: 'mergeInsertField', name }),
+            ),
+          ),
+          entry('mailings.insertField', 'commands.mailings.insertField'),
+        ]),
+        drop(
+          'mailings.rules',
+          'commands.mailings.rules',
+          'doc.mergeRules',
+          tools.rules.map((k) => entry(`mailings.rule.${k}`, `mailMerge.rule.${k}`)),
+          { ...small, ...data },
+        ),
+        named('mailings.matchFields', mail('matchFields'), 'doc.matchFields'),
+        named('mailings.updateLabels', mail('updateLabels'), 'doc.updateLabels'),
+      ],
+    },
+    {
+      id: 'mergePreview',
+      label: t(mail('preview')),
+      smallColumns: true,
+      items: [
+        big('mailings.preview', mail('preview'), 'doc.previewResults'),
+        control('mailings.records', t('commands.mailings.goToRecord'), tools.record),
+        named('mailings.findRecipient', mail('findRecipient'), 'doc.findRecipient'),
+        named('mailings.checkErrors', mail('checkErrors'), 'doc.checkErrors'),
+      ],
+    },
+    {
+      id: 'mergeFinish',
+      label: t(mail('finishGroup')),
+      items: [
+        drop(
+          'mailings.finish',
+          mail('finish'),
+          'doc.finishMerge',
+          [
+            entry('mailings.finishDocument', 'commands.mailings.finishDocument'),
+            entry('mailings.finishPdfs', 'commands.mailings.finishPdfs'),
+            entry('mailings.finishEmail', 'commands.mailings.finishEmail'),
+            entry('mailings.mergeDocument', 'commands.mailings.mergeDocument'),
+            entry('mailings.mergePdf', 'commands.mailings.mergePdf'),
+          ],
+          data,
+        ),
+      ],
+    },
+  ];
+  return { id: 'mailings', label: t('ribbon.tabs.mailings'), groups };
 }

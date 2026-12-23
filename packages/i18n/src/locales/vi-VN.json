@@ -19121,6 +19121,23 @@
       "closeGroup": "Đóng",
       "close": "Đóng đầu trang và chân trang",
       "noStep": "Không còn đầu trang hay chân trang nào khác theo hướng này."
+    },
+    "mail": {
+      "start": "Bắt đầu trộn thư",
+      "recipients": "Chọn người nhận",
+      "fromFile": "Dùng danh sách có sẵn…",
+      "editRecipients": "Sửa danh sách nhận",
+      "write": "Soạn và chèn trường",
+      "addressBlock": "Khối địa chỉ",
+      "greetingLine": "Dòng chào",
+      "insertField": "Chèn trường trộn",
+      "matchFields": "Khớp trường",
+      "updateLabels": "Cập nhật nhãn",
+      "preview": "Xem trước kết quả",
+      "findRecipient": "Tìm người nhận",
+      "checkErrors": "Kiểm tra lỗi",
+      "finishGroup": "Hoàn tất",
+      "finish": "Hoàn tất và trộn"
     }
   },
   "sheetConnections": {

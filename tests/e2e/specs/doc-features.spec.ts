@@ -108,7 +108,7 @@ test('table: insert, Tab adds a row, ribbon row insert; kept after reopen', asyn
   await page.keyboard.insertText('B');
   await expect(page.getByTestId('status-words')).toHaveText('2 từ');
   // The contextual Table tab: insert a row below and a column.
-  await page.getByRole('tab', { name: 'Bảng' }).click();
+  await page.getByRole('tab', { name: 'Bố cục bảng' }).click();
   await cmd(page, 'table.insertRowBelow').click();
   await page.keyboard.insertText('C');
   await expect(page.getByTestId('status-words')).toHaveText('3 từ');
@@ -118,7 +118,7 @@ test('table: insert, Tab adds a row, ribbon row insert; kept after reopen', asyn
   await saveAndReopen(page);
   await expect(page.getByTestId('status-words')).toHaveText('3 từ');
   await clickFirstLine(page, 0.15);
-  await page.getByRole('tab', { name: 'Bảng' }).click();
+  await page.getByRole('tab', { name: 'Bố cục bảng' }).click();
   await expect(cmd(page, 'table.headerRow')).toHaveAttribute('aria-pressed', 'true');
 });
 
@@ -252,7 +252,7 @@ test('page setup dialog and the administrative template', async ({ page }) => {
   await expect(page.getByTestId('ruler-margin-top')).toHaveAttribute('data-twips', '1134');
   await expect(page.getByTestId('status-page')).toHaveText('Trang 1/1');
   // Landscape A5 with normal margins for the whole document.
-  await page.getByRole('tab', { name: 'Bố cục' }).click();
+  await page.getByRole('tab', { name: 'Bố cục', exact: true }).click();
   await cmd(page, 'layout.pageSetup').first().click();
   await expect(page.getByTestId('page-setup')).toBeVisible();
   await page.getByTestId('page-paper').selectOption('a5');

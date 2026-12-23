@@ -707,9 +707,20 @@
 
 .lookPreview {
   display: grid;
-  grid-template-columns: repeat(4, 12px);
-  grid-auto-rows: 8px;
+  grid-template-columns: repeat(4, 13px);
+  grid-auto-rows: 11px;
   background: #fff;
+  color: #404040;
+}
+
+/* A dash of text in every cell. */
+.lookPreview span::after {
+  content: '';
+  display: block;
+  width: 6px;
+  height: 1px;
+  margin: 5px auto 0;
+  background: currentColor;
 }
 
 .lookOptions {

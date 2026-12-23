@@ -125,26 +125,13 @@ import {
   AlignJustify,
   AlignLeft,
   AlignRight,
-  BetweenHorizontalEnd,
-  BetweenHorizontalStart,
-  BetweenVerticalEnd,
-  BetweenVerticalStart,
   Bold,
   ClipboardType,
-  Columns2,
-  Grid2x2,
-  Grid3x3,
   LayoutTemplate,
   Paintbrush,
   PanelBottom,
   PanelTop,
   Hash,
-  Rows3,
-  SquareDashed,
-  TableCellsMerge,
-  TableCellsSplit,
-  TableProperties,
-  Trash,
   ChevronLeft,
   ChevronRight,
   ClipboardPaste,
@@ -209,17 +196,10 @@ import {
   X,
   SpellCheck2,
   Sigma,
-  SquareFunction,
   TextCursorInput,
   History,
   ListChecks,
   FileCode,
-  AlignHorizontalSpaceAround,
-  AlignVerticalSpaceAround,
-  ArrowDownUp,
-  Expand,
-  RotateCw,
-  Shrink,
   Table2,
   WrapText,
   SquareCheck,
@@ -268,21 +248,11 @@ import {
 import { noteTarget } from './NextNoteMenu';
 import { BookmarkDialog } from './BookmarkDialog';
 import { AltTextDialog, DocSelectionPane, groupable } from './DocSelectionPane';
+import { headerFooterTab, shapeTab, tableDesignTab, tableLayoutTab } from './docContextTabs';
 import { EquationMenuPanel, SymbolMenuPanel } from './InsertMenus';
 import { GoToDialog } from './GoToDialog';
-import {
-  DEFAULT_LOOK_OPTIONS,
-  TableStyleOptions,
-  TableStylesGallery,
-  lookEdit,
-  type LookOptions,
-} from './TableStyles';
-import {
-  DEFAULT_TABLE_PEN,
-  TableBordersMenu,
-  TablePenControls,
-  type TablePen,
-} from './TableBorderPen';
+import { DEFAULT_LOOK_OPTIONS, type LookOptions } from './TableStyles';
+import { DEFAULT_TABLE_PEN, type TablePen } from './TableBorderPen';
 import { TabsDialog } from './TabsDialog';
 import { ScreenClipDialog } from './ScreenClipDialog';
 import { SortTextDialog } from './SortTextDialog';
@@ -4049,6 +4019,7 @@ function EditorInner({
       ['table.deleteTable', { kind: 'deleteTable' }],
       ['table.mergeCells', { kind: 'mergeCells' }, (s) => inTable(s) && !!f(s)?.table?.multiCell],
       ['table.splitCell', { kind: 'splitCell' }],
+      ['table.splitTable', { kind: 'splitTable' }],
       ['table.bordersAll', { kind: 'borders', preset: 'all' }],
       ['table.bordersNone', { kind: 'borders', preset: 'none' }],
       ['table.bordersOutside', { kind: 'borders', preset: 'outside' }],
@@ -4811,213 +4782,6 @@ function EditorInner({
     disabled: !registry.isEnabled(id, state),
     onSelect: () => void registry.execute(id, store.getState()),
   });
-  const tableTab: RibbonTab[] = fs?.table
-    ? [
-        {
-          id: 'table',
-          context: 'table',
-          label: t('ribbon.tabs.table'),
-          groups: [
-            {
-              id: 'rowsCols',
-              label: t('ribbon.groups.rowsColumns'),
-              items: [
-                s(
-                  'table.insertRowAbove',
-                  'commands.table.insertRowAbove',
-                  <BetweenHorizontalStart size={SMALL} />,
-                ),
-                s(
-                  'table.insertRowBelow',
-                  'commands.table.insertRowBelow',
-                  <BetweenHorizontalEnd size={SMALL} />,
-                ),
-                s(
-                  'table.insertColumnLeft',
-                  'commands.table.insertColumnLeft',
-                  <BetweenVerticalStart size={SMALL} />,
-                ),
-                s(
-                  'table.insertColumnRight',
-                  'commands.table.insertColumnRight',
-                  <BetweenVerticalEnd size={SMALL} />,
-                ),
-                s('table.deleteRow', 'commands.table.deleteRow', <Rows3 size={SMALL} />),
-                s('table.deleteColumn', 'commands.table.deleteColumn', <Columns2 size={SMALL} />),
-                s('table.insertCell', 'commands.table.insertCell', <Grid2x2 size={SMALL} />),
-                s('table.deleteCell', 'commands.table.deleteCell', <SquareDashed size={SMALL} />),
-              ],
-            },
-            {
-              id: 'merge',
-              label: t('ribbon.groups.merge'),
-              items: [
-                item(
-                  'table.mergeCells',
-                  'commands.table.mergeCells',
-                  <TableCellsMerge size={ICON} />,
-                ),
-                item(
-                  'table.splitCell',
-                  'commands.table.splitCell',
-                  <TableCellsSplit size={ICON} />,
-                ),
-                item('table.deleteTable', 'commands.table.deleteTable', <Trash size={ICON} />),
-              ],
-            },
-            {
-              id: 'tableStyleOptions',
-              label: t('ribbon.groups.tableStyleOptions'),
-              items: [
-                custom(
-                  'table.styleOptions',
-                  <TableStyleOptions
-                    options={tableLook.options}
-                    disabled={noDoc}
-                    onChange={(options) => {
-                      setTableLook((cur) => ({ ...cur, options }));
-                      void runFocus({
-                        cmd: 'tableEdit',
-                        edit: lookEdit(tableLook.preset, options),
-                      });
-                    }}
-                  />,
-                ),
-              ],
-            },
-            {
-              id: 'tableStyles',
-              label: t('ribbon.groups.tableStyles'),
-              items: [
-                custom(
-                  'table.styles',
-                  <TableStylesGallery
-                    options={tableLook.options}
-                    disabled={noDoc}
-                    onPick={(preset) => {
-                      setTableLook((cur) => ({ ...cur, preset }));
-                      void runFocus({
-                        cmd: 'tableEdit',
-                        edit: lookEdit(preset, tableLook.options),
-                      });
-                    }}
-                  />,
-                ),
-              ],
-            },
-            {
-              id: 'tableStyle',
-              label: t('ribbon.groups.tableStyle'),
-              items: [
-                custom(
-                  'table.pen',
-                  <TablePenControls
-                    pen={tablePenState}
-                    disabled={noDoc}
-                    onChange={(pen) => {
-                      tablePen.current = pen;
-                      setTablePenState(pen);
-                    }}
-                  />,
-                ),
-                s(
-                  'table.borderPainter',
-                  'commands.table.borderPainter',
-                  <Paintbrush size={SMALL} />,
-                ),
-                custom(
-                  'table.bordersMenu',
-                  <TableBordersMenu
-                    disabled={noDoc}
-                    onPick={(preset) =>
-                      void runFocus({
-                        cmd: 'tableEdit',
-                        edit:
-                          preset === 'none'
-                            ? { kind: 'borders', preset }
-                            : { kind: 'borders', preset, pen: tablePen.current },
-                      })
-                    }
-                  />,
-                ),
-                s('table.bordersAll', 'commands.table.bordersAll', <Grid3x3 size={SMALL} />),
-                s(
-                  'table.bordersOutside',
-                  'commands.table.bordersOutside',
-                  <Grid2x2 size={SMALL} />,
-                ),
-                s('table.bordersInside', 'commands.table.bordersInside', <Grid2x2 size={SMALL} />),
-                s('table.bordersNone', 'commands.table.bordersNone', <SquareDashed size={SMALL} />),
-                custom(
-                  'table.shading',
-                  <ColorPicker
-                    kind="shading"
-                    label={t('commands.table.shading')}
-                    testId="cell-shading"
-                    value={fs.table.shading}
-                    disabled={noDoc}
-                    onPick={(hex) =>
-                      void runFocus({ cmd: 'tableEdit', edit: { kind: 'shading', hex } })
-                    }
-                  />,
-                ),
-                s('table.headerRow', 'commands.table.headerRow', <Rows3 size={SMALL} />),
-                s(
-                  'table.properties',
-                  'commands.table.properties',
-                  <TableProperties size={SMALL} />,
-                ),
-              ],
-            },
-            {
-              id: 'cellSize',
-              label: t('ribbon.groups.cellSize'),
-              items: [
-                s(
-                  'table.distributeRows',
-                  'commands.table.distributeRows',
-                  <AlignVerticalSpaceAround size={SMALL} />,
-                ),
-                s(
-                  'table.distributeColumns',
-                  'commands.table.distributeColumns',
-                  <AlignHorizontalSpaceAround size={SMALL} />,
-                ),
-                s(
-                  'table.autoFitContents',
-                  'commands.table.autoFitContents',
-                  <Shrink size={SMALL} />,
-                ),
-                s('table.autoFitWindow', 'commands.table.autoFitWindow', <Expand size={SMALL} />),
-                s('table.autoFitFixed', 'commands.table.autoFitFixed', <Lock size={SMALL} />),
-              ],
-            },
-            {
-              id: 'tableText',
-              label: t('ribbon.groups.tableText'),
-              items: [
-                item(
-                  'table.textDirection',
-                  'commands.table.textDirection',
-                  <RotateCw size={ICON} />,
-                ),
-                s('table.wrap', 'commands.table.wrap', <WrapText size={SMALL} />),
-              ],
-            },
-            {
-              id: 'tableData',
-              label: t('ribbon.groups.tableData'),
-              items: [
-                item('table.sort', 'commands.table.sort', <ArrowDownUp size={ICON} />),
-                item('table.formula', 'commands.table.formula', <SquareFunction size={ICON} />),
-                s('table.toText', 'commands.table.toText', <FileText size={SMALL} />),
-              ],
-            },
-          ],
-        },
-      ]
-    : [];
-
   // Header & footer contextual tab (CORE-UI-001) while a header or footer is edited.
   const storyKind = state.edit?.story?.kind;
   const headerFooterTab: RibbonTab[] =
@@ -5226,9 +4990,23 @@ function EditorInner({
         },
       ]
     : [];
+  const tableTabs: RibbonTab[] = fs?.table
+    ? [
+        tableDesignTab(docRibbon, {
+          look: tableLook,
+          onLook: (preset, options) => setTableLook({ preset, options }),
+          pen: tablePenState,
+          onPen: (pen) => {
+            tablePen.current = pen;
+            setTablePenState(pen);
+          },
+        }),
+        tableLayoutTab(docRibbon),
+      ]
+    : [];
   /* eslint-enable react-hooks/refs */
   const contextTabs = [
-    ...tableTab,
+    ...tableTabs,
     ...objectTabs,
     ...pictureTab,
     ...shapeTab,

@@ -550,22 +550,22 @@ describe('BlueEditor digital signatures', () => {
     const active = () =>
       screen.getAllByRole('tab').find((t) => t.getAttribute('aria-selected') === 'true')
         ?.textContent;
-    expect(screen.queryByRole('tab', { name: 'Bảng' })).toBeNull();
+    expect(screen.queryByRole('tab', { name: 'Bố cục bảng' })).toBeNull();
 
     at = 'table';
     type('a');
     // The table tab appears under "Công cụ bảng"; typing in a cell keeps the Home tab.
-    await waitFor(() => expect(screen.getByRole('tab', { name: 'Bảng' })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'Bố cục bảng' })).toBeTruthy());
     const band = document.querySelector('[data-context-group="table"]')!;
     expect(band.textContent).toContain('Công cụ bảng');
     expect(active()).toBe('Trang đầu');
-    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Bảng' }));
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Bố cục bảng' }));
     expect(document.querySelector('[data-command="table.insertRowAbove"]')).not.toBeNull();
 
     at = 'picture';
     type('b');
     await waitFor(() => expect(active()).toBe('Định dạng ảnh'));
-    expect(screen.queryByRole('tab', { name: 'Bảng' })).toBeNull();
+    expect(screen.queryByRole('tab', { name: 'Bố cục bảng' })).toBeNull();
 
     at = 'header';
     type('c');

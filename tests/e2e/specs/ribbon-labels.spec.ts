@@ -851,7 +851,7 @@ test('Table styles and style options restyle the table', async ({ page }) => {
   await page.getByRole('tab', { name: 'Insert', exact: true }).click();
   await page.locator('[data-command="insert.table"]').first().click();
   await page.keyboard.insertText('A');
-  await page.getByRole('tab', { name: 'Table', exact: true }).click();
+  await page.getByRole('tab', { name: 'Table Design', exact: true }).click();
   const canvas = page.locator('canvas').first();
   // The caret is hidden (not masked): a mask would move with it.
   await page.addStyleTag({ content: '[data-testid="caret"] { visibility: hidden !important; }' });
@@ -877,7 +877,7 @@ test('Table border pen draws the border presets', async ({ page }) => {
   await page.getByRole('tab', { name: 'Insert', exact: true }).click();
   await page.locator('[data-command="insert.table"]').first().click();
   await page.keyboard.insertText('A');
-  await page.getByRole('tab', { name: 'Table', exact: true }).click();
+  await page.getByRole('tab', { name: 'Table Design', exact: true }).click();
   await page.getByTestId('table-pen-style').selectOption('double');
   await page.getByTestId('table-pen-size').selectOption('12');
   await page.getByTestId('table-pen-color').fill('#c00000');
@@ -886,9 +886,9 @@ test('Table border pen draws the border presets', async ({ page }) => {
   await page.addStyleTag({ content: '[data-testid="caret"] { visibility: hidden !important; }' });
   const shot = () => canvas.screenshot();
   const before = await shot();
-  await page.getByTestId('table-borders').click();
-  await expect(page.locator('[data-table-border]')).toHaveCount(10);
-  await page.locator('[data-table-border="outside"]').click();
+  await page.getByTestId('table.bordersMenu-menu').click();
+  await expect(page.locator('[role="dialog"] [data-command^="table.borders."]')).toHaveCount(10);
+  await page.locator('[data-command="table.borders.outside"]').click();
   await expect.poll(async () => (await shot()).equals(before)).toBe(false);
   await page.screenshot({ path: 'test-results/table-pen.png' });
 });
@@ -1163,7 +1163,7 @@ test('Quick tables and horizontal line insert content', async ({ page }) => {
   await page.getByTestId('quick-tables').click();
   await page.locator('[data-quick-table="list"]').click();
   // The table tools appear with the caret in the new table.
-  await expect(page.getByRole('tab', { name: 'Table', exact: true })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Table Design', exact: true })).toBeVisible();
   await page.getByRole('tab', { name: 'View', exact: true }).click();
   await page.locator('[data-command="view.focusedReader"]').first().click();
   await expect(page.getByTestId('reader-text')).toContainText('Magazines');
@@ -1253,7 +1253,7 @@ test('Border painter paints the cells it reaches', async ({ page }) => {
   await expect(page.getByTestId('caret')).toBeVisible();
   await page.getByRole('tab', { name: 'Insert', exact: true }).click();
   await page.locator('[data-command="insert.table"]').first().click();
-  await page.getByRole('tab', { name: 'Table', exact: true }).click();
+  await page.getByRole('tab', { name: 'Table Design', exact: true }).click();
   // A thick red pen shows where it paints.
   await page.getByTestId('table-pen-size').selectOption({ index: 4 });
   // The caret is hidden (not masked): a mask would move with it.
@@ -2010,7 +2010,7 @@ test('Draw table makes a table and splits its cell', async ({ page }) => {
   await (await docCommand(page, 'table.draw')).click();
   // A 216 × 40 pt box from the start of the text area (85, 72) pt.
   await pageDrag(page, 86, 74, 216, 40);
-  await expect(page.getByRole('tab', { name: 'Table', exact: true })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Table Design', exact: true })).toBeVisible();
   const canvas = page.locator('canvas').first();
   // The status bar lies over the canvas: masked so only the page is compared.
   const mask = [page.getByTestId('status-bar')];
@@ -2042,4 +2042,29 @@ test('ribbon menu rows are one line high', async ({ page }) => {
   const height = (await row.boundingBox())?.height ?? 0;
   expect(height).toBeGreaterThanOrEqual(24);
   expect(height).toBeLessThanOrEqual(34);
+});
+
+// Table Layout: size, alignment and margins of the cells, and selecting a row to delete it.
+test('Table Layout sets the row height and the alignment', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1500, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+  await page.locator('[data-command="insert.table"]').first().click();
+  await page.keyboard.insertText('A');
+  await page.getByRole('tab', { name: 'Table Layout', exact: true }).click();
+  const height = page.getByTestId('layout-rowHeight');
+  await height.fill('1');
+  await height.press('Enter');
+  await expect(height).toHaveValue('1');
+  const middle = page.locator('[data-cell-align="CenterCenter"]');
+  await middle.click();
+  await expect(middle).toHaveAttribute('aria-pressed', 'true');
+  await page.getByTestId('table.cellMargins-menu').click();
+  const left = page.getByTestId('layout-left');
+  await left.fill('0.3');
+  await left.press('Enter');
+  await expect(left).toHaveValue('0.3');
 });

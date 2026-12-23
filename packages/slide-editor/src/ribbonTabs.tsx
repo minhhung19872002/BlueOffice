@@ -485,14 +485,14 @@ export function stacked(tab: RibbonTab): RibbonTab {
  * Home: the small buttons of these groups show only their icon (the name is in the
  * tooltip), as the desktop presentation app does, so Shapes and Arrange keep their large buttons.
  */
-const ICON_ONLY_GROUPS = ['clipboard', 'slides', 'drawing'];
+const ICON_ONLY_GROUPS = ['clipboard', 'slides', 'font', 'paragraph', 'drawing'];
 
 function iconOnly(group: RibbonGroup): RibbonGroup {
   if (!ICON_ONLY_GROUPS.includes(group.id)) return group;
   return {
     ...group,
     items: group.items.map((i) =>
-      i.size === 'small'
+      i.size === 'small' && !i.render
         ? { ...i, labelled: false, icon: i.icon ?? <Icon name={i.iconName ?? i.id} size={20} /> }
         : i,
     ),

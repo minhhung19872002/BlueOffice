@@ -227,6 +227,38 @@ impl PdfDocument {
         self.commit();
         Ok(())
     }
+
+    /// Describe figures and turn those of `decorative` into page decoration, which assistive
+    /// tools leave out (§14.8.2.2); one undo step.
+    ///
+    /// # Errors
+    /// When an element cannot be changed; nothing is changed then.
+    pub fn describe_figures(
+        &mut self,
+        list: &[(TagNode, String)],
+        decorative: &[TagNode],
+    ) -> Result<(), String> {
+        self.begin_group("alternate text");
+        let r = self.set_alt_texts(list).and_then(|()| {
+            // Each change gives the elements new places: every figure is looked up again.
+            decorative.iter().try_for_each(|n| {
+                let nodes = self.structure();
+                let missing = "the figure is not on a page";
+                let k = nodes.iter().position(|x| x.id.is_some() && x.id == n.id);
+                let k = k.ok_or(missing)?;
+                let page = tag_page(&nodes, k).ok_or(missing)?;
+                let mut p = self.page_tags(page)?.ok_or(missing)?;
+                let i = p.item_of(k).ok_or(missing)?;
+                p.set_kind(i, "Artifact");
+                self.apply_page_tags(&[p], false)
+            })
+        });
+        self.end_group();
+        if r.is_err() {
+            self.undo();
+        }
+        r
+    }
 }
 
 /// First page element `i` or one of its descendants shows something on.

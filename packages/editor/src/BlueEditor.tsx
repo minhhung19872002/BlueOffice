@@ -529,12 +529,12 @@ export const AUTOSAVE_NAME_KEY = 'bluedoc.autosave.name';
 export const RECOVERED_KEY = 'bluedoc.recovered.docx';
 export const RECOVERED_NAME_KEY = 'bluedoc.recovered.name';
 
-async function moveCopy(offline: Platform['offline'], from: string[], to: string[]) {
-  for (const [i, key] of from.entries()) {
-    const bytes = await offline.get(key);
-    if (bytes) await offline.put(to[i], bytes);
+async function moveCopy(offline: Platform['offline'], keys: [from: string, to: string][]) {
+  for (const [from, to] of keys) {
+    const bytes = await offline.get(from);
+    if (bytes) await offline.put(to, bytes);
   }
-  for (const key of from) await offline.delete(key);
+  for (const [from] of keys) await offline.delete(from);
 }
 
 type Registry = CommandRegistry<EditorState>;
@@ -1376,11 +1376,10 @@ function EditorInner({
     // Crash recovery: an autosave left behind by a previous session.
     void (async () => {
       if (await platform.offline.get(AUTOSAVE_NAME_KEY))
-        await moveCopy(
-          platform.offline,
-          [AUTOSAVE_KEY, AUTOSAVE_NAME_KEY],
-          [RECOVERED_KEY, RECOVERED_NAME_KEY],
-        );
+        await moveCopy(platform.offline, [
+          [AUTOSAVE_KEY, RECOVERED_KEY],
+          [AUTOSAVE_NAME_KEY, RECOVERED_NAME_KEY],
+        ]);
       const n = await platform.offline.get(RECOVERED_NAME_KEY);
       if (n) store.setState({ recovery: dec.decode(n) });
     })().catch(() => {});
@@ -1643,11 +1642,10 @@ function EditorInner({
     await openFile({ name, bytes });
     // Now the document of this session: kept as its autosave until it is saved.
     if (openedBytes.current === bytes)
-      await moveCopy(
-        platform.offline,
-        [RECOVERED_KEY, RECOVERED_NAME_KEY],
-        [AUTOSAVE_KEY, AUTOSAVE_NAME_KEY],
-      );
+      await moveCopy(platform.offline, [
+        [RECOVERED_KEY, AUTOSAVE_KEY],
+        [RECOVERED_NAME_KEY, AUTOSAVE_NAME_KEY],
+      ]);
   }, [platform, store, openFile]);
 
   const discardRecovery = useCallback(async () => {

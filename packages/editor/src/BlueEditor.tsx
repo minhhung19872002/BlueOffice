@@ -5693,7 +5693,10 @@ function EditorInner({
           id: 'illustrations',
           label: t('ribbon.groups.illustrations'),
           items: [
-            item('insert.image', 'docRibbon.pictures', <Image size={ICON} />),
+            {
+              ...item('insert.image', 'docRibbon.pictures', <Image size={ICON} />),
+              menu: [item('insert.image', 'docRibbon.thisDevice', null)],
+            },
             {
               ...custom(
                 'insert.shapes',

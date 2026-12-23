@@ -606,7 +606,7 @@ function RibbonGroupView({ group, level }: { group: RibbonGroup; level: Collapse
               {icon && <span className={styles.icon}>{icon}</span>}
               <span className={styles.collapsedLabel}>
                 {group.label}
-                <span aria-hidden="true"> ▾</span>
+                <ChevronDown size={12} aria-hidden />
               </span>
             </>
           }

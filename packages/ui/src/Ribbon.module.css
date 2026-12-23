@@ -507,6 +507,15 @@
   font-size: 12px;
   white-space: nowrap;
 }
+.collapsedLabel svg {
+  margin-left: 3px;
+  vertical-align: -2px;
+}
+/* As on the large buttons of the desktop: the arrow under a name of one line. */
+:global(:root[data-os]) .collapsedTrigger:not(.simplePanel *) .collapsedLabel svg {
+  display: block;
+  margin: 1px auto 0;
+}
 
 /* In the one-row ribbon a collapsed group stays one line: icon, label and arrow side by side. */
 .simplePanel .collapsedTrigger {

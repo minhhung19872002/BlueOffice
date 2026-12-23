@@ -8,9 +8,18 @@ use lopdf::{Dictionary, Object, ObjectId, Stream, StringFormat};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
-/// Face of the bundled set: Tinos (serif) 0–3 or Liberation Sans 4–7, each regular, bold,
-/// italic, bold italic.
+/// Face of the bundled set: Tinos (serif) 0–3, Liberation Sans 4–7 or Liberation Mono 8–11,
+/// each regular, bold, italic, bold italic.
 pub(crate) const SANS: usize = 4;
+/// First monospaced face.
+pub(crate) const MONO: usize = 8;
+
+/// Whether the PostScript name `base` is one of a monospaced font.
+fn mono_name(base: &str) -> bool {
+    let b = base.to_ascii_lowercase();
+    let known = ["courier", "consolas", "cousine", "typewriter"];
+    known.iter().any(|k| b.contains(k)) || (b.contains("mono") && !b.contains("monotype"))
+}
 
 /// The bundled face standing in for a font named `base` (PostScript name).
 pub(crate) fn face_for(base: &str) -> usize {
@@ -25,7 +34,14 @@ pub(crate) fn face_for(base: &str) -> usize {
         .iter()
         .any(|k| b.contains(k));
     let italic = b.contains("italic") || b.contains("oblique");
-    (if serif { 0 } else { SANS }) + usize::from(bold) + 2 * usize::from(italic)
+    let family = if mono_name(base) {
+        MONO
+    } else if serif {
+        0
+    } else {
+        SANS
+    };
+    family + usize::from(bold) + 2 * usize::from(italic)
 }
 
 #[cfg(feature = "bundled-fonts")]
@@ -79,7 +95,7 @@ fn to_unicode(face: &ttf_parser::Face<'_>) -> Vec<u8> {
 }
 
 impl PdfDocument {
-    /// The embedded font (serif or sans) and `text` encoded for it (glyph ids).
+    /// The embedded font (serif, sans or monospaced) and `text` encoded for it (glyph ids).
     pub(crate) fn embed_text(
         &mut self,
         face_index: usize,
@@ -104,16 +120,16 @@ impl PdfDocument {
         // Written uncompressed: a save compresses it ([`PdfDocument::save`]), so the first
         // keystroke that needs the face stays fast.
         let file = self.add(Object::Stream(Stream::new(len1, data.to_vec())));
-        let serif = face_index < SANS;
+        let family = (face_index / 4).min(2);
         let style = ["", "-Bold", "-Italic", "-BoldItalic"][face_index % 4];
-        let name =
-            format!("BlueOffice-{}{style}", if serif { "Serif" } else { "Sans" }).into_bytes();
+        let name = format!("BlueOffice-{}{style}", ["Serif", "Sans", "Mono"][family]).into_bytes();
         let name: &[u8] = &name;
         let bb = face.global_bounding_box();
         let mut fd = Dictionary::new();
         fd.set("Type", Object::Name(b"FontDescriptor".to_vec()));
         fd.set("FontName", Object::Name(name.to_vec()));
-        fd.set("Flags", if serif { 34 } else { 32 });
+        // Nonsymbolic, with Serif or FixedPitch (§9.8.2 Table 123).
+        fd.set("Flags", [34, 32, 33][family]);
         fd.set(
             "FontBBox",
             vec![

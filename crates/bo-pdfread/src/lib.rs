@@ -25,6 +25,7 @@ mod annot_popup;
 mod annot_rotate;
 mod arrange;
 mod ccitt_enc;
+mod check18;
 mod cmap;
 mod cmyk;
 mod codecs;
@@ -78,6 +79,7 @@ mod sigappear;
 mod stamps12;
 mod store;
 mod stroke_outline;
+mod tags18;
 mod tape14;
 mod templates;
 mod text;
@@ -104,7 +106,9 @@ pub use annot_look18::{LineStyle, ShapeLook};
 pub use annot_popup::PopupNote;
 pub use annot_rotate::rotated_shape;
 pub use arrange::{flip_about, rotation_about};
+pub use check18::{Finding, Profile, Verdict};
 pub use note16::{note_icon_content, NOTE_ICONS, NOTE_ICONS_DRAWN};
+pub use tags18::{tag_page, TagNode, TagSpan};
 
 pub use convert::{StyledBlock, StyledRun};
 pub use design::{NewField, NewFieldKind, PageMarks};
@@ -283,6 +287,10 @@ pub struct Page {
     pub chars: Vec<TextChar>,
     /// Link areas.
     pub links: Vec<Link>,
+    /// Runs of `chars` in identified marked content (tagged PDF).
+    pub tags: Vec<TagSpan>,
+    /// Runs of `chars` marked as artifacts: page numbers, running heads.
+    pub artifacts: Vec<(usize, usize)>,
 }
 
 /// Size and labels of a page.
@@ -535,7 +543,9 @@ mod bundled {
             .as_slice()
         };
     }
-    /// Substitutes of Times and Helvetica (metric-compatible, OFL / Apache-2.0).
+    /// Substitutes of Times, Helvetica and Courier (metric-compatible, OFL / Apache-2.0).
+    /// Liberation Mono is only here: the other applications number their faces by
+    /// `assets/fonts/manifest.json`, which leaves it out.
     pub(crate) const FONTS: &[&[u8]] = &[
         font!("Tinos-Regular.ttf"),
         font!("Tinos-Bold.ttf"),
@@ -545,6 +555,10 @@ mod bundled {
         font!("LiberationSans-Bold.ttf"),
         font!("LiberationSans-Italic.ttf"),
         font!("LiberationSans-BoldItalic.ttf"),
+        font!("LiberationMono-Regular.ttf"),
+        font!("LiberationMono-Bold.ttf"),
+        font!("LiberationMono-Italic.ttf"),
+        font!("LiberationMono-BoldItalic.ttf"),
     ];
 }
 
@@ -917,6 +931,8 @@ impl PdfDocument {
             images: out.images,
             chars: out.chars,
             links,
+            tags: out.tags,
+            artifacts: out.artifacts,
         })
     }
 

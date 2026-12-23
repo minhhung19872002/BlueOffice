@@ -30,6 +30,22 @@ pub struct ShapeLook {
     pub dashes: bool,
 }
 
+/// Set or take away the fill colour (`/IC`, §12.5.6.8 Table 177).
+fn fill_with(d: &mut Dictionary, fill: Option<[u8; 3]>) {
+    match fill {
+        Some(c) => {
+            let v: Vec<Object> = c
+                .iter()
+                .map(|v| Object::Real(f32::from(*v) / 255.0))
+                .collect();
+            d.set("IC", v);
+        }
+        None => {
+            d.remove(b"IC");
+        }
+    }
+}
+
 impl PdfDocument {
     /// Fill and line style of a drawn comment; `None` for other comments.
     #[must_use]
@@ -59,30 +75,40 @@ impl PdfDocument {
         fits: fn(&ShapeLook) -> bool,
         change: &dyn Fn(&mut Dictionary),
     ) -> Result<(), String> {
-        self.as_one_step(|d| {
-            for a in list {
-                if d.shape_look(a).is_some_and(|l| fits(&l)) {
-                    d.redraw_with(a, change)?;
-                }
+        self.as_one_step(|d| d.redraw_each(list, fits, change))
+    }
+
+    fn redraw_each(
+        &mut self,
+        list: &[Annot],
+        fits: fn(&ShapeLook) -> bool,
+        change: &dyn Fn(&mut Dictionary),
+    ) -> Result<(), String> {
+        for a in list {
+            if self.shape_look(a).is_some_and(|l| fits(&l)) {
+                self.redraw_with(a, change)?;
             }
-            Ok(())
+        }
+        Ok(())
+    }
+
+    /// Give `list` a line colour and its closed shapes a fill or none; one undo step.
+    pub fn set_shape_style(
+        &mut self,
+        list: &[Annot],
+        line: [u8; 3],
+        fill: Option<[u8; 3]>,
+    ) -> Result<(), String> {
+        self.as_one_step(|d| {
+            d.restyle_each(list, Some(line), None, None)?;
+            let now: Vec<Annot> = list.iter().filter_map(|a| d.annotation_now(a)).collect();
+            d.redraw_each(&now, |l| l.closed, &|d| fill_with(d, fill))
         })
     }
 
     /// Fill the closed shapes among `list` with a colour, or take their fill away.
     pub fn set_shape_fill(&mut self, list: &[Annot], fill: Option<[u8; 3]>) -> Result<(), String> {
-        self.redraw_all(list, |l| l.closed, &|d| match fill {
-            Some(c) => {
-                let v: Vec<Object> = c
-                    .iter()
-                    .map(|v| Object::Real(f32::from(*v) / 255.0))
-                    .collect();
-                d.set("IC", v);
-            }
-            None => {
-                d.remove(b"IC");
-            }
-        })
+        self.redraw_all(list, |l| l.closed, &|d| fill_with(d, fill))
     }
 
     /// Give the drawings among `list` a line style; a cloudy border only goes on closed ones.

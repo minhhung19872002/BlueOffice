@@ -9,7 +9,7 @@ transform [1.000 0.000 0.000 1.000 36.0 24.0]
 pop transform
 transform [1.000 0.000 0.000 1.000 57.6 208.8]
   image /ppt/media/zoom-9a1d600464fedd33.png 0.0,0.0 409.7x230.5 crop=None
-  path n=5 [0.0 0.0 409.7 230.5] stroke=#bfbfbfff w0.25
+  path n=5 [-0.1 -0.1 409.9 230.6] stroke=#bfbfbfff w0.25
   image /ppt/media/zoom-1325ce126d6408ab.png 435.1,0.0 409.7x230.5 crop=None
-  path n=5 [435.1 0.0 844.8 230.5] stroke=#bfbfbfff w0.25
+  path n=5 [434.9 -0.1 844.9 230.6] stroke=#bfbfbfff w0.25
 pop transform

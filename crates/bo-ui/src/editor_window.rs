@@ -23,7 +23,7 @@ const EDITOR_ACCENT_TEXT: Rgba = Rgba(0xA8, 0x4A, 0x05, 255);
 pub const EDITOR_TITLE: Rgba = Rgba(0x2F, 0x3E, 0x5C, 255);
 
 /// Ribbon tabs after File.
-pub(crate) const TABS: [&str; 10] = [
+pub(crate) const TABS: [&str; 11] = [
     "pdfReader.tabs.home",
     "pdfEditor.tabs.convert",
     "pdfEditor.tabs.edit",
@@ -34,6 +34,8 @@ pub(crate) const TABS: [&str; 10] = [
     "pdfEditor.tabs.protect",
     // Round 11: the reference's Share tab.
     "pdfEditor11.tabShare",
+    // Round 18: the reference's Accessibility tab.
+    "pdfEditor18.tab",
     "pdfReader.tabs.help",
 ];
 /// Index of the Organize tab in [`TABS`].
@@ -105,7 +107,7 @@ fn ribbon(tab: usize) -> Vec<(&'static str, Kind)> {
             // The reference closes the last group with a separator too.
             ("sep7", Sep),
         ]),
-        // The reference's Convert tab; From Web Page and text recognition stay grey.
+        // The reference's Convert tab; the scanner and text recognition stay grey.
         1 => v.extend([
             ("sep1", Sep),
             ("conv.create", Big("createPdf", "pdfEditor.fromFiles", true)),
@@ -356,6 +358,11 @@ fn ribbon(tab: usize) -> Vec<(&'static str, Kind)> {
         7 => v.extend(crate::editor_prot10::protect_tab_items()),
         // Round 9: the contextual Combine Files tab.
         8 => v.extend(crate::editor_share11::share_tab_items()),
+        9 => {
+            // The reference shows no Hand / Select here.
+            v.clear();
+            v.extend(crate::editor_check18::access_tab_items());
+        }
         n if n == TABS.len() => v = crate::editor_combine9::ribbon_items(),
         _ => {
             v.clear();
@@ -509,6 +516,7 @@ pub struct EditorWindow {
     pub(crate) m17: crate::editor_multi17::Multi17,
     /// The More Colors dialog, while open.
     /// Fill, line style and the toolbar over the selection (`editor_look18`).
+    pub(crate) c18: crate::editor_check18::Check18,
     pub(crate) k18: crate::editor_look18::Look18,
     pub(crate) colors17: Option<crate::editor_colors17::Colors17>,
     /// The save-changes question being shown.
@@ -657,6 +665,7 @@ impl EditorWindow {
             close_box: None,
             marks17: crate::editor_rearrange17::Marks17::default(),
             m17: crate::editor_multi17::Multi17::default(),
+            c18: crate::editor_check18::Check18::default(),
             k18: crate::editor_look18::Look18::default(),
             colors17: None,
             design: crate::editor_design::DesignState::default(),
@@ -909,6 +918,10 @@ impl EditorWindow {
         self.edit.object_lines = self.tool == Some(EditTool::Object);
         if let Input::Move { x, y } | Input::Drag { x, y } = input {
             self.pointer = (x, y);
+        }
+        if matches!(input, Input::Tick) && self.tick18() {
+            self.sync();
+            return true;
         }
         if self.dialog.is_some() || self.dialog2.is_some() {
             return self.dialog_input(&input, m);
@@ -1196,6 +1209,7 @@ impl EditorWindow {
             || self.action(cmd, m)
             || self.search_command(cmd)
             || self.tools_command(cmd)
+            || self.check18_command(cmd)
             || self.command16(cmd)
             || self.format_command(cmd)
             || self.sign_command(cmd)
@@ -1668,6 +1682,10 @@ impl EditorWindow {
             self.attach_picked(&name, bytes);
             return;
         }
+        if purpose == "form18" {
+            self.form_picked18(path, bytes);
+            return;
+        }
         if purpose == "create" {
             self.create_picked(path, bytes);
             return;
@@ -1869,19 +1887,29 @@ impl EditorWindow {
             }
         }
         // Round 4: commands shown grey with a tooltip; the reader's Time Stamp works here.
-        for (id, _) in crate::editor_more::NOT_OFFERED
-            .iter()
-            .chain(crate::editor_more2::NOT_OFFERED2.iter())
-        {
+        for (id, _) in &crate::editor_more::NOT_OFFERED {
             self.r.enabled_override.insert(*id, false);
         }
         self.r.enabled_override.insert("prot.timestamp", doc);
+        let reported = doc && self.c18_reported();
+        for (id, on) in [
+            ("conv.web", true),
+            ("conv.form", true),
+            ("conv.preflight", doc),
+            ("acc.check", doc),
+            ("acc.report", reported),
+            ("acc.order", doc),
+            ("acc.alt", doc),
+        ] {
+            self.r.enabled_override.insert(id, on);
+        }
         let marks = doc && self.rearrange17_on();
         self.r.enabled_override.insert("org.rearrange", marks);
         for id in crate::editor_format::EDIT_TAB_LATER
             .iter()
             .chain(&crate::editor_design::FORM_TAB_LATER)
             .chain(&crate::editor_share11::SHARE_LATER)
+            .chain(&crate::editor_check18::ACCESS_LATER)
         {
             self.r.enabled_override.insert(id, false);
         }

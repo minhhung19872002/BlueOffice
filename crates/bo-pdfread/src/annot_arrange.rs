@@ -68,36 +68,45 @@ impl PdfDocument {
         opacity: Option<f32>,
         width: Option<f32>,
     ) -> Result<(), String> {
-        self.as_one_step(|d| {
-            for a in list {
-                if a.kind == AnnotKind::Stamp {
-                    continue;
-                }
-                if let Some((shape, mut style, text)) = d.drawing(a) {
-                    style.color = color.unwrap_or(style.color);
-                    style.opacity = opacity.unwrap_or(style.opacity).clamp(0.0, 1.0);
-                    style.width = width.unwrap_or(style.width).clamp(0.0, 100.0);
-                    d.update_drawing(a, &shape, &style, &text)?;
-                    continue;
-                }
-                let mut now = a.clone();
-                now.color = color.unwrap_or(a.color);
-                let note = d.note_style(a);
-                if let Some((icon, was)) = note.filter(|n| NOTE_ICONS_DRAWN.contains(&n.0.as_str()))
-                {
-                    if color.is_some() {
-                        d.set_annotation_color(a, now.color)?;
-                    }
-                    d.set_note_style(&now, &icon, opacity.unwrap_or(was))?;
-                    continue;
-                }
-                if let Some(o) = opacity {
-                    d.set_annotation_ca(a, o)?;
-                }
-                d.set_annotation_color(a, now.color)?;
+        self.as_one_step(|d| d.restyle_each(list, color, opacity, width))
+    }
+
+    /// [`Self::restyle_annotations`] as steps of its own, to be part of a larger one (steps
+    /// are counted by edits, so [`Self::as_one_step`] does not nest).
+    pub(crate) fn restyle_each(
+        &mut self,
+        list: &[Annot],
+        color: Option<[u8; 3]>,
+        opacity: Option<f32>,
+        width: Option<f32>,
+    ) -> Result<(), String> {
+        for a in list {
+            if a.kind == AnnotKind::Stamp {
+                continue;
             }
-            Ok(())
-        })
+            if let Some((shape, mut style, text)) = self.drawing(a) {
+                style.color = color.unwrap_or(style.color);
+                style.opacity = opacity.unwrap_or(style.opacity).clamp(0.0, 1.0);
+                style.width = width.unwrap_or(style.width).clamp(0.0, 100.0);
+                self.update_drawing(a, &shape, &style, &text)?;
+                continue;
+            }
+            let mut now = a.clone();
+            now.color = color.unwrap_or(a.color);
+            let note = self.note_style(a);
+            if let Some((icon, was)) = note.filter(|n| NOTE_ICONS_DRAWN.contains(&n.0.as_str())) {
+                if color.is_some() {
+                    self.set_annotation_color(a, now.color)?;
+                }
+                self.set_note_style(&now, &icon, opacity.unwrap_or(was))?;
+                continue;
+            }
+            if let Some(o) = opacity {
+                self.set_annotation_ca(a, o)?;
+            }
+            self.set_annotation_color(a, now.color)?;
+        }
+        Ok(())
     }
 
     fn set_annotation_ca(&mut self, a: &Annot, opacity: f32) -> Result<(), String> {

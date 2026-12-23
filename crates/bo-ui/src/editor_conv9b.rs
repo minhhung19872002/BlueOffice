@@ -203,6 +203,18 @@ pub(crate) fn kind_of(name: &str) -> Option<usize> {
         .position(|(_, exts)| exts.iter().any(|e| lower.ends_with(e)))
 }
 
+/// PDF of a web page's text, with bookmarks from its headings and tags when asked.
+pub(crate) fn html_to_pdf(html: &[u8], bookmarks: bool, tagged: bool) -> Result<Vec<u8>, String> {
+    let mut e = bo_engine::Engine::with_bundled_fonts();
+    e.open(html, "page.html").map_err(|e| e.to_string())?;
+    let choices = bo_pdf::ExportChoices {
+        pdfa: None,
+        tagged,
+        bookmarks,
+    };
+    e.export_pdf_with(&choices).map_err(|e| e.to_string())
+}
+
 impl EditorWindow {
     /// Round 9 Convert formats; false when `cmd` is not one.
     pub(crate) fn conv9b_command(&mut self, cmd: &str) -> bool {

@@ -208,7 +208,7 @@ pub(crate) fn finish(
     cmds: Vec<Command>,
     fx: &[TextFx],
     mut fill: impl FnMut(&RunFx, &[PathSeg], [f64; 4], &mut Vec<Command>),
-    stroke: impl Fn(&bo_model::slide::Line) -> Option<bo_render::Stroke>,
+    mut stroke: impl FnMut(&bo_model::slide::Line, &[PathSeg], [f64; 4], &mut Vec<Command>),
 ) -> Vec<Command> {
     if fx.is_empty() {
         return cmds;
@@ -243,12 +243,8 @@ pub(crate) fn finish(
                 stroke: None,
             });
         }
-        if let Some(s) = f.fx.line.as_ref().and_then(&stroke) {
-            out.push(Command::Path {
-                segs,
-                fill: None,
-                stroke: Some(s),
-            });
+        if let Some(l) = &f.fx.line {
+            stroke(l, &segs, ink, &mut out);
         }
     }
     out

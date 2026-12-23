@@ -212,6 +212,34 @@ pub fn soft_edge_steps(rad: f64, w: f64, h: f64) -> Vec<(f64, [f64; 6], f64)> {
     out
 }
 
+/// As [`soft_edge_steps`], with the fade measured on the reference presentation app: half
+/// transparent at 0.85 of the radius inside the outline, the opacity growing as the normal
+/// distribution does with a deviation of a third of the radius.
+pub fn soft_edge_blur_steps(rad: f64, w: f64, h: f64) -> Vec<(f64, [f64; 6], f64)> {
+    let n = SOFT_EDGE_STEPS as f64;
+    let most = w.min(h) / 2.0 * 0.95;
+    let mut steps = soft_edge_steps(rad, w, h);
+    for (k, (inset, m, _)) in steps.iter_mut().enumerate() {
+        let p = (k as f64 + 0.5) / n;
+        // The logistic curve closest to the normal distribution: ln(p / (1 - p)) = 2 atanh(q),
+        // as a continued fraction (the same bits on every platform).
+        let q = 2.0 * p - 1.0;
+        let z = q * q;
+        let atanh = q
+            / (1.0
+                - z / (3.0
+                    - 4.0 * z / (5.0 - 9.0 * z / (7.0 - 16.0 * z / (9.0 - 25.0 * z / 11.0)))));
+        let deviations = 0.5513 * 2.0 * atanh;
+        *inset = (rad * (0.85 + 0.33 * deviations)).clamp(0.0, most);
+        let (sx, sy) = (
+            (w - 2.0 * *inset) / w.max(1e-9),
+            (h - 2.0 * *inset) / h.max(1e-9),
+        );
+        *m = [sx, 0.0, 0.0, sy, w / 2.0 * (1.0 - sx), h / 2.0 * (1.0 - sy)];
+    }
+    steps
+}
+
 /// Schema order of `effectLst` children (§20.1.8.26 CT_EffectList).
 pub const EFFECT_LST: &[&str] = &[
     "a:blur",
@@ -227,6 +255,31 @@ pub const EFFECT_LST: &[&str] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Opacity across a 10 pt soft edge, as measured on the reference app.
+    #[test]
+    fn soft_edge_fades_inside_the_outline() {
+        let steps = soft_edge_blur_steps(10.0, 450.0, 300.0);
+        let alpha = |d: f64| {
+            1.0 - steps
+                .iter()
+                .filter(|s| s.0 <= d)
+                .fold(1.0, |t, s| t * (1.0 - s.2))
+        };
+        for (d, want) in [
+            (2.0, 0.02),
+            (6.0, 0.23),
+            (8.0, 0.45),
+            (10.0, 0.69),
+            (16.0, 1.0),
+        ] {
+            assert!((alpha(d) - want).abs() < 0.1, "{d}: {}", alpha(d));
+        }
+        // A thin shape keeps a middle.
+        assert!(soft_edge_blur_steps(50.0, 100.0, 20.0)
+            .iter()
+            .all(|s| s.0 < 10.0));
+    }
 
     fn el(attrs: &[(&str, &str)]) -> XmlElement {
         let mut e = XmlElement::new("a:reflection");

@@ -49,14 +49,16 @@ const ICON_CMDS: [&str; 15] = [
     "fmt.n.icon.14",
 ];
 
-/// Line colours of the Shape Style tiles (our own choice).
-const LINES: [[u8; 3]; 6] = [
-    [229, 34, 30],
-    [0, 112, 192],
-    [0, 150, 80],
-    [255, 140, 0],
-    [112, 48, 160],
-    [20, 20, 20],
+/// Shape Style tiles, line and fill: three outlines, then three filled shapes as in the
+/// reference, in colours of our own.
+type Tile = ([u8; 3], Option<[u8; 3]>);
+const LINES: [Tile; 6] = [
+    ([229, 34, 30], None),
+    ([0, 112, 192], None),
+    ([0, 150, 80], None),
+    ([204, 102, 0], Some([255, 192, 112])),
+    ([112, 48, 160], Some([205, 178, 226])),
+    ([64, 72, 84], Some([190, 198, 208])),
 ];
 const LINE_CMDS: [&str; 6] = [
     "fmt.s.tile.0",
@@ -241,8 +243,12 @@ impl EditorWindow {
         let index = |p: &str| cmd.strip_prefix(p).and_then(|n| n.parse::<usize>().ok());
         if let Some(c) = index("fmt.m.tile.").and_then(|i| TILES.get(i)) {
             self.set_look16(Some(*c), None);
-        } else if let Some(c) = index("fmt.s.tile.").and_then(|i| LINES.get(i)) {
-            self.set_look16(Some(*c), None);
+        } else if let Some((line, fill)) = index("fmt.s.tile.").and_then(|i| LINES.get(i)) {
+            if self.m17.sel.is_empty() {
+                self.set_look16(Some(*line), None);
+            } else {
+                self.tile18(*line, *fill);
+            }
         } else if let Some(w) = cmd
             .strip_prefix("fmt.s.width.")
             .and_then(|v| v.parse::<f32>().ok())
@@ -508,20 +514,14 @@ impl EditorWindow {
             }
         } else if shape {
             self.section_heading(p, x0, y0 + px(45.0), "pdfEditor17.shapeStyle");
-            for (i, c) in LINES.iter().enumerate() {
+            for (i, (line, fill)) in LINES.iter().enumerate() {
                 let s = px(28.0);
                 let r = [x0 + px(29.6 + 40.0 * i as f32), y0 + px(74.4), s, s];
-                frame(p, r, Rgba(204, 204, 204, 255));
-                let (q, w) = (px(6.4), px(1.6));
-                let b = [r[0] + q, r[1] + q, s - 2.0 * q, s - 2.0 * q];
-                p.fill_rect(b[0], b[1], b[2], b[3], rgb(*c));
-                p.fill_rect(
-                    b[0] + w,
-                    b[1] + w,
-                    b[2] - 2.0 * w,
-                    b[3] - 2.0 * w,
-                    Rgba(255, 255, 255, 255),
-                );
+                // A 28 px square with a 2 px line.
+                let w = px(2.0);
+                p.fill_rect(r[0], r[1], s, s, rgb(*line));
+                let inside = rgb(fill.unwrap_or([255; 3]));
+                p.fill_rect(r[0] + w, r[1] + w, s - 2.0 * w, s - 2.0 * w, inside);
                 hits.push((r, LINE_CMDS[i]));
             }
             if let Some(w) = self.width17() {

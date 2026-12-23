@@ -39,8 +39,7 @@ pub(crate) const SIZES: [(&str, f32, f32); 6] = [
 ];
 
 /// Commands shown but not offered, with the tooltip saying why.
-pub(crate) const NOT_OFFERED: [(&str, &str); 5] = [
-    ("conv.web", "pdfEditor.tipWeb"),
+pub(crate) const NOT_OFFERED: [(&str, &str); 4] = [
     ("conv.ocr", "pdfEditor.tipOcr"),
     ("conv.quickOcr", "pdfEditor.tipOcr"),
     ("conv.suspect", "pdfEditor.tipOcr"),
@@ -514,16 +513,12 @@ impl EditorWindow {
     /// Tooltip of a grey command under the pointer.
     pub(crate) fn paint_more_tip(&mut self, p: &mut dyn Painter) {
         let (x, y) = self.pointer();
-        let Some((r, key)) = NOT_OFFERED
-            .iter()
-            .chain(crate::editor_more2::NOT_OFFERED2.iter())
-            .find_map(|(id, key)| {
-                self.r
-                    .control_rect(id)
-                    .filter(|r| crate::editor_window::inside(*r, x, y))
-                    .map(|r| (r, *key))
-            })
-        else {
+        let Some((r, key)) = NOT_OFFERED.iter().find_map(|(id, key)| {
+            self.r
+                .control_rect(id)
+                .filter(|r| crate::editor_window::inside(*r, x, y))
+                .map(|r| (r, *key))
+        }) else {
             return;
         };
         let s = self.ui_scale();

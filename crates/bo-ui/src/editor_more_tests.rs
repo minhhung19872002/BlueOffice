@@ -180,7 +180,7 @@ fn convert_exports_and_new_documents() {
 #[test]
 fn grey_commands_do_nothing() {
     let mut w = window(1);
-    for c in ["conv.web", "conv.ocr"] {
+    for c in ["conv.scanner", "conv.ocr"] {
         w.run(c, &Fixed);
     }
     assert!(matches!(w.take_requests()[..], []));

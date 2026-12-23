@@ -22,6 +22,7 @@ const QUERIES: &[&str] = &[
     "styleGallery",
     "pictureInfo",
     "picturePreviews",
+    "pictureArtisticPreviews",
     "pictureBackgroundPreview",
 ];
 

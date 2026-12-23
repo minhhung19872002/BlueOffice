@@ -113,6 +113,9 @@ pub(crate) struct Out {
     pub commands: Vec<Command>,
     pub images: HashMap<String, Arc<Image>>,
     pub chars: Vec<TextChar>,
+    /// Characters of identified marked content (§14.7.4.3) and of artifacts (§14.8.2.2).
+    pub tags: Vec<crate::TagSpan>,
+    pub artifacts: Vec<(usize, usize)>,
     /// Page objects with their content stream spans (BlueEditor), when recording.
     pub objects: Option<Vec<crate::objects::Recorded>>,
 }
@@ -300,6 +303,8 @@ pub(crate) struct Interp<'s, 'a> {
     marked: Vec<bool>,
     /// `/BOLine <</N n>> BDC` sequences open (BlueEditor's split text objects), innermost last.
     bo_marks: Vec<Option<i64>>,
+    /// Open marked content: where its characters start, its `/MCID`, whether an artifact.
+    spans: Vec<(usize, Option<i64>, bool)>,
     hidden_depth: u32,
     /// Form XObjects being run (cycle guard).
     forms: Vec<ObjectId>,
@@ -344,6 +349,7 @@ impl<'s, 'a> Interp<'s, 'a> {
             started: Instant::now(),
             marked: Vec::new(),
             bo_marks: Vec::new(),
+            spans: Vec::new(),
             hidden_depth: 0,
             forms: Vec::new(),
             inline_count: 0,
@@ -1074,15 +1080,45 @@ impl<'s, 'a> Interp<'s, 'a> {
                     _ => None,
                 };
                 self.bo_marks.push(line);
+                let mcid = if op.name == b"BDC" {
+                    self.mcid(a.get(1))
+                } else {
+                    None
+                };
+                let artifact = matches!(a.first(), Some(Object::Name(t)) if t == b"Artifact");
+                self.spans.push((self.out.chars.len(), mcid, artifact));
             }
             b"EMC" => {
                 self.bo_marks.pop();
+                if let Some((start, mcid, artifact)) = self.spans.pop() {
+                    let end = self.out.chars.len();
+                    if let Some(mcid) = mcid.filter(|_| end > start) {
+                        self.out.tags.push(crate::TagSpan { start, end, mcid });
+                    }
+                    if artifact && end > start {
+                        self.out.artifacts.push((start, end));
+                    }
+                }
                 if self.marked.pop() == Some(true) {
                     self.hidden_depth = self.hidden_depth.saturating_sub(1);
                 }
             }
             _ => {}
         }
+    }
+
+    /// The `/MCID` of a marked-content property list, inline or named (§14.6.2).
+    fn mcid(&self, prop: Option<&Object>) -> Option<i64> {
+        let named;
+        let o = match prop? {
+            Object::Name(n) => {
+                named = self.resource(b"Properties", n)?;
+                &named
+            }
+            o => o,
+        };
+        let (_, o) = self.doc().dereference(o).ok()?;
+        o.as_dict().ok()?.get(b"MCID").ok()?.as_i64().ok()
     }
 
     fn oc_hidden(&self, prop: Option<&Object>) -> bool {

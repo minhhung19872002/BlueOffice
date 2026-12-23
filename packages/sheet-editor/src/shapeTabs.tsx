@@ -270,7 +270,7 @@ export function useShapeFormat(o: ShapeFormatOptions): ShapeFormat {
     selectionKey: `${sheet}:${picked}`,
     revision,
     run: (c) => {
-      const reads = /^picture(Info|Previews|BackgroundPreview)$/.test(c.cmd);
+      const reads = /^picture(Info|Previews|ArtisticPreviews|BackgroundPreview)$/.test(c.cmd);
       return (reads ? query : send)(c as ShapeFormatCommand) as ReturnType<
         Parameters<typeof usePictureTools>[0]['run']
       >;
@@ -537,7 +537,14 @@ export function useShapeFormat(o: ShapeFormatOptions): ShapeFormat {
               panels.gallery('color', close),
             ),
             drop('picture.artistic', t('docRibbon.artistic'), 'doc.artistic', (close) => (
-              <ArtisticPanel send={style} close={close} />
+              <ArtisticPanel
+                load={async () =>
+                  (await query({ cmd: 'pictureArtisticPreviews', size: 96 }))?.picture?.previews ??
+                  null
+                }
+                send={style}
+                close={close}
+              />
             )),
             drop('picture.transparency', t('docRibbon.transparency'), 'doc.transparency', (close) =>
               panels.gallery('transparency', close),

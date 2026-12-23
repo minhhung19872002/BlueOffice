@@ -104,7 +104,7 @@ export function PicturePage({
   unit,
 }: {
   /** Asked again whenever the engine answers an edit. */
-  edit: SlideEditResult | null;
+  edit: object | null;
   box: SlideShapeBox;
   query: Query;
   run: (cmd: SlideCommand) => void;

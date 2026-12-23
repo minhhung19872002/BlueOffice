@@ -14,6 +14,8 @@ use bo_pdfread::{PageMarks, SaveOptions};
 /// What an open classic dialog is for.
 #[derive(Debug, Clone)]
 pub(crate) enum FormWhat {
+    /// Web page, Preflight and accessibility dialogs (`editor_check18`).
+    C18(crate::editor_check18::Dlg18),
     HeaderFooter,
     Watermark,
     Background,
@@ -1611,6 +1613,7 @@ impl EditorWindow {
         }
         // Round 10: the optimizer shows the panel and rows its values call for.
         self.opt10_after_input(saved);
+        self.c18_after_input();
         // Round 11: the field Properties dialog shows the page and rows its values call for.
         if out != FormOut::Kept && matches!(self.form8.last(), Some((_, FormWhat::FieldProps11))) {
             self.fprops11_after_input(units);
@@ -1625,6 +1628,7 @@ impl EditorWindow {
             || self.pages9_button(id)
             || self.opt10_button(id)
             || self.r12_button(id)
+            || self.c18_button(id)
         {
             return;
         }
@@ -1721,6 +1725,7 @@ impl EditorWindow {
                     | FormWhat::Pick11(_)
                     | FormWhat::Action11(..) => {}
                     FormWhat::R12(k) => self.r12_ok(&f, &k),
+                    FormWhat::C18(k) => self.c18_ok(&f, k),
                 }
             }
             _ => self.dlg8b_button(id),

@@ -1,4 +1,5 @@
 import { SheetA11y } from './SheetA11y';
+import { ORDER_COMMANDS, useFrameLayers } from './arrange';
 import {
   cellNear,
   chromePage,
@@ -1857,6 +1858,15 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       cancelled = true;
     };
   }, [host, sheet, view, px, revision]);
+
+  const layers = useFrameLayers(
+    host ?? null,
+    sheet,
+    view,
+    px,
+    revision,
+    slicers.length + timelines.length > 0,
+  );
 
   /** The slicer / timeline whose options dialog is open. */
   const frameDialog =
@@ -4180,6 +4190,24 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       },
       { isEnabled: () => frameSel !== null },
     );
+    // Arrange: the selected slicer, timeline, chart or SmartArt in the draw order.
+    const selectedDrawing = (s: SheetEditorState) =>
+      frameSel ??
+      (s.chart !== null
+        ? { kind: 'chart' as const, index: s.chart }
+        : s.smartArt !== null
+          ? { kind: 'smartArt' as const, index: s.smartArt }
+          : null);
+    for (const [id, to] of Object.entries(ORDER_COMMANDS))
+      add(
+        id,
+        async (s) => {
+          const d = selectedDrawing(s);
+          if (d)
+            await exec({ cmd: 'drawingOrder', sheet: s.sheet, kind: d.kind, index: d.index, to });
+        },
+        { isEnabled: (s) => selectedDrawing(s) !== null },
+      );
     // Checkboxes and pictures in cells (SHEET-CELL-001).
     registerCellMediaCommands<SheetEditorState>(
       add,
@@ -7972,6 +8000,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
                   key={`t${info.index}`}
                   info={info}
                   rect={rect}
+                  layer={layers.get(`timeline${info.index}`)}
                   selected={frameSel?.kind === 'timeline' && frameSel.index === info.index}
                   editable
                   onSelect={() => setFrameSel({ kind: 'timeline', index: info.index })}
@@ -8002,6 +8031,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
                   key={info.index}
                   info={info}
                   rect={rect}
+                  layer={layers.get(`slicer${info.index}`)}
                   selected={frameSel?.kind === 'slicer' && frameSel.index === info.index}
                   editable
                   onSelect={() => setFrameSel({ kind: 'slicer', index: info.index })}

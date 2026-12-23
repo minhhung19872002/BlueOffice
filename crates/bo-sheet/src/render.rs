@@ -22,8 +22,8 @@ use crate::geometry::{col_to_letters, Rect, SheetGeometry, PT_PER_PX};
 use crate::numfmt::{format_code, FormatOptions, Formatted, Locale, NumberFormat};
 use crate::viewport::{PaneKind, PaneRegion, ViewLayout, Viewport};
 use bo_model::sheet::{
-    BorderEdge, Cell, CellRange, CellRef, CellValue, CellXf, Fill, Font, SheetView, ThemeColors,
-    Workbook, Worksheet,
+    BorderEdge, Cell, CellRange, CellRef, CellValue, CellXf, DrawingKind, DrawingRef, Fill, Font,
+    SheetView, ThemeColors, Workbook, Worksheet,
 };
 use bo_render::{Command, Glyph, GradientStop, PageList, Paint, PathSeg, Rgba};
 use bo_text::{FaceId, FontManager};
@@ -575,20 +575,24 @@ impl Renderer<'_> {
             self.cell_borders(cell, rect);
         }
         self.filter_buttons(p);
-        if self.opts.charts {
-            self.diagrams(p);
-            self.charts(p);
-        }
-        if self.opts.frames {
-            self.frames(p);
+        // Objects over the cells, the last one on top (§20.5.2.35 wsDr).
+        for (r, _) in self.ws.drawings() {
+            match r.kind {
+                DrawingKind::Slicer | DrawingKind::Timeline if self.opts.frames => self.frame(p, r),
+                DrawingKind::Chart if self.opts.charts => self.chart(p, r.index),
+                DrawingKind::ShapeGroup | DrawingKind::SmartArt if self.opts.charts => {
+                    self.diagram(p, r);
+                }
+                _ => {}
+            }
         }
         self.out.push(Command::PopClip);
     }
 
-    /// Slicers and timelines as static pictures of their state ([MS-XLSX] `sle:slicer` /
+    /// A slicer or timeline as a static picture of its state ([MS-XLSX] `sle:slicer` /
     /// `tsle:timeslicer` frames over the cells of their anchor, §20.5.2.33): the header, then
     /// the item buttons or the strip of periods, selected ones filled with the style's colour.
-    fn frames(&mut self, p: &PaneRegion) {
+    fn frame(&mut self, p: &PaneRegion, which: DrawingRef) {
         // (anchor, caption, colours, cells): cells are (label, selected) laid out in
         // `columns` columns (a slicer) or in one row (a timeline, `columns` = 0).
         struct Frame {
@@ -624,7 +628,10 @@ impl Renderer<'_> {
         let off = Rgba(0xF2, 0xF2, 0xF2, 255);
         let off_text = Rgba(0x59, 0x59, 0x59, 255);
         let mut list: Vec<Frame> = Vec::new();
-        for (i, s) in self.ws.slicers.iter().enumerate() {
+        let at = |kind| (which.kind == kind).then_some(which.index);
+        if let Some((i, s)) =
+            at(DrawingKind::Slicer).and_then(|i| Some((i, self.ws.slicers.get(i)?)))
+        {
             list.push(Frame {
                 from: s.from,
                 to: s
@@ -640,7 +647,9 @@ impl Renderer<'_> {
             });
         }
         let vi = self.opts.locale == Locale::VI_VN;
-        for (i, t) in self.ws.timelines.iter().enumerate() {
+        if let Some((i, t)) =
+            at(DrawingKind::Timeline).and_then(|i| Some((i, self.ws.timelines.get(i)?)))
+        {
             let filtered = t.start.is_some();
             list.push(Frame {
                 from: t.from,
@@ -989,169 +998,164 @@ impl Renderer<'_> {
         }
     }
 
-    /// Charts anchored on the sheet (§20.5.2.33 `twoCellAnchor`), clipped to the pane.
-    /// SmartArt drawing fallbacks over the cells of their two-cell anchor
-    /// (§20.5.2.33 twoCellAnchor; §21.4.2.6 relIds).
-    fn diagrams(&mut self, p: &PaneRegion) {
-        // Groups of shapes (§20.5.2.17 grpSp) are drawn the same way, by their key.
-        let frames: Vec<(&str, CellRef, Option<CellRef>)> = self
-            .ws
-            .shape_groups
-            .iter()
-            .map(|g| (g.key.as_str(), g.from, g.to))
-            .chain(
-                self.ws
-                    .diagrams
-                    .iter()
-                    .map(|d| (d.part.as_str(), d.from, d.to)),
-            )
-            .collect();
-        for (key, from, to) in frames {
-            let Some(ov) = self.opts.drawings.get(key) else {
-                continue;
-            };
-            let x0 = self.geom.col_x(from.col);
-            let y0 = self.geom.row_y(from.row);
-            let (w, h) = match to {
-                Some(to) => (self.geom.col_x(to.col) - x0, self.geom.row_y(to.row) - y0),
-                None => (ov.w, ov.h),
-            };
-            if w <= 0.0 || h <= 0.0 || ov.w <= 0.0 || ov.h <= 0.0 {
-                continue;
+    /// A SmartArt drawing or a group of shapes (§20.5.2.17 grpSp) over the cells of its two-cell
+    /// anchor (§20.5.2.33 twoCellAnchor; §21.4.2.6 relIds).
+    fn diagram(&mut self, p: &PaneRegion, r: DrawingRef) {
+        let found = match r.kind {
+            DrawingKind::ShapeGroup => {
+                (self.ws.shape_groups.get(r.index)).map(|g| (g.key.as_str(), g.from, g.to))
             }
-            let sx = p.to_screen_x(x0);
-            let sy = p.to_screen_y(y0);
-            let s = p.screen;
-            if sx > s.x + s.w || sy > s.y + s.h || sx + w < s.x || sy + h < s.y {
-                continue;
-            }
-            self.out.push(Command::PushClip {
-                x: f(sx),
-                y: f(sy),
-                w: f(w),
-                h: f(h),
-            });
-            self.out.push(Command::PushTransform {
-                m: [f(w / ov.w), 0.0, 0.0, f(h / ov.h), f(sx), f(sy)],
-            });
-            self.out.extend(ov.commands.iter().cloned());
-            self.out.push(Command::PopTransform);
-            self.out.push(Command::PopClip);
+            _ => (self.ws.diagrams.get(r.index)).map(|d| (d.part.as_str(), d.from, d.to)),
+        };
+        let Some((key, from, to)) = found else {
+            return;
+        };
+        let Some(ov) = self.opts.drawings.get(key) else {
+            return;
+        };
+        let x0 = self.geom.col_x(from.col);
+        let y0 = self.geom.row_y(from.row);
+        let (w, h) = match to {
+            Some(to) => (self.geom.col_x(to.col) - x0, self.geom.row_y(to.row) - y0),
+            None => (ov.w, ov.h),
+        };
+        if w <= 0.0 || h <= 0.0 || ov.w <= 0.0 || ov.h <= 0.0 {
+            return;
         }
+        let sx = p.to_screen_x(x0);
+        let sy = p.to_screen_y(y0);
+        let s = p.screen;
+        if sx > s.x + s.w || sy > s.y + s.h || sx + w < s.x || sy + h < s.y {
+            return;
+        }
+        self.out.push(Command::PushClip {
+            x: f(sx),
+            y: f(sy),
+            w: f(w),
+            h: f(h),
+        });
+        self.out.push(Command::PushTransform {
+            m: [f(w / ov.w), 0.0, 0.0, f(h / ov.h), f(sx), f(sy)],
+        });
+        self.out.extend(ov.commands.iter().cloned());
+        self.out.push(Command::PopTransform);
+        self.out.push(Command::PopClip);
     }
 
-    fn charts(&mut self, p: &PaneRegion) {
-        for chart in &self.ws.charts {
-            let x0 = self.geom.col_x(chart.from.col);
-            let y0 = self.geom.row_y(chart.from.row);
-            let to = chart.to.unwrap_or(CellRef::new(
-                chart.from.row.saturating_add(15),
-                chart.from.col.saturating_add(8),
-            ));
-            let (x1, y1) = (self.geom.col_x(to.col), self.geom.row_y(to.row));
-            let (w, h) = ((x1 - x0).max(60.0), (y1 - y0).max(40.0));
-            let sx = p.to_screen_x(x0);
-            let sy = p.to_screen_y(y0);
-            let s = p.screen;
-            if sx > s.x + s.w || sy > s.y + s.h || sx + w < s.x || sy + h < s.y {
-                continue;
-            }
-            self.out.push(Command::PushClip {
-                x: f(sx),
-                y: f(sy),
-                w: f(w),
-                h: f(h),
-            });
-            self.out.push(Command::PushTransform {
-                m: [1.0, 0.0, 0.0, 1.0, f(sx), f(sy)],
-            });
-            let mut cmds = Vec::new();
-            // §21.2.2.216 txPr: the chart's typeface (`a:latin`), else the workbook's font; a
-            // bold title (§21.2.2.210).
-            let name = chart.format.font_face.clone().unwrap_or_else(|| {
-                self.wb
-                    .styles
-                    .fonts
-                    .first()
-                    .and_then(|f| f.name.clone())
-                    .unwrap_or_else(|| "Calibri".into())
-            });
-            let regular = self.fonts.resolve(&name, false, false);
-            let bold = self.fonts.resolve(&name, true, false).or(regular);
-            let title = chart
-                .title
-                .clone()
-                .filter(|_| chart.format.title_bold)
-                .unwrap_or_default();
-            let locale = self.opts.locale;
-            {
-                let fonts = &mut *self.fonts;
-                let mut label = |text: &str,
-                                 [l, t, r, b]: [f64; 4],
-                                 align: crate::chart::Align,
-                                 size: f64,
-                                 color: Rgba,
-                                 out: &mut Vec<Command>| {
-                    let face = if !title.is_empty() && text == title {
-                        bold
-                    } else {
-                        regular
-                    };
-                    let Some(face) = face else { return };
-                    let size32 = size as f32;
-                    let width = f64::from(fonts.measure(face, text, size32));
-                    let info = fonts.info(face).clone();
-                    let upem = f64::from(info.units_per_em.max(1));
-                    let asc = f64::from(info.ascender) * size / upem;
-                    let desc = -f64::from(info.descender) * size / upem;
-                    let x = match align {
-                        crate::chart::Align::Left => l,
-                        crate::chart::Align::Center => f64::midpoint(l, r) - width / 2.0,
-                        crate::chart::Align::Right => r - width,
-                    };
-                    let baseline = t + ((b - t) - asc - desc) / 2.0 + asc;
-                    let mut gx = 0f32;
-                    let mut x_run = x;
-                    for (range, fid) in fonts.itemize(face, text) {
-                        let part = &text[range];
-                        let fscale = size32 / f32::from(fonts.info(fid).units_per_em.max(1));
-                        let shaped = fonts.shape(fid, part);
-                        let start = gx;
-                        let glyphs: Vec<Glyph> = shaped
-                            .iter()
-                            .map(|g| {
-                                let gl = Glyph(
-                                    g.glyph_id,
-                                    gx - start + g.x_offset as f32 * fscale,
-                                    -(g.y_offset as f32) * fscale,
-                                    g.cluster,
-                                );
-                                gx += g.x_advance as f32 * fscale;
-                                gl
-                            })
-                            .collect();
-                        if !part.trim().is_empty() {
-                            out.push(Command::Glyphs {
-                                face: fid.0,
-                                size: size32,
-                                x: f(x_run),
-                                y: f(baseline),
-                                color,
-                                text: part.to_owned(),
-                                glyphs,
-                            });
-                        }
-                        x_run = x + f64::from(gx);
-                    }
-                };
-                crate::chart::draw_chart(
-                    self.wb, self.sheet, chart, w, h, &locale, &mut label, &mut cmds,
-                );
-            }
-            self.out.extend(cmds);
-            self.out.push(Command::PopTransform);
-            self.out.push(Command::PopClip);
+    /// A chart anchored on the sheet (§20.5.2.33 `twoCellAnchor`), clipped to the pane.
+    fn chart(&mut self, p: &PaneRegion, index: usize) {
+        let Some(chart) = self.ws.charts.get(index) else {
+            return;
+        };
+        let x0 = self.geom.col_x(chart.from.col);
+        let y0 = self.geom.row_y(chart.from.row);
+        let to = chart.to.unwrap_or(CellRef::new(
+            chart.from.row.saturating_add(15),
+            chart.from.col.saturating_add(8),
+        ));
+        let (x1, y1) = (self.geom.col_x(to.col), self.geom.row_y(to.row));
+        let (w, h) = ((x1 - x0).max(60.0), (y1 - y0).max(40.0));
+        let sx = p.to_screen_x(x0);
+        let sy = p.to_screen_y(y0);
+        let s = p.screen;
+        if sx > s.x + s.w || sy > s.y + s.h || sx + w < s.x || sy + h < s.y {
+            return;
         }
+        self.out.push(Command::PushClip {
+            x: f(sx),
+            y: f(sy),
+            w: f(w),
+            h: f(h),
+        });
+        self.out.push(Command::PushTransform {
+            m: [1.0, 0.0, 0.0, 1.0, f(sx), f(sy)],
+        });
+        let mut cmds = Vec::new();
+        // §21.2.2.216 txPr: the chart's typeface (`a:latin`), else the workbook's font; a
+        // bold title (§21.2.2.210).
+        let name = chart.format.font_face.clone().unwrap_or_else(|| {
+            self.wb
+                .styles
+                .fonts
+                .first()
+                .and_then(|f| f.name.clone())
+                .unwrap_or_else(|| "Calibri".into())
+        });
+        let regular = self.fonts.resolve(&name, false, false);
+        let bold = self.fonts.resolve(&name, true, false).or(regular);
+        let title = chart
+            .title
+            .clone()
+            .filter(|_| chart.format.title_bold)
+            .unwrap_or_default();
+        let locale = self.opts.locale;
+        {
+            let fonts = &mut *self.fonts;
+            let mut label = |text: &str,
+                             [l, t, r, b]: [f64; 4],
+                             align: crate::chart::Align,
+                             size: f64,
+                             color: Rgba,
+                             out: &mut Vec<Command>| {
+                let face = if !title.is_empty() && text == title {
+                    bold
+                } else {
+                    regular
+                };
+                let Some(face) = face else { return };
+                let size32 = size as f32;
+                let width = f64::from(fonts.measure(face, text, size32));
+                let info = fonts.info(face).clone();
+                let upem = f64::from(info.units_per_em.max(1));
+                let asc = f64::from(info.ascender) * size / upem;
+                let desc = -f64::from(info.descender) * size / upem;
+                let x = match align {
+                    crate::chart::Align::Left => l,
+                    crate::chart::Align::Center => f64::midpoint(l, r) - width / 2.0,
+                    crate::chart::Align::Right => r - width,
+                };
+                let baseline = t + ((b - t) - asc - desc) / 2.0 + asc;
+                let mut gx = 0f32;
+                let mut x_run = x;
+                for (range, fid) in fonts.itemize(face, text) {
+                    let part = &text[range];
+                    let fscale = size32 / f32::from(fonts.info(fid).units_per_em.max(1));
+                    let shaped = fonts.shape(fid, part);
+                    let start = gx;
+                    let glyphs: Vec<Glyph> = shaped
+                        .iter()
+                        .map(|g| {
+                            let gl = Glyph(
+                                g.glyph_id,
+                                gx - start + g.x_offset as f32 * fscale,
+                                -(g.y_offset as f32) * fscale,
+                                g.cluster,
+                            );
+                            gx += g.x_advance as f32 * fscale;
+                            gl
+                        })
+                        .collect();
+                    if !part.trim().is_empty() {
+                        out.push(Command::Glyphs {
+                            face: fid.0,
+                            size: size32,
+                            x: f(x_run),
+                            y: f(baseline),
+                            color,
+                            text: part.to_owned(),
+                            glyphs,
+                        });
+                    }
+                    x_run = x + f64::from(gx);
+                }
+            };
+            crate::chart::draw_chart(
+                self.wb, self.sheet, chart, w, h, &locale, &mut label, &mut cmds,
+            );
+        }
+        self.out.extend(cmds);
+        self.out.push(Command::PopTransform);
+        self.out.push(Command::PopClip);
     }
 
     fn gridlines(&mut self, p: &PaneRegion, merges: &[CellRange]) {

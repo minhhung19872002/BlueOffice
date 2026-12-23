@@ -18339,7 +18339,8 @@
       "tableStyles": "Kiểu bảng",
       "tableAuto": "Tự động",
       "chartType": "Kiểu",
-      "chartLocation": "Vị trí"
+      "chartLocation": "Vị trí",
+      "arrange": "Sắp xếp"
     },
     "cmd": {
       "insert": {
@@ -18687,6 +18688,12 @@
         "totals": "Hàm hàng tổng",
         "autoExpand": "Tự mở rộng bảng",
         "autoCalc": "Tự điền cột công thức"
+      },
+      "arrange": {
+        "forward": "Đưa lên một lớp",
+        "front": "Đưa lên trên cùng",
+        "backward": "Đưa xuống một lớp",
+        "back": "Đưa xuống dưới cùng"
       }
     },
     "view": "Xem",

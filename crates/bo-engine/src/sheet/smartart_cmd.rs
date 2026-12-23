@@ -543,6 +543,7 @@ impl SheetEngine {
                     let names = diagram::part_names(DIR, fresh_number(wb));
                     let ws = &mut wb.sheets[sheet];
                     ws.diagrams.push(SheetDiagram {
+                        z: None,
                         from,
                         to: Some(to),
                         part: names[4].clone(),
@@ -745,6 +746,8 @@ impl SheetEngine {
                     wb.sheets[sheet]
                         .shape_groups
                         .push(bo_model::sheet::SheetShapeGroup {
+                            z: None,
+                            shape_id: None,
                             from: d.from,
                             to: Some(to),
                             key,

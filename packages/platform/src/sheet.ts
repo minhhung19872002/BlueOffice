@@ -768,6 +768,17 @@ export interface SolverResult {
   reports?: { kind: SolverReportKind; sheet: number }[];
 }
 
+/** Kinds of objects over the cells. */
+export type SheetDrawingKind = 'shapeGroup' | 'smartArt' | 'chart' | 'slicer' | 'timeline';
+
+/** An object over the cells: its place in the list of its kind and its anchor cells. */
+export interface SheetDrawing {
+  kind: SheetDrawingKind;
+  index: number;
+  from: [number, number];
+  to: [number, number];
+}
+
 /** A sheet editing command (`bo_engine::sheet::SheetCommand`). */
 export type SheetCommand =
   | import('./security').SecurityCommand
@@ -1031,6 +1042,16 @@ export type SheetCommand =
   | { cmd: 'mapDatasets' }
   | { cmd: 'deleteChart'; sheet: number; index: number }
   | SheetSmartArtCommand
+  /** The objects over the cells, back to front (answer: `SheetDrawing[]`). */
+  | { cmd: 'drawings'; sheet: number }
+  /** Moves an object in the draw order (answer: `{ changed }`). */
+  | {
+      cmd: 'drawingOrder';
+      sheet: number;
+      kind: SheetDrawingKind;
+      index: number;
+      to: 'front' | 'forward' | 'backward' | 'back';
+    }
   | {
       cmd: 'moveChart';
       sheet: number;

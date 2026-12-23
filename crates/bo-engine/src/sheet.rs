@@ -6,7 +6,9 @@
 //! coordinates and viewport sizes are in points.
 
 use crate::{EngineError, GlyphOutline, Result};
-use bo_model::sheet::{Cell, CellRange, CellRef, CellValue, Formula, Workbook, Worksheet};
+use bo_model::sheet::{
+    Cell, CellRange, CellRef, CellValue, DrawingKind, DrawingRef, Formula, Workbook, Worksheet,
+};
 use bo_render::PageList;
 use bo_sheet::calc::FormulaAdjuster;
 use bo_sheet::formula::BoFormula;
@@ -70,6 +72,21 @@ pub use cmd::{Clip, PasteMode, SheetCommand};
 pub const MAX_ROWS: u32 = 1_048_576;
 /// Maximum number of columns (`XFD`).
 pub const MAX_COLS: u32 = 16_384;
+
+/// First and last anchor cell of an object over the cells, as it is drawn; `None` when there is
+/// no such object.
+pub(crate) fn drawing_cells(ws: &Worksheet, r: DrawingRef) -> Option<(CellRef, CellRef)> {
+    // The size of an object without an end cell (§20.5.2.24 oneCellAnchor).
+    let (from, to, rows, cols) = match r.kind {
+        DrawingKind::ShapeGroup => (ws.shape_groups.get(r.index)).map(|g| (g.from, g.to, 10, 6)),
+        DrawingKind::SmartArt => (ws.diagrams.get(r.index)).map(|d| (d.from, d.to, 10, 6)),
+        DrawingKind::Chart => (ws.charts.get(r.index)).map(|c| (c.from, c.to, 15, 8)),
+        DrawingKind::Slicer => (ws.slicers.get(r.index)).map(|s| (s.from, s.to, 10, 2)),
+        DrawingKind::Timeline => (ws.timelines.get(r.index)).map(|t| (t.from, t.to, 7, 6)),
+    }?;
+    let end = CellRef::new(from.row.saturating_add(rows), from.col.saturating_add(cols));
+    Some((from, to.unwrap_or(end)))
+}
 
 /// SmartArt fallbacks ([MS-ODRAWXML] `dsp:drawing`) of every sheet, drawn as
 /// vector commands for the size of their anchor when the workbook is opened.
@@ -2174,6 +2191,8 @@ fn shapes_from_ods(os: &bo_odf::Sheet, wb: &Workbook, ws: &mut Worksheet, n: &mu
             );
         }
         groups.push(bo_model::sheet::SheetShapeGroup {
+            z: None,
+            shape_id: None,
             from,
             to: Some(to),
             key: bo_model::diagram::group_name("/xl", *n),
@@ -2190,6 +2209,8 @@ fn shapes_from_ods(os: &bo_odf::Sheet, wb: &Workbook, ws: &mut Worksheet, n: &mu
         *n += 1;
         let k = u32::try_from(*n).unwrap_or(u32::MAX);
         groups.push(bo_model::sheet::SheetShapeGroup {
+            z: None,
+            shape_id: None,
             from,
             to: Some(to),
             key: bo_model::diagram::group_name("/xl", *n),
@@ -2553,6 +2574,8 @@ fn pictures_from_ods(
         let part = format!("/xl/media/drawing_image{n}.{ext}");
         let k = u32::try_from(*n).unwrap_or(u32::MAX);
         groups.push(bo_model::sheet::SheetShapeGroup {
+            z: None,
+            shape_id: None,
             from,
             to: Some(to),
             key: bo_model::diagram::group_name("/xl", *n),
@@ -4649,26 +4672,22 @@ impl SheetEngine {
     /// AutoFilter buttons and charts included).
     pub fn hit_test(&mut self, req: &ViewRequest, x: f64, y: f64) -> Result<HitInfo> {
         const EDGE: f64 = 3.0;
-        let (charts, filter, diagrams) = {
+        let (objects, filter) = {
             let ws = self.sheet(req.sheet)?;
-            (
-                ws.charts.iter().map(|c| (c.from, c.to)).collect::<Vec<_>>(),
-                ws.auto_filter.as_ref().map(|a| a.range),
-                ws.diagrams
-                    .iter()
-                    .map(|d| (d.from, d.to))
-                    .collect::<Vec<_>>(),
-            )
+            let objects: Vec<_> = ws
+                .drawings()
+                .into_iter()
+                .rev()
+                .filter(|(r, _)| matches!(r.kind, DrawingKind::Chart | DrawingKind::SmartArt))
+                .filter_map(|(r, _)| Some((r, drawing_cells(ws, r)?)))
+                .collect();
+            (objects, ws.auto_filter.as_ref().map(|a| a.range))
         };
         let (layout, geom) = self.layout(req)?;
         let hit = layout.hit_test(geom, x, y);
-        // Charts and SmartArt are drawn above the cells.
+        // Charts and SmartArt are drawn above the cells: the topmost one is hit.
         if let Hit::Cell(under) = hit {
-            for (i, (from, to)) in diagrams.iter().enumerate().rev() {
-                let to = to.unwrap_or(bo_model::sheet::CellRef::new(
-                    from.row.saturating_add(10),
-                    from.col.saturating_add(6),
-                ));
+            for (r, (from, to)) in objects {
                 let (Some(a), Some(b)) = (
                     layout.cell_screen_rect(geom, from.row, from.col),
                     layout.cell_screen_rect(geom, to.row, to.col),
@@ -4676,32 +4695,11 @@ impl SheetEngine {
                     continue;
                 };
                 if x >= a.x && x < b.x && y >= a.y && y < b.y {
-                    return Ok(HitInfo::SmartArt {
-                        index: i,
-                        row: under.row,
-                        col: under.col,
-                    });
-                }
-            }
-        }
-        if matches!(hit, Hit::Cell(_)) {
-            for (i, (from, to)) in charts.iter().enumerate().rev() {
-                let to = to.unwrap_or(bo_model::sheet::CellRef::new(
-                    from.row.saturating_add(15),
-                    from.col.saturating_add(8),
-                ));
-                let (Some(a), Some(b)) = (
-                    layout.cell_screen_rect(geom, from.row, from.col),
-                    layout.cell_screen_rect(geom, to.row, to.col),
-                ) else {
-                    continue;
-                };
-                if x >= a.x && x < b.x && y >= a.y && y < b.y {
-                    let Hit::Cell(under) = hit else { break };
-                    return Ok(HitInfo::Chart {
-                        index: i,
-                        row: under.row,
-                        col: under.col,
+                    let (index, row, col) = (r.index, under.row, under.col);
+                    return Ok(if r.kind == DrawingKind::Chart {
+                        HitInfo::Chart { index, row, col }
+                    } else {
+                        HitInfo::SmartArt { index, row, col }
                     });
                 }
             }

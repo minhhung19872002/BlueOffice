@@ -469,6 +469,10 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `script.run` | Lucide (ISC) `Play` |
 | `sheet.add` | Lucide (ISC) `Plus` |
 | `sheet.ai.pane` | Bluestar — tự vẽ (`custom.tsx` ColorSheetAi) |
+| `sheet.arrange.back` | Bluestar — tự vẽ (`custom.tsx` ColorSheetBack) |
+| `sheet.arrange.backward` | Bluestar — tự vẽ (`custom.tsx` ColorSheetBackward) |
+| `sheet.arrange.forward` | Bluestar — tự vẽ (`custom.tsx` ColorSheetForward) |
+| `sheet.arrange.front` | Bluestar — tự vẽ (`custom.tsx` ColorSheetFront) |
 | `sheet.chart.addElement` | Bluestar — tự vẽ (`custom.tsx` ColorChartAddElement) |
 | `sheet.chart.colors` | Bluestar — tự vẽ (`custom.tsx` ColorChartColors) |
 | `sheet.chart.delete` | Bluestar — tự vẽ (`custom.tsx` ColorChartDelete) |

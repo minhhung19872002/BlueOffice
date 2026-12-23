@@ -202,6 +202,7 @@ pub(crate) fn read_slicers(
             };
             let (from, to) = places.get(&name).copied().unwrap_or_default();
             out.push(Slicer {
+                z: None,
                 caption: s.attr("caption").unwrap_or(&name).to_owned(),
                 name,
                 cache: cache_name,

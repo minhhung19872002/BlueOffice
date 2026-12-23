@@ -117,7 +117,7 @@ impl Theme {
             hover: Rgba(27, 36, 48, 15),
             active: Rgba(27, 36, 48, 31),
             focus: Rgba(0x1f, 0x6f, 0xeb, 255),
-            canvas: Rgba(0xe3, 0xe7, 0xee, 255),
+            canvas: Rgba(0xe6, 0xe6, 0xe6, 255),
             accent: Rgba(0x4f, 0x46, 0xe5, 255),
             accent_strong: Rgba(0x4f, 0x46, 0xe5, 255),
             accent_on: Rgba(255, 255, 255, 255),

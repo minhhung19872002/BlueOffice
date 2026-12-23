@@ -58,7 +58,7 @@ fn embed_of(blip: &XmlElement) -> Option<String> {
         .map(|(_, v)| v.clone())
 }
 
-fn props_of(pic: &XmlElement) -> PicProps {
+pub(crate) fn props_of(pic: &XmlElement) -> PicProps {
     let mut p = PicProps::default();
     if let Some(fill) = pic.elements().find(|e| e.local() == "blipFill") {
         if let Some(blip) = fill.elements().find(|e| e.local() == "blip") {

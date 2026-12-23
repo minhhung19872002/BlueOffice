@@ -11,6 +11,10 @@ export function lengthUnit(language: string) {
     : { per: 567, label: ' cm', step: 0.1 };
 }
 
+/** Width of a number in digits. */
+const numberWidth = (text: string) =>
+  Math.max(1, text.length - (/[.,]/.test(text) ? 0.6 : 0)).toFixed(1);
+
 export function Field({
   id,
   label,
@@ -56,8 +60,8 @@ export function Field({
       <span className={styles.layoutBox}>
         <input
           type="number"
-          // As wide as the number: the unit follows it inside the box.
-          style={{ width: `calc(${Math.max(1, text.length)}ch + 2px)` }}
+          // As wide as the number (a point is 0.4 of a digit): the unit follows it inside the box.
+          style={{ width: `calc(${numberWidth(text)}ch + 1px)` }}
           data-testid={`layout-${id}`}
           aria-label={`${label.replace(/:$/, '')} (${suffix.trim()})`}
           value={text}
@@ -75,7 +79,9 @@ export function Field({
               commit((e.target as HTMLInputElement).value);
           }}
         />
-        <span className={styles.layoutUnit}>{suffix.trim()}</span>
+        <span className={styles.layoutUnit} data-spaced={suffix.startsWith(' ') || undefined}>
+          {suffix.trim()}
+        </span>
         {/* The arrow keys do the same: the arrows are for the mouse only. */}
         <span className={styles.layoutSpin} aria-hidden="true">
           {([1, -1] as const).map((d) => (

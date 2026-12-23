@@ -14,7 +14,7 @@
 use super::{inside, ReaderRequest, ReaderWindow, Tool};
 use crate::popup::{Choice, MenuItem};
 use crate::{Input, Key, Painter, TextMeasure, TextStyle};
-use bo_pdfread::{Annot, FieldKind, FormField, Markup, MarkupKind, SignatureInk};
+use bo_pdfread::{Annot, FieldKind, FormField, Markup, MarkupKind, ReadOrder, SignatureInk};
 use bo_render::{PathSeg, Rgba};
 
 /// The reference's field highlight (measured: 221, 228, 255 on white).
@@ -921,10 +921,6 @@ impl ReaderWindow {
                     }
                     self.document_changed();
                 }
-                return false;
-            }
-            "read.page" | "read.from" => {
-                self.start_reading11();
                 return false;
             }
             "read.stop" => {
@@ -1848,27 +1844,51 @@ impl ReaderWindow {
 
     // ----- Read Aloud -------------------------------------------------------------------
 
-    /// Remember how the spoken text maps to page characters (the same text View › Read
-    /// speaks).
-    fn start_reading11(&mut self) {
+    /// The text command `cmd` speaks: this page, from this page on, or the range Reading
+    /// Option was given. It also records how the text maps to the characters of the pages.
+    /// The order is Reading Option's: a document
+    /// with tags is read in the order of its tags unless the user chose otherwise.
+    pub(crate) fn start_reading11(&mut self, cmd: &str) -> String {
         self.eleven.reading.clear();
         self.eleven.word = None;
+        let a = self.prefs6.prefs.access.clone();
         let Some(t) = self.tabs.get_mut(self.active) else {
-            return;
+            return String::new();
         };
-        let first = t.view.current_page();
-        let last = t.view.page_count().saturating_sub(1);
+        let (now, end) = (t.view.current_page(), t.view.page_count().saturating_sub(1));
+        let (first, last) = match cmd {
+            "read.from" => (now, end),
+            "read.option20" if a.reads_all(end + 1) => (0, end),
+            _ => (now, now),
+        };
+        let chosen = match a.order {
+            1 => ReadOrder::Rows,
+            2 => ReadOrder::Raw,
+            _ => ReadOrder::Layout,
+        };
         let mut at = 0usize;
+        let mut all = String::new();
         for i in first..=last {
+            let boxes = if a.over_tags {
+                Vec::new()
+            } else {
+                t.view.doc_mut().tag_boxes(i)
+            };
+            let order = if boxes.is_empty() {
+                chosen.clone()
+            } else {
+                ReadOrder::Boxes(boxes)
+            };
             if let Some(layer) = t.view.text(i) {
-                let text = layer.text();
+                let (text, chars) = layer.reading(&order);
                 let units: Vec<usize> = text.chars().map(char::len_utf16).collect();
-                self.eleven
-                    .reading
-                    .push((i, at, layer.reading_chars(), units));
+                self.eleven.reading.push((i, at, chars, units));
                 at += text.encode_utf16().count() + 1;
+                all.push_str(&text);
+                all.push('\n');
             }
         }
+        all
     }
 
     /// Reading aloud is on.

@@ -140,6 +140,8 @@
   align-items: flex-start;
   gap: 2px;
   flex: 1;
+  /* Never lower than three rows of small buttons: every tab is as high as the others. */
+  min-height: max(var(--bo-ribbon-large-h, 66px), 3 * var(--bo-control-h, 28px) + 4px);
 }
 
 .groupLabel {
@@ -150,6 +152,12 @@
   font-size: 11px;
   padding: 2px 0;
   white-space: nowrap;
+}
+
+/* The name is centred beside the corner button and stays clear of it, as on the desktop. */
+.groupLabel:has(.launcher) {
+  box-sizing: border-box;
+  padding-inline: 2px 19px;
 }
 
 /* Group launcher: a small corner button after the group name. */
@@ -234,6 +242,10 @@
   font-size: 12px;
   line-height: 1.2;
   color: var(--bo-text);
+}
+.splitBottom:is([aria-disabled='true'], :disabled) {
+  opacity: 0.45;
+  cursor: default;
 }
 .splitBottom:hover:not([aria-disabled='true']) {
   background: var(--bo-hover);
@@ -334,6 +346,24 @@
 
 :global([data-density='touch']) .smallArrow {
   width: 40px;
+}
+
+/* A dropdown of its own in a row or column of small buttons (Header, Cover Page) is as high as
+   they are: three of them make no tab higher than the others. */
+:global(:root[data-os='windows']:not([data-density]))
+  :is(.stackedRows, .smallColumn)
+  > .control
+  > button {
+  height: var(--bo-control-h, 24px);
+  padding-block: 0;
+}
+:global(:root[data-os='windows']:not([data-density]))
+  :is(.stackedRows, .smallColumn)
+  > .control
+  > button
+  > svg:first-child {
+  width: 16px;
+  height: 16px;
 }
 
 /* Arrow of a command that opens a menu: below a large name, after a small one. */
@@ -481,6 +511,15 @@
 .collapsedLabel {
   font-size: 12px;
   white-space: nowrap;
+}
+.collapsedLabel svg {
+  margin-left: 3px;
+  vertical-align: -2px;
+}
+/* As on the large buttons of the desktop: the arrow under a name of one line. */
+:global(:root[data-os]) .collapsedTrigger:not(.simplePanel *) .collapsedLabel svg {
+  display: block;
+  margin: 1px auto 0;
 }
 
 /* In the one-row ribbon a collapsed group stays one line: icon, label and arrow side by side. */

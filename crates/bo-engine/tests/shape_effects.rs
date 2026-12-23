@@ -103,6 +103,28 @@ fn bbox(segs: &[PathSeg]) -> [f32; 4] {
     b
 }
 
+/// The clipped copies of an effect: the box of each clip and the opacity the copy is drawn at.
+fn copies(cmds: &[Command]) -> Vec<([f32; 4], f32)> {
+    cmds.windows(2)
+        .filter_map(|w| match w {
+            [Command::PushClipPath { segs }, Command::PushOpacity { alpha }] => {
+                Some((bbox(segs), *alpha))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// The opacity the copies covering (`x`, `y`) add up to: each lets 1 − a of what is below through.
+fn opacity_at(copies: &[([f32; 4], f32)], x: f32, y: f32) -> f32 {
+    let through: f32 = copies
+        .iter()
+        .filter(|(b, _)| b[0] < x && x < b[2] && b[1] < y && y < b[3])
+        .map(|(_, a)| 1.0 - a)
+        .product();
+    1.0 - through
+}
+
 #[test]
 fn reflection_mirrors_the_shape_below_it_and_fades() {
     let mut e = open();
@@ -132,19 +154,22 @@ fn reflection_mirrors_the_shape_below_it_and_fades() {
             if (m[0] - 1.0).abs() < 1e-4 && (m[3] + 1.0).abs() < 1e-4 && (m[5] - 404.0).abs() < 1e-3)),
         "no mirror transform"
     );
-    // Alpha ramp: stA 50 % at the top band (position 1/48), fading to 0 at 50 %:
-    // 0.5 · (1 − (1/48)/0.5) = 0.479.
-    let alphas: Vec<f32> = cmds
-        .iter()
-        .filter_map(|c| match c {
-            Command::PushOpacity { alpha } => Some(*alpha),
-            _ => None,
-        })
-        .collect();
-    assert!(
-        alphas.iter().any(|a| (a - 0.479).abs() < 0.003),
-        "{alphas:?}"
-    );
+    // Alpha ramp of the attributes: stA 50 % at the start, endA 0.3 % at 50 % of the height.
+    // The reflection is 100 pt high from y = 204 and fades in 24 bands. The copies overlap, so
+    // what counts is the opacity they add up to in the middle of a band, at position p:
+    // 0.5 − 0.497 · p / 0.5, i.e. 0.479 at 1/48, 0.272 at 11/48, 0.024 at 23/48; nothing beyond.
+    assert_eq!(x.attr("stA"), Some("50000"));
+    assert_eq!(x.attr("endA"), Some("300"));
+    let bands = copies(&cmds);
+    for (p, want) in [
+        (1.0 / 48.0, 0.479),
+        (11.0 / 48.0, 0.272),
+        (23.0 / 48.0, 0.024),
+        (0.6, 0.0),
+    ] {
+        let got = opacity_at(&bands, 200.0, 204.0 + 100.0 * p);
+        assert!((got - want).abs() < 0.004, "{p}: {got}, {bands:?}");
+    }
     // On screen: tinted just below the shape (top of the reflection), clear far below.
     let after = pixel(&mut e, 200, 212);
     assert_eq!(before, [255, 255, 255, 255]);
@@ -154,9 +179,29 @@ fn reflection_mirrors_the_shape_below_it_and_fades() {
     );
     let far = pixel(&mut e, 200, 300);
     assert!(far.iter().take(3).all(|c| *c > 250), "{far:?}");
-    // PDF: the bands become constant-opacity groups.
+    // PDF: every copy becomes a constant-opacity group (`/ca`), its opacity rounded to
+    // 1/255; what the file holds still adds up to the 0.479 of the first band.
     let pdf = String::from_utf8_lossy(&e.export_pdf().unwrap()).into_owned();
-    assert!(pdf.contains("/ca 0.47"), "no reflection opacity in the PDF");
+    let ca: Vec<f32> = pdf
+        .split("/ca ")
+        .skip(1)
+        .filter_map(|s| {
+            let end = s.find(|c: char| !c.is_ascii_digit() && c != '.')?;
+            s[..end].parse().ok()
+        })
+        .collect();
+    let written: Vec<([f32; 4], f32)> = bands
+        .iter()
+        .map(|&(b, a)| {
+            let v = ca
+                .iter()
+                .copied()
+                .find(|v| (v - a).abs() <= 0.5 / 255.0 + 1e-4);
+            (b, v.unwrap_or_else(|| panic!("{a} not in {ca:?}")))
+        })
+        .collect();
+    let got = opacity_at(&written, 200.0, 204.0 + 100.0 / 48.0);
+    assert!((got - 0.479).abs() < 0.01, "{got}, {written:?}");
     // Removing it restores the drawing.
     run(
         &mut e,
@@ -170,6 +215,7 @@ fn soft_edges_fade_inwards_over_the_radius() {
     let mut e = open();
     let id = rect(&mut e);
     let inside = pixel(&mut e, 200, 150);
+    let sharp = page(&mut e);
     run(
         &mut e,
         r#"{"cmd":"shapeEffects","op":{"kind":"softEdge","radius":8}}"#,
@@ -180,27 +226,30 @@ fn soft_edges_fade_inwards_over_the_radius() {
         .iter()
         .any(|f| matches!(f, Effect::Other(x) if x.name == "a:softEdge" && x.attr("rad") == Some("101600"))));
     let cmds = page(&mut e);
-    // Eight copies, each clipped to the outline inset by a further 1 pt.
-    let clips: Vec<[f32; 4]> = cmds
-        .iter()
-        .filter_map(|c| match c {
-            Command::PushClipPath { segs } => Some(bbox(segs)),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(clips.len(), 8, "{clips:?}");
-    let close = |a: [f32; 4], b: [f32; 4]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-3);
-    assert!(
-        close(clips[0], [101.0, 101.0, 299.0, 199.0]),
-        "{:?}",
-        clips[0]
-    );
-    assert!(
-        close(clips[7], [108.0, 108.0, 292.0, 192.0]),
-        "{:?}",
-        clips[7]
-    );
-    // Fully opaque deeper than the radius, faded within it, clear on the outline.
+    // Eight copies, each clipped to the outline inset further and adding 1/8 of the opacity.
+    let steps = copies(&cmds);
+    assert_eq!(steps.len(), 8, "{steps:?}");
+    for (b, _) in &steps {
+        // Inset by the same length on all four sides of (100, 100)–(300, 200).
+        let d = b[0] - 100.0;
+        for (got, want) in b.iter().zip([100.0 + d, 100.0 + d, 300.0 - d, 200.0 - d]) {
+            assert!((got - want).abs() < 1e-3, "{b:?}");
+        }
+    }
+    // The fade measured on the reference presentation app is the normal distribution Φ around
+    // 0.85 of the radius with a deviation of 0.33 of it, here 6.8 pt and 2.64 pt:
+    //   on the outline Φ(−2.58) = 0.005, at 6.8 pt Φ(0) = 0.5, at the radius (8 pt)
+    //   Φ(0.45) = 0.675, at 1.5 radii (12 pt) Φ(1.97) = 0.976.
+    // Eight steps follow it to within half a step (1/16), and the logistic curve that places
+    // them stays within 0.02 of Φ.
+    for (d, want) in [(0.01, 0.005), (6.8, 0.5), (8.0, 0.675), (12.0, 0.976)] {
+        let got = opacity_at(&steps, 200.0, 100.0 + d);
+        assert!(
+            (got - want).abs() <= 1.0 / 16.0 + 0.02,
+            "{d}: {got}, {steps:?}"
+        );
+    }
+    // Opaque deep inside, faded around the radius, clear on the outline.
     assert_eq!(pixel(&mut e, 200, 150), inside);
     let edge = pixel(&mut e, 200, 100);
     let near = pixel(&mut e, 200, 104);
@@ -210,6 +259,9 @@ fn soft_edges_fade_inwards_over_the_radius() {
         "{edge:?} {near:?} {inside:?}"
     );
     assert!(e.render_png(current(&e), 0.5).unwrap().len() > 100);
+    // Undo brings the sharp edge back.
+    run(&mut e, r#"{"cmd":"undo"}"#);
+    assert_eq!(page(&mut e), sharp);
 }
 
 #[test]

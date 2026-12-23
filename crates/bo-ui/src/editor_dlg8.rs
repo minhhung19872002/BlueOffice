@@ -1585,6 +1585,9 @@ impl EditorWindow {
 
     /// Input while a round-8 dialog is open; true when used (it keeps everything).
     pub(crate) fn form8_input(&mut self, input: &Input) -> bool {
+        if let Some(used) = self.tags20_page_input(input) {
+            return used;
+        }
         let Some((f, _)) = self.form8.last_mut() else {
             return false;
         };

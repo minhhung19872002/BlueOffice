@@ -896,3 +896,22 @@ tiếp cận của bản đối chiếu không chạy (nó ghi báo cáo vào Do
 Ô nhập trong hộp thoại đo bề rộng chữ theo bảng đo của phông giao diện, nên con trỏ và vùng chọn hết đúng ở cuối chữ (trước đó cắt mất chữ cuối).
 
 Ảnh: `pdfeditor-web-page`, `pdfeditor-preflight`, `pdfeditor-accessibility`.
+
+## Vòng 20 (2026-12-24): bảy lệnh Accessibility còn lại, thẻ bảng và danh sách
+
+Số đo của bản đối chiếu lấy bằng thông điệp gửi riêng vào cửa sổ đó, trên tệp nháp; không dùng chuột / bàn phím thật.
+
+- **Autotag Document** (`bo_pdfread::autotag20`, `editor_tags20.rs`): đọc bố cục trang rồi đề xuất đề mục, đoạn, danh sách (Lbl + LBody), bảng (theo
+  đường kẻ, hoặc cột thẳng hàng), hình, chú thích, trường biểu mẫu; đầu / chân trang lặp lại và số trang là trang trí. Kết quả là **đề xuất**: hộp bên phải
+  liệt kê phần tử của từng trang, trên trang có khung kèm tên loại, chỗ bố cục không đủ quyết định mang dấu "?". Người dùng đổi loại, thứ tự, mô tả
+  rồi mới Áp dụng (một bước hoàn tác). Hộp ghi rõ có thẻ chưa phải là đạt chuẩn trợ năng. Khác bản đối chiếu: nó ghi thẻ ngay rồi mới báo cáo.
+- **Reading Order** nay sửa được: cùng hộp đó với thẻ có sẵn trong tệp; chọn trên trang hoặc trong danh sách, kéo khung quanh nội dung rồi bấm loại
+  (cả Table), lên / xuống, Clear Page Structure. Trang không đổi giữ nguyên từng byte.
+- **Set / Change / Apply Area Order**: vẽ vùng, bấm theo thứ tự (số ở góc, mũi tên đỏ), áp dụng. Tệp chưa có thẻ thì mở đề xuất Autotag với thứ tự đó.
+- **Autotag Form Field**: thêm phần tử Form cho trường chưa có, đặt sau nội dung đọc trước nó.
+- **Reading Option, Setup Assistant** (`editor_setup20.rs`): thứ tự đọc to (theo thẻ, theo bố cục, trái sang phải, thứ tự trong tệp), phạm vi đọc, trang tối,
+  tô sáng trường, bố cục và thu phóng khi mở. Read Aloud nay theo thứ tự thẻ của tệp. Không có các mục của bản đối chiếu mà ứng dụng không có tác dụng:
+  làm mượt chữ, con trỏ bàn phím, tự lưu, mở lại trang cuối, hiện trong trình duyệt (nên trợ lý có 4 màn hình thay vì 5).
+- **Full Check**: "Không áp dụng" khi tệp không có bảng, hình, danh sách, trường, chú thích… (trước đây ghi đạt).
+- **Thẻ của PDF xuất ra**: bộ xuất dùng chung (`bo_engine::pdf_export`, `bo-pdf`) nay tách số / dấu đầu dòng thành `Lbl` (trước nằm trong `LBody`), danh sách
+  con nằm trong `LBody` của mục cha. From Web Page: hàng đầu toàn `<th>` là hàng tiêu đề, nên bảng có Table / TR / TH / TD.

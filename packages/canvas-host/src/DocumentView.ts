@@ -134,6 +134,7 @@ export class DocumentView {
   private spelling: SpellMark[] = [];
   /** Find "highlight all" boxes (never printed). */
   private findMarks: SelRect[] = [];
+  private objectFrames: SelRect[] = [];
   /** Editable regions of a protected document the user may edit (CORE-SEC-001). */
   private regionMarks: SelRect[] = [];
   /** The equation being edited in place: its box and empty slots (CORE-MATH-010). */
@@ -323,6 +324,7 @@ export class DocumentView {
     this.drawRegionMarks(k);
     this.drawMathMarks(k);
     this.drawControlFrame(k);
+    this.drawObjectFrames(k);
     for (const r of rects) {
       const slot = this.slots[r.page];
       if (!slot) continue;
@@ -505,6 +507,25 @@ export class DocumentView {
     if (rects.length === 0 && this.findMarks.length === 0) return;
     this.findMarks = rects;
     this.setSelection(this.caret, this.lastRects, false);
+  }
+
+  /** Frames around the drawing objects picked together (Ctrl+click), before they are grouped. */
+  setObjectFrames(rects: SelRect[]): void {
+    if (rects.length === 0 && this.objectFrames.length === 0) return;
+    this.objectFrames = rects;
+    this.setSelection(this.caret, this.lastRects, false);
+  }
+
+  private drawObjectFrames(k: number): void {
+    for (const r of this.objectFrames) {
+      const slot = this.slots[r.page];
+      if (!slot) continue;
+      const d = document.createElement('div');
+      d.className = 'bo-object-frame';
+      d.dataset.testid = 'object-frame';
+      d.style.cssText = `left:${r.x * k}px;top:${r.y * k}px;width:${r.w * k}px;height:${r.h * k}px;`;
+      slot.overlay.appendChild(d);
+    }
   }
 
   private drawFindMarks(k: number): void {

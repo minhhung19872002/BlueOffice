@@ -75,7 +75,7 @@ test('track changes: tracked table row insert, kept after reopen, rejected', asy
   // Insert a row below the first one (§17.13.5.19 ins in trPr).
   const box = (await page.locator('.bo-page[data-page="1"]').boundingBox())!;
   await page.mouse.click(box.x + box.width * 0.2, box.y + box.height * 0.08);
-  await page.getByRole('tab', { name: 'Bảng' }).click();
+  await page.getByRole('tab', { name: 'Bố cục bảng' }).click();
   await cmd(page, 'table.insertRowBelow').click();
   await page.keyboard.insertText('Mới');
   await page.getByRole('tab', { name: 'Xem lại' }).click();

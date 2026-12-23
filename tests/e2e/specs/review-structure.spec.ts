@@ -56,7 +56,7 @@ test('tracked column insert and cell delete: listed, rejected', async ({ page })
   await trackOn(page);
   const box = (await pageN(page, 1).boundingBox())!;
   await page.mouse.click(box.x + box.width * 0.2, box.y + box.height * 0.08);
-  await page.getByRole('tab', { name: 'Bảng' }).click();
+  await page.getByRole('tab', { name: 'Bố cục bảng' }).click();
   // §17.13.5.4 cellIns in every row, §17.13.5.3 cellDel for the deleted cell.
   await cmd(page, 'table.insertColumnRight').click();
   // The first tracked change adds the markup area beside the page: measure it again.
@@ -68,7 +68,7 @@ test('tracked column insert and cell delete: listed, rejected', async ({ page })
     box2 = b;
   }
   await page.mouse.click(box2.x + box2.width * 0.15, box2.y + box2.height * 0.08);
-  await cmd(page, 'table.deleteCell').click();
+  await runDocCommand(page, 'table.deleteCell');
   await reviewPane(page);
   await expect(page.getByTestId('revision').filter({ hasText: 'Thêm ô/cột' })).toHaveCount(1);
   await expect(page.getByTestId('revision').filter({ hasText: 'Xoá ô/cột' })).toHaveCount(1);
@@ -110,7 +110,7 @@ test('floating picture moved with track changes: moveFrom/moveTo, rejected', asy
   page.on('pageerror', (e) => errors.push(e.message));
   await openCorpus(page, 'images-04-wrap-square-sides.docx');
   await trackOn(page);
-  await page.getByRole('tab', { name: 'Bố cục' }).click();
+  await page.getByRole('tab', { name: 'Bố cục', exact: true }).click();
   await openDocMenu(page, 'picture.positionMenu', 'arrange');
   await page.getByTestId('position-more').click();
   await expect(page.getByTestId('picture-position')).toBeVisible();

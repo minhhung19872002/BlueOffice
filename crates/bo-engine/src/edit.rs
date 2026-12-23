@@ -3326,12 +3326,30 @@ pub fn image_size(bytes: &[u8]) -> Option<(u32, u32)> {
 }
 
 /// An equation template: its id (named by the UI) and UnicodeMath text.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct EquationTemplate {
     /// Template id.
     pub id: String,
     /// UnicodeMath linear form.
     pub linear: String,
+    /// Built up, as the document shows it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub picture: Option<EquationPicture>,
+}
+
+/// An equation drawn for a menu: glyph outlines as SVG paths around a baseline at y = 0.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct EquationPicture {
+    /// Advance width (points).
+    pub w: f32,
+    /// Height above the baseline.
+    pub asc: f32,
+    /// Depth below the baseline.
+    pub desc: f32,
+    /// Glyphs: x, y, scale and the outline in font units (y down).
+    pub glyphs: Vec<(f32, f32, f32, String)>,
+    /// Rules: x1, y1, x2, y2, width.
+    pub rules: Vec<(f32, f32, f32, f32, f32)>,
 }
 
 /// The field the selection covers or the caret touches.

@@ -5,13 +5,66 @@ import { ArrowDown, ArrowUp, Eye, EyeOff } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import styles from './PictureStyles.module.css';
 
-const keyOf = (o: DocObject) => `${o.kind}:${o.selection.anchor.p}:${o.selection.anchor.o}`;
+export const keyOf = (o: DocObject) => `${o.kind}:${o.selection.anchor.p}:${o.selection.anchor.o}`;
 
-/** Two or more floating objects that can become a group (a picture cannot be part of one). */
+/** Two or more floating objects that can become a group (an embedded object cannot). */
 export function groupable(objects: DocObject[]): boolean {
   return (
-    objects.length > 1 &&
-    objects.every((o) => o.floating && !o.hidden && ['shape', 'textBox', 'group'].includes(o.kind))
+    objects.length > 1 && objects.every((o) => o.floating && !o.hidden && o.kind !== 'embedded')
+  );
+}
+
+/** The selected object, or the one just drawn (`drawn`): the caret is after that one, not on it. */
+export function currentObject(
+  objects: DocObject[],
+  drawn: { para: number; at: number } | null | undefined,
+): DocObject | undefined {
+  return (
+    objects.find((o) => o.selected) ??
+    objects.find(({ selection: { anchor } }) => anchor.p === drawn?.para && anchor.o === drawn.at)
+  );
+}
+
+/** The objects picked after `o` joins or leaves them; `current` is the one selected so far. */
+export function togglePick(
+  picked: DocObject[],
+  o: DocObject,
+  current: DocObject | undefined,
+): DocObject[] {
+  const from = picked.length > 0 ? picked : current ? [current] : [];
+  const rest = from.filter((p) => keyOf(p) !== keyOf(o));
+  return rest.length < from.length ? rest : [...from, o];
+}
+
+/**
+ * The picks after an edit or a move of the selection: they hold while they are the same objects
+ * and one of them is selected.
+ */
+export function keepPicks(picked: DocObject[], objects: DocObject[]): DocObject[] {
+  const kept = picked
+    .map((p) => objects.find((o) => keyOf(o) === keyOf(p)))
+    .filter((o) => o !== undefined);
+  return kept.length === picked.length && kept.some((o) => o.selected) ? kept : [];
+}
+
+/** The floating object on top at a point of a page. */
+export function objectAt(
+  objects: DocObject[],
+  at: { page: number; x: number; y: number },
+): DocObject | undefined {
+  const hit = objects.filter(
+    ({ floating, hidden, frame: f }) =>
+      floating &&
+      !hidden &&
+      f?.page === at.page &&
+      at.x >= f.x &&
+      at.x <= f.x + f.w &&
+      at.y >= f.y &&
+      at.y <= f.y + f.h,
+  );
+  return hit.reduce<DocObject | undefined>(
+    (top, o) => (top && (top.layer ?? 0) > (o.layer ?? 0) ? top : o),
+    undefined,
   );
 }
 
@@ -46,12 +99,6 @@ export function DocSelectionPane({
     void query({ cmd: 'docObjects' }).then((r) => {
       if (!live || !r?.objects) return;
       setObjects(r.objects);
-      // The picks hold while they are the same objects and one of them is selected.
-      if (picked.length === 0) return;
-      const now = picked.map((p) => r.objects?.find((o) => keyOf(o) === keyOf(p)));
-      const kept = now.filter((o) => o !== undefined);
-      const holds = kept.length === picked.length && kept.some((o) => o.selected);
-      onPick(holds ? kept : []);
     });
     return () => {
       live = false;
@@ -75,10 +122,8 @@ export function DocSelectionPane({
     if (!more) {
       onPick([]);
       run({ cmd: 'selectDrawing', selection: o.selection });
-    } else if (isPicked(o)) {
-      onPick(picked.filter((p) => keyOf(p) !== keyOf(o)));
     } else if (picked.length > 0 || current) {
-      onPick([...(picked.length > 0 ? picked : current && current !== o ? [current] : []), o]);
+      onPick(togglePick(picked, o, current));
     } else {
       onPick([o]);
       run({ cmd: 'selectDrawing', selection: o.selection });

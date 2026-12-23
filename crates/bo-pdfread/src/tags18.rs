@@ -38,6 +38,8 @@ pub struct TagNode {
     pub content: Vec<(usize, i64)>,
     /// It also owns an object (`/OBJR`: a link, field or picture).
     pub object: bool,
+    /// Annotations among those objects.
+    pub(crate) annots: Vec<ObjectId>,
 }
 
 struct Walk<'a> {
@@ -90,6 +92,12 @@ impl Walk<'_> {
             Object::Dictionary(d) => {
                 let page = self.page_of(d, page);
                 match d.get(b"Type").and_then(Object::as_name).unwrap_or(b"") {
+                    // Content of a form drawn on the page is numbered on its own.
+                    b"MCR" if d.has(b"Stm") => {
+                        if let Some(k) = owner {
+                            self.out[k].object = true;
+                        }
+                    }
                     b"MCR" => {
                         let mcid = d.get(b"MCID").and_then(Object::as_i64).ok();
                         if let (Some(k), Some(p), Some(n)) = (owner, page, mcid) {
@@ -99,6 +107,9 @@ impl Walk<'_> {
                     b"OBJR" => {
                         if let Some(k) = owner {
                             self.out[k].object = true;
+                            if let Ok(r) = d.get(b"Obj").and_then(Object::as_reference) {
+                                self.out[k].annots.push(r);
+                            }
                         }
                     }
                     _ => {
@@ -118,6 +129,7 @@ impl Walk<'_> {
                             alt: text(b"Alt"),
                             content: Vec::new(),
                             object: false,
+                            annots: Vec::new(),
                         };
                         self.out.push(node);
                         let me = self.out.len() - 1;

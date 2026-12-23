@@ -52,6 +52,7 @@ mod doc_wm14;
 mod editor_actions;
 #[cfg(test)]
 mod editor_actions_tests;
+mod editor_area20;
 mod editor_arrange;
 #[cfg(test)]
 mod editor_arrange_tests;
@@ -130,10 +131,14 @@ mod editor_round7_tests;
 #[cfg(test)]
 mod editor_round9_tests;
 mod editor_selhi9;
+mod editor_setup20;
 mod editor_shapes11;
 mod editor_share11;
 mod editor_sign;
 mod editor_stamps12;
+mod editor_tags20;
+#[cfg(test)]
+mod editor_tags20_tests;
 #[cfg(test)]
 mod editor_tests;
 mod editor_textbox;

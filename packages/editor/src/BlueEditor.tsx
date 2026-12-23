@@ -30,6 +30,7 @@ import type {
   OpenedFile,
   ParaFormat,
   DocPasteMode,
+  EquationTemplate,
   PdfExport,
   Platform,
   RecentFile,
@@ -125,26 +126,10 @@ import {
   AlignJustify,
   AlignLeft,
   AlignRight,
-  BetweenHorizontalEnd,
-  BetweenHorizontalStart,
-  BetweenVerticalEnd,
-  BetweenVerticalStart,
   Bold,
   ClipboardType,
-  Columns2,
-  Grid2x2,
-  Grid3x3,
   LayoutTemplate,
   Paintbrush,
-  PanelBottom,
-  PanelTop,
-  Hash,
-  Rows3,
-  SquareDashed,
-  TableCellsMerge,
-  TableCellsSplit,
-  TableProperties,
-  Trash,
   ChevronLeft,
   ChevronRight,
   ClipboardPaste,
@@ -152,7 +137,6 @@ import {
   Eye,
   FileDown,
   FileSpreadsheet,
-  Files,
   FilePlus,
   FileText,
   Film,
@@ -168,21 +152,14 @@ import {
   Layers,
   Lock,
   Mails,
-  Mail,
-  Database,
-  Tags,
   MessageSquarePlus,
   Omega,
   PanelLeft,
   Pilcrow,
   ArrowDownAZ,
-  Minus,
   GraduationCap,
   Crop,
   Camera,
-  SearchCheck,
-  MessageSquareText,
-  IdCard,
   Keyboard,
   CircleHelp,
   ChevronsRight,
@@ -209,17 +186,10 @@ import {
   X,
   SpellCheck2,
   Sigma,
-  SquareFunction,
   TextCursorInput,
   History,
   ListChecks,
   FileCode,
-  AlignHorizontalSpaceAround,
-  AlignVerticalSpaceAround,
-  ArrowDownUp,
-  Expand,
-  RotateCw,
-  Shrink,
   Table2,
   WrapText,
   SquareCheck,
@@ -229,7 +199,6 @@ import {
   BookOpen,
   Globe,
   PenLine,
-  ArrowLeftRight,
   Bookmark,
   Mic,
   Network,
@@ -267,22 +236,27 @@ import {
 } from './docRibbonTabs';
 import { noteTarget } from './NextNoteMenu';
 import { BookmarkDialog } from './BookmarkDialog';
-import { AltTextDialog, DocSelectionPane, groupable } from './DocSelectionPane';
+import {
+  AltTextDialog,
+  currentObject,
+  DocSelectionPane,
+  groupable,
+  keepPicks,
+  objectAt,
+  togglePick,
+} from './DocSelectionPane';
+import {
+  headerFooterTab,
+  mailingsTab,
+  shapeTab,
+  tableDesignTab,
+  tableLayoutTab,
+} from './docContextTabs';
+import contextStyles from './ContextTabs.module.css';
 import { EquationMenuPanel, SymbolMenuPanel } from './InsertMenus';
 import { GoToDialog } from './GoToDialog';
-import {
-  DEFAULT_LOOK_OPTIONS,
-  TableStyleOptions,
-  TableStylesGallery,
-  lookEdit,
-  type LookOptions,
-} from './TableStyles';
-import {
-  DEFAULT_TABLE_PEN,
-  TableBordersMenu,
-  TablePenControls,
-  type TablePen,
-} from './TableBorderPen';
+import { DEFAULT_LOOK_OPTIONS, type LookOptions } from './TableStyles';
+import { DEFAULT_TABLE_PEN, type TablePen } from './TableBorderPen';
 import { TabsDialog } from './TabsDialog';
 import { ScreenClipDialog } from './ScreenClipDialog';
 import { SortTextDialog } from './SortTextDialog';
@@ -366,7 +340,7 @@ import {
 } from './signing';
 import { useDeferredStore } from './deferredStore';
 import { createEditorStore, togglePane, type DocTaskPane, type EditorState } from './store';
-import { StylesBox, StylesGallery } from './StylesGallery';
+import { STYLE_TILE_WIDTH, StylesBox, StylesGallery } from './StylesGallery';
 import { StylesPane, type StylesPaneRequest } from './StylesPane';
 import { RevealFormattingPane, StyleInspectorPane } from './StyleInspector';
 import { taskPaneLabels } from './taskPaneLabels';
@@ -395,7 +369,6 @@ import {
 import { AdminFormatDialog, TemplateDialog } from './TemplateDialogs';
 import { ConvertDialog, FormulaDialog, SortDialog } from './TableToolDialogs';
 import {
-  CommandMenu,
   EnvelopeDialog,
   FinishDialog,
   LabelsDialog,
@@ -529,6 +502,8 @@ export interface BlueEditorProps {
   onDocumentOpened?: (name: string, pageCount: number) => void;
   /** Autosave interval in ms (0 disables). */
   autosaveMs?: number;
+  /** Start with a new document instead of the welcome page (Start screen › Blank). */
+  startBlank?: boolean;
 }
 
 const ICON = 20;
@@ -538,7 +513,6 @@ const REVIEWING_SIZE = { left: 300, bottom: 220 };
 /** Offline-cache keys of the crash-recovery copy (prompt §6 Phase 2: autosave + recovery). */
 /** Text of a file: UTF-8 (a BOM is dropped), else UTF-16 with its BOM. */
 /** Shape Outline › Weight entries, points. */
-const SHAPE_WEIGHTS = [0.75, 1.5, 2.25, 3, 4.5, 6] as const;
 /** Align menu entries (relative to the margins). */
 
 export function textFromBytes(bytes: Uint8Array): string {
@@ -551,6 +525,17 @@ export function textFromBytes(bytes: Uint8Array): string {
 
 export const AUTOSAVE_KEY = 'bluedoc.autosave.docx';
 export const AUTOSAVE_NAME_KEY = 'bluedoc.autosave.name';
+/** The copy of an earlier session, set aside so that autosave of this one does not replace it. */
+export const RECOVERED_KEY = 'bluedoc.recovered.docx';
+export const RECOVERED_NAME_KEY = 'bluedoc.recovered.name';
+
+async function moveCopy(offline: Platform['offline'], keys: [from: string, to: string][]) {
+  for (const [from, to] of keys) {
+    const bytes = await offline.get(from);
+    if (bytes) await offline.put(to, bytes);
+  }
+  for (const [from] of keys) await offline.delete(from);
+}
 
 type Registry = CommandRegistry<EditorState>;
 
@@ -682,6 +667,7 @@ function EditorInner({
   autosaveMs = 15_000,
   onLanguageChange,
   ruler = true,
+  startBlank = false,
   i18nInstance,
 }: BlueEditorProps & { i18nInstance: ReturnType<typeof createI18n> }) {
   const t = useMemo(() => i18nInstance.t.bind(i18nInstance), [i18nInstance]);
@@ -921,7 +907,7 @@ function EditorInner({
   const [pasteAvail, setPasteAvail] = useState({ html: false, text: false });
   /** Clipboard history panel (Home › Clipboard launcher). */
   const [clipPanel, setClipPanel] = useState(false);
-  const [equationTemplates, setEquationTemplates] = useState<{ id: string; linear: string }[]>([]);
+  const [equationTemplates, setEquationTemplates] = useState<EquationTemplate[]>([]);
   /** SmartArt dialog (CORE-SMART-005): insert from the layout library or edit the selected one. */
   const [smartArtDialog, setSmartArtDialog] = useState<{
     mode: 'insert' | 'edit';
@@ -1155,6 +1141,21 @@ function EditorInner({
   // Engine + view lifecycle.
   useEffect(() => {
     if (app !== 'doc' || !viewHost.current) return;
+    // The press that picks an object: its drag and release do nothing else.
+    let pickGesture = false;
+    const pickObjectAt = async (at: { page: number; x: number; y: number }) => {
+      const objects = (await controller.current?.query({ cmd: 'docObjects' }))?.objects ?? [];
+      const hit = objectAt(objects, at);
+      const current = currentObject(objects, controller.current?.currentObject);
+      if (!hit || !current?.floating) return false;
+      const picked = togglePick(store.getState().pickedObjects, hit, current);
+      store.setState({ pickedObjects: picked.length > 1 ? picked : [] });
+      // The selection stays on the first of them.
+      const next = picked[0];
+      if (next && !picked.some((o) => o.selected))
+        await controller.current?.run({ cmd: 'selectDrawing', selection: next.selection });
+      return true;
+    };
     const viewOptions: DocumentViewOptions = {
       onPageChange: (page) => {
         if (activePane.current === 0) store.setState({ page });
@@ -1164,6 +1165,24 @@ function EditorInner({
       },
       onInput: handleInput,
       onPointer: (e) => {
+        if (e.type === 'down') pickGesture = false;
+        if (pickGesture) return;
+        // Ctrl / Shift + click on another floating object: both are picked (Arrange › Group).
+        if (
+          e.type === 'down' &&
+          e.count === 1 &&
+          (e.ctrl || e.shift) &&
+          controller.current?.currentObject
+        ) {
+          pickGesture = true;
+          setMini(null);
+          void pickObjectAt(e).then((hit) => {
+            if (hit) return;
+            controller.current?.pointer(e);
+            controller.current?.pointer({ ...e, type: 'up' });
+          });
+          return;
+        }
         controller.current?.pointer(e);
         if (e.type === 'down') setMini(null);
         // Mouse-up after selecting text: the mini toolbar near the pointer.
@@ -1298,6 +1317,13 @@ function EditorInner({
           ...(r.merge ? { merge: r.merge } : {}),
           ...(r.security ? { security: r.security } : {}),
         });
+        if (store.getState().pickedObjects.length > 0)
+          void controller.current?.query({ cmd: 'docObjects' }).then((q) => {
+            if (q?.objects)
+              store.setState({
+                pickedObjects: keepPicks(store.getState().pickedObjects, q.objects),
+              });
+          });
         // The user's building blocks file changed: keep it through the platform.
         if (r.blocks?.store)
           void platform.offline.put(BLOCK_STORE_KEY, fromBase64(r.blocks.store)).catch(() => {});
@@ -1348,10 +1374,15 @@ function EditorInner({
     const unPeers = platform.engine.onPeers?.((peers) => store.setState({ peers }));
     void platform.shell.recentFiles().then(setRecent);
     // Crash recovery: an autosave left behind by a previous session.
-    void platform.offline.get(AUTOSAVE_NAME_KEY).then(
-      (n) => n && store.setState({ recovery: dec.decode(n) }),
-      () => {},
-    );
+    void (async () => {
+      if (await platform.offline.get(AUTOSAVE_NAME_KEY))
+        await moveCopy(platform.offline, [
+          [AUTOSAVE_KEY, RECOVERED_KEY],
+          [AUTOSAVE_NAME_KEY, RECOVERED_NAME_KEY],
+        ]);
+      const n = await platform.offline.get(RECOVERED_NAME_KEY);
+      if (n) store.setState({ recovery: dec.decode(n) });
+    })().catch(() => {});
     return () => {
       clearTimeout(spellTimer);
       window.removeEventListener('resize', measure);
@@ -1363,6 +1394,21 @@ function EditorInner({
       controller.current = null;
     };
   }, [app, platform, store, fail, measure, i18nInstance, objectHub, handleInput, activatePane]);
+
+  const startedBlank = useRef(false);
+  useEffect(() => {
+    if (!startBlank || startedBlank.current) return;
+    startedBlank.current = true;
+    void newDocument();
+  }, [startBlank, newDocument]);
+
+  // The objects picked together are framed on the page.
+  const picks = state.pickedObjects;
+  useEffect(() => {
+    const frames = picks.length > 1 ? picks.flatMap((o) => o.frame ?? []) : [];
+    view.current?.setObjectFrames(frames);
+    splitView.current?.setObjectFrames(frames);
+  }, [picks]);
 
   // Split view (CORE-UI-007): a second page view of the same document, below the first,
   // with its own scroll position and zoom. Edits made in either pane show in both.
@@ -1591,14 +1637,21 @@ function EditorInner({
   const restore = useCallback(async () => {
     const name = store.getState().recovery ?? 'document.docx';
     store.setState({ recovery: null });
-    const bytes = await platform.offline.get(AUTOSAVE_KEY);
-    if (bytes) await openFile({ name, bytes });
+    const bytes = await platform.offline.get(RECOVERED_KEY);
+    if (!bytes) return;
+    await openFile({ name, bytes });
+    // Now the document of this session: kept as its autosave until it is saved.
+    if (openedBytes.current === bytes)
+      await moveCopy(platform.offline, [
+        [RECOVERED_KEY, AUTOSAVE_KEY],
+        [RECOVERED_NAME_KEY, AUTOSAVE_NAME_KEY],
+      ]);
   }, [platform, store, openFile]);
 
   const discardRecovery = useCallback(async () => {
     store.setState({ recovery: null });
-    await platform.offline.delete(AUTOSAVE_KEY);
-    await platform.offline.delete(AUTOSAVE_NAME_KEY);
+    await platform.offline.delete(RECOVERED_KEY);
+    await platform.offline.delete(RECOVERED_NAME_KEY);
   }, [platform, store]);
 
   /** Actions of the picture tools tab (CORE-PIC-001), behind the `picture.*` commands. */
@@ -1923,12 +1976,14 @@ function EditorInner({
     r.register({
       id: 'file.recoverUnsaved',
       run: async () => {
-        const bytes = await platform.offline.get(AUTOSAVE_KEY);
+        // This session's copy, or the one set aside from an earlier session.
+        const own = await platform.offline.get(AUTOSAVE_KEY);
+        const bytes = own ?? (await platform.offline.get(RECOVERED_KEY));
         if (!bytes) {
           store.setState({ status: { kind: 'info', key: 'status.noUnsaved' } });
           return;
         }
-        const saved = await platform.offline.get(AUTOSAVE_NAME_KEY);
+        const saved = await platform.offline.get(own ? AUTOSAVE_NAME_KEY : RECOVERED_NAME_KEY);
         const name = (saved && new TextDecoder().decode(saved)) || 'document.docx';
         await openFile({ name: copyName(name, tLatest.current('status.recoveredSuffix')), bytes });
       },
@@ -2507,7 +2562,7 @@ function EditorInner({
     });
     r.register({
       id: 'picture.altText',
-      isEnabled: (s) => hasDoc(s) && !!s.edit?.format.pictureTools,
+      isEnabled: (s) => hasDoc(s) && !!s.edit?.format.drawing,
       run: () => store.setState({ dialog: 'altText' }),
     });
     // References › Table of Contents › Remove Table of Contents.
@@ -3022,7 +3077,7 @@ function EditorInner({
     });
     r.register({
       id: 'mailings.insertField',
-      isEnabled: hasDoc,
+      isEnabled: hasData,
       isChecked: (s) => s.panel === 'merge',
       run: (s) => store.setState({ panel: s.panel === 'merge' ? null : 'merge' }),
     });
@@ -3057,7 +3112,7 @@ function EditorInner({
     // Mailings › Write & Insert Fields › Update Labels: the first label's layout to all labels.
     r.register({
       id: 'mailings.updateLabels',
-      isEnabled: hasDoc,
+      isEnabled: hasData,
       run: () => run({ cmd: 'mergeUpdateLabels' }),
     });
     r.register({
@@ -3107,7 +3162,7 @@ function EditorInner({
     for (const kind of RULE_KINDS) {
       r.register({
         id: `mailings.rule.${kind}`,
-        isEnabled: hasDoc,
+        isEnabled: hasData,
         run: () => {
           setRuleKind(kind);
           store.setState({ dialog: 'mergeRule' });
@@ -3971,6 +4026,17 @@ function EditorInner({
       run: (s) => run({ cmd: 'setHeaderLink', linked: !s.edit?.story?.linked }),
     });
     // Leave the header/footer being edited (contextual tab, CORE-UI-001).
+    for (const [id, option] of [
+      ['hf.differentFirst', 'titlePage'],
+      ['hf.differentOddEven', 'evenAndOdd'],
+    ] as const) {
+      r.register({
+        id,
+        isEnabled: (s) => !!s.edit?.story,
+        isChecked: (s) => !!s.edit?.story?.[option],
+        run: (s) => run({ cmd: 'setHeaderOptions', [option]: !s.edit?.story?.[option] }),
+      });
+    }
     r.register({
       id: 'hf.close',
       isEnabled: (s) => s.edit?.story?.kind === 'header' || s.edit?.story?.kind === 'footer',
@@ -4049,6 +4115,7 @@ function EditorInner({
       ['table.deleteTable', { kind: 'deleteTable' }],
       ['table.mergeCells', { kind: 'mergeCells' }, (s) => inTable(s) && !!f(s)?.table?.multiCell],
       ['table.splitCell', { kind: 'splitCell' }],
+      ['table.splitTable', { kind: 'splitTable' }],
       ['table.bordersAll', { kind: 'borders', preset: 'all' }],
       ['table.bordersNone', { kind: 'borders', preset: 'none' }],
       ['table.bordersOutside', { kind: 'borders', preset: 'outside' }],
@@ -4531,13 +4598,6 @@ function EditorInner({
     items.map((it, i) => ({ ...it, row: (i < top ? 1 : 2) as 1 | 2 }));
   /** A custom ribbon control (combobox, colour picker). */
   const custom = (id: string, render: ReactNode) => ({ id, label: id, onSelect: () => {}, render });
-  /** A registry command shown in a dropdown menu (mail merge Rules ▾ / Finish ▾). */
-  const menuEntry = (id: string, key: string) => ({
-    id,
-    label: t(key),
-    enabled: registry.isEnabled(id, state),
-    onSelect: () => void registry.execute(id, store.getState()),
-  });
   /** A checkable registry command shown in a review markup menu. */
   const markupEntry = (id: string, key: string) => ({
     id,
@@ -4811,246 +4871,6 @@ function EditorInner({
     disabled: !registry.isEnabled(id, state),
     onSelect: () => void registry.execute(id, store.getState()),
   });
-  const tableTab: RibbonTab[] = fs?.table
-    ? [
-        {
-          id: 'table',
-          context: 'table',
-          label: t('ribbon.tabs.table'),
-          groups: [
-            {
-              id: 'rowsCols',
-              label: t('ribbon.groups.rowsColumns'),
-              items: [
-                s(
-                  'table.insertRowAbove',
-                  'commands.table.insertRowAbove',
-                  <BetweenHorizontalStart size={SMALL} />,
-                ),
-                s(
-                  'table.insertRowBelow',
-                  'commands.table.insertRowBelow',
-                  <BetweenHorizontalEnd size={SMALL} />,
-                ),
-                s(
-                  'table.insertColumnLeft',
-                  'commands.table.insertColumnLeft',
-                  <BetweenVerticalStart size={SMALL} />,
-                ),
-                s(
-                  'table.insertColumnRight',
-                  'commands.table.insertColumnRight',
-                  <BetweenVerticalEnd size={SMALL} />,
-                ),
-                s('table.deleteRow', 'commands.table.deleteRow', <Rows3 size={SMALL} />),
-                s('table.deleteColumn', 'commands.table.deleteColumn', <Columns2 size={SMALL} />),
-                s('table.insertCell', 'commands.table.insertCell', <Grid2x2 size={SMALL} />),
-                s('table.deleteCell', 'commands.table.deleteCell', <SquareDashed size={SMALL} />),
-              ],
-            },
-            {
-              id: 'merge',
-              label: t('ribbon.groups.merge'),
-              items: [
-                item(
-                  'table.mergeCells',
-                  'commands.table.mergeCells',
-                  <TableCellsMerge size={ICON} />,
-                ),
-                item(
-                  'table.splitCell',
-                  'commands.table.splitCell',
-                  <TableCellsSplit size={ICON} />,
-                ),
-                item('table.deleteTable', 'commands.table.deleteTable', <Trash size={ICON} />),
-              ],
-            },
-            {
-              id: 'tableStyleOptions',
-              label: t('ribbon.groups.tableStyleOptions'),
-              items: [
-                custom(
-                  'table.styleOptions',
-                  <TableStyleOptions
-                    options={tableLook.options}
-                    disabled={noDoc}
-                    onChange={(options) => {
-                      setTableLook((cur) => ({ ...cur, options }));
-                      void runFocus({
-                        cmd: 'tableEdit',
-                        edit: lookEdit(tableLook.preset, options),
-                      });
-                    }}
-                  />,
-                ),
-              ],
-            },
-            {
-              id: 'tableStyles',
-              label: t('ribbon.groups.tableStyles'),
-              items: [
-                custom(
-                  'table.styles',
-                  <TableStylesGallery
-                    options={tableLook.options}
-                    disabled={noDoc}
-                    onPick={(preset) => {
-                      setTableLook((cur) => ({ ...cur, preset }));
-                      void runFocus({
-                        cmd: 'tableEdit',
-                        edit: lookEdit(preset, tableLook.options),
-                      });
-                    }}
-                  />,
-                ),
-              ],
-            },
-            {
-              id: 'tableStyle',
-              label: t('ribbon.groups.tableStyle'),
-              items: [
-                custom(
-                  'table.pen',
-                  <TablePenControls
-                    pen={tablePenState}
-                    disabled={noDoc}
-                    onChange={(pen) => {
-                      tablePen.current = pen;
-                      setTablePenState(pen);
-                    }}
-                  />,
-                ),
-                s(
-                  'table.borderPainter',
-                  'commands.table.borderPainter',
-                  <Paintbrush size={SMALL} />,
-                ),
-                custom(
-                  'table.bordersMenu',
-                  <TableBordersMenu
-                    disabled={noDoc}
-                    onPick={(preset) =>
-                      void runFocus({
-                        cmd: 'tableEdit',
-                        edit:
-                          preset === 'none'
-                            ? { kind: 'borders', preset }
-                            : { kind: 'borders', preset, pen: tablePen.current },
-                      })
-                    }
-                  />,
-                ),
-                s('table.bordersAll', 'commands.table.bordersAll', <Grid3x3 size={SMALL} />),
-                s(
-                  'table.bordersOutside',
-                  'commands.table.bordersOutside',
-                  <Grid2x2 size={SMALL} />,
-                ),
-                s('table.bordersInside', 'commands.table.bordersInside', <Grid2x2 size={SMALL} />),
-                s('table.bordersNone', 'commands.table.bordersNone', <SquareDashed size={SMALL} />),
-                custom(
-                  'table.shading',
-                  <ColorPicker
-                    kind="shading"
-                    label={t('commands.table.shading')}
-                    testId="cell-shading"
-                    value={fs.table.shading}
-                    disabled={noDoc}
-                    onPick={(hex) =>
-                      void runFocus({ cmd: 'tableEdit', edit: { kind: 'shading', hex } })
-                    }
-                  />,
-                ),
-                s('table.headerRow', 'commands.table.headerRow', <Rows3 size={SMALL} />),
-                s(
-                  'table.properties',
-                  'commands.table.properties',
-                  <TableProperties size={SMALL} />,
-                ),
-              ],
-            },
-            {
-              id: 'cellSize',
-              label: t('ribbon.groups.cellSize'),
-              items: [
-                s(
-                  'table.distributeRows',
-                  'commands.table.distributeRows',
-                  <AlignVerticalSpaceAround size={SMALL} />,
-                ),
-                s(
-                  'table.distributeColumns',
-                  'commands.table.distributeColumns',
-                  <AlignHorizontalSpaceAround size={SMALL} />,
-                ),
-                s(
-                  'table.autoFitContents',
-                  'commands.table.autoFitContents',
-                  <Shrink size={SMALL} />,
-                ),
-                s('table.autoFitWindow', 'commands.table.autoFitWindow', <Expand size={SMALL} />),
-                s('table.autoFitFixed', 'commands.table.autoFitFixed', <Lock size={SMALL} />),
-              ],
-            },
-            {
-              id: 'tableText',
-              label: t('ribbon.groups.tableText'),
-              items: [
-                item(
-                  'table.textDirection',
-                  'commands.table.textDirection',
-                  <RotateCw size={ICON} />,
-                ),
-                s('table.wrap', 'commands.table.wrap', <WrapText size={SMALL} />),
-              ],
-            },
-            {
-              id: 'tableData',
-              label: t('ribbon.groups.tableData'),
-              items: [
-                item('table.sort', 'commands.table.sort', <ArrowDownUp size={ICON} />),
-                item('table.formula', 'commands.table.formula', <SquareFunction size={ICON} />),
-                s('table.toText', 'commands.table.toText', <FileText size={SMALL} />),
-              ],
-            },
-          ],
-        },
-      ]
-    : [];
-
-  // Header & footer contextual tab (CORE-UI-001) while a header or footer is edited.
-  const storyKind = state.edit?.story?.kind;
-  const headerFooterTab: RibbonTab[] =
-    storyKind === 'header' || storyKind === 'footer'
-      ? [
-          {
-            id: 'headerFooter',
-            context: 'headerFooter',
-            label: t('ribbon.tabs.headerFooter'),
-            groups: [
-              {
-                id: 'hfInsert',
-                label: t('ribbon.groups.headerFooter'),
-                items: [
-                  item('insert.header', 'commands.insert.header', <PanelTop size={ICON} />),
-                  item('insert.footer', 'commands.insert.footer', <PanelBottom size={ICON} />),
-                  item('insert.pageNumber', 'commands.insert.pageNumber', <Hash size={ICON} />),
-                ],
-              },
-              {
-                id: 'hfOptions',
-                label: t('hf.section', { n: (state.edit?.story?.section ?? 0) + 1 }),
-                items: [item('hf.linkToPrevious', 'hf.linkToPrevious', <Link2 size={ICON} />)],
-              },
-              {
-                id: 'hfClose',
-                label: t('hf.close'),
-                items: [item('hf.close', 'hf.close', <X size={ICON} />)],
-              },
-            ],
-          },
-        ]
-      : [];
   // Chart Design tab (CORE-CHART-007) for the chart at the selection; its callbacks only run
   // engine commands when a control is used, never during render.
   const chartTabs = docChartTabs({
@@ -5080,84 +4900,114 @@ function EditorInner({
   // Equation and embedded object tabs (CORE-UI-008); the object tab comes before the picture
   // tab its preview also shows, so selecting an object activates it.
   const objectTabs = docObjectTabs(t, item, docObjectContexts(state.edit));
-  // Shape Format (a shape or text box at the selection: a floating drawing that is not a
-  // picture): fill (§20.1.8.54 solidFill), outline (§20.1.2.2.24 ln), change shape
-  // (§20.1.9.18 prstGeom).
-  const shapeTab: RibbonTab[] =
-    fs?.picture && !fs.pictureTools && !fs.smartArt && !fs.chart
-      ? [
-          {
-            id: 'shapeFormat',
-            context: 'shape',
-            label: t('shapeFormat.tab'),
-            groups: [
-              {
-                id: 'shapeStyles',
-                label: t('shapeFormat.styles'),
-                items: [
-                  custom(
-                    'shape.fill',
-                    <ColorPicker
-                      kind="shading"
-                      label={t('shapeFormat.fill')}
-                      testId="shape-fill"
-                      value={null}
-                      disabled={!state.doc}
-                      onPick={(hex) =>
-                        void runFocus({ cmd: 'pictureShapeFill', color: hex ?? 'none' })
-                      }
-                    />,
-                  ),
-                  custom(
-                    'shape.outline',
-                    <ColorPicker
-                      kind="shading"
-                      label={t('shapeFormat.outline')}
-                      testId="shape-outline"
-                      value={null}
-                      disabled={!state.doc}
-                      onPick={(hex) =>
-                        void runFocus({ cmd: 'pictureShapeOutline', color: hex ?? 'none' })
-                      }
-                    />,
-                  ),
-                  custom(
-                    'shape.weight',
-                    <CommandMenu
-                      label={t('shapeFormat.weight')}
-                      icon={<Minus size={SMALL} />}
-                      testId="shape-weight-menu"
-                      disabled={!state.doc}
-                      entries={SHAPE_WEIGHTS.map((w) => ({
-                        id: `shape.weight.${w}`,
-                        label: t('shapeFormat.points', { n: w }),
-                        enabled: true,
-                        onSelect: () => void runFocus({ cmd: 'pictureShapeOutline', weight: w }),
-                      }))}
-                    />,
-                  ),
-                  custom(
-                    'shape.change',
-                    <CommandMenu
-                      label={t('shapeFormat.change')}
-                      icon={<Shapes size={SMALL} />}
-                      testId="shape-change-menu"
-                      disabled={!state.doc}
-                      entries={DOC_SHAPES.map((sh) => ({
-                        id: `shape.change.${sh.preset}`,
-                        label: t(`shapes.${sh.preset}`),
-                        enabled: true,
-                        onSelect: () =>
-                          void runFocus({ cmd: 'pictureShapePreset', preset: sh.preset }),
-                      }))}
-                    />,
-                  ),
-                ],
-              },
-            ],
-          },
-        ]
-      : [];
+  /** Quick Parts ▾ of the Insert and the Header & Footer tabs. */
+  const quickParts = (iconOnly: boolean) => (
+    <BlockGalleryMenu
+      groups={['quickParts', 'textBox', 'table']}
+      label={t('commands.insert.buildingBlocks')}
+      icon={<Icon name="doc.quickParts" size={20} />}
+      iconOnly={iconOnly}
+      testId={iconOnly ? 'building-blocks' : 'hf-quick-parts'}
+      disabled={noDoc}
+      run={runFocus}
+      query={queryCommand}
+      page={blockPage}
+      actions={[
+        blockAction('insert.field', 'commands.insert.field'),
+        blockAction('insert.autoText', 'commands.insert.autoText'),
+        blockAction('insert.saveBlock', 'commands.insert.saveBlock'),
+        blockAction('insert.blocksOrganizer', 'commands.insert.blocksOrganizer'),
+      ]}
+    />
+  );
+  /** A click or a drag on the page draws the shape. */
+  const insertShape = (shape: (typeof DOC_SHAPES)[number]) => {
+    armDraw({
+      cmd: 'insertShape',
+      preset: shape.preset,
+      width: shape.size[0],
+      height: shape.size[1],
+    });
+    focusDoc();
+  };
+  /** Header & Footer › Previous / Next: the nearest page showing another header or footer. */
+  const stepStory = async (by: 1 | -1) => {
+    const from = store.getState().edit?.story;
+    if (!from) return;
+    const header = from.kind === 'header';
+    const count = store.getState().doc?.pageCount ?? 0;
+    const found = await controller.current?.atomic(async (s) => {
+      for (let page = from.page + by; page >= 0 && page < count; page += by) {
+        const at = (await s.run({ cmd: 'editHeaderFooter', page, header }))?.story;
+        if (at && (at.section !== from.section || at.variant !== from.variant)) return true;
+      }
+      await s.run({ cmd: 'editHeaderFooter', page: from.page, header });
+      return false;
+    });
+    if (!found) store.setState({ status: { kind: 'info', key: 'docRibbon.hf.noStep' } });
+    view.current?.focus();
+  };
+  const recordButton = (id: string, icon: ReactNode) => (
+    <button
+      type="button"
+      data-command={id}
+      title={t(`commands.${id}`)}
+      aria-label={t(`commands.${id}`)}
+      disabled={!registry.isEnabled(id, state)}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={() => void registry.execute(id, store.getState())}
+    >
+      {icon}
+    </button>
+  );
+  const headerGalleries: RibbonItem[] = [
+    // The icon of the folded group.
+    {
+      ...custom(
+        'insert.headerGallery',
+        <BlockGalleryMenu
+          groups={['header']}
+          label={t('commands.insert.header')}
+          icon={<Icon name="insert.header" size={20} />}
+          testId="header-gallery"
+          disabled={noDoc}
+          run={runFocus}
+          query={queryCommand}
+          page={blockPage}
+          actions={[blockAction('insert.header', 'blocks.menu.editHeader')]}
+        />,
+      ),
+      iconName: 'insert.header',
+    },
+    custom(
+      'insert.footerGallery',
+      <BlockGalleryMenu
+        groups={['footer']}
+        label={t('commands.insert.footer')}
+        icon={<Icon name="insert.footer" size={20} />}
+        testId="footer-gallery"
+        disabled={noDoc}
+        run={runFocus}
+        query={queryCommand}
+        page={blockPage}
+        actions={[blockAction('insert.footer', 'blocks.menu.editFooter')]}
+      />,
+    ),
+    custom(
+      'insert.pageNumberGallery',
+      <BlockGalleryMenu
+        groups={['pageNumber']}
+        label={t('commands.insert.pageNumber')}
+        icon={<Icon name="insert.pageNumber" size={20} />}
+        testId="page-number-gallery"
+        disabled={noDoc}
+        run={runFocus}
+        query={queryCommand}
+        page={blockPage}
+        actions={[blockAction('insert.pageNumber', 'blocks.menu.pageNumberHere')]}
+      />,
+    ),
+  ];
   /** What the Design … View tabs are built from (docRibbonTabs.tsx). */
   const docRibbon: DocRibbonContext = {
     t,
@@ -5226,15 +5076,90 @@ function EditorInner({
         },
       ]
     : [];
+  const tableTabs: RibbonTab[] = fs?.table
+    ? [
+        tableDesignTab(docRibbon, {
+          look: tableLook,
+          onLook: (preset, options) => setTableLook({ preset, options }),
+          pen: tablePenState,
+          onPen: (pen) => {
+            tablePen.current = pen;
+            setTablePenState(pen);
+          },
+        }),
+        tableLayoutTab(docRibbon),
+      ]
+    : [];
+  // A shape, a text box or a group of them at the selection.
+  const shapeTabs: RibbonTab[] =
+    (fs?.shapeTools || fs?.groupTools) && !fs.smartArt && !fs.chart
+      ? [
+          shapeTab(docRibbon, {
+            onShape: insertShape,
+            steps: (cmds) => {
+              void (async () => {
+                await controller.current?.atomic(async (s) => {
+                  const since = (await s.run({ cmd: 'historyLen' }))?.count;
+                  for (const cmd of cmds) await s.run(cmd);
+                  if (since !== undefined) await s.run({ cmd: 'mergeHistory', since });
+                });
+                view.current?.focus();
+              })();
+            },
+          }),
+        ]
+      : [];
+  // Header & Footer (CORE-UI-001) while a header or footer is edited.
+  const storyKind = state.edit?.story?.kind;
+  const headerFooterTabs: RibbonTab[] =
+    storyKind === 'header' || storyKind === 'footer'
+      ? [
+          headerFooterTab(docRibbon, {
+            galleries: headerGalleries,
+            quickParts: {
+              ...custom('hf.quickParts', quickParts(false)),
+              size: 'small',
+            },
+            onStep: (by) => void stepStory(by),
+          }),
+        ]
+      : [];
+  const mailings = mailingsTab(docRibbon, {
+    rules: RULE_KINDS,
+    record: (
+      <div className={contextStyles.records}>
+        {recordButton('mailings.firstRecord', <ChevronsLeft size={SMALL} />)}
+        {recordButton('mailings.previousRecord', <ChevronLeft size={SMALL} />)}
+        <input
+          type="number"
+          min={1}
+          max={state.merge?.active ?? state.merge?.count ?? 1}
+          className={styles.recordBox}
+          data-testid="merge-record"
+          aria-label={t('commands.mailings.goToRecord')}
+          disabled={state.merge?.preview == null}
+          value={state.merge?.preview == null ? '' : state.merge.preview + 1}
+          onChange={(e) => {
+            const n = Number(e.target.value);
+            if (Number.isInteger(n) && n >= 1) {
+              void runCommand({ cmd: 'mergePreview', record: n - 1 });
+            }
+          }}
+        />
+        {recordButton('mailings.nextRecord', <ChevronRight size={SMALL} />)}
+        {recordButton('mailings.lastRecord', <ChevronsRight size={SMALL} />)}
+      </div>
+    ),
+  });
   /* eslint-enable react-hooks/refs */
   const contextTabs = [
-    ...tableTab,
+    ...tableTabs,
     ...objectTabs,
     ...pictureTab,
-    ...shapeTab,
+    ...shapeTabs,
     ...smartArtTab,
     ...chartTabs,
-    ...headerFooterTab,
+    ...headerFooterTabs,
   ];
 
   const tabs: RibbonTab[] = withOnlineRow([
@@ -5547,6 +5472,8 @@ function EditorInner({
         {
           id: 'styles',
           label: t('ribbon.groups.styles'),
+          // Room left on the tab shows more tiles.
+          grow: { step: STYLE_TILE_WIDTH, max: 7 },
           launcher: {
             id: 'view.stylesPane',
             label: t('commands.view.stylesPane'),
@@ -5693,23 +5620,12 @@ function EditorInner({
           id: 'illustrations',
           label: t('ribbon.groups.illustrations'),
           items: [
-            item('insert.image', 'docRibbon.pictures', <Image size={ICON} />),
             {
-              ...custom(
-                'insert.shapes',
-                <ShapesMenu
-                  disabled={noDoc}
-                  onPick={(shape) => {
-                    armDraw({
-                      cmd: 'insertShape',
-                      preset: shape.preset,
-                      width: shape.size[0],
-                      height: shape.size[1],
-                    });
-                    focusDoc();
-                  }}
-                />,
-              ),
+              ...item('insert.image', 'docRibbon.pictures', <Image size={ICON} />),
+              menu: [item('insert.image', 'docRibbon.thisDevice', null)],
+            },
+            {
+              ...custom('insert.shapes', <ShapesMenu disabled={noDoc} onPick={insertShape} />),
               size: 'small' as const,
             },
             sl('insert.icon', 'commands.insert.icon', <Shapes size={SMALL} />),
@@ -5775,54 +5691,7 @@ function EditorInner({
           id: 'headerFooter',
           stacked: true,
           label: t('ribbon.groups.headerFooter'),
-          items: [
-            // The icon of the folded group.
-            {
-              ...custom(
-                'insert.headerGallery',
-                <BlockGalleryMenu
-                  groups={['header']}
-                  label={t('commands.insert.header')}
-                  icon={<Icon name="insert.header" size={20} />}
-                  testId="header-gallery"
-                  disabled={noDoc}
-                  run={runFocus}
-                  query={queryCommand}
-                  page={blockPage}
-                  actions={[blockAction('insert.header', 'blocks.menu.editHeader')]}
-                />,
-              ),
-              iconName: 'insert.header',
-            },
-            custom(
-              'insert.footerGallery',
-              <BlockGalleryMenu
-                groups={['footer']}
-                label={t('commands.insert.footer')}
-                icon={<Icon name="insert.footer" size={20} />}
-                testId="footer-gallery"
-                disabled={noDoc}
-                run={runFocus}
-                query={queryCommand}
-                page={blockPage}
-                actions={[blockAction('insert.footer', 'blocks.menu.editFooter')]}
-              />,
-            ),
-            custom(
-              'insert.pageNumberGallery',
-              <BlockGalleryMenu
-                groups={['pageNumber']}
-                label={t('commands.insert.pageNumber')}
-                icon={<Icon name="insert.pageNumber" size={20} />}
-                testId="page-number-gallery"
-                disabled={noDoc}
-                run={runFocus}
-                query={queryCommand}
-                page={blockPage}
-                actions={[blockAction('insert.pageNumber', 'blocks.menu.pageNumberHere')]}
-              />,
-            ),
-          ],
+          items: headerGalleries,
         },
         {
           // Text box, then building blocks, WordArt, drop cap; signature line, date, object;
@@ -5852,26 +5721,7 @@ function EditorInner({
               size: 'large' as const,
             },
             {
-              ...custom(
-                'insert.buildingBlocks',
-                <BlockGalleryMenu
-                  groups={['quickParts', 'textBox', 'table']}
-                  label={t('commands.insert.buildingBlocks')}
-                  icon={<Icon name="doc.quickParts" size={20} />}
-                  iconOnly
-                  testId="building-blocks"
-                  disabled={noDoc}
-                  run={runFocus}
-                  query={queryCommand}
-                  page={blockPage}
-                  actions={[
-                    blockAction('insert.field', 'commands.insert.field'),
-                    blockAction('insert.autoText', 'commands.insert.autoText'),
-                    blockAction('insert.saveBlock', 'commands.insert.saveBlock'),
-                    blockAction('insert.blocksOrganizer', 'commands.insert.blocksOrganizer'),
-                  ]}
-                />,
-              ),
+              ...custom('insert.buildingBlocks', quickParts(true)),
               size: 'small' as const,
             },
             {
@@ -5954,156 +5804,7 @@ function EditorInner({
     docTabs.design,
     docTabs.layout,
     docTabs.references,
-    {
-      id: 'mailings',
-      label: t('ribbon.tabs.mailings'),
-      groups: [
-        {
-          // Envelopes and labels first, as word processors order the tab.
-          id: 'mergeCreate',
-          stacked: true,
-          label: t('ribbon.groups.mergeCreate'),
-          items: [
-            sl('mailings.envelopes', 'commands.mailings.envelopes', <Mail size={SMALL} />),
-            sl('mailings.labels', 'commands.mailings.labels', <Tags size={SMALL} />),
-          ],
-        },
-        {
-          id: 'mergeData',
-          label: t('ribbon.groups.mergeData'),
-          items: [
-            item(
-              'mailings.selectRecipients',
-              'commands.mailings.selectRecipients',
-              <FileSpreadsheet size={ICON} />,
-            ),
-            s('mailings.wizard', 'commands.mailings.wizard', <ListOrdered size={SMALL} />),
-            item('mailings.addressBlock', 'commands.mailings.addressBlock', <IdCard size={ICON} />),
-            item(
-              'mailings.greetingLine',
-              'commands.mailings.greetingLine',
-              <MessageSquareText size={ICON} />,
-            ),
-            s(
-              'mailings.matchFields',
-              'commands.mailings.matchFields',
-              <ArrowLeftRight size={SMALL} />,
-            ),
-            item('mailings.insertField', 'commands.mailings.insertField', <Mails size={ICON} />),
-            sl(
-              'mailings.editRecipients',
-              'commands.mailings.editRecipients',
-              <ListChecks size={SMALL} />,
-            ),
-            sl('mailings.fromServer', 'commands.mailings.fromServer', <Database size={SMALL} />),
-          ],
-        },
-        {
-          id: 'mergeRules',
-          label: t('ribbon.groups.mergeRules'),
-          items: [
-            custom(
-              'mailings.rules',
-              <CommandMenu
-                label={t('commands.mailings.rules')}
-                icon={<ListChecks size={SMALL} />}
-                testId="merge-rules-menu"
-                disabled={noDoc}
-                entries={RULE_KINDS.map((k) =>
-                  menuEntry(`mailings.rule.${k}`, `mailMerge.rule.${k}`),
-                )}
-              />,
-            ),
-            sl(
-              'mailings.updateLabels',
-              'commands.mailings.updateLabels',
-              <RefreshCw size={SMALL} />,
-            ),
-          ],
-        },
-        {
-          id: 'mergePreview',
-          label: t('ribbon.groups.mergePreview'),
-          items: [
-            item('mailings.preview', 'commands.mailings.preview', <Eye size={ICON} />),
-            s(
-              'mailings.previousRecord',
-              'commands.mailings.previousRecord',
-              <ChevronLeft size={SMALL} />,
-            ),
-            // Go to Record: the previewed record's number, typed to jump to another one.
-            custom(
-              'mailings.goToRecord',
-              <input
-                type="number"
-                min={1}
-                max={state.merge?.active ?? state.merge?.count ?? 1}
-                className={styles.recordBox}
-                data-testid="merge-record"
-                aria-label={t('commands.mailings.goToRecord')}
-                disabled={state.merge?.preview == null}
-                value={state.merge?.preview == null ? '' : state.merge.preview + 1}
-                onChange={(e) => {
-                  const n = Number(e.target.value);
-                  if (Number.isInteger(n) && n >= 1) {
-                    void runCommand({ cmd: 'mergePreview', record: n - 1 });
-                  }
-                }}
-              />,
-            ),
-            s('mailings.nextRecord', 'commands.mailings.nextRecord', <ChevronRight size={SMALL} />),
-            s(
-              'mailings.firstRecord',
-              'commands.mailings.firstRecord',
-              <ChevronsLeft size={SMALL} />,
-            ),
-            s(
-              'mailings.lastRecord',
-              'commands.mailings.lastRecord',
-              <ChevronsRight size={SMALL} />,
-            ),
-            sl(
-              'mailings.findRecipient',
-              'commands.mailings.findRecipient',
-              <SearchCheck size={SMALL} />,
-            ),
-            sl(
-              'mailings.checkErrors',
-              'commands.mailings.checkErrors',
-              <ListChecks size={SMALL} />,
-            ),
-          ],
-        },
-        {
-          id: 'mergeFinish',
-          label: t('ribbon.groups.mergeFinish'),
-          items: [
-            item(
-              'mailings.mergeDocument',
-              'commands.mailings.mergeDocument',
-              <Files size={ICON} />,
-            ),
-            item('mailings.mergePdf', 'commands.mailings.mergePdf', <FileDown size={ICON} />),
-            custom(
-              'mailings.finish',
-              <CommandMenu
-                label={t('commands.mailings.finish')}
-                icon={<Files size={SMALL} />}
-                testId="merge-finish-menu"
-                disabled={noDoc}
-                entries={(
-                  [
-                    ['mailings.finishDocument', 'commands.mailings.finishDocument'],
-                    ['mailings.finishPdfs', 'commands.mailings.finishPdfs'],
-                    ['mailings.finishEmail', 'commands.mailings.finishEmail'],
-                  ] as const
-                ).map(([id, key]) => menuEntry(id, key))}
-              />,
-            ),
-          ],
-        },
-      ],
-    },
+    mailings,
     docTabs.review,
     docTabs.view,
     {
@@ -6235,6 +5936,8 @@ function EditorInner({
     if (addins.close(id)) return;
     if (id === 'chartFormat') setChartFormatOpen(false);
     else if (id === 'navigation') store.setState({ navPane: null });
+    // Closed without a choice: the copy is offered again next time.
+    else if (id === 'recovery') store.setState({ recovery: null });
     else if (id === 'ai') ai.close();
     else if (id === 'thesaurus') thesaurus.close();
     else
@@ -6244,6 +5947,28 @@ function EditorInner({
   };
   // Task panes (CORE-UI-006): navigation, styles, comments, version history.
   const paneDefs: TaskPaneDef[] = [];
+  if (state.recovery) {
+    paneDefs.push({
+      id: 'recovery',
+      title: t('recovery.pane'),
+      icon: <History size={14} aria-hidden />,
+      defaultDock: 'left',
+      closeTestId: 'recovery-close',
+      content: (
+        <div className={styles.recovery} role="alert" data-testid="recovery">
+          <p>{t('recovery.title', { name: state.recovery })}</p>
+          <div className={styles.recoveryActions}>
+            <button type="button" onClick={() => void restore()}>
+              {t('recovery.restore')}
+            </button>
+            <button type="button" onClick={() => void discardRecovery()}>
+              {t('recovery.discard')}
+            </button>
+          </div>
+        </div>
+      ),
+    });
+  }
   if (navOpen && state.navPane && state.doc) {
     paneDefs.push({
       id: 'navigation',
@@ -7960,19 +7685,8 @@ function EditorInner({
                 onClose={closePanel}
               />
             )}
-            {state.recovery && (
-              <div className={styles.recovery} role="alert" data-testid="recovery">
-                <span>{t('recovery.title', { name: state.recovery })}</span>
-                <button type="button" onClick={() => void restore()}>
-                  {t('recovery.restore')}
-                </button>
-                <button type="button" onClick={() => void discardRecovery()}>
-                  {t('recovery.discard')}
-                </button>
-              </div>
-            )}
             {!state.doc && (
-              <div className={styles.start}>
+              <div className={styles.start} style={{ left: insets.left, right: insets.right }}>
                 <div className={styles.card}>
                   <h1>{t('start.title')}</h1>
                   <p>{t('start.subtitle')}</p>

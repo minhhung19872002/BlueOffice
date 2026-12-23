@@ -1,7 +1,5 @@
 import { useTranslation } from '@blueoffice/i18n';
 import type { TableEdit } from '@blueoffice/platform';
-import { Popover } from '@blueoffice/ui';
-import { ChevronDown, Table2 } from 'lucide-react';
 import styles from './Editor.module.css';
 
 export type LookOptions = {
@@ -59,7 +57,7 @@ export const lookEdit = (preset: string, options: LookOptions): TableEdit => ({
 });
 
 /** A 4 × 4 preview of a look shaped by the options. */
-function LookPreview({ look, o }: { look: (typeof TABLE_LOOKS)[number]; o: LookOptions }) {
+export function LookPreview({ look, o }: { look: (typeof TABLE_LOOKS)[number]; o: LookOptions }) {
   const cells = [];
   for (let r = 0; r < 4; r += 1) {
     for (let c = 0; c < 4; c += 1) {
@@ -87,56 +85,6 @@ function LookPreview({ look, o }: { look: (typeof TABLE_LOOKS)[number]; o: LookO
     }
   }
   return <span className={styles.lookPreview}>{cells}</span>;
-}
-
-/** Table Design › Table Styles: the quick looks, shown with the current style options. */
-export function TableStylesGallery({
-  options,
-  disabled,
-  onPick,
-}: {
-  options: LookOptions;
-  disabled: boolean;
-  onPick: (preset: string) => void;
-}) {
-  const { t } = useTranslation();
-  const label = t('tableStyles.label');
-  return (
-    <Popover
-      label={label}
-      disabled={disabled}
-      testId="table-styles"
-      trigger={
-        <>
-          <Table2 size={16} />
-          <span>{label}</span>
-          <ChevronDown size={12} />
-        </>
-      }
-    >
-      {(close) => (
-        <div className={styles.lookGrid} role="menu" aria-label={label}>
-          {TABLE_LOOKS.map((l) => (
-            <button
-              key={l.id}
-              type="button"
-              role="menuitem"
-              data-table-look={l.id}
-              aria-label={t(`tableStyles.looks.${l.id}`)}
-              title={t(`tableStyles.looks.${l.id}`)}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => {
-                close();
-                onPick(l.id);
-              }}
-            >
-              <LookPreview look={l} o={options} />
-            </button>
-          ))}
-        </div>
-      )}
-    </Popover>
-  );
 }
 
 /** Table Design › Table Style Options: which rows and columns stand out. */

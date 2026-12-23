@@ -62,6 +62,8 @@ pub enum Role {
     L,
     /// §14.8.4.3.3 LI — list item.
     LI,
+    /// §14.8.4.3.3 Lbl — number or bullet of a list item.
+    Lbl,
     /// §14.8.4.3.3 LBody — list item body.
     LBody,
     /// §14.8.4.3.4 Table.
@@ -97,6 +99,7 @@ impl Role {
             Role::P => S::P,
             Role::L => S::L,
             Role::LI => S::LI,
+            Role::Lbl => S::Lbl,
             Role::LBody => S::LBody,
             Role::Table => S::Table,
             Role::TR => S::TR,
@@ -123,6 +126,7 @@ impl Role {
             Role::TH => "TH",
             Role::TD => "TD",
             Role::Span => "Span",
+            Role::Lbl => "Lbl",
             Role::LBody => "LBody",
             _ => "P",
         }

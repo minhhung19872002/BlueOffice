@@ -410,7 +410,7 @@ impl PdfDocument {
     }
 
     /// Page objects with the drawing commands each produced when `text_as_paths` (glyph
-    /// outlines as paths in page points; no commands are kept otherwise).
+    /// outlines as paths in page points; only those of paths are kept otherwise).
     pub(crate) fn objects_drawn(
         &mut self,
         index: usize,
@@ -478,7 +478,7 @@ impl PdfDocument {
                 }
                 None => (0.0, [0, 0, 0]),
             };
-            let drawn = if text_as_paths {
+            let drawn = if text_as_paths || rec.kind == ObjectKind::Path {
                 cmds.to_vec()
             } else {
                 Vec::new()

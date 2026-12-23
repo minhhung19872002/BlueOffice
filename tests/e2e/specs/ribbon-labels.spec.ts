@@ -25,7 +25,12 @@ test('ribbon group names fit at desktop widths in all apps and tabs', async ({ p
               page.evaluate(() =>
                 [...document.querySelectorAll<HTMLElement>('[data-group] [class*="groupLabel"]')]
                   .filter(
-                    (el) => el.getClientRects().length > 0 && el.scrollWidth > el.clientWidth + 1,
+                    (el) =>
+                      el.getClientRects().length > 0 &&
+                      // Cut off, or over the next group (its corner button would be covered).
+                      (el.scrollWidth > el.clientWidth + 1 ||
+                        el.getBoundingClientRect().right >
+                          el.closest('[data-group]')!.getBoundingClientRect().right + 1),
                   )
                   .map((el) => el.textContent?.trim()),
               ),
@@ -851,7 +856,7 @@ test('Table styles and style options restyle the table', async ({ page }) => {
   await page.getByRole('tab', { name: 'Insert', exact: true }).click();
   await page.locator('[data-command="insert.table"]').first().click();
   await page.keyboard.insertText('A');
-  await page.getByRole('tab', { name: 'Table', exact: true }).click();
+  await page.getByRole('tab', { name: 'Table Design', exact: true }).click();
   const canvas = page.locator('canvas').first();
   // The caret is hidden (not masked): a mask would move with it.
   await page.addStyleTag({ content: '[data-testid="caret"] { visibility: hidden !important; }' });
@@ -877,7 +882,7 @@ test('Table border pen draws the border presets', async ({ page }) => {
   await page.getByRole('tab', { name: 'Insert', exact: true }).click();
   await page.locator('[data-command="insert.table"]').first().click();
   await page.keyboard.insertText('A');
-  await page.getByRole('tab', { name: 'Table', exact: true }).click();
+  await page.getByRole('tab', { name: 'Table Design', exact: true }).click();
   await page.getByTestId('table-pen-style').selectOption('double');
   await page.getByTestId('table-pen-size').selectOption('12');
   await page.getByTestId('table-pen-color').fill('#c00000');
@@ -886,9 +891,9 @@ test('Table border pen draws the border presets', async ({ page }) => {
   await page.addStyleTag({ content: '[data-testid="caret"] { visibility: hidden !important; }' });
   const shot = () => canvas.screenshot();
   const before = await shot();
-  await page.getByTestId('table-borders').click();
-  await expect(page.locator('[data-table-border]')).toHaveCount(10);
-  await page.locator('[data-table-border="outside"]').click();
+  await page.getByTestId('table.bordersMenu-menu').click();
+  await expect(page.locator('[role="dialog"] [data-command^="table.borders."]')).toHaveCount(10);
+  await page.locator('[data-command="table.borders.outside"]').click();
   await expect.poll(async () => (await shot()).equals(before)).toBe(false);
   await page.screenshot({ path: 'test-results/table-pen.png' });
 });
@@ -1068,7 +1073,7 @@ test('Mail merge wizard walks through the steps', async ({ page }) => {
   await page.getByTestId('new-document').click();
   await expect(page.getByTestId('caret')).toBeVisible();
   await page.getByRole('tab', { name: 'Mailings', exact: true }).click();
-  await page.locator('[data-command="mailings.wizard"]').first().click();
+  await runDocCommand(page, 'mailings.wizard');
   const wizard = page.getByTestId('merge-wizard');
   await expect(wizard).toHaveAttribute('data-step', 'type');
   await wizard.getByTestId('merge-wizard-next').click();
@@ -1163,7 +1168,7 @@ test('Quick tables and horizontal line insert content', async ({ page }) => {
   await page.getByTestId('quick-tables').click();
   await page.locator('[data-quick-table="list"]').click();
   // The table tools appear with the caret in the new table.
-  await expect(page.getByRole('tab', { name: 'Table', exact: true })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Table Design', exact: true })).toBeVisible();
   await page.getByRole('tab', { name: 'View', exact: true }).click();
   await page.locator('[data-command="view.focusedReader"]').first().click();
   await expect(page.getByTestId('reader-text')).toContainText('Magazines');
@@ -1210,8 +1215,7 @@ test('Merge to e-mail saves drafts when no mail service is set up', async ({ pag
     mimeType: 'text/csv',
     buffer: Buffer.from('Name,Email\nAn,an@example.com\nBinh,binh@example.com\n'),
   });
-  await page.getByTestId('merge-finish-menu').click();
-  await page.locator('[role="menuitem"][data-command="mailings.finishEmail"]').click();
+  await runDocCommand(page, 'mailings.finishEmail');
   const dialog = page.getByTestId('merge-finish');
   await expect(dialog).toContainText('.eml');
   await dialog.getByTestId('merge-mail-to').selectOption('Email');
@@ -1253,7 +1257,7 @@ test('Border painter paints the cells it reaches', async ({ page }) => {
   await expect(page.getByTestId('caret')).toBeVisible();
   await page.getByRole('tab', { name: 'Insert', exact: true }).click();
   await page.locator('[data-command="insert.table"]').first().click();
-  await page.getByRole('tab', { name: 'Table', exact: true }).click();
+  await page.getByRole('tab', { name: 'Table Design', exact: true }).click();
   // A thick red pen shows where it paints.
   await page.getByTestId('table-pen-size').selectOption({ index: 4 });
   // The caret is hidden (not masked): a mask would move with it.
@@ -1890,16 +1894,24 @@ test('Shape format fills, outlines and changes the shape', async ({ page }) => {
     await expect.poll(async () => (await shot()).equals(before)).toBe(false);
   };
   await changes(async () => {
-    await page.getByTestId('shape-fill').click();
+    await page.getByTestId('shape.fill-menu').click();
     await page.locator('[data-color="C62828"]').first().click();
   });
   await changes(async () => {
-    await page.getByTestId('shape-weight-menu').click();
-    await page.locator('[role="menu"] [data-command="shape.weight.6"]').click();
+    await page.getByTestId('shape.outline-menu').click();
+    await page.locator('[data-choice="weight:6"]').click();
   });
   await changes(async () => {
-    await page.getByTestId('shape-change-menu').click();
-    await page.locator('[role="menu"] [data-command="shape.change.ellipse"]').click();
+    await page.getByTestId('shape.change-menu').click();
+    await page.locator('[data-shape-preset="ellipse"]').click();
+  });
+  // A style, its two parts one undo step.
+  await changes(() => page.locator('[data-testid^="shape-styles-strip-"]').nth(1).click());
+  await changes(() => page.keyboard.press('Control+z'));
+  // Position, order and size act on a shape too.
+  await changes(async () => {
+    await openDocMenu(page, 'picture.positionMenu', 'shapeArrange');
+    await page.locator('[data-place="br"]').click();
   });
 });
 
@@ -2010,7 +2022,7 @@ test('Draw table makes a table and splits its cell', async ({ page }) => {
   await (await docCommand(page, 'table.draw')).click();
   // A 216 × 40 pt box from the start of the text area (85, 72) pt.
   await pageDrag(page, 86, 74, 216, 40);
-  await expect(page.getByRole('tab', { name: 'Table', exact: true })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Table Design', exact: true })).toBeVisible();
   const canvas = page.locator('canvas').first();
   // The status bar lies over the canvas: masked so only the page is compared.
   const mask = [page.getByTestId('status-bar')];
@@ -2042,4 +2054,157 @@ test('ribbon menu rows are one line high', async ({ page }) => {
   const height = (await row.boundingBox())?.height ?? 0;
   expect(height).toBeGreaterThanOrEqual(24);
   expect(height).toBeLessThanOrEqual(34);
+});
+
+// Shape Format › Arrange › Group: the objects picked with Ctrl+click in the Selection pane.
+test('Shapes picked in the Selection pane are grouped and ungrouped', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1500, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  for (const [shape, x] of [
+    ['rect', 120],
+    ['ellipse', 300],
+  ] as const) {
+    await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+    await page.getByTestId('shapes-menu').click();
+    await page.locator(`[data-shape-preset="${shape}"]`).click();
+    const at = await pagePoint(page, x, 150);
+    await page.mouse.click(at.x, at.y);
+    // The first shape opens its tab; for the next one the tab is already there.
+    if (shape === 'rect')
+      await expect(page.getByRole('tab', { name: 'Shape Format', exact: true })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      );
+  }
+  await page.getByRole('tab', { name: 'Layout', exact: true }).click();
+  await runDocCommand(page, 'layout.selectionPane');
+  const items = page.getByTestId('selection-item');
+  await expect(items).toHaveCount(2);
+  await items.nth(0).click();
+  const group = page.locator('[role="tabpanel"][data-state="active"]');
+  await page.getByRole('tab', { name: 'Shape Format', exact: true }).click();
+  await expect(group.getByTestId('arrange.groupMenu-menu')).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  );
+  await items.nth(1).click({ modifiers: ['Control'] });
+  await openDocMenu(page, 'arrange.groupMenu', 'shapeArrange');
+  await page.locator('[data-command="arrange.group"]').click();
+  await expect(items).toHaveCount(1);
+  await expect(items).toContainText('Group');
+  await openDocMenu(page, 'arrange.groupMenu', 'shapeArrange');
+  await page.locator('[data-command="arrange.ungroup"]').click();
+  await expect(items).toHaveCount(2);
+});
+
+// Table Layout: size, alignment and margins of the cells, and selecting a row to delete it.
+test('Table Layout sets the row height and the alignment', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1500, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+  await page.locator('[data-command="insert.table"]').first().click();
+  await page.keyboard.insertText('A');
+  await page.getByRole('tab', { name: 'Table Layout', exact: true }).click();
+  const height = page.getByTestId('layout-rowHeight');
+  await height.fill('1');
+  await height.press('Enter');
+  await expect(height).toHaveValue('1');
+  const middle = page.locator('[data-cell-align="CenterCenter"]');
+  await middle.click();
+  await expect(middle).toHaveAttribute('aria-pressed', 'true');
+  await page.getByTestId('table.cellMargins-menu').click();
+  const left = page.getByTestId('layout-left');
+  await left.fill('0.3');
+  await left.press('Enter');
+  await expect(left).toHaveValue('0.3');
+});
+
+// Header & Footer: to the other story and back, the options, the distance from the edge.
+test('Header & Footer tab moves between stories and sets options', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1500, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.keyboard.press('Control+Enter');
+  // The new page scrolled into view: back to the top of the first one.
+  await expect.poll(async () => (await pagePoint(page, 200, 20)).y).toBeLessThan(150);
+  await page.keyboard.press('Control+Home');
+  // The caret shows; the margin above it is one more scroll away.
+  await page.mouse.move(700, 500);
+  await page.mouse.wheel(0, -3000);
+  await expect.poll(async () => (await pagePoint(page, 200, 20)).y).toBeGreaterThan(215);
+  const at = await pagePoint(page, 200, 20);
+  await page.mouse.dblclick(at.x, at.y);
+  await page.getByRole('tab', { name: 'Header & Footer', exact: true }).click();
+  const kind = page.getByTestId('hf-kind');
+  await expect(kind).toContainText('Header');
+  await page.locator('[data-command="hf.toFooter"]').click();
+  await expect(kind).toContainText('Footer');
+  await page.locator('[data-command="hf.toHeader"]').click();
+  await expect(kind).toContainText('Header');
+  await page.locator('[data-command="hf.differentFirst"]').click();
+  await expect(kind).toContainText('First page');
+  await page.locator('[data-command="hf.next"]').click();
+  await expect(kind).toContainText('All pages');
+  await page.locator('[data-command="hf.previous"]').click();
+  await expect(kind).toContainText('First page');
+  const top = page.getByTestId('layout-headerTop');
+  await top.fill('0.8');
+  await top.press('Enter');
+  await expect(top).toHaveValue('0.8');
+  await page.locator('[data-command="hf.close"]').click();
+  await expect(page.getByTestId('hf-bar')).toHaveCount(0);
+});
+
+// Ctrl+click on the page picks a second object; pictures group with shapes.
+test('Ctrl+click on the page picks a shape and a picture, and they are grouped', async ({
+  page,
+}) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1500, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+  const chooser = page.waitForEvent('filechooser');
+  await page.locator('[data-command="insert.image"]').first().click();
+  await (
+    await chooser
+  ).setFiles({
+    name: 'dot.svg',
+    mimeType: 'image/svg+xml',
+    buffer: Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="#c00"/></svg>',
+    ),
+  });
+  await page.getByRole('tab', { name: 'Picture Format', exact: true }).click();
+  await openDocMenu(page, 'picture.positionMenu', 'pictureArrange');
+  await page.locator('[data-place="tl"]').click();
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+  await page.getByTestId('shapes-menu').click();
+  await page.locator('[data-shape-preset="rect"]').click();
+  const shape = await pagePoint(page, 300, 300);
+  await page.mouse.click(shape.x, shape.y);
+  await expect(page.getByRole('tab', { name: 'Shape Format', exact: true })).toBeVisible();
+  const picture = await pagePoint(page, 110, 100);
+  await page.keyboard.down('Control');
+  await page.mouse.click(picture.x, picture.y);
+  await page.keyboard.up('Control');
+  await expect(page.getByTestId('object-frame')).toHaveCount(2);
+  await page.getByRole('tab', { name: 'Shape Format', exact: true }).click();
+  await openDocMenu(page, 'arrange.groupMenu', 'shapeArrange');
+  await page.locator('[data-command="arrange.group"]').click();
+  await expect(page.getByTestId('object-frame')).toHaveCount(0);
+  await openDocMenu(page, 'arrange.groupMenu', 'shapeArrange');
+  await expect(page.locator('[data-command="arrange.ungroup"]')).toHaveAttribute(
+    'aria-disabled',
+    'false',
+  );
 });

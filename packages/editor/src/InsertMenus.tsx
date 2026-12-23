@@ -1,4 +1,5 @@
 import { useTranslation } from '@blueoffice/i18n';
+import type { EquationTemplate } from '@blueoffice/platform';
 import { loadRecentSymbols, pushRecentSymbol } from '@blueoffice/ui';
 import { useEffect, useState } from 'react';
 import styles from './InsertMenus.module.css';
@@ -62,10 +63,31 @@ export function SymbolMenuPanel({
   );
 }
 
-export interface EquationTemplate {
-  id: string;
-  /** UnicodeMath. */
-  linear: string;
+/** Pixels per point of the equations in the menu. */
+const EQ_SCALE = 1.5;
+
+/** The equation as the document shows it; its linear form when the engine gives no drawing. */
+function EquationPicture({ template }: { template: EquationTemplate }) {
+  const p = template.picture;
+  if (!p) return <span className={styles.linear}>{template.linear}</span>;
+  const h = p.asc + p.desc;
+  return (
+    <svg
+      className={styles.built}
+      width={(p.w + 2) * EQ_SCALE}
+      height={(h + 2) * EQ_SCALE}
+      viewBox={`-1 ${-p.asc - 1} ${p.w + 2} ${h + 2}`}
+      aria-hidden="true"
+      focusable="false"
+    >
+      {p.glyphs.map(([x, y, k, d], i) => (
+        <path key={i} d={d} transform={`translate(${x} ${y}) scale(${k})`} />
+      ))}
+      {p.rules.map(([x1, y1, x2, y2, w], i) => (
+        <line key={i} {...{ x1, y1, x2, y2 }} strokeWidth={w} />
+      ))}
+    </svg>
+  );
 }
 
 /** Content of Equation ▾: the ready-made equations, then a new one. */
@@ -110,7 +132,7 @@ export function EquationMenuPanel({
             }}
           >
             <span>{t(`equation.templates.${e.id}`)}</span>
-            <span className={styles.linear}>{e.linear}</span>
+            <EquationPicture template={e} />
           </button>
         ))}
       </div>

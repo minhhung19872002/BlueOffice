@@ -1125,7 +1125,10 @@ impl Handler for Shell {
 
     fn close_requested(&mut self) -> bool {
         let ok = self.window.close_requested();
-        if !ok {
+        if ok {
+            // The last pages seen are stored before the window goes.
+            self.handle_requests();
+        } else {
             // BlueEditor shows its question.
             self.dirty = true;
         }

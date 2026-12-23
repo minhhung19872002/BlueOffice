@@ -24,7 +24,7 @@ const GROUPS: [&str; 9] = [
 ];
 
 /// Types a block of the page can be given.
-pub const BLOCK_TAGS: [&str; 15] = [
+pub const BLOCK_TAGS: [&str; 16] = [
     "P",
     "H1",
     "H2",
@@ -39,6 +39,7 @@ pub const BLOCK_TAGS: [&str; 15] = [
     "BlockQuote",
     "Note",
     "Reference",
+    "Form",
     "Artifact",
 ];
 
@@ -294,6 +295,12 @@ impl PageTags {
         Some(if up { a } else { a + (c - b) })
     }
 
+    /// The element that stands for element `node` of the file's structure.
+    #[must_use]
+    pub fn item_of(&self, node: usize) -> Option<usize> {
+        self.items.iter().position(|t| t.node == Some(node))
+    }
+
     /// Set the alternate description of element `i` (empty: none).
     pub fn set_alt(&mut self, i: usize, alt: &str) {
         if let Some(t) = self.items.get_mut(i) {
@@ -313,6 +320,11 @@ impl PageTags {
     /// cells from the lines or the alignment. Returns its index, or `None` when there is
     /// nothing inside or no table can be read.
     pub fn take_area(&mut self, r: [f32; 4], kind: &str) -> Option<usize> {
+        match kind {
+            "Cell" => return self.take_cell(r),
+            "FigureCaption" => return self.take_captioned(r),
+            _ => {}
+        }
         let inside = |p: &Part| holds(r, p.bbox);
         let first = self.items.iter().position(|t| t.parts.iter().any(inside));
         let picked: Vec<Part> = self
@@ -375,6 +387,74 @@ impl PageTags {
                     at -= 1;
                 }
             }
+        }
+        self.boxes();
+        Some(at)
+    }
+
+    /// The table cells with content inside `r` become one cell with all they hold, over their
+    /// columns and rows (§14.8.5.7).
+    fn take_cell(&mut self, r: [f32; 4]) -> Option<usize> {
+        let mut cells: Vec<usize> = Vec::new();
+        for i in 0..self.items.len() {
+            if !self.items[i].parts.iter().any(|p| holds(r, p.bbox)) {
+                continue;
+            }
+            let mut k = i;
+            while !matches!(self.items[k].kind.as_str(), "TD" | "TH") {
+                k = self.parent(k)?;
+            }
+            if !cells.contains(&k) {
+                cells.push(k);
+            }
+        }
+        let at = *cells.first()?;
+        if cells.iter().any(|c| self.block(*c) != self.block(at)) {
+            return None;
+        }
+        if cells.len() == 1 {
+            return Some(at);
+        }
+        // Columns by row; the widest row counts.
+        let mut rows: Vec<(Option<usize>, usize)> = Vec::new();
+        for c in &cells {
+            let (row, n) = (self.parent(*c), self.items[*c].span.0);
+            match rows.iter_mut().find(|x| x.0 == row) {
+                Some(x) => x.1 += n,
+                None => rows.push((row, n)),
+            }
+        }
+        let parts = cells.iter().flat_map(|c| self.parts_below(*c)).collect();
+        let old = &self.items[at];
+        let mut new = TagItem::new(&old.kind, old.depth, parts, true);
+        new.span = (rows.iter().map(|x| x.1).max().unwrap_or(1), rows.len());
+        for c in cells.iter().rev() {
+            let end = self.end_of(*c);
+            self.items.drain(*c..end);
+        }
+        self.items.insert(at, new);
+        self.boxes();
+        Some(at)
+    }
+
+    /// A figure made of the pictures and drawings inside `r`, with the text inside as its
+    /// caption (§14.8.4.3.4 lets a caption stand in what it describes).
+    fn take_captioned(&mut self, r: [f32; 4]) -> Option<usize> {
+        let at = self.take_area(r, "Figure")?;
+        let (text, drawn): (Vec<Part>, Vec<Part>) = std::mem::take(&mut self.items[at].parts)
+            .into_iter()
+            .partition(|p| !p.text.trim().is_empty());
+        if drawn.is_empty() {
+            // Text only: all of it is the figure.
+            self.items[at].parts = text;
+            return Some(at);
+        }
+        self.items[at].parts = drawn;
+        self.items[at].text.clear();
+        if !text.is_empty() {
+            let mut c = TagItem::new("Caption", self.items[at].depth + 1, text, true);
+            c.home = self.items[at].home;
+            self.items.insert(at + 1, c);
         }
         self.boxes();
         Some(at)
@@ -585,6 +665,9 @@ impl PdfDocument {
             t.alt.clone_from(&n.alt);
             t.node = Some(i);
             t.home = n.parent;
+            if matches!(t.kind.as_str(), "TD" | "TH") {
+                t.span = n.id.map_or((1, 1), |id| spans(&self.doc, id));
+            }
             if let Some(a) = annots.iter().find(|a| n.annots.contains(&a.0)) {
                 if t.parts.is_empty() {
                     t.bbox = a.2;
@@ -1288,6 +1371,23 @@ fn listed20(p: &PageTags, tree: &Tree) -> HashSet<ObjectId> {
 fn had_parts(p: &PageTags, m: i64) -> bool {
     let all = p.items.iter().flat_map(|t| &t.parts).chain(&p.loose);
     all.into_iter().any(|x| x.mcid == Some(m))
+}
+
+/// Columns and rows the cell `id` spans (§14.8.5.7).
+fn spans(doc: &crate::store::Document, id: ObjectId) -> (usize, usize) {
+    let a = doc.get_dictionary(id).ok().and_then(|d| d.get(b"A").ok());
+    let list = match a.map(|a| resolve(doc, a)) {
+        Some(Object::Array(l)) => l.iter().map(|o| resolve(doc, o)).collect(),
+        Some(o) => vec![o],
+        None => Vec::new(),
+    };
+    let find = |key: &[u8]| {
+        let n = list.iter().find_map(|o| o.as_dict().ok()?.get(key).ok());
+        let n = n.and_then(|o| resolve(doc, o).as_i64().ok());
+        n.and_then(|n| usize::try_from(n).ok())
+            .map_or(1, |n| n.clamp(1, 1000))
+    };
+    (find(b"ColSpan"), find(b"RowSpan"))
 }
 
 /// Table attributes of a new cell (§14.8.5.7): spans, and the scope of a header cell.

@@ -93,6 +93,8 @@ pub(crate) struct Step {
     /// Page tree order changed (pages info must be rescanned).
     structural: bool,
     label: String,
+    /// The file identifier before the step (null: none), when it changed.
+    id: Option<Object>,
 }
 
 /// Undo state of a document.
@@ -244,7 +246,7 @@ impl PdfDocument {
         let Some(step) = self.edit.open.take() else {
             return;
         };
-        if step.before.is_empty() {
+        if step.before.is_empty() && step.id.is_none() {
             return;
         }
         if step.structural {
@@ -274,6 +276,7 @@ impl PdfDocument {
                 }
             }
             first.structural |= s.structural;
+            first.id = first.id.take().or(s.id);
         }
         self.edit.undo.push(first);
     }
@@ -311,6 +314,9 @@ impl PdfDocument {
             }
         }
         inverse.before.reverse();
+        if let Some(old) = step.id {
+            inverse.id = Some(self.swap_file_id(old));
+        }
         if inverse.structural {
             self.edit.structural = true;
         }
@@ -320,6 +326,27 @@ impl PdfDocument {
         self.images = crate::interp::ImageCache::default();
         self.edit.encoders.clear();
         inverse
+    }
+
+    /// Put `id` (null: none) in the place of the file identifier; what was there.
+    fn swap_file_id(&mut self, id: Object) -> Object {
+        let old = self.doc.trailer.remove(b"ID");
+        if id != Object::Null {
+            self.doc.trailer.set("ID", id);
+        }
+        old.unwrap_or(Object::Null)
+    }
+
+    /// Give the file an identifier (§14.4) inside the open step.
+    pub(crate) fn set_file_id(&mut self) {
+        let id = Object::String(
+            new_file_id(self.doc.objects.len()),
+            lopdf::StringFormat::Hexadecimal,
+        );
+        let old = self.swap_file_id(Object::Array(vec![id.clone(), id]));
+        if let Some(step) = self.edit.open.as_mut() {
+            step.id.get_or_insert(old);
+        }
     }
 
     /// Revert the newest edit; false when there is none.

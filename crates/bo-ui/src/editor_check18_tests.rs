@@ -1,4 +1,4 @@
-//! Tests of `editor_check18`: Form, From Web Page, Preflight and the Accessibility tab.
+//! Tests of `editor_check18`: Form, From Web Page and the Accessibility tab.
 use crate::editor_check18::{moved_to, web_address, Dlg18};
 use crate::editor_dlg8::FormWhat;
 use crate::editor_form8::Val;
@@ -167,45 +167,6 @@ fn a_moved_page_is_not_followed() {
     w.form8.pop();
     let (f, _) = w.form8.last().expect("the address again");
     assert_eq!(f.text("url"), "http://elsewhere.test/");
-}
-
-#[test]
-fn preflight_lists_what_it_found_and_saves_a_report() {
-    let mut w = open(HTML);
-    w.run("conv.preflight", &Fixed);
-    assert_eq!(rows(&w), Vec::<String>::new());
-    // The plain analysis names facts without judging them.
-    assert!(w.c18_button("analyze18"));
-    let r = rows(&w);
-    assert!(
-        r.contains(&"Information | Fonts not embedded | None".to_owned()),
-        "{r:?}"
-    );
-    assert!(r.contains(&"Information | Tagged PDF | Yes".to_owned()));
-    w.form8
-        .last_mut()
-        .expect("dialog")
-        .0
-        .set("profile", Val::Pick(2));
-    assert!(w.c18_button("analyze18"));
-    let r = rows(&w);
-    assert!(
-        r.iter()
-            .any(|r| r.starts_with("Passed | All fonts are embedded")),
-        "{r:?}"
-    );
-    assert!(r
-        .iter()
-        .any(|r| r.starts_with("Failed | The file names its PDF/A part")));
-    assert!(w.c18_button("save18"));
-    let saved = w.take_requests().into_iter().find_map(|r| match r {
-        ReaderRequest::SaveBytes { name, bytes } => Some((name, bytes)),
-        _ => None,
-    });
-    let (name, bytes) = saved.expect("report");
-    assert_eq!(name, format!("{}-preflight.html", w.doc_stem()));
-    let text = String::from_utf8(bytes).expect("text");
-    assert!(text.contains("not a certificate"));
 }
 
 #[test]

@@ -399,14 +399,37 @@ impl EditorWindow {
                     }
                 }
                 LineStyle::Cloudy(n) => {
-                    let w = if *n == 1 { 12.5 } else { 20.0 } * k;
+                    // Measured on the reference: lopsided arcs whose far end hangs below the
+                    // start of the next one. Step, end and top across; start, top, end down.
+                    let [w, ex, ox, sy, py, ty] = if *n == 1 {
+                        [12.1, 13.9, 5.2, 2.3, -5.3, 7.0]
+                    } else {
+                        [19.1, 22.4, 8.4, 0.3, -10.5, 7.5]
+                    }
+                    .map(|v: f32| v * k);
                     let mut path = Vec::new();
                     let mut x = x0;
-                    let foot = cy + w * 0.3;
-                    path.push(PathSeg::M(x, foot));
-                    while x + w <= x1 + 1.0 {
-                        let up = foot - w * 0.9;
-                        path.push(PathSeg::C(x, up, x + w, up, x + w, foot));
+                    while x + ex <= x1 + 1.0 {
+                        let (down, on) = (ex - ox, x + ox);
+                        path.extend([
+                            PathSeg::M(x, cy + sy),
+                            PathSeg::C(
+                                x + 0.25 * ox,
+                                cy + sy + 0.7 * (py - sy),
+                                x + 0.55 * ox,
+                                cy + py,
+                                on,
+                                cy + py,
+                            ),
+                            PathSeg::C(
+                                on + 0.4 * down,
+                                cy + py,
+                                on + 0.75 * down,
+                                cy + py + 0.5 * (ty - py),
+                                x + ex,
+                                cy + ty,
+                            ),
+                        ]);
                         x += w;
                     }
                     p.path(&path, None, Some((TEXT, 1.2 * k)));

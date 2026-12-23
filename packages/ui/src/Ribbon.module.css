@@ -596,7 +596,6 @@
   font-weight: 600;
   white-space: nowrap;
   color: var(--bo-chrome-band-context-text, var(--bo-app-accent-on));
-  opacity: 0.85;
 }
 
 .tab[data-context][data-state='active'] {

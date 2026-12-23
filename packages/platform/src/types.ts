@@ -122,6 +122,8 @@ export type DisplayCommand =
       tile: number[];
       fg: Rgba;
       bg: Rgba;
+      /** Drawn in print and exports too (pattern fills of slides). */
+      paper?: boolean;
     };
 
 /** Blend modes of `bo_render::BlendMode` (ISO 32000-1 §11.3.5, Tables 136–137). */

@@ -2000,6 +2000,7 @@ impl Device {
                             tile,
                             fg,
                             bg,
+                            ..
                         } => {
                             let Ok(brush) = self.pattern_brush(
                                 (tile, *fg, *bg),

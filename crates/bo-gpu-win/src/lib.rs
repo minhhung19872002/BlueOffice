@@ -226,6 +226,7 @@ mod tests {
                     tile,
                     fg,
                     bg,
+                    paper: false,
                 },
             ],
         };

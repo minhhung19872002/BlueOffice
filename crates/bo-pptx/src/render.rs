@@ -730,6 +730,7 @@ fn pattern_fill(preset: &str, fg: Rgba, bg: Rgba, segs: &[PathSeg], out: &mut Ve
                 tile,
                 fg,
                 bg,
+                paper: true,
             });
             out.push(Command::PopClip);
         }

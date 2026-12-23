@@ -195,8 +195,9 @@ pub enum Command {
     /// Shading pattern (ECMA-376 Part 1, §17.18.78) over the rectangle the preceding
     /// `FillRect` filled with the pattern's mixed colour: screen backends tile `tile`
     /// (8 × 8 device pixels, anchored at the page's top-left device pixel; bit 7 of a
-    /// row = left column, set bits `fg`, others `bg`); print / PDF backends skip it and
-    /// keep the mix, as the reference word processor's export reads.
+    /// row = left column, set bits `fg`, others `bg`). Print, PDF and SVG draw it only when
+    /// `paper` is set; otherwise they keep the mix, as the reference word processor's
+    /// export reads.
     FillPattern {
         /// Left edge (points).
         x: f32,
@@ -212,7 +213,29 @@ pub enum Command {
         fg: Rgba,
         /// Fill colour.
         bg: Rgba,
+        /// Drawn on paper too (§20.1.8.47 pattFill of slides), in pixels of [`PAPER_PIXEL`].
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        paper: bool,
     },
+}
+
+/// Side of a pattern pixel in print and exports, points (96 pixels to the inch).
+pub const PAPER_PIXEL: f32 = 0.75;
+
+/// The set bits of a pattern tile as `(column, row, length)` runs.
+pub fn tile_runs(tile: &[u8; 8]) -> Vec<(u8, u8, u8)> {
+    let mut out = Vec::new();
+    for (y, row) in (0u8..).zip(tile) {
+        let mut x = 0u8;
+        while x < 8 {
+            let len = (x..8).take_while(|i| row & (0x80 >> i) != 0).count() as u8;
+            if len > 0 {
+                out.push((x, y, len));
+            }
+            x += len.max(1);
+        }
+    }
+    out
 }
 
 /// Blend modes of ISO 32000-1 §11.3.5 (Table 136/137).
@@ -448,6 +471,7 @@ fn item_commands_opaque(item: &PageItem, out: &mut Vec<Command>) {
                     tile: p.tile,
                     fg: p.fg.into(),
                     bg: p.bg.into(),
+                    paper: false,
                 });
             }
         }

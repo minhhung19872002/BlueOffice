@@ -33,7 +33,7 @@ pub mod diagram_write;
 mod draw_order;
 pub mod extlink;
 pub mod formctl;
-mod group;
+pub mod group;
 pub mod hfpicture;
 pub mod picture;
 mod pivot;

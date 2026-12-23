@@ -32,6 +32,8 @@ export interface SheetSummary {
   /** Merged ranges `[r0, c0, r1, c1]`. */
   merges: [number, number, number, number][];
   charts: number;
+  /** Number of pictures, shapes and groups that are shown (absent: none). */
+  shapes?: number;
   /** Number of pivot tables on the sheet. */
   pivots: number;
   /** `sheetProtection/@sheet` (ECMA-376 Part 1, §18.3.1.85). */
@@ -179,6 +181,8 @@ export type SheetHit =
   | { kind: 'chart'; index: number; row: number; col: number }
   /** A SmartArt diagram (CORE-SMART-005), and the cell under the point. */
   | { kind: 'smartArt'; index: number; row: number; col: number }
+  /** A picture, shape or group of shapes, and the cell under the point. */
+  | { kind: 'shape'; index: number; row: number; col: number }
   | { kind: 'corner' }
   | { kind: 'none' };
 
@@ -779,6 +783,14 @@ export interface SheetDrawing {
   index: number;
   from: [number, number];
   to: [number, number];
+  /** Name of a picture, shape or group. */
+  name?: string | null;
+  /** A hidden picture, shape or group. */
+  hidden?: boolean;
+  /** Sizing from a corner keeps the proportions. */
+  lockAspect?: boolean;
+  /** Box on the drawn grid in points, when a view was given (`null`: not on it). */
+  rect?: ScreenRect | null;
 }
 
 /** A sheet editing command (`bo_engine::sheet::SheetCommand`). */
@@ -1045,7 +1057,16 @@ export type SheetCommand =
   | { cmd: 'deleteChart'; sheet: number; index: number }
   | SheetSmartArtCommand
   /** The objects over the cells, back to front (answer: `SheetDrawing[]`). */
-  | { cmd: 'drawings'; sheet: number }
+  | { cmd: 'drawings'; sheet: number; view?: Omit<SheetView, 'sheet'> }
+  /** Moves (`by`) and resizes (`size`) a picture, shape or group by points of the sheet. */
+  | {
+      cmd: 'moveShape';
+      sheet: number;
+      index: number;
+      by: [number, number];
+      size: [number, number];
+    }
+  | { cmd: 'deleteShape'; sheet: number; index: number }
   /** Moves an object in the draw order (answer: `{ changed }`). */
   | {
       cmd: 'drawingOrder';

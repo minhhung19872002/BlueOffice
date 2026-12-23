@@ -1032,6 +1032,7 @@
     "invalid": "Tên không hợp lệ."
   },
   "sheetEditor": {
+    "shape": "Hình",
     "orientation": {
       "title": "Hướng chữ",
       "ccw": "Xoay ngược chiều kim đồng hồ",

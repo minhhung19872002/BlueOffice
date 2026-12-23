@@ -80,12 +80,18 @@ export function useFrameLayers(
     if (!host || !active) return;
     let cancelled = false;
     void (async () => {
-      const list = (await host.exec<SheetDrawing[]>({ cmd: 'drawings', sheet })) ?? [];
+      const list = (await host.exec<SheetDrawing[]>({ cmd: 'drawings', sheet, view })) ?? [];
       const placed = await Promise.all(
-        list.map(async ({ kind, index, from, to }) => ({
+        list.map(async ({ kind, index, from, to, rect, hidden }) => ({
           kind,
           index,
-          box: px(await host.rangeRect(view, from[0], from[1], to[0] - 1, to[1] - 1)),
+          // Pictures and shapes sit between the cells' edges.
+          box:
+            kind === 'shapeGroup'
+              ? hidden
+                ? null
+                : px(rect ?? null)
+              : px(await host.rangeRect(view, from[0], from[1], to[0] - 1, to[1] - 1)),
         })),
       );
       if (!cancelled) setLayers(frameLayers(placed));

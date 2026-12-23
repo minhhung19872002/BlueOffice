@@ -55,6 +55,7 @@ pub mod query_cmd;
 mod quick_cmd;
 mod scenario_cmd;
 mod security_cmd;
+mod shapes_cmd;
 mod slicer_cmd;
 mod smartart_cmd;
 mod solver_cmd;
@@ -109,16 +110,18 @@ fn diagram_overlays(wb: &Workbook, fonts: &mut FontManager) -> BTreeMap<String, 
         let g = SheetGeometry::new(ws, &wb.styles, fonts);
         // Groups of shapes (a diagram converted to shapes, or read from the file).
         for sg in &ws.shape_groups {
-            let to = sg.to.unwrap_or(CellRef::new(
-                sg.from.row.saturating_add(10),
-                sg.from.col.saturating_add(6),
-            ));
-            let w = g.col_x(to.col) - g.col_x(sg.from.col);
-            let h = g.row_y(to.row) - g.row_y(sg.from.row);
+            if sg.hidden {
+                continue;
+            }
+            // A line may be flat: the drawing of it still needs a box.
+            let b = bo_sheet::shapes::shape_box(sg, &g);
+            let (w, h) = (b.w.max(0.01), b.h.max(0.01));
             #[allow(clippy::cast_possible_truncation)]
             let size = ((w * EMU_PER_PT) as i64, (h * EMU_PER_PT) as i64);
-            if let Some(commands) = bo_pptx::diagram::sheet_group_shapes(&sg.grp_sp, size)
-                .and_then(|s| bo_pptx::diagram::render_shapes(s, &assets, size, fonts, &mut images))
+            if let Some(commands) =
+                bo_pptx::diagram::sheet_group_shapes(&sg.grp_sp, size).and_then(|s| {
+                    bo_pptx::diagram::render_shapes(s, &assets, size, fonts, &mut BTreeMap::new())
+                })
             {
                 out.insert(sg.key.clone(), DrawingOverlay { w, h, commands });
             }
@@ -233,6 +236,7 @@ fn diagrams_key(wb: &Workbook) -> u64 {
         for g in &ws.shape_groups {
             (i, &g.key, g.from.row, g.from.col, &g.grp_sp).hash(&mut h);
             g.to.map(|t| (t.row, t.col)).hash(&mut h);
+            (g.from_off, g.to_off, g.ext, g.hidden).hash(&mut h);
         }
     }
     h.finish()
@@ -265,6 +269,11 @@ pub struct WorkbookInfo {
     pub vba_signature_dropped: bool,
 }
 
+#[allow(clippy::trivially_copy_pass_by_ref)] // the signature serde calls
+fn is_zero(n: &usize) -> bool {
+    *n == 0
+}
+
 /// Summary of one sheet (tab bar, navigation and frozen panes).
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -291,6 +300,9 @@ pub struct SheetInfo {
     pub merges: Vec<[u32; 4]>,
     /// Number of charts on the sheet.
     pub charts: usize,
+    /// Number of pictures, shapes and groups that are shown.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub shapes: usize,
     /// Number of pivot tables on the sheet.
     pub pivots: usize,
     /// `sheetProtection/@sheet` (§18.3.1.85).
@@ -389,6 +401,15 @@ pub enum HitInfo {
     /// A SmartArt diagram on the sheet (CORE-SMART-005), and the cell under the point.
     SmartArt {
         /// 0-based index of the diagram in the sheet.
+        index: usize,
+        /// 0-based row of the cell under the point.
+        row: u32,
+        /// 0-based column of the cell under the point.
+        col: u32,
+    },
+    /// A picture, shape or group of shapes on the sheet, and the cell under the point.
+    Shape {
+        /// 0-based index in the sheet's list of shapes.
         index: usize,
         /// 0-based row of the cell under the point.
         row: u32,
@@ -1848,7 +1869,10 @@ fn pictures_to_ods(
         .iter()
         .filter_map(|g| {
             let x = &g.grp_sp;
-            if x.matches("<xdr:sp ").count() != 1
+            // A picture of the file (alone or in a group) is among `pics` or not one shape.
+            if x.contains("<xdr:pic")
+                || !x.starts_with("<xdr:grpSp")
+                || x.matches("<xdr:sp ").count() != 1
                 || x.matches("<a:blip ").count() != 1
                 || x.contains("<xdr:txBody")
             {
@@ -1921,9 +1945,7 @@ fn pictures_to_ods(
         });
     }
     for (g, part, data) in groups {
-        let (x, y) = (geo.col_x(g.from.col), geo.row_y(g.from.row));
-        let to = g.to.unwrap_or(CellRef::new(g.from.row + 1, g.from.col + 1));
-        let (w, h) = (geo.col_x(to.col) - x, geo.row_y(to.row) - y);
+        let bo_sheet::geometry::Rect { x, y, w, h } = bo_sheet::shapes::shape_box(g, &geo);
         let href = add_file(doc, &part, data);
         sheet.images.push(bo_odf::SheetImage {
             cell: Some((g.from.row, g.from.col)),
@@ -2083,15 +2105,12 @@ fn shapes_to_ods(wb: &Workbook, si: usize, sheet: &mut bo_odf::Sheet) {
         push(sh, x, y, w, h);
     }
     for (g, sh) in &groups {
-        let (x, y) = (geo.col_x(g.from.col), geo.row_y(g.from.row));
-        let to = g.to.unwrap_or(CellRef::new(g.from.row + 1, g.from.col + 1));
-        push(sh, x, y, geo.col_x(to.col) - x, geo.row_y(to.row) - y);
+        let b = bo_sheet::shapes::shape_box(g, &geo);
+        push(sh, b.x, b.y, b.w, b.h);
     }
     // §20.5.2.17 groups of several shapes → §10.3.15 draw:g, each shape in sheet coordinates.
     for (g, list) in &multi {
-        let (x, y) = (geo.col_x(g.from.col), geo.row_y(g.from.row));
-        let to = g.to.unwrap_or(CellRef::new(g.from.row + 1, g.from.col + 1));
-        let (w, h) = (geo.col_x(to.col) - x, geo.row_y(to.row) - y);
+        let bo_sheet::geometry::Rect { x, y, w, h } = bo_sheet::shapes::shape_box(g, &geo);
         let name = bo_xlsx::picture::group_name(&g.grp_sp);
         sheet.groups.push(bo_odf::SheetGroup {
             cell: Some((g.from.row, g.from.col)),
@@ -2194,14 +2213,13 @@ fn shapes_from_ods(os: &bo_odf::Sheet, wb: &Workbook, ws: &mut Worksheet, n: &mu
             );
         }
         groups.push(bo_model::sheet::SheetShapeGroup {
-            z: None,
-            shape_id: None,
             from,
             to: Some(to),
             key: bo_model::diagram::group_name("/xl", *n),
             grp_sp: xml,
             images: Vec::new(),
             in_file: false,
+            ..Default::default()
         });
         // The shapes take the ids after the group's.
         *n += specs.len();
@@ -2212,8 +2230,6 @@ fn shapes_from_ods(os: &bo_odf::Sheet, wb: &Workbook, ws: &mut Worksheet, n: &mu
         *n += 1;
         let k = u32::try_from(*n).unwrap_or(u32::MAX);
         groups.push(bo_model::sheet::SheetShapeGroup {
-            z: None,
-            shape_id: None,
             from,
             to: Some(to),
             key: bo_model::diagram::group_name("/xl", *n),
@@ -2228,6 +2244,7 @@ fn shapes_from_ods(os: &bo_odf::Sheet, wb: &Workbook, ws: &mut Worksheet, n: &mu
             ),
             images: Vec::new(),
             in_file: false,
+            ..Default::default()
         });
     }
     ws.shape_groups.extend(groups);
@@ -2577,8 +2594,6 @@ fn pictures_from_ods(
         let part = format!("/xl/media/drawing_image{n}.{ext}");
         let k = u32::try_from(*n).unwrap_or(u32::MAX);
         groups.push(bo_model::sheet::SheetShapeGroup {
-            z: None,
-            shape_id: None,
             from,
             to: Some(to),
             key: bo_model::diagram::group_name("/xl", *n),
@@ -2600,6 +2615,7 @@ fn pictures_from_ods(
             },
             images: vec![(part, data.clone())],
             in_file: false,
+            ..Default::default()
         });
     }
     ws.shape_groups.extend(groups);
@@ -4444,6 +4460,7 @@ impl SheetEngine {
                         auto_filter: ws.auto_filter.as_ref().map(|a| quad(&a.range)),
                         merges: ws.merges.iter().take(10_000).map(quad).collect(),
                         charts: ws.charts.len(),
+                        shapes: ws.shape_groups.iter().filter(|g| !g.hidden).count(),
                         pivots: ws.pivots.len(),
                         protected: protect::sheet_info(ws).protected,
                         tab_color: ws
@@ -4677,22 +4694,39 @@ impl SheetEngine {
     /// AutoFilter buttons and charts included).
     pub fn hit_test(&mut self, req: &ViewRequest, x: f64, y: f64) -> Result<HitInfo> {
         const EDGE: f64 = 3.0;
-        let (objects, filter) = {
+        let (objects, shapes, filter) = {
             let ws = self.sheet(req.sheet)?;
             let objects: Vec<_> = ws
                 .drawings()
                 .into_iter()
                 .rev()
-                .filter(|(r, _)| matches!(r.kind, DrawingKind::Chart | DrawingKind::SmartArt))
+                .filter(|(r, _)| !matches!(r.kind, DrawingKind::Slicer | DrawingKind::Timeline))
                 .filter_map(|(r, _)| Some((r, drawing_cells(ws, r)?)))
                 .collect();
-            (objects, ws.auto_filter.as_ref().map(|a| a.range))
+            let shapes: Vec<_> = (ws.shape_groups.iter())
+                .map(|g| (!g.hidden).then(|| shapes_cmd::HitArea::new(g)))
+                .collect();
+            (objects, shapes, ws.auto_filter.as_ref().map(|a| a.range))
         };
         let (layout, geom) = self.layout(req)?;
         let hit = layout.hit_test(geom, x, y);
         // Charts and SmartArt are drawn above the cells: the topmost one is hit.
         if let Hit::Cell(under) = hit {
             for (r, (from, to)) in objects {
+                if r.kind == DrawingKind::ShapeGroup {
+                    let index = r.index;
+                    let at = layout.cell_screen_rect(geom, from.row, from.col);
+                    let area = shapes.get(index).and_then(Option::as_ref);
+                    if let (Some(at), Some(area)) = (at, area) {
+                        let (row, col) = (under.row, under.col);
+                        let dx = x - at.x + geom.col_x(from.col);
+                        let dy = y - at.y + geom.row_y(from.row);
+                        if area.contains(geom, dx, dy) {
+                            return Ok(HitInfo::Shape { index, row, col });
+                        }
+                    }
+                    continue;
+                }
                 let (Some(a), Some(b)) = (
                     layout.cell_screen_rect(geom, from.row, from.col),
                     layout.cell_screen_rect(geom, to.row, to.col),

@@ -13,7 +13,7 @@ export type MenuSpec = readonly string[];
 export type DocMenuContext =
   'text' | 'table' | 'picture' | 'shape' | 'header' | 'comment' | 'spelling';
 export type SheetMenuContext =
-  'cell' | 'rowHeader' | 'columnHeader' | 'sheetTab' | 'chart' | 'picture';
+  'cell' | 'rowHeader' | 'columnHeader' | 'sheetTab' | 'chart' | 'picture' | 'shape';
 export type SlideMenuContext =
   'shape' | 'text' | 'picture' | 'table' | 'chart' | 'thumbnail' | 'canvas';
 
@@ -167,6 +167,15 @@ export const SHEET_MENUS: Record<SheetMenuContext, MenuSpec> = {
     'chart.move',
     '-',
     'chart.delete',
+  ],
+  // A picture, shape or group over the cells.
+  shape: [
+    'arrange.front',
+    'arrange.forward',
+    'arrange.back',
+    'arrange.backward',
+    '-',
+    'edit.clear',
   ],
   picture: [...CLIPBOARD, '-', 'cell.pictureAltText', 'edit.clear', '-', 'format.cells'],
 };

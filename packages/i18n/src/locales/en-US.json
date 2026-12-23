@@ -1032,6 +1032,7 @@
     "invalid": "The name is not valid."
   },
   "sheetEditor": {
+    "shape": "Shape",
     "orientation": {
       "title": "Orientation",
       "ccw": "Tilt up (45°)",

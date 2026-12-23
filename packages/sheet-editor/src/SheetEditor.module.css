@@ -982,6 +982,25 @@
   z-index: 3;
 }
 
+/* A selected picture, shape or group: a thin frame with eight round handles. */
+.shapeSelection {
+  position: absolute;
+  pointer-events: none;
+  outline: 1px solid var(--bo-sheet-accent, #0b7a6b);
+}
+
+.shapeHandle {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  transform: translate(-50%, -50%);
+  border: 1px solid var(--bo-sheet-accent, #0b7a6b);
+  border-radius: 50%;
+  background: #fff;
+  pointer-events: auto;
+  z-index: 3;
+}
+
 /* Pivot table dialogs: titled groups of settings. */
 .pivotSection {
   display: grid;

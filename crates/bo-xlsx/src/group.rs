@@ -4,12 +4,14 @@
 //! bodies are DrawingML (§20.1, §21.1.2), as in a diagram's drawing part.
 //!
 //! In the model a group is its `xdr:grpSp` element as text
-//! ([`bo_model::sheet::SheetShapeGroup::grp_sp`]) whose picture fills name their image part. A
-//! group of preset shapes with text is read from the sheet drawing (and stays there as read);
-//! a new group is written as a new anchor with image relationships of the drawing part.
+//! ([`bo_model::sheet::SheetShapeGroup::grp_sp`]) whose pictures name their image part. Groups,
+//! pictures (§20.5.2.25), shapes and connectors (§20.5.2.13) are read from the sheet drawing and
+//! stay there as read, only their anchor follows the model; a new group is written as a new
+//! anchor with image relationships of the drawing part.
 
 use crate::chart::{anchor_cell, parse_dom, Node};
-use bo_model::sheet::{SheetShapeGroup, Worksheet};
+use crate::draw_order;
+use bo_model::sheet::{ControlPlacement, SheetShapeGroup, Workbook, Worksheet};
 use bo_opc::xml::escape;
 use bo_opc::{resolve_target, Package, Relationship, TargetMode};
 use std::fmt::Write as _;
@@ -20,35 +22,29 @@ const REL_IMAGE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/r
 /// Elements whose children are in the spreadsheet drawing namespace; everything deeper is
 /// DrawingML (`a:`).
 fn xdr_parent(name: &str) -> bool {
-    matches!(name, "grpSp" | "sp" | "nvSpPr" | "nvGrpSpPr")
+    matches!(
+        name,
+        "grpSp" | "sp" | "pic" | "cxnSp" | "nvSpPr" | "nvGrpSpPr" | "nvPicPr" | "nvCxnSpPr"
+    )
 }
 
 /// Serialize `n` (an element of an `xdr:grpSp`, itself in the `xdr` namespace when `xdr`);
-/// `false` when it holds something a group of preset shapes with text does not (a picture, a
-/// connector, a graphic frame, a custom geometry).
+/// `false` when it holds something that is not drawn from here (a chart or another graphic
+/// frame, alternate content). Extensions (`extLst`) are left out: the file keeps them.
 fn write(n: &Node, xdr: bool, blip: &dyn Fn(&str) -> Option<String>, out: &mut String) -> bool {
     if xdr {
         match n.name.as_str() {
             "grpSp" => {
-                if n.children
-                    .iter()
-                    .any(|c| !matches!(c.name.as_str(), "nvGrpSpPr" | "grpSpPr" | "sp" | "grpSp"))
-                {
+                if n.children.iter().any(|c| {
+                    !matches!(
+                        c.name.as_str(),
+                        "nvGrpSpPr" | "grpSpPr" | "sp" | "grpSp" | "pic" | "cxnSp" | "extLst"
+                    )
+                }) {
                     return false;
                 }
             }
-            "sp" => {
-                let preset = n
-                    .child("spPr")
-                    .is_some_and(|p| p.child("prstGeom").is_some());
-                if !preset
-                    || n.children
-                        .iter()
-                        .any(|c| !matches!(c.name.as_str(), "nvSpPr" | "spPr" | "style" | "txBody"))
-                {
-                    return false;
-                }
-            }
+            _ if n.child("AlternateContent").is_some() => return false,
             _ => {}
         }
     }
@@ -76,7 +72,7 @@ fn write(n: &Node, xdr: bool, blip: &dyn Fn(&str) -> Option<String>, out: &mut S
         out.push_str(&escape(&n.text));
     }
     let inner = xdr && xdr_parent(&n.name);
-    for c in &n.children {
+    for c in n.children.iter().filter(|c| c.name != "extLst") {
         if !write(c, inner, blip, out) {
             return false;
         }
@@ -85,7 +81,67 @@ fn write(n: &Node, xdr: bool, blip: &dyn Fn(&str) -> Option<String>, out: &mut S
     true
 }
 
-/// Groups of preset shapes with text in the drawing of a worksheet (other groups stay opaque).
+/// The markers and size of `anchor` in the form of the model.
+fn read_anchor(anchor: &Node, g: &mut SheetShapeGroup) {
+    let num = |n: Option<&Node>, name: &str| -> i64 {
+        n.and_then(|n| n.child(name))
+            .and_then(|c| c.text.trim().parse().ok())
+            .unwrap_or(0)
+    };
+    let pair = |n: Option<&Node>, a: &str, b: &str| -> Option<(i64, i64)> {
+        let n = n?;
+        Some((
+            n.attr(a)?.trim().parse().ok()?,
+            n.attr(b)?.trim().parse().ok()?,
+        ))
+    };
+    let (from, to) = (anchor.child("from"), anchor.child("to"));
+    g.from = from.map(anchor_cell).unwrap_or_default();
+    g.from_off = (num(from, "colOff"), num(from, "rowOff"));
+    g.to = to.map(anchor_cell);
+    g.to_off = (num(to, "colOff"), num(to, "rowOff"));
+    let size = || pair(anchor.child("ext"), "cx", "cy");
+    g.placement = match anchor.name.as_str() {
+        // §20.5.2.24 oneCellAnchor.
+        "oneCellAnchor" => {
+            g.ext = size();
+            ControlPlacement::Move
+        }
+        // §20.5.2.1 absoluteAnchor.
+        "absoluteAnchor" => {
+            g.ext = size();
+            g.from_off = pair(anchor.child("pos"), "x", "y").unwrap_or_default();
+            ControlPlacement::Fixed
+        }
+        // §20.5.2.33 twoCellAnchor@editAs, §20.5.3.2 ST_EditAs.
+        _ => match anchor.attr("editAs") {
+            Some("oneCell") => ControlPlacement::Move,
+            Some("absolute") => ControlPlacement::Fixed,
+            _ => ControlPlacement::MoveAndSize,
+        },
+    };
+}
+
+/// The object of an anchor drawn from here: a group, a shape, a picture or a connector.
+fn object(anchor: &Node) -> Option<&Node> {
+    anchor
+        .children
+        .iter()
+        .find(|c| matches!(c.name.as_str(), "grpSp" | "sp" | "pic" | "cxnSp"))
+}
+
+/// Whether the object is hidden (`cNvPr@hidden`, §20.5.2.8).
+fn is_hidden(object: &Node) -> bool {
+    object
+        .children
+        .iter()
+        .find_map(|c| c.child("cNvPr"))
+        .and_then(|c| c.attr("hidden"))
+        .is_some_and(|v| matches!(v.trim(), "1" | "true"))
+}
+
+/// The groups, shapes, pictures and connectors in the drawing of a worksheet; an object with a
+/// part that is not drawn from here stays opaque.
 pub(crate) fn read_groups(
     pkg: &Package,
     sheet_part: &str,
@@ -112,27 +168,142 @@ pub(crate) fn read_groups(
                 .filter(|p| pkg.part(p).is_some())
         };
         for (i, anchor) in dom.children.iter().enumerate() {
-            let Some(grp) = anchor.child("grpSp") else {
+            let Some(grp) = object(anchor) else {
                 continue;
             };
             let mut xml = String::new();
             if !write(grp, true, &blip, &mut xml) {
                 continue;
             }
-            out.push(SheetShapeGroup {
-                z: None,
-                shape_id: None,
-                from: anchor.child("from").map(anchor_cell).unwrap_or_default(),
-                to: anchor.child("to").map(anchor_cell),
+            let mut g = SheetShapeGroup {
+                hidden: is_hidden(grp),
                 // Unique in the workbook: the drawing part and the anchor's place in it.
                 key: format!("{drawing}#group{i}"),
                 grp_sp: xml,
                 images: Vec::new(),
                 in_file: true,
-            });
+                ..Default::default()
+            };
+            read_anchor(anchor, &mut g);
+            out.push(g);
         }
     }
     out
+}
+
+/// The drawing part `data` with the anchors of its groups, shapes and pictures where the model
+/// has them; `None` when they are there. Only the markers, place and size are rewritten.
+pub(crate) fn synced(data: &[u8], part: &str, ws: &Worksheet) -> Option<Vec<u8>> {
+    if !ws.shape_groups.iter().any(|g| g.in_file) {
+        return None;
+    }
+    let text = std::str::from_utf8(data).ok()?;
+    let dom = parse_dom(data, part)?;
+    let mut out = String::with_capacity(text.len());
+    let mut done = 0;
+    let list = draw_order::anchors(data)?;
+    let shapes = draw_order::shapes_of(&list, ws);
+    for ((a, node), shape) in list.iter().zip(&dom.children).zip(shapes) {
+        let Some(g) = shape.and_then(|i| ws.shape_groups.get(i)) else {
+            continue;
+        };
+        let mut was = SheetShapeGroup::default();
+        read_anchor(node, &mut was);
+        if (was.from, was.from_off, was.to, was.to_off, was.ext)
+            == (g.from, g.from_off, g.to, g.to_off, g.ext)
+        {
+            continue;
+        }
+        out.push_str(&text[done..a.start]);
+        out.push_str(&with_anchor(&text[a.start..a.end], g));
+        done = a.end;
+    }
+    (done > 0).then(|| {
+        out.push_str(&text[done..]);
+        out.into_bytes()
+    })
+}
+
+/// The anchor element `anchor` with the markers, place and size of `g`.
+fn with_anchor(anchor: &str, g: &SheetShapeGroup) -> String {
+    let name = anchor[1..]
+        .split(|c: char| c.is_whitespace() || c == '>')
+        .next()
+        .unwrap_or_default();
+    let p = name
+        .rsplit_once(':')
+        .map_or(String::new(), |(p, _)| format!("{p}:"));
+    let mut out = anchor.to_owned();
+    let mut put = |tag: &str, with: String| {
+        let Some(s) = [' ', '>', '/']
+            .iter()
+            .filter_map(|c| out.find(&format!("<{p}{tag}{c}")))
+            .min()
+        else {
+            return;
+        };
+        let close = format!("</{p}{tag}>");
+        let open_end = out[s..].find('>').map_or(out.len(), |i| s + i + 1);
+        let e = if out[..open_end].ends_with("/>") {
+            open_end
+        } else {
+            out[s..]
+                .find(&close)
+                .map_or(open_end, |i| s + i + close.len())
+        };
+        out.replace_range(s..e, &with);
+    };
+    let marker = |tag: &str, c: bo_model::sheet::CellRef, off: (i64, i64)| {
+        format!(
+            "<{p}{tag}><{p}col>{}</{p}col><{p}colOff>{}</{p}colOff><{p}row>{}</{p}row><{p}rowOff>{}</{p}rowOff></{p}{tag}>",
+            c.col, off.0, c.row, off.1
+        )
+    };
+    put("from", marker("from", g.from, g.from_off));
+    if let Some(to) = g.to {
+        put("to", marker("to", to, g.to_off));
+    }
+    put(
+        "pos",
+        format!("<{p}pos x=\"{}\" y=\"{}\"/>", g.from_off.0, g.from_off.1),
+    );
+    if let Some((cx, cy)) = g.ext {
+        put("ext", format!("<{p}ext cx=\"{cx}\" cy=\"{cy}\"/>"));
+    }
+    out
+}
+
+/// Delete group, shape or picture `index` of `sheet`, with its anchor when it is in the file.
+pub fn remove_shape(wb: &mut Workbook, sheet: usize, index: usize) -> bool {
+    let Some(ws) = wb.sheets.get_mut(sheet) else {
+        return false;
+    };
+    let Some(in_file) = ws.shape_groups.get(index).map(|g| g.in_file) else {
+        return false;
+    };
+    let mut parts = ws
+        .rels
+        .iter()
+        .filter(|r| !r.external && r.rel_type.ends_with("/drawing"));
+    let removed = !in_file
+        || parts.any(|r| {
+            let Some(part) = wb.opaque.parts.iter_mut().find(|p| p.name == r.target) else {
+                return false;
+            };
+            let list = draw_order::anchors(&part.data).unwrap_or_default();
+            let at = draw_order::shapes_of(&list, ws)
+                .iter()
+                .position(|s| *s == Some(index));
+            let Some(a) = at.and_then(|i| list.get(i)) else {
+                return false;
+            };
+            part.data.drain(a.start..a.end);
+            true
+        });
+    if removed {
+        ws.shape_groups.remove(index);
+    }
+    removed
 }
 
 /// Groups of `ws` that are not in the file yet.
@@ -234,8 +405,8 @@ pub(crate) fn append_new(
         ));
         let _ = write!(
             anchors,
-            "<xdr:twoCellAnchor editAs=\"oneCell\"><xdr:from><xdr:col>{}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>{}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>{}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>{}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>{grp}<xdr:clientData/></xdr:twoCellAnchor>",
-            g.from.col, g.from.row, to.col, to.row
+            "<xdr:twoCellAnchor editAs=\"oneCell\"><xdr:from><xdr:col>{}</xdr:col><xdr:colOff>{}</xdr:colOff><xdr:row>{}</xdr:row><xdr:rowOff>{}</xdr:rowOff></xdr:from><xdr:to><xdr:col>{}</xdr:col><xdr:colOff>{}</xdr:colOff><xdr:row>{}</xdr:row><xdr:rowOff>{}</xdr:rowOff></xdr:to>{grp}<xdr:clientData/></xdr:twoCellAnchor>",
+            g.from.col, g.from_off.0, g.from.row, g.from_off.1, to.col, g.to_off.0, to.row, g.to_off.1
         );
         for (name, bytes) in &g.images {
             if !exists(name) && out_parts.iter().all(|(p, _, _)| p != name) {
@@ -270,14 +441,13 @@ mod tests {
     #[test]
     fn a_new_group_is_an_anchor_with_image_relationships_and_fresh_ids() {
         let g = SheetShapeGroup {
-            z: None,
-            shape_id: None,
             from: bo_model::sheet::CellRef::new(2, 1),
             to: Some(bo_model::sheet::CellRef::new(12, 7)),
             key: "/xl/shapegroups/drawing1.xml".into(),
             grp_sp: GRP.into(),
             images: vec![("/xl/media/image4.png".into(), vec![1, 2, 3])],
             in_file: false,
+            ..Default::default()
         };
         let mut parts = Vec::new();
         let (rels, anchors) = append_new(
@@ -326,12 +496,61 @@ mod tests {
             GRP.replace(r#"id="1""#, r#"id="40""#)
                 .replace(r#"id="2""#, r#"id="41""#)
         );
-        // A group with a picture element is not a group of preset shapes: left opaque.
-        let pic = parse_dom(
-            br#"<xdr:grpSp xmlns:xdr="x"><xdr:nvGrpSpPr/><xdr:grpSpPr/><xdr:pic/></xdr:grpSp>"#,
-            "/d",
-        )
-        .unwrap();
-        assert!(!write(&pic, true, &|_| None, &mut String::new()));
+        // A picture or a connector in a group is read; a chart is not drawn from here.
+        for (child, read) in [("pic", true), ("cxnSp", true), ("graphicFrame", false)] {
+            let xml = format!(
+                r#"<xdr:grpSp xmlns:xdr="x"><xdr:nvGrpSpPr/><xdr:grpSpPr/><xdr:{child}/></xdr:grpSp>"#
+            );
+            let group = parse_dom(xml.as_bytes(), "/d").unwrap();
+            assert_eq!(write(&group, true, &|_| None, &mut String::new()), read);
+        }
+    }
+
+    // Files of other software repeat `cNvPr@id` (§20.5.2.8): the objects are told apart.
+    #[test]
+    fn objects_with_the_same_id_are_told_apart() {
+        use bo_model::sheet::{CellRef, OpaquePart, OpaqueRel};
+        let anchor = |name: &str, col: u32| {
+            format!(
+                r#"<xdr:oneCellAnchor><xdr:from><xdr:col>{col}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:ext cx="9" cy="9"/><xdr:sp><xdr:nvSpPr><xdr:cNvPr id="1" name="{name}"/></xdr:nvSpPr></xdr:sp><xdr:clientData/></xdr:oneCellAnchor>"#
+            )
+        };
+        let mut wb = Workbook::new();
+        let part = "/xl/drawings/drawing1.xml";
+        wb.sheets[0].rels.push(OpaqueRel {
+            id: "rId1".into(),
+            rel_type: "http://x/drawing".into(),
+            target: part.into(),
+            external: false,
+        });
+        wb.opaque.parts.push(OpaquePart {
+            name: part.into(),
+            content_type: None,
+            data: format!(
+                r#"<xdr:wsDr xmlns:xdr="x">{}{}{}</xdr:wsDr>"#,
+                anchor("A", 0),
+                anchor("B", 1),
+                anchor("C", 2)
+            )
+            .into_bytes(),
+        });
+        let shape = |col| SheetShapeGroup {
+            from: CellRef::new(0, col),
+            ext: Some((9, 9)),
+            placement: ControlPlacement::Move,
+            shape_id: Some(1),
+            in_file: true,
+            ..Default::default()
+        };
+        wb.sheets[0].shape_groups = vec![shape(0), shape(1), shape(2)];
+        assert!(synced(&wb.opaque.parts[0].data, part, &wb.sheets[0]).is_none());
+        assert!(remove_shape(&mut wb, 0, 1));
+        assert!(!remove_shape(&mut wb, 0, 2));
+        wb.sheets[0].shape_groups[1].from = CellRef::new(7, 5);
+        let out = synced(&wb.opaque.parts[0].data, part, &wb.sheets[0]).unwrap();
+        let out = String::from_utf8(out).unwrap();
+        assert!(!out.contains(r#"name="B""#));
+        assert!(out.contains(&anchor("A", 0)));
+        assert!(out.contains(&anchor("C", 5).replace("<xdr:row>0<", "<xdr:row>7<")));
     }
 }

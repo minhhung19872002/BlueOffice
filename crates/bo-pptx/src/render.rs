@@ -1290,8 +1290,9 @@ fn draw_shadow(cx: &Ctx<'_>, s: &OuterShadow, geom: &Evaluated, aff: Aff, out: &
     }
 }
 
-/// §20.1.8.40 innerShdw: the shape moved by `dist` towards `dir` is a hole in the shadow, and what
-/// remains of the shadow inside the shape is seen, blurred by `blurRad`.
+/// §20.1.8.40 innerShdw: the shape moved by `dist` away from `dir` is a hole in the shadow, and
+/// what remains of the shadow inside the shape is seen, on the side of `dir` (measured on the
+/// reference app), blurred by `blurRad`.
 fn draw_inner_shadow(
     cx: &Ctx<'_>,
     effects: &[Effect],
@@ -1318,7 +1319,7 @@ fn draw_inner_shadow(
         .next()
         .and_then(bo_drawingml::color::parse_color)
         .map_or(Rgba(0, 0, 0, 128), |c| cx.color(&c, None));
-    let hole = Aff::translate(dist * dir.cos(), dist * dir.sin()).then(aff);
+    let hole = Aff::translate(-dist * dir.cos(), -dist * dir.sin()).then(aff);
     let clip = to_segs(shape, aff);
     let mut segs = to_segs(shape, hole);
     let Some([x0, y0, x1, y1]) = seg_bounds(&clip) else {

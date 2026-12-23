@@ -56,6 +56,7 @@ fn shadow(s: &PicShadow) -> PaintEffect {
         blur: pt(s.blur),
         angle: f64::from(s.dir) / 60_000.0,
         distance: pt(s.dist),
+        perspective: None,
     }
 }
 

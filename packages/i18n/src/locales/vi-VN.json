@@ -7157,7 +7157,31 @@
       "star5": "Sao năm cánh",
       "heart": "Trái tim",
       "cloud": "Đám mây",
-      "snip1Rect": "Chữ nhật cắt góc"
+      "snip1Rect": "Chữ nhật cắt góc",
+      "snip2SameRect": "Cắt hai góc",
+      "round2SameRect": "Bo hai góc",
+      "rtTriangle": "Tam giác vuông",
+      "parallelogram": "Hình bình hành",
+      "trapezoid": "Hình thang",
+      "heptagon": "Hình bảy cạnh",
+      "decagon": "Hình mười cạnh",
+      "plus": "Chữ thập",
+      "donut": "Hình vành khuyên",
+      "frame": "Khung",
+      "teardrop": "Giọt nước",
+      "sun": "Mặt trời",
+      "rightArrow": "Mũi tên phải",
+      "leftArrow": "Mũi tên trái",
+      "upArrow": "Mũi tên lên",
+      "downArrow": "Mũi tên xuống",
+      "leftRightArrow": "Mũi tên hai đầu",
+      "homePlate": "Mũi tên ngũ giác",
+      "chevron": "Mũi tên chữ V",
+      "star4": "Sao bốn cánh",
+      "star6": "Sao sáu cánh",
+      "star8": "Sao tám cánh",
+      "wedgeRectCallout": "Chú thích chữ nhật",
+      "wedgeEllipseCallout": "Chú thích hình bầu dục"
     },
     "error": {
       "noPicture": "Hãy chọn một ảnh trước.",
@@ -7166,7 +7190,11 @@
       "badCrop": "Phần cắt quá lớn: ảnh sẽ không còn gì.",
       "badRatio": "Tỷ lệ khung không hợp lệ.",
       "badShape": "Không có hình này.",
-      "unsupported": "Chức năng này chưa có cho loại tài liệu này."
+      "unsupported": "Chức năng này chưa có cho loại tài liệu này.",
+      "cannotGroup": "Chỉ nhóm được hình, hộp văn bản và nhóm đang nổi. Hãy đặt kiểu ngắt dòng cho đối tượng trước.",
+      "groupPages": "Không nhóm được các đối tượng ở nhiều trang.",
+      "noGroup": "Hãy chọn một nhóm trước.",
+      "groupTurn": "Không xoay được nhóm. Hãy bỏ nhóm trước."
     }
   },
   "charFx": {
@@ -18967,6 +18995,15 @@
       "br": "Dưới, bên phải",
       "headingInline": "Cùng dòng với chữ",
       "headingWrap": "Chữ bao quanh"
+    },
+    "thisDevice": "Thiết bị này…",
+    "newEquation": "Chèn phương trình mới",
+    "captureWindow": "Màn hình hoặc cửa sổ…",
+    "size": {
+      "title": "Kích thước",
+      "rotation": "Góc xoay:",
+      "lock": "Khoá tỉ lệ",
+      "reset": "Đặt lại"
     }
   },
   "sheetConnections": {
@@ -19409,7 +19446,8 @@
       "picture": "Ảnh {{n}}",
       "shape": "Hình {{n}}",
       "textBox": "Hộp văn bản {{n}}",
-      "embedded": "Đối tượng {{n}}"
+      "embedded": "Đối tượng {{n}}",
+      "group": "Nhóm {{n}}"
     },
     "noObjects": "Tài liệu này chưa có ảnh, hình hay hộp văn bản.",
     "altHint": "Mô tả ảnh cho người không nhìn thấy",
@@ -19420,7 +19458,6 @@
     "hideAll": "Ẩn tất cả",
     "rename": "Đổi tên",
     "newName": "Tên của {{name}}",
-    "inlineShown": "Đối tượng nằm cùng dòng chữ không ẩn được. Hãy chọn kiểu ngắt dòng khác trước.",
     "artistic": {
       "none": "Không có hiệu ứng",
       "Marker": "Bút dạ",

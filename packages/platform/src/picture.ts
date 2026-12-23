@@ -123,6 +123,8 @@ export interface BackgroundPreview {
 export type PictureCommand =
   | { cmd: 'pictureInfo' | 'pictureFill' | 'pictureFit' | 'pictureToShapes' }
   | { cmd: 'picturePreviews'; presets: PictureFx[]; size?: number }
+  /** `picture.previews`: the picture as it is, then with each artistic effect. */
+  | { cmd: 'pictureArtisticPreviews'; size?: number }
   | { cmd: 'pictureFx'; fx: PictureFx }
   | { cmd: 'pictureCrop'; crop: [number, number, number, number] }
   | { cmd: 'pictureCropAspect'; ratio: string }
@@ -136,6 +138,8 @@ export type PictureCommand =
   | { cmd: 'pictureWrap'; wrap: PictureWrap }
   /** Position gallery: in line, or square-wrapped at one of nine places of the margins. */
   | { cmd: 'picturePosition'; position: 'inline' | `${'t' | 'm' | 'b'}${'l' | 'c' | 'r'}` }
+  /** Size of the picture, shape or group in points. */
+  | { cmd: 'pictureSize'; width: number; height: number }
   /** Align a floating picture to the margin or (`page`) the page (§20.4.2.1 / §20.4.2.2). */
   | {
       cmd: 'pictureAlign';
@@ -218,7 +222,7 @@ export type PictureCommand =
 
 /** A drawing object of a document (mirrors `bo_engine::doc_objects::DocObject`). */
 export interface DocObject {
-  kind: 'picture' | 'shape' | 'textBox' | 'embedded';
+  kind: 'picture' | 'shape' | 'textBox' | 'embedded' | 'group';
   /** Number among the objects of its kind (from 1). */
   number: number;
   /** Name given to it; empty without one. */

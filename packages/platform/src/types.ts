@@ -304,6 +304,16 @@ export interface FormatState {
   picture?: PictureState | null;
   /** A picture the picture tools act on is at the selection (CORE-PIC-001). */
   pictureTools?: boolean;
+  /** A shape or text box is at the selection. */
+  shapeTools?: boolean;
+  /** A group of shapes is at the selection. */
+  groupTools?: boolean;
+  /** The picture, shape or group the Arrange commands act on (points, degrees). */
+  drawing?: { width: number; height: number; rotation: number; floating: boolean } | null;
+  /** The generated table the caret is in. */
+  reference?: 'TOC' | 'FIGURES' | 'INDEX' | 'TOA' | 'BIBLIOGRAPHY';
+  /** The document has footnotes or endnotes. */
+  notes?: boolean;
   /** A SmartArt is at the selection (CORE-SMART-005). */
   smartArt?: boolean;
   /** A chart is at the selection (CORE-CHART-007 in BlueDoc). */
@@ -1094,6 +1104,10 @@ export type EditCommand =
   | { cmd: 'selectDrawing'; selection: import('./picture').DocObject['selection'] }
   /** Selection pane: name, hide or show the drawing object at (`para`, `at`). */
   | { cmd: 'setDrawingLabel'; para: number; at: number; name?: string; hidden?: boolean }
+  /** Arrange › Group: floating shapes, text boxes and groups at [paragraph, offset]. */
+  | { cmd: 'groupDrawings'; at: [number, number][] }
+  /** Arrange › Ungroup: the group at the selection comes apart. */
+  | { cmd: 'ungroupDrawing' }
   | {
       cmd: 'setDrawingFrame';
       para: number;

@@ -59,6 +59,8 @@ export interface DocRibbonContext {
   /** Theme commands (the picked theme is remembered for Set as Default). */
   runDesign: Run;
   exec: (id: string) => void;
+  /** Two or more objects that can become a group are picked in the Selection pane. */
+  canGroup: boolean;
   onStyleSet: (id: string) => void;
   onNoteStep: (step: NoteStep) => void;
   windows: {
@@ -483,32 +485,32 @@ export const PICTURE_ALIGNS = ['left', 'center', 'right', 'top', 'middle', 'bott
 export function arrangeGroup(c: DocRibbonContext, id: string, large: boolean): RibbonGroup {
   const { t, state } = c;
   const { big, named, entry, split, drop, small } = kit(c);
-  const enabled = { enabled: !!state.doc && !!state.edit?.format.pictureTools };
+  const drawing = state.doc ? state.edit?.format.drawing : null;
+  const enabled = { enabled: !!drawing };
+  const canGroup = c.canGroup || (!!state.doc && !!state.edit?.format.groupTools);
   const layer = large ? big : named;
   return {
     id,
     label: t('ribbon.groups.arrange'),
     smallColumns: !large,
     items: [
-      // An inline picture can take a place too: it becomes a floating one. Shapes and text
-      // boxes have the dialog only (the engine places pictures).
-      enabled.enabled
-        ? drop(
-            'picture.positionMenu',
-            'docRibbon.position',
-            'doc.position',
-            [entry('picture.position', 'docRibbon.morePositions')],
-            {
-              menuContent: (close) => (
-                <PositionPanel
-                  send={(cmd) => void c.runFocus(cmd)}
-                  close={close}
-                  onMore={state.edit?.format.picture ? () => c.exec('picture.position') : undefined}
-                />
-              ),
-            },
-          )
-        : big('picture.position', 'docRibbon.position', 'doc.position'),
+      // An object in line with the text can take a place too: it becomes a floating one.
+      drop(
+        'picture.positionMenu',
+        'docRibbon.position',
+        'doc.position',
+        [entry('picture.position', 'docRibbon.morePositions')],
+        {
+          ...enabled,
+          menuContent: (close) => (
+            <PositionPanel
+              send={(cmd) => void c.runFocus(cmd)}
+              close={close}
+              onMore={drawing?.floating ? () => c.exec('picture.position') : undefined}
+            />
+          ),
+        },
+      ),
       drop(
         'picture.wrapMenu',
         'docRibbon.wrapText',
@@ -544,6 +546,16 @@ export function arrangeGroup(c: DocRibbonContext, id: string, large: boolean): R
         { ...small, ...enabled },
       ),
       drop(
+        'arrange.groupMenu',
+        'commands.arrange.group',
+        'doc.group',
+        [
+          entry('arrange.group', 'commands.arrange.group', 'arrange.group'),
+          entry('arrange.ungroup', 'commands.arrange.ungroup', 'arrange.ungroup'),
+        ],
+        { ...small, enabled: canGroup },
+      ),
+      drop(
         'picture.rotateMenu',
         'commands.picture.rotate',
         'doc.rotate',
@@ -553,7 +565,7 @@ export function arrangeGroup(c: DocRibbonContext, id: string, large: boolean): R
           entry('picture.flip.vertical', 'docR3.flipVertical'),
           entry('picture.flip.horizontal', 'docR3.flipHorizontal'),
         ],
-        { ...small, ...enabled },
+        { ...small, enabled: !!drawing && !state.edit?.format.groupTools },
       ),
     ],
   };
@@ -563,6 +575,8 @@ export function arrangeGroup(c: DocRibbonContext, id: string, large: boolean): R
 export interface DocPictureTools {
   info: PictureToolsInfo | null;
   panels: PicturePanels;
+  /** Previews of the artistic effects. */
+  artistic: () => Promise<string[] | null>;
   onResize: (width: number, height: number) => void;
 }
 
@@ -598,7 +612,7 @@ export function pictureTabGroups(c: DocRibbonContext, tools: DocPictureTools): R
         drop('picture.artistic', 'docRibbon.artistic', 'doc.artistic', [], {
           ...small,
           ...enabled,
-          menuContent: (close) => <ArtisticPanel send={send} close={close} />,
+          menuContent: (close) => <ArtisticPanel load={tools.artistic} send={send} close={close} />,
         }),
         drop('picture.transparency', 'docRibbon.transparency', 'doc.transparency', [], {
           ...small,
@@ -618,6 +632,12 @@ export function pictureTabGroups(c: DocRibbonContext, tools: DocPictureTools): R
     {
       id: 'pictureStyles',
       label: t('docRibbon.groups.pictureStyles'),
+      launcher: {
+        id: 'picture.adjust',
+        label: t('pictureTools.adjust'),
+        onSelect: () => c.exec('picture.adjust'),
+        ...enabled,
+      },
       smallColumns: true,
       items: [
         drop('picture.quickStyles', 'pictureStyles.quick', 'doc.quickStyles', [], {
@@ -645,6 +665,12 @@ export function pictureTabGroups(c: DocRibbonContext, tools: DocPictureTools): R
     {
       id: 'pictureSize',
       label: t('pictureTools.groupSize'),
+      launcher: {
+        id: 'picture.sizeDialog',
+        label: t('docRibbon.size.title'),
+        onSelect: () => c.exec('picture.sizeDialog'),
+        ...enabled,
+      },
       items: [
         drop(
           'picture.crop',
@@ -661,7 +687,7 @@ export function pictureTabGroups(c: DocRibbonContext, tools: DocPictureTools): R
           'picture.size',
           t('pictureTools.groupSize'),
           <PictureSize
-            size={info?.width && info.height ? { width: info.width, height: info.height } : null}
+            size={state.edit?.format.drawing ?? null}
             language={state.language}
             onResize={tools.onResize}
           />,

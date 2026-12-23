@@ -72,6 +72,7 @@ function context(section: object = {}) {
       onSelect: () => exec(id),
     }),
     state,
+    canGroup: false,
     run,
     runFocus: run,
     query: run,
@@ -262,16 +263,22 @@ describe('Picture Format', () => {
   const tab = (c: DocRibbonContext): RibbonTab => ({
     id: 'pictureFormat',
     label: '',
-    groups: pictureTabGroups(c, { info, panels, onResize: () => undefined }),
+    groups: pictureTabGroups(c, {
+      info,
+      panels,
+      artistic: async () => null,
+      onResize: () => undefined,
+    }),
   });
-  const withPicture = (picture: object | null) => {
+  const withPicture = (floating: boolean, more: object = {}) => {
     const r = context();
-    Object.assign(r.c.state.edit!.format, { pictureTools: true, picture });
+    const drawing = { width: 72, height: 36, rotation: 0, floating };
+    Object.assign(r.c.state.edit!.format, { pictureTools: true, drawing, ...more });
     return r;
   };
 
   it('has the groups and names of a desktop word processor, all with coloured icons', () => {
-    const { c } = withPicture(null);
+    const { c } = withPicture(false);
     const groups = tab(c).groups;
     expect(groups.map((g) => g.label)).toEqual([
       'Adjust',
@@ -295,15 +302,34 @@ describe('Picture Format', () => {
     }
   });
 
-  it('Position is a gallery for an inline picture too', () => {
-    const { c } = withPicture(null);
-    const i = find(tab(c), 'picture.positionMenu');
-    expect(i.enabled).not.toBe(false);
-    expect(i.menuContent).toBeTruthy();
-    // Without a picture (a shape): the dialog.
-    const shape = context().c;
-    expect(find(layoutTab(shape, arrangeGroup(shape, 'a', true)), 'picture.position').menu).toBe(
-      undefined,
-    );
+  it('Position is a gallery for an inline picture and for a shape, grey without an object', () => {
+    const arrange = (c: DocRibbonContext, id: string) =>
+      find(layoutTab(c, arrangeGroup(c, 'a', true)), id);
+    const shape = withPicture(true, { pictureTools: false, shapeTools: true }).c;
+    for (const c of [withPicture(false).c, shape]) {
+      const i = arrange(c, 'picture.positionMenu');
+      expect(i.enabled).toBe(true);
+      expect(i.menuContent).toBeTruthy();
+    }
+    expect(arrange(context().c, 'picture.positionMenu').enabled).toBe(false);
+  });
+
+  it('Group opens for picked objects or a group, which cannot be turned', () => {
+    const find2 = (c: DocRibbonContext, id: string) =>
+      arrangeGroup(c, 'a', true).items.find((i) => i.id === id)!;
+    const one = withPicture(true, { pictureTools: false, shapeTools: true }).c;
+    expect(find2(one, 'arrange.groupMenu').enabled).toBe(false);
+    expect(find2({ ...one, canGroup: true }, 'arrange.groupMenu').enabled).toBe(true);
+    const group = withPicture(true, { pictureTools: false, groupTools: true }).c;
+    expect(find2(group, 'arrange.groupMenu').enabled).toBe(true);
+    expect(find2(group, 'picture.rotateMenu').enabled).toBe(false);
+  });
+
+  it('Picture Styles and Size have corner buttons', () => {
+    const { c, exec } = withPicture(false);
+    const corners = tab(c).groups.flatMap((g) => (g.launcher ? [g.launcher] : []));
+    expect(corners.map((l) => l.id)).toEqual(['picture.adjust', 'picture.sizeDialog']);
+    corners[1]?.onSelect();
+    expect(exec).toHaveBeenCalledWith('picture.sizeDialog');
   });
 });

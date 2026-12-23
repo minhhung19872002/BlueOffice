@@ -84,6 +84,8 @@ describe('selection pane and alt text', () => {
   const query = (objects: DocObject[]) =>
     vi.fn(async (_: EditCommand) => ({ objects }) as unknown as EditResult);
 
+  const picks = { picked: [], onPick: () => {} };
+
   it('lists the objects, selects one and moves the selected picture', async () => {
     const run = vi.fn();
     const objects = [
@@ -93,7 +95,7 @@ describe('selection pane and alt text', () => {
         selection: { anchor: { p: 4, o: 0 }, focus: { p: 4, o: 3 } },
       }),
     ];
-    wrap(<DocSelectionPane query={query(objects)} run={run} refreshKey="a" />);
+    wrap(<DocSelectionPane query={query(objects)} run={run} refreshKey="a" {...picks} />);
     const items = await screen.findAllByTestId('selection-item');
     expect(items.map((i) => i.textContent)).toEqual(['Picture 1Logo', 'Text Box 1']);
     expect(items[0]?.getAttribute('aria-current')).toBe('true');
@@ -107,7 +109,9 @@ describe('selection pane and alt text', () => {
   });
 
   it('says when there is nothing, and an inline picture has no layer', async () => {
-    const { unmount } = wrap(<DocSelectionPane query={query([])} run={() => {}} refreshKey="a" />);
+    const { unmount } = wrap(
+      <DocSelectionPane query={query([])} run={() => {}} refreshKey="a" {...picks} />,
+    );
     expect(await screen.findByText(/no pictures/)).toBeTruthy();
     unmount();
     wrap(
@@ -115,6 +119,7 @@ describe('selection pane and alt text', () => {
         query={query([object({ selected: true, floating: false })])}
         run={() => {}}
         refreshKey="a"
+        {...picks}
       />,
     );
     await screen.findByTestId('selection-item');
@@ -136,11 +141,12 @@ describe('selection pane and alt text', () => {
         selection: { anchor: { p: 11, o: 0 }, focus: { p: 11, o: 3 } },
       }),
     ];
-    wrap(<DocSelectionPane query={query(objects)} run={run} refreshKey="a" />);
+    wrap(<DocSelectionPane query={query(objects)} run={run} refreshKey="a" {...picks} />);
     const items = await screen.findAllByTestId('selection-item');
     expect(items[0]?.textContent).toBe('Logo');
     const eyes = screen.getAllByTestId('selection-eye') as HTMLButtonElement[];
-    expect(eyes.map((e) => e.disabled)).toEqual([false, false, true]);
+    // None for the inline one: it cannot be hidden.
+    expect(eyes.length).toBe(2);
     expect(eyes[1]?.getAttribute('aria-label')).toBe('Show Picture 2');
     fireEvent.click(eyes[1]!);
     expect(run).toHaveBeenLastCalledWith({ cmd: 'setDrawingLabel', para: 9, at: 1, hidden: false });

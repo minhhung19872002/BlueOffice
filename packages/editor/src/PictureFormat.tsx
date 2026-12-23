@@ -1,6 +1,6 @@
 import { useTranslation } from '@blueoffice/i18n';
 import type { PictureCommand } from '@blueoffice/platform';
-import type { CSSProperties } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import { Field, lengthUnit } from './LayoutParagraph';
 import editorStyles from './Editor.module.css';
 import styles from './PictureStyles.module.css';
@@ -12,7 +12,7 @@ import styles from './PictureStyles.module.css';
 
 type Send = (cmd: PictureCommand) => void;
 
-/** Artistic effects (`bo_model::picture_style::ARTISTIC`, without the `artistic` prefix). */
+/** Artistic effects in the order of the engine's previews (`bo_model::picture_style::ARTISTIC`, without the `artistic` prefix). */
 export const ARTISTIC_EFFECTS = [
   'none',
   'Marker',
@@ -39,24 +39,49 @@ export const ARTISTIC_EFFECTS = [
   'PaintStrokes',
 ] as const;
 
-/** Content of Artistic Effects ▾: the effects by name. */
-export function ArtisticPanel({ send, close }: { send: Send; close: () => void }) {
+/** Content of Artistic Effects ▾: the selected picture with each effect. */
+export function ArtisticPanel({
+  load,
+  send,
+  close,
+}: {
+  /** PNG previews (base64) in the order of {@link ARTISTIC_EFFECTS}. */
+  load: () => Promise<string[] | null>;
+  send: Send;
+  close: () => void;
+}) {
   const { t } = useTranslation();
+  const [previews, setPreviews] = useState<string[]>([]);
+  useEffect(() => {
+    let live = true;
+    void load().then((r) => {
+      if (live) setPreviews(r ?? []);
+    });
+    return () => {
+      live = false;
+    };
+    // Drawn once, when the menu opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   return (
-    <div className={styles.names} role="menu" aria-label={t('docRibbon.artistic')}>
-      {ARTISTIC_EFFECTS.map((e) => (
+    <div className={styles.artistic} role="menu" aria-label={t('docRibbon.artistic')}>
+      {ARTISTIC_EFFECTS.map((e, i) => (
         <button
           key={e}
           type="button"
           role="menuitem"
           data-artistic={e}
+          title={t(`pictureStyles.artistic.${e}`)}
+          aria-label={t(`pictureStyles.artistic.${e}`)}
           onMouseDown={(ev) => ev.preventDefault()}
           onClick={() => {
             close();
             send({ cmd: 'pictureArtistic', name: e === 'none' ? 'none' : `artistic${e}` });
           }}
         >
-          {t(`pictureStyles.artistic.${e}`)}
+          {previews[i] && (
+            <img src={`data:image/png;base64,${previews[i]}`} alt="" draggable={false} />
+          )}
         </button>
       ))}
     </div>
@@ -140,7 +165,7 @@ export function PositionPanel({
   );
 }
 
-/** Size › Height and Width of the picture; the other side follows, as the picture's shape does. */
+/** Size › Height and Width of the picture or shape; the other side follows. */
 export function PictureSize({
   size,
   language,

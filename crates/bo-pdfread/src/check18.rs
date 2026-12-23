@@ -351,7 +351,13 @@ impl PdfDocument {
             pages: see,
         });
         let xmp = self.xmp18();
-        put(found("metadata", xmp.is_some(), String::new(), Vec::new()));
+        let yes = |b: bool| if b { "+".to_owned() } else { String::new() };
+        put(found(
+            "metadata",
+            xmp.is_some(),
+            yes(xmp.is_some()),
+            Vec::new(),
+        ));
         // The part and level the file says it follows: its own word, nothing checked.
         let tag = |k: &str| {
             let x = xmp.as_deref()?;
@@ -375,12 +381,8 @@ impl PdfDocument {
         };
         let ok = claim.as_deref().is_some_and(|c| c.starts_with(want));
         put(found("claim", ok, claim.unwrap_or_default(), Vec::new()));
-        put(found(
-            "fileId",
-            doc.trailer_ref().has(b"ID"),
-            String::new(),
-            Vec::new(),
-        ));
+        let id = doc.trailer_ref().has(b"ID");
+        put(found("fileId", id, yes(id), Vec::new()));
         let actions = self.actions18();
         put(found(
             "actions",
@@ -449,7 +451,7 @@ impl PdfDocument {
             String::new(),
             hidden.clone(),
         ));
-        put(fact("tagged", if info.tagged { "+" } else { "" }.into()));
+        put(fact("tagged", yes(info.tagged)));
         out
     }
 
@@ -752,6 +754,8 @@ mod tests {
         let a = d.preflight(Profile::Analysis);
         assert!(a.iter().all(|f| f.verdict == Verdict::Fact));
         assert_eq!(of(&a, "colours").detail, "DeviceCMYK, DeviceRGB");
+        assert_eq!(of(&a, "embedded").detail, "Helvetica");
+        assert_eq!(of(&a, "metadata").detail, "");
         let p = d.preflight(Profile::PdfA2);
         assert_eq!(of(&p, "embedded").verdict, Verdict::Fail);
         assert_eq!(of(&p, "embedded").detail, "Helvetica");

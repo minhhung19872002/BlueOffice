@@ -537,7 +537,13 @@ impl EditorWindow {
                 if detail.is_empty() && f.verdict == Verdict::Fact {
                     detail = self.t("pdfEditor18.none");
                 }
-                vec![verdict, self.t(&format!("{prefix}{}", f.key)), detail]
+                // A fact is named without judging it: "Fonts not embedded", not "All fonts are".
+                let name = if f.verdict == Verdict::Fact {
+                    format!("pdfEditor18.fact18.{}", f.key)
+                } else {
+                    format!("{prefix}{}", f.key)
+                };
+                vec![verdict, self.t(&name), detail]
             })
             .collect()
     }
@@ -560,7 +566,12 @@ impl EditorWindow {
         let Some(r) = row else { return };
         let mut line = String::new();
         let mut n: f32 = 0.0;
-        for w in format!("{}: {}", r[1], r[2]).split(' ') {
+        let text = if r[2].is_empty() {
+            r[1].clone()
+        } else {
+            format!("{}: {}", r[1], r[2])
+        };
+        for w in text.split(' ') {
             if line.chars().count() + w.chars().count() > 95 && n < 2.0 {
                 c.push(label(20.0, y + 22.0 * n, std::mem::take(&mut line)));
                 n += 1.0;

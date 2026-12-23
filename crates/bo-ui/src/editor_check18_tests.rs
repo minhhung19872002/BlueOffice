@@ -174,6 +174,14 @@ fn preflight_lists_what_it_found_and_saves_a_report() {
     let mut w = open(HTML);
     w.run("conv.preflight", &Fixed);
     assert_eq!(rows(&w), Vec::<String>::new());
+    // The plain analysis names facts without judging them.
+    assert!(w.c18_button("analyze18"));
+    let r = rows(&w);
+    assert!(
+        r.contains(&"Information | Fonts not embedded | None".to_owned()),
+        "{r:?}"
+    );
+    assert!(r.contains(&"Information | Tagged PDF | Yes".to_owned()));
     w.form8
         .last_mut()
         .expect("dialog")
@@ -247,4 +255,11 @@ fn a_form_is_made_of_a_file() {
     assert_eq!(name, "ask.pdf");
     let d = PdfDocument::open(bytes, standard_fonts()).expect("opens");
     assert_eq!(d.form_fields().len(), 1);
+}
+
+#[test]
+fn typed_text_is_measured_like_it_is_drawn() {
+    // 14 px interface text is drawn at 15 px; the drawn address ends at 210 px.
+    let w = crate::editor_form8::typed_w("http://localhost:8765/page.html", 14.0);
+    assert!((w - 209.7).abs() < 0.5, "{w}");
 }

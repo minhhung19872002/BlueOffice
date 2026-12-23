@@ -884,12 +884,15 @@ Khác / chưa kiểm:
   cookie hay mật khẩu. Giới hạn 50 MB, thời gian chờ đặt được từ 5 đến 600 giây. Tệp HTML trên máy cũng được. Kết quả vì vậy là chữ và bố
   cục đơn giản, không giống trang trong trình duyệt.
 - **Preflight** (`bo_pdfread::check18`): phân tích PDF và dấu hiệu PDF/A-1b, 2b, 3b (phông nhúng, không gian màu, mã hoá, XMP, output intent,
-  script, tệp đính kèm…). Hộp ghi rõ đây là dấu hiệu đọc được trong tệp, không phải chứng nhận. Lưu báo cáo thành HTML.
+  script, tệp đính kèm…). Hộp ghi rõ đây là dấu hiệu đọc được trong tệp, không phải chứng nhận. Lưu báo cáo thành HTML. Phân tích thường chỉ nêu
+  dữ kiện ("Fonts not embedded: None"), không chấm đạt hay không đạt.
 - **Thẻ Accessibility**: Full Check, Accessibility Report, Reading Order (cây thẻ của trang, chỉ xem), Set Alternate Text. Mục máy không
   tự quyết được ghi "Check by hand". Bảy lệnh còn lại xám: Autotag Document / Form Field, Setup Assistant, Reading Option, ba
   lệnh Area Reading Order.
 
 Khác bản đối chiếu: Preflight không có PDF/E, /UA, /VT, /X và không sửa tệp; Reading Order chưa kéo đổi thứ tự được. Bộ kiểm tra khả năng
 tiếp cận của bản đối chiếu không chạy (nó ghi báo cáo vào Documents của chủ máy), nên kết quả kiểm không so được.
+
+Ô nhập trong hộp thoại đo bề rộng chữ theo bảng đo của phông giao diện, nên con trỏ và vùng chọn hết đúng ở cuối chữ (trước đó cắt mất chữ cuối).
 
 Ảnh: `pdfeditor-web-page`, `pdfeditor-preflight`, `pdfeditor-accessibility`.

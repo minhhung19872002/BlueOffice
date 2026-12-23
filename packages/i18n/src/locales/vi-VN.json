@@ -14018,13 +14018,29 @@
       "lists": "Danh sách",
       "headings": "Đề mục"
     },
-    "pf": {
+    "fact18": {
       "version": "Phiên bản PDF",
       "pages": "Số trang",
-      "encryption": "Tệp không mã hoá",
+      "encryption": "Mã hoá",
       "fonts": "Số phông đã dùng",
-      "embedded": "Mọi phông đều được nhúng",
+      "embedded": "Phông chưa nhúng",
       "colours": "Không gian màu đã dùng",
+      "intent": "Output intent",
+      "transparency": "Trong suốt",
+      "metadata": "Siêu dữ liệu XMP",
+      "claim": "Phần PDF/A tệp tự ghi",
+      "fileId": "Mã nhận dạng tệp",
+      "actions": "Script và hành động bị hạn chế",
+      "attachments": "Tệp đính kèm",
+      "layers": "Lớp",
+      "lzw": "Luồng nén LZW",
+      "external": "Luồng nằm ở tệp khác",
+      "comments": "Chú thích bị ẩn hoặc không in",
+      "tagged": "PDF có thẻ"
+    },
+    "pf": {
+      "encryption": "Tệp không mã hoá",
+      "embedded": "Mọi phông đều được nhúng",
       "deviceColour": "Màu thiết bị có output intent",
       "intent": "Output intent",
       "transparency": "Không có trong suốt",
@@ -14036,8 +14052,7 @@
       "layers": "Không có lớp",
       "lzw": "Không nén LZW",
       "external": "Không có luồng nằm ở tệp khác",
-      "comments": "Chú thích hiện và in được",
-      "tagged": "PDF có thẻ"
+      "comments": "Chú thích hiện và in được"
     },
     "acc": {
       "permission": "Công cụ trợ năng được đọc chữ",

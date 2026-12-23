@@ -61,7 +61,7 @@
   white-space: nowrap;
 }
 
-.pageRow > span:first-child {
+.pageControls .pageRow > svg + span {
   min-width: 42px;
 }
 
@@ -100,10 +100,6 @@
   padding: 0;
   font-size: 12px;
   line-height: 24px;
-}
-
-.optionColumns .pageRow > span:first-child {
-  min-width: 0;
 }
 
 /* Alignment group: Orientation is as wide as the two indent buttons under it, so Wrap Text and

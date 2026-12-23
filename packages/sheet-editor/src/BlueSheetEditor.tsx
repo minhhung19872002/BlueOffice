@@ -624,6 +624,8 @@ export interface SheetEditorState {
   table: TableInfo | null;
   /** Automatic table behaviour options. */
   tableAuto: { autoExpand: boolean; autoCalc: boolean } | null;
+  /** The sheet has page breaks set by hand (§18.3.1.74 rowBreaks, §18.3.1.14 colBreaks). */
+  manualBreaks: boolean;
 }
 
 /** A file waiting for its password ([MS-OFFCRYPTO]). */
@@ -964,6 +966,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
   // Table of the active cell (SHEET-TABLE-001): the Table Design contextual tab.
   const tables = useTables(host, sheet, revision);
   const activeTable = tableAt(tables, selection.active.row, selection.active.col);
+  const manualBreaks = info?.sheets[sheet]?.manualBreaks ?? false;
   const tableAuto = useMemo(
     () => (tables ? { autoExpand: tables.autoExpand, autoCalc: tables.autoCalc } : null),
     [tables],
@@ -4836,9 +4839,16 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         col: s.selection.active.col,
         remove,
       });
-    add('page.insertBreak', pageBreak(false));
-    add('page.removeBreak', pageBreak(true));
-    add('page.resetBreaks', (s) => exec({ cmd: 'resetPageBreaks', sheet: s.sheet }));
+    // Nothing is before A1; with an object selected there is no active cell to break at.
+    const canBreak = (s: SheetEditorState) =>
+      s.hasWorkbook &&
+      selectedDrawing(s) === null &&
+      (s.selection.active.row > 0 || s.selection.active.col > 0);
+    add('page.insertBreak', pageBreak(false), { isEnabled: canBreak });
+    add('page.removeBreak', pageBreak(true), { isEnabled: canBreak });
+    add('page.resetBreaks', (s) => exec({ cmd: 'resetPageBreaks', sheet: s.sheet }), {
+      isEnabled: (s) => s.manualBreaks,
+    });
 
     // View
     const freeze = (rows: number, cols: number) => (s: SheetEditorState) =>
@@ -5138,6 +5148,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
             sparkline: sparkGroup,
             table: activeTable,
             tableAuto,
+            manualBreaks,
           }
         : null,
     [
@@ -5154,6 +5165,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       sparkGroup,
       activeTable,
       tableAuto,
+      manualBreaks,
     ],
   );
   useEffect(() => {
@@ -5697,6 +5709,20 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       e.preventDefault();
       void startEdit(false, '');
     }
+  };
+
+  /** Ctrl shortcuts also work from a slicer or a button of the window, not only in the grid. */
+  const onShellKey = (e: ReactKeyboardEvent<HTMLElement>) => {
+    const el = e.target;
+    if (e.defaultPrevented || !(e.ctrlKey || e.metaKey) || !(el instanceof HTMLElement)) return;
+    // Text boxes, dialogs and menus have their own keys (portals bubble here too).
+    if (!e.currentTarget.contains(el) || edit) return;
+    if (el.closest('input:not([type="checkbox"]), textarea, select, [contenteditable]')) return;
+    if (el.closest('[role="dialog"], [role="menu"]')) return;
+    const cmd = registry.match(e);
+    if (!cmd) return;
+    e.preventDefault();
+    run(cmd.id);
   };
 
   // Symbol picker: at the caret of the edit in progress, else appended to the active
@@ -7437,6 +7463,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       data-app="sheet"
       data-load-seq={loadSeq}
       aria-busy={loading}
+      onKeyDown={onShellKey}
     >
       <TitleBar
         app="sheet"
@@ -7479,6 +7506,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       <Ribbon
         tabs={shownTabs}
         labels={ribbonLabels(t)}
+        onFocusReleased={focusInput}
         autoActivate={AUTO_CONTEXTS}
         fileMenu={{
           label: t('ribbon.tabs.file'),

@@ -297,6 +297,9 @@ pub struct SheetInfo {
     pub protected: bool,
     /// `sheetPr/tabColor` as `RRGGBB` (§18.3.1.93).
     pub tab_color: Option<String>,
+    /// The sheet has page breaks set by hand (§18.3.1.74 rowBreaks, §18.3.1.14 colBreaks).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub manual_breaks: bool,
     /// The row / column outline drawn in the outline bar, when the sheet has one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub outline: Option<OutlineInfo>,
@@ -4449,6 +4452,8 @@ impl SheetEngine {
                             .as_ref()
                             .and_then(|c| bo_sheet::color::resolve_color(c, wb.theme.as_ref()))
                             .map(|c| format!("{:02X}{:02X}{:02X}", c.0, c.1, c.2)),
+                        manual_breaks: !ws.page_setup.row_breaks.is_empty()
+                            || !ws.page_setup.col_breaks.is_empty(),
                         outline: outline_info(ws),
                     }
                 })

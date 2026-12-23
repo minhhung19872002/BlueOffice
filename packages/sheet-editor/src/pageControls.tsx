@@ -5,6 +5,7 @@
  */
 import { useTranslation } from '@blueoffice/i18n';
 import type { PageSetupInfo, SheetCommand, SheetHost } from '@blueoffice/platform';
+import { Icon } from '@blueoffice/ui';
 import { useEffect, useState } from 'react';
 import styles from './SheetEditor.module.css';
 
@@ -46,6 +47,7 @@ export function ScaleToFit(props: Props) {
     void exec({ cmd: 'setPageSetup', sheet, fit: next[0] || next[1] ? next : null });
   const pages = (axis: 0 | 1, id: string) => (
     <label className={styles.pageRow}>
+      <Icon name={axis === 0 ? 'sheet.page.fitWidth' : 'sheet.page.fitHeight'} size={16} />
       <span>{t(axis === 0 ? 'sheetRibbon.pageWidth' : 'sheetRibbon.pageHeight')}</span>
       <select
         className={styles.ribbonBox}
@@ -76,6 +78,7 @@ export function ScaleToFit(props: Props) {
       {pages(0, 'page-fit-width')}
       {pages(1, 'page-fit-height')}
       <label className={styles.pageRow}>
+        <Icon name="sheet.page.scale" size={16} />
         <span>{t('sheetRibbon.scale')}</span>
         <input
           className={styles.ribbonBox}

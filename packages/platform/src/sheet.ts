@@ -38,6 +38,8 @@ export interface SheetSummary {
   protected: boolean;
   /** `tabColor` as `RRGGBB` (§18.3.1.93). */
   tabColor: string | null;
+  /** The sheet has page breaks set by hand (absent when it has none). */
+  manualBreaks?: boolean;
   /** The row / column outline (absent when the sheet has none). */
   outline?: SheetOutlineInfo;
 }

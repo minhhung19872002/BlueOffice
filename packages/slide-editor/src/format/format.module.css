@@ -456,3 +456,41 @@
   padding-top: 12px;
   border-top: 1px solid var(--bo-border, #d0d7de);
 }
+
+/* Paragraph › Tabs: the numbers, the list beside the alignments, the buttons under them. */
+.tabs {
+  display: grid;
+  grid-template-columns: 1fr 120px;
+  gap: 8px 20px;
+  font-size: 13px;
+}
+
+.tabs > label,
+.tabButtons {
+  grid-column: 1 / -1;
+}
+
+.tabs select {
+  min-height: 132px;
+  font: inherit;
+}
+
+.tabs fieldset {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.tabs fieldset label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+}
+
+.tabButtons {
+  display: flex;
+  gap: 8px;
+}

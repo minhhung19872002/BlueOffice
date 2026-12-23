@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BackgroundPane } from '../src/format/BackgroundPane';
 import { FormatShapePane } from '../src/format/FormatShapePane';
 import { cropOf, placeOf } from '../src/format/PicturePage';
+import { withStop } from '../src/format/TabsDialog';
 import {
   ParagraphDialog,
   ReplaceFontsDialog,
@@ -83,6 +84,42 @@ describe('Paragraph dialog', () => {
     fireEvent.click(screen.getByTestId('paragraph-ok'));
     expect(onApply.mock.calls[0]?.[0]).toMatchObject([
       { kind: 'paragraph', values: { firstLine: -36, lineExact: 24 } },
+    ]);
+  });
+});
+
+describe('Tabs', () => {
+  it('keeps one stop at a place, by position', () => {
+    const a = withStop([{ pos: 144, align: 'left' }], { pos: 72, align: 'right' });
+    expect(withStop(a, { pos: 144.2, align: 'decimal' })).toEqual([
+      { pos: 72, align: 'right' },
+      { pos: 144.2, align: 'decimal' },
+    ]);
+  });
+
+  it('sets and clears stops, applied with the Paragraph dialog', () => {
+    const onApply = vi.fn();
+    const f = { ...format, tabs: { stops: [{ pos: 36, align: 'left' }], every: 72 } };
+    show(
+      <ParagraphDialog
+        format={f as SlideFormatState}
+        onApply={onApply}
+        onClose={() => undefined}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('paragraph-tabs'));
+    fireEvent.click(screen.getByTestId('slide-tabs-clear'));
+    expect(screen.getByTestId('slide-tabs-list').childElementCount).toBe(0);
+    const pos = screen.getByTestId('slide-tabs-pos');
+    fireEvent.change(pos, { target: { value: '2' } });
+    fireEvent.blur(pos);
+    fireEvent.click(screen.getByTestId('slide-tabs-right'));
+    fireEvent.click(screen.getByTestId('slide-tabs-set'));
+    fireEvent.click(screen.getByTestId('slide-tabs-ok'));
+    expect(onApply).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('paragraph-ok'));
+    expect(onApply).toHaveBeenCalledWith([
+      { kind: 'tabs', values: { stops: [{ pos: 144, align: 'right' }], every: 72 } },
     ]);
   });
 });

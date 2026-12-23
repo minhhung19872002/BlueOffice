@@ -19247,11 +19247,13 @@
       "shrink": "Thu nhỏ chữ khi tràn",
       "resize": "Đổi cỡ hình vừa chữ"
     },
+    "tabs": "Điểm dừng tab…",
     "aligns": {
       "left": "Trái",
       "center": "Giữa",
       "right": "Phải",
-      "justify": "Đều hai bên"
+      "justify": "Đều hai bên",
+      "distribute": "Giãn đều"
     },
     "textures": {
       "paper": "Giấy",

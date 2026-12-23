@@ -2162,7 +2162,19 @@ export interface SlideShapeInfo {
   equation?: boolean;
 }
 
-export type SlideAlign = 'left' | 'center' | 'right' | 'justify';
+export type SlideAlign = 'left' | 'center' | 'right' | 'justify' | 'distribute';
+
+export type SlideTabAlign = 'left' | 'center' | 'right' | 'decimal';
+export interface SlideTabStop {
+  /** Points from the left edge of the text. */
+  pos: number;
+  align: SlideTabAlign;
+}
+/** Tab stops of a paragraph and the distance of the default ones (points). */
+export interface SlideTabs {
+  stops: SlideTabStop[];
+  every: number;
+}
 
 export interface SlideFormatState {
   hasText: boolean;
@@ -2198,6 +2210,7 @@ export interface SlideFormatState {
     spaceAfter: number | null;
     lineExact: number | null;
   };
+  tabs?: SlideTabs;
 }
 
 /** Text being edited inside a shape (offsets in UTF-16 code units). */
@@ -2254,6 +2267,8 @@ export type SlideTextFormat =
         lineExact: number | null;
       };
     }
+  /** The tab stops, replacing those there are. */
+  | { kind: 'tabs'; values: SlideTabs }
   /** Proofing language (BCP 47); `null` = do not check spelling. */
   | { kind: 'lang'; lang: string | null }
   /** Text Shadow (outer shadow in the run's effects); toggles without `value`. */

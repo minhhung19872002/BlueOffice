@@ -19247,11 +19247,13 @@
       "shrink": "Shrink text on overflow",
       "resize": "Resize shape to fit text"
     },
+    "tabs": "Tabs…",
     "aligns": {
       "left": "Left",
       "center": "Centered",
       "right": "Right",
-      "justify": "Justified"
+      "justify": "Justified",
+      "distribute": "Distributed"
     },
     "textures": {
       "paper": "Paper",

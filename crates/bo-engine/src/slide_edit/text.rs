@@ -366,6 +366,11 @@ pub enum TextFormat {
         /// The values.
         values: ParaValues,
     },
+    /// Tab stops (§21.1.2.2.14 tabLst) and the distance of the default ones.
+    Tabs {
+        /// The stops.
+        values: super::tabs::TabValues,
+    },
     /// Superscript / subscript (§21.1.2.3.9 rPr@baseline, ST_Percentage): positive raises,
     /// negative lowers, 0 puts the text back on the line.
     Baseline {
@@ -414,6 +419,7 @@ impl TextFormat {
                 | TextFormat::Level { .. }
                 | TextFormat::LineSpacing { .. }
                 | TextFormat::Paragraph { .. }
+                | TextFormat::Tabs { .. }
                 | TextFormat::Body { .. }
         )
     }
@@ -431,6 +437,8 @@ pub enum Align {
     Right,
     /// `just` (and the other justified variants).
     Justify,
+    /// `dist`: every line, also between the letters.
+    Distribute,
 }
 
 impl Align {
@@ -440,6 +448,7 @@ impl Align {
             Align::Center => "ctr",
             Align::Right => "r",
             Align::Justify => "just",
+            Align::Distribute => "dist",
         }
     }
     /// Alignment of an `algn` attribute value (left when absent or unknown).
@@ -447,7 +456,8 @@ impl Align {
         match code {
             Some("ctr") => Align::Center,
             Some("r") => Align::Right,
-            Some("just" | "dist" | "justLow" | "thaiDist") => Align::Justify,
+            Some("just" | "justLow") => Align::Justify,
+            Some("dist" | "thaiDist") => Align::Distribute,
             _ => Align::Left,
         }
     }
@@ -501,6 +511,9 @@ pub struct FormatState {
     /// before / after (§21.1.2.2.10 spcBef / spcAft as points) and an exact line spacing.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub paragraph: Option<ParaValues>,
+    /// Tab stops of the paragraph.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tabs: Option<super::tabs::TabValues>,
 }
 
 /// Paragraph indents and spacing in points (Paragraph dialog).
@@ -826,6 +839,7 @@ fn para_change(p: &mut Paragraph, f: &TextFormat, state: &FormatState) {
             let pct = (value.clamp(0.1, 10.0) * 100_000.0).round() as i32;
             pp.ln_spc = Some(Spacing::Percent(pct));
         }
+        TextFormat::Tabs { values } => values.apply(pp),
         TextFormat::Paragraph { values: v } => {
             // ST_Coordinate32 EMU for marL (0–51 206 400) / indent (±51 206 400).
             let emu = |pt: f64| (pt * 12_700.0).round() as i64;

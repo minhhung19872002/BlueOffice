@@ -65,6 +65,7 @@ pub mod smartart;
 pub mod spell;
 pub mod style_cmds;
 pub mod table;
+pub mod tabs;
 pub mod text;
 pub mod textures;
 mod to_smartart;
@@ -2150,6 +2151,7 @@ fn format_state_at(
         // Effects are not merged by the style stack: the run's own properties.
         shadow: text::has_shadow(&rpr),
         paragraph: Some(para_values(&ppr)),
+        tabs: Some(tabs::TabValues::of(&ppr)),
     }
 }
 

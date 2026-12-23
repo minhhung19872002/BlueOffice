@@ -319,6 +319,14 @@ test('BlueSlide: ribbon, File screen, dialogs, task panes, themes', async ({ pag
   await page.mouse.click(o.x + o.width * 0.48, o.y + o.height * 0.3);
   await expect(page.getByTestId('selection-box')).toHaveCount(1);
   await scanDialog(page, 'slide Paragraph', () => run(page, 'Trang đầu', 'format.paragraphDialog'));
+  await scanDialog(page, 'slide Tabs', async () => {
+    await run(page, 'Trang đầu', 'format.paragraphDialog');
+    await page.getByTestId('paragraph-tabs').click();
+    await expect(page.getByTestId('slide-tabs')).toBeVisible();
+  });
+  // Esc closed the upper one only.
+  await closeWithEscape(page);
+  await expect(page.getByTestId('paragraph-dialog')).toHaveCount(0);
   await run(page, 'Trang đầu', 'format.shapePane');
   for (const kind of ['pattern', 'gradient', 'solid']) {
     await page.getByTestId(`format-fill-${kind}`).click();

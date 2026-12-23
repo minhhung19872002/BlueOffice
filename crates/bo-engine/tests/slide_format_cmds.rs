@@ -478,6 +478,34 @@ fn text_takes_theme_colours_and_follows_the_theme() {
     assert_eq!(xml.matches("<a:lumMod val=\"60000\"/>").count(), 4);
 }
 
+#[test]
+fn a_paragraph_takes_tab_stops_and_is_distributed() {
+    let mut e = open();
+    a_rect(&mut e);
+    run(&mut e, &json!({"cmd":"setText","text":"a\tb"}));
+    let tabs = json!({"stops":[{"pos":144.0,"align":"decimal"},{"pos":72.0,"align":"right"}],"every":36.0});
+    run(
+        &mut e,
+        &json!({"cmd":"formatText","format":{"kind":"tabs","values":tabs}}),
+    );
+    run(
+        &mut e,
+        &json!({"cmd":"formatText","format":{"kind":"align","align":"distribute"}}),
+    );
+    let f = run(&mut e, &json!({"cmd":"state"}))["format"].clone();
+    assert_eq!(f["align"], "distribute");
+    assert_eq!(
+        f["tabs"],
+        json!({"stops":[{"pos":72.0,"align":"right"},{"pos":144.0,"align":"decimal"}],"every":36.0})
+    );
+    let xml = slide_xml(&e);
+    assert!(
+        xml.contains("<a:tabLst><a:tab pos=\"914400\" algn=\"r\"/><a:tab pos=\"1828800\" algn=\"dec\"/></a:tabLst>"),
+        "{xml}"
+    );
+    assert!(xml.contains("algn=\"dist\"") && xml.contains("defTabSz=\"457200\""));
+}
+
 /// XML of the first slide as saved.
 fn slide_xml(e: &Engine) -> String {
     let bytes = e.save_pptx().unwrap();

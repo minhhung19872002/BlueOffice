@@ -224,6 +224,12 @@ test('BlueSheet: timeline levels, a new timeline and pivot chart filter buttons'
   await expect(await valueOf(page, 'B4')).toHaveValue('5060');
 
   // Delete the timeline of the file: the date filter goes (all years, without Bắc: 11000).
+  // The new chart lies over the timeline, as the last object drawn: send it to the back first.
+  await page.getByTestId('sheet-canvas').click({ position: { x: 480, y: 250 } });
+  await expect(page.getByTestId('chart-selection')).toBeVisible();
+  await page.getByRole('tab', { name: 'Bố cục trang' }).click();
+  await page.getByTestId('arrange.backward-menu').click();
+  await page.locator('[data-command="arrange.back"]').click();
   await page.getByTestId('timeline').getByTestId('timeline-delete').click();
   await expect(page.getByTestId('timeline')).toHaveCount(0);
   await expect(await valueOf(page, 'B4')).toHaveValue('11000');

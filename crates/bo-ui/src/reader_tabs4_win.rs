@@ -24,7 +24,6 @@ pub(crate) enum Tool4 {
 }
 
 /// Field highlight of the Form tab (the reference's light blue).
-const FIELD_HIGHLIGHT: Rgba = Rgba(204, 215, 255, 110);
 /// Rubber band of Area Highlight / Custom Stamp.
 const BAND: Rgba = Rgba(0x1f, 0x5f, 0xbf, 255);
 /// Area highlight colour (the reference's yellow).
@@ -232,7 +231,6 @@ impl ReaderWindow {
                 let r = self.control_rect("menu.formSettings").unwrap_or([0.0; 4]);
                 self.menu = Some((self.reader_menu(items, r), "menu.formSettings"));
             }
-            "form.highlight" => self.tabs4.highlight_fields = !self.tabs4.highlight_fields,
             "prot.validate" => self.validate_signatures(),
             "menu.commentSort" => {
                 let items = [
@@ -775,25 +773,8 @@ impl ReaderWindow {
         h + self.px(10.0)
     }
 
-    /// Field shading, the rubber band and the field text dialog.
+    /// The rubber band and the field text dialog.
     pub(crate) fn paint_tabs4(&self, p: &mut dyn Painter) {
-        let d = self.doc_rect;
-        if let Some(t) = self.tabs.get(self.active) {
-            // BlueReader draws the highlight under the fields with the page (round 11).
-            if self.tabs4.highlight_fields && !self.tint11_on() {
-                p.push_clip(d[0], d[1], d[2], d[3]);
-                let shown = t.view.visible_pages();
-                for f in t.view.doc().form_fields() {
-                    if !shown.contains(&f.page) || f.kind == FieldKind::Button {
-                        continue;
-                    }
-                    if let Some(r) = t.view.doc_rect_to_window(f.page, f.rect) {
-                        p.fill_rect(r[0], r[1], r[2], r[3], FIELD_HIGHLIGHT);
-                    }
-                }
-                p.pop_clip();
-            }
-        }
         if let (Some((x0, y0, x1, y1)), Some(tool)) = (self.tabs4.drag, &self.tabs4.tool) {
             if *tool != Tool4::Eraser {
                 let (l, t, r, b) = (x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1));

@@ -5,7 +5,7 @@
 //! page content, widgets and the AcroForm removed).
 use crate::interp::{mul, IDENTITY, M};
 use crate::{page_matrix, resolve, text_string, PdfDocument};
-use lopdf::{Dictionary, Object, ObjectId, Stream, StringFormat};
+use lopdf::{Dictionary, Object, ObjectId, StringFormat};
 use std::collections::HashMap;
 
 /// Kind of a form field.
@@ -109,16 +109,6 @@ fn rect_of(doc: &crate::store::Document, d: &Dictionary) -> Option<[f32; 4]> {
     Some([x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1)])
 }
 
-fn hex(bytes: &[u8]) -> String {
-    use std::fmt::Write as _;
-    let mut s = String::from("<");
-    for b in bytes {
-        let _ = write!(s, "{b:02X}");
-    }
-    s.push('>');
-    s
-}
-
 impl PdfDocument {
     /// Widgets of every form field, in field tree order.
     pub fn form_fields(&self) -> Vec<FormField> {
@@ -213,9 +203,8 @@ impl PdfDocument {
                 Some(b"Sig") => FieldKind::Signature,
                 _ => continue,
             };
-            let value = field_attr(doc, id, b"V")
-                .map(|v| obj_text(&v))
-                .unwrap_or_default();
+            let v = field_attr(doc, id, b"V");
+            let value = v.as_ref().map(obj_text).unwrap_or_default();
             let options: Vec<String> = field_attr(doc, id, b"Opt")
                 .and_then(|o| o.as_array().ok().cloned())
                 .map(|a| {
@@ -245,9 +234,10 @@ impl PdfDocument {
                 let rect = crate::device_rect(page_matrix(info.crop, info.rotate), r);
                 let on = on_state(doc, wd);
                 let checked = matches!(kind, FieldKind::CheckBox | FieldKind::Radio)
-                    && get(doc, wd, b"AS")
-                        .and_then(|a| a.as_name().ok())
-                        .is_some_and(|a| Some(a) == on.as_deref());
+                    && match on.as_deref() {
+                        Some(s) => get(doc, wd, b"AS").and_then(|a| a.as_name().ok()) == Some(s),
+                        None => crate::widget_look15::marked(doc, wd, kind, v.as_ref()),
+                    };
                 out.push(FormField {
                     name: name.clone(),
                     kind,
@@ -267,90 +257,6 @@ impl PdfDocument {
         out
     }
 
-    /// A text appearance for a widget of `w` × `h` points showing `value`.
-    fn text_appearance(
-        &mut self,
-        w: f32,
-        h: f32,
-        value: &str,
-        size: f32,
-        multiline: bool,
-    ) -> Result<ObjectId, String> {
-        let mut content = String::from("/Tx BMC\n");
-        let mut res = Dictionary::new();
-        if !value.is_empty() {
-            let size = if size > 0.0 {
-                size
-            } else if multiline {
-                10.0
-            } else {
-                (h * 0.7).clamp(4.0, 12.0)
-            };
-            let (font, _) = self.embed_text(crate::fallback::SANS, "")?;
-            let mut fonts = Dictionary::new();
-            fonts.set("BoF", Object::Reference(font));
-            res.set("Font", fonts);
-            let lines: Vec<&str> = if multiline {
-                value.lines().collect()
-            } else {
-                vec![value.lines().next().unwrap_or("")]
-            };
-            let first_y = if multiline {
-                h - 2.0 - size
-            } else {
-                (h - size * 0.7) / 2.0
-            };
-            content.push_str(&format!(
-                "q 1 1 {} {} re W n BT /BoF {size} Tf 0 g {} TL 2 {first_y} Td\n",
-                w - 2.0,
-                h - 2.0,
-                size * 1.15
-            ));
-            for (k, line) in lines.iter().enumerate() {
-                let (_, bytes) = self.embed_text(crate::fallback::SANS, line)?;
-                if k > 0 {
-                    content.push_str("T* ");
-                }
-                content.push_str(&hex(&bytes));
-                content.push_str(" Tj\n");
-            }
-            content.push_str("ET Q\n");
-        }
-        content.push_str("EMC\n");
-        let mut d = Dictionary::new();
-        d.set("Type", Object::Name(b"XObject".to_vec()));
-        d.set("Subtype", Object::Name(b"Form".to_vec()));
-        d.set(
-            "BBox",
-            vec![0.into(), 0.into(), Object::Real(w), Object::Real(h)],
-        );
-        d.set("Resources", res);
-        Ok(self.add(Object::Stream(Stream::new(d, content.into_bytes()))))
-    }
-
-    /// Font size from a widget's default appearance string (`/Helv 12 Tf`; 0 = auto).
-    fn da_size(&self, f: &FormField) -> f32 {
-        let da = field_attr(&self.doc, f.widget, b"DA")
-            .or_else(|| field_attr(&self.doc, f.field, b"DA"))
-            .map(|o| obj_text(&o))
-            .unwrap_or_default();
-        let parts: Vec<&str> = da.split_whitespace().collect();
-        parts
-            .iter()
-            .position(|p| *p == "Tf")
-            .and_then(|i| i.checked_sub(1))
-            .and_then(|i| parts[i].parse().ok())
-            .unwrap_or(0.0)
-    }
-
-    fn widget_size(&self, widget: ObjectId) -> (f32, f32) {
-        self.doc
-            .get_dictionary(widget)
-            .ok()
-            .and_then(|d| rect_of(&self.doc, d))
-            .map_or((100.0, 20.0), |r| (r[2] - r[0], r[3] - r[1]))
-    }
-
     /// Set a text or choice field's value (every widget of the field gets a new appearance).
     pub fn set_field_text(&mut self, f: &FormField, value: &str) -> Result<(), String> {
         if f.read_only {
@@ -361,6 +267,8 @@ impl PdfDocument {
             self.touch(f.field);
             if let Ok(d) = self.doc.get_dictionary_mut(f.field) {
                 d.set("V", text_obj(value));
+                // The chosen rows' indices follow the value (§12.7.5.4 Table 234).
+                d.remove(b"I");
             }
             let widgets: Vec<FormField> = self
                 .form_fields()
@@ -368,15 +276,7 @@ impl PdfDocument {
                 .filter(|x| x.field == f.field)
                 .collect();
             for w in widgets {
-                let (ww, hh) = self.widget_size(w.widget);
-                let size = self.da_size(&w);
-                let ap = self.text_appearance(ww, hh, value, size, w.multiline)?;
-                self.touch(w.widget);
-                if let Ok(d) = self.doc.get_dictionary_mut(w.widget) {
-                    let mut apd = Dictionary::new();
-                    apd.set("N", Object::Reference(ap));
-                    d.set("AP", apd);
-                }
+                self.widget_appearance15(w.widget, b"")?;
             }
             Ok(())
         })();
@@ -389,13 +289,35 @@ impl PdfDocument {
         if f.read_only {
             return Err("the field is read-only".into());
         }
-        let state = f.on_state.clone().unwrap_or_else(|| b"Yes".to_vec());
         self.begin("fill field");
-        let widgets: Vec<FormField> = self
-            .form_fields()
-            .into_iter()
-            .filter(|x| x.field == f.field)
-            .collect();
+        let of_field = |me: &Self| -> Vec<FormField> {
+            me.form_fields()
+                .into_iter()
+                .filter(|x| x.field == f.field)
+                .collect()
+        };
+        let mut widgets = of_field(self);
+        // A button without appearance states gets them: a check box `Yes`, radio buttons their
+        // place in the group (§12.7.5.2.3, §12.7.5.2.4).
+        let mut made = false;
+        for (i, w) in widgets.iter().enumerate() {
+            if w.on_state.is_none() {
+                let name = if w.kind == FieldKind::Radio {
+                    i.to_string()
+                } else {
+                    "Yes".to_owned()
+                };
+                made |= self.widget_appearance15(w.widget, name.as_bytes()).is_ok();
+            }
+        }
+        if made {
+            widgets = of_field(self);
+        }
+        let state = widgets
+            .iter()
+            .find(|w| w.widget == f.widget)
+            .and_then(|w| w.on_state.clone())
+            .unwrap_or_else(|| b"Yes".to_vec());
         let value = if on { state.clone() } else { b"Off".to_vec() };
         self.touch(f.field);
         if let Ok(d) = self.doc.get_dictionary_mut(f.field) {
@@ -425,20 +347,14 @@ impl PdfDocument {
             for f in &fields {
                 match f.kind {
                     FieldKind::Text | FieldKind::Combo | FieldKind::List => {
-                        if !f.value.is_empty() {
+                        if field_attr(&self.doc, f.field, b"V").is_some() {
                             self.touch(f.field);
                             if let Ok(d) = self.doc.get_dictionary_mut(f.field) {
                                 d.remove(b"V");
-                            }
-                            let (w, h) = self.widget_size(f.widget);
-                            let ap = self.text_appearance(w, h, "", 0.0, false)?;
-                            self.touch(f.widget);
-                            if let Ok(d) = self.doc.get_dictionary_mut(f.widget) {
-                                let mut apd = Dictionary::new();
-                                apd.set("N", Object::Reference(ap));
-                                d.set("AP", apd);
+                                d.remove(b"I");
                             }
                         }
+                        self.widget_appearance15(f.widget, b"")?;
                     }
                     FieldKind::CheckBox | FieldKind::Radio => {
                         self.touch(f.field);
@@ -468,6 +384,12 @@ impl PdfDocument {
         }
         self.begin("flatten form");
         let r = (|| {
+            for f in &fields {
+                if self.lacks_appearance15(f.widget) {
+                    let on = f.on_state.clone().unwrap_or_else(|| b"Yes".to_vec());
+                    self.widget_appearance15(f.widget, &on)?;
+                }
+            }
             let mut by_page: HashMap<usize, Vec<FormField>> = HashMap::new();
             for f in fields {
                 by_page.entry(f.page).or_default().push(f);

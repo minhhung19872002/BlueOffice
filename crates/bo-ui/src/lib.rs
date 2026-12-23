@@ -86,6 +86,9 @@ mod editor_five;
 mod editor_five_tests;
 mod editor_form8;
 mod editor_format;
+mod editor_format16;
+#[cfg(test)]
+mod editor_format16_tests;
 #[cfg(test)]
 mod editor_format_tests;
 mod editor_frames11;

@@ -171,7 +171,6 @@ impl EditorWindow {
             "cmt8.props" => {
                 self.comment_pane8 = !self.comment_pane8;
                 self.format_open8 = true;
-                self.format_closed = false;
                 self.sync_format();
             }
             _ => return false,

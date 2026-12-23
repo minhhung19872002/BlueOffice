@@ -26,6 +26,7 @@ export const DOC_READ_COMMANDS: ReadonlySet<string> = new Set([
   'state',
   'selectAll',
   'setSelection',
+  'selectDrawing',
   'click',
   'dragTo',
   'move',
@@ -138,6 +139,7 @@ export const SLIDE_READ_COMMANDS: ReadonlySet<string> = new Set([
   'styleGallery',
   'fontsUsed',
   'shapeFormat',
+  'paintPalette',
 ]);
 
 /** BlueSheet `exec` commands that only read. */

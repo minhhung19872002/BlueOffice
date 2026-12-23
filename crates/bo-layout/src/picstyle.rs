@@ -404,6 +404,7 @@ mod tests {
 
     fn picture(format: PictureFormat) -> Image {
         Image {
+            label: None,
             media: "/word/media/image1.png".into(),
             width: bo_model::Emu::from_pt(150.0),
             height: bo_model::Emu::from_pt(100.0),

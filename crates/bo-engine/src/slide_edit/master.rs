@@ -1678,12 +1678,12 @@ fn gradient_fill(
     }))
 }
 
-/// Options of a picture background.
-struct PictureOpts {
-    tile: Option<BackgroundTile>,
-    offsets: Option<[f64; 4]>,
-    transparency: f64,
-    rotate: Option<bool>,
+/// Options of a picture fill, of a background or a shape.
+pub(super) struct PictureOpts {
+    pub(super) tile: Option<BackgroundTile>,
+    pub(super) offsets: Option<[f64; 4]>,
+    pub(super) transparency: f64,
+    pub(super) rotate: Option<bool>,
 }
 
 /// The relationship a slide's own picture background uses.
@@ -1697,32 +1697,8 @@ fn background_rid(slide: &Slide) -> Option<String> {
     }
 }
 
-/// Picture or texture background (§20.1.8.14 blipFill in §19.3.1.2 bgPr).
-fn picture_background(
-    tx: &mut Tx<'_>,
-    sel: &SlideSel,
-    data: Option<&str>,
-    opts: &PictureOpts,
-    all: bool,
-) -> R<()> {
-    use super::picture::{add_part, add_rel, rel_part};
-    let cur = sel.slide;
-    let part = match data {
-        Some(d) => {
-            let bytes =
-                crate::picture_tools::decode_data(d).ok_or(EditError::Refused("badImage"))?;
-            let (img, ext, mime) =
-                crate::picture_tools::drawable(bytes).ok_or(EditError::Refused("badImage"))?;
-            add_part(tx, img, ext, mime)?
-        }
-        None => tx
-            .pres
-            .slides
-            .get(cur)
-            .and_then(background_rid)
-            .and_then(|rid| rel_part(tx.pres, cur, &rid))
-            .ok_or(EditError::Refused("noPicture"))?,
-    };
+/// A picture fill (§20.1.8.14 blipFill) with these options; it has no picture yet.
+pub(super) fn picture_blip(opts: &PictureOpts) -> R<bo_model::slide::BlipFill> {
     let mut blip = bo_model::slide::BlipFill {
         rot_with_shape: Some(opts.rotate.unwrap_or(true)),
         ..bo_model::slide::BlipFill::default()
@@ -1772,6 +1748,36 @@ fn picture_background(
             .filter(|o| o.iter().any(|v| *v != 0))
             .map(Box::new);
     }
+    Ok(blip)
+}
+
+/// Picture or texture background (§20.1.8.14 blipFill in §19.3.1.2 bgPr).
+fn picture_background(
+    tx: &mut Tx<'_>,
+    sel: &SlideSel,
+    data: Option<&str>,
+    opts: &PictureOpts,
+    all: bool,
+) -> R<()> {
+    use super::picture::{add_part, add_rel, rel_part};
+    let cur = sel.slide;
+    let part = match data {
+        Some(d) => {
+            let bytes =
+                crate::picture_tools::decode_data(d).ok_or(EditError::Refused("badImage"))?;
+            let (img, ext, mime) =
+                crate::picture_tools::drawable(bytes).ok_or(EditError::Refused("badImage"))?;
+            add_part(tx, img, ext, mime)?
+        }
+        None => tx
+            .pres
+            .slides
+            .get(cur)
+            .and_then(background_rid)
+            .and_then(|rid| rel_part(tx.pres, cur, &rid))
+            .ok_or(EditError::Refused("noPicture"))?,
+    };
+    let blip = picture_blip(opts)?;
     let indices: Vec<usize> = if all {
         (0..tx.pres.slides.len()).collect()
     } else {
@@ -1816,7 +1822,7 @@ fn picture_background(
 
 /// Remove relationship `rid` of slide `i` (and its part) when nothing on the slide
 /// refers to it any more.
-fn drop_rel_if_unused(tx: &mut Tx<'_>, i: usize, rid: &str) -> R<()> {
+pub(super) fn drop_rel_if_unused(tx: &mut Tx<'_>, i: usize, rid: &str) -> R<()> {
     let Some(s) = tx.pres.slides.get(i) else {
         return Ok(());
     };

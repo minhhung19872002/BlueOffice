@@ -422,10 +422,10 @@ impl EditorWindow {
             }
             "form.settings" => {
                 // Round 11: the reference's two rows, Highlight Fields ticked while on.
-                let on = if self.x.highlight_fields {
-                    vec![0]
-                } else {
+                let on = if self.x.plain_fields {
                     Vec::new()
+                } else {
+                    vec![0]
                 };
                 self.menu11(
                     &[

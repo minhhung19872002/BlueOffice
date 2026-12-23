@@ -13,7 +13,7 @@ import {
 } from 'react';
 import { useDensity } from './density';
 import { hasIcon, Icon } from './icons';
-import { Popover } from './Popover';
+import { FoldedGroupContext, Popover } from './Popover';
 import styles from './Ribbon.module.css';
 import {
   breakName,
@@ -127,6 +127,8 @@ export interface RibbonLauncher {
   /** Accessible name and tooltip. */
   label: string;
   onSelect: () => void;
+  /** Left out: usable. */
+  enabled?: boolean;
 }
 
 function LauncherButton({ launcher, onDone }: { launcher: RibbonLauncher; onDone?: () => void }) {
@@ -137,9 +139,11 @@ function LauncherButton({ launcher, onDone }: { launcher: RibbonLauncher; onDone
       data-command={launcher.id}
       data-launcher="true"
       aria-label={launcher.label}
+      aria-disabled={launcher.enabled === false}
       title={launcher.label}
       onMouseDown={(e) => e.preventDefault()}
       onClick={() => {
+        if (launcher.enabled === false) return;
         launcher.onSelect();
         onDone?.();
       }}
@@ -544,7 +548,7 @@ function GroupMenu({ group, close }: { group: RibbonGroup; close: () => void }) 
       {group.items.map((i) =>
         i.render ? (
           <div key={i.id} className={styles.control} data-control={i.id}>
-            {i.render}
+            <FoldedGroupContext.Provider value={close}>{i.render}</FoldedGroupContext.Provider>
           </div>
         ) : i.menuContent ? (
           <DropButton
@@ -576,6 +580,7 @@ function GroupMenu({ group, close }: { group: RibbonGroup; close: () => void }) 
             id: group.launcher.id,
             label: group.launcher.label,
             onSelect: group.launcher.onSelect,
+            enabled: group.launcher.enabled,
           }}
           mode="menu"
           onDone={close}

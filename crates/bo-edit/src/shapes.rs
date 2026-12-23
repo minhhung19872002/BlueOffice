@@ -224,6 +224,7 @@ impl Session {
             let (_, _, atoms) = tx.atoms(at.para)?;
             let props = para::props_at(&atoms, at.offset);
             let img = Image {
+                label: None,
                 media: String::new(),
                 width: Emu(width.max(12_700)),
                 height: Emu(height.max(12_700)),

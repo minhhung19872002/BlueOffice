@@ -26,6 +26,7 @@ pub mod comments;
 pub mod connect;
 pub mod designer;
 pub mod effects;
+mod fill_placeholder;
 mod font_scale;
 pub mod freeform;
 pub mod geom;
@@ -56,6 +57,7 @@ pub mod reuse;
 pub mod rich;
 pub mod sections;
 pub mod shape_box;
+pub mod shape_paint;
 pub mod shape_props;
 pub mod show;
 pub mod smartart;
@@ -1304,6 +1306,10 @@ pub struct SlideEditResult {
     /// How the prompt of each empty placeholder is written.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub placeholder_looks: Vec<prompts::PromptLook>,
+    /// Shape id of each of them; `None` where another object lies over its middle, so nothing
+    /// can be put into it with a click.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub placeholder_ids: Vec<Option<u32>>,
     /// Slides whose display list changed.
     pub dirty: Vec<usize>,
     /// The slide list changed (count or order).
@@ -1461,6 +1467,9 @@ pub struct SlideEditResult {
     /// Answer of `shapeFormat`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shape_format: Option<Box<shape_box::ShapeFormat>>,
+    /// Answer of `paintPalette`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub paint_palette: Option<Box<shape_paint::PaintPalette>>,
 }
 
 /// System clipboard content of a copy: plain text and a PNG (base64).
@@ -2134,6 +2143,31 @@ fn format_state_at(
         shadow: text::has_shadow(&rpr),
         paragraph: Some(para_values(&ppr)),
     }
+}
+
+/// Effective fill and outline of the first run of a shape's text.
+fn text_fill_line(
+    pres: &Presentation,
+    slide: usize,
+    s: &bo_model::slide::Shape,
+) -> (Option<Fill>, Option<bo_model::slide::Line>) {
+    let Some(p) = s.text.as_ref().and_then(|t| t.paragraphs.first()) else {
+        return (None, None);
+    };
+    let level = Level::Slide(slide);
+    let ch = chain(pres, level, s);
+    let stack = TextStyleStack::new(pres, level, &ch);
+    let own = p
+        .runs
+        .iter()
+        .find_map(|r| match r {
+            TextRun::Run { props, .. } => Some(props.clone()),
+            _ => None,
+        })
+        .or_else(|| p.end_props.clone())
+        .unwrap_or_default();
+    let r = TextStyleStack::run(&stack.paragraph(p), &own);
+    (r.fill, r.line)
 }
 
 /// Effective indents and spacing of a paragraph in points (Paragraph dialog).
@@ -6123,6 +6157,7 @@ impl Engine {
         };
         let mut placeholder_prompts = Vec::new();
         let mut placeholder_looks = Vec::new();
+        let mut placeholder_ids = Vec::new();
         // A handout / notes master page outlines every placeholder, filled or not
         // (reference: the date and page number boxes are dashed too).
         let all_outlined = ed.page.is_some();
@@ -6137,6 +6172,8 @@ impl Engine {
                     s.nv.placeholder.as_ref().map(|ph| {
                         placeholder_prompts.push(custom_prompt(pres, slide, ph));
                         placeholder_looks.push(prompts::look(pres, slide, s));
+                        placeholder_ids
+                            .push(prompts::is_open(pres, slide, &placed, p).then_some(p.id));
                         // A filled one (master page only) gets no prompt: kind "filled".
                         let kind = if empty {
                             ph.kind.clone().unwrap_or_else(|| "obj".to_owned())
@@ -6162,6 +6199,7 @@ impl Engine {
             placeholder_kinds,
             placeholder_prompts,
             placeholder_looks,
+            placeholder_ids,
             dirty,
             slides_changed: out.all,
             modified: ed.is_modified() || self.sec.dirty(),
@@ -6248,6 +6286,7 @@ impl Engine {
             style_gallery: None,
             fonts_used: None,
             shape_format: None,
+            paint_palette: None,
         })
     }
 }

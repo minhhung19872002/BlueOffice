@@ -176,7 +176,7 @@ fn push_child(parent: &mut XmlElement, child: XmlElement) {
 
 /// Replace (or remove, `new = None`) effect `name` in an effect list, keeping the
 /// §20.1.8.26 CT_EffectList order.
-fn set_effect(list: &mut Vec<Effect>, name: &str, new: Option<XmlElement>) {
+pub(super) fn set_effect(list: &mut Vec<Effect>, name: &str, new: Option<XmlElement>) {
     let name_of = |e: &Effect| match e {
         Effect::OuterShadow(_) => "a:outerShdw".to_owned(),
         Effect::Glow(_) => "a:glow".to_owned(),

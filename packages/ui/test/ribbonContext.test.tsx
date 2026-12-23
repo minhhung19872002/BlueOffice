@@ -6,6 +6,7 @@ import {
   decideActiveTab,
   EMPTY_TRACKER,
   getRibbonPrefs,
+  Popover,
   Ribbon,
   setRibbonPrefs,
   simplifiedItems,
@@ -175,6 +176,40 @@ describe('simplified and collapsed ribbon', () => {
     fireEvent.click(screen.getByTestId('ribbon-group-more-font'));
     const menu = screen.getByTestId('ribbon-group-more-font-panel');
     expect(menu.querySelectorAll('button[data-command]')).toHaveLength(2);
+  });
+
+  it('a choice in a menu inside a folded group closes the group too', () => {
+    const inner = (testId: string) => (
+      <Popover label={testId} trigger={testId} testId={testId}>
+        {(close) => (
+          <>
+            <button type="button" onClick={close}>
+              choose {testId}
+            </button>
+            {testId === 'outer' && inner('nested')}
+          </>
+        )}
+      </Popover>
+    );
+    const g: RibbonGroup = {
+      ...group('pages', 4),
+      items: [
+        ...group('pages', 3).items,
+        { id: 'pages.menu', label: 'menu', onSelect: noop, render: inner('outer') },
+      ],
+    };
+    setRibbonPrefs({ simplified: true });
+    render(<Ribbon tabs={[{ id: 'home', label: 'Home', groups: [g] }]} labels={labels} />);
+    fireEvent.click(screen.getByTestId('ribbon-group-more-pages'));
+    fireEvent.click(screen.getByTestId('outer'));
+    // A menu inside the menu closes only itself.
+    fireEvent.click(screen.getByTestId('nested'));
+    fireEvent.click(screen.getByText('choose nested'));
+    expect(screen.queryByTestId('nested-panel')).toBeNull();
+    expect(screen.getByTestId('outer-panel')).toBeTruthy();
+    fireEvent.click(screen.getByText('choose outer'));
+    expect(screen.queryByTestId('outer-panel')).toBeNull();
+    expect(screen.queryByTestId('ribbon-group-more-pages-panel')).toBeNull();
   });
 
   it('remembers the mode and collapses / expands with Ctrl+F1', () => {

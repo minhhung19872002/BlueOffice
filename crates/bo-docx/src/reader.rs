@@ -1552,6 +1552,7 @@ fn ole_object(
         media.insert(media_name.clone(), Arc::new(data));
     }
     Some(Image {
+        label: None,
         media: media_name,
         width: o.width,
         height: o.height,
@@ -1892,6 +1893,7 @@ fn drawing_shape(
             art.picture = Some(media_name);
         }
         Image {
+            label: None,
             media: String::new(),
             width: w,
             height: h,
@@ -1949,6 +1951,7 @@ fn read_drawing_frame(
 ) -> Result<Image> {
     let end = r.depth() - 1;
     let mut img = Image {
+        label: None,
         media: String::new(),
         width: Emu(0),
         height: Emu(0),
@@ -2082,7 +2085,14 @@ fn read_drawing_frame(
                 img.width = Emu(int(&e, b"cx").unwrap_or(0));
                 img.height = Emu(int(&e, b"cy").unwrap_or(0));
             }
-            b"docPr" => img.description = attr(&e, b"descr").unwrap_or_default(),
+            // §20.4.2.5 docPr
+            b"docPr" => {
+                img.description = attr(&e, b"descr").unwrap_or_default();
+                img.label = bo_model::ObjectLabel::read(
+                    &attr(&e, b"name").unwrap_or_default(),
+                    attr(&e, b"hidden").is_some_and(|v| matches!(v.as_str(), "1" | "true")),
+                );
+            }
             // §20.1.8.13 blip
             b"blip" => {
                 if let Some(target) = attr(&e, b"embed").and_then(|id| ctx.target(&id)) {

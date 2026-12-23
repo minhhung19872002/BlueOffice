@@ -545,6 +545,10 @@ impl Shell {
         match bytes.and_then(|b| std::fs::write(path, b).map_err(|e| e.to_string())) {
             Ok(()) => true,
             Err(e) => {
+                // Closing asks again instead of dropping what was not written.
+                if let Some(view) = self.window.view_mut() {
+                    view.doc_mut().save_failed();
+                }
                 self.window.set_status(&e);
                 false
             }
@@ -611,12 +615,13 @@ impl Shell {
                         self.open_path(&path);
                     }
                 }
-                ReaderRequest::Save => {
+                ReaderRequest::Save if self.window.path().is_some() => {
                     if let Some(path) = self.window.path().map(std::path::Path::to_path_buf) {
                         self.save_to(&path);
                     }
                 }
-                ReaderRequest::SaveAs => {
+                // A new document has no file yet: Save asks for one.
+                ReaderRequest::Save | ReaderRequest::SaveAs => {
                     let name = self.window.path().and_then(|p| p.file_name()).map_or_else(
                         || "document.pdf".to_owned(),
                         |n| n.to_string_lossy().into_owned(),
@@ -866,6 +871,12 @@ impl Shell {
                     }
                 }
                 ReaderRequest::OpenDocument { name, bytes } => {
+                    match PdfDocument::open(bytes, document_fonts()) {
+                        Ok(doc) => self.window.open_new(doc, &name),
+                        Err(e) => self.window.set_status(&e),
+                    }
+                }
+                ReaderRequest::OpenPart { name, bytes } => {
                     match PdfDocument::open(bytes, document_fonts()) {
                         Ok(doc) => self.window.open(doc, &name, None),
                         Err(e) => self.window.set_status(&e),

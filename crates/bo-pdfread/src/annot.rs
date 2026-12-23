@@ -134,6 +134,17 @@ fn quads(doc: &Document, d: &Dictionary) -> Vec<[f32; 8]> {
         .unwrap_or_default()
 }
 
+/// `/ExtGState` resources with `/GS0` at `alpha` for fills and strokes (§8.4.5).
+pub(crate) fn alpha_state(alpha: f32) -> Dictionary {
+    let mut gs = Dictionary::new();
+    gs.set("Type", Object::Name(b"ExtGState".to_vec()));
+    gs.set("ca", Object::Real(alpha));
+    gs.set("CA", Object::Real(alpha));
+    let mut ext = Dictionary::new();
+    ext.set("GS0", gs);
+    ext
+}
+
 /// Content (in user space, no resources) and fill opacity standing in for markup that has
 /// no appearance stream.
 pub(crate) fn fallback_appearance(
@@ -397,6 +408,18 @@ impl PdfDocument {
 
     /// Add a comment; it shows at once and is written by [`PdfDocument::save`].
     pub fn add_annotation(&mut self, a: &NewAnnot) -> Result<(), String> {
+        self.add_annotation_with(a, 1.0)
+    }
+
+    /// [`PdfDocument::add_annotation`] at `opacity` 0–1 (`/CA`, ISO 32000-1 §12.5.6.2, and
+    /// the appearance).
+    pub fn add_annotation_with(&mut self, a: &NewAnnot, opacity: f32) -> Result<(), String> {
+        let opacity = if opacity.is_finite() {
+            opacity.clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        let faded = opacity < 0.999;
         if self.doc.is_encrypted() && self.doc.encryption_state.is_none() {
             return Err("comments cannot be added to an encrypted document".into());
         }
@@ -430,7 +453,7 @@ impl PdfDocument {
                 let mut gs = Dictionary::new();
                 gs.set("Type", Object::Name(b"ExtGState".to_vec()));
                 gs.set("BM", Object::Name(b"Multiply".to_vec()));
-                gs.set("ca", Object::Real(0.4));
+                gs.set("ca", Object::Real(0.4 * opacity));
                 let mut ext = Dictionary::new();
                 ext.set("GS0", gs);
                 res.set("ExtGState", ext);
@@ -507,6 +530,12 @@ impl PdfDocument {
                 rect[3] - rect[1] - 1.5
             ),
         };
+        let content = if faded && a.kind != AnnotKind::Highlight {
+            res.set("ExtGState", alpha_state(opacity));
+            format!("/GS0 gs\n{content}")
+        } else {
+            content
+        };
         let mut ap_dict = Dictionary::new();
         ap_dict.set("Type", Object::Name(b"XObject".to_vec()));
         ap_dict.set("Subtype", Object::Name(b"Form".to_vec()));
@@ -533,6 +562,9 @@ impl PdfDocument {
         d.set("CreationDate", text_obj(&now));
         d.set("NM", text_obj(&format!("bo-{}-{}", ap_id.0, now)));
         d.set("AP", ap);
+        if faded {
+            d.set("CA", Object::Real(opacity));
+        }
         match a.kind {
             AnnotKind::Highlight
             | AnnotKind::Underline
@@ -652,6 +684,17 @@ impl PdfDocument {
         !self.changed.is_empty() || self.edit.edits > 0
     }
 
+    /// The document was just made and is in no file yet: there is something to save.
+    pub fn mark_unsaved(&mut self) {
+        self.edit.edits = self.edit.edits.max(1);
+    }
+
+    /// The bytes [`PdfDocument::save`] returned could not be written: the document still has
+    /// changes to save.
+    pub fn save_failed(&mut self) {
+        self.mark_unsaved();
+    }
+
     /// The document with the changes appended as an incremental update; afterwards the
     /// document is unmodified and the returned bytes are its new original.
     /// Page tree edits rewrite the whole file instead ([`PdfDocument::save_full`]); comments,
@@ -661,6 +704,8 @@ impl PdfDocument {
             return self.save_full(crate::SaveOptions::default());
         }
         if self.changed.is_empty() {
+            // Nothing new, or the bytes of a save that could not be written.
+            self.edit.edits = 0;
             return Ok(self.bytes.to_vec());
         }
         self.compress_changed();

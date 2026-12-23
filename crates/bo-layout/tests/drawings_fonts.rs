@@ -44,6 +44,7 @@ fn para(runs: Vec<Run>) -> Block {
 
 fn text_box(anchor: Option<Anchor>, preset: &str, text: &str) -> RunContent {
     RunContent::Image(Box::new(Image {
+        label: None,
         media: String::new(),
         width: Emu(2_540_000),  // 200 pt
         height: Emu(1_270_000), // 100 pt
@@ -387,6 +388,7 @@ fn body_pictures_are_marked_apart_from_header_pictures() {
     // strength: layout tells the two apart.
     let picture = |media: &str| {
         RunContent::Image(Box::new(Image {
+            label: None,
             media: media.into(),
             width: Emu(1_270_000),
             height: Emu(635_000),
@@ -515,6 +517,7 @@ fn linked_text_box_story_continues_in_the_next_frame() {
     };
     let box_at = |seq, y, text: Option<Vec<Block>>| {
         RunContent::Image(Box::new(Image {
+            label: None,
             media: String::new(),
             width: Emu(2_540_000),
             // The inner height holds two ordinary 12 pt Times lines, but not three.
@@ -604,6 +607,7 @@ fn vertical_linked_text_box_story_continues_in_the_next_frame() {
         let mut fm = fonts();
         let box_at = |seq, x, text: Option<Vec<Block>>| {
             RunContent::Image(Box::new(Image {
+                label: None,
                 media: String::new(),
                 // Inner width 25.6 pt: one 12 pt Times column, not two.
                 width: Emu(508_000),

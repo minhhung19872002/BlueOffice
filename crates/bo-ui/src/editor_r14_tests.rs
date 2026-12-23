@@ -163,7 +163,7 @@ fn find_box_menus_search_bookmarks_and_comments() {
     };
     let t = texts(&mut w);
     assert!(t.iter().any(|t| t == "Advanced Search"), "{t:?}");
-    assert!(!t.iter().any(|t| t == "Appearance"), "{t:?}");
+    assert!(!t.iter().any(|t| t == "Note Style"), "{t:?}");
     let scale = w.view().map(crate::ReaderView::scale);
     w.run("tool.note", &Fixed);
     w.handle(Input::Tick, &Fixed);
@@ -177,11 +177,11 @@ fn find_box_menus_search_bookmarks_and_comments() {
     // It replaces the properties an ended comment tool left.
     w.run("tool.hand", &Fixed);
     w.run("cmt8.props", &Fixed);
-    assert!(texts(&mut w).iter().any(|t| t == "Appearance"));
+    assert!(texts(&mut w).iter().any(|t| t == "Note Style"));
     w.run("search.advanced", &Fixed);
     let t = texts(&mut w);
     assert!(t.iter().any(|t| t == "Advanced Search"), "{t:?}");
-    assert!(!t.iter().any(|t| t == "Appearance"), "{t:?}");
+    assert!(!t.iter().any(|t| t == "Note Style"), "{t:?}");
     w.run("find19.redact", &Fixed);
     assert_eq!(w.form8.len(), 1);
 }
@@ -203,7 +203,7 @@ fn one_comment_neither_moves_nor_rescales_the_page() {
             (v.page_rect(0), v.scale(), w.r.right_pane_rect())
         };
         let before = place(&w);
-        assert_eq!(before.2[2] > 0.0, pane);
+        assert_eq!(before.2[2] > 100.0, pane);
         let r = before.0.expect("page");
         let (x, y) = (r[0] + 200.0, r[1] + 200.0);
         press(&mut w, x, y);
@@ -230,7 +230,7 @@ fn one_comment_neither_moves_nor_rescales_the_page() {
             assert_eq!(w.pane.hits.len(), 1);
             let h = w.pane.hits[0].0;
             press(&mut w, h[0] + 4.0, h[1] + 4.0);
-            assert!(w.r.right_pane_rect()[2] <= 0.0);
+            assert!(w.r.right_pane_rect()[2] < 20.0);
         }
     }
 }
@@ -247,4 +247,43 @@ fn the_comment_options_menu_opens_the_properties() {
         &Fixed,
     );
     assert!(w.r.right_pane_rect()[2] > 0.0);
+}
+
+/// Measured on the reference: the strip comes with the first comment tool and stays with Hand;
+/// a click opens the pane, × folds it again.
+#[test]
+fn the_format_strip_comes_with_a_comment_tool_and_opens_the_pane() {
+    let mut w = form_window(1);
+    w.handle(Input::Tick, &Fixed);
+    assert!(w.r.right_pane_rect()[2] <= 0.0);
+    w.run("cm.rect", &Fixed);
+    w.handle(Input::Tick, &Fixed);
+    let strip = w.r.right_pane_rect();
+    assert!((strip[2] - 18.0).abs() < 1.0, "{strip:?}");
+    w.run("tool.hand", &Fixed);
+    w.handle(Input::Tick, &Fixed);
+    assert_eq!(w.r.right_pane_rect(), strip);
+    press(&mut w, strip[0] + 8.0, strip[1] + 200.0);
+    w.handle(Input::Tick, &Fixed);
+    assert!(w.r.right_pane_rect()[2] > 100.0);
+    w.paint(&mut Rec::default());
+    let h = w.pane.hits.last().expect("close").0;
+    press(&mut w, h[0] + 4.0, h[1] + 4.0);
+    w.handle(Input::Tick, &Fixed);
+    assert_eq!(w.r.right_pane_rect(), strip);
+}
+
+#[test]
+fn form_commands_need_what_they_work_on() {
+    let plain = crate::editor_tests::window(1);
+    let form = form_window(1);
+    for id in ["form.importData", "form.exportMenu", "form.settings"] {
+        assert!(!plain.r.enabled(id), "{id}");
+        assert!(form.r.enabled(id), "{id}");
+    }
+    // Nothing is calculated there, and it is no XFA form.
+    for id in ["form.calcOrder", "form.xfa"] {
+        assert!(!form.r.enabled(id), "{id}");
+    }
+    assert!(plain.r.enabled("form.pageTemplates"));
 }

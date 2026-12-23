@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { runDocCommand } from './docRibbon';
+import { openDocMenu, runDocCommand } from './docRibbon';
 
 // Track changes for table structure, headers/footers, notes and floating pictures,
 // and footnotes edited in place (ECMA-376 Part 1, §17.13.5, §17.11).
@@ -111,8 +111,8 @@ test('floating picture moved with track changes: moveFrom/moveTo, rejected', asy
   await openCorpus(page, 'images-04-wrap-square-sides.docx');
   await trackOn(page);
   await page.getByRole('tab', { name: 'Bố cục' }).click();
-  await expect(cmd(page, 'picture.position')).toBeEnabled();
-  await cmd(page, 'picture.position').click();
+  await openDocMenu(page, 'picture.positionMenu', 'arrange');
+  await page.getByTestId('position-more').click();
   await expect(page.getByTestId('picture-position')).toBeVisible();
   await page.getByTestId('picture-x').fill('3');
   await page.getByTestId('picture-position-ok').click();

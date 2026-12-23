@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type {
   OpenedFile,
@@ -484,6 +485,22 @@ describe('BlueSlideEditor', () => {
 
     fireEvent.click(within(bar).getByTestId('macro-warning-dismiss'));
     await waitFor(() => expect(screen.queryByTestId('macro-warning')).toBeNull());
+  });
+
+  it('starts with a new presentation when the Start screen asks for a blank one', async () => {
+    const made = (cmds: SlideCommand[]) => cmds.filter((c) => c.cmd === 'newDeck').length;
+    const plain = fakePlatform();
+    render(<BlueSlideEditor platform={plain.p} language="en-US" />);
+    expect(screen.getByTestId('new-presentation')).toBeTruthy();
+    expect(made(plain.cmds())).toBe(0);
+    cleanup();
+    const blank = fakePlatform();
+    render(
+      <StrictMode>
+        <BlueSlideEditor platform={blank.p} language="en-US" startBlank />
+      </StrictMode>,
+    );
+    await waitFor(() => expect(made(blank.cmds())).toBe(1));
   });
 
   it('opens a .ppsx slide show straight into the show (CORE-FMT-001)', async () => {

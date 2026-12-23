@@ -434,7 +434,7 @@ impl Session {
         })
     }
 
-    /// Change the stacking order of the floating picture the tools act on (one undo
+    /// Change the stacking order of the floating picture or shape selected (one undo
     /// step): `forward` / `backward` one place among the main text's floating objects,
     /// `front` / `back` to the top / bottom. The objects' `relativeHeight` values
     /// (§20.4.2.3) are numbered again in steps of 1 024 from 251 658 240 (the range
@@ -442,7 +442,8 @@ impl Session {
     pub fn restack_picture(&mut self, order: &str) -> Result<bool> {
         let (tid, tk) = self
             .tools_target()
-            .ok_or_else(|| EditError::Unsupported("no picture here".into()))?;
+            .or_else(|| self.shape_target())
+            .ok_or_else(|| EditError::Unsupported("no object here".into()))?;
         // (paragraph index, atom index, relativeHeight) of every floating object.
         let paths = body_paragraphs(&self.doc);
         let mut floats: Vec<(usize, usize, u32)> = Vec::new();
@@ -552,6 +553,7 @@ mod tests {
 
     fn picture() -> Image {
         Image {
+            label: None,
             media: "/word/media/image1.png".into(),
             width: Emu(100),
             height: Emu(100),

@@ -1726,8 +1726,7 @@ impl ReaderWindow {
             return;
         };
         if name.to_lowercase().ends_with(".pdf") {
-            self.requests
-                .push(ReaderRequest::OpenDocument { name, bytes });
+            self.requests.push(ReaderRequest::OpenPart { name, bytes });
         } else if confirmed {
             self.requests
                 .push(ReaderRequest::OpenAttachment { name, bytes });

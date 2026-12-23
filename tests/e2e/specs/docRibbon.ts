@@ -33,6 +33,13 @@ export async function openDocMenu(page: Page, button: string, group: string): Pr
   if (await trigger.isVisible()) await trigger.click();
 }
 
+/** Opens group `group` of the open ribbon tab when the ribbon folded it into one button. */
+export async function unfoldGroup(page: Page, group: string): Promise<void> {
+  const folded = page.getByTestId(`ribbon-group-${group}`);
+  await page.locator(`[role="tabpanel"][data-state="active"] [data-group="${group}"]`).waitFor();
+  if (await folded.isVisible()) await folded.click();
+}
+
 /** The button of command `id` on the open ribbon tab, its menu opened when it is in one. */
 export async function docCommand(page: Page, id: string): Promise<Locator> {
   const at = MENU_OF[id];

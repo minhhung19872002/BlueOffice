@@ -162,6 +162,7 @@ fn edited_document_keeps_the_lines() {
 
 fn new_line(media: &str, line: SignatureLine) -> Paragraph {
     let img = Image {
+        label: None,
         media: String::new(),
         width: Emu(2_438_400),
         height: Emu(1_219_200),

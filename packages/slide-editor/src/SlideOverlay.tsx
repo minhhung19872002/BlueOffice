@@ -32,7 +32,7 @@ import {
   wordRange,
 } from './editing';
 import { nearestSite } from './editPoints';
-import { PlaceholderPrompts } from './prompts';
+import { PlaceholderPrompts, type PromptInsert } from './prompts';
 import shapeStyles from './shapeFormat.module.css';
 import styles from './SlideEditor.module.css';
 
@@ -88,6 +88,8 @@ export interface SlideOverlayProps {
   onTextShortcut?: (e: KeyboardEvent) => boolean;
   /** Ctrl+Enter in the edited text: the next text placeholder, or a new slide. */
   onNextPlaceholder?: () => void;
+  /** A button of an empty placeholder (picture, chart, table). */
+  onPromptInsert?: (what: PromptInsert, placeholder: number, button: DOMRect) => void;
   /** Mouse-up after selecting text in the edited shape (viewport point; mini toolbar). */
   onTextSelectEnd?: (at: { x: number; y: number }) => void;
   label: string;
@@ -175,6 +177,7 @@ export function SlideOverlay({
   onExitEdit,
   onTextShortcut,
   onNextPlaceholder,
+  onPromptInsert,
   onTextSelectEnd,
   label,
   editorLabel,
@@ -779,6 +782,8 @@ export function SlideOverlay({
             t={t}
             edit={edit}
             editing={editing && !editing.cell ? editing.rect : null}
+            scale={width / slide.width}
+            onInsert={onPromptInsert}
           />
         )}
         {peers.map((p) => (

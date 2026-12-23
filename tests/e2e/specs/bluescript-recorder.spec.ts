@@ -6,6 +6,9 @@ import { openDocMenu } from './docRibbon';
 
 const cmd = (page: Page, id: string) => page.locator(`[data-command="${id}"]`);
 
+/** The macro has typed its last text: CHECK moves the selection, so it must not run meanwhile. */
+const replayed = (page: Page) => expect(page.getByTestId('status-words')).toContainText('3 từ');
+
 async function runScript(page: Page, code: string) {
   const pane = page.getByTestId('script-pane');
   await pane.getByTestId('script-code').fill(code);
@@ -74,6 +77,7 @@ test('BlueDoc: a recorded macro replays on a new document', async ({ page }) => 
   out = await runScript(page, CHECK);
   await expect(out).toContainText('check=[]');
   await qat.click();
+  await replayed(page);
   await expect
     .poll(async () => {
       await clear.click();
@@ -87,6 +91,7 @@ test('BlueDoc: a recorded macro replays on a new document', async ({ page }) => 
   await page.keyboard.press('Control+n');
   await page.getByTestId('document-view').click();
   await page.keyboard.press('Control+Alt+j');
+  await replayed(page);
   await expect
     .poll(async () => {
       await clear.click();

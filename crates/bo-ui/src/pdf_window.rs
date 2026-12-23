@@ -33,6 +33,8 @@ pub trait PdfWindow {
     fn set_status(&mut self, s: &str);
     /// Open a document in a new tab.
     fn open(&mut self, doc: PdfDocument, name: &str, path: Option<PathBuf>);
+    /// Open a document made here, in no file yet: closing it asks to save it.
+    fn open_new(&mut self, doc: PdfDocument, name: &str);
     /// Recent files.
     fn recent(&self) -> &[PathBuf];
     /// Recent files remembered by the host.
@@ -136,6 +138,9 @@ pub trait PdfWindow {
 }
 
 impl PdfWindow for ReaderWindow {
+    fn close_requested(&mut self) -> bool {
+        ReaderWindow::close_requested(self)
+    }
     fn handle(&mut self, input: Input, m: &dyn TextMeasure) -> bool {
         ReaderWindow::handle(self, input, m)
     }
@@ -171,6 +176,9 @@ impl PdfWindow for ReaderWindow {
     }
     fn open(&mut self, doc: PdfDocument, name: &str, path: Option<PathBuf>) {
         ReaderWindow::open(self, doc, name, path);
+    }
+    fn open_new(&mut self, doc: PdfDocument, name: &str) {
+        ReaderWindow::open_new(self, doc, name);
     }
     fn recent(&self) -> &[PathBuf] {
         ReaderWindow::recent(self)
@@ -300,6 +308,9 @@ impl PdfWindow for EditorWindow {
     }
     fn open(&mut self, doc: PdfDocument, name: &str, path: Option<PathBuf>) {
         EditorWindow::open(self, doc, name, path);
+    }
+    fn open_new(&mut self, doc: PdfDocument, name: &str) {
+        EditorWindow::open_new(self, doc, name);
     }
     fn recent(&self) -> &[PathBuf] {
         EditorWindow::recent(self)

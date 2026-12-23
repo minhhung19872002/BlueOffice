@@ -1457,6 +1457,17 @@ impl Writer<'_> {
     fn frame(img: &Image, id: u32, kind: &str, graphic: &str) -> String {
         let (cx, cy) = (img.width.0, img.height.0);
         let descr = escape(&img.description);
+        // §20.4.2.5 docPr: the object's own name, and whether it is hidden.
+        let label = img.label.as_deref();
+        let name = match label.filter(|l| !l.name.is_empty()) {
+            Some(l) => escape(&l.name),
+            None => format!("{kind} {id}"),
+        };
+        let hidden = if label.is_some_and(|l| l.hidden) {
+            " hidden=\"1\""
+        } else {
+            ""
+        };
         // Round 19: §20.4.2.6 effectExtent, the room the picture's effects take.
         let [el, et, er, eb] = img
             .format
@@ -1473,7 +1484,7 @@ impl Writer<'_> {
         let ext = format!("<wp:effectExtent l=\"{el}\" t=\"{et}\" r=\"{er}\" b=\"{eb}\"/>");
         match &img.anchor {
             None => format!(
-                "<w:drawing><wp:inline xmlns:wp=\"{WP_NS}\" distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\"><wp:extent cx=\"{cx}\" cy=\"{cy}\"/>{ext}<wp:docPr id=\"{id}\" name=\"{kind} {id}\" descr=\"{descr}\"/>{graphic}</wp:inline></w:drawing>"
+                "<w:drawing><wp:inline xmlns:wp=\"{WP_NS}\" distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\"><wp:extent cx=\"{cx}\" cy=\"{cy}\"/>{ext}<wp:docPr id=\"{id}\" name=\"{name}\" descr=\"{descr}\"{hidden}/>{graphic}</wp:inline></w:drawing>"
             ),
             Some(a) => {
                 // §20.4.3.7 ST_WrapText
@@ -1527,7 +1538,7 @@ impl Writer<'_> {
                     None => format!("<wp:posOffset>{off}</wp:posOffset>"),
                 };
                 format!(
-                    "<w:drawing><wp:anchor xmlns:wp=\"{WP_NS}\" distT=\"{dt}\" distB=\"{db}\" distL=\"{dl}\" distR=\"{dr}\" simplePos=\"0\" relativeHeight=\"{z}\" behindDoc=\"{}\" locked=\"0\" layoutInCell=\"1\" allowOverlap=\"1\"><wp:simplePos x=\"0\" y=\"0\"/><wp:positionH relativeFrom=\"{}\">{}</wp:positionH><wp:positionV relativeFrom=\"{}\">{}</wp:positionV><wp:extent cx=\"{cx}\" cy=\"{cy}\"/>{ext}{wrap}<wp:docPr id=\"{id}\" name=\"{kind} {id}\" descr=\"{descr}\"/><wp:cNvGraphicFramePr/>{graphic}</wp:anchor></w:drawing>",
+                    "<w:drawing><wp:anchor xmlns:wp=\"{WP_NS}\" distT=\"{dt}\" distB=\"{db}\" distL=\"{dl}\" distR=\"{dr}\" simplePos=\"0\" relativeHeight=\"{z}\" behindDoc=\"{}\" locked=\"0\" layoutInCell=\"1\" allowOverlap=\"1\"><wp:simplePos x=\"0\" y=\"0\"/><wp:positionH relativeFrom=\"{}\">{}</wp:positionH><wp:positionV relativeFrom=\"{}\">{}</wp:positionV><wp:extent cx=\"{cx}\" cy=\"{cy}\"/>{ext}{wrap}<wp:docPr id=\"{id}\" name=\"{name}\" descr=\"{descr}\"{hidden}/><wp:cNvGraphicFramePr/>{graphic}</wp:anchor></w:drawing>",
                     u8::from(a.behind),
                     escape(&a.h_relative),
                     pos(&a.h_align, a.x.0),

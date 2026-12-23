@@ -354,7 +354,9 @@ import {
 import { SlideCanvas } from './SlideCanvas';
 import { SlideStageMirror, ThumbDescription, thumbLabel, useSlideOutline } from './SlideA11y';
 import { DesignIdeasPane } from './designIdeas';
-import { FormatShapePane, ParagraphDialog, ReplaceFontsDialog } from './formatDialogs';
+import { FormatShapePane } from './format/FormatShapePane';
+import type { PaletteLoader } from './format/ShapeColorMenu';
+import { ParagraphDialog, ReplaceFontsDialog } from './formatDialogs';
 import { registerStyleTools, shapeStyleGroups, type GalleryLoader } from './styleTools';
 import { SlideTraining, helpTab, recordTab } from './recordHelpTabs';
 import { ScreenRecordingBar } from './screenRecording';
@@ -372,6 +374,7 @@ import styles from './SlideEditor.module.css';
 import { SlideOverlay, type TextEditing } from './SlideOverlay';
 import { EditPointsOverlay } from './editPoints';
 import { MotionPathOverlay } from './motionPath';
+import type { PromptInsert } from './prompts';
 import { registerShapeTools, shapeFormatTab } from './shapeFormat';
 import { Model3dLayer } from './model3d/Model3dLayer';
 import {
@@ -432,6 +435,8 @@ export interface BlueSlideEditorProps {
   language?: Language;
   /** Open as the audience screen of a presenter window (channel id). */
   audience?: string;
+  /** Start with a new presentation instead of the empty window (Start screen › Blank). */
+  startBlank?: boolean;
   /** Light, dark or follow the OS (the embedding host sets it, prompt §6A.2). */
   theme?: ThemeSetting;
 }
@@ -621,7 +626,11 @@ function useSize(): [(el: HTMLElement | null) => void, { width: number; height: 
   return [setEl, size];
 }
 
-function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideEditorProps) {
+function SlideEditorInner({
+  platform,
+  startBlank = false,
+  theme: themeSetting = 'auto',
+}: BlueSlideEditorProps) {
   const { t, i18n } = useTranslation();
   // Macro recorder (CORE-SCRIPT-002): it sees every slide command the editor sends.
   const [recorder] = useState(() => new ScriptRecorder('slide'));
@@ -874,6 +883,15 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
   const [chartDialog, setChartDialog] = useState<{
     mode: 'insert' | 'edit';
     initial: ChartDraft;
+    /** The empty placeholder it goes into. */
+    placeholder?: number;
+  } | null>(null);
+  // Insert › Table: the size grid under the button.
+  const [tablePick, setTablePick] = useState<{
+    x: number;
+    y: number;
+    /** The empty placeholder it goes into. */
+    placeholder?: number;
   } | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [exportDocsOpen, setExportDocsOpen] = useState(false);
@@ -2145,6 +2163,52 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
       live = false;
     };
   }, [ctrl, smartId, smartNode, smartItems]);
+  /** Runs an insertion; the new object goes into the empty placeholder it was started from. */
+  const insertInto = useCallback(
+    (placeholder: number | undefined, insert: () => Promise<SlideEditResult | null>) => {
+      const work = async () => {
+        const since =
+          placeholder === undefined
+            ? undefined
+            : (await ctrl.query({ cmd: 'historyLen' }))?.history;
+        const r = await insert();
+        if (placeholder === undefined || !r || r.error) return;
+        await ctrl.run({ cmd: 'fillPlaceholder', id: placeholder });
+        // One step: the object and its place.
+        if (since !== undefined) await ctrl.run({ cmd: 'mergeHistory', since });
+      };
+      work().catch(fail);
+    },
+    [ctrl, fail],
+  );
+  /** Insert › Picture, or the button of a placeholder. */
+  const insertPictureFile = useCallback(
+    async (placeholder?: number) => {
+      const f = await platform.files.openFile(['.png', '.jpg', '.jpeg', '.svg']);
+      if (!f) return;
+      insertInto(placeholder, () =>
+        // An SVG keeps its vector original next to a PNG drawn from it (CORE-PIC-001).
+        /\.svg$/i.test(f.name)
+          ? ctrl.run({ cmd: 'pictureInsertSvg', data: pictureBase64(f.bytes), name: f.name })
+          : ctrl.insertPicture(f.bytes, f.name),
+      );
+    },
+    [ctrl, insertInto, platform],
+  );
+  const promptInsert = useCallback(
+    (what: PromptInsert, placeholder: number, button: DOMRect) => {
+      if (what === 'picture') insertPictureFile(placeholder).catch(fail);
+      else if (what === 'chart')
+        setChartDialog({ mode: 'insert', initial: newChart(), placeholder });
+      else setTablePick({ x: button.left, y: button.bottom + 2, placeholder });
+    },
+    [fail, insertPictureFile, newChart],
+  );
+  /** Picture of a shape's fill. */
+  const pickPictureData = useCallback(async () => {
+    const f = await platform.files.openFile(['.png', '.jpg', '.jpeg', '.gif']);
+    return f ? pictureBase64(f.bytes) : null;
+  }, [platform]);
   const openChart = useCallback(() => {
     const c = ctrl.last?.chart;
     if (c) setChartDialog({ mode: 'edit', initial: chartDraftOf(c) });
@@ -2161,14 +2225,16 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
       // A chosen chart template brings its type and formatting.
       const tpl = d.template ? { template: d.template, texts: layoutTexts(t) } : {};
       if (mode === 'insert') {
-        run({
-          cmd: 'insertChart',
-          kind: d.kind,
-          title: d.title,
-          legend: d.legend,
-          data: d.data,
-          ...tpl,
-        });
+        insertInto(chartDialog?.placeholder, () =>
+          ctrl.run({
+            cmd: 'insertChart',
+            kind: d.kind,
+            title: d.title,
+            legend: d.legend,
+            data: d.data,
+            ...tpl,
+          }),
+        );
       } else {
         run({
           cmd: 'setChart',
@@ -2180,7 +2246,7 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
         });
       }
     },
-    [chartDialog, run, t],
+    [chartDialog, ctrl, insertInto, run, t],
   );
 
   const exportVideo = useCallback(
@@ -2359,8 +2425,6 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
   const [drawing, setDrawing] = useState<
     { kind: 'shape'; preset: string } | { kind: 'text' } | null
   >(null);
-  // Insert › Table: the size grid under the button.
-  const [tablePick, setTablePick] = useState<{ x: number; y: number } | null>(null);
   // Format painter: loaded (one use) or kept (double-click), until Esc.
   const [painter, setPainter] = useState<{ sticky: boolean; at: number } | null>(null);
   const [fontDialog, setFontDialog] = useState<FontChoice | null>(null);
@@ -3304,7 +3368,8 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
     });
     reg.register({
       id: 'format.shapePane',
-      isEnabled: deck,
+      // Open, it can be closed whatever is selected.
+      isEnabled: (s) => s.hasSelection || formatOpen,
       isChecked: () => formatOpen,
       run: () => setFormatOpen((o) => !o),
     });
@@ -3692,11 +3757,7 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
       isEnabled: deck,
       run: () =>
         guard(async () => {
-          const f = await platform.files.openFile(['.png', '.jpg', '.jpeg', '.svg']);
-          // An SVG keeps its vector original next to a PNG drawn from it (CORE-PIC-001).
-          if (f && /\.svg$/i.test(f.name)) {
-            await ctrl.run({ cmd: 'pictureInsertSvg', data: pictureBase64(f.bytes), name: f.name });
-          } else if (f) await ctrl.insertPicture(f.bytes, f.name);
+          await insertPictureFile();
         }),
     });
     // A window or screen picked in the system's own picker, whole or a part of it.
@@ -3901,6 +3962,7 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
     });
     return reg;
   }, [
+    insertPictureFile,
     saveTarget,
     showMacros,
     openActionDialog,
@@ -4080,6 +4142,11 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
       styleKey ? ((await runResult({ cmd: 'styleGallery' }))?.styleGallery ?? null) : null,
     [runResult, styleKey],
   );
+  const loadPalette = useMemo<PaletteLoader>(
+    () => async () =>
+      styleKey ? ((await queryResult({ cmd: 'paintPalette' }))?.paintPalette ?? null) : null,
+    [queryResult, styleKey],
+  );
   const loadWarpPreviews = useMemo(() => warpPreviewLoader(runResult), [runResult]);
   const exec = useCallback(
     (id: string) => {
@@ -4093,6 +4160,12 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
     },
     [registry, state, run],
   );
+  const startedBlank = useRef(false);
+  useEffect(() => {
+    if (!startBlank || startedBlank.current) return;
+    startedBlank.current = true;
+    exec('file.new');
+  }, [startBlank, exec]);
   // The File screen (CORE-UI-002).
   const [backstage, setBackstage] = useState(false);
   const closeBackstage = useCallback(() => setBackstage(false), []);
@@ -4196,7 +4269,31 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) {
+        // In a number, a choice or a slider of a pane: Save; where nothing is typed, Undo too.
+        const type = (target as HTMLInputElement).type;
+        const works = /^(radio|checkbox|range)$/.test(type)
+          ? ['file.save', 'edit.undo', 'edit.redo']
+          : type === 'number'
+            ? ['file.save']
+            : [];
+        const id = e.ctrlKey || e.metaKey ? registry.match(e)?.id : undefined;
+        if (id && works.includes(id)) {
+          e.preventDefault();
+          exec(id);
+        }
+        return;
+      }
+      if (
+        view !== 'show' &&
+        view !== 'presenter' &&
+        !(e.ctrlKey || e.metaKey) &&
+        target instanceof Element &&
+        target.closest('[role="dialog"]')
+      ) {
+        // Esc, Enter and the arrows in a dialog are not for the object behind it.
+        return;
+      }
       if ((view === 'show' || view === 'presenter') && (linkAsk || linkNotice)) {
         // The show waits for the answer about a link: Esc says no, other keys do nothing.
         if (e.key === 'Escape') {
@@ -4658,6 +4755,7 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
       exec,
       slides: selectedSlides(),
       gallery: loadStyles,
+      palette: loadPalette,
       diagrams: loadSmartArtPreviews,
     };
   }, [
@@ -4670,6 +4768,7 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
     selectedSlides,
     shortcutsVersion,
     loadStyles,
+    loadPalette,
     loadSmartArtPreviews,
   ]);
   const ribbonTabs: RibbonTab[] = useMemo(() => {
@@ -5399,8 +5498,9 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
           anchor={tablePick}
           onClose={() => setTablePick(null)}
           onPick={(rows, cols) => {
+            const { placeholder } = tablePick;
             setTablePick(null);
-            run({ cmd: 'insertTable', rows, cols });
+            insertInto(placeholder, () => ctrl.run({ cmd: 'insertTable', rows, cols }));
             focusStage();
           }}
         />
@@ -5647,6 +5747,7 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
                     onClicked={smartClicked}
                     onExitEdit={exitEdit}
                     onTextShortcut={textShortcut}
+                    onPromptInsert={drawing || painter ? undefined : promptInsert}
                     onNextPlaceholder={() => void nextPlaceholder().catch(fail)}
                     onTextSelectEnd={onTextSelectEnd}
                     label={t('slideEditor.editor')}
@@ -5963,7 +6064,15 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
                       id: 'formatShape',
                       title: t('slideFormat.shape'),
                       icon: <Shapes size={14} aria-hidden />,
-                      content: <FormatShapePane edit={edit} query={queryResult} run={run} />,
+                      content: (
+                        <FormatShapePane
+                          edit={edit}
+                          query={queryResult}
+                          run={run}
+                          pickPicture={pickPictureData}
+                          slideSize={[slideSize.width, slideSize.height]}
+                        />
+                      ),
                     } satisfies TaskPaneDef,
                   ]
                 : []),

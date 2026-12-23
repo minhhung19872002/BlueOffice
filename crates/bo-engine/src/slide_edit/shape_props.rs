@@ -168,7 +168,7 @@ fn set_decorative(nv: &mut NonVisual, on: bool) {
     }
 }
 
-fn nv_mut(n: &mut ShapeNode) -> Option<&mut NonVisual> {
+pub(super) fn nv_mut(n: &mut ShapeNode) -> Option<&mut NonVisual> {
     match n {
         ShapeNode::Shape(s) => Some(&mut s.nv),
         ShapeNode::Picture(p) => Some(&mut p.nv),

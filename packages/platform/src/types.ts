@@ -1090,6 +1090,10 @@ export type EditCommand =
    */
   | { cmd: 'insertShape'; preset?: string; textBox?: boolean; width: number; height: number }
   /** Move the drawing at (`para`, `at`) by (`dx`, `dy`) points and / or resize it (§20.4.2.3, §20.4.2.7). */
+  /** Selection pane: select a drawing object; an open text box, header or note closes. */
+  | { cmd: 'selectDrawing'; selection: import('./picture').DocObject['selection'] }
+  /** Selection pane: name, hide or show the drawing object at (`para`, `at`). */
+  | { cmd: 'setDrawingLabel'; para: number; at: number; name?: string; hidden?: boolean }
   | {
       cmd: 'setDrawingFrame';
       para: number;
@@ -3191,6 +3195,8 @@ export interface SlideEditResult {
   placeholderPrompts?: string[];
   /** How the prompt of each is written. */
   placeholderLooks?: import('./slideStyles').SlidePromptLook[];
+  /** Shape id of each of them; `null`: another object lies over its middle. */
+  placeholderIds?: (number | null)[];
   dirty: number[];
   slidesChanged: boolean;
   modified: boolean;
@@ -3320,6 +3326,8 @@ export interface SlideEditResult {
   fontsUsed?: string[];
   /** Answer of `shapeFormat`; absent unless one shape is selected. */
   shapeFormat?: import('./slideStyles').SlideShapeFormat;
+  /** Answer of `paintPalette`. */
+  paintPalette?: import('./slidePaint').SlidePaintPalette;
 }
 
 // ---------------------------------------------------------------- services

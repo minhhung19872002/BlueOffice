@@ -771,5 +771,53 @@ tạo PDF) ở REPORT-reader vòng 19.
 Ảnh: `pdfeditor-fields-panel`, `pdfeditor-calculator`, `pdfeditor-advanced-search`, `reader-note-pane-stays`.
 
 Còn lại: máy quét, nhận dạng chữ, From Web Page, Preflight, Designer Assistant vẫn xám; mục Properties của menu ⋮; bảng
-Cross References; thẻ ký điện tử và Accessibility; băng tính trên trang dùng phông không chân (bản đối chiếu: phông đều nét); trường biểu mẫu không có
-hình hiển thị (`/AP`) chưa được vẽ trên trang (bản đối chiếu tự dựng khung và giá trị).
+Cross References; thẻ ký điện tử và Accessibility; băng tính trên trang dùng phông không chân (bản đối chiếu: phông đều nét).
+
+## Vòng 15 (2026-12-23): trường không có hình, dải ngăn Format
+
+Phần vẽ trường biểu mẫu (`widget_look15.rs`), thẻ ribbon ở cửa sổ hẹp: REPORT-reader vòng 20.
+
+- **Highlight Fields** nay bật sẵn như bản đối chiếu (trước tắt nên trường không khung và ô chữ ký không thấy được), vẽ dưới nội
+  dung trường thay vì phủ lên; lựa chọn giữ khi mở tài liệu khác.
+- **Hộp thả trên trang**: hiện giá trị và nút ▾ (xám khi không bật Highlight Fields) như bản đối chiếu.
+- **Hình của trường** khi đổi thuộc tính hay điền giá trị dùng cùng bố cục với bản vẽ trên trang; nút ▾ không còn nằm trong `/AP`,
+  nên không in.
+- **Dải ngăn Format**: hiện khi chọn công cụ chú thích hoặc Edit Text và ở lại sau đó, kể cả với Hand (đo lại trên bản đối
+  chiếu); bấm mở ngăn (xám khi không có công cụ), × thu lại thành dải. Trang vừa bề rộng hẹp đi 18 px, như bản đối chiếu.
+- Ngăn Format với công cụ Note: đặt màu và độ mờ của ghi chú mới (trước xám).
+- Menu của ngăn Format (màu, độ mờ, độ dày) và menu ribbon chồng lên ngăn trước bị ngăn che; nay vẽ trên ngăn.
+- Đóng cửa sổ khi hộp Note hay hộp giá trị trường đang mở không còn làm mất chữ đang gõ.
+- **Cửa sổ hẹp**: thẻ ribbon trước bị ô Commands và Find đè; nay cuộn bằng ◂ ▸ trước ô Commands.
+
+Còn lại: như vòng 14 (máy quét, nhận dạng chữ, From Web Page, Preflight, Designer Assistant; Properties của menu ⋮; Cross
+References; Accessibility); gộp nhóm ribbon thành nút thả khi rất hẹp; ngăn Format với công cụ đánh
+dấu chữ còn xám, và với Note chưa có chọn hình (BlueReader có).
+
+## Vòng 16 (2026-12-23): ngăn Format cho đánh dấu chữ, hình ghi chú, PDF mới
+
+Ribbon hẹp, thanh tiêu đề hẹp và nền Highlight Fields: REPORT-reader vòng 21.
+
+- **Ngăn Format với Highlight / Squiggly / Underline / Strikeout / Replace / Insert** (`editor_format16.rs`): sáu ô màu, bảng màu
+  (Automatic, Theme, Standard), thanh trượt độ mờ 0–100; mỗi công cụ nhớ riêng. Độ mờ ghi vào `/CA` và giữ khi đổi màu.
+- **Note**: chọn 15 hình (hình của ta), sáu hình đầu hiện sẵn, mũi tên mở phần còn lại.
+- Hộp thoại nay làm mờ cả ngăn Format.
+- **PDF mới chưa sửa**: bản đối chiếu coi là đã thay đổi (dấu * trên thẻ, đóng thì hỏi lưu). Nay giống, cho mọi tài liệu tạo trong
+  ứng dụng; tệp mở từ đính kèm hay portfolio thì không.
+- **Form**: Import, Export, Tool Settings xám khi không có trường; Calculation Order xám khi không có phép tính; Edit Static XFA
+  Form chỉ bật với biểu mẫu XFA tĩnh — như bản đối chiếu.
+- Đã kiểm trong ứng dụng: tìm cả trong dấu trang (menu ⋮ › Include Bookmarks): "fox" ra 37 = 36 trên trang + 1 dấu trang.
+
+Ảnh: `pdfeditor-format-pane`, `pdfeditor-new-pdf-close`, `pdfeditor-narrow-ribbon`, `pdfeditor-tabs-r21-a`, `-b`.
+
+So mười thẻ với bản đối chiếu, còn khác:
+
+| Thẻ | Khác |
+|---|---|
+| Home, Convert | máy quét, nhận dạng chữ, From Web Page, Form, Preflight xám |
+| Organize | Rearrange xám (chưa làm) |
+| Form | Designer Assistant xám; nút "Actions" của ta là "JavaScript" ở bản đối chiếu |
+| Share | không có Evernote, OneNote, SharePoint, iManage, eDOCS; Shared Review, Manage Email Review, Tracker xám |
+| Help | chỉ Command Line Help, Set to Default, About |
+| (thẻ) | không có Accessibility và thẻ ký điện tử trực tuyến |
+
+Ngăn Format: chưa có "More Colors…" và mục Arrange. Độ đậm của Highlight trên trang chưa đo được ở bản đối chiếu (ta: 40 %).

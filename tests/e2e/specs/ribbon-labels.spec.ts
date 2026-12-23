@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
 import { crc32, inflateRawSync } from 'node:zlib';
 import { expect, test, type Page } from '@playwright/test';
-import { docCommand, openDocMenu, runDocCommand } from './docRibbon';
+import { docCommand, openDocMenu, runDocCommand, unfoldGroup } from './docRibbon';
 
 // Compact groups must not truncate their names as the ribbon replans on resize.
 test('ribbon group names fit at desktop widths in all apps and tabs', async ({ page }) => {
@@ -220,6 +220,7 @@ test('Insert blank page adds an empty page in one undo step', async ({ page }) =
   await expect(page.getByTestId('caret')).toBeVisible();
   await page.keyboard.insertText('One');
   await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+  await unfoldGroup(page, 'pages');
   await page.locator('[data-command="insert.blankPage"]').first().click();
   await expect(page.getByTestId('status-page')).toHaveText(/2\D+3/);
   await page.keyboard.press('Control+z');
@@ -1580,7 +1581,7 @@ test('Arrange menus wrap, rotate and align the picture', async ({ page }) => {
   ).setFiles(
     join(dirname(fileURLToPath(import.meta.url)), '../../../assets/templates/doc/bao-cao.png'),
   );
-  await expect(page.getByRole('tab', { name: 'Picture tools', exact: true })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Picture Format', exact: true })).toBeVisible();
   await page.addStyleTag({ content: '[data-testid="caret"] { visibility: hidden !important; }' });
   const canvas = page.locator('canvas').first();
   const shot = () => canvas.screenshot();
@@ -1591,7 +1592,7 @@ test('Arrange menus wrap, rotate and align the picture', async ({ page }) => {
     await expect.poll(async () => (await shot()).equals(before)).toBe(false);
   };
   // Picture tools tab carries the Arrange group too.
-  await page.getByRole('tab', { name: 'Picture tools', exact: true }).click();
+  await page.getByRole('tab', { name: 'Picture Format', exact: true }).click();
   await changes('pictureArrange', 'picture.wrapMenu', 'picture.wrap.square');
   await changes('pictureArrange', 'picture.alignMenu', 'picture.align.right');
   await changes('pictureArrange', 'picture.rotateMenu', 'picture.rotate.right');

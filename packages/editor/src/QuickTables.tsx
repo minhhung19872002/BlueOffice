@@ -1,6 +1,6 @@
 import { useTranslation } from '@blueoffice/i18n';
-import { Popover } from '@blueoffice/ui';
-import { ChevronDown, TableProperties } from 'lucide-react';
+import { Icon, Popover } from '@blueoffice/ui';
+import { ChevronDown } from 'lucide-react';
 import type { EditCommand } from '@blueoffice/platform';
 import styles from './Editor.module.css';
 import { lookEdit, type LookOptions } from './TableStyles';
@@ -97,7 +97,7 @@ export function QuickTablesMenu({
       trigger={
         <>
           {/* Icon only, beside Convert to table and Draw table; the name is the tooltip. */}
-          <TableProperties size={16} />
+          <Icon name="doc.quickTables" size={20} />
           <ChevronDown size={12} />
         </>
       }

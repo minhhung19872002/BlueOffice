@@ -1,4 +1,6 @@
 import {
+  createContext,
+  useContext,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -8,6 +10,12 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import styles from './Popover.module.css';
+
+/**
+ * Closes the folded ribbon group a menu is in: a choice in the menu ends both, as a choice in
+ * the group itself does. Menus of other panels (a colour picker in a pane) leave theirs open.
+ */
+export const FoldedGroupContext = createContext<(() => void) | null>(null);
 
 export interface PopoverProps {
   /** Content of the trigger button. */
@@ -69,7 +77,11 @@ export function Popover({
   const [pos, setPos] = useState<{ left: number; top: number }>({ left: 0, top: 0 });
   const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
-  const close = () => setOpen(false);
+  const closeGroup = useContext(FoldedGroupContext);
+  const close = () => {
+    setOpen(false);
+    closeGroup?.();
+  };
   const byKeyboard = useRef(false);
   const cameFrom = useRef<Element | null>(null);
 
@@ -162,7 +174,9 @@ export function Popover({
             style={{ left: pos.left, top: pos.top }}
             onKeyDown={menuId ? (e) => moveInMenu(e, panel.current) : undefined}
           >
-            {typeof children === 'function' ? children(close) : children}
+            <FoldedGroupContext.Provider value={null}>
+              {typeof children === 'function' ? children(close) : children}
+            </FoldedGroupContext.Provider>
           </div>,
           host,
         )}

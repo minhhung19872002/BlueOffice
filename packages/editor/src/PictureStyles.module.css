@@ -86,6 +86,7 @@
   border-radius: 3px;
   background: transparent;
   color: inherit;
+  font-family: inherit;
   font-size: 12px;
   cursor: pointer;
 }
@@ -117,6 +118,7 @@
   border: 0;
   background: transparent;
   color: inherit;
+  font-family: inherit;
   font-size: 12px;
   text-align: left;
   cursor: pointer;
@@ -170,35 +172,158 @@
   color: var(--bo-text-muted);
 }
 
+.paneTools .wide {
+  width: auto;
+  padding: 0 8px;
+  font-family: inherit;
+  font-size: 12px;
+}
+
 .objects {
-  display: flex;
-  flex-direction: column;
+  margin: 0;
   padding: 2px 4px;
   overflow: auto;
+  list-style: none;
+}
+
+.objects li {
+  display: flex;
+  align-items: center;
+  border-radius: 4px;
+}
+
+.objects li:hover,
+.objects li[data-selected='true'] {
+  background: var(--bo-hover);
+}
+
+.objects li[data-selected='true'] {
+  font-weight: 600;
 }
 
 .objects button {
   display: flex;
+  flex: 1;
   flex-direction: column;
   align-items: flex-start;
+  min-width: 0;
   min-height: 26px;
   padding: 4px 8px;
   border: 0;
   border-radius: 4px;
   background: transparent;
   color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.objects .eye {
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  padding: 0;
+}
+
+.objects .eye:hover:not(:disabled) {
+  outline: 1px solid var(--bo-border);
+}
+
+.objects .eye:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.objects input {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0 7px;
+  border: 1px solid var(--bo-app-accent);
+  border-radius: 4px;
+  background: var(--bo-surface);
+  color: inherit;
+  font: inherit;
+}
+
+/* Artistic Effects: names in two columns. */
+.names {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(130px, 1fr));
+  padding: 4px;
+}
+
+.names button {
+  min-height: 26px;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
   font-size: 12px;
   text-align: left;
   cursor: pointer;
 }
 
-.objects button:hover,
-.objects button[aria-selected='true'] {
+.names button:hover,
+.names button:focus-visible {
   background: var(--bo-hover);
 }
 
-.objects button[aria-selected='true'] {
-  font-weight: 600;
+.sources {
+  max-height: 260px;
+  overflow: auto;
+  border-bottom: 1px solid var(--bo-border);
+}
+
+.sources button {
+  max-width: 360px;
+  text-align: left;
+}
+
+/* Position: small pages with the picture at its place. */
+.places {
+  display: grid;
+  grid-template-columns: repeat(3, 48px);
+  gap: 4px;
+  padding: 4px 8px;
+}
+
+.place {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 56px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.place:hover,
+.place:focus-visible {
+  border-color: var(--bo-app-accent);
+  background: var(--bo-hover);
+}
+
+.page {
+  position: relative;
+  box-sizing: border-box;
+  width: 38px;
+  height: 48px;
+  border: 1px solid var(--bo-ic-ink);
+  background: repeating-linear-gradient(var(--bo-ic-page) 0 3px, var(--bo-ic-soft) 3px 4px);
+}
+
+.placed {
+  position: absolute;
+  width: 10px;
+  height: 12px;
+  background: var(--bo-ic-blue);
+  outline: 2px solid var(--bo-ic-page);
 }
 
 .alt {

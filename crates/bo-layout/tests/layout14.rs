@@ -123,6 +123,7 @@ fn justified_line_ending_in_a_break_is_stretched() {
 fn square_wrap_keeps_text_outside_the_effect_extent() {
     let start = |effect_r: i64| {
         let pic = RunContent::Image(Box::new(Image {
+            label: None,
             media: "/word/media/image1.png".into(),
             width: Emu(2_159_000),
             height: Emu(1_397_000),

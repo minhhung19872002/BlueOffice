@@ -182,6 +182,7 @@ impl ReaderWindow {
         let item = self.bs_style(17.0);
         let doc = self.view().is_some();
         let modified = self.view().is_some_and(|v| v.doc().modified());
+        let save = modified || self.path().is_none();
         let accent = self.theme.accent;
         // Rows 46 px apart from 14 px under the tabs, 38 px high; a rule adds 7 px.
         let mut y = top + px(11.2);
@@ -193,7 +194,12 @@ impl ReaderWindow {
             };
             // Save and Revert stay grey until the document changes, like the reference's.
             let enabled = cmd == "bs.open"
-                || (doc && (!matches!(cmd, "file.save" | "bs.revert") || modified));
+                || (doc
+                    && match cmd {
+                        "file.save" => save,
+                        "bs.revert" => modified,
+                        _ => true,
+                    });
             let r = [px(10.4), y, cw - px(22.4), px(30.4)];
             let chosen = cmd == page;
             if chosen {

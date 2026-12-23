@@ -204,6 +204,9 @@ pub struct ReaderView {
     /// Print preview images wanted (page, scale) and drawn (page, scale, generation).
     previews_wanted: Vec<(usize, f32)>,
     previews_drawn: Vec<Option<(usize, f32, u64)>>,
+    /// The preview images are drawn as printed: the parts chosen and overprinting (round 20);
+    /// `None` for the loupe, which shows the page as on screen.
+    preview_print: Option<(bo_pdfread::PrintWhat, bool)>,
     /// Other panes of a split window (frame, scroll): their pages are kept drawn too.
     extra_views: Vec<([f32; 4], (f32, f32))>,
     /// Form fields drawn on this background (Highlight Fields, BlueReader round 11).
@@ -263,6 +266,7 @@ impl ReaderView {
             preview_drawn: None,
             previews_wanted: Vec::new(),
             previews_drawn: Vec::new(),
+            preview_print: None,
             extra_views: Vec::new(),
         };
         v.update_sizes();
@@ -1113,7 +1117,12 @@ impl ReaderView {
             if fresh || i >= self.sizes.len() {
                 continue;
             }
-            if self.ensure(i) && self.draw(store, PREVIEW_KEY + 1 + k, i, s).is_ok() {
+            let key = PREVIEW_KEY + 1 + k;
+            let done = match self.preview_print {
+                Some(look) => self.draw_printed(store, key, i, s, look),
+                None => self.ensure(i) && self.draw(store, key, i, s).is_ok(),
+            };
+            if done {
                 self.previews_drawn[k] = Some((i, s, self.generation[i]));
             }
         }
@@ -1189,7 +1198,56 @@ impl ReaderView {
     /// Ask for the print preview's page images this frame: `(page, scale)` drawn under keys
     /// [`PREVIEW_KEY`] + 1 + their position.
     pub fn want_previews(&mut self, wanted: &[(usize, f32)]) {
+        self.previews(wanted, None);
+    }
+
+    /// The same for the Print dialog: pages drawn as they print, so without the highlight of
+    /// form fields and annotations that do not print, and with the parts chosen.
+    pub(crate) fn want_printed(
+        &mut self,
+        wanted: &[(usize, f32)],
+        look: (bo_pdfread::PrintWhat, bool),
+    ) {
+        self.previews(wanted, Some(look));
+    }
+
+    fn previews(&mut self, wanted: &[(usize, f32)], look: Option<(bo_pdfread::PrintWhat, bool)>) {
         self.previews_wanted = wanted.to_vec();
+        if self.preview_print != look {
+            self.preview_print = look;
+            // Stored images stay listed (to be freed) but are out of date.
+            for d in self.previews_drawn.iter_mut().flatten() {
+                d.2 = u64::MAX;
+            }
+        }
+    }
+
+    /// Draw page `i` as it prints under `key`.
+    fn draw_printed(
+        &mut self,
+        store: &mut dyn PdfStore,
+        key: usize,
+        i: usize,
+        scale: f32,
+        (print_what, overprint): (bo_pdfread::PrintWhat, bool),
+    ) -> bool {
+        let extra = bo_pdfread::RenderExtra {
+            printing: true,
+            print_what,
+            overprint,
+            ..bo_pdfread::RenderExtra::default()
+        };
+        // Glyphs as outlines when the text engine refuses a font.
+        [false, true].into_iter().any(|paths| {
+            let mut opts = self.render_opts();
+            opts.text_as_paths |= paths;
+            self.doc.render_extra(i, opts, extra).is_ok_and(|p| {
+                let list = rotate_list(p.list, self.rotation);
+                store
+                    .update(key, &list, self.doc.fonts(), &p.images, scale)
+                    .is_ok()
+            })
+        })
     }
 
     /// Whether preview image `k` (key [`PREVIEW_KEY`] + 1 + `k`) shows page `i` at `scale`

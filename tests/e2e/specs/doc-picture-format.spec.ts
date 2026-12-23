@@ -40,7 +40,7 @@ test('a 3D model becomes a picture: selection pane, quick style, border, effect,
   const item = page.getByTestId('selection-item');
   await expect(item).toHaveText(/Picture 1/);
   await item.click();
-  await expect(item).toHaveAttribute('aria-selected', 'true');
+  await expect(item).toHaveAttribute('aria-current', 'true');
 
   const tab = page.locator('[data-testid="ribbon"] [role="tab"][data-tab="pictureFormat"]');
   await tab.click();
@@ -61,4 +61,78 @@ test('a 3D model becomes a picture: selection pane, quick style, border, effect,
   await page.keyboard.press('Control+z');
   await expect(item).not.toHaveText(/A blue pyramid/);
   expect(errors).toEqual([]);
+});
+
+test('Picture Format sizes, places, hides and renames', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.getByRole('tab', { name: 'Layout', exact: true }).click();
+  await page.locator('[data-command="layout.selectionPane"]').click();
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+  const chooser = page.waitForEvent('filechooser');
+  await page.locator('[data-command="insert.model3d"]').first().click();
+  await (
+    await chooser
+  ).setFiles({ name: 'pyramid.obj', mimeType: 'model/obj', buffer: Buffer.from(OBJ) });
+  const item = page.getByTestId('selection-item');
+  await item.click();
+  // In line with the text: it cannot be hidden.
+  const eye = page.getByTestId('selection-eye');
+  await expect(eye).toBeDisabled();
+
+  await page
+    .locator('[data-testid="ribbon"] [role="tab"][data-tab="pictureFormat"]')
+    .filter({ hasText: 'Picture Format' })
+    .click();
+  const width = page.getByTestId('layout-pictureWidth');
+  const height = page.getByTestId('layout-pictureHeight');
+  await expect(width).toBeEnabled();
+  const ratio = Number(await width.inputValue()) / Number(await height.inputValue());
+  await width.fill('2');
+  await width.press('Enter');
+  await expect(height).toHaveValue(new RegExp(`^${String(2 / ratio).slice(0, 3)}`));
+  await page.getByTestId('picture.artistic-menu').click();
+  await page.locator('[data-artistic="Blur"]').click();
+  await page.getByTestId('picture.positionMenu-menu').click();
+  await page.locator('[data-place="mc"]').click();
+  await expect(eye).toBeEnabled();
+  await eye.click();
+  await expect(eye).toHaveAttribute('aria-label', 'Show Picture 1');
+  await page.getByTestId('selection-show-all').click();
+  await expect(eye).toHaveAttribute('aria-label', 'Hide Picture 1');
+  await item.dblclick();
+  await page.getByTestId('selection-name').fill('Pyramid');
+  await page.getByTestId('selection-name').press('Enter');
+  await expect(item).toHaveText('Pyramid');
+  expect(errors).toEqual([]);
+});
+
+test('the Selection pane reaches an object while a text box is open, and changes its layer', async ({
+  page,
+}) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.getByRole('tab', { name: 'Layout', exact: true }).click();
+  await page.locator('[data-command="layout.selectionPane"]').click();
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+  const items = page.getByTestId('selection-item');
+  for (const n of [1, 2]) {
+    await page.getByTestId('textbox-menu').click();
+    await page.locator('[data-textbox]').nth(1).click();
+    await expect(items).toHaveCount(n);
+  }
+  await items.first().click();
+  await expect(items.first()).toHaveAttribute('aria-current', 'true');
+  await expect(page.getByTestId('selection-forward')).toBeEnabled();
+  await page.getByTestId('selection-forward').click();
+  await page.getByTestId('selection-eye').first().click();
+  await expect(page.getByTestId('selection-eye').first()).toHaveAttribute('aria-label', /^Show /);
 });

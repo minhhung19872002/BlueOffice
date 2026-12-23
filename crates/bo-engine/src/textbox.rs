@@ -180,10 +180,29 @@ impl Engine {
         if sel.ordered() != (a, b) {
             return None;
         }
-        let img = s.drawing(a.para, a.offset)?;
+        let (page, frame) = self.object_frame(a.para, a.offset)?;
+        Some((page, frame, false))
+    }
+
+    /// Where the drawing object at (`para`, `at`) is shown: page and `[x, y, w, h]` in points.
+    pub(crate) fn object_frame(&self, para: usize, at: usize) -> Option<(usize, [f32; 4])> {
+        let img = self.session.as_ref()?.drawing(para, at)?;
         if img.shape.is_some() {
-            let d = self.drawing_frame(a.para, a.offset)?;
-            return Some((d.page, [d.x, d.y, d.w, d.h], false));
+            // From the layout, not by a hit in the middle: another object may cover it.
+            let pages = &self.layout()?.pages;
+            return pages.iter().enumerate().find_map(|(pi, page)| {
+                page.items.iter().find_map(|it| match it {
+                    PageItem::Shape {
+                        x,
+                        y,
+                        w,
+                        h,
+                        source: LineSource::TextBox { para: p, at: a, .. },
+                        ..
+                    } if *p as usize == para && *a as usize == at => Some((pi, [*x, *y, *w, *h])),
+                    _ => None,
+                })
+            });
         }
         // A picture: its image on the page that holds its paragraph.
         let id = img.display_id();
@@ -192,14 +211,14 @@ impl Engine {
             let here = page
                 .lines
                 .iter()
-                .any(|l| matches!(l.source, LineSource::Body(p) if p as usize == a.para));
+                .any(|l| matches!(l.source, LineSource::Body(p) if p as usize == para));
             if !here {
                 return None;
             }
             page.items.iter().find_map(|it| match it {
                 PageItem::Image {
                     x, y, w, h, media, ..
-                } if *media == id || *media == img.media => Some((pi, [*x, *y, *w, *h], false)),
+                } if *media == id || *media == img.media => Some((pi, [*x, *y, *w, *h])),
                 _ => None,
             })
         })

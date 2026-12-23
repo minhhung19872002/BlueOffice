@@ -115,6 +115,12 @@ pub enum PictureCommand {
         #[serde(default)]
         size: Option<u32>,
     },
+    /// Previews of the selected picture: as it is, then with each artistic effect.
+    PictureArtisticPreviews {
+        /// Longest preview side in pixels.
+        #[serde(default)]
+        size: Option<u32>,
+    },
     /// Set the colour adjustments of the selected pictures.
     PictureFx {
         /// New adjustments (replace the modelled ones).
@@ -194,6 +200,13 @@ pub enum PictureCommand {
         /// Degrees to add (multiples of 90 in the Rotate menu).
         degrees: i32,
     },
+    /// Size of the picture, shape or group (§20.4.2.7 extent), in points.
+    PictureSize {
+        /// Width.
+        width: f32,
+        /// Height.
+        height: f32,
+    },
     /// Stacking order of the floating picture among the floating objects
     /// (§20.4.2.3 relativeHeight): `forward`, `front`, `backward`, `back`.
     PictureOrder {
@@ -268,6 +281,15 @@ pub fn previews(bytes: &[u8], presets: &[PictureFx], size: u32) -> Vec<String> {
                 .map(|p| base64::engine::general_purpose::STANDARD.encode(p))
                 .unwrap_or_default()
         })
+        .collect()
+}
+
+/// PNG (base64) previews of `bytes`: without an artistic effect, then with each one of
+/// `bo_model::picture_style::ARTISTIC` at its default amount.
+pub fn artistic_previews(bytes: &[u8], size: u32) -> Vec<String> {
+    bo_raster::picstyle::artistic_previews(bytes, size.clamp(16, MAX_PREVIEW))
+        .into_iter()
+        .map(|p| base64::engine::general_purpose::STANDARD.encode(p))
         .collect()
 }
 

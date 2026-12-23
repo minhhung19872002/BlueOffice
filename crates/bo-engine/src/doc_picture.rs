@@ -25,6 +25,17 @@ fn shape_of(picture: Option<&Image>) -> std::result::Result<(), String> {
     }
 }
 
+/// An object that can be turned or mirrored: the frame of a group cannot.
+fn turnable(img: Option<&Image>) -> std::result::Result<(), String> {
+    match img {
+        None => Err("noPicture".into()),
+        Some(i) if i.shape.is_none() && bo_model::diagram::is_group_name(&i.media) => {
+            Err("groupTurn".into())
+        }
+        Some(_) => Ok(()),
+    }
+}
+
 /// The anchor of a picture placed by the Position gallery: `inline`, or square-wrapped and
 /// aligned at one of nine places of the margins (§20.4.2.1 / §20.4.2.2 align, relative to
 /// `margin`), keeping the rest of `old`.
@@ -187,6 +198,11 @@ impl crate::Engine {
             .session
             .as_ref()
             .and_then(bo_edit::Session::tools_picture);
+        // Wrap, position, align, rotate, flip: shapes, text boxes and groups too.
+        let object = self
+            .session
+            .as_ref()
+            .and_then(bo_edit::Session::tools_object);
         let pixels = picture
             .as_ref()
             .and_then(|p| self.doc_media_pixels(&p.media));
@@ -227,6 +243,7 @@ impl crate::Engine {
             cmd,
             PictureCommand::PictureInfo
                 | PictureCommand::PicturePreviews { .. }
+                | PictureCommand::PictureArtisticPreviews { .. }
                 | PictureCommand::PictureBackgroundPreview(_)
         );
         let res: std::result::Result<(), String> = if read_only && edits {
@@ -238,29 +255,42 @@ impl crate::Engine {
             match cmd {
                 // "Insert SVG" returned above.
                 PictureCommand::PictureInfo | PictureCommand::PictureInsertSvg { .. } => Ok(()),
-                PictureCommand::PictureWrap { wrap } => need(picture.as_ref()).and_then(|img| {
+                PictureCommand::PictureWrap { wrap } => need(object.as_ref()).and_then(|img| {
                     let anchor = crate::doc_chart::anchor_for(&wrap, img.anchor.as_ref())
                         .map_err(|_| "badWrap".to_owned())?;
-                    run(s.update_picture(None, |img| img.anchor = anchor))
+                    run(s.update_drawing_object(|img| img.anchor = anchor))
                 }),
-                PictureCommand::PicturePosition { position } => need(picture.as_ref())
+                PictureCommand::PicturePosition { position } => need(object.as_ref())
                     .and_then(|img| place(&position, img.anchor.as_ref()))
-                    .and_then(|anchor| run(s.update_picture(None, |img| img.anchor = anchor))),
-                PictureCommand::PictureAlign { align, page } => need(picture.as_ref())
+                    .and_then(|anchor| run(s.update_drawing_object(|img| img.anchor = anchor))),
+                PictureCommand::PictureAlign { align, page } => need(object.as_ref())
                     .and_then(|img| aligned(&align, page, img.anchor.as_ref()))
-                    .and_then(
-                        |anchor| run(s.update_picture(None, |img| img.anchor = Some(anchor))),
-                    ),
+                    .and_then(|anchor| {
+                        run(s.update_drawing_object(|img| img.anchor = Some(anchor)))
+                    }),
+                PictureCommand::PictureSize { width, height } => {
+                    let side = |v: f32| Emu::from_pt(v.clamp(1.0, 1_584.0));
+                    if width.is_finite() && height.is_finite() {
+                        need(object.as_ref()).and_then(|_| {
+                            run(s.update_drawing_object(|img| {
+                                img.width = side(width);
+                                img.height = side(height);
+                            }))
+                        })
+                    } else {
+                        Err("badSize".into())
+                    }
+                }
                 PictureCommand::PictureRotate { degrees } => {
-                    need(picture.as_ref()).and_then(|_| {
-                        run(s.update_picture(None, |img| {
+                    turnable(object.as_ref()).and_then(|()| {
+                        run(s.update_drawing_object(|img| {
                             img.rotation = (img.rotation + degrees * 60_000).rem_euclid(21_600_000);
                         }))
                     })
                 }
                 PictureCommand::PictureOrder { order } => {
                     // Shapes and text boxes too: they share the layers of the pictures.
-                    need(picture.clone().or_else(|| s.tools_shape()).as_ref()).and_then(|img| {
+                    need(object.as_ref()).and_then(|img| {
                         if img.anchor.is_none() {
                             // An inline picture moves with the text (the reference
                             // dims the commands for it).
@@ -343,8 +373,16 @@ impl crate::Engine {
                 }
                 PictureCommand::PictureFlip { axis } => {
                     if axis == "horizontal" || axis == "vertical" {
-                        need(picture.as_ref()).and_then(|_| {
-                            run(s.update_picture(None, |img| {
+                        turnable(object.as_ref()).and_then(|()| {
+                            run(s.update_drawing_object(|img| {
+                                if let Some(sh) = img.shape.as_mut() {
+                                    if axis == "horizontal" {
+                                        sh.flip_h = !sh.flip_h;
+                                    } else {
+                                        sh.flip_v = !sh.flip_v;
+                                    }
+                                    return;
+                                }
                                 let mut f = format_of(img);
                                 if axis == "horizontal" {
                                     f.flip_h = !f.flip_h;
@@ -363,6 +401,13 @@ impl crate::Engine {
                         if let Some(d) = s.doc().media.get(&img.media) {
                             previews = pt::previews(d, &presets, size.unwrap_or(96));
                         }
+                    }
+                    Ok(())
+                }
+                PictureCommand::PictureArtisticPreviews { size } => {
+                    let data = picture.as_ref().and_then(|p| s.doc().media.get(&p.media));
+                    if let Some(d) = data {
+                        previews = pt::artistic_previews(d, size.unwrap_or(96));
                     }
                     Ok(())
                 }

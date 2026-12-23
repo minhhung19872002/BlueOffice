@@ -234,6 +234,61 @@ pub(crate) fn toc_ranges(blocks: &[Block]) -> Vec<TocRange> {
     out
 }
 
+/// Kind of the block field block `at` of `blocks` belongs to: `TOC`, `FIGURES` (a `TOC` of
+/// captions, §17.16.5.68 `\\c` / `\\a`), `INDEX`, `TOA`, `BIBLIOGRAPHY`. As [`toc_ranges`], but only
+/// reading up to that block, and without copying: it runs after every key.
+fn block_field_at(blocks: &[Block], at: usize) -> Option<String> {
+    // (instruction, instruction finished) of the open fields.
+    let mut stack: Vec<(String, bool)> = Vec::new();
+    let mut here: Option<String> = None;
+    for (bi, b) in blocks.iter().enumerate().take(at + 1) {
+        let Block::Paragraph(p) = b else { continue };
+        for c in p.runs.iter().flat_map(|r| &r.content) {
+            match mark_of(c) {
+                Some(Mark::Begin) => stack.push((String::new(), false)),
+                Some(Mark::Instr(t)) => {
+                    if let Some((i, false)) = stack.last_mut() {
+                        i.push_str(&t);
+                    }
+                }
+                Some(Mark::Separate) => {
+                    if let Some(o) = stack.last_mut() {
+                        o.1 = true;
+                    }
+                }
+                Some(Mark::End) => {
+                    if let Some((i, _)) = stack.pop() {
+                        if stack.is_empty() && bi == at {
+                            here.get_or_insert(i);
+                        }
+                    }
+                }
+                None => {}
+            }
+        }
+    }
+    let instr = here
+        .filter(|i| BLOCK_FIELDS.contains(&field_kind(i).as_str()))
+        .or_else(|| stack.into_iter().next().map(|o| o.0))?;
+    let kind = field_kind(&instr);
+    if !BLOCK_FIELDS.contains(&kind.as_str()) {
+        return None;
+    }
+    let figures = kind == "TOC" && crate::refs::figure_label(&instr).is_some();
+    Some(if figures { "FIGURES".into() } else { kind })
+}
+
+impl crate::Session {
+    /// Kind of the generated table paragraph `para` is in (see [`block_field_at`]).
+    pub(crate) fn reference_at(&self, para: usize) -> Option<String> {
+        let path = bo_model::index::para_path(&self.doc, para)?;
+        let &[section, block] = &path[..] else {
+            return None;
+        };
+        block_field_at(&self.doc.sections.get(section)?.blocks, block)
+    }
+}
+
 /// Style → level pairs of a TOC instruction's `\t "Style,1,Other,2"` (§17.16.5.68),
 /// style names normalised by [`style_key`].
 pub(crate) fn toc_style_map(instr: &str) -> Vec<(String, u8)> {

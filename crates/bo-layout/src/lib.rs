@@ -65,7 +65,9 @@ pub use page_fill::{gradient_stops, image_points, page_fill_paint, pattern_tile,
 pub use paragraph::equation_geometry;
 pub use paragraph::{FieldContext, LayoutCache};
 pub use sigline::signature_line_page;
-pub use style::{author_color, auto_text_on, para_props, ListCounters};
+pub use style::{
+    author_color, auto_text_on, para_props, para_style_run, run_props, slot_families, ListCounters,
+};
 pub use types::{
     stacked, Carets, Fragment, GlyphPos, Layer, LayoutDocument, Line, LineRotation, LineSource,
     NoteKey, Page, PageDecor, PageItem, PaintStop, PathCmd, PathPaint, PathStyle, ShadePattern,

@@ -745,6 +745,8 @@ impl crate::Engine {
                 // arrange and rotate through their own commands.
                 PictureCommand::PictureWrap { .. }
                 | PictureCommand::PicturePosition { .. }
+                | PictureCommand::PictureArtisticPreviews { .. }
+                | PictureCommand::PictureSize { .. }
                 | PictureCommand::PictureAlign { .. }
                 | PictureCommand::PictureRotate { .. }
                 | PictureCommand::PictureOrder { .. }

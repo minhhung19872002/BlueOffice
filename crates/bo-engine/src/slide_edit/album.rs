@@ -123,6 +123,8 @@ mod tests {
         assert_eq!(of("align"), ["center", "center"]);
         assert_eq!(of("size"), [60.0, 24.0]);
         assert_eq!(of("bullet"), [false, false]);
+        // Text without a font of its own takes the theme's: light titles, regular body.
+        assert_eq!(of("font"), ["Calibri Light", "Calibri"]);
         let r = crate::Engine::new_deck_json(r#"{"cmd":"newDeck","title":"A"}"#)
             .expect("handled")
             .expect("ok");

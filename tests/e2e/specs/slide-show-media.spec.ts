@@ -292,16 +292,17 @@ test('inserts a chart, edits its data, saves and reopens it editable', async ({ 
   await expect(dialog).toHaveCount(0);
   await expect(page.getByTestId('selection-box')).toHaveCount(1);
   // The chart tab changes the type of the selected chart.
-  await page.getByRole('tab', { name: 'Biểu đồ' }).click();
-  await page.getByRole('button', { name: 'Đường', exact: true }).click();
+  await page.getByRole('tab', { name: 'Thiết kế biểu đồ' }).click();
+  await page.getByTestId('chart.changeType-menu').first().click();
+  await page.locator('[data-command="chart.type.line"]').click();
   await expect(page.getByTestId('status-modified')).toBeVisible();
 
   await saveAndReopen(page, 'chart.pptx');
   await page.getByTestId('thumb-2').click();
   await clickSlide(page, 0.5, 0.5);
   await expect(page.getByTestId('selection-box')).toHaveCount(1);
-  await page.getByRole('tab', { name: 'Biểu đồ' }).click();
-  await page.getByRole('button', { name: 'Sửa biểu đồ' }).click();
+  await page.getByRole('tab', { name: 'Thiết kế biểu đồ' }).click();
+  await page.locator('[data-command="chart.edit"]').click();
   await expect(page.getByTestId('chart-dialog')).toBeVisible();
   await expect(page.getByTestId('chart-kind')).toHaveValue('line');
   await expect(page.getByTestId('chart-title')).toHaveValue('Doanh thu 2026');

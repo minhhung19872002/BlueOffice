@@ -69,6 +69,7 @@ export interface RibbonContext {
     isShape?: boolean;
     mergeable?: boolean;
     multi?: boolean;
+    isGroup?: boolean;
     styleable?: boolean;
     pageMaster?: unknown;
     transition?: string;
@@ -413,7 +414,7 @@ function SelectField({
 }
 
 /** Small helpers over the editor's `item`. */
-function kit({ item, state }: Pick<RibbonContext, 'item' | 'state'>) {
+export function kit({ item, state }: Pick<RibbonContext, 'item' | 'state'>) {
   const none = () => undefined;
   return {
     /** A small button showing its name. */

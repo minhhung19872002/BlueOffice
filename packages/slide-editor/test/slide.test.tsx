@@ -795,7 +795,7 @@ describe('BlueSlideEditor', () => {
     st.sel = [];
     st.chart = true;
     click(12);
-    await waitFor(() => expect(active()).toBe('Biểu đồ'));
+    await waitFor(() => expect(active()).toBe('Thiết kế biểu đồ'));
     expect(ribbon.queryByRole('tab', { name: 'Hình' })).toBeNull();
   });
 
@@ -1696,8 +1696,8 @@ describe('BlueSlideEditor transitions, effects, charts and pictures', () => {
     expect(ins.data?.series[0]!.values[0]).toBe(7.5);
     expect(ins.data?.series[0]!.values[4]).toBeNull();
     // The chart tab edits the selected chart.
-    fireEvent.mouseDown(await screen.findByRole('tab', { name: 'Biểu đồ' }));
-    fireEvent.click(await screen.findByText('Sửa biểu đồ'));
+    fireEvent.mouseDown(await screen.findByRole('tab', { name: 'Thiết kế biểu đồ' }));
+    fireEvent.click(await screen.findByText('Sửa dữ liệu'));
     await screen.findByTestId('chart-dialog');
     expect((screen.getByTestId('chart-title') as HTMLInputElement).value).toBe('Doanh thu');
     fireEvent.change(screen.getByTestId('chart-legend'), { target: { value: 'none' } });

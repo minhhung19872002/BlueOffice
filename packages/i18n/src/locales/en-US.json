@@ -19601,5 +19601,26 @@
       "GlowEdges": "Glowing edges",
       "PaintStrokes": "Paint strokes"
     }
+  },
+  "slideObject": {
+    "chartDesign": "Chart Design",
+    "format": "Format",
+    "sizeOptions": "Size and position",
+    "data": "Data",
+    "switchRowColumn": "Switch Row/Column",
+    "editData": "Edit Data",
+    "type": "Type",
+    "changeType": "Change Chart Type",
+    "currentSelection": "Current Selection",
+    "chartElement": "Chart element",
+    "formatSelection": "Format Selection",
+    "rotate": "Rotate",
+    "rotateRight": "Rotate Right 90°",
+    "rotateLeft": "Rotate Left 90°",
+    "flipVertical": "Flip Vertical",
+    "flipHorizontal": "Flip Horizontal",
+    "altTitle": "Alt Text",
+    "altLabel": "Describe this object for someone who cannot see it",
+    "decorative": "Mark as decorative"
   }
 }

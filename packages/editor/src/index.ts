@@ -331,3 +331,10 @@ export {
   registerDictationCommands,
 } from './dictationCommands';
 export { DOC_LINE_BREAK, docDictationTarget, type DictationPreviewer } from './docDictation';
+export { ArtisticPanel, PictureSize } from './PictureFormat';
+export {
+  PictureBorderPanel,
+  PictureEffectsPanel,
+  QuickStylesPanel,
+  QuickStylesStrip,
+} from './PictureStyles';

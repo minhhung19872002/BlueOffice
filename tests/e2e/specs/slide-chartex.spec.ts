@@ -33,8 +33,8 @@ test('inserts a waterfall chart on a slide, edits it, saves and reopens it as a 
   await expect(page.getByTestId('selection-box').first()).toBeVisible();
 
   // The chart tab edits the selected chartex chart: same type, new title.
-  await page.getByRole('tab', { name: 'Biểu đồ' }).click();
-  await page.getByText('Sửa biểu đồ').click();
+  await page.getByRole('tab', { name: 'Thiết kế biểu đồ' }).click();
+  await page.locator('[data-command="chart.edit"]').click();
   await expect(page.getByTestId('chart-dialog')).toBeVisible();
   await expect(page.getByTestId('chart-kind')).toHaveValue('waterfall');
   await expect(page.getByTestId('chart-title')).toHaveValue('Dòng tiền');
@@ -54,8 +54,8 @@ test('inserts a waterfall chart on a slide, edits it, saves and reopens it as a 
   const o = await page.getByTestId('slide-overlay').boundingBox();
   expect(o).not.toBeNull();
   await page.mouse.click(o!.x + o!.width / 2, o!.y + o!.height / 2);
-  await page.getByRole('tab', { name: 'Biểu đồ' }).click();
-  await page.getByText('Sửa biểu đồ').click();
+  await page.getByRole('tab', { name: 'Thiết kế biểu đồ' }).click();
+  await page.locator('[data-command="chart.edit"]').click();
   await expect(page.getByTestId('chart-kind')).toHaveValue('funnel');
   await expect(page.getByTestId('chart-title')).toHaveValue('Phễu bán hàng');
   expect(errors).toEqual([]);

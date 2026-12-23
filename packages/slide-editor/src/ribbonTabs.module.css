@@ -260,3 +260,14 @@
 .sizeBox {
   width: 54px;
 }
+
+/* The element of the selected chart (Format tab). */
+.elementBox {
+  width: 132px;
+  height: 24px;
+  border: 1px solid var(--bo-border, #c8c8c8);
+  border-radius: 2px;
+  background: var(--bo-surface, #fff);
+  color: var(--bo-text, #1b1f24);
+  font: inherit;
+}

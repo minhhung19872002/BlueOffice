@@ -272,3 +272,18 @@ fn the_format_strip_comes_with_a_comment_tool_and_opens_the_pane() {
     w.handle(Input::Tick, &Fixed);
     assert_eq!(w.r.right_pane_rect(), strip);
 }
+
+#[test]
+fn form_commands_need_what_they_work_on() {
+    let plain = crate::editor_tests::window(1);
+    let form = form_window(1);
+    for id in ["form.importData", "form.exportMenu", "form.settings"] {
+        assert!(!plain.r.enabled(id), "{id}");
+        assert!(form.r.enabled(id), "{id}");
+    }
+    // Nothing is calculated there, and it is no XFA form.
+    for id in ["form.calcOrder", "form.xfa"] {
+        assert!(!form.r.enabled(id), "{id}");
+    }
+    assert!(plain.r.enabled("form.pageTemplates"));
+}

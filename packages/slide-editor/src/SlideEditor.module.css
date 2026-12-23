@@ -321,6 +321,28 @@
   justify-content: center;
 }
 
+/* In em of a 12 px font: the icons keep their size at every zoom of the slide. */
+.promptInserts svg {
+  width: 1.667em;
+  height: 1.667em;
+}
+
+/* A content placeholder offers all its objects, three to a row: squares of 33 px, 11 px apart
+   (measured on the reference presentation app). */
+.prompt > .promptInserts[data-grid] {
+  display: grid;
+  grid-template-columns: repeat(3, max-content);
+  gap: 0.917em;
+  align-content: center;
+}
+
+.promptInserts[data-grid] button {
+  justify-content: center;
+  width: 2.75em;
+  height: 2.75em;
+  padding: 0;
+}
+
 .promptInserts button {
   display: flex;
   gap: 0.6em;

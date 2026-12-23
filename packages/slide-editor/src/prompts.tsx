@@ -1,5 +1,5 @@
 import type { SlideBox, SlideEditResult } from '@blueoffice/platform';
-import { ChartColumn, ImagePlus, Table2 } from 'lucide-react';
+import { Icon } from '@blueoffice/ui';
 import styles from './SlideEditor.module.css';
 
 type T = (key: string) => string;
@@ -21,7 +21,7 @@ export function promptKey(kind: string | undefined): string | null {
 }
 
 /** What can be put into an empty placeholder with a click. */
-export type PromptInsert = 'picture' | 'chart' | 'table';
+export type PromptInsert = 'picture' | 'chart' | 'table' | 'diagram' | 'icon' | 'video';
 
 /** The buttons of a placeholder type: its one object, or any of them in a content placeholder. */
 export function promptInserts(kind: string | undefined): readonly PromptInsert[] {
@@ -32,14 +32,27 @@ export function promptInserts(kind: string | undefined): readonly PromptInsert[]
       return ['chart'];
     case 'tbl':
       return ['table'];
+    case 'dgm':
+      return ['diagram'];
+    case 'media':
+      return ['video'];
+    case 'clipArt':
+      return ['icon', 'picture'];
     case 'obj':
-      return ['table', 'chart', 'picture'];
+      return ['picture', 'icon', 'diagram', 'video', 'table', 'chart'];
     default:
       return [];
   }
 }
 
-const INSERT_ICON = { picture: ImagePlus, chart: ChartColumn, table: Table2 };
+const INSERT_ICON: Record<PromptInsert, string> = {
+  picture: 'insert.image',
+  chart: 'insert.chart',
+  table: 'insert.table',
+  diagram: 'insert.smartart',
+  icon: 'insert.icon',
+  video: 'insert.media',
+};
 
 const ANCHOR: Record<string, string> = { ctr: 'center', b: 'flex-end' };
 
@@ -89,10 +102,10 @@ export function PlaceholderPrompts({
           <div
             className={styles.promptInserts}
             data-testid="placeholder-inserts"
+            data-grid={inserts.length > 3 || undefined}
             style={{ fontSize: 12 / scale }}
           >
             {inserts.map((what) => {
-              const Icon = INSERT_ICON[what];
               const label = t(`slideEditor.promptInsert.${what}`);
               return (
                 <button
@@ -109,7 +122,7 @@ export function PlaceholderPrompts({
                     onInsert?.(what, id!, e.currentTarget.getBoundingClientRect());
                   }}
                 >
-                  <Icon size={16 / scale} aria-hidden />
+                  <Icon name={INSERT_ICON[what]} size={20} />
                   {inserts.length === 1 && label}
                 </button>
               );
@@ -122,7 +135,7 @@ export function PlaceholderPrompts({
             style={{
               justifyContent: ANCHOR[look.anchor] ?? 'flex-start',
               padding: `${top}px ${right}px ${bottom}px ${left}px`,
-              textAlign: look.align,
+              textAlign: look.align === 'distribute' ? 'justify' : look.align,
               fontFamily: `${look.font ? `"${look.font}", ` : ''}Carlito, sans-serif`,
               fontSize: look.size,
               fontWeight: look.bold ? 700 : 400,

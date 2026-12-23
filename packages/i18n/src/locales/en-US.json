@@ -4436,7 +4436,10 @@
     "promptInsert": {
       "picture": "Insert Picture",
       "chart": "Insert Chart",
-      "table": "Insert Table"
+      "table": "Insert Table",
+      "diagram": "Insert Smart Diagram",
+      "icon": "Insert Icon",
+      "video": "Insert Video"
     }
   },
   "review": {

@@ -4436,7 +4436,10 @@
     "promptInsert": {
       "picture": "Chèn ảnh",
       "chart": "Chèn biểu đồ",
-      "table": "Chèn bảng"
+      "table": "Chèn bảng",
+      "diagram": "Chèn sơ đồ thông minh",
+      "icon": "Chèn biểu tượng",
+      "video": "Chèn video"
     }
   },
   "review": {

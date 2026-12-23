@@ -786,7 +786,8 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
   const [commentsOpen, setCommentsOpen] = useState(false);
   /** Symbol picker panel (inserts into the text being edited, else a new text box). */
   const [symbolsOpen, setSymbolsOpen] = useState(false);
-  const [iconsOpen, setIconsOpen] = useState(false);
+  // `placeholder`: the empty one the icon goes into.
+  const [iconsOpen, setIconsOpen] = useState<{ placeholder?: number } | null>(null);
   const [checkOpen, setCheckOpen] = useState(false);
   /** Version history / compare versions pane (CORE-VERSION-001). */
   const [versionsOpen, setVersionsOpen] = useState(false);
@@ -862,6 +863,8 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
   const [smartArtDialog, setSmartArtDialog] = useState<{
     mode: 'insert' | 'edit';
     initial: SmartArtDraft;
+    /** The empty placeholder the diagram goes into. */
+    placeholder?: number;
   } | null>(null);
   /** The diagram node whose text is edited on the canvas (CORE-SMART-004). */
   const [nodeEdit, setNodeEdit] = useState<SlideSmartArtNode | null>(null);
@@ -2074,14 +2077,17 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
     const s = ctrl.last?.smartart;
     if (s) setSmartArtDialog({ mode: 'edit', initial: s });
   }, [ctrl]);
-  const applySmartArt = useCallback(
-    (d: SmartArtDraft) => {
-      const mode = smartArtDialog?.mode;
-      setSmartArtDialog(null);
-      if (mode === 'insert') run({ cmd: 'insertSmartArt', ...d });
-      else run({ cmd: 'setSmartArt', ...d });
-    },
-    [smartArtDialog, run],
+  const newDiagram = useCallback(
+    (): SmartArtDraft => ({
+      layout: 'process',
+      colors: 'colorful',
+      style: 'fill',
+      items: [1, 2, 3].map((n) => ({
+        text: t('slideEditor.smartart.sampleItem', { n }),
+        level: 0,
+      })),
+    }),
+    [t],
   );
   // SmartArt Design tab + text pane (CORE-SMART-004): each action is one `setSmartArt`.
   const smartId = edit?.smartart?.id ?? null;
@@ -2176,6 +2182,24 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
     },
     [ctrl, fail],
   );
+  const applySmartArt = useCallback(
+    (d: SmartArtDraft) => {
+      const at = smartArtDialog;
+      setSmartArtDialog(null);
+      if (at?.mode === 'insert')
+        insertInto(at.placeholder, () => {
+          // Laid out for the size it will have.
+          const s = ctrl.last;
+          const i =
+            at.placeholder === undefined ? -1 : (s?.placeholderIds ?? []).indexOf(at.placeholder);
+          const b = s?.placeholders[i];
+          const rect = b && { x: b.cx - b.w / 2, y: b.cy - b.h / 2, w: b.w, h: b.h };
+          return ctrl.run({ cmd: 'insertSmartArt', ...d, ...(rect && { rect }) });
+        });
+      else run({ cmd: 'setSmartArt', ...d });
+    },
+    [smartArtDialog, run, ctrl, insertInto],
+  );
   /** Insert › Picture, or the button of a placeholder. */
   const insertPictureFile = useCallback(
     async (placeholder?: number) => {
@@ -2195,9 +2219,17 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
       if (what === 'picture') insertPictureFile(placeholder).catch(fail);
       else if (what === 'chart')
         setChartDialog({ mode: 'insert', initial: newChart(), placeholder });
+      else if (what === 'diagram')
+        setSmartArtDialog({ mode: 'insert', initial: newDiagram(), placeholder });
+      else if (what === 'icon') setIconsOpen({ placeholder });
+      else if (what === 'video')
+        platform.files
+          .openFile(VIDEO_FILES)
+          .then((f) => f && insertInto(placeholder, () => ctrl.insertPicture(f.bytes, f.name)))
+          .catch(fail);
       else setTablePick({ x: button.left, y: button.bottom + 2, placeholder });
     },
-    [fail, insertPictureFile, newChart],
+    [fail, insertPictureFile, newChart, newDiagram, insertInto, ctrl, platform],
   );
   /** Picture of a shape's fill. */
   const pickPictureData = useCallback(async () => {
@@ -3509,7 +3541,7 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
       });
     }
     reg.register({ id: 'insert.symbol', isEnabled: deck, run: async () => setSymbolsOpen(true) });
-    reg.register({ id: 'insert.icon', isEnabled: deck, run: async () => setIconsOpen(true) });
+    reg.register({ id: 'insert.icon', isEnabled: deck, run: async () => setIconsOpen({}) });
     reg.register({
       id: 'review.checkDocument',
       isEnabled: deck,
@@ -3859,19 +3891,7 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
     reg.register({
       id: 'insert.smartart',
       isEnabled: deck,
-      run: () =>
-        setSmartArtDialog({
-          mode: 'insert',
-          initial: {
-            layout: 'process',
-            colors: 'colorful',
-            style: 'fill',
-            items: [1, 2, 3].map((n) => ({
-              text: t('slideEditor.smartart.sampleItem', { n }),
-              level: 0,
-            })),
-          },
-        }),
+      run: () => setSmartArtDialog({ mode: 'insert', initial: newDiagram() }),
     });
     const smart = (s: SlideEditorState) => !!s.isSmartArt;
     reg.register({ id: 'smartart.edit', isEnabled: smart, run: openSmartArt });
@@ -4032,6 +4052,7 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
     reusePaneOpen,
     scriptOpen,
     newChart,
+    newDiagram,
     openSmartArt,
     smartApi,
     openChart,
@@ -6026,8 +6047,13 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
           )}
           {iconsOpen && (
             <IconPanel
-              onInsert={(icons) => insertSlideIcons(ctrl, icons).catch(fail)}
-              onClose={() => setIconsOpen(false)}
+              onInsert={(icons) =>
+                insertInto(icons.length === 1 ? iconsOpen.placeholder : undefined, async () => {
+                  await insertSlideIcons(ctrl, icons);
+                  return ctrl.last;
+                })
+              }
+              onClose={() => setIconsOpen(null)}
             />
           )}
           <TaskPaneHost

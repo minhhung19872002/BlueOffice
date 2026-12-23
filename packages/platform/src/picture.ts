@@ -142,6 +142,8 @@ export type PictureCommand =
       align: 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom';
       page?: boolean;
     }
+  /** Artistic Effects: an [MS-ODRAWXML] effect name with its default amount, or `none`. */
+  | { cmd: 'pictureArtistic'; name: string }
   /** Turn the picture clockwise by `degrees` (§20.1.7.6 xfrm rot). */
   | { cmd: 'pictureRotate'; degrees: number }
   | { cmd: 'pictureOrder'; order: 'forward' | 'front' | 'backward' | 'back' }
@@ -219,6 +221,10 @@ export interface DocObject {
   kind: 'picture' | 'shape' | 'textBox' | 'embedded';
   /** Number among the objects of its kind (from 1). */
   number: number;
+  /** Name given to it; empty without one. */
+  name: string;
+  /** Hidden: not drawn, and text does not wrap around it. */
+  hidden: boolean;
   /** Alternative text. */
   alt: string;
   /** Floating, so its layer can change. */

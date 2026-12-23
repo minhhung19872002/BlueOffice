@@ -110,6 +110,7 @@ fn boxed(
     };
     let emu = |pt: f32| Emu((pt * 12_700.0).round() as i64);
     let image = Image {
+        label: None,
         media: String::new(),
         width: emu(w),
         height: emu(asc),

@@ -807,6 +807,169 @@ export const DOC_COLOR_ICONS: Record<string, IconSpec> = {
       {solid('M14.8 17.5c-1.8 0-2 2-3.8 2.700 2.200 1.300 5 .6 5.200-1.700z', INK)}
     </>,
   ),
+  'doc.removeBackground': own(
+    'RemoveBackground',
+    <>
+      <path d="M2.5 3.5h19v17h-19z" fill={PAGE} strokeDasharray="2.4 2" stroke={BLUE} />
+      <circle cx="12" cy="9" r="3" fill={ORANGE} stroke={ORANGE} />
+      {solid('M6.5 18.5c0-3.5 2.3-5 5.5-5s5.5 1.5 5.5 5z', GREEN)}
+    </>,
+  ),
+  'doc.corrections': own(
+    'Corrections',
+    <>
+      {paper('M6 6h12v12H6z')}
+      {solid('M12 6h6v12h-6z', ORANGE)}
+      {line('M12 1.8v1.7M12 20.5v1.7M1.8 12h1.7M20.5 12h1.7', ORANGE)}
+      {line('M3.5 3.5l1 1M20.5 3.5l-1 1M3.5 20.5l1-1M20.5 20.5l-1-1', ORANGE)}
+    </>,
+  ),
+  'doc.pictureColor': own(
+    'PictureColor',
+    <>
+      {paper('M2.5 4h19v16h-19z')}
+      {solid('M5 6.5h4v11H5z', BLUE)}
+      {solid('M10 6.5h4v11h-4z', GREEN)}
+      {solid('M15 6.5h4v11h-4z', ORANGE)}
+    </>,
+  ),
+  'doc.artistic': own(
+    'Artistic',
+    <>
+      {paper('M2.5 3.5h15v13h-15z')}
+      {line('M5 13.5c1.5-4 3-4 4 0s2.5 1 3-2 1.5-3 3-1', GREEN, 2)}
+      {line('M20.5 6.5l-5 9', ORANGE, 2.6)}
+      {solid('M14.8 16c-2 0-1.8 2.5-3.8 3.5 2.5 1 5 .2 5-2.5z', INK)}
+    </>,
+  ),
+  'doc.transparency': own(
+    'Transparency',
+    <>
+      {paper('M3 3.5h18v17H3z')}
+      {solid('M3.5 4h5.5v5.5H3.5zM9 9.5h5.5V15H9zM3.5 15H9v5H3.5z', SOFT)}
+      {solid('M14.5 4h6v16h-6z', BLUE)}
+    </>,
+  ),
+  'doc.compress': own(
+    'Compress',
+    <>
+      {paper('M7 7.5h10v9H7z')}
+      {solid('M8.5 15l2.5-3.5 2 2 1-1 1.5 2.5z', GREEN)}
+      {line('M2.5 2.5l3 3M5.8 3v2.8H3M21.5 2.5l-3 3M18.2 3v2.8H21', BLUE)}
+      {line('M2.5 21.5l3-3M5.8 21v-2.8H3M21.5 21.5l-3-3M18.2 21v-2.8H21', BLUE)}
+    </>,
+  ),
+  'doc.changePicture': own(
+    'ChangePicture',
+    <>
+      {paper('M2.5 3h14v11h-14z')}
+      {solid('M4.5 12l3-4 2.5 2.5 1.2-1.2 3 2.7z', GREEN)}
+      {line('M20 9v7.5h-8M14.5 14l-2.7 2.5 2.7 2.5', BLUE, 1.8)}
+    </>,
+  ),
+  'doc.resetPicture': own(
+    'ResetPicture',
+    <>
+      {paper('M2.5 3h14v11h-14z')}
+      {solid('M4.5 12l3-4 2.5 2.5 1.2-1.2 3 2.7z', GREEN)}
+      {line('M12.5 17a4.5 4.5 0 1 0 1.5-3.2', BLUE, 1.8)}
+      {line('M13.5 10.8v3.2h3.2', BLUE, 1.8)}
+    </>,
+  ),
+  'doc.crop': own(
+    'Crop',
+    <>
+      {solid('M8 8h8v8H8z', SOFT)}
+      {line('M6.5 1.8v15.7h15.7', INK, 2.2)}
+      {line('M1.8 6.5h15.7v15.7', BLUE, 2.2)}
+    </>,
+  ),
+  'doc.pictureHeight': own(
+    'PictureHeight',
+    <>
+      {paper('M10 4h11v16H10z')}
+      {line('M4.5 4.5v15M2 7l2.5-2.7L7 7M2 17l2.5 2.7L7 17', BLUE)}
+    </>,
+  ),
+  'doc.pictureWidth': own(
+    'PictureWidth',
+    <>
+      {paper('M4 3h16v11H4z')}
+      {line('M4.5 19.5h15M7 17l-2.7 2.5L7 22M17 17l2.7 2.5L17 22', BLUE)}
+    </>,
+  ),
+  'doc.drawTable': own(
+    'DrawTable',
+    <>
+      {paper('M2.5 4h15v13h-15z')}
+      {line('M2.5 8.5h15M2.5 12.8h15M10 4v13', SOFT)}
+      {line('M20.5 10.5l-6.5 8', ORANGE, 3)}
+      {line('M13.5 19.2l-.8 2 2-.9', INK)}
+    </>,
+  ),
+  'doc.quickTables': own(
+    'QuickTables',
+    <>
+      {paper('M2.5 3.5h15v14h-15z')}
+      {solid('M3 4h14v3.5H3z', BLUE)}
+      {line('M2.5 12.5h15M8 7.5v10M12.7 7.5v10', SOFT)}
+      {solid('M19 9.5l-4.5 6.5h3l-1.5 5.5 5.5-7.5h-3.3z', ORANGE)}
+    </>,
+  ),
+  'doc.quickParts': own(
+    'QuickParts',
+    <>
+      {sheet}
+      {solid('M7.5 5.5h4v4h-4z', BLUE)}
+      {solid('M12.7 5.5h4v4h-4z', GREEN)}
+      {solid('M7.5 10.7h4v4h-4z', ORANGE)}
+      {line('M7.5 18h9', SOFT)}
+    </>,
+  ),
+  'doc.wordArt': own(
+    'WordArt',
+    <>
+      {line('M4 19L10.5 4.5 17 19M6.5 14h8', BLUE, 2.8)}
+      {line('M20.5 4v5M18 6.5h5', ORANGE, 1.8)}
+    </>,
+  ),
+  'doc.dropCap': own(
+    'DropCap',
+    <>
+      {paper('M2.5 3h19v18h-19z')}
+      {line('M5 12.5L8.2 5.5l3.2 7M6.2 10.2h4', BLUE, 1.8)}
+      {line('M14 6h5M14 9h5M14 12h5M5 15.5h14M5 18.3h14', SOFT)}
+    </>,
+  ),
+  'doc.signature': own(
+    'Signature',
+    <>
+      {paper('M2.5 4h19v16h-19z')}
+      {line('M5 13c2-6 4-6 3.5-1.5S11 13 12 10.5s2 2.5 4.5.5', BLUE, 1.8)}
+      {line('M5 16.5h14', ORANGE)}
+    </>,
+  ),
+  'doc.dateTime': own(
+    'DateTime',
+    <>
+      {paper('M2.5 4.5h15v14h-15z')}
+      {solid('M3 5h14v3.5H3z', BLUE)}
+      {line('M6 2.5v3M14 2.5v3')}
+      {line('M5.5 11.5h2M9 11.5h2M5.5 15h2', SOFT)}
+      <circle cx="17.5" cy="17" r="4.7" fill={PAGE} stroke={ORANGE} />
+      {line('M17.5 14.5V17l1.8 1.2', INK)}
+    </>,
+  ),
+  'doc.object': own(
+    'Object',
+    <>
+      {sheet}
+      {solid('M8 9h12.5v10H8z', PAGE)}
+      <path d="M8 9h12.5v10H8z" stroke={GREEN} />
+      {solid('M8 9h12.5v2.8H8z', GREEN)}
+      {line('M14 12v7M8 15.3h12.5', GREEN, 1)}
+    </>,
+  ),
   'doc.pictureBorder': own(
     'PictureBorder',
     <>

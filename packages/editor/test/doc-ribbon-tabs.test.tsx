@@ -8,6 +8,7 @@ import {
   arrangeGroup,
   designTab,
   layoutTab,
+  pictureTabGroups,
   referencesTab,
   reviewTab,
   searchOnlyTab,
@@ -73,6 +74,8 @@ function context(section: object = {}) {
     state,
     run,
     runFocus: run,
+    query: run,
+    runCite: run,
     runDesign: run,
     exec,
     onStyleSet: vi.fn(),
@@ -240,5 +243,67 @@ describe('References and View menus', () => {
       </I18nextProvider>,
     );
     expect(html.match(/data-document-style-set/g)?.length).toBe(7);
+  });
+});
+
+describe('Picture Format', () => {
+  const panels = { gallery: () => null, crop: () => null };
+  const info = {
+    fx: {},
+    shape: 'rect',
+    pixelWidth: 10,
+    pixelHeight: 10,
+    bytes: 1,
+    ppi: 96,
+    svg: false,
+    width: 72,
+    height: 36,
+  };
+  const tab = (c: DocRibbonContext): RibbonTab => ({
+    id: 'pictureFormat',
+    label: '',
+    groups: pictureTabGroups(c, { info, panels, onResize: () => undefined }),
+  });
+  const withPicture = (picture: object | null) => {
+    const r = context();
+    Object.assign(r.c.state.edit!.format, { pictureTools: true, picture });
+    return r;
+  };
+
+  it('has the groups and names of a desktop word processor, all with coloured icons', () => {
+    const { c } = withPicture(null);
+    const groups = tab(c).groups;
+    expect(groups.map((g) => g.label)).toEqual([
+      'Adjust',
+      'Picture Styles',
+      'Accessibility',
+      'Arrange',
+      'Size',
+    ]);
+    expect(groups[0]?.items.map((i) => i.label)).toEqual([
+      'Remove Background',
+      'Corrections',
+      'Color',
+      'Artistic Effects',
+      'Transparency',
+      'Compress Pictures',
+      'Change Picture',
+      'Reset Picture',
+    ]);
+    for (const i of itemsOf(tab(c))) {
+      if (!i.render) expect(hasIcon(i.iconName ?? ''), i.id).toBe(true);
+    }
+  });
+
+  it('Position is a gallery for an inline picture too', () => {
+    const { c } = withPicture(null);
+    const i = find(tab(c), 'picture.positionMenu');
+    expect(i.enabled).not.toBe(false);
+    expect(i.menuContent).toBeTruthy();
+    // Without a picture (a shape): the dialog.
+    const shape = context().c;
+    expect(find(layoutTab(shape, arrangeGroup(shape, 'a', true)), 'picture.position').menu).toBe(
+      undefined,
+    );
   });
 });

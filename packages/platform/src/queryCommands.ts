@@ -28,6 +28,8 @@ export const DOC_QUERY_COMMANDS: readonly string[] = [
   // Object and document information.
   'docObjects',
   'bookmarkList',
+  // Sources, citation at the caret and style of the bibliography.
+  'citeState',
   'oleInfo',
   'oleLinks',
   'smartArtInfo',

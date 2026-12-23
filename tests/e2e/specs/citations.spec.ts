@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { openDocMenu } from './docRibbon';
 
 // Citations and bibliography (CORE-CITE-001): a new source, a citation with a page, the
 // bibliography, switching the reference style (every field follows, one undo step), save and
@@ -49,7 +50,8 @@ test('source, citation, bibliography, style switch, save and reopen', async ({ p
   await expect(page.getByTestId('cite-style')).toHaveValue('APA');
 
   // Insert citation → new source.
-  await cmd(page, 'references.insertCitation').click();
+  await openDocMenu(page, 'references.citationMenu', 'citations');
+  await page.getByTestId('citation-more').click();
   await expect(page.getByTestId('cite-insert-dialog')).toBeVisible();
   await expect(page.getByTestId('cite-insert-ok')).toBeDisabled();
   await page.getByTestId('cite-new-source').click();
@@ -73,7 +75,8 @@ test('source, citation, bibliography, style switch, save and reopen', async ({ p
   // Bibliography with the default heading "Tài liệu tham khảo":
   // "Smith, J. (2020). Research methods. Blue Press."
   await page.keyboard.press('Enter');
-  await cmd(page, 'references.insertBibliography').click();
+  await openDocMenu(page, 'references.bibliographyMenu', 'citations');
+  await page.getByTestId('bibliography-more').click();
   await expect(page.getByTestId('cite-bibliography-dialog')).toBeVisible();
   await expect(page.getByTestId('cite-heading')).toHaveValue('references');
   await page.getByTestId('cite-bibliography-ok').click();

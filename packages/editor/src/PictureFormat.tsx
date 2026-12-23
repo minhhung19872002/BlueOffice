@@ -1,0 +1,180 @@
+import { useTranslation } from '@blueoffice/i18n';
+import type { PictureCommand } from '@blueoffice/platform';
+import type { CSSProperties } from 'react';
+import { Field, lengthUnit } from './LayoutParagraph';
+import editorStyles from './Editor.module.css';
+import styles from './PictureStyles.module.css';
+
+/**
+ * Menus and boxes of BlueDoc's Picture Format tab that the shared picture tools do not have:
+ * Artistic Effects, the Position gallery, height and width.
+ */
+
+type Send = (cmd: PictureCommand) => void;
+
+/** Artistic effects (`bo_model::picture_style::ARTISTIC`, without the `artistic` prefix). */
+export const ARTISTIC_EFFECTS = [
+  'none',
+  'Marker',
+  'PencilGrayscale',
+  'PencilSketch',
+  'LineDrawing',
+  'ChalkSketch',
+  'PaintBrush',
+  'GlowDiffused',
+  'Blur',
+  'LightScreen',
+  'WatercolorSponge',
+  'FilmGrain',
+  'MosaicBubbles',
+  'Glass',
+  'Cement',
+  'Texturizer',
+  'CrisscrossEtching',
+  'PastelsSmooth',
+  'PlasticWrap',
+  'Cutout',
+  'Photocopy',
+  'GlowEdges',
+  'PaintStrokes',
+] as const;
+
+/** Content of Artistic Effects ▾: the effects by name. */
+export function ArtisticPanel({ send, close }: { send: Send; close: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <div className={styles.names} role="menu" aria-label={t('docRibbon.artistic')}>
+      {ARTISTIC_EFFECTS.map((e) => (
+        <button
+          key={e}
+          type="button"
+          role="menuitem"
+          data-artistic={e}
+          onMouseDown={(ev) => ev.preventDefault()}
+          onClick={() => {
+            close();
+            send({ cmd: 'pictureArtistic', name: e === 'none' ? 'none' : `artistic${e}` });
+          }}
+        >
+          {t(`pictureStyles.artistic.${e}`)}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+type Place = Extract<PictureCommand, { cmd: 'picturePosition' }>['position'];
+const PLACES: Exclude<Place, 'inline'>[] = ['tl', 'tc', 'tr', 'ml', 'mc', 'mr', 'bl', 'bc', 'br'];
+
+/** A page with lines of text and the picture at `place`. */
+function PlaceSketch({ place }: { place: Place }) {
+  const at: CSSProperties =
+    place === 'inline'
+      ? { left: 6, top: 6 }
+      : {
+          left: { l: 5, c: 13, r: 21 }[place.charAt(1)],
+          top: { t: 5, m: 17, b: 29 }[place.charAt(0)],
+        };
+  return (
+    <span className={styles.page} aria-hidden="true">
+      <span className={styles.placed} style={at} />
+    </span>
+  );
+}
+
+/**
+ * Content of Position ▾: in line with the text, or one of nine places of the page with the text
+ * around (an inline picture becomes a floating one, §20.4.2.3 anchor).
+ */
+export function PositionPanel({
+  send,
+  close,
+  onMore,
+}: {
+  send: Send;
+  close: () => void;
+  /** Opens the dialog with exact positions; a floating picture only. */
+  onMore?: () => void;
+}) {
+  const { t } = useTranslation();
+  const tile = (place: Place) => (
+    <button
+      key={place}
+      type="button"
+      role="menuitem"
+      className={styles.place}
+      title={t(`docRibbon.place.${place}`)}
+      aria-label={t(`docRibbon.place.${place}`)}
+      data-place={place}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={() => {
+        close();
+        send({ cmd: 'picturePosition', position: place });
+      }}
+    >
+      <PlaceSketch place={place} />
+    </button>
+  );
+  return (
+    <div role="menu" aria-label={t('docRibbon.position')}>
+      <div className={styles.heading}>{t('docRibbon.place.headingInline')}</div>
+      <div className={styles.places}>{tile('inline')}</div>
+      <div className={styles.heading}>{t('docRibbon.place.headingWrap')}</div>
+      <div className={styles.places}>{PLACES.map(tile)}</div>
+      <div className={styles.rows}>
+        <button
+          type="button"
+          role="menuitem"
+          data-testid="position-more"
+          disabled={!onMore}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => {
+            close();
+            onMore?.();
+          }}
+        >
+          {t('docRibbon.morePositions')}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Size › Height and Width of the picture; the other side follows, as the picture's shape does. */
+export function PictureSize({
+  size,
+  language,
+  onResize,
+}: {
+  /** Points. */
+  size: { width: number; height: number } | null;
+  language: string;
+  onResize: (width: number, height: number) => void;
+}) {
+  const { t } = useTranslation();
+  const u = lengthUnit(language);
+  const box = (id: 'pictureHeight' | 'pictureWidth', key: 'height' | 'width') => (
+    <Field
+      id={id}
+      label={t(`docRibbon.${key}`)}
+      twips={(size?.[key] ?? 0) * 20}
+      per={u.per}
+      suffix={u.label}
+      step={u.step}
+      min={0.05}
+      disabled={!size}
+      iconOnly
+      onCommit={(twips) => {
+        if (!size || !size[key]) return;
+        const k = twips / 20 / size[key];
+        onResize(size.width * k, size.height * k);
+      }}
+    />
+  );
+  return (
+    <div className={editorStyles.layoutColumn}>
+      {box('pictureHeight', 'height')}
+      {box('pictureWidth', 'width')}
+    </div>
+  );
+}

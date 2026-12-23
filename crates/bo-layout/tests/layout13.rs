@@ -270,6 +270,7 @@ fn picture_above_its_anchor_wraps_the_text_before_it() {
         ))
     };
     let pic = RunContent::Image(Box::new(Image {
+        label: None,
         media: "/word/media/image1.png".into(),
         width: Emu(1_828_800),
         height: Emu(914_400),

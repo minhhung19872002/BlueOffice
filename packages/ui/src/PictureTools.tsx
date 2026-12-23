@@ -284,97 +284,94 @@ interface GalleryButtonProps {
   onOptions?: () => void;
 }
 
+/** The three galleries of Adjust. */
+export type PictureGalleryKind = 'corrections' | 'color' | 'transparency';
+
+function gallerySections(kind: PictureGalleryKind, l: PictureToolsLabels): GallerySection[] {
+  switch (kind) {
+    case 'corrections':
+      return [
+        { title: l.sharpness, presets: SHARPNESS_PRESETS },
+        { title: l.brightnessContrast, presets: LUM_PRESETS },
+      ];
+    case 'color':
+      return [
+        { title: l.saturation, presets: SATURATION_PRESETS, columns: 7 },
+        { title: l.recolor, presets: RECOLOR_PRESETS, columns: 7 },
+      ];
+    case 'transparency':
+      return [{ title: l.transparency, presets: TRANSPARENCY_PRESETS, columns: 6 }];
+  }
+}
+
+/** The content of a gallery, for a ribbon button that brings its own menu. */
+export function PictureGalleryPanel({
+  kind,
+  close,
+  onOptions,
+  ...rest
+}: Omit<GalleryButtonProps, 'disabled' | 'icon'> & {
+  kind: PictureGalleryKind;
+  close: () => void;
+}) {
+  const testId = `picture-${kind}`;
+  return (
+    <>
+      <Gallery
+        {...rest}
+        sections={gallerySections(kind, rest.labels)}
+        testId={`${testId}-grid`}
+        close={close}
+      />
+      {onOptions && (
+        <button
+          type="button"
+          className={styles.menuItem}
+          data-testid={`${testId}-options`}
+          onClick={() => {
+            close();
+            onOptions();
+          }}
+        >
+          {rest.labels.options}
+        </button>
+      )}
+    </>
+  );
+}
+
 function GalleryButton({
-  title,
-  sections,
-  testId,
-  current,
-  load,
-  onPick,
-  labels,
+  kind,
   disabled,
   icon,
-  onOptions,
-}: GalleryButtonProps & { title: string; sections: GallerySection[]; testId: string }) {
+  ...rest
+}: GalleryButtonProps & { kind: PictureGalleryKind }) {
+  const title = rest.labels[kind];
   return (
     <Popover
       trigger={icon ?? <span>{title}</span>}
       label={title}
       disabled={disabled}
-      testId={testId}
+      testId={`picture-${kind}`}
     >
-      {(close) => (
-        <>
-          <Gallery
-            sections={sections}
-            current={current}
-            load={load}
-            onPick={onPick}
-            labels={labels}
-            testId={`${testId}-grid`}
-            close={close}
-          />
-          {onOptions && (
-            <button
-              type="button"
-              className={styles.menuItem}
-              data-testid={`${testId}-options`}
-              onClick={() => {
-                close();
-                onOptions();
-              }}
-            >
-              {labels.options}
-            </button>
-          )}
-        </>
-      )}
+      {(close) => <PictureGalleryPanel {...rest} kind={kind} close={close} />}
     </Popover>
   );
 }
 
 /** "Corrections": sharpen/soften and brightness/contrast. */
 export function PictureCorrectionsGallery(props: GalleryButtonProps) {
-  const l = props.labels;
-  return (
-    <GalleryButton
-      {...props}
-      title={l.corrections}
-      testId="picture-corrections"
-      sections={[
-        { title: l.sharpness, presets: SHARPNESS_PRESETS },
-        { title: l.brightnessContrast, presets: LUM_PRESETS },
-      ]}
-    />
-  );
+  return <GalleryButton {...props} kind="corrections" />;
 }
 
 /** "Colour": saturation and recolour. */
 export function PictureColorGallery(props: GalleryButtonProps) {
-  const l = props.labels;
-  return (
-    <GalleryButton
-      {...props}
-      title={l.color}
-      testId="picture-color"
-      sections={[
-        { title: l.saturation, presets: SATURATION_PRESETS, columns: 7 },
-        { title: l.recolor, presets: RECOLOR_PRESETS, columns: 7 },
-      ]}
-    />
-  );
+  return <GalleryButton {...props} kind="color" />;
 }
 
 /** "Transparency" gallery. */
 export function PictureTransparencyGallery(props: GalleryButtonProps) {
-  return (
-    <GalleryButton
-      {...props}
-      title={props.labels.transparency}
-      testId="picture-transparency"
-      sections={[{ title: props.labels.transparency, presets: TRANSPARENCY_PRESETS, columns: 6 }]}
-    />
-  );
+  return <GalleryButton {...props} kind="transparency" />;
 }
 
 /** What the crop menu asks for. */
@@ -385,7 +382,69 @@ export type CropAction =
   | { kind: 'fit' }
   | { kind: 'custom' };
 
-/** Crop menu: aspect ratios, shapes, fill, fit, custom crop. */
+/** The content of the crop menu: aspect ratios, shapes, fill, fit, custom crop. */
+export function PictureCropPanel({
+  labels,
+  onCrop,
+  close,
+}: {
+  labels: PictureToolsLabels;
+  onCrop: (a: CropAction) => void;
+  close: () => void;
+}) {
+  const go = (a: CropAction) => {
+    close();
+    onCrop(a);
+  };
+  return (
+    <div className={styles.menu} data-testid="picture-crop-menu">
+      <div className={styles.sectionTitle}>{labels.cropAspect}</div>
+      <div className={styles.chips}>
+        {CROP_RATIOS.map((r) => (
+          <button
+            key={r}
+            type="button"
+            className={styles.chip}
+            data-testid={`picture-crop-ratio-${r.replace(':', 'x')}`}
+            onClick={() => go({ kind: 'aspect', ratio: r })}
+          >
+            {r}
+          </button>
+        ))}
+      </div>
+      <div className={styles.sectionTitle}>{labels.cropShape}</div>
+      <div className={styles.chips}>
+        {CROP_SHAPES.map((s) => (
+          <button
+            key={s}
+            type="button"
+            className={styles.chip}
+            data-testid={`picture-crop-shape-${s}`}
+            onClick={() => go({ kind: 'shape', preset: s })}
+          >
+            {labels.shape(s)}
+          </button>
+        ))}
+      </div>
+      <button type="button" className={styles.menuItem} onClick={() => go({ kind: 'fill' })}>
+        {labels.fill}
+      </button>
+      <button type="button" className={styles.menuItem} onClick={() => go({ kind: 'fit' })}>
+        {labels.fit}
+      </button>
+      <button
+        type="button"
+        className={styles.menuItem}
+        data-testid="picture-crop-custom"
+        onClick={() => go({ kind: 'custom' })}
+      >
+        {labels.customCrop}
+      </button>
+    </div>
+  );
+}
+
+/** Crop menu in its own popover. */
 export function PictureCropMenu({
   labels,
   onCrop,
@@ -404,58 +463,7 @@ export function PictureCropMenu({
       disabled={disabled}
       testId="picture-crop"
     >
-      {(close) => {
-        const go = (a: CropAction) => {
-          close();
-          onCrop(a);
-        };
-        return (
-          <div className={styles.menu} data-testid="picture-crop-menu">
-            <div className={styles.sectionTitle}>{labels.cropAspect}</div>
-            <div className={styles.chips}>
-              {CROP_RATIOS.map((r) => (
-                <button
-                  key={r}
-                  type="button"
-                  className={styles.chip}
-                  data-testid={`picture-crop-ratio-${r.replace(':', 'x')}`}
-                  onClick={() => go({ kind: 'aspect', ratio: r })}
-                >
-                  {r}
-                </button>
-              ))}
-            </div>
-            <div className={styles.sectionTitle}>{labels.cropShape}</div>
-            <div className={styles.chips}>
-              {CROP_SHAPES.map((s) => (
-                <button
-                  key={s}
-                  type="button"
-                  className={styles.chip}
-                  data-testid={`picture-crop-shape-${s}`}
-                  onClick={() => go({ kind: 'shape', preset: s })}
-                >
-                  {labels.shape(s)}
-                </button>
-              ))}
-            </div>
-            <button type="button" className={styles.menuItem} onClick={() => go({ kind: 'fill' })}>
-              {labels.fill}
-            </button>
-            <button type="button" className={styles.menuItem} onClick={() => go({ kind: 'fit' })}>
-              {labels.fit}
-            </button>
-            <button
-              type="button"
-              className={styles.menuItem}
-              data-testid="picture-crop-custom"
-              onClick={() => go({ kind: 'custom' })}
-            >
-              {labels.customCrop}
-            </button>
-          </div>
-        );
-      }}
+      {(close) => <PictureCropPanel labels={labels} onCrop={onCrop} close={close} />}
     </Popover>
   );
 }

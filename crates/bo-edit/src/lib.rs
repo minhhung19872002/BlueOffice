@@ -4402,6 +4402,7 @@ impl Session {
             let (_, _, atoms) = tx.atoms(at.para)?;
             let props = para::props_at(&atoms, at.offset);
             let img = Image {
+                label: None,
                 media: name,
                 width: bo_model::Emu(width.max(1)),
                 height: bo_model::Emu(height.max(1)),

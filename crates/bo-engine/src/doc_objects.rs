@@ -38,6 +38,10 @@ pub struct DocObject {
     pub kind: ObjectKind,
     /// Number among the objects of its kind (from 1).
     pub number: usize,
+    /// The name it was given (§20.4.2.5 docPr `name`), empty when it has none of its own.
+    pub name: String,
+    /// It is hidden (§20.4.2.5 docPr `hidden`).
+    pub hidden: bool,
     /// Alternative text (§20.4.2.5 docPr `descr`).
     pub alt: String,
     /// Floating (`wp:anchor`), so its layer can change.
@@ -46,6 +50,33 @@ pub struct DocObject {
     pub selection: Selection,
     /// It is what is selected now.
     pub selected: bool,
+}
+
+/// Name and / or hide a drawing, in the model and in its kept source XML.
+pub(crate) fn set_label(img: &mut bo_model::Image, name: Option<&str>, hidden: Option<bool>) {
+    use crate::inspect::package::set_first_attr;
+    let mut l = img.label.as_deref().cloned().unwrap_or_default();
+    if let Some(n) = name {
+        n.trim().clone_into(&mut l.name);
+    }
+    l.hidden = hidden.unwrap_or(l.hidden);
+    if let Some(src) = img.src.as_mut() {
+        let mut xml = src.xml.to_string();
+        if name.is_some() {
+            // The attribute is required: an object that lost its name is a plain "Object".
+            let n = if l.name.is_empty() {
+                "Object 1"
+            } else {
+                &l.name
+            };
+            xml = set_first_attr(&xml, "docPr", "name", n);
+        }
+        if hidden.is_some() {
+            xml = set_first_attr(&xml, "docPr", "hidden", if l.hidden { "1" } else { "0" });
+        }
+        src.xml = xml.into();
+    }
+    img.label = bo_model::ObjectLabel::read(&l.name, l.hidden);
 }
 
 /// PNG of a 3D model with its size in points, at most `max_w` wide; `None` when the file is
@@ -95,6 +126,12 @@ impl crate::Engine {
                 out.push(DocObject {
                     kind,
                     number: *n,
+                    name: img
+                        .label
+                        .as_ref()
+                        .map(|l| l.name.clone())
+                        .unwrap_or_default(),
+                    hidden: img.is_hidden(),
                     alt: img.description.clone(),
                     floating: img.anchor.is_some(),
                     selection,
@@ -169,5 +206,126 @@ mod tests {
         assert_eq!(v["objects"][0]["kind"], "picture");
         assert_eq!(v["objects"][0]["selected"], true);
         assert_eq!(v["objects"][0]["selection"]["anchor"]["p"], 0);
+    }
+
+    fn run(e: &mut Engine, cmd: &serde_json::Value) -> serde_json::Value {
+        serde_json::from_str(&e.command_json(&cmd.to_string()).expect("command")).expect("json")
+    }
+
+    /// Two text boxes over a text of several lines.
+    fn boxes() -> Engine {
+        let mut e = doc();
+        let text = "The quick brown fox jumps over the lazy dog. ".repeat(30);
+        run(
+            &mut e,
+            &serde_json::json!({ "cmd": "insertText", "text": text }),
+        );
+        for _ in 0..2 {
+            let r = run(
+                &mut e,
+                &serde_json::json!({ "cmd": "insertShape", "textBox": true, "width": 200, "height": 60 }),
+            );
+            assert!(r["error"].is_null(), "{r}");
+        }
+        e
+    }
+
+    fn label(o: &DocObject, more: &serde_json::Value) -> serde_json::Value {
+        let at = o.selection.anchor;
+        let mut c =
+            serde_json::json!({ "cmd": "setDrawingLabel", "para": at.para, "at": at.offset });
+        for (k, v) in more.as_object().into_iter().flatten() {
+            c[k] = v.clone();
+        }
+        c
+    }
+
+    /// Where the body text ends (selecting an object closes the text box being edited).
+    fn text_end(e: &mut Engine) -> f64 {
+        let sel = e.doc_objects().expect("objects")[0].selection;
+        run(
+            e,
+            &serde_json::json!({ "cmd": "selectDrawing", "selection": sel }),
+        );
+        let r = run(e, &serde_json::json!({ "cmd": "move", "motion": "docEnd" }));
+        r["caret"]["y"].as_f64().expect("caret")
+    }
+
+    #[test]
+    fn a_hidden_object_leaves_its_place_to_the_text_and_is_kept_in_the_file() {
+        let mut e = boxes();
+        let shown = text_end(&mut e);
+        for o in e.doc_objects().expect("objects") {
+            let r = run(&mut e, &label(&o, &serde_json::json!({ "hidden": true })));
+            assert!(r["error"].is_null(), "{r}");
+        }
+        assert!(text_end(&mut e) < shown, "the text no longer wraps");
+        let first = e.doc_objects().expect("objects")[0].clone();
+        run(
+            &mut e,
+            &label(&first, &serde_json::json!({ "name": "Logo & sign" })),
+        );
+
+        let bytes = e.save_docx().expect("save");
+        let mut again = Engine::with_bundled_fonts();
+        again.open(&bytes, "b.docx").expect("open");
+        let o = again.doc_objects().expect("objects");
+        assert_eq!((o[0].name.as_str(), o[0].hidden), ("Logo & sign", true));
+        assert_eq!((o[1].name.as_str(), o[1].hidden), ("", true));
+        // Shown again and renamed in a file that keeps its source markup.
+        for x in &o {
+            run(
+                &mut again,
+                &label(x, &serde_json::json!({ "hidden": false, "name": "Second" })),
+            );
+        }
+        assert!((text_end(&mut again) - shown).abs() < 0.5);
+        let bytes = again.save_docx().expect("save");
+        let mut last = Engine::with_bundled_fonts();
+        last.open(&bytes, "c.docx").expect("open");
+        let o = last.doc_objects().expect("objects");
+        assert_eq!((o[1].name.as_str(), o[1].hidden), ("Second", false));
+        // One undo step each.
+        run(&mut e, &serde_json::json!({ "cmd": "undo" }));
+        assert_eq!(e.doc_objects().expect("objects")[0].name, "");
+    }
+
+    #[test]
+    fn an_inline_picture_cannot_be_hidden() {
+        let mut e = doc();
+        let glb = bo_model3d::glb::write(&bo_model3d::sample::cube());
+        e.insert_image(glb, "cube.glb").expect("insert");
+        let o = e.doc_objects().expect("objects")[0].clone();
+        let r = run(&mut e, &label(&o, &serde_json::json!({ "hidden": true })));
+        assert_eq!(r["error"], "inlinePicture");
+        run(&mut e, &label(&o, &serde_json::json!({ "name": "Cube" })));
+        assert_eq!(e.doc_objects().expect("objects")[0].name, "Cube");
+    }
+
+    #[test]
+    fn text_boxes_change_layer() {
+        let mut e = boxes();
+        let heights = |e: &Engine| -> Vec<u32> {
+            let s = e.session().expect("session");
+            e.doc_objects()
+                .expect("objects")
+                .iter()
+                .filter_map(|o| s.drawing(o.selection.anchor.para, o.selection.anchor.offset))
+                .filter_map(|i| i.anchor.as_ref().map(|a| a.relative_height))
+                .collect()
+        };
+        let first = e.doc_objects().expect("objects")[0].selection;
+        run(
+            &mut e,
+            &serde_json::json!({ "cmd": "selectDrawing", "selection": first }),
+        );
+        assert!(e.doc_objects().expect("objects")[0].selected);
+        let r = run(
+            &mut e,
+            &serde_json::json!({ "cmd": "pictureOrder", "order": "forward" }),
+        );
+        assert!(r["error"].is_null(), "{r}");
+        let h = heights(&e);
+        assert!(h[0] > h[1], "{h:?}");
     }
 }

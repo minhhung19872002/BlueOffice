@@ -70,6 +70,7 @@ const NEUTRAL = new Set<string>([
   'dragTo',
   'move',
   'setSelection',
+  'selectDrawing',
   'select',
   'selectRect',
   'selectNext',

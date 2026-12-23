@@ -71,6 +71,8 @@ describe('picture styles', () => {
 const object = (o: Partial<DocObject>): DocObject => ({
   kind: 'picture',
   number: 1,
+  name: '',
+  hidden: false,
   alt: '',
   floating: true,
   selection: { anchor: { p: 2, o: 5 }, focus: { p: 2, o: 8 } },
@@ -94,10 +96,10 @@ describe('selection pane and alt text', () => {
     wrap(<DocSelectionPane query={query(objects)} run={run} refreshKey="a" />);
     const items = await screen.findAllByTestId('selection-item');
     expect(items.map((i) => i.textContent)).toEqual(['Picture 1Logo', 'Text Box 1']);
-    expect(items[0]?.getAttribute('aria-selected')).toBe('true');
+    expect(items[0]?.getAttribute('aria-current')).toBe('true');
     fireEvent.click(items[1] as HTMLElement);
     expect(run).toHaveBeenCalledWith({
-      cmd: 'setSelection',
+      cmd: 'selectDrawing',
       selection: { anchor: { p: 4, o: 0 }, focus: { p: 4, o: 3 } },
     });
     fireEvent.click(screen.getByTestId('selection-backward'));
@@ -117,6 +119,46 @@ describe('selection pane and alt text', () => {
     );
     await screen.findByTestId('selection-item');
     expect((screen.getByTestId('selection-forward') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('hides, shows and renames an object', async () => {
+    const run = vi.fn();
+    const objects = [
+      object({ selected: true, name: 'Logo' }),
+      object({
+        hidden: true,
+        number: 2,
+        selection: { anchor: { p: 9, o: 1 }, focus: { p: 9, o: 4 } },
+      }),
+      object({
+        floating: false,
+        number: 3,
+        selection: { anchor: { p: 11, o: 0 }, focus: { p: 11, o: 3 } },
+      }),
+    ];
+    wrap(<DocSelectionPane query={query(objects)} run={run} refreshKey="a" />);
+    const items = await screen.findAllByTestId('selection-item');
+    expect(items[0]?.textContent).toBe('Logo');
+    const eyes = screen.getAllByTestId('selection-eye') as HTMLButtonElement[];
+    expect(eyes.map((e) => e.disabled)).toEqual([false, false, true]);
+    expect(eyes[1]?.getAttribute('aria-label')).toBe('Show Picture 2');
+    fireEvent.click(eyes[1]!);
+    expect(run).toHaveBeenLastCalledWith({ cmd: 'setDrawingLabel', para: 9, at: 1, hidden: false });
+    run.mockClear();
+    // Hide All leaves out the inline one and the one already hidden.
+    fireEvent.click(screen.getByTestId('selection-hide-all'));
+    expect(run.mock.calls).toEqual([[{ cmd: 'setDrawingLabel', para: 2, at: 5, hidden: true }]]);
+    fireEvent.keyDown(items[0]!, { key: 'F2' });
+    const box = screen.getByTestId('selection-name') as HTMLInputElement;
+    expect(box.value).toBe('Logo');
+    fireEvent.change(box, { target: { value: ' Seal ' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(run).toHaveBeenLastCalledWith({ cmd: 'setDrawingLabel', para: 2, at: 5, name: 'Seal' });
+    // An unchanged automatic name is not written.
+    run.mockClear();
+    fireEvent.doubleClick(screen.getAllByTestId('selection-item')[1]!);
+    fireEvent.keyDown(screen.getByTestId('selection-name'), { key: 'Enter' });
+    expect(run).not.toHaveBeenCalled();
   });
 
   it('alt text of the selected object is read and written', async () => {

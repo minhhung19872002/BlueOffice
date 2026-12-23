@@ -459,6 +459,7 @@ impl crate::Engine {
                 let parts = parts_of(&name, &c, &d)?;
                 let (cx, cy) = size(width, height, (DEFAULT_CX, DEFAULT_CY));
                 let img = Image {
+                    label: None,
                     media: name,
                     width: Emu(cx),
                     height: Emu(cy),

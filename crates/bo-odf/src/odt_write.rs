@@ -2884,6 +2884,7 @@ mod tests {
         use std::sync::Arc;
         let pic = |media: &str, anchor: Option<Anchor>, description: &str| {
             RunContent::Image(Box::new(Image {
+                label: None,
                 media: media.into(),
                 width: Emu(914_400),
                 height: Emu(635 * 720),
@@ -3901,6 +3902,7 @@ mod tests {
     fn shapes_and_text_boxes_round_trip() {
         use bo_model::{Anchor, Emu, Image, Shape, ShapeLine, TextAnchor, Wrap};
         let shape_image = |shape: Shape, anchor: Option<Anchor>| Image {
+            label: None,
             media: String::new(),
             width: Emu(635 * 2880),
             height: Emu(635 * 1440),
@@ -4053,6 +4055,7 @@ mod tests {
             std::sync::Arc::new(drawing(&ms, frame).into_bytes()),
         );
         let img = Image {
+            label: None,
             media: media.clone(),
             width: Emu(frame.0),
             height: Emu(frame.1),

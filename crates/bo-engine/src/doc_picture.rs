@@ -259,7 +259,8 @@ impl crate::Engine {
                     })
                 }
                 PictureCommand::PictureOrder { order } => {
-                    need(picture.as_ref()).and_then(|img| {
+                    // Shapes and text boxes too: they share the layers of the pictures.
+                    need(picture.clone().or_else(|| s.tools_shape()).as_ref()).and_then(|img| {
                         if img.anchor.is_none() {
                             // An inline picture moves with the text (the reference
                             // dims the commands for it).

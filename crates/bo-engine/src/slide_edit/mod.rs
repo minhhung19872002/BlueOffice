@@ -17,6 +17,7 @@ pub mod action;
 pub mod album;
 pub mod anim_build;
 pub mod anim_text;
+pub mod background;
 pub mod build;
 pub mod chart;
 pub mod clip;
@@ -24,6 +25,7 @@ pub mod clip_xfer;
 pub mod collab;
 pub mod comments;
 pub mod connect;
+mod cover;
 pub mod designer;
 pub mod effects;
 mod fill_placeholder;
@@ -64,7 +66,9 @@ pub mod smartart;
 pub mod spell;
 pub mod style_cmds;
 pub mod table;
+pub mod tabs;
 pub mod text;
+pub mod textures;
 mod to_smartart;
 pub mod video;
 pub mod views;
@@ -1310,6 +1314,9 @@ pub struct SlideEditResult {
     /// can be put into it with a click.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub placeholder_ids: Vec<Option<u32>>,
+    /// Shape id of each of them, covered or not.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub placeholder_shapes: Vec<u32>,
     /// Slides whose display list changed.
     pub dirty: Vec<usize>,
     /// The slide list changed (count or order).
@@ -1470,6 +1477,12 @@ pub struct SlideEditResult {
     /// Answer of `paintPalette`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub paint_palette: Option<Box<shape_paint::PaintPalette>>,
+    /// Answer of `backgroundFormat`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub background_format: Option<Box<background::BackgroundFormat>>,
+    /// Answer of `textures`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub textures: Vec<textures::Texture>,
 }
 
 /// System clipboard content of a copy: plain text and a PNG (base64).
@@ -2142,6 +2155,7 @@ fn format_state_at(
         // Effects are not merged by the style stack: the run's own properties.
         shadow: text::has_shadow(&rpr),
         paragraph: Some(para_values(&ppr)),
+        tabs: Some(tabs::TabValues::of(&ppr)),
     }
 }
 
@@ -4195,6 +4209,9 @@ impl Engine {
         if let Some(sc) = spell::SlideSpellCommand::parse(json) {
             return self.slide_spell(sc);
         }
+        if let Some(r) = self.slide_covers_json(json) {
+            return r;
+        }
         if let Some(r) = self.compare_deck_json(json) {
             return r;
         }
@@ -6079,16 +6096,6 @@ impl Engine {
                 }
                 _ => (None, false),
             };
-            let lock_aspect = match n {
-                ShapeNode::Picture(pic) => pic
-                    .nv
-                    .drawing_props
-                    .as_ref()
-                    .and_then(|d| d.child("a:picLocks"))
-                    .and_then(|l| l.attr("noChangeAspect"))
-                    .is_none_or(|v| v == "1" || v == "true"),
-                _ => false,
-            };
             selection.push(ShapeInfo {
                 id: nv.id,
                 name: nv.name.clone(),
@@ -6099,7 +6106,7 @@ impl Engine {
                     .placeholder
                     .as_ref()
                     .map(|ph| ph.kind.clone().unwrap_or_else(|| "obj".into())),
-                lock_aspect,
+                lock_aspect: shape_box::aspect_locked(n),
                 editable_text: editable,
                 equation: has_equation(n),
             });
@@ -6158,6 +6165,7 @@ impl Engine {
         let mut placeholder_prompts = Vec::new();
         let mut placeholder_looks = Vec::new();
         let mut placeholder_ids = Vec::new();
+        let mut placeholder_shapes = Vec::new();
         // A handout / notes master page outlines every placeholder, filled or not
         // (reference: the date and page number boxes are dashed too).
         let all_outlined = ed.page.is_some();
@@ -6172,6 +6180,7 @@ impl Engine {
                     s.nv.placeholder.as_ref().map(|ph| {
                         placeholder_prompts.push(custom_prompt(pres, slide, ph));
                         placeholder_looks.push(prompts::look(pres, slide, s));
+                        placeholder_shapes.push(p.id);
                         placeholder_ids
                             .push(prompts::is_open(pres, slide, &placed, p).then_some(p.id));
                         // A filled one (master page only) gets no prompt: kind "filled".
@@ -6200,6 +6209,7 @@ impl Engine {
             placeholder_prompts,
             placeholder_looks,
             placeholder_ids,
+            placeholder_shapes,
             dirty,
             slides_changed: out.all,
             modified: ed.is_modified() || self.sec.dirty(),
@@ -6287,6 +6297,8 @@ impl Engine {
             fonts_used: None,
             shape_format: None,
             paint_palette: None,
+            background_format: None,
+            textures: Vec::new(),
         })
     }
 }

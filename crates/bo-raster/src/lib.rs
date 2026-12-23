@@ -155,6 +155,7 @@ fn render_onto(
                 tile,
                 fg,
                 bg,
+                ..
             } => {
                 if let (Some(r), Some(tile)) = (
                     Rect::from_xywh(*x, *y, *w, *h),
@@ -798,6 +799,7 @@ mod tests {
                     tile,
                     fg: Rgba(255, 0, 0, 255),
                     bg: Rgba(255, 255, 0, 255),
+                    paper: false,
                 },
             ],
         };

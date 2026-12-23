@@ -161,7 +161,7 @@ test('BlueSlide: text pane, Design tab and Convert to text', async ({ page }) =>
   await page.getByRole('button', { name: 'Mở', exact: true }).click();
   await (await chooser).setFiles(deck);
   await expect(page.getByTestId('slide-overlay')).toBeVisible();
-  await page.getByRole('button', { name: '+ Thêm slide' }).click();
+  await page.keyboard.press('Control+m');
   await insertProcess(page);
   // Accessibility of the new pieces: the Design tab, the text pane, the layout gallery.
   await axe(page, '[role="tabpanel"]');

@@ -32,6 +32,7 @@ const home = (desktop: boolean) =>
   homeTab(context(), {
     desktop,
     painterOn: false,
+    canCopy: false,
     fontBox: null,
     sizeBox: null,
     lineSpacings: [1, 1.5, 2],

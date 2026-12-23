@@ -13,7 +13,7 @@ const BANDS: usize = 32;
 
 /// Commands drawing `segs` with `stroke` and the line format `d`; `(x, y)` is the shape
 /// box origin (the gradient paint is relative to it).
-pub(crate) fn commands(
+pub fn commands(
     segs: &[PathSeg],
     stroke: &Stroke,
     d: &LineDeco,

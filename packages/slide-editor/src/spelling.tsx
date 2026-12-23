@@ -8,6 +8,7 @@
 import { useTranslation } from '@blueoffice/i18n';
 import type {
   EngineHost,
+  SlideCover,
   SlideIssue,
   SlideSpellAnswer,
   SlideSpellCommand,
@@ -28,7 +29,11 @@ import {
 import type { MenuLine } from '@blueoffice/ui';
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { SlideController } from './controller';
+import { CoverMasks, coverMask, isCovered } from './covers';
 
+const NO_COVERS: readonly SlideCover[] = [];
+/** Time between two checks while the text changes. */
+const CHECK_MS = 120;
 const ON_KEY = 'bo.spell.slideAsYouType';
 
 const ask = async (engine: EngineHost, cmd: SlideSpellCommand) =>
@@ -109,20 +114,51 @@ export function useSlideSpelling(
     for (const word of loadIgnoredWords())
       void ask(engine, { cmd: 'slideSpellIgnore', word }).catch(() => {});
   }, [engine, hasDeck]);
+  // Asked again at a steady pace while typing goes on (never put off by the next key), so the
+  // lines follow the text; one question at a time.
+  const check = useRef<{ timer?: ReturnType<typeof setTimeout>; busy?: boolean; again?: boolean }>(
+    {},
+  );
+  const shownSlide = useRef(slide);
+  useEffect(() => {
+    shownSlide.current = slide;
+  }, [slide]);
+  useEffect(() => {
+    const c = check.current;
+    return () => clearTimeout(c.timer);
+  }, []);
   useEffect(() => {
     if (!hasDeck || !asYouType) return;
-    let live = true;
-    const timer = setTimeout(() => {
-      void ask(engine, { cmd: 'slideSpelling', slide })
-        .then((r) => {
-          if (live) setMarks({ slide, list: r.marks ?? [] });
-        })
-        .catch(() => {});
-    }, 300);
-    return () => {
-      live = false;
-      clearTimeout(timer);
+    const c = check.current;
+    const plan = () => {
+      if (c.busy) {
+        c.again = true;
+        return;
+      }
+      if (c.timer !== undefined) return;
+      c.timer = setTimeout(() => {
+        c.timer = undefined;
+        c.busy = true;
+        const at = shownSlide.current;
+        void ask(engine, { cmd: 'slideSpelling', slide: at })
+          .then((r) => {
+            const list = r.marks ?? [];
+            setMarks((m) =>
+              m.slide === at && JSON.stringify(m.list) === JSON.stringify(list)
+                ? m
+                : { slide: at, list },
+            );
+          })
+          .catch(() => {})
+          .finally(() => {
+            c.busy = false;
+            if (!c.again) return;
+            c.again = false;
+            plan();
+          });
+      }, CHECK_MS);
     };
+    plan();
   }, [engine, revision, slide, hasDeck, asYouType, version]);
   const toggle = useCallback(() => {
     setAsYouType((on) => {
@@ -152,6 +188,7 @@ export function SlideSpellLayer({
   size,
   width,
   marks,
+  covers = NO_COVERS,
   onChanged,
   menuTail,
 }: {
@@ -165,6 +202,8 @@ export function SlideSpellLayer({
   /** Displayed width in CSS pixels. */
   width: number;
   marks: SlideSpellMark[];
+  /** What lies over the marked shapes: the marks under it are not seen. */
+  covers?: readonly SlideCover[];
   /** Words or the text changed: check again. */
   onChanged: () => void;
   /** Commands of the text context menu shown under the corrections (CORE-UI-003). */
@@ -180,9 +219,11 @@ export function SlideSpellLayer({
   const scale = size.width > 0 ? width / size.width : 1;
   const height = size.height * scale;
   const marksRef = useRef(marks);
+  const coversRef = useRef(covers);
   useEffect(() => {
     marksRef.current = marks;
-  }, [marks]);
+    coversRef.current = covers;
+  }, [marks, covers]);
 
   useEffect(() => {
     const el = container.current;
@@ -192,7 +233,10 @@ export function SlideSpellLayer({
       if (!r || r.width === 0) return;
       const x = ((e.clientX - r.left) / r.width) * size.width;
       const y = ((e.clientY - r.top) / r.height) * size.height;
-      if (!marksRef.current.some((m) => onMark(m, x, y))) return;
+      if (
+        !marksRef.current.some((m) => onMark(m, x, y) && !isCovered(coversRef.current, m.id, x, y))
+      )
+        return;
       // The menu replaces the browser's own on a marked word.
       e.preventDefault();
       e.stopPropagation();
@@ -233,9 +277,11 @@ export function SlideSpellLayer({
         viewBox={`0 0 ${size.width} ${size.height}`}
         style={{ position: 'absolute', inset: 0, pointerEvents: 'none', overflow: 'visible' }}
       >
+        <CoverMasks covers={covers} layer="spell" width={size.width} height={size.height} />
         {marks.map((m, i) => (
           <path
             key={i}
+            mask={coverMask(covers, 'spell', m.id)}
             data-testid="slide-spell-mark"
             data-grammar={m.grammar ? 'true' : undefined}
             d={wavePath(m.from, m.to, amp, amp * 1.6)}

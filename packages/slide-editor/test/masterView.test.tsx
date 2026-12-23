@@ -218,10 +218,12 @@ describe('BlueSlide master commands', () => {
     fireEvent.click(screen.getByTestId('slide.layout-menu'));
     fireEvent.click(document.querySelector('[data-command="design.layout.1"]')!);
     fireEvent.click(screen.getByTestId('design.backgroundMenu-menu'));
-    fireEvent.input(screen.getByTestId('design-background'), { target: { value: '#ff8800' } });
-    fireEvent.change(screen.getByTestId('design-background'), { target: { value: '#ff8800' } });
+    fireEvent.change(screen.getByTestId('palette-more'), { target: { value: '#ff8800' } });
     expect(sent[0]).toEqual({ cmd: 'applyLayout', layout: 1, slides: [3] });
-    expect(sent).toContainEqual({ cmd: 'setBackground', color: 'FF8800' });
+    expect(sent).toContainEqual({
+      cmd: 'setBackgroundPaint',
+      fill: { kind: 'solid', color: { rgb: 'FF8800', transparency: 0 } },
+    });
   });
 });
 

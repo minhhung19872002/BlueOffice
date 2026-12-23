@@ -746,14 +746,13 @@ impl SheetEngine {
                     wb.sheets[sheet]
                         .shape_groups
                         .push(bo_model::sheet::SheetShapeGroup {
-                            z: None,
-                            shape_id: None,
                             from: d.from,
                             to: Some(to),
                             key,
                             grp_sp,
                             images,
                             in_file: false,
+                            ..Default::default()
                         });
                     Ok(json!({ "ok": true }))
                 })

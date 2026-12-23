@@ -103,8 +103,6 @@ test('Arrange: a chart goes behind the other one and comes back', async ({ page 
   // A click takes the chart that is on top now: sending that one back shows the first again.
   await sendTopBack();
   expect(await look()).toBe(light);
-  // The keyboard back in the grid (the last click was on a ribbon tab).
-  await goTo(page, 'A8');
   await page.keyboard.press('Control+z');
   await expect.poll(() => grid(page)).toBe(dark);
   expect(errors).toEqual([]);
@@ -128,5 +126,57 @@ test('Arrange: a slicer under a chart leaves the chart free', async ({ page }) =
   await page.getByTestId('arrange.backward-menu').click();
   await page.locator('[data-command="arrange.back"]').click();
   await expect.poll(clip).toBe('none');
+  expect(errors).toEqual([]);
+});
+
+test('the keyboard stays in the grid after a click on a ribbon tab, box or list', async ({
+  page,
+}) => {
+  const errors = await open(page, 'en-US');
+  await fill(page, SALES);
+  const input = page.getByLabel('Cell editor', { exact: true });
+  const bar = page.getByLabel('Formula bar', { exact: true });
+  await goTo(page, 'B2');
+  await tab(page, 'data');
+  await page.keyboard.press('Delete');
+  await expect(bar).toHaveValue('');
+  await tab(page, 'page');
+  await page.keyboard.press('Control+z');
+  await expect(bar).toHaveValue('10');
+  await tab(page, 'formulas');
+  await page.keyboard.press('Control+y');
+  await expect(bar).toHaveValue('');
+  await page.keyboard.press('Control+z');
+  await expect(bar).toHaveValue('10');
+  // Check boxes and lists of the ribbon hand the keyboard back too.
+  await tab(page, 'page');
+  await page.getByTestId('page-view-gridlines').click();
+  await expect(input).toBeFocused();
+  await page.getByTestId('page-scale').fill('80');
+  await tab(page, 'home');
+  await expect(input).toBeFocused();
+  await tab(page, 'page');
+  await expect(page.getByTestId('page-scale')).toHaveValue('80');
+  const download = page.waitForEvent('download');
+  await page.keyboard.press('Control+s');
+  await download;
+  expect(errors).toEqual([]);
+});
+
+test('Breaks: nothing to break before A1, reset only with breaks set by hand', async ({ page }) => {
+  const errors = await open(page);
+  const breaks = page.getByTestId('page.breaks-menu');
+  await tab(page, 'page');
+  await expect(breaks).toBeDisabled();
+  await goTo(page, 'C5');
+  await expect(breaks).toBeEnabled();
+  await breaks.click();
+  await expect(page.locator('[data-command="page.resetBreaks"]')).toBeDisabled();
+  await page.locator('[data-command="page.insertBreak"]').click();
+  await goTo(page, 'A1');
+  await breaks.click();
+  await expect(page.locator('[data-command="page.insertBreak"]')).toBeDisabled();
+  await page.locator('[data-command="page.resetBreaks"]').click();
+  await expect(breaks).toBeDisabled();
   expect(errors).toEqual([]);
 });

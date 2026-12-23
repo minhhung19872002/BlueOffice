@@ -158,6 +158,7 @@ pub(crate) fn commands(paint: &PageFillPaint, w: f32, h: f32, out: &mut Vec<Comm
                 tile: *tile,
                 fg: Rgba::from(*fg),
                 bg: Rgba::from(*bg),
+                paper: false,
             });
         }
         PageFillPaint::Picture { media } => out.push(Command::Image {

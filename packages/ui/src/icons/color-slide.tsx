@@ -92,6 +92,26 @@ export const SLIDE_COLOR_ICONS: Record<string, IconSpec> = {
       <rect x="6" y="16.5" width="15" height="4" fill={PAGE} />
     </>,
   ),
+  // The font buttons are heavier than the line icons, so they still read when disabled.
+  'slide.bold': own(
+    'Bold',
+    line('M8 5h4.6a3.2 3.2 0 010 6.6H8zM8 11.6h5.6a3.6 3.6 0 010 7.4H8z', INK, 3),
+  ),
+  'slide.italic': own('Italic', line('M14.6 5L9.4 19M11.6 5h6M6.4 19h6', INK, 2.2)),
+  'slide.underline': own(
+    'Underline',
+    <>
+      {line('M7.5 3.8v7.4a4.5 4.5 0 009 0V3.8', INK, 2.6)}
+      {line('M6 20.5h12', INK, 1.8)}
+    </>,
+  ),
+  'slide.strike': own(
+    'Strike',
+    <>
+      {line('M16.4 7c-1.2-3-8.6-3.2-8.6 1 0 4.4 9 3 9 7.6 0 4.4-8 4.4-9.6.6', INK, 2.3)}
+      {line('M3.5 12h17', INK, 1.7)}
+    </>,
+  ),
   'slide.shadow': own(
     'Shadow',
     <>

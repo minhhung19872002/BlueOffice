@@ -258,6 +258,35 @@ fn gray(img: &mut Rgba) {
     }
 }
 
+/// PNG previews of the picture `bytes`, at most `max_side` pixels: as it is, then with each
+/// artistic effect ([`bo_model::picture_style::ARTISTIC`]) at its default amount.
+#[must_use]
+pub fn artistic_previews(bytes: &[u8], max_side: u32) -> Vec<Vec<u8>> {
+    let Some(img) = crate::picfx::decode_rgba(bytes) else {
+        return Vec::new();
+    };
+    let k = (f64::from(max_side) / f64::from(img.width.max(img.height).max(1))).min(1.0);
+    let side = |v: u32| (f64::from(v) * k).round().max(1.0) as u32;
+    let small = crate::picfx::resample(&img, side(img.width), side(img.height));
+    let effects = bo_model::picture_style::ARTISTIC
+        .iter()
+        .map(|(name, _, amount)| Some((*name, *amount)));
+    std::iter::once(None)
+        .chain(effects)
+        .map(|e| {
+            let mut p = Rgba {
+                width: small.width,
+                height: small.height,
+                pixels: small.pixels.clone(),
+            };
+            if let Some((name, amount)) = e {
+                artistic(&mut p, name, amount);
+            }
+            crate::rgba_to_png(p).unwrap_or_default()
+        })
+        .collect()
+}
+
 /// Artistic effect `name` with `amount` (the element's main attribute).
 fn artistic(img: &mut Rgba, name: &str, amount: i32) {
     let (w, h) = dims(img);

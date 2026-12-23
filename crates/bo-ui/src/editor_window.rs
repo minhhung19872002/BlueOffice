@@ -503,6 +503,14 @@ pub struct EditorWindow {
     pub(crate) calc14: Option<crate::editor_calc14::Calc>,
     /// Tab to close once the host saved it (Yes in the close question).
     pub(crate) close_after_save: Option<usize>,
+    /// Whether the document has page bookmarks (`editor_rearrange17`).
+    pub(crate) marks17: crate::editor_rearrange17::Marks17,
+    /// The selected comments (round 17, `editor_multi17`).
+    pub(crate) m17: crate::editor_multi17::Multi17,
+    /// The More Colors dialog, while open.
+    /// Fill, line style and the toolbar over the selection (`editor_look18`).
+    pub(crate) k18: crate::editor_look18::Look18,
+    pub(crate) colors17: Option<crate::editor_colors17::Colors17>,
     /// The save-changes question being shown.
     pub(crate) close_box: Option<crate::editor_close::CloseBox>,
     /// The Page Transitions dialog (`editor_trans7`).
@@ -647,6 +655,10 @@ impl EditorWindow {
             comb9_opts: crate::editor_combine9::CombineOpts::default(),
             conv9_settings: crate::editor_conv9b::ConvSettings::default(),
             close_box: None,
+            marks17: crate::editor_rearrange17::Marks17::default(),
+            m17: crate::editor_multi17::Multi17::default(),
+            k18: crate::editor_look18::Look18::default(),
+            colors17: None,
             design: crate::editor_design::DesignState::default(),
             f11: crate::editor_fields11::Fields11::default(),
             f12: crate::editor_fields12::Fields12::default(),
@@ -705,6 +717,9 @@ impl EditorWindow {
 
     /// Pointer shape (see [`ReaderWindow::cursor`]).
     pub fn cursor(&self) -> u8 {
+        if self.k18.picking {
+            return 7; // a cross everywhere in the window
+        }
         if self.organize_on() && inside(self.org.frame, self.pointer.0, self.pointer.1) {
             return 3;
         }
@@ -725,6 +740,7 @@ impl EditorWindow {
             || self.dialog2.is_some()
             || self.trans.is_some()
             || !self.form8.is_empty()
+            || self.colors17.is_some()
     }
 
     /// Window title.
@@ -909,7 +925,9 @@ impl EditorWindow {
             || self.calc14_input(&input)
             || self.trans_input(&input)
             || self.form8_input(&input)
+            || self.colors17_input(&input)
             || self.rot8_input(&input)
+            || self.input18(&input)
             || self.pop_input16(&input)
         {
             return true;
@@ -987,6 +1005,9 @@ impl EditorWindow {
                 } else {
                     self.edit_input(&input, m)
                 };
+            }
+            if !used {
+                used = self.multi17_input(&input, m);
             }
             if !used && self.tool.is_none() && self.r.showing_doc() && !self.organize_on() {
                 if let Input::Press { x, y, count, .. } = input {
@@ -1175,6 +1196,7 @@ impl EditorWindow {
             || self.action(cmd, m)
             || self.search_command(cmd)
             || self.tools_command(cmd)
+            || self.command16(cmd)
             || self.format_command(cmd)
             || self.sign_command(cmd)
             || self.comment_command(cmd)
@@ -1187,6 +1209,7 @@ impl EditorWindow {
             || self.split_command(cmd)
             || self.image_command(cmd)
             || self.arrange_command(cmd)
+            || self.arrange17_command(cmd)
             || self.five_command(cmd)
             || self.close_tab_command(cmd)
         {
@@ -1226,6 +1249,7 @@ impl EditorWindow {
                 self.comment.tool = None;
                 self.design.tool = None;
                 self.tools.tool = None;
+                self.m17.annot_tool &= cmd == "ed.selectMenu";
                 if cmd == "ed.selectMenu" {
                     self.r.set_tool(Tool::Select);
                     let items = [
@@ -1235,9 +1259,15 @@ impl EditorWindow {
                     self.menu(&items, "ed.selectMenu");
                 }
             }
-            "ed.selTextImage" => self.r.set_tool(Tool::Select),
-            // Comments are picked, moved and resized with the hand.
-            "ed.selAnnot" => self.r.set_tool(Tool::Hand),
+            "ed.selTextImage" => {
+                self.r.set_tool(Tool::Select);
+                self.m17.annot_tool = false;
+            }
+            // Comments are picked with a click or a frame (round 17).
+            "ed.selAnnot" => {
+                self.r.set_tool(Tool::Select);
+                self.m17.annot_tool = true;
+            }
             "org.insertMenu" => {
                 let items = [
                     ("org.insertBlank", "pdfEditor.blankPage"),
@@ -1303,6 +1333,7 @@ impl EditorWindow {
                 let r = v.doc_mut().reverse_pages(&pages);
                 self.edit_result(r);
             }
+            "org.rearrange" => self.open_rearrange17(),
             "org.extract" => {
                 let pages = self.target_pages();
                 let name = format!("{}-{}.pdf", self.doc_name(), page_list_label(&pages));
@@ -1845,6 +1876,8 @@ impl EditorWindow {
             self.r.enabled_override.insert(*id, false);
         }
         self.r.enabled_override.insert("prot.timestamp", doc);
+        let marks = doc && self.rearrange17_on();
+        self.r.enabled_override.insert("org.rearrange", marks);
         for id in crate::editor_format::EDIT_TAB_LATER
             .iter()
             .chain(&crate::editor_design::FORM_TAB_LATER)
@@ -1897,6 +1930,7 @@ impl EditorWindow {
         self.org.frame = [area[0], area[1], (w - 1.0 - area[0]).max(1.0), area[3]];
         self.org.scale = self.r.ui_scale();
         self.sync14();
+        self.sync17();
         self.sync16();
         self.sync_format();
     }
@@ -2067,6 +2101,7 @@ impl EditorWindow {
             }
         }
         self.paint_extras(p);
+        self.paint_multi17(p);
         self.paint_sign(p);
         self.paint_comment(p);
         self.paint_tw(p);
@@ -2087,6 +2122,7 @@ impl EditorWindow {
             p.pop_clip();
         }
         self.paint_pop16(p);
+        self.paint_menu18(p);
         self.paint_more_tip(p);
         self.paint_backstage(p);
         self.paint_shapes11(p);
@@ -2114,6 +2150,7 @@ impl EditorWindow {
         }
         self.paint_trans(p);
         self.paint_form8(p);
+        self.paint_colors17(p);
         self.paint_close_box(p);
     }
 }

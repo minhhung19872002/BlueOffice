@@ -119,3 +119,18 @@ test('cut and paste moves the cells and the formulas that point at them follow',
   await expectInput(page, 'A2', '=C5*2');
   expect(errors).toEqual([]);
 });
+
+test('copy and paste work right after a click on a ribbon tab', async ({ page }) => {
+  const errors = await openSheet(page);
+  const tab = (id: string) => page.locator(`[role="tab"][data-tab="${id}"]`).click();
+  await typeRows(page, 'A1', [['10']]);
+  await goTo(page, 'A1');
+  await tab('view');
+  await page.keyboard.press('Control+c');
+  await expect(page.getByTestId('copy-mark')).toHaveCount(1);
+  await goTo(page, 'E2');
+  await tab('data');
+  await page.keyboard.press('Control+v');
+  await expect(bar(page)).toHaveValue('10');
+  expect(errors).toEqual([]);
+});

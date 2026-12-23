@@ -9,9 +9,11 @@ use crate::{PptxError, Result};
 use bo_drawingml::color::{resolve, ColorContext};
 use bo_drawingml::geom::{evaluate, rect_geometry, Evaluated, FillMode, Seg};
 use bo_drawingml::props::parse_effects;
+use bo_layout::{ArrowDeco, LineDeco, PathPaint};
 use bo_model::slide::{
-    Background, BlipFill, Color, CommonSlideData, Effect, Fill, GraphicContent, GraphicFrame, Line,
-    OuterShadow, Presentation, Rel, ShapeNode, ShapeStyle, Table, TextBody, Theme, Xfrm,
+    Background, BlipFill, Color, CommonSlideData, Effect, Fill, GradientFill, GraphicContent,
+    GraphicFrame, Line, OuterShadow, Presentation, Rel, ShapeNode, ShapeStyle, Table, TextBody,
+    Theme, Xfrm,
 };
 use bo_render::{Command, GradientStop, PageList, Paint, PathSeg, Rgba, Stroke};
 use bo_text::FontManager;
@@ -558,6 +560,62 @@ fn shade(c: Rgba, mode: FillMode) -> Rgba {
     Rgba(m(c.0), m(c.1), m(c.2), c.3)
 }
 
+/// §20.1.8.33 gradFill over the `w × h` box of a shape.
+fn gradient_paint(
+    cx: &Ctx<'_>,
+    g: &GradientFill,
+    ph: Option<bo_drawingml::Rgba>,
+    aff: Aff,
+    (w, h): (f64, f64),
+    mode: FillMode,
+) -> Paint {
+    let stops: Vec<GradientStop> = g
+        .stops
+        .iter()
+        .map(|s| GradientStop {
+            offset: (f64::from(s.pos) / 100_000.0).clamp(0.0, 1.0) as f32,
+            color: shade(cx.color(&s.color, ph), mode),
+        })
+        .collect();
+    let mut stops = stops;
+    stops.sort_by(|a, b| a.offset.total_cmp(&b.offset));
+    match &g.shade {
+        // §20.1.8.46 path gradient: approximated by a radial gradient.
+        Some(bo_model::slide::GradientShade::Path { fill_to, .. }) => {
+            let [l, t, r, b] = fill_to.unwrap_or([50_000, 50_000, 50_000, 50_000]);
+            let fx = (f64::from(l) + (100_000.0 - f64::from(r))) / 200_000.0;
+            let fy = (f64::from(t) + (100_000.0 - f64::from(b))) / 200_000.0;
+            let (cxp, cyp) = aff.apply(w * fx, h * fy);
+            let rad = (w.max(h) / 2.0) * std::f64::consts::SQRT_2;
+            Paint::Radial {
+                cx: cxp as f32,
+                cy: cyp as f32,
+                r: rad as f32,
+                stops,
+            }
+        }
+        // §20.1.8.41 lin: angle clockwise from the x axis.
+        other => {
+            let ang = match other {
+                Some(bo_model::slide::GradientShade::Linear { ang, .. }) => *ang,
+                _ => 5_400_000,
+            };
+            let a = f64::from(ang) / 60_000.0 * std::f64::consts::PI / 180.0;
+            let (s, c) = a.sin_cos();
+            let half = f64::midpoint(w * c.abs(), h * s.abs());
+            let (x1, y1) = aff.apply(w / 2.0 - c * half, h / 2.0 - s * half);
+            let (x2, y2) = aff.apply(w / 2.0 + c * half, h / 2.0 + s * half);
+            Paint::Linear {
+                x1: x1 as f32,
+                y1: y1 as f32,
+                x2: x2 as f32,
+                y2: y2 as f32,
+                stops,
+            }
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn paint_fill(
     cx: &Ctx<'_>,
@@ -575,53 +633,7 @@ fn paint_fill(
         Fill::Solid(c) => Some(Paint::Solid {
             color: shade(cx.color(c, ph), mode),
         }),
-        Fill::Gradient(g) => {
-            let stops: Vec<GradientStop> = g
-                .stops
-                .iter()
-                .map(|s| GradientStop {
-                    offset: (f64::from(s.pos) / 100_000.0).clamp(0.0, 1.0) as f32,
-                    color: shade(cx.color(&s.color, ph), mode),
-                })
-                .collect();
-            let mut stops = stops;
-            stops.sort_by(|a, b| a.offset.total_cmp(&b.offset));
-            match &g.shade {
-                // §20.1.8.46 path gradient: approximated by a radial gradient.
-                Some(bo_model::slide::GradientShade::Path { fill_to, .. }) => {
-                    let [l, t, r, b] = fill_to.unwrap_or([50_000, 50_000, 50_000, 50_000]);
-                    let fx = (f64::from(l) + (100_000.0 - f64::from(r))) / 200_000.0;
-                    let fy = (f64::from(t) + (100_000.0 - f64::from(b))) / 200_000.0;
-                    let (cxp, cyp) = aff.apply(w * fx, h * fy);
-                    let rad = (w.max(h) / 2.0) * std::f64::consts::SQRT_2;
-                    Some(Paint::Radial {
-                        cx: cxp as f32,
-                        cy: cyp as f32,
-                        r: rad as f32,
-                        stops,
-                    })
-                }
-                // §20.1.8.41 lin: angle clockwise from the x axis.
-                other => {
-                    let ang = match other {
-                        Some(bo_model::slide::GradientShade::Linear { ang, .. }) => *ang,
-                        _ => 5_400_000,
-                    };
-                    let a = f64::from(ang) / 60_000.0 * std::f64::consts::PI / 180.0;
-                    let (s, c) = a.sin_cos();
-                    let half = f64::midpoint(w * c.abs(), h * s.abs());
-                    let (x1, y1) = aff.apply(w / 2.0 - c * half, h / 2.0 - s * half);
-                    let (x2, y2) = aff.apply(w / 2.0 + c * half, h / 2.0 + s * half);
-                    Some(Paint::Linear {
-                        x1: x1 as f32,
-                        y1: y1 as f32,
-                        x2: x2 as f32,
-                        y2: y2 as f32,
-                        stops,
-                    })
-                }
-            }
-        }
+        Fill::Gradient(g) => Some(gradient_paint(cx, g, ph, aff, (w, h), mode)),
         // §20.1.8.47 pattFill: drawn as the blend of foreground and background.
         // §20.1.8.47 pattFill / §20.1.10.51 ST_PresetPatternVal: hatch presets are
         // drawn as clipped lines over the background; dot/percent presets as a blend.
@@ -696,7 +708,7 @@ fn pattern_fill(preset: &str, fg: Rgba, bg: Rgba, segs: &[PathSeg], out: &mut Ve
         _ => None,
     };
     let Some((h, v, dn, up, gap, width)) = hatch else {
-        // The other presets: their average colour, and over it on screens the pixels.
+        // The other presets: their average colour, and over it the pixels.
         let tile = crate::pattern::tile(preset);
         let k = tile.map_or(0.5, crate::pattern::coverage);
         out.push(Command::Path {
@@ -718,6 +730,7 @@ fn pattern_fill(preset: &str, fg: Rgba, bg: Rgba, segs: &[PathSeg], out: &mut Ve
                 tile,
                 fg,
                 bg,
+                paper: true,
             });
             out.push(Command::PopClip);
         }
@@ -995,6 +1008,9 @@ fn effective_line(
             if o.fill.is_some() {
                 b.fill.clone_from(&o.fill);
             }
+            if o.cmpd.is_some() {
+                b.cmpd.clone_from(&o.cmpd);
+            }
             if o.dash.is_some() {
                 b.dash.clone_from(&o.dash);
             }
@@ -1251,6 +1267,180 @@ fn draw_shadow(cx: &Ctx<'_>, s: &OuterShadow, geom: &Evaluated, aff: Aff, out: &
     }
 }
 
+/// §20.1.8.40 innerShdw: the shape moved by `dist` towards `dir` is a hole in the shadow, and what
+/// remains of the shadow inside the shape is seen, blurred by `blurRad`.
+fn draw_inner_shadow(
+    cx: &Ctx<'_>,
+    effects: &[Effect],
+    shape: &[Seg],
+    aff: Aff,
+    out: &mut Vec<Command>,
+) {
+    let Some(x) = effects.iter().find_map(|e| match e {
+        Effect::Other(x) if x.local() == "innerShdw" => Some(x),
+        _ => None,
+    }) else {
+        return;
+    };
+    let num = |k: &str| {
+        x.attr(k)
+            .and_then(|v| v.parse::<f64>().ok())
+            .filter(|v| v.is_finite())
+            .unwrap_or(0.0)
+    };
+    let (blur, dist) = (num("blurRad") / EMU_PT, num("dist") / EMU_PT);
+    let dir = (num("dir") / 60_000.0).to_radians();
+    let color = x
+        .elements()
+        .next()
+        .and_then(bo_drawingml::color::parse_color)
+        .map_or(Rgba(0, 0, 0, 128), |c| cx.color(&c, None));
+    let hole = Aff::translate(dist * dir.cos(), dist * dir.sin()).then(aff);
+    let clip = to_segs(shape, aff);
+    let mut segs = to_segs(shape, hole);
+    let Some([x0, y0, x1, y1]) = seg_bounds(&clip) else {
+        return;
+    };
+    // Around the shape, against its direction: the shape is left out (nonzero rule).
+    let room = (dist + 2.0 * blur + 2.0) as f32;
+    let (x0, y0, x1, y1) = (x0 - room, y0 - room, x1 + room, y1 + room);
+    let mut corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)];
+    if area(&segs) > 0.0 {
+        corners.reverse();
+    }
+    let mut frame = vec![PathSeg::M(corners[0].0, corners[0].1)];
+    frame.extend(corners[1..].iter().map(|c| PathSeg::L(c.0, c.1)));
+    frame.push(PathSeg::Z);
+    frame.append(&mut segs);
+    out.push(Command::PushClipPath { segs: clip });
+    out.push(if blur > 0.0 {
+        Command::BlurPath {
+            segs: frame,
+            color,
+            radius: blur as f32,
+            spread: 0.0,
+        }
+    } else {
+        Command::Path {
+            segs: frame,
+            fill: Some(Paint::Solid { color }),
+            stroke: None,
+        }
+    });
+    out.push(Command::PopClip);
+}
+
+/// Twice the area inside a path, positive when it goes round like the clock hand (y down).
+fn area(segs: &[PathSeg]) -> f32 {
+    let (mut sum, mut from, mut start) = (0.0, (0.0, 0.0), (0.0, 0.0));
+    let mut to = |from: &mut (f32, f32), p: (f32, f32)| {
+        sum += from.0 * p.1 - p.0 * from.1;
+        *from = p;
+    };
+    for s in segs {
+        match *s {
+            PathSeg::M(x, y) => {
+                from = (x, y);
+                start = from;
+            }
+            PathSeg::L(x, y) => to(&mut from, (x, y)),
+            PathSeg::Q(a, b, x, y) => {
+                to(&mut from, (a, b));
+                to(&mut from, (x, y));
+            }
+            PathSeg::C(a, b, c, d, x, y) => {
+                to(&mut from, (a, b));
+                to(&mut from, (c, d));
+                to(&mut from, (x, y));
+            }
+            PathSeg::Z => to(&mut from, start),
+        }
+    }
+    sum
+}
+
+/// What the plain stroke of a path cannot show: compound lines (§20.1.10.15), gradient lines
+/// (§20.1.8.33) and ends other than triangles (§20.1.10.33). `None`: the plain stroke does.
+fn line_deco(
+    cx: &Ctx<'_>,
+    l: &Line,
+    ph: Option<bo_drawingml::Rgba>,
+    s: &Stroke,
+    aff: Aff,
+    size: (f64, f64),
+) -> Option<LineDeco> {
+    let compound = l.cmpd.as_deref().filter(|c| *c != "sng");
+    let end = |e: Option<&bo_model::slide::LineEnd>| {
+        let e = e?;
+        let kind = e.kind.as_deref().filter(|k| *k != "none")?;
+        let factor = |v: Option<&str>| match v {
+            Some("sm") => 2.0,
+            Some("lg") => 5.0,
+            _ => 3.0,
+        };
+        let base = s.width.max(1.0);
+        Some(ArrowDeco {
+            kind: kind.to_owned(),
+            width: base * factor(e.w.as_deref()),
+            length: base * factor(e.len.as_deref()),
+        })
+    };
+    let (head, tail) = (end(l.head.as_ref()), end(l.tail.as_ref()));
+    let shaped = |a: &Option<ArrowDeco>| a.as_ref().is_some_and(|a| a.kind != "triangle");
+    let gradient = match &l.fill {
+        Some(Fill::Gradient(g)) if g.stops.len() > 1 => Some(g),
+        _ => None,
+    };
+    if compound.is_none() && gradient.is_none() && !shaped(&head) && !shaped(&tail) {
+        return None;
+    }
+    let stops = |v: Vec<GradientStop>| {
+        v.into_iter()
+            .map(|s| {
+                let Rgba(r, g, b, a) = s.color;
+                (s.offset, bo_model::Color { r, g, b }, f32::from(a) / 255.0)
+            })
+            .collect()
+    };
+    let paint = gradient.and_then(
+        |g| match gradient_paint(cx, g, ph, aff, size, FillMode::Norm) {
+            Paint::Linear {
+                x1,
+                y1,
+                x2,
+                y2,
+                stops: v,
+            } => Some(PathPaint::Linear {
+                x1,
+                y1,
+                x2,
+                y2,
+                stops: stops(v),
+            }),
+            Paint::Radial {
+                cx,
+                cy,
+                r,
+                stops: v,
+            } => Some(PathPaint::Radial {
+                cx,
+                cy,
+                r,
+                stops: stops(v),
+            }),
+            Paint::Solid { .. } => None,
+        },
+    );
+    Some(LineDeco {
+        cap: s.cap.clone(),
+        join: s.join.clone(),
+        compound: compound.unwrap_or("sng").to_owned(),
+        head,
+        tail,
+        paint,
+    })
+}
+
 /// A 3-D shape (ECMA-376 Part 1, §20.1.5) as a real solid ([`crate::mesh3d`]): the outline polygons
 /// extruded by `extrusionH`, bevelled by `bevelT`, turned and projected by the camera and shaded by the
 /// light rig and material. Returns the layer under the face and the layer over it, and the transform
@@ -1322,7 +1512,8 @@ fn draw_geometry(
     size: (f64, f64),
     fill: Option<(&Fill, Option<bo_drawingml::Rgba>)>,
     line: Option<(&Line, Option<bo_drawingml::Rgba>)>,
-    shadow: Option<&OuterShadow>,
+    // The outer shadow, and the effects to take the inner one from.
+    (shadow, inner): (Option<&OuterShadow>, &[Effect]),
     images: &mut BTreeMap<String, Vec<u8>>,
     out: &mut Vec<Command>,
 ) {
@@ -1331,22 +1522,35 @@ fn draw_geometry(
         draw_shadow(cx, s, geom, aff, out);
     }
     let stroke = line.and_then(|(l, ph)| make_stroke(cx, l, ph, 1.0));
+    let mut deco = line
+        .zip(stroke.as_ref())
+        .and_then(|((l, ph), s)| line_deco(cx, l, ph, s, aff, size));
+    let plain_ends = deco.is_none();
     for p in &geom.paths {
         let segs = to_segs(&p.segs, aff);
         if let (Some((f, ph)), true) = (fill, p.fill != FillMode::None) {
             paint_fill(cx, f, ph, &segs, aff, size, p.fill, images, out);
         }
+        if p.fill != FillMode::None {
+            draw_inner_shadow(cx, inner, &p.segs, aff, out);
+        }
         if p.stroke {
-            if let Some(s) = &stroke {
-                out.push(Command::Path {
+            match (&stroke, &mut deco) {
+                (Some(s), Some(d)) => {
+                    bo_render::linefmt::commands(&segs, s, d, 1.0, (0.0, 0.0), out);
+                    // Only the first line has ends.
+                    (d.head, d.tail) = (None, None);
+                }
+                (Some(s), None) => out.push(Command::Path {
                     segs: segs.clone(),
                     fill: None,
                     stroke: Some(s.clone()),
-                });
+                }),
+                (None, _) => {}
             }
         }
     }
-    if let (Some((l, _)), Some(s)) = (line, &stroke) {
+    if let (Some((l, _)), Some(s), true) = (line, &stroke, plain_ends) {
         if let Some(first) = geom.paths.iter().find(|p| p.stroke) {
             arrowheads(l, s, &first.segs, aff, out);
         }
@@ -1445,6 +1649,10 @@ fn draw_node(
             let (sfill, fph) = style_fill(cx, style);
             let fill = props.fill.clone().or(sfill);
             let (line, lph) = effective_line(cx, props.line.as_ref(), style);
+            let filled = fill
+                .as_ref()
+                .is_some_and(|f| !matches!(f, Fill::None | Fill::Group));
+            let inner: &[Effect] = if filled { &fx_list } else { &[] };
             let shadow = shadow_of(cx, props.effects.as_ref(), style);
             let glow = glow_of(cx, props.effects.as_ref(), style);
             draw_glow(cx, glow.as_ref(), &geom, aff, out);
@@ -1463,7 +1671,17 @@ fn draw_node(
                     out.extend(behind);
                     let solid_fill = matches!(fill, Some((Fill::Solid(_), _)));
                     if !solid_fill {
-                        draw_geometry(cx, &geom, face, (r.2, r.3), fill, None, None, images, out);
+                        draw_geometry(
+                            cx,
+                            &geom,
+                            face,
+                            (r.2, r.3),
+                            fill,
+                            None,
+                            (None, &[]),
+                            images,
+                            out,
+                        );
                     }
                     out.extend(over);
                     draw_geometry(
@@ -1473,7 +1691,7 @@ fn draw_node(
                         (r.2, r.3),
                         None,
                         line.as_ref().map(|l| (l, lph)),
-                        None,
+                        (None, &[]),
                         images,
                         out,
                     );
@@ -1495,7 +1713,7 @@ fn draw_node(
                             (r.2, r.3),
                             fill.as_ref().map(|f| (f, fph)),
                             line.as_ref().map(|l| (l, lph)),
-                            None,
+                            (None, inner),
                             images,
                             &mut flat,
                         );
@@ -1508,7 +1726,7 @@ fn draw_node(
                         (r.2, r.3),
                         fill.as_ref().map(|f| (f, fph)),
                         line.as_ref().map(|l| (l, lph)),
-                        shadow.as_ref(),
+                        (shadow.as_ref(), inner),
                         images,
                         out,
                     ),
@@ -1569,7 +1787,7 @@ fn draw_node(
                 (r.2, r.3),
                 None,
                 line.as_ref().map(|l| (l, lph)),
-                None,
+                (None, &[]),
                 images,
                 out,
             );
@@ -1588,6 +1806,7 @@ fn draw_node(
                 Some(bo_model::slide::Geometry::Preset { name, .. }) => name == "rect",
                 Some(_) => false,
             };
+            let fx = effects_of(cx, p.props.effects.as_ref(), p.style.as_ref());
             let glow = glow_of(cx, p.props.effects.as_ref(), p.style.as_ref());
             draw_glow(cx, glow.as_ref(), &geom, aff, out);
             if is_rect {
@@ -1607,7 +1826,7 @@ fn draw_node(
                 (r.2, r.3),
                 None,
                 line.as_ref().map(|l| (l, lph)),
-                None,
+                (None, &fx),
                 images,
                 out,
             );

@@ -179,6 +179,11 @@
   font: inherit;
 }
 
+/* Stands at the other end of the footer. */
+.dialogStart {
+  margin-right: auto;
+}
+
 /* The lists on the left, the buttons under each other on the right. */
 .replaceFonts {
   display: grid;

@@ -250,7 +250,7 @@ test('slide: the mini toolbar has font name / size boxes; spelling uses the shar
   await page.getByRole('button', { name: 'Mở', exact: true }).click();
   await (await chooser).setFiles(deck);
   await expect(page.getByTestId('slide-status')).toHaveText(/^Slide 1 \/ \d+$/);
-  await page.getByRole('button', { name: '+ Thêm slide' }).click();
+  await page.keyboard.press('Control+m');
   await page.getByRole('tab', { name: 'Chèn' }).click();
   await page.getByRole('button', { name: 'Hộp văn bản' }).click();
   await page.keyboard.press('Enter');

@@ -30,7 +30,7 @@ import { COLOR_MODES, type ColorMode } from './colorMode';
 import { CASE_MODES } from './editing';
 import { ShapeColorMenu, type PaletteLoader } from './format/ShapeColorMenu';
 import styles from './ribbonTabs.module.css';
-import { BackgroundColor, type MasterState } from './masterView';
+import { type MasterState } from './masterView';
 import {
   EffectsPanel,
   QuickStylesPanel,
@@ -211,72 +211,12 @@ export const TEXT_DIRECTIONS = ['horz', 'vert', 'vert270', 'wordArtVert'] as con
 export const TEXT_ANCHORS = ['t', 'ctr', 'b'] as const;
 export const TEXT_COLUMNS = [1, 2, 3] as const;
 
-const COLORS = [
-  ['000000', '3A3F47', '5E6672', '8A929E', 'B9C0CA', 'E4E7EB', 'FFFFFF'],
-  ['8E1B1B', '9A4A00', '7A6400', '1F6B3A', '0F5B66', '0F4C81', '5B2A86'],
-  ['C62828', 'D9730D', 'C9A400', '2E8B57', '1A8FA0', '1D6FD1', '7E4BC2'],
-  ['EF9A9A', 'F5B971', 'EBD86A', '8FD3A8', '8FD0DA', '8DB8F0', 'C2A5E8'],
-];
 const HIGHLIGHTS = [
-  ['FFFF00', '00FF00', '00FFFF', 'FF00FF', '0000FF', 'FF0000'],
-  ['000080', '008080', '008000', '800080', '800000', '808000'],
-  ['808080', 'C0C0C0', '000000'],
+  ...['FFFF00', '00FF00', '00FFFF', 'FF00FF', '0000FF', 'FF0000', '000080', '008080', '008000'],
+  ...['800080', '800000', '808000', '808080', 'C0C0C0', '000000'],
 ];
 
 const keepFocus = (e: { preventDefault: () => void }) => e.preventDefault();
-
-/** A colour palette with "none" and "more colours" (the system's colour picker). */
-function ColorPanel({
-  colors,
-  none,
-  more,
-  onPick,
-  onMore,
-}: {
-  colors: string[][];
-  none?: string;
-  more?: string;
-  onPick: (hex: string | null) => void;
-  onMore?: () => void;
-}) {
-  return (
-    <div className={styles.palette}>
-      {none && (
-        <button
-          type="button"
-          className={styles.wide}
-          data-color="none"
-          onMouseDown={keepFocus}
-          onClick={() => onPick(null)}
-        >
-          {none}
-        </button>
-      )}
-      {colors.map((row) => (
-        <div key={row[0]} className={styles.paletteRow}>
-          {row.map((hex) => (
-            <button
-              key={hex}
-              type="button"
-              className={styles.color}
-              data-color={hex}
-              aria-label={`#${hex}`}
-              title={`#${hex}`}
-              style={{ background: `#${hex}` }}
-              onMouseDown={keepFocus}
-              onClick={() => onPick(hex)}
-            />
-          ))}
-        </div>
-      ))}
-      {more && (
-        <button type="button" className={styles.wide} onMouseDown={keepFocus} onClick={onMore}>
-          {more}
-        </button>
-      )}
-    </div>
-  );
-}
 
 /** The commands of a gallery as tiles (`tile` draws one). */
 function Tiles({
@@ -703,6 +643,8 @@ export interface HomeOptions {
   /** Desktop: Save, Undo and Redo are in the title bar and files in the File screen. */
   desktop: boolean;
   painterOn: boolean;
+  /** Shapes or slides are selected. */
+  canCopy: boolean;
   fontBox: ReactNode;
   sizeBox: ReactNode;
   lineSpacings: readonly number[];
@@ -715,16 +657,14 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
   const { named, tiny, split, drop, control } = kit(c);
   const f = edit?.format;
   const text = state.hasText;
-  const more = t('slideRibbon.moreColors');
   const diagrams = styleItems(t, item).diagrams();
   const colorDrop = (
     id: string,
     label: string,
     icon: ReactNode,
     enabled: boolean,
-    colors: string[][],
-    none: { id: string; label: string } | null,
-    onPick: (hex: string) => void,
+    kind: 'color' | 'highlight',
+    none?: { id: string; label: string },
     row?: 1 | 2,
   ): RibbonItem =>
     drop(
@@ -738,13 +678,16 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
         row,
         enabled,
         menuContent: (close) => (
-          <ColorPanel
-            colors={colors}
+          <ShapeColorMenu
+            load={c.palette ?? noPalette}
             none={none?.label}
-            more={more}
-            onPick={(hex) => {
+            standard={kind === 'highlight' ? HIGHLIGHTS : undefined}
+            onPick={(color) => {
               close();
-              if (hex) onPick(hex);
+              if (color?.scheme) {
+                const highlight = kind === 'highlight';
+                run({ cmd: 'formatText', format: { kind: 'themeColor', highlight, color } });
+              } else if (color) run({ cmd: 'formatText', format: { kind, hex: color.rgb } });
               else if (none) exec(none.id);
             }}
             onMore={() => {
@@ -780,8 +723,14 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
     }),
     labelled: true,
   });
-  const font = (id: string, label: string, checked?: boolean): RibbonItem => ({
+  const font = (
+    id: string,
+    label: string,
+    checked: boolean | undefined,
+    iconName: string,
+  ): RibbonItem => ({
     ...item(id, label, null, 'small', checked),
+    iconName,
     row: 2,
   });
   const align = (id: string, label: string, checked: boolean): RibbonItem => ({
@@ -806,8 +755,9 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
             item('edit.paste', t('slideEditor.paste'), null),
             item('edit.pasteSpecial', t('commands.edit.pasteSpecial'), null),
           ]),
-          tiny('edit.cut', t('slideEditor.cut')),
+          tiny('edit.cut', t('slideEditor.cut'), { enabled: o.canCopy }),
           tiny('edit.copy', t('slideEditor.copy'), {
+            enabled: o.canCopy,
             menu: [
               item('edit.copy', t('slideEditor.copy'), null),
               item('edit.duplicate', t('slideEditor.duplicate'), null),
@@ -844,14 +794,11 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
           tiny('format.grow', t('slideEditor.growFont'), { row: 1 }),
           tiny('format.shrink', t('slideEditor.shrinkFont'), { row: 1 }),
           tiny('format.clearChar', t('commands.format.clearChar'), { row: 1 }),
-          font('format.bold', t('slideEditor.bold'), f?.bold),
-          font('format.italic', t('slideEditor.italic'), f?.italic),
-          font('format.underline', t('slideEditor.underline'), f?.underline),
-          {
-            ...font('format.shadow', t('slideRibbon.textShadow'), !!f?.shadow),
-            iconName: 'slide.shadow',
-          },
-          font('format.strike', t('slideEditor.strike'), f?.strike),
+          font('format.bold', t('slideEditor.bold'), f?.bold, 'slide.bold'),
+          font('format.italic', t('slideEditor.italic'), f?.italic, 'slide.italic'),
+          font('format.underline', t('slideEditor.underline'), f?.underline, 'slide.underline'),
+          font('format.shadow', t('slideRibbon.textShadow'), !!f?.shadow, 'slide.shadow'),
+          font('format.strike', t('slideEditor.strike'), f?.strike, 'slide.strike'),
           drop(
             'format.charSpacing',
             t('slideRibbon.charSpacing'),
@@ -877,9 +824,8 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
             t('slideEditor.highlight'),
             colorIcon('format.highlighter', f?.highlight, 'transparent'),
             text,
-            HIGHLIGHTS,
+            'highlight',
             { id: 'format.noHighlight', label: t('slideEditor.noHighlight') },
-            (hex) => run({ cmd: 'formatText', format: { kind: 'highlight', hex } }),
             2,
           ),
           colorDrop(
@@ -887,9 +833,8 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
             t('slideEditor.fontColor'),
             colorIcon('format.fontColor', f?.color, 'var(--bo-text)'),
             text,
-            COLORS,
-            null,
-            (hex) => run({ cmd: 'formatText', format: { kind: 'color', hex } }),
+            'color',
+            undefined,
             2,
           ),
         ],
@@ -1273,8 +1218,12 @@ export function designTab(c: RibbonContext): RibbonTab {
   const themeFile = item('design.themeFile', t('slideEditor.design.themeFile'), null);
   const label = t('slideEditor.design.groupThemes');
   const hide = `design.hideGraphics.${state.hideGraphics ? 'off' : 'on'}`;
-  const setBackground = (color: string) => run({ cmd: 'setBackground', color });
   const reset = item('design.resetBackground', t('slideEditor.design.resetBackground'), null);
+  const formatBackground = item(
+    'design.formatBackground',
+    t('slideFormat.formatBackgroundMenu'),
+    null,
+  );
   return {
     id: 'design',
     label: t('slideEditor.design.tab'),
@@ -1330,6 +1279,7 @@ export function designTab(c: RibbonContext): RibbonTab {
             'slide.background',
             [
               reset,
+              formatBackground,
               {
                 ...item(hide, t('slideEditor.design.hideGraphics'), null),
                 checked: !!state.hideGraphics,
@@ -1337,21 +1287,26 @@ export function designTab(c: RibbonContext): RibbonTab {
             ],
             {
               menuContent: (close) => (
-                <div className={styles.palette}>
-                  <ColorPanel
-                    colors={COLORS}
-                    none={reset.label}
-                    onPick={(hex) => {
+                <ShapeColorMenu
+                  load={c.palette ?? noPalette}
+                  none={reset.label}
+                  onPick={(color) => {
+                    close();
+                    if (color) run({ cmd: 'setBackgroundPaint', fill: { kind: 'solid', color } });
+                    else reset.onSelect();
+                  }}
+                >
+                  <button
+                    type="button"
+                    className={styles.wide}
+                    data-command={formatBackground.id}
+                    onClick={() => {
                       close();
-                      if (hex) setBackground(hex);
-                      else reset.onSelect();
+                      c.exec(formatBackground.id);
                     }}
-                  />
-                  <BackgroundColor
-                    label={t('slideRibbon.moreColors')}
-                    testId="design-background"
-                    onPick={setBackground}
-                  />
+                  >
+                    {formatBackground.label}
+                  </button>
                   <label className={styles.checkRow}>
                     <input
                       type="checkbox"
@@ -1364,7 +1319,7 @@ export function designTab(c: RibbonContext): RibbonTab {
                     />
                     {t('slideEditor.design.hideGraphics')}
                   </label>
-                </div>
+                </ShapeColorMenu>
               ),
             },
           ),

@@ -820,20 +820,85 @@
   min-width: 44px;
 }
 
-.layoutField input {
-  width: 64px;
+/* One box: the number, its unit, and the arrows at the right edge. */
+.layoutBox {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  width: 76px;
   height: 24px;
-  padding: 0 4px;
+  padding-left: 4px;
   border: 1px solid var(--bo-border);
   border-radius: 4px;
   background: var(--bo-surface);
   color: var(--bo-text);
+  cursor: text;
+}
+
+.layoutBox:focus-within {
+  outline: 2px solid var(--bo-app-accent);
+  outline-offset: -1px;
+}
+
+.layoutBox:has(input:disabled) {
+  color: var(--bo-text-muted);
+  cursor: default;
+}
+
+.layoutBox input {
+  max-width: 44px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
   font-size: 12px;
+  appearance: textfield;
+}
+
+.layoutBox input::-webkit-inner-spin-button {
+  display: none;
 }
 
 .layoutUnit {
-  min-width: 16px;
-  color: var(--bo-text-muted);
+  flex: 1;
+}
+
+.layoutSpin {
+  display: flex;
+  flex-direction: column;
+  width: 15px;
+  height: 100%;
+}
+
+.layoutSpin > span {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  cursor: default;
+}
+
+.layoutSpin > span::before {
+  border: 3.5px solid transparent;
+  border-top-width: 0;
+  border-bottom: 4px solid currentcolor;
+  content: '';
+}
+
+.layoutSpin > span[data-spin='down']::before {
+  border-top: 4px solid currentcolor;
+  border-bottom-width: 0;
+}
+
+.layoutSpin > span:hover:not([data-disabled]) {
+  background: var(--bo-hover);
+}
+
+.layoutSpin > span[data-disabled] {
+  opacity: 0.4;
 }
 
 /* Bullet / numbering library (ListLibrary): the ▾ beside the list button and its tiles. */

@@ -275,7 +275,14 @@ describe('BlueEditor', () => {
       expect(screen.getByTestId('doc-name').textContent).toBe('Tài liệu mới.docx'),
     );
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'Chèn' }));
-    fireEvent.click(await waitFor(() => document.querySelector('[data-command="insert.symbol"]')!));
+    fireEvent.click((await screen.findAllByTestId('insert.symbolMenu-menu'))[0]!);
+    fireEvent.click(
+      await waitFor(() => {
+        const more = document.querySelector('[data-command="insert.symbol"]');
+        expect(more).not.toBeNull();
+        return more!;
+      }),
+    );
     const search = await screen.findByTestId('symbol-search');
     fireEvent.change(search, { target: { value: 'đồng' } });
     fireEvent.keyDown(search, { key: 'Enter' });

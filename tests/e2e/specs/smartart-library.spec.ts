@@ -22,12 +22,12 @@ test('library layouts and node buttons of the text pane', async ({ page }) => {
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/slide');
   await openDeck(page, deck);
-  await page.getByRole('button', { name: '+ Thêm slide' }).click();
+  await page.keyboard.press('Control+m');
   await expect(page.getByTestId('slide-status')).toHaveText(/^Slide 2 \/ \d+$/);
 
   // The library: eight categories, each with its layouts; insert a chevron process.
   await page.getByRole('tab', { name: 'Chèn' }).click();
-  await page.getByRole('button', { name: 'Sơ đồ thông minh' }).click();
+  await page.getByRole('button', { name: 'Sơ đồ thông minh', exact: true }).click();
   const dialog = page.getByTestId('smartart-dialog');
   for (const c of [
     'list',

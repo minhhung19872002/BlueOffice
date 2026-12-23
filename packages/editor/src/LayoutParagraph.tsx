@@ -53,27 +53,49 @@ export function Field({
     <label className={styles.layoutField} title={iconOnly ? label.replace(/:$/, '') : undefined}>
       <Icon name={`doc.${id}`} size={16} />
       {!iconOnly && <span>{label}</span>}
-      <input
-        type="number"
-        data-testid={`layout-${id}`}
-        aria-label={`${label.replace(/:$/, '')} (${suffix.trim()})`}
-        value={text}
-        step={step}
-        min={min}
-        disabled={disabled}
-        onChange={(e) => setText(e.target.value)}
-        onBlur={(e) => commit(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') commit((e.target as HTMLInputElement).value);
-        }}
-        // The arrow keys and spin buttons apply the new value at once, as word processors do.
-        onKeyUp={(e) => {
-          if (e.key === 'ArrowUp' || e.key === 'ArrowDown')
-            commit((e.target as HTMLInputElement).value);
-        }}
-        onMouseUp={(e) => commit((e.target as HTMLInputElement).value)}
-      />
-      <span className={styles.layoutUnit}>{suffix.trim()}</span>
+      <span className={styles.layoutBox}>
+        <input
+          type="number"
+          // As wide as the number: the unit follows it inside the box.
+          style={{ width: `calc(${Math.max(1, text.length)}ch + 2px)` }}
+          data-testid={`layout-${id}`}
+          aria-label={`${label.replace(/:$/, '')} (${suffix.trim()})`}
+          value={text}
+          step={step}
+          min={min}
+          disabled={disabled}
+          onChange={(e) => setText(e.target.value)}
+          onBlur={(e) => commit(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') commit((e.target as HTMLInputElement).value);
+          }}
+          // The arrow keys and spin buttons apply the new value at once, as word processors do.
+          onKeyUp={(e) => {
+            if (e.key === 'ArrowUp' || e.key === 'ArrowDown')
+              commit((e.target as HTMLInputElement).value);
+          }}
+        />
+        <span className={styles.layoutUnit}>{suffix.trim()}</span>
+        {/* The arrow keys do the same: the arrows are for the mouse only. */}
+        <span className={styles.layoutSpin} aria-hidden="true">
+          {([1, -1] as const).map((d) => (
+            <span
+              key={d}
+              data-spin={d > 0 ? 'up' : 'down'}
+              data-disabled={disabled || undefined}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                if (disabled) return;
+                const from = Number(text.replace(',', '.'));
+                const n = Math.max(min, (Number.isFinite(from) ? from : shown) + d * step);
+                const next = String(Math.round(n * 100) / 100);
+                setText(next);
+                commit(next);
+              }}
+            />
+          ))}
+        </span>
+      </span>
     </label>
   );
 }

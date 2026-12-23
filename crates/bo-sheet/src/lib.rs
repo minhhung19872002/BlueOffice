@@ -43,6 +43,7 @@ pub mod pivot;
 pub mod render;
 pub mod rowcol;
 pub mod scenario;
+pub mod shapes;
 pub mod shift;
 pub mod slicer;
 pub mod solver;

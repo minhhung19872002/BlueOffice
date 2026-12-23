@@ -277,10 +277,9 @@ fn move_sheet_content(ws: &mut Worksheet, m: RefShift) {
     for d in &mut ws.diagrams {
         frame(&mut d.from, &mut d.to);
     }
-    // New groups of shapes are written with the anchor they have; one in the file's drawing
-    // part stays where that part has it.
-    for g in ws.shape_groups.iter_mut().filter(|g| !g.in_file) {
-        frame(&mut g.from, &mut g.to);
+    // Pictures, shapes and groups, each as its anchor says (§20.5.3.2 ST_EditAs).
+    for g in &mut ws.shape_groups {
+        crate::shapes::shift_shape(g, m);
     }
     // Form controls ([MS-XLSX] `controlPr/anchor` `moveWithCells` / `sizeWithCells`): by
     // default they move with their top-left cell and keep their size; "move and size"

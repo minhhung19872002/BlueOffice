@@ -6,6 +6,69 @@ import { flattenRibbon, Popover, Ribbon, ribbonMenuLookup, type RibbonItem } fro
 afterEach(cleanup);
 
 describe('Ribbon', () => {
+  it('leaves the keyboard in the document when a tab is clicked', () => {
+    const tab = (id: string) => ({
+      id,
+      label: id,
+      groups: [
+        {
+          id: `${id}.g`,
+          label: id,
+          items: [
+            {
+              id: `${id}.box`,
+              label: id,
+              onSelect: () => {},
+              render: (
+                <>
+                  <input data-testid={`${id}.text`} onBlur={left} />
+                  <label>
+                    <input type="checkbox" data-testid={`${id}.check`} />
+                    on
+                  </label>
+                  <select data-testid={`${id}.list`} defaultValue="1">
+                    <option>1</option>
+                    <option>2</option>
+                  </select>
+                </>
+              ),
+            },
+          ],
+        },
+      ],
+    });
+    const left = vi.fn();
+    const released = vi.fn();
+    render(
+      <>
+        <textarea data-testid="document" />
+        <Ribbon tabs={[tab('one'), tab('two')]} onFocusReleased={released} />
+      </>,
+    );
+    const page = screen.getByTestId('document');
+    page.focus();
+    // `false`: the default action, moving the focus, does not happen.
+    expect(fireEvent.mouseDown(screen.getByRole('tab', { name: 'two' }))).toBe(false);
+    expect(screen.getByRole('tab', { name: 'two' }).getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(page);
+    expect(released).not.toHaveBeenCalled();
+    expect(fireEvent.mouseDown(screen.getByTestId('two.check'))).toBe(false);
+    // A box of the ribbon applies what was typed and gives the keyboard back.
+    screen.getByTestId('two.text').focus();
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'one' }));
+    expect(left).toHaveBeenCalledTimes(1);
+    expect(released).toHaveBeenCalledTimes(1);
+    // A list opened with the mouse does so after the choice, one walked with the arrows not.
+    const list = screen.getByTestId('one.list');
+    list.focus();
+    fireEvent.keyDown(list, { key: 'ArrowDown' });
+    fireEvent.change(list, { target: { value: '2' } });
+    expect(released).toHaveBeenCalledTimes(1);
+    fireEvent.mouseDown(list);
+    fireEvent.change(list, { target: { value: '1' } });
+    expect(released).toHaveBeenCalledTimes(2);
+  });
+
   it('stacks named small buttons in a column when the group asks for it', () => {
     const small = (id: string, labelled: boolean) => ({
       id,

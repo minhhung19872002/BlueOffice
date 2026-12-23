@@ -248,28 +248,37 @@
 }
 
 /* Artistic Effects: names in two columns. */
-.names {
+/* Artistic Effects: the picture with each effect. */
+.artistic {
   display: grid;
-  grid-template-columns: repeat(2, minmax(130px, 1fr));
-  padding: 4px;
+  grid-template-columns: repeat(5, 68px);
+  gap: 4px;
+  max-height: 420px;
+  padding: 6px;
+  overflow: auto;
 }
 
-.names button {
-  min-height: 26px;
-  padding: 2px 8px;
-  border: 0;
+.artistic button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 52px;
+  padding: 2px;
+  border: 1px solid var(--bo-border);
   border-radius: 3px;
-  background: transparent;
-  color: inherit;
-  font-family: inherit;
-  font-size: 12px;
-  text-align: left;
+  background: var(--bo-surface);
   cursor: pointer;
 }
 
-.names button:hover,
-.names button:focus-visible {
-  background: var(--bo-hover);
+.artistic button:hover,
+.artistic button:focus-visible {
+  border-color: var(--bo-app-accent);
+  box-shadow: 0 0 0 1px var(--bo-app-accent);
+}
+
+.artistic img {
+  max-width: 100%;
+  max-height: 100%;
 }
 
 .sources {

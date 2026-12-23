@@ -33,13 +33,13 @@ test('BlueSlide: own name, previews, a node picture and on-canvas text edit', as
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/slide');
   await openDeck(page, deck);
-  await page.getByRole('button', { name: '+ Thêm slide' }).click();
+  await page.keyboard.press('Control+m');
   await expect(page.getByTestId('slide-status')).toHaveText(/^Slide 2 \/ \d+$/);
 
   // The feature is named in BlueOffice's own words: button, dialog title, tab.
   await page.getByRole('tab', { name: 'Chèn' }).click();
   await expect(page.getByRole('button', { name: 'SmartArt' })).toHaveCount(0);
-  await page.getByRole('button', { name: NAME }).click();
+  await page.getByRole('button', { name: NAME, exact: true }).click();
   const dialog = page.getByTestId('smartart-dialog');
   await expect(dialog).toContainText(`Chèn ${NAME.toLowerCase()}`);
   await expect(dialog).not.toContainText('SmartArt');

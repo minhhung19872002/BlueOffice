@@ -196,7 +196,7 @@
 [aria-disabled='true'] .bo-icon-color,
 :disabled .bo-icon-color {
   filter: grayscale(1);
-  opacity: 0.5;
+  opacity: var(--bo-ic-disabled, 0.5);
 }
 
 /* Windows high contrast / forced colours: let system colours through and keep focus visible. */

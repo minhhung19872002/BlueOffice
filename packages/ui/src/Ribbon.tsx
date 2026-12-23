@@ -113,6 +113,8 @@ export interface RibbonGroup {
   threeRows?: boolean;
   /** Compact level: icons in columns of up to three instead of two rows. */
   compactColumns?: boolean;
+  /** Compact level: large buttons stay as they are, only the names of the small ones go. */
+  keepLarge?: boolean;
   /** Hides its labels before the other groups do (default: from the right). */
   compactFirst?: boolean;
   /** Folds into one button before the other groups hide their labels. */
@@ -183,6 +185,11 @@ export interface RibbonProps {
   tabs: RibbonTab[];
   value?: string;
   onValueChange?: (tab: string) => void;
+  /**
+   * A box of the ribbon the mouse left (a tab was clicked, a list entry chosen) gave up the
+   * keyboard: put it back in the document.
+   */
+  onFocusReleased?: () => void;
   /** Content shown at the right of the tab strip (e.g. host Share/Close buttons). */
   trailing?: ReactNode;
   /** Accessible name of the overflow ("more commands") button; the visible glyph is "…". */
@@ -585,7 +592,10 @@ function GroupMenu({ group, close }: { group: RibbonGroup; close: () => void }) 
 
 function RibbonGroupView({ group, level }: { group: RibbonGroup; level: CollapseLevel }) {
   if (level === 'collapsed') {
-    const icon = group.items.map((i) => itemIcon(i)).find(Boolean);
+    const icon = group.items
+      // One size for every folded group.
+      .map((i) => itemIcon({ ...i, size: 'large' }))
+      .find(Boolean);
     return (
       <div
         className={`${styles.group} ${styles.collapsedGroup}`}
@@ -613,17 +623,18 @@ function RibbonGroupView({ group, level }: { group: RibbonGroup; level: Collapse
       </div>
     );
   }
-  const columns =
-    level === 'compact' ? !!group.compactColumns : !!group.smallColumns && !itemsClass(group);
+  const kept = level === 'compact' && !!group.keepLarge;
+  const compact = level === 'compact' && !kept;
+  const levelOf = (i: RibbonItem) => (kept && i.size !== 'small' ? 'full' : level);
+  const columns = compact ? !!group.compactColumns : !!group.smallColumns && !itemsClass(group);
   // Icon columns of a compact group: every button small, whatever its full size (`labelled`
   // stacks them; compact buttons hide the name).
-  const columnItems: RibbonItem[] =
-    level === 'compact'
-      ? group.items.map((i) => ({ ...i, size: 'small', labelled: true }))
-      : group.items;
+  const columnItems: RibbonItem[] = compact
+    ? group.items.map((i) => ({ ...i, size: 'small', labelled: true }))
+    : group.items;
   return (
     <div
-      className={`${styles.group} ${level === 'compact' ? styles.compactGroup : ''}`}
+      className={`${styles.group} ${compact ? styles.compactGroup : ''}`}
       role="group"
       aria-label={group.label}
       data-group={group.id}
@@ -634,9 +645,7 @@ function RibbonGroupView({ group, level }: { group: RibbonGroup; level: Collapse
           styles.groupItems,
           group.items.some((i) => i.aside) ? '' : itemsClass(group),
           // Compact level: three or more plain buttons stack in two rows of icons.
-          level === 'compact' && !columns && !itemsClass(group) && group.items.length > 2
-            ? styles.stacked
-            : '',
+          compact && !columns && !itemsClass(group) && group.items.length > 2 ? styles.stacked : '',
         ]
           .filter(Boolean)
           .join(' ')}
@@ -659,10 +668,10 @@ function RibbonGroupView({ group, level }: { group: RibbonGroup; level: Collapse
               ? withSmallColumns(columnItems).map((part) =>
                   Array.isArray(part) ? (
                     <div key={part[0]?.id} className={styles.smallColumn}>
-                      {part.map((i) => groupItem(i, level))}
+                      {part.map((i) => groupItem(i, levelOf(i)))}
                     </div>
                   ) : (
-                    groupItem(part, level)
+                    groupItem(part, levelOf(part))
                   ),
                 )
               : group.items.map((i) => groupItem(i, level))}
@@ -971,6 +980,12 @@ function RevealedPanel({ revealed, children }: { revealed: boolean; children: Re
   );
 }
 
+/** A check box of the ribbon or its label. */
+function isCheckBox(el: Element): boolean {
+  const box = el.closest('label')?.querySelector('input') ?? el;
+  return box instanceof HTMLInputElement && box.type === 'checkbox';
+}
+
 /** Ctrl+F1 handled once per key press even when several ribbons are mounted. */
 const handledKeys = new WeakSet<Event>();
 
@@ -989,6 +1004,7 @@ export function Ribbon({
   tabs: builtTabs,
   value,
   onValueChange,
+  onFocusReleased,
   trailing,
   moreLabel,
   labels,
@@ -1047,6 +1063,8 @@ export function Ribbon({
   const revealed = revealedOpen && autoHide;
   const hidden = autoHide && !revealed;
   const downOnActive = useRef<boolean | null>(null);
+  /** The list or box of the ribbon in use was opened with the mouse. */
+  const byMouse = useRef(false);
   const root = useRef<HTMLDivElement>(null);
   // The ribbon keeps the height of its tallest tab (per layout and density): switching tabs,
   // or a contextual tab appearing under the pointer, never moves the document.
@@ -1070,6 +1088,15 @@ export function Ribbon({
   const select = (v: string) => {
     setSt((s) => ({ ...s, own: controlled ? s.own : v, override: null }));
     onValueChange?.(v);
+  };
+
+  /** A box of the ribbon with the keyboard gives it back to the document. */
+  const release = () => {
+    const el = document.activeElement;
+    if (!(el instanceof HTMLElement) || !root.current?.contains(el)) return;
+    // Leaving the box applies what was typed there.
+    el.blur();
+    onFocusReleased?.();
   };
 
   // Ctrl+F1: collapse / expand the ribbon.
@@ -1120,8 +1147,13 @@ export function Ribbon({
       data-tab={t.id}
       data-context={t.context}
       // Runs before the tab activates on mouse down: was it the shown tab already?
-      onMouseDown={() => {
+      onMouseDown={(e) => {
         downOnActive.current = t.id === active;
+        if (e.button !== 0 || e.ctrlKey) return;
+        // The keyboard stays in the document: Ctrl+Z, Ctrl+V or Delete go on working there.
+        e.preventDefault();
+        release();
+        if (t.id !== active) select(t.id);
       }}
       onClick={() => {
         const again = downOnActive.current ?? t.id === active;
@@ -1174,6 +1206,18 @@ export function Ribbon({
         data-revealed={revealed ? 'true' : undefined}
         value={active}
         onValueChange={select}
+        onMouseDown={(e) => {
+          const el = e.target;
+          byMouse.current = el instanceof Element && !!el.closest('select');
+          // A check box switches without taking the keyboard from the document.
+          if (el instanceof Element && isCheckBox(el)) e.preventDefault();
+        }}
+        onKeyDown={(e) => {
+          if (e.target instanceof HTMLSelectElement) byMouse.current = false;
+        }}
+        onChange={(e) => {
+          if (byMouse.current && e.target instanceof HTMLSelectElement) release();
+        }}
         onContextMenu={
           customizeMenu
             ? (e) => {

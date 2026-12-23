@@ -13,7 +13,7 @@ use bo_drawingml::color::{resolve, ColorContext, Rgba};
 use bo_model::slide::{
     Autofit, BlipFill, BodyProps, Color, ColorKind, ColorMod, Effect, Fill, Glow, GradientFill,
     GradientShade, GradientStop, Line, LineEnd, OuterShadow, Paragraph, PatternFill, Presentation,
-    ShapeNode, ShapeProps, ShapeStyle, TextBody, Theme, XmlElement,
+    ShapeNode, ShapeProps, ShapeStyle, TextBody, Theme, XmlElement, XmlNode,
 };
 use bo_pptx::inherit::{clr_map_of, theme_of, Level};
 use serde::{Deserialize, Serialize};
@@ -127,12 +127,14 @@ pub struct PaintArrow {
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct PaintLine {
-    /// None or a solid colour.
+    /// None, a solid colour or a gradient.
     pub fill: Option<PaintFill>,
     /// Points.
     pub width: Option<f64>,
     /// §20.1.10.48 ST_PresetLineDashVal.
     pub dash: Option<String>,
+    /// §20.1.10.15 ST_CompoundLine: `sng`, `dbl`, `thickThin`, `thinThick` or `tri`.
+    pub compound: Option<String>,
     /// §20.1.10.31 ST_LineCap: `flat`, `sq` or `rnd`.
     pub cap: Option<String>,
     /// `round`, `bevel` or `miter`.
@@ -151,8 +153,11 @@ pub struct PaintLine {
     rename_all_fields = "camelCase"
 )]
 pub enum PaintEffect {
-    /// §20.1.8.49 outerShdw.
+    /// §20.1.8.49 outerShdw, or §20.1.8.40 innerShdw. A shape has one of them.
     Shadow {
+        /// Inside the shape; `size` means nothing then.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        inner: bool,
         /// Colour and transparency.
         color: PaintColor,
         /// Size against the shape.
@@ -193,7 +198,7 @@ pub enum PaintEffect {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum EffectKind {
-    /// Outer shadow.
+    /// Shadow, outer or inner.
     Shadow,
     /// Reflection.
     Reflection,
@@ -217,6 +222,10 @@ pub struct PaintTextBox {
     pub insets: Option<[f64; 4]>,
     /// Lines wrap in the shape.
     pub wrap: Option<bool>,
+    /// 1 to 16 columns (`numCol`).
+    pub columns: Option<i32>,
+    /// Space between them, points (`spcCol`).
+    pub column_gap: Option<f64>,
 }
 
 // ---------------------------------------------------------------------------
@@ -365,6 +374,7 @@ pub(super) fn read_line(own: Option<&Line>, base: Option<&Line>, fill: PaintFill
     PaintLine {
         fill: Some(fill),
         width: Some(w as f64 / EMU_PT),
+        compound: any(|l| l.cmpd.as_ref()).or_else(|| Some("sng".into())),
         dash: any(|l| l.dash.as_ref()).or_else(|| Some("solid".into())),
         cap: any(|l| l.cap.as_ref()).or_else(|| Some("flat".into())),
         join: any(|l| l.join.as_ref()).or_else(|| Some("round".into())),
@@ -415,6 +425,7 @@ pub(super) fn read_effects(
     list.iter()
         .filter_map(|e| match e {
             Effect::OuterShadow(s) => Some(PaintEffect::Shadow {
+                inner: false,
                 color: color(&s.color),
                 size: s
                     .attrs
@@ -430,6 +441,21 @@ pub(super) fn read_effects(
                 color: color(&g.color),
                 size: pt(g.rad),
             }),
+            Effect::Other(x) if x.local() == "innerShdw" => {
+                let n = |k: &str| int_attr(x, k).unwrap_or(0.0);
+                let own = x
+                    .elements()
+                    .next()
+                    .and_then(bo_drawingml::color::parse_color);
+                Some(PaintEffect::Shadow {
+                    inner: true,
+                    color: color(&own),
+                    size: 100.0,
+                    blur: n("blurRad") / EMU_PT,
+                    angle: n("dir") / 60_000.0,
+                    distance: n("dist") / EMU_PT,
+                })
+            }
             Effect::Other(x) if x.local() == "reflection" => {
                 let n = |k: &str, d: f64| int_attr(x, k).unwrap_or(d);
                 Some(PaintEffect::Reflection {
@@ -469,6 +495,8 @@ pub(super) fn read_text_box(b: &BodyProps) -> PaintTextBox {
             pt(b.b_ins, 45_720),
         ]),
         wrap: Some(b.wrap.as_deref() != Some("none")),
+        columns: Some(b.num_col.unwrap_or(1).max(1)),
+        column_gap: Some(pt(b.spc_col, 0)),
     }
 }
 
@@ -562,7 +590,7 @@ fn theme_colors(cx: &ColorContext<'_>) -> Vec<ThemeColumn> {
 // Writing
 // ---------------------------------------------------------------------------
 
-fn color_of(p: &PaintColor) -> R<Color> {
+pub(super) fn color_of(p: &PaintColor) -> R<Color> {
     let mut c = match &p.scheme {
         Some(s)
             if THEME_COLORS.contains(&s.as_str())
@@ -598,7 +626,7 @@ fn color_of(p: &PaintColor) -> R<Color> {
 }
 
 /// A fill that needs no picture.
-fn fill_of(p: &PaintFill) -> R<Fill> {
+pub(super) fn fill_of(p: &PaintFill) -> R<Fill> {
     Ok(match p {
         PaintFill::None => Fill::None,
         PaintFill::Solid { color } => Fill::Solid(color_of(color)?),
@@ -781,7 +809,9 @@ const END_SIZES: [&str; 3] = ["sm", "med", "lg"];
 /// `p` over line `l`.
 fn line_patch(p: &PaintLine) -> R<impl Fn(&mut Line)> {
     let fill = match &p.fill {
-        Some(f @ (PaintFill::None | PaintFill::Solid { .. })) => Some(fill_of(f)?),
+        Some(f @ (PaintFill::None | PaintFill::Solid { .. } | PaintFill::Gradient { .. })) => {
+            Some(fill_of(f)?)
+        }
         Some(_) => return refuse("badFill"),
         None => None,
     };
@@ -789,6 +819,10 @@ fn line_patch(p: &PaintLine) -> R<impl Fn(&mut Line)> {
         .width
         .map(|w| (w.clamp(0.0, 1584.0) * EMU_PT).round() as i64);
     let dash = one_of(p.dash.as_ref(), &DASHES)?;
+    let compound = one_of(
+        p.compound.as_ref(),
+        &["sng", "dbl", "thickThin", "thinThick", "tri"],
+    )?;
     let cap = one_of(p.cap.as_ref(), &["flat", "sq", "rnd"])?;
     let join = one_of(p.join.as_ref(), &["round", "bevel", "miter"])?;
     let end = |a: &Option<PaintArrow>| -> R<Option<LineEnd>> {
@@ -813,6 +847,7 @@ fn line_patch(p: &PaintLine) -> R<impl Fn(&mut Line)> {
             l.extra.retain(|e| e.xml.local() != "custDash");
         }
         put(&mut l.dash, dash.as_ref());
+        put(&mut l.cmpd, compound.as_ref());
         put(&mut l.cap, cap.as_ref());
         put(&mut l.join, join.as_ref());
         put(&mut l.head, head.as_ref());
@@ -835,6 +870,30 @@ pub(super) fn cmd_line(tx: &mut Tx<'_>, sel: &SlideSel, p: &PaintLine) -> R<()> 
 fn put_effect(list: &mut Vec<Effect>, e: &PaintEffect) -> R<()> {
     match e {
         PaintEffect::Shadow {
+            inner: true,
+            color,
+            blur,
+            angle: a,
+            distance,
+            ..
+        } => {
+            let mut x = XmlElement::new("a:innerShdw");
+            x.attrs = [
+                ("blurRad", emu(*blur).to_string()),
+                ("dist", emu(*distance).to_string()),
+                ("dir", angle(*a).to_string()),
+            ]
+            .map(|(k, v)| (k.to_owned(), v))
+            .to_vec();
+            x.children
+                .push(XmlNode::Element(bo_drawingml::color::write_color(
+                    &color_of(color)?,
+                )));
+            set_effect(list, "a:outerShdw", None);
+            set_effect(list, "a:innerShdw", Some(x));
+        }
+        PaintEffect::Shadow {
+            inner: false,
             color,
             size,
             blur,
@@ -850,6 +909,7 @@ fn put_effect(list: &mut Vec<Effect>, e: &PaintEffect) -> R<()> {
             }
             attrs.push(("algn".into(), "ctr".into()));
             attrs.push(("rotWithShape".into(), "0".into()));
+            set_effect(list, "a:innerShdw", None);
             set_effect(list, "a:outerShdw", None);
             // §20.1.8.26: after blur, fill overlay, glow and inner shadow.
             let at = list
@@ -1028,6 +1088,12 @@ pub(super) fn cmd_text_box(tx: &mut Tx<'_>, sel: &SlideSel, p: &PaintTextBox) ->
             b.t_ins = Some(emu(t));
             b.r_ins = Some(emu(r));
             b.b_ins = Some(emu(bottom));
+        }
+        if let Some(n) = p.columns {
+            b.num_col = (n > 1).then_some(n.min(16));
+        }
+        if let Some(g) = p.column_gap {
+            b.spc_col = Some(emu(g.clamp(0.0, 1584.0)));
         }
         if let Some(w) = p.wrap {
             b.wrap = Some(if w { "square" } else { "none" }.into());

@@ -50,7 +50,7 @@ test('bolds part of a shape text, copies/pastes a shape, edits a table cell, sav
   const bold = page.getByRole('button', { name: 'Đậm', exact: true });
 
   // A new slide keeps the test away from the deck's own shapes.
-  await page.getByRole('button', { name: '+ Thêm slide' }).click();
+  await page.keyboard.press('Control+m');
   await expect(page.getByTestId('slide-status')).toHaveText(/^Slide 2 \/ \d+$/);
 
   // Text box: type, select "chào" and make only that bold.

@@ -1,10 +1,12 @@
 // @vitest-environment happy-dom
 import { createI18n, I18nextProvider } from '@blueoffice/i18n';
-import type { EditCommand, EditResult } from '@blueoffice/platform';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import type { DocObject, EditCommand, EditResult } from '@blueoffice/platform';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BibliographyPanel, CitationPanel } from '../src/CitationMenus';
+import { DocSelectionPane, groupable } from '../src/DocSelectionPane';
+import { EquationMenuPanel, SymbolMenuPanel } from '../src/InsertMenus';
 import { ARTISTIC_EFFECTS, ArtisticPanel, PictureSize, PositionPanel } from '../src/PictureFormat';
 
 afterEach(cleanup);
@@ -13,9 +15,15 @@ const wrap = (n: ReactNode) => render(<I18nextProvider i18n={i18n}>{n}</I18nextP
 const at = (q: string) => document.querySelector(q) as HTMLButtonElement;
 
 describe('Picture Format menus', () => {
-  it('artistic effects are named and sent by their format name', () => {
+  it('artistic effects show the picture and are sent by their format name', async () => {
     const send = vi.fn();
-    wrap(<ArtisticPanel send={send} close={() => {}} />);
+    const load = vi.fn(async () => ARTISTIC_EFFECTS.map((_, i) => `png${i}`));
+    wrap(<ArtisticPanel load={load} send={send} close={() => {}} />);
+    await waitFor(() => expect(at('[data-artistic="Blur"] img')).not.toBeNull());
+    expect(at('[data-artistic="Marker"] img').getAttribute('src')).toBe(
+      'data:image/png;base64,png1',
+    );
+    expect(at('[data-artistic="Blur"]').getAttribute('aria-label')).toBe('Blur');
     expect(document.querySelectorAll('[data-artistic]').length).toBe(ARTISTIC_EFFECTS.length);
     expect(document.body.textContent).not.toContain('pictureStyles.');
     fireEvent.click(at('[data-artistic="Glass"]'));
@@ -45,6 +53,90 @@ describe('Picture Format menus', () => {
     fireEvent.change(box, { target: { value: '4' } });
     fireEvent.keyDown(box, { key: 'Enter' });
     expect(onResize).toHaveBeenCalledWith(288, 144);
+  });
+
+  it('the arrows inside the box step the size; a box without an object does nothing', () => {
+    const onResize = vi.fn();
+    const props = { language: 'en-US', onResize };
+    const { unmount } = wrap(<PictureSize size={{ width: 144, height: 72 }} {...props} />);
+    const up = document.querySelectorAll('[data-spin="up"]')[1]!;
+    fireEvent.mouseDown(up);
+    expect(onResize.mock.calls[0]?.[0]).toBeGreaterThan(144);
+    unmount();
+    onResize.mockClear();
+    wrap(<PictureSize size={null} {...props} />);
+    fireEvent.mouseDown(document.querySelector('[data-spin="up"]')!);
+    expect(onResize).not.toHaveBeenCalled();
+  });
+});
+
+describe('Selection pane', () => {
+  const object = (o: number, more: Partial<DocObject> = {}): DocObject => ({
+    kind: 'shape',
+    number: o,
+    name: '',
+    hidden: false,
+    alt: '',
+    floating: true,
+    selection: { anchor: { p: 0, o }, focus: { p: 0, o: o + 3 } },
+    selected: false,
+    ...more,
+  });
+
+  it('floating shapes, text boxes and groups can be grouped', () => {
+    expect(groupable([object(1), object(4, { kind: 'textBox' })])).toBe(true);
+    expect(groupable([object(1)])).toBe(false);
+    expect(groupable([object(1), object(4, { kind: 'picture' })])).toBe(false);
+    expect(groupable([object(1), object(4, { floating: false })])).toBe(false);
+  });
+
+  it('Ctrl+click adds to the selected object; in line with the text there is no eye', async () => {
+    const objects = [
+      object(1, { selected: true }),
+      object(4),
+      object(7, { kind: 'picture', floating: false }),
+    ];
+    const run = vi.fn();
+    const onPick = vi.fn();
+    wrap(
+      <DocSelectionPane
+        query={async () => ({ objects }) as unknown as EditResult}
+        run={run}
+        refreshKey={1}
+        picked={[]}
+        onPick={onPick}
+      />,
+    );
+    const items = await screen.findAllByTestId('selection-item');
+    expect(screen.getAllByTestId('selection-eye').length).toBe(2);
+    fireEvent.click(items[1]!, { ctrlKey: true });
+    expect(onPick).toHaveBeenCalledWith([objects[0], objects[1]]);
+    expect(run).not.toHaveBeenCalled();
+    fireEvent.click(items[1]!);
+    expect(run).toHaveBeenCalledWith({ cmd: 'selectDrawing', selection: objects[1]!.selection });
+  });
+});
+
+describe('Insert › Symbols menus', () => {
+  it('a symbol goes in with one click, the picker is one more', () => {
+    const props = { onInsert: vi.fn(), onMore: vi.fn(), close: vi.fn() };
+    wrap(<SymbolMenuPanel {...props} />);
+    expect(document.querySelectorAll('[data-symbol]').length).toBe(20);
+    fireEvent.click(at('[data-symbol="≠"]'));
+    expect(props.onInsert).toHaveBeenCalledWith('≠');
+    fireEvent.click(at('[data-command="insert.symbol"]'));
+    expect(props.onMore).toHaveBeenCalled();
+  });
+
+  it('lists the ready-made equations', async () => {
+    const eq = { id: 'quadratic', linear: 'x=1' };
+    const props = { onPick: vi.fn(), onNew: vi.fn(), close: vi.fn() };
+    wrap(<EquationMenuPanel load={async () => [eq]} {...props} />);
+    await waitFor(() => expect(at('[data-equation="quadratic"]')).not.toBeNull());
+    fireEvent.click(at('[data-equation="quadratic"]'));
+    expect(props.onPick).toHaveBeenCalledWith(eq);
+    fireEvent.click(screen.getByTestId('equation-new'));
+    expect(props.onNew).toHaveBeenCalled();
   });
 });
 

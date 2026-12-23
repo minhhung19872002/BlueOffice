@@ -1,0 +1,109 @@
+# Using BlueReader
+BlueReader opens PDF documents, lets you read, search, comment on and print them, fill in forms, and put or check signatures. This guide is built into the program: it needs no Internet connection.
+## Open and close documents
+- Choose File > Open, or press Ctrl+O, and pick a PDF.
+- Every document has its own tab. Click a tab to show it, and the cross on the tab, or Ctrl+W, to close it.
+- When a document was changed, BlueReader asks whether to save it before it closes.
+- The Start tab lists the documents you opened lately.
+## Move around
+- Scroll with the mouse wheel, the arrow keys, Page Up and Page Down.
+- Type a page number in the box at the bottom left and press Enter, or press Ctrl+G first.
+- The buttons down the left side open Bookmarks, Pages, Comments and Attachments. Press F4 to hide or show that side.
+- Alt+Left and Alt+Right go back and forward through the places you were at.
+## Change the view
+- Zoom with the slider at the bottom right, Ctrl+Plus and Ctrl+Minus, or Ctrl with the mouse wheel.
+- Home > Page Fit Option fits the page, its width or its visible part into the window.
+- The View tab shows one page or two, turns pages, splits the window, and offers Reflow, Night Mode, Read Mode, Text Viewer and AutoScroll.
+- Press F11 for full screen and Esc to leave it.
+## Find text
+- Press Ctrl+F, type what you look for and press Enter. F3 goes to the next match and Shift+F3 to the one before.
+- Advanced Search, in the menu beside the search box, looks through the open document or a folder of PDF files.
+## Copy text and pictures
+- Choose Home > Select, drag over text and press Ctrl+C.
+- Choose Home > SnapShot and drag a frame to copy a part of the page as a picture.
+- The author of a document can forbid copying. The commands are then grey.
+## Add comments
+- Highlight, Underline, Strikeout, Squiggly, Replace Text and Insert Text on the Comment tab mark text: choose one and drag over the words.
+- Note puts a sticky note where you click. Typewriter, Text Box and Callout write on the page.
+- Drawing holds rectangles, ovals, lines, arrows and polygons. Pencil draws by hand and Eraser rubs pencil lines out.
+- Click a comment with the Hand tool to select it. Drag it to move it, drag a handle to resize it, and press Delete to remove it.
+- Comments can be summarized, exported to an FDF or XFDF file, and imported from one.
+## Fill in forms
+- Click a field and type, or click a check box or a list. Tab goes to the next field.
+- Protect > Fill & Sign fills in a page that has no fields: it writes text, check marks and your signature on the page.
+- The Form tab clears the form, and exports or imports its data.
+## Signatures
+- Protect > Sign & Certify signs the document with your certificate.
+- Protect > Validate checks the signatures in the document. A valid signature shows that the document has not been changed since it was signed. Whether you trust the signer is up to you.
+## Save and print
+- File > Save keeps your comments, form data and signatures in the PDF. File > Save As writes a copy.
+- Press Ctrl+P to print. You can choose pages, several pages on a sheet, a booklet, or one page over several sheets.
+## Keyboard shortcuts
+Ctrl+O :: Open a document
+Ctrl+S, Ctrl+Shift+S :: Save, Save As
+Ctrl+P :: Print
+Ctrl+W :: Close the document
+Ctrl+F, F3, Shift+F3 :: Find, next match, previous match
+Ctrl+G :: Go to a page
+Ctrl+C, Ctrl+A :: Copy, select all
+Ctrl+Z, Ctrl+Y :: Undo, redo
+Ctrl+1 :: Actual size
+Ctrl+2 :: Fit width
+Ctrl+3 :: Fit visible
+Ctrl+0 :: Fit page
+Ctrl+Plus, Ctrl+Minus :: Zoom in, zoom out
+Home, End :: First page, last page
+Alt+Left, Alt+Right :: Previous view, next view
+F4 :: Show or hide the side panels
+F11 :: Full screen
+Ctrl+F1 :: Fold or show the ribbon
+Alt or F10 :: Show the letters that choose ribbon commands
+Ctrl+D :: Document properties
+Ctrl+K :: Preferences
+# Questions and answers
+## A command is grey
+The command needs something that is missing: an open document, a form field, a saved file, or a permission. File > Properties shows what the author of the document allows.
+## The document asks for a password
+The author locked it. BlueReader cannot open it without the password.
+## I cannot find words that I can see
+The page may be a scanned picture without text. BlueReader does not recognize text in pictures.
+## Letters look different from the original
+The document names a font without including it, and BlueReader shows the closest one it has. Ask the author for a PDF with its fonts embedded.
+## My comments are gone
+Comments are kept in the PDF when you save. If you closed the document without saving, they are lost.
+## Someone changed the document after it was signed
+Choose Protect > Validate. BlueReader tells for each signature whether the document was changed after it.
+## PDF files open in another program
+Choose Help > Set to Default PDF Reader and pick BlueReader for .pdf in the Windows settings that open.
+## Does BlueReader send my documents anywhere?
+No. Documents stay on your computer. Scripts inside a document are never run, and links open only when you click them. A time stamp is asked for from the server you set, and only when you ask for one.
+# Command line
+BlueReader runs from a command prompt. Words in angle brackets stand for your own values, and options in square brackets may be left out.
+## Open documents
+$ bluereader-native.exe [file.pdf ...]
+Opens each file in a tab.
+## Draw a page
+$ bluereader-native.exe --render in.pdf <page> out.png [zoom]
+Writes a page as a picture. The zoom is a number in per cent, 100 when left out. Write all, or a range such as 2-5, in place of the page and %d in the name of the picture to draw several pages.
+## Take the text out
+$ bluereader-native.exe --text in.pdf
+Prints the text of every page.
+## Search
+$ bluereader-native.exe --search in.pdf <words>
+Counts where the words are found.
+## Print
+$ bluereader-native.exe --print in.pdf <printer> <out-file> [options]
+Prints without showing a window. Write - in place of the file to print on paper.
+--pages 1-3,5 :: Pages to print
+--copies 2 :: Number of copies
+--uncollated :: Print each page's copies together
+--gray :: Print in shades of grey
+--nup 4 :: Pages on a sheet
+--border :: Draw a border around each of them
+--booklet :: Print a booklet to fold
+--scale fit :: Or shrink, actual, or a number in per cent
+--duplex long :: Both sides; short turns on the short edge
+--landscape :: Turn the paper
+## Measure
+$ bluereader-native.exe --bench in.pdf
+Measures how fast the document opens and draws.

@@ -174,7 +174,7 @@ test('BlueSlide: a column chart becomes a waterfall (chartex) on the same frame'
   await (await chooser).setFiles(corpus('slide', 'slide-text-bullets.pptx'));
   await expect(page.getByTestId('slide-status')).toHaveText(/^Slide 1 \/ \d+$/);
   await expect(page.getByTestId('slide-overlay')).toBeVisible();
-  await page.getByRole('button', { name: '+ Thêm slide' }).click();
+  await page.keyboard.press('Control+m');
   await expect(page.getByTestId('slide-status')).toHaveText(/^Slide 2 \/ \d+$/);
   await page.getByRole('tab', { name: 'Chèn' }).click();
   await page.getByRole('button', { name: 'Biểu đồ', exact: true }).click();

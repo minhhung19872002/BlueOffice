@@ -998,24 +998,21 @@ impl Renderer<'_> {
         }
     }
 
-    /// A SmartArt drawing or a group of shapes (§20.5.2.17 grpSp) over the cells of its two-cell
-    /// anchor (§20.5.2.33 twoCellAnchor; §21.4.2.6 relIds).
+    /// A SmartArt drawing over the cells of its two-cell anchor (§20.5.2.33 twoCellAnchor; §21.4.2.6 relIds).
     fn diagram(&mut self, p: &PaneRegion, r: DrawingRef) {
-        let found = match r.kind {
-            DrawingKind::ShapeGroup => {
-                (self.ws.shape_groups.get(r.index)).map(|g| (g.key.as_str(), g.from, g.to))
-            }
-            _ => (self.ws.diagrams.get(r.index)).map(|d| (d.part.as_str(), d.from, d.to)),
-        };
-        let Some((key, from, to)) = found else {
+        if r.kind == DrawingKind::ShapeGroup {
+            self.shape(p, r.index);
+            return;
+        }
+        let Some(d) = self.ws.diagrams.get(r.index) else {
             return;
         };
-        let Some(ov) = self.opts.drawings.get(key) else {
+        let Some(ov) = self.opts.drawings.get(&d.part) else {
             return;
         };
-        let x0 = self.geom.col_x(from.col);
-        let y0 = self.geom.row_y(from.row);
-        let (w, h) = match to {
+        let x0 = self.geom.col_x(d.from.col);
+        let y0 = self.geom.row_y(d.from.row);
+        let (w, h) = match d.to {
             Some(to) => (self.geom.col_x(to.col) - x0, self.geom.row_y(to.row) - y0),
             None => (ov.w, ov.h),
         };
@@ -1040,6 +1037,37 @@ impl Renderer<'_> {
         self.out.extend(ov.commands.iter().cloned());
         self.out.push(Command::PopTransform);
         self.out.push(Command::PopClip);
+    }
+
+    /// A picture, shape or group; its outline, shadow or turned corners may leave its box.
+    fn shape(&mut self, p: &PaneRegion, index: usize) {
+        let Some(g) = self.ws.shape_groups.get(index).filter(|g| !g.hidden) else {
+            return;
+        };
+        let Some(ov) = self.opts.drawings.get(&g.key) else {
+            return;
+        };
+        let b = crate::shapes::shape_box(g, self.geom);
+        if ov.w <= 0.0 || ov.h <= 0.0 {
+            return;
+        }
+        let (sx, sy) = (p.to_screen_x(b.x), p.to_screen_y(b.y));
+        let s = p.screen;
+        // How far a turned box or a shadow may reach.
+        let more = b.w.max(b.h) + 20.0;
+        if sx - more > s.x + s.w
+            || sy - more > s.y + s.h
+            || sx + b.w + more < s.x
+            || sy + b.h + more < s.y
+        {
+            return;
+        }
+        let scale = |now: f64, was: f64| if now > 0.0 { f(now / was) } else { 1.0 };
+        self.out.push(Command::PushTransform {
+            m: [scale(b.w, ov.w), 0.0, 0.0, scale(b.h, ov.h), f(sx), f(sy)],
+        });
+        self.out.extend(ov.commands.iter().cloned());
+        self.out.push(Command::PopTransform);
     }
 
     /// A chart anchored on the sheet (§20.5.2.33 `twoCellAnchor`), clipped to the pane.

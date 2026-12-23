@@ -90,6 +90,9 @@ pub(crate) struct Font {
     /// Composite fonts drawn by a substitute: the face file, looked up by Unicode.
     sub_data: Option<(Arc<Vec<u8>>, u32)>,
     face_widths: Vec<Option<f32>>,
+    /// A monospaced font drawn by a proportional face (no monospaced one is installed): the
+    /// glyphs' own advances (thousandths) by code, to fit each into its cell.
+    natural: Option<Vec<Option<f32>>>,
     /// Has a (3,1) Unicode cmap / (3,0) symbol cmap / (1,0) Mac cmap (embedded TrueType).
     cmaps: (bool, bool, bool),
 }
@@ -329,6 +332,7 @@ impl Font {
             sub_gids: Vec::new(),
             sub_data: None,
             face_widths: Vec::new(),
+            natural: None,
             cmaps: (false, false, false),
         };
         if let Some(tu) = dict_get(doc, dict, b"ToUnicode").and_then(|o| o.as_stream().ok()) {
@@ -656,6 +660,19 @@ impl Font {
                         .collect();
                 }
             }
+            // Courier and other fixed-pitch fonts (§9.8.2 flag 1) stay monospaced even when
+            // only proportional faces are there: 600 units is Courier's advance.
+            let fixed = flags & 1 != 0 || std_name.starts_with("courier");
+            let mono = |f: FaceId| {
+                fonts.face(f).is_some_and(|f| {
+                    let w = |c| f.glyph_index(c).and_then(|g| f.glyph_hor_advance(g));
+                    w('i') == w('W')
+                })
+            };
+            if font.substitute && fixed && font.face.is_some_and(|f| !mono(f)) {
+                let natural = std::mem::replace(&mut font.face_widths, vec![Some(600.0); 256]);
+                font.natural = Some(natural);
+            }
             // An embedded TrueType font without /Widths (allowed for symbolic fonts in old
             // files): the program's own advances, as other readers use (else every glyph would
             // advance by /MissingWidth, often 0).
@@ -797,6 +814,21 @@ impl Font {
             .copied()
             .flatten()
             .unwrap_or(self.default_width)
+    }
+
+    /// How a glyph fits the cell of a monospaced font shown in a proportional face: its
+    /// horizontal scale and shift (em); wide glyphs are narrowed, narrow ones centred.
+    pub(crate) fn cell_fit(&self, code: u32) -> Option<(f32, f32)> {
+        let own = (*self.natural.as_ref()?.get(code as usize)?)?;
+        let cell = self.width(code);
+        if own <= 0.0 || cell <= 0.0 {
+            return None;
+        }
+        Some(if own > cell {
+            (cell / own, 0.0)
+        } else {
+            (1.0, (cell - own) / 2000.0)
+        })
     }
 
     /// Unicode text of a code.

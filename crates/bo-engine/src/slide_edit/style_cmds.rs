@@ -135,6 +135,23 @@ pub enum StyleCommand {
         /// What changes of it.
         to: PaintTextBox,
     },
+    /// Read-only: the fill behind the objects of the slide → `backgroundFormat`.
+    BackgroundFormat,
+    /// Fill behind the objects of the slide.
+    SetBackgroundPaint {
+        /// The fill.
+        fill: PaintFill,
+        /// Every slide.
+        #[serde(default)]
+        all: bool,
+    },
+    /// Read-only: the textures of the fill pickers → `textures`.
+    Textures,
+    /// Keep the proportions of the selected objects, or not.
+    SetLockAspect {
+        /// Keep them.
+        on: bool,
+    },
     /// The selected object into the empty placeholder `id`.
     FillPlaceholder {
         /// Shape id of the placeholder.
@@ -163,6 +180,10 @@ pub const COMMANDS: &[&str] = &[
     "setTextPaint",
     "setTextBox",
     "fillPlaceholder",
+    "backgroundFormat",
+    "setBackgroundPaint",
+    "textures",
+    "setLockAspect",
 ];
 
 impl StyleCommand {
@@ -836,6 +857,8 @@ impl Engine {
         let wants_fonts = matches!(cmd, StyleCommand::FontsUsed);
         let wants_format = matches!(cmd, StyleCommand::ShapeFormat);
         let wants_palette = matches!(cmd, StyleCommand::PaintPalette);
+        let wants_background = matches!(cmd, StyleCommand::BackgroundFormat);
+        let wants_textures = matches!(cmd, StyleCommand::Textures);
         let wants_gallery = matches!(
             cmd,
             StyleCommand::StyleGallery | StyleCommand::ThemeEffects { .. }
@@ -859,6 +882,8 @@ impl Engine {
                     | StyleCommand::FontsUsed
                     | StyleCommand::ShapeFormat
                     | StyleCommand::PaintPalette
+                    | StyleCommand::BackgroundFormat
+                    | StyleCommand::Textures
             );
             if !query {
                 ed.text = None;
@@ -868,7 +893,14 @@ impl Engine {
                 StyleCommand::StyleGallery
                 | StyleCommand::FontsUsed
                 | StyleCommand::ShapeFormat
-                | StyleCommand::PaintPalette => {}
+                | StyleCommand::PaintPalette
+                | StyleCommand::BackgroundFormat
+                | StyleCommand::Textures => {}
+                StyleCommand::SetLockAspect { on } => {
+                    ed.mutate(pres, &mut out, |tx, sel| {
+                        super::shape_box::cmd_lock_aspect(tx, sel, on)
+                    });
+                }
                 StyleCommand::SetShapeFill { fill } => {
                     ed.mutate(pres, &mut out, |tx, sel| {
                         shape_paint::cmd_fill(tx, sel, &fill)
@@ -918,11 +950,18 @@ impl Engine {
                     });
                 }
                 StyleCommand::ThemeEffects { .. }
+                | StyleCommand::SetBackgroundPaint { .. }
                 | StyleCommand::ResetSlide { .. }
                 | StyleCommand::TextToSmartArt { .. }
                     if ed.in_page_master_view() =>
                 {
                     out.error = Some("masterView".into());
+                }
+                StyleCommand::SetBackgroundPaint { fill, all } => {
+                    ed.mutate(pres, &mut out, |tx, sel| {
+                        super::background::cmd_background(tx, sel, view, &fill, all)
+                    });
+                    out.all |= all;
                 }
                 StyleCommand::QuickStyle { style } => {
                     ed.mutate(pres, &mut out, |tx, sel| cmd_quick_style(tx, sel, style));
@@ -974,6 +1013,13 @@ impl Engine {
         if wants_gallery {
             let pres = self.pres.as_ref().ok_or(EngineError::NoDocument)?;
             r.style_gallery = Some(Box::new(gallery(pres, r.slide)));
+        }
+        if wants_background {
+            let pres = self.pres.as_ref().ok_or(EngineError::NoDocument)?;
+            r.background_format = super::background::background_format(pres, r.slide).map(Box::new);
+        }
+        if wants_textures {
+            r.textures = super::textures::textures();
         }
         if wants_fonts || wants_format || wants_palette {
             let pres = self.pres.as_ref().ok_or(EngineError::NoDocument)?;

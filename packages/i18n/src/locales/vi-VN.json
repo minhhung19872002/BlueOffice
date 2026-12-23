@@ -5919,6 +5919,7 @@
     },
     "sampleTitle": "Tiêu đề",
     "sampleHeading": "Đề mục 1",
+    "sampleBody": "Chọn một bộ kiểu để mọi tiêu đề, đề mục và đoạn văn trong tài liệu có cùng một diện mạo. Nội dung giữ nguyên chỗ, từng phần vẫn sửa riêng được sau đó.",
     "styleSetHint": "Sau đoạn {{after}} pt · dòng {{line}}",
     "presets": {
       "draft": "BẢN NHÁP",

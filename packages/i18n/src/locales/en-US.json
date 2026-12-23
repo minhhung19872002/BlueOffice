@@ -5919,6 +5919,7 @@
     },
     "sampleTitle": "Title",
     "sampleHeading": "Heading 1",
+    "sampleBody": "Pick a set and every heading, title and paragraph in this document takes one matching look. The words stay where they are, and any part can still be changed by hand afterwards.",
     "styleSetHint": "{{after}} pt after · line {{line}}",
     "presets": {
       "draft": "DRAFT",

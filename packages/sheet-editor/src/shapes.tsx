@@ -4,6 +4,7 @@
  * and by the arrow keys (Shift: size). The objects themselves are drawn on the grid's canvas.
  */
 import type { SheetCommand, SheetDrawing, SheetHost, SheetView } from '@blueoffice/platform';
+import { RotateCw } from 'lucide-react';
 import {
   useCallback,
   useEffect,
@@ -96,8 +97,12 @@ export function keyChange(key: string, shift: boolean, b: Box, px: number): Shap
   return { by: [-w / 2 || 0, -h / 2 || 0], size: [w, h] };
 }
 
-const cursorOf = ([x, y]: Handle) =>
-  x === 0 ? 'ns-resize' : y === 0 ? 'ew-resize' : x === y ? 'nwse-resize' : 'nesw-resize';
+/** The resize arrow nearest to the way a handle of an object turned by `deg` pulls. */
+export function cursorOf([x, y]: Handle, deg = 0): string {
+  const way = (Math.atan2(y, x) * 180) / Math.PI + deg;
+  const eighth = ((Math.round(way / 45) % 4) + 4) % 4;
+  return ['ew-resize', 'nwse-resize', 'ns-resize', 'nesw-resize'][eighth]!;
+}
 
 export interface ShapeSelectionOptions {
   host: SheetHost | null;
@@ -124,11 +129,43 @@ export interface ShapeSelection {
   key: (key: string, shift: boolean) => boolean;
   /** Name of the only selected object. */
   name: string | null;
+  /** Every object that is shown, back to front. */
+  all: readonly number[];
+  /** A group is selected. */
+  group: boolean;
   /** It takes text. */
   takesText: boolean;
   /** Its box in CSS px, also while it is dragged. */
   box: Box | null;
   frame: ReactNode;
+}
+
+/** Distance of the handle that turns above the box (CSS px; measured). */
+const TURN_HANDLE = 34;
+
+const radians = (deg: number) => (deg * Math.PI) / 180;
+
+/**
+ * Change `c` of an object turned by `deg`, made along its own edges: the frame before turning
+ * that keeps the edge or corner opposite the handle where it is.
+ */
+export function turnedChange(c: ShapeChange, deg: number): ShapeChange {
+  if (!deg) return c;
+  const [sin, cos] = [Math.sin(radians(deg)), Math.cos(radians(deg))];
+  // How far the middle goes, along its edges and then on the sheet.
+  const mx = c.by[0] + c.size[0] / 2;
+  const my = c.by[1] + c.size[1] / 2;
+  return {
+    by: [mx * cos - my * sin - c.size[0] / 2, mx * sin + my * cos - c.size[1] / 2],
+    size: c.size,
+  };
+}
+
+/** Degrees (0–359) of a turn that ends with the mouse at (`dx`, `dy`) from the middle. */
+export function turnAt(dx: number, dy: number, snap: boolean): number {
+  const step = snap ? 15 : 1;
+  const deg = (Math.atan2(dx, -dy) * 180) / Math.PI;
+  return (((Math.round(deg / step) * step) % 360) + 360) % 360;
 }
 
 /** The drag of the mouse in points. */
@@ -141,6 +178,9 @@ interface Drag {
   shift: boolean;
 }
 
+/** Objects being turned: by how much more than they are. */
+type Turning = { by: number };
+
 type Shown = SheetDrawing & { rect: Box };
 
 const placed = (b: Box, c: ShapeChange, k: 1 | -1 = 1): Box => ({
@@ -152,15 +192,21 @@ const placed = (b: Box, c: ShapeChange, k: 1 | -1 = 1): Box => ({
 
 /** What drag `d` does to each of `objects`: the others size by as much of their own size. */
 export function dragChanges(
-  objects: readonly Pick<Shown, 'index' | 'rect' | 'lockAspect'>[],
+  objects: readonly Pick<Shown, 'index' | 'rect' | 'lockAspect' | 'rotation'>[],
   d: Drag,
 ): ShapeChange[] {
-  const held = objects.find((o) => o.index === d.index)?.rect;
-  return objects.map(({ rect: b, lockAspect }) => {
+  const object = objects.find((o) => o.index === d.index);
+  const held = object?.rect;
+  // A handle pulls along the edges of the object it is on.
+  const back = d.handle ? radians(-(object?.rotation ?? 0)) : 0;
+  const [sin, cos] = [Math.sin(back), Math.cos(back)];
+  const [dx, dy] = [d.dx * cos - d.dy * sin, d.dx * sin + d.dy * cos];
+  return objects.map(({ rect: b, lockAspect, rotation }) => {
     // A picture keeps its proportions unless Shift says otherwise.
     const ratio = d.handle ? !!lockAspect !== d.shift : d.shift;
     const k = (own: number, of?: number) => (d.handle && of ? own / of : 1);
-    return dragChange(b, d.handle, d.dx * k(b.w, held?.w), d.dy * k(b.h, held?.h), ratio);
+    const c = dragChange(b, d.handle, dx * k(b.w, held?.w), dy * k(b.h, held?.h), ratio);
+    return d.handle ? turnedChange(c, rotation ?? 0) : c;
   });
 }
 
@@ -177,6 +223,7 @@ export function useShapeSelection({
 }: ShapeSelectionOptions): ShapeSelection {
   const [at, setAt] = useState<{ sheet: number; list: Shown[] } | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
+  const [turning, setTurning] = useState<Turning | null>(null);
   const any = selected.length > 0;
   useEffect(() => {
     if (!host || !any) return;
@@ -325,6 +372,49 @@ export function useShapeSelection({
     [apply],
   );
 
+  /** Mouse down on the handle that turns object `o`; all selected ones turn with it. */
+  const beginTurn = (e: ReactMouseEvent, o: Shown) => {
+    e.preventDefault();
+    e.stopPropagation();
+    stop.current?.();
+    const frameBox = e.currentTarget.parentElement?.getBoundingClientRect();
+    if (!frameBox) return;
+    const [cx, cy] = [frameBox.x + frameBox.width / 2, frameBox.y + frameBox.height / 2];
+    let by = 0;
+    const move = (m: MouseEvent) => {
+      by = turnAt(m.clientX - cx, m.clientY - cy, m.shiftKey) - (o.rotation ?? 0);
+      setTurning({ by });
+    };
+    const end = () => {
+      window.removeEventListener('mousemove', move);
+      window.removeEventListener('mouseup', up);
+      window.removeEventListener('keydown', cancel, true);
+      stop.current = null;
+    };
+    const up = () => {
+      end();
+      const { objects: list, exec: run, sheet: on } = latest.current;
+      if (!by) {
+        setTurning(null);
+        return;
+      }
+      void run({ cmd: 'turnShapes', sheet: on, indexes: list.map((x) => x.index), by }).finally(
+        () => setTurning(null),
+      );
+    };
+    const cancel = (k: KeyboardEvent) => {
+      if (k.key !== 'Escape') return;
+      k.preventDefault();
+      k.stopPropagation();
+      end();
+      setTurning(null);
+    };
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', up);
+    window.addEventListener('keydown', cancel, true);
+    stop.current = end;
+  };
+
   const grab = useCallback(
     (e: ReactMouseEvent, index: number, click?: () => void) => begin(e, index, null, click),
     [begin],
@@ -345,6 +435,7 @@ export function useShapeSelection({
   });
   const frame = objects.map((o, i) => {
     const b = boxes[i]!;
+    const deg = (o.rotation ?? 0) + (turning?.by ?? 0);
     return (
       <div
         key={o.index}
@@ -353,8 +444,24 @@ export function useShapeSelection({
         data-shape={o.index}
         role="img"
         aria-label={o.name || label}
-        style={{ left: b.x, top: b.y, width: b.w, height: b.h }}
+        style={{
+          left: b.x,
+          top: b.y,
+          width: b.w,
+          height: b.h,
+          transform: deg ? `rotate(${deg}deg)` : undefined,
+        }}
       >
+        <div
+          className={styles.shapeTurn}
+          data-testid="shape-turn"
+          style={{ top: -TURN_HANDLE }}
+          onMouseDown={(e) => {
+            if (e.button === 0) beginTurn(e, o);
+          }}
+        >
+          <RotateCw size={18} aria-hidden />
+        </div>
         {HANDLES.map((h) => (
           <div
             key={h.join()}
@@ -363,7 +470,7 @@ export function useShapeSelection({
             style={{
               left: `${(h[0] + 1) * 50}%`,
               top: `${(h[1] + 1) * 50}%`,
-              cursor: cursorOf(h),
+              cursor: cursorOf(h, deg),
             }}
             onMouseDown={(e) => {
               if (e.button !== 0) return;
@@ -380,6 +487,11 @@ export function useShapeSelection({
     grab,
     key,
     name: objects.length === 1 ? (objects[0]!.name ?? null) : null,
+    all: useMemo(
+      () => (at?.sheet === sheet ? at.list.filter((d) => !d.hidden).map((d) => d.index) : []),
+      [at, sheet],
+    ),
+    group: objects.some((o) => o.group),
     takesText: objects.length === 1 && !!objects[0]!.takesText,
     box: boxes.length === 1 ? boxes[0]! : null,
     frame,

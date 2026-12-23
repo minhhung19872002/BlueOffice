@@ -790,6 +790,10 @@ export interface SheetDrawing {
   name?: string | null;
   /** A hidden picture, shape or group. */
   hidden?: boolean;
+  /** Degrees it is turned clockwise; `rect` is its box before that. */
+  rotation?: number;
+  /** A group of several objects. */
+  group?: boolean;
   /** A shape that may have text. */
   takesText?: boolean;
   /** Sizing from a corner keeps the proportions. */
@@ -797,6 +801,10 @@ export interface SheetDrawing {
   /** Box on the drawn grid in points, when a view was given (`null`: not on it). */
   rect?: ScreenRect | null;
 }
+
+/** Where `alignShapes` puts objects. */
+export type SheetShapeAlign =
+  'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom' | 'distributeH' | 'distributeV';
 
 /** Text of a shape and how it is drawn (`shapeText`); points. */
 export interface SheetShapeText {
@@ -1099,6 +1107,25 @@ export type SheetCommand =
   /** Answer: `SheetShapeText`, `null` for an object without text. */
   | { cmd: 'shapeText'; sheet: number; index: number }
   | { cmd: 'setShapeText'; sheet: number; index: number; text: string }
+  | { cmd: 'alignShapes'; sheet: number; indexes: readonly number[]; to: SheetShapeAlign }
+  /** Turns by or to degrees, mirrors left to right and top to bottom. */
+  | {
+      cmd: 'turnShapes';
+      sheet: number;
+      indexes: readonly number[];
+      by?: number;
+      to?: number;
+      flip?: [boolean, boolean];
+    }
+  /** Answer: `{ indexes }` of the group, or of what was in the groups. */
+  | { cmd: 'groupShapes' | 'ungroupShapes'; sheet: number; indexes: readonly number[] }
+  | {
+      cmd: 'setShapeProps';
+      sheet: number;
+      indexes: readonly number[];
+      name?: string;
+      hidden?: boolean;
+    }
   /** The shape drawn without its text while an editor over it shows it. */
   | { cmd: 'typeInShape'; sheet: number; index?: number }
   /** Moves an object in the draw order (answer: `{ changed }`). */

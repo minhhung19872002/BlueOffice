@@ -2,11 +2,11 @@
 //! the mouse hits, moving and sizing them (ECMA-376 Part 1, §20.5.2 anchors).
 
 use super::cmd::Recalc;
+use super::shape_arrange::{frame_of, is_group, place_frame, turn};
 use super::{drawing_cells, SheetEngine, ViewRequest};
 use crate::{EngineError, Result};
 use bo_model::sheet::{DrawingKind, SheetShapeGroup};
 use bo_sheet::geometry::{Rect, SheetGeometry};
-use bo_sheet::shapes::{place_shape, shape_box};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -46,6 +46,8 @@ enum Outline {
 pub(super) struct HitArea {
     /// The object without its drawing.
     shape: SheetShapeGroup,
+    /// Its turn, 60 000ths of a degree.
+    rot: i32,
     outline: Outline,
 }
 
@@ -77,9 +79,6 @@ fn outline(xml: &str) -> Outline {
     let preset = tag(xml, "a:prstGeom ").unwrap_or_default();
     if preset.contains("\"line\"") || preset.contains("\"straightConnector1\"") {
         let x = tag(xml, "a:xfrm").unwrap_or_default();
-        if x.contains(" rot=\"") {
-            return Outline::Box;
-        }
         // One flip of the two makes it rise (§20.1.7.6 xfrm@flipH, @flipV).
         return Outline::Line {
             rising: on(x, "flipH") != on(x, "flipV"),
@@ -109,13 +108,19 @@ impl HitArea {
                 placement: g.placement,
                 ..SheetShapeGroup::default()
             },
+            rot: turn(&g.grp_sp).rot,
             outline: outline(&g.grp_sp),
         }
     }
 
     /// Whether point (`x`, `y`) of the sheet is on the object.
     pub(super) fn contains(&self, geom: &SheetGeometry, x: f64, y: f64) -> bool {
-        let r = shape_box(&self.shape, geom);
+        let r = frame_of(&self.shape, self.rot, geom);
+        // Back to where the point is on the object that is not turned.
+        let (cx, cy) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
+        let (sin, cos) = (-f64::from(self.rot) / 60_000.0).to_radians().sin_cos();
+        let (dx, dy) = (x - cx, y - cy);
+        let (x, y) = (cx + dx * cos - dy * sin, cy + dx * sin + dy * cos);
         let grown =
             |d: f64| x >= r.x - d && x <= r.x + r.w + d && y >= r.y - d && y <= r.y + r.h + d;
         match self.outline {
@@ -163,6 +168,7 @@ impl SheetEngine {
             if let Some(g) = shape {
                 v["name"] = json!(shape_name(&g.grp_sp));
                 v["hidden"] = json!(g.hidden);
+                v["group"] = json!(is_group(&g.grp_sp));
                 v["takesText"] = json!(super::shape_text_cmd::takes_text(&g.grp_sp));
                 // §20.1.2.2.31 picLocks, §20.1.2.2.34 spLocks: noChangeAspect.
                 let own = g.grp_sp.split("<xdr:spPr").next().unwrap_or_default();
@@ -187,7 +193,8 @@ impl SheetEngine {
             .zip(shapes)
             .map(|((mut v, from, to), shape)| {
                 let b = if let Some(s) = &shape {
-                    shape_box(&s.shape, geom)
+                    v["rotation"] = json!(f64::from(s.rot) / 60_000.0);
+                    frame_of(&s.shape, s.rot, geom)
                 } else {
                     let (x, y) = (geom.col_x(from.col), geom.row_y(from.row));
                     Rect {
@@ -225,19 +232,20 @@ impl SheetEngine {
             .ok_or_else(missing)?
             .clone();
         let geom = self.geometry(sheet)?;
-        let b = shape_box(&g, geom);
+        let rot = turn(&g.grp_sp).rot;
+        let b = frame_of(&g, rot, geom);
         // A line may be flat; anything else keeps a point to hold.
         let least = |was: f64| was.min(1.0);
         let to = Rect {
-            x: (b.x + by[0]).max(0.0),
-            y: (b.y + by[1]).max(0.0),
+            x: b.x + by[0],
+            y: b.y + by[1],
             w: (b.w + size[0]).max(least(b.w)),
             h: (b.h + size[1]).max(least(b.h)),
         };
         if to == b {
             return Ok(json!({ "changed": false }));
         }
-        place_shape(&mut g, geom, to);
+        place_frame(&mut g, rot, geom, to);
         self.edit(sheet, Recalc::No, |wb, _| {
             *wb.sheets[sheet]
                 .shape_groups
@@ -655,5 +663,138 @@ mod tests {
             assert!(e.exec_json(&c.to_string()).is_err(), "{c}");
         }
         assert_eq!(list(&mut e).len(), 6);
+    }
+
+    // §20.5.2.17 grpSp, §20.1.7.5 its xfrm: members keep their places in the file.
+    #[test]
+    fn objects_are_grouped_turned_and_taken_apart() {
+        let mut e = open(&file());
+        let was = list(&mut e);
+        let seen = |v: &Value| (v["name"].clone(), rect(v), v["rotation"].as_f64().unwrap());
+        let one = |i: usize| json!([i]);
+        let r = run(
+            &mut e,
+            &json!({ "cmd": "groupShapes", "sheet": 0, "indexes": [2, 1] }),
+        );
+        assert_eq!(r["indexes"], one(4));
+        let all = list(&mut e);
+        // On top, as wide as the two.
+        let g = all.last().unwrap();
+        assert_eq!(
+            (g["index"].as_u64(), g["group"].as_bool()),
+            (Some(4), Some(true))
+        );
+        assert!(g["name"].as_str().unwrap().starts_with("Group "), "{g}");
+        let (a, b, box_) = (rect(&was[1]), rect(&was[2]), rect(g));
+        assert!((box_[0] - a[0].min(b[0])).abs() < 0.02);
+        assert!((box_[2] - ((a[0] + a[2]).max(b[0] + b[2]) - a[0].min(b[0]))).abs() < 0.02);
+        // Saved, opened and taken apart: the two as they were.
+        let mut back = open(&e.save("xlsx", 0).unwrap());
+        let at = (list(&mut back).iter())
+            .find(|v| v["name"] == g["name"])
+            .unwrap()["index"]
+            .clone();
+        let r = run(
+            &mut back,
+            &json!({ "cmd": "ungroupShapes", "sheet": 0, "indexes": [at] }),
+        );
+        assert_eq!(r["indexes"].as_array().unwrap().len(), 2);
+        let mut back = open(&back.save("xlsx", 0).unwrap());
+        let now = list(&mut back);
+        assert_eq!(now.len(), 6);
+        for old in &was[1..3] {
+            let (name, r, rot) = seen(old);
+            let new = seen(now.iter().find(|v| v["name"] == name).unwrap());
+            assert!(
+                (0..4).all(|k| (new.1[k] - r[k]).abs() < 0.05),
+                "{new:?} {r:?}"
+            );
+            assert_eq!(new.2, rot);
+        }
+        // Nothing to take apart, one object is no group.
+        for c in ["ungroupShapes", "groupShapes"] {
+            let c = json!({ "cmd": c, "sheet": 0, "indexes": [0] });
+            assert!(e.exec_json(&c.to_string()).is_err());
+        }
+    }
+
+    // §20.1.7.6 xfrm@rot, @flipH; the anchor of an object that stands is its turned box.
+    #[test]
+    fn turning_keeps_the_middle_and_the_size() {
+        let mut e = open(&file());
+        // Away from the edge: an object that stands is moved in, not over it.
+        for index in 0..2 {
+            run(
+                &mut e,
+                &json!({ "cmd": "moveShape", "sheet": 0, "index": index, "by": [0, 60],
+                    "size": [0, 0] }),
+            );
+        }
+        let was = list(&mut e);
+        let turn = |e: &mut SheetEngine, c: Value| {
+            let mut v = json!({ "cmd": "turnShapes", "sheet": 0, "indexes": [0, 1] });
+            v.as_object_mut()
+                .unwrap()
+                .extend(c.as_object().unwrap().clone());
+            run(e, &v)
+        };
+        turn(&mut e, json!({ "by": 90 }));
+        let check = |e: &mut SheetEngine, deg: f64| {
+            for (a, b) in was.iter().zip(list(e)).take(2) {
+                let r = rect(&b);
+                assert!((0..4).all(|k| (r[k] - rect(a)[k]).abs() < 0.05), "{a} {b}");
+                assert_eq!(b["rotation"].as_f64(), Some(deg));
+            }
+        };
+        check(&mut e, 90.0);
+        // The picture stands where it is hit now, and not at its old corner.
+        let [x, y, w, h] = rect(&was[0]);
+        let (cx, cy) = (x + w / 2.0, y + h / 2.0);
+        assert_eq!(hit(&mut e, cx, cy), Some(0));
+        let long = w.max(h) / 2.0 - 3.0;
+        let (ox, oy) = if w > h { (long, 0.0) } else { (0.0, long) };
+        assert_ne!(hit(&mut e, cx + ox, cy + oy), Some(0));
+        assert_eq!(hit(&mut e, cx + oy, cy + ox), Some(0));
+        turn(&mut e, json!({ "to": 30 }));
+        // Mirrored it leans the other way.
+        turn(&mut e, json!({ "flip": [true, false] }));
+        check(&mut e, 330.0);
+        let mut back = open(&e.save("xlsx", 0).unwrap());
+        check(&mut back, 330.0);
+        // Moved and sized as it is before turning.
+        run(
+            &mut back,
+            &json!({ "cmd": "moveShape", "sheet": 0, "index": 1, "by": [10, 0], "size": [5, 0] }),
+        );
+        let r = rect(&list(&mut back)[1]);
+        assert!((r[0] - rect(&was[1])[0] - 10.0).abs() < 0.05);
+        assert!((r[2] - rect(&was[1])[2] - 5.0).abs() < 0.05);
+    }
+
+    #[test]
+    fn objects_are_aligned_named_and_hidden() {
+        let mut e = open(&file());
+        run(
+            &mut e,
+            &json!({ "cmd": "alignShapes", "sheet": 0, "indexes": [0, 1, 3], "to": "left" }),
+        );
+        let all = list(&mut e);
+        let x = |i: usize| rect(&all[i])[0];
+        assert!((x(0) - x(1)).abs() < 0.02 && (x(0) - x(3)).abs() < 0.02);
+        let set = json!({ "cmd": "setShapeProps", "sheet": 0, "indexes": [1], "name": "A & <b>" });
+        run(&mut e, &set);
+        run(
+            &mut e,
+            &json!({ "cmd": "setShapeProps", "sheet": 0, "indexes": [0, 4], "hidden": true }),
+        );
+        run(
+            &mut e,
+            &json!({ "cmd": "setShapeProps", "sheet": 0, "indexes": [4], "hidden": false }),
+        );
+        let mut back = open(&e.save("xlsx", 0).unwrap());
+        let all = list(&mut back);
+        assert_eq!(all[1]["name"], "A & <b>");
+        assert_eq!(all[0]["hidden"], true);
+        assert_eq!(all[4]["hidden"], false);
     }
 }

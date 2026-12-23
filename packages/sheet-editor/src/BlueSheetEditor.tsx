@@ -1,6 +1,7 @@
 import { SheetA11y } from './SheetA11y';
-import { ORDER_COMMANDS, useFrameLayers } from './arrange';
+import { ALIGN_COMMANDS, ORDER_COMMANDS, TURN_COMMANDS, useFrameLayers } from './arrange';
 import { useShapeSelection } from './shapes';
+import { SheetSelectionPane } from './SelectionPane';
 import { ShapeTextEditor, type ShapeTextHandle } from './shapeText';
 import {
   cellNear,
@@ -621,6 +622,8 @@ export interface SheetEditorState {
   shapes: readonly number[];
   /** The only selected object takes text. */
   shapeTyping: boolean;
+  /** A group of objects is selected. */
+  shapeGroup: boolean;
   /** Pivot table containing the active cell. */
   pivot: number | null;
   /** Every range of a multi-range (Ctrl) selection, the current one last. */
@@ -2020,6 +2023,9 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     label: t('sheetEditor.shape'),
   });
   const shapeTyping = shapeSel.takesText;
+  const shapeGroup = shapeSel.group;
+  /** Page Layout › Selection Pane. */
+  const [objectsOpen, setObjectsOpen] = useState(false);
   /** Charts, pictures or shapes may be over the cells: only the engine knows what is hit. */
   const overCells = !!(info?.sheets[sheet]?.charts || info?.sheets[sheet]?.shapes);
 
@@ -4330,6 +4336,45 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         },
         { isEnabled: (s) => selectedDrawing(s) !== null },
       );
+    // Several objects: aligned, grouped, turned.
+    const objects = (
+      id: string,
+      least: number,
+      make: (s: SheetEditorState) => SheetCommand,
+      extra?: (s: SheetEditorState) => boolean,
+    ) =>
+      add(
+        id,
+        async (s) => {
+          const r = await exec<{ indexes?: number[] }>(make(s));
+          if (r?.indexes) selectShapes(r.indexes);
+        },
+        { isEnabled: (s) => s.shapes.length >= least && (extra?.(s) ?? true) },
+      );
+    for (const [id, to] of Object.entries(ALIGN_COMMANDS))
+      objects(id, to.startsWith('distribute') ? 3 : 2, (s) => ({
+        cmd: 'alignShapes',
+        sheet: s.sheet,
+        indexes: s.shapes,
+        to,
+      }));
+    for (const [id, turn] of Object.entries(TURN_COMMANDS))
+      objects(id, 1, (s) => ({ cmd: 'turnShapes', sheet: s.sheet, indexes: s.shapes, ...turn }));
+    objects('arrange.group', 2, (s) => ({
+      cmd: 'groupShapes',
+      sheet: s.sheet,
+      indexes: s.shapes,
+    }));
+    objects(
+      'arrange.ungroup',
+      1,
+      (s) => ({ cmd: 'ungroupShapes', sheet: s.sheet, indexes: s.shapes }),
+      (s) => s.shapeGroup,
+    );
+    add('arrange.selectionPane', async () => setObjectsOpen((v) => !v), {
+      shortcut: 'Alt+F10',
+      isEnabled: (s) => s.hasWorkbook,
+    });
     // Checkboxes and pictures in cells (SHEET-CELL-001).
     registerCellMediaCommands<SheetEditorState>(
       add,
@@ -5279,6 +5324,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
             shape,
             shapes,
             shapeTyping,
+            shapeGroup,
             pivot: activePivot?.index ?? null,
             ranges: allRanges,
             sheetProtected: !!info?.sheets[sheet]?.protected,
@@ -5301,6 +5347,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       shape,
       shapes,
       shapeTyping,
+      shapeGroup,
       activePivot?.index,
       allRanges,
       sparkGroup,
@@ -5795,6 +5842,12 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         inputRef.current?.focus({ preventScroll: true });
         return;
       }
+      // Every object, as Ctrl+A takes every cell.
+      if (e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === 'a') {
+        e.preventDefault();
+        selectShapes([...shapeSel.all]);
+        return;
+      }
       if (shapeSel.key(e.key, e.shiftKey)) {
         e.preventDefault();
         return;
@@ -5827,6 +5880,12 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     // No other key goes to the cells behind a selected object.
     if (shape !== null) {
       if (e.key === 'Tab' || e.key === 'Enter' || e.key === 'Backspace') e.preventDefault();
+      // Tab goes through the objects, back to front.
+      if (e.key === 'Tab' && shapeSel.all.length) {
+        const n = shapeSel.all.length;
+        const next = shapeSel.all.indexOf(shape) + (e.shiftKey ? n - 1 : 1);
+        selectShapes([shapeSel.all[next % n]!]);
+      }
       if (e.key === 'Backspace') run('edit.clear');
       return;
     }
@@ -7450,7 +7509,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
 
   const r = rangeOf(selection);
   /** The Name Box: the selected object, else the selected cells. */
-  const boxName = shapeSel.name ?? rangeA1(r);
+  const boxName = shapes.length > 1 ? '' : (shapeSel.name ?? rangeA1(r));
   const statCells = allRanges.reduce((n, x) => n + cellsOf(x), 0);
   const shownStats =
     statCells > 1 && stats && stats.key === statsKeyOf(sheet, allRanges, revision) ? stats : null;
@@ -8657,6 +8716,51 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
           layout={paneLayout}
           onLayout={setPaneLayout}
           panes={[
+            ...(objectsOpen && host
+              ? [
+                  {
+                    id: 'objects',
+                    title: t('taskPane.selection.title'),
+                    closeTestId: 'objects-close',
+                    content: (
+                      <SheetSelectionPane
+                        onFocusLost={focusInput}
+                        host={host}
+                        sheet={sheet}
+                        revision={revision}
+                        isSelected={(d) =>
+                          d.kind === 'shapeGroup'
+                            ? shapes.includes(d.index)
+                            : d.kind === 'chart'
+                              ? chart === d.index
+                              : d.kind === 'smartArt'
+                                ? smartArt === d.index
+                                : frameSel?.kind === d.kind && frameSel.index === d.index
+                        }
+                        onSelect={(d, extend) => {
+                          setChart(d.kind === 'chart' ? d.index : null);
+                          setSmartArt(d.kind === 'smartArt' ? d.index : null);
+                          setFrameSel(
+                            d.kind === 'slicer' || d.kind === 'timeline'
+                              ? { kind: d.kind, index: d.index }
+                              : null,
+                          );
+                          selectShapes(
+                            d.kind !== 'shapeGroup'
+                              ? []
+                              : !extend
+                                ? [d.index]
+                                : shapes.includes(d.index)
+                                  ? shapes.filter((i) => i !== d.index)
+                                  : [...shapes, d.index],
+                          );
+                        }}
+                        exec={exec}
+                      />
+                    ),
+                  } satisfies TaskPaneDef,
+                ]
+              : []),
             ...(trainingOpen
               ? [
                   {
@@ -8861,15 +8965,17 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
                     ? ai.close()
                     : id === 'pivot'
                       ? setPivotPanel(false)
-                      : id === 'training'
-                        ? setTrainingOpen(false)
-                        : id === 'comments'
-                          ? setCommentsOpen(false)
-                          : id === 'script'
-                            ? setScriptOpen(false)
-                            : id === 'chartFormat'
-                              ? setChartFormatOpen(false)
-                              : setVersionsOpen(false)
+                      : id === 'objects'
+                        ? setObjectsOpen(false)
+                        : id === 'training'
+                          ? setTrainingOpen(false)
+                          : id === 'comments'
+                            ? setCommentsOpen(false)
+                            : id === 'script'
+                              ? setScriptOpen(false)
+                              : id === 'chartFormat'
+                                ? setChartFormatOpen(false)
+                                : setVersionsOpen(false)
           }
           labels={taskPaneLabels(t)}
           focusApp={focusInput}

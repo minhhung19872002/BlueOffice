@@ -175,7 +175,29 @@
       "forward": "Đưa lên một lớp",
       "backward": "Đưa xuống một lớp",
       "group": "Nhóm",
-      "ungroup": "Bỏ nhóm"
+      "ungroup": "Bỏ nhóm",
+      "selectionPane": "Ngăn vùng chọn",
+      "alignMenu": "Căn chỉnh",
+      "groupMenu": "Nhóm",
+      "rotateMenu": "Xoay",
+      "distributeH": "Phân bố ngang",
+      "distributeV": "Phân bố dọc",
+      "align": {
+        "left": "Căn trái",
+        "center": "Căn giữa ngang",
+        "right": "Căn phải",
+        "top": "Căn trên",
+        "middle": "Căn giữa dọc",
+        "bottom": "Căn dưới"
+      },
+      "rotate": {
+        "right": "Xoay phải 90°",
+        "left": "Xoay trái 90°"
+      },
+      "flip": {
+        "vertical": "Lật dọc",
+        "horizontal": "Lật ngang"
+      }
     },
     "cells": {
       "insert": "Chèn ô…",
@@ -1033,6 +1055,14 @@
     "invalid": "Tên không hợp lệ."
   },
   "sheetEditor": {
+    "objects": {
+      "none": "Trang tính này không có đối tượng.",
+      "chart": "Biểu đồ {{n}}",
+      "smartArt": "Sơ đồ {{n}}",
+      "shapeGroup": "Hình {{n}}",
+      "slicer": "Slicer {{n}}",
+      "timeline": "Dòng thời gian {{n}}"
+    },
     "shape": "Hình",
     "shapeText": "Chữ trong {{name}}",
     "orientation": {
@@ -18764,7 +18794,31 @@
         "forward": "Đưa lên một lớp",
         "front": "Đưa lên trên cùng",
         "backward": "Đưa xuống một lớp",
-        "back": "Đưa xuống dưới cùng"
+        "back": "Đưa xuống dưới cùng",
+        "selectionPane": "Ngăn vùng chọn",
+        "alignMenu": "Căn chỉnh",
+        "groupMenu": "Nhóm",
+        "group": "Nhóm",
+        "ungroup": "Bỏ nhóm",
+        "rotateMenu": "Xoay",
+        "distributeH": "Phân bố ngang",
+        "distributeV": "Phân bố dọc",
+        "align": {
+          "left": "Căn trái",
+          "center": "Căn giữa ngang",
+          "right": "Căn phải",
+          "top": "Căn trên",
+          "middle": "Căn giữa dọc",
+          "bottom": "Căn dưới"
+        },
+        "rotate": {
+          "right": "Xoay phải 90°",
+          "left": "Xoay trái 90°"
+        },
+        "flip": {
+          "vertical": "Lật dọc",
+          "horizontal": "Lật ngang"
+        }
       },
       "help": {
         "search": "Trợ giúp",

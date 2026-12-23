@@ -1022,7 +1022,92 @@
 .shapeSelection {
   position: absolute;
   pointer-events: none;
-  outline: 1px solid var(--bo-sheet-accent, #0b7a6b);
+  outline: 1px solid #6b6b6b;
+}
+
+/* The handle that turns an object. */
+.shapeTurn {
+  position: absolute;
+  left: 50%;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  transform: translate(-50%, -50%);
+  color: #6b6b6b;
+  cursor: grab;
+  pointer-events: auto;
+  z-index: 3;
+}
+
+/* Its stem, down to the box. */
+.shapeTurn::after {
+  position: absolute;
+  top: 20px;
+  left: 50%;
+  height: 14px;
+  border-left: 1px solid #6b6b6b;
+  content: '';
+}
+
+/* Selection pane: the objects over the cells. */
+.objectPane {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+  padding: 8px;
+}
+
+.objectPane ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.objectPane li {
+  display: flex;
+  align-items: center;
+}
+
+.objectPane li[data-selected='true'] {
+  background: var(--bo-hover, rgb(0 0 0 / 8%));
+}
+
+.objectPane li > button:first-child,
+.objectPane li > input {
+  flex: 1;
+  min-width: 0;
+  min-height: 28px;
+  overflow: hidden;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.objectPane li > button {
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+
+.objectPane .objectEye {
+  min-width: 28px;
+  min-height: 28px;
+}
+
+.objectTools {
+  display: flex;
+  gap: 4px;
+}
+
+.objectTools button {
+  min-width: 28px;
+  min-height: 28px;
+}
+
+.objectNote {
+  margin: 0;
 }
 
 /* Text of the selected shape: unseen, but with the keyboard, until something is typed. */
@@ -1064,7 +1149,7 @@
   width: 10px;
   height: 10px;
   transform: translate(-50%, -50%);
-  border: 1px solid var(--bo-sheet-accent, #0b7a6b);
+  border: 2px solid #6b6b6b;
   border-radius: 50%;
   background: #fff;
   pointer-events: auto;

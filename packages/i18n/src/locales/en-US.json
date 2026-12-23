@@ -175,7 +175,29 @@
       "forward": "Bring Forward",
       "backward": "Send Backward",
       "group": "Group",
-      "ungroup": "Ungroup"
+      "ungroup": "Ungroup",
+      "selectionPane": "Selection Pane",
+      "alignMenu": "Align",
+      "groupMenu": "Group",
+      "rotateMenu": "Rotate",
+      "distributeH": "Distribute Horizontally",
+      "distributeV": "Distribute Vertically",
+      "align": {
+        "left": "Align Left",
+        "center": "Align Center",
+        "right": "Align Right",
+        "top": "Align Top",
+        "middle": "Align Middle",
+        "bottom": "Align Bottom"
+      },
+      "rotate": {
+        "right": "Rotate Right 90°",
+        "left": "Rotate Left 90°"
+      },
+      "flip": {
+        "vertical": "Flip Vertical",
+        "horizontal": "Flip Horizontal"
+      }
     },
     "cells": {
       "insert": "Insert cells…",
@@ -1033,6 +1055,14 @@
     "invalid": "The name is not valid."
   },
   "sheetEditor": {
+    "objects": {
+      "none": "No objects on this sheet.",
+      "chart": "Chart {{n}}",
+      "smartArt": "Diagram {{n}}",
+      "shapeGroup": "Shape {{n}}",
+      "slicer": "Slicer {{n}}",
+      "timeline": "Timeline {{n}}"
+    },
     "shape": "Shape",
     "shapeText": "Text of {{name}}",
     "orientation": {
@@ -18764,7 +18794,31 @@
         "forward": "Bring Forward",
         "front": "Bring to Front",
         "backward": "Send Backward",
-        "back": "Send to Back"
+        "back": "Send to Back",
+        "selectionPane": "Selection Pane",
+        "alignMenu": "Align",
+        "groupMenu": "Group",
+        "group": "Group",
+        "ungroup": "Ungroup",
+        "rotateMenu": "Rotate",
+        "distributeH": "Distribute Horizontally",
+        "distributeV": "Distribute Vertically",
+        "align": {
+          "left": "Align Left",
+          "center": "Align Center",
+          "right": "Align Right",
+          "top": "Align Top",
+          "middle": "Align Middle",
+          "bottom": "Align Bottom"
+        },
+        "rotate": {
+          "right": "Rotate Right 90°",
+          "left": "Rotate Left 90°"
+        },
+        "flip": {
+          "vertical": "Flip Vertical",
+          "horizontal": "Flip Horizontal"
+        }
       },
       "help": {
         "search": "Help",

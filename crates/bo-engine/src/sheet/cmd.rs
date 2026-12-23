@@ -1024,6 +1024,58 @@ pub enum SheetCommand {
         #[serde(default)]
         index: Option<usize>,
     },
+    /// Aligns objects with each other, or gives them equal gaps.
+    AlignShapes {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// 0-based indexes in the sheet's list of shapes.
+        indexes: Vec<usize>,
+        /// Edge, middle or gaps.
+        to: super::shape_arrange::ShapeAlign,
+    },
+    /// Turns objects by `by` degrees (clockwise) or to `to`, and flips them.
+    TurnShapes {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// 0-based indexes in the sheet's list of shapes.
+        indexes: Vec<usize>,
+        /// Degrees more.
+        #[serde(default)]
+        by: f64,
+        /// Degrees in all.
+        #[serde(default)]
+        to: Option<f64>,
+        /// Mirrored left to right, top to bottom.
+        #[serde(default)]
+        flip: [bool; 2],
+    },
+    /// Makes one group of objects: `{ indexes }`.
+    GroupShapes {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// 0-based indexes in the sheet's list of shapes.
+        indexes: Vec<usize>,
+    },
+    /// Takes groups apart: `{ indexes }` of what was in them.
+    UngroupShapes {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// 0-based indexes in the sheet's list of shapes.
+        indexes: Vec<usize>,
+    },
+    /// Names an object, or hides and shows objects.
+    SetShapeProps {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// 0-based indexes in the sheet's list of shapes.
+        indexes: Vec<usize>,
+        /// The new name.
+        #[serde(default)]
+        name: Option<String>,
+        /// Hidden or shown.
+        #[serde(default)]
+        hidden: Option<bool>,
+    },
     /// Deletes a picture, shape or group.
     DeleteShape {
         /// 0-based sheet index.
@@ -3049,6 +3101,11 @@ impl SheetEngine {
             | C::PasteShapes { sheet, .. }
             | C::DuplicateShapes { sheet, .. }
             | C::SetShapeText { sheet, .. }
+            | C::AlignShapes { sheet, .. }
+            | C::TurnShapes { sheet, .. }
+            | C::GroupShapes { sheet, .. }
+            | C::UngroupShapes { sheet, .. }
+            | C::SetShapeProps { sheet, .. }
             | C::DeleteShape { sheet, .. } => check(ws(*sheet)?, A::Objects),
             C::PivotDrillDown { sheet, .. } => {
                 check(ws(*sheet)?, A::PivotTables)?;
@@ -5244,6 +5301,22 @@ impl SheetEngine {
             C::ShapeText { sheet, index } => self.shape_text(sheet, index),
             C::SetShapeText { sheet, index, text } => self.set_shape_text(sheet, index, &text),
             C::TypeInShape { sheet, index } => self.type_in_shape(sheet, index),
+            C::AlignShapes { sheet, indexes, to } => self.align_shapes(sheet, &indexes, to),
+            C::TurnShapes {
+                sheet,
+                indexes,
+                by,
+                to,
+                flip,
+            } => self.turn_shapes(sheet, &indexes, by, to, flip),
+            C::GroupShapes { sheet, indexes } => self.group_shapes(sheet, &indexes),
+            C::UngroupShapes { sheet, indexes } => self.ungroup_shapes(sheet, &indexes),
+            C::SetShapeProps {
+                sheet,
+                indexes,
+                name,
+                hidden,
+            } => self.set_shape_props(sheet, &indexes, name.as_deref(), hidden),
             C::DeleteShape { sheet, index } => self.delete_shapes(sheet, &[index]),
             C::DrawingOrder {
                 sheet,

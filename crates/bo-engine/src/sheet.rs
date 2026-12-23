@@ -55,6 +55,7 @@ pub mod query_cmd;
 mod quick_cmd;
 mod scenario_cmd;
 mod security_cmd;
+mod shape_arrange;
 mod shape_text_cmd;
 mod shape_xml;
 mod shapes_cmd;

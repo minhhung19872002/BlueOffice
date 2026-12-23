@@ -154,6 +154,100 @@ pub(crate) fn night_list(list: PageList) -> PageList {
     }
 }
 
+/// WCAG 2.2 contrast ratio of two colours.
+fn contrast(a: Rgba, b: Rgba) -> f32 {
+    let lum = |c: Rgba| {
+        let f = |v: u8| {
+            let v = f32::from(v) / 255.0;
+            if v <= 0.040_45 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * f(c.0) + 0.7152 * f(c.1) + 0.0722 * f(c.2)
+    };
+    let (a, b) = (lum(a) + 0.05, lum(b) + 0.05);
+    a.max(b) / a.min(b)
+}
+
+/// The page in high contrast (Setup Assistant): sheet `paper`, all text `ink`, lines and
+/// thin bars that would be hard to see on the sheet in `ink`, and areas text would be hard
+/// to read on as the sheet. Pictures are left as they are.
+#[must_use]
+pub(crate) fn contrast_list(list: PageList, (paper, ink): (Rgba, Rgba)) -> PageList {
+    let with = |c: Rgba, a: u8| Rgba(c.0, c.1, c.2, a);
+    let line = |c: &mut Rgba| {
+        if contrast(*c, paper) < 3.0 {
+            *c = with(ink, c.3);
+        }
+    };
+    let area = |c: &mut Rgba, thin: bool| {
+        // Text drawn as outlines comes in the text colour already.
+        if (c.0, c.1, c.2) == (ink.0, ink.1, ink.2) {
+        } else if thin {
+            line(c);
+        } else if contrast(*c, ink) < 4.5 {
+            *c = with(paper, c.3);
+        }
+    };
+    let mut commands = Vec::with_capacity(list.commands.len() + 1);
+    commands.push(Command::FillRect {
+        x: 0.0,
+        y: 0.0,
+        w: list.width,
+        h: list.height,
+        color: paper,
+    });
+    for mut c in list.commands {
+        match &mut c {
+            Command::Glyphs { color, .. } => *color = with(ink, color.3),
+            Command::FillRect { color, w, h, .. } => {
+                let thin = w.abs().min(h.abs()) < 3.0;
+                area(color, thin);
+            }
+            Command::Line { color, .. } | Command::BlurPath { color, .. } => line(color),
+            Command::Path { segs, fill, stroke } => {
+                let thin = thinner(segs, 3.0);
+                match fill {
+                    Some(Paint::Solid { color }) => area(color, thin),
+                    Some(Paint::Linear { stops, .. } | Paint::Radial { stops, .. }) => {
+                        for s in stops {
+                            area(&mut s.color, thin);
+                        }
+                    }
+                    None => {}
+                }
+                if let Some(s) = stroke {
+                    line(&mut s.color);
+                }
+            }
+            _ => {}
+        }
+        commands.push(c);
+    }
+    PageList {
+        width: list.width,
+        height: list.height,
+        commands,
+    }
+}
+
+/// Whether a path is thinner than `d` points one way.
+fn thinner(segs: &[bo_render::PathSeg], d: f32) -> bool {
+    use bo_render::PathSeg as S;
+    let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
+    for s in segs {
+        let (x, y) = match *s {
+            S::M(x, y) | S::L(x, y) | S::Q(_, _, x, y) | S::C(_, _, _, _, x, y) => (x, y),
+            S::Z => continue,
+        };
+        lo = [lo[0].min(x), lo[1].min(y)];
+        hi = [hi[0].max(x), hi[1].max(y)];
+    }
+    (hi[0] - lo[0]).min(hi[1] - lo[1]) < d
+}
+
 /// Paragraphs of a page's reading text (lines separated by `\n`): lines are joined into a
 /// paragraph until an empty line or a line clearly shorter than the page's usual line; a word
 /// hyphenated at a line end is joined.
@@ -281,6 +375,44 @@ pub(crate) fn ruler_ticks(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn high_contrast_keeps_text_readable_on_every_area() {
+        let (paper, ink) = (Rgba(0, 0, 0, 255), Rgba(254, 254, 254, 255));
+        let rect = |h: f32, color: Rgba| Command::FillRect {
+            x: 0.0,
+            y: 0.0,
+            w: 100.0,
+            h,
+            color,
+        };
+        let list = PageList {
+            width: 100.0,
+            height: 100.0,
+            commands: vec![
+                rect(50.0, Rgba(255, 255, 255, 255)),
+                rect(50.0, Rgba(230, 240, 255, 255)),
+                rect(50.0, Rgba(0, 0, 90, 255)),
+                rect(1.0, Rgba(0, 0, 0, 255)),
+            ],
+        };
+        let colors: Vec<Rgba> = contrast_list(list, (paper, ink))
+            .commands
+            .iter()
+            .filter_map(|c| match c {
+                Command::FillRect { color, .. } => Some(*color),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            colors,
+            [paper, paper, paper, Rgba(0, 0, 90, 255), ink],
+            "white and light areas go, dark ones and lines stay visible"
+        );
+        for (p, i) in crate::reader_window::prefs6::PAIRS {
+            assert!(contrast(p, i) >= 7.0, "{p:?} {i:?}");
+        }
+    }
 
     #[test]
     fn night_mode_dark_paper_grey_text() {

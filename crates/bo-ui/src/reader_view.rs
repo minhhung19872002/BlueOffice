@@ -185,6 +185,10 @@ pub struct ReaderView {
     cover: bool,
     /// Night Mode: pages drawn in the dark scheme (dark paper, grey text).
     night: bool,
+    /// High contrast: colours of the sheet and the text.
+    contrast: Option<(bo_render::Rgba, bo_render::Rgba)>,
+    /// Tint of fields that have to be filled in, when it is another one.
+    required_tint: Option<bo_render::Rgba>,
     /// BlueEditor's selected text drawn into a page image (`editor_selhi9`).
     pub(crate) text_mark9: Option<(usize, Vec<[f32; 4]>)>,
     /// Scroll position of the last `prepare` and the direction scrolled (up: true), for the
@@ -255,6 +259,8 @@ impl ReaderView {
             gap: 6.0,
             cover: true,
             night: false,
+            contrast: None,
+            required_tint: None,
             field_tint: None,
             text_mark9: None,
             prepared_y: 0.0,
@@ -900,11 +906,7 @@ impl ReaderView {
         };
         let list = self.with_text_mark9(i, page.list);
         let list = rotate_list(list, self.rotation);
-        let list = if self.night {
-            crate::reader_viewx::night_list(list)
-        } else {
-            list
-        };
+        let list = self.recolour(list);
         let links = page
             .links
             .into_iter()
@@ -962,11 +964,15 @@ impl ReaderView {
     /// Night Mode greys every shown text, outlined text included.
     fn render_extra(&self) -> bo_pdfread::RenderExtra {
         bo_pdfread::RenderExtra {
-            text_color: self.night.then_some(crate::reader_viewx::NIGHT_TEXT),
+            text_color: self
+                .contrast
+                .map(|c| c.1)
+                .or(self.night.then_some(crate::reader_viewx::NIGHT_TEXT)),
             // Sticky notes keep one point per interface pixel whatever the zoom, as the
             // reference reader draws them (16 pt note: 20 px at 125 %, round 10).
             no_zoom: 1.0 / (self.zoom * PT).max(0.01),
             field_tint: self.field_tint,
+            required_tint: self.required_tint,
             ..bo_pdfread::RenderExtra::default()
         }
     }
@@ -987,19 +993,9 @@ impl ReaderView {
                 return false;
             }
         };
-        let night = self.night;
+        let list = self.recolour(rotate_list(page.list, self.rotation));
         if let Some(r) = self.cache.get_mut(&i) {
-            r.list = rotate_list(page.list, self.rotation);
-            if night {
-                r.list = crate::reader_viewx::night_list(std::mem::replace(
-                    &mut r.list,
-                    PageList {
-                        width: 0.0,
-                        height: 0.0,
-                        commands: Vec::new(),
-                    },
-                ));
-            }
+            r.list = list;
             r.images = page.images;
             r.paths = true;
         }
@@ -1639,7 +1635,7 @@ impl ReaderView {
     pub fn invalidate_band(&mut self, i: usize, r: [f32; 4]) {
         let drawn = self.drawn.contains_key(&i);
         self.invalidate_page(i);
-        if drawn && self.rotation == 0 && !self.night {
+        if drawn && self.rotation == 0 && !self.night && self.contrast.is_none() {
             let b = self.bands.entry(i).or_insert(r);
             *b = [
                 b[0].min(r[0]),
@@ -1699,6 +1695,44 @@ impl ReaderView {
             return;
         }
         self.night = on;
+        self.cache.clear();
+        self.lru.clear();
+        for g in &mut self.generation {
+            *g += 1;
+        }
+    }
+
+    /// The page in the colours of Night Mode or high contrast.
+    fn recolour(&self, list: PageList) -> PageList {
+        match self.contrast {
+            Some(c) => crate::reader_viewx::contrast_list(list, c),
+            None if self.night => crate::reader_viewx::night_list(list),
+            None => list,
+        }
+    }
+
+    /// High contrast: pages with the sheet and the text in these colours (`None`: their own).
+    pub fn set_contrast(&mut self, colors: Option<(bo_render::Rgba, bo_render::Rgba)>) {
+        if self.contrast != colors {
+            self.contrast = colors;
+            self.redraw_pages();
+        }
+    }
+
+    /// The colours of high contrast in use.
+    pub fn contrast(&self) -> Option<(bo_render::Rgba, bo_render::Rgba)> {
+        self.contrast
+    }
+
+    /// Tint of fields that have to be filled in (`None`: that of the others).
+    pub fn set_required_tint(&mut self, tint: Option<bo_render::Rgba>) {
+        if self.required_tint != tint {
+            self.required_tint = tint;
+            self.redraw_pages();
+        }
+    }
+
+    fn redraw_pages(&mut self) {
         self.cache.clear();
         self.lru.clear();
         for g in &mut self.generation {

@@ -178,6 +178,8 @@ pub enum Panel {
     Security,
     /// Form fields by page (BlueEditor).
     Fields,
+    /// What Autotag found to check (BlueEditor).
+    Report,
 }
 
 /// A navigation panel supplied by a window built on this one: its column icon and rows.
@@ -618,6 +620,8 @@ pub struct ReaderWindow {
     pub(crate) doc_hidden: bool,
     /// A panel of a window built on this one (its icon follows the comments icon).
     pub(crate) extra_panel: Option<ExtraPanel>,
+    /// The report on the tags Autotag wrote.
+    pub(crate) report_panel: Option<ExtraPanel>,
     /// Outline entry last clicked in the Bookmarks panel (path of child indices; BlueEditor
     /// edits it).
     pub(crate) selected_outline: Option<Vec<usize>>,
@@ -733,6 +737,7 @@ impl ReaderWindow {
             tool_hidden: false,
             doc_hidden: false,
             extra_panel: None,
+            report_panel: None,
             selected_outline: None,
             file_backstage: false,
             backstage_open: false,
@@ -1328,6 +1333,9 @@ impl ReaderWindow {
         icons.extend(self.nav8());
         if let Some(e) = &self.extra_panel {
             icons.push((e.nav_id, Panel::Extra));
+        }
+        if let Some(e) = &self.report_panel {
+            icons.push((e.nav_id, Panel::Report));
         }
         let is = self.px(32.0);
         for (k, (id, panel)) in icons.into_iter().enumerate() {
@@ -2729,6 +2737,9 @@ impl ReaderWindow {
             c if self.extra_panel.as_ref().is_some_and(|e| e.nav_id == c) => {
                 self.toggle_panel(Panel::Extra);
             }
+            c if self.report_panel.as_ref().is_some_and(|e| e.nav_id == c) => {
+                self.toggle_panel(Panel::Report);
+            }
             "view.fullscreen" => {
                 self.requests
                     .push(ReaderRequest::Window(Request::ToggleMaximize));
@@ -3207,6 +3218,9 @@ impl ReaderWindow {
                         Kind::Nav(Panel::Pages) => "pages",
                         Kind::Nav(Panel::Comments) => "comments",
                         Kind::Nav(Panel::Extra) => self.extra_panel.as_ref().map_or("", |e| e.icon),
+                        Kind::Nav(Panel::Report) => {
+                            self.report_panel.as_ref().map_or("", |e| e.icon)
+                        }
                         Kind::Nav(Panel::Layers) => "layers",
                         Kind::Nav(Panel::Attachments) => "attach",
                         Kind::Nav(Panel::Security) => "security19",
@@ -3387,6 +3401,8 @@ impl ReaderWindow {
                 | ("nav.fields", Some(Panel::Fields))
         ) || (self.panel_open() == Some(Panel::Extra)
             && self.extra_panel.as_ref().is_some_and(|e| e.nav_id == id))
+            || (self.panel_open() == Some(Panel::Report)
+                && self.report_panel.as_ref().is_some_and(|e| e.nav_id == id))
     }
 
     pub(crate) fn enabled(&self, id: &str) -> bool {
@@ -3651,6 +3667,10 @@ impl ReaderWindow {
                 .extra_panel
                 .as_ref()
                 .map_or_else(String::new, |e| e.title.clone()),
+            Panel::Report => self
+                .report_panel
+                .as_ref()
+                .map_or_else(String::new, |e| e.title.clone()),
             Panel::Layers => self.t("pdfPanels.layers"),
             Panel::Attachments => self.t("pdfPanels.attachments"),
             Panel::Security => self.t("pdfRound19.security"),
@@ -3816,14 +3836,41 @@ impl ReaderWindow {
                 self.panel_rows = rows;
             }
             Panel::Layers | Panel::Attachments | Panel::Security | Panel::Fields => {}
-            Panel::Extra => {
-                let extra = self.extra_panel.clone().unwrap_or_default();
+            Panel::Extra | Panel::Report => {
+                let extra = if panel == Panel::Report {
+                    self.report_panel.clone()
+                } else {
+                    self.extra_panel.clone()
+                };
+                let extra = extra.unwrap_or_default();
                 if extra.rows.is_empty() {
                     p.text(&extra.empty, r[0] + self.px(8.8), y, body, MUTED);
                 }
                 let small = self.style(12.5, false);
                 let mut rows = Vec::new();
                 for (color, title, detail, cmd) in extra.rows {
+                    if color.3 == 0 {
+                        // A heading, or a line of text without a mark.
+                        let st = if cmd.is_empty() && detail.is_empty() {
+                            self.style(14.0, true)
+                        } else {
+                            body
+                        };
+                        let w = r[2] - self.px(17.0);
+                        let shown = elide(&title, self.width_of(&title, st), w, st.size);
+                        p.text(&shown, r[0] + self.px(8.8), y, st, TEXT);
+                        if !detail.is_empty() {
+                            let shown =
+                                elide(&detail, self.width_of(&detail, small), w, small.size);
+                            p.text(&shown, r[0] + self.px(8.8), y + self.px(18.0), small, MUTED);
+                        }
+                        let h = if detail.is_empty() { 26.0 } else { 42.0 };
+                        if !cmd.is_empty() {
+                            rows.push((y, self.px(h - 4.0), PanelRow::Extra(cmd)));
+                        }
+                        y += self.px(h);
+                        continue;
+                    }
                     // Status mark: a filled circle in the row's colour.
                     let d = self.px(12.0);
                     let (cx, cy) = (r[0] + self.px(8.8), y + self.px(3.0));

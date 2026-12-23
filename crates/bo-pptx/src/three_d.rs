@@ -9,9 +9,9 @@
 //! * the light rig direction (§20.1.5.10 `lightRig@dir`) and the material (§20.1.10.51
 //!   `ST_PresetMaterialType`) become a light vector and a specular term.
 //!
-//! The specification only names the camera presets and materials; the angles, field of view and
-//! specular strengths used for them are chosen so that the family reads right (isometric = 35.26°/45°,
-//! perspective ≈ 20°, fov 45°), not measured. The XML stays untouched in `extra` (lossless round trip).
+//! The specification only names the camera presets and materials: the angles and fields of view are
+//! those measured on the reference app, the specular strengths are chosen so that the family reads right.
+//! The XML stays untouched in `extra` (lossless round trip).
 
 use bo_model::slide::{Color, Extra, XmlElement};
 
@@ -50,19 +50,20 @@ impl Solid {
         [m[0][0], m[1][0], m[0][1], m[1][1]]
     }
 
-    /// The view for a `w` × `h` shape: a perspective camera stands where its field of view spans the
-    /// larger side.
-    pub fn view_for(&self, w: f64, h: f64) -> View {
+    /// The view of the shape. A perspective camera stands where its field of view spans
+    /// [`SPAN`], however large the shape or the slide.
+    pub fn view(&self) -> View {
         let mut v = self.view;
         if let Some(fov) = self.fov.filter(|f| *f > 1.0 && *f < 179.0) {
-            v.eye = Some(
-                (w.max(h) / 2.0 / libm::tan((fov / 2.0).to_radians())).max(1.0)
-                    + self.depth.max(0.0),
-            );
+            v.eye = Some(SPAN / 2.0 / libm::tan((fov / 2.0).to_radians()));
         }
         v
     }
 }
+
+/// Width (points) a perspective camera sees at the front face, measured on the reference app: the
+/// same on slides of every size, for fields of view of 45° and 80°.
+const SPAN: f64 = 914.4;
 
 /// Screen direction (y down) of a §20.1.10.29 ST_LightRigDirection.
 fn light_dir(dir: &str) -> (f64, f64) {
@@ -98,52 +99,115 @@ fn color_in(el: Option<&XmlElement>) -> Option<Color> {
         .and_then(bo_drawingml::color::parse_color)
 }
 
-/// Camera of a §20.1.10.47 preset: `Oblique(dx, dy)` (front face unturned, depth direction) or
-/// `Turned(lat, lon)` in degrees (positive lat: seen from above; positive lon: seen from the left).
+/// Camera of a §20.1.10.47 preset: `Oblique(dx, dy)` (front face unturned; how far the back is
+/// drawn per point of depth) or `Turned` by §20.1.5.11 rot (`lat`, `lon`, `rev` in degrees).
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Camera {
     Front,
     Oblique(f64, f64),
-    Turned(f64, f64),
+    Turned([f64; 3]),
 }
+
+/// `lat`, `lon` and `rev` (degrees) of the turned camera presets, measured on the reference app;
+/// a preset that mirrors another (`…Right…` / `…Left…`) has `lon` and `rev` the other way round.
+const TURNED: &[(&str, [f64; 3])] = &[
+    ("isometrictopup", [-35.396, -45.281, 60.162]),
+    ("isometrictopdown", [-35.396, 45.281, -60.162]),
+    ("isometricbottomup", [35.396, 45.281, 60.162]),
+    ("isometricbottomdown", [35.396, -45.281, -60.162]),
+    ("isometricleftup", [-35.0, 45.0, 0.0]),
+    ("isometricleftdown", [35.0, 45.0, 0.0]),
+    ("isometricrightup", [35.0, -45.0, 0.0]),
+    ("isometricrightdown", [-35.0, -45.0, 0.0]),
+    ("isometricoffaxis1left", [18.0, 64.0, 0.0]),
+    ("isometricoffaxis1right", [18.0, -26.0, 0.0]),
+    ("isometricoffaxis1top", [-58.738, -53.454, 57.643]),
+    ("isometricoffaxis2left", [18.0, 26.0, 0.0]),
+    ("isometricoffaxis2right", [18.0, -64.0, 0.0]),
+    ("isometricoffaxis2top", [-58.738, 53.454, -57.643]),
+    ("isometricoffaxis3left", [-18.0, 64.0, 0.0]),
+    ("isometricoffaxis3right", [-18.0, -26.0, 0.0]),
+    ("isometricoffaxis3bottom", [58.738, -53.454, -57.643]),
+    ("isometricoffaxis4left", [-18.0, 26.0, 0.0]),
+    ("isometricoffaxis4right", [-18.0, -64.0, 0.0]),
+    ("isometricoffaxis4bottom", [58.738, 53.454, 57.643]),
+    ("perspectiveleft", [0.0, 20.0, 0.0]),
+    ("perspectiveright", [0.0, -20.0, 0.0]),
+    ("perspectiveabove", [-20.0, 0.0, 0.0]),
+    ("perspectivebelow", [20.0, 0.0, 0.0]),
+    ("perspectiveaboveleftfacing", [39.306, 14.338, -18.876]),
+    ("perspectiveaboverightfacing", [39.306, -14.338, 18.876]),
+    ("perspectivecontrastingleftfacing", [10.396, 43.939, -3.554]),
+    (
+        "perspectivecontrastingrightfacing",
+        [10.396, -43.939, 3.554],
+    ),
+    ("perspectiveheroicleftfacing", [-11.016, 14.293, 2.627]),
+    ("perspectiveheroicrightfacing", [-11.016, -14.293, -2.627]),
+    (
+        "perspectiveheroicextremeleftfacing",
+        [8.122, 34.461, -2.909],
+    ),
+    (
+        "perspectiveheroicextremerightfacing",
+        [8.122, -34.461, 2.909],
+    ),
+    ("perspectiverelaxed", [-50.44, 0.0, 0.0]),
+    ("perspectiverelaxedmoderately", [-35.156, 0.0, 0.0]),
+];
 
 fn preset(name: &str) -> Camera {
     let n = name.to_ascii_lowercase();
+    if let Some((_, a)) = TURNED.iter().find(|(k, _)| *k == n) {
+        return Camera::Turned(*a);
+    }
     let side = |up: &str, down: &str| -> f64 {
         if n.contains(up) {
-            1.0
-        } else if n.contains(down) {
             -1.0
+        } else if n.contains(down) {
+            1.0
         } else {
             0.0
         }
     };
-    let vertical = side("top", "bottom") + side("above", "below");
-    let horizontal = side("left", "right");
-    if n.contains("oblique") {
-        if vertical == 0.0 && horizontal == 0.0 {
-            return Camera::Front;
-        }
-        // The camera sees the sides it stands at: the back shows on that side of the face.
-        return Camera::Oblique(-horizontal, -vertical);
-    }
-    if n.contains("isometric") {
-        if n.contains("offaxis") {
-            return Camera::Turned(
-                18.0 * if vertical == 0.0 { 1.0 } else { vertical },
-                20.0 * if horizontal == 0.0 { 1.0 } else { horizontal },
-            );
-        }
-        // The isometric angle: arctan(1/√2).
-        let lat = 35.264_389_682_754_654 * if vertical == 0.0 { 1.0 } else { vertical };
-        let lon = 45.0 * if horizontal == 0.0 { 1.0 } else { horizontal };
-        return Camera::Turned(lat, lon);
-    }
-    if n.contains("perspective") && (vertical != 0.0 || horizontal != 0.0) {
-        let tilt = if n.contains("relaxed") { 30.0 } else { 20.0 };
-        return Camera::Turned(tilt * vertical, 20.0 * horizontal);
+    let (dx, dy) = (side("left", "right"), side("top", "bottom"));
+    // Measured: the back moves by this much per point of depth, on each axis.
+    let share = match (n.starts_with("legacy"), n.contains("perspective")) {
+        (true, true) => 0.15,
+        // The old oblique cameras draw the depth half length in every direction.
+        (true, false) if dx == 0.0 || dy == 0.0 => 0.5,
+        _ => 0.5 * std::f64::consts::FRAC_1_SQRT_2,
+    };
+    if (n.contains("oblique") || n.starts_with("legacy")) && (dx != 0.0 || dy != 0.0) {
+        return Camera::Oblique(dx * share, dy * share);
     }
     Camera::Front
+}
+
+/// `lat`, `lon` and `rev` in degrees (0 to 360) and the field of view of a perspective camera:
+/// the element's own (§20.1.5.11 rot, `fov`), else its preset's.
+pub fn camera_of(camera: Option<&XmlElement>) -> ([f64; 3], Option<f64>) {
+    let prst = camera
+        .and_then(|c| c.attr("prst"))
+        .unwrap_or("orthographicFront");
+    let deg = |e: &XmlElement, a: &str| {
+        e.attr(a)
+            .and_then(|v| v.trim().parse::<f64>().ok())
+            .map(|v| v / 60_000.0)
+    };
+    let angles = match (camera.and_then(|c| c.child("a:rot")), preset(prst)) {
+        (Some(r), _) => ["lat", "lon", "rev"].map(|a| deg(r, a).unwrap_or(0.0)),
+        (None, Camera::Turned(a)) => a,
+        (None, _) => [0.0; 3],
+    };
+    let n = prst.to_ascii_lowercase();
+    // §20.1.5.5 camera@fov; the presets' own is 45 degrees, 80 of the extreme ones.
+    let fov = (n.contains("perspective") && !n.starts_with("legacy")).then(|| {
+        camera
+            .and_then(|c| deg(c, "fov"))
+            .unwrap_or(if n.contains("extreme") { 80.0 } else { 45.0 })
+    });
+    (angles.map(|v| v.rem_euclid(360.0)), fov)
 }
 
 /// Towards the light for a §20.1.10.29 ST_LightRigDirection: from that side, 30° off the front.
@@ -175,18 +239,14 @@ pub(crate) fn solid_of(extra: &[Extra]) -> Option<Solid> {
     let prst = camera
         .and_then(|c| c.attr("prst"))
         .unwrap_or("orthographicFront");
-    let mut cam = preset(prst);
-    // §20.1.5.11 rot: explicit camera rotation (60000ths of a degree).
-    if let Some(rot) = camera.and_then(|c| c.child("a:rot")) {
-        let deg = |a: &str| {
-            rot.attr(a)
-                .and_then(|v| v.trim().parse::<f64>().ok())
-                .map_or(0.0, |v| v / 60_000.0)
-        };
-        // Angles of a full turn map to ±180°.
-        let wrap = |d: f64| if d > 180.0 { d - 360.0 } else { d };
-        cam = Camera::Turned(-wrap(deg("lat")), -wrap(deg("lon")));
-    }
+    let (angles, fov) = camera_of(camera);
+    let cam = match preset(prst) {
+        c if angles.iter().all(|a| *a == 0.0) => match c {
+            Camera::Turned(_) => Camera::Front,
+            c => c,
+        },
+        _ => Camera::Turned(angles),
+    };
     let depth = sp3d.map_or(0.0, |s| emu(s, "extrusionH", 0.0));
     let contour = sp3d.map_or(0.0, |s| emu(s, "contourW", 0.0));
     // §20.1.5.2 bevelT: default 76200 EMU (6 pt) wide and high, circle profile, when present.
@@ -207,20 +267,10 @@ pub(crate) fn solid_of(extra: &[Extra]) -> Option<Solid> {
     }
     let view = match cam {
         Camera::Front => View::turned(0.0, 0.0, 0.0),
-        Camera::Oblique(dx, dy) => {
-            // Cabinet projection: depth at 45°, half length.
-            let len = (dx * dx + dy * dy).sqrt().max(1.0);
-            View::oblique(0.5 * dx / len, 0.5 * dy / len)
-        }
-        Camera::Turned(lat, lon) => View::turned(lat, lon, 0.0),
+        Camera::Oblique(dx, dy) => View::oblique(dx, dy),
+        // A positive `lon` shows the right side, a positive `rev` turns anticlockwise.
+        Camera::Turned([lat, lon, rev]) => View::turned(lat, -lon, -rev),
     };
-    // §20.1.5.5 camera@fov (60000ths of a degree) for the perspective presets.
-    let fov = prst.to_ascii_lowercase().contains("perspective").then(|| {
-        camera
-            .and_then(|c| c.attr("fov"))
-            .and_then(|v| v.trim().parse::<f64>().ok())
-            .map_or(45.0, |v| v / 60_000.0)
-    });
     let rig = scene.and_then(|s| s.child("a:lightRig"));
     let material = sp3d
         .and_then(|s| s.attr("prstMaterial"))
@@ -289,14 +339,14 @@ mod tests {
         ));
         let s = solid_of(&e).unwrap();
         let f = s.face();
-        // cos 45° wide, the vertical squeezed by cos 35.26° = √(2/3).
+        // cos 45° wide, the vertical squeezed by cos 35°.
         assert!(
-            (f[0] - 0.5f64.sqrt()).abs() < 1e-9 && (f[3] - (2.0f64 / 3.0).sqrt()).abs() < 1e-9,
+            (f[0] - 0.5f64.sqrt()).abs() < 1e-9 && (f[3] - 35f64.to_radians().cos()).abs() < 1e-9,
             "{f:?}"
         );
-        // Seen from the left and from above: a point behind the face shows to the left and higher.
+        // The top and the right side show: a point behind the face is drawn higher and to the right.
         let m = s.view.m;
-        assert!(-m[0][2] < 0.0 && -m[1][2] < 0.0, "{m:?}");
+        assert!(-m[0][2] > 0.0 && -m[1][2] < 0.0, "{m:?}");
         assert_eq!(s.bevel, Some((3.0, 2.0, "angle".to_owned())));
         assert_eq!(s.fov, None);
     }
@@ -324,6 +374,50 @@ mod tests {
         assert_eq!(s.fov, None);
     }
 
+    /// Measured on the reference app: `rev` turns anticlockwise, and a preset is the same as its
+    /// angles written out.
+    #[test]
+    fn camera_angles() {
+        let of = |cam: &str| {
+            solid_of(&extra(&format!(
+                r#"<p:spPr {NS} xmlns:p="p"><a:scene3d>{cam}</a:scene3d></p:spPr>"#
+            )))
+            .unwrap()
+            .face()
+        };
+        let [_, b, _, _] = of(
+            r#"<a:camera prst="orthographicFront"><a:rot lat="0" lon="0" rev="1800000"/></a:camera>"#,
+        );
+        assert!((b + 0.5).abs() < 1e-9, "{b}");
+        let a = of(r#"<a:camera prst="isometricLeftDown"/>"#);
+        let b = of(
+            r#"<a:camera prst="orthographicFront"><a:rot lat="2100000" lon="2700000" rev="0"/></a:camera>"#,
+        );
+        assert!(
+            a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-9),
+            "{a:?} {b:?}"
+        );
+    }
+
+    /// Measured on the reference app: a 450 × 300 pt picture with `perspectiveLeft` (lon 20°, field
+    /// of view 45°) is 281 pt high at its far left edge and 323 pt at the near right one.
+    #[test]
+    fn perspective_is_as_strong_as_measured() {
+        let s = solid_of(&extra(&format!(
+            r#"<p:spPr {NS} xmlns:p="p"><a:scene3d><a:camera prst="perspectiveLeft"/></a:scene3d></p:spPr>"#
+        )))
+        .unwrap();
+        let at = |x, y| s.view().point((x, y), (450.0, 300.0));
+        let (l, r) = (at(0.0, 300.0), at(450.0, 300.0));
+        let high = |p: (f64, f64), x| p.1 - at(x, 0.0).1;
+        assert!((high(l, 0.0) - 281.0).abs() < 1.5, "{l:?}");
+        assert!((high(r, 450.0) - 323.0).abs() < 1.5, "{r:?}");
+        assert!(
+            (l.0 - 27.5).abs() < 1.0 && (r.0 - 452.5).abs() < 1.0,
+            "{l:?} {r:?}"
+        );
+    }
+
     #[test]
     fn light_material_and_perspective() {
         let flat = extra(&format!(
@@ -339,10 +433,10 @@ mod tests {
         let s = solid_of(&p).unwrap();
         assert!(s.specular.0 > 0.0 && s.light[1] > 0.0, "{s:?}");
         assert_eq!(s.fov, Some(60.0));
-        // Eye distance where a 60° field of view spans 100 pt: 50 / tan 30°.
-        let eye = s.view_for(100.0, 40.0).eye.unwrap();
+        // Eye distance where a 60° field of view spans 914.4 pt: 457.2 / tan 30°.
+        let eye = s.view().eye.unwrap();
         assert!(
-            (eye - 50.0 / 30f64.to_radians().tan()).abs() < 1e-9,
+            (eye - 457.2 / 30f64.to_radians().tan()).abs() < 1e-9,
             "{eye}"
         );
     }

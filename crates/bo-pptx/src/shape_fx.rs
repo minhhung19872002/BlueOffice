@@ -37,6 +37,35 @@ pub(crate) fn box_of(pts: impl IntoIterator<Item = (f64, f64)>) -> Option<[f64; 
     b
 }
 
+/// Bands that fade from the first to the last, as overlapping ones: each copy reaches from the
+/// start to the end of its band and adds what the longer ones leave out, so no seam shows
+/// between two bands. Other fades stay side by side.
+fn overlapped(bands: Vec<(Vec<(f64, f64)>, f64)>) -> Vec<(Vec<(f64, f64)>, f64)> {
+    let fading = bands.windows(2).all(|w| w[0].1 >= w[1].1);
+    let near = |a: (f64, f64), b: (f64, f64)| (a.0 - b.0).abs() + (a.1 - b.1).abs() < 1e-6;
+    let joined = bands
+        .windows(2)
+        .all(|w| w[0].0.len() == 4 && w[1].0.len() == 4 && near(w[0].0[1], w[1].0[0]));
+    let Some(first) = bands.first().filter(|_| fading && joined).cloned() else {
+        return bands;
+    };
+    let mut below = 0.0;
+    bands
+        .into_iter()
+        .rev()
+        .map(|(p, want)| {
+            // `below` shines through what this copy leaves: 1 − (1 − below)(1 − a) = want.
+            let a = if below < 1.0 {
+                (want - below) / (1.0 - below)
+            } else {
+                0.0
+            };
+            below = want;
+            (vec![first.0[0], p[1], p[2], first.0[3]], a)
+        })
+        .collect()
+}
+
 /// Draw `content` (page coordinates) again as the reflection `r` of a shape whose page box
 /// is `bbox`: one copy per fade band, clipped to the band and faded to its opacity.
 pub(crate) fn draw_reflection(
@@ -66,7 +95,7 @@ pub(crate) fn draw_reflection(
     let pad = 24.0 + r.blur * 2.0;
     #[allow(clippy::cast_possible_truncation)]
     let f = |v: f64| v as f32;
-    for (poly, alpha) in r.bands(rb, REFLECTION_BANDS, pad) {
+    for (poly, alpha) in overlapped(r.bands(rb, REFLECTION_BANDS, pad)) {
         let mut segs: Vec<PathSeg> = poly.iter().map(|&(x, y)| PathSeg::L(f(x), f(y))).collect();
         if let Some(PathSeg::L(x, y)) = segs.first().copied() {
             segs[0] = PathSeg::M(x, y);
@@ -79,5 +108,27 @@ pub(crate) fn draw_reflection(
         out.push(Command::PopTransform);
         out.push(Command::PopOpacity);
         out.push(Command::PopClip);
+    }
+}
+
+#[cfg(test)]
+mod band_tests {
+    use super::overlapped;
+
+    #[test]
+    fn overlapped_bands_add_up_to_the_fade() {
+        let band = |k: f64, a| (vec![(0.0, k), (0.0, k + 1.0), (9.0, k + 1.0), (9.0, k)], a);
+        let out = overlapped(vec![band(0.0, 0.5), band(1.0, 0.3), band(2.0, 0.1)]);
+        for (y, want) in [(0.5, 0.5), (1.5, 0.3), (2.5, 0.1)] {
+            let through: f64 = out
+                .iter()
+                .filter(|(p, _)| p[1].1 > y)
+                .map(|(_, a)| 1.0 - a)
+                .product();
+            assert!((1.0 - through - want).abs() < 1e-9, "{y}");
+        }
+        // A fade that grows stays as it is.
+        let grow = vec![band(0.0, 0.1), band(1.0, 0.3)];
+        assert_eq!(overlapped(grow.clone()), grow);
     }
 }

@@ -18,7 +18,7 @@ pop clip
 clip path n=11 [360.0 108.0 576.0 324.0]
   image /ppt/media/image1.png 360.0,108.0 216.0x216.0 crop=None
 pop clip
-path n=11 [360.0 108.0 576.0 324.0] stroke=#ffc000ff w3.00
+path n=11 [358.5 106.5 577.5 325.5] stroke=#ffc000ff w3.00
 clip path n=9 [648.0 108.0 864.0 252.0]
   image /ppt/media/image1.png 648.0,108.0 216.0x144.0 crop=None
 pop clip

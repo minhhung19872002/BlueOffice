@@ -106,6 +106,35 @@ fn turned(geom: &Evaluated, view: &View, size: (f64, f64)) -> Evaluated {
     }
 }
 
+/// The outline `by` further out on every side of a `w` × `h` box.
+fn outset(geom: &Evaluated, by: f64, (w, h): (f64, f64)) -> Evaluated {
+    let (kx, ky) = ((w + 2.0 * by) / w.max(1e-9), (h + 2.0 * by) / h.max(1e-9));
+    let mut out = geom.clone();
+    let at = |x: f64, y: f64| (x * kx - by, y * ky - by);
+    for s in out.paths.iter_mut().flat_map(|p| &mut p.segs) {
+        *s = match *s {
+            Seg::Move(x, y) => {
+                let (x, y) = at(x, y);
+                Seg::Move(x, y)
+            }
+            Seg::Line(x, y) => {
+                let (x, y) = at(x, y);
+                Seg::Line(x, y)
+            }
+            Seg::Quad(a, b, x, y) => {
+                let ((a, b), (x, y)) = (at(a, b), at(x, y));
+                Seg::Quad(a, b, x, y)
+            }
+            Seg::Cubic(a, b, c, d, x, y) => {
+                let ((a, b), (c, d), (x, y)) = (at(a, b), at(c, d), at(x, y));
+                Seg::Cubic(a, b, c, d, x, y)
+            }
+            Seg::Close => Seg::Close,
+        };
+    }
+    out
+}
+
 pub(super) fn draw_picture(
     cx: &Ctx<'_>,
     p: &Picture,
@@ -134,12 +163,24 @@ pub(super) fn draw_picture(
     let solid = crate::three_d::solid_of(&p.props.extra).filter(|_| w > 0.0 && h > 0.0);
     let mut look = ImageLook::default();
     let mut geom = flat;
+    // The border lies around the picture, not over its edge (measured on the reference app),
+    // and shadow and glow are those of picture and border together.
+    let (line, lph) = effective_line(cx, p.props.line.as_ref(), p.style.as_ref());
+    let border = line
+        .as_ref()
+        .and_then(|l| super::make_stroke(cx, l, lph, 1.0))
+        .map_or(0.0, |s| f64::from(s.width));
+    let mut frame_geom = outset(&geom, border / 2.0, size);
+    let mut outer = outset(&geom, border, size);
     if let Some(s) = &solid {
-        if let Some((bw, _, _)) = s.bevel.as_ref().filter(|b| b.0 > 0.0) {
+        // The bevel starts at the outer edge of the border (measured): the picture has the rest.
+        let rest = s.bevel.as_ref().map_or(0.0, |b| b.0 - border);
+        if rest > 0.0 {
+            let bw = rest;
             look.bevel = Some(format!("bevel={},{}", frac(bw / w), frac(bw / h)));
             look.shape = preset.filter(|n| *n != "rect").map(str::to_owned);
         }
-        let view = s.view_for(w, h);
+        let view = s.view();
         let quad = [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)].map(|c| view.point(c, size));
         let still = [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)]
             .iter()
@@ -154,16 +195,18 @@ pub(super) fn draw_picture(
                 bounds: [x0, y0, x1 - x0, y1 - y0],
                 quad,
             });
-            geom = turned(&geom, &view, size);
+            for g in [&mut geom, &mut frame_geom, &mut outer] {
+                *g = turned(g, &view, size);
+            }
         }
     }
     let effects = p.props.effects.as_ref();
     let fx = effects_of(cx, effects, p.style.as_ref());
     let mut out = Vec::new();
     let glow = glow_of(cx, effects, p.style.as_ref());
-    draw_glow(cx, glow.as_ref(), &geom, aff, &mut out);
+    draw_glow(cx, glow.as_ref(), &outer, aff, page);
     if let Some(s) = shadow_of(cx, effects, p.style.as_ref()) {
-        draw_shadow(cx, &s, &geom, aff, &mut out);
+        draw_shadow(cx, &s, &outer, aff, page);
     }
     let mut face = Vec::new();
     let clip = geom.paths.first().filter(|_| preset != Some("rect"));
@@ -181,10 +224,9 @@ pub(super) fn draw_picture(
     for path in &geom.paths {
         draw_inner_shadow(cx, &fx, &path.segs, aff, &mut face);
     }
-    let (line, lph) = effective_line(cx, p.props.line.as_ref(), p.style.as_ref());
     draw_geometry(
         cx,
-        &geom,
+        &frame_geom,
         aff,
         size,
         None,
@@ -193,18 +235,19 @@ pub(super) fn draw_picture(
         images,
         &mut face,
     );
-    match crate::shape_fx::soft_edge_in(&fx) {
-        Some(rad) => soft_edged(rad, &geom, aff, size, face, &mut out),
+    // A bevelled picture keeps its hard edge (measured).
+    let bevelled = solid
+        .as_ref()
+        .is_some_and(|s| s.bevel.as_ref().is_some_and(|b| b.0 > 0.0));
+    match crate::shape_fx::soft_edge_in(&fx).filter(|_| !bevelled) {
+        Some(rad) => soft_edged(rad, &outer, aff, size, face, &mut out),
         None => out.extend(face),
     }
     if let Some(rf) = crate::shape_fx::reflection_in(&fx) {
-        let b = look.warp.map_or([0.0, 0.0, w, h], |q| q.bounds).to_owned();
-        let corners = [
-            (b[0], b[1]),
-            (b[0] + b[2], b[1]),
-            (b[0] + b[2], b[1] + b[3]),
-            (b[0], b[1] + b[3]),
-        ];
+        // Picture and border are mirrored, their shadow is not (measured).
+        let [x, y, bw, bh] = look.warp.map_or([0.0, 0.0, w, h], |q| q.bounds);
+        let (x0, y0, x1, y1) = (x - border, y - border, x + bw + border, y + bh + border);
+        let corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)];
         if let Some(bx) = crate::shape_fx::box_of(corners.iter().map(|&(x, y)| aff.apply(x, y))) {
             crate::shape_fx::draw_reflection(&rf, bx, &out, page);
         }

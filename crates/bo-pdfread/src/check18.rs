@@ -57,6 +57,61 @@ fn found(key: &'static str, ok: bool, detail: String, pages: Vec<usize>) -> Find
     }
 }
 
+/// Which of the two current colours (fill, stroke) still have their initial value.
+struct Unset {
+    now: [bool; 2],
+    kept: Vec<([bool; 2], i64)>,
+    /// Text rendering mode (§9.3.6): 3 and 7 leave no mark.
+    mode: i64,
+}
+
+impl Unset {
+    fn new(on: bool) -> Self {
+        Self {
+            now: [on; 2],
+            kept: Vec::new(),
+            mode: 0,
+        }
+    }
+
+    /// Follow one operator; true when it paints with a colour nobody set.
+    fn paints(&mut self, name: &[u8], args: &[Object]) -> bool {
+        let (fill, stroke) = match name {
+            b"q" => {
+                self.kept.push((self.now, self.mode));
+                (false, false)
+            }
+            b"Q" => {
+                if let Some((now, mode)) = self.kept.pop() {
+                    (self.now, self.mode) = (now, mode);
+                }
+                (false, false)
+            }
+            b"g" | b"rg" | b"k" | b"cs" => {
+                self.now[0] = false;
+                (false, false)
+            }
+            b"G" | b"RG" | b"K" | b"CS" => {
+                self.now[1] = false;
+                (false, false)
+            }
+            b"Tr" => {
+                self.mode = args.first().and_then(|o| o.as_i64().ok()).unwrap_or(0);
+                (false, false)
+            }
+            b"f" | b"F" | b"f*" => (true, false),
+            b"S" | b"s" => (false, true),
+            b"B" | b"B*" | b"b" | b"b*" => (true, true),
+            b"Tj" | b"TJ" | b"'" | b"\"" => (
+                matches!(self.mode, 0 | 2 | 4 | 6),
+                matches!(self.mode, 1 | 2 | 5 | 6),
+            ),
+            _ => (false, false),
+        };
+        (fill && self.now[0]) || (stroke && self.now[1])
+    }
+}
+
 fn joined(set: &BTreeSet<String>) -> String {
     set.iter().cloned().collect::<Vec<_>>().join(", ")
 }
@@ -129,8 +184,15 @@ impl PdfDocument {
             let mut seen: HashSet<ObjectId> = HashSet::new();
             let res = inherited(doc, page, b"Resources").and_then(|r| r.as_dict().ok());
             let mut todo = vec![(page_content(doc, page), res)];
+            // Marks painted before any colour is set are DeviceGray black (§8.6.8). A form takes
+            // its colours from where it is drawn, so only the page itself is followed.
+            let mut own = true;
             while let Some((content, res)) = todo.pop() {
+                let mut unset = Unset::new(std::mem::take(&mut own));
                 for op in Lexer::new(&content) {
+                    if unset.paints(&op.name, &op.args) {
+                        set.insert("DeviceGray".to_owned());
+                    }
                     let family = match op.name.as_slice() {
                         b"g" | b"G" => "DeviceGray",
                         b"rg" | b"RG" => "DeviceRGB",
@@ -186,6 +248,14 @@ impl PdfDocument {
                     }
                 }
             }
+            // A default colour space of the page stands in for the device one (§8.6.5.6).
+            let spaces = res
+                .and_then(|r| r.get(b"ColorSpace").ok())
+                .and_then(|o| resolve(doc, o).as_dict().ok());
+            set.retain(|f| {
+                let default = f.replacen("Device", "Default", 1);
+                default == *f || !spaces.is_some_and(|d| d.has(default.as_bytes()))
+            });
             for f in set {
                 all.entry(f).or_default().push(i);
             }
@@ -763,5 +833,42 @@ mod tests {
         assert_eq!(of(&p, "actions").detail, "JavaScript");
         assert_eq!(of(&p, "claim").verdict, Verdict::Fail);
         assert_eq!(of(&p, "encryption").verdict, Verdict::Pass);
+    }
+
+    #[test]
+    fn marks_painted_before_any_colour_are_device_gray() {
+        let colours = |content: &str| {
+            let d = open(&[
+                "<< /Type /Catalog /Pages 2 0 R >>",
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 4 0 R >>",
+                &stream(content),
+            ]);
+            let p = d.preflight(Profile::PdfA2);
+            (
+                of(&p, "colours").detail.clone(),
+                of(&p, "deviceColour").verdict,
+            )
+        };
+        let gray = ("DeviceGray".to_owned(), Verdict::Fail);
+        assert_eq!(colours("BT (a) Tj ET"), gray);
+        assert_eq!(colours("0 0 m 9 9 l S"), gray);
+        // The colour set inside q … Q is gone after it.
+        let c = colours("q 1 0 0 rg 0 0 5 5 re f Q 0 0 5 5 re f").0;
+        assert_eq!(c, "DeviceGray, DeviceRGB");
+        assert_eq!(colours("1 0 0 rg 0 0 5 5 re f").0, "DeviceRGB");
+        // A page with a default gray space of its own uses no device gray.
+        let d = open(&[
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 4 0 R /Resources \
+             << /ColorSpace << /DefaultGray [/CalGray << /WhitePoint [0.95 1 1.09] >>] >> >> >>",
+            &stream("BT (a) Tj ET"),
+        ]);
+        let p = d.preflight(Profile::PdfA2);
+        assert_eq!(of(&p, "colours").detail, "CalGray");
+        assert_eq!(of(&p, "deviceColour").verdict, Verdict::Pass);
+        // Invisible text and an empty page paint nothing.
+        assert_eq!(colours("BT 3 Tr (a) Tj ET"), (String::new(), Verdict::Pass));
     }
 }

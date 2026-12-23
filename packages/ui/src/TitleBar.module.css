@@ -78,6 +78,14 @@
   color: var(--bo-text);
 }
 
+/* Square, not the wide default of a text button. */
+.qat .qatButton {
+  min-width: 0;
+  width: var(--bo-control-h, 28px);
+  height: var(--bo-control-h, 28px);
+  padding: 0;
+}
+
 /* One colour on the band, colour icons of added commands included. */
 .qat:not(.qatBelow) .qatButton {
   --bo-ic-page: transparent;

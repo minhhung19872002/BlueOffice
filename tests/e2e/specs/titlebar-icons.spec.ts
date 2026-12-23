@@ -30,6 +30,7 @@ const looks = (page: Page) =>
       icons: [...qat.querySelectorAll('button')].map((b) => ({
         id: b.dataset.command,
         off: b.disabled,
+        width: b.getBoundingClientRect().width,
         opacity: getComputedStyle(b).opacity,
         color: getComputedStyle(b.querySelector('svg')!).color,
       })),
@@ -48,6 +49,8 @@ for (const app of ['doc', 'sheet', 'slide']) {
     );
     for (const i of r.icons) {
       expect(i.color, i.id).toBe(r.text);
+      expect(i.width, i.id).toBeLessThanOrEqual(32);
+      expect(i.width, i.id).toBeGreaterThanOrEqual(24);
       expect(i.opacity, i.id).toBe(i.off ? '0.45' : '1');
     }
     // Under the pointer the icon stays in that colour and the bar shows through the button.

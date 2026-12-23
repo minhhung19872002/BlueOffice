@@ -122,6 +122,8 @@ struct Style {
     underline: bool,
     strike: bool,
     baseline: f64,
+    /// §21.1.2.3.4 highlight.
+    highlight: Option<Rgba>,
     /// Gradient / pattern / picture fill or outline of the glyphs (WordArt, CORE-SHAPE-002).
     fx: Option<Arc<RunFx>>,
     /// Text shadow (§20.1.8.49 outerShdw in the run's effectLst): offset (points) and colour.
@@ -341,6 +343,10 @@ fn style_for(
         strike: rp.strike.as_deref().is_some_and(|s| s != "noStrike"),
         baseline: baseline * base * scale,
         fx: run_fx(rp),
+        highlight: rp
+            .highlight
+            .as_ref()
+            .map(|c| to_rgba(resolve(c, &env.colors))),
         shadow: run_shadow(rp, scale),
         synth_bold,
     })
@@ -548,6 +554,7 @@ fn layout_paragraph(
             let mut brp = base.clone();
             brp.u = None;
             brp.strike = None;
+            brp.highlight = None;
             if let Some(Some(f)) = &ppr.bu_font {
                 brp.latin = Some(f.clone());
             }
@@ -1196,6 +1203,21 @@ pub(crate) fn draw_text_fx(
         if let Some(bu) = &line.bullet {
             emit(fonts, bu, pl.x0 + line.bullet_x, pl.baseline, out, &mut fx);
         }
+        // Highlights lie under all glyphs of the line: a letter may reach over its neighbour's.
+        let mut x = pl.x_start;
+        for p in &line.pieces {
+            if let (Some(color), true) = (p.style.highlight, p.width > 0.0) {
+                let (asc, desc) = metrics(fonts, &p.style);
+                out.push(Command::FillRect {
+                    x: x as f32,
+                    y: (pl.baseline - p.style.baseline - asc) as f32,
+                    w: p.width as f32,
+                    h: (asc + desc) as f32,
+                    color,
+                });
+            }
+            x += p.width;
+        }
         let mut x = pl.x_start;
         for p in &line.pieces {
             emit(fonts, p, x, pl.baseline, out, &mut fx);
@@ -1622,6 +1644,7 @@ mod tests {
             fx: None,
             shadow: None,
             synth_bold: false,
+            highlight: None,
         };
         (fm, st)
     }

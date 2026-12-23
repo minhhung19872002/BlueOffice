@@ -317,6 +317,14 @@ pub enum TextFormat {
         /// `RRGGBB`; `None` = inherit.
         hex: Option<String>,
     },
+    /// Text colour or highlight from the theme (§20.1.2.3.29 schemeClr).
+    ThemeColor {
+        /// The §21.1.2.3.4 highlight, not the text itself.
+        #[serde(default)]
+        highlight: bool,
+        /// The colour.
+        color: super::shape_paint::PaintColor,
+    },
     /// §21.1.2.3.4 highlight.
     Highlight {
         /// `RRGGBB`; `None` = no highlight.
@@ -651,6 +659,18 @@ pub(super) fn run_change(
             let c = hex.as_deref().and_then(parse_hex);
             Some(Box::new(move |r: &mut RunProps| {
                 r.fill = c.map(|v| Fill::Solid(Color::srgb(v)));
+            }))
+        }
+        TextFormat::ThemeColor { highlight, color } => {
+            // A name that is no theme colour changes nothing.
+            let c = super::shape_paint::color_of(color).ok()?;
+            let highlight = *highlight;
+            Some(Box::new(move |r: &mut RunProps| {
+                if highlight {
+                    r.highlight = Some(c.clone());
+                } else {
+                    r.fill = Some(Fill::Solid(c.clone()));
+                }
             }))
         }
         TextFormat::Highlight { hex } => {

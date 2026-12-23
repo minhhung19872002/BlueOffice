@@ -19097,6 +19097,30 @@
         "ctr": "Middle",
         "b": "Bottom"
       }
+    },
+    "hf": {
+      "headerTop": "Header from Top:",
+      "footerBottom": "Footer from Bottom:",
+      "previous": "Previous",
+      "next": "Next",
+      "dateTime": "Date & Time",
+      "docInfo": "Document Info",
+      "info": {
+        "author": "Author",
+        "fileName": "File Name",
+        "path": "File Path",
+        "title": "Document Title",
+        "subject": "Subject",
+        "pages": "Number of Pages",
+        "saved": "Date Saved"
+      },
+      "pictures": "Pictures",
+      "link": "Link to Previous",
+      "differentFirst": "Different First Page",
+      "differentOddEven": "Different Odd & Even Pages",
+      "closeGroup": "Close",
+      "close": "Close Header and Footer",
+      "noStep": "There is no other header or footer that way."
     }
   },
   "sheetConnections": {

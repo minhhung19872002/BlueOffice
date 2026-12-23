@@ -19097,6 +19097,30 @@
         "ctr": "Giữa",
         "b": "Dưới"
       }
+    },
+    "hf": {
+      "headerTop": "Đầu trang cách mép trên:",
+      "footerBottom": "Chân trang cách mép dưới:",
+      "previous": "Trước",
+      "next": "Sau",
+      "dateTime": "Ngày và giờ",
+      "docInfo": "Thông tin tài liệu",
+      "info": {
+        "author": "Tác giả",
+        "fileName": "Tên tệp",
+        "path": "Đường dẫn tệp",
+        "title": "Tiêu đề tài liệu",
+        "subject": "Chủ đề",
+        "pages": "Số trang",
+        "saved": "Ngày lưu"
+      },
+      "pictures": "Ảnh",
+      "link": "Nối với phần trước",
+      "differentFirst": "Trang đầu khác",
+      "differentOddEven": "Trang chẵn lẻ khác nhau",
+      "closeGroup": "Đóng",
+      "close": "Đóng đầu trang và chân trang",
+      "noStep": "Không còn đầu trang hay chân trang nào khác theo hướng này."
     }
   },
   "sheetConnections": {

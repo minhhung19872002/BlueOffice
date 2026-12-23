@@ -2114,3 +2114,37 @@ test('Table Layout sets the row height and the alignment', async ({ page }) => {
   await left.press('Enter');
   await expect(left).toHaveValue('0.3');
 });
+
+// Header & Footer: to the other story and back, the options, the distance from the edge.
+test('Header & Footer tab moves between stories and sets options', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1500, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.keyboard.press('Control+Enter');
+  // The new page scrolled into view: back to the top of the first one.
+  await page.keyboard.press('Control+Home');
+  await expect.poll(async () => (await pagePoint(page, 200, 20)).y).toBeGreaterThan(200);
+  const at = await pagePoint(page, 200, 20);
+  await page.mouse.dblclick(at.x, at.y);
+  await page.getByRole('tab', { name: 'Header & Footer', exact: true }).click();
+  const kind = page.getByTestId('hf-kind');
+  await expect(kind).toContainText('Header');
+  await page.locator('[data-command="hf.toFooter"]').click();
+  await expect(kind).toContainText('Footer');
+  await page.locator('[data-command="hf.toHeader"]').click();
+  await expect(kind).toContainText('Header');
+  await page.locator('[data-command="hf.differentFirst"]').click();
+  await expect(kind).toContainText('First page');
+  await page.locator('[data-command="hf.next"]').click();
+  await expect(kind).toContainText('All pages');
+  await page.locator('[data-command="hf.previous"]').click();
+  await expect(kind).toContainText('First page');
+  const top = page.getByTestId('layout-headerTop');
+  await top.fill('0.8');
+  await top.press('Enter');
+  await expect(top).toHaveValue('0.8');
+  await page.locator('[data-command="hf.close"]').click();
+  await expect(page.getByTestId('hf-bar')).toHaveCount(0);
+});

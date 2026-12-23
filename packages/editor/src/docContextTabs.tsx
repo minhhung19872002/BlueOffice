@@ -1,6 +1,6 @@
-import type { EditCommand, TableEdit, TableState } from '@blueoffice/platform';
+import type { EditCommand, SectionState, TableEdit, TableState } from '@blueoffice/platform';
 import { ColorPalette } from './FontControls';
-import { StyleStrip, type RibbonTab } from '@blueoffice/ui';
+import { StyleStrip, type RibbonItem, type RibbonTab } from '@blueoffice/ui';
 import type { ReactNode } from 'react';
 import { useTranslation } from '@blueoffice/i18n';
 import { arrangeGroup, kit, type DocRibbonContext } from './docRibbonTabs';
@@ -837,4 +837,153 @@ export function shapeTab(c: DocRibbonContext, tools: DocShapeTools): RibbonTab {
       },
     ],
   };
+}
+
+// ---------------------------------------------------------------------------- Header & Footer
+
+/** Document Info ▾: field codes (§17.16.5). */
+const DOC_INFO = [
+  ['author', 'AUTHOR'],
+  ['fileName', 'FILENAME'],
+  ['path', 'FILENAME \\p'],
+  ['title', 'TITLE'],
+  ['subject', 'SUBJECT'],
+  ['pages', 'NUMPAGES'],
+  ['saved', 'SAVEDATE'],
+] as const;
+
+export interface DocHeaderTools {
+  /** The galleries of Insert › Header & Footer. */
+  galleries: RibbonItem[];
+  quickParts: RibbonItem;
+  /** To the header or footer before / after this one. */
+  onStep: (by: 1 | -1) => void;
+}
+
+export function headerFooterTab(c: DocRibbonContext, tools: DocHeaderTools): RibbonTab {
+  const { t, state } = c;
+  const { big, named, choice, drop, control, check } = kit(c);
+  const story = state.edit?.story;
+  const section = state.edit?.format.section;
+  const u = lengthUnit(state.language);
+  const go = (header: boolean) => () =>
+    void c.runFocus({ cmd: 'editHeaderFooter', page: story?.page ?? state.page, header });
+  const place = (id: 'headerTop' | 'footerBottom', key: 'header' | 'footer') => (
+    <Field
+      id={id}
+      label={t(`docRibbon.hf.${id}`)}
+      twips={section?.[key] ?? 0}
+      per={u.per}
+      suffix={u.label}
+      step={u.step}
+      min={0}
+      disabled={!section}
+      iconOnly
+      onCommit={(tw) => {
+        if (!section) return;
+        void c.runFocus({ cmd: 'setPageSetup', setup: setup(section, key, tw), scope: 'section' });
+      }}
+    />
+  );
+  const step = (id: 'previous' | 'next', by: 1 | -1, icon: string): RibbonItem => ({
+    ...choice(`hf.${id}`, t(`docRibbon.hf.${id}`), () => tools.onStep(by)),
+    iconName: icon,
+    size: 'small',
+    labelled: true,
+  });
+  return {
+    id: 'headerFooter',
+    context: 'headerFooter',
+    label: t('ribbon.tabs.headerFooter'),
+    groups: [
+      {
+        id: 'hfInsert',
+        label: t('ribbon.groups.headerFooter'),
+        stacked: true,
+        items: tools.galleries,
+      },
+      {
+        id: 'hfContent',
+        label: t('ribbon.tabs.insert'),
+        smallColumns: true,
+        items: [
+          big('insert.dateTime', 'docRibbon.hf.dateTime', 'doc.dateTime'),
+          drop(
+            'hf.docInfo',
+            'docRibbon.hf.docInfo',
+            'doc.docInfo',
+            DOC_INFO.map(([id, instr]) =>
+              choice(
+                `hf.info.${id}`,
+                t(`docRibbon.hf.info.${id}`),
+                () => void c.runFocus({ cmd: 'insertField', instr }),
+              ),
+            ),
+          ),
+          tools.quickParts,
+          named('insert.image', 'docRibbon.hf.pictures', 'insert.image'),
+        ],
+      },
+      {
+        id: 'hfNavigation',
+        label: t('hf.navigation'),
+        smallColumns: true,
+        items: [
+          {
+            ...choice('hf.toHeader', t('hf.gotoHeader'), go(true), {
+              enabled: story?.kind === 'footer',
+            }),
+            iconName: 'doc.toHeader',
+            size: 'large',
+          },
+          {
+            ...choice('hf.toFooter', t('hf.gotoFooter'), go(false), {
+              enabled: story?.kind === 'header',
+            }),
+            iconName: 'doc.toFooter',
+            size: 'large',
+          },
+          step('previous', -1, 'doc.hfPrevious'),
+          step('next', 1, 'doc.hfNext'),
+          named('hf.linkToPrevious', 'docRibbon.hf.link', 'doc.linkPrevious'),
+        ],
+      },
+      {
+        id: 'hfOptions',
+        label: t('hf.options'),
+        smallColumns: true,
+        threeRows: true,
+        items: [
+          check('hf.differentFirst', 'docRibbon.hf.differentFirst'),
+          check('hf.differentOddEven', 'docRibbon.hf.differentOddEven'),
+        ],
+      },
+      {
+        id: 'hfPosition',
+        label: t('docRibbon.position'),
+        items: [
+          control(
+            'hf.position',
+            t('docRibbon.position'),
+            <div className={editorStyles.layoutColumn}>
+              {place('headerTop', 'header')}
+              {place('footerBottom', 'footer')}
+            </div>,
+          ),
+        ],
+      },
+      {
+        id: 'hfClose',
+        label: t('docRibbon.hf.closeGroup'),
+        items: [big('hf.close', 'docRibbon.hf.close', 'doc.hfClose')],
+      },
+    ],
+  };
+}
+
+/** `section` with another distance of its header or footer from the page edge. */
+function setup(s: SectionState, key: 'header' | 'footer', twips: number) {
+  const next: Partial<SectionState> = { ...s, [key]: twips };
+  for (const own of ['index', 'count', 'titlePage', 'evenAndOdd'] as const) delete next[own];
+  return next as Omit<SectionState, 'index' | 'count' | 'titlePage' | 'evenAndOdd'>;
 }

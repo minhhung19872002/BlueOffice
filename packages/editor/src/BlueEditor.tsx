@@ -129,9 +129,6 @@ import {
   ClipboardType,
   LayoutTemplate,
   Paintbrush,
-  PanelBottom,
-  PanelTop,
-  Hash,
   ChevronLeft,
   ChevronRight,
   ClipboardPaste,
@@ -3939,6 +3936,17 @@ function EditorInner({
       run: (s) => run({ cmd: 'setHeaderLink', linked: !s.edit?.story?.linked }),
     });
     // Leave the header/footer being edited (contextual tab, CORE-UI-001).
+    for (const [id, option] of [
+      ['hf.differentFirst', 'titlePage'],
+      ['hf.differentOddEven', 'evenAndOdd'],
+    ] as const) {
+      r.register({
+        id,
+        isEnabled: (s) => !!s.edit?.story,
+        isChecked: (s) => !!s.edit?.story?.[option],
+        run: (s) => run({ cmd: 'setHeaderOptions', [option]: !s.edit?.story?.[option] }),
+      });
+    }
     r.register({
       id: 'hf.close',
       isEnabled: (s) => s.edit?.story?.kind === 'header' || s.edit?.story?.kind === 'footer',
@@ -4780,39 +4788,6 @@ function EditorInner({
     disabled: !registry.isEnabled(id, state),
     onSelect: () => void registry.execute(id, store.getState()),
   });
-  // Header & footer contextual tab (CORE-UI-001) while a header or footer is edited.
-  const storyKind = state.edit?.story?.kind;
-  const headerFooterTab: RibbonTab[] =
-    storyKind === 'header' || storyKind === 'footer'
-      ? [
-          {
-            id: 'headerFooter',
-            context: 'headerFooter',
-            label: t('ribbon.tabs.headerFooter'),
-            groups: [
-              {
-                id: 'hfInsert',
-                label: t('ribbon.groups.headerFooter'),
-                items: [
-                  item('insert.header', 'commands.insert.header', <PanelTop size={ICON} />),
-                  item('insert.footer', 'commands.insert.footer', <PanelBottom size={ICON} />),
-                  item('insert.pageNumber', 'commands.insert.pageNumber', <Hash size={ICON} />),
-                ],
-              },
-              {
-                id: 'hfOptions',
-                label: t('hf.section', { n: (state.edit?.story?.section ?? 0) + 1 }),
-                items: [item('hf.linkToPrevious', 'hf.linkToPrevious', <Link2 size={ICON} />)],
-              },
-              {
-                id: 'hfClose',
-                label: t('hf.close'),
-                items: [item('hf.close', 'hf.close', <X size={ICON} />)],
-              },
-            ],
-          },
-        ]
-      : [];
   // Chart Design tab (CORE-CHART-007) for the chart at the selection; its callbacks only run
   // engine commands when a control is used, never during render.
   const chartTabs = docChartTabs({
@@ -4842,6 +4817,26 @@ function EditorInner({
   // Equation and embedded object tabs (CORE-UI-008); the object tab comes before the picture
   // tab its preview also shows, so selecting an object activates it.
   const objectTabs = docObjectTabs(t, item, docObjectContexts(state.edit));
+  /** Quick Parts ▾ of the Insert and the Header & Footer tabs. */
+  const quickParts = (iconOnly: boolean) => (
+    <BlockGalleryMenu
+      groups={['quickParts', 'textBox', 'table']}
+      label={t('commands.insert.buildingBlocks')}
+      icon={<Icon name="doc.quickParts" size={20} />}
+      iconOnly={iconOnly}
+      testId={iconOnly ? 'building-blocks' : 'hf-quick-parts'}
+      disabled={noDoc}
+      run={runFocus}
+      query={queryCommand}
+      page={blockPage}
+      actions={[
+        blockAction('insert.field', 'commands.insert.field'),
+        blockAction('insert.autoText', 'commands.insert.autoText'),
+        blockAction('insert.saveBlock', 'commands.insert.saveBlock'),
+        blockAction('insert.blocksOrganizer', 'commands.insert.blocksOrganizer'),
+      ]}
+    />
+  );
   /** A click or a drag on the page draws the shape. */
   const insertShape = (shape: (typeof DOC_SHAPES)[number]) => {
     armDraw({
@@ -4852,6 +4847,71 @@ function EditorInner({
     });
     focusDoc();
   };
+  /** Header & Footer › Previous / Next: the nearest page showing another header or footer. */
+  const stepStory = async (by: 1 | -1) => {
+    const from = store.getState().edit?.story;
+    if (!from) return;
+    const header = from.kind === 'header';
+    const count = store.getState().doc?.pageCount ?? 0;
+    const found = await controller.current?.atomic(async (s) => {
+      for (let page = from.page + by; page >= 0 && page < count; page += by) {
+        const at = (await s.run({ cmd: 'editHeaderFooter', page, header }))?.story;
+        if (at && (at.section !== from.section || at.variant !== from.variant)) return true;
+      }
+      await s.run({ cmd: 'editHeaderFooter', page: from.page, header });
+      return false;
+    });
+    if (!found) store.setState({ status: { kind: 'info', key: 'docRibbon.hf.noStep' } });
+    view.current?.focus();
+  };
+  const headerGalleries: RibbonItem[] = [
+    // The icon of the folded group.
+    {
+      ...custom(
+        'insert.headerGallery',
+        <BlockGalleryMenu
+          groups={['header']}
+          label={t('commands.insert.header')}
+          icon={<Icon name="insert.header" size={20} />}
+          testId="header-gallery"
+          disabled={noDoc}
+          run={runFocus}
+          query={queryCommand}
+          page={blockPage}
+          actions={[blockAction('insert.header', 'blocks.menu.editHeader')]}
+        />,
+      ),
+      iconName: 'insert.header',
+    },
+    custom(
+      'insert.footerGallery',
+      <BlockGalleryMenu
+        groups={['footer']}
+        label={t('commands.insert.footer')}
+        icon={<Icon name="insert.footer" size={20} />}
+        testId="footer-gallery"
+        disabled={noDoc}
+        run={runFocus}
+        query={queryCommand}
+        page={blockPage}
+        actions={[blockAction('insert.footer', 'blocks.menu.editFooter')]}
+      />,
+    ),
+    custom(
+      'insert.pageNumberGallery',
+      <BlockGalleryMenu
+        groups={['pageNumber']}
+        label={t('commands.insert.pageNumber')}
+        icon={<Icon name="insert.pageNumber" size={20} />}
+        testId="page-number-gallery"
+        disabled={noDoc}
+        run={runFocus}
+        query={queryCommand}
+        page={blockPage}
+        actions={[blockAction('insert.pageNumber', 'blocks.menu.pageNumberHere')]}
+      />,
+    ),
+  ];
   /** What the Design … View tabs are built from (docRibbonTabs.tsx). */
   const docRibbon: DocRibbonContext = {
     t,
@@ -4953,6 +5013,21 @@ function EditorInner({
           }),
         ]
       : [];
+  // Header & Footer (CORE-UI-001) while a header or footer is edited.
+  const storyKind = state.edit?.story?.kind;
+  const headerFooterTabs: RibbonTab[] =
+    storyKind === 'header' || storyKind === 'footer'
+      ? [
+          headerFooterTab(docRibbon, {
+            galleries: headerGalleries,
+            quickParts: {
+              ...custom('hf.quickParts', quickParts(false)),
+              size: 'small',
+            },
+            onStep: (by) => void stepStory(by),
+          }),
+        ]
+      : [];
   /* eslint-enable react-hooks/refs */
   const contextTabs = [
     ...tableTabs,
@@ -4961,7 +5036,7 @@ function EditorInner({
     ...shapeTabs,
     ...smartArtTab,
     ...chartTabs,
-    ...headerFooterTab,
+    ...headerFooterTabs,
   ];
 
   const tabs: RibbonTab[] = withOnlineRow([
@@ -5491,54 +5566,7 @@ function EditorInner({
           id: 'headerFooter',
           stacked: true,
           label: t('ribbon.groups.headerFooter'),
-          items: [
-            // The icon of the folded group.
-            {
-              ...custom(
-                'insert.headerGallery',
-                <BlockGalleryMenu
-                  groups={['header']}
-                  label={t('commands.insert.header')}
-                  icon={<Icon name="insert.header" size={20} />}
-                  testId="header-gallery"
-                  disabled={noDoc}
-                  run={runFocus}
-                  query={queryCommand}
-                  page={blockPage}
-                  actions={[blockAction('insert.header', 'blocks.menu.editHeader')]}
-                />,
-              ),
-              iconName: 'insert.header',
-            },
-            custom(
-              'insert.footerGallery',
-              <BlockGalleryMenu
-                groups={['footer']}
-                label={t('commands.insert.footer')}
-                icon={<Icon name="insert.footer" size={20} />}
-                testId="footer-gallery"
-                disabled={noDoc}
-                run={runFocus}
-                query={queryCommand}
-                page={blockPage}
-                actions={[blockAction('insert.footer', 'blocks.menu.editFooter')]}
-              />,
-            ),
-            custom(
-              'insert.pageNumberGallery',
-              <BlockGalleryMenu
-                groups={['pageNumber']}
-                label={t('commands.insert.pageNumber')}
-                icon={<Icon name="insert.pageNumber" size={20} />}
-                testId="page-number-gallery"
-                disabled={noDoc}
-                run={runFocus}
-                query={queryCommand}
-                page={blockPage}
-                actions={[blockAction('insert.pageNumber', 'blocks.menu.pageNumberHere')]}
-              />,
-            ),
-          ],
+          items: headerGalleries,
         },
         {
           // Text box, then building blocks, WordArt, drop cap; signature line, date, object;
@@ -5568,26 +5596,7 @@ function EditorInner({
               size: 'large' as const,
             },
             {
-              ...custom(
-                'insert.buildingBlocks',
-                <BlockGalleryMenu
-                  groups={['quickParts', 'textBox', 'table']}
-                  label={t('commands.insert.buildingBlocks')}
-                  icon={<Icon name="doc.quickParts" size={20} />}
-                  iconOnly
-                  testId="building-blocks"
-                  disabled={noDoc}
-                  run={runFocus}
-                  query={queryCommand}
-                  page={blockPage}
-                  actions={[
-                    blockAction('insert.field', 'commands.insert.field'),
-                    blockAction('insert.autoText', 'commands.insert.autoText'),
-                    blockAction('insert.saveBlock', 'commands.insert.saveBlock'),
-                    blockAction('insert.blocksOrganizer', 'commands.insert.blocksOrganizer'),
-                  ]}
-                />,
-              ),
+              ...custom('insert.buildingBlocks', quickParts(true)),
               size: 'small' as const,
             },
             {

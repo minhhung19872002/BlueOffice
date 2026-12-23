@@ -110,6 +110,18 @@ fn rect_of(doc: &crate::store::Document, d: &Dictionary) -> Option<[f32; 4]> {
 }
 
 impl PdfDocument {
+    /// Whether the document has form fields (cheaper than reading them).
+    pub fn has_fields(&self) -> bool {
+        let doc = &self.doc;
+        doc.catalog()
+            .ok()
+            .and_then(|c| get(doc, c, b"AcroForm"))
+            .and_then(|a| a.as_dict().ok())
+            .and_then(|a| get(doc, a, b"Fields"))
+            .and_then(|f| f.as_array().ok())
+            .is_some_and(|f| !f.is_empty())
+    }
+
     /// Widgets of every form field, in field tree order.
     pub fn form_fields(&self) -> Vec<FormField> {
         let doc = &self.doc;

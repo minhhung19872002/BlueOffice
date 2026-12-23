@@ -8,6 +8,21 @@ pub struct TextLayer {
     chars: Vec<TextChar>,
     /// Reading text: (character, index of its `TextChar`, or `usize::MAX` for a separator).
     seq: Vec<(char, usize)>,
+    /// Characters in the order the content draws them, when it is not the reading order.
+    raw: Option<Vec<usize>>,
+}
+
+/// Orders a page's text can be read aloud in.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ReadOrder {
+    /// The order the layout implies (columns one after the other).
+    Layout,
+    /// Row by row from the top, each from left to right, across columns.
+    Rows,
+    /// The order the content stream draws the text in.
+    Raw,
+    /// Box by box: the elements of the tags in their order. Text in no box is left out.
+    Boxes(Vec<[f32; 4]>),
 }
 
 fn baseline_frame(c: &TextChar) -> ([f32; 2], f32) {
@@ -154,8 +169,15 @@ impl TextLayer {
     /// Build the layer from a page's characters (put in reading order when the page has
     /// columns written across, see [`reading_order`]).
     pub fn new(chars: Vec<TextChar>) -> Self {
+        let mut raw = None;
         let chars = match reading_order(&chars) {
             Some(order) => {
+                // Where each character of the content went.
+                let mut at = vec![0; order.len()];
+                for (to, from) in order.iter().enumerate() {
+                    at[*from] = to;
+                }
+                raw = Some(at);
                 let mut slots: Vec<Option<TextChar>> = chars.into_iter().map(Some).collect();
                 order
                     .into_iter()
@@ -164,10 +186,68 @@ impl TextLayer {
             }
             None => chars,
         };
+        let seq = Self::sequence(&chars, 0..chars.len());
+        Self { chars, seq, raw }
+    }
+
+    /// The text of the page in `order`, and for each of its characters the index of the
+    /// character on the page (`usize::MAX` for an added space or line break).
+    pub fn reading(&self, order: &ReadOrder) -> (String, Vec<usize>) {
+        let all = 0..self.chars.len();
+        let seq = match order {
+            ReadOrder::Layout => return (self.text(), self.reading_chars()),
+            ReadOrder::Raw => match &self.raw {
+                Some(raw) => Self::sequence(&self.chars, raw.iter().copied()),
+                None => return (self.text(), self.reading_chars()),
+            },
+            ReadOrder::Rows => {
+                let mut v: Vec<usize> = all.collect();
+                v.sort_by(|a, b| self.chars[*a].origin[1].total_cmp(&self.chars[*b].origin[1]));
+                // Rows: baselines closer than half the type size belong together.
+                let mut rows: Vec<Vec<usize>> = Vec::new();
+                for i in v {
+                    let c = &self.chars[i];
+                    match rows.last_mut() {
+                        Some(r)
+                            if (c.origin[1] - self.chars[r[0]].origin[1]).abs()
+                                <= 0.5 * c.size.max(1.0) =>
+                        {
+                            r.push(i);
+                        }
+                        _ => rows.push(vec![i]),
+                    }
+                }
+                for r in &mut rows {
+                    r.sort_by(|a, b| self.chars[*a].rect[0].total_cmp(&self.chars[*b].rect[0]));
+                }
+                Self::sequence(&self.chars, rows.into_iter().flatten())
+            }
+            ReadOrder::Boxes(boxes) => {
+                let mut free = vec![true; self.chars.len()];
+                let mut v = Vec::new();
+                for b in boxes {
+                    for i in all.clone() {
+                        let r = self.chars[i].rect;
+                        let (x, y) = (f32::midpoint(r[0], r[2]), f32::midpoint(r[1], r[3]));
+                        if free[i] && b[0] <= x && x <= b[2] && b[1] <= y && y <= b[3] {
+                            free[i] = false;
+                            v.push(i);
+                        }
+                    }
+                }
+                Self::sequence(&self.chars, v)
+            }
+        };
+        seq.into_iter().unzip()
+    }
+
+    /// The characters `order` with the spaces and line breaks their places imply.
+    fn sequence(chars: &[TextChar], order: impl IntoIterator<Item = usize>) -> Vec<(char, usize)> {
         let mut seq = Vec::with_capacity(chars.len() * 2);
-        for (i, c) in chars.iter().enumerate() {
-            if i > 0 {
-                let p = &chars[i - 1];
+        let mut before: Option<&TextChar> = None;
+        for i in order {
+            let Some(c) = chars.get(i) else { continue };
+            if let Some(p) = before.replace(c) {
                 let (d, _) = baseline_frame(p);
                 // Across the previous character's baseline; gap along it.
                 let across = |q: &[f32; 2]| -q[0] * d[1] + q[1] * d[0];
@@ -204,7 +284,7 @@ impl TextLayer {
                 seq.push((ch, i));
             }
         }
-        Self { chars, seq }
+        seq
     }
 
     /// Number of characters.
@@ -406,6 +486,25 @@ mod tests {
             }
             x += 5.0;
         }
+    }
+
+    #[test]
+    fn text_is_read_aloud_in_the_order_asked_for() {
+        let mut c = Vec::new();
+        line(&mut c, "low", 0.0, 60.0);
+        line(&mut c, "left", 0.0, 20.0);
+        line(&mut c, "right", 100.0, 20.0);
+        let l = TextLayer::new(c);
+        let read = |o: &ReadOrder| l.reading(o).0;
+        assert_eq!(read(&ReadOrder::Raw), "low\nleft right");
+        assert_eq!(read(&ReadOrder::Rows), "left right\nlow");
+        let boxes = vec![[90.0, 0.0, 200.0, 30.0], [0.0, 50.0, 90.0, 70.0]];
+        let (text, at) = l.reading(&ReadOrder::Boxes(boxes));
+        // What stands in no box is not read, and every letter knows its place.
+        assert_eq!(text, "right\nlow");
+        assert_eq!(at[0], 7);
+        assert_eq!(at[5], usize::MAX);
+        assert_eq!(at[6], 0);
     }
 
     #[test]

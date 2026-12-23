@@ -90,6 +90,79 @@ pub(crate) struct Prefs {
     pub touch: bool,
     /// BlueEditor round 17. Organize › Rearrange asks before it moves the pages.
     pub ask_rearrange: bool,
+    /// BlueEditor round 20. Accessibility › Setup Assistant and Reading Option.
+    pub access: Access20,
+}
+
+/// What Setup Assistant and Reading Option set: Read Aloud's order and range, and how a
+/// document is shown when it opens.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Access20 {
+    /// 0 the order the layout implies, 1 left to right and top to bottom, 2 the order the
+    /// content is drawn in.
+    pub order: usize,
+    /// Read in that order also when the document has tags.
+    pub over_tags: bool,
+    /// Read the whole document, not only the pages shown.
+    pub whole: bool,
+    /// …but only the pages shown when it has at least `large` pages.
+    pub large_visible: bool,
+    pub large: usize,
+    /// Index into [`LAYOUTS`] and [`ZOOMS`] for documents opened from now on.
+    pub layout: usize,
+    pub zoom: usize,
+    /// Dark pages with light text.
+    pub dark: bool,
+}
+
+impl Default for Access20 {
+    fn default() -> Self {
+        Self {
+            order: 0,
+            over_tags: false,
+            whole: true,
+            large_visible: true,
+            large: 50,
+            layout: 0,
+            zoom: 0,
+            dark: false,
+        }
+    }
+}
+
+impl Access20 {
+    fn to_text(&self) -> String {
+        format!(
+            "accOrder={}\naccOverTags={}\naccWhole={}\naccLargeVisible={}\naccLarge={}\naccLayout={}\naccZoom={}\naccDark={}\n",
+            self.order,
+            u8::from(self.over_tags),
+            u8::from(self.whole),
+            u8::from(self.large_visible),
+            self.large,
+            LAYOUTS[self.layout.min(LAYOUTS.len() - 1)].1,
+            ZOOMS[self.zoom.min(ZOOMS.len() - 1)].1,
+            u8::from(self.dark)
+        )
+    }
+
+    fn read(&mut self, key: &str, v: &str) {
+        match key {
+            "accOrder" => self.order = v.parse().unwrap_or(0).min(2),
+            "accOverTags" => self.over_tags = v == "1",
+            "accWhole" => self.whole = v != "0",
+            "accLargeVisible" => self.large_visible = v != "0",
+            "accLarge" => self.large = v.parse().unwrap_or(50).clamp(1, 9999),
+            "accLayout" => self.layout = LAYOUTS.iter().position(|z| z.1 == v).unwrap_or(0),
+            "accZoom" => self.zoom = ZOOMS.iter().position(|z| z.1 == v).unwrap_or(0),
+            "accDark" => self.dark = v == "1",
+            _ => {}
+        }
+    }
+
+    /// Whether Read Aloud reads all of a document of `pages` pages.
+    pub(crate) fn reads_all(&self, pages: usize) -> bool {
+        self.whole && !(self.large_visible && pages >= self.large)
+    }
 }
 
 impl Default for Prefs {
@@ -111,6 +184,7 @@ impl Default for Prefs {
             quick: u8::MAX,
             touch: false,
             ask_rearrange: true,
+            access: Access20::default(),
         }
     }
 }
@@ -141,7 +215,7 @@ impl Prefs {
             self.quick,
             u8::from(self.touch),
             u8::from(self.ask_rearrange)
-        )
+        ) + &self.access.to_text()
     }
 
     /// Read `key=value` lines; unknown keys and values keep the defaults.
@@ -175,7 +249,7 @@ impl Prefs {
                     let r: i32 = v.parse().unwrap_or(0);
                     p.speech_rate = RATES.iter().position(|x| x.1 == r).unwrap_or(2);
                 }
-                _ => {}
+                k => p.access.read(k, v),
             }
         }
         p
@@ -318,6 +392,12 @@ impl ReaderWindow {
             return;
         }
         let (zoom, layout) = (self.prefs6.prefs.zoom, self.prefs6.prefs.layout);
+        self.view_as6(zoom, layout);
+    }
+
+    /// Show the active document in zoom `zoom` of [`ZOOMS`] and layout `layout` of
+    /// [`LAYOUTS`] (0: as it is).
+    fn view_as6(&mut self, zoom: usize, layout: usize) {
         let Some(t) = self.tabs.get_mut(self.active) else {
             return;
         };
@@ -339,6 +419,50 @@ impl ReaderWindow {
                 }
             }
         }
+    }
+
+    /// Setup Assistant's choices on the document just opened.
+    pub(crate) fn apply_access20(&mut self) {
+        let a = self.prefs6.prefs.access.clone();
+        self.view_as6(a.zoom, a.layout);
+        if a.dark {
+            if let Some(v) = self.view_mut() {
+                v.set_night(true);
+            }
+        }
+    }
+
+    /// Setup Assistant's and Reading Option's choices.
+    pub(crate) fn access20(&self) -> &Access20 {
+        &self.prefs6.prefs.access
+    }
+
+    /// Whether form fields are highlighted.
+    pub(crate) fn fields_highlighted20(&self) -> bool {
+        self.tabs4.highlight_fields
+    }
+
+    /// Keep new choices; the host stores them.
+    pub(crate) fn set_access20(&mut self, a: Access20, highlight: bool) -> ReaderRequest {
+        self.prefs6.prefs.access = a;
+        self.prefs6.prefs.forms_highlight = highlight;
+        self.tabs4.highlight_fields = highlight;
+        ReaderRequest::SavePreferences(self.preferences())
+    }
+
+    /// Names of the zooms and page layouts to choose from.
+    pub(crate) fn view_choices20(&self) -> (Vec<String>, Vec<String>) {
+        let name = |k: &(&str, &str)| {
+            if k.0.is_empty() {
+                format!("{}%", k.1)
+            } else {
+                self.t(k.0)
+            }
+        };
+        (
+            ZOOMS.iter().map(name).collect(),
+            LAYOUTS.iter().map(name).collect(),
+        )
     }
 
     /// A distance, perimeter or area label in the chosen unit (the measuring tools).
@@ -766,6 +890,16 @@ mod tests {
             quick: 0b10_1011,
             touch: true,
             ask_rearrange: false,
+            access: Access20 {
+                order: 2,
+                over_tags: true,
+                whole: false,
+                large_visible: false,
+                large: 7,
+                layout: 1,
+                zoom: 3,
+                dark: true,
+            },
         };
         let t = p.to_text();
         assert!(t.contains("zoom=width") && t.contains("units=mm"));

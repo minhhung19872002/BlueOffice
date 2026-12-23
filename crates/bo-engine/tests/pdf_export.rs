@@ -145,6 +145,27 @@ fn doc_pdfa_2b_tagged_with_bookmarks_from_headings() {
     assert!(!String::from_utf8_lossy(&bytes).contains("/EmbeddedFiles"));
 }
 
+/// §14.8.4.3.3: the number or bullet is the `Lbl` of its item, the text its `LBody`; a nested
+/// list belongs to the body of its item. §14.8.4.3.4: header rows have `TH` cells.
+#[test]
+fn list_labels_and_table_headers_have_their_own_elements() {
+    let html = "<ol><li>1. first<ul><li>inner</li></ul></li><li>second</li></ol>\
+                <table><thead><tr><th>Item</th></tr></thead><tr><td>Roof</td></tr></table>";
+    let mut e = Engine::with_bundled_fonts();
+    e.open(html.as_bytes(), "page.html").unwrap();
+    let bytes = e.export_pdf_with(&choices(None, true, false)).unwrap();
+    let r = roles(&Probe::parse(&bytes).unwrap());
+    let from = r.iter().position(|s| s == "L").unwrap();
+    assert_eq!(
+        r[from..from + 17],
+        [
+            "L", "LI", "Lbl", "LBody", "L", "LI", "Lbl", "LBody", "LI", "Lbl", "LBody", "Table",
+            "TR", "TH", "P", "TR", "TD"
+        ],
+        "{r:?}"
+    );
+}
+
 #[test]
 fn doc_pdfa_1b_has_no_transparency_and_3b_embeds_the_docx() {
     let e = doc();

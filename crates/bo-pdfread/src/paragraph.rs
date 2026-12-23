@@ -71,16 +71,16 @@ fn upright(m: M) -> bool {
 }
 
 /// A visual line: text lines on one baseline.
-struct VLine {
-    ids: Vec<usize>,
-    text: String,
+pub(crate) struct VLine {
+    pub ids: Vec<usize>,
+    pub text: String,
     boxes: Vec<[f32; 4]>,
     runs: Vec<usize>,
-    bbox: [f32; 4],
-    x0: f32,
-    baseline: f32,
-    size: f32,
-    upright: bool,
+    pub bbox: [f32; 4],
+    pub x0: f32,
+    pub baseline: f32,
+    pub size: f32,
+    pub upright: bool,
     color: [u8; 3],
     /// Split text mark of its first run (lines of different marks never join).
     mark: Option<i64>,
@@ -92,7 +92,8 @@ impl VLine {
     }
 }
 
-fn visual_lines(objs: &[PageObject]) -> Vec<VLine> {
+/// Text of a page by lines, in content order.
+pub(crate) fn visual_lines(objs: &[PageObject]) -> Vec<VLine> {
     let mut out: Vec<VLine> = Vec::new();
     for l in crate::text_lines(objs) {
         let Some((full, origin)) = l.ids.first().and_then(|&i| run_frame(&objs[i].rec)) else {

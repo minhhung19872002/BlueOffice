@@ -11,8 +11,6 @@ use bo_pdfread::{Finding, PdfDocument, Profile, TagNode, Verdict};
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Duration;
 
-/// Rows of a list shown at once.
-const ROWS: usize = 21;
 /// Largest page taken from an address.
 const LARGEST: u64 = 50 * 1024 * 1024;
 
@@ -27,8 +25,12 @@ pub(crate) enum Dlg18 {
     Preflight,
     /// Results of Full Check.
     Access,
-    /// Reading Order.
-    Order,
+    /// Reading Order and the two Autotag commands (round 20).
+    Tags,
+    /// Reading Option.
+    ReadOption,
+    /// Setup Assistant.
+    Setup,
     /// Set Alternate Text.
     Alt,
     /// A message with OK.
@@ -88,10 +90,6 @@ pub(crate) struct Check18 {
     /// The last Full Check of each document, by its name.
     report: Option<(String, Vec<Finding>)>,
     category: usize,
-    /// Reading Order: page shown, its lines (tag, text), first shown.
-    page: usize,
-    lines: Vec<(String, String)>,
-    first: usize,
     /// Set Alternate Text: the figures with their new texts, and the one shown.
     figures: Vec<(TagNode, Option<usize>, String)>,
     at: usize,
@@ -129,17 +127,6 @@ pub(crate) fn access_tab_items() -> Vec<(&'static str, Kind)> {
         ("sep5", Sep),
     ]
 }
-
-/// Commands of the tab this program has no engine for: grey.
-pub(crate) const ACCESS_LATER: [&str; 7] = [
-    "acc.autotag",
-    "acc.autotagField",
-    "acc.setup",
-    "acc.option",
-    "acc.area",
-    "acc.areaChange",
-    "acc.areaApply",
-];
 
 /// The address to fetch for what was typed: `https://` is added when no scheme was given;
 /// other schemes than the web's are refused.
@@ -217,11 +204,11 @@ fn esc(s: &str) -> String {
 }
 
 impl EditorWindow {
-    fn c18_open(&mut self, f: Form, what: Dlg18) {
+    pub(crate) fn c18_open(&mut self, f: Form, what: Dlg18) {
         self.form8.push((f, FormWhat::C18(what)));
     }
 
-    fn message18(&mut self, title: &str, text: &str) {
+    pub(crate) fn message18(&mut self, title: &str, text: &str) {
         let ok = self.t("pdfReader.ok");
         let mut c = Vec::new();
         for (i, l) in text.split('\n').enumerate() {
@@ -285,12 +272,11 @@ impl EditorWindow {
                     self.open_access18();
                 }
             }
-            "acc.order" => {
-                self.c18.page = self.r.view().map_or(0, crate::ReaderView::current_page);
-                self.load_order18();
-            }
+            "acc.order" => self.order20(),
             "acc.alt" => self.open_alt18(),
-            _ => return ACCESS_LATER.contains(&cmd),
+            "acc.autotag" => self.autotag20(),
+            "acc.autotagField" => self.autotag_fields20(),
+            _ => return self.area20_command(cmd),
         }
         true
     }
@@ -521,6 +507,7 @@ impl EditorWindow {
                     Verdict::Fail => "pdfEditor18.fail",
                     Verdict::Look => "pdfEditor18.look",
                     Verdict::Fact => "pdfEditor18.fact",
+                    Verdict::Absent => "pdfEditor20.absent",
                 });
                 let mut detail = match f.detail.as_str() {
                     "+" => self.t("pdfEditor18.yes"),
@@ -658,7 +645,8 @@ impl EditorWindow {
             .t("pdfEditor18.summary")
             .replace("{{pass}}", &count(Verdict::Pass))
             .replace("{{fail}}", &count(Verdict::Fail))
-            .replace("{{look}}", &count(Verdict::Look));
+            .replace("{{look}}", &count(Verdict::Look))
+            .replace("{{absent}}", &count(Verdict::Absent));
         let rows = self.rows18(&list, "pdfEditor18.acc.");
         let t = |k: &str| self.t(k);
         let mut names = vec![t("pdfEditor18.cat.all")];
@@ -724,129 +712,7 @@ impl EditorWindow {
         s.into_bytes()
     }
 
-    // ---- Reading order and alternate text ------------------------------------------------
-
-    /// Read the tagged elements of the shown page and list them.
-    fn load_order18(&mut self) {
-        let page = self.c18.page;
-        let got = self.with_doc(|d| {
-            let nodes = d.structure();
-            if nodes.is_empty() {
-                return Ok(None);
-            }
-            let (text, _) = d.tagged_text(page)?;
-            let lines = nodes
-                .iter()
-                .enumerate()
-                .filter(|(i, n)| {
-                    n.content.iter().any(|c| c.0 == page)
-                        || (n.alt.is_some() && bo_pdfread::tag_page(&nodes, *i) == Some(page))
-                })
-                .map(|(_, n)| {
-                    let mut s: String = n
-                        .content
-                        .iter()
-                        .filter(|c| c.0 == page)
-                        .filter_map(|c| text.get(&c.1))
-                        .map(String::as_str)
-                        .collect();
-                    if let Some(a) = &n.alt {
-                        s = format!("[{a}] {s}");
-                    }
-                    (n.kind.clone(), s)
-                })
-                .collect::<Vec<_>>();
-            Ok(Some(lines))
-        });
-        match got {
-            Ok(Some(lines)) => {
-                self.c18.lines = lines;
-                self.c18.first = 0;
-                self.show_order18();
-            }
-            Ok(None) => {
-                let text = self.t("pdfEditor18.noTags");
-                self.message18("pdfEditor18.order", &text);
-            }
-            Err(e) => self.set_status(&e),
-        }
-    }
-
-    fn show_order18(&mut self) {
-        let n = self.r.view().map_or(1, crate::ReaderView::page_count);
-        let t = |k: &str| self.t(k);
-        let s = &self.c18;
-        let rows: Vec<Vec<String>> = s
-            .lines
-            .iter()
-            .enumerate()
-            .skip(s.first)
-            .take(ROWS)
-            .map(|(i, l)| vec![(i + 1).to_string(), l.0.clone(), l.1.clone()])
-            .collect();
-        let on = |b: bool| if b { On::Always } else { On::Never };
-        let head = t("pdfEditor18.orderPage")
-            .replace("{{page}}", &(s.page + 1).to_string())
-            .replace("{{pages}}", &n.to_string())
-            .replace("{{count}}", &s.lines.len().to_string());
-        let last = s.first + ROWS >= s.lines.len();
-        let c = vec![
-            label(20.0, 60.0, head),
-            Ctl::Table {
-                r: [20.0, 80.0, 595.0, 540.0],
-                cols: vec![
-                    ("#".into(), 45.0),
-                    (t("pdfEditor18.colTag"), 110.0),
-                    (t("pdfEditor18.colText"), 438.0),
-                ],
-                rows,
-            },
-            button(
-                "prev18",
-                [20.0, 640.0, 123.0, 33.0],
-                t("pdfEditor18.previous"),
-                on(s.first > 0 || s.page > 0),
-            ),
-            button(
-                "next18",
-                [155.0, 640.0, 123.0, 33.0],
-                t("pdfEditor18.next"),
-                on(!last || s.page + 1 < n),
-            ),
-            button(
-                "cancel",
-                [492.0, 640.0, 123.0, 33.0],
-                t("pdfReader.close"),
-                On::Always,
-            ),
-        ];
-        let f = Form::new(t("pdfEditor18.order"), (635.0, 693.0), c);
-        self.c18_open(f, Dlg18::Order);
-    }
-
-    fn turn_order18(&mut self, on: bool) {
-        self.form8.pop();
-        let n = self.r.view().map_or(1, crate::ReaderView::page_count);
-        let s = &mut self.c18;
-        if on && s.first + ROWS < s.lines.len() {
-            s.first += ROWS;
-        } else if !on && s.first > 0 {
-            s.first = s.first.saturating_sub(ROWS);
-        } else {
-            s.page = if on {
-                (s.page + 1).min(n.saturating_sub(1))
-            } else {
-                s.page.saturating_sub(1)
-            };
-            let page = s.page;
-            if let Some(v) = self.r.view_mut() {
-                v.go_to(page, None);
-            }
-            self.load_order18();
-            return;
-        }
-        self.show_order18();
-    }
+    // ---- Alternate text ------------------------------------------------------------------
 
     fn open_alt18(&mut self) {
         let Ok(nodes) = self.with_doc(|d| Ok(d.structure())) else {
@@ -940,6 +806,9 @@ impl EditorWindow {
 
     /// A button of these dialogs; false when it is not one of theirs.
     pub(crate) fn c18_button(&mut self, id: &str) -> bool {
+        if self.tags20_open() {
+            return self.tags20_button(id);
+        }
         let Some((f, FormWhat::C18(what))) = self.form8.last() else {
             return false;
         };
@@ -1006,7 +875,8 @@ impl EditorWindow {
                 self.form8.pop();
                 self.run("file.properties", &crate::editor_window::Estimate);
             }
-            ("prev18" | "next18", Dlg18::Order) => self.turn_order18(id == "next18"),
+            ("skip20", Dlg18::Setup) => self.setup20_skip(),
+            ("prev18" | "next18", Dlg18::Setup) => self.setup20_turn(id == "next18"),
             ("prev18" | "next18", Dlg18::Alt) => {
                 self.keep_alt18(&f);
                 self.form8.pop();
@@ -1025,6 +895,10 @@ impl EditorWindow {
 
     /// The category of Full Check changed: list its checks.
     pub(crate) fn c18_after_input(&mut self) {
+        if self.tags20_open() {
+            self.tags20_after_input();
+            return;
+        }
         let Some((f, FormWhat::C18(Dlg18::Access))) = self.form8.last() else {
             return;
         };
@@ -1058,7 +932,10 @@ impl EditorWindow {
                     self.edit_result(r);
                 }
             }
-            Dlg18::Preflight | Dlg18::Access | Dlg18::Order | Dlg18::Message => {}
+            Dlg18::Tags => self.tags20_ok(f),
+            Dlg18::ReadOption => self.read_option20_ok(f),
+            Dlg18::Setup => self.setup20_ok(f),
+            Dlg18::Preflight | Dlg18::Access | Dlg18::Message => {}
         }
     }
 }

@@ -208,6 +208,8 @@ pub(crate) struct Form {
     /// Round 11: the field Properties look (measured): drop-down lists #FDFDFD in #D2D2D2,
     /// list boxes framed #828790, Close the default button.
     pub light: bool,
+    /// Round 20: stands at the right edge and leaves the document in reach.
+    pub side: bool,
 }
 
 const WHITE: Rgba = Rgba(255, 255, 255, 255);
@@ -283,6 +285,7 @@ impl Form {
             all: false,
             nullable: Vec::new(),
             light: false,
+            side: false,
         }
     }
 
@@ -695,8 +698,12 @@ impl Form {
         let s = scale / 1.25;
         let q = |v: f32| (v * s).round();
         let (w, h) = (q(self.size.0), q(self.size.1));
-        let x0 = ((win.0 - w) / 2.0).round().max(0.0);
-        let y0 = ((win.1 - h) / 2.0).round().max(0.0);
+        let (left, top) = if self.side {
+            (win.0 - w - q(24.0), win.1 - h - q(40.0))
+        } else {
+            ((win.0 - w) / 2.0, (win.1 - h) / 2.0)
+        };
+        let (x0, y0) = (left.round().max(0.0), top.round().max(0.0));
         self.frame = [x0, y0, w, h];
         let at = |r: [f32; 4]| [x0 + q(r[0]), y0 + q(r[1]), q(r[2]), q(r[3])];
         let text = TextStyle {
@@ -708,7 +715,9 @@ impl Form {
         let typed = |t: &str| typed_w(t, text.size);
         let mut hits: Vec<([f32; 4], Hit)> = Vec::new();
         // Backdrop, shadow, frame, caption with the title and the close mark.
-        p.fill_rect(0.0, 0.0, win.0, win.1, Rgba(0, 0, 0, 40));
+        if !self.side {
+            p.fill_rect(0.0, 0.0, win.0, win.1, Rgba(0, 0, 0, 40));
+        }
         for (k, a) in [(3.0, 18u8), (2.0, 28), (1.0, 40)] {
             p.fill_rect(
                 x0 - k,

@@ -4,7 +4,7 @@
 //!
 //! - BlueDoc: the structure follows the document model — headings `H1`…`H6`
 //!   (outline level, ECMA-376 Part 1 §17.3.1.20), paragraphs `P`, numbered and
-//!   bulleted paragraphs (§17.9 numbering) as `L`/`LI`/`LBody`, tables
+//!   bulleted paragraphs (§17.9 numbering) as `L`/`LI`/`Lbl` + `LBody`, tables
 //!   `Table`/`TR`/`TH` (header rows, §17.4.49 tblHeader)/`TD`, pictures `Figure`
 //!   with `/Alt` from `wp:docPr/@descr` (§20.4.2.5), text boxes and notes; page
 //!   headers and footers are artifacts. Bookmarks come from the headings.
@@ -176,8 +176,16 @@ fn close_lists(stack: &mut ListStack, level: Option<u8>, out: &mut Vec<StructNod
         let Some((_, list)) = stack.pop() else { break };
         match stack.last_mut() {
             Some((_, parent)) => match parent.kids.last_mut() {
+                // A nested list is part of the body of its item (§14.8.4.3.3).
                 Some(StructKid::Node(li)) if li.role == Role::LI => {
-                    li.kids.push(StructKid::Node(list));
+                    let body = li
+                        .kids
+                        .iter()
+                        .rposition(|k| matches!(k, StructKid::Node(n) if n.role == Role::LBody));
+                    match body.map(|k| &mut li.kids[k]) {
+                        Some(StructKid::Node(n)) => n.kids.push(StructKid::Node(list)),
+                        _ => li.kids.push(StructKid::Node(list)),
+                    }
                 }
                 _ => parent.kids.push(StructKid::Node(list)),
             },
@@ -186,8 +194,29 @@ fn close_lists(stack: &mut ListStack, level: Option<u8>, out: &mut Vec<StructNod
     }
 }
 
+/// End of the number or bullet at the start of `range`: its first glyph run, when that is not
+/// the paragraph's own text (§17.9 numbering is drawn before it).
+fn label_end(
+    pages: &[PageList],
+    p: &bo_model::Paragraph,
+    (page, start, end): (usize, usize, usize),
+) -> Option<usize> {
+    let Some(bo_render::Command::Glyphs { text, .. }) = pages.get(page)?.commands.get(start) else {
+        return None;
+    };
+    let solid = |s: &str| s.split_whitespace().collect::<String>();
+    let own = solid(&p.plain_text());
+    let label = solid(text);
+    let line = solid(&range_text(&pages[page], start, end));
+    // What follows the label on the line is where the paragraph's own text begins.
+    let rest: String = line.strip_prefix(&label)?.chars().take(6).collect();
+    (!label.is_empty() && own.starts_with(&rest) && !(rest.is_empty() && own == label))
+        .then_some(start + 1)
+}
+
 struct DocTree<'a> {
     doc: &'a Document,
+    pages: &'a [PageList],
     contents: Contents,
     next: u32,
 }
@@ -202,14 +231,22 @@ impl DocTree<'_> {
                     self.next += 1;
                     let level = bo_edit::fields::outline_level(self.doc, p);
                     let num = bo_layout::para_props(self.doc, p).num;
-                    let text = self.contents.body.remove(&id).unwrap_or_default();
+                    let mut text = self.contents.body.remove(&id).unwrap_or_default();
                     let figures = self.contents.figures.remove(&id).unwrap_or_default();
                     let mut nodes = Vec::new();
+                    let mut label = None;
                     let role = match level {
                         Some(l) => Role::H(l.saturating_add(1).min(6)),
                         None if num.is_some() => Role::LBody,
                         None => Role::P,
                     };
+                    if let (Role::LBody, Some(r)) = (role, text.first_mut()) {
+                        if let Some(end) = label_end(self.pages, p, *r) {
+                            label = Some(with_content(Role::Lbl, &[(r.0, r.1, end)]));
+                            r.1 = end;
+                        }
+                    }
+                    text.retain(|r| r.1 < r.2);
                     let mut node = with_content(role, &text);
                     for (alt, page, s, e) in figures {
                         let mut f = with_content(Role::Figure, &[(page, s, e)]);
@@ -243,6 +280,7 @@ impl DocTree<'_> {
                             lists.push((n.ilvl, StructNode::new(Role::L)));
                         }
                         let mut li = StructNode::new(Role::LI);
+                        li.kids.extend(label.map(StructKid::Node));
                         li.kids.extend(nodes.into_iter().map(StructKid::Node));
                         if let Some((_, l)) = lists.last_mut() {
                             l.kids.push(StructKid::Node(li));
@@ -277,9 +315,14 @@ impl DocTree<'_> {
 }
 
 /// Logical structure of a laid-out document (children of `/Document`).
-pub(crate) fn doc_structure(doc: &Document, spans: &[Vec<CommandSpan>]) -> Vec<StructNode> {
+pub(crate) fn doc_structure(
+    doc: &Document,
+    spans: &[Vec<CommandSpan>],
+    pages: &[PageList],
+) -> Vec<StructNode> {
     let mut t = DocTree {
         doc,
+        pages,
         contents: collect(doc, spans),
         next: 0,
     };
@@ -391,7 +434,7 @@ impl Engine {
         }
         opts.lang = doc_lang(doc);
         if choices.tagged {
-            opts.structure = Some(doc_structure(doc, &spans));
+            opts.structure = Some(doc_structure(doc, &spans, &list.pages));
         }
         if choices.bookmarks {
             // Position of each body paragraph's first line.

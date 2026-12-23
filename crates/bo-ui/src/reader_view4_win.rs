@@ -123,23 +123,8 @@ impl ReaderWindow {
                 let r = self.control_rect("menu.read").unwrap_or([0.0; 4]);
                 self.menu = Some((self.reader_menu(items, r), "menu.read"));
             }
-            "read.page" | "read.from" => {
-                let Some(t) = self.tabs.get_mut(self.active) else {
-                    return true;
-                };
-                let first = t.view.current_page();
-                let last = if cmd == "read.page" {
-                    first
-                } else {
-                    t.view.page_count().saturating_sub(1)
-                };
-                let mut text = String::new();
-                for i in first..=last {
-                    if let Some(layer) = t.view.text(i) {
-                        text.push_str(&layer.text());
-                        text.push('\n');
-                    }
-                }
+            "read.page" | "read.from" | "read.option20" => {
+                let text = self.start_reading11(cmd);
                 self.view4.reading = true;
                 self.view4.paused = false;
                 self.requests.push(ReaderRequest::Speak {

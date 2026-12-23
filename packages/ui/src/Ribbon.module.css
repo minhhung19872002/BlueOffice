@@ -1,5 +1,4 @@
 .ribbon {
-  /* Opaque surface; see-through over Mica on the Windows desktop (theme.css, ADR-0016). */
   background: var(--bo-ribbon-bg, var(--bo-surface));
   border-bottom: 1px solid var(--bo-border);
 }
@@ -7,7 +6,7 @@
 .tabStrip {
   display: flex;
   align-items: center;
-  /* Tabs continue the title bar's chrome band (app accent, or Mica). */
+  /* Tabs continue the title bar's chrome band (the app accent; page grey on the web). */
   background: var(--bo-chrome-band-bg, var(--bo-app-accent-strong));
   min-width: 0;
 }
@@ -59,12 +58,9 @@
   cursor: pointer;
   padding: 7px 14px 6px;
   color: var(--bo-chrome-band-text, var(--bo-app-accent-on));
-  opacity: 0.9;
   border-radius: var(--bo-radius) var(--bo-radius) 0 0;
   font-size: var(--bo-font-size-13, 13px);
-  transition:
-    background-color var(--bo-duration-fast, 120ms) var(--bo-ease, ease),
-    opacity var(--bo-duration-fast, 120ms) var(--bo-ease, ease);
+  transition: background-color var(--bo-duration-fast, 120ms) var(--bo-ease, ease);
   flex: none;
 }
 
@@ -73,30 +69,11 @@
   font-weight: 600;
 }
 
-/* Over Mica the band is neutral, so the File tab carries the app accent as a fill (UI prompt §5:
-   "tab Tệp (màu nhấn)"); on-accent text keeps 4.5:1 (tokens.test.ts). */
-:global(:root[data-backdrop='mica']) .fileTab {
-  margin: 3px 0;
-  padding-top: 4px;
-  padding-bottom: 4px;
-  border-radius: var(--bo-radius);
-  background: var(--bo-app-accent-strong);
-  color: var(--bo-app-accent-on);
-  opacity: 1;
-}
-/* The selected tab over Mica: an accent underline (its background is the see-through ribbon). */
-:global(:root[data-backdrop='mica']) .tab[data-state='active']:not([data-context]) {
-  box-shadow: inset 0 -2px 0 var(--bo-app-accent);
-}
-:global(:root[data-backdrop='mica']) .fileTab:hover {
-  background: var(--bo-app-accent-strong);
-  box-shadow: inset 0 0 0 1px var(--bo-app-accent-on);
-}
-
 /* Light chrome (web, theme.css): the selected tab is bold with an accent underline, the File
    tab is a plain tab, and the commands are a white rounded card over the grey band. */
 :global(:root[data-chrome='light']) .tab[data-state='active']:not([data-context]) {
   background: transparent;
+  color: var(--bo-text);
   font-weight: 600;
   box-shadow: inset 0 -3px 0 var(--bo-app-accent);
 }
@@ -112,19 +89,17 @@
 }
 
 .fileTab:focus-visible {
-  outline: 2px solid var(--bo-focus);
+  outline: 2px solid var(--bo-chrome-band-focus, var(--bo-focus));
   outline-offset: -2px;
 }
 
 .tab:hover {
-  opacity: 1;
   background: var(--bo-chrome-band-hover, rgb(255 255 255 / 8%));
 }
 
 .tab[data-state='active'] {
-  opacity: 1;
   background: var(--bo-chrome-tab-active-bg, var(--bo-surface));
-  color: var(--bo-text);
+  color: var(--bo-app-accent-text);
   font-weight: 600;
 }
 
@@ -624,8 +599,12 @@
 
 .modeButton:focus-visible,
 .tab:focus-visible {
-  outline: 2px solid var(--bo-focus);
+  outline: 2px solid var(--bo-chrome-band-focus, var(--bo-focus));
   outline-offset: -2px;
+}
+/* The selected tab is on the page colour, not on the band. */
+.tab[data-state='active']:focus-visible {
+  outline-color: var(--bo-focus);
 }
 
 .body {

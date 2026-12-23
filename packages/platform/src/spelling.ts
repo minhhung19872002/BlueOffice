@@ -103,8 +103,19 @@ export interface SlideSpellMark {
   id: number;
 }
 
+/** What lies over a shape: SVG path data of the opaque areas in front of it (slide points). */
+export interface SlideCover {
+  id: number;
+  d: string;
+}
+export interface SlideCoversAnswer {
+  slideCovers?: SlideCover[];
+}
+
 /** BlueSlide spelling commands (`EngineHost.slideCommand`). */
 export type SlideSpellCommand =
+  /** → `SlideCoversAnswer`: only the shapes with something over them. */
+  | { cmd: 'slideCovers'; slide: number; ids: number[] }
   /** → `{ slideSpell: { marks: SlideSpellMark[] } }`. */
   | { cmd: 'slideSpelling'; slide?: number }
   /** → `{ slideSpell: { hit: SlideIssue | null } }`. */

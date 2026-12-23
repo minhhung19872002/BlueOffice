@@ -181,6 +181,12 @@ test('prompts of a new slide, the Paragraph dialog, Format Shape and Replace Fon
   await page.keyboard.press('Control+z');
   await expect(inserts).toHaveCount(1);
   await expect(page.getByTestId('selection-box')).toHaveCount(0);
+  // So does a diagram.
+  await inserts.locator('[data-insert="diagram"]').click();
+  await page.getByTestId('smartart-ok').click();
+  await expect(inserts).toHaveCount(0);
+  await page.keyboard.press('Control+z');
+  await expect(inserts).toHaveCount(1);
   // Never in the thumbnails.
   await expect(
     page.locator('[data-testid^="thumb-"] [data-testid="placeholder-prompt"]'),
@@ -196,7 +202,13 @@ test('prompts of a new slide, the Paragraph dialog, Format Shape and Replace Fon
   await expect(page.getByTestId('paragraph-dialog')).toHaveCount(0);
   await expect(page.getByTestId('selection-box')).toHaveCount(1);
   await cmd(page, 'format.paragraphDialog').click();
-  await page.getByTestId('paragraph-align').selectOption('right');
+  await page.getByTestId('paragraph-align').selectOption('distribute');
+  await page.getByTestId('paragraph-tabs').click();
+  await page.getByTestId('slide-tabs-pos').fill('1.5');
+  await page.getByTestId('slide-tabs-decimal').click();
+  await page.getByTestId('slide-tabs-set').click();
+  await expect(page.getByTestId('slide-tabs-list').locator('option')).toHaveCount(1);
+  await page.getByTestId('slide-tabs-ok').click();
   await changes(page, () => page.getByTestId('paragraph-ok').click());
 
   await fromMenu(page, 'edit.replace', 'edit.replaceFonts');

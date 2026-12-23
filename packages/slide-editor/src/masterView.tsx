@@ -19,11 +19,13 @@ import {
   type SlideSizeMode,
 } from '@blueoffice/platform';
 import { Dialog, type RibbonTab } from '@blueoffice/ui';
+import { ShapeColorMenu, type PaletteLoader } from './format/ShapeColorMenu';
 import {
   Copy,
   FilePlus,
   Image,
   LayoutTemplate,
+  PaintBucket,
   Paintbrush,
   PanelTop,
   Pencil,
@@ -219,31 +221,6 @@ type Item = (
   checked?: boolean,
 ) => RibbonTab['groups'][number]['items'][number];
 
-/** Background colour picker shown in the ribbon. */
-export function BackgroundColor({
-  label,
-  onPick,
-  testId,
-}: {
-  label: string;
-  onPick: (hex: string) => void;
-  testId: string;
-}) {
-  return (
-    <label className={styles.colorPick}>
-      <Paintbrush size={16} aria-hidden="true" />
-      <span>{label}</span>
-      <input
-        type="color"
-        data-testid={testId}
-        aria-label={label}
-        defaultValue="#ffffff"
-        onChange={(e) => onPick(e.target.value.slice(1).toUpperCase())}
-      />
-    </label>
-  );
-}
-
 const PH_ICONS: Record<SlidePlaceholderKind, ReactNode> = {
   content: <SquareDashed size={16} />,
   text: <Type size={16} />,
@@ -261,6 +238,7 @@ export function masterTab(
   item: Item,
   state: MasterState,
   run: (cmd: SlideCommand) => void,
+  palette: PaletteLoader = () => Promise.resolve(null),
 ): RibbonTab {
   const sm = 'small' as const;
   const toggle = (base: string, on: boolean | undefined, label: string, icon: ReactNode) =>
@@ -324,14 +302,30 @@ export function masterTab(
             id: 'master.backgroundColor',
             label: t('slideEditor.design.background'),
             onSelect: () => undefined,
-            render: (
-              <BackgroundColor
-                label={t('slideEditor.design.background')}
-                testId="master-background"
-                onPick={(color) => run({ cmd: 'setBackground', color })}
+            icon: <Paintbrush size={18} />,
+            size: 'large',
+            menuOnly: true,
+            enabled: item('design.resetBackground', '', null).enabled,
+            menu: [
+              item('design.resetBackground', t('slideEditor.design.resetBackground'), null),
+              item('design.formatBackground', t('slideFormat.formatBackgroundMenu'), null),
+            ],
+            menuContent: (close) => (
+              <ShapeColorMenu
+                load={palette}
+                onPick={(color) => {
+                  close();
+                  if (color) run({ cmd: 'setBackgroundPaint', fill: { kind: 'solid', color } });
+                }}
               />
             ),
           },
+          item(
+            'design.formatBackground',
+            t('slideFormat.formatBackground'),
+            <PaintBucket size={16} />,
+            sm,
+          ),
           item(
             'design.resetBackground',
             t('slideEditor.design.resetBackground'),

@@ -9,6 +9,7 @@ import {
   sheetRibbonTabs,
   type TabContext,
 } from '../src/ribbonTabs';
+import { SHEET_LESSONS } from '../src/lessons';
 import { CHART_TYPES } from '../src/dialogs';
 
 function tabs(patch: Partial<TabContext> = {}, language: 'en-US' | 'vi-VN' = 'en-US') {
@@ -17,6 +18,7 @@ function tabs(patch: Partial<TabContext> = {}, language: 'en-US' | 'vi-VN' = 'en
     t: (key, options) => i18n.t(key, options ?? {}),
     item: (id, label, icon, size) => ({ id, label, icon, size, onSelect: () => undefined }),
     host: {} as TabContext['host'],
+    updates: false,
     sheet: 0,
     revision: 0,
     exec: () => Promise.resolve(null),
@@ -42,6 +44,23 @@ const find = (id: string, patch?: Partial<TabContext>): RibbonItem =>
     .find((i) => i.id === id)!;
 
 describe('ribbon tabs after Home', () => {
+  it('Help offers what is new only where the app can look for updates', () => {
+    const ids = (updates: boolean) =>
+      tabs({ updates })
+        .find((x) => x.id === 'help')!
+        .groups.flatMap((g) => g.items.map((i) => i.id));
+    expect(ids(false)).toEqual(['help.search', 'options.shortcuts', 'help.training']);
+    expect(ids(true)).toEqual([...ids(false), 'file.checkUpdates']);
+  });
+
+  it('every lesson step has a text', () => {
+    // Both languages carry the same keys (checked in packages/i18n).
+    const i18n = createI18n('en-US');
+    for (const [lesson, steps] of Object.entries(SHEET_LESSONS))
+      for (const key of ['title', ...steps.map((id) => id.replaceAll('.', '_'))])
+        expect(i18n.exists(`training.lessons.${lesson}.${key}`), `${lesson}.${key}`).toBe(true);
+  });
+
   it('come in the order of the desktop spreadsheet', () => {
     expect(tabs().map((x) => x.label)).toEqual([
       'Insert',
@@ -51,6 +70,7 @@ describe('ribbon tabs after Home', () => {
       'Review',
       'View',
       'Developer',
+      'Help',
     ]);
     expect(groupsOf('data')).toEqual([
       'Get & Transform Data',

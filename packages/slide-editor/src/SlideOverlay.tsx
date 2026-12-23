@@ -3,6 +3,7 @@ import type {
   HandleKind,
   SlideBox,
   SlideCommand,
+  SlideCover,
   SlideEditResult,
   SlidePreview,
   SlideRect,
@@ -32,6 +33,7 @@ import {
   wordRange,
 } from './editing';
 import { nearestSite } from './editPoints';
+import { CoverMasks, coverMask } from './covers';
 import { PlaceholderPrompts, type PromptInsert } from './prompts';
 import shapeStyles from './shapeFormat.module.css';
 import styles from './SlideEditor.module.css';
@@ -88,6 +90,8 @@ export interface SlideOverlayProps {
   onTextShortcut?: (e: KeyboardEvent) => boolean;
   /** Ctrl+Enter in the edited text: the next text placeholder, or a new slide. */
   onNextPlaceholder?: () => void;
+  /** What lies over the empty placeholders. */
+  covers?: readonly SlideCover[];
   /** A button of an empty placeholder (picture, chart, table). */
   onPromptInsert?: (what: PromptInsert, placeholder: number, button: DOMRect) => void;
   /** Mouse-up after selecting text in the edited shape (viewport point; mini toolbar). */
@@ -177,6 +181,7 @@ export function SlideOverlay({
   onExitEdit,
   onTextShortcut,
   onNextPlaceholder,
+  covers,
   onPromptInsert,
   onTextSelectEnd,
   label,
@@ -776,13 +781,21 @@ export function SlideOverlay({
               </g>
             );
           })}
-        {edit?.placeholders.map((b, i) => boxRect(b, styles.placeholder, `ph${i}`))}
+        {covers && (
+          <CoverMasks covers={covers} layer="ph" width={slide.width} height={slide.height} />
+        )}
+        {edit?.placeholders.map((b, i) => (
+          <g key={`ph${i}`} mask={coverMask(covers, 'ph', edit.placeholderShapes?.[i])}>
+            {boxRect(b, styles.placeholder)}
+          </g>
+        ))}
         {edit && (
           <PlaceholderPrompts
             t={t}
             edit={edit}
             editing={editing && !editing.cell ? editing.rect : null}
             scale={width / slide.width}
+            covers={covers}
             onInsert={onPromptInsert}
           />
         )}
@@ -1082,10 +1095,13 @@ function TextEditor({
   // the effect that follows the engine may run after a later keystroke was already answered,
   // so an echo of an earlier keystroke must not replace what is in the textarea now.
   const sent = useRef<string[]>([]);
-  const engineTextNow = useRef<string | undefined>(textEdit?.text);
+  // Until the engine answers, its text is the one the editor opened with: the key that opened a
+  // new text box is sent at once, and the answer to the opening (still without it) may be
+  // followed late.
+  const engineTextNow = useRef<string>(textEdit?.text ?? editing.text);
   const latestEngineText = textEdit?.text;
   useEffect(() => {
-    engineTextNow.current = latestEngineText;
+    if (latestEngineText !== undefined) engineTextNow.current = latestEngineText;
   }, [latestEngineText]);
   useEffect(
     () => () => {
@@ -1111,7 +1127,7 @@ function TextEditor({
     const ta = ref.current;
     if (!ta) return;
     touched.current = true;
-    if (engineTextNow.current !== undefined && engineTextNow.current !== fromEditorText(ta.value))
+    if (engineTextNow.current !== fromEditorText(ta.value))
       staleText.current = engineTextNow.current;
     inflight.current += 1;
     sent.current = [...sent.current.slice(-63), fromEditorText(ta.value)];

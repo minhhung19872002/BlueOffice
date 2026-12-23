@@ -1,0 +1,120 @@
+import { expect, test, type Page } from '@playwright/test';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+// tests/corpus/sheet/drawing-objects-1.xlsx: a picture (kept in proportion), an unfilled
+// rectangle, a free form, a line, a hidden shape and a group with a picture.
+const file = join(
+  dirname(fileURLToPath(import.meta.url)),
+  '../../corpus/sheet/drawing-objects-1.xlsx',
+);
+
+async function openFile(page: Page, path: string) {
+  const chooser = page.waitForEvent('filechooser');
+  await page.keyboard.press('Control+o');
+  await (await chooser).setFiles(path);
+}
+
+const frame = (page: Page) => page.getByTestId('shape-selection');
+const boxOf = async (page: Page) => (await frame(page).boundingBox())!;
+
+/** Screen point of a place on the grid given in points of the sheet (heads included). */
+async function at(page: Page, x: number, y: number): Promise<[number, number]> {
+  const c = (await page.getByTestId('sheet-canvas').boundingBox())!;
+  return [c.x + (x * 96) / 72, c.y + (y * 96) / 72];
+}
+
+const near = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThan(1.6);
+
+test('pictures and shapes of a file: select, move, size, order and delete', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.goto('/sheet');
+  await expect(page.getByTestId('sheet-canvas')).toHaveAttribute('data-rendered', /\d+/);
+  await openFile(page, file);
+  await expect(page.getByLabel('Name box')).toHaveValue('A1');
+  // The picture is over B2:C6.
+  const [px, py] = await at(page, 130, 60);
+  await expect
+    .poll(async () => {
+      await page.mouse.click(px, py);
+      return frame(page).count();
+    })
+    .toBe(1);
+  await expect(frame(page)).toHaveAccessibleName('Logo & co');
+  const was = await boxOf(page);
+
+  // Dragged to the point, not to a cell.
+  await page.mouse.move(px, py);
+  await page.mouse.down();
+  await page.mouse.move(px + 20, py + 5);
+  await page.mouse.move(px + 37, py + 11);
+  await page.mouse.up();
+  await expect.poll(async () => Math.round((await boxOf(page)).x - was.x)).toBe(37);
+  let now = await boxOf(page);
+  near(now.y, was.y + 11);
+  near(now.width, was.width);
+
+  // A corner keeps the picture's proportions.
+  const corner = page.locator('[data-handle="1,1"]');
+  const c = (await corner.boundingBox())!;
+  await page.mouse.move(c.x + 5, c.y + 5);
+  await page.mouse.down();
+  await page.mouse.move(c.x + 25, c.y + 8);
+  await page.mouse.move(c.x + 45, c.y + 8);
+  await page.mouse.up();
+  await expect.poll(async () => (await boxOf(page)).width - now.width).toBeGreaterThan(38);
+  const sized = await boxOf(page);
+  near(sized.width / sized.height, now.width / now.height);
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => Math.round((await boxOf(page)).width - now.width)).toBe(0);
+
+  // Arrow keys move it; Escape gives them back to the cells.
+  now = await boxOf(page);
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(async () => Math.round((await boxOf(page)).x - now.x)).toBe(1);
+
+  // Order and deletion from the ribbon and the keyboard.
+  await page.locator('[role="tab"][data-tab="page"]').click();
+  await expect(page.locator('[data-command="arrange.forward"]').first()).toBeEnabled();
+  await page.locator('[data-command="arrange.forward"]').first().click();
+  await expect(frame(page)).toHaveAccessibleName('Logo & co');
+  await page.keyboard.press('Delete');
+  await expect(frame(page)).toHaveCount(0);
+  await page.keyboard.press('Control+z');
+  await page.mouse.click(px + 40, py + 15);
+  await expect(frame(page)).toHaveAccessibleName('Logo & co');
+  await page.keyboard.press('Escape');
+  await expect(frame(page)).toHaveCount(0);
+  await expect(page.locator('[data-command="arrange.forward"]').first()).toBeDisabled();
+
+  // The right button selects and shows the menu of an object.
+  await page.mouse.click(px + 40, py + 15, { button: 'right' });
+  await expect(frame(page)).toHaveCount(1);
+  const menu = page.getByRole('menu');
+  await expect(menu).toBeVisible();
+  await expect(menu.getByRole('menuitem')).toHaveCount(5);
+  await page.keyboard.press('Escape');
+
+  // Saved and opened again: the picture is where it was put.
+  const placed = await boxOf(page);
+  const download = page.waitForEvent('download');
+  await page.keyboard.press('Control+s');
+  const saved = test.info().outputPath('saved.xlsx');
+  await (await download).saveAs(saved);
+  await page.reload();
+  await expect(page.getByTestId('sheet-canvas')).toHaveAttribute('data-rendered', /\d+/);
+  await openFile(page, saved);
+  await expect
+    .poll(async () => {
+      await page.mouse.click(px + 40, py + 15);
+      return frame(page).count();
+    })
+    .toBe(1);
+  const back = await boxOf(page);
+  near(back.x, placed.x);
+  near(back.y, placed.y);
+  near(back.width, placed.width);
+  expect(errors).toEqual([]);
+});

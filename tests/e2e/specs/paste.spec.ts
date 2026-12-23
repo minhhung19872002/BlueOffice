@@ -151,7 +151,7 @@ test('BlueSlide: paste options for copied shapes', async ({ page }) => {
   await page.getByRole('button', { name: 'Mở', exact: true }).click();
   await (await chooser).setFiles(deck);
   await expect(page.getByTestId('slide-overlay')).toBeVisible();
-  await page.getByRole('button', { name: '+ Thêm slide' }).click();
+  await page.keyboard.press('Control+m');
   await page.getByRole('tab', { name: 'Chèn' }).click();
   await page.getByRole('button', { name: 'Hộp văn bản' }).click();
   // The button arms the drawing pointer; Enter puts the object in the middle of the slide.

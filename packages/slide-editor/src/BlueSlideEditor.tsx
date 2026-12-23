@@ -245,6 +245,8 @@ import {
 } from './chartStyles';
 import { SlideCheckDocumentDialog } from './inspect';
 import { SlideController } from './controller';
+import { NotesPane } from './NotesPane';
+import { useSlideCovers } from './covers';
 import { SlideSpellDialog, SlideSpellLayer, useSlideSpelling } from './spelling';
 import { SlideVersionsPane } from './compareVersions';
 import { useAlbumTools } from './album/useAlbumTools';
@@ -356,6 +358,7 @@ import { SlideStageMirror, ThumbDescription, thumbLabel, useSlideOutline } from 
 import { DesignIdeasPane } from './designIdeas';
 import { FormatShapePane } from './format/FormatShapePane';
 import type { PaletteLoader } from './format/ShapeColorMenu';
+import { BackgroundPane } from './format/BackgroundPane';
 import { ParagraphDialog, ReplaceFontsDialog } from './formatDialogs';
 import { registerStyleTools, shapeStyleGroups, type GalleryLoader } from './styleTools';
 import { SlideTraining, helpTab, recordTab } from './recordHelpTabs';
@@ -791,7 +794,8 @@ function SlideEditorInner({
   const [commentsOpen, setCommentsOpen] = useState(false);
   /** Symbol picker panel (inserts into the text being edited, else a new text box). */
   const [symbolsOpen, setSymbolsOpen] = useState(false);
-  const [iconsOpen, setIconsOpen] = useState(false);
+  // `placeholder`: the empty one the icon goes into.
+  const [iconsOpen, setIconsOpen] = useState<{ placeholder?: number } | null>(null);
   const [checkOpen, setCheckOpen] = useState(false);
   /** Version history / compare versions pane (CORE-VERSION-001). */
   const [versionsOpen, setVersionsOpen] = useState(false);
@@ -867,6 +871,8 @@ function SlideEditorInner({
   const [smartArtDialog, setSmartArtDialog] = useState<{
     mode: 'insert' | 'edit';
     initial: SmartArtDraft;
+    /** The empty placeholder the diagram goes into. */
+    placeholder?: number;
   } | null>(null);
   /** The diagram node whose text is edited on the canvas (CORE-SMART-004). */
   const [nodeEdit, setNodeEdit] = useState<SlideSmartArtNode | null>(null);
@@ -993,6 +999,12 @@ function SlideEditorInner({
   // Spelling of the shown slide and of the whole deck (CORE-SPELL-006).
   const spelling = useSlideSpelling(engine, edit, current, count > 0);
   const { setDialog: setSpellDialog, toggle: toggleSpelling, asYouType } = spelling;
+  const covers = useSlideCovers(engine, edit, current, [
+    ...(edit?.placeholderShapes ?? []),
+    ...spelling.marks.map((m) => m.id),
+  ]);
+  // Cut and Copy take the slides when the slide panel was used last, shapes otherwise.
+  const [panelUsed, setPanelUsed] = useState(false);
   // Chart Design gallery of the selected chart (CORE-CHART-007), loaded when a menu opens.
   const loadGallery = useMemo(() => slideGalleryLoader((cmd) => ctrl.run(cmd)), [ctrl]);
   const [saveTemplate, setSaveTemplate] = useState(false);
@@ -2079,14 +2091,17 @@ function SlideEditorInner({
     const s = ctrl.last?.smartart;
     if (s) setSmartArtDialog({ mode: 'edit', initial: s });
   }, [ctrl]);
-  const applySmartArt = useCallback(
-    (d: SmartArtDraft) => {
-      const mode = smartArtDialog?.mode;
-      setSmartArtDialog(null);
-      if (mode === 'insert') run({ cmd: 'insertSmartArt', ...d });
-      else run({ cmd: 'setSmartArt', ...d });
-    },
-    [smartArtDialog, run],
+  const newDiagram = useCallback(
+    (): SmartArtDraft => ({
+      layout: 'process',
+      colors: 'colorful',
+      style: 'fill',
+      items: [1, 2, 3].map((n) => ({
+        text: t('slideEditor.smartart.sampleItem', { n }),
+        level: 0,
+      })),
+    }),
+    [t],
   );
   // SmartArt Design tab + text pane (CORE-SMART-004): each action is one `setSmartArt`.
   const smartId = edit?.smartart?.id ?? null;
@@ -2181,6 +2196,24 @@ function SlideEditorInner({
     },
     [ctrl, fail],
   );
+  const applySmartArt = useCallback(
+    (d: SmartArtDraft) => {
+      const at = smartArtDialog;
+      setSmartArtDialog(null);
+      if (at?.mode === 'insert')
+        insertInto(at.placeholder, () => {
+          // Laid out for the size it will have.
+          const s = ctrl.last;
+          const i =
+            at.placeholder === undefined ? -1 : (s?.placeholderIds ?? []).indexOf(at.placeholder);
+          const b = s?.placeholders[i];
+          const rect = b && { x: b.cx - b.w / 2, y: b.cy - b.h / 2, w: b.w, h: b.h };
+          return ctrl.run({ cmd: 'insertSmartArt', ...d, ...(rect && { rect }) });
+        });
+      else run({ cmd: 'setSmartArt', ...d });
+    },
+    [smartArtDialog, run, ctrl, insertInto],
+  );
   /** Insert › Picture, or the button of a placeholder. */
   const insertPictureFile = useCallback(
     async (placeholder?: number) => {
@@ -2200,15 +2233,29 @@ function SlideEditorInner({
       if (what === 'picture') insertPictureFile(placeholder).catch(fail);
       else if (what === 'chart')
         setChartDialog({ mode: 'insert', initial: newChart(), placeholder });
+      else if (what === 'diagram')
+        setSmartArtDialog({ mode: 'insert', initial: newDiagram(), placeholder });
+      else if (what === 'icon') setIconsOpen({ placeholder });
+      else if (what === 'video')
+        platform.files
+          .openFile(VIDEO_FILES)
+          .then((f) => f && insertInto(placeholder, () => ctrl.insertPicture(f.bytes, f.name)))
+          .catch(fail);
       else setTablePick({ x: button.left, y: button.bottom + 2, placeholder });
     },
-    [fail, insertPictureFile, newChart],
+    [fail, insertPictureFile, newChart, newDiagram, insertInto, ctrl, platform],
   );
   /** Picture of a shape's fill. */
   const pickPictureData = useCallback(async () => {
     const f = await platform.files.openFile(['.png', '.jpg', '.jpeg', '.gif']);
     return f ? pictureBase64(f.bytes) : null;
   }, [platform]);
+  const clipboardPicture = useCallback(async () => {
+    const read = platform.clipboard.read?.bind(platform.clipboard);
+    const c = read ? await read().catch(() => null) : null;
+    if (!c?.image) setStatus(t('slideFormat.noClipboardPicture'));
+    return c?.image ? pictureBase64(c.image) : null;
+  }, [platform, setStatus, t]);
   const openChart = useCallback(() => {
     const c = ctrl.last?.chart;
     if (c) setChartDialog({ mode: 'edit', initial: chartDraftOf(c) });
@@ -3100,7 +3147,7 @@ function SlideEditorInner({
     const inThumbs = () => !!document.activeElement?.closest('[data-slide-thumbs]');
     const copyCmd = (cut: boolean) => (s: SlideEditorState) =>
       guard(async () => {
-        if (inThumbs()) {
+        if (inThumbs() || (panelUsed && !s.hasSelection)) {
           await ctrl.copy(
             { cmd: cut ? 'cutSlides' : 'copySlides', indices: selectedSlides() },
             toSystem,
@@ -3373,6 +3420,15 @@ function SlideEditorInner({
       isChecked: () => formatOpen,
       run: () => setFormatOpen((o) => !o),
     });
+    // The pane shows the background while no object is selected.
+    reg.register({
+      id: 'design.formatBackground',
+      isEnabled: (s) => s.hasDeck && !s.pageMaster,
+      run: () => {
+        run({ cmd: 'select', ids: [] });
+        setFormatOpen(true);
+      },
+    });
     reg.register({
       id: 'edit.replaceFonts',
       isEnabled: deck,
@@ -3499,7 +3555,7 @@ function SlideEditorInner({
       });
     }
     reg.register({ id: 'insert.symbol', isEnabled: deck, run: async () => setSymbolsOpen(true) });
-    reg.register({ id: 'insert.icon', isEnabled: deck, run: async () => setIconsOpen(true) });
+    reg.register({ id: 'insert.icon', isEnabled: deck, run: async () => setIconsOpen({}) });
     reg.register({
       id: 'review.checkDocument',
       isEnabled: deck,
@@ -3849,19 +3905,7 @@ function SlideEditorInner({
     reg.register({
       id: 'insert.smartart',
       isEnabled: deck,
-      run: () =>
-        setSmartArtDialog({
-          mode: 'insert',
-          initial: {
-            layout: 'process',
-            colors: 'colorful',
-            style: 'fill',
-            items: [1, 2, 3].map((n) => ({
-              text: t('slideEditor.smartart.sampleItem', { n }),
-              level: 0,
-            })),
-          },
-        }),
+      run: () => setSmartArtDialog({ mode: 'insert', initial: newDiagram() }),
     });
     const smart = (s: SlideEditorState) => !!s.isSmartArt;
     reg.register({ id: 'smartart.edit', isEnabled: smart, run: openSmartArt });
@@ -4022,6 +4066,7 @@ function SlideEditorInner({
     reusePaneOpen,
     scriptOpen,
     newChart,
+    newDiagram,
     openSmartArt,
     smartApi,
     openChart,
@@ -4032,6 +4077,7 @@ function SlideEditorInner({
     objectHub,
     setSpellDialog,
     toggleSpelling,
+    panelUsed,
     asYouType,
     mediaHub,
     drawHub,
@@ -4781,12 +4827,13 @@ function SlideEditorInner({
       updates: !!platform.updates,
     };
     return [
-      ...(state.masterView ? [masterTab(t, item, state, run)] : []),
+      ...(state.masterView ? [masterTab(t, item, state, run, rc.palette)] : []),
       ...(state.pageMaster ? [pageMasterTab(t, item, state.pageMaster)] : []),
       stacked(
         homeTab(rc, {
           desktop: platform.kind === 'desktop',
           painterOn: !!painter,
+          canCopy: state.hasSelection || panelUsed,
           fontBox: fontBox('slide-font'),
           sizeBox: sizeBox('slide-font-size'),
           lineSpacings: LINE_SPACINGS,
@@ -5006,6 +5053,7 @@ function SlideEditorInner({
     aids,
     colorMode,
     painter,
+    panelUsed,
     ribbonContext,
     fontBox,
     sizeBox,
@@ -5303,6 +5351,13 @@ function SlideEditorInner({
       aria-label={t('slideEditor.thumbnails')}
       data-slide-thumbs
       ref={thumbsEl}
+      onFocus={() => setPanelUsed(true)}
+      onContextMenu={(e) => {
+        // Beside or under the slides: the same menu, New Slide first.
+        if (e.target !== e.currentTarget || !count) return;
+        e.preventDefault();
+        slideMenu.open({ x: e.clientX, y: e.clientY, context: 'thumbnail' });
+      }}
     >
       {entries.map((en) => {
         if (en.kind === 'section') return sectionHeader(en.index, en.section);
@@ -5389,7 +5444,7 @@ function SlideEditorInner({
           >
             <span className={styles.thumbNo}>{i + 1}</span>
             <ThumbDescription id={`slide-a11y-thumb-${i}`} shapes={outline[i]} />
-            {canvas(i, 150)}
+            {canvas(i, 138)}
             <PeerBadges peers={peersOn.get(i)} />
             {edit?.masterView?.items[i] && (
               <span className={masterStyles.thumbName}>
@@ -5399,11 +5454,6 @@ function SlideEditorInner({
           </button>
         );
       })}
-      {count > 0 && !state.masterView && !state.pageMaster && (
-        <button type="button" className={styles.thumbAdd} onClick={() => exec('slide.new')}>
-          {t('slideEditor.addSlide')}
-        </button>
-      )}
     </nav>
   );
 
@@ -5685,7 +5735,11 @@ function SlideEditorInner({
       {view === 'normal' && (
         <div className={styles.normal}>
           {thumbs}
-          <div className={styles.center}>
+          <div
+            className={styles.center}
+            onFocus={() => setPanelUsed(false)}
+            onPointerDown={() => setPanelUsed(false)}
+          >
             <div
               className={styles.stage}
               ref={stageRef}
@@ -5732,6 +5786,7 @@ function SlideEditorInner({
                       size={info?.pages[shown] ?? slideSize}
                       width={main.width}
                       marks={spelling.marks}
+                      covers={covers}
                       onChanged={spelling.refresh}
                       menuTail={() => resolveMenu(SLIDE_MENUS.text, menuLookup)}
                     />
@@ -5747,6 +5802,7 @@ function SlideEditorInner({
                     onClicked={smartClicked}
                     onExitEdit={exitEdit}
                     onTextShortcut={textShortcut}
+                    covers={covers}
                     onPromptInsert={drawing || painter ? undefined : promptInsert}
                     onNextPlaceholder={() => void nextPlaceholder().catch(fail)}
                     onTextSelectEnd={onTextSelectEnd}
@@ -5944,7 +6000,7 @@ function SlideEditorInner({
               )}
             </div>
             {count > 0 && notesShown && !state.masterView && !state.pageMaster && (
-              <section className={styles.notes} aria-label={t('slideEditor.notes')}>
+              <NotesPane label={t('slideEditor.notes')} resizeLabel={t('slideEditor.notesResize')}>
                 <textarea
                   className={styles.notesEditor}
                   data-testid="notes-editor"
@@ -5954,7 +6010,7 @@ function SlideEditorInner({
                   onChange={(e) => setNotesDraft(e.target.value)}
                   onBlur={commitNotes}
                 />
-              </section>
+              </NotesPane>
             )}
           </div>
           {checkOpen && (
@@ -6022,8 +6078,13 @@ function SlideEditorInner({
           )}
           {iconsOpen && (
             <IconPanel
-              onInsert={(icons) => insertSlideIcons(ctrl, icons).catch(fail)}
-              onClose={() => setIconsOpen(false)}
+              onInsert={(icons) =>
+                insertInto(icons.length === 1 ? iconsOpen.placeholder : undefined, async () => {
+                  await insertSlideIcons(ctrl, icons);
+                  return ctrl.last;
+                })
+              }
+              onClose={() => setIconsOpen(null)}
             />
           )}
           <TaskPaneHost
@@ -6062,17 +6123,42 @@ function SlideEditorInner({
                 ? [
                     {
                       id: 'formatShape',
-                      title: t('slideFormat.shape'),
-                      icon: <Shapes size={14} aria-hidden />,
-                      content: (
-                        <FormatShapePane
-                          edit={edit}
-                          query={queryResult}
-                          run={run}
-                          pickPicture={pickPictureData}
-                          slideSize={[slideSize.width, slideSize.height]}
-                        />
+                      title: t(
+                        state.hasSelection || state.pageMaster
+                          ? state.isPicture
+                            ? 'slideFormat.formatPicture'
+                            : 'slideFormat.shape'
+                          : 'slideFormat.formatBackground',
                       ),
+                      icon: <Shapes size={14} aria-hidden />,
+                      content:
+                        state.hasSelection || state.pageMaster ? (
+                          <FormatShapePane
+                            edit={edit}
+                            query={queryResult}
+                            run={run}
+                            pickPicture={pickPictureData}
+                            clipboardPicture={clipboardPicture}
+                            slideSize={[slideSize.width, slideSize.height]}
+                          />
+                        ) : (
+                          <BackgroundPane
+                            edit={edit}
+                            slide={shown}
+                            master={!!state.masterView}
+                            sources={{
+                              query: queryResult,
+                              file: pickPictureData,
+                              clipboard: clipboardPicture,
+                            }}
+                            run={run}
+                            hidden={!!state.hideGraphics}
+                            onHide={() =>
+                              exec(`design.hideGraphics.${state.hideGraphics ? 'off' : 'on'}`)
+                            }
+                            onReset={() => exec('design.resetBackground')}
+                          />
+                        ),
                     } satisfies TaskPaneDef,
                   ]
                 : []),

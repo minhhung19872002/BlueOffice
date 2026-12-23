@@ -8,11 +8,13 @@ import type {
   SlideCommand,
   SlideEditResult,
   SlideFormatState,
+  SlideTabs,
   SlideTextFormat,
 } from '@blueoffice/platform';
 import { Dialog } from '@blueoffice/ui';
 import { useEffect, useState } from 'react';
 import { Choice, NumberField, lengthUnit, roundTo } from './format/fields';
+import { TabsDialog } from './format/TabsDialog';
 import styles from './officeFeel.module.css';
 
 type Run = (cmd: SlideCommand) => Promise<SlideEditResult | null>;
@@ -103,6 +105,9 @@ export function ParagraphDialog({
   const unit = lengthUnit(i18n.language);
   const [from] = useState(() => paragraphChoiceOf(format));
   const [v, setV] = useState(from);
+  // The stops chosen in the Tabs dialog, applied with the rest.
+  const [tabs, setTabs] = useState<SlideTabs | null>(null);
+  const [tabsOpen, setTabsOpen] = useState(false);
   const set = (p: Partial<ParagraphChoice>) => setV((x) => ({ ...x, ...p }));
   const lines = LINES.find(([, at]) => v.spacing === 'multiple' && at === v.at)?.[0] ?? v.spacing;
   const length = (id: 'beforeText' | 'by', label: string, disabled = false) => (
@@ -141,9 +146,22 @@ export function ParagraphDialog({
         <>
           <button
             type="button"
+            className={`${styles.dialogButton} ${styles.dialogStart}`}
+            data-testid="paragraph-tabs"
+            onClick={() => setTabsOpen(true)}
+          >
+            {t('slideFormat.tabs')}
+          </button>
+          <button
+            type="button"
             className={styles.dialogButton}
             data-testid="paragraph-ok"
-            onClick={() => onApply(paragraphChanges(from, v, format))}
+            onClick={() =>
+              onApply([
+                ...paragraphChanges(from, v, format),
+                ...(tabs ? [{ kind: 'tabs' as const, values: tabs }] : []),
+              ])
+            }
           >
             {t('slideFeel.ok')}
           </button>
@@ -165,6 +183,7 @@ export function ParagraphDialog({
               ['center', t('slideFormat.aligns.center')],
               ['right', t('slideFormat.aligns.right')],
               ['justify', t('slideFormat.aligns.justify')],
+              ['distribute', t('slideFormat.aligns.distribute')],
             ]}
             onChange={(align) => set({ align })}
           />
@@ -219,6 +238,16 @@ export function ParagraphDialog({
           {points('spaceAfter', t('slideFormat.spaceAfter'))}
         </fieldset>
       </div>
+      {tabsOpen && (
+        <TabsDialog
+          tabs={tabs ?? format?.tabs ?? { stops: [], every: 72 }}
+          onApply={(x) => {
+            setTabs(x);
+            setTabsOpen(false);
+          }}
+          onClose={() => setTabsOpen(false)}
+        />
+      )}
     </Dialog>
   );
 }

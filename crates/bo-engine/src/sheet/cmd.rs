@@ -9,6 +9,7 @@ use super::pivot_cmd::{
     data_field, group_request, pivot_json, updated_spec, PivotFilterSpec, PivotSettings,
     PivotValueSpec,
 };
+use super::shapes_cmd::DrawingView;
 use super::{date_input, input_to_cell, number_input, SheetEngine, UndoEntry, MAX_COLS, MAX_ROWS};
 use crate::{EngineError, Result};
 use bo_model::sheet::{
@@ -946,10 +947,34 @@ pub enum SheetCommand {
         /// 0-based index of the chart in the sheet.
         index: usize,
     },
-    /// The objects over the cells from back to front: `[{ kind, index, from, to }]`.
+    /// The objects over the cells from back to front: `[{ kind, index, from, to, name, hidden,
+    /// rect }]`.
     Drawings {
         /// 0-based sheet index.
         sheet: usize,
+        /// The viewport `rect` (points of the drawn grid) is for; without it there is none.
+        #[serde(default)]
+        view: Option<DrawingView>,
+    },
+    /// Moves and resizes a picture, shape or group by points of the sheet.
+    MoveShape {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// 0-based index in the sheet's list of shapes.
+        index: usize,
+        /// Change of the left and top edge.
+        #[serde(default)]
+        by: [f64; 2],
+        /// Change of the width and height.
+        #[serde(default)]
+        size: [f64; 2],
+    },
+    /// Deletes a picture, shape or group.
+    DeleteShape {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// 0-based index in the sheet's list of shapes.
+        index: usize,
     },
     /// Moves an object in the draw order (Bring Forward, Send to Back, …): `{ changed }`.
     DrawingOrder {
@@ -2935,6 +2960,8 @@ impl SheetEngine {
             | C::DeleteChart { sheet, .. }
             | C::MoveChart { sheet, .. }
             | C::DrawingOrder { sheet, .. }
+            | C::MoveShape { sheet, .. }
+            | C::DeleteShape { sheet, .. }
             | C::SetChartData { sheet, .. }
             | C::SwitchRowColumn { sheet, .. }
             | C::MoveChartTo { sheet, .. }
@@ -4050,13 +4077,14 @@ impl SheetEngine {
                     size
                 };
                 self.edit(sheet, Recalc::No, |wb, _| {
-                    let ws = &mut wb.sheets[sheet];
                     let (a, b) = (first.min(last), first.max(last));
-                    if rows {
-                        bo_sheet::rowcol::set_row_height(ws, a, b, size);
-                    } else {
-                        bo_sheet::rowcol::set_col_width(ws, &metrics, a, b, size);
-                    }
+                    bo_sheet::shapes::keeping_sizes(&mut wb.sheets[sheet], metrics, |ws| {
+                        if rows {
+                            bo_sheet::rowcol::set_row_height(ws, a, b, size);
+                        } else {
+                            bo_sheet::rowcol::set_col_width(ws, &metrics, a, b, size);
+                        }
+                    });
                     Ok(json!({ "ok": true }))
                 })
             }
@@ -4086,16 +4114,16 @@ impl SheetEngine {
                 first,
                 last,
                 hidden,
-            } => self.edit(sheet, Recalc::All, |wb, _| {
-                bo_sheet::rowcol::set_hidden(
-                    &mut wb.sheets[sheet],
-                    rows,
-                    first.min(last),
-                    first.max(last),
-                    hidden,
-                );
-                Ok(json!({ "ok": true }))
-            }),
+            } => {
+                let metrics = self.geometry(sheet)?.metrics;
+                self.edit(sheet, Recalc::All, |wb, _| {
+                    let (a, b) = (first.min(last), first.max(last));
+                    bo_sheet::shapes::keeping_sizes(&mut wb.sheets[sheet], metrics, |ws| {
+                        bo_sheet::rowcol::set_hidden(ws, rows, a, b, hidden);
+                    });
+                    Ok(json!({ "ok": true }))
+                })
+            }
             C::Freeze { sheet, rows, cols } => self.edit(sheet, Recalc::No, |wb, _| {
                 bo_sheet::rowcol::freeze(
                     &mut wb.sheets[sheet],
@@ -5120,14 +5148,13 @@ impl SheetEngine {
                     );
                     let ws = wb.sheets.get_mut(sheet).ok_or_else(|| bad("no such sheet"))?;
                     ws.shape_groups.push(bo_model::sheet::SheetShapeGroup {
-                z: None,
-                shape_id: None,
                         from,
                         to: Some(to),
                         key,
                         grp_sp,
                         images,
                         in_file: false,
+                        ..Default::default()
                     });
                     Ok(json!({ "index": ws.shape_groups.len() - 1 }))
                 })
@@ -5139,19 +5166,20 @@ impl SheetEngine {
                     Err(bad("no such chart"))
                 }
             }),
-            C::Drawings { sheet } => {
-                let ws = self.sheet(sheet)?;
-                let list: Vec<Value> = ws
-                    .drawings()
-                    .into_iter()
-                    .filter_map(|(r, _)| {
-                        let (from, to) = super::drawing_cells(ws, r)?;
-                        Some(json!({ "kind": r.kind, "index": r.index,
-                            "from": [from.row, from.col], "to": [to.row, to.col] }))
-                    })
-                    .collect();
-                Ok(Value::Array(list))
-            }
+            C::Drawings { sheet, view } => self.drawings_list(sheet, view),
+            C::MoveShape {
+                sheet,
+                index,
+                by,
+                size,
+            } => self.move_shape(sheet, index, by, size),
+            C::DeleteShape { sheet, index } => self.edit(sheet, Recalc::No, |wb, _| {
+                if bo_xlsx::group::remove_shape(wb, sheet, index) {
+                    Ok(json!({ "ok": true }))
+                } else {
+                    Err(bad("no such object"))
+                }
+            }),
             C::DrawingOrder {
                 sheet,
                 kind,
@@ -5861,14 +5889,15 @@ impl SheetEngine {
             }
         }
         self.edit(sheet, Recalc::No, |wb, _| {
-            let ws = &mut wb.sheets[sheet];
-            for (i, s) in &sizes {
-                if rows {
-                    bo_sheet::rowcol::set_row_height(ws, *i, *i, *s);
-                } else {
-                    bo_sheet::rowcol::set_col_width(ws, &metrics, *i, *i, *s);
+            bo_sheet::shapes::keeping_sizes(&mut wb.sheets[sheet], metrics, |ws| {
+                for (i, s) in &sizes {
+                    if rows {
+                        bo_sheet::rowcol::set_row_height(ws, *i, *i, *s);
+                    } else {
+                        bo_sheet::rowcol::set_col_width(ws, &metrics, *i, *i, *s);
+                    }
                 }
-            }
+            });
             Ok(json!({ "ok": true, "sizes": sizes }))
         })
     }
@@ -7444,7 +7473,7 @@ mod tests {
         assert_eq!(order(&mut e), want);
         // Drawn in that order: the shape under the last chart.
         let page = e.render(&req).unwrap();
-        assert!(!page.commands.is_empty());
+        assert_ne!(page.commands.len(), 0);
         // The step that changed nothing left nothing to undo.
         assert!(e.undo().unwrap());
         assert_eq!(order(&mut e), ["chart1", "chart0", "shapeGroup0"]);

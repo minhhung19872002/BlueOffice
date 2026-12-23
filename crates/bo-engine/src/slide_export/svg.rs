@@ -56,7 +56,7 @@ fn alpha(attr: &str, c: Rgba) -> String {
     }
 }
 
-fn path_data(segs: &[PathSeg]) -> String {
+pub(crate) fn path_data(segs: &[PathSeg]) -> String {
     let mut d = String::new();
     for s in segs {
         let _ = match *s {
@@ -344,6 +344,39 @@ impl Writer<'_> {
             Command::PushOpacity { alpha: a } => {
                 let _ = write!(self.body, r#"<g opacity="{}">"#, n(a.clamp(0.0, 1.0)));
                 self.open.push("</g>");
+            }
+            Command::FillPattern {
+                x,
+                y,
+                w,
+                h,
+                tile,
+                fg,
+                bg,
+                paper: true,
+            } => {
+                let id = self.id("p");
+                let px = bo_render::PAPER_PIXEL;
+                let _ = write!(
+                    self.defs,
+                    r#"<pattern id="{id}" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="scale({px})" shape-rendering="crispEdges"><rect width="8" height="8" fill="{}"{}/><path fill="{}"{} d=""#,
+                    color(*bg),
+                    alpha("fill-opacity", *bg),
+                    color(*fg),
+                    alpha("fill-opacity", *fg)
+                );
+                for (cx, cy, len) in bo_render::tile_runs(tile) {
+                    let _ = write!(self.defs, "M{cx} {cy}h{len}v1h-{len}z");
+                }
+                self.defs.push_str(r#""/></pattern>"#);
+                let _ = write!(
+                    self.body,
+                    r#"<rect x="{}" y="{}" width="{}" height="{}" fill="url(#{id})"/>"#,
+                    n(*x),
+                    n(*y),
+                    n(*w),
+                    n(*h)
+                );
             }
             // Screen-only shading pattern: the preceding FillRect holds its mixed colour.
             Command::PushGroup { .. } | Command::PopGroup | Command::FillPattern { .. } => {}

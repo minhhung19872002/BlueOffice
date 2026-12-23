@@ -538,6 +538,7 @@ impl EditorWindow {
         // stay, greyed, after the tool ends, until ×.
         (matches!(self.edit_tool(), Some(EditTool::Text | EditTool::Object))
             || self.comment_pane8
+            || !self.m17.sel.is_empty()
             || matches!(
                 self.tools.tool,
                 Some(crate::editor_tools::BoxTool::Shape(_))
@@ -622,7 +623,7 @@ impl EditorWindow {
                 if !self.split_command(cmd) && !self.image_command(cmd) {
                     self.arrange_command(cmd);
                 }
-            } else if self.command16(cmd) {
+            } else if self.arrange17_command(cmd) || self.command16(cmd) {
                 // The look of text markup and notes (round 16).
             } else if typing
                 || cmd == "fmt.close"

@@ -131,6 +131,9 @@ pub enum PictureCommand {
     PictureCrop {
         /// l, t, r, b in 1/1000 %.
         crop: [i32; 4],
+        /// The frame stays and the picture is scaled and moved behind it.
+        #[serde(default, rename = "keepFrame")]
+        keep_frame: bool,
     },
     /// Crop to an aspect ratio `w:h`, centred.
     PictureCropAspect {

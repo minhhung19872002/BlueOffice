@@ -194,6 +194,8 @@ export function ribbonButtons({ t, item }: RibbonTools) {
 
 export interface TabContext extends RibbonTools {
   host: SheetHost | null;
+  /** The app can look for its own updates. */
+  updates: boolean;
   sheet: number;
   revision: number;
   exec: Parameters<typeof ScaleToFit>[0]['exec'];
@@ -619,23 +621,27 @@ function viewTab(c: TabContext): RibbonTab {
         { threeRows: true },
       ),
       b.group('zoom', [b.big('view.zoom'), b.big('view.zoom100'), b.big('view.zoomSelection')]),
-      b.group('window', [
-        b.big('window.new'),
-        b.big('window.arrangeAll'),
-        b.drop(b.big('view.freezeMenu'), [
-          b.make(
-            'view.freezePanes',
-            'small',
-            c.frozen ? { label: c.t('sheetRibbon.cmd.view.unfreeze') } : undefined,
-          ),
-          ...b.menu('view.freezeTopRow', 'view.freezeFirstCol'),
-        ]),
-        b.big('window.split'),
-        b.named('window.sideBySide'),
-        b.named('window.syncScroll'),
-        b.named('window.resetPosition'),
-        b.drop(b.big('window.switch'), windows),
-      ]),
+      b.group(
+        'window',
+        [
+          b.big('window.new'),
+          b.big('window.arrangeAll'),
+          b.drop(b.big('view.freezeMenu'), [
+            b.make(
+              'view.freezePanes',
+              'small',
+              c.frozen ? { label: c.t('sheetRibbon.cmd.view.unfreeze') } : undefined,
+            ),
+            ...b.menu('view.freezeTopRow', 'view.freezeFirstCol'),
+          ]),
+          b.big('window.split'),
+          b.named('window.sideBySide'),
+          b.named('window.syncScroll'),
+          b.named('window.resetPosition'),
+          b.drop(b.big('window.switch'), windows),
+        ],
+        { keepLarge: true },
+      ),
       b.group('macros', [
         b.big('script.viewMacros'),
         b.mini('script.editor'),
@@ -668,6 +674,23 @@ function developerTab(c: TabContext): RibbonTab {
   };
 }
 
+/** Help: finding a command, the shortcuts, lessons and, in the desktop app, what is new. */
+function helpTab(c: TabContext): RibbonTab {
+  const b = ribbonButtons(c);
+  return {
+    id: 'help',
+    label: c.t('ribbon.tabs.help'),
+    groups: [
+      b.group('help', [
+        b.big('help.search', { iconName: 'slide.help' }),
+        b.big('options.shortcuts', { iconName: 'slide.shortcuts' }),
+        b.big('help.training', { iconName: 'slide.training' }),
+        ...(c.updates ? [b.big('file.checkUpdates', { iconName: 'slide.whatsNew' })] : []),
+      ]),
+    ],
+  };
+}
+
 /** The regular tabs after Home, in order. */
 export function sheetRibbonTabs(c: TabContext): RibbonTab[] {
   return [
@@ -678,5 +701,6 @@ export function sheetRibbonTabs(c: TabContext): RibbonTab[] {
     reviewTab(c),
     viewTab(c),
     developerTab(c),
+    helpTab(c),
   ];
 }

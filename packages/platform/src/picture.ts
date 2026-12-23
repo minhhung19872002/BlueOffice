@@ -126,7 +126,8 @@ export type PictureCommand =
   /** `picture.previews`: the picture as it is, then with each artistic effect. */
   | { cmd: 'pictureArtisticPreviews'; size?: number }
   | { cmd: 'pictureFx'; fx: PictureFx }
-  | { cmd: 'pictureCrop'; crop: [number, number, number, number] }
+  /** `keepFrame`: the frame stays, the picture is scaled and moved behind it. */
+  | { cmd: 'pictureCrop'; crop: [number, number, number, number]; keepFrame?: boolean }
   | { cmd: 'pictureCropAspect'; ratio: string }
   | { cmd: 'pictureCropShape'; preset: string }
   | ({ cmd: 'pictureCompress' } & CompressSpec)

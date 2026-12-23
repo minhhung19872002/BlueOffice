@@ -6,6 +6,7 @@
 use crate::xmlpatch::{index, El};
 use bo_model::sheet::{DrawingKind, OtherDrawing, Worksheet, DRAW_ORDER_STEP};
 use bo_opc::{resolve_target, Package, Relationship, TargetMode};
+use std::collections::BTreeMap;
 
 /// What an anchor holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -23,10 +24,10 @@ pub(crate) enum Key {
 }
 
 /// A child of `xdr:wsDr`: an anchor, or the `mc:AlternateContent` around one.
-struct Anchor {
-    start: usize,
-    end: usize,
-    key: Key,
+pub(crate) struct Anchor {
+    pub(crate) start: usize,
+    pub(crate) end: usize,
+    pub(crate) key: Key,
 }
 
 fn end_of(el: &El, text: &str) -> usize {
@@ -38,7 +39,8 @@ fn end_of(el: &El, text: &str) -> usize {
         .map_or(text.len(), |i| el.inner_end + i + 1)
 }
 
-fn anchors(data: &[u8]) -> Option<Vec<Anchor>> {
+/// The anchors of drawing part `data` in document order.
+pub(crate) fn anchors(data: &[u8]) -> Option<Vec<Anchor>> {
     let text = std::str::from_utf8(data).ok()?;
     let els = index(data, "drawing")?;
     let tops: Vec<usize> = (0..els.len())
@@ -72,6 +74,30 @@ fn anchors(data: &[u8]) -> Option<Vec<Anchor>> {
             })
             .collect(),
     )
+}
+
+/// For every anchor of `list` the object of [`Worksheet::shape_groups`] it is of. Files of other
+/// software may give several objects one id: they are told apart by their order, which the list
+/// of the model keeps.
+pub(crate) fn shapes_of(list: &[Anchor], ws: &Worksheet) -> Vec<Option<usize>> {
+    let mut seen: BTreeMap<Option<u32>, usize> = BTreeMap::new();
+    list.iter()
+        .map(|a| {
+            let Key::Shape(id) = a.key else {
+                return None;
+            };
+            // One of an object that is not read: which is which is not known.
+            if ws.other_drawings.iter().any(|o| Some(o.id) == id) {
+                return None;
+            }
+            let nth = seen.entry(id).or_default();
+            *nth += 1;
+            (ws.shape_groups.iter().enumerate())
+                .filter(|(_, g)| g.in_file && g.shape_id == id)
+                .nth(*nth - 1)
+                .map(|(i, _)| i)
+        })
+        .collect()
 }
 
 /// Give the objects read from the drawing of `ws` their places.
@@ -188,6 +214,7 @@ pub(crate) fn sort_anchors(
     let first_new = list.len().saturating_sub(new.len());
     let mut last = 0;
     let mut order: Vec<(i64, usize)> = Vec::with_capacity(list.len());
+    let shapes = shapes_of(&list, ws);
     for (i, a) in list.iter().enumerate() {
         let given = i
             .checked_sub(first_new)
@@ -201,6 +228,9 @@ pub(crate) fn sort_anchors(
             Key::Slicer(n) => place(DrawingKind::Slicer, &|i| ws.slicers[i].name == *n),
             Key::Timeline(n) => place(DrawingKind::Timeline, &|i| ws.timelines[i].name == *n),
             Key::Shape(id) => {
+                if let Some(shape) = shapes[i] {
+                    return place(DrawingKind::ShapeGroup, &|i| i == shape);
+                }
                 let id = (*id)?;
                 place(DrawingKind::ShapeGroup, &|i| {
                     ws.shape_groups[i].in_file && ws.shape_groups[i].shape_id == Some(id)

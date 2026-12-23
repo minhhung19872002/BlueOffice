@@ -397,7 +397,7 @@ impl PdfDocument {
         Ok(())
     }
 
-    fn page_ids(&self) -> Vec<ObjectId> {
+    pub(crate) fn page_ids(&self) -> Vec<ObjectId> {
         self.pages.iter().map(|p| p.id).collect()
     }
 

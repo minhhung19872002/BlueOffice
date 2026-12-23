@@ -1899,6 +1899,28 @@ pub fn capture_window(h: isize) -> Option<(u32, u32, Vec<u8>)> {
     }
 }
 
+/// The colour of client pixel (`x`, `y`) of our own window `h` as it is shown.
+#[allow(dead_code)] // BlueEditor only (other bins include this file too)
+pub fn window_colour(own: isize, x: f32, y: f32) -> Option<[u8; 3]> {
+    use windows::Win32::Graphics::Gdi::ClientToScreen;
+    use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
+    let hwnd = HWND(own as *mut _);
+    let (mut frame, mut at) = (RECT::default(), POINT::default());
+    // SAFETY: both calls only fill the structures passed to them.
+    unsafe {
+        GetWindowRect(hwnd, &raw mut frame).ok()?;
+        ClientToScreen(hwnd, &raw mut at).ok().ok()?;
+    }
+    let (width, height, pixels) = capture_window(own)?;
+    let col = u32::try_from(at.x - frame.left + x as i32).ok()?;
+    let row = u32::try_from(at.y - frame.top + y as i32).ok()?;
+    if col >= width || row >= height {
+        return None;
+    }
+    let at = (row * width + col) as usize * 4;
+    pixels.get(at..at + 3).map(|c| [c[0], c[1], c[2]])
+}
+
 #[cfg(test)]
 mod doc_key_tests {
     use super::*;

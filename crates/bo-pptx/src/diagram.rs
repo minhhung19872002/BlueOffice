@@ -204,14 +204,28 @@ pub fn group_shapes(xml: &[u8], part: &str, (w, h): (i64, i64)) -> Option<Vec<Sh
     }))])
 }
 
-/// The shapes of a sheet's shape group (`xdr:grpSp`, ECMA-376 Part 1, §20.5.2.17: its shapes are
-/// DrawingML as a slide's are) fitted to a frame of `w` × `h` EMU; picture fills name their
-/// image part.
+/// Whether a shape turned by `rot` (60 000ths of a degree) stands more than it lies: the anchor
+/// of such an object is the box it has turned by a right angle.
 #[must_use]
-pub fn sheet_group_shapes(grp_sp: &str, (w, h): (i64, i64)) -> Option<Vec<ShapeNode>> {
+pub fn turned_upright(rot: i32) -> bool {
+    (2_700_000..8_100_000).contains(&rot.rem_euclid(10_800_000))
+}
+
+/// An object of a sheet's drawing (ECMA-376 Part 1, §20.5.2.17 `xdr:grpSp`, §20.5.2.29 `xdr:sp`,
+/// §20.5.2.25 `xdr:pic`, §20.5.2.13 `xdr:cxnSp`: DrawingML as a slide's are) fitted to a frame
+/// of `w` × `h` EMU; pictures name their image part.
+#[must_use]
+pub fn sheet_group_shapes(element: &str, (w, h): (i64, i64)) -> Option<Vec<ShapeNode>> {
     fn to_p(el: &mut XmlElement) {
         if let Some(local) = el.name.strip_prefix("xdr:") {
             el.name = format!("p:{local}");
+            // Only a sheet's objects have these (§20.5.2.29 sp, §20.5.2.25 pic, §20.5.2.13 cxnSp).
+            el.attrs.retain(|(name, _)| {
+                !matches!(
+                    name.as_str(),
+                    "macro" | "textlink" | "fLocksText" | "fPublished"
+                )
+            });
         }
         for c in &mut el.children {
             if let XmlNode::Element(e) = c {
@@ -219,23 +233,31 @@ pub fn sheet_group_shapes(grp_sp: &str, (w, h): (i64, i64)) -> Option<Vec<ShapeN
             }
         }
     }
-    let mut root = bo_drawingml::dom::parse(grp_sp.as_bytes(), "/group.xml").ok()?;
-    if root.local() != "grpSp" {
-        return None;
-    }
+    let mut root = bo_drawingml::dom::parse(element.as_bytes(), "/group.xml").ok()?;
     to_p(&mut root);
     let mut node = crate::parse_node(&root);
-    let ShapeNode::Group(g) = &mut node else {
-        return None;
+    let (props, group) = match &mut node {
+        ShapeNode::Group(g) => (&mut g.props, true),
+        ShapeNode::Shape(s) => (&mut s.props, false),
+        ShapeNode::Picture(p) => (&mut p.props, false),
+        ShapeNode::Connector(c) => (&mut c.props, false),
+        ShapeNode::Frame(_) | ShapeNode::Other(_) => return None,
     };
-    let mut x = g.props.xfrm.clone().unwrap_or_default();
-    // The anchor gives the place and size; the child space stays the group's own.
-    let child = x.ch_ext.or(x.ext).unwrap_or((w, h));
-    x.ch_off = Some(x.ch_off.or(x.off).unwrap_or((0, 0)));
-    x.ch_ext = Some(child);
-    x.off = Some((0, 0));
-    x.ext = Some((w, h));
-    g.props.xfrm = Some(x);
+    let mut x = props.xfrm.clone().unwrap_or_default();
+    if group {
+        // The anchor gives the place and size; the child space stays the group's own.
+        let child = x.ch_ext.or(x.ext).unwrap_or((w, h));
+        x.ch_off = Some(x.ch_off.or(x.off).unwrap_or((0, 0)));
+        x.ch_ext = Some(child);
+    }
+    let (cx, cy) = if x.rot.is_some_and(turned_upright) {
+        (h, w)
+    } else {
+        (w, h)
+    };
+    x.off = Some(((w - cx) / 2, (h - cy) / 2));
+    x.ext = Some((cx, cy));
+    props.xfrm = Some(x);
     Some(vec![node])
 }
 
@@ -691,6 +713,37 @@ pub fn frame_parts(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Anchors of a rectangle turned in a reference application (black box, 2026-12-23).
+    #[test]
+    fn an_anchor_turns_with_its_object_from_45_degrees() {
+        for (deg, upright) in [
+            (0, false),
+            (30, false),
+            (44, false),
+            (45, true),
+            (90, true),
+            (134, true),
+            (135, false),
+            (225, true),
+            (315, false),
+        ] {
+            assert_eq!(turned_upright(deg * 60_000), upright, "{deg}");
+        }
+        let turned = r#"<xdr:sp><xdr:nvSpPr><xdr:cNvPr id="2" name="r"/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm rot="5400000"><a:off x="7" y="7"/><a:ext cx="120" cy="40"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:sp>"#;
+        // `macro` is an attribute of sheets only: the object is read all the same.
+        for kind in ["cxnSp", "pic"] {
+            let xml = format!(r#"<xdr:{kind} macro=""><xdr:spPr/></xdr:{kind}>"#);
+            let nodes = sheet_group_shapes(&xml, (9, 9)).unwrap();
+            assert!(!matches!(nodes[0], ShapeNode::Other(_)), "{kind}");
+        }
+        let nodes = sheet_group_shapes(turned, (40, 120)).unwrap();
+        let ShapeNode::Shape(s) = &nodes[0] else {
+            panic!("a shape");
+        };
+        let x = s.props.xfrm.as_ref().unwrap();
+        assert_eq!((x.off, x.ext), (Some((-40, 40)), Some((120, 40))));
+    }
 
     const DSP: &str = "http://schemas.microsoft.com/office/drawing/2008/diagram";
 

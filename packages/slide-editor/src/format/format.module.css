@@ -284,7 +284,7 @@
   width: calc(100% - 16px);
   min-height: 28px;
   margin: 0 8px 8px;
-  padding: 2px 6px;
+  padding: 2px 0;
   border: 0;
   border-radius: 2px;
   background: none;
@@ -340,6 +340,21 @@
   min-height: 28px;
 }
 
+.moreButton {
+  min-height: 28px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.moreButton:hover {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+
 .stopsHead {
   padding-top: 4px;
 }
@@ -391,4 +406,91 @@
   width: 26px;
   height: 26px;
   padding: 0;
+}
+
+/* As large as the tiles: the menu is placed before they are drawn. */
+.textures {
+  width: 240px;
+  min-height: 180px;
+}
+
+.texture {
+  width: 48px;
+  height: 48px;
+  background-size: 48px;
+}
+
+.preview {
+  display: block;
+  width: 56px;
+  height: 42px;
+  object-fit: contain;
+}
+
+.scroll {
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.scroll .heading,
+.drop .heading {
+  padding: 6px 6px 0;
+}
+
+.sources {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.sources button,
+.actions button {
+  min-height: 28px;
+  padding: 2px 10px;
+}
+
+.actions {
+  display: flex;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--bo-border, #d0d7de);
+}
+
+/* Paragraph › Tabs: the numbers, the list beside the alignments, the buttons under them. */
+.tabs {
+  display: grid;
+  grid-template-columns: 1fr 120px;
+  gap: 8px 20px;
+  font-size: 13px;
+}
+
+.tabs > label,
+.tabButtons {
+  grid-column: 1 / -1;
+}
+
+.tabs select {
+  min-height: 132px;
+  font: inherit;
+}
+
+.tabs fieldset {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.tabs fieldset label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+}
+
+.tabButtons {
+  display: flex;
+  gap: 8px;
 }

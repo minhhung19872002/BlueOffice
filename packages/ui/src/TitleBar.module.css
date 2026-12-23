@@ -46,7 +46,7 @@
   border-bottom: 1px solid var(--bo-border);
 }
 
-.qatBelow .qatButton:hover:not(:disabled) {
+.qat.qatBelow .qatButton:hover:not(:disabled) {
   background: var(--bo-hover);
 }
 
@@ -66,17 +66,55 @@
   transition: background-color var(--bo-duration-fast, 120ms) var(--bo-ease, ease);
 }
 
-.qatButton:hover:not(:disabled) {
+/* The button component sets its own colours for a white surface, on the button and again on its
+   icon: these selectors are stronger, so that both follow the band (or the row below it). */
+.qat .qatButton,
+.qat .qatButton svg {
+  color: var(--bo-chrome-band-text);
+}
+
+.qat.qatBelow .qatButton,
+.qat.qatBelow .qatButton svg {
+  color: var(--bo-text);
+}
+
+/* Square, not the wide default of a text button. */
+.qat .qatButton {
+  min-width: 0;
+  width: var(--bo-control-h, 28px);
+  height: var(--bo-control-h, 28px);
+  padding: 0;
+}
+
+/* One colour on the band, colour icons of added commands included. */
+.qat:not(.qatBelow) .qatButton {
+  --bo-ic-page: transparent;
+  --bo-ic-ink: currentColor;
+  --bo-ic-blue: currentColor;
+  --bo-ic-green: currentColor;
+  --bo-ic-orange: currentColor;
+  --bo-ic-soft: currentColor;
+  --bo-app-accent: currentColor;
+}
+
+.qat .qatButton:hover:not(:disabled) {
   background: var(--bo-chrome-band-hover);
 }
 
-.qatButton:active:not(:disabled) {
+.qat .qatButton:active:not(:disabled) {
   background: var(--bo-chrome-band-active);
 }
 
-.qatButton:disabled {
+.qat .qatButton:disabled {
+  background: transparent;
   opacity: 0.45;
   cursor: default;
+}
+
+/* Dimmed once, by the button. */
+.qat .qatButton:disabled svg {
+  filter: none;
+  opacity: 1;
 }
 
 .qatButton:focus-visible,
@@ -203,7 +241,7 @@
 }
 
 /* High contrast: the band is yellow on black text; hover uses a solid outline instead. */
-:global([data-theme='hc']) .qatButton:hover:not(:disabled),
+:global([data-theme='hc']) .qat .qatButton:hover:not(:disabled),
 :global([data-theme='hc']) .captionButton:hover,
 :global([data-theme='hc']) .captionButton[data-hover] {
   background: transparent;

@@ -68,6 +68,9 @@ export interface SlideShapeFormat {
   rotation3d: string | null;
   fillable: boolean;
   lineable: boolean;
+  lockAspect: boolean;
+  /** A picture: width and height in its file, without the parts cropped away. */
+  original?: [number, number];
 }
 
 /** How the prompt of an empty placeholder is written. Lengths are points. */

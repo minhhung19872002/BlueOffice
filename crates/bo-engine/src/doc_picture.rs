@@ -418,12 +418,18 @@ impl crate::Engine {
                         set_format(img, f);
                     }))
                 }),
-                PictureCommand::PictureCrop { crop } => {
+                PictureCommand::PictureCrop { crop, keep_frame } => {
                     if crop[0] + crop[2] >= PCT as i32 || crop[1] + crop[3] >= PCT as i32 {
                         Err("badCrop".into())
                     } else {
                         need(picture.as_ref()).and_then(|_| {
-                            run(s.update_picture(None, |img| recrop(img, Some(crop))))
+                            run(s.update_picture(None, |img| {
+                                if keep_frame {
+                                    img.crop = crop.iter().any(|v| *v != 0).then_some(crop);
+                                } else {
+                                    recrop(img, Some(crop));
+                                }
+                            }))
                         })
                     }
                 }

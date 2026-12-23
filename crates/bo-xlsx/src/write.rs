@@ -722,6 +722,14 @@ fn write_charts(
     if let Some(si) = wb.sheets.iter().position(|s| std::ptr::eq(s, ws)) {
         crate::chart_write::sync_anchors(wb, si, overrides);
     }
+    // Those of the file's groups, shapes and pictures.
+    for r in (ws.rels.iter()).filter(|r| !r.external && r.rel_type.ends_with("/drawing")) {
+        let data = (overrides.get(&r.target).map(Vec::as_slice))
+            .or_else(|| opaque(&r.target).map(|p| p.data.as_slice()));
+        if let Some(d) = data.and_then(|d| crate::group::synced(d, &r.target, ws)) {
+            overrides.insert(r.target.clone(), d);
+        }
+    }
     // Other charts whose series references moved (rows/columns inserted or
     // deleted): only the `c:f` texts change, the rest of the part is kept.
     for c in ws.charts.iter().filter(|c| !c.dirty && !c.part.is_empty()) {

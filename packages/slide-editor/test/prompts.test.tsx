@@ -80,7 +80,15 @@ it('offers to insert what the placeholder holds', () => {
     </svg>,
   );
   const names = screen.getAllByRole('button').map((b) => b.getAttribute('aria-label'));
-  expect(names).toEqual(['Insert Picture', 'Insert Table', 'Insert Chart', 'Insert Picture']);
-  fireEvent.click(screen.getAllByRole('button')[2]!);
+  expect(names).toEqual([
+    'Insert Picture',
+    'Insert Picture',
+    'Insert Icon',
+    'Insert Smart Diagram',
+    'Insert Video',
+    'Insert Table',
+    'Insert Chart',
+  ]);
+  fireEvent.click(screen.getAllByRole('button')[6]!);
   expect(onInsert).toHaveBeenCalledWith('chart', 4, expect.anything());
 });

@@ -2,7 +2,7 @@
 //! set to numbers (`setShapeBox`; §20.1.7.6 xfrm). Paint is set by [`super::shape_paint`].
 
 use super::geom::{find, place_slide, BoxR};
-use super::ops::Tx;
+use super::ops::{self, Tx};
 use super::shape_paint::{
     read_effects, read_fill, read_line, read_text_box, shown, PaintEffect, PaintFill, PaintLine,
     PaintTextBox,
@@ -10,7 +10,8 @@ use super::shape_paint::{
 use super::{apply_box, node_clone, refuse, SlideSel, R};
 use bo_drawingml::color::{resolve, ColorContext};
 use bo_model::slide::{
-    Fill, Presentation, Shape, ShapeNode, ShapeProps, ShapeStyle, StyleRef, TextRun,
+    Fill, Presentation, Shape, ShapeNode, ShapeProps, ShapeStyle, StyleRef, TextRun, XmlElement,
+    XmlNode,
 };
 use bo_pptx::inherit::{chain, clr_map_of, effective_body, theme_of, Level};
 use serde::{Deserialize, Serialize};
@@ -55,6 +56,12 @@ pub struct ShapeFormat {
     pub fillable: bool,
     /// It can have an outline and effects of its own.
     pub lineable: bool,
+    /// Its proportions are kept.
+    pub lock_aspect: bool,
+    /// A picture: width and height it has in its file at 96 pixels per inch, without the parts
+    /// cropped away.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub original: Option<[f64; 2]>,
 }
 
 /// Paint of text.
@@ -168,7 +175,89 @@ pub fn shape_format(pres: &Presentation, sel: &SlideSel) -> Option<ShapeFormat> 
         rotation3d: camera.filter(|c| c != "orthographicFront"),
         fillable: shape.is_some(),
         lineable: props.is_some(),
+        lock_aspect: ops::node_at(pres, sel.slide, &p.path).is_some_and(aspect_locked),
+        original: match node {
+            ShapeNode::Picture(x) => super::picture::info_of(pres, sel.slide, x).map(|i| {
+                let [l, t, r, b] = i.crop.unwrap_or_default().map(|v| f64::from(v) / 100_000.0);
+                [
+                    f64::from(i.pixel_width) * 0.75 * (1.0 - l - r),
+                    f64::from(i.pixel_height) * 0.75 * (1.0 - t - b),
+                ]
+            }),
+            _ => None,
+        },
     })
+}
+
+/// Elements that hold an object's locks (§20.1.2.2.34 spLocks and its siblings) and their parent.
+fn lock_names(n: &ShapeNode) -> Option<(&'static str, &'static str)> {
+    Some(match n {
+        ShapeNode::Shape(_) => ("p:cNvSpPr", "a:spLocks"),
+        ShapeNode::Picture(_) => ("p:cNvPicPr", "a:picLocks"),
+        ShapeNode::Connector(_) => ("p:cNvCxnSpPr", "a:cxnSpLocks"),
+        ShapeNode::Group(_) => ("p:cNvGrpSpPr", "a:grpSpLocks"),
+        ShapeNode::Frame(_) => ("p:cNvGraphicFramePr", "a:graphicFrameLocks"),
+        ShapeNode::Other(_) => return None,
+    })
+}
+
+/// Its proportions are kept (`noChangeAspect`); those of a picture that does not say too.
+pub fn aspect_locked(n: &ShapeNode) -> bool {
+    lock_names(n)
+        .zip(n.nv())
+        .and_then(|((_, name), nv)| {
+            nv.drawing_props
+                .as_ref()?
+                .child(name)?
+                .attr("noChangeAspect")
+        })
+        .map_or(matches!(n, ShapeNode::Picture(_)), |v| {
+            v == "1" || v == "true"
+        })
+}
+
+/// `setLockAspect`.
+pub(super) fn cmd_lock_aspect(tx: &mut Tx<'_>, sel: &SlideSel, on: bool) -> R<()> {
+    let placed = place_slide(tx.pres, sel.slide);
+    let mut any = false;
+    for id in &sel.ids {
+        let Some(p) = find(&placed, *id) else {
+            continue;
+        };
+        let mut n = node_clone(tx.pres, sel.slide, &p.path)?;
+        let Some((parent, name)) = lock_names(&n) else {
+            continue;
+        };
+        let Some(nv) = super::shape_props::nv_mut(&mut n) else {
+            continue;
+        };
+        let dp = nv
+            .drawing_props
+            .get_or_insert_with(|| XmlElement::new(parent));
+        let is_locks = |k: &XmlNode| matches!(k, XmlNode::Element(e) if e.name == name);
+        if !dp.children.iter().any(is_locks) {
+            // The locks are the first child of every one of these elements.
+            dp.children
+                .insert(0, XmlNode::Element(XmlElement::new(name)));
+        }
+        for k in &mut dp.children {
+            if let XmlNode::Element(e) = k {
+                if e.name == name {
+                    e.attrs.retain(|(k, _)| k != "noChangeAspect");
+                    // A picture without the attribute is taken as locked: say so either way.
+                    e.attrs
+                        .push(("noChangeAspect".into(), if on { "1" } else { "0" }.into()));
+                }
+            }
+        }
+        tx.replace_node(sel.slide, &p.path, n)?;
+        any = true;
+    }
+    if any {
+        Ok(())
+    } else {
+        refuse("noSelection")
+    }
 }
 
 /// `setShapeBox`.

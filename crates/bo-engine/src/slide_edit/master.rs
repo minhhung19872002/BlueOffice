@@ -766,9 +766,9 @@ pub const COMMANDS: &[&str] = &[
 ];
 
 /// Facts about the view a command needs besides the deck.
-struct Ctx {
-    view: bool,
-    used: Vec<String>,
+pub(super) struct Ctx {
+    pub(super) view: bool,
+    pub(super) used: Vec<String>,
 }
 
 /// Masters, layouts and themes edited as a whole (view structure commands).
@@ -1687,7 +1687,7 @@ pub(super) struct PictureOpts {
 }
 
 /// The relationship a slide's own picture background uses.
-fn background_rid(slide: &Slide) -> Option<String> {
+pub(super) fn background_rid(slide: &Slide) -> Option<String> {
     match &slide.data.background {
         Some(Background::Props {
             fill: Fill::Picture(b),
@@ -1752,7 +1752,7 @@ pub(super) fn picture_blip(opts: &PictureOpts) -> R<bo_model::slide::BlipFill> {
 }
 
 /// Picture or texture background (§20.1.8.14 blipFill in §19.3.1.2 bgPr).
-fn picture_background(
+pub(super) fn picture_background(
     tx: &mut Tx<'_>,
     sel: &SlideSel,
     data: Option<&str>,
@@ -1839,7 +1839,7 @@ pub(super) fn drop_rel_if_unused(tx: &mut Tx<'_>, i: usize, rid: &str) -> R<()> 
     Ok(())
 }
 /// Give the current slide (or every slide) the background `fill` (`None` inherits again).
-fn put_background(
+pub(super) fn put_background(
     tx: &mut Tx<'_>,
     sel: &mut SlideSel,
     ctx: &Ctx,

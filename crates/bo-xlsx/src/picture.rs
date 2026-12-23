@@ -69,7 +69,11 @@ pub fn sheet_pictures(wb: &Workbook, sheet: usize) -> Vec<SheetPicture> {
         .filter(|r| !r.external && r.rel_type.ends_with("/drawing"))
     {
         let drawing = rel.target.as_str();
-        let Some(dom) = part(drawing).and_then(|p| parse_dom(&p.data, drawing)) else {
+        // Objects that were moved since the file was read are at their new place.
+        let Some(dom) = part(drawing).and_then(|p| {
+            let moved = crate::group::synced(&p.data, drawing, ws);
+            parse_dom(moved.as_deref().unwrap_or(&p.data), drawing)
+        }) else {
             continue;
         };
         let rels_name = rels_part_name(drawing);
@@ -260,7 +264,11 @@ pub fn sheet_shapes(wb: &Workbook, sheet: usize) -> Vec<SheetShapeInfo> {
         .filter(|r| !r.external && r.rel_type.ends_with("/drawing"))
     {
         let drawing = rel.target.as_str();
-        let Some(dom) = part(drawing).and_then(|p| parse_dom(&p.data, drawing)) else {
+        // Objects that were moved since the file was read are at their new place.
+        let Some(dom) = part(drawing).and_then(|p| {
+            let moved = crate::group::synced(&p.data, drawing, ws);
+            parse_dom(moved.as_deref().unwrap_or(&p.data), drawing)
+        }) else {
             continue;
         };
         for anchor in &dom.children {

@@ -28,6 +28,8 @@ export interface WasmCollabLike {
   fullState?(): string;
   undo?(): boolean;
   redo?(): boolean;
+  canUndo?(): boolean;
+  canRedo?(): boolean;
   stopCapturing?(): void;
 }
 
@@ -73,7 +75,7 @@ export function wasmEngine(w: WasmCollabLike): CollabEngine {
 
 /** Minimal sheet host surface (subset of `SheetHost` in @blueoffice/platform). */
 export interface SheetLike {
-  info(): Promise<{ sheets: { name: string }[] }>;
+  info(): Promise<{ sheets: { name: string }[]; canUndo?: boolean; canRedo?: boolean }>;
   setInputs(sheet: number, cells: [number, number, string][]): Promise<void>;
   exec<T = unknown>(cmd: { cmd: string; [k: string]: unknown }): Promise<T>;
   cell(sheet: number, row: number, col: number): Promise<{ input: string }>;
@@ -259,6 +261,12 @@ function engineSheetHost<H extends SheetLike>(
   if (host.addSheet) wrapped.addSheet = local(host.addSheet);
   if (host.renameSheet) wrapped.renameSheet = local(host.renameSheet);
   if (host.deleteSheet) wrapped.deleteSheet = local(host.deleteSheet);
+  // While live, undo is the replica's: the engine's own list is not used.
+  wrapped.info = (async () => {
+    const info = await host.info();
+    if (phase !== 'live' || !replica.undo) return info;
+    return { ...info, canUndo: replica.canUndo?.(), canRedo: replica.canRedo?.() };
+  }) as H['info'];
   const history = (redo: boolean) => () =>
     run(async () => {
       if (phase !== 'live' || !replica.undo || !replica.redo) {

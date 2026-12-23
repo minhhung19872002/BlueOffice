@@ -98,7 +98,7 @@ fn shape_of(pic: &Picture) -> Option<&str> {
     }
 }
 
-fn info_of(pres: &Presentation, slide: usize, pic: &Picture) -> Option<PictureInfo> {
+pub(super) fn info_of(pres: &Presentation, slide: usize, pic: &Picture) -> Option<PictureInfo> {
     let (part, data) = image_of(pres, slide, pic)?;
     let x = frame(pres, slide, pic);
     let (cx, cy) = x.ext.unwrap_or((0, 0));
@@ -427,7 +427,7 @@ impl crate::Engine {
                     }
                     Ok(())
                 }),
-                PictureCommand::PictureCrop { crop } => ed.mutate(pres, &mut out, |tx, sel| {
+                PictureCommand::PictureCrop { crop, keep_frame } => ed.mutate(pres, &mut out, |tx, sel| {
                     let crop = crop.map(|v| v.clamp(-PCT as i32, PCT as i32));
                     if crop[0] + crop[2] >= PCT as i32 || crop[1] + crop[3] >= PCT as i32 {
                         return Err(EditError::Refused("badCrop"));
@@ -435,7 +435,9 @@ impl crate::Engine {
                     for p in picture_paths(tx.pres, sel) {
                         let mut pic = picture_at(tx.pres, sel.slide, &p)?;
                         let mut x = frame(tx.pres, sel.slide, &pic);
-                        recrop(&mut x, pic.blip.src_rect, crop);
+                        if !keep_frame {
+                            recrop(&mut x, pic.blip.src_rect, crop);
+                        }
                         pic.props.xfrm = Some(x);
                         pic.blip.src_rect = crop.iter().any(|v| *v != 0).then_some(crop);
                         put(tx, sel.slide, &p, pic)?;

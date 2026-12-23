@@ -63,9 +63,11 @@ export interface SlidePaintArrow {
 }
 
 export interface SlidePaintLine {
-  /** None or solid. */
+  /** None, solid or gradient. */
   fill: SlidePaintFill;
   width: number;
+  /** ST_CompoundLine. */
+  compound: 'sng' | 'dbl' | 'thickThin' | 'thinThick' | 'tri';
   /** ST_PresetLineDashVal. */
   dash: string;
   cap: 'flat' | 'sq' | 'rnd';
@@ -77,6 +79,8 @@ export interface SlidePaintLine {
 export type SlidePaintEffect =
   | {
       kind: 'shadow';
+      /** Inside the shape; `size` means nothing then. */
+      inner?: boolean;
       color: SlidePaintColor;
       /** % of the shape. */
       size: number;
@@ -95,6 +99,8 @@ export interface SlidePaintTextBox {
   /** Left, top, right, bottom. */
   insets: [number, number, number, number];
   wrap: boolean;
+  columns: number;
+  columnGap: number;
 }
 
 /** Answer of `paintPalette`. */
@@ -103,6 +109,20 @@ export interface SlidePaintPalette {
   theme: { colors: SlidePaintColor[] }[];
   /** Preset patterns: 8 × 8 pixels, bit 7 of a row on the left. */
   patterns: { preset: string; tile: number[] }[];
+}
+
+/** Answer of `backgroundFormat`. */
+export interface SlideBackgroundFormat {
+  fill: SlidePaintFill;
+  /** The slide's own, not its layout's or master's. */
+  own: boolean;
+}
+
+/** A texture of the fill pickers. */
+export interface SlideTexture {
+  id: string;
+  /** Base64. */
+  png: string;
 }
 
 export type SlidePaintCommand =
@@ -115,5 +135,11 @@ export type SlidePaintCommand =
   | { cmd: 'clearShapeEffect'; effect: SlidePaintEffect['kind'] }
   | { cmd: 'setTextPaint'; fill?: SlidePaintFill; line?: Partial<SlidePaintLine> }
   | { cmd: 'setTextBox'; to: Partial<SlidePaintTextBox> }
+  /** → `backgroundFormat` (nothing changes). */
+  | { cmd: 'backgroundFormat' }
+  | { cmd: 'setBackgroundPaint'; fill: SlidePaintFill; all?: boolean }
+  /** → `textures` (nothing changes). */
+  | { cmd: 'textures' }
+  | { cmd: 'setLockAspect'; on: boolean }
   /** The selected object into the empty placeholder `id`. */
   | { cmd: 'fillPlaceholder'; id: number };

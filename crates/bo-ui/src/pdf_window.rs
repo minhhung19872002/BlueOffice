@@ -45,6 +45,8 @@ pub trait PdfWindow {
     fn file_picked(&mut self, _purpose: &str, _path: &Path, _bytes: &[u8]) {}
     /// Pages rendered as PNG for `purpose` ([`ReaderRequest::RenderPages`]).
     fn pages_rendered(&mut self, _purpose: &str, _pngs: Vec<Vec<u8>>) {}
+    /// The colour of the pixel [`ReaderRequest::PickColour`] asked for.
+    fn colour_picked(&mut self, _colour: Option<[u8; 3]>) {}
     /// A file needs a password to open: ask for it (then [`ReaderRequest::OpenWithPassword`]).
     fn password_needed(&mut self, path: &Path) {
         self.set_status(&format!(
@@ -326,6 +328,9 @@ impl PdfWindow for EditorWindow {
     }
     fn pages_rendered(&mut self, purpose: &str, pngs: Vec<Vec<u8>>) {
         EditorWindow::pages_rendered(self, purpose, pngs);
+    }
+    fn colour_picked(&mut self, colour: Option<[u8; 3]>) {
+        EditorWindow::colour_picked(self, colour);
     }
     fn password_needed(&mut self, path: &Path) {
         EditorWindow::password_needed(self, path);

@@ -113,6 +113,7 @@ mod editor_pages9;
 mod editor_portfolio;
 mod editor_prot10;
 mod editor_r14;
+mod editor_rearrange17;
 mod editor_rot8;
 #[cfg(test)]
 mod editor_round10_tests;

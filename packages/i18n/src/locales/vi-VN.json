@@ -8706,7 +8706,6 @@
     "tipWeb": "Chưa hỗ trợ tạo PDF từ trang web.",
     "tipOcr": "Chưa hỗ trợ nhận dạng chữ (OCR).",
     "tipScanner": "Chưa hỗ trợ quét giấy.",
-    "tipRearrange": "Kéo trang trong lưới trang để sắp xếp lại.",
     "pagesField": "Trang",
     "beforePage": "Trước trang",
     "movePages": "Di chuyển trang",
@@ -13932,6 +13931,12 @@
     "automatic": "Tự động",
     "shades": "Màu chủ đề",
     "standard": "Màu chuẩn"
+  },
+  "pdfEditor17": {
+    "rearrangeQ": "Các trang sẽ được sắp xếp lại theo thứ tự dấu trang, bạn có muốn tiếp tục không?",
+    "rearrangeTitle": "Sắp xếp lại trang",
+    "dontAsk": "Không hỏi lại",
+    "inOrder": "Các trang đã theo đúng thứ tự dấu trang."
   },
   "pdfFold21": {
     "tools": "Công cụ",

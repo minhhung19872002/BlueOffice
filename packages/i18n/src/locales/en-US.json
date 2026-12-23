@@ -8706,7 +8706,6 @@
     "tipWeb": "Making a PDF from a web page is not offered.",
     "tipOcr": "Text recognition (OCR) is not offered.",
     "tipScanner": "Scanning is not offered.",
-    "tipRearrange": "Drag pages in the page grid to rearrange them.",
     "pagesField": "Pages",
     "beforePage": "Before page",
     "movePages": "Move Pages",
@@ -13932,6 +13931,12 @@
     "automatic": "Automatic",
     "shades": "Theme Colors",
     "standard": "Standard Colors"
+  },
+  "pdfEditor17": {
+    "rearrangeQ": "Pages will be rearranged by bookmark order, do you want to continue?",
+    "rearrangeTitle": "Rearrange Pages",
+    "dontAsk": "Don't ask again",
+    "inOrder": "The pages are in bookmark order already."
   },
   "pdfFold21": {
     "tools": "Tools",

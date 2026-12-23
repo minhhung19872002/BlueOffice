@@ -503,6 +503,8 @@ pub struct EditorWindow {
     pub(crate) calc14: Option<crate::editor_calc14::Calc>,
     /// Tab to close once the host saved it (Yes in the close question).
     pub(crate) close_after_save: Option<usize>,
+    /// Whether the document has page bookmarks (`editor_rearrange17`).
+    pub(crate) marks17: crate::editor_rearrange17::Marks17,
     /// The save-changes question being shown.
     pub(crate) close_box: Option<crate::editor_close::CloseBox>,
     /// The Page Transitions dialog (`editor_trans7`).
@@ -647,6 +649,7 @@ impl EditorWindow {
             comb9_opts: crate::editor_combine9::CombineOpts::default(),
             conv9_settings: crate::editor_conv9b::ConvSettings::default(),
             close_box: None,
+            marks17: crate::editor_rearrange17::Marks17::default(),
             design: crate::editor_design::DesignState::default(),
             f11: crate::editor_fields11::Fields11::default(),
             f12: crate::editor_fields12::Fields12::default(),
@@ -1303,6 +1306,7 @@ impl EditorWindow {
                 let r = v.doc_mut().reverse_pages(&pages);
                 self.edit_result(r);
             }
+            "org.rearrange" => self.open_rearrange17(),
             "org.extract" => {
                 let pages = self.target_pages();
                 let name = format!("{}-{}.pdf", self.doc_name(), page_list_label(&pages));
@@ -1845,6 +1849,8 @@ impl EditorWindow {
             self.r.enabled_override.insert(*id, false);
         }
         self.r.enabled_override.insert("prot.timestamp", doc);
+        let marks = doc && self.rearrange17_on();
+        self.r.enabled_override.insert("org.rearrange", marks);
         for id in crate::editor_format::EDIT_TAB_LATER
             .iter()
             .chain(&crate::editor_design::FORM_TAB_LATER)

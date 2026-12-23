@@ -88,6 +88,8 @@ pub(crate) struct Prefs {
     pub quick: u8,
     /// Round 19. More room between controls, for fingers.
     pub touch: bool,
+    /// BlueEditor round 17. Organize › Rearrange asks before it moves the pages.
+    pub ask_rearrange: bool,
 }
 
 impl Default for Prefs {
@@ -108,6 +110,7 @@ impl Default for Prefs {
             speech_rate: 2,
             quick: u8::MAX,
             touch: false,
+            ask_rearrange: true,
         }
     }
 }
@@ -127,7 +130,7 @@ impl Prefs {
 ",
             self.skin
         ) + &format!(
-            "formsHighlight={}\nfsEscape={}\nfsClick={}\nhistory={}\nsearchWhole={}\nsearchCase={}\nspeechRate={}\nquick={}\ntouch={}\n",
+            "formsHighlight={}\nfsEscape={}\nfsClick={}\nhistory={}\nsearchWhole={}\nsearchCase={}\nspeechRate={}\nquick={}\ntouch={}\naskRearrange={}\n",
             u8::from(self.forms_highlight),
             u8::from(self.fs_escape),
             u8::from(self.fs_click),
@@ -136,7 +139,8 @@ impl Prefs {
             u8::from(self.search_case),
             RATES[self.speech_rate.min(RATES.len() - 1)].1,
             self.quick,
-            u8::from(self.touch)
+            u8::from(self.touch),
+            u8::from(self.ask_rearrange)
         )
     }
 
@@ -166,6 +170,7 @@ impl Prefs {
                 "searchCase" => p.search_case = v == "1",
                 "quick" => p.quick = v.parse().unwrap_or(u8::MAX),
                 "touch" => p.touch = v == "1",
+                "askRearrange" => p.ask_rearrange = v != "0",
                 "speechRate" => {
                     let r: i32 = v.parse().unwrap_or(0);
                     p.speech_rate = RATES.iter().position(|x| x.1 == r).unwrap_or(2);
@@ -760,6 +765,7 @@ mod tests {
             speech_rate: 4,
             quick: 0b10_1011,
             touch: true,
+            ask_rearrange: false,
         };
         let t = p.to_text();
         assert!(t.contains("zoom=width") && t.contains("units=mm"));

@@ -64,6 +64,7 @@ mod openaction;
 mod optimize;
 mod optimize10;
 mod pages_edit;
+mod pages_marks;
 mod paragraph;
 mod paragraph_push;
 mod repair;

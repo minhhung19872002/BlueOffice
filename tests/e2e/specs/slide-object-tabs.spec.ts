@@ -159,3 +159,42 @@ test('Chart Design and Format: row and column switched, type, element, size; sav
   expect(parts(await saved(page), /^ppt\/charts\/chart\d+\.xml$/)).toContain('<c:lineChart>');
   expect(errors).toEqual([]);
 });
+
+test('a picture and a chart from the ribbon go into the empty content placeholder', async ({
+  page,
+}) => {
+  const errors = await start(page);
+  const file = join(mkdtempSync(join(tmpdir(), 'bo-e2e-fill-')), 'picture.png');
+  writeFileSync(file, png());
+  const insert = async () => {
+    await page.getByRole('tab', { name: 'Chèn' }).click();
+    const chooser = page.waitForEvent('filechooser');
+    await cmd(page, 'insert.picture').click();
+    await (await chooser).setFiles(file);
+  };
+  const slides = async () => parts(await saved(page), /^ppt\/slides\/slide\d+\.xml$/);
+  const pictures = (xml: string) => xml.match(/<p:pic>[\s\S]*?<\/p:pic>/g) ?? [];
+  await insert();
+  await expect.poll(async () => pictures(await slides()).length).toBe(1);
+  expect(pictures(await slides())[0]).toContain('<p:ph');
+  // No box is left: the next one lies free.
+  await insert();
+  await expect.poll(async () => pictures(await slides()).length).toBe(2);
+  expect(pictures(await slides()).filter((p) => p.includes('<p:ph'))).toHaveLength(1);
+  // Picture and place are one step.
+  const undo = page.locator('[data-command="qat:edit.undo"]');
+  await undo.click();
+  await undo.click();
+  expect(pictures(await slides())).toHaveLength(0);
+
+  await page.getByRole('tab', { name: 'Chèn' }).click();
+  await cmd(page, 'insert.chart').click();
+  await page.getByTestId('chart-ok').click();
+  await expect(page.getByTestId('chart-dialog')).toHaveCount(0);
+  const frame = /<p:graphicFrame>[\s\S]*?<\/p:graphicFrame>/;
+  await expect.poll(async () => frame.exec(await slides())?.[0] ?? '').toContain('<p:ph');
+  const chart = parts(await saved(page), /^ppt\/charts\/chart\d+\.xml$/);
+  expect(chart).toContain('<c:gapWidth val="219"/>');
+  expect(chart).toContain('<c:title>');
+  expect(errors).toEqual([]);
+});

@@ -796,10 +796,38 @@ fn switch_family(
     }
     Ok(())
 }
+/// The look of a new chart on a slide, measured on the reference app: series in the theme's
+/// accents, 12 pt grey text under a larger title, light grey lines, narrow bars with a gap
+/// between them (§21.2.2.75 gapWidth, §21.2.2.131 overlap).
+fn first_look(c: &mut Chart) {
+    let (title, legend) = (c.title.clone(), c.legend.clone());
+    bo_sheet::chart::insert_look(c, None);
+    (c.title, c.legend) = (title, legend);
+    let f = &mut c.format;
+    f.palette = (1..=6)
+        .map(|n| bo_model::sheet::ChartColor::Scheme(format!("accent{n}")))
+        .collect();
+    let grey = |part: i32| {
+        Some(bo_model::sheet::ChartColor::SchemeMod(
+            "tx1".into(),
+            vec![
+                ("lumMod".into(), part * 1_000),
+                ("lumOff".into(), (100 - part) * 1_000),
+            ],
+        ))
+    };
+    f.text_color = grey(65);
+    f.grid_color = grey(15);
+    f.axis_line = grey(15);
+    f.font_size = Some(1_197);
+    f.title_size = Some(1_862);
+}
+
 /// Insert a chart on the current slide.
 pub fn cmd_insert_chart(tx: &mut Tx<'_>, sel: &mut SlideSel, spec: NewChart<'_>) -> R<()> {
     let rect = spec.rect;
-    let (c, d) = new_chart(
+    let plain = spec.template.is_none();
+    let (mut c, d) = new_chart(
         spec.kind,
         spec.title,
         spec.legend.as_deref(),
@@ -808,13 +836,19 @@ pub fn cmd_insert_chart(tx: &mut Tx<'_>, sel: &mut SlideSel, spec: NewChart<'_>)
         spec.texts,
         &theme_accents(tx.pres),
     )?;
+    if plain {
+        first_look(&mut c);
+    }
     let slide = sel.slide;
     let (sw, sh) = slide_size(tx.pres);
+    // Two thirds of the slide wide and 3 : 2, in the middle (measured).
+    let w = (sw * 2.0 / 3.0).min(sh * 1.2);
+    let h = w * 2.0 / 3.0;
     let r = rect.unwrap_or(super::geom::Rect {
-        x: sw * 0.15,
-        y: sh * 0.15,
-        w: sw * 0.7,
-        h: sh * 0.7,
+        x: (sw - w) / 2.0,
+        y: (sh - h) / 2.0,
+        w,
+        h,
     });
     let id = next_shape_id(tx.pres, slide);
     let emu = |pt: f64| (pt * super::geom::EMU_PT).round() as i64;

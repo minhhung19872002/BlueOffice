@@ -737,3 +737,66 @@ fn typed_text_has_the_language_of_the_deck_the_keyboard_or_its_words() {
     set(shape, "Bonjour", Some("fr-FR"));
     assert_eq!(run_lang(&e, 1, shape), own("Bonjour", "fr-FR"));
 }
+
+/// A new chart as the reference app makes it: theme accents, 11.97 pt text, 18.62 pt title,
+/// narrow bars with a gap, two thirds of the slide wide; into a content placeholder it fits.
+#[test]
+fn a_new_chart_has_the_measured_look() {
+    let mut e = open();
+    run(&mut e, &json!({"cmd":"addSlide","after":0}));
+    let r = run(
+        &mut e,
+        &json!({"cmd":"insertChart","kind":"column","title":"Chart Title"}),
+    );
+    assert_eq!(r["error"], Value::Null);
+    let b = shape(&mut e)["box"].clone();
+    assert!((b["w"].as_f64().unwrap() / b["h"].as_f64().unwrap() - 1.5).abs() < 0.01);
+    let bytes = e.save_pptx().unwrap();
+    let pkg = bo_opc::Package::read(&bytes, &bo_opc::Limits::default()).unwrap();
+    let part = pkg
+        .parts()
+        .iter()
+        .find(|p| p.name.starts_with("/ppt/charts/chart"))
+        .unwrap();
+    let xml = String::from_utf8(part.data.clone()).unwrap();
+    for want in [
+        r#"<c:gapWidth val="219"/><c:overlap val="-27"/>"#,
+        r#"val="accent1""#,
+        r#"val="accent2""#,
+        r#"sz="1197""#,
+        r#"sz="1862""#,
+        "Chart Title",
+    ] {
+        assert!(xml.contains(want), "{want}: {xml}");
+    }
+}
+
+/// A picture in a content placeholder keeps its size when it fits, in the middle.
+#[test]
+fn a_small_picture_is_not_enlarged_by_its_placeholder() {
+    let mut e = open();
+    let r = run(&mut e, &json!({"cmd":"addSlide","after":0}));
+    let kinds = r["placeholderKinds"].as_array().unwrap().clone();
+    let at = kinds.iter().position(|k| *k != "title").unwrap();
+    let to = r["placeholders"][at].clone();
+    let id = r["placeholderShapes"][at].clone();
+    let mut png = Vec::new();
+    {
+        let mut enc = png::Encoder::new(&mut png, 40, 20);
+        enc.set_color(png::ColorType::Rgb);
+        let mut w = enc.write_header().unwrap();
+        w.write_image_data(&[90u8; 40 * 20 * 3]).unwrap();
+    }
+    assert!(e
+        .slide_insert_picture(png, "a.png")
+        .unwrap()
+        .error
+        .is_none());
+    let free = shape(&mut e)["box"].clone();
+    run(&mut e, &json!({"cmd":"fillPlaceholder","id":id}));
+    let b = shape(&mut e)["box"].clone();
+    let n = |v: &Value| v.as_f64().unwrap();
+    assert!(near(&b["w"], n(&free["w"])) && near(&b["h"], n(&free["h"])));
+    assert!(near(&b["x"], n(&to["cx"]) - n(&free["w"]) / 2.0));
+    assert!(near(&b["y"], n(&to["cy"]) - n(&free["h"]) / 2.0));
+}

@@ -3888,7 +3888,7 @@
     "chartAddSeries": "Add series",
     "chartRemoveSeries": "Remove series",
     "chartSeries": "Series {{n}}",
-    "chartDefaultCategory": "Item {{n}}",
+    "chartDefaultCategory": "Category {{n}}",
     "playMedia": "Play",
     "stopMedia": "Stop",
     "mediaUnsupported": "This format cannot be played here — showing the poster frame",

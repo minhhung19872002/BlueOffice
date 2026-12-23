@@ -1890,16 +1890,24 @@ test('Shape format fills, outlines and changes the shape', async ({ page }) => {
     await expect.poll(async () => (await shot()).equals(before)).toBe(false);
   };
   await changes(async () => {
-    await page.getByTestId('shape-fill').click();
+    await page.getByTestId('shape.fill-menu').click();
     await page.locator('[data-color="C62828"]').first().click();
   });
   await changes(async () => {
-    await page.getByTestId('shape-weight-menu').click();
-    await page.locator('[role="menu"] [data-command="shape.weight.6"]').click();
+    await page.getByTestId('shape.outline-menu').click();
+    await page.locator('[data-choice="weight:6"]').click();
   });
   await changes(async () => {
-    await page.getByTestId('shape-change-menu').click();
-    await page.locator('[role="menu"] [data-command="shape.change.ellipse"]').click();
+    await page.getByTestId('shape.change-menu').click();
+    await page.locator('[data-shape-preset="ellipse"]').click();
+  });
+  // A style, its two parts one undo step.
+  await changes(() => page.locator('[data-testid^="shape-styles-strip-"]').nth(1).click());
+  await changes(() => page.keyboard.press('Control+z'));
+  // Position, order and size act on a shape too.
+  await changes(async () => {
+    await openDocMenu(page, 'picture.positionMenu', 'shapeArrange');
+    await page.locator('[data-place="br"]').click();
   });
 });
 
@@ -2042,6 +2050,44 @@ test('ribbon menu rows are one line high', async ({ page }) => {
   const height = (await row.boundingBox())?.height ?? 0;
   expect(height).toBeGreaterThanOrEqual(24);
   expect(height).toBeLessThanOrEqual(34);
+});
+
+// Shape Format › Arrange › Group: the objects picked with Ctrl+click in the Selection pane.
+test('Shapes picked in the Selection pane are grouped and ungrouped', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1500, height: 782 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  for (const [shape, x] of [
+    ['rect', 120],
+    ['ellipse', 300],
+  ] as const) {
+    await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+    await page.getByTestId('shapes-menu').click();
+    await page.locator(`[data-shape-preset="${shape}"]`).click();
+    const at = await pagePoint(page, x, 150);
+    await page.mouse.click(at.x, at.y);
+  }
+  await page.getByRole('tab', { name: 'Layout', exact: true }).click();
+  await runDocCommand(page, 'layout.selectionPane');
+  const items = page.getByTestId('selection-item');
+  await expect(items).toHaveCount(2);
+  await items.nth(0).click();
+  const group = page.locator('[role="tabpanel"][data-state="active"]');
+  await page.getByRole('tab', { name: 'Shape Format', exact: true }).click();
+  await expect(group.getByTestId('arrange.groupMenu-menu')).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  );
+  await items.nth(1).click({ modifiers: ['Control'] });
+  await openDocMenu(page, 'arrange.groupMenu', 'shapeArrange');
+  await page.locator('[data-command="arrange.group"]').click();
+  await expect(items).toHaveCount(1);
+  await expect(items).toContainText('Group');
+  await openDocMenu(page, 'arrange.groupMenu', 'shapeArrange');
+  await page.locator('[data-command="arrange.ungroup"]').click();
+  await expect(items).toHaveCount(2);
 });
 
 // Table Layout: size, alignment and margins of the cells, and selecting a row to delete it.

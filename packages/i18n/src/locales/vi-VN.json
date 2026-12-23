@@ -19059,6 +19059,44 @@
       "repeatHeader": "Lặp hàng tiêu đề",
       "toText": "Chuyển thành văn bản",
       "formula": "Công thức"
+    },
+    "shape": {
+      "insert": "Chèn hình",
+      "edit": "Đổi hình",
+      "textBox": "Hộp văn bản",
+      "look": "{{kind}}, #{{color}}",
+      "kind": {
+        "outline": "Viền",
+        "fill": "Tô đặc",
+        "soft": "Tô nhạt",
+        "framed": "Tô đặc, viền đậm"
+      },
+      "fill": "Tô hình",
+      "outline": "Viền hình",
+      "effects": "Hiệu ứng hình",
+      "wordArt": "Kiểu chữ nghệ thuật",
+      "quickStyles": "Kiểu nhanh",
+      "textFill": "Tô chữ",
+      "textOutline": "Viền chữ",
+      "textEffects": "Hiệu ứng chữ",
+      "effect": {
+        "none": "Không hiệu ứng",
+        "shadow": "Đổ bóng",
+        "reflection": "Phản chiếu",
+        "glow": "Phát sáng"
+      },
+      "textDirection": "Hướng chữ",
+      "direction": {
+        "horz": "Ngang",
+        "vert": "Xoay chữ 90°",
+        "vert270": "Xoay chữ 270°"
+      },
+      "alignText": "Căn chữ",
+      "anchor": {
+        "t": "Trên",
+        "ctr": "Giữa",
+        "b": "Dưới"
+      }
     }
   },
   "sheetConnections": {

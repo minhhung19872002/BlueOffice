@@ -163,7 +163,6 @@ import {
   PanelLeft,
   Pilcrow,
   ArrowDownAZ,
-  Minus,
   GraduationCap,
   Crop,
   Camera,
@@ -508,7 +507,6 @@ const REVIEWING_SIZE = { left: 300, bottom: 220 };
 /** Offline-cache keys of the crash-recovery copy (prompt §6 Phase 2: autosave + recovery). */
 /** Text of a file: UTF-8 (a BOM is dropped), else UTF-16 with its BOM. */
 /** Shape Outline › Weight entries, points. */
-const SHAPE_WEIGHTS = [0.75, 1.5, 2.25, 3, 4.5, 6] as const;
 /** Align menu entries (relative to the margins). */
 
 export function textFromBytes(bytes: Uint8Array): string {
@@ -2477,7 +2475,7 @@ function EditorInner({
     });
     r.register({
       id: 'picture.altText',
-      isEnabled: (s) => hasDoc(s) && !!s.edit?.format.pictureTools,
+      isEnabled: (s) => hasDoc(s) && !!s.edit?.format.drawing,
       run: () => store.setState({ dialog: 'altText' }),
     });
     // References › Table of Contents › Remove Table of Contents.
@@ -4844,84 +4842,16 @@ function EditorInner({
   // Equation and embedded object tabs (CORE-UI-008); the object tab comes before the picture
   // tab its preview also shows, so selecting an object activates it.
   const objectTabs = docObjectTabs(t, item, docObjectContexts(state.edit));
-  // Shape Format (a shape or text box at the selection: a floating drawing that is not a
-  // picture): fill (§20.1.8.54 solidFill), outline (§20.1.2.2.24 ln), change shape
-  // (§20.1.9.18 prstGeom).
-  const shapeTab: RibbonTab[] =
-    fs?.picture && !fs.pictureTools && !fs.smartArt && !fs.chart
-      ? [
-          {
-            id: 'shapeFormat',
-            context: 'shape',
-            label: t('shapeFormat.tab'),
-            groups: [
-              {
-                id: 'shapeStyles',
-                label: t('shapeFormat.styles'),
-                items: [
-                  custom(
-                    'shape.fill',
-                    <ColorPicker
-                      kind="shading"
-                      label={t('shapeFormat.fill')}
-                      testId="shape-fill"
-                      value={null}
-                      disabled={!state.doc}
-                      onPick={(hex) =>
-                        void runFocus({ cmd: 'pictureShapeFill', color: hex ?? 'none' })
-                      }
-                    />,
-                  ),
-                  custom(
-                    'shape.outline',
-                    <ColorPicker
-                      kind="shading"
-                      label={t('shapeFormat.outline')}
-                      testId="shape-outline"
-                      value={null}
-                      disabled={!state.doc}
-                      onPick={(hex) =>
-                        void runFocus({ cmd: 'pictureShapeOutline', color: hex ?? 'none' })
-                      }
-                    />,
-                  ),
-                  custom(
-                    'shape.weight',
-                    <CommandMenu
-                      label={t('shapeFormat.weight')}
-                      icon={<Minus size={SMALL} />}
-                      testId="shape-weight-menu"
-                      disabled={!state.doc}
-                      entries={SHAPE_WEIGHTS.map((w) => ({
-                        id: `shape.weight.${w}`,
-                        label: t('shapeFormat.points', { n: w }),
-                        enabled: true,
-                        onSelect: () => void runFocus({ cmd: 'pictureShapeOutline', weight: w }),
-                      }))}
-                    />,
-                  ),
-                  custom(
-                    'shape.change',
-                    <CommandMenu
-                      label={t('shapeFormat.change')}
-                      icon={<Shapes size={SMALL} />}
-                      testId="shape-change-menu"
-                      disabled={!state.doc}
-                      entries={DOC_SHAPES.map((sh) => ({
-                        id: `shape.change.${sh.preset}`,
-                        label: t(`shapes.${sh.preset}`),
-                        enabled: true,
-                        onSelect: () =>
-                          void runFocus({ cmd: 'pictureShapePreset', preset: sh.preset }),
-                      }))}
-                    />,
-                  ),
-                ],
-              },
-            ],
-          },
-        ]
-      : [];
+  /** A click or a drag on the page draws the shape. */
+  const insertShape = (shape: (typeof DOC_SHAPES)[number]) => {
+    armDraw({
+      cmd: 'insertShape',
+      preset: shape.preset,
+      width: shape.size[0],
+      height: shape.size[1],
+    });
+    focusDoc();
+  };
   /** What the Design … View tabs are built from (docRibbonTabs.tsx). */
   const docRibbon: DocRibbonContext = {
     t,
@@ -5004,12 +4934,31 @@ function EditorInner({
         tableLayoutTab(docRibbon),
       ]
     : [];
+  // A shape, a text box or a group of them at the selection.
+  const shapeTabs: RibbonTab[] =
+    (fs?.shapeTools || fs?.groupTools) && !fs.smartArt && !fs.chart
+      ? [
+          shapeTab(docRibbon, {
+            onShape: insertShape,
+            steps: (cmds) => {
+              void (async () => {
+                await controller.current?.atomic(async (s) => {
+                  const since = (await s.run({ cmd: 'historyLen' }))?.count;
+                  for (const cmd of cmds) await s.run(cmd);
+                  if (since !== undefined) await s.run({ cmd: 'mergeHistory', since });
+                });
+                view.current?.focus();
+              })();
+            },
+          }),
+        ]
+      : [];
   /* eslint-enable react-hooks/refs */
   const contextTabs = [
     ...tableTabs,
     ...objectTabs,
     ...pictureTab,
-    ...shapeTab,
+    ...shapeTabs,
     ...smartArtTab,
     ...chartTabs,
     ...headerFooterTab,
@@ -5476,21 +5425,7 @@ function EditorInner({
               menu: [item('insert.image', 'docRibbon.thisDevice', null)],
             },
             {
-              ...custom(
-                'insert.shapes',
-                <ShapesMenu
-                  disabled={noDoc}
-                  onPick={(shape) => {
-                    armDraw({
-                      cmd: 'insertShape',
-                      preset: shape.preset,
-                      width: shape.size[0],
-                      height: shape.size[1],
-                    });
-                    focusDoc();
-                  }}
-                />,
-              ),
+              ...custom('insert.shapes', <ShapesMenu disabled={noDoc} onPick={insertShape} />),
               size: 'small' as const,
             },
             sl('insert.icon', 'commands.insert.icon', <Shapes size={SMALL} />),

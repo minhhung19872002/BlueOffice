@@ -18316,7 +18316,7 @@
   },
   "shapeFormat": {
     "tab": "Shape Format",
-    "styles": "Shape styles",
+    "styles": "Shape Styles",
     "fill": "Shape fill",
     "outline": "Shape outline",
     "weight": "Weight",
@@ -19059,6 +19059,44 @@
       "repeatHeader": "Repeat Header Rows",
       "toText": "Convert to Text",
       "formula": "Formula"
+    },
+    "shape": {
+      "insert": "Insert Shapes",
+      "edit": "Change Shape",
+      "textBox": "Text Box",
+      "look": "{{kind}}, #{{color}}",
+      "kind": {
+        "outline": "Outline",
+        "fill": "Fill",
+        "soft": "Light fill",
+        "framed": "Fill with dark outline"
+      },
+      "fill": "Shape Fill",
+      "outline": "Shape Outline",
+      "effects": "Shape Effects",
+      "wordArt": "WordArt Styles",
+      "quickStyles": "Quick Styles",
+      "textFill": "Text Fill",
+      "textOutline": "Text Outline",
+      "textEffects": "Text Effects",
+      "effect": {
+        "none": "No Effect",
+        "shadow": "Shadow",
+        "reflection": "Reflection",
+        "glow": "Glow"
+      },
+      "textDirection": "Text Direction",
+      "direction": {
+        "horz": "Horizontal",
+        "vert": "Rotate all text 90°",
+        "vert270": "Rotate all text 270°"
+      },
+      "alignText": "Align Text",
+      "anchor": {
+        "t": "Top",
+        "ctr": "Middle",
+        "b": "Bottom"
+      }
     }
   },
   "sheetConnections": {

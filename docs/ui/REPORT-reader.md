@@ -1126,3 +1126,16 @@ So bảy thẻ với bản đối chiếu, còn khác:
 | (thẻ) | không có thẻ ký điện tử trực tuyến và trợ lý AI |
 
 Ribbon quá hẹp: ta cuộn từng nhóm trọn vẹn, bản đối chiếu cắt ngang nhóm ở mép.
+
+## Vòng 22 (2026-12-23): hướng dẫn có sẵn
+
+- **Help › User Manual, Help Center, Command Line Help** mở "BlueReader Help": một PDF tiếng Anh do chương trình tự dựng từ
+  `help/bluereader.txt` (lời của ta, không liên kết web), có mục lục bấm được và dấu trang; ba lệnh mở cùng một thẻ ở ba chương.
+  Chương dòng lệnh sửa chỗ sai trước đây: `--print` cần tên máy in và tệp ra.
+- Các lệnh của thẻ Help dùng được khi chưa mở tài liệu.
+- **Set to Default PDF Reader** trước đây bấm không có gì xảy ra (host chặn địa chỉ `ms-settings:`); nay host cho mở
+  trang Default apps (mới sửa mã, chưa bấm thử để khỏi mở Settings của chủ máy).
+
+Còn khác ở thẻ Help: không có Support Center, Plug-Ins, Register.
+
+Ảnh: `reader-help-guide`.

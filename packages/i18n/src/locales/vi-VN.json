@@ -13949,6 +13949,10 @@
     "shapeStyle": "Kiểu hình",
     "matchSize": "Cùng kích thước"
   },
+  "pdfEditor18": {
+    "noColor": "Không màu",
+    "select": "Chọn…"
+  },
   "pdfFold21": {
     "tools": "Công cụ",
     "view": "Xem",

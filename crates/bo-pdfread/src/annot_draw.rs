@@ -462,6 +462,36 @@ impl Pen {
         );
         self.s.push_str("h ");
     }
+    /// The cloudy outline of a closed shape: bulges of about `step` points, outwards.
+    fn cloudy(&mut self, shape: &Shape, step: f32) {
+        let (points, step) = match shape {
+            Shape::Rect(r) => (
+                vec![[r[0], r[1]], [r[2], r[1]], [r[2], r[3]], [r[0], r[3]]],
+                step,
+            ),
+            Shape::Polygon(p) => (p.clone(), step),
+            Shape::Oval(r) => {
+                let (cx, cy) = (f32::midpoint(r[0], r[2]), f32::midpoint(r[1], r[3]));
+                let (rx, ry) = ((r[2] - r[0]) / 2.0, (r[3] - r[1]) / 2.0);
+                let around = std::f32::consts::PI * (rx + ry);
+                let n = (around / step).round().clamp(6.0, 720.0) as u16;
+                let p = (0..n)
+                    .map(|i| {
+                        let a = std::f32::consts::TAU * f32::from(i) / f32::from(n);
+                        [cx + rx * a.cos(), cy + ry * a.sin()]
+                    })
+                    .collect();
+                // Every side is one bulge.
+                (p, f32::MAX)
+            }
+            _ => return,
+        };
+        let mut user: Vec<(f32, f32)> = points.iter().map(|p| self.pt(*p)).collect();
+        if crate::markup::area(&user) < 0.0 {
+            user.reverse();
+        }
+        self.s.push_str(&crate::markup::cloud(&user, step));
+    }
     /// A filled arrow head at `b` pointing away from `a`.
     fn arrow(&mut self, a: [f32; 2], b: [f32; 2], size: f32) {
         let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
@@ -512,16 +542,59 @@ fn wrap_text(text: &str, width: f32, size: f32) -> Vec<String> {
     out
 }
 
-/// What a rectangle or an ellipse has besides [`Style`]: its fill (`/IC`, ISO 32000-1
-/// §12.5.6.8) and its dash (`/BS /S /D`, §12.5.4), kept when it is drawn again.
+/// What a shape has besides [`Style`]: its fill (`/IC`, ISO 32000-1 §12.5.6.8, §12.5.6.9), its
+/// dash (`/BS /S /D`, §12.5.4) and its cloudy border (`/BE`), kept when it is drawn again.
 #[derive(Debug, Clone, Default)]
-struct Kept {
-    fill: Option<[f32; 3]>,
-    dash: Vec<f32>,
+pub(crate) struct Kept {
+    pub(crate) fill: Option<[f32; 3]>,
+    pub(crate) dash: Vec<f32>,
+    /// Intensity of a cloudy border (`/BE /I`, Table 167: 0–2).
+    pub(crate) cloud: Option<f32>,
+}
+
+/// Whether a shape has an inside to fill and may have a cloudy border.
+pub(crate) fn closed(shape: &Shape) -> bool {
+    matches!(shape, Shape::Oval(_) | Shape::Rect(_) | Shape::Polygon(_))
+}
+
+/// Whether the dash of `/BS` applies to the shape's outline.
+pub(crate) fn dashes(shape: &Shape) -> bool {
+    closed(shape)
+        || matches!(
+            shape,
+            Shape::Ink(_) | Shape::Line { .. } | Shape::Polyline(_)
+        )
+}
+
+fn inset(r: [f32; 4], d: [f32; 4]) -> [f32; 4] {
+    [r[0] + d[0], r[1] + d[1], r[2] - d[2], r[3] - d[3]]
 }
 
 impl Kept {
-    fn of(doc: &crate::store::Document, d: &Dictionary) -> Self {
+    /// The parts of [`Kept::of`] that apply to `shape`.
+    fn for_shape(mut self, shape: &Shape) -> Self {
+        if !closed(shape) {
+            self.fill = None;
+            self.cloud = None;
+        }
+        if !dashes(shape) || self.cloud.is_some() {
+            self.dash.clear();
+        }
+        self
+    }
+
+    /// Length of one bulge of the cloudy border (measured on the reference editor: about 8
+    /// points at intensity 1, 12.5 at 2).
+    fn bulge(&self) -> Option<f32> {
+        self.cloud.map(|i| 3.5 + 4.5 * i.clamp(0.5, 2.0))
+    }
+
+    /// How far the border reaches outside the shape.
+    fn pad(&self, width: f32) -> f32 {
+        self.bulge().map_or(0.0, |b| b * 0.5 + width)
+    }
+
+    pub(crate) fn of(doc: &crate::store::Document, d: &Dictionary) -> Self {
         let list = |o: &Object| -> Vec<f32> {
             resolve(doc, o)
                 .as_array()
@@ -556,7 +629,24 @@ impl Kept {
         } else {
             Vec::new()
         };
-        Self { fill, dash }
+        let be = d
+            .get(b"BE")
+            .ok()
+            .and_then(|o| resolve(doc, o).as_dict().ok());
+        let cloud = be
+            .filter(|b| {
+                b.get(b"S")
+                    .and_then(Object::as_name)
+                    .is_ok_and(|s| s == b"C")
+            })
+            .map(|b| {
+                b.get(b"I")
+                    .ok()
+                    .and_then(|o| resolve(doc, o).as_float().ok())
+                    .unwrap_or(0.0)
+            })
+            .filter(|i| *i > 0.0);
+        Self { fill, dash, cloud }
     }
 
     /// Operators before the path: fill colour and dash.
@@ -567,7 +657,8 @@ impl Kept {
         }
         if !self.dash.is_empty() {
             let v: Vec<String> = self.dash.iter().map(ToString::to_string).collect();
-            let _ = write!(s, "[{}] 0 d ", v.join(" "));
+            // Butt ends: round ones would close the gaps of a thick line.
+            let _ = write!(s, "0 J [{}] 0 d ", v.join(" "));
         }
         s
     }
@@ -598,9 +689,7 @@ fn appearance(
         m,
         s: format!("/GS0 gs {r} {g} {b} RG {r} {g} {b} rg {w} w 1 J 1 j\n"),
     };
-    if matches!(shape, Shape::Oval(_) | Shape::Rect(_)) {
-        pen.s.push_str(&look.setup());
-    }
+    pen.s.push_str(&look.setup());
     let mut res = Dictionary::new();
     let mut gs = Dictionary::new();
     gs.set("Type", Object::Name(b"ExtGState".to_vec()));
@@ -644,9 +733,14 @@ fn appearance(
             pen.poly(p);
             pen.s.push_str("S\n");
         }
+        Shape::Polygon(_) | Shape::Oval(_) | Shape::Rect(_) if look.cloud.is_some() => {
+            pen.cloudy(shape, look.bulge().unwrap_or(8.0));
+            pen.s.push_str(look.paint());
+        }
         Shape::Polygon(p) => {
             pen.poly(p);
-            pen.s.push_str("s\n");
+            pen.s.push_str("h ");
+            pen.s.push_str(look.paint());
         }
         Shape::Oval(q) => {
             pen.oval(grow(*q, -w / 2.0));
@@ -853,7 +947,10 @@ impl PdfDocument {
             [x, y]
         };
         let flat = |v: &[[f32; 2]]| -> Vec<f32> { v.iter().flat_map(|p| u(*p)).collect() };
-        let b = shape.bounds_in(style, unit);
+        // The dash, the fill and the cloudy border of a shape stay.
+        let look = Kept::of(&self.doc, &d).for_shape(shape);
+        let pad = look.pad(style.width);
+        let b = grow(shape.bounds_in(style, unit), pad);
         let corners = [
             u([b[0], b[1]]),
             u([b[2], b[3]]),
@@ -865,8 +962,14 @@ impl PdfDocument {
         d.set("Rect", nums(&rect));
         d.set("C", nums(&[cr, cg, cb]));
         d.set("CA", Object::Real(style.opacity.clamp(0.0, 1.0)));
-        // The dash and the fill of a shape drawn elsewhere stay.
-        let look = Kept::of(&self.doc, &d);
+        // §12.5.6.8: what the cloudy border takes from /Rect.
+        if matches!(shape, Shape::Oval(_) | Shape::Rect(_)) {
+            if pad > 0.0 {
+                d.set("RD", nums(&[pad; 4]));
+            } else {
+                d.remove(b"RD");
+            }
+        }
         let mut bs = d
             .get(b"BS")
             .ok()
@@ -1113,8 +1216,23 @@ impl PdfDocument {
                     Shape::Polygon(p)
                 }
             }
-            b"Circle" => Shape::Oval(rect),
-            b"Square" => Shape::Rect(rect),
+            b"Circle" | b"Square" => {
+                let inner = match key(b"RD").as_slice() {
+                    [l, t, r, b]
+                        if [l, t, r, b].iter().all(|v| **v >= 0.0)
+                            && l + r < rect[2] - rect[0]
+                            && t + b < rect[3] - rect[1] =>
+                    {
+                        inset(rect, [*l, *t, *r, *b])
+                    }
+                    _ => rect,
+                };
+                if subtype == b"Circle" {
+                    Shape::Oval(inner)
+                } else {
+                    Shape::Rect(inner)
+                }
+            }
             b"FreeText" if it == b"FreeTextTypeWriter" => Shape::Typewriter(rect),
             b"FreeText" if it == b"FreeTextCallout" => {
                 let cl = pts(key(b"CL"));
@@ -1169,6 +1287,44 @@ impl PdfDocument {
         r
     }
 
+    /// Fill, dash and cloudy border of a comment as its keys say.
+    pub(crate) fn kept(&self, a: &Annot) -> Kept {
+        a.id.and_then(|id| self.doc.get_dictionary(id).ok())
+            .map(|d| Kept::of(&self.doc, d))
+            .unwrap_or_default()
+    }
+
+    /// Change keys of a drawn comment with `f` and draw it again; `false` when it has no
+    /// geometry of ours.
+    pub(crate) fn redraw_with(
+        &mut self,
+        a: &Annot,
+        f: impl FnOnce(&mut Dictionary),
+    ) -> Result<bool, String> {
+        let (Some(id), Some((shape, style, text))) = (a.id, self.drawing(a)) else {
+            return Ok(false);
+        };
+        let mut d = self
+            .doc
+            .get_dictionary(id)
+            .map_err(|e| e.to_string())?
+            .clone();
+        // A border style kept as its own object becomes the comment's own.
+        if let Some(bs) = d
+            .get(b"BS")
+            .ok()
+            .and_then(|o| resolve(&self.doc, o).as_dict().ok())
+            .cloned()
+        {
+            d.set("BS", bs);
+        }
+        f(&mut d);
+        self.begin("change drawing");
+        let r = self.write_drawing(id, a.page, &shape, &style, &text, d, None);
+        self.commit();
+        r.map(|()| true)
+    }
+
     /// Resize a comment to `rect` (page points, left top right bottom).
     pub fn resize_annotation(&mut self, a: &Annot, rect: [f32; 4]) -> Result<(), String> {
         if rect[2] - rect[0] < 2.0 || rect[3] - rect[1] < 2.0 {
@@ -1176,8 +1332,11 @@ impl PdfDocument {
         }
         if let Some((shape, style, text)) = self.drawing(a) {
             let from = shape.bounds_in(&style, &self.measure_unit(a));
-            // Map the shape's own box so the new bounds land on `rect`.
-            let shape = shape.mapped(from, rect);
+            // Map the shape's own box so the new bounds, a cloudy border included, land on
+            // `rect`.
+            let pad = self.kept(a).for_shape(&shape).pad(style.width);
+            let room = (rect[2] - rect[0]).min(rect[3] - rect[1]) / 2.0 - 1.0;
+            let shape = shape.mapped(from, grow(rect, -pad.min(room.max(0.0))));
             return self.update_drawing(a, &shape, &style, &text);
         }
         self.set_annotation_rect(a, rect)

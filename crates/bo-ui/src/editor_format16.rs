@@ -204,6 +204,10 @@ impl EditorWindow {
             let o = (v.doc().annotation_opacity(a) * 100.0).round() as u8;
             return (a.color, self.f16.pending.unwrap_or(o));
         }
+        if let (true, Some(c)) = (self.look_kind16().is_none(), self.k18.shown.colour) {
+            // Nothing is selected: the greyed pane keeps the last comment's colour.
+            return (c, 100);
+        }
         if kind == AnnotKind::Note {
             let s = self.r.r16.style;
             (s.colour, s.opacity)
@@ -266,14 +270,17 @@ impl EditorWindow {
             }
         } else if cmd == "fmt.n.more" {
             self.f16.icons_open = !self.f16.icons_open;
-        } else if cmd == "fmt.m.color" || cmd == "fmt.m.opacity" {
+        } else if self.command18(cmd) {
+            return true;
+        } else if ["fmt.m.color", "fmt.s.fill", "fmt.m.opacity"].contains(&cmd) {
+            self.k18.fill = cmd == "fmt.s.fill";
             let Some(b) = self.pane.hits.iter().find(|h| h.1 == cmd).map(|h| h.0) else {
                 return true;
             };
-            let (pop, w, h) = if cmd == "fmt.m.color" {
-                (Pop::Palette, 176.0, 208.0)
-            } else {
+            let (pop, w, h) = if cmd == "fmt.m.opacity" {
                 (Pop::Slider { dragging: false }, 245.6, 36.0)
+            } else {
+                (Pop::Palette, 176.0, 208.0)
             };
             let (w, h) = (self.px16(w), self.px16(h));
             let (sw, sh) = self.r.window_size();
@@ -297,11 +304,18 @@ impl EditorWindow {
                     if y > r[1] + self.px16(184.0) {
                         self.f16.pop = None;
                         if let Some(k) = self.look_kind16() {
-                            let c = self.look16(k).0;
+                            let c = if self.k18.fill {
+                                self.k18.shown.look.fill.unwrap_or([255; 3])
+                            } else {
+                                self.look16(k).0
+                            };
                             self.colors17 = Some(crate::editor_colors17::Colors17::new(c));
                         }
+                    } else if self.k18.fill && inside(self.automatic16(r), x, y) {
+                        self.fill18(None);
+                        self.f16.pop = None;
                     } else if let Some(c) = self.palette_at16(r, x, y) {
-                        self.set_look16(Some(c), None);
+                        self.pick_colour16(c);
                         self.f16.pop = None;
                     }
                 }
@@ -344,12 +358,18 @@ impl EditorWindow {
 
     /// The colour picked in More Colors.
     pub(crate) fn pick_colour16(&mut self, c: [u8; 3]) {
-        self.set_look16(Some(c), None);
+        if self.k18.fill {
+            self.fill18(Some(c));
+        } else {
+            self.set_look16(Some(c), None);
+        }
     }
 
-    /// Line width of the first selected drawing.
+    /// Line width of the first selected drawing, or of the last one once nothing is selected.
     fn width17(&self) -> Option<f32> {
-        let a = self.m17.sel.first()?;
+        let Some(a) = self.m17.sel.first() else {
+            return self.k18.shown.width;
+        };
         self.r.view()?.doc().drawing(a).map(|d| d.1.width)
     }
 
@@ -520,6 +540,7 @@ impl EditorWindow {
                 arrow(p, r[0] + px(56.0), r[1] + px(10.4), px(6.4), TEXT);
                 hits.push((r, "fmt.s.width"));
             }
+            hits.extend(self.paint_buttons18(p, x0, y0));
             (31.2, 140.0, 128.8)
         } else {
             self.section_heading(p, x0, y0 + px(45.0), "pdfEditor16.highlightStyle");
@@ -563,12 +584,18 @@ impl EditorWindow {
         } else {
             // The tool ended: greyed until ×.
             let w = self.r.right_pane_rect()[2] - px(12.0);
-            let top = y0 + px(56.0);
+            // Below the heading, down to the last row of buttons.
+            let (top, end) = match kind {
+                AnnotKind::Note => (52.0, by + 30.0),
+                _ if shape => (68.0, by + 64.0),
+                _ => (68.0, by + 30.0),
+            };
+            let top = y0 + px(top);
             p.fill_rect(
                 x0 + px(12.0),
                 top,
                 w,
-                y0 + px(by + 30.0) - top,
+                y0 + px(end) - top,
                 Rgba(255, 255, 255, 140),
             );
         }
@@ -632,9 +659,27 @@ impl EditorWindow {
             frame(p, a, blue);
             let s = px(14.4);
             let sw = [a[0] + px(2.4), a[1] + px(2.4), s, s];
-            p.fill_rect(sw[0], sw[1], s, s, rgb(self.default16(kind)));
+            let fill = self.k18.fill;
+            let colour = if fill {
+                self.k18.shown.look.fill
+            } else {
+                Some(colour)
+            };
+            if fill {
+                let line = [
+                    PathSeg::M(sw[0] + 1.0, sw[1] + s - 1.0),
+                    PathSeg::L(sw[0] + s - 1.0, sw[1] + 1.0),
+                ];
+                p.path(&line, None, Some((Rgba(229, 34, 30, 255), px(1.6))));
+            } else {
+                p.fill_rect(sw[0], sw[1], s, s, rgb(self.default16(kind)));
+            }
             frame(p, sw, blue);
-            let auto = self.t("pdfEditor16.automatic");
+            let auto = self.t(if fill {
+                "pdfEditor18.noColor"
+            } else {
+                "pdfEditor16.automatic"
+            });
             p.text(&auto, a[0] + px(58.0), a[1] + px(1.6), st, TEXT);
             let shades = self.t("pdfEditor16.shades");
             p.text(&shades, r[0] + px(4.0), r[1] + px(31.0), st, TEXT);
@@ -642,7 +687,7 @@ impl EditorWindow {
             p.text(&std, r[0] + px(4.0), r[1] + px(142.0), st, TEXT);
             for (b, c) in self.palette16(r) {
                 p.fill_rect(b[0], b[1], b[2], b[3], rgb(c));
-                frame(p, b, if c == colour { TEXT } else { blue });
+                frame(p, b, if Some(c) == colour { TEXT } else { blue });
             }
             p.fill_rect(r[0] + 1.0, r[1] + px(184.0), r[2] - 2.0, 1.0, edge);
             let more = self.t("pdfEditor17.moreColors");

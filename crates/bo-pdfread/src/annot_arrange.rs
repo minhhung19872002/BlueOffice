@@ -4,7 +4,7 @@ use crate::{Annot, AnnotKind, PdfDocument, NOTE_ICONS_DRAWN};
 
 impl PdfDocument {
     /// Run `f` and join the undo steps it made into one.
-    fn as_one_step(
+    pub(crate) fn as_one_step(
         &mut self,
         f: impl FnOnce(&mut Self) -> Result<(), String>,
     ) -> Result<(), String> {

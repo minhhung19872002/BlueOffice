@@ -2,8 +2,8 @@
 //! reference editor's dialog (measured at 125 %, 510 × 505 px): a Standard tab with a hexagon
 //! of 127 colours and a row of greys, a Custom tab with a hue and saturation field, a
 //! luminance bar and red, green and blue, and a New / Current swatch. The hexagon's colours
-//! are computed (hue by direction, luminance by distance), its cells are our own drawing. The
-//! reference's screen colour picker ("Select…") is left out.
+//! are computed (hue by direction, luminance by distance), its cells are our own drawing.
+//! "Select…" (round 18) hides the dialog and takes the colour of the next click in the window.
 use crate::doc_forms::r15::{hsl_to_rgb, rgb_to_hsl};
 use crate::editor_format::frame;
 use crate::editor_window::{inside, EditorWindow};
@@ -26,6 +26,8 @@ enum Hit {
     Bar,
     /// Red, green or blue box.
     Number(usize),
+    /// "Select…".
+    Select,
     Ok,
     Cancel,
 }
@@ -50,6 +52,8 @@ pub(crate) struct Colors17 {
 pub(crate) enum Picked {
     Kept,
     Cancel,
+    /// Take the colour of the next click.
+    Select,
     Ok([u8; 3]),
 }
 
@@ -125,6 +129,12 @@ impl Colors17 {
         }
     }
 
+    /// A colour picked in the window.
+    pub(crate) fn pick(&mut self, c: [u8; 3]) {
+        self.set(c);
+        self.typing = None;
+    }
+
     fn set(&mut self, c: [u8; 3]) {
         self.new = c;
         let (h, s, l) = rgb_to_hsl((c[0], c[1], c[2]));
@@ -180,6 +190,7 @@ impl Colors17 {
             Input::Press { x, y, count, .. } => match self.at(*x, *y) {
                 Some(Hit::Ok) => return Picked::Ok(self.new),
                 Some(Hit::Cancel) => return Picked::Cancel,
+                Some(Hit::Select) => return Picked::Select,
                 Some(Hit::Tab(t)) => {
                     self.tab = t;
                     self.typing = None;
@@ -350,6 +361,7 @@ impl Colors17 {
         for (y, key, hit) in [
             (48.0, "pdfReader.ok", Hit::Ok),
             (88.0, "pdfReader.cancel", Hit::Cancel),
+            (168.0, "pdfEditor18.select", Hit::Select),
         ] {
             let r = at([389.0, y, 103.0, 33.0]);
             let hot = self.hover == Some(hit);
@@ -477,8 +489,22 @@ impl EditorWindow {
     /// Input while More Colors is open; true when it is.
     pub(crate) fn colors17_input(&mut self, input: &Input) -> bool {
         let Some(d) = self.colors17.as_mut() else {
+            self.k18.picking = false;
             return false;
         };
+        if self.k18.picking {
+            match *input {
+                Input::Press { x, y, .. } => {
+                    self.push(crate::ReaderRequest::PickColour { x, y });
+                }
+                Input::Key(Key::Escape, _) => self.k18.picking = false,
+                Input::Resize { .. } | Input::Scale(_) | Input::Maximized(_) | Input::Tick => {
+                    return false;
+                }
+                _ => {}
+            }
+            return true;
+        }
         if matches!(
             input,
             Input::Resize { .. } | Input::Scale(_) | Input::Maximized(_) | Input::Tick
@@ -488,6 +514,7 @@ impl EditorWindow {
         match d.input(input) {
             Picked::Kept => {}
             Picked::Cancel => self.colors17 = None,
+            Picked::Select => self.k18.picking = true,
             Picked::Ok(c) => {
                 self.colors17 = None;
                 self.pick_colour16(c);
@@ -497,6 +524,9 @@ impl EditorWindow {
     }
 
     pub(crate) fn paint_colors17(&mut self, p: &mut dyn Painter) {
+        if self.k18.picking {
+            return;
+        }
         let Some(mut d) = self.colors17.take() else {
             return;
         };

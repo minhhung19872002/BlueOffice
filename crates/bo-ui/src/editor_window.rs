@@ -508,6 +508,8 @@ pub struct EditorWindow {
     /// The selected comments (round 17, `editor_multi17`).
     pub(crate) m17: crate::editor_multi17::Multi17,
     /// The More Colors dialog, while open.
+    /// Fill, line style and the toolbar over the selection (`editor_look18`).
+    pub(crate) k18: crate::editor_look18::Look18,
     pub(crate) colors17: Option<crate::editor_colors17::Colors17>,
     /// The save-changes question being shown.
     pub(crate) close_box: Option<crate::editor_close::CloseBox>,
@@ -655,6 +657,7 @@ impl EditorWindow {
             close_box: None,
             marks17: crate::editor_rearrange17::Marks17::default(),
             m17: crate::editor_multi17::Multi17::default(),
+            k18: crate::editor_look18::Look18::default(),
             colors17: None,
             design: crate::editor_design::DesignState::default(),
             f11: crate::editor_fields11::Fields11::default(),
@@ -714,6 +717,9 @@ impl EditorWindow {
 
     /// Pointer shape (see [`ReaderWindow::cursor`]).
     pub fn cursor(&self) -> u8 {
+        if self.k18.picking {
+            return 7; // a cross everywhere in the window
+        }
         if self.organize_on() && inside(self.org.frame, self.pointer.0, self.pointer.1) {
             return 3;
         }
@@ -921,6 +927,7 @@ impl EditorWindow {
             || self.form8_input(&input)
             || self.colors17_input(&input)
             || self.rot8_input(&input)
+            || self.input18(&input)
             || self.pop_input16(&input)
         {
             return true;
@@ -2115,6 +2122,7 @@ impl EditorWindow {
             p.pop_clip();
         }
         self.paint_pop16(p);
+        self.paint_menu18(p);
         self.paint_more_tip(p);
         self.paint_backstage(p);
         self.paint_shapes11(p);

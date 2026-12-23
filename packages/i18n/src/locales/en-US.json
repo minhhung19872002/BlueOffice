@@ -13949,6 +13949,10 @@
     "shapeStyle": "Shape Style",
     "matchSize": "Match Size"
   },
+  "pdfEditor18": {
+    "noColor": "No Color",
+    "select": "Select…"
+  },
   "pdfFold21": {
     "tools": "Tools",
     "view": "View",

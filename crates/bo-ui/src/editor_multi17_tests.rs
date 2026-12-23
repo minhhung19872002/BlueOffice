@@ -257,3 +257,131 @@ fn more_colors_opens_from_the_palette_and_sets_the_colour() {
     assert_eq!(annots(&w)[1].kind, AnnotKind::Square);
     assert_ne!(annots(&w)[1].color, [1, 2, 3]);
 }
+
+fn looks(w: &EditorWindow) -> Vec<bo_pdfread::ShapeLook> {
+    let d = w.r.view().expect("open").doc();
+    d.annotations()
+        .iter()
+        .filter_map(|a| d.shape_look(a))
+        .collect()
+}
+
+#[test]
+fn the_pane_keeps_width_and_heading_when_nothing_is_selected() {
+    let mut w = editor();
+    let p = at(&w, 0);
+    click(&mut w, p);
+    open_pane(&mut w);
+    w.run("fmt.s.width.4", &Fixed);
+    w.handle(Input::Key(Key::Escape, Mods::default()), &Fixed);
+    let mut rec = Rec::default();
+    w.paint(&mut rec);
+    assert_eq!(w.m17.sel, Vec::new());
+    assert!(rec.texts.iter().any(|t| t == "4.00"), "the width stays");
+    // The veil that greys the controls starts below the heading's text.
+    let pane = w.r.right_pane_rect();
+    let veil = rec.rects.iter().find(|r| r.1 .3 == 140).expect("greyed").0;
+    assert!(veil[1] >= pane[1] + 66.0 * 1.25, "{veil:?} {pane:?}");
+    assert_eq!(hits(&mut w), ["fmt.close"]);
+}
+
+#[test]
+fn the_fill_button_fills_and_clears_the_selection() {
+    let mut w = editor();
+    frame_all(&mut w);
+    open_pane(&mut w);
+    pane_click(&mut w, "fmt.s.fill");
+    let mut rec = Rec::default();
+    w.paint(&mut rec);
+    assert!(rec.texts.iter().any(|t| t == "No Color"));
+    // The first standard colour, where the palette paints it.
+    let red = bo_render::Rgba(200, 15, 18, 255);
+    let r = rec.rects.iter().rfind(|r| r.1 == red).expect("swatch").0;
+    click(&mut w, (r[0] + 4.0, r[1] + 4.0));
+    assert!(looks(&w).iter().all(|l| l.fill == Some([200, 15, 18])));
+    assert!(annots(&w).iter().all(|a| a.color != [200, 15, 18]));
+    pane_click(&mut w, "fmt.s.fill");
+    // No Color is the palette's first row, 162.4 − 5.6 px above the standard colours.
+    click(&mut w, (r[0] + 30.0, r[1] - 185.0));
+    assert!(looks(&w).iter().all(|l| l.fill.is_none()));
+}
+
+#[test]
+fn the_line_style_menu_dashes_and_clouds_the_selection() {
+    use bo_pdfread::LineStyle;
+    let mut w = editor();
+    frame_all(&mut w);
+    open_pane(&mut w);
+    let key = |w: &mut EditorWindow, k: Key| w.handle(Input::Key(k, Mods::default()), &Fixed);
+    pane_click(&mut w, "fmt.s.line");
+    key(&mut w, Key::Down);
+    key(&mut w, Key::Down);
+    key(&mut w, Key::Enter);
+    let dash = LineStyle::Dashed(vec![3.0, 3.0]);
+    assert!(looks(&w).iter().all(|l| l.line == dash));
+    assert_eq!(w.m17.sel.len(), 3, "still selected");
+    // Up from the third row twice, then over the top to the large cloud.
+    pane_click(&mut w, "fmt.s.line");
+    for _ in 0..3 {
+        key(&mut w, Key::Up);
+    }
+    key(&mut w, Key::Enter);
+    assert!(looks(&w).iter().all(|l| l.line == LineStyle::Cloudy(2)));
+}
+
+#[test]
+fn the_toolbar_over_the_selection_aligns_and_colours() {
+    let mut w = editor();
+    let centre = |w: &EditorWindow, cmd: &str| {
+        let f = w.r.view().expect("open").frame();
+        let (mut y, step) = (f[1], 3.0);
+        while y < f[1] + f[3] {
+            let mut x = f[0];
+            while x < f[0] + f[2] {
+                if w.bar_hit18(x, y) == Some(cmd) {
+                    return Some((x + 4.0, y + 4.0));
+                }
+                x += step;
+            }
+            y += step;
+        }
+        None
+    };
+    let p = at(&w, 1);
+    click(&mut w, p);
+    assert!(centre(&w, "cm17.left").is_none());
+    let c = centre(&w, "bar18.colour.0").expect("colours");
+    click(&mut w, c);
+    assert_eq!(annots(&w)[1].color, [0, 112, 192]);
+    // "…" opens the Format pane.
+    let c = centre(&w, "bar18.more").expect("more");
+    click(&mut w, c);
+    assert!(w.r.right_pane_rect()[2] > 100.0);
+    frame_all(&mut w);
+    let first = w.m17.sel[0].rect;
+    let c = centre(&w, "cm17.left").expect("align");
+    click(&mut w, c);
+    assert_eq!(w.m17.sel.len(), 3);
+    assert!(annots(&w)
+        .iter()
+        .all(|a| (a.rect[0] - first[0]).abs() < 0.1));
+}
+
+#[test]
+fn select_takes_the_colour_of_the_next_click() {
+    let mut w = editor();
+    let p = at(&w, 0);
+    click(&mut w, p);
+    w.colors17 = Some(crate::editor_colors17::Colors17::new([1, 1, 1]));
+    w.k18.picking = true;
+    let mut rec = Rec::default();
+    w.paint(&mut rec);
+    assert!(!rec.texts.iter().any(|t| t == "Colors"), "out of the way");
+    click(&mut w, (300.0, 400.0));
+    let asked = w.take_requests();
+    assert!(asked.contains(&crate::ReaderRequest::PickColour { x: 300.0, y: 400.0 }));
+    w.colour_picked(Some([9, 8, 7]));
+    assert!(!w.k18.picking);
+    w.handle(Input::Key(Key::Enter, Mods::default()), &Fixed);
+    assert_eq!(annots(&w)[0].color, [9, 8, 7]);
+}

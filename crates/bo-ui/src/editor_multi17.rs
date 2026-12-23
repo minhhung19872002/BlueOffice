@@ -252,6 +252,7 @@ impl EditorWindow {
             [a] => Some(a.clone()),
             _ => None,
         };
+        self.sync18();
         if !self.m17.sel.is_empty() {
             self.strip15 = true;
             // The open pane stays, greyed, when the selection ends.
@@ -358,6 +359,10 @@ impl EditorWindow {
     }
 
     fn press17(&mut self, x: f32, y: f32, count: u8, m: &dyn TextMeasure) -> bool {
+        if let Some(cmd) = self.bar_hit18(x, y) {
+            let _ = self.arrange17_command(cmd) || self.command18(cmd);
+            return true;
+        }
         let at = [x, y, x, y];
         let hit = self.comment_at17(x, y);
         if self.edit.mods.ctrl {
@@ -632,6 +637,9 @@ impl EditorWindow {
                 Rgba(accent.0, accent.1, accent.2, 24),
             );
             dotted(p, b, accent);
+        }
+        if self.m17.drag.is_none() {
+            self.paint_bar18(p);
         }
         p.pop_clip();
     }

@@ -848,3 +848,25 @@ Khác / chưa kiểm:
 - Khi không chọn gì: lớp làm mờ cắt mất nửa dưới chữ "Shape Style" và ô độ dày biến mất (bản đối chiếu giữ, màu xám).
 
 Ảnh: `pdfeditor-rearrange`, `pdfeditor-arrange-three`, `pdfeditor-arrange-states`, `pdfeditor-more-colors`.
+
+## Vòng 18 (2026-12-23): màu nền, kiểu nét, thanh nhỏ trên vùng chọn
+
+Số đo của bản đối chiếu lấy ở 125 % bằng thông điệp gửi riêng vào cửa sổ đó, không dùng chuột / bàn phím thật.
+
+- **Ngăn Format khi không chọn gì**: chữ "Shape Style" hiện đủ; ô độ dày, nút màu nền và nút kiểu nét vẫn ở đó, màu xám, giữ giá trị
+  của chú thích chọn sau cùng.
+- **Màu nền** (`annot_look18.rs`, `editor_look18.rs`): nút thùng sơn với bảng màu có "No Color" và More Colors…; ghi `/IC`. Có với hình chữ
+  nhật, elip, đa giác, đám mây.
+- **Kiểu nét**: liền, sáu kiểu nét đứt ([2 2], [3 3], [4 4], [4 3 2 3], [16 3 4 3], [8 4 4 4] pt), hai cỡ viền mây (`/BE`; viền ngoài
+  nới theo `/RD`); chọn bằng chuột hoặc phím mũi tên. Mỗi lần đổi là một bước hoàn tác cho cả nhóm.
+- **Thanh nhỏ trên vùng chọn**: một hình thì bốn vòng màu và "…" (mở ngăn Format); từ hai chú thích thì 11 lệnh căn, chia đều,
+  vào giữa trang; Distribute xám khi dưới ba.
+- **Select… trong More Colors**: hộp ẩn đi, con trỏ thành dấu thập, bấm vào đâu trong cửa sổ của ta thì lấy màu ở đó; Esc thôi. Không
+  chụp ngoài cửa sổ của ứng dụng.
+
+Khác / chưa kiểm:
+
+- "…" của bản đối chiếu không thấy tác dụng bằng thông điệp; ta cho mở ngăn Format. Nút Select… ở đó xám trong trạng thái đã thấy.
+- Bốn màu của thanh nhỏ là màu của ta. Nút nền ô vuông (hoạ tiết) chưa có: bản đối chiếu để xám ở mọi trạng thái đã thấy.
+
+Ảnh: `pdfeditor-pane-empty`, `pdfeditor-fill-line`, `pdfeditor-align-bar`.

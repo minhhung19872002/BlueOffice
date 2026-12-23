@@ -19,6 +19,7 @@ mod annot_caret;
 mod annot_draw;
 mod annot_edit;
 mod annot_image;
+mod annot_look18;
 mod annot_paste;
 mod annot_popup;
 mod annot_rotate;
@@ -99,6 +100,7 @@ pub use annot_draw::{
     Style as DrawStyle,
 };
 pub use annot_edit::CommentThread;
+pub use annot_look18::{LineStyle, ShapeLook};
 pub use annot_popup::PopupNote;
 pub use annot_rotate::rotated_shape;
 pub use arrange::{flip_about, rotation_about};

@@ -81,7 +81,7 @@ fn bounds(pts: &[(f32, f32)]) -> [f32; 4] {
 
 /// A cloudy outline through a closed polygon: a half-circle bulge on each step of about
 /// `step` points along every edge.
-fn cloud(pts: &[(f32, f32)], step: f32) -> String {
+pub(crate) fn cloud(pts: &[(f32, f32)], step: f32) -> String {
     let mut s = String::new();
     let mut first = true;
     for i in 0..pts.len() {
@@ -117,7 +117,7 @@ fn cloud(pts: &[(f32, f32)], step: f32) -> String {
 }
 
 /// Signed area of a polygon (positive: counter-clockwise).
-fn area(pts: &[(f32, f32)]) -> f32 {
+pub(crate) fn area(pts: &[(f32, f32)]) -> f32 {
     (0..pts.len())
         .map(|i| {
             let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);

@@ -284,6 +284,14 @@ pub enum ReaderRequest {
     },
     /// Reading aloud: 0 stop, 1 pause, 2 resume, 10 + rate: change the rate.
     SpeechControl(i32),
+    /// The colour of this window pixel, given back with `colour_picked` (BlueEditor's colour
+    /// dialog).
+    PickColour {
+        /// Across.
+        x: f32,
+        /// Down.
+        y: f32,
+    },
     /// SnapShot: copy this part of a page (page points: left, top, right, bottom) to the
     /// clipboard as a picture.
     Snapshot {

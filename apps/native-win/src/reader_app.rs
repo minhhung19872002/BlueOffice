@@ -678,6 +678,10 @@ impl Shell {
                     }
                 }
                 ReaderRequest::SpeechControl(what) => self.speech.control(what),
+                ReaderRequest::PickColour { x, y } => {
+                    self.window
+                        .colour_picked(win32::window_colour(self.hwnd, x, y));
+                }
                 ReaderRequest::Snapshot { page, rect } => {
                     if let Err(e) = self.snapshot(page, rect) {
                         self.window.set_status(&e);

@@ -156,6 +156,7 @@ function editorOf(app: HostedApp, platform: Platform, blank = false) {
       app={app}
       language={language}
       onLanguageChange={rememberLanguage}
+      startBlank={blank}
       sampleUrl={`${import.meta.env.BASE_URL}samples/phase1-sample.docx`}
     />
   );

@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DocInfo, EditCommand, EditResult, Platform } from '@blueoffice/platform';
 import { BlueEditor } from '../src/BlueEditor';
@@ -209,6 +210,22 @@ describe('BlueEditor', () => {
     expect(screen.getByText('Chia sẻ')).toBeTruthy();
     fireEvent.click(screen.getByLabelText('Đóng'));
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it('starts with a new document when the Start screen asks for a blank one', async () => {
+    const plain = fakePlatform();
+    render(<BlueEditor platform={plain} language="en-US" autosaveMs={0} />);
+    expect(screen.getByTestId('new-document')).toBeTruthy();
+    cleanup();
+    const blank = fakePlatform();
+    const made = vi.spyOn(blank.engine, 'newDocument');
+    render(
+      <StrictMode>
+        <BlueEditor platform={blank} language="en-US" autosaveMs={0} startBlank />
+      </StrictMode>,
+    );
+    await waitFor(() => expect(screen.queryByTestId('new-document')).toBeNull());
+    expect(made).toHaveBeenCalledTimes(1);
   });
 
   it('creates a blank document, types, formats via the ribbon and saves', async () => {

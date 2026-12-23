@@ -501,6 +501,8 @@ export interface BlueEditorProps {
   onDocumentOpened?: (name: string, pageCount: number) => void;
   /** Autosave interval in ms (0 disables). */
   autosaveMs?: number;
+  /** Start with a new document instead of the welcome page (Start screen › Blank). */
+  startBlank?: boolean;
 }
 
 const ICON = 20;
@@ -653,6 +655,7 @@ function EditorInner({
   autosaveMs = 15_000,
   onLanguageChange,
   ruler = true,
+  startBlank = false,
   i18nInstance,
 }: BlueEditorProps & { i18nInstance: ReturnType<typeof createI18n> }) {
   const t = useMemo(() => i18nInstance.t.bind(i18nInstance), [i18nInstance]);
@@ -1374,6 +1377,13 @@ function EditorInner({
       controller.current = null;
     };
   }, [app, platform, store, fail, measure, i18nInstance, objectHub, handleInput, activatePane]);
+
+  const startedBlank = useRef(false);
+  useEffect(() => {
+    if (!startBlank || startedBlank.current) return;
+    startedBlank.current = true;
+    void newDocument();
+  }, [startBlank, newDocument]);
 
   // The objects picked together are framed on the page.
   const picks = state.pickedObjects;

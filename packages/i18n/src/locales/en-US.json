@@ -2612,6 +2612,16 @@
     "replaceWarn": {
       "title": "Replace cell contents",
       "message": "The cells where the data goes are not empty. Replace their contents?"
+    },
+    "shapeTools": {
+      "textBox": "Text Box",
+      "line": "Line",
+      "lineArrow": "Line Arrow",
+      "elbow": "Elbow Connector",
+      "picture": "Picture",
+      "change": "Change Shape",
+      "draw": "Drag over the cells to draw the shape",
+      "formatPicture": "Format Picture"
     }
   },
   "recovery": {
@@ -18440,7 +18450,8 @@
       "chartType": "Type",
       "chartLocation": "Location",
       "arrange": "Arrange",
-      "help": "Help"
+      "help": "Help",
+      "insertShapes": "Insert Shapes"
     },
     "cmd": {
       "insert": {
@@ -18468,7 +18479,11 @@
         "timeline": "Timeline",
         "symbol": "Symbol",
         "link": "Link",
-        "headerFooter": "Header & Footer"
+        "headerFooter": "Header & Footer",
+        "shape": {
+          "textBox": "Text Box"
+        },
+        "pictureOverCells": "Picture over Cells"
       },
       "cell": {
         "pictureAltText": "Alt Text",
@@ -18826,6 +18841,9 @@
       },
       "options": {
         "shortcuts": "Keyboard Shortcuts"
+      },
+      "shape": {
+        "altText": "Alt Text"
       }
     },
     "view": "View",

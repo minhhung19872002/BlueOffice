@@ -504,7 +504,10 @@ fn tidy(f: &mut PictureFormat) {
 }
 
 /// Apply `cmd` to a picture's format.
-fn apply(cmd: &PicStyleCommand, f: &mut PictureFormat) -> std::result::Result<(), String> {
+pub(crate) fn apply(
+    cmd: &PicStyleCommand,
+    f: &mut PictureFormat,
+) -> std::result::Result<(), String> {
     match cmd {
         PicStyleCommand::Border(color, weight, dash) => {
             if *color == Some(None) {

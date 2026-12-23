@@ -144,11 +144,14 @@ export function PositionPanel({
 export function PictureSize({
   size,
   language,
+  free = false,
   onResize,
 }: {
   /** Points. */
   size: { width: number; height: number } | null;
   language: string;
+  /** Each side on its own: a shape that does not keep its proportions. */
+  free?: boolean;
   onResize: (width: number, height: number) => void;
 }) {
   const { t } = useTranslation();
@@ -166,6 +169,11 @@ export function PictureSize({
       iconOnly
       onCommit={(twips) => {
         if (!size || !size[key]) return;
+        if (free) {
+          const v = twips / 20;
+          onResize(key === 'width' ? v : size.width, key === 'height' ? v : size.height);
+          return;
+        }
         const k = twips / 20 / size[key];
         onResize(size.width * k, size.height * k);
       }}

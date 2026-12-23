@@ -2612,6 +2612,16 @@
     "replaceWarn": {
       "title": "Thay nội dung ô",
       "message": "Các ô nơi dữ liệu được ghi vào không trống. Thay nội dung của chúng?"
+    },
+    "shapeTools": {
+      "textBox": "Hộp văn bản",
+      "line": "Đường thẳng",
+      "lineArrow": "Mũi tên",
+      "elbow": "Đường nối gấp khúc",
+      "picture": "Hình ảnh",
+      "change": "Đổi hình dạng",
+      "draw": "Kéo trên các ô để vẽ hình",
+      "formatPicture": "Định dạng hình ảnh"
     }
   },
   "recovery": {
@@ -18440,7 +18450,8 @@
       "chartType": "Kiểu",
       "chartLocation": "Vị trí",
       "arrange": "Sắp xếp",
-      "help": "Trợ giúp"
+      "help": "Trợ giúp",
+      "insertShapes": "Chèn hình"
     },
     "cmd": {
       "insert": {
@@ -18468,7 +18479,11 @@
         "timeline": "Timeline",
         "symbol": "Ký tự đặc biệt",
         "link": "Liên kết",
-        "headerFooter": "Đầu trang & chân trang"
+        "headerFooter": "Đầu trang & chân trang",
+        "shape": {
+          "textBox": "Hộp văn bản"
+        },
+        "pictureOverCells": "Hình ảnh trên ô"
       },
       "cell": {
         "pictureAltText": "Văn bản thay thế của ảnh",
@@ -18826,6 +18841,9 @@
       },
       "options": {
         "shortcuts": "Phím tắt"
+      },
+      "shape": {
+        "altText": "Văn bản thay thế"
       }
     },
     "view": "Xem",

@@ -1276,7 +1276,7 @@ export function FormatShapePane({
   slideSize = [960, 540],
 }: {
   /** Asked again whenever the engine answers an edit. */
-  edit: SlideEditResult | null;
+  edit: { selection: { length: number }; slide?: number; slidesChanged?: boolean } | null;
   query: Query;
   run: (cmd: SlideCommand) => void;
   /** A picture file as base64; `null` when none is chosen. */

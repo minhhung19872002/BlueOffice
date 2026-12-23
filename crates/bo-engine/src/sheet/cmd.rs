@@ -1072,9 +1072,47 @@ pub enum SheetCommand {
         /// The new name.
         #[serde(default)]
         name: Option<String>,
+        /// The new alt text (empty: none).
+        #[serde(default)]
+        descr: Option<String>,
         /// Hidden or shown.
         #[serde(default)]
         hidden: Option<bool>,
+    },
+    /// Runs a command for the shapes of a slide (`setShapeFill`, `pictureCrop`, …) or
+    /// `changeShape` on objects: `{ result, changed }`.
+    FormatShapes {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// 0-based indexes in the sheet's list of shapes.
+        indexes: Vec<usize>,
+        /// The command.
+        command: Value,
+    },
+    /// A new shape, text box, line or picture over the cells: `{ index }`.
+    PutDrawing {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// Left, top, width and height in points of the sheet; a picture without a size has its
+        /// own.
+        rect: [f64; 4],
+        /// The viewport `rect` is in; without it `rect` is in points of the sheet.
+        #[serde(default)]
+        view: Option<DrawingView>,
+        /// The cell `rect` starts from, `[row, col]`.
+        #[serde(default)]
+        cell: Option<[u32; 2]>,
+        /// Preset geometry (§20.1.10.56), `textBox`, `line` or `lineArrow`.
+        #[serde(default)]
+        shape: Option<String>,
+        /// Text of a shape.
+        #[serde(default)]
+        text: Option<String>,
+        /// Picture bytes, base64-encoded.
+        #[serde(default)]
+        image: Option<String>,
+        /// Name without its number (`Rectangle`).
+        name: String,
     },
     /// Deletes a picture, shape or group.
     DeleteShape {
@@ -3106,7 +3144,11 @@ impl SheetEngine {
             | C::GroupShapes { sheet, .. }
             | C::UngroupShapes { sheet, .. }
             | C::SetShapeProps { sheet, .. }
+            | C::PutDrawing { sheet, .. }
             | C::DeleteShape { sheet, .. } => check(ws(*sheet)?, A::Objects),
+            C::FormatShapes { sheet, command, .. } if super::shape_format::edits(command) => {
+                check(ws(*sheet)?, A::Objects)
+            }
             C::PivotDrillDown { sheet, .. } => {
                 check(ws(*sheet)?, A::PivotTables)?;
                 super::protect::check_structure(wb)
@@ -5315,8 +5357,39 @@ impl SheetEngine {
                 sheet,
                 indexes,
                 name,
+                descr,
                 hidden,
-            } => self.set_shape_props(sheet, &indexes, name.as_deref(), hidden),
+            } => self.set_shape_props(
+                sheet,
+                &indexes,
+                name.as_deref(),
+                descr.as_deref(),
+                hidden,
+            ),
+            C::FormatShapes {
+                sheet,
+                indexes,
+                command,
+            } => self.format_shapes(sheet, &indexes, &command),
+            C::PutDrawing {
+                sheet,
+                rect,
+                view,
+                cell,
+                shape,
+                text,
+                image,
+                name,
+            } => self.put_drawing(
+                sheet,
+                rect,
+                view,
+                cell,
+                shape.as_deref(),
+                text,
+                image.as_deref(),
+                &name,
+            ),
             C::DeleteShape { sheet, index } => self.delete_shapes(sheet, &[index]),
             C::DrawingOrder {
                 sheet,

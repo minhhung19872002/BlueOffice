@@ -71,6 +71,23 @@ pub(super) fn shape_name(xml: &str) -> Option<String> {
     (!name.is_empty()).then_some(name)
 }
 
+/// `cNvPr@descr` (§20.5.2.8), the alt text of an object.
+fn shape_descr(xml: &str) -> Option<String> {
+    let t = tag(xml, "xdr:cNvPr ")?;
+    let s = t.find(" descr=\"")? + 8;
+    Some(bo_opc::xml::unescape(&t[s..s + t[s..].find('"')?]))
+}
+
+/// What an object is: `shape`, `picture`, `line` or `group`.
+fn object_kind(xml: &str) -> &'static str {
+    match xml.trim_start_matches("<xdr:").get(..2) {
+        Some("pi") => "picture",
+        Some("cx") => "line",
+        Some("gr") => "group",
+        _ => "shape",
+    }
+}
+
 fn outline(xml: &str) -> Outline {
     let line = xml.starts_with("<xdr:cxnSp");
     if !line && !xml.starts_with("<xdr:sp") {
@@ -167,6 +184,8 @@ impl SheetEngine {
                 "from": [from.row, from.col], "to": [to.row, to.col] });
             if let Some(g) = shape {
                 v["name"] = json!(shape_name(&g.grp_sp));
+                v["descr"] = json!(shape_descr(&g.grp_sp));
+                v["object"] = json!(object_kind(&g.grp_sp));
                 v["hidden"] = json!(g.hidden);
                 v["group"] = json!(is_group(&g.grp_sp));
                 v["takesText"] = json!(super::shape_text_cmd::takes_text(&g.grp_sp));
@@ -796,5 +815,150 @@ mod tests {
         assert_eq!(all[1]["name"], "A & <b>");
         assert_eq!(all[0]["hidden"], true);
         assert_eq!(all[4]["hidden"], false);
+    }
+
+    fn format(e: &mut SheetEngine, indexes: &[usize], command: &Value) -> Value {
+        run(
+            e,
+            &json!({ "cmd": "formatShapes", "sheet": 0, "indexes": indexes, "command": command }),
+        )
+    }
+
+    fn drawing_part(bytes: &[u8]) -> String {
+        let p = bo_opc::Package::read(bytes, &bo_opc::Limits::default()).unwrap();
+        String::from_utf8(p.part("/xl/drawings/drawing1.xml").unwrap().data.clone()).unwrap()
+    }
+
+    // source: ECMA-376 Part 1, §20.1.8.54 solidFill, §20.1.2.2.24 ln, §20.1.4.2.15 style.
+    #[test]
+    fn shapes_take_the_format_commands_of_a_slide() {
+        let mut e = open(&file());
+        let r = format(&mut e, &[1], &json!({ "cmd": "shapeFormat" }));
+        assert_eq!(r["changed"], false);
+        assert_eq!(r["result"]["shapeFormat"]["fill"]["kind"], "none", "{r}");
+        let before = list(&mut e);
+        let red = json!({ "kind": "solid", "color": { "rgb": "FF0000", "transparency": 0 } });
+        let r = format(
+            &mut e,
+            &[1, 2],
+            &json!({ "cmd": "setShapeFill", "fill": red }),
+        );
+        assert_eq!(r["changed"], true, "{r}");
+        let r = format(
+            &mut e,
+            &[1],
+            &json!({ "cmd": "setShapeLine", "line": { "fill": red } }),
+        );
+        assert_eq!(r["changed"], true, "{r}");
+        // Where they were, under their names.
+        let after = list(&mut e);
+        for (a, b) in before.iter().zip(&after) {
+            assert_eq!((&a["name"], &a["rect"]), (&b["name"], &b["rect"]));
+        }
+        let xml = drawing_part(&e.save("xlsx", 0).unwrap());
+        assert_eq!(xml.matches("FF0000").count(), 4, "{xml}");
+        assert!(!xml.contains("<p:") && !xml.contains("nvPr/>"), "{xml}");
+        assert!(xml.contains(r#"id="3" name="Frame""#), "{xml}");
+        // One step each.
+        for _ in 0..2 {
+            assert!(e.undo().unwrap());
+        }
+        let xml = drawing_part(&e.save("xlsx", 0).unwrap());
+        assert_eq!(xml.matches("FF0000").count(), 1, "{xml}");
+        let r = format(&mut e, &[1], &json!({ "cmd": "quickStyle", "style": 9 }));
+        assert_eq!(r["changed"], true, "{r}");
+        assert!(e
+            .exec_json(
+                r#"{"cmd":"formatShapes","sheet":0,"indexes":[1],"command":{"cmd":"deleteShapes"}}"#
+            )
+            .is_err());
+    }
+
+    // source: ECMA-376 Part 1, §20.1.8.55 srcRect, §20.1.9.18 prstGeom.
+    #[test]
+    fn a_picture_is_cropped_styled_and_drawn_with_an_effect() {
+        let mut e = open(&file());
+        let [x, y, w, h] = rect(&list(&mut e)[0]);
+        let r = format(
+            &mut e,
+            &[0],
+            &json!({ "cmd": "pictureCrop", "crop": [50000, 0, 0, 0] }),
+        );
+        assert_eq!(r["changed"], true, "{r}");
+        let now = rect(&list(&mut e)[0]);
+        for (a, b) in now.iter().zip([x + w / 2.0, y, w / 2.0, h]) {
+            assert!((a - b).abs() < 0.05, "{now:?}");
+        }
+        let xml = drawing_part(&e.save("xlsx", 0).unwrap());
+        // The relationship of the file stays.
+        assert!(xml.contains(r#"r:embed="rId1""#), "{xml}");
+        assert!(xml.contains(r#"<a:srcRect l="50000""#), "{xml}");
+        let r = format(
+            &mut e,
+            &[0],
+            &json!({ "cmd": "pictureQuickStyle", "index": 4 }),
+        );
+        assert_eq!(r["changed"], true, "{r}");
+        let xml = drawing_part(&e.save("xlsx", 0).unwrap());
+        assert!(
+            xml.contains(r#"prst="ellipse""#) && xml.contains("softEdge"),
+            "{xml}"
+        );
+        // A copy with the effect is shown, the original stays in the file.
+        let art = json!({ "cmd": "pictureArtistic", "name": "artisticBlur" });
+        assert_eq!(format(&mut e, &[0], &art)["changed"], true);
+        assert_eq!(list(&mut e)[0]["name"], "Logo & co");
+        let saved = e.save("xlsx", 0).unwrap();
+        let xml = drawing_part(&saved);
+        assert!(xml.contains("artisticBlur"), "{xml}");
+        let mut again = open(&saved);
+        let page = serde_json::to_string(&again.render(&VIEW).unwrap()).unwrap();
+        assert!(page.contains("/xl/media/"), "{page}");
+    }
+
+    #[test]
+    fn new_objects_are_put_over_the_cells() {
+        let mut e = open(&file());
+        let mut put = |more: Value| {
+            let mut c = json!({ "cmd": "putDrawing", "sheet": 0 });
+            for (k, v) in more.as_object().unwrap() {
+                c[k] = v.clone();
+            }
+            run(&mut e, &c)["index"].as_u64().unwrap()
+        };
+        let shape = json!({ "rect": [300, 40, 90, 60], "shape": "ellipse", "name": "Oval" });
+        assert_eq!(put(shape), 6);
+        let text = json!({ "rect": [300, 140, 90, 40], "shape": "textBox", "name": "TextBox",
+            "text": "Hi" });
+        assert_eq!(put(text), 7);
+        // Drawn from the lower left to the upper right.
+        let line = json!({ "rect": [100, 200, 50, -30], "shape": "lineArrow",
+            "name": "Straight Arrow Connector" });
+        assert_eq!(put(line), 8);
+        let all = list(&mut e);
+        let near = |v: &Value, r: [f64; 4]| {
+            assert!(
+                rect(v).iter().zip(r).all(|(a, b)| (a - b).abs() < 0.05),
+                "{v}"
+            );
+        };
+        // In the view the headings are to the left and above.
+        near(&all[6], [330.0, 55.0, 90.0, 60.0]);
+        near(&all[8], [130.0, 185.0, 50.0, 30.0]);
+        assert_eq!(all[6]["name"], "Oval 9");
+        assert_eq!(all[8]["object"], "line");
+        assert_eq!(all[7]["takesText"], true);
+        let changed = format(
+            &mut e,
+            &[6],
+            &json!({ "cmd": "changeShape", "preset": "hexagon" }),
+        );
+        assert_eq!(changed["changed"], true);
+        let xml = drawing_part(&e.save("xlsx", 0).unwrap());
+        assert!(
+            xml.contains("hexagon") && xml.contains(r#"txBox="1""#),
+            "{xml}"
+        );
+        assert!(xml.contains("flipV"), "{xml}");
     }
 }

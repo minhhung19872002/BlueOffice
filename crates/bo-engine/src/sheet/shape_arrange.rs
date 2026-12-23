@@ -62,7 +62,7 @@ fn on(x: &XmlElement, name: &str) -> bool {
     matches!(attr(x, name), Some("1" | "true"))
 }
 
-fn turn_of(obj: &XmlElement) -> Turn {
+pub(super) fn turn_of(obj: &XmlElement) -> Turn {
     shape_xml::frame(obj).map_or_else(Turn::default, |x| Turn {
         rot: (attr(x, "rot").and_then(|v| v.parse::<i32>().ok())).map_or(0, |r| r.rem_euclid(FULL)),
         flip_h: on(x, "flipH"),
@@ -202,7 +202,7 @@ fn corner_and_size(prefix: &str, names: [&str; 2], r: Rect) -> [XmlElement; 2] {
 }
 
 /// The four numbers of a corner and a size element.
-fn read_box(x: &XmlElement, names: [&str; 2]) -> Option<Rect> {
+pub(super) fn read_box(x: &XmlElement, names: [&str; 2]) -> Option<Rect> {
     let num = |e: &XmlElement, k: &str| attr(e, k)?.parse::<f64>().ok().map(|v| v / EMU);
     let (off, ext) = (find(x, names[0])?, find(x, names[1])?);
     Some(Rect {
@@ -214,7 +214,7 @@ fn read_box(x: &XmlElement, names: [&str; 2]) -> Option<Rect> {
 }
 
 /// Writes box and turn into the transform of `obj`, which it gets when it has none.
-fn set_frame(obj: &mut XmlElement, r: Rect, t: Turn) -> bool {
+pub(super) fn set_frame(obj: &mut XmlElement, r: Rect, t: Turn) -> bool {
     let group = local(&obj.name) == "grpSp";
     let Some(props) = find_mut(obj, if group { "grpSpPr" } else { "spPr" }) else {
         return false;
@@ -564,6 +564,7 @@ impl SheetEngine {
         sheet: usize,
         indexes: &[usize],
         name: Option<&str>,
+        descr: Option<&str>,
         hidden: Option<bool>,
     ) -> Result<Value> {
         let name = name.map(str::trim);
@@ -578,6 +579,9 @@ impl SheetEngine {
                     let p = shape_xml::props_mut(&mut e)?;
                     if let Some(n) = name {
                         set_attr(p, "name", Some(n.to_owned()));
+                    }
+                    if let Some(d) = descr {
+                        set_attr(p, "descr", (!d.is_empty()).then(|| d.to_owned()));
                     }
                     if let Some(h) = hidden {
                         set_attr(p, "hidden", h.then(|| "1".to_owned()));

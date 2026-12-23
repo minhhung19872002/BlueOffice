@@ -496,6 +496,9 @@ importers:
       '@blueoffice/script':
         specifier: workspace:*
         version: link:../script
+      '@blueoffice/slide-editor':
+        specifier: workspace:*
+        version: link:../slide-editor
       '@blueoffice/ui':
         specifier: workspace:*
         version: link:../ui

@@ -1537,3 +1537,43 @@
 .dvList [data-current] {
   background: var(--bo-hover, #e8f0fe);
 }
+
+/* A shape being drawn over the cells. */
+.shapeDrawing {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 6;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.shapeDrawn {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px dashed #6b6b6b;
+}
+
+.shapeTiles {
+  display: grid;
+  grid-template-columns: repeat(6, 32px);
+  gap: 4px;
+  padding: 4px;
+}
+
+.shapeTiles button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  color: inherit;
+}
+
+.shapeTiles button:hover,
+.shapeTiles button:focus-visible {
+  background: var(--bo-hover);
+}

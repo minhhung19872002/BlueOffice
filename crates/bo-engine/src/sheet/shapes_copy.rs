@@ -88,7 +88,7 @@ pub(super) fn new_key(wb: &Workbook) -> String {
 
 /// The name image `bytes` has in the workbook: `name` when that part is the same picture, else
 /// a free one, and whether it is new.
-fn image_name(wb: &Workbook, name: &str, bytes: &[u8]) -> Result<String> {
+pub(super) fn image_name(wb: &Workbook, name: &str, bytes: &[u8]) -> Result<String> {
     if image_bytes(wb, name).is_some_and(|b| b == bytes) {
         return Ok(name.to_owned());
     }

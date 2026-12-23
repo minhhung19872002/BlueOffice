@@ -5,12 +5,14 @@
  */
 import type { InspectCommand } from './inspect';
 import type { DataToolsCommand } from './sheetDataTools';
+import type { PictureCommand } from './picture';
 import type { SparklineCommand } from './sparkline';
 import type { TableCommand } from './sheetTable';
 import type {
   GlyphOutline,
   PageDisplayList,
   SheetPeer,
+  SlideCommand,
   SlideSmartArtColors,
   SlideSmartArtItem,
   SlideSmartArtLayout,
@@ -788,6 +790,9 @@ export interface SheetDrawing {
   to: [number, number];
   /** Name of a picture, shape or group. */
   name?: string | null;
+  /** Its alt text. */
+  descr?: string | null;
+  object?: 'shape' | 'picture' | 'line' | 'group';
   /** A hidden picture, shape or group. */
   hidden?: boolean;
   /** Degrees it is turned clockwise; `rect` is its box before that. */
@@ -1124,7 +1129,30 @@ export type SheetCommand =
       sheet: number;
       indexes: readonly number[];
       name?: string;
+      descr?: string;
       hidden?: boolean;
+    }
+  /** A command for the shapes of a slide (or `changeShape`) on objects: `{ result, changed }`. */
+  | {
+      cmd: 'formatShapes';
+      sheet: number;
+      indexes: readonly number[];
+      command: SlideCommand | PictureCommand | { cmd: 'changeShape'; preset: string };
+    }
+  /** A new shape, text box, line or picture (base64) over the cells: `{ index }`. */
+  | {
+      cmd: 'putDrawing';
+      sheet: number;
+      /** Left, top, width, height in points of `view` (else of the sheet); no size: its own. */
+      rect: [number, number, number, number];
+      view?: Pick<SheetView, 'scrollX' | 'scrollY' | 'width' | 'height'>;
+      /** The cell `rect` starts from. */
+      cell?: [number, number];
+      shape?: string;
+      text?: string;
+      image?: string;
+      /** Name without its number. */
+      name: string;
     }
   /** The shape drawn without its text while an editor over it shows it. */
   | { cmd: 'typeInShape'; sheet: number; index?: number }

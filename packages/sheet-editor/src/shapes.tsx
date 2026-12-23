@@ -138,6 +138,8 @@ export interface ShapeSelection {
   /** Its box in CSS px, also while it is dragged. */
   box: Box | null;
   frame: ReactNode;
+  /** The selected objects as last listed. */
+  objects: readonly SheetDrawing[];
 }
 
 /** Distance of the handle that turns above the box (CSS px; measured). */
@@ -495,5 +497,122 @@ export function useShapeSelection({
     takesText: objects.length === 1 && !!objects[0]!.takesText,
     box: boxes.length === 1 ? boxes[0]! : null,
     frame,
+    objects,
   };
+}
+
+/** A click without a drag draws a shape of an inch. */
+const CLICK_SIZE = 72;
+
+/** The box from `a` to `b`; with Shift a square, or a line at a multiple of 45°. */
+export function drawnBox(
+  a: readonly [number, number],
+  b: readonly [number, number],
+  line: boolean,
+  shift: boolean,
+): [number, number, number, number] {
+  let [w, h] = [b[0] - a[0], b[1] - a[1]];
+  if (shift && line) {
+    const turn = (Math.round((Math.atan2(h, w) * 4) / Math.PI) * Math.PI) / 4;
+    const len = Math.hypot(w, h);
+    [w, h] = [len * Math.cos(turn), len * Math.sin(turn)];
+  } else if (shift) {
+    const side = Math.max(Math.abs(w), Math.abs(h));
+    [w, h] = [Math.sign(w || 1) * side, Math.sign(h || 1) * side];
+  }
+  return [a[0], a[1], w, h];
+}
+
+/** Over the cells while a shape is chosen: the next drag draws it. */
+export function ShapeDrawing({
+  shape,
+  scale,
+  size,
+  label,
+  onDone,
+}: {
+  shape: string;
+  /** The grid's, in CSS px. */
+  size: { w: number; h: number };
+  /** Pixels per point. */
+  scale: number;
+  label: string;
+  /** Box in points of the view; `null`: given up. */
+  onDone: (rect: [number, number, number, number] | null) => void;
+}) {
+  const [box, setBox] = useState<[number, number, number, number] | null>(null);
+  const line = /^(line|elbow)/.test(shape);
+  const done = useRef(onDone);
+  useEffect(() => {
+    done.current = onDone;
+  });
+  useEffect(() => {
+    const cancel = (k: KeyboardEvent) => {
+      if (k.key !== 'Escape') return;
+      k.preventDefault();
+      k.stopPropagation();
+      done.current(null);
+    };
+    window.addEventListener('keydown', cancel, true);
+    return () => window.removeEventListener('keydown', cancel, true);
+  }, []);
+  return (
+    <div
+      className={styles.shapeDrawing}
+      data-testid="shape-drawing"
+      style={{ width: size.w, height: size.h }}
+      role="img"
+      aria-label={label}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        onDone(null);
+      }}
+      onPointerDown={(e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        const el = e.currentTarget;
+        const at = el.getBoundingClientRect();
+        const point = (p: { clientX: number; clientY: number }): [number, number] => [
+          (p.clientX - at.x) / scale,
+          (p.clientY - at.y) / scale,
+        ];
+        const a = point(e);
+        el.setPointerCapture(e.pointerId);
+        const to = (p: PointerEvent) => drawnBox(a, point(p), line, p.shiftKey);
+        const move = (p: PointerEvent) => setBox(to(p));
+        const up = (p: PointerEvent) => {
+          el.removeEventListener('pointermove', move);
+          el.removeEventListener('pointerup', up);
+          const r = to(p);
+          const click = Math.abs(r[2]) * scale < 3 && Math.abs(r[3]) * scale < 3;
+          onDone(
+            click
+              ? [a[0], a[1], CLICK_SIZE, CLICK_SIZE]
+              : line
+                ? r
+                : [
+                    Math.min(r[0], r[0] + r[2]),
+                    Math.min(r[1], r[1] + r[3]),
+                    Math.max(1, Math.abs(r[2])),
+                    Math.max(1, Math.abs(r[3])),
+                  ],
+          );
+        };
+        el.addEventListener('pointermove', move);
+        el.addEventListener('pointerup', up);
+      }}
+    >
+      {box && (
+        <div
+          className={styles.shapeDrawn}
+          style={{
+            left: Math.min(box[0], box[0] + box[2]) * scale,
+            top: Math.min(box[1], box[1] + box[3]) * scale,
+            width: Math.abs(box[2]) * scale,
+            height: Math.abs(box[3]) * scale,
+          }}
+        />
+      )}
+    </div>
+  );
 }

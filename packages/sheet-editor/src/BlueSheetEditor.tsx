@@ -1,6 +1,13 @@
 import { SheetA11y } from './SheetA11y';
 import { ALIGN_COMMANDS, ORDER_COMMANDS, TURN_COMMANDS, useFrameLayers } from './arrange';
-import { useShapeSelection } from './shapes';
+import { ShapeDrawing, useShapeSelection } from './shapes';
+import {
+  registerShapeFormat,
+  shapeLabel,
+  shapesDrop,
+  useShapeFormat,
+  type ShapeFormatState,
+} from './shapeTabs';
 import { SheetSelectionPane } from './SelectionPane';
 import { ShapeTextEditor, type ShapeTextHandle } from './shapeText';
 import {
@@ -129,6 +136,7 @@ import {
   ribbonMenuLookup,
   type SheetMenuContext,
   BackgroundRemovalMode,
+  PictureActionsHub,
   type BackgroundPreviewValue,
   Icon,
 } from '@blueoffice/ui';
@@ -624,6 +632,8 @@ export interface SheetEditorState {
   shapeTyping: boolean;
   /** A group of objects is selected. */
   shapeGroup: boolean;
+  /** The selected objects over the cells, by kind. */
+  shapeKinds: ShapeFormatState['shapeKinds'];
   /** Pivot table containing the active cell. */
   pivot: number | null;
   /** Every range of a multi-range (Ctrl) selection, the current one last. */
@@ -1061,6 +1071,8 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
   /** Every selected object, the last clicked one last. */
   const shapes = shapeAt?.key === shapeKey ? shapeAt.list : NO_SHAPES;
   const shape = shapes.at(-1) ?? null;
+  /** The cells are selected, not a chart or another object over them. */
+  const cellsPicked = chart === null && smartArt === null && shape === null;
   const selectShapes = useCallback(
     (list: number[]) => setShapeAt(list.length ? { key: shapeKey, list } : null),
     [shapeKey],
@@ -1503,7 +1515,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         wholeRowsFrom: Math.max(last?.lastRow ?? 0, 999),
         wholeColsFrom: Math.max(last?.lastCol ?? 0, 25),
         accent,
-        showRange: chart === null && smartArt === null && shape === null,
+        showRange: cellsPicked,
         painter: painter !== null,
       },
       { s: grid.scale * dpr, dpr },
@@ -1525,9 +1537,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     hidden,
     merges,
     accent,
-    chart,
-    smartArt,
-    shape,
+    cellsPicked,
     painter,
     size,
     info,
@@ -2024,6 +2034,17 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
   });
   const shapeTyping = shapeSel.takesText;
   const shapeGroup = shapeSel.group;
+  const shapeObjects = shapeSel.objects;
+  const shapeKinds = useMemo(() => {
+    const pictures = shapeObjects.filter((o) => o.object === 'picture').length;
+    const text = shapeObjects.filter((o) => o.takesText).length;
+    return { pictures, shapes: shapeObjects.length - pictures, text };
+  }, [shapeObjects]);
+  /** The shape the next drag over the cells draws. */
+  const [shapeArmed, setShapeArmed] = useState<string | null>(null);
+  const [shapePane, setShapePane] = useState(false);
+  const [shapeAlt, setShapeAlt] = useState(false);
+  const [shapePictures] = useState(() => new PictureActionsHub());
   /** Page Layout › Selection Pane. */
   const [objectsOpen, setObjectsOpen] = useState(false);
   /** Charts, pictures or shapes may be over the cells: only the engine knows what is hit. */
@@ -3835,7 +3856,11 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     add('format.conditional', open({ kind: 'cf' }));
     add('format.conditionalManage', open({ kind: 'cfManage' }));
     add('format.clearConditional', (s) => exec({ cmd: 'clearCf', sheet: s.sheet, range: rng(s) }));
-    add('format.cells', open({ kind: 'format' }), { shortcut: 'Ctrl+1' });
+    // On an object Ctrl+1 formats the object.
+    const formatCells = open({ kind: 'format' });
+    add('format.cells', async (s) => (s.shapes.length ? setShapePane(true) : formatCells()), {
+      shortcut: 'Ctrl+1',
+    });
     // A second click soon after the first (a double click) keeps the painter on for
     // several targets until Esc or another click on the button.
     add('format.painter', async (s) => togglePainter(s.selection), {
@@ -4370,6 +4395,33 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       1,
       (s) => ({ cmd: 'ungroupShapes', sheet: s.sheet, indexes: s.shapes }),
       (s) => s.shapeGroup,
+    );
+    registerShapeFormat<SheetEditorState>(reg, {
+      run: (s, command) =>
+        exec({ cmd: 'formatShapes', sheet: s.sheet, indexes: s.shapes, command }),
+      hub: shapePictures,
+      arm: setShapeArmed,
+      togglePane: () => setShapePane((v) => !v),
+      paneOpen: shapePane,
+      altText: () => setShapeAlt(true),
+    });
+    add(
+      'insert.pictureOverCells',
+      async (s) => {
+        const f = await platform.files.openFile(['.png', '.jpg', '.jpeg', '.gif', '.bmp', '.svg']);
+        if (!f) return;
+        const { row, col } = s.selection.active;
+        const r = await exec<{ index: number }>({
+          cmd: 'putDrawing',
+          sheet: s.sheet,
+          rect: [0, 0, 0, 0],
+          cell: [row, col],
+          image: toBase64(f.bytes),
+          name: t('sheetEditor.shapeTools.picture'),
+        });
+        if (r) selectShapes([r.index]);
+      },
+      has,
     );
     add('arrange.selectionPane', async () => setObjectsOpen((v) => !v), {
       shortcut: 'Alt+F10',
@@ -5162,6 +5214,8 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     return reg;
   }, [
     trainingOpen,
+    shapePane,
+    shapePictures,
     activeField,
     barShown,
     clearShape,
@@ -5325,6 +5379,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
             shapes,
             shapeTyping,
             shapeGroup,
+            shapeKinds,
             pivot: activePivot?.index ?? null,
             ranges: allRanges,
             sheetProtected: !!info?.sheets[sheet]?.protected,
@@ -5348,6 +5403,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       shapes,
       shapeTyping,
       shapeGroup,
+      shapeKinds,
       activePivot?.index,
       allRanges,
       sparkGroup,
@@ -6941,24 +6997,46 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     },
     [autoSumLink, active],
   );
+  const ribbonItem = useCallback(
+    (id: string, label: string, icon: ReactNode, size: 'large' | 'small' = 'large') => {
+      // Rebuilt when the user's shortcuts change (tooltips show them).
+      void shortcutsVersion;
+      return {
+        id,
+        label,
+        icon,
+        size,
+        shortcut: registry.get(id)?.shortcut,
+        enabled: state ? registry.isEnabled(id, state) : false,
+        checked: state && registry.get(id)?.isChecked ? registry.isChecked(id, state) : undefined,
+        onSelect: () => run(id),
+      };
+    },
+    [registry, state, run, shortcutsVersion],
+  );
+  const pickPicture = useCallback(
+    () => platform.files.openFile(['.png', '.jpg', '.jpeg', '.gif', '.bmp', '.svg']),
+    [platform],
+  );
+  const shapeFormat = useShapeFormat({
+    t,
+    item: ribbonItem,
+    host: host ?? null,
+    sheet,
+    shapes,
+    objects: shapeObjects,
+    language: i18n.language,
+    revision,
+    exec,
+    execId: run,
+    hub: shapePictures,
+    pickFile: pickPicture,
+    fail,
+    focusGrid: focusInput,
+  });
+
   const ribbonTabs: RibbonTab[] = useMemo(() => {
-    // Rebuilt when the user's shortcuts change (tooltips show them).
-    void shortcutsVersion;
-    const item = (
-      id: string,
-      label: string,
-      icon: ReactNode,
-      size: 'large' | 'small' = 'large',
-    ) => ({
-      id,
-      label,
-      icon,
-      size,
-      shortcut: registry.get(id)?.shortcut,
-      enabled: state ? registry.isEnabled(id, state) : false,
-      checked: state && registry.get(id)?.isChecked ? registry.isChecked(id, state) : undefined,
-      onSelect: () => run(id),
-    });
+    const item = ribbonItem;
     const s = 16;
     const b = ribbonButtons({ t, item });
     /** The commands of a Home menu (Insert ▾, Merge ▾) under their menu names. */
@@ -7272,6 +7350,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         view: { gridlines: gridlinesShown, headings: headingsShown },
         background,
         insertFunction,
+        shapes: shapesDrop({ t, item }, 'large'),
       }),
     ];
     // PivotTable contextual tabs while the active cell is in a pivot table.
@@ -7339,6 +7418,8 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         ],
       });
     }
+    // Shape Format and Picture Format while pictures or shapes are selected.
+    tabs.push(...shapeFormat.tabs);
     // Chart Design contextual tab (CORE-CHART-007) while a chart is selected.
     if (chart === null) return tabs;
     const [layouts, looks, ...templates] = chartDesignGroups({
@@ -7413,6 +7494,8 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     t,
     registry,
     state,
+    ribbonItem,
+    shapeFormat.tabs,
     run,
     chart,
     chartInfo,
@@ -7431,7 +7514,6 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     renamePivotValue,
     windowPeers,
     windowSwitch,
-    shortcutsVersion,
     presets,
     formatSel,
     focusInput,
@@ -8075,7 +8157,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
                 rows={(summary?.lastRow ?? -1) + 1 || undefined}
                 cols={(summary?.lastCol ?? -1) + 1 || undefined}
               />
-              {chart === null &&
+              {cellsPicked &&
                 extra.length > 0 &&
                 extraRects.map((x, i) => (
                   <div
@@ -8131,7 +8213,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
                 />
               )}
               <PeerSelections boxes={peerBoxes} />
-              {selRect && chart === null && headers && (
+              {selRect && cellsPicked && headers && (
                 <>
                   {/* The headers of the selected columns and rows are highlighted. */}
                   <div
@@ -8156,7 +8238,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
                   />
                 </>
               )}
-              {selRect && chart === null && (
+              {selRect && cellsPicked && (
                 <div
                   className={painter ? styles.selectionPainter : styles.selection}
                   style={{ left: selRect.x, top: selRect.y, width: selRect.w, height: selRect.h }}
@@ -8180,7 +8262,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
                   )}
                 </div>
               )}
-              {selRect && chart === null && !edit && (r.r0 !== r.r1 || r.c0 !== r.c1) && (
+              {selRect && cellsPicked && !edit && (r.r0 !== r.r1 || r.c0 !== r.c1) && (
                 <QuickAnalysis
                   sheet={sheet}
                   range={toRange(r)}
@@ -8281,6 +8363,35 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
                 </div>
               )}
               {shapeSel.frame}
+              {shapeArmed && (
+                <ShapeDrawing
+                  shape={shapeArmed}
+                  scale={scale}
+                  size={size}
+                  label={t('sheetEditor.shapeTools.draw')}
+                  onDone={(rect) => {
+                    const drawn = shapeArmed;
+                    setShapeArmed(null);
+                    if (!rect) return focusInput();
+                    void exec<{ index: number }>({
+                      cmd: 'putDrawing',
+                      sheet,
+                      rect,
+                      view: {
+                        scrollX: view.scrollX,
+                        scrollY: view.scrollY,
+                        width: view.width,
+                        height: view.height,
+                      },
+                      shape: drawn,
+                      name: shapeLabel(t, drawn),
+                    }).then((r) => {
+                      if (r) selectShapes([r.index]);
+                      focusInput();
+                    });
+                  }}
+                />
+              )}
               {host && shape !== null && shapeTyping && shapeSel.box && (
                 <ShapeTextEditor
                   key={`${shapeKey}:${shape}`}
@@ -8874,6 +8985,19 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
                 ]
               : []),
             ...(queries.pane ? [queries.pane] : []),
+            ...(shapePane && shapes.length
+              ? [
+                  {
+                    id: 'shapeFormat',
+                    title: t(
+                      shapeKinds.pictures && !shapeKinds.shapes
+                        ? 'sheetEditor.shapeTools.formatPicture'
+                        : 'slideFormat.shape',
+                    ),
+                    content: shapeFormat.pane,
+                  } satisfies TaskPaneDef,
+                ]
+              : []),
             ...(chartFormatOpen
               ? [
                   {
@@ -8967,15 +9091,17 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
                       ? setPivotPanel(false)
                       : id === 'objects'
                         ? setObjectsOpen(false)
-                        : id === 'training'
-                          ? setTrainingOpen(false)
-                          : id === 'comments'
-                            ? setCommentsOpen(false)
-                            : id === 'script'
-                              ? setScriptOpen(false)
-                              : id === 'chartFormat'
-                                ? setChartFormatOpen(false)
-                                : setVersionsOpen(false)
+                        : id === 'shapeFormat'
+                          ? setShapePane(false)
+                          : id === 'training'
+                            ? setTrainingOpen(false)
+                            : id === 'comments'
+                              ? setCommentsOpen(false)
+                              : id === 'script'
+                                ? setScriptOpen(false)
+                                : id === 'chartFormat'
+                                  ? setChartFormatOpen(false)
+                                  : setVersionsOpen(false)
           }
           labels={taskPaneLabels(t)}
           focusApp={focusInput}
@@ -9679,6 +9805,21 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
             void exec({ cmd: 'cellImageRemoveBackground', ...target, ...spec, source: false });
           }}
           onDiscard={() => setBgTarget(null)}
+        />
+      )}
+      {shapeFormat.dialogs}
+      {shapeAlt && shapes.length > 0 && (
+        <CellPictureAltDialog
+          initial={shapeObjects[0]?.descr ?? ''}
+          onClose={() => {
+            setShapeAlt(false);
+            focusInput();
+          }}
+          onApply={async (alt) => {
+            setShapeAlt(false);
+            await exec({ cmd: 'setShapeProps', sheet, indexes: [...shapes], descr: alt ?? '' });
+            focusInput();
+          }}
         />
       )}
       {altDialog && (

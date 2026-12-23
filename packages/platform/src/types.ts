@@ -3191,6 +3191,8 @@ export interface SlideEditResult {
   placeholderPrompts?: string[];
   /** How the prompt of each is written. */
   placeholderLooks?: import('./slideStyles').SlidePromptLook[];
+  /** Shape id of each of them; `null`: another object lies over its middle. */
+  placeholderIds?: (number | null)[];
   dirty: number[];
   slidesChanged: boolean;
   modified: boolean;
@@ -3320,6 +3322,8 @@ export interface SlideEditResult {
   fontsUsed?: string[];
   /** Answer of `shapeFormat`; absent unless one shape is selected. */
   shapeFormat?: import('./slideStyles').SlideShapeFormat;
+  /** Answer of `paintPalette`. */
+  paintPalette?: import('./slidePaint').SlidePaintPalette;
 }
 
 // ---------------------------------------------------------------- services

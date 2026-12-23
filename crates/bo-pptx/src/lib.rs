@@ -21,6 +21,7 @@ pub mod ink;
 mod mesh3d;
 pub mod model3d;
 pub mod ole;
+pub mod pattern;
 mod pml;
 mod read;
 mod render;

@@ -194,7 +194,12 @@
   cursor: pointer;
 }
 
-.launcher:hover,
+.launcher[aria-disabled='true'] {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.launcher:hover:not([aria-disabled='true']),
 .launcher:focus-visible {
   color: var(--bo-text);
   background: var(--bo-hover, rgb(0 0 0 / 8%));
@@ -591,7 +596,6 @@
   font-weight: 600;
   white-space: nowrap;
   color: var(--bo-chrome-band-context-text, var(--bo-app-accent-on));
-  opacity: 0.85;
 }
 
 .tab[data-context][data-state='active'] {

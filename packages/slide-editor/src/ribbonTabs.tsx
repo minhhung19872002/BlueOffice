@@ -4,6 +4,7 @@ import type {
   SlideCommand,
   SlideDesignChoice,
   SlideEditResult,
+  SlidePaintColor,
 } from '@blueoffice/platform';
 import {
   Icon,
@@ -27,6 +28,7 @@ import {
 import type { SmartArtPreviewLoader } from '@blueoffice/editor';
 import { COLOR_MODES, type ColorMode } from './colorMode';
 import { CASE_MODES } from './editing';
+import { ShapeColorMenu, type PaletteLoader } from './format/ShapeColorMenu';
 import styles from './ribbonTabs.module.css';
 import { BackgroundColor, type MasterState } from './masterView';
 import {
@@ -78,6 +80,8 @@ export interface RibbonContext {
   slides: number[];
   /** What the style galleries show in this slide's theme. */
   gallery?: GalleryLoader;
+  /** Colours of this slide's theme. */
+  palette?: PaletteLoader;
   /** Thumbnails of the smart diagram layouts. */
   diagrams?: SmartArtPreviewLoader;
 }
@@ -666,6 +670,7 @@ function arrangeMenu(c: RibbonContext): RibbonItem {
 }
 
 const noGallery: GalleryLoader = () => Promise.resolve(null);
+const noPalette: PaletteLoader = () => Promise.resolve(null);
 
 /** Quick Styles ▾: the shape styles of the theme. */
 function quickStylesMenu(c: RibbonContext): RibbonItem {
@@ -750,6 +755,31 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
         ),
       },
     );
+  const shapeColor = (
+    id: string,
+    label: string,
+    icon: ReactNode,
+    none: { id: string; label: string },
+    onPick: (color: SlidePaintColor) => void,
+  ): RibbonItem => ({
+    ...drop(`${id}Menu`, label, '', [item(id, label, icon), item(none.id, none.label, null)], {
+      icon,
+      size: 'small',
+      enabled: state.hasSelection,
+      menuContent: (close) => (
+        <ShapeColorMenu
+          load={c.palette ?? noPalette}
+          none={none.label}
+          onPick={(color) => {
+            close();
+            if (color) onPick(color);
+            else exec(none.id);
+          }}
+        />
+      ),
+    }),
+    labelled: true,
+  });
   const font = (id: string, label: string, checked?: boolean): RibbonItem => ({
     ...item(id, label, null, 'small', checked),
     row: 2,
@@ -806,6 +836,7 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
           id: 'format.fontDialog',
           label: t('slideFeel.font.title'),
           onSelect: () => exec('format.fontDialog'),
+          enabled: item('format.fontDialog', '', null).enabled,
         },
         items: [
           control('format.fontName', t('slideEditor.font'), o.fontBox, { row: 1 }),
@@ -870,6 +901,7 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
           id: 'format.paragraphDialog',
           label: t('slideFormat.paragraph'),
           onSelect: () => exec('format.paragraphDialog'),
+          enabled: item('format.paragraphDialog', '', null).enabled,
         },
         items: [
           tiny('format.bullets', t('slideEditor.bullets'), { row: 1, checked: !!f?.bullets }),
@@ -938,35 +970,26 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
           id: 'format.shapePane',
           label: t('slideFormat.shape'),
           onSelect: () => exec('format.shapePane'),
+          enabled: item('format.shapePane', '', null).enabled,
         },
         items: [
           shapesMenu(c),
           arrangeMenu(c),
           quickStylesMenu(c),
-          {
-            ...colorDrop(
-              'format.fill',
-              t('slideRibbon.shapeFill'),
-              <Icon name="slide.fill" size={16} />,
-              state.hasSelection,
-              COLORS,
-              { id: 'format.noFill', label: t('slideEditor.noFill') },
-              (color) => run({ cmd: 'setFill', color }),
-            ),
-            labelled: true,
-          },
-          {
-            ...colorDrop(
-              'format.line',
-              t('slideRibbon.shapeOutline'),
-              <Icon name="slide.outline" size={16} />,
-              state.hasSelection,
-              COLORS,
-              { id: 'format.noLine', label: t('slideRibbon.noOutline') },
-              (color) => run({ cmd: 'setLine', color }),
-            ),
-            labelled: true,
-          },
+          shapeColor(
+            'format.fill',
+            t('slideRibbon.shapeFill'),
+            <Icon name="slide.fill" size={16} />,
+            { id: 'format.noFill', label: t('slideEditor.noFill') },
+            (color) => run({ cmd: 'setShapeFill', fill: { kind: 'solid', color } }),
+          ),
+          shapeColor(
+            'format.line',
+            t('slideRibbon.shapeOutline'),
+            <Icon name="slide.outline" size={16} />,
+            { id: 'format.noLine', label: t('slideRibbon.noOutline') },
+            (color) => run({ cmd: 'setShapeLine', line: { fill: { kind: 'solid', color } } }),
+          ),
           drop('slide.effectsMenu', t('slideRibbon.shapeEffects'), 'slide.effects', [], {
             size: 'small',
             labelled: true,

@@ -113,6 +113,7 @@ export const SLIDE_READ: ReadonlySet<string> = new Set([
   'styleGallery',
   'fontsUsed',
   'shapeFormat',
+  'paintPalette',
   'security',
   'setIdentity',
   'setReadOnly',

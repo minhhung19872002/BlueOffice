@@ -15,6 +15,7 @@
 
 use super::geom::{place_slide, EMU_PT};
 use super::ops::{SlideOp, Tx};
+use super::shape_paint::{self, EffectKind, PaintEffect, PaintFill, PaintLine, PaintTextBox};
 use super::{build, insert_top, master, next_shape_id, node_clone, place_new, refuse, selected};
 use super::{EditError, Outcome, Rect, SlideEditResult, SlideSel, R};
 use crate::design::EFFECT_SETS;
@@ -98,6 +99,47 @@ pub enum StyleCommand {
         #[serde(rename = "box")]
         to: super::shape_box::ShapeBox,
     },
+    /// Read-only: colours and patterns of the pickers → `paintPalette`.
+    PaintPalette,
+    /// Fill of the selected shapes.
+    SetShapeFill {
+        /// The fill.
+        fill: PaintFill,
+    },
+    /// Outline of the selected shapes.
+    SetShapeLine {
+        /// What changes of it.
+        line: PaintLine,
+    },
+    /// An effect of the selected shapes, added or changed.
+    SetShapeEffect {
+        /// The effect.
+        effect: PaintEffect,
+    },
+    /// An effect of the selected shapes removed.
+    ClearShapeEffect {
+        /// Which one.
+        effect: EffectKind,
+    },
+    /// Fill and outline of the text of the selected shapes.
+    SetTextPaint {
+        /// Fill.
+        #[serde(default)]
+        fill: Option<PaintFill>,
+        /// Outline.
+        #[serde(default)]
+        line: Option<PaintLine>,
+    },
+    /// Text box of the selected shapes.
+    SetTextBox {
+        /// What changes of it.
+        to: PaintTextBox,
+    },
+    /// The selected object into the empty placeholder `id`.
+    FillPlaceholder {
+        /// Shape id of the placeholder.
+        id: u32,
+    },
 }
 
 /// Command names of [`StyleCommand`].
@@ -113,6 +155,14 @@ pub const COMMANDS: &[&str] = &[
     "replaceFont",
     "shapeFormat",
     "setShapeBox",
+    "paintPalette",
+    "setShapeFill",
+    "setShapeLine",
+    "setShapeEffect",
+    "clearShapeEffect",
+    "setTextPaint",
+    "setTextBox",
+    "fillPlaceholder",
 ];
 
 impl StyleCommand {
@@ -785,6 +835,7 @@ impl Engine {
         let mut out = Outcome::default();
         let wants_fonts = matches!(cmd, StyleCommand::FontsUsed);
         let wants_format = matches!(cmd, StyleCommand::ShapeFormat);
+        let wants_palette = matches!(cmd, StyleCommand::PaintPalette);
         let wants_gallery = matches!(
             cmd,
             StyleCommand::StyleGallery | StyleCommand::ThemeEffects { .. }
@@ -804,7 +855,10 @@ impl Engine {
             let view = ed.in_master_view();
             let query = matches!(
                 cmd,
-                StyleCommand::StyleGallery | StyleCommand::FontsUsed | StyleCommand::ShapeFormat
+                StyleCommand::StyleGallery
+                    | StyleCommand::FontsUsed
+                    | StyleCommand::ShapeFormat
+                    | StyleCommand::PaintPalette
             );
             if !query {
                 ed.text = None;
@@ -813,7 +867,45 @@ impl Engine {
             match cmd {
                 StyleCommand::StyleGallery
                 | StyleCommand::FontsUsed
-                | StyleCommand::ShapeFormat => {}
+                | StyleCommand::ShapeFormat
+                | StyleCommand::PaintPalette => {}
+                StyleCommand::SetShapeFill { fill } => {
+                    ed.mutate(pres, &mut out, |tx, sel| {
+                        shape_paint::cmd_fill(tx, sel, &fill)
+                    });
+                }
+                StyleCommand::SetShapeLine { line } => {
+                    ed.mutate(pres, &mut out, |tx, sel| {
+                        shape_paint::cmd_line(tx, sel, &line)
+                    });
+                }
+                StyleCommand::SetShapeEffect { effect } => {
+                    ed.mutate(pres, &mut out, |tx, sel| {
+                        shape_paint::cmd_effect(tx, sel, &effect)
+                    });
+                }
+                StyleCommand::ClearShapeEffect { effect } => {
+                    ed.mutate(pres, &mut out, |tx, sel| {
+                        shape_paint::cmd_clear_effect(tx, sel, effect)
+                    });
+                }
+                StyleCommand::SetTextPaint { fill, line } => {
+                    ed.mutate(pres, &mut out, |tx, sel| {
+                        shape_paint::cmd_text_paint(tx, sel, fill.as_ref(), line.as_ref())
+                    });
+                }
+                StyleCommand::SetTextBox { to } => {
+                    let fonts = &mut self.fonts;
+                    ed.mutate(pres, &mut out, |tx, sel| {
+                        shape_paint::cmd_text_box(tx, sel, &to)?;
+                        super::refit_shapes(tx, sel.slide, &sel.ids, fonts)
+                    });
+                }
+                StyleCommand::FillPlaceholder { id } => {
+                    ed.mutate(pres, &mut out, |tx, sel| {
+                        super::fill_placeholder::cmd_fill_placeholder(tx, sel, id)
+                    });
+                }
                 StyleCommand::ReplaceFont { from, to } => {
                     ed.mutate(pres, &mut out, |tx, _| {
                         super::replace_fonts::cmd_replace_font(tx, &from, &to)
@@ -883,9 +975,11 @@ impl Engine {
             let pres = self.pres.as_ref().ok_or(EngineError::NoDocument)?;
             r.style_gallery = Some(Box::new(gallery(pres, r.slide)));
         }
-        if wants_fonts || wants_format {
+        if wants_fonts || wants_format || wants_palette {
             let pres = self.pres.as_ref().ok_or(EngineError::NoDocument)?;
-            if wants_fonts {
+            if wants_palette {
+                r.paint_palette = Some(Box::new(shape_paint::palette(pres, r.slide)));
+            } else if wants_fonts {
                 r.fonts_used = Some(super::replace_fonts::fonts_used(pres));
             } else {
                 r.shape_format =

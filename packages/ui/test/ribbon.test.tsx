@@ -348,6 +348,37 @@ describe('Ribbon menus of buttons', () => {
     expect(on).toHaveBeenLastCalledWith('duplicate');
   });
 
+  it('the corner button of a group can be off', () => {
+    const onSelect = vi.fn();
+    const show = (enabled?: boolean) => (
+      <Ribbon
+        tabs={[
+          {
+            id: 'home',
+            label: 'Home',
+            groups: [
+              {
+                id: 'font',
+                label: 'Font',
+                launcher: { id: 'x.font', label: 'Font…', onSelect, enabled },
+                items: [{ id: 'x.a', label: 'A', onSelect: () => {} }],
+              },
+            ],
+          },
+        ]}
+      />
+    );
+    const { rerender } = render(show(false));
+    const button = () => screen.getByRole('button', { name: 'Font…' });
+    expect(button().getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(button());
+    expect(onSelect).not.toHaveBeenCalled();
+    rerender(show());
+    expect(button().getAttribute('aria-disabled')).toBe('false');
+    fireEvent.click(button());
+    expect(onSelect).toHaveBeenCalledTimes(1);
+  });
+
   it('draws a gallery and closes it from the inside', () => {
     show([
       cmd('shapes', {

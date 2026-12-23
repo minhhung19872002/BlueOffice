@@ -266,7 +266,7 @@ test('BlueSheet: ribbon, File screen, dialogs, task panes, themes', async ({ pag
 });
 
 test('BlueSlide: ribbon, File screen, dialogs, task panes, themes', async ({ page }) => {
-  test.setTimeout(240_000);
+  test.setTimeout(360_000);
   await page.goto('/slide');
   const chooser = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: 'Mở', exact: true }).click();
@@ -313,6 +313,30 @@ test('BlueSlide: ribbon, File screen, dialogs, task panes, themes', async ({ pag
     await scan(page, `slide pane ${label}`);
     await closeWithEscape(page);
   }
+  // Format Shape: each of its pages, every kind of fill, its colours; the Paragraph dialog.
+  const o = (await page.getByTestId('slide-overlay').boundingBox())!;
+  await page.getByTestId('thumb-1').click();
+  await page.mouse.click(o.x + o.width * 0.48, o.y + o.height * 0.3);
+  await expect(page.getByTestId('selection-box')).toHaveCount(1);
+  await scanDialog(page, 'slide Paragraph', () => run(page, 'Trang đầu', 'format.paragraphDialog'));
+  await run(page, 'Trang đầu', 'format.shapePane');
+  for (const kind of ['pattern', 'gradient', 'solid']) {
+    await page.getByTestId(`format-fill-${kind}`).click();
+    await page.waitForTimeout(300);
+    await scan(page, `slide pane Format Shape ${kind}`);
+  }
+  await page.getByTestId('format-fill-color').click();
+  await scan(page, 'slide pane Format Shape colours');
+  await page.keyboard.press('Escape');
+  await page.getByTestId('format-page-size').click();
+  await scan(page, 'slide pane Format Shape size');
+  await page.getByTestId('format-text-options').click();
+  await scan(page, 'slide pane Format Shape text');
+  await page.getByTestId('format-shape-options').click();
+  await page.getByTestId('format-page-effects').click();
+  await page.getByTestId('format-section-shadow').click();
+  await scan(page, 'slide pane Format Shape effects');
+  // It stays open: the themes are scanned with it.
   await themes(page, 'slide', async () => {
     await scanDialog(page, 'slide Insert chart (theme)', () => run(page, 'Chèn', 'insert.chart'));
   });

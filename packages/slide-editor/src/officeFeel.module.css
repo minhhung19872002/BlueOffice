@@ -138,35 +138,86 @@
   font-family: var(--bo-font-ui, system-ui, sans-serif);
 }
 
-/* The Format Shape pane. */
-.pane {
+/* The Paragraph dialog. */
+.paragraph {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 10px 12px;
   font-size: 13px;
 }
 
-.paneSection {
+/* Label and field, three to a row. */
+.paragraph fieldset {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px 20px;
   margin: 0;
-  padding: 0 0 10px;
+  padding: 0;
   border: 0;
-  border-bottom: 1px solid var(--bo-border, #d0d7de);
 }
 
-.paneSection legend {
-  padding: 0 0 6px;
+.paragraph legend {
+  padding: 0 0 4px;
   font-weight: 600;
 }
 
-.pane input,
-.pane select {
-  min-width: 0;
-  min-height: 26px;
+/* Every field of a row is as wide as the next one. */
+.paragraph select {
+  width: 108px;
 }
 
-.paneHint {
-  margin: 0;
-  padding: 12px;
-  font-size: 13px;
+.paragraph input,
+.paragraph select,
+.replaceLists select {
+  min-height: 26px;
+  font: inherit;
+}
+
+.dialogButton {
+  min-width: 80px;
+  min-height: 28px;
+  font: inherit;
+}
+
+/* The lists on the left, the buttons under each other on the right. */
+.replaceFonts {
+  display: grid;
+  grid-template-columns: 1fr 108px;
+  gap: 14px;
+  align-items: start;
+}
+
+.replaceLists,
+.replaceLists label {
+  display: grid;
+  gap: 4px;
+}
+
+.replaceLists {
+  gap: 10px;
+}
+
+.replaceButtons {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.replaceButtons button {
+  min-height: 32px;
+  border: 1px solid var(--bo-border-strong, #8a929e);
+  border-radius: 4px;
+  background: var(--bo-surface, #fff);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.replaceButtons button:first-child:not(:disabled) {
+  border-color: var(--bo-app-accent-strong, #ad1457);
+}
+
+.replaceButtons button:disabled {
+  color: var(--bo-text-muted, #6b7280);
+  cursor: default;
 }

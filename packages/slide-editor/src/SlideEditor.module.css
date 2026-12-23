@@ -312,6 +312,37 @@
   pointer-events: none;
 }
 
+.prompt > .promptInserts {
+  position: absolute;
+  display: flex;
+  flex-direction: row;
+  gap: 0.6em;
+  align-items: center;
+  justify-content: center;
+}
+
+.promptInserts button {
+  display: flex;
+  gap: 0.6em;
+  align-items: center;
+  min-width: 2.2em;
+  min-height: 2.2em;
+  padding: 0.3em 0.8em;
+  border: 0.08em solid #c7ccd3;
+  border-radius: 0.25em;
+  background: #fff;
+  color: #1b1f24;
+  font: inherit;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.promptInserts button:hover,
+.promptInserts button:focus-visible {
+  border-color: #6b7280;
+  background: #f3f4f6;
+}
+
 .prompt > div {
   display: flex;
   flex-direction: column;

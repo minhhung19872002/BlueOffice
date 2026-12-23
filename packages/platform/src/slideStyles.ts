@@ -3,6 +3,13 @@
  * WordArt, theme effects, Reset and text to SmartArt.
  */
 import type {
+  SlidePaintCommand,
+  SlidePaintEffect,
+  SlidePaintFill,
+  SlidePaintLine,
+  SlidePaintTextBox,
+} from './slidePaint';
+import type {
   SlideRect,
   SlideSmartArtColors,
   SlideSmartArtLayout,
@@ -10,6 +17,7 @@ import type {
 } from './types';
 
 export type SlideStyleCommand =
+  | SlidePaintCommand
   /** The galleries in the current slide's theme → `styleGallery` (nothing changes). */
   | { cmd: 'styleGallery' }
   /** Shape style `style` of the gallery for the selected shapes. */
@@ -33,7 +41,7 @@ export type SlideStyleCommand =
   | { cmd: 'fontsUsed' }
   /** One typeface for another in the whole deck. */
   | { cmd: 'replaceFont'; from: string; to: string }
-  /** Fill, outline and box of the one selected shape → `shapeFormat` (nothing changes). */
+  /** What the Format Shape pane shows of the first selected shape → `shapeFormat` (nothing changes). */
   | { cmd: 'shapeFormat' }
   | { cmd: 'setShapeBox'; box: SlideShapeBox };
 
@@ -46,16 +54,18 @@ export interface SlideShapeBox {
   rot: number;
 }
 
-/** Answer of `shapeFormat`: the numbers of the Format Shape pane. Colours are `RRGGBB`. */
+/** Answer of `shapeFormat`: what the Format Shape pane shows of the first selected shape. */
 export interface SlideShapeFormat {
   id: number;
   box: SlideShapeBox;
-  fill: 'none' | 'solid' | 'other';
-  fillColor: string | null;
-  line: 'none' | 'solid' | 'other';
-  lineColor: string | null;
-  /** Points. */
-  lineWidth: number;
+  fill: SlidePaintFill;
+  line: SlidePaintLine;
+  effects: SlidePaintEffect[];
+  /** Of its text; `null`: it has none. */
+  text: { fill: SlidePaintFill; line: SlidePaintLine } | null;
+  textBox: SlidePaintTextBox | null;
+  /** ST_PresetCameraType. */
+  rotation3d: string | null;
   fillable: boolean;
   lineable: boolean;
 }

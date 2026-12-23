@@ -1,4 +1,5 @@
 import type { SlideBox, SlideEditResult } from '@blueoffice/platform';
+import { ChartColumn, ImagePlus, Table2 } from 'lucide-react';
 import styles from './SlideEditor.module.css';
 
 type T = (key: string) => string;
@@ -19,6 +20,27 @@ export function promptKey(kind: string | undefined): string | null {
   }
 }
 
+/** What can be put into an empty placeholder with a click. */
+export type PromptInsert = 'picture' | 'chart' | 'table';
+
+/** The buttons of a placeholder type: its one object, or any of them in a content placeholder. */
+export function promptInserts(kind: string | undefined): readonly PromptInsert[] {
+  switch (kind) {
+    case 'pic':
+      return ['picture'];
+    case 'chart':
+      return ['chart'];
+    case 'tbl':
+      return ['table'];
+    case 'obj':
+      return ['table', 'chart', 'picture'];
+    default:
+      return [];
+  }
+}
+
+const INSERT_ICON = { picture: ImagePlus, chart: ChartColumn, table: Table2 };
+
 const ANCHOR: Record<string, string> = { ctr: 'center', b: 'flex-end' };
 
 /**
@@ -29,11 +51,17 @@ export function PlaceholderPrompts({
   t,
   edit,
   editing,
+  scale,
+  onInsert,
 }: {
   t: T;
   edit: SlideEditResult;
   /** Box of the text being typed: its prompt is gone. */
   editing: SlideBox | null;
+  /** Pixels per point: the buttons keep their size at every zoom. */
+  scale: number;
+  /** Left out: nothing can be inserted (a view for reading). */
+  onInsert?: (what: PromptInsert, placeholder: number, button: DOMRect) => void;
 }) {
   return edit.placeholders.map((b, i) => {
     const look = edit.placeholderLooks?.[i];
@@ -41,7 +69,9 @@ export function PlaceholderPrompts({
     const key = promptKey(kind);
     const custom = kind === 'filled' ? '' : edit.placeholderPrompts?.[i]?.trim();
     const text = custom || (key && t(key));
-    if (!text || !look) return null;
+    const id = edit.placeholderIds?.[i];
+    const inserts = onInsert && id != null ? promptInserts(kind) : [];
+    if ((!text && !inserts.length) || !look) return null;
     if (editing && Math.abs(editing.cx - b.cx) < 0.5 && Math.abs(editing.cy - b.cy) < 0.5)
       return null;
     const [left, top, right, bottom] = look.insets;
@@ -55,24 +85,57 @@ export function PlaceholderPrompts({
         height={Math.max(b.h, 0)}
         transform={b.rot ? `rotate(${b.rot} ${b.cx} ${b.cy})` : undefined}
       >
-        <div
-          data-testid="placeholder-prompt"
-          style={{
-            justifyContent: ANCHOR[look.anchor] ?? 'flex-start',
-            padding: `${top}px ${right}px ${bottom}px ${left}px`,
-            textAlign: look.align,
-            fontFamily: `${look.font ? `"${look.font}", ` : ''}Carlito, sans-serif`,
-            fontSize: look.size,
-            fontWeight: look.bold ? 700 : 400,
-            fontStyle: look.italic ? 'italic' : undefined,
-            color: look.color ? `#${look.color}` : undefined,
-          }}
-        >
-          <span>
-            {look.bullet && '• '}
-            {text}
-          </span>
-        </div>
+        {inserts.length > 0 && (
+          <div
+            className={styles.promptInserts}
+            data-testid="placeholder-inserts"
+            style={{ fontSize: 12 / scale }}
+          >
+            {inserts.map((what) => {
+              const Icon = INSERT_ICON[what];
+              const label = t(`slideEditor.promptInsert.${what}`);
+              return (
+                <button
+                  key={what}
+                  type="button"
+                  data-insert={what}
+                  aria-label={label}
+                  title={label}
+                  // The slide below must not take the press as a click on the placeholder.
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onDoubleClick={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onInsert?.(what, id!, e.currentTarget.getBoundingClientRect());
+                  }}
+                >
+                  <Icon size={16 / scale} aria-hidden />
+                  {inserts.length === 1 && label}
+                </button>
+              );
+            })}
+          </div>
+        )}
+        {text && (
+          <div
+            data-testid="placeholder-prompt"
+            style={{
+              justifyContent: ANCHOR[look.anchor] ?? 'flex-start',
+              padding: `${top}px ${right}px ${bottom}px ${left}px`,
+              textAlign: look.align,
+              fontFamily: `${look.font ? `"${look.font}", ` : ''}Carlito, sans-serif`,
+              fontSize: look.size,
+              fontWeight: look.bold ? 700 : 400,
+              fontStyle: look.italic ? 'italic' : undefined,
+              color: look.color ? `#${look.color}` : undefined,
+            }}
+          >
+            <span>
+              {look.bullet && '• '}
+              {text}
+            </span>
+          </div>
+        )}
       </foreignObject>
     );
   });

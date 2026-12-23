@@ -16,7 +16,7 @@ pub(crate) const PANE_W: f32 = 350.0;
 /// Width of the collapsed Format pane: the reference's 18 px strip at 125 % with a "◂"
 /// that opens it (round 8: Edit Text / Edit Object start with it collapsed, the page keeps
 /// its zoom).
-pub(crate) const STRIP_W: f32 = 14.4;
+pub(crate) use crate::reader_window::r20::STRIP_W;
 
 /// Font sizes offered by the size menu (points).
 const SIZES: [f32; 15] = [
@@ -289,12 +289,13 @@ impl EditorWindow {
                 return true;
             }
             "fmt.close" => {
-                self.format_closed = true;
+                // Round 15: the pane folds into the strip at the right edge.
+                self.format_open8 = false;
                 self.comment_pane8 = false;
                 return true;
             }
             "fmt.cColor" => {
-                let cur = self.comment.color;
+                let cur = self.comment_look15().0;
                 let items = COLORS
                     .iter()
                     .enumerate()
@@ -304,7 +305,7 @@ impl EditorWindow {
                 return true;
             }
             "fmt.cOpacity" => {
-                let cur = self.comment.opacity;
+                let cur = self.comment_look15().1;
                 let items = [100, 75, 50, 25]
                     .iter()
                     .map(|v| {
@@ -473,14 +474,22 @@ impl EditorWindow {
                     .and_then(|s| s.parse::<usize>().ok())
                     .and_then(|i| COLORS.get(i))
                 {
-                    self.comment.color = *c;
+                    if self.note15() {
+                        self.r.r16.style.colour = *c;
+                    } else {
+                        self.comment.color = *c;
+                    }
                     return true;
                 }
                 if let Some(v) = cmd
                     .strip_prefix("fmt.cOpacity.")
                     .and_then(|s| s.parse::<f32>().ok())
                 {
-                    self.comment.opacity = (v / 100.0).clamp(0.05, 1.0);
+                    if self.note15() {
+                        self.r.r16.style.opacity = v.clamp(5.0, 100.0) as u8;
+                    } else {
+                        self.comment.opacity = (v / 100.0).clamp(0.05, 1.0);
+                    }
                     return true;
                 }
                 if let Some(v) = cmd
@@ -530,7 +539,7 @@ impl EditorWindow {
         self.r.menu_at(items, r, "fmt.menu");
     }
 
-    /// Whether the Format pane is shown: Edit Text is on and it was not closed.
+    /// Whether the Format pane has something to show: Edit Text, Edit Object or comments.
     fn format_shown(&self) -> bool {
         // Round 8: a comment tool does not open the pane (nor shrink the page) by itself, as
         // in the reference; its properties show when asked for (`cmt8.props`). Round 14: they
@@ -541,7 +550,6 @@ impl EditorWindow {
                 self.tools.tool,
                 Some(crate::editor_tools::BoxTool::Shape(_))
             ))
-            && !self.format_closed
             && self.r.showing_doc()
     }
 
@@ -553,23 +561,24 @@ impl EditorWindow {
                 self.tools.tool,
                 Some(crate::editor_tools::BoxTool::Shape(_))
             )
+            && self.r.search_pane19() > 0.0
         {
-            self.format_closed = false;
-            if self.r.search_pane19() > 0.0 {
-                // Advanced Search takes the place of a pane nobody uses.
-                self.comment_pane8 = false;
-            }
+            // Advanced Search takes the place of a pane nobody uses.
+            self.comment_pane8 = false;
         }
-        let w = if !self.format_shown() {
-            0.0
-        } else if self.format_open8 {
-            PANE_W
-        } else {
-            STRIP_W
-        };
-        if w > 0.0 {
+        // Round 15: the strip comes with the first tool that has a format (a comment tool
+        // too) and stays with every tool after it, as measured on the reference.
+        self.strip15 |=
+            self.format_shown() || self.comment.tool.is_some() || self.r.one_shot19().is_some();
+        let open = self.format_shown() && self.format_open8;
+        let w = if open {
             self.r.drop_search19();
-        }
+            PANE_W
+        } else if self.strip15 && self.r.strip_room20() && !self.organize_on() {
+            STRIP_W
+        } else {
+            0.0
+        };
         self.r.set_right_pane(w.max(self.r.search_pane19()));
     }
 
@@ -594,9 +603,13 @@ impl EditorWindow {
             return false;
         }
         let pane = self.r.right_pane_rect();
-        if !self.format_open8 && pane[2] > 0.0 && inside(pane, x, y) {
-            // The collapsed strip: open the pane.
+        let folded = !(self.format_open8 && self.format_shown());
+        if folded && pane[2] > 0.0 && inside(pane, x, y) {
+            // The collapsed strip: open the pane, greyed when no tool uses it.
             self.format_open8 = true;
+            if !self.format_shown() {
+                self.comment_pane8 = true;
+            }
             self.sync_format();
             return true;
         }
@@ -620,6 +633,7 @@ impl EditorWindow {
             } else if typing
                 || cmd == "fmt.close"
                 || self.comment.tool.is_some()
+                || self.note15()
                 || (self.object_text_active()
                     && crate::editor_objtext::OBJECT_TEXT_CMDS.contains(&cmd))
             {
@@ -648,23 +662,11 @@ impl EditorWindow {
         if r[2] <= 0.0 || self.r.search_pane19() > 0.0 {
             return;
         }
-        if !self.format_open8 {
+        if !(self.format_open8 && self.format_shown()) {
             // Collapsed: grey strip (#E2E2E2, edge #E0E0E0) with a dark "◂" in the middle.
             let k = self.r.ui_scale() / 1.25;
-            p.fill_rect(r[0], r[1], r[2], r[3], Rgba(0xE2, 0xE2, 0xE2, 255));
-            p.fill_rect(r[0], r[1], 1.0, r[3], Rgba(0xE0, 0xE0, 0xE0, 255));
-            let (cx, cy) = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
-            let (a, b) = ((2.5 * k).round(), (3.5 * k).round());
-            p.path(
-                &[
-                    bo_render::PathSeg::M(cx + a, cy - b),
-                    bo_render::PathSeg::L(cx - a, cy),
-                    bo_render::PathSeg::L(cx + a, cy + b),
-                    bo_render::PathSeg::Z,
-                ],
-                Some(Rgba(0x21, 0x21, 0x21, 255)),
-                None,
-            );
+            let (face, edge) = (Rgba(0xE2, 0xE2, 0xE2, 255), Rgba(0xE0, 0xE0, 0xE0, 255));
+            crate::reader_window::r20::paint_strip20(p, r, k, face, edge, false);
             return;
         }
         let k = self.r.ui_scale();
@@ -717,7 +719,9 @@ impl EditorWindow {
             [cx - px(4.0), cy - px(4.0), c + px(8.0), c + px(8.0)],
             "fmt.close",
         ));
-        if self.comment.tool.is_some() && self.edit_tool() != Some(EditTool::Text) {
+        if (self.comment.tool.is_some() || self.note15())
+            && self.edit_tool() != Some(EditTool::Text)
+        {
             self.paint_comment_props(p, x0, y0);
             return;
         }
@@ -1109,6 +1113,21 @@ impl EditorWindow {
         });
     }
 
+    /// The Note tool is on: the pane sets how new notes look (round 15).
+    fn note15(&self) -> bool {
+        self.comment.tool.is_none() && self.r.current_tool() == crate::reader_window::Tool::Note
+    }
+
+    /// Colour and opacity the pane shows for the current comment tool.
+    fn comment_look15(&self) -> ([u8; 3], f32) {
+        if self.note15() {
+            let s = self.r.r16.style;
+            (s.colour, f32::from(s.opacity) / 100.0)
+        } else {
+            (self.comment.color, self.comment.opacity)
+        }
+    }
+
     /// The Format pane of a comment tool: colour, opacity and line width of new comments.
     fn paint_comment_props(&mut self, p: &mut dyn Painter, x0: f32, y0: f32) {
         let k = self.r.ui_scale();
@@ -1125,12 +1144,19 @@ impl EditorWindow {
             style(17.0),
             TEXT,
         );
+        let note = self.note15();
+        let (color, opacity) = self.comment_look15();
+        let label = if note {
+            "pdfExtra.color"
+        } else {
+            "pdfEditor.fontColor"
+        };
         let rows = [
-            ("fmt.cColor", self.t("pdfEditor.fontColor"), None),
+            ("fmt.cColor", self.t(label), None),
             (
                 "fmt.cOpacity",
                 self.t("pdfEditor.opacity"),
-                Some(format!("{}%", (self.comment.opacity * 100.0).round())),
+                Some(format!("{}%", (opacity * 100.0).round())),
             ),
             (
                 "fmt.cWidth",
@@ -1138,7 +1164,9 @@ impl EditorWindow {
                 Some(format!("{} pt", self.comment.width)),
             ),
         ];
-        for (i, (cmd, label, value)) in rows.into_iter().enumerate() {
+        // A note has no line.
+        let shown = if note { 2 } else { 3 };
+        for (i, (cmd, label, value)) in rows.into_iter().take(shown).enumerate() {
             let y = y0 + px(68.0 + 36.0 * i as f32);
             p.text(&label, x0 + px(20.0), y + px(4.0), style(16.0), TEXT);
             let bx = x0 + px(150.0);
@@ -1161,7 +1189,7 @@ impl EditorWindow {
                     r
                 }
                 None => {
-                    let c = self.comment.color;
+                    let c = color;
                     let r = [bx, y + px(1.0), px(22.0), px(22.0)];
                     p.fill_rect(r[0], r[1], r[2], r[3], Rgba(c[0], c[1], c[2], 255));
                     frame(p, r, EDGE);

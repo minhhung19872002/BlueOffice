@@ -476,9 +476,12 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `sheet.chart.exportTemplate` | Bluestar — tự vẽ (`custom.tsx` ColorChartExportTemplate) |
 | `sheet.chart.format` | Bluestar — tự vẽ (`custom.tsx` ColorChartFormat) |
 | `sheet.chart.importTemplate` | Bluestar — tự vẽ (`custom.tsx` ColorChartImportTemplate) |
+| `sheet.chart.move` | Bluestar — tự vẽ (`custom.tsx` ColorChartMove) |
 | `sheet.chart.quickLayout` | Bluestar — tự vẽ (`custom.tsx` ColorChartLayout) |
 | `sheet.chart.saveTemplate` | Bluestar — tự vẽ (`custom.tsx` ColorChartSaveTemplate) |
+| `sheet.chart.selectData` | Bluestar — tự vẽ (`custom.tsx` ColorChartSelectData) |
 | `sheet.chart.styles` | Bluestar — tự vẽ (`custom.tsx` ColorChartStyles) |
+| `sheet.chart.switchRowColumn` | Bluestar — tự vẽ (`custom.tsx` ColorChartSwitch) |
 | `sheet.delete` | Lucide (ISC) `Trash` |
 | `sheet.file.protect` | Bluestar — tự vẽ (`custom.tsx` ColorProtectFile) |
 | `sheet.format.lockCell` | Bluestar — tự vẽ (`custom.tsx` ColorLockCell) |
@@ -526,6 +529,7 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `sheet.tableDesign.slicer` | Bluestar — tự vẽ (`custom.tsx` ColorTableSlicer) |
 | `sheet.tableDesign.totals` | Bluestar — tự vẽ (`custom.tsx` ColorTableTotals) |
 | `sheet.view.normal` | Bluestar — tự vẽ (`custom.tsx` ColorNormalView) |
+| `sheet.view.zoom` | Bluestar — tự vẽ (`custom.tsx` ColorZoom) |
 | `sheet.view.zoomIn` | Bluestar — tự vẽ (`custom.tsx` ColorZoomIn) |
 | `sheet.view.zoomOut` | Bluestar — tự vẽ (`custom.tsx` ColorZoomOut) |
 | `sheet.window.arrangeAll` | Bluestar — tự vẽ (`custom.tsx` ColorArrangeAll) |
@@ -533,6 +537,7 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `sheet.window.resetPosition` | Bluestar — tự vẽ (`custom.tsx` ColorResetPosition) |
 | `sheet.window.sideBySide` | Bluestar — tự vẽ (`custom.tsx` ColorSideBySide) |
 | `sheet.window.split` | Bluestar — tự vẽ (`custom.tsx` ColorSplitWindow) |
+| `sheet.window.switch` | Bluestar — tự vẽ (`custom.tsx` ColorSwitchWindows) |
 | `sheet.window.syncScroll` | Bluestar — tự vẽ (`custom.tsx` ColorSyncScroll) |
 | `show.audience` | Bluestar — tự vẽ (`custom.tsx` ColorSlideAudience) |
 | `show.captions` | Bluestar — tự vẽ (`custom.tsx` ColorSlideCaptions) |
@@ -689,6 +694,7 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `view.pageLayout` | Bluestar — tự vẽ (`custom.tsx` ColorPageLayoutView) |
 | `view.reading` | Lucide (ISC) `BookOpen` |
 | `view.ruler` | Lucide (ISC) `Ruler` |
+| `view.showFormulaBar` | Bluestar — tự vẽ (`custom.tsx` ColorFormulaBar) |
 | `view.showFormulas` | Bluestar — tự vẽ (`custom.tsx` ColorShowFormulas) |
 | `view.slideMaster` | Bluestar — tự vẽ (`custom.tsx` ColorSlideSlideMaster) |
 | `view.sorter` | Lucide (ISC) `LayoutGrid` |

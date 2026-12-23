@@ -72,6 +72,7 @@ export * from './slideModel3d';
 export * from './slideZoom';
 export * from './designIdeas';
 export * from './slideStyles';
+export * from './slidePaint';
 export {
   WebCodecsVideo,
   VIDEO_CODECS,

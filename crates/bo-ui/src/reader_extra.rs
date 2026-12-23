@@ -129,7 +129,7 @@ impl ReaderWindow {
             return;
         };
         let wanted = d.preview_requests();
-        t.view.want_previews(&wanted);
+        t.view.want_printed(&wanted, d.print_look());
         // The images are drawn by the view's prepare right after this; until then the
         // painter has no image for a key and the preview shows grey pages.
         let keys = (0..wanted.len())

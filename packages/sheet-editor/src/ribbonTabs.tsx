@@ -203,6 +203,12 @@ export interface TabContext extends RibbonTools {
   sheetProtected: boolean;
   structureLocked: boolean;
   frozen: boolean;
+  /** The open windows of the app: this one's title and the others (Switch Windows). */
+  windows: {
+    title: string;
+    peers: readonly { id: string; title: string }[];
+    switchTo: (id: string) => void;
+  };
   /** Gridlines and headings shown on the sheet. */
   view: { gridlines: boolean; headings: boolean };
   /** The sheet has a background picture. */
@@ -570,6 +576,22 @@ function reviewTab(c: TabContext): RibbonTab {
 
 function viewTab(c: TabContext): RibbonTab {
   const b = ribbonButtons(c);
+  const untitled = c.t('windows.untitled');
+  // The open windows, this one checked and first, numbered as the desktop lists them.
+  const windows: RibbonItem[] = [
+    {
+      id: 'window.current',
+      label: `1 ${c.windows.title || untitled}`,
+      checked: true,
+      onSelect: () => undefined,
+    },
+    ...c.windows.peers.map((p, i) => ({
+      id: `window.peer.${p.id}`,
+      label: `${i + 2} ${p.title || untitled}`,
+      checked: false,
+      onSelect: () => c.windows.switchTo(p.id),
+    })),
+  ];
   return {
     id: 'view',
     label: c.t('ribbon.tabs.view'),
@@ -581,18 +603,18 @@ function viewTab(c: TabContext): RibbonTab {
         b.big('view.pageLayout'),
         b.big('view.customViews'),
       ]),
-      b.group('show', [
-        b.named('view.gridlines', { checkbox: true }),
-        b.named('view.headings', { checkbox: true }),
-        b.named('view.showFormulas', { checkbox: true }),
-        b.named('view.outlineSymbols', { checkbox: true }),
-      ]),
-      b.group('zoom', [
-        b.big('view.zoom100'),
-        b.big('view.zoomSelection'),
-        b.named('view.zoomIn'),
-        b.named('view.zoomOut'),
-      ]),
+      b.group(
+        'show',
+        [
+          b.named('view.gridlines', { checkbox: true }),
+          b.named('view.showFormulaBar', { checkbox: true }),
+          b.named('view.headings', { checkbox: true }),
+          b.named('view.showFormulas', { checkbox: true }),
+          b.named('view.outlineSymbols', { checkbox: true }),
+        ],
+        { threeRows: true },
+      ),
+      b.group('zoom', [b.big('view.zoom'), b.big('view.zoom100'), b.big('view.zoomSelection')]),
       b.group('window', [
         b.big('window.new'),
         b.big('window.arrangeAll'),
@@ -608,6 +630,7 @@ function viewTab(c: TabContext): RibbonTab {
         b.named('window.sideBySide'),
         b.named('window.syncScroll'),
         b.named('window.resetPosition'),
+        b.drop(b.big('window.switch'), windows),
       ]),
       b.group('macros', [
         b.big('script.viewMacros'),

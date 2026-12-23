@@ -644,7 +644,7 @@ impl ReaderWindow {
     }
 
     /// Write the text typed in a note; true when one was being typed in.
-    fn commit_edit10(&mut self) -> bool {
+    pub(crate) fn commit_edit10(&mut self) -> bool {
         let Some((n, text)) = self.ten.editing.take() else {
             return false;
         };

@@ -17,6 +17,10 @@
   background: var(--bo-surface, #fff);
 }
 
+.formulaBar[hidden] {
+  display: none;
+}
+
 .nameBox {
   width: 96px;
   height: 24px;

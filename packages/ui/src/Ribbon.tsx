@@ -125,6 +125,8 @@ export interface RibbonLauncher {
   /** Accessible name and tooltip. */
   label: string;
   onSelect: () => void;
+  /** Left out: usable. */
+  enabled?: boolean;
 }
 
 function LauncherButton({ launcher, onDone }: { launcher: RibbonLauncher; onDone?: () => void }) {
@@ -135,9 +137,11 @@ function LauncherButton({ launcher, onDone }: { launcher: RibbonLauncher; onDone
       data-command={launcher.id}
       data-launcher="true"
       aria-label={launcher.label}
+      aria-disabled={launcher.enabled === false}
       title={launcher.label}
       onMouseDown={(e) => e.preventDefault()}
       onClick={() => {
+        if (launcher.enabled === false) return;
         launcher.onSelect();
         onDone?.();
       }}
@@ -569,6 +573,7 @@ function GroupMenu({ group, close }: { group: RibbonGroup; close: () => void }) 
             id: group.launcher.id,
             label: group.launcher.label,
             onSelect: group.launcher.onSelect,
+            enabled: group.launcher.enabled,
           }}
           mode="menu"
           onDone={close}
@@ -823,18 +828,35 @@ function RibbonPanel({
   const [resized, setResized] = useState(0);
   useLayoutEffect(() => {
     if (!el || typeof ResizeObserver === 'undefined') return undefined;
-    let initial = true;
-    const ro = new ResizeObserver(() => {
-      if (initial) {
-        initial = false;
-        return;
-      }
+    // The first report may already carry the new size (data that arrived within the frame), so
+    // sizes are compared with the recorded ones; layout is clean here, reading them is free.
+    const ro = new ResizeObserver((entries) => {
+      const changed = entries.some(({ target }) => {
+        const node = target as HTMLElement;
+        const key = keys.find((k) => k.split('|')[1] === node.dataset.group);
+        const level = node.dataset.level as CollapseLevel | undefined;
+        const known = key === undefined || !level ? undefined : cache.get(key)?.[level];
+        return known === undefined || Math.abs(node.getBoundingClientRect().width - known) > 0.5;
+      });
+      if (!changed) return;
       passes.current = 0;
       setResized((n) => n + 1);
     });
-    for (const node of el.querySelectorAll<HTMLElement>(':scope > [data-group]')) ro.observe(node);
-    return () => ro.disconnect();
-  }, [el, signature, plan]);
+    const watch = () => {
+      for (const node of el.querySelectorAll<HTMLElement>(':scope > [data-group]'))
+        ro.observe(node);
+    };
+    watch();
+    // The panel's element is there one render before its groups.
+    const added = new MutationObserver(watch);
+    added.observe(el, { childList: true });
+    return () => {
+      added.disconnect();
+      ro.disconnect();
+    };
+    // `keys` is derived from `signature`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [el, signature, plan, cache]);
 
   // After a render that may change the groups' widths (other groups, labels or sizes, another
   // level, another width): record the widths of the groups at their current level, then

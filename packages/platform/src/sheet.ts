@@ -670,6 +670,15 @@ export type PivotAreas = {
 };
 
 /** A pivot table and its field list (`pivots` command). */
+/** The active field of a pivot table: an axis or filter `field`, or a `value` field. */
+export interface PivotActiveField {
+  name: string;
+  /** Cache field. */
+  field?: number;
+  /** Index into the value fields. */
+  value?: number;
+}
+
 export interface PivotInfo {
   index: number;
   name: string;
@@ -801,6 +810,8 @@ export type SheetCommand =
       tagged?: boolean;
       bookmarks?: boolean;
     }
+  /** Language of the interface: names of new tables and of their unnamed columns. */
+  | { cmd: 'setUiLanguage'; language: string }
   /** TCVN3 / VNI text → Unicode (legacy Vietnamese fonts); one undo step. */
   | { cmd: 'convertLegacyText' }
   /** Threaded comments of a sheet ([MS-XLSX] threaded comments) → `SheetThreadInfo[]`. */
@@ -1027,8 +1038,11 @@ export type SheetCommand =
       from: [number, number];
       to: [number, number];
     }
-  /** The data a chart plots (answer: `{ range, byRow, series, categories }`). */
-  | { cmd: 'chartData'; sheet: number; index: number }
+  /**
+   * The data a chart plots (answer: `{ range, byRow, series, categories }`); with `range`,
+   * what it would plot over that range (the chart stays as it is).
+   */
+  | { cmd: 'chartData'; sheet: number; index: number; range?: string; byRow?: boolean }
   /** Replots a chart: a whole `range` (series by row / column) or the `series` list. */
   | {
       cmd: 'setChartData';
@@ -1091,6 +1105,10 @@ export type SheetCommand =
       labels?: PivotLabels;
     } & Partial<PivotAreas>)
   | { cmd: 'pivots'; sheet: number }
+  /** Styles of the PivotTable gallery with preview colours → `TableStyleEntry[]`. */
+  | { cmd: 'pivotStyles' }
+  /** The field a report cell belongs to → `PivotActiveField | null`. */
+  | { cmd: 'pivotActiveField'; sheet: number; row: number; col: number }
   | ({
       cmd: 'pivotUpdate';
       sheet: number;

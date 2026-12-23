@@ -4,7 +4,7 @@ use crate::editor_fields12::tests::form_window;
 use crate::editor_tests::{Fixed, Rec};
 use crate::reader_window::r19::Row19;
 use crate::reader_window::Panel;
-use crate::{EditorWindow, Input};
+use crate::{EditorWindow, Input, Key, Mods};
 
 fn press(w: &mut EditorWindow, x: f32, y: f32) {
     w.handle(
@@ -203,7 +203,7 @@ fn one_comment_neither_moves_nor_rescales_the_page() {
             (v.page_rect(0), v.scale(), w.r.right_pane_rect())
         };
         let before = place(&w);
-        assert_eq!(before.2[2] > 0.0, pane);
+        assert_eq!(before.2[2] > 100.0, pane);
         let r = before.0.expect("page");
         let (x, y) = (r[0] + 200.0, r[1] + 200.0);
         press(&mut w, x, y);
@@ -230,7 +230,7 @@ fn one_comment_neither_moves_nor_rescales_the_page() {
             assert_eq!(w.pane.hits.len(), 1);
             let h = w.pane.hits[0].0;
             press(&mut w, h[0] + 4.0, h[1] + 4.0);
-            assert!(w.r.right_pane_rect()[2] <= 0.0);
+            assert!(w.r.right_pane_rect()[2] < 20.0);
         }
     }
 }
@@ -247,4 +247,63 @@ fn the_comment_options_menu_opens_the_properties() {
         &Fixed,
     );
     assert!(w.r.right_pane_rect()[2] > 0.0);
+}
+
+/// Measured on the reference: the strip comes with the first comment tool and stays with Hand;
+/// a click opens the pane, × folds it again.
+#[test]
+fn the_format_strip_comes_with_a_comment_tool_and_opens_the_pane() {
+    let mut w = form_window(1);
+    w.handle(Input::Tick, &Fixed);
+    assert!(w.r.right_pane_rect()[2] <= 0.0);
+    w.run("cm.rect", &Fixed);
+    w.handle(Input::Tick, &Fixed);
+    let strip = w.r.right_pane_rect();
+    assert!((strip[2] - 18.0).abs() < 1.0, "{strip:?}");
+    w.run("tool.hand", &Fixed);
+    w.handle(Input::Tick, &Fixed);
+    assert_eq!(w.r.right_pane_rect(), strip);
+    press(&mut w, strip[0] + 8.0, strip[1] + 200.0);
+    w.handle(Input::Tick, &Fixed);
+    assert!(w.r.right_pane_rect()[2] > 100.0);
+    w.paint(&mut Rec::default());
+    let h = w.pane.hits.last().expect("close").0;
+    press(&mut w, h[0] + 4.0, h[1] + 4.0);
+    w.handle(Input::Tick, &Fixed);
+    assert_eq!(w.r.right_pane_rect(), strip);
+}
+
+#[test]
+fn the_format_pane_sets_the_look_of_new_notes() {
+    let mut w = form_window(1);
+    w.run("tool.note", &Fixed);
+    let strip = w.r.right_pane_rect();
+    press(&mut w, strip[0] + 8.0, strip[1] + 200.0);
+    // The swatch and the opacity box open their menus.
+    for (box_, item) in [
+        ("fmt.cColor", "fmt.cColor.5"),
+        ("fmt.cOpacity", "fmt.cOpacity.50"),
+    ] {
+        w.paint(&mut Rec::default());
+        let h = w.pane.hits.iter().find(|h| h.1 == box_).expect("box").0;
+        press(&mut w, h[0] + 4.0, h[1] + 4.0);
+        assert!(w.r.modal_open(), "{box_}");
+        if box_ == "fmt.cOpacity" {
+            // Drawn over the pane, not under it.
+            let mut rec = Rec::default();
+            w.paint(&mut rec);
+            let last = |t: &str| rec.texts.iter().rposition(|x| x == t);
+            assert!(last("25%") > last("Appearance"), "{:?}", rec.texts);
+        }
+        w.handle(Input::Key(Key::Escape, Mods::default()), &Fixed);
+        w.run(item, &Fixed);
+    }
+    let mut rec = Rec::default();
+    w.paint(&mut rec);
+    assert!(rec.texts.iter().any(|t| t == "50%"), "{:?}", rec.texts);
+    assert!(!rec.texts.iter().any(|t| t == "Thickness"));
+    let style = w.r.r16.style;
+    let first = crate::reader_window::r16::NoteStyle::default();
+    assert_eq!(style.opacity, 50);
+    assert_ne!(style.colour, first.colour);
 }

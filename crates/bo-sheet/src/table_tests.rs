@@ -90,6 +90,22 @@ fn creates_a_table_with_unique_names() {
 }
 
 #[test]
+fn generated_names_follow_the_interface_language() {
+    let mut ws = Worksheet::new("S");
+    ws.set_a1("A1", text("Item"));
+    ws.set_a1("C1", CellValue::Number(1.5));
+    let mut wb = Workbook::new();
+    wb.sheets = vec![ws];
+    // English names, Vietnamese numbers.
+    let locale = Locale::VI_VN.with_names_of(&Locale::EN_US);
+    let i = create_table(&mut wb, 0, r("A1:C3"), &locale).unwrap();
+    let t = &wb.sheets[0].tables[i];
+    assert_eq!(t.name, "Table1");
+    let cols: Vec<&str> = t.columns.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(cols, ["Item", "Column2", "1,5"]);
+}
+
+#[test]
 fn totals_row_functions_skip_hidden_rows() {
     let mut wb = sample();
     // Row 5 (B5 = 15) hidden: SUBTOTAL 10x leaves it out.

@@ -1,11 +1,12 @@
 //! How the prompt of an empty placeholder ("Click to add title") is written while editing: in
 //! the text style its layout gives it. The prompt itself is never part of the slide.
 
-use bo_model::slide::{Presentation, Shape, TextBody};
+use bo_model::slide::{Presentation, Shape, ShapeNode, TextBody};
 use bo_pptx::inherit::{chain, effective_body, Level};
 use serde::Serialize;
 
-use super::geom::EMU_PT;
+use super::geom::{Placed, EMU_PT};
+use super::ops;
 
 /// Text style and position of a prompt; lengths in points.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -55,4 +56,27 @@ pub fn look(pres: &Presentation, slide: usize, s: &Shape) -> PromptLook {
             pt(body.b_ins, 45_720),
         ],
     }
+}
+
+/// Nothing lies over the middle of the empty placeholder `at`, where its buttons are. Objects
+/// later in the shape tree are in front (§19.3.1.45 spTree); empty placeholders show nothing.
+pub fn is_open(pres: &Presentation, slide: usize, placed: &[Placed], at: &Placed) -> bool {
+    /// Half the size of the buttons in points.
+    const HALF: (f64, f64) = (75.0, 20.0);
+    let above = placed.iter().skip_while(|p| p.id != at.id).skip(1);
+    !above
+        .filter(|p| match ops::node_at(pres, slide, &p.path) {
+            Some(ShapeNode::Shape(s)) => {
+                s.nv.placeholder.is_none()
+                    || s.text.as_ref().is_some_and(|t| !t.text().trim().is_empty())
+            }
+            node => node.is_some(),
+        })
+        .any(|p| {
+            let b = p.b.bounds();
+            b.x < at.b.cx + HALF.0
+                && b.x + b.w > at.b.cx - HALF.0
+                && b.y < at.b.cy + HALF.1
+                && b.y + b.h > at.b.cy - HALF.1
+        })
 }

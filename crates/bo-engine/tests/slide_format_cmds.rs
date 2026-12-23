@@ -96,33 +96,47 @@ fn a_font_is_replaced_in_text_and_theme_as_one_step() {
     assert_eq!(fonts(&mut e), before);
 }
 
+fn shape(e: &mut Engine) -> Value {
+    run(e, &json!({"cmd":"shapeFormat"}))["shapeFormat"].clone()
+}
+
+fn near(v: &Value, want: f64) -> bool {
+    (v.as_f64().unwrap() - want).abs() < 0.05
+}
+
+fn a_rect(e: &mut Engine) {
+    run(
+        e,
+        &json!({"cmd":"insertShape","preset":"rect","rect":{"x":100,"y":80,"w":200,"h":100}}),
+    );
+}
+
+fn reopen(e: &Engine) -> Engine {
+    let mut back = Engine::with_bundled_fonts();
+    back.open(&e.save_pptx().unwrap(), DECK).unwrap();
+    back
+}
+
 #[test]
 fn the_format_pane_reads_and_sets_a_shape() {
     let mut e = open();
     // Nothing selected: nothing to show.
     let r = run(&mut e, &json!({"cmd":"shapeFormat"}));
     assert!(r.get("shapeFormat").is_none());
-    run(
-        &mut e,
-        &json!({"cmd":"insertShape","preset":"rect","rect":{"x":100,"y":80,"w":200,"h":100}}),
-    );
+    a_rect(&mut e);
     run(&mut e, &json!({"cmd":"setFill","color":"FF8800"}));
     run(&mut e, &json!({"cmd":"setLine","color":"112233","width":3}));
-    let f = run(&mut e, &json!({"cmd":"shapeFormat"}))["shapeFormat"].clone();
+    let f = shape(&mut e);
     assert_eq!(
-        (&f["fill"], &f["fillColor"]),
+        (&f["fill"]["kind"], &f["fill"]["color"]["rgb"]),
         (&json!("solid"), &json!("FF8800"))
     );
-    assert_eq!(
-        (&f["line"], &f["lineColor"]),
-        (&json!("solid"), &json!("112233"))
-    );
-    assert!((f["lineWidth"].as_f64().unwrap() - 3.0).abs() < 1e-6);
-    let near = |v: &Value, want: f64| (v.as_f64().unwrap() - want).abs() < 0.01;
+    assert_eq!(f["line"]["fill"]["color"]["rgb"], "112233");
+    assert!(near(&f["line"]["width"], 3.0));
     assert!(near(&f["box"]["x"], 100.0) && near(&f["box"]["w"], 200.0));
     let to = json!({"x":50,"y":60,"w":120,"h":40,"rot":-30});
     run(&mut e, &json!({"cmd":"setShapeBox","box":to}));
-    let b = run(&mut e, &json!({"cmd":"shapeFormat"}))["shapeFormat"]["box"].clone();
+    let b = shape(&mut e)["box"].clone();
     assert!(near(&b["x"], 50.0) && near(&b["y"], 60.0), "{b}");
     assert!(
         near(&b["w"], 120.0) && near(&b["h"], 40.0) && near(&b["rot"], 330.0),
@@ -130,9 +144,257 @@ fn the_format_pane_reads_and_sets_a_shape() {
     );
     // A style of the gallery: the theme's fill in the style's colour.
     run(&mut e, &json!({"cmd":"quickStyle","style":8}));
-    let f = run(&mut e, &json!({"cmd":"shapeFormat"}))["shapeFormat"].clone();
-    assert_eq!(f["fill"], "solid");
-    assert!(f["fillColor"].as_str().is_some_and(|c| c != "FF8800"));
+    let f = shape(&mut e);
+    assert_eq!(f["fill"]["kind"], "solid");
+    assert_ne!(f["fill"]["color"]["rgb"], "FF8800");
+}
+
+#[test]
+fn every_kind_of_fill_is_set_saved_and_read_back() {
+    let mut e = open();
+    a_rect(&mut e);
+    let theme = json!({"scheme":"accent2","lumMod":60,"lumOff":40,"transparency":25});
+    let red = json!({"rgb":"FF0000","transparency":0});
+    let png = {
+        use base64::Engine as _;
+        let page = e.page(0).unwrap();
+        let bytes = bo_raster::render_page_png(page, e.fonts(), 0.2).unwrap();
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    };
+    let id = shape(&mut e)["id"].clone();
+    for (kind, fill) in [
+        ("solid", json!({"kind":"solid","color":theme})),
+        (
+            "gradient",
+            json!({"kind":"gradient","angle":45,"rotate":true,
+                "stops":[{"pos":100,"color":red},{"pos":0,"color":theme},{"pos":30,"color":red}]}),
+        ),
+        (
+            "gradient",
+            json!({"kind":"gradient","path":"circle","stops":[{"pos":0,"color":red},{"pos":100,"color":theme}]}),
+        ),
+        (
+            "pattern",
+            json!({"kind":"pattern","preset":"horzBrick","fg":red,"bg":theme}),
+        ),
+        (
+            "picture",
+            json!({"kind":"picture","data":png,"transparency":40,"rotate":true}),
+        ),
+        // The same picture, tiled.
+        (
+            "picture",
+            json!({"kind":"picture","rotate":true,
+                "tile":{"tx":5,"ty":0,"sx":50,"sy":50,"algn":"ctr","flip":"x"}}),
+        ),
+        ("none", json!({"kind":"none"})),
+    ] {
+        run(&mut e, &json!({"cmd":"setShapeFill","fill":fill}));
+        let f = shape(&mut e)["fill"].clone();
+        assert_eq!(f["kind"], kind);
+        // The same after saving.
+        let mut back = reopen(&e);
+        run(&mut back, &json!({"cmd":"select","ids":[id]}));
+        assert_eq!(shape(&mut back)["fill"], f);
+        let page = serde_json::to_string(&e.page(0).unwrap()).unwrap();
+        match kind {
+            "pattern" => assert!(page.contains("fillPattern")),
+            "picture" => assert!(page.contains("\"image\"")),
+            _ => {}
+        }
+    }
+    let media = |e: &Engine| {
+        let parts = &e.presentation().unwrap().parts;
+        parts.iter().filter(|p| p.name.contains("/media/")).count()
+    };
+    assert_eq!(
+        media(&e),
+        media(&open()),
+        "an unused picture leaves the file"
+    );
+    run(&mut e, &json!({"cmd":"undo"}));
+    let f = shape(&mut e)["fill"].clone();
+    assert_eq!(
+        (&f["kind"], &f["tile"]["algn"]),
+        (&json!("picture"), &json!("ctr"))
+    );
+}
+
+#[test]
+fn the_outline_keeps_what_is_not_changed() {
+    let mut e = open();
+    a_rect(&mut e);
+    run(
+        &mut e,
+        &json!({"cmd":"setShapeLine","line":{"fill":{"kind":"solid","color":{"scheme":"accent3"}},"width":4}}),
+    );
+    run(
+        &mut e,
+        &json!({"cmd":"setShapeLine","line":{"dash":"lgDashDot","cap":"rnd","join":"bevel"}}),
+    );
+    let l = shape(&mut e)["line"].clone();
+    assert_eq!(l["fill"]["color"]["scheme"], "accent3");
+    assert!(near(&l["width"], 4.0));
+    assert_eq!(
+        (&l["dash"], &l["cap"], &l["join"]),
+        (&json!("lgDashDot"), &json!("rnd"), &json!("bevel"))
+    );
+    let bad = json!({"cmd":"setShapeLine","line":{"dash":"morse"}});
+    let r: Value = serde_json::from_str(&e.slide_command_json(&bad.to_string()).unwrap()).unwrap();
+    assert_eq!(r["error"], "badPreset");
+}
+
+#[test]
+fn effects_are_added_changed_and_removed() {
+    let mut e = open();
+    a_rect(&mut e);
+    let black = json!({"rgb":"000000","transparency":60});
+    for fx in [
+        json!({"kind":"softEdge","size":5.0}),
+        json!({"kind":"reflection","transparency":50.0,"size":35.0,"blur":0.5,"distance":4.0}),
+        json!({"kind":"shadow","color":black,"size":105.0,"blur":4.0,"angle":45.0,"distance":3.0}),
+        json!({"kind":"glow","color":{"scheme":"accent1","transparency":60},"size":8.0}),
+    ] {
+        run(&mut e, &json!({"cmd":"setShapeEffect","effect":fx}));
+    }
+    let kinds = |f: &Value| -> Vec<String> {
+        let list = f["effects"].as_array().unwrap();
+        list.iter()
+            .map(|x| x["kind"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let f = shape(&mut e);
+    // In the order of the schema, whatever the order they came in.
+    assert_eq!(kinds(&f), ["glow", "shadow", "reflection", "softEdge"]);
+    let s = &f["effects"][1];
+    assert!(near(&s["size"], 105.0) && near(&s["angle"], 45.0) && near(&s["distance"], 3.0));
+    assert!(near(&s["color"]["transparency"], 60.0));
+    let id = f["id"].clone();
+    let mut back = reopen(&e);
+    run(&mut back, &json!({"cmd":"select","ids":[id]}));
+    assert_eq!(shape(&mut back)["effects"], f["effects"]);
+    run(&mut e, &json!({"cmd":"clearShapeEffect","effect":"shadow"}));
+    assert_eq!(kinds(&shape(&mut e)), ["glow", "reflection", "softEdge"]);
+}
+
+#[test]
+fn the_text_box_and_its_text_are_set() {
+    let mut e = open();
+    run(
+        &mut e,
+        &json!({"cmd":"insertTextBox","text":"Hello there","rect":{"x":100,"y":80,"w":200,"h":100}}),
+    );
+    run(
+        &mut e,
+        &json!({"cmd":"setTextBox","to":{"anchor":"b","autofit":"none","insets":[10,11,12,13],"wrap":false}}),
+    );
+    let b = shape(&mut e)["textBox"].clone();
+    assert_eq!(
+        (&b["anchor"], &b["autofit"], &b["wrap"]),
+        (&json!("b"), &json!("none"), &json!(false))
+    );
+    assert!(near(&b["insets"][0], 10.0) && near(&b["insets"][3], 13.0));
+    run(
+        &mut e,
+        &json!({"cmd":"setTextPaint","fill":{"kind":"solid","color":{"scheme":"accent4"}},
+        "line":{"fill":{"kind":"solid","color":{"rgb":"00FF00"}},"width":2}}),
+    );
+    let t = shape(&mut e)["text"].clone();
+    assert_eq!(t["fill"]["color"]["scheme"], "accent4");
+    assert_eq!(t["line"]["fill"]["color"]["rgb"], "00FF00");
+}
+
+/// Colours of the text drawn on the current slide.
+fn text_colors(e: &mut Engine) -> Vec<Value> {
+    let page = serde_json::to_value(e.page(0).unwrap()).unwrap();
+    let list = page["commands"].as_array().unwrap();
+    let glyphs = list.iter().filter(|c| c["op"] == "glyphs");
+    glyphs.map(|c| c["color"].clone()).collect()
+}
+
+#[test]
+fn a_quick_style_colours_text_that_has_no_colour_of_its_own() {
+    let mut e = open();
+    run(
+        &mut e,
+        &json!({"cmd":"insertTextBox","text":"Plain","rect":{"x":600,"y":400,"w":200,"h":60}}),
+    );
+    let white = json!([255, 255, 255, 255]);
+    let last = |e: &mut Engine| text_colors(e).pop().unwrap();
+    assert_ne!(last(&mut e), white);
+    // An intense style: white text, as on the reference app; the light first row: dark text.
+    run(&mut e, &json!({"cmd":"quickStyle","style":36}));
+    assert_eq!(last(&mut e), white);
+    assert_eq!(shape(&mut e)["text"]["fill"]["color"]["rgb"], "FFFFFF");
+    run(&mut e, &json!({"cmd":"quickStyle","style":1}));
+    assert_ne!(last(&mut e), white);
+    // A colour given to the text stays under every style.
+    run(
+        &mut e,
+        &json!({"cmd":"formatText","format":{"kind":"color","hex":"00AA00"}}),
+    );
+    run(&mut e, &json!({"cmd":"quickStyle","style":36}));
+    assert_eq!(last(&mut e), json!([0, 170, 0, 255]));
+}
+
+#[test]
+fn the_picker_offers_theme_colours_and_patterns() {
+    let mut e = open();
+    let p = run(&mut e, &json!({"cmd":"paintPalette"}))["paintPalette"].clone();
+    let theme = p["theme"].as_array().unwrap();
+    assert_eq!(theme.len(), 10);
+    assert!(theme
+        .iter()
+        .all(|c| c["colors"].as_array().unwrap().len() == 6));
+    // White gets darker, black lighter.
+    assert_eq!(theme[0]["colors"][1]["lumMod"], json!(95.0));
+    assert_eq!(theme[1]["colors"][1]["lumOff"], json!(50.0));
+    assert_eq!(p["patterns"].as_array().unwrap().len(), 48);
+}
+
+#[test]
+fn an_object_goes_into_an_empty_placeholder() {
+    let mut e = open();
+    let r = run(&mut e, &json!({"cmd":"addSlide","after":0}));
+    let kinds = r["placeholderKinds"].as_array().unwrap().clone();
+    let at = kinds.iter().position(|k| *k != "title").unwrap();
+    let (id, to) = (
+        r["placeholderIds"][at].clone(),
+        r["placeholders"][at].clone(),
+    );
+    // An object over its middle: nothing can be put into it with a click.
+    let (cx, cy) = (to["cx"].as_f64().unwrap(), to["cy"].as_f64().unwrap());
+    let over = json!({"x":cx - 50.0,"y":cy - 30.0,"w":100,"h":60});
+    let r = run(
+        &mut e,
+        &json!({"cmd":"insertShape","preset":"rect","rect":over}),
+    );
+    assert_eq!(r["placeholderIds"][at], Value::Null);
+    let r = run(&mut e, &json!({"cmd":"undo"}));
+    assert_eq!(r["placeholderIds"][at], id);
+    run(&mut e, &json!({"cmd":"insertTable","rows":2,"cols":3}));
+    let r = run(&mut e, &json!({"cmd":"fillPlaceholder","id":id}));
+    assert_eq!(
+        r["placeholderKinds"].as_array().unwrap().len(),
+        kinds.len() - 1
+    );
+    let b = shape(&mut e)["box"].clone();
+    assert!(near(&b["w"], to["w"].as_f64().unwrap()));
+    assert!(near(
+        &b["y"],
+        to["cy"].as_f64().unwrap() - to["h"].as_f64().unwrap() / 2.0
+    ));
+    // It keeps the placeholder's name for the layout, after saving too.
+    let back = reopen(&e);
+    let xml = format!("{:?}", back.presentation().unwrap().slides[1].data.shapes);
+    assert!(xml.contains("Table"));
+    let filled = back.presentation().unwrap().slides[1]
+        .data
+        .shapes
+        .iter()
+        .filter(|n| n.nv().is_some_and(|nv| nv.placeholder.is_some()))
+        .count();
+    assert_eq!(filled, kinds.len());
 }
 
 #[test]

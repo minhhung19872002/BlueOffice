@@ -40,6 +40,10 @@ pub struct Locale {
     pub true_text: &'static str,
     /// Text shown for the logical value FALSE.
     pub false_text: &'static str,
+    /// Names given to new tables, a number added (the user's interface language).
+    pub table_name: &'static str,
+    /// Names given to table columns without a header, a number added.
+    pub column_name: &'static str,
 }
 
 impl Locale {
@@ -85,6 +89,8 @@ impl Locale {
         currency_after: true,
         true_text: "TRUE",
         false_text: "FALSE",
+        table_name: "Bảng",
+        column_name: "Cột ",
     };
 
     /// English (United States): `,` thousands, `.` decimal, `m/d/yyyy`, `$`.
@@ -128,7 +134,20 @@ impl Locale {
         currency_after: false,
         true_text: "TRUE",
         false_text: "FALSE",
+        table_name: "Table",
+        column_name: "Column",
     };
+
+    /// This locale with the generated names of `other`: the interface may speak another
+    /// language than the numbers.
+    #[must_use]
+    pub fn with_names_of(self, other: &Locale) -> Locale {
+        Locale {
+            table_name: other.table_name,
+            column_name: other.column_name,
+            ..self
+        }
+    }
 
     /// Locale for a Windows LCID, if known. Only the language part is compared.
     pub fn from_lcid(lcid: u32) -> Option<Locale> {

@@ -497,11 +497,6 @@ impl ReaderWindow {
         self.tabs4.highlight_fields
     }
 
-    /// The form highlight is drawn with the page (BlueReader).
-    pub(crate) fn tint11_on(&self) -> bool {
-        self.eleven_on()
-    }
-
     /// First use: fields highlighted as the reference does by default.
     fn init11(&mut self) {
         if self.eleven.init || !self.eleven_on() {
@@ -904,7 +899,8 @@ impl ReaderWindow {
                 self.set_mark11(Mark11::Predef(a));
             }
             "fill.predef.date" => self.set_mark11(Mark11::Predef(today11())),
-            "form.highlight" => {
+            // BlueEditor has its own switch (`editor_actions`).
+            "form.highlight" if self.eleven_on() => {
                 self.tabs4.highlight_fields = !self.tabs4.highlight_fields;
                 self.sync_tint11();
             }
@@ -914,7 +910,7 @@ impl ReaderWindow {
                 return false;
             }
             "file.save" | "file.saveAs" => {
-                self.commit_field11();
+                self.keep_field11();
                 if self.eleven.flatten_on_save {
                     let r = self
                         .tabs
@@ -1162,7 +1158,7 @@ impl ReaderWindow {
         }
     }
 
-    fn commit_typing11(&mut self) {
+    pub(crate) fn commit_typing11(&mut self) {
         let Some((page, p, text)) = self.eleven.typing.take() else {
             return;
         };
@@ -1536,6 +1532,18 @@ impl ReaderWindow {
         }
     }
 
+    /// Write the text being typed into its field and go on typing there.
+    pub(crate) fn keep_field11(&mut self) {
+        let Some(e) = self.eleven.edit.clone() else {
+            return;
+        };
+        self.commit_field11();
+        self.refocus11(&e.f);
+        if let Some(f) = self.eleven.focus.clone().filter(|f| f.same_widget(&e.f)) {
+            self.eleven.edit = Some(FieldEdit { f, ..e });
+        }
+    }
+
     fn focus_field11(&mut self, f: FormField, by_tab: bool, m: &dyn TextMeasure) {
         self.commit_field11();
         let _ = m;
@@ -1637,9 +1645,9 @@ impl ReaderWindow {
                         let Some((_, _, py)) = self.page_point11(x, y) else {
                             return Some(true);
                         };
-                        // Rows of the list box: its font's line height from the top.
-                        let row = 13.0;
-                        let k = ((py - f.rect[1] - 2.0) / row).floor().max(0.0) as usize;
+                        let k = self
+                            .view()
+                            .map_or(0, |v| v.doc().field_row_at(&f, py - f.rect[1]));
                         if let Some(v) = f.options.get(k).cloned() {
                             self.set_field(&f, Some(&v), None);
                             self.refocus11(&f);
@@ -1701,11 +1709,10 @@ impl ReaderWindow {
         k.min(text.chars().count())
     }
 
-    /// Text size of a field being typed in (device pixels): its box height, as its appearance.
+    /// Text size of a field being typed in (device pixels), as its appearance.
     fn field_font11(&self, f: &FormField) -> f32 {
-        let s = self.view().map_or(1.0, super::ReaderView::px_per_pt);
-        let h = f.rect[3] - f.rect[1];
-        (h * 0.7).clamp(4.0, 12.0) * s
+        self.view()
+            .map_or(12.0, |v| v.doc().field_text_size(f) * v.px_per_pt())
     }
 
     #[allow(clippy::too_many_lines)]

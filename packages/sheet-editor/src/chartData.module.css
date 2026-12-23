@@ -1,0 +1,46 @@
+/* Select Data and Move Chart dialogs. */
+.series,
+.where {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 8px;
+  border: 1px solid var(--bo-border, #d7dde7);
+  border-radius: 4px;
+}
+
+.series {
+  grid-template-columns: 1fr auto;
+}
+
+.series > label {
+  display: grid;
+  grid-template-columns: 130px 1fr;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: 8px;
+}
+
+.tools {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.where {
+  grid-template-columns: auto 1fr;
+  align-items: center;
+}
+
+.where > label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+}
+
+.where > input,
+.where > select {
+  min-height: 26px;
+  font: inherit;
+}

@@ -649,13 +649,14 @@ fn presentation_package_contents() {
     let mut names: Vec<String> = z.file_names().map(|n| n.unwrap().into_owned()).collect();
     names.sort();
     assert!(names.contains(&"deck.pptx".to_owned()), "{names:?}");
-    // The built deck's theme font is Arial, drawn with Liberation Sans (OFL) → font + licence.
+    // The built deck's theme body font is Calibri, drawn with the metric-compatible Carlito
+    // (OFL) → font + licence.
     assert!(
-        names.contains(&"fonts/LiberationSans-Regular.ttf".to_owned()),
+        names.contains(&"fonts/Carlito-Regular.ttf".to_owned()),
         "{names:?}"
     );
     assert!(
-        names.contains(&"fonts/OFL-Liberation.txt".to_owned()),
+        names.contains(&"fonts/OFL-Carlito.txt".to_owned()),
         "{names:?}"
     );
     assert_eq!(names.iter().filter(|n| n.starts_with("fonts/")).count(), 2);

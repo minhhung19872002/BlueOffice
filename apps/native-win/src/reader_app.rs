@@ -692,6 +692,8 @@ impl Shell {
                     if url.starts_with("http://")
                         || url.starts_with("https://")
                         || url.starts_with("mailto:")
+                        // Help > Set to Default PDF Reader: the Windows settings page.
+                        || url == "ms-settings:defaultapps"
                     {
                         win32::shell_open(std::path::Path::new(&url), "open");
                     }

@@ -12654,7 +12654,6 @@
     "copyPath": "Chép đường dẫn tệp",
     "showFolder": "Mở thư mục chứa tệp",
     "commandLine": "Trợ giúp dòng lệnh",
-    "commandLineIntro": "Chạy BlueReader từ dòng lệnh:",
     "setDefault": "Đặt làm trình đọc PDF mặc định",
     "about": "Giới thiệu BlueReader"
   },
@@ -12701,8 +12700,8 @@
     "menu.quick18": "Tuỳ chỉnh truy cập nhanh",
     "menu.docTabs18": "Tài liệu đang mở",
     "file.new18": "PDF trống mới",
-    "help.manual": "Hướng dẫn sử dụng: chưa có trong bản này",
-    "help.center": "Trung tâm trợ giúp: bản này chưa đặt địa chỉ hỗ trợ",
+    "help.manual": "Hướng dẫn sử dụng BlueReader",
+    "help.center": "Trung tâm trợ giúp: hỏi và đáp",
     "fill.check": "Dấu tích",
     "fill.cross": "Dấu chéo",
     "fill.dot": "Dấu chấm",

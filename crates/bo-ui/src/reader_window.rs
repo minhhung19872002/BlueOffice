@@ -73,6 +73,9 @@ mod search9;
 mod skins8;
 #[path = "reader_tabs9_win.rs"]
 mod tabs9;
+// The built-in guide behind the Help tab (BlueReader round 22).
+#[path = "reader_help22_win.rs"]
+mod help22;
 // Forms, Fill & Sign, comment tool behaviour, accessibility (BlueReader round 11).
 #[path = "reader_fill11_win.rs"]
 pub(crate) mod fill11;
@@ -3385,6 +3388,10 @@ impl ReaderWindow {
         }
         if let Some(&e) = self.enabled_override.get(id) {
             return e;
+        }
+        // The Help tab works without a document (round 22).
+        if id.starts_with("help.") {
+            return true;
         }
         if let Some(e) = self.sixteen_enabled(id) {
             return e && self.showing_doc();

@@ -12654,7 +12654,6 @@
     "copyPath": "Copy File Path",
     "showFolder": "Show in Folder",
     "commandLine": "Command Line Help",
-    "commandLineIntro": "BlueReader runs from a command prompt:",
     "setDefault": "Set to Default PDF Reader",
     "about": "About BlueReader"
   },
@@ -12701,8 +12700,8 @@
     "menu.quick18": "Customize Quick Access",
     "menu.docTabs18": "Open documents",
     "file.new18": "New blank PDF",
-    "help.manual": "User Manual: not included in this build",
-    "help.center": "Help Center: no support address is set in this build",
+    "help.manual": "User Manual: how to use BlueReader",
+    "help.center": "Help Center: questions and answers",
     "fill.check": "Check Mark",
     "fill.cross": "Cross Mark",
     "fill.dot": "Dot",

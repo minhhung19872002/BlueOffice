@@ -866,6 +866,10 @@
   flex: 1;
 }
 
+.layoutUnit[data-spaced] {
+  padding-left: 3px;
+}
+
 .layoutSpin {
   display: flex;
   flex-direction: column;

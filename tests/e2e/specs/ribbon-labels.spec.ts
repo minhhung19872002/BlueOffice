@@ -2072,6 +2072,12 @@ test('Shapes picked in the Selection pane are grouped and ungrouped', async ({ p
     await page.locator(`[data-shape-preset="${shape}"]`).click();
     const at = await pagePoint(page, x, 150);
     await page.mouse.click(at.x, at.y);
+    // The first shape opens its tab; for the next one the tab is already there.
+    if (shape === 'rect')
+      await expect(page.getByRole('tab', { name: 'Shape Format', exact: true })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      );
   }
   await page.getByRole('tab', { name: 'Layout', exact: true }).click();
   await runDocCommand(page, 'layout.selectionPane');
@@ -2130,7 +2136,10 @@ test('Header & Footer tab moves between stories and sets options', async ({ page
   // The new page scrolled into view: back to the top of the first one.
   await expect.poll(async () => (await pagePoint(page, 200, 20)).y).toBeLessThan(150);
   await page.keyboard.press('Control+Home');
-  await expect.poll(async () => (await pagePoint(page, 200, 20)).y).toBeGreaterThan(150);
+  // The caret shows; the margin above it is one more scroll away.
+  await page.mouse.move(700, 500);
+  await page.mouse.wheel(0, -3000);
+  await expect.poll(async () => (await pagePoint(page, 200, 20)).y).toBeGreaterThan(215);
   const at = await pagePoint(page, 200, 20);
   await page.mouse.dblclick(at.x, at.y);
   await page.getByRole('tab', { name: 'Header & Footer', exact: true }).click();

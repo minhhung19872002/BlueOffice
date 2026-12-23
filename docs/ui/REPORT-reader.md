@@ -1101,3 +1101,28 @@ trị của trường chưa có hình.
 
 Còn lại: ribbon rất hẹp của bản đối chiếu gộp mọi nhóm thành nút thả (ta mới gộp nhóm cuối và chuyển hàng nhỏ); nền Highlight
 của bản đối chiếu nhân màu lên trên trường (ta vẽ bên dưới, nên trường có nền riêng không đổi màu); menu chế độ chạm chưa có hình.
+
+## Vòng 21 (2026-12-23): ribbon hẹp gộp thành nút, nền Highlight nhân màu
+
+- **Ribbon trong cửa sổ hẹp** (cả hai ứng dụng, `reader_fold21_win.rs`): đo bản đối chiếu ở 1500 → 500 px rồi làm theo. Từ phải
+  sang trái, mỗi nhóm lần lượt thành hàng có tên, hàng chỉ có hình, rồi một nút mang tên nhóm (Text Markup ▾, Drawing ▾, Manage
+  Comments ▾…); Hand/Select gộp sau cùng thành Tools ▾. Bấm nút hiện nhóm đó với nút lớn ngay dưới ribbon; menu thả mở chồng lên;
+  bấm ra ngoài, Esc hoặc chạy lệnh thì đóng. Vẫn không đủ chỗ thì cuộn bằng ô ▸ / ◂ ở mép.
+- Thẻ Comment ở cửa sổ 1500 px không phóng to: ba lệnh cuối thành hàng có tên trước, Summarize / Import / Export vẫn lớn.
+- **Thanh tiêu đề hẹp**: ô Search trước nằm dưới các nút cửa sổ; nay ẩn khi không đủ chỗ (Ctrl+F vẫn mở hộp tìm), các nút truy
+  cập nhanh cuối bớt dần, như bản đối chiếu.
+- **Highlight Fields** (`widget_tint16.rs`): nhân màu lên trên trường, nên trường có nền riêng, viền nổi/chìm và nút tròn cũng
+  đổi màu; ô ▾ của hộp thả thụt vào và có viền nổi.
+- Đã kiểm trong ứng dụng: lựa chọn thanh truy cập nhanh còn nguyên sau khi mở lại.
+
+Ảnh: `reader-narrow-ribbon`, `reader-tabs-r21`, `pdfeditor-form-fields`.
+
+So bảy thẻ với bản đối chiếu, còn khác:
+
+| Thẻ | Khác |
+|---|---|
+| Share | không có Evernote, OneNote, SharePoint; Shared Files, Manage Shared/Email Review, Tracker xám; ta có thêm Copy File Path, Show in Folder |
+| Help | không có Support Center, Plug-Ins, Register; User Manual, Help Center xám |
+| (thẻ) | không có thẻ ký điện tử trực tuyến và trợ lý AI |
+
+Ribbon quá hẹp: ta cuộn từng nhóm trọn vẹn, bản đối chiếu cắt ngang nhóm ở mép.

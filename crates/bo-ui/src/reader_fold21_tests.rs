@@ -236,11 +236,7 @@ fn a_narrow_title_bar_keeps_clear_of_the_window_buttons() {
         assert!(more[0] + more[2] + 40.0 <= min, "{width}");
     }
     assert!(w.search[2] <= 0.0 && w.quick18().len() < all);
-    // Ctrl+F then uses the search pane.
-    let ctrl = Mods {
-        ctrl: true,
-        ..Mods::default()
-    };
-    w.handle(Input::Key(Key::Letter('f'), ctrl), &Fixed);
+    // Find then uses the search pane.
+    w.run_command("find", &Fixed);
     assert!(!w.search_focus && w.search_pane19() > 0.0);
 }

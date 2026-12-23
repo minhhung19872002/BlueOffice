@@ -792,3 +792,32 @@ Phần vẽ trường biểu mẫu (`widget_look15.rs`), thẻ ribbon ở cửa 
 Còn lại: như vòng 14 (máy quét, nhận dạng chữ, From Web Page, Preflight, Designer Assistant; Properties của menu ⋮; Cross
 References; Accessibility); gộp nhóm ribbon thành nút thả khi rất hẹp; ngăn Format với công cụ đánh
 dấu chữ còn xám, và với Note chưa có chọn hình (BlueReader có).
+
+## Vòng 16 (2026-12-23): ngăn Format cho đánh dấu chữ, hình ghi chú, PDF mới
+
+Ribbon hẹp, thanh tiêu đề hẹp và nền Highlight Fields: REPORT-reader vòng 21.
+
+- **Ngăn Format với Highlight / Squiggly / Underline / Strikeout / Replace / Insert** (`editor_format16.rs`): sáu ô màu, bảng màu
+  (Automatic, Theme, Standard), thanh trượt độ mờ 0–100; mỗi công cụ nhớ riêng. Độ mờ ghi vào `/CA` và giữ khi đổi màu.
+- **Note**: chọn 15 hình (hình của ta), sáu hình đầu hiện sẵn, mũi tên mở phần còn lại.
+- Hộp thoại nay làm mờ cả ngăn Format.
+- **PDF mới chưa sửa**: bản đối chiếu coi là đã thay đổi (dấu * trên thẻ, đóng thì hỏi lưu). Nay giống, cho mọi tài liệu tạo trong
+  ứng dụng; tệp mở từ đính kèm hay portfolio thì không.
+- **Form**: Import, Export, Tool Settings xám khi không có trường; Calculation Order xám khi không có phép tính; Edit Static XFA
+  Form chỉ bật với biểu mẫu XFA tĩnh — như bản đối chiếu.
+- Đã kiểm trong ứng dụng: tìm cả trong dấu trang (menu ⋮ › Include Bookmarks): "fox" ra 37 = 36 trên trang + 1 dấu trang.
+
+Ảnh: `pdfeditor-format-pane`, `pdfeditor-new-pdf-close`, `pdfeditor-narrow-ribbon`, `pdfeditor-tabs-r21-a`, `-b`.
+
+So mười thẻ với bản đối chiếu, còn khác:
+
+| Thẻ | Khác |
+|---|---|
+| Home, Convert | máy quét, nhận dạng chữ, From Web Page, Form, Preflight xám |
+| Organize | Rearrange xám (chưa làm) |
+| Form | Designer Assistant xám; nút "Actions" của ta là "JavaScript" ở bản đối chiếu |
+| Share | không có Evernote, OneNote, SharePoint, iManage, eDOCS; Shared Review, Manage Email Review, Tracker xám |
+| Help | chỉ Command Line Help, Set to Default, About |
+| (thẻ) | không có Accessibility và thẻ ký điện tử trực tuyến |
+
+Ngăn Format: chưa có "More Colors…" và mục Arrange. Độ đậm của Highlight trên trang chưa đo được ở bản đối chiếu (ta: 40 %).

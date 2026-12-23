@@ -247,7 +247,6 @@
   font: inherit;
 }
 
-/* Artistic Effects: names in two columns. */
 /* Artistic Effects: the picture with each effect. */
 .artistic {
   display: grid;
@@ -268,6 +267,19 @@
   border-radius: 3px;
   background: var(--bo-surface);
   cursor: pointer;
+}
+
+/* No previews: names in two columns. */
+.artistic[data-names] {
+  grid-template-columns: repeat(2, minmax(140px, 1fr));
+}
+
+.artistic[data-names] button {
+  justify-content: flex-start;
+  height: auto;
+  min-height: 28px;
+  padding: 2px 8px;
+  text-align: left;
 }
 
 .artistic button:hover,

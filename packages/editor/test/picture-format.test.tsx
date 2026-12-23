@@ -15,6 +15,16 @@ const wrap = (n: ReactNode) => render(<I18nextProvider i18n={i18n}>{n}</I18nextP
 const at = (q: string) => document.querySelector(q) as HTMLButtonElement;
 
 describe('Picture Format menus', () => {
+  it('lists the artistic effects by name when there are no previews', () => {
+    const send = vi.fn();
+    wrap(<ArtisticPanel send={send} close={() => {}} />);
+    const items = screen.getAllByRole('menuitem');
+    expect(items).toHaveLength(ARTISTIC_EFFECTS.length);
+    expect(items.every((i) => i.textContent === i.title)).toBe(true);
+    fireEvent.click(items[1]);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
   it('artistic effects show the picture and are sent by their format name', async () => {
     const send = vi.fn();
     const load = vi.fn(async () => ARTISTIC_EFFECTS.map((_, i) => `png${i}`));

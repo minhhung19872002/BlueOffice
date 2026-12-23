@@ -237,6 +237,10 @@ export interface DocObject {
   /** The selection that covers it. */
   selection: { anchor: { p: number; o: number }; focus: { p: number; o: number } };
   selected: boolean;
+  /** Where it is shown (points of its page); absent when it is not drawn. */
+  frame?: { page: number; x: number; y: number; w: number; h: number };
+  /** Drawing order: a higher one lies on top; negative behind the text. */
+  layer?: number;
 }
 
 /** Text wrapping of a picture (Wrap Text menu). */

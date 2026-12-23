@@ -2625,6 +2625,7 @@
     }
   },
   "recovery": {
+    "pane": "Khôi phục tài liệu",
     "title": "Có bản tự lưu chưa được lưu của “{{name}}”.",
     "restore": "Khôi phục",
     "discard": "Bỏ qua"
@@ -5965,6 +5966,7 @@
     },
     "sampleTitle": "Tiêu đề",
     "sampleHeading": "Đề mục 1",
+    "sampleBody": "Chọn một bộ kiểu để mọi tiêu đề, đề mục và đoạn văn trong tài liệu có cùng một diện mạo. Nội dung giữ nguyên chỗ, từng phần vẫn sửa riêng được sau đó.",
     "styleSetHint": "Sau đoạn {{after}} pt · dòng {{line}}",
     "presets": {
       "draft": "BẢN NHÁP",
@@ -19344,6 +19346,139 @@
       "rotation": "Góc xoay:",
       "lock": "Khoá tỉ lệ",
       "reset": "Đặt lại"
+    },
+    "table": {
+      "shading": "Tô nền",
+      "borders": "Đường viền",
+      "borderStyles": "Kiểu đường viền",
+      "borderPainter": "Cọ vẽ viền",
+      "points": "{{n}} pt",
+      "alignment": "Căn chỉnh",
+      "cellAlign": {
+        "TopLeft": "Trên, bên trái",
+        "TopCenter": "Trên, giữa",
+        "TopRight": "Trên, bên phải",
+        "CenterLeft": "Giữa, bên trái",
+        "CenterCenter": "Chính giữa",
+        "CenterRight": "Giữa, bên phải",
+        "BottomLeft": "Dưới, bên trái",
+        "BottomCenter": "Dưới, giữa",
+        "BottomRight": "Dưới, bên phải"
+      },
+      "margin": {
+        "top": "Trên:",
+        "bottom": "Dưới:",
+        "left": "Trái:",
+        "right": "Phải:"
+      },
+      "cellMargins": "Lề ô",
+      "rowHeight": "Chiều cao hàng:",
+      "colWidth": "Độ rộng cột:",
+      "select": "Chọn",
+      "part": {
+        "cell": "Chọn ô",
+        "column": "Chọn cột",
+        "row": "Chọn hàng",
+        "table": "Chọn bảng"
+      },
+      "properties": "Thuộc tính",
+      "draw": "Vẽ",
+      "drawTable": "Vẽ bảng",
+      "rowsColumns": "Hàng và cột",
+      "delete": "Xoá",
+      "rowAbove": "Chèn hàng trên",
+      "rowBelow": "Chèn hàng dưới",
+      "columnLeft": "Chèn cột trái",
+      "columnRight": "Chèn cột phải",
+      "mergeCells": "Gộp ô",
+      "splitCells": "Tách ô",
+      "splitTable": "Tách bảng",
+      "cellSize": "Kích thước ô",
+      "autoFit": "Tự khớp",
+      "textDirection": "Hướng chữ",
+      "sort": "Sắp xếp",
+      "repeatHeader": "Lặp hàng tiêu đề",
+      "toText": "Chuyển thành văn bản",
+      "formula": "Công thức"
+    },
+    "shape": {
+      "insert": "Chèn hình",
+      "edit": "Đổi hình",
+      "textBox": "Hộp văn bản",
+      "look": "{{kind}}, #{{color}}",
+      "kind": {
+        "outline": "Viền",
+        "fill": "Tô đặc",
+        "soft": "Tô nhạt",
+        "framed": "Tô đặc, viền đậm"
+      },
+      "fill": "Tô hình",
+      "outline": "Viền hình",
+      "effects": "Hiệu ứng hình",
+      "wordArt": "Kiểu chữ nghệ thuật",
+      "quickStyles": "Kiểu nhanh",
+      "textFill": "Tô chữ",
+      "textOutline": "Viền chữ",
+      "textEffects": "Hiệu ứng chữ",
+      "effect": {
+        "none": "Không hiệu ứng",
+        "shadow": "Đổ bóng",
+        "reflection": "Phản chiếu",
+        "glow": "Phát sáng"
+      },
+      "textDirection": "Hướng chữ",
+      "direction": {
+        "horz": "Ngang",
+        "vert": "Xoay chữ 90°",
+        "vert270": "Xoay chữ 270°"
+      },
+      "alignText": "Căn chữ",
+      "anchor": {
+        "t": "Trên",
+        "ctr": "Giữa",
+        "b": "Dưới"
+      }
+    },
+    "hf": {
+      "headerTop": "Đầu trang cách mép trên:",
+      "footerBottom": "Chân trang cách mép dưới:",
+      "previous": "Trước",
+      "next": "Sau",
+      "dateTime": "Ngày và giờ",
+      "docInfo": "Thông tin tài liệu",
+      "info": {
+        "author": "Tác giả",
+        "fileName": "Tên tệp",
+        "path": "Đường dẫn tệp",
+        "title": "Tiêu đề tài liệu",
+        "subject": "Chủ đề",
+        "pages": "Số trang",
+        "saved": "Ngày lưu"
+      },
+      "pictures": "Ảnh",
+      "link": "Nối với phần trước",
+      "differentFirst": "Trang đầu khác",
+      "differentOddEven": "Trang chẵn lẻ khác nhau",
+      "closeGroup": "Đóng",
+      "close": "Đóng đầu trang và chân trang",
+      "noStep": "Không còn đầu trang hay chân trang nào khác theo hướng này."
+    },
+    "mail": {
+      "start": "Bắt đầu trộn thư",
+      "recipients": "Chọn người nhận",
+      "fromFile": "Dùng danh sách có sẵn…",
+      "editRecipients": "Sửa danh sách nhận",
+      "write": "Soạn và chèn trường",
+      "addressBlock": "Khối địa chỉ",
+      "greetingLine": "Dòng chào",
+      "insertField": "Chèn trường trộn",
+      "matchFields": "Khớp trường",
+      "updateLabels": "Cập nhật nhãn",
+      "preview": "Xem trước kết quả",
+      "findRecipient": "Tìm người nhận",
+      "checkErrors": "Kiểm tra lỗi",
+      "finishGroup": "Hoàn tất",
+      "finish": "Hoàn tất và trộn"
     }
   },
   "sheetConnections": {

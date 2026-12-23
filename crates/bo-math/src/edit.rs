@@ -908,7 +908,7 @@ mod tests {
         let mut root = parse("a/b");
         root.push(r("^2"));
         let at = autobuild(&mut root, &p(&[], 3)).unwrap();
-        assert_eq!(root, parse("(a/b)^2"));
+        assert_eq!(root, parse("〖a/b〗^2"));
         assert_eq!(at, p(&[], 1));
         // Inside a slot.
         let mut root = parse("a/b");

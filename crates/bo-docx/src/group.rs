@@ -13,6 +13,7 @@
 //! alignment and the runs' text, size, colour, bold and italic are carried over.
 
 use bo_drawingml::dom::write_element;
+use bo_model::picture::PictureFormat;
 use bo_model::slide::{XmlElement, XmlNode};
 use bo_model::{
     Alignment, Block, Color, Emu, HalfPoints, Image, LineSpacing, ParaProps, Paragraph, Run,
@@ -22,6 +23,8 @@ use std::fmt::Write as _;
 
 pub(crate) const WPG_NS: &str = "http://schemas.microsoft.com/office/word/2010/wordprocessingGroup";
 const WPS_NS: &str = crate::shape::WPS_NS;
+/// §20.2 pictures.
+const PIC_NS: &str = "http://schemas.openxmlformats.org/drawingml/2006/picture";
 const A_NS: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
 const R_NS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const DGM_NS: &str = "http://schemas.openxmlformats.org/drawingml/2006/diagram";
@@ -66,6 +69,8 @@ fn renamed(
         }
         for c in &el.children {
             out.children.push(match c {
+                // Extensions use prefixes declared on elements that are renamed away.
+                XmlNode::Element(e) if e.local() == "extLst" => continue,
                 XmlNode::Element(e) => XmlNode::Element(walk(e, blip)),
                 XmlNode::Text(t) => XmlNode::Text(t.clone()),
             });
@@ -151,6 +156,18 @@ fn w_paragraph(p: &XmlElement) -> String {
     out
 }
 
+/// A shape, picture or group of a `dsp:spTree`.
+fn is_node(el: &XmlElement) -> bool {
+    matches!(el.local(), "sp" | "pic" | "grpSp")
+}
+
+/// `descr="…"` of a picture's alternative text (§19.3.1.12 cNvPr).
+fn descr(cnv: Option<&XmlElement>) -> String {
+    cnv.and_then(|c| c.attr("descr"))
+        .filter(|d| !d.is_empty())
+        .map_or_else(String::new, |d| format!(" descr=\"{}\"", esc(d)))
+}
+
 /// Name given to the shape by the user (`cNvPr@name` in `nv`); names made up by an application
 /// (`Shape 3`) count as none.
 fn own_name(cnv: Option<&XmlElement>) -> Option<String> {
@@ -177,14 +194,27 @@ fn w_node(el: &XmlElement, id: &mut u32, blip: &mut dyn FnMut(&str) -> Option<St
                 "<wpg:grpSp><wpg:cNvPr id=\"{me}\" name=\"{}\"/><wpg:cNvGrpSpPr/>{pr}",
                 name("nvGrpSpPr", "Group")
             );
-            for c in el
-                .elements()
-                .filter(|c| matches!(c.local(), "sp" | "grpSp"))
-            {
+            for c in el.elements().filter(|c| is_node(c)) {
                 out.push_str(&w_node(c, id, blip));
             }
             out.push_str("</wpg:grpSp>");
             out
+        }
+        // §20.2.2.5 pic: nvPicPr, blipFill, spPr.
+        "pic" => {
+            let part = |local: &str, blip: &mut dyn FnMut(&str) -> Option<String>| {
+                kid(el, local).map_or_else(
+                    || format!("<pic:{local}/>"),
+                    |p| xml_of(&renamed(p, &format!("pic:{local}"), blip)),
+                )
+            };
+            let fill = part("blipFill", blip);
+            let sp_pr = part("spPr", blip);
+            format!(
+                "<pic:pic xmlns:pic=\"{PIC_NS}\"><pic:nvPicPr><pic:cNvPr id=\"{me}\" name=\"{}\"{}/><pic:cNvPicPr/></pic:nvPicPr>{fill}{sp_pr}</pic:pic>",
+                name("nvPicPr", "Picture"),
+                descr(kid(el, "nvPicPr").and_then(|n| kid(n, "cNvPr")))
+            )
         }
         _ => {
             // [MS-ODRAWXML] wsp: cNvPr?, cNvSpPr, spPr, style?, txbx?, bodyPr.
@@ -247,10 +277,7 @@ pub(crate) fn group_graphic(
         "<a:graphic xmlns:a=\"{A_NS}\"><a:graphicData uri=\"{WPG_NS}\"><wpg:wgp xmlns:wpg=\"{WPG_NS}\" xmlns:wps=\"{WPS_NS}\"><wpg:cNvGrpSpPr/><wpg:grpSpPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"{cx}\" cy=\"{cy}\"/><a:chOff x=\"0\" y=\"0\"/><a:chExt cx=\"{}\" cy=\"{}\"/></a:xfrm></wpg:grpSpPr>",
         ch.0, ch.1
     );
-    for c in tree
-        .elements()
-        .filter(|c| matches!(c.local(), "sp" | "grpSp"))
-    {
+    for c in tree.elements().filter(|c| is_node(c)) {
         out.push_str(&w_node(c, id, blip));
     }
     out.push_str("</wpg:wgp></a:graphicData></a:graphic>");
@@ -326,8 +353,8 @@ fn a_paragraph(p: &XmlElement) -> String {
 }
 
 /// One `wps:wsp` → `dsp:sp`, or `wpg:grpSp` → `dsp:grpSp`; `None` when the node is something a
-/// group of preset shapes with text does not hold (a picture, a canvas, a custom geometry, a
-/// linked text box, a text box with a table).
+/// group of shapes with text and pictures does not hold (a canvas, a linked text box, a text box
+/// with a table).
 fn d_node(
     el: &XmlElement,
     n: &mut u32,
@@ -356,7 +383,8 @@ fn d_node(
         }
         "wsp" => {
             let sp_pr = kid(el, "spPr")?;
-            kid(sp_pr, "prstGeom")?;
+            // A preset or a freeform (§20.1.9.8 custGeom).
+            kid(sp_pr, "prstGeom").or_else(|| kid(sp_pr, "custGeom"))?;
             if kid(el, "linkedTxbx").is_some() {
                 return None;
             }
@@ -385,12 +413,26 @@ fn d_node(
             out.push_str("</dsp:sp>");
             Some(out)
         }
+        "pic" => {
+            let nv = kid(el, "nvPicPr").and_then(|n| kid(n, "cNvPr"));
+            let own = own_name(nv).map_or_else(String::new, |n| esc(&n));
+            let fill = kid(el, "blipFill")?;
+            // A picture whose image is not in the package shows nothing.
+            let id = kid(fill, "blip")?.attr("r:embed")?;
+            blip(id)?;
+            Some(format!(
+                "<dsp:pic><dsp:nvPicPr><dsp:cNvPr id=\"{me}\" name=\"{own}\"{}/><dsp:cNvPicPr/></dsp:nvPicPr>{}{}</dsp:pic>",
+                descr(nv),
+                xml_of(&renamed(fill, "dsp:blipFill", blip)),
+                xml_of(&renamed(kid(el, "spPr")?, "dsp:spPr", blip))
+            ))
+        }
         _ => None,
     }
 }
 
 /// The shapes of a `wpg:wgp` as a shape group's media (`dsp:drawing`); `None` unless it is a
-/// group of preset shapes with text (anything else keeps the reader's previous handling).
+/// group of shapes with text and pictures (anything else keeps the reader's previous handling).
 /// `blip` gives the image part name of a relationship id of the part holding the drawing.
 pub(crate) fn drawing_from_wgp(
     wgp: &XmlElement,
@@ -500,8 +542,8 @@ fn text_xml(blocks: &[Block]) -> Option<String> {
 
 /// The shape tree (media of a [`bo_model::diagram::group_name`]) of a group of `size` EMU holding
 /// `items`: shapes, text boxes and groups with their left and top in the group, bottom one first.
-/// `None` when one of them has no place in a group: a picture, a freeform, WordArt drawn along a
-/// path, a linked text box, a text box holding a table. `media` gives the shape tree of a group.
+/// `None` when one of them has no place in a group: WordArt drawn along a path, a linked text box,
+/// a text box holding a table, a chart, a diagram, an embedded object. `media` gives the shape tree of a group.
 #[must_use]
 pub fn group_shapes(
     items: &[(Image, (i64, i64))],
@@ -515,7 +557,9 @@ pub fn group_shapes(
         let name = img.label.as_ref().map_or("", |l| l.name.as_str());
         let Some(s) = &img.shape else {
             if !bo_model::diagram::is_group_name(&img.media) {
-                return None;
+                n += 1;
+                body.push_str(&picture_node(img, *at, n)?);
+                continue;
             }
             let root = bo_drawingml::dom::parse(&media(&img.media)?, "/group.xml").ok()?;
             let tree = kid(&root, "spTree")?;
@@ -527,10 +571,7 @@ pub fn group_shapes(
                 esc(name),
                 group_xfrm(*at, ext, ch)
             );
-            for c in tree
-                .elements()
-                .filter(|c| matches!(c.local(), "sp" | "grpSp"))
-            {
+            for c in tree.elements().filter(|c| is_node(c)) {
                 body.push_str(&xml_of(c));
             }
             body.push_str("</dsp:grpSp>");
@@ -558,6 +599,57 @@ pub fn group_shapes(
         body.push_str(&d_node(&wsp, &mut n, &mut |part| Some(part.to_owned()))?);
     }
     (n > 0).then(|| drawing_xml(&group_xfrm((0, 0), size, size), &body).into_bytes())
+}
+
+/// The picture `img` as a node of a shape tree, its image named by part. Its artistic effect is
+/// kept as drawn, and a removed background stays removed; neither can be changed afterwards.
+fn picture_node(img: &Image, at: (i64, i64), n: u32) -> Option<String> {
+    if img.ole.is_some()
+        || bo_model::chart_part::is_chart_name(&img.media)
+        || bo_model::diagram::split_name(&img.media).is_some()
+    {
+        return None;
+    }
+    let mut f = img.format.as_deref().cloned().unwrap_or_default();
+    let shown = f.artistic.take().and_then(|a| a.rendered);
+    f.removal = None;
+    f.svg = None;
+    let name = img.label.as_ref().map_or("", |l| l.name.as_str());
+    let descr = if img.description.is_empty() {
+        String::new()
+    } else {
+        format!(" descr=\"{}\"", esc(&img.description))
+    };
+    let crop = img.crop.map_or_else(String::new, |[l, t, r, b]| {
+        format!("<a:srcRect l=\"{l}\" t=\"{t}\" r=\"{r}\" b=\"{b}\"/>")
+    });
+    let mut turn = String::new();
+    if img.rotation != 0 {
+        let _ = write!(turn, " rot=\"{}\"", img.rotation);
+    }
+    if f.flip_h {
+        turn.push_str(" flipH=\"1\"");
+    }
+    if f.flip_v {
+        turn.push_str(" flipV=\"1\"");
+    }
+    let xml = format!(
+        "<dsp:pic><dsp:nvPicPr><dsp:cNvPr id=\"{n}\" name=\"{}\"{descr}/><dsp:cNvPicPr/></dsp:nvPicPr><dsp:blipFill><a:blip xmlns:r=\"{R_NS}\" r:embed=\"{}\">{}</a:blip>{crop}<a:stretch><a:fillRect/></a:stretch></dsp:blipFill><dsp:spPr><a:xfrm{turn}><a:off x=\"{}\" y=\"{}\"/><a:ext cx=\"{}\" cy=\"{}\"/></a:xfrm><a:prstGeom prst=\"{}\"><a:avLst/></a:prstGeom>{}</dsp:spPr></dsp:pic>",
+        esc(name),
+        esc(shown.as_deref().unwrap_or(&img.media)),
+        crate::picture::blip_children_xml(&f, None, None, None),
+        at.0,
+        at.1,
+        img.width.0,
+        img.height.0,
+        esc(f.shape.as_deref().unwrap_or("rect")),
+        crate::picstyle::sp_pr_xml(&f)
+    );
+    // Without the extensions of the colour changes: their prefixes are not declared here.
+    let dom = bo_drawingml::dom::parse(xml.as_bytes(), "/picture.xml").ok()?;
+    Some(xml_of(&renamed(&dom, "dsp:pic", &mut |part| {
+        Some(part.to_owned())
+    })))
 }
 
 /// Move the shape `el` to `at` in its group (§20.1.7.4 off).
@@ -662,15 +754,13 @@ pub fn ungroup_shapes(
     let ch = child_space(tree).unwrap_or(size);
     let k = (size.0 as f64 / ch.0 as f64, size.1 as f64 / ch.1 as f64);
     let mut out = Vec::new();
-    for el in tree
-        .elements()
-        .filter(|c| matches!(c.local(), "sp" | "grpSp"))
-    {
+    for el in tree.elements().filter(|c| is_node(c)) {
         let nested = el.local() == "grpSp";
-        let (pr, nv) = if nested {
-            ("grpSpPr", "nvGrpSpPr")
-        } else {
-            ("spPr", "nvSpPr")
+        let picture = el.local() == "pic";
+        let (pr, nv) = match el.local() {
+            "grpSp" => ("grpSpPr", "nvGrpSpPr"),
+            "pic" => ("spPr", "nvPicPr"),
+            _ => ("spPr", "nvSpPr"),
         };
         let x = kid(el, pr).and_then(|p| kid(p, "xfrm"))?;
         let (ox, oy) = pair(kid(x, "off"), "x", "y")?;
@@ -696,10 +786,7 @@ pub fn ungroup_shapes(
             // The shapes keep the space they were laid out for, moved to its corner.
             let (dx, dy) = pair(kid(x, "chOff"), "x", "y").unwrap_or((0, 0));
             let mut body = String::new();
-            for c in el
-                .elements()
-                .filter(|c| matches!(c.local(), "sp" | "grpSp"))
-            {
+            for c in el.elements().filter(|c| is_node(c)) {
                 let mut c = c.clone();
                 let cpr = kid(&c, "spPr").or_else(|| kid(&c, "grpSpPr"));
                 let off = pair(
@@ -712,6 +799,17 @@ pub fn ungroup_shapes(
             }
             let space = child_space(el).unwrap_or((cx, cy));
             Some(drawing_xml(&group_xfrm((0, 0), ext, space), &body).into_bytes())
+        } else if picture {
+            let p = crate::picture::props_of(el);
+            image.media = p.embed?;
+            image.crop = p.crop;
+            image.format = (p.format != PictureFormat::default()).then(|| Box::new(p.format));
+            kid(el, nv)
+                .and_then(|n| kid(n, "cNvPr"))
+                .and_then(|c| c.attr("descr"))
+                .unwrap_or_default()
+                .clone_into(&mut image.description);
+            None
         } else {
             let mut id = 1;
             let xml = w_node(el, &mut id, &mut |part| Some(part.to_owned()));
@@ -787,7 +885,7 @@ mod tests {
         assert!(d.contains(r#"<a:prstGeom prst="roundRect">"#));
         assert!(d.contains(r#"<a:p><a:pPr algn="ctr"/><a:r><a:rPr lang="vi-VN" sz="1400" b="1"><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill></a:rPr><a:t>Bước &amp; 1</a:t></a:r></a:p>"#), "{d}");
         assert!(d.contains(r#"r:embed="/word/media/image7.png""#));
-        // A group holding anything else than preset shapes is not taken.
+        // A picture without an image is not taken.
         let other = bo_drawingml::dom::parse(
             br#"<wpg:wgp xmlns:wpg="g" xmlns:pic="p"><wpg:cNvGrpSpPr/><wpg:grpSpPr/><pic:pic/></wpg:wgp>"#,
             "/x",
@@ -800,5 +898,69 @@ mod tests {
         )
         .unwrap();
         assert!(drawing_from_wgp(&empty, &mut back).is_none());
+    }
+
+    // ECMA-376 Part 1, §20.2.2.5 pic in a group: crop, turn, border and alternative text.
+    #[test]
+    fn a_picture_in_a_group_is_written_and_comes_out_again() {
+        let img = Image {
+            media: "/word/media/a&b.png".into(),
+            width: Emu(2000),
+            height: Emu(1000),
+            anchor: None,
+            crop: Some([1000, 0, 2000, 0]),
+            rotation: 5_400_000,
+            description: "Two \"cats\"".into(),
+            shape: None,
+            format: Some(Box::new(PictureFormat {
+                flip_h: true,
+                shape: Some("ellipse".into()),
+                ..PictureFormat::default()
+            })),
+            ole: None,
+            label: None,
+            src: None,
+        };
+        let items = [(img.clone(), (0, 0)), (img, (3000, 500))];
+        let tree = group_shapes(&items, (5000, 1500), &|_| None).unwrap();
+        let mut id = 1;
+        let g = group_graphic(&tree, (5000, 1500), &mut id, &mut |_| Some("rId9".into())).unwrap();
+        assert_eq!(g.matches("<pic:pic ").count(), 2, "{g}");
+        assert!(g.contains("r:embed=\"rId9\""), "{g}");
+        let dom = bo_drawingml::dom::parse(g.as_bytes(), "/x").unwrap();
+        let wgp = crate::shape::find_local(&dom, "wgp").unwrap();
+        let back = drawing_from_wgp(wgp, &mut |_| {
+            Some("/word/media/a&amp;b.png".replace("&amp;", "&"))
+        });
+        let out = ungroup_shapes(back.unwrap().as_bytes(), (10_000, 3000), None).unwrap();
+        assert_eq!(out.len(), 2);
+        let p = &out[1];
+        assert_eq!(p.at, (6000, 1000));
+        assert_eq!((p.image.width.0, p.image.height.0), (4000, 2000));
+        assert_eq!(p.image.media, "/word/media/a&b.png");
+        assert_eq!(p.image.crop, Some([1000, 0, 2000, 0]));
+        assert_eq!(p.image.rotation, 5_400_000);
+        assert_eq!(p.image.description, "Two \"cats\"");
+        let f = p.image.format.as_deref().unwrap();
+        assert!(f.flip_h);
+        assert_eq!(f.shape.as_deref(), Some("ellipse"));
+    }
+
+    // ECMA-376 Part 1, §20.1.9.8 custGeom: a freeform in a group.
+    #[test]
+    fn a_freeform_in_a_group_keeps_its_path() {
+        let geom = r#"<a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/><a:rect l="0" t="0" r="r" b="b"/><a:pathLst><a:path w="10" h="5"><a:moveTo><a:pt x="0" y="0"/></a:moveTo><a:lnTo><a:pt x="10" y="5"/></a:lnTo></a:path></a:pathLst></a:custGeom>"#;
+        let xml = DRAWING.replace(
+            r#"<a:prstGeom prst="roundRect"><a:avLst/></a:prstGeom>"#,
+            geom,
+        );
+        let out = ungroup_shapes(xml.as_bytes(), (4000, 2000), None).unwrap();
+        let cust = out[0].image.shape.as_ref().unwrap();
+        assert!(cust.style.as_ref().is_some_and(|s| s.cust_geom.is_some()));
+        let items: Vec<_> = out.into_iter().map(|u| (u.image, u.at)).collect();
+        let tree = group_shapes(&items, (4000, 2000), &|_| None).unwrap();
+        assert!(String::from_utf8(tree)
+            .unwrap()
+            .contains(r#"<a:pt x="10" y="5"/>"#));
     }
 }

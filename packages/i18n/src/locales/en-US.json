@@ -119,8 +119,8 @@
       "mergeFinish": "Finish",
       "rowsColumns": "Rows & columns",
       "merge": "Merge",
-      "tableStyleOptions": "Table style options",
-      "tableStyles": "Table styles",
+      "tableStyleOptions": "Table Style Options",
+      "tableStyles": "Table Styles",
       "tableStyle": "Table style",
       "cellSize": "Size",
       "tableData": "Data",
@@ -2625,6 +2625,7 @@
     }
   },
   "recovery": {
+    "pane": "Document Recovery",
     "title": "An unsaved autosave of “{{name}}” is available.",
     "restore": "Restore",
     "discard": "Discard"
@@ -5965,6 +5966,7 @@
     },
     "sampleTitle": "Title",
     "sampleHeading": "Heading 1",
+    "sampleBody": "Pick a set and every heading, title and paragraph in this document takes one matching look. The words stay where they are, and any part can still be changed by hand afterwards.",
     "styleSetHint": "{{after}} pt after · line {{line}}",
     "presets": {
       "draft": "DRAFT",
@@ -18611,7 +18613,7 @@
   },
   "shapeFormat": {
     "tab": "Shape Format",
-    "styles": "Shape styles",
+    "styles": "Shape Styles",
     "fill": "Shape fill",
     "outline": "Shape outline",
     "weight": "Weight",
@@ -19344,6 +19346,139 @@
       "rotation": "Rotation:",
       "lock": "Lock aspect ratio",
       "reset": "Reset"
+    },
+    "table": {
+      "shading": "Shading",
+      "borders": "Borders",
+      "borderStyles": "Border Styles",
+      "borderPainter": "Border Painter",
+      "points": "{{n}} pt",
+      "alignment": "Alignment",
+      "cellAlign": {
+        "TopLeft": "Align Top Left",
+        "TopCenter": "Align Top Center",
+        "TopRight": "Align Top Right",
+        "CenterLeft": "Align Center Left",
+        "CenterCenter": "Align Center",
+        "CenterRight": "Align Center Right",
+        "BottomLeft": "Align Bottom Left",
+        "BottomCenter": "Align Bottom Center",
+        "BottomRight": "Align Bottom Right"
+      },
+      "margin": {
+        "top": "Top:",
+        "bottom": "Bottom:",
+        "left": "Left:",
+        "right": "Right:"
+      },
+      "cellMargins": "Cell Margins",
+      "rowHeight": "Row height:",
+      "colWidth": "Column width:",
+      "select": "Select",
+      "part": {
+        "cell": "Select Cell",
+        "column": "Select Column",
+        "row": "Select Row",
+        "table": "Select Table"
+      },
+      "properties": "Properties",
+      "draw": "Draw",
+      "drawTable": "Draw Table",
+      "rowsColumns": "Rows & Columns",
+      "delete": "Delete",
+      "rowAbove": "Insert Row Above",
+      "rowBelow": "Insert Row Below",
+      "columnLeft": "Insert Column Left",
+      "columnRight": "Insert Column Right",
+      "mergeCells": "Merge Cells",
+      "splitCells": "Split Cells",
+      "splitTable": "Split Table",
+      "cellSize": "Cell Size",
+      "autoFit": "AutoFit",
+      "textDirection": "Text Direction",
+      "sort": "Sort",
+      "repeatHeader": "Repeat Header Rows",
+      "toText": "Convert to Text",
+      "formula": "Formula"
+    },
+    "shape": {
+      "insert": "Insert Shapes",
+      "edit": "Change Shape",
+      "textBox": "Text Box",
+      "look": "{{kind}}, #{{color}}",
+      "kind": {
+        "outline": "Outline",
+        "fill": "Fill",
+        "soft": "Light fill",
+        "framed": "Fill with dark outline"
+      },
+      "fill": "Shape Fill",
+      "outline": "Shape Outline",
+      "effects": "Shape Effects",
+      "wordArt": "WordArt Styles",
+      "quickStyles": "Quick Styles",
+      "textFill": "Text Fill",
+      "textOutline": "Text Outline",
+      "textEffects": "Text Effects",
+      "effect": {
+        "none": "No Effect",
+        "shadow": "Shadow",
+        "reflection": "Reflection",
+        "glow": "Glow"
+      },
+      "textDirection": "Text Direction",
+      "direction": {
+        "horz": "Horizontal",
+        "vert": "Rotate all text 90°",
+        "vert270": "Rotate all text 270°"
+      },
+      "alignText": "Align Text",
+      "anchor": {
+        "t": "Top",
+        "ctr": "Middle",
+        "b": "Bottom"
+      }
+    },
+    "hf": {
+      "headerTop": "Header from Top:",
+      "footerBottom": "Footer from Bottom:",
+      "previous": "Previous",
+      "next": "Next",
+      "dateTime": "Date & Time",
+      "docInfo": "Document Info",
+      "info": {
+        "author": "Author",
+        "fileName": "File Name",
+        "path": "File Path",
+        "title": "Document Title",
+        "subject": "Subject",
+        "pages": "Number of Pages",
+        "saved": "Date Saved"
+      },
+      "pictures": "Pictures",
+      "link": "Link to Previous",
+      "differentFirst": "Different First Page",
+      "differentOddEven": "Different Odd & Even Pages",
+      "closeGroup": "Close",
+      "close": "Close Header and Footer",
+      "noStep": "There is no other header or footer that way."
+    },
+    "mail": {
+      "start": "Start Mail Merge",
+      "recipients": "Select Recipients",
+      "fromFile": "Use an Existing List…",
+      "editRecipients": "Edit Recipient List",
+      "write": "Write & Insert Fields",
+      "addressBlock": "Address Block",
+      "greetingLine": "Greeting Line",
+      "insertField": "Insert Merge Field",
+      "matchFields": "Match Fields",
+      "updateLabels": "Update Labels",
+      "preview": "Preview Results",
+      "findRecipient": "Find Recipient",
+      "checkErrors": "Check for Errors",
+      "finishGroup": "Finish",
+      "finish": "Finish & Merge"
     }
   },
   "sheetConnections": {

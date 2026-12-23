@@ -61,3 +61,15 @@
   font-family: 'Cambria Math', 'STIX Two Math', serif;
   font-size: 15px;
 }
+
+.built {
+  max-width: 100%;
+  height: auto;
+  margin: 2px 0;
+  fill: currentColor;
+  stroke: none;
+}
+
+.built line {
+  stroke: currentColor;
+}

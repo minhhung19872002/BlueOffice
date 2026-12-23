@@ -997,4 +997,400 @@ export const DOC_COLOR_ICONS: Record<string, IconSpec> = {
       {line('M11 16h8M11 18.5h5', BLUE)}
     </>,
   ),
+  // Table Design and Table Layout.
+  'doc.borderStyles': own(
+    'BorderStyles',
+    <>
+      {line('M4 6h16', BLUE, 1)}
+      {line('M4 11h16', BLUE, 2)}
+      {line('M4 16.5h16', BLUE, 3.2)}
+    </>,
+  ),
+  'doc.tableBorders': own(
+    'TableBorders',
+    <>
+      {paper('M4 4h16v16H4z')}
+      {line('M12 4v16M4 12h16', BLUE)}
+    </>,
+  ),
+  'doc.borderPainter': own(
+    'BorderPainter',
+    <>
+      {paper('M3 3.5h14v14H3z')}
+      {line('M10 3.5v14M3 10.5h14', BLUE)}
+      {line('M21 9l-6.5 7', INK, 2)}
+      {solid('M14.8 15.5c-2 .5-1.8 3.5-4 4.5 2.5 1 5.5 0 5.8-3z', ORANGE)}
+    </>,
+  ),
+  'doc.tableSelect': own(
+    'TableSelect',
+    <>
+      {paper('M3 4h15v13H3z')}
+      {line('M8 4v13M13 4v13M3 8.5h15M3 13h15', BLUE, 1.2)}
+      {solid('M13 10.5l7.5 7-3.7.3-1.8 3.4z', ORANGE)}
+    </>,
+  ),
+  'doc.tableProperties': own(
+    'TableProperties',
+    <>
+      {paper('M3 4h15v14H3z')}
+      {solid('M3 4h15v3.5H3z', BLUE)}
+      {line('M8 7.5V18M13 7.5V18M3 12.7h15', INK, 1.2)}
+      {solid('M12.5 12.5h8.5v8.5h-8.5z', ORANGE)}
+      {line('M14.5 15.5h4.5M14.5 18.2h4.5', PAGE, 1.3)}
+    </>,
+  ),
+  'doc.tableDelete': own(
+    'TableDelete',
+    <>
+      {paper('M3 3.5h15v14H3z')}
+      {line('M8 3.5v14M13 3.5v14M3 8.2h15M3 12.9h15', BLUE, 1.2)}
+      {line('M14 14l7 7M21 14l-7 7', ORANGE, 2.4)}
+    </>,
+  ),
+  'doc.rowAbove': own(
+    'RowAbove',
+    <>
+      {paper('M3 11.5h18v9H3z')}
+      {line('M9 11.5v9M15 11.5v9M3 16h18', INK, 1.2)}
+      {solid('M3 11.5h18v4.5H3z', SOFT)}
+      {line('M12 9V2.8M9 5.5l3-3 3 3', BLUE, 2)}
+    </>,
+  ),
+  'doc.rowBelow': own(
+    'RowBelow',
+    <>
+      {paper('M3 3.5h18v9H3z')}
+      {line('M9 3.5v9M15 3.5v9M3 8h18', INK, 1.2)}
+      {solid('M3 8h18v4.5H3z', SOFT)}
+      {line('M12 15v6.2M9 18.5l3 3 3-3', BLUE, 2)}
+    </>,
+  ),
+  'doc.columnLeft': own(
+    'ColumnLeft',
+    <>
+      {paper('M11.5 3h9v18h-9z')}
+      {line('M11.5 9h9M11.5 15h9M16 3v18', INK, 1.2)}
+      {solid('M11.5 3h4.5v18h-4.5z', SOFT)}
+      {line('M9 12H2.8M5.5 9l-3 3 3 3', BLUE, 2)}
+    </>,
+  ),
+  'doc.columnRight': own(
+    'ColumnRight',
+    <>
+      {paper('M3.5 3h9v18h-9z')}
+      {line('M3.5 9h9M3.5 15h9M8 3v18', INK, 1.2)}
+      {solid('M8 3h4.5v18H8z', SOFT)}
+      {line('M15 12h6.2M18.5 9l3 3-3 3', BLUE, 2)}
+    </>,
+  ),
+  'doc.mergeCells': own(
+    'MergeCells',
+    <>
+      {paper('M3 4h18v16H3z')}
+      {line('M9 4v4M15 4v4M9 16v4M15 16v4M3 8h18M3 16h18', INK, 1.2)}
+      {line('M5.5 12H10M8 10l2 2-2 2M18.5 12H14M16 10l-2 2 2 2', BLUE)}
+    </>,
+  ),
+  'doc.splitCells': own(
+    'SplitCells',
+    <>
+      {paper('M3 4h18v16H3z')}
+      {line('M3 8h18M3 16h18', INK, 1.2)}
+      {line('M12 8v8', BLUE, 2)}
+      {line('M10 12H5.5M7.5 10l-2 2 2 2M14 12h4.5M16.5 10l2 2-2 2', BLUE)}
+    </>,
+  ),
+  'doc.splitTable': own(
+    'SplitTable',
+    <>
+      {paper('M3 3h18v6.5H3z')}
+      {paper('M3 14.5h18V21H3z')}
+      {line('M9 3v6.5M15 3v6.5M9 14.5V21M15 14.5V21', INK, 1.2)}
+      {line('M3 12h18', ORANGE, 1.8)}
+    </>,
+  ),
+  'doc.rowHeight': own(
+    'RowHeight',
+    <>
+      {paper('M10 5h11v14H10z')}
+      {line('M10 12h11', INK, 1.2)}
+      {line('M5 4v16M2.5 6.5L5 4l2.5 2.5M2.5 17.5L5 20l2.5-2.5', BLUE)}
+    </>,
+  ),
+  'doc.colWidth': own(
+    'ColWidth',
+    <>
+      {paper('M5 10h14v11H5z')}
+      {line('M12 10v11', INK, 1.2)}
+      {line('M4 5h16M6.5 2.5L4 5l2.5 2.5M17.5 2.5L20 5l-2.5 2.5', BLUE)}
+    </>,
+  ),
+  'doc.autoFit': own(
+    'AutoFit',
+    <>
+      {paper('M3 9.5h18v11H3z')}
+      {line('M12 9.5v11M3 15h18', INK, 1.2)}
+      {line('M3 5h6M7 3l2 2-2 2M21 5h-6M17 3l-2 2 2 2', BLUE)}
+    </>,
+  ),
+  'doc.distributeRows': own(
+    'DistributeRows',
+    <>
+      {paper('M3 3.5h11v17H3z')}
+      {line('M3 9.2h11M3 14.8h11', INK, 1.2)}
+      {line('M18.5 4v16M16.5 6.5l2-2.5 2 2.5M16.5 17.5l2 2.5 2-2.5', BLUE)}
+    </>,
+  ),
+  'doc.distributeColumns': own(
+    'DistributeColumns',
+    <>
+      {paper('M3.5 3h17v11h-17z')}
+      {line('M9.2 3v11M14.8 3v11', INK, 1.2)}
+      {line('M4 18.5h16M6.5 16.5L4 18.5l2.5 2M17.5 16.5l2.5 2-2.5 2', BLUE)}
+    </>,
+  ),
+  'doc.cellMargins': own(
+    'CellMargins',
+    <>
+      {paper('M4 3h16v18H4z')}
+      {line('M8 3v18M16 3v18M4 7h16M4 17h16', BLUE, 1.2)}
+      {line('M10 10.5h4M10 13.5h4', INK)}
+    </>,
+  ),
+  'doc.repeatHeader': own(
+    'RepeatHeader',
+    <>
+      {paper('M3 3h18v7.5H3z')}
+      {solid('M3 3h18v3H3z', BLUE)}
+      {paper('M3 13.5h18V21H3z')}
+      {solid('M3 13.5h18v3H3z', BLUE)}
+    </>,
+  ),
+  'doc.tableToText': own(
+    'TableToText',
+    <>
+      {paper('M3 3.5h10v10H3z')}
+      {line('M8 3.5v10M3 8.5h10', BLUE, 1.2)}
+      {line('M16 5h2.5a2 2 0 0 1 2 2v3M18.5 8.2l2 2 2-2', ORANGE)}
+      {line('M12 16h9M3 16h6M3 20h18', INK)}
+    </>,
+  ),
+  'doc.tableFormula': own(
+    'TableFormula',
+    <>
+      {paper('M3 3.5h18v17H3z')}
+      {line(
+        'M13.5 7.5c-2.5-1-3 1-3.3 3.5l-.7 4c-.3 1.8-1.2 2.3-2.5 1.8M8 11h4.5M14 12.5l3.5 4M17.5 12.5l-3.5 4',
+        BLUE,
+      )}
+    </>,
+  ),
+  // Header & Footer.
+  'doc.toHeader': own(
+    'ToHeader',
+    <>
+      {sheet}
+      {solid('M7.5 5h9v3.5h-9z', ORANGE)}
+      {line('M12 18v-6.5M9.5 14l2.5-2.5 2.5 2.5', BLUE)}
+    </>,
+  ),
+  'doc.toFooter': own(
+    'ToFooter',
+    <>
+      {sheet}
+      {solid('M7.5 15.5h9V19h-9z', ORANGE)}
+      {line('M12 6v6.5M9.5 10l2.5 2.5 2.5-2.5', BLUE)}
+    </>,
+  ),
+  'doc.hfPrevious': own(
+    'HfPrevious',
+    <>
+      {leftSheet}
+      {solid('M6 5h8v3H6z', ORANGE)}
+      {line('M18.5 20v-7M15.8 15.7l2.7-2.7 2.7 2.7', BLUE, 2)}
+    </>,
+  ),
+  'doc.hfNext': own(
+    'HfNext',
+    <>
+      {leftSheet}
+      {solid('M6 5h8v3H6z', ORANGE)}
+      {line('M18.5 13v7M15.8 17.3l2.7 2.7 2.7-2.7', BLUE, 2)}
+    </>,
+  ),
+  'doc.linkPrevious': own(
+    'LinkPrevious',
+    <>
+      {paper('M3 3h8v11H3z')}
+      {paper('M13 10h8v11h-8z')}
+      {solid('M5 5.2h4v2H5zM15 12.2h4v2h-4z', ORANGE)}
+      {line('M14 6h2.5a2 2 0 0 1 2 2M7 17.5a2 2 0 0 0 2 2h2', BLUE)}
+    </>,
+  ),
+  'doc.headerTop': own(
+    'HeaderTop',
+    <>
+      {paper('M10 3h11v18H10z')}
+      {solid('M12.5 9h6v3h-6z', ORANGE)}
+      {line('M5.5 3v9M3.5 5.5l2-2.5 2 2.5M3.5 9.5l2 2.5 2-2.5', BLUE)}
+    </>,
+  ),
+  'doc.footerBottom': own(
+    'FooterBottom',
+    <>
+      {paper('M10 3h11v18H10z')}
+      {solid('M12.5 12h6v3h-6z', ORANGE)}
+      {line('M5.5 12v9M3.5 14.5l2-2.5 2 2.5M3.5 18.5l2 2.5 2-2.5', BLUE)}
+    </>,
+  ),
+  'doc.docInfo': own(
+    'DocInfo',
+    <>
+      {leftSheet}
+      {line('M6.5 7h7M6.5 10.5h7M6.5 14h4', INK, 1.3)}
+      {badge(BLUE, 'M18 17v2.6M18 14.9v.1')}
+    </>,
+  ),
+  'doc.hfClose': own(
+    'HfClose',
+    <>
+      {solid('M4 4h16v16H4z', ORANGE)}
+      {line('M8.5 8.5l7 7M15.5 8.5l-7 7', PAGE, 2.2)}
+    </>,
+  ),
+  // Mailings.
+  'doc.envelope': own(
+    'Envelope',
+    <>
+      {paper('M2.5 5h19v14h-19z')}
+      {line('M5.5 14.5h5M5.5 11.5h3.5', INK, 1.3)}
+      {solid('M16 7.5h3v3.5h-3z', ORANGE)}
+      {line('M12.5 15.5h6', BLUE)}
+    </>,
+  ),
+  'doc.labels': own(
+    'Labels',
+    <>
+      {paper('M3 3h18v18H3z')}
+      {line('M12 3v18M3 9h18M3 15h18', INK, 1.2)}
+      {line('M5.5 6h4M14.5 6h4M5.5 12h4M14.5 12h4M5.5 18h4M14.5 18h4', BLUE)}
+    </>,
+  ),
+  'doc.startMerge': own(
+    'StartMerge',
+    <>
+      {paper('M7.5 2.5h13v14h-13z')}
+      {line('M10.5 6h7M10.5 9h7', INK, 1.3)}
+      {paper('M3 11.5h13v9H3z')}
+      {line('M3 12l6.5 4.5L16 12', BLUE)}
+    </>,
+  ),
+  'doc.recipients': own(
+    'Recipients',
+    <>
+      {paper('M3 3.5h15v12H3z')}
+      {solid('M3 3.5h15V7H3z', BLUE)}
+      {line('M8 7v8.5M13 7v8.5M3 11.2h15', INK, 1.2)}
+      {solid('M15 13.7a2.2 2.2 0 1 0 .01 0zM11 21.5c.3-2.8 2-3.6 4-3.6s3.7.8 4 3.6z', GREEN)}
+    </>,
+  ),
+  'doc.editRecipients': own(
+    'EditRecipients',
+    <>
+      {paper('M3 3.5h15v13H3z')}
+      {solid('M3 3.5h15V7H3z', BLUE)}
+      {line('M5.5 10.5l1 1 2-2.2M10.5 10.5h5M5.5 14l1 1 2-2.2M10.5 14h2', INK, 1.3)}
+      {solid('M20 11.5l2 2-7 7-2.8.8.8-2.8z', ORANGE)}
+    </>,
+  ),
+  'doc.addressBlock': own(
+    'AddressBlock',
+    <>
+      {sheet}
+      {solid('M7.5 5.5h9v6h-9z', SOFT)}
+      {line('M9 7.5h6M9 9.7h4', BLUE, 1.3)}
+      {line('M8 14.5h8M8 17.5h8', INK, 1.3)}
+    </>,
+  ),
+  'doc.greetingLine': own(
+    'GreetingLine',
+    <>
+      {sheet}
+      {solid('M7.5 5.5h9v3.2h-9z', BLUE)}
+      {line('M8 12h8M8 15h8M8 18h5', INK, 1.3)}
+    </>,
+  ),
+  'doc.mergeField': own(
+    'MergeField',
+    <>
+      {sheet}
+      {line('M8 6h8M8 18h8', INK, 1.3)}
+      {line('M10 9.5L7.8 12l2.2 2.5M14 9.5l2.2 2.5-2.2 2.5', BLUE, 1.8)}
+    </>,
+  ),
+  'doc.mergeRules': own(
+    'MergeRules',
+    <>
+      {leftSheet}
+      {line('M6.5 6.5h7M6.5 10h4', INK, 1.3)}
+      {badge(BLUE, 'M16.5 16.2a1.6 1.6 0 1 1 2.2 1.5c-.5.2-.7.5-.7 1M18 20v.1')}
+    </>,
+  ),
+  'doc.matchFields': own(
+    'MatchFields',
+    <>
+      {paper('M3 3.5h8v7H3z')}
+      {paper('M13 13.5h8v7h-8z')}
+      {line(
+        'M14 6h3.5a1.5 1.5 0 0 1 1.5 1.5v3M17 8.8l2 2 2-2M10 18H6.5A1.5 1.5 0 0 1 5 16.5v-3M3 15.2l2-2 2 2',
+        BLUE,
+      )}
+    </>,
+  ),
+  'doc.updateLabels': own(
+    'UpdateLabels',
+    <>
+      {paper('M3 3h14v14H3z')}
+      {line('M10 3v14M3 10h14', INK, 1.2)}
+      <circle cx="18" cy="17.5" r="5" fill={PAGE} stroke="none" />
+      {line(REFRESH, GREEN, 1.7)}
+      {line(REFRESH_TIPS, GREEN, 1.7)}
+    </>,
+  ),
+  'doc.previewResults': own(
+    'PreviewResults',
+    <>
+      {line('M5 6.5L2 10l3 3.5M15.5 6.5l3 3.5-1 1.2', BLUE, 1.8)}
+      <circle cx="11" cy="11" r="5" fill={PAGE} />
+      {line('M14.8 14.8L21 21', INK, 2.4)}
+      {line('M8.8 11h4.4', BLUE)}
+    </>,
+  ),
+  'doc.findRecipient': own(
+    'FindRecipient',
+    <>
+      {leftSheet}
+      {line('M6.5 6.5h7M6.5 10h4', INK, 1.3)}
+      <circle cx="15" cy="14.5" r="3.6" fill={PAGE} stroke={BLUE} />
+      {line('M17.7 17.2L21.5 21', BLUE, 2.2)}
+    </>,
+  ),
+  'doc.checkErrors': own(
+    'CheckErrors',
+    <>
+      {leftSheet}
+      {line('M6.5 6.5h7M6.5 10h5', INK, 1.3)}
+      {badge(GREEN, TICK)}
+    </>,
+  ),
+  'doc.finishMerge': own(
+    'FinishMerge',
+    <>
+      {paper('M7 2.5h11v14H7z')}
+      {paper('M3.5 6.5h11v14h-11z')}
+      {line('M6.5 10.5h5M6.5 13.5h3', INK, 1.3)}
+      {line('M12.5 17h8.5M18 14l3 3-3 3', GREEN, 2)}
+    </>,
+  ),
 };

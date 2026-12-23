@@ -506,11 +506,15 @@ function StyleSetTiles({
         <span className={own.miniHeading} style={look(set.heading1)}>
           {t('design.sampleHeading')}
         </span>
-        <span className={own.miniBody} style={{ gap: '2px' }}>
-          {[0, 1, 2].map((i) => (
-            <span key={i} />
-          ))}
-        </span>
+        {role ? (
+          <span className={own.miniBody} style={{ gap: '2px' }}>
+            {[0, 1, 2].map((i) => (
+              <span key={i} />
+            ))}
+          </span>
+        ) : (
+          <span className={own.miniText}>{t('design.sampleBody')}</span>
+        )}
       </span>
       {role && <span className={own.styleSetName}>{t(`design.documentStyleSets.${set.id}`)}</span>}
     </button>

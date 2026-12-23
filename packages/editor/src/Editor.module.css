@@ -288,19 +288,17 @@
 }
 
 .recovery {
-  position: absolute;
-  top: 12px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 7;
+  padding: 12px;
+  overflow-wrap: anywhere;
+}
+
+.recovery p {
+  margin: 0 0 12px;
+}
+
+.recoveryActions {
   display: flex;
   gap: 8px;
-  align-items: center;
-  padding: 8px 12px;
-  background: var(--bo-surface, #fff);
-  border: 1px solid var(--bo-accent, #2b6cb0);
-  border-radius: var(--bo-radius);
-  box-shadow: var(--bo-shadow-2);
 }
 
 .commentReply {
@@ -707,9 +705,20 @@
 
 .lookPreview {
   display: grid;
-  grid-template-columns: repeat(4, 12px);
-  grid-auto-rows: 8px;
+  grid-template-columns: repeat(4, 13px);
+  grid-auto-rows: 11px;
   background: #fff;
+  color: #404040;
+}
+
+/* A dash of text in every cell. */
+.lookPreview span::after {
+  content: '';
+  display: block;
+  width: 6px;
+  height: 1px;
+  margin: 5px auto 0;
+  background: currentColor;
 }
 
 .lookOptions {
@@ -765,7 +774,8 @@
 
 .recordBox {
   width: 48px;
-  min-height: 24px;
+  box-sizing: border-box;
+  height: 24px;
   padding: 1px 4px;
   border: 1px solid var(--bo-border);
   border-radius: 3px;
@@ -864,6 +874,10 @@
 
 .layoutUnit {
   flex: 1;
+}
+
+.layoutUnit[data-spaced] {
+  padding-left: 3px;
 }
 
 .layoutSpin {

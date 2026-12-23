@@ -111,7 +111,7 @@ function WindowList({
 }
 
 /** Builders of the ribbon items; `icon` is a name of the icon set. */
-function kit({ item, state, t }: DocRibbonContext) {
+export function kit({ item, state, t }: DocRibbonContext) {
   const noDoc = !state.doc;
   return {
     /** A large button. */

@@ -1,7 +1,5 @@
 import { useTranslation } from '@blueoffice/i18n';
 import type { TableEdit } from '@blueoffice/platform';
-import { Popover } from '@blueoffice/ui';
-import { ChevronDown, Grid3x3 } from 'lucide-react';
 import styles from './Editor.module.css';
 
 /** The pen table borders are drawn with (§17.18.2 ST_Border, eighths of a point, RRGGBB). */
@@ -12,10 +10,15 @@ export interface TablePen {
 }
 export const DEFAULT_TABLE_PEN: TablePen = { style: 'single', size: 4, color: null };
 
+/** Border Styles ▾: ready-made pens. */
+export const PEN_PRESETS: TablePen[] = [null, '2F6DB5', '3F8F5B', 'C8641B'].flatMap((color) =>
+  [4, 12, 18].map((size) => ({ style: 'single', size, color })),
+);
+
 const PEN_STYLES = ['single', 'double', 'dotted', 'dashed', 'thick', 'thinThickSmallGap', 'wave'];
 const PEN_SIZES = [2, 4, 6, 8, 12, 18, 24, 36, 48];
 type Preset = Extract<TableEdit, { kind: 'borders' }>['preset'];
-const PRESETS: Preset[] = [
+export const PRESETS: Preset[] = [
   'bottom',
   'top',
   'left',
@@ -80,51 +83,5 @@ export function TablePenControls({
         />
       </label>
     </div>
-  );
-}
-
-/** Table Design › Borders ▾: every border preset, drawn with the pen. */
-export function TableBordersMenu({
-  disabled,
-  onPick,
-}: {
-  disabled: boolean;
-  onPick: (preset: Preset) => void;
-}) {
-  const { t } = useTranslation();
-  const label = t('tableBorders.borders');
-  return (
-    <Popover
-      label={label}
-      disabled={disabled}
-      testId="table-borders"
-      trigger={
-        <>
-          <Grid3x3 size={16} />
-          <span>{label}</span>
-          <ChevronDown size={12} />
-        </>
-      }
-    >
-      {(close) => (
-        <div className={styles.menu} role="menu" aria-label={label}>
-          {PRESETS.map((p) => (
-            <button
-              key={p}
-              type="button"
-              role="menuitem"
-              data-table-border={p}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => {
-                close();
-                onPick(p);
-              }}
-            >
-              {t(`tableBorders.presets.${p}`)}
-            </button>
-          ))}
-        </div>
-      )}
-    </Popover>
   );
 }

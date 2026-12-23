@@ -4272,6 +4272,16 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
         }
         return;
       }
+      if (
+        view !== 'show' &&
+        view !== 'presenter' &&
+        !(e.ctrlKey || e.metaKey) &&
+        target instanceof Element &&
+        target.closest('[role="dialog"]')
+      ) {
+        // Esc, Enter and the arrows in a dialog are not for the object behind it.
+        return;
+      }
       if ((view === 'show' || view === 'presenter') && (linkAsk || linkNotice)) {
         // The show waits for the answer about a link: Esc says no, other keys do nothing.
         if (e.key === 'Escape') {
@@ -4746,6 +4756,7 @@ function SlideEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSlideE
     selectedSlides,
     shortcutsVersion,
     loadStyles,
+    loadPalette,
     loadSmartArtPreviews,
   ]);
   const ribbonTabs: RibbonTab[] = useMemo(() => {

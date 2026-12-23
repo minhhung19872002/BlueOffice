@@ -189,6 +189,12 @@ test('prompts of a new slide, the Paragraph dialog, Format Shape and Replace Fon
   await page.getByTestId('thumb-1').click();
   await expect(prompts).toHaveCount(0);
   await select(page, 0.48, 0.3);
+  // Esc closes the dialog only: the object stays selected.
+  await cmd(page, 'format.paragraphDialog').click();
+  await expect(page.getByTestId('paragraph-dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('paragraph-dialog')).toHaveCount(0);
+  await expect(page.getByTestId('selection-box')).toHaveCount(1);
   await cmd(page, 'format.paragraphDialog').click();
   await page.getByTestId('paragraph-align').selectOption('right');
   await changes(page, () => page.getByTestId('paragraph-ok').click());

@@ -912,6 +912,7 @@
       "pictureStyles": "Định dạng ảnh"
     },
     "shape": {
+      "editText": "Sửa chữ",
       "styleMore": "Thêm kiểu hình"
     }
   },
@@ -1033,6 +1034,7 @@
   },
   "sheetEditor": {
     "shape": "Hình",
+    "shapeText": "Chữ trong {{name}}",
     "orientation": {
       "title": "Hướng chữ",
       "ccw": "Xoay ngược chiều kim đồng hồ",

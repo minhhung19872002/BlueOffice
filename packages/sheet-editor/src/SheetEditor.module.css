@@ -1025,6 +1025,40 @@
   outline: 1px solid var(--bo-sheet-accent, #0b7a6b);
 }
 
+/* Text of the selected shape: unseen, but with the keyboard, until something is typed. */
+.shapeText {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.shapeText[data-active] {
+  opacity: 1;
+}
+
+.shapeText textarea {
+  flex: none;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  overflow: hidden;
+  resize: none;
+  background: transparent;
+  line-height: normal;
+}
+
+.shapeText[data-active] textarea {
+  pointer-events: auto;
+}
+
 .shapeHandle {
   position: absolute;
   width: 10px;

@@ -163,6 +163,7 @@ impl SheetEngine {
             if let Some(g) = shape {
                 v["name"] = json!(shape_name(&g.grp_sp));
                 v["hidden"] = json!(g.hidden);
+                v["takesText"] = json!(super::shape_text_cmd::takes_text(&g.grp_sp));
                 // §20.1.2.2.31 picLocks, §20.1.2.2.34 spLocks: noChangeAspect.
                 let own = g.grp_sp.split("<xdr:spPr").next().unwrap_or_default();
                 v["lockAspect"] = json!(own.contains(" noChangeAspect=\"1\""));
@@ -483,5 +484,176 @@ mod tests {
         assert!(down[1] > now[1] + 5.0);
         let mut back = open(&e.save("xlsx", 0).unwrap());
         assert_eq!(rect(&list(&mut back)[0]), down);
+    }
+
+    fn names(e: &mut SheetEngine) -> Vec<String> {
+        (list(e).iter())
+            .map(|v| v["name"].as_str().unwrap().to_owned())
+            .collect()
+    }
+
+    #[test]
+    fn copies_go_where_the_reference_puts_them() {
+        let mut e = open(&file());
+        let was = rect(&list(&mut e)[1]);
+        let near = |a: [f64; 4], b: [f64; 4]| {
+            assert!((0..4).all(|k| (a[k] - b[k]).abs() < 0.02), "{a:?} {b:?}");
+        };
+        let on = |d: f64| [was[0] + d, was[1] + d, was[2], was[3]];
+        let dup = json!({ "cmd": "duplicateShapes", "sheet": 0, "indexes": [1] });
+        assert_eq!(run(&mut e, &dup)["indexes"], json!([6]));
+        near(rect(&list(&mut e)[6]), on(12.0));
+        // The place beside it is taken: the next one.
+        run(&mut e, &dup);
+        near(rect(&list(&mut e)[7]), on(24.0));
+        // Dropped with Ctrl: right there.
+        run(
+            &mut e,
+            &json!({ "cmd": "duplicateShapes", "sheet": 0, "indexes": [1], "by": [30.0, 5.0] }),
+        );
+        near(
+            rect(&list(&mut e)[8]),
+            [was[0] + 30.0, was[1] + 5.0, was[2], was[3]],
+        );
+        // Pasted at a cell, twice.
+        let data = run(
+            &mut e,
+            &json!({ "cmd": "copyShapes", "sheet": 0, "indexes": [0, 1] }),
+        )["data"]
+            .clone();
+        let paste = json!({ "cmd": "pasteShapes", "sheet": 0, "data": data, "at": [11, 7] });
+        assert_eq!(run(&mut e, &paste)["indexes"], json!([9, 10]));
+        run(&mut e, &paste);
+        let all = list(&mut e);
+        let (a, b) = (rect(&all[9]), rect(&all[11]));
+        near(b, [a[0] + 12.0, a[1] + 12.0, a[2], a[3]]);
+        // The corner of the box around the two is the cell's: the picture is the left one, the
+        // rectangle the upper one. They keep their distance.
+        let copies = e.sheet(0).unwrap().shape_groups[9..11].to_vec();
+        assert_eq!((copies[0].from.col, copies[0].from_off.0), (7, 0));
+        assert_eq!((copies[1].from.row, copies[1].from_off.1), (11, 0));
+        let (p, q) = (rect(&all[0]), rect(&all[1]));
+        let r = rect(&all[10]);
+        assert!((r[0] - a[0] - (q[0] - p[0])).abs() < 0.02);
+        assert!((r[1] - a[1] - (q[1] - p[1])).abs() < 0.02);
+        assert!(e.undo().unwrap());
+        assert_eq!(list(&mut e).len(), 11);
+    }
+
+    // §20.5.2.8 cNvPr@id / @name of copies; §15.2.14 image parts in another workbook.
+    #[test]
+    fn copies_are_saved_and_go_to_another_workbook() {
+        let mut e = open(&file());
+        let data = run(
+            &mut e,
+            &json!({ "cmd": "copyShapes", "sheet": 0, "indexes": [0, 3, 5], "cut": true }),
+        )["data"]
+            .clone();
+        assert_eq!(names(&mut e), ["Frame", "Free", "Unseen"]);
+        assert!(e.undo().unwrap());
+        assert_eq!(list(&mut e).len(), 6);
+        // On the same sheet the picture stays one part.
+        run(
+            &mut e,
+            &json!({ "cmd": "pasteShapes", "sheet": 0, "data": data }),
+        );
+        let saved = e.save("xlsx", 0).unwrap();
+        let pkg = bo_opc::Package::read(&saved, &bo_opc::Limits::default()).unwrap();
+        let media = (pkg.parts().iter())
+            .filter(|p| p.name.starts_with("/xl/media/"))
+            .count();
+        assert_eq!(media, 1);
+        let mut back = open(&saved);
+        assert_eq!(list(&mut back).len(), 9);
+        assert_eq!(
+            back.sheet(0).unwrap().shape_groups[6].placement,
+            back.sheet(0).unwrap().shape_groups[0].placement
+        );
+        let mut other = SheetEngine::with_bundled_fonts();
+        other.new_workbook("b.xlsx").unwrap();
+        run(
+            &mut other,
+            &json!({ "cmd": "pasteShapes", "sheet": 0, "data": data, "at": [2, 2] }),
+        );
+        let mut other = open(&other.save("xlsx", 0).unwrap());
+        assert_eq!(names(&mut other), ["Logo & co", "Line", "Group"]);
+        let page = serde_json::to_string(&other.render(&VIEW).unwrap()).unwrap();
+        assert!(page.contains("/xl/media/drawing_image1.png"), "{page}");
+        // Nothing but objects of a sheet comes in.
+        for bad in ["", "{}", r#"{"shapes":[]}"#] {
+            let c = json!({ "cmd": "pasteShapes", "sheet": 0, "data": bad });
+            assert!(other.exec_json(&c.to_string()).is_err());
+        }
+    }
+
+    #[test]
+    fn a_numbered_name_counts_on() {
+        let mut e = SheetEngine::with_bundled_fonts();
+        e.new_workbook("a.xlsx").unwrap();
+        let shape = json!({ "shapes": [{ "xml": sp(2, "Rectangle 1", ""), "rect": [0, 0, 90, 40],
+            "placement": "move", "images": [] }] });
+        for _ in 0..2 {
+            run(
+                &mut e,
+                &json!({ "cmd": "pasteShapes", "sheet": 0, "data": shape.to_string() }),
+            );
+        }
+        assert_eq!(names(&mut e), ["Rectangle 1", "Rectangle 2"]);
+    }
+
+    // §20.5.2.35 txBody of an object of the file: the part itself is changed.
+    #[test]
+    fn text_is_typed_into_a_shape_of_the_file() {
+        let mut e = open(&file());
+        let ask = json!({ "cmd": "shapeText", "sheet": 0, "index": 2 });
+        let was = run(&mut e, &ask);
+        assert_eq!(was["text"], "");
+        assert_eq!(was["size"].as_f64(), Some(11.0));
+        for index in [0, 3, 5] {
+            let q = json!({ "cmd": "shapeText", "sheet": 0, "index": index });
+            assert_eq!(run(&mut e, &q), Value::Null);
+            let c = json!({ "cmd": "setShapeText", "sheet": 0, "index": index, "text": "a" });
+            assert!(e.exec_json(&c.to_string()).is_err());
+        }
+        let set = json!({ "cmd": "setShapeText", "sheet": 0, "index": 2, "text": "Một\nhai" });
+        assert_eq!(run(&mut e, &set)["changed"], true);
+        assert_eq!(run(&mut e, &set)["changed"], false);
+        let shown = |e: &mut SheetEngine| {
+            serde_json::to_string(&e.render(&VIEW).unwrap())
+                .unwrap()
+                .contains("hai")
+        };
+        assert!(shown(&mut e));
+        // While it is typed the editor shows the text, not the grid.
+        run(
+            &mut e,
+            &json!({ "cmd": "typeInShape", "sheet": 0, "index": 2 }),
+        );
+        assert!(!shown(&mut e));
+        run(&mut e, &json!({ "cmd": "typeInShape", "sheet": 0 }));
+        assert!(shown(&mut e));
+        let mut back = open(&e.save("xlsx", 0).unwrap());
+        assert_eq!(run(&mut back, &ask)["text"], "Một\nhai");
+        assert_eq!(names(&mut back), names(&mut e));
+        assert!(e.undo().unwrap());
+        assert!(!shown(&mut e));
+        assert_eq!(run(&mut e, &ask)["text"], "");
+    }
+
+    #[test]
+    fn a_protected_sheet_keeps_its_objects() {
+        let mut e = open(&file());
+        e.exec_json(&json!({ "cmd": "protectSheet", "sheet": 0 }).to_string())
+            .unwrap();
+        for c in [
+            json!({ "cmd": "deleteShape", "sheet": 0, "index": 0 }),
+            json!({ "cmd": "moveShape", "sheet": 0, "index": 0, "by": [5, 5] }),
+            json!({ "cmd": "duplicateShapes", "sheet": 0, "indexes": [0] }),
+            json!({ "cmd": "copyShapes", "sheet": 0, "indexes": [0], "cut": true }),
+            json!({ "cmd": "setShapeText", "sheet": 0, "index": 2, "text": "a" }),
+        ] {
+            assert!(e.exec_json(&c.to_string()).is_err(), "{c}");
+        }
+        assert_eq!(list(&mut e).len(), 6);
     }
 }

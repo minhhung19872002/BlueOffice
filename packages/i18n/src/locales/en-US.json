@@ -912,6 +912,7 @@
       "pictureStyles": "Format Picture"
     },
     "shape": {
+      "editText": "Edit Text",
       "styleMore": "More Shape Styles"
     }
   },
@@ -1033,6 +1034,7 @@
   },
   "sheetEditor": {
     "shape": "Shape",
+    "shapeText": "Text of {{name}}",
     "orientation": {
       "title": "Orientation",
       "ccw": "Tilt up (45°)",

@@ -790,10 +790,30 @@ export interface SheetDrawing {
   name?: string | null;
   /** A hidden picture, shape or group. */
   hidden?: boolean;
+  /** A shape that may have text. */
+  takesText?: boolean;
   /** Sizing from a corner keeps the proportions. */
   lockAspect?: boolean;
   /** Box on the drawn grid in points, when a view was given (`null`: not on it). */
   rect?: ScreenRect | null;
+}
+
+/** Text of a shape and how it is drawn (`shapeText`); points. */
+export interface SheetShapeText {
+  text: string;
+  font: string;
+  bold: boolean;
+  italic: boolean;
+  size: number;
+  /** `#RRGGBB`. */
+  color: string;
+  align: 'left' | 'center' | 'right' | 'justify';
+  anchor: 'top' | 'middle' | 'bottom';
+  /** Left, top, right, bottom. */
+  insets: [number, number, number, number];
+  wrap: boolean;
+  /** Degrees. */
+  rotation: number;
 }
 
 /** A sheet editing command (`bo_engine::sheet::SheetCommand`). */
@@ -1070,6 +1090,17 @@ export type SheetCommand =
       size: [number, number];
     }
   | { cmd: 'deleteShape'; sheet: number; index: number }
+  /** Objects for a clipboard (answer: `{ data, text }`); `cut` takes them away. */
+  | { cmd: 'copyShapes'; sheet: number; indexes: readonly number[]; cut?: boolean }
+  /** Copied objects at cell `at` or where they were (answer: `{ indexes }`). */
+  | { cmd: 'pasteShapes'; sheet: number; data: string; at?: [number, number] }
+  /** Copies beside the objects, or `by` points away (answer: `{ indexes }`). */
+  | { cmd: 'duplicateShapes'; sheet: number; indexes: readonly number[]; by?: [number, number] }
+  /** Answer: `SheetShapeText`, `null` for an object without text. */
+  | { cmd: 'shapeText'; sheet: number; index: number }
+  | { cmd: 'setShapeText'; sheet: number; index: number; text: string }
+  /** The shape drawn without its text while an editor over it shows it. */
+  | { cmd: 'typeInShape'; sheet: number; index?: number }
   /** Moves an object in the draw order (answer: `{ changed }`). */
   | {
       cmd: 'drawingOrder';

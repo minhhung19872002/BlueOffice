@@ -170,6 +170,10 @@ export const SHEET_MENUS: Record<SheetMenuContext, MenuSpec> = {
   ],
   // A picture, shape or group over the cells.
   shape: [
+    ...CLIPBOARD,
+    '-',
+    'shape.editText',
+    '-',
     'arrange.front',
     'arrange.forward',
     'arrange.back',

@@ -969,6 +969,61 @@ pub enum SheetCommand {
         #[serde(default)]
         size: [f64; 2],
     },
+    /// What a clipboard needs of pictures, shapes and groups: `{ data }`; `cut` deletes them.
+    CopyShapes {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// 0-based indexes in the sheet's list of shapes.
+        indexes: Vec<usize>,
+        /// They are taken away (one undo step).
+        #[serde(default)]
+        cut: bool,
+    },
+    /// Puts copied objects on the sheet: `{ indexes }`. They go where they were, or with their
+    /// corner in cell `at`, and a little further while an object is right there.
+    PasteShapes {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// The `data` of [`SheetCommand::CopyShapes`], of this or another workbook.
+        data: String,
+        /// `[row, col]`, zero-based.
+        #[serde(default)]
+        at: Option<[u32; 2]>,
+    },
+    /// Copies objects beside themselves: `{ indexes }`; with `by`, that far (points).
+    DuplicateShapes {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// 0-based indexes in the sheet's list of shapes.
+        indexes: Vec<usize>,
+        /// Distance of the copies.
+        #[serde(default)]
+        by: Option<[f64; 2]>,
+    },
+    /// The text of a shape and how it is set (`null`: the object takes no text).
+    ShapeText {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// 0-based index in the sheet's list of shapes.
+        index: usize,
+    },
+    /// Replaces the text of a shape, a paragraph per line; what stays keeps its format.
+    SetShapeText {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// 0-based index in the sheet's list of shapes.
+        index: usize,
+        /// The new text.
+        text: String,
+    },
+    /// The shape whose text is being typed is drawn without it (`None`: none is). Not an edit.
+    TypeInShape {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// 0-based index in the sheet's list of shapes.
+        #[serde(default)]
+        index: Option<usize>,
+    },
     /// Deletes a picture, shape or group.
     DeleteShape {
         /// 0-based sheet index.
@@ -2960,8 +3015,6 @@ impl SheetEngine {
             | C::DeleteChart { sheet, .. }
             | C::MoveChart { sheet, .. }
             | C::DrawingOrder { sheet, .. }
-            | C::MoveShape { sheet, .. }
-            | C::DeleteShape { sheet, .. }
             | C::SetChartData { sheet, .. }
             | C::SwitchRowColumn { sheet, .. }
             | C::MoveChartTo { sheet, .. }
@@ -2988,7 +3041,15 @@ impl SheetEngine {
             | C::TimelineOptions { sheet, .. }
             | C::TimelineConnect { sheet, .. }
             | C::MoveTimeline { sheet, .. }
-            | C::DeleteTimeline { sheet, .. } => check(ws(*sheet)?, A::Objects),
+            | C::DeleteTimeline { sheet, .. }
+            | C::MoveShape { sheet, .. }
+            | C::CopyShapes {
+                sheet, cut: true, ..
+            }
+            | C::PasteShapes { sheet, .. }
+            | C::DuplicateShapes { sheet, .. }
+            | C::SetShapeText { sheet, .. }
+            | C::DeleteShape { sheet, .. } => check(ws(*sheet)?, A::Objects),
             C::PivotDrillDown { sheet, .. } => {
                 check(ws(*sheet)?, A::PivotTables)?;
                 super::protect::check_structure(wb)
@@ -5173,13 +5234,17 @@ impl SheetEngine {
                 by,
                 size,
             } => self.move_shape(sheet, index, by, size),
-            C::DeleteShape { sheet, index } => self.edit(sheet, Recalc::No, |wb, _| {
-                if bo_xlsx::group::remove_shape(wb, sheet, index) {
-                    Ok(json!({ "ok": true }))
-                } else {
-                    Err(bad("no such object"))
-                }
-            }),
+            C::CopyShapes {
+                sheet,
+                indexes,
+                cut,
+            } => self.copy_shapes(sheet, &indexes, cut),
+            C::PasteShapes { sheet, data, at } => self.paste_shapes(sheet, &data, at),
+            C::DuplicateShapes { sheet, indexes, by } => self.duplicate_shapes(sheet, &indexes, by),
+            C::ShapeText { sheet, index } => self.shape_text(sheet, index),
+            C::SetShapeText { sheet, index, text } => self.set_shape_text(sheet, index, &text),
+            C::TypeInShape { sheet, index } => self.type_in_shape(sheet, index),
+            C::DeleteShape { sheet, index } => self.delete_shapes(sheet, &[index]),
             C::DrawingOrder {
                 sheet,
                 kind,

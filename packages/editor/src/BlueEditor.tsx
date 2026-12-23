@@ -525,6 +525,17 @@ export function textFromBytes(bytes: Uint8Array): string {
 
 export const AUTOSAVE_KEY = 'bluedoc.autosave.docx';
 export const AUTOSAVE_NAME_KEY = 'bluedoc.autosave.name';
+/** The copy of an earlier session, set aside so that autosave of this one does not replace it. */
+export const RECOVERED_KEY = 'bluedoc.recovered.docx';
+export const RECOVERED_NAME_KEY = 'bluedoc.recovered.name';
+
+async function moveCopy(offline: Platform['offline'], from: string[], to: string[]) {
+  for (const [i, key] of from.entries()) {
+    const bytes = await offline.get(key);
+    if (bytes) await offline.put(to[i], bytes);
+  }
+  for (const key of from) await offline.delete(key);
+}
 
 type Registry = CommandRegistry<EditorState>;
 
@@ -1363,10 +1374,16 @@ function EditorInner({
     const unPeers = platform.engine.onPeers?.((peers) => store.setState({ peers }));
     void platform.shell.recentFiles().then(setRecent);
     // Crash recovery: an autosave left behind by a previous session.
-    void platform.offline.get(AUTOSAVE_NAME_KEY).then(
-      (n) => n && store.setState({ recovery: dec.decode(n) }),
-      () => {},
-    );
+    void (async () => {
+      if (await platform.offline.get(AUTOSAVE_NAME_KEY))
+        await moveCopy(
+          platform.offline,
+          [AUTOSAVE_KEY, AUTOSAVE_NAME_KEY],
+          [RECOVERED_KEY, RECOVERED_NAME_KEY],
+        );
+      const n = await platform.offline.get(RECOVERED_NAME_KEY);
+      if (n) store.setState({ recovery: dec.decode(n) });
+    })().catch(() => {});
     return () => {
       clearTimeout(spellTimer);
       window.removeEventListener('resize', measure);
@@ -1621,14 +1638,22 @@ function EditorInner({
   const restore = useCallback(async () => {
     const name = store.getState().recovery ?? 'document.docx';
     store.setState({ recovery: null });
-    const bytes = await platform.offline.get(AUTOSAVE_KEY);
-    if (bytes) await openFile({ name, bytes });
+    const bytes = await platform.offline.get(RECOVERED_KEY);
+    if (!bytes) return;
+    await openFile({ name, bytes });
+    // Now the document of this session: kept as its autosave until it is saved.
+    if (openedBytes.current === bytes)
+      await moveCopy(
+        platform.offline,
+        [RECOVERED_KEY, RECOVERED_NAME_KEY],
+        [AUTOSAVE_KEY, AUTOSAVE_NAME_KEY],
+      );
   }, [platform, store, openFile]);
 
   const discardRecovery = useCallback(async () => {
     store.setState({ recovery: null });
-    await platform.offline.delete(AUTOSAVE_KEY);
-    await platform.offline.delete(AUTOSAVE_NAME_KEY);
+    await platform.offline.delete(RECOVERED_KEY);
+    await platform.offline.delete(RECOVERED_NAME_KEY);
   }, [platform, store]);
 
   /** Actions of the picture tools tab (CORE-PIC-001), behind the `picture.*` commands. */
@@ -1953,12 +1978,14 @@ function EditorInner({
     r.register({
       id: 'file.recoverUnsaved',
       run: async () => {
-        const bytes = await platform.offline.get(AUTOSAVE_KEY);
+        // This session's copy, or the one set aside from an earlier session.
+        const own = await platform.offline.get(AUTOSAVE_KEY);
+        const bytes = own ?? (await platform.offline.get(RECOVERED_KEY));
         if (!bytes) {
           store.setState({ status: { kind: 'info', key: 'status.noUnsaved' } });
           return;
         }
-        const saved = await platform.offline.get(AUTOSAVE_NAME_KEY);
+        const saved = await platform.offline.get(own ? AUTOSAVE_NAME_KEY : RECOVERED_NAME_KEY);
         const name = (saved && new TextDecoder().decode(saved)) || 'document.docx';
         await openFile({ name: copyName(name, tLatest.current('status.recoveredSuffix')), bytes });
       },
@@ -5911,6 +5938,8 @@ function EditorInner({
     if (addins.close(id)) return;
     if (id === 'chartFormat') setChartFormatOpen(false);
     else if (id === 'navigation') store.setState({ navPane: null });
+    // Closed without a choice: the copy is offered again next time.
+    else if (id === 'recovery') store.setState({ recovery: null });
     else if (id === 'ai') ai.close();
     else if (id === 'thesaurus') thesaurus.close();
     else
@@ -5920,6 +5949,28 @@ function EditorInner({
   };
   // Task panes (CORE-UI-006): navigation, styles, comments, version history.
   const paneDefs: TaskPaneDef[] = [];
+  if (state.recovery) {
+    paneDefs.push({
+      id: 'recovery',
+      title: t('recovery.pane'),
+      icon: <History size={14} aria-hidden />,
+      defaultDock: 'left',
+      closeTestId: 'recovery-close',
+      content: (
+        <div className={styles.recovery} role="alert" data-testid="recovery">
+          <p>{t('recovery.title', { name: state.recovery })}</p>
+          <div className={styles.recoveryActions}>
+            <button type="button" onClick={() => void restore()}>
+              {t('recovery.restore')}
+            </button>
+            <button type="button" onClick={() => void discardRecovery()}>
+              {t('recovery.discard')}
+            </button>
+          </div>
+        </div>
+      ),
+    });
+  }
   if (navOpen && state.navPane && state.doc) {
     paneDefs.push({
       id: 'navigation',
@@ -7636,19 +7687,8 @@ function EditorInner({
                 onClose={closePanel}
               />
             )}
-            {state.recovery && (
-              <div className={styles.recovery} role="alert" data-testid="recovery">
-                <span>{t('recovery.title', { name: state.recovery })}</span>
-                <button type="button" onClick={() => void restore()}>
-                  {t('recovery.restore')}
-                </button>
-                <button type="button" onClick={() => void discardRecovery()}>
-                  {t('recovery.discard')}
-                </button>
-              </div>
-            )}
             {!state.doc && (
-              <div className={styles.start}>
+              <div className={styles.start} style={{ left: insets.left, right: insets.right }}>
                 <div className={styles.card}>
                   <h1>{t('start.title')}</h1>
                   <p>{t('start.subtitle')}</p>

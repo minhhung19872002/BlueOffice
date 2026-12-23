@@ -288,19 +288,17 @@
 }
 
 .recovery {
-  position: absolute;
-  top: 12px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 7;
+  padding: 12px;
+  overflow-wrap: anywhere;
+}
+
+.recovery p {
+  margin: 0 0 12px;
+}
+
+.recoveryActions {
   display: flex;
   gap: 8px;
-  align-items: center;
-  padding: 8px 12px;
-  background: var(--bo-surface, #fff);
-  border: 1px solid var(--bo-accent, #2b6cb0);
-  border-radius: var(--bo-radius);
-  box-shadow: var(--bo-shadow-2);
 }
 
 .commentReply {

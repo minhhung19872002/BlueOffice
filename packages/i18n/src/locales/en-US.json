@@ -2583,6 +2583,7 @@
     }
   },
   "recovery": {
+    "pane": "Document Recovery",
     "title": "An unsaved autosave of “{{name}}” is available.",
     "restore": "Restore",
     "discard": "Discard"

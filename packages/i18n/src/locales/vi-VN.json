@@ -2583,6 +2583,7 @@
     }
   },
   "recovery": {
+    "pane": "Khôi phục tài liệu",
     "title": "Có bản tự lưu chưa được lưu của “{{name}}”.",
     "restore": "Khôi phục",
     "discard": "Bỏ qua"

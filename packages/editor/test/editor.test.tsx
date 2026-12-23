@@ -349,6 +349,28 @@ describe('BlueEditor', () => {
     );
   });
 
+  it('sets the copy of an earlier session aside from the autosave of this one', async () => {
+    const p = fakePlatform();
+    const old = new Uint8Array([1]);
+    const kept = new Map<string, Uint8Array>([
+      ['bluedoc.autosave.docx', old],
+      ['bluedoc.autosave.name', new TextEncoder().encode('cũ.docx')],
+    ]);
+    p.offline.get = async (k) => kept.get(k) ?? null;
+    p.offline.put = async (k, v) => void kept.set(k, v);
+    p.offline.delete = async (k) => void kept.delete(k);
+    render(<BlueEditor platform={p} language="vi-VN" autosaveMs={0} />);
+    await screen.findByTestId('recovery');
+    expect([...kept.keys()].sort()).toEqual(['bluedoc.recovered.docx', 'bluedoc.recovered.name']);
+    // The document of this session is saved automatically: the offer still opens the old copy.
+    kept.set('bluedoc.autosave.docx', new Uint8Array([2]));
+    fireEvent.click(screen.getByText('Khôi phục'));
+    await waitFor(() => expect(p.opened).toEqual(['cũ.docx']));
+    await waitFor(() => expect(kept.get('bluedoc.autosave.docx')).toBe(old));
+    expect(kept.has('bluedoc.recovered.docx')).toBe(false);
+    expect(screen.queryByTestId('recovery')).toBeNull();
+  });
+
   it('shows placeholders for sheet and slide apps', () => {
     render(<BlueEditor platform={fakePlatform()} language="vi-VN" app="sheet" />);
     expect(screen.getByText(/Phase 3/)).toBeTruthy();

@@ -245,6 +245,7 @@ import {
 } from './chartStyles';
 import { SlideCheckDocumentDialog } from './inspect';
 import { SlideController } from './controller';
+import { useSlideCovers } from './covers';
 import { SlideSpellDialog, SlideSpellLayer, useSlideSpelling } from './spelling';
 import { SlideVersionsPane } from './compareVersions';
 import { useAlbumTools } from './album/useAlbumTools';
@@ -997,6 +998,10 @@ function SlideEditorInner({
   // Spelling of the shown slide and of the whole deck (CORE-SPELL-006).
   const spelling = useSlideSpelling(engine, edit, current, count > 0);
   const { setDialog: setSpellDialog, toggle: toggleSpelling, asYouType } = spelling;
+  const covers = useSlideCovers(engine, edit, current, [
+    ...(edit?.placeholderShapes ?? []),
+    ...spelling.marks.map((m) => m.id),
+  ]);
   // Chart Design gallery of the selected chart (CORE-CHART-007), loaded when a menu opens.
   const loadGallery = useMemo(() => slideGalleryLoader((cmd) => ctrl.run(cmd)), [ctrl]);
   const [saveTemplate, setSaveTemplate] = useState(false);
@@ -5769,6 +5774,7 @@ function SlideEditorInner({
                       size={info?.pages[shown] ?? slideSize}
                       width={main.width}
                       marks={spelling.marks}
+                      covers={covers}
                       onChanged={spelling.refresh}
                       menuTail={() => resolveMenu(SLIDE_MENUS.text, menuLookup)}
                     />
@@ -5784,6 +5790,7 @@ function SlideEditorInner({
                     onClicked={smartClicked}
                     onExitEdit={exitEdit}
                     onTextShortcut={textShortcut}
+                    covers={covers}
                     onPromptInsert={drawing || painter ? undefined : promptInsert}
                     onNextPlaceholder={() => void nextPlaceholder().catch(fail)}
                     onTextSelectEnd={onTextSelectEnd}

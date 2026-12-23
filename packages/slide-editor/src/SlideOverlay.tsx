@@ -3,6 +3,7 @@ import type {
   HandleKind,
   SlideBox,
   SlideCommand,
+  SlideCover,
   SlideEditResult,
   SlidePreview,
   SlideRect,
@@ -32,6 +33,7 @@ import {
   wordRange,
 } from './editing';
 import { nearestSite } from './editPoints';
+import { CoverMasks, coverMask } from './covers';
 import { PlaceholderPrompts, type PromptInsert } from './prompts';
 import shapeStyles from './shapeFormat.module.css';
 import styles from './SlideEditor.module.css';
@@ -88,6 +90,8 @@ export interface SlideOverlayProps {
   onTextShortcut?: (e: KeyboardEvent) => boolean;
   /** Ctrl+Enter in the edited text: the next text placeholder, or a new slide. */
   onNextPlaceholder?: () => void;
+  /** What lies over the empty placeholders. */
+  covers?: readonly SlideCover[];
   /** A button of an empty placeholder (picture, chart, table). */
   onPromptInsert?: (what: PromptInsert, placeholder: number, button: DOMRect) => void;
   /** Mouse-up after selecting text in the edited shape (viewport point; mini toolbar). */
@@ -177,6 +181,7 @@ export function SlideOverlay({
   onExitEdit,
   onTextShortcut,
   onNextPlaceholder,
+  covers,
   onPromptInsert,
   onTextSelectEnd,
   label,
@@ -776,13 +781,21 @@ export function SlideOverlay({
               </g>
             );
           })}
-        {edit?.placeholders.map((b, i) => boxRect(b, styles.placeholder, `ph${i}`))}
+        {covers && (
+          <CoverMasks covers={covers} layer="ph" width={slide.width} height={slide.height} />
+        )}
+        {edit?.placeholders.map((b, i) => (
+          <g key={`ph${i}`} mask={coverMask(covers, 'ph', edit.placeholderShapes?.[i])}>
+            {boxRect(b, styles.placeholder)}
+          </g>
+        ))}
         {edit && (
           <PlaceholderPrompts
             t={t}
             edit={edit}
             editing={editing && !editing.cell ? editing.rect : null}
             scale={width / slide.width}
+            covers={covers}
             onInsert={onPromptInsert}
           />
         )}

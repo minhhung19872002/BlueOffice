@@ -25,6 +25,7 @@ pub mod clip_xfer;
 pub mod collab;
 pub mod comments;
 pub mod connect;
+mod cover;
 pub mod designer;
 pub mod effects;
 mod fill_placeholder;
@@ -1313,6 +1314,9 @@ pub struct SlideEditResult {
     /// can be put into it with a click.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub placeholder_ids: Vec<Option<u32>>,
+    /// Shape id of each of them, covered or not.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub placeholder_shapes: Vec<u32>,
     /// Slides whose display list changed.
     pub dirty: Vec<usize>,
     /// The slide list changed (count or order).
@@ -4205,6 +4209,9 @@ impl Engine {
         if let Some(sc) = spell::SlideSpellCommand::parse(json) {
             return self.slide_spell(sc);
         }
+        if let Some(r) = self.slide_covers_json(json) {
+            return r;
+        }
         if let Some(r) = self.compare_deck_json(json) {
             return r;
         }
@@ -6158,6 +6165,7 @@ impl Engine {
         let mut placeholder_prompts = Vec::new();
         let mut placeholder_looks = Vec::new();
         let mut placeholder_ids = Vec::new();
+        let mut placeholder_shapes = Vec::new();
         // A handout / notes master page outlines every placeholder, filled or not
         // (reference: the date and page number boxes are dashed too).
         let all_outlined = ed.page.is_some();
@@ -6172,6 +6180,7 @@ impl Engine {
                     s.nv.placeholder.as_ref().map(|ph| {
                         placeholder_prompts.push(custom_prompt(pres, slide, ph));
                         placeholder_looks.push(prompts::look(pres, slide, s));
+                        placeholder_shapes.push(p.id);
                         placeholder_ids
                             .push(prompts::is_open(pres, slide, &placed, p).then_some(p.id));
                         // A filled one (master page only) gets no prompt: kind "filled".
@@ -6200,6 +6209,7 @@ impl Engine {
             placeholder_prompts,
             placeholder_looks,
             placeholder_ids,
+            placeholder_shapes,
             dirty,
             slides_changed: out.all,
             modified: ed.is_modified() || self.sec.dirty(),

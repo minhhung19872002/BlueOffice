@@ -3215,6 +3215,8 @@ export interface SlideEditResult {
   placeholderLooks?: import('./slideStyles').SlidePromptLook[];
   /** Shape id of each of them; `null`: another object lies over its middle. */
   placeholderIds?: (number | null)[];
+  /** Shape id of each of them, covered or not. */
+  placeholderShapes?: number[];
   dirty: number[];
   slidesChanged: boolean;
   modified: boolean;

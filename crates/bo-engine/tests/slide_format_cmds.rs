@@ -619,3 +619,44 @@ fn the_background_takes_every_fill_and_textures() {
         .file_names()
         .any(|n| n.is_ok_and(|n| n.starts_with("ppt/media/"))));
 }
+
+#[test]
+fn what_lies_over_a_shape_is_told_and_what_is_under_it_is_not() {
+    let mut e = open();
+    let r = run(&mut e, &json!({"cmd": "addSlide"}));
+    let slide = r["slide"].as_u64().expect("slide");
+    let title = r["placeholderIds"][0].as_u64().expect("title");
+    let ask = |e: &mut Engine, ids: Vec<u64>| {
+        run(
+            e,
+            &json!({"cmd": "slideCovers", "slide": slide, "ids": ids}),
+        )["slideCovers"]
+            .clone()
+    };
+    assert_eq!(ask(&mut e, vec![title]), json!([]));
+    let mut add = |x: i32| {
+        let rect = json!({"x": x, "y": 60, "w": 300, "h": 200});
+        let r = run(
+            &mut e,
+            &json!({"cmd": "insertShape", "preset": "rect", "rect": rect}),
+        );
+        r["selection"][0]["id"].as_u64().expect("shape")
+    };
+    let (low, high) = (add(50), add(90));
+    // Both shapes hide the title, the higher one the lower, nothing the higher one.
+    let c = ask(&mut e, vec![title, low, high]);
+    assert_eq!(c.as_array().expect("list").len(), 2);
+    assert_eq!(
+        (c[0]["id"].as_u64(), c[1]["id"].as_u64()),
+        (Some(title), Some(low))
+    );
+    let subpaths = |v: &Value| v["d"].as_str().expect("path").matches('M').count();
+    assert_eq!((subpaths(&c[0]), subpaths(&c[1])), (2, 1));
+    // A shape without a fill hides nothing.
+    run(
+        &mut e,
+        &json!({"cmd": "setShapeFill", "fill": {"kind": "none"}}),
+    );
+    let c = ask(&mut e, vec![title, low]);
+    assert_eq!(c.as_array().expect("list").len(), 1);
+}

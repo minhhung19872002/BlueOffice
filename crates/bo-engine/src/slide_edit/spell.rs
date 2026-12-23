@@ -624,6 +624,8 @@ impl Engine {
         let (_, _, mut hit) = self
             .slide_spell_marks(slide)
             .into_iter()
+            // The shape in front first.
+            .rev()
             .find(|(_, b, _)| {
                 let (lx, ly) = b.to_local(x, y);
                 lx.abs() <= b.w / 2.0 + TOL && ly.abs() <= b.h / 2.0 + TOL

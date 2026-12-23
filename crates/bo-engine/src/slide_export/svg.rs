@@ -56,7 +56,7 @@ fn alpha(attr: &str, c: Rgba) -> String {
     }
 }
 
-fn path_data(segs: &[PathSeg]) -> String {
+pub(crate) fn path_data(segs: &[PathSeg]) -> String {
     let mut d = String::new();
     for s in segs {
         let _ = match *s {

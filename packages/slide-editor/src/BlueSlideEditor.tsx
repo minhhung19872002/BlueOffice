@@ -68,7 +68,6 @@ import {
   useRibbonCustomization,
   type OpenContextMenu,
   ChartFormatPane,
-  chartElementsGroup,
   registerChartElementCommands,
 } from '@blueoffice/editor';
 import { slideReadRequest } from './readAloud';
@@ -98,6 +97,7 @@ import type {
   SlideEditResult,
   SlidePeer,
   SlidePreview,
+  SlideShapeFormat,
   SlideShapeInfo,
   SlideSmartArtNode,
   SlideShowInfo,
@@ -178,11 +178,6 @@ import {
   ArrowRightToLine,
   ArrowUpToLine,
   BookOpen,
-  ChartArea,
-  ChartBar,
-  ChartColumn,
-  ChartLine,
-  ChartPie,
   History,
   Layers,
   Columns3,
@@ -237,15 +232,11 @@ import {
 } from './remotePresenting';
 import { AudienceView } from './AudienceView';
 import { ChartDialog, type ChartDraft } from './ChartDialog';
-import {
-  SaveChartTemplateDialog,
-  layoutTexts,
-  slideChartDesignGroups,
-  slideGalleryLoader,
-} from './chartStyles';
+import { SaveChartTemplateDialog, layoutTexts, slideGalleryLoader } from './chartStyles';
 import { SlideCheckDocumentDialog } from './inspect';
 import { SlideController } from './controller';
 import { NotesPane } from './NotesPane';
+import { useInputLanguage } from './inputLanguage';
 import { useSlideCovers } from './covers';
 import { SlideSpellDialog, SlideSpellLayer, useSlideSpelling } from './spelling';
 import { SlideVersionsPane } from './compareVersions';
@@ -379,6 +370,8 @@ import { EditPointsOverlay } from './editPoints';
 import { MotionPathOverlay } from './motionPath';
 import type { PromptInsert } from './prompts';
 import { registerShapeTools, shapeFormatTab } from './shapeFormat';
+import { AltTextDialog } from './altText';
+import { chartTabs, pictureTab, transposed } from './objectTabs';
 import { Model3dLayer } from './model3d/Model3dLayer';
 import {
   ZoomInsertDialog,
@@ -647,6 +640,7 @@ function SlideEditorInner({
   const readAloud = useReadAloud(platform.speech, 'text');
   const [readAloudLink] = useState(() => new ReadAloudLink());
   const uiLang = i18n.language;
+  const inputLanguage = useInputLanguage(platform.shell);
   useEffect(() => {
     readAloudLink.attach(readAloud);
   });
@@ -801,6 +795,9 @@ function SlideEditorInner({
   const [versionsOpen, setVersionsOpen] = useState(false);
   /** The Format chart pane (CORE-CHART-005). */
   const [chartFormatOpen, setChartFormatOpen] = useState(false);
+  /** The chart element the Format tab and the pane show. */
+  const [chartElement, setChartElement] = useState('chartArea');
+  const [altText, setAltText] = useState<SlideShapeFormat | null>(null);
   /** BlueScript pane (CORE-SCRIPT-001). */
   const [scriptOpen, setScriptOpen] = useState(false);
   // "Convert macro VBA to BlueScript" (CORE-SCRIPT-003): opens the converter of the script pane.
@@ -1121,6 +1118,7 @@ function SlideEditorInner({
   // Photo album, slides from an outline, reuse slides (SLIDE-ALBUM-001).
   const albumTools = useAlbumTools({
     t,
+    language: uiLang,
     platform,
     engine: platform.engine,
     ctrl,
@@ -2261,6 +2259,15 @@ function SlideEditorInner({
     if (c) setChartDialog({ mode: 'edit', initial: chartDraftOf(c) });
   }, [ctrl]);
   // One element change of the selected chart = one `setChart` command (one undo step).
+  /** Height and Width of the ribbon: the box of the selected object. */
+  const resizeObject = useCallback(
+    (w: number, h: number) =>
+      void ctrl.run({ cmd: 'shapeFormat' }).then((r) => {
+        const box = r?.shapeFormat?.box;
+        if (box) run({ cmd: 'setShapeBox', box: { ...box, w, h } });
+      }),
+    [ctrl, run],
+  );
   const sendChartElements = useCallback(
     (patch: ChartElementsPatch) => run({ cmd: 'setChart', elements: patch }),
     [run],
@@ -2651,7 +2658,7 @@ function SlideEditorInner({
         guard(async () => {
           await ctrl.idle();
           await engine.init();
-          const made = await engine.slideCommand({ cmd: 'newDeck' });
+          const made = await engine.slideCommand({ cmd: 'newDeck', lang: uiLang });
           if (!made.file) throw new Error(made.error ?? 'newDeck');
           await load(fromBase64(made.file), `${t('slideEditor.untitled')}.pptx`);
           saveTarget.untitled = true;
@@ -3413,6 +3420,20 @@ function SlideEditorInner({
       isEnabled: text,
       run: () => setParagraphOpen(true),
     });
+    const one = (s: SlideEditorState) => s.hasSelection && !s.multi;
+    reg.register({
+      id: 'format.altText',
+      isEnabled: one,
+      run: async () => {
+        const f = (await ctrl.run({ cmd: 'shapeFormat' }))?.shapeFormat;
+        if (f) setAltText(f);
+      },
+    });
+    const turns = (s: SlideEditorState) => s.hasSelection && !s.isChart;
+    simple('arrange.rotate.right', { cmd: 'turnShapes', degrees: 90 }, turns);
+    simple('arrange.rotate.left', { cmd: 'turnShapes', degrees: -90 }, turns);
+    simple('arrange.flip.vertical', { cmd: 'flipShapes', horizontal: false }, turns);
+    simple('arrange.flip.horizontal', { cmd: 'flipShapes', horizontal: true }, turns);
     reg.register({
       id: 'format.shapePane',
       // Open, it can be closed whatever is selected.
@@ -3892,6 +3913,14 @@ function SlideEditorInner({
     });
     const chart = (s: SlideEditorState) => !!s.isChart;
     reg.register({ id: 'chart.edit', isEnabled: chart, run: openChart });
+    reg.register({
+      id: 'chart.switchRowColumn',
+      isEnabled: chart,
+      run: () => {
+        const c = ctrl.last?.chart;
+        if (c) run({ cmd: 'setChart', data: transposed(c.data) });
+      },
+    });
     // Add chart element choices and the Format chart pane (CORE-CHART-005).
     registerChartElementCommands<SlideEditorState>(
       (c) => reg.register({ ...c, isEnabled: (s) => chart(s) && c.isEnabled(s) }),
@@ -4282,7 +4311,9 @@ function SlideEditorInner({
     lang: uiLang,
     notify: setStatus,
   });
-  const extraTabs = [...(picture.tab ? [picture.tab] : []), ...mediaTools.tabs];
+  const extraTabs = mediaTools.tabs;
+  // Only while a picture is selected: its panels are new on every render.
+  const pictureTools = state.isPicture ? picture : null;
 
   /** Opens the slide context menu (set once the menu exists, below). */
   const slideMenuOpen = useRef<(m: SlideMenu) => void>(() => {});
@@ -4821,6 +4852,12 @@ function SlideEditorInner({
     const rc = ribbonContext;
     const { item } = rc;
     const sm = 'small' as const;
+    const picked = edit?.selection.length === 1 ? edit.selection[0] : undefined;
+    const objectTab = {
+      language: uiLang,
+      size: picked ? { width: picked.rect.w, height: picked.rect.h } : null,
+      onResize: resizeObject,
+    };
     const host = {
       capture: !!platform.shell.captureScreen,
       record: !!platform.shell.recordScreen,
@@ -4831,7 +4868,6 @@ function SlideEditorInner({
       ...(state.pageMaster ? [pageMasterTab(t, item, state.pageMaster)] : []),
       stacked(
         homeTab(rc, {
-          desktop: platform.kind === 'desktop',
           painterOn: !!painter,
           canCopy: state.hasSelection || panelUsed,
           fontBox: fontBox('slide-font'),
@@ -4905,69 +4941,27 @@ function SlideEditorInner({
           ]
         : []),
       ...(state.isChart
+        ? chartTabs(rc, {
+            ...objectTab,
+            tr: t,
+            load: loadGallery,
+            onSaveTemplate: () => setSaveTemplate(true),
+            element: chartElement,
+            onElement: setChartElement,
+            paneOpen: chartFormatOpen,
+          })
+        : []),
+      ...(pictureTools
         ? [
-            {
-              id: 'chart',
-              context: 'chart' as const,
-              label: t('slideEditor.chartTab'),
-              groups: [
-                {
-                  id: 'chartData',
-                  label: t('slideEditor.groupChartData'),
-                  items: [item('chart.edit', t('slideEditor.editChart'), <Pencil size={18} />)],
-                },
-                chartElementsGroup({
-                  t,
-                  info: edit?.chart?.elements,
-                  run: exec,
-                  enabled: !!state.isChart,
-                  paneOpen: chartFormatOpen,
-                }),
-                {
-                  id: 'chartType',
-                  label: t('slideEditor.chartType'),
-                  items: [
-                    item(
-                      'chart.type.column',
-                      t('slideEditor.chartKinds.column'),
-                      <ChartColumn size={16} />,
-                      sm,
-                    ),
-                    item(
-                      'chart.type.bar',
-                      t('slideEditor.chartKinds.bar'),
-                      <ChartBar size={16} />,
-                      sm,
-                    ),
-                    item(
-                      'chart.type.line',
-                      t('slideEditor.chartKinds.line'),
-                      <ChartLine size={16} />,
-                      sm,
-                    ),
-                    item(
-                      'chart.type.area',
-                      t('slideEditor.chartKinds.area'),
-                      <ChartArea size={16} />,
-                      sm,
-                    ),
-                    item(
-                      'chart.type.pie',
-                      t('slideEditor.chartKinds.pie'),
-                      <ChartPie size={16} />,
-                      sm,
-                    ),
-                  ],
-                },
-                ...slideChartDesignGroups({
-                  t,
-                  load: loadGallery,
-                  run,
-                  enabled: !!state.isChart,
-                  onSaveTemplate: () => setSaveTemplate(true),
-                }),
-              ],
-            },
+            pictureTab(rc, {
+              ...objectTab,
+              info: pictureTools.info,
+              panels: pictureTools.panels,
+              send: (cmd) => void ctrl.run(cmd),
+              artistic: async () =>
+                (await ctrl.run({ cmd: 'pictureArtisticPreviews', size: 96 }))?.picture?.previews ??
+                null,
+            }),
           ]
         : []),
       ...(state.hasTable
@@ -5058,6 +5052,11 @@ function SlideEditorInner({
     fontBox,
     sizeBox,
     chartFormatOpen,
+    chartElement,
+    pictureTools,
+    ctrl,
+    uiLang,
+    resizeObject,
     exec,
     edit,
     run,
@@ -5530,6 +5529,13 @@ function SlideEditorInner({
         />
       )}
       {picture.dialogs}
+      {altText && (
+        <AltTextDialog
+          shape={altText}
+          onClose={() => setAltText(null)}
+          onSave={(p) => run({ cmd: 'setShapeProps', ...p })}
+        />
+      )}
       {objects.dialogs}
       {mediaTools.dialogs}
       {slideMenu.element}
@@ -5803,6 +5809,7 @@ function SlideEditorInner({
                     onExitEdit={exitEdit}
                     onTextShortcut={textShortcut}
                     covers={covers}
+                    inputLanguage={inputLanguage}
                     onPromptInsert={drawing || painter ? undefined : promptInsert}
                     onNextPlaceholder={() => void nextPlaceholder().catch(fail)}
                     onTextSelectEnd={onTextSelectEnd}
@@ -5995,6 +6002,9 @@ function SlideEditorInner({
                     onClick={() => exec('file.new')}
                   >
                     {t('slideEditor.newDeck')}
+                  </button>{' '}
+                  <button type="button" onClick={() => exec('file.open')}>
+                    {t('slideEditor.open')}
                   </button>
                 </div>
               )}
@@ -6324,6 +6334,7 @@ function SlideEditorInner({
                         <ChartFormatPane
                           info={state.isChart ? edit?.chart?.elements : undefined}
                           apply={sendChartElements}
+                          element={chartElement}
                         />
                       ),
                     } satisfies TaskPaneDef,

@@ -11,6 +11,7 @@ export async function blankFile(
   platform: Platform,
   app: HostedApp,
   name: string,
+  language?: string,
 ): Promise<Uint8Array> {
   if (app === 'sheet') {
     const sheet = platform.sheet;
@@ -22,7 +23,7 @@ export async function blankFile(
   await engine.init();
   if (app === 'slide') {
     // One title slide with empty placeholders, as "New presentation" makes.
-    const made = await engine.slideCommand({ cmd: 'newDeck' });
+    const made = await engine.slideCommand({ cmd: 'newDeck', lang: language });
     if (!made.file) throw new Error(made.error ?? 'blank.slide');
     return fromBase64(made.file);
   }

@@ -54,8 +54,8 @@ async function open(page: Page, file: string) {
   await (await chooser).setFiles(join(dir, file));
 }
 
-/** BlueDoc opens files from File › Open. */
-async function openDoc(page: Page, file: string) {
+/** BlueDoc and BlueSlide open files from File › Open. */
+async function openFromFile(page: Page, file: string) {
   await page.getByTestId('file-tab').click();
   await page
     .getByRole('navigation', { name: 'Tệp' })
@@ -91,7 +91,7 @@ test('BlueDoc: hostile files open inert or are refused; nothing leaves the origi
   await expect(page.getByTestId('caret')).toBeVisible();
   for (const [file, expected] of DOC_FILES) {
     await test.step(file, async () => {
-      await openDoc(page, file);
+      await openFromFile(page, file);
       if (expected === 'open') {
         await expect(page.getByTestId('doc-name')).toContainText(file.replace(/\.\w+$/, ''));
         await expect(page.locator('.bo-page[data-page="1"]')).toHaveAttribute(
@@ -135,7 +135,7 @@ test('BlueSheet and BlueSlide: DDE / external links / macros / OLE stay inert', 
   await page.goto('/slide');
   for (const file of ['external-links.pptx', 'ole-embedded-exe.pptx', 'svg-script.pptx']) {
     await test.step(file, async () => {
-      await open(page, file);
+      await openFromFile(page, file);
       await expect(page.getByTestId('slide-status')).toHaveText(/^Slide 1 \/ \d+$/);
       await expect(page.getByTestId('slide-overlay')).toBeVisible();
     });

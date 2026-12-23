@@ -463,6 +463,9 @@ class DesktopShell implements ShellIntegration {
   recordScreen = canRecordScreen() ? recordScreenVideo : undefined;
   private recent = new LocalRecentFiles('blueoffice.desktop.recent');
   constructor(private readonly call: Invoke) {}
+  inputLanguage(): Promise<string | null> {
+    return this.call<string | null>('input_language').catch(() => null);
+  }
   async recentFiles(): Promise<RecentFile[]> {
     return this.recent.list();
   }

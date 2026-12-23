@@ -22,6 +22,7 @@ use std::collections::BTreeMap;
 const EMU_PT: f64 = 12_700.0;
 
 pub mod flat;
+mod picture;
 
 /// Options for [`render_slide`].
 #[derive(Debug, Clone, Default)]
@@ -651,7 +652,7 @@ fn paint_fill(
             out.push(Command::PushClipPath {
                 segs: segs.to_vec(),
             });
-            draw_image(cx, b, aff, w, h, images, out);
+            draw_image(cx, b, aff, (w, h), None, images, out);
             out.push(Command::PopClip);
             None
         }
@@ -793,8 +794,9 @@ fn draw_image(
     cx: &Ctx<'_>,
     b: &BlipFill,
     aff: Aff,
-    w: f64,
-    h: f64,
+    (w, h): (f64, f64),
+    // A picture style's changes of the pixels.
+    look: Option<&picture::ImageLook>,
     images: &mut BTreeMap<String, Vec<u8>>,
     out: &mut Vec<Command>,
 ) {
@@ -849,11 +851,19 @@ fn draw_image(
             .fill_rect
             .as_deref()
             .map_or([0.0; 4], |r| r.map(|v| f64::from(v) / 100_000.0));
+        let look = look.filter(|l| !l.is_plain());
+        let (image, crop) = match look {
+            Some(k) => (k.image_id(&image, crop, (w, h)), None),
+            None => (image, crop),
+        };
+        let [bx, by, bw, bh] = look
+            .and_then(|k| k.warp)
+            .map_or([0.0, 0.0, w, h], |q| q.bounds);
         out.push(Command::Image {
-            x: (x + w * l) as f32,
-            y: (y + h * t) as f32,
-            w: (w * (1.0 - l - r)).max(0.0) as f32,
-            h: (h * (1.0 - t - bb)).max(0.0) as f32,
+            x: (x + bx + bw * l) as f32,
+            y: (y + by + bh * t) as f32,
+            w: (bw * (1.0 - l - r)).max(0.0) as f32,
+            h: (bh * (1.0 - t - bb)).max(0.0) as f32,
             image,
             crop,
             rotation: 0.0,
@@ -1792,45 +1802,7 @@ fn draw_node(
                 out,
             );
         }
-        ShapeNode::Picture(p) => {
-            let Some(x) = p.props.xfrm.clone() else {
-                return;
-            };
-            let Some(r) = frame.rect(&x) else {
-                return;
-            };
-            let aff = frame.shape_aff(&x, r);
-            let geom = evaluate(p.props.geometry.as_ref(), r.2, r.3, &mut warnings);
-            let is_rect = match &p.props.geometry {
-                None => true,
-                Some(bo_model::slide::Geometry::Preset { name, .. }) => name == "rect",
-                Some(_) => false,
-            };
-            let fx = effects_of(cx, p.props.effects.as_ref(), p.style.as_ref());
-            let glow = glow_of(cx, p.props.effects.as_ref(), p.style.as_ref());
-            draw_glow(cx, glow.as_ref(), &geom, aff, out);
-            if is_rect {
-                draw_image(cx, &p.blip, aff, r.2, r.3, images, out);
-            } else if let Some(path) = geom.paths.first() {
-                out.push(Command::PushClipPath {
-                    segs: to_segs(&path.segs, aff),
-                });
-                draw_image(cx, &p.blip, aff, r.2, r.3, images, out);
-                out.push(Command::PopClip);
-            }
-            let (line, lph) = effective_line(cx, p.props.line.as_ref(), p.style.as_ref());
-            draw_geometry(
-                cx,
-                &geom,
-                aff,
-                (r.2, r.3),
-                None,
-                line.as_ref().map(|l| (l, lph)),
-                (None, &fx),
-                images,
-                out,
-            );
-        }
+        ShapeNode::Picture(p) => picture::draw_picture(cx, p, frame, images, out),
         ShapeNode::Group(g) => {
             let Some(x) = g.props.xfrm.as_ref() else {
                 for c in &g.children {

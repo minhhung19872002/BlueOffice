@@ -405,6 +405,7 @@ pub fn unique_part_except(pres: &Presentation, prefix: &str, ext: &str, also: &[
 pub fn slide_from_layout(pres: &Presentation, layout: usize) -> Slide {
     let mut data = empty_tree();
     let mut id = 2;
+    let lang = super::typed_lang::deck_lang(pres);
     if let Some(l) = pres.layouts.get(layout) {
         for n in &l.data.shapes {
             let ShapeNode::Shape(s) = n else { continue };
@@ -415,7 +416,8 @@ pub fn slide_from_layout(pres: &Presentation, layout: usize) -> Slide {
             if matches!(ph.kind.as_deref(), Some("dt" | "ftr" | "sldNum" | "hdr")) {
                 continue;
             }
-            if let Some(p) = placeholder(id, ph.kind.as_deref(), ph.idx, &s.nv.name) {
+            if let Some(mut p) = placeholder(id, ph.kind.as_deref(), ph.idx, &s.nv.name) {
+                super::typed_lang::adopt(&mut p, &lang);
                 data.shapes.push(p);
                 id += 1;
             }

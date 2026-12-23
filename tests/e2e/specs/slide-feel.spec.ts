@@ -246,6 +246,17 @@ test.describe('Window', () => {
       .not.toContain('inset');
   });
 
+  test('the desk around the slide has the grey of the panel', async ({ page }) => {
+    await openDeck(page);
+    const behind = await page.getByTestId('slide-stage').evaluate((e) => {
+      let el: Element | null = e;
+      while (el && getComputedStyle(el).backgroundColor === 'rgba(0, 0, 0, 0)')
+        el = el.parentElement;
+      return el ? getComputedStyle(el).backgroundColor : '';
+    });
+    expect(behind).toBe('rgb(230, 230, 230)');
+  });
+
   test('status bar: slide n of m, notes, views, zoom slider and fit', async ({ page }) => {
     await openDeck(page);
     await expect(page.getByTestId('slide-status')).toHaveText('Slide 1 / 3');
@@ -261,7 +272,7 @@ test.describe('Window', () => {
     expect(zoom.x).toBeGreaterThan(left.x);
   });
 
-  test('Home tab groups: undo, clipboard, slides, font, paragraph, drawing, editing', async ({
+  test('Home tab groups: clipboard, slides, font, paragraph, drawing, editing, speech', async ({
     page,
   }) => {
     await openDeck(page);
@@ -269,8 +280,10 @@ test.describe('Window', () => {
     const ids = await page
       .locator('[role="tabpanel"] [data-group]')
       .evaluateAll((els) => [...new Set(els.map((e) => e.getAttribute('data-group')))]);
-    const want = ['history', 'clipboard', 'slides', 'font', 'paragraph', 'drawing', 'find'];
-    expect(ids.filter((id) => want.includes(id ?? ''))).toEqual(want);
+    expect(ids).toEqual(['clipboard', 'slides', 'font', 'paragraph', 'drawing', 'find', 'voice']);
+    // Undo and redo are in the title bar, on every tab.
+    await expect(page.locator('[data-command="qat:edit.undo"]')).toBeVisible();
+    await expect(page.locator('[data-command="qat:edit.redo"]')).toBeVisible();
     // Format painter in the clipboard group; the font dialog from the group's corner button.
     await expect(
       page.locator('[data-group="clipboard"] [data-command="format.painter"]').first(),

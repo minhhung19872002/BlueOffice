@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { openPresentation } from './slideRibbon';
 
 /**
  * CORE-DESIGN-001: BlueSlide design suggestions (apply a layout, undo, save / reopen) and
@@ -13,10 +14,7 @@ const deck = join(here, '..', '..', 'corpus', 'slide', 'slide-text-bullets.pptx'
 const cmd = (page: Page, id: string) => page.locator(`[data-command="${id}"]`);
 
 async function openDeck(page: Page, path: string) {
-  await page.getByRole('tab', { name: 'Trang đầu' }).click();
-  const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Mở', exact: true }).click();
-  await (await chooser).setFiles(path);
+  await openPresentation(page, path);
   await expect(page.getByTestId('slide-status')).toHaveText(/^Slide 1 \/ \d+$/);
   await expect(page.getByTestId('slide-overlay')).toBeVisible();
 }

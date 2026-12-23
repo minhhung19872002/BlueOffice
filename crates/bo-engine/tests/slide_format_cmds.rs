@@ -4,6 +4,7 @@
 #![allow(clippy::unwrap_used)]
 
 use bo_engine::Engine;
+use bo_model::slide::{ShapeNode, TextRun};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
@@ -659,4 +660,80 @@ fn what_lies_over_a_shape_is_told_and_what_is_under_it_is_not() {
     );
     let c = ask(&mut e, vec![title, low]);
     assert_eq!(c.as_array().expect("list").len(), 1);
+}
+
+/// Text and language of the first text run of shape `id`.
+fn run_lang(e: &Engine, slide: usize, id: u64) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    bo_pptx::visit(
+        &e.presentation().unwrap().slides[slide].data.shapes,
+        &mut |n| {
+            let ShapeNode::Shape(s) = n else { return };
+            if u64::from(s.nv.id) != id {
+                return;
+            }
+            for r in s
+                .text
+                .iter()
+                .flat_map(|t| &t.paragraphs)
+                .flat_map(|p| &p.runs)
+            {
+                if let TextRun::Run { props, text } = r {
+                    out.push((text.clone(), props.lang.clone().unwrap_or_default()));
+                }
+            }
+        },
+    );
+    out
+}
+
+#[test]
+fn typed_text_has_the_language_of_the_deck_the_keyboard_or_its_words() {
+    use base64::Engine as _;
+    let mut e = Engine::with_bundled_fonts();
+    let made = run(&mut e, &json!({"cmd": "newDeck", "lang": "en-US"}));
+    let file = base64::engine::general_purpose::STANDARD
+        .decode(made["file"].as_str().expect("file"))
+        .expect("base64");
+    e.open(&file, "new.pptx").unwrap();
+    // Nothing of a new English deck is Vietnamese, new slides and shapes neither.
+    let r = run(&mut e, &json!({"cmd": "addSlide"}));
+    let title = r["placeholderIds"][0].as_u64().expect("title");
+    let rect = json!({"x": 50, "y": 60, "w": 300, "h": 200});
+    let r = run(
+        &mut e,
+        &json!({"cmd": "insertShape", "preset": "rect", "rect": rect}),
+    );
+    let shape = r["selection"][0]["id"].as_u64().expect("shape");
+    let xml = bo_opc::Package::read(&e.save_pptx().unwrap(), &bo_opc::Limits::default()).unwrap();
+    for p in xml.parts().iter().filter(|p| p.name.ends_with(".xml")) {
+        let s = String::from_utf8_lossy(&p.data);
+        assert!(!s.contains("lang=\"vi-VN\""), "{}", p.name);
+    }
+    let marks = |e: &mut Engine| {
+        run(e, &json!({"cmd": "slideSpelling", "slide": 1}))["slideSpell"]["marks"]
+            .as_array()
+            .map_or(0, Vec::len)
+    };
+    let mut set = |id: u64, text: &str, lang: Option<&str>| {
+        run(
+            &mut e,
+            &json!({"cmd": "setText", "id": id, "text": text, "merge": true, "lang": lang}),
+        );
+    };
+    set(shape, "Second", None);
+    set(title, "Xin chào các bạn", None);
+    let own = |t: &str, l: &str| vec![(t.to_owned(), l.to_owned())];
+    assert_eq!(run_lang(&e, 1, shape), own("Second", "en-US"));
+    assert_eq!(run_lang(&e, 1, title), own("Xin chào các bạn", "vi-VN"));
+    assert_eq!(marks(&mut e), 0);
+    let mut set = |id: u64, text: &str, lang: Option<&str>| {
+        run(
+            &mut e,
+            &json!({"cmd": "setText", "id": id, "text": text, "merge": true, "lang": lang}),
+        );
+    };
+    set(shape, "", None);
+    set(shape, "Bonjour", Some("fr-FR"));
+    assert_eq!(run_lang(&e, 1, shape), own("Bonjour", "fr-FR"));
 }

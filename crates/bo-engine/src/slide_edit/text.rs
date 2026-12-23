@@ -143,7 +143,7 @@ fn text_runs(text: &str, props: &RunProps) -> Vec<TextRun> {
 }
 
 /// Merge neighbouring text runs with equal properties.
-fn merge_runs(runs: Vec<TextRun>) -> Vec<TextRun> {
+pub(super) fn merge_runs(runs: Vec<TextRun>) -> Vec<TextRun> {
     let mut out: Vec<TextRun> = Vec::with_capacity(runs.len());
     for r in runs {
         if let (
@@ -943,7 +943,7 @@ pub fn para_ranges(tb: &TextBody) -> Vec<(usize, usize)> {
 
 /// Split runs so that a run boundary falls at character `at` of the paragraph
 /// (fields are never split).
-fn split_at(p: &mut Paragraph, at: usize) {
+pub(super) fn split_at(p: &mut Paragraph, at: usize) {
     let mut pos = 0;
     let mut i = 0;
     while i < p.runs.len() {

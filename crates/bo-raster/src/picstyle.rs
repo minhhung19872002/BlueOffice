@@ -724,6 +724,58 @@ fn camera(img: &mut Rgba, name: &str) {
     }
 }
 
+/// The picture on a turned plane: its corners go to `quad` (fractions of the new box, which is
+/// `scale` times the picture), sampled bilinearly with premultiplied opacity so the slanted
+/// edges are smooth.
+fn warp(img: &mut Rgba, scale: (f64, f64), quad: [(f64, f64); 4]) {
+    let (w, h) = dims(img);
+    let side = |n: usize, k: f64| px((n as f64 * k).clamp(1.0, 4096.0));
+    let (ow, oh) = (side(w, scale.0), side(h, scale.1));
+    let to = quad.map(|(x, y)| (x * ow as f64, y * oh as f64));
+    let (wf, hf) = (w as f64, h as f64);
+    let Some(m) = homography(to, [(0.0, 0.0), (wf, 0.0), (wf, hf), (0.0, hf)]) else {
+        return;
+    };
+    let mut out = new_img(ow, oh);
+    for y in 0..oh {
+        for x in 0..ow {
+            let (fx, fy) = (x as f64 + 0.5, y as f64 + 0.5);
+            let d = m[6] * fx + m[7] * fy + 1.0;
+            if d.abs() < 1e-9 {
+                continue;
+            }
+            let u = (m[0] * fx + m[1] * fy + m[2]) / d - 0.5;
+            let v = (m[3] * fx + m[4] * fy + m[5]) / d - 0.5;
+            if !(u > -1.0 && v > -1.0 && u < wf && v < hf) {
+                continue;
+            }
+            let (u0, v0) = (u.floor(), v.floor());
+            let mut sum = [0f64; 4];
+            for (dx, dy) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
+                let (sx, sy) = (u0 + dx, v0 + dy);
+                if sx < 0.0 || sy < 0.0 || sx >= wf || sy >= hf {
+                    continue;
+                }
+                let k = (1.0 - (u - sx).abs()) * (1.0 - (v - sy).abs());
+                let s = (px(sy) * w + px(sx)) * 4;
+                let a = f64::from(img.pixels[s + 3]) / 255.0 * k;
+                for c in 0..3 {
+                    sum[c] += f64::from(img.pixels[s + c]) * a;
+                }
+                sum[3] += a;
+            }
+            if sum[3] > 0.0 {
+                let o = (y * ow + x) * 4;
+                for c in 0..3 {
+                    out.pixels[o + c] = to_u8(sum[c] / sum[3]);
+                }
+                out.pixels[o + 3] = to_u8(sum[3] * 255.0);
+            }
+        }
+    }
+    *img = out;
+}
+
 /// Apply the style operations of derived image `id` to `img` (the picture after its
 /// colour adjustments, crop shape and mirroring); an effect image (shadow, glow,
 /// reflection) replaces it.
@@ -744,6 +796,7 @@ pub fn apply_style(img: Rgba, id: &str) -> Rgba {
             StyleOp::Artistic(name, amount) => artistic(&mut img, &name, amount),
             StyleOp::Soft(rx, ry) => soft(&mut img, rx, ry),
             StyleOp::Bevel(bx, by) => bevel(&mut img, bx, by),
+            StyleOp::Warp(scale, quad) => warp(&mut img, scale, quad),
             StyleOp::Camera(name) => camera(&mut img, &name),
             StyleOp::InnerShadow(color, a, bx, by, dx, dy) => {
                 inner_shadow(&mut img, color, a, bx, by, dx, dy);
@@ -855,6 +908,23 @@ mod tests {
         assert_eq!((out.width, out.height), (50, 50));
         assert!(out.pixels.chunks_exact(4).any(|p| p[3] == 0));
         assert_eq!(out.pixels[(25 * 50 + 25) * 4 + 3], 255);
+    }
+
+    #[test]
+    fn a_warped_picture_fills_its_corners_only() {
+        // Half as wide, the right side a half as tall as the left one.
+        let out = apply_style(
+            square(40),
+            "m#fx:warp=50000,100000,0,0,100000,25000,100000,75000,0,100000",
+        );
+        assert_eq!((out.width, out.height), (20, 40));
+        let at = |x: usize, y: usize| &out.pixels[(y * 20 + x) * 4..(y * 20 + x) * 4 + 4];
+        assert_eq!(at(10, 20), [200, 100, 50, 255]);
+        assert_eq!(at(1, 3)[3], 255);
+        assert_eq!(at(18, 3)[3], 0);
+        assert_eq!(at(18, 36)[3], 0);
+        // A slanted edge is smooth.
+        assert!((0..20).any(|x| (1..255).contains(&at(x, 5)[3])));
     }
 
     #[test]

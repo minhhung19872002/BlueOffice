@@ -384,7 +384,7 @@ pub(super) fn read_line(own: Option<&Line>, base: Option<&Line>, fill: PaintFill
 }
 
 /// The effects of the shape's style (§20.1.4.2.8 effectRef), its colour filled in.
-fn style_effects(style: Option<&ShapeStyle>, theme: Option<&Theme>) -> Vec<Effect> {
+pub(super) fn style_effects(style: Option<&ShapeStyle>, theme: Option<&Theme>) -> Vec<Effect> {
     let Some(r) = style.map(|s| &s.effect_ref).filter(|r| r.idx > 0) else {
         return Vec::new();
     };
@@ -867,7 +867,7 @@ pub(super) fn cmd_line(tx: &mut Tx<'_>, sel: &SlideSel, p: &PaintLine) -> R<()> 
     })
 }
 
-fn put_effect(list: &mut Vec<Effect>, e: &PaintEffect) -> R<()> {
+pub(super) fn put_effect(list: &mut Vec<Effect>, e: &PaintEffect) -> R<()> {
     match e {
         PaintEffect::Shadow {
             inner: true,

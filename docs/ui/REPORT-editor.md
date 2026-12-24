@@ -980,7 +980,7 @@ Mở từng nút có menu của hai ứng dụng, cùng tệp thử, cửa sổ 
 | Convert | Word 97-2003, JPEG 2000 | mờ, chưa có bộ ghi |
 | Menu Quick Access | Save As, More Commands, Show Below the Ribbon | không có |
 | Home › Edit Object, Insert | menu All / Text / Image / Shape / Shading; thứ tự hàng riêng | nút bật công cụ ngay; thứ tự như Organize |
-| Bảng Pages | hàng công cụ (xoay, chèn, xoá trang); menu chuột phải 22 hàng | không có hàng công cụ; menu 4 hàng |
+| Bảng Pages | hàng công cụ (xoay, chèn, xoá trang); menu chuột phải 23 hàng | không có hàng công cụ; menu 4 hàng |
 | Bảng Bookmarks | nút xoá, thêm; menu Cut, Delete, Set Destination, Rename… | chỉ xem và in |
 | Convert › PDF Portfolio | tạo portfolio mới / trống | chỉ mở portfolio có sẵn |
 

@@ -979,3 +979,28 @@ Mở từng nút có menu của hai ứng dụng, cùng tệp thử, cửa sổ 
 | Protect | Certificate Protect, Security Policies | mờ |
 | Convert | Word 97-2003, JPEG 2000 | mờ, chưa có bộ ghi |
 | Menu Quick Access | Save As, More Commands, Show Below the Ribbon | không có |
+| Home › Edit Object, Insert | menu All / Text / Image / Shape / Shading; thứ tự hàng riêng | nút bật công cụ ngay; thứ tự như Organize |
+| Bảng Pages | hàng công cụ (xoay, chèn, xoá trang); menu chuột phải 22 hàng | không có hàng công cụ; menu 4 hàng |
+| Bảng Bookmarks | nút xoá, thêm; menu Cut, Delete, Set Destination, Rename… | chỉ xem và in |
+| Convert › PDF Portfolio | tạo portfolio mới / trống | chỉ mở portfolio có sẵn |
+
+**Đã làm.** Mọi dòng trên trừ những dòng ghi ở "Còn khác". Menu của các nút hai ứng dụng cùng có (Zoom, Page Fit, Split, Read,
+View Setting, Manage Comments…) nay dùng chung, icon theo màu cam của BlueEditor (cả Sign & Certify và Measure). Lệnh trang trong
+menu ảnh thu nhỏ áp cho trang được bấm, không phải trang đang xem. Dấu trang: Cut giữ trong ứng dụng (không đụng clipboard), Paste
+sau dấu trang đang chọn. Con dấu tự tạo và ưa thích lưu cùng tuỳ chọn người dùng.
+Lỗi tìm thấy và sửa: yêu cầu gửi ra máy chủ cửa sổ (Paste, mở thư mục chứa tệp) bị nuốt trong BlueEditor.
+Digital IDs: nút có icon; Add ID › "Create a new self-signed digital ID" tạo chứng thư RSA 2048 (không phải CA) và lưu khoá trong tệp
+.p12 có mật khẩu ở nơi người dùng chọn; hộp thoại nói rõ người khác không tự tin ID này. Danh sách ID ghi qua tệp tạm rồi đổi tên;
+tệp có mà không đọc được thì không ghi đè. Tách nhóm tab: mỗi nhóm một nút ▾, trang Start nằm trong nhóm của nó.
+View › Read của BlueEditor nay cũng có Activate Read (khác điều ghi ở vòng 25).
+
+**Còn khác.** Bảng Cross References; menu JavaScript (ta có Actions, không chạy script); Certificate Protect, Security Policies;
+xuất Word 97-2003 và JPEG 2000; tạo PDF Portfolio; Save As, More Commands, Show Below ở menu Quick Access; Popup Notes trong Manage
+Comments (BlueEditor có Comment list, Properties); hàng mờ "Export to Word"; ảnh thu nhỏ: Copy / Paste trang, Embed / Remove
+Thumbnails; dấu trang: nhập / xuất, Properties (màu, kiểu), Wrap Long, Hide after Use, tạo mục lục từ dấu trang. Hai hàng Promote /
+Demote là của ta. Menu chuột phải trên chữ đang chọn của bản đối chiếu chưa chụp được: các hàng của ta theo BlueReader.
+Shared Review, Tracker, máy quét và OCR để mờ như cũ. Tạo hoặc sửa dấu trang ghi lại toàn bộ cây dấu trang: màu / kiểu chữ có sẵn
+của dấu trang không giữ được (từ trước vòng này).
+
+Cách đo: chụp cửa sổ của tiến trình tự mở trên tệp thử, chuột gửi bằng thông điệp cửa sổ (không dùng chuột thật). Ảnh Digital IDs của
+bản đối chiếu không chụp để không lộ ID của máy.

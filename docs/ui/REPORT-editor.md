@@ -1000,7 +1000,54 @@ Comments (BlueEditor có Comment list, Properties); hàng mờ "Export to Word";
 Thumbnails; dấu trang: nhập / xuất, Properties (màu, kiểu), Wrap Long, Hide after Use, tạo mục lục từ dấu trang. Hai hàng Promote /
 Demote là của ta. Menu chuột phải trên chữ đang chọn của bản đối chiếu chưa chụp được: các hàng của ta theo BlueReader.
 Shared Review, Tracker, máy quét và OCR để mờ như cũ. Tạo hoặc sửa dấu trang ghi lại toàn bộ cây dấu trang: màu / kiểu chữ có sẵn
-của dấu trang không giữ được (từ trước vòng này).
+của dấu trang không giữ được (từ trước vòng này; đã sửa ở vòng 27).
 
 Cách đo: chụp cửa sổ của tiến trình tự mở trên tệp thử, chuột gửi bằng thông điệp cửa sổ (không dùng chuột thật). Ảnh Digital IDs của
 bản đối chiếu không chụp để không lộ ID của máy.
+
+## Vòng 27 (2026-12-25): không làm mất dữ liệu của trang và dấu trang, trang File, dùng thử hằng ngày
+
+**Mất dữ liệu khi sửa trang và dấu trang.** Tệp thử 6 trang (`crates/bo-pdfread/testdata/page-references.pdf`) có liên kết theo trang và
+theo tên, trường ở một và nhiều trang, thẻ cấu trúc, luồng bài, nhãn trang, tệp đính kèm, dấu trang có màu / kiểu / hành động / khoá lạ.
+Kết quả đọc lại bằng PyMuPDF.
+
+| Thao tác | Trước | Nay | Bản đối chiếu |
+|---|---|---|---|
+| Sửa một dấu trang | cây dấu trang được dựng lại: mất màu, kiểu, SE, hành động khác, đích theo tên, khoá lạ của mọi dấu trang | sửa tại chỗ, dấu trang khác giữ nguyên | giữ |
+| Xoá trang | liên kết và dấu trang trỏ vào đối tượng đã bỏ; nội dung trang vẫn nằm trong tệp; trường, thẻ, luồng bài còn lại; nhãn trang lệch | các tham chiếu thành rỗng, nội dung và trường của trang đi theo, nhãn đúng | như nay, còn sót một nhóm trường rỗng |
+| Chuyển trang | đủ | đủ | đủ |
+| Nhân đôi trang | bản sao mất trường, thẻ, liên kết trả lời | có trường tên mới (`_2`), thẻ và nhãn riêng | hỏi rồi đặt tên `_F0`, `_F1`; thêm thẻ Document thứ hai |
+| Thay trang | dấu trang và liên kết tới trang cũ hỏng | vẫn mở trang thay | giữ |
+| Chèn từ tệp khác | mất trường, đích theo tên, thẻ | mang theo, đổi tên khi trùng; liên kết tới trang không chèn thì không đi đâu | chưa đo |
+| Trích trang | mang theo nội dung và tệp đính kèm của trang khác | chỉ nội dung, trường, thẻ của trang được trích | bỏ cả nhãn và đích theo tên |
+
+Còn khác: thẻ của tệp nguồn chỉ gộp khi tài liệu đích đã có thẻ; dấu trang và tệp đính kèm của tệp nguồn không được chèn theo.
+
+**Trang và dấu trang.** Ảnh thu nhỏ: Copy, Cut, Paste trang, cả giữa hai tệp đang mở (giữ trong ứng dụng, không dùng clipboard).
+Dấu trang: hiện màu, đậm, nghiêng; Properties (kiểu, màu, hành động tới trang / địa chỉ web); Wrap Long Bookmarks; nhập / xuất XML theo
+dạng của bản đối chiếu; trang mục lục tạo từ dấu trang (tiêu đề, dòng có số trang và liên kết, nhãn `TOC-n`). Dạng của hành động web
+trong tệp XML xuất ra chưa so với bản đối chiếu. Một dấu trang có nhiều hành động: hộp Properties sửa hành động đầu, các hành động sau
+giữ nguyên.
+
+**Trang File, từng thẻ.**
+
+| Thẻ | Trước | Nay |
+|---|---|---|
+| Create | ba hàng, không có phần mô tả | tám hàng như bản đối chiếu trừ máy quét và Portfolio, mô tả và ô lớn ở bên phải; mẫu và biểu mẫu chọn trong khung |
+| Save As | mở ngay hộp lưu của Windows | thư mục hiện tại, thư mục gần đây, Browse |
+| Export | năm hàng rời | To Image / Office / HTML / Other, chọn loại rồi Save As |
+| Share | ba ô xếp dọc | ba hàng, ô lớn ở bên phải |
+| Phím mũi tên | không có tác dụng | đi qua các thẻ |
+| Vị trí ngang | cột trái và các trang lệch phải 9 px (số đo cũ lấy ở cửa sổ phóng to, tính cả phần nằm ngoài màn hình) | cột 263 px, tiêu đề trang phải 678 px như bản đối chiếu |
+
+Còn mờ hoặc không có: Action Wizard, Index, tối ưu nhiều tệp cùng lúc, "Add a place" (dịch vụ trực tuyến), JPEG 2000,
+Send for Email Review trong thẻ Share.
+
+**Quick Access.** Save As, More Commands (hộp chọn lệnh, thứ tự, Reset), Show Below the Ribbon. Vị trí dưới ribbon chưa so với bản đối
+chiếu: bật mục đó sẽ đổi cài đặt của ứng dụng đối chiếu.
+**Manage Comments.** Có Popup Notes; ghi chú mới gõ ngay trong ô ghi chú trên trang như bản đối chiếu, thay cho hộp thoại. Đặt ghi chú
+và chữ gõ lần đầu là một bước hoàn tác.
+
+**Dùng thử như người dùng.** Tệp 140 trang, biểu mẫu 2 trang, bản quét 12 trang; chuột và phím gửi bằng thông điệp cửa sổ. Lỗi thấy và
+đã sửa: ô chữ của biểu mẫu phải điền qua hộp thoại từng ô một (nay gõ tại chỗ, Tab sang ô kế, Ctrl+S lấy cả chữ đang gõ); ghi chú mở hộp
+thoại; con trỏ trong hộp nhập nhỏ đứng yên ở đầu dòng; dấu trang đang mở tự gập sau mỗi lần sửa.

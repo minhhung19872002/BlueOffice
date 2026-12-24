@@ -59,7 +59,7 @@ import {
   type RibbonTab,
 } from '@blueoffice/ui';
 import { ChevronDown } from 'lucide-react';
-import { useCallback, useMemo, useRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import styles from './SheetEditor.module.css';
 import { arrangeItems, ribbonButtons, type RibbonTools } from './ribbonTabs';
 
@@ -141,6 +141,8 @@ export function registerShapeFormat<S extends ShapeFormatState>(
     hub: PictureActionsHub;
     /** The next drag over the cells draws this shape. */
     arm: (shape: string) => void;
+    /** Puts a WordArt of this style in the middle of the view. */
+    putWordArt: (style: number) => Promise<unknown>;
     togglePane: () => void;
     paneOpen: boolean;
     altText: () => void;
@@ -155,6 +157,12 @@ export function registerShapeFormat<S extends ShapeFormatState>(
   for (let i = 0; i < WORD_ART; i++)
     add(`format.wordArt.${i}`, text, { cmd: 'wordArtStyle', style: i });
   add('format.wordArt.clear', text, { cmd: 'wordArtStyle' });
+  for (let i = 0; i < WORD_ART; i++)
+    reg.register({
+      id: `insert.wordArt.${i}`,
+      isEnabled: (s) => s.hasWorkbook,
+      run: async () => void (await o.putWordArt(i)),
+    });
   for (const id of allEffectIds(WARP_PRESETS)) {
     const op = effectOpOf(id);
     if (op) add(id, shapes, { cmd: 'shapeEffects', op });
@@ -325,6 +333,39 @@ export function shapesDrop({ t, item }: RibbonTools, size: 'large' | 'small'): R
     enabled: items.some((i) => i.enabled !== false),
     onSelect: () => undefined,
     menuContent: (close) => <ShapeTiles t={t} groups={ALL_GROUPS} item={one} close={close} />,
+  };
+}
+
+/** Hands the command what puts a WordArt into the present view. */
+export class WordArtHub {
+  private act: ((style: number) => Promise<void>) | null = null;
+
+  set(act: (style: number) => Promise<void>): void {
+    this.act = act;
+  }
+
+  async put(style: number): Promise<void> {
+    await this.act?.(style);
+  }
+}
+
+/** Insert › WordArt ▾. */
+export function wordArtDrop({ t, item }: RibbonTools, load: GalleryLoader): RibbonItem {
+  const items = Array.from({ length: WORD_ART }, (_, i) =>
+    item(`insert.wordArt.${i}`, t('slideStyles.wordArtN', { n: i + 1 }), null, 'small'),
+  );
+  return {
+    id: 'insert.wordArtMenu',
+    label: t('slideStyles.wordArt'),
+    icon: <Icon name="slide.wordArt" size={32} />,
+    iconName: 'slide.wordArt',
+    size: 'large',
+    labelled: true,
+    menuOnly: true,
+    menu: items,
+    enabled: items.some((i) => i.enabled !== false),
+    onSelect: () => undefined,
+    menuContent: (close) => <WordArtPanel items={items} load={load} close={close} />,
   };
 }
 

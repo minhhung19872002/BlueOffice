@@ -69,6 +69,12 @@ fn shape_xml_of(id: u32, name: &str, shape: &str) -> Result<String> {
             style(1, 0, false, "tx1")
         ));
     }
+    if shape == WORD_ART {
+        return Ok(format!(
+            r#"<xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="{id}" name="{name}"/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></xdr:spPr><xdr:txBody><a:bodyPr wrap="none" lIns="91440" tIns="45720" rIns="91440" bIns="45720"><a:spAutoFit/></a:bodyPr><a:lstStyle/><a:p><a:pPr algn="ctr"/><a:endParaRPr lang="en-US" sz="{}"/></a:p></xdr:txBody></xdr:sp>"#,
+            WORD_ART_SIZE * 100
+        ));
+    }
     let boxed = shape == "textBox";
     let geom = if boxed { "rect" } else { shape };
     if bo_drawingml::preset(geom).is_none() {
@@ -100,7 +106,80 @@ fn picture_xml(id: u32, name: &str, part: &str) -> String {
     )
 }
 
+/// A text without a box around it that is as large as its text.
+const WORD_ART: &str = "wordArt";
+/// Size of its text in points (measured on the reference app).
+const WORD_ART_SIZE: u16 = 54;
+
 impl SheetEngine {
+    /// Runs several edits as one undo step; a failed one leaves the workbook as it was.
+    pub(super) fn one_step<T>(&mut self, f: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
+        let depth = self.undo.len();
+        let before = Box::new(self.wb()?.clone());
+        let done = f(self);
+        if done.is_err() {
+            while self.undo.len() > depth {
+                self.undo()?;
+            }
+            return done;
+        }
+        self.undo.truncate(depth);
+        self.undo.push(super::UndoEntry::Workbook(before));
+        done
+    }
+
+    /// A text in WordArt style `style`, in the middle of `rect`: `{ index }`.
+    pub(super) fn put_word_art(
+        &mut self,
+        sheet: usize,
+        rect: [f64; 4],
+        view: Option<DrawingView>,
+        cell: Option<[u32; 2]>,
+        (style, text): (usize, &str),
+        name: &str,
+    ) -> Result<Value> {
+        if text.trim().is_empty() {
+            return Err(bad("no text"));
+        }
+        if style >= crate::slide_edit::style_cmds::WORD_ART_STYLES {
+            return Err(bad("unknown WordArt style"));
+        }
+        let size = f32::from(WORD_ART_SIZE);
+        let face = self
+            .fonts
+            .resolve("Calibri", false, false)
+            .ok_or_else(|| bad("no font"))?;
+        // §21.1.2.1.1 bodyPr: the insets, 7.2 pt at the sides and 3.6 pt above and below.
+        let w = (text.lines())
+            .map(|l| f64::from(self.fonts.measure(face, l, size)))
+            .fold(0.0, f64::max)
+            + 14.4;
+        let h = text.lines().count() as f64 * f64::from(size) * 1.2207 + 7.2;
+        let [x, y, rw, rh] = rect;
+        let at = [
+            (x + (rw - w) / 2.0).max(0.0),
+            (y + (rh - h) / 2.0).max(0.0),
+            w,
+            h,
+        ];
+        self.one_step(|e| {
+            let r = e.put_drawing(
+                sheet,
+                at,
+                view,
+                cell,
+                Some(WORD_ART),
+                Some(text.to_owned()),
+                None,
+                name,
+            )?;
+            let index = r["index"].as_u64().unwrap_or_default() as usize;
+            let look = json!({ "cmd": "wordArtStyle", "style": style });
+            e.format_shapes(sheet, &[index], &look)?;
+            Ok(r)
+        })
+    }
+
     /// The point of the sheet under point (`x`, `y`) of `view`.
     fn under(&mut self, sheet: usize, view: DrawingView, x: f64, y: f64) -> Result<(f64, f64)> {
         let (layout, geom) = self.layout(&ViewRequest {

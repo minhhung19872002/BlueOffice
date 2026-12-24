@@ -182,3 +182,21 @@ test('a picture takes a style, a border and a size on Picture Format', async ({ 
     .toBe(true);
   expect(errors).toEqual([]);
 });
+
+test('WordArt is put in the middle of the view', async ({ page }) => {
+  await tab(page, 'insert').click();
+  await menu(page, 'insert.wordArtMenu').click();
+  await expect(
+    page.locator('[data-testid="word-art"] [data-command^="insert.wordArt."]'),
+  ).toHaveCount(20);
+  await command(page, 'insert.wordArt.1').click();
+  await expect(frame(page)).toHaveCount(1);
+  const c = (await page.getByTestId('sheet-canvas').boundingBox())!;
+  const b = (await frame(page).boundingBox())!;
+  expect(Math.abs(b.x + b.width / 2 - c.x - c.width / 2)).toBeLessThan(3);
+  expect(Math.abs(b.y + b.height / 2 - c.y - c.height / 2)).toBeLessThan(3);
+  await expect.poll(() => painted(page, [47, 111, 181])).toBe(true);
+  // One step.
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => painted(page, [47, 111, 181])).toBe(false);
+});

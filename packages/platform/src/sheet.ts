@@ -1150,6 +1150,8 @@ export type SheetCommand =
       cell?: [number, number];
       shape?: string;
       text?: string;
+      /** WordArt style: `text` in it, in the middle of `rect`. */
+      wordArt?: number;
       image?: string;
       /** Name without its number. */
       name: string;

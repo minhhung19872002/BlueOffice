@@ -1006,6 +1006,51 @@ mod tests {
         // In the view the headings are to the left and above.
         near(&all[6], [330.0, 55.0, 90.0, 60.0]);
         near(&all[8], [130.0, 185.0, 50.0, 30.0]);
+    // source: black-box: 54 pt, no box, as large as its text, in the middle of the view.
+    #[test]
+    fn word_art_is_put_in_the_middle_with_its_shadow_in_one_step() {
+        let mut e = open(&file());
+        let before = list(&mut e);
+        let view = json!({ "scrollX": 0, "scrollY": 0, "width": 800, "height": 500 });
+        let put = json!({ "cmd": "putDrawing", "sheet": 0, "rect": [0, 0, 800, 500],
+            "view": view, "name": "Rectangle", "text": "Your text here", "wordArt": 1 });
+        let i = run(&mut e, &put)["index"].as_u64().unwrap() as usize;
+        let all = list(&mut e);
+        let [x, y, w, h] = rect(&all[i]);
+        assert!((x + w / 2.0 - 400.0).abs() < 1.0 && (y + h / 2.0 - 250.0).abs() < 1.0);
+        assert!(
+            (w - 331.4).abs() < 10.0 && (h - 73.8).abs() < 1.5,
+            "{w} {h}"
+        );
+        let xml = drawing_part(&e.save("xlsx", 0).unwrap());
+        for want in [
+            r#"sz="5400""#,
+            "outerShdw",
+            r#"wrap="none""#,
+            "Your text here",
+        ] {
+            assert!(xml.contains(want), "{want}: {xml}");
+        }
+        // The text and its shadow, at 40 %.
+        let page = serde_json::to_string(&e.render(&VIEW).unwrap()).unwrap();
+        assert!(page.contains("[0,0,0,102]"), "{page}");
+        // An outlined one has its shadow, too.
+        let look = json!({ "cmd": "wordArtStyle", "style": 17 });
+        run(
+            &mut e,
+            &json!({ "cmd": "formatShapes", "sheet": 0, "indexes": [i], "command": look }),
+        );
+        let page = serde_json::to_string(&e.render(&VIEW).unwrap()).unwrap();
+        assert!(page.contains("[0,0,0,128]"), "{page}");
+        assert!(e.undo().unwrap());
+        let bad = json!({ "cmd": "putDrawing", "sheet": 0, "rect": [0, 0, 800, 500],
+            "name": "Rectangle", "text": "x", "wordArt": 99 });
+        assert!(e.exec_json(&bad.to_string()).is_err());
+        assert_eq!(list(&mut e).len(), before.len() + 1);
+        assert!(e.undo().unwrap());
+        assert_eq!(list(&mut e), before);
+    }
+
         assert_eq!(all[6]["name"], "Oval 9");
         assert_eq!(all[8]["object"], "line");
         assert_eq!(all[7]["takesText"], true);

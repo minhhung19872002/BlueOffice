@@ -5,6 +5,8 @@ import {
   registerShapeFormat,
   shapeLabel,
   shapesDrop,
+  WordArtHub,
+  wordArtDrop,
   useShapeFormat,
   type ShapeFormatState,
 } from './shapeTabs';
@@ -369,7 +371,12 @@ import {
   sheetMediaSource,
 } from './cellMedia';
 import { SHEET_LESSONS } from './lessons';
-import type { CellMediaState, DocProperties, VbaProjectInfo } from '@blueoffice/platform';
+import type {
+  CellMediaState,
+  DocProperties,
+  SlideEditResult,
+  VbaProjectInfo,
+} from '@blueoffice/platform';
 import { CfManagerDialog } from './cfRules';
 import {
   CfDialog,
@@ -2051,6 +2058,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
   const [shapeAlt, setShapeAlt] = useState(false);
   const [shapePictures] = useState(() => new PictureActionsHub());
   /** Page Layout › Selection Pane. */
+  const [wordArtHub] = useState(() => new WordArtHub());
   const [objectsOpen, setObjectsOpen] = useState(false);
   /** Charts, pictures or shapes may be over the cells: only the engine knows what is hit. */
   const overCells = !!(info?.sheets[sheet]?.charts || info?.sheets[sheet]?.shapes);
@@ -2366,6 +2374,21 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     [host, loadSeq],
   );
   // Chart Design gallery of the selected chart (previews follow the edits).
+  // WordArt gallery of the Insert tab, in the theme colours of the open workbook.
+  const loadWordArt = useCallback(
+    async () => {
+      const command = { cmd: 'styleGallery' } as const;
+      const r = await host?.exec<{ result: SlideEditResult | null }>({
+        cmd: 'formatShapes',
+        sheet: 0,
+        indexes: [],
+        command,
+      });
+      return r?.result?.styleGallery ?? null;
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [host, loadSeq],
+  );
   const loadGallery = useChartGallery(host, sheet, chart, revision);
   const goToRange = useCallback((to: SheetGoTo) => {
     setSheet(to.sheet);
@@ -4423,6 +4446,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         const f = await platform.files.openFile(['.png', '.jpg', '.jpeg', '.gif', '.bmp', '.svg']);
         if (!f) return;
         const { row, col } = s.selection.active;
+      putWordArt: (style) => wordArtHub.put(style),
         const r = await exec<{ index: number }>({
           cmd: 'putDrawing',
           sheet: s.sheet,
@@ -5264,6 +5288,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     borderSel,
     applyLast,
     togglePainter,
+    wordArtHub,
     focusBox,
     decimal,
     deleteFrame,
@@ -7094,6 +7119,24 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         label: t('ribbon.tabs.home'),
         groups: [
           ...(desktop
+  // A new WordArt goes to the middle of what is in view.
+  useEffect(() => {
+    wordArtHub.set(async (wordArt) => {
+      const { scrollX, scrollY, width, height } = view;
+      const r = await exec<{ index: number }>({
+        cmd: 'putDrawing',
+        sheet,
+        rect: [0, 0, width, height],
+        view: { scrollX, scrollY, width, height },
+        text: t('slideStyles.wordArtText'),
+        wordArt,
+        name: shapeLabel(t, 'rect'),
+      });
+      if (r) selectShapes([r.index]);
+      focusInput();
+    });
+  }, [wordArtHub, view, sheet, exec, t, selectShapes, focusInput]);
+
             ? []
             : [
                 {
@@ -7415,6 +7458,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
               if (activePivot) void renamePivotValue(activePivot, value, name);
             },
             run,
+        wordArt: wordArtDrop({ t, item }, loadWordArt),
           },
         ),
       );
@@ -7573,6 +7617,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     gridlinesShown,
     headingsShown,
     background,
+    loadWordArt,
     activePivot,
     insertFunction,
     smartApi,

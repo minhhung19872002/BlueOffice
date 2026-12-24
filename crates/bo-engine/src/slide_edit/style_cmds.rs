@@ -505,6 +505,9 @@ const WORD_ART: &[WordArt] = &[
 /// Font size of a new WordArt (points).
 const WORD_ART_SIZE: f64 = 54.0;
 
+/// How many WordArt styles there are.
+pub(crate) const WORD_ART_STYLES: usize = WORD_ART.len();
+
 fn linear(from: Color, to: Color, ang: i32) -> Fill {
     Fill::Gradient(GradientFill {
         stops: vec![

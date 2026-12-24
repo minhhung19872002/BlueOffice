@@ -101,6 +101,10 @@ pub trait PdfWindow {
     fn reading(&self) -> bool {
         false
     }
+    /// Page text has smoothed edges.
+    fn text_smooth(&self) -> bool {
+        true
+    }
     /// Elements for assistive technology (the host's UI Automation provider); none by default.
     fn accessibility(&self) -> Vec<crate::AccessItem> {
         Vec::new()
@@ -140,6 +144,9 @@ pub trait PdfWindow {
 }
 
 impl PdfWindow for ReaderWindow {
+    fn text_smooth(&self) -> bool {
+        ReaderWindow::text_smooth(self)
+    }
     fn close_requested(&mut self) -> bool {
         ReaderWindow::close_requested(self)
     }
@@ -219,7 +226,8 @@ impl PdfWindow for ReaderWindow {
         ReaderWindow::set_pointer_mods10(self, m);
     }
     fn file_picked(&mut self, purpose: &str, path: &Path, bytes: &[u8]) {
-        if ReaderWindow::file_picked11(self, purpose, bytes)
+        if ReaderWindow::file_picked24(self, purpose, path, bytes)
+            || ReaderWindow::file_picked11(self, purpose, bytes)
             || ReaderWindow::file_picked9(self, purpose, path)
             || ReaderWindow::file_picked10(self, purpose, bytes)
             || ReaderWindow::file_picked19(self, purpose, path, bytes)
@@ -269,6 +277,9 @@ impl PdfWindow for ReaderWindow {
 }
 
 impl PdfWindow for EditorWindow {
+    fn text_smooth(&self) -> bool {
+        self.r.text_smooth()
+    }
     fn set_pointer_mods(&mut self, m: crate::Mods) {
         EditorWindow::set_pointer_mods(self, m);
     }

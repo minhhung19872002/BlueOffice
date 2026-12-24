@@ -70,10 +70,7 @@ pub(super) const CATS: [(&str, &[Group]); 26] = [
         &[
             Group {
                 title: "pdfPrefs12.gOpen",
-                rows: &[
-                    G("pdfPrefs12.oRestoreView", GC(false)),
-                    G("pdfPrefs12.oMultiInstance", GC(false)),
-                ],
+                rows: &[L("restoreView"), G("pdfPrefs12.oMultiInstance", GC(false))],
             },
             Group {
                 title: "pdfPrefs12.gSave",

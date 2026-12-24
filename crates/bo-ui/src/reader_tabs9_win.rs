@@ -13,7 +13,7 @@ impl ReaderWindow {
         use Kind::{Big, Sep};
         vec![
             ("sep1", Sep),
-            ("share.mail", Big("mail", "pdfTabs9.email", false)),
+            ("share.mail", Big("mail", "pdfTabs9.email", true)),
             ("sep2", Sep),
             ("share.copy", Big("copy", "pdfTabs9.copyPath", false)),
             ("share.folder", Big("open", "pdfTabs9.showFolder", false)),

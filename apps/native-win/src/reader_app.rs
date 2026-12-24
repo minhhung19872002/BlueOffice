@@ -215,6 +215,7 @@ pub fn run(editor: bool) -> Result<(), String> {
             last_frame: [std::time::Duration::ZERO; 3],
             devmodes: HashMap::new(),
             speech: speech::Speech::default(),
+            rough: false,
         }),
     )
 }
@@ -426,6 +427,8 @@ struct Shell {
     devmodes: HashMap<String, Vec<u64>>,
     /// Read aloud (made when first used).
     speech: speech::Speech,
+    /// Page text is drawn without smoothed edges (Setup Assistant).
+    rough: bool,
 }
 
 struct PendingInput {
@@ -907,6 +910,14 @@ impl Shell {
             return Ok(());
         };
         let t0 = Instant::now();
+        if self.rough == self.window.text_smooth() {
+            self.rough = !self.rough;
+            gpu.device.set_text_rendering(if self.rough {
+                TextRendering::Aliased
+            } else {
+                page_text()
+            });
+        }
         self.more = self.window.prepare(&mut Store {
             device: &gpu.device,
             pages: &mut gpu.pages,

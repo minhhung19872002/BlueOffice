@@ -48,7 +48,7 @@ pub(crate) struct View4 {
     auto_rest: f32,
     /// Read aloud: speaking, paused, rate −10…10.
     pub(crate) reading: bool,
-    paused: bool,
+    pub(crate) paused: bool,
     pub(crate) rate: i32,
 }
 

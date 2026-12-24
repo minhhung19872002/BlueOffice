@@ -215,6 +215,9 @@ pub struct ReaderView {
     extra_views: Vec<([f32; 4], (f32, f32))>,
     /// Form fields drawn on this background (Highlight Fields, BlueReader round 11).
     field_tint: Option<bo_render::Rgba>,
+    /// Comments left out and every line drawn hair-thin (BlueReader round 24).
+    pub(crate) hide_comments: bool,
+    pub(crate) thin_lines: bool,
 }
 
 /// Largest page image side and area (device pixels) drawn whole; larger pages at high zoom
@@ -262,6 +265,8 @@ impl ReaderView {
             contrast: None,
             required_tint: None,
             field_tint: None,
+            hide_comments: false,
+            thin_lines: false,
             text_mark9: None,
             prepared_y: 0.0,
             scrolled_up: false,
@@ -973,6 +978,11 @@ impl ReaderView {
             no_zoom: 1.0 / (self.zoom * PT).max(0.01),
             field_tint: self.field_tint,
             required_tint: self.required_tint,
+            print_what: if self.hide_comments {
+                bo_pdfread::PrintWhat::Document
+            } else {
+                bo_pdfread::PrintWhat::default()
+            },
             ..bo_pdfread::RenderExtra::default()
         }
     }
@@ -1703,7 +1713,11 @@ impl ReaderView {
     }
 
     /// The page in the colours of Night Mode or high contrast.
-    fn recolour(&self, list: PageList) -> PageList {
+    fn recolour(&self, mut list: PageList) -> PageList {
+        if self.thin_lines {
+            let hair = 1.0 / self.px_per_pt().max(0.01);
+            crate::reader_viewx::thin_list24(&mut list, hair);
+        }
         match self.contrast {
             Some(c) => crate::reader_viewx::contrast_list(list, c),
             None if self.night => crate::reader_viewx::night_list(list),
@@ -1732,12 +1746,45 @@ impl ReaderView {
         }
     }
 
-    fn redraw_pages(&mut self) {
+    pub(crate) fn redraw_pages(&mut self) {
         self.cache.clear();
         self.lru.clear();
         for g in &mut self.generation {
             *g += 1;
         }
+    }
+
+    /// The part of page `i` with something on it (page points as shown: left, top, right,
+    /// bottom), looked up in a small picture of the page; `None` for an empty page.
+    pub(crate) fn visible_part24(&mut self, i: usize) -> Option<[f32; 4]> {
+        const SCALE: f32 = 0.5;
+        if !self.ensure(i) {
+            return None;
+        }
+        let mut list = self.cache.get(&i)?.list.clone();
+        for c in &mut list.commands {
+            // A picture counts as its whole box.
+            if let Command::Image { x, y, w, h, .. } = *c {
+                *c = Command::FillRect {
+                    x,
+                    y,
+                    w,
+                    h,
+                    color: bo_render::Rgba(0, 0, 0, 255),
+                };
+            }
+        }
+        let pm = bo_raster::render_page(&list, self.doc.fonts(), SCALE).ok()?;
+        let w = pm.width().max(1) as usize;
+        let paper = pm.pixels().first().copied()?;
+        let mut r = [usize::MAX, usize::MAX, 0, 0];
+        for (k, px) in pm.pixels().iter().enumerate() {
+            if *px != paper {
+                let (x, y) = (k % w, k / w);
+                r = [r[0].min(x), r[1].min(y), r[2].max(x + 1), r[3].max(y + 1)];
+            }
+        }
+        (r[2] > 0).then(|| r.map(|v| v as f32 / SCALE))
     }
 
     /// Form fields drawn on `tint` (Highlight Fields) or as they are; pages are drawn again.

@@ -65,7 +65,7 @@ pub(crate) fn skin_look(k: usize) -> Look {
 }
 
 /// `%XX` escapes for a `mailto:` field (RFC 6068).
-fn mail_escape(s: &str) -> String {
+pub(crate) fn mail_escape(s: &str) -> String {
     let mut out = String::new();
     for b in s.bytes() {
         if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) {

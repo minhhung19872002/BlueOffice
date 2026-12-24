@@ -114,6 +114,19 @@ fn night_paint(p: &mut Paint) {
     }
 }
 
+/// View › View Setting › Page Display › Line Weights off: strokes no wider than `hair`.
+pub(crate) fn thin_list24(list: &mut PageList, hair: f32) {
+    for c in &mut list.commands {
+        match c {
+            Command::Path {
+                stroke: Some(s), ..
+            } => s.width = s.width.min(hair),
+            Command::Line { width, .. } => *width = width.min(hair),
+            _ => {}
+        }
+    }
+}
+
 /// The page in Night Mode: a dark sheet, text in grey whatever its colour, white and black
 /// graphics turned to the sheet and the text grey; pictures and soft masks are left as
 /// they are.

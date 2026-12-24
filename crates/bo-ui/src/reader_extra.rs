@@ -471,6 +471,9 @@ impl ReaderWindow {
     /// The comment of the active document under a window point (topmost first).
     pub(crate) fn comment_at(&self, x: f32, y: f32) -> Option<Annot> {
         let t = self.tabs.get(self.active)?;
+        if t.view.hide_comments {
+            return None;
+        }
         let (page, px, py) = t.view.page_at(x, y)?;
         let pad = 3.0 / t.view.px_per_pt().max(0.01);
         t.view

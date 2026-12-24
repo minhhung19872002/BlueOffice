@@ -116,6 +116,14 @@ pub(crate) mod r20;
 pub(crate) mod fold21;
 #[path = "reader_r21_win.rs"]
 pub(crate) mod r21;
+// Menus with icons and cascades, the stamp palette (round 24).
+#[path = "reader_menus24_win.rs"]
+pub(crate) mod menus24;
+#[path = "reader_stamps24_win.rs"]
+pub(crate) mod stamps24;
+// The text cursor and the page a file opens at (round 24).
+#[path = "reader_caret24_win.rs"]
+mod caret24;
 pub use r12::{AccessItem, AccessRole};
 pub use r16::AccessText;
 
@@ -654,6 +662,8 @@ pub struct ReaderWindow {
     pub(crate) r19: r19::R19,
     pub(crate) r16: r16::R16,
     pub(crate) r21: r21::R21,
+    m24: menus24::M24,
+    caret24: caret24::Caret24,
     r17: r17::R17,
     /// Layers / Attachments panels and the comment list of round 8.
     panels8: panels8::Panels8,
@@ -756,6 +766,8 @@ impl ReaderWindow {
             r19: r19::R19::default(),
             r16: r16::R16::default(),
             r21: r21::R21::default(),
+            m24: menus24::M24::default(),
+            caret24: caret24::Caret24::default(),
             r17: r17::R17::default(),
             panels8: panels8::Panels8::default(),
             nine: dark9::Nine::default(),
@@ -963,6 +975,7 @@ impl ReaderWindow {
         // Form fields highlighted as the reference shows them (round 11).
         self.opened11();
         self.layout_doc();
+        self.restore_place24();
     }
 
     /// Recent files shown on the start page.
@@ -1094,6 +1107,9 @@ impl ReaderWindow {
     }
 
     fn status_h(&self) -> f32 {
+        if self.bar_gone24() {
+            return self.frame18();
+        }
         self.px(self.look.status_h) - self.trim18()
     }
 
@@ -1415,6 +1431,7 @@ impl ReaderWindow {
         }
         self.slider = [w - self.ox18(261.6), cy, self.px(113.6), s];
         self.zoom_box = [w - self.ox18(132.8), self.page_box[1], self.px(79.2), bh];
+        self.lay_bar24();
         self.lay_shell18();
         // Texts drawn centred or elided later.
         let title = self.title();
@@ -1701,6 +1718,7 @@ impl ReaderWindow {
         }
         self.after15(before, nav);
         self.after20(edits);
+        self.after24();
         let redraw = self.after16() || redraw;
         // Reflowed text follows the page and the window width.
         self.reflow_layout(m);
@@ -1735,7 +1753,7 @@ impl ReaderWindow {
                 let advanced = self.tick_search9(m);
                 self.tick_viewx(m) || self.search_focus || searched || tip || advanced
             }
-            Input::Blink => self.search_focus,
+            Input::Blink => self.blink24() || self.search_focus,
             Input::Leave => self.hover.take().is_some(),
             _ => {
                 if self.controls.is_empty() {
@@ -1761,6 +1779,10 @@ impl ReaderWindow {
 
     #[allow(clippy::too_many_lines)]
     fn route(&mut self, input: Input, m: &dyn TextMeasure) -> bool {
+        self.caret_press24(&input);
+        if let Some(redraw) = self.route24(&input, m) {
+            return redraw;
+        }
         if let Some(redraw) = self.fold_input21(&input, m) {
             return redraw;
         }
@@ -2324,6 +2346,7 @@ impl ReaderWindow {
     /// Close document tab `i` without asking.
     pub(crate) fn close_tab_now(&mut self, i: usize) {
         if i < self.tabs.len() {
+            self.leave_place24(i);
             let t = self.tabs.remove(i);
             // Round 14: the closed tab's page images leave the store with it.
             let base = t.key_base;
@@ -2408,6 +2431,9 @@ impl ReaderWindow {
         if k == Key::F(1) && mods.ctrl {
             self.command18("ribbon.toggle", m);
             return true;
+        }
+        if let Some(r) = self.caret_key24(k, mods) {
+            return r;
         }
         if let Some(r) = self.key15(k, mods, m) {
             return r;
@@ -2545,7 +2571,7 @@ impl ReaderWindow {
     }
 
     fn click(&mut self, id: &'static str, r: [f32; 4], m: &dyn TextMeasure) {
-        if self.click18(id, r, m) || self.click12(id, r) {
+        if self.click24(id, r) || self.click18(id, r, m) || self.click12(id, r) {
             return;
         }
         match id {
@@ -2672,7 +2698,8 @@ impl ReaderWindow {
 
     #[allow(clippy::too_many_lines)]
     fn command(&mut self, cmd: &str, m: &dyn TextMeasure) {
-        if self.command20(cmd, m)
+        if self.command24(cmd, m)
+            || self.command20(cmd, m)
             || self.command19(cmd, m)
             || self.command18(cmd, m)
             || self.command17(cmd)
@@ -3112,8 +3139,10 @@ impl ReaderWindow {
         }
         // Status bar.
         let sh = self.status_h();
-        p.fill_rect(0.0, h - sh, w, 1.0, self.look.edge);
-        self.paint_status(p);
+        if !self.bar_gone24() {
+            p.fill_rect(0.0, h - sh, w, 1.0, self.look.edge);
+            self.paint_status(p);
+        }
         self.paint_shell18(p);
         // Window border (1 px, measured).
         p.fill_rect(0.0, 0.0, 1.0, h, self.look.edge);

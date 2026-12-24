@@ -642,13 +642,17 @@ impl Shell {
                     }
                 }
                 // A new document has no file yet: Save asks for one.
-                ReaderRequest::Save | ReaderRequest::SaveAs => {
+                r @ (ReaderRequest::Save | ReaderRequest::SaveAs | ReaderRequest::SaveAsIn(_)) => {
+                    let folder = match &r {
+                        ReaderRequest::SaveAsIn(d) => Some(d.as_path()),
+                        _ => None,
+                    };
                     let name = self.window.path().and_then(|p| p.file_name()).map_or_else(
                         || "document.pdf".to_owned(),
                         |n| n.to_string_lossy().into_owned(),
                     );
-                    if let Some(path) = win32::file_dialog(true, &[("PDF (*.pdf)", "*.pdf")], &name)
-                    {
+                    let kinds = [("PDF (*.pdf)", "*.pdf")];
+                    if let Some(path) = win32::file_dialog_in(folder, true, &kinds, &name) {
                         if self.save_to(&path) {
                             self.window.set_path(path);
                         }

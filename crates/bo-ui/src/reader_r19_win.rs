@@ -194,6 +194,10 @@ impl ReaderWindow {
 
     /// Right end of the quick access icons (device px).
     pub(crate) fn quick_end19(&self) -> f32 {
+        if self.quick_below27() {
+            // The title starts beside the app's mark.
+            return self.ox18(46.4) - self.px(6.4);
+        }
         let quick = self.quick18();
         self.ox18(self.look.quick_x)
             + quick.len() as f32 * self.px(self.quick_step19())
@@ -618,7 +622,7 @@ impl ReaderWindow {
         };
         let s = self.px(3.2);
         let x = r[0] + self.px(self.quick_step19()) - self.px(3.2);
-        let ink = if self.profile.is_some() {
+        let ink = if self.profile.is_some() && !self.quick_below27() {
             WHITE
         } else {
             self.look.label_ink

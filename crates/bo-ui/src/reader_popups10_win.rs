@@ -226,9 +226,29 @@ fn wrap(text: &str, w: f32, m: &dyn TextMeasure, f: &Font<'_>) -> Vec<String> {
 }
 
 impl ReaderWindow {
-    /// BlueReader only (BlueEditor keeps its own comment handling).
+    /// Pop-up notes show (in both windows since round 27).
     fn ten_on(&self) -> bool {
-        self.profile.is_none() && !self.show_start && !self.tabs.is_empty()
+        !self.show_start && !self.tabs.is_empty() && !self.doc_hidden
+    }
+
+    /// BlueEditor: this input is for a pop-up note, before its own tools see it. A press
+    /// elsewhere ends typing in a note.
+    pub(crate) fn wants_note27(&mut self, input: &Input) -> bool {
+        if !self.ten_on() || self.menu.is_some() {
+            return false;
+        }
+        match *input {
+            Input::Press { x, y, .. } => {
+                let on = self.popup_hit(x, y).is_some();
+                if !on {
+                    self.commit_edit10();
+                }
+                on
+            }
+            Input::Drag { .. } | Input::Release { .. } => self.ten.drag.is_some(),
+            Input::Text(_) | Input::Key(..) => self.ten.editing.is_some(),
+            _ => false,
+        }
     }
 
     /// Read the pop-up notes again when the document or the tab changed.
@@ -258,7 +278,7 @@ impl ReaderWindow {
         if !self.ten_on() {
             return;
         }
-        if !self.draw.reader_defaults {
+        if self.profile.is_none() && !self.draw.reader_defaults {
             // The reference reader's tool defaults (measured, round 10): yellow highlight,
             // pure red rectangle; the drawing tools in reader_draw_win.rs.
             self.draw.reader_defaults = true;
@@ -420,14 +440,19 @@ impl ReaderWindow {
         if !self.ten_on() {
             return None;
         }
-        if let Some(r) = self.route_bar10(input, m) {
-            return Some(r);
+        // The selection toolbar, comment handles and Paste are BlueReader's; BlueEditor has
+        // its own.
+        let reader = self.profile.is_none();
+        if reader {
+            if let Some(r) = self.route_bar10(input, m) {
+                return Some(r);
+            }
         }
         let over_note = match *input {
             Input::Press { x, y, .. } | Input::Move { x, y } => self.popup_hit(x, y).is_some(),
             _ => false,
         };
-        if !over_note {
+        if !over_note && reader {
             if let Some(r) = self.route_handles10(input) {
                 return Some(r);
             }
@@ -446,7 +471,7 @@ impl ReaderWindow {
                     return Some(true);
                 }
                 let was = self.commit_edit10();
-                if count >= 2 && matches!(self.tool, Tool::Hand | Tool::Select) {
+                if reader && count >= 2 && matches!(self.tool, Tool::Hand | Tool::Select) {
                     if let Some(a) = self.comment_at(x, y) {
                         if a.kind != AnnotKind::TextBox {
                             self.open_note10(&a, true);
@@ -478,7 +503,9 @@ impl ReaderWindow {
             }
             // Ctrl+V / Ctrl+Alt+V paste at the pointer; Ctrl+C / Ctrl+X copy or cut the
             // selected comment when no text is selected.
-            Input::Key(Key::Letter(c), mods) if mods.ctrl && self.ten.editing.is_none() => {
+            Input::Key(Key::Letter(c), mods)
+                if reader && mods.ctrl && self.ten.editing.is_none() =>
+            {
                 let text_sel = self
                     .view()
                     .and_then(super::ReaderView::selection)

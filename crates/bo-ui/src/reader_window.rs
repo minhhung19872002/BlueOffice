@@ -122,8 +122,16 @@ pub(crate) mod menus24;
 #[path = "reader_stamps24_win.rs"]
 pub(crate) mod stamps24;
 // The editor's Pages and Bookmarks panel menus (round 26).
+// Quick Access: Save As, More Commands, below the ribbon; bookmark looks, wrapping, files
+// (round 27).
+#[path = "reader_file27_win.rs"]
+pub(crate) mod file27;
+#[path = "reader_marks27_win.rs"]
+pub(crate) mod marks27;
 #[path = "reader_panels26_win.rs"]
 pub(crate) mod panels26;
+#[path = "reader_quick27_win.rs"]
+mod quick27;
 // The text cursor and the page a file opens at (round 24).
 #[path = "reader_caret24_win.rs"]
 mod caret24;
@@ -228,6 +236,8 @@ pub enum ReaderRequest {
     Save,
     /// Pick a name and write the active document there.
     SaveAs,
+    /// Save As starting in this folder (a folder of File › Save As).
+    SaveAsIn(std::path::PathBuf),
     /// Print the active document.
     Print,
     /// Put text on the clipboard.
@@ -350,6 +360,7 @@ impl ReaderRequest {
             self,
             Self::Save
                 | Self::SaveAs
+                | Self::SaveAsIn(_)
                 | Self::Print
                 | Self::PrintPages(_)
                 | Self::RenderPages { .. }
@@ -710,6 +721,10 @@ pub struct ReaderWindow {
     /// Bookmark editing and thumbnail size of round 9.
     marks9: marks9::Marks9,
     panels26: panels26::Panels26,
+    /// Quick Access and the bookmarks panel of round 27.
+    quick27: quick27::Quick27,
+    file27: file27::File27,
+    marks27: marks27::Marks27,
     /// Pop-up notes, the selection toolbar and Paste of round 10.
     ten: popups10::Ten,
     /// Forms, Fill & Sign, Read Aloud of round 11.
@@ -815,6 +830,9 @@ impl ReaderWindow {
             search9: search9::Search9::default(),
             marks9: marks9::Marks9::default(),
             panels26: panels26::Panels26::default(),
+            quick27: quick27::Quick27::default(),
+            file27: file27::File27::default(),
+            marks27: marks27::Marks27::default(),
             ten: popups10::Ten::default(),
             eleven: fill11::Eleven::default(),
             twelve: r12::Twelve::default(),
@@ -951,8 +969,12 @@ impl ReaderWindow {
     /// The document's pages or outline changed: read the outline again and lay out.
     pub(crate) fn document_changed(&mut self) {
         if let Some(t) = self.tabs.get_mut(self.active) {
-            t.outline = t.view.doc().outline();
-            t.expanded.clear();
+            let outline = t.view.doc().outline();
+            // Bookmarks opened in the panel stay open unless the bookmarks changed.
+            if outline != t.outline {
+                t.outline = outline;
+                t.expanded.clear();
+            }
             t.view.document_changed();
         }
         self.layout_doc();
@@ -999,7 +1021,10 @@ impl ReaderWindow {
 
     /// Rectangle of control `id`.
     pub(crate) fn control_rect(&self, id: &str) -> Option<[f32; 4]> {
-        self.controls.iter().find(|c| c.id == id).map(|c| c.r)
+        // A command of the ribbon can be a Quick Access button too (round 27): the one used.
+        let (x, y) = self.quick27.press;
+        let all = || self.controls.iter().filter(|c| c.id == id).map(|c| c.r);
+        all().find(|r| inside(*r, x, y)).or_else(|| all().next())
     }
 
     /// Open `doc` named `name` in a new tab and show it.
@@ -1157,6 +1182,12 @@ impl ReaderWindow {
     }
 
     fn ribbon_bottom(&self) -> f32 {
+        // Quick Access may stand in a row of its own (round 27).
+        self.ribbon_end27() + self.quick_row27()
+    }
+
+    /// Where the ribbon itself ends.
+    fn ribbon_end27(&self) -> f32 {
         if self.ribbon_hidden18() {
             return self.tabs_y() + self.px(self.look.tab_h + 2.4);
         }
@@ -1338,23 +1369,8 @@ impl ReaderWindow {
         self.controls.clear();
         let th = self.title_h();
         // Title bar quick access (125 %: icons 40 px apart from x 85).
-        let qs = self.px(self.quick_step19());
-        let mut x = self.ox18(self.look.quick_x);
+        self.lay_quick27();
         let tc = self.title_mid18();
-        for (id, icon) in self.quick18() {
-            let arrow = self.px(self.quick_arrow19(id));
-            self.controls.push(Control {
-                id,
-                kind: Kind::Quick(icon),
-                r: [x, (tc - qs / 2.0).round(), qs + arrow, qs],
-            });
-            x += qs + arrow;
-        }
-        self.controls.push(Control {
-            id: "menu.quick18",
-            kind: Kind::Quick("customize"),
-            r: [x + self.px(9.6), (tc - qs / 2.0).round(), self.px(24.0), qs],
-        });
         // Window buttons, 52 px apart.
         let bw = self.px(41.6);
         for (i, (id, k)) in [
@@ -1747,10 +1763,43 @@ impl ReaderWindow {
     }
 
     /// Handle an input event; true when the window needs a new frame.
-    #[allow(clippy::too_many_lines)]
     pub fn handle(&mut self, input: Input, m: &dyn TextMeasure) -> bool {
+        let typed = matches!(input, Input::Text(_) | Input::Key(..));
+        let redraw = self.handle_input27(input, m);
+        if typed {
+            self.lay_text_dialogs27(m);
+        }
+        self.measure_field27(m);
+        redraw
+    }
+
+    /// The caret and the scrolled text of a small text dialog follow what was typed.
+    fn lay_text_dialogs27(&mut self, m: &dyn TextMeasure) {
+        for d in [
+            self.dialog.as_mut().map(|d| &mut d.0),
+            self.draw.text.as_mut().map(|d| &mut d.0),
+            self.extra.text.as_mut().map(|d| &mut d.0),
+            self.prefs6.author_ask.as_mut(),
+            self.prefs6.batch_ask.as_mut(),
+            self.tabs4.search_dialog.as_mut(),
+            self.tabs4.field_dialog.as_mut().map(|d| &mut d.0),
+            self.tabs5.dialog.as_mut().map(|d| &mut d.0),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            d.layout(m, self.size, self.scale);
+        }
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn handle_input27(&mut self, input: Input, m: &dyn TextMeasure) -> bool {
+        if let Input::Press { x, y, .. } = input {
+            self.quick27.press = (x, y);
+        }
         if self.wants25(&input) {
             let redraw = self.input25(&input);
+            self.settle_quick27(m);
             if self.profile.is_none() {
                 self.sync_signatures25();
                 self.sync_nav20(m);
@@ -1787,6 +1836,8 @@ impl ReaderWindow {
         };
         // Reflowed text follows the page and the window width.
         self.reflow_layout(m);
+        // The next frame wraps bookmark titles by their real widths.
+        let redraw = self.measure_marks27(m) || redraw;
         self.measure10(m);
         self.measure15(m);
         self.measure16(m);
@@ -3188,6 +3239,9 @@ impl ReaderWindow {
         self.paint_scroll21(p);
         let rb = self.ribbon_bottom();
         p.fill_rect(0.0, rb, w, 1.0, self.look.edge);
+        if self.quick_row27() > 0.0 {
+            p.fill_rect(0.0, self.ribbon_end27(), w, 1.0, self.look.edge);
+        }
         // Document tabs strip.
         self.paint_doc_tabs(p, rb + 1.0);
         let top = rb + 1.0 + self.doc_tabs_h();

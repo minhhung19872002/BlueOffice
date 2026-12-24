@@ -292,6 +292,7 @@ fn bookmark_menu_goes_and_prints_its_section() {
         }),
         open: false,
         children,
+        ..OutlineItem::default()
     };
     w.tabs[0].outline = vec![
         mark("One", 0, vec![mark("One.a", 2, Vec::new())]),
@@ -305,7 +306,8 @@ fn bookmark_menu_goes_and_prints_its_section() {
             "Go to Bookmark",
             "Print Page(s)",
             "Print Section(s)",
-            "Expand/Collapse All Bookmarks"
+            "Expand/Collapse All Bookmarks",
+            "Wrap Long Bookmarks"
         ]
     );
     w.close_menu();
@@ -363,4 +365,20 @@ fn menus_are_menu_items_for_assistive_technology() {
     assert!(items.iter().any(|i| i.role == AccessRole::Window));
     assert!(items.iter().any(|i| i.key.starts_with("dialogbtn:")));
     assert_eq!(w.access_focus17().as_deref(), Some("dialog"));
+}
+
+#[test]
+fn bookmarks_stay_open_when_the_document_is_edited() {
+    let b = include_bytes!("../../bo-pdfread/testdata/page-references.pdf").to_vec();
+    let doc = PdfDocument::open(b, bo_pdfread::standard_fonts()).expect("pdf");
+    let mut w = window();
+    w.open(doc, "refs.pdf", None);
+    let k = w.active;
+    w.run_command("bm.expandAll", &Fixed);
+    let was = w.tabs[k].expanded.clone();
+    assert!(!was.is_empty());
+    let edited = w.tabs[k].view.doc_mut().insert_blank_page(6, 300.0, 300.0);
+    assert_eq!(edited, Ok(()));
+    w.document_changed();
+    assert_eq!(w.tabs[k].expanded, was);
 }

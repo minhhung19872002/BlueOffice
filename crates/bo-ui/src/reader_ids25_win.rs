@@ -51,7 +51,7 @@ pub(crate) struct Wording {
 
 /// The dialogs, the last one in front.
 #[derive(Clone)]
-enum Dlg {
+pub(super) enum Dlg {
     Ids,
     Trusted,
     AddId,
@@ -70,6 +70,8 @@ enum Dlg {
     NewId,
     /// The document's signatures.
     Status,
+    /// Quick Access › More Commands (round 27).
+    Quick27,
 }
 
 /// One checked signature.
@@ -93,7 +95,7 @@ pub(crate) struct Ids25 {
     /// The user's file.
     file: Option<PathBuf>,
     store: IdStore,
-    dlg: Vec<(Form, Dlg)>,
+    pub(super) dlg: Vec<(Form, Dlg)>,
     caret: bool,
     /// First row shown and chosen row of the list dialogs.
     first: usize,
@@ -370,13 +372,13 @@ impl ReaderWindow {
 
     // ---- Dialogs -------------------------------------------------------------------------------
 
-    fn push25(&mut self, f: Form, d: Dlg) {
+    pub(super) fn push25(&mut self, f: Form, d: Dlg) {
         self.ids25.caret = true;
         self.ids25.dlg.push((f, d));
     }
 
     /// Close the front dialog, wiping what was typed as a password.
-    fn pop25(&mut self) -> Option<Dlg> {
+    pub(super) fn pop25(&mut self) -> Option<Dlg> {
         let (mut f, d) = self.ids25.dlg.pop()?;
         f.wipe_secrets();
         Some(d)
@@ -1005,6 +1007,7 @@ impl ReaderWindow {
         }
         let sel = self.chosen25();
         match (what, id) {
+            (Dlg::Quick27, _) => self.quick_button27(id),
             (Dlg::Ids | Dlg::Trusted, "row") => self.relist25(sel),
             (Dlg::Ids, "refresh") => {
                 self.reload25();
@@ -1768,6 +1771,7 @@ impl ReaderWindow {
         if let FormOut::Button(id) = out {
             self.button25(id);
         }
+        self.quick_input27();
         out != FormOut::Kept
     }
 

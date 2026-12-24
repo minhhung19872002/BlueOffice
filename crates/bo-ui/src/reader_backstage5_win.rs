@@ -28,7 +28,7 @@ const ITEMS: [Option<(&str, &str)>; 14] = [
     None,
     Some(("bs.properties", "pdfProps.menu")),
     Some(("file.save", "pdfReader.save")),
-    Some(("file.saveAs", "pdfReader.saveAs")),
+    Some(("bs.saveAs", "pdfReader.saveAs")),
     Some(("file.print", "pdfReader.print")),
     Some(("bs.batch", "pdfBatch.menu")),
     // Round 12, as the reference's column: Share opens the second block; Skins before
@@ -116,6 +116,13 @@ impl ReaderWindow {
                 self.close_reader_backstage();
                 Some(true)
             }
+            Input::Key(k @ (Key::Up | Key::Down), _) => {
+                if let Some(b) = self.tabs5.backstage.as_mut() {
+                    let to = super::file27::step_file27(&b.hits, b.page, *k == Key::Down);
+                    b.page = to.unwrap_or(b.page);
+                }
+                Some(true)
+            }
             Input::Move { y, .. } | Input::Drag { y, .. } | Input::Release { y, .. } => {
                 (*y >= top).then_some(true)
             }
@@ -125,11 +132,15 @@ impl ReaderWindow {
     }
 
     fn backstage_command(&mut self, cmd: &str, m: &dyn crate::TextMeasure) {
+        if self.file27_command(cmd) {
+            return;
+        }
         match cmd {
-            "bs.open" | "bs.properties" | "bs.share" | "bs.skins" => {
+            "bs.open" | "bs.properties" | "bs.saveAs" | "bs.share" | "bs.skins" => {
                 if let Some(b) = self.tabs5.backstage.as_mut() {
                     b.page = match cmd {
                         "bs.open" => "bs.open",
+                        "bs.saveAs" => "bs.saveAs",
                         "bs.share" => "bs.share",
                         "bs.skins" => "bs.skins",
                         _ => "bs.properties",
@@ -148,12 +159,11 @@ impl ReaderWindow {
                     }
                 }
             }
-            "bs.details" => {
-                self.close_reader_backstage();
-                self.open_properties();
-            }
             _ => {
                 self.close_reader_backstage();
+                if self.save_in27(cmd) {
+                    return;
+                }
                 if let Some(path) = cmd.strip_prefix("bs.recent.") {
                     self.requests
                         .push(ReaderRequest::Open(Some(std::path::PathBuf::from(path))));
@@ -316,34 +326,10 @@ impl ReaderWindow {
                 hits.push((r, format!("bs.recent.{}", path.to_string_lossy())));
                 y += r[3];
             }
-        } else if page == "bs.share" || page == "bs.skins" {
-            self.paint_backstage8(p, page, mx, top, &mut hits);
+        } else if self.is_file27(page) {
+            self.paint_file27(p, page, mx, top, &mut hits);
         } else {
-            p.text(&self.t("pdfProps.menu"), mx - px(0.8), ty, title, MUTED);
-            let rows = self.description_rows();
-            let mut y = top + px(85.6);
-            for (k, v) in rows {
-                p.text(&k, mx, y, item, MUTED);
-                let n = v.chars().count();
-                let v = if n > 70 {
-                    format!("…{}", v.chars().skip(n - 69).collect::<String>())
-                } else {
-                    v
-                };
-                p.text(&v, mx + px(176.0), y, item, TEXT);
-                y += px(30.4);
-            }
-            // The full dialog (Description, Security, Fonts, Advanced).
-            let label = self.t("pdfBackstage.details");
-            let b = [mx, y + px(12.0), px(220.0), px(30.4)];
-            p.path(
-                &rounded(b[0], b[1], b[2], b[3], px(3.2)),
-                Some(CHOSEN),
-                None,
-            );
-            let lt = b[1] + ((b[3] - item.size * 1.33) / 2.0).round();
-            p.text(&label, b[0] + px(12.0), lt, item, TEXT);
-            hits.push((b, "bs.details".to_owned()));
+            self.paint_backstage8(p, mx, top, &mut hits);
         }
         if let Some(b) = self.tabs5.backstage.as_mut() {
             b.hits = hits;

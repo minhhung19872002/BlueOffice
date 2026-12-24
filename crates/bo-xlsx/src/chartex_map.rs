@@ -55,10 +55,17 @@ pub(crate) fn parse(s: &Node, raw: Option<&str>) -> MapOptions {
     // CT_ValueColorPositions: @count (2 or 3), min / mid / max positions.
     if let Some(vp) = s.child("valueColorPositions") {
         m.scale.diverging = vp.attr("count").map(str::trim) == Some("3");
-        m.scale.min_number = position(vp.child("min"), "number");
-        m.scale.max_number = position(vp.child("max"), "number");
-        m.scale.mid_number = position(vp.child("mid"), "number");
-        m.scale.mid_percent = position(vp.child("mid"), "percent");
+        // The short names are those of files BlueOffice wrote before.
+        let at = |name: &str, old: &str| vp.child(name).or_else(|| vp.child(old));
+        let (min, mid, max) = (
+            at("minPosition", "min"),
+            at("midPosition", "mid"),
+            at("maxPosition", "max"),
+        );
+        m.scale.min_number = position(min, "number");
+        m.scale.max_number = position(max, "number");
+        m.scale.mid_number = position(mid, "number");
+        m.scale.mid_percent = position(mid, "percent");
     } else if m.scale.mid.is_some() {
         m.scale.diverging = true;
     }
@@ -155,24 +162,36 @@ pub(crate) fn write_scale(out: &mut String, sc: &MapColorScale) {
     );
     let end = |out: &mut String, tag: &str, v: Option<f64>| match v {
         Some(v) if v.is_finite() => {
-            let _ = write!(out, "<cx:{tag}><cx:number val=\"{v}\"/></cx:{tag}>");
+            let _ = write!(
+                out,
+                "<cx:{tag}Position><cx:number val=\"{v}\"/></cx:{tag}Position>"
+            );
         }
         _ => {
-            let _ = write!(out, "<cx:{tag}><cx:extremeValue/></cx:{tag}>");
+            let _ = write!(
+                out,
+                "<cx:{tag}Position><cx:extremeValue/></cx:{tag}Position>"
+            );
         }
     };
     end(out, "min", sc.min_number);
     if sc.diverging {
         match (sc.mid_number, sc.mid_percent) {
             (Some(v), _) if v.is_finite() => {
-                let _ = write!(out, "<cx:mid><cx:number val=\"{v}\"/></cx:mid>");
+                let _ = write!(
+                    out,
+                    "<cx:midPosition><cx:number val=\"{v}\"/></cx:midPosition>"
+                );
             }
             (_, p) => {
                 let p = p
                     .filter(|p| p.is_finite())
                     .unwrap_or(50.0)
                     .clamp(0.0, 100.0);
-                let _ = write!(out, "<cx:mid><cx:percent val=\"{p}\"/></cx:mid>");
+                let _ = write!(
+                    out,
+                    "<cx:midPosition><cx:percent val=\"{p}\"/></cx:midPosition>"
+                );
             }
         }
     }

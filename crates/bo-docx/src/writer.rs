@@ -197,6 +197,7 @@ pub fn write_docx(doc: &Document) -> Result<Vec<u8>> {
         let rels = w.rels.list.clone();
         w.pkg.set_relationships(&main, &rels);
     }
+    bo_opc::chart_style::complete(&mut w.pkg)?;
     Ok(w.pkg.write()?)
 }
 

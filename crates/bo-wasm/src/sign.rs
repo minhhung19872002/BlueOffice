@@ -122,6 +122,8 @@ pub fn sign_prepare(
         location: o.location,
         time: unix(o.time_secs),
         reserve_hex: 32_768,
+        field: None,
+        certify: None,
         signature_line: o
             .signature_line
             .map(bo_sign::ooxml::SignatureLineRequest::into_signing)

@@ -492,4 +492,59 @@ mod tests {
             .count();
         assert_eq!(pictures, 2);
     }
+
+    #[test]
+    fn a_chart_in_a_group_is_drawn_saved_and_comes_out_as_a_chart() {
+        let mut e = two_shapes();
+        run(
+            &mut e,
+            r#"{"cmd":"insertChart","kind":"column","title":"Sales"}"#,
+        );
+        run(&mut e, r#"{"cmd":"picturePosition","position":"mc"}"#);
+        let before = objects(&e);
+        let is_chart = |i: &Image| bo_model::chart_part::is_chart_name(&i.media);
+        assert_eq!(before.iter().filter(|o| is_chart(&o.1)).count(), 1);
+        let shown = places(&e);
+        let all: Vec<String> = before.iter().map(|o| format!("[0,{}]", o.0)).collect();
+        run(
+            &mut e,
+            &format!(r#"{{"cmd":"groupDrawings","at":[{}]}}"#, all.join(",")),
+        );
+        let group = objects(&e);
+        assert_eq!(group.len(), 1);
+        // Drawn with the chart: another picture than without it.
+        let name = group[0].1.media.clone();
+        let with = e.media(&name).expect("group").to_vec();
+        let bytes = e.save_docx().expect("save");
+        let pkg = bo_opc::Package::read(&bytes, &bo_opc::Limits::default()).expect("package");
+        let xml = String::from_utf8_lossy(&pkg.part("/word/document.xml").expect("main").data)
+            .into_owned();
+        assert!(xml.contains("<wpg:graphicFrame>") && xml.contains("<c:chart "));
+        assert_eq!(
+            pkg.parts()
+                .iter()
+                .filter(|p| p.name.contains("/charts/chart"))
+                .count(),
+            1
+        );
+        let mut again = Engine::with_bundled_fonts();
+        again.open(&bytes, "g.docx").expect("open");
+        assert_eq!(objects(&again).len(), 1);
+        let name = objects(&again)[0].1.media.clone();
+        assert_eq!(again.media(&name).expect("group"), with);
+        // Out of the group it is the same chart, where it was.
+        for e in [&mut e, &mut again] {
+            let at = objects(e)[0].0;
+            let s = e.session.as_mut().expect("session");
+            let sel = s.drawing_selection(0, at).expect("group");
+            s.set_selection(sel);
+            run(e, r#"{"cmd":"ungroupDrawing"}"#);
+            let after = objects(e);
+            assert_eq!(after.len(), 3);
+            assert_eq!(after.iter().filter(|o| is_chart(&o.1)).count(), 1);
+            for b in &shown {
+                assert!(places(e).iter().any(|a| near(a, b)), "{b:?}");
+            }
+        }
+    }
 }

@@ -251,8 +251,9 @@ fn gridlines_and_headings_in_display_list() {
 #[test]
 fn centring_on_page() {
     let mut e = filled(1, 1);
-    let w = e.geometry(0).unwrap().col_width(0);
-    let h = e.geometry(0).unwrap().row_height(0);
+    // The column of the page, not of the screen.
+    let g = e.print_geometry(0).unwrap();
+    let (w, h) = (g.col_width(0), g.row_height(0));
     run(
         &mut e,
         json!({ "cmd": "setPageSetup", "sheet": 0, "centerH": true, "centerV": true }),

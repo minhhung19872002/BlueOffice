@@ -17,6 +17,7 @@ pub mod comments;
 pub mod diagram;
 mod diagram_defs;
 pub mod diagram_layout;
+mod diagram_rules;
 pub mod inherit;
 pub mod ink;
 mod mesh3d;

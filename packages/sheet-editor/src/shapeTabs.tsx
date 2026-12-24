@@ -59,7 +59,7 @@ import {
   type RibbonTab,
 } from '@blueoffice/ui';
 import { ChevronDown } from 'lucide-react';
-import { useCallback, useMemo, useRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import styles from './SheetEditor.module.css';
 import { arrangeItems, ribbonButtons, type RibbonTools } from './ribbonTabs';
 
@@ -141,6 +141,8 @@ export function registerShapeFormat<S extends ShapeFormatState>(
     hub: PictureActionsHub;
     /** The next drag over the cells draws this shape. */
     arm: (shape: string) => void;
+    /** Puts a WordArt of this style in the middle of the view. */
+    putWordArt: (style: number) => Promise<unknown>;
     togglePane: () => void;
     paneOpen: boolean;
     altText: () => void;
@@ -155,6 +157,12 @@ export function registerShapeFormat<S extends ShapeFormatState>(
   for (let i = 0; i < WORD_ART; i++)
     add(`format.wordArt.${i}`, text, { cmd: 'wordArtStyle', style: i });
   add('format.wordArt.clear', text, { cmd: 'wordArtStyle' });
+  for (let i = 0; i < WORD_ART; i++)
+    reg.register({
+      id: `insert.wordArt.${i}`,
+      isEnabled: (s) => s.hasWorkbook,
+      run: async () => void (await o.putWordArt(i)),
+    });
   for (const id of allEffectIds(WARP_PRESETS)) {
     const op = effectOpOf(id);
     if (op) add(id, shapes, { cmd: 'shapeEffects', op });
@@ -328,6 +336,39 @@ export function shapesDrop({ t, item }: RibbonTools, size: 'large' | 'small'): R
   };
 }
 
+/** Hands the command what puts a WordArt into the present view. */
+export class WordArtHub {
+  private act: ((style: number) => Promise<void>) | null = null;
+
+  set(act: (style: number) => Promise<void>): void {
+    this.act = act;
+  }
+
+  async put(style: number): Promise<void> {
+    await this.act?.(style);
+  }
+}
+
+/** Insert › WordArt ▾. */
+export function wordArtDrop({ t, item }: RibbonTools, load: GalleryLoader): RibbonItem {
+  const items = Array.from({ length: WORD_ART }, (_, i) =>
+    item(`insert.wordArt.${i}`, t('slideStyles.wordArtN', { n: i + 1 }), null, 'small'),
+  );
+  return {
+    id: 'insert.wordArtMenu',
+    label: t('slideStyles.wordArt'),
+    icon: <Icon name="slide.wordArt" size={32} />,
+    iconName: 'slide.wordArt',
+    size: 'large',
+    labelled: true,
+    menuOnly: true,
+    menu: items,
+    enabled: items.some((i) => i.enabled !== false),
+    onSelect: () => undefined,
+    menuContent: (close) => <WordArtPanel items={items} load={load} close={close} />,
+  };
+}
+
 const solid = (color: SlidePaintColor | null): SlidePaintFill =>
   color ? { kind: 'solid', color } : { kind: 'none' };
 
@@ -347,6 +388,56 @@ export interface ShapeFormatOptions extends RibbonTools {
   pickFile: () => Promise<{ bytes: Uint8Array; name: string } | null>;
   fail: (e: unknown) => void;
   focusGrid: () => void;
+  /** Selects a diagram the pictures have become. */
+  onSmartArt: (index: number) => void;
+}
+
+const PICTURE_LAYOUTS = ['picture', 'pictureStrip'] as const;
+type PictureLayout = (typeof PICTURE_LAYOUTS)[number];
+
+/** Picture Layout ▾: the diagram layouts that show pictures. */
+function PictureLayouts({
+  host,
+  t,
+  onPick,
+}: {
+  host: SheetHost | null;
+  t: T;
+  onPick: (layout: PictureLayout) => void;
+}) {
+  const [svgs, setSvgs] = useState<ReadonlyMap<string, string>>(new Map());
+  useEffect(() => {
+    let live = true;
+    host
+      ?.exec<{ previews: { layout: string; svg: string }[] }>({ cmd: 'smartArtPreviews' })
+      .then((r) => live && setSvgs(new Map(r.previews.map((p) => [p.layout, p.svg]))))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [host]);
+  return (
+    <div className={styles.pictureLayouts} role="menu" aria-label={t('docR7.cmd.pictureLayout')}>
+      {PICTURE_LAYOUTS.map((layout) => {
+        const name = t(`slideEditor.smartart.layouts.${layout}`);
+        const svg = svgs.get(layout);
+        return (
+          <button
+            key={layout}
+            type="button"
+            role="menuitem"
+            title={name}
+            aria-label={name}
+            data-picture-layout={layout}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => onPick(layout)}
+          >
+            {svg && <img alt="" src={`data:image/svg+xml;utf8,${encodeURIComponent(svg)}`} />}
+          </button>
+        );
+      })}
+    </div>
+  );
 }
 
 const NO_TABS: RibbonTab[] = [];
@@ -719,6 +810,8 @@ export function useShapeFormat(o: ShapeFormatOptions): ShapeFormat {
           id: 'pictureStyles',
           label: t('docRibbon.groups.pictureStyles'),
           smallColumns: true,
+          // Its looks go before the names of Arrange.
+          compactFirst: true,
           launcher,
           items: [
             {
@@ -726,13 +819,29 @@ export function useShapeFormat(o: ShapeFormatOptions): ShapeFormat {
               label: t('pictureStyles.quick'),
               size: 'large',
               onSelect: () => undefined,
-              render: <QuickStylesStrip send={style} />,
+              render: <QuickStylesStrip send={style} count={7} />,
             },
             drop('picture.border', t('pictureStyles.border'), 'doc.pictureBorder', (close) =>
               outline(close, (line) => run({ cmd: 'setShapeLine', line })),
             ),
             drop('picture.effects', t('pictureStyles.effects'), 'doc.pictureEffects', (close) => (
               <PictureEffectsPanel send={style} close={close} />
+            )),
+            drop('picture.layout', t('docR7.cmd.pictureLayout'), 'insert.smartart', (close) => (
+              <PictureLayouts
+                host={host}
+                t={t}
+                onPick={(layout) => {
+                  close();
+                  // The pictures of the selection, in their order.
+                  const list = objects.filter((x) => x.object === 'picture').map((x) => x.index);
+                  const text = t('sheetInsert.smartText');
+                  const cmd = 'picturesToSmartArt';
+                  void exec<{ index: number }>({ cmd, sheet, indexes: list, layout, text }).then(
+                    (r) => r && o.onSmartArt(r.index),
+                  );
+                }}
+              />
             )),
           ],
         },

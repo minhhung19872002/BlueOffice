@@ -11,6 +11,7 @@
 //! draws it.
 
 use crate::diagram_defs::{self, Drawn};
+use crate::diagram_rules;
 use bo_model::slide::{ShapeNode, XmlElement, XmlNode};
 use std::fmt::Write;
 
@@ -1358,7 +1359,7 @@ pub fn layout_shapes(
 }
 
 /// Number of nodes of a tree.
-fn count_nodes(nodes: &[DiagramNode]) -> usize {
+pub(crate) fn count_nodes(nodes: &[DiagramNode]) -> usize {
     nodes.iter().map(|n| 1 + count_nodes(&n.children)).sum()
 }
 
@@ -2448,31 +2449,49 @@ pub fn build_parts_with(
     let drawn = diagram_defs::defined(lay(nodes, layout, styling, w, h).drawn);
     // The names of the style labels: those of the definitions of another producer that are kept,
     // else one for each look.
-    let labels = diagram_defs::labels(&drawn, keep_style || keep_colors);
+    let standard = keep_style || keep_colors;
+    let labels = diagram_defs::labels(&drawn, standard);
+    let ruled = if standard {
+        &diagram_rules::STANDARD
+    } else {
+        &diagram_rules::OWN
+    };
+    // Looks of the shapes there are once the items change.
+    let look = styling.look;
+    let tones = PALETTE.map(|c| srgb(look.palette.color(c)));
+    let (more, more_labels) = if diagram_rules::has(layout) {
+        diagram_defs::ruled(&drawn, &labels, ruled, &tones, look.fill == Fill::Outline)
+    } else {
+        (Vec::new(), Vec::new())
+    };
     let kept = |keep: bool, xml: Option<&Vec<u8>>| keep.then(|| xml.cloned()).flatten();
     let d = styling.defs;
     DiagramParts {
         data: data_model(nodes, layout, styling, drawing_rel, &drawn).into_bytes(),
         layout: layout_def_xml(
             layout,
-            &diagram_defs::layout_node(nodes, &drawn, &labels, (w, h)),
+            &diagram_defs::layout_node(nodes, &drawn, &labels, (w, h), |places, shapes| {
+                diagram_rules::or_rules(layout, nodes, ruled, look.rtl, (places, shapes))
+            }),
         )
         .into_bytes(),
         style: kept(keep_style, d.and_then(|d| d.style_xml.as_ref())).unwrap_or_else(|| {
             format!(
                 r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<dgm:styleDef xmlns:dgm="{DGM}" xmlns:a="{A}" uniqueId="{}">{}</dgm:styleDef>"#,
+<dgm:styleDef xmlns:dgm="{DGM}" xmlns:a="{A}" uniqueId="{}">{}{}</dgm:styleDef>"#,
                 xml_text(&qs),
-                diagram_defs::style_labels(&drawn, &labels)
+                diagram_defs::style_labels(&drawn, &labels),
+                diagram_defs::style_labels(&more, &more_labels)
             )
             .into_bytes()
         }),
         colors: kept(keep_colors, d.and_then(|d| d.colors_xml.as_ref())).unwrap_or_else(|| {
             format!(
                 r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<dgm:colorsDef xmlns:dgm="{DGM}" xmlns:a="{A}" uniqueId="{}">{}</dgm:colorsDef>"#,
+<dgm:colorsDef xmlns:dgm="{DGM}" xmlns:a="{A}" uniqueId="{}">{}{}</dgm:colorsDef>"#,
                 xml_text(&cs),
-                diagram_defs::color_labels(&drawn, &labels)
+                diagram_defs::color_labels(&drawn, &labels),
+                diagram_defs::color_labels(&more, &more_labels)
             )
             .into_bytes()
         }),

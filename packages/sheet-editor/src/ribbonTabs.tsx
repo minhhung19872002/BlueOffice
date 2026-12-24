@@ -243,6 +243,8 @@ export interface TabContext extends RibbonTools {
   insertFunction: (name: string) => void;
   /** Shapes ▾. */
   shapes: RibbonItem;
+  /** WordArt ▾. */
+  wordArt: RibbonItem;
 }
 
 function insertTab(c: TabContext): RibbonTab {
@@ -309,6 +311,7 @@ function insertTab(c: TabContext): RibbonTab {
           iconName: 'insert.textBox',
         }),
         b.big('insert.headerFooter'),
+        c.wordArt,
       ]),
       b.group('symbols', [b.big('insert.symbol')]),
     ],

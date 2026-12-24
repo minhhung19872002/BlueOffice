@@ -251,6 +251,16 @@ pub(crate) fn axis_sp_pr(fmt: &ChartFormat) -> String {
     })
 }
 
+/// `c:spPr` of the value axis of a chart of categories: no line where the other axis has one, as the
+/// chart is drawn here; without a formatted axis, nothing is said.
+pub(crate) fn val_axis_sp_pr(fmt: &ChartFormat) -> &'static str {
+    if fmt.axis_line.is_some() {
+        "<c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr>"
+    } else {
+        ""
+    }
+}
+
 /// `c:spPr` of the plot area (§21.2.2.145). A chart BlueOffice formats (not one read without
 /// formatting, `ChartFormat::classic`) always has one — `a:noFill` without a plot fill — so it is
 /// not drawn with the automatic ("classic") formatting when read back.
@@ -305,9 +315,8 @@ pub(crate) fn space_props_in(fmt: &ChartFormat, p: &str) -> String {
             out.push_str(&solid(c));
         }
         // §21.1.2.3.7 latin (after the fill in CT_TextCharacterProperties).
-        if let Some(face) = &fmt.font_face {
-            let _ = write!(out, "<a:latin typeface=\"{}\"/>", escape(face));
-        }
+        let face = fmt.font_face.as_deref().unwrap_or("+mn-lt");
+        let _ = write!(out, "<a:latin typeface=\"{}\"/>", escape(face));
         let _ = write!(
             out,
             "</a:defRPr></a:pPr><a:endParaRPr lang=\"en-US\"/></a:p></{p}:txPr>"

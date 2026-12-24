@@ -285,8 +285,8 @@ fn page_layout_fills_the_page_with_cells() {
     // (842 − 2 × 54) pt / 20 pt = 36 rows a page → rows 72..=107.
     let c = &pages[2]["cells"];
     assert_eq!((c["r0"].clone(), c["r1"].clone()), (json!(72), json!(107)));
-    // Across: as many columns as fit in 595 − 2 × 50.4 = 494.2 pt.
-    let g = e.geometry(0).unwrap().clone();
+    // Across: as many columns of the page as fit in 595 − 2 × 50.4 = 494.2 pt.
+    let g = e.print_geometry(0).unwrap();
     let (mut used, mut last) = (0.0, 0);
     for col in 0..100 {
         let w = g.col_width(col);
@@ -615,6 +615,32 @@ fn empty_pages_stand_beside_and_below_the_printed_ones() {
     );
     assert_eq!(p["pages"], json!(3));
     assert!(p["page"].is_object());
+}
+
+/// Default columns are 50.1 pt wide on the pages, not the 48 pt of the screen, for the layout
+/// of the pages, their drawing and the clicks on them.
+#[test]
+fn the_pages_have_the_columns_of_the_printer() {
+    let mut e = hundred_rows();
+    let r = run(&mut e, json!({ "cmd": "pageLayout", "sheet": 0 }));
+    let page = &r["pages"][0];
+    let m = page["margins"].as_array().unwrap();
+    let room = page["width"].as_f64().unwrap() - m[0].as_f64().unwrap() - m[1].as_f64().unwrap();
+    let runs = page["cells"]["colW"].as_array().unwrap();
+    let n: u64 = runs.iter().map(|r| r[0].as_u64().unwrap()).sum();
+    let w = runs[0][1].as_f64().unwrap();
+    assert!((w - 50.13).abs() < 0.05, "{w}");
+    assert_eq!(n, (room / w).floor() as u64);
+    // A click lands in the cell that is drawn there.
+    let (x, y) = (
+        page["cells"]["x"].as_f64().unwrap(),
+        page["cells"]["y"].as_f64().unwrap(),
+    );
+    let hit = run(
+        &mut e,
+        json!({ "cmd": "pageHit", "sheet": 0, "page": 0, "x": x + w * 8.98, "y": y + 1.0 }),
+    );
+    assert_eq!(hit["col"], json!(8));
 }
 
 /// A shape past the last cell with data is printed, on every page it reaches.

@@ -437,22 +437,27 @@ pub(super) fn read_effects(
         .unwrap_or_else(|| style_effects(style, cx.theme));
     let pt = |v: Option<i64>| v.unwrap_or(0) as f64 / EMU_PT;
     let color = |c: &Option<Color>| read_color(&c.clone().unwrap_or_else(|| Color::srgb(0)), cx);
+    let outer = |s: &OuterShadow| PaintEffect::Shadow {
+        inner: false,
+        color: color(&s.color),
+        size: s
+            .attrs
+            .iter()
+            .find(|(k, _)| k == "sx")
+            .and_then(|(_, v)| v.parse::<f64>().ok())
+            .map_or(100.0, |v| v / PCT),
+        blur: pt(s.blur_rad),
+        angle: degrees(s.dir.unwrap_or(0)),
+        distance: pt(s.dist),
+        perspective: read_perspective(&s.attrs),
+    };
     list.iter()
         .filter_map(|e| match e {
-            Effect::OuterShadow(s) => Some(PaintEffect::Shadow {
-                inner: false,
-                color: color(&s.color),
-                size: s
-                    .attrs
-                    .iter()
-                    .find(|(k, _)| k == "sx")
-                    .and_then(|(_, v)| v.parse::<f64>().ok())
-                    .map_or(100.0, |v| v / PCT),
-                blur: pt(s.blur_rad),
-                angle: degrees(s.dir.unwrap_or(0)),
-                distance: pt(s.dist),
-                perspective: read_perspective(&s.attrs),
-            }),
+            Effect::OuterShadow(s) => Some(outer(s)),
+            // §20.1.8.49 prstShdw: shown as the outer shadow it stands for.
+            Effect::Other(x) if x.local() == "prstShdw" => {
+                bo_pptx::preset_shadow::outer(x).map(|s| outer(&s))
+            }
             Effect::Glow(g) => Some(PaintEffect::Glow {
                 color: color(&g.color),
                 size: pt(g.rad),
@@ -927,6 +932,7 @@ pub(super) fn put_effect(list: &mut Vec<Effect>, e: &PaintEffect) -> R<()> {
                     &color_of(color)?,
                 )));
             set_effect(list, "a:outerShdw", None);
+            set_effect(list, "a:prstShdw", None);
             set_effect(list, "a:innerShdw", Some(x));
         }
         PaintEffect::Shadow {
@@ -969,8 +975,9 @@ pub(super) fn put_effect(list: &mut Vec<Effect>, e: &PaintEffect) -> R<()> {
             }
             attrs.push(("algn".into(), align.into()));
             attrs.push(("rotWithShape".into(), "0".into()));
-            set_effect(list, "a:innerShdw", None);
-            set_effect(list, "a:outerShdw", None);
+            for old in ["a:innerShdw", "a:outerShdw", "a:prstShdw"] {
+                set_effect(list, old, None);
+            }
             // §20.1.8.26: after blur, fill overlay, glow and inner shadow.
             let at = list
                 .iter()
@@ -1074,6 +1081,7 @@ pub(super) fn cmd_clear_effect(tx: &mut Tx<'_>, sel: &SlideSel, kind: EffectKind
         set_effect(l, name, None);
         if kind == EffectKind::Shadow {
             set_effect(l, "a:innerShdw", None);
+            set_effect(l, "a:prstShdw", None);
         }
         Ok(())
     })

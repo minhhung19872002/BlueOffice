@@ -12,6 +12,7 @@ use super::{
     effects_of, glow_of, shadow_of, soft_edged, to_segs, Ctx, Frame,
 };
 use crate::mesh3d::{polygons, View};
+use crate::three_d::Lit;
 use bo_drawingml::geom::{evaluate, Evaluated, Seg, ShapePath};
 use bo_model::picture_style::frac;
 use bo_model::slide::{Geometry, Picture};
@@ -23,6 +24,8 @@ use std::collections::BTreeMap;
 pub(super) struct ImageLook {
     /// §20.1.9.18 prstGeom the picture is cut to before its edge is lit.
     pub shape: Option<String>,
+    /// `lit=` token.
+    pub lit: Option<String>,
     /// `bevel=` token.
     pub bevel: Option<String>,
     /// The turned picture.
@@ -38,7 +41,7 @@ pub(super) struct Warp {
 
 impl ImageLook {
     pub fn is_plain(&self) -> bool {
-        self.bevel.is_none() && self.warp.is_none()
+        self.lit.is_none() && self.bevel.is_none() && self.warp.is_none()
     }
 
     /// Derived image id of `image`, cropped to `crop`, for a `w` × `h` box.
@@ -59,7 +62,7 @@ impl ImageLook {
         if crop.is_some() {
             push(format!("crop={l},{t},{r},{b}"));
         }
-        if let Some(t) = &self.bevel {
+        for t in [&self.lit, &self.bevel].into_iter().flatten() {
             push(t.clone());
         }
         if let Some(q) = &self.warp {
@@ -173,6 +176,11 @@ pub(super) fn draw_picture(
     let mut frame_geom = outset(&geom, border / 2.0, size);
     let mut outer = outset(&geom, border, size);
     if let Some(s) = &solid {
+        if s.lit != Lit::NONE {
+            let [r, g, b] = s.lit.gain.map(frac);
+            let (shine, alpha) = (frac(s.lit.shine), frac(s.lit.alpha));
+            look.lit = Some(format!("lit={r},{g},{b},{shine},{alpha}"));
+        }
         // The bevel starts at the outer edge of the border (measured): the picture has the rest.
         let rest = s.bevel.as_ref().map_or(0.0, |b| b.0 - border);
         if rest > 0.0 {

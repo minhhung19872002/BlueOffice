@@ -23,6 +23,7 @@ pub mod model3d;
 pub mod ole;
 pub mod pattern;
 mod pml;
+pub mod preset_shadow;
 mod read;
 mod render;
 mod shape_fx;

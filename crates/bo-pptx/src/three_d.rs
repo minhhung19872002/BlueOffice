@@ -40,6 +40,79 @@ pub(crate) struct Solid {
     pub light: V3,
     /// Specular strength and exponent of the material (0: matte).
     pub specular: (f64, f64),
+    /// What the light rig does to the front face.
+    pub lit: Lit,
+}
+
+/// A face seen from the front under a light rig: each channel times `gain`, plus `shine` (0..=1
+/// of white); `alpha` is the opacity of the material.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Lit {
+    pub gain: [f64; 3],
+    pub shine: f64,
+    pub alpha: f64,
+}
+
+impl Lit {
+    /// Nothing changes.
+    pub const NONE: Lit = Lit {
+        gain: [1.0; 3],
+        shine: 0.0,
+        alpha: 1.0,
+    };
+
+    /// §20.1.10.30 ST_LightRigType on a §20.1.10.50 ST_PresetMaterialType, measured on the
+    /// reference app with grey faces of 64, 128 and 192: the same for shapes and pictures and for
+    /// every `dir`, rotation of the rig and camera. (A shiny material seen from the side also
+    /// catches single lamps; that is not modelled.)
+    pub fn of(rig: &str, material: &str) -> Lit {
+        let gain = match rig {
+            "threePt" => [1.039; 3],
+            "twoPt" => [0.984; 3],
+            "soft" => [0.969; 3],
+            "harsh" => [0.834; 3],
+            "balanced" => [0.953; 3],
+            "flood" => [0.859; 3],
+            "morning" => [0.875, 0.85, 0.766],
+            "sunrise" => [0.844, 0.787, 0.662],
+            "sunset" => [0.859, 0.694, 0.537],
+            "chilly" => [1.0, 0.991, 1.047],
+            "freezing" => [0.672, 0.75, 0.875],
+            _ => [1.0; 3],
+        };
+        // Highlight in 1/255: warm matte, plastic, metal, soft metal, powder.
+        let shine = match rig {
+            "threePt" => [5.0, 2.0, 3.0, 14.0, 47.0],
+            "twoPt" => [6.0, 3.0, 4.0, 16.0, 35.0],
+            "soft" => [2.0, 1.0, 1.0, 6.0, 25.0],
+            "harsh" => [0.0, 0.0, 0.0, 0.0, 16.0],
+            "balanced" => [7.0, 4.0, 5.0, 17.0, 43.0],
+            "flood" => [0.0, 0.0, 0.0, 0.0, 22.0],
+            "contrasting" | "morning" | "glow" => [0.0, 0.0, 0.0, 0.0, 4.0],
+            "sunrise" | "sunset" | "freezing" => [0.0, 0.0, 0.0, 0.0, 3.0],
+            "chilly" => [0.0, 0.0, 0.0, 0.0, 2.0],
+            "flat" => [0.0, 0.0, 0.0, 0.0, 27.0],
+            "brightRoom" => [0.0, 0.0, 0.0, 0.0, 20.0],
+            _ => [0.0; 5],
+        };
+        let (shine, alpha) = match material {
+            // Not lit at all.
+            "flat" => return Lit::NONE,
+            "warmMatte" => (shine[0], 1.0),
+            "plastic" => (shine[1], 1.0),
+            "metal" => (shine[2], 1.0),
+            "softmetal" => (shine[3], 1.0),
+            "powder" => (shine[4], 1.0),
+            "translucentPowder" => (shine[4], 0.7),
+            "clear" => (0.0, 0.1),
+            _ => (0.0, 1.0),
+        };
+        Lit {
+            gain,
+            shine: shine / 255.0,
+            alpha,
+        }
+    }
 }
 
 impl Solid {
@@ -286,6 +359,9 @@ pub(crate) fn solid_of(extra: &[Extra]) -> Option<Solid> {
         contour_color: color_in(sp3d.and_then(|s| s.child("a:contourClr"))),
         light: light_vector(rig.and_then(|r| r.attr("dir")).unwrap_or("t")),
         specular: specular(material),
+        lit: rig
+            .and_then(|r| r.attr("rig"))
+            .map_or(Lit::NONE, |r| Lit::of(r, material)),
     })
 }
 

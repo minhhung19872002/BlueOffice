@@ -3015,11 +3015,7 @@ impl ReaderWindow {
         let panel = self.panel_rect;
         let thumb_w = self.px(self.thumb_w9());
         let thumb_gap = self.px(THUMB_GAP);
-        let thumb_top = if self.profile.is_none() {
-            self.px(marks9::THUMB_TOP) + self.px(4.0)
-        } else {
-            8.0
-        };
+        let thumb_top = self.px(marks9::THUMB_TOP) + self.px(4.0);
         let Some(t) = self.tabs.get_mut(self.active) else {
             return false;
         };
@@ -3871,7 +3867,7 @@ impl ReaderWindow {
         let list_top = r[1]
             + if panel == Panel::Bookmarks {
                 self.paint_bookmark_tools(p, r)
-            } else if panel == Panel::Pages && self.profile.is_none() {
+            } else if panel == Panel::Pages {
                 self.paint_thumb_tools9(p, r)
             } else {
                 self.px(40.0)

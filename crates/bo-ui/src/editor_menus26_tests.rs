@@ -301,7 +301,7 @@ fn the_thumbnail_menu_changes_the_page_it_was_opened_on() {
     };
     // Duplicate copies page 2, whatever the view shows.
     w.run("thumb26.org.duplicate", &Fixed);
-    assert_eq!(w.r.view().map(|v| v.page_count()), Some(4));
+    assert_eq!(w.r.view().map(crate::ReaderView::page_count), Some(4));
     assert_eq!(page(&w, 1), page(&w, 2));
     // The next ribbon command is for the current page again.
     w.run("org.rotateRight", &Fixed);
@@ -337,6 +337,31 @@ fn no_row_of_the_thumbnail_menu_is_dead() {
         }
     }
     assert_eq!(dead, Vec::<String>::new());
+}
+
+#[test]
+fn the_pages_panel_has_the_page_tools() {
+    let mut w = window(3);
+    w.r.show_pages26();
+    texts(&mut w);
+    let edits = |w: &EditorWindow| w.r.view().map(|v| v.doc().edit_count());
+    let press = |w: &mut EditorWindow, id: &str| {
+        let (x, y) = w.r.thumb_tool_point26(id).expect("tool");
+        w.handle(
+            Input::Press {
+                x,
+                y,
+                count: 1,
+                shift: false,
+            },
+            &Fixed,
+        );
+    };
+    let before = edits(&w);
+    press(&mut w, "org.rotateRight");
+    assert_ne!(edits(&w), before);
+    press(&mut w, "tool26.insert");
+    assert_eq!(w.r.menu_labels9().len(), 8);
 }
 
 #[test]

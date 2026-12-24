@@ -74,6 +74,13 @@ impl ReaderWindow {
         })
     }
 
+    /// The middle of tool `id` of the Pages panel (tests).
+    #[cfg(test)]
+    pub(crate) fn thumb_tool_point26(&self, id: &str) -> Option<(f32, f32)> {
+        let b = self.marks9.tools.iter().find(|t| t.0 == id)?.1;
+        Some((b[0] + b[2] / 2.0, b[1] + b[3] / 2.0))
+    }
+
     /// Page the thumbnail menu was opened on.
     pub(crate) fn thumb_page26(&self) -> Option<usize> {
         self.panels26.page.map(|p| p.0)

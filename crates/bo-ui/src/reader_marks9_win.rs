@@ -35,7 +35,7 @@ pub(crate) struct Marks9 {
     /// Index into [`THUMB_STEPS`] offset from the default.
     pub thumb_step: i32,
     /// Pages panel tool boxes.
-    tools: Vec<(&'static str, [f32; 4])>,
+    pub(super) tools: Vec<(&'static str, [f32; 4])>,
 }
 
 /// The list holding the item at `path` and its index there.

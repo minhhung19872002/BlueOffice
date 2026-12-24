@@ -91,6 +91,9 @@ pub(crate) struct Prefs {
     pub touch: bool,
     /// BlueEditor round 17. Organize › Rearrange asks before it moves the pages.
     pub ask_rearrange: bool,
+    /// Round 24: the user's own stamps and the favourites of the stamp palette.
+    pub stamps24: Vec<crate::editor_stamps12::Own>,
+    pub fav_stamps24: Vec<crate::editor_stamps12::Own>,
     /// BlueEditor round 20. Accessibility › Setup Assistant and Reading Option.
     pub access: Access20,
     /// The page last seen of documents, the latest first.
@@ -122,6 +125,11 @@ pub(crate) struct Access20 {
     pub required: usize,
     /// A document opens again at the page last seen.
     pub reopen: bool,
+    /// Round 24. Page text with smoothed edges; the text cursor in pages; reading aloud a
+    /// document without tags asks for the options first.
+    pub smooth_text: bool,
+    pub caret: bool,
+    pub ask_untagged: bool,
 }
 
 /// Sheet and text of the high contrast pairs. The text colours are a shade off the pure ones,
@@ -161,6 +169,9 @@ impl Default for Access20 {
             tint: 0,
             required: 0,
             reopen: true,
+            smooth_text: true,
+            caret: false,
+            ask_untagged: false,
         }
     }
 }
@@ -168,7 +179,7 @@ impl Default for Access20 {
 impl Access20 {
     fn to_text(&self) -> String {
         format!(
-            "accOrder={}\naccOverTags={}\naccWhole={}\naccLargeVisible={}\naccLarge={}\naccLayout={}\naccZoom={}\naccDark={}\naccPair={}\naccTint={}\naccRequired={}\naccReopen={}\n",
+            "accOrder={}\naccOverTags={}\naccWhole={}\naccLargeVisible={}\naccLarge={}\naccLayout={}\naccZoom={}\naccDark={}\naccPair={}\naccTint={}\naccRequired={}\naccReopen={}\naccRough={}\naccCaret={}\naccAskUntagged={}\n",
             self.order,
             u8::from(self.over_tags),
             u8::from(self.whole),
@@ -180,7 +191,10 @@ impl Access20 {
             self.pair,
             self.tint,
             self.required,
-            u8::from(self.reopen)
+            u8::from(self.reopen),
+            u8::from(!self.smooth_text),
+            u8::from(self.caret),
+            u8::from(self.ask_untagged)
         )
     }
 
@@ -198,6 +212,9 @@ impl Access20 {
             "accTint" => self.tint = v.parse().unwrap_or(0).min(TINTS.len() - 1),
             "accRequired" => self.required = v.parse().unwrap_or(0).min(TINTS.len() - 1),
             "accReopen" => self.reopen = v != "0",
+            "accRough" => self.smooth_text = v != "1",
+            "accCaret" => self.caret = v == "1",
+            "accAskUntagged" => self.ask_untagged = v == "1",
             _ => {}
         }
     }
@@ -227,6 +244,8 @@ impl Default for Prefs {
             quick: u8::MAX,
             touch: false,
             ask_rearrange: true,
+            stamps24: Vec::new(),
+            fav_stamps24: Vec::new(),
             access: Access20::default(),
             places: Vec::new(),
         }
@@ -261,6 +280,19 @@ impl Prefs {
             u8::from(self.ask_rearrange)
         ) + &self.access.to_text()
             + &self.places_text()
+            + &self.stamps_text24()
+    }
+
+    /// The user's own stamps and the favourites (round 24).
+    fn stamps_text24(&self) -> String {
+        let line = |k: &'static str| {
+            move |s: &crate::editor_stamps12::Own| {
+                format!("{k}={}\n", super::stamps24::stamp_text(s))
+            }
+        };
+        let own = self.stamps24.iter().map(line("stamp"));
+        own.chain(self.fav_stamps24.iter().map(line("favStamp")))
+            .collect()
     }
 
     fn places_text(&self) -> String {
@@ -277,6 +309,8 @@ impl Prefs {
             };
             let v = v.trim();
             match k.trim() {
+                "stamp" => p.stamps24.extend(super::stamps24::stamp_from(v)),
+                "favStamp" => p.fav_stamps24.extend(super::stamps24::stamp_from(v)),
                 "zoom" => p.zoom = ZOOMS.iter().position(|z| z.1 == v).unwrap_or(0),
                 "layout" => p.layout = LAYOUTS.iter().position(|z| z.1 == v).unwrap_or(0),
                 "author" => p.author = v.to_owned(),
@@ -317,9 +351,9 @@ pub(crate) struct PrefsDialog {
     /// Values being edited (applied by OK).
     edit: Prefs,
     /// Category shown.
-    page: usize,
+    pub(super) page: usize,
     rect: [f32; 4],
-    hits: Vec<([f32; 4], String)>,
+    pub(super) hits: Vec<([f32; 4], String)>,
 }
 
 /// State of the round 6 File additions.
@@ -350,7 +384,10 @@ mod prefs12;
 /// The category the dialog opens on.
 const FIRST_PAGE: usize = prefs12::FIRST;
 /// Rows drawn as check boxes.
-const CHECKS: [&str; 6] = [
+const CHECKS: [&str; 9] = [
+    "restoreView",
+    "oSmoothText",
+    "showCaret",
     "smooth",
     "formsHighlight",
     "fsEscape",
@@ -362,6 +399,9 @@ const CHECKS: [&str; 6] = [
 /// The check box of row `id`.
 fn check_mut<'a>(p: &'a mut Prefs, id: &str) -> Option<&'a mut bool> {
     Some(match id {
+        "restoreView" => &mut p.access.reopen,
+        "oSmoothText" => &mut p.access.smooth_text,
+        "showCaret" => &mut p.access.caret,
         "smooth" => &mut p.smooth,
         "formsHighlight" => &mut p.forms_highlight,
         "fsEscape" => &mut p.fs_escape,
@@ -554,6 +594,11 @@ impl ReaderWindow {
     pub(crate) fn set_access20(&mut self, a: Access20, highlight: bool) -> ReaderRequest {
         if !a.reopen {
             self.prefs6.prefs.places.clear();
+        }
+        if a.smooth_text != self.prefs6.prefs.access.smooth_text {
+            for t in &mut self.tabs {
+                t.view.redraw_pages();
+            }
         }
         self.prefs6.prefs.access = a;
         self.prefs6.prefs.forms_highlight = highlight;
@@ -862,7 +907,7 @@ impl ReaderWindow {
             }
             return Some(true);
         }
-        if !self.prefs6.caret || self.menu.is_some() || self.dialog.is_some() {
+        if !self.prefs6.caret || self.menu.is_some() || self.behind24() {
             return None;
         }
         match input {
@@ -897,7 +942,15 @@ impl ReaderWindow {
 
     fn prefs_ok(&mut self) {
         if let Some(d) = self.prefs6.dialog.take() {
+            if d.edit.access.smooth_text != self.text_smooth() {
+                for t in &mut self.tabs {
+                    t.view.redraw_pages();
+                }
+            }
             self.prefs6.prefs = d.edit;
+            if !self.prefs6.prefs.access.reopen {
+                self.prefs6.prefs.places.clear();
+            }
             self.apply_author();
             self.apply_prefs12();
             self.requests
@@ -983,6 +1036,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn every_check_box_has_a_setting() {
+        for id in CHECKS {
+            let mut p = Prefs::default();
+            let before = p.clone();
+            let on = check_mut(&mut p, id).unwrap_or_else(|| panic!("{id}"));
+            *on = !*on;
+            assert_ne!(p, before, "{id}");
+            assert_eq!(Prefs::from_text(&p.to_text()), p, "{id} is kept");
+        }
+    }
+
+    #[test]
     fn preferences_round_trip_as_text() {
         let p = Prefs {
             zoom: 3,
@@ -1014,8 +1079,13 @@ mod tests {
                 tint: 3,
                 required: 4,
                 reopen: false,
+                smooth_text: false,
+                caret: true,
+                ask_untagged: true,
             },
             places: vec![("D:/a=b|c.pdf".into(), 7)],
+            stamps24: vec![("Đã trả".into(), [1, 2, 0xf3], true, false)],
+            fav_stamps24: Vec::new(),
         };
         let t = p.to_text();
         assert!(t.contains("zoom=width") && t.contains("units=mm"));

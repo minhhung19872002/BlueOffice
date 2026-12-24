@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { runDocCommand } from './docRibbon';
 
 // Review display modes (DOC-REVIEW-001): change bars, balloons in the markup area,
 // comment icons, markup options and the docked change list.
@@ -36,7 +37,7 @@ test('markup modes: bars, balloons, icons, options and the change list', async (
   await newDocument(page);
   await page.keyboard.insertText('Hợp đồng số 1');
   await page.getByRole('tab', { name: 'Xem lại' }).click();
-  await cmd(page, 'review.trackChanges').click();
+  await runDocCommand(page, 'review.trackChanges');
   await focusText(page);
   // A tracked deletion ("1") and insertion ("2 bản").
   await page.keyboard.press('Backspace');
@@ -49,12 +50,12 @@ test('markup modes: bars, balloons, icons, options and the change list', async (
 
   // A comment opens the markup area with its balloon and connector.
   await page.keyboard.press('Control+a');
-  await cmd(page, 'review.newComment').click();
+  await runDocCommand(page, 'review.newComment');
   await page.getByTestId('comment-input').fill('Làm rõ số hợp đồng');
   await page.getByTestId('comment-add').click();
   await expect(page.getByTestId('comment')).toHaveCount(1);
   // Close the comments pane so it does not cover the markup area.
-  await cmd(page, 'review.comments').click();
+  await runDocCommand(page, 'review.comments');
   await expect(page.getByTestId('comments-pane')).toHaveCount(0);
   const balloon = page1(page).getByTestId('markup-balloon');
   await expect(balloon).toHaveCount(1);

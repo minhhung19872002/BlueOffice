@@ -498,6 +498,7 @@ pub fn write_pptx(pres: &Presentation) -> Result<Vec<u8>> {
     ct.overrides
         .retain(|(n, _)| present.contains(&n.to_ascii_lowercase()));
     pkg.set_content_types(&ct);
+    bo_opc::chart_style::complete(&mut pkg)?;
     Ok(pkg.write()?)
 }
 

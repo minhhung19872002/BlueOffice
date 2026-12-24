@@ -164,9 +164,10 @@ fn web_links_bookmarks_and_articles() {
     assert_eq!(w.tools.beads.len(), 2);
     w.handle(Input::Key(Key::Enter, Mods::default()), &Fixed);
     answer(&mut w, &["Bài viết"]);
+    let found = w.view().expect("v").doc().articles();
     assert_eq!(
-        w.view().expect("v").doc().articles(),
-        vec![("Bài viết".to_owned(), 2)]
+        (found[0].title.as_str(), found[0].beads.len()),
+        ("Bài viết", 2)
     );
 }
 

@@ -251,8 +251,7 @@ impl Type1 {
         self.glyphs.contains_key(name)
     }
 
-    /// Outline of glyph `name` in glyph space (y up).
-    pub(crate) fn outline(&self, name: &str) -> Option<Vec<PathSeg>> {
+    fn drawn(&self, name: &str) -> Option<Interp<'_>> {
         let cs = self.glyphs.get(name)?;
         let mut st = Interp {
             font: self,
@@ -262,12 +261,24 @@ impl Type1 {
             x: 0.0,
             y: 0.0,
             sbx: 0.0,
+            wx: 0.0,
             open: false,
             flex: None,
             seac: None,
             ops: 0,
         };
         st.run(cs, 0);
+        Some(st)
+    }
+
+    /// Advance width of glyph `name` in glyph space.
+    pub(crate) fn advance(&self, name: &str) -> Option<f32> {
+        self.drawn(name).map(|st| st.wx)
+    }
+
+    /// Outline of glyph `name` in glyph space (y up).
+    pub(crate) fn outline(&self, name: &str) -> Option<Vec<PathSeg>> {
+        let mut st = self.drawn(name)?;
         let mut out = std::mem::take(&mut st.out);
         if st.open {
             out.push(PathSeg::Z);
@@ -305,6 +316,8 @@ struct Interp<'a> {
     x: f32,
     y: f32,
     sbx: f32,
+    /// Advance width (`hsbw`, `sbw`).
+    wx: f32,
     open: bool,
     flex: Option<Vec<(f32, f32)>>,
     seac: Option<[f32; 5]>,
@@ -397,12 +410,14 @@ impl Interp<'_> {
                         13 => {
                             // hsbw sbx wx
                             self.sbx = a(0);
+                            self.wx = a(1);
                             self.x = a(0);
                             self.y = 0.0;
                         }
                         1207 => {
                             // sbw sbx sby wx wy
                             self.sbx = a(0);
+                            self.wx = a(2);
                             self.x = a(0);
                             self.y = a(1);
                         }

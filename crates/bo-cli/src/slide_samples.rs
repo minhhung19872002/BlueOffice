@@ -652,6 +652,9 @@ fn build(slides: &[SlideSpec], extra_parts: &Parts, th: ThemeSpec) -> Vec<u8> {
         ct.set_override(&n, &t);
     }
     pkg.set_content_types(&ct);
+    if bo_opc::chart_style::complete(&mut pkg).is_err() {
+        return Vec::new();
+    }
     pkg.write().unwrap_or_default()
 }
 

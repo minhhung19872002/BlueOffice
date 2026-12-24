@@ -29,15 +29,15 @@ const GAP_Y: f32 = 26.0;
 const GREEN: [u8; 3] = [0x1F, 0x7A, 0x4D];
 const BLUE: [u8; 3] = [0x1E, 0x50, 0xB4];
 const RED: [u8; 3] = [0xB8, 0x2E, 0x2E];
-const TEAL: [u8; 3] = [0x1B, 0x8A, 0x78];
+const TEAL: [u8; 3] = [0x18, 0x82, 0x71];
 
 /// A palette stamp owned: title, colour, filled, dynamic.
 pub(crate) type Own = (String, [u8; 3], bool, bool);
 
 /// A stamp of the palette: title, colour, filled, dynamic (who and when on a second line).
-type Def = (&'static str, [u8; 3], bool, bool);
+pub(crate) type Def = (&'static str, [u8; 3], bool, bool);
 
-const DYNAMIC: [Def; 5] = [
+pub(crate) const DYNAMIC: [Def; 5] = [
     ("Approved", GREEN, false, true),
     ("Revised", BLUE, false, true),
     ("Reviewed", BLUE, false, true),
@@ -45,7 +45,7 @@ const DYNAMIC: [Def; 5] = [
     ("Confidential", RED, false, true),
 ];
 
-const SIGN_HERE: [Def; 5] = [
+pub(crate) const SIGN_HERE: [Def; 5] = [
     ("Accepted", TEAL, true, false),
     ("Witness", TEAL, true, false),
     ("Sign Here", TEAL, true, false),
@@ -468,7 +468,7 @@ impl EditorWindow {
 
 /// One palette cell: our own stamp drawing (a rounded frame, or a filled band) with the title
 /// in capitals and, for dynamic stamps, a small "name, date" line.
-fn paint_stamp_cell(
+pub(crate) fn paint_stamp_cell(
     p: &mut dyn Painter,
     c: [f32; 4],
     title: &str,

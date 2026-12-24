@@ -477,6 +477,83 @@ pub fn common_name(subject: &str) -> String {
         .map_or_else(|| subject.to_owned(), str::to_owned)
 }
 
+/// What a certificate says, for people to check it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CertificateInfo {
+    /// Subject (RFC 4514).
+    pub subject: String,
+    /// Issuer (RFC 4514).
+    pub issuer: String,
+    /// Serial number, hexadecimal.
+    pub serial: String,
+    /// Start of the validity, Unix seconds (RFC 5280 §4.1.2.5).
+    pub not_before: u64,
+    /// End of the validity, Unix seconds.
+    pub not_after: u64,
+    /// SHA-256 of the DER certificate, `AB:CD:…`.
+    pub fingerprint: String,
+    /// Key usages (RFC 5280 §4.2.1.3) by their ASN.1 names; empty: not restricted.
+    pub usages: Vec<&'static str>,
+    /// May issue certificates (basicConstraints cA, §4.2.1.9).
+    pub ca: bool,
+}
+
+/// Reads [`CertificateInfo`] from a DER certificate, `None` when it does not parse.
+#[must_use]
+pub fn certificate_info(der: &[u8]) -> Option<CertificateInfo> {
+    let c = Certificate::from_der(der).ok()?;
+    let t = &c.tbs_certificate;
+    let hex = |bytes: &[u8], sep: &str| {
+        let v: Vec<String> = bytes.iter().map(|b| format!("{b:02X}")).collect();
+        v.join(sep)
+    };
+    let mut usages = Vec::new();
+    if let Ok(Some((_, ku))) = t.get::<KeyUsage>() {
+        for (on, name) in [
+            (ku.digital_signature(), "digitalSignature"),
+            (ku.non_repudiation(), "nonRepudiation"),
+            (ku.key_encipherment(), "keyEncipherment"),
+            (ku.data_encipherment(), "dataEncipherment"),
+            (ku.key_agreement(), "keyAgreement"),
+            (ku.key_cert_sign(), "keyCertSign"),
+            (ku.crl_sign(), "cRLSign"),
+        ] {
+            if on {
+                usages.push(name);
+            }
+        }
+    }
+    Some(CertificateInfo {
+        subject: subject(&c),
+        issuer: t.issuer.to_string(),
+        serial: hex(t.serial_number.as_bytes(), ""),
+        not_before: t.validity.not_before.to_unix_duration().as_secs(),
+        not_after: t.validity.not_after.to_unix_duration().as_secs(),
+        fingerprint: hex(&crate::sha256(der), ":"),
+        usages,
+        ca: t
+            .get::<BasicConstraints>()
+            .ok()
+            .flatten()
+            .is_some_and(|(_, b)| b.ca),
+    })
+}
+
+/// The certificates (DER) of a `.cer` / `.crt` / `.der` / `.pem` file; none when it holds no
+/// certificate.
+#[must_use]
+pub fn certificates_in_file(data: &[u8]) -> Vec<Vec<u8>> {
+    let all = match std::str::from_utf8(data) {
+        Ok(text) if text.contains("-----BEGIN CERTIFICATE-----") => {
+            pem_blocks(text, "CERTIFICATE").unwrap_or_default()
+        }
+        _ => vec![data.to_vec()],
+    };
+    all.into_iter()
+        .filter(|d| Certificate::from_der(d).is_ok())
+        .collect()
+}
+
 /// Checks `child`'s signature with `issuer`'s public key.
 fn signed_by(child: &Certificate, issuer: &Certificate) -> std::result::Result<(), ChainProblem> {
     let alg = HashAlg::from_signature_oid(child.signature_algorithm.oid).map_err(|_| {

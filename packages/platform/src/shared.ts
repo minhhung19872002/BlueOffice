@@ -1,5 +1,6 @@
 /** Implementations shared by web and desktop. */
 import { variantMime } from './fileVariants';
+import { FileSaveError, pathName } from './saveTarget';
 import type {
   AuthSession,
   ClipboardAccess,
@@ -9,6 +10,7 @@ import type {
   FileAccess,
   MessageBus,
   OfflineCache,
+  OpenedFile,
   PreferenceStore,
   RecentFile,
   StoredDocument,
@@ -233,25 +235,34 @@ export class FileAccessStorage implements DocumentStorage {
   ) {}
   async open(_ref?: DocumentRef): Promise<StoredDocument | null> {
     const f = await this.files.openFile(this.accept);
-    if (!f) return null;
+    return f ? this.stored(f.path ?? f.name, f.name, f.bytes) : null;
+  }
+  adopt(file: OpenedFile): StoredDocument | null {
+    return file.path ? this.stored(file.path, file.name, file.bytes) : null;
+  }
+  private stored(id: string, name: string, bytes: Uint8Array): StoredDocument {
     return {
-      ref: { provider: this.id, id: f.path ?? f.name, name: f.name },
-      bytes: f.bytes,
+      ref: { provider: this.id, id, name },
+      bytes,
       permissions: { edit: true, download: true, share: false },
     };
   }
   async save(doc: StoredDocument, bytes: Uint8Array): Promise<StoredDocument> {
-    const saved = await this.files.saveFile(bytes, doc.ref.name, mimeFor(doc.ref.name));
-    return { ...doc, bytes, ref: { ...doc.ref, id: saved ?? doc.ref.id } };
+    // Over the open file where the host can write there, else through the file dialog.
+    if (this.files.replaceFile && /[\\/]/.test(doc.ref.id)) {
+      const r = await this.files.replaceFile(doc.ref.id, bytes);
+      if (r !== 'saved') throw new FileSaveError(r);
+      return { ...doc, bytes };
+    }
+    const saved = await this.saveAs(doc.ref.name, bytes);
+    if (!saved) throw new FileSaveError('cancelled');
+    return saved;
   }
   async saveAs(name: string, bytes: Uint8Array): Promise<StoredDocument | null> {
     const saved = await this.files.saveFile(bytes, name, mimeFor(name));
     if (!saved) return null;
-    return {
-      ref: { provider: this.id, id: saved, name },
-      bytes,
-      permissions: { edit: true, download: true, share: false },
-    };
+    // The user may have typed another name in the dialog.
+    return this.stored(saved, /[\\/]/.test(saved) ? pathName(saved) : name, bytes);
   }
 }
 

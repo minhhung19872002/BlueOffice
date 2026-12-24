@@ -191,6 +191,8 @@ export interface RibbonTab {
    * the regular tabs under the context's header label, and activated when it appears.
    */
   context?: RibbonContext;
+  /** Counts the objects drawn: a higher number activates the contextual tab again. */
+  occasion?: number;
 }
 
 /** Ribbon strings (from i18n, see `ribbonLabels`). */
@@ -571,7 +573,8 @@ function itemsClass(g: RibbonGroup): string {
   if (g.items.some((i) => i.row)) return styles.twoRows ?? '';
   // A custom control with a size (an icon-only dropdown, a large dropdown button) sits with
   // the group's buttons and small-button columns.
-  if (g.items.some((i) => i.render && !i.size)) return styles.mixed ?? '';
+  if (g.items.some((i) => i.render && !i.size))
+    return `${styles.mixed ?? ''} ${g.grow ? (styles.growing ?? '') : ''}`.trim();
   if (g.items.length > 3 && g.items.every((i) => i.size === 'small')) return styles.compact ?? '';
   return '';
 }
@@ -1013,7 +1016,9 @@ function sameTracker(a: ContextTracker, b: ContextTracker): boolean {
   return (
     a.lastPlain === b.lastPlain &&
     a.present.length === b.present.length &&
-    a.present.every((c, i) => c === b.present[i])
+    a.present.every(
+      (c, i) => c === b.present[i] && (a.occasions?.[c] ?? 0) === (b.occasions?.[c] ?? 0),
+    )
   );
 }
 

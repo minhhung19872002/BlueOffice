@@ -1150,3 +1150,86 @@ Còn khác ở thẻ Help: không có Support Center, Plug-Ins, Register.
 Còn lại: ZapfDingbats không có Segoe UI Symbol thì chỉ hiện 3 trong số các hình thử.
 
 Ảnh: `reader-standard14`.
+
+## Vòng 24 (2026-12-24): so từng menu với bản đối chiếu
+
+Hai cửa sổ 1500 × 1102 px, thông điệp gửi riêng vào từng cửa sổ, tệp nháp. Nút trên bảy thẻ ribbon đã khớp từ vòng 18; khác biệt nằm trong
+menu thả và menu chuột phải. Bản đối chiếu là trình đọc nên không có thẻ Accessibility. Thanh trạng thái, bốn bảng bên trái, menu chuột phải
+trên trang và trên hình thu nhỏ, cột trái của trang File: cùng lệnh (File có thêm "Add a place", nơi lưu trực tuyến, không làm).
+
+| Chỗ | Bản đối chiếu | BlueReader trước vòng này |
+|---|---|---|
+| Chuột phải trên thẻ tài liệu | Close Tab, Close all tabs, Close Others / Left / Right, Copy Path, Open Containing Folder, Print Current Tab / All Tabs, nhóm thẻ ngang / dọc | không có menu |
+| Comment › Stamp | bảng hình: Dynamic (5), Standard (12), Sign Here (5) | danh sách 8 tên |
+| Comment › Custom Stamp | Create, Create Dynamic, Manage, Paste Clipboard Image, Show Palette, Set Favorite | chỉ "từ tệp ảnh" |
+| Comment › Drawing | có Cloud; Rectangle, Oval, Polygon, Cloud, Arrow, Line, PolyLine; có hình | thiếu Cloud, thứ tự khác, không hình |
+| Comment › Measure | Distance, Perimeter, Area of Polygon, Area of Circle | thiếu Area of Circle |
+| Comment › Export | All Comments, Selected Comments, Highlighted Text | FDF / XFDF |
+| Comment › Manage Comments | Comments ▸ Show / Hide All; Popup Notes ▸ Open / Close All | Properties, Comment list |
+| Home › Zoom, Page Fit, Rotate | Zoom In / Out ở đầu; Fit Visible; Rotate Left trước; có hình | thiếu Zoom In / Out, Fit Visible |
+| View › Read | Read ▸ (Activate, Current Page, From Current Page, Stop), Speed ▸, Volume ▸, Pause | một danh sách phẳng, không có âm lượng |
+| View › View Setting | Page Display ▸ (Guides, Rulers, Line Weights), Navigation Panels ▸ (8 bảng, ẩn, đặt lại), Status Bar ▸ (hiện, tự ẩn, ẩn) | danh sách phẳng 10 dòng, không có Line Weights và Status Bar |
+| Form › Form to sheet | Append to an Existing Sheet, Combine Forms | thiếu Append |
+| Protect › Sign & Certify | Place Signature, Sign Document, Digital IDs, Trusted Certificates | chỉ Place Signature |
+| Share › Email | Current Tab, All Open Tabs | gửi ngay một tệp |
+
+### Đã làm trong vòng này
+
+Menu có hình và menu con như bảng trên: thẻ tài liệu (chuột phải), Drawing (thêm Cloud), Measure (Area of Circle), Zoom / Page Fit /
+Rotate, Read, View Setting, Export, Manage Comments, Form to sheet (Append), Email (tệp này / mọi tệp đang mở). Bảng con dấu
+Dynamic / Standard / Sign Here / của tôi / hay dùng; tạo, tạo dấu động, quản lý, dán ảnh. Thanh trạng thái hiện, tự ẩn, ẩn.
+Con trỏ chữ trong trang (mũi tên, Home / End, Ctrl, Shift để chọn), chữ không khử răng cưa, mở lại đúng trang xem lần trước
+(Preferences › Documents; mặc định **bật**, bản đối chiếu mặc định tắt). Con trỏ chữ bật ở Preferences › Accessibility, khử răng cưa ở
+Page Display › Smooth text (trước đây xám). Dòng đang chọn trong menu tô nền sau hình `#D8DBE5` như bản đối chiếu, không còn khung và dấu
+tích. Hình là nét vẽ riêng.
+
+Lỗi thấy khi mở ứng dụng, đã sửa: mũi tên cạnh nút Split không bấm được (vùng bấm dừng ở mép nút, cả BlueEditor); hình Rotate Left và
+Rotate Right bị đổi chỗ (cả BlueEditor); menu Zoom thiếu đường kẻ; khi một panel bên đang mở, các dòng Share, Skins, Preferences của trang File không bấm được (panel nằm dưới
+nhận mất cú bấm), danh mục trong hộp Preferences cũng vậy. Nay trang và panel không nhận thao tác khi có hộp thoại hay trang File ở trên.
+
+Đã thử trong ứng dụng: đặt con dấu, ẩn thanh trạng thái, menu con, mở lại trang cuối, con trỏ chữ bằng phím mũi tên, tắt khử răng cưa
+(vùng chữ còn 5 màu thay vì 475). Chỉ có test tự động, chưa thấy trong ứng dụng: chọn chữ bằng Shift + mũi tên, gửi thư mọi tệp đang mở.
+
+### Còn khác
+
+| Chỗ | Lý do |
+|---|---|
+| Nhóm thẻ ngang / dọc, Print All Tabs | chưa có |
+| Protect: Digital IDs, Trusted Certificates | chưa có |
+| Bảng Digital Signatures và Articles | chưa có |
+| View › Read › "Activate Read" | chế độ riêng của bản đối chiếu, chưa làm |
+| Form › Combine Forms | cả hai chọn thư mục (vòng 24 ghi nhầm là ta chọn tệp) |
+| Export comments | ta giữ thêm dòng XFDF |
+| "Add a place" và các mục trực tuyến | không làm |
+
+## Vòng 25 (2026-12-24): ký số, ID số, chứng thư tin cậy, nhóm thẻ
+
+- **Protect › Sign & Certify** (`pdf_ids25.rs`, `reader_ids25_win.rs`, dùng chung với BlueEditor, chữ ký do `bo-sign` làm): Place Signature,
+  Sign Document (xám khi không có ô chữ ký trống), Digital IDs, Trusted Certificates, đúng bốn dòng của bản đối chiếu.
+  Certify (hiện / ẩn) chỉ có trong menu của BlueEditor. ID số lấy từ tệp .p12 / .pfx hoặc token PKCS#11; mục trong danh sách chỉ giữ đường dẫn tệp hay mã token và chứng thư công khai,
+  không giữ khoá hay mật khẩu. Mật khẩu hiện thành dấu chấm (cả các hộp mật khẩu cũ) và bị xoá khỏi bộ nhớ sau khi dùng.
+- **Chứng thư tin cậy** là danh sách riêng của người dùng trong ứng dụng, không đụng kho Windows. Khi thêm, hộp hỏi hiện chủ thể, đơn vị cấp, thời hạn,
+  dấu vân tay SHA-256; Enter không đồng ý thay. Chữ ký nguyên vẹn nhưng chưa biết người ký hiện màu hổ phách, không hiện "hợp lệ".
+- **Bảng Digital Signatures**: tự hiện khi tệp có chữ ký, hoặc mở ở View Setting › Navigation Panels. Liệt kê chữ ký và ô chưa ký (bấm để ký).
+- **Thẻ tài liệu** (`reader_groups25_win.rs`, cả BlueEditor): New Horizontal / Vertical Tab Group, Move to Next / Previous, Move All, kéo thanh giữa;
+  thẻ của nhóm đang dùng tô màu nhấn, chữ trắng. Print All Tabs in mọi thẻ trong hàng với một lần đặt máy in.
+- **View › Read › Activate Read**: các dòng khác chỉ bấm được sau khi bật. Bảng Comments trống: nút xám và câu "This document has no comments.";
+  bảng Bookmarks trống: ba nút xám. **Bảng Articles**: mỗi bài một dòng, bấm để tới phần đầu, bấm tiếp tới phần sau.
+- **Tệp có mật khẩu**: BlueReader nay hỏi mật khẩu (trước chỉ báo không mở được).
+- Form › Combine Forms chọn thư mục như bản đối chiếu; dòng ghi sai ở vòng 24 đã sửa.
+
+Khác bản đối chiếu hoặc chưa kiểm:
+
+| Chỗ | Ghi chú |
+|---|---|
+| Place Signature | thứ tự kéo ô rồi mới hiện hộp ký lấy theo tài liệu hướng dẫn công khai, không đo, để không hiện ID của chủ máy |
+| Tạo ID tự ký | không có |
+| Bảng Bookmarks trống | ta giữ chữ "No bookmarks", bản đối chiếu để trống |
+| Token | chỉ thử nhánh lỗi, chưa thử token thật |
+| Start khi đang chia nhóm | trang Start chiếm cả cửa sổ; bản đối chiếu giữ trong nhóm đầu |
+| Activate Read | chỉ đo menu, không bật trên bản đối chiếu để máy không đọc to |
+| Nút ▾ của hàng thẻ | bản đối chiếu có ở mỗi nhóm, ta có một nút chung ở bên phải |
+
+Lỗi chỉ thấy khi mở ứng dụng, đã sửa kèm test: bấm dòng trong bảng Digital Signatures không có tác dụng; bản đã ký vừa lưu vẫn mở như tệp chưa lưu
+(nay mở chính tệp đã lưu, bỏ lưu thì không mở; Time Stamp Document cũng vậy); khung của chữ ký đang chọn và nút Validate còn lại khi sang thẻ khác;
+bảng chữ ký của nhóm không có tiêu điểm bị trống.

@@ -431,6 +431,7 @@ impl Session {
         let (bs, be) = fields::bookmark_xml(id, &name);
         let field = FormField::new(k, Some(name));
         let text = field.is_text();
+        self.leave_floating_object();
         self.edit(|tx, sel| {
             let (a, b) = sel.ordered();
             let at = tx.delete_range(a, b)?;

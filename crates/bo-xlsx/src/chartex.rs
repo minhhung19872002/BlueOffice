@@ -452,10 +452,10 @@ pub fn chartex_space_xml_with(chart: &Chart, external: Option<&str>) -> String {
                 out.push_str("<cx:layoutPr><cx:binning intervalClosed=\"r\">");
                 match plot.and_then(|p| p.style.as_deref()) {
                     Some(st) if st.starts_with("count:") => {
-                        let _ = write!(out, "<cx:binCount>{}</cx:binCount>", &st[6..]);
+                        let _ = write!(out, "<cx:binCount val=\"{}\"/>", &st[6..]);
                     }
                     Some(st) if st.starts_with("size:") => {
-                        let _ = write!(out, "<cx:binSize>{}</cx:binSize>", &st[5..]);
+                        let _ = write!(out, "<cx:binSize val=\"{}\"/>", &st[5..]);
                     }
                     _ => {}
                 }
@@ -465,13 +465,13 @@ pub fn chartex_space_xml_with(chart: &Chart, external: Option<&str>) -> String {
             _ => {}
         }
         if matches!(kind, ChartKind::Pareto) {
-            out.push_str("<cx:axisId>0</cx:axisId><cx:axisId>1</cx:axisId>");
+            out.push_str("<cx:axisId val=\"1\"/>");
         }
         out.push_str("</cx:series>");
         if kind == ChartKind::Pareto {
             let _ = write!(
                 out,
-                "<cx:series layoutId=\"paretoLine\" ownerIdx=\"{i}\" uniqueId=\"{{B1E50FF4-0000-4000-8000-{i:012X}}}\"><cx:axisId>2</cx:axisId></cx:series>"
+                "<cx:series layoutId=\"paretoLine\" ownerIdx=\"{i}\" uniqueId=\"{{B1E50FF4-0000-4000-8000-{i:012X}}}\"><cx:axisId val=\"2\"/></cx:series>"
             );
         }
     }

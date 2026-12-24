@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 // Responsive ribbon: at every common window width, on every tab of the three apps,
 // ribbon controls never overlap, stay inside the panel and nothing scrolls
 // horizontally (groups collapse instead — packages/ui/src/ribbonLayout.ts).
-const widths = [1600, 1280, 1024, 800];
+const widths = [1920, 1600, 1280, 1024, 800];
 const apps = [
   {
     path: '/doc',

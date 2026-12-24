@@ -14,7 +14,9 @@ import {
   openHosted,
   serverBase,
   wantsChrome,
+  keepHostToken,
   wopiMessenger,
+  type TokenKeeper,
   RenameError,
   type DirtyState,
   type FetchLike,
@@ -330,7 +332,8 @@ const WOPI_SESSION_KEY = 'blueoffice.wopi.session';
 
 /**
  * Editor opened by a WOPI host page: the host POSTed its token to the server, which created the
- * session and left it in `sessionStorage` (the host token never reaches this page). No SDK
+ * session and left it in `sessionStorage`. This page only passes on a renewed token (see
+ * `keepHostToken`) and never stores one. No SDK
  * handshake: a WOPI host does not speak `@blueoffice/editor-sdk`.
  */
 async function wopiEmbed(platform: Platform): Promise<void> {
@@ -341,12 +344,16 @@ async function wopiEmbed(platform: Platform): Promise<void> {
     say(hostedText(language, 'wopiNoSession'));
     return;
   }
+  let tokens: TokenKeeper | null = null;
   try {
     const h = await openHosted({
       platform,
       language,
       api,
       base: api || window.location.href,
+      onSaveError: (e) => {
+        if (e instanceof Error && e.message === 'session.save 401') tokens?.ask();
+      },
       ref: { host: session.host ?? 'wopi', fileId: session.file.id, accessToken: '' },
       session,
       fetchImpl,
@@ -358,6 +365,13 @@ async function wopiEmbed(platform: Platform): Promise<void> {
     // WOPI PostMessage (CheckFileInfo PostMessageOrigin): loaded, Close, Share, Versions, rename, first edit.
     const pm = session.postMessage ?? null;
     const host = pm ? wopiMessenger(pm, window.parent, window) : null;
+    // A document open for longer than the host token lives gets a new one without a reload.
+    if (host) {
+      tokens = keepHostToken({ api, session, messenger: host, fetchImpl });
+      h.client?.on('control', (m) => {
+        if (m.type === 'save-error' && m.reason === 'token-expired') tokens?.ask();
+      });
+    }
     const chrome = {
       showClose: !!pm?.close,
       showShare: !!pm?.sharing,

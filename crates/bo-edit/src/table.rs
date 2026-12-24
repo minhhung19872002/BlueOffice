@@ -137,6 +137,20 @@ pub struct BorderEdges {
     pub tr2bl: Option<BorderPen>,
 }
 
+/// A side of a cell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CellEdge {
+    /// Top side.
+    Top,
+    /// Left side.
+    Left,
+    /// Bottom side.
+    Bottom,
+    /// Right side.
+    Right,
+}
+
 /// A table editing command.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(
@@ -210,6 +224,12 @@ pub enum TableEdit {
         /// The line (`None` removes it).
         #[serde(default)]
         pen: Option<BorderPen>,
+    },
+    /// Take away one side of each selected cell (the eraser on an outer line); the other sides
+    /// stay (§17.4.66 tcBorders).
+    ClearEdge {
+        /// The side.
+        edge: CellEdge,
     },
     /// Apply a border preset to the table (`w:tblBorders`).
     Borders {
@@ -1476,6 +1496,26 @@ impl Session {
                     }
                 }
             }
+            TableEdit::ClearEdge { edge } => {
+                for r in r0..=r1 {
+                    for g in g0..=g1 {
+                        let Some(i) = cell_covering(&t.rows[r], g) else {
+                            continue;
+                        };
+                        let b = t.rows[r].cells[i]
+                            .props
+                            .borders
+                            .get_or_insert_with(Borders::default);
+                        let side = match edge {
+                            CellEdge::Top => &mut b.top,
+                            CellEdge::Left => &mut b.left,
+                            CellEdge::Bottom => &mut b.bottom,
+                            CellEdge::Right => &mut b.right,
+                        };
+                        *side = Some(nil_border());
+                    }
+                }
+            }
             TableEdit::SetBorders { cells, edges } => {
                 let BorderEdges {
                     top,
@@ -1547,6 +1587,22 @@ impl Session {
         }
         if !remove_table && t == old {
             return Ok(self.selection);
+        }
+        // Formatting (borders, sizes, options…) leaves the caret or the selected cells as they
+        // are; only what moves cells or text puts the caret in a cell.
+        if !matches!(
+            cmd,
+            TableEdit::InsertRow { .. }
+                | TableEdit::InsertColumn { .. }
+                | TableEdit::InsertCell { .. }
+                | TableEdit::DeleteRow
+                | TableEdit::DeleteColumn
+                | TableEdit::DeleteCell
+                | TableEdit::MergeCells
+                | TableEdit::SplitCell
+                | TableEdit::Sort { .. }
+        ) {
+            caret = None;
         }
         let container = at.container.clone();
         let index = at.index;

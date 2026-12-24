@@ -85,6 +85,8 @@ import type {
 import {
   ARRAY_PART,
   PASSWORD_REQUIRED,
+  SaveFile,
+  replaceMessage,
   SECURITY_ERRORS,
   SHEET_PROTECTED,
   THEME_MIME,
@@ -1292,13 +1294,15 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
   const [trainingOpen, setTrainingOpen] = useState(false);
   useCommandSearchShortcut(() => setSearchOpen(true));
   const load = useCallback(
-    async (start: () => Promise<WorkbookInfo>, name: string) => {
+    async (start: () => Promise<WorkbookInfo>, name: string): Promise<boolean> => {
       const ticket = loadTicket.next();
       try {
         await null;
         setLoading(true);
         const wb = await start();
-        if (loadTicket.isLatest(ticket)) loaded(wb, name);
+        const latest = loadTicket.isLatest(ticket);
+        if (latest) loaded(wb, name);
+        return latest;
       } finally {
         if (loadTicket.isLatest(ticket)) setLoading(false);
       }
@@ -1325,7 +1329,9 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
           fromTemplate = true;
           shown = plan.name;
           return { ...wb, name: plan.name, variant: plan.saveAs };
-        }, f.name).then(() => {
+        }, f.name).then((isShown) => {
+          // Only when this file is the one shown (a later load may have replaced it).
+          if (isShown) saveState.file.opened(fromTemplate ? null : f.path);
           if (fromTemplate) {
             setFileName(shown);
             setStatus(t('fileVariants.fromTemplate', { name: f.name }));
@@ -3343,6 +3349,16 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
 
   // ------------------------------------------------------------- commands
 
+  /** The workbook was written: the name chosen in the file dialog, and where it is. */
+  const showSaved = useCallback(
+    (saved: { path: string; name: string }) => {
+      setFileName(saved.name);
+      platform.window.setTitle(`${saved.name} — ${t('app.sheet')}`);
+      setStatus(t('sheetEditor.saved', { name: saved.path }));
+    },
+    [platform, t],
+  );
+
   /** Save as the type picked in the "Save as" dialog (CORE-FMT-001). */
   const saveAsTypeChosen = useCallback(
     async (ext: string) => {
@@ -3355,15 +3371,16 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
             fileName.replace(/\.[^.]+$/, '') || t('sheetEditor.untitled'),
             'ods',
           );
-          const saved = await platform.files.saveFile(
+          const saved = await saveState.file.save(
+            platform.files,
             await host.save('ods', sheet),
             name,
             mimeFor(name),
+            { as: true },
           );
           if (saved) {
             saveState.saved(true);
-            setFileName(name);
-            setStatus(t('sheetEditor.saved', { name: saved }));
+            showSaved(saved);
           }
           return;
         }
@@ -3372,20 +3389,22 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         const name = withExtension(fileName || t('sheetEditor.untitled'), ext);
         setFileName(name);
         await refreshInfo();
-        const saved = await platform.files.saveFile(
+        const saved = await saveState.file.save(
+          platform.files,
           await host.save('xlsx', sheet),
           name,
           mimeFor(name),
+          { as: true },
         );
         if (saved) {
           saveState.saved(false);
-          setStatus(t('sheetEditor.saved', { name: saved }));
+          showSaved(saved);
         }
       } catch (e) {
         fail(e);
       }
     },
-    [host, fileName, t, refreshInfo, platform, sheet, fail, saveState],
+    [host, fileName, t, refreshInfo, platform, sheet, fail, saveState, showSaved],
   );
 
   const [shortcutsShown, setShortcutsShown] = useState(false);
@@ -3552,10 +3571,16 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       const name = ods
         ? withExtension(baseName(), 'ods')
         : saveName(baseName(), variant ?? info?.variant, 'xlsx');
-      const saved = await platform.files.saveFile(bytes, name, mimeFor(name) || XLSX_MIME);
+      const saved = await saveState.file.save(
+        platform.files,
+        bytes,
+        name,
+        mimeFor(name) || XLSX_MIME,
+        { notify: (reason) => setStatus(t(replaceMessage(reason))) },
+      );
       if (saved) {
         saveState.saved(ods);
-        setStatus(t('sheetEditor.saved', { name: saved }));
+        showSaved(saved);
       }
     };
     add('file.save', (s) => saveWorkbook(s), { shortcut: 'Ctrl+S', ...has });
@@ -5392,6 +5417,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     modelPivot,
     runAutoSum,
     zoom,
+    showSaved,
   ]);
 
   // Add-ins of the organisation catalogue (CORE-ADDIN-001): ribbon commands, task panes.
@@ -10579,12 +10605,15 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
  * (BlueAdmin policy) after asking; one last saved as OpenDocument keeps that type.
  */
 class SaveTarget {
+  /** The file the workbook belongs to. */
+  readonly file = new SaveFile();
   untitled = true;
   ods = false;
   /** A new workbook (`untitled`) or an opened file. */
   reset(untitled: boolean): void {
     this.untitled = untitled;
     this.ods = false;
+    this.file.opened(null);
   }
   /** Saved, as OpenDocument or not. */
   saved(ods: boolean): void {

@@ -177,6 +177,12 @@ export function tableDesignTab(c: DocRibbonContext, tools: DocTableTools): Ribbo
       {
         id: 'tableBorders',
         label: t('docRibbon.table.borders'),
+        launcher: {
+          id: 'table.bordersDialog',
+          label: t('paragraphBordersDialog.title'),
+          onSelect: () => c.exec('table.bordersDialog'),
+          enabled: !!state.edit?.format.table,
+        },
         items: [
           drop('table.borderStyles', 'docRibbon.table.borderStyles', 'doc.borderStyles', [], {
             menuContent: (close) => (
@@ -355,6 +361,7 @@ export function tableLayoutTab(c: DocRibbonContext): RibbonTab {
             ),
             small,
           ),
+          named('table.gridlines', 'docRibbon.table.viewGridlines', 'doc.tableGrid'),
           split(named('table.properties', 'docRibbon.table.properties', 'doc.tableProperties'), [
             entry('table.properties', 'commands.table.properties'),
             entry('table.wrap', 'commands.table.wrap'),
@@ -366,7 +373,10 @@ export function tableLayoutTab(c: DocRibbonContext): RibbonTab {
         label: t('docRibbon.table.draw'),
         smallColumns: true,
         threeRows: true,
-        items: [named('table.draw', 'docRibbon.table.drawTable', 'doc.drawTable')],
+        items: [
+          named('table.draw', 'docRibbon.table.drawTable', 'doc.drawTable'),
+          named('table.eraser', 'docRibbon.table.eraser', 'doc.tableEraser'),
+        ],
       },
       {
         id: 'rowsCols',
@@ -416,7 +426,7 @@ export function tableLayoutTab(c: DocRibbonContext): RibbonTab {
             'table.cellSize',
             t('docRibbon.table.cellSize'),
             <div className={editorStyles.layoutColumn}>
-              {size('rowHeight', table?.rowHeight ?? 0, (twips) =>
+              {size('rowHeight', table?.rowHeight || (table ? state.autoRowHeight : 0), (twips) =>
                 edit({ kind: 'rowHeight', twips: twips || null }),
               )}
               {size('colWidth', table?.colWidth ?? 0, (twips) => {
@@ -531,7 +541,16 @@ function ShapeThumb({ look }: { look: ShapeLook }) {
         stroke={`#${line}`}
         strokeWidth={weight + 0.5}
       />
-      <path d="M13 17h18" stroke={dark ? '#fff' : '#404040'} strokeWidth="2.5" />
+      <text
+        x="22"
+        y="21"
+        textAnchor="middle"
+        fontSize="11.5"
+        fontFamily="inherit"
+        fill={dark ? '#fff' : '#262626'}
+      >
+        Abc
+      </text>
     </svg>
   );
 }
@@ -549,7 +568,7 @@ export interface DocShapeTools {
 
 export function shapeTab(c: DocRibbonContext, tools: DocShapeTools): RibbonTab {
   const { t, state } = c;
-  const { big, choice, drop, small, control } = kit(c);
+  const { named, big, choice, drop, small, control } = kit(c);
   const f = state.edit?.format;
   const shape = { enabled: !!state.doc && !!f?.shapeTools };
   const send = (cmd: EditCommand) => void c.runFocus(cmd);
@@ -590,6 +609,7 @@ export function shapeTab(c: DocRibbonContext, tools: DocShapeTools): RibbonTab {
   return {
     id: 'shapeFormat',
     context: 'shape',
+    occasion: state.drawnShapes,
     label: t('shapeFormat.tab'),
     groups: [
       {
@@ -801,6 +821,13 @@ export function shapeTab(c: DocRibbonContext, tools: DocShapeTools): RibbonTab {
             ...small,
             ...shape,
           }),
+          named(
+            'shape.createLink',
+            state.edit?.drawing?.linked
+              ? 'docRibbon.shape.breakLink'
+              : 'docRibbon.shape.createLink',
+            'doc.textLink',
+          ),
         ],
       },
       {
@@ -862,7 +889,7 @@ export interface DocHeaderTools {
 
 export function headerFooterTab(c: DocRibbonContext, tools: DocHeaderTools): RibbonTab {
   const { t, state } = c;
-  const { big, named, choice, drop, control, check } = kit(c);
+  const { big, named, tiny, choice, drop, control, check } = kit(c);
   const story = state.edit?.story;
   const section = state.edit?.format.section;
   const u = lengthUnit(state.language);
@@ -956,10 +983,12 @@ export function headerFooterTab(c: DocRibbonContext, tools: DocHeaderTools): Rib
         items: [
           check('hf.differentFirst', 'docRibbon.hf.differentFirst'),
           check('hf.differentOddEven', 'docRibbon.hf.differentOddEven'),
+          check('hf.showText', 'docRibbon.hf.showText'),
         ],
       },
       {
         id: 'hfPosition',
+        smallColumns: true,
         label: t('docRibbon.position'),
         items: [
           control(
@@ -970,6 +999,7 @@ export function headerFooterTab(c: DocRibbonContext, tools: DocHeaderTools): Rib
               {place('footerBottom', 'footer')}
             </div>,
           ),
+          tiny('insert.alignTab', 'docRibbon.hf.alignTab', 'doc.alignTab'),
         ],
       },
       {
@@ -1032,6 +1062,7 @@ export function mailingsTab(c: DocRibbonContext, tools: DocMailTools): RibbonTab
       label: t(mail('write')),
       smallColumns: true,
       items: [
+        big('mailings.highlightFields', mail('highlightFields'), 'doc.highlightFields'),
         big('mailings.addressBlock', mail('addressBlock'), 'doc.addressBlock'),
         big('mailings.greetingLine', mail('greetingLine'), 'doc.greetingLine'),
         split(big('mailings.insertField', mail('insertField'), 'doc.mergeField'), [

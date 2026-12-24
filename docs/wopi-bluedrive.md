@@ -1,6 +1,9 @@
 # Hợp đồng WOPI: BlueOffice (WOPI client) ↔ BlueDrive (WOPI host)
 
-Phiên bản 1.1 · 2026-12-13 (1.0: 2026-12-07) · Nhánh `feat/blueid`
+Phiên bản 1.2 · 2026-12-24 (1.1: 2026-12-13, 1.0: 2026-12-07) · Nhánh `feat/blueid`
+
+1.2 (thống nhất với phiên BlueDrive 2026-12-24): token mới qua PostMessage (§8a), loại trừ với trình soạn khác trên cùng host và
+quy tắc PutRelativeFile (§5), tệp đòi đóng dấu mờ (§9). Host cũ vẫn chạy như trước.
 
 1.1: thêm `edit` / `editnew` cho `.odt`, `.ods`, `.odp` (§2). Host không phải đổi gì ngoài tải lại discovery.
 
@@ -144,7 +147,8 @@ Host không phải BlueDrive (Nextcloud, SharePoint…) để `TenantFromToken=f
   - Phòng soạn chung lưu bằng token còn hạn của một người khác đang soạn.
   - Nếu không còn ai có token hạn, trình soạn báo `token-expired`. Các thay đổi vẫn nằm trong phòng (được lưu bền phía
     BlueOffice), không mất.
-- Host gửi token mới bằng một trong hai cách:
+- Host gửi token mới bằng một trong ba cách:
+  - PostMessage `Host_AccessToken` từ trang host (§8a, từ 1.2): không tải lại trang.
   - `POST /api/sessions/{id}/refresh {"token","tokenTtl"}`; token mới phải cùng `sub` và `tid`.
   - Mở lại trang (POST form mới); phiên mới vào lại đúng phòng.
 
@@ -190,6 +194,18 @@ Quy tắc khoá và ghi (Microsoft):
 | **401** | Token hết hạn hoặc không hợp lệ, **không phải** bị gỡ quyền | Giữ phiên ở chế độ hiện tại, chờ token mới (§4). |
 
 Vì vậy BlueDrive **không** nên trả 401 để báo bị gỡ quyền: phiên sẽ không đóng.
+
+**PutRelativeFile (1.2).** `UserCanNotWriteRelative=false` khi người đó được thêm tệp vào thư mục. Host nhận cả hai header của
+Microsoft: `X-WOPI-SuggestedTarget` (tên đầy đủ hoặc `.đuôi`; trùng tên thì host tự chọn tên khác) và `X-WOPI-RelativeTarget`
+(trùng tên mà không có `X-WOPI-OverwriteRelativeTarget: true` thì 409 kèm `X-WOPI-ValidRelativeTarget`). BlueOffice chỉ gửi
+`SuggestedTarget` với tên đầy đủ, và lấy id tệp mới từ đoạn cuối đường dẫn của `Url`.
+
+**Hai trình soạn trên một host (1.2).** Một tệp chỉ có một trình soạn ghi tại một thời điểm.
+- Tệp đang sửa ở ONLYOFFICE: CheckFileInfo trả `UserCanWrite=false`, `ReadOnly=true`; LOCK và PutFile trả 409 với
+  `X-WOPI-Lock: onlyoffice`. Host giữ khoá này tới khi callback của ONLYOFFICE đã lưu xong, không nhả lúc đóng tab.
+- BlueOffice đang giữ khoá: ONLYOFFICE chỉ mở để xem.
+- Khoá của BlueOffice hết hạn 30 phút (máy chủ dừng khi phòng còn thay đổi) rồi tệp được sửa nơi khác: `Version` đổi, phòng báo
+  xung đột ở lần lưu tiếp theo và không ghi đè.
 
 CheckFileInfo: BlueOffice đọc các trường sau.
 - **Bắt buộc:** `BaseFileName`, `OwnerId`, `Size`, `UserId`, `Version` (chuỗi).
@@ -296,6 +312,18 @@ CheckFileInfo:
 
 Luôn gửi `App_LoadingStatus` (`Values.DocumentLoadedTime`) khi tài liệu đã hiện.
 
+**Token mới (1.2).** Hai tin riêng của BlueOffice và BlueDrive, không có trong tài liệu của Microsoft:
+
+| Tin | Chiều | `Values` |
+|---|---|---|
+| `App_TokenExpiring` | BlueOffice → host | `ExpiresAt`: hạn của token đang dùng, mili giây từ 1970-01-01 UTC; `null` nếu không biết |
+| `Host_AccessToken` | host → BlueOffice | `AccessToken`: token mới; `AccessTokenTtl`: hạn, mili giây từ 1970-01-01 UTC (như `access_token_ttl`) |
+
+- BlueOffice hỏi 15 phút trước hạn, hoặc ngay khi host trả 401 lúc lưu; chưa có token mới thì hỏi lại mỗi phút. Host được gửi
+  `Host_AccessToken` bất cứ lúc nào, không cần đợi hỏi.
+- Token mới phải cùng `sub` và `tid` (BlueOffice kiểm), và cho đúng tệp đó (`fid`, host kiểm ở lời gọi kế tiếp). Token sai bị từ chối, phiên giữ nguyên và BlueOffice hỏi lại.
+- Chỉ nhận tin từ đúng `PostMessageOrigin`. Trang nhúng chuyển token thẳng tới `/refresh`, không lưu lại.
+
 **Đổi tên (RenameFile).** Khi CheckFileInfo có `SupportsRename` và `UserCanRename`, và người dùng có quyền sửa, tên tệp trên thanh
 trên cùng bấm được để sửa (giữ phần mở rộng). BlueOffice gửi `X-WOPI-Override: RENAME_FILE`, `X-WOPI-RequestedName` (UTF-7, không
 có phần mở rộng) và `X-WOPI-Lock` nếu đang giữ khoá. Host từ chối tên thì trả 400 kèm `X-WOPI-InvalidFileNameError`: nội dung header
@@ -306,5 +334,8 @@ BlueOffice giữ tin trong hàng đợi tới khi host gửi `Host_PostmessageRe
 
 ## 9. Chưa làm ở phiên bản này
 
+- Dấu mờ theo chữ host gửi: chưa vẽ được. Tệp đòi đóng dấu mờ thì host không mở bằng BlueOffice (`DisablePrint` / `DisableExport`
+  vẫn được tuân). Làm sau này thì cần chặn cả sao chép.
+- Sửa trên trình duyệt điện thoại (cảm ứng, bàn phím ảo): chưa kiểm, host chưa mở để sửa trong WebView.
 - `edit` cho định dạng nhị phân cũ .doc/.xls/.ppt (§2).
 - Bộ kiểm WOPI Validator của Microsoft kiểm host chứ không kiểm client. Đã chạy với host giả lập: 32/32 ca lõi đạt (2026-12-07). Kết quả và lý do bỏ nhóm ProofKeys ở `docs/PROGRESS.md` mục "Hạn chế đã biết" 11. Drive có thể chạy bộ kiểm này với host thật của mình.

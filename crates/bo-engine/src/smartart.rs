@@ -75,8 +75,24 @@ fn render_group(
     if size.0 <= 0 || size.1 <= 0 {
         return None;
     }
-    let shapes = bo_pptx::diagram::group_shapes(bytes, &img.media, size)?;
-    let image = |name: &str| doc.media.get(name).map(|b| b.as_ref().clone());
+    // Charts of the group are drawn by the chart renderer and placed as pictures.
+    let (tree, charts) = bo_docx::charts_as_pictures(bytes).unzip();
+    let mut drawn: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+    for (name, (w, h)) in charts.into_iter().flatten() {
+        let page = crate::doc_chart::render(theme, doc.media.get(&name)?, w, h, fonts)?;
+        let png =
+            bo_raster::render_page_png_with(&page, fonts, 2.0, &BTreeMap::<String, Vec<u8>>::new())
+                .ok()?;
+        drawn.insert(name, png);
+    }
+    let tree = tree.as_deref().unwrap_or(bytes);
+    let shapes = bo_pptx::diagram::group_shapes(tree, &img.media, size)?;
+    let image = |name: &str| {
+        drawn
+            .get(name)
+            .cloned()
+            .or_else(|| doc.media.get(name).map(|b| b.as_ref().clone()))
+    };
     let assets = bo_pptx::diagram::DiagramAssets {
         theme,
         image: Some(&image),

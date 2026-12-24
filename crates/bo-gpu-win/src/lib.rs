@@ -19,6 +19,8 @@ pub enum TextRendering {
     System,
     /// Grayscale antialiasing: no colour fringes; safe when the image is scaled or moved.
     Grayscale,
+    /// No antialiasing: each pixel is ink or paper.
+    Aliased,
     /// ClearType with explicit parameters (`IDWriteFactory::CreateCustomRenderingParams`).
     ClearType {
         /// Gamma, normally 1.8 to 2.2.

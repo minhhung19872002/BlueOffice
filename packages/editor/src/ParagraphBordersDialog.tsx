@@ -7,13 +7,14 @@ import { PageBordersDialog } from './PageBackgroundDialogs';
 
 type Run = (cmd: EditCommand) => Promise<EditResult | null>;
 type Setting = 'none' | 'box' | 'shadow' | 'custom';
-type Edge = 'top' | 'bottom' | 'left' | 'right' | 'between';
+type Edge = 'top' | 'bottom' | 'left' | 'right' | 'between' | 'insideV';
 
 /** §17.18.2 ST_Border styles offered by the dialog. */
 const STYLES = ['single', 'double', 'dotted', 'dashed', 'thick', 'thinThickSmallGap', 'wave'];
 /** Line widths in eighths of a point (§17.3.4 sz): ¼ … 6 pt. */
 const WIDTHS = [2, 4, 6, 8, 12, 18, 24, 36, 48];
 const EDGES: Edge[] = ['top', 'bottom', 'left', 'right', 'between'];
+const TABLE_EDGES: Edge[] = [...EDGES, 'insideV'];
 
 const cssStyle = (s: string) =>
   s === 'double' || s === 'thinThickSmallGap'
@@ -32,6 +33,7 @@ export function ParagraphBordersDialog({
   run,
   query,
   shading = null,
+  table = false,
   onClose,
 }: {
   run: Run;
@@ -39,6 +41,8 @@ export function ParagraphBordersDialog({
   query?: Run;
   /** The paragraph's fill now (`RRGGBB`), null when none. */
   shading?: string | null;
+  /** The borders and fill of the table at the caret, or of its selected cells. */
+  table?: boolean;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -55,8 +59,10 @@ export function ParagraphBordersDialog({
     bottom: true,
     left: true,
     right: true,
-    between: false,
+    between: table,
+    insideV: table,
   });
+  const [cells, setCells] = useState(false);
   const [fill, setFill] = useState(shading ?? 'FFFF00');
   const [fillOn, setFillOn] = useState(!!shading);
   const [fillTouched, setFillTouched] = useState(false);
@@ -80,7 +86,14 @@ export function ParagraphBordersDialog({
   const pick = (s: Setting) => {
     setSetting(s);
     if (s === 'box' || s === 'shadow') {
-      setEdges({ top: true, bottom: true, left: true, right: true, between: false });
+      setEdges({
+        top: true,
+        bottom: true,
+        left: true,
+        right: true,
+        between: false,
+        insideV: false,
+      });
     }
   };
   const pen = (): BorderPen => ({
@@ -94,6 +107,29 @@ export function ParagraphBordersDialog({
   const apply = async () => {
     const p = pen();
     const at = (e: Edge) => (shown(e) ? p : null);
+    if (table) {
+      if (bordersTouched)
+        await run({
+          cmd: 'tableEdit',
+          edit: {
+            kind: 'setBorders',
+            cells,
+            top: at('top'),
+            bottom: at('bottom'),
+            left: at('left'),
+            right: at('right'),
+            insideH: at('between'),
+            insideV: at('insideV'),
+          },
+        });
+      if (fillTouched)
+        await run({
+          cmd: 'tableEdit',
+          edit: { kind: 'shading', hex: fillOn ? fill : null, whole: !cells },
+        });
+      onClose();
+      return;
+    }
     if (bordersTouched) {
       await run({
         cmd: 'formatParagraph',
@@ -121,19 +157,21 @@ export function ParagraphBordersDialog({
   // Borders / Page Border / Shading, as in desktop word processors.
   const tabs = (
     <div role="tablist" className={styles.fieldset}>
-      {(['borders', 'page', 'shading'] as const).map((k) => (
-        <button
-          key={k}
-          type="button"
-          role="tab"
-          aria-selected={tab === k}
-          data-testid={`pb-tab-${k}`}
-          className={styles.dialogButton}
-          onClick={() => setTab(k)}
-        >
-          {t(`paragraphBordersDialog.${k}`)}
-        </button>
-      ))}
+      {(table ? (['borders', 'shading'] as const) : (['borders', 'page', 'shading'] as const)).map(
+        (k) => (
+          <button
+            key={k}
+            type="button"
+            role="tab"
+            aria-selected={tab === k}
+            data-testid={`pb-tab-${k}`}
+            className={styles.dialogButton}
+            onClick={() => setTab(k)}
+          >
+            {t(`paragraphBordersDialog.${k}`)}
+          </button>
+        ),
+      )}
     </div>
   );
   // Page Border: the page borders of the section (Design › Page Borders), same dialog title.
@@ -248,7 +286,7 @@ export function ParagraphBordersDialog({
           </div>
           <div className={styles.bordersPreview}>
             <div
-              className={styles.bordersSample}
+              className={table ? styles.bordersSampleTable : styles.bordersSample}
               data-testid="pb-preview"
               style={{
                 borderTop: line('top'),
@@ -259,11 +297,25 @@ export function ParagraphBordersDialog({
                 background: fillOn ? `#${fill}` : 'transparent',
               }}
             >
-              <span />
-              <span style={{ borderTop: line('between') }} />
+              {table ? (
+                ([0, 1, 2, 3] as const).map((i) => (
+                  <span
+                    key={i}
+                    style={{
+                      ...(i > 1 ? { borderTop: line('between') } : {}),
+                      ...(i % 2 ? { borderLeft: line('insideV') } : {}),
+                    }}
+                  />
+                ))
+              ) : (
+                <>
+                  <span />
+                  <span style={{ borderTop: line('between') }} />
+                </>
+              )}
             </div>
             <div className={styles.bordersEdges}>
-              {EDGES.map((e) => (
+              {(table ? TABLE_EDGES : EDGES).map((e) => (
                 <label key={e} className={styles.field}>
                   <input
                     type="checkbox"
@@ -275,7 +327,13 @@ export function ParagraphBordersDialog({
                       setSetting('custom');
                     }}
                   />
-                  {t(`paragraphBordersDialog.edges.${e}`)}
+                  {t(
+                    table && e === 'between'
+                      ? 'tableBorders.presets.insideH'
+                      : e === 'insideV'
+                        ? 'tableBorders.presets.insideV'
+                        : `paragraphBordersDialog.edges.${e}`,
+                  )}
                 </label>
               ))}
             </div>
@@ -309,6 +367,22 @@ export function ParagraphBordersDialog({
             />
           </label>
         </div>
+      )}
+      {table && (
+        <label className={styles.field}>
+          <span>{t('docRibbon.table.applyTo')}</span>
+          <select
+            data-testid="pb-apply-to"
+            value={cells ? 'cells' : 'table'}
+            onChange={(e) => {
+              setCells(e.target.value === 'cells');
+              if (tab === 'borders') setBordersTouched(true);
+            }}
+          >
+            <option value="table">{t('docRibbon.table.applyTable')}</option>
+            <option value="cells">{t('docRibbon.table.applyCells')}</option>
+          </select>
+        </label>
       )}
     </Dialog>
   );

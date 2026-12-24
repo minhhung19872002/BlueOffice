@@ -45,13 +45,31 @@ fn atomic(nodes: &[Node]) -> bool {
     }
 }
 
+/// `true` for one pair of parentheses: building up removes a pair around an operand (UTN #28), so
+/// parentheses that belong to the formula are written twice, `((a+b))/c`.
+fn loses_brackets(nodes: &[Node]) -> bool {
+    matches!(nodes, [Node::Delim { open: Some('('), close: Some(')'), parts, .. }] if parts.len() == 1)
+}
+
 fn operand(s: &mut String, nodes: &[Node]) {
-    if atomic(nodes) {
+    if atomic(nodes) && !loses_brackets(nodes) {
         s.push_str(&to_linear(nodes));
     } else {
         s.push('(');
         s.push_str(&to_linear(nodes));
         s.push(')');
+    }
+}
+
+/// A script's base or a function's argument: parentheses around it would show, 〖 〗 only group
+/// (UTN #28).
+fn grouped(s: &mut String, nodes: &[Node]) {
+    if atomic(nodes) {
+        s.push_str(&to_linear(nodes));
+    } else {
+        s.push('〖');
+        s.push_str(&to_linear(nodes));
+        s.push('〗');
     }
 }
 
@@ -80,14 +98,7 @@ fn write(s: &mut String, n: &Node) {
             operand(s, den);
         }
         Node::Scripts { base, sub, sup, .. } => {
-            // Parentheses around a base would show, 〖 〗 only group (UTN #28).
-            if atomic(base) {
-                s.push_str(&to_linear(base));
-            } else {
-                s.push('〖');
-                s.push_str(&to_linear(base));
-                s.push('〗');
-            }
+            grouped(s, base);
             scripts(s, sub.as_ref(), sup.as_ref());
         }
         Node::Rad { deg, body, .. } => match deg {
@@ -156,7 +167,7 @@ fn write(s: &mut String, n: &Node) {
                 if limit {
                     s.push_str(&to_linear(arg));
                 } else {
-                    operand(s, arg);
+                    grouped(s, arg);
                 }
             }
         }
@@ -267,6 +278,8 @@ mod tests {
             "∑_(k=1)^n k",
             "∫_0^1▒x dx",
             "sin x",
+            "sin x^2",
+            "sin 〖x+1〗",
             "lim_(x→0) sin x/x",
             "log_2 x",
             "■(1&0@0&1)",
@@ -280,6 +293,30 @@ mod tests {
         ] {
             let lin = super::to_linear(&parse(src));
             assert_eq!(to_omml(&lin), to_omml(src), "{src} → {lin}");
+        }
+    }
+
+    // source: parentheses that are content of a fraction part, script, radicand or argument
+    // (UTN #28: only the outer pair is removed).
+    #[test]
+    fn brackets_of_an_operand_are_kept() {
+        for src in [
+            "((a+b))/c",
+            "a/((b))",
+            "a¦((b+c))",
+            "x^((n))",
+            "x_((i+1))^((n))",
+            "√((x+1))",
+            "∛((x))",
+            "∑_((k))^n▒((k+1))",
+            "sin ((x))",
+            "sin (x+1)",
+            "((a))/((b))",
+            "(((a)))/b",
+        ] {
+            let tree = to_omml(src);
+            assert!(tree.contains("<m:d>"), "{src}: {tree}");
+            assert_eq!(to_omml(&super::to_linear(&parse(src))), tree, "{src}");
         }
     }
 

@@ -36,6 +36,10 @@ serde_json.workspace = true
 miniz_oxide = "0.8"
 unicode-normalization.workspace = true
 
+# Digital IDs on tokens (PKCS#11); there are none in the browser.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+bo-sign = { path = "../bo-sign", features = ["pkcs12", "http", "pkcs11"] }
+
 [dev-dependencies]
 bo-engine = { workspace = true, features = ["bundled-fonts"] }
 zip.workspace = true

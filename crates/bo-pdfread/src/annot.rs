@@ -117,7 +117,7 @@ fn color_of(doc: &Document, d: &Dictionary) -> [u8; 3] {
     }
 }
 
-fn quads(doc: &Document, d: &Dictionary) -> Vec<[f32; 8]> {
+pub(crate) fn quads(doc: &Document, d: &Dictionary) -> Vec<[f32; 8]> {
     d.get(b"QuadPoints")
         .ok()
         .map(|o| resolve(doc, o))

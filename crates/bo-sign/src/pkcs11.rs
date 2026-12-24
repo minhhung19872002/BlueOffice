@@ -58,6 +58,9 @@ pub struct TokenCertificate {
     pub issuer: String,
     /// `YYYY-MM-DDThh:mm:ssZ`.
     pub not_after: String,
+    /// The DER certificate (public; not part of the JSON).
+    #[serde(skip)]
+    pub der: Vec<u8>,
 }
 
 /// Which key to use.
@@ -154,6 +157,7 @@ pub fn list_certificates(module: &Path) -> Result<Vec<TokenCertificate>> {
                 subject: tbs.subject.to_string(),
                 issuer: tbs.issuer.to_string(),
                 not_after: crate::iso_utc(tbs.validity.not_after.to_unix_duration().as_secs()),
+                der,
             });
         }
     }

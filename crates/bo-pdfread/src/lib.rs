@@ -24,6 +24,7 @@ mod annot_paste;
 mod annot_popup;
 mod annot_rotate;
 mod arrange;
+mod articles25;
 mod autotag20;
 #[cfg(test)]
 mod autotag20_tests;
@@ -33,6 +34,7 @@ mod cmap;
 mod cmyk;
 mod codecs;
 mod color;
+mod comments24;
 mod convert;
 mod crypt;
 mod design;
@@ -76,6 +78,7 @@ mod pages_marks;
 mod pagetags20;
 mod paragraph;
 mod paragraph_push;
+mod pdfa24;
 mod preflight20;
 #[cfg(test)]
 mod preflight20_tests;
@@ -115,8 +118,10 @@ pub use annot_look18::{LineStyle, ShapeLook};
 pub use annot_popup::PopupNote;
 pub use annot_rotate::rotated_shape;
 pub use arrange::{flip_about, rotation_about};
+pub use articles25::Article;
 pub use check18::{Finding, Profile, Verdict};
 pub use note16::{note_icon_content, NOTE_ICONS, NOTE_ICONS_DRAWN};
+pub use pdfa24::Archive24;
 pub use tags18::{tag_page, TagNode, TagSpan};
 
 pub use convert::{StyledBlock, StyledRun};

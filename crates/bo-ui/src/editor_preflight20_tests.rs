@@ -152,6 +152,26 @@ fn a_standard_leads_to_its_profiles_and_repairs_can_be_undone() {
     press(&mut w, r);
     form(&mut w).set("std20", Val::Pick(1));
     assert!(button(&mut w, "std20go"));
+    // PDF/A asks for the part first (round 24); "Check only" goes on to the profiles.
+    form(&mut w).set("part24", Val::Pick(1));
+    assert!(button(&mut w, "save24"));
+    let saved = w.take_requests().into_iter().find_map(|r| match r {
+        ReaderRequest::SaveBytes { name, bytes } => Some((name, bytes)),
+        _ => None,
+    });
+    let (name, bytes) = saved.expect("saved");
+    assert!(name.ends_with("_PDFA-3b.pdf"), "{name}");
+    assert!(bytes.windows(12).any(|w| w == b"pdfaid:part>"));
+    let t = tree(&mut w).join("\n");
+    assert!(
+        t.contains("Changed in the copy") && t.contains("Metadata"),
+        "{t}"
+    );
+    w.paint(&mut Rec::default());
+    let r = form(&mut w).tree_box(2, true).expect("Standards again");
+    press(&mut w, r);
+    assert!(button(&mut w, "std20go"));
+    assert!(button(&mut w, "std20go"));
     assert!(tree(&mut w).contains(&"Signs of PDF/A-1b".to_owned()));
     let before = w.with_doc(|d| Ok(d.save_full(bo_pdfread::SaveOptions::default())));
     assert!(before.is_ok());

@@ -79,6 +79,9 @@ impl EditorWindow {
         if !checks.is_empty() {
             d = d.with_checks(checks);
         }
+        if matches!(what, FiveAsk::Batch(_)) {
+            d = d.with_secret(&[0, 1]);
+        }
         d.layout(
             &crate::editor_window::Estimate,
             self.window_size(),

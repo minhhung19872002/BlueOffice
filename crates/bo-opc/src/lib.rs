@@ -10,6 +10,7 @@
 //! Untrusted input is guarded by [`Limits`] (zip-bomb protection).
 #![forbid(unsafe_code)]
 
+pub mod chart_style;
 mod content_types;
 pub mod custom;
 pub mod flat;

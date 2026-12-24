@@ -15,6 +15,7 @@ export * from './AccountChip';
 export * from './Feedback';
 export * from './AppTiles';
 export * from './wopiPostMessage';
+export * from './hostToken';
 export * from './offline';
 export * from './start/text';
 export * from './start/StartScreen';

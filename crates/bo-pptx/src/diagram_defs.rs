@@ -420,6 +420,14 @@ mod tests {
         find(e, "a:p").iter().map(line).collect()
     }
 
+    /// All items below `n` in reading order.
+    fn below<'a>(n: &'a DiagramNode, out: &mut Vec<&'a DiagramNode>) {
+        for c in &n.children {
+            out.push(c);
+            below(c, out);
+        }
+    }
+
     /// The nodes `presOf` names, as a program reads it: one step of the lists after the other.
     fn walk<'a>(nodes: &'a [DiagramNode], pres_of: &XmlElement) -> Vec<&'a DiagramNode> {
         let list = |a: &str| -> Vec<String> {
@@ -427,13 +435,7 @@ mod tests {
             v.split_whitespace().map(str::to_owned).collect()
         };
         let (axis, kind, st, cnt) = (list("axis"), list("ptType"), list("st"), list("cnt"));
-        assert!([kind.len(), st.len(), cnt.len()] == [axis.len(); 3]);
-        fn below<'a>(n: &'a DiagramNode, out: &mut Vec<&'a DiagramNode>) {
-            for c in &n.children {
-                out.push(c);
-                below(c, out);
-            }
-        }
+        assert_eq!([kind.len(), st.len(), cnt.len()], [axis.len(); 3]);
         let mut at: Vec<&DiagramNode> = Vec::new();
         for (i, a) in axis.iter().enumerate() {
             let mut next: Vec<&DiagramNode> = match a.as_str() {

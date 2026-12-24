@@ -54,7 +54,7 @@ fn check(file: &[u8], count: usize) {
     let parts = |of: &str| -> Vec<String> {
         (pkg.parts().iter())
             .filter(|p| p.name.contains(of) && p.name.ends_with(".xml"))
-            .map(|p| String::from_utf8(p.data.to_vec()).unwrap())
+            .map(|p| String::from_utf8(p.data.clone()).unwrap())
             .collect()
     };
     let layouts = parts("/diagrams/layout");

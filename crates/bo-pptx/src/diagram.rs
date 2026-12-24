@@ -760,7 +760,8 @@ mod tests {
             let size = (2_540_000, 1_270_000);
             let shapes = sheet_group_shapes(&xml, size).unwrap();
             let none = DiagramAssets::default();
-            render_shapes(shapes, &none, size, &mut fonts, &mut Default::default()).unwrap()
+            let mut images = std::collections::BTreeMap::new();
+            render_shapes(shapes, &none, size, &mut fonts, &mut images).unwrap()
         };
         let shadow = |blur: u32| {
             format!(

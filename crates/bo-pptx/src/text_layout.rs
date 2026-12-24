@@ -126,8 +126,8 @@ struct Style {
     highlight: Option<Rgba>,
     /// Gradient / pattern / picture fill or outline of the glyphs (WordArt, CORE-SHAPE-002).
     fx: Option<Arc<RunFx>>,
-    /// Text shadow (§20.1.8.49 outerShdw in the run's effectLst): offset (points) and colour.
-    shadow: Option<(f64, f64, Rgba)>,
+    /// Text shadow (§20.1.8.49 outerShdw in the run's effectLst).
+    shadow: Option<RunShadow>,
     /// Bold asked of a family without a bold face (`rPr@b` on Calibri Light, Gabriola…):
     /// drawn emboldened on narrower advances, see [`SYNTH_BOLD_ADVANCE`].
     synth_bold: bool,
@@ -155,38 +155,35 @@ impl Style {
     }
 }
 
-/// The outer shadow of a run (§21.1.2.3.9 rPr / §20.1.8.26 effectLst / §20.1.8.49
-/// outerShdw): its offset from `dist` (EMU) and `dir` (60 000ths of a degree), and its
-/// colour (black at the alpha of the first colour child; 43 % as the Shadow button writes).
-fn run_shadow(rp: &RunProps, scale: f64) -> Option<(f64, f64, Rgba)> {
-    let sh = rp
-        .extra
-        .iter()
-        .find(|e| e.xml.local() == "effectLst")?
-        .xml
-        .elements()
-        .find(|e| e.local() == "outerShdw")?;
-    let num = |k: &str, d: f64| {
-        sh.attr(k)
-            .and_then(|v| v.trim().parse::<f64>().ok())
-            .unwrap_or(d)
-    };
-    let dist = num("dist", 0.0) / EMU_PT * scale;
-    let dir = num("dir", 0.0) / 60_000.0;
-    let alpha = sh
-        .elements()
-        .next()
-        .and_then(|c| c.elements().find(|e| e.local() == "alpha"))
-        .and_then(|a| a.attr("val"))
-        .and_then(|v| v.trim().parse::<f64>().ok())
-        .unwrap_or(100_000.0)
-        / 100_000.0;
-    let rad = dir.to_radians();
-    Some((
-        dist * rad.cos(),
-        dist * rad.sin(),
-        Rgba(0, 0, 0, (alpha.clamp(0.0, 1.0) * 255.0).round() as u8),
-    ))
+/// Shadow of the letters of a run, in points.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct RunShadow {
+    dx: f64,
+    dy: f64,
+    blur: f64,
+    color: Rgba,
+}
+
+/// The outer shadow of a run (§21.1.2.3.9 rPr / §20.1.8.26 effectLst / §20.1.8.49 outerShdw).
+fn run_shadow(rp: &RunProps, scale: f64, env: &TextEnv<'_>) -> Option<RunShadow> {
+    let list = rp.extra.iter().find(|e| e.xml.local() == "effectLst")?;
+    let sh = bo_drawingml::props::parse_effects(&list.xml)
+        .into_iter()
+        .find_map(|e| match e {
+            bo_model::slide::Effect::OuterShadow(s) => Some(s),
+            _ => None,
+        })?;
+    #[allow(clippy::cast_precision_loss)]
+    let points = |v: Option<i64>| v.unwrap_or(0) as f64 / EMU_PT * scale;
+    let dist = points(sh.dist);
+    let dir = (f64::from(sh.dir.unwrap_or(0)) / 60_000.0).to_radians();
+    let color = (sh.color.as_ref()).map_or(Rgba(0, 0, 0, 96), |c| to_rgba(resolve(c, &env.colors)));
+    Some(RunShadow {
+        dx: dist * libm::cos(dir),
+        dy: dist * libm::sin(dir),
+        blur: points(sh.blur_rad),
+        color,
+    })
 }
 
 /// Text fill and outline beyond a plain colour (§21.1.2.3.9 rPr: `a:ln`, `a:gradFill`,
@@ -349,7 +346,7 @@ fn style_for(
             .highlight
             .as_ref()
             .map(|c| to_rgba(resolve(c, &env.colors))),
-        shadow: run_shadow(rp, scale),
+        shadow: run_shadow(rp, scale, env),
         synth_bold,
         track: f64::from(rp.spc.unwrap_or(0)) / 100.0 * scale,
     })
@@ -1842,6 +1839,29 @@ fn emit(
             ));
             adv += f64::from(g.x_advance);
         }
+        let filled = st.color.3 > 0 || st.fx.as_ref().is_some_and(|f| f.fill.is_some());
+        if let (Some(sh), true, false) = (st.shadow, filled, sub.trim().is_empty()) {
+            // Outlines, not glyphs: a shadow is no text to read, select or animate.
+            let at = (x + gx + sh.dx, y + sh.dy);
+            let segs = glyph_path(fonts, face, st.size, at, &glyphs);
+            // The outline throws a shadow, too (measured on the reference app).
+            let line = st.fx.as_ref().and_then(|f| f.line.as_ref());
+            let line = line.map_or(0.0, |l| l.w.unwrap_or(9_525) as f64 / EMU_PT);
+            out.push(if sh.blur > 0.0 {
+                Command::BlurPath {
+                    segs,
+                    color: sh.color,
+                    radius: sh.blur as f32,
+                    spread: (line / 2.0) as f32,
+                }
+            } else {
+                Command::Path {
+                    segs,
+                    fill: Some(bo_render::Paint::Solid { color: sh.color }),
+                    stroke: None,
+                }
+            });
+        }
         if let (Some(f), false) = (&st.fx, sub.trim().is_empty()) {
             // WordArt fill / outline: the glyph outlines as a path, painted by the caller.
             fx.push(TextFx {
@@ -1854,17 +1874,6 @@ fn emit(
                 stroke: None,
             });
         } else if !sub.trim().is_empty() && st.color.3 > 0 {
-            if let Some((dx, dy, color)) = st.shadow {
-                out.push(Command::Glyphs {
-                    face: face.0,
-                    size: st.size as f32,
-                    x: (x + gx + dx) as f32,
-                    y: (y + dy) as f32,
-                    color,
-                    text: sub.to_owned(),
-                    glyphs: glyphs.clone(),
-                });
-            }
             if st.synth_bold {
                 // Simulated bold: the run again, smeared to the right.
                 out.push(Command::Glyphs {

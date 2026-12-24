@@ -10,6 +10,7 @@
 //! result is a list of DrawingML shapes, as the drawing part would hold, so the usual shape renderer
 //! draws it.
 
+use crate::diagram_defs::{self, Drawn};
 use bo_model::slide::{ShapeNode, XmlElement, XmlNode};
 use std::fmt::Write;
 
@@ -256,6 +257,19 @@ pub fn parse_data_model(xml: &[u8], part: &str) -> Option<(Vec<DiagramNode>, Opt
     if root.local() != "dataModel" {
         return None;
     }
+    // Pictures in the presentation points (ST_PtType `pres`) of a node: `prSet@presAssocID`.
+    let shown: Vec<(String, String)> = kid(&root, "ptLst")
+        .map(|l| {
+            kids(l, "pt")
+                .filter(|p| p.attr("type") == Some("pres"))
+                .filter_map(|p| {
+                    let node = kid(p, "prSet")?.attr("presAssocID")?;
+                    Some((node.to_owned(), picture_of(p)?))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let of_node = |id: &str| shown.iter().find(|s| s.0 == id).map(|s| s.1.clone());
     let pts: Vec<Pt> = kid(&root, "ptLst")
         .map(|l| {
             kids(l, "pt")
@@ -263,7 +277,7 @@ pub fn parse_data_model(xml: &[u8], part: &str) -> Option<(Vec<DiagramNode>, Opt
                     id: p.attr("modelId").unwrap_or_default().to_owned(),
                     kind: p.attr("type").unwrap_or("node").to_owned(),
                     text: kid(p, "t").map(paragraphs).unwrap_or_default(),
-                    picture: picture_of(p),
+                    picture: picture_of(p).or_else(|| p.attr("modelId").and_then(of_node)),
                 })
                 .collect()
         })
@@ -881,6 +895,8 @@ struct Out<'a> {
     starts: Vec<usize>,
     /// Shapes that belong to a node.
     boxes: Vec<NodeBox>,
+    /// Every shape, for the definition parts.
+    drawn: Vec<Drawn>,
     /// Next index in reading order while a tree is laid out.
     pre: usize,
     /// Width of the frame (a right-to-left diagram is mirrored in it).
@@ -913,7 +929,7 @@ fn esc(s: &str) -> String {
 }
 
 /// `<a:srgbClr val="…"/>`.
-fn srgb(hex: &str) -> String {
+pub(crate) fn srgb(hex: &str) -> String {
     format!(r#"<a:srgbClr val="{hex}"/>"#)
 }
 
@@ -1036,6 +1052,8 @@ impl Out<'_> {
             (_, Some(c)) => Some(srgb(c)),
             // A text box over other shapes: no frame.
             _ if s.fill.is_none() => None,
+            // A thin bar: a frame would cover it.
+            _ if w.min(h) < 4 * 12_700 => None,
             _ => Some(srgb("FFFFFF")),
         };
         let mut line_w = match (s.prst, s.outline) {
@@ -1129,6 +1147,23 @@ impl Out<'_> {
             (Some(c), None) => format!("<a:ln><a:solidFill>{c}</a:solidFill></a:ln>"),
             (None, _) => "<a:ln><a:noFill/></a:ln>".to_owned(),
         };
+        self.drawn.push(Drawn {
+            rect: s.rect,
+            prst: s.prst.to_owned(),
+            rot: s.rot,
+            flip,
+            fill: fill_color.as_deref().map(|c| with_alpha(c, s.alpha)),
+            line: line_color.clone(),
+            line_w: line_w.unwrap_or(12_700),
+            ink: text_color.clone(),
+            label: label.map(|(name, ..)| name),
+            node: owner,
+            tree: matches!(s.role, Role::Tree(..)),
+            text: s.text.to_vec(),
+            size: text_size(h, s.text.len()),
+            left: self.left,
+            picture: s.blip.map(|_| fill.clone()),
+        });
         let _ = write!(
             self.xml,
             r#"<dsp:sp modelId="{{B1E50FF2-0000-4000-8000-{n:012X}}}"><dsp:nvSpPr><dsp:cNvPr id="{n}" name=""/><dsp:cNvSpPr/></dsp:nvSpPr><dsp:spPr><a:xfrm{rot}><a:off x="{x}" y="{y}"/><a:ext cx="{w}" cy="{h}"/></a:xfrm><a:prstGeom prst="{prst}"><a:avLst/></a:prstGeom>{fill}{line}</dsp:spPr>{style}"#,
@@ -1136,9 +1171,7 @@ impl Out<'_> {
             prst = s.prst
         );
         if !s.text.is_empty() {
-            // Text size from the box: about a quarter of its height per line, 8–20 pt.
-            let lines = s.text.len().max(1) as i64;
-            let pt = ((h / 12_700) / (3 * lines + 1)).clamp(8, 20);
+            let pt = text_size(h, s.text.len());
             let _ = write!(
                 self.xml,
                 r#"<dsp:txBody><a:bodyPr anchor="ctr" wrap="square" lIns="45720" rIns="45720" tIns="45720" bIns="45720"><a:normAutofit/></a:bodyPr><a:lstStyle/>"#
@@ -1297,6 +1330,11 @@ impl Out<'_> {
     }
 }
 
+/// Text size (pt) from the height of the box: about a quarter of it per line, 8–20 pt.
+fn text_size(h: i64, lines: usize) -> i64 {
+    ((h / 12_700) / (3 * lines.max(1) as i64 + 1)).clamp(8, 20)
+}
+
 /// The text of a node with its children's texts as further paragraphs (list and process layouts).
 fn with_children(n: &DiagramNode) -> Vec<String> {
     let mut t = n.text.clone();
@@ -1398,6 +1436,7 @@ fn lay<'a>(
         count: nodes.len(),
         starts,
         boxes: Vec::new(),
+        drawn: Vec::new(),
         pre: 0,
         width: w,
     };
@@ -1762,7 +1801,7 @@ fn lay<'a>(
 }
 
 /// The texts of a node's children as bullet lines.
-fn bullets(n: &DiagramNode) -> Vec<String> {
+pub(crate) fn bullets(n: &DiagramNode) -> Vec<String> {
     n.children
         .iter()
         .flat_map(|c| c.text.iter().map(|s| format!("• {s}")))
@@ -2036,7 +2075,7 @@ fn picture_strip(out: &mut Out<'_>, nodes: &[DiagramNode], w: i64, h: i64) {
     }
 }
 
-const DGM: &str = "http://schemas.openxmlformats.org/drawingml/2006/diagram";
+pub(crate) const DGM: &str = "http://schemas.openxmlformats.org/drawingml/2006/diagram";
 const DSP: &str = "http://schemas.microsoft.com/office/drawing/2008/diagram";
 const A: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
 const R: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -2201,7 +2240,7 @@ pub fn layout_id(layout: Layout) -> String {
     format!("{LAYOUT_ID}{}", layout.name())
 }
 
-fn xml_text(s: &str) -> String {
+pub(crate) fn xml_text(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
@@ -2267,6 +2306,17 @@ pub fn data_model_xml_with(
     styling: &Styling<'_>,
     drawing_rel: &str,
 ) -> String {
+    data_model(nodes, layout, styling, drawing_rel, &[])
+}
+
+/// [`data_model_xml_with`] with the presentation points of the pictures of `drawn`.
+fn data_model(
+    nodes: &[DiagramNode],
+    layout: Layout,
+    styling: &Styling<'_>,
+    drawing_rel: &str,
+    drawn: &[Drawn],
+) -> String {
     fn id(n: usize) -> String {
         format!("{{B1E50FF1-0000-4000-8000-{n:012X}}}")
     }
@@ -2275,6 +2325,7 @@ pub fn data_model_xml_with(
         parent: &str,
         next: &mut usize,
         pts: &mut String,
+        pres: &mut String,
         cxns: &mut String,
     ) {
         for (ord, n) in nodes.iter().enumerate() {
@@ -2292,19 +2343,20 @@ pub fn data_model_xml_with(
                     acc
                 })
             };
-            // §20.1.8.14 blipFill in the point's shape properties: the node's picture.
-            let sp_pr = match &n.picture {
-                Some(rid) => format!(
-                    r#"<dgm:spPr><a:blipFill><a:blip r:embed="{}"/><a:stretch><a:fillRect/></a:stretch></a:blipFill></dgm:spPr>"#,
+            // §20.1.8.14 blipFill: the node's picture, in a presentation point of the node. In the
+            // node's own properties it would fill every shape that shows the node.
+            if let Some(rid) = &n.picture {
+                let _ = write!(
+                    pres,
+                    r#"<dgm:pt modelId="{{B1E50FF4-0000-4000-8000-{next:012X}}}" type="pres"><dgm:prSet presAssocID="{me}" presName="picture" presStyleCnt="0"/><dgm:spPr><a:blipFill><a:blip r:embed="{}"/><a:stretch><a:fillRect/></a:stretch></a:blipFill></dgm:spPr></dgm:pt>"#,
                     xml_text(rid)
-                ),
-                None => "<dgm:spPr/>".to_owned(),
-            };
+                );
+            }
             // ST_PtType `asst`: an assistant of its parent.
             let kind = if n.assistant { r#" type="asst""# } else { "" };
             let _ = write!(
                 pts,
-                r#"<dgm:pt modelId="{me}"{kind}><dgm:prSet phldrT="[Text]"/>{sp_pr}<dgm:t><a:bodyPr/><a:lstStyle/>{paras}</dgm:t></dgm:pt>"#
+                r#"<dgm:pt modelId="{me}"{kind}><dgm:prSet phldrT="[Text]"/><dgm:spPr/><dgm:t><a:bodyPr/><a:lstStyle/>{paras}</dgm:t></dgm:pt>"#
             );
             *next += 1;
             let _ = write!(
@@ -2312,7 +2364,7 @@ pub fn data_model_xml_with(
                 r#"<dgm:cxn modelId="{}" srcId="{parent}" destId="{me}" srcOrd="{ord}" destOrd="0"/>"#,
                 id(*next)
             );
-            walk(&n.children, &me, next, pts, cxns);
+            walk(&n.children, &me, next, pts, pres, cxns);
         }
     }
     let doc = id(0);
@@ -2332,7 +2384,12 @@ pub fn data_model_xml_with(
     );
     let mut cxns = String::new();
     let mut next = 0;
-    walk(nodes, &doc, &mut next, &mut pts, &mut cxns);
+    let mut pictures = String::new();
+    walk(nodes, &doc, &mut next, &mut pts, &mut pictures, &mut cxns);
+    pts.push_str(&pictures);
+    let (pres, of) = diagram_defs::picture_points(drawn, &doc, &layout_id(layout));
+    pts.push_str(&pres);
+    cxns.push_str(&of);
     // Without a drawing part (empty `drawing_rel`) the data model names none.
     let ext = if drawing_rel.is_empty() {
         String::new()
@@ -2353,13 +2410,12 @@ pub fn data_model_xml_with(
     )
 }
 
-/// The layout definition part of a BlueOffice layout: its id and category (§21.4.2.15 layoutDef; the
-/// layout itself is BlueOffice's own, so the definition carries no layout algorithm).
-#[must_use]
-pub fn layout_def_xml(layout: Layout) -> String {
+/// The layout definition part of a BlueOffice layout (§21.4.2.15 layoutDef): its id, its category
+/// and `body`, the layout as it is drawn ([`diagram_defs::layout_node`]).
+fn layout_def_xml(layout: Layout, body: &str) -> String {
     format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<dgm:layoutDef xmlns:dgm="{DGM}" xmlns:a="{A}" uniqueId="{}"><dgm:title val="BlueOffice {}"/><dgm:catLst><dgm:cat type="{}" pri="1000"/></dgm:catLst><dgm:layoutNode name="diagram"/></dgm:layoutDef>"#,
+<dgm:layoutDef xmlns:dgm="{DGM}" xmlns:a="{A}" xmlns:r="{R}" uniqueId="{}"><dgm:title val="BlueOffice {}"/><dgm:catLst><dgm:cat type="{}" pri="1000"/></dgm:catLst>{body}</dgm:layoutDef>"#,
         layout_id(layout),
         layout.name(),
         layout.category().name()
@@ -2389,22 +2445,34 @@ pub fn build_parts_with(
     drawing_rel: &str,
 ) -> DiagramParts {
     let ((qs, keep_style), (cs, keep_colors)) = def_ids(styling);
+    let drawn = diagram_defs::defined(lay(nodes, layout, styling, w, h).drawn);
+    // The names of the style labels: those of the definitions of another producer that are kept,
+    // else one for each look.
+    let labels = diagram_defs::labels(&drawn, keep_style || keep_colors);
     let kept = |keep: bool, xml: Option<&Vec<u8>>| keep.then(|| xml.cloned()).flatten();
     let d = styling.defs;
     DiagramParts {
-        data: data_model_xml_with(nodes, layout, styling, drawing_rel).into_bytes(),
-        layout: layout_def_xml(layout).into_bytes(),
+        data: data_model(nodes, layout, styling, drawing_rel, &drawn).into_bytes(),
+        layout: layout_def_xml(
+            layout,
+            &diagram_defs::layout_node(nodes, &drawn, &labels, (w, h)),
+        )
+        .into_bytes(),
         style: kept(keep_style, d.and_then(|d| d.style_xml.as_ref())).unwrap_or_else(|| {
             format!(
                 r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<dgm:styleDef xmlns:dgm="{DGM}" xmlns:a="{A}" uniqueId="{qs}"><dgm:styleLbl name="node0"/></dgm:styleDef>"#
+<dgm:styleDef xmlns:dgm="{DGM}" xmlns:a="{A}" uniqueId="{}">{}</dgm:styleDef>"#,
+                xml_text(&qs),
+                diagram_defs::style_labels(&drawn, &labels)
             )
             .into_bytes()
         }),
         colors: kept(keep_colors, d.and_then(|d| d.colors_xml.as_ref())).unwrap_or_else(|| {
             format!(
                 r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<dgm:colorsDef xmlns:dgm="{DGM}" xmlns:a="{A}" uniqueId="{cs}"/>"#
+<dgm:colorsDef xmlns:dgm="{DGM}" xmlns:a="{A}" uniqueId="{}">{}</dgm:colorsDef>"#,
+                xml_text(&cs),
+                diagram_defs::color_labels(&drawn, &labels)
             )
             .into_bytes()
         }),
@@ -3030,7 +3098,8 @@ pub(crate) mod tests {
         assert_eq!(
             data.matches(r#"<dgm:spPr><a:blipFill><a:blip r:embed="rIdImg"#)
                 .count(),
-            2
+            4,
+            "each in the presentation points of its node and of its frame"
         );
         let (read, _) = parse_data_model(&p.data, "/d.xml").unwrap();
         assert_eq!(read, nodes);

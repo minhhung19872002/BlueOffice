@@ -221,6 +221,11 @@ pub fn effective_body(chain: &[&Shape]) -> BodyProps {
 pub fn merge_rpr(base: &mut RunProps, over: &RunProps) {
     merge_opts!(base, over; lang, sz, b, i, u, strike, baseline, spc, cap, line, fill,
         highlight, latin, ea, cs, sym);
+    // §20.1.8.26 effectLst (kept verbatim): the nearest level that has one, empty for none.
+    if let Some(e) = over.extra.iter().find(|e| e.xml.local() == "effectLst") {
+        base.extra.retain(|x| x.xml.local() != "effectLst");
+        base.extra.push(e.clone());
+    }
 }
 
 /// Overlay paragraph properties (including `defRPr`).

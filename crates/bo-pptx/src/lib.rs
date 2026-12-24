@@ -15,6 +15,7 @@ pub mod build;
 pub mod chartex_frame;
 pub mod comments;
 pub mod diagram;
+mod diagram_defs;
 pub mod diagram_layout;
 pub mod inherit;
 pub mod ink;

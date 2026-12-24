@@ -354,6 +354,7 @@ fn rel_line_band(rl: &RelLine, source: LineSource) -> Band {
         carets: rl.carets.clone(),
         rotation: None,
         clip: None,
+        cell: None,
     }];
     lines.extend(boxed);
     Band {
@@ -2437,6 +2438,7 @@ pub(crate) fn row_band(
             carets: vec![(0, rx1)].into(),
             rotation: None,
             clip: None,
+            cell: None,
         });
         if let Some((color, deleted)) = row.revision {
             // Light tint of the author's colour behind the row; deleted rows struck out.
@@ -2522,7 +2524,12 @@ pub(crate) fn row_band(
                     CellVAlign::Bottom => free,
                 };
             for (top, b) in &c.content {
+                let from = band.lines.len();
                 band.absorb(b.translated(x0 + ml, dy + top));
+                for l in &mut band.lines[from..] {
+                    // The lines of a table in the cell keep their own cell.
+                    l.cell.get_or_insert([x0, 0.0, c.w, h + c.span_below]);
+                }
             }
         }
         let [top, right, bottom, left] = &c.edges;

@@ -149,6 +149,38 @@ mod tests {
     use crate::edit::Command;
 
     #[test]
+    fn a_click_anywhere_in_a_cell_goes_to_its_text() {
+        let mut e = Engine::with_bundled_fonts();
+        e.new_document("a.docx").expect("new");
+        let mut run = |c: &str| {
+            let c: Command = serde_json::from_str(c).expect("json");
+            e.command(c).expect("command")
+        };
+        run(r#"{"cmd":"insertTable","rows":2,"cols":2}"#);
+        // The second cell has three lines: the first is as tall, with one.
+        run(r#"{"cmd":"tab","back":false}"#);
+        run(r#"{"cmd":"insertText","text":"one\ntwo\nthree"}"#);
+        let mut cell_at = |x: f32, y: f32| {
+            let r = run(&format!(
+                r#"{{"cmd":"click","page":0,"x":{x},"y":{y},"extend":false,"count":1}}"#
+            ));
+            let t = r.format.table.expect("in a table");
+            (t.row, t.col)
+        };
+        // Across the first row: the text changes at the line between the cells, which are
+        // equally wide (85 to 553 pt), not half way between the two texts.
+        let (top, mut edge) = (57.7_f32, 90.0_f32);
+        while cell_at(edge, top + 5.0).1 == 0 {
+            edge += 1.0;
+        }
+        assert!((edge - 319.0).abs() < 2.0, "{edge}");
+        // Below its only line the first cell is still the first cell.
+        assert_eq!(cell_at(100.0, top + 35.0), (0, 0));
+        assert_eq!(cell_at(edge - 2.0, top + 35.0), (0, 0));
+        assert_eq!(cell_at(edge + 2.0, top + 35.0), (0, 1));
+    }
+
+    #[test]
     fn borderless_table_edges_become_gridlines_not_page_content() {
         let mut e = Engine::with_bundled_fonts();
         e.set_table_grid(true);

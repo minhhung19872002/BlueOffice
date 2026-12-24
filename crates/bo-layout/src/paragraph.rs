@@ -981,6 +981,7 @@ fn math_object(
         carets: crate::types::Carets::default(),
         rotation: None,
         clip: None,
+        cell: None,
     };
     let emu = |pt: f32| bo_model::Emu((pt * 12_700.0).round() as i64);
     let image = Image {

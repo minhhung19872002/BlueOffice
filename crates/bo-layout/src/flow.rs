@@ -1641,6 +1641,7 @@ impl Flow {
             if l.rotation.is_none() {
                 l.rotation = Some(r);
             }
+            l.cell = None;
         }
         for it in &mut page.items {
             crate::blocks::rotate_item(it, &r);

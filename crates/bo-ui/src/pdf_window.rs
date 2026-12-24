@@ -70,6 +70,8 @@ pub trait PdfWindow {
     }
     /// Paper of each printer of the open Print dialog (in the order given to `open_print`).
     fn set_print_papers(&mut self, _papers: Vec<Option<crate::Paper>>) {}
+    /// The user's file of digital IDs and trusted certificates (both apps share it).
+    fn set_ids_file(&mut self, _file: PathBuf) {}
     /// Stored preferences (`key=value` lines; BlueReader's File › Preferences).
     fn set_preferences(&mut self, _text: &str) {}
     /// Tab indices a Batch Print prints (taken once); empty for a normal print.
@@ -207,6 +209,12 @@ impl PdfWindow for ReaderWindow {
         ReaderWindow::open_print(self, printers, default, m);
         true
     }
+    fn password_needed(&mut self, path: &Path) {
+        ReaderWindow::password_needed25(self, path);
+    }
+    fn set_ids_file(&mut self, file: PathBuf) {
+        ReaderWindow::set_ids_file(self, file);
+    }
     fn set_preferences(&mut self, text: &str) {
         ReaderWindow::set_preferences(self, text);
     }
@@ -226,7 +234,8 @@ impl PdfWindow for ReaderWindow {
         ReaderWindow::set_pointer_mods10(self, m);
     }
     fn file_picked(&mut self, purpose: &str, path: &Path, bytes: &[u8]) {
-        if ReaderWindow::file_picked24(self, purpose, path, bytes)
+        if ReaderWindow::file_picked25(self, purpose, path, bytes)
+            || ReaderWindow::file_picked24(self, purpose, path, bytes)
             || ReaderWindow::file_picked11(self, purpose, bytes)
             || ReaderWindow::file_picked9(self, purpose, path)
             || ReaderWindow::file_picked10(self, purpose, bytes)
@@ -348,6 +357,9 @@ impl PdfWindow for EditorWindow {
     }
     fn caret(&self) -> Option<[f32; 4]> {
         EditorWindow::caret(self)
+    }
+    fn set_ids_file(&mut self, file: PathBuf) {
+        self.r.set_ids_file(file);
     }
     fn set_preferences(&mut self, text: &str) {
         self.r.set_quick18(text);

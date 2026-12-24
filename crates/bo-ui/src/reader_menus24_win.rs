@@ -170,6 +170,29 @@ fn append_form(sheet: &str, form: &[(String, String)]) -> String {
 }
 
 impl ReaderWindow {
+    /// Protect › Sign & Certify, as the reference reader's four rows.
+    fn sign_rows25(&mut self) -> Vec<Row24> {
+        let (place, doc) = (self.dim25("sign.place"), self.dim25("sign.doc"));
+        vec![
+            ("sign.place", "pdfSign.place", Some("sign"), false, place),
+            (
+                "sign.doc",
+                "pdfIds25.signDoc",
+                Some("signDoc25"),
+                false,
+                doc,
+            ),
+            ("sign.ids", "pdfIds25.ids", Some("idCard25"), false, false),
+            (
+                "sign.trusted",
+                "pdfIds25.trusted",
+                Some("trusted25"),
+                false,
+                false,
+            ),
+        ]
+    }
+
     fn on24(&self) -> bool {
         self.profile.is_none()
     }
@@ -232,6 +255,11 @@ impl ReaderWindow {
         }
         if id == "menu.stamp" {
             self.toggle_palette24();
+            return true;
+        }
+        if id == "prot.sign" {
+            let rows = self.sign_rows25();
+            self.show24(&rows, vec![2], r, id);
             return true;
         }
         let Some((rows, seps)) = self.rows24(id) else {
@@ -769,6 +797,13 @@ impl ReaderWindow {
                             !has,
                         ),
                         (
+                            "sign.panel",
+                            "pdfIds25.panel",
+                            Some("signDoc25"),
+                            panel(Panel::Extra),
+                            !has,
+                        ),
+                        (
                             "panels24.hide",
                             "pdfCtx.hidePanels",
                             None,
@@ -783,7 +818,7 @@ impl ReaderWindow {
                             !has,
                         ),
                     ],
-                    vec![6],
+                    vec![7],
                 );
             }
             _ => {

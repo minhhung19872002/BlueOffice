@@ -279,6 +279,7 @@ impl ReaderWindow {
             || self.typing_dialog20()
             || self.tabs4.search_dialog.is_some()
             || self.dialog_open5()
+            || self.dialog_open25()
             || p.dialog.is_some()
             || p.batch_ask.is_some()
             || p.author_ask.is_some()

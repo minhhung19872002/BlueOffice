@@ -228,6 +228,8 @@ pub(crate) struct Form {
     pub side: bool,
     /// Round 20: the button Enter presses.
     pub default: &'static str,
+    /// Round 25: text boxes that show dots (passwords and PINs).
+    pub secret: Vec<&'static str>,
 }
 
 const WHITE: Rgba = Rgba(255, 255, 255, 255);
@@ -280,6 +282,9 @@ pub(crate) fn typed_w(s: &str, size: f32) -> f32 {
     let units: f32 = s
         .chars()
         .map(|c| {
+            if c == '•' {
+                return 407.0;
+            }
             let at = (c as usize).wrapping_sub(32);
             ADVANCES.get(at).map_or(550.0, |a| f32::from(*a))
         })
@@ -305,6 +310,7 @@ impl Form {
             light: false,
             side: false,
             default: "ok",
+            secret: Vec::new(),
         }
     }
 
@@ -346,6 +352,22 @@ impl Form {
         match self.vals.get(id) {
             Some(Val::Text(s)) => s.clone(),
             _ => String::new(),
+        }
+    }
+
+    /// Take the text of password box `id` out of the form.
+    pub(crate) fn take_secret(&mut self, id: &str) -> String {
+        self.all = false;
+        match self.vals.remove(id) {
+            Some(Val::Text(s)) => s,
+            _ => String::new(),
+        }
+    }
+
+    /// Overwrite and drop what was typed into the password boxes.
+    pub(crate) fn wipe_secrets(&mut self) {
+        for id in self.secret.clone() {
+            crate::pdf_ids25::wipe(self.take_secret(id));
         }
     }
 
@@ -885,7 +907,11 @@ impl Form {
                             Rgba(0x83, 0x83, 0x83, 255),
                         );
                     }
-                    let v = self.text(id);
+                    let v = if self.secret.contains(id) {
+                        "•".repeat(self.text(id).chars().count())
+                    } else {
+                        self.text(id)
+                    };
                     p.push_clip(b[0] + 1.0, b[1] + 1.0, b[2] - 2.0, b[3] - 2.0);
                     let lines: Vec<&str> = v.split('\n').collect();
                     let first = if *multi {

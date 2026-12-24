@@ -221,7 +221,7 @@ impl EditorWindow {
             && self.comment.tool.is_none()
             && self.design.tool.is_none()
             && self.tools.tool.is_none()
-            && self.sig.pending.is_none()
+            && !self.r.placing25()
             && !self.r.assisting18()
             && self.r.showing_doc()
             && !self.organize_on()

@@ -131,6 +131,16 @@ fn prefs_file(app: &str) -> Option<std::path::PathBuf> {
         .map(|d| std::path::PathBuf::from(d).join("BlueOffice").join(name))
 }
 
+/// Digital IDs (where they are, their public certificates) and trusted certificates of the
+/// user, for both apps.
+fn ids_file() -> Option<std::path::PathBuf> {
+    std::env::var_os("LOCALAPPDATA").map(|d| {
+        std::path::PathBuf::from(d)
+            .join("BlueOffice")
+            .join("pdf-identities.txt")
+    })
+}
+
 /// BlueReader's saved Fill & Sign signatures (round 11).
 fn sigs_file() -> Option<std::path::PathBuf> {
     std::env::var_os("LOCALAPPDATA").map(|d| {
@@ -167,6 +177,9 @@ pub fn run(editor: bool) -> Result<(), String> {
     window.set_recent(load_recent(app));
     if let Some(text) = prefs_file(app).and_then(|f| std::fs::read_to_string(f).ok()) {
         window.set_preferences(&text);
+    }
+    if let Some(f) = ids_file() {
+        window.set_ids_file(f);
     }
     if app == "BlueReader" {
         if let Some((f, bytes)) = sigs_file().and_then(|f| std::fs::read(&f).ok().map(|b| (f, b))) {

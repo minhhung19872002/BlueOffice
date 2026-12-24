@@ -257,48 +257,28 @@ impl EditorWindow {
                 Vec::new(),
                 "prot.secureMenu",
             ),
-            "prot.signMenu" => self.menu10(
-                &[
+            "prot.signMenu" => {
+                let rows: Vec<Row10> = [
+                    ("sign.place", "pdfEditor10.placeSignature", "sign"),
+                    ("sign.doc", "pdfEditor10.signDocument", "signDoc25"),
                     (
-                        "prot.sign",
-                        "pdfEditor10.placeSignature",
-                        Some("sign"),
-                        false,
-                    ),
-                    (
-                        "prot.signDoc",
-                        "pdfEditor10.signDocument",
-                        Some("sign"),
-                        true,
-                    ),
-                    (
-                        "prot.certifyVisible",
+                        "sign.certifyVisible",
                         "pdfEditor10.certifyVisible",
-                        Some("validate"),
-                        true,
+                        "validate",
                     ),
                     (
-                        "prot.certifyInvisible",
+                        "sign.certifyInvisible",
                         "pdfEditor10.certifyInvisible",
-                        Some("validate"),
-                        true,
+                        "validate",
                     ),
-                    (
-                        "prot.digitalIds",
-                        "pdfEditor10.digitalIds",
-                        Some("properties"),
-                        true,
-                    ),
-                    (
-                        "prot.trusted",
-                        "pdfEditor10.trustedCerts",
-                        Some("check"),
-                        true,
-                    ),
-                ],
-                vec![4],
-                "prot.signMenu",
-            ),
+                    ("sign.ids", "pdfEditor10.digitalIds", "idCard25"),
+                    ("sign.trusted", "pdfEditor10.trustedCerts", "trusted25"),
+                ]
+                .into_iter()
+                .map(|(cmd, key, icon)| (cmd, key, Some(icon), self.r.dim25(cmd)))
+                .collect();
+                self.menu10(&rows, vec![4], "prot.signMenu");
+            }
             "prot.redactPages" => self.open_redact_pages(),
             "prot.searchRedact" => self.open_search_redact(),
             "prot.sanitize" => self.open_sanitize(),

@@ -124,6 +124,9 @@ pub(crate) mod stamps24;
 // The text cursor and the page a file opens at (round 24).
 #[path = "reader_caret24_win.rs"]
 mod caret24;
+// Signing, digital IDs, trusted certificates and the signatures panel (round 25).
+#[path = "reader_ids25_win.rs"]
+pub(crate) mod ids25;
 pub use r12::{AccessItem, AccessRole};
 pub use r16::AccessText;
 
@@ -663,6 +666,7 @@ pub struct ReaderWindow {
     pub(crate) r16: r16::R16,
     pub(crate) r21: r21::R21,
     m24: menus24::M24,
+    ids25: ids25::Ids25,
     caret24: caret24::Caret24,
     r17: r17::R17,
     /// Layers / Attachments panels and the comment list of round 8.
@@ -767,6 +771,7 @@ impl ReaderWindow {
             r16: r16::R16::default(),
             r21: r21::R21::default(),
             m24: menus24::M24::default(),
+            ids25: ids25::Ids25::default(),
             caret24: caret24::Caret24::default(),
             r17: r17::R17::default(),
             panels8: panels8::Panels8::default(),
@@ -932,7 +937,7 @@ impl ReaderWindow {
 
     /// A menu or dialog of this window is open.
     pub(crate) fn modal_open(&self) -> bool {
-        self.menu.is_some() || self.dialog.is_some()
+        self.menu.is_some() || self.dialog.is_some() || self.dialog_open25()
     }
 
     /// Rectangle of control `id`.
@@ -1704,6 +1709,14 @@ impl ReaderWindow {
     /// Handle an input event; true when the window needs a new frame.
     #[allow(clippy::too_many_lines)]
     pub fn handle(&mut self, input: Input, m: &dyn TextMeasure) -> bool {
+        if self.wants25(&input) {
+            let redraw = self.input25(&input);
+            if self.profile.is_none() {
+                self.sync_signatures25();
+                self.sync_nav20(m);
+            }
+            return redraw;
+        }
         if self.input20(&input) {
             return true;
         }
@@ -1720,6 +1733,13 @@ impl ReaderWindow {
         self.after20(edits);
         self.after24();
         let redraw = self.after16() || redraw;
+        // BlueEditor does this itself.
+        let redraw = if self.profile.is_none() {
+            self.sync_signatures25();
+            self.sync_nav20(m) || redraw
+        } else {
+            redraw
+        };
         // Reflowed text follows the page and the window width.
         self.reflow_layout(m);
         self.measure10(m);
@@ -2698,7 +2718,8 @@ impl ReaderWindow {
 
     #[allow(clippy::too_many_lines)]
     fn command(&mut self, cmd: &str, m: &dyn TextMeasure) {
-        if self.command24(cmd, m)
+        if self.command25(cmd)
+            || self.command24(cmd, m)
             || self.command20(cmd, m)
             || self.command19(cmd, m)
             || self.command18(cmd, m)

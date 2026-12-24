@@ -16,6 +16,7 @@ import type {
 } from '@blueoffice/platform';
 import type { ThemeSetting } from '@blueoffice/ui';
 import { createStore } from 'zustand/vanilla';
+import type { RecoveryCopy } from './autosaveSlots';
 import type { ReaderBlock } from './FocusedReader';
 import type { ReferenceDialogId } from './ReferenceDialogs';
 
@@ -86,6 +87,20 @@ export interface EditorState {
   reviewingPane: 'left' | 'bottom' | null;
   /** Drawing objects picked with Ctrl+click in the Selection pane (Arrange › Group). */
   pickedObjects: DocObject[];
+  /** Pencil, eraser or link pointer in use. */
+  drawTool: 'table' | 'eraser' | 'link' | null;
+  /** Table Layout › View Gridlines (borderless cells). */
+  tableGrid: boolean;
+  /** Mailings › Highlight Merge Fields. */
+  highlightFields: boolean;
+  /** Laid-out height of the caret's table row when its height is automatic (twips). */
+  autoRowHeight: number;
+  /** The document came from an autosave and was not saved since. */
+  recovered: boolean;
+  /** Header & Footer › Show Document Text. */
+  storyText: boolean;
+  /** How many shapes were drawn: each opens Shape Format. */
+  drawnShapes: number;
   /** Field codes shown instead of field results (Alt+F9). */
   fieldCodes: boolean;
   /** Modal dialog. */
@@ -118,6 +133,8 @@ export interface EditorState {
     | 'altText'
     | 'dateTime'
     | 'paragraphBorders'
+    | 'tableBorders'
+    | 'alignTab'
     | 'autoCorrect'
     | 'adminFormat'
     | 'pageBorders'
@@ -149,8 +166,8 @@ export interface EditorState {
   fonts: FontChoice[];
   /** Show the rulers. */
   showRuler: boolean;
-  /** Name of a document with an autosave waiting to be restored. */
-  recovery: string | null;
+  /** AutoRecover copies left behind, waiting to be restored. */
+  recovery: RecoveryCopy[];
   /** A protected file waiting for its password ([MS-OFFCRYPTO]). */
   passwordPrompt: { file: OpenedFile; doc: StoredDocument | null; wrong: boolean } | null;
   /** The open file has macros (kept, never run): show the warning bar. */
@@ -218,13 +235,20 @@ export const initialState = (language: Language, theme: ThemeSetting): EditorSta
   painter: 'off',
   fonts: [],
   showRuler: true,
-  recovery: null,
+  recovery: [],
   passwordPrompt: null,
   macroWarning: false,
   legacyNotice: 0,
   signatures: null,
   reviewingPane: null,
   pickedObjects: [],
+  drawTool: null,
+  tableGrid: false,
+  highlightFields: false,
+  autoRowHeight: 0,
+  recovered: false,
+  storyText: true,
+  drawnShapes: 0,
   fieldCodes: false,
   peers: [],
   showPeers: true,

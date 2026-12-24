@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DocInfo, EditCommand, EditResult, Platform } from '@blueoffice/platform';
@@ -330,16 +330,11 @@ describe('BlueEditor', () => {
     },
   );
 
-  it('opens the find panel and offers crash recovery', async () => {
+  it('opens the find panel', async () => {
     const p = fakePlatform();
-    p.offline.get = async (k) =>
-      k.endsWith('name') ? new TextEncoder().encode('báo cáo.docx') : new Uint8Array([1]);
     render(<BlueEditor platform={p} language="vi-VN" autosaveMs={0} />);
-    await waitFor(() =>
-      expect(screen.getByTestId('recovery').textContent).toContain('báo cáo.docx'),
-    );
-    fireEvent.click(screen.getByText('Khôi phục'));
-    await waitFor(() => expect(p.opened).toEqual(['báo cáo.docx']));
+    fireEvent.click(screen.getByText('Mở tệp từ máy'));
+    await waitFor(() => expect(p.opened).toEqual(['a.docx']));
     fireEvent.keyDown(window, { key: 'h', ctrlKey: true });
     const q = await screen.findByTestId('find-query');
     fireEvent.change(q, { target: { value: 'abc' } });
@@ -349,26 +344,114 @@ describe('BlueEditor', () => {
     );
   });
 
-  it('sets the copy of an earlier session aside from the autosave of this one', async () => {
-    const p = fakePlatform();
-    const old = new Uint8Array([1]);
-    const kept = new Map<string, Uint8Array>([
-      ['bluedoc.autosave.docx', old],
-      ['bluedoc.autosave.name', new TextEncoder().encode('cũ.docx')],
-    ]);
-    p.offline.get = async (k) => kept.get(k) ?? null;
-    p.offline.put = async (k, v) => void kept.set(k, v);
-    p.offline.delete = async (k) => void kept.delete(k);
-    render(<BlueEditor platform={p} language="vi-VN" autosaveMs={0} />);
-    await screen.findByTestId('recovery');
-    expect([...kept.keys()].sort()).toEqual(['bluedoc.recovered.docx', 'bluedoc.recovered.name']);
-    // The document of this session is saved automatically: the offer still opens the old copy.
-    kept.set('bluedoc.autosave.docx', new Uint8Array([2]));
-    fireEvent.click(screen.getByText('Khôi phục'));
-    await waitFor(() => expect(p.opened).toEqual(['cũ.docx']));
-    await waitFor(() => expect(kept.get('bluedoc.autosave.docx')).toBe(old));
-    expect(kept.has('bluedoc.recovered.docx')).toBe(false);
-    expect(screen.queryByTestId('recovery')).toBeNull();
+  describe('Document Recovery', () => {
+    const OLD = new Uint8Array([1]);
+    const TYPED = 'đang gõ';
+
+    /** A platform with one copy of an earlier session. */
+    const withCopy = () => {
+      const p = fakePlatform();
+      const kept = new Map<string, Uint8Array>([
+        ['bluedoc.autosave.docx', OLD],
+        ['bluedoc.autosave.name', new TextEncoder().encode('cũ.docx')],
+      ]);
+      p.offline.get = async (k) => kept.get(k) ?? null;
+      p.offline.put = async (k, v) => void kept.set(k, v);
+      p.offline.delete = async (k) => void kept.delete(k);
+      const openNew = vi.fn(async () => {});
+      p.window.openNew = openNew;
+      const texts = () => [...kept].filter(([k]) => k.endsWith('.docx')).map(([, v]) => v);
+      return { p, kept, openNew, texts };
+    };
+    /** A new document with typed text, saved automatically (the engine's bytes: 80 75). */
+    const typeSomething = async (h: ReturnType<typeof withCopy>) => {
+      fireEvent.keyDown(window, { key: 'n', ctrlKey: true });
+      await waitFor(() => expect(screen.getByTestId('doc-name').textContent).not.toBe(''));
+      const input = document.querySelector('textarea')!;
+      fireEvent.input(input, { target: { value: TYPED }, data: TYPED, inputType: 'insertText' });
+      await waitFor(() => expect(h.texts()).toHaveLength(2));
+    };
+
+    it('opens the copy in place of an empty new document', async () => {
+      const h = withCopy();
+      render(<BlueEditor platform={h.p} language="vi-VN" autosaveMs={0} startBlank />);
+      expect((await screen.findByTestId('recovery')).textContent).toContain('cũ.docx');
+      fireEvent.click(screen.getByText('Khôi phục'));
+      await waitFor(() => expect(h.p.opened).toEqual(['cũ.docx']));
+      await waitFor(() => expect(screen.queryByTestId('recovery')).toBeNull());
+      expect(h.openNew).not.toHaveBeenCalled();
+      // It is now the copy of this window, and the only one.
+      expect(h.texts()).toEqual([OLD]);
+      expect(h.kept.has('bluedoc.autosave.docx')).toBe(false);
+    });
+
+    it('opens the copy in a window of its own when the open document is changed', async () => {
+      const h = withCopy();
+      render(<BlueEditor platform={h.p} language="vi-VN" autosaveMs={20} />);
+      await screen.findByTestId('recovery');
+      await typeSomething(h);
+      fireEvent.click(screen.getByText('Khôi phục'));
+      await waitFor(() =>
+        expect(h.openNew).toHaveBeenCalledWith(
+          expect.stringContaining('?recover=bluedoc.autosave'),
+        ),
+      );
+      expect(h.p.opened).toEqual([]);
+      expect(h.kept.get('bluedoc.autosave.docx')).toBe(OLD);
+      expect(h.texts()).toHaveLength(2);
+    });
+
+    it('asks about the changes first where there is no window of its own', async () => {
+      const h = withCopy();
+      Object.assign(h.p, { kind: 'desktop' });
+      render(<BlueEditor platform={h.p} language="vi-VN" autosaveMs={20} />);
+      await screen.findByTestId('recovery');
+      await typeSomething(h);
+      fireEvent.click(screen.getByText('Khôi phục'));
+      const ask = await screen.findByTestId('recovery-ask');
+      fireEvent.click(within(ask).getByText('Huỷ'));
+      await waitFor(() => expect(screen.queryByTestId('recovery-ask')).toBeNull());
+      expect(h.p.opened).toEqual([]);
+      expect(h.texts()).toHaveLength(2);
+
+      // A save that is cancelled replaces nothing either.
+      const saveAs = h.p.storage.saveAs;
+      h.p.storage.saveAs = async () => null;
+      fireEvent.click(screen.getByText('Khôi phục'));
+      fireEvent.click(within(await screen.findByTestId('recovery-ask')).getByText('Lưu'));
+      await waitFor(() => expect(screen.queryByTestId('recovery-ask')).toBeNull());
+      expect(h.p.opened).toEqual([]);
+      expect(h.texts()).toHaveLength(2);
+
+      h.p.storage.saveAs = saveAs;
+      fireEvent.click(screen.getByText('Khôi phục'));
+      fireEvent.click(within(await screen.findByTestId('recovery-ask')).getByText('Lưu'));
+      await waitFor(() => expect(h.p.opened).toEqual(['cũ.docx']));
+      expect(h.p.saved).toHaveLength(1);
+    });
+
+    it('discards only the copy, not the text of the open document', async () => {
+      const h = withCopy();
+      render(<BlueEditor platform={h.p} language="vi-VN" autosaveMs={20} />);
+      await screen.findByTestId('recovery');
+      await typeSomething(h);
+      fireEvent.click(screen.getByText('Bỏ qua'));
+      await waitFor(() => expect(screen.queryByTestId('recovery')).toBeNull());
+      expect(h.kept.has('bluedoc.autosave.docx')).toBe(false);
+      expect(h.texts()).toEqual([new Uint8Array([80, 75])]);
+      expect(h.p.opened).toEqual([]);
+    });
+
+    it('keeps and offers the copy of a changed document another one replaces', async () => {
+      const h = withCopy();
+      render(<BlueEditor platform={h.p} language="vi-VN" autosaveMs={20} />);
+      await screen.findByTestId('recovery');
+      await typeSomething(h);
+      fireEvent.keyDown(window, { key: 'n', ctrlKey: true });
+      await waitFor(() => expect(screen.getAllByText('Khôi phục')).toHaveLength(2));
+      expect(h.texts().length).toBeGreaterThanOrEqual(2);
+      expect(h.kept.get('bluedoc.autosave.docx')).toBe(OLD);
+    });
   });
 
   it('shows placeholders for sheet and slide apps', () => {

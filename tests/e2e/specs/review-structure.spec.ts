@@ -85,18 +85,18 @@ test('tracked header edit is listed with its story and rejected', async ({ page 
   await page.keyboard.insertText('Thân văn bản');
   const box = (await pageN(page, 1).boundingBox())!;
   await page.mouse.dblclick(box.x + box.width * 0.4, box.y + 30);
-  await expect(page.getByTestId('hf-bar')).toBeVisible();
+  await expect(page.getByTestId('hf-kind')).toBeVisible();
   await page.keyboard.insertText('Đầu trang gốc');
-  await page.getByTestId('hf-close').click();
+  await page.locator('[data-command="hf.close"]').first().click();
   await trackOn(page);
   // The ribbon switched tabs: measure the page again before double clicking its header.
   const box2 = (await pageN(page, 1).boundingBox())!;
   await page.mouse.dblclick(box2.x + box2.width * 0.4, box2.y + 30);
-  await expect(page.getByTestId('hf-bar')).toBeVisible();
+  await expect(page.getByTestId('hf-kind')).toBeVisible();
   await page.keyboard.press('End');
   await page.keyboard.insertText(' sửa');
-  await page.getByTestId('hf-close').click();
-  await expect(page.getByTestId('hf-bar')).toHaveCount(0);
+  await page.locator('[data-command="hf.close"]').first().click();
+  await expect(page.getByTestId('hf-kind')).toHaveCount(0);
   await reviewPane(page);
   const rev = page.getByTestId('revision').filter({ hasText: 'Đầu trang' });
   await expect(rev).toHaveCount(1);

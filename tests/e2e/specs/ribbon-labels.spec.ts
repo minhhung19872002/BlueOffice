@@ -2150,17 +2150,17 @@ test('Header & Footer tab moves between stories and sets options', async ({ page
   await page.locator('[data-command="hf.toHeader"]').click();
   await expect(kind).toContainText('Header');
   await page.locator('[data-command="hf.differentFirst"]').click();
-  await expect(kind).toContainText('First page');
+  await expect(kind).toHaveText('First Page Header');
   await page.locator('[data-command="hf.next"]').click();
-  await expect(kind).toContainText('All pages');
+  await expect(kind).toHaveText('Header');
   await page.locator('[data-command="hf.previous"]').click();
-  await expect(kind).toContainText('First page');
+  await expect(kind).toHaveText('First Page Header');
   const top = page.getByTestId('layout-headerTop');
   await top.fill('0.8');
   await top.press('Enter');
   await expect(top).toHaveValue('0.8');
   await page.locator('[data-command="hf.close"]').click();
-  await expect(page.getByTestId('hf-bar')).toHaveCount(0);
+  await expect(page.getByTestId('hf-kind')).toHaveCount(0);
 });
 
 // Ctrl+click on the page picks a second object; pictures group with shapes.

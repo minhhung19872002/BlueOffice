@@ -5,6 +5,7 @@ import {
   PX_PER_PT,
   type DocumentViewOptions,
   type ImeEvent,
+  type StoryFrame,
 } from '@blueoffice/canvas-host';
 import { overtypeInsert } from './overtype';
 import { WordCountDialog } from './WordCountDialog';
@@ -65,6 +66,7 @@ import {
   MODEL3D_FILES,
 } from '@blueoffice/platform';
 import {
+  Dialog,
   Ribbon,
   ribbonLabels,
   RIBBON_CONTEXTS,
@@ -220,7 +222,7 @@ import { docSelection, useAddins } from '@blueoffice/addins';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { CommandRegistry } from './commands';
 import { useScriptBindings } from './scriptBindings';
-import { DocController, MATH_UNSUPPORTED, type EditView } from './controller';
+import { DocController, MATH_UNSUPPORTED, type DrawTool, type EditView } from './controller';
 import {
   arrangeGroup,
   designTab,
@@ -261,6 +263,7 @@ import { TabsDialog } from './TabsDialog';
 import { ScreenClipDialog } from './ScreenClipDialog';
 import { SortTextDialog } from './SortTextDialog';
 import { FindRecipientDialog } from './FindRecipientDialog';
+import { AutosaveSlots, type RecoveryCopy } from './autosaveSlots';
 import { autosaveInterval, loadAutosavePref, onAutosavePref } from './autosavePref';
 import { QuickTablesMenu, quickTableCommands, quickTableSpec } from './QuickTables';
 import { loadDesignDefaults, saveDesignDefaults, type ThemeParts } from './designDefaults';
@@ -345,7 +348,6 @@ import { StylesPane, type StylesPaneRequest } from './StylesPane';
 import { RevealFormattingPane, StyleInspectorPane } from './StyleInspector';
 import { taskPaneLabels } from './taskPaneLabels';
 import {
-  HeaderFooterBar,
   NotesPanel,
   PageSetupDialog,
   LinkDialog,
@@ -357,6 +359,7 @@ import {
   DrawingSizeDialog,
   PicturePositionDialog,
   TablePropertiesDialog,
+  AlignTabDialog,
 } from './DocDialogs';
 import { ControlPropsDialog, FieldCodeDialog, FieldPromptDialog } from './FieldControlDialogs';
 import {
@@ -474,8 +477,11 @@ import { commandLabel, shortcutCommands, useContextMenu, type OpenContextMenu } 
  * Contexts whose tab is activated when they appear (CORE-UI-001);
  * the caret moves through table cells while typing: the Table tab only shows.
  */
-// Caret contexts (a table cell, an equation the caret follows while typing) only show.
-const AUTO_CONTEXTS = RIBBON_CONTEXTS.filter((c) => c !== 'table' && c !== 'equation');
+// Caret contexts (a table cell, an equation, the text of a shape) only show; a shape just drawn
+// activates its tab (`occasion`).
+const AUTO_CONTEXTS = RIBBON_CONTEXTS.filter(
+  (c) => c !== 'table' && c !== 'equation' && c !== 'shape',
+);
 
 /** Options controlled by the embedding host (prompt §3.5). */
 export interface HostConfig {
@@ -510,7 +516,6 @@ const ICON = 20;
 const SMALL = 16;
 /** Room the docked reviewing pane takes from the pages (CSS px, see ReviewingPane.module.css). */
 const REVIEWING_SIZE = { left: 300, bottom: 220 };
-/** Offline-cache keys of the crash-recovery copy (prompt §6 Phase 2: autosave + recovery). */
 /** Text of a file: UTF-8 (a BOM is dropped), else UTF-16 with its BOM. */
 /** Shape Outline › Weight entries, points. */
 /** Align menu entries (relative to the margins). */
@@ -523,19 +528,8 @@ export function textFromBytes(bytes: Uint8Array): string {
   return new TextDecoder('utf-8').decode(bytes).replace(/^\uFEFF/, '');
 }
 
-export const AUTOSAVE_KEY = 'bluedoc.autosave.docx';
-export const AUTOSAVE_NAME_KEY = 'bluedoc.autosave.name';
-/** The copy of an earlier session, set aside so that autosave of this one does not replace it. */
-export const RECOVERED_KEY = 'bluedoc.recovered.docx';
-export const RECOVERED_NAME_KEY = 'bluedoc.recovered.name';
-
-async function moveCopy(offline: Platform['offline'], keys: [from: string, to: string][]) {
-  for (const [from, to] of keys) {
-    const bytes = await offline.get(from);
-    if (bytes) await offline.put(to, bytes);
-  }
-  for (const [from] of keys) await offline.delete(from);
-}
+/** URL parameter of a window opened for an AutoRecover copy. */
+const RECOVER_PARAM = 'recover';
 
 type Registry = CommandRegistry<EditorState>;
 
@@ -600,9 +594,6 @@ export function BlueEditor(props: BlueEditorProps) {
     </I18nextProvider>
   );
 }
-
-const enc = new TextEncoder();
-const dec = new TextDecoder();
 
 /** Picture tools commands that only read the picture. */
 const PICTURE_QUERIES = new Set(['pictureInfo', 'picturePreviews', 'pictureBackgroundPreview']);
@@ -963,9 +954,28 @@ function EditorInner({
     [store],
   );
 
+  const [slots] = useState(() => new AutosaveSlots(platform.offline));
+  /** The copy to open once the changes of the open document are settled (desktop). */
+  const [restoring, setRestoring] = useState<RecoveryCopy | null>(null);
+  const restoreRef = useRef<(copy: RecoveryCopy) => Promise<void>>(async () => {});
+  /** Offer the AutoRecover copies no window works on. */
+  const offerCopies = useCallback(async () => {
+    try {
+      store.setState({ recovery: await slots.leftovers() });
+    } catch {
+      // The cache cannot be read: nothing to offer.
+    }
+  }, [slots, store]);
+  // A copy opened in another window is no longer offered here.
+  const onFocusCopies = useCallback(() => {
+    if (store.getState().recovery.length > 0) void offerCopies();
+  }, [store, offerCopies]);
+
   /** Show a freshly loaded document and fetch its editing state. */
   const loaded = useCallback(
     async (info: Awaited<ReturnType<Platform['engine']['open']>>) => {
+      // A document left without saving: its copy stays and is offered.
+      if (slots.next()) void offerCopies();
       store.setState({
         doc: info,
         page: 0,
@@ -973,6 +983,7 @@ function EditorInner({
         edit: null,
         panel: null,
         signatures: null,
+        recovered: false,
         macroWarning: !!info.macros,
         legacyNotice: info.legacyConverted ?? 0,
         security: null,
@@ -1002,20 +1013,25 @@ function EditorInner({
       if (r?.fonts) store.setState({ fonts: r.fonts });
       onDocumentOpened?.(info.name, info.pageCount);
     },
-    [platform, store, t, onDocumentOpened],
+    [platform, store, t, onDocumentOpened, slots, offerCopies],
   );
 
   const openFile = useCallback(
     async (file: OpenedFile, doc?: StoredDocument, password?: string, editTemplate = false) => {
       store.setState({ status: { kind: 'busy', key: 'status.loading' } });
       try {
-        let info = await platform.engine.open(file.bytes, file.name, password);
-        // CORE-FMT-001: a template (.dotx / .dotm) starts a new, untitled document of the
-        // matching type, unless the user asked to edit the template itself.
-        const plan = planOpen(info.variant, info.name, editTemplate);
-        if (plan.saveAs) {
-          info = (await platform.engine.command({ cmd: 'saveFormat', ext: plan.saveAs })).info;
-        }
+        const { info, plan } = await slots.during(async () => {
+          const opened = await platform.engine.open(file.bytes, file.name, password);
+          // CORE-FMT-001: a template (.dotx / .dotm) starts a new, untitled document of the
+          // matching type, unless the user asked to edit the template itself.
+          const how = planOpen(opened.variant, opened.name, editTemplate);
+          return {
+            plan: how,
+            info: how.saveAs
+              ? (await platform.engine.command({ cmd: 'saveFormat', ext: how.saveAs })).info
+              : opened,
+          };
+        });
         templateFile.current = plan.variant?.template ? file : null;
         stored.current = plan.fromTemplate ? null : (doc ?? null);
         savedOdt.current = false;
@@ -1059,7 +1075,7 @@ function EditorInner({
         fail('errors.open', e);
       }
     },
-    [platform, store, fail, loaded],
+    [platform, store, fail, loaded, slots],
   );
 
   const newDocument = useCallback(async () => {
@@ -1069,7 +1085,7 @@ function EditorInner({
       openedBytes.current = null;
       templateFile.current = null;
       savedOdt.current = false;
-      await loaded(await platform.engine.newDocument(t('app.newDocName')));
+      await loaded(await slots.during(() => platform.engine.newDocument(t('app.newDocName'))));
       // Design › Set as Default: the chosen theme and style set, the document still unmodified.
       const defaults = loadDesignDefaults();
       if (defaults) {
@@ -1097,7 +1113,7 @@ function EditorInner({
     } catch (e) {
       fail('errors.open', e);
     }
-  }, [platform, t, fail, loaded]);
+  }, [platform, t, fail, loaded, slots]);
 
   // Keep the latest openFile without re-creating the view.
   const openFileRef = useRef(openFile);
@@ -1189,7 +1205,10 @@ function EditorInner({
         if (e.type === 'up' && e.clientX !== undefined && store.getState().painter === 'off') {
           const at = { x: e.clientX, y: e.clientY ?? 0 };
           void controller.current?.query({ cmd: 'state' }).then(() => {
-            const sel = store.getState().edit?.selection;
+            const edit = store.getState().edit;
+            // A selected shape has no text to format.
+            if (edit?.drawing && edit.story?.kind !== 'textBox') return;
+            const sel = edit?.selection;
             if (sel && (sel.anchor.p !== sel.focus.p || sel.anchor.o !== sel.focus.o)) setMini(at);
           });
         }
@@ -1272,6 +1291,11 @@ function EditorInner({
         v.setMathMarks(m ?? null);
         splitView.current?.setMathMarks(m ?? null);
       },
+      scrollToStart: () => activeView()?.scrollToStart(),
+      setObjectHandles: (frame, sizes) => {
+        v.setObjectHandles(frame, sizes);
+        splitView.current?.setObjectHandles(frame, sizes);
+      },
       setAccessibleSelection: (focus, edited) => v.setAccessibleCaret(focus, edited),
     };
     // Spelling marks follow edits after a short pause (the engine caches unchanged paragraphs).
@@ -1331,6 +1355,8 @@ function EditorInner({
           store.setState({ status: { kind: 'info', key: 'equation.inPlaceUnsupported' } });
         else if (isProtectionRefusal(r.error))
           store.setState({ status: { kind: 'info', key: refusalKey(r.error) } });
+        else if (r.error?.startsWith('textLink'))
+          store.setState({ status: { kind: 'info', key: `textLink.${r.error}` } });
         else if (blockErrorKey(r.error))
           store.setState({ status: { kind: 'info', key: blockErrorKey(r.error) ?? '' } });
         else if (r.error)
@@ -1339,6 +1365,9 @@ function EditorInner({
       (e) => fail('errors.edit', e),
     );
     controller.current.onEquationDialog = () => equationDialog.current();
+    controller.current.picked = () => store.getState().pickedObjects;
+    controller.current.onObjectDrawn = () =>
+      store.setState({ drawnShapes: store.getState().drawnShapes + 1 });
     // Ctrl+click on a hyperlink opens it (links inside the document are left to the caret).
     controller.current.onFollowLink = (target) => {
       if (!target.startsWith('#')) void platform.shell.openExternal?.(target).catch(() => {});
@@ -1373,18 +1402,22 @@ function EditorInner({
     const unExternal = platform.engine.onExternalChange?.((r) => controller.current?.external(r));
     const unPeers = platform.engine.onPeers?.((peers) => store.setState({ peers }));
     void platform.shell.recentFiles().then(setRecent);
-    // Crash recovery: an autosave left behind by a previous session.
+    // Crash recovery: copies left behind by earlier sessions; a window opened for one of them
+    // shows it at once.
+    const releaseSlot = slots.hold();
+    const wanted = new URLSearchParams(window.location.search).get(RECOVER_PARAM);
     void (async () => {
-      if (await platform.offline.get(AUTOSAVE_NAME_KEY))
-        await moveCopy(platform.offline, [
-          [AUTOSAVE_KEY, RECOVERED_KEY],
-          [AUTOSAVE_NAME_KEY, RECOVERED_NAME_KEY],
-        ]);
-      const n = await platform.offline.get(RECOVERED_NAME_KEY);
-      if (n) store.setState({ recovery: dec.decode(n) });
+      await offerCopies();
+      const copy = store.getState().recovery.find((c) => c.id === wanted);
+      if (!copy) return;
+      await platform.engine.init();
+      await restoreRef.current(copy);
     })().catch(() => {});
+    window.addEventListener('focus', onFocusCopies);
     return () => {
       clearTimeout(spellTimer);
+      releaseSlot();
+      window.removeEventListener('focus', onFocusCopies);
       window.removeEventListener('resize', measure);
       unOpen();
       unExternal?.();
@@ -1393,7 +1426,21 @@ function EditorInner({
       view.current = null;
       controller.current = null;
     };
-  }, [app, platform, store, fail, measure, i18nInstance, objectHub, handleInput, activatePane]);
+  }, [
+    app,
+    platform,
+    store,
+    fail,
+    measure,
+    i18nInstance,
+    objectHub,
+    handleInput,
+    activatePane,
+    activeView,
+    slots,
+    offerCopies,
+    onFocusCopies,
+  ]);
 
   const startedBlank = useRef(false);
   useEffect(() => {
@@ -1409,6 +1456,50 @@ function EditorInner({
     view.current?.setObjectFrames(frames);
     splitView.current?.setObjectFrames(frames);
   }, [picks]);
+
+  // The open header or footer: its area, its name and the faded document text.
+  const story = state.edit?.story;
+  const storySection = state.edit?.format.section;
+  const storyCaret = state.edit?.caret;
+  useEffect(() => {
+    const kind = story?.kind;
+    const s = storySection;
+    let frame: StoryFrame | null = null;
+    if (story && s && (kind === 'header' || kind === 'footer')) {
+      const plain = story.evenAndOdd ? 'odd' : 'default';
+      const variant = story.variant === 'default' ? plain : story.variant;
+      const name = t(`hf.tag.${kind}.${variant}`);
+      // A header taller than the margin pushes the text down.
+      const tall = kind === 'header' && storyCaret ? storyCaret.y + storyCaret.h : 0;
+      frame = {
+        page: story.page,
+        edge: kind === 'header' ? 'top' : 'bottom',
+        top: Math.max(s.marginTop / 20, tall),
+        bottom: s.marginBottom / 20,
+        label: s.count > 1 ? `${name} ${t('hf.tag.section', { n: story.section + 1 })}` : name,
+        showText: state.storyText,
+      };
+    }
+    view.current?.setStoryFrame(frame);
+    splitView.current?.setStoryFrame(frame);
+  }, [story, storySection, storyCaret, state.storyText, t]);
+
+  // An automatic row shows the height it has on the page (Table Layout › Height).
+  const table = state.edit?.format.table;
+  const autoRow = table && !table.rowHeight ? table.row : -1;
+  useEffect(() => {
+    if (autoRow < 0) return;
+    let live = true;
+    const wait = setTimeout(() => {
+      void controller.current?.query({ cmd: 'tableRowHeight' }).then((r) => {
+        if (live && r?.count) store.setState({ autoRowHeight: r.count });
+      });
+    }, 150);
+    return () => {
+      live = false;
+      clearTimeout(wait);
+    };
+  }, [autoRow, state.layoutVersion, store]);
 
   // Split view (CORE-UI-007): a second page view of the same document, below the first,
   // with its own scroll position and zoom. Edits made in either pane show in both.
@@ -1592,11 +1683,15 @@ function EditorInner({
     const timer = setInterval(() => {
       const s = store.getState();
       if (!s.edit?.modified || !s.doc) return;
+      if (!slots.steady) return;
+      const slot = slots.current;
+      const { name } = s.doc;
       void platform.engine
         .saveDocx()
         .then(async (bytes) => {
-          await platform.offline.put(AUTOSAVE_KEY, bytes);
-          await platform.offline.put(AUTOSAVE_NAME_KEY, enc.encode(s.doc?.name ?? ''));
+          // Another document was opened, or this one saved, in the meantime.
+          if (!slots.steady || slots.current !== slot || !store.getState().edit?.modified) return;
+          await slots.write(name, bytes);
           store.setState({
             status: {
               kind: 'info',
@@ -1608,7 +1703,7 @@ function EditorInner({
         .catch(() => {});
     }, autosaveEvery);
     return () => clearInterval(timer);
-  }, [autosaveEvery, platform, store]);
+  }, [autosaveEvery, platform, store, slots]);
 
   // Border Painter: each new selection in a table gets the pen's outside borders.
   const editSelection = state.edit?.selection;
@@ -1634,25 +1729,71 @@ function EditorInner({
     return () => window.removeEventListener('keydown', off, true);
   }, [borderPainter]);
 
-  const restore = useCallback(async () => {
-    const name = store.getState().recovery ?? 'document.docx';
-    store.setState({ recovery: null });
-    const bytes = await platform.offline.get(RECOVERED_KEY);
-    if (!bytes) return;
-    await openFile({ name, bytes });
-    // Now the document of this session: kept as its autosave until it is saved.
-    if (openedBytes.current === bytes)
-      await moveCopy(platform.offline, [
-        [RECOVERED_KEY, AUTOSAVE_KEY],
-        [RECOVERED_NAME_KEY, AUTOSAVE_NAME_KEY],
-      ]);
-  }, [platform, store, openFile]);
+  const restoreHere = useCallback(
+    async (copy: RecoveryCopy) => {
+      const kept = await slots.read(copy.id);
+      if (!kept) return offerCopies();
+      const { bytes } = kept;
+      await openFile({ name: kept.name, bytes });
+      if (openedBytes.current !== bytes) return;
+      // Now the document of this window: kept as its own copy until it is saved.
+      store.setState({ recovered: true });
+      await slots.write(kept.name, bytes);
+      await slots.remove(copy.id);
+      await offerCopies();
+    },
+    [slots, store, openFile, offerCopies],
+  );
 
-  const discardRecovery = useCallback(async () => {
-    store.setState({ recovery: null });
-    await platform.offline.delete(RECOVERED_KEY);
-    await platform.offline.delete(RECOVERED_NAME_KEY);
-  }, [platform, store]);
+  /**
+   * Open a copy without losing the open document: in its place only when that is an empty new
+   * one, else in a window of its own. The desktop windows share one engine, so there the
+   * changes of the open document are asked about first.
+   */
+  const restore = useCallback(
+    async (copy: RecoveryCopy) => {
+      const s = store.getState();
+      const unsaved = !!s.edit?.modified || s.recovered;
+      const untouched = !unsaved && !stored.current && !openedBytes.current;
+      if (!s.doc || untouched) return restoreHere(copy);
+      if (platform.kind === 'web' && window.parent === window) {
+        const q = new URLSearchParams({ [RECOVER_PARAM]: copy.id });
+        return platform.window.openNew(`${window.location.pathname}?${q.toString()}`);
+      }
+      if (!unsaved) return restoreHere(copy);
+      setRestoring(copy);
+    },
+    [platform, store, restoreHere],
+  );
+  useEffect(() => {
+    restoreRef.current = restore;
+  }, [restore]);
+
+  const registryRef = useRef<Registry | null>(null);
+  /** The answer about the changes of the open document before a copy takes its place. */
+  const answerRestore = useCallback(
+    async (save: boolean) => {
+      const copy = restoring;
+      setRestoring(null);
+      if (!copy) return;
+      if (save) {
+        await registryRef.current?.execute('file.save', store.getState());
+        const s = store.getState();
+        // Not saved (cancelled, or it failed): nothing is replaced.
+        if (s.edit?.modified || s.recovered) return;
+      } else await slots.drop();
+      await restoreHere(copy);
+    },
+    [restoring, slots, store, restoreHere],
+  );
+
+  const discardRecovery = useCallback(
+    async (copy: RecoveryCopy) => {
+      await slots.remove(copy.id);
+      await offerCopies();
+    },
+    [slots, offerCopies],
+  );
 
   /** Actions of the picture tools tab (CORE-PIC-001), behind the `picture.*` commands. */
   /** The latest `t` for command callbacks (the registry is not rebuilt on a language change). */
@@ -1663,13 +1804,27 @@ function EditorInner({
   const [pictureHub] = useState(() => new PictureActionsHub());
   const [shortcutsShown, setShortcutsShown] = useState(false);
   // Insert › Shapes / Text Box: the next press on the page draws the object (crosshair).
-  const armDraw = (cmd: Extract<EditCommand, { cmd: 'insertShape' }> | 'table') => {
-    const c = controller.current;
-    const host = viewHost.current;
-    if (!c) return;
-    host?.setAttribute('data-draw', '');
-    c.armDraw(cmd, () => host?.removeAttribute('data-draw'));
-  };
+  const armDraw = useCallback(
+    (cmd: DrawTool) => {
+      const c = controller.current;
+      const host = viewHost.current;
+      if (!c) return;
+      host?.setAttribute('data-draw', '');
+      c.armDraw(cmd, () => {
+        host?.removeAttribute('data-draw');
+        if (typeof cmd !== 'string') return;
+        const { status } = store.getState();
+        store.setState({
+          drawTool: null,
+          ...('key' in status && status.key === 'textLink.pick'
+            ? { status: { kind: 'idle' } }
+            : {}),
+        });
+      });
+      if (typeof cmd === 'string') store.setState({ drawTool: cmd });
+    },
+    [store],
+  );
   // Command callbacks only dereference refs when executed (event time), never during render.
   /* eslint-disable react-hooks/refs */
   const registry: Registry = useMemo(() => {
@@ -1740,10 +1895,10 @@ function EditorInner({
         stored.current = doc;
         savedOdt.current = odt;
         await platform.engine.markSaved();
-        await platform.offline.delete(AUTOSAVE_KEY);
-        await platform.offline.delete(AUTOSAVE_NAME_KEY);
+        await slots.drop();
         await controller.current?.run({ cmd: 'state' });
         store.setState({
+          recovered: false,
           status: { kind: 'info', key: 'status.saved', params: { name: doc.ref.name } },
         });
       } catch (e) {
@@ -1976,16 +2131,16 @@ function EditorInner({
     r.register({
       id: 'file.recoverUnsaved',
       run: async () => {
-        // This session's copy, or the one set aside from an earlier session.
-        const own = await platform.offline.get(AUTOSAVE_KEY);
-        const bytes = own ?? (await platform.offline.get(RECOVERED_KEY));
-        if (!bytes) {
-          store.setState({ status: { kind: 'info', key: 'status.noUnsaved' } });
-          return;
-        }
-        const saved = await platform.offline.get(own ? AUTOSAVE_NAME_KEY : RECOVERED_NAME_KEY);
-        const name = (saved && new TextDecoder().decode(saved)) || 'document.docx';
-        await openFile({ name: copyName(name, tLatest.current('status.recoveredSuffix')), bytes });
+        // The copy of the open document as a document of its own, else one left behind.
+        const own = await slots.own();
+        const copy = own
+          ? await slots.leave(
+              copyName(own.name, tLatest.current('status.recoveredSuffix')),
+              own.bytes,
+            )
+          : (await slots.leftovers())[0];
+        if (copy) await restoreRef.current(copy);
+        else store.setState({ status: { kind: 'info', key: 'status.noUnsaved' } });
       },
     });
     r.register({
@@ -2242,7 +2397,8 @@ function EditorInner({
         else if (s.painter !== 'off') {
           store.setState({ painter: 'off' });
           await run({ cmd: 'cancelFormat' });
-        } else if (s.edit?.story) await run({ cmd: 'closeHeaderFooter' });
+        } else if (s.edit?.story?.kind === 'textBox') await run({ cmd: 'closeTextBox' });
+        else if (s.edit?.story) await run({ cmd: 'closeHeaderFooter' });
         else store.setState({ focusMode: false });
       },
     });
@@ -2521,10 +2677,63 @@ function EditorInner({
     r.register({
       id: 'table.draw',
       isEnabled: hasDoc,
-      run: () => {
-        armDraw('table');
+      isChecked: (s) => s.drawTool === 'table',
+      run: (s) => {
+        if (s.drawTool === 'table') controller.current?.cancelDraw();
+        else armDraw('table');
         view.current?.focus();
       },
+    });
+    // Table Layout › Eraser: clicks and strokes take table lines away until Esc.
+    r.register({
+      id: 'table.eraser',
+      isEnabled: (s) => !!s.edit?.format.table,
+      isChecked: (s) => s.drawTool === 'eraser',
+      run: (s) => {
+        if (s.drawTool === 'eraser') controller.current?.cancelDraw();
+        else armDraw('eraser');
+        view.current?.focus();
+      },
+    });
+    r.register({
+      id: 'table.gridlines',
+      isEnabled: hasDoc,
+      isChecked: (s) => s.tableGrid,
+      run: async (s) => {
+        const on = !s.tableGrid;
+        const res = await controller.current?.run({ cmd: 'showTableGridlines', on });
+        if (res && !res.error) store.setState({ tableGrid: on });
+        view.current?.focus();
+      },
+    });
+    r.register({
+      id: 'table.bordersDialog',
+      isEnabled: (s) => !!s.edit?.format.table,
+      run: () => store.setState({ dialog: 'tableBorders' }),
+    });
+    // Shape Format › Create Link: the next click picks the empty box; Break Link when the
+    // text already continues in another one.
+    r.register({
+      id: 'shape.createLink',
+      isEnabled: (s) => !!s.edit?.drawing?.textBox,
+      isChecked: (s) => s.drawTool === 'link',
+      run: async (s) => {
+        const d = s.edit?.drawing;
+        if (!d) return;
+        if (d.linked)
+          await controller.current?.run({ cmd: 'breakTextLink', para: d.para, at: d.at });
+        else if (s.drawTool === 'link') controller.current?.cancelDraw();
+        else {
+          armDraw('link');
+          store.setState({ status: { kind: 'info', key: 'textLink.pick' } });
+        }
+        view.current?.focus();
+      },
+    });
+    r.register({
+      id: 'insert.alignTab',
+      isEnabled: hasDoc,
+      run: () => store.setState({ dialog: 'alignTab' }),
     });
     r.register({
       id: 'insert.image',
@@ -3047,6 +3256,17 @@ function EditorInner({
         } catch (e) {
           fail('errors.open', e);
         }
+      },
+    });
+    r.register({
+      id: 'mailings.highlightFields',
+      isEnabled: hasDoc,
+      isChecked: (s) => s.highlightFields,
+      run: async (s) => {
+        const on = !s.highlightFields;
+        const res = await controller.current?.run({ cmd: 'highlightMergeFields', on });
+        if (res && !res.error) store.setState({ highlightFields: on });
+        view.current?.focus();
       },
     });
     r.register({
@@ -4037,6 +4257,13 @@ function EditorInner({
         run: (s) => run({ cmd: 'setHeaderOptions', [option]: !s.edit?.story?.[option] }),
       });
     }
+    // Off: the text of the document is not shown while its header or footer is edited.
+    r.register({
+      id: 'hf.showText',
+      isEnabled: (s) => !!s.edit?.story,
+      isChecked: (s) => s.storyText,
+      run: (s) => store.setState({ storyText: !s.storyText }),
+    });
     r.register({
       id: 'hf.close',
       isEnabled: (s) => s.edit?.story?.kind === 'header' || s.edit?.story?.kind === 'footer',
@@ -4283,7 +4510,12 @@ function EditorInner({
     recorder,
     translateLink,
     aiLink,
+    armDraw,
+    slots,
   ]);
+  useEffect(() => {
+    registryRef.current = registry;
+  }, [registry]);
   /* eslint-enable react-hooks/refs */
   useEffect(() => {
     equationDialog.current = () => void registry.execute('insert.equation', store.getState());
@@ -4904,7 +5136,7 @@ function EditorInner({
   const quickParts = (iconOnly: boolean) => (
     <BlockGalleryMenu
       groups={['quickParts', 'textBox', 'table']}
-      label={t('commands.insert.buildingBlocks')}
+      label={t('docRibbon.quickParts')}
       icon={<Icon name="doc.quickParts" size={20} />}
       iconOnly={iconOnly}
       testId={iconOnly ? 'building-blocks' : 'hf-quick-parts'}
@@ -5937,7 +6169,7 @@ function EditorInner({
     if (id === 'chartFormat') setChartFormatOpen(false);
     else if (id === 'navigation') store.setState({ navPane: null });
     // Closed without a choice: the copy is offered again next time.
-    else if (id === 'recovery') store.setState({ recovery: null });
+    else if (id === 'recovery') store.setState({ recovery: [] });
     else if (id === 'ai') ai.close();
     else if (id === 'thesaurus') thesaurus.close();
     else
@@ -5947,7 +6179,7 @@ function EditorInner({
   };
   // Task panes (CORE-UI-006): navigation, styles, comments, version history.
   const paneDefs: TaskPaneDef[] = [];
-  if (state.recovery) {
+  if (state.recovery.length > 0) {
     paneDefs.push({
       id: 'recovery',
       title: t('recovery.pane'),
@@ -5956,15 +6188,19 @@ function EditorInner({
       closeTestId: 'recovery-close',
       content: (
         <div className={styles.recovery} role="alert" data-testid="recovery">
-          <p>{t('recovery.title', { name: state.recovery })}</p>
-          <div className={styles.recoveryActions}>
-            <button type="button" onClick={() => void restore()}>
-              {t('recovery.restore')}
-            </button>
-            <button type="button" onClick={() => void discardRecovery()}>
-              {t('recovery.discard')}
-            </button>
-          </div>
+          {state.recovery.map((copy) => (
+            <div key={copy.id} className={styles.recoveryCopy}>
+              <p>{t('recovery.title', { name: copy.name })}</p>
+              <div className={styles.recoveryActions}>
+                <button type="button" onClick={() => void restore(copy)}>
+                  {t('recovery.restore')}
+                </button>
+                <button type="button" onClick={() => void discardRecovery(copy)}>
+                  {t('recovery.discard')}
+                </button>
+              </div>
+            </div>
+          ))}
         </div>
       ),
     });
@@ -6443,8 +6679,16 @@ function EditorInner({
         app={app}
         appName={host?.brandName ? `${host.brandName} · ${appName}` : appName}
         docName={state.doc?.name ?? ''}
-        saveState={state.doc ? (state.edit?.modified ? 'unsaved' : 'saved') : null}
-        saveLabel={t(state.edit?.modified ? 'titleBar.unsaved' : 'titleBar.saved')}
+        saveState={
+          state.doc ? (state.recovered || state.edit?.modified ? 'unsaved' : 'saved') : null
+        }
+        saveLabel={t(
+          state.recovered
+            ? 'titleBar.recovered'
+            : state.edit?.modified
+              ? 'titleBar.unsaved'
+              : 'titleBar.saved',
+        )}
         quickAccessLabel={t('titleBar.quickAccess')}
         // Desktop: the title bar is the window caption (ADR-0016).
         window={titleBarWindow(platform.window.chrome, t)}
@@ -6677,9 +6921,6 @@ function EditorInner({
                 onClose={() => store.setState({ reviewingPane: null })}
               />
             )}
-            {(state.edit?.story?.kind === 'header' || state.edit?.story?.kind === 'footer') && (
-              <HeaderFooterBar story={state.edit.story} run={runCommand} />
-            )}
             {state.edit?.control && (
               <ControlBar
                 control={state.edit.control}
@@ -6892,6 +7133,43 @@ function EditorInner({
                 onConvert={macroViewer.convert}
                 onClose={macroViewer.close}
               />
+            )}
+            {restoring && (
+              <Dialog
+                open
+                onOpenChange={() => setRestoring(null)}
+                title={t('recovery.saveTitle')}
+                testId="recovery-ask"
+                footer={
+                  <>
+                    <button
+                      type="button"
+                      className={styles.dialogPrimary}
+                      onClick={() => void answerRestore(true)}
+                    >
+                      {t('recovery.save')}
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.dialogButton}
+                      onClick={() => void answerRestore(false)}
+                    >
+                      {t('recovery.dontSave')}
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.dialogButton}
+                      onClick={() => setRestoring(null)}
+                    >
+                      {t('security.cancel')}
+                    </button>
+                  </>
+                }
+              >
+                <p>
+                  {t('recovery.savePrompt', { name: state.doc?.name ?? '', copy: restoring.name })}
+                </p>
+              </Dialog>
             )}
             {printOpen && platform.engine.printPdf && platform.engine.printPreview && (
               <PrintPanel
@@ -7229,6 +7507,12 @@ function EditorInner({
                   focusDoc();
                 }}
               />
+            )}
+            {state.dialog === 'tableBorders' && (
+              <ParagraphBordersDialog table run={runCommand} onClose={closeDialog} />
+            )}
+            {state.dialog === 'alignTab' && (
+              <AlignTabDialog run={runCommand} onClose={closeDialog} />
             )}
             {state.dialog === 'paragraphBorders' && (
               <ParagraphBordersDialog

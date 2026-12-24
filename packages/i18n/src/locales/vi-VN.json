@@ -1,4 +1,23 @@
 {
+  "alignTab": {
+    "title": "Tab căn chỉnh",
+    "alignment": "Căn chỉnh",
+    "relative": "Căn theo",
+    "leader": "Ký tự dẫn",
+    "Left": "Trái",
+    "Center": "Giữa",
+    "Right": "Phải",
+    "margin": "Lề",
+    "indent": "Thụt lề",
+    "none": "Không"
+  },
+  "textLink": {
+    "pick": "Bấm vào một hộp văn bản trống để chữ chảy tiếp sang đó. Nhấn Esc để huỷ.",
+    "textLinkBox": "Đối tượng này không có chữ để chảy tiếp.",
+    "textLinkEmpty": "Chọn một hộp văn bản trống chưa được liên kết.",
+    "textLinkUsed": "Hộp văn bản này đã chảy tiếp sang hộp khác.",
+    "textLinkNone": "Hộp văn bản này chưa được liên kết."
+  },
   "app": {
     "suite": "BlueOffice",
     "doc": "BlueDoc",
@@ -150,6 +169,9 @@
     "comingLater": "Sẽ có ở phiên bản sau"
   },
   "commands": {
+    "hf": {
+      "showText": "Hiện văn bản tài liệu"
+    },
     "help": {
       "training": "Xem hướng dẫn",
       "search": "Trợ giúp",
@@ -590,6 +612,7 @@
       "paragraphSettings": "Thiết lập đoạn văn"
     },
     "insert": {
+      "alignTab": "Chèn tab căn chỉnh",
       "styleSeparator": "Dấu tách kiểu",
       "onlineVideo": "Video trực tuyến",
       "rect": "Hình chữ nhật",
@@ -791,6 +814,7 @@
       "toc": "Mục lục"
     },
     "mailings": {
+      "highlightFields": "Tô nền trường trộn",
       "checkErrors": "Kiểm tra lỗi",
       "wizard": "Trình hướng dẫn trộn thư",
       "matchFields": "Ghép trường",
@@ -820,6 +844,9 @@
       "recipients": "Chọn người nhận"
     },
     "table": {
+      "eraser": "Tẩy đường bảng",
+      "gridlines": "Xem đường lưới bảng",
+      "bordersDialog": "Viền và tô nền (bảng)",
       "borderPainter": "Cọ kẻ viền",
       "insertRowAbove": "Chèn hàng phía trên",
       "insertRowBelow": "Chèn hàng phía dưới",
@@ -934,6 +961,7 @@
       "pictureStyles": "Định dạng ảnh"
     },
     "shape": {
+      "createLink": "Tạo hoặc ngắt liên kết hộp văn bản",
       "editText": "Sửa chữ",
       "styleMore": "Thêm kiểu hình"
     }
@@ -2628,7 +2656,11 @@
     "pane": "Khôi phục tài liệu",
     "title": "Có bản tự lưu chưa được lưu của “{{name}}”.",
     "restore": "Khôi phục",
-    "discard": "Bỏ qua"
+    "discard": "Bỏ qua",
+    "saveTitle": "Lưu thay đổi",
+    "savePrompt": "Bạn có muốn lưu thay đổi của “{{name}}” trước khi mở “{{copy}}” không?",
+    "save": "Lưu",
+    "dontSave": "Không lưu"
   },
   "find": {
     "title": "Tìm",
@@ -4939,6 +4971,21 @@
     }
   },
   "hf": {
+    "tag": {
+      "header": {
+        "default": "Đầu trang",
+        "odd": "Đầu trang lẻ",
+        "even": "Đầu trang chẵn",
+        "first": "Đầu trang của trang đầu"
+      },
+      "footer": {
+        "default": "Chân trang",
+        "odd": "Chân trang lẻ",
+        "even": "Chân trang chẵn",
+        "first": "Chân trang của trang đầu"
+      },
+      "section": "-Phần {{n}}-"
+    },
     "header": "Đầu trang",
     "footer": "Chân trang",
     "section": "Phần {{n}}",
@@ -5906,6 +5953,7 @@
   "titleBar": {
     "quickAccess": "Thanh truy cập nhanh",
     "saved": "Đã lưu",
+    "recovered": "Đã tự khôi phục",
     "unsaved": "Chưa lưu",
     "saving": "Đang lưu…",
     "window": {
@@ -19188,6 +19236,7 @@
     "designIdeas": "Gợi ý thiết kế"
   },
   "docRibbon": {
+    "quickParts": "Phần dựng nhanh",
     "groups": {
       "documentFormatting": "Định dạng tài liệu",
       "pageBackground": "Nền trang",
@@ -19348,6 +19397,11 @@
       "reset": "Đặt lại"
     },
     "table": {
+      "viewGridlines": "Xem đường lưới",
+      "eraser": "Tẩy",
+      "applyTo": "Áp dụng cho:",
+      "applyTable": "Bảng",
+      "applyCells": "Ô",
       "shading": "Tô nền",
       "borders": "Đường viền",
       "borderStyles": "Kiểu đường viền",
@@ -19402,6 +19456,8 @@
       "formula": "Công thức"
     },
     "shape": {
+      "createLink": "Tạo liên kết",
+      "breakLink": "Ngắt liên kết",
       "insert": "Chèn hình",
       "edit": "Đổi hình",
       "textBox": "Hộp văn bản",
@@ -19440,6 +19496,7 @@
       }
     },
     "hf": {
+      "alignTab": "Chèn tab căn chỉnh",
       "headerTop": "Đầu trang cách mép trên:",
       "footerBottom": "Chân trang cách mép dưới:",
       "previous": "Trước",
@@ -19459,6 +19516,7 @@
       "link": "Nối với phần trước",
       "differentFirst": "Trang đầu khác",
       "differentOddEven": "Trang chẵn lẻ khác nhau",
+      "showText": "Hiện văn bản tài liệu",
       "closeGroup": "Đóng",
       "close": "Đóng đầu trang và chân trang",
       "noStep": "Không còn đầu trang hay chân trang nào khác theo hướng này."
@@ -19469,6 +19527,7 @@
       "fromFile": "Dùng danh sách có sẵn…",
       "editRecipients": "Sửa danh sách nhận",
       "write": "Soạn và chèn trường",
+      "highlightFields": "Tô nền trường trộn",
       "addressBlock": "Khối địa chỉ",
       "greetingLine": "Dòng chào",
       "insertField": "Chèn trường trộn",

@@ -1620,6 +1620,9 @@ pub struct HitBoxes {
     pub rect: BoxR,
     /// The boxes a click hits: its box, or the boxes of the shapes of a group.
     pub boxes: Vec<BoxR>,
+    /// It cannot be turned (tables, charts).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub upright: bool,
 }
 
 fn leaf_boxes(p: &Placed, out: &mut Vec<BoxR>) {
@@ -1876,6 +1879,11 @@ fn kind_of(n: &ShapeNode) -> &'static str {
         n if ole::is_ole(n) => "object",
         ShapeNode::Frame(_) | ShapeNode::Other(_) => "graphic",
     }
+}
+
+/// Tables and charts stay upright (§19.3.1.21 graphicFrame): no rotation handle.
+fn is_upright(pres: &Presentation, slide: usize, p: &Placed) -> bool {
+    ops::node_at(pres, slide, &p.path).is_some_and(|n| matches!(kind_of(n), "table" | "chart"))
 }
 
 /// Largest `cNvPr@id` in a slide + 1.
@@ -4588,6 +4596,7 @@ impl Engine {
                                     id: p.id,
                                     rect: p.b,
                                     boxes,
+                                    upright: is_upright(pres, ed.sel.slide, p),
                                 }
                             })
                             .collect(),
@@ -6228,6 +6237,7 @@ impl Engine {
             [one] => Some(one.b),
             many => Rect::union_all(many.iter().map(|p| p.b.bounds())).map(BoxR::from_rect),
         };
+        let upright = matches!(items.as_slice(), [one] if is_upright(pres, slide, one));
         let mut placeholder_prompts = Vec::new();
         let mut placeholder_looks = Vec::new();
         let mut placeholder_ids = Vec::new();
@@ -6267,7 +6277,16 @@ impl Engine {
         Ok(SlideEditResult {
             info: self.info()?,
             slide,
-            handles: bounds.as_ref().map(handles).unwrap_or_default(),
+            handles: bounds
+                .as_ref()
+                .map(|b| {
+                    let mut all = handles(b);
+                    if upright {
+                        all.retain(|h| h.kind != geom::HandleKind::Rot);
+                    }
+                    all
+                })
+                .unwrap_or_default(),
             bounds,
             selection,
             placeholders,

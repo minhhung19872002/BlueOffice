@@ -437,37 +437,38 @@
   pointer-events: none;
 }
 
+/* Frame and handles of the selection in grey, whatever the colour of the app (measured). */
 .selected {
   fill: none;
-  stroke: var(--bo-slide-accent, #c2185b);
-  stroke-width: 1.5px;
+  stroke: #808080;
+  stroke-width: 1px;
   cursor: move;
 }
 
 .bounds {
   fill: none;
-  stroke: var(--bo-slide-accent, #c2185b);
+  stroke: #808080;
   stroke-width: 1px;
   stroke-dasharray: 3 3;
 }
 
 .handle {
   fill: #fff;
-  stroke: var(--bo-slide-accent, #c2185b);
+  stroke: #606060;
   stroke-width: 1.5px;
 }
 
 /* The rotation handle: a round grip with a circular arrow, above the top edge. */
 .rotHandle {
   fill: #fff;
-  stroke: var(--bo-slide-accent, #c2185b);
+  stroke: #606060;
   stroke-width: 1.5px;
   cursor: grab;
 }
 
 .rotArrow {
   fill: none;
-  stroke: var(--bo-slide-accent, #c2185b);
+  stroke: #606060;
   stroke-width: 1.2px;
   pointer-events: none;
 }
@@ -520,7 +521,7 @@
 }
 
 .rotLine {
-  stroke: var(--bo-slide-accent, #c2185b);
+  stroke: #808080;
   stroke-width: 1px;
 }
 

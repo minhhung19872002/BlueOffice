@@ -29,7 +29,7 @@ import {
   type RibbonTab,
 } from '@blueoffice/ui';
 import { chartResets, chartStyleGroups } from './chartFormat';
-import { kit, shapesMenu, type RibbonContext } from './ribbonTabs';
+import { kit, shapesGallery, type RibbonContext } from './ribbonTabs';
 import styles from './ribbonTabs.module.css';
 
 /** Rows as columns: each category becomes a series. */
@@ -65,8 +65,16 @@ const bare = (iconName: string): Partial<RibbonItem> => ({
   icon: <Icon name={iconName} size={20} />,
 });
 
-/** Forward, backward, selection pane, align, group and rotate, as on every object tab. */
-export function arrangeGroup(c: RibbonContext, id: string, turns: boolean): RibbonGroup {
+/**
+ * Forward, backward, selection pane, align, group and rotate, as on every object tab; `names`:
+ * the tab has room for the names of the last three.
+ */
+export function arrangeGroup(
+  c: RibbonContext,
+  id: string,
+  turns: boolean,
+  names = false,
+): RibbonGroup {
   const { t, item, state } = c;
   const { named, drop } = kit(c);
   const at = (cmd: string, key: string): RibbonItem => item(cmd, t(`slideEditor.${key}`), null);
@@ -74,7 +82,10 @@ export function arrangeGroup(c: RibbonContext, id: string, turns: boolean): Ribb
     ...named(cmd, t(`slideEditor.${key}`)),
     menu: more,
   });
-  const small = { size: 'small' as const };
+  const last = (iconName: string): Partial<RibbonItem> => ({
+    size: 'small',
+    ...(names ? { labelled: true } : bare(iconName)),
+  });
   return {
     id,
     label: t('slideEditor.arrangeTab'),
@@ -107,14 +118,14 @@ export function arrangeGroup(c: RibbonContext, id: string, turns: boolean): Ribb
           at('arrange.distributeH', 'distributeH'),
           at('arrange.distributeV', 'distributeV'),
         ],
-        { ...small, ...bare('doc.align'), enabled: state.hasSelection },
+        { ...last('doc.align'), enabled: state.hasSelection },
       ),
       drop(
         'arrange.groupMenu',
         t('slideEditor.groupGroup'),
         'doc.group',
         [at('arrange.group', 'group'), at('arrange.ungroup', 'ungroup')],
-        { ...small, ...bare('doc.group'), enabled: !!state.multi || !!state.isGroup },
+        { ...last('doc.group'), enabled: !!state.multi || !!state.isGroup },
       ),
       drop(
         'arrange.rotateMenu',
@@ -126,7 +137,7 @@ export function arrangeGroup(c: RibbonContext, id: string, turns: boolean): Ribb
           item('arrange.flip.vertical', t('slideObject.flipVertical'), null),
           item('arrange.flip.horizontal', t('slideObject.flipHorizontal'), null),
         ],
-        { ...small, ...bare('doc.rotate'), enabled: turns },
+        { ...last('doc.rotate'), enabled: turns },
       ),
     ],
   };
@@ -464,11 +475,17 @@ export function chartTabs(c: RibbonContext, o: ChartTabOptions): RibbonTab[] {
         {
           id: 'chartShapes',
           label: t('slideObject.insertShapes'),
-          items: [shapesMenu(c)],
+          items: [
+            shapesGallery(c),
+            // A chart keeps its frame: only shapes and pictures take another outline.
+            drop('shape.changeMenu', t('slideObject.changeShape'), 'insert.shapes', [], {
+              enabled: false,
+            }),
+          ],
         },
         ...chartStyleGroups(c, o.element),
         accessibilityGroup(c, 'chartAccessibility'),
-        arrangeGroup(c, 'chartArrange', false),
+        arrangeGroup(c, 'chartArrange', false, true),
         sizeGroup(c, 'chartSize', o),
       ],
     },

@@ -326,6 +326,7 @@ import {
   reviewTab,
   searchOnlyTab,
   stacked,
+  shapesGallery,
   transitionsTab,
   viewTab,
   type RibbonContext,
@@ -4972,6 +4973,7 @@ function SlideEditorInner({
               state,
               enabled: (id) => registry.isEnabled(id, state),
               exec,
+              shapes: shapesGallery(rc),
               extraGroups: [
                 ...shapeStyleGroups(t, item, loadStyles, state.hasText),
                 shapeEffectsGroup({ t, state, exec, loadPreviews: loadWarpPreviews }),

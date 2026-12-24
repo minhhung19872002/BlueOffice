@@ -122,3 +122,9 @@
   stroke: var(--bo-slide-accent, #c2185b);
   stroke-width: 2px;
 }
+
+.heading {
+  padding: 6px 8px 2px;
+  color: var(--bo-text-muted, #5f6368);
+  font-size: 12px;
+}

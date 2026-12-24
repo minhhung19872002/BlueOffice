@@ -3179,6 +3179,7 @@
     "bandedColumns": "Cột xen kẽ",
     "textFill": "Tô chữ",
     "textOutline": "Viền chữ",
+    "changeShape": "Đổi hình",
     "textEffects": "Hiệu ứng chữ",
     "altText": "Văn bản thay thế",
     "selectionPane": "Ngăn chọn",
@@ -20357,6 +20358,8 @@
     "textFill": "Màu chữ",
     "automatic": "Tự động",
     "shadow": "Có bóng",
+    "textOutline": "Viền chữ",
+    "textEffects": "Hiệu ứng chữ",
     "noShadow": "Không bóng",
     "look": {
       "line": "Viền, màu nhấn {{n}}",

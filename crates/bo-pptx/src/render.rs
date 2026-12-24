@@ -2463,6 +2463,18 @@ fn draw_chart_frame(
         .as_deref()
         .filter(|_| chart.format.title_bold)
         .unwrap_or_default();
+    // Outline and shadow of the letters (`a:defRPr/a:ln` 0.75 pt, `a:effectLst`).
+    let line = chart.format.text_line.as_ref().map(|c| {
+        let Rgba(r, g, b, _) = color(Some(c), 0);
+        bo_model::slide::Line {
+            w: Some(9_525),
+            fill: Some(Fill::Solid(Color::srgb(
+                (u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b),
+            ))),
+            ..Default::default()
+        }
+    });
+    let shadow = chart.format.text_shadow.then(text_shadow);
     let mut label = |text: &str,
                      rect: [f64; 4],
                      align: bo_sheet::chart::Align,
@@ -2499,6 +2511,8 @@ fn draw_chart_frame(
                         fill: Some(Fill::Solid(Color::srgb(
                             (u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b),
                         ))),
+                        line: line.clone(),
+                        extra: shadow.iter().cloned().collect(),
                         ..RunProps::default()
                     },
                     text: text.to_owned(),
@@ -2525,6 +2539,28 @@ fn draw_chart_frame(
         &mut label,
         out,
     );
+}
+
+/// The shadow behind the letters of a chart (§20.1.8.49 outerShdw in a §20.1.8.26 effectLst): 4 pt
+/// soft, 3 pt down and to the right, 40 % black.
+fn text_shadow() -> bo_model::slide::Extra {
+    use bo_model::slide::{XmlElement, XmlNode};
+    let el = |name: &str, attrs: &[(&str, &str)], children: Vec<XmlElement>| XmlElement {
+        name: name.into(),
+        attrs: attrs
+            .iter()
+            .map(|(k, v)| ((*k).into(), (*v).into()))
+            .collect(),
+        children: children.into_iter().map(XmlNode::Element).collect(),
+    };
+    let alpha = el("a:alpha", &[("val", "40000")], vec![]);
+    let black = el("a:srgbClr", &[("val", "000000")], vec![alpha]);
+    let shape = [("blurRad", "50800"), ("dist", "38100"), ("dir", "2700000")];
+    let shadow = el("a:outerShdw", &shape, vec![black]);
+    bo_model::slide::Extra {
+        key: 0,
+        xml: el("a:effectLst", &[], vec![shadow]),
+    }
 }
 
 /// §21.1.3 table: cell fills, borders and text, with the table style (§20.1.4.2.26).

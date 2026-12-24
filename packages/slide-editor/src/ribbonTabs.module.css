@@ -188,6 +188,39 @@
   padding: 0;
 }
 
+/* Insert Shapes of the format tabs: three rows of tiles and the arrow of the gallery. */
+.shapeStrip {
+  display: flex;
+  border: 1px solid var(--bo-border);
+  border-radius: var(--bo-radius);
+}
+
+.shapeRows {
+  display: grid;
+  grid-template-columns: repeat(3, 24px);
+  grid-auto-rows: 24px;
+}
+
+.shapeRows .tile {
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0;
+}
+
+.shapeRows .tile svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* A group short of room keeps one column. */
+:global([data-level='compact']) .shapeRows {
+  grid-template-columns: 24px;
+}
+
+:global([data-level='compact']) .shapeRows .tile:nth-of-type(n + 4) {
+  display: none;
+}
+
 .colorIcon {
   display: inline-flex;
   flex-direction: column;

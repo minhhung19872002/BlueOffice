@@ -185,6 +185,52 @@ describe('Format tab of a chart', () => {
     expect(chartResets('series.0')).toBe(true);
     expect(chartResets('title')).toBe(false);
   });
+  it('names the Arrange commands; outline and shadow of the text, shadow of the chart area', () => {
+    const run = vi.fn<(cmd: SlideCommand) => void>();
+    const elements = {
+      chartArea: { fill: null, line: null, rounded: false, shadow: true },
+      text: { color: null, line: null, shadow: false },
+      shadow: false,
+      series: [],
+      groups: [],
+      axes: null,
+      has: {},
+    };
+    const edit = { chart: { elements } } as unknown as SlideEditResult;
+    const format = chart(context({ run, edit }), async () => null)[1]!;
+    const items = (id: string) => format.groups.find((g) => g.id === id)!.items;
+    expect(items('chartArrange').every((i) => i.labelled)).toBe(true);
+    expect(items('chartTextStyles').map((i) => i.id)).toEqual([
+      'chart.textStyles',
+      'chart.textFill',
+      'chart.textOutline',
+      'chart.textEffects',
+    ]);
+    const effects = items('chartShapeStyles').find((i) => i.id === 'chart.shapeEffects')!;
+    expect(effects.enabled).toBe(true);
+    expect(effects.menu!.map((i) => i.checked)).toEqual([false, true]);
+    effects.menu![0]!.onSelect();
+    expect(run).toHaveBeenLastCalledWith({
+      cmd: 'setChart',
+      elements: { chartArea: { shadow: false } },
+    });
+    items('chartTextStyles')[3]!.menu![1]!.onSelect();
+    expect(run).toHaveBeenLastCalledWith({ cmd: 'setChart', elements: { text: { shadow: true } } });
+  });
+  it('Insert Shapes shows three rows of shapes; a chart cannot change its shape', () => {
+    const tab = chart(context(), async () => null)[1]!;
+    const group = { ...tab, groups: tab.groups.filter((g) => g.id === 'chartShapes') };
+    const { container } = show(group);
+    const tiles = [...container.querySelectorAll('[data-command^="insert."]')];
+    expect(tiles.map((x) => x.getAttribute('data-command')).slice(0, 4)).toEqual([
+      'insert.textBox',
+      'insert.rect',
+      'insert.shape.roundRect',
+      'insert.ellipse',
+    ]);
+    expect(tiles).toHaveLength(9);
+    expect(group.groups[0]!.items[1]).toMatchObject({ id: 'shape.changeMenu', enabled: false });
+  });
   it('Switch Row/Column turns the range, or the data of a chart without one', async () => {
     const run = vi.fn(async (_c: SlideCommand) => null);
     const query = vi.fn(async (_c: SlideCommand) => answer);

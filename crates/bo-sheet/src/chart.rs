@@ -1487,6 +1487,7 @@ fn draw_body(
     label: &mut LabelFn<'_>,
     out: &mut Vec<Command>,
 ) {
+    look.draw_area_shadow(w, h, out);
     // §21.2.2.29 chart space spPr: the chart area's fill and border (§21.2.2.156 roundedCorners: one
     // path with round corners).
     // A border of the file's own (§21.2.2.29 spPr ln, written 9525 EMU) is 0.75 pt, as the

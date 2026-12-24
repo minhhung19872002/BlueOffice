@@ -261,7 +261,9 @@ export function SlideOverlay({
     }
   }, [edit]);
   // The selection as drawn before the engine answered a click.
-  const [opt, setOpt] = useState<{ ids: number[]; boxes: SlideBox[] } | null>(null);
+  const [opt, setOpt] = useState<{ ids: number[]; boxes: SlideBox[]; upright?: boolean } | null>(
+    null,
+  );
   // The box being drawn (Insert › Shapes / Text box).
   const [drawBox, setDrawBox] = useState<SlideRect | null>(null);
   // Position of the guide being dragged.
@@ -471,7 +473,8 @@ export function SlideOverlay({
         ids.push(hit);
       }
       const shown = ids.map((id) => boxOf(id) ?? edit?.selection.find((x) => x.id === id)?.rect);
-      if (shown.every((b): b is SlideBox => !!b)) setOpt({ ids, boxes: shown });
+      const upright = known.shapes.some((x) => x.id === ids[0] && x.upright);
+      if (shown.every((b): b is SlideBox => !!b)) setOpt({ ids, boxes: shown, upright });
       // Shift+click only changes the selection; a plain or Ctrl press may start a drag.
       d.ready = !(extend && !ctrl);
       void controller.run({ cmd: 'click', x: p.x, y: p.y, extend }).then((r) => {
@@ -710,7 +713,7 @@ export function SlideOverlay({
   const optBox = opt?.boxes.length === 1 ? opt.boxes[0] : undefined;
   const showHandles = !preview && !editing && !table && (opt ? !!optBox : !!edit?.bounds);
   // Before the engine answered a click: the handles of the box drawn here.
-  const handles = opt ? (optBox ? boxHandles(optBox) : []) : (edit?.handles ?? []);
+  const handles = opt ? (optBox ? boxHandles(optBox, opt.upright) : []) : (edit?.handles ?? []);
   const caret = textEdit?.caret;
   const rotHandle = handles.find((h) => h.kind === 'rot');
   const topCenter = handles.find((h) => h.kind === 'n');

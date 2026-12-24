@@ -189,8 +189,11 @@ export function hitShape(boxes: SlideShapeBoxes, x: number, y: number): number |
 /** Distance of the rotation handle above the top edge, points (as the engine places it). */
 export const ROT_HANDLE_OFFSET = 18;
 
-/** The eight sizing handles and the rotation handle of a box (the engine's `handles`). */
-export function boxHandles(b: SlideBox): SlideHandle[] {
+/**
+ * The eight sizing handles and the rotation handle of a box (the engine's `handles`); an
+ * `upright` object has no rotation handle.
+ */
+export function boxHandles(b: SlideBox, upright = false): SlideHandle[] {
   const r = (b.rot * Math.PI) / 180;
   const at = (lx: number, ly: number) => ({
     x: b.cx + lx * Math.cos(r) - ly * Math.sin(r),
@@ -210,7 +213,7 @@ export function boxHandles(b: SlideBox): SlideHandle[] {
     kind,
     ...at((sx * b.w) / 2, (sy * b.h) / 2),
   }));
-  out.push({ kind: 'rot', ...at(0, -b.h / 2 - ROT_HANDLE_OFFSET) });
+  if (!upright) out.push({ kind: 'rot', ...at(0, -b.h / 2 - ROT_HANDLE_OFFSET) });
   return out;
 }
 

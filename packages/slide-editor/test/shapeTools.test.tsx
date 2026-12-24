@@ -88,6 +88,10 @@ describe('shape tool commands', () => {
     const one: ShapeToolState = { isShape: true };
     const many: ShapeToolState = { mergeable: true };
     expect(reg.isEnabled('shape.editPoints', one)).toBe(true);
+    expect(reg.isEnabled('shape.change.hexagon', many)).toBe(false);
+    await reg.execute('shape.change.hexagon', one);
+    expect(sent.splice(0)).toEqual([{ cmd: 'changeShape', preset: 'hexagon' }]);
+    editing.mockClear();
     expect(reg.isEnabled('shape.editPoints', many)).toBe(false);
     expect(reg.isEnabled('shape.merge.union', one)).toBe(false);
     expect(reg.isEnabled('shape.merge.union', many)).toBe(true);

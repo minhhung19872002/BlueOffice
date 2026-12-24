@@ -22,6 +22,7 @@ pub(crate) struct Look {
     pub gap: f64,
     pub chart_fill: Option<Rgba>,
     pub chart_line: Option<Rgba>,
+    pub area_shadow: bool,
     pub plot_fill: Option<Rgba>,
     pub grid: Option<Rgba>,
     pub grid_w: Option<f64>,
@@ -63,6 +64,7 @@ impl Look {
             gap: f64::from(f.gap_width.unwrap_or(150).min(500)) / 100.0,
             chart_fill: c(&f.chart_fill),
             chart_line: c(&f.chart_line),
+            area_shadow: f.chart_shadow,
             plot_fill: c(&f.plot_fill),
             grid: c(&f.grid_color),
             grid_w: f.grid_w.map(|w| f64::from(w) / EMU_PT),
@@ -99,6 +101,46 @@ impl Look {
         self.axis.get_or_insert(BLACK);
         self.axis_w = Some(0.5);
         self.chart_line.get_or_insert(Rgba(0x89, 0x89, 0x89, 255));
+    }
+
+    /// §20.1.8.49 outerShdw of the chart area: 4 pt soft, 3 pt down and to the right, 40 % black,
+    /// around the area only, also when that has no fill (measured on the reference app).
+    pub(crate) fn draw_area_shadow(&self, w: f64, h: f64, out: &mut Vec<Command>) {
+        const BLUR: f32 = 4.0;
+        if !self.area_shadow {
+            return;
+        }
+        let off = (3.0 * std::f64::consts::FRAC_1_SQRT_2) as f32;
+        let (x1, y1, room) = (w as f32, h as f32, off + 2.0 * BLUR);
+        // The area is a hole in the clip: it goes round the other way.
+        let mut around = vec![
+            PathSeg::M(-room, -room),
+            PathSeg::L(x1 + room, -room),
+            PathSeg::L(x1 + room, y1 + room),
+            PathSeg::L(-room, y1 + room),
+            PathSeg::Z,
+        ];
+        around.extend([
+            PathSeg::M(0.0, 0.0),
+            PathSeg::L(0.0, y1),
+            PathSeg::L(x1, y1),
+            PathSeg::L(x1, 0.0),
+            PathSeg::Z,
+        ]);
+        out.push(Command::PushClipPath { segs: around });
+        out.push(Command::BlurPath {
+            segs: vec![
+                PathSeg::M(off, off),
+                PathSeg::L(x1 + off, off),
+                PathSeg::L(x1 + off, y1 + off),
+                PathSeg::L(off, y1 + off),
+                PathSeg::Z,
+            ],
+            color: Rgba(0, 0, 0, 102),
+            radius: BLUR,
+            spread: 0.0,
+        });
+        out.push(Command::PopClip);
     }
 
     /// The chart area outline (`w × h` at the origin, inset by half the line): square corners, or

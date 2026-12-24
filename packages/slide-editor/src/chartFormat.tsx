@@ -115,7 +115,7 @@ function Gallery({
     <StyleStrip
       label={label}
       choices={choices}
-      count={6}
+      count={3}
       disabled={disabled}
       onPick={onPick}
       testId={testId}
@@ -235,6 +235,16 @@ export function chartStyleGroups(c: RibbonContext, element: string): RibbonGroup
     labelled: true,
   });
   const series = element.startsWith('series.');
+  const area = element === 'chartArea';
+  const shadows = (id: string, on: boolean, pick: (on: boolean) => ChartElementsPatch) =>
+    [false, true].map((x) => ({
+      id: `${id}.${x ? 'on' : 'off'}`,
+      label: t(x ? 'slideObject.shadow' : 'slideObject.noShadow'),
+      size: 'small' as const,
+      enabled: true,
+      checked: on === x,
+      onSelect: () => send(pick(x)),
+    }));
   return [
     {
       id: 'chartShapeStyles',
@@ -267,15 +277,12 @@ export function chartStyleGroups(c: RibbonContext, element: string): RibbonGroup
           'chart.shapeEffects',
           t('slideRibbon.shapeEffects'),
           'slide.effects',
-          [false, true].map((on) => ({
-            id: `chart.shadow.${on ? 'on' : 'off'}`,
-            label: t(on ? 'slideObject.shadow' : 'slideObject.noShadow'),
-            size: 'small' as const,
-            enabled: true,
-            checked: !!info?.shadow === on,
-            onSelect: () => send({ shadow: on }),
-          })),
-          { size: 'small', labelled: true, enabled: !!info && series },
+          area
+            ? shadows('chart.shadow', !!info?.chartArea.shadow, (shadow) => ({
+                chartArea: { shadow },
+              }))
+            : shadows('chart.shadow', !!info?.shadow, (shadow) => ({ shadow })),
+          { size: 'small', labelled: true, enabled: !!info && (series || area) },
         ),
       ],
     },
@@ -291,13 +298,35 @@ export function chartStyleGroups(c: RibbonContext, element: string): RibbonGroup
           <TextLooks c={c} element={element} send={send} />,
           { enabled: !!info },
         ),
-        color(
-          'chart.textFill',
-          t('slideObject.textFill'),
-          'format.fontColor',
-          true,
-          t('slideObject.automatic'),
-          (v) => send({ text: { color: v } }),
+        // Icons only, as the names of Arrange need the width.
+        {
+          ...color(
+            'chart.textFill',
+            t('slideObject.textFill'),
+            'format.fontColor',
+            true,
+            t('slideObject.automatic'),
+            (v) => send({ text: { color: v } }),
+          ),
+          labelled: false,
+        },
+        {
+          ...color(
+            'chart.textOutline',
+            t('slideObject.textOutline'),
+            'slide.outline',
+            true,
+            t('slideRibbon.noOutline'),
+            (v) => send({ text: { line: v } }),
+          ),
+          labelled: false,
+        },
+        drop(
+          'chart.textEffects',
+          t('slideObject.textEffects'),
+          'format.textEffects',
+          shadows('chart.textShadow', !!info?.text?.shadow, (shadow) => ({ text: { shadow } })),
+          { size: 'small', enabled: !!info },
         ),
       ],
     },

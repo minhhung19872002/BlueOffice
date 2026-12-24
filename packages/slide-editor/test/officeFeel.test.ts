@@ -51,6 +51,8 @@ describe('handles', () => {
     expect(h[0]).toEqual({ kind: 'nw', x: 100, y: 100 });
     expect(h[4]).toEqual({ kind: 'se', x: 300, y: 200 });
     expect(h[8]).toEqual({ kind: 'rot', x: 200, y: 82 });
+    // Charts and tables cannot be turned.
+    expect(boxHandles(box(100, 100, 200, 100), true)).toEqual(h.slice(0, 8));
   });
 });
 

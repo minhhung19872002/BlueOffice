@@ -2361,8 +2361,11 @@ export interface SlideHfSpec {
 /** Top-level shapes of the current slide as a click hits them (`shapeBoxes`), bottom to top. */
 export interface SlideShapeBoxes {
   tolerance: number;
-  /** Each shape's selection box and the boxes a click hits (a group: its shapes). */
-  shapes: { id: number; rect: SlideBox; boxes: SlideBox[] }[];
+  /**
+   * Each shape's selection box and the boxes a click hits (a group: its shapes); `upright`:
+   * it cannot be turned (tables, charts).
+   */
+  shapes: { id: number; rect: SlideBox; boxes: SlideBox[]; upright?: boolean }[];
 }
 
 /** Type of a freeform anchor point (how its control points move together). */

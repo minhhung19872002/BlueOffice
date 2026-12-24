@@ -1,0 +1,287 @@
+/* Desktop-style dialog controls: compact rows, page tabs and titled groups with a rule. */
+.tabs {
+  display: flex;
+  margin: 0 0 -1px;
+  position: relative;
+  z-index: 1;
+}
+
+.tab {
+  min-height: 28px;
+  padding: 4px 14px;
+  border: 1px solid var(--bo-border);
+  border-bottom-color: transparent;
+  background: var(--bo-surface-2);
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.tab + .tab {
+  margin-left: -1px;
+}
+
+.tab:first-child {
+  border-top-left-radius: 4px;
+}
+
+.tab:last-child {
+  border-top-right-radius: 4px;
+}
+
+.tab[aria-selected='true'] {
+  background: var(--bo-surface);
+}
+
+.tab[aria-selected='false'] {
+  border-bottom-color: var(--bo-border);
+}
+
+.tab:hover {
+  background: var(--bo-hover);
+}
+
+.tab:focus-visible,
+.button:focus-visible {
+  outline: 2px solid var(--bo-focus);
+  outline-offset: -3px;
+}
+
+/* A group's name, then a rule to the edge. */
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.groupTitle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.groupTitle::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid var(--bo-border);
+}
+
+.groupBody {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 0 4px 14px;
+}
+
+.field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+}
+
+.fieldAbove {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.field select,
+.field input:not([type]),
+.field input[type='text'],
+.fieldAbove select,
+.fieldAbove input[type='text'],
+.fieldAbove textarea {
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 24px;
+  padding: 2px 6px;
+  border: 1px solid var(--bo-gray-9);
+  border-radius: 2px;
+  background: var(--bo-surface);
+  color: inherit;
+  font: inherit;
+}
+
+.field select {
+  flex: 1;
+}
+
+.field select:disabled,
+.fieldAbove select:disabled {
+  color: var(--bo-text-muted);
+  background: var(--bo-surface-2);
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 24px;
+}
+
+.check input {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--bo-app-accent-strong, var(--bo-brand));
+}
+
+.check[data-disabled] {
+  color: var(--bo-text-muted);
+}
+
+.spin {
+  display: inline-flex;
+  box-sizing: border-box;
+  width: 84px;
+  height: 24px;
+  border: 1px solid var(--bo-gray-9);
+  border-radius: 2px;
+  background: var(--bo-surface);
+}
+
+.spin:focus-within {
+  outline: 2px solid var(--bo-focus);
+  outline-offset: -1px;
+}
+
+.spin[data-disabled] {
+  color: var(--bo-text-muted);
+  background: var(--bo-surface-2);
+}
+
+.spin input[type='text'] {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  min-height: 0;
+  padding: 0 4px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.arrows {
+  display: flex;
+  flex-direction: column;
+  width: 18px;
+  border-left: 1px solid var(--bo-border);
+}
+
+.arrows button {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+}
+
+.arrows button:hover:not(:disabled) {
+  background: var(--bo-hover);
+}
+
+.buttons {
+  display: flex;
+  flex: 1;
+  gap: 8px;
+}
+
+.space {
+  flex: 1;
+}
+
+.button {
+  flex: none;
+  white-space: nowrap;
+  min-width: 84px;
+  min-height: 26px;
+  padding: 3px 12px;
+  border: 1px solid var(--bo-gray-8);
+  border-radius: 4px;
+  background: var(--bo-surface);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.button:hover:not(:disabled) {
+  background: var(--bo-hover);
+}
+
+.button:disabled {
+  color: var(--bo-text-muted);
+  cursor: default;
+}
+
+.button[data-default] {
+  border-color: var(--bo-app-accent-strong, var(--bo-brand));
+  box-shadow: inset 0 0 0 1px var(--bo-app-accent-strong, var(--bo-brand));
+}
+
+.picks {
+  display: flex;
+  gap: 12px;
+}
+
+.picksDown {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pick {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.picksDown .pick {
+  flex-direction: row;
+  gap: 10px;
+}
+
+/* The radio button covers its picture; the picture shows its state. */
+.pick input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.picture {
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 46px;
+  border: 1px solid var(--bo-gray-8);
+  background: #fff;
+  color: #1b2430;
+}
+
+.picksDown .picture {
+  width: 36px;
+  height: 36px;
+}
+
+.pick input:checked + .picture {
+  border-color: var(--bo-app-accent-strong, var(--bo-brand));
+  box-shadow: 0 0 0 1px var(--bo-app-accent-strong, var(--bo-brand));
+}
+
+.pick input:focus-visible + .picture {
+  outline: 2px solid var(--bo-focus);
+  outline-offset: 2px;
+}

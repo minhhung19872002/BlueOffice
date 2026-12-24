@@ -100,6 +100,7 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `doc.accept` | Bluestar — tự vẽ (`custom.tsx` ColorDocAccept) |
 | `doc.addressBlock` | Bluestar — tự vẽ (`custom.tsx` ColorDocAddressBlock) |
 | `doc.align` | Bluestar — tự vẽ (`custom.tsx` ColorDocAlign) |
+| `doc.alignTab` | Bluestar — tự vẽ (`custom.tsx` ColorDocAlignTab) |
 | `doc.altText` | Bluestar — tự vẽ (`custom.tsx` ColorDocAltText) |
 | `doc.artistic` | Bluestar — tự vẽ (`custom.tsx` ColorDocArtistic) |
 | `doc.authorities` | Bluestar — tự vẽ (`custom.tsx` ColorDocAuthorities) |
@@ -117,6 +118,7 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `doc.changePrevious` | Bluestar — tự vẽ (`custom.tsx` ColorDocChangePrevious) |
 | `doc.checkErrors` | Bluestar — tự vẽ (`custom.tsx` ColorDocCheckErrors) |
 | `doc.citation` | Bluestar — tự vẽ (`custom.tsx` ColorDocCitation) |
+| `doc.citationStyle` | Bluestar — tự vẽ (`custom.tsx` ColorDocCitationStyle) |
 | `doc.citeStyle` | Bluestar — tự vẽ (`custom.tsx` ColorDocCiteStyle) |
 | `doc.columnLeft` | Bluestar — tự vẽ (`custom.tsx` ColorDocColumnLeft) |
 | `doc.columnRight` | Bluestar — tự vẽ (`custom.tsx` ColorDocColumnRight) |
@@ -157,6 +159,7 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `doc.hfClose` | Bluestar — tự vẽ (`custom.tsx` ColorDocHfClose) |
 | `doc.hfNext` | Bluestar — tự vẽ (`custom.tsx` ColorDocHfNext) |
 | `doc.hfPrevious` | Bluestar — tự vẽ (`custom.tsx` ColorDocHfPrevious) |
+| `doc.highlightFields` | Bluestar — tự vẽ (`custom.tsx` ColorDocHighlightFields) |
 | `doc.hyphenation` | Bluestar — tự vẽ (`custom.tsx` ColorDocHyphenation) |
 | `doc.immersive` | Bluestar — tự vẽ (`custom.tsx` ColorDocImmersive) |
 | `doc.indentLeft` | Bluestar — tự vẽ (`custom.tsx` ColorDocIndentLeft) |
@@ -225,11 +228,14 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `doc.startMerge` | Bluestar — tự vẽ (`custom.tsx` ColorDocStartMerge) |
 | `doc.tableBorders` | Bluestar — tự vẽ (`custom.tsx` ColorDocTableBorders) |
 | `doc.tableDelete` | Bluestar — tự vẽ (`custom.tsx` ColorDocTableDelete) |
+| `doc.tableEraser` | Bluestar — tự vẽ (`custom.tsx` ColorDocTableEraser) |
 | `doc.tableFormula` | Bluestar — tự vẽ (`custom.tsx` ColorDocTableFormula) |
+| `doc.tableGrid` | Bluestar — tự vẽ (`custom.tsx` ColorDocTableGrid) |
 | `doc.tableProperties` | Bluestar — tự vẽ (`custom.tsx` ColorDocTableProperties) |
 | `doc.tableSelect` | Bluestar — tự vẽ (`custom.tsx` ColorDocTableSelect) |
 | `doc.tableToText` | Bluestar — tự vẽ (`custom.tsx` ColorDocTableToText) |
 | `doc.textDirection` | Bluestar — tự vẽ (`custom.tsx` ColorDocTextDirection) |
+| `doc.textLink` | Bluestar — tự vẽ (`custom.tsx` ColorDocTextLink) |
 | `doc.theme` | Bluestar — tự vẽ (`custom.tsx` ColorDocTheme) |
 | `doc.themes` | Bluestar — tự vẽ (`custom.tsx` ColorDocThemes) |
 | `doc.toc` | Bluestar — tự vẽ (`custom.tsx` ColorDocToc) |
@@ -605,12 +611,14 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `sheet.view.zoomIn` | Bluestar — tự vẽ (`custom.tsx` ColorZoomIn) |
 | `sheet.view.zoomOut` | Bluestar — tự vẽ (`custom.tsx` ColorZoomOut) |
 | `sheet.window.arrangeAll` | Bluestar — tự vẽ (`custom.tsx` ColorArrangeAll) |
+| `sheet.window.hide` | Bluestar — tự vẽ (`custom.tsx` ColorHideWindow) |
 | `sheet.window.new` | Bluestar — tự vẽ (`custom.tsx` ColorNewWindow) |
 | `sheet.window.resetPosition` | Bluestar — tự vẽ (`custom.tsx` ColorResetPosition) |
 | `sheet.window.sideBySide` | Bluestar — tự vẽ (`custom.tsx` ColorSideBySide) |
 | `sheet.window.split` | Bluestar — tự vẽ (`custom.tsx` ColorSplitWindow) |
 | `sheet.window.switch` | Bluestar — tự vẽ (`custom.tsx` ColorSwitchWindows) |
 | `sheet.window.syncScroll` | Bluestar — tự vẽ (`custom.tsx` ColorSyncScroll) |
+| `sheet.window.unhide` | Bluestar — tự vẽ (`custom.tsx` ColorUnhideWindow) |
 | `show.audience` | Bluestar — tự vẽ (`custom.tsx` ColorSlideAudience) |
 | `show.captions` | Bluestar — tự vẽ (`custom.tsx` ColorSlideCaptions) |
 | `show.customShows` | Bluestar — tự vẽ (`custom.tsx` ColorSlideCustomShows) |

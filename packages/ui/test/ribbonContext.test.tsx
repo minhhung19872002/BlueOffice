@@ -78,6 +78,21 @@ describe('decideActiveTab', () => {
     expect(again.value).toBe('home');
     expect(again.activated).toBe(false);
   });
+  it('activates the tab again for another object of the same kind', () => {
+    const at = (occasion: number) => [home, insert, { ...ctx('shapeFormat', 'shape'), occasion }];
+    const first = decideActiveTab(at(1), 'insert', EMPTY_TRACKER);
+    expect(first.value).toBe('shapeFormat');
+    // Insert › Shapes draws a second one while the first is still selected.
+    expect(decideActiveTab(at(1), 'insert', first.tracker).value).toBe('insert');
+    const second = decideActiveTab(at(2), 'insert', first.tracker);
+    expect(second.value).toBe('shapeFormat');
+    const back = decideActiveTab(at(2), 'insert', second.tracker);
+    expect(back.value).toBe('insert');
+    // Selected again later: that alone activates only the contexts that do so.
+    const away = decideActiveTab([home, insert], 'insert', back.tracker);
+    expect(decideActiveTab(at(2), 'insert', away.tracker, ['picture']).value).toBe('insert');
+    expect(decideActiveTab(at(3), 'insert', away.tracker, ['picture']).value).toBe('shapeFormat');
+  });
   it('only shows the contexts left out of autoActivate, and keeps a tab opened on its context', () => {
     const shown = decideActiveTab(tabs, 'home', EMPTY_TRACKER, ['picture']);
     expect(shown.value).toBe('home');

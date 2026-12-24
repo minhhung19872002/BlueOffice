@@ -191,6 +191,8 @@ export interface RibbonTab {
    * the regular tabs under the context's header label, and activated when it appears.
    */
   context?: RibbonContext;
+  /** Counts the objects drawn: a higher number activates the contextual tab again. */
+  occasion?: number;
 }
 
 /** Ribbon strings (from i18n, see `ribbonLabels`). */
@@ -1013,7 +1015,9 @@ function sameTracker(a: ContextTracker, b: ContextTracker): boolean {
   return (
     a.lastPlain === b.lastPlain &&
     a.present.length === b.present.length &&
-    a.present.every((c, i) => c === b.present[i])
+    a.present.every(
+      (c, i) => c === b.present[i] && (a.occasions?.[c] ?? 0) === (b.occasions?.[c] ?? 0),
+    )
   );
 }
 

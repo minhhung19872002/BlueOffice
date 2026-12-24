@@ -901,7 +901,7 @@ mod tests {
         assert_eq!(e.wb.as_deref().unwrap().sheets[0].diagrams.len(), 1);
         assert!(e.undo().unwrap());
         assert_eq!(list(&mut e), before);
-        assert!(e.wb.as_deref().unwrap().sheets[0].diagrams.is_empty());
+        assert_eq!(e.wb.as_deref().unwrap().sheets[0].diagrams, []);
     }
 
     #[test]

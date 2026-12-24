@@ -181,3 +181,102 @@ fn ooxml_signatures_of_other_producers_verify() {
     let err = verify_ooxml(&pkg.write().unwrap()).unwrap_err().to_string();
     assert!(err.contains("document.xml"), "{err}");
 }
+
+/// A one-page PDF whose form has two empty signature fields: `a.Chữ ký` (a widget of its own
+/// under a parent) and `plain`.
+fn form_pdf() -> Vec<u8> {
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R 6 0 R] >> >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Annots [5 0 R 6 0 R] >>",
+        "<< /T (a) /FT /Sig /Kids [5 0 R] >>",
+        "<< /Type /Annot /Subtype /Widget /Parent 4 0 R /T <FEFF0043006800EE> /Rect [10 10 110 60] /P 3 0 R >>",
+        "<< /Type /Annot /Subtype /Widget /FT /Sig /T (pl\\(ain) /Rect [10 100 110 160] /P 3 0 R >>",
+    ];
+    let mut out = b"%PDF-1.7\n".to_vec();
+    let mut offsets = Vec::new();
+    for (i, o) in objects.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n{o}\nendobj\n", i + 1).as_bytes());
+    }
+    let at = out.len();
+    out.extend_from_slice(b"xref\n0 7\n0000000000 65535 f\r\n");
+    for o in offsets {
+        out.extend_from_slice(format!("{o:010} 00000 n\r\n").as_bytes());
+    }
+    out.extend_from_slice(
+        format!("trailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n{at}\n%%EOF\n").as_bytes(),
+    );
+    out
+}
+
+#[test]
+fn pdf_signs_an_empty_field_in_place() {
+    let look = bo_sign::pdf::VisibleSignature {
+        page: 0,
+        rect: [10.0, 10.0, 110.0, 60.0],
+        content: b"0 0 100 50 re S".to_vec(),
+        image: None,
+    };
+    for name in ["a.Ch\u{ee}", "pl(ain"] {
+        let o = SignOptions {
+            field: Some(name.into()),
+            ..opts()
+        };
+        let signed =
+            bo_sign::pdf::sign_pdf_visible(&form_pdf(), signer(), &o, None, &look).unwrap();
+        assert!(verify_pdf(&signed).unwrap()[0].covers_whole_file, "{name}");
+        let doc = lopdf::Document::load_mem(&signed).unwrap();
+        let field = if name == "pl(ain" { 6 } else { 5 };
+        let d = doc.get_object((field, 0)).unwrap().as_dict().unwrap();
+        assert!(d.has(b"V") && d.has(b"AP"), "{name}: {d:?}");
+        // No field was added: still two in the form, two on the page.
+        let page = doc.get_object((3, 0)).unwrap().as_dict().unwrap();
+        assert_eq!(page.get(b"Annots").unwrap().as_array().unwrap().len(), 2);
+        // A signed field cannot be signed again.
+        assert!(bo_sign::pdf::sign_pdf_visible(&signed, signer(), &o, None, &look).is_err());
+    }
+    let none = SignOptions {
+        field: Some("other".into()),
+        ..opts()
+    };
+    assert!(sign_pdf(&form_pdf(), signer(), &none).is_err());
+}
+
+#[test]
+fn pdf_certification_is_the_first_signature() {
+    let o = SignOptions {
+        certify: Some(2),
+        ..opts()
+    };
+    let signed = sign_pdf(&sample_pdf(), signer(), &o).unwrap();
+    let sigs = verify_pdf(&signed).unwrap();
+    assert!(sigs[0].certified && sigs[0].covers_whole_file);
+    let doc = lopdf::Document::load_mem(&signed).unwrap();
+    let perms = doc.catalog().unwrap().get(b"Perms").unwrap();
+    let v = perms.as_dict().unwrap().get(b"DocMDP").unwrap();
+    let sig = doc.dereference(v).unwrap().1.as_dict().unwrap();
+    assert!(sig.has(b"Reference"));
+    // Approval signatures may follow, a second certification may not.
+    let twice = sign_pdf(&signed, signer(), &opts()).unwrap();
+    assert!(!verify_pdf(&twice).unwrap()[1].certified);
+    assert!(sign_pdf(&signed, signer(), &o).is_err());
+}
+
+#[test]
+fn certificate_details_for_people() {
+    let der = signer().certificate_der();
+    let i = bo_sign::trust::certificate_info(der).unwrap();
+    assert!(i.subject.contains("CN=") && i.not_before < i.not_after);
+    assert_eq!(i.fingerprint.len(), 32 * 3 - 1);
+    assert_ne!(i.serial, "");
+    assert!(bo_sign::trust::certificate_info(b"no").is_none());
+    let pem = bo_sign::cert_to_pem(der);
+    let two = format!("{pem}\n{pem}");
+    assert_eq!(
+        bo_sign::trust::certificates_in_file(two.as_bytes()).len(),
+        2
+    );
+    assert_eq!(bo_sign::trust::certificates_in_file(der), [der.to_vec()]);
+    assert_eq!(bo_sign::trust::certificates_in_file(b"hello").len(), 0);
+}

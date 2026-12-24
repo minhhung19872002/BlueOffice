@@ -107,6 +107,8 @@ import type {
 import {
   DEFAULT_SHOW_SETUP,
   PASSWORD_REQUIRED,
+  SaveFile,
+  replaceMessage,
   THEME_MIME,
   MODEL3D_FILES,
   WRONG_PASSWORD,
@@ -678,9 +680,11 @@ function SlideEditorInner({
   /** The open deck has macros (kept, never run): show the warning bar. */
   const [fileName, setFileName] = useState('');
   /** The template the open deck was created from (CORE-FMT-001: "Edit template"). */
-  const [templateFile, setTemplateFile] = useState<{ bytes: Uint8Array; name: string } | null>(
-    null,
-  );
+  const [templateFile, setTemplateFile] = useState<{
+    bytes: Uint8Array;
+    name: string;
+    path?: string;
+  } | null>(null);
   /** A slide show file (.ppsx / .ppsm) was opened: start the show once it is shown. */
   const [autoShow, setAutoShow] = useState(false);
   /** "Save as" file type dialog. */
@@ -691,7 +695,12 @@ function SlideEditorInner({
    * What Save writes: a new deck never saved takes the organization's default format
    * (BlueAdmin policy) after asking; one last saved as OpenDocument keeps that type.
    */
-  const [saveTarget] = useState(() => ({ untitled: false, odp: false }));
+  const [saveTarget] = useState(() => ({
+    untitled: false,
+    odp: false,
+    /** The file the deck belongs to. */
+    file: new SaveFile(),
+  }));
   const [current, setCurrent] = useState(0);
   const [view, setView] = useState<SlideView>('normal');
   const [returnView, setReturnView] = useState<SlideView>('normal');
@@ -716,6 +725,7 @@ function SlideEditorInner({
   const [passwordPrompt, setPasswordPrompt] = useState<{
     bytes: Uint8Array;
     name: string;
+    path?: string;
     wrong: boolean;
   } | null>(null);
   const [savePassword, setSavePassword] = useState(false);
@@ -1074,7 +1084,13 @@ function SlideEditorInner({
   );
 
   const load = useCallback(
-    async (bytes: Uint8Array, name: string, password?: string, editTemplate = false) => {
+    async (
+      bytes: Uint8Array,
+      name: string,
+      password?: string,
+      editTemplate = false,
+      path?: string,
+    ) => {
       setStatus(t('slideEditor.loading'));
       setError('');
       await engine.init();
@@ -1085,7 +1101,7 @@ function SlideEditorInner({
         const msg = e instanceof Error ? e.message : String(e);
         if (msg.includes(PASSWORD_REQUIRED) || msg.includes(WRONG_PASSWORD)) {
           setStatus('');
-          setPasswordPrompt({ bytes, name, wrong: msg.includes(WRONG_PASSWORD) });
+          setPasswordPrompt({ bytes, name, path, wrong: msg.includes(WRONG_PASSWORD) });
           return;
         }
         throw e;
@@ -1095,13 +1111,14 @@ function SlideEditorInner({
       const plan = planOpen(doc.variant, doc.name || name, editTemplate);
       if (plan.saveAs)
         doc = (await engine.slideCommand({ cmd: 'saveFormat', ext: plan.saveAs })).info;
-      setTemplateFile(plan.variant?.template ? { bytes, name } : null);
+      setTemplateFile(plan.variant?.template ? { bytes, name, path } : null);
       setMacroBanner(!!doc.macros);
       images.clear();
       setEditing(null);
       setNotesDraft(null);
       setInfo(doc);
       Object.assign(saveTarget, { untitled: plan.fromTemplate, odp: false });
+      saveTarget.file.opened(plan.fromTemplate ? null : path);
       // .ppt / .odp decks are converted: they are saved as .pptx.
       setFileName(doc.name || name);
       setCurrent(0);
@@ -1137,7 +1154,9 @@ function SlideEditorInner({
   }, [platform, t]);
 
   useEffect(() => {
-    const un = platform.shell.onOpenRequest((f) => void load(f.bytes, f.name).catch(fail));
+    const un = platform.shell.onOpenRequest(
+      (f) => void load(f.bytes, f.name, undefined, false, f.path).catch(fail),
+    );
     return un;
   }, [platform, load, fail]);
 
@@ -2403,19 +2422,31 @@ function SlideEditorInner({
         setSaveAsType(true);
         return;
       }
+      const notify = (reason: 'changed' | 'failed') => setStatus(t(replaceMessage(reason)));
+      // Written: the name chosen in the file dialog, and where it is.
+      const written = async (saved: { path: string; name: string }) => {
+        setFileName(saved.name);
+        platform.window.setTitle(`${saved.name} — ${t('app.slide')}`);
+        await engine.markSaved();
+        await ctrl.run({ cmd: 'state' });
+        setStatus(t('slideEditor.saved', { name: saved.path }));
+      };
       await ctrl.idle();
       // OpenDocument presentation: a copy written by the ODF writer; Save keeps that type.
       if (variant === 'odp' || (variant === undefined && saveTarget.odp)) {
         const r = await ctrl.run({ cmd: 'exportFile', format: 'odp' });
         if (!r?.file) throw new Error(r?.error ?? 'odp');
         const name = withExtension(deckBase(fileName) || t('slideEditor.untitled'), 'odp');
-        const saved = await platform.files.saveFile(fromBase64(r.file), name, mimeFor(name));
+        const saved = await saveTarget.file.save(
+          platform.files,
+          fromBase64(r.file),
+          name,
+          mimeFor(name),
+          { as: variant === 'odp', notify },
+        );
         if (saved) {
           Object.assign(saveTarget, { untitled: false, odp: true });
-          setFileName(name);
-          await engine.markSaved();
-          await ctrl.run({ cmd: 'state' });
-          setStatus(t('slideEditor.saved', { name: saved }));
+          await written(saved);
         }
         return;
       }
@@ -2424,16 +2455,16 @@ function SlideEditorInner({
         variant ?? deckVariant,
         'pptx',
       );
-      const saved = await platform.files.saveFile(
+      const saved = await saveTarget.file.save(
+        platform.files,
         await engine.savePptx(),
         name,
         mimeFor(name) || PPTX_MIME,
+        { as: variant !== undefined, notify },
       );
       if (saved) {
         Object.assign(saveTarget, { untitled: false, odp: false });
-        await engine.markSaved();
-        await ctrl.run({ cmd: 'state' });
-        setStatus(t('slideEditor.saved', { name: saved }));
+        await written(saved);
       }
     },
     [ctrl, fileName, deckVariant, t, platform, engine, saveTarget],
@@ -2692,7 +2723,7 @@ function SlideEditorInner({
             // Flat OPC (CORE-FMT-003).
             ...webOpenExtensions('slide'),
           ]);
-          if (f) await load(f.bytes, f.name);
+          if (f) await load(f.bytes, f.name, undefined, false, f.path);
         }),
     });
     reg.register({
@@ -2706,7 +2737,8 @@ function SlideEditorInner({
       isEnabled: () => !!templateFile,
       run: () =>
         guard(async () => {
-          if (templateFile) await load(templateFile.bytes, templateFile.name, undefined, true);
+          if (templateFile)
+            await load(templateFile.bytes, templateFile.name, undefined, true, templateFile.path);
         }),
     });
     reg.register({
@@ -5749,7 +5781,7 @@ function SlideEditorInner({
           onSubmit={(pw) => {
             const p = passwordPrompt;
             setPasswordPrompt(null);
-            void load(p.bytes, p.name, pw).catch(fail);
+            void load(p.bytes, p.name, pw, false, p.path).catch(fail);
           }}
           onCancel={() => setPasswordPrompt(null)}
         />

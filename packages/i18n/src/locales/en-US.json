@@ -7532,6 +7532,8 @@
     }
   },
   "fileVariants": {
+    "changedElsewhere": "The file was changed by another program since it was opened. Save your version under another name.",
+    "cannotReplace": "The file cannot be written (read-only, open in another program, or moved). Choose where to save.",
     "saveAsTitle": "Save as",
     "type": "File type",
     "save": "Save",

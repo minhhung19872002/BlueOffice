@@ -11,6 +11,7 @@
 mod automation;
 mod chrome_cmds;
 mod collab_cmds;
+mod files;
 mod gpu_cmds;
 mod oidc_cmds;
 mod perf;
@@ -24,6 +25,7 @@ mod update;
 mod windows;
 
 use bo_engine::{DocInfo, SystemFontIndex};
+use files::KnownFiles;
 use print::PrintJobs;
 use shell::{percent_decode, LaunchRequest};
 use std::path::PathBuf;
@@ -231,14 +233,42 @@ async fn pick_file(
 }
 
 #[tauri::command]
-async fn read_file(path: String) -> Result<Response, String> {
+async fn read_file(
+    window: tauri::WebviewWindow,
+    known: State<'_, KnownFiles>,
+    path: String,
+) -> Result<Response, String> {
+    // Noted first: a change while reading counts as made by somebody else.
+    known.note(window.label(), std::path::Path::new(&path));
     std::fs::read(&path)
         .map(Response::new)
         .map_err(|e| format!("{path}: {e}"))
 }
 
+/// Save: writes over a file this window opened or saved (see `files.rs`).
 #[tauri::command]
-async fn save_file(app: tauri::AppHandle, request: Request<'_>) -> Result<Option<String>, String> {
+async fn replace_file(
+    window: tauri::WebviewWindow,
+    known: State<'_, KnownFiles>,
+    request: Request<'_>,
+) -> Result<files::Replaced, String> {
+    let bytes = raw_body(&request)?;
+    let path = request
+        .headers()
+        .get("x-file-path")
+        .and_then(|v| v.to_str().ok())
+        .map(percent_decode)
+        .ok_or("no path")?;
+    Ok(known.replace(window.label(), std::path::Path::new(&path), &bytes))
+}
+
+#[tauri::command]
+async fn save_file(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    known: State<'_, KnownFiles>,
+    request: Request<'_>,
+) -> Result<Option<String>, String> {
     let bytes = raw_body(&request)?;
     let name = header_name(&request);
     if let Some(path) = std::env::var(shell::E2E_SAVE_DIR_ENV)
@@ -246,6 +276,7 @@ async fn save_file(app: tauri::AppHandle, request: Request<'_>) -> Result<Option
         .and_then(|d| shell::e2e_save_path(&d, &name))
     {
         std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+        known.note(window.label(), &path);
         return Ok(Some(path.to_string_lossy().into_owned()));
     }
     let ext = name
@@ -261,6 +292,7 @@ async fn save_file(app: tauri::AppHandle, request: Request<'_>) -> Result<Option
     };
     let path = fp.into_path().map_err(|e| e.to_string())?;
     std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+    known.note(window.label(), &path);
     Ok(Some(path.to_string_lossy().into_owned()))
 }
 
@@ -821,6 +853,7 @@ fn main() {
             WindowEvent::Destroyed => {
                 w.state::<DocWindows>().remove(w.label());
                 w.state::<Engines>().remove(w.label());
+                w.state::<KnownFiles>().remove_window(w.label());
             }
             _ => {}
         })
@@ -835,6 +868,7 @@ fn main() {
             perf::mark("setup", None);
             app.manage(Engines::default());
             app.manage(DocWindows::default());
+            app.manage(KnownFiles::default());
             app.manage(PrintJobs::default());
             app.manage(FontsReady::default());
             #[cfg(feature = "webdriver")]
@@ -930,6 +964,7 @@ fn main() {
             query_cmds::fetch_web,
             read_file,
             save_file,
+            replace_file,
             print_pdf,
             startup_file,
             startup_link,

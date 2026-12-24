@@ -7532,6 +7532,8 @@
     }
   },
   "fileVariants": {
+    "changedElsewhere": "Tệp đã bị chương trình khác thay đổi sau khi mở. Hãy lưu bản của bạn với tên khác.",
+    "cannotReplace": "Không ghi được vào tệp (chỉ đọc, đang mở ở chương trình khác, hoặc đã bị chuyển đi). Hãy chọn nơi lưu.",
     "saveAsTitle": "Lưu thành",
     "type": "Kiểu tệp",
     "save": "Lưu",

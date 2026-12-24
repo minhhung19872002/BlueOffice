@@ -1,7 +1,7 @@
 .gallery {
   display: flex;
   align-items: stretch;
-  height: 58px;
+  height: 72px;
   border: 1px solid var(--bo-border);
   border-radius: var(--bo-radius-sm, 4px);
   background: var(--bo-surface, #fff);
@@ -11,12 +11,11 @@
 .tile {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  justify-content: center;
-  gap: 2px;
-  width: 76px;
-  flex: 0 0 76px;
-  padding: 2px 5px;
+  align-items: stretch;
+  justify-content: space-between;
+  width: 86px;
+  flex: 0 0 86px;
+  padding: 8px 5px 5px;
   border: 1px solid transparent;
   border-radius: 2px;
   background: #fff;
@@ -41,17 +40,20 @@
 }
 
 .sample {
-  max-width: 100%;
   overflow: hidden;
-  line-height: 1.2;
+  /* The samples stand on one line, whatever their size. */
+  height: 32px;
+  line-height: 32px;
+  text-align: left;
   white-space: nowrap;
 }
 
 .name {
-  max-width: 100%;
   overflow: hidden;
   color: #4d4d4d;
-  font-size: 10px;
+  font-size: 12px;
+  line-height: 16px;
+  text-align: center;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

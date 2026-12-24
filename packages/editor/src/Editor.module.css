@@ -680,31 +680,49 @@
 
 .penControls {
   display: grid;
-  gap: 2px;
+  gap: 1px;
   font-size: 12px;
 }
 
-.penControls select {
-  min-height: 24px;
-  max-width: 120px;
+.penBox {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  box-sizing: border-box;
+  min-width: 100px;
+  height: 24px;
+  padding: 0 4px;
   border: 1px solid var(--bo-border);
   border-radius: 4px;
-  background: transparent;
-  color: inherit;
+}
+
+.menu .penLine {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+}
+
+.penCaption {
+  min-width: 42px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.penName {
+  flex: 1;
+  text-align: left;
+  white-space: nowrap;
 }
 
 .penColor {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 24px;
+  display: grid;
+  gap: 1px;
 }
 
-.penColor input {
-  width: 28px;
-  height: 22px;
-  padding: 0;
-  border: 1px solid var(--bo-border);
+.penColor span {
+  height: 3px;
 }
 
 .lookGrid {
@@ -730,7 +748,7 @@
 
 .lookPreview {
   display: grid;
-  grid-template-columns: repeat(4, 13px);
+  grid-template-columns: repeat(5, 15px);
   grid-auto-rows: 11px;
   background: #fff;
   color: #404040;

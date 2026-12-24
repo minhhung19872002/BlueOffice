@@ -190,24 +190,28 @@ describe('BlueEditor', () => {
 
   it('switches language and theme through commands', async () => {
     render(<BlueEditor platform={fakePlatform()} language="vi-VN" />);
-    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Xem' }));
-    fireEvent.click(screen.getByText('English'));
-    await waitFor(() => expect(screen.getByRole('tab', { name: 'View' })).toBeTruthy());
+    // File › Options.
+    const press = (id: string) => {
+      if (!screen.queryByTestId('backstage')) fireEvent.click(screen.getByTestId('file-tab'));
+      fireEvent.click(document.querySelector('[data-section="options"]')!);
+      fireEvent.click(document.querySelector(`[data-testid="backstage"] [data-command="${id}"]`)!);
+    };
+    press('view.toggleLanguage');
+    await waitFor(() =>
+      expect(screen.getByText('View', { selector: '[role="tab"]' })).toBeTruthy(),
+    );
     const root = document.querySelector('.bo-root')!;
     expect(root.getAttribute('data-theme')).toBe('light');
-    fireEvent.click(screen.getByText('Light / Dark'));
-    await waitFor(() => expect(root.getAttribute('data-theme')).toBe('dark'));
-    fireEvent.click(screen.getByText('Light / Dark'));
-    await waitFor(() => expect(root.getAttribute('data-theme')).toBe('hc'));
-    fireEvent.click(screen.getByText('Light / Dark'));
-    await waitFor(() => expect(root.getAttribute('data-theme')).toBe('light'));
-    fireEvent.click(screen.getByText('Density: Normal'));
+    for (const theme of ['dark', 'hc', 'light']) {
+      press('view.toggleTheme');
+      await waitFor(() => expect(root.getAttribute('data-theme')).toBe(theme));
+    }
+    press('view.density');
     await waitFor(() =>
       expect(document.documentElement.getAttribute('data-density')).toBe('compact'),
     );
-    expect(screen.getByText('Density: Compact')).toBeTruthy();
-    fireEvent.click(screen.getByText('Density: Compact'));
-    fireEvent.click(screen.getByText('Density: Touch'));
+    press('view.density');
+    press('view.density');
     await waitFor(() => expect(document.documentElement.hasAttribute('data-density')).toBe(false));
   });
 

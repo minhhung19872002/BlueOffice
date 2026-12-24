@@ -56,16 +56,19 @@ export const lookEdit = (preset: string, options: LookOptions): TableEdit => ({
   options,
 });
 
-/** A 4 × 4 preview of a look shaped by the options. */
+/** Rows and columns of a preview. */
+const CELLS = 5;
+
+/** A preview of a look shaped by the options. */
 export function LookPreview({ look, o }: { look: (typeof TABLE_LOOKS)[number]; o: LookOptions }) {
   const cells = [];
-  for (let r = 0; r < 4; r += 1) {
-    for (let c = 0; c < 4; c += 1) {
+  for (let r = 0; r < CELLS; r += 1) {
+    for (let c = 0; c < CELLS; c += 1) {
       const head =
         (o.headerRow && r === 0) ||
-        (o.totalRow && r === 3) ||
+        (o.totalRow && r === CELLS - 1) ||
         (o.firstColumn && c === 0) ||
-        (o.lastColumn && c === 3);
+        (o.lastColumn && c === CELLS - 1);
       const band =
         (o.bandedRows && r % 2 === 1 && !(o.headerRow && r === 0)) ||
         (o.bandedColumns && c % 2 === 1);

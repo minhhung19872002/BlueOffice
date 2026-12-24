@@ -105,7 +105,6 @@
       "links": "Liên kết",
       "ai": "BlueAI",
       "speech": "Giọng nói",
-      "homeEditor": "Soát lỗi",
       "documentFormatting": "Định dạng tài liệu",
       "pageBackground": "Nền trang",
       "document": "Tài liệu",
@@ -525,6 +524,7 @@
       "selectAll": "Chọn tất cả",
       "find": "Tìm",
       "replace": "Thay thế",
+      "advancedFind": "Tìm nâng cao",
       "goTo": "Đi tới",
       "pasteSpecial": "Dán đặc biệt…",
       "repeat": "Lặp lại thao tác",
@@ -728,7 +728,6 @@
     },
     "review": {
       "deleteAllComments": "Xoá mọi chú thích",
-      "editor": "Soát lỗi",
       "readAloud": "Đọc to",
       "readAloudPause": "Tạm dừng hoặc tiếp tục đọc",
       "readAloudPrevious": "Đọc lại phần trước",
@@ -19436,6 +19435,11 @@
     "designIdeas": "Gợi ý thiết kế"
   },
   "docRibbon": {
+    "advancedFind": "Tìm nâng cao…",
+    "goTo": "Đi tới…",
+    "select": "Chọn",
+    "selectAll": "Chọn tất cả",
+    "insertPictureFrom": "Chèn ảnh từ",
     "quickParts": "Phần dựng nhanh",
     "groups": {
       "documentFormatting": "Định dạng tài liệu",

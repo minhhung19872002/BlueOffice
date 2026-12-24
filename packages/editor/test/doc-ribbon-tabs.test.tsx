@@ -129,7 +129,7 @@ describe('Design … View tabs', () => {
         'Protect',
         'BlueAI',
       ],
-      ['Views', 'Immersive', 'Page Movement', 'Show', 'Zoom', 'Window', 'Macros', 'Appearance'],
+      ['Views', 'Immersive', 'Page Movement', 'Show', 'Zoom', 'Window', 'Macros'],
     ]);
   });
 

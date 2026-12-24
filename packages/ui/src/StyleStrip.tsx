@@ -48,6 +48,7 @@ export function StyleStrip({
   testId,
   lead,
   wide,
+  tall,
   children,
 }: {
   /** Name of the gallery (the strip and its arrow). */
@@ -64,11 +65,17 @@ export function StyleStrip({
   lead?: number;
   /** Wider previews (charts). */
   wide?: boolean;
+  /** Wide previews over the whole height of the ribbon (table styles). */
+  tall?: boolean;
   /** The whole gallery. */
   children: (close: () => void) => ReactNode;
 }) {
   return (
-    <div className={`${styles.strip} ${wide ? styles.wide : ''}`} role="group" aria-label={label}>
+    <div
+      className={`${styles.strip} ${wide || tall ? styles.wide : ''} ${tall ? styles.tall : ''}`}
+      role="group"
+      aria-label={label}
+    >
       {stripRun(choices, current, count, lead).map((c) => (
         <button
           key={c.id}

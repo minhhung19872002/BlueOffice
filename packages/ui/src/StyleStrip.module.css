@@ -24,6 +24,17 @@
   padding: 1px;
 }
 
+.tall {
+  box-sizing: border-box;
+  height: 72px;
+}
+
+.tall .choice {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .choice:hover,
 .choice:focus-visible {
   border-color: var(--bo-accent);

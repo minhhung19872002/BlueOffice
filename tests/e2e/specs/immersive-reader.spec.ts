@@ -164,10 +164,10 @@ test('reflowed text, page settings and their persistence', async ({ page }) => {
 
 test('high-contrast app theme replaces the page colour', async ({ page }) => {
   await sampleDocument(page);
-  await page.getByRole('tab', { name: 'Xem', exact: true }).click();
-  // Light → dark → high contrast.
-  await cmd(page, 'view.toggleTheme').click();
-  await cmd(page, 'view.toggleTheme').click();
+  await page.getByTestId('file-tab').click();
+  await page.locator('[data-section="options"]').click();
+  await page.getByTestId('backstage-theme').selectOption('hc');
+  await page.keyboard.press('Escape');
   await expect(page.locator('.bo-root')).toHaveAttribute('data-theme', 'hc');
   const reader = await openReader(page);
   await expect(reader).toHaveAttribute('data-theme', 'hc');

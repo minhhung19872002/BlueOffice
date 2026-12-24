@@ -105,7 +105,6 @@
       "links": "Links",
       "ai": "BlueAI",
       "speech": "Speech",
-      "homeEditor": "Editor",
       "documentFormatting": "Document formatting",
       "pageBackground": "Page background",
       "document": "Document",
@@ -525,6 +524,7 @@
       "selectAll": "Select all",
       "find": "Find",
       "replace": "Replace",
+      "advancedFind": "Advanced Find",
       "goTo": "Go to",
       "pasteSpecial": "Paste special…",
       "repeat": "Repeat last action",
@@ -728,7 +728,6 @@
     },
     "review": {
       "deleteAllComments": "Delete all comments",
-      "editor": "Editor",
       "readAloud": "Read aloud",
       "readAloudPause": "Pause or resume reading",
       "readAloudPrevious": "Go back one part",
@@ -19436,6 +19435,11 @@
     "designIdeas": "Design Suggestions"
   },
   "docRibbon": {
+    "advancedFind": "Advanced Find…",
+    "goTo": "Go To…",
+    "select": "Select",
+    "selectAll": "Select All",
+    "insertPictureFrom": "Insert picture from",
     "quickParts": "Quick Parts",
     "groups": {
       "documentFormatting": "Document Formatting",

@@ -30,7 +30,7 @@ impl ReaderWindow {
         let Input::Context { x, y } = *input else {
             return None;
         };
-        if self.profile.is_some()
+        if self.busy26
             || self.show_start
             || !super::inside(self.doc_rect, x, y)
             || self.tabs.is_empty()
@@ -44,9 +44,11 @@ impl ReaderWindow {
             let popup = self.view().is_some_and(|v| v.doc().has_popup(&a));
             let open = self.note_open10(&a);
             self.extra.selected = Some(a);
-            comment_rows(popup, open, self.can_paste_in_place10())
+            self.comment_rows26(popup, open)
         } else if self.over_selection9(x, y) {
-            selection_rows()
+            self.selection_rows26()
+        } else if self.profile.is_some() {
+            self.editor_rows26()
         } else {
             self.view_rows9()
         };
@@ -64,14 +66,99 @@ impl ReaderWindow {
         let popup = self.view().is_some_and(|v| v.doc().has_popup(a));
         let open = self.note_open10(a);
         self.extra.selected = Some(a.clone());
-        let (rows, seps) = comment_rows(popup, open, self.can_paste_in_place10());
+        let (rows, seps) = self.comment_rows26(popup, open);
         self.open_rows9(&rows, seps, anchor, m);
     }
 
     /// The menu of selected text at `anchor` (the selection toolbar's More, round 10).
     pub(crate) fn open_selection_menu9(&mut self, anchor: [f32; 4], m: &dyn TextMeasure) {
-        let (rows, seps) = selection_rows();
+        let (rows, seps) = self.selection_rows26();
         self.open_rows9(&rows, seps, anchor, m);
+    }
+
+    /// [`comment_rows`] of this app: BlueEditor shows no pop-up notes, and has the properties
+    /// of comments in its Format pane (round 26).
+    fn comment_rows26(&self, popup: bool, open: bool) -> (Vec<Row>, Vec<usize>) {
+        let (mut rows, seps) = comment_rows(popup, open, self.can_paste_in_place10());
+        if self.profile.is_none() {
+            return (rows, seps);
+        }
+        rows.retain(|r| {
+            !matches!(
+                r.0,
+                "ctx.togglePopup" | "ctx.resetPopup" | "ctx.openPopups" | "ctx.closePopups"
+            )
+        });
+        for r in rows.iter_mut().filter(|r| r.0 == "draw.props") {
+            r.0 = "cmt8.props";
+        }
+        (rows, vec![1, 4, 5, 8, 10])
+    }
+
+    /// [`selection_rows`] with the shortcuts that work in this app.
+    fn selection_rows26(&self) -> (Vec<Row>, Vec<usize>) {
+        let (mut rows, seps) = selection_rows();
+        if self.profile.is_some() {
+            for r in rows.iter_mut().skip(2) {
+                r.2 = "";
+            }
+        }
+        (rows, seps)
+    }
+
+    /// BlueEditor's page menu (measured on the reference, round 26).
+    fn editor_rows26(&self) -> (Vec<Row>, Vec<usize>) {
+        let (fit, zoom) = self
+            .view()
+            .map_or((None, 0.0), |v| (Some(v.fit()), v.zoom()));
+        let actual = (fit == Some(Fit::None) && (zoom - 1.0).abs() < 1e-3).then_some("check");
+        let tick = |f: Fit| (fit == Some(f)).then_some("check");
+        let row = |cmd, key, keys, icon| -> Row { (cmd, key, keys, icon, false) };
+        (
+            vec![
+                row("ctx.paste", "pdfCtx.paste", "Ctrl+V", Some("paste")),
+                row(
+                    "bm9.add",
+                    "pdfEditor26.addBookmark",
+                    "Ctrl+B",
+                    Some("bookmark"),
+                ),
+                row(
+                    "view.readMode",
+                    "pdfCtx.readMode",
+                    "Ctrl+H",
+                    Some("readMode"),
+                ),
+                row(
+                    "view.fullscreen",
+                    "pdfCtx.fullScreen",
+                    "F11",
+                    Some("fullscreen"),
+                ),
+                row("zoom.in", "pdfCtx.zoomIn", "Ctrl++", Some("zoom")),
+                row("zoom.out", "pdfCtx.zoomOut", "Ctrl+-", Some("zoomOut")),
+                row("zoom.actual", "pdfCtx.actualSize", "Ctrl+1", actual),
+                row("zoom.page", "pdfCtx.fitPage", "Ctrl+0", tick(Fit::Page)),
+                row("zoom.width", "pdfCtx.fitWidth", "Ctrl+2", tick(Fit::Width)),
+                row(
+                    "rotate.right",
+                    "pdfCtx.rotateRight",
+                    "Ctrl+Shift++",
+                    Some("rotateRight"),
+                ),
+                row(
+                    "view.reverse",
+                    "pdfCtx.reverseView",
+                    "",
+                    Some("reverseView"),
+                ),
+                row("file.print", "pdfCtx.print", "Ctrl+P", Some("print")),
+                row("view.rulers", "pdfCtx.rulers", "Ctrl+R", None),
+                row("view.grid", "pdfCtx.guides", "", None),
+                row("ctx.hidePanels", "pdfCtx.hidePanels", "F4", None),
+            ],
+            vec![1, 2, 4, 6, 9, 10, 11, 12, 14],
+        )
     }
 
     fn open_rows9(
@@ -103,7 +190,7 @@ impl ReaderWindow {
             .with_decor(icons, seps);
         let menu = self
             .keyed_menu9(menu, &keys, m)
-            .with_icon_fn(crate::reader_icons::menu_icon);
+            .with_icon_fn(self.icon_fn26());
         self.menu = Some((menu, "context9"));
     }
 
@@ -115,9 +202,14 @@ impl ReaderWindow {
     ) -> crate::popup::Menu {
         let look = crate::popup::MenuLook {
             item_h: CONTEXT_ROW,
-            ..super::READER_MENU
+            ..self.menu_look26()
         };
-        crate::popup::Menu::open_with(items, anchor, self.size, self.scale, look)
+        let menu = crate::popup::Menu::open_with(items, anchor, self.size, self.scale, look);
+        if self.profile.is_some() {
+            menu.with_soft_shadow().with_flat_checks()
+        } else {
+            menu
+        }
     }
 
     /// The last word of the selection (Look Up; measured round 17: a selection ending inside
@@ -355,6 +447,24 @@ impl ReaderWindow {
                     .collect()
             })
             .unwrap_or_default()
+    }
+
+    /// Open menu (tests): label and command of the rows that can be used.
+    #[cfg(test)]
+    pub(crate) fn menu_commands26(&self) -> Vec<(String, String)> {
+        let rows = self.menu.iter().flat_map(|(m, _)| m.items());
+        rows.filter(|i| !i.dim)
+            .filter_map(|i| match &i.choice {
+                Choice::Command(c) => Some((i.label.clone(), c.clone())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Close the open menu (tests).
+    #[cfg(test)]
+    pub(crate) fn close_menu26(&mut self) {
+        self.menu = None;
     }
 
     /// Context menu open (tests): its labels.

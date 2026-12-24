@@ -7,6 +7,7 @@
 //! for glossy materials. The result is flat-shaded polygons in the display list, so the canvas, PNG and
 //! PDF outputs draw the same solid.
 
+use crate::three_d::Lit;
 use bo_render::{Command, Paint, PathSeg, Rgba, Stroke};
 
 /// A 3-D vector.
@@ -131,6 +132,8 @@ pub(crate) struct Model {
     pub light: V3,
     /// Specular strength and exponent (0: matte).
     pub specular: (f64, f64),
+    /// The light rig on the front face; the other faces are dimmed or tinted with it.
+    pub lit: Lit,
     /// Draw the front face (false when the caller draws it with the shape's own fill).
     pub front: bool,
 }
@@ -238,8 +241,20 @@ fn shade(c: Rgba, n: V3, eye: V3, m: &Model) -> Rgba {
     } else {
         0.0
     };
-    let ch = |v: u8| (f64::from(v) * k + 255.0 * spec).round().clamp(0.0, 255.0) as u8;
-    Rgba(ch(c.0), ch(c.1), ch(c.2), c.3)
+    let Lit { gain, shine, alpha } = m.lit;
+    // The highlight belongs to the front; it does not fade with a translucent material.
+    let shine = shine * n[2].max(0.0).powi(4) / alpha.max(0.01);
+    let ch = |v: u8, g: f64| {
+        (f64::from(v) * k * g + 255.0 * (spec + shine))
+            .round()
+            .clamp(0.0, 255.0) as u8
+    };
+    Rgba(
+        ch(c.0, gain[0]),
+        ch(c.1, gain[1]),
+        ch(c.2, gain[2]),
+        (f64::from(c.3) * alpha).round() as u8,
+    )
 }
 
 /// The solid drawn in two layers: `behind` (the sides of the extrusion and its back, under the face) and
@@ -512,6 +527,7 @@ mod tests {
             contour: None,
             light: norm([0.0, -0.6, 0.8]),
             specular: (0.0, 1.0),
+            lit: Lit::NONE,
             front: true,
         }
     }

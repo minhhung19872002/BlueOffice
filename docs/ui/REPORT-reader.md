@@ -1233,3 +1233,11 @@ Khác bản đối chiếu hoặc chưa kiểm:
 Lỗi chỉ thấy khi mở ứng dụng, đã sửa kèm test: bấm dòng trong bảng Digital Signatures không có tác dụng; bản đã ký vừa lưu vẫn mở như tệp chưa lưu
 (nay mở chính tệp đã lưu, bỏ lưu thì không mở; Time Stamp Document cũng vậy); khung của chữ ký đang chọn và nút Validate còn lại khi sang thẻ khác;
 bảng chữ ký của nhóm không có tiêu điểm bị trống.
+
+## Vòng 26 (2026-12-24): ID tự ký, danh sách ID an toàn hơn, nhóm tab
+
+- Digital IDs: nút có icon; Add ID có thêm cách tạo ID tự ký (khoá trong tệp .p12 có mật khẩu ở nơi người dùng chọn, ghi rõ người khác
+  không tự tin ID này). Danh sách ID ghi qua tệp tạm rồi đổi tên; tệp không đọc được thì không bị ghi đè.
+- Tách nhóm tab: mỗi nhóm một nút ▾ liệt kê tab của nhóm, trang Start nằm trong nhóm đầu. Khi chuyển sang nhóm khác, trang Start rời
+  nhóm đầu; chưa đo bản đối chiếu làm gì ở chỗ này.
+- Menu của BlueReader không đổi; phần so từng thẻ của BlueEditor ở `REPORT-editor.md`.

@@ -83,6 +83,14 @@ pub(crate) enum Ctl {
         label: String,
         on: On,
     },
+    /// Push button with one of the app's own icons before its label (round 26).
+    IconButton {
+        id: &'static str,
+        icon: &'static str,
+        r: [f32; 4],
+        label: String,
+        on: On,
+    },
     /// Colour box (a click cycles through a few colours).
     Swatch { id: &'static str, r: [f32; 4] },
     /// Underlined blue text that acts as a button (round 8: the reference's links).
@@ -232,6 +240,8 @@ pub(crate) struct Form {
     pub secret: Vec<&'static str>,
     /// Round 25: blinks left that call attention to the dialog.
     pub flash: u8,
+    /// Round 26: draws the icons of [`Ctl::IconButton`].
+    pub icons: crate::popup::IconFn,
 }
 
 const WHITE: Rgba = Rgba(255, 255, 255, 255);
@@ -314,6 +324,7 @@ impl Form {
             default: "ok",
             secret: Vec::new(),
             flash: 0,
+            icons: crate::reader_icons::menu_icon_editor,
         }
     }
 
@@ -420,6 +431,7 @@ impl Form {
             | Ctl::Radio { on, .. }
             | Ctl::Check { on, .. }
             | Ctl::Button { on, .. }
+            | Ctl::IconButton { on, .. }
             | Ctl::Icon { on, .. }
             | Ctl::Side { on, .. }
             | Ctl::ListBox { on, .. } => self.enabled(*on),
@@ -437,6 +449,7 @@ impl Form {
             | Ctl::Combo { id: i, .. }
             | Ctl::Check { id: i, .. }
             | Ctl::Button { id: i, .. }
+            | Ctl::IconButton { id: i, .. }
             | Ctl::Swatch { id: i, .. }
             | Ctl::Link { id: i, .. }
             | Ctl::Icon { id: i, .. }
@@ -630,9 +643,10 @@ impl Form {
                         }
                         FormOut::Changed
                     }
-                    Ctl::Button { id, .. } | Ctl::Link { id, .. } | Ctl::Icon { id, .. } => {
-                        FormOut::Button(id)
-                    }
+                    Ctl::Button { id, .. }
+                    | Ctl::IconButton { id, .. }
+                    | Ctl::Link { id, .. }
+                    | Ctl::Icon { id, .. } => FormOut::Button(id),
                     _ => FormOut::Kept,
                 }
             }
@@ -1222,7 +1236,7 @@ impl Form {
                         ));
                     }
                 }
-                Ctl::Button { r, label, id, .. } => {
+                Ctl::Button { r, label, id, .. } | Ctl::IconButton { r, label, id, .. } => {
                     let b = at(*r);
                     let default = *id == self.default || (self.light && *id == "close");
                     // Round 10 (measured): a button that cannot be used is framed #E9E9E9
@@ -1253,9 +1267,17 @@ impl Form {
                         }),
                         None,
                     );
+                    // Icon and label stand in the middle together.
+                    let mut x = b[0] + (b[2] - est(label)) / 2.0;
+                    if let Ctl::IconButton { icon, .. } = &self.ctls[i] {
+                        let is = q(20.0);
+                        x += f32::midpoint(is, q(6.0));
+                        let ix = (x - is - q(6.0)).round();
+                        (self.icons)(p, icon, ix, (b[1] + (b[3] - is) / 2.0).round(), is, !on);
+                    }
                     p.text(
                         label,
-                        (b[0] + (b[2] - est(label)) / 2.0).round(),
+                        x.round(),
                         (b[1] + (b[3] - th) / 2.0).round(),
                         text,
                         if on { INK } else { DIM },
@@ -1848,6 +1870,22 @@ pub(crate) fn spin(id: &'static str, r: [f32; 4], step: f32, range: (f32, f32), 
 
 pub(crate) fn combo(id: &'static str, r: [f32; 4], items: Vec<String>, on: On) -> Ctl {
     Ctl::Combo { id, r, items, on }
+}
+
+pub(crate) fn icon_button(
+    id: &'static str,
+    icon: &'static str,
+    r: [f32; 4],
+    label: String,
+    on: On,
+) -> Ctl {
+    Ctl::IconButton {
+        id,
+        icon,
+        r,
+        label,
+        on,
+    }
 }
 
 pub(crate) fn button(id: &'static str, r: [f32; 4], label: String, on: On) -> Ctl {

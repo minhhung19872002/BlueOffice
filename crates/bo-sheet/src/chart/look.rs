@@ -40,6 +40,8 @@ pub(crate) struct Look {
     pub axis_w: Option<f64>,
     /// The reference's automatic formatting and margins ([`Look::use_classic`]).
     pub classic: bool,
+    /// The automatic layout of a chart on a slide or a page ([`super::auto_layout`]).
+    pub page: bool,
 }
 
 impl Look {
@@ -76,6 +78,7 @@ impl Look {
             rounded: f.rounded,
             axis_w: None,
             classic: false,
+            page: false,
         }
     }
 

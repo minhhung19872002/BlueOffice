@@ -100,9 +100,11 @@ fn shape_xml_of(id: u32, name: &str, shape: &str) -> Result<String> {
     ))
 }
 
-fn picture_xml(id: u32, name: &str, part: &str) -> String {
+/// A §20.5.2.25 `pic` of image part `part`; `name` and `descr` are escaped.
+pub(super) fn picture_xml(id: u32, name: &str, part: &str, descr: Option<&str>) -> String {
+    let descr = descr.map_or(String::new(), |d| format!(r#" descr="{d}""#));
     format!(
-        r#"<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="{id}" name="{name}"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="{part}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic>"#
+        r#"<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="{id}" name="{name}"{descr}/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="{part}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic>"#
     )
 }
 
@@ -261,7 +263,7 @@ impl SheetEngine {
             let mut images = Vec::new();
             let xml = if let Some(bytes) = bytes {
                 let part = image_name(wb, "", &bytes)?;
-                let xml = picture_xml(id, &name, &part);
+                let xml = picture_xml(id, &name, &part, None);
                 images.push((part, bytes));
                 xml
             } else {

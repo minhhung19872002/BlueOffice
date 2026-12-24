@@ -24,6 +24,8 @@
 
 pub(crate) mod c14n;
 pub mod cms_sig;
+#[cfg(feature = "pkcs12")]
+pub mod create;
 pub mod crl;
 pub mod http;
 pub mod ocsp;

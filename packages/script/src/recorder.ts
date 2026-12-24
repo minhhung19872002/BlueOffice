@@ -109,6 +109,7 @@ export const SLIDE_READ: ReadonlySet<string> = new Set([
   'tableExit',
   'show',
   'chartGallery',
+  'chartSource',
   'smartArtPreviews',
   'smartArtNodeAt',
   'styleGallery',

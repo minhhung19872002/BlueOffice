@@ -171,6 +171,10 @@ export const SHEET_PROTECTED = 'sheet protected';
 export const WORKBOOK_PROTECTED = 'workbook protected';
 /** Engine error text of an edit that would change only some cells of an array formula. */
 export const ARRAY_PART = 'part of an array';
+/** Refusal of an edit that would write under a merged range or cut through one. */
+export const MERGED_PART = 'part of a merged cell';
+/** Refusal of a fill or a sort over merged ranges that are not all alike. */
+export const MERGED_SIZE = 'merged cells of different sizes';
 /** Engine error text of a wrong sheet / workbook protection password. */
 export const WRONG_PROTECTION_PASSWORD = 'wrong protection password';
 
@@ -914,6 +918,8 @@ export type SheetCommand =
   | { cmd: 'hide'; sheet: number; rows: boolean; first: number; last: number; hidden: boolean }
   | { cmd: 'freeze'; sheet: number; rows: number; cols: number }
   | { cmd: 'merge'; sheet: number; range: SheetRange; across?: boolean; center?: boolean }
+  /** Would merging lose values (each merge keeps its upper-left one)? Returns `{ loses }`. */
+  | { cmd: 'mergeCheck'; sheet: number; range: SheetRange; across?: boolean }
   | { cmd: 'unmerge'; sheet: number; range: SheetRange }
   /** Insert / Delete cells: the cells of `range` shift down / up (`down`) or right / left. */
   | { cmd: 'shiftCells'; sheet: number; range: SheetRange; down: boolean; insert: boolean }
@@ -2178,12 +2184,26 @@ export interface SheetHost {
   collabLocal?(): Promise<SheetCollabChange>;
   /** Applies a replica change (`WasmCollab.takeRemote`). */
   collabApply?(change: string): Promise<WorkbookInfo>;
+  /**
+   * The mode shapes are shared in (`SheetEngine::collab_sync`): the change to publish, whether
+   * this workbook changed, and how many sheet entries of older builds have come in.
+   */
+  collabSync?(
+    old: boolean,
+    leader: boolean,
+    settled: boolean,
+  ): Promise<{ change: SheetCollabChange; shown: boolean; foreign: number }>;
   collabStop?(): Promise<void>;
   /**
    * Live collaboration: publish this user's selection (sheet name + A1 range) as
    * presence. Hosts without collaboration omit it.
    */
   collabSelect?(sheet: string, range: string): void;
+  /**
+   * Live collaboration: whether the last undo / redo met a step it can no longer reach because
+   * the shared workbook has changed under it. That step is dropped, the workbook is as before.
+   */
+  collabStepLost?(): boolean;
   /** Collaborators' selected cells / ranges (presence), on every change. */
   onSheetPeers?(listener: (peers: SheetPeer[]) => void): () => void;
 }
@@ -2216,6 +2236,7 @@ export type SheetMethod =
   | 'collabStart'
   | 'collabLocal'
   | 'collabApply'
+  | 'collabSync'
   | 'collabStop'
   | 'glyphs';
 
@@ -2320,6 +2341,14 @@ export class RpcSheetHost implements SheetHost {
   }
   collabApply(change: string) {
     return this.call<WorkbookInfo>('collabApply', change);
+  }
+  collabSync(old: boolean, leader: boolean, settled: boolean) {
+    return this.call<{ change: SheetCollabChange; shown: boolean; foreign: number }>(
+      'collabSync',
+      old,
+      leader,
+      settled,
+    );
   }
   collabStop() {
     return this.call<void>('collabStop');

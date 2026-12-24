@@ -2670,6 +2670,17 @@ export type SlideCommand =
     }
   /** Chart Design gallery of the selected chart (answer in `chartGallery`). */
   | { cmd: 'chartGallery'; id?: number; width?: number; height?: number }
+  /** Cells of the embedded workbook the chart plots, or would plot over `range` (`chartSource`). */
+  | { cmd: 'chartSource'; id?: number; range?: string; byRow?: boolean }
+  /** Plot other cells; nothing given = read the present ones again (Refresh Data). */
+  | {
+      cmd: 'setChartSource';
+      id?: number;
+      range?: string;
+      byRow?: boolean;
+      series?: { nameRef?: string; name?: string; valRef: string; catRef?: string }[];
+      categories?: string;
+    }
   /** SmartArt (CORE-SMART-003/004): insert from the layout library, edit outline/layout, to shapes. */
   | {
       cmd: 'insertSmartArt';
@@ -3415,6 +3426,19 @@ export interface SlideEditResult {
   chart?: SlideChartInfo;
   /** Answer of `chartGallery`. */
   chartGallery?: import('./chartDesign').ChartGallery;
+  /** Answer of `chartSource`. */
+  chartSource?: {
+    range: string | null;
+    byRow: boolean;
+    series: {
+      name: string | null;
+      nameRef: string | null;
+      valRef: string | null;
+      catRef: string | null;
+      categories: string[];
+    }[];
+    categories: string | null;
+  };
   /** Answer of `shapeEffects` / `warpPreviews`: SVG paths in a 120 × 72 box. */
   warpPreviews?: { name: string; d: string }[];
   /** The selected SmartArt. */

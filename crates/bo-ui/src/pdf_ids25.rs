@@ -50,6 +50,8 @@ pub struct IdStore {
     pub ids: Vec<DigitalId>,
     /// Trusted certificates.
     pub trusted: Vec<Trusted>,
+    /// Lines of the file this version does not understand, written back as they were.
+    pub other: Vec<String>,
 }
 
 pub(crate) fn hex(bytes: &[u8]) -> String {
@@ -71,6 +73,14 @@ fn unhex(s: &str) -> Option<Vec<u8>> {
 /// Text for one tab-separated cell.
 fn cell(s: &str) -> String {
     s.replace(['\t', '\r', '\n'], " ")
+}
+
+/// Writes a new file and waits until it is on the disk.
+fn write_all(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write as _;
+    let mut f = std::fs::File::create(path)?;
+    f.write_all(bytes)?;
+    f.sync_all()
 }
 
 impl IdStore {
@@ -106,67 +116,83 @@ impl IdStore {
             let on = if t.signatures { "signatures" } else { "none" };
             let _ = writeln!(out, "trust\t{on}\t{}", hex(&t.cert));
         }
+        for l in &self.other {
+            let _ = writeln!(out, "{l}");
+        }
         out
     }
 
-    /// Reads [`Self::to_text`]; lines that do not hold a certificate are left out.
+    /// Reads [`Self::to_text`]; lines without a readable certificate are kept aside.
     #[must_use]
     pub fn from_text(text: &str) -> Self {
         let mut out = Self::default();
-        let der =
-            |s: &str| unhex(s.trim()).filter(|d| bo_sign::trust::certificate_subject(d).is_some());
         for line in text.lines() {
-            let c: Vec<&str> = line.split('\t').collect();
-            match c.as_slice() {
-                ["id", "file", path, cert] => {
-                    if let Some(cert) = der(cert) {
-                        out.ids.push(DigitalId {
-                            source: Source::File(PathBuf::from(path)),
-                            cert,
-                        });
-                    }
-                }
-                ["id", "token", module, serial, id, label, cert] => {
-                    if let Some(cert) = der(cert) {
-                        out.ids.push(DigitalId {
-                            source: Source::Token {
-                                module: PathBuf::from(module),
-                                serial: (*serial).to_owned(),
-                                id: (*id).to_owned(),
-                                label: (*label).to_owned(),
-                            },
-                            cert,
-                        });
-                    }
-                }
-                ["trust", on, cert] => {
-                    if let Some(cert) = der(cert) {
-                        out.trusted.push(Trusted {
-                            cert,
-                            signatures: *on == "signatures",
-                        });
-                    }
-                }
-                _ => {}
+            if !line.trim().is_empty() && !line.starts_with('#') && !out.read_line(line) {
+                out.other.push(line.to_owned());
             }
         }
         out
     }
 
-    /// Reads the user's file; empty when there is none.
-    #[must_use]
-    pub fn load(path: &Path) -> Self {
-        std::fs::read_to_string(path)
-            .map(|t| Self::from_text(&t))
-            .unwrap_or_default()
+    /// Adds the entry of one line; false when it holds none.
+    fn read_line(&mut self, line: &str) -> bool {
+        let c: Vec<&str> = line.split('\t').collect();
+        let Some(cert) = c
+            .last()
+            .and_then(|s| unhex(s.trim()))
+            .filter(|d| bo_sign::trust::certificate_subject(d).is_some())
+        else {
+            return false;
+        };
+        let source = match c.as_slice() {
+            ["id", "file", path, _] => Source::File(PathBuf::from(path)),
+            ["id", "token", module, serial, id, label, _] => Source::Token {
+                module: PathBuf::from(module),
+                serial: (*serial).to_owned(),
+                id: (*id).to_owned(),
+                label: (*label).to_owned(),
+            },
+            ["trust", on, _] => {
+                self.trusted.push(Trusted {
+                    cert,
+                    signatures: *on == "signatures",
+                });
+                return true;
+            }
+            _ => return false,
+        };
+        self.ids.push(DigitalId { source, cert });
+        true
     }
 
-    /// Writes the user's file.
-    pub fn save(&self, path: &Path) -> Result<(), String> {
-        if let Some(dir) = path.parent() {
-            let _ = std::fs::create_dir_all(dir);
+    /// Reads the user's file; empty when there is none. An error means that there is a file
+    /// which cannot be read: its entries are unknown, so it must not be written over.
+    pub fn load(path: &Path) -> Result<Self, String> {
+        match std::fs::read_to_string(path) {
+            Ok(t) => Ok(Self::from_text(&t)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(e) => Err(format!("{}: {e}", path.display())),
         }
-        std::fs::write(path, self.to_text()).map_err(|e| format!("{}: {e}", path.display()))
+    }
+
+    /// Writes the user's file through a temporary one next to it: an interrupted write leaves
+    /// the old list. A list that is there but cannot be read is kept as it is, with an error.
+    pub fn save(&self, path: &Path) -> Result<(), String> {
+        Self::load(path)?;
+        let fail = |e: std::io::Error| format!("{}: {e}", path.display());
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(fail)?;
+        }
+        // One name per process: both apps may save at the same time.
+        let mut name = path.file_name().unwrap_or_default().to_owned();
+        name.push(format!(".{}.tmp", std::process::id()));
+        let temp = path.with_file_name(name);
+        let written =
+            write_all(&temp, self.to_text().as_bytes()).and_then(|()| std::fs::rename(&temp, path));
+        if written.is_err() {
+            let _ = std::fs::remove_file(&temp);
+        }
+        written.map_err(fail)
     }
 
     /// Adds an ID; one with the same certificate takes its place.
@@ -319,17 +345,64 @@ mod tests {
             panic!("token");
         };
         assert_eq!((label.as_str(), serial.as_str()), ("My token", "0042"));
-        // Damaged lines are left out; nothing is trusted to begin with.
-        assert_eq!(
-            IdStore::from_text("trust\tsignatures\tzz\nid\tfile\tx\t00"),
-            IdStore::default()
-        );
+        // Damaged lines are no entries, but they stay in the file.
+        let odd = "trust\tsignatures\tzz\nid\tfile\tx\t00\n";
+        let damaged = IdStore::from_text(odd);
+        assert!(damaged.ids.is_empty() && damaged.trusted.is_empty());
+        assert!(damaged.to_text().ends_with(odd));
+        // Nothing is trusted to begin with.
         assert!(IdStore::default().trust_store().is_empty());
         // A switched-off entry is no anchor.
         assert_eq!(back.trust_store().len(), 1);
         let mut off = back;
         off.trusted[0].signatures = false;
         assert!(off.trust_store().is_empty());
+    }
+
+    fn sample() -> IdStore {
+        use bo_sign::Signer as _;
+        let s = bo_sign::testing::self_signed(&mut rand::thread_rng(), "Test Signer");
+        IdStore {
+            trusted: vec![Trusted {
+                cert: s.certificate_der().to_vec(),
+                signatures: true,
+            }],
+            ..IdStore::default()
+        }
+    }
+
+    fn folder(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("bo-ids26-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        d
+    }
+
+    #[test]
+    fn the_list_is_replaced_whole_and_leaves_no_temporary_file() {
+        let dir = folder("save");
+        let file = dir.join("ids.txt");
+        assert_eq!(IdStore::load(&file), Ok(IdStore::default()), "no file yet");
+        let store = sample();
+        store.save(&file).expect("first");
+        store.save(&file).expect("again");
+        assert_eq!(IdStore::load(&file), Ok(store));
+        assert_eq!(std::fs::read_dir(&dir).expect("dir").count(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_list_that_cannot_be_read_is_never_written_over() {
+        let dir = folder("unreadable");
+        std::fs::create_dir_all(&dir).expect("dir");
+        let file = dir.join("ids.txt");
+        // Not UTF-8: there is a list, but not one we can read.
+        let old = b"id\tfile\t\xff\xfe\n";
+        std::fs::write(&file, old).expect("old");
+        assert!(IdStore::load(&file).is_err());
+        assert!(sample().save(&file).is_err());
+        assert_eq!(std::fs::read(&file).expect("kept"), old);
+        assert_eq!(std::fs::read_dir(&dir).expect("dir").count(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -14,7 +14,8 @@ export default defineConfig({
   testIgnore: /collab-.*\.spec\.ts/,
   timeout: 60_000,
   // Engine round trips run in a worker; 5 s (default) is short on a loaded machine.
-  expect: { timeout: 10_000 },
+  // E2E_EXPECT_MS: more when builds run beside the tests.
+  expect: { timeout: Number(process.env.E2E_EXPECT_MS ?? 10_000) },
   retries: process.env.CI ? 1 : 0,
   reporter: [['list'], ['html', { open: 'never' }]],
   use: {

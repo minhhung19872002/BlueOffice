@@ -212,10 +212,10 @@ public static class SessionEndpoints
         app.Map("/collab/{fileId}", CollabAsync).AllowAnonymous();
 
         // WOPI discovery ([MS-WOPI] §3.1.5.1): lets WOPI hosts find the BlueOffice action URLs.
-        app.MapGet("/hosting/discovery", (HttpRequest req, WopiProofKeys proofKeys) =>
+        app.MapGet("/hosting/discovery", (HttpRequest req, WopiProofKeys proofKeys, IConfiguration configuration) =>
         {
             var baseUrl = $"{req.Scheme}://{req.Host}{req.PathBase}";
-            return Results.Text(WopiDiscovery(baseUrl, proofKeys), "application/xml", Encoding.UTF8);
+            return Results.Text(WopiDiscovery(baseUrl, proofKeys, SessionService.OdfEditing(configuration)), "application/xml", Encoding.UTF8);
         }).AllowAnonymous();
     }
 
@@ -457,7 +457,7 @@ public static class SessionEndpoints
         }
     }
 
-    private static string WopiDiscovery(string baseUrl, WopiProofKeys proofKeys)
+    private static string WopiDiscovery(string baseUrl, WopiProofKeys proofKeys, bool odf)
     {
         // [MS-WOPI] §3.1.5.1.1.1 wopi-discovery/net-zone/app/action; app names follow ADR-0006. Actions view / edit /
         // editnew (Microsoft "Discovery", read 2026-12-07; docs/wopi-bluedrive.md §2).
@@ -478,8 +478,8 @@ public static class SessionEndpoints
             {
                 sb.Append($"      <action name=\"view\" ext=\"{ext}\" default=\"true\" urlsrc=\"{Url("view")}\" />\n");
 
-                // PutFile cannot change a file's type: legacy binaries are view only (ODF saves are converted back, OdfSaving).
-                if (SessionService.WopiEditable("x." + ext))
+                // PutFile cannot change a file's type: legacy binaries are view only, ODF unless Wopi:OdfEditing.
+                if (SessionService.WopiEditable("x." + ext, odf))
                 {
                     sb.Append($"      <action name=\"edit\" ext=\"{ext}\" requires=\"locks,update\" urlsrc=\"{Url("edit")}\" />\n");
                     sb.Append($"      <action name=\"editnew\" ext=\"{ext}\" requires=\"locks,update\" urlsrc=\"{Url("editnew")}\" />\n");

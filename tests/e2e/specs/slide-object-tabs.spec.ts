@@ -198,3 +198,47 @@ test('a picture and a chart from the ribbon go into the empty content placeholde
   expect(chart).toContain('<c:title>');
   expect(errors).toEqual([]);
 });
+
+test('Select Data and the Format tab of a chart: range, series, fill, outline, reset; saved', async ({
+  page,
+}) => {
+  const errors = await start(page);
+  await page.getByRole('tab', { name: 'Chèn' }).click();
+  await cmd(page, 'insert.chart').click();
+  await page.getByTestId('chart-ok').click();
+  await expect(page.getByTestId('chart-dialog')).toHaveCount(0);
+  const chart = async () => parts(await saved(page), /^ppt\/charts\/chart\d+\.xml$/);
+  const series = (xml: string) => xml.match(/<c:ser>/g)?.length ?? 0;
+  await expect.poll(async () => series(await chart())).toBe(3);
+
+  await page.getByRole('tab', { name: 'Thiết kế biểu đồ' }).click();
+  await cmd(page, 'chart.selectData').click();
+  const dialog = page.getByTestId('chart-select-data');
+  await expect(dialog.getByTestId('chart-data-range')).toHaveValue('=Sheet1!$A$1:$D$5');
+  await expect(dialog.getByTestId('chart-data-labels').locator('li')).toHaveCount(4);
+  // The list shows the names in the cells, not the references.
+  await expect(dialog.getByTestId('chart-data-series').locator('option').first()).toHaveText(
+    /^[^=]/,
+  );
+  await dialog.getByTestId('chart-data-range').fill('=Sheet1!$A$1:$C$4');
+  await dialog.getByTestId('chart-data-range').press('Enter');
+  await expect(dialog.getByTestId('chart-data-series').locator('option')).toHaveCount(2);
+  await dialog.getByTestId('chart-data-ok').click();
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(async () => series(await chart())).toBe(2);
+  // Rows as series; the workbook still has the third column.
+  await cmd(page, 'chart.switchRowColumn').click();
+  await expect.poll(async () => series(await chart())).toBe(3);
+  await cmd(page, 'chart.refreshData').click();
+
+  await page.getByRole('tab', { name: 'Định dạng', exact: true }).click();
+  const before = await chart();
+  await page.getByTestId('chart-element-box').selectOption('series.1');
+  await page.getByTestId('chart-shape-styles-strip-line:accent4').click();
+  await page.getByTestId('chart-shape-styles').click();
+  await page.locator('[data-look="fill:accent6"]').click();
+  await expect.poll(async () => /<c:ser>[\s\S]*accent6/.test(await chart())).toBe(true);
+  await cmd(page, 'chart.reset').click();
+  await expect.poll(chart).toBe(before);
+  expect(errors).toEqual([]);
+});

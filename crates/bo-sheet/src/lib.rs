@@ -36,6 +36,7 @@ pub mod geometry;
 pub mod headerfooter;
 pub mod icons;
 pub mod live;
+pub mod merged;
 pub mod numfmt;
 pub mod ops;
 pub mod outline;

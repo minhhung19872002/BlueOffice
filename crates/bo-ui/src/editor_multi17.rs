@@ -216,7 +216,7 @@ fn grips(b: [f32; 4]) -> [(f32, f32); 8] {
 
 impl EditorWindow {
     /// The hand or a select tool is on and nothing else takes the page.
-    fn idle17(&self) -> bool {
+    pub(crate) fn idle17(&self) -> bool {
         self.edit_tool().is_none()
             && self.comment.tool.is_none()
             && self.design.tool.is_none()

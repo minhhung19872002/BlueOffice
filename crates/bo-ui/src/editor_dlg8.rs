@@ -125,7 +125,7 @@ impl EditorWindow {
         ]
     }
 
-    fn page_total(&self) -> usize {
+    pub(crate) fn page_total(&self) -> usize {
         self.r.view().map_or(0, crate::ReaderView::page_count)
     }
 

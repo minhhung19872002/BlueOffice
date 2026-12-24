@@ -1086,6 +1086,10 @@
     "invalid": "Tên không hợp lệ."
   },
   "sheetEditor": {
+    "stepLost": {
+      "undo": "Không hoàn tác được thay đổi này nữa: sổ tính dùng chung đã đổi từ lúc đó.",
+      "redo": "Không làm lại được thay đổi này nữa: sổ tính dùng chung đã đổi từ lúc đó."
+    },
     "objects": {
       "none": "Trang tính này không có đối tượng.",
       "chart": "Biểu đồ {{n}}",
@@ -1147,7 +1151,7 @@
     },
     "mergeWarn": {
       "title": "Gộp ô",
-      "message": "Gộp ô chỉ giữ giá trị ở ô trên cùng bên trái, các giá trị khác sẽ bị bỏ."
+      "message": "Gộp ô chỉ giữ giá trị nằm trên cùng bên trái, các giá trị khác sẽ bị bỏ."
     },
     "tabs": "Trang tính",
     "nameBox": "Hộp tên",
@@ -1282,6 +1286,11 @@
     "arrayFormula": {
       "title": "Công thức mảng",
       "partRefused": "Ô này thuộc một công thức mảng, chỉ thay đổi được cả mảng cùng lúc. Hãy chọn đủ mọi ô của mảng để xoá, hoặc sửa công thức rồi bấm Ctrl+Shift+Enter. Bấm Esc để bỏ nội dung vừa nhập."
+    },
+    "mergedCells": {
+      "title": "Ô đã gộp",
+      "part": "Không làm được với một phần của ô đã gộp. Hãy chọn cả ô gộp hoặc bỏ gộp ô trước.",
+      "size": "Các ô đã gộp ở đây phải có cùng kích thước. Hãy bỏ gộp ô trước."
     },
     "formulaError": {
       "title": "Công thức có lỗi",
@@ -19820,6 +19829,7 @@
     "value": "Giá trị"
   },
   "chartSource": {
+    "labelRange": "Vùng nhãn",
     "selectTitle": "Chọn nguồn dữ liệu",
     "range": "Vùng dữ liệu biểu đồ",
     "manyRanges": "Các chuỗi lấy từ nhiều vùng. Vùng nhập ở đây sẽ thay tất cả.",
@@ -20364,6 +20374,21 @@
     }
   },
   "slideObject": {
+    "selectData": "Chọn dữ liệu",
+    "refreshData": "Làm mới dữ liệu",
+    "resetStyle": "Trả về kiểu biểu đồ",
+    "insertShapes": "Chèn hình",
+    "textFill": "Màu chữ",
+    "automatic": "Tự động",
+    "shadow": "Có bóng",
+    "noShadow": "Không bóng",
+    "look": {
+      "line": "Viền, màu nhấn {{n}}",
+      "fill": "Nền, màu nhấn {{n}}",
+      "light": "Nền nhạt, màu nhấn {{n}}",
+      "text": "Chữ màu nhấn {{n}}",
+      "textDark": "Chữ màu văn bản"
+    },
     "chartDesign": "Thiết kế biểu đồ",
     "format": "Định dạng",
     "sizeOptions": "Kích thước và vị trí",
@@ -20591,6 +20616,55 @@
     "printTab": "In thẻ hiện tại",
     "favorites": "Dấu yêu thích",
     "favoriteHint": "Nhấp vào dấu để thêm hoặc bỏ khỏi mục yêu thích."
+  },
+  "pdfEditor26": {
+    "insertPages": "Chèn trang",
+    "deletePages": "Xoá trang...",
+    "extractPages": "Trích trang...",
+    "reversePages": "Đảo thứ tự trang",
+    "replacePages": "Thay trang...",
+    "rearrangePages": "Sắp xếp lại trang...",
+    "swapPages": "Hoán đổi trang...",
+    "duplicatePages": "Nhân đôi trang",
+    "movePages": "Di chuyển trang...",
+    "splitDocument": "Tách tài liệu...",
+    "cropPages": "Cắt xén trang...",
+    "resizePages": "Đổi cỡ trang...",
+    "rotatePages": "Xoay trang...",
+    "transitions": "Hiệu ứng chuyển trang",
+    "pageNumbers": "Định dạng số trang...",
+    "setDestination": "Đặt đích đến",
+    "destinationSet": "Dấu trang này nay dẫn tới trang {{n}}.",
+    "addBookmark": "Thêm dấu trang",
+    "exportAll": "Tất cả nhận xét",
+    "exportSelected": "Nhận xét đang chọn",
+    "exportHighlighted": "Văn bản được tô sáng",
+    "target": "Chèn vào:",
+    "where": "Vị trí:",
+    "atEnd": "Sau trang cuối",
+    "atStart": "Trước trang đầu",
+    "afterPage": "Sau trang",
+    "asNew": "Kết quả được lưu thành tệp riêng; bạn chọn nơi lưu.",
+    "noPages": "Tài liệu này không có các trang đó"
+  },
+  "pdfIds26": {
+    "fromNew": "Tạo ID số tự ký mới",
+    "title": "ID số tự ký mới",
+    "notice": "Người khác sẽ không tự tin cậy ID tự ký: ứng dụng của họ hiện chữ ký của bạn là chưa rõ cho tới khi họ thêm chứng thư của bạn vào chứng thư tin cậy.",
+    "name": "Tên:",
+    "organization": "Tổ chức (tùy chọn):",
+    "email": "Địa chỉ email (tùy chọn):",
+    "validFor": "Hiệu lực:",
+    "years": "{{n}} năm",
+    "password": "Mật khẩu:",
+    "again": "Nhập lại mật khẩu:",
+    "keepIt": "Khóa chỉ được lưu trong tệp .p12 ở nơi bạn chọn, bảo vệ bằng mật khẩu này. Quên mật khẩu thì không lấy lại được.",
+    "create": "Tạo và lưu…",
+    "needName": "Hãy nhập tên.",
+    "badEmail": "Địa chỉ email chỉ được có chữ Latin không dấu.",
+    "short": "Mật khẩu cần ít nhất 8 ký tự.",
+    "different": "Hai mật khẩu không giống nhau.",
+    "notSaved": "Không lưu được danh sách ID số nên không có gì thay đổi."
   },
   "pdfIds25": {
     "signDoc": "Ký tài liệu...",

@@ -1,0 +1,305 @@
+/**
+ * Format tab of a chart: Shape Styles and WordArt Styles act on the chart element picked in
+ * Current Selection, through the element options of `setChart` (one undo step each).
+ */
+import type { ChartElementsPatch, SlidePaintColor } from '@blueoffice/platform';
+import { Icon, StyleStrip, type RibbonGroup, type RibbonItem } from '@blueoffice/ui';
+import { useEffect, useState } from 'react';
+import { ShapeColorMenu, type PaletteLoader } from './format/ShapeColorMenu';
+import { kit, noPalette, type RibbonContext } from './ribbonTabs';
+import styles from './ribbonTabs.module.css';
+
+/** A colour as the chart options take it: a theme colour stays one, with its lighter variant. */
+export function chartColor(c: SlidePaintColor): string {
+  if (!c.scheme) return `#${c.rgb}`;
+  if (c.lumMod === undefined && c.lumOff === undefined) return c.scheme;
+  return `${c.scheme}/${c.lumMod ?? 100}/${c.lumOff ?? 0}`;
+}
+
+/** The change that gives `element` a fill; `null` = it has none. */
+export function chartFillPatch(element: string, fill: string | null): ChartElementsPatch | null {
+  if (element === 'chartArea') return { chartArea: { fill } };
+  if (element === 'plotArea') return { plotArea: { fill } };
+  if (element.startsWith('series.')) return { series: [{ index: Number(element.slice(7)), fill }] };
+  return null;
+}
+
+/** The change that gives `element` a line; `null` = it has none. */
+export function chartLinePatch(element: string, line: string | null): ChartElementsPatch | null {
+  if (element === 'chartArea') return { chartArea: { line } };
+  if (element === 'gridlines') return { gridlines: { color: line } };
+  if (element.startsWith('series.')) return { series: [{ index: Number(element.slice(7)), line }] };
+  return null;
+}
+
+/** Can `element` go back to the chart style? */
+export const chartResets = (element: string) =>
+  /^(chartArea|plotArea|gridlines|series\.\d+)$/.test(element);
+
+const ACCENTS = [1, 2, 3, 4, 5, 6] as const;
+
+/** Fill and line of a style of the gallery. */
+function lookPatch(element: string, id: string): ChartElementsPatch | null {
+  const [kind, accent] = id.split(':') as [string, string];
+  if (kind === 'line') return chartLinePatch(element, accent);
+  if (kind === 'fill') return chartFillPatch(element, accent) ?? chartLinePatch(element, accent);
+  // A light fill in a line of the colour.
+  const fill = chartFillPatch(element, `${accent}/20/80`);
+  const line = chartLinePatch(element, accent);
+  if (!fill || !line) return fill ?? line;
+  return element === 'chartArea'
+    ? { chartArea: { ...fill.chartArea, ...line.chartArea } }
+    : { series: [{ ...line.series![0]!, ...fill.series![0]! }] };
+}
+
+/** The theme's accents, for previews. */
+function useAccents(load: PaletteLoader): string[] {
+  const [colors, setColors] = useState<string[]>([]);
+  useEffect(() => {
+    let live = true;
+    load().then(
+      (p) => {
+        if (live && p) setColors(p.theme.slice(4, 10).map((x) => `#${x.colors[0]!.rgb}`));
+      },
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [load]);
+  return colors;
+}
+
+function Look({ kind, color }: { kind: string; color: string | undefined }) {
+  const c = color ?? 'var(--bo-border)';
+  return (
+    <span
+      className={styles.chartLook}
+      style={{
+        borderColor: c,
+        background:
+          kind === 'fill'
+            ? c
+            : kind === 'light'
+              ? `color-mix(in srgb, ${c} 20%, #ffffff)`
+              : '#ffffff',
+        color: kind === 'fill' ? '#ffffff' : '#262626',
+      }}
+    >
+      Abc
+    </span>
+  );
+}
+
+interface Choice {
+  id: string;
+  label: string;
+  preview: JSX.Element;
+}
+
+/** A strip of choices with all of them under its arrow. */
+function Gallery({
+  label,
+  choices,
+  testId,
+  disabled,
+  onPick,
+}: {
+  label: string;
+  choices: Choice[];
+  testId: string;
+  disabled: boolean;
+  onPick: (id: string) => void;
+}) {
+  return (
+    <StyleStrip
+      label={label}
+      choices={choices}
+      count={6}
+      disabled={disabled}
+      onPick={onPick}
+      testId={testId}
+    >
+      {(close) => (
+        <div className={styles.chartLooks}>
+          {choices.map((x) => (
+            <button
+              key={x.id}
+              type="button"
+              role="menuitem"
+              title={x.label}
+              aria-label={x.label}
+              data-look={x.id}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                close();
+                onPick(x.id);
+              }}
+            >
+              {x.preview}
+            </button>
+          ))}
+        </div>
+      )}
+    </StyleStrip>
+  );
+}
+
+function ShapeLooks({ c, element, send }: GroupProps) {
+  const accents = useAccents(c.palette ?? noPalette);
+  const choices = ['line', 'fill', 'light'].flatMap((kind) =>
+    ACCENTS.map((n) => ({
+      id: `${kind}:accent${n}`,
+      label: c.t(`slideObject.look.${kind}`, { n }),
+      preview: <Look kind={kind} color={accents[n - 1]} />,
+    })),
+  );
+  return (
+    <Gallery
+      label={c.t('slideStyles.shapeStyles')}
+      choices={choices}
+      testId="chart-shape-styles"
+      disabled={!chartFillPatch(element, null) && !chartLinePatch(element, null)}
+      onPick={(id) => send(lookPatch(element, id))}
+    />
+  );
+}
+
+function TextLooks({ c, send }: GroupProps) {
+  const accents = useAccents(c.palette ?? noPalette);
+  const choices = [
+    { id: 'tx1', label: c.t('slideObject.look.textDark'), color: '#000000' },
+    ...ACCENTS.map((n) => ({
+      id: `accent${n}`,
+      label: c.t('slideObject.look.text', { n }),
+      color: accents[n - 1],
+    })),
+  ].map((x) => ({
+    id: x.id,
+    label: x.label,
+    preview: (
+      <span className={styles.chartLetter} style={{ color: x.color }}>
+        A
+      </span>
+    ),
+  }));
+  return (
+    <Gallery
+      label={c.t('slideStyles.wordArtStyles')}
+      choices={choices}
+      testId="chart-text-styles"
+      disabled={false}
+      onPick={(id) => send({ text: { color: id } })}
+    />
+  );
+}
+
+interface GroupProps {
+  c: RibbonContext;
+  /** The chart element picked. */
+  element: string;
+  send: (patch: ChartElementsPatch | null) => void;
+}
+
+/** Shape Styles and WordArt Styles of the Format tab of a chart. */
+export function chartStyleGroups(c: RibbonContext, element: string): RibbonGroup[] {
+  const { t, run, edit } = c;
+  const { drop, control } = kit(c);
+  const info = edit?.chart?.elements ?? null;
+  const send = (patch: ChartElementsPatch | null) => {
+    if (patch) run({ cmd: 'setChart', elements: patch });
+  };
+  const color = (
+    id: string,
+    label: string,
+    icon: string,
+    enabled: boolean,
+    none: string | undefined,
+    onPick: (v: string | null) => void,
+  ): RibbonItem => ({
+    ...drop(id, label, '', [], {
+      icon: <Icon name={icon} size={16} />,
+      size: 'small',
+      enabled: !!info && enabled,
+      menuContent: (close) => (
+        <ShapeColorMenu
+          load={c.palette ?? noPalette}
+          none={none}
+          onPick={(x) => {
+            close();
+            onPick(x && chartColor(x));
+          }}
+        />
+      ),
+    }),
+    labelled: true,
+  });
+  const series = element.startsWith('series.');
+  return [
+    {
+      id: 'chartShapeStyles',
+      label: t('slideStyles.shapeStyles'),
+      threeRows: true,
+      smallColumns: true,
+      items: [
+        control(
+          'chart.shapeStyles',
+          t('slideStyles.shapeStyles'),
+          <ShapeLooks c={c} element={info ? element : ''} send={send} />,
+        ),
+        color(
+          'chart.shapeFill',
+          t('slideRibbon.shapeFill'),
+          'slide.fill',
+          !!chartFillPatch(element, null),
+          t('slideObject.automatic'),
+          (v) => send(chartFillPatch(element, v)),
+        ),
+        color(
+          'chart.shapeOutline',
+          t('slideRibbon.shapeOutline'),
+          'slide.outline',
+          !!chartLinePatch(element, null),
+          t('slideObject.automatic'),
+          (v) => send(chartLinePatch(element, v)),
+        ),
+        drop(
+          'chart.shapeEffects',
+          t('slideRibbon.shapeEffects'),
+          'slide.effects',
+          [false, true].map((on) => ({
+            id: `chart.shadow.${on ? 'on' : 'off'}`,
+            label: t(on ? 'slideObject.shadow' : 'slideObject.noShadow'),
+            size: 'small' as const,
+            enabled: true,
+            checked: !!info?.shadow === on,
+            onSelect: () => send({ shadow: on }),
+          })),
+          { size: 'small', labelled: true, enabled: !!info && series },
+        ),
+      ],
+    },
+    {
+      id: 'chartTextStyles',
+      label: t('slideStyles.wordArtStyles'),
+      threeRows: true,
+      smallColumns: true,
+      items: [
+        control(
+          'chart.textStyles',
+          t('slideStyles.wordArtStyles'),
+          <TextLooks c={c} element={element} send={send} />,
+          { enabled: !!info },
+        ),
+        color(
+          'chart.textFill',
+          t('slideObject.textFill'),
+          'format.fontColor',
+          true,
+          t('slideObject.automatic'),
+          (v) => send({ text: { color: v } }),
+        ),
+      ],
+    },
+  ];
+}

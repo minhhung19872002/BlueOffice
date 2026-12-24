@@ -130,42 +130,14 @@ impl EditorWindow {
             self.choose_comment_tool(t);
             return true;
         }
-        match cmd {
-            "cm.drawing" => {
-                let items = [
-                    ("cm.rect", "pdfReader.rectangle"),
-                    ("cm.ellipse", "pdfEditor.ellipse"),
-                    ("cm.line", "pdfEditor.line"),
-                    ("cm.arrow", "pdfEditor.arrow"),
-                    ("cm.polygon", "pdfEditor.polygon"),
-                    ("cm.cloud", "pdfEditor.cloud"),
-                ];
-                self.menu(&items, "cm.drawing");
-            }
-            "cm.stamp" => {
-                let items: Vec<(String, String)> = STAMPS
-                    .iter()
-                    .enumerate()
-                    .map(|(i, k)| (format!("cm.stamp.{i}"), (*k).to_owned()))
-                    .collect();
-                let refs: Vec<(&str, &str)> = items
-                    .iter()
-                    .map(|(a, b)| (a.as_str(), b.as_str()))
-                    .collect();
-                self.menu(&refs, "cm.stamp");
-            }
-            _ => {
-                if let Some(i) = cmd
-                    .strip_prefix("cm.stamp.")
-                    .and_then(|s| s.parse::<usize>().ok())
-                {
-                    self.comment.stamp = i.min(STAMPS.len() - 1);
-                    self.choose_comment_tool(CommentTool::Stamp);
-                    return true;
-                }
-                return false;
-            }
-        }
+        let Some(i) = cmd
+            .strip_prefix("cm.stamp.")
+            .and_then(|s| s.parse::<usize>().ok())
+        else {
+            return false;
+        };
+        self.comment.stamp = i.min(STAMPS.len() - 1);
+        self.choose_comment_tool(CommentTool::Stamp);
         true
     }
 

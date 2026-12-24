@@ -163,6 +163,8 @@ fn shape(name: &str) -> &'static [Part] {
         "insertText" => &[S("M4 17L9.5 3 15 17 M6.3 13h6.4"), Y("M18.5 15.5v7 M15 19h7")],
         // Bookmarks panel tools (round 5).
         "bmOptions" => &[S("M3.5 4.5h17v15h-17z M7 9h10 M7 12.5h10 M7 16h6")],
+        "bmAdd26" => &[S("M4.5 3h10v16l-5-3.5-5 3.5z"), A("M18.5 12v7 M15 15.5h7")],
+        "bmDelete26" => &[S("M4.5 3h10v16l-5-3.5-5 3.5z"), A("M16 13l5 5 M21 13l-5 5")],
         "bmFind" => &[S("M4.5 3h9v16l-4.5-3.5L4.5 19z"), A("M16.5 12a3 3 0 1 0 .01 0z M18.7 14.2l2.8 2.8")],
         "textLarger" => &[S("M2.5 19L7.5 5l5 14 M4.5 14.5h6"), A("M18 5v6 M15 8h6")],
         "textSmaller" => &[S("M2.5 19L7.5 5l5 14 M4.5 14.5h6"), A("M15 8h6")],
@@ -205,6 +207,10 @@ fn shape(name: &str) -> &'static [Part] {
         "undo" => &[S("M9 5L4 10l5 5 M4 10h10a6 6 0 0 1 0 12h-3")],
         "redo" => &[S("M15 5l5 5-5 5 M20 10H10a6 6 0 0 0 0 12h3")],
         "signDoc25" => &[S("M13 21.5H5v-19h10l4 4v5 M15 2.5v4h4"), A("M8 18c1.6-4.4 3-6.6 4-6s-1.6 5.4-.2 5.8 2.2-3 3.4-2.8.2 2.4 1.4 2.6 1.6-.4 3-1")],
+        "cloud" => &[A("M7 18a3.5 3.5 0 0 1-.6-6.9 5 5 0 0 1 9.5-2A4.5 4.5 0 0 1 17 18z")],
+        "addId26" => &[S("M13 18H2.5V5h19v7 M13.5 9.5h5"), A("M7.8 8.4a2 2 0 1 0 .01 0z M4.8 15.6c.3-2 1.4-2.8 3-2.8s2.7.8 3 2.8 M18 14.5v7 M14.5 18h7")],
+        "removeId26" => &[S("M13 18H2.5V5h19v7 M13.5 9.5h5 M7.8 8.4a2 2 0 1 0 .01 0z M4.8 15.6c.3-2 1.4-2.8 3-2.8s2.7.8 3 2.8"), A("M15 15.5l5.5 5.5 M20.5 15.5L15 21")],
+        "refresh26" => &[S("M19.5 9.5A8 8 0 0 0 4.6 8.6 M4.5 14.5a8 8 0 0 0 14.9.9"), A("M20 4.5v5h-5 M4 19.5v-5h5")],
         "idCard25" => &[S("M2.5 5h19v14h-19z"), A("M7.8 8.4a2 2 0 1 0 .01 0z M4.8 16c.3-2.2 1.4-3.2 3-3.2s2.7 1 3 3.2"), S("M13.5 9.5h5 M13.5 12.5h5 M13.5 15.5h3")],
         "articles25" => &[S("M4 3.5h16v17H4z"), A("M7 7.5h4 M7 10.5h4 M7 13.5h4 M7 16.5h2"), S("M13.5 16.5h3.5 M13.5 13.5h3.5 M13.5 10.5h3.5 M13.5 7.5h3.5")],
         "trusted25" => &[S("M12 2.8a5.7 5.7 0 1 0 .01 0z M9 13.4L7.6 21l4.4-2.4 4.4 2.4L15 13.4"), A("M9.6 8.6l1.8 1.8 3-3.4")],
@@ -324,6 +330,29 @@ pub(crate) fn draw(p: &mut dyn Painter, name: &str, x: f32, y: f32, size: f32, c
 
 /// Menu icon of the reader (`popup::IconFn`): toolbar ink and accent, grey when `dim`.
 pub(crate) fn menu_icon(p: &mut dyn Painter, name: &str, x: f32, y: f32, size: f32, dim: bool) {
+    let accent = crate::theme::Theme::light("reader").accent;
+    menu_icon_in(p, name, [x, y, size], dim, accent);
+}
+
+/// [`menu_icon`] in BlueEditor's orange.
+pub(crate) fn menu_icon_editor(
+    p: &mut dyn Painter,
+    name: &str,
+    x: f32,
+    y: f32,
+    size: f32,
+    dim: bool,
+) {
+    menu_icon_in(
+        p,
+        name,
+        [x, y, size],
+        dim,
+        crate::editor_window::EDITOR_ACCENT,
+    );
+}
+
+fn menu_icon_in(p: &mut dyn Painter, name: &str, at: [f32; 3], dim: bool, accent: Rgba) {
     let c = if dim {
         Ink {
             ink: DISABLED,
@@ -332,10 +361,10 @@ pub(crate) fn menu_icon(p: &mut dyn Painter, name: &str, x: f32, y: f32, size: f
     } else {
         Ink {
             ink: Rgba(51, 51, 51, 255),
-            accent: crate::theme::Theme::light("reader").accent,
+            accent,
         }
     };
-    draw(p, name, x, y, size, c);
+    draw(p, name, at[0], at[1], at[2], c);
 }
 
 /// [`draw`] with strokes `stroke` grid units wide (at least one device pixel).
@@ -599,6 +628,8 @@ mod tests {
             "editObject",
             "insertPage",
             "deletePage",
+            "bmAdd26",
+            "bmDelete26",
             "extractPage",
             "reversePages",
             "splitPages",

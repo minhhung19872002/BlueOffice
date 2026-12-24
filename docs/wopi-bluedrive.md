@@ -6,6 +6,7 @@ Phiên bản 1.2 · 2026-12-24 (1.1: 2026-12-13, 1.0: 2026-12-07) · Nhánh `fea
 quy tắc PutRelativeFile (§5), tệp đòi đóng dấu mờ (§9). Host cũ vẫn chạy như trước.
 
 1.1: thêm `edit` / `editnew` cho `.odt`, `.ods`, `.odp` (§2). Host không phải đổi gì ngoài tải lại discovery.
+**Hiện tắt mặc định (2026-12-25):** ba loại này chỉ có `view` cho tới khi đặt `Wopi__OdfEditing=true` (§2).
 
 BlueOffice là **WOPI client**: nó có trình soạn và gọi tới host. BlueDrive là **WOPI host**: nó giữ tệp, cấp token và đặt trình
 soạn trong iframe. BOHP (`docs/bohp.md`) vẫn chạy song song. Hợp đồng này cho phép BlueDrive (hoặc host WOPI bất kỳ) mở
@@ -70,7 +71,9 @@ Bảng hành động theo đuôi tệp:
 **doc, xls, ppt chỉ có `view`**: PutFile không đổi được đuôi tệp, và BlueOffice không ghi các định dạng nhị phân cũ.
 Server cũng tự chặn: mở phiên WOPI cho một tệp có đuôi chỉ-xem thì phiên ở chế độ xem, dù action là `edit`.
 
-**odt, ods, odp sửa được từ 1.1.** Trình soạn vẫn làm việc trên OOXML; khi ghi về host (lưu tay, tự lưu, phòng cộng tác,
+**odt, ods, odp chỉ sửa được khi `Wopi__OdfEditing=true`** (mặc định `false` từ 2026-12-25, vì ghi về ODF còn làm mất một
+số nội dung, `docs/PROGRESS.md` mục hạn chế). Khi tắt, discovery chỉ khai `view` và server chặn ghi như với doc, xls, ppt; bảng
+trên là khi bật. Trình soạn vẫn làm việc trên OOXML; khi ghi về host (lưu tay, tự lưu, phòng cộng tác,
 đồng bộ offline và bản sao xung đột), server chuyển nội dung sang đúng loại của tệp bằng bộ ghi ODF của BlueOffice (cùng bộ
 ghi với "Lưu thành" trong trình soạn) rồi mới gọi PutFile. Nội dung đã là ODF đúng loại (gói có mục `mimetype` khớp, ODF 1.3
 phần 2 §3.3) được ghi nguyên. Không chuyển được thì không ghi gì: lưu tay nhận 422, phòng cộng tác báo `save-error`.

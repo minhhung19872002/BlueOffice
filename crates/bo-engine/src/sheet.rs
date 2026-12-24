@@ -26,7 +26,7 @@ mod analysis_cmd;
 mod audit_cmd;
 mod autosum_cmd;
 mod cell_media_cmd;
-mod chart_data_cmd;
+pub(crate) mod chart_data_cmd;
 mod chart_design_cmd;
 mod cmd;
 pub(crate) mod collab;
@@ -42,6 +42,7 @@ mod links_cmd;
 mod look_cmd;
 pub mod model_cmd;
 mod names_cmd;
+mod ods_cond;
 mod ole_cmd;
 mod paste_arith;
 mod paste_opts;
@@ -490,6 +491,13 @@ pub struct CellDetails {
 /// Refusal of an edit that would change some cells of a legacy array formula but not
 /// all of them.
 pub const ARRAY_PART: &str = "part of an array";
+
+/// Refusal of an edit that would write into the covered cells of a merged range, or cut
+/// through one.
+pub const MERGED_PART: &str = "part of a merged cell";
+
+/// Refusal of a fill or a sort over merged ranges that are not all alike.
+pub const MERGED_SIZE: &str = "merged cells of different sizes";
 
 /// The legacy array formula (anchor, range) covering `(row, col)` of `ws`, if any
 /// (ECMA-376 Part 1, §18.17.2.4; a dynamic array's spill range is not one).
@@ -987,6 +995,8 @@ fn from_ods(src: &bo_odf::SpreadsheetDoc) -> Workbook {
             .as_deref()
             .map(|p| bo_odf::odf_to_a1_ranges(p, &os.name))
             .filter(|p| !p.is_empty());
+        let quoted = format!("'{}'", os.name.replace('\'', "''"));
+        ws.print_titles = print::titles_text(&quoted, os.title_rows, os.title_cols);
         wb.sheets.push(ws);
     }
     // Chart caches (series names, categories, values) from the cells.
@@ -1899,6 +1909,7 @@ fn pictures_to_ods(
     doc: &mut bo_odf::SpreadsheetDoc,
     sheet: &mut bo_odf::Sheet,
 ) {
+    use bo_model::sheet::ControlPlacement;
     let ws = &wb.sheets[si];
     let pics = bo_xlsx::picture::sheet_pictures(wb, si);
     // Groups of one shape filled with a picture (§20.1.8.14 blipFill naming its image part).
@@ -1907,12 +1918,14 @@ fn pictures_to_ods(
         .iter()
         .filter_map(|g| {
             let x = &g.grp_sp;
-            // A picture of the file (alone or in a group) is among `pics` or not one shape.
-            if x.contains("<xdr:pic")
-                || !x.starts_with("<xdr:grpSp")
-                || x.matches("<xdr:sp ").count() != 1
+            // A picture of the file is among `pics`.
+            let picture = x.starts_with("<xdr:pic") && !g.in_file;
+            if !picture
+                && (x.contains("<xdr:pic")
+                    || !x.starts_with("<xdr:grpSp")
+                    || x.matches("<xdr:sp ").count() != 1
+                    || x.contains("<xdr:txBody"))
                 || x.matches("<a:blip ").count() != 1
-                || x.contains("<xdr:txBody")
             {
                 return None;
             }
@@ -1953,11 +1966,6 @@ fn pictures_to_ods(
         doc.files.push((path.clone(), data.to_vec()));
         path
     };
-    let end = |x: f64, y: f64| {
-        let c = geo.hit_test(x, y);
-        let addr = bo_odf::a1_to_odf_ranges(&c.to_string(), &ws.name);
-        (addr, x - geo.col_x(c.col), y - geo.row_y(c.row))
-    };
     for p in pics {
         let (x, y) = match (p.from, p.pos) {
             (Some((c, dx, dy)), _) => (geo.col_x(c.col) + dx, geo.row_y(c.row) + dy),
@@ -1968,33 +1976,28 @@ fn pictures_to_ods(
             Some((c, dx, dy)) => (geo.col_x(c.col) + dx - x, geo.row_y(c.row) + dy - y),
             None => p.size.unwrap_or_default(),
         };
-        let cell = geo.hit_test(x, y);
+        let placement = match (p.from, p.to) {
+            (_, Some(_)) => ControlPlacement::MoveAndSize,
+            (Some(_), None) => ControlPlacement::Move,
+            (None, None) => ControlPlacement::Fixed,
+        };
+        let at = bo_sheet::geometry::Rect { x, y, w, h };
         let href = add_file(doc, &p.image, &p.data);
         sheet.images.push(bo_odf::SheetImage {
-            cell: Some((cell.row, cell.col)),
-            x,
-            y,
-            width: w.max(0.0),
-            height: h.max(0.0),
-            end: Some(end(x + w.max(0.0), y + h.max(0.0))),
             href,
             name: (!p.name.is_empty()).then_some(p.name),
             description: p.descr,
+            ..frame_to_ods(&geo, ws, at, placement)
         });
     }
     for (g, part, data) in groups {
-        let bo_sheet::geometry::Rect { x, y, w, h } = bo_sheet::shapes::shape_box(g, &geo);
+        let at = bo_sheet::shapes::shape_box(g, &geo);
         let href = add_file(doc, &part, data);
         sheet.images.push(bo_odf::SheetImage {
-            cell: Some((g.from.row, g.from.col)),
-            x,
-            y,
-            width: w.max(0.0),
-            height: h.max(0.0),
-            end: Some(end(x + w.max(0.0), y + h.max(0.0))),
             href,
             name: shape_attr(&g.grp_sp, "name").filter(|n| !n.is_empty()),
             description: shape_attr(&g.grp_sp, "descr").filter(|d| !d.is_empty()),
+            ..frame_to_ods(&geo, ws, at, g.placement)
         });
     }
 }
@@ -2064,12 +2067,15 @@ fn scheme_index(name: &str) -> Option<u32> {
 /// `draw:custom-shape`s (ODF 1.3 Part 3, §10.6.1) with their geometry, text, solid fill and
 /// line colours (theme colours resolved), name and alternative text.
 fn shapes_to_ods(wb: &Workbook, si: usize, sheet: &mut bo_odf::Sheet) {
+    use bo_model::sheet::ControlPlacement;
     use bo_xlsx::picture::ShapeColor;
     let ws = &wb.sheets[si];
     let file = bo_xlsx::picture::sheet_shapes(wb, si);
     let groups: Vec<_> = ws
         .shape_groups
         .iter()
+        // A shape of the file that is not in a group is in `file`.
+        .filter(|g| !g.in_file || g.grp_sp.starts_with("<xdr:grpSp"))
         .filter_map(|g| Some((g, bo_xlsx::picture::group_shape(&g.grp_sp)?)))
         .collect();
     let multi: Vec<_> = ws
@@ -2095,28 +2101,14 @@ fn shapes_to_ods(wb: &Workbook, si: usize, sheet: &mut bo_odf::Sheet) {
             ods_hex(wb, &sc)
         }
     };
-    let end_of = |x: f64, y: f64| {
-        let end = geo.hit_test(x, y);
-        (
-            bo_odf::a1_to_odf_ranges(&end.to_string(), &ws.name),
-            x - geo.col_x(end.col),
-            y - geo.row_y(end.row),
-        )
-    };
-    let convert = |sh: &bo_xlsx::picture::SheetShapeInfo, x: f64, y: f64, w: f64, h: f64| {
-        let (w, h) = (w.max(0.0), h.max(0.0));
-        let cell = geo.hit_test(x, y);
+    let convert = |sh: &bo_xlsx::picture::SheetShapeInfo,
+                   at: bo_sheet::geometry::Rect,
+                   placement: ControlPlacement| {
         bo_odf::SheetShape {
             frame: bo_odf::SheetImage {
-                cell: Some((cell.row, cell.col)),
-                x,
-                y,
-                width: w,
-                height: h,
-                end: Some(end_of(x + w, y + h)),
-                href: String::new(),
                 name: (!sh.name.is_empty()).then(|| sh.name.clone()),
                 description: sh.descr.clone(),
+                ..frame_to_ods(&geo, ws, at, placement)
             },
             kind: SHAPE_TYPES
                 .iter()
@@ -2126,9 +2118,6 @@ fn shapes_to_ods(wb: &Workbook, si: usize, sheet: &mut bo_odf::Sheet) {
             fill: colour(&sh.fill),
             stroke: colour(&sh.line),
         }
-    };
-    let mut push = |sh: &bo_xlsx::picture::SheetShapeInfo, x: f64, y: f64, w: f64, h: f64| {
-        sheet.shapes.push(convert(sh, x, y, w, h));
     };
     for sh in &file {
         let (x, y) = match (sh.from, sh.pos) {
@@ -2140,34 +2129,46 @@ fn shapes_to_ods(wb: &Workbook, si: usize, sheet: &mut bo_odf::Sheet) {
             Some((c, dx, dy)) => (geo.col_x(c.col) + dx - x, geo.row_y(c.row) + dy - y),
             None => sh.size.unwrap_or_default(),
         };
-        push(sh, x, y, w, h);
+        let placement = match (sh.from, sh.to) {
+            (_, Some(_)) => ControlPlacement::MoveAndSize,
+            (Some(_), None) => ControlPlacement::Move,
+            (None, None) => ControlPlacement::Fixed,
+        };
+        let at = bo_sheet::geometry::Rect { x, y, w, h };
+        sheet.shapes.push(convert(sh, at, placement));
     }
     for (g, sh) in &groups {
-        let b = bo_sheet::shapes::shape_box(g, &geo);
-        push(sh, b.x, b.y, b.w, b.h);
+        let at = bo_sheet::shapes::shape_box(g, &geo);
+        sheet.shapes.push(convert(sh, at, g.placement));
     }
-    // §20.5.2.17 groups of several shapes → §10.3.15 draw:g, each shape in sheet coordinates.
+    // §20.5.2.17 groups of several shapes → §10.3.15 draw:g; like the group, its shapes count
+    // from the cell that holds it.
     for (g, list) in &multi {
-        let bo_sheet::geometry::Rect { x, y, w, h } = bo_sheet::shapes::shape_box(g, &geo);
-        let name = bo_xlsx::picture::group_name(&g.grp_sp);
+        let r = bo_sheet::shapes::shape_box(g, &geo);
+        let frame = frame_to_ods(&geo, ws, r, g.placement);
+        let shapes = (list.iter())
+            .map(|(sh, [l, t, rr, b])| {
+                let at = bo_sheet::geometry::Rect {
+                    x: frame.x + l * r.w,
+                    y: frame.y + t * r.h,
+                    w: (rr - l) * r.w,
+                    h: (b - t) * r.h,
+                };
+                let mut s = convert(sh, at, ControlPlacement::Fixed);
+                (s.frame.x, s.frame.y) = (at.x, at.y);
+                s
+            })
+            .collect();
         sheet.groups.push(bo_odf::SheetGroup {
-            cell: Some((g.from.row, g.from.col)),
-            end: Some(end_of(x + w, y + h)),
-            name,
-            shapes: list
-                .iter()
-                .map(|(sh, [l, t, r, b])| {
-                    let mut s = convert(sh, x + l * w, y + t * h, (r - l) * w, (b - t) * h);
-                    s.frame.cell = None;
-                    s.frame.end = None;
-                    s
-                })
-                .collect(),
+            cell: frame.cell,
+            end: frame.end,
+            name: bo_xlsx::picture::group_name(&g.grp_sp),
+            shapes,
         });
     }
 }
 
-/// `draw:custom-shape`s → one-shape groups (written to the drawing on save).
+/// `draw:custom-shape`s and `draw:g`s → shapes and groups (written to the drawing on save).
 fn shapes_from_ods(os: &bo_odf::Sheet, wb: &Workbook, ws: &mut Worksheet, n: &mut usize) {
     if os.shapes.is_empty() && os.groups.is_empty() {
         return;
@@ -2196,18 +2197,6 @@ fn shapes_from_ods(os: &bo_odf::Sheet, wb: &Workbook, ws: &mut Worksheet, n: &mu
             .iter()
             .map(|s| s.frame.y + s.frame.height.max(0.0))
             .fold(f64::NEG_INFINITY, f64::max);
-        // The group's own anchor (its cell to table:end-cell-address) when it has one.
-        let anchored = g
-            .cell
-            .zip(g.end.as_ref())
-            .and_then(|((r, c), (addr, ex, ey))| {
-                let (_, end) = bo_odf::odf_ranges(addr).into_iter().next()?;
-                let end = CellRef::parse(&end)?;
-                let (l, t) = (geo.col_x(c), geo.row_y(r));
-                let (rr, bb) = (geo.col_x(end.col) + ex, geo.row_y(end.row) + ey);
-                (rr > l && bb > t).then_some((l, t, rr, bb))
-            });
-        let (left, top, right, bottom) = anchored.unwrap_or((left, top, right, bottom));
         if !(left.is_finite() && top.is_finite() && right > left && bottom > top) {
             continue;
         }
@@ -2237,9 +2226,9 @@ fn shapes_from_ods(os: &bo_odf::Sheet, wb: &Workbook, ws: &mut Worksheet, n: &mu
             y: top,
             width: w,
             height: h,
+            end: g.end.clone(),
             ..Default::default()
         };
-        let (from, to) = frame_cells(&geo, &frame);
         *n += 1;
         let k = u32::try_from(*n).unwrap_or(u32::MAX);
         let mut xml = drawing_insert::shapes_xml(k, &specs);
@@ -2250,47 +2239,35 @@ fn shapes_from_ods(os: &bo_odf::Sheet, wb: &Workbook, ws: &mut Worksheet, n: &mu
                 1,
             );
         }
-        groups.push(bo_model::sheet::SheetShapeGroup {
-            from,
-            to: Some(to),
-            key: bo_model::diagram::group_name("/xl", *n),
-            grp_sp: xml,
-            images: Vec::new(),
-            in_file: false,
-            ..Default::default()
-        });
+        groups.extend(object_from_ods(&geo, &frame, &xml, *n, Vec::new()));
         // The shapes take the ids after the group's.
         *n += specs.len();
     }
     for sh in os.shapes.iter().take(1_000) {
         let geom = geom_of(&sh.kind);
-        let (from, to) = frame_cells(&geo, &sh.frame);
         *n += 1;
         let k = u32::try_from(*n).unwrap_or(u32::MAX);
-        groups.push(bo_model::sheet::SheetShapeGroup {
-            from,
-            to: Some(to),
-            key: bo_model::diagram::group_name("/xl", *n),
-            grp_sp: drawing_insert::shape_xml(
-                k,
-                &geom,
-                &sh.text,
-                sh.fill.as_deref(),
-                sh.stroke.as_deref(),
-                sh.frame.name.as_deref(),
-                sh.frame.description.as_deref(),
-            ),
-            images: Vec::new(),
-            in_file: false,
-            ..Default::default()
-        });
+        let xml = drawing_insert::shape_xml(
+            k,
+            &geom,
+            &sh.text,
+            sh.fill.as_deref(),
+            sh.stroke.as_deref(),
+            sh.frame.name.as_deref(),
+            sh.frame.description.as_deref(),
+        );
+        // The shape itself, not a group of one.
+        let xml = (xml.find("<xdr:sp ").zip(xml.find("</xdr:sp>")))
+            .and_then(|(a, b)| xml.get(a..b + "</xdr:sp>".len()))
+            .unwrap_or(&xml);
+        groups.extend(object_from_ods(&geo, &sh.frame, xml, *n, Vec::new()));
     }
     ws.shape_groups.extend(groups);
 }
 
 /// Attribute `attr` of the `xdr:cNvPr` (§20.1.2.2.8 cNvPr) of the first shape in a group.
 fn shape_attr(grp_sp: &str, attr: &str) -> Option<String> {
-    let sp = &grp_sp[grp_sp.find("<xdr:sp ")?..];
+    let sp = &grp_sp[(grp_sp.find("<xdr:sp ")).or_else(|| grp_sp.find("<xdr:pic"))?..];
     let pr = &sp[sp.find("<xdr:cNvPr ")?..];
     let pr = &pr[..pr.find('>')?];
     let key = format!(" {attr}=\"");
@@ -2299,26 +2276,120 @@ fn shape_attr(grp_sp: &str, attr: &str) -> Option<String> {
     Some(bo_opc::xml::unescape(&pr[start..start + end]))
 }
 
+/// Where the frame of a cell starts along one axis: `at` counts from the cell's edge `cell`, as
+/// LibreOffice writes it; files of older BlueSheet versions count from the sheet's, which the
+/// frame's `end` tells.
+fn frame_start(cell: f64, at: f64, size: f64, end: Option<f64>) -> f64 {
+    match end {
+        Some(e) if (at + size - e).abs() < (cell + at + size - e).abs() => at,
+        _ => cell + at,
+    }
+}
+
+/// `table:end-cell-address` with `table:end-x` / `-y` as a point of the sheet.
+fn frame_end(geo: &SheetGeometry, end: Option<&(String, f64, f64)>) -> Option<(f64, f64)> {
+    let (addr, ex, ey) = end?;
+    let (_, a1) = bo_odf::odf_ranges(addr).into_iter().next()?;
+    let c = CellRef::parse(&a1.replace('$', ""))?;
+    Some((geo.col_x(c.col) + ex, geo.row_y(c.row) + ey))
+}
+
+/// The box of a frame on the sheet.
+fn frame_rect(geo: &SheetGeometry, img: &bo_odf::SheetImage) -> bo_sheet::geometry::Rect {
+    let end = frame_end(geo, img.end.as_ref());
+    let (x, y) = match img.cell {
+        Some((r, c)) => (
+            frame_start(geo.col_x(c), img.x, img.width, end.map(|e| e.0)),
+            frame_start(geo.row_y(r), img.y, img.height, end.map(|e| e.1)),
+        ),
+        None => (img.x, img.y),
+    };
+    let size = |from: f64, end: Option<f64>, size: f64| {
+        (end.map(|e| e - from).filter(|v| *v > 0.0)).unwrap_or(size)
+    };
+    bo_sheet::geometry::Rect {
+        x,
+        y,
+        w: size(x, end.map(|e| e.0), img.width),
+        h: size(y, end.map(|e| e.1), img.height),
+    }
+}
+
+/// Object `xml` where the frame `img` is: it moves and sizes with its cells when the frame names
+/// its end cell, only moves with the cell that holds it, or stays where it is on the page.
+fn object_from_ods(
+    geo: &SheetGeometry,
+    img: &bo_odf::SheetImage,
+    xml: &str,
+    n: usize,
+    images: Vec<(String, Vec<u8>)>,
+) -> Option<bo_model::sheet::SheetShapeGroup> {
+    use bo_model::sheet::ControlPlacement;
+    let rect = frame_rect(geo, img);
+    let mut e = shape_xml::parse(xml)?;
+    shape_arrange::set_frame(&mut e, rect, shape_arrange::Turn::default());
+    let mut g = bo_model::sheet::SheetShapeGroup {
+        to: Some(CellRef::default()),
+        placement: match (img.cell, &img.end) {
+            (_, Some(_)) => ControlPlacement::MoveAndSize,
+            (Some(_), None) => ControlPlacement::Move,
+            (None, None) => ControlPlacement::Fixed,
+        },
+        key: bo_model::diagram::group_name("/xl", n),
+        grp_sp: shape_xml::to_text(&e),
+        images,
+        ..Default::default()
+    };
+    if g.placement == ControlPlacement::Fixed {
+        g.ext = Some((0, 0));
+    }
+    bo_sheet::shapes::place_shape(&mut g, geo, rect);
+    Some(g)
+}
+
+/// The frame of an object of the sheet: its place counts from the cell that holds it, and it
+/// names the cell it ends in when it sizes with the cells.
+fn frame_to_ods(
+    geo: &SheetGeometry,
+    ws: &Worksheet,
+    r: bo_sheet::geometry::Rect,
+    placement: bo_model::sheet::ControlPlacement,
+) -> bo_odf::SheetImage {
+    use bo_model::sheet::ControlPlacement;
+    let (w, h) = (r.w.max(0.0), r.h.max(0.0));
+    let at = geo.hit_test(r.x, r.y);
+    let fixed = placement == ControlPlacement::Fixed;
+    let (ox, oy) = if fixed {
+        (0.0, 0.0)
+    } else {
+        (geo.col_x(at.col), geo.row_y(at.row))
+    };
+    bo_odf::SheetImage {
+        cell: (!fixed).then_some((at.row, at.col)),
+        x: r.x - ox,
+        y: r.y - oy,
+        width: w,
+        height: h,
+        end: (placement == ControlPlacement::MoveAndSize).then(|| {
+            let (x, y) = (r.x + w, r.y + h);
+            let c = geo.hit_test(x, y);
+            let addr = bo_odf::a1_to_odf_ranges(&c.to_string(), &ws.name);
+            (addr, x - geo.col_x(c.col), y - geo.row_y(c.row))
+        }),
+        ..Default::default()
+    }
+}
+
 /// The top-left cell of a frame and the cell edge nearest its bottom-right corner (at least one
 /// cell further in each direction).
 fn frame_cells(geo: &SheetGeometry, img: &bo_odf::SheetImage) -> (CellRef, CellRef) {
+    let rect = frame_rect(geo, img);
     let from = match img.cell {
         Some((r, c)) => CellRef::new(r.min(MAX_ROWS - 1), c.min(MAX_COLS - 1)),
-        None => geo.hit_test(img.x, img.y),
+        None => geo.hit_test(rect.x, rect.y),
     };
     // The bottom-right corner, rounded to the nearest cell edge.
-    let corner = img
-        .end
-        .as_ref()
-        .and_then(|(addr, ex, ey)| {
-            let (_, a1) = bo_odf::odf_ranges(addr).into_iter().next()?;
-            let c = CellRef::parse(&a1)?;
-            Some((geo.col_x(c.col) + ex, geo.row_y(c.row) + ey))
-        })
-        .unwrap_or((
-            geo.col_x(from.col) + (img.x - geo.col_x(from.col)).max(0.0) + img.width,
-            geo.row_y(from.row) + (img.y - geo.row_y(from.row)).max(0.0) + img.height,
-        ));
+    let corner = (rect.x + rect.w, rect.y + rect.h);
     let c = geo.hit_test(corner.0, corner.1);
     let col = if corner.0 - geo.col_x(c.col) > geo.col_width(c.col) / 2.0 {
         c.col + 1
@@ -2393,8 +2464,12 @@ fn charts_to_ods(wb: &Workbook, si: usize, sheet: &mut bo_odf::Sheet) {
             (None, None) => (360.0, 216.0),
         };
         let (w, h) = (w.max(1.0), h.max(1.0));
-        let cell = geo.hit_test(x, y);
-        let end = geo.hit_test(x + w, y + h);
+        let placement = match c.anchor {
+            bo_model::sheet::ChartAnchor::Absolute => bo_model::sheet::ControlPlacement::Fixed,
+            bo_model::sheet::ChartAnchor::OneCell => bo_model::sheet::ControlPlacement::Move,
+            bo_model::sheet::ChartAnchor::TwoCell => bo_model::sheet::ControlPlacement::MoveAndSize,
+        };
+        let at = bo_sheet::geometry::Rect { x, y, w, h };
         let xy = matches!(
             first.kind,
             bo_model::sheet::ChartKind::Scatter | bo_model::sheet::ChartKind::Bubble
@@ -2434,19 +2509,7 @@ fn charts_to_ods(wb: &Workbook, si: usize, sheet: &mut bo_odf::Sheet) {
         }
         let grouping = first.grouping.as_deref();
         sheet.charts.push(bo_odf::SheetChart {
-            frame: bo_odf::SheetImage {
-                cell: Some((cell.row, cell.col)),
-                x,
-                y,
-                width: w,
-                height: h,
-                end: Some((
-                    bo_odf::a1_to_odf_ranges(&end.to_string(), &ws.name),
-                    x + w - geo.col_x(end.col),
-                    y + h - geo.row_y(end.row),
-                )),
-                ..Default::default()
-            },
+            frame: frame_to_ods(&geo, ws, at, placement),
             class: class.to_owned(),
             vertical: first.bar_dir.as_deref() == Some("bar"),
             stacked: grouping == Some("stacked"),
@@ -2605,8 +2668,7 @@ fn charts_from_ods(os: &bo_odf::Sheet, wb: &Workbook, ws: &mut Worksheet) {
     }
 }
 
-/// `draw:frame` pictures → groups filled with the image (the form inserted pictures take),
-/// spanning from the frame's top-left cell to the cell of its bottom-right corner.
+/// `draw:frame` pictures → §20.5.2.25 `xdr:pic`s where the frames are.
 fn pictures_from_ods(
     src: &bo_odf::SpreadsheetDoc,
     os: &bo_odf::Sheet,
@@ -2627,34 +2689,18 @@ fn pictures_from_ods(
         let Some(ext) = drawing_insert::image_ext(data) else {
             continue;
         };
-        let (from, to) = frame_cells(&geo, img);
         *n += 1;
         let part = format!("/xl/media/drawing_image{n}.{ext}");
         let k = u32::try_from(*n).unwrap_or(u32::MAX);
-        groups.push(bo_model::sheet::SheetShapeGroup {
-            from,
-            to: Some(to),
-            key: bo_model::diagram::group_name("/xl", *n),
-            grp_sp: {
-                // The frame's draw:name and svg:desc → cNvPr name / descr (§20.1.2.2.8).
-                let mut x = drawing_insert::group_xml(k, "rect", Some(&part), None, true);
-                let auto = format!(r#" name="Picture {k}"/>"#);
-                let mut attrs = String::new();
-                if let Some(name) = img.name.as_deref().filter(|n| !n.trim().is_empty()) {
-                    attrs.push_str(&format!(r#" name="{}""#, bo_opc::xml::escape(name)));
-                } else {
-                    attrs.push_str(&format!(r#" name="Picture {k}""#));
-                }
-                if let Some(d) = img.description.as_deref().filter(|d| !d.is_empty()) {
-                    attrs.push_str(&format!(r#" descr="{}""#, bo_opc::xml::escape(d)));
-                }
-                x = x.replacen(&auto, &format!("{attrs}/>"), 1);
-                x
-            },
-            images: vec![(part, data.clone())],
-            in_file: false,
-            ..Default::default()
-        });
+        let name = (img.name.clone().filter(|n| !n.trim().is_empty()))
+            .unwrap_or_else(|| format!("Picture {k}"));
+        // The frame's draw:name and svg:desc → cNvPr name / descr (§20.1.2.2.8).
+        let name = bo_opc::xml::escape(&name);
+        let descr = img.description.as_deref().filter(|d| !d.is_empty());
+        let descr = descr.map(bo_opc::xml::escape);
+        let xml = shape_put::picture_xml(k + 1, &name, &part, descr.as_deref());
+        let images = vec![(part, data.clone())];
+        groups.extend(object_from_ods(&geo, img, &xml, *n, images));
     }
     ws.shape_groups.extend(groups);
 }
@@ -2701,8 +2747,44 @@ fn cf_condition(rule: &bo_model::sheet::CfRule) -> Option<String> {
     .flatten()
 }
 
+/// The common style (`CF{dxf}`, made once) that applies differential format `dxf`.
+fn cf_style_name(
+    wb: &Workbook,
+    doc: &mut bo_odf::SpreadsheetDoc,
+    names: &mut std::collections::HashMap<u32, String>,
+    dxf: u32,
+) -> Option<String> {
+    let d = wb.styles.dxfs.get(dxf as usize)?;
+    let name = names.entry(dxf).or_insert_with(|| {
+        let name = format!("CF{dxf}");
+        let font = d.font.as_ref();
+        let background = match &d.fill {
+            Some(bo_model::sheet::Fill::Pattern(p)) if p.pattern.as_deref() != Some("none") => {
+                p.bg.as_ref().or(p.fg.as_ref()).and_then(|c| ods_hex(wb, c))
+            }
+            _ => None,
+        };
+        doc.common_styles.push(bo_odf::CellStyle {
+            name: name.clone(),
+            bold: font.is_some_and(|f| f.bold),
+            italic: font.is_some_and(|f| f.italic),
+            underline: font
+                .and_then(|f| f.underline.as_deref())
+                .is_some_and(|u| u != "none"),
+            strike: font.is_some_and(|f| f.strike),
+            color: font
+                .and_then(|f| f.color.as_ref())
+                .and_then(|c| ods_hex(wb, c)),
+            background,
+            ..bo_odf::CellStyle::default()
+        });
+        name
+    });
+    Some(name.clone())
+}
+
 /// The conditional formats of a sheet as ODF style maps, adding the formats they apply as
-/// common styles (`CF{dxf}`).
+/// common styles.
 fn cf_to_ods(
     wb: &Workbook,
     ws: &Worksheet,
@@ -2727,39 +2809,9 @@ fn cf_to_ods(
             let (Some(dxf), Some(condition)) = (rule.dxf_id, cf_condition(rule)) else {
                 continue;
             };
-            let Some(d) = wb.styles.dxfs.get(dxf as usize) else {
+            let Some(apply) = cf_style_name(wb, doc, dxf_names, dxf) else {
                 continue;
             };
-            let apply = dxf_names
-                .entry(dxf)
-                .or_insert_with(|| {
-                    let name = format!("CF{dxf}");
-                    let font = d.font.as_ref();
-                    let background = match &d.fill {
-                        Some(bo_model::sheet::Fill::Pattern(p))
-                            if p.pattern.as_deref() != Some("none") =>
-                        {
-                            p.bg.as_ref().or(p.fg.as_ref()).and_then(|c| ods_hex(wb, c))
-                        }
-                        _ => None,
-                    };
-                    doc.common_styles.push(bo_odf::CellStyle {
-                        name: name.clone(),
-                        bold: font.is_some_and(|f| f.bold),
-                        italic: font.is_some_and(|f| f.italic),
-                        underline: font
-                            .and_then(|f| f.underline.as_deref())
-                            .is_some_and(|u| u != "none"),
-                        strike: font.is_some_and(|f| f.strike),
-                        color: font
-                            .and_then(|f| f.color.as_ref())
-                            .and_then(|c| ods_hex(wb, c)),
-                        background,
-                        ..bo_odf::CellStyle::default()
-                    });
-                    name
-                })
-                .clone();
             maps.push((
                 rule.priority,
                 bo_odf::StyleMap {
@@ -2890,6 +2942,37 @@ fn cf_rule_from_ods(cond: &str) -> Option<(&'static str, Option<&'static str>, V
     Some(("cellIs", Some(op), vec![from(v)?]))
 }
 
+/// The differential format of common style `style`.
+fn dxf_from_ods(src: &bo_odf::SpreadsheetDoc, style: &str) -> bo_model::sheet::Dxf {
+    use bo_model::sheet::{Dxf, Fill, Font};
+    let cs = src.common_styles.iter().find(|s| s.name == style);
+    let hex = |h: &Option<String>| {
+        h.as_ref().map(|h| bo_model::sheet::SheetColor {
+            rgb: Some(format!("FF{h}")),
+            ..Default::default()
+        })
+    };
+    Dxf {
+        font: cs
+            .filter(|s| s.bold || s.italic || s.underline || s.strike || s.color.is_some())
+            .map(|s| Font {
+                bold: s.bold,
+                italic: s.italic,
+                underline: s.underline.then(|| "single".to_owned()),
+                strike: s.strike,
+                color: hex(&s.color),
+                ..Font::default()
+            }),
+        fill: cs.and_then(|s| hex(&s.background)).map(|c| {
+            Fill::Pattern(bo_model::sheet::PatternFill {
+                bg: Some(c),
+                ..Default::default()
+            })
+        }),
+        ..Dxf::default()
+    }
+}
+
 /// Cells whose style has `style:map` children → conditional format blocks, one per distinct set
 /// of maps; the applied common styles become `dxf` formats.
 fn cf_from_ods(
@@ -2898,7 +2981,21 @@ fn cf_from_ods(
     ws: &mut Worksheet,
     dxfs: &mut Vec<bo_model::sheet::Dxf>,
 ) {
-    use bo_model::sheet::{CellRange, CellRef, CfRule, ConditionalFormat, Dxf, Fill, Font};
+    use bo_model::sheet::{CellRange, CellRef, CfRule, ConditionalFormat};
+    // A file that has the richer form has every rule in it.
+    if src.sheets.iter().any(|s| !s.cond_formats.is_empty()) {
+        let mut ids: std::collections::HashMap<String, u32> = std::collections::HashMap::new();
+        ods_cond::formats_from_ods(&os.cond_formats, ws, &mut |style| {
+            if let Some(&id) = ids.get(style) {
+                return Some(id);
+            }
+            let id = u32::try_from(dxfs.len()).ok()?;
+            dxfs.push(dxf_from_ods(src, style));
+            ids.insert(style.to_owned(), id);
+            Some(id)
+        });
+        return;
+    }
     let styles: std::collections::HashMap<&str, &bo_odf::CellStyle> = src
         .styles
         .iter()
@@ -2962,34 +3059,7 @@ fn cf_from_ods(
             let dxf_id = if let Some(&id) = dxf_ids.get(m.apply_style.as_str()) {
                 id
             } else {
-                let cs = src.common_styles.iter().find(|s| s.name == m.apply_style);
-                let hex = |h: &Option<String>| {
-                    h.as_ref().map(|h| bo_model::sheet::SheetColor {
-                        rgb: Some(format!("FF{h}")),
-                        ..Default::default()
-                    })
-                };
-                let dxf = Dxf {
-                    font: cs
-                        .filter(|s| {
-                            s.bold || s.italic || s.underline || s.strike || s.color.is_some()
-                        })
-                        .map(|s| Font {
-                            bold: s.bold,
-                            italic: s.italic,
-                            underline: s.underline.then(|| "single".to_owned()),
-                            strike: s.strike,
-                            color: hex(&s.color),
-                            ..Font::default()
-                        }),
-                    fill: cs.and_then(|s| hex(&s.background)).map(|c| {
-                        Fill::Pattern(bo_model::sheet::PatternFill {
-                            bg: Some(c),
-                            ..Default::default()
-                        })
-                    }),
-                    ..Dxf::default()
-                };
+                let dxf = dxf_from_ods(src, &m.apply_style);
                 let Ok(id) = u32::try_from(dxfs.len()) else {
                     continue;
                 };
@@ -3547,6 +3617,12 @@ pub fn workbook_to_ods(wb: &Workbook, locale: &Locale) -> bo_odf::SpreadsheetDoc
             .map(|i| protect::parse_attrs(&ws.unknown[i].xml))
             .filter(|a| protect::flag(a, "sheet", false))
             .map(|a| protection_to_ods(&a, "password", ""));
+        // §18.2.6 _xlnm.Print_Titles → §9.1.7 table:table-header-rows / -columns.
+        (sheet.title_rows, sheet.title_cols) =
+            (ws.print_titles.as_deref()).map_or((None, None), print::parse_titles);
+        sheet.cond_formats = ods_cond::formats_to_ods(wb, ws, &mut |dxf| {
+            cf_style_name(wb, &mut doc, &mut dxf_names, dxf)
+        });
         // §18.2.6 _xlnm.Print_Area → §19.690 table:print-ranges.
         sheet.print_ranges = ws
             .print_area
@@ -4947,9 +5023,12 @@ impl SheetEngine {
         self.set_inputs(sheet, &[(row, col, input.to_owned())])
     }
 
-    /// Sets several cells as one undo step (paste, fill).
+    /// Sets several cells as one undo step (paste, fill). Text goes where it shows: one
+    /// entry for a cell covered by a merged range to the range's top-left cell, a block
+    /// that would put text under one is refused ([`MERGED_PART`]).
     pub fn set_inputs(&mut self, sheet: usize, cells: &[(u32, u32, String)]) -> Result<()> {
-        self.set_inputs_checked(sheet, cells, false).map(|_| ())
+        let cells = cmd::shown_inputs(self.sheet(sheet)?, cells.to_vec())?;
+        self.set_inputs_checked(sheet, &cells, false).map(|_| ())
     }
 
     /// Enters `input` (`=FORMULA`, braces allowed) as a legacy array formula over `range`
@@ -6131,10 +6210,254 @@ mod tests {
         }
     }
 
+    fn over_ods(e: &mut SheetEngine) -> SheetEngine {
+        let ods = e.save("ods", 0).unwrap();
+        let mut back = SheetEngine::with_bundled_fonts();
+        back.open(&ods, "a.ods").unwrap();
+        back
+    }
+
+    #[test]
+    fn ods_keeps_print_titles() {
+        let mut e = SheetEngine::with_bundled_fonts();
+        e.new_workbook("Book1.xlsx").unwrap();
+        for (rows, cols, want) in [
+            (Some((0, 0)), None, Some("'Sheet1'!$1:$1")),
+            (
+                Some((1, 2)),
+                Some((0, 1)),
+                Some("'Sheet1'!$A:$B,'Sheet1'!$2:$3"),
+            ),
+            (None, None, None),
+        ] {
+            let wb = e.wb.as_deref_mut().unwrap();
+            wb.sheets[0].name = "Sheet1".into();
+            wb.sheets[0].print_titles = print::titles_text("Sheet1", rows, cols);
+            let back = over_ods(&mut e);
+            let got = back.workbook().unwrap().sheets[0].print_titles.clone();
+            assert_eq!(
+                got.as_deref().map(print::parse_titles),
+                want.map(print::parse_titles)
+            );
+            assert_eq!(got.is_some(), rows.is_some() || cols.is_some());
+        }
+    }
+
+    /// Every kind of rule in the form LibreOffice reads, there and back.
+    #[test]
+    fn ods_keeps_colour_scales_data_bars_icon_sets_and_the_other_rules() {
+        use bo_model::sheet::{
+            CellRange, CfRule, Cfvo, ColorScale, ConditionalFormat, DataBar, Dxf, Fill, IconSet,
+            PatternFill, SheetColor,
+        };
+        let rgb = |c: &str| SheetColor {
+            rgb: Some(c.into()),
+            ..SheetColor::default()
+        };
+        let cfvo = |kind: &str, val: Option<&str>| Cfvo {
+            kind: kind.into(),
+            val: val.map(Into::into),
+            gte: None,
+        };
+        let styled = |kind: &str| CfRule {
+            kind: kind.into(),
+            dxf_id: Some(0),
+            ..CfRule::default()
+        };
+        let pairs = |list: &[(&str, &str)]| -> Vec<(String, String)> {
+            (list.iter())
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .collect()
+        };
+        let rules = vec![
+            CfRule {
+                kind: "colorScale".into(),
+                color_scale: Some(ColorScale {
+                    cfvos: vec![
+                        cfvo("min", None),
+                        cfvo("percentile", Some("50")),
+                        cfvo("max", None),
+                    ],
+                    colors: vec![rgb("FFF8696B"), rgb("FFFFEB84"), rgb("FF63BE7B")],
+                }),
+                ..CfRule::default()
+            },
+            CfRule {
+                kind: "colorScale".into(),
+                color_scale: Some(ColorScale {
+                    cfvos: vec![cfvo("num", Some("2")), cfvo("formula", Some("$A$1+3"))],
+                    colors: vec![rgb("FFFFFFFF"), rgb("FF0070C0")],
+                }),
+                ..CfRule::default()
+            },
+            CfRule {
+                kind: "dataBar".into(),
+                data_bar: Some(DataBar {
+                    cfvos: vec![cfvo("min", None), cfvo("max", None)],
+                    color: Some(rgb("FF638EC6")),
+                    ..DataBar::default()
+                }),
+                ..CfRule::default()
+            },
+            CfRule {
+                kind: "iconSet".into(),
+                icon_set: Some(IconSet {
+                    icon_set: Some("3Arrows".into()),
+                    cfvos: vec![
+                        cfvo("percent", Some("0")),
+                        cfvo("percent", Some("33")),
+                        cfvo("num", Some("5")),
+                    ],
+                    ..IconSet::default()
+                }),
+                ..CfRule::default()
+            },
+            styled("duplicateValues"),
+            styled("uniqueValues"),
+            CfRule {
+                attrs: pairs(&[("percent", "1"), ("bottom", "1"), ("rank", "40")]),
+                ..styled("top10")
+            },
+            CfRule {
+                attrs: pairs(&[("aboveAverage", "0"), ("equalAverage", "1")]),
+                ..styled("aboveAverage")
+            },
+            CfRule {
+                operator: Some("containsText".into()),
+                text: Some("a\"#@".into()),
+                formulas: vec!["NOT(ISERROR(SEARCH(\"a\"\"#@\",A1)))".into()],
+                ..styled("containsText")
+            },
+            CfRule {
+                attrs: pairs(&[("timePeriod", "today")]),
+                formulas: vec!["FLOOR(A1,1)=TODAY()".into()],
+                ..styled("timePeriod")
+            },
+            CfRule {
+                operator: Some("between".into()),
+                formulas: vec!["2".into(), "MAX(1,4)".into()],
+                ..styled("cellIs")
+            },
+            CfRule {
+                formulas: vec!["MOD(A1,2)=0".into()],
+                ..styled("expression")
+            },
+        ];
+        for rule in rules {
+            let mut e = SheetEngine::with_bundled_fonts();
+            e.new_workbook("Book1.xlsx").unwrap();
+            for (i, v) in ["1", "2", "2", "5", "8", "xa\"#@y"].iter().enumerate() {
+                let cmd =
+                    serde_json::json!({ "cmd": "setInputs", "sheet": 0, "cells": [[i, 0, v]] });
+                e.exec_json(&cmd.to_string()).unwrap();
+            }
+            let wb = e.wb.as_deref_mut().unwrap();
+            wb.styles.dxfs = vec![Dxf {
+                fill: Some(Fill::Pattern(PatternFill {
+                    pattern: Some("solid".into()),
+                    bg: Some(rgb("FFFFC7CE")),
+                    ..PatternFill::default()
+                })),
+                ..Dxf::default()
+            }];
+            wb.sheets[0].conditional_formats = vec![ConditionalFormat {
+                sqref: CellRange::parse_sqref("A1:A6 C1:C6"),
+                rules: vec![CfRule {
+                    priority: 1,
+                    ..rule.clone()
+                }],
+                ..ConditionalFormat::default()
+            }];
+            let look = |e: &SheetEngine| {
+                let wb = e.workbook().unwrap();
+                let mut v: Vec<_> = bo_sheet::cf::evaluate(wb, 0, 0..8, 0..4, Some(46_000.0))
+                    .into_iter()
+                    .map(|(k, f)| (k, format!("{f:?}")))
+                    .collect();
+                v.sort();
+                v
+            };
+            let back = over_ods(&mut e);
+            let cf = &back.workbook().unwrap().sheets[0].conditional_formats;
+            assert_eq!(cf.len(), 1, "{}", rule.kind);
+            assert_eq!(cf[0].sqref, CellRange::parse_sqref("A1:A6 C1:C6"));
+            let got = &cf[0].rules[0];
+            assert_eq!(cf[0].rules.len(), 1);
+            assert_eq!(got.kind, rule.kind);
+            assert_eq!(got.formulas, rule.formulas, "{}", rule.kind);
+            assert_eq!(got.attrs, rule.attrs);
+            assert_eq!(got.text, rule.text);
+            assert_eq!(got.color_scale, rule.color_scale);
+            assert_eq!(got.icon_set, rule.icon_set);
+            assert_eq!(look(&back), look(&e), "{}", rule.kind);
+        }
+    }
+
+    /// Pictures and shapes stay where they are, to the pixel, with how they move with the cells.
+    #[test]
+    fn ods_keeps_objects_where_they_are() {
+        let mut e = SheetEngine::with_bundled_fonts();
+        e.new_workbook("Book1.xlsx").unwrap();
+        let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+        for cmd in [
+            serde_json::json!({ "cmd": "putDrawing", "sheet": 0, "rect": [70.5, 40.25, 91.0, 33.5], "image": png, "name": "Picture" }),
+            serde_json::json!({ "cmd": "putDrawing", "sheet": 0, "rect": [203.25, 101.0, 60.0, 47.25], "shape": "ellipse", "name": "Oval" }),
+        ] {
+            e.exec_json(&cmd.to_string()).unwrap();
+        }
+        let boxes = |e: &mut SheetEngine| {
+            let geo = e.geometry(0).unwrap().clone();
+            let wb = e.workbook().unwrap();
+            (wb.sheets[0].shape_groups.iter())
+                .map(|g| {
+                    let b = bo_sheet::shapes::shape_box(g, &geo);
+                    let px = |v: f64| (v * 4.0).round() / 4.0;
+                    let kind = g.grp_sp.split([' ', '>']).next().unwrap_or("").to_owned();
+                    (kind, g.placement, [px(b.x), px(b.y), px(b.w), px(b.h)])
+                })
+                .collect::<Vec<_>>()
+        };
+        let want = boxes(&mut e);
+        assert_eq!(want.len(), 2);
+        assert_eq!(want[0].0, "<xdr:pic");
+        assert_eq!(want[0].2, [70.5, 40.25, 91.0, 33.5]);
+        let mut back = over_ods(&mut e);
+        let mut got = boxes(&mut back);
+        got.sort_by(|a, b| a.2[0].total_cmp(&b.2[0]));
+        assert_eq!(got, want);
+        // LibreOffice counts svg:x and svg:y from the cell that holds the object.
+        let ods = back.save("ods", 0).unwrap();
+        let img = &bo_odf::read_ods(&ods).unwrap().sheets[0].images[0];
+        let geo = back.geometry(0).unwrap().clone();
+        let (r, c) = img.cell.unwrap();
+        assert!((geo.col_x(c) + img.x - 70.5).abs() < 0.1, "{img:?}");
+        assert!((geo.row_y(r) + img.y - 40.25).abs() < 0.1, "{img:?}");
+        // Files of older versions counted from the sheet: the end cell, which they always
+        // named, tells.
+        let c = geo.hit_test(161.5, 73.75);
+        let old = bo_odf::SheetImage {
+            x: 70.5,
+            y: 40.25,
+            end: Some((
+                bo_odf::a1_to_odf_ranges(&c.to_string(), "Sheet1"),
+                161.5 - geo.col_x(c.col),
+                73.75 - geo.row_y(c.row),
+            )),
+            ..img.clone()
+        };
+        let at = frame_rect(&geo, &old);
+        assert!((at.x - 70.5).abs() < 0.1 && (at.y - 40.25).abs() < 0.1);
+        // A picture again in .xlsx.
+        let xlsx = back.save("xlsx", 0).unwrap();
+        let mut again = SheetEngine::with_bundled_fonts();
+        again.open(&xlsx, "a.xlsx").unwrap();
+        let pics = bo_xlsx::picture::sheet_pictures(again.workbook().unwrap(), 0);
+        assert_eq!(pics.len(), 1);
+    }
+
     #[test]
     fn ods_keeps_conditional_formats_that_compare_or_test_a_formula() {
-        // How the cells look: value comparisons and formula rules (colour scales, data bars
-        // and icon sets have no ODF 1.3 form, so only the columns without them are compared).
+        // How the cells look.
         let look = |e: &SheetEngine, cols: std::ops::Range<u32>| {
             let wb = e.workbook().unwrap();
             let mut v: Vec<_> = bo_sheet::cf::evaluate(wb, 0, 0..40, cols, Some(46_000.0))
@@ -6752,14 +7075,13 @@ mod tests {
                 .iter()
                 .filter_map(|g| {
                     let list = bo_xlsx::picture::group_shapes(&g.grp_sp)?;
-                    let to = g.to.unwrap();
-                    let (x, y) = (geo.col_x(g.from.col), geo.row_y(g.from.row));
-                    let (w, h) = (geo.col_x(to.col) - x, geo.row_y(to.row) - y);
+                    // OpenDocument has no box of a group but that of its shapes.
+                    let at = bo_sheet::shapes::shape_box(g, &geo);
+                    let (x, y, w, h) = (at.x, at.y, at.w, at.h);
                     #[allow(clippy::cast_possible_truncation)]
                     let r = |v: f64| v.round() as i64;
                     Some((
                         g.from,
-                        g.to,
                         list.into_iter()
                             .map(|(s, [l, t, rr, b])| {
                                 (

@@ -1086,6 +1086,10 @@
     "invalid": "The name is not valid."
   },
   "sheetEditor": {
+    "stepLost": {
+      "undo": "This change can no longer be undone: the shared workbook has changed since.",
+      "redo": "This change can no longer be redone: the shared workbook has changed since."
+    },
     "objects": {
       "none": "No objects on this sheet.",
       "chart": "Chart {{n}}",
@@ -1147,7 +1151,7 @@
     },
     "mergeWarn": {
       "title": "Merge cells",
-      "message": "Only the value of the top-left cell is kept when cells are merged; the other values are removed."
+      "message": "Only the upper-left value is kept when cells are merged; the other values are removed."
     },
     "tabs": "Sheets",
     "nameBox": "Name box",
@@ -1282,6 +1286,11 @@
     "arrayFormula": {
       "title": "Array formula",
       "partRefused": "This cell belongs to an array formula, which changes only as a whole. Select every cell of the array to clear it, or edit the formula and press Ctrl+Shift+Enter. Press Esc to discard the entry."
+    },
+    "mergedCells": {
+      "title": "Merged cells",
+      "part": "That can't be done to part of a merged cell. Select the whole merged cell, or unmerge it first.",
+      "size": "The merged cells here would all need to be the same size. Unmerge them first."
     },
     "formulaError": {
       "title": "Formula error",
@@ -19820,6 +19829,7 @@
     "value": "Value"
   },
   "chartSource": {
+    "labelRange": "Label range",
     "selectTitle": "Select Data Source",
     "range": "Chart data range",
     "manyRanges": "The series come from several ranges. A range typed here replaces them all.",
@@ -20364,6 +20374,21 @@
     }
   },
   "slideObject": {
+    "selectData": "Select Data",
+    "refreshData": "Refresh Data",
+    "resetStyle": "Reset to Match Style",
+    "insertShapes": "Insert Shapes",
+    "textFill": "Text Fill",
+    "automatic": "Automatic",
+    "shadow": "Shadow",
+    "noShadow": "No shadow",
+    "look": {
+      "line": "Outline, accent {{n}}",
+      "fill": "Fill, accent {{n}}",
+      "light": "Light fill, accent {{n}}",
+      "text": "Text in accent {{n}}",
+      "textDark": "Text in the text color"
+    },
     "chartDesign": "Chart Design",
     "format": "Format",
     "sizeOptions": "Size and position",
@@ -20591,6 +20616,55 @@
     "printTab": "Print Current Tab",
     "favorites": "Favorite Stamps",
     "favoriteHint": "Click stamps to add them to or take them out of the favorites."
+  },
+  "pdfEditor26": {
+    "insertPages": "Insert Pages",
+    "deletePages": "Delete Pages...",
+    "extractPages": "Extract Pages...",
+    "reversePages": "Reverse Pages",
+    "replacePages": "Replace Pages...",
+    "rearrangePages": "Rearrange Pages...",
+    "swapPages": "Swap Pages...",
+    "duplicatePages": "Duplicate Pages",
+    "movePages": "Move Pages...",
+    "splitDocument": "Split Document...",
+    "cropPages": "Crop Pages...",
+    "resizePages": "Resize Pages...",
+    "rotatePages": "Rotate Pages...",
+    "transitions": "Page Transitions",
+    "pageNumbers": "Format Page Numbers...",
+    "setDestination": "Set Destination",
+    "destinationSet": "The bookmark now leads to page {{n}}.",
+    "addBookmark": "Add Bookmark",
+    "exportAll": "All Comments",
+    "exportSelected": "Selected Comments",
+    "exportHighlighted": "Highlighted Text",
+    "target": "Insert into:",
+    "where": "Location:",
+    "atEnd": "After the last page",
+    "atStart": "Before the first page",
+    "afterPage": "After page",
+    "asNew": "The result is saved as a file of its own; you choose where.",
+    "noPages": "No such pages in this document"
+  },
+  "pdfIds26": {
+    "fromNew": "Create a new self-signed digital ID",
+    "title": "New Self-Signed Digital ID",
+    "notice": "Other people will not trust a self-signed ID by itself: their app shows your signature as unknown until they add your certificate to their trusted certificates.",
+    "name": "Name:",
+    "organization": "Organization (optional):",
+    "email": "Email address (optional):",
+    "validFor": "Valid for:",
+    "years": "{{n}} year(s)",
+    "password": "Password:",
+    "again": "Confirm password:",
+    "keepIt": "The key is saved only in a .p12 file at the place you choose, protected by this password. A lost password cannot be recovered.",
+    "create": "Create and Save…",
+    "needName": "Enter a name.",
+    "badEmail": "The email address may only have plain Latin letters.",
+    "short": "The password needs at least 8 characters.",
+    "different": "The two passwords are not the same.",
+    "notSaved": "The list of digital IDs could not be saved, so nothing was changed."
   },
   "pdfIds25": {
     "signDoc": "Sign Document...",

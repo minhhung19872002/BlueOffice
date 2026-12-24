@@ -27,6 +27,12 @@ diễn giải. Mã: `crates/bo-odf`.
 - **.ods** — `crates/bo-odf/src/ods.rs`: bảng §9.1, kiểu giá trị §19.385 `office:value-type` (float, percentage,
   currency, date, time, boolean, string); `number-rows-repeated` / `number-columns-repeated`; `covered-table-cell`;
   `table:formula` giữ nguyên chuỗi (vd `of:=SUM(...)`).
+  Hàng / cột in lặp lại: `table:table-header-rows` §9.1.7, `table:table-header-columns` §9.1.8 (khối tiêu đề được cắt ở ranh
+  giới nhóm dàn ý vì không chứa được nhóm). Ảnh và hình: `draw:frame` / `draw:image`, vị trí tính từ ô chứa đối tượng.
+- **.ods, định dạng có điều kiện** — `crates/bo-odf/src/ods_cond.rs`: thang màu, thanh dữ liệu và bộ biểu tượng không có trong
+  ODF 1.3 nên ghi bằng phần mở rộng công khai của LibreOffice (`calcext:conditional-formats`, sau `table:named-expressions`);
+  khi có phần này thì chỉ đọc nó, không đọc `style:map`. Chưa giữ: bộ biểu tượng đảo thứ tự hoặc tuỳ chọn từng biểu tượng,
+  ngưỡng "lớn hơn" (`gte=0`), viền và hướng của thanh, độ lệch chuẩn của "trên trung bình".
 - **.odp** — `crates/bo-odf/src/odp.rs`: §10.1 draw:page, §10.3.15 draw:g, §10.4.2 draw:frame → §10.4.3 draw:text-box,
   §19.392 presentation:class, §16.33 presentation:notes; ghi page layout §16.5, master page §16.9.
 
@@ -58,8 +64,6 @@ diễn giải. Mã: `crates/bo-odf`.
   field (text:date, text:page-number…) chỉ lấy nội dung hiển thị (`odt_read.rs`). Writer bỏ object không phải chữ
   (ảnh, bảng…) trừ ngắt (`odt_write.rs`).
 - Editor không lưu ODF (chỉ `bo-cli convert --to odt|ods|odp`) — `docs/REQUIREMENTS.md` 2.3, P5.13.
-- `.ods`: BlueSheet mở được nhưng `from_ods` (`crates/bo-engine/src/sheet.rs`) chỉ lấy giá trị — công thức bị bỏ,
-  ngày/giờ thành chữ; ghi `.ods` chỉ giá trị (2.8).
 - `.odp`: chỉ khung chữ và ghi chú; BlueSlide không mở `.odp` (2.11, Khoảng trống #11).
 - Không có mã hoá ODF (manifest encryption), chữ ký ODF; reader không kiểm `..` trong tên entry như `bo-opc`
   (grep `crates/bo-odf/src`).

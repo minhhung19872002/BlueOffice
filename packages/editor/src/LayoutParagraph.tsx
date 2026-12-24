@@ -41,17 +41,22 @@ export function Field({
 }) {
   const shown = Math.round((twips / per) * 100) / 100;
   const [text, setText] = useState(String(shown));
-  // A new value from the document replaces the typed text (state derived during render).
+  // Being typed: a value that arrives meanwhile (the measured height of an automatic row)
+  // must not take the place of what the user types.
+  const [typing, setTyping] = useState(false);
+  // A new value from the document replaces the text (state derived during render).
   const [prevShown, setPrevShown] = useState(shown);
   if (prevShown !== shown) {
     setPrevShown(shown);
-    setText(String(shown));
+    if (!typing) setText(String(shown));
   }
   const commit = (raw: string) => {
+    setTyping(false);
     const n = Number(raw.replace(',', '.'));
     if (!Number.isFinite(n)) return setText(String(shown));
     const tw = Math.round(Math.max(min, n) * per);
     if (tw !== Math.round(twips)) onCommit(tw);
+    else setText(String(shown));
   };
   return (
     <label className={styles.layoutField} title={iconOnly ? label.replace(/:$/, '') : undefined}>
@@ -68,7 +73,10 @@ export function Field({
           step={step}
           min={min}
           disabled={disabled}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            setTyping(true);
+            setText(e.target.value);
+          }}
           onBlur={(e) => commit(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter') commit((e.target as HTMLInputElement).value);

@@ -130,6 +130,8 @@ test('a picture has a page of its own', async ({ page }) => {
   const chooser = page.waitForEvent('filechooser');
   await runSlideCommand(page, 'insert.picture');
   await (await chooser).setFiles({ name: 'photo.png', mimeType: 'image/png', buffer });
+  // The ribbon turns to the picture's tab once it is there.
+  await expect(page.getByTestId('selection-box')).toBeVisible();
   await tab(page, 'home');
   await page.locator('[data-command="format.shapePane"]:visible').first().click();
   await page.getByTestId('format-page-picture').click();

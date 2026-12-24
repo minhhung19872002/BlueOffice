@@ -19809,6 +19809,7 @@
     "value": "Giá trị"
   },
   "chartSource": {
+    "labelRange": "Vùng nhãn",
     "selectTitle": "Chọn nguồn dữ liệu",
     "range": "Vùng dữ liệu biểu đồ",
     "manyRanges": "Các chuỗi lấy từ nhiều vùng. Vùng nhập ở đây sẽ thay tất cả.",
@@ -20353,6 +20354,21 @@
     }
   },
   "slideObject": {
+    "selectData": "Chọn dữ liệu",
+    "refreshData": "Làm mới dữ liệu",
+    "resetStyle": "Trả về kiểu biểu đồ",
+    "insertShapes": "Chèn hình",
+    "textFill": "Màu chữ",
+    "automatic": "Tự động",
+    "shadow": "Có bóng",
+    "noShadow": "Không bóng",
+    "look": {
+      "line": "Viền, màu nhấn {{n}}",
+      "fill": "Nền, màu nhấn {{n}}",
+      "light": "Nền nhạt, màu nhấn {{n}}",
+      "text": "Chữ màu nhấn {{n}}",
+      "textDark": "Chữ màu văn bản"
+    },
     "chartDesign": "Thiết kế biểu đồ",
     "format": "Định dạng",
     "sizeOptions": "Kích thước và vị trí",

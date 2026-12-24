@@ -460,8 +460,40 @@ fn soft(img: &mut Rgba, rx: f64, ry: f64) {
     }
 }
 
+/// §20.1.5.10 lightRig: each channel times its factor plus `shine` of white, the opacity times
+/// `alpha`.
+fn light(img: &mut Rgba, gain: [f64; 3], shine: f64, alpha: f64) {
+    let shine = shine * 255.0;
+    let table = gain.map(|g| {
+        let mut t = [0u8; 256];
+        for (v, o) in (0u16..).zip(t.iter_mut()) {
+            *o = to_u8(f64::from(v) * g + shine);
+        }
+        t
+    });
+    for p in img.pixels.chunks_exact_mut(4) {
+        for (v, t) in p.iter_mut().zip(&table) {
+            *v = t[usize::from(*v)];
+        }
+        p[3] = to_u8(f64::from(p[3]) * alpha);
+    }
+}
+
 /// Bevel: edges lit from the top left, shaded at the bottom right.
 fn bevel(img: &mut Rgba, bx: f64, by: f64) {
+    /// Pixels a bevel needs to look like one, and the longest side to enlarge a picture to.
+    const FINE: f64 = 3.0;
+    const MOST: f64 = 1024.0;
+    let (w, h) = dims(img);
+    let thin = (bx * w as f64).min(by * h as f64);
+    if thin > 0.0 && thin < FINE {
+        // A small picture: more pixels, so that the edge is not wider than asked for.
+        let k = (FINE / thin).min(MOST / w.max(h) as f64);
+        if k > 1.0 {
+            let size = |v: usize| (v as f64 * k).round() as u32;
+            *img = crate::picfx::resample(img, size(w), size(h));
+        }
+    }
     let (w, h) = dims(img);
     let (rx, ry) = ((bx * w as f64).max(1.0), (by * h as f64).max(1.0));
     if opaque(img) {
@@ -795,6 +827,7 @@ pub fn apply_style(img: Rgba, id: &str) -> Rgba {
             }
             StyleOp::Artistic(name, amount) => artistic(&mut img, &name, amount),
             StyleOp::Soft(rx, ry) => soft(&mut img, rx, ry),
+            StyleOp::Lit(gain, shine, alpha) => light(&mut img, gain, shine, alpha),
             StyleOp::Bevel(bx, by) => bevel(&mut img, bx, by),
             StyleOp::Warp(scale, quad) => warp(&mut img, scale, quad),
             StyleOp::Camera(name) => camera(&mut img, &name),
@@ -940,6 +973,45 @@ mod tests {
             let out = apply_style(img, &format!("m#fx:art={name}@{amount}"));
             assert_ne!(out.pixels, before, "{name}");
         }
+    }
+
+    #[test]
+    fn a_bevel_on_a_small_picture_stays_narrow() {
+        // 2 % of 30 pixels is under one: the picture is enlarged, and the middle keeps its
+        // colour up to a few percent from the edge.
+        let img = apply_style(square(30), "m#fx:bevel=2000,2000");
+        assert!(img.width >= 100, "{}", img.width);
+        let px = |x: u32, y: u32| {
+            let o = ((y * img.width + x) * 4) as usize;
+            img.pixels[o..o + 3].to_vec()
+        };
+        let mid = img.height / 2;
+        assert_eq!(px(img.width / 20, mid), px(img.width / 2, mid));
+        assert_ne!(px(0, mid), px(img.width / 2, mid));
+    }
+
+    #[test]
+    fn light_multiplies_and_adds() {
+        // Harsh light on a plastic face: 0.834 × the colour; three point light on soft metal:
+        // 1.039 × the colour + 14 (measured: 107 and 147 for a grey of 128).
+        let grey = |id: &str| {
+            let img = Rgba {
+                width: 1,
+                height: 1,
+                pixels: vec![128, 128, 128, 255],
+            };
+            apply_style(img, id).pixels
+        };
+        assert_eq!(
+            grey("m#fx:lit=83400,83400,83400,0,100000"),
+            [107, 107, 107, 255]
+        );
+        assert_eq!(
+            grey("m#fx:lit=103900,103900,103900,5490,100000"),
+            [147, 147, 147, 255]
+        );
+        // Clear: a tenth of the picture is left.
+        assert_eq!(grey("m#fx:lit=100000,100000,100000,0,10000")[3], 26);
     }
 
     #[test]

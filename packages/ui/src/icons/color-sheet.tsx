@@ -1760,6 +1760,24 @@ export const SHEET_COLOR_ICONS: Record<string, IconSpec> = {
       <path d="M14 21.5v-4M17.5 21.5v-7M21 21.5v-5" stroke={BLUE} strokeWidth={2.2} />
     </>,
   ),
+  'sheet.chart.editData': icon(
+    'ColorChartEditData',
+    <>
+      <rect x="2.5" y="3" width="16" height="14" rx="1" fill={PAGE} />
+      <path d="M2.5 7.5h16M8 3v14M13.2 3v14M2.5 12.2h16" />
+      <path d="M11.5 21.5l.8-3.4 6.7-6.7 2.6 2.6-6.7 6.7z" fill={PAGE} stroke={ORANGE} />
+    </>,
+  ),
+  'sheet.chart.refreshData': icon(
+    'ColorChartRefreshData',
+    <>
+      <rect x="2.5" y="3" width="16" height="14" rx="1" fill={PAGE} />
+      <path d="M2.5 7.5h16M8 3v14M2.5 12.2h8" />
+      <circle cx="16.8" cy="16.5" r="6" fill={PAGE} stroke="none" />
+      <path d="M12.8 16a4.2 4.2 0 0 1 7.4-2.3M20.6 11v3h-3" stroke={GREEN} strokeWidth={1.8} />
+      <path d="M20.8 17.2a4.2 4.2 0 0 1-7.4 2.3M13 22.2v-3h3" stroke={GREEN} strokeWidth={1.8} />
+    </>,
+  ),
   'sheet.chart.move': icon(
     'ColorChartMove',
     <>

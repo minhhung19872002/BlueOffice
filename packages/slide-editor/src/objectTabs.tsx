@@ -28,7 +28,8 @@ import {
   type RibbonItem,
   type RibbonTab,
 } from '@blueoffice/ui';
-import { kit, type RibbonContext } from './ribbonTabs';
+import { chartResets, chartStyleGroups } from './chartFormat';
+import { kit, shapesMenu, type RibbonContext } from './ribbonTabs';
 import styles from './ribbonTabs.module.css';
 
 /** Rows as columns: each category becomes a series. */
@@ -375,7 +376,9 @@ export function chartTabs(c: RibbonContext, o: ChartTabOptions): RibbonTab[] {
               t('slideObject.switchRowColumn'),
               'sheet.chart.switchRowColumn',
             ),
-            big('chart.edit', t('slideObject.editData'), 'sheet.chart.selectData'),
+            big('chart.selectData', t('slideObject.selectData'), 'sheet.chart.selectData'),
+            big('chart.edit', t('slideObject.editData'), 'sheet.chart.editData'),
+            big('chart.refreshData', t('slideObject.refreshData'), 'sheet.chart.refreshData'),
           ],
         },
         {
@@ -446,8 +449,24 @@ export function chartTabs(c: RibbonContext, o: ChartTabOptions): RibbonTab[] {
               iconName: 'sheet.chart.format',
               checked: o.paneOpen,
             }),
+            {
+              ...drop('chart.reset', t('slideObject.resetStyle'), 'slide.reset', [], {
+                size: 'small',
+                labelled: true,
+                enabled: !!elements && chartResets(o.element),
+              }),
+              menu: undefined,
+              menuOnly: false,
+              onSelect: () => run({ cmd: 'setChart', elements: { reset: o.element } }),
+            },
           ],
         },
+        {
+          id: 'chartShapes',
+          label: t('slideObject.insertShapes'),
+          items: [shapesMenu(c)],
+        },
+        ...chartStyleGroups(c, o.element),
         accessibilityGroup(c, 'chartAccessibility'),
         arrangeGroup(c, 'chartArrange', false),
         sizeGroup(c, 'chartSize', o),

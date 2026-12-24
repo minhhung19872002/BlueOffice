@@ -13,6 +13,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AltTextDialog } from '../src/altText';
 import { slideGalleryLoader } from '../src/chartStyles';
 import { chartTabs, pictureTab, transposed } from '../src/objectTabs';
+import { chartColor, chartFillPatch, chartLinePatch, chartResets } from '../src/chartFormat';
+import { chartSwitch } from '../src/chartSource';
 import type { RibbonContext } from '../src/ribbonTabs';
 
 afterEach(cleanup);
@@ -111,6 +113,9 @@ describe('Chart Design and Format', () => {
     ]);
     expect(groups(format!)).toEqual([
       'chartSelection',
+      'chartShapes',
+      'chartShapeStyles',
+      'chartTextStyles',
       'chartAccessibility',
       'chartArrange',
       'chartSize',
@@ -160,6 +165,40 @@ describe('Chart Design and Format', () => {
       ],
     });
     expect(transposed(turned)).toEqual(data);
+  });
+});
+
+describe('Format tab of a chart', () => {
+  const accent = { rgb: '4472C4', scheme: 'accent1', transparency: 0 };
+  it('writes theme colours with their variants, other colours as they are', () => {
+    expect(chartColor(accent)).toBe('accent1');
+    expect(chartColor({ ...accent, lumMod: 40, lumOff: 60 })).toBe('accent1/40/60');
+    expect(chartColor({ rgb: '112233', transparency: 0 })).toBe('#112233');
+  });
+  it('fills and outlines only what the element has', () => {
+    expect(chartFillPatch('series.2', 'accent1')).toEqual({
+      series: [{ index: 2, fill: 'accent1' }],
+    });
+    expect(chartFillPatch('gridlines', 'accent1')).toBeNull();
+    expect(chartLinePatch('gridlines', null)).toEqual({ gridlines: { color: null } });
+    expect(chartLinePatch('legend', null)).toBeNull();
+    expect(chartResets('series.0')).toBe(true);
+    expect(chartResets('title')).toBe(false);
+  });
+  it('Switch Row/Column turns the range, or the data of a chart without one', async () => {
+    const run = vi.fn(async (_c: SlideCommand) => null);
+    const query = vi.fn(async (_c: SlideCommand) => answer);
+    let answer = { chartSource: { range: 'Sheet1!$A$1:$C$4', byRow: false } } as SlideEditResult;
+    const turned = { categories: [], series: [] };
+    await chartSwitch({ run, query }, () => turned);
+    expect(run).toHaveBeenLastCalledWith({
+      cmd: 'setChartSource',
+      range: 'Sheet1!$A$1:$C$4',
+      byRow: true,
+    });
+    answer = { chartSource: { range: null, byRow: false } } as SlideEditResult;
+    await chartSwitch({ run, query }, () => turned);
+    expect(run).toHaveBeenLastCalledWith({ cmd: 'setChart', data: turned });
   });
 });
 

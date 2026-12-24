@@ -69,6 +69,7 @@ import {
   type OpenContextMenu,
   ChartFormatPane,
   registerChartElementCommands,
+  SelectDataDialog,
 } from '@blueoffice/editor';
 import { slideReadRequest } from './readAloud';
 import { slideDictationTarget } from './dictation';
@@ -234,6 +235,7 @@ import {
 } from './remotePresenting';
 import { AudienceView } from './AudienceView';
 import { ChartDialog, type ChartDraft } from './ChartDialog';
+import { chartSwitch } from './chartSource';
 import { SaveChartTemplateDialog, layoutTexts, slideGalleryLoader } from './chartStyles';
 import { SlideCheckDocumentDialog } from './inspect';
 import { SlideController } from './controller';
@@ -894,6 +896,7 @@ function SlideEditorInner({
   const [model3dAlt, setModel3dAlt] = useState(false);
   // Zooms (SLIDE-ZOOM-001): the Insert › Zoom picker.
   const [zoomDialog, setZoomDialog] = useState<ZoomInsertKind | null>(null);
+  const [selectData, setSelectData] = useState(false);
   const [chartDialog, setChartDialog] = useState<{
     mode: 'insert' | 'edit';
     initial: ChartDraft;
@@ -2302,6 +2305,11 @@ function SlideEditorInner({
         if (box) run({ cmd: 'setShapeBox', box: { ...box, w, h } });
       }),
     [ctrl, run],
+  );
+  const loadChartSource = useCallback(
+    async (range?: string, byRow?: boolean) =>
+      (await ctrl.query({ cmd: 'chartSource', range, byRow }))?.chartSource ?? null,
+    [ctrl],
   );
   const sendChartElements = useCallback(
     (patch: ChartElementsPatch) => run({ cmd: 'setChart', elements: patch }),
@@ -3972,8 +3980,14 @@ function SlideEditorInner({
       isEnabled: chart,
       run: () => {
         const c = ctrl.last?.chart;
-        if (c) run({ cmd: 'setChart', data: transposed(c.data) });
+        if (c) void chartSwitch(ctrl, () => transposed(c.data)).catch(fail);
       },
+    });
+    reg.register({ id: 'chart.selectData', isEnabled: chart, run: () => setSelectData(true) });
+    reg.register({
+      id: 'chart.refreshData',
+      isEnabled: chart,
+      run: () => run({ cmd: 'setChartSource' }),
     });
     // Add chart element choices and the Format chart pane (CORE-CHART-005).
     registerChartElementCommands<SlideEditorState>(
@@ -6697,6 +6711,16 @@ function SlideEditorInner({
           t={t}
           onClose={() => setModel3dAlt(false)}
           onSave={(text) => run({ cmd: 'model3dAltText', text })}
+        />
+      )}
+      {selectData && (
+        <SelectDataDialog
+          load={loadChartSource}
+          apply={async (choice) => {
+            const r = await ctrl.run({ cmd: 'setChartSource', ...choice });
+            return !!r && !r.error;
+          }}
+          onClose={() => setSelectData(false)}
         />
       )}
       {chartDialog && (

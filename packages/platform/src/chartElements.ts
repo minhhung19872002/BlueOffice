@@ -151,6 +151,8 @@ export interface ChartElementsInfo {
   chartArea: { fill: string | null; line: string | null; rounded: boolean };
   plotArea: { fill: string | null };
   gridlines: { color: string | null; width: number | null };
+  text?: { color: string | null };
+  shadow?: boolean;
   axes: { cat: ChartAxisInfo; val: ChartAxisInfo; val2: ChartAxisInfo | null } | null;
   dataTable: { show: boolean; keys: boolean };
   groups: ChartGroupInfo[];
@@ -224,6 +226,12 @@ export type ChartElementsPatch = {
   plotArea?: { fill?: string | null };
   axes?: Partial<Record<ChartAxisId, ChartAxisPatch>>;
   gridlines?: { color?: string | null; width?: number | null };
+  /** Text of the whole chart. */
+  text?: { color?: string | null };
+  /** Shadow behind the series. */
+  shadow?: boolean;
+  /** Element that goes back to the chart style (`chartArea`, `plotArea`, `gridlines`, `series.N`). */
+  reset?: string;
   dataTable?: { show?: boolean; keys?: boolean };
   groups?: ChartGroupPatch[];
   series?: ChartSeriesPatch[];

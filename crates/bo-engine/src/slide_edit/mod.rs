@@ -20,6 +20,7 @@ pub mod anim_text;
 pub mod background;
 pub mod build;
 pub mod chart;
+pub mod chart_source;
 pub mod clip;
 pub mod clip_xfer;
 pub mod collab;
@@ -818,6 +819,29 @@ pub enum SlideCommand {
         #[serde(default)]
         height: Option<f64>,
     },
+    /// The cells of the embedded workbook chart `id` (default: the selected one) plots, or would
+    /// plot over `range` (in the result's `chartSource`; read-only).
+    ChartSource {
+        /// Shape id of the chart's graphic frame; `None` = the selected chart.
+        #[serde(default)]
+        id: Option<u32>,
+        /// Range to read (`=Sheet1!$A$1:$D$5`); `None` = the chart's present data.
+        #[serde(default)]
+        range: Option<String>,
+        /// Each row of the range is a series; `None` = as now.
+        #[serde(default)]
+        by_row: Option<bool>,
+    },
+    /// Plot other cells of the embedded workbook; with no field given, the values of the present
+    /// ones are read again (Refresh Data).
+    SetChartSource {
+        /// Shape id of the chart's graphic frame; `None` = the selected chart.
+        #[serde(default)]
+        id: Option<u32>,
+        /// The range, or the series and labels.
+        #[serde(flatten)]
+        spec: chart_source::SourceSpec,
+    },
     /// Insert a SmartArt from the BlueOffice layout library (CORE-SMART-003).
     InsertSmartArt {
         /// Layout category: `list` | `process` | `cycle` | `hierarchy` | `matrix` | `pyramid` |
@@ -1398,6 +1422,9 @@ pub struct SlideEditResult {
     /// Result of `chartGallery`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub chart_gallery: Option<serde_json::Value>,
+    /// Result of `chartSource`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chart_source: Option<serde_json::Value>,
     /// Text warp gallery thumbnails (`shapeEffects` / `warpPreviews`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub warp_previews: Option<Vec<effects::WarpPreview>>,
@@ -1625,6 +1652,8 @@ struct Outcome {
     copied_text: Option<String>,
     /// Slide asked for by the `show` command.
     show: Option<usize>,
+    /// Data asked for by `chartSource`.
+    chart_source: Option<serde_json::Value>,
     /// Gallery asked for by `chartGallery`.
     chart_gallery: Option<serde_json::Value>,
     /// Text warp previews asked for by `shapeEffects` / `warpPreviews`.
@@ -5475,6 +5504,24 @@ impl Engine {
                         Err(code) => out.error = Some(code.into()),
                     }
                 }
+                SlideCommand::ChartSource { id, range, by_row } => {
+                    let id = id.or(match ed.sel.ids.as_slice() {
+                        [one] => Some(*one),
+                        _ => None,
+                    });
+                    let slide = ed.sel.slide;
+                    match id.ok_or("noChart").and_then(|id| {
+                        chart_source::chart_source(pres, slide, id, range.as_deref(), by_row)
+                    }) {
+                        Ok(v) => out.chart_source = Some(v),
+                        Err(e) => out.error = Some(e.into()),
+                    }
+                }
+                SlideCommand::SetChartSource { id, spec } => {
+                    ed.mutate(pres, &mut out, |tx, sel| {
+                        chart_source::cmd_set_chart_source(tx, sel, id, &spec)
+                    });
+                }
                 SlideCommand::SetChart { id, spec } => {
                     ed.mutate(pres, &mut out, |tx, sel| {
                         chart::cmd_set_chart(tx, sel, id, &spec)
@@ -6274,6 +6321,7 @@ impl Engine {
                 _ => None,
             },
             chart_gallery: out.chart_gallery,
+            chart_source: out.chart_source,
             warp_previews: out.warp_previews,
             smartart: match items.as_slice() {
                 [one] => smartart::smartart_out(pres, slide, one.id),

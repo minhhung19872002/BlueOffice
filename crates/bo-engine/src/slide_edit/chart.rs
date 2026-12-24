@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 /// Content type of an embedded workbook (ECMA-376 Part 1, §12.3.24 SpreadsheetML package).
 const CT_XLSX: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 /// Relationship type of an embedded package (§15.2.11 / §21.2.2.63 externalData).
-const REL_PACKAGE: &str =
+pub(super) const REL_PACKAGE: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/package";
 const NS_C: &str = "http://schemas.openxmlformats.org/drawingml/2006/chart";
 const NS_R: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -337,7 +337,7 @@ pub(crate) fn chart_xml(c: &Chart, rid: &str) -> Vec<u8> {
 }
 
 /// Relationships of a part stored as a preserved `.rels` part.
-fn read_rels(pres: &Presentation, part: &str) -> Vec<Relationship> {
+pub(super) fn read_rels(pres: &Presentation, part: &str) -> Vec<Relationship> {
     let name = bo_opc::rels_part_name(part);
     let Some(data) = pres.part_data(&name) else {
         return Vec::new();
@@ -437,7 +437,7 @@ pub fn chart_out(pres: &Presentation, slide: usize, id: u32) -> Option<ChartOut>
 }
 
 /// Write chart `c` (its data `d`) to `part` and its embedded workbook.
-fn store(tx: &mut Tx<'_>, part: &str, c: &Chart, d: &ChartData) -> R<()> {
+pub(super) fn store(tx: &mut Tx<'_>, part: &str, c: &Chart, d: &ChartData) -> R<()> {
     let mut rels = read_rels(tx.pres, part);
     let existing = rels
         .iter()
@@ -960,9 +960,13 @@ pub fn cmd_set_chart(tx: &mut Tx<'_>, sel: &SlideSel, id: Option<u32>, spec: &Ch
     let c =
         bo_xlsx::chart_write::parse_chart_part(data, &part).ok_or(EditError::Refused("noChart"))?;
     let was_ex = is_ex(&c);
+    let old = c.clone();
     let (c, d) = edit_chart(c, spec, &theme_accents(tx.pres))?;
     if is_ex(&c) != was_ex {
         return switch_family(tx, sel.slide, &p.path, &part, &c, &d);
+    }
+    if spec.data.is_none() && super::chart_source::keep_source(tx, &part, &old, &c)? {
+        return Ok(());
     }
     store(tx, &part, &c, &d)
 }

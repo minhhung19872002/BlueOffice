@@ -1093,7 +1093,9 @@ fn shadow_of(
     let from_list = |v: &[Effect]| {
         v.iter().find_map(|e| match e {
             Effect::OuterShadow(s) => Some(s.clone()),
-            Effect::Glow(_) | Effect::Other(_) => None,
+            // §20.1.8.49 prstShdw: as the outer shadow it stands for.
+            Effect::Other(x) => crate::preset_shadow::outer(x),
+            Effect::Glow(_) => None,
         })
     };
     if let Some(e) = effects {
@@ -1221,72 +1223,86 @@ fn draw_glow(
     }
 }
 
-/// §20.1.8.49 outerShdw: offset copy, blurred by blurRad.
+/// §20.1.8.45 outerShdw: the shape scaled and leaning about its `algn` point, moved by `dist`
+/// along `dir` and blurred by `blurRad`. `rotWithShape` (on by default) says whether the shadow
+/// turns and flips with the shape or falls the same way on the page.
 fn draw_shadow(cx: &Ctx<'_>, s: &OuterShadow, geom: &Evaluated, aff: Aff, out: &mut Vec<Command>) {
     let dist = s.dist.unwrap_or(0) as f64 / EMU_PT;
-    let dir = f64::from(s.dir.unwrap_or(0)) / 60_000.0 * std::f64::consts::PI / 180.0;
-    let mut off = Aff::translate(dist * dir.cos(), dist * dir.sin()).then(aff);
-    // §20.1.8.49 sx / sy: the shadow scaled about the point of the shape `algn` names (`b` by
-    // default).
+    let (dy, dx) = (f64::from(s.dir.unwrap_or(0)) / 60_000.0)
+        .to_radians()
+        .sin_cos();
     let attr = |k: &str| {
         s.attrs
             .iter()
             .find(|(n, _)| n == k)
             .map(|(_, v)| v.as_str())
     };
-    let scale = |k: &str| {
-        attr(k)
-            .and_then(|v| v.parse::<f64>().ok())
-            .map_or(1.0, |v| v / 100_000.0)
-    };
-    let (sx, sy) = (scale("sx"), scale("sy"));
+    let num = |k: &str| attr(k).and_then(|v| v.parse::<f64>().ok());
+    // sx / sy: scaled about the point of the shape `algn` names (`b` by default).
+    let (sx, sy) = (
+        num("sx").map_or(1.0, |v| v / 100_000.0),
+        num("sy").map_or(1.0, |v| v / 100_000.0),
+    );
     // kx / ky: skew of the unscaled shape about the same point.
-    let skew = |k: &str| {
-        attr(k)
-            .and_then(|v| v.parse::<f64>().ok())
-            .map_or(0.0, |v| libm::tan((v / 60_000.0).to_radians()))
-    };
+    let skew = |k: &str| num(k).map_or(0.0, |v| libm::tan((v / 60_000.0).to_radians()));
     let (kx, ky) = (skew("kx"), skew("ky"));
-    if (sx - 1.0).abs() > 1e-6 || (sy - 1.0).abs() > 1e-6 || kx != 0.0 || ky != 0.0 {
-        if let Some([x0, y0, x1, y1]) = geom.bounds() {
-            let algn = attr("algn").unwrap_or("b");
-            let along = |low: char, high: char, a: f64, b: f64| {
-                if algn != "ctr" && algn.contains(low) {
-                    a
-                } else if algn != "ctr" && algn.contains(high) {
-                    b
+    let turns = !matches!(attr("rotWithShape"), Some("0" | "false"));
+    let corners =
+        geom.bounds().map(|[x0, y0, x1, y1]| {
+            [(x0, y0), (x1, y0), (x1, y1), (x0, y1)].map(|(x, y)| {
+                if turns {
+                    (x, y)
                 } else {
-                    f64::midpoint(a, b)
+                    aff.apply(x, y)
                 }
-            };
-            let (px, py) = (along('l', 'r', x0, x1), along('t', 'b', y0, y1));
-            off = off
+            })
+        });
+    // The shadow of the shape (of its box on the page when it does not turn), `far` times away.
+    let place = |far: f64| {
+        let mut m = Aff::translate(dist * dx * far, dist * dy * far);
+        let box_ = corners.and_then(crate::shape_fx::box_of);
+        if let Some(b) = box_ {
+            let (px, py) = bo_drawingml::effects::align_point(attr("algn").unwrap_or("b"), b);
+            m = m
                 .then(Aff::translate(px, py))
                 .then(Aff([sx, ky, kx, sy, 0.0, 0.0]))
                 .then(Aff::translate(-px, -py));
         }
-    }
+        if turns {
+            aff.then(m)
+        } else {
+            m.then(aff)
+        }
+    };
     let color = s
         .color
         .as_ref()
         .map_or(Rgba(0, 0, 0, 96), |c| cx.color(c, None));
     let blur = s.blur_rad.unwrap_or(0) as f64 / EMU_PT;
-    for p in geom.paths.iter().filter(|p| p.fill != FillMode::None) {
-        let segs = to_segs(&p.segs, off);
-        out.push(if blur > 0.0 {
-            Command::BlurPath {
-                segs,
-                color,
-                radius: blur as f32,
-                spread: 0.0,
-            }
-        } else {
-            Command::Path {
-                segs,
-                fill: Some(Paint::Solid { color }),
-                stroke: None,
-            }
-        });
+    // §20.1.8.49 prstShdw: some have a second copy under the first, 40 % lighter (measured).
+    let second = num(crate::preset_shadow::SECOND).map(|far| {
+        let up = |v: u8| v.saturating_add(0x66);
+        (far, Rgba(up(color.0), up(color.1), up(color.2), color.3))
+    });
+    for (far, color) in second.into_iter().chain([(1.0, color)]) {
+        let off = place(far);
+        for p in geom.paths.iter().filter(|p| p.fill != FillMode::None) {
+            let segs = to_segs(&p.segs, off);
+            out.push(if blur > 0.0 {
+                Command::BlurPath {
+                    segs,
+                    color,
+                    radius: blur as f32,
+                    spread: 0.0,
+                }
+            } else {
+                Command::Path {
+                    segs,
+                    fill: Some(Paint::Solid { color }),
+                    stroke: None,
+                }
+            });
+        }
     }
 }
 
@@ -1521,6 +1537,10 @@ fn draw_solid(
         }),
         light: solid.light,
         specular: solid.specular,
+        lit: crate::three_d::Lit {
+            shine: solid.lit.shine + if solid.powder { 0.25 } else { 0.0 },
+            ..solid.lit
+        },
         front: solid_fill,
     };
     let (behind, over) =

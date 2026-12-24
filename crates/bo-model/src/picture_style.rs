@@ -252,6 +252,9 @@ pub enum StyleOp {
     Artistic(String, i32),
     /// `soft=rx,ry`: soft edges, radius as fractions of the width and height.
     Soft(f64, f64),
+    /// `lit=r,g,b,shine,alpha`: under a light rig (BlueSlide): each channel times its factor plus
+    /// `shine` of white, the opacity times `alpha`.
+    Lit([f64; 3], f64, f64),
     /// `bevel=wx,wy`: lit edge, width as fractions of the width and height.
     Bevel(f64, f64),
     /// `cam=preset`: 3-D rotation (perspective warp).
@@ -305,6 +308,11 @@ pub fn style_ops(id: &str) -> Vec<StyleOp> {
                 Some(StyleOp::Artistic(name.to_owned(), amt.parse().unwrap_or(0)))
             }
             "soft" if n.len() == 2 => Some(StyleOp::Soft(n[0] / FRAC, n[1] / FRAC)),
+            "lit" if n.len() == 5 => Some(StyleOp::Lit(
+                [n[0] / FRAC, n[1] / FRAC, n[2] / FRAC],
+                n[3] / FRAC,
+                n[4] / FRAC,
+            )),
             "bevel" if n.len() == 2 => Some(StyleOp::Bevel(n[0] / FRAC, n[1] / FRAC)),
             "warp" if n.len() == 10 => {
                 let at = |i: usize| (n[i] / FRAC, n[i + 1] / FRAC);
@@ -349,9 +357,11 @@ pub fn strip_style(id: &str) -> std::borrow::Cow<'_, str> {
         return std::borrow::Cow::Borrowed(id);
     };
     let own = |t: &str| {
-        ["crop=", "art=", "soft=", "bevel=", "cam=", "warp=", "ish="]
-            .iter()
-            .any(|p| t.starts_with(p))
+        [
+            "crop=", "art=", "soft=", "lit=", "bevel=", "cam=", "warp=", "ish=",
+        ]
+        .iter()
+        .any(|p| t.starts_with(p))
     };
     if !key.split(';').any(own) {
         return std::borrow::Cow::Borrowed(id);

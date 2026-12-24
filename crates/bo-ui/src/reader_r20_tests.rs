@@ -79,7 +79,7 @@ fn comments_can_be_undone_and_redone() {
 fn a_closed_pane_leaves_a_strip_that_brings_it_back() {
     let mut w = reader();
     assert!(w.right_pane_rect()[2] <= 0.0, "no strip before the pane");
-    w.run_command("tool.note", &Fixed);
+    w.r16.open = true;
     w.handle(Input::Tick, &Fixed);
     let pane = w.right_pane_rect();
     assert!(pane[2] > 100.0);

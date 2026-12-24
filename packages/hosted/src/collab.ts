@@ -70,6 +70,7 @@ export function startCollab(o: StartCollabOptions): CollabHandle {
   let hosted = o.platform;
   let client: CollabClient | null = null;
   let shared: { remoteApplied(): Promise<void>; seed(): Promise<void> } | null = null;
+  let online: ((on: boolean) => void) | undefined;
   let engine: CollabEngine = wasmEngine(replica);
   const flush = () => client?.flush();
   const id = replica.clientId();
@@ -79,8 +80,15 @@ export function startCollab(o: StartCollabOptions): CollabHandle {
     color: colorFor(id),
   };
   if (app === 'sheet' && hosted.sheet) {
-    const sheet = collabSheetHost<SheetHost>(hosted.sheet, replica, flush, user);
+    const sheet = collabSheetHost<SheetHost>(
+      hosted.sheet,
+      replica,
+      flush,
+      user,
+      () => mode.editable,
+    );
     shared = sheet;
+    online = (on) => sheet.collabOnline(on);
     hosted = { ...hosted, sheet };
   } else if (app === 'slide') {
     // BlueSlide: slides and objects (last writer wins per object), current slide and selected object.
@@ -128,6 +136,10 @@ export function startCollab(o: StartCollabOptions): CollabHandle {
         break;
     }
   });
+  if (online) {
+    online(false);
+    c.on('status', (s) => online(s === 'online'));
+  }
   if (o.onStatus) c.on('status', o.onStatus);
   c.on('ended', (r) => {
     if (r === 'revoked') mode.set('revoked');

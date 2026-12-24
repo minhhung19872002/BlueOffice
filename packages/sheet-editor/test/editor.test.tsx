@@ -454,6 +454,19 @@ describe('BlueSheetEditor', () => {
     );
   });
 
+  it('says when an undo met a step it can no longer reach', async () => {
+    const { host } = fakeHost();
+    host.undo = vi.fn(async () => false);
+    host.collabStepLost = () => true;
+    const { p } = platform(host);
+    render(<BlueSheetEditor platform={p} language="vi-VN" />);
+    await screen.findByRole('tab', { name: 'Sheet1' });
+    fireEvent.keyDown(screen.getByLabelText('Ô đang nhập'), { key: 'z', ctrlKey: true });
+    await waitFor(() =>
+      expect(screen.getByTestId('sheet-status').textContent).toContain('Không hoàn tác được'),
+    );
+  });
+
   it('inserts symbols into the active cell from the picker', async () => {
     const { host, cells } = fakeHost();
     cells.set('0,0', 'Giá ');

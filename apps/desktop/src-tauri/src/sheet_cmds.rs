@@ -114,6 +114,14 @@ pub fn dispatch(e: &mut SheetEngine, method: &str, a: &[Value]) -> Result<Value,
                 .map_err(|e| e.to_string())?,
         )
         .map_err(|e| e.to_string()),
+        "collabSync" => {
+            let on = |i: usize| a.get(i).and_then(Value::as_bool).unwrap_or(false);
+            serde_json::from_str(
+                &e.collab_sync_json(on(0), on(1), on(2))
+                    .map_err(|e| e.to_string())?,
+            )
+            .map_err(|e| e.to_string())
+        }
         "collabStop" => {
             e.collab_stop();
             Ok(Value::Null)

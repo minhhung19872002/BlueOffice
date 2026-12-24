@@ -3349,6 +3349,16 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
 
   // ------------------------------------------------------------- commands
 
+  /** An undo / redo in a shared workbook met a step it can no longer reach: say so. */
+  const tellLost = useCallback(
+    (what: 'undo' | 'redo') => {
+      const text = t(`sheetEditor.stepLost.${what}`);
+      setStatus(text);
+      window.setTimeout(() => setStatus((now) => (now === text ? '' : now)), 10_000);
+    },
+    [t],
+  );
+
   /** The workbook was written: the name chosen in the file dialog, and where it is. */
   const showSaved = useCallback(
     (saved: { path: string; name: string }) => {
@@ -3692,6 +3702,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       'edit.undo',
       async (s) => {
         if (await s.host.undo()) await refreshInfo();
+        if (s.host.collabStepLost?.()) tellLost('undo');
       },
       { shortcut: 'Ctrl+Z' },
     );
@@ -3707,6 +3718,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       'edit.redo',
       async (s) => {
         if (await s.host.redo()) await refreshInfo();
+        if (s.host.collabStepLost?.()) tellLost('redo');
       },
       { shortcut: 'Ctrl+Y' },
     );
@@ -5418,6 +5430,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     runAutoSum,
     zoom,
     showSaved,
+    tellLost,
   ]);
 
   // Add-ins of the organisation catalogue (CORE-ADDIN-001): ribbon commands, task panes.

@@ -9,6 +9,7 @@
 import type { CollabEngine } from './index';
 import { isEmptyChange, type ChangeLike, type CollabUser } from './live';
 import { cellPresence, sheetPeersOf, type SheetPeerView } from './presence';
+import { CAP_EDIT, CAP_SHAPES, ShapeMode } from './shapeMode';
 
 /** The `WasmCollab` surface used here (crates/bo-wasm/src/collab.rs). */
 export interface WasmCollabLike {
@@ -28,6 +29,8 @@ export interface WasmCollabLike {
   fullState?(): string;
   undo?(): boolean;
   redo?(): boolean;
+  /** One step: `done`, `lost` (out of reach: dropped, nothing changed) or `empty`. */
+  step?(redo: boolean): string;
   canUndo?(): boolean;
   canRedo?(): boolean;
   stopCapturing?(): void;
@@ -40,6 +43,8 @@ export interface Presence {
   selection?: [number, number];
   cell?: string;
   shape?: string;
+  /** What this build can do that earlier ones cannot ({@link CAP_SHAPES}). */
+  caps?: string[];
 }
 
 /** Splits `[u32 LE length][bytes]…` frame packs. */
@@ -95,6 +100,11 @@ export interface SheetLike {
   collabStart?(seed: boolean, clientId: number): Promise<unknown>;
   collabLocal?(): Promise<unknown>;
   collabApply?(change: string): Promise<unknown>;
+  collabSync?(
+    old: boolean,
+    leader: boolean,
+    settled: boolean,
+  ): Promise<{ change: unknown; shown: boolean; foreign: number }>;
 }
 
 const colName = (col: number): string => {
@@ -139,12 +149,15 @@ export function collabSheetHost<H extends SheetLike>(
   replica: WasmCollabLike,
   flush: () => void,
   user?: CollabUser,
+  canEdit: () => boolean = () => true,
 ): Wrapped<H> {
-  const w =
-    host.collabStart && host.collabLocal && host.collabApply && replica.applyLocal
-      ? engineSheetHost(host, replica, flush)
-      : cellSheetHost(host, replica, flush);
-  return withPresence(w, replica, flush, user);
+  const engine = host.collabStart && host.collabLocal && host.collabApply && replica.applyLocal;
+  if (!engine) return withPresence(cellSheetHost(host, replica, flush), replica, flush, user);
+  // Shapes merge while everybody says they can: without a user there is no presence to say it in.
+  const merges = !!user && !!host.collabSync && !!replica.seed && !!replica.clientId;
+  const w = engineSheetHost(host, replica, flush, merges ? canEdit : undefined);
+  const caps = () => (merges ? [CAP_SHAPES, ...(canEdit() ? [CAP_EDIT] : [])] : []);
+  return withPresence(w, replica, flush, user, caps);
 }
 
 /** What the wrapped sheet host adds. */
@@ -154,12 +167,22 @@ export interface SheetCollab {
   dispose(): void;
   /** Publishes this user's selected cell / range. */
   collabSelect(sheet: string, range: string): void;
+  /** The connection to the room came or went. */
+  collabOnline(on: boolean): void;
+  /** Whether the last undo / redo met a step it can no longer reach (`SheetHost`). */
+  collabStepLost?(): boolean;
   /** Collaborators' selected cells / ranges, on every remote change and presence update. */
   onSheetPeers(listener: (peers: SheetPeerView[]) => void): () => void;
 }
 
 type Wrapped<H> = H & SheetCollab;
-type Bound<H> = H & { remoteApplied(): Promise<void>; seed(): Promise<void>; dispose(): void };
+type Bound<H> = H & {
+  remoteApplied(): Promise<void>;
+  seed(): Promise<void>;
+  dispose(): void;
+  collabOnline?(on: boolean): void;
+  collabStepLost?(): boolean;
+};
 
 /** Adds selection presence (awareness `cell`) to a wrapped sheet host. */
 function withPresence<H>(
@@ -167,6 +190,7 @@ function withPresence<H>(
   replica: WasmCollabLike,
   flush: () => void,
   user: CollabUser | undefined,
+  caps: () => string[] = () => [],
 ): Wrapped<H> {
   const listeners = new Set<(peers: SheetPeerView[]) => void>();
   let last = '';
@@ -179,21 +203,37 @@ function withPresence<H>(
     const peers = sheetPeersOf(json);
     listeners.forEach((l) => l(peers));
   };
-  const remoteApplied = w.remoteApplied;
-  const dispose = w.dispose;
+  const { remoteApplied, seed, dispose, collabOnline } = w;
   const out = w as Wrapped<H>;
+  let cell: string | undefined;
+  const publish = () => {
+    if (!user) return;
+    const can = caps();
+    const p: Presence = {
+      ...user,
+      ...(cell ? { cell } : {}),
+      ...(can.length ? { caps: can } : {}),
+    };
+    const json = JSON.stringify(p);
+    if (json === last) return;
+    last = json;
+    replica.setPresence(json);
+    flush();
+  };
   out.remoteApplied = async () => {
+    // Said before anything is selected: the others go by it.
+    if (caps().length) publish();
     await remoteApplied();
     report();
   };
+  out.seed = async () => {
+    if (caps().length) publish();
+    await seed();
+  };
+  out.collabOnline = (on) => collabOnline?.(on);
   out.collabSelect = (sheet: string, range: string) => {
-    if (!user) return;
-    const cell = cellPresence(sheet, range);
-    if (cell === last) return;
-    last = cell;
-    const p: Presence = { ...user, cell };
-    replica.setPresence(JSON.stringify(p));
-    flush();
+    cell = cellPresence(sheet, range);
+    publish();
   };
   out.onSheetPeers = (l) => {
     listeners.add(l);
@@ -211,6 +251,8 @@ function engineSheetHost<H extends SheetLike>(
   host: H,
   replica: WasmCollabLike,
   flush: () => void,
+  /** Given when shapes can be merged: whether this participant may edit. */
+  canEdit?: () => boolean,
 ): Bound<H> {
   const listeners = new Set<() => void>();
   let phase: 'closed' | 'live' = 'closed';
@@ -222,18 +264,45 @@ function engineSheetHost<H extends SheetLike>(
     return p;
   };
   const empty = (json: string) => !json || isEmptyChange(JSON.parse(json) as ChangeLike);
-  const share = async () => {
-    if (phase !== 'live' || !host.collabLocal) return;
+  const mode = canEdit
+    ? new ShapeMode({
+        me: replica.clientId?.() ?? 0,
+        canEdit,
+        peers: () =>
+          (JSON.parse(replica.peersJson()) as [number, Presence][]).map(([id, p]) => ({
+            id,
+            caps: p.caps ?? [],
+          })),
+        sync: async (old, leader, settled) => {
+          const r = await host.collabSync!(old, leader, settled);
+          const json = JSON.stringify(r.change);
+          if (!empty(json)) {
+            // Not an edit of this user: nothing to undo.
+            replica.seed?.(json);
+            flush();
+          }
+          if (r.shown) listeners.forEach((l) => l());
+          return r.foreign;
+        },
+        run: () => void run(() => mode!.run()),
+      })
+    : null;
+  /** True when there was something to share. */
+  const share = async (): Promise<boolean> => {
+    if (phase !== 'live' || !host.collabLocal) return false;
     const json = JSON.stringify(await host.collabLocal());
     if (!empty(json)) {
+      mode?.touch();
       // Every sheet command is its own undo step.
       replica.stopCapturing?.();
       replica.applyLocal?.(json);
     }
     flush();
+    return !empty(json);
   };
   const applyRemote = async (json: string) => {
     if (empty(json) || !host.collabApply) return;
+    mode?.touch();
     await host.collabApply(json);
     // Applying never creates local changes; anything pending is shared.
     await share();
@@ -244,6 +313,7 @@ function engineSheetHost<H extends SheetLike>(
     await host.collabStart(false, replica.clientId?.() ?? 0);
     phase = 'live';
     await applyRemote(replica.fullState?.() ?? '');
+    mode?.join();
   };
 
   const wrapped = Object.create(host) as Bound<H>;
@@ -252,7 +322,7 @@ function engineSheetHost<H extends SheetLike>(
     (...a: A): Promise<R> =>
       run(async () => {
         const r = await f.apply(host, a);
-        await share();
+        if (await share()) await mode?.run();
         return r;
       });
   wrapped.setInputs = local(host.setInputs);
@@ -267,13 +337,19 @@ function engineSheetHost<H extends SheetLike>(
     if (phase !== 'live' || !replica.undo) return info;
     return { ...info, canUndo: replica.canUndo?.(), canRedo: replica.canRedo?.() };
   }) as H['info'];
+  let lost = false;
+  wrapped.collabStepLost = () => lost;
   const history = (redo: boolean) => () =>
     run(async () => {
+      lost = false;
       if (phase !== 'live' || !replica.undo || !replica.redo) {
         return (redo ? host.redo?.() : host.undo?.()) ?? false;
       }
-      const done = redo ? replica.redo() : replica.undo();
-      if (done) await applyRemote(replica.takeRemote?.() ?? '');
+      const step = replica.step?.(redo);
+      lost = step === 'lost';
+      const done = step ? step === 'done' : redo ? replica.redo() : replica.undo();
+      if (done || lost) await applyRemote(replica.takeRemote?.() ?? '');
+      if (done) await mode?.run();
       flush();
       return done;
     });
@@ -285,9 +361,11 @@ function engineSheetHost<H extends SheetLike>(
   };
   wrapped.remoteApplied = () =>
     run(async () => {
-      if (phase !== 'live') return bindJoiner();
-      await applyRemote(replica.takeRemote?.() ?? '');
+      if (phase !== 'live') await bindJoiner();
+      else await applyRemote(replica.takeRemote?.() ?? '');
+      await mode?.run();
     });
+  wrapped.collabOnline = (on) => mode?.setOnline(on);
   wrapped.seed = () =>
     run(async () => {
       if (!host.collabStart) return;
@@ -301,8 +379,11 @@ function engineSheetHost<H extends SheetLike>(
       const json = JSON.stringify(change);
       if (!empty(json)) replica.seed?.(json);
       flush();
+      mode?.join();
+      await mode?.run();
     });
   wrapped.dispose = () => {
+    mode?.dispose();
     listeners.clear();
     phase = 'closed';
   };

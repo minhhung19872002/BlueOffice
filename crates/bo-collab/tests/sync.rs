@@ -117,6 +117,7 @@ fn shapes_and_presence() {
         selection: Some((0, 3)),
         cell: None,
         shape: Some("s1/title".into()),
+        caps: vec!["shapes".into()],
     })
     .unwrap();
     flush(&mut a, &mut [&mut b]);
@@ -125,6 +126,7 @@ fn shapes_and_presence() {
     assert_eq!(peers.len(), 1);
     assert_eq!(peers[0].0, 1);
     assert_eq!(peers[0].1.name, "Trần Thị Bình");
+    assert_eq!(peers[0].1.caps, ["shapes"]);
     b.remove_shape("s1", "title");
     flush(&mut b, &mut [&mut a]);
     assert!(a.shapes().is_empty());

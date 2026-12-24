@@ -781,7 +781,7 @@ test('Paragraph dialog shows the heading outline level and keep with next', asyn
   // Mirror indents names the indents inside / outside.
   await dialog.getByTestId('para-tab-indents').click();
   await dialog.getByTestId('para-mirrorIndents').check();
-  await expect(dialog.getByText('Inside', { exact: true })).toBeVisible();
+  await expect(dialog.getByText('Inside:', { exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
   // Body text: no outline level.
   await page.keyboard.press('Enter');

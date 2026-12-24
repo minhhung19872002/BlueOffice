@@ -179,7 +179,7 @@ export function PageSetupDialog({
       open
       onOpenChange={(o) => !o && onClose()}
       title={t('dlg.page.title')}
-      width={440}
+      width={490}
       testId="page-setup"
       footer={
         <DialogButtons

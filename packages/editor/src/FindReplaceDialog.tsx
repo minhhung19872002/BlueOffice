@@ -356,7 +356,7 @@ export function FindReplaceDialog({
               testId="find-more"
               onClick={() => setMore((m) => !m)}
             />
-            <span className={own.grow} />
+            <span style={{ flex: 1000 }} />
             {replace ? (
               <>
                 <DialogButton

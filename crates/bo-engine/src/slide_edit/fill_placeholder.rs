@@ -1,7 +1,8 @@
 //! `fillPlaceholder`: the object just inserted (the selection) goes into an empty placeholder:
 //! it takes the placeholder's box, its place in the stacking order and its §19.3.1.36 `ph`, so
 //! the slide's layout still knows it. A picture placeholder is covered and the overhang cropped
-//! (§20.1.8.55 srcRect); elsewhere a picture is fitted in the middle.
+//! (§20.1.8.55 srcRect); elsewhere a picture lies in the middle
+//! in its own size, smaller if it does not fit (measured on the reference app).
 
 use super::geom::{find, place_slide, BoxR};
 use super::ops::Tx;
@@ -46,7 +47,7 @@ pub(super) fn cmd_fill_placeholder(tx: &mut Tx<'_>, sel: &SlideSel, id: u32) -> 
                 let crop = cover(w, h, b.w, b.h);
                 p.blip.src_rect = crop.iter().any(|v| *v != 0).then_some(crop);
             } else {
-                let k = (b.w / w).min(b.h / h);
+                let k = (b.w / w).min(b.h / h).min(1.0);
                 b = BoxR {
                     w: w * k,
                     h: h * k,

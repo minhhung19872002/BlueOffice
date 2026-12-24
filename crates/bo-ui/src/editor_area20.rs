@@ -283,8 +283,8 @@ impl EditorWindow {
             p.fill_rect(plate[0], plate[1], plate[2], plate[3], paper);
             outline(p, plate, edge);
             p.text(&n, plate[0] + 5.0, plate[1] + 1.0, style, ink);
-            // The way from the area numbered before.
-            let to = [w[0] + w[2] / 2.0, w[1] + w[3] / 2.0];
+            // The way from the number before to this one.
+            let to = [plate[0] + plate[2] / 2.0, plate[1] + plate[3] / 2.0];
             if numbered {
                 if let Some((_, from)) = middle.filter(|m| m.0 == *page) {
                     arrow(p, from, to);
@@ -310,6 +310,10 @@ fn arrow(p: &mut dyn Painter, a: [f32; 2], b: [f32; 2]) {
         return;
     }
     let (ux, uy) = (dx / len, dy / len);
+    // Between the edges of the two numbers.
+    let off = 13.0_f32.min(len / 4.0);
+    let a = [a[0] + off * ux, a[1] + off * uy];
+    let b = [b[0] - off * ux, b[1] - off * uy];
     p.path(
         &[PathSeg::M(a[0], a[1]), PathSeg::L(b[0], b[1])],
         None,

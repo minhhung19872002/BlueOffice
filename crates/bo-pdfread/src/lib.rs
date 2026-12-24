@@ -76,6 +76,9 @@ mod pages_marks;
 mod pagetags20;
 mod paragraph;
 mod paragraph_push;
+mod preflight20;
+#[cfg(test)]
+mod preflight20_tests;
 mod repair;
 mod sanitize;
 mod security10;
@@ -212,6 +215,8 @@ pub struct RenderExtra {
     /// On screen: form field widgets get this background under their appearance (a viewer's
     /// Highlight Fields, BlueReader round 11); `None` draws them as they are.
     pub field_tint: Option<Rgba>,
+    /// The background of fields that have to be filled in, when it is another one.
+    pub required_tint: Option<Rgba>,
 }
 
 /// Parts of a page printed (the reference reader's Print What choices).
@@ -876,7 +881,10 @@ impl PdfDocument {
                     .filter(|_| extra.print_what.annotation(b"Widget"))
                     .filter_map(|d| {
                         let rect = no_zoom_rect(d, annot_rect(doc, d)?, extra.no_zoom);
-                        Some((rect, widget_tint16::tint_of(doc, d, c)?))
+                        Some((
+                            rect,
+                            widget_tint16::tint_of(doc, d, c, extra.required_tint)?,
+                        ))
                     })
                     .collect();
                 widget_tint16::under(&mut it, &fields);
@@ -910,7 +918,9 @@ impl PdfDocument {
                     let rect = no_zoom_rect(d, rect, extra.no_zoom);
                     let start = it.out.commands.len();
                     draw_annotation(&mut it, doc, d, rect);
-                    if let Some(c) = highlight.and_then(|c| widget_tint16::tint_of(doc, d, c)) {
+                    if let Some(c) = highlight
+                        .and_then(|c| widget_tint16::tint_of(doc, d, c, extra.required_tint))
+                    {
                         widget_tint16::over(&mut it.out.commands[start..], c);
                     }
                     // A viewer passes its zoom or a tint; thumbnails and exports pass neither.

@@ -2,11 +2,11 @@
 //! something this program can really read in the file; what only a person can judge is reported
 //! as such, and none of it certifies conformance. Sources: ISO 19005-1/-2/-3 (PDF/A) §6,
 //! ISO 32000-1 §14.7–§14.9 (structure, accessibility), §9.9 (embedded fonts), §8.6 (colour).
-use crate::lexer::Lexer;
 use crate::tags18::tag_page;
-use crate::{inherited, page_content, resolve, PdfDocument, TagNode};
-use lopdf::{Dictionary, Object, ObjectId};
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use crate::{resolve, PdfDocument, TagNode};
+use lopdf::{Dictionary, Object};
+use std::collections::{BTreeSet, HashSet};
+use std::ops::Range;
 
 /// What a check found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,9 +48,27 @@ pub enum Profile {
     PdfA2,
     /// Signals of PDF/A-3b.
     PdfA3,
+    /// Fonts that are not embedded, with their pages.
+    Fonts,
+    /// Colour spaces and spot colours, with their pages.
+    Colours,
+    /// Pages with transparency.
+    Transparency,
+    /// Pages with text that is not drawn.
+    Invisible,
+    /// Features that need a later version than this one (14: PDF 1.4).
+    Version(u8),
+    /// Signals of PDF/X-1a.
+    PdfX1,
+    /// Signals of PDF/X-3.
+    PdfX3,
+    /// Signals of PDF/X-4.
+    PdfX4,
+    /// Signals of PDF/UA-1.
+    PdfUa1,
 }
 
-fn found(key: &'static str, ok: bool, detail: String, pages: Vec<usize>) -> Finding {
+pub(crate) fn found(key: &'static str, ok: bool, detail: String, pages: Vec<usize>) -> Finding {
     Finding {
         key,
         verdict: if ok { Verdict::Pass } else { Verdict::Fail },
@@ -59,7 +77,7 @@ fn found(key: &'static str, ok: bool, detail: String, pages: Vec<usize>) -> Find
     }
 }
 
-fn absent(key: &'static str) -> Finding {
+pub(crate) fn absent(key: &'static str) -> Finding {
     Finding {
         key,
         verdict: Verdict::Absent,
@@ -69,15 +87,15 @@ fn absent(key: &'static str) -> Finding {
 }
 
 /// Which of the two current colours (fill, stroke) still have their initial value.
-struct Unset {
-    now: [bool; 2],
+pub(crate) struct Unset {
+    pub(crate) now: [bool; 2],
     kept: Vec<([bool; 2], i64)>,
     /// Text rendering mode (§9.3.6): 3 and 7 leave no mark.
-    mode: i64,
+    pub(crate) mode: i64,
 }
 
 impl Unset {
-    fn new(on: bool) -> Self {
+    pub(crate) fn new(on: bool) -> Self {
         Self {
             now: [on; 2],
             kept: Vec::new(),
@@ -85,8 +103,17 @@ impl Unset {
         }
     }
 
+    /// The state a form drawn now begins with (§8.10.1: that of where it is drawn).
+    pub(crate) fn start(&self) -> Self {
+        Self {
+            now: self.now,
+            kept: Vec::new(),
+            mode: self.mode,
+        }
+    }
+
     /// Follow one operator; true when it paints with a colour nobody set.
-    fn paints(&mut self, name: &[u8], args: &[Object]) -> bool {
+    pub(crate) fn paints(&mut self, name: &[u8], args: &[Object]) -> bool {
         let (fill, stroke) = match name {
             b"q" => {
                 self.kept.push((self.now, self.mode));
@@ -123,12 +150,17 @@ impl Unset {
     }
 }
 
-fn joined(set: &BTreeSet<String>) -> String {
+pub(crate) fn joined(set: &BTreeSet<String>) -> String {
     set.iter().cloned().collect::<Vec<_>>().join(", ")
 }
 
 /// Colour space families in `o` (§8.6.3 Table 62), alternates included.
-fn families(doc: &crate::store::Document, o: &Object, depth: usize, out: &mut BTreeSet<String>) {
+pub(crate) fn families(
+    doc: &crate::store::Document,
+    o: &Object,
+    depth: usize,
+    out: &mut BTreeSet<String>,
+) {
     if depth > 6 {
         return;
     }
@@ -167,7 +199,7 @@ fn families(doc: &crate::store::Document, o: &Object, depth: usize, out: &mut BT
 
 impl PdfDocument {
     /// Dictionaries of the annotations of page `i`.
-    fn annot_dicts18(&self, i: usize) -> Vec<&Dictionary> {
+    pub(crate) fn annot_dicts18(&self, i: usize) -> Vec<&Dictionary> {
         let doc = &self.doc;
         self.pages
             .get(i)
@@ -182,100 +214,8 @@ impl PdfDocument {
             .unwrap_or_default()
     }
 
-    /// Colour space families each page uses: resources, pictures, and the colour operators of
-    /// its content and of the forms it draws (§8.6.8 Table 74).
-    fn colours18(&self) -> BTreeMap<String, Vec<usize>> {
-        let doc = &self.doc;
-        let mut all: BTreeMap<String, Vec<usize>> = BTreeMap::new();
-        for (i, info) in self.pages.iter().enumerate() {
-            let Ok(page) = doc.get_dictionary(info.id) else {
-                continue;
-            };
-            let mut set = BTreeSet::new();
-            let mut seen: HashSet<ObjectId> = HashSet::new();
-            let res = inherited(doc, page, b"Resources").and_then(|r| r.as_dict().ok());
-            let mut todo = vec![(page_content(doc, page), res)];
-            // Marks painted before any colour is set are DeviceGray black (§8.6.8). A form takes
-            // its colours from where it is drawn, so only the page itself is followed.
-            let mut own = true;
-            while let Some((content, res)) = todo.pop() {
-                let mut unset = Unset::new(std::mem::take(&mut own));
-                for op in Lexer::new(&content) {
-                    if unset.paints(&op.name, &op.args) {
-                        set.insert("DeviceGray".to_owned());
-                    }
-                    let family = match op.name.as_slice() {
-                        b"g" | b"G" => "DeviceGray",
-                        b"rg" | b"RG" => "DeviceRGB",
-                        b"k" | b"K" => "DeviceCMYK",
-                        b"cs" | b"CS" => {
-                            // Names of the resources are read below.
-                            if let Some(Object::Name(n)) = op.args.first() {
-                                if n.starts_with(b"Device") {
-                                    set.insert(String::from_utf8_lossy(n).into_owned());
-                                }
-                            }
-                            continue;
-                        }
-                        b"BI" => {
-                            if let Some(Object::Dictionary(d)) = op.args.first() {
-                                if let Ok(o) = d.get(b"CS").or_else(|_| d.get(b"ColorSpace")) {
-                                    families(doc, o, 0, &mut set);
-                                }
-                            }
-                            continue;
-                        }
-                        _ => continue,
-                    };
-                    if !set.contains(family) {
-                        set.insert(family.to_owned());
-                    }
-                }
-                let sub = |k: &[u8]| {
-                    res.and_then(|r| r.get(k).ok())
-                        .and_then(|o| resolve(doc, o).as_dict().ok())
-                };
-                if let Some(cs) = sub(b"ColorSpace") {
-                    for (_, o) in cs {
-                        families(doc, o, 0, &mut set);
-                    }
-                }
-                for (_, o) in sub(b"XObject").into_iter().flatten() {
-                    if o.as_reference().is_ok_and(|id| !seen.insert(id)) {
-                        continue;
-                    }
-                    let Object::Stream(s) = resolve(doc, o) else {
-                        continue;
-                    };
-                    if let Ok(cs) = s.dict.get(b"ColorSpace") {
-                        families(doc, cs, 0, &mut set);
-                    }
-                    if s.dict.get(b"Subtype").and_then(Object::as_name).ok() == Some(b"Form") {
-                        let own = s.dict.get(b"Resources").ok();
-                        let own = own.and_then(|r| resolve(doc, r).as_dict().ok()).or(res);
-                        if let Ok(b) = crate::filters::stream_bytes(doc, s) {
-                            todo.push((b, own));
-                        }
-                    }
-                }
-            }
-            // A default colour space of the page stands in for the device one (§8.6.5.6).
-            let spaces = res
-                .and_then(|r| r.get(b"ColorSpace").ok())
-                .and_then(|o| resolve(doc, o).as_dict().ok());
-            set.retain(|f| {
-                let default = f.replacen("Device", "Default", 1);
-                default == *f || !spaces.is_some_and(|d| d.has(default.as_bytes()))
-            });
-            for f in set {
-                all.entry(f).or_default().push(i);
-            }
-        }
-        all
-    }
-
     /// Kinds of actions PDF/A forbids (ISO 19005-2 §6.5.1), as the objects name them.
-    fn actions18(&self) -> BTreeSet<String> {
+    pub(crate) fn actions18(&self) -> BTreeSet<String> {
         const NOT_ALLOWED: [&[u8]; 10] = [
             b"JavaScript",
             b"Launch",
@@ -320,7 +260,7 @@ impl PdfDocument {
     }
 
     /// The document's metadata stream as text (§14.3.2).
-    fn xmp18(&self) -> Option<String> {
+    pub(crate) fn xmp18(&self) -> Option<String> {
         let o = self.doc.catalog().ok()?.get(b"Metadata").ok()?;
         let Object::Stream(s) = resolve(&self.doc, o) else {
             return None;
@@ -333,7 +273,7 @@ impl PdfDocument {
     /// part this program can check. Passing them all is no proof of conformance.
     #[must_use]
     #[allow(clippy::too_many_lines)]
-    pub fn preflight(&self, profile: Profile) -> Vec<Finding> {
+    pub(crate) fn preflight18(&self, profile: Profile, on: &Range<usize>) -> Vec<Finding> {
         let archive = profile != Profile::Analysis;
         let first = profile == Profile::PdfA1;
         let doc = &self.doc;
@@ -357,7 +297,7 @@ impl PdfDocument {
         };
         let info = self.doc_info();
         put(fact("version", info.version));
-        put(fact("pages", self.pages.len().to_string()));
+        put(fact("pages", on.len().to_string()));
         let security = self.security_info();
         put(found(
             "encryption",
@@ -365,19 +305,8 @@ impl PdfDocument {
             security.map(|s| s.algorithm).unwrap_or_default(),
             Vec::new(),
         ));
-        let fonts = self.font_list();
-        let missing: BTreeSet<String> = fonts
-            .iter()
-            .filter(|f| !f.embedded)
-            .map(|f| f.name.clone())
-            .collect();
-        put(fact("fonts", fonts.len().to_string()));
-        put(found(
-            "embedded",
-            missing.is_empty(),
-            joined(&missing),
-            Vec::new(),
-        ));
+        put(fact("fonts", self.fonts20(on).len().to_string()));
+        put(self.embedded20(on));
         // Output intent (ISO 19005-1 §6.2.2) and the device colours that need one (§6.2.3).
         let intents = doc
             .catalog()
@@ -398,7 +327,7 @@ impl PdfDocument {
                 },
             )
             .collect();
-        let colours = self.colours18();
+        let colours = self.colours20(on).families;
         let names: BTreeSet<String> = colours.keys().cloned().collect();
         put(fact("colours", joined(&names)));
         let device: BTreeSet<String> = names
@@ -406,12 +335,12 @@ impl PdfDocument {
             .filter(|n| n.starts_with("Device") && *n != "DeviceN")
             .cloned()
             .collect();
-        let mut on: Vec<usize> = device.iter().flat_map(|n| colours[n].clone()).collect();
-        on.sort_unstable();
-        on.dedup();
+        let mut at: Vec<usize> = device.iter().flat_map(|n| colours[n].clone()).collect();
+        at.sort_unstable();
+        at.dedup();
         if archive {
             let ok = device.is_empty() || !intent.is_empty();
-            let pages = if ok { Vec::new() } else { on };
+            let pages = if ok { Vec::new() } else { at };
             put(found("deviceColour", ok, joined(&device), pages));
         }
         put(found(
@@ -420,7 +349,8 @@ impl PdfDocument {
             joined(&intent),
             Vec::new(),
         ));
-        let see = self.transparency_pages();
+        let mut see = self.transparency_pages();
+        see.retain(|p| on.contains(p));
         put(Finding {
             key: "transparency",
             verdict: match (first, see.is_empty()) {
@@ -455,10 +385,10 @@ impl PdfDocument {
             format!("PDF/A-{p}{}", level.to_ascii_lowercase())
         });
         let want = match profile {
-            Profile::Analysis => "",
             Profile::PdfA1 => "PDF/A-1",
             Profile::PdfA2 => "PDF/A-2",
             Profile::PdfA3 => "PDF/A-3",
+            _ => "",
         };
         let ok = claim.as_deref().is_some_and(|c| c.starts_with(want));
         put(found("claim", ok, claim.unwrap_or_default(), Vec::new()));
@@ -517,7 +447,8 @@ impl PdfDocument {
         put(found("lzw", lzw == 0, count(lzw), Vec::new()));
         put(found("external", outside == 0, count(outside), Vec::new()));
         // Comments must print and not be hidden (ISO 19005-1 §6.5.3).
-        let hidden: Vec<usize> = (0..self.pages.len())
+        let hidden: Vec<usize> = on
+            .clone()
             .filter(|i| {
                 self.annot_dicts18(*i).iter().any(|d| {
                     let f = d.get(b"F").and_then(Object::as_i64).unwrap_or(0);
@@ -862,7 +793,7 @@ mod tests {
     #[test]
     fn preflight_reports_fonts_colours_scripts_and_never_judges_an_analysis() {
         let c = stream("1 0 0 rg 0 0 5 5 re f 0 0 0 1 k BT /F1 9 Tf (a) Tj ET");
-        let d = open(&[
+        let mut d = open(&[
             "<< /Type /Catalog /Pages 2 0 R /OpenAction << /S /JavaScript /JS (app.beep\\(\\)) >> >>",
             "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 4 0 R \
@@ -870,12 +801,12 @@ mod tests {
             &c,
             "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
         ]);
-        let a = d.preflight(Profile::Analysis);
+        let a = d.preflight_on(Profile::Analysis, 0..1);
         assert!(a.iter().all(|f| f.verdict == Verdict::Fact));
         assert_eq!(of(&a, "colours").detail, "DeviceCMYK, DeviceRGB");
         assert_eq!(of(&a, "embedded").detail, "Helvetica");
         assert_eq!(of(&a, "metadata").detail, "");
-        let p = d.preflight(Profile::PdfA2);
+        let p = d.preflight_on(Profile::PdfA2, 0..1);
         assert_eq!(of(&p, "embedded").verdict, Verdict::Fail);
         assert_eq!(of(&p, "embedded").detail, "Helvetica");
         assert_eq!(of(&p, "deviceColour").pages, [0]);
@@ -887,13 +818,13 @@ mod tests {
     #[test]
     fn marks_painted_before_any_colour_are_device_gray() {
         let colours = |content: &str| {
-            let d = open(&[
+            let mut d = open(&[
                 "<< /Type /Catalog /Pages 2 0 R >>",
                 "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
                 "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 4 0 R >>",
                 &stream(content),
             ]);
-            let p = d.preflight(Profile::PdfA2);
+            let p = d.preflight_on(Profile::PdfA2, 0..1);
             (
                 of(&p, "colours").detail.clone(),
                 of(&p, "deviceColour").verdict,
@@ -907,14 +838,14 @@ mod tests {
         assert_eq!(c, "DeviceGray, DeviceRGB");
         assert_eq!(colours("1 0 0 rg 0 0 5 5 re f").0, "DeviceRGB");
         // A page with a default gray space of its own uses no device gray.
-        let d = open(&[
+        let mut d = open(&[
             "<< /Type /Catalog /Pages 2 0 R >>",
             "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 4 0 R /Resources \
              << /ColorSpace << /DefaultGray [/CalGray << /WhitePoint [0.95 1 1.09] >>] >> >> >>",
             &stream("BT (a) Tj ET"),
         ]);
-        let p = d.preflight(Profile::PdfA2);
+        let p = d.preflight_on(Profile::PdfA2, 0..1);
         assert_eq!(of(&p, "colours").detail, "CalGray");
         assert_eq!(of(&p, "deviceColour").verdict, Verdict::Pass);
         // Invisible text and an empty page paint nothing.

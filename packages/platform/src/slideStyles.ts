@@ -79,6 +79,7 @@ export interface SlideShapeFormat {
   textBox: SlidePaintTextBox | null;
   /** ST_PresetCameraType. */
   rotation3d: string | null;
+  threeD: import('./slidePaint').SlideThreeD;
   fillable: boolean;
   lineable: boolean;
   lockAspect: boolean;

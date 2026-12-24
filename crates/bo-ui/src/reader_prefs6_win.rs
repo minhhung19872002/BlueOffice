@@ -15,6 +15,7 @@ use crate::dialog::{Dialog, DialogButton, DialogKind};
 use crate::popup::{Choice, MenuItem};
 use crate::reader_view::{Fit, Layout};
 use crate::{Input, Key, Painter, TextMeasure};
+use bo_render::Rgba;
 
 /// Default zoom choices: label key, value (`auto` keeps the document's own fit).
 const ZOOMS: [(&str, &str); 9] = [
@@ -92,6 +93,8 @@ pub(crate) struct Prefs {
     pub ask_rearrange: bool,
     /// BlueEditor round 20. Accessibility › Setup Assistant and Reading Option.
     pub access: Access20,
+    /// The page last seen of documents, the latest first.
+    pub places: Vec<(String, usize)>,
 }
 
 /// What Setup Assistant and Reading Option set: Read Aloud's order and range, and how a
@@ -111,9 +114,37 @@ pub(crate) struct Access20 {
     /// Index into [`LAYOUTS`] and [`ZOOMS`] for documents opened from now on.
     pub layout: usize,
     pub zoom: usize,
-    /// Dark pages with light text.
+    /// Pages in high contrast, and the colours: index into [`PAIRS`].
     pub dark: bool,
+    pub pair: usize,
+    /// Tints of form fields and of those that have to be filled in: index into [`TINTS`].
+    pub tint: usize,
+    pub required: usize,
+    /// A document opens again at the page last seen.
+    pub reopen: bool,
 }
+
+/// Sheet and text of the high contrast pairs. The text colours are a shade off the pure ones,
+/// so that text stands apart from areas a document paints in them.
+pub(crate) const PAIRS: [(Rgba, Rgba); 4] = [
+    (Rgba(0, 0, 0, 255), Rgba(254, 254, 254, 255)),
+    (Rgba(0, 0, 0, 255), Rgba(255, 255, 64, 255)),
+    (Rgba(0, 0, 0, 255), Rgba(64, 255, 64, 255)),
+    (Rgba(255, 255, 255, 255), Rgba(1, 1, 1, 255)),
+];
+
+/// Tints of form fields; the first is the one of a new installation.
+pub(crate) const TINTS: [Rgba; 6] = [
+    super::fill11::FIELD_TINT,
+    Rgba(255, 255, 255, 255),
+    Rgba(255, 249, 196, 255),
+    Rgba(212, 241, 214, 255),
+    Rgba(255, 218, 222, 255),
+    Rgba(225, 225, 225, 255),
+];
+
+/// Documents whose last page is kept.
+const PLACES: usize = 100;
 
 impl Default for Access20 {
     fn default() -> Self {
@@ -126,6 +157,10 @@ impl Default for Access20 {
             layout: 0,
             zoom: 0,
             dark: false,
+            pair: 0,
+            tint: 0,
+            required: 0,
+            reopen: true,
         }
     }
 }
@@ -133,7 +168,7 @@ impl Default for Access20 {
 impl Access20 {
     fn to_text(&self) -> String {
         format!(
-            "accOrder={}\naccOverTags={}\naccWhole={}\naccLargeVisible={}\naccLarge={}\naccLayout={}\naccZoom={}\naccDark={}\n",
+            "accOrder={}\naccOverTags={}\naccWhole={}\naccLargeVisible={}\naccLarge={}\naccLayout={}\naccZoom={}\naccDark={}\naccPair={}\naccTint={}\naccRequired={}\naccReopen={}\n",
             self.order,
             u8::from(self.over_tags),
             u8::from(self.whole),
@@ -141,7 +176,11 @@ impl Access20 {
             self.large,
             LAYOUTS[self.layout.min(LAYOUTS.len() - 1)].1,
             ZOOMS[self.zoom.min(ZOOMS.len() - 1)].1,
-            u8::from(self.dark)
+            u8::from(self.dark),
+            self.pair,
+            self.tint,
+            self.required,
+            u8::from(self.reopen)
         )
     }
 
@@ -155,6 +194,10 @@ impl Access20 {
             "accLayout" => self.layout = LAYOUTS.iter().position(|z| z.1 == v).unwrap_or(0),
             "accZoom" => self.zoom = ZOOMS.iter().position(|z| z.1 == v).unwrap_or(0),
             "accDark" => self.dark = v == "1",
+            "accPair" => self.pair = v.parse().unwrap_or(0).min(PAIRS.len() - 1),
+            "accTint" => self.tint = v.parse().unwrap_or(0).min(TINTS.len() - 1),
+            "accRequired" => self.required = v.parse().unwrap_or(0).min(TINTS.len() - 1),
+            "accReopen" => self.reopen = v != "0",
             _ => {}
         }
     }
@@ -185,6 +228,7 @@ impl Default for Prefs {
             touch: false,
             ask_rearrange: true,
             access: Access20::default(),
+            places: Vec::new(),
         }
     }
 }
@@ -216,6 +260,12 @@ impl Prefs {
             u8::from(self.touch),
             u8::from(self.ask_rearrange)
         ) + &self.access.to_text()
+            + &self.places_text()
+    }
+
+    fn places_text(&self) -> String {
+        let line = |(path, page): &(String, usize)| format!("lastPage={page}|{path}\n");
+        self.places.iter().map(line).collect()
     }
 
     /// Read `key=value` lines; unknown keys and values keep the defaults.
@@ -248,6 +298,11 @@ impl Prefs {
                 "speechRate" => {
                     let r: i32 = v.parse().unwrap_or(0);
                     p.speech_rate = RATES.iter().position(|x| x.1 == r).unwrap_or(2);
+                }
+                "lastPage" => {
+                    let place = v.split_once('|');
+                    let place = place.and_then(|(n, f)| Some((f.to_owned(), n.parse().ok()?)));
+                    p.places.extend(place.filter(|_| p.places.len() < PLACES));
                 }
                 k => p.access.read(k, v),
             }
@@ -421,15 +476,68 @@ impl ReaderWindow {
         }
     }
 
+    /// The open document in the layout, zoom and colours just chosen.
+    pub(crate) fn show_as20(&mut self) {
+        let a = &self.prefs6.prefs.access;
+        let (zoom, layout) = (a.zoom, a.layout);
+        self.view_as6(zoom, layout);
+        self.sync_colours20();
+    }
+
     /// Setup Assistant's choices on the document just opened.
     pub(crate) fn apply_access20(&mut self) {
         let a = self.prefs6.prefs.access.clone();
         self.view_as6(a.zoom, a.layout);
-        if a.dark {
+        let path = self.tabs.get(self.active).and_then(|t| t.path.as_ref());
+        let path = path.map(|p| p.to_string_lossy().into_owned());
+        let place = self.prefs6.prefs.places.iter();
+        let place = place.clone().find(|p| Some(&p.0) == path.as_ref());
+        if let Some(page) = place.filter(|_| a.reopen).map(|p| p.1) {
             if let Some(v) = self.view_mut() {
-                v.set_night(true);
+                v.go_to(page, None);
             }
         }
+        self.sync_colours20();
+    }
+
+    /// Tint of highlighted form fields.
+    pub(crate) fn tint20(&self) -> Rgba {
+        TINTS[self.prefs6.prefs.access.tint.min(TINTS.len() - 1)]
+    }
+
+    /// High contrast and the tint of required fields in every open document.
+    pub(crate) fn sync_colours20(&mut self) {
+        let a = &self.prefs6.prefs.access;
+        let colors = a.dark.then(|| PAIRS[a.pair.min(PAIRS.len() - 1)]);
+        let required = TINTS[a.required.min(TINTS.len() - 1)];
+        for t in &mut self.tabs {
+            t.view.set_contrast(colors);
+            t.view.set_required_tint(Some(required));
+        }
+    }
+
+    /// Remember the page shown of tab `i`; true when there is something new to store.
+    pub(crate) fn keep_place20(&mut self, i: usize) -> bool {
+        let Some((path, page)) = self.tabs.get(i).and_then(|t| {
+            let path = t.path.as_ref()?.to_string_lossy().into_owned();
+            Some((path, t.view.current_page()))
+        }) else {
+            return false;
+        };
+        let p = &mut self.prefs6.prefs;
+        if !p.access.reopen || path.contains('\n') {
+            return false;
+        }
+        let old = p.places.iter().find(|x| x.0 == path).map(|x| x.1);
+        if old.unwrap_or(0) == page {
+            return false;
+        }
+        p.places.retain(|x| x.0 != path);
+        if page > 0 {
+            p.places.insert(0, (path, page));
+            p.places.truncate(PLACES);
+        }
+        true
     }
 
     /// Setup Assistant's and Reading Option's choices.
@@ -437,13 +545,16 @@ impl ReaderWindow {
         &self.prefs6.prefs.access
     }
 
-    /// Whether form fields are highlighted.
+    /// Whether form fields are highlighted when the program starts.
     pub(crate) fn fields_highlighted20(&self) -> bool {
-        self.tabs4.highlight_fields
+        self.prefs6.prefs.forms_highlight
     }
 
     /// Keep new choices; the host stores them.
     pub(crate) fn set_access20(&mut self, a: Access20, highlight: bool) -> ReaderRequest {
+        if !a.reopen {
+            self.prefs6.prefs.places.clear();
+        }
         self.prefs6.prefs.access = a;
         self.prefs6.prefs.forms_highlight = highlight;
         self.tabs4.highlight_fields = highlight;
@@ -899,7 +1010,12 @@ mod tests {
                 layout: 1,
                 zoom: 3,
                 dark: true,
+                pair: 2,
+                tint: 3,
+                required: 4,
+                reopen: false,
             },
+            places: vec![("D:/a=b|c.pdf".into(), 7)],
         };
         let t = p.to_text();
         assert!(t.contains("zoom=width") && t.contains("units=mm"));

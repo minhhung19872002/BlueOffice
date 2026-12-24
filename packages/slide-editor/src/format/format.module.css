@@ -498,3 +498,19 @@
   display: flex;
   gap: 8px;
 }
+
+/* Thumbnail of a shadow on the ground. */
+.leaning {
+  position: relative;
+  display: inline-block;
+}
+
+.leaning > :first-child {
+  position: absolute;
+  inset: 0;
+  background: rgb(0 0 0 / 35%);
+}
+
+.leaning > :last-child {
+  position: relative;
+}

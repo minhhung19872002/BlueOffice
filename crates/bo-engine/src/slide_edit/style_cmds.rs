@@ -152,6 +152,17 @@ pub enum StyleCommand {
         /// Keep them.
         on: bool,
     },
+    /// 3-D look of the selected shapes.
+    SetThreeD {
+        /// What changes of it.
+        to: super::solid::ThreeD,
+    },
+    /// The selected shapes flat again.
+    ResetThreeD {
+        /// Only the angles and the perspective.
+        #[serde(default)]
+        rotation: bool,
+    },
     /// The selected objects turned by `degrees`, clockwise.
     TurnShapes {
         /// How far.
@@ -194,6 +205,8 @@ pub const COMMANDS: &[&str] = &[
     "setBackgroundPaint",
     "textures",
     "setLockAspect",
+    "setThreeD",
+    "resetThreeD",
     "turnShapes",
     "flipShapes",
 ];
@@ -908,6 +921,16 @@ impl Engine {
                 | StyleCommand::PaintPalette
                 | StyleCommand::BackgroundFormat
                 | StyleCommand::Textures => {}
+                StyleCommand::SetThreeD { to } => {
+                    ed.mutate(pres, &mut out, |tx, sel| {
+                        super::solid::cmd_set(tx, sel, &to)
+                    });
+                }
+                StyleCommand::ResetThreeD { rotation } => {
+                    ed.mutate(pres, &mut out, |tx, sel| {
+                        super::solid::cmd_reset(tx, sel, rotation)
+                    });
+                }
                 StyleCommand::SetLockAspect { on } => {
                     ed.mutate(pres, &mut out, |tx, sel| {
                         super::shape_box::cmd_lock_aspect(tx, sel, on)

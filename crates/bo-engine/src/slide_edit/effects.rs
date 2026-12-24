@@ -168,7 +168,7 @@ fn el(name: &str, attrs: &[(&str, String)]) -> XmlElement {
     e
 }
 
-fn push_child(parent: &mut XmlElement, child: XmlElement) {
+pub(super) fn push_child(parent: &mut XmlElement, child: XmlElement) {
     parent
         .children
         .push(bo_model::slide::XmlNode::Element(child));

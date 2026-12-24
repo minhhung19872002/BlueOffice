@@ -64,6 +64,7 @@ pub mod shape_paint;
 pub mod shape_props;
 pub mod show;
 pub mod smartart;
+mod solid;
 pub mod spell;
 pub mod style_cmds;
 pub mod table;

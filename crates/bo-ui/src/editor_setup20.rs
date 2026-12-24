@@ -51,6 +51,9 @@ impl Setup20 {
             Screen::Start => self.kind = f.pick("kind20"),
             Screen::Colours => {
                 self.access.dark = on("dark20");
+                self.access.pair = f.pick("pair20");
+                self.access.tint = f.pick("tint20");
+                self.access.required = f.pick("req20");
                 self.fields = on("fields20");
             }
             Screen::Order => take_order(&mut self.access, f),
@@ -58,6 +61,7 @@ impl Setup20 {
                 take_range(&mut self.access, f);
                 self.access.layout = f.pick("layout20");
                 self.access.zoom = f.pick("zoom20");
+                self.access.reopen = on("reopen20");
             }
         }
     }
@@ -124,6 +128,10 @@ impl EditorWindow {
             .with("pages20", Val::Text(a.large.to_string()))
             .with("layout20", Val::Pick(a.layout))
             .with("zoom20", Val::Pick(a.zoom))
+            .with("pair20", Val::Pick(a.pair))
+            .with("tint20", Val::Pick(a.tint))
+            .with("req20", Val::Pick(a.required))
+            .with("reopen20", Val::Pick(usize::from(a.reopen)))
     }
 
     /// Reading Option: how this document is read aloud, then Start.
@@ -160,10 +168,15 @@ impl EditorWindow {
         let mut a = self.r.access20().clone();
         take_order(&mut a, f);
         take_range(&mut a, f);
-        let highlight = self.r.fields_highlighted20();
+        let highlight = !self.x.plain_fields;
         let save = self.r.set_access20(a, highlight);
         self.push(save);
         self.run("read.option20", &crate::editor_window::Estimate);
+    }
+
+    /// Stored choices were read: fields are highlighted or not from the start.
+    pub(crate) fn load_access20(&mut self) {
+        self.x.plain_fields = !self.r.fields_highlighted20();
     }
 
     pub(crate) fn open_setup20(&mut self) {
@@ -171,7 +184,7 @@ impl EditorWindow {
             kind: 2,
             at: 0,
             access: self.r.access20().clone(),
-            fields: self.r.fields_highlighted20(),
+            fields: !self.x.plain_fields,
         };
         self.show_setup20();
     }
@@ -205,7 +218,31 @@ impl EditorWindow {
                 c.push(label(30.0, 66.0, self.t20("coloursIntro")));
                 c.push(check("dark20", 40.0, 116.0, self.t20("dark")));
                 c.push(label(64.0, 142.0, self.t20("darkNote")));
-                c.push(check("fields20", 40.0, 182.0, self.t20("fields")));
+                let list = |keys: &[&str]| keys.iter().map(|k| self.t20(k)).collect();
+                c.push(label(64.0, 184.0, self.t20("pair")));
+                c.push(combo(
+                    "pair20",
+                    [330.0, 170.0, 300.0, 28.0],
+                    list(&["pairWhite", "pairYellow", "pairGreen", "pairBlack"]),
+                    On::If("dark20", 1),
+                ));
+                c.push(check("fields20", 40.0, 236.0, self.t20("fields")));
+                for (id, key, y) in [("tint20", "tint", 278.0), ("req20", "required", 320.0)] {
+                    c.push(label(64.0, y, self.t20(key)));
+                    c.push(combo(
+                        id,
+                        [330.0, y - 14.0, 300.0, 28.0],
+                        list(&[
+                            "tintBlue",
+                            "tintWhite",
+                            "tintYellow",
+                            "tintGreen",
+                            "tintPink",
+                            "tintGrey",
+                        ]),
+                        On::If("fields20", 1),
+                    ));
+                }
             }
             Screen::Order => {
                 c.push(label(30.0, 66.0, self.t20("orderIntro")));
@@ -224,6 +261,9 @@ impl EditorWindow {
                     c.push(combo(id, [200.0, y - 14.0, 300.0, 28.0], items, On::Always));
                 }
             }
+        }
+        if s.screen() == Screen::Pages {
+            c.push(check("reopen20", 40.0, 390.0, self.t20("reopen")));
         }
         let last = s.at + 1 == n;
         c.push(button(
@@ -248,10 +288,11 @@ impl EditorWindow {
             self.t("pdfReader.cancel"),
             On::Always,
         ));
-        let f = Form::new(head, (752.0, 685.0), c)
+        let mut f = Form::new(head, (752.0, 685.0), c)
             .with("kind20", Val::Pick(s.kind))
             .with("dark20", Val::Pick(usize::from(s.access.dark)))
             .with("fields20", Val::Pick(usize::from(s.fields)));
+        f.default = if last { "ok" } else { "next18" };
         self.c18_open(Self::with_access20(f, &s.access), Dlg18::Setup);
     }
 
@@ -283,16 +324,10 @@ impl EditorWindow {
 
     fn finish_setup20(&mut self) {
         let s = std::mem::take(&mut self.setup20);
-        let was_dark = self.r.access20().dark;
-        let dark = s.access.dark;
         let save = self.r.set_access20(s.access, s.fields);
         self.push(save);
-        self.r.apply_access20();
-        if was_dark && !dark {
-            if let Some(v) = self.r.view_mut() {
-                v.set_night(false);
-            }
-        }
+        self.x.plain_fields = !s.fields;
+        self.r.show_as20();
         let text = self.t20("setupDone");
         self.set_status(&text);
         self.refresh20();

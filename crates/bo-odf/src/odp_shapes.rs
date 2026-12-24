@@ -38,6 +38,8 @@ pub struct OdpDeck {
 pub struct OdpSlide {
     /// `draw:name` of the page.
     pub name: String,
+    /// Left out of the show (`presentation:visibility="hidden"` of the page's style).
+    pub hidden: bool,
     /// Shapes in z-order (back to front).
     pub shapes: Vec<OdpShape>,
     /// Paragraphs of the speaker notes (`presentation:notes`).
@@ -246,6 +248,9 @@ pub struct OdpShape {
     /// Free outline (§19.145 `draw:enhanced-path` of a `draw:custom-shape`), in EMU from the
     /// shape's top-left corner; over `geometry`.
     pub path: Option<Vec<OdpPath>>,
+    /// The groups around the shape (§10.3.15 `draw:g`), outermost first, by a number of their
+    /// own on the slide. The shapes of a group follow each other.
+    pub group: Vec<u32>,
 }
 
 /// One sub-path set of an enhanced path, ended by `N` (§19.145 `draw:enhanced-path`).
@@ -463,6 +468,8 @@ pub struct OdpRun {
     pub color: Option<String>,
     /// Font family (`fo:font-family` / `style:font-name`).
     pub font: Option<String>,
+    /// Address of the hyperlink around the run (§6.1.8 `text:a`, `xlink:href`).
+    pub link: Option<String>,
 }
 
 /// Properties collected from one style (and its parents).
@@ -482,6 +489,10 @@ struct Props {
     marker_end: Option<OdpMarker>,
     /// Transition of a drawing-page style.
     transition: Option<OdpTransition>,
+    /// `presentation:visibility` of a drawing-page style.
+    page_hidden: Option<bool>,
+    /// Address of the `text:a` around the text (no style property; inherited like one).
+    link: Option<String>,
     /// `Some(None)`: `draw:shadow="hidden"` over a parent's shadow.
     #[allow(clippy::option_option)]
     shadow: Option<Option<OdpShadow>>,
@@ -573,6 +584,8 @@ impl Props {
             marker_end: self.marker_end.clone().or_else(|| base.marker_end.clone()),
             shadow: self.shadow.clone().or_else(|| base.shadow.clone()),
             transition: self.transition.clone().or_else(|| base.transition.clone()),
+            page_hidden: self.page_hidden.or(base.page_hidden),
+            link: self.link.clone().or_else(|| base.link.clone()),
             bold: self.bold.or(base.bold),
             italic: self.italic.or(base.italic),
             underline: self.underline.or(base.underline),
@@ -920,6 +933,7 @@ impl Styles {
                     None => None,
                 };
                 if e.is(STYLE, "drawing-page-properties") {
+                    p.page_hidden = e.attr(PRESENTATION, "visibility").map(|v| v == "hidden");
                     let smil = |a: &str| e.attr(crate::ns::SMIL, a);
                     let advance = (e.attr(PRESENTATION, "transition-type") == Some("automatic"))
                         .then(|| e.attr(PRESENTATION, "duration").and_then(duration_ms))
@@ -1149,6 +1163,15 @@ impl Ctx<'_> {
                 Node::Element(e) if e.is(TEXT, "line-break") => {
                     push_run(out, "\u{2028}".into(), base);
                 }
+                Node::Element(e) if e.is(TEXT, "a") => {
+                    // §6.1.8 text:a: its address, over the formatting around it.
+                    let mut p = base.clone();
+                    p.link = e
+                        .attr(XLINK, "href")
+                        .filter(|h| !h.trim().is_empty())
+                        .map(str::to_owned);
+                    self.runs(e, &p, out, depth + 1);
+                }
                 Node::Element(e) if e.ns == TEXT && e.name == "note" => {}
                 Node::Element(e) => self.runs(e, base, out, depth + 1),
             }
@@ -1226,7 +1249,14 @@ impl Ctx<'_> {
             let first = out.len();
             match e.name.as_str() {
                 // §10.3.15 draw:g
-                "g" => self.shapes_with_ids(e, out, ids, depth + 1),
+                "g" => {
+                    self.shapes_with_ids(e, out, ids, depth + 1);
+                    // Two groups of one level never start at the same shape.
+                    let id = u32::try_from(first).unwrap_or(u32::MAX);
+                    for s in &mut out[first..] {
+                        s.group.insert(0, id);
+                    }
+                }
                 "frame" | "rect" | "ellipse" | "circle" | "custom-shape" | "line" | "polygon" => {
                     if let Some(s) = self.shape(e, depth) {
                         out.push(s);
@@ -1503,6 +1533,7 @@ fn push_run(out: &mut Vec<OdpRun>, text: String, p: &Props) {
         size: p.size,
         color: p.color.clone(),
         font: p.font.clone(),
+        link: p.link.clone(),
     };
     if let Some(last) = out.last_mut() {
         let same = last.bold == run.bold
@@ -1510,7 +1541,8 @@ fn push_run(out: &mut Vec<OdpRun>, text: String, p: &Props) {
             && last.underline == run.underline
             && last.size == run.size
             && last.color == run.color
-            && last.font == run.font;
+            && last.font == run.font
+            && last.link == run.link;
         if same {
             last.text.push_str(&run.text);
             return;
@@ -1582,6 +1614,7 @@ pub fn read_odp_deck(bytes: &[u8]) -> Result<OdpDeck> {
         }
         slide.background_gradient = bg.gradient;
         slide.transition = bg.transition;
+        slide.hidden = bg.page_hidden == Some(true);
         let mut ids = Vec::new();
         ctx.shapes_with_ids(page, &mut slide.shapes, &mut ids, 0);
         slide.animations = crate::odp_anim::read_animations(page, &ids);

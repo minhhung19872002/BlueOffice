@@ -620,6 +620,192 @@ fn video_and_audio_clips_export_to_odp_and_open_again() {
     assert!(media.iter().any(|m| m.kind == "video"));
 }
 
+/// A deck of two slides: a link in a text box and one in a table cell, a group with a turned
+/// shape and a group inside, an effect on that group; the second slide is hidden.
+fn linked_and_grouped_deck() -> Vec<u8> {
+    use bo_model::slide::{AnimClass, AnimEffect, AnimOptions, AnimTrigger, Animation};
+    use bo_pptx::build::{
+        build_pptx, AnimSpec, CellSpec, DeckSpec, Paint, ParaSpec, RowSpec, RunSpec, ShapeSpec,
+        SlideSpec, TableSpec,
+    };
+    let text = |parts: &[(&str, Option<&str>)]| {
+        vec![ParaSpec {
+            runs: parts
+                .iter()
+                .map(|(t, l)| RunSpec {
+                    text: (*t).into(),
+                    link: l.map(str::to_owned),
+                    ..RunSpec::default()
+                })
+                .collect(),
+            ..ParaSpec::default()
+        }]
+    };
+    let shape = |x: i64, rot: i32, group: &[u32]| ShapeSpec {
+        geometry: "rect".into(),
+        x,
+        y: 2_000_000,
+        cx: 1_200_000,
+        cy: 600_000,
+        rot,
+        fill: Some(Paint::Solid("4472C4".into())),
+        group: group.to_vec(),
+        ..ShapeSpec::default()
+    };
+    let link = Some("https://example.com/?a=1&b=2");
+    let slide = SlideSpec {
+        shapes: vec![
+            ShapeSpec {
+                text: text(&[("See ", None), ("the page", link), (".", None)]),
+                ..shape(300_000, 0, &[])
+            },
+            shape(2_000_000, 0, &[7]),
+            shape(4_000_000, 2_700_000, &[7, 9]),
+            shape(6_000_000, 0, &[7, 9]),
+            ShapeSpec {
+                table: Some(TableSpec {
+                    columns: vec![2_000_000],
+                    rows: vec![RowSpec {
+                        height: 400_000,
+                        cells: vec![CellSpec {
+                            text: text(&[("cell", Some("mailto:a@example.com"))]),
+                            ..CellSpec::default()
+                        }],
+                    }],
+                }),
+                ..shape(300_000, 0, &[])
+            },
+        ],
+        animations: vec![AnimSpec {
+            shape: 1,
+            group: true,
+            animation: Animation {
+                shape_id: 0,
+                class: AnimClass::Entrance,
+                effect: AnimEffect::Fade,
+                direction: None,
+                trigger: AnimTrigger::OnClick,
+                delay_ms: 0,
+                dur_ms: 500,
+                preset_id: None,
+                preset_subtype: None,
+                repeat: None,
+                trigger_shape: None,
+                trigger_bookmark: None,
+                iterate: None,
+                opts: AnimOptions::default(),
+                source: None,
+            },
+            motion_path: None,
+        }],
+        ..SlideSpec::default()
+    };
+    build_pptx(&DeckSpec {
+        width: 12_192_000,
+        height: 6_858_000,
+        slides: vec![
+            slide,
+            SlideSpec {
+                hidden: true,
+                ..SlideSpec::default()
+            },
+        ],
+        title: None,
+    })
+    .unwrap()
+}
+
+/// What the deck of `linked_and_grouped_deck` must hold, whichever file it was opened from.
+fn assert_links_groups_and_hidden(e: &Engine, from: &str) {
+    use bo_model::slide::ShapeNode;
+    let pres = e.presentation().unwrap();
+    assert_ne!(pres.slides[0].show, Some(false), "{from}");
+    assert_eq!(pres.slides[1].show, Some(false), "{from}");
+    let slide = &pres.slides[0];
+    let group = slide
+        .data
+        .shapes
+        .iter()
+        .find_map(|n| match n {
+            ShapeNode::Group(g) => Some(g),
+            _ => None,
+        })
+        .expect(from);
+    assert_eq!(group.children.len(), 2, "{from}");
+    assert!(
+        matches!(&group.children[1], ShapeNode::Group(g) if g.children.len() == 2),
+        "{from}"
+    );
+    // One effect, on the group.
+    let targets: Vec<u32> = slide
+        .timing
+        .iter()
+        .flat_map(|t| &t.animations)
+        .map(|a| a.shape_id)
+        .collect();
+    assert_eq!(targets, [group.nv.id], "{from}");
+    let flat = bo_pptx::flatten_slide(pres, 0).unwrap();
+    // The group's box is the one around its shapes: they stand where they stood.
+    let grouped: Vec<_> = flat
+        .shapes
+        .iter()
+        .filter(|s| !s.group.is_empty())
+        .map(|s| (s.group.len(), s.rotation, [s.x, s.y, s.cx, s.cy]))
+        .collect();
+    let want = [
+        (1, 0, 2_000_000),
+        (2, 2_700_000, 4_000_000),
+        (2, 0, 6_000_000),
+    ];
+    assert_eq!(grouped.len(), want.len(), "{from}");
+    for ((depth, rot, b), (d, r, x)) in grouped.iter().zip(want) {
+        assert_eq!((*depth, *rot), (d, r), "{from}");
+        // The .odp reader keeps whole twips (635 EMU).
+        for (got, w) in b.iter().zip([x, 2_000_000, 1_200_000, 600_000]) {
+            assert!((got - w).abs() <= 318, "{from}: {b:?}");
+        }
+    }
+    let cells = flat
+        .shapes
+        .iter()
+        .filter_map(|s| s.table.as_ref())
+        .flat_map(|t| &t.rows)
+        .flat_map(|r| &r.cells)
+        .flat_map(|c| &c.paragraphs);
+    let links: Vec<_> = flat
+        .shapes
+        .iter()
+        .flat_map(|s| &s.paragraphs)
+        .chain(cells)
+        .flat_map(|p| &p.runs)
+        .filter_map(|r| Some((r.text.as_str(), r.link.as_deref()?)))
+        .collect();
+    assert_eq!(
+        links,
+        [
+            ("the page", "https://example.com/?a=1&b=2"),
+            ("cell", "mailto:a@example.com"),
+        ],
+        "{from}"
+    );
+}
+
+#[test]
+fn links_groups_and_hidden_slides_export_to_odp_and_open_again() {
+    let mut e = Engine::with_bundled_fonts();
+    e.open(&linked_and_grouped_deck(), "a.pptx").unwrap();
+    assert_links_groups_and_hidden(&e, "pptx");
+    let odp = e.export_odp().unwrap();
+    let mut back = Engine::with_bundled_fonts();
+    back.open(&odp, "a.odp").unwrap();
+    assert_links_groups_and_hidden(&back, "odp");
+    // Saved from there as a .pptx, the same again.
+    let mut last = Engine::with_bundled_fonts();
+    last.open(&back.save_pptx().unwrap(), "b.pptx")
+        .unwrap();
+    assert_links_groups_and_hidden(&last, "pptx again");
+}
+
 #[test]
 fn deck_tables_export_to_odp_and_open_again() {
     // A table with a merged block (gridSpan + rowSpan) and its table style: the .odp table

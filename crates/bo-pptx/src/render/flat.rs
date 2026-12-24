@@ -50,6 +50,8 @@ pub struct FlatRun {
     pub color: Option<[u8; 3]>,
     /// Latin typeface (theme fonts resolved).
     pub font: Option<String>,
+    /// Address of a hyperlink out of the file (§21.1.2.3.5 hlinkClick).
+    pub link: Option<String>,
 }
 
 /// A paragraph.
@@ -70,6 +72,9 @@ pub struct FlatParagraph {
 /// A shape as the slide shows it, in EMU of the slide.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct FlatShape {
+    /// The groups around the shape (§19.3.1.22 grpSp), outermost first, by a number of their own
+    /// on the slide. The shapes of a group follow each other.
+    pub group: Vec<u32>,
     /// Preset geometry (§20.1.10.56); `line` for a connector or line.
     pub geometry: String,
     /// Placeholder type of a slide placeholder (`title`, `ctrTitle`, `subTitle`, `body`,
@@ -366,6 +371,8 @@ pub struct FlatCell {
 /// A slide.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct FlatSlide {
+    /// Left out of the show (§19.3.1.38 sld@show).
+    pub hidden: bool,
     /// Shapes back to front.
     pub shapes: Vec<FlatShape>,
     /// Solid background colour (the first stop of a gradient).
@@ -414,6 +421,17 @@ fn emu(pt: f64) -> i64 {
     (pt * EMU_PT).round() as i64
 }
 
+/// The address of a run's click hyperlink when it leads out of the file; a jump to a slide or an
+/// action has none.
+fn link_of(cx: &Ctx<'_>, props: &bo_model::slide::RunProps) -> Option<String> {
+    let h = props.extra.iter().find(|e| e.xml.name == "a:hlinkClick")?;
+    let rid = h.xml.attr("r:id").filter(|r| !r.is_empty())?;
+    cx.rels
+        .iter()
+        .find(|r| r.id == rid && r.external)
+        .map(|r| r.target.clone())
+}
+
 /// The paragraphs of a text body with their effective formatting.
 fn paragraphs(cx: &Ctx<'_>, tb: &TextBody, stack: &TextStyleStack) -> Vec<FlatParagraph> {
     let mut out = Vec::new();
@@ -443,6 +461,7 @@ fn paragraphs(cx: &Ctx<'_>, tb: &TextBody, stack: &TextStyleStack) -> Vec<FlatPa
                 font: rp.latin.as_ref().map(|f| {
                     bo_drawingml::theme::resolve_typeface(cx.theme, &f.typeface).to_owned()
                 }),
+                link: link_of(cx, props),
             };
             match runs.last_mut() {
                 Some(last)
@@ -592,6 +611,7 @@ fn node(
             out.push(FlatShape {
                 media: None,
                 source_id: None,
+                group: Vec::new(),
                 shadow: super::shadow_of(cx, props.effects.as_ref(), style)
                     .map(|sh| flat_shadow(cx, &sh, fph)),
                 geometry,
@@ -769,8 +789,14 @@ fn node(
                 ch: (chx as f64 / EMU_PT, chy as f64 / EMU_PT),
                 scale: (sx, sy),
             };
+            let first = out.len();
             for c in &g.children {
                 node(cx, c, inner, depth + 1, fonts, out);
+            }
+            // Two groups of one level never start at the same shape.
+            let id = u32::try_from(first).unwrap_or(u32::MAX);
+            for s in &mut out[first..] {
+                s.group.insert(0, id);
             }
         }
         ShapeNode::Frame(f) => {
@@ -968,6 +994,7 @@ pub fn flatten_slide_with(
     }
     levels.push(Level::Slide(index));
     let mut out = FlatSlide {
+        hidden: slide.show == Some(false),
         transition: slide.transition.clone(),
         animations: slide
             .timing

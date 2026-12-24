@@ -59,6 +59,7 @@ public sealed class SessionService(
     IOptions<CollabOptions> options,
     TimeProvider time,
     TenantContext tenants,
+    IConfiguration configuration,
     ILogger<SessionService> logger)
 {
     private DateTime Now => time.GetUtcNow().UtcDateTime;
@@ -120,7 +121,7 @@ public sealed class SessionService(
         var info = await storage.GetFileAsync(new HostCallContext(host, token), fileId, ct);
 
         // WOPI "view", or a type PutFile cannot write back (docs/wopi-bluedrive.md §2): read-only for this session.
-        var readOnly = host.Protocol == HostProtocol.Wopi && (string.Equals(action, "view", StringComparison.OrdinalIgnoreCase) || !WopiEditable(info.Name));
+        var readOnly = host.Protocol == HostProtocol.Wopi && (string.Equals(action, "view", StringComparison.OrdinalIgnoreCase) || !WopiEditable(info.Name, OdfEditing(configuration)));
         return await StartAsync(host, storage, fileId, token, ReadOnlyIf(readOnly, info), tenant, tokenExpiresAt, readOnly, ct);
     }
 
@@ -128,14 +129,20 @@ public sealed class SessionService(
         readOnly ? info with { Permissions = info.Permissions with { Edit = false, Comment = false } } : info;
 
     /// <summary>
-    /// True when a WOPI file of this name may be edited: OOXML types the editors save as such, and OpenDocument types
-    /// (saves are converted back to the file's type, <see cref="OdfSaving"/>). PutFile cannot change a file's type: legacy
-    /// binaries are view only (docs/wopi-bluedrive.md §2).
+    /// <c>Wopi:OdfEditing</c> (default false): OpenDocument files of WOPI hosts may be edited. Off until the conversion
+    /// back to .odt / .ods / .odp keeps everything (docs/PROGRESS.md, "Hạn chế đã biết").
     /// </summary>
-    public static bool WopiEditable(string fileName) => Path.GetExtension(fileName).ToLowerInvariant() is
+    public static bool OdfEditing(IConfiguration configuration) => configuration.GetValue("Wopi:OdfEditing", false);
+
+    /// <summary>
+    /// True when a WOPI file of this name may be edited: OOXML types the editors save as such, and OpenDocument types
+    /// when <paramref name="odf"/> (saves are converted back to the file's type, <see cref="OdfSaving"/>). PutFile cannot
+    /// change a file's type: legacy binaries are view only (docs/wopi-bluedrive.md §2).
+    /// </summary>
+    public static bool WopiEditable(string fileName, bool odf) => Path.GetExtension(fileName).ToLowerInvariant() is
         ".docx" or ".docm" or ".dotx" or ".dotm" or ".xlsx" or ".xlsm" or ".xltx" or ".xltm"
         or ".pptx" or ".pptm" or ".potx" or ".potm" or ".ppsx" or ".ppsm"
-        or ".odt" or ".ods" or ".odp";
+        || (odf && Path.GetExtension(fileName).ToLowerInvariant() is (".odt" or ".ods" or ".odp"));
 
     /// <summary>
     /// WOPI <c>access_token_ttl</c>: milliseconds since 1970-01-01 UTC, an absolute time (Microsoft "host page", read

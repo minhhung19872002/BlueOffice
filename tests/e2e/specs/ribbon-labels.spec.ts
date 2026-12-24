@@ -1650,7 +1650,7 @@ test('Remove TOC and delete all comments', async ({ page }) => {
   for (const text of ['First', 'Second']) {
     await page.locator('canvas').first().focus();
     await page.keyboard.press('Control+a');
-    await page.locator('[data-command="review.newComment"]').first().click();
+    await runDocCommand(page, 'review.newComment');
     await page.getByTestId('comment-input').fill(text);
     await page.getByTestId('comment-add').click();
   }
@@ -1658,7 +1658,7 @@ test('Remove TOC and delete all comments', async ({ page }) => {
   await runDocCommand(page, 'review.deleteAllComments');
   await expect(page.getByTestId('comment')).toHaveCount(0);
   // Nothing left to delete: the button is off, and so is its menu.
-  await expect(page.locator('[data-command="review.deleteComment"]').first()).toHaveAttribute(
+  await expect(await docCommand(page, 'review.deleteComment')).toHaveAttribute(
     'aria-disabled',
     'true',
   );

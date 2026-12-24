@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { docCommand } from './docRibbon';
+import { docCommand, runDocCommand } from './docRibbon';
 
 // CORE-AI-001: the BlueAI task pane. The BlueOffice server's /api/ai endpoints are faked by
 // routing (as translate.spec does for /api/translate); without routing the static preview has
@@ -174,8 +174,11 @@ test('BlueDoc: rewrite the selection — preview, then Replace as one tracked, u
   await page.keyboard.press('Control+Home');
   await page.keyboard.press('Shift+End');
   await page.getByRole('tab', { name: 'Xem lại' }).click();
-  await cmd(page, 'review.trackChanges').click();
-  await expect(cmd(page, 'review.trackChanges')).toHaveAttribute('aria-pressed', 'true');
+  await runDocCommand(page, 'review.trackChanges');
+  await expect(await docCommand(page, 'review.trackChanges')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
 
   await cmd(page, 'ai.pane').click();
   const pane = page.getByTestId('ai-pane');
@@ -206,7 +209,7 @@ test('BlueDoc: rewrite the selection — preview, then Replace as one tracked, u
   await expect(page.getByTestId('change-bar')).toHaveCount(0);
   await expect(page.getByTestId('status-words')).toHaveText(/7 từ$/);
   // Nothing left to accept: the button is off, and so is its menu.
-  await expect(cmd(page, 'review.accept')).toBeDisabled();
+  await expect(await docCommand(page, 'review.accept')).toBeDisabled();
   expect(errors).toEqual([]);
 });
 

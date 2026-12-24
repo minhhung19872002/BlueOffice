@@ -45,11 +45,11 @@ async function draw(page: Page, box: [number, number, number, number], textBox =
 
 const noCaret = (page: Page) =>
   page.addStyleTag({ content: '[data-testid="caret"] { visibility: hidden !important; }' });
-const shot = (page: Page) =>
-  page
-    .locator('canvas')
-    .first()
-    .screenshot({ mask: [page.getByTestId('status-bar')] });
+/** The upper half of the first page: nothing of the status bar (its autosave time changes). */
+async function shot(page: Page) {
+  const box = (await page.locator('canvas').first().boundingBox())!;
+  return page.screenshot({ clip: { x: box.x, y: box.y, width: box.width, height: 480 } });
+}
 
 test('every drawn shape is selected and opens Shape Format', async ({ page }) => {
   await newDocument(page);

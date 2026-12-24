@@ -351,9 +351,9 @@ pub(crate) struct PrefsDialog {
     /// Values being edited (applied by OK).
     edit: Prefs,
     /// Category shown.
-    page: usize,
+    pub(super) page: usize,
     rect: [f32; 4],
-    hits: Vec<([f32; 4], String)>,
+    pub(super) hits: Vec<([f32; 4], String)>,
 }
 
 /// State of the round 6 File additions.
@@ -907,7 +907,7 @@ impl ReaderWindow {
             }
             return Some(true);
         }
-        if !self.prefs6.caret || self.menu.is_some() || self.dialog.is_some() {
+        if !self.prefs6.caret || self.menu.is_some() || self.behind24() {
             return None;
         }
         match input {

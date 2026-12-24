@@ -1266,6 +1266,9 @@ impl ReaderWindow {
             }
             return Some(true);
         }
+        if self.covered24() {
+            return None;
+        }
         let panel = self.panel_open().filter(|p| self.panel8(*p));
         let Some(panel) = panel else {
             self.panels8.search_focus = false;

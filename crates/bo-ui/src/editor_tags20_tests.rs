@@ -420,7 +420,10 @@ fn the_report_lists_what_to_check_and_goes_there() {
     let told = told.join(" ");
     assert!(told.contains("What to do"), "{told}");
     let told = told.replace('\n', " ");
-    assert!(told.contains("mark it as decorative"), "{told}");
+    assert!(
+        told.contains("Write what it tells the reader, or mark it as decorative"),
+        "{told}"
+    );
     // Only headings are drawn bold: no hint ends in a line that looks like one.
     let bare: Vec<&String> =
         w.r.report_panel

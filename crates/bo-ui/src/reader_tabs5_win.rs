@@ -767,9 +767,9 @@ impl ReaderWindow {
             .map(|f| (f.page, f.rect, f.name))
     }
 
-    /// The File page is shown and no dialog of the signature tools lies over it.
-    pub(crate) fn file_page_on_top(&self) -> bool {
-        self.tabs5.backstage.is_some() && self.tabs5.dialog.is_none()
+    /// Document Properties or a dialog of the signature tools is open.
+    pub(crate) fn dialog_open5(&self) -> bool {
+        self.tabs5.props.is_some() || self.tabs5.dialog.is_some()
     }
 
     /// Input of the additions first: `Some(redraw)` when handled.

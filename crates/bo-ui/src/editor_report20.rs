@@ -167,7 +167,15 @@ impl EditorWindow {
         for k in kinds {
             let text = t(&format!("hint.{k}"));
             let (name, told) = text.split_once(": ").unwrap_or(("", &text));
-            rows.push((NONE, name.into(), lines(told, 42).join("\n"), String::new()));
+            let mut c = told.chars();
+            let first = c.next().map(char::to_uppercase);
+            let told: String = first.into_iter().flatten().chain(c).collect();
+            rows.push((
+                NONE,
+                name.into(),
+                lines(&told, 42).join("\n"),
+                String::new(),
+            ));
         }
         if !s.figures.is_empty() {
             rows.push((

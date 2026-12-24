@@ -483,5 +483,16 @@ fn an_open_side_panel_does_not_take_the_file_page_clicks() {
         }
         file_row(&mut w, "bs.prefs");
         assert!(w.prefs6.dialog.is_some(), "{nav}: Preferences opens");
+        // The dialog's list of pages lies over the panel too.
+        w.paint(&mut Rec::default());
+        let d = w.prefs6.dialog.as_ref().expect("Preferences");
+        let first = d.hits.iter().find(|h| h.1 == "page.0").expect("page").0;
+        assert!(
+            first[0] < w.panel_rect[0] + w.panel_rect[2],
+            "over the panel"
+        );
+        click(&mut w, first[0] + 10.0, first[1] + 5.0);
+        let d = w.prefs6.dialog.as_ref().expect("Preferences");
+        assert_eq!(d.page, 0, "{nav}");
     }
 }

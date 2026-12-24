@@ -191,7 +191,7 @@ test('read mode and focus mode', async ({ page }) => {
   await page.keyboard.press('PageDown');
   await page.keyboard.press('Escape');
   await expect(read).toBeHidden();
-  await cmd(page, 'view.focus').click();
+  await page.getByTestId('status-button-focus').click();
   await expect(page.getByTestId('ribbon')).toBeHidden();
   await expect(page.getByTestId('status-page')).toBeHidden();
   await expect(page.getByTestId('focus-exit')).toBeVisible();

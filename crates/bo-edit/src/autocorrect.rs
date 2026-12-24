@@ -1234,7 +1234,7 @@ fn replace_range(
         start
     };
     if !text.is_empty() {
-        let new = tx.mark_new(atoms, at, para::text_atoms(text, props));
+        let new = tx.mark_replacing(atoms, at, para::text_atoms(text, props), props.ins.as_ref());
         para::insert(atoms, at, new);
     }
 }

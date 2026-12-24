@@ -20,7 +20,7 @@ async function words(f: FrameLocator): Promise<number> {
 
 /** Selects the first match of `text` through the find bar and closes it. */
 async function findText(p: Participant, text: string) {
-  await p.page.keyboard.press('Control+f');
+  await p.page.keyboard.press('Control+h');
   const q = p.frame.getByTestId('find-query');
   await q.fill(text);
   await q.press('Enter');

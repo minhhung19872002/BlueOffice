@@ -62,7 +62,7 @@ test('BlueDoc: interim preview at the caret, voice commands, one undo step per p
   await page.goto('/doc');
   await page.getByTestId('new-document').click();
   await expect(page.getByTestId('caret')).toBeVisible();
-  await page.getByRole('tab', { name: 'Trang đầu' }).click();
+  await page.getByRole('tab', { name: 'Xem lại' }).click();
   await cmd(page, 'edit.dictate').click();
   await expect(page.getByTestId('dictation-status')).toHaveText('Đang nghe…');
 
@@ -83,6 +83,7 @@ test('BlueDoc: interim preview at the caret, voice commands, one undo step per p
   // Stop, then undo: one phrase at a time.
   await cmd(page, 'edit.dictate').click();
   await expect(page.getByTestId('dictation-bar')).toHaveCount(0);
+  await page.getByRole('tab', { name: 'Trang đầu' }).click();
   await cmd(page, 'edit.undo').click();
   await expect(page.getByTestId('status-words')).toHaveText('9 từ');
   await cmd(page, 'edit.undo').click();
@@ -102,7 +103,7 @@ test('BlueDoc: says when the browser has no recogniser', async ({ page }) => {
   await page.goto('/doc');
   await page.getByTestId('new-document').click();
   await expect(page.getByTestId('caret')).toBeVisible();
-  await page.getByRole('tab', { name: 'Trang đầu' }).click();
+  await page.getByRole('tab', { name: 'Xem lại' }).click();
   await cmd(page, 'edit.dictate').click();
   await expect(page.getByTestId('dictation-status')).toContainText('chưa dùng được');
 });

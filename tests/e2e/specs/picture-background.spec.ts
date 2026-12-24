@@ -266,7 +266,9 @@ test('BlueDoc: remove the background of a picture, saved', async ({ page }) => {
   await page.getByTestId('new-document').click();
   await expect(page.getByTestId('caret')).toBeVisible();
   const chooser = page.waitForEvent('filechooser');
-  await command(page, 'Chèn', 'insert.image');
+  await page.getByRole('tab', { name: 'Chèn', exact: true }).click();
+  await page.getByTestId('insert.image-menu').click();
+  await page.locator('[data-command="insert.image"]').click();
   await (await chooser).setFiles(file);
   await removeBackground(page);
   const download = page.waitForEvent('download');

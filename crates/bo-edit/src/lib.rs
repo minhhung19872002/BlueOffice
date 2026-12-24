@@ -69,8 +69,8 @@ use bo_model::change::BlockChanges;
 use bo_model::index::{blocks_at, body_paragraphs, para_at, ParaPath};
 use bo_model::{
     Alignment, Block, Color, ContentControl, ControlKind, Document, HalfPoints, Image, LineSpacing,
-    NumRef, ParaProps, Paragraph, RunContent, RunProps, Section, SectionBreak, StyleKind, TabAlign,
-    TabLeader, TabStop, Table, Twips, Underline, VertAlign,
+    NumRef, ParaProps, Paragraph, RevMark, RunContent, RunProps, Section, SectionBreak, StyleKind,
+    TabAlign, TabLeader, TabStop, Table, Twips, Underline, VertAlign,
 };
 use para::Atom;
 use serde::{Deserialize, Serialize};
@@ -1136,10 +1136,23 @@ impl Tx<'_> {
     /// New content never inherits revision marks from its neighbours; in
     /// track-changes mode it becomes an insertion (§17.13.5.18).
     fn mark_new(&mut self, existing: &[Atom], off: usize, atoms: Vec<Atom>) -> Vec<Atom> {
-        let mark = self
-            .track
-            .as_mut()
-            .map(|t| revisions::insertion_mark(existing, off, t));
+        self.mark_replacing(existing, off, atoms, None)
+    }
+
+    /// [`Self::mark_new`] for atoms that take the place of text inserted as `ins`: with
+    /// tracking off they stay part of that insertion (§17.13.5.18 ins), so replacing a word of
+    /// somebody's tracked insertion does not accept it.
+    fn mark_replacing(
+        &mut self,
+        existing: &[Atom],
+        off: usize,
+        atoms: Vec<Atom>,
+        ins: Option<&RevMark>,
+    ) -> Vec<Atom> {
+        let mark = match self.track.as_mut() {
+            Some(t) => Some(revisions::insertion_mark(existing, off, t)),
+            None => ins.cloned(),
+        };
         atoms
             .into_iter()
             .map(|(p, c)| {
@@ -1265,8 +1278,18 @@ impl Tx<'_> {
     }
 
     fn insert_atoms(&mut self, at: Pos, atoms: Vec<Atom>) -> Result<Pos> {
+        self.insert_replacing(at, atoms, None)
+    }
+
+    /// [`Self::insert_atoms`] in the place of text inserted as `ins` (see [`Self::mark_replacing`]).
+    fn insert_replacing(
+        &mut self,
+        at: Pos,
+        atoms: Vec<Atom>,
+        ins: Option<&RevMark>,
+    ) -> Result<Pos> {
         let (path, p, mut a) = self.atoms(at.para)?;
-        let atoms = self.mark_new(&a, at.offset, atoms);
+        let atoms = self.mark_replacing(&a, at.offset, atoms, ins);
         let n = para::len(&atoms);
         para::insert(&mut a, at.offset, atoms);
         self.replace_para(&path, para::with_atoms(&p, a))?;
@@ -1344,7 +1367,8 @@ impl Tx<'_> {
             if i > 0 {
                 caret = self.split(caret)?;
             }
-            caret = self.insert_atoms(caret, para::text_atoms(line, &props))?;
+            caret =
+                self.insert_replacing(caret, para::text_atoms(line, &props), props.ins.as_ref())?;
         }
         Ok(Selection {
             anchor: at,
@@ -3496,18 +3520,28 @@ impl Session {
         let text = text.replace("\r\n", "\n").replace('\r', "\n");
         let result = self.edit(|tx, sel| {
             let (a, b) = sel.ordered();
+            // Text typed over a selection looks like the first character it replaces.
+            let replaced = if a < b {
+                let (_, _, atoms) = tx.atoms(a.para)?;
+                (a.offset < para::len(&atoms)).then(|| para::props_at(&atoms, a.offset + 1))
+            } else {
+                None
+            };
+            let ins = replaced.as_ref().and_then(|r| r.ins.clone());
             // Typing over a selection with tracked changes puts the new text before the
             // text marked deleted (§17.13.5.18 ins, then §17.13.5.14 del), as desktop word
             // processors show a replacement.
             let at = tx.delete_span(a, b)?.0;
             let (_, _, atoms) = tx.atoms(at.para)?;
-            let props = pending.unwrap_or_else(|| para::props_at(&atoms, at.offset));
+            let props = pending
+                .or(replaced)
+                .unwrap_or_else(|| para::props_at(&atoms, at.offset));
             let mut caret = at;
             for (i, line) in text.split('\n').enumerate() {
                 if i > 0 {
                     caret = tx.split(caret)?;
                 }
-                caret = tx.insert_atoms(caret, para::text_atoms(line, &props))?;
+                caret = tx.insert_replacing(caret, para::text_atoms(line, &props), ins.as_ref())?;
             }
             Ok(Selection::caret(caret))
         })?;
@@ -4673,7 +4707,12 @@ impl Session {
                     para::delete(&mut atoms, m.start, m.end);
                     m.start
                 };
-                let new = tx.mark_new(&atoms, at, para::text_atoms(&replacement, &props));
+                let new = tx.mark_replacing(
+                    &atoms,
+                    at,
+                    para::text_atoms(&replacement, &props),
+                    props.ins.as_ref(),
+                );
                 para::insert(&mut atoms, at, new);
                 let mut np = para::with_atoms(&p, atoms);
                 if let Some(f) = rfmt.as_ref().filter(|f| f.touches_para(kind)) {

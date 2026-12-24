@@ -1,5 +1,9 @@
 import { useTranslation } from '@blueoffice/i18n';
 import type { TableEdit } from '@blueoffice/platform';
+import { Popover } from '@blueoffice/ui';
+import { ChevronDown, Pen } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { ColorPalette } from './FontControls';
 import styles from './Editor.module.css';
 
 /** The pen table borders are drawn with (§17.18.2 ST_Border, eighths of a point, RRGGBB). */
@@ -31,6 +35,103 @@ export const PRESETS: Preset[] = [
   'insideV',
 ];
 
+/** A border `size` eighths of a point thick, drawn in its style (§17.18.2 ST_Border). */
+export function BorderSample({
+  style,
+  size,
+  width = 64,
+}: {
+  style: string;
+  size: number;
+  width?: number;
+}) {
+  const w = Math.max(0.75, (size / 8) * (4 / 3));
+  const line = (y: number, weight: number, dash?: string) => (
+    <path key={y} d={`M0 ${y}h${width}`} strokeWidth={weight} strokeDasharray={dash} />
+  );
+  const wave = `M0 7${Array.from({ length: Math.ceil(width / 8) }, () => 'q2 -4 4 0t4 0').join('')}`;
+  const drawn: Record<string, ReactNode> = {
+    double: [line(5, 1), line(9, 1)],
+    dotted: line(7, w, `${w} ${w * 2}`),
+    dashed: line(7, w, '5 3'),
+    thick: line(7, Math.max(2.5, w)),
+    thinThickSmallGap: [line(4, 1), line(8.5, 3)],
+    wave: <path d={wave} strokeWidth={1} />,
+  };
+  return (
+    <svg
+      width={width}
+      height="14"
+      viewBox={`0 0 ${width} 14`}
+      fill="none"
+      stroke="currentColor"
+      aria-hidden="true"
+    >
+      {drawn[style] ?? line(7, w)}
+    </svg>
+  );
+}
+
+/** A list of lines, the one in use on its button. */
+function LineList({
+  label,
+  testId,
+  disabled,
+  value,
+  lines,
+  onPick,
+}: {
+  label: string;
+  testId: string;
+  disabled: boolean;
+  value: string;
+  lines: { id: string; name: string; style: string; size: number; caption?: string }[];
+  onPick: (id: string) => void;
+}) {
+  const now = lines.find((l) => l.id === value);
+  return (
+    <Popover
+      label={now ? `${label}: ${now.name}` : label}
+      testId={testId}
+      menuId={testId}
+      disabled={disabled}
+      className={styles.penBox}
+      trigger={
+        <>
+          {now?.caption && <span className={styles.penCaption}>{now.caption}</span>}
+          {now && <BorderSample style={now.style} size={now.size} width={now.caption ? 40 : 72} />}
+          <ChevronDown size={12} aria-hidden="true" />
+        </>
+      }
+    >
+      {(close) => (
+        <div className={styles.menu} role="menu" aria-label={label}>
+          {lines.map((l) => (
+            <button
+              key={l.id}
+              type="button"
+              role="menuitemradio"
+              aria-checked={l.id === value}
+              aria-label={l.name}
+              title={l.name}
+              className={styles.penLine}
+              data-choice={l.id}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                close();
+                onPick(l.id);
+              }}
+            >
+              {l.caption && <span className={styles.penCaption}>{l.caption}</span>}
+              <BorderSample style={l.style} size={l.size} width={110} />
+            </button>
+          ))}
+        </div>
+      )}
+    </Popover>
+  );
+}
+
 /** Table Design › Borders: line style, weight and pen colour. */
 export function TablePenControls({
   pen,
@@ -44,44 +145,59 @@ export function TablePenControls({
   const { t } = useTranslation();
   return (
     <div className={styles.penControls} role="group" aria-label={t('tableBorders.pen')}>
-      <select
-        aria-label={t('tableBorders.lineStyle')}
-        title={t('tableBorders.lineStyle')}
-        data-testid="table-pen-style"
+      <LineList
+        label={t('tableBorders.lineStyle')}
+        testId="table-pen-style"
         disabled={disabled}
         value={pen.style}
-        onChange={(e) => onChange({ ...pen, style: e.target.value })}
-      >
-        {PEN_STYLES.map((s) => (
-          <option key={s} value={s}>
-            {t(`paragraphBordersDialog.styles.${s}`)}
-          </option>
-        ))}
-      </select>
-      <select
-        aria-label={t('tableBorders.lineWeight')}
-        title={t('tableBorders.lineWeight')}
-        data-testid="table-pen-size"
+        lines={PEN_STYLES.map((style) => ({
+          id: style,
+          name: t(`paragraphBordersDialog.styles.${style}`),
+          style,
+          size: 6,
+        }))}
+        onPick={(style) => onChange({ ...pen, style })}
+      />
+      <LineList
+        label={t('tableBorders.lineWeight')}
+        testId="table-pen-size"
         disabled={disabled}
         value={String(pen.size)}
-        onChange={(e) => onChange({ ...pen, size: Number(e.target.value) })}
+        lines={PEN_SIZES.map((size) => {
+          const name = `${t('docRibbon.table.points', { n: size / 8 })}`;
+          return { id: String(size), name, caption: name, style: 'single', size };
+        })}
+        onPick={(size) => onChange({ ...pen, size: Number(size) })}
+      />
+      <Popover
+        label={t('tableBorders.penColor')}
+        testId="table-pen-color"
+        menuId="table-pen-color"
+        disabled={disabled}
+        className={styles.penBox}
+        trigger={
+          <>
+            <span className={styles.penColor}>
+              <Pen size={14} aria-hidden="true" />
+              <span style={{ background: pen.color ? `#${pen.color}` : 'currentColor' }} />
+            </span>
+            <span className={styles.penName}>{t('tableBorders.penColor')}</span>
+            <ChevronDown size={12} aria-hidden="true" />
+          </>
+        }
       >
-        {PEN_SIZES.map((w) => (
-          <option key={w} value={String(w)}>
-            {`${w / 8} pt`}
-          </option>
-        ))}
-      </select>
-      <label className={styles.penColor} title={t('tableBorders.penColor')}>
-        <span>{t('tableBorders.penColor')}</span>
-        <input
-          type="color"
-          data-testid="table-pen-color"
-          disabled={disabled}
-          value={`#${pen.color ?? '000000'}`}
-          onChange={(e) => onChange({ ...pen, color: e.target.value.slice(1).toUpperCase() })}
-        />
-      </label>
+        {(close) => (
+          <ColorPalette
+            kind="color"
+            value={pen.color}
+            testId="table-pen-palette"
+            onPick={(color) => {
+              close();
+              onChange({ ...pen, color });
+            }}
+          />
+        )}
+      </Popover>
     </div>
   );
 }

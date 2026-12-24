@@ -57,7 +57,7 @@ async function drawRect(page: Page) {
 
 test('text, highlight and background take the colours of the theme', async ({ page }) => {
   const o = (await page.getByTestId('slide-overlay').boundingBox())!;
-  await page.mouse.click(o.x + o.width * 0.48, o.y + o.height * 0.3);
+  await page.mouse.click(o.x + o.width * 0.3, o.y + o.height * 0.15);
   await tab(page, 'home');
   for (const id of ['format.colorMenu', 'format.highlightMenu']) {
     await changes(page, async () => {

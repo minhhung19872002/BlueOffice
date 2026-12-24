@@ -1808,11 +1808,19 @@ function SlideEditorInner({
     return () => document.removeEventListener('fullscreenchange', onFs);
   }, [view, endShow]);
 
+  /** Keys typed while a text is being opened for them; `null`: none is. */
+  const typedAhead = useRef<string | null>(null);
+  const takeTypedAhead = useCallback(() => {
+    const insert = typedAhead.current;
+    typedAhead.current = null;
+    return insert ? { insert } : {};
+  }, []);
+
   const startEdit = useCallback(
     (
       shape: SlideShapeInfo,
       at?: { x: number; y: number },
-      how?: { selectAll?: boolean; insert?: string },
+      how?: { selectAll?: boolean; insert?: string; sel?: [number, number] },
     ) => {
       if (shape.kind === 'chart') {
         if (edit?.chart) setChartDialog({ mode: 'edit', initial: chartDraftOf(edit.chart) });
@@ -1842,10 +1850,11 @@ function SlideEditorInner({
         rect: shape.rect,
         size: edit?.format.size ?? 18,
         at,
+        ...takeTypedAhead(),
         ...how,
       });
     },
-    [edit, ctrl],
+    [edit, ctrl, takeTypedAhead],
   );
 
   /** Edit the text of a table cell on the canvas (the engine placed the caret). */
@@ -1860,9 +1869,10 @@ function SlideEditorInner({
         size: edit?.format.size ?? 18,
         cell: te.cell,
         sel: [te.start, te.end],
+        ...takeTypedAhead(),
       });
     },
-    [edit],
+    [edit, takeTypedAhead],
   );
 
   /** Give the keyboard back to the shape text after using a control. */
@@ -4395,8 +4405,6 @@ function SlideEditorInner({
 
   /** Opens the slide context menu (set once the menu exists, below). */
   const slideMenuOpen = useRef<(m: SlideMenu) => void>(() => {});
-  /** Keys typed while the first empty placeholder is being opened for them. */
-  const typedAhead = useRef<string | null>(null);
   /** Digits typed in the show (a slide number, then Enter). */
   const showDigits = useRef('');
   /** When Shift+F10 opened the menu: the browser's own keyboard context menu event follows. */
@@ -4459,6 +4467,12 @@ function SlideEditorInner({
         target.closest('[role="dialog"]')
       ) {
         // Esc, Enter and the arrows in a dialog are not for the object behind it.
+        return;
+      }
+      if (view === 'normal' && typedAhead.current !== null && isTypingKey(e)) {
+        // A text is on its way open: the keys wait for it.
+        e.preventDefault();
+        typedAhead.current += e.key;
         return;
       }
       if ((view === 'show' || view === 'presenter') && (linkAsk || linkNotice)) {
@@ -4762,19 +4776,15 @@ function SlideEditorInner({
       const onIt = !active || active === document.body || !!slideRef.current?.contains(active);
       if (view === 'normal' && sel.length === 0 && onIt && isTypingKey(e)) {
         // Typing with nothing selected goes into the first empty placeholder of the slide.
-        const ahead = typedAhead.current;
         const id = (ctrl.last ?? edit)?.placeholderShapes?.[0];
-        if (ahead !== null || id !== undefined) {
+        if (id !== undefined) {
           e.preventDefault();
-          typedAhead.current = (ahead ?? '') + e.key;
-          if (ahead === null && id !== undefined) {
-            void ctrl.run({ cmd: 'select', ids: [id] }).then((r) => {
-              const insert = typedAhead.current ?? '';
-              typedAhead.current = null;
-              const one = r?.selection[0];
-              if (one?.id === id && one.editableText) startEdit(one, undefined, { insert });
-            });
-          }
+          typedAhead.current = e.key;
+          void ctrl.run({ cmd: 'select', ids: [id] }).then((r) => {
+            const one = r?.selection[0];
+            if (one?.id === id && one.editableText) startEdit(one);
+            typedAhead.current = null;
+          });
           return;
         }
       }
@@ -5675,12 +5685,16 @@ function SlideEditorInner({
             const { placeholder } = tablePick;
             setTablePick(null);
             focusStage();
+            typedAhead.current = '';
             void insertInto('table', placeholder, () =>
               ctrl.run({ cmd: 'insertTable', rows, cols }),
             ).then(async () => {
               // The caret goes into the first cell.
               const b = ctrl.last?.selection[0];
-              if (b?.kind !== 'table') return;
+              if (b?.kind !== 'table') {
+                typedAhead.current = null;
+                return;
+              }
               const { cx, cy, w, h } = b.rect;
               const r = await ctrl.run({
                 cmd: 'cellTextHit',
@@ -5688,6 +5702,7 @@ function SlideEditorInner({
                 y: cy - h / 2 + 2,
               });
               if (r?.textEdit?.cell) startCellEdit(r.textEdit);
+              typedAhead.current = null;
             });
           }}
         />
@@ -5939,7 +5954,15 @@ function SlideEditorInner({
                     preview={preview}
                     controller={ctrl}
                     editing={editing}
-                    onStartEdit={startEdit}
+                    onStartEdit={(shape, at, sel) => startEdit(shape, at, sel && { sel })}
+                    onPress={(on) => {
+                      const keys = typedAhead.current;
+                      typedAhead.current = on ? '' : null;
+                      // Typed while a shape was being selected: into its text.
+                      const one = ctrl.last?.selection.length === 1 && ctrl.last.selection[0];
+                      if (!on && keys && one && one.kind === 'shape' && one.editableText)
+                        startEdit(one, undefined, { insert: keys });
+                    }}
                     onClicked={smartClicked}
                     onExitEdit={exitEdit}
                     onTextShortcut={textShortcut}
@@ -6083,7 +6106,7 @@ function SlideEditorInner({
                   )}
                   {edit?.slide === shown &&
                     (pathDraw ||
-                      (paneOpen &&
+                      ((paneOpen || ribbonTab === 'animations') &&
                         (edit.animations ?? []).some(
                           (a) => a.path && edit.selection.some((x) => x.id === a.shapeId),
                         ))) && (

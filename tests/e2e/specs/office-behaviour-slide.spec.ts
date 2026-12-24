@@ -73,9 +73,9 @@ async function clickSlide(page: Page, fx: number, fy: number, options = {}) {
   await page.mouse.click(o.x + o.width * fx, o.y + o.height * fy, options);
 }
 
-/** Click the title of slide 1 (its box is 108,81 720×162). */
+/** Select the title of slide 1 (its box is 108,81 720×162) by its edge: a click on its text puts the caret there. */
 async function selectTitle(page: Page) {
-  await clickSlide(page, 0.48, 0.3);
+  await clickSlide(page, 0.3, 0.15);
   await expect.poll(() => boxes(page)).toEqual([[108, 81, 720, 162]]);
 }
 
@@ -374,8 +374,9 @@ test.describe('Objects on the slide', () => {
 
     // Shift held while dragging: the shape only moves horizontally.
     let b = (await page.getByTestId('selection-box').first().boundingBox())!;
-    let cx = b.x + b.width / 2;
-    let cy = b.y + b.height / 2;
+    // By its edge: a press inside is for the text.
+    let cx = b.x + b.width / 4;
+    let cy = b.y + 1;
     await page.mouse.move(cx, cy);
     await page.mouse.down();
     await page.keyboard.down('Shift');
@@ -389,8 +390,8 @@ test.describe('Objects on the slide', () => {
 
     // Ctrl+drag leaves the original and drops a copy; the copy is selected; one undo step.
     b = (await page.getByTestId('selection-box').first().boundingBox())!;
-    cx = b.x + b.width / 2;
-    cy = b.y + b.height / 2;
+    cx = b.x + b.width / 4;
+    cy = b.y + 1;
     await page.keyboard.down('Control');
     await page.mouse.move(cx, cy);
     await page.mouse.down();
@@ -444,7 +445,7 @@ test.describe('Objects on the slide', () => {
     for (const name of ['Dán', 'Chọn tất cả', 'Slide mới']) await expect(menu).toContainText(name);
     await page.keyboard.press('Escape');
     // Right click on a shape selects it and offers cut / copy / paste, order and delete.
-    await clickSlide(page, 0.48, 0.3, { button: 'right' });
+    await clickSlide(page, 0.3, 0.15, { button: 'right' });
     await expect(menu).toBeVisible();
     await expect.poll(() => boxes(page)).toEqual([[108, 81, 720, 162]]);
     for (const name of ['Cắt', 'Sao chép', 'Dán', 'Nhân bản', 'Xoá', 'Đưa lên trên cùng']) {
@@ -546,7 +547,7 @@ test.describe('Home: text', () => {
     await openDeck(page);
     await page.getByTestId('thumb-2').click();
     // The body of slide 2 (36,126 864×306): its first paragraph is "Mục tiêu năm 2026".
-    await clickSlide(page, 0.5, 0.55);
+    await clickSlide(page, 0.3, 126 / 540);
     await expect.poll(() => boxes(page)).toEqual([[36, 126, 864, 306]]);
     await page.keyboard.press('F2');
     await expect(editor(page)).toBeFocused();
@@ -580,8 +581,8 @@ test.describe('Home: text', () => {
     await page.keyboard.press('Control+m');
     await expect(thumbs(page)).toHaveCount(4);
     // The body placeholder of the new slide (title and content).
-    await clickSlide(page, 0.5, 0.6);
-    await expect(page.getByTestId('selection-box')).toHaveCount(1);
+    await clickSlide(page, 0.5, 0.75);
+    await expect(editor(page)).toBeFocused();
     await page.keyboard.type('Một');
     await expect(editor(page)).toBeFocused();
     await page.keyboard.press('Enter');
@@ -747,7 +748,7 @@ test.describe('File, View, status bar', () => {
       page.locator('[data-testid="slide-overlay"] rect[class*="placeholder"]'),
     ).toHaveCount(2);
     await clickSlide(page, 0.5, 0.4);
-    await expect(page.getByTestId('selection-box')).toHaveCount(1);
+    await expect(editor(page)).toBeFocused();
     await page.keyboard.type('Kế hoạch 2027');
     await expect(editor(page)).toHaveValue('Kế hoạch 2027');
     await page.keyboard.press('Escape');
@@ -845,7 +846,7 @@ test.describe('File, View, status bar', () => {
     // An animation needs a selected object.
     await tab(page, 'Hiệu ứng');
     await expect(command(page, 'anim.in.fade')).toBeDisabled();
-    await clickSlide(page, 0.5, 0.12);
+    await clickSlide(page, 36 / 960, 0.12);
     await expect(page.getByTestId('selection-box')).toHaveCount(1);
     await expect(command(page, 'anim.in.fade')).toBeEnabled();
   });
@@ -947,10 +948,7 @@ test.describe('Pass 2: inserting objects', () => {
     await expect(picker.locator('[data-on]')).toHaveCount(12);
     await picker.locator('[data-cell="4x3"]').click();
     await expect(picker).toHaveCount(0);
-    await expect.poll(() => boxes(page)).toHaveLength(1);
-    // Its cells: 4 columns × 3 rows (double-click edits a cell; Tab goes to the next cell).
-    const b = (await page.getByTestId('selection-box').first().boundingBox())!;
-    await page.mouse.dblclick(b.x + 10, b.y + 8);
+    // Its cells: 4 columns × 3 rows, the caret in the first one; Tab goes to the next cell.
     await expect(page.locator('[data-testid^="table-cell"]')).toHaveCount(12);
     await expect(editor(page)).toBeFocused();
     await page.keyboard.type('A');
@@ -1028,18 +1026,18 @@ test.describe('Pass 2: formatting', () => {
     await command(page, 'format.painter').click();
     await expect(page.getByTestId('slide-overlay')).toHaveAttribute('data-painting', 'true');
     // A click on the subtitle paints it; the painter is put away.
-    await clickSlide(page, 0.5, 0.55);
+    await clickSlide(page, 0.3, 360 / 540);
     await expect(page.getByTestId('slide-overlay')).not.toHaveAttribute('data-painting', /./);
     await expect(command(page, 'format.italic')).toHaveAttribute('aria-pressed', 'true');
     // One undo step takes the painted formatting away.
     await page.keyboard.press('Control+z');
-    await clickSlide(page, 0.5, 0.55);
+    await clickSlide(page, 0.3, 360 / 540);
     await expect(command(page, 'format.italic')).toHaveAttribute('aria-pressed', 'false');
     // Double-click: kept for several shapes, Esc puts it away.
     await selectTitle(page);
     await command(page, 'format.painter').dblclick();
     await expect(command(page, 'format.painter')).toHaveAttribute('aria-pressed', 'true');
-    await clickSlide(page, 0.5, 0.55);
+    await clickSlide(page, 0.3, 360 / 540);
     await expect(command(page, 'format.italic')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByTestId('slide-overlay')).toHaveAttribute('data-painting', 'true');
     await page.keyboard.press('Escape');

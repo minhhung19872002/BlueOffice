@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 //  * a click on a shape selects it on mouse-DOWN: the selection frame is drawn in the very next
 //    frame, before the engine has answered;
 //  * the frame of a selected shape is solid, with round sizing handles and a rotation handle
-//    above the top edge; while its text is edited the frame is dashed and has no handles;
+//    above the top edge, also while its text is edited;
 //  * dragging shows a live outline of the shape under the pointer (not a lagging copy);
 //  * the slide sits centred on a grey canvas with a shadow;
 //  * the thumbnail of the current slide is highlighted, a dragged thumbnail shows a line where
@@ -78,8 +78,8 @@ test.describe('Selecting and dragging', () => {
       await page.mouse.click(o.x + 4, o.y + o.height - 4);
       await expect(page.getByTestId('selection-box')).toHaveCount(0);
       await armProbe(page);
-      // The title of slide 1 (108,81 720×162 on the 960×540 slide).
-      await page.mouse.move(o.x + o.width * 0.48, o.y + o.height * 0.3);
+      // The edge of the title of slide 1 (108,81 720×162 on the 960×540 slide).
+      await page.mouse.move(o.x + o.width * 0.3, o.y + o.height * 0.15);
       await page.mouse.down();
       const probe = await probeResult(page);
       await page.mouse.up();
@@ -95,8 +95,9 @@ test.describe('Selecting and dragging', () => {
   test('a drag shows the outline under the pointer within a frame or two', async ({ page }) => {
     await openDeck(page);
     const o = await overlay(page);
-    const x = o.x + o.width * 0.48;
-    const y = o.y + o.height * 0.3;
+    // By its edge: a press on the text selects text.
+    const x = o.x + o.width * 0.3;
+    const y = o.y + o.height * 0.15;
     await page.mouse.click(x, y);
     await expect(page.getByTestId('selection-box')).toHaveCount(1);
     const times: number[] = [];
@@ -139,12 +140,12 @@ test.describe('Selecting and dragging', () => {
 });
 
 test.describe('Selection frame and text editing', () => {
-  test('solid frame with round handles and a rotation handle; dashed while editing text', async ({
+  test('solid frame with round handles and a rotation handle, also while editing text', async ({
     page,
   }) => {
     await openDeck(page);
     const o = await overlay(page);
-    await page.mouse.click(o.x + o.width * 0.48, o.y + o.height * 0.3);
+    await page.mouse.click(o.x + o.width * 0.3, o.y + o.height * 0.15);
     const frame = page.getByTestId('selection-box');
     await expect(frame).toHaveCount(1);
     expect(await frame.evaluate((e) => getComputedStyle(e).strokeDasharray)).toBe('none');
@@ -157,15 +158,17 @@ test.describe('Selection frame and text editing', () => {
     const rot = (await page.getByTestId('handle-rot').boundingBox())!;
     expect(rot.y + rot.height).toBeLessThan(top.y);
     expect(Math.abs(rot.x + rot.width / 2 - (top.x + top.width / 2))).toBeLessThan(2);
-    // Editing the text: a dashed frame, no handles.
+    // Editing the text: the same frame and handles.
     await page.keyboard.press('F2');
     const editing = page.getByTestId('text-editing-frame');
     await expect(editing).toHaveCount(1);
-    expect(await editing.evaluate((e) => getComputedStyle(e).strokeDasharray)).not.toBe('none');
-    await expect(page.getByTestId('handle-nw')).toHaveCount(0);
+    expect(await editing.evaluate((e) => getComputedStyle(e).strokeDasharray)).toBe('none');
+    await expect(page.getByTestId('handle-nw')).toHaveCount(1);
   });
 
-  test('a double-click in the text puts the caret where the pointer is', async ({ page }) => {
+  test('a click in the text puts the caret where the pointer is, a double-click selects', async ({
+    page,
+  }) => {
     await openDeck(page);
     const o = await overlay(page);
     const s = o.width / 960;
@@ -175,13 +178,12 @@ test.describe('Selection frame and text editing', () => {
     await expect(box).toBeAttached();
     const at = { x: o.x + 300 * s, y: o.y + 60 * s };
     await page.mouse.click(at.x, at.y);
-    await expect(page.getByTestId('selection-box')).toHaveCount(1);
-    await page.mouse.dblclick(at.x, at.y);
     await expect(page.getByTestId('slide-text-editor')).toBeFocused();
+    await page.mouse.dblclick(at.x, at.y);
     const caret = page.getByTestId('text-caret');
-    await expect(caret).toHaveCount(1);
     // The double-click selected the word under the pointer: one more click places the caret.
     await page.mouse.click(at.x, at.y);
+    await expect(caret).toHaveCount(1);
     await expect
       .poll(async () => {
         const c = await caret.boundingBox();

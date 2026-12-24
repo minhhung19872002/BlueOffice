@@ -14,7 +14,8 @@ const outDir = join(here, '..', '..', 'fidelity', 'output');
 /** The Animation Pane, from its button: no tab opens it. */
 async function openPane(page: Page) {
   await page.getByRole('tab', { name: 'Hiệu ứng', exact: true }).click();
-  await page.getByRole('button', { name: 'Ngăn hiệu ứng' }).first().click();
+  if (!(await page.getByTestId('anim-pane').isVisible()))
+    await page.getByRole('button', { name: 'Ngăn hiệu ứng' }).first().click();
   await expect(page.getByTestId('anim-pane')).toBeVisible();
 }
 
@@ -89,7 +90,7 @@ test('sets a transition and an effect, plays them in the show, saves and reopens
 
   // Slide 1: the title flies in on click.
   await page.getByTestId('thumb-1').click();
-  await clickSlide(page, 0.48, 0.3);
+  await clickSlide(page, 0.3, 0.15);
   await expect(page.getByTestId('selection-box')).toHaveCount(1);
   await page.getByRole('tab', { name: 'Hiệu ứng' }).click();
   await page.getByRole('button', { name: 'Bay vào', exact: true }).click();
@@ -195,9 +196,9 @@ test('adds emphasis, motion-path and exit effects from the pane, changes them, s
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/slide');
   await openDeck(page, bullets);
-  await clickSlide(page, 0.48, 0.3);
+  await clickSlide(page, 0.3, 0.15);
   await expect(page.getByTestId('selection-box')).toHaveCount(1);
-  await page.getByRole('tab', { name: 'Hiệu ứng' }).click();
+  await openPane(page);
   await page.getByRole('button', { name: 'Bay vào', exact: true }).click();
   await expect(page.getByTestId('anim-item-0')).toBeVisible();
   // Emphasis: spin, then grow 200 %; a motion path; the title leaves with a checkerboard.
@@ -212,7 +213,7 @@ test('adds emphasis, motion-path and exit effects from the pane, changes them, s
   await expect(page.getByTestId('anim-effect-3')).toHaveValue('checkerboard');
 
   await saveAndReopen(page, 'effects.pptx');
-  await page.getByRole('tab', { name: 'Hiệu ứng' }).click();
+  await openPane(page);
   await expect(page.getByTestId('anim-effect-0')).toHaveValue('flyIn');
   await expect(page.getByTestId('anim-effect-1')).toHaveValue('growShrink');
   await expect(page.getByTestId('anim-dir-1')).toHaveValue('200');
@@ -239,29 +240,29 @@ test('repeats an effect, starts one from a trigger shape, copies effects with th
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/slide');
   await openDeck(page, bullets);
-  await page.getByRole('tab', { name: 'Hiệu ứng' }).click();
+  await openPane(page);
   // The title flies in twice.
-  await clickSlide(page, 0.48, 0.3);
+  await clickSlide(page, 0.3, 0.15);
   await expect(page.getByTestId('selection-box')).toHaveCount(1);
   await page.getByRole('button', { name: 'Bay vào', exact: true }).click();
   await page.getByTestId('anim-repeat-0').selectOption('2');
   await expect(page.getByTestId('anim-repeat-0')).toHaveValue('2');
   // The body spins when the title is clicked.
-  await clickSlide(page, 0.5, 0.62);
+  await clickSlide(page, 0.3, 360 / 540);
   await expect(page.getByTestId('selection-box')).toHaveCount(1);
   await page.getByTestId('anim-add').selectOption('emph:spin');
   await expect(page.getByTestId('anim-item-1')).toBeVisible();
   await page.getByTestId('anim-trigger-shape-1').selectOption({ index: 1 });
   await expect(page.getByTestId('anim-trigger-shape-1')).not.toHaveValue('0');
   // Painter: the title's fly-in copied onto the body.
-  await clickSlide(page, 0.48, 0.3);
+  await clickSlide(page, 0.3, 0.15);
   await page.getByTestId('anim-painter').click();
-  await clickSlide(page, 0.5, 0.62);
+  await clickSlide(page, 0.3, 360 / 540);
   await expect(page.getByTestId('anim-item-2')).toBeVisible();
   await expect(page.getByTestId('anim-effect-2')).toHaveValue('flyIn');
 
   await saveAndReopen(page, 'triggers.pptx');
-  await page.getByRole('tab', { name: 'Hiệu ứng' }).click();
+  await openPane(page);
   await expect(page.getByTestId('anim-repeat-0')).toHaveValue('2');
   await expect(page.getByTestId('anim-effect-2')).toHaveValue('spin');
   await expect(page.getByTestId('anim-trigger-shape-2')).not.toHaveValue('0');

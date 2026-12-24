@@ -32,14 +32,15 @@ test('moves a shape, edits its text in Vietnamese, saves .pptx and reopens it', 
   // Select the title placeholder (centre of the title area of the title slide).
   const overlay = page.getByTestId('slide-overlay');
   const o = (await overlay.boundingBox())!;
-  await page.mouse.click(o.x + o.width * 0.48, o.y + o.height * 0.3);
+  await page.mouse.click(o.x + o.width * 0.3, o.y + o.height * 0.15);
   await expect(page.getByTestId('selection-box')).toHaveCount(1);
   await expect(page.getByTestId('handle-se')).toBeVisible();
   const before = await selectionBox(page);
 
   // Drag it down-right; the drag shows a preview and moves the shape on release.
-  const sx = before.x + before.width / 2;
-  const sy = before.y + before.height / 2;
+  // By its edge: a press inside is for the text.
+  const sx = before.x + before.width / 4;
+  const sy = before.y;
   await page.mouse.move(sx, sy);
   await page.mouse.down();
   await page.mouse.move(sx + 40, sy + 30, { steps: 4 });
@@ -79,7 +80,7 @@ test('moves a shape, edits its text in Vietnamese, saves .pptx and reopens it', 
   // Reopen the saved file: the shape is at its new place with the new text.
   await page.reload();
   await openDeck(page, saved);
-  await page.mouse.click(after.x + after.width / 2, after.y + after.height / 2);
+  await page.mouse.click(after.x + after.width / 4, after.y + 1);
   const again = await selectionBox(page);
   expect(Math.abs(again.x - after.x)).toBeLessThan(2);
   expect(Math.abs(again.y - after.y)).toBeLessThan(2);

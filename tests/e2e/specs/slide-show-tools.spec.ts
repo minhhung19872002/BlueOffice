@@ -110,7 +110,7 @@ test('custom shows play in their order, links start them and come back, setup ro
 
   // The title of slide 1 links to the custom show (coming back afterwards).
   await page.getByTestId('thumb-1').click();
-  await clickSlide(page, 0.48, 0.3);
+  await clickSlide(page, 0.3, 0.15);
   await expect(page.getByTestId('selection-box')).toHaveCount(1);
   await slideShowTab(page);
   await command(page, 'show.linkCustom');

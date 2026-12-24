@@ -85,7 +85,7 @@ test('a slide link, an action button and a web link that asks first', async ({ p
   await expect(page.getByTestId('slide-status')).toHaveText('Slide 1 / 3');
 
   // Slide 1: the title links to slide 3 (Insert › Link › place in this deck).
-  await clickSlide(page, 0.48, 0.3);
+  await clickSlide(page, 0.3, 0.15);
   await expect(page.getByTestId('selection-box')).toHaveCount(1);
   await insertTab(page);
   await command(page, 'insert.link');

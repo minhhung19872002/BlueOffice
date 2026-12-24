@@ -629,7 +629,11 @@ nameWindow();
 render();
 void (async () => {
   await loadSettings();
+  // A window for a new document (Ctrl+N) or an AutoRecover copy shows it at once.
+  if (view === 'blank' && query.get('new') === '1') showEditor(shellApp, null);
+  else if (view === 'blank' && query.has('recover')) showEditor(shellApp, null, withFile(null));
   // Started for a file or a deep link: the editor appears when it is opened; else the Start screen.
-  if (view === 'blank' && (forceStart || !(await base.shell.hasLaunchRequest?.()))) showStart();
+  else if (view === 'blank' && (forceStart || !(await base.shell.hasLaunchRequest?.())))
+    showStart();
   void autoCheckUpdates().catch(() => {});
 })();

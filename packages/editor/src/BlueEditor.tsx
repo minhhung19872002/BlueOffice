@@ -1078,9 +1078,18 @@ function EditorInner({
     [platform, store, fail, loaded, slots],
   );
 
+  /** Text typed since the last autosave is kept too when another document takes the place. */
+  const keepChanges = useCallback(async () => {
+    const s = store.getState();
+    if (!s.doc || !s.edit?.modified) return;
+    await controller.current?.idle();
+    await slots.write(s.doc.name, await platform.engine.saveDocx());
+  }, [platform, store, slots]);
+
   const newDocument = useCallback(async () => {
     try {
       await platform.engine.init();
+      await keepChanges();
       stored.current = null;
       openedBytes.current = null;
       templateFile.current = null;
@@ -1113,7 +1122,7 @@ function EditorInner({
     } catch (e) {
       fail('errors.open', e);
     }
-  }, [platform, t, fail, loaded, slots]);
+  }, [platform, t, fail, loaded, slots, keepChanges]);
 
   // Keep the latest openFile without re-creating the view.
   const openFileRef = useRef(openFile);
@@ -1747,7 +1756,7 @@ function EditorInner({
 
   /**
    * Open a copy without losing the open document: in its place only when that is an empty new
-   * one, else in a window of its own. The desktop windows share one engine, so there the
+   * one, else in a window of its own. A page embedded in a host has no other window: there the
    * changes of the open document are asked about first.
    */
   const restore = useCallback(
@@ -1756,14 +1765,18 @@ function EditorInner({
       const unsaved = !!s.edit?.modified || s.recovered;
       const untouched = !unsaved && !stored.current && !openedBytes.current;
       if (!s.doc || untouched) return restoreHere(copy);
-      if (platform.kind === 'web' && window.parent === window) {
+      if (platform.kind === 'desktop') {
+        const q = new URLSearchParams({ app: 'doc', start: '1', [RECOVER_PARAM]: copy.id });
+        return platform.window.openNew(`?${q.toString()}`).catch((e) => fail('errors.open', e));
+      }
+      if (window.parent === window) {
         const q = new URLSearchParams({ [RECOVER_PARAM]: copy.id });
         return platform.window.openNew(`${window.location.pathname}?${q.toString()}`);
       }
       if (!unsaved) return restoreHere(copy);
       setRestoring(copy);
     },
-    [platform, store, restoreHere],
+    [platform, store, restoreHere, fail],
   );
   useEffect(() => {
     restoreRef.current = restore;
@@ -1907,14 +1920,28 @@ function EditorInner({
     };
     const f = (s: EditorState) => s.edit?.format;
 
-    r.register({ id: 'file.new', shortcut: 'Ctrl+N', run: newDocument });
+    r.register({
+      id: 'file.new',
+      shortcut: 'Ctrl+N',
+      // On the desktop every document has its own window.
+      run: async (s) => {
+        if (platform.kind !== 'desktop' || !s.doc) return newDocument();
+        try {
+          await platform.window.openNew('?app=doc&start=1&new=1');
+        } catch (e) {
+          fail('errors.open', e);
+        }
+      },
+    });
     r.register({
       id: 'file.open',
       shortcut: 'Ctrl+O',
       run: async () => {
         try {
           const doc = await platform.storage.open();
-          if (doc) await openFile({ name: doc.ref.name, path: doc.ref.id, bytes: doc.bytes }, doc);
+          if (!doc) return;
+          await keepChanges();
+          await openFile({ name: doc.ref.name, path: doc.ref.id, bytes: doc.bytes }, doc);
         } catch (e) {
           fail('errors.open', e);
         }
@@ -4501,6 +4528,7 @@ function EditorInner({
     activeView,
     sampleUrl,
     openFile,
+    keepChanges,
     newDocument,
     fail,
     i18nInstance,

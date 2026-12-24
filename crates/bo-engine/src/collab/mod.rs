@@ -1470,6 +1470,9 @@ impl Engine {
 
     /// After a local command: the change to share and the selection.
     pub(crate) fn collab_after_edit(&mut self) -> Option<CollabOut> {
+        if self.collab_hold {
+            return None;
+        }
         let s = self.session.as_ref()?;
         let c = self.collab.as_mut()?;
         let doc = s.doc();
@@ -1513,6 +1516,7 @@ impl Engine {
     /// edits and collaborative undo/redo. Not part of the local history.
     #[allow(clippy::too_many_lines)]
     pub fn collab_apply(&mut self, change: &CollabChange) -> crate::Result<EditResult> {
+        let extra = self.extra_ranges();
         let s = self.session.as_ref().ok_or(EngineError::NoDocument)?;
         let c = self
             .collab
@@ -1544,6 +1548,16 @@ impl Engine {
                 c.cell_pos(doc, sel.focus, &paths),
             )
         };
+        // Further selected ranges follow the text; one in a table cell has no place in the
+        // shared body, and the set ends.
+        let in_body = |p: Pos| paths.get(p.para).is_some_and(|path| path.len() == 2);
+        let mut ranges: Vec<(u32, u32)> = Vec::new();
+        if !was_joining && extra.iter().all(|r| in_body(r.anchor) && in_body(r.focus)) {
+            ranges.extend(extra.iter().map(|r| {
+                let (a, b) = r.ordered();
+                (c.index_of(doc, a, &paths), c.index_of(doc, b, &paths))
+            }));
+        }
         // Shared definitions and table structure.
         let mut touched: BTreeSet<String> = BTreeSet::new();
         let mut tables_hit: BTreeSet<String> = BTreeSet::new();
@@ -1599,6 +1613,10 @@ impl Engine {
             if !was_joining {
                 anchor = transform_index(anchor, d);
                 focus = transform_index(focus, d);
+                for (a, b) in &mut ranges {
+                    *a = transform_index(*a, d);
+                    *b = transform_index(*b, d);
+                }
             }
         }
         // Tables whose structure or cells changed are rebuilt.
@@ -1805,11 +1823,22 @@ impl Engine {
             anchor: place(&cell_anchor, anchor),
             focus: place(&cell_focus, focus),
         };
+        // A range whose text a co-author deleted is gone.
+        let ranges: Vec<Selection> = ranges
+            .iter()
+            .filter(|(a, b)| a < b)
+            .map(|&(a, b)| Selection {
+                anchor: c.pos_of(doc, a, &paths),
+                focus: c.pos_of(doc, b, &paths),
+            })
+            .collect();
         s.set_selection(selection);
         c.version = s.version();
+        self.keep_ranges(ranges);
         self.goal_x = None;
         let dirty = self.relayout()?;
-        self.collab_result(Some(dirty), error)
+        let r = self.collab_result(Some(dirty), error)?;
+        Ok(self.with_ranges(r))
     }
     fn collab_result(
         &mut self,

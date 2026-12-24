@@ -74,6 +74,7 @@ pub mod print;
 pub mod proof;
 pub mod proof_text;
 pub mod props;
+mod ranges;
 pub mod review;
 pub mod security;
 mod security_cmd;
@@ -418,6 +419,10 @@ pub struct Engine {
     typing_runs: bool,
     /// Block (column) selection of the main text (BlueDoc round 9).
     block: Option<block_sel::BlockSel>,
+    /// Further selected ranges of the main text (Ctrl+drag).
+    ranges: Option<ranges::RangeSet>,
+    /// A command of several steps runs: it is shared with the co-authors as a whole.
+    collab_hold: bool,
     /// The last correction made as you type (AutoCorrect learns when it is undone).
     ac_last: Option<ac_learn::LastCorrection>,
     /// Smart cut and paste is switched off (BlueDoc round 10; on by default).

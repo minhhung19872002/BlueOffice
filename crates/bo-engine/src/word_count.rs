@@ -138,9 +138,12 @@ impl crate::Engine {
                 count_blocks(blocks, true, &mut document);
             }
         }
-        let selection = (!s.selection().is_collapsed()).then(|| {
+        let ranges = self.selected_ranges();
+        let selection = (!ranges.is_empty()).then(|| {
             let mut c = Counts::default();
-            count_blocks(&s.selected_blocks(), notes, &mut c);
+            for r in ranges {
+                count_blocks(&s.blocks_of(r), notes, &mut c);
+            }
             c
         });
         let mut r = self.query_result()?;

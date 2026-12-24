@@ -1402,6 +1402,23 @@ pub enum Command {
         /// How the corner moves.
         motion: Motion,
     },
+    /// Select more text besides the present selection (Ctrl+drag): starts a further range at a
+    /// point; `dragTo` extends it.
+    AddRange {
+        /// 0-based page index.
+        page: usize,
+        /// Horizontal position in points from the page's left edge.
+        x: f32,
+        /// Vertical position in points from the page's top edge.
+        y: f32,
+    },
+    /// Select several ranges of the main text; the last one is where typing goes.
+    SelectRanges {
+        /// The ranges, in any order.
+        ranges: Vec<Selection>,
+    },
+    /// Select all text of the main text with the formatting of the text at the selection.
+    SelectSimilar,
     /// End the block selection (Esc).
     BlockClear,
     /// Drag-and-drop of the selected main text: move it to `to`, or copy it there (Ctrl held).
@@ -1453,6 +1470,9 @@ pub struct EditResult {
     pub caret: Option<CaretRect>,
     /// Highlight rectangles of a range selection.
     pub rects: Vec<SelRect>,
+    /// Every selected range in document order, when there are several.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub ranges: Vec<Selection>,
     /// Pages whose display list changed (all pages after a page-count change).
     pub dirty: Vec<usize>,
     /// Ribbon formatting state at the selection.
@@ -2138,6 +2158,9 @@ impl crate::Engine {
                     // Handled outside the session (view options, merge state).
                     Command::State
                     | Command::BlockSelect { .. }
+                    | Command::AddRange { .. }
+                    | Command::SelectRanges { .. }
+                    | Command::SelectSimilar
                     | Command::BlockMove { .. }
                     | Command::BlockClear
                     | Command::MoveText { .. }
@@ -3235,6 +3258,7 @@ impl crate::Engine {
             selection: sel,
             caret: nav::caret_rect(layout, sel.focus),
             rects: nav::selection_rects(layout, sel),
+            ranges: Vec::new(),
             dirty,
             format: s.format_state(),
             modified: self.is_modified(),

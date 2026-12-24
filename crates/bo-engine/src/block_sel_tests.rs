@@ -1,4 +1,5 @@
 use super::*;
+use bo_edit::CharFormat;
 
 /// Three equal lines "abcdef" with the caret after the first "a".
 fn engine() -> Engine {

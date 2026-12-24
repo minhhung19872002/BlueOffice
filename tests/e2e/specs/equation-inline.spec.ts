@@ -216,6 +216,7 @@ test('an equation the in-place editor cannot keep is selected, not rewritten', a
   await expect(page.getByTestId('bo-math-zone')).toHaveCount(0);
   await expect(page.locator('.bo-sel')).toHaveCount(1);
   // Typing does not replace or rewrite it.
+  await expect(page.getByTestId('status-words')).toHaveText(/^0 \/ \d+ từ$/);
   const words = await page.getByTestId('status-words').textContent();
   await page.keyboard.type('q');
   await expect(page.getByTestId('bo-math-zone')).toHaveCount(0);

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { openDocMenu, runDocCommand } from './docRibbon';
+import { docCommand, openDocMenu, runDocCommand } from './docRibbon';
 
 // Track changes for table structure, headers/footers, notes and floating pictures,
 // and footnotes edited in place (ECMA-376 Part 1, §17.13.5, §17.11).
@@ -26,8 +26,11 @@ async function openCorpus(page: Page, name: string) {
 
 async function trackOn(page: Page) {
   await page.getByRole('tab', { name: 'Xem lại' }).click();
-  await cmd(page, 'review.trackChanges').click();
-  await expect(cmd(page, 'review.trackChanges')).toHaveAttribute('aria-pressed', 'true');
+  await runDocCommand(page, 'review.trackChanges');
+  await expect(await docCommand(page, 'review.trackChanges')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
 }
 
 async function reviewPane(page: Page) {

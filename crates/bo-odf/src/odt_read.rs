@@ -61,8 +61,6 @@ fn drop_cap_def(e: &Element) -> Option<DropCapDef> {
 #[derive(Debug, Clone, Default)]
 struct StyleDef {
     parent: Option<String>,
-    /// A common style (`office:styles`), one the user sees; else an automatic one.
-    common: bool,
     /// §19 style:display-name.
     display: Option<String>,
     /// §19 style:next-style-name.
@@ -420,7 +418,6 @@ impl Styles {
                 }
                 let def = StyleDef {
                     parent: e.attr(STYLE, "parent-style-name").map(str::to_owned),
-                    common,
                     display: e.attr(STYLE, "display-name").map(str::to_owned),
                     next: e.attr(STYLE, "next-style-name").map(str::to_owned),
                     para: e

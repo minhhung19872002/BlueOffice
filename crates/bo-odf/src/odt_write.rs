@@ -1741,25 +1741,17 @@ impl Ctx<'_> {
             }
         }
         // §5.1.2 text:h (a paragraph with an outline level), §5.1.3 text:p
-        let tag = match eff.outline_level.filter(|l| *l < 9) {
-            Some(l) => {
-                let l = l + 1;
-                out.push_str(&format!(
-                    r#"<text:h text:style-name="{}P{}" text:outline-level="{l}">"#,
-                    self.prefix,
-                    idx + 1
-                ));
-                "</text:h>"
-            }
-            None => {
-                out.push_str(&format!(
-                    r#"<text:p text:style-name="{}P{}">"#,
-                    self.prefix,
-                    idx + 1
-                ));
-                "</text:p>"
-            }
-        };
+        let (tag, level) = eff
+            .outline_level
+            .filter(|l| *l < 9)
+            .map_or(("p", String::new()), |l| {
+                ("h", format!(r#" text:outline-level="{}""#, l + 1))
+            });
+        out.push_str(&format!(
+            r#"<text:{tag} text:style-name="{}P{}"{level}>"#,
+            self.prefix,
+            idx + 1
+        ));
         let notes: Vec<String> = p
             .runs
             .iter()
@@ -1885,7 +1877,7 @@ impl Ctx<'_> {
                 changes: &changes,
             },
         );
-        out.push_str(tag);
+        out.push_str(&format!("</text:{tag}>"));
     }
 
     /// Change marks of a paragraph's runs (§5.5.7–§5.5.9): `text:change-start` /

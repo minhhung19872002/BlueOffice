@@ -3260,7 +3260,8 @@ function EditorInner({
     });
     r.register({
       id: 'mailings.highlightFields',
-      isEnabled: hasDoc,
+      // On stays reachable, to turn the shading off again.
+      isEnabled: (s) => hasData(s) || s.highlightFields,
       isChecked: (s) => s.highlightFields,
       run: async (s) => {
         const on = !s.highlightFields;

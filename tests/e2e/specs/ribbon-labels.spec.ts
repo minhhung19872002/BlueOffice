@@ -339,6 +339,9 @@ test('Mailings first and last record previews', async ({ page }) => {
   await page.getByTestId('new-document').click();
   await expect(page.getByTestId('caret')).toBeVisible();
   await page.getByRole('tab', { name: 'Mailings', exact: true }).click();
+  // Without a recipient list there are no merge fields to highlight.
+  const highlight = page.locator('[data-command="mailings.highlightFields"]').first();
+  await expect(highlight).toHaveAttribute('aria-disabled', 'true');
   const chooser = page.waitForEvent('filechooser');
   await page.locator('[data-command="mailings.selectRecipients"]').first().click();
   await (
@@ -348,6 +351,7 @@ test('Mailings first and last record previews', async ({ page }) => {
     mimeType: 'text/csv',
     buffer: Buffer.from('Name\nAlice\nBob\nCarol\n'),
   });
+  await expect(highlight).toHaveAttribute('aria-disabled', 'false');
   await page.getByTestId('merge-field').filter({ hasText: 'Name' }).click();
   const record = page.getByTestId('merge-record');
   await page.locator('[data-command="mailings.lastRecord"]').first().click();
@@ -864,6 +868,10 @@ test('Table styles and style options restyle the table', async ({ page }) => {
   const before = await shot();
   await page.getByTestId('table-styles').click();
   await expect(page.locator('[data-table-look]')).toHaveCount(8);
+  await expect(page.locator('[data-table-look]').first()).toHaveAttribute(
+    'data-table-look',
+    'grid',
+  );
   await page.locator('[data-table-look="gridBlue"]').click();
   await expect.poll(async () => (await shot()).equals(before)).toBe(false);
   const blue = await shot();

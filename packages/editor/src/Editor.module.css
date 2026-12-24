@@ -687,6 +687,10 @@
 .penControls select {
   min-height: 24px;
   max-width: 120px;
+  border: 1px solid var(--bo-border);
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
 }
 
 .penColor {

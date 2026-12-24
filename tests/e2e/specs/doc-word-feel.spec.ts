@@ -39,6 +39,8 @@ async function draw(page: Page, box: [number, number, number, number], textBox =
     await page.locator('[data-shape-preset="rect"]').click();
   }
   await drag(page, ...box);
+  // The new shape opens its tab.
+  await expect(tab(page, 'Shape Format')).toHaveAttribute('aria-selected', 'true');
 }
 
 const noCaret = (page: Page) =>

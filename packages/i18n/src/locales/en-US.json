@@ -18568,12 +18568,12 @@
     "label": "Table styles",
     "options": "Table style options",
     "optionNames": {
-      "headerRow": "Header row",
-      "firstColumn": "First column",
-      "totalRow": "Total row",
-      "lastColumn": "Last column",
-      "bandedRows": "Banded rows",
-      "bandedColumns": "Banded columns"
+      "headerRow": "Header Row",
+      "firstColumn": "First Column",
+      "totalRow": "Total Row",
+      "lastColumn": "Last Column",
+      "bandedRows": "Banded Rows",
+      "bandedColumns": "Banded Columns"
     },
     "looks": {
       "plain": "Plain",
@@ -18590,7 +18590,7 @@
     "pen": "Border pen",
     "lineStyle": "Line style",
     "lineWeight": "Line weight",
-    "penColor": "Pen color",
+    "penColor": "Pen Color",
     "borders": "Borders",
     "presets": {
       "bottom": "Bottom border",

@@ -1394,7 +1394,10 @@ pub fn draw_chart_masked(
     if fmt.classic {
         look.use_classic(fmt);
     }
-    look.page = !fmt.classic && !framed;
+    // Extended charts (waterfall, funnel, treemap…) keep narrow margins and their plot right under
+    // the title on a page as well (measured).
+    let extended = chart.plots.first().is_some_and(|p| p.kind.is_ex());
+    look.page = !fmt.classic && !framed && !extended;
     let ink = look.text;
     let mut text = |t: &str, r: [f64; 4], a: Align, size: f64, c: Rgba, out: &mut Vec<Command>| {
         let c = if c == TEXT { ink.unwrap_or(c) } else { c };
@@ -1536,7 +1539,8 @@ fn draw_body(
             [0.0, top, w, top + th],
             Align::Center,
             // The title's own size, else 14 pt over 9 pt labels on sheets.
-            look.title_font.unwrap_or(font * 14.0 / 9.0),
+            look.title_font
+                .unwrap_or(font * if framed { 14.0 / 9.0 } else { 1.35 }),
             TEXT,
             out,
         );

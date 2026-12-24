@@ -470,3 +470,91 @@ fn replace_with_formatting() {
     );
     assert_eq!(texts(&s)[1], "no \u{a7}1\u{b6}");
 }
+
+/// "Tracked: " and "inserted" in a run of its own with the properties `f` sets.
+fn two_runs(f: impl FnOnce(&mut bo_model::RunProps)) -> Session {
+    let mut props = bo_model::RunProps::default();
+    f(&mut props);
+    let mut d = doc(&["Tracked: "]);
+    if let Some(Block::Paragraph(p)) = d.sections[0].blocks.first_mut() {
+        p.runs.push(Run {
+            props,
+            content: vec![RunContent::Text("inserted".into())],
+        });
+    }
+    Session::new(d)
+}
+
+fn runs(s: &Session) -> Vec<(String, bo_model::RunProps)> {
+    let Some(Block::Paragraph(p)) = s.doc().sections[0].blocks.first() else {
+        panic!("paragraph expected");
+    };
+    p.runs
+        .iter()
+        .map(|r| {
+            let text = r.content.iter().filter_map(|c| match c {
+                RunContent::Text(t) => Some(t.as_str()),
+                _ => None,
+            });
+            (text.collect(), r.props.clone())
+        })
+        .collect()
+}
+
+fn by_ana() -> bo_model::RevMark {
+    bo_model::RevMark {
+        info: bo_model::RevisionInfo {
+            id: 7,
+            author: "Ana".into(),
+            date: None,
+        },
+        moved: false,
+    }
+}
+
+/// New text looks like the first character it replaces: format, link and tracked insertion.
+#[test]
+fn replaced_text_keeps_the_run_of_its_first_character() {
+    type Set = fn(&mut bo_model::RunProps);
+    let cases: [Set; 3] = [
+        |r| r.bold = Some(true),
+        |r| r.link = Some("https://example.com/".into()),
+        |r| r.ins = Some(by_ana()),
+    ];
+    for set in cases {
+        let before = runs(&two_runs(set));
+        // Find and replace, on the first character and over the whole run.
+        let mut s = two_runs(set);
+        let m = s.find("i", &PLAIN).unwrap()[0];
+        s.replace(m, "i").unwrap();
+        assert_eq!(runs(&s), before);
+        assert_eq!(s.replace_all("inserted", &PLAIN, "added").unwrap(), 1);
+        assert_eq!(runs(&s)[1], ("added".to_owned(), before[1].1.clone()));
+        // Typing over the first character.
+        let mut s = two_runs(set);
+        s.set_selection(Selection {
+            anchor: Pos::new(0, 9),
+            focus: Pos::new(0, 10),
+        });
+        s.insert_text("I").unwrap();
+        assert_eq!(runs(&s)[1], ("Inserted".to_owned(), before[1].1.clone()));
+        assert_eq!(runs(&s).len(), 2);
+        assert!(s.undo());
+        assert_eq!(runs(&s), before);
+    }
+}
+
+/// With tracking on, the replacement is the reviewer's own change of Ana's insertion.
+#[test]
+fn tracked_replacement_of_an_insertion_has_its_own_author() {
+    let mut s = two_runs(|r| r.ins = Some(by_ana()));
+    s.set_author("Binh");
+    s.set_track_changes(true);
+    let m = s.find("i", &PLAIN).unwrap()[0];
+    s.replace(m, "I").unwrap();
+    let got = runs(&s);
+    let new = got.iter().find(|r| r.0 == "I").unwrap();
+    assert_eq!(new.1.ins.as_ref().unwrap().info.author, "Binh");
+    let rest = got.iter().find(|r| r.0 == "nserted").unwrap();
+    assert_eq!(rest.1.ins.as_ref().unwrap().info.author, "Ana");
+}

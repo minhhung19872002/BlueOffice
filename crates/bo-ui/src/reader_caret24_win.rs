@@ -145,6 +145,7 @@ impl ReaderWindow {
             let at = i + usize::from(px > f32::midpoint(r[0], r[2]));
             self.caret24.place = Some(Place { doc, page, at });
             self.caret24.from = at;
+            self.caret24.off = false;
         }
     }
 
@@ -251,7 +252,7 @@ impl ReaderWindow {
 
     /// Page text is drawn with smooth edges (Setup Assistant can turn it off).
     pub fn text_smooth(&self) -> bool {
-        !self.prefs6.prefs.access.rough
+        self.prefs6.prefs.access.smooth_text
     }
 
     /// Reading aloud asks for the reading options first: the document has no tags.

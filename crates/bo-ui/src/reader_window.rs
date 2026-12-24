@@ -1773,7 +1773,7 @@ impl ReaderWindow {
     fn control_at(&self, x: f32, y: f32) -> Option<Control> {
         self.controls
             .iter()
-            .find(|c| !matches!(c.kind, Kind::Sep) && inside(c.r, x, y))
+            .find(|c| !matches!(c.kind, Kind::Sep) && inside(self.hit_box24(c), x, y))
             .copied()
     }
 

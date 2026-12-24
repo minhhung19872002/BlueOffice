@@ -1172,3 +1172,31 @@ trên trang và trên hình thu nhỏ, cột trái của trang File: cùng lện
 | Form › Form to sheet | Append to an Existing Sheet, Combine Forms | thiếu Append |
 | Protect › Sign & Certify | Place Signature, Sign Document, Digital IDs, Trusted Certificates | chỉ Place Signature |
 | Share › Email | Current Tab, All Open Tabs | gửi ngay một tệp |
+
+### Đã làm trong vòng này
+
+Menu có hình và menu con như bảng trên: thẻ tài liệu (chuột phải), Drawing (thêm Cloud), Measure (Area of Circle), Zoom / Page Fit /
+Rotate, Read, View Setting, Export, Manage Comments, Form to sheet (Append), Email (tệp này / mọi tệp đang mở). Bảng con dấu
+Dynamic / Standard / Sign Here / của tôi / hay dùng; tạo, tạo dấu động, quản lý, dán ảnh. Thanh trạng thái hiện, tự ẩn, ẩn.
+Con trỏ chữ trong trang (mũi tên, Home / End, Ctrl, Shift để chọn), chữ không khử răng cưa, mở lại đúng trang xem lần trước
+(Preferences › Documents; mặc định **bật**, bản đối chiếu mặc định tắt). Con trỏ chữ bật ở Preferences › Accessibility, khử răng cưa ở
+Page Display › Smooth text (trước đây xám). Dòng đang chọn trong menu tô nền sau hình `#D8DBE5` như bản đối chiếu, không còn khung và dấu
+tích. Hình là nét vẽ riêng.
+
+Lỗi thấy khi mở ứng dụng, đã sửa: mũi tên cạnh nút Split không bấm được (vùng bấm dừng ở mép nút, cả BlueEditor); hình Rotate Left và
+Rotate Right bị đổi chỗ (cả BlueEditor); menu Zoom thiếu đường kẻ.
+
+Đã thử trong ứng dụng: đặt con dấu, ẩn thanh trạng thái, menu con, mở lại trang cuối, con trỏ chữ bằng phím mũi tên, tắt khử răng cưa
+(vùng chữ còn 5 màu thay vì 475). Chỉ có test tự động, chưa thấy trong ứng dụng: chọn chữ bằng Shift + mũi tên, gửi thư mọi tệp đang mở.
+
+### Còn khác
+
+| Chỗ | Lý do |
+|---|---|
+| Nhóm thẻ ngang / dọc, Print All Tabs | chưa có |
+| Protect: Digital IDs, Trusted Certificates | chưa có |
+| Bảng Digital Signatures và Articles | chưa có |
+| View › Read › "Activate Read" | chế độ riêng của bản đối chiếu, chưa làm |
+| Form › Combine Forms | bản đối chiếu chọn thư mục, ta chọn tệp |
+| Export comments | ta giữ thêm dòng XFDF |
+| "Add a place" và các mục trực tuyến | không làm |

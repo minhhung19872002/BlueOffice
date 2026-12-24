@@ -55,7 +55,7 @@ impl Setup20 {
                 self.access.tint = f.pick("tint20");
                 self.access.required = f.pick("req20");
                 self.fields = on("fields20");
-                self.access.rough = on("rough24");
+                self.access.smooth_text = !on("rough24");
                 self.access.caret = on("caret24");
             }
             Screen::Order => {
@@ -137,7 +137,7 @@ impl EditorWindow {
             .with("tint20", Val::Pick(a.tint))
             .with("req20", Val::Pick(a.required))
             .with("reopen20", Val::Pick(usize::from(a.reopen)))
-            .with("rough24", Val::Pick(usize::from(a.rough)))
+            .with("rough24", Val::Pick(usize::from(!a.smooth_text)))
             .with("caret24", Val::Pick(usize::from(a.caret)))
             .with("ask24", Val::Pick(usize::from(a.ask_untagged)))
     }

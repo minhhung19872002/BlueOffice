@@ -190,8 +190,7 @@ impl ReaderWindow {
                 dim,
             })
             .collect();
-        // The tick takes the icon's place.
-        let icons = rows.iter().map(|r| if r.3 { None } else { r.2 }).collect();
+        let icons = rows.iter().map(|r| r.2).collect();
         let arrows = rows.iter().map(|r| r.0.starts_with(SUB24)).collect();
         (items, icons, arrows)
     }
@@ -208,6 +207,7 @@ impl ReaderWindow {
         Menu::open_with(items, r, self.size, self.scale, look)
             .with_decor(icons, seps)
             .with_arrows(arrows, self.theme.hover)
+            .with_check_fill(bo_render::Rgba(216, 219, 229, 255))
             .with_icon_fn(crate::reader_icons::menu_icon)
     }
 
@@ -847,6 +847,10 @@ impl ReaderWindow {
                 .cloned(),
         );
         self.menu_icons14(items, r, "menu.zoom", &["zoom", "zoomOut"]);
+        self.menu = self
+            .menu
+            .take()
+            .map(|(m, id)| (m.with_separators(vec![2]), id));
     }
 
     /// The page's content across the whole view: the empty margins stay outside.

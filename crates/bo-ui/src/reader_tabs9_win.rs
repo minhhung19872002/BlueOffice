@@ -86,6 +86,21 @@ impl ReaderWindow {
 
     /// A small button that opens a menu carries a drop-down arrow right of it, like the
     /// reference's page display options (BlueReader).
+    fn small_arrow24(&self, id: &str) -> bool {
+        id.starts_with("menu.")
+            && !matches!(id, "menu.findMore19" | "menu.docTabs18")
+            && (self.profile.is_none() || id == "menu.split")
+    }
+
+    /// Where a control takes the pointer: a small button's arrow stands outside its box.
+    pub(crate) fn hit_box24(&self, c: &super::Control) -> [f32; 4] {
+        let [x, y, w, h] = c.r;
+        if matches!(c.kind, Kind::Small(_)) && self.small_arrow24(c.id) {
+            return [x, y, w + self.px(8.0), h];
+        }
+        c.r
+    }
+
     pub(crate) fn paint_small_arrow9(
         &self,
         p: &mut dyn crate::Painter,
@@ -93,10 +108,7 @@ impl ReaderWindow {
         r: [f32; 4],
         ink: bo_render::Rgba,
     ) {
-        if !id.starts_with("menu.")
-            || matches!(id, "menu.findMore19" | "menu.docTabs18")
-            || (self.profile.is_some() && id != "menu.split")
-        {
+        if !self.small_arrow24(id) {
             return;
         }
         let a = (2.4 * self.scale).round();

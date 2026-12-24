@@ -38,13 +38,19 @@ use Row::{Grey as G, Live as L};
 pub(super) const CATS: [(&str, &[Group]); 26] = [
     (
         "pdfPrefs12.cAccessibility",
-        &[Group {
-            title: "pdfPrefs12.gColors",
-            rows: &[
-                G("pdfPrefs12.oReplaceColors", GC(false)),
-                G("pdfPrefs12.oHighContrast", GC(false)),
-            ],
-        }],
+        &[
+            Group {
+                title: "pdfPrefs12.gColors",
+                rows: &[
+                    G("pdfPrefs12.oReplaceColors", GC(false)),
+                    G("pdfPrefs12.oHighContrast", GC(false)),
+                ],
+            },
+            Group {
+                title: "pdfPrefs12.gKeyboard24",
+                rows: &[L("showCaret")],
+            },
+        ],
     ),
     (
         "pdfPrefs12.cCommenting",
@@ -206,7 +212,7 @@ pub(super) const CATS: [(&str, &[Group]); 26] = [
             Group {
                 title: "pdfPrefs12.gRendering",
                 rows: &[
-                    G("pdfPrefs12.oSmoothText", GC(true)),
+                    L("oSmoothText"),
                     G("pdfPrefs12.oSmoothLine", GC(true)),
                     G("pdfPrefs12.oSmoothImages", GC(true)),
                 ],

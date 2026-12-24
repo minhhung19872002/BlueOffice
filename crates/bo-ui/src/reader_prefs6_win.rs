@@ -125,9 +125,9 @@ pub(crate) struct Access20 {
     pub required: usize,
     /// A document opens again at the page last seen.
     pub reopen: bool,
-    /// Round 24. Page text without smoothed edges; the text cursor in pages; reading aloud a
+    /// Round 24. Page text with smoothed edges; the text cursor in pages; reading aloud a
     /// document without tags asks for the options first.
-    pub rough: bool,
+    pub smooth_text: bool,
     pub caret: bool,
     pub ask_untagged: bool,
 }
@@ -169,7 +169,7 @@ impl Default for Access20 {
             tint: 0,
             required: 0,
             reopen: true,
-            rough: false,
+            smooth_text: true,
             caret: false,
             ask_untagged: false,
         }
@@ -192,7 +192,7 @@ impl Access20 {
             self.tint,
             self.required,
             u8::from(self.reopen),
-            u8::from(self.rough),
+            u8::from(!self.smooth_text),
             u8::from(self.caret),
             u8::from(self.ask_untagged)
         )
@@ -212,7 +212,7 @@ impl Access20 {
             "accTint" => self.tint = v.parse().unwrap_or(0).min(TINTS.len() - 1),
             "accRequired" => self.required = v.parse().unwrap_or(0).min(TINTS.len() - 1),
             "accReopen" => self.reopen = v != "0",
-            "accRough" => self.rough = v == "1",
+            "accRough" => self.smooth_text = v != "1",
             "accCaret" => self.caret = v == "1",
             "accAskUntagged" => self.ask_untagged = v == "1",
             _ => {}
@@ -384,8 +384,10 @@ mod prefs12;
 /// The category the dialog opens on.
 const FIRST_PAGE: usize = prefs12::FIRST;
 /// Rows drawn as check boxes.
-const CHECKS: [&str; 7] = [
+const CHECKS: [&str; 9] = [
     "restoreView",
+    "oSmoothText",
+    "showCaret",
     "smooth",
     "formsHighlight",
     "fsEscape",
@@ -398,6 +400,8 @@ const CHECKS: [&str; 7] = [
 fn check_mut<'a>(p: &'a mut Prefs, id: &str) -> Option<&'a mut bool> {
     Some(match id {
         "restoreView" => &mut p.access.reopen,
+        "oSmoothText" => &mut p.access.smooth_text,
+        "showCaret" => &mut p.access.caret,
         "smooth" => &mut p.smooth,
         "formsHighlight" => &mut p.forms_highlight,
         "fsEscape" => &mut p.fs_escape,
@@ -591,7 +595,7 @@ impl ReaderWindow {
         if !a.reopen {
             self.prefs6.prefs.places.clear();
         }
-        if a.rough != self.prefs6.prefs.access.rough {
+        if a.smooth_text != self.prefs6.prefs.access.smooth_text {
             for t in &mut self.tabs {
                 t.view.redraw_pages();
             }
@@ -938,6 +942,11 @@ impl ReaderWindow {
 
     fn prefs_ok(&mut self) {
         if let Some(d) = self.prefs6.dialog.take() {
+            if d.edit.access.smooth_text != self.text_smooth() {
+                for t in &mut self.tabs {
+                    t.view.redraw_pages();
+                }
+            }
             self.prefs6.prefs = d.edit;
             if !self.prefs6.prefs.access.reopen {
                 self.prefs6.prefs.places.clear();
@@ -1027,6 +1036,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn every_check_box_has_a_setting() {
+        for id in CHECKS {
+            let mut p = Prefs::default();
+            let before = p.clone();
+            let on = check_mut(&mut p, id).unwrap_or_else(|| panic!("{id}"));
+            *on = !*on;
+            assert_ne!(p, before, "{id}");
+            assert_eq!(Prefs::from_text(&p.to_text()), p, "{id} is kept");
+        }
+    }
+
+    #[test]
     fn preferences_round_trip_as_text() {
         let p = Prefs {
             zoom: 3,
@@ -1058,7 +1079,7 @@ mod tests {
                 tint: 3,
                 required: 4,
                 reopen: false,
-                rough: true,
+                smooth_text: false,
                 caret: true,
                 ask_untagged: true,
             },

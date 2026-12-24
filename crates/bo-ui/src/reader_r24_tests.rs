@@ -433,3 +433,22 @@ fn the_text_cursor_moves_by_keys_and_selects_with_shift() {
     let page = w.view().expect("view").selection().expect("selected").page;
     assert_eq!(page, 1);
 }
+
+#[test]
+fn the_arrow_beside_a_small_button_opens_its_menu() {
+    let mut w = reader();
+    tab(&mut w, 3);
+    let r = w.control_rect("menu.split").expect("shown");
+    click(&mut w, r[0] + r[2] + 4.0, r[1] + r[3] / 2.0);
+    assert_eq!(labels(&w).len(), 3);
+}
+
+#[test]
+fn preferences_switch_the_text_cursor_and_the_smoothing() {
+    let mut w = reader();
+    assert!(w.text_smooth());
+    w.set_preferences("accRough=1\naccCaret=1\n");
+    assert!(!w.text_smooth());
+    let kept = w.preferences();
+    assert!(kept.contains("accRough=1") && kept.contains("accCaret=1"));
+}

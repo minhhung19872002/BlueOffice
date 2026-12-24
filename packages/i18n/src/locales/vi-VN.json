@@ -14533,6 +14533,8 @@
     "wrong": "Sai mật khẩu, hãy thử lại"
   },
   "pdfPrefs12": {
+    "gKeyboard24": "Bàn phím",
+    "showCaret": "Luôn hiện con trỏ chữ trong trang",
     "restoreView": "Mở tài liệu ở trang xem lần cuối",
     "forms": "Biểu mẫu",
     "fullScreen": "Toàn màn hình",

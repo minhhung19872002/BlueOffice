@@ -14533,6 +14533,8 @@
     "wrong": "Incorrect password, try again"
   },
   "pdfPrefs12": {
+    "gKeyboard24": "Keyboard",
+    "showCaret": "Always show the text cursor in pages",
     "restoreView": "Open documents at the page last viewed",
     "forms": "Forms",
     "fullScreen": "Full Screen",

@@ -573,7 +573,8 @@ function itemsClass(g: RibbonGroup): string {
   if (g.items.some((i) => i.row)) return styles.twoRows ?? '';
   // A custom control with a size (an icon-only dropdown, a large dropdown button) sits with
   // the group's buttons and small-button columns.
-  if (g.items.some((i) => i.render && !i.size)) return styles.mixed ?? '';
+  if (g.items.some((i) => i.render && !i.size))
+    return `${styles.mixed ?? ''} ${g.grow ? (styles.growing ?? '') : ''}`.trim();
   if (g.items.length > 3 && g.items.every((i) => i.size === 'small')) return styles.compact ?? '';
   return '';
 }

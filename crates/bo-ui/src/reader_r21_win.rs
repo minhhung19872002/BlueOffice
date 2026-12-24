@@ -68,7 +68,9 @@ impl ReaderWindow {
         if let Some((d, _)) = &self.dialog {
             d.paint(p, &self.theme, self.size, true);
         }
+        self.paint_caret24(p);
         self.paint_extra_dialogs(p);
+        self.paint_stamps24(p);
         self.paint_panels8_overlay(p);
         self.paint_tip9(p);
     }

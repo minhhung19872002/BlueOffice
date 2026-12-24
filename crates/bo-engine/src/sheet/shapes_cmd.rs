@@ -876,6 +876,35 @@ mod tests {
 
     // source: ECMA-376 Part 1, §20.1.8.55 srcRect, §20.1.9.18 prstGeom.
     #[test]
+    fn a_picture_becomes_a_captioned_diagram_in_one_step() {
+        let mut e = open(&file());
+        let before = list(&mut e);
+        let cmd = json!({
+            "cmd": "picturesToSmartArt", "sheet": 0, "indexes": [0],
+            "layout": "pictureStrip", "text": "[Text]",
+        });
+        let r: Value = serde_json::from_str(&e.exec_json(&cmd.to_string()).unwrap()).unwrap();
+        assert_eq!(r["smartArt"]["items"][0]["text"], "[Text]", "{r}");
+        assert!(r["smartArt"]["items"][0]["picture"].is_string(), "{r}");
+        // The picture is gone, the diagram is there.
+        assert_eq!(list(&mut e).len(), before.len());
+        // A shape is not a picture; a diagram is made of all or nothing.
+        let n = list(&mut e)
+            .iter()
+            .position(|o| o["object"] == "shape")
+            .unwrap();
+        let bad = json!({
+            "cmd": "picturesToSmartArt", "sheet": 0, "indexes": [n],
+            "layout": "picture", "text": "[Text]",
+        });
+        assert!(e.exec_json(&bad.to_string()).is_err());
+        assert_eq!(e.wb.as_deref().unwrap().sheets[0].diagrams.len(), 1);
+        assert!(e.undo().unwrap());
+        assert_eq!(list(&mut e), before);
+        assert!(e.wb.as_deref().unwrap().sheets[0].diagrams.is_empty());
+    }
+
+    #[test]
     fn a_picture_is_cropped_styled_and_drawn_with_an_effect() {
         let mut e = open(&file());
         // The menu of the artistic effects only reads: the picture as it is, then each effect.
@@ -928,6 +957,100 @@ mod tests {
         assert!(page.contains("/xl/media/"), "{page}");
     }
 
+    /// `clrScheme` part of the theme in a saved file.
+    fn saved_theme(file: &[u8]) -> Option<String> {
+        let pkg = bo_opc::Package::read(file, &bo_opc::Limits::default()).unwrap();
+        let p = (pkg.parts().iter()).find(|p| p.name.starts_with("/xl/theme/"))?;
+        Some(String::from_utf8_lossy(&p.data).to_ascii_uppercase())
+    }
+
+    // §20.5.2.30 style: the look of a new shape is in the theme.
+    #[test]
+    fn shapes_are_drawn_and_saved_without_a_theme_in_the_file() {
+        const ACCENT: &str = "2F6FB5";
+        let drawn = |e: &mut SheetEngine| {
+            let page = serde_json::to_string(&e.render(&VIEW).unwrap()).unwrap();
+            page.contains("[47,111,181,255]")
+        };
+        let put = |e: &mut SheetEngine| {
+            for (shape, x) in [("rect", 40), ("textBox", 160), ("lineArrow", 280)] {
+                run(
+                    e,
+                    &json!({ "cmd": "putDrawing", "sheet": 0, "rect": [x, 40, 90, 40],
+                        "shape": shape, "name": shape, "text": "" }),
+                );
+            }
+        };
+        // A new workbook has a theme of its own.
+        let mut e = SheetEngine::with_bundled_fonts();
+        e.new_workbook("a.xlsx").unwrap();
+        assert!(saved_theme(&e.save("xlsx", 0).unwrap()).is_some_and(|t| t.contains(ACCENT)));
+        put(&mut e);
+        assert!(drawn(&mut e));
+        assert!(drawn(&mut open(&e.save("xlsx", 0).unwrap())));
+
+        // A file of another program without one keeps being without, but for such shapes.
+        let mut e = SheetEngine::with_bundled_fonts();
+        e.load(bo_model::sheet::Workbook::new(), "b.xlsx").unwrap();
+        assert_eq!(saved_theme(&e.save("xlsx", 0).unwrap()), None);
+        put(&mut e);
+        assert!(drawn(&mut e));
+        for _ in 0..3 {
+            assert!(e.undo().unwrap());
+        }
+        assert!(!drawn(&mut e));
+        assert_eq!(saved_theme(&e.save("xlsx", 0).unwrap()), None);
+        put(&mut e);
+        let saved = e.save("xlsx", 0).unwrap();
+        assert!(saved_theme(&saved).is_some_and(|t| t.contains(ACCENT)));
+        assert!(drawn(&mut open(&saved)));
+    }
+
+    // source: black-box: 54 pt, no box, as large as its text, in the middle of the view.
+    #[test]
+    fn word_art_is_put_in_the_middle_with_its_shadow_in_one_step() {
+        let mut e = open(&file());
+        let before = list(&mut e);
+        let view = json!({ "scrollX": 0, "scrollY": 0, "width": 800, "height": 500 });
+        let put = json!({ "cmd": "putDrawing", "sheet": 0, "rect": [0, 0, 800, 500],
+            "view": view, "name": "Rectangle", "text": "Your text here", "wordArt": 1 });
+        let i = run(&mut e, &put)["index"].as_u64().unwrap() as usize;
+        let all = list(&mut e);
+        let [x, y, w, h] = rect(&all[i]);
+        assert!((x + w / 2.0 - 400.0).abs() < 1.0 && (y + h / 2.0 - 250.0).abs() < 1.0);
+        assert!(
+            (w - 331.4).abs() < 10.0 && (h - 73.8).abs() < 1.5,
+            "{w} {h}"
+        );
+        let xml = drawing_part(&e.save("xlsx", 0).unwrap());
+        for want in [
+            r#"sz="5400""#,
+            "outerShdw",
+            r#"wrap="none""#,
+            "Your text here",
+        ] {
+            assert!(xml.contains(want), "{want}: {xml}");
+        }
+        // The text and its shadow, at 40 %.
+        let page = serde_json::to_string(&e.render(&VIEW).unwrap()).unwrap();
+        assert!(page.contains("[0,0,0,102]"), "{page}");
+        // An outlined one has its shadow, too.
+        let look = json!({ "cmd": "wordArtStyle", "style": 17 });
+        run(
+            &mut e,
+            &json!({ "cmd": "formatShapes", "sheet": 0, "indexes": [i], "command": look }),
+        );
+        let page = serde_json::to_string(&e.render(&VIEW).unwrap()).unwrap();
+        assert!(page.contains("[0,0,0,128]"), "{page}");
+        assert!(e.undo().unwrap());
+        let bad = json!({ "cmd": "putDrawing", "sheet": 0, "rect": [0, 0, 800, 500],
+            "name": "Rectangle", "text": "x", "wordArt": 99 });
+        assert!(e.exec_json(&bad.to_string()).is_err());
+        assert_eq!(list(&mut e).len(), before.len() + 1);
+        assert!(e.undo().unwrap());
+        assert_eq!(list(&mut e), before);
+    }
+
     #[test]
     fn new_objects_are_put_over_the_cells() {
         let mut e = open(&file());
@@ -972,5 +1095,19 @@ mod tests {
             "{xml}"
         );
         assert!(xml.contains("flipV"), "{xml}");
+        // The connectors, each with its arrow heads (§20.1.10.56).
+        for (shape, geom, heads) in [
+            ("elbowArrow", "bentConnector3", 1),
+            ("curve", "curvedConnector3", 0),
+            ("curveDoubleArrow", "curvedConnector3", 2),
+        ] {
+            let mut e = open(&file());
+            let put = json!({ "cmd": "putDrawing", "sheet": 0, "rect": [10, 10, 50, 30],
+                "shape": shape, "name": "Line" });
+            run(&mut e, &put);
+            let xml = drawing_part(&e.save("xlsx", 0).unwrap());
+            assert!(xml.contains(geom), "{shape}: {xml}");
+            assert_eq!(xml.matches(r#"type="triangle""#).count(), heads, "{shape}");
+        }
     }
 }

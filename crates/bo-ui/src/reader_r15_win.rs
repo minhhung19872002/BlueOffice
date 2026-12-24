@@ -483,7 +483,7 @@ impl ReaderWindow {
 
     /// Round 15 input that comes before the other handlers; `Some(redraw)` when taken.
     pub(crate) fn route15(&mut self, input: &Input) -> Option<bool> {
-        if self.menu.is_some() || self.dialog.is_some() || self.extra.print.is_some() {
+        if self.menu.is_some() || self.behind24() {
             return None;
         }
         if let Some(r) = self.route_page_edit15(input) {

@@ -357,11 +357,23 @@ impl PdfDocument {
     /// The comments as FDF (§12.7.8): each annotation dictionary with its `/Page` and the
     /// objects it uses (appearance streams, embedded files); `file` names the document.
     pub fn export_fdf(&self, file: &str) -> Result<Vec<u8>, String> {
+        self.export_fdf_of(file, None)
+    }
+
+    /// [`PdfDocument::export_fdf`] with only the comments of `only` (`None`: every one).
+    pub fn export_fdf_of(
+        &self,
+        file: &str,
+        only: Option<&[crate::Annot]>,
+    ) -> Result<Vec<u8>, String> {
         let mut out = Document::from(lopdf::Document::with_version("1.2"));
         let mut map: HashMap<ObjectId, ObjectId> = HashMap::new();
         let mut refs = Vec::new();
         for page in 0..self.pages.len() {
-            for (_, mut d) in self.exchanged(page) {
+            for (id, mut d) in self.exchanged(page) {
+                if only.is_some_and(|l| !l.iter().any(|a| a.id.is_some() && a.id == id)) {
+                    continue;
+                }
                 for k in [&b"P"[..], b"Popup", b"IRT", b"Parent", b"StructParent"] {
                     d.remove(k);
                 }

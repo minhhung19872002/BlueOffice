@@ -36,6 +36,11 @@ impl ReaderWindow {
         self.eleven.focus = None;
     }
 
+    /// The host is still saving the tab to close.
+    pub(crate) fn saving24(&self) -> bool {
+        self.close20.after_save.is_some()
+    }
+
     fn unsaved20(&self, i: usize) -> bool {
         self.tabs.get(i).is_some_and(|t| t.view.modified())
     }
@@ -69,13 +74,14 @@ impl ReaderWindow {
             return false;
         }
         self.commit_typed20();
-        match (0..self.tabs.len()).find(|&i| self.unsaved20(i)) {
-            Some(i) => {
-                self.ask20(Closing::Window(i));
-                false
-            }
-            None => true,
+        if let Some(i) = (0..self.tabs.len()).find(|&i| self.unsaved20(i)) {
+            self.ask20(Closing::Window(i));
+            return false;
         }
+        for i in 0..self.tabs.len() {
+            self.leave_place24(i);
+        }
+        true
     }
 
     /// Input while the question is shown; true when it was used.

@@ -745,6 +745,53 @@ mod tests {
         assert_eq!((x.off, x.ext), (Some((-40, 40)), Some((120, 40))));
     }
 
+    /// §20.1.8.49 outerShdw of a run: drawn behind the letters, which stay as they are; its own
+    /// empty list takes the shadow of the list style away.
+    #[test]
+    fn the_shadow_of_a_text_is_drawn_behind_it() {
+        use bo_render::{Command, Rgba};
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts");
+        let mut fonts = bo_text::FontManager::new();
+        assert!(fonts.add_fonts_from_dir(&dir) > 0, "bundled fonts missing");
+        let mut draw = |style: &str, run: &str| {
+            let xml = format!(
+                r#"<xdr:sp><xdr:nvSpPr><xdr:cNvPr id="2" name="r"/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr><xdr:txBody><a:bodyPr/><a:lstStyle><a:lvl1pPr><a:defRPr>{style}</a:defRPr></a:lvl1pPr></a:lstStyle><a:p><a:r><a:rPr sz="2000">{run}</a:rPr><a:t>Shade</a:t></a:r></a:p></xdr:txBody></xdr:sp>"#
+            );
+            let size = (2_540_000, 1_270_000);
+            let shapes = sheet_group_shapes(&xml, size).unwrap();
+            let none = DiagramAssets::default();
+            let mut images = std::collections::BTreeMap::new();
+            render_shapes(shapes, &none, size, &mut fonts, &mut images).unwrap()
+        };
+        let shadow = |blur: u32| {
+            format!(
+                r#"<a:effectLst><a:outerShdw blurRad="{blur}" dist="38100" dir="2700000"><a:srgbClr val="FF0000"><a:alpha val="40000"/></a:srgbClr></a:outerShdw></a:effectLst>"#
+            )
+        };
+        let plain = draw("", "");
+        let red = Rgba(255, 0, 0, 102);
+        for (style, run) in [
+            (String::new(), shadow(25_400)),
+            (shadow(25_400), String::new()),
+        ] {
+            let mut drawn = draw(&style, &run);
+            let at = drawn
+                .iter()
+                .position(|c| matches!(c, Command::BlurPath { color, radius, .. } if *color == red && (*radius - 2.0).abs() < 1e-3))
+                .expect("a soft shadow");
+            assert!(matches!(drawn[at + 1], Command::Glyphs { .. }));
+            drawn.remove(at);
+            assert_eq!(drawn, plain);
+        }
+        // A sharp one, and one of an outlined text.
+        let line = r#"<a:ln w="12700"><a:solidFill><a:srgbClr val="0000FF"/></a:solidFill></a:ln>"#;
+        for run in [shadow(0), format!("{line}{}", shadow(0))] {
+            let text = serde_json::to_string(&draw("", &run)).unwrap();
+            assert!(text.contains("[255,0,0,102]"), "{text}");
+        }
+        assert_eq!(draw(&shadow(25_400), "<a:effectLst/>"), plain);
+    }
+
     const DSP: &str = "http://schemas.microsoft.com/office/drawing/2008/diagram";
 
     // source: §21.4.3 data model (pt types node / pres / sibTrans, cxn parOf / presOf with srcOrd,

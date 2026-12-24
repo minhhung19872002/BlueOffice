@@ -1102,12 +1102,16 @@ pub enum SheetCommand {
         /// The cell `rect` starts from, `[row, col]`.
         #[serde(default)]
         cell: Option<[u32; 2]>,
-        /// Preset geometry (§20.1.10.56), `textBox`, `line` or `lineArrow`.
+        /// Preset geometry (§20.1.10.56), `textBox` or a line (`line`, `elbow`, `curve`, each
+        /// also with `Arrow` or `DoubleArrow`).
         #[serde(default)]
         shape: Option<String>,
         /// Text of a shape.
         #[serde(default)]
         text: Option<String>,
+        /// WordArt style: `text` in it, as large as it is, in the middle of `rect`.
+        #[serde(default)]
+        word_art: Option<usize>,
         /// Picture bytes, base64-encoded.
         #[serde(default)]
         image: Option<String>,
@@ -5054,6 +5058,7 @@ impl SheetEngine {
                 // The look of a newly inserted chart (title, legend, gap width), then a
                 // template's formatting over it.
                 bo_sheet::chart::insert_look(&mut chart, texts.title.as_deref());
+                bo_sheet::chart::sheet_look(&mut chart);
                 if let Some(t) = &template {
                     let accents = bo_sheet::chart_style::theme_accents(self.wb()?);
                     let spec = crate::chart_design::DesignSpec {
@@ -5378,8 +5383,23 @@ impl SheetEngine {
                 cell,
                 shape,
                 text,
+                word_art: Some(style),
+                name,
+                ..
+            } if shape.is_none() => {
+                let text = text.unwrap_or_default();
+                self.put_word_art(sheet, rect, view, cell, (style, &text), &name)
+            }
+            C::PutDrawing {
+                sheet,
+                rect,
+                view,
+                cell,
+                shape,
+                text,
                 image,
                 name,
+                ..
             } => self.put_drawing(
                 sheet,
                 rect,
@@ -5489,6 +5509,17 @@ impl SheetEngine {
                         .iter()
                         .filter(|d| !d.hidden && !d.name.starts_with("_xlnm."))
                         .map(|d| json!({ "name": d.name, "ref": d.formula }))
+                        .chain(wb.sheets.iter().flat_map(|ws| {
+                            ws.tables.iter().map(|t| {
+                                json!({
+                                    "name": t.display_name,
+                                    "ref": bo_sheet::cells::abs_ref(
+                                        &ws.name,
+                                        bo_sheet::cells::table_body(t),
+                                    ),
+                                })
+                            })
+                        }))
                         .collect(),
                 ))
             }

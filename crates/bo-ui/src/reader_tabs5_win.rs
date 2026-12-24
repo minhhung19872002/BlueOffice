@@ -767,6 +767,11 @@ impl ReaderWindow {
             .map(|f| (f.page, f.rect, f.name))
     }
 
+    /// Document Properties or a dialog of the signature tools is open.
+    pub(crate) fn dialog_open5(&self) -> bool {
+        self.tabs5.props.is_some() || self.tabs5.dialog.is_some()
+    }
+
     /// Input of the additions first: `Some(redraw)` when handled.
     #[allow(clippy::too_many_lines)]
     pub(crate) fn route_tabs5(&mut self, input: &Input, m: &dyn TextMeasure) -> Option<bool> {

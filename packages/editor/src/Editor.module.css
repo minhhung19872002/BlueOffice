@@ -296,6 +296,12 @@
   margin: 0 0 12px;
 }
 
+.recoveryCopy + .recoveryCopy {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--bo-border);
+}
+
 .recoveryActions {
   display: flex;
   gap: 8px;

@@ -106,6 +106,8 @@ pub struct Menu {
     arrows: Vec<bool>,
     /// Band under the highlighted row in place of the theme's hover colour.
     hover_fill: Option<Rgba>,
+    /// The current rows shade their icon with this colour in place of the frame and tick.
+    check_fill: Option<Rgba>,
     /// Access keys ([`Menu::with_access_keys`]): per item the key (lower case) and its
     /// underline (offset from the label's left edge, width; device pixels); empty: none.
     access: Vec<Option<(char, f32, f32)>>,
@@ -227,6 +229,7 @@ impl Menu {
             soft_shadow: false,
             arrows: Vec::new(),
             hover_fill: None,
+            check_fill: None,
             access: Vec::new(),
             cues: false,
             range_footer: None,
@@ -330,6 +333,20 @@ impl Menu {
     pub fn with_arrows(mut self, arrows: Vec<bool>, hover: Rgba) -> Self {
         self.arrows = arrows;
         self.hover_fill = Some(hover);
+        self
+    }
+
+    /// Mark current rows that have an icon by a square of `fill` behind it (BlueReader).
+    #[must_use]
+    pub(crate) fn with_check_fill(mut self, fill: Rgba) -> Self {
+        self.check_fill = Some(fill);
+        self
+    }
+
+    /// Lines above the rows `at`, the icons as they are.
+    #[must_use]
+    pub(crate) fn with_separators(mut self, at: Vec<usize>) -> Self {
+        self.separators = at;
         self
     }
 
@@ -585,7 +602,15 @@ impl Menu {
                     None,
                 );
             }
-            if item.checked && item.dim {
+            let shaded = self
+                .check_fill
+                .filter(|_| matches!(self.icons.get(i), Some(Some(_))));
+            if let (true, Some(fill)) = (item.checked, shaded) {
+                // Measured at 125 %: 24 x 26 px around the icon.
+                let (w, h) = ((19.2 * s).round(), (20.8 * s).round());
+                let x = self.x + (look.icon_x * s).round();
+                p.fill_rect(x, (y + (self.item_h - h) / 2.0).round(), w, h, fill);
+            } else if item.checked && item.dim {
                 // Ticked but unavailable (the reference PDF editor's Unrestricted Access): a
                 // grey check mark, no band.
                 let k = (4.0 * s).round();

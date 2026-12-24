@@ -657,6 +657,48 @@ pub fn insert_look(chart: &mut Chart, placeholder: Option<&str>) {
     chart.dirty = true;
 }
 
+/// The formatting of a chart new on a sheet, measured on the reference app: series in the accents of
+/// the theme, 9 pt grey text under a 14 pt title, light grey lines without tick marks and a light
+/// grey frame on the background colour; lines 2.25 pt, slices parted by a line of the background.
+pub fn sheet_look(chart: &mut Chart) {
+    use bo_model::sheet::ChartColor;
+    let Some(kind) = chart.plots.first().map(|p| p.kind.clone()) else {
+        return;
+    };
+    if kind == ChartKind::RegionMap {
+        return;
+    }
+    // §20.1.2.3.20 lumMod, §20.1.2.3.21 lumOff.
+    let grey = |part: i32| {
+        let rest = ("lumOff".to_owned(), (100 - part) * 1_000);
+        let mods = vec![("lumMod".to_owned(), part * 1_000), rest];
+        Some(ChartColor::SchemeMod("tx1".into(), mods))
+    };
+    let f = &mut chart.format;
+    f.palette = (1..=6)
+        .map(|n| ChartColor::Scheme(format!("accent{n}")))
+        .collect();
+    f.text_color = grey(65);
+    f.font_size = Some(900);
+    f.title_size = Some(1_400);
+    f.grid_color = grey(15);
+    f.axis_line = grey(15);
+    f.chart_fill = Some(ChartColor::Scheme("bg1".into()));
+    f.chart_line = grey(15);
+    match kind {
+        ChartKind::Line => f.line_w = Some(28_575),
+        ChartKind::Pie | ChartKind::Doughnut | ChartKind::OfPie => {
+            f.outline = Some(ChartColor::Scheme("bg1".into()));
+            f.outline_w = 19_050;
+        }
+        _ => {}
+    }
+    for axis in [&mut chart.axes.cat, &mut chart.axes.val] {
+        axis.major_tick = Some("none".into());
+    }
+    chart.dirty = true;
+}
+
 /// Gives a region map without map options its defaults for its data (CORE-CHART-006): the area level
 /// from the location names (countries, else provinces), a map of categories when the values are
 /// texts, labels where they fit. Other charts are left alone.
@@ -5163,6 +5205,31 @@ mod tests {
         // Pies have no hole.
         let pie = new_chart(&wb, 0, CellRange::parse("A1:B4").unwrap(), "pie").unwrap();
         assert_eq!(pie.plots[0].hole_size, None);
+    }
+
+    #[test]
+    fn a_chart_new_on_a_sheet_has_the_measured_formatting() {
+        let wb = wb();
+        let all = CellRange::parse("A1:C4").unwrap();
+        let mut c = new_chart(&wb, 0, all, "column").unwrap();
+        insert_look(&mut c, Some("Title"));
+        sheet_look(&mut c);
+        let xml = bo_xlsx::chart_write::chart_space_xml(&c);
+        for want in [
+            r#"sz="1400""#,
+            r#"sz="900""#,
+            r#"<a:latin typeface="+mn-lt"/>"#,
+            r#"<a:schemeClr val="accent2"/>"#,
+            r#"<a:schemeClr val="tx1"><a:lumMod val="15000"/><a:lumOff val="85000"/></a:schemeClr>"#,
+            r#"<c:majorTickMark val="none"/>"#,
+            // The line of the value axis is not drawn.
+            "<c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr>",
+        ] {
+            assert!(xml.contains(want), "{want}: {xml}");
+        }
+        let mut c = new_chart(&wb, 0, all, "pie").unwrap();
+        sheet_look(&mut c);
+        assert!(bo_xlsx::chart_write::chart_space_xml(&c).contains(r#"<a:ln w="19050">"#));
     }
 
     /// Insert › Charts look: several series → placeholder title, legend at the bottom, clustered

@@ -401,3 +401,4 @@ export const Ribbon = stableMemo(RibbonView);
 export const StatusBar = stableMemo(StatusBarView);
 export const TitleBar = stableMemo(TitleBarView);
 export const QuickAccessBar = stableMemo(QuickAccessBarView);
+export { PRESET_SHAPES, SHAPE_GROUPS, shapeIconPath } from './shapeCatalog';

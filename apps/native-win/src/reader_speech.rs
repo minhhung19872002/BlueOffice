@@ -165,6 +165,10 @@ impl Speech {
                 2 => {
                     let _ = v.Resume();
                 }
+                // 100 + volume (BlueReader's View > Read > Volume).
+                r if r >= 100 => {
+                    let _ = v.SetVolume((r - 100).clamp(0, 100) as u16);
+                }
                 r => {
                     let _ = v.SetRate((r - 10).clamp(-10, 10));
                 }

@@ -58,7 +58,7 @@ fn rich_sized(out: &mut String, text: &str, bold: bool, sz: Option<u32>) {
                 " sz=\"{}\"",
                 s.clamp(100, 400_000)
             )),
-            if b { " b=\"1\"" } else { "" }
+            if b { " b=\"1\"" } else { " b=\"0\"" }
         ),
     };
     let _ = write!(
@@ -939,6 +939,11 @@ pub fn chart_space_xml_with(chart: &Chart, external: Option<&str>) -> String {
         };
         let grid = cf::gridlines(fmt);
         let ax_sp = cf::axis_sp_pr(fmt);
+        let val_sp = if scatter {
+            ax_sp.as_str()
+        } else {
+            cf::val_axis_sp_pr(fmt)
+        };
         let ax = &chart.axes;
         axis(
             &mut out,
@@ -971,7 +976,7 @@ pub fn chart_space_xml_with(chart: &Chart, external: Option<&str>) -> String {
                 grid: if fmt.hide_val_grid { "" } else { &grid },
                 scale: (ax.log_base, ax.min, ax.max),
                 opts: &ax.val,
-                sp_pr: &ax_sp,
+                sp_pr: val_sp,
                 crosses: "autoZero",
             },
         );
@@ -1009,7 +1014,7 @@ pub fn chart_space_xml_with(chart: &Chart, external: Option<&str>) -> String {
                     grid: "",
                     scale: (ax.val2.log_base, ax.val2.min, ax.val2.max),
                     opts: &ax.val2,
-                    sp_pr: &ax_sp,
+                    sp_pr: val_sp,
                     crosses: "max",
                 },
             );

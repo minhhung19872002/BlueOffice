@@ -44,8 +44,8 @@ use windows::Win32::Graphics::Direct2D::{
     D2D1_PRIMITIVE_BLEND_COPY, D2D1_PRIMITIVE_BLEND_SOURCE_OVER,
 };
 use windows::Win32::Graphics::Direct2D::{
-    D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE, D2D1_TEXT_ANTIALIAS_MODE_DEFAULT,
-    D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE,
+    D2D1_TEXT_ANTIALIAS_MODE_ALIASED, D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE,
+    D2D1_TEXT_ANTIALIAS_MODE_DEFAULT, D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE,
 };
 use windows::Win32::Graphics::DirectWrite::{
     DWriteCreateFactory, IDWriteFactory2, IDWriteFactory3, IDWriteRenderingParams,
@@ -2280,6 +2280,7 @@ impl Device {
                         tuned.unwrap_or(GRAY_PARAMS),
                     )
                 }
+                TextRendering::Aliased => (D2D1_TEXT_ANTIALIAS_MODE_ALIASED, GRAY_PARAMS),
                 TextRendering::ClearType {
                     gamma,
                     contrast,

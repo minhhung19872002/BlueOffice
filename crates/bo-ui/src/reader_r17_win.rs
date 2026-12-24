@@ -287,7 +287,12 @@ impl ReaderWindow {
         let i = menu.hovered()?;
         let it = menu.items().get(i)?;
         match &it.choice {
-            Choice::Command(c) if CASCADES.contains(&c.as_str()) && !it.dim => Some(i),
+            Choice::Command(c)
+                if (CASCADES.contains(&c.as_str()) || c.starts_with(super::menus24::SUB24))
+                    && !it.dim =>
+            {
+                Some(i)
+            }
             _ => None,
         }
     }
@@ -302,13 +307,23 @@ impl ReaderWindow {
             return;
         };
         let (pr, rr) = (menu.rect(), menu.row_rect(i));
-        let (items, seps) = self.cascade_items17(&cmd);
+        let rows = cmd
+            .starts_with(super::menus24::SUB24)
+            .then(|| self.sub24(&cmd));
+        let (items, seps) = if rows.is_some() {
+            (Vec::new(), Vec::new())
+        } else {
+            self.cascade_items17(&cmd)
+        };
         // Measured: the cascade overlaps the menu by 1 px and its top is 2 px above the row
         // (device pixels at 125 %).
         let one = self.scale.max(1.0).round();
         let gap = (2.0 * self.scale).round();
         let top = rr[1] - (1.6 * self.scale).round();
         let build = |w: &Self, x: f32| {
+            if let Some((rows, seps)) = &rows {
+                return w.build24(rows, seps.clone(), [x, top - gap, 0.0, 0.0]);
+            }
             let sub = w
                 .context_menu9(items.clone(), [x, top - gap, 0.0, 0.0])
                 .with_decor(Vec::new(), seps.clone());

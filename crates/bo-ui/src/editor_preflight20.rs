@@ -74,6 +74,8 @@ pub(crate) struct Preflight20 {
     shut: BTreeSet<usize>,
     row: usize,
     standard: usize,
+    /// Standards asks for the part of PDF/A to save (round 24): 0 for 2b, 1 for 3b.
+    archive: Option<usize>,
 }
 
 /// What a run gave.
@@ -82,7 +84,9 @@ pub(crate) struct Outcome {
     profile: Profile,
     pages: (usize, usize),
     pub findings: Vec<Finding>,
-    mended: Vec<&'static str>,
+    mended: Vec<(&'static str, String)>,
+    /// The changes were made in a copy (PDF/A), not in the open document.
+    copy: bool,
     file: String,
 }
 
@@ -102,6 +106,7 @@ impl Default for Preflight20 {
             shut: BTreeSet::new(),
             row: 0,
             standard: 1,
+            archive: None,
         }
     }
 }
@@ -260,14 +265,15 @@ impl EditorWindow {
         }
         if !o.mended.is_empty() {
             let title = self
-                .p20("mended")
+                .p20(if o.copy { "changedCopy" } else { "mended" })
                 .replace("{{count}}", &o.mended.len().to_string());
             out.push((row(0, None, Mark::Repair, title), None));
-            for k in &o.mended {
-                out.push((
-                    row(1, None, Mark::Pass, self.p20(&format!("done.{k}"))),
-                    None,
-                ));
+            for (k, detail) in &o.mended {
+                let mut text = self.p20(&format!("done.{k}"));
+                if !detail.is_empty() {
+                    text = format!("{text}: {detail}");
+                }
+                out.push((row(1, None, Mark::Pass, text), None));
             }
         }
         out
@@ -439,6 +445,7 @@ impl EditorWindow {
                     On::Always,
                 ));
             }
+            Side::Standards if s.archive.is_some() => self.archive_page24(&mut c),
             Side::Standards => {
                 c.push(label(133.0, 84.0, self.p20("standardsIntro")));
                 for (k, key) in ["x", "a", "ua"].iter().enumerate() {
@@ -467,7 +474,8 @@ impl EditorWindow {
             .with("some20", Val::Pick(usize::from(s.some)))
             .with("from20", Val::Text(s.from.clone()))
             .with("to20", Val::Text(s.to.clone()))
-            .with("std20", Val::Pick(s.standard));
+            .with("std20", Val::Pick(s.standard))
+            .with("part24", Val::Pick(s.archive.unwrap_or(0)));
         if s.page == Side::Profiles && !s.find.is_empty() {
             f = f.focused("find20");
             f.all = false;
@@ -486,6 +494,7 @@ impl EditorWindow {
                 s.from = f.text("from20");
                 s.to = f.text("to20");
             }
+            Side::Standards if s.archive.is_some() => s.archive = Some(f.pick("part24")),
             Side::Standards => s.standard = f.pick("std20"),
             Side::Results => {}
         }
@@ -502,6 +511,7 @@ impl EditorWindow {
             "side" => {
                 self.p20.page = [Side::Profiles, Side::Results, Side::Standards][side.min(2)];
                 self.p20.first = 0;
+                self.p20.archive = None;
             }
             "tree" | "fold" if self.p20.page == Side::Profiles => {
                 match self.lines20().get(tree).copied() {
@@ -561,7 +571,14 @@ impl EditorWindow {
             }
             "analyze20" => self.run_preflight20(false),
             "fix20" => self.run_preflight20(true),
+            "std20go" if self.p20.standard == 1 && self.p20.archive.is_none() => {
+                self.p20.archive = Some(0);
+            }
+            "back24" => self.p20.archive = None,
+            "save24" => self.save_archive24(),
+            // Also "Check only" of the PDF/A page.
             "std20go" => {
+                self.p20.archive = None;
                 let g = [4, 2, 3][self.p20.standard.min(2)];
                 self.p20.page = Side::Profiles;
                 self.p20.find.clear();
@@ -629,9 +646,92 @@ impl EditorWindow {
                     profile,
                     pages: (from - 1, to),
                     findings,
-                    mended,
+                    mended: mended.into_iter().map(|k| (k, String::new())).collect(),
+                    copy: false,
                     file: self.doc_file_name20(),
                 });
+                self.p20.page = Side::Results;
+                self.p20.first = 0;
+                self.p20.row = usize::MAX;
+                self.p20.shut.clear();
+            }
+            Err(e) => self.set_status(&e),
+        }
+    }
+
+    /// Standards › PDF/A: which part, what may change, and Save As.
+    fn archive_page24(&self, c: &mut Vec<Ctl>) {
+        let mut y = 84.0;
+        c.push(label(133.0, y, self.p20("saveA.intro")));
+        y += 46.0;
+        for (k, key) in ["a2", "a3"].iter().enumerate() {
+            c.push(radio(
+                "part24",
+                k,
+                147.0,
+                y,
+                self.p20(&format!("saveA.{key}")),
+            ));
+            let text = self.p20(&format!("saveA.{key}Text"));
+            for l in wrapped(&text, 82, 3) {
+                y += 24.0;
+                c.push(label(170.0, y, l));
+            }
+            y += 42.0;
+        }
+        y += 10.0;
+        for key in ["does", "stops", "note"] {
+            for l in wrapped(&self.p20(&format!("saveA.{key}")), 88, 5) {
+                c.push(label(133.0, y, l));
+                y += 23.0;
+            }
+            y += 16.0;
+        }
+        for (id, x, w, key) in [
+            ("back24", 133.0, 110.0, "saveA.back"),
+            ("std20go", 445.0, 150.0, "saveA.check"),
+            ("save24", 605.0, 160.0, "saveA.save"),
+        ] {
+            c.push(button(id, [x, 757.0, w, 34.0], self.p20(key), On::Always));
+        }
+    }
+
+    /// Write the PDF/A copy, or show what stops it.
+    fn save_archive24(&mut self) {
+        let part = self.p20.archive.unwrap_or(0).min(1);
+        let profile = [Profile::PdfA2, Profile::PdfA3][part];
+        let n = self.r.view().map_or(1, crate::ReaderView::page_count);
+        let srgb = bo_pdf::srgb_profile();
+        match self.with_doc(|d| d.save_pdfa24(profile, &srgb)) {
+            Ok(a) => {
+                let wrong = a.findings.iter().filter(|f| f.verdict == Verdict::Fail);
+                let wrong = wrong.count();
+                // Nothing was written when something stops it: no changes to speak of.
+                let mended = if a.bytes.is_some() {
+                    a.done
+                } else {
+                    Vec::new()
+                };
+                let text = if let Some(bytes) = a.bytes {
+                    self.push(ReaderRequest::SaveBytes {
+                        name: format!("{}_PDFA-{}b.pdf", self.doc_stem(), part + 2),
+                        bytes,
+                    });
+                    self.p20("saveA.passed")
+                } else {
+                    self.p20("saveA.stopped")
+                        .replace("{{count}}", &wrong.to_string())
+                };
+                self.set_status(&text);
+                self.p20.result = Some(Outcome {
+                    profile,
+                    pages: (0, n),
+                    findings: a.findings,
+                    mended,
+                    copy: true,
+                    file: self.doc_file_name20(),
+                });
+                self.p20.archive = None;
                 self.p20.page = Side::Results;
                 self.p20.first = 0;
                 self.p20.row = usize::MAX;

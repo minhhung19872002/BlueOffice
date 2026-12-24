@@ -990,6 +990,29 @@ impl Font {
         self.names.get(code as usize).and_then(|n| n.as_deref())
     }
 
+    /// Advance (thousandths) the embedded program gives a code's glyph, or what is missing.
+    pub(crate) fn program_advance(&self, code: u32) -> Result<f32, &'static str> {
+        let id = match self.glyph(code) {
+            Some(GlyphRef::Gid(0)) | None => return Err("glyph"),
+            Some(GlyphRef::Name(n)) if n == ".notdef" => return Err("glyph"),
+            Some(g) => g,
+        };
+        let units = match (&self.program, id) {
+            (Program::Type1(t), GlyphRef::Name(n)) => t.advance(&n),
+            (Program::Cff(d), GlyphRef::Gid(g)) => ttf_parser::cff::Table::parse(d)
+                .and_then(|c| c.glyph_width(ttf_parser::GlyphId(g)))
+                .map(f32::from),
+            (Program::Sfnt(d), GlyphRef::Gid(g)) => ttf_parser::Face::parse(d, 0)
+                .ok()
+                .filter(|f| g < f.number_of_glyphs())
+                .and_then(|f| f.glyph_hor_advance(ttf_parser::GlyphId(g)))
+                .map(f32::from),
+            _ => None,
+        };
+        let k = self.matrix[0] * 1000.0;
+        units.map(|w| w * k).ok_or("Widths?")
+    }
+
     /// Whether the program is a Type 1 font drawn from outlines.
     pub(crate) fn is_type1_program(&self) -> bool {
         matches!(self.program, Program::Type1(_))

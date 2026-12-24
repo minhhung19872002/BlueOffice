@@ -185,7 +185,7 @@ test('BlueSlide: a column chart becomes a waterfall (chartex) on the same frame'
   const box = await page.getByTestId('selection-box').boundingBox();
 
   await page.getByRole('tab', { name: 'Biểu đồ' }).click();
-  await page.getByRole('button', { name: 'Sửa dữ liệu', exact: true }).click();
+  await cmd(page, 'chart.edit').click();
   await expect(page.getByTestId('chart-kind')).toHaveValue('column');
   await page.getByTestId('chart-kind').selectOption('waterfall');
   await page.getByTestId('chart-ok').click();
@@ -194,7 +194,7 @@ test('BlueSlide: a column chart becomes a waterfall (chartex) on the same frame'
   await expect(page.getByTestId('selection-box')).toHaveCount(1);
   expect(await page.getByTestId('selection-box').boundingBox()).toEqual(box);
   await page.getByRole('tab', { name: 'Biểu đồ' }).click();
-  await page.getByRole('button', { name: 'Sửa dữ liệu', exact: true }).click();
+  await cmd(page, 'chart.edit').click();
   await expect(page.getByTestId('chart-kind')).toHaveValue('waterfall');
   await expect(page.getByTestId('chart-title')).toHaveValue('Dòng tiền');
   await page.getByTestId('chart-ok').click();

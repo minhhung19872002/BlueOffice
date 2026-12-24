@@ -3,19 +3,11 @@
 
 use bo_engine::sheet::{SheetEngine, ViewRequest};
 use serde_json::Value;
-use std::sync::{LazyLock, Mutex};
 use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::State;
 
-pub struct SheetState(pub LazyLock<Mutex<SheetEngine>>);
-
-impl SheetState {
-    pub fn new() -> Self {
-        Self(LazyLock::new(|| {
-            Mutex::new(SheetEngine::with_bundled_fonts())
-        }))
-    }
-}
+/// The workbook engine of the calling window (`windows.rs`).
+pub(crate) struct SheetState(pub(crate) crate::windows::Cell<SheetEngine>);
 
 fn num(a: &[Value], i: usize) -> Result<f64, String> {
     a.get(i)
@@ -144,8 +136,8 @@ pub fn dispatch(e: &mut SheetEngine, method: &str, a: &[Value]) -> Result<Value,
 }
 
 #[tauri::command]
-pub fn sheet_call(
-    state: State<'_, SheetState>,
+pub(crate) fn sheet_call(
+    state: SheetState,
     method: String,
     args: Vec<Value>,
 ) -> Result<Value, String> {
@@ -155,8 +147,8 @@ pub fn sheet_call(
 
 /// Binary results: `save` (format, sheet), `exportPdf` and `printPdf` (options JSON).
 #[tauri::command]
-pub fn sheet_binary(
-    state: State<'_, SheetState>,
+pub(crate) fn sheet_binary(
+    state: SheetState,
     method: String,
     args: Vec<Value>,
 ) -> Result<Response, String> {
@@ -173,8 +165,8 @@ pub fn sheet_binary(
 
 /// Opens a workbook from a raw IPC body (`x-file-name` header).
 #[tauri::command]
-pub fn sheet_open(
-    state: State<'_, SheetState>,
+pub(crate) fn sheet_open(
+    state: SheetState,
     fonts: State<'_, crate::FontsReady>,
     request: Request<'_>,
 ) -> Result<Value, String> {

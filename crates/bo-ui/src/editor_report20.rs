@@ -6,6 +6,7 @@ use crate::reader_window::{ExtraPanel, Panel};
 use crate::Painter;
 use bo_pdfread::PageTags;
 use bo_render::Rgba;
+use std::collections::BTreeSet;
 
 const ORANGE: Rgba = Rgba(0xD9, 0x82, 0x1B, 255);
 const RED: Rgba = Rgba(0xC4, 0x31, 0x4B, 255);
@@ -31,6 +32,34 @@ pub(crate) struct Report20 {
     figures: Vec<Place>,
     /// The place shown on the page.
     at: Option<(usize, [f32; 4])>,
+}
+
+/// The repair hint for a type of tag.
+fn hint(kind: &str) -> &'static str {
+    match kind {
+        "H" | "H1" | "H2" | "H3" | "H4" | "H5" | "H6" => "heading",
+        "Table" | "TR" | "TH" | "TD" | "THead" | "TBody" | "TFoot" => "table",
+        "L" | "LI" | "Lbl" | "LBody" => "list",
+        "Figure" | "Formula" => "figure",
+        "Form" => "form",
+        "Link" => "link",
+        _ => "text",
+    }
+}
+
+/// `text` in lines of at most `n` characters.
+fn lines(text: &str, n: usize) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for w in text.split(' ') {
+        match out.last_mut() {
+            Some(l) if l.chars().count() + w.chars().count() < n => {
+                l.push(' ');
+                l.push_str(w);
+            }
+            _ => out.push(w.to_owned()),
+        }
+    }
+    out
 }
 
 fn near(a: [f32; 4], b: [f32; 4]) -> bool {
@@ -124,6 +153,29 @@ impl EditorWindow {
         ));
         for (i, p) in s.figures.iter().enumerate() {
             rows.push((RED, p.kind.clone(), page(p), format!("acc.report.f{i}")));
+        }
+        // What to do about each kind that needs a look, one row each.
+        let kinds: BTreeSet<&str> = s
+            .unsure
+            .iter()
+            .chain(&s.figures)
+            .map(|p| hint(&p.kind))
+            .collect();
+        if !kinds.is_empty() {
+            rows.push(line(t("hints"), ""));
+        }
+        for k in kinds {
+            let text = t(&format!("hint.{k}"));
+            let (name, told) = text.split_once(": ").unwrap_or(("", &text));
+            let mut c = told.chars();
+            let first = c.next().map(char::to_uppercase);
+            let told: String = first.into_iter().flatten().chain(c).collect();
+            rows.push((
+                NONE,
+                name.into(),
+                lines(&told, 42).join("\n"),
+                String::new(),
+            ));
         }
         if !s.figures.is_empty() {
             rows.push((

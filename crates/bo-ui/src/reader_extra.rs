@@ -270,22 +270,50 @@ impl ReaderWindow {
         }
     }
 
+    /// A dialog lies over the page and the side panels.
+    pub(crate) fn covered24(&self) -> bool {
+        let p = &self.prefs6;
+        self.dialog.is_some()
+            || self.extra.print.is_some()
+            || self.extra.text.is_some()
+            || self.typing_dialog20()
+            || self.tabs4.search_dialog.is_some()
+            || self.dialog_open5()
+            || p.dialog.is_some()
+            || p.batch_ask.is_some()
+            || p.author_ask.is_some()
+            || p.caret_ask.is_some()
+    }
+
+    /// The File page or a dialog lies over the page and the side panels.
+    pub(crate) fn behind24(&self) -> bool {
+        self.covered24() || self.tabs5.backstage.is_some()
+    }
+
     /// Input for the additions first: `Some(redraw)` when handled.
     #[allow(clippy::too_many_lines)]
     pub(crate) fn route_extra(&mut self, input: &Input, m: &dyn TextMeasure) -> Option<bool> {
+        // The File page and the dialogs lie over the page and the side panels, which get no
+        // input while one is open.
+        let covered = self.covered24();
+        if !covered && self.tabs5.backstage.is_some() {
+            if let Some(r) = self.route_backstage(input, m) {
+                return Some(r);
+            }
+        }
         // Marquee zoom, Select Annotation (BlueReader round 12).
-        if self.extra.print.is_none() {
+        if !covered || self.twelve.pw_prompt.is_some() {
             if let Some(r) = self.route_twelve(input, m) {
                 return Some(r);
             }
         }
         // Forms, Fill & Sign, the signature dialog (BlueReader round 11).
-        if self.extra.print.is_none() {
+        if !covered || (self.eleven.dialog.is_some() && self.extra.print.is_none()) {
             if let Some(r) = self.route_eleven(input, m) {
                 return Some(r);
             }
         }
-        if self.extra.print.is_none() && self.menu.is_none() && self.dialog.is_none() {
+        if !covered && self.menu.is_none() {
             if let Some(r) = self.route_search9(input, m) {
                 return Some(r);
             }
@@ -471,6 +499,9 @@ impl ReaderWindow {
     /// The comment of the active document under a window point (topmost first).
     pub(crate) fn comment_at(&self, x: f32, y: f32) -> Option<Annot> {
         let t = self.tabs.get(self.active)?;
+        if t.view.hide_comments {
+            return None;
+        }
         let (page, px, py) = t.view.page_at(x, y)?;
         let pad = 3.0 / t.view.px_per_pt().max(0.01);
         t.view

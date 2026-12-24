@@ -1150,3 +1150,54 @@ Còn khác ở thẻ Help: không có Support Center, Plug-Ins, Register.
 Còn lại: ZapfDingbats không có Segoe UI Symbol thì chỉ hiện 3 trong số các hình thử.
 
 Ảnh: `reader-standard14`.
+
+## Vòng 24 (2026-12-24): so từng menu với bản đối chiếu
+
+Hai cửa sổ 1500 × 1102 px, thông điệp gửi riêng vào từng cửa sổ, tệp nháp. Nút trên bảy thẻ ribbon đã khớp từ vòng 18; khác biệt nằm trong
+menu thả và menu chuột phải. Bản đối chiếu là trình đọc nên không có thẻ Accessibility. Thanh trạng thái, bốn bảng bên trái, menu chuột phải
+trên trang và trên hình thu nhỏ, cột trái của trang File: cùng lệnh (File có thêm "Add a place", nơi lưu trực tuyến, không làm).
+
+| Chỗ | Bản đối chiếu | BlueReader trước vòng này |
+|---|---|---|
+| Chuột phải trên thẻ tài liệu | Close Tab, Close all tabs, Close Others / Left / Right, Copy Path, Open Containing Folder, Print Current Tab / All Tabs, nhóm thẻ ngang / dọc | không có menu |
+| Comment › Stamp | bảng hình: Dynamic (5), Standard (12), Sign Here (5) | danh sách 8 tên |
+| Comment › Custom Stamp | Create, Create Dynamic, Manage, Paste Clipboard Image, Show Palette, Set Favorite | chỉ "từ tệp ảnh" |
+| Comment › Drawing | có Cloud; Rectangle, Oval, Polygon, Cloud, Arrow, Line, PolyLine; có hình | thiếu Cloud, thứ tự khác, không hình |
+| Comment › Measure | Distance, Perimeter, Area of Polygon, Area of Circle | thiếu Area of Circle |
+| Comment › Export | All Comments, Selected Comments, Highlighted Text | FDF / XFDF |
+| Comment › Manage Comments | Comments ▸ Show / Hide All; Popup Notes ▸ Open / Close All | Properties, Comment list |
+| Home › Zoom, Page Fit, Rotate | Zoom In / Out ở đầu; Fit Visible; Rotate Left trước; có hình | thiếu Zoom In / Out, Fit Visible |
+| View › Read | Read ▸ (Activate, Current Page, From Current Page, Stop), Speed ▸, Volume ▸, Pause | một danh sách phẳng, không có âm lượng |
+| View › View Setting | Page Display ▸ (Guides, Rulers, Line Weights), Navigation Panels ▸ (8 bảng, ẩn, đặt lại), Status Bar ▸ (hiện, tự ẩn, ẩn) | danh sách phẳng 10 dòng, không có Line Weights và Status Bar |
+| Form › Form to sheet | Append to an Existing Sheet, Combine Forms | thiếu Append |
+| Protect › Sign & Certify | Place Signature, Sign Document, Digital IDs, Trusted Certificates | chỉ Place Signature |
+| Share › Email | Current Tab, All Open Tabs | gửi ngay một tệp |
+
+### Đã làm trong vòng này
+
+Menu có hình và menu con như bảng trên: thẻ tài liệu (chuột phải), Drawing (thêm Cloud), Measure (Area of Circle), Zoom / Page Fit /
+Rotate, Read, View Setting, Export, Manage Comments, Form to sheet (Append), Email (tệp này / mọi tệp đang mở). Bảng con dấu
+Dynamic / Standard / Sign Here / của tôi / hay dùng; tạo, tạo dấu động, quản lý, dán ảnh. Thanh trạng thái hiện, tự ẩn, ẩn.
+Con trỏ chữ trong trang (mũi tên, Home / End, Ctrl, Shift để chọn), chữ không khử răng cưa, mở lại đúng trang xem lần trước
+(Preferences › Documents; mặc định **bật**, bản đối chiếu mặc định tắt). Con trỏ chữ bật ở Preferences › Accessibility, khử răng cưa ở
+Page Display › Smooth text (trước đây xám). Dòng đang chọn trong menu tô nền sau hình `#D8DBE5` như bản đối chiếu, không còn khung và dấu
+tích. Hình là nét vẽ riêng.
+
+Lỗi thấy khi mở ứng dụng, đã sửa: mũi tên cạnh nút Split không bấm được (vùng bấm dừng ở mép nút, cả BlueEditor); hình Rotate Left và
+Rotate Right bị đổi chỗ (cả BlueEditor); menu Zoom thiếu đường kẻ; khi một panel bên đang mở, các dòng Share, Skins, Preferences của trang File không bấm được (panel nằm dưới
+nhận mất cú bấm), danh mục trong hộp Preferences cũng vậy. Nay trang và panel không nhận thao tác khi có hộp thoại hay trang File ở trên.
+
+Đã thử trong ứng dụng: đặt con dấu, ẩn thanh trạng thái, menu con, mở lại trang cuối, con trỏ chữ bằng phím mũi tên, tắt khử răng cưa
+(vùng chữ còn 5 màu thay vì 475). Chỉ có test tự động, chưa thấy trong ứng dụng: chọn chữ bằng Shift + mũi tên, gửi thư mọi tệp đang mở.
+
+### Còn khác
+
+| Chỗ | Lý do |
+|---|---|
+| Nhóm thẻ ngang / dọc, Print All Tabs | chưa có |
+| Protect: Digital IDs, Trusted Certificates | chưa có |
+| Bảng Digital Signatures và Articles | chưa có |
+| View › Read › "Activate Read" | chế độ riêng của bản đối chiếu, chưa làm |
+| Form › Combine Forms | bản đối chiếu chọn thư mục, ta chọn tệp |
+| Export comments | ta giữ thêm dòng XFDF |
+| "Add a place" và các mục trực tuyến | không làm |

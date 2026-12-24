@@ -24,6 +24,9 @@ pub(crate) enum DrawTool {
     Distance,
     Perimeter,
     Area,
+    /// A polygon with a cloudy border, and the area of a circle (round 24).
+    Cloud,
+    AreaCircle,
 }
 
 impl DrawTool {
@@ -41,6 +44,8 @@ impl DrawTool {
             "draw.distance" => Self::Distance,
             "draw.perimeter" => Self::Perimeter,
             "draw.area" => Self::Area,
+            "draw.cloud" => Self::Cloud,
+            "draw.areaCircle" => Self::AreaCircle,
             _ => return None,
         })
     }
@@ -48,13 +53,16 @@ impl DrawTool {
     fn command(self) -> &'static str {
         match self {
             Self::Pencil => "draw.pencil",
-            Self::Line | Self::Arrow | Self::Oval | Self::Polygon | Self::Polyline => {
-                "menu.drawing"
-            }
+            Self::Line
+            | Self::Arrow
+            | Self::Oval
+            | Self::Polygon
+            | Self::Polyline
+            | Self::Cloud => "menu.drawing",
             Self::Callout => "draw.callout",
             Self::Typewriter => "draw.typewriter",
             Self::Stamp => "menu.stamp",
-            Self::Distance | Self::Perimeter | Self::Area => "menu.measure",
+            Self::Distance | Self::Perimeter | Self::Area | Self::AreaCircle => "menu.measure",
         }
     }
 
@@ -62,7 +70,7 @@ impl DrawTool {
     fn by_clicks(self) -> bool {
         matches!(
             self,
-            Self::Polygon | Self::Polyline | Self::Perimeter | Self::Area
+            Self::Polygon | Self::Polyline | Self::Perimeter | Self::Area | Self::Cloud
         )
     }
 }
@@ -147,7 +155,8 @@ fn reader_default(tool: Option<DrawTool>) -> DrawStyle {
             | DrawTool::Arrow
             | DrawTool::Oval
             | DrawTool::Polygon
-            | DrawTool::Polyline,
+            | DrawTool::Polyline
+            | DrawTool::Cloud,
         ) => DrawStyle { width: 2.0, ..base },
         _ => base,
     }
@@ -513,7 +522,19 @@ impl ReaderWindow {
             DrawTool::Distance if far => Shape::Distance(a, b),
             DrawTool::Line | DrawTool::Arrow | DrawTool::Distance => return None,
             DrawTool::Oval => Shape::Oval(boxed(72.0, 48.0)),
-            DrawTool::Polygon => Shape::Polygon(poly),
+            DrawTool::Polygon | DrawTool::Cloud => Shape::Polygon(poly),
+            // The circle inside the dragged square.
+            DrawTool::AreaCircle => {
+                let d = (b[0] - a[0]).abs().min((b[1] - a[1]).abs());
+                if d < 3.0 {
+                    return None;
+                }
+                let end = [
+                    a[0] + d.copysign(b[0] - a[0]),
+                    a[1] + d.copysign(b[1] - a[1]),
+                ];
+                Shape::Oval(rect_of(a, end))
+            }
             DrawTool::Polyline => Shape::Polyline(poly),
             DrawTool::Perimeter => Shape::Perimeter(poly),
             DrawTool::Area => Shape::Area(poly),
@@ -575,7 +596,44 @@ impl ReaderWindow {
             self.draw.text = Some((d, page, shape));
             return;
         }
-        self.add_shape(page, &shape, "");
+        let text = if tool == DrawTool::AreaCircle {
+            self.circle_label24(&shape).unwrap_or_default()
+        } else {
+            String::new()
+        };
+        self.add_shape(page, &shape, &text);
+        if tool == DrawTool::Cloud {
+            self.cloud24(page);
+        }
+    }
+
+    /// Area of a circle in the measuring unit.
+    fn circle_label24(&self, shape: &Shape) -> Option<String> {
+        let Shape::Oval(r) = shape else { return None };
+        let unit = self.measure_unit();
+        let radius = (r[2] - r[0]) / 2.0 / unit.points;
+        let area = std::f32::consts::PI * radius * radius;
+        Some(format!("{area:.2} sq {}", unit.label))
+    }
+
+    /// The comment just drawn on `page` gets a cloudy border (ISO 32000-1 §12.5.4 `/BE`).
+    fn cloud24(&mut self, page: usize) {
+        let Some(v) = self.view_mut() else { return };
+        let new = v
+            .doc()
+            .annotations()
+            .into_iter()
+            .rev()
+            .find(|a| a.page == page);
+        let Some(a) = new else { return };
+        let r = v
+            .doc_mut()
+            .set_line_style(&[a], &bo_pdfread::LineStyle::Cloudy(1));
+        if let Err(e) = r {
+            self.status = e;
+        }
+        self.document_changed();
+        self.select_new11(page);
     }
 
     /// A text comment's box grown to its text.
@@ -747,7 +805,12 @@ impl ReaderWindow {
                 }
             };
             p.path(&segs, None, Some((c, w)));
-            if let Some(label) = self.unit_label(&shape) {
+            let label = if self.draw.tool == Some(DrawTool::AreaCircle) {
+                self.circle_label24(&shape)
+            } else {
+                self.unit_label(&shape)
+            };
+            if let Some(label) = label {
                 if let Some(q) = self.draw.cursor.and_then(|q| self.win_point(page, q)) {
                     let st = TextStyle {
                         size: self.px(9.0),

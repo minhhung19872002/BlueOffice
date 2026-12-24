@@ -18,6 +18,13 @@
     ]
   },
   "bundle": {
+    "icon": [
+      "icons/sheet/32x32.png",
+      "icons/sheet/128x128.png",
+      "icons/sheet/128x128@2x.png",
+      "icons/sheet/icon.icns",
+      "icons/sheet/icon.ico"
+    ],
     "shortDescription": "BlueSheet – Bảng tính",
     "fileAssociations": [
       {

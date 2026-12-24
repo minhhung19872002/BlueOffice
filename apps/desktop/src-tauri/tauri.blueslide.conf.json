@@ -18,6 +18,13 @@
     ]
   },
   "bundle": {
+    "icon": [
+      "icons/slide/32x32.png",
+      "icons/slide/128x128.png",
+      "icons/slide/128x128@2x.png",
+      "icons/slide/icon.icns",
+      "icons/slide/icon.ico"
+    ],
     "shortDescription": "BlueSlide – Trình chiếu",
     "fileAssociations": [
       {

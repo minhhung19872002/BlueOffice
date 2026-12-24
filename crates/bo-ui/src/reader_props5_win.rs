@@ -27,6 +27,8 @@ pub(crate) struct Props {
 
 /// `D:20261116093005+07'00'` → `2026-11-16 09:30:05`.
 pub(super) fn date(d: &str) -> String {
+    let offset = super::panels8::UTC_OFFSET.load(std::sync::atomic::Ordering::Relaxed);
+    let d = super::panels8::local_date(d, offset);
     let s = d.trim_start_matches("D:");
     let g = |a: usize, b: usize| s.get(a..b).unwrap_or("");
     if s.len() < 8 {

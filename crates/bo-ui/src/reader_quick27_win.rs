@@ -136,7 +136,8 @@ impl ReaderWindow {
                     .iter()
                     .position(|q| q.0 == id || (q.3 && id == CREATE.0))
                     .map_or("quick27.saveAs".to_owned(), |i| format!("quick18.{i}"));
-                item(self.t(name), cmd, now.iter().any(|q| q.0 == id))
+                let label = self.t(name).trim_end_matches(['.', '…']).to_owned();
+                item(label, cmd, now.iter().any(|q| q.0 == id))
             })
             .collect();
         let n = v.len();
@@ -158,6 +159,7 @@ impl ReaderWindow {
         ));
         self.reader_menu(v, r)
             .with_decor(Vec::new(), vec![n, n + 2])
+            .with_flat_checks()
     }
 
     /// Tick or untick a usual command.

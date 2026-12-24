@@ -105,6 +105,8 @@ pub(crate) struct Ten {
     /// The note being typed in was placed just now, after this many edits (round 27): its
     /// first text belongs to the same undo step.
     placed: Option<u32>,
+    /// Where the caret stands in its last line.
+    caret_x: f32,
     /// Floating toolbar: the pointer where the selection ended, the item under the pointer.
     pub(crate) bar: Option<(f32, f32)>,
     bar_hover: Option<usize>,
@@ -331,6 +333,10 @@ impl ReaderWindow {
             if !fresh {
                 let lines = wrap(&text, w.max(1.0), m, &body);
                 self.ten.lines.insert(id, (text, wk, lines));
+            }
+            if self.ten.editing.as_ref().is_some_and(|(e, _)| e.id == id) {
+                let last = self.ten.lines.get(&id).and_then(|l| l.2.last());
+                self.ten.caret_x = last.map_or(0.0, |l| m.measure_font(l, &body).0);
             }
         }
     }
@@ -908,8 +914,7 @@ impl ReaderWindow {
             ty += pitch;
         }
         if self.ten.editing.as_ref().is_some_and(|(e, _)| e.id == n.id) {
-            let last = lines.last().map_or("", String::as_str);
-            let cx = tx + last.chars().count() as f32 * bf.size * 0.5;
+            let cx = tx + self.ten.caret_x;
             p.fill_rect(cx.round(), ty - pitch, 1.0, bf.size * 1.2, INK);
         }
         p.pop_clip();

@@ -199,8 +199,10 @@ fn group_of(
 }
 
 /// `D:YYYYMMDDHHmmSS…` as ("YYYY-MM-DD", "h:mm:ss AM"); empty strings when unreadable.
+/// A date with a time zone is shown in local time.
 pub(crate) fn split_date(raw: &str) -> (String, String) {
-    let s = raw.strip_prefix("D:").unwrap_or(raw);
+    let raw = local_date(raw, UTC_OFFSET.load(Ordering::Relaxed));
+    let s = raw.strip_prefix("D:").unwrap_or(&raw);
     let digits: String = s.chars().take_while(char::is_ascii_digit).collect();
     if digits.len() < 8 {
         return (String::new(), String::new());
@@ -221,14 +223,55 @@ pub(crate) fn split_date(raw: &str) -> (String, String) {
     (date, format!("{h12}:{m:02}:{sec:02} {ampm}"))
 }
 
+/// A PDF date (ISO 32000-2 §7.9.4) in the zone `offset` minutes ahead of UTC; one without a
+/// zone, or not complete to the second, as it is.
+pub(crate) fn local_date(raw: &str, offset: i32) -> String {
+    let same = || raw.to_owned();
+    let s = raw.strip_prefix("D:").unwrap_or(raw);
+    let (Some(digits), Some(zone)) = (s.get(..14), s.get(14..)) else {
+        return same();
+    };
+    if !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return same();
+    }
+    let n = |t: &str| t.parse::<i64>().unwrap_or(0);
+    let sign = match zone.bytes().next() {
+        Some(b'Z') => 0,
+        Some(b'+') => 1,
+        Some(b'-') => -1,
+        _ => return same(),
+    };
+    let ahead = n(zone.get(1..3).unwrap_or("0")) * 60 + n(zone.get(4..6).unwrap_or("0"));
+    let (y, m, d) = (n(&digits[..4]), n(&digits[4..6]), n(&digits[6..8]));
+    // Days since 1970-01-01 of a civil date (H. Hinnant's algorithm).
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * ((m + 9) % 12) + 2) / 5 + d - 1;
+    let days = era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468;
+    let minutes = n(&digits[8..10]) * 60 + n(&digits[10..12]);
+    let at = days * 1440 + minutes - sign * ahead + i64::from(offset);
+    let rest = at.rem_euclid(1440);
+    format!(
+        "D:{}{:02}{:02}{}",
+        civil(at.div_euclid(1440)).replace('-', ""),
+        rest / 60,
+        rest % 60,
+        &digits[12..]
+    )
+}
+
 /// Today's local date as "YYYY-MM-DD".
 fn today() -> String {
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64)
         + i64::from(UTC_OFFSET.load(Ordering::Relaxed)) * 60;
-    let days = secs.div_euclid(86_400);
-    // Civil date from days since 1970-01-01 (H. Hinnant's algorithm).
+    civil(secs.div_euclid(86_400))
+}
+
+/// Civil date "YYYY-MM-DD" from days since 1970-01-01 (H. Hinnant's algorithm).
+fn civil(days: i64) -> String {
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z - era * 146_097;
@@ -2323,10 +2366,16 @@ mod tests {
 
     #[test]
     fn dates_sizes_and_wrapping() {
+        // Tests run at offset 0: a time of +07:00 is seven hours earlier there.
         assert_eq!(
             split_date("D:20261116173005+07'00'"),
-            ("2026-11-16".to_owned(), "5:30:05 PM".to_owned())
+            ("2026-11-16".to_owned(), "10:30:05 AM".to_owned())
         );
+        assert_eq!(local_date("D:20261224212210Z", 420), "D:20261225042210");
+        assert_eq!(local_date("D:20270101013000+05'30'", 0), "D:20261231200000");
+        assert_eq!(local_date("D:20280301000000Z", -60), "D:20280229230000");
+        assert_eq!(local_date("D:20261224212210", 420), "D:20261224212210");
+        assert_eq!(local_date("D:2026Z", 420), "D:2026Z");
         assert_eq!(split_date("D:2026"), (String::new(), String::new()));
         assert_eq!(split_date("D:20260102000000").1, "12:00:00 AM");
         assert_eq!(size_text(14), "0 KB");

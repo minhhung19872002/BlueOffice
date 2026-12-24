@@ -216,6 +216,10 @@ test('Select Data and the Format tab of a chart: range, series, fill, outline, r
   const dialog = page.getByTestId('chart-select-data');
   await expect(dialog.getByTestId('chart-data-range')).toHaveValue('=Sheet1!$A$1:$D$5');
   await expect(dialog.getByTestId('chart-data-labels').locator('li')).toHaveCount(4);
+  // The list shows the names in the cells, not the references.
+  await expect(dialog.getByTestId('chart-data-series').locator('option').first()).toHaveText(
+    /^[^=]/,
+  );
   await dialog.getByTestId('chart-data-range').fill('=Sheet1!$A$1:$C$4');
   await dialog.getByTestId('chart-data-range').press('Enter');
   await expect(dialog.getByTestId('chart-data-series').locator('option')).toHaveCount(2);

@@ -29,6 +29,8 @@ export interface ChartDataInfo {
 /** A series being edited: its name is a reference (`=Sheet1!$B$1`) or a text. */
 export interface SeriesDraft {
   name: string;
+  /** What the name's cell says, for the list; unknown once the name is edited. */
+  label?: string;
   values: string;
   /** Category labels of its own, kept unless the shared ones change. */
   catRef: string | null;
@@ -53,6 +55,7 @@ export function draftOf(d: ChartDataInfo): ChartDataDraft {
     byRow: d.byRow,
     series: d.series.map((s) => ({
       name: s.nameRef ? asRef(s.nameRef) : (s.name ?? ''),
+      ...(s.nameRef && s.name ? { label: s.name } : {}),
       values: asRef(s.valRef),
       catRef: s.catRef,
     })),
@@ -215,7 +218,7 @@ export function SelectDataDialog({
               >
                 {draft.series.map((s, i) => (
                   <option key={i} value={String(i)}>
-                    {s.name || t('chartSource.unnamed', { n: i + 1 })}
+                    {s.label || s.name || t('chartSource.unnamed', { n: i + 1 })}
                   </option>
                 ))}
               </select>
@@ -270,7 +273,7 @@ export function SelectDataDialog({
                     <input
                       data-testid="chart-data-name"
                       value={current.name}
-                      onChange={(e) => changeSeries({ name: e.target.value })}
+                      onChange={(e) => changeSeries({ name: e.target.value, label: '' })}
                     />
                   </label>
                   <label className={styles.field}>

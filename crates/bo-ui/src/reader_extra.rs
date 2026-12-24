@@ -379,7 +379,11 @@ impl ReaderWindow {
                     self.extra.print = None;
                     self.requests.push(ReaderRequest::PrintPages(s));
                 }
-                Some(PrintAction::Cancel) => self.extra.print = None,
+                Some(PrintAction::Cancel) => {
+                    self.extra.print = None;
+                    // Print All Tabs and Batch Print end with their dialog.
+                    self.prefs6.batch.clear();
+                }
                 Some(PrintAction::Properties(name)) => {
                     self.requests.push(ReaderRequest::PrinterProperties(name));
                 }

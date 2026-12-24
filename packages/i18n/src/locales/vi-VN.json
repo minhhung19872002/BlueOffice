@@ -20429,5 +20429,16 @@
     "trustedBy": "Tin cậy qua “{{name}}” trong danh sách chứng thư tin cậy của bạn.",
     "certified": "Đây là chữ ký chứng nhận: nó quy định những thay đổi được phép.",
     "emptyField": "Chưa ký (trang {{page}}): bấm để ký"
+  },
+  "pdfTabs25": {
+    "closeAllGroups": "Đóng tất cả thẻ trong mọi nhóm",
+    "printAll": "In tất cả thẻ",
+    "newHorizontal": "Nhóm thẻ ngang mới",
+    "newVertical": "Nhóm thẻ dọc mới",
+    "movePrevious": "Chuyển sang nhóm thẻ trước",
+    "moveNext": "Chuyển sang nhóm thẻ sau",
+    "moveAllNext": "Chuyển mọi thẻ sang nhóm sau",
+    "activateRead": "Bật đọc thành tiếng",
+    "noComments": "Tài liệu này không có nhận xét."
   }
 }

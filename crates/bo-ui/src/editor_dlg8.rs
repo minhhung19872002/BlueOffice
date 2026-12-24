@@ -1600,6 +1600,7 @@ impl EditorWindow {
                 return false;
             }
             Input::Blink => {
+                f.flash = f.flash.saturating_sub(1);
                 self.caret_on = !self.caret_on;
                 return true;
             }

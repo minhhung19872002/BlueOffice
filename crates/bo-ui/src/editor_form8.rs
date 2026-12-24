@@ -230,6 +230,8 @@ pub(crate) struct Form {
     pub default: &'static str,
     /// Round 25: text boxes that show dots (passwords and PINs).
     pub secret: Vec<&'static str>,
+    /// Round 25: blinks left that call attention to the dialog.
+    pub flash: u8,
 }
 
 const WHITE: Rgba = Rgba(255, 255, 255, 255);
@@ -311,6 +313,7 @@ impl Form {
             side: false,
             default: "ok",
             secret: Vec::new(),
+            flash: 0,
         }
     }
 
@@ -800,7 +803,11 @@ impl Form {
             y0 + 1.0,
             w - 2.0,
             q(31.0),
-            Rgba(0xF2, 0xF3, 0xF3, 255),
+            if self.flash % 2 == 1 {
+                Rgba(0xA9, 0xB4, 0xC8, 255)
+            } else {
+                Rgba(0xF2, 0xF3, 0xF3, 255)
+            },
         );
         // Round 12 (resumed): the reference's caption text is ~6 % wider than the body text
         // ("Create Multiple Copies of Fields": 222 px against 209 px at 125 %).

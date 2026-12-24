@@ -127,6 +127,9 @@ mod caret24;
 // Signing, digital IDs, trusted certificates and the signatures panel (round 25).
 #[path = "reader_ids25_win.rs"]
 pub(crate) mod ids25;
+// Document tab groups (round 25).
+#[path = "reader_groups25_win.rs"]
+mod groups25;
 pub use r12::{AccessItem, AccessRole};
 pub use r16::AccessText;
 
@@ -667,6 +670,7 @@ pub struct ReaderWindow {
     pub(crate) r21: r21::R21,
     m24: menus24::M24,
     ids25: ids25::Ids25,
+    groups25: groups25::Groups25,
     caret24: caret24::Caret24,
     r17: r17::R17,
     /// Layers / Attachments panels and the comment list of round 8.
@@ -772,6 +776,7 @@ impl ReaderWindow {
             r21: r21::R21::default(),
             m24: menus24::M24::default(),
             ids25: ids25::Ids25::default(),
+            groups25: groups25::Groups25::default(),
             caret24: caret24::Caret24::default(),
             r17: r17::R17::default(),
             panels8: panels8::Panels8::default(),
@@ -1268,7 +1273,8 @@ impl ReaderWindow {
                 .any(|c| matches!(c.kind, Kind::Nav(n) if n == p))
         };
         let stale = shown(Panel::Extra) != self.extra_panel.is_some()
-            || shown(Panel::Report) != self.report_panel.is_some();
+            || shown(Panel::Report) != self.report_panel.is_some()
+            || self.stale25();
         if stale {
             self.relayout(m);
         }
@@ -1357,11 +1363,13 @@ impl ReaderWindow {
         self.fit_tabs20();
         self.lay_ribbon18(m);
         // Navigation column and status bar.
-        let top = self.ribbon_bottom() + 1.0 + self.doc_tabs_h();
         let sh = self.status_h();
-        let nav_x = self.frame18();
+        self.sync_groups25();
+        let zone = self.zone25();
+        let top = zone[1] + self.doc_tabs_h();
+        let nav_x = self.nav_x25(zone);
         let nav_w = self.px(40.0);
-        self.nav_rect = [nav_x, top, nav_w, h - sh - top];
+        self.nav_rect = [nav_x, top, nav_w, zone[1] + zone[3] - top];
         let mut icons = vec![
             ("nav.bookmarks", Panel::Bookmarks),
             ("nav.pages", Panel::Pages),
@@ -1647,37 +1655,17 @@ impl ReaderWindow {
 
     /// Lay out the navigation panel and the document view.
     fn layout_doc(&mut self) {
-        let (w, h) = self.size;
-        let top = self.ribbon_bottom() + 1.0 + self.doc_tabs_h();
-        let sh = self.status_h();
-        let nav_end = self.nav_rect[0] + self.nav_rect[2];
-        let strip_w = self.px(13.6);
-        let panel_w = if self.panel_open().is_some() {
-            self.px(242.4)
-        } else {
-            0.0
-        };
-        self.panel_rect = [nav_end, top, panel_w, h - sh - top];
-        self.strip_rect = [nav_end + panel_w, top, strip_w, h - sh - top];
-        let dx = nav_end + panel_w + strip_w;
-        let sbw = self.px(16.8);
-        let margin = self.frame18();
-        let rp = self.px(self.right_pane);
-        self.vbar = [w - rp - margin - sbw, top, sbw, h - sh - top];
-        self.doc_rect = [
-            dx,
-            top,
-            (w - rp - margin - sbw - dx).max(1.0),
-            (h - sh - top).max(1.0),
-        ];
+        self.sync_groups25();
+        self.place_zone25();
         self.mode_layout();
         self.layout15();
-        self.layout16();
+        self.edge25();
         self.viewx_layout();
         let (rect, scale) = (self.doc_rect, self.scale);
         if let Some(t) = self.tabs.get_mut(self.active) {
             t.view.set_frame(rect, scale);
         }
+        self.frames25();
     }
 
     // ---- Input ------------------------------------------------------------------------------
@@ -1720,6 +1708,9 @@ impl ReaderWindow {
         if self.input20(&input) {
             return true;
         }
+        if let Some(redraw) = self.route_groups25(&input, m) {
+            return redraw;
+        }
         let (before, nav) = (self.snap15(), Self::nav_input15(&input));
         let placing = self.before_keep19(&input, self.asking19());
         let edits = self.edits20();
@@ -1731,7 +1722,9 @@ impl ReaderWindow {
         }
         self.after15(before, nav);
         self.after20(edits);
-        self.after24();
+        if !self.close_guard {
+            self.after24();
+        }
         let redraw = self.after16() || redraw;
         // BlueEditor does this itself.
         let redraw = if self.profile.is_none() {
@@ -2367,6 +2360,7 @@ impl ReaderWindow {
     pub(crate) fn close_tab_now(&mut self, i: usize) {
         if i < self.tabs.len() {
             self.leave_place24(i);
+            let heir = self.heir25(i);
             let t = self.tabs.remove(i);
             // Round 14: the closed tab's page images leave the store with it.
             let base = t.key_base;
@@ -2377,6 +2371,12 @@ impl ReaderWindow {
             self.forget15(base);
             if self.active >= self.tabs.len() {
                 self.active = self.tabs.len().saturating_sub(1);
+            }
+            // With tab groups the neighbour in the same group comes to the front.
+            if let Some(k) = heir.filter(|_| !self.groups25.list.is_empty()) {
+                if let Some(k) = self.tabs.iter().position(|t| t.key_base == k) {
+                    self.active = k;
+                }
             }
             self.show_start = self.tabs.is_empty();
             self.layout_doc();
@@ -2718,7 +2718,8 @@ impl ReaderWindow {
 
     #[allow(clippy::too_many_lines)]
     fn command(&mut self, cmd: &str, m: &dyn TextMeasure) {
-        if self.command25(cmd)
+        if self.command_groups25(cmd, m)
+            || self.command25(cmd)
             || self.command24(cmd, m)
             || self.command20(cmd, m)
             || self.command19(cmd, m)
@@ -2758,7 +2759,10 @@ impl ReaderWindow {
             "file.open" => self.requests.push(ReaderRequest::Open(None)),
             "file.save" => self.requests.push(ReaderRequest::Save),
             "file.saveAs" => self.requests.push(ReaderRequest::SaveAs),
-            "file.print" => self.requests.push(ReaderRequest::Print),
+            "file.print" => {
+                self.prefs6.batch.clear();
+                self.requests.push(ReaderRequest::Print);
+            }
             "file.close" => {
                 let a = self.active;
                 self.close_tab(a);
@@ -2978,7 +2982,13 @@ impl ReaderWindow {
                 }
             }
         }
-        t.view.prepare(&mut keyed, 24) || animating
+        let mut more = t.view.prepare(&mut keyed, 24) || animating;
+        for i in self.idle_tabs25() {
+            let t = &mut self.tabs[i];
+            let base = t.key_base;
+            more |= t.view.prepare(&mut Keyed { inner: store, base }, 24);
+        }
+        more
     }
 
     /// Paint the window.
@@ -3123,33 +3133,9 @@ impl ReaderWindow {
         if self.show_start || self.tabs.is_empty() {
             self.paint_start(p);
         } else {
+            self.paint_idle25(p);
             self.paint_panel(p);
-            let sr = self.strip_rect;
-            p.fill_rect(sr[0], sr[1], sr[2], sr[3], self.look.strip);
-            if self.look.strip_lines {
-                p.fill_rect(sr[0], sr[1], 1.0, sr[3], self.look.edge);
-                p.fill_rect(sr[0] + sr[2] - 1.0, sr[1], 1.0, sr[3], self.look.edge);
-            }
-            let open = self.panel_open().is_some();
-            let ay = sr[1] + sr[3] / 2.0;
-            let ax = sr[0] + sr[2] / 2.0;
-            let a = self.px(4.8);
-            let segs = if open {
-                vec![
-                    PathSeg::M(ax + a / 2.0, ay - a),
-                    PathSeg::L(ax - a / 2.0, ay),
-                    PathSeg::L(ax + a / 2.0, ay + a),
-                    PathSeg::Z,
-                ]
-            } else {
-                vec![
-                    PathSeg::M(ax - a / 2.0, ay - a),
-                    PathSeg::L(ax + a / 2.0, ay),
-                    PathSeg::L(ax - a / 2.0, ay + a),
-                    PathSeg::Z,
-                ]
-            };
-            p.path(&segs, Some(Rgba(20, 20, 20, 255)), None);
+            self.paint_strip25(p);
             if self.doc_hidden {
                 let d = self.doc_rect;
                 p.fill_rect(d[0], d[1], d[2] + self.vbar[2], d[3], self.look.canvas);
@@ -3177,6 +3163,36 @@ impl ReaderWindow {
         self.paint_eleven(p);
         self.paint_twelve(p);
         self.paint_top21(p);
+    }
+
+    /// The narrow edge right of the panel column with its open / close mark.
+    pub(crate) fn paint_strip25(&self, p: &mut dyn Painter) {
+        let sr = self.strip_rect;
+        p.fill_rect(sr[0], sr[1], sr[2], sr[3], self.look.strip);
+        if self.look.strip_lines {
+            p.fill_rect(sr[0], sr[1], 1.0, sr[3], self.look.edge);
+            p.fill_rect(sr[0] + sr[2] - 1.0, sr[1], 1.0, sr[3], self.look.edge);
+        }
+        let open = self.panel_open().is_some();
+        let ay = sr[1] + sr[3] / 2.0;
+        let ax = sr[0] + sr[2] / 2.0;
+        let a = self.px(4.8);
+        let segs = if open {
+            vec![
+                PathSeg::M(ax + a / 2.0, ay - a),
+                PathSeg::L(ax - a / 2.0, ay),
+                PathSeg::L(ax + a / 2.0, ay + a),
+                PathSeg::Z,
+            ]
+        } else {
+            vec![
+                PathSeg::M(ax - a / 2.0, ay - a),
+                PathSeg::L(ax + a / 2.0, ay),
+                PathSeg::L(ax - a / 2.0, ay + a),
+                PathSeg::Z,
+            ]
+        };
+        p.path(&segs, Some(Rgba(20, 20, 20, 255)), None);
     }
 
     /// Paint ribbon, title bar and status bar controls.
@@ -3524,6 +3540,7 @@ impl ReaderWindow {
         }
     }
 
+    #[allow(clippy::too_many_lines)] // the Start tab, then a row per group
     fn paint_doc_tabs(&mut self, p: &mut dyn Painter, y: f32) {
         let (w, _) = self.size;
         let hgt = self.doc_tabs_h() - 1.0;
@@ -3547,6 +3564,7 @@ impl ReaderWindow {
             start_on,
             start_on && !self.tabs.is_empty(),
             if start_on { on_st } else { st },
+            false,
         );
         if start_on && !self.tabs.is_empty() {
             let r = self.start_tab;
@@ -3564,40 +3582,58 @@ impl ReaderWindow {
             );
         }
         x += start_w + self.px(1.6);
-        let mut rects = Vec::new();
-        for i in 0..self.tabs.len() {
-            let r = [x, ty0, tab_w, th];
-            let on = !start_on && i == self.active;
-            let name = self.tabs[i].name.clone();
-            let modified = self.tabs[i].view.modified();
-            let label = if modified { format!("{name}*") } else { name };
-            self.paint_tab(p, r, &label, on, true, if on { on_st } else { st });
-            let cs = self.px(12.8);
-            let close = [
-                r[0] + r[2] - cs - self.px(6.4),
-                r[1] + ((r[3] - cs) / 2.0).round(),
-                cs,
-                cs,
-            ];
-            if on {
-                reader_icons::draw(
-                    p,
-                    "close",
-                    close[0],
-                    close[1],
-                    cs,
-                    Ink {
-                        ink: TEXT,
-                        accent: TEXT,
-                    },
-                );
+        let mut rects = vec![([0.0; 4], [0.0; 4]); self.tabs.len()];
+        // Each group has its own row; its tabs get narrower when they do not fit.
+        for g in 0..self.rows25() {
+            let row: Vec<usize> = (0..self.tabs.len())
+                .filter(|&i| self.in_group25(i, g))
+                .collect();
+            let zone = self.zone_of25(g);
+            let grouped = self.grouped25();
+            let y = if grouped { zone[1] } else { y };
+            let ty0 = y + self.px(7.2);
+            if g > 0 {
+                p.fill_rect(zone[0], y, zone[2], hgt, self.look.strip_bg);
+                p.fill_rect(zone[0], y + hgt, zone[2], 1.0, self.look.edge);
+                x = zone[0] + self.px(4.0);
             }
-            rects.push((r, close));
-            x += tab_w + self.px(1.6);
+            let end = if grouped { zone[0] + zone[2] } else { w } - self.px(8.0);
+            let step = ((end - x) / row.len().max(1) as f32).min(tab_w + self.px(1.6));
+            let tab_w = (step - self.px(1.6)).max(self.px(28.0)).min(tab_w).floor();
+            for i in row {
+                let r = [x, ty0, tab_w, th];
+                let on = !start_on && self.shown25(i);
+                let hot = on && grouped && i == self.active;
+                let name = self.tabs[i].name.clone();
+                let modified = self.tabs[i].view.modified();
+                let label = if modified { format!("{name}*") } else { name };
+                self.paint_tab(p, r, &label, on, true, if on { on_st } else { st }, hot);
+                let cs = self.px(12.8);
+                let close = [
+                    r[0] + r[2] - cs - self.px(6.4),
+                    r[1] + ((r[3] - cs) / 2.0).round(),
+                    cs,
+                    cs,
+                ];
+                if on {
+                    let ink = if hot { WHITE } else { TEXT };
+                    reader_icons::draw(
+                        p,
+                        "close",
+                        close[0],
+                        close[1],
+                        cs,
+                        Ink { ink, accent: ink },
+                    );
+                }
+                rects[i] = (r, close);
+                x += tab_w + self.px(1.6);
+            }
         }
         self.doc_tab_rects = rects;
     }
 
+    #[allow(clippy::too_many_arguments)] // one call per state of a tab
     fn paint_tab(
         &self,
         p: &mut dyn Painter,
@@ -3606,9 +3642,12 @@ impl ReaderWindow {
         on: bool,
         closable: bool,
         st: TextStyle,
+        // The tab of the group with the focus: filled with the accent colour.
+        hot: bool,
     ) {
         // Round 18: top corners rounded as the reference's.
-        let fill = if on { WHITE } else { self.look.tab_idle };
+        let paper = if hot { self.theme.accent_strong } else { WHITE };
+        let fill = if on { paper } else { self.look.tab_idle };
         let foot = if on { r[3] + 1.0 } else { r[3] };
         p.path(
             &r18::tab_shape18(r[0] + 0.5, r[1] + 0.5, r[2] - 1.0, foot, self.px(3.2)),
@@ -3617,9 +3656,11 @@ impl ReaderWindow {
         );
         // The strip's line runs under the other tabs; the current one is open below.
         if on {
-            p.fill_rect(r[0] + 1.0, r[1] + r[3] - 1.0, r[2] - 2.0, 2.0, WHITE);
+            p.fill_rect(r[0] + 1.0, r[1] + r[3] - 1.0, r[2] - 2.0, 2.0, paper);
         }
-        let color = if on && closable {
+        let color = if hot {
+            WHITE
+        } else if on && closable {
             self.theme.accent_text
         } else {
             self.look.label_ink
@@ -3980,6 +4021,13 @@ impl ReaderWindow {
             self.paint_viewx_overlay(p);
             return;
         }
+        self.paint_pages25(p);
+        self.paint_viewx_overlay(p);
+    }
+
+    /// The pages of the active document in the page area, with search hits and selection.
+    pub(crate) fn paint_pages25(&self, p: &mut dyn Painter) {
+        let d = self.doc_rect;
         let Some(t) = self.tabs.get(self.active) else {
             return;
         };
@@ -4021,7 +4069,6 @@ impl ReaderWindow {
         }
         p.raw_colours(false);
         p.pop_clip();
-        self.paint_viewx_overlay(p);
     }
 
     fn paint_vbar(&self, p: &mut dyn Painter) {

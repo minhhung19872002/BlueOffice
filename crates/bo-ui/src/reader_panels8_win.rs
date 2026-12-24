@@ -772,17 +772,22 @@ impl ReaderWindow {
     fn paint_comments8(&mut self, p: &mut dyn Painter, r: [f32; 4]) {
         let list = self.comments8();
         let total = list.len();
+        // Without any comment every tool is grey and the panel says so, as the reference's.
+        let none = total == 0
+            && self
+                .view()
+                .is_none_or(|v| v.doc().comment_threads().is_empty());
         let scroll = self.tabs.get(self.active).map_or(0.0, |t| t.panel_scroll);
         // Tools.
         let is = self.q(22.0);
         let cy = r[1] + self.q(61.0);
         let selected = self.extra.selected.is_some();
         for (k, (id, icon, on)) in [
-            ("cm.expandAll", "expandAll", true),
-            ("cm.collapseAll", "collapseAll", true),
+            ("cm.expandAll", "expandAll", !none),
+            ("cm.collapseAll", "collapseAll", !none),
             ("cm.prev", "prevItem", selected),
             ("cm.next", "nextItem", selected),
-            ("cm.sort", "sortAZ", true),
+            ("cm.sort", "sortAZ", !none),
             ("cm.notes", "commentList", selected),
         ]
         .into_iter()
@@ -852,13 +857,20 @@ impl ReaderWindow {
             fb[0] + 1.0,
             fb[1] + 1.0,
             fs - 2.0,
-            Ink {
-                ink: TOOL,
-                accent: self.theme.accent,
+            if none {
+                Ink {
+                    ink: DIM,
+                    accent: DIM,
+                }
+            } else {
+                Ink {
+                    ink: TOOL,
+                    accent: self.theme.accent,
+                }
             },
             1.8,
         );
-        self.panels8.funnel = fb;
+        self.panels8.funnel = if none { [0.0; 4] } else { fb };
         let small = self.style(13.0, false);
         let label = format!("{} {total}", self.t("pdfPanels.total"));
         self.line8(
@@ -869,6 +881,11 @@ impl ReaderWindow {
             small,
             TEXT,
         );
+        if none {
+            let text = self.t("pdfTabs25.noComments");
+            let (x, y) = (r[0] + self.q(12.0), r[1] + self.q(158.0));
+            self.line8(p, &text, x, y, small, TEXT);
+        }
         // Groups and cards.
         let list_top = r[1] + self.q(142.0);
         p.push_clip(r[0], list_top, r[2], r[3] - (list_top - r[1]));

@@ -526,6 +526,8 @@ pub struct EditorWindow {
     pub(crate) colors17: Option<crate::editor_colors17::Colors17>,
     /// The save-changes question being shown.
     pub(crate) close_box: Option<crate::editor_close::CloseBox>,
+    /// Tab (its key) asked about while several are closed.
+    pub(crate) closing25: Option<usize>,
     /// The Page Transitions dialog (`editor_trans7`).
     pub(crate) trans: Option<crate::editor_trans7::TransDlg>,
     /// Round 8 classic dialogs (`editor_dlg8`), the top one last.
@@ -667,6 +669,7 @@ impl EditorWindow {
             comb9_opts: crate::editor_combine9::CombineOpts::default(),
             conv9_settings: crate::editor_conv9b::ConvSettings::default(),
             close_box: None,
+            closing25: None,
             marks17: crate::editor_rearrange17::Marks17::default(),
             m17: crate::editor_multi17::Multi17::default(),
             c18: crate::editor_check18::Check18::default(),
@@ -967,8 +970,23 @@ impl EditorWindow {
             || self.input18(&input)
             || self.pop_input16(&input)
         {
+            self.close_next25();
             self.r.sync_nav20(m);
             return true;
+        }
+        // The document tab groups: the one under the pointer gets the focus first.
+        if !self.bs.open {
+            let moves = self.r.moves25(&input).is_some();
+            if moves {
+                self.tw_commit();
+                self.edit.reset(self.r.view_mut());
+            }
+            if let Some(redraw) = self.r.route_groups25(&input, m) {
+                return redraw;
+            }
+            if moves {
+                self.sync();
+            }
         }
         if self.tw_input(&input, m) {
             return true;
@@ -1072,6 +1090,7 @@ impl EditorWindow {
             }
         }
         redraw |= self.drain(m);
+        self.close_next25();
         redraw |= self.reflow_check();
         self.sync();
         self.r.sync_signatures25();

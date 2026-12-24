@@ -20429,5 +20429,16 @@
     "trustedBy": "Trusted through “{{name}}” on your list of trusted certificates.",
     "certified": "This is a certification signature: it says which changes are allowed.",
     "emptyField": "Not signed yet (page {{page}}): click to sign"
+  },
+  "pdfTabs25": {
+    "closeAllGroups": "Close All Tabs in All Groups",
+    "printAll": "Print All Tabs",
+    "newHorizontal": "New Horizontal Tab Group",
+    "newVertical": "New Vertical Tab Group",
+    "movePrevious": "Move to Previous Tab Group",
+    "moveNext": "Move to Next Tab Group",
+    "moveAllNext": "Move All Tabs to the Next Group",
+    "activateRead": "Activate Read",
+    "noComments": "This document has no comments."
   }
 }

@@ -134,6 +134,17 @@ impl WasmCollab {
         self.inner.redo()
     }
 
+    /// Undoes / redoes exactly one step: `done`, `lost` (out of reach: dropped, nothing
+    /// changed) or `empty`; the result comes from `takeRemote`.
+    pub fn step(&mut self, redo: bool) -> String {
+        match self.inner.step(redo) {
+            bo_collab::Step::Done => "done",
+            bo_collab::Step::Lost => "lost",
+            bo_collab::Step::Empty => "empty",
+        }
+        .to_owned()
+    }
+
     /// True when this user has a change to undo.
     #[wasm_bindgen(js_name = canUndo)]
     pub fn can_undo(&self) -> bool {

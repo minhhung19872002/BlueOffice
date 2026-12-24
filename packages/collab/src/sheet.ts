@@ -29,6 +29,8 @@ export interface WasmCollabLike {
   fullState?(): string;
   undo?(): boolean;
   redo?(): boolean;
+  /** One step: `done`, `lost` (out of reach: dropped, nothing changed) or `empty`. */
+  step?(redo: boolean): string;
   canUndo?(): boolean;
   canRedo?(): boolean;
   stopCapturing?(): void;
@@ -167,6 +169,8 @@ export interface SheetCollab {
   collabSelect(sheet: string, range: string): void;
   /** The connection to the room came or went. */
   collabOnline(on: boolean): void;
+  /** Whether the last undo / redo met a step it can no longer reach (`SheetHost`). */
+  collabStepLost?(): boolean;
   /** Collaborators' selected cells / ranges, on every remote change and presence update. */
   onSheetPeers(listener: (peers: SheetPeerView[]) => void): () => void;
 }
@@ -177,6 +181,7 @@ type Bound<H> = H & {
   seed(): Promise<void>;
   dispose(): void;
   collabOnline?(on: boolean): void;
+  collabStepLost?(): boolean;
 };
 
 /** Adds selection presence (awareness `cell`) to a wrapped sheet host. */
@@ -332,13 +337,18 @@ function engineSheetHost<H extends SheetLike>(
     if (phase !== 'live' || !replica.undo) return info;
     return { ...info, canUndo: replica.canUndo?.(), canRedo: replica.canRedo?.() };
   }) as H['info'];
+  let lost = false;
+  wrapped.collabStepLost = () => lost;
   const history = (redo: boolean) => () =>
     run(async () => {
+      lost = false;
       if (phase !== 'live' || !replica.undo || !replica.redo) {
         return (redo ? host.redo?.() : host.undo?.()) ?? false;
       }
-      const done = redo ? replica.redo() : replica.undo();
-      if (done) await applyRemote(replica.takeRemote?.() ?? '');
+      const step = replica.step?.(redo);
+      lost = step === 'lost';
+      const done = step ? step === 'done' : redo ? replica.redo() : replica.undo();
+      if (done || lost) await applyRemote(replica.takeRemote?.() ?? '');
       if (done) await mode?.run();
       flush();
       return done;

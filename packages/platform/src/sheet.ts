@@ -2193,6 +2193,11 @@ export interface SheetHost {
    * presence. Hosts without collaboration omit it.
    */
   collabSelect?(sheet: string, range: string): void;
+  /**
+   * Live collaboration: whether the last undo / redo met a step it can no longer reach because
+   * the shared workbook has changed under it. That step is dropped, the workbook is as before.
+   */
+  collabStepLost?(): boolean;
   /** Collaborators' selected cells / ranges (presence), on every change. */
   onSheetPeers?(listener: (peers: SheetPeer[]) => void): () => void;
 }

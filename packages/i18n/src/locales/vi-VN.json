@@ -1083,6 +1083,10 @@
     "invalid": "Tên không hợp lệ."
   },
   "sheetEditor": {
+    "stepLost": {
+      "undo": "Không hoàn tác được thay đổi này nữa: sổ tính dùng chung đã đổi từ lúc đó.",
+      "redo": "Không làm lại được thay đổi này nữa: sổ tính dùng chung đã đổi từ lúc đó."
+    },
     "objects": {
       "none": "Trang tính này không có đối tượng.",
       "chart": "Biểu đồ {{n}}",

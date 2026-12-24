@@ -198,6 +198,18 @@ struct Pending {
     texts: BTreeMap<String, Option<Vec<Vec<Value>>>>,
 }
 
+/// What one undo or redo came to ([`Session::step`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    /// The step was undone / redone.
+    Done,
+    /// The step is out of reach: what it had changed is no longer there. It is dropped and the
+    /// shared state is as before.
+    Lost,
+    /// There was no step.
+    Empty,
+}
+
 /// One collaborative editing session (one document, one replica).
 pub struct Session {
     awareness: Awareness,
@@ -209,6 +221,8 @@ pub struct Session {
     meta: MapRef,
     texts: MapRef,
     undo: UndoManager,
+    /// Lost steps not reported yet, `[undo, redo]`: length of the stack they lie on, how many.
+    lost: [Vec<(usize, usize)>; 2],
     outbox: Vec<Vec<u8>>,
     clock: HostClock,
     /// Set while this replica applies changes its editor already has.
@@ -561,6 +575,7 @@ impl Session {
             meta,
             texts,
             undo,
+            lost: [Vec::new(), Vec::new()],
             outbox: Vec::new(),
             clock,
             quiet,
@@ -727,6 +742,8 @@ impl Session {
     /// Body deltas are relative to the current body: the editor applies every
     /// change from [`Session::take_remote`] before sending new ones.
     pub fn apply_local(&mut self, change: &Change) -> Result<()> {
+        // A new edit leaves nothing to redo.
+        self.lost[1].clear();
         self.apply_change(LOCAL_ORIGIN, change)
     }
 
@@ -1040,16 +1057,68 @@ impl Session {
         self.undo_redo(true)
     }
 
+    fn steps(&self, redo: bool) -> usize {
+        if redo {
+            self.undo.redo_stack().len()
+        } else {
+            self.undo.undo_stack().len()
+        }
+    }
+
+    /// Undoes / redoes exactly one step of this user. [`Session::undo`] passes over steps it can
+    /// no longer reach and undoes an older one the user did not mean; here such a step is
+    /// dropped by itself, the shared state stays as it is, and the next call takes the next one.
+    pub fn step(&mut self, redo: bool) -> Step {
+        let side = usize::from(redo);
+        let had = self.steps(redo);
+        if let Some(last) = self.lost[side].last_mut().filter(|(at, _)| *at == had) {
+            last.1 -= 1;
+            if last.1 == 0 {
+                self.lost[side].pop();
+            }
+            return Step::Lost;
+        }
+        let before = self.doc().transact().state_vector();
+        let done = if redo {
+            self.undo.redo_blocking()
+        } else {
+            self.undo.undo_blocking()
+        };
+        let left = self.steps(redo);
+        let dead = (had - left).saturating_sub(usize::from(done));
+        let mut result = if done { Step::Done } else { Step::Empty };
+        if dead > 0 {
+            // An older step went in place of the lost ones: put it back.
+            if done {
+                if redo {
+                    self.undo.undo_blocking();
+                } else {
+                    self.undo.redo_blocking();
+                }
+            }
+            if dead > 1 {
+                let at = self.steps(redo);
+                self.lost[side].push((at, dead - 1));
+            }
+            result = Step::Lost;
+        }
+        if done {
+            let update = self.doc().transact().encode_diff_v1(&before);
+            self.queue_update(update);
+        }
+        result
+    }
+
     /// True when a local change can be undone.
     #[must_use]
     pub fn can_undo(&self) -> bool {
-        self.undo.can_undo()
+        self.undo.can_undo() || !self.lost[0].is_empty()
     }
 
     /// True when an undone local change can be redone.
     #[must_use]
     pub fn can_redo(&self) -> bool {
-        self.undo.can_redo()
+        self.undo.can_redo() || !self.lost[1].is_empty()
     }
 
     /// Closes the current undo group so the next edit starts a new one.

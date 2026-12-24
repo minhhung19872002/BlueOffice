@@ -79,11 +79,7 @@ async function settle(a: Peer, b: Peer) {
     }
 }
 
-async function room(merges: boolean) {
-  const a = peer(11, true);
-  const b = peer(12, merges);
-  await a.shared.seed();
-  a.shared.collabSelect('Sheet1', 'A1');
+async function enter(a: Peer, b: Peer) {
   for (const r of a.engine.receive(b.engine.start())) b.engine.receive(r);
   for (const r of b.engine.receive(a.engine.start())) a.engine.receive(r);
   await b.shared.remoteApplied();
@@ -93,6 +89,14 @@ async function room(merges: boolean) {
     await vi.advanceTimersByTimeAsync(1000);
   }
   await settle(a, b);
+}
+
+async function room(merges: boolean) {
+  const a = peer(11, true);
+  const b = peer(12, merges);
+  await a.shared.seed();
+  a.shared.collabSelect('Sheet1', 'A1');
+  await enter(a, b);
   return [a, b] as const;
 }
 
@@ -117,4 +121,27 @@ it('treats a client without the call as an older build', async () => {
   expect(a.open()).toBe(false);
   expect(await a.names()).toEqual(['A', 'B']);
   expect(await b.names()).toEqual(['A', 'B']);
+});
+
+it('undoes no older edit in place of one it can no longer reach', async () => {
+  const a = peer(11, true);
+  await a.shared.seed();
+  a.shared.collabSelect('Sheet1', 'A1');
+  await vi.advanceTimersByTimeAsync(8000);
+  await a.shared.remoteApplied();
+  expect(a.open()).toBe(true);
+  await a.shared.setInputs(0, [[0, 0, 'x']]);
+  await a.put('A', 10);
+  const b = peer(12, false);
+  await enter(a, b);
+  expect(a.open()).toBe(false);
+  // One undo is one step: the shape is out of reach, the cell before it stays.
+  expect(await a.shared.undo!()).toBe(false);
+  expect(a.shared.collabStepLost?.()).toBe(true);
+  expect(await a.names()).toEqual(['A']);
+  expect((await a.shared.cell(0, 0, 0)).input).toBe('x');
+  // The next one is the cell's.
+  expect(await a.shared.undo!()).toBe(true);
+  expect(a.shared.collabStepLost?.()).toBe(false);
+  expect((await a.shared.cell(0, 0, 0)).input).toBe('');
 });

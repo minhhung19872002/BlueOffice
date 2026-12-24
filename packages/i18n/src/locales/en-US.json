@@ -1083,6 +1083,10 @@
     "invalid": "The name is not valid."
   },
   "sheetEditor": {
+    "stepLost": {
+      "undo": "This change can no longer be undone: the shared workbook has changed since.",
+      "redo": "This change can no longer be redone: the shared workbook has changed since."
+    },
     "objects": {
       "none": "No objects on this sheet.",
       "chart": "Chart {{n}}",

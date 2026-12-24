@@ -30,8 +30,10 @@ features added after Phase 6. How the shared state is laid out:
   epoch. Entries written offline under an older epoch survive the clean-up as concurrent
   changes and are applied: added shapes stay, deleted ones go. Mode changes are not undoable.
 
-  Limits: an edit of a shape made before a mode change can no longer be undone after it (the step
-  does nothing; shapes of others are never touched). For the few seconds until the room settles
+  Limits: a shape added before a mode change can no longer be taken back by undo after it (moves
+  and deletions can). Undo takes one step at a time (`Session::step`): a step out of reach is
+  dropped by itself with a message in the status bar, nothing changes, and the next undo takes
+  the step before it. For the few seconds until the room settles
   after an older build joined, a shape it had not known is put back if its sheet comes without
   any of the shapes new to it: it cannot be told whether it deleted them or had not got them yet.
   If the client that changed the mode leaves in those seconds, the next one applies the notes as

@@ -7,7 +7,7 @@
 #![allow(clippy::unwrap_used)]
 
 use base64::Engine as _;
-use bo_collab::{Change, Session};
+use bo_collab::{Change, Session, Step};
 use bo_engine::{CollabChange, SheetEngine};
 use serde_json::{json, Value};
 
@@ -111,6 +111,23 @@ impl Peer {
     fn undo(&mut self) {
         assert!(self.replica.undo());
         self.pull();
+    }
+
+    fn step(&mut self, redo: bool) -> Step {
+        let r = self.replica.step(redo);
+        self.pull();
+        r
+    }
+
+    fn input(&self, row: u32) -> String {
+        self.engine.cell(0, row, 0).unwrap().input
+    }
+
+    fn type_in(&mut self, row: u32, text: &str) {
+        self.engine
+            .set_inputs(0, &[(row, 0, text.to_owned())])
+            .unwrap();
+        self.share();
     }
 
     fn names(&self) -> Vec<String> {
@@ -572,6 +589,128 @@ fn undo_after_a_change_of_mode_leaves_the_shapes_of_others() {
         assert!(b.names().contains(&n.to_owned()), "{:?}", b.names());
     }
     agree(&[&a, &b]);
+}
+
+/// An edit from before the mode changed is undone, or nothing changes and the host learns it.
+#[test]
+fn a_step_out_of_reach_of_undo_is_reported() {
+    for what in ["add", "move", "delete"] {
+        let (mut a, mut b) = pair();
+        b.put("B", 200.0);
+        settle(&mut [&mut a, &mut b]);
+        a.exec(
+            &json!({ "cmd": "putDrawing", "sheet": 0, "rect": [10, 40, 60, 30],
+            "shape": "rect", "name": "A" }),
+        );
+        settle(&mut [&mut a, &mut b]);
+        let was = a.view();
+        match what {
+            "move" => a.shift("A", [0.0, 90.0]),
+            "delete" => a.delete("A"),
+            _ => {}
+        }
+        settle(&mut [&mut a, &mut b]);
+        let mut o = join(9, true, &mut [&mut a, &mut b]);
+        a.sync(true, true, false);
+        settle(&mut [&mut a, &mut b, &mut o]);
+        a.sync(true, true, true);
+        settle(&mut [&mut a, &mut b, &mut o]);
+        let before = a.view();
+        let done = a.step(false);
+        settle(&mut [&mut a, &mut b, &mut o]);
+        a.sync(true, true, true);
+        settle(&mut [&mut a, &mut b, &mut o]);
+        if what == "add" {
+            assert_eq!(done, Step::Lost);
+            assert_eq!(a.view(), before);
+        } else {
+            assert_eq!(done, Step::Done, "{what}");
+            assert_eq!(a.view(), was, "{what}");
+        }
+        assert!(b.names().contains(&"B".to_owned()));
+        agree(&[&a, &b, &o]);
+    }
+}
+
+/// One undo is one step: with the newest ones out of reach an older edit keeps its value until
+/// its own turn, also after an edit made in between, and comes back by redo.
+#[test]
+fn an_older_edit_waits_for_its_own_undo() {
+    let (mut a, mut b) = pair();
+    a.type_in(0, "first");
+    a.type_in(1, "second");
+    a.put("A", 10.0);
+    a.put("B", 200.0);
+    settle(&mut [&mut a, &mut b]);
+    let mut o = join(9, true, &mut [&mut a, &mut b]);
+    a.sync(true, true, false);
+    settle(&mut [&mut a, &mut b, &mut o]);
+    a.sync(true, true, true);
+    settle(&mut [&mut a, &mut b, &mut o]);
+    let cells = |p: &Peer| [p.input(0), p.input(1), p.input(2)];
+    a.type_in(2, "third");
+    settle(&mut [&mut a, &mut b, &mut o]);
+    let shapes = a.view();
+    let want = [
+        (Step::Done, ["first", "second", ""]),
+        (Step::Lost, ["first", "second", ""]),
+        (Step::Lost, ["first", "second", ""]),
+        (Step::Done, ["first", "", ""]),
+        (Step::Done, ["", "", ""]),
+        (Step::Empty, ["", "", ""]),
+    ];
+    for (n, (step, left)) in want.into_iter().enumerate() {
+        assert_eq!(a.replica.can_undo(), step != Step::Empty, "undo {n}");
+        assert_eq!(a.step(false), step, "undo {n}");
+        settle(&mut [&mut a, &mut b, &mut o]);
+        for p in [&a, &b, &o] {
+            assert_eq!(cells(p), left, "undo {n}");
+        }
+        assert_eq!(a.view(), shapes, "undo {n}");
+    }
+    for left in [
+        ["first", "", ""],
+        ["first", "second", ""],
+        ["first", "second", "third"],
+    ] {
+        assert_eq!(a.step(true), Step::Done);
+        settle(&mut [&mut a, &mut b, &mut o]);
+        for p in [&a, &b, &o] {
+            assert_eq!(cells(p), left);
+        }
+    }
+    assert_eq!(a.step(true), Step::Empty);
+}
+
+/// While the room is settling, undo still reaches a shape added before the older build came:
+/// whoever leads takes it out of the sheet, and redo brings it back.
+#[test]
+fn an_added_shape_can_be_taken_back_while_the_room_settles() {
+    for author_leads in [true, false] {
+        let (mut a, mut b) = pair();
+        let put = |p: &mut Peer| {
+            p.type_in(0, "first");
+            p.put("A", 10.0);
+        };
+        put(if author_leads { &mut a } else { &mut b });
+        settle(&mut [&mut a, &mut b]);
+        let mut o = join(9, true, &mut [&mut a, &mut b]);
+        a.sync(true, true, false);
+        settle(&mut [&mut a, &mut b, &mut o]);
+        for (redo, left) in [(false, 0), (true, 1)] {
+            let author = if author_leads { &mut a } else { &mut b };
+            assert_eq!(author.step(redo), Step::Done);
+            settle(&mut [&mut a, &mut b, &mut o]);
+            for settled in [false, true] {
+                a.sync(true, true, settled && redo);
+                settle(&mut [&mut a, &mut b, &mut o]);
+            }
+            for p in [&a, &b, &o] {
+                assert_eq!(p.names().len(), left, "redo {redo}, leads {author_leads}");
+                assert_eq!(p.input(0), "first");
+            }
+        }
+    }
 }
 
 /// Moving one of 200 shapes sends one entry, not the sheet.

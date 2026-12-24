@@ -78,6 +78,8 @@ pub(super) struct ShapeState {
     /// Sheets where the older build has shown that it knows the shapes of `keep`: what it leaves
     /// out from then on it has deleted.
     aware: BTreeSet<String>,
+    /// Shapes (sheet, key) whose note in `keep` its author has taken back by undo.
+    undone: BTreeSet<(String, String)>,
 }
 
 fn image_hash(data: &[u8]) -> u64 {
@@ -335,6 +337,13 @@ impl SheetCollab {
     pub(super) fn copies_came(&mut self, change: &CollabChange, joining: bool) {
         let Epoch { n, open } = self.epoch();
         for (k, v) in &change.meta {
+            // The client that keeps the notes removes them itself and does not hear of it here.
+            if v.is_none() && self.shapes.keep.remove(k) {
+                let sk = k.split(':').nth(1).unwrap_or_default();
+                if let Some((_, key)) = split_key(k) {
+                    self.shapes.undone.insert((sk.to_owned(), key.to_owned()));
+                }
+            }
             let (Some(sk), Some(j)) = (k.strip_prefix("sh:"), v) else {
                 continue;
             };
@@ -454,6 +463,7 @@ impl SheetCollab {
         let old = self.epoch();
         self.shapes.keep.clear();
         self.shapes.aware.clear();
+        self.shapes.undone.clear();
         self.set_epoch(
             Epoch {
                 n: old.n + 1,
@@ -501,12 +511,20 @@ impl SheetCollab {
         let mut any = false;
         for (sk, ws) in keys.iter().zip(&mut wb.sheets) {
             let notes = self.notes(sk);
-            if notes.is_empty() {
+            let undone: Vec<String> = (self.shapes.undone.iter())
+                .filter(|(s, _)| s == sk)
+                .map(|(_, key)| key.clone())
+                .collect();
+            self.shapes.undone.retain(|(s, _)| s != sk);
+            if notes.is_empty() && undone.is_empty() {
                 continue;
             }
             let (ra, ca) = (self.axis(sk, true), self.axis(sk, false));
             let mut e = self.entries(&ws.shape_groups, (&ra, &ca));
             let was = e.clone();
+            for key in &undone {
+                e.remove(key);
+            }
             for (n, key, v) in notes {
                 let k = entry_key(sk, n, &key);
                 if self.shapes.keep.contains(&k) {

@@ -3904,12 +3904,12 @@ impl ReaderWindow {
                         let w = r[2] - self.px(17.0);
                         let shown = elide(&title, self.width_of(&title, st), w, st.size);
                         p.text(&shown, r[0] + self.px(8.8), y, st, TEXT);
-                        if !detail.is_empty() {
-                            let shown =
-                                elide(&detail, self.width_of(&detail, small), w, small.size);
-                            p.text(&shown, r[0] + self.px(8.8), y + self.px(18.0), small, MUTED);
+                        let mut h = 26.0;
+                        for (dy, l) in [18.0, 34.0, 50.0, 66.0].into_iter().zip(detail.lines()) {
+                            let shown = elide(l, self.width_of(l, small), w, small.size);
+                            p.text(&shown, r[0] + self.px(8.8), y + self.px(dy), small, MUTED);
+                            h = dy + 24.0;
                         }
-                        let h = if detail.is_empty() { 26.0 } else { 42.0 };
                         if !cmd.is_empty() {
                             rows.push((y, self.px(h - 4.0), PanelRow::Extra(cmd)));
                         }

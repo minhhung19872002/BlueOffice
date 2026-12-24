@@ -767,6 +767,11 @@ impl ReaderWindow {
             .map(|f| (f.page, f.rect, f.name))
     }
 
+    /// The File page is shown and no dialog of the signature tools lies over it.
+    pub(crate) fn file_page_on_top(&self) -> bool {
+        self.tabs5.backstage.is_some() && self.tabs5.dialog.is_none()
+    }
+
     /// Input of the additions first: `Some(redraw)` when handled.
     #[allow(clippy::too_many_lines)]
     pub(crate) fn route_tabs5(&mut self, input: &Input, m: &dyn TextMeasure) -> Option<bool> {

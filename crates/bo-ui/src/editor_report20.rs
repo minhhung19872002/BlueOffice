@@ -154,7 +154,7 @@ impl EditorWindow {
         for (i, p) in s.figures.iter().enumerate() {
             rows.push((RED, p.kind.clone(), page(p), format!("acc.report.f{i}")));
         }
-        // What to do about each kind that needs a look, in two lines a row.
+        // What to do about each kind that needs a look, one row each.
         let kinds: BTreeSet<&str> = s
             .unsure
             .iter()
@@ -165,10 +165,9 @@ impl EditorWindow {
             rows.push(line(t("hints"), ""));
         }
         for k in kinds {
-            let mut l = lines(&t(&format!("hint.{k}")), 40).into_iter();
-            while let Some(a) = l.next() {
-                rows.push((NONE, a, l.next().unwrap_or_default(), String::new()));
-            }
+            let text = t(&format!("hint.{k}"));
+            let (name, told) = text.split_once(": ").unwrap_or(("", &text));
+            rows.push((NONE, name.into(), lines(told, 42).join("\n"), String::new()));
         }
         if !s.figures.is_empty() {
             rows.push((

@@ -844,10 +844,6 @@ impl EditorWindow {
             self.design.tool = None;
             self.tools.tool = None;
         }
-        if matches!(cmd, "read.page" | "read.from") && self.r.asks_untagged24() {
-            self.open_read_option20();
-            return;
-        }
         self.r.run_command(cmd, m);
         self.reflow_check();
         self.drain(m);

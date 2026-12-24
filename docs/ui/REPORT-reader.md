@@ -1184,7 +1184,8 @@ Page Display › Smooth text (trước đây xám). Dòng đang chọn trong men
 tích. Hình là nét vẽ riêng.
 
 Lỗi thấy khi mở ứng dụng, đã sửa: mũi tên cạnh nút Split không bấm được (vùng bấm dừng ở mép nút, cả BlueEditor); hình Rotate Left và
-Rotate Right bị đổi chỗ (cả BlueEditor); menu Zoom thiếu đường kẻ.
+Rotate Right bị đổi chỗ (cả BlueEditor); menu Zoom thiếu đường kẻ; khi một panel bên đang mở, các dòng Share, Skins, Preferences của trang File không bấm được (panel nằm dưới
+nhận mất cú bấm).
 
 Đã thử trong ứng dụng: đặt con dấu, ẩn thanh trạng thái, menu con, mở lại trang cuối, con trỏ chữ bằng phím mũi tên, tắt khử răng cưa
 (vùng chữ còn 5 màu thay vì 475). Chỉ có test tự động, chưa thấy trong ứng dụng: chọn chữ bằng Shift + mũi tên, gửi thư mọi tệp đang mở.

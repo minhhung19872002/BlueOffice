@@ -941,6 +941,9 @@ Số đo của bản đối chiếu lấy bằng thông điệp gửi riêng và
   chưa thử tệp thật nào khác, chưa kiểm 3b bằng công cụ ngoài.
 - **Setup Assistant**: chữ không khử răng cưa, luôn hiện con trỏ chữ, hỏi Reading Option trước khi đọc tài liệu không có thẻ.
 - **Autotag Report**: mỗi mục có gợi ý "What to do" bằng lời của ta.
+- Lỗi chỉ thấy khi mở ứng dụng, đã sửa kèm test: Read Current Page chọn từ menu đọc luôn, bỏ qua câu hỏi cho tài liệu không có thẻ (test cũ
+  gọi thẳng lệnh nên không thấy); gợi ý trong Autotag Report bị vẽ thành ba kiểu chữ trong một câu.
+- Tệp không chuyển được (font Papyrus chưa nhúng, có script): ứng dụng báo "Not saved" kèm hai lý do, không mở hộp lưu.
 - Đã thử trong ứng dụng, đúng: gộp ô, kiểu Form Field, ô Decorative, màu trường bắt buộc, mũi tên Set Alternate Text với hai hình, Enter =
   Next, Undo sau "Analyze and fix".
 - Dấu Sign Here đổi xanh `#188271` để chữ trắng đủ tương phản (4,70 thay vì 4,24).

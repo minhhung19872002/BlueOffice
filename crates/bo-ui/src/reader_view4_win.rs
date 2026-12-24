@@ -123,6 +123,11 @@ impl ReaderWindow {
                 let r = self.control_rect("menu.read").unwrap_or([0.0; 4]);
                 self.menu = Some((self.reader_menu(items, r), "menu.read"));
             }
+            // The Setup Assistant's choice (BlueEditor): ask before reading an untagged file.
+            "read.page" | "read.from" if self.profile.is_some() && self.asks_untagged24() => {
+                self.requests
+                    .push(ReaderRequest::Command("acc.option".into()));
+            }
             "read.page" | "read.from" | "read.option20" => {
                 let text = self.start_reading11(cmd);
                 self.view4.reading = true;

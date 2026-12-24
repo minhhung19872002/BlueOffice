@@ -273,6 +273,16 @@ impl ReaderWindow {
     /// Input for the additions first: `Some(redraw)` when handled.
     #[allow(clippy::too_many_lines)]
     pub(crate) fn route_extra(&mut self, input: &Input, m: &dyn TextMeasure) -> Option<bool> {
+        // The File page covers the side panels: it takes the input before they do.
+        if self.file_page_on_top()
+            && self.extra.print.is_none()
+            && self.menu.is_none()
+            && self.dialog.is_none()
+        {
+            if let Some(r) = self.route_backstage(input, m) {
+                return Some(r);
+            }
+        }
         // Marquee zoom, Select Annotation (BlueReader round 12).
         if self.extra.print.is_none() {
             if let Some(r) = self.route_twelve(input, m) {

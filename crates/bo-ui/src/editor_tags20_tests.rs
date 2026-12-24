@@ -338,7 +338,12 @@ fn reading_a_document_without_tags_can_ask_first() {
         let mut w = open(HTML, tagged);
         crate::pdf_window::PdfWindow::set_preferences(&mut w, "accAskUntagged=1\n");
         w.take_requests();
-        w.run("read.page", &Fixed);
+        // Chosen in the Read menu, as people do: its first row reads the page.
+        w.run("menu.read", &Fixed);
+        for _ in 0..8 {
+            key(&mut w, Key::Up, false, false);
+        }
+        key(&mut w, Key::Enter, false, false);
         assert_eq!(dialog(&w) == Some(Dlg18::ReadOption), asks);
         if asks {
             ok(&mut w);
@@ -414,7 +419,17 @@ fn the_report_lists_what_to_check_and_goes_there() {
             .collect();
     let told = told.join(" ");
     assert!(told.contains("What to do"), "{told}");
+    let told = told.replace('\n', " ");
     assert!(told.contains("mark it as decorative"), "{told}");
+    // Only headings are drawn bold: no hint ends in a line that looks like one.
+    let bare: Vec<&String> =
+        w.r.report_panel
+            .iter()
+            .flat_map(|p| &p.rows)
+            .filter(|r| r.0 .3 == 0 && r.2.is_empty())
+            .map(|r| &r.1)
+            .collect();
+    assert_eq!(bare.len(), 4, "{bare:?}");
     w.run("acc.report.f0", &Fixed);
     let mut p = Rec::default();
     w.paint(&mut p);

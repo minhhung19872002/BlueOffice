@@ -452,3 +452,36 @@ fn preferences_switch_the_text_cursor_and_the_smoothing() {
     let kept = w.preferences();
     assert!(kept.contains("accRough=1") && kept.contains("accCaret=1"));
 }
+
+#[test]
+fn an_open_side_panel_does_not_take_the_file_page_clicks() {
+    let file_row = |w: &mut ReaderWindow, cmd: &str| {
+        tab(w, 0);
+        w.paint(&mut Rec::default());
+        let b = w.tabs5.backstage.as_ref().expect("File page");
+        let r = b.hits.iter().find(|h| h.1 == cmd).expect("row").0;
+        click(w, r[0] + 40.0, r[1] + 10.0);
+    };
+    for nav in [
+        "nav.bookmarks",
+        "nav.pages",
+        "nav.comments",
+        "nav.attachments",
+    ] {
+        let mut w = reader();
+        w.run_command(nav, &Fixed);
+        w.paint(&mut Rec::default());
+        for page in ["bs.share", "bs.skins"] {
+            file_row(&mut w, page);
+            assert_eq!(
+                w.tabs5.backstage.as_ref().map(|b| b.page),
+                Some(page),
+                "{nav}"
+            );
+            tab(&mut w, 0);
+            assert!(w.tabs5.backstage.is_none());
+        }
+        file_row(&mut w, "bs.prefs");
+        assert!(w.prefs6.dialog.is_some(), "{nav}: Preferences opens");
+    }
+}

@@ -15,6 +15,8 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
+/// Most common paragraph styles kept as styles of the document.
+const MAX_COMMON_STYLES: usize = 4096;
 /// Maximum `style:parent-style-name` chain followed.
 const MAX_STYLE_DEPTH: usize = 32;
 
@@ -59,6 +61,12 @@ fn drop_cap_def(e: &Element) -> Option<DropCapDef> {
 #[derive(Debug, Clone, Default)]
 struct StyleDef {
     parent: Option<String>,
+    /// A common style (`office:styles`), one the user sees; else an automatic one.
+    common: bool,
+    /// §19 style:display-name.
+    display: Option<String>,
+    /// §19 style:next-style-name.
+    next: Option<String>,
     para: ParaProps,
     text: RunProps,
     master_page: Option<String>,
@@ -250,6 +258,11 @@ struct Styles {
     defs: HashMap<(String, String), StyleDef>,
     /// font-face name → family (§16.23 `style:font-face`).
     fonts: HashMap<String, String>,
+    /// Common paragraph styles in file order.
+    common: Vec<(String, StyleDef)>,
+    /// Common paragraph style name → its id in `sheet`.
+    ids: HashMap<String, String>,
+    sheet: bo_model::StyleSheet,
     page_layouts: HashMap<String, PageLayout>,
     /// master page name → page layout name.
     masters: Vec<(String, String)>,
@@ -388,7 +401,7 @@ impl Styles {
         }
     }
 
-    fn collect(&mut self, container: &Element) {
+    fn collect(&mut self, container: &Element, common: bool) {
         for e in container.elements() {
             if e.is(STYLE, "style") {
                 let (Some(name), Some(family)) = (e.attr(STYLE, "name"), e.attr(STYLE, "family"))
@@ -407,6 +420,9 @@ impl Styles {
                 }
                 let def = StyleDef {
                     parent: e.attr(STYLE, "parent-style-name").map(str::to_owned),
+                    common,
+                    display: e.attr(STYLE, "display-name").map(str::to_owned),
+                    next: e.attr(STYLE, "next-style-name").map(str::to_owned),
                     para: e
                         .child(STYLE, "paragraph-properties")
                         .map(para_props)
@@ -439,6 +455,16 @@ impl Styles {
                         .and_then(|n| n.parse::<u32>().ok()),
                     table: table_bits(e),
                 };
+                if common && family == "paragraph" && self.common.len() < MAX_COMMON_STYLES {
+                    let mut def = def.clone();
+                    // §19 style:default-outline-level
+                    def.para.outline_level = e
+                        .attr(STYLE, "default-outline-level")
+                        .and_then(|n| n.parse::<u8>().ok())
+                        .filter(|n| (1..=9).contains(n))
+                        .map(|n| n - 1);
+                    self.common.push((name.to_owned(), def));
+                }
                 self.defs.insert((family.to_owned(), name.to_owned()), def);
             } else if e.is(STYLE, "default-style") && e.attr(STYLE, "family") == Some("paragraph") {
                 if let Some(p) = e.child(STYLE, "paragraph-properties") {
@@ -457,6 +483,61 @@ impl Styles {
                 }
             }
         }
+    }
+
+    /// The common paragraph styles as styles of the model. A package with nothing but an empty
+    /// "Standard" has none.
+    fn build_sheet(&mut self) {
+        let plain = |d: &StyleDef| {
+            d.para == ParaProps::default() && d.text == RunProps::default() && d.next.is_none()
+        };
+        if self.common.iter().all(|(n, d)| n == "Standard" && plain(d)) {
+            return;
+        }
+        // "Standard" first: it takes the id "Normal".
+        self.common.sort_by_key(|(n, _)| n != "Standard");
+        let mut used = std::collections::HashSet::new();
+        let mut names = Vec::new();
+        for (name, def) in &self.common {
+            let display = def
+                .display
+                .clone()
+                .unwrap_or_else(|| crate::styles::decoded(name));
+            let (id, shown) = crate::styles::model_name(name, &display, &mut used);
+            self.ids.entry(name.clone()).or_insert_with(|| id.clone());
+            names.push((id, shown));
+        }
+        for ((name, def), (id, shown)) in self.common.iter().zip(names) {
+            let mut s = bo_model::Style::new(&id, &shown, bo_model::StyleKind::Paragraph);
+            s.is_default = name == "Standard";
+            s.based_on = def.parent.as_ref().and_then(|p| self.ids.get(p)).cloned();
+            s.next = def.next.as_ref().and_then(|p| self.ids.get(p)).cloned();
+            s.custom = crate::styles::is_custom(&shown);
+            s.quick = !matches!(shown.as_str(), "header" | "footer");
+            s.ppr = def.para.clone();
+            s.rpr = def.text.clone();
+            self.sheet.styles.push(s);
+        }
+    }
+
+    /// What a paragraph's automatic styles set themselves, and the common style below them
+    /// (its model id; `None`: the default style).
+    fn direct(&self, name: Option<&str>) -> (ParaProps, RunProps, Option<String>) {
+        let (mut para, mut text) = (ParaProps::default(), RunProps::default());
+        let mut cur = name;
+        for _ in 0..MAX_STYLE_DEPTH {
+            let Some(n) = cur else { break };
+            if let Some(id) = self.ids.get(n) {
+                return (para, text, (n != "Standard").then(|| id.clone()));
+            }
+            let Some(def) = self.defs.get(&("paragraph".to_owned(), n.to_owned())) else {
+                break;
+            };
+            para = para.inherit(&def.para);
+            text = text.inherit(&def.text);
+            cur = def.parent.as_deref();
+        }
+        (para, text, None)
     }
 
     /// The `style:master-page` named `name` (§16.9).
@@ -594,6 +675,9 @@ fn para_props(e: &Element) -> ParaProps {
             .and_then(|c| c.strip_prefix('#'))
             .and_then(Color::from_hex),
         borders: para_borders(e),
+        // §17.6: fo:keep-with-next, fo:keep-together
+        keep_next: e.attr(FO, "keep-with-next").map(|k| k == "always"),
+        keep_lines: e.attr(FO, "keep-together").map(|k| k == "always"),
         // §20.335 text:number-lines
         suppress_line_numbers: (e.attr(TEXT, "number-lines") == Some("false")).then_some(true),
         ..ParaProps::default()
@@ -1578,7 +1662,7 @@ impl Reader<'_> {
         let style = self
             .styles
             .resolve("paragraph", el.attr(TEXT, "style-name"));
-        let props = style.para;
+        let (mut props, text, named) = self.styles.direct(el.attr(TEXT, "style-name"));
         if let Some(master) = &style.master_page {
             self.start_master(master, style.page_number);
         }
@@ -1603,7 +1687,7 @@ impl Reader<'_> {
             last_space: true,
             ins: self.ins.take(),
         };
-        self.inline(el, &style.text, &mut b, 0);
+        self.inline(el, &text, &mut b, 0);
         self.ins.clone_from(&b.ins);
         let mut runs = b.finish();
         if let Some(dc) = &style.drop_cap {
@@ -1618,9 +1702,26 @@ impl Reader<'_> {
                 content: vec![RunContent::PageBreak],
             });
         }
-        let mut props = props;
+        // §19 text:outline-level of a text:h whose style has another level.
+        if el.name == "h" {
+            let level = el
+                .attr(TEXT, "outline-level")
+                .and_then(|n| n.parse::<u8>().ok())
+                .filter(|n| (1..=9).contains(n))
+                .map(|n| n - 1);
+            let of_style = named
+                .as_ref()
+                .and_then(|id| self.styles.sheet.resolve_paragraph(id).0.outline_level);
+            if level != of_style {
+                props.outline_level = level;
+            }
+        }
+        props.style = named;
         if self.lists.last().is_some_and(|l| l.1) {
             props.num = self.list_ref();
+            // Indents of the paragraph's named style win over those of its list level.
+            props.indent_left = props.indent_left.or(style.para.indent_left);
+            props.indent_first_line = props.indent_first_line.or(style.para.indent_first_line);
             for l in &mut self.lists {
                 l.1 = false;
             }
@@ -2196,16 +2297,17 @@ pub fn read_odt(bytes: &[u8]) -> Result<Document> {
     styles.collect_fonts(&content);
     if let Some(s) = &styles_root {
         if let Some(c) = s.child(OFFICE, "styles") {
-            styles.collect(c);
+            styles.collect(c, true);
         }
         if let Some(c) = s.child(OFFICE, "automatic-styles") {
-            styles.collect(c);
+            styles.collect(c, false);
         }
         styles.collect_masters(s);
     }
     if let Some(c) = content.child(OFFICE, "automatic-styles") {
-        styles.collect(c);
+        styles.collect(c, false);
     }
+    styles.build_sheet();
     let text = content
         .child(OFFICE, "body")
         .and_then(|b| b.child(OFFICE, "text"))
@@ -2385,6 +2487,7 @@ pub fn read_odt(bytes: &[u8]) -> Result<Document> {
         footnote_pr,
         endnote_pr,
         sections: reader.sections,
+        styles: styles.sheet.clone(),
         default_run: styles.default_text.clone(),
         default_para: styles.default_para,
         ..Document::default()

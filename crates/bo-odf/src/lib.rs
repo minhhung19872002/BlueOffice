@@ -31,6 +31,7 @@ mod ods_validation;
 mod odt_read;
 mod odt_write;
 mod package;
+mod styles;
 mod units;
 
 pub use address::{a1_to_odf_ranges, odf_ranges, odf_to_a1_ranges};

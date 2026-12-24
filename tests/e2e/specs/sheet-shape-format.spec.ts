@@ -53,6 +53,8 @@ test('a shape is drawn, coloured, described and changed on Shape Format', async 
   const box = (await frame(page).boundingBox())!;
   expect(Math.abs(box.width - 160)).toBeLessThan(2);
   expect(Math.abs(box.height - 100)).toBeLessThan(2);
+  // A new workbook has a theme: the shape is seen, in its first accent colour.
+  await expect.poll(() => painted(page, [47, 111, 181])).toBe(true);
   await expect(page.getByLabel('Name box')).toHaveValue(/ 1$/);
   // The cells are not what is selected: their headers are not marked.
   await expect(page.getByTestId('header-mark-cols')).toHaveCount(0);

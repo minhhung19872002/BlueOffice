@@ -1228,8 +1228,10 @@ impl SheetEngine {
             .collect()
     }
 
-    /// Render options of printed pages.
-    fn print_options(&self, st: &Settings) -> RenderOptions {
+    /// Render options of printed pages. Objects changed since the screen was last drawn (or never
+    /// drawn, in a program without one) are drawn again first.
+    fn print_options(&mut self, st: &Settings) -> RenderOptions {
+        self.refresh_drawings();
         RenderOptions {
             locale: self.locale,
             now: self.live.now(),

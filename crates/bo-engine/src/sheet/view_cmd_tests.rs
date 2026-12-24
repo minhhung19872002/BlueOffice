@@ -638,10 +638,8 @@ fn a_shape_past_the_data_is_printed_on_the_pages_it_reaches() {
             &mut e,
             json!({ "cmd": "printPreview", "sheet": 0, "page": page, "layout": true }),
         );
+        // Drawn, in the first accent colour of a workbook without a theme.
         let list = r["page"]["commands"].to_string();
-        assert!(
-            list.contains("path") || list.contains("Path"),
-            "page {page}: {list}"
-        );
+        assert!(list.contains("[47,111,181,255]"), "page {page}: {list}");
     }
 }

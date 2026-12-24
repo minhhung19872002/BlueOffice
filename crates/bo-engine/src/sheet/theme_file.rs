@@ -38,6 +38,57 @@ pub(super) fn parsed_theme(wb: &Workbook) -> Option<bo_model::slide::Theme> {
     bo_drawingml::theme::parse_theme(theme_bytes(wb)?, THEME_PART).ok()
 }
 
+/// Make `xml` the theme part of the workbook, a new one if it has none.
+fn put_theme_part(wb: &mut Workbook, xml: Vec<u8>) {
+    if let Some(i) = part_index(wb) {
+        wb.opaque.parts[i].data = xml;
+        return;
+    }
+    let mut name = THEME_PART.to_owned();
+    let mut n = 1;
+    while (wb.opaque.parts.iter()).any(|p| p.name.eq_ignore_ascii_case(&name)) {
+        n += 1;
+        name = format!("/xl/theme/theme{n}.xml");
+    }
+    let mut k = wb.opaque.workbook_rels.len() + 1;
+    while (wb.opaque.workbook_rels.iter()).any(|r| r.id == format!("rIdTheme{k}")) {
+        k += 1;
+    }
+    wb.opaque.parts.push(OpaquePart {
+        name: name.clone(),
+        content_type: Some(CT_THEME.into()),
+        data: xml,
+    });
+    // ECMA-376 Part 1, §14.2.7: workbook → theme relationship.
+    wb.opaque.workbook_rels.push(OpaqueRel {
+        id: format!("rIdTheme{k}"),
+        rel_type: REL_THEME.into(),
+        target: name,
+        external: false,
+    });
+}
+
+/// Gives a workbook without a theme part the theme its shapes are drawn with, so that other
+/// programs show the same colours.
+pub(super) fn add_default_theme(wb: &mut Workbook) {
+    if part_index(wb).is_some() {
+        return;
+    }
+    let Some(theme) = super::shape_theme(wb) else {
+        return;
+    };
+    let xml = bo_drawingml::theme::write_theme(&theme);
+    wb.theme = bo_xlsx::theme_colors(&xml);
+    put_theme_part(wb, xml);
+}
+
+/// Whether `wb` has a shape or diagram made or changed here; those use the theme.
+pub(super) fn has_own_drawings(wb: &Workbook) -> bool {
+    wb.sheets.iter().any(|ws| {
+        ws.shape_groups.iter().any(|g| !g.in_file) || ws.diagrams.iter().any(|d| d.xml.is_some())
+    })
+}
+
 /// Give the fonts that follow the theme (§18.8.35 `scheme`) the typefaces of `theme`.
 fn follow_theme_fonts(wb: &mut Workbook, theme: &bo_model::slide::Theme) {
     let face = |c: &bo_model::slide::FontCollection| {
@@ -85,45 +136,9 @@ impl SheetEngine {
         let Some(colors) = bo_xlsx::theme_colors(&xml) else {
             return Ok(false);
         };
-        let at = self.theme_part()?;
         let wb = self.wb.as_deref_mut().ok_or(EngineError::NoDocument)?;
         let before = Box::new(wb.clone());
-        if let Some(i) = at {
-            wb.opaque.parts[i].data = xml;
-        } else {
-            let mut name = THEME_PART.to_owned();
-            let mut n = 1;
-            while wb
-                .opaque
-                .parts
-                .iter()
-                .any(|p| p.name.eq_ignore_ascii_case(&name))
-            {
-                n += 1;
-                name = format!("/xl/theme/theme{n}.xml");
-            }
-            let mut k = wb.opaque.workbook_rels.len() + 1;
-            while wb
-                .opaque
-                .workbook_rels
-                .iter()
-                .any(|r| r.id == format!("rIdTheme{k}"))
-            {
-                k += 1;
-            }
-            wb.opaque.parts.push(OpaquePart {
-                name: name.clone(),
-                content_type: Some(CT_THEME.into()),
-                data: xml,
-            });
-            // ECMA-376 Part 1, §14.2.7: workbook → theme relationship.
-            wb.opaque.workbook_rels.push(OpaqueRel {
-                id: format!("rIdTheme{k}"),
-                rel_type: REL_THEME.into(),
-                target: name,
-                external: false,
-            });
-        }
+        put_theme_part(wb, xml);
         wb.theme = Some(colors);
         if let Some(theme) = parsed_theme(wb) {
             follow_theme_fonts(wb, &theme);

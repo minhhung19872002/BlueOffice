@@ -26,7 +26,7 @@ test('inserts a waterfall chart on a slide, edits it, saves and reopens it as a 
   await page.getByRole('tab', { name: 'Chèn' }).click();
   await page.getByRole('button', { name: 'Biểu đồ', exact: true }).click();
   await expect(page.getByTestId('chart-dialog')).toBeVisible();
-  await page.getByTestId('chart-kind').selectOption('waterfall');
+  await page.getByTestId('chart-group-waterfall').check();
   await page.getByTestId('chart-title').fill('Dòng tiền');
   await page.getByTestId('chart-ok').click();
   await expect(page.getByTestId('chart-dialog')).toBeHidden();
@@ -36,9 +36,9 @@ test('inserts a waterfall chart on a slide, edits it, saves and reopens it as a 
   await page.getByRole('tab', { name: 'Thiết kế biểu đồ' }).click();
   await page.locator('[data-command="chart.edit"]').click();
   await expect(page.getByTestId('chart-dialog')).toBeVisible();
-  await expect(page.getByTestId('chart-kind')).toHaveValue('waterfall');
+  await expect(page.getByTestId('chart-kind')).toHaveAttribute('data-value', 'waterfall');
   await expect(page.getByTestId('chart-title')).toHaveValue('Dòng tiền');
-  await page.getByTestId('chart-kind').selectOption('funnel');
+  await page.getByTestId('chart-group-funnel').check();
   await page.getByTestId('chart-title').fill('Phễu bán hàng');
   await page.getByTestId('chart-ok').click();
   await expect(page.getByTestId('chart-dialog')).toBeHidden();
@@ -56,7 +56,7 @@ test('inserts a waterfall chart on a slide, edits it, saves and reopens it as a 
   await page.mouse.click(o!.x + o!.width / 2, o!.y + o!.height / 2);
   await page.getByRole('tab', { name: 'Thiết kế biểu đồ' }).click();
   await page.locator('[data-command="chart.edit"]').click();
-  await expect(page.getByTestId('chart-kind')).toHaveValue('funnel');
+  await expect(page.getByTestId('chart-kind')).toHaveAttribute('data-value', 'funnel');
   await expect(page.getByTestId('chart-title')).toHaveValue('Phễu bán hàng');
   expect(errors).toEqual([]);
 });

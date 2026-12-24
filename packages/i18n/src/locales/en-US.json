@@ -3670,7 +3670,7 @@
     "connect": "Connect shapes",
     "adjustHandle": "Shape adjust handle",
     "shapeTools": {
-      "tab": "Shape",
+      "tab": "Shape Format",
       "group": "Outline & merge",
       "editShape": "Edit shape",
       "editPoints": "Edit points",
@@ -3906,6 +3906,22 @@
     "editChart": "Edit chart",
     "insertChart": "Insert chart",
     "chartType": "Chart type",
+    "chartGroups": {
+      "column": "Column",
+      "line": "Line",
+      "pie": "Pie",
+      "bar": "Bar",
+      "area": "Area",
+      "stock": "Stock",
+      "surface": "Surface",
+      "radar": "Radar",
+      "treemap": "Treemap",
+      "sunburst": "Sunburst",
+      "histogram": "Histogram",
+      "boxWhisker": "Box & Whisker",
+      "waterfall": "Waterfall",
+      "funnel": "Funnel"
+    },
     "chartKinds": {
       "column": "Column",
       "bar": "Bar",

@@ -35,7 +35,8 @@ pub(crate) struct BoxEdit {
     story_at: usize,
     pub page: usize,
     pub sub: Session,
-    original: Vec<Block>,
+    /// The text before; `None`: the shape had none.
+    original: Option<Vec<Block>>,
     version: u64,
 }
 
@@ -72,8 +73,31 @@ pub struct DrawingInfo {
     pub h: f32,
     /// The shape holds a text box.
     pub text_box: bool,
+    /// The box is in a linked story and another box follows it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub linked: bool,
     /// Floating (§20.4.2.3 anchor): it can be moved; inline objects only resize.
     pub anchored: bool,
+}
+
+/// Commands that put new content at the selection.
+fn puts_content(cmd: &Command) -> bool {
+    matches!(
+        cmd,
+        Command::InsertText { .. }
+            | Command::SplitParagraph
+            | Command::Paste { .. }
+            | Command::InsertTable { .. }
+            | Command::InsertPageBreak
+            | Command::InsertSectionBreak { .. }
+            | Command::InsertControl { .. }
+            | Command::InsertEmptyField
+            | Command::InsertFormField { .. }
+            | Command::InsertToc
+            | Command::InsertReferenceTable { .. }
+            | Command::InsertCrossReference { .. }
+            | Command::InsertEquation { .. }
+    )
 }
 
 fn box_doc(main: &Document, blocks: Vec<Block>) -> Document {
@@ -102,65 +126,79 @@ impl Engine {
     /// The topmost body drawing object whose frame contains (`x`, `y`) on page `pi`.
     pub(crate) fn drawing_hit(&self, pi: usize, x: f32, y: f32) -> Option<DrawingInfo> {
         let page = self.layout()?.pages.get(pi)?;
-        let s = self.session.as_ref()?;
         page.items.iter().rev().find_map(|it| {
-            let PageItem::Shape {
-                x: sx,
-                y: sy,
-                w,
-                h,
-                source: LineSource::TextBox { para, at, .. },
-                ..
-            } = it
-            else {
-                return None;
-            };
-            if *para == LineSource::NO_PARA {
-                return None;
-            }
-            let inside = x >= sx - 2.0 && x <= sx + w + 2.0 && y >= sy - 2.0 && y <= sy + h + 2.0;
-            if !inside {
-                return None;
-            }
-            let img = s.drawing(*para as usize, *at as usize)?;
-            Some(DrawingInfo {
-                para: *para as usize,
-                at: *at as usize,
-                page: pi,
-                x: *sx,
-                y: *sy,
-                w: *w,
-                h: *h,
-                text_box: img.shape.as_ref().is_some_and(|sh| sh.text.is_some())
-                    || s.text_box_story(*para as usize, *at as usize).is_some(),
-                anchored: img.anchor.is_some(),
+            self.drawing_info(pi, it).filter(|d| {
+                x >= d.x - 2.0 && x <= d.x + d.w + 2.0 && y >= d.y - 2.0 && y <= d.y + d.h + 2.0
             })
         })
     }
 
-    /// Frame of the drawing object (`para`, `at`) on its page.
-    fn drawing_frame(&self, para: usize, at: usize) -> Option<DrawingInfo> {
-        let layout = self.layout()?;
-        for (pi, page) in layout.pages.iter().enumerate() {
-            for it in &page.items {
-                if let PageItem::Shape {
-                    x,
-                    y,
-                    w,
-                    h,
-                    source: LineSource::TextBox { para: p, at: a, .. },
-                    ..
-                } = it
-                {
-                    if *p as usize == para && *a as usize == at {
-                        return self
-                            .drawing_hit(pi, x + w / 2.0, y + h / 2.0)
-                            .filter(|d| d.para == para && d.at == at);
-                    }
-                }
-            }
+    /// The body drawing object `it` on page `pi` shows.
+    fn drawing_info(&self, pi: usize, it: &PageItem) -> Option<DrawingInfo> {
+        let PageItem::Shape {
+            x,
+            y,
+            w,
+            h,
+            source: LineSource::TextBox { para, at, .. },
+            ..
+        } = it
+        else {
+            return None;
+        };
+        if *para == LineSource::NO_PARA {
+            return None;
         }
-        None
+        let s = self.session.as_ref()?;
+        let (para, at) = (*para as usize, *at as usize);
+        let img = s.drawing(para, at)?;
+        Some(DrawingInfo {
+            para,
+            at,
+            page: pi,
+            x: *x,
+            y: *y,
+            w: *w,
+            h: *h,
+            text_box: img.shape.as_ref().is_some_and(|sh| sh.text.is_some())
+                || s.text_box_story(para, at).is_some(),
+            linked: img
+                .shape
+                .as_deref()
+                .and_then(|sh| sh.text_link.as_deref())
+                .is_some_and(|l| {
+                    bo_model::index::linked_text_box_chain(s.doc(), l.id)
+                        .is_some_and(|c| c.iter().any(|e| e.2 > l.seq))
+                }),
+            anchored: img.anchor.is_some(),
+        })
+    }
+
+    fn text_link_result(
+        &mut self,
+        done: bo_edit::Result<()>,
+        at: (usize, usize),
+    ) -> Result<EditResult> {
+        let error = done.err().map(|e| match e {
+            bo_edit::EditError::Unsupported(key) => key,
+            e => e.to_string(),
+        });
+        let dirty = self.relayout()?;
+        let mut r = self.edit_result(dirty, (None, None, None), error)?;
+        r.drawing = self.drawing_frame(at.0, at.1);
+        r.collab = self.collab_after_edit();
+        Ok(r)
+    }
+
+    /// Frame of the drawing object (`para`, `at`) on its page.
+    pub(crate) fn drawing_frame(&self, para: usize, at: usize) -> Option<DrawingInfo> {
+        let layout = self.layout()?;
+        layout.pages.iter().enumerate().find_map(|(pi, page)| {
+            page.items.iter().find_map(|it| {
+                self.drawing_info(pi, it)
+                    .filter(|d| d.para == para && d.at == at)
+            })
+        })
     }
 
     /// The selected drawing object for the host to frame with sizing handles (round 22):
@@ -274,7 +312,23 @@ impl Engine {
         self.close_header_footer()?;
         self.close_note()?;
         self.close_text_box()?;
-        let s = self.session.as_ref().ok_or(EngineError::NoDocument)?;
+        self.open_shape_text(para, at, page, None)
+    }
+
+    /// Open the text of the shape at (`para`, `at`), `added` when it has none yet. The shape is
+    /// the selected object of the document meanwhile and after (Esc).
+    fn open_shape_text(
+        &mut self,
+        para: usize,
+        at: usize,
+        page: usize,
+        added: Option<Vec<Block>>,
+    ) -> Result<()> {
+        let s = self.session.as_mut().ok_or(EngineError::NoDocument)?;
+        let fresh = added.is_some();
+        if fresh {
+            s.preview_text_box(para, at, added);
+        }
         let (story_para, story_at) = s
             .text_box_story(para, at)
             .ok_or_else(|| EngineError::BadCommand(format!("no text box at {para}:{at}")))?;
@@ -289,6 +343,9 @@ impl Engine {
         }
         let mut sub = Session::new(box_doc(s.doc(), blocks));
         sub.set_author(s.author());
+        if let Some(sel) = s.drawing_selection(para, at) {
+            s.set_selection(sel);
+        }
         let version = sub.version();
         self.textbox = Some(BoxEdit {
             para,
@@ -297,7 +354,7 @@ impl Engine {
             story_at,
             page,
             sub,
-            original,
+            original: (!fresh).then_some(original),
             version,
         });
         Ok(())
@@ -311,8 +368,15 @@ impl Engine {
         let blocks = sub_blocks(&be.sub);
         let s = self.session.as_mut().ok_or(EngineError::NoDocument)?;
         let (story_para, story_at) = be.content_address();
+        let changed = match &be.original {
+            Some(o) => blocks != *o,
+            None => {
+                blocks.len() != 1
+                    || !matches!(&blocks[0], Block::Paragraph(p) if p.plain_text().is_empty())
+            }
+        };
         s.preview_text_box(story_para, story_at, be.original.clone());
-        if blocks != be.original {
+        if changed {
             s.set_text_box(story_para, story_at, blocks)
                 .map_err(|e| EngineError::BadCommand(e.to_string()))?;
         }
@@ -320,8 +384,46 @@ impl Engine {
         Ok(true)
     }
 
+    /// Text typed while exactly one drawing object is selected. Measured in the reference
+    /// application: it goes into a shape, in place of the text the shape has; beside a line, a
+    /// picture or a group it goes to the anchor. The object itself is never replaced.
+    fn type_on_object(&mut self, cmd: &Command) -> Result<Option<EditResult>> {
+        let Some(s) = self.session.as_mut() else {
+            return Ok(None);
+        };
+        let Some(sel) = s.selected_object() else {
+            return Ok(None);
+        };
+        let (a, _) = sel.ordered();
+        let has_text = s.text_box_story(a.para, a.offset).is_some();
+        let added = match s.drawing(a.para, a.offset).and_then(|i| i.shape.as_deref()) {
+            Some(_) if has_text => None,
+            Some(sh) if sh.text_link.is_none() && !bo_edit::shapes::is_line(sh) => {
+                Some(bo_edit::shapes::first_text(sh))
+            }
+            _ => {
+                s.set_selection(Selection::caret(a));
+                return Ok(None);
+            }
+        };
+        let typing = matches!(cmd, Command::InsertText { .. } | Command::SplitParagraph);
+        if !typing || self.sec.read_only || self.sec.regions_enforced() {
+            s.set_selection(Selection::caret(a));
+            return Ok(None);
+        }
+        let page = self.object_frame(a.para, a.offset).map_or(0, |f| f.0);
+        self.open_shape_text(a.para, a.offset, page, added)?;
+        if let Some(be) = self.textbox.as_mut() {
+            be.sub.select_all();
+        }
+        self.text_box_command(cmd)
+    }
+
     /// Commands about drawing objects, and commands sent to an open text box.
     pub(crate) fn drawing_command(&mut self, cmd: &Command) -> Result<Option<EditResult>> {
+        if self.textbox.is_none() && puts_content(cmd) {
+            return self.type_on_object(cmd);
+        }
         match cmd {
             Command::InsertShape {
                 preset,
@@ -352,6 +454,12 @@ impl Engine {
                     r.drawing = self.drawing_frame(para, at);
                     r.collab = self.collab_after_edit();
                     return Ok(Some(r));
+                }
+                // The new shape is the selected object: typing goes into it.
+                if let (Some((p, a)), Some(s)) = (placed, self.session.as_mut()) {
+                    if let Some(sel) = s.drawing_selection(p, a) {
+                        s.set_selection(sel);
+                    }
                 }
                 let mut r = self.edit_result(dirty, (None, None, None), error)?;
                 r.drawing = placed.and_then(|(p, a)| self.drawing_frame(p, a));
@@ -416,6 +524,23 @@ impl Engine {
                 let mut r = self.edit_result(dirty, (None, None, None), error)?;
                 r.collab = self.collab_after_edit();
                 Ok(Some(r))
+            }
+            Command::LinkTextBoxes {
+                para,
+                at,
+                to_para,
+                to_at,
+            } => {
+                self.close_text_box()?;
+                let s = self.session.as_mut().ok_or(EngineError::NoDocument)?;
+                let done = s.link_text_boxes((*para, *at), (*to_para, *to_at));
+                self.text_link_result(done, (*para, *at)).map(Some)
+            }
+            Command::BreakTextLink { para, at } => {
+                self.close_text_box()?;
+                let s = self.session.as_mut().ok_or(EngineError::NoDocument)?;
+                let done = s.break_text_link((*para, *at));
+                self.text_link_result(done, (*para, *at)).map(Some)
             }
             Command::EditTextBox { para, at } => {
                 let page = self.drawing_frame(*para, *at).map_or(0, |d| d.page);
@@ -508,8 +633,15 @@ impl Engine {
             }
         };
         if !handled {
+            let (para, at) = (be.para, be.at);
             self.textbox = Some(be);
             self.close_text_box()?;
+            // The command goes on beside the shape, not in its place.
+            if let Some(s) = self.session.as_mut() {
+                if let Some(sel) = s.drawing_selection(para, at) {
+                    s.set_selection(Selection::caret(sel.ordered().1));
+                }
+            }
             return Ok(None);
         }
         let mut dirty = Vec::new();
@@ -518,7 +650,7 @@ impl Engine {
             let blocks = sub_blocks(&be.sub);
             if let Some(s) = self.session.as_mut() {
                 let (story_para, story_at) = be.content_address();
-                s.preview_text_box(story_para, story_at, blocks);
+                s.preview_text_box(story_para, story_at, Some(blocks));
             }
             dirty = self.relayout()?;
         }
@@ -541,7 +673,11 @@ impl Engine {
             });
             let section = r.format.section;
             let can_undo = r.format.can_undo;
+            let (shape_tools, drawing) = (r.format.shape_tools, r.format.drawing);
             r.format = be.sub.format_state();
+            // Shape Format stays while the text of the shape is edited.
+            r.format.shape_tools = shape_tools;
+            r.format.drawing = drawing;
             r.format.section = section;
             r.format.can_undo |= can_undo;
             r.format.table = None;
@@ -568,6 +704,86 @@ impl Engine {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    fn draw(e: &mut Engine, preset: &str) -> EditResult {
+        e.command(Command::InsertShape {
+            preset: preset.into(),
+            text_box: false,
+            width: 100.0,
+            height: 60.0,
+        })
+        .unwrap()
+    }
+
+    fn typed(e: &mut Engine, t: &str) -> EditResult {
+        e.command(Command::InsertText { text: t.into() }).unwrap()
+    }
+
+    fn shape_text(e: &Engine, at: usize) -> Option<String> {
+        let img = e.session().unwrap().drawing(0, at).unwrap();
+        let blocks = img.shape.as_ref().unwrap().text.as_ref()?;
+        let [Block::Paragraph(p)] = blocks.as_slice() else {
+            panic!("one paragraph")
+        };
+        Some(p.plain_text())
+    }
+
+    // Measured in the reference application: a drawn shape is selected and takes what is typed,
+    // white and centred; selected again, typing replaces its text and never the shape.
+    #[test]
+    fn typing_goes_into_the_selected_shape() {
+        let mut e = Engine::with_bundled_fonts();
+        e.new_document("a.docx").unwrap();
+        typed(&mut e, "Body");
+        let r = draw(&mut e, "rect");
+        assert!(r.format.shape_tools && r.drawing.is_some());
+        assert_eq!(e.session().unwrap().selected_object(), Some(r.selection));
+        let r = typed(&mut e, "ab");
+        assert!(r.story.is_some() && r.format.shape_tools);
+        assert_eq!(r.format.align, bo_model::Alignment::Center);
+        typed(&mut e, "c");
+        assert_eq!(shape_text(&e, 4).as_deref(), Some("abc"));
+        // Esc: the shape is selected, not its text.
+        let r = e.command(Command::CloseTextBox).unwrap();
+        assert!(r.format.shape_tools && r.story.is_none() && r.drawing.is_some());
+        typed(&mut e, "new");
+        assert_eq!(shape_text(&e, 4).as_deref(), Some("new"));
+        e.command(Command::CloseTextBox).unwrap();
+        assert_eq!(e.doc_objects().unwrap().len(), 1);
+        e.command(Command::Undo).unwrap();
+        assert_eq!(shape_text(&e, 4).as_deref(), Some("abc"));
+        e.command(Command::Undo).unwrap();
+        assert_eq!(shape_text(&e, 4), None);
+    }
+
+    #[test]
+    fn a_selected_line_or_shape_stays_when_something_is_inserted() {
+        let mut e = Engine::with_bundled_fonts();
+        e.new_document("a.docx").unwrap();
+        typed(&mut e, "Body");
+        draw(&mut e, "line");
+        typed(&mut e, "x");
+        assert_eq!(e.doc_objects().unwrap().len(), 1);
+        assert_eq!(
+            e.session()
+                .unwrap()
+                .para_text(0)
+                .unwrap()
+                .replace('\u{fffc}', "#"),
+            "Bodyx#"
+        );
+        draw(&mut e, "rect");
+        draw(&mut e, "ellipse");
+        assert_eq!(e.doc_objects().unwrap().len(), 3);
+        e.command(Command::InsertPageBreak).unwrap();
+        assert_eq!(e.doc_objects().unwrap().len(), 3);
+        // An opened but empty text leaves the shape as it was.
+        draw(&mut e, "rect");
+        typed(&mut e, "q");
+        e.command(Command::Undo).unwrap();
+        e.command(Command::CloseTextBox).unwrap();
+        assert_eq!(e.doc_objects().unwrap().len(), 4);
+    }
 
     #[test]
     fn undo_in_an_open_box_goes_on_with_the_document() {

@@ -80,6 +80,10 @@ pub(crate) fn gate(cmd: Command, s: &Session) -> Result<Command, &'static str> {
             | C::SetAuthor { .. }
             | C::SetRevisionView { .. }
             | C::ShowFieldCodes { .. }
+            | C::ShowTableGridlines { .. }
+            | C::HighlightMergeFields { .. }
+            | C::TableRowHeight
+            | C::TableLineAt { .. }
             | C::NextRevision { .. }
             | C::SelectComment { .. }
             | C::NextComment { .. }

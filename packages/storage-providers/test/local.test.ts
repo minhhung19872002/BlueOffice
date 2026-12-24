@@ -38,6 +38,25 @@ describe('LocalStorageProvider', () => {
     ]);
   });
 
+  it('writes over the open file where the host can (the desktop)', async () => {
+    const { files, saves } = fakeFiles();
+    const replaced: string[] = [];
+    const p = new LocalStorageProvider({
+      ...files,
+      replaceFile: async (path) => {
+        replaced.push(path);
+        return 'saved';
+      },
+    });
+    const doc = p.adopt({ name: 'a.docx', path: 'C:\\d\\a.docx', bytes: new Uint8Array(1) })!;
+    await p.save(doc, new Uint8Array(3));
+    // Save As: the name typed in the dialog, and Save then goes there.
+    const as = (await p.saveAs('b.docx', new Uint8Array(3)))!;
+    await p.save(as, new Uint8Array(3));
+    expect(replaced).toEqual(['C:\\d\\a.docx', '/home/u/b.docx']);
+    expect(saves).toHaveLength(1);
+  });
+
   it('offers PDF files in the open dialog (CORE-FMT-004)', async () => {
     let accept: string[] = [];
     const { files } = fakeFiles();

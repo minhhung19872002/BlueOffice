@@ -1,6 +1,7 @@
 //! Round 25: digital IDs, trusted certificates, signing and validation, with self-made keys.
 use super::{Target, Wording, SIG_CHANGED, SIG_VALID};
 use crate::editor_form8::Val;
+use crate::pdf_ids25::hex;
 use crate::reader_tests::{pdf, Fixed, Rec};
 use crate::reader_window::{Panel, ReaderRequest, ReaderWindow};
 use crate::{Input, Key, Mods};
@@ -116,7 +117,6 @@ fn a_digital_id_is_a_reference_and_its_password_shows_as_dots() {
     assert!(saved.contains("me.p12") && !saved.contains(PASSWORD));
     let key = bo_sign::testing::key_pkcs8_der(&pki.signer);
     // Every 16-byte run past the public modulus and exponent (RFC 8017 A.1.2): d, p, q, …
-    let hex = |b: &[u8]| -> String { b.iter().map(|b| format!("{b:02x}")).collect() };
     let cert = hex(pki.signer.certificate_der());
     for part in key[320..].chunks_exact(16) {
         let part = hex(part);
@@ -205,9 +205,7 @@ fn place_sign_and_validate_with_the_own_trusted_list() {
     enter(&mut w);
     assert!(!w.dialog_open25(), "{:?}", texts(&mut w));
     let req = w.take_requests();
-    let [ReaderRequest::SaveBytes { name, bytes }, ReaderRequest::OpenDocument { .. }] =
-        req.as_slice()
-    else {
+    let [ReaderRequest::SaveOpen { name, bytes }] = req.as_slice() else {
         panic!("{} requests", req.len());
     };
     assert_eq!(name, "one-signed.pdf");
@@ -218,11 +216,19 @@ fn place_sign_and_validate_with_the_own_trusted_list() {
     let rows = w.signature_rows25();
     assert_eq!((rows.len(), rows[0].color), (1, SIG_CHANGED));
     assert!(rows[0].lines.iter().any(|l| l.contains("not on your list")));
+    // Validate follows the signature selected on the page, in that document only.
+    w.tabs5.sig_selected = Some((0, [0.0; 4], "Signature1".into()));
+    w.tabs5.sig_tab = w.tabs[w.active].key_base;
+    assert_eq!(w.tabs5_enabled("prot.validate"), Some(true));
+    w.tabs5.sig_tab += 1;
+    assert_eq!(w.tabs5_enabled("prot.validate"), Some(false));
     // The panel lists it; clicking it shows the status and offers to trust the signer.
     w.run_command("sign.panel", &Fixed);
     assert_eq!(w.panel_open(), Some(Panel::Extra));
     assert!(texts(&mut w).iter().any(|t| t == "Digital Signatures"));
-    w.run_command("sig.detail.0", &Fixed);
+    let r = w.panel_rect;
+    click(&mut w, r[0] + 60.0, r[1] + 65.0);
+    assert_eq!(title(&mut w), "Signature Validation Status");
     button(&mut w, "trust");
     let shown = texts(&mut w);
     for what in ["Subject", "Issuer", "Valid from", "Valid to", "SHA-256"] {
@@ -299,7 +305,7 @@ fn signs_empty_fields_and_files_with_cross_reference_streams() {
     let target = Target::Field("Approval".into(), 0, [100.0, 300.0, 300.0, 360.0]);
     w.sign25(&pki.signer, &target, &Wording::default(), None)
         .expect("signs");
-    let Some(ReaderRequest::OpenDocument { bytes, .. }) = w.take_requests().pop() else {
+    let Some(ReaderRequest::SaveOpen { bytes, .. }) = w.take_requests().pop() else {
         panic!("signed copy");
     };
     let mut w = reader(bytes, &folder);
@@ -314,7 +320,7 @@ fn signs_empty_fields_and_files_with_cross_reference_streams() {
     };
     w.sign25(&pki.signer, &Target::Invisible, &words, None)
         .expect("certifies");
-    let Some(ReaderRequest::OpenDocument { bytes, .. }) = w.take_requests().pop() else {
+    let Some(ReaderRequest::SaveOpen { bytes, .. }) = w.take_requests().pop() else {
         panic!("certified copy");
     };
     let mut w = reader(bytes, &folder);

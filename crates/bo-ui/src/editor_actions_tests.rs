@@ -172,14 +172,10 @@ fn sign_with_a_certificate() {
     w.r.sign25(&pki.signer, &target, &words, Some(&tsa))
         .expect("signs");
     let req = w.r.take_requests();
-    let Some(ReaderRequest::SaveBytes { name, bytes }) = req.first() else {
+    let [ReaderRequest::SaveOpen { name, bytes }] = &req[..] else {
         panic!("{req:?}");
     };
     assert_eq!(name, "test-signed.pdf");
-    assert!(matches!(
-        req.get(1),
-        Some(ReaderRequest::OpenDocument { .. })
-    ));
     let sigs = bo_sign::pdf::verify_pdf(bytes).expect("verifies");
     assert_eq!(sigs.len(), 1);
     assert!(sigs[0].covers_whole_file);

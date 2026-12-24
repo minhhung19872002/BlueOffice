@@ -850,6 +850,11 @@ impl Shell {
                 ReaderRequest::SaveBytes { name, bytes } => {
                     self.save_bytes(&name, &bytes);
                 }
+                ReaderRequest::SaveOpen { name, bytes } => {
+                    if let Some(path) = self.save_bytes(&name, &bytes) {
+                        self.open_path(&path);
+                    }
+                }
                 ReaderRequest::OpenAttachment { name, bytes } => {
                     if let Err(e) = open_attachment(&name, &bytes) {
                         self.window.set_status(&e);

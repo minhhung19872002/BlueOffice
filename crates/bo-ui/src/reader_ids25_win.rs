@@ -96,9 +96,19 @@ pub(crate) struct Ids25 {
     placing: Option<bool>,
     drag: Option<(usize, [f32; 2], [f32; 2])>,
     /// Checked signatures of a document state and trusted list.
-    rows: Option<(RowKey, Vec<SigRow>)>,
-    empty: Option<(RowKey, Vec<EmptyField>)>,
+    /// Results per document: two tab groups show two documents at a time.
+    rows: Vec<(RowKey, Vec<SigRow>)>,
+    empty: Vec<(RowKey, Vec<EmptyField>)>,
     generation: u32,
+}
+
+/// Keep the result for a document in place of its older one, eight documents at most.
+fn keep<T: Clone>(list: &mut Vec<(RowKey, T)>, key: RowKey, value: &T) {
+    list.retain(|(k, _)| k.0 != key.0);
+    if list.len() >= 8 {
+        list.remove(0);
+    }
+    list.push((key, value.clone()));
 }
 
 /// `YYYY.MM.DD hh:mm:ss Z` of Unix seconds, as the reference writes dates.
@@ -274,10 +284,8 @@ impl ReaderWindow {
         let Some(key) = self.row_key25() else {
             return Vec::new();
         };
-        if let Some((k, v)) = &self.ids25.empty {
-            if *k == key {
-                return v.clone();
-            }
+        if let Some((_, v)) = self.ids25.empty.iter().find(|(k, _)| *k == key) {
+            return v.clone();
         }
         let v: Vec<EmptyField> = self.view().map_or_else(Vec::new, |v| {
             v.doc()
@@ -286,7 +294,7 @@ impl ReaderWindow {
                 .map(|f| (f.name, f.page, f.rect))
                 .collect()
         });
-        self.ids25.empty = Some((key, v.clone()));
+        keep(&mut self.ids25.empty, key, &v);
         v
     }
 
@@ -310,7 +318,7 @@ impl ReaderWindow {
             "sign.doc" => {
                 // The selected field, else the first empty one.
                 let list = self.empty_fields25();
-                let selected = self.tabs5.sig_selected.as_ref().map(|s| s.2.clone());
+                let selected = self.selected_signature().map(|s| s.2.clone());
                 let f = list
                     .iter()
                     .find(|f| Some(&f.0) == selected.as_ref())
@@ -1022,21 +1030,18 @@ impl ReaderWindow {
                 let password = f.take_secret("password");
                 let r = bo_sign::SoftwareSigner::from_pkcs12(&bytes, &password);
                 wipe(password);
-                match r {
-                    Ok(s) => {
-                        use bo_sign::Signer as _;
-                        let cert = s.certificate_der().to_vec();
-                        drop(s);
-                        self.pop25();
-                        self.add_id25(DigitalId {
-                            source: Source::File(path),
-                            cert,
-                        });
-                    }
-                    Err(_) => {
-                        let s = self.t("pdfIds25.wrongPassword");
-                        self.say25(&s);
-                    }
+                if let Ok(s) = r {
+                    use bo_sign::Signer as _;
+                    let cert = s.certificate_der().to_vec();
+                    drop(s);
+                    self.pop25();
+                    self.add_id25(DigitalId {
+                        source: Source::File(path),
+                        cert,
+                    });
+                } else {
+                    let s = self.t("pdfIds25.wrongPassword");
+                    self.say25(&s);
                 }
             }
             (Dlg::Token(list), "ok") => {
@@ -1399,7 +1404,7 @@ impl ReaderWindow {
 
     /// The document's bytes to sign: as saved now, written again when their cross-reference
     /// table cannot take a signature. The open document stays as (un)saved as it was.
-    fn signable25(&mut self) -> Result<Vec<u8>, String> {
+    pub(crate) fn signable25(&mut self) -> Result<Vec<u8>, String> {
         let locked = self.t("pdfIds25.protected");
         let streams = self.t("pdfIds25.cannotAppend");
         let doc = self.view_mut().ok_or("no document")?.doc_mut();
@@ -1485,14 +1490,9 @@ impl ReaderWindow {
             None => bo_sign::pdf::sign_pdf_with(&bytes, key, &opts, tsa),
         }
         .map_err(|e| e.to_string())?;
-        let file = format!("{}-signed.pdf", self.stem25());
-        self.status = self.t("pdfSign.signed");
-        self.requests.push(ReaderRequest::SaveBytes {
-            name: file.clone(),
-            bytes: signed.clone(),
-        });
-        self.requests.push(ReaderRequest::OpenDocument {
-            name: file,
+        let name = format!("{}-signed.pdf", self.stem25());
+        self.requests.push(ReaderRequest::SaveOpen {
+            name,
             bytes: signed,
         });
         Ok(())
@@ -1517,15 +1517,13 @@ impl ReaderWindow {
         let Some(key) = self.row_key25() else {
             return Vec::new();
         };
-        if let Some((k, rows)) = &self.ids25.rows {
-            if *k == key {
-                return rows.clone();
-            }
+        if let Some((_, rows)) = self.ids25.rows.iter().find(|(k, _)| *k == key) {
+            return rows.clone();
         }
         let rows = self
             .view()
             .map_or_else(Vec::new, |v| self.check25(v.doc().bytes()));
-        self.ids25.rows = Some((key, rows.clone()));
+        keep(&mut self.ids25.rows, key, &rows);
         rows
     }
 

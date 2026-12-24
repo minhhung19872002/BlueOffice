@@ -130,6 +130,9 @@ pub(crate) mod ids25;
 // Document tab groups (round 25).
 #[path = "reader_groups25_win.rs"]
 mod groups25;
+// Articles panel (round 25).
+#[path = "reader_articles25_win.rs"]
+mod articles25;
 pub use r12::{AccessItem, AccessRole};
 pub use r16::AccessText;
 
@@ -192,6 +195,8 @@ pub enum Panel {
     Security,
     /// Form fields by page (BlueEditor).
     Fields,
+    /// Article threads.
+    Articles,
     /// What Autotag found to check (BlueEditor).
     Report,
 }
@@ -276,6 +281,14 @@ pub enum ReaderRequest {
     /// Open a PDF made in memory (converted, new blank) in a new tab without a file yet.
     OpenDocument {
         /// Tab name.
+        name: String,
+        /// PDF bytes.
+        bytes: Vec<u8>,
+    },
+    /// Ask where to save a signed or time-stamped copy and open the saved file. Nothing opens
+    /// when it is not saved.
+    SaveOpen {
+        /// Suggested file name.
         name: String,
         /// PDF bytes.
         bytes: Vec<u8>,
@@ -671,6 +684,7 @@ pub struct ReaderWindow {
     m24: menus24::M24,
     ids25: ids25::Ids25,
     groups25: groups25::Groups25,
+    art25: articles25::Articles25,
     caret24: caret24::Caret24,
     r17: r17::R17,
     /// Layers / Attachments panels and the comment list of round 8.
@@ -777,6 +791,7 @@ impl ReaderWindow {
             m24: menus24::M24::default(),
             ids25: ids25::Ids25::default(),
             groups25: groups25::Groups25::default(),
+            art25: articles25::Articles25::default(),
             caret24: caret24::Caret24::default(),
             r17: r17::R17::default(),
             panels8: panels8::Panels8::default(),
@@ -2908,6 +2923,10 @@ impl ReaderWindow {
                     .into_iter()
                     .find(|a| a.page == page && a.rect == rect);
             }
+            // BlueEditor runs its own panel's commands; the reader's are its signatures.
+            PanelRow::Extra(cmd) if self.profile.is_none() => {
+                self.command25(&cmd);
+            }
             PanelRow::Extra(cmd) => self.requests.push(ReaderRequest::Command(cmd)),
         }
         true
@@ -3307,6 +3326,7 @@ impl ReaderWindow {
                         Kind::Nav(Panel::Attachments) => "attach",
                         Kind::Nav(Panel::Security) => "security19",
                         Kind::Nav(Panel::Fields) => "fields19",
+                        Kind::Nav(Panel::Articles) => "articles25",
                         Kind::Small(i) | Kind::Quick(i) => i,
                         _ => "",
                     };
@@ -3481,6 +3501,7 @@ impl ReaderWindow {
                 )
                 | ("nav.security", Some(Panel::Security))
                 | ("nav.fields", Some(Panel::Fields))
+                | ("nav.articles", Some(Panel::Articles))
         ) || (self.panel_open() == Some(Panel::Extra)
             && self.extra_panel.as_ref().is_some_and(|e| e.nav_id == id))
             || (self.panel_open() == Some(Panel::Report)
@@ -3648,14 +3669,15 @@ impl ReaderWindow {
         // Round 18: top corners rounded as the reference's.
         let paper = if hot { self.theme.accent_strong } else { WHITE };
         let fill = if on { paper } else { self.look.tab_idle };
-        let foot = if on { r[3] + 1.0 } else { r[3] };
+        let foot = if on && !hot { r[3] + 1.0 } else { r[3] };
         p.path(
             &r18::tab_shape18(r[0] + 0.5, r[1] + 0.5, r[2] - 1.0, foot, self.px(3.2)),
             Some(fill),
             Some((self.look.edge, 1.0)),
         );
-        // The strip's line runs under the other tabs; the current one is open below.
-        if on {
+        // The strip's line runs under the other tabs; the current one is open below. A filled
+        // tab ends at the line.
+        if on && !hot {
             p.fill_rect(r[0] + 1.0, r[1] + r[3] - 1.0, r[2] - 2.0, 2.0, paper);
         }
         let color = if hot {
@@ -3782,6 +3804,7 @@ impl ReaderWindow {
             Panel::Attachments => self.t("pdfPanels.attachments"),
             Panel::Security => self.t("pdfRound19.security"),
             Panel::Fields => self.t("pdfRound19.fields"),
+            Panel::Articles => self.t("pdfTabs25.articles"),
         };
         if self.panel8(panel) {
             // Measured at 125 %: title 3 px higher and larger than the shared one.
@@ -3942,7 +3965,11 @@ impl ReaderWindow {
                 }
                 self.panel_rows = rows;
             }
-            Panel::Layers | Panel::Attachments | Panel::Security | Panel::Fields => {}
+            Panel::Layers
+            | Panel::Attachments
+            | Panel::Security
+            | Panel::Fields
+            | Panel::Articles => {}
             Panel::Extra | Panel::Report => {
                 let extra = if panel == Panel::Report {
                     self.report_panel.clone()

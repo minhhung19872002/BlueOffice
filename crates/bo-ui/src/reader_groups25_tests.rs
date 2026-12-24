@@ -86,6 +86,20 @@ fn a_tab_moves_to_a_group_below_and_back() {
     assert!(!has(&shown, "New Vertical Tab Group"));
     let shown = menu(&mut w, 1);
     assert!(has(&shown, "Move to Previous Tab Group"));
+    // The signatures panel of the group without the focus stays there with its text.
+    w.select_tab(1);
+    texts(&mut w);
+    w.run_command("sign.panel", &Fixed);
+    texts(&mut w);
+    w.handle(Input::Move { x, y }, &Fixed);
+    w.handle(Input::Wheel(-120.0), &Fixed);
+    assert_eq!((w.active_tab(), w.panel_open()), (0, None));
+    assert!(has(&texts(&mut w), "Digital Signatures"));
+    assert!(w.extra_panel.is_none());
+    assert_eq!(w.doc_area(), above);
+    w.select_tab(1);
+    texts(&mut w);
+    w.run_command("sign.panel", &Fixed);
     // Back in one row: the page area is the whole one again.
     w.run_command("tab25.previous", &Fixed);
     texts(&mut w);
@@ -174,9 +188,73 @@ fn reading_has_to_be_activated() {
     assert_eq!(dims(&w), [false, true, true, true]);
 }
 
+/// `pdf(pages)` with an article that runs from page 1 to the last page.
+fn with_article(pages: usize) -> Vec<u8> {
+    let src = String::from_utf8(pdf(pages)).expect("ascii");
+    // The added objects come as an incremental update (ISO 32000-1 §7.5.6).
+    let size = 4 + 2 * pages;
+    let last = 4 + 2 * (pages - 1);
+    let xref = src.rfind("xref\n0 ").expect("xref");
+    let objs = [
+        format!("1 0 obj\n<< /Type /Catalog /Pages 2 0 R /Threads [{size} 0 R] >>\nendobj\n"),
+        format!(
+            "{size} 0 obj\n<< /F {} 0 R /I << /Title (Hills) >> >>\nendobj\n",
+            size + 1
+        ),
+        format!(
+            "{} 0 obj\n<< /T {size} 0 R /N {} 0 R /P 4 0 R /R [50 600 250 700] >>\nendobj\n",
+            size + 1,
+            size + 2
+        ),
+        format!(
+            "{} 0 obj\n<< /T {size} 0 R /N {} 0 R /P {last} 0 R /R [50 600 250 700] >>\nendobj\n",
+            size + 2,
+            size + 1
+        ),
+    ];
+    let mut out = src;
+    let mut at = Vec::new();
+    for o in objs {
+        at.push(out.len());
+        out.push_str(&o);
+    }
+    let new = out.len();
+    out.push_str(&format!(
+        "xref\n1 1\n{:010} 00000 n \n{size} 3\n{:010} 00000 n \n{:010} 00000 n \n{:010} 00000 n \n",
+        at[0], at[1], at[2], at[3]
+    ));
+    out.push_str(&format!(
+        "trailer\n<< /Size {} /Root 1 0 R /Prev {xref} >>\nstartxref\n{new}\n%%EOF\n",
+        size + 3
+    ));
+    out.into_bytes()
+}
+
+#[test]
+fn the_articles_panel_follows_an_article() {
+    let mut w = reader(&["one.pdf"]);
+    w.run_command("nav.articles", &Fixed);
+    assert!(has(&texts(&mut w), "This document has no articles."));
+    assert!(w.control_rect("nav.articles").is_some());
+    let doc = PdfDocument::open(with_article(3), bo_pdfread::standard_fonts()).expect("pdf");
+    w.open(doc, "two.pdf", None);
+    w.run_command("nav.articles", &Fixed);
+    assert!(has(&texts(&mut w), "Hills"));
+    let r = w.panel_rect;
+    let (x, y) = (r[0] + 30.0, r[1] + 55.0);
+    click(&mut w, x, y);
+    assert_eq!(w.view().expect("view").current_page(), 0);
+    click(&mut w, x, y);
+    assert!(has(&texts(&mut w), "2 / 2"));
+    assert_eq!(w.view().expect("view").current_page(), 2);
+}
+
 #[test]
 fn an_empty_comments_panel_says_so() {
     let mut w = reader(&["one.pdf"]);
+    w.run_command("panel.bookmarks", &Fixed);
+    texts(&mut w);
+    assert_eq!(w.tabs5.bm_tools.len(), 1, "only the options");
     w.run_command("panel.comments", &Fixed);
     assert!(has(&texts(&mut w), "This document has no comments."));
 }

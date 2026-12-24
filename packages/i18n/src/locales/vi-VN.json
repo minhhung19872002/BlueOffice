@@ -20424,13 +20424,16 @@
     "protected": "Không ký được tài liệu có mật khẩu. Hãy bỏ mật khẩu trước.",
     "cannotAppend": "Không thể thêm chữ ký vào tệp đã ký này mà không làm hỏng các chữ ký đang có.",
     "status": "Kết quả kiểm tra chữ ký",
-    "intactUnknown": "Tài liệu không đổi từ khi ký, nhưng chưa biết người ký",
+    "intactUnknown": "Chưa biết người ký; tài liệu không đổi từ khi ký",
     "identityUnknown": "Người ký không có trong danh sách chứng thư tin cậy của bạn và không chứng thư nào trong đó bảo chứng.",
     "trustedBy": "Tin cậy qua “{{name}}” trong danh sách chứng thư tin cậy của bạn.",
     "certified": "Đây là chữ ký chứng nhận: nó quy định những thay đổi được phép.",
     "emptyField": "Chưa ký (trang {{page}}): bấm để ký"
   },
   "pdfTabs25": {
+    "articles": "Bài viết",
+    "article": "Bài",
+    "noArticles": "Tài liệu này không có bài viết.",
     "closeAllGroups": "Đóng tất cả thẻ trong mọi nhóm",
     "printAll": "In tất cả thẻ",
     "newHorizontal": "Nhóm thẻ ngang mới",

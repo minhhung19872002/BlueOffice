@@ -813,6 +813,13 @@ impl ReaderWindow {
                             !has,
                         ),
                         (
+                            "nav.articles",
+                            "pdfTabs25.articles",
+                            Some("articles25"),
+                            panel(Panel::Articles),
+                            !has,
+                        ),
+                        (
                             "sign.panel",
                             "pdfIds25.panel",
                             Some("signDoc25"),
@@ -834,7 +841,7 @@ impl ReaderWindow {
                             !has,
                         ),
                     ],
-                    vec![7],
+                    vec![8],
                 );
             }
             _ => {
@@ -966,6 +973,10 @@ impl ReaderWindow {
             }
             "nav.security" => {
                 self.toggle_panel(Panel::Security);
+                self.relayout(m);
+            }
+            "nav.articles" => {
+                self.toggle_panel(Panel::Articles);
                 self.relayout(m);
             }
             "panels24.hide" => self.set_panel(None),

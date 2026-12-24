@@ -20424,13 +20424,16 @@
     "protected": "A protected document cannot be signed. Remove its password first.",
     "cannotAppend": "A signature cannot be added to this signed file without breaking the ones it has.",
     "status": "Signature Validation Status",
-    "intactUnknown": "The document has not changed since it was signed, but the signer is not known",
+    "intactUnknown": "The signer is not known; the document has not changed since it was signed",
     "identityUnknown": "The signer is not on your list of trusted certificates and no certificate on it vouches for them.",
     "trustedBy": "Trusted through “{{name}}” on your list of trusted certificates.",
     "certified": "This is a certification signature: it says which changes are allowed.",
     "emptyField": "Not signed yet (page {{page}}): click to sign"
   },
   "pdfTabs25": {
+    "articles": "Articles",
+    "article": "Article",
+    "noArticles": "This document has no articles.",
     "closeAllGroups": "Close All Tabs in All Groups",
     "printAll": "Print All Tabs",
     "newHorizontal": "New Horizontal Tab Group",

@@ -445,7 +445,10 @@ impl ReaderWindow {
                 self.look.nav_bg,
             );
             let (dx, dy) = (self.nav_rect[0] - nav[0], self.nav_rect[1] - nav[1]);
-            let icons: Vec<Control> = self
+            // This document's own signatures, for as long as its group is painted.
+            let front = self.extra_panel.take();
+            self.sync_signatures25();
+            let mut icons: Vec<Control> = self
                 .controls
                 .iter()
                 .filter(
@@ -456,8 +459,16 @@ impl ReaderWindow {
                     ..*c
                 })
                 .collect();
+            if let (Some(e), Some(last)) = (&self.extra_panel, icons.last().copied()) {
+                let step = self.px(44.0 + self.touch19(10.0));
+                icons.push(Control {
+                    id: e.nav_id,
+                    kind: Kind::Nav(Panel::Extra),
+                    r: [last.r[0], last.r[1] + step, last.r[2], last.r[3]],
+                });
+            }
             self.paint_controls(p, &icons);
-            if matches!(self.panel_open(), Some(Panel::Extra | Panel::Report)) {
+            if self.panel_open() == Some(Panel::Report) {
                 let r = self.panel_rect;
                 p.fill_rect(r[0], r[1], r[2], r[3], self.look.chrome);
             } else {
@@ -469,6 +480,7 @@ impl ReaderWindow {
             self.paint_pages25(p);
             self.paint_vbar(p);
             self.groups25.painting = None;
+            self.extra_panel = front;
             self.active = home;
             (
                 self.nav_rect,

@@ -90,6 +90,8 @@ pub(crate) struct Tabs5 {
     dialog: Option<(Dialog, Ask)>,
     /// The signature field selected on the page (page, rect, name).
     pub(crate) sig_selected: Option<(usize, [f32; 4], String)>,
+    /// `key_base` of the tab that signature is in.
+    pub(crate) sig_tab: usize,
     /// File › Properties.
     pub(crate) props: Option<super::props5::Props>,
     /// The File page (backstage).
@@ -162,7 +164,7 @@ impl ReaderWindow {
     /// Enabled state of the additions' controls (`None`: not one of them).
     pub(crate) fn tabs5_enabled(&self, id: &str) -> Option<bool> {
         match id {
-            "prot.validate" => Some(self.tabs5.sig_selected.is_some()),
+            "prot.validate" => Some(self.selected_signature().is_some()),
             "form.reset" | "form.importData" | "form.exportMenu" | "form.settings" => {
                 Some(self.has_form())
             }
@@ -624,19 +626,13 @@ impl ReaderWindow {
     }
 
     fn time_stamp(&mut self, url: &str) -> Result<(), String> {
-        let t = self.tabs.get_mut(self.active).ok_or("no document")?;
-        let bytes = t.view.doc_mut().save()?;
+        let bytes = self.signable25()?;
         let client = tsa_client(url);
         let out =
             bo_sign::pdf::add_document_timestamp(&bytes, &client).map_err(|e| e.to_string())?;
         let name = format!("{}-timestamped.pdf", self.stem());
-        self.status = self.t("pdfSign.stamped");
-        self.requests.push(ReaderRequest::SaveBytes {
-            name: name.clone(),
-            bytes: out.clone(),
-        });
         self.requests
-            .push(ReaderRequest::OpenDocument { name, bytes: out });
+            .push(ReaderRequest::SaveOpen { name, bytes: out });
         Ok(())
     }
 
@@ -745,8 +741,9 @@ impl ReaderWindow {
         if let Input::Press { x, y, .. } = *input {
             if inside(area, x, y) && self.tool == super::Tool::Hand {
                 let sel = self.signature_at(x, y);
-                let had = self.tabs5.sig_selected.is_some();
+                let had = self.selected_signature().is_some();
                 self.tabs5.sig_selected = sel;
+                self.tabs5.sig_tab = self.tabs.get(self.active).map_or(0, |t| t.key_base);
                 if self.tabs5.sig_selected.is_some() {
                     return Some(true);
                 }
@@ -759,6 +756,15 @@ impl ReaderWindow {
         None
     }
 
+    /// The signature selected in the shown document (another tab keeps its own to itself).
+    pub(crate) fn selected_signature(&self) -> Option<&(usize, [f32; 4], String)> {
+        let key = self.tabs.get(self.active)?.key_base;
+        self.tabs5
+            .sig_selected
+            .as_ref()
+            .filter(|_| self.tabs5.sig_tab == key)
+    }
+
     /// The selected signature and the signature box being dragged.
     pub(crate) fn paint_tabs5(&self, p: &mut dyn Painter) {
         let Some(t) = self.tabs.get(self.active) else {
@@ -767,7 +773,7 @@ impl ReaderWindow {
         let d = self.doc_rect;
         let accent = self.theme.accent;
         p.push_clip(d[0], d[1], d[2], d[3]);
-        if let Some((page, r, _)) = &self.tabs5.sig_selected {
+        if let Some((page, r, _)) = self.selected_signature() {
             if let Some(w) = t.view.doc_rect_to_window(*page, *r) {
                 frame(p, w, accent, false);
             }

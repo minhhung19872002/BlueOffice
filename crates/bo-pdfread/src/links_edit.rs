@@ -509,51 +509,6 @@ impl PdfDocument {
         self.commit();
         r
     }
-
-    /// Titles and bead counts of the article threads.
-    #[must_use]
-    pub fn articles(&self) -> Vec<(String, usize)> {
-        let Some(list) = self
-            .doc
-            .catalog()
-            .ok()
-            .and_then(|c| c.get(b"Threads").ok())
-            .and_then(|o| crate::resolve(&self.doc, o).as_array().ok())
-        else {
-            return Vec::new();
-        };
-        let mut out = Vec::new();
-        for t in list {
-            let Ok(t) = crate::resolve(&self.doc, t).as_dict() else {
-                continue;
-            };
-            let title = t
-                .get(b"I")
-                .ok()
-                .and_then(|i| crate::resolve(&self.doc, i).as_dict().ok())
-                .and_then(|i| i.get(b"Title").ok())
-                .and_then(|s| crate::resolve(&self.doc, s).as_str().ok())
-                .map(crate::text_string)
-                .unwrap_or_default();
-            let mut n = 0;
-            let first = t.get(b"F").and_then(Object::as_reference).ok();
-            let mut cur = first;
-            while let Some(id) = cur {
-                n += 1;
-                if n > 10_000 {
-                    break;
-                }
-                cur = self
-                    .doc
-                    .get_dictionary(id)
-                    .ok()
-                    .and_then(|b| b.get(b"N").and_then(Object::as_reference).ok())
-                    .filter(|nx| Some(*nx) != first);
-            }
-            out.push((title, n));
-        }
-        out
-    }
 }
 
 #[cfg(test)]
@@ -700,6 +655,10 @@ mod tests {
         .expect("article");
         let saved = d.save().expect("saves");
         let again = PdfDocument::open(saved, standard_fonts()).expect("opens");
-        assert_eq!(again.articles(), vec![("Bài 1".to_owned(), 2)]);
+        let found = again.articles();
+        assert_eq!(
+            (found[0].title.as_str(), found[0].beads.len()),
+            ("Bài 1", 2)
+        );
     }
 }

@@ -29,7 +29,7 @@ const BOX: Rgba = Rgba(188, 193, 209, 255);
 /// Muted text (placeholder, counts).
 const SOFT: Rgba = Rgba(110, 110, 112, 255);
 /// Disabled tool ink.
-const DIM: Rgba = Rgba(175, 175, 176, 255);
+pub(crate) const DIM: Rgba = Rgba(175, 175, 176, 255);
 /// Reply count mark.
 const RED: Rgba = Rgba(222, 41, 22, 255);
 /// Text of the comment cards (the reference draws them black).
@@ -110,13 +110,15 @@ struct FilterDialog {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-enum Hit {
+pub(crate) enum Hit {
     /// The menu button of the selected card.
     More,
     /// The Add Reply box of the selected card.
     ReplyBox,
     Layer(usize),
     Attachment(usize),
+    /// An article thread (round 25).
+    Article(usize),
     Group(String),
     Card(usize, [f32; 4]),
 }
@@ -138,7 +140,7 @@ pub(crate) struct Panels8 {
     find_case: bool,
     find_word: bool,
     hover: Option<&'static str>,
-    rows: Vec<([f32; 4], Hit)>,
+    pub(crate) rows: Vec<([f32; 4], Hit)>,
     attach_selected: Option<usize>,
     layer_selected: Option<usize>,
     search: String,
@@ -327,7 +329,7 @@ impl ReaderWindow {
     pub(crate) fn panel8(&self, panel: Panel) -> bool {
         matches!(
             panel,
-            Panel::Layers | Panel::Attachments | Panel::Security | Panel::Fields
+            Panel::Layers | Panel::Attachments | Panel::Security | Panel::Fields | Panel::Articles
         ) || (self.profile.is_none() && panel == Panel::Comments)
     }
 
@@ -361,6 +363,10 @@ impl ReaderWindow {
         if self.profile.is_some() {
             v.push(("nav.security", Panel::Security));
             v.push(("nav.fields", Panel::Fields));
+        }
+        // Opened from View Setting; its icon shows while it is open.
+        if self.tabs.get(self.active).and_then(|t| t.panel) == Some(Panel::Articles) {
+            v.push(("nav.articles", Panel::Articles));
         }
         v
     }
@@ -617,6 +623,7 @@ impl ReaderWindow {
             Panel::Layers => self.paint_layers8(p, r),
             Panel::Attachments => self.paint_attachments8(p, r),
             Panel::Security => self.paint_security19(p, r),
+            Panel::Articles => self.paint_articles25(p, r),
             Panel::Fields => {
                 let is = self.q(22.0);
                 let cy = (r[1] + self.q(52.5) - is / 2.0).round();
@@ -1357,6 +1364,7 @@ impl ReaderWindow {
                             self.go_to_attachment(i);
                         }
                     }
+                    Some(Hit::Article(i)) => self.read_article25(i),
                     Some(Hit::Group(k)) => {
                         if !self.panels8.toggled.remove(&k) {
                             self.panels8.toggled.insert(k);

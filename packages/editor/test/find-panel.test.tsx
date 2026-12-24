@@ -4,7 +4,7 @@ import type { EditCommand, EditResult } from '@blueoffice/platform';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { FindPanel } from '../src/Panels';
+import { describeFormat, FindReplaceDialog, nextMatch } from '../src/FindReplaceDialog';
 
 afterEach(cleanup);
 
@@ -14,7 +14,7 @@ const wrap = (n: ReactNode) => render(<I18nextProvider i18n={i18n}>{n}</I18nextP
 const result = (patch: Partial<EditResult>): EditResult =>
   ({ rects: [], dirty: [], ...patch }) as EditResult;
 
-function setup() {
+function setup(tab: 'find' | 'replace' = 'replace') {
   const commands: EditCommand[] = [];
   const run = vi.fn(async (c: EditCommand) => {
     commands.push(c);
@@ -27,13 +27,22 @@ function setup() {
     return result({});
   });
   const clear = vi.fn();
-  const view = wrap(<FindPanel run={run} replace onClose={() => {}} onClearHighlights={clear} />);
-  return { commands, clear, view };
+  const view = wrap(
+    <FindReplaceDialog run={run} tab={tab} onClose={() => {}} onClearHighlights={clear} />,
+  );
+  const rerender = (next: 'find' | 'replace') =>
+    view.rerender(
+      <I18nextProvider i18n={i18n}>
+        <FindReplaceDialog run={run} tab={next} onClose={() => {}} onClearHighlights={clear} />
+      </I18nextProvider>,
+    );
+  return { commands, clear, view, rerender };
 }
 
-describe('FindPanel', () => {
+describe('Find and Replace', () => {
   it('sends wildcard options and inserts special characters', async () => {
     const { commands } = setup();
+    fireEvent.click(screen.getByTestId('find-more'));
     fireEvent.change(screen.getByTestId('find-query'), { target: { value: '(<*>)' } });
     fireEvent.click(screen.getByTestId('find-wildcards'));
     // Wildcards switch off case / whole-word choices.
@@ -46,12 +55,12 @@ describe('FindPanel', () => {
     fireEvent.focus(screen.getByTestId('find-replace'));
     fireEvent.change(special, { target: { value: '^&' } });
     expect((screen.getByTestId('find-replace') as HTMLInputElement).value).toBe('^&');
-    fireEvent.click(screen.getByText('Thay tất cả'));
+    fireEvent.click(screen.getByTestId('find-replace-all'));
     await waitFor(() =>
       expect(commands).toContainEqual({
         cmd: 'replaceAll',
         query: '(<*>)^p',
-        options: { wildcards: true, regex: false },
+        options: { wildcards: true },
         with: '^&',
       }),
     );
@@ -61,7 +70,7 @@ describe('FindPanel', () => {
   });
 
   it('highlights all matches and clears them when toggled off or closed', async () => {
-    const { commands, clear, view } = setup();
+    const { commands, clear, view, rerender } = setup('find');
     fireEvent.change(screen.getByTestId('find-query'), { target: { value: 'hà' } });
     const btn = screen.getByTestId('find-highlight-all');
     fireEvent.click(btn);
@@ -71,7 +80,7 @@ describe('FindPanel', () => {
     await waitFor(() => expect(btn.getAttribute('aria-pressed')).toBe('true'));
     expect(screen.getByTestId('find-message').textContent).toBe('Đã tô sáng 1 kết quả');
     // Find next keeps the highlights fresh; a replace carries the query for group expansion.
-    fireEvent.click(screen.getByText('Tìm tiếp'));
+    fireEvent.click(screen.getByTestId('find-next'));
     await waitFor(() =>
       expect(commands).toContainEqual({
         cmd: 'selectMatch',
@@ -79,7 +88,8 @@ describe('FindPanel', () => {
       }),
     );
     expect(commands.filter((c) => c.cmd === 'find' && c.highlight).length).toBe(2);
-    fireEvent.click(screen.getByText('Thay'));
+    rerender('replace');
+    fireEvent.click(screen.getByTestId('find-replace-one'));
     await waitFor(() =>
       expect(commands).toContainEqual({
         cmd: 'replace',
@@ -89,9 +99,64 @@ describe('FindPanel', () => {
         options: {},
       }),
     );
-    fireEvent.click(btn);
+    rerender('find');
+    fireEvent.click(screen.getByTestId('find-highlight-all'));
     expect(clear).toHaveBeenCalledTimes(1);
     view.unmount();
     expect(clear).toHaveBeenCalledTimes(2);
+  });
+
+  it('Enter finds the next match, Alt+letter reaches an option', async () => {
+    const { commands } = setup();
+    const q = screen.getByTestId('find-query');
+    expect(document.activeElement).toBe(q);
+    fireEvent.change(q, { target: { value: 'x' } });
+    fireEvent.keyDown(q, { key: 'Enter' });
+    await waitFor(() => expect(commands.some((c) => c.cmd === 'selectMatch')).toBe(true));
+    fireEvent.click(screen.getByTestId('find-more'));
+    // "Phân biệt &hoa thường".
+    fireEvent.keyDown(q, { key: 'h', code: 'KeyH', altKey: true });
+    expect((screen.getByTestId('find-matchCase') as HTMLInputElement).checked).toBe(true);
+  });
+
+  it('sends the formats to look for and to give', async () => {
+    const { commands } = setup();
+    fireEvent.click(screen.getByTestId('find-more'));
+    fireEvent.click(screen.getByTestId('find-format'));
+    fireEvent.change(await screen.findByTestId('find-format-bold'), { target: { value: 'true' } });
+    fireEvent.click(screen.getByTestId('find-format-ok'));
+    expect(screen.getByTestId('find-query-format').textContent).toContain('Đậm');
+    fireEvent.focus(screen.getByTestId('find-replace'));
+    fireEvent.click(screen.getByTestId('find-format'));
+    fireEvent.change(await screen.findByTestId('find-format-size'), { target: { value: '28' } });
+    fireEvent.click(screen.getByTestId('find-format-ok'));
+    fireEvent.click(screen.getByTestId('find-replace-all'));
+    await waitFor(() =>
+      expect(commands).toContainEqual({
+        cmd: 'replaceAll',
+        query: '',
+        options: {},
+        with: '',
+        format: { bold: true },
+        replaceFormat: { size: 28 },
+      }),
+    );
+  });
+
+  it('starts at the caret and goes around the document', () => {
+    const m = [0, 2, 4].map((p) => ({ p, start: 1, end: 3 }));
+    expect(nextMatch(m, -1, { p: 2, o: 0 }, 'all')).toBe(1);
+    expect(nextMatch(m, -1, { p: 2, o: 2 }, 'down')).toBe(2);
+    expect(nextMatch(m, -1, { p: 2, o: 2 }, 'up')).toBe(0);
+    expect(nextMatch(m, 2, null, 'down')).toBe(0);
+    expect(nextMatch(m, 0, null, 'up')).toBe(2);
+    expect(nextMatch([], -1, null, 'all')).toBeNull();
+  });
+
+  it('describes a format', () => {
+    const t = i18n.getFixedT('en-US') as unknown as Parameters<typeof describeFormat>[1];
+    expect(describeFormat({ font: 'Arial', size: 28, bold: true, italic: false }, t)).toBe(
+      'Font: Arial, 14 pt, Bold, Not Italic',
+    );
   });
 });

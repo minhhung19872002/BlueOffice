@@ -251,7 +251,7 @@ describe('BlueEditor', () => {
     render(<BlueEditor platform={p} language="vi-VN" autosaveMs={0} />);
     fireEvent.click(screen.getByTestId('new-document'));
     await waitFor(() =>
-      expect(screen.getByTestId('doc-name').textContent).toBe('Tài liệu mới.docx'),
+      expect(screen.getByTestId('doc-name').textContent).toBe('Tài liệu mới'),
     );
     const ime = document.querySelector('textarea')!;
     ime.value = 'Việt';
@@ -273,7 +273,7 @@ describe('BlueEditor', () => {
     render(<BlueEditor platform={p} language="vi-VN" autosaveMs={0} />);
     fireEvent.click(screen.getByTestId('new-document'));
     await waitFor(() =>
-      expect(screen.getByTestId('doc-name').textContent).toBe('Tài liệu mới.docx'),
+      expect(screen.getByTestId('doc-name').textContent).toBe('Tài liệu mới'),
     );
     const ime = document.querySelector('textarea')!;
     const data: Record<string, string> = { 'text/html': '<b>đậm</b>', 'text/plain': 'đậm' };
@@ -307,7 +307,7 @@ describe('BlueEditor', () => {
     render(<BlueEditor platform={p} language="vi-VN" autosaveMs={0} />);
     fireEvent.click(screen.getByTestId('new-document'));
     await waitFor(() =>
-      expect(screen.getByTestId('doc-name').textContent).toBe('Tài liệu mới.docx'),
+      expect(screen.getByTestId('doc-name').textContent).toBe('Tài liệu mới'),
     );
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'Chèn' }));
     fireEvent.click((await screen.findAllByTestId('insert.symbolMenu-menu'))[0]!);
@@ -334,7 +334,7 @@ describe('BlueEditor', () => {
       render(<BlueEditor platform={p} language="vi-VN" autosaveMs={0} />);
       fireEvent.click(screen.getByTestId('new-document'));
       await waitFor(() =>
-        expect(screen.getByTestId('doc-name').textContent).toBe('Tài liệu mới.docx'),
+        expect(screen.getByTestId('doc-name').textContent).toBe('Tài liệu mới'),
       );
       fireEvent.mouseDown(screen.getByRole('tab', { name: 'Chèn' }));
       fireEvent.click(await waitFor(() => document.querySelector('[data-command="insert.icon"]')!));
@@ -356,7 +356,7 @@ describe('BlueEditor', () => {
     fireEvent.keyDown(window, { key: 'h', ctrlKey: true });
     const q = await screen.findByTestId('find-query');
     fireEvent.change(q, { target: { value: 'abc' } });
-    fireEvent.click(screen.getByText('Thay tất cả'));
+    fireEvent.click(screen.getByTestId('find-replace-all'));
     await waitFor(() =>
       expect(p.commands).toContainEqual({ cmd: 'replaceAll', query: 'abc', options: {}, with: '' }),
     );
@@ -638,7 +638,7 @@ describe('BlueEditor digital signatures', () => {
     render(<BlueEditor platform={p} language="vi-VN" autosaveMs={0} />);
     fireEvent.click(screen.getByTestId('new-document'));
     await waitFor(() =>
-      expect(screen.getByTestId('doc-name').textContent).toBe('Tài liệu mới.docx'),
+      expect(screen.getByTestId('doc-name').textContent).toBe('Tài liệu mới'),
     );
     // The first save: the type first, OpenDocument selected, with what it keeps.
     fireEvent.keyDown(window, { key: 's', ctrlKey: true });
@@ -665,7 +665,7 @@ describe('BlueEditor digital signatures', () => {
     render(<BlueEditor platform={p} language="vi-VN" autosaveMs={0} />);
     fireEvent.click(screen.getByTestId('new-document'));
     await waitFor(() =>
-      expect(screen.getByTestId('doc-name').textContent).toBe('Tài liệu mới.docx'),
+      expect(screen.getByTestId('doc-name').textContent).toBe('Tài liệu mới'),
     );
     fireEvent.keyDown(window, { key: 's', ctrlKey: true });
     await waitFor(() => expect(p.saved).toEqual(['Tài liệu mới.docx']));
@@ -688,7 +688,7 @@ describe('BlueEditor digital signatures', () => {
     render(<BlueEditor platform={p} language="vi-VN" autosaveMs={0} />);
     fireEvent.click(screen.getByTestId('new-document'));
     await waitFor(() =>
-      expect(screen.getByTestId('doc-name').textContent).toBe('Tài liệu mới.docx'),
+      expect(screen.getByTestId('doc-name').textContent).toBe('Tài liệu mới'),
     );
     fireEvent.click(screen.getByTestId('file-tab'));
     fireEvent.click(await screen.findByRole('button', { name: 'Lưu thành' }));
@@ -697,7 +697,7 @@ describe('BlueEditor digital signatures', () => {
     await waitFor(() => expect(p.commands).toContainEqual({ cmd: 'exportFile', format: 'epub' }));
     await waitFor(() => expect(files).toEqual([['Tài liệu mới.epub', 'application/epub+zip', 2]]));
     // A copy in another format: the open document keeps its name and type.
-    expect(screen.getByTestId('doc-name').textContent).toBe('Tài liệu mới.docx');
+    expect(screen.getByTestId('doc-name').textContent).toBe('Tài liệu mới');
   }, 30_000);
 
   it('shows the table / picture / header-footer contextual tabs with the selection (CORE-UI-001)', async () => {
@@ -751,7 +751,7 @@ describe('BlueEditor digital signatures', () => {
     render(<BlueEditor platform={p} language="vi-VN" autosaveMs={0} />);
     fireEvent.click(screen.getByTestId('new-document'));
     await waitFor(() =>
-      expect(screen.getByTestId('doc-name').textContent).toBe('Tài liệu mới.docx'),
+      expect(screen.getByTestId('doc-name').textContent).toBe('Tài liệu mới'),
     );
     const ime = document.querySelector('textarea')!;
     const type = (text: string) => {

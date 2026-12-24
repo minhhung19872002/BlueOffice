@@ -7,7 +7,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   BorderPreview,
   bordersCommand,
-  PageBordersDialog,
   parseHex,
   StyleSetPanel,
   DocumentStyleSetGallery,
@@ -16,6 +15,7 @@ import {
   WatermarkPanel,
   watermarkCommand,
 } from '../src/PageBackgroundDialogs';
+import { ParagraphBordersDialog } from '../src/ParagraphBordersDialog';
 
 afterEach(cleanup);
 
@@ -148,22 +148,22 @@ describe('page borders dialog', () => {
     };
     const { run, sent } = engine(state);
     const onClose = vi.fn();
-    wrap(<PageBordersDialog run={run} onClose={onClose} />);
+    wrap(<ParagraphBordersDialog initialTab="page" run={run} onClose={onClose} />);
     await waitFor(() =>
-      expect(screen.getByTestId('borders-setting-shadow').getAttribute('aria-checked')).toBe(
-        'true',
-      ),
+      expect(screen.getByTestId<HTMLInputElement>('borders-setting-shadow').checked).toBe(true),
     );
-    expect((screen.getByTestId('borders-color') as HTMLInputElement).value).toBe('FF0000');
+    expect(screen.getByTestId('borders-color').getAttribute('data-value')).toBe('FF0000');
+    fireEvent.click(screen.getByTestId('borders-options'));
     // §17.15.1.18 / §17.15.1.19: measured from the text, the borders go around the header
     // (and here not the footer) — the footer is turned on too.
     expect((screen.getByTestId('borders-surroundHeader') as HTMLInputElement).checked).toBe(true);
     const footer = screen.getByTestId('borders-surroundFooter') as HTMLInputElement;
     expect(footer.checked).toBe(false);
     fireEvent.click(footer);
+    fireEvent.change(screen.getByTestId('borders-measure'), { target: { value: 'page' } });
+    fireEvent.click(screen.getByTestId('page-borders-options-ok'));
     fireEvent.change(screen.getByTestId('borders-art'), { target: { value: 'diamondsGray' } });
     fireEvent.change(screen.getByTestId('borders-width'), { target: { value: '16' } });
-    fireEvent.change(screen.getByTestId('borders-measure'), { target: { value: 'page' } });
     fireEvent.click(screen.getByTestId('borders-setting-box'));
     // The preview draws the motif along the edges.
     expect(
@@ -188,7 +188,7 @@ describe('page borders dialog', () => {
 
   it('custom edges and removal', async () => {
     const { run, sent } = engine();
-    wrap(<PageBordersDialog run={run} onClose={() => {}} />);
+    wrap(<ParagraphBordersDialog initialTab="page" run={run} onClose={() => {}} />);
     fireEvent.click(screen.getByTestId('borders-setting-custom'));
     fireEvent.click(screen.getByTestId('borders-side-left'));
     fireEvent.click(screen.getByTestId('borders-side-right'));
@@ -198,7 +198,7 @@ describe('page borders dialog', () => {
       borders: { style: 'single', sides: [true, false, true, false] },
     });
     cleanup();
-    wrap(<PageBordersDialog run={run} onClose={() => {}} />);
+    wrap(<ParagraphBordersDialog initialTab="page" run={run} onClose={() => {}} />);
     fireEvent.click(screen.getByTestId('borders-setting-none'));
     fireEvent.click(screen.getByTestId('page-borders-ok'));
     await waitFor(() => expect(sent).toHaveLength(2));

@@ -1,6 +1,6 @@
-import type { CommentInfo, OutlineItem } from '@blueoffice/platform';
+import type { CommentInfo, DocObject, OutlineItem } from '@blueoffice/platform';
 import { describe, expect, it } from 'vitest';
-import { goToTarget } from '../src/GoToDialog';
+import { goToTarget } from '../src/goTo';
 
 const para = (
   p: number,
@@ -46,5 +46,32 @@ describe('go to', () => {
     expect(goToTarget('comment', '1', 0, src(0))).toEqual({ p: 1, o: 1 });
     expect(goToTarget('comment', '', 1, src(1))).toEqual({ p: 4, o: 1 });
     expect(goToTarget('page', 'x', 0, src(0))).toBeNull();
+  });
+
+  it('goes to a bookmark by name, to notes, pictures and objects by number', () => {
+    const at = (p: number, o = 0) => ({ p, o });
+    const more = {
+      ...src(1),
+      bookmarks: [
+        { name: 'Total', start: at(4, 2), end: at(4, 3), hidden: false },
+        { name: '_Toc1', start: at(0), end: at(0), hidden: true },
+        { name: 'Intro', start: at(1), end: at(1), hidden: false },
+      ],
+      notes: [
+        { id: 1, endnote: false, text: '', para: 3, offset: 5 },
+        { id: 2, endnote: true, text: '', para: 2, offset: 1 },
+      ],
+      objects: (['picture', 'embedded'] as const).map(
+        (kind, i) =>
+          ({ kind, selection: { anchor: at(2 + i), focus: at(2 + i, 1) } }) as unknown as DocObject,
+      ),
+    };
+    expect(goToTarget('bookmark', 'total', 0, more)).toEqual(at(4, 2));
+    expect(goToTarget('bookmark', '1', 0, more)).toEqual(at(1));
+    expect(goToTarget('footnote', '', 1, more)).toEqual(at(3, 5));
+    expect(goToTarget('endnote', '1', 0, more)).toEqual(at(2, 1));
+    expect(goToTarget('graphic', '1', 0, more)).toEqual(at(2));
+    expect(goToTarget('object', '1', 0, more)).toEqual(at(3));
+    expect(goToTarget('object', '2', 0, more)).toBeNull();
   });
 });

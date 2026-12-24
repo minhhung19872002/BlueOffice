@@ -255,9 +255,12 @@ test('page setup dialog and the administrative template', async ({ page }) => {
   await page.getByRole('tab', { name: 'Bố cục', exact: true }).click();
   await cmd(page, 'layout.pageSetup').first().click();
   await expect(page.getByTestId('page-setup')).toBeVisible();
+  await page.getByTestId('page-tab-paper').click();
   await page.getByTestId('page-paper').selectOption('a5');
+  await page.getByTestId('page-tab-margins').click();
   await page.getByTestId('page-landscape').check();
-  await page.getByTestId('page-margins').selectOption('normal');
+  for (const side of ['top', 'bottom', 'left', 'right'])
+    await page.getByTestId(`margin-${side}`).fill('2,54 cm');
   await page.screenshot({ path: join(outDir, 'web-doc-page-setup.png') });
   await page.getByTestId('page-setup-ok').click();
   await expect(page.getByTestId('ruler-margin-left')).toHaveAttribute('data-twips', '1440');

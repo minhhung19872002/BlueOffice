@@ -259,7 +259,6 @@ import {
 } from './docContextTabs';
 import contextStyles from './ContextTabs.module.css';
 import { EquationMenuPanel, SymbolMenuPanel } from './InsertMenus';
-import { GoToDialog } from './GoToDialog';
 import { DEFAULT_LOOK_OPTIONS, type LookOptions } from './TableStyles';
 import { DEFAULT_TABLE_PEN, type TablePen } from './TableBorderPen';
 import { TabsDialog } from './TabsDialog';
@@ -270,6 +269,7 @@ import { AutosaveSlots, type RecoveryCopy } from './autosaveSlots';
 import { autosaveInterval, loadAutosavePref, onAutosavePref } from './autosavePref';
 import { QuickTablesMenu, quickTableCommands, quickTableSpec } from './QuickTables';
 import { loadDesignDefaults, saveDesignDefaults, type ThemeParts } from './designDefaults';
+import { loadPageDefaults, savePageDefaults } from './pageDefaults';
 import { TrainingPane } from './TrainingPane';
 import { MergeWizardPane } from './MergeWizardPane';
 import { docxToHtml } from './docxToHtml';
@@ -288,7 +288,6 @@ import { ZoomDialog } from './ZoomDialog';
 import { ParagraphDialog } from './ParagraphDialog';
 import { ParagraphBordersMenu } from './ParagraphBorders';
 import styles from './Editor.module.css';
-import { FindPanel } from './Panels';
 import { SymbolPanel } from './SymbolPanel';
 import { IconPanel } from './IconPanel';
 import { insertDocIcons } from './insertIcons';
@@ -352,7 +351,6 @@ import { RevealFormattingPane, StyleInspectorPane } from './StyleInspector';
 import { taskPaneLabels } from './taskPaneLabels';
 import {
   NotesPanel,
-  PageSetupDialog,
   LinkDialog,
   PasteSpecialDialog,
   EquationDialog,
@@ -361,7 +359,6 @@ import {
   ControlBar,
   DrawingSizeDialog,
   PicturePositionDialog,
-  TablePropertiesDialog,
   AlignTabDialog,
 } from './DocDialogs';
 import { ControlPropsDialog, FieldCodeDialog, FieldPromptDialog } from './FieldControlDialogs';
@@ -399,7 +396,7 @@ import {
   nextFontSize,
 } from './FontControls';
 import { DefineListDialog, ListLibrary, MultilevelMenu, SetNumberingDialog } from './ListDialogs';
-import { PageBordersDialog, WatermarkDialog } from './PageBackgroundDialogs';
+import { WatermarkDialog } from './PageBackgroundDialogs';
 import {
   ColumnsDialog,
   DropCapDialog,
@@ -408,7 +405,11 @@ import {
   TextDirectionDialog,
 } from './LayoutDialogs';
 import { PdfExportDialog } from './PdfExportDialog';
-import { CombineCharsDialog, FontEffectsDialog, PhoneticGuideDialog } from './FontEffectsDialog';
+import { FindReplaceDialog } from './FindReplaceDialog';
+import { FontDialog } from './FontDialog';
+import { CombineCharsDialog, PhoneticGuideDialog } from './FontEffectsDialog';
+import { PageSetupDialog } from './PageSetupDialog';
+import { InsertTableDialog, TablePropertiesDialog } from './TableDialogs';
 import { isReferenceDialog, ReferenceDialog } from './ReferenceDialogs';
 import { CitationDialog, isCitationDialog, errorKey as citeErrorKey } from './CitationDialogs';
 import { Rulers, type PageBox } from './Ruler';
@@ -588,6 +589,9 @@ const DEFERRED_STATE = [
   'merge',
   'security',
 ] as const satisfies readonly (keyof EditorState)[];
+
+/** A file name without its extension. */
+const plainName = (name: string) => name.replace(/\.[^.]+$/, '');
 
 export function BlueEditor(props: BlueEditorProps) {
   const [i18n] = useState(() => createI18n(props.language));
@@ -797,7 +801,6 @@ function EditorInner({
   /** Home › Paragraph › Sort dialog. */
   const [sortOpen, setSortOpen] = useState(false);
   /** Find › Go To dialog. */
-  const [goToOpen, setGoToOpen] = useState(false);
   const [bookmarkOpen, setBookmarkOpen] = useState(false);
   /** Insert › Screenshot › Screen Clipping: the captured screen being clipped. */
   const [screenClip, setScreenClip] = useState<Uint8Array | null>(null);
@@ -984,6 +987,7 @@ function EditorInner({
   }, []);
   const showSavedName = useCallback(
     (name: string) => {
+      store.setState({ untitled: false });
       const doc = store.getState().doc;
       if (!doc || doc.name === name) return;
       savedName.current = { engine: engineName.current, shown: name };
@@ -1002,6 +1006,7 @@ function EditorInner({
       if (slots.next()) void offerCopies();
       store.setState({
         doc: info,
+        untitled: false,
         page: 0,
         status: { kind: 'idle' },
         edit: null,
@@ -1133,7 +1138,10 @@ function EditorInner({
       openedBytes.current = null;
       templateFile.current = null;
       savedOdt.current = false;
-      await loaded(await slots.during(() => platform.engine.newDocument(t('app.newDocName'))));
+      const info = await slots.during(() => platform.engine.newDocument(t('app.newDocName')));
+      await loaded(info);
+      store.setState({ untitled: true });
+      platform.window.setTitle(`${plainName(info.name)} — ${t('app.doc')}`);
       // Design › Set as Default: the chosen theme and style set, the document still unmodified.
       const defaults = loadDesignDefaults();
       if (defaults) {
@@ -1158,10 +1166,17 @@ function EditorInner({
         await platform.engine.markSaved();
         await c?.run({ cmd: 'state' });
       }
+      // Page Setup › Set As Default.
+      const setup = loadPageDefaults();
+      if (setup) {
+        await controller.current?.run({ cmd: 'setPageSetup', setup, scope: 'document' });
+        await platform.engine.markSaved();
+        await controller.current?.run({ cmd: 'state' });
+      }
     } catch (e) {
       fail('errors.open', e);
     }
-  }, [platform, t, fail, loaded, slots, keepChanges]);
+  }, [platform, store, t, fail, loaded, slots, keepChanges]);
 
   // Keep the latest openFile without re-creating the view.
   const openFileRef = useRef(openFile);
@@ -2383,7 +2398,7 @@ function EditorInner({
       id: 'edit.goTo',
       shortcut: 'Ctrl+G',
       isEnabled: hasDoc,
-      run: () => setGoToOpen(true),
+      run: () => store.setState({ panel: 'goTo' }),
     });
 
     // Character formatting.
@@ -2762,6 +2777,12 @@ function EditorInner({
       id: 'insert.table',
       isEnabled: hasDoc,
       run: () => run({ cmd: 'insertTable', rows: 3, cols: 3 }),
+    });
+    // Insert › Table › Insert Table…: rows, columns and AutoFit.
+    r.register({
+      id: 'insert.tableDialog',
+      isEnabled: hasDoc,
+      run: () => store.setState({ dialog: 'insertTable' }),
     });
     // Insert › Table › Draw Table: a pencil on the page until Esc.
     r.register({
@@ -4668,6 +4689,16 @@ function EditorInner({
     (c: EditCommand) => controller.current?.run(c) ?? Promise.resolve(null),
     [],
   );
+  /** Several commands as one undo step (OK of a dialog with several pages). */
+  const runSteps = useCallback(
+    (cmds: EditCommand[]) =>
+      controller.current?.atomic(async (s) => {
+        const depth = (await s.run({ cmd: 'historyLen' }))?.count ?? null;
+        for (const c of cmds) await s.run(c);
+        if (depth !== null) await s.run({ cmd: 'mergeHistory', since: depth });
+      }) ?? Promise.resolve(),
+    [],
+  );
   /** Design commands that change what Set as Default keeps, remembered as they run. */
   const runDesign = useCallback(
     (c: EditCommand) => {
@@ -5920,6 +5951,7 @@ function EditorInner({
               enabled: !noDoc,
               menuOnly: true,
               menu: [
+                s('insert.tableDialog', 'commands.insert.tableDialog', <Table size={SMALL} />),
                 s('table.draw', 'commands.table.draw', <PencilLine size={SMALL} />),
                 s('table.fromText', 'commands.table.fromText', <Table2 size={SMALL} />),
               ],
@@ -6784,7 +6816,7 @@ function EditorInner({
       <TitleBar
         app={app}
         appName={host?.brandName ? `${host.brandName} · ${appName}` : appName}
-        docName={state.doc?.name ?? ''}
+        docName={state.untitled ? plainName(state.doc?.name ?? '') : (state.doc?.name ?? '')}
         saveState={
           state.doc ? (state.recovered || state.edit?.modified ? 'unsaved' : 'saved') : null
         }
@@ -7061,7 +7093,14 @@ function EditorInner({
               <PageSetupDialog
                 format={fs}
                 run={runCommand}
+                query={queryCommand}
                 language={state.language}
+                onSetDefault={(setup) => {
+                  savePageDefaults(setup);
+                  store.setState({ status: { kind: 'info', key: 'status.pageDefault' } });
+                }}
+                onLineNumbers={() => store.setState({ dialog: 'lineNumbers' })}
+                onBorders={() => store.setState({ dialog: 'pageBorders' })}
                 onClose={closeDialog}
               />
             )}
@@ -7093,6 +7132,16 @@ function EditorInner({
               <TablePropertiesDialog
                 format={fs}
                 run={runCommand}
+                steps={runSteps}
+                language={state.language}
+                onBorders={() => store.setState({ dialog: 'tableBorders' })}
+                onClose={closeDialog}
+              />
+            )}
+            {state.dialog === 'insertTable' && (
+              <InsertTableDialog
+                run={runCommand}
+                steps={runSteps}
                 language={state.language}
                 onClose={closeDialog}
               />
@@ -7534,33 +7583,6 @@ function EditorInner({
                 }}
               />
             )}
-            {goToOpen && (
-              <GoToDialog
-                sources={async () => {
-                  const c = controller.current;
-                  const [o, rv] = await Promise.all([
-                    c?.query({ cmd: 'outline' }),
-                    c?.query({ cmd: 'review' }),
-                  ]);
-                  const st = store.getState();
-                  return {
-                    outline: o?.outline ?? [],
-                    comments: rv?.review?.comments ?? st.review?.comments ?? [],
-                    para: st.edit?.selection.focus.p ?? 0,
-                  };
-                }}
-                onGo={(pos) =>
-                  void controller.current?.run({
-                    cmd: 'setSelection',
-                    selection: { anchor: pos, focus: pos },
-                  })
-                }
-                onClose={() => {
-                  setGoToOpen(false);
-                  focusDoc();
-                }}
-              />
-            )}
             {sortOpen && (
               <SortTextDialog
                 onSort={(cmd) => void runCommand(cmd)}
@@ -7615,7 +7637,12 @@ function EditorInner({
               />
             )}
             {state.dialog === 'tableBorders' && (
-              <ParagraphBordersDialog table run={runCommand} onClose={closeDialog} />
+              <ParagraphBordersDialog
+                table
+                run={runCommand}
+                steps={runSteps}
+                onClose={closeDialog}
+              />
             )}
             {state.dialog === 'alignTab' && (
               <AlignTabDialog run={runCommand} onClose={closeDialog} />
@@ -7623,6 +7650,7 @@ function EditorInner({
             {state.dialog === 'paragraphBorders' && (
               <ParagraphBordersDialog
                 run={runCommand}
+                steps={runSteps}
                 query={queryCommand}
                 shading={state.edit?.format?.shading ?? null}
                 onClose={closeDialog}
@@ -7695,16 +7723,17 @@ function EditorInner({
               <DropCapDialog run={runCommand} language={state.language} onClose={closeDialog} />
             )}
             {state.dialog === 'fontEffects' && (
-              <FontEffectsDialog
+              <FontDialog
                 run={runCommand}
+                steps={runSteps}
+                fonts={state.fonts}
                 onClose={closeDialog}
-                onSetDefault={() => {
+                onSetDefault={(font, size) => {
                   // Font › Set As Default (this document): §17.7.5.1 docDefaults rPrDefault.
-                  const fmt = state.edit?.format;
                   closeDialog();
                   const format: Record<string, string | number> = {};
-                  if (fmt?.font) format.font = fmt.font;
-                  if (fmt?.sizeHalfPoints) format.size = fmt.sizeHalfPoints;
+                  if (font) format.font = font;
+                  if (size) format.size = size;
                   if (Object.keys(format).length === 0) return;
                   void runFocus({ cmd: 'setDocDefaults', format }).then(() =>
                     store.setState({ status: { kind: 'info', key: 'status.fontDefault' } }),
@@ -7737,7 +7766,14 @@ function EditorInner({
               />
             )}
             {state.dialog === 'pageBorders' && (
-              <PageBordersDialog run={runCommand} onClose={closeDialog} />
+              <ParagraphBordersDialog
+                initialTab="page"
+                run={runCommand}
+                steps={runSteps}
+                query={queryCommand}
+                shading={state.edit?.format?.shading ?? null}
+                onClose={closeDialog}
+              />
             )}
             {state.dialog === 'signatureLine' && (
               <InsertSignatureLineDialog
@@ -7860,12 +7896,42 @@ function EditorInner({
                 onClose={closeDialog}
               />
             )}
-            {(state.panel === 'find' || state.panel === 'replace') && (
-              <FindPanel
+            {(state.panel === 'find' || state.panel === 'replace' || state.panel === 'goTo') && (
+              <FindReplaceDialog
                 run={runCommand}
-                replace={state.panel === 'replace'}
+                tab={state.panel}
+                onTab={(panel) => store.setState({ panel })}
                 onClose={closePanel}
                 onClearHighlights={() => view.current?.setFindHighlights([])}
+                caret={() => store.getState().edit?.selection.focus ?? null}
+                fonts={state.fonts.map((f) => f.name)}
+                loadStyles={loadStyles}
+                goTo={{
+                  sources: async () => {
+                    const c = controller.current;
+                    const [o, rv, bm, nt, ob] = await Promise.all([
+                      c?.query({ cmd: 'outline' }),
+                      c?.query({ cmd: 'review' }),
+                      c?.query({ cmd: 'bookmarkList' }),
+                      c?.query({ cmd: 'notes' }),
+                      c?.query({ cmd: 'docObjects' }),
+                    ]);
+                    const st = store.getState();
+                    return {
+                      outline: o?.outline ?? [],
+                      comments: rv?.review?.comments ?? st.review?.comments ?? [],
+                      bookmarks: bm?.bookmarks,
+                      notes: nt?.notes,
+                      objects: ob?.objects,
+                      para: st.edit?.selection.focus.p ?? 0,
+                    };
+                  },
+                  onGo: (pos) =>
+                    void controller.current?.run({
+                      cmd: 'setSelection',
+                      selection: { anchor: pos, focus: pos },
+                    }),
+                }}
               />
             )}
             {state.panel === 'review' && (

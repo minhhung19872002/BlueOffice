@@ -2,8 +2,14 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
 import { crc32, inflateRawSync } from 'node:zlib';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { docCommand, openDocMenu, runDocCommand, unfoldGroup } from './docRibbon';
+
+/** Pick a colour in the drop-down colour box of a dialog. */
+async function pickColor(dialog: Locator, id: string, hex: string) {
+  await dialog.getByTestId(id).click();
+  await dialog.locator(`[data-color="${hex}"]`).click();
+}
 
 // Compact groups must not truncate their names as the ribbon replans on resize.
 test('ribbon group names fit at desktop widths in all apps and tabs', async ({ page }) => {
@@ -181,10 +187,10 @@ test('Paragraph dialog sets indents, spacing and line breaks', async ({ page }) 
   );
   // Reopened, the dialog shows the paragraph's new values.
   await page.getByRole('button', { name: 'Paragraph…' }).first().click();
-  await expect(dialog.getByTestId('para-left')).toHaveValue('0.5');
+  await expect(dialog.getByTestId('para-left')).toHaveValue('0.5"');
   await expect(dialog.getByTestId('para-special')).toHaveValue('hanging');
-  await expect(dialog.getByTestId('para-by')).toHaveValue('0.25');
-  await expect(dialog.getByTestId('para-after')).toHaveValue('18');
+  await expect(dialog.getByTestId('para-by')).toHaveValue('0.25"');
+  await expect(dialog.getByTestId('para-after')).toHaveValue('18 pt');
   await expect(dialog.getByTestId('para-spacing')).toHaveValue('double');
   await page.keyboard.press('Escape');
   await page.getByRole('tab', { name: 'Layout', exact: true }).click();
@@ -406,13 +412,13 @@ test('Borders and Shading dialog sets paragraph borders and fill', async ({ page
   await page.locator('[data-border="dialog"]').click();
   const dialog = page.getByTestId('paragraph-borders-dialog');
   await dialog.getByTestId('pb-setting-shadow').check();
-  await dialog.getByTestId('pb-style').selectOption('double');
+  await dialog.getByTestId('pb-style-double').click();
   await dialog.getByTestId('pb-width').selectOption('12');
-  await dialog.getByTestId('pb-edge-left').uncheck();
+  await dialog.getByTestId('pb-edge-left').click();
   await expect(dialog.getByTestId('pb-setting-custom')).toBeChecked();
   await expect(dialog.getByTestId('pb-preview')).toHaveCSS('border-left-color', 'rgba(0, 0, 0, 0)');
   await dialog.getByTestId('pb-tab-shading').click();
-  await dialog.getByTestId('pb-fill-on').check();
+  await pickColor(dialog, 'pb-fill', 'EBD86A');
   await dialog.getByTestId('paragraph-borders-ok').click();
   await expect(dialog).toHaveCount(0);
   await expect(undo).toHaveAttribute('aria-disabled', 'false');
@@ -442,20 +448,20 @@ test('Borders and Shading starts from the paragraph and sends only what changed'
   // No border yet: None.
   await expect(dialog.getByTestId('pb-setting-none')).toBeChecked();
   await dialog.getByTestId('pb-tab-shading').click();
-  await dialog.getByTestId('pb-fill-on').check();
+  await pickColor(dialog, 'pb-fill', 'EBD86A');
   await dialog.getByTestId('paragraph-borders-ok').click();
   dialog = await open();
   await expect(dialog.getByTestId('pb-setting-none')).toBeChecked();
   await dialog.getByTestId('pb-tab-shading').click();
-  await expect(dialog.getByTestId('pb-fill-on')).toBeChecked();
+  await expect(dialog.getByTestId('pb-fill')).toHaveAttribute('data-value', 'EBD86A');
   // A double box is shown as such next time.
   await dialog.getByTestId('pb-tab-borders').click();
   await dialog.getByTestId('pb-setting-box').check();
-  await dialog.getByTestId('pb-style').selectOption('double');
+  await dialog.getByTestId('pb-style-double').click();
   await dialog.getByTestId('paragraph-borders-ok').click();
   dialog = await open();
   await expect(dialog.getByTestId('pb-setting-box')).toBeChecked();
-  await expect(dialog.getByTestId('pb-style')).toHaveValue('double');
+  await expect(dialog.getByTestId('pb-style')).toHaveAttribute('data-value', 'double');
 });
 
 // Home › Font › Underline ▾: underline styles.
@@ -991,6 +997,7 @@ test('Find and Select open the menus of word processors', async ({ page }) => {
   await page.keyboard.press('Control+f');
   await expect(page.getByTestId('nav-search')).toBeFocused();
   await menu('edit.find', 'edit.advancedFind');
+  await page.getByTestId('find-more').click();
   await expect(page.getByTestId('find-wildcards')).toBeVisible();
   await page.getByTestId('find-query').press('Escape');
   await menu('edit.find', 'edit.goTo');
@@ -1337,15 +1344,15 @@ test('Borders and shading has a page border tab', async ({ page }) => {
   const before = await canvas.screenshot();
   await page.getByTestId('paragraph-borders').click();
   await page.locator('[data-border="dialog"]').click();
-  await page.getByTestId('pb-style').selectOption('double');
+  await page.getByTestId('pb-style-double').click();
   await page.getByTestId('pb-tab-page').click();
   const pageDialog = page.getByTestId('page-borders-dialog');
   await expect(pageDialog).toBeVisible();
   await expect(pageDialog.getByRole('heading')).toHaveText('Borders and Shading');
   await pageDialog.getByTestId('pb-tab-borders').click();
-  await expect(page.getByTestId('pb-style')).toHaveValue('double');
+  await expect(page.getByTestId('pb-style')).toHaveAttribute('data-value', 'double');
   await page.getByTestId('pb-tab-page').click();
-  await pageDialog.getByTestId('borders-setting-box').click();
+  await pageDialog.getByTestId('borders-setting-box').check();
   await pageDialog.getByTestId('page-borders-ok').click();
   await expect(pageDialog).toHaveCount(0);
   await expect.poll(async () => (await canvas.screenshot()).equals(before)).toBe(false);

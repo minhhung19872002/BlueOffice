@@ -100,6 +100,7 @@ function Footer({
       </button>
       <button
         type="button"
+        data-default
         className={styles.dialogPrimary}
         data-testid={`${testId}-ok`}
         onClick={onApply}
@@ -231,31 +232,32 @@ function Optional<T>({
   );
 }
 
-const LIGATURES = ['', 'none', 'standard', 'standardContextual', 'historicalDiscretional', 'all'];
-const NUM_FORMS = ['', 'lining', 'oldStyle'];
-const NUM_SPACINGS = ['', 'proportional', 'tabular'];
 const BORDER_STYLES = ['single', 'double', 'dotted', 'dashed', 'thick'];
 export const BRACKETS = ['', 'round', 'square', 'angle', 'curly'];
 
-/** Text effects, borders and character spacing of the selection. */
+/** Font › Text Effects…: outline, shadow, glow…, border and shading of the text. */
 export function FontEffectsDialog({
   run,
   onClose,
-  onSetDefault,
+  value,
+  onValue,
 }: {
   run: Run;
   onClose: () => void;
-  /** Set As Default: the selection's font and size become the document's defaults. */
-  onSetDefault?: () => void;
+  /** Values of the Font dialog that opened this one; the selection's otherwise. */
+  value?: CharAdvanced;
+  /** Takes the values back to the Font dialog; absent: they are applied to the selection. */
+  onValue?: (v: CharAdvanced) => void;
 }) {
   const { t } = useTranslation();
-  const [v, setV] = useState<CharAdvanced | null>(null);
-  const initial = useAdvanced(run, setV);
-  const [tab, setTab] = useState<'effects' | 'spacing'>('effects');
+  const [v, setV] = useState<CharAdvanced | null>(value ?? null);
+  const state = useAdvanced(run, value ? undefined : setV);
+  const initial = value ?? state;
   if (!initial || !v) return null;
   const set = (p: Partial<CharAdvanced>) => setV({ ...v, ...p });
   const apply = () => {
     onClose();
+    if (onValue) return onValue(v);
     const patch = advancedPatch(initial, v);
     if (Object.keys(patch).length > 0) {
       void run({ cmd: 'formatText', format: { kind: 'advanced', patch } });
@@ -293,12 +295,6 @@ export function FontEffectsDialog({
           onChange={(on) =>
             set(on ? { imprint: true, emboss: false, outline: false } : { imprint: false })
           }
-        />
-        <Check
-          label={t('charFx.hidden')}
-          checked={v.hidden}
-          testId="fx-hidden"
-          onChange={(on) => set({ hidden: on })}
         />
       </fieldset>
       <Optional
@@ -543,159 +539,16 @@ export function FontEffectsDialog({
       </Optional>
     </div>
   );
-  const spacing = (
-    <div className={styles.formGrid}>
-      <Num
-        label={t('charFx.spacingPt')}
-        value={v.spacing / 20}
-        min={-1584}
-        max={1584}
-        step={0.1}
-        testId="fx-spacing"
-        onChange={(pt) => set({ spacing: Math.round(pt * 20) })}
-      />
-      <Num
-        label={t('charFx.positionPt')}
-        value={v.position / 2}
-        min={-1584}
-        max={1584}
-        step={0.5}
-        testId="fx-position"
-        onChange={(pt) => set({ position: Math.round(pt * 2) })}
-      />
-      <Num
-        label={t('charFx.scalePercent')}
-        value={v.scale}
-        min={1}
-        max={600}
-        testId="fx-scale"
-        onChange={(scale) => set({ scale: Math.round(scale) })}
-      />
-      <Check
-        label={t('charFx.kerning')}
-        checked={v.kern !== null}
-        testId="fx-kern"
-        onChange={(on) => set({ kern: on ? 2 : null })}
-      />
-      {v.kern !== null && (
-        <Num
-          label={t('charFx.kernFromPt')}
-          value={v.kern / 2}
-          min={1}
-          max={1638}
-          step={0.5}
-          testId="fx-kern-from"
-          onChange={(pt) => set({ kern: Math.max(1, Math.round(pt * 2)) })}
-        />
-      )}
-      <fieldset className={styles.fieldset}>
-        <legend>{t('charFx.opentype')}</legend>
-        <label className={styles.field}>
-          <span>{t('charFx.ligatures')}</span>
-          <select
-            data-testid="fx-ligatures"
-            value={v.ligatures}
-            onChange={(e) => set({ ligatures: e.target.value })}
-          >
-            {LIGATURES.map((l) => (
-              <option key={l} value={l}>
-                {t(`charFx.ligatureKinds.${l || 'unset'}`)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className={styles.field}>
-          <span>{t('charFx.numForm')}</span>
-          <select
-            data-testid="fx-num-form"
-            value={v.numForm}
-            onChange={(e) => set({ numForm: e.target.value })}
-          >
-            {NUM_FORMS.map((n) => (
-              <option key={n} value={n}>
-                {t(`charFx.numForms.${n || 'unset'}`)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className={styles.field}>
-          <span>{t('charFx.numSpacing')}</span>
-          <select
-            data-testid="fx-num-spacing"
-            value={v.numSpacing}
-            onChange={(e) => set({ numSpacing: e.target.value })}
-          >
-            {NUM_SPACINGS.map((n) => (
-              <option key={n} value={n}>
-                {t(`charFx.numSpacings.${n || 'unset'}`)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className={styles.field}>
-          <span>{t('charFx.stylisticSet')}</span>
-          <select
-            data-testid="fx-stylistic-set"
-            value={v.stylisticSet}
-            onChange={(e) => set({ stylisticSet: Number(e.target.value) })}
-          >
-            {Array.from({ length: 21 }, (_, i) => (
-              <option key={i} value={i}>
-                {i === 0 ? t('charFx.none') : String(i)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <Check
-          label={t('charFx.contextualAlternates')}
-          checked={v.contextualAlternates}
-          testId="fx-calt"
-          onChange={(on) => set({ contextualAlternates: on })}
-        />
-      </fieldset>
-    </div>
-  );
   return (
     <Dialog
       open
       onOpenChange={(o) => !o && onClose()}
-      title={t('charFx.title')}
+      title={t('dlg.font.effectsTitle')}
       width={520}
-      testId="font-effects-dialog"
-      footer={
-        <>
-          {onSetDefault && (
-            <button
-              type="button"
-              className={styles.dialogButton}
-              data-testid="font-effects-set-default"
-              onClick={onSetDefault}
-            >
-              {t('charFx.setDefault')}
-            </button>
-          )}
-          <Footer onClose={onClose} onApply={apply} testId="font-effects" />
-        </>
-      }
+      testId="text-effects-dialog"
+      footer={<Footer onClose={onClose} onApply={apply} testId="text-effects" />}
     >
-      <div role="tablist" className={styles.formGrid}>
-        <div>
-          {(['effects', 'spacing'] as const).map((k) => (
-            <button
-              key={k}
-              type="button"
-              role="tab"
-              aria-selected={tab === k}
-              className={tab === k ? styles.dialogPrimary : styles.dialogButton}
-              data-testid={`font-effects-tab-${k}`}
-              onClick={() => setTab(k)}
-            >
-              {t(`charFx.tabs.${k}`)}
-            </button>
-          ))}
-        </div>
-      </div>
-      {tab === 'effects' ? effects : spacing}
+      {effects}
     </Dialog>
   );
 }

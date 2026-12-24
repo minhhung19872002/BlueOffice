@@ -437,6 +437,12 @@ export interface TableState {
   rowExact?: boolean;
   /** Default top / bottom cell margins in twips. */
   cellMarginV?: [number, number];
+  /** Alternative text (§17.4.62 tblCaption, §17.4.47 tblDescription). */
+  caption?: string;
+  description?: string;
+  /** §17.4.58 tblpPr of a table with text around it. */
+  float?: TableFloat | null;
+  overlap?: boolean;
 }
 
 /** §17.18.93 ST_TextDirection (transitional names). */
@@ -660,7 +666,18 @@ export interface FindOptions {
   regex?: boolean;
   /** Wildcard pattern (`?`, `*`, `[a-z]`, `[!x]`, `{n,m}`, `@`, `<`, `>`, `( )`; `\1` in the replacement). */
   wildcards?: boolean;
+  /** English words that sound like the query. */
+  soundsLike?: boolean;
+  /** English inflections of the query. */
+  wordForms?: boolean;
+  matchPrefix?: boolean;
+  matchSuffix?: boolean;
+  ignorePunctuation?: boolean;
+  ignoreSpace?: boolean;
 }
+
+/** Formatting looked for or given by a replacement (mirrors `bo_edit::find::FindFormat`). */
+export type FindFormat = Record<string, string | number | boolean>;
 
 /** A match: paragraph `p`, byte offsets; `ep` is the end paragraph of a match spanning paragraph marks. */
 export interface FindMatch {
@@ -1036,10 +1053,30 @@ export type EditCommand =
   | { cmd: 'setListNumbering'; numbering: ListNumbering }
   | { cmd: 'insertTable'; rows: number; cols: number }
   | { cmd: 'insertSectionBreak'; kind: 'nextPage' | 'continuous' | 'evenPage' | 'oddPage' }
-  | { cmd: 'find'; query: string; options?: FindOptions; highlight?: boolean }
+  | {
+      cmd: 'find';
+      query: string;
+      options?: FindOptions;
+      format?: FindFormat;
+      highlight?: boolean;
+    }
   | { cmd: 'selectMatch'; match: FindMatch }
-  | { cmd: 'replace'; match: FindMatch; with: string; query?: string; options?: FindOptions }
-  | { cmd: 'replaceAll'; query: string; options?: FindOptions; with: string }
+  | {
+      cmd: 'replace';
+      match: FindMatch;
+      with: string;
+      query?: string;
+      options?: FindOptions;
+      replaceFormat?: FindFormat;
+    }
+  | {
+      cmd: 'replaceAll';
+      query: string;
+      options?: FindOptions;
+      with: string;
+      format?: FindFormat;
+      replaceFormat?: FindFormat;
+    }
   | { cmd: 'paste'; internal?: string; html?: string; text?: string; mode?: DocPasteMode }
   | { cmd: 'tab'; back?: boolean }
   | { cmd: 'tableEdit'; edit: TableEdit }
@@ -1397,6 +1434,21 @@ export interface PageLayoutState {
   dropCap?: DropCapSpec;
   suppressLineNumbers: boolean;
   suppressAutoHyphens: boolean;
+  /** Page Setup values that `SectionState` does not hold (absent: an older engine). */
+  setup?: Required<
+    Pick<
+      PageSetupSpec,
+      | 'gutter'
+      | 'vAlign'
+      | 'start'
+      | 'titlePage'
+      | 'evenAndOdd'
+      | 'mirrorMargins'
+      | 'gutterTop'
+      | 'twoOnOne'
+      | 'bookFold'
+    >
+  >;
 }
 
 /** Pages showing the page borders (§17.18.63 ST_PageBorderDisplay). */

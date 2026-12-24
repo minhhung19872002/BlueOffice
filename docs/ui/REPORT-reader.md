@@ -1205,8 +1205,8 @@ nhận mất cú bấm), danh mục trong hộp Preferences cũng vậy. Nay tra
 ## Vòng 25 (2026-12-24): ký số, ID số, chứng thư tin cậy, nhóm thẻ
 
 - **Protect › Sign & Certify** (`pdf_ids25.rs`, `reader_ids25_win.rs`, dùng chung với BlueEditor, chữ ký do `bo-sign` làm): Place Signature,
-  Sign Document (xám khi không có ô chữ ký trống), Digital IDs, Trusted Certificates, theo thứ tự của bản đối chiếu; ta thêm Certify (hiện / ẩn)
-  và Validate ở dưới. ID số lấy từ tệp .p12 / .pfx hoặc token PKCS#11; mục trong danh sách chỉ giữ đường dẫn tệp hay mã token và chứng thư công khai,
+  Sign Document (xám khi không có ô chữ ký trống), Digital IDs, Trusted Certificates, đúng bốn dòng của bản đối chiếu.
+  Certify (hiện / ẩn) chỉ có trong menu của BlueEditor. ID số lấy từ tệp .p12 / .pfx hoặc token PKCS#11; mục trong danh sách chỉ giữ đường dẫn tệp hay mã token và chứng thư công khai,
   không giữ khoá hay mật khẩu. Mật khẩu hiện thành dấu chấm (cả các hộp mật khẩu cũ) và bị xoá khỏi bộ nhớ sau khi dùng.
 - **Chứng thư tin cậy** là danh sách riêng của người dùng trong ứng dụng, không đụng kho Windows. Khi thêm, hộp hỏi hiện chủ thể, đơn vị cấp, thời hạn,
   dấu vân tay SHA-256; Enter không đồng ý thay. Chữ ký nguyên vẹn nhưng chưa biết người ký hiện màu hổ phách, không hiện "hợp lệ".
@@ -1224,6 +1224,7 @@ Khác bản đối chiếu hoặc chưa kiểm:
 |---|---|
 | Place Signature | thứ tự kéo ô rồi mới hiện hộp ký lấy theo tài liệu hướng dẫn công khai, không đo, để không hiện ID của chủ máy |
 | Tạo ID tự ký | không có |
+| Bảng Bookmarks trống | ta giữ chữ "No bookmarks", bản đối chiếu để trống |
 | Token | chỉ thử nhánh lỗi, chưa thử token thật |
 | Start khi đang chia nhóm | trang Start chiếm cả cửa sổ; bản đối chiếu giữ trong nhóm đầu |
 | Activate Read | chỉ đo menu, không bật trên bản đối chiếu để máy không đọc to |

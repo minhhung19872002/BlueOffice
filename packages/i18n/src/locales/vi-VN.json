@@ -1148,7 +1148,7 @@
     },
     "mergeWarn": {
       "title": "Gộp ô",
-      "message": "Gộp ô chỉ giữ giá trị ở ô trên cùng bên trái, các giá trị khác sẽ bị bỏ."
+      "message": "Gộp ô chỉ giữ giá trị nằm trên cùng bên trái, các giá trị khác sẽ bị bỏ."
     },
     "tabs": "Trang tính",
     "nameBox": "Hộp tên",
@@ -1283,6 +1283,11 @@
     "arrayFormula": {
       "title": "Công thức mảng",
       "partRefused": "Ô này thuộc một công thức mảng, chỉ thay đổi được cả mảng cùng lúc. Hãy chọn đủ mọi ô của mảng để xoá, hoặc sửa công thức rồi bấm Ctrl+Shift+Enter. Bấm Esc để bỏ nội dung vừa nhập."
+    },
+    "mergedCells": {
+      "title": "Ô đã gộp",
+      "part": "Không làm được với một phần của ô đã gộp. Hãy chọn cả ô gộp hoặc bỏ gộp ô trước.",
+      "size": "Các ô đã gộp ở đây phải có cùng kích thước. Hãy bỏ gộp ô trước."
     },
     "formulaError": {
       "title": "Công thức có lỗi",

@@ -207,9 +207,11 @@ fn overlaps(a: &CellRange, b: &CellRange) -> bool {
 }
 
 /// Merges `range` (or each of its rows when `across`). Existing merges that
-/// overlap are replaced; contents other than the top-left cell of each merge
-/// are cleared (values only, formatting stays).
-pub fn merge(ws: &mut Worksheet, range: CellRange, across: bool) {
+/// overlap are replaced. Each merge keeps its upper-left value only, in its top-left
+/// cell; the other contents are cleared (values only, formatting stays). Returns the
+/// cells that moved to a top-left cell, `(from, to)`: references should follow them.
+pub fn merge(ws: &mut Worksheet, range: CellRange, across: bool) -> Vec<(CellRef, CellRef)> {
+    let mut moved = Vec::new();
     let parts: Vec<CellRange> = if across {
         (range.first.row..=range.last.row)
             .map(|r| {
@@ -227,25 +229,19 @@ pub fn merge(ws: &mut Worksheet, range: CellRange, across: bool) {
         if p.first == p.last {
             continue;
         }
-        let keys: Vec<(u32, u32)> = ws
-            .cells
-            .range((p.first.row, p.first.col)..=(p.last.row, p.last.col))
-            .filter(|(&(r, c), _)| {
-                p.contains(CellRef::new(r, c)) && (r, c) != (p.first.row, p.first.col)
-            })
-            .map(|(&k, _)| k)
-            .collect();
-        for k in keys {
-            if let Some(cell) = ws.cells.get_mut(&k) {
-                cell.value = bo_model::sheet::CellValue::Empty;
-                cell.formula = None;
-                if cell.style == 0 {
-                    ws.cells.remove(&k);
+        // The upper-left value is kept, wherever it is; its cell moves with its format.
+        if let Some(&from) = crate::merged::filled_cells(ws, &p).first() {
+            if from != p.first {
+                if let Some(cell) = ws.cells.remove(&(from.row, from.col)) {
+                    ws.cells.insert((p.first.row, p.first.col), cell);
+                    moved.push((from, p.first));
                 }
             }
         }
+        crate::merged::clear_covered(ws, &p);
         ws.merges.push(p);
     }
+    moved
 }
 
 /// Removes merges overlapping `range`; returns how many were removed.

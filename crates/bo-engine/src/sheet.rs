@@ -491,6 +491,13 @@ pub struct CellDetails {
 /// all of them.
 pub const ARRAY_PART: &str = "part of an array";
 
+/// Refusal of an edit that would write into the covered cells of a merged range, or cut
+/// through one.
+pub const MERGED_PART: &str = "part of a merged cell";
+
+/// Refusal of a fill or a sort over merged ranges that are not all alike.
+pub const MERGED_SIZE: &str = "merged cells of different sizes";
+
 /// The legacy array formula (anchor, range) covering `(row, col)` of `ws`, if any
 /// (ECMA-376 Part 1, §18.17.2.4; a dynamic array's spill range is not one).
 pub fn legacy_array_at(ws: &Worksheet, row: u32, col: u32) -> Option<((u32, u32), CellRange)> {
@@ -4947,9 +4954,12 @@ impl SheetEngine {
         self.set_inputs(sheet, &[(row, col, input.to_owned())])
     }
 
-    /// Sets several cells as one undo step (paste, fill).
+    /// Sets several cells as one undo step (paste, fill). Text goes where it shows: one
+    /// entry for a cell covered by a merged range to the range's top-left cell, a block
+    /// that would put text under one is refused ([`MERGED_PART`]).
     pub fn set_inputs(&mut self, sheet: usize, cells: &[(u32, u32, String)]) -> Result<()> {
-        self.set_inputs_checked(sheet, cells, false).map(|_| ())
+        let cells = cmd::shown_inputs(self.sheet(sheet)?, cells.to_vec())?;
+        self.set_inputs_checked(sheet, &cells, false).map(|_| ())
     }
 
     /// Enters `input` (`=FORMULA`, braces allowed) as a legacy array formula over `range`

@@ -22,6 +22,7 @@ import {
   segSize,
   type GridGeometry,
   type LocalHit,
+  type Merge,
 } from './gridView';
 import { overlayCommands, parseColor } from './gridOverlay';
 import {
@@ -84,6 +85,8 @@ import type {
 } from '@blueoffice/platform';
 import {
   ARRAY_PART,
+  MERGED_PART,
+  MERGED_SIZE,
   PASSWORD_REQUIRED,
   SaveFile,
   replaceMessage,
@@ -468,10 +471,9 @@ import {
   areasOf,
 } from './pivot-dialogs';
 import {
-  advance,
+  a1,
   cellsOf,
   fillTarget,
-  move,
   colName,
   MAX_COL,
   MAX_ROW,
@@ -489,6 +491,14 @@ import {
   type Range,
   type Selection,
 } from './grid';
+import {
+  advanceOver,
+  isOneCell,
+  moveOver,
+  runReturn,
+  shownCell,
+  shownSelection,
+} from './mergedSelection';
 import { PeerSelections, usePeerBoxes } from './peers';
 import styles from './SheetEditor.module.css';
 
@@ -691,6 +701,8 @@ const SYMBOL_FONTS = [
 /** Selections larger than this skip the status-bar statistics. */
 /** Selections above this many cells get their statistics after a short pause. */
 const STATS_ASYNC = 50_000;
+/** A sheet without merged ranges (one object: the selection does not change identity). */
+const NO_MERGES: Merge[] = [];
 /** Pause after a key before a Flash Fill suggestion is asked for (ms). */
 const FLASH_HINT_DELAY = 150;
 /** Most suggested cells drawn at once (the visible ones). */
@@ -940,7 +952,11 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
   useEffect(() => {
     sheetNow.current = sheet;
   }, [sheet]);
-  const [selection, setSelection] = useState<Selection>(single({ row: 0, col: 0 }));
+  /** Where the user moved to; `selection` is what that selects (merged cells, see
+   * `mergedSelection.ts`). Movement goes on from here, everything else uses `selection`. */
+  const [position, setSelection] = useState<Selection>(single({ row: 0, col: 0 }));
+  const merges = info?.sheets[sheet]?.merges ?? NO_MERGES;
+  const selection = useMemo(() => shownSelection(position, merges), [position, merges]);
   /** The selection now (read by add-ins, CORE-ADDIN-001). */
   const selectionNow = useRef(selection);
   useEffect(() => {
@@ -1243,6 +1259,17 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
           title: t('sheetEditor.arrayFormula.title'),
           message: t('sheetEditor.arrayFormula.partRefused'),
         });
+      // So is writing where a merged range would hide it, or tearing one apart.
+      else if (message.includes(MERGED_PART) || message.includes(MERGED_SIZE))
+        setDialog({
+          kind: 'message',
+          title: t('sheetEditor.mergedCells.title'),
+          message: t(
+            message.includes(MERGED_PART)
+              ? 'sheetEditor.mergedCells.part'
+              : 'sheetEditor.mergedCells.size',
+          ),
+        });
       // Refusals of sheet / workbook protection get their own message.
       else if (message.includes(SHEET_PROTECTED)) setStatus(t('sheetEditor.protection.refused'));
       else if (message.includes(WORKBOOK_PROTECTED))
@@ -1453,12 +1480,11 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
 
   // Selection rectangles from the drawn grid, before the browser paints (same frame as the
   // mouse-down / key press); the engine is asked only when the grid could not be read.
-  const merges = summary?.merges;
   const hasGrid = grid !== null;
   const localBox = useCallback(
     (r: Range): Rect | null => {
       if (!grid) return null;
-      const b = rangeBox(grid.g, expandMerges(r, merges ?? []), hidden);
+      const b = rangeBox(grid.g, expandMerges(r, merges), hidden);
       const k = grid.scale;
       return b && { x: b.x * k, y: b.y * k, w: b.w * k, h: b.h * k };
     },
@@ -3106,7 +3132,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
   /** Redo the last paste in another mode: undo it, paste again (one undo step overall). */
   const switchPaste = useCallback(
     async (choice: SheetPasteChoice) => {
-      const ui = pasteUi && pasteUi.sel === selection ? pasteUi : null;
+      const ui = pasteUi && pasteUi.sel === position ? pasteUi : null;
       if (!host || !ui || ui.mode === choice) return;
       if (!(await host.undo())) return;
       let res = await host.exec<{ range: SheetRange } | null>(sheetPasteCommand(choice, ui.base));
@@ -3122,7 +3148,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       }
       await refreshInfo();
     },
-    [host, pasteUi, selection, refreshInfo],
+    [host, pasteUi, position, refreshInfo],
   );
 
   /** Paste text (tab-separated values) at the selection. */
@@ -3319,14 +3345,14 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     async (at: Range, more: { style?: string; query?: boolean } = {}) => {
       if (!host) return;
       let r = at;
-      if (cellsOf(r) === 1) {
+      if (isOneCell(r, merges)) {
         const reg = await exec<SheetRange>({ cmd: 'region', sheet, range: toRange(r) });
         if (reg) r = { r0: reg.r0, c0: reg.c0, r1: reg.r1, c1: reg.c1 };
       }
       const headers = await guessHeaders(host, sheet, r);
       setDialog({ kind: 'table', range: rangeA1(r), headers, ...more });
     },
-    [host, exec, sheet],
+    [host, exec, sheet, merges],
   );
   const focusBox = useCallback((testId: string) => {
     document.querySelector<HTMLElement>(`[data-testid="${testId}"]`)?.focus();
@@ -3877,8 +3903,13 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     // Merging several filled cells keeps the upper-left value only: asked first.
     const merge = (center: boolean, across: boolean) => async (s: SheetEditorState) => {
       const range = rng(s);
-      const st = await exec<RangeStats>({ cmd: 'rangeStats', sheet: s.sheet, ranges: [range] });
-      if (st && st.count > 1) {
+      const check = await exec<{ loses: boolean }>({
+        cmd: 'mergeCheck',
+        sheet: s.sheet,
+        range,
+        across,
+      });
+      if (check?.loses) {
         setDialog({ kind: 'mergeWarn', center, across });
         return;
       }
@@ -5023,7 +5054,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         await s.host.exec({
           cmd: 'autoOutline',
           sheet: s.sheet,
-          range: cellsOf(r) === 1 ? null : toRange(r),
+          range: isOneCell(r, info?.sheets[s.sheet]?.merges ?? []) ? null : toRange(r),
         });
         await refreshInfo();
       } catch (e) {
@@ -5601,7 +5632,9 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     // Moves the focus (Shift) or the active cell to `p`.
     const to = (p: CellPos) =>
       select(
-        e.shiftKey ? { anchor: selection.anchor, focus: p, active: selection.active } : single(p),
+        e.shiftKey
+          ? { anchor: selection.anchor, focus: p, active: selection.active }
+          : single(shownCell(p, merges)),
       );
     if (ctrl && !e.altKey && key.toLowerCase() === 'a' && !e.shiftKey) {
       e.preventDefault();
@@ -5649,13 +5682,14 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     if ((key === 'PageDown' || key === 'PageUp') && e.altKey && !ctrl) {
       e.preventDefault();
       const cols = Math.max(1, Math.floor(size.w / (48 * scale)));
-      select(move(selection, key === 'PageDown' ? 'right' : 'left', e.shiftKey, cols, hidden));
+      const way = key === 'PageDown' ? 'right' : 'left';
+      select(moveOver(position, way, e.shiftKey, cols, hidden, merges));
       return true;
     }
     const dir = navKey[key];
     if (dir && ctrl && !e.altKey) {
       e.preventDefault();
-      const from = e.shiftKey ? selection.focus : selection.active;
+      const from = shownCell(e.shiftKey ? position.focus : position.active, merges);
       void query<CellPos>({ cmd: 'dataEdge', sheet, row: from.row, col: from.col, dir }).then(
         (p) => {
           if (p) to({ row: p.row, col: p.col });
@@ -5667,8 +5701,8 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
   };
 
   const tabFrom = (s: Selection, back: boolean): Selection => {
-    const next = advance(s, back ? 'left' : 'right');
-    const one = cellsOf(rangeOf(s)) === 1;
+    const next = advanceOver(s, back ? 'left' : 'right', hidden, merges);
+    const one = isOneCell(rangeOf(shownSelection(s, merges)), merges);
     const run = tabRun.current;
     const continued = run && run.at.row === s.active.row && run.at.col === s.active.col;
     tabRun.current = one
@@ -5679,11 +5713,11 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
   const enterFrom = (s: Selection, up: boolean): Selection => {
     const run = tabRun.current;
     tabRun.current = null;
-    const one = cellsOf(rangeOf(s)) === 1;
-    if (!one) return advance(s, up ? 'up' : 'down');
-    const next = move(s, up ? 'up' : 'down', false, 1, hidden);
+    const one = isOneCell(rangeOf(shownSelection(s, merges)), merges);
+    const next = advanceOver(s, up ? 'up' : 'down', hidden, merges);
+    if (!one) return next;
     if (!up && run && run.at.row === s.active.row && run.at.col === s.active.col)
-      return single({ row: next.active.row, col: run.startCol });
+      return runReturn(next.active.row, run.startCol, merges);
     return next;
   };
 
@@ -5717,19 +5751,16 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       if (extend && live) focus = at;
       else anchor = focus = at;
     } else if (dir) {
-      const s = move({ anchor, focus, active: focus }, dir, extend && live, 1, hidden);
+      const s = moveOver({ anchor, focus, active: focus }, dir, extend && live, 1, hidden, merges);
       if (extend && live) focus = s.focus;
       else anchor = focus = s.focus;
     }
     // A reference to another sheet than the edited cell's carries the sheet name.
     const home = edit.sheet ?? sheet;
+    // A merged cell is referred to by its top-left cell.
+    const picked = rangeOf(shownSelection({ anchor, focus, active: focus }, merges));
     const ref = refText(
-      {
-        r0: Math.min(anchor.row, focus.row),
-        c0: Math.min(anchor.col, focus.col),
-        r1: Math.max(anchor.row, focus.row),
-        c1: Math.max(anchor.col, focus.col),
-      },
+      isOneCell(picked, merges) ? { ...picked, r1: picked.r0, c1: picked.c0 } : picked,
       sheet !== home ? info?.sheets[sheet]?.name : undefined,
     );
     const text = edit.text.slice(0, base.start) + ref + edit.text.slice(base.end);
@@ -5887,12 +5918,12 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       e.preventDefault();
       picking.current = null;
       setFnPick(null);
-      void commit(enterFrom(selection, e.shiftKey), true);
+      void commit(enterFrom(position, e.shiftKey), true);
     } else if (e.key === 'Tab' && plain) {
       e.preventDefault();
       picking.current = null;
       setFnPick(null);
-      void commit(tabFrom(selection, e.shiftKey));
+      void commit(tabFrom(position, e.shiftKey));
     } else if (e.key === 'Escape') {
       e.preventDefault();
       picking.current = null;
@@ -5911,7 +5942,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         return;
       }
       tabRun.current = null;
-      void commit(move(selection, navKey[e.key]!, false, 1, hidden));
+      void commit(moveOver(position, navKey[e.key]!, false, 1, hidden, merges));
     } else if (e.key === 'F4' && plain) {
       e.preventDefault();
       cycleRefIn(el);
@@ -6076,12 +6107,13 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     if (dir) {
       e.preventDefault();
       tabRun.current = null;
-      select(move(selection, dir, e.shiftKey, 1, hidden));
+      select(moveOver(position, dir, e.shiftKey, 1, hidden, merges));
     } else if (e.key === 'PageDown' || e.key === 'PageUp') {
       e.preventDefault();
       tabRun.current = null;
       const rows = Math.max(1, Math.floor(size.h / (20 * scale)));
-      select(move(selection, e.key === 'PageDown' ? 'down' : 'up', e.shiftKey, rows, hidden));
+      const way = e.key === 'PageDown' ? 'down' : 'up';
+      select(moveOver(position, way, e.shiftKey, rows, hidden, merges));
     } else if (e.key === 'Enter' && !e.ctrlKey && !e.altKey && !e.metaKey) {
       e.preventDefault();
       // With cells marked by a copy, Enter pastes them once and ends the mark.
@@ -6090,10 +6122,10 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         void enterPaste();
         return;
       }
-      select(enterFrom(selection, e.shiftKey));
+      select(enterFrom(position, e.shiftKey));
     } else if (e.key === 'Tab' && !e.ctrlKey && !e.altKey && !e.metaKey) {
       e.preventDefault();
-      select(tabFrom(selection, e.shiftKey));
+      select(tabFrom(position, e.shiftKey));
     } else if (e.key === 'F2') {
       e.preventDefault();
       void startEdit(true);
@@ -6174,7 +6206,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     const inRows = (row: number) => row >= rg.r0 && row <= rg.r1;
     const inCols = (col: number) => col >= rg.c0 && col <= rg.c1;
     if (hit.kind === 'cell') {
-      const p = { row: hit.row, col: hit.col };
+      const p = shownCell({ row: hit.row, col: hit.col }, merges);
       const same = p.row === selection.active.row && p.col === selection.active.col;
       if (!(inRows(p.row) && inCols(p.col))) setSelection(single(p));
       sheetMenu.open({ ...at, context: same && activeMedia?.image ? 'picture' : 'cell' });
@@ -6440,7 +6472,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     else if (!e.shiftKey) setExtra([]);
     if (hit.kind === 'cell') {
       const p = { row: hit.row, col: hit.col };
-      setSelection(e.shiftKey ? { ...selection, focus: p } : single(p));
+      setSelection(e.shiftKey ? { ...selection, focus: p } : single(shownCell(p, merges)));
       drag.current = { kind: 'select' };
       focusInput();
       if (quick) {
@@ -6792,7 +6824,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
 
   /** Auto Fill Options: the last fill again in another way (replacing it). */
   const switchFill = async (mode: AutoFillMode) => {
-    const ui = fillUi && fillUi.sel === selection ? fillUi : null;
+    const ui = fillUi && fillUi.sel === position ? fillUi : null;
     if (!host || !ui || ui.mode === mode) return;
     if (!(await host.undo())) return;
     await exec({ cmd: 'autofill', sheet, source: ui.source, target: ui.target, mode });
@@ -6910,7 +6942,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       // A plain click on a cell with a hyperlink follows it (§18.3.1.47).
       const { row, col } = selection.active;
       const r = rangeOf(selection);
-      if (extra.length === 0 && r.r0 === r.r1 && r.c0 === r.c1) void followLink(row, col);
+      if (extra.length === 0 && isOneCell(r, merges)) void followLink(row, col);
     }
   };
   useEffect(() => {
@@ -7058,14 +7090,20 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
 
   const onNameBox = (text: string) => {
     const s = parseA1(text);
-    if (s) select(s);
+    // A covered cell given by name is its merged range's top-left cell, for what follows too.
+    if (s) select(cellsOf(rangeOf(s)) === 1 ? single(shownCell(s.active, merges)) : s);
     else if (host)
       void host
         .exec<{ sheet: number; range: SheetRange } | null>({ cmd: 'resolve', sheet, text })
         .then((r) => {
           // A new name typed in the Name Box names the selection (workbook scope).
           if (!r && /^[\p{L}_\\][\p{L}\p{N}_.\\?]*$/u.test(text.trim())) {
-            const at = absoluteRef(info?.sheets[sheet]?.name ?? '', toRange(rangeOf(selection)));
+            const area = rangeOf(selection);
+            const one = isOneCell(area, merges);
+            const at = absoluteRef(
+              info?.sheets[sheet]?.name ?? '',
+              toRange(one ? { ...area, r1: area.r0, c1: area.c0 } : area),
+            );
             void exec({ cmd: 'defineName', name: text.trim(), refersTo: at });
           }
           if (!r) return;
@@ -7744,8 +7782,11 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     () => ({ active: selection.active, range: rangeOf(selection) }),
     [selection],
   );
-  const boxName = windowHidden || shapes.length > 1 ? '' : (shapeSel.name ?? rangeA1(r));
-  const statCells = allRanges.reduce((n, x) => n + cellsOf(x), 0);
+  const boxName =
+    windowHidden || shapes.length > 1
+      ? ''
+      : (shapeSel.name ?? (isOneCell(r, merges) ? a1(selection.active) : rangeA1(r)));
+  const statCells = allRanges.reduce((n, x) => n + (isOneCell(x, merges) ? 1 : cellsOf(x)), 0);
   const shownStats =
     statCells > 1 && stats && stats.key === statsKeyOf(sheet, allRanges, revision) ? stats : null;
   const statsPending = statCells > STATS_ASYNC && !shownStats;
@@ -8234,7 +8275,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
                     // A click on another cell ends the edit on the page (Enter mode).
                     if (edit) void commit(single({ row, col }));
                     else if (extend) setSelection((s) => ({ ...s, focus: { row, col } }));
-                    else setSelection(single({ row, col }));
+                    else setSelection(single(shownCell({ row, col }, merges)));
                   }}
                   onHeading={(rows, index, extend) => {
                     const at = rows ? { row: index, col: 0 } : { row: 0, col: index };
@@ -8245,9 +8286,9 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
                   }}
                   onCellDouble={(row, col) => {
                     // Double-click edits the cell in place, on the page.
-                    const pos = { row, col };
+                    const pos = shownCell({ row, col }, merges);
                     setSelection(single(pos));
-                    void host.cell(sheet, row, col).then((c) => {
+                    void host.cell(sheet, pos.row, pos.col).then((c) => {
                       const text = editableInput(c);
                       setEdit({ pos, text, inPlace: true, sheet });
                       setBarText(text);
@@ -8282,7 +8323,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
                     const dir = arrows[e.key];
                     if (dir) {
                       e.preventDefault();
-                      setSelection((cur) => move(cur, dir, e.shiftKey, 1, hidden));
+                      setSelection((cur) => moveOver(cur, dir, e.shiftKey, 1, hidden, merges));
                     } else if (e.key.length === 1 || e.key === 'F2') {
                       // Typing on the page edits the selected cell in place (the editor is
                       // drawn over the cell on its page and takes the keys).
@@ -8991,14 +9032,16 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
               onSelect={(cell, extend) => {
                 setExtra([]);
                 setChart(null);
-                setSelection(extend ? { ...selection, focus: cell } : single(cell));
+                setSelection(
+                  extend ? { ...selection, focus: cell } : single(shownCell(cell, merges)),
+                );
                 focusInput();
               }}
               fail={fail}
             />
           )}
         </div>
-        {fillUi && fillUi.sel === selection && !edit && (
+        {fillUi && fillUi.sel === position && !edit && (
           <PasteOptionsButton
             key={fillUi.n}
             testId="autofill-options"
@@ -9018,7 +9061,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
           />
         )}
         <SheetClipboardUi
-          paste={pasteUi && pasteUi.sel === selection ? pasteUi : null}
+          paste={pasteUi && pasteUi.sel === position ? pasteUi : null}
           anchor={() => {
             const c = canvasRef.current?.getBoundingClientRect();
             return c && selRect

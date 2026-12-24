@@ -1148,7 +1148,7 @@
     },
     "mergeWarn": {
       "title": "Merge cells",
-      "message": "Only the value of the top-left cell is kept when cells are merged; the other values are removed."
+      "message": "Only the upper-left value is kept when cells are merged; the other values are removed."
     },
     "tabs": "Sheets",
     "nameBox": "Name box",
@@ -1283,6 +1283,11 @@
     "arrayFormula": {
       "title": "Array formula",
       "partRefused": "This cell belongs to an array formula, which changes only as a whole. Select every cell of the array to clear it, or edit the formula and press Ctrl+Shift+Enter. Press Esc to discard the entry."
+    },
+    "mergedCells": {
+      "title": "Merged cells",
+      "part": "That can't be done to part of a merged cell. Select the whole merged cell, or unmerge it first.",
+      "size": "The merged cells here would all need to be the same size. Unmerge them first."
     },
     "formulaError": {
       "title": "Formula error",

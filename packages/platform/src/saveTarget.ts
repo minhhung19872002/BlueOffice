@@ -17,6 +17,14 @@ export class FileSaveError extends Error {
 export const replaceMessage = (reason: 'changed' | 'failed'): string =>
   reason === 'changed' ? 'fileVariants.changedElsewhere' : 'fileVariants.cannotReplace';
 
+/**
+ * `files` with some calls answered differently. All its other calls stay: a copy made by
+ * hand silently loses the optional ones, and Save then asks for a place every time.
+ */
+export function withFileCalls(files: FileAccess, calls: Partial<FileAccess>): FileAccess {
+  return Object.assign(Object.create(files) as FileAccess, calls);
+}
+
 const isPath = (s: string): boolean => /[\\/]/.test(s);
 export const pathName = (path: string): string => path.split(/[\\/]/).pop() ?? path;
 const extension = (name: string): string => /\.([^.\\/]+)$/.exec(name)?.[1]?.toLowerCase() ?? '';

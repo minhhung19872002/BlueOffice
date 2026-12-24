@@ -37,6 +37,7 @@ import {
   policySigning,
   replacePolicy,
   webOpenExtensions,
+  withFileCalls,
   shouldCheckForUpdates,
   updateNotice,
   type FeedbackBody,
@@ -575,8 +576,7 @@ const organizationPolicy: OrganizationPolicy = openPolicy();
  */
 const platform: Platform = {
   ...base,
-  files: {
-    saveFile: base.files.saveFile.bind(base.files),
+  files: withFileCalls(base.files, {
     openFile: async (accept) => {
       const f = await base.files.openFile(accept);
       if (!f) return null;
@@ -585,8 +585,7 @@ const platform: Platform = {
       void openHostFile(ref, f.name);
       return null;
     },
-    ...(base.files.openPath ? { openPath: base.files.openPath.bind(base.files) } : {}),
-  },
+  }),
   // One object for the window's whole life (see refreshPolicy).
   policy: organizationPolicy,
   // Signatures are time-stamped by the organization's authority when it names one.

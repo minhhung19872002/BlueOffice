@@ -814,7 +814,7 @@ function EditorInner({
   const paintedSelection = useRef('');
   /** Table Design: the quick look last applied and its style options (this session). */
   const [tableLook, setTableLook] = useState<{ preset: string; options: LookOptions }>({
-    preset: 'gridLight',
+    preset: 'grid',
     options: DEFAULT_LOOK_OPTIONS,
   });
   // Task pane layout of BlueDoc, remembered per app (CORE-UI-006).

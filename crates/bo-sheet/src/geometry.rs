@@ -392,6 +392,72 @@ impl SheetGeometry {
         g
     }
 
+    /// The same rows with the columns as wide as a page has them: on paper, and in the page
+    /// layout view, a stored width counts digits of the printer (§18.3.1.13 with the MDW at
+    /// 600 dpi) instead of whole screen pixels, so that columns come out a little wider or
+    /// narrower than on the screen. Measured black-box in points, width 8.11 (default) and 50:
+    /// Calibri 11 50.4 and 286.2 (screen 48 and 274.2), Arial 10 49.2 and 280.2 (48, 274.2),
+    /// Times New Roman 12 52.8 and 304.2 (the same), Calibri 14 61.2 and 358.2 (62.4, 364.2).
+    #[must_use]
+    pub fn for_print(
+        mut self,
+        ws: &Worksheet,
+        styles: &Stylesheet,
+        fonts: &mut FontManager,
+    ) -> SheetGeometry {
+        /// Dots a point of the printer.
+        const DOTS: f64 = 600.0 / 72.0;
+        /// Pixels a point of the 120 dpi screen the default widths were measured on.
+        const SCREEN: f64 = 120.0 / 72.0;
+        let f = styles.fonts.first();
+        let name = f.and_then(|f| f.name.as_deref()).unwrap_or("Calibri");
+        let size = f.and_then(|f| f.size).unwrap_or(11.0);
+        if !(size.is_finite() && size > 0.0) {
+            return self;
+        }
+        let digit_pt = fonts
+            .resolve(name, false, false)
+            .map_or(size * 0.507, |face| {
+                (0..10)
+                    .map(|d| f64::from(fonts.measure(face, &d.to_string(), size as f32)))
+                    .fold(0.0, f64::max)
+            });
+        // The font has a whole number of dots, and so has its digit.
+        let mdw = (digit_pt / size * (size * DOTS).round()).round().max(1.0);
+        let screen_mdw = (digit_pt * SCREEN).round().max(1.0);
+        let widen = if ws
+            .views
+            .first()
+            .is_some_and(bo_model::sheet::SheetView::show_formulas)
+        {
+            SHOW_FORMULAS_WIDTH
+        } else {
+            1.0
+        };
+        let width = |chars: f64| (chars * mdw).max(0.0) / DOTS * widen;
+        let default = width(ws.format.default_col_width.unwrap_or_else(|| {
+            // §18.3.1.81 baseColWidth: the digits and the padding, up to a multiple of 8 px.
+            let base = f64::from(ws.format.base_col_width.unwrap_or(8));
+            let padding = 2.0 * (screen_mdw / 4.0).ceil() + 1.0;
+            ((base * screen_mdw + padding) / 8.0).ceil() * 8.0 / screen_mdw
+        }));
+        let cols = ws
+            .cols
+            .iter()
+            .filter(|c| c.hidden || c.width.is_some())
+            .map(|c| {
+                let size = if c.hidden {
+                    0.0
+                } else {
+                    c.width.map_or(default, width)
+                };
+                (c.min, c.max, size)
+            })
+            .collect();
+        self.cols = Axis::new(default, MAX_COLS, cols);
+        self
+    }
+
     /// Heights of rows without a stored height whose cells need more than `default`.
     fn fit_rows(
         ws: &Worksheet,
@@ -660,5 +726,55 @@ mod tests {
     fn column_letters_reexported() {
         assert_eq!(col_to_letters(27), "AB");
         assert_eq!(letters_to_col("AB"), Some(27));
+    }
+
+    /// Widths in points measured in the reference's page layout view at 125 % screen scale:
+    /// they are whole pixels there (0.6 pt).
+    #[test]
+    fn columns_on_paper_count_the_digits_of_the_printer() {
+        let mut fonts = FontManager::new();
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts");
+        assert!(fonts.add_fonts_from_dir(&dir) > 0, "bundled fonts missing");
+        for (name, size, default, wide) in [
+            ("Calibri", 11.0, 50.4, 286.2),
+            ("Arial", 10.0, 49.2, 280.2),
+            ("Times New Roman", 12.0, 52.8, 304.2),
+            ("Calibri", 14.0, 61.2, 358.2),
+        ] {
+            let styles = Stylesheet {
+                fonts: vec![bo_model::sheet::Font {
+                    name: Some(name.into()),
+                    size: Some(size),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            };
+            // 50 characters as the 120 dpi screen stores them: 5 characters more pixels.
+            let mdw = match (name, size as u32) {
+                ("Calibri", 11) | ("Arial", _) => 9.0,
+                ("Calibri", _) => 12.0,
+                _ => 10.0,
+            };
+            let stored = 50.0 + (2.0 * f64::ceil(mdw / 4.0) + 1.0) / mdw;
+            let mut ws = Worksheet::default();
+            ws.cols.push(bo_model::sheet::ColInfo {
+                min: 1,
+                max: 1,
+                width: Some(stored),
+                ..Default::default()
+            });
+            let g =
+                SheetGeometry::new(&ws, &styles, &mut fonts).for_print(&ws, &styles, &mut fonts);
+            assert!(
+                (g.col_width(0) - default).abs() <= 0.31,
+                "{name} {size}: {}",
+                g.col_width(0)
+            );
+            assert!(
+                (g.col_width(1) - wide).abs() <= 0.31,
+                "{name} {size}: {}",
+                g.col_width(1)
+            );
+        }
     }
 }

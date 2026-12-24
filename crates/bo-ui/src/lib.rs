@@ -157,6 +157,7 @@ mod editor_window;
 mod icons;
 mod input;
 mod nav_pane;
+pub mod pdf_ids25;
 mod pdf_window;
 mod popup;
 mod reader_icons;

@@ -29,7 +29,7 @@ const BOX: Rgba = Rgba(188, 193, 209, 255);
 /// Muted text (placeholder, counts).
 const SOFT: Rgba = Rgba(110, 110, 112, 255);
 /// Disabled tool ink.
-const DIM: Rgba = Rgba(175, 175, 176, 255);
+pub(crate) const DIM: Rgba = Rgba(175, 175, 176, 255);
 /// Reply count mark.
 const RED: Rgba = Rgba(222, 41, 22, 255);
 /// Text of the comment cards (the reference draws them black).
@@ -110,13 +110,15 @@ struct FilterDialog {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-enum Hit {
+pub(crate) enum Hit {
     /// The menu button of the selected card.
     More,
     /// The Add Reply box of the selected card.
     ReplyBox,
     Layer(usize),
     Attachment(usize),
+    /// An article thread (round 25).
+    Article(usize),
     Group(String),
     Card(usize, [f32; 4]),
 }
@@ -138,7 +140,7 @@ pub(crate) struct Panels8 {
     find_case: bool,
     find_word: bool,
     hover: Option<&'static str>,
-    rows: Vec<([f32; 4], Hit)>,
+    pub(crate) rows: Vec<([f32; 4], Hit)>,
     attach_selected: Option<usize>,
     layer_selected: Option<usize>,
     search: String,
@@ -327,7 +329,7 @@ impl ReaderWindow {
     pub(crate) fn panel8(&self, panel: Panel) -> bool {
         matches!(
             panel,
-            Panel::Layers | Panel::Attachments | Panel::Security | Panel::Fields
+            Panel::Layers | Panel::Attachments | Panel::Security | Panel::Fields | Panel::Articles
         ) || (self.profile.is_none() && panel == Panel::Comments)
     }
 
@@ -353,9 +355,18 @@ impl ReaderWindow {
             v.push(("nav.layers", Panel::Layers));
         }
         v.push(("nav.attachments", Panel::Attachments));
+        if self.profile.is_none()
+            && self.tabs.get(self.active).and_then(|t| t.panel) == Some(Panel::Security)
+        {
+            v.push(("nav.security", Panel::Security));
+        }
         if self.profile.is_some() {
             v.push(("nav.security", Panel::Security));
             v.push(("nav.fields", Panel::Fields));
+        }
+        // Opened from View Setting; its icon shows while it is open.
+        if self.tabs.get(self.active).and_then(|t| t.panel) == Some(Panel::Articles) {
+            v.push(("nav.articles", Panel::Articles));
         }
         v
     }
@@ -612,6 +623,7 @@ impl ReaderWindow {
             Panel::Layers => self.paint_layers8(p, r),
             Panel::Attachments => self.paint_attachments8(p, r),
             Panel::Security => self.paint_security19(p, r),
+            Panel::Articles => self.paint_articles25(p, r),
             Panel::Fields => {
                 let is = self.q(22.0);
                 let cy = (r[1] + self.q(52.5) - is / 2.0).round();
@@ -767,17 +779,22 @@ impl ReaderWindow {
     fn paint_comments8(&mut self, p: &mut dyn Painter, r: [f32; 4]) {
         let list = self.comments8();
         let total = list.len();
+        // Without any comment every tool is grey and the panel says so, as the reference's.
+        let none = total == 0
+            && self
+                .view()
+                .is_none_or(|v| v.doc().comment_threads().is_empty());
         let scroll = self.tabs.get(self.active).map_or(0.0, |t| t.panel_scroll);
         // Tools.
         let is = self.q(22.0);
         let cy = r[1] + self.q(61.0);
         let selected = self.extra.selected.is_some();
         for (k, (id, icon, on)) in [
-            ("cm.expandAll", "expandAll", true),
-            ("cm.collapseAll", "collapseAll", true),
+            ("cm.expandAll", "expandAll", !none),
+            ("cm.collapseAll", "collapseAll", !none),
             ("cm.prev", "prevItem", selected),
             ("cm.next", "nextItem", selected),
-            ("cm.sort", "sortAZ", true),
+            ("cm.sort", "sortAZ", !none),
             ("cm.notes", "commentList", selected),
         ]
         .into_iter()
@@ -847,13 +864,20 @@ impl ReaderWindow {
             fb[0] + 1.0,
             fb[1] + 1.0,
             fs - 2.0,
-            Ink {
-                ink: TOOL,
-                accent: self.theme.accent,
+            if none {
+                Ink {
+                    ink: DIM,
+                    accent: DIM,
+                }
+            } else {
+                Ink {
+                    ink: TOOL,
+                    accent: self.theme.accent,
+                }
             },
             1.8,
         );
-        self.panels8.funnel = fb;
+        self.panels8.funnel = if none { [0.0; 4] } else { fb };
         let small = self.style(13.0, false);
         let label = format!("{} {total}", self.t("pdfPanels.total"));
         self.line8(
@@ -864,6 +888,11 @@ impl ReaderWindow {
             small,
             TEXT,
         );
+        if none {
+            let text = self.t("pdfTabs25.noComments");
+            let (x, y) = (r[0] + self.q(12.0), r[1] + self.q(158.0));
+            self.line8(p, &text, x, y, small, TEXT);
+        }
         // Groups and cards.
         let list_top = r[1] + self.q(142.0);
         p.push_clip(r[0], list_top, r[2], r[3] - (list_top - r[1]));
@@ -1261,6 +1290,9 @@ impl ReaderWindow {
             }
             return Some(true);
         }
+        if self.covered24() {
+            return None;
+        }
         let panel = self.panel_open().filter(|p| self.panel8(*p));
         let Some(panel) = panel else {
             self.panels8.search_focus = false;
@@ -1332,6 +1364,7 @@ impl ReaderWindow {
                             self.go_to_attachment(i);
                         }
                     }
+                    Some(Hit::Article(i)) => self.read_article25(i),
                     Some(Hit::Group(k)) => {
                         if !self.panels8.toggled.remove(&k) {
                             self.panels8.toggled.insert(k);

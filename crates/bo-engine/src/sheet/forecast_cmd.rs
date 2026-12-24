@@ -507,6 +507,7 @@ impl SheetEngine {
                     }
                 }
                 bo_sheet::chart::insert_look(&mut chart, None);
+                bo_sheet::chart::sheet_look(&mut chart);
                 chart.from = CellRef::new(chart_row, cols + 1);
                 chart.to = Some(CellRef::new(chart_row + 18, cols + 10));
                 let accent = |n: &str| Some(ChartColor::Scheme(n.into()));

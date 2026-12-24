@@ -293,6 +293,8 @@ fn setup_assistant_keeps_what_was_chosen() {
     form(&mut w).set("pair20", Val::Pick(1));
     form(&mut w).set("req20", Val::Pick(4));
     form(&mut w).set("fields20", Val::Pick(0));
+    form(&mut w).set("rough24", Val::Pick(1));
+    form(&mut w).set("caret24", Val::Pick(1));
     // Enter presses Next.
     key(&mut w, Key::Enter, false, false);
     assert!(!usable(&mut w, "next18") && usable(&mut w, "ok"));
@@ -314,6 +316,8 @@ fn setup_assistant_keeps_what_was_chosen() {
         "accLarge=20",
         "accLayout=single",
         "formsHighlight=0",
+        "accRough=1",
+        "accCaret=1",
     ] {
         assert!(saved.contains(line), "{line} in {saved}");
     }
@@ -325,7 +329,28 @@ fn setup_assistant_keeps_what_was_chosen() {
     w.run("acc.setup", &Fixed);
     assert!(w.c18_button("skip20"));
     assert_eq!(w.view().and_then(crate::ReaderView::contrast), None);
-    assert!(!w.x.plain_fields);
+    assert!(!w.x.plain_fields && w.r.text_smooth());
+}
+
+#[test]
+fn reading_a_document_without_tags_can_ask_first() {
+    for (tagged, asks) in [(false, true), (true, false)] {
+        let mut w = open(HTML, tagged);
+        crate::pdf_window::PdfWindow::set_preferences(&mut w, "accAskUntagged=1\n");
+        w.take_requests();
+        // Chosen in the Read menu, as people do: its first row reads the page.
+        w.run("menu.read", &Fixed);
+        for _ in 0..8 {
+            key(&mut w, Key::Up, false, false);
+        }
+        key(&mut w, Key::Enter, false, false);
+        assert_eq!(dialog(&w) == Some(Dlg18::ReadOption), asks);
+        if asks {
+            ok(&mut w);
+        }
+        let speaks = |r: &ReaderRequest| matches!(r, ReaderRequest::Speak { .. });
+        assert!(w.take_requests().iter().any(speaks), "read once answered");
+    }
 }
 
 #[test]
@@ -387,6 +412,27 @@ fn the_report_lists_what_to_check_and_goes_there() {
     );
     let mut before = Rec::default();
     w.paint(&mut before);
+    let told: Vec<String> =
+        w.r.report_panel
+            .iter()
+            .flat_map(|p| p.rows.iter().map(|r| format!("{} {}", r.1, r.2)))
+            .collect();
+    let told = told.join(" ");
+    assert!(told.contains("What to do"), "{told}");
+    let told = told.replace('\n', " ");
+    assert!(
+        told.contains("Write what it tells the reader, or mark it as decorative"),
+        "{told}"
+    );
+    // Only headings are drawn bold: no hint ends in a line that looks like one.
+    let bare: Vec<&String> =
+        w.r.report_panel
+            .iter()
+            .flat_map(|p| &p.rows)
+            .filter(|r| r.0 .3 == 0 && r.2.is_empty())
+            .map(|r| &r.1)
+            .collect();
+    assert_eq!(bare.len(), 4, "{bare:?}");
     w.run("acc.report.f0", &Fixed);
     let mut p = Rec::default();
     w.paint(&mut p);

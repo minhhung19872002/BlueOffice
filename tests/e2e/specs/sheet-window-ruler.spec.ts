@@ -34,6 +34,17 @@ test('the rulers of the page layout view start at the margins and can be hidden'
   await expect(page.getByTestId('page-layout-range-0')).toBeVisible();
   await page.getByTestId('page-layout-view').press('ArrowDown');
   await expect(page.getByTestId('view.freezeMenu-menu')).toBeDisabled();
+  // Split: the same pages twice; the lower pane scrolls by itself and selects as the upper one.
+  await cmd(page, 'window.split').click();
+  const lower = page.getByTestId('page-layout-split');
+  await expect(lower.getByTestId('page-layout-page-0')).toBeVisible();
+  await lower.evaluate((el) => (el.scrollTop = 900));
+  expect(await page.getByTestId('page-layout-view').evaluate((el) => el.scrollTop)).toBe(0);
+  await expect(heads).toHaveCount(2);
+  await heads.last().locator('[data-heading="3"]').click();
+  await expect(heads.first().locator('[data-on]')).toHaveText('D');
+  await cmd(page, 'window.split').click();
+  await expect(lower).toHaveCount(0);
   await cmd(page, 'view.headings').click();
   await expect(heads).toHaveCount(0);
   await cmd(page, 'view.headings').click();
@@ -60,6 +71,7 @@ test('Hide leaves an empty frame, Unhide lists the hidden windows', async ({ con
   await expect(cmd(a, 'view.pageLayout')).toBeDisabled();
   await expect(cmd(a, 'window.new')).toBeDisabled();
   await expect(cmd(a, 'window.split')).toBeDisabled();
+  await expect(cmd(a, 'script.viewMacros')).toBeEnabled();
   await expect(a.getByRole('tablist', { name: 'Sheets' })).toHaveCount(0);
   // Shown again from the other window.
   await expect(cmd(b, 'window.unhide')).toBeEnabled();

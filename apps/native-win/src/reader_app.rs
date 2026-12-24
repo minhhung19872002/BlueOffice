@@ -131,6 +131,16 @@ fn prefs_file(app: &str) -> Option<std::path::PathBuf> {
         .map(|d| std::path::PathBuf::from(d).join("BlueOffice").join(name))
 }
 
+/// Digital IDs (where they are, their public certificates) and trusted certificates of the
+/// user, for both apps.
+fn ids_file() -> Option<std::path::PathBuf> {
+    std::env::var_os("LOCALAPPDATA").map(|d| {
+        std::path::PathBuf::from(d)
+            .join("BlueOffice")
+            .join("pdf-identities.txt")
+    })
+}
+
 /// BlueReader's saved Fill & Sign signatures (round 11).
 fn sigs_file() -> Option<std::path::PathBuf> {
     std::env::var_os("LOCALAPPDATA").map(|d| {
@@ -167,6 +177,9 @@ pub fn run(editor: bool) -> Result<(), String> {
     window.set_recent(load_recent(app));
     if let Some(text) = prefs_file(app).and_then(|f| std::fs::read_to_string(f).ok()) {
         window.set_preferences(&text);
+    }
+    if let Some(f) = ids_file() {
+        window.set_ids_file(f);
     }
     if app == "BlueReader" {
         if let Some((f, bytes)) = sigs_file().and_then(|f| std::fs::read(&f).ok().map(|b| (f, b))) {
@@ -215,6 +228,7 @@ pub fn run(editor: bool) -> Result<(), String> {
             last_frame: [std::time::Duration::ZERO; 3],
             devmodes: HashMap::new(),
             speech: speech::Speech::default(),
+            rough: false,
         }),
     )
 }
@@ -426,6 +440,8 @@ struct Shell {
     devmodes: HashMap<String, Vec<u64>>,
     /// Read aloud (made when first used).
     speech: speech::Speech,
+    /// Page text is drawn without smoothed edges (Setup Assistant).
+    rough: bool,
 }
 
 struct PendingInput {
@@ -834,6 +850,11 @@ impl Shell {
                 ReaderRequest::SaveBytes { name, bytes } => {
                     self.save_bytes(&name, &bytes);
                 }
+                ReaderRequest::SaveOpen { name, bytes } => {
+                    if let Some(path) = self.save_bytes(&name, &bytes) {
+                        self.open_path(&path);
+                    }
+                }
                 ReaderRequest::OpenAttachment { name, bytes } => {
                     if let Err(e) = open_attachment(&name, &bytes) {
                         self.window.set_status(&e);
@@ -907,6 +928,14 @@ impl Shell {
             return Ok(());
         };
         let t0 = Instant::now();
+        if self.rough == self.window.text_smooth() {
+            self.rough = !self.rough;
+            gpu.device.set_text_rendering(if self.rough {
+                TextRendering::Aliased
+            } else {
+                page_text()
+            });
+        }
         self.more = self.window.prepare(&mut Store {
             device: &gpu.device,
             pages: &mut gpu.pages,

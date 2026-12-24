@@ -241,6 +241,7 @@ fn build(b: &Book) -> Vec<u8> {
     }
     ct.push_str("</Types>");
     p.put_part("/[Content_Types].xml", ct.into_bytes());
+    bo_opc::chart_style::complete(&mut p).expect("chart style parts");
     p.write().expect("package")
 }
 

@@ -92,7 +92,8 @@ fn picture_nodes_are_stored_drawn_replaced_removed_and_kept() {
         );
     }
     let data = String::from_utf8_lossy(&part(&e, "/ppt/diagrams/data")[0].data).into_owned();
-    assert_eq!(data.matches("<a:blip r:embed=\"rIdImg").count(), 2);
+    // Each in the presentation points of its node and of its frame.
+    assert_eq!(data.matches("<a:blip r:embed=\"rIdImg").count(), 4);
     let drawing = String::from_utf8_lossy(&part(&e, "/ppt/diagrams/drawing")[0].data).into_owned();
     // The 40 × 10 picture is cropped to its round (square) frame: 3/8 from each side.
     assert!(

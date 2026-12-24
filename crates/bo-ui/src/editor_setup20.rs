@@ -55,8 +55,13 @@ impl Setup20 {
                 self.access.tint = f.pick("tint20");
                 self.access.required = f.pick("req20");
                 self.fields = on("fields20");
+                self.access.smooth_text = !on("rough24");
+                self.access.caret = on("caret24");
             }
-            Screen::Order => take_order(&mut self.access, f),
+            Screen::Order => {
+                take_order(&mut self.access, f);
+                self.access.ask_untagged = on("ask24");
+            }
             Screen::Pages => {
                 take_range(&mut self.access, f);
                 self.access.layout = f.pick("layout20");
@@ -132,6 +137,9 @@ impl EditorWindow {
             .with("tint20", Val::Pick(a.tint))
             .with("req20", Val::Pick(a.required))
             .with("reopen20", Val::Pick(usize::from(a.reopen)))
+            .with("rough24", Val::Pick(usize::from(!a.smooth_text)))
+            .with("caret24", Val::Pick(usize::from(a.caret)))
+            .with("ask24", Val::Pick(usize::from(a.ask_untagged)))
     }
 
     /// Reading Option: how this document is read aloud, then Start.
@@ -243,10 +251,14 @@ impl EditorWindow {
                         On::If("fields20", 1),
                     ));
                 }
+                c.push(check("rough24", 40.0, 372.0, self.t20("rough")));
+                c.push(check("caret24", 40.0, 414.0, self.t20("caret")));
+                c.push(label(64.0, 440.0, self.t20("caretNote")));
             }
             Screen::Order => {
                 c.push(label(30.0, 66.0, self.t20("orderIntro")));
                 c.extend(self.order_controls20(120.0));
+                c.push(check("ask24", 40.0, 236.0, self.t20("askUntagged")));
             }
             Screen::Pages => {
                 let (zooms, layouts) = self.r.view_choices20();

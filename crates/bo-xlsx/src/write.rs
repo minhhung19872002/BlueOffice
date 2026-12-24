@@ -683,6 +683,7 @@ pub fn write_xlsx(wb: &Workbook) -> Result<Vec<u8>> {
         let data = overrides.remove(&p.name).unwrap_or_else(|| p.data.clone());
         pkg.put_part(&p.name, data);
     }
+    bo_opc::chart_style::complete(&mut pkg)?;
     Ok(pkg.write()?)
 }
 

@@ -1150,6 +1150,8 @@ export type SheetCommand =
       cell?: [number, number];
       shape?: string;
       text?: string;
+      /** WordArt style: `text` in it, in the middle of `rect`. */
+      wordArt?: number;
       image?: string;
       /** Name without its number. */
       name: string;
@@ -1947,6 +1949,14 @@ export type SheetSmartArtCommand =
   | { cmd: 'deleteSmartArt'; sheet: number; index: number }
   /** Replace the diagram by a group of ordinary shapes in the same cells (one undo step). */
   | { cmd: 'smartArtToShapes'; sheet: number; index: number }
+  /** The pictures `indexes` as a diagram with one captioned node each (one undo step). */
+  | {
+      cmd: 'picturesToSmartArt';
+      sheet: number;
+      indexes: number[];
+      layout: 'picture' | 'pictureStrip';
+      text: string;
+    }
   /**
    * The shape of a diagram under a point (`x`, `y`: shares 0..1 of its frame), or node `node`'s
    * text box: the result is a `SmartArtFrameNode` or `null`. A query.

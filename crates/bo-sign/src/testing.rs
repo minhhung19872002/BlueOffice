@@ -52,6 +52,27 @@ pub fn key_pkcs8_der(signer: &SoftwareSigner) -> Vec<u8> {
     signer.key_pkcs8_der().expect("pkcs8")
 }
 
+/// A PKCS#12 file (`.p12`) with a signer's key and certificate (tests).
+///
+/// # Panics
+/// On encoding failure (tests only).
+#[cfg(feature = "pkcs12")]
+#[must_use]
+pub fn to_pkcs12(signer: &SoftwareSigner, password: &str) -> Vec<u8> {
+    use p12_keystore::{Certificate, KeyStore, KeyStoreEntry, PrivateKey, PrivateKeyChain};
+    let key = PrivateKey::from_der(&key_pkcs8_der(signer)).expect("key");
+    let mut certs = vec![Certificate::from_der(signer.certificate_der()).expect("cert")];
+    for c in signer.chain_der() {
+        certs.push(Certificate::from_der(&c).expect("chain"));
+    }
+    let mut ks = KeyStore::new();
+    ks.add_entry(
+        "signer",
+        KeyStoreEntry::PrivateKeyChain(PrivateKeyChain::new(b"id".to_vec(), key, certs)),
+    );
+    ks.writer(password).write().expect("p12")
+}
+
 /// Signer that always fails (for negative tests).
 pub struct NullSigner;
 

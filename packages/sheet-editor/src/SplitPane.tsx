@@ -30,6 +30,57 @@ export interface SplitPaneProps {
   fail: (e: unknown) => void;
 }
 
+/** The bar between the two panes: dragged, moved with the arrow keys, double-clicked away. */
+export function SplitBar({
+  split,
+  label,
+  onChange,
+  onRemove,
+}: {
+  split: SheetSplit;
+  label: string;
+  onChange: (change: { ratio: number }) => void;
+  onRemove: () => void;
+}) {
+  const horizontal = split.orientation === 'horizontal';
+  return (
+    <div
+      role="separator"
+      aria-orientation={horizontal ? 'horizontal' : 'vertical'}
+      aria-label={label}
+      aria-valuenow={Math.round(split.ratio * 100)}
+      tabIndex={0}
+      data-testid="sheet-split-bar"
+      className={styles.splitBar}
+      data-orientation={split.orientation}
+      onDoubleClick={onRemove}
+      onKeyDown={(e) => {
+        const back = horizontal ? 'ArrowUp' : 'ArrowLeft';
+        const forth = horizontal ? 'ArrowDown' : 'ArrowRight';
+        const step = e.key === back ? -0.05 : e.key === forth ? 0.05 : 0;
+        if (!step) return;
+        e.preventDefault();
+        e.stopPropagation();
+        onChange({ ratio: split.ratio + step });
+      }}
+      onPointerDown={(e) => {
+        e.preventDefault();
+        e.currentTarget.setPointerCapture(e.pointerId);
+      }}
+      onPointerMove={(e) => {
+        if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+        const box = e.currentTarget.parentElement?.getBoundingClientRect();
+        if (!box) return;
+        const ratio = horizontal
+          ? dragSplit(box.height, e.clientY - box.top)
+          : dragSplit(box.width, e.clientX - box.left);
+        if (ratio === null) onRemove();
+        else onChange({ ratio });
+      }}
+    />
+  );
+}
+
 export function SplitPane(p: SplitPaneProps) {
   const { host, glyphs, images, sheet, split, revision, selection } = p;
   const scroller = useRef<HTMLDivElement>(null);
@@ -41,7 +92,6 @@ export function SplitPane(p: SplitPaneProps) {
     active: null,
   });
   const scale = PX_PER_PT * split.zoom;
-  const horizontal = split.orientation === 'horizontal';
   const cb = useRef(p);
   useEffect(() => {
     cb.current = p;
@@ -110,47 +160,9 @@ export function SplitPane(p: SplitPaneProps) {
     };
   }, [host, view, scale, revision, range.r0, range.c0, range.r1, range.c1, active.row, active.col]);
 
-  const total = () => {
-    const box = scroller.current?.parentElement?.parentElement?.getBoundingClientRect();
-    return box ?? null;
-  };
-
   return (
     <>
-      <div
-        role="separator"
-        aria-orientation={horizontal ? 'horizontal' : 'vertical'}
-        aria-label={p.labels.bar}
-        aria-valuenow={Math.round(split.ratio * 100)}
-        tabIndex={0}
-        data-testid="sheet-split-bar"
-        className={styles.splitBar}
-        data-orientation={split.orientation}
-        onDoubleClick={p.onRemove}
-        onKeyDown={(e) => {
-          const back = horizontal ? 'ArrowUp' : 'ArrowLeft';
-          const forth = horizontal ? 'ArrowDown' : 'ArrowRight';
-          const step = e.key === back ? -0.05 : e.key === forth ? 0.05 : 0;
-          if (!step) return;
-          e.preventDefault();
-          e.stopPropagation();
-          p.onChange({ ratio: split.ratio + step });
-        }}
-        onPointerDown={(e) => {
-          e.preventDefault();
-          e.currentTarget.setPointerCapture(e.pointerId);
-        }}
-        onPointerMove={(e) => {
-          if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
-          const box = total();
-          if (!box) return;
-          const ratio = horizontal
-            ? dragSplit(box.height, e.clientY - box.top)
-            : dragSplit(box.width, e.clientX - box.left);
-          if (ratio === null) p.onRemove();
-          else p.onChange({ ratio });
-        }}
-      />
+      <SplitBar split={split} label={p.labels.bar} onChange={p.onChange} onRemove={p.onRemove} />
       <div
         className={styles.splitPane}
         style={{ flex: `${1 - split.ratio} 1 0` }}

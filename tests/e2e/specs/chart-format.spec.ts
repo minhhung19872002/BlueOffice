@@ -151,7 +151,7 @@ test('BlueSheet: log axis with a fixed maximum, percentage labels, polynomial tr
     for (const want of [
       '<c:logBase val="10"/>',
       '<c:max val="1000"/>',
-      '<c:minorGridlines/>',
+      '<c:minorGridlines>',
       '<c:trendlineType val="poly"/><c:order val="3"/>',
       '<c:dispEq val="1"/>',
       '<c:errValType val="percentage"/><c:noEndCap val="0"/><c:val val="10"/>',

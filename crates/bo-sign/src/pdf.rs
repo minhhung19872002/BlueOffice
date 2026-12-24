@@ -27,6 +27,12 @@ pub struct SignOptions {
     pub time: SystemTime,
     /// Hex digits reserved for `/Contents` (CMS DER is half of that).
     pub reserve_hex: usize,
+    /// PDF only: sign the empty signature field of this fully qualified name instead of adding
+    /// one; the appearance goes into the field's own rectangle.
+    pub field: Option<String>,
+    /// PDF only: a certification signature (ISO 32000-1 §12.8.2.2 DocMDP) allowing 1 = no
+    /// changes, 2 = filling in forms and signing, 3 = also comments. First signature only.
+    pub certify: Option<u8>,
     /// OOXML only: the signature signs this signature line.
     pub signature_line: Option<crate::ooxml::SignatureLineSigning>,
 }
@@ -39,6 +45,8 @@ impl Default for SignOptions {
             location: None,
             time: SystemTime::now(),
             reserve_hex: 32_768,
+            field: None,
+            certify: None,
             signature_line: None,
         }
     }
@@ -346,6 +354,58 @@ impl<'a> PdfFile<'a> {
             .ok_or_else(|| malformed("trailer /Size"))
     }
 
+    /// The unsigned signature field `name` (`a.b.c`, §12.7.3.2) of the form: its object and,
+    /// when the widget is an object of its own, that one.
+    fn empty_signature_field(
+        &self,
+        catalog: &[(String, String)],
+        name: &str,
+    ) -> Result<(u32, Option<u32>)> {
+        let missing = || malformed("no empty signature field of this name");
+        let acro = match dict_get(catalog, "AcroForm") {
+            Some(v) => match parse_ref(v) {
+                Some((n, _)) => self.object_dict(n)?,
+                None => dict_entries(v.as_bytes())?,
+            },
+            None => return Err(missing()),
+        };
+        let mut open: Vec<(u32, String, bool)> = self
+            .ref_list(dict_get(&acro, "Fields").ok_or_else(missing)?)?
+            .into_iter()
+            .map(|n| (n, String::new(), false))
+            .collect();
+        let mut seen = std::collections::BTreeSet::new();
+        while let Some((n, prefix, sig)) = open.pop() {
+            if !seen.insert(n) {
+                continue;
+            }
+            let Ok(d) = self.object_dict(n) else {
+                continue;
+            };
+            let full = match dict_get(&d, "T").map(string_value) {
+                Some(t) if prefix.is_empty() => t,
+                Some(t) => format!("{prefix}.{t}"),
+                None => prefix,
+            };
+            // /FT is inherited (§12.7.3.1).
+            let sig = dict_get(&d, "FT").map_or(sig, |v| v.trim() == "/Sig");
+            let kids = match dict_get(&d, "Kids") {
+                Some(k) => self.ref_list(k)?,
+                None => Vec::new(),
+            };
+            if sig && full == name && dict_get(&d, "V").is_none() {
+                if dict_get(&d, "Rect").is_some() {
+                    return Ok((n, None));
+                }
+                if let Some(k) = kids.first() {
+                    return Ok((n, Some(*k)));
+                }
+            }
+            open.extend(kids.into_iter().map(|k| (k, full.clone(), sig)));
+        }
+        Err(missing())
+    }
+
     /// Page `index` of the page tree under `pages` (§7.7.3.2), counting leaves in order.
     fn nth_page(&self, pages: u32, index: usize) -> Result<u32> {
         let mut node = pages;
@@ -617,7 +677,27 @@ fn prepare_with(
             let _ = write!(head, " /{k} {}", text_string(v));
         }
     }
-    let (out, contents_start, signed) = prepare_field(pdf, head, opts.reserve_hex, visible)?;
+    if let Some(p) = opts.certify {
+        if pdf.windows(10).any(|w| w == b"/ByteRange") {
+            return Err(SignError::Unsupported(
+                "a signed document cannot be certified: certification is its first signature"
+                    .into(),
+            ));
+        }
+        // Signature reference dictionary (§12.8.1, Tables 253 and 254).
+        let _ = write!(
+            head,
+            " /Reference [<< /Type /SigRef /TransformMethod /DocMDP /TransformParams << /Type /TransformParams /P {} /V /1.2 >> >>]",
+            p.clamp(1, 3)
+        );
+    }
+    let (out, contents_start, signed) = prepare_field(
+        pdf,
+        head,
+        opts.reserve_hex,
+        visible,
+        (opts.field.as_deref(), opts.certify.is_some()),
+    )?;
     let cms = PreparedCms::detached(&sha256(&signed), cert_der, chain)?;
     Ok(PreparedPdf {
         out,
@@ -636,8 +716,13 @@ fn prepare_field(
     sig_head: String,
     reserve_hex: usize,
     visible: Option<&VisibleSignature>,
+    (field, certify): (Option<&str>, bool),
 ) -> Result<(Vec<u8>, usize, Vec<u8>)> {
     let file = PdfFile::parse(pdf)?;
+    if dict_get(&file.trailer, "Encrypt").is_some() {
+        // The new strings and streams would have to be encrypted (§7.6.1).
+        return Err(SignError::Unsupported("the document is encrypted".into()));
+    }
     let root = dict_get(&file.trailer, "Root")
         .and_then(parse_ref)
         .ok_or_else(|| malformed("trailer /Root"))?
@@ -652,6 +737,10 @@ fn prepare_field(
         None => file.first_page(pages)?,
     };
     let mut page_dict = file.object_dict(page)?;
+    let existing = match field {
+        Some(name) => Some(file.empty_signature_field(&catalog, name)?),
+        None => None,
+    };
 
     let size = file.size()?;
     let sig_num = size;
@@ -708,11 +797,20 @@ fn prepare_field(
         }
         None => ("[0 0 0 0]".to_owned(), String::new()),
     };
+    let ap_ref = ap.trim_start_matches(" /AP ").to_owned();
     let widget = format!(
         "<< /Type /Annot /Subtype /Widget /FT /Sig /F 132 /Rect {rect}{ap} /T {} /V {sig_num} 0 R /P {page} 0 R >>",
         text_string(&format!("Signature{}", field_count + 1))
     );
 
+    if certify {
+        // §12.8.4, Table 258: the permissions dictionary names the certification signature.
+        dict_set(
+            &mut catalog,
+            "Perms",
+            format!("<< /DocMDP {sig_num} 0 R >>"),
+        );
+    }
     // Page /Annots += widget.
     let annots = match dict_get(&page_dict, "Annots") {
         None => String::new(),
@@ -743,8 +841,10 @@ fn prepare_field(
             None => v.to_owned(),
         },
     };
-    let inner = fields.trim().trim_start_matches('[').trim_end_matches(']');
-    dict_set(&mut acro, "Fields", format!("[{inner} {widget_num} 0 R]"));
+    if existing.is_none() {
+        let inner = fields.trim().trim_start_matches('[').trim_end_matches(']');
+        dict_set(&mut acro, "Fields", format!("[{inner} {widget_num} 0 R]"));
+    }
     dict_set(&mut acro, "SigFlags", "3".into());
     if let Some(n) = acro_num {
         new_objects.push((n, dict_to_string(&acro)));
@@ -755,8 +855,28 @@ fn prepare_field(
         dict_set(&mut catalog, "AcroForm", format!("{n} 0 R"));
     }
     new_objects.push((root, dict_to_string(&catalog)));
-    new_objects.push((page, dict_to_string(&page_dict)));
-    new_objects.push((widget_num, widget));
+    if let Some((field_num, kid)) = existing {
+        // The field takes the value; its widget (often the same object) the look.
+        let mut dict = file.object_dict(field_num)?;
+        dict_set(&mut dict, "V", format!("{sig_num} 0 R"));
+        let look = |d: &mut Vec<(String, String)>| {
+            if visible.is_some() {
+                dict_set(d, "AP", ap_ref.clone());
+            }
+            dict_set(d, "F", "132".into());
+        };
+        if let Some(k) = kid {
+            let mut w = file.object_dict(k)?;
+            look(&mut w);
+            new_objects.push((k, dict_to_string(&w)));
+        } else {
+            look(&mut dict);
+        }
+        new_objects.push((field_num, dict_to_string(&dict)));
+    } else {
+        new_objects.push((page, dict_to_string(&page_dict)));
+        new_objects.push((widget_num, widget));
+    }
 
     let mut sig = sig_head;
     sig.push_str(" /Contents <");
@@ -834,7 +954,8 @@ pub fn add_document_timestamp(pdf: &[u8], client: &dyn TimestampClient) -> Resul
     let head = format!(
         "<< /Type /DocTimeStamp /Filter /Adobe.PPKLite /SubFilter /ETSI.RFC3161 /ByteRange {BYTE_RANGE_PLACEHOLDER}"
     );
-    let (mut out, contents_start, signed) = prepare_field(pdf, head, reserve_hex, None)?;
+    let (mut out, contents_start, signed) =
+        prepare_field(pdf, head, reserve_hex, None, (None, false))?;
     let token = timestamp::timestamp(client, &signed, timestamp::fresh_nonce(&signed))?;
     let hex: String = token.iter().fold(String::new(), |mut s, b| {
         let _ = write!(s, "{b:02X}");
@@ -848,6 +969,54 @@ pub fn add_document_timestamp(pdf: &[u8], client: &dyn TimestampClient) -> Resul
     }
     out[contents_start + 1..contents_start + 1 + hex.len()].copy_from_slice(hex.as_bytes());
     Ok(out)
+}
+
+/// Characters of a PDF text string token (ISO 32000-1 §7.9.2.2): literal or hexadecimal, in
+/// UTF-16BE with a byte order mark or byte per character.
+fn string_value(token: &str) -> String {
+    let t = token.trim();
+    let bytes: Vec<u8> = if let Some(hex) = t.strip_prefix('<').and_then(|h| h.strip_suffix('>')) {
+        let digits: Vec<u8> = hex
+            .chars()
+            .filter_map(|c| c.to_digit(16).and_then(|d| u8::try_from(d).ok()))
+            .collect();
+        digits
+            .chunks(2)
+            .map(|c| c[0] * 16 + c.get(1).copied().unwrap_or(0))
+            .collect()
+    } else {
+        let body = t
+            .strip_prefix('(')
+            .and_then(|b| b.strip_suffix(')'))
+            .unwrap_or(t);
+        let mut out = Vec::new();
+        let mut it = body.bytes();
+        while let Some(b) = it.next() {
+            // The escapes a field name can need: `\(`, `\)` and `\\` (§7.3.4.2).
+            out.push(if b == b'\\' {
+                it.next().unwrap_or(b)
+            } else {
+                b
+            });
+        }
+        out
+    };
+    if let Some(u) = bytes.strip_prefix(&[0xFE, 0xFF]) {
+        let units: Vec<u16> = u
+            .chunks_exact(2)
+            .map(|c| u16::from_be_bytes([c[0], c[1]]))
+            .collect();
+        String::from_utf16_lossy(&units)
+    } else {
+        String::from_utf8_lossy(&bytes).into_owned()
+    }
+}
+
+/// `pdf` can take a signature as it stands: a classic cross-reference table, not encrypted.
+/// Otherwise it has to be written again first (which only an unsigned document may be).
+#[must_use]
+pub fn can_sign(pdf: &[u8]) -> bool {
+    PdfFile::parse(pdf).is_ok_and(|f| dict_get(&f.trailer, "Encrypt").is_none())
 }
 
 fn count_sig_fields(file: &PdfFile<'_>, catalog: &[(String, String)]) -> usize {
@@ -876,6 +1045,8 @@ pub struct PdfSignature {
     /// End of the bytes the signature covers (its revision): a later document
     /// time-stamp covering it ends further.
     pub covered_end: usize,
+    /// A certification signature (DocMDP, ISO 32000-1 §12.8.2.2).
+    pub certified: bool,
 }
 
 /// Verifies every `/ByteRange` signature in `pdf` (digest + RSA, and the
@@ -893,6 +1064,7 @@ pub fn verify_pdf(pdf: &[u8]) -> Result<Vec<PdfSignature>> {
             covers_whole_file: whole,
             only_validation_data_after: !whole && only_validation_data_after(pdf, f.end),
             covered_end: f.end,
+            certified: f.certified,
         });
     }
     Ok(out)
@@ -937,6 +1109,7 @@ struct ByteRangeField {
     signed: Vec<u8>,
     end: usize,
     doc_timestamp: bool,
+    certified: bool,
 }
 
 fn byte_range_fields(pdf: &[u8]) -> Result<Vec<ByteRangeField>> {
@@ -955,6 +1128,7 @@ fn byte_range_fields(pdf: &[u8]) -> Result<Vec<ByteRangeField>> {
         let region = &pdf[obj_start..obj_end];
         let has = |pat: &[u8]| region.windows(pat.len()).any(|w| w == pat);
         let doc_timestamp = has(b"/ETSI.RFC3161") || has(b"/DocTimeStamp");
+        let certified = has(b"/DocMDP");
         let end = value_end(pdf, at, 0)?;
         let arr = String::from_utf8_lossy(&pdf[at..end]);
         let nums: Vec<usize> = arr
@@ -990,6 +1164,7 @@ fn byte_range_fields(pdf: &[u8]) -> Result<Vec<ByteRangeField>> {
             signed,
             end: c + len,
             doc_timestamp,
+            certified,
         });
     }
     Ok(out)

@@ -177,6 +177,9 @@ impl EditorWindow {
         if !checks.is_empty() {
             d = d.with_checks(checks);
         }
+        if matches!(what, More2Ask::Restrict) {
+            d = d.with_secret(&[0]);
+        }
         d.layout(
             &crate::editor_window::Estimate,
             self.window_size(),

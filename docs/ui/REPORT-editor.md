@@ -931,3 +931,27 @@ Số đo của bản đối chiếu lấy bằng thông điệp gửi riêng và
 - **Full Check**: "Không áp dụng" khi tệp không có bảng, hình, danh sách, trường, chú thích… (trước đây ghi đạt).
 - **Thẻ của PDF xuất ra**: bộ xuất dùng chung (`bo_engine::pdf_export`, `bo-pdf`) nay tách số / dấu đầu dòng thành `Lbl` (trước nằm trong `LBody`), danh sách
   con nằm trong `LBody` của mục cha. From Web Page: hàng đầu toàn `<th>` là hàng tiêu đề, nên bảng có Table / TR / TH / TD.
+
+## Vòng 24 (2026-12-24): lưu thành PDF/A, Setup Assistant, thử lại các mục còn nợ
+
+- **Preflight › Standards › PDF/A**: lưu bản sao thành PDF/A-2b hoặc 3b. Ghi metadata từ thuộc tính, output intent sRGB, mã định danh; nhúng
+  Liberation / Tinos cho Helvetica, Arial, Times, Courier khi độ rộng khớp. Gặp thứ không chuyển trung thực được (font khác chưa nhúng, mật
+  khẩu, chữ ký, script, màu không có profile…) thì liệt kê và không ghi tệp. Chỉ ghi lời khai PDF/A khi qua hết kiểm tra của ta, rồi kiểm lại
+  trên byte cuối cùng. Không có PDF/A-1. Một tệp mẫu một trang lưu ra 2b: phép kiểm PDF/A-2b của bản đối chiếu báo "No problems found";
+  chưa thử tệp thật nào khác, chưa kiểm 3b bằng công cụ ngoài.
+- **Setup Assistant**: chữ không khử răng cưa, luôn hiện con trỏ chữ, hỏi Reading Option trước khi đọc tài liệu không có thẻ.
+- **Autotag Report**: mỗi mục có gợi ý "What to do" bằng lời của ta.
+- Lỗi chỉ thấy khi mở ứng dụng, đã sửa kèm test: Read Current Page chọn từ menu đọc luôn, bỏ qua câu hỏi cho tài liệu không có thẻ (test cũ
+  gọi thẳng lệnh nên không thấy); gợi ý trong Autotag Report bị vẽ thành ba kiểu chữ trong một câu.
+- Tệp không chuyển được (font Papyrus chưa nhúng, có script): ứng dụng báo "Not saved" kèm hai lý do, không mở hộp lưu.
+- Đã thử trong ứng dụng, đúng: gộp ô, kiểu Form Field, ô Decorative, màu trường bắt buộc, mũi tên Set Alternate Text với hai hình, Enter =
+  Next, Undo sau "Analyze and fix".
+- Dấu Sign Here đổi xanh `#188271` để chữ trắng đủ tương phản (4,70 thay vì 4,24).
+
+## Vòng 25 (2026-12-24): ký số chung với BlueReader, nhóm thẻ, đóng khi Preflight đang mở
+
+- **Protect › Sign & Certify** dùng chung mã với BlueReader (chi tiết ở `REPORT-reader.md`, vòng 25): Digital IDs, Trusted Certificates, ký vào ô chữ ký
+  có sẵn, Certify. Hộp ký cũ của BlueEditor đã bỏ, không còn hai bản.
+- **Nhóm thẻ** ngang / dọc, menu chuột phải trên thẻ, Print All Tabs. Đóng nhiều thẻ thì hỏi lưu lần lượt từng tệp đã sửa.
+- **Đóng cửa sổ khi Preflight đang mở**: Preflight đóng rồi cửa sổ đóng như thường (hỏi lưu nếu cần). Hộp thoại khác thì nhấp nháy thanh tiêu đề.
+- Activate Read chỉ có ở BlueReader.

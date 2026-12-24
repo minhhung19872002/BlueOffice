@@ -244,7 +244,11 @@ impl ReaderWindow {
             self.ten.read_at = local_now();
         }
         if self.ten.read_for != Some(key) {
-            self.ten.notes = doc.popup_notes();
+            self.ten.notes = if t.view.hide_comments {
+                Vec::new()
+            } else {
+                doc.popup_notes()
+            };
             self.ten.read_for = Some(key);
         }
     }
@@ -1186,4 +1190,12 @@ fn see_through14(c: Rgba) -> Rgba {
             .round() as u8
     };
     Rgba(f(c.0), f(c.1), f(c.2), (A * 255.0).round() as u8)
+}
+
+impl ReaderWindow {
+    /// The notes are read again before the next frame (comments shown or hidden, round 24).
+    pub(crate) fn forget_notes24(&mut self) {
+        self.ten.read_for = None;
+        self.refresh10();
+    }
 }

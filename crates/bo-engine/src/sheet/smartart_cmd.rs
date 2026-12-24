@@ -107,6 +107,19 @@ pub enum SmartArtCommand {
         /// 0-based index of the diagram in the sheet.
         index: usize,
     },
+    /// Picture Layout: the pictures `indexes` become a SmartArt with one node each (`text` is
+    /// what stands in the place of the captions), where the first one was; one undo step. The
+    /// result is that of `insertSmartArt`.
+    PicturesToSmartArt {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// 0-based indexes of the pictures among the objects of the sheet.
+        indexes: Vec<usize>,
+        /// Picture layout (`picture` | `pictureStrip`).
+        layout: String,
+        /// Caption to start with.
+        text: String,
+    },
     /// The shape of diagram `index` under point (`x`, `y`) — shares (0..1) of its frame — or,
     /// with `node`, that node's text box: the result is `{ node, text, x, y, w, h }` (box in
     /// shares of the frame) or `null`.
@@ -158,6 +171,7 @@ impl SmartArtCommand {
             "moveSmartArt",
             "deleteSmartArt",
             "smartArtToShapes",
+            "picturesToSmartArt",
             "smartArtPreviews",
             "smartArtNodeAt",
         ];
@@ -176,6 +190,7 @@ impl SmartArtCommand {
             | SmartArtCommand::MoveSmartArt { sheet, .. }
             | SmartArtCommand::DeleteSmartArt { sheet, .. }
             | SmartArtCommand::SmartArtToShapes { sheet, .. }
+            | SmartArtCommand::PicturesToSmartArt { sheet, .. }
             | SmartArtCommand::SmartArtNodeAt { sheet, .. } => *sheet,
             SmartArtCommand::SmartArtPreviews { .. } => 0,
         }
@@ -198,6 +213,21 @@ fn look(base: Look, colors: Option<&str>, style: Option<&str>) -> Result<Look> {
 
 fn cell([r, c]: [u32; 2]) -> CellRef {
     CellRef::new(r.min(MAX_ROWS - 1), c.min(MAX_COLS - 1))
+}
+
+/// A picture as the `data:` URL a node takes: PNG and JPEG as they are, others as PNG.
+fn data_url(bytes: &[u8]) -> Option<String> {
+    use base64::Engine as _;
+    let b64 = &base64::engine::general_purpose::STANDARD;
+    if bytes.starts_with(&[0xFF, 0xD8]) {
+        return Some(format!("data:image/jpeg;base64,{}", b64.encode(bytes)));
+    }
+    let png = if bytes.starts_with(b"\x89PNG") {
+        bytes.to_vec()
+    } else {
+        bo_raster::transcode_to_png(bytes)?
+    };
+    Some(format!("data:image/png;base64,{}", b64.encode(png)))
 }
 
 /// Anchor cells at least one cell wide and tall.
@@ -425,6 +455,49 @@ fn diagram_xml(
 }
 
 impl SheetEngine {
+    /// Picture Layout: see [`SmartArtCommand::PicturesToSmartArt`].
+    fn pictures_to_smartart(
+        &mut self,
+        sheet: usize,
+        mut indexes: Vec<usize>,
+        layout: &str,
+        text: &str,
+    ) -> Result<Value> {
+        indexes.sort_unstable();
+        indexes.dedup();
+        let wb = self.wb()?;
+        let ws = &wb.sheets[sheet];
+        let mut items = Vec::new();
+        let (mut from, mut to) = (None::<CellRef>, CellRef::new(0, 0));
+        for &i in &indexes {
+            let g = ws
+                .shape_groups
+                .get(i)
+                .ok_or_else(|| bad("no such object"))?;
+            let picture = super::shape_format::picture_part(&g.grp_sp)
+                .and_then(|part| image_bytes(wb, &part))
+                .and_then(data_url)
+                .ok_or_else(|| bad("no such picture"))?;
+            items.push(json!({ "text": text, "picture": picture }));
+            from.get_or_insert(g.from);
+            let end = g.to.unwrap_or(g.from);
+            to = CellRef::new(to.row.max(end.row), to.col.max(end.col));
+        }
+        let from = from.ok_or_else(|| bad("no such object"))?;
+        // Room for the captions beside or under the pictures.
+        let to = [to.row.max(from.row + 10), to.col.max(from.col + 5)];
+        let insert = json!({
+            "cmd": "insertSmartArt", "sheet": sheet, "layout": layout, "items": items,
+            "from": [from.row, from.col], "to": to,
+        });
+        let out = self.one_step(|e| {
+            let out = e.exec_json(&insert.to_string())?;
+            e.delete_shapes(sheet, &indexes)?;
+            Ok(out)
+        })?;
+        serde_json::from_str(&out).map_err(|e| bad(e.to_string()))
+    }
+
     /// Frame size (EMU) of the cells `from` … `to`.
     fn frame_emu(&mut self, sheet: usize, from: CellRef, to: CellRef) -> Result<(i64, i64)> {
         let g = self.geometry(sheet)?;
@@ -564,6 +637,12 @@ impl SheetEngine {
                     "smartArt": info_json(wb, index, &wb.sheets[sheet].diagrams[index]),
                 }))
             }
+            SmartArtCommand::PicturesToSmartArt {
+                indexes,
+                layout,
+                text,
+                ..
+            } => self.pictures_to_smartart(sheet, indexes, &layout, &text),
             SmartArtCommand::SetSmartArt {
                 index,
                 layout,

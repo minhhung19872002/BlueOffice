@@ -8,6 +8,7 @@
  */
 
 import type { InspectFix, InspectReport, InspectCommand } from './inspect';
+import type { ReplaceResult } from './saveTarget';
 import type { FindResult, FormatMark, OutlineItem, ViewCommand } from './views';
 import type { SignatureLineCommand, SignatureLineImages, SignatureLineInfo } from './sigline';
 import type { CharAdvanced, CharAdvancedPatch, RubySpec } from './charfx';
@@ -3633,6 +3634,11 @@ export interface FileAccess {
   openFiles?(accept: string[]): Promise<OpenedFile[]>;
   /** Save bytes; returns the saved path/name or `null` when cancelled. */
   saveFile(bytes: Uint8Array, suggestedName: string, mime: string): Promise<string | null>;
+  /**
+   * Desktop: write over a file this window opened or saved, without asking. Absent where
+   * the host cannot write to a known place (web downloads).
+   */
+  replaceFile?(path: string, bytes: Uint8Array): Promise<ReplaceResult>;
   /** Desktop: read a file by its absolute path (recent files). */
   openPath?(path: string): Promise<OpenedFile>;
 }
@@ -3656,6 +3662,9 @@ export interface StoredDocument {
 export interface DocumentStorage {
   readonly id: string;
   open(ref?: DocumentRef): Promise<StoredDocument | null>;
+  /** The stored document of a file handed over by the system (double click, recent files). */
+  adopt?(file: OpenedFile): StoredDocument | null;
+  /** Saves to the document's place; `FileSaveError` when that did not happen. */
   save(doc: StoredDocument, bytes: Uint8Array): Promise<StoredDocument>;
   saveAs(name: string, bytes: Uint8Array): Promise<StoredDocument | null>;
 }

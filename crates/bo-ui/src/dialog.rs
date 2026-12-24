@@ -67,6 +67,19 @@ struct Field {
     tab: usize,
     /// A drop-down list: its values (the value is one of them; `dialog_caption7`).
     choices: Vec<String>,
+    /// A password: shown as dots.
+    secret: bool,
+}
+
+impl Field {
+    /// The first `n` characters as shown.
+    fn shown(&self, n: usize) -> String {
+        if self.secret {
+            "•".repeat(n)
+        } else {
+            self.value.iter().take(n).collect()
+        }
+    }
 }
 
 #[derive(Clone, Copy, Default)]
@@ -133,6 +146,7 @@ impl Dialog {
                         check: None,
                         tab: 0,
                         choices: Vec::new(),
+                        secret: false,
                     }
                 })
                 .collect(),
@@ -163,6 +177,17 @@ impl Dialog {
         self.tabs = labels.into_iter().map(|l| (l, R::default())).collect();
         self.tab = 0;
         self.focus = self.fields.iter().position(|f| f.tab == 0).unwrap_or(0);
+        self
+    }
+
+    /// Show the text of these fields as dots (passwords).
+    #[must_use]
+    pub fn with_secret(mut self, fields: &[usize]) -> Self {
+        for i in fields {
+            if let Some(f) = self.fields.get_mut(*i) {
+                f.secret = true;
+            }
+        }
         self
     }
 
@@ -198,6 +223,7 @@ impl Dialog {
                 check: Some(on),
                 tab: 0,
                 choices: Vec::new(),
+                secret: false,
             });
         }
         self
@@ -344,7 +370,7 @@ impl Dialog {
         // Caret offsets, keeping the caret inside the box.
         let inner = (w - self.px(40.0) - self.px(16.0)).max(1.0);
         for f in &mut self.fields {
-            let before: String = f.value[..f.caret].iter().collect();
+            let before = f.shown(f.caret);
             f.caret_x = m.measure(&before, style).0;
             if f.caret_x - f.scroll_x > inner {
                 f.scroll_x = f.caret_x - inner;
@@ -594,7 +620,7 @@ impl Dialog {
             p.fill_rect(r.x + 1.0, r.y + 1.0, r.w - 2.0, r.h - 2.0, t.surface);
             let tx = r.x + self.px(8.0);
             p.push_clip(r.x + 1.0, r.y + 1.0, r.w - 2.0, r.h - 2.0);
-            let value: String = field.value.iter().collect();
+            let value = field.shown(field.value.len());
             p.text(
                 &value,
                 tx - field.scroll_x,

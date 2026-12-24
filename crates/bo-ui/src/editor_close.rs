@@ -3,6 +3,8 @@
 //! Cancel. It covers the tab's close button, Ctrl+W, File › Close and the window's close
 //! button (each changed document in turn).
 use crate::dialog::DialogButton;
+use crate::editor_check18::Dlg18;
+use crate::editor_dlg8::FormWhat;
 use crate::editor_window::{inside, EditorWindow};
 use crate::reader_window::rounded;
 use crate::reader_window::ReaderRequest;
@@ -212,6 +214,17 @@ impl EditorWindow {
         if !self.leave_tags20() {
             return false;
         }
+        // Preflight holds nothing that could be lost: it closes with the window. Any other
+        // dialog has to be answered first and flashes, as the reference's.
+        if matches!(
+            self.form8.last(),
+            Some((_, FormWhat::C18(Dlg18::Preflight)))
+        ) {
+            self.form8.pop();
+        }
+        if let Some((f, _)) = self.form8.last_mut() {
+            f.flash = 5;
+        }
         if self.dialog_open() || self.close_box.is_some() || self.r.typing_dialog20() {
             return false;
         }
@@ -223,6 +236,28 @@ impl EditorWindow {
             self.keep_place20(i);
         }
         true
+    }
+
+    /// Close All / Others / Left / Right of the tab menu: the next tab, once the question about
+    /// the one before is answered. Cancel (or a save that did not happen) ends it.
+    pub(crate) fn close_next25(&mut self) {
+        if self.close_box.is_some() || self.close_after_save.is_some() {
+            return;
+        }
+        if let Some(key) = self.closing25.take() {
+            if self.r.key_of25(key).is_some() {
+                self.r.stop_closing25();
+                return;
+            }
+        }
+        while let Some(i) = self.r.next_closing25() {
+            let key = self.r.tab_key25(i);
+            self.close_tab_command(&format!("ed.closeTab.{i}"));
+            if self.close_box.is_some() {
+                self.closing25 = key;
+                return;
+            }
+        }
     }
 
     fn ask_close(&mut self, what: Closing) {

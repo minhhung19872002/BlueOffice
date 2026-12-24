@@ -231,7 +231,6 @@ impl ReaderWindow {
                 let r = self.control_rect("menu.formSettings").unwrap_or([0.0; 4]);
                 self.menu = Some((self.reader_menu(items, r), "menu.formSettings"));
             }
-            "prot.validate" => self.validate_signatures(),
             "menu.commentSort" => {
                 let items = [
                     "pdfComment.sortPage",
@@ -372,37 +371,6 @@ impl ReaderWindow {
             name: format!("{stem}.csv"),
             bytes: csv.into_bytes(),
         });
-    }
-
-    /// Verify the document's signatures (read-only) and show the result.
-    fn validate_signatures(&mut self) {
-        let Some(t) = self.tabs.get(self.active) else {
-            return;
-        };
-        let lines = match bo_sign::pdf::verify_pdf(t.view.doc().bytes()) {
-            Ok(sigs) if sigs.is_empty() => vec![self.t("pdfProtect.noSignatures")],
-            Ok(sigs) => sigs
-                .iter()
-                .enumerate()
-                .map(|(k, s)| {
-                    let state = if s.covers_whole_file || s.only_validation_data_after {
-                        self.t("pdfProtect.valid")
-                    } else {
-                        self.t("pdfProtect.changedAfter")
-                    };
-                    format!("{}. {} — {state}", k + 1, s.signer.subject)
-                })
-                .collect(),
-            Err(e) => vec![format!("{}: {e}", self.t("pdfProtect.invalid"))],
-        };
-        let d = Dialog::new(
-            DialogKind::WordCount,
-            self.t("pdfProtect.validate"),
-            Vec::new(),
-            vec![(self.t("pdfReader.ok"), DialogButton::Ok)],
-            lines,
-        );
-        self.dialog = Some((d, None));
     }
 
     /// Input of the additions first: `Some(redraw)` when handled.

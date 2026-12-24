@@ -7,6 +7,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { emit, listen } from '@tauri-apps/api/event';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { BrowserClipboard, FileAccessStorage, LocalPreferences, LocalRecentFiles } from '../shared';
+import type { ReplaceResult } from '../saveTarget';
 import { DesktopDisplays } from './displays';
 import type {
   CollabChange,
@@ -292,6 +293,11 @@ export class DesktopFileAccess implements FileAccess {
   async saveFile(bytes: Uint8Array, suggestedName: string): Promise<string | null> {
     return this.call<string | null>('save_file', bytes, {
       headers: { 'x-file-name': encodeURIComponent(suggestedName) },
+    });
+  }
+  async replaceFile(path: string, bytes: Uint8Array): Promise<ReplaceResult> {
+    return this.call<ReplaceResult>('replace_file', bytes, {
+      headers: { 'x-file-path': encodeURIComponent(path) },
     });
   }
   async openPath(path: string): Promise<OpenedFile> {

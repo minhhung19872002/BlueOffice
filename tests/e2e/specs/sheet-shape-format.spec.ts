@@ -115,7 +115,7 @@ test('a picture takes a style, a border and a size on Picture Format', async ({ 
     .toBe(1);
   await expect(tab(page, 'shapeFormat')).toHaveCount(0);
   await tab(page, 'pictureFormat').click();
-  await expect(page.locator('[data-testid^="picture.quickStyles-menu-strip-"]')).toHaveCount(5);
+  await expect(page.locator('[data-testid^="picture.quickStyles-menu-strip-"]')).toHaveCount(7);
   // Artistic Effects draws the picture with each effect.
   await menu(page, 'picture.artistic').click();
   await expect(
@@ -165,6 +165,15 @@ test('a picture takes a style, a border and a size on Picture Format', async ({ 
   await expect(page.getByTestId('format-page-picture')).toBeVisible();
   await page.keyboard.press('Control+z');
 
+  // Picture Layout: a diagram with the picture and a place for its caption, one undo step.
+  await tab(page, 'pictureFormat').click();
+  await menu(page, 'picture.layout').click();
+  await page.locator('[data-picture-layout="pictureStrip"]').click();
+  await expect(page.getByTestId('smartart-selection')).toHaveCount(1);
+  await expect(tab(page, 'pictureFormat')).toHaveCount(0);
+  await page.keyboard.press('Control+z');
+  await expect(page.getByTestId('smartart-selection')).toHaveCount(0);
+
   // The pages have it too, not a grey stand-in.
   await tab(page, 'view').click();
   await command(page, 'view.pageLayout').click();
@@ -181,4 +190,22 @@ test('a picture takes a style, a border and a size on Picture Format', async ({ 
     )
     .toBe(true);
   expect(errors).toEqual([]);
+});
+
+test('WordArt is put in the middle of the view', async ({ page }) => {
+  await tab(page, 'insert').click();
+  await menu(page, 'insert.wordArtMenu').click();
+  await expect(
+    page.locator('[data-testid="word-art"] [data-command^="insert.wordArt."]'),
+  ).toHaveCount(20);
+  await command(page, 'insert.wordArt.1').click();
+  await expect(frame(page)).toHaveCount(1);
+  const c = (await page.getByTestId('sheet-canvas').boundingBox())!;
+  const b = (await frame(page).boundingBox())!;
+  expect(Math.abs(b.x + b.width / 2 - c.x - c.width / 2)).toBeLessThan(3);
+  expect(Math.abs(b.y + b.height / 2 - c.y - c.height / 2)).toBeLessThan(3);
+  await expect.poll(() => painted(page, [47, 111, 181])).toBe(true);
+  // One step.
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => painted(page, [47, 111, 181])).toBe(false);
 });

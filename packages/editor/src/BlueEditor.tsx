@@ -39,6 +39,7 @@ import type {
   SigningDefaults,
   SignRequest,
   SpellInfo,
+  DocInfo,
   StoredDocument,
   TableEdit,
   VbaProjectInfo,
@@ -46,7 +47,10 @@ import type {
 } from '@blueoffice/platform';
 import {
   BLOCK_STORE_KEY,
+  FileSaveError,
   PASSWORD_REQUIRED,
+  replaceMessage,
+  sameType,
   blocksOfGroup,
   SPLIT_DEFAULT,
   SPLIT_MIN,
@@ -971,9 +975,30 @@ function EditorInner({
     if (store.getState().recovery.length > 0) void offerCopies();
   }, [store, offerCopies]);
 
+  /** The name typed in the file dialog; the engine keeps the one it opened with. */
+  const savedName = useRef<{ engine: string; shown: string } | null>(null);
+  const engineName = useRef('');
+  const shownInfo = useCallback((info: DocInfo): DocInfo => {
+    engineName.current = info.name;
+    const n = savedName.current;
+    return n && n.engine === info.name ? { ...info, name: n.shown } : info;
+  }, []);
+  const showSavedName = useCallback(
+    (name: string) => {
+      const doc = store.getState().doc;
+      if (!doc || doc.name === name) return;
+      savedName.current = { engine: engineName.current, shown: name };
+      store.setState({ doc: { ...doc, name } });
+      platform.window.setTitle(`${name} — ${t('app.doc')}`);
+    },
+    [platform, store, t],
+  );
+
   /** Show a freshly loaded document and fetch its editing state. */
   const loaded = useCallback(
     async (info: Awaited<ReturnType<Platform['engine']['open']>>) => {
+      savedName.current = null;
+      engineName.current = info.name;
       // A document left without saving: its copy stays and is offered.
       if (slots.next()) void offerCopies();
       store.setState({
@@ -1033,7 +1058,8 @@ function EditorInner({
           };
         });
         templateFile.current = plan.variant?.template ? file : null;
-        stored.current = plan.fromTemplate ? null : (doc ?? null);
+        // A file given by the system (double click, recent files) is saved in its place too.
+        stored.current = plan.fromTemplate ? null : (doc ?? platform.storage.adopt?.(file) ?? null);
         savedOdt.current = false;
         openedBytes.current = file.bytes;
         // Another document: its blocks (keys `doc:N`) are not the previous one's.
@@ -1343,7 +1369,7 @@ function EditorInner({
         });
         store.setState({
           edit: r,
-          doc: r.info,
+          doc: shownInfo(r.info),
           ...(r.outline ? { outline: r.outline } : {}),
           ...(r.dirty.length ? { layoutVersion: store.getState().layoutVersion + 1 } : {}),
           ...(r.review ? { review: r.review } : {}),
@@ -1449,6 +1475,7 @@ function EditorInner({
     slots,
     offerCopies,
     onFocusCopies,
+    shownInfo,
   ]);
 
   const startedBlank = useRef(false);
@@ -1895,18 +1922,28 @@ function EditorInner({
           // documents, templates and macro-enabled files keep their type (CORE-FMT-001).
           name = saveName(s.doc.name, s.doc.variant, 'docx');
         }
-        const sameFormat =
-          !!stored.current && stored.current.ref.name.toLowerCase() === name.toLowerCase();
-        const doc =
-          stored.current && !as && sameFormat
-            ? await platform.storage.save(stored.current, bytes)
-            : await platform.storage.saveAs(name, bytes);
+        let doc: StoredDocument | null = null;
+        if (stored.current && !as && sameType(stored.current.ref.name, name)) {
+          try {
+            doc = await platform.storage.save(stored.current, bytes);
+          } catch (e) {
+            if (!(e instanceof FileSaveError)) throw e;
+            if (e.reason === 'cancelled') {
+              store.setState({ status: { kind: 'idle' } });
+              return;
+            }
+            // Not written: say why, then ask for a place.
+            store.setState({ status: { kind: 'info', key: replaceMessage(e.reason) } });
+          }
+        }
+        doc ??= await platform.storage.saveAs(name, bytes);
         if (!doc) {
           store.setState({ status: { kind: 'idle' } });
           return;
         }
         stored.current = doc;
         savedOdt.current = odt;
+        showSavedName(doc.ref.name);
         await platform.engine.markSaved();
         await slots.drop();
         await controller.current?.run({ cmd: 'state' });
@@ -4541,6 +4578,7 @@ function EditorInner({
     aiLink,
     armDraw,
     slots,
+    showSavedName,
   ]);
   useEffect(() => {
     registryRef.current = registry;

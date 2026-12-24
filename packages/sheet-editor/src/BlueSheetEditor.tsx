@@ -5,6 +5,8 @@ import {
   registerShapeFormat,
   shapeLabel,
   shapesDrop,
+  WordArtHub,
+  wordArtDrop,
   useShapeFormat,
   type ShapeFormatState,
 } from './shapeTabs';
@@ -83,6 +85,8 @@ import type {
 import {
   ARRAY_PART,
   PASSWORD_REQUIRED,
+  SaveFile,
+  replaceMessage,
   SECURITY_ERRORS,
   SHEET_PROTECTED,
   THEME_MIME,
@@ -167,7 +171,7 @@ import {
   Check,
   X,
 } from 'lucide-react';
-import { SplitPane } from './SplitPane';
+import { SplitBar, SplitPane } from './SplitPane';
 import {
   freezeFromSplit,
   splitAtCell,
@@ -178,6 +182,7 @@ import {
 import { recordSheetHost, ScriptPane, ScriptRecorder, sheetScriptHost } from '@blueoffice/script';
 import { sheetSelection, useAddins } from '@blueoffice/addins';
 import {
+  Fragment,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -369,7 +374,12 @@ import {
   sheetMediaSource,
 } from './cellMedia';
 import { SHEET_LESSONS } from './lessons';
-import type { CellMediaState, DocProperties, VbaProjectInfo } from '@blueoffice/platform';
+import type {
+  CellMediaState,
+  DocProperties,
+  SlideEditResult,
+  VbaProjectInfo,
+} from '@blueoffice/platform';
 import { CfManagerDialog } from './cfRules';
 import {
   CfDialog,
@@ -1284,13 +1294,15 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
   const [trainingOpen, setTrainingOpen] = useState(false);
   useCommandSearchShortcut(() => setSearchOpen(true));
   const load = useCallback(
-    async (start: () => Promise<WorkbookInfo>, name: string) => {
+    async (start: () => Promise<WorkbookInfo>, name: string): Promise<boolean> => {
       const ticket = loadTicket.next();
       try {
         await null;
         setLoading(true);
         const wb = await start();
-        if (loadTicket.isLatest(ticket)) loaded(wb, name);
+        const latest = loadTicket.isLatest(ticket);
+        if (latest) loaded(wb, name);
+        return latest;
       } finally {
         if (loadTicket.isLatest(ticket)) setLoading(false);
       }
@@ -1317,7 +1329,9 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
           fromTemplate = true;
           shown = plan.name;
           return { ...wb, name: plan.name, variant: plan.saveAs };
-        }, f.name).then(() => {
+        }, f.name).then((isShown) => {
+          // Only when this file is the one shown (a later load may have replaced it).
+          if (isShown) saveState.file.opened(fromTemplate ? null : f.path);
           if (fromTemplate) {
             setFileName(shown);
             setStatus(t('fileVariants.fromTemplate', { name: f.name }));
@@ -2050,6 +2064,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
   const [shapePane, setShapePane] = useState(false);
   const [shapeAlt, setShapeAlt] = useState(false);
   const [shapePictures] = useState(() => new PictureActionsHub());
+  const [wordArtHub] = useState(() => new WordArtHub());
   /** Page Layout › Selection Pane. */
   const [objectsOpen, setObjectsOpen] = useState(false);
   /** Charts, pictures or shapes may be over the cells: only the engine knows what is hit. */
@@ -2362,6 +2377,21 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
   const loadPivotStyles = useCallback(
     async () => (host ? ((await host.exec<TableStyleEntry[]>({ cmd: 'pivotStyles' })) ?? []) : []),
     // Another workbook has other theme colours.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [host, loadSeq],
+  );
+  // WordArt gallery of the Insert tab, in the theme colours of the open workbook.
+  const loadWordArt = useCallback(
+    async () => {
+      const command = { cmd: 'styleGallery' } as const;
+      const r = await host?.exec<{ result: SlideEditResult | null }>({
+        cmd: 'formatShapes',
+        sheet: 0,
+        indexes: [],
+        command,
+      });
+      return r?.result?.styleGallery ?? null;
+    },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [host, loadSeq],
   );
@@ -3319,6 +3349,16 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
 
   // ------------------------------------------------------------- commands
 
+  /** The workbook was written: the name chosen in the file dialog, and where it is. */
+  const showSaved = useCallback(
+    (saved: { path: string; name: string }) => {
+      setFileName(saved.name);
+      platform.window.setTitle(`${saved.name} — ${t('app.sheet')}`);
+      setStatus(t('sheetEditor.saved', { name: saved.path }));
+    },
+    [platform, t],
+  );
+
   /** Save as the type picked in the "Save as" dialog (CORE-FMT-001). */
   const saveAsTypeChosen = useCallback(
     async (ext: string) => {
@@ -3331,15 +3371,16 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
             fileName.replace(/\.[^.]+$/, '') || t('sheetEditor.untitled'),
             'ods',
           );
-          const saved = await platform.files.saveFile(
+          const saved = await saveState.file.save(
+            platform.files,
             await host.save('ods', sheet),
             name,
             mimeFor(name),
+            { as: true },
           );
           if (saved) {
             saveState.saved(true);
-            setFileName(name);
-            setStatus(t('sheetEditor.saved', { name: saved }));
+            showSaved(saved);
           }
           return;
         }
@@ -3348,20 +3389,22 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         const name = withExtension(fileName || t('sheetEditor.untitled'), ext);
         setFileName(name);
         await refreshInfo();
-        const saved = await platform.files.saveFile(
+        const saved = await saveState.file.save(
+          platform.files,
           await host.save('xlsx', sheet),
           name,
           mimeFor(name),
+          { as: true },
         );
         if (saved) {
           saveState.saved(false);
-          setStatus(t('sheetEditor.saved', { name: saved }));
+          showSaved(saved);
         }
       } catch (e) {
         fail(e);
       }
     },
-    [host, fileName, t, refreshInfo, platform, sheet, fail, saveState],
+    [host, fileName, t, refreshInfo, platform, sheet, fail, saveState, showSaved],
   );
 
   const [shortcutsShown, setShortcutsShown] = useState(false);
@@ -3416,6 +3459,12 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         setStatus(t('windows.splitUnfroze'));
       }
       const { row, col } = s.selection.active;
+      if (viewMode === 'pageLayout') {
+        // The pages split in the middle, the second pane at the active cell.
+        const middle = { orientation: 'horizontal', ratio: 0.5, scroll: { x: 0, y: 0 } } as const;
+        setSplit({ ...middle, cell: { row, col }, zoom });
+        return;
+      }
       const [rect, origin] = await Promise.all([
         host.rangeRect(view, row, col, row, col),
         host.rangeRect({ ...view, scrollX: 0, scrollY: 0 }, 0, 0, 0, 0),
@@ -3430,7 +3479,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         }),
       );
     },
-    [split, host, info, exec, view, zoom, t],
+    [split, host, info, exec, view, viewMode, zoom, t],
   );
   // Another sheet or workbook: the split belonged to the one shown before.
   const splitScope = `${loadSeq}:${sheet}`;
@@ -3522,10 +3571,16 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       const name = ods
         ? withExtension(baseName(), 'ods')
         : saveName(baseName(), variant ?? info?.variant, 'xlsx');
-      const saved = await platform.files.saveFile(bytes, name, mimeFor(name) || XLSX_MIME);
+      const saved = await saveState.file.save(
+        platform.files,
+        bytes,
+        name,
+        mimeFor(name) || XLSX_MIME,
+        { notify: (reason) => setStatus(t(replaceMessage(reason))) },
+      );
       if (saved) {
         saveState.saved(ods);
-        setStatus(t('sheetEditor.saved', { name: saved }));
+        showSaved(saved);
       }
     };
     add('file.save', (s) => saveWorkbook(s), { shortcut: 'Ctrl+S', ...has });
@@ -4152,7 +4207,10 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       has,
     );
     // Macro source of the open file, read-only (CORE-VBA-002); VBA is never run.
-    add('script.viewMacros', async () => showMacros(), has);
+    // The macros are at hand while the window is hidden, too.
+    add('script.viewMacros', async () => showMacros(), {
+      isEnabled: (s) => s.hasWorkbook || windowHidden,
+    });
     // Macro recorder (CORE-SCRIPT-002): Stop opens the recorded script in the pane.
     add(
       'script.record',
@@ -4413,6 +4471,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         exec({ cmd: 'formatShapes', sheet: s.sheet, indexes: s.shapes, command }),
       hub: shapePictures,
       arm: setShapeArmed,
+      putWordArt: (style) => wordArtHub.put(style),
       togglePane: () => setShapePane((v) => !v),
       paneOpen: shapePane,
       altText: () => setShapeAlt(true),
@@ -5128,7 +5187,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     add('window.arrangeAll', () => windowArrange(), seen);
     add('window.split', async (s) => toggleSplit(s), {
       isChecked: () => !!split,
-      isEnabled: (s) => s.hasWorkbook && viewMode !== 'pageLayout',
+      isEnabled: (s) => s.hasWorkbook,
     });
     add('window.hide', async () => windowHide(), { isEnabled: (s) => s.hasWorkbook });
     add('window.unhide', async () => windowUnhide(), { isEnabled: () => windowCanUnhide });
@@ -5254,6 +5313,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     trainingOpen,
     shapePane,
     shapePictures,
+    wordArtHub,
     activeField,
     barShown,
     clearShape,
@@ -5357,6 +5417,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     modelPivot,
     runAutoSum,
     zoom,
+    showSaved,
   ]);
 
   // Add-ins of the organisation catalogue (CORE-ADDIN-001): ribbon commands, task panes.
@@ -7077,7 +7138,30 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     pickFile: pickPicture,
     fail,
     focusGrid: focusInput,
+    onSmartArt: (index) => {
+      selectShapes([]);
+      setSmartArt(index);
+      focusInput();
+    },
   });
+
+  // A new WordArt goes to the middle of what is in view.
+  useEffect(() => {
+    wordArtHub.set(async (wordArt) => {
+      const { scrollX, scrollY, width, height } = view;
+      const r = await exec<{ index: number }>({
+        cmd: 'putDrawing',
+        sheet,
+        rect: [0, 0, width, height],
+        view: { scrollX, scrollY, width, height },
+        text: t('slideStyles.wordArtText'),
+        wordArt,
+        name: shapeLabel(t, 'rect'),
+      });
+      if (r) selectShapes([r.index]);
+      focusInput();
+    });
+  }, [wordArtHub, view, sheet, exec, t, selectShapes, focusInput]);
 
   const ribbonTabs: RibbonTab[] = useMemo(() => {
     const item = ribbonItem;
@@ -7400,6 +7484,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         background,
         insertFunction,
         shapes: shapesDrop({ t, item }, 'large'),
+        wordArt: wordArtDrop({ t, item }, loadWordArt),
       }),
     ];
     // PivotTable contextual tabs while the active cell is in a pivot table.
@@ -7558,6 +7643,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     fileName,
     fail,
     loadTableStyles,
+    loadWordArt,
     loadPivotStyles,
     activeField,
     renamePivotValue,
@@ -8117,77 +8203,105 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         selectionRef={rangeA1(rangeOf(selection))}
       />
       <div
-        className={styles.workArea}
+        className={`${styles.workArea} ${windowHidden ? styles.windowHidden : ''}`}
         data-testid="sheet-work-area"
-        style={windowHidden ? { visibility: 'hidden' } : undefined}
       >
         {viewMode === 'pageLayout' && host && (
-          <PageLayoutView
-            host={host}
-            sheet={sheet}
-            revision={revision}
-            zoom={zoom}
-            exec={exec}
-            onCell={(row, col, extend) => {
-              // A click on another cell ends the edit on the page (Enter mode).
-              if (edit) void commit(single({ row, col }));
-              else if (extend) setSelection((s) => ({ ...s, focus: { row, col } }));
-              else setSelection(single({ row, col }));
-            }}
-            onHeading={(rows, index, extend) => {
-              const at = rows ? { row: index, col: 0 } : { row: 0, col: index };
-              const s = extend ? { ...selection, focus: at } : single(at);
-              const whole = rows ? wholeRows(s) : wholeColumns(s);
-              if (edit) void commit(whole);
-              else setSelection(whole);
-            }}
-            onCellDouble={(row, col) => {
-              // Double-click edits the cell in place, on the page.
-              const pos = { row, col };
-              setSelection(single(pos));
-              void host.cell(sheet, row, col).then((c) => {
-                const text = editableInput(c);
-                setEdit({ pos, text, inPlace: true, sheet });
-                setBarText(text);
-              });
-            }}
-            regionRef={pageLayoutRef}
-            ruler={rulerShown}
-            headings={headingsShown}
-            gridlines={gridlinesShown}
-            selection={pageSelection}
-            {...(pageEditor ? { editor: pageEditor } : {})}
-            onKeyDown={(e) => {
-              // Keys of the cell editor on a page are its own (they bubble up to here).
-              if (e.target !== e.currentTarget) return;
-              const c = registry.match(e);
-              if (c) {
-                e.preventDefault();
-                run(c.id);
-                return;
-              }
-              if (e.ctrlKey || e.metaKey || e.altKey || e.nativeEvent.isComposing) return;
-              // Typing on the page edits the selected cell (shown in the formula bar),
-              // F2 edits its content; arrows move the selection.
-              const arrows: Record<string, Direction> = {
-                ArrowUp: 'up',
-                ArrowDown: 'down',
-                ArrowLeft: 'left',
-                ArrowRight: 'right',
-              };
-              const dir = arrows[e.key];
-              if (dir) {
-                e.preventDefault();
-                setSelection((cur) => move(cur, dir, e.shiftKey, 1, hidden));
-              } else if (e.key.length === 1 || e.key === 'F2') {
-                // Typing on the page edits the selected cell in place (the editor is
-                // drawn over the cell on its page and takes the keys).
-                e.preventDefault();
-                void startEdit(true, e.key === 'F2' ? undefined : e.key);
-              }
-            }}
-            fail={fail}
-          />
+          <div className={styles.splitWrap} data-split={split?.orientation}>
+            {[false, true].map((second) => {
+              if (second && !split) return null;
+              const pane = (
+                <PageLayoutView
+                  host={host}
+                  sheet={sheet}
+                  revision={revision}
+                  zoom={zoom}
+                  exec={exec}
+                  onCell={(row, col, extend) => {
+                    // A click on another cell ends the edit on the page (Enter mode).
+                    if (edit) void commit(single({ row, col }));
+                    else if (extend) setSelection((s) => ({ ...s, focus: { row, col } }));
+                    else setSelection(single({ row, col }));
+                  }}
+                  onHeading={(rows, index, extend) => {
+                    const at = rows ? { row: index, col: 0 } : { row: 0, col: index };
+                    const s = extend ? { ...selection, focus: at } : single(at);
+                    const whole = rows ? wholeRows(s) : wholeColumns(s);
+                    if (edit) void commit(whole);
+                    else setSelection(whole);
+                  }}
+                  onCellDouble={(row, col) => {
+                    // Double-click edits the cell in place, on the page.
+                    const pos = { row, col };
+                    setSelection(single(pos));
+                    void host.cell(sheet, row, col).then((c) => {
+                      const text = editableInput(c);
+                      setEdit({ pos, text, inPlace: true, sheet });
+                      setBarText(text);
+                    });
+                  }}
+                  {...(second
+                    ? { start: split?.cell ?? selection.active }
+                    : { regionRef: pageLayoutRef })}
+                  ruler={rulerShown}
+                  headings={headingsShown}
+                  gridlines={gridlinesShown}
+                  selection={pageSelection}
+                  {...(pageEditor && !second ? { editor: pageEditor } : {})}
+                  onKeyDown={(e) => {
+                    // Keys of the cell editor on a page are its own (they bubble up to here).
+                    if (e.target !== e.currentTarget) return;
+                    const c = registry.match(e);
+                    if (c) {
+                      e.preventDefault();
+                      run(c.id);
+                      return;
+                    }
+                    if (e.ctrlKey || e.metaKey || e.altKey || e.nativeEvent.isComposing) return;
+                    // Typing on the page edits the selected cell (shown in the formula bar),
+                    // F2 edits its content; arrows move the selection.
+                    const arrows: Record<string, Direction> = {
+                      ArrowUp: 'up',
+                      ArrowDown: 'down',
+                      ArrowLeft: 'left',
+                      ArrowRight: 'right',
+                    };
+                    const dir = arrows[e.key];
+                    if (dir) {
+                      e.preventDefault();
+                      setSelection((cur) => move(cur, dir, e.shiftKey, 1, hidden));
+                    } else if (e.key.length === 1 || e.key === 'F2') {
+                      // Typing on the page edits the selected cell in place (the editor is
+                      // drawn over the cell on its page and takes the keys).
+                      e.preventDefault();
+                      void startEdit(true, e.key === 'F2' ? undefined : e.key);
+                    }
+                  }}
+                  fail={fail}
+                />
+              );
+              return (
+                <Fragment key={second ? 'second' : 'pages'}>
+                  {second && split && (
+                    <SplitBar
+                      split={split}
+                      label={t('windows.splitBar')}
+                      onChange={(c) => setSplit((cur) => cur && updateSplit(cur, c))}
+                      onRemove={() => setSplit(null)}
+                    />
+                  )}
+                  <div
+                    className={styles.splitPane}
+                    style={{
+                      flex: `${second ? 1 - (split?.ratio ?? 0) : (split?.ratio ?? 1)} 1 0`,
+                    }}
+                  >
+                    {pane}
+                  </div>
+                </Fragment>
+              );
+            })}
+          </div>
         )}
         {viewMode !== 'pageLayout' && outlineShown && summary?.outline && (
           <OutlineBar
@@ -9217,7 +9331,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
           focusApp={focusInput}
         />
       </div>
-      <div className={styles.tabs} style={windowHidden ? { visibility: 'hidden' } : undefined}>
+      <div className={`${styles.tabs} ${windowHidden ? styles.windowHidden : ''}`}>
         {/* Only tabs inside the tab list (WAI-ARIA tabs pattern); "add sheet" sits beside it. */}
         <div className={styles.tabList} role="tablist" aria-label={t('sheetEditor.tabs')}>
           {info?.sheets.map((s, i) =>
@@ -10491,12 +10605,15 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
  * (BlueAdmin policy) after asking; one last saved as OpenDocument keeps that type.
  */
 class SaveTarget {
+  /** The file the workbook belongs to. */
+  readonly file = new SaveFile();
   untitled = true;
   ods = false;
   /** A new workbook (`untitled`) or an opened file. */
   reset(untitled: boolean): void {
     this.untitled = untitled;
     this.ods = false;
+    this.file.opened(null);
   }
   /** Saved, as OpenDocument or not. */
   saved(ods: boolean): void {

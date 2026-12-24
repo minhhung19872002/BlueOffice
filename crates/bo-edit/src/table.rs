@@ -1588,6 +1588,22 @@ impl Session {
         if !remove_table && t == old {
             return Ok(self.selection);
         }
+        // Formatting (borders, sizes, options…) leaves the caret or the selected cells as they
+        // are; only what moves cells or text puts the caret in a cell.
+        if !matches!(
+            cmd,
+            TableEdit::InsertRow { .. }
+                | TableEdit::InsertColumn { .. }
+                | TableEdit::InsertCell { .. }
+                | TableEdit::DeleteRow
+                | TableEdit::DeleteColumn
+                | TableEdit::DeleteCell
+                | TableEdit::MergeCells
+                | TableEdit::SplitCell
+                | TableEdit::Sort { .. }
+        ) {
+            caret = None;
+        }
         let container = at.container.clone();
         let index = at.index;
         self.edit(move |tx, sel| {

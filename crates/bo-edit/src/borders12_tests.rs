@@ -299,3 +299,26 @@ fn json_forms() {
         }
     ));
 }
+
+#[test]
+fn formatting_a_table_keeps_the_caret_and_the_selected_cells() {
+    let mut s = Session::new(doc(&[""]));
+    s.insert_table(2, 2).unwrap();
+    s.insert_text("one").unwrap();
+    let caret = s.selection();
+    assert_eq!(caret.focus.offset, 3);
+    s.edit_table(&TableEdit::Borders {
+        preset: crate::BorderPreset::None,
+        pen: None,
+    })
+    .unwrap();
+    assert_eq!(s.selection(), caret);
+    let cells = Selection {
+        anchor: Pos::new(0, 0),
+        focus: Pos::new(1, 0),
+    };
+    s.set_selection(cells);
+    s.edit_table(&TableEdit::ColumnWidth { twips: 2000 })
+        .unwrap();
+    assert_eq!(s.selection(), cells);
+}

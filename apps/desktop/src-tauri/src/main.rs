@@ -21,8 +21,9 @@ mod shell;
 mod sign_cmds;
 mod slide_cmds;
 mod update;
+mod windows;
 
-use bo_engine::{DocInfo, Engine, SystemFontIndex};
+use bo_engine::{DocInfo, SystemFontIndex};
 use print::PrintJobs;
 use shell::{percent_decode, LaunchRequest};
 use std::path::PathBuf;
@@ -33,13 +34,12 @@ use tauri::webview::PageLoadEvent;
 use tauri::{Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_deep_link::DeepLinkExt;
 use tauri_plugin_dialog::DialogExt;
+use windows::{DocWindows, EngineState, Engines};
 
 #[cfg(feature = "heap-profile")]
 #[global_allocator]
 static PROFILE_ALLOCATOR: &stats_alloc::StatsAlloc<std::alloc::System> =
     &stats_alloc::INSTRUMENTED_SYSTEM;
-
-pub(crate) struct EngineState(pub(crate) LazyLock<Mutex<Engine>>);
 
 /// Fonts compiled into the engine, in face-id order (same as the web manifest).
 const FONT_FILES: &[&str] = &[
@@ -77,13 +77,13 @@ pub(crate) fn header_name(req: &Request<'_>) -> String {
 }
 
 #[tauri::command]
-fn engine_init(state: State<'_, EngineState>) -> usize {
+fn engine_init(state: EngineState) -> usize {
     state.0.lock().map_or(0, |e| e.face_count())
 }
 
 #[tauri::command]
 fn engine_open(
-    state: State<'_, EngineState>,
+    state: EngineState,
     fonts: State<'_, FontsReady>,
     request: Request<'_>,
 ) -> Result<DocInfo, String> {
@@ -105,14 +105,14 @@ fn engine_open(
 }
 
 #[tauri::command]
-fn engine_page(state: State<'_, EngineState>, index: usize) -> Result<String, String> {
+fn engine_page(state: EngineState, index: usize) -> Result<String, String> {
     let e = state.0.lock().map_err(|e| e.to_string())?;
     perf::timed("engine_page", || e.page_json(index)).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 fn engine_glyph_outlines(
-    state: State<'_, EngineState>,
+    state: EngineState,
     face: u32,
     glyphs: Vec<u16>,
 ) -> Result<String, String> {
@@ -123,20 +123,20 @@ fn engine_glyph_outlines(
 }
 
 #[tauri::command]
-fn engine_export_pdf(state: State<'_, EngineState>) -> Result<Response, String> {
+fn engine_export_pdf(state: EngineState) -> Result<Response, String> {
     let e = state.0.lock().map_err(|e| e.to_string())?;
     e.export_pdf().map(Response::new).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn engine_new(state: State<'_, EngineState>, name: String) -> Result<DocInfo, String> {
+fn engine_new(state: EngineState, name: String) -> Result<DocInfo, String> {
     let mut e = state.0.lock().map_err(|e| e.to_string())?;
     e.new_document(&name).map_err(|e| e.to_string())
 }
 
 /// Editing command (JSON `bo_engine::Command`) → `EditResult` JSON.
 #[tauri::command]
-fn engine_command(state: State<'_, EngineState>, json: String) -> Result<String, String> {
+fn engine_command(state: EngineState, json: String) -> Result<String, String> {
     let mut e = state.0.lock().map_err(|e| e.to_string())?;
     let measuring = perf::enabled();
     if measuring {
@@ -155,10 +155,7 @@ fn engine_command(state: State<'_, EngineState>, json: String) -> Result<String,
 }
 
 #[tauri::command]
-fn engine_insert_image(
-    state: State<'_, EngineState>,
-    request: Request<'_>,
-) -> Result<String, String> {
+fn engine_insert_image(state: EngineState, request: Request<'_>) -> Result<String, String> {
     let bytes = raw_body(&request)?;
     let name = header_name(&request);
     let mut e = state.0.lock().map_err(|e| e.to_string())?;
@@ -167,7 +164,7 @@ fn engine_insert_image(
 }
 
 #[tauri::command]
-fn engine_media(state: State<'_, EngineState>, name: String) -> Result<Response, String> {
+fn engine_media(state: EngineState, name: String) -> Result<Response, String> {
     let e = state.0.lock().map_err(|e| e.to_string())?;
     Ok(Response::new(
         e.media_resolved(&name)
@@ -177,25 +174,25 @@ fn engine_media(state: State<'_, EngineState>, name: String) -> Result<Response,
 }
 
 #[tauri::command]
-fn engine_save_docx(state: State<'_, EngineState>) -> Result<Response, String> {
+fn engine_save_docx(state: EngineState) -> Result<Response, String> {
     let e = state.0.lock().map_err(|e| e.to_string())?;
     e.save_docx().map(Response::new).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn engine_slide_notes(state: State<'_, EngineState>, index: usize) -> Result<String, String> {
+fn engine_slide_notes(state: EngineState, index: usize) -> Result<String, String> {
     let e = state.0.lock().map_err(|e| e.to_string())?;
     e.slide_notes(index).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn engine_save_pptx(state: State<'_, EngineState>) -> Result<Response, String> {
+fn engine_save_pptx(state: EngineState) -> Result<Response, String> {
     let e = state.0.lock().map_err(|e| e.to_string())?;
     e.save_pptx().map(Response::new).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn engine_mark_saved(state: State<'_, EngineState>) -> Result<(), String> {
+fn engine_mark_saved(state: EngineState) -> Result<(), String> {
     state.0.lock().map_err(|e| e.to_string())?.mark_saved();
     Ok(())
 }
@@ -641,6 +638,7 @@ async fn open_window(app: tauri::AppHandle, query: String) -> Result<String, Str
     .transparent(cfg!(windows))
     .build()
     .map_err(|e| e.to_string())?;
+    app.state::<DocWindows>().add(&label);
     Ok(label)
 }
 
@@ -726,16 +724,21 @@ async fn open_window_on(
     Ok(label)
 }
 
-/// Forwards OS open requests (second instance, deep link) to the focused UI.
+/// Forwards OS open requests (second instance, deep link) to the document window used last;
+/// only that window opens the file.
 fn dispatch_requests(app: &tauri::AppHandle, requests: Vec<LaunchRequest>) {
-    if let Some(w) = app.get_webview_window("main") {
+    let target = app
+        .state::<DocWindows>()
+        .last_used()
+        .unwrap_or_else(|| windows::MAIN.into());
+    if let Some(w) = app.get_webview_window(&target) {
         let _ = w.unminimize();
         let _ = w.set_focus();
     }
     for r in requests {
         let _ = match r {
-            LaunchRequest::File { path } => app.emit("open-file", path),
-            LaunchRequest::Link(link) => app.emit("open-link", link),
+            LaunchRequest::File { path } => app.emit_to(target.as_str(), "open-file", path),
+            LaunchRequest::Link(link) => app.emit_to(target.as_str(), "open-link", link),
             LaunchRequest::Auth { url } => app.emit("auth-callback", url),
         };
     }
@@ -813,6 +816,14 @@ fn main() {
         None => builder,
     };
     builder
+        .on_window_event(|w, event| match event {
+            WindowEvent::Focused(true) => w.state::<DocWindows>().focused(w.label()),
+            WindowEvent::Destroyed => {
+                w.state::<DocWindows>().remove(w.label());
+                w.state::<Engines>().remove(w.label());
+            }
+            _ => {}
+        })
         .on_page_load(|w, payload| {
             let event = match payload.event() {
                 PageLoadEvent::Started => "page-load-started",
@@ -822,10 +833,8 @@ fn main() {
         })
         .setup(|app| {
             perf::mark("setup", None);
-            app.manage(EngineState(LazyLock::new(|| {
-                Mutex::new(perf::timed("engine_create", Engine::with_bundled_fonts))
-            })));
-            app.manage(sheet_cmds::SheetState::new());
+            app.manage(Engines::default());
+            app.manage(DocWindows::default());
             app.manage(PrintJobs::default());
             app.manage(FontsReady::default());
             #[cfg(feature = "webdriver")]
@@ -841,14 +850,10 @@ fn main() {
             std::thread::spawn(move || {
                 // Construct the engine off the window setup path, even when system fonts are
                 // disabled. LazyLock also makes a simultaneous first command wait safely.
-                LazyLock::force(&fonts_app.state::<EngineState>().0);
+                let engines = fonts_app.state::<Engines>();
+                LazyLock::force(&engines.doc(windows::MAIN));
                 if let Some(fonts) = system_fonts(&fonts_app) {
-                    if let Ok(mut e) = fonts_app.state::<EngineState>().0.lock() {
-                        e.set_system_fonts(fonts.clone());
-                    }
-                    if let Ok(mut s) = fonts_app.state::<sheet_cmds::SheetState>().0.lock() {
-                        s.set_system_fonts(fonts);
-                    }
+                    engines.set_system_fonts(&fonts);
                 }
                 fonts_app.state::<FontsReady>().done();
                 perf::mark("system-fonts-ready", None);

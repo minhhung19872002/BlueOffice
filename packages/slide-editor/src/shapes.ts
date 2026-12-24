@@ -9,6 +9,9 @@ export {
   QUICK_COLUMNS,
   QUICK_ROWS,
   WORD_ART,
+  WordArtPanel,
+  WordArtTile,
   shapeStyleGroups,
+  useGallery,
   type GalleryLoader,
 } from './styleTools';

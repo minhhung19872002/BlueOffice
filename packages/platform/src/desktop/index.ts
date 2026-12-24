@@ -5,6 +5,7 @@
  */
 import { invoke } from '@tauri-apps/api/core';
 import { emit, listen } from '@tauri-apps/api/event';
+import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { BrowserClipboard, FileAccessStorage, LocalPreferences, LocalRecentFiles } from '../shared';
 import { DesktopDisplays } from './displays';
 import type {
@@ -419,6 +420,11 @@ export class DesktopSigning implements SigningService {
   }
 }
 
+/** Events the shell sends to this window only (files and links go to the window used last). */
+async function listenHere<T>(event: string, handler: (payload: T) => void): Promise<() => void> {
+  return getCurrentWebviewWindow().listen<T>(event, (e) => handler(e.payload));
+}
+
 class DesktopWindow implements WindowManager {
   /** Set by {@link DesktopPlatform.initChrome} where the app title bar is the caption. */
   chrome?: WindowChrome;
@@ -481,8 +487,8 @@ class DesktopShell implements ShellIntegration {
     void this.call<HostFileLink | null>('startup_link').then((l) => {
       if (l && !disposed) handler(l);
     });
-    const un = listen<HostFileLink>('open-link', (e) => {
-      if (!disposed) handler(e.payload);
+    const un = listenHere<HostFileLink>('open-link', (link) => {
+      if (!disposed) handler(link);
     });
     return () => {
       disposed = true;
@@ -569,14 +575,14 @@ class DesktopShell implements ShellIntegration {
     if (routed) {
       // A window opened for a file forwarded to another window.
       void openPath(routed);
-    } else {
-      // File passed on the command line (file association) …
+    } else if (query.get('start') !== '1') {
+      // File passed on the command line (file association), not for a new empty window …
       void this.call<string | null>('startup_file').then((p) => {
         if (p) void openPath(p);
       });
     }
     // … or forwarded later by a second instance / deep link.
-    const un = listen<string>('open-file', (e) => void openPath(e.payload));
+    const un = listenHere<string>('open-file', (path) => void openPath(path));
     return () => {
       disposed = true;
       void un.then((f) => f());

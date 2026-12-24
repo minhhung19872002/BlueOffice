@@ -1102,7 +1102,8 @@ pub enum SheetCommand {
         /// The cell `rect` starts from, `[row, col]`.
         #[serde(default)]
         cell: Option<[u32; 2]>,
-        /// Preset geometry (§20.1.10.56), `textBox`, `line` or `lineArrow`.
+        /// Preset geometry (§20.1.10.56), `textBox` or a line (`line`, `elbow`, `curve`, each
+        /// also with `Arrow` or `DoubleArrow`).
         #[serde(default)]
         shape: Option<String>,
         /// Text of a shape.
@@ -5489,6 +5490,17 @@ impl SheetEngine {
                         .iter()
                         .filter(|d| !d.hidden && !d.name.starts_with("_xlnm."))
                         .map(|d| json!({ "name": d.name, "ref": d.formula }))
+                        .chain(wb.sheets.iter().flat_map(|ws| {
+                            ws.tables.iter().map(|t| {
+                                json!({
+                                    "name": t.display_name,
+                                    "ref": bo_sheet::cells::abs_ref(
+                                        &ws.name,
+                                        bo_sheet::cells::table_body(t),
+                                    ),
+                                })
+                            })
+                        }))
                         .collect(),
                 ))
             }

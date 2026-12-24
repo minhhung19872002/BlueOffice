@@ -198,8 +198,29 @@ fn resolve_ref_depth(
             wb.defined_names
                 .iter()
                 .find(|d| d.local_sheet.is_none() && d.name.eq_ignore_ascii_case(t))
-        })?;
+        });
+    let Some(dn) = dn else {
+        // A table stands for its rows of data (§18.5.1.2).
+        return wb.sheets.iter().enumerate().find_map(|(i, ws)| {
+            let table = ws
+                .tables
+                .iter()
+                .find(|x| x.display_name.eq_ignore_ascii_case(t))?;
+            Some((i, table_body(table)))
+        });
+    };
     resolve_ref_depth(wb, default_sheet, &dn.formula, depth + 1)
+}
+
+/// The rows of data of a table: its range without the header and totals rows.
+pub fn table_body(t: &bo_model::sheet::Table) -> CellRange {
+    let (mut first, mut last) = (t.range.first, t.range.last);
+    first.row = (first.row + t.header_row_count.unwrap_or(1)).min(last.row);
+    last.row = last
+        .row
+        .saturating_sub(t.totals_row_count.unwrap_or(0))
+        .max(first.row);
+    CellRange { first, last }
 }
 
 /// Quoted sheet name for formulas (`'Bảng 1'`), plain when it is a simple identifier.
@@ -233,6 +254,22 @@ pub fn abs_ref(sheet_name: &str, r: CellRange) -> String {
 mod tests {
     use super::*;
     use bo_model::sheet::{DefinedName, Worksheet};
+
+    #[test]
+    fn a_table_name_stands_for_its_rows_of_data() {
+        let mut wb = Workbook::new();
+        wb.sheets[0].tables.push(bo_model::sheet::Table {
+            display_name: "Sales".into(),
+            range: CellRange::parse("B2:D6").unwrap(),
+            totals_row_count: Some(1),
+            ..Default::default()
+        });
+        assert_eq!(
+            resolve_ref(&wb, 0, "sales"),
+            Some((0, CellRange::parse("B3:D5").unwrap()))
+        );
+        assert_eq!(resolve_ref(&wb, 0, "Other"), None);
+    }
 
     #[test]
     fn evaluates_relative_formulas_and_resolves_refs() {

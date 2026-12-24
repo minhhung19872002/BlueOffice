@@ -600,7 +600,14 @@ base.shell.onOpenLink?.((link: HostFileLink) => {
 });
 // `?start=1` (Start screen of a new window, tests): the launch file is not reopened here.
 const forceStart = query.get('start') === '1';
-if (!forceStart) base.shell.onOpenRequest((f) => void openLocal(f));
+base.shell.onOpenRequest((f) => {
+  // A window that already edits something keeps it: the file gets its own window.
+  if (view === 'editor' && f.path)
+    void base.window.openNew(
+      `?app=${appForFileContent(f.name, f.bytes)}&path=${encodeURIComponent(f.path)}`,
+    );
+  else void openLocal(f);
+});
 
 base.auth.onError((e) => say(authText(language, 'signInFailed', { message: e.message }), true));
 base.auth.onChange(() => {

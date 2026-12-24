@@ -928,6 +928,55 @@ mod tests {
         assert!(page.contains("/xl/media/"), "{page}");
     }
 
+    /// `clrScheme` part of the theme in a saved file.
+    fn saved_theme(file: &[u8]) -> Option<String> {
+        let pkg = bo_opc::Package::read(file, &bo_opc::Limits::default()).unwrap();
+        let p = (pkg.parts().iter()).find(|p| p.name.starts_with("/xl/theme/"))?;
+        Some(String::from_utf8_lossy(&p.data).to_ascii_uppercase())
+    }
+
+    // §20.5.2.30 style: the look of a new shape is in the theme.
+    #[test]
+    fn shapes_are_drawn_and_saved_without_a_theme_in_the_file() {
+        const ACCENT: &str = "2F6FB5";
+        let drawn = |e: &mut SheetEngine| {
+            let page = serde_json::to_string(&e.render(&VIEW).unwrap()).unwrap();
+            page.contains("[47,111,181,255]")
+        };
+        let put = |e: &mut SheetEngine| {
+            for (shape, x) in [("rect", 40), ("textBox", 160), ("lineArrow", 280)] {
+                run(
+                    e,
+                    &json!({ "cmd": "putDrawing", "sheet": 0, "rect": [x, 40, 90, 40],
+                        "shape": shape, "name": shape, "text": "" }),
+                );
+            }
+        };
+        // A new workbook has a theme of its own.
+        let mut e = SheetEngine::with_bundled_fonts();
+        e.new_workbook("a.xlsx").unwrap();
+        assert!(saved_theme(&e.save("xlsx", 0).unwrap()).is_some_and(|t| t.contains(ACCENT)));
+        put(&mut e);
+        assert!(drawn(&mut e));
+        assert!(drawn(&mut open(&e.save("xlsx", 0).unwrap())));
+
+        // A file of another program without one keeps being without, but for such shapes.
+        let mut e = SheetEngine::with_bundled_fonts();
+        e.load(bo_model::sheet::Workbook::new(), "b.xlsx").unwrap();
+        assert_eq!(saved_theme(&e.save("xlsx", 0).unwrap()), None);
+        put(&mut e);
+        assert!(drawn(&mut e));
+        for _ in 0..3 {
+            assert!(e.undo().unwrap());
+        }
+        assert!(!drawn(&mut e));
+        assert_eq!(saved_theme(&e.save("xlsx", 0).unwrap()), None);
+        put(&mut e);
+        let saved = e.save("xlsx", 0).unwrap();
+        assert!(saved_theme(&saved).is_some_and(|t| t.contains(ACCENT)));
+        assert!(drawn(&mut open(&saved)));
+    }
+
     #[test]
     fn new_objects_are_put_over_the_cells() {
         let mut e = open(&file());
@@ -972,5 +1021,19 @@ mod tests {
             "{xml}"
         );
         assert!(xml.contains("flipV"), "{xml}");
+        // The connectors, each with its arrow heads (§20.1.10.56).
+        for (shape, geom, heads) in [
+            ("elbowArrow", "bentConnector3", 1),
+            ("curve", "curvedConnector3", 0),
+            ("curveDoubleArrow", "curvedConnector3", 2),
+        ] {
+            let mut e = open(&file());
+            let put = json!({ "cmd": "putDrawing", "sheet": 0, "rect": [10, 10, 50, 30],
+                "shape": shape, "name": "Line" });
+            run(&mut e, &put);
+            let xml = drawing_part(&e.save("xlsx", 0).unwrap());
+            assert!(xml.contains(geom), "{shape}: {xml}");
+            assert_eq!(xml.matches(r#"type="triangle""#).count(), heads, "{shape}");
+        }
     }
 }

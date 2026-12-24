@@ -164,6 +164,8 @@ import {
   SquareTerminal,
   FileText,
   BookA,
+  Check,
+  X,
 } from 'lucide-react';
 import { SplitPane } from './SplitPane';
 import {
@@ -418,12 +420,13 @@ import {
   sheetRibbonTabs,
 } from './ribbonTabs';
 import { AdvancedFilterDialog, SortDialog, SortWarningDialog } from './sortFilter';
+import { NameList } from './NameList';
+import { PageLayoutView } from './pageLayout';
 import { CreateNamesDialog, NameEditDialog, NameManagerDialog, absoluteRef } from './names';
 import { SeriesDialog } from './fillSeries';
 import {
   CustomViewsDialog,
   PageBreakOverlay,
-  PageLayoutView,
   TempViewsDialog,
   useSheetViews,
   useTempViews,
@@ -1983,10 +1986,6 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       if (!shapeText.current?.focus()) inputRef.current?.focus({ preventScroll: true });
     });
   }, []);
-  // The text box of a shape goes away with its selection: the grid has the keyboard again.
-  useEffect(() => {
-    if (shape === null && document.activeElement === document.body) focusInput();
-  }, [shape, focusInput]);
 
   // ------------------------------------------------------------- editing
 
@@ -2033,6 +2032,12 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     label: t('sheetEditor.shape'),
   });
   const shapeTyping = shapeSel.takesText;
+  const shapeTextShown = shape !== null && shapeTyping && !!shapeSel.box;
+  // The text box of a shape goes away with its selection, or when an object without text (a
+  // picture) is selected instead: the grid has the keyboard again.
+  useEffect(() => {
+    if (!shapeTextShown && document.activeElement === document.body) focusInput();
+  }, [shape, shapeTextShown, focusInput]);
   const shapeGroup = shapeSel.group;
   const shapeObjects = shapeSel.objects;
   const shapeKinds = useMemo(() => {
@@ -5074,6 +5079,10 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     });
 
     // View
+    // Not in Page Layout view, as in the desktop spreadsheet.
+    const freezable = {
+      isEnabled: (s: SheetEditorState) => s.hasWorkbook && viewMode !== 'pageLayout',
+    };
     const freeze = (rows: number, cols: number) => (s: SheetEditorState) =>
       exec({ cmd: 'freeze', sheet: s.sheet, rows, cols });
     // Freezing a split sheet removes the split (frozen panes take its place).
@@ -5085,7 +5094,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         setSplit(null);
         return freezeTop(s);
       },
-      has,
+      freezable,
     );
     add(
       'view.freezeFirstCol',
@@ -5093,7 +5102,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         setSplit(null);
         return freezeFirst(s);
       },
-      has,
+      freezable,
     );
     add(
       'view.freezePanes',
@@ -5111,7 +5120,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         }
         return exec({ cmd: 'freeze', sheet: s.sheet, ...at });
       },
-      has,
+      freezable,
     );
     // Window (CORE-UI-007): second window, split panes, side by side.
     const seen = { isEnabled: () => !windowHidden };
@@ -7381,7 +7390,12 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         sheetProtected: !!state?.sheetProtected,
         structureLocked: !!state?.structureLocked,
         frozen: frozenPanes,
-        windows: { title: fileName, peers: windowPeers, switchTo: windowSwitch },
+        windows: {
+          title: fileName,
+          peers: windowPeers,
+          switchTo: windowSwitch,
+          hidden: windowHidden,
+        },
         view: { gridlines: gridlinesShown, headings: headingsShown },
         background,
         insertFunction,
@@ -7548,6 +7562,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     activeField,
     renamePivotValue,
     windowPeers,
+    windowHidden,
     windowSwitch,
     presets,
     formatSel,
@@ -7626,7 +7641,11 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
 
   const r = rangeOf(selection);
   /** The Name Box: the selected object, else the selected cells. */
-  const boxName = shapes.length > 1 ? '' : (shapeSel.name ?? rangeA1(r));
+  const pageSelection = useMemo(
+    () => ({ active: selection.active, range: rangeOf(selection) }),
+    [selection],
+  );
+  const boxName = windowHidden || shapes.length > 1 ? '' : (shapeSel.name ?? rangeA1(r));
   const statCells = allRanges.reduce((n, x) => n + cellsOf(x), 0);
   const shownStats =
     statCells > 1 && stats && stats.key === statsKeyOf(sheet, allRanges, revision) ? stats : null;
@@ -7935,26 +7954,66 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         </div>
       )}
       <div className={styles.formulaBar} hidden={!barShown}>
-        <input
-          className={styles.nameBox}
-          aria-label={t('sheetEditor.nameBox')}
-          defaultValue={boxName}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault();
-              onNameBox(e.currentTarget.value);
-            }
-          }}
-          onFocus={(e) => e.currentTarget.select()}
-          onBlur={(e) => {
-            e.currentTarget.value = boxName;
-          }}
-          ref={(el) => {
-            // Uncontrolled typing, controlled display when not focused.
-            if (el && document.activeElement !== el) el.value = boxName;
-          }}
-        />
-        <span className={styles.fx}>fx</span>
+        <div className={styles.nameField}>
+          <input
+            className={styles.nameBox}
+            aria-label={t('sheetEditor.nameBox')}
+            defaultValue={boxName}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                onNameBox(e.currentTarget.value);
+              }
+            }}
+            onFocus={(e) => e.currentTarget.select()}
+            onBlur={(e) => {
+              e.currentTarget.value = boxName;
+            }}
+            ref={(el) => {
+              // Uncontrolled typing, controlled display when not focused.
+              if (el && document.activeElement !== el) el.value = boxName;
+            }}
+          />
+          <NameList host={windowHidden ? null : host} t={t} onPick={onNameBox} />
+        </div>
+        <div className={styles.barButtons}>
+          <button
+            type="button"
+            data-testid="formula-cancel"
+            title={t('sheetEditor.cancelEntry')}
+            aria-label={t('sheetEditor.cancelEntry')}
+            disabled={!edit}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={cancelEdit}
+          >
+            <X size={15} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            data-testid="formula-enter"
+            title={t('sheetEditor.enterEntry')}
+            aria-label={t('sheetEditor.enterEntry')}
+            disabled={!edit}
+            onMouseDown={(e) => e.preventDefault()}
+            // The cell stays the active one.
+            onClick={() => edit && void commit(single(edit.pos), true)}
+          >
+            <Check size={15} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            data-testid="formula-insert-function"
+            title={`${t('sheetEditor.insertFn')} (Shift+F3)`}
+            aria-label={t('sheetEditor.insertFn')}
+            disabled={windowHidden}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => run('formula.insertFunction')}
+          >
+            <span className={styles.fx} aria-hidden="true">
+              fx
+            </span>
+          </button>
+        </div>
         <textarea
           className={styles.formulaInput}
           ref={barRef}
@@ -7963,6 +8022,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
           aria-label={t('sheetEditor.formulaBar')}
           value={shape !== null && !edit ? '' : barText}
           readOnly={shape !== null && !edit}
+          disabled={windowHidden}
           spellCheck={false}
           onFocus={() => {
             if (shape !== null && !edit) return;
@@ -8067,10 +8127,19 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
             sheet={sheet}
             revision={revision}
             zoom={zoom}
-            onCell={(row, col) => {
+            exec={exec}
+            onCell={(row, col, extend) => {
               // A click on another cell ends the edit on the page (Enter mode).
               if (edit) void commit(single({ row, col }));
+              else if (extend) setSelection((s) => ({ ...s, focus: { row, col } }));
               else setSelection(single({ row, col }));
+            }}
+            onHeading={(rows, index, extend) => {
+              const at = rows ? { row: index, col: 0 } : { row: 0, col: index };
+              const s = extend ? { ...selection, focus: at } : single(at);
+              const whole = rows ? wholeRows(s) : wholeColumns(s);
+              if (edit) void commit(whole);
+              else setSelection(whole);
             }}
             onCellDouble={(row, col) => {
               // Double-click edits the cell in place, on the page.
@@ -8082,10 +8151,11 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
                 setBarText(text);
               });
             }}
-            onHeaderFooter={() => setDialog({ kind: 'pageSetup' })}
             regionRef={pageLayoutRef}
             ruler={rulerShown}
-            active={selection.active}
+            headings={headingsShown}
+            gridlines={gridlinesShown}
+            selection={pageSelection}
             {...(pageEditor ? { editor: pageEditor } : {})}
             onKeyDown={(e) => {
               // Keys of the cell editor on a page are its own (they bubble up to here).

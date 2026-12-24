@@ -40,6 +40,7 @@ fn try_run(e: &mut SheetEngine, c: &Value) -> Result<Value, String> {
         .map_err(|e| e.to_string())
 }
 
+#[allow(clippy::needless_pass_by_value)] // called with `json!` literals
 fn run(e: &mut SheetEngine, c: Value) -> Value {
     try_run(e, &c).unwrap_or_else(|m| panic!("{c}: {m}"))
 }
@@ -59,7 +60,7 @@ fn holds(e: &SheetEngine, a: &str) -> String {
     ws.cell(r, c).map_or(String::new(), |c| match &c.formula {
         Some(f) => format!("={}", f.text),
         None => match &c.value {
-            bo_model::sheet::CellValue::Text(t) => t.to_string(),
+            bo_model::sheet::CellValue::Text(t) => t.clone(),
             bo_model::sheet::CellValue::Number(n) => n.to_string(),
             _ => String::new(),
         },
@@ -70,7 +71,7 @@ fn merges(e: &SheetEngine) -> Vec<String> {
     let mut m: Vec<String> = e.workbook().unwrap().sheets[0]
         .merges
         .iter()
-        .map(|m| m.to_string())
+        .map(ToString::to_string)
         .collect();
     m.sort();
     m
@@ -155,19 +156,19 @@ fn pasting_onto_merged_cells() {
     }
     let mut e = book();
     copy(&mut e, "F1:H3", "A16", false, "all").unwrap();
-    assert!(merges(&e).is_empty());
+    assert_eq!(merges(&e), Vec::<String>::new());
     assert_eq!(
         (holds(&e, "A17"), holds(&e, "C18")),
         ("s4".into(), "s9".into())
     );
     let mut e = book();
     copy(&mut e, "F1", "A17:C20", false, "all").unwrap();
-    assert!(merges(&e).is_empty());
+    assert_eq!(merges(&e), Vec::<String>::new());
     assert_eq!(holds(&e, "B18"), "s1");
     // Cut cells split what they land on.
     let mut e = book();
     copy(&mut e, "F1:G2", "B16", true, "all").unwrap();
-    assert!(merges(&e).is_empty());
+    assert_eq!(merges(&e), Vec::<String>::new());
     assert_eq!(
         (holds(&e, "A17"), holds(&e, "B17")),
         ("top".into(), "s4".into())

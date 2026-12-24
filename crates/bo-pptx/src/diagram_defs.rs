@@ -4,9 +4,14 @@
 //! layout with one layout node per shape, placed by its share of the frame.
 
 use crate::diagram_layout::{bullets, srgb, DiagramNode};
+use crate::diagram_rules::Labels;
 use std::fmt::Write as _;
 
+/// §21.4.2.27 shape of a layout node without one.
+pub(crate) const NO_SHAPE: &str = r#"<dgm:shape r:blip=""><dgm:adjLst/></dgm:shape>"#;
+
 /// A shape as it is drawn.
+#[derive(Default)]
 pub(crate) struct Drawn {
     /// (x, y, w, h) EMU in the frame.
     pub rect: (i64, i64, i64, i64),
@@ -186,6 +191,7 @@ pub(crate) fn layout_node(
     drawn: &[Drawn],
     labels: &[String],
     (w, h): (i64, i64),
+    or_rules: impl FnOnce(String, String) -> (String, String),
 ) -> String {
     let share = |v: i64, of: i64| v as f64 / of.max(1) as f64;
     let (mut places, mut shapes) = (String::new(), String::new());
@@ -249,9 +255,59 @@ pub(crate) fn layout_node(
             d.prst
         );
     }
+    let (places, shapes) = or_rules(places, shapes);
     format!(
-        r#"<dgm:layoutNode name="diagram"><dgm:varLst/><dgm:alg type="composite"/><dgm:shape r:blip=""><dgm:adjLst/></dgm:shape><dgm:presOf/><dgm:constrLst>{places}</dgm:constrLst><dgm:ruleLst/>{shapes}</dgm:layoutNode>"#
+        r#"<dgm:layoutNode name="diagram"><dgm:varLst/><dgm:alg type="composite"/>{NO_SHAPE}<dgm:presOf/>{places}<dgm:ruleLst/>{shapes}</dgm:layoutNode>"#
     )
+}
+
+/// Shapes with the looks the rules need under `names`, for the labels the drawing has none of:
+/// items in the colours `tones` in turn (`outline`: as coloured frames), grey arrows and lines.
+pub(crate) fn ruled(
+    drawn: &[Drawn],
+    labels: &[String],
+    names: &Labels,
+    tones: &[String],
+    outline: bool,
+) -> (Vec<Drawn>, Vec<String>) {
+    let white = || Some(srgb("FFFFFF"));
+    let line_w = (drawn.iter().find(|d| d.node.is_some())).map_or(12_700, |d| d.line_w);
+    let mut out = (Vec::new(), Vec::new());
+    let mut add = |name: &str, d: Drawn| {
+        if !labels.iter().any(|l| l == name) {
+            out.0.push(d);
+            out.1.push(name.to_owned());
+        }
+    };
+    for name in [names.item, names.lower] {
+        for tone in tones {
+            let tone = || Some(tone.clone());
+            let (fill, line, ink) = if outline {
+                (white(), tone(), tone())
+            } else {
+                (tone(), white(), white())
+            };
+            add(
+                name,
+                Drawn {
+                    fill,
+                    line,
+                    ink,
+                    line_w,
+                    ..Drawn::default()
+                },
+            );
+        }
+    }
+    let grey = |fill: Option<String>, line: Option<String>| Drawn {
+        fill,
+        line,
+        line_w: 12_700,
+        ..Drawn::default()
+    };
+    add(names.arrow, grey(Some(srgb("A6A6A6")), white()));
+    add(names.link, grey(None, Some(srgb("7F7F7F"))));
+    out
 }
 
 /// The shapes of every label, in the order of the labels.
@@ -281,9 +337,6 @@ pub(crate) fn style_labels(drawn: &[Drawn], labels: &[String]) -> String {
             out,
             r#"<dgm:styleLbl name="{name}"><dgm:scene3d><a:camera prst="orthographicFront"/><a:lightRig rig="threePt" dir="t"/></dgm:scene3d><dgm:sp3d/><dgm:txPr/><dgm:style><a:lnRef idx="{line}">{none}</a:lnRef><a:fillRef idx="1">{none}</a:fillRef><a:effectRef idx="0">{none}</a:effectRef><a:fontRef idx="minor"><a:schemeClr val="lt1"/></a:fontRef></dgm:style></dgm:styleLbl>"#
         );
-    }
-    if out.is_empty() {
-        out.push_str(r#"<dgm:styleLbl name="node0"/>"#);
     }
     out
 }
@@ -464,6 +517,32 @@ mod tests {
         at
     }
 
+    /// Every name is there once, and what the rules name is there: nodes and style labels.
+    fn rules_are_sound(def: &XmlElement, colors: &XmlElement, style: &XmlElement, layout: Layout) {
+        let names = |tag: &str, a: &str, of: &XmlElement| -> Vec<String> {
+            let all = find(of, tag).into_iter();
+            all.filter_map(|e| e.attr(a).map(str::to_owned)).collect()
+        };
+        let nodes = names("dgm:layoutNode", "name", def);
+        let once: std::collections::BTreeSet<_> = nodes.iter().collect();
+        assert_eq!(once.len(), nodes.len(), "{layout:?}");
+        for a in ["forName", "refForName"] {
+            for n in names("dgm:constr", a, def) {
+                assert!(nodes.contains(&n), "{layout:?} {n}");
+            }
+        }
+        for l in names("dgm:layoutNode", "styleLbl", def) {
+            for of in [colors, style] {
+                assert!(names("dgm:styleLbl", "name", of).contains(&l), "{l}");
+            }
+        }
+        let has = crate::diagram_rules::has(layout);
+        assert_eq!(!find(def, "dgm:choose").is_empty(), has);
+        let ifs = find(def, "dgm:if");
+        let counts: Vec<_> = ifs.iter().map(|i| i.attr("val").unwrap()).collect();
+        assert!(counts.iter().all(|c| matches!(*c, "3" | "8")), "{counts:?}");
+    }
+
     // ECMA-376 Part 1, §21.4.2 layoutDef, §21.4.4 colorsDef, §21.4.5 styleDef: the definitions
     // alone give the shapes of the drawing part: place, geometry, colours and text.
     #[test]
@@ -482,10 +561,16 @@ mod tests {
                 let (def, drawing) = (part(&p.layout), part(&p.drawing));
                 let (colors, style) = (part(&p.colors), part(&p.style));
                 let shapes = find(&drawing, "dsp:sp");
-                let boxes = &find(&def, "dgm:layoutNode")[1..];
+                // The shapes as they are, without the rules for another number of items.
+                let mut boxes = find(&def, "dgm:layoutNode");
+                boxes.retain(|b| {
+                    let n = b.attr("name").and_then(|n| n.strip_prefix('s'));
+                    n.is_some_and(|n| n.parse::<u32>().is_ok())
+                });
+                rules_are_sound(&def, &colors, &style, layout);
                 assert_eq!(shapes.len(), boxes.len(), "{layout:?}");
                 let constr = find(&def, "dgm:constr");
-                for (s, b) in shapes.iter().zip(boxes) {
+                for (s, b) in shapes.iter().zip(&boxes) {
                     let name = b.attr("name").unwrap();
                     let share = |k: &str| -> f64 {
                         let c = constr

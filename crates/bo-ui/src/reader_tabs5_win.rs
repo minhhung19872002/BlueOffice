@@ -50,15 +50,6 @@ pub(crate) enum Fill {
     Line,
 }
 
-/// A digital ID waiting for its signature box.
-pub(crate) struct Pending {
-    signer: bo_sign::SoftwareSigner,
-    reason: String,
-    location: String,
-    tsa: String,
-    picture: Option<Vec<u8>>,
-}
-
 /// What an open dialog of the additions asks.
 #[derive(Debug, Clone, PartialEq)]
 enum Ask {
@@ -66,10 +57,10 @@ enum Ask {
     Url(String),
     /// Text for Fill & Sign at a page point.
     FillText(usize, [f32; 2]),
-    /// Password, reason, location, time-stamp server, picture for signing.
-    Sign,
     /// Time-stamp server for Time Stamp Document.
     Stamp,
+    /// The password of a file to open.
+    OpenPassword(std::path::PathBuf),
 }
 
 /// What the Form tab needs to know of a document.
@@ -97,14 +88,10 @@ pub(crate) struct Tabs5 {
     attach_at: Option<(usize, [f32; 2])>,
     /// A dialog and what it asks.
     dialog: Option<(Dialog, Ask)>,
-    /// The digital ID file picked.
-    cert: Option<Vec<u8>>,
-    /// A signer waiting for its box.
-    pending: Option<Pending>,
-    /// Signature box being dragged: page, start, now (page points).
-    sign_drag: Option<(usize, [f32; 2], [f32; 2])>,
     /// The signature field selected on the page (page, rect, name).
     pub(crate) sig_selected: Option<(usize, [f32; 4], String)>,
+    /// `key_base` of the tab that signature is in.
+    pub(crate) sig_tab: usize,
     /// File › Properties.
     pub(crate) props: Option<super::props5::Props>,
     /// The File page (backstage).
@@ -177,7 +164,7 @@ impl ReaderWindow {
     /// Enabled state of the additions' controls (`None`: not one of them).
     pub(crate) fn tabs5_enabled(&self, id: &str) -> Option<bool> {
         match id {
-            "prot.validate" => Some(self.tabs5.sig_selected.is_some()),
+            "prot.validate" => Some(self.selected_signature().is_some()),
             "form.reset" | "form.importData" | "form.exportMenu" | "form.settings" => {
                 Some(self.has_form())
             }
@@ -248,6 +235,20 @@ impl ReaderWindow {
         );
         d.layout(m, self.size, self.scale);
         self.tabs5.dialog = Some((d, what));
+    }
+
+    /// A file needs a password to open: ask for it.
+    pub(crate) fn password_needed25(&mut self, path: &std::path::Path) {
+        let name = path
+            .file_name()
+            .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        let title = format!("{name}: {}", self.t("pdfEditor.passwordProtected"));
+        let fields = vec![(self.t("pdfEditor.enterPassword"), String::new())];
+        let what = Ask::OpenPassword(path.to_path_buf());
+        self.ask(&title, fields, what, &crate::editor_window::Estimate);
+        if let Some((d, w)) = self.tabs5.dialog.take() {
+            self.tabs5.dialog = Some((d.with_secret(&[0]), w));
+        }
     }
 
     fn set_fill(&mut self, f: Fill) {
@@ -373,14 +374,6 @@ impl ReaderWindow {
             "comment.exportFdf" | "comment.exportXfdf" => self.export_comments(cmd),
             c if c.starts_with("bm.") => return self.bookmark_command(c),
             "file.properties" => self.open_properties(),
-            "prot.sign" => {
-                let items = [("sign.place", "pdfSign.place")];
-                self.menu_here(&items, "prot.sign");
-            }
-            "sign.place" => self.requests.push(ReaderRequest::PickFile {
-                purpose: "certificate".into(),
-                filters: vec![(self.t("pdfSign.certificate"), "*.p12;*.pfx".into())],
-            }),
             "prot.timestamp" => {
                 let fields = vec![(self.t("pdfSign.server"), String::new())];
                 let title = self.t("pdfProtect.timestamp");
@@ -479,18 +472,6 @@ impl ReaderWindow {
                     Err(e) => self.status = e,
                 }
                 self.document_changed();
-            }
-            "certificate" => {
-                self.tabs5.cert = Some(bytes.to_vec());
-                let fields = vec![
-                    (self.t("pdfSign.password"), String::new()),
-                    (self.t("pdfSign.reason"), String::new()),
-                    (self.t("pdfSign.location"), String::new()),
-                    (self.t("pdfSign.tsa"), String::new()),
-                    (self.t("pdfSign.image"), String::new()),
-                ];
-                let title = self.t("pdfProtect.sign");
-                self.ask(&title, fields, Ask::Sign, &crate::editor_window::Estimate);
             }
             "attach" => {
                 let Some((page, p)) = self.tabs5.attach_at.take() else {
@@ -628,27 +609,10 @@ impl ReaderWindow {
                 };
                 self.add_markup5(&m);
             }
-            Ask::Sign => {
-                let Some(cert) = self.tabs5.cert.take() else {
-                    return;
-                };
-                match bo_sign::SoftwareSigner::from_pkcs12(&cert, &get(0)) {
-                    Ok(signer) => {
-                        let picture = Some(get(4))
-                            .filter(|p| !p.trim().is_empty())
-                            .and_then(|p| std::fs::read(p.trim().trim_matches('"')).ok());
-                        self.tabs5.pending = Some(Pending {
-                            signer,
-                            reason: get(1),
-                            location: get(2),
-                            tsa: get(3).trim().to_owned(),
-                            picture,
-                        });
-                        self.status = self.t("pdfSign.drag");
-                    }
-                    Err(e) => self.status = e.to_string(),
-                }
-            }
+            Ask::OpenPassword(path) => self.requests.push(ReaderRequest::OpenWithPassword {
+                path,
+                password: get(0),
+            }),
             Ask::Stamp => {
                 let url = get(0).trim().to_owned();
                 if url.is_empty() {
@@ -662,89 +626,13 @@ impl ReaderWindow {
     }
 
     fn time_stamp(&mut self, url: &str) -> Result<(), String> {
-        let t = self.tabs.get_mut(self.active).ok_or("no document")?;
-        let bytes = t.view.doc_mut().save()?;
+        let bytes = self.signable25()?;
         let client = tsa_client(url);
         let out =
             bo_sign::pdf::add_document_timestamp(&bytes, &client).map_err(|e| e.to_string())?;
         let name = format!("{}-timestamped.pdf", self.stem());
-        self.status = self.t("pdfSign.stamped");
-        self.requests.push(ReaderRequest::SaveBytes {
-            name: name.clone(),
-            bytes: out.clone(),
-        });
         self.requests
-            .push(ReaderRequest::OpenDocument { name, bytes: out });
-        Ok(())
-    }
-
-    /// Sign the active document with a visible signature in `rect` (page points) of `page`.
-    fn sign_placed(&mut self, p: &Pending, page: usize, rect: [f32; 4]) -> Result<(), String> {
-        use bo_sign::Signer as _;
-        let name = bo_sign::trust::certificate_subject(p.signer.certificate_der())
-            .map_or_else(|| "?".to_owned(), |s| bo_sign::trust::common_name(&s));
-        let now = std::time::SystemTime::now();
-        let secs = now
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs());
-        let iso = bo_sign::iso_utc(secs);
-        let date = format!(
-            "{} {} UTC",
-            iso.get(..10).unwrap_or("").replace('-', "."),
-            iso.get(11..19).unwrap_or("")
-        );
-        let mut lines = vec![self.t("pdfSign.signedBy"), name.clone()];
-        lines.push(format!("{}: {date}", self.t("pdfSign.date")));
-        if !p.reason.is_empty() {
-            lines.push(format!("{}: {}", self.t("pdfSign.reason"), p.reason));
-        }
-        let stem = self.stem();
-        let t = self.tabs.get_mut(self.active).ok_or("no document")?;
-        let doc = t.view.doc_mut();
-        let bytes = doc.save()?;
-        let user = doc
-            .page_rect_to_user(page, rect)
-            .ok_or_else(|| "page".to_owned())?;
-        let look = bo_pdfread::signature_appearance(
-            user[2] - user[0],
-            user[3] - user[1],
-            &name,
-            &lines,
-            p.picture.as_deref(),
-        )?;
-        let visible = bo_sign::pdf::VisibleSignature {
-            page,
-            rect: user,
-            content: look.content,
-            image: look.image,
-        };
-        let opts = bo_sign::pdf::SignOptions {
-            name: Some(name),
-            reason: (!p.reason.is_empty()).then(|| p.reason.clone()),
-            location: (!p.location.is_empty()).then(|| p.location.clone()),
-            time: now,
-            ..bo_sign::pdf::SignOptions::default()
-        };
-        let tsa = (!p.tsa.is_empty()).then(|| tsa_client(&p.tsa));
-        let signed = bo_sign::pdf::sign_pdf_visible(
-            &bytes,
-            &p.signer,
-            &opts,
-            tsa.as_ref()
-                .map(|t| t as &dyn bo_sign::timestamp::TimestampClient),
-            &visible,
-        )
-        .map_err(|e| e.to_string())?;
-        let file = format!("{stem}-signed.pdf");
-        self.status = self.t("pdfSign.signed");
-        self.requests.push(ReaderRequest::SaveBytes {
-            name: file.clone(),
-            bytes: signed.clone(),
-        });
-        self.requests.push(ReaderRequest::OpenDocument {
-            name: file,
-            bytes: signed,
-        });
+            .push(ReaderRequest::SaveOpen { name, bytes: out });
         Ok(())
     }
 
@@ -813,63 +701,6 @@ impl ReaderWindow {
             return Some(true);
         }
         let area = self.doc_rect;
-        // A signature box being dragged.
-        if self.tabs5.pending.is_some() {
-            let point = |w: &Self, x: f32, y: f32| {
-                w.tabs
-                    .get(w.active)
-                    .and_then(|t| t.view.window_to_doc(x, y))
-            };
-            match *input {
-                Input::Press { x, y, .. } if inside(area, x, y) => {
-                    if let Some((page, px, py)) = point(self, x, y) {
-                        self.tabs5.sign_drag = Some((page, [px, py], [px, py]));
-                    }
-                    return Some(true);
-                }
-                Input::Drag { x, y } if self.tabs5.sign_drag.is_some() => {
-                    if let (Some((page, _, _)), Some((p2, px, py))) =
-                        (self.tabs5.sign_drag, point(self, x, y))
-                    {
-                        if p2 == page {
-                            if let Some(g) = self.tabs5.sign_drag.as_mut() {
-                                g.2 = [px, py];
-                            }
-                        }
-                    }
-                    return Some(true);
-                }
-                Input::Release { .. } if self.tabs5.sign_drag.is_some() => {
-                    if let (Some((page, a, b)), Some(p)) =
-                        (self.tabs5.sign_drag.take(), self.tabs5.pending.take())
-                    {
-                        let r = [
-                            a[0].min(b[0]),
-                            a[1].min(b[1]),
-                            a[0].max(b[0]),
-                            a[1].max(b[1]),
-                        ];
-                        // A click without a drag: a box of the usual size.
-                        let r = if r[2] - r[0] < 8.0 || r[3] - r[1] < 8.0 {
-                            [r[0], r[1], r[0] + 180.0, r[1] + 54.0]
-                        } else {
-                            r
-                        };
-                        if let Err(e) = self.sign_placed(&p, page, r) {
-                            self.status = e;
-                        }
-                    }
-                    return Some(true);
-                }
-                Input::Key(crate::Key::Escape, _) => {
-                    self.tabs5.pending = None;
-                    self.tabs5.sign_drag = None;
-                    self.status.clear();
-                    return Some(true);
-                }
-                _ => {}
-            }
-        }
         // Fill & Sign and File tools: a click on a page.
         if self.tabs5.fill.is_some() || self.tabs5.attach {
             match *input {
@@ -910,8 +741,9 @@ impl ReaderWindow {
         if let Input::Press { x, y, .. } = *input {
             if inside(area, x, y) && self.tool == super::Tool::Hand {
                 let sel = self.signature_at(x, y);
-                let had = self.tabs5.sig_selected.is_some();
+                let had = self.selected_signature().is_some();
                 self.tabs5.sig_selected = sel;
+                self.tabs5.sig_tab = self.tabs.get(self.active).map_or(0, |t| t.key_base);
                 if self.tabs5.sig_selected.is_some() {
                     return Some(true);
                 }
@@ -924,6 +756,15 @@ impl ReaderWindow {
         None
     }
 
+    /// The signature selected in the shown document (another tab keeps its own to itself).
+    pub(crate) fn selected_signature(&self) -> Option<&(usize, [f32; 4], String)> {
+        let key = self.tabs.get(self.active)?.key_base;
+        self.tabs5
+            .sig_selected
+            .as_ref()
+            .filter(|_| self.tabs5.sig_tab == key)
+    }
+
     /// The selected signature and the signature box being dragged.
     pub(crate) fn paint_tabs5(&self, p: &mut dyn Painter) {
         let Some(t) = self.tabs.get(self.active) else {
@@ -932,20 +773,9 @@ impl ReaderWindow {
         let d = self.doc_rect;
         let accent = self.theme.accent;
         p.push_clip(d[0], d[1], d[2], d[3]);
-        if let Some((page, r, _)) = &self.tabs5.sig_selected {
+        if let Some((page, r, _)) = self.selected_signature() {
             if let Some(w) = t.view.doc_rect_to_window(*page, *r) {
                 frame(p, w, accent, false);
-            }
-        }
-        if let Some((page, a, b)) = self.tabs5.sign_drag {
-            let r = [
-                a[0].min(b[0]),
-                a[1].min(b[1]),
-                a[0].max(b[0]),
-                a[1].max(b[1]),
-            ];
-            if let Some(w) = t.view.doc_rect_to_window(page, r) {
-                frame(p, w, accent, true);
             }
         }
         p.pop_clip();

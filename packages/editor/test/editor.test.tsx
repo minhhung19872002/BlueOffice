@@ -1,9 +1,23 @@
 // @vitest-environment happy-dom
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  configure,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { StrictMode } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { DocInfo, EditCommand, EditResult, Platform } from '@blueoffice/platform';
 import { BlueEditor } from '../src/BlueEditor';
+
+// The whole editor is drawn here: on a machine busy with builds the default waits (1 s for a
+// condition, 5 s for a test) end before a slow render does.
+configure({ asyncUtilTimeout: 15_000 });
+vi.setConfig({ testTimeout: 60_000 });
 
 afterEach(cleanup);
 
@@ -401,9 +415,80 @@ describe('BlueEditor', () => {
       expect(h.texts()).toHaveLength(2);
     });
 
-    it('asks about the changes first where there is no window of its own', async () => {
+    it('opens the copy and a new document in windows of their own on the desktop', async () => {
       const h = withCopy();
       Object.assign(h.p, { kind: 'desktop' });
+      render(<BlueEditor platform={h.p} language="vi-VN" autosaveMs={20} />);
+      await screen.findByTestId('recovery');
+      await typeSomething(h);
+      expect(h.openNew).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByText('Khôi phục'));
+      await waitFor(() =>
+        expect(h.openNew).toHaveBeenLastCalledWith('?app=doc&start=1&recover=bluedoc.autosave'),
+      );
+      fireEvent.keyDown(window, { key: 'n', ctrlKey: true });
+      await waitFor(() => expect(h.openNew).toHaveBeenLastCalledWith('?app=doc&start=1&new=1'));
+      expect(screen.queryByTestId('recovery-ask')).toBeNull();
+      expect(h.p.opened).toEqual([]);
+      expect(h.texts()).toHaveLength(2);
+    });
+
+    it('keeps text typed after the last autosave when a new document replaces it', async () => {
+      const h = withCopy();
+      render(<BlueEditor platform={h.p} language="vi-VN" autosaveMs={0} />);
+      await screen.findByTestId('recovery');
+      fireEvent.keyDown(window, { key: 'n', ctrlKey: true });
+      await waitFor(() => expect(screen.getByTestId('doc-name').textContent).not.toBe(''));
+      const input = document.querySelector('textarea')!;
+      fireEvent.input(input, { target: { value: TYPED }, data: TYPED, inputType: 'insertText' });
+      await waitFor(() => expect(h.p.commands.some((c) => c.cmd === 'insertText')).toBe(true));
+      expect(h.texts()).toHaveLength(1);
+      fireEvent.keyDown(window, { key: 'n', ctrlKey: true });
+      await waitFor(() => expect(h.texts()).toHaveLength(2));
+      await waitFor(() => expect(screen.getAllByText('Khôi phục')).toHaveLength(2));
+    });
+
+    it('keeps text typed after the last autosave when an opened file replaces it', async () => {
+      const h = withCopy();
+      render(<BlueEditor platform={h.p} language="vi-VN" autosaveMs={0} startBlank />);
+      await screen.findByTestId('recovery');
+      const input = document.querySelector('textarea')!;
+      fireEvent.input(input, { target: { value: TYPED }, data: TYPED, inputType: 'insertText' });
+      await waitFor(() => expect(h.p.commands.some((c) => c.cmd === 'insertText')).toBe(true));
+      expect(h.texts()).toHaveLength(1);
+      fireEvent.keyDown(window, { key: 'o', ctrlKey: true });
+      await waitFor(() => expect(h.p.opened).toEqual(['a.docx']));
+      expect(h.texts()).toHaveLength(2);
+    });
+
+    it('asks where to save a restored copy, whatever file was open before', async () => {
+      const h = withCopy();
+      const over = vi.fn(h.p.storage.save);
+      h.p.storage.save = over;
+      // As the desktop's files: one with a path is saved in its place.
+      h.p.storage.adopt = (f) =>
+        f.path
+          ? {
+              ref: { provider: 'local', id: f.path, name: f.name },
+              bytes: f.bytes,
+              permissions: { edit: true, download: true, share: false },
+            }
+          : null;
+      render(<BlueEditor platform={h.p} language="vi-VN" autosaveMs={0} />);
+      await screen.findByTestId('recovery');
+      fireEvent.click(screen.getByText('Khôi phục'));
+      await waitFor(() => expect(h.p.opened).toEqual(['cũ.docx']));
+      await waitFor(() => expect(screen.queryByTestId('recovery')).toBeNull());
+      fireEvent.keyDown(window, { key: 's', ctrlKey: true });
+      await waitFor(() => expect(h.p.saved).toEqual(['cũ.docx']));
+      expect(over).not.toHaveBeenCalled();
+    });
+
+    it('asks about the changes first where there is no window of its own', async () => {
+      const h = withCopy();
+      // Embedded in a host's page.
+      const parent = vi.spyOn(window, 'parent', 'get').mockReturnValue({} as Window);
+      onTestFinished(() => parent.mockRestore());
       render(<BlueEditor platform={h.p} language="vi-VN" autosaveMs={20} />);
       await screen.findByTestId('recovery');
       await typeSomething(h);

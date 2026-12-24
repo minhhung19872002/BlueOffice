@@ -25,7 +25,7 @@ pub mod sigline;
 pub(crate) mod textfx;
 mod writer;
 
-pub use group::{group_shapes, ungroup_shapes, Ungrouped};
+pub use group::{charts_as_pictures, group_shapes, ungroup_shapes, Ungrouped};
 pub use reader::read_docx;
 pub use writer::glossary::CT_GLOSSARY;
 pub use writer::write_docx;

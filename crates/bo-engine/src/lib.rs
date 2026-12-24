@@ -336,6 +336,10 @@ pub struct Engine {
     page_markup: Vec<bo_layout::PageMarkup>,
     /// Field codes are shown instead of field results (Alt+F9).
     field_codes: bool,
+    /// Table gridlines are laid out and travel with the pages of the view.
+    table_grid: bool,
+    /// Merge fields are shaded in the view (Mailings › Highlight Merge Fields).
+    highlight_fields: bool,
     /// Author of new revisions and comments (kept across documents).
     author: Option<String>,
     /// Mail-merge data source and the previewed record.
@@ -711,6 +715,8 @@ impl Engine {
 
     /// Layout options from the view settings.
     fn options(&self) -> LayoutOptions {
+        // The layout keeps the switch per thread; a host may call from any of its threads.
+        bo_layout::set_table_grid(self.table_grid);
         LayoutOptions {
             view: self.view,
             field_codes: self.field_codes,
@@ -1229,6 +1235,12 @@ impl Engine {
             /// Formatting marks (¶ · →) when shown (view only).
             #[serde(skip_serializing_if = "Vec::is_empty")]
             marks: Vec<views::FormatMark>,
+            /// Gridlines of borderless cell edges, `[x1, y1, x2, y2]` (view only).
+            #[serde(skip_serializing_if = "Vec::is_empty")]
+            grid: Vec<[f32; 4]>,
+            /// Shaded merge fields, `[x, y, w, h]` (view only).
+            #[serde(skip_serializing_if = "Vec::is_empty")]
+            fields: Vec<[f32; 4]>,
         }
         let page = self.page(index)?;
         let markup = self.session.as_ref().and(self.page_markup(index));
@@ -1237,13 +1249,25 @@ impl Engine {
         } else {
             Vec::new()
         };
-        if markup.is_none() && marks.is_empty() {
+        let grid = if self.table_grid {
+            self.table_gridlines(index)
+        } else {
+            Vec::new()
+        };
+        let fields = if self.highlight_fields {
+            self.merge_field_rects(index)
+        } else {
+            Vec::new()
+        };
+        if markup.is_none() && marks.is_empty() && grid.is_empty() && fields.is_empty() {
             return Ok(page.to_json());
         }
         Ok(serde_json::to_string(&WithMarkup {
             page,
             markup,
             marks,
+            grid,
+            fields,
         })
         .unwrap_or_default())
     }

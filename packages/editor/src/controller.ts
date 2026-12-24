@@ -1,11 +1,13 @@
 import type { ImeEvent, PagePointer } from '@blueoffice/canvas-host';
 import type {
   ClipPayload,
+  DocObject,
   DrawingInfo,
   EditCommand,
   EditResult,
   EngineHost,
   ClipboardAccess,
+  SelRect,
 } from '@blueoffice/platform';
 import { blockMotion, keyToCommand } from './keys';
 import { DOC_REPEATABLE, RepeatTracker } from './repeat';
@@ -31,6 +33,10 @@ export interface EditView {
   ): void;
   /** The equation being edited in place (drawn with the next selection). */
   setMathMarks?(m: EditResult['math'] | null): void;
+  /** Scroll to the top of the first page. */
+  scrollToStart?(): void;
+  /** Frame of the selected drawing object, with its sizing handles unless its text is edited. */
+  setObjectHandles?(frame: SelRect | null, sizes?: boolean): void;
   /** The caret for the screen-reader mirror (`edited`: the result changed the document). */
   setAccessibleSelection?(focus: EditResult['selection']['focus'], edited: boolean): void;
 }
@@ -38,6 +44,43 @@ export interface EditView {
 /** Engine error of a click / `mathEnter` on an equation that cannot be edited in place (it is
  * selected instead; ADR-0015 addendum). */
 export const MATH_UNSUPPORTED = 'mathUnsupported';
+
+/** How near (points) a press must be to the edge or a sizing handle of an object. */
+const GRIP = 5;
+
+/**
+ * The sizing handle of `d` at (`x`, `y`): which edges it moves (-1 left / top, 1 right / bottom,
+ * 0 neither); `null` off the handles.
+ */
+export function handleAt(
+  d: { x: number; y: number; w: number; h: number },
+  x: number,
+  y: number,
+): { ex: -1 | 0 | 1; ey: -1 | 0 | 1 } | null {
+  const on = (v: number, from: number, size: number): -1 | 0 | 1 | null =>
+    Math.abs(v - from) <= GRIP
+      ? -1
+      : Math.abs(v - from - size) <= GRIP
+        ? 1
+        : Math.abs(v - from - size / 2) <= GRIP
+          ? 0
+          : null;
+  const ex = on(x, d.x, d.w);
+  const ey = on(y, d.y, d.h);
+  return ex === null || ey === null || (ex === 0 && ey === 0) ? null : { ex, ey };
+}
+
+/** The frame of an object after its handle was dragged by (`dx`, `dy`). */
+export function resized(
+  d: { x: number; y: number; w: number; h: number },
+  { ex, ey }: { ex: -1 | 0 | 1; ey: -1 | 0 | 1 },
+  dx: number,
+  dy: number,
+): { x: number; y: number; w: number; h: number } {
+  const w = Math.max(8, d.w + ex * dx);
+  const h = Math.max(8, d.h + ey * dy);
+  return { x: ex < 0 ? d.x + d.w - w : d.x, y: ey < 0 ? d.y + d.h - h : d.y, w, h };
+}
 
 /** The selection is exactly an equation (not the caret after one) and no equation is being
  * edited in place: Enter / a double click open the equation dialog for it. */
@@ -57,6 +100,15 @@ export interface DocSteps {
   run(cmd: EditCommand): Promise<EditResult | null>;
   insertImage(bytes: Uint8Array, name: string): Promise<EditResult | null>;
 }
+
+/** How far from a table line the eraser still takes it (points). */
+const ERASER_REACH = 5;
+
+/**
+ * What the pointer draws: an object to insert, the Draw Table pencil and the eraser (on until
+ * Esc), or the link pointer of Create Link (one click).
+ */
+export type DrawTool = Extract<EditCommand, { cmd: 'insertShape' }> | 'table' | 'eraser' | 'link';
 
 export class DocController {
   private queue: Promise<unknown> = Promise.resolve();
@@ -79,6 +131,10 @@ export class DocController {
   onEquationDialog: (() => void) | null = null;
   /** A plain click placed the caret / selection (the engine's answer); SmartArt shape picking. */
   onClicked: ((e: PagePointer, r: EditResult | null) => void) | null = null;
+  /** A shape or text box was inserted. */
+  onObjectDrawn: (() => void) | null = null;
+  /** The objects picked together (Ctrl+click): a drag from one of them moves them all. */
+  picked: () => readonly DocObject[] = () => [];
   /** The last result applied. */
   private last: EditResult | null = null;
 
@@ -93,10 +149,10 @@ export class DocController {
   private apply(r: EditResult): EditResult {
     if (r.dirty.length || r.info) this.view.refresh(r.info, r.dirty);
     this.view.setMathMarks?.(r.math ?? null);
+    this.trackDrawing(r);
     this.view.setSelection(r.caret, r.rects);
     this.view.setAccessibleSelection?.(r.selection.focus, r.dirty.length > 0);
     this.last = r;
-    this.trackDrawing(r);
     this.onResult(r);
     return r;
   }
@@ -108,6 +164,15 @@ export class DocController {
     const sel = JSON.stringify(r.selection);
     if (r.drawing) this.drawing = { d: r.drawing, sel };
     else if (this.drawing && this.drawing.sel !== sel) this.drawing = null;
+    this.showHandles(r.story?.kind !== 'textBox');
+  }
+
+  private showHandles(sizes = true): void {
+    const d = this.drawing?.d;
+    this.view.setObjectHandles?.(
+      d ? { page: d.page, x: d.x, y: d.y, w: d.w, h: d.h } : null,
+      sizes,
+    );
   }
 
   /** Show a result produced elsewhere (a collaborator's edit): no scrolling to the caret. */
@@ -162,7 +227,9 @@ export class DocController {
 
   private async execNow(cmd: EditCommand): Promise<EditResult | null> {
     try {
-      return this.apply(await this.engine.command({ ...cmd, now: Date.now() }));
+      const r = this.apply(await this.engine.command({ ...cmd, now: Date.now() }));
+      if (cmd.cmd === 'insertShape' && r.drawing && !r.error) this.onObjectDrawn?.();
+      return r;
     } catch (e) {
       this.onError(e);
       return null;
@@ -307,14 +374,33 @@ export class DocController {
     );
   }
 
-  /** A press on the selected drawing: dragging moves it, or resizes it from its corner. */
+  /** A press on the selected drawing: dragging moves it, or resizes it from a handle. */
   private objectDrag: {
     d: DrawingInfo;
     x: number;
     y: number;
-    resize: boolean;
+    handle: ReturnType<typeof handleAt>;
     moved: boolean;
   } | null = null;
+
+  /** A press on one of several picked objects: dragging moves all of them. */
+  private picksDrag: { page: number; x: number; y: number; moved: boolean } | null = null;
+
+  /** Moves the picked objects by (`dx`, `dy`) points, one undo step. */
+  private movePicked(dx: number, dy: number): Promise<void> {
+    const objects = [...this.picked()];
+    return this.atomic(async (steps) => {
+      const depth = (await steps.run({ cmd: 'historyLen' }))?.count ?? null;
+      try {
+        for (const o of objects) {
+          const { p, o: at } = o.selection.anchor;
+          await steps.run({ cmd: 'setDrawingFrame', para: p, at, dx, dy });
+        }
+      } finally {
+        if (depth !== null) await steps.run({ cmd: 'mergeHistory', since: depth });
+      }
+    });
+  }
 
   /**
    * Insert › Shapes / Text Box: the next press on a page draws the object (Word's crosshair):
@@ -322,13 +408,12 @@ export class DocController {
    * the object is drawn or drawing is cancelled.
    */
   private drawArmed: {
-    /** The object to insert, or `table` for the Draw Table pencil (stays on until Esc). */
-    cmd: Extract<EditCommand, { cmd: 'insertShape' }> | 'table';
+    cmd: DrawTool;
     onEnd: () => void;
     start?: { page: number; x: number; y: number };
   } | null = null;
 
-  armDraw(cmd: Extract<EditCommand, { cmd: 'insertShape' }> | 'table', onEnd: () => void): void {
+  armDraw(cmd: DrawTool, onEnd: () => void): void {
     this.drawArmed?.onEnd();
     this.drawArmed = { cmd, onEnd };
   }
@@ -340,6 +425,12 @@ export class DocController {
     this.drawArmed = null;
     a.onEnd();
     return true;
+  }
+
+  /** The pencil, eraser or link pointer in use. */
+  get drawTool(): 'table' | 'eraser' | 'link' | null {
+    const cmd = this.drawArmed?.cmd;
+    return typeof cmd === 'string' ? cmd : null;
   }
 
   get drawArming(): boolean {
@@ -432,6 +523,90 @@ export class DocController {
     }
   }
 
+  /**
+   * Eraser stroke from `from` to `to` (page points), one undo step: a line between two cells
+   * goes away with the cells joined, a stroke across several joins them all, and a line at the
+   * edge of the table loses its border.
+   */
+  private async eraseTable(
+    steps: DocSteps,
+    from: { page: number; x: number; y: number },
+    to: { x: number; y: number },
+  ): Promise<void> {
+    const { page } = from;
+    const probe = async (x: number, y: number) => {
+      const r = await steps.run({ cmd: 'click', page, x, y, extend: false, count: 1 });
+      const cell = r?.format?.table;
+      if (!cell) return null;
+      const c = r.caret;
+      return {
+        row: cell.row,
+        col: cell.col,
+        x,
+        y,
+        caretX: c?.x ?? x,
+        caretY: c ? c.y + c.h / 2 : y,
+      };
+    };
+    type Cell = NonNullable<Awaited<ReturnType<typeof probe>>>;
+    const other = (a: Cell, b: Cell) => a.row !== b.row || a.col !== b.col;
+    const join = async (a: Cell, b: Cell) => {
+      await steps.run({ cmd: 'click', page, x: a.x, y: a.y, extend: false, count: 1 });
+      await steps.run({ cmd: 'click', page, x: b.x, y: b.y, extend: true, count: 1 });
+      await steps.run({ cmd: 'tableEdit', edit: { kind: 'mergeCells' } });
+    };
+    const depth = (await steps.run({ cmd: 'historyLen' }))?.count ?? null;
+    try {
+      const a = await probe(from.x, from.y);
+      const b = await probe(to.x, to.y);
+      if (a && b && other(a, b)) {
+        await join(a, b);
+        return;
+      }
+      const x = (from.x + to.x) / 2;
+      const y = (from.y + to.y) / 2;
+      const found = await steps.run({ cmd: 'tableLineAt', page, x, y, reach: ERASER_REACH });
+      const line = found?.rects[0];
+      if (!line) return;
+      // The cells on its two sides; a point beside the table gives the cell at its edge.
+      const across = line.w > line.h;
+      const off = ERASER_REACH;
+      const before = await probe(across ? x : line.x - off, across ? line.y - off : y);
+      const after = await probe(across ? x : line.x + off, across ? line.y + off : y);
+      if (before && after && other(before, after)) {
+        await join(before, after);
+        return;
+      }
+      const cell = after ?? before;
+      if (!cell) return;
+      await probe(cell.x, cell.y);
+      // The caret of the cell is on the inner side of the line.
+      const inner = across ? cell.caretY > line.y : cell.caretX > line.x;
+      const edge = across ? (inner ? 'top' : 'bottom') : inner ? 'left' : 'right';
+      await steps.run({ cmd: 'tableEdit', edit: { kind: 'clearEdge', edge } });
+    } finally {
+      if (depth !== null) await steps.run({ cmd: 'mergeHistory', since: depth });
+    }
+  }
+
+  /** Create Link: the text of `from` continues in the empty box under the point. */
+  private async linkBox(
+    steps: DocSteps,
+    from: DrawingInfo,
+    to: { page: number; x: number; y: number },
+  ): Promise<void> {
+    const r = await steps.run({ cmd: 'click', ...to, extend: false, count: 1 });
+    const d = r?.drawing;
+    if (!d) return;
+    await steps.run({
+      cmd: 'linkTextBoxes',
+      para: from.para,
+      at: from.at,
+      toPara: d.para,
+      toAt: d.at,
+    });
+  }
+
   /** The object last clicked or drawn: Ctrl / Shift with a click on another one picks both. */
   get currentObject(): DrawingInfo | null {
     return this.drawArmed === null ? (this.drawing?.d ?? null) : null;
@@ -444,9 +619,16 @@ export class DocController {
       else if (e.type === 'up' && armed.start) {
         const start = armed.start;
         const end = e.page === start.page ? e : start;
-        if (armed.cmd === 'table') {
+        if (armed.cmd === 'table' || armed.cmd === 'eraser') {
+          const erase = armed.cmd === 'eraser' || e.shift;
           armed.start = undefined;
-          void this.atomic((steps) => this.drawTable(steps, start, end));
+          void this.atomic((steps) =>
+            erase ? this.eraseTable(steps, start, end) : this.drawTable(steps, start, end),
+          );
+        } else if (armed.cmd === 'link') {
+          const box = this.drawing?.d;
+          this.cancelDraw();
+          if (box) void this.atomic((steps) => this.linkBox(steps, box, start));
         } else {
           const { cmd, onEnd } = armed;
           this.drawArmed = null;
@@ -455,8 +637,38 @@ export class DocController {
       }
       return;
     }
-    // The drawing selected by the last click: drag its body to move it (floating objects),
-    // its bottom-right corner to resize it.
+    if (this.picksDrag) {
+      const o = this.picksDrag;
+      if (e.type === 'drag') {
+        o.moved = true;
+        return;
+      }
+      this.picksDrag = null;
+      const same = e.page === o.page;
+      if (e.type === 'up' && o.moved && same && (e.x !== o.x || e.y !== o.y)) {
+        void this.movePicked(e.x - o.x, e.y - o.y);
+        return;
+      }
+      if (e.type === 'up') {
+        void this.run({ cmd: 'click', page: e.page, x: e.x, y: e.y, extend: false, count: 1 });
+        return;
+      }
+    }
+    if (e.type === 'down' && e.count === 1 && !e.shift && !e.alt && !e.ctrl) {
+      const picks = this.picked();
+      if (
+        picks.length > 1 &&
+        picks.some(
+          ({ frame: f }) =>
+            f?.page === e.page && e.x >= f.x && e.x <= f.x + f.w && e.y >= f.y && e.y <= f.y + f.h,
+        )
+      ) {
+        this.picksDrag = { page: e.page, x: e.x, y: e.y, moved: false };
+        return;
+      }
+    }
+    // The drawing selected by the last click: drag its body to move it (floating objects), a
+    // handle to resize it. In a text box the body is its text: its border moves it.
     const d = this.drawing?.d;
     if (
       e.type === 'down' &&
@@ -467,34 +679,35 @@ export class DocController {
       d &&
       d.page === e.page
     ) {
-      const corner = Math.abs(e.x - (d.x + d.w)) <= 8 && Math.abs(e.y - (d.y + d.h)) <= 8;
-      const inside = e.x >= d.x && e.x <= d.x + d.w && e.y >= d.y && e.y <= d.y + d.h;
-      if (corner || (inside && d.anchored)) {
-        this.objectDrag = { d, x: e.x, y: e.y, resize: corner, moved: false };
+      const handle = handleAt(d, e.x, e.y);
+      const within = (by: number) =>
+        e.x >= d.x - by && e.x <= d.x + d.w + by && e.y >= d.y - by && e.y <= d.y + d.h + by;
+      const body = d.textBox ? within(GRIP) && !within(-GRIP) : within(0);
+      if (handle || (body && d.anchored)) {
+        this.objectDrag = { d, x: e.x, y: e.y, handle, moved: false };
         return;
       }
     }
     if (this.objectDrag) {
       const o = this.objectDrag;
+      const dx = e.x - o.x;
+      const dy = e.y - o.y;
+      const to = o.handle
+        ? resized(o.d, o.handle, dx, dy)
+        : { x: o.d.x + dx, y: o.d.y + dy, w: o.d.w, h: o.d.h };
       if (e.type === 'drag') {
         o.moved = true;
+        // The frame shows where the object goes.
+        if (e.page === o.d.page) this.view.setObjectHandles?.({ page: o.d.page, ...to });
         return;
       }
       this.objectDrag = null;
       if (e.type === 'up') {
-        const dx = e.x - o.x;
-        const dy = e.y - o.y;
         if (o.moved && (dx !== 0 || dy !== 0)) {
+          const at = { cmd: 'setDrawingFrame', para: o.d.para, at: o.d.at } as const;
+          const moves = o.d.anchored ? { dx: to.x - o.d.x, dy: to.y - o.d.y } : {};
           void this.run(
-            o.resize
-              ? {
-                  cmd: 'setDrawingFrame',
-                  para: o.d.para,
-                  at: o.d.at,
-                  width: Math.max(8, o.d.w + dx),
-                  height: Math.max(8, o.d.h + dy),
-                }
-              : { cmd: 'setDrawingFrame', para: o.d.para, at: o.d.at, dx, dy },
+            o.handle ? { ...at, ...moves, width: to.w, height: to.h } : { ...at, ...moves },
           );
         } else {
           void this.run({ cmd: 'click', page: e.page, x: e.x, y: e.y, extend: false, count: 1 });
@@ -636,7 +849,10 @@ export class DocController {
           });
           break;
         }
-        if (c) void this.run(c);
+        if (c)
+          void this.run(c).then(() => {
+            if (c.cmd === 'move' && c.motion === 'docStart') this.view.scrollToStart?.();
+          });
         break;
       }
       case 'paste':

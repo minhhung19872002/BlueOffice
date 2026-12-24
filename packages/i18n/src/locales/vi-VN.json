@@ -1,4 +1,23 @@
 {
+  "alignTab": {
+    "title": "Tab căn chỉnh",
+    "alignment": "Căn chỉnh",
+    "relative": "Căn theo",
+    "leader": "Ký tự dẫn",
+    "Left": "Trái",
+    "Center": "Giữa",
+    "Right": "Phải",
+    "margin": "Lề",
+    "indent": "Thụt lề",
+    "none": "Không"
+  },
+  "textLink": {
+    "pick": "Bấm vào một hộp văn bản trống để chữ chảy tiếp sang đó. Nhấn Esc để huỷ.",
+    "textLinkBox": "Đối tượng này không có chữ để chảy tiếp.",
+    "textLinkEmpty": "Chọn một hộp văn bản trống chưa được liên kết.",
+    "textLinkUsed": "Hộp văn bản này đã chảy tiếp sang hộp khác.",
+    "textLinkNone": "Hộp văn bản này chưa được liên kết."
+  },
   "app": {
     "suite": "BlueOffice",
     "doc": "BlueDoc",
@@ -150,6 +169,9 @@
     "comingLater": "Sẽ có ở phiên bản sau"
   },
   "commands": {
+    "hf": {
+      "showText": "Hiện văn bản tài liệu"
+    },
     "help": {
       "training": "Xem hướng dẫn",
       "search": "Trợ giúp",
@@ -590,6 +612,7 @@
       "paragraphSettings": "Thiết lập đoạn văn"
     },
     "insert": {
+      "alignTab": "Chèn tab căn chỉnh",
       "styleSeparator": "Dấu tách kiểu",
       "onlineVideo": "Video trực tuyến",
       "rect": "Hình chữ nhật",
@@ -739,10 +762,10 @@
       "compare": "So sánh với bản gốc…",
       "combine": "Kết hợp bản sửa…",
       "markupMode": "Cách hiện sửa đổi",
-      "markupSimple": "Gọn, có vạch lề",
-      "markupAll": "Hiện đủ mọi sửa đổi",
-      "markupNone": "Bản đã chấp nhận, không đánh dấu",
-      "markupOriginal": "Bản trước khi sửa",
+      "markupSimple": "Gọn",
+      "markupAll": "Mọi sửa đổi",
+      "markupNone": "Không hiện sửa đổi",
+      "markupOriginal": "Bản gốc",
       "showMarkup": "Đánh dấu cần hiện",
       "markupInsDel": "Chữ thêm và chữ xoá",
       "markupFormatting": "Đổi định dạng",
@@ -791,6 +814,7 @@
       "toc": "Mục lục"
     },
     "mailings": {
+      "highlightFields": "Tô nền trường trộn",
       "checkErrors": "Kiểm tra lỗi",
       "wizard": "Trình hướng dẫn trộn thư",
       "matchFields": "Ghép trường",
@@ -820,6 +844,9 @@
       "recipients": "Chọn người nhận"
     },
     "table": {
+      "eraser": "Tẩy đường bảng",
+      "gridlines": "Xem đường lưới bảng",
+      "bordersDialog": "Viền và tô nền (bảng)",
       "borderPainter": "Cọ kẻ viền",
       "insertRowAbove": "Chèn hàng phía trên",
       "insertRowBelow": "Chèn hàng phía dưới",
@@ -934,6 +961,7 @@
       "pictureStyles": "Định dạng ảnh"
     },
     "shape": {
+      "createLink": "Tạo hoặc ngắt liên kết hộp văn bản",
       "editText": "Sửa chữ",
       "styleMore": "Thêm kiểu hình"
     }
@@ -4954,6 +4982,21 @@
     }
   },
   "hf": {
+    "tag": {
+      "header": {
+        "default": "Đầu trang",
+        "odd": "Đầu trang lẻ",
+        "even": "Đầu trang chẵn",
+        "first": "Đầu trang của trang đầu"
+      },
+      "footer": {
+        "default": "Chân trang",
+        "odd": "Chân trang lẻ",
+        "even": "Chân trang chẵn",
+        "first": "Chân trang của trang đầu"
+      },
+      "section": "-Phần {{n}}-"
+    },
     "header": "Đầu trang",
     "footer": "Chân trang",
     "section": "Phần {{n}}",
@@ -19393,6 +19436,7 @@
     "designIdeas": "Gợi ý thiết kế"
   },
   "docRibbon": {
+    "quickParts": "Phần dựng nhanh",
     "groups": {
       "documentFormatting": "Định dạng tài liệu",
       "pageBackground": "Nền trang",
@@ -19553,6 +19597,11 @@
       "reset": "Đặt lại"
     },
     "table": {
+      "viewGridlines": "Xem đường lưới",
+      "eraser": "Tẩy",
+      "applyTo": "Áp dụng cho:",
+      "applyTable": "Bảng",
+      "applyCells": "Ô",
       "shading": "Tô nền",
       "borders": "Đường viền",
       "borderStyles": "Kiểu đường viền",
@@ -19607,6 +19656,8 @@
       "formula": "Công thức"
     },
     "shape": {
+      "createLink": "Tạo liên kết",
+      "breakLink": "Ngắt liên kết",
       "insert": "Chèn hình",
       "edit": "Đổi hình",
       "textBox": "Hộp văn bản",
@@ -19645,6 +19696,7 @@
       }
     },
     "hf": {
+      "alignTab": "Chèn tab căn chỉnh",
       "headerTop": "Đầu trang cách mép trên:",
       "footerBottom": "Chân trang cách mép dưới:",
       "previous": "Trước",
@@ -19664,6 +19716,7 @@
       "link": "Nối với phần trước",
       "differentFirst": "Trang đầu khác",
       "differentOddEven": "Trang chẵn lẻ khác nhau",
+      "showText": "Hiện văn bản tài liệu",
       "closeGroup": "Đóng",
       "close": "Đóng đầu trang và chân trang",
       "noStep": "Không còn đầu trang hay chân trang nào khác theo hướng này."
@@ -19674,6 +19727,7 @@
       "fromFile": "Dùng danh sách có sẵn…",
       "editRecipients": "Sửa danh sách nhận",
       "write": "Soạn và chèn trường",
+      "highlightFields": "Tô nền trường trộn",
       "addressBlock": "Khối địa chỉ",
       "greetingLine": "Dòng chào",
       "insertField": "Chèn trường trộn",
@@ -20538,5 +20592,113 @@
     "printTab": "In thẻ hiện tại",
     "favorites": "Dấu yêu thích",
     "favoriteHint": "Nhấp vào dấu để thêm hoặc bỏ khỏi mục yêu thích."
+  },
+  "pdfIds25": {
+    "signDoc": "Ký tài liệu...",
+    "ids": "ID số",
+    "trusted": "Chứng thư tin cậy",
+    "panel": "Chữ ký số",
+    "addId": "Thêm ID",
+    "certDetails": "Chi tiết chứng thư",
+    "export": "Xuất",
+    "exportDots": "Xuất...",
+    "refresh": "Làm mới",
+    "removeId": "Gỡ ID",
+    "remove": "Gỡ",
+    "name": "Tên",
+    "issuer": "Đơn vị cấp",
+    "issuedBy": "Cấp bởi",
+    "storage": "Nơi lưu",
+    "expires": "Hết hạn",
+    "expired": "Ngày hết hạn",
+    "trust": "Tin cậy",
+    "inFile": "Tệp ID số",
+    "onToken": "Token",
+    "token": "Token",
+    "file": "Tệp",
+    "driver": "Trình điều khiển token (PKCS#11)",
+    "noIds": "Chưa có ID số. Thêm ID lấy từ tệp .p12, .pfx hoặc từ token.",
+    "noTrusted": "Chưa có chứng thư nào được tin cậy.",
+    "edit": "Sửa...",
+    "add": "Thêm...",
+    "view": "Xem...",
+    "delete": "Xoá",
+    "close": "Đóng",
+    "previous": "Trước",
+    "next": "Tiếp",
+    "forSignatures": "Chữ ký",
+    "forNothing": "Không",
+    "subject": "Chủ thể",
+    "validFrom": "Hiệu lực từ",
+    "validTo": "Hiệu lực đến",
+    "usage": "Mục đích dùng khoá",
+    "anyUse": "Không giới hạn",
+    "serial": "Số sê-ri",
+    "sha256": "Dấu vân tay SHA-256",
+    "use": {
+      "digitalSignature": "Chữ ký số",
+      "nonRepudiation": "Chống chối bỏ",
+      "keyEncipherment": "Mã hoá khoá",
+      "dataEncipherment": "Mã hoá dữ liệu",
+      "keyAgreement": "Thoả thuận khoá",
+      "keyCertSign": "Ký chứng thư",
+      "cRLSign": "Ký danh sách thu hồi"
+    },
+    "addFrom": "Thêm ID số từ:",
+    "fromFile": "Tệp (.p12, .pfx)",
+    "fromToken": "Token hoặc thẻ thông minh, qua trình điều khiển PKCS#11 (.dll)",
+    "filePassword": "Mật khẩu",
+    "password": "Mật khẩu hoặc mã PIN",
+    "wrongPassword": "Sai mật khẩu, hoặc tệp không phải ID số.",
+    "fileGone": "Tệp của ID số này không còn ở chỗ cũ.",
+    "otherCert": "Tệp nay chứa chứng thư khác. Hãy thêm lại ID số.",
+    "idExpired": "Chứng thư của ID số này đã hết hạn.",
+    "emptyToken": "Không thấy chứng thư nào. Đã cắm token chưa?",
+    "removeAsk": "Gỡ “{{name}}” khỏi danh sách?",
+    "removeNote": "Tệp hay token không bị thay đổi.",
+    "addTrusted": "Thêm chứng thư tin cậy",
+    "trustAsk": "Tin cậy chứng thư này? Hãy so dấu vân tay với dấu vân tay chủ chứng thư cho bạn bằng cách khác.",
+    "trustNote": "Chữ ký tạo bằng chứng thư này, và bằng chứng thư do nó cấp, khi đó được coi là hợp lệ trong chương trình này, chỉ với bạn. Windows không bị thay đổi.",
+    "trustIt": "Tin cậy",
+    "notValidNow": "Chứng thư này không có hiệu lực hôm nay.",
+    "editTrust": "Sửa mức tin cậy",
+    "useForSignatures": "Dùng chứng thư này để kiểm tra chữ ký",
+    "certFiles": "Chứng thư (.cer, .crt, .der, .pem)",
+    "noCert": "Tệp không có chứng thư nào.",
+    "alreadyTrusted": "Chứng thư đã có trong danh sách.",
+    "addToTrusted": "Thêm vào chứng thư tin cậy...",
+    "signTitle": "Ký tài liệu",
+    "certifyTitle": "Chứng nhận tài liệu",
+    "signAs": "Ký bằng",
+    "tsa": "Máy chủ dấu thời gian",
+    "picture": "Hình chữ ký",
+    "browse": "Duyệt...",
+    "sign": "Ký",
+    "allow": "Được phép thay đổi",
+    "allow1": "Không thay đổi gì",
+    "allow2": "Điền biểu mẫu và ký",
+    "allow3": "Nhận xét, điền biểu mẫu và ký",
+    "protected": "Không ký được tài liệu có mật khẩu. Hãy bỏ mật khẩu trước.",
+    "cannotAppend": "Không thể thêm chữ ký vào tệp đã ký này mà không làm hỏng các chữ ký đang có.",
+    "status": "Kết quả kiểm tra chữ ký",
+    "intactUnknown": "Chưa biết người ký; tài liệu không đổi từ khi ký",
+    "identityUnknown": "Người ký không có trong danh sách chứng thư tin cậy của bạn và không chứng thư nào trong đó bảo chứng.",
+    "trustedBy": "Tin cậy qua “{{name}}” trong danh sách chứng thư tin cậy của bạn.",
+    "certified": "Đây là chữ ký chứng nhận: nó quy định những thay đổi được phép.",
+    "emptyField": "Chưa ký (trang {{page}}): bấm để ký"
+  },
+  "pdfTabs25": {
+    "articles": "Bài viết",
+    "article": "Bài",
+    "noArticles": "Tài liệu này không có bài viết.",
+    "closeAllGroups": "Đóng tất cả thẻ trong mọi nhóm",
+    "printAll": "In tất cả thẻ",
+    "newHorizontal": "Nhóm thẻ ngang mới",
+    "newVertical": "Nhóm thẻ dọc mới",
+    "movePrevious": "Chuyển sang nhóm thẻ trước",
+    "moveNext": "Chuyển sang nhóm thẻ sau",
+    "moveAllNext": "Chuyển mọi thẻ sang nhóm sau",
+    "activateRead": "Bật đọc thành tiếng",
+    "noComments": "Tài liệu này không có nhận xét."
   }
 }

@@ -586,6 +586,13 @@ pub(crate) fn sub_command(
         Command::ClearFormatting => {
             s.clear_formatting()?;
         }
+        Command::InsertAlignTab {
+            align,
+            indent,
+            leader,
+        } => {
+            s.insert_align_tab(crate::edit::align_tab(*align, *indent, *leader))?;
+        }
         Command::InsertField { instr } => {
             s.insert_field(instr, "1")?;
             // The new field shows its result (an ASK / FILLIN its default answer).

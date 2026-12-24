@@ -162,25 +162,20 @@ fn sign_with_a_certificate() {
     let mut w = window(2);
     let pki = bo_sign::testing::TestPki::new(&mut rand::thread_rng());
     let tsa = bo_sign::testing::LocalTsa::new(pki.tsa, std::time::SystemTime::now());
-    let pending = crate::editor_sign::Pending {
-        signer: pki.signer,
+    let words = crate::reader_window::ids25::Wording {
         reason: "Approved".into(),
         location: "Hà Nội".into(),
-        tsa: String::new(),
-        picture: None,
+        ..Default::default()
     };
+    let target = crate::reader_window::ids25::Target::Box(1, [72.0, 600.0, 252.0, 654.0]);
     // A visible signature on page 2, time-stamped.
-    w.sign_placed(&pending, 1, [72.0, 600.0, 252.0, 654.0], Some(&tsa))
+    w.r.sign25(&pki.signer, &target, &words, Some(&tsa))
         .expect("signs");
-    let req = w.take_requests();
-    let Some(ReaderRequest::SaveBytes { name, bytes }) = req.first() else {
+    let req = w.r.take_requests();
+    let [ReaderRequest::SaveOpen { name, bytes }] = &req[..] else {
         panic!("{req:?}");
     };
-    assert_eq!(name, "document-signed.pdf");
-    assert!(matches!(
-        req.get(1),
-        Some(ReaderRequest::OpenDocument { .. })
-    ));
+    assert_eq!(name, "test-signed.pdf");
     let sigs = bo_sign::pdf::verify_pdf(bytes).expect("verifies");
     assert_eq!(sigs.len(), 1);
     assert!(sigs[0].covers_whole_file);
@@ -200,13 +195,13 @@ fn sign_with_a_certificate() {
         .iter()
         .any(|c| matches!(c, bo_render::Command::Path { .. }));
     assert!(inside);
-    // The Signatures panel lists it as valid.
+    // The panel lists it as unchanged, by a signer who is on no list of trusted certificates.
     let mut w2 = window(1);
     w2.open(doc, "signed.pdf", None);
     w2.handle(crate::Input::Move { x: 1.0, y: 1.0 }, &Fixed);
-    let rows = w2.signature_rows();
+    let rows = w2.r.signature_rows25();
     assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].color, crate::editor_sign::SIG_VALID);
+    assert_eq!(rows[0].color, crate::reader_window::ids25::SIG_CHANGED);
     assert!(
         rows[0].title.starts_with("Signature 1: "),
         "{}",
@@ -220,9 +215,9 @@ fn sign_with_a_certificate() {
     w2.run("prot.sigPanel", &Fixed);
     let mut rec = Rec::default();
     w2.paint(&mut rec);
-    assert!(rec.texts.iter().any(|t| t == "Signatures"));
+    assert!(rec.texts.iter().any(|t| t == "Digital Signatures"));
     w2.run("sig.detail.0", &Fixed);
-    assert!(w2.dialog2.is_some());
+    assert!(w2.r.dialog_open25());
 }
 
 #[test]

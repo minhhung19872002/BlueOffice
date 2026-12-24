@@ -28,6 +28,15 @@ const MENU_OF: Record<string, [string, string]> = {
   'script.convertVba': ['script.editor', 'macros'],
 };
 
+/** Commands in groups the ribbon folds before the others: command → its group. */
+const FOLDS: Record<string, string> = {
+  'review.newComment': 'comments',
+  'review.deleteComment': 'comments',
+  'review.comments': 'comments',
+  'review.trackChanges': 'tracking',
+  'review.accept': 'tracking',
+};
+
 /** Opens the menu of ribbon button `button` (first its group, when the ribbon collapsed it). */
 export async function openDocMenu(page: Page, button: string, group: string): Promise<void> {
   const trigger = page.getByTestId(`${button}-menu`).first();
@@ -49,7 +58,9 @@ export async function unfoldGroup(page: Page, group: string): Promise<void> {
 export async function docCommand(page: Page, id: string): Promise<Locator> {
   const at = MENU_OF[id];
   if (at) await openDocMenu(page, at[0], at[1]);
-  return page.locator(`[data-command="${id}"]:visible`).first();
+  const command = page.locator(`[data-command="${id}"]:visible`).first();
+  if (FOLDS[id] && !(await command.isVisible())) await unfoldGroup(page, FOLDS[id]);
+  return command;
 }
 
 /** Runs command `id` of the open ribbon tab. */

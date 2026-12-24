@@ -292,8 +292,8 @@ pub(crate) fn ruled(
                 Drawn {
                     fill,
                     line,
-                    ink,
                     line_w,
+                    ink,
                     ..Drawn::default()
                 },
             );

@@ -85,6 +85,8 @@ export const MIN_ZOOM = 0.25;
 export const MAX_ZOOM = 5;
 
 interface PageSlot {
+  /** Table gridlines and shaded merge fields. */
+  guides?: SVGSVGElement;
   el: HTMLDivElement;
   overlay: HTMLDivElement;
   /** Review markup (change bars, markup area, balloons); kept across selections. */
@@ -115,6 +117,33 @@ export interface PeerMark {
   /** Accessible description of the margin bar (default: `label`). */
   paraLabel?: string;
 }
+
+/** What `setStoryFrame` shows (points). */
+export interface StoryFrame {
+  /** The page whose header or footer is edited. */
+  page: number;
+  /** The tag's side of the document text. */
+  edge: 'top' | 'bottom';
+  /** Height of the header and of the footer area. */
+  top: number;
+  bottom: number;
+  /** Name in the tag. */
+  label: string;
+  /** The document text is shown, faded. */
+  showText: boolean;
+}
+
+/** Sizing handles of a drawing object, as shares of its width and height (`handleAt`). */
+const OBJECT_HANDLES: readonly (readonly [number, number])[] = [
+  [0, 0],
+  [0.5, 0],
+  [1, 0],
+  [0, 0.5],
+  [1, 0.5],
+  [0, 1],
+  [0.5, 1],
+  [1, 1],
+];
 
 export class DocumentView {
   readonly scroller: HTMLDivElement;
@@ -325,6 +354,8 @@ export class DocumentView {
     this.drawMathMarks(k);
     this.drawControlFrame(k);
     this.drawObjectFrames(k);
+    this.drawObjectHandles(k);
+    this.drawStoryFrame(k);
     for (const r of rects) {
       const slot = this.slots[r.page];
       if (!slot) continue;
@@ -344,6 +375,8 @@ export class DocumentView {
         c.style.left = `${caret.x * k}px`;
         c.style.top = `${caret.y * k}px`;
         c.style.height = `${caret.h * k}px`;
+        // A selected object has its handles instead of a caret.
+        c.style.visibility = this.handles?.sizes ? 'hidden' : '';
         slot.overlay.appendChild(c);
         // The caret shows at once where it moved to (the blink starts over).
         for (const a of c.getAnimations?.() ?? []) a.currentTime = 0;
@@ -362,7 +395,8 @@ export class DocumentView {
           const h = caret.h * k;
           const st = this.scroller.scrollTop;
           const vh = this.scroller.clientHeight;
-          if (y < st) this.scroller.scrollTop = y - 24;
+          // Upwards on the first page: its top comes into view with the caret when both fit.
+          if (y < st) this.scroller.scrollTop = caret.page === 0 && y + h <= vh ? 0 : y - 24;
           else if (y + h > st + vh) this.scroller.scrollTop = y + h - vh + 24;
           // Across too, for a window narrower than the page: the caret is brought a third of
           // the width inside the view, as the desktop word processor does.
@@ -514,6 +548,72 @@ export class DocumentView {
     if (rects.length === 0 && this.objectFrames.length === 0) return;
     this.objectFrames = rects;
     this.setSelection(this.caret, this.lastRects, false);
+  }
+
+  private story: StoryFrame | null = null;
+
+  /**
+   * An open header or footer: dashed lines bound the text of the document, which is faded (or
+   * left out), and a tag on the edited page names the header or footer; `null` when closed.
+   */
+  setStoryFrame(f: StoryFrame | null): void {
+    if (!f && !this.story) return;
+    this.story = f;
+    this.setSelection(this.caret, this.lastRects, false);
+  }
+
+  private drawStoryFrame(k: number): void {
+    const f = this.story;
+    if (!f) return;
+    this.slots.forEach((slot, i) => {
+      const height = this.info?.pages[i]?.height ?? 0;
+      const h = height - f.top - f.bottom;
+      if (h <= 0) return;
+      const d = document.createElement('div');
+      d.className = 'bo-story-body';
+      d.dataset.testid = 'hf-frame';
+      d.dataset.text = f.showText ? 'faded' : 'hidden';
+      d.style.cssText = `top:${f.top * k}px;height:${h * k}px;`;
+      if (i === f.page) {
+        const tag = document.createElement('span');
+        tag.className = 'bo-story-tag';
+        tag.dataset.testid = 'hf-kind';
+        tag.dataset.edge = f.edge;
+        tag.textContent = f.label;
+        d.appendChild(tag);
+      }
+      slot.overlay.appendChild(d);
+    });
+  }
+
+  private handles: { frame: SelRect; sizes: boolean } | null = null;
+
+  /**
+   * The selected drawing object: its frame, with the eight sizing handles unless its text is
+   * edited (`sizes: false`); `null` when there is none.
+   */
+  setObjectHandles(frame: SelRect | null, sizes = true): void {
+    if (!frame && !this.handles) return;
+    this.handles = frame && { frame, sizes };
+    this.setSelection(this.caret, this.lastRects, false);
+  }
+
+  private drawObjectHandles(k: number): void {
+    const h = this.handles;
+    const slot = h && this.slots[h.frame.page];
+    if (!h || !slot) return;
+    const { x, y, w, h: height } = h.frame;
+    const d = document.createElement('div');
+    d.className = 'bo-object-handles';
+    d.dataset.testid = 'object-handles';
+    d.style.cssText = `left:${x * k}px;top:${y * k}px;width:${w * k}px;height:${height * k}px;`;
+    if (h.sizes)
+      for (const [fx, fy] of OBJECT_HANDLES) {
+        const dot = document.createElement('span');
+        dot.style.cssText = `left:${fx * 100}%;top:${fy * 100}%;`;
+        d.appendChild(dot);
+      }
+    slot.overlay.appendChild(d);
   }
 
   private drawObjectFrames(k: number): void {
@@ -906,6 +1006,11 @@ export class DocumentView {
     return this.slots[index]?.el.getBoundingClientRect() ?? null;
   }
 
+  /** The top of the first page (Ctrl+Home), which its caret need not ask for. */
+  scrollToStart(): void {
+    this.scroller.scrollTop = 0;
+  }
+
   scrollToPage(index: number): void {
     this.slots[index]?.el.scrollIntoView({ block: 'start' });
   }
@@ -1041,6 +1146,38 @@ export class DocumentView {
 
   /** Icons (simple markup) whose balloon is open. */
   private openMarkup = new Set<string>();
+
+  /** Table gridlines and shaded merge fields: over the page picture, never printed. */
+  private paintGuides(slot: PageSlot, list: PageDisplayList): void {
+    const grid = list.grid ?? [];
+    const fields = list.fields ?? [];
+    slot.el.dataset.grid = String(grid.length);
+    slot.el.dataset.fields = String(fields.length);
+    if (!grid.length && !fields.length) {
+      slot.guides?.remove();
+      slot.guides = undefined;
+      return;
+    }
+    const NS = 'http://www.w3.org/2000/svg';
+    const svg = slot.guides ?? document.createElementNS(NS, 'svg');
+    svg.setAttribute('class', 'bo-page-guides');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('viewBox', `0 0 ${list.width} ${list.height}`);
+    svg.replaceChildren();
+    const add = (tag: string, attrs: Record<string, string>) => {
+      const el = document.createElementNS(NS, tag);
+      for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+      svg.appendChild(el);
+    };
+    for (const [x, y, w, h] of fields)
+      add('rect', { x: `${x}`, y: `${y}`, width: `${w}`, height: `${h}`, class: 'bo-merge-field' });
+    if (grid.length)
+      add('path', { d: grid.map(([a, b, c, d]) => `M${a} ${b}L${c} ${d}`).join('') });
+    if (!slot.guides) {
+      slot.el.insertBefore(svg, slot.overlay);
+      slot.guides = svg;
+    }
+  }
 
   private paintMarkup(slot: PageSlot, w: number, h: number, markup: PageMarkup | undefined): void {
     const width = markup?.width ?? 0;
@@ -1181,6 +1318,7 @@ export class DocumentView {
           slot.el.dataset.renderer = raster ? 'direct2d' : 'canvas';
           if (marks) drawFormattingMarks(ctx, list.marks ?? [], scale);
           slot.el.dataset.marks = String(list.marks?.length ?? 0);
+          this.paintGuides(slot, list);
           this.paintMarkup(slot, list.width, list.height, list.markup);
           if (!slot.canvas) {
             slot.el.insertBefore(canvas, slot.overlay);

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { runDocCommand } from './docRibbon';
+import { docCommand, runDocCommand } from './docRibbon';
 
 async function newDocument(page: Page) {
   await page.goto('/doc');
@@ -25,8 +25,11 @@ test('track changes: record edits, reject all, accept all', async ({ page }) => 
 
   // Review tab → Track changes (ECMA-376 Part 1, §17.13.5).
   await page.getByRole('tab', { name: 'Xem lại' }).click();
-  await cmd(page, 'review.trackChanges').click();
-  await expect(cmd(page, 'review.trackChanges')).toHaveAttribute('aria-pressed', 'true');
+  await runDocCommand(page, 'review.trackChanges');
+  await expect(await docCommand(page, 'review.trackChanges')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
   await focusText(page);
 
   // Replace "1" by "2": a tracked deletion and a tracked insertion.
@@ -70,8 +73,11 @@ test('track changes: tracked table row insert, kept after reopen, rejected', asy
   await cmd(page, 'insert.table').click();
   await page.keyboard.insertText('A');
   await page.getByRole('tab', { name: 'Xem lại' }).click();
-  await cmd(page, 'review.trackChanges').click();
-  await expect(cmd(page, 'review.trackChanges')).toHaveAttribute('aria-pressed', 'true');
+  await runDocCommand(page, 'review.trackChanges');
+  await expect(await docCommand(page, 'review.trackChanges')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
   // Insert a row below the first one (§17.13.5.19 ins in trPr).
   const box = (await page.locator('.bo-page[data-page="1"]').boundingBox())!;
   await page.mouse.click(box.x + box.width * 0.2, box.y + box.height * 0.08);
@@ -107,7 +113,7 @@ test('comments: add, reply, resolve and delete', async ({ page }) => {
   await page.keyboard.insertText('Điều 1. Phạm vi điều chỉnh');
   await page.keyboard.press('Control+a');
   await page.getByRole('tab', { name: 'Xem lại' }).click();
-  await cmd(page, 'review.newComment').click();
+  await runDocCommand(page, 'review.newComment');
   await page.getByTestId('comment-input').fill('Làm rõ phạm vi');
   await page.getByTestId('comment-add').click();
   await expect(page.getByTestId('comment')).toHaveCount(1);
@@ -161,7 +167,7 @@ test('combine with another copy: both reviewers changes as tracked changes', asy
   await expect(page.getByTestId('status-words')).toHaveText('3 từ');
   // This reviewer tracks an insertion.
   await page.getByRole('tab', { name: 'Xem lại' }).click();
-  await cmd(page, 'review.trackChanges').click();
+  await runDocCommand(page, 'review.trackChanges');
   await focusText(page);
   await page.keyboard.insertText(' VNĐ');
   await runDocCommand(page, 'review.pane');

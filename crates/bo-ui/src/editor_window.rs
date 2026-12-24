@@ -500,8 +500,6 @@ pub struct EditorWindow {
     /// Look of text markup and notes in the pane (round 16).
     pub(crate) f16: crate::editor_format16::Format16,
     pub(crate) strip15: bool,
-    /// Signature placement and the Signatures panel.
-    pub(crate) sig: crate::editor_sign::SignState,
     /// Comment tools and the properties of new comments.
     pub(crate) comment: crate::editor_comment::CommentState,
     /// Typewriter text being typed on the page.
@@ -528,6 +526,8 @@ pub struct EditorWindow {
     pub(crate) colors17: Option<crate::editor_colors17::Colors17>,
     /// The save-changes question being shown.
     pub(crate) close_box: Option<crate::editor_close::CloseBox>,
+    /// Tab (its key) asked about while several are closed.
+    pub(crate) closing25: Option<usize>,
     /// The Page Transitions dialog (`editor_trans7`).
     pub(crate) trans: Option<crate::editor_trans7::TransDlg>,
     /// Round 8 classic dialogs (`editor_dlg8`), the top one last.
@@ -646,7 +646,6 @@ impl EditorWindow {
             pane: crate::editor_format::FormatPane::default(),
             f16: crate::editor_format16::Format16::default(),
             strip15: false,
-            sig: crate::editor_sign::SignState::default(),
             comment: crate::editor_comment::CommentState::default(),
             tw: None,
             calc14: None,
@@ -670,6 +669,7 @@ impl EditorWindow {
             comb9_opts: crate::editor_combine9::CombineOpts::default(),
             conv9_settings: crate::editor_conv9b::ConvSettings::default(),
             close_box: None,
+            closing25: None,
             marks17: crate::editor_rearrange17::Marks17::default(),
             m17: crate::editor_multi17::Multi17::default(),
             c18: crate::editor_check18::Check18::default(),
@@ -946,6 +946,13 @@ impl EditorWindow {
         if self.dialog.is_some() || self.dialog2.is_some() {
             return self.dialog_input(&input, m);
         }
+        // Signing and its dialogs belong to the reader window (round 25).
+        if self.form8.is_empty() && !self.bs.open && self.r.wants25(&input) {
+            let redraw = self.r.handle(input, m) | self.drain(m);
+            self.sync();
+            self.r.sync_signatures25();
+            return self.r.sync_nav20(m) | redraw;
+        }
         // A press, or an open dialog of the editor, hides the ribbon tooltip (the reference
         // never shows one over its dialogs).
         if !self.form8.is_empty() || matches!(input, Input::Press { .. }) {
@@ -963,8 +970,23 @@ impl EditorWindow {
             || self.input18(&input)
             || self.pop_input16(&input)
         {
+            self.close_next25();
             self.r.sync_nav20(m);
             return true;
+        }
+        // The document tab groups: the one under the pointer gets the focus first.
+        if !self.bs.open {
+            let moves = self.r.moves25(&input).is_some();
+            if moves {
+                self.tw_commit();
+                self.edit.reset(self.r.view_mut());
+            }
+            if let Some(redraw) = self.r.route_groups25(&input, m) {
+                return redraw;
+            }
+            if moves {
+                self.sync();
+            }
         }
         if self.tw_input(&input, m) {
             return true;
@@ -1033,9 +1055,6 @@ impl EditorWindow {
             if !used && self.tools.tool.is_some() && self.r.showing_doc() && !self.organize_on() {
                 used = self.tools_input(&input);
             }
-            if !used && self.sig.pending.is_some() && self.r.showing_doc() {
-                used = self.sign_input(&input);
-            }
             if !used && self.tool.is_some() && self.r.showing_doc() && !self.organize_on() {
                 used = if self.tool == Some(EditTool::Redact) {
                     self.redact_input(&input)
@@ -1071,9 +1090,10 @@ impl EditorWindow {
             }
         }
         redraw |= self.drain(m);
+        self.close_next25();
         redraw |= self.reflow_check();
         self.sync();
-        self.sync_signatures();
+        self.r.sync_signatures25();
         self.sync_report20();
         redraw |= self.r.sync_nav20(m);
         if redraw && self.edit.typing.is_some() {
@@ -1625,7 +1645,8 @@ impl EditorWindow {
                 (self.t("pdfReader.cancel"), DialogButton::Cancel),
             ],
             Vec::new(),
-        );
+        )
+        .with_secret(&[0]);
         d.layout(
             &crate::editor_window::Estimate,
             self.r.window_size(),
@@ -1671,6 +1692,10 @@ impl EditorWindow {
         let name = path
             .file_name()
             .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        if self.r.file_picked25(purpose, path, bytes) {
+            self.r.sync_signatures25();
+            return;
+        }
         if purpose == "addImage" || purpose == "replaceImage" {
             self.picture_picked(purpose, bytes);
             return;
@@ -1690,10 +1715,6 @@ impl EditorWindow {
             if let Some(v) = self.r.view_mut() {
                 self.edit.paste_text(v, &text);
             }
-            return;
-        }
-        if purpose == "certificate" {
-            self.certificate_picked(bytes);
             return;
         }
         if self.dlg8_file_picked(purpose, &name, bytes)
@@ -2168,7 +2189,6 @@ impl EditorWindow {
         }
         self.paint_extras(p);
         self.paint_multi17(p);
-        self.paint_sign(p);
         self.paint_comment(p);
         self.paint_tw(p);
         self.paint_design(p);
@@ -2222,6 +2242,8 @@ impl EditorWindow {
         self.paint_form8(p);
         self.paint_colors17(p);
         self.paint_close_box(p);
+        self.r.paint_box25(p);
+        self.r.paint_dialogs25(p);
     }
 }
 

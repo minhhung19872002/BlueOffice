@@ -1,4 +1,23 @@
 {
+  "alignTab": {
+    "title": "Alignment Tab",
+    "alignment": "Alignment",
+    "relative": "Align relative to",
+    "leader": "Leader",
+    "Left": "Left",
+    "Center": "Center",
+    "Right": "Right",
+    "margin": "Margin",
+    "indent": "Indent",
+    "none": "None"
+  },
+  "textLink": {
+    "pick": "Click an empty text box to continue the text there. Press Esc to cancel.",
+    "textLinkBox": "This object has no text to continue.",
+    "textLinkEmpty": "Pick an empty text box that is not linked yet.",
+    "textLinkUsed": "This text box already continues in another one.",
+    "textLinkNone": "This text box is not linked."
+  },
   "app": {
     "suite": "BlueOffice",
     "doc": "BlueDoc",
@@ -150,6 +169,9 @@
     "comingLater": "Coming in a later release"
   },
   "commands": {
+    "hf": {
+      "showText": "Show Document Text"
+    },
     "help": {
       "training": "Show training",
       "search": "Help",
@@ -590,6 +612,7 @@
       "paragraphSettings": "Paragraph settings"
     },
     "insert": {
+      "alignTab": "Insert Alignment Tab",
       "styleSeparator": "Style separator",
       "onlineVideo": "Online Video",
       "rect": "Rectangle",
@@ -719,9 +742,9 @@
       "rejectAll": "Reject all",
       "next": "Next change",
       "previous": "Previous change",
-      "viewMarkup": "Every change shown",
-      "viewFinal": "Accepted text, unmarked",
-      "viewOriginal": "Text before changes",
+      "viewMarkup": "All changes",
+      "viewFinal": "No changes shown",
+      "viewOriginal": "Original",
       "pane": "Review pane",
       "newComment": "New comment",
       "deleteComment": "Delete comment",
@@ -739,10 +762,10 @@
       "compare": "Compare with original…",
       "combine": "Combine revisions…",
       "markupMode": "How changes appear",
-      "markupSimple": "Clean, with margin bars",
-      "markupAll": "Every change shown",
-      "markupNone": "Accepted text, unmarked",
-      "markupOriginal": "Text before changes",
+      "markupSimple": "Simple",
+      "markupAll": "All changes",
+      "markupNone": "No changes shown",
+      "markupOriginal": "Original",
       "showMarkup": "Marks to show",
       "markupInsDel": "Added and removed text",
       "markupFormatting": "Formatting edits",
@@ -791,6 +814,7 @@
       "toc": "Table of Contents"
     },
     "mailings": {
+      "highlightFields": "Highlight Merge Fields",
       "checkErrors": "Check for errors",
       "wizard": "Step-by-step merge wizard",
       "matchFields": "Match fields",
@@ -820,6 +844,9 @@
       "recipients": "Select Recipients"
     },
     "table": {
+      "eraser": "Eraser",
+      "gridlines": "View Gridlines",
+      "bordersDialog": "Borders and Shading (table)",
       "borderPainter": "Border painter",
       "insertRowAbove": "Insert row above",
       "insertRowBelow": "Insert row below",
@@ -934,6 +961,7 @@
       "pictureStyles": "Format Picture"
     },
     "shape": {
+      "createLink": "Create or Break Text Box Link",
       "editText": "Edit Text",
       "styleMore": "More Shape Styles"
     }
@@ -4954,6 +4982,21 @@
     }
   },
   "hf": {
+    "tag": {
+      "header": {
+        "default": "Header",
+        "odd": "Odd Page Header",
+        "even": "Even Page Header",
+        "first": "First Page Header"
+      },
+      "footer": {
+        "default": "Footer",
+        "odd": "Odd Page Footer",
+        "even": "Even Page Footer",
+        "first": "First Page Footer"
+      },
+      "section": "-Section {{n}}-"
+    },
     "header": "Header",
     "footer": "Footer",
     "section": "Section {{n}}",
@@ -18589,12 +18632,12 @@
     "label": "Table styles",
     "options": "Table style options",
     "optionNames": {
-      "headerRow": "Header row",
-      "firstColumn": "First column",
-      "totalRow": "Total row",
-      "lastColumn": "Last column",
-      "bandedRows": "Banded rows",
-      "bandedColumns": "Banded columns"
+      "headerRow": "Header Row",
+      "firstColumn": "First Column",
+      "totalRow": "Total Row",
+      "lastColumn": "Last Column",
+      "bandedRows": "Banded Rows",
+      "bandedColumns": "Banded Columns"
     },
     "looks": {
       "plain": "Plain",
@@ -18611,7 +18654,7 @@
     "pen": "Border pen",
     "lineStyle": "Line style",
     "lineWeight": "Line weight",
-    "penColor": "Pen color",
+    "penColor": "Pen Color",
     "borders": "Borders",
     "presets": {
       "bottom": "Bottom border",
@@ -19393,6 +19436,7 @@
     "designIdeas": "Design Suggestions"
   },
   "docRibbon": {
+    "quickParts": "Quick Parts",
     "groups": {
       "documentFormatting": "Document Formatting",
       "pageBackground": "Page Background",
@@ -19553,6 +19597,11 @@
       "reset": "Reset"
     },
     "table": {
+      "viewGridlines": "View Gridlines",
+      "eraser": "Eraser",
+      "applyTo": "Apply to:",
+      "applyTable": "Table",
+      "applyCells": "Cells",
       "shading": "Shading",
       "borders": "Borders",
       "borderStyles": "Border Styles",
@@ -19607,6 +19656,8 @@
       "formula": "Formula"
     },
     "shape": {
+      "createLink": "Create Link",
+      "breakLink": "Break Link",
       "insert": "Insert Shapes",
       "edit": "Change Shape",
       "textBox": "Text Box",
@@ -19645,6 +19696,7 @@
       }
     },
     "hf": {
+      "alignTab": "Insert Alignment Tab",
       "headerTop": "Header from Top:",
       "footerBottom": "Footer from Bottom:",
       "previous": "Previous",
@@ -19664,6 +19716,7 @@
       "link": "Link to Previous",
       "differentFirst": "Different First Page",
       "differentOddEven": "Different Odd & Even Pages",
+      "showText": "Show Document Text",
       "closeGroup": "Close",
       "close": "Close Header and Footer",
       "noStep": "There is no other header or footer that way."
@@ -19674,6 +19727,7 @@
       "fromFile": "Use an Existing List…",
       "editRecipients": "Edit Recipient List",
       "write": "Write & Insert Fields",
+      "highlightFields": "Highlight Merge Fields",
       "addressBlock": "Address Block",
       "greetingLine": "Greeting Line",
       "insertField": "Insert Merge Field",
@@ -20538,5 +20592,113 @@
     "printTab": "Print Current Tab",
     "favorites": "Favorite Stamps",
     "favoriteHint": "Click stamps to add them to or take them out of the favorites."
+  },
+  "pdfIds25": {
+    "signDoc": "Sign Document...",
+    "ids": "Digital IDs",
+    "trusted": "Trusted Certificates",
+    "panel": "Digital Signatures",
+    "addId": "Add ID",
+    "certDetails": "Certificate Details",
+    "export": "Export",
+    "exportDots": "Export...",
+    "refresh": "Refresh",
+    "removeId": "Remove ID",
+    "remove": "Remove",
+    "name": "Name",
+    "issuer": "Issuer",
+    "issuedBy": "Issued by",
+    "storage": "Storage Mechanism",
+    "expires": "Expires",
+    "expired": "Expired Date",
+    "trust": "Trust",
+    "inFile": "Digital ID file",
+    "onToken": "Token",
+    "token": "Token",
+    "file": "File",
+    "driver": "Token driver (PKCS#11)",
+    "noIds": "No digital ID yet. Add ID takes one from a .p12 or .pfx file or from a token.",
+    "noTrusted": "No certificate is trusted yet.",
+    "edit": "Edit...",
+    "add": "Add...",
+    "view": "View...",
+    "delete": "Delete",
+    "close": "Close",
+    "previous": "Previous",
+    "next": "Next",
+    "forSignatures": "Signatures",
+    "forNothing": "None",
+    "subject": "Subject",
+    "validFrom": "Valid from",
+    "validTo": "Valid to",
+    "usage": "Intended key usage",
+    "anyUse": "Not restricted",
+    "serial": "Serial number",
+    "sha256": "SHA-256 fingerprint",
+    "use": {
+      "digitalSignature": "Digital signature",
+      "nonRepudiation": "Non-repudiation",
+      "keyEncipherment": "Key encipherment",
+      "dataEncipherment": "Data encipherment",
+      "keyAgreement": "Key agreement",
+      "keyCertSign": "Certificate signing",
+      "cRLSign": "CRL signing"
+    },
+    "addFrom": "Add a digital ID from:",
+    "fromFile": "A file (.p12, .pfx)",
+    "fromToken": "A token or smart card, through its PKCS#11 driver (.dll)",
+    "filePassword": "Password",
+    "password": "Password or PIN",
+    "wrongPassword": "The password is wrong, or the file is not a digital ID.",
+    "fileGone": "The file of this digital ID is no longer there.",
+    "otherCert": "The file now holds another certificate. Add the digital ID again.",
+    "idExpired": "The certificate of this digital ID has expired.",
+    "emptyToken": "No certificate was found. Is the token plugged in?",
+    "removeAsk": "Remove “{{name}}” from the list?",
+    "removeNote": "The file or token itself is not changed.",
+    "addTrusted": "Add Trusted Certificate",
+    "trustAsk": "Trust this certificate? Compare the fingerprint with one you got from its owner another way.",
+    "trustNote": "Signatures made with it, and with certificates it issued, will then count as valid in this program, for you only. Windows is not changed.",
+    "trustIt": "Trust",
+    "notValidNow": "This certificate is not valid today.",
+    "editTrust": "Edit Trust",
+    "useForSignatures": "Use this certificate to validate signatures",
+    "certFiles": "Certificates (.cer, .crt, .der, .pem)",
+    "noCert": "The file holds no certificate.",
+    "alreadyTrusted": "The certificate is already on the list.",
+    "addToTrusted": "Add to Trusted Certificates...",
+    "signTitle": "Sign Document",
+    "certifyTitle": "Certify Document",
+    "signAs": "Sign as",
+    "tsa": "Time-stamp server",
+    "picture": "Signature picture",
+    "browse": "Browse...",
+    "sign": "Sign",
+    "allow": "Permitted changes",
+    "allow1": "No changes",
+    "allow2": "Filling in forms and signing",
+    "allow3": "Comments, filling in forms and signing",
+    "protected": "A protected document cannot be signed. Remove its password first.",
+    "cannotAppend": "A signature cannot be added to this signed file without breaking the ones it has.",
+    "status": "Signature Validation Status",
+    "intactUnknown": "The signer is not known; the document has not changed since it was signed",
+    "identityUnknown": "The signer is not on your list of trusted certificates and no certificate on it vouches for them.",
+    "trustedBy": "Trusted through “{{name}}” on your list of trusted certificates.",
+    "certified": "This is a certification signature: it says which changes are allowed.",
+    "emptyField": "Not signed yet (page {{page}}): click to sign"
+  },
+  "pdfTabs25": {
+    "articles": "Articles",
+    "article": "Article",
+    "noArticles": "This document has no articles.",
+    "closeAllGroups": "Close All Tabs in All Groups",
+    "printAll": "Print All Tabs",
+    "newHorizontal": "New Horizontal Tab Group",
+    "newVertical": "New Vertical Tab Group",
+    "movePrevious": "Move to Previous Tab Group",
+    "moveNext": "Move to Next Tab Group",
+    "moveAllNext": "Move All Tabs to the Next Group",
+    "activateRead": "Activate Read",
+    "noComments": "This document has no comments."
   }
 }

@@ -598,6 +598,39 @@ impl Engine {
                 };
                 Ok(Some(self.edit_result(dirty, (None, None, None), None)?))
             }
+            Command::ShowTableGridlines { on } => {
+                let mut dirty = Vec::new();
+                if self.table_grid != *on {
+                    self.set_table_grid(*on);
+                    self.view_changed = true;
+                    dirty = self.relayout()?;
+                    dirty.extend(0..self.layout.document().pages.len());
+                    dirty.sort_unstable();
+                    dirty.dedup();
+                }
+                Ok(Some(self.edit_result(dirty, (None, None, None), None)?))
+            }
+            Command::HighlightMergeFields { on } => {
+                let dirty = if self.highlight_fields == *on {
+                    Vec::new()
+                } else {
+                    self.highlight_fields = *on;
+                    (0..self.layout.document().pages.len()).collect()
+                };
+                Ok(Some(self.edit_result(dirty, (None, None, None), None)?))
+            }
+            Command::TableLineAt { page, x, y, reach } => {
+                let line = self.line_near(*page, (*x, *y), *reach);
+                let mut r = self.query_result()?;
+                r.rects = line.into_iter().collect();
+                Ok(Some(r))
+            }
+            Command::TableRowHeight => {
+                let height = self.caret_row_height();
+                let mut r = self.query_result()?;
+                r.count = height.and_then(|h| usize::try_from(h).ok());
+                Ok(Some(r))
+            }
             // Headers and footers are edited on printed pages only.
             Command::EditHeaderFooter { .. } if self.view_layout.mode != ViewMode::Print => {
                 Ok(Some(self.edit_result(

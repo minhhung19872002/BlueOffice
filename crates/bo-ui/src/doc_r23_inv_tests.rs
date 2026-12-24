@@ -284,14 +284,10 @@ pub(crate) fn window(ctx: Ctx) -> DocWindow {
                 "cmd": "insertShape", "preset": "rect", "width": 120.0, "height": 60.0,
                 "textBox": RICH.with(std::cell::Cell::get)
             })]);
-            // The text box's text is not being edited: the shape is selected.
+            // A new shape is selected; a text box once its text is not being edited.
             if RICH.with(std::cell::Cell::get) {
                 w.view.run_command(Command::CloseTextBox);
             }
-            w.view.exec(Command::Move {
-                motion: bo_engine::nav::Motion::Left,
-                extend: true,
-            });
         }
         Ctx::Header => {
             let _ = w

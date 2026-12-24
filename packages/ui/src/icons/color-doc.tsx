@@ -898,6 +898,68 @@ export const DOC_COLOR_ICONS: Record<string, IconSpec> = {
       {line('M4.5 19.5h15M7 17l-2.7 2.5L7 22M17 17l2.7 2.5L17 22', BLUE)}
     </>,
   ),
+  // An open book with a set of reference lines.
+  'doc.citationStyle': own(
+    'CitationStyle',
+    <>
+      {paper('M12 5.5C9.5 3.8 6 3.5 2.5 4v14.5c3.5-.5 7-.2 9.5 1.5z')}
+      {paper('M12 5.5c2.5-1.7 6-2 9.5-1.5v14.5c-3.5-.5-7-.2-9.5 1.5z')}
+      {line('M5 8.5h4.5M5 11.5h4.5M5 14.5h4.5', BLUE, 1.4)}
+      {line('M14.5 8.5H19M14.5 11.5H19', ORANGE, 1.4)}
+    </>,
+  ),
+  // Table lines of dots: gridlines shown for the view only.
+  'doc.tableGrid': own(
+    'TableGrid',
+    <>
+      {paper('M3 4h18v16H3z')}
+      <path
+        d="M3 9.3h18M3 14.7h18M9 4v16M15 4v16"
+        stroke={BLUE}
+        strokeWidth={1.5}
+        strokeDasharray="1.6 1.4"
+      />
+    </>,
+  ),
+  // A slanted rubber block over a table line.
+  'doc.tableEraser': own(
+    'TableEraser',
+    <>
+      {paper('M2.5 4h13v10h-13z')}
+      {line('M2.5 9h13M9 4v10', SOFT)}
+      {line('M20 9.5l-7 8', ORANGE, 5)}
+      {line('M9.5 21h11', INK, 1.4)}
+    </>,
+  ),
+  // Two text boxes and the way the text takes.
+  'doc.textLink': own(
+    'TextLink',
+    <>
+      {paper('M2.5 3h9v8h-9z')}
+      {paper('M12.5 13h9v8h-9z')}
+      {line('M4.5 5.8h5M4.5 8.3h5M14.5 15.8h5M14.5 18.3h5', SOFT)}
+      {line('M7 13.5V17h3.5M8.8 15l2 2-2 2', BLUE, 1.6)}
+    </>,
+  ),
+  // Text held against a margin line.
+  'doc.alignTab': own(
+    'AlignTab',
+    <>
+      {line('M20.5 3v18', BLUE, 1.6)}
+      {line('M3 12h12M11.5 8.5L15 12l-3.5 3.5', ORANGE, 1.8)}
+      {line('M9 5.5h9M9 18.5h9', INK, 1.4)}
+    </>,
+  ),
+  // Shaded fields in a letter.
+  'doc.highlightFields': own(
+    'HighlightFields',
+    <>
+      {paper('M4 2.5h16v19H4z')}
+      <path d="M7 6h7v3.5H7zM10 13h7v3.5h-7z" fill="#f2c94c" />
+      {line('M7 7.8h5M10 14.8h5', INK, 1.3)}
+      {line('M7 11.2h10M7 18.8h7', SOFT, 1.3)}
+    </>,
+  ),
   'doc.drawTable': own(
     'DrawTable',
     <>

@@ -3,7 +3,7 @@ import { copyFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inflateRawSync } from 'node:zlib';
-import { runDocCommand } from './docRibbon';
+import { docCommand, runDocCommand } from './docRibbon';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const outDir = join(here, '..', '..', 'fidelity', 'output');
@@ -161,8 +161,11 @@ test('with track changes an in-place edit is one revision; rejecting it restores
 
   // Track changes on, then edit the equation in place: several keys, one change.
   await page.getByRole('tab', { name: 'Xem lại' }).click();
-  await cmd(page, 'review.trackChanges').click();
-  await expect(cmd(page, 'review.trackChanges')).toHaveAttribute('aria-pressed', 'true');
+  await runDocCommand(page, 'review.trackChanges');
+  await expect(await docCommand(page, 'review.trackChanges')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
   await page.getByRole('tab', { name: 'Phương trình', exact: true }).click();
   await cmd(page, 'equation.editInPlace').click();
   await expect(page.getByTestId('bo-math-zone')).toBeVisible();
@@ -213,6 +216,7 @@ test('an equation the in-place editor cannot keep is selected, not rewritten', a
   await expect(page.getByTestId('bo-math-zone')).toHaveCount(0);
   await expect(page.locator('.bo-sel')).toHaveCount(1);
   // Typing does not replace or rewrite it.
+  await expect(page.getByTestId('status-words')).toHaveText(/^0 \/ \d+ từ$/);
   const words = await page.getByTestId('status-words').textContent();
   await page.keyboard.type('q');
   await expect(page.getByTestId('bo-math-zone')).toHaveCount(0);

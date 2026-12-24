@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { openDocMenu, runDocCommand } from './docRibbon';
+import { docCommand, openDocMenu, runDocCommand } from './docRibbon';
 
 // Track changes for table structure, headers/footers, notes and floating pictures,
 // and footnotes edited in place (ECMA-376 Part 1, §17.13.5, §17.11).
@@ -26,8 +26,11 @@ async function openCorpus(page: Page, name: string) {
 
 async function trackOn(page: Page) {
   await page.getByRole('tab', { name: 'Xem lại' }).click();
-  await cmd(page, 'review.trackChanges').click();
-  await expect(cmd(page, 'review.trackChanges')).toHaveAttribute('aria-pressed', 'true');
+  await runDocCommand(page, 'review.trackChanges');
+  await expect(await docCommand(page, 'review.trackChanges')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
 }
 
 async function reviewPane(page: Page) {
@@ -85,18 +88,18 @@ test('tracked header edit is listed with its story and rejected', async ({ page 
   await page.keyboard.insertText('Thân văn bản');
   const box = (await pageN(page, 1).boundingBox())!;
   await page.mouse.dblclick(box.x + box.width * 0.4, box.y + 30);
-  await expect(page.getByTestId('hf-bar')).toBeVisible();
+  await expect(page.getByTestId('hf-kind')).toBeVisible();
   await page.keyboard.insertText('Đầu trang gốc');
-  await page.getByTestId('hf-close').click();
+  await page.locator('[data-command="hf.close"]').first().click();
   await trackOn(page);
   // The ribbon switched tabs: measure the page again before double clicking its header.
   const box2 = (await pageN(page, 1).boundingBox())!;
   await page.mouse.dblclick(box2.x + box2.width * 0.4, box2.y + 30);
-  await expect(page.getByTestId('hf-bar')).toBeVisible();
+  await expect(page.getByTestId('hf-kind')).toBeVisible();
   await page.keyboard.press('End');
   await page.keyboard.insertText(' sửa');
-  await page.getByTestId('hf-close').click();
-  await expect(page.getByTestId('hf-bar')).toHaveCount(0);
+  await page.locator('[data-command="hf.close"]').first().click();
+  await expect(page.getByTestId('hf-kind')).toHaveCount(0);
   await reviewPane(page);
   const rev = page.getByTestId('revision').filter({ hasText: 'Đầu trang' });
   await expect(rev).toHaveCount(1);

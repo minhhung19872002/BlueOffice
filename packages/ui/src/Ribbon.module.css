@@ -435,6 +435,12 @@
   gap: 2px 2px;
 }
 
+/* A group that takes the free room is as wide as its gallery: capped, the tiles would lie over
+   the next group and the planner would measure it too narrow. */
+.growing {
+  max-width: none;
+}
+
 .control {
   display: flex;
   align-items: center;

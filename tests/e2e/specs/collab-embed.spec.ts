@@ -99,7 +99,11 @@ test("mode 'comment': comments run, edits do not; no chrome when the host hides 
   await b.page.keyboard.press('Control+Home');
   await b.page.keyboard.press('Shift+Control+ArrowRight');
   await f.getByRole('tab', { name: 'Xem lại' }).click();
-  await f.locator('[data-command="review.newComment"]').click();
+  const newComment = f.locator('[data-command="review.newComment"]:visible').first();
+  const folded = f.getByTestId('ribbon-group-comments');
+  await newComment.or(folded).first().waitFor();
+  if (await folded.isVisible()) await folded.click();
+  await newComment.click();
   await f.getByTestId('comment-input').fill('Xem lại số liệu');
   await f.getByTestId('comment-add').click();
   await expect(f.getByTestId('comment-text')).toHaveText('Xem lại số liệu');

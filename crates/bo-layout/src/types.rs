@@ -450,6 +450,10 @@ pub struct Line {
     /// inside the insets).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clip: Option<[f32; 4]>,
+    /// The table cell the line is in `[x, y, w, h]` (page points): a click anywhere in it
+    /// goes to its text.
+    #[serde(skip)]
+    pub cell: Option<[f32; 4]>,
 }
 
 /// Rotation of a line about a pivot point (page coordinates, points).
@@ -559,7 +563,7 @@ impl Line {
             r.cx += dx;
             r.cy += dy;
         }
-        if let Some(c) = &mut self.clip {
+        for c in [&mut self.clip, &mut self.cell].into_iter().flatten() {
             c[0] += dx;
             c[1] += dy;
         }

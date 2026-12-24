@@ -13,7 +13,6 @@ import type {
   PageSetupSpec,
   DocPasteMode,
   SectionState,
-  StoryState,
 } from '@blueoffice/platform';
 import { Dialog } from '@blueoffice/ui';
 import { useEffect, useState } from 'react';
@@ -746,75 +745,6 @@ export function TablePropertiesDialog({
   );
 }
 
-/** Header/footer editing bar (§17.10): options, page number fields, close. */
-export function HeaderFooterBar({ story, run }: { story: StoryState; run: Run }) {
-  const { t } = useTranslation();
-  return (
-    <div
-      className={styles.hfBar}
-      role="toolbar"
-      data-testid="hf-bar"
-      aria-label={t(`hf.${story.kind}`)}
-    >
-      <strong data-testid="hf-kind">
-        {t(`hf.${story.kind}`)} · {t('hf.section', { n: story.section + 1 })} ·{' '}
-        {t(`hf.variants.${story.variant}`)}
-      </strong>
-      <label>
-        <input
-          type="checkbox"
-          data-testid="hf-first"
-          checked={story.titlePage}
-          onChange={(e) => void run({ cmd: 'setHeaderOptions', titlePage: e.target.checked })}
-        />{' '}
-        {t('hf.differentFirst')}
-      </label>
-      <label>
-        <input
-          type="checkbox"
-          data-testid="hf-odd-even"
-          checked={story.evenAndOdd}
-          onChange={(e) => void run({ cmd: 'setHeaderOptions', evenAndOdd: e.target.checked })}
-        />{' '}
-        {t('hf.differentOddEven')}
-      </label>
-      <label>
-        <input
-          type="checkbox"
-          data-testid="hf-link"
-          checked={story.linked}
-          disabled={!story.canLink}
-          onChange={(e) => void run({ cmd: 'setHeaderLink', linked: e.target.checked })}
-        />{' '}
-        {t('hf.linkToPrevious')}
-      </label>
-      <button
-        type="button"
-        data-testid="hf-page-number"
-        onMouseDown={(e) => e.preventDefault()}
-        onClick={() => void run({ cmd: 'insertField', instr: 'PAGE' })}
-      >
-        {t('hf.pageNumber')}
-      </button>
-      <button
-        type="button"
-        onMouseDown={(e) => e.preventDefault()}
-        onClick={() => void run({ cmd: 'insertField', instr: 'NUMPAGES' })}
-      >
-        {t('hf.pageCount')}
-      </button>
-      <button
-        type="button"
-        data-testid="hf-close"
-        onMouseDown={(e) => e.preventDefault()}
-        onClick={() => void run({ cmd: 'closeHeaderFooter' })}
-      >
-        {t('hf.close')}
-      </button>
-    </div>
-  );
-}
-
 /**
  * Footnotes and endnotes pane (optional list): insert, jump to a note to edit it in
  * place on the page, footnote numbering/placement of the section (§17.11).
@@ -1473,5 +1403,92 @@ export function ControlBar({
         </button>
       )}
     </div>
+  );
+}
+
+/** Header & Footer › Insert Alignment Tab (ECMA-376 Part 1, §17.3.3.23 ptab). */
+export function AlignTabDialog({
+  run,
+  onClose,
+}: {
+  run: (cmd: EditCommand) => Promise<unknown>;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const [align, setAlign] = useState<'Left' | 'Center' | 'Right'>('Left');
+  const [indent, setIndent] = useState(false);
+  const [leader, setLeader] = useState<'None' | 'Dot' | 'Hyphen' | 'Underscore'>('None');
+  const group = <T extends string>(
+    name: string,
+    choices: readonly (readonly [T, string])[],
+    value: T,
+    onPick: (v: T) => void,
+  ) => (
+    <fieldset className={styles.fieldset}>
+      <legend>{t(`alignTab.${name}`)}</legend>
+      {choices.map(([v, label]) => (
+        <label key={v} className={styles.field}>
+          <input
+            type="radio"
+            name={`align-tab-${name}`}
+            data-testid={`align-tab-${v}`}
+            checked={value === v}
+            onChange={() => onPick(v)}
+          />
+          {label}
+        </label>
+      ))}
+    </fieldset>
+  );
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={t('alignTab.title')}
+      testId="align-tab-dialog"
+      width={420}
+      footer={
+        <>
+          <button type="button" className={styles.dialogButton} onClick={onClose}>
+            {t('security.cancel')}
+          </button>
+          <button
+            type="button"
+            className={styles.dialogPrimary}
+            data-testid="align-tab-ok"
+            onClick={() => {
+              void run({ cmd: 'insertAlignTab', align, indent, leader });
+              onClose();
+            }}
+          >
+            {t('listDialog.ok')}
+          </button>
+        </>
+      }
+    >
+      {group(
+        'alignment',
+        (['Left', 'Center', 'Right'] as const).map((v) => [v, t(`alignTab.${v}`)] as const),
+        align,
+        setAlign,
+      )}
+      {group(
+        'relative',
+        (['margin', 'indent'] as const).map((v) => [v, t(`alignTab.${v}`)] as const),
+        indent ? 'indent' : 'margin',
+        (v) => setIndent(v === 'indent'),
+      )}
+      {group(
+        'leader',
+        [
+          ['None', t('alignTab.none')],
+          ['Dot', '.......'],
+          ['Hyphen', '-------'],
+          ['Underscore', '_______'],
+        ] as const,
+        leader,
+        setLeader,
+      )}
+    </Dialog>
   );
 }

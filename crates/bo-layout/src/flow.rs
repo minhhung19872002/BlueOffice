@@ -1530,7 +1530,11 @@ impl Flow {
         }
         self.mark_lines
             .retain(|&(pg, i)| pg < start.page || (pg == start.page && i < start.lines));
-        self.foot_order.truncate(start.snap.foot_keys);
+        // Their stacks go too: they are made, and listed, again when the notes are placed.
+        let kept = start.snap.foot_keys.min(self.foot_order.len());
+        for key in self.foot_order.drain(kept..) {
+            self.foot_cache.remove(&key);
+        }
         self.floors.retain(|(p, _)| *p <= start.page);
         self.restore(ctx, start);
     }
@@ -1641,6 +1645,7 @@ impl Flow {
             if l.rotation.is_none() {
                 l.rotation = Some(r);
             }
+            l.cell = None;
         }
         for it in &mut page.items {
             crate::blocks::rotate_item(it, &r);

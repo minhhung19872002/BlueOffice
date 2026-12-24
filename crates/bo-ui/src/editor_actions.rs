@@ -16,7 +16,6 @@ use bo_render::{PathSeg, Rgba};
 pub(crate) enum Ask2 {
     FieldText(FormField),
     Comment(Annot),
-    Sign,
     /// A message with only OK.
     Info,
     /// Text of a callout: page, box, the point it shows.
@@ -54,8 +53,6 @@ pub(crate) struct Extras {
     pub marks: Vec<(usize, [f32; 4])>,
     /// Mark being dragged: page, start point, current point.
     pub marking: Option<Marking>,
-    /// Certificate file picked for signing.
-    pub certificate: Option<Vec<u8>>,
     /// Fields of the active document, valid for an edit count.
     fields: Option<(u32, Vec<FormField>)>,
 }
@@ -165,10 +162,6 @@ impl EditorWindow {
                 }
             }
             "prot.applyRedact" => self.apply_redactions(),
-            "prot.sign" => self.push(ReaderRequest::PickFile {
-                purpose: "certificate".into(),
-                filters: vec![(self.t("pdfEditor.certificate"), "*.p12;*.pfx".into())],
-            }),
             "conv.create" | "file.create" => self.push(ReaderRequest::PickFile {
                 purpose: "create".into(),
                 filters: OFFICE_FILTERS
@@ -408,12 +401,6 @@ impl EditorWindow {
                 self.edited(r);
                 self.x.selected_comment = None;
             }
-            Ask2::Sign => {
-                let Some(cert) = self.x.certificate.take() else {
-                    return;
-                };
-                self.sign_answer(&cert, values);
-            }
             Ask2::Info => {}
             Ask2::Callout(..) => self.comment_text(&what, &first),
             Ask2::HeaderFooter | Ask2::Watermark | Ask2::Bates | Ask2::Field(..) => {
@@ -430,33 +417,6 @@ impl EditorWindow {
                 self.set_status(&s);
             }
         }
-    }
-
-    /// A certificate file was picked: ask its password and the signature's reason.
-    pub(crate) fn certificate_picked(&mut self, bytes: &[u8]) {
-        self.x.certificate = Some(bytes.to_vec());
-        let mut d = Dialog::new(
-            DialogKind::Comment,
-            self.t("pdfEditor.signCertify"),
-            vec![
-                (self.t("pdfEditor.certPassword"), String::new()),
-                (self.t("pdfEditor.signReason"), String::new()),
-                (self.t("pdfEditor.signLocation"), String::new()),
-                (self.t("pdfEditor.tsaUrl"), String::new()),
-                (self.t("pdfEditor.signImage"), String::new()),
-            ],
-            vec![
-                (self.t("pdfReader.ok"), DialogButton::Ok),
-                (self.t("pdfReader.cancel"), DialogButton::Cancel),
-            ],
-            Vec::new(),
-        );
-        d.layout(
-            &crate::editor_window::Estimate,
-            self.window_size(),
-            self.ui_scale(),
-        );
-        self.dialog2 = Some((d, Ask2::Sign));
     }
 
     /// An Office file was picked to make a PDF of: open the result in a new tab.

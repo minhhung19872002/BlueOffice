@@ -189,6 +189,10 @@ export interface PageDisplayList {
   markup?: PageMarkup;
   /** Formatting marks (¶ · →) when shown (view only, BlueDoc). */
   marks?: FormatMark[];
+  /** Gridlines of borderless table cells, `[x1, y1, x2, y2]` (view only, BlueDoc). */
+  grid?: [number, number, number, number][];
+  /** Shaded merge fields, `[x, y, w, h]` (view only, BlueDoc). */
+  fields?: [number, number, number, number][];
 }
 
 /** Kind of a mark in the review markup (mirrors `bo_layout::MarkKind`). */
@@ -506,6 +510,8 @@ export type TableEdit =
   | { kind: 'shading'; hex: string | null; whole?: boolean; pattern?: ShadingPatternSpec | null }
   /** Exact borders of the table or (cells) of the selected cells (round 12). */
   | ({ kind: 'setBorders'; cells?: boolean } & BorderEdges)
+  /** One side of the selected cells without a line; the others stay. */
+  | { kind: 'clearEdge'; edge: 'top' | 'left' | 'bottom' | 'right' }
   | { kind: 'cellDiagonal'; down?: boolean; pen?: BorderPen | null }
   /** §17.4.63 tblCaption / §17.4.58 tblDescription; empty removes. */
   | { kind: 'altText'; title: string; description: string }
@@ -582,7 +588,7 @@ export type NoteRestart = 'continuous' | 'eachSect' | 'eachPage';
  * (mirrors `bo_engine::story::StoryState`).
  */
 export interface StoryState {
-  kind: 'header' | 'footer' | 'footnote' | 'endnote';
+  kind: 'header' | 'footer' | 'footnote' | 'endnote' | 'textBox';
   /** Id of the note being edited (`footnote` / `endnote`). */
   note?: number;
   section: number;
@@ -1092,6 +1098,8 @@ export type EditCommand =
   /** Grammar and style as you type (CORE-GRAM-001). */
   | { cmd: 'setGrammar'; on: boolean }
   | { cmd: 'grammarIgnore'; rule: string; text: string }
+  /** End the editing of a shape's text; the shape stays selected. */
+  | { cmd: 'closeTextBox' }
   | { cmd: 'closeHeaderFooter' | 'notes' | 'clearFormatting' | 'fontList' | 'styleList' }
   | { cmd: 'pickFormat' | 'applyFormat' | 'cancelFormat' }
   | { cmd: 'insertField'; instr: string }
@@ -1198,6 +1206,25 @@ export type EditCommand =
   | { cmd: 'unlinkFields' }
   /** Field codes instead of results (Alt+F9). */
   | { cmd: 'showFieldCodes'; on: boolean }
+  /** Dashed gridlines of borderless table cells in the view. */
+  | { cmd: 'showTableGridlines'; on: boolean }
+  /** Shade the merge fields in the view. */
+  | { cmd: 'highlightMergeFields'; on: boolean }
+  /** Query: the table line near a point (`rects`: a box without width or height). */
+  | { cmd: 'tableLineAt'; page: number; x: number; y: number; reach: number }
+  /** Query: laid-out height of the caret's table row (`count`, twips). */
+  | { cmd: 'tableRowHeight' }
+  /** Alignment tab (§17.3.3.23 ptab) at the caret. */
+  | {
+      cmd: 'insertAlignTab';
+      align: 'Left' | 'Center' | 'Right';
+      /** Relative to the indents instead of the margins. */
+      indent?: boolean;
+      leader?: 'None' | 'Dot' | 'Hyphen' | 'Underscore';
+    }
+  /** Create Link: the text of the first box continues in the empty second one. */
+  | { cmd: 'linkTextBoxes'; para: number; at: number; toPara: number; toAt: number }
+  | { cmd: 'breakTextLink'; para: number; at: number }
   /** Insert an inline content control (§17.5.2 sdt) at the caret. */
   | { cmd: 'insertControl'; kind: ControlKind; placeholder?: string; items?: string[] }
   /** Fill the control around the caret: toggle a checkbox, pick an item, set a date (ISO) or text. */
@@ -1590,6 +1617,8 @@ export interface DrawingInfo {
   w: number;
   h: number;
   textBox: boolean;
+  /** Its text continues in another box (Create Link). */
+  linked?: boolean;
   /** Floating: it can be moved; inline objects only resize. */
   anchored: boolean;
 }

@@ -366,6 +366,114 @@ proptest! {
     }
 }
 
+/// §17.11.1: a note whose page was laid out again (its columns or its footnote area were
+/// planned anew) keeps its text when a later edit resumes on that page. The case
+/// `random_edits_match_full_layout` found.
+#[test]
+fn a_note_of_a_page_laid_out_again_keeps_its_text() {
+    let spec = |(kind, seed, words): (u8, u32, u32)| Spec { kind, seed, words };
+    let specs: Vec<Spec> = [
+        (19, 15, 46),
+        (0, 0, 20),
+        (0, 0, 10),
+        (0, 0, 85),
+        (14, 0, 49),
+        (21, 0, 0),
+        (0, 0, 35),
+        (0, 0, 0),
+        (0, 0, 39),
+        (0, 495, 84),
+        (21, 52, 84),
+        (7, 199, 77),
+        (5, 432, 11),
+        (11, 370, 86),
+        (9, 714, 10),
+        (19, 960, 82),
+        (12, 989, 18),
+        (5, 673, 42),
+        (10, 524, 68),
+        (24, 0, 83),
+        (6, 36, 18),
+        (1, 548, 75),
+        (13, 866, 31),
+        (12, 481, 10),
+        (4, 959, 45),
+        (19, 510, 26),
+        (11, 382, 33),
+        (20, 291, 64),
+        (21, 373, 48),
+        (10, 66, 58),
+        (5, 595, 46),
+        (7, 648, 48),
+        (13, 149, 59),
+        (2, 940, 59),
+        (12, 576, 31),
+        (1, 495, 63),
+        (3, 462, 30),
+        (12, 931, 47),
+        (9, 41, 10),
+        (8, 744, 19),
+        (14, 87, 49),
+        (3, 442, 59),
+        (25, 996, 36),
+        (1, 461, 11),
+        (6, 683, 67),
+        (20, 630, 36),
+        (19, 366, 12),
+        (9, 413, 2),
+        (16, 977, 74),
+    ]
+    .map(spec)
+    .to_vec();
+    let steps = [
+        vec![Edit::Delete(17_830_332_864_990_437_491)],
+        vec![
+            Edit::Insert(13_099_714_400_178_201_120, spec((5, 905, 56))),
+            Edit::Replace(819_977_397_301_010_262, spec((16, 572, 25))),
+        ],
+        vec![
+            Edit::Replace(2_159_243_966_205_931_830, spec((20, 534, 50))),
+            Edit::Insert(15_435_543_564_571_184_567, spec((20, 331, 45))),
+        ],
+        vec![Edit::Replace(
+            15_045_651_888_859_025_204,
+            spec((0, 691, 63)),
+        )],
+    ];
+    let mut fm = fonts();
+    let opts = LayoutOptions::default();
+    let mut doc = document(&specs, 2, 2);
+    let mut inc = IncrementalLayout::new();
+    let mut cache = LayoutCache::new();
+    inc.update(&doc, &mut fm, &mut cache, opts, &BlockChanges::everything())
+        .unwrap();
+    for step in &steps {
+        let mut changes = BlockChanges::default();
+        for e in step {
+            apply(&mut doc, e, &mut changes);
+        }
+        inc.update(&doc, &mut fm, &mut cache, opts, &changes)
+            .unwrap();
+        let full = layout_document_with(&doc, &mut fm, &mut LayoutCache::new(), opts).unwrap();
+        let texts = |d: &bo_layout::LayoutDocument| -> Vec<Vec<String>> {
+            d.pages
+                .iter()
+                .map(|p| {
+                    p.lines
+                        .iter()
+                        .map(|l| l.fragments.iter().map(|f| &*f.text).collect())
+                        .collect()
+                })
+                .collect()
+        };
+        assert_eq!(texts(inc.document()), texts(&full), "after {step:?}");
+        assert_eq!(
+            serde_json::to_string(inc.document()).unwrap(),
+            serde_json::to_string(&full).unwrap()
+        );
+    }
+}
+
 /// Typing in one paragraph of a long document re-paginates only around it.
 #[test]
 fn typing_reports_only_the_edited_page() {

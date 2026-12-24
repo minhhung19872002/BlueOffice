@@ -1212,10 +1212,15 @@ impl Writer<'_> {
         let id = self.drawing_id;
         let mut next = id + 1;
         let mut pictures: Vec<String> = Vec::new();
+        let mut charts: Vec<String> = Vec::new();
         let graphic = {
             let (rels, media) = (&mut self.rels, &self.doc.media);
             let mut blip = |name: &str| {
                 media.contains_key(name).then(|| {
+                    if bo_model::chart_part::is_chart_name(name) {
+                        charts.push(name.to_owned());
+                        return rels.id_for(bo_model::chart_part::REL_CHART, name, false);
+                    }
                     pictures.push(name.to_owned());
                     rels.id_for(REL_IMAGE, name, false)
                 })
@@ -1224,6 +1229,7 @@ impl Writer<'_> {
         };
         self.drawing_id = next - 1;
         self.picture_media.extend(pictures);
+        self.chart_media.extend(charts);
         Some(Self::frame(img, id, "Group", &graphic))
     }
 

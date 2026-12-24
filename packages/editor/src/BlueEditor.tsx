@@ -5,6 +5,7 @@ import {
   PX_PER_PT,
   type DocumentViewOptions,
   type ImeEvent,
+  type StoryFrame,
 } from '@blueoffice/canvas-host';
 import { overtypeInsert } from './overtype';
 import { WordCountDialog } from './WordCountDialog';
@@ -225,7 +226,7 @@ import { docSelection, useAddins } from '@blueoffice/addins';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { CommandRegistry } from './commands';
 import { useScriptBindings } from './scriptBindings';
-import { DocController, MATH_UNSUPPORTED, type EditView } from './controller';
+import { DocController, MATH_UNSUPPORTED, type DrawTool, type EditView } from './controller';
 import {
   arrangeGroup,
   designTab,
@@ -351,7 +352,6 @@ import { StylesPane, type StylesPaneRequest } from './StylesPane';
 import { RevealFormattingPane, StyleInspectorPane } from './StyleInspector';
 import { taskPaneLabels } from './taskPaneLabels';
 import {
-  HeaderFooterBar,
   NotesPanel,
   PageSetupDialog,
   LinkDialog,
@@ -363,6 +363,7 @@ import {
   DrawingSizeDialog,
   PicturePositionDialog,
   TablePropertiesDialog,
+  AlignTabDialog,
 } from './DocDialogs';
 import { ControlPropsDialog, FieldCodeDialog, FieldPromptDialog } from './FieldControlDialogs';
 import {
@@ -480,8 +481,11 @@ import { commandLabel, shortcutCommands, useContextMenu, type OpenContextMenu } 
  * Contexts whose tab is activated when they appear (CORE-UI-001);
  * the caret moves through table cells while typing: the Table tab only shows.
  */
-// Caret contexts (a table cell, an equation the caret follows while typing) only show.
-const AUTO_CONTEXTS = RIBBON_CONTEXTS.filter((c) => c !== 'table' && c !== 'equation');
+// Caret contexts (a table cell, an equation, the text of a shape) only show; a shape just drawn
+// activates its tab (`occasion`).
+const AUTO_CONTEXTS = RIBBON_CONTEXTS.filter(
+  (c) => c !== 'table' && c !== 'equation' && c !== 'shape',
+);
 
 /** Options controlled by the embedding host (prompt §3.5). */
 export interface HostConfig {
@@ -814,7 +818,7 @@ function EditorInner({
   const paintedSelection = useRef('');
   /** Table Design: the quick look last applied and its style options (this session). */
   const [tableLook, setTableLook] = useState<{ preset: string; options: LookOptions }>({
-    preset: 'gridLight',
+    preset: 'grid',
     options: DEFAULT_LOOK_OPTIONS,
   });
   // Task pane layout of BlueDoc, remembered per app (CORE-UI-006).
@@ -1037,7 +1041,8 @@ function EditorInner({
     [platform, store, t, onDocumentOpened, slots, offerCopies],
   );
 
-  const openFile = useCallback(
+  /** Show `file` in this window; the changes of the open document are already settled. */
+  const openHere = useCallback(
     async (file: OpenedFile, doc?: StoredDocument, password?: string, editTemplate = false) => {
       store.setState({ status: { kind: 'busy', key: 'status.loading' } });
       try {
@@ -1100,9 +1105,31 @@ function EditorInner({
     [platform, store, fail, loaded, slots],
   );
 
+  /** Text typed since the last autosave is kept too when another document takes the place. */
+  const keepChanges = useCallback(async () => {
+    const s = store.getState();
+    if (!s.doc || !s.edit?.modified) return;
+    await controller.current?.idle();
+    await slots.write(s.doc.name, await platform.engine.saveDocx());
+  }, [platform, store, slots]);
+
+  const openFile = useCallback(
+    async (...args: Parameters<typeof openHere>) => {
+      try {
+        await keepChanges();
+      } catch (e) {
+        fail('errors.open', e);
+        return;
+      }
+      await openHere(...args);
+    },
+    [keepChanges, openHere, fail],
+  );
+
   const newDocument = useCallback(async () => {
     try {
       await platform.engine.init();
+      await keepChanges();
       stored.current = null;
       openedBytes.current = null;
       templateFile.current = null;
@@ -1135,7 +1162,7 @@ function EditorInner({
     } catch (e) {
       fail('errors.open', e);
     }
-  }, [platform, t, fail, loaded, slots]);
+  }, [platform, t, fail, loaded, slots, keepChanges]);
 
   // Keep the latest openFile without re-creating the view.
   const openFileRef = useRef(openFile);
@@ -1227,7 +1254,10 @@ function EditorInner({
         if (e.type === 'up' && e.clientX !== undefined && store.getState().painter === 'off') {
           const at = { x: e.clientX, y: e.clientY ?? 0 };
           void controller.current?.query({ cmd: 'state' }).then(() => {
-            const sel = store.getState().edit?.selection;
+            const edit = store.getState().edit;
+            // A selected shape has no text to format.
+            if (edit?.drawing && edit.story?.kind !== 'textBox') return;
+            const sel = edit?.selection;
             if (sel && (sel.anchor.p !== sel.focus.p || sel.anchor.o !== sel.focus.o)) setMini(at);
           });
         }
@@ -1310,6 +1340,11 @@ function EditorInner({
         v.setMathMarks(m ?? null);
         splitView.current?.setMathMarks(m ?? null);
       },
+      scrollToStart: () => activeView()?.scrollToStart(),
+      setObjectHandles: (frame, sizes) => {
+        v.setObjectHandles(frame, sizes);
+        splitView.current?.setObjectHandles(frame, sizes);
+      },
       setAccessibleSelection: (focus, edited) => v.setAccessibleCaret(focus, edited),
     };
     // Spelling marks follow edits after a short pause (the engine caches unchanged paragraphs).
@@ -1369,6 +1404,8 @@ function EditorInner({
           store.setState({ status: { kind: 'info', key: 'equation.inPlaceUnsupported' } });
         else if (isProtectionRefusal(r.error))
           store.setState({ status: { kind: 'info', key: refusalKey(r.error) } });
+        else if (r.error?.startsWith('textLink'))
+          store.setState({ status: { kind: 'info', key: `textLink.${r.error}` } });
         else if (blockErrorKey(r.error))
           store.setState({ status: { kind: 'info', key: blockErrorKey(r.error) ?? '' } });
         else if (r.error)
@@ -1377,6 +1414,9 @@ function EditorInner({
       (e) => fail('errors.edit', e),
     );
     controller.current.onEquationDialog = () => equationDialog.current();
+    controller.current.picked = () => store.getState().pickedObjects;
+    controller.current.onObjectDrawn = () =>
+      store.setState({ drawnShapes: store.getState().drawnShapes + 1 });
     // Ctrl+click on a hyperlink opens it (links inside the document are left to the caret).
     controller.current.onFollowLink = (target) => {
       if (!target.startsWith('#')) void platform.shell.openExternal?.(target).catch(() => {});
@@ -1445,6 +1485,7 @@ function EditorInner({
     objectHub,
     handleInput,
     activatePane,
+    activeView,
     slots,
     offerCopies,
     onFocusCopies,
@@ -1465,6 +1506,50 @@ function EditorInner({
     view.current?.setObjectFrames(frames);
     splitView.current?.setObjectFrames(frames);
   }, [picks]);
+
+  // The open header or footer: its area, its name and the faded document text.
+  const story = state.edit?.story;
+  const storySection = state.edit?.format.section;
+  const storyCaret = state.edit?.caret;
+  useEffect(() => {
+    const kind = story?.kind;
+    const s = storySection;
+    let frame: StoryFrame | null = null;
+    if (story && s && (kind === 'header' || kind === 'footer')) {
+      const plain = story.evenAndOdd ? 'odd' : 'default';
+      const variant = story.variant === 'default' ? plain : story.variant;
+      const name = t(`hf.tag.${kind}.${variant}`);
+      // A header taller than the margin pushes the text down.
+      const tall = kind === 'header' && storyCaret ? storyCaret.y + storyCaret.h : 0;
+      frame = {
+        page: story.page,
+        edge: kind === 'header' ? 'top' : 'bottom',
+        top: Math.max(s.marginTop / 20, tall),
+        bottom: s.marginBottom / 20,
+        label: s.count > 1 ? `${name} ${t('hf.tag.section', { n: story.section + 1 })}` : name,
+        showText: state.storyText,
+      };
+    }
+    view.current?.setStoryFrame(frame);
+    splitView.current?.setStoryFrame(frame);
+  }, [story, storySection, storyCaret, state.storyText, t]);
+
+  // An automatic row shows the height it has on the page (Table Layout › Height).
+  const table = state.edit?.format.table;
+  const autoRow = table && !table.rowHeight ? table.row : -1;
+  useEffect(() => {
+    if (autoRow < 0) return;
+    let live = true;
+    const wait = setTimeout(() => {
+      void controller.current?.query({ cmd: 'tableRowHeight' }).then((r) => {
+        if (live && r?.count) store.setState({ autoRowHeight: r.count });
+      });
+    }, 150);
+    return () => {
+      live = false;
+      clearTimeout(wait);
+    };
+  }, [autoRow, state.layoutVersion, store]);
 
   // Split view (CORE-UI-007): a second page view of the same document, below the first,
   // with its own scroll position and zoom. Edits made in either pane show in both.
@@ -1699,7 +1784,7 @@ function EditorInner({
       const kept = await slots.read(copy.id);
       if (!kept) return offerCopies();
       const { bytes } = kept;
-      await openFile({ name: kept.name, bytes });
+      await openHere({ name: kept.name, bytes });
       if (openedBytes.current !== bytes) return;
       // Now the document of this window: kept as its own copy until it is saved.
       store.setState({ recovered: true });
@@ -1707,12 +1792,12 @@ function EditorInner({
       await slots.remove(copy.id);
       await offerCopies();
     },
-    [slots, store, openFile, offerCopies],
+    [slots, store, openHere, offerCopies],
   );
 
   /**
    * Open a copy without losing the open document: in its place only when that is an empty new
-   * one, else in a window of its own. The desktop windows share one engine, so there the
+   * one, else in a window of its own. A page embedded in a host has no other window: there the
    * changes of the open document are asked about first.
    */
   const restore = useCallback(
@@ -1721,14 +1806,18 @@ function EditorInner({
       const unsaved = !!s.edit?.modified || s.recovered;
       const untouched = !unsaved && !stored.current && !openedBytes.current;
       if (!s.doc || untouched) return restoreHere(copy);
-      if (platform.kind === 'web' && window.parent === window) {
+      if (platform.kind === 'desktop') {
+        const q = new URLSearchParams({ app: 'doc', start: '1', [RECOVER_PARAM]: copy.id });
+        return platform.window.openNew(`?${q.toString()}`).catch((e) => fail('errors.open', e));
+      }
+      if (window.parent === window) {
         const q = new URLSearchParams({ [RECOVER_PARAM]: copy.id });
         return platform.window.openNew(`${window.location.pathname}?${q.toString()}`);
       }
       if (!unsaved) return restoreHere(copy);
       setRestoring(copy);
     },
-    [platform, store, restoreHere],
+    [platform, store, restoreHere, fail],
   );
   useEffect(() => {
     restoreRef.current = restore;
@@ -1769,13 +1858,27 @@ function EditorInner({
   const [pictureHub] = useState(() => new PictureActionsHub());
   const [shortcutsShown, setShortcutsShown] = useState(false);
   // Insert › Shapes / Text Box: the next press on the page draws the object (crosshair).
-  const armDraw = (cmd: Extract<EditCommand, { cmd: 'insertShape' }> | 'table') => {
-    const c = controller.current;
-    const host = viewHost.current;
-    if (!c) return;
-    host?.setAttribute('data-draw', '');
-    c.armDraw(cmd, () => host?.removeAttribute('data-draw'));
-  };
+  const armDraw = useCallback(
+    (cmd: DrawTool) => {
+      const c = controller.current;
+      const host = viewHost.current;
+      if (!c) return;
+      host?.setAttribute('data-draw', '');
+      c.armDraw(cmd, () => {
+        host?.removeAttribute('data-draw');
+        if (typeof cmd !== 'string') return;
+        const { status } = store.getState();
+        store.setState({
+          drawTool: null,
+          ...('key' in status && status.key === 'textLink.pick'
+            ? { status: { kind: 'idle' } }
+            : {}),
+        });
+      });
+      if (typeof cmd === 'string') store.setState({ drawTool: cmd });
+    },
+    [store],
+  );
   // Command callbacks only dereference refs when executed (event time), never during render.
   /* eslint-disable react-hooks/refs */
   const registry: Registry = useMemo(() => {
@@ -1868,14 +1971,27 @@ function EditorInner({
     };
     const f = (s: EditorState) => s.edit?.format;
 
-    r.register({ id: 'file.new', shortcut: 'Ctrl+N', run: newDocument });
+    r.register({
+      id: 'file.new',
+      shortcut: 'Ctrl+N',
+      // On the desktop every document has its own window.
+      run: async (s) => {
+        if (platform.kind !== 'desktop' || !s.doc) return newDocument();
+        try {
+          await platform.window.openNew('?app=doc&start=1&new=1');
+        } catch (e) {
+          fail('errors.open', e);
+        }
+      },
+    });
     r.register({
       id: 'file.open',
       shortcut: 'Ctrl+O',
       run: async () => {
         try {
           const doc = await platform.storage.open();
-          if (doc) await openFile({ name: doc.ref.name, path: doc.ref.id, bytes: doc.bytes }, doc);
+          if (!doc) return;
+          await openFile({ name: doc.ref.name, path: doc.ref.id, bytes: doc.bytes }, doc);
         } catch (e) {
           fail('errors.open', e);
         }
@@ -2358,7 +2474,8 @@ function EditorInner({
         else if (s.painter !== 'off') {
           store.setState({ painter: 'off' });
           await run({ cmd: 'cancelFormat' });
-        } else if (s.edit?.story) await run({ cmd: 'closeHeaderFooter' });
+        } else if (s.edit?.story?.kind === 'textBox') await run({ cmd: 'closeTextBox' });
+        else if (s.edit?.story) await run({ cmd: 'closeHeaderFooter' });
         else store.setState({ focusMode: false });
       },
     });
@@ -2637,10 +2754,63 @@ function EditorInner({
     r.register({
       id: 'table.draw',
       isEnabled: hasDoc,
-      run: () => {
-        armDraw('table');
+      isChecked: (s) => s.drawTool === 'table',
+      run: (s) => {
+        if (s.drawTool === 'table') controller.current?.cancelDraw();
+        else armDraw('table');
         view.current?.focus();
       },
+    });
+    // Table Layout › Eraser: clicks and strokes take table lines away until Esc.
+    r.register({
+      id: 'table.eraser',
+      isEnabled: (s) => !!s.edit?.format.table,
+      isChecked: (s) => s.drawTool === 'eraser',
+      run: (s) => {
+        if (s.drawTool === 'eraser') controller.current?.cancelDraw();
+        else armDraw('eraser');
+        view.current?.focus();
+      },
+    });
+    r.register({
+      id: 'table.gridlines',
+      isEnabled: hasDoc,
+      isChecked: (s) => s.tableGrid,
+      run: async (s) => {
+        const on = !s.tableGrid;
+        const res = await controller.current?.run({ cmd: 'showTableGridlines', on });
+        if (res && !res.error) store.setState({ tableGrid: on });
+        view.current?.focus();
+      },
+    });
+    r.register({
+      id: 'table.bordersDialog',
+      isEnabled: (s) => !!s.edit?.format.table,
+      run: () => store.setState({ dialog: 'tableBorders' }),
+    });
+    // Shape Format › Create Link: the next click picks the empty box; Break Link when the
+    // text already continues in another one.
+    r.register({
+      id: 'shape.createLink',
+      isEnabled: (s) => !!s.edit?.drawing?.textBox,
+      isChecked: (s) => s.drawTool === 'link',
+      run: async (s) => {
+        const d = s.edit?.drawing;
+        if (!d) return;
+        if (d.linked)
+          await controller.current?.run({ cmd: 'breakTextLink', para: d.para, at: d.at });
+        else if (s.drawTool === 'link') controller.current?.cancelDraw();
+        else {
+          armDraw('link');
+          store.setState({ status: { kind: 'info', key: 'textLink.pick' } });
+        }
+        view.current?.focus();
+      },
+    });
+    r.register({
+      id: 'insert.alignTab',
+      isEnabled: hasDoc,
+      run: () => store.setState({ dialog: 'alignTab' }),
     });
     r.register({
       id: 'insert.image',
@@ -3163,6 +3333,18 @@ function EditorInner({
         } catch (e) {
           fail('errors.open', e);
         }
+      },
+    });
+    r.register({
+      id: 'mailings.highlightFields',
+      // On stays reachable, to turn the shading off again.
+      isEnabled: (s) => hasData(s) || s.highlightFields,
+      isChecked: (s) => s.highlightFields,
+      run: async (s) => {
+        const on = !s.highlightFields;
+        const res = await controller.current?.run({ cmd: 'highlightMergeFields', on });
+        if (res && !res.error) store.setState({ highlightFields: on });
+        view.current?.focus();
       },
     });
     r.register({
@@ -4153,6 +4335,13 @@ function EditorInner({
         run: (s) => run({ cmd: 'setHeaderOptions', [option]: !s.edit?.story?.[option] }),
       });
     }
+    // Off: the text of the document is not shown while its header or footer is edited.
+    r.register({
+      id: 'hf.showText',
+      isEnabled: (s) => !!s.edit?.story,
+      isChecked: (s) => s.storyText,
+      run: (s) => store.setState({ storyText: !s.storyText }),
+    });
     r.register({
       id: 'hf.close',
       isEnabled: (s) => s.edit?.story?.kind === 'header' || s.edit?.story?.kind === 'footer',
@@ -4399,6 +4588,7 @@ function EditorInner({
     recorder,
     translateLink,
     aiLink,
+    armDraw,
     slots,
     showSavedName,
   ]);
@@ -5025,7 +5215,7 @@ function EditorInner({
   const quickParts = (iconOnly: boolean) => (
     <BlockGalleryMenu
       groups={['quickParts', 'textBox', 'table']}
-      label={t('commands.insert.buildingBlocks')}
+      label={t('docRibbon.quickParts')}
       icon={<Icon name="doc.quickParts" size={20} />}
       iconOnly={iconOnly}
       testId={iconOnly ? 'building-blocks' : 'hf-quick-parts'}
@@ -6810,9 +7000,6 @@ function EditorInner({
                 onClose={() => store.setState({ reviewingPane: null })}
               />
             )}
-            {(state.edit?.story?.kind === 'header' || state.edit?.story?.kind === 'footer') && (
-              <HeaderFooterBar story={state.edit.story} run={runCommand} />
-            )}
             {state.edit?.control && (
               <ControlBar
                 control={state.edit.control}
@@ -7399,6 +7586,12 @@ function EditorInner({
                   focusDoc();
                 }}
               />
+            )}
+            {state.dialog === 'tableBorders' && (
+              <ParagraphBordersDialog table run={runCommand} onClose={closeDialog} />
+            )}
+            {state.dialog === 'alignTab' && (
+              <AlignTabDialog run={runCommand} onClose={closeDialog} />
             )}
             {state.dialog === 'paragraphBorders' && (
               <ParagraphBordersDialog

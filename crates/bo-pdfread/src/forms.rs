@@ -122,6 +122,16 @@ impl PdfDocument {
             .is_some_and(|f| !f.is_empty())
     }
 
+    /// Signature fields nobody has signed yet (no `/V`, ISO 32000-1 §12.7.4.5).
+    pub fn unsigned_fields(&self) -> Vec<FormField> {
+        self.form_fields()
+            .into_iter()
+            .filter(|f| {
+                f.kind == FieldKind::Signature && field_attr(&self.doc, f.field, b"V").is_none()
+            })
+            .collect()
+    }
+
     /// Widgets of every form field, in field tree order.
     pub fn form_fields(&self) -> Vec<FormField> {
         let doc = &self.doc;

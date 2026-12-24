@@ -2628,7 +2628,11 @@
     "pane": "Khôi phục tài liệu",
     "title": "Có bản tự lưu chưa được lưu của “{{name}}”.",
     "restore": "Khôi phục",
-    "discard": "Bỏ qua"
+    "discard": "Bỏ qua",
+    "saveTitle": "Lưu thay đổi",
+    "savePrompt": "Bạn có muốn lưu thay đổi của “{{name}}” trước khi mở “{{copy}}” không?",
+    "save": "Lưu",
+    "dontSave": "Không lưu"
   },
   "find": {
     "title": "Tìm",
@@ -5906,6 +5910,7 @@
   "titleBar": {
     "quickAccess": "Thanh truy cập nhanh",
     "saved": "Đã lưu",
+    "recovered": "Đã tự khôi phục",
     "unsaved": "Chưa lưu",
     "saving": "Đang lưu…",
     "window": {

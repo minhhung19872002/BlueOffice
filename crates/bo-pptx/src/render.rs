@@ -1702,6 +1702,7 @@ fn draw_node(
             draw_glow(cx, glow.as_ref(), &geom, aff, out);
             // §20.1.5 3-D: shadow, then the solid (sides, face, bevel, contour).
             let solid = crate::three_d::solid_of(&props.extra);
+            let light = crate::three_d::light_of(&props.extra);
             match &solid {
                 Some(sd) => {
                     let has_fill = fill
@@ -1766,19 +1767,27 @@ fn draw_node(
                             images,
                             &mut flat,
                         );
+                        light.apply(&mut flat);
                         soft_edged(rad, &geom, aff, (r.2, r.3), flat, out);
                     }
-                    None => draw_geometry(
-                        cx,
-                        &geom,
-                        aff,
-                        (r.2, r.3),
-                        fill.as_ref().map(|f| (f, fph)),
-                        line.as_ref().map(|l| (l, lph)),
-                        (shadow.as_ref(), inner),
-                        images,
-                        out,
-                    ),
+                    None => {
+                        if let (Some(sh), true) = (shadow.as_ref(), filled) {
+                            draw_shadow(cx, sh, &geom, aff, out);
+                        }
+                        let first = out.len();
+                        draw_geometry(
+                            cx,
+                            &geom,
+                            aff,
+                            (r.2, r.3),
+                            fill.as_ref().map(|f| (f, fph)),
+                            line.as_ref().map(|l| (l, lph)),
+                            (None, inner),
+                            images,
+                            out,
+                        );
+                        light.apply(&mut out[first..]);
+                    }
                 },
             }
             if !cx.opts.skip_text {

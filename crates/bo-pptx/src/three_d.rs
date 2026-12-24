@@ -396,6 +396,79 @@ fn specular(material: &str) -> (f64, f64) {
     }
 }
 
+/// What the light rig does to a front face, from the `spPr` children `extra`: also where the shape
+/// stays flat ([`solid_of`] is `None`) — a scene of a front camera and a rig alone lights fill and
+/// line, not the text (measured).
+pub(crate) fn light_of(extra: &[Extra]) -> Lit {
+    let scene = find(extra, "a:scene3d");
+    let Some(rig) = scene
+        .and_then(|s| s.child("a:lightRig"))
+        .and_then(|r| r.attr("rig"))
+    else {
+        return Lit::NONE;
+    };
+    let sp3d = find(extra, "a:sp3d");
+    let material = sp3d
+        .and_then(|s| s.attr("prstMaterial"))
+        .unwrap_or("warmMatte");
+    let mut lit = Lit::of(rig, material);
+    if rig == "threePt" && material == "warmMatte" {
+        let camera = scene.and_then(|s| s.child("a:camera"));
+        let prst = camera
+            .and_then(|c| c.attr("prst"))
+            .unwrap_or("orthographicFront");
+        let (angles, _) = camera_of(camera);
+        let turned = angles.iter().any(|a| *a != 0.0);
+        lit.shine = matte_shine(prst, angles, turned) / 255.0;
+    }
+    lit
+}
+
+impl Lit {
+    /// `c` on the lit face.
+    pub fn color(&self, c: bo_render::Rgba) -> bo_render::Rgba {
+        let ch = |v: u8, gain: f64| {
+            (f64::from(v) * gain + self.shine * 255.0)
+                .round()
+                .clamp(0.0, 255.0) as u8
+        };
+        bo_render::Rgba(
+            ch(c.0, self.gain[0]),
+            ch(c.1, self.gain[1]),
+            ch(c.2, self.gain[2]),
+            (f64::from(c.3) * self.alpha).round() as u8,
+        )
+    }
+
+    /// The colours of what was drawn of a flat shape, lit.
+    pub fn apply(&self, drawn: &mut [bo_render::Command]) {
+        use bo_render::{Command, Paint};
+        if *self == Lit::NONE {
+            return;
+        }
+        for c in drawn {
+            match c {
+                Command::Path { fill, stroke, .. } => {
+                    match fill {
+                        Some(Paint::Solid { color }) => *color = self.color(*color),
+                        Some(Paint::Linear { stops, .. } | Paint::Radial { stops, .. }) => {
+                            for s in stops {
+                                s.color = self.color(s.color);
+                            }
+                        }
+                        _ => {}
+                    }
+                    if let Some(s) = stroke {
+                        s.color = self.color(s.color);
+                    }
+                }
+                Command::FillRect { color, .. } => *color = self.color(*color),
+                _ => {}
+            }
+        }
+    }
+}
+
 /// The 3-D drawing of a shape whose `spPr` children are `extra`, or `None` when it would look flat
 /// (no turned or oblique camera, no extrusion, bevel or contour).
 pub(crate) fn solid_of(extra: &[Extra]) -> Option<Solid> {
@@ -441,11 +514,6 @@ pub(crate) fn solid_of(extra: &[Extra]) -> Option<Solid> {
     let material = sp3d
         .and_then(|s| s.attr("prstMaterial"))
         .unwrap_or("warmMatte");
-    let rig_name = rig.and_then(|r| r.attr("rig"));
-    let mut lit = rig_name.map_or(Lit::NONE, |r| Lit::of(r, material));
-    if rig_name == Some("threePt") && material == "warmMatte" {
-        lit.shine = matte_shine(prst, angles, matches!(cam, Camera::Turned(_))) / 255.0;
-    }
     Some(Solid {
         view,
         fov,
@@ -457,7 +525,7 @@ pub(crate) fn solid_of(extra: &[Extra]) -> Option<Solid> {
         contour_color: color_in(sp3d.and_then(|s| s.child("a:contourClr"))),
         light: light_vector(rig.and_then(|r| r.attr("dir")).unwrap_or("t")),
         specular: specular(material),
-        lit,
+        lit: light_of(extra),
         powder: material == "powder",
     })
 }
@@ -507,6 +575,20 @@ mod tests {
             r#"<p:spPr {NS} xmlns:p="p"><a:scene3d><a:camera prst="orthographicFront"/><a:lightRig rig="threePt" dir="t"/></a:scene3d></p:spPr>"#
         ));
         assert_eq!(solid_of(&e), None);
+        // Yet its fill and line are lit: greys of 64, 128 and 192 are 71, 138 and 204 on the
+        // reference app, 53, 107 and 160 under the harsh rig; a flat material is not lit.
+        let grey = |e: &[Extra], v: u8| light_of(e).color(bo_render::Rgba(v, v, v, 255)).0;
+        assert_eq!([64, 128, 192].map(|v| grey(&e, v)), [71, 138, 204]);
+        let of = |rest: &str| {
+            extra(&format!(
+                r#"<p:spPr {NS} xmlns:p="p"><a:scene3d><a:camera prst="orthographicFront"/>{rest}</p:spPr>"#
+            ))
+        };
+        let harsh = of(r#"<a:lightRig rig="harsh" dir="t"/></a:scene3d>"#);
+        assert_eq!([64, 128, 192].map(|v| grey(&harsh, v)), [53, 107, 160]);
+        let flat =
+            of(r#"<a:lightRig rig="threePt" dir="t"/></a:scene3d><a:sp3d prstMaterial="flat"/>"#);
+        assert_eq!(light_of(&flat), Lit::NONE);
     }
 
     #[test]

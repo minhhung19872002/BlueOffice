@@ -315,7 +315,7 @@ impl ReaderWindow {
                         vec![Some("cut"), Some("copy"), Some("paste"), Some("selectAll")],
                         Vec::new(),
                     )
-                    .with_icon_fn(crate::reader_icons::menu_icon);
+                    .with_icon_fn(self.icon_fn26());
                 self.menu = Some((menu, "menu.clipboard"));
             }
             "edit.selectAll" => {

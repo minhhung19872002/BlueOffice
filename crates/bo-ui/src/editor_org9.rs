@@ -24,12 +24,11 @@ pub(crate) fn insert_rows() -> (Vec<Row>, Vec<usize>) {
                 Some("insertPage"),
                 false,
             ),
-            // Folders: the system file dialog of the host picks files only.
             (
                 "org9.insertFolder",
                 "pdfEditor9.fromFolder",
                 Some("open"),
-                true,
+                false,
             ),
             (
                 "org9.insertOpen",
@@ -41,7 +40,7 @@ pub(crate) fn insert_rows() -> (Vec<Row>, Vec<usize>) {
                 "org9.insertWeb",
                 "pdfEditor9.fromWebPage",
                 Some("fromWeb"),
-                true,
+                false,
             ),
             (
                 "org9.insertScanner",
@@ -61,7 +60,12 @@ pub(crate) fn insert_rows() -> (Vec<Row>, Vec<usize>) {
                 Some("file"),
                 false,
             ),
-            ("org9.intoFile", "pdfEditor9.intoFile", Some("export"), true),
+            (
+                "org9.intoFile",
+                "pdfEditor9.intoFile",
+                Some("export"),
+                false,
+            ),
         ],
         vec![7],
     )
@@ -127,7 +131,7 @@ impl EditorWindow {
         let menu = self
             .menu_open9(items, r)
             .with_decor(icons, seps)
-            .with_icon_fn(crate::reader_icons::menu_icon);
+            .with_icon_fn(crate::reader_icons::menu_icon_editor);
         self.r.set_menu9(menu, id);
     }
 
@@ -135,7 +139,12 @@ impl EditorWindow {
     pub(crate) fn org9_command(&mut self, cmd: &str) -> bool {
         match cmd {
             "org.insertMenu" => {
-                let (rows, seps) = insert_rows();
+                let (mut rows, seps) = insert_rows();
+                if self.r.ribbon_tab() == 0 {
+                    // Home has another order: Scanner, Web Page, Clipboard, Folder, Open Files.
+                    rows[1..6].rotate_left(2);
+                    rows.swap(1, 2);
+                }
                 let rows: Vec<_> = rows
                     .into_iter()
                     .map(|(c, k, i, d)| (c.to_owned(), k, i, d))
@@ -230,7 +239,7 @@ impl EditorWindow {
             .r
             .reader_menu(items, r)
             .with_decor(icons, Vec::new())
-            .with_icon_fn(crate::reader_icons::menu_icon);
+            .with_icon_fn(crate::reader_icons::menu_icon_editor);
         self.r.set_menu9(menu, "org.insertMenu");
     }
 

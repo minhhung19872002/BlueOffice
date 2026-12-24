@@ -51,19 +51,6 @@ impl EditorWindow {
     /// Commands of the Share tab; false when `cmd` is not one.
     pub(crate) fn share11_command(&mut self, cmd: &str) -> bool {
         match cmd {
-            "share.mailMenu" => self.menu11(
-                &[
-                    (
-                        "share.mail",
-                        "pdfEditor11.emailCurrent",
-                        Some("mail"),
-                        false,
-                    ),
-                    ("share.mailAll", "pdfEditor11.emailAll", None, true),
-                ],
-                &[],
-                "share.mailMenu",
-            ),
             // Send for Email Review: the document goes out as an e-mail attachment.
             "share.emailReview11" => self.run_reader11("share.mail"),
             _ => return false,

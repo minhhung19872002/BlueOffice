@@ -205,13 +205,6 @@ impl EditorWindow {
         let stem = self.doc_stem();
         match cmd {
             "cm.import" => self.pick("importComments", "*.xfdf;*.fdf"),
-            "cm.exportMenu" => {
-                let items = [
-                    ("cm.exportXfdf", "pdfEditor.exportCommentsXfdf"),
-                    ("cm.exportHighlights", "pdfEditor.exportHighlights"),
-                ];
-                self.menu(&items, "cm.exportMenu");
-            }
             "cm.exportXfdf" => {
                 let file = format!("{stem}.pdf");
                 if let Ok(x) = self.with_doc(|d| Ok(d.to_xfdf(true, false, &file))) {
@@ -324,13 +317,6 @@ impl EditorWindow {
                     fields,
                     Vec::new(),
                 );
-            }
-            "form.toSheetMenu" => {
-                let items = [
-                    ("form.sheetCsv", "pdfEditor.sheetCsv"),
-                    ("form.sheetXlsx", "pdfEditor.sheetXlsx"),
-                ];
-                self.menu(&items, "form.toSheetMenu");
             }
             "form.sheetCsv" => {
                 if let Ok(csv) = self.with_doc(|d| Ok(d.fields_csv())) {

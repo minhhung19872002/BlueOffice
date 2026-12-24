@@ -293,6 +293,15 @@ pub enum ReaderRequest {
         /// PDF bytes.
         bytes: Vec<u8>,
     },
+    /// Ask where to save `bytes`; once written, `file_picked(purpose, path, &[])`.
+    SaveThen {
+        /// Passed back with the path.
+        purpose: String,
+        /// Suggested file name.
+        name: String,
+        /// File bytes.
+        bytes: Vec<u8>,
+    },
     /// Open a PDF that is part of another one (an attachment, a portfolio file): as it is,
     /// nothing to save yet.
     OpenPart {
@@ -591,6 +600,8 @@ pub struct ReaderWindow {
     active: usize,
     next_key: usize,
     show_start: bool,
+    /// A tool of the window built on this one takes the page: no page menus (round 26).
+    pub(crate) busy26: bool,
     strings: Strings,
     theme: Theme,
     size: (f32, f32),
@@ -662,7 +673,7 @@ pub struct ReaderWindow {
     /// Sizes and greys.
     look: Look,
     /// Print dialog, Read Mode / Full Screen and the selected comment.
-    extra: extra::Extra,
+    pub(crate) extra: extra::Extra,
     /// View tab additions.
     viewx: viewx::ViewX,
     /// Comment tab drawing tools.
@@ -724,6 +735,7 @@ impl ReaderWindow {
             active: 0,
             next_key: 0,
             show_start: true,
+            busy26: false,
             strings: Strings::load(locale),
             theme: Theme::light("reader"),
             size: (1200.0, 800.0),
@@ -817,13 +829,33 @@ impl ReaderWindow {
     /// 125 % (rows 30 px, label 13 px at 41 px from the frame, 20 px icons at 10 px, frame
     /// 195 on 251, 251, 253); BlueEditor keeps the shared look.
     pub(crate) fn reader_menu(&self, items: Vec<MenuItem>, anchor: [f32; 4]) -> Menu {
-        let mut look = if self.profile.is_none() {
+        let mut look = self.menu_look26();
+        look.item_h += self.touch19(10.0);
+        let menu = Menu::open_with(items, anchor, self.size, self.scale, look);
+        if self.profile.is_none() {
+            menu
+        } else {
+            menu.with_soft_shadow().with_flat_checks()
+        }
+    }
+
+    /// Row sizes and colours of this app's menus (round 26: BlueEditor's plain menus have the
+    /// ones its icon menus were measured with).
+    pub(crate) fn menu_look26(&self) -> MenuLook {
+        if self.profile.is_none() {
             READER_MENU
         } else {
-            MenuLook::default()
-        };
-        look.item_h += self.touch19(10.0);
-        Menu::open_with(items, anchor, self.size, self.scale, look)
+            crate::editor_conv9::EDITOR_MENU9
+        }
+    }
+
+    /// The menu icons in this app's own accent colour.
+    pub(crate) fn icon_fn26(&self) -> crate::popup::IconFn {
+        if self.profile.is_none() {
+            reader_icons::menu_icon
+        } else {
+            reader_icons::menu_icon_editor
+        }
     }
 
     fn app_name(&self) -> &'static str {
@@ -2014,7 +2046,9 @@ impl ReaderWindow {
             let on_close = x >= r[0] + r[2] - cs - self.px(9.6);
             // The Start tab's close mark goes back to the document (round 17).
             self.show_start = !(self.show_start && on_close && !self.tabs.is_empty());
-            if !self.show_start {
+            if self.grouped25() {
+                self.relayout(m);
+            } else if !self.show_start {
                 self.layout_doc();
             }
             return true;
@@ -2027,7 +2061,11 @@ impl ReaderWindow {
             if inside(r, x, y) {
                 self.active = i;
                 self.show_start = false;
-                self.layout_doc();
+                if self.grouped25() {
+                    self.relayout(m);
+                } else {
+                    self.layout_doc();
+                }
                 return true;
             }
         }
@@ -2963,7 +3001,7 @@ impl ReaderWindow {
         for k in std::mem::take(&mut self.twelve.freed14) {
             store.remove(k);
         }
-        if self.show_start {
+        if self.show_start && !self.grouped25() {
             return false;
         }
         self.prepare_extra();
@@ -3001,7 +3039,11 @@ impl ReaderWindow {
                 }
             }
         }
-        let mut more = t.view.prepare(&mut keyed, 24) || animating;
+        // The Start page stands in the first group: only the others show a document.
+        let mut more = animating;
+        if !self.show_start {
+            more |= t.view.prepare(&mut keyed, 24);
+        }
         for i in self.idle_tabs25() {
             let t = &mut self.tabs[i];
             let base = t.key_base;
@@ -3150,6 +3192,7 @@ impl ReaderWindow {
         let top = rb + 1.0 + self.doc_tabs_h();
         p.fill_rect(0.0, top - 1.0, w, 1.0, self.look.edge);
         if self.show_start || self.tabs.is_empty() {
+            self.paint_idle25(p);
             self.paint_start(p);
         } else {
             self.paint_idle25(p);
@@ -3585,9 +3628,10 @@ impl ReaderWindow {
             start_on,
             start_on && !self.tabs.is_empty(),
             if start_on { on_st } else { st },
-            false,
+            start_on && self.grouped25(),
         );
         if start_on && !self.tabs.is_empty() {
+            let ink = if self.grouped25() { WHITE } else { TEXT };
             let r = self.start_tab;
             let cs = self.px(12.8);
             reader_icons::draw(
@@ -3596,10 +3640,7 @@ impl ReaderWindow {
                 r[0] + r[2] - cs - self.px(6.4),
                 r[1] + ((r[3] - cs) / 2.0).round(),
                 cs,
-                Ink {
-                    ink: TEXT,
-                    accent: TEXT,
-                },
+                Ink { ink, accent: ink },
             );
         }
         x += start_w + self.px(1.6);
@@ -3618,13 +3659,14 @@ impl ReaderWindow {
                 p.fill_rect(zone[0], y + hgt, zone[2], 1.0, self.look.edge);
                 x = zone[0] + self.px(4.0);
             }
-            let end = if grouped { zone[0] + zone[2] } else { w } - self.px(8.0);
+            // Room for the group's list of documents at the end.
+            let end = if grouped { zone[0] + zone[2] } else { w } - self.px(29.0);
             let step = ((end - x) / row.len().max(1) as f32).min(tab_w + self.px(1.6));
             let tab_w = (step - self.px(1.6)).max(self.px(28.0)).min(tab_w).floor();
             for i in row {
                 let r = [x, ty0, tab_w, th];
-                let on = !start_on && self.shown25(i);
-                let hot = on && grouped && i == self.active;
+                let on = self.shown25(i) && !(start_on && g == 0);
+                let hot = on && grouped && !start_on && i == self.active;
                 let name = self.tabs[i].name.clone();
                 let modified = self.tabs[i].view.modified();
                 let label = if modified { format!("{name}*") } else { name };
@@ -3704,12 +3746,18 @@ impl ReaderWindow {
     fn paint_start(&mut self, p: &mut dyn Painter) {
         let top = self.nav_rect[1];
         let (w, h) = self.size;
-        let d = [1.0, top, w - 2.0, h - self.status_h() - top];
+        // Its group's part of the window, when the tabs stand in groups (round 26).
+        let d = if self.grouped25() {
+            let z = self.zone25();
+            [z[0] + 1.0, top, z[2] - 1.0, z[1] + z[3] - top]
+        } else {
+            [1.0, top, w - 2.0, h - self.status_h() - top]
+        };
         p.fill_rect(d[0], d[1], d[2], d[3], Rgba(165, 165, 165, 255));
         let card = [
             self.px(27.2),
             top + self.px(20.0),
-            self.px(300.0),
+            self.px(300.0).min(d[2] - self.px(54.4)).max(1.0),
             d[3] - self.px(36.8),
         ];
         p.fill_rect(card[0], card[1], card[2], card[3], WHITE);

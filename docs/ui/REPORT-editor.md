@@ -955,3 +955,27 @@ Số đo của bản đối chiếu lấy bằng thông điệp gửi riêng và
 - **Nhóm thẻ** ngang / dọc, menu chuột phải trên thẻ, Print All Tabs. Đóng nhiều thẻ thì hỏi lưu lần lượt từng tệp đã sửa.
 - **Đóng cửa sổ khi Preflight đang mở**: Preflight đóng rồi cửa sổ đóng như thường (hỏi lưu nếu cần). Hộp thoại khác thì nhấp nháy thanh tiêu đề.
 - Activate Read chỉ có ở BlueReader.
+
+## Vòng 26 (2026-12-24): so từng thẻ với bản đối chiếu, ID tự ký
+
+Mở từng nút có menu của hai ứng dụng, cùng tệp thử, cửa sổ 1500 px, 125 %. Danh sách lệch lập trước khi sửa:
+
+| Chỗ | Bản đối chiếu | BlueEditor trước vòng này |
+|---|---|---|
+| Home › Select, Clipboard | có icon; Cut, Copy, Paste, Select All | không icon, không có Cut / Paste |
+| Home › Zoom, Page Fit, Rotate View | Zoom In / Out, các mức, Zoom To Page; Fit Visible; có icon | thiếu Zoom In / Out và Fit Visible, thừa hàng vừa trang, không icon |
+| Chuột phải trên trang | 15 hàng có phím tắt | không có menu |
+| Chuột phải trên dấu trang, ảnh thu nhỏ | có | không có |
+| Comment › Drawing | Rectangle, Oval, Polygon, Cloud, Arrow, Line, PolyLine, có icon | thứ tự khác, không icon, không có PolyLine |
+| Comment › Export, Manage Comments | All / Selected / Highlighted; menu con | hai hàng; hai hàng phẳng |
+| Comment › Create Stamp | dán ảnh, con dấu ưa thích dùng được | hai hàng mờ; con dấu tự tạo mất khi đóng ứng dụng |
+| Organize › Insert | From Folder, From Web Page, Into File | ba hàng mờ |
+| View › Split, Read, View Setting | icon; menu con Page Display, Navigation Panels, Status Bar | danh sách phẳng |
+| Form › Form to Sheet | có thêm Append và Combine | chỉ hai kiểu xuất |
+| Share › Email | Email All Tabs dùng được khi có từ hai tệp | luôn mờ |
+| Icon trong menu | màu của ứng dụng | màu của BlueReader |
+| Bảng Cross References | có | không có |
+| Form › JavaScript | menu soạn script | ta có Actions, không chạy script |
+| Protect | Certificate Protect, Security Policies | mờ |
+| Convert | Word 97-2003, JPEG 2000 | mờ, chưa có bộ ghi |
+| Menu Quick Access | Save As, More Commands, Show Below the Ribbon | không có |

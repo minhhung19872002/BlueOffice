@@ -213,13 +213,6 @@ impl EditorWindow {
     /// Commands of this module; false when `cmd` is not one of them.
     pub(crate) fn check18_command(&mut self, cmd: &str) -> bool {
         match cmd {
-            "conv.form" => self.menu(
-                &[
-                    ("conv.form.file", "pdfEditor18.formFile"),
-                    ("conv.form.blank", "pdfEditor18.formBlank"),
-                ],
-                "conv.form",
-            ),
             "conv.form.file" => {
                 let mut filters: Vec<(String, String)> = crate::editor_actions::OFFICE_FILTERS
                     .iter()
@@ -239,7 +232,10 @@ impl EditorWindow {
                 });
                 self.show_tab(6, &crate::editor_window::Estimate);
             }
-            "conv.web" => self.open_web18(""),
+            "conv.web" => {
+                self.m26.web_insert = false;
+                self.open_web18("");
+            }
             "conv.preflight" => self.open_preflight20(),
             "acc.check" => {
                 let found = match self.with_doc(|d| Ok(d.check_accessibility())) {
@@ -309,7 +305,7 @@ impl EditorWindow {
 
     // ---- From Web Page -------------------------------------------------------------------
 
-    fn open_web18(&mut self, url: &str) {
+    pub(crate) fn open_web18(&mut self, url: &str) {
         let t = |k: &str| self.t(k);
         let c = vec![
             label(46.0, 82.0, "URL:".into()),
@@ -475,6 +471,11 @@ impl EditorWindow {
             Err(self.t("pdfEditor18.notPage").replace("{{kind}}", &kind))
         };
         match pdf {
+            // Organize › Insert › From Web Page (round 26).
+            Ok(bytes) if std::mem::take(&mut self.m26.web_insert) => {
+                let at = self.insert_at();
+                self.insert26(at, &name, &bytes);
+            }
             Ok(bytes) => self.push(ReaderRequest::OpenDocument {
                 name: format!("{name}.pdf"),
                 bytes,

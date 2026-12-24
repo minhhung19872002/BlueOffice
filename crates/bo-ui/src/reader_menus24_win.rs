@@ -17,6 +17,17 @@ pub(crate) type Row24 = (&'static str, &'static str, Option<&'static str>, bool,
 /// Commands of rows that open a cascade.
 pub(crate) const SUB24: &str = "sub24.";
 
+/// Ribbon buttons with the same menu in BlueReader and BlueEditor.
+const SHARED26: [&str; 7] = [
+    "menu.zoom",
+    "menu.fit",
+    "menu.rotate",
+    "menu.split",
+    "menu.read",
+    "menu.viewSetting",
+    "menu.commentOptions",
+];
+
 /// Status bar: shown, shown while the pointer is at the window's bottom edge, hidden.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum Bar24 {
@@ -223,17 +234,21 @@ impl ReaderWindow {
     /// A menu of `rows` at `r` with icons at the reference's size (20 px ink at 125 %).
     pub(crate) fn build24(&self, rows: &[Row24], seps: Vec<usize>, r: [f32; 4]) -> Menu {
         let (items, icons, arrows) = self.items24(rows);
-        let look = crate::popup::MenuLook {
-            icon: 19.2,
-            icon_x: 6.4,
-            item_h: super::READER_MENU.item_h + self.touch19(10.0),
-            ..super::READER_MENU
+        let menu = if self.on24() {
+            let look = crate::popup::MenuLook {
+                icon: 19.2,
+                icon_x: 6.4,
+                item_h: super::READER_MENU.item_h + self.touch19(10.0),
+                ..super::READER_MENU
+            };
+            Menu::open_with(items, r, self.size, self.scale, look)
+        } else {
+            self.reader_menu(items, r)
         };
-        Menu::open_with(items, r, self.size, self.scale, look)
-            .with_decor(icons, seps)
+        menu.with_decor(icons, seps)
             .with_arrows(arrows, self.theme.hover)
             .with_check_fill(bo_render::Rgba(216, 219, 229, 255))
-            .with_icon_fn(crate::reader_icons::menu_icon)
+            .with_icon_fn(self.icon_fn26())
     }
 
     fn show24(&mut self, rows: &[Row24], seps: Vec<usize>, r: [f32; 4], id: &'static str) {
@@ -242,7 +257,8 @@ impl ReaderWindow {
 
     /// The menu of ribbon button `id`; `true` when round 24 has one.
     pub(crate) fn click24(&mut self, id: &'static str, r: [f32; 4]) -> bool {
-        if !self.on24() {
+        // BlueEditor has the menus of the buttons both apps share (round 26).
+        if !self.on24() && !SHARED26.contains(&id) {
             return false;
         }
         // The label part of a split button opens its menu.
@@ -279,7 +295,7 @@ impl ReaderWindow {
         let selected = self.extra.selected.is_some();
         let has = self.view().is_some();
         let v = self.view4.reading;
-        let rows: Vec<Row24> = match id {
+        let mut rows: Vec<Row24> = match id {
             "menu.fit" => {
                 let visible = self.m24.visible.is_some_and(|z| (z - zoom).abs() < 1e-3);
                 let actual = fit == Some(Fit::None) && !visible && (zoom - 1.0).abs() < 1e-3;
@@ -639,6 +655,14 @@ impl ReaderWindow {
             ],
             _ => return None,
         };
+        if !self.on24() && id == "menu.commentOptions" {
+            // Pop-up notes are shown by BlueReader only; BlueEditor has the properties of
+            // comments in its Format pane.
+            rows.retain(|r| r.0 != "sub24.popups");
+            for r in rows.iter_mut().filter(|r| r.0 == "draw.props") {
+                *r = ("cmt8.props", r.1, r.2, false, false);
+            }
+        }
         Some((rows, Vec::new()))
     }
 
@@ -768,81 +792,91 @@ impl ReaderWindow {
             ],
             "panels" => {
                 let layers = self.view().is_some_and(|v| v.doc().layer_count() > 0);
-                return (
-                    vec![
-                        (
-                            "panel.bookmarks",
-                            "pdfReader.bookmarks",
-                            Some("bookmark"),
-                            panel(Panel::Bookmarks),
-                            !has,
-                        ),
-                        (
-                            "panel.pages",
-                            "pdfReader.pages",
-                            Some("pages"),
-                            panel(Panel::Pages),
-                            !has,
-                        ),
-                        (
-                            "panel.comments",
-                            "pdfReader24.comments",
-                            Some("comments"),
-                            panel(Panel::Comments),
-                            !has,
-                        ),
-                        (
-                            "panel.layers",
-                            "pdfPanels.layers",
-                            Some("layers"),
-                            panel(Panel::Layers),
-                            !layers,
-                        ),
-                        (
-                            "panel.attachments",
-                            "pdfPanels.attachments",
-                            Some("attach"),
-                            panel(Panel::Attachments),
-                            !has,
-                        ),
-                        (
-                            "nav.security",
-                            "pdfReader24.security",
-                            Some("security19"),
-                            panel(Panel::Security),
-                            !has,
-                        ),
-                        (
-                            "nav.articles",
-                            "pdfTabs25.articles",
-                            Some("articles25"),
-                            panel(Panel::Articles),
-                            !has,
-                        ),
-                        (
-                            "sign.panel",
-                            "pdfIds25.panel",
-                            Some("signDoc25"),
-                            panel(Panel::Extra),
-                            !has,
-                        ),
-                        (
-                            "panels24.hide",
-                            "pdfCtx.hidePanels",
-                            None,
-                            false,
-                            self.panel_shown().is_none(),
-                        ),
-                        (
-                            "panels24.reset",
-                            "pdfReader24.resetPanels",
-                            None,
-                            false,
-                            !has,
-                        ),
-                    ],
-                    vec![8],
-                );
+                let mut rows: Vec<Row24> = vec![
+                    (
+                        "panel.bookmarks",
+                        "pdfReader.bookmarks",
+                        Some("bookmark"),
+                        panel(Panel::Bookmarks),
+                        !has,
+                    ),
+                    (
+                        "panel.pages",
+                        "pdfReader.pages",
+                        Some("pages"),
+                        panel(Panel::Pages),
+                        !has,
+                    ),
+                    (
+                        "panel.comments",
+                        "pdfReader24.comments",
+                        Some("comments"),
+                        panel(Panel::Comments),
+                        !has,
+                    ),
+                    (
+                        "panel.layers",
+                        "pdfPanels.layers",
+                        Some("layers"),
+                        panel(Panel::Layers),
+                        !layers,
+                    ),
+                    (
+                        "panel.attachments",
+                        "pdfPanels.attachments",
+                        Some("attach"),
+                        panel(Panel::Attachments),
+                        !has,
+                    ),
+                    (
+                        "nav.security",
+                        "pdfReader24.security",
+                        Some("security19"),
+                        panel(Panel::Security),
+                        !has,
+                    ),
+                    (
+                        "nav.articles",
+                        "pdfTabs25.articles",
+                        Some("articles25"),
+                        panel(Panel::Articles),
+                        !has,
+                    ),
+                    (
+                        "sign.panel",
+                        "pdfIds25.panel",
+                        Some("signDoc25"),
+                        panel(Panel::Extra),
+                        !has,
+                    ),
+                    (
+                        "panels24.hide",
+                        "pdfCtx.hidePanels",
+                        None,
+                        false,
+                        self.panel_shown().is_none(),
+                    ),
+                    (
+                        "panels24.reset",
+                        "pdfReader24.resetPanels",
+                        None,
+                        false,
+                        !has,
+                    ),
+                ];
+                if !self.on24() {
+                    let on = panel(Panel::Fields);
+                    let fields = (
+                        "nav.fields",
+                        "pdfRound19.fields",
+                        Some("formText"),
+                        on,
+                        !has,
+                    );
+                    rows.insert(6, fields);
+                }
+                let line = rows.len() - 2;
+                return (rows, vec![line]);
             }
             _ => {
                 let b = self.m24.bar;
@@ -937,9 +971,6 @@ impl ReaderWindow {
     /// Round 24's commands: `true` when handled.
     #[allow(clippy::too_many_lines)]
     pub(crate) fn command24(&mut self, cmd: &str, m: &dyn TextMeasure) -> bool {
-        if !self.on24() && !cmd.starts_with("tab24.") {
-            return false;
-        }
         if self.on24() && self.stamps_command24(cmd) {
             return true;
         }
@@ -1156,9 +1187,6 @@ impl ReaderWindow {
         path: &std::path::Path,
         bytes: &[u8],
     ) -> bool {
-        if !self.on24() {
-            return false;
-        }
         match purpose {
             "clipboardImage" if std::mem::take(&mut self.m24.clip_stamp) => {
                 self.clip_stamp24(bytes);
@@ -1208,9 +1236,6 @@ impl ReaderWindow {
         if let Some(r) = self.tab_menu25(input, m) {
             return Some(r);
         }
-        if !self.on24() {
-            return None;
-        }
         if let Input::Move { y, .. } = *input {
             if self.m24.bar == Bar24::Auto && self.menu.is_none() {
                 let edge = self.size.1 - self.px(if self.m24.peek { 40.0 } else { 6.0 });
@@ -1222,7 +1247,11 @@ impl ReaderWindow {
                 }
             }
         }
-        self.stamps_input24(input)
+        if self.on24() {
+            self.stamps_input24(input)
+        } else {
+            None
+        }
     }
 
     /// Right click on a document tab (in both apps).
@@ -1364,12 +1393,11 @@ impl ReaderWindow {
 
     /// The status bar takes no room and is not drawn.
     pub(crate) fn bar_gone24(&self) -> bool {
-        self.on24()
-            && match self.m24.bar {
-                Bar24::Show => false,
-                Bar24::Auto => !self.m24.peek,
-                Bar24::Hide => true,
-            }
+        match self.m24.bar {
+            Bar24::Show => false,
+            Bar24::Auto => !self.m24.peek,
+            Bar24::Hide => true,
+        }
     }
 
     /// After the status bar's controls were laid out: none of them without the bar.

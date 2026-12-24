@@ -573,6 +573,8 @@ pub struct EditorWindow {
     pub(crate) f12: crate::editor_fields12::Fields12,
     /// File › Properties page (round 12).
     pub(crate) bsp12: crate::editor_bsprops12::BsProps12,
+    /// Menus of round 26 (`editor_menus26`).
+    pub(crate) m26: crate::editor_menus26::Menus26,
     /// Stamp palette and custom stamps (round 12).
     pub(crate) st12: crate::editor_stamps12::Stamps12,
     /// Add Shapes grid and the new shapes' style (round 11).
@@ -685,6 +687,7 @@ impl EditorWindow {
             f11: crate::editor_fields11::Fields11::default(),
             f12: crate::editor_fields12::Fields12::default(),
             bsp12: crate::editor_bsprops12::BsProps12::default(),
+            m26: crate::editor_menus26::Menus26::default(),
             st12: crate::editor_stamps12::Stamps12::default(),
             s11: crate::editor_shapes11::Shapes11::default(),
             caret_on: true,
@@ -1076,6 +1079,11 @@ impl EditorWindow {
         if used {
             redraw = true;
         } else {
+            // The page's right-click menus (round 26) are for the hand and the select tools.
+            self.r.busy26 = !self.idle17();
+            if let (Input::Context { x, y }, false) = (&input, self.r.busy26) {
+                self.m17.sel = self.r.comment_at(*x, *y).into_iter().collect();
+            }
             redraw |= self.r.handle(input, m);
             // A reader tool chosen on the ribbon (highlight, note, select…) turns the
             // editor's tools off.
@@ -1194,6 +1202,10 @@ impl EditorWindow {
         let mut redraw = false;
         for req in self.r.take_requests() {
             match req {
+                // The host's own (Paste of the page menu asks it for the clipboard).
+                ReaderRequest::Command(cmd) if cmd.starts_with("host.") => {
+                    self.requests.push(ReaderRequest::Command(cmd));
+                }
                 ReaderRequest::Command(cmd) => {
                     self.command(&cmd, m);
                     redraw = true;
@@ -1244,7 +1256,8 @@ impl EditorWindow {
             return;
         }
         self.area20_leave(cmd);
-        if self.command14(cmd, m)
+        if self.menus26_command(cmd)
+            || self.command14(cmd, m)
             || self.stamps12_command(cmd)
             || self.measure12_command(cmd)
             || self.prot10_command(cmd)
@@ -1305,21 +1318,13 @@ impl EditorWindow {
             "ed.editObject" => self.toggle_tool(EditTool::Object),
             "ed.addText" => self.toggle_tool(EditTool::AddText),
             "prot.redact" => self.toggle_tool(EditTool::Redact),
-            "tool.hand" | "tool.select" | "ed.selectMenu" => {
+            "tool.hand" | "tool.select" => {
                 self.edit.reset(self.r.view_mut());
                 self.tool = None;
                 self.comment.tool = None;
                 self.design.tool = None;
                 self.tools.tool = None;
-                self.m17.annot_tool &= cmd == "ed.selectMenu";
-                if cmd == "ed.selectMenu" {
-                    self.r.set_tool(Tool::Select);
-                    let items = [
-                        ("ed.selTextImage", "pdfEditor.selTextImage"),
-                        ("ed.selAnnot", "pdfEditor.selAnnot"),
-                    ];
-                    self.menu(&items, "ed.selectMenu");
-                }
+                self.m17.annot_tool = false;
             }
             "ed.selTextImage" => {
                 self.r.set_tool(Tool::Select);
@@ -1694,6 +1699,12 @@ impl EditorWindow {
             .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
         if self.r.file_picked25(purpose, path, bytes) {
             self.r.sync_signatures25();
+            return;
+        }
+        if self.r.file_picked10(purpose, bytes)
+            || self.r.file_picked24(purpose, path, bytes)
+            || self.file_picked26(purpose, &name, bytes)
+        {
             return;
         }
         if purpose == "addImage" || purpose == "replaceImage" {

@@ -855,6 +855,15 @@ impl Shell {
                         self.open_path(&path);
                     }
                 }
+                ReaderRequest::SaveThen {
+                    purpose,
+                    name,
+                    bytes,
+                } => {
+                    if let Some(path) = self.save_bytes(&name, &bytes) {
+                        self.window.file_picked(&purpose, &path, &[]);
+                    }
+                }
                 ReaderRequest::OpenAttachment { name, bytes } => {
                     if let Err(e) = open_attachment(&name, &bytes) {
                         self.window.set_status(&e);

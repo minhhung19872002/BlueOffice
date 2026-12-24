@@ -82,6 +82,32 @@ pub(crate) fn stamp_from(s: &str) -> Option<Own> {
 }
 
 impl ReaderWindow {
+    /// The user's own stamps and favourites, kept with the preferences (BlueEditor too, round 26).
+    pub(crate) fn own_stamps26(&self) -> &[Own] {
+        &self.prefs6.prefs.stamps24
+    }
+
+    pub(crate) fn fav_stamps26(&self) -> &[Own] {
+        &self.prefs6.prefs.fav_stamps24
+    }
+
+    /// Change the own and favourite stamps and save them.
+    pub(crate) fn change_stamps26(&mut self, f: impl FnOnce(&mut Vec<Own>, &mut Vec<Own>)) {
+        let p = &mut self.prefs6.prefs;
+        f(&mut p.stamps24, &mut p.fav_stamps24);
+        self.save_stamps24();
+    }
+
+    /// The next clipboard picture becomes the stamp tool.
+    pub(crate) fn want_clip_stamp26(&mut self) {
+        self.m24.clip_stamp = true;
+    }
+
+    /// Open documents.
+    pub(crate) fn tab_count26(&self) -> usize {
+        self.tabs.len()
+    }
+
     fn sections24(&self) -> Vec<(&'static str, Vec<Own>)> {
         let own = |d: &[(&'static str, [u8; 3], bool, bool)]| {
             d.iter()

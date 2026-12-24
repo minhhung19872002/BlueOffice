@@ -310,7 +310,7 @@ impl ReaderWindow {
     /// Input of the Bookmarks / Pages panel additions; `Some(redraw)` when taken.
     #[allow(clippy::too_many_lines)]
     pub(crate) fn route_marks9(&mut self, input: &Input, m: &dyn TextMeasure) -> Option<bool> {
-        if self.profile.is_some() || self.tabs.is_empty() {
+        if self.tabs.is_empty() {
             return None;
         }
         let panel = self.panel_open();

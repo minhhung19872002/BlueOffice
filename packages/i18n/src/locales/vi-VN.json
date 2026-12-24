@@ -20523,6 +20523,38 @@
     "favorites": "Dấu yêu thích",
     "favoriteHint": "Nhấp vào dấu để thêm hoặc bỏ khỏi mục yêu thích."
   },
+  "pdfEditor26": {
+    "addBookmark": "Thêm dấu trang",
+    "exportAll": "Tất cả nhận xét",
+    "exportSelected": "Nhận xét đang chọn",
+    "exportHighlighted": "Văn bản được tô sáng",
+    "target": "Chèn vào:",
+    "where": "Vị trí:",
+    "atEnd": "Sau trang cuối",
+    "atStart": "Trước trang đầu",
+    "afterPage": "Sau trang",
+    "asNew": "Kết quả được lưu thành tệp riêng; bạn chọn nơi lưu.",
+    "noPages": "Tài liệu này không có các trang đó"
+  },
+  "pdfIds26": {
+    "fromNew": "Tạo ID số tự ký mới",
+    "title": "ID số tự ký mới",
+    "notice": "Người khác sẽ không tự tin cậy ID tự ký: ứng dụng của họ hiện chữ ký của bạn là chưa rõ cho tới khi họ thêm chứng thư của bạn vào chứng thư tin cậy.",
+    "name": "Tên:",
+    "organization": "Tổ chức (tùy chọn):",
+    "email": "Địa chỉ email (tùy chọn):",
+    "validFor": "Hiệu lực:",
+    "years": "{{n}} năm",
+    "password": "Mật khẩu:",
+    "again": "Nhập lại mật khẩu:",
+    "keepIt": "Khóa chỉ được lưu trong tệp .p12 ở nơi bạn chọn, bảo vệ bằng mật khẩu này. Quên mật khẩu thì không lấy lại được.",
+    "create": "Tạo và lưu…",
+    "needName": "Hãy nhập tên.",
+    "badEmail": "Địa chỉ email chỉ được có chữ Latin không dấu.",
+    "short": "Mật khẩu cần ít nhất 8 ký tự.",
+    "different": "Hai mật khẩu không giống nhau.",
+    "notSaved": "Không lưu được danh sách ID số nên không có gì thay đổi."
+  },
   "pdfIds25": {
     "signDoc": "Ký tài liệu...",
     "ids": "ID số",

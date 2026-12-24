@@ -436,6 +436,63 @@ pub struct Sheet {
     pub shapes: Vec<crate::ods_shape::SheetShape>,
     /// Groups of shapes on the sheet.
     pub groups: Vec<crate::ods_shape::SheetGroup>,
+    /// Rows (first, last) in `table:table-header-rows` (§9.1.7): repeated on every printed page.
+    pub title_rows: Option<(u32, u32)>,
+    /// Columns (first, last) in `table:table-header-columns` (§9.1.8).
+    pub title_cols: Option<(u32, u32)>,
+    /// Conditional formats in the form that also has colour scales, data bars and icon sets.
+    pub cond_formats: Vec<crate::ods_cond::CondFormat>,
+}
+
+/// `new` joined to the title rows or columns found so far.
+fn join_titles(titles: &mut Option<(u32, u32)>, first: u32, end: u32) {
+    if end > first {
+        let (a, b) = titles.unwrap_or((first, end - 1));
+        *titles = Some((a.min(first), b.max(end - 1)));
+    }
+}
+
+/// Opens and closes a header element (`table-header-rows`, `table-header-columns`) around the
+/// runs that are titles, inside the outline groups: a header holds no group (§9.1.7).
+struct Header {
+    element: &'static str,
+    open: bool,
+}
+
+impl Header {
+    fn new(element: &'static str) -> Self {
+        Self {
+            element,
+            open: false,
+        }
+    }
+
+    fn close(&mut self, out: &mut String) {
+        if self.open {
+            out.push_str(&format!("</table:{}>", self.element));
+            self.open = false;
+        }
+    }
+
+    /// Before a run: `groups` are the group tags in front of it.
+    fn before(&mut self, out: &mut String, groups: &str, title: bool) {
+        if !title || !groups.is_empty() {
+            self.close(out);
+        }
+        out.push_str(groups);
+        if title && !self.open {
+            out.push_str(&format!("<table:{}>", self.element));
+            self.open = true;
+        }
+    }
+
+    /// After a run: `groups` are the group tags behind it.
+    fn after(&mut self, out: &mut String, groups: &str) {
+        if !groups.is_empty() {
+            self.close(out);
+        }
+        out.push_str(groups);
+    }
 }
 
 /// What `settings.xml` says about one table's view.
@@ -1225,6 +1282,7 @@ fn repeat(e: &Element, attr: &str) -> u32 {
 
 struct TableReader<'a> {
     row: u32,
+    title_rows: Option<(u32, u32)>,
     /// Row groups around the rows being read.
     level: u8,
     cells: Vec<Cell>,
@@ -1258,8 +1316,11 @@ impl TableReader<'_> {
                     self.level -= 1;
                     r?;
                 }
-                "table-rows" | "table-header-rows" => {
+                "table-rows" => self.rows(e, depth + 1)?,
+                "table-header-rows" => {
+                    let first = self.row;
                     self.rows(e, depth + 1)?;
+                    join_titles(&mut self.title_rows, first, self.row.min(MAX_ROWS));
                 }
                 _ => {}
             }
@@ -1602,6 +1663,7 @@ pub fn read_ods(bytes: &[u8]) -> Result<SpreadsheetDoc> {
         read_names(t, Some(ti), &mut doc.names);
         let mut r = TableReader {
             row: 0,
+            title_rows: None,
             level: 0,
             cells: Vec::new(),
             comments: Vec::new(),
@@ -1655,7 +1717,8 @@ pub fn read_ods(bytes: &[u8]) -> Result<SpreadsheetDoc> {
             }
         });
         let mut columns = Vec::new();
-        read_columns(t, &sizes, &mut 0, &mut columns, 0, 0);
+        let mut title_cols = None;
+        read_columns(t, &sizes, &mut 0, &mut columns, &mut title_cols, 0, 0);
         let view = views.tables.get(t.attr(TABLE, "name").unwrap_or_default());
         doc.sheets.push(Sheet {
             name: t.attr(TABLE, "name").unwrap_or_default().to_owned(),
@@ -1668,6 +1731,9 @@ pub fn read_ods(bytes: &[u8]) -> Result<SpreadsheetDoc> {
             charts,
             shapes: r.shapes,
             groups: r.groups,
+            title_rows: r.title_rows,
+            title_cols,
+            cond_formats: crate::ods_cond::read_formats(t),
             validations: join_areas(r.validations),
             hidden: t
                 .attr(TABLE, "style-name")
@@ -1749,6 +1815,7 @@ fn read_columns(
     sizes: &AxisStyles,
     col: &mut u32,
     out: &mut Vec<ColumnRange>,
+    titles: &mut Option<(u32, u32)>,
     depth: usize,
     level: u8,
 ) {
@@ -1782,10 +1849,14 @@ fn read_columns(
                 *col = col.saturating_add(reps);
             }
             "table-column-group" => {
-                read_columns(e, sizes, col, out, depth + 1, level.saturating_add(1));
+                let level = level.saturating_add(1);
+                read_columns(e, sizes, col, out, titles, depth + 1, level);
             }
-            "table-columns" | "table-header-columns" => {
-                read_columns(e, sizes, col, out, depth + 1, level);
+            "table-columns" => read_columns(e, sizes, col, out, titles, depth + 1, level),
+            "table-header-columns" => {
+                let first = *col;
+                read_columns(e, sizes, col, out, titles, depth + 1, level);
+                join_titles(titles, first, (*col).min(MAX_COLS));
             }
             _ => {}
         }
@@ -2190,6 +2261,8 @@ fn write_table<'a>(
             ..*m
         })
         .collect();
+    let title_rows = (sheet.title_rows).filter(|&(a, b)| a <= b && b < MAX_ROWS);
+    let title_cols = (sheet.title_cols).filter(|&(a, b)| a <= b && b < MAX_COLS);
     let columns: Vec<&ColumnRange> = sheet
         .columns
         .iter()
@@ -2209,9 +2282,11 @@ fn write_table<'a>(
         )
         .chain(merges.iter().map(|m| m.col + m.cols))
         .chain(columns.iter().map(|c| (c.first + c.count).min(MAX_COLS)))
+        .chain(title_cols.map(|(_, b)| b + 1))
         .max()
         .unwrap_or(1)
         .max(1);
+    let in_title = |t: Option<(u32, u32)>, at: u32| t.is_some_and(|(a, b)| a <= at && at <= b);
     // §9.1.6 table:table-column runs.
     let col_at = |c: u32| {
         columns
@@ -2225,25 +2300,27 @@ fn write_table<'a>(
     while c < ncols {
         let here = col_at(c);
         let mut n = 1;
-        while c + n < ncols && col_at(c + n) == here {
+        let title = in_title(title_cols, c);
+        while c + n < ncols && col_at(c + n) == here && in_title(title_cols, c + n) == title {
             n += 1;
         }
-        runs.push((here, n));
+        runs.push((here, n, title));
         c += n;
     }
     let tags = group_tags(
         &runs
             .iter()
-            .map(|(h, _)| h.map_or(0, |h| h.2))
+            .map(|(h, ..)| h.map_or(0, |h| h.2))
             .collect::<Vec<_>>(),
         &runs
             .iter()
-            .map(|(h, _)| h.is_some_and(|h| h.1))
+            .map(|(h, ..)| h.is_some_and(|h| h.1))
             .collect::<Vec<_>>(),
         "table-column-group",
     );
-    for ((here, n), (open, close)) in runs.into_iter().zip(tags) {
-        out.push_str(&open);
+    let mut header = Header::new("table-header-columns");
+    for ((here, n, title), (open, close)) in runs.into_iter().zip(tags) {
+        header.before(out, &open, title);
         out.push_str("<table:table-column");
         if let Some((width, hidden, _)) = here {
             if let Some(w) = width {
@@ -2258,8 +2335,9 @@ fn write_table<'a>(
             out.push_str(&format!(r#" table:number-columns-repeated="{n}""#));
         }
         out.push_str("/>");
-        out.push_str(&close);
+        header.after(out, &close);
     }
+    header.close(out);
     // Rows change content only at these rows.
     let mut rows: Vec<&RowRange> = sheet
         .rows
@@ -2302,6 +2380,10 @@ fn write_table<'a>(
         breaks.insert(r.first);
         breaks.insert((r.first + r.count).min(MAX_ROWS));
     }
+    if let Some((a, b)) = title_rows {
+        breaks.insert(a);
+        breaks.insert(b + 1);
+    }
     let end = breaks.last().copied().unwrap_or(0).max(1);
     breaks.insert(end);
     let bounds: Vec<u32> = breaks.into_iter().filter(|&b| b <= end).collect();
@@ -2323,9 +2405,10 @@ fn write_table<'a>(
     let (mut ci, mut ri, mut mi, mut ni, mut vi) = (0, 0, 0, 0, 0);
     let mut live: Vec<&crate::ValidationArea> = Vec::new();
     let mut active: Vec<&MergedRange> = Vec::new();
+    let mut header = Header::new("table-header-rows");
     for (w, (open, close)) in bounds.windows(2).zip(&row_tags) {
         let (a, b) = (w[0], w[1]);
-        out.push_str(open);
+        header.before(out, open, in_title(title_rows, a));
         while ri < rows.len() && rows[ri].first.saturating_add(rows[ri].count) <= a {
             ri += 1;
         }
@@ -2438,9 +2521,11 @@ fn write_table<'a>(
             write_empty(out, ncols);
         }
         out.push_str("</table:table-row>");
-        out.push_str(close);
+        header.after(out, close);
     }
+    header.close(out);
     write_names(out, names);
+    crate::ods_cond::write_formats(out, &sheet.cond_formats);
     out.push_str("</table:table>");
 }
 
@@ -2664,8 +2749,10 @@ pub fn write_ods(doc: &SpreadsheetDoc) -> Result<Vec<u8>> {
     write_names(&mut body, doc.names.iter().filter(|n| n.sheet.is_none()));
     write_database_ranges(&mut body, &doc.database_ranges);
     crate::ods_pivot::write_data_pilots(&mut body, &doc.data_pilots);
-    let mut content =
-        format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-content {XMLNS}>");
+    let calcext = format!(r#"xmlns:calcext="{}""#, crate::ns::CALCEXT);
+    let mut content = format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-content {calcext} {XMLNS}>"
+    );
     let mut plain: Vec<&Sheet> = doc
         .sheets
         .iter()
@@ -3002,6 +3089,21 @@ mod tests {
                             stroke: Some("none".into()),
                         },
                     ],
+                    title_rows: Some((0, 0)),
+                    title_cols: Some((0, 1)),
+                    cond_formats: vec![crate::CondFormat {
+                        ranges: "'Bảng lương'.B2:'Bảng lương'.B9".into(),
+                        rules: vec![crate::CondRule::IconSet {
+                            set: "3Arrows".into(),
+                            show_value: false,
+                            entries: ["0", "33", "67"]
+                                .map(|v| crate::CondEntry {
+                                    kind: "percent".into(),
+                                    value: v.into(),
+                                })
+                                .into(),
+                        }],
+                    }],
                     groups: vec![crate::ods_shape::SheetGroup {
                         cell: Some((30, 2)),
                         end: Some(("'Bảng lương'.F35".into(), 0.0, 0.0)),
@@ -3351,6 +3453,104 @@ mod tests {
             std::fs::write(path, &bytes).unwrap();
         }
         assert_eq!(read_ods(&bytes).unwrap(), doc);
+    }
+
+    /// §9.1.7 table-header-rows, §9.1.8 table-header-columns: also across outline groups, which a
+    /// header cannot hold.
+    #[test]
+    fn titles_stay_with_and_without_outline_groups() {
+        let group = |first, level| RowRange {
+            first,
+            count: 2,
+            level,
+            ..RowRange::default()
+        };
+        for rows in [vec![], vec![group(1, 1)], vec![group(0, 2), group(2, 1)]] {
+            let columns = vec![ColumnRange {
+                first: 1,
+                count: 3,
+                level: u8::from(!rows.is_empty()),
+                ..ColumnRange::default()
+            }];
+            let doc = SpreadsheetDoc {
+                sheets: vec![Sheet {
+                    name: "S".into(),
+                    rows,
+                    columns: columns.into_iter().filter(|c| c.level > 0).collect(),
+                    title_rows: Some((1, 2)),
+                    title_cols: Some((0, 1)),
+                    ..Sheet::default()
+                }],
+                ..SpreadsheetDoc::default()
+            };
+            let back = read_ods(&write_ods(&doc).unwrap()).unwrap();
+            let (a, b) = (&doc.sheets[0], &back.sheets[0]);
+            assert_eq!(b.title_rows, a.title_rows, "{:?}", a.rows);
+            assert_eq!(b.title_cols, a.title_cols, "{:?}", a.rows);
+            assert_eq!(b.rows, a.rows);
+            assert_eq!(b.columns, a.columns);
+        }
+    }
+
+    /// The form of LibreOffice's published schema.
+    #[test]
+    fn conditional_formats_of_libreoffice() {
+        use crate::{CondBar, CondEntry, CondFormat, CondRule};
+        let ns = crate::ns::CALCEXT;
+        let content = format!(
+            r##"<office:document-content xmlns:calcext="{ns}" {XMLNS}><office:body><office:spreadsheet><table:table table:name="S"><table:table-column/><table:table-row><table:table-cell/></table:table-row>
+            <calcext:conditional-formats>
+            <calcext:conditional-format calcext:target-range-address="S.C2:S.C7"><calcext:color-scale><calcext:color-scale-entry calcext:value="0" calcext:type="minimum" calcext:color="#ff0000"/><calcext:color-scale-entry calcext:value="50" calcext:type="percentile" calcext:color="#ffff00"/><calcext:color-scale-entry calcext:value="0" calcext:type="maximum" calcext:color="#00a933"/></calcext:color-scale></calcext:conditional-format>
+            <calcext:conditional-format calcext:target-range-address="S.D2:S.D7"><calcext:data-bar calcext:max-length="100" calcext:negative-color="#ff0000" calcext:positive-color="#729fcf" calcext:axis-color="#000000"><calcext:formatting-entry calcext:value="0" calcext:type="auto-minimum"/><calcext:formatting-entry calcext:value="0" calcext:type="auto-maximum"/></calcext:data-bar></calcext:conditional-format>
+            <calcext:conditional-format calcext:target-range-address="S.E2:S.E7 S.G1"><calcext:condition calcext:apply-style-name="Good" calcext:value="&gt;5" calcext:base-cell-address="S.E2"/><calcext:unknown/></calcext:conditional-format>
+            <calcext:conditional-format calcext:target-range-address="S.F2:S.F7"><calcext:color-scale/></calcext:conditional-format>
+            </calcext:conditional-formats></table:table></office:spreadsheet></office:body></office:document-content>"##
+        );
+        let entry = |kind: &str, value: &str| CondEntry {
+            kind: kind.into(),
+            value: value.into(),
+        };
+        let one = |ranges: &str, rule| CondFormat {
+            ranges: ranges.into(),
+            rules: vec![rule],
+        };
+        let want = vec![
+            one(
+                "S.C2:S.C7",
+                CondRule::ColorScale(vec![
+                    (entry("minimum", "0"), "FF0000".into()),
+                    (entry("percentile", "50"), "FFFF00".into()),
+                    (entry("maximum", "0"), "00A933".into()),
+                ]),
+            ),
+            one(
+                "S.D2:S.D7",
+                CondRule::DataBar(CondBar {
+                    color: "729FCF".into(),
+                    negative: Some("FF0000".into()),
+                    axis: Some("000000".into()),
+                    axis_position: None,
+                    min_length: None,
+                    max_length: Some(100),
+                    gradient: true,
+                    show_value: true,
+                    entries: vec![entry("auto-minimum", "0"), entry("auto-maximum", "0")],
+                }),
+            ),
+            one(
+                "S.E2:S.E7 S.G1",
+                CondRule::Condition {
+                    value: ">5".into(),
+                    style: "Good".into(),
+                    base: Some("S.E2".into()),
+                },
+            ),
+        ];
+        let part = ("content.xml", "text/xml", content.into_bytes());
+        let doc = read_ods(&OdfPackage::write(MIME_ODS, &[part]).unwrap()).unwrap();
+        assert_eq!(doc.sheets[0].cond_formats, want);
+        let back = read_ods(&write_ods(&doc).unwrap()).unwrap();
+        assert_eq!(back.sheets[0].cond_formats, want);
     }
 
     #[test]

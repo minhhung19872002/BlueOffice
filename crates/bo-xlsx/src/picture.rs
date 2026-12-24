@@ -288,8 +288,8 @@ pub fn sheet_shapes(wb: &Workbook, sheet: usize) -> Vec<SheetShapeInfo> {
     out
 }
 
-/// The one shape of a group element (`xdr:grpSp` holding exactly one `xdr:sp`), e.g. a shape
-/// inserted on the sheet; `None` for other groups.
+/// A shape inserted on the sheet: an `xdr:sp`, or the one of an `xdr:grpSp` that holds nothing
+/// else; `None` for other objects.
 #[must_use]
 pub fn group_shape(grp_sp: &str) -> Option<SheetShapeInfo> {
     // The fragment uses the drawing's prefixes; declare them around it.
@@ -297,6 +297,9 @@ pub fn group_shape(grp_sp: &str) -> Option<SheetShapeInfo> {
         r#"<w xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">{grp_sp}</w>"#
     );
     let dom = parse_dom(wrapped.as_bytes(), "grpSp")?;
+    if let Some(sp) = dom.child("sp") {
+        return shape_of(sp);
+    }
     let root = dom.child("grpSp")?;
     let mut sps = Vec::new();
     root.descendants("sp", &mut sps);

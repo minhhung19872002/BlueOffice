@@ -530,7 +530,8 @@
       "repeat": "Repeat last action",
       "dictate": "Dictate",
       "dictatePause": "Pause or resume dictation",
-      "dictateStop": "Stop dictation"
+      "dictateStop": "Stop dictation",
+      "selectObjects": "Select Objects"
     },
     "format": {
       "autoFormat": "AutoFormat now",
@@ -19749,7 +19750,8 @@
       "checkErrors": "Check for Errors",
       "finishGroup": "Finish",
       "finish": "Finish & Merge"
-    }
+    },
+    "selectObjects": "Select Objects"
   },
   "sheetConnections": {
     "title": "Existing Connections",

@@ -109,6 +109,36 @@ test('dragging one picked shape moves them all in one undo step', async ({ page 
   await expect.poll(async () => (await shot(page)).equals(start)).toBe(true);
 });
 
+test('Select Objects picks what a dragged frame holds until Esc', async ({ page }) => {
+  await newDocument(page);
+  await pageOnly(page);
+  await draw(page, [120, 120, 80, 60]);
+  await draw(page, [120, 260, 80, 60]);
+  await tab(page, 'Home').click();
+  await page.locator('[data-command="edit.selectMenu"]').first().click();
+  await page.locator('[data-command="edit.selectObjects"]').click();
+  const frames = page.getByTestId('object-frame');
+  // A frame that holds only a part of a shape does not take it.
+  await drag(page, 90, 90, 140, 200);
+  await expect(page.getByTestId('object-handles')).toHaveCount(1);
+  await expect(frames).toHaveCount(0);
+  await drag(page, 320, 350, -240, -250);
+  await expect(frames).toHaveCount(2);
+  // A drag from one of them moves both.
+  const left = () => frames.first().evaluate((e) => Math.round(e.getBoundingClientRect().left));
+  const from = await left();
+  await drag(page, 160, 150, 60, 0);
+  await expect.poll(left).toBeGreaterThan(from + 20);
+  // A press beside them lets them go; after Esc the pointer selects text again.
+  const beside = await pagePoint(page, 400, 500);
+  await page.mouse.click(beside.x, beside.y);
+  await expect(frames).toHaveCount(0);
+  await expect(page.getByTestId('object-handles')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.keyboard.insertText('Text');
+  await expect(page.getByTestId('doc-a11y-mirror')).toContainText('Text');
+});
+
 test('Ctrl+Home scrolls to the top of the first page', async ({ page }) => {
   await newDocument(page);
   await page.keyboard.press('Control+Enter');

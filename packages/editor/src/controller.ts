@@ -104,11 +104,21 @@ export interface DocSteps {
 /** How far from a table line the eraser still takes it (points). */
 const ERASER_REACH = 5;
 
+/** A rectangle on a page, in points. */
+export interface PageArea {
+  page: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
 /**
  * What the pointer draws: an object to insert, the Draw Table pencil and the eraser (on until
  * Esc), or the link pointer of Create Link (one click).
  */
-export type DrawTool = Extract<EditCommand, { cmd: 'insertShape' }> | 'table' | 'eraser' | 'link';
+export type DrawTool =
+  Extract<EditCommand, { cmd: 'insertShape' }> | 'table' | 'eraser' | 'link' | 'select';
 
 export class DocController {
   private queue: Promise<unknown> = Promise.resolve();
@@ -135,6 +145,10 @@ export class DocController {
   onObjectDrawn: (() => void) | null = null;
   /** The objects picked together (Ctrl+click): a drag from one of them moves them all. */
   picked: () => readonly DocObject[] = () => [];
+  /** Select Objects: a click (an empty area) or a frame dragged over the page. */
+  onSelectArea: ((area: PageArea, add: boolean) => void) | null = null;
+  /** The frame being dragged: where it started and its size so far. */
+  private selectFrame: PageArea | null = null;
   /** The last result applied. */
   private last: EditResult | null = null;
 
@@ -427,8 +441,8 @@ export class DocController {
     return true;
   }
 
-  /** The pencil, eraser or link pointer in use. */
-  get drawTool(): 'table' | 'eraser' | 'link' | null {
+  /** The pencil, eraser, link or Select Objects pointer in use. */
+  get drawTool(): Extract<DrawTool, string> | null {
     const cmd = this.drawArmed?.cmd;
     return typeof cmd === 'string' ? cmd : null;
   }
@@ -612,9 +626,54 @@ export class DocController {
     return this.drawArmed === null ? (this.drawing?.d ?? null) : null;
   }
 
+  /**
+   * Select Objects: a press beside the selected objects draws a frame; on them it moves them as
+   * always (false: not handled here).
+   */
+  private selectObjects(e: PagePointer): boolean {
+    const add = e.shift || !!e.ctrl;
+    if (e.type === 'down') {
+      const inside = (r: PageArea, by: number) =>
+        r.page === e.page &&
+        e.x >= r.x - by &&
+        e.x <= r.x + r.w + by &&
+        e.y >= r.y - by &&
+        e.y <= r.y + r.h + by;
+      const d = this.drawing?.d;
+      const held =
+        (!!d && inside(d, GRIP)) || this.picked().some((o) => o.frame && inside(o.frame, 0));
+      if (held && !add) return false;
+      this.selectFrame = { page: e.page, x: e.x, y: e.y, w: 0, h: 0 };
+      return true;
+    }
+    const s = this.selectFrame;
+    if (!s) return false;
+    if (e.page === s.page) {
+      s.w = e.x - s.x;
+      s.h = e.y - s.y;
+    }
+    const area = {
+      page: s.page,
+      x: Math.min(s.x, s.x + s.w),
+      y: Math.min(s.y, s.y + s.h),
+      w: Math.abs(s.w),
+      h: Math.abs(s.h),
+    };
+    if (e.type === 'drag') {
+      this.view.setObjectHandles?.(area, false);
+      return true;
+    }
+    this.selectFrame = null;
+    this.view.setObjectHandles?.(null);
+    this.onSelectArea?.(area, add);
+    return true;
+  }
+
   pointer(e: PagePointer): void {
     const armed = this.drawArmed;
-    if (armed) {
+    if (armed?.cmd === 'select') {
+      if (this.selectObjects(e)) return;
+    } else if (armed) {
       if (e.type === 'down') armed.start = { page: e.page, x: e.x, y: e.y };
       else if (e.type === 'up' && armed.start) {
         const start = armed.start;

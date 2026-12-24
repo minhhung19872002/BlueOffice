@@ -47,6 +47,23 @@ export function keepPicks(picked: DocObject[], objects: DocObject[]): DocObject[
   return kept.length === picked.length && kept.some((o) => o.selected) ? kept : [];
 }
 
+/** The floating objects that lie wholly in a frame dragged on a page (Select Objects). */
+export function objectsIn(
+  objects: DocObject[],
+  a: { page: number; x: number; y: number; w: number; h: number },
+): DocObject[] {
+  return objects.filter(
+    ({ floating, hidden, frame: f }) =>
+      floating &&
+      !hidden &&
+      f?.page === a.page &&
+      f.x >= a.x &&
+      f.y >= a.y &&
+      f.x + f.w <= a.x + a.w &&
+      f.y + f.h <= a.y + a.h,
+  );
+}
+
 /** The floating object on top at a point of a page. */
 export function objectAt(
   objects: DocObject[],

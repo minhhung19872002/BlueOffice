@@ -530,7 +530,8 @@
       "repeat": "Lặp lại thao tác",
       "dictate": "Đọc chính tả",
       "dictatePause": "Tạm dừng hoặc tiếp tục đọc chính tả",
-      "dictateStop": "Dừng đọc chính tả"
+      "dictateStop": "Dừng đọc chính tả",
+      "selectObjects": "Chọn đối tượng"
     },
     "format": {
       "autoFormat": "Tự định dạng ngay",
@@ -19749,7 +19750,8 @@
       "checkErrors": "Kiểm tra lỗi",
       "finishGroup": "Hoàn tất",
       "finish": "Hoàn tất và trộn"
-    }
+    },
+    "selectObjects": "Chọn đối tượng"
   },
   "sheetConnections": {
     "title": "Kết nối hiện có",

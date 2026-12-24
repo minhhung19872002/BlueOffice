@@ -42,6 +42,12 @@
   cursor: crosshair !important;
 }
 
+/* Select Objects: an arrow. */
+.viewHost[data-draw='select'],
+.viewHost[data-draw='select'] * {
+  cursor: default !important;
+}
+
 .start {
   position: absolute;
   inset: 0;

@@ -3187,7 +3187,6 @@
     "bandedColumns": "Cột xen kẽ",
     "textFill": "Tô chữ",
     "textOutline": "Viền chữ",
-    "changeShape": "Đổi hình",
     "textEffects": "Hiệu ứng chữ",
     "altText": "Văn bản thay thế",
     "selectionPane": "Ngăn chọn",
@@ -20380,6 +20379,7 @@
     }
   },
   "slideObject": {
+    "changeShape": "Đổi hình",
     "selectData": "Chọn dữ liệu",
     "refreshData": "Làm mới dữ liệu",
     "resetStyle": "Trả về kiểu biểu đồ",

@@ -6,7 +6,7 @@
 //! comment, a clipboard picture as a stamp, a copied comment at the pointer or in place).
 //!
 //! Sizes are measured on the reference at 125 % (device pixels / 1.25); the icons are ours.
-use super::{inside, Drag, ReaderWindow, Tool};
+use super::{inside, Drag, Pending, ReaderWindow, Tool};
 use crate::reader_icons::{self, Ink};
 use crate::{Font, Input, Key, Painter, TextMeasure};
 use bo_pdfread::{Annot, AnnotKind, PopupNote};
@@ -102,6 +102,9 @@ pub(crate) struct Ten {
     drag: Option<PopDrag>,
     /// The note being typed in and its text.
     editing: Option<(PopupNote, String)>,
+    /// The note being typed in was placed just now, after this many edits (round 27): its
+    /// first text belongs to the same undo step.
+    placed: Option<u32>,
     /// Floating toolbar: the pointer where the selection ended, the item under the pointer.
     pub(crate) bar: Option<(f32, f32)>,
     bar_hover: Option<usize>,
@@ -246,6 +249,11 @@ impl ReaderWindow {
                 on
             }
             Input::Drag { .. } | Input::Release { .. } => self.ten.drag.is_some(),
+            // Shortcuts (Ctrl+S, Ctrl+Z…) are the window's: typing ends first.
+            Input::Key(Key::Letter(_), mods) if mods.ctrl => {
+                self.commit_edit10();
+                false
+            }
             Input::Text(_) | Input::Key(..) => self.ten.editing.is_some(),
             _ => false,
         }
@@ -526,6 +534,10 @@ impl ReaderWindow {
                     _ => None,
                 }
             }
+            Input::Key(Key::Letter(_), mods) if mods.ctrl && self.ten.editing.is_some() => {
+                self.commit_edit10();
+                None
+            }
             Input::Text(ref s) if self.ten.editing.is_some() => {
                 if let Some((_, t)) = self.ten.editing.as_mut() {
                     t.push_str(s);
@@ -630,6 +642,31 @@ impl ReaderWindow {
         self.refresh10();
     }
 
+    /// The Note tool: a note at a point of `page` with its pop-up note open, ready to type in,
+    /// as on the reference (round 27). One undo step.
+    pub(crate) fn place_note27(&mut self, page: usize, x: f32, y: f32) {
+        self.commit_edit10();
+        let edits = |w: &Self| w.view().map_or(0, |v| v.doc().edit_count());
+        let before = edits(self);
+        self.finish_pending(Pending::Note { page, x, y }, "");
+        let new = self.view().and_then(|v| {
+            let mut list = v.doc().annotations().into_iter();
+            list.rfind(|a| a.page == page && a.kind == AnnotKind::Note)
+        });
+        let Some(a) = new.filter(|_| edits(self) > before) else {
+            return;
+        };
+        self.open_note10(&a, true);
+        // Typing, not selected: the Format pane keeps styling the next note.
+        self.extra.selected = None;
+        let steps = (edits(self) - before) as usize;
+        if let Some(t) = self.tabs.get_mut(self.active) {
+            t.view.doc_mut().merge_last_steps(steps);
+        }
+        self.ten.placed = Some(edits(self));
+        self.refresh10();
+    }
+
     /// Open comment `a`'s pop-up note (adding one beside it when it has none); `edit` puts the
     /// caret in it.
     pub(crate) fn open_note10(&mut self, a: &Annot, edit: bool) {
@@ -680,10 +717,17 @@ impl ReaderWindow {
         let Some((n, text)) = self.ten.editing.take() else {
             return false;
         };
+        let placed = self.ten.placed.take();
         if text != n.comment.contents {
             if let Some(t) = self.tabs.get_mut(self.active) {
-                if let Err(e) = t.view.doc_mut().set_annotation_contents(&n.comment, &text) {
-                    self.status = e;
+                let d = t.view.doc_mut();
+                let edits = d.edit_count();
+                match d.set_annotation_contents(&n.comment, &text) {
+                    Ok(()) if placed == Some(edits) && d.edit_count() > edits => {
+                        d.merge_last_steps(2);
+                    }
+                    Ok(()) => {}
+                    Err(e) => self.status = e,
                 }
             }
             self.refresh10();

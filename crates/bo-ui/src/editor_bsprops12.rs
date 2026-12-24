@@ -117,6 +117,8 @@ impl EditorWindow {
         let px = move |v: f32| (v * sc).round();
         // Reference pixels (125 %, window y from the tab row's bottom at 80).
         let q = move |v125: f32| (v125 / 1.25 * sc).round();
+        // Places across, measured in a window 9 px further left than its visible edge.
+        let qx = move |v125: f32| q(v125 - 9.0);
         let qy = move |v125: f32| top + q(v125 - 80.0);
         let (w, h) = self.window_size();
         let accent = self.accent();
@@ -136,7 +138,7 @@ impl EditorWindow {
             title,
             Rgba(0x66, 0x66, 0x66, 255),
         );
-        p.fill_rect(px(517.6), top, 1.0, h - top, RULE);
+        p.fill_rect(px(510.4), top, 1.0, h - top, RULE);
         let ink = Ink {
             ink: Rgba(0x33, 0x33, 0x33, 255),
             accent,
@@ -166,9 +168,9 @@ impl EditorWindow {
             ry += px(45.6);
         }
         // The page at the right.
-        let x0 = q(if self.bsp12.sub == 2 { 691.0 } else { 668.0 });
-        let xv = q(905.0);
-        p.push_clip(px(518.0), top, w - px(518.0), h - top);
+        let x0 = qx(if self.bsp12.sub == 2 { 691.0 } else { 668.0 });
+        let xv = qx(905.0);
+        p.push_clip(px(511.2), top, w - px(511.2), h - top);
         let sub_title = self.t(SUBS[self.bsp12.sub.min(4)].0);
         p.text(&sub_title, x0, mid(head, 119.0), head, TEXT);
         let mut combos: Vec<(Combo, [f32; 4])> = Vec::new();
@@ -209,7 +211,7 @@ impl EditorWindow {
                 {
                     let yc = 217.0 + 36.0 * k as f32;
                     p.text(&self.t(lk), x0, mid(row, yc), row, TEXT);
-                    let r = [q(900.0), qy(yc - 13.0), q(248.0), q(26.0)];
+                    let r = [qx(900.0), qy(yc - 13.0), q(248.0), q(26.0)];
                     combos.push((combo, r));
                 }
                 p.text(
@@ -219,10 +221,10 @@ impl EditorWindow {
                     row,
                     TEXT,
                 );
-                let r = [q(900.0), qy(312.0), q(132.0), q(27.0)];
+                let r = [qx(900.0), qy(312.0), q(132.0), q(27.0)];
                 self.edit_box12(p, r, &(v.page + 1).to_string(), row);
                 hits.push((r, "bsp12.openPage".into()));
-                p.text(&format!("/  {n}"), q(1041.0), mid(row, 326.0), row, TEXT);
+                p.text(&format!("/  {n}"), qx(1041.0), mid(row, 326.0), row, TEXT);
                 p.text(
                     &self.t("pdfEditor12.windowOptions"),
                     x0,
@@ -284,7 +286,7 @@ impl EditorWindow {
             2 => {
                 let info = self.view().map(|v| v.doc().doc_info()).unwrap_or_default();
                 let enc = !info.security.is_empty();
-                let r = [q(691.0), qy(165.0), q(408.0), q(59.0)];
+                let r = [qx(691.0), qy(165.0), q(408.0), q(59.0)];
                 p.fill_rect(r[0], r[1], r[2], r[3], Rgba(0xDC, 0xDC, 0xDC, 255));
                 p.fill_rect(r[0] + 1.0, r[1] + 1.0, r[2] - 2.0, r[3] - 2.0, WHITE);
                 // The lock glyph 32 px tall as the reference's (its shape spans 18 of 24 units).
@@ -296,7 +298,7 @@ impl EditorWindow {
                 reader_icons::draw(
                     p,
                     if enc { "secure" } else { "unsecure" },
-                    q(687.0),
+                    qx(687.0),
                     r[1] + (r[3] - is) / 2.0,
                     is,
                     ink2,
@@ -306,11 +308,11 @@ impl EditorWindow {
                 } else {
                     self.t("pdfEditor12.noProtection")
                 };
-                p.text(&what, q(739.0), mid(row, 195.0), row, DARK);
+                p.text(&what, qx(739.0), mid(row, 195.0), row, DARK);
                 arrow_down(p, r[0] + r[2] - q(6.0), qy(195.0), sc, DARK);
                 hits.push((r, "bsp12.secMenu".into()));
                 // Change Settings: available when the document has a password.
-                let b = [q(691.0), qy(242.0), q(141.0), q(32.0)];
+                let b = [qx(691.0), qy(242.0), q(141.0), q(32.0)];
                 p.fill_rect(
                     b[0],
                     b[1],
@@ -375,7 +377,7 @@ impl EditorWindow {
                     } else {
                         self.t("pdfEditor12.notAllowed")
                     };
-                    p.text(&v, q(1061.0), mid(row, yc), row, TEXT);
+                    p.text(&v, qx(1061.0), mid(row, yc), row, TEXT);
                 }
             }
             3 => {
@@ -405,7 +407,7 @@ impl EditorWindow {
                 let n_fonts = fonts.len();
                 for (k, f) in fonts.iter().enumerate() {
                     let open = !self.bsp12.collapsed.contains(&k);
-                    let bx = [q(674.0), qy(yc - 4.0), q(11.0), q(11.0)];
+                    let bx = [qx(674.0), qy(yc - 4.0), q(11.0), q(11.0)];
                     let box_y = bx[1];
                     p.fill_rect(bx[0] + 1.0, bx[1], bx[2] - 2.0, bx[3], frame);
                     p.fill_rect(bx[0], bx[1] + 1.0, bx[2], bx[3] - 2.0, frame);
@@ -424,12 +426,12 @@ impl EditorWindow {
                     if !open {
                         p.fill_rect(cx, bx[1] + 2.0, 1.0, bx[3] - 4.0, navy);
                     }
-                    hdots(p, bx[0] + bx[2] + 1.0, q(688.0), cy);
+                    hdots(p, bx[0] + bx[2] + 1.0, qx(688.0), cy);
                     hits.push((
                         [bx[0] - 2.0, bx[1] - 2.0, q(260.0), bx[3] + 4.0],
                         format!("bsp12.font{k}"),
                     ));
-                    p.text(base_font(&f.name), q(691.0), mid(small, yc), small, TEXT);
+                    p.text(base_font(&f.name), qx(691.0), mid(small, yc), small, TEXT);
                     yc += 22.0;
                     if open {
                         let mut kids = vec![
@@ -461,13 +463,13 @@ impl EditorWindow {
                                 }
                             ));
                         }
-                        let lx = q(698.0);
+                        let lx = qx(698.0);
                         let top = qy(yc - 22.0 + 8.0);
                         for kid in &kids {
                             let ky = qy(yc);
                             vdots(p, lx, top, ky);
-                            hdots(p, lx, q(706.0), ky);
-                            p.text(kid, q(710.0), mid(small, yc), small, TEXT);
+                            hdots(p, lx, qx(706.0), ky);
+                            p.text(kid, qx(710.0), mid(small, yc), small, TEXT);
                             yc += 22.0;
                         }
                     }
@@ -542,17 +544,17 @@ impl EditorWindow {
                 ];
                 for (lk, combo, yc) in rows {
                     p.text(&self.t(lk), x0, mid(row, yc), row, TEXT);
-                    let r = [q(904.0), qy(yc - 13.0), q(249.0), q(26.0)];
+                    let r = [qx(904.0), qy(yc - 13.0), q(249.0), q(26.0)];
                     combos.push((combo, r));
                 }
                 p.text(&self.t("pdfEditor12.pages"), x0, mid(row, 330.0), row, TEXT);
-                let r = [q(905.0), qy(316.0), q(60.0), q(27.0)];
+                let r = [qx(905.0), qy(316.0), q(60.0), q(27.0)];
                 self.edit_box12(p, r, &pp.pages, row);
                 hits.push((r, "bsp12.printPages".into()));
-                p.text(&format!("/  {n}"), q(982.0), mid(row, 327.0), row, TEXT);
+                p.text(&format!("/  {n}"), qx(982.0), mid(row, 327.0), row, TEXT);
                 p.text(
                     &self.t("pdfEditor12.sample"),
-                    q(905.0),
+                    qx(905.0),
                     mid(small, 360.0),
                     small,
                     TEXT,
@@ -564,7 +566,7 @@ impl EditorWindow {
                     row,
                     TEXT,
                 );
-                let r = self.check12(p, q(904.0), qy(391.0), pp.tray_by_size, "", row, accent);
+                let r = self.check12(p, qx(904.0), qy(391.0), pp.tray_by_size, "", row, accent);
                 hits.push((r, "bsp12.check.adv.tray".into()));
                 p.text(
                     &self.t("pdfEditor12.readingOptions"),

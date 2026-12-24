@@ -8937,6 +8937,7 @@
     "objSelectAll": "Select All",
     "objDelete": "Delete",
     "pagesCopied": "page(s) copied",
+    "pagesPasted": "page(s) pasted",
     "tplPage": "page",
     "templateName": "New template name",
     "templateAdd": "Add",

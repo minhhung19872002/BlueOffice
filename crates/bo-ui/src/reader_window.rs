@@ -536,7 +536,7 @@ impl Look {
         doc_tab_bold: false,
         start_tab_w: 144.0,
         tab_idle: CANVAS,
-        framed: true,
+        framed: false,
     };
 }
 
@@ -970,11 +970,11 @@ impl ReaderWindow {
     pub(crate) fn document_changed(&mut self) {
         if let Some(t) = self.tabs.get_mut(self.active) {
             let outline = t.view.doc().outline();
-            // Bookmarks opened in the panel stay open unless the bookmarks changed.
-            if outline != t.outline {
-                t.outline = outline;
+            // Bookmarks opened in the panel stay open unless their tree changed.
+            if !marks27::same_tree(&outline, &t.outline) {
                 t.expanded.clear();
             }
+            t.outline = outline;
             t.view.document_changed();
         }
         self.layout_doc();
@@ -2242,7 +2242,7 @@ impl ReaderWindow {
             }
             Tool::Note => {
                 if let Some((page, px, py)) = hit {
-                    self.ask_text(Pending::Note { page, x: px, y: py }, "pdfReader.noteTitle");
+                    self.place_note27(page, px, py);
                 }
             }
             Tool::TextBox | Tool::Rectangle => {

@@ -252,7 +252,7 @@ impl ReaderWindow {
                 title,
                 MUTED,
             );
-            p.fill_rect(px(517.6), top, 1.0, h - top - 1.0, RULE);
+            p.fill_rect(px(510.4), top, 1.0, h - top - 1.0, RULE);
             let rows = [
                 ("bs.open", "clock", "pdfBackstage.recent"),
                 ("file.open", "computer", "pdfBackstage.computer"),
@@ -276,7 +276,7 @@ impl ReaderWindow {
                 ry += px(45.6);
             }
             // Recent documents: BlueReader's own list.
-            let rx = px(547.2);
+            let rx = px(540.8);
             p.text(&self.t("pdfBackstage.recent"), rx, ty + px(4.0), head, TEXT);
             p.text(
                 &self.t("pdfBackstage.local"),

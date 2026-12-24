@@ -36,6 +36,14 @@ pub(crate) struct Marks27 {
     pub(super) look: Look27,
 }
 
+/// The same titles in the same places; where they lead and how they look may differ.
+pub(super) fn same_tree(a: &[OutlineItem], b: &[OutlineItem]) -> bool {
+    a.len() == b.len()
+        && a.iter()
+            .zip(b)
+            .all(|(x, y)| x.title == y.title && same_tree(&x.children, &y.children))
+}
+
 impl ReaderWindow {
     pub(super) fn wrapped27(&self) -> bool {
         self.marks27.wrap
@@ -84,7 +92,16 @@ impl ReaderWindow {
     pub(super) fn measure_marks27(&mut self, m: &dyn crate::TextMeasure) -> bool {
         let list = std::mem::take(&mut self.marks27.unknown);
         for (word, st) in &list {
-            self.measure(m, word, *st);
+            // Bold titles are drawn at weight 700, wider than the bold of the interface.
+            let f = crate::Font {
+                family: "",
+                size: st.size,
+                weight: if st.bold { 700 } else { 400 },
+                italic: false,
+                underline: false,
+            };
+            let key = (word.clone(), (st.size * 100.0) as u32, st.bold);
+            self.widths.insert(key, m.measure_font(word, &f).0);
         }
         !list.is_empty()
     }

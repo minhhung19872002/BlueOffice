@@ -128,7 +128,7 @@ fn close_question_box_buttons_and_keys() {
 }
 
 #[test]
-fn a_note_being_typed_keeps_the_window_open() {
+fn a_note_being_typed_is_an_unsaved_change() {
     let mut w = window(1);
     w.run("tool.note", &Fixed);
     let r = w.view().and_then(|v| v.page_rect(0)).expect("page");
@@ -142,12 +142,11 @@ fn a_note_being_typed_keeps_the_window_open() {
     w.handle(press, &Fixed);
     w.handle(crate::Input::Release { x, y }, &Fixed);
     w.handle(crate::Input::Text("half".into()), &Fixed);
-    assert!(!w.close_requested());
-    assert!(asked(&w).is_none());
-    // Finished, the note is an unsaved change like any other.
-    key(&mut w, Key::Enter, false, false);
+    // Typed on the page: closing takes the text and asks to save it.
     assert!(!w.close_requested());
     assert_eq!(asked(&w), Some(Closing::Window(0)));
+    let notes = w.view().expect("view").doc().annotations();
+    assert_eq!(notes[0].contents, "half");
     let notes = w.view().expect("view").doc().annotations();
     assert_eq!(notes[0].contents, "half");
 }

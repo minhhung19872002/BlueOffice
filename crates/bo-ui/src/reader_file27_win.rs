@@ -361,7 +361,9 @@ impl ReaderWindow {
         self.file27.sub = self.file27.sub.min(rows.len() - 1);
         self.list27(p, &pen, (title, &rows), (mx, top), hits);
         let x = pen.px(540.8);
-        p.push_clip(x, top, self.size.0 - x, self.size.1 - top);
+        // From the rule: titles start a little left of `x`.
+        let cx = pen.px(511.2);
+        p.push_clip(cx, top, self.size.0 - cx, self.size.1 - top);
         match page {
             "bs.create" => self.detail27(p, &pen, &CREATE, (x, top), hits),
             "bs.export" => self.detail27(p, &pen, &EXPORT, (x, top), hits),
@@ -393,7 +395,7 @@ impl ReaderWindow {
             big,
             MUTED,
         );
-        p.fill_rect(pen.px(517.6), top, 1.0, self.size.1 - top - 1.0, RULE);
+        p.fill_rect(pen.px(510.4), top, 1.0, self.size.1 - top - 1.0, RULE);
         let editor = self.profile.is_some();
         let mut y = top + pen.px(85.6);
         for (k, (icon, key)) in rows.iter().enumerate() {
@@ -484,7 +486,9 @@ impl ReaderWindow {
             let iy = r[1] + (r[3] - is) / 2.0;
             reader_icons::draw(p, s.icon, r[0] + pen.px(4.0), iy, is, pen.ink);
             let ty = Pen::mid(pen.row, r[1] + r[3] / 2.0);
-            p.text(&self.t(key), r[0] + pen.px(34.0), ty, pen.row, TEXT);
+            let label = self.t(key);
+            let label = label.trim_end_matches(['.', '…']);
+            p.text(label, r[0] + pen.px(34.0), ty, pen.row, TEXT);
             hits.push((r, format!("f27.pick{k}")));
         }
         let r = [x, top + pen.px(328.0), pen.px(113.6), pen.px(113.6)];

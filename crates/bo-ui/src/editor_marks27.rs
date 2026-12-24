@@ -118,7 +118,8 @@ impl EditorWindow {
             Ok(n) => {
                 self.after_doc_edit();
                 self.org.select_range(at, at + n.saturating_sub(1));
-                self.set_status(&format!("+{n}"));
+                let text = format!("{n} {}", self.t("pdfEditor.pagesPasted"));
+                self.set_status(&text);
                 if let (Some((.., pages)), Some((tab, state))) = (own, self.state27()) {
                     let moved = |p: usize| if p >= at { p + n } else { p };
                     clip.source = Some((tab, state, pages.into_iter().map(moved).collect()));

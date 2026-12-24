@@ -136,7 +136,7 @@ fn note_menu(w: &mut ReaderWindow) -> (f32, f32) {
     );
     w.handle(Input::Release { x, y }, &Fixed);
     w.handle(Input::Text("Hi".into()), &Fixed);
-    key(w, Key::Enter);
+    key(w, Key::Escape);
     w.run_command("tool.hand", &Fixed);
     let a = w
         .view()
@@ -350,17 +350,12 @@ fn menus_are_menu_items_for_assistive_technology() {
     let a = w.extra.selected.clone().expect("selected");
     assert!((f32::midpoint(a.rect[0], a.rect[2]) - 306.0).abs() < 0.6);
     // A dialog is a Window with its buttons.
-    w.run_command("tool.note", &Fixed);
-    let r = w.view().expect("view").page_rect(0).expect("page");
-    w.handle(
-        Input::Press {
-            x: r[0] + 100.0,
-            y: r[1] + 100.0,
-            count: 1,
-            shift: false,
-        },
-        &Fixed,
-    );
+    let ask = super::super::Pending::Note {
+        page: 0,
+        x: 100.0,
+        y: 100.0,
+    };
+    w.ask_text(ask, "pdfReader.noteTitle");
     let items = w.accessibility17();
     assert!(items.iter().any(|i| i.role == AccessRole::Window));
     assert!(items.iter().any(|i| i.key.starts_with("dialogbtn:")));
@@ -377,7 +372,7 @@ fn bookmarks_stay_open_when_the_document_is_edited() {
     w.run_command("bm.expandAll", &Fixed);
     let was = w.tabs[k].expanded.clone();
     assert!(!was.is_empty());
-    let edited = w.tabs[k].view.doc_mut().insert_blank_page(6, 300.0, 300.0);
+    let edited = w.tabs[k].view.doc_mut().insert_blank_page(0, 300.0, 300.0);
     assert_eq!(edited, Ok(()));
     w.document_changed();
     assert_eq!(w.tabs[k].expanded, was);

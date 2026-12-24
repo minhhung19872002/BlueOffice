@@ -17,6 +17,7 @@ import {
 } from '@blueoffice/platform';
 import { Dialog } from '@blueoffice/ui';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import styles from './Editor.module.css';
 
 type T = (key: string, options?: Record<string, unknown>) => string;
 
@@ -235,11 +236,23 @@ export function useWindowTools(o: WindowToolsOptions): WindowTools {
       testId="window-unhide-dialog"
       footer={
         <>
-          <button type="button" onClick={() => setUnhiding(false)}>
-            {t('windows.cancel')}
-          </button>
-          <button type="button" data-testid="window-unhide-ok" onClick={show}>
+          <button
+            type="button"
+            className={styles.dialogPrimary}
+            // In the colour of the app: dialogs are outside its element.
+            data-app={app}
+            style={{
+              background: 'var(--bo-app-accent-strong)',
+              borderColor: 'var(--bo-app-accent-strong)',
+              color: 'var(--bo-app-accent-on)',
+            }}
+            data-testid="window-unhide-ok"
+            onClick={show}
+          >
             {t('windows.ok')}
+          </button>
+          <button type="button" className={styles.dialogButton} onClick={() => setUnhiding(false)}>
+            {t('windows.cancel')}
           </button>
         </>
       }
@@ -271,7 +284,7 @@ export function useWindowTools(o: WindowToolsOptions): WindowTools {
       title={t('windows.compareWith')}
       testId="window-compare-dialog"
       footer={
-        <button type="button" onClick={() => setChoosing(false)}>
+        <button type="button" className={styles.dialogButton} onClick={() => setChoosing(false)}>
           {t('windows.cancel')}
         </button>
       }

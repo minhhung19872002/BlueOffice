@@ -201,9 +201,19 @@ fn diagram_overlays(
 }
 
 /// The theme the drawings of the sheets use: the whole theme part (§14.2.7), so shapes with
-/// a style show its fonts and effects, else the colours of the workbook.
+/// a style show its fonts and effects. A workbook without that part (a new one) has the default
+/// theme, with its own colours if it has any: a style (§20.5.2.30) draws nothing without one.
 fn shape_theme(wb: &Workbook) -> Option<bo_model::slide::Theme> {
-    theme_file::parsed_theme(wb).or_else(|| wb.theme.as_ref().map(diagram_theme))
+    theme_file::parsed_theme(wb).or_else(|| {
+        let own = wb.theme.as_ref().map(diagram_theme);
+        let Ok(mut theme) = look_cmd::default_theme() else {
+            return own;
+        };
+        if let Some(own) = own {
+            theme.colors.colors = own.colors.colors;
+        }
+        Some(theme)
+    })
 }
 
 /// The theme a diagram's scheme colours resolve against: the workbook's colour scheme
@@ -4400,6 +4410,7 @@ impl SheetEngine {
         if wb.sheets.is_empty() {
             wb.sheets.push(Worksheet::new("Sheet1"));
         }
+        theme_file::add_default_theme(&mut wb);
         self.load(wb, name)
     }
 
@@ -4604,7 +4615,7 @@ impl SheetEngine {
 
     /// Draw the SmartArt diagrams again when one was inserted, edited, moved or deleted (or such
     /// an edit was undone).
-    fn refresh_drawings(&mut self) {
+    pub(crate) fn refresh_drawings(&mut self) {
         let Some(wb) = self.wb.as_deref() else { return };
         let key = match &self.typing {
             Some(t) => typing_key(diagrams_key(wb), t),
@@ -5468,6 +5479,10 @@ impl SheetEngine {
                     .any(|s| s.charts.iter().any(|c| c.dirty || c.part.is_empty()))
                 {
                     bo_sheet::chart::refresh_caches(wb, &locale);
+                }
+                // A file of another program without a theme that got shapes here.
+                if theme_file::has_own_drawings(wb) {
+                    theme_file::add_default_theme(wb);
                 }
                 // Form controls agree with their linked cells in the saved file.
                 bo_sheet::formctl::sync_from_links(wb);

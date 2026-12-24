@@ -187,6 +187,8 @@ pub(super) struct PageCells {
     pub scale: f64,
     /// Page position (points) of the top-left corner of the first body cell.
     pub origin: (f64, f64),
+    /// Place of the page: print area, pages before it across and down.
+    pub at: (usize, usize, usize),
 }
 
 /// One printed page (page layout view).
@@ -198,6 +200,12 @@ pub(super) struct PageBox {
     pub margins: [f64; 6],
     /// `None` for an end-of-sheet comments page.
     pub cells: Option<PageCells>,
+    /// Header and footer text (§18.3.1.46) and the pages it belongs to: `odd`, `even`, `first`.
+    pub header: Option<String>,
+    pub footer: Option<String>,
+    pub hf: &'static str,
+    /// An empty page after the printed ones.
+    pub spare: bool,
 }
 
 /// Print settings of `ws`; `default_paper` for a page setup without a paper size (A4 when
@@ -367,7 +375,12 @@ pub(super) fn paginate(p: &PageInput<'_>) -> Pagination {
 }
 
 /// Areas printed for a sheet: every print area, else used cells and charts.
-fn print_areas(wb: &Workbook, sheet: usize, ws: &Worksheet) -> Vec<CellRange> {
+fn print_areas(
+    wb: &Workbook,
+    sheet: usize,
+    ws: &Worksheet,
+    geom: &bo_sheet::geometry::SheetGeometry,
+) -> Vec<CellRange> {
     if let Some(pa) = &ws.print_area {
         let v: Vec<CellRange> = pa
             .split(',')
@@ -401,14 +414,28 @@ fn print_areas(wb: &Workbook, sheet: usize, ws: &Worksheet) -> Vec<CellRange> {
                 t.to.unwrap_or(CellRef::new(t.from.row + 7, t.from.col + 6)),
             )
         }));
-    for (from, to) in frames {
-        let cr = CellRange::new(
+    let frames = frames.map(|(from, to)| {
+        CellRange::new(
             from,
             CellRef::new(
                 to.row.saturating_sub(1).max(from.row),
                 to.col.saturating_sub(1).max(from.col),
             ),
-        );
+        )
+    });
+    // Shapes and pictures: the cells they lie on, even in part (§20.5.2.33 twoCellAnchor).
+    let shapes = ws.shape_groups.iter().filter(|s| !s.hidden).map(|s| {
+        let b = bo_sheet::shapes::shape_box(s, geom);
+        let end = |from: f64, size: f64| (from + size - 0.01).max(from);
+        CellRange::new(
+            CellRef::new(geom.rows.index_at(b.y), geom.cols.index_at(b.x)),
+            CellRef::new(
+                geom.rows.index_at(end(b.y, b.h)),
+                geom.cols.index_at(end(b.x, b.w)),
+            ),
+        )
+    });
+    for cr in frames.chain(shapes) {
         r = Some(match r {
             Some(u) => CellRange::new(
                 CellRef::new(u.first.row.min(cr.first.row), u.first.col.min(cr.first.col)),
@@ -448,8 +475,17 @@ enum Frame {
         cols: (u32, u32),
         rows: (u32, u32),
         scale: f64,
+        at: (usize, usize, usize),
+        /// Not printed: the page layout view shows it to go on writing.
+        spare: bool,
     },
     Comments(Vec<String>),
+}
+
+/// How many of `frames` are printed.
+fn printed(frames: &[Frame]) -> usize {
+    let spare = |f: &&Frame| matches!(f, Frame::Cells { spare: true, .. });
+    frames.len() - frames.iter().filter(spare).count()
 }
 
 #[allow(clippy::cast_possible_truncation)]
@@ -681,8 +717,9 @@ impl SheetEngine {
         sheet: usize,
         st: &Settings,
     ) -> Result<Vec<(CellRange, Pagination)>> {
+        let geom = self.geometry(sheet)?.clone();
         let wb = self.wb()?;
-        let areas = print_areas(wb, sheet, self.sheet(sheet)?);
+        let areas = print_areas(wb, sheet, self.sheet(sheet)?, &geom);
         self.paginate_areas(sheet, st, areas)
     }
 
@@ -746,6 +783,7 @@ impl SheetEngine {
         let avail = st.avail();
         let mut out = Vec::new();
         let mut pags = self.paginations(sheet, st)?;
+        let mut spares = Vec::new();
         if layout && self.sheet(sheet)?.print_area.is_none() {
             // The first page starts at A1 (the used range may start further in).
             let last = pags
@@ -766,14 +804,39 @@ impl SheetEngine {
                 if let Some(span) = p.rows.last_mut() {
                     span.1 = fill_span(&|r| g.row_height(r), *span, ah, MAX_ROWS);
                 }
+                // A row and a column of empty pages after the last ones.
+                let next = |spans: &[(u32, u32)], size: &dyn Fn(u32) -> f64, avail, max| {
+                    let at = spans.last().map_or(0, |s| s.1 + 1);
+                    (at < max).then(|| (at, fill_span(size, (at, at), avail, max)))
+                };
+                let (nc, nr) = (p.cols.len(), p.rows.len());
+                let across = next(&p.cols, &|c| g.col_width(c), aw, MAX_COLS);
+                let below = next(&p.rows, &|r| g.row_height(r), ah, MAX_ROWS);
+                let cols: Vec<_> = p.cols.iter().copied().chain(across).collect();
+                let rows: Vec<_> = p.rows.iter().copied().chain(below).collect();
+                for (c, &cols) in cols.iter().enumerate() {
+                    for (r, &rows) in rows.iter().enumerate() {
+                        if c >= nc || r >= nr {
+                            spares.push(Frame::Cells {
+                                cols,
+                                rows,
+                                scale: p.scale,
+                                at: (0, c, r),
+                                spare: true,
+                            });
+                        }
+                    }
+                }
             }
         }
-        for (_, p) in pags {
+        for (area, (_, p)) in pags.into_iter().enumerate() {
             for (c, r) in p.order {
                 out.push(Frame::Cells {
                     cols: p.cols[c],
                     rows: p.rows[r],
                     scale: p.scale,
+                    at: (area, c, r),
+                    spare: false,
                 });
             }
         }
@@ -784,33 +847,54 @@ impl SheetEngine {
                 out.push(Frame::Comments(chunk.to_vec()));
             }
         }
+        out.extend(spares);
         Ok(out)
     }
 
     /// Page layout of a sheet (SHEET-VIEW-001 page layout view): paper size,
     /// margins and, for pages of cells, the cell spans, the scale and the page
-    /// position of the first body cell.
-    pub(super) fn page_layout(&mut self, sheet: usize) -> Result<Vec<PageBox>> {
+    /// position of the first body cell; the printed pages, then with `spare` the empty ones
+    /// around them.
+    pub(super) fn page_layout(&mut self, sheet: usize, spare: bool) -> Result<Vec<PageBox>> {
         let st = settings_on(self.sheet(sheet)?, self.default_paper);
         let frames = self.frames_for(sheet, &st, true)?;
-        let mut out = Vec::with_capacity(frames.len());
-        for fr in &frames {
+        let print = printed(&frames);
+        let shown = if spare { frames.len() } else { print };
+        let mut out = Vec::with_capacity(shown);
+        for (i, fr) in frames.iter().take(shown).enumerate() {
             let cells = match fr {
-                Frame::Cells { cols, rows, scale } => {
+                Frame::Cells {
+                    cols,
+                    rows,
+                    scale,
+                    at,
+                    ..
+                } => {
                     let b = self.frame_box(sheet, &st, *cols, *rows, *scale)?;
                     Some(PageCells {
                         cols: *cols,
                         rows: *rows,
                         scale: *scale,
                         origin: (b.x0 + (b.hw + b.tw) * scale, b.y0 + (b.hh + b.th) * scale),
+                        at: *at,
                     })
                 }
                 Frame::Comments(_) => None,
             };
+            let ws = self.sheet(sheet)?;
+            let (header, footer) = hf_texts(ws, i);
             out.push(PageBox {
                 size: st.page,
                 margins: st.margins,
                 cells,
+                header: header.map(str::to_owned),
+                footer: footer.map(str::to_owned),
+                spare: i >= print,
+                hf: match hf_suffix(ws, i) {
+                    "FIRST" => "first",
+                    "EVEN" => "even",
+                    _ => "odd",
+                },
             });
         }
         Ok(out)
@@ -839,6 +923,7 @@ impl SheetEngine {
                 cols: (c0, c1),
                 rows: (r0, r1),
                 scale,
+                ..
             } => {
                 let (c0, c1, r0, r1, scale) = (*c0, *c1, *r0, *r1, *scale);
                 page_scale = scale;
@@ -1143,8 +1228,10 @@ impl SheetEngine {
             .collect()
     }
 
-    /// Render options of printed pages.
-    fn print_options(&self, st: &Settings) -> RenderOptions {
+    /// Render options of printed pages. Objects changed since the screen was last drawn (or never
+    /// drawn, in a program without one) are drawn again first.
+    fn print_options(&mut self, st: &Settings) -> RenderOptions {
+        self.refresh_drawings();
         RenderOptions {
             locale: self.locale,
             now: self.live.now(),
@@ -1176,14 +1263,15 @@ impl SheetEngine {
     ) -> Result<serde_json::Value> {
         let st = settings_on(self.sheet(sheet)?, self.default_paper);
         let frames = self.frames_for(sheet, &st, layout)?;
-        let n = frames.len();
+        let n = printed(&frames);
         let mut opts = self.print_options(&st);
         if layout && !st.gridlines {
             // §18.3.1.87 sheetView/@showGridLines decides, as in the normal view.
             opts.gridlines = None;
         }
-        let p = match frames.get(page.min(n.saturating_sub(1))) {
-            Some(fr) => Some(self.draw_frame(sheet, &st, fr, page.min(n - 1), n, &opts)?),
+        let page = page.min(frames.len().saturating_sub(1));
+        let p = match frames.get(page) {
+            Some(fr) => Some(self.draw_frame(sheet, &st, fr, page, n, &opts)?),
             None => None,
         };
         Ok(serde_json::json!({ "pages": n, "page": p }))
@@ -1287,7 +1375,7 @@ impl SheetEngine {
     ) -> Result<Vec<(usize, PageList)>> {
         let st = settings_on(self.sheet(sheet)?, self.default_paper);
         let frames = self.frames_for(sheet, &st, true)?;
-        let n = frames.len();
+        let n = printed(&frames);
         let mut opts = self.print_options(&st);
         if !st.gridlines {
             opts.gridlines = None;

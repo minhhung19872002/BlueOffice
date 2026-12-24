@@ -325,3 +325,27 @@ fn custom_table_style_is_made_chosen_saved_and_undone() {
     e.undo().unwrap();
     assert_eq!(e.workbook().unwrap().styles.table_styles.len(), 0);
 }
+
+/// The name box lists tables by name; going to one selects its rows of data.
+#[test]
+fn a_table_is_listed_with_the_names_and_resolves_to_its_data() {
+    let mut e = engine();
+    let name = table(&mut e)["tables"][0]["name"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let names = run(&mut e, json!({ "cmd": "names" }));
+    assert!(
+        names
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|n| n["name"] == name.as_str()),
+        "{names}"
+    );
+    let at = run(
+        &mut e,
+        json!({ "cmd": "resolve", "sheet": 0, "text": name }),
+    );
+    assert_eq!(at["range"], json!({ "r0": 1, "c0": 0, "r1": 3, "c1": 1 }));
+}

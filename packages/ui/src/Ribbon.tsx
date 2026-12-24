@@ -1193,6 +1193,8 @@ export function Ribbon({
       className={styles.tab}
       data-tab={t.id}
       data-context={t.context}
+      // The desktop does not write it beside the tab.
+      aria-description={t.context && labels?.contexts?.[t.context]}
       // Runs before the tab activates on mouse down: was it the shown tab already?
       onMouseDown={(e) => {
         downOnActive.current = t.id === active;

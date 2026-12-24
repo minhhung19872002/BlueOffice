@@ -53,6 +53,8 @@ test('a shape is drawn, coloured, described and changed on Shape Format', async 
   const box = (await frame(page).boundingBox())!;
   expect(Math.abs(box.width - 160)).toBeLessThan(2);
   expect(Math.abs(box.height - 100)).toBeLessThan(2);
+  // A new workbook has a theme: the shape is seen, in its first accent colour.
+  await expect.poll(() => painted(page, [47, 111, 181])).toBe(true);
   await expect(page.getByLabel('Name box')).toHaveValue(/ 1$/);
   // The cells are not what is selected: their headers are not marked.
   await expect(page.getByTestId('header-mark-cols')).toHaveCount(0);
@@ -65,6 +67,13 @@ test('a shape is drawn, coloured, described and changed on Shape Format', async 
   await expect.poll(() => painted(page, [255, 0, 0])).toBe(false);
   await page.keyboard.press('Control+y');
   await expect.poll(() => painted(page, [255, 0, 0])).toBe(true);
+
+  // The galleries are on the ribbon; the whole list has every kind of shape.
+  await expect(command(page, 'insert.shape.cloud')).toBeVisible();
+  await expect(page.locator('[data-testid^="format.wordArtMenu-menu-strip-"]')).toHaveCount(3);
+  await menu(page, 'insert.shapes').click();
+  await expect(page.locator('[role="menu"] [data-command^="insert.shape."]')).toHaveCount(157);
+  await page.keyboard.press('Escape');
 
   // Another geometry, an outline, an effect and a description.
   await menu(page, 'shape.change').click();
@@ -106,6 +115,22 @@ test('a picture takes a style, a border and a size on Picture Format', async ({ 
     .toBe(1);
   await expect(tab(page, 'shapeFormat')).toHaveCount(0);
   await tab(page, 'pictureFormat').click();
+  await expect(page.locator('[data-testid^="picture.quickStyles-menu-strip-"]')).toHaveCount(5);
+  // Artistic Effects draws the picture with each effect.
+  await menu(page, 'picture.artistic').click();
+  await expect(
+    page.locator('[role="menu"] img[src^="data:"], [role="menu"] img[src^="blob:"]').nth(3),
+  ).toBeVisible();
+  await page.keyboard.press('Escape');
+  // The gallery takes the focus and gives it back.
+  await menu(page, 'picture.quickStyles').click();
+  await expect(page.getByTestId('picture.quickStyles-menu-panel')).toBeVisible();
+  await page.keyboard.press('Escape');
+  // A picture has a page of its own in the pane, and no text.
+  await page.keyboard.press('Control+1');
+  await expect(page.getByTestId('format-page-picture')).toBeVisible();
+  await expect(page.getByTestId('format-text-options')).toBeHidden();
+  await page.keyboard.press('Control+1');
   await menu(page, 'picture.border').click();
   await page.locator('[data-color="#FF0000"], [data-color="FF0000"]').last().click();
   await menu(page, 'picture.border').click();
@@ -123,6 +148,22 @@ test('a picture takes a style, a border and a size on Picture Format', async ({ 
   const download = page.waitForEvent('download');
   await page.keyboard.press('Control+s');
   await (await download).saveAs(test.info().outputPath('picture.xlsx'));
+
+  // From a shape, which has a text box, to the picture: the keys still reach the sheet.
+  await tab(page, 'insert').click();
+  await menu(page, 'insert.shapes').click();
+  await command(page, 'insert.shape.ellipse').click();
+  await page.mouse.move(c.x + 800, c.y + 300);
+  await page.mouse.down();
+  await page.mouse.move(c.x + 850, c.y + 340);
+  await page.mouse.move(c.x + 900, c.y + 380);
+  await page.mouse.up();
+  await expect(tab(page, 'shapeFormat')).toHaveCount(1);
+  await page.mouse.click(c.x + 173, c.y + 80);
+  await expect(tab(page, 'pictureFormat')).toHaveCount(1);
+  await page.keyboard.press('Control+1');
+  await expect(page.getByTestId('format-page-picture')).toBeVisible();
+  await page.keyboard.press('Control+z');
 
   // The pages have it too, not a grey stand-in.
   await tab(page, 'view').click();

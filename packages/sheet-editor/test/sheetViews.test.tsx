@@ -15,10 +15,9 @@ import {
   boundaryAt,
   CustomViewsDialog,
   PageBreakOverlay,
-  PageLayoutView,
-  rulerMarks,
   TempViewsDialog,
 } from '../src/sheetViews';
+import { PageLayoutView, placePages, rulerMarks } from '../src/pageLayout';
 
 afterEach(cleanup);
 
@@ -88,8 +87,6 @@ const view: SheetView = { sheet: 0, scrollX: 0, scrollY: 0, width: 400, height: 
 
 describe('page layout view', () => {
   it('draws the layout pages and puts the cell editor over the active cell', async () => {
-    // Every page counts as scrolled into view.
-    vi.stubGlobal('IntersectionObserver', undefined);
     const exec = vi.fn(async (cmd: SheetCommand) => {
       if (cmd.cmd === 'pageLayout')
         return {
@@ -98,11 +95,18 @@ describe('page layout view', () => {
               width: 595,
               height: 842,
               margins: [50.4, 50.4, 54, 54, 21.6, 21.6],
-              cells: { c0: 0, c1: 9, r0: 0, r1: 35, scale: 1, x: 50.4, y: 54 },
+              cells: {
+                ...{ c0: 0, c1: 6, r0: 0, r1: 35, scale: 1, x: 50.4, y: 54 },
+                ...{ colW: [[7, 64]], rowH: [[36, 20]] },
+              },
+              at: [0, 0, 0],
+              header: null,
+              footer: '&CEnd',
+              hf: 'odd',
+              spare: false,
             },
           ],
         };
-      if (cmd.cmd === 'pageCellRect') return { x: 114.4, y: 94, w: 64, h: 20 };
       if (cmd.cmd === 'pageHit') return { row: 2, col: 2 };
       return { pages: 1, page: null };
     });
@@ -115,8 +119,10 @@ describe('page layout view', () => {
       zoom: 1,
       onCell: vi.fn(),
       onCellDouble,
-      onHeaderFooter: vi.fn(),
-      active: { row: 2, col: 2 },
+      exec: vi.fn(async () => null),
+      headings: true,
+      onHeading: vi.fn(),
+      selection: { active: { row: 2, col: 2 }, range: { r0: 2, r1: 2, c0: 2, c1: 2 } },
       fail: vi.fn(),
     };
     const { rerender } = wrap(<PageLayoutView {...props} />);
@@ -136,9 +142,35 @@ describe('page layout view', () => {
     expect(screen.getByTestId('ed')).toBeTruthy();
     expect(screen.queryByTestId('page-layout-active-0')).toBeNull();
     const box = screen.getByTestId('page-layout-editor-0');
-    // 114.4 pt × 4/3 px per pt.
-    expect(parseFloat(box.style.left)).toBeCloseTo((114.4 * 4) / 3, 3);
-    vi.unstubAllGlobals();
+    // Two columns of 64 pt after the margin, 4/3 px per pt.
+    expect(parseFloat(box.style.left)).toBeCloseTo((178.4 * 4) / 3, 3);
+    // The headings of the selected cell, and a click on one.
+    const heads = screen.getByTestId('page-headings-cols');
+    expect(heads.textContent).toBe('ABCDEFG');
+    expect(heads.querySelector('[data-on]')?.textContent).toBe('C');
+    fireEvent.mouseDown(heads.querySelector('[data-heading="1"]')!);
+    expect(props.onHeading).toHaveBeenCalledWith(false, 1, false);
+    // Only an empty header asks for one.
+    expect(screen.getByTestId('page-layout-header-0').textContent).not.toBe('');
+    expect(screen.getByTestId('page-layout-footer-0').textContent).toBe('');
+  });
+});
+
+describe('pages of the page layout view', () => {
+  it('stand beside and below each other as the sheet is cut', () => {
+    const page = (at: [number, number, number] | null) =>
+      ({ width: 100, height: 200, margins: [0, 0, 0, 0, 0, 0], cells: null, at }) as never;
+    const p = placePages(
+      [page([0, 0, 0]), page([0, 0, 1]), page([0, 1, 0]), page([1, 0, 0]), page(null)],
+      1,
+    );
+    expect(p.map((q) => [q.x, q.y])).toEqual([
+      [16, 16],
+      [16, 224],
+      [124, 16],
+      [16, 432],
+      [16, 640],
+    ]);
   });
 });
 

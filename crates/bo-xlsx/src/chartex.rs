@@ -396,8 +396,15 @@ pub fn chartex_space_xml_with(chart: &Chart, external: Option<&str>) -> String {
         }
         // CT_Series: tx, spPr, valueColors, valueColorPositions, dataPt*, dataLabels, dataId.
         let fmt = &chart.format;
+        // These colour their points themselves (rise / fall / total, top branch): a colour of the
+        // palette on the series would paint all of them alike. That is wanted of a palette of one.
+        let by_point = matches!(
+            kind,
+            ChartKind::Waterfall | ChartKind::Treemap | ChartKind::Sunburst
+        );
         let own = s.fill.clone().or_else(|| match fmt.palette.len() {
             0 => None,
+            n if by_point && n > 1 => None,
             n => fmt.palette.get(i % n).cloned(),
         });
         if let Some(c) = own.filter(|_| kind != ChartKind::RegionMap) {

@@ -151,6 +151,16 @@ fn charts_of_a_deck() {
         .unwrap();
         let bytes = e.save_pptx().unwrap();
         assert_eq!(complete(&bytes), 1, "{kind}");
+        // Charts that colour their points themselves have no colour on the series.
+        let part = read(&bytes);
+        let xml = String::from_utf8(part.part(&charts(&part)[0]).unwrap().data.clone()).unwrap();
+        let series = xml.split("<cx:series").nth(1).unwrap();
+        let series = series.split("</cx:series>").next().unwrap();
+        assert_eq!(
+            series.contains("<cx:spPr>"),
+            !["waterfall", "treemap", "sunburst"].contains(&kind),
+            "{kind}: {series}"
+        );
         keep(&format!("{kind}.pptx"), &bytes);
         // An old file: opened and saved, nothing edited.
         let old = stripped(&bytes);

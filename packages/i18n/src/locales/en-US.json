@@ -14053,6 +14053,22 @@
     "matchSize": "Match Size"
   },
   "pdfEditor20p": {
+    "changedCopy": "Changed in the copy: {{count}} (the open document stays as it is)",
+    "saveA": {
+      "intro": "Save a copy of this file as PDF/A:",
+      "a2": "PDF/A-2b",
+      "a2Text": "For most files. Transparency and layers are allowed, attached files are not.",
+      "a3": "PDF/A-3b",
+      "a3Text": "Like PDF/A-2b, and files of any kind may be attached.",
+      "does": "In the copy, metadata is written from the document properties, an sRGB output intent and a file identifier are added, and Helvetica, Arial, Times and Courier are embedded as free fonts of the same width when they are missing.",
+      "stops": "Whatever else stands in the way is listed and no file is written: other fonts that are not embedded, passwords, signatures, scripts, colours without a profile.",
+      "note": "The file says it is PDF/A only when it passes every check of this program. That is no certificate: have important files checked by a validator.",
+      "back": "Back",
+      "check": "Check only",
+      "save": "Save As PDF/A...",
+      "passed": "The copy passed every check of this program.",
+      "stopped": "Not saved: {{count}} conditions of PDF/A are not met."
+    },
     "profiles": "Profiles",
     "results": "Results",
     "standards": "Standards",
@@ -14116,6 +14132,11 @@
       "ua": "The file can be read aloud and moved through: its content is tagged in reading order, pictures are described and the language is given."
     },
     "done": {
+      "fonts": "Fonts embedded",
+      "metadataNew": "Metadata written anew from the document properties; other entries were left out",
+      "print": "Comments shown on screen now print too",
+      "partMetadata": "Metadata of single parts left out",
+      "files": "Attached files are related to the document",
       "metadata": "Metadata written from the document properties",
       "fileId": "The file got an identifier",
       "intent": "sRGB output intent added",
@@ -14124,6 +14145,20 @@
     }
   },
   "pdfEditor20": {
+    "rough": "Show page text without smoothed edges",
+    "caret": "Always show the text cursor in pages",
+    "caretNote": "Arrow keys, Home and End move it; hold Shift to select.",
+    "askUntagged": "Ask for the reading options before reading a document without tags",
+    "hints": "What to do",
+    "hint": {
+      "heading": "Heading: check that the levels follow each other and that it is not just bold text. Change the type with Reading Order.",
+      "table": "Table: turn on the cell view in Reading Order. Header cells should be of type TH; a table used for layout only is better tagged as text.",
+      "list": "List: each entry should be one list item with its number or bullet. Join entries that were split.",
+      "figure": "Figure: write what it tells the reader, or mark it as decorative when it tells nothing.",
+      "form": "Field: give it a tooltip that says what to fill in.",
+      "link": "Link: the linked words should say where it leads.",
+      "text": "Text: see that the paragraph is whole and stands at the right place in the order; make headers and page numbers background."
+    },
     "formField": "Form Field",
     "figureCaption": "Figure/Caption",
     "cell": "Cell",
@@ -14321,6 +14356,11 @@
       "tagged": "Tagged PDF"
     },
     "pf": {
+      "aFonts": "Embedded fonts have the characters, widths and encoding used",
+      "aContent": "Page content uses allowed features only",
+      "aAnnots": "Comments and fields have an allowed type and appearance",
+      "aIntent": "Colour profiles fit the colours they stand for",
+      "aDocument": "No signatures, XFA or automatic actions; layers are set up as required",
       "notEmbedded": "Fonts that are not embedded",
       "space": "Colour spaces",
       "spot": "Spot colours",
@@ -14493,6 +14533,7 @@
     "wrong": "Incorrect password, try again"
   },
   "pdfPrefs12": {
+    "restoreView": "Open documents at the page last viewed",
     "forms": "Forms",
     "fullScreen": "Full Screen",
     "history": "History",
@@ -20245,5 +20286,52 @@
     "altTitle": "Alt Text",
     "altLabel": "Describe this object for someone who cannot see it",
     "decorative": "Mark as decorative"
+  },
+  "pdfReader24": {
+    "fitVisible": "Fit Visible",
+    "cloud": "Cloud",
+    "areaPolygon": "Area of Polygon",
+    "areaCircle": "Area of Circle",
+    "allComments": "All Comments…",
+    "selectedComments": "Selected Comments…",
+    "highlightedText": "Highlighted Text…",
+    "noHighlights": "The document has no highlighted text.",
+    "comments": "Comments",
+    "popupNotes": "Popup Notes",
+    "showAll": "Show All",
+    "hideAll": "Hide All",
+    "openAll": "Open All",
+    "closeAll": "Close All",
+    "read": "Read",
+    "speed": "Speed",
+    "volume": "Volume",
+    "quieter": "Quieter",
+    "louder": "Louder",
+    "fullVolume": "Full volume",
+    "pageDisplay": "Page Display",
+    "navPanels": "Navigation Panels",
+    "statusBar": "Status Bar",
+    "lineWeights": "Line Weights",
+    "security": "Security Settings",
+    "resetPanels": "Reset All Panels",
+    "showBar": "Show Status Bar",
+    "autoBar": "Auto-hide Status Bar",
+    "hideBar": "Hide Status Bar",
+    "appendSheet": "Append to an Existing Sheet…",
+    "sheets": "Sheets",
+    "forms": "PDF forms",
+    "combinedName": "combined-forms",
+    "mailCurrent": "Email Current Tab",
+    "mailAll": "Email All Open Tabs",
+    "closeTab": "Close Tab",
+    "closeAllTabs": "Close All Tabs",
+    "closeOthers": "Close Others",
+    "closeLeft": "Close Left",
+    "closeRight": "Close Right",
+    "copyPath": "Copy Path to Clipboard",
+    "openFolder": "Open Containing Folder",
+    "printTab": "Print Current Tab",
+    "favorites": "Favorite Stamps",
+    "favoriteHint": "Click stamps to add them to or take them out of the favorites."
   }
 }

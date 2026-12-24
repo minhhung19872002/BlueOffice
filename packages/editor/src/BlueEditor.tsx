@@ -1041,7 +1041,8 @@ function EditorInner({
     [platform, store, t, onDocumentOpened, slots, offerCopies],
   );
 
-  const openFile = useCallback(
+  /** Show `file` in this window; the changes of the open document are already settled. */
+  const openHere = useCallback(
     async (file: OpenedFile, doc?: StoredDocument, password?: string, editTemplate = false) => {
       store.setState({ status: { kind: 'busy', key: 'status.loading' } });
       try {
@@ -1111,6 +1112,19 @@ function EditorInner({
     await controller.current?.idle();
     await slots.write(s.doc.name, await platform.engine.saveDocx());
   }, [platform, store, slots]);
+
+  const openFile = useCallback(
+    async (...args: Parameters<typeof openHere>) => {
+      try {
+        await keepChanges();
+      } catch (e) {
+        fail('errors.open', e);
+        return;
+      }
+      await openHere(...args);
+    },
+    [keepChanges, openHere, fail],
+  );
 
   const newDocument = useCallback(async () => {
     try {
@@ -1770,7 +1784,7 @@ function EditorInner({
       const kept = await slots.read(copy.id);
       if (!kept) return offerCopies();
       const { bytes } = kept;
-      await openFile({ name: kept.name, bytes });
+      await openHere({ name: kept.name, bytes });
       if (openedBytes.current !== bytes) return;
       // Now the document of this window: kept as its own copy until it is saved.
       store.setState({ recovered: true });
@@ -1778,7 +1792,7 @@ function EditorInner({
       await slots.remove(copy.id);
       await offerCopies();
     },
-    [slots, store, openFile, offerCopies],
+    [slots, store, openHere, offerCopies],
   );
 
   /**
@@ -1977,7 +1991,6 @@ function EditorInner({
         try {
           const doc = await platform.storage.open();
           if (!doc) return;
-          await keepChanges();
           await openFile({ name: doc.ref.name, path: doc.ref.id, bytes: doc.bytes }, doc);
         } catch (e) {
           fail('errors.open', e);
@@ -4565,7 +4578,6 @@ function EditorInner({
     activeView,
     sampleUrl,
     openFile,
-    keepChanges,
     newDocument,
     fail,
     i18nInstance,

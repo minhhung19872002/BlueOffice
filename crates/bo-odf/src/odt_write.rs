@@ -996,6 +996,9 @@ fn write_inline(
                     markup += 1;
                 }
                 RunContent::Tab => atoms.push(Atom::Tab),
+                RunContent::Opaque(r) if bo_model::index::align_tab(&r.xml).is_some() => {
+                    atoms.push(Atom::Tab);
+                }
                 RunContent::LineBreak => atoms.push(Atom::LineBreak),
                 RunContent::Field { instr, cached, .. } => match odf_field(instr) {
                     Some((open, tag)) => atoms.push(Atom::Field(open, tag, cached)),

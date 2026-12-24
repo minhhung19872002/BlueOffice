@@ -8,7 +8,8 @@
 use crate::{para, para_clone, path_of, EditError, Result, Selection, Session};
 use bo_model::index::para_index;
 use bo_model::{
-    Anchor, Block, Color, Emu, Image, Paragraph, RunContent, Shape, ShapeLine, TextAnchor, Wrap,
+    Alignment, Anchor, Block, Color, Emu, Image, ParaProps, Paragraph, Run, RunContent, RunProps,
+    Shape, ShapeLine, TextAnchor, Wrap,
 };
 
 /// Kind of shape inserted by [`Session::insert_shape`].
@@ -69,6 +70,33 @@ fn shape_of(spec: &ShapeSpec) -> Shape {
     }
 }
 
+/// First content of a shape that had no text: one centred paragraph, its letters white on a dark
+/// fill (as measured in the reference application, whose shape styles say `lt1`).
+#[must_use]
+pub fn first_text(shape: &Shape) -> Vec<Block> {
+    let dark = shape.fill.is_some_and(|c| {
+        299 * u32::from(c.r) + 587 * u32::from(c.g) + 114 * u32::from(c.b) < 140_000
+    });
+    let mut run = RunProps::default();
+    if dark {
+        run.color = Some(Color::WHITE);
+    }
+    let props = ParaProps {
+        align: Some(Alignment::Center),
+        ..ParaProps::default()
+    };
+    vec![Block::Paragraph(Paragraph::new(
+        props,
+        vec![Run::text("", run)],
+    ))]
+}
+
+/// A line or connector: it has no room for text.
+#[must_use]
+pub fn is_line(shape: &Shape) -> bool {
+    shape.preset == "line" || shape.preset.contains("Connector")
+}
+
 /// Preset names accepted for new shapes (all defined by §20.1.10.56; drawn by the
 /// preset geometry engine).
 fn bo_drawingml_known(name: &str) -> bool {
@@ -120,6 +148,15 @@ impl Session {
         })
     }
 
+    /// The selection when it is exactly one drawing object.
+    pub fn selected_object(&self) -> Option<Selection> {
+        let (a, b) = self.selection.ordered();
+        (a != b)
+            .then(|| self.drawing_selection(a.para, a.offset))
+            .flatten()
+            .filter(|s| s.ordered() == (a, b))
+    }
+
     /// Change the drawing object at (`para`, `at`) with `f` (one undo step).
     pub fn edit_drawing(
         &mut self,
@@ -143,9 +180,9 @@ impl Session {
         Ok(())
     }
 
-    /// Show `blocks` as the content of the text box at (`para`, `at`) without history
-    /// (live display while it is edited; [`Session::set_text_box`] records it).
-    pub fn preview_text_box(&mut self, para: usize, at: usize, blocks: Vec<Block>) {
+    /// Show `blocks` (`None`: no text at all) as the content of the text box at (`para`, `at`)
+    /// without history (live display while it is edited; [`Session::set_text_box`] records it).
+    pub fn preview_text_box(&mut self, para: usize, at: usize, blocks: Option<Vec<Block>>) {
         let paths = bo_model::index::body_paragraphs(&self.doc);
         let Some(path) = paths.get(para) else { return };
         let Some(p) = bo_model::index::para_at_mut(&mut self.doc, path) else {
@@ -154,7 +191,7 @@ impl Session {
         let Some((r, i)) = locate(p, at) else { return };
         if let RunContent::Image(img) = &mut p.runs[r].content[i] {
             if let Some(s) = img.shape.as_mut() {
-                s.text = Some(blocks);
+                s.text = blocks;
                 self.version += 1;
                 // Not an op: mark the top-level block for the incremental layout.
                 if let [si, bi, ..] = path[..] {
@@ -171,6 +208,111 @@ impl Session {
                 s.text = Some(blocks);
             }
         })
+    }
+
+    /// Create Link: the text of the box `from` continues in the empty box `to`, both (index
+    /// paragraph, offset) addresses ([MS-ODRAWXML] §2.14.2 linkedTxbx). One undo step.
+    pub fn link_text_boxes(&mut self, from: (usize, usize), to: (usize, usize)) -> Result<()> {
+        let refuse = |why: &str| Err(EditError::Unsupported(why.to_owned()));
+        let shape = |at: (usize, usize)| {
+            self.drawing(at.0, at.1)
+                .and_then(|i| i.shape.as_deref())
+                .cloned()
+        };
+        let (Some(a), Some(b)) = (shape(from), shape(to)) else {
+            return refuse("textLinkBox");
+        };
+        // Only an empty box that is in no other story can take the text.
+        let empty = |s: &Shape| {
+            s.text_link.is_none()
+                && s.text.as_ref().is_some_and(|blocks| {
+                    blocks.iter().all(|b| {
+                        matches!(b, Block::Paragraph(p)
+                            if bo_model::index::para_index(p).0.is_empty())
+                    })
+                })
+        };
+        if from == to || !empty(&b) {
+            return refuse("textLinkEmpty");
+        }
+        if a.text.is_none() && a.text_link.is_none() {
+            return refuse("textLinkBox");
+        }
+        let (id, seq) = match a.text_link.as_deref() {
+            Some(l) => {
+                let last = bo_model::index::linked_text_box_chain(&self.doc, l.id)
+                    .and_then(|c| c.last().map(|e| e.2));
+                if last != Some(l.seq) {
+                    return refuse("textLinkUsed");
+                }
+                (l.id, l.seq + 1)
+            }
+            None => (self.free_text_link(), 1),
+        };
+        let since = self.history_len();
+        self.edit_link(from, |s| {
+            if s.text_link.is_none() {
+                s.text_link = Some(Box::new(bo_model::TextBoxLink { id, seq: 0 }));
+            }
+        })?;
+        self.edit_link(to, |s| {
+            s.text = None;
+            s.text_link = Some(Box::new(bo_model::TextBoxLink { id, seq }));
+        })?;
+        self.merge_history_since(since);
+        Ok(())
+    }
+
+    /// Break Link: the text of the box at `at` no longer continues; the boxes after it are
+    /// empty again, the whole text stays in the boxes up to this one. One undo step.
+    pub fn break_text_link(&mut self, at: (usize, usize)) -> Result<()> {
+        let link = self
+            .drawing(at.0, at.1)
+            .and_then(|i| i.shape.as_deref())
+            .and_then(|s| s.text_link.as_deref())
+            .copied();
+        let chain = link.and_then(|l| bo_model::index::linked_text_box_chain(&self.doc, l.id));
+        let (Some(link), Some(chain)) = (link, chain) else {
+            return Err(EditError::Unsupported("textLinkNone".into()));
+        };
+        let since = self.history_len();
+        for &(para, offset, _) in chain.iter().filter(|e| e.2 > link.seq) {
+            self.edit_link((para, offset), |s| {
+                s.text_link = None;
+                s.text = Some(vec![Block::Paragraph(Paragraph::default())]);
+            })?;
+        }
+        if link.seq == 0 {
+            self.edit_link(at, |s| s.text_link = None)?;
+        }
+        self.merge_history_since(since);
+        Ok(())
+    }
+
+    fn edit_link(&mut self, at: (usize, usize), f: impl FnOnce(&mut Shape)) -> Result<()> {
+        self.edit_drawing(at.0, at.1, |img| {
+            if let Some(s) = img.shape.as_deref_mut() {
+                f(s);
+            }
+        })
+    }
+
+    /// A story id no text box of the document has.
+    fn free_text_link(&self) -> u16 {
+        let mut used = std::collections::BTreeSet::new();
+        for path in bo_model::index::body_paragraphs(&self.doc) {
+            let Some(p) = bo_model::index::para_at(&self.doc, &path) else {
+                continue;
+            };
+            for c in p.runs.iter().flat_map(|r| &r.content) {
+                if let RunContent::Image(i) = c {
+                    if let Some(l) = i.shape.as_deref().and_then(|s| s.text_link.as_deref()) {
+                        used.insert(l.id);
+                    }
+                }
+            }
+        }
+        (1..u16::MAX).find(|i| !used.contains(i)).unwrap_or(1)
     }
 
     /// Move an anchored drawing object by (`dx`, `dy`) EMU and give it the size
@@ -218,6 +360,10 @@ impl Session {
             Wrap::None
         };
         let mut placed = (0, 0);
+        // A new shape is put beside a selected object, never in its place.
+        if let Some(end) = self.selected_object().map(|s| s.ordered().1) {
+            self.selection = Selection::caret(end);
+        }
         self.edit(|tx, sel| {
             let (a, b) = sel.ordered();
             let at = tx.delete_range(a, b)?;
@@ -255,7 +401,7 @@ impl Session {
 mod tests {
     use super::*;
     use crate::Pos;
-    use bo_model::{Document, ParaProps, Run, RunProps, Section};
+    use bo_model::{Document, Section};
 
     fn session(text: &str) -> Session {
         let doc = Document {

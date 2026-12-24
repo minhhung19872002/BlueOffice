@@ -63,7 +63,7 @@ pub use refs::{CitationMark, IndexMark, NoteConversion};
 use revisions::Tracker;
 pub use revisions::{RevKind, RevisionItem, StoryRef};
 pub use section::{HfVariant, PageSetupSpec, PasteMode, SectionStart, SetupScope};
-pub use table::{BorderPen, BorderPreset, PatternSpec, TableEdit};
+pub use table::{BorderPen, BorderPreset, CellEdge, PatternSpec, TableEdit};
 
 use bo_model::change::BlockChanges;
 use bo_model::index::{blocks_at, body_paragraphs, para_at, ParaPath};
@@ -2436,6 +2436,21 @@ impl Session {
         })
     }
 
+    /// Insert an alignment tab (§17.3.3.23 ptab) in place of the selection.
+    pub fn insert_align_tab(&mut self, tab: bo_model::index::AlignTab) -> Result<Selection> {
+        let item = RunContent::Opaque(bo_model::Raw {
+            xml: tab.to_xml().into(),
+            fingerprint: 0,
+        });
+        self.edit(|tx, sel| {
+            let (a, b) = sel.ordered();
+            let at = tx.delete_range(a, b)?;
+            let (_, _, atoms) = tx.atoms(at.para)?;
+            let props = para::props_at(&atoms, at.offset);
+            Ok(Selection::caret(tx.insert_atoms(at, vec![(props, item)])?))
+        })
+    }
+
     /// Insert a mail-merge rule as a complex field (§17.16.18) whose instruction holds
     /// `parts` (nested MERGEFIELDs), showing `shown` until merged.
     pub fn insert_merge_rule(
@@ -4284,7 +4299,7 @@ impl Session {
             table: self.table_state(),
             picture: self.picture_state(),
             picture_tools: self.tools_target().is_some(),
-            shape_tools: self.shape_target().is_some(),
+            shape_tools: self.shape_selected(),
             group_tools: self.group_target().is_some(),
             drawing: self.drawing_state(),
             reference: self.reference_at(at.para),

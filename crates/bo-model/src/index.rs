@@ -26,6 +26,70 @@ pub fn is_math_xml(xml: &str) -> bool {
     matches!(name.rsplit(':').next(), Some("oMath" | "oMathPara"))
 }
 
+/// An alignment tab (ECMA-376 Part 1, §17.3.3.23 ptab): the text after it is aligned to the
+/// margins or the indents whatever the tab stops of the paragraph are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AlignTab {
+    /// Left, centre or right (§17.18.71 `ST_PTabAlignment`).
+    pub align: crate::TabAlign,
+    /// Relative to the margins, else to the paragraph's indents (§17.18.73 `ST_PTabRelativeTo`).
+    pub margin: bool,
+    /// Leader (§17.18.72 `ST_PTabLeader`).
+    pub leader: crate::TabLeader,
+}
+
+impl AlignTab {
+    /// The element of the file.
+    #[must_use]
+    pub fn to_xml(self) -> String {
+        use crate::{TabAlign, TabLeader};
+        let align = match self.align {
+            TabAlign::Center => "center",
+            TabAlign::Right => "right",
+            _ => "left",
+        };
+        let leader = match self.leader {
+            TabLeader::Dot => "dot",
+            TabLeader::Hyphen => "hyphen",
+            TabLeader::Underscore => "underscore",
+            TabLeader::None => "none",
+        };
+        let to = if self.margin { "margin" } else { "indent" };
+        format!("<w:ptab w:relativeTo=\"{to}\" w:alignment=\"{align}\" w:leader=\"{leader}\"/>")
+    }
+}
+
+/// The alignment tab verbatim run content holds, `None` for anything else.
+#[must_use]
+pub fn align_tab(xml: &str) -> Option<AlignTab> {
+    use crate::{TabAlign, TabLeader};
+    let tag = xml.trim_start().strip_prefix('<')?.split('>').next()?;
+    let name = tag.split(|c: char| c.is_whitespace() || c == '/').next()?;
+    if name.rsplit(':').next() != Some("ptab") {
+        return None;
+    }
+    let attr = |key: &str| {
+        let rest = &tag[tag.find(key)? + key.len()..];
+        let rest = rest.trim_start().strip_prefix('=')?.trim_start();
+        let quote = rest.chars().next().filter(|c| matches!(c, '"' | '\''))?;
+        rest[1..].split(quote).next()
+    };
+    Some(AlignTab {
+        align: match attr("alignment") {
+            Some("center") => TabAlign::Center,
+            Some("right") => TabAlign::Right,
+            _ => TabAlign::Left,
+        },
+        margin: attr("relativeTo") != Some("indent"),
+        leader: match attr("leader") {
+            Some("dot" | "middleDot") => TabLeader::Dot,
+            Some("hyphen") => TabLeader::Hyphen,
+            Some("underscore") => TabLeader::Underscore,
+            _ => TabLeader::None,
+        },
+    })
+}
+
 /// `true` for verbatim run content that is a phonetic guide (ECMA-376 Part 1,
 /// §17.3.3.25 ruby): it is laid out and edited as one inline object.
 #[must_use]
@@ -46,6 +110,7 @@ pub fn item_text(c: &RunContent) -> String {
     match c {
         RunContent::Markup(r) if is_math_xml(&r.xml) => OBJECT.to_string(),
         RunContent::Opaque(r) if is_ruby_xml(&r.xml) => OBJECT.to_string(),
+        RunContent::Opaque(r) if align_tab(&r.xml).is_some() => "\t".into(),
         RunContent::Text(t) => t.clone(),
         RunContent::Tab => "\t".into(),
         RunContent::LineBreak => "\u{2028}".into(),

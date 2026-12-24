@@ -102,6 +102,44 @@ fn paragraph_borders_exact_edges_and_space() {
 }
 
 #[test]
+fn clearing_one_side_of_a_cell_keeps_the_others() {
+    let mut s = with_table();
+    let ids = cell_paras(&s);
+    s.set_selection(Selection {
+        anchor: Pos::new(ids[0], 0),
+        focus: Pos::new(ids[0], 0),
+    });
+    s.edit_table(&TableEdit::SetBorders {
+        cells: true,
+        edges: Box::new(BorderEdges {
+            top: pen("single", 4, None),
+            left: pen("single", 4, None),
+            bottom: pen("single", 4, None),
+            right: pen("single", 4, None),
+            ..BorderEdges::default()
+        }),
+    })
+    .unwrap();
+    let e: TableEdit = serde_json::from_str(r#"{"kind":"clearEdge","edge":"left"}"#).unwrap();
+    s.edit_table(&e).unwrap();
+    let style = |b: Option<bo_model::Border>| b.map(|x| x.style);
+    let b = table(&s).rows[0].cells[0].props.borders.clone().unwrap();
+    assert_eq!(style(b.left), Some("nil".to_owned()));
+    for side in [b.top, b.bottom, b.right] {
+        assert_eq!(style(side), Some("single".to_owned()));
+    }
+    // A cell without borders of its own keeps those of the table on its other sides.
+    s.set_selection(Selection {
+        anchor: Pos::new(ids[4], 0),
+        focus: Pos::new(ids[4], 0),
+    });
+    s.edit_table(&e).unwrap();
+    let b = table(&s).rows[1].cells[1].props.borders.clone().unwrap();
+    assert!(b.top.is_none() && b.bottom.is_none() && b.right.is_none());
+    assert_eq!(style(b.left), Some("nil".to_owned()));
+}
+
+#[test]
 fn table_and_cell_borders_and_whole_table_shading() {
     let mut s = with_table();
     let plain = table(&s);

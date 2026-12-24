@@ -734,6 +734,9 @@ impl<'a> Writer<'a> {
             match c {
                 RunContent::Text(t) => body.push_str(&escape(t)),
                 RunContent::Tab => body.push('\t'),
+                RunContent::Opaque(r) if bo_model::index::align_tab(&r.xml).is_some() => {
+                    body.push('\t');
+                }
                 RunContent::LineBreak | RunContent::ColumnBreak => {
                     body.push_str("<br");
                     body.push_str(self.void());

@@ -1551,6 +1551,7 @@ fn layout_uncached(
         default: inp.default_tab.max(1.0),
         hanging_at: if first < 0.0 { Some(indent_left) } else { None },
         right_edge: inp.width - indent_right,
+        aligned: aligned_tabs(inp.para, inp.width, indent_left, indent_right),
     };
     let avail = |first_line: bool| {
         (inp.width - indent_left - indent_right - if first_line { first } else { 0.0 }).max(1.0)
@@ -1970,8 +1971,11 @@ fn layout_uncached(
                     // The leader of the stop this tab goes to (§17.3.1.37 tab `w:leader`):
                     // a tab to a stop without leader draws none, even when a later stop
                     // has one.
-                    let (stop, _) = next_stop(&tab_ctx, xs[i]);
-                    if let Some(leader) = leader_at(&tab_ctx, stop) {
+                    let leader = match tab_ctx.aligned(p) {
+                        Some(s) => Some(s.leader).filter(|l| *l != TabLeader::None),
+                        None => leader_at(&tab_ctx, next_stop(&tab_ctx, xs[i]).0),
+                    };
+                    if let Some(leader) = leader {
                         if let Some(f) = leader_fragment(fonts, st, p.face, leader, x0, x_next) {
                             frags.push(f);
                         }
@@ -2601,6 +2605,72 @@ struct TabCtx<'a> {
     hanging_at: Option<f32>,
     /// Right edge of the text (content-relative): the right indent.
     right_edge: f32,
+    /// Alignment tabs of the paragraph by their index-text offset.
+    aligned: Vec<(u32, AlignedStop)>,
+}
+
+/// Where an alignment tab goes (§17.3.3.23 ptab), content-relative.
+#[derive(Clone, Copy)]
+struct AlignedStop {
+    x: f32,
+    align: TabAlign,
+    leader: TabLeader,
+}
+
+impl TabCtx<'_> {
+    fn aligned(&self, p: &Piece) -> Option<AlignedStop> {
+        let at = p.start();
+        self.aligned
+            .iter()
+            .find(|(o, _)| *o == at && !p.virtual_)
+            .map(|(_, s)| *s)
+    }
+}
+
+/// The stop the tab `p` at `x` goes to: its own for an alignment tab, else [`next_stop`].
+fn stop_of(t: &TabCtx<'_>, p: &Piece, x: f32) -> (f32, TabAlign) {
+    match t.aligned(p) {
+        Some(s) => (s.x.max(x), s.align),
+        None => next_stop(t, x),
+    }
+}
+
+/// The alignment tabs of `p` in a line `width` wide: relative to the margins (the whole
+/// width) or to the indents.
+fn aligned_tabs(p: &Paragraph, width: f32, left: f32, right: f32) -> Vec<(u32, AlignedStop)> {
+    let mut out = Vec::new();
+    if !p.runs.iter().flat_map(|r| &r.content).any(
+        |c| matches!(c, RunContent::Opaque(raw) if bo_model::index::align_tab(&raw.xml).is_some()),
+    ) {
+        return out;
+    }
+    for sp in bo_model::index::para_index(p).1 {
+        let RunContent::Opaque(raw) = &p.runs[sp.run].content[sp.item] else {
+            continue;
+        };
+        let Some(t) = bo_model::index::align_tab(&raw.xml) else {
+            continue;
+        };
+        let (a, b) = if t.margin {
+            (0.0, width)
+        } else {
+            (left, width - right)
+        };
+        let x = match t.align {
+            TabAlign::Center => f32::midpoint(a, b),
+            TabAlign::Right => b,
+            _ => a,
+        };
+        out.push((
+            sp.start as u32,
+            AlignedStop {
+                x,
+                align: t.align,
+                leader: t.leader,
+            },
+        ));
+    }
+    out
 }
 
 /// Next tab stop after `x` (content-relative): custom stops, the hanging-indent stop, then defaults
@@ -2712,7 +2782,7 @@ fn position(pieces: &[Piece], start_x: f32, t: &TabCtx<'_>) -> (Vec<f32>, f32) {
         xs.push(x);
         match p.kind {
             Kind::Tab => {
-                let (stop, al) = next_stop(t, x);
+                let (stop, al) = stop_of(t, p, x);
                 let mut seg = 0.0;
                 let mut dec = None;
                 for q in &pieces[i + 1..] {
@@ -3241,6 +3311,7 @@ mod tests {
             default: 36.0,
             hanging_at: None,
             right_edge: f32::INFINITY,
+            aligned: Vec::new(),
         };
         assert_eq!(next_stop(&t, 0.0).0, 36.0);
         assert_eq!(next_stop(&t, 36.0).0, 72.0);
@@ -3254,6 +3325,7 @@ mod tests {
             default: 36.0,
             hanging_at: Some(18.0),
             right_edge: f32::INFINITY,
+            aligned: Vec::new(),
         };
         assert_eq!(next_stop(&t, 0.0), (18.0, TabAlign::Left));
         assert_eq!(next_stop(&t, 20.0), (100.0, TabAlign::Right));
@@ -3262,6 +3334,7 @@ mod tests {
         // A right stop past the right indent aligns at the indent, keeping its leader.
         let t = TabCtx {
             right_edge: 90.0,
+            aligned: Vec::new(),
             ..t
         };
         assert_eq!(next_stop(&t, 20.0), (90.0, TabAlign::Right));

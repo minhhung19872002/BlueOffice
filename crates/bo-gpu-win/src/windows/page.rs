@@ -725,7 +725,7 @@ impl Device {
     }
 
     #[allow(clippy::chunks_exact_to_as_chunks)] // `as_chunks` exceeds the workspace MSRV.
-    fn bitmap(&self, image: &Bitmap) -> Result<ID2D1Bitmap1, String> {
+    fn bitmap(&self, image: Bitmap) -> Result<ID2D1Bitmap1, String> {
         let len = (image.width as usize)
             .checked_mul(image.height as usize)
             .and_then(|n| n.checked_mul(4))
@@ -734,7 +734,7 @@ impl Device {
             return Err("invalid image".into());
         }
         // Premultiplied RGBA → BGRA, the format Direct2D bitmaps support everywhere.
-        let mut bgra = image.pixels.clone();
+        let mut bgra = image.pixels;
         for px in bgra.chunks_exact_mut(4) {
             px.swap(0, 2);
         }
@@ -1397,7 +1397,7 @@ impl Device {
                             if prep.image_bytes > MAX_IMAGE_BYTES {
                                 return Err("pictures too large".into());
                             }
-                            self.bitmap(&b).ok()
+                            self.bitmap(b).ok()
                         }
                         None => None,
                     };

@@ -3061,6 +3061,14 @@ impl ReaderWindow {
             return false;
         }
         self.prepare_extra();
+        if !matches!(self.tool, Tool::Hand | Tool::Select)
+            || (self.profile.is_none() && self.ribbon_tab == 1)
+        {
+            // A comment is likely next.
+            if let Some(v) = self.view() {
+                v.doc().warm_edit();
+            }
+        }
         let animating = self.view4_animating() | self.step_smooth();
         let pages_panel = self.panel_open() == Some(Panel::Pages);
         let panel = self.panel_rect;

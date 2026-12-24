@@ -166,6 +166,14 @@ fn save_recent(app: &str, list: &[std::path::PathBuf]) {
 /// Open the PDFs named on the command line and run the window (BlueEditor when `editor`).
 pub fn run(editor: bool) -> Result<(), String> {
     boot_step("start");
+    // The graphics driver loads (0.3 s) while the file is opened. The device is kept until the
+    // window has its own: Direct2D objects stay on the thread that made them.
+    let (ready, wait) = std::sync::mpsc::channel::<()>();
+    std::thread::spawn(move || {
+        let device = Device::new();
+        let _ = wait.recv();
+        drop(device);
+    });
     register_fonts();
     let locale = std::env::var("BLUEOFFICE_LOCALE").unwrap_or_else(|_| "en-US".into());
     let mut window: Box<dyn PdfWindow> = if editor {
@@ -229,6 +237,7 @@ pub fn run(editor: bool) -> Result<(), String> {
             devmodes: HashMap::new(),
             speech: speech::Speech::default(),
             rough: false,
+            warm: Some(ready),
         }),
     )
 }
@@ -442,6 +451,8 @@ struct Shell {
     speech: speech::Speech,
     /// Page text is drawn without smoothed edges (Setup Assistant).
     rough: bool,
+    /// Keeps the driver loaded by the start-up thread until the window's device exists.
+    warm: Option<std::sync::mpsc::Sender<()>>,
 }
 
 struct PendingInput {
@@ -992,6 +1003,7 @@ impl Handler for Shell {
         boot_step("window");
         let device = Device::new()?;
         mem_step("device");
+        self.warm = None;
         boot_step("device");
         if let Err(e) = device.update_window_monitor(hwnd) {
             eprintln!("monitor text settings: {e}");

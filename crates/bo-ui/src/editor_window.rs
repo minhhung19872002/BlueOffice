@@ -2161,6 +2161,9 @@ impl EditorWindow {
         let tint = (!self.x.plain_fields).then(|| self.r.tint20());
         if let Some(v) = self.r.view_mut() {
             v.set_field_tint(tint);
+            if self.tool.is_some() {
+                v.doc().warm_edit();
+            }
         }
         if self.organize_on() {
             if let Some(v) = self.r.view_mut() {

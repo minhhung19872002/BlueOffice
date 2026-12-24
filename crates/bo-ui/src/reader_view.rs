@@ -1075,6 +1075,12 @@ impl ReaderView {
                 more = true;
                 break;
             }
+            // A neighbour waits for its large pictures (decoded aside) instead of holding the
+            // frame.
+            if n >= visible.len() && !self.cache.contains_key(&i) && self.doc.pictures_pending(i) {
+                more = true;
+                continue;
+            }
             if !self.ensure(i) {
                 continue;
             }

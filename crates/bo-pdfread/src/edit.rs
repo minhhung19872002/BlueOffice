@@ -224,6 +224,8 @@ impl PdfDocument {
 
     /// Remember `id`'s current value in the open step before it changes.
     pub(crate) fn touch(&mut self, id: ObjectId) {
+        // A picture being decoded ahead may be the one that changes.
+        self.images.pending.clear();
         if let Some(step) = self.edit.open.as_mut() {
             // Only the first change in a step clones the old value (typing touches the page
             // stream on every key).

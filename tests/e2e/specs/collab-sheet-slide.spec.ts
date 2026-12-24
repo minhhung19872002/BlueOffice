@@ -66,6 +66,61 @@ test('two users edit one .xlsx: cell formulas sync live and save', async ({ brow
   await b.context.close();
 });
 
+test('two users draw on one sheet at once: both shapes stay', async ({ browser }) => {
+  const fileId = await createFromCorpus('sheet/sst-1.xlsx', 'Hai hình.xlsx');
+  const a = await openAs(browser, 'u1', fileId);
+  const b = await openAs(browser, 'u2', fileId);
+  const draw = async (p: typeof a, shape: string, x: number) => {
+    await p.page.setViewportSize({ width: 1900, height: 900 });
+    await p.frame.locator('[role="tab"][data-tab="insert"]').click();
+    await p.frame.getByTestId('insert.shapes-menu').first().click();
+    await p.frame.locator(`[data-command="insert.shape.${shape}"]`).first().click();
+    await expect(p.frame.getByTestId('shape-drawing')).toBeVisible();
+    const c = (await p.frame.getByTestId('sheet-canvas').boundingBox())!;
+    await p.page.mouse.move(c.x + x, c.y + 200);
+    await p.page.mouse.down();
+    await p.page.mouse.move(c.x + x + 60, c.y + 240);
+    await p.page.mouse.move(c.x + x + 120, c.y + 280);
+    return { x: c.x + x + 60, y: c.y + 240 };
+  };
+  for (const p of [a, b]) {
+    await expect(p.frame.getByTestId('sheet-canvas')).toHaveAttribute('data-rendered', /\d+/);
+  }
+  // The room is quiet for long enough to share shapes one by one (shapeMode.ts).
+  await a.page.waitForTimeout(10_000);
+  const atA = await draw(a, 'ellipse', 500);
+  const atB = await draw(b, 'rect', 800);
+  await Promise.all([a.page.mouse.up(), b.page.mouse.up()]);
+  // Each has the other's shape: it can be selected where it was drawn.
+  for (const [p, at] of [
+    [a, atB],
+    [b, atA],
+  ] as const) {
+    await expect(p.frame.getByTestId('shape-selection')).toHaveCount(1);
+    await p.page.waitForTimeout(1500);
+    await p.page.mouse.click(at.x, at.y);
+    await expect
+      .poll(async () => {
+        const s = (await p.frame.getByTestId('shape-selection').boundingBox())!;
+        return Math.abs(s.x + s.width / 2 - at.x) < 4;
+      })
+      .toBe(true);
+  }
+  await expect(hostCommand(a, 'save')).resolves.toEqual({ saved: true });
+  await expect.poll(async () => (await fileState(fileId)).versions.length).toBe(2);
+  const v = (await fileState(fileId)).versions.at(-1)!;
+  const drawing = zipEntry(
+    Buffer.from(v.content, 'base64'),
+    'xl/drawings/drawing1.xml',
+  )!.toString();
+  // ECMA-376 Part 1, §20.1.9.18 prstGeom.
+  expect(drawing.match(/<a:prstGeom prst="(ellipse|rect)"/g)).toHaveLength(2);
+  expect(a.errors).toEqual([]);
+  expect(b.errors).toEqual([]);
+  await a.context.close();
+  await b.context.close();
+});
+
 test('two users edit one .pptx: a moved shape moves for the other user', async ({ browser }) => {
   const fileId = await createFromCorpus('slide/slide-text-bullets.pptx', 'Trình chiếu.pptx');
   const a = await openAs(browser, 'u1', fileId);

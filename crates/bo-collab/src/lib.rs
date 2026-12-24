@@ -110,6 +110,9 @@ pub struct Presence {
     /// Selected slide object, e.g. `"s1/shape3"`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shape: Option<String>,
+    /// What this build can do that earlier ones cannot (`packages/collab/src/shapeMode.ts`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub caps: Vec<String>,
 }
 
 /// A run of the body text with its attributes (Quill-style delta op);

@@ -2178,6 +2178,15 @@ export interface SheetHost {
   collabLocal?(): Promise<SheetCollabChange>;
   /** Applies a replica change (`WasmCollab.takeRemote`). */
   collabApply?(change: string): Promise<WorkbookInfo>;
+  /**
+   * The mode shapes are shared in (`SheetEngine::collab_sync`): the change to publish, whether
+   * this workbook changed, and how many sheet entries of older builds have come in.
+   */
+  collabSync?(
+    old: boolean,
+    leader: boolean,
+    settled: boolean,
+  ): Promise<{ change: SheetCollabChange; shown: boolean; foreign: number }>;
   collabStop?(): Promise<void>;
   /**
    * Live collaboration: publish this user's selection (sheet name + A1 range) as
@@ -2216,6 +2225,7 @@ export type SheetMethod =
   | 'collabStart'
   | 'collabLocal'
   | 'collabApply'
+  | 'collabSync'
   | 'collabStop'
   | 'glyphs';
 
@@ -2320,6 +2330,14 @@ export class RpcSheetHost implements SheetHost {
   }
   collabApply(change: string) {
     return this.call<WorkbookInfo>('collabApply', change);
+  }
+  collabSync(old: boolean, leader: boolean, settled: boolean) {
+    return this.call<{ change: SheetCollabChange; shown: boolean; foreign: number }>(
+      'collabSync',
+      old,
+      leader,
+      settled,
+    );
   }
   collabStop() {
     return this.call<void>('collabStop');

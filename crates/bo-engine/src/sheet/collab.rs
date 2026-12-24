@@ -32,7 +32,8 @@
 //!   titles of `sh:<sheet>` likewise in `sha:<sheet>`, placed after the
 //!   structural changes of the same update); **charts** `ch:<sheet>:<i>` and **pivot
 //!   tables** `pv:<sheet>:<i>` (+ caches `pc:<i>`) last writer wins per
-//!   object; defined names `wb`.
+//!   object; defined names `wb`; **shapes and pictures** one entry each, `so:`, while everybody
+//!   in the room can merge them ([`shapes`]).
 //! * **Pictures in cells** ([MS-XLSX] §2.3.6.1.10 `_localImage`): the cell entry
 //!   names the picture (`im`), its bytes travel once in `blobs` under its
 //!   `cellimg:` id. **Workbook settings** (one key each, [`wb_entries`]): theme
@@ -54,6 +55,8 @@ use bo_model::sheet::{
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+mod shapes;
 
 // ---------------------------------------------------------------------------
 // Axis
@@ -438,6 +441,9 @@ fn intern_style(st: &mut Stylesheet, json: &str) -> u32 {
 struct SheetEntry {
     o: f64,
     w: Worksheet,
+    /// Written by a build that shares shapes one by one, in this epoch ([`shapes`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    m: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -502,6 +508,7 @@ fn restore_placed(ws: &mut Worksheet, b: &Worksheet) {
     ws.slicers.clone_from(&b.slicers);
     ws.timelines.clone_from(&b.timelines);
     ws.diagrams.clone_from(&b.diagrams);
+    ws.shape_groups.clone_from(&b.shape_groups);
     ws.scenarios.clone_from(&b.scenarios);
     ws.page_setup
         .row_breaks
@@ -529,7 +536,10 @@ fn ph(i: usize) -> String {
 /// Last model values per sheet (cheap equality before serializing).
 #[derive(Debug, Clone, Default)]
 struct Seen {
+    /// Without its shapes, which are in the next two.
     bare: Option<Worksheet>,
+    shapes: Option<Vec<bo_model::sheet::SheetShapeGroup>>,
+    entries: shapes::Entries,
     rows: Option<BTreeMap<u32, RowInfo>>,
     cols: Option<Vec<ColInfo>>,
     merges: Option<Vec<CellRange>>,
@@ -571,6 +581,7 @@ pub(crate) struct SheetCollab {
     /// Fingerprints of the preserved parts every replica has, by part name.
     parts: HashMap<String, (usize, u64)>,
     pub pending: Vec<LocalStruct>,
+    shapes: shapes::ShapeState,
 }
 
 fn cell_key(sk: &str, r: &str, c: &str) -> String {
@@ -931,6 +942,9 @@ impl SheetCollab {
         let live: BTreeSet<&String> = keys.iter().collect();
         for k in keys_with(&self.meta, "sh:") {
             if !live.contains(&k[3..].to_owned()) {
+                for so in keys_with(&self.meta, &format!("so:{}:", &k[3..])) {
+                    put(&mut self.meta, &mut out, so, None);
+                }
                 put(&mut self.meta, &mut out, k, None);
             }
         }
@@ -938,13 +952,18 @@ impl SheetCollab {
         for (si, ws) in wb.sheets.iter().enumerate() {
             let sk = keys[si].clone();
             let mut seen = self.seen.remove(&sk).unwrap_or_default();
-            let b = bare(ws);
-            if seen.bare.as_ref() != Some(&b) || known[si] != Some(ords[si]) {
+            let mut b = bare(ws);
+            b.shape_groups.clear();
+            // While everybody merges shapes a change of one is not one of the sheet.
+            let shapes_too = !self.epoch().open && seen.shapes.as_ref() != Some(&ws.shape_groups);
+            if seen.bare.as_ref() != Some(&b) || known[si] != Some(ords[si]) || shapes_too {
                 let j = serde_json::to_string(&SheetEntry {
                     o: ords[si],
-                    w: b.clone(),
+                    w: bare(ws),
+                    m: Some(self.epoch().n),
                 })
                 .ok();
+                self.copied(&sk, &ws.shape_groups);
                 put(&mut self.meta, &mut out, format!("sh:{sk}"), j);
                 let (ra, ca) = (self.axis(&sk, true), self.axis(&sk, false));
                 let mut at = BareAt::of(ws, &ra, &ca);
@@ -965,6 +984,7 @@ impl SheetCollab {
                 put(&mut self.meta, &mut out, format!("sha:{sk}"), j);
                 seen.bare = Some(b);
             }
+            self.share_shapes(&sk, ws, &mut seen, &mut out);
             let (ra, ca) = (self.axis(&sk, true), self.axis(&sk, false));
             let mut rmemo: HashMap<u32, String> = HashMap::new();
             let mut cmemo: HashMap<u32, String> = HashMap::new();
@@ -1517,9 +1537,14 @@ impl SheetEngine {
     /// What the local edits since the last call changed (call after every
     /// mutating command while collaborating).
     pub fn collab_local(&mut self) -> Result<CollabChange> {
-        let wb = self.wb.as_deref().ok_or(EngineError::NoDocument)?;
+        let wb = self.wb.as_deref_mut().ok_or(EngineError::NoDocument)?;
         Ok(match self.collab.as_mut() {
-            Some(c) => c.local_change(wb, false),
+            Some(c) => {
+                if !c.joining {
+                    c.name_new_shapes(wb);
+                }
+                c.local_change(wb, false)
+            }
             None => CollabChange::default(),
         })
     }
@@ -1631,6 +1656,8 @@ impl SheetEngine {
             c.joining = false;
         }
         // Sheets: add, delete, reorder, bare properties.
+        c.copies_came(change, joining);
+        let open = c.epoch().open;
         let shared = shared_sheets(&c.meta);
         let cur_keys = c.sheet_keys(wb, false);
         let mut by_key: BTreeMap<String, Worksheet> = cur_keys
@@ -1643,7 +1670,11 @@ impl SheetEngine {
         for (sk, e) in &shared {
             let mut ws = if let Some(ws) = by_key.remove(sk) {
                 if joining || touched_sheets.contains(sk) {
-                    merge_bare(&ws, e.w.clone())
+                    let mut new = merge_bare(&ws, e.w.clone());
+                    if open {
+                        new.shape_groups = ws.shape_groups;
+                    }
+                    new
                 } else {
                     ws
                 }
@@ -1830,6 +1861,10 @@ impl SheetEngine {
             }
             let ws = &mut wb.sheets[si];
             let any = rebuild_all && (joining || structural.contains(sk));
+            if any || hit("so") || hit("sh") || change.meta.contains_key("soe") {
+                c.show_shapes(sk, ws);
+                c.shapes_shown(sk, ws);
+            }
             if any || hit("rp") {
                 ws.rows = keys_with(&c.meta, &format!("rp:{sk}:"))
                     .into_iter()
@@ -2011,8 +2046,10 @@ impl SheetEngine {
                 .collect();
             wb.pivot_caches = caches;
         }
-        // Everything now shown counts as shared.
+        // Everything now shown counts as shared; the copies of the shapes are the ones that came.
+        let base = c.copies();
         let _ = c.local_change(wb, false);
+        c.set_copies(base);
         // Recalculate (structure may have changed: rebuild) and redraw.
         let wb = self.wb.as_deref_mut().ok_or(EngineError::NoDocument)?;
         if joining || !structural.is_empty() || !touched_sheets.is_empty() {

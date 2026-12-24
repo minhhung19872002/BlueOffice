@@ -14,6 +14,28 @@ features added after Phase 6. How the shared state is laid out:
   `meta`, the rest of each sheet (`sh:<sheet>`: views, page setup, notes, threaded
   comments, form controls, sparklines, slicers, timelines, SmartArt, scenarios …) last
   writer wins per sheet, workbook settings one key each, binary parts in `blobs`.
+  **Shapes and pictures** (`sheet/collab/shapes.rs`, `packages/collab/src/shapeMode.ts`):
+  * `soe` = `{"n": epoch, "open": bool}`, the mode of the room;
+  * `so:<sheet>:<epoch>:<key>` = one shape `{g, a, t, im}`: the object without picture bytes, row /
+    column ids of its anchor cells, `[part name, blob name]` of its pictures; `null` = deleted;
+  * `blobs` `cellimg:so-<length>-<hash>`: the pictures, once (the prefix is the one builds before
+    this take for a picture kept aside; an unknown name would end up in their saved file);
+  * `sh:<sheet>`.`m` = epoch, set by every build that knows these keys.
+
+  Open room (everybody announces `caps: ["shapes"]` in the presence): `so:` is the truth, the
+  shapes in `sh:` a copy one client repairs when the room is quiet. An older build present, or an
+  `sh:` without `m`: one client (lowest id that may edit) completes `sh:` and closes the room;
+  `sh:` is then the truth, last writer wins, and `so:` only notes the changes of newer builds until
+  that client has carried them over. 40 s after the last sign of an older build it opens a new
+  epoch. Entries written offline under an older epoch survive the clean-up as concurrent
+  changes and are applied: added shapes stay, deleted ones go. Mode changes are not undoable.
+
+  Limits: an edit of a shape made before a mode change can no longer be undone after it (the step
+  does nothing; shapes of others are never touched). For the few seconds until the room settles
+  after an older build joined, a shape it had not known is put back if its sheet comes without
+  any of the shapes new to it: it cannot be told whether it deleted them or had not got them yet.
+  If the client that changed the mode leaves in those seconds, the next one applies the notes as
+  they were written, over what the older build did to these shapes meanwhile.
 * **BlueSlide** (`crates/bo-engine/src/slide_edit/collab.rs`): one `slides` entry per
   slide, one `shapes` entry per top-level object, notes text as a nested text, masters /
   layouts / themes / presentation parts in `meta`, package parts in `blobs`.
@@ -58,6 +80,7 @@ path is given; E2E = `tests/e2e/specs/`.
 | Feature | Synced? | How | Test |
 | --- | --- | --- | --- |
 | Values, formulas (refs by row/column id), formats, row/column insert & delete, sizes, merges, sheets | yes | `cells`, `fm:`, `ra:/rd:/ca:/cd:`, `rp:/cp:`, `mg:`, `sh:` | `collab_sheet.rs` |
+| Shapes, pictures, groups (add, move, format, order, delete) at once | yes, while everybody runs a build that merges them; else last writer wins per sheet | `so:` / `soe` | `collab_shapes.rs`, `packages/collab/test/shape-mode.test.ts` |
 | Conditional formats, data validation, charts, pivots, defined names, AutoFilter, tables, print area | yes | `cf:/dv:/ch:/pv:/pc:/wb/sha:` | `collab_sheet.rs` (`*_during_a_row_insert_follows_the_rows`) |
 | Sparklines, form controls, slicers, timelines, scenarios, page breaks | yes | `sh:<sheet>` (+ placement kept on row/column changes) | `collab_sheet.rs` `controls_and_sparklines_shift_once_with_a_row_insert_from_the_same_peer` |
 | SmartArt in a sheet | yes | `SheetDiagram` (rebuilt XML) in `sh:<sheet>` | generic `sh:` path (`collab_sheet.rs`) |

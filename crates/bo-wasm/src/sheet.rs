@@ -241,6 +241,19 @@ impl WasmSheet {
         self.inner.collab_apply_json(json).map_err(err)
     }
 
+    /// The mode shapes are shared in (`SheetEngine::collab_sync_json`).
+    #[wasm_bindgen(js_name = collabSync)]
+    pub fn collab_sync(
+        &mut self,
+        old: bool,
+        leader: bool,
+        settled: bool,
+    ) -> Result<String, JsError> {
+        self.inner
+            .collab_sync_json(old, leader, settled)
+            .map_err(err)
+    }
+
     /// Leaves the collaboration session; local editing continues.
     #[wasm_bindgen(js_name = collabStop)]
     pub fn collab_stop(&mut self) {

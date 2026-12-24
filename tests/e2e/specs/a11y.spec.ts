@@ -170,7 +170,8 @@ async function themes(page: Page, app: string, extra: () => Promise<void>) {
 test('BlueDoc: start screen, ribbon, File screen, dialogs, task panes, themes', async ({
   page,
 }) => {
-  test.setTimeout(240_000);
+  // Over 4 minutes while other builds load the machine.
+  test.setTimeout(600_000);
   await page.goto('/doc');
   await expect(page.getByTestId('new-document')).toBeVisible();
   await scan(page, 'start screen');

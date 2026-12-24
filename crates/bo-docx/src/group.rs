@@ -156,9 +156,94 @@ fn w_paragraph(p: &XmlElement) -> String {
     out
 }
 
-/// A shape, picture or group of a `dsp:spTree`.
+/// A shape, picture, chart or group of a `dsp:spTree`.
 fn is_node(el: &XmlElement) -> bool {
-    matches!(el.local(), "sp" | "pic" | "grpSp")
+    matches!(el.local(), "sp" | "pic" | "grpSp" | "graphicFrame")
+}
+
+/// The `a:xfrm` of a node (§20.1.7.6; a frame has its own).
+fn xfrm_of(el: &XmlElement) -> Option<&XmlElement> {
+    kid(el, "xfrm").or_else(|| {
+        kid(el, "spPr")
+            .or_else(|| kid(el, "grpSpPr"))
+            .and_then(|p| kid(p, "xfrm"))
+    })
+}
+
+/// `r:id` of the chart (§21.2.2.27 chart) a graphic frame shows; `None` for other frames.
+fn chart_of(el: &XmlElement) -> Option<&str> {
+    let c = kid(kid(kid(el, "graphic")?, "graphicData")?, "chart")?;
+    (!c.name.starts_with("cx:"))
+        .then(|| c.attr("r:id"))
+        .flatten()
+}
+
+/// `a:graphic` with the chart of relationship `rid` (in a group's media: its part name).
+fn chart_graphic(rid: &str) -> String {
+    let uri = bo_model::chart_part::URI_CHART;
+    format!(
+        "<a:graphic><a:graphicData uri=\"{uri}\"><c:chart xmlns:c=\"{uri}\" xmlns:r=\"{R_NS}\" r:id=\"{}\"/></a:graphicData></a:graphic>",
+        esc(rid)
+    )
+}
+
+/// Position and size of a frame as `name` (§20.1.7.6 xfrm).
+fn frame_xfrm(name: &str, (x, y): (i64, i64), (cx, cy): (i64, i64)) -> String {
+    format!("<{name}><a:off x=\"{x}\" y=\"{y}\"/><a:ext cx=\"{cx}\" cy=\"{cy}\"/></{name}>")
+}
+
+/// The chart part `part` as a node of a shape tree.
+fn chart_node(
+    part: &str,
+    name: &str,
+    descr: &str,
+    at: (i64, i64),
+    ext: (i64, i64),
+    n: u32,
+) -> String {
+    format!(
+        "<dsp:graphicFrame><dsp:nvGraphicFramePr><dsp:cNvPr id=\"{n}\" name=\"{name}\"{descr}/><dsp:cNvGraphicFramePr/></dsp:nvGraphicFramePr>{}{}</dsp:graphicFrame>",
+        frame_xfrm("dsp:xfrm", at, ext),
+        chart_graphic(part)
+    )
+}
+
+/// A chart part and its size in EMU.
+pub type ChartSize = (String, (i64, i64));
+
+/// Chart parts in a group's media with their sizes in EMU, and the media with every chart as a
+/// picture of the same name: what draws the shape tree draws pictures, the caller draws the
+/// charts. `None` when the group holds no chart.
+#[must_use]
+pub fn charts_as_pictures(drawing: &[u8]) -> Option<(Vec<u8>, Vec<ChartSize>)> {
+    fn walk(el: &mut XmlElement, out: &mut Vec<ChartSize>) {
+        for c in &mut el.children {
+            let XmlNode::Element(e) = c else { continue };
+            if e.local() != "graphicFrame" {
+                walk(e, out);
+                continue;
+            }
+            let Some(part) = chart_of(e).map(str::to_owned) else {
+                continue;
+            };
+            let x = xfrm_of(e);
+            let at = pair(x.and_then(|x| kid(x, "off")), "x", "y").unwrap_or((0, 0));
+            let ext = pair(x.and_then(|x| kid(x, "ext")), "cx", "cy").unwrap_or((0, 0));
+            let xml = format!(
+                "<dsp:pic><dsp:nvPicPr><dsp:cNvPr id=\"1\" name=\"\"/><dsp:cNvPicPr/></dsp:nvPicPr><dsp:blipFill><a:blip xmlns:r=\"{R_NS}\" r:embed=\"{}\"/><a:stretch><a:fillRect/></a:stretch></dsp:blipFill><dsp:spPr>{}<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></dsp:spPr></dsp:pic>",
+                esc(&part),
+                frame_xfrm("a:xfrm", at, ext)
+            );
+            if let Ok(pic) = bo_drawingml::dom::parse(xml.as_bytes(), "/chart.xml") {
+                *e = pic;
+                out.push((part, ext));
+            }
+        }
+    }
+    let mut root = bo_drawingml::dom::parse(drawing, "/group.xml").ok()?;
+    let mut charts = Vec::new();
+    walk(&mut root, &mut charts);
+    (!charts.is_empty()).then(|| (xml_of(&root).into_bytes(), charts))
 }
 
 /// `descr="…"` of a picture's alternative text (§19.3.1.12 cNvPr).
@@ -199,6 +284,22 @@ fn w_node(el: &XmlElement, id: &mut u32, blip: &mut dyn FnMut(&str) -> Option<St
             }
             out.push_str("</wpg:grpSp>");
             out
+        }
+        // [MS-ODRAWXML] wpg:graphicFrame: cNvPr, cNvFrPr, xfrm, a:graphic.
+        "graphicFrame" => {
+            let x = xfrm_of(el);
+            let at = pair(x.and_then(|x| kid(x, "off")), "x", "y").unwrap_or((0, 0));
+            let ext = pair(x.and_then(|x| kid(x, "ext")), "cx", "cy").unwrap_or((0, 0));
+            let Some(rid) = chart_of(el).and_then(&mut *blip) else {
+                return String::new();
+            };
+            format!(
+                "<wpg:graphicFrame><wpg:cNvPr id=\"{me}\" name=\"{}\"{}/><wpg:cNvFrPr/>{}{}</wpg:graphicFrame>",
+                name("nvGraphicFramePr", "Chart"),
+                descr(kid(el, "nvGraphicFramePr").and_then(|n| kid(n, "cNvPr"))),
+                frame_xfrm("wpg:xfrm", at, ext),
+                chart_graphic(&rid)
+            )
         }
         // §20.2.2.5 pic: nvPicPr, blipFill, spPr.
         "pic" => {
@@ -413,6 +514,21 @@ fn d_node(
             out.push_str("</dsp:sp>");
             Some(out)
         }
+        "graphicFrame" => {
+            let x = xfrm_of(el)?;
+            let part = blip(chart_of(el)?)?;
+            if !bo_model::chart_part::is_chart_name(&part) {
+                return None;
+            }
+            Some(chart_node(
+                &part,
+                &name,
+                &descr(kid(el, "cNvPr")),
+                pair(kid(x, "off"), "x", "y")?,
+                pair(kid(x, "ext"), "cx", "cy")?,
+                me,
+            ))
+        }
         "pic" => {
             let nv = kid(el, "nvPicPr").and_then(|n| kid(n, "cNvPr"));
             let own = own_name(nv).map_or_else(String::new, |n| esc(&n));
@@ -543,7 +659,7 @@ fn text_xml(blocks: &[Block]) -> Option<String> {
 /// The shape tree (media of a [`bo_model::diagram::group_name`]) of a group of `size` EMU holding
 /// `items`: shapes, text boxes and groups with their left and top in the group, bottom one first.
 /// `None` when one of them has no place in a group: WordArt drawn along a path, a linked text box,
-/// a text box holding a table, a chart, a diagram, an embedded object. `media` gives the shape tree of a group.
+/// a text box holding a table, an extended chart, a diagram, an embedded object. `media` gives the shape tree of a group.
 #[must_use]
 pub fn group_shapes(
     items: &[(Image, (i64, i64))],
@@ -556,6 +672,19 @@ pub fn group_shapes(
         let ext = (img.width.0, img.height.0);
         let name = img.label.as_ref().map_or("", |l| l.name.as_str());
         let Some(s) = &img.shape else {
+            if bo_model::chart_part::is_chart_name(&img.media) {
+                if bo_model::chart_part::is_chartex_xml(&media(&img.media)?) {
+                    return None;
+                }
+                n += 1;
+                let descr = if img.description.is_empty() {
+                    String::new()
+                } else {
+                    format!(" descr=\"{}\"", esc(&img.description))
+                };
+                body.push_str(&chart_node(&img.media, &esc(name), &descr, *at, ext, n));
+                continue;
+            }
             if !bo_model::diagram::is_group_name(&img.media) {
                 n += 1;
                 body.push_str(&picture_node(img, *at, n)?);
@@ -757,12 +886,14 @@ pub fn ungroup_shapes(
     for el in tree.elements().filter(|c| is_node(c)) {
         let nested = el.local() == "grpSp";
         let picture = el.local() == "pic";
-        let (pr, nv) = match el.local() {
-            "grpSp" => ("grpSpPr", "nvGrpSpPr"),
-            "pic" => ("spPr", "nvPicPr"),
-            _ => ("spPr", "nvSpPr"),
+        let chart = el.local() == "graphicFrame";
+        let nv = match el.local() {
+            "grpSp" => "nvGrpSpPr",
+            "pic" => "nvPicPr",
+            "graphicFrame" => "nvGraphicFramePr",
+            _ => "nvSpPr",
         };
-        let x = kid(el, pr).and_then(|p| kid(p, "xfrm"))?;
+        let x = xfrm_of(el)?;
         let (ox, oy) = pair(kid(x, "off"), "x", "y")?;
         let (cx, cy) = pair(kid(x, "ext"), "cx", "cy")?;
         let scale = |v: i64, k: f64| (v as f64 * k).round() as i64;
@@ -788,17 +919,20 @@ pub fn ungroup_shapes(
             let mut body = String::new();
             for c in el.elements().filter(|c| is_node(c)) {
                 let mut c = c.clone();
-                let cpr = kid(&c, "spPr").or_else(|| kid(&c, "grpSpPr"));
-                let off = pair(
-                    cpr.and_then(|p| kid(p, "xfrm")).and_then(|x| kid(x, "off")),
-                    "x",
-                    "y",
-                )?;
+                let off = pair(xfrm_of(&c).and_then(|x| kid(x, "off")), "x", "y")?;
                 place(&mut c, (off.0 - dx, off.1 - dy));
                 body.push_str(&xml_of(&c));
             }
             let space = child_space(el).unwrap_or((cx, cy));
             Some(drawing_xml(&group_xfrm((0, 0), ext, space), &body).into_bytes())
+        } else if chart {
+            chart_of(el)?.clone_into(&mut image.media);
+            kid(el, nv)
+                .and_then(|n| kid(n, "cNvPr"))
+                .and_then(|c| c.attr("descr"))
+                .unwrap_or_default()
+                .clone_into(&mut image.description);
+            None
         } else if picture {
             let p = crate::picture::props_of(el);
             image.media = p.embed?;

@@ -339,6 +339,9 @@ test('Mailings first and last record previews', async ({ page }) => {
   await page.getByTestId('new-document').click();
   await expect(page.getByTestId('caret')).toBeVisible();
   await page.getByRole('tab', { name: 'Mailings', exact: true }).click();
+  // Without a recipient list there are no merge fields to highlight.
+  const highlight = page.locator('[data-command="mailings.highlightFields"]').first();
+  await expect(highlight).toHaveAttribute('aria-disabled', 'true');
   const chooser = page.waitForEvent('filechooser');
   await page.locator('[data-command="mailings.selectRecipients"]').first().click();
   await (
@@ -348,6 +351,7 @@ test('Mailings first and last record previews', async ({ page }) => {
     mimeType: 'text/csv',
     buffer: Buffer.from('Name\nAlice\nBob\nCarol\n'),
   });
+  await expect(highlight).toHaveAttribute('aria-disabled', 'false');
   await page.getByTestId('merge-field').filter({ hasText: 'Name' }).click();
   const record = page.getByTestId('merge-record');
   await page.locator('[data-command="mailings.lastRecord"]').first().click();
@@ -864,6 +868,10 @@ test('Table styles and style options restyle the table', async ({ page }) => {
   const before = await shot();
   await page.getByTestId('table-styles').click();
   await expect(page.locator('[data-table-look]')).toHaveCount(8);
+  await expect(page.locator('[data-table-look]').first()).toHaveAttribute(
+    'data-table-look',
+    'grid',
+  );
   await page.locator('[data-table-look="gridBlue"]').click();
   await expect.poll(async () => (await shot()).equals(before)).toBe(false);
   const blue = await shot();
@@ -1650,7 +1658,7 @@ test('Remove TOC and delete all comments', async ({ page }) => {
   for (const text of ['First', 'Second']) {
     await page.locator('canvas').first().focus();
     await page.keyboard.press('Control+a');
-    await page.locator('[data-command="review.newComment"]').first().click();
+    await runDocCommand(page, 'review.newComment');
     await page.getByTestId('comment-input').fill(text);
     await page.getByTestId('comment-add').click();
   }
@@ -1658,7 +1666,7 @@ test('Remove TOC and delete all comments', async ({ page }) => {
   await runDocCommand(page, 'review.deleteAllComments');
   await expect(page.getByTestId('comment')).toHaveCount(0);
   // Nothing left to delete: the button is off, and so is its menu.
-  await expect(page.locator('[data-command="review.deleteComment"]').first()).toHaveAttribute(
+  await expect(await docCommand(page, 'review.deleteComment')).toHaveAttribute(
     'aria-disabled',
     'true',
   );
@@ -2154,17 +2162,17 @@ test('Header & Footer tab moves between stories and sets options', async ({ page
   await page.locator('[data-command="hf.toHeader"]').click();
   await expect(kind).toContainText('Header');
   await page.locator('[data-command="hf.differentFirst"]').click();
-  await expect(kind).toContainText('First page');
+  await expect(kind).toHaveText('First Page Header');
   await page.locator('[data-command="hf.next"]').click();
-  await expect(kind).toContainText('All pages');
+  await expect(kind).toHaveText('Header');
   await page.locator('[data-command="hf.previous"]').click();
-  await expect(kind).toContainText('First page');
+  await expect(kind).toHaveText('First Page Header');
   const top = page.getByTestId('layout-headerTop');
   await top.fill('0.8');
   await top.press('Enter');
   await expect(top).toHaveValue('0.8');
   await page.locator('[data-command="hf.close"]').click();
-  await expect(page.getByTestId('hf-bar')).toHaveCount(0);
+  await expect(page.getByTestId('hf-kind')).toHaveCount(0);
 });
 
 // Ctrl+click on the page picks a second object; pictures group with shapes.

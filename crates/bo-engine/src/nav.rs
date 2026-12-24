@@ -430,7 +430,16 @@ pub fn shape_at(
 pub fn hit_test(layout: &LayoutDocument, page: usize, x: f32, y: f32) -> Option<Pos> {
     let p = layout.pages.get(page)?;
     let mut best: Option<(&Line, f32, f32)> = None;
-    for l in p.lines.iter().filter(|l| body_id(l).is_some()) {
+    // Inside a table only the text of the cell under the point counts (the inner cell of a
+    // table in a cell).
+    let under = |l: &Line| {
+        l.cell
+            .filter(|c| x >= c[0] && x < c[0] + c[2] && y >= c[1] && y < c[1] + c[3])
+            .map(|c| c[2] * c[3])
+    };
+    let lines = || p.lines.iter().filter(|l| body_id(l).is_some());
+    let inner = lines().filter_map(under).min_by(f32::total_cmp);
+    for l in lines().filter(|l| inner.is_none_or(|a| under(l).is_some_and(|b| b <= a + 0.01))) {
         // Vertical text (§17.4.72): measure in the line's own, unrotated frame.
         let (x, y) = l.rotation.map_or((x, y), |r| r.invert(x, y));
         let dy = if y < l.top {
@@ -621,6 +630,7 @@ mod tests {
                 .into(),
             rotation: None,
             clip: None,
+            cell: None,
         }
     }
 

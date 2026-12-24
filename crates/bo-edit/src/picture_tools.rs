@@ -164,6 +164,15 @@ impl Session {
         self.object_target_of(is_shape)
     }
 
+    /// A shape is the selected object (Shape Format is shown); a caret beside it is not enough.
+    pub(crate) fn shape_selected(&self) -> bool {
+        self.selected_object().is_some_and(|sel| {
+            let (a, _) = sel.ordered();
+            self.drawing(a.para, a.offset)
+                .is_some_and(|i| i.shape.is_some())
+        })
+    }
+
     /// (paragraph id, atom index) of the group of shapes at the selection.
     pub(crate) fn group_target(&self) -> Option<(usize, usize)> {
         self.object_target_of(is_group)

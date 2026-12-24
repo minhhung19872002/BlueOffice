@@ -686,9 +686,7 @@ fn apply(
         }
         ShapeStyleCommand::AddText => {
             if sh.text.is_none() {
-                sh.text = Some(vec![bo_model::Block::Paragraph(
-                    bo_model::Paragraph::default(),
-                )]);
+                sh.text = Some(bo_edit::shapes::first_text(sh));
             }
         }
         ShapeStyleCommand::RotateWithShape(on) => {

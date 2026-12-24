@@ -152,6 +152,7 @@ impl Session {
         parts: Vec<(String, Arc<Vec<u8>>)>,
         img: Image,
     ) -> Result<Selection> {
+        self.leave_floating_object();
         self.edit(move |tx, sel| {
             let (a, b) = sel.ordered();
             let at = tx.delete_range(a, b)?;

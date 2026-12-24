@@ -41,6 +41,8 @@ export const RIBBON_CONTEXTS: readonly RibbonContext[] = [
 interface TabLike {
   id: string;
   context?: RibbonContext;
+  /** A higher number (an object was drawn) activates the tab, even in a context that only shows. */
+  occasion?: number;
 }
 
 /** The tab strip: regular tabs in order, then one run of tabs per context (first-seen order). */
@@ -68,6 +70,8 @@ export function arrangeTabs<T extends TabLike>(tabs: readonly T[]): ArrangedTabs
 export interface ContextTracker {
   /** Contexts shown at the previous decision. */
   present: RibbonContext[];
+  /** The last `occasion` of each context (also after it went away). */
+  occasions?: Partial<Record<RibbonContext, number>>;
   /** Last regular (non-contextual) tab that was active: where the ribbon returns. */
   lastPlain: string | null;
 }
@@ -98,7 +102,14 @@ export function decideActiveTab<T extends TabLike>(
 ): ActiveTabDecision {
   const present: RibbonContext[] = [];
   for (const t of tabs) if (t.context && !present.includes(t.context)) present.push(t.context);
-  const appeared = present.find((c) => !tracker.present.includes(c) && autoActivate.includes(c));
+  const occasions = { ...tracker.occasions };
+  for (const t of tabs)
+    if (t.context && t.occasion !== undefined) occasions[t.context] = t.occasion;
+  const appeared = present.find(
+    (c) =>
+      (!tracker.present.includes(c) && autoActivate.includes(c)) ||
+      (occasions[c] ?? 0) > (tracker.occasions?.[c] ?? 0),
+  );
   let value: string | undefined;
   let activated = false;
   const asked = requested === undefined ? undefined : tabs.find((t) => t.id === requested);
@@ -116,5 +127,9 @@ export function decideActiveTab<T extends TabLike>(
   const plainOf = (id: string | undefined) =>
     id !== undefined && tabs.some((t) => t.id === id && !t.context) ? id : null;
   const lastPlain = plainOf(value) ?? plainOf(requested) ?? tracker.lastPlain;
-  return { value, tracker: { present, lastPlain }, activated };
+  return {
+    value,
+    tracker: { present, ...(Object.keys(occasions).length ? { occasions } : {}), lastPlain },
+    activated,
+  };
 }

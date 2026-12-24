@@ -1,4 +1,23 @@
 {
+  "alignTab": {
+    "title": "Alignment Tab",
+    "alignment": "Alignment",
+    "relative": "Align relative to",
+    "leader": "Leader",
+    "Left": "Left",
+    "Center": "Center",
+    "Right": "Right",
+    "margin": "Margin",
+    "indent": "Indent",
+    "none": "None"
+  },
+  "textLink": {
+    "pick": "Click an empty text box to continue the text there. Press Esc to cancel.",
+    "textLinkBox": "This object has no text to continue.",
+    "textLinkEmpty": "Pick an empty text box that is not linked yet.",
+    "textLinkUsed": "This text box already continues in another one.",
+    "textLinkNone": "This text box is not linked."
+  },
   "app": {
     "suite": "BlueOffice",
     "doc": "BlueDoc",
@@ -150,6 +169,9 @@
     "comingLater": "Coming in a later release"
   },
   "commands": {
+    "hf": {
+      "showText": "Show Document Text"
+    },
     "help": {
       "training": "Show training",
       "search": "Help",
@@ -590,6 +612,7 @@
       "paragraphSettings": "Paragraph settings"
     },
     "insert": {
+      "alignTab": "Insert Alignment Tab",
       "styleSeparator": "Style separator",
       "onlineVideo": "Online Video",
       "rect": "Rectangle",
@@ -719,9 +742,9 @@
       "rejectAll": "Reject all",
       "next": "Next change",
       "previous": "Previous change",
-      "viewMarkup": "Every change shown",
-      "viewFinal": "Accepted text, unmarked",
-      "viewOriginal": "Text before changes",
+      "viewMarkup": "All changes",
+      "viewFinal": "No changes shown",
+      "viewOriginal": "Original",
       "pane": "Review pane",
       "newComment": "New comment",
       "deleteComment": "Delete comment",
@@ -739,10 +762,10 @@
       "compare": "Compare with original…",
       "combine": "Combine revisions…",
       "markupMode": "How changes appear",
-      "markupSimple": "Clean, with margin bars",
-      "markupAll": "Every change shown",
-      "markupNone": "Accepted text, unmarked",
-      "markupOriginal": "Text before changes",
+      "markupSimple": "Simple",
+      "markupAll": "All changes",
+      "markupNone": "No changes shown",
+      "markupOriginal": "Original",
       "showMarkup": "Marks to show",
       "markupInsDel": "Added and removed text",
       "markupFormatting": "Formatting edits",
@@ -791,6 +814,7 @@
       "toc": "Table of Contents"
     },
     "mailings": {
+      "highlightFields": "Highlight Merge Fields",
       "checkErrors": "Check for errors",
       "wizard": "Step-by-step merge wizard",
       "matchFields": "Match fields",
@@ -820,6 +844,9 @@
       "recipients": "Select Recipients"
     },
     "table": {
+      "eraser": "Eraser",
+      "gridlines": "View Gridlines",
+      "bordersDialog": "Borders and Shading (table)",
       "borderPainter": "Border painter",
       "insertRowAbove": "Insert row above",
       "insertRowBelow": "Insert row below",
@@ -934,6 +961,7 @@
       "pictureStyles": "Format Picture"
     },
     "shape": {
+      "createLink": "Create or Break Text Box Link",
       "editText": "Edit Text",
       "styleMore": "More Shape Styles"
     }
@@ -4954,6 +4982,21 @@
     }
   },
   "hf": {
+    "tag": {
+      "header": {
+        "default": "Header",
+        "odd": "Odd Page Header",
+        "even": "Even Page Header",
+        "first": "First Page Header"
+      },
+      "footer": {
+        "default": "Footer",
+        "odd": "Odd Page Footer",
+        "even": "Even Page Footer",
+        "first": "First Page Footer"
+      },
+      "section": "-Section {{n}}-"
+    },
     "header": "Header",
     "footer": "Footer",
     "section": "Section {{n}}",
@@ -18589,12 +18632,12 @@
     "label": "Table styles",
     "options": "Table style options",
     "optionNames": {
-      "headerRow": "Header row",
-      "firstColumn": "First column",
-      "totalRow": "Total row",
-      "lastColumn": "Last column",
-      "bandedRows": "Banded rows",
-      "bandedColumns": "Banded columns"
+      "headerRow": "Header Row",
+      "firstColumn": "First Column",
+      "totalRow": "Total Row",
+      "lastColumn": "Last Column",
+      "bandedRows": "Banded Rows",
+      "bandedColumns": "Banded Columns"
     },
     "looks": {
       "plain": "Plain",
@@ -18611,7 +18654,7 @@
     "pen": "Border pen",
     "lineStyle": "Line style",
     "lineWeight": "Line weight",
-    "penColor": "Pen color",
+    "penColor": "Pen Color",
     "borders": "Borders",
     "presets": {
       "bottom": "Bottom border",
@@ -19393,6 +19436,7 @@
     "designIdeas": "Design Suggestions"
   },
   "docRibbon": {
+    "quickParts": "Quick Parts",
     "groups": {
       "documentFormatting": "Document Formatting",
       "pageBackground": "Page Background",
@@ -19553,6 +19597,11 @@
       "reset": "Reset"
     },
     "table": {
+      "viewGridlines": "View Gridlines",
+      "eraser": "Eraser",
+      "applyTo": "Apply to:",
+      "applyTable": "Table",
+      "applyCells": "Cells",
       "shading": "Shading",
       "borders": "Borders",
       "borderStyles": "Border Styles",
@@ -19607,6 +19656,8 @@
       "formula": "Formula"
     },
     "shape": {
+      "createLink": "Create Link",
+      "breakLink": "Break Link",
       "insert": "Insert Shapes",
       "edit": "Change Shape",
       "textBox": "Text Box",
@@ -19645,6 +19696,7 @@
       }
     },
     "hf": {
+      "alignTab": "Insert Alignment Tab",
       "headerTop": "Header from Top:",
       "footerBottom": "Footer from Bottom:",
       "previous": "Previous",
@@ -19664,6 +19716,7 @@
       "link": "Link to Previous",
       "differentFirst": "Different First Page",
       "differentOddEven": "Different Odd & Even Pages",
+      "showText": "Show Document Text",
       "closeGroup": "Close",
       "close": "Close Header and Footer",
       "noStep": "There is no other header or footer that way."
@@ -19674,6 +19727,7 @@
       "fromFile": "Use an Existing List…",
       "editRecipients": "Edit Recipient List",
       "write": "Write & Insert Fields",
+      "highlightFields": "Highlight Merge Fields",
       "addressBlock": "Address Block",
       "greetingLine": "Greeting Line",
       "insertField": "Insert Merge Field",

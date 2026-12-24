@@ -362,6 +362,7 @@ impl Session {
         let old_styles = self.doc.styles.clone();
         let old_numbering = self.doc.numbering.clone();
         let behavior = behavior.to_owned();
+        self.leave_floating_object();
         self.edit(move |tx, sel| {
             if scratch.styles != old_styles {
                 tx.push(Op::Styles {

@@ -30,7 +30,7 @@ export const DEFAULT_LOOK_OPTIONS: LookOptions = {
 
 /**
  * Bluestar's own quick table looks, in gallery order, with the colours of their previews
- * (mirrors `bo_edit::table_tools::LOOKS` / `look_preview`).
+ * (as `bo_edit::table_tools::LOOKS` / `look_preview`; the grid of a new table comes first).
  */
 export const TABLE_LOOKS: {
   id: string;
@@ -39,8 +39,8 @@ export const TABLE_LOOKS: {
   header: string | null;
   band: string | null;
 }[] = [
-  { id: 'plain', border: null, horizontal: false, header: null, band: null },
   { id: 'grid', border: '000000', horizontal: false, header: null, band: null },
+  { id: 'plain', border: null, horizontal: false, header: null, band: null },
   { id: 'gridLight', border: 'BFBFBF', horizontal: false, header: 'F2F2F2', band: null },
   { id: 'listLight', border: '7F7F7F', horizontal: true, header: null, band: 'F2F2F2' },
   { id: 'gridBlue', border: '8FB3DE', horizontal: false, header: 'B9D2EE', band: 'E8F0FA' },

@@ -904,6 +904,8 @@ export function reviewTab(c: DocRibbonContext): RibbonTab {
       },
       {
         id: 'language',
+        // Folds whole before the others lose their labels, as in desktop word processors.
+        collapseFirst: true,
         label: t('ribbon.groups.language'),
         items: [
           split(big('review.translate', 'commands.review.translate', 'slide.translate'), [
@@ -915,6 +917,7 @@ export function reviewTab(c: DocRibbonContext): RibbonTab {
       },
       {
         id: 'comments',
+        collapseFirst: true,
         label: t('ribbon.groups.comments'),
         items: [
           named('review.newComment', 'docRibbon.newComment', 'review.newComment'),
@@ -974,6 +977,7 @@ export function reviewTab(c: DocRibbonContext): RibbonTab {
       },
       {
         id: 'tracking',
+        collapseFirst: true,
         label: t('ribbon.groups.tracking'),
         items: [
           split(big('review.trackChanges', 'docRibbon.trackChanges', 'doc.track'), [

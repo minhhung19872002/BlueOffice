@@ -948,8 +948,38 @@ pub enum Command {
         /// `true` = header, `false` = footer.
         header: bool,
     },
+    /// Create Link: the text of the box anchored at (`para`, `at`) continues in the empty
+    /// box at (`to_para`, `to_at`) ([MS-ODRAWXML] §2.14.2 linkedTxbx).
+    LinkTextBoxes {
+        /// Body paragraph id of the first box's anchor.
+        para: usize,
+        /// Its index-text offset.
+        at: usize,
+        /// Body paragraph id of the empty box's anchor.
+        to_para: usize,
+        /// Its index-text offset.
+        to_at: usize,
+    },
+    /// Break Link: the text no longer continues after the box at (`para`, `at`).
+    BreakTextLink {
+        /// Body paragraph id of the box's anchor.
+        para: usize,
+        /// Its index-text offset.
+        at: usize,
+    },
     /// Close the header/footer editor.
     CloseHeaderFooter,
+    /// Insert an alignment tab (§17.3.3.23 ptab) at the caret.
+    InsertAlignTab {
+        /// Left, centre or right.
+        align: bo_model::TabAlign,
+        /// Relative to the indents instead of the margins.
+        #[serde(default)]
+        indent: bool,
+        /// Leader.
+        #[serde(default)]
+        leader: Option<bo_model::TabLeader>,
+    },
     /// Insert a simple field such as `PAGE` or `NUMPAGES` (§17.16.5.44, §17.16.5.42).
     InsertField {
         /// Field instruction (e.g. `PAGE`).
@@ -1192,6 +1222,30 @@ pub enum Command {
         #[serde(default)]
         immersive: Option<crate::views::Immersive>,
     },
+    /// Table gridlines of the view: borderless cell edges shown dashed, never printed.
+    ShowTableGridlines {
+        /// Shown.
+        on: bool,
+    },
+    /// Shade the merge fields in the view (Mailings › Highlight Merge Fields).
+    HighlightMergeFields {
+        /// Shaded.
+        on: bool,
+    },
+    /// The table line within `reach` of a point (result `rects`: one box without width or
+    /// height, a query of the eraser).
+    TableLineAt {
+        /// 0-based page index.
+        page: usize,
+        /// Points from the page's left edge.
+        x: f32,
+        /// Points from the page's top edge.
+        y: f32,
+        /// Farthest distance in points.
+        reach: f32,
+    },
+    /// Laid-out height of the caret's table row in twips (result `count`; a query).
+    TableRowHeight,
     /// Show or hide formatting marks (¶ · → ↵) in the view's page display lists.
     ShowFormattingMarks {
         /// Show them all (the ¶ button).
@@ -1766,6 +1820,17 @@ impl crate::Engine {
         if let Some((page, x, y)) = click.filter(|_| r.drawing.is_none()) {
             r.drawing = self.drawing_hit(page, x, y);
         }
+        // So does whatever leaves a shape selected (Esc in its text, undo, a new format).
+        if r.drawing.is_none() {
+            if let Some(sel) = self
+                .session
+                .as_ref()
+                .and_then(bo_edit::Session::selected_object)
+            {
+                let (a, _) = sel.ordered();
+                r.drawing = self.drawing_frame(a.para, a.offset);
+            }
+        }
         Ok(r)
     }
 
@@ -2156,6 +2221,12 @@ impl crate::Engine {
                     | Command::InspectFix { .. }
                     | Command::SetViewLayout { .. }
                     | Command::ShowFormattingMarks { .. }
+                    | Command::ShowTableGridlines { .. }
+                    | Command::HighlightMergeFields { .. }
+                    | Command::TableRowHeight
+                    | Command::TableLineAt { .. }
+                    | Command::LinkTextBoxes { .. }
+                    | Command::BreakTextLink { .. }
                     | Command::Outline
                     | Command::SetOutlineLevel { .. }
                     | Command::MoveOutline { .. }
@@ -2237,6 +2308,13 @@ impl crate::Engine {
                                 s.set_selection(Selection::caret(at.focus));
                             }
                         }
+                    }
+                    Command::InsertAlignTab {
+                        align,
+                        indent,
+                        leader,
+                    } => {
+                        s.insert_align_tab(align_tab(align, indent, leader))?;
                     }
                     Command::InsertField { instr } => {
                         let cached = if instr.trim().eq_ignore_ascii_case("NUMPAGES") {
@@ -3018,6 +3096,12 @@ impl crate::Engine {
                 return Ok(r);
             }
         }
+        // Beside a selected object, never in its place.
+        if let Some(s) = self.session.as_mut() {
+            if let Some(sel) = s.selected_object() {
+                s.set_selection(Selection::caret(sel.ordered().1));
+            }
+        }
         // CORE-PIC-001: an SVG picture keeps its SVG next to a PNG fallback
         // ([MS-ODRAWXML] asvg:svgBlip), sized from the SVG.
         if crate::picture_tools::is_svg(&bytes) {
@@ -3235,6 +3319,18 @@ impl crate::Engine {
             bo_layout::measure_table(s.doc(), &mut self.fonts, &mut self.cache, t, avail.to_pt())
                 .ok()?;
         m.row_heights.get(row).map(|h| (h * 20.0).round() as i32)
+    }
+}
+
+pub(crate) fn align_tab(
+    align: bo_model::TabAlign,
+    indent: bool,
+    leader: Option<bo_model::TabLeader>,
+) -> bo_model::index::AlignTab {
+    bo_model::index::AlignTab {
+        align,
+        margin: !indent,
+        leader: leader.unwrap_or(bo_model::TabLeader::None),
     }
 }
 

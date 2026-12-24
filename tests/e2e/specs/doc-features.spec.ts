@@ -128,32 +128,32 @@ test('header: double-click to edit, page number, kept after reopen', async ({ pa
   const box = (await page1(page).boundingBox())!;
   // Double-click in the top margin opens the header.
   await page.mouse.dblclick(box.x + box.width * 0.4, box.y + 30);
-  await expect(page.getByTestId('hf-bar')).toBeVisible();
+  await expect(page.getByTestId('hf-kind')).toBeVisible();
   await expect(page.getByTestId('hf-kind')).toContainText('Đầu trang');
   await page.keyboard.insertText('Công ty Bluestar — trang ');
-  await page.getByTestId('hf-page-number').click();
+  // The Header & Footer tab has all the tools; no bar covers the page.
+  await page.keyboard.press('Alt+Shift+P');
   const caret = await caretBox(page);
   expect(caret.y).toBeLessThan(box.y + 75);
   await page.screenshot({ path: join(outDir, 'web-doc-header.png') });
   // The checkboxes follow the engine state (controlled).
-  await page.getByTestId('hf-first').click();
-  await expect(page.getByTestId('hf-first')).toBeChecked();
-  await expect(page.getByTestId('hf-kind')).toContainText('Trang đầu');
-  await page.getByTestId('hf-first').click();
-  await expect(page.getByTestId('hf-first')).not.toBeChecked();
-  await expect(page.getByTestId('hf-kind')).toContainText('Mọi trang');
-  await page.getByTestId('hf-close').click();
-  await expect(page.getByTestId('hf-bar')).toHaveCount(0);
+  const first = page.locator('[data-command="hf.differentFirst"]').first();
+  await first.click();
+  await expect(page.getByTestId('hf-kind')).toHaveText('Đầu trang của trang đầu');
+  await first.click();
+  await expect(page.getByTestId('hf-kind')).toHaveText('Đầu trang');
+  await page.locator('[data-command="hf.close"]').first().click();
+  await expect(page.getByTestId('hf-kind')).toHaveCount(0);
   await clickFirstLine(page);
   await saveAndReopen(page);
   await page.mouse.dblclick(box.x + box.width * 0.4, box.y + 30);
-  await expect(page.getByTestId('hf-bar')).toBeVisible();
+  await expect(page.getByTestId('hf-kind')).toBeVisible();
   await page.keyboard.press('End');
   const end = await caretBox(page);
   // The header text is there: the caret ends far from the left margin.
   expect(end.x - box.x).toBeGreaterThan(200);
   await page.keyboard.press('Escape');
-  await expect(page.getByTestId('hf-bar')).toHaveCount(0);
+  await expect(page.getByTestId('hf-kind')).toHaveCount(0);
 });
 
 /** Caret y relative to page 1 as a fraction of its height (the view scrolls to the caret). */

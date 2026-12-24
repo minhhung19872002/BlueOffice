@@ -21,7 +21,7 @@ import {
   type EditResult,
   type FileAccess,
 } from '@blueoffice/platform';
-import { Dialog, type SettingStore } from '@blueoffice/ui';
+import { Dialog, Icon, type SettingStore } from '@blueoffice/ui';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import styles from './CitationDialogs.module.css';
 import {
@@ -154,7 +154,8 @@ export function CitationStylePicker({
   };
   return (
     <label className={styles.stylePicker}>
-      <span>{t('cite.style')}</span>
+      <Icon name="doc.citationStyle" size={16} />
+      <span>{t('cite.style')}:</span>
       <select
         data-testid="cite-style"
         data-command="references.citationStyle"

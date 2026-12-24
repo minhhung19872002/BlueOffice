@@ -47,16 +47,13 @@ fn shape12(name: &str) -> &'static [(&'static str, bool)] {
 fn icon12(p: &mut dyn Painter, name: &str, x: f32, y: f32, size: f32, dim: bool) {
     let parts = shape12(name);
     if parts.is_empty() {
-        crate::reader_icons::menu_icon(p, name, x, y, size, dim);
+        crate::reader_icons::menu_icon_editor(p, name, x, y, size, dim);
         return;
     }
     let (ink, accent) = if dim {
         (DISABLED, DISABLED)
     } else {
-        (
-            Rgba(51, 51, 51, 255),
-            crate::theme::Theme::light("reader").accent,
-        )
+        (Rgba(51, 51, 51, 255), crate::editor_window::EDITOR_ACCENT)
     };
     let k = size / 24.0;
     let width = (1.5 * k).round().max(1.0);

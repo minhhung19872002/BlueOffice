@@ -676,6 +676,7 @@ impl ReaderWindow {
         let vol = self.m24.volume.unwrap_or(100);
         let panel = |p: Panel| self.panel_shown() == Some(p);
         let rows: Vec<Row24> = match &cmd[SUB24.len().min(cmd.len())..] {
+            "insertPages" => return Self::insert_rows26(),
             "comments" => vec![
                 (
                     "comments24.show",

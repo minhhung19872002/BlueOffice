@@ -219,7 +219,8 @@ impl EditorWindow {
             self.set_status(&s);
             return;
         }
-        let Some(r) = self.r.control_rect("org.insertMenu") else {
+        let place = self.m26.page.and_then(|_| self.r.thumb_place26());
+        let Some(r) = place.or_else(|| self.r.control_rect("org.insertMenu")) else {
             return;
         };
         let items: Vec<MenuItem> = rows

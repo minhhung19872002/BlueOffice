@@ -77,7 +77,7 @@ fn ribbon(tab: usize) -> Vec<(&'static str, Kind)> {
                 Big("edEditText", "pdfEditor.editText", false),
             ),
             (
-                "ed.editObject",
+                "ed.editObjectMenu",
                 Big("editObject", "pdfEditor.editObject", true),
             ),
             ("sep3", Sep),
@@ -1216,8 +1216,11 @@ impl EditorWindow {
         redraw
     }
 
-    /// Selected pages of the grid, or the current page.
+    /// The page of the thumbnail menu, the selected pages of the grid, or the current page.
     pub(crate) fn target_pages(&self) -> Vec<usize> {
+        if let Some(p) = self.m26.page.filter(|&p| p < self.page_total()) {
+            return vec![p];
+        }
         if self.organize_on() && !self.org.selected.is_empty() {
             return self.selected_pages();
         }
@@ -1255,6 +1258,7 @@ impl EditorWindow {
             }
             return;
         }
+        let cmd = self.thumb_command26(cmd);
         self.area20_leave(cmd);
         if self.menus26_command(cmd)
             || self.command14(cmd, m)

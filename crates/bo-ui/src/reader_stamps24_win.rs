@@ -568,7 +568,7 @@ impl ReaderWindow {
             if self.m24.stamps.pick_favorites && fav.contains(own) {
                 let i = q(18.0);
                 let (x, y) = (c[0] + c[2] - i * 0.7, c[1] - i * 0.4);
-                crate::reader_icons::menu_icon(p, "starOn", x, y, i, false);
+                (self.icon_fn26())(p, "starOn", x, y, i, false);
             }
         }
     }

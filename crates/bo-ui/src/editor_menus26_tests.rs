@@ -277,3 +277,103 @@ fn paste_puts_the_clipboard_text_on_the_page() {
     let all = w.r.view().expect("doc").doc().annotations();
     assert!(all.iter().any(|a| a.contents == "xin chào"), "{all:?}");
 }
+
+/// Right-click thumbnail `i` of the Pages panel.
+fn thumb_menu(w: &mut EditorWindow, i: usize) {
+    w.r.show_pages26();
+    texts(w);
+    let at = w.r.thumb_point26(i).expect("thumbnail");
+    w.handle(Input::Context { x: at.0, y: at.1 }, &Fixed);
+}
+
+#[test]
+fn the_thumbnail_menu_changes_the_page_it_was_opened_on() {
+    let mut w = window(3);
+    thumb_menu(&mut w, 1);
+    let labels = w.r.menu_labels9();
+    assert_eq!(labels.len(), 19);
+    assert_eq!(labels[2], "Insert Pages");
+    assert_eq!(labels[3], "Delete Pages...");
+    let page = |w: &EditorWindow, i: usize| {
+        w.r.view()
+            .and_then(|v| v.doc().page_info(i))
+            .map(|p| (p.width, p.height))
+    };
+    // Duplicate copies page 2, whatever the view shows.
+    w.run("thumb26.org.duplicate", &Fixed);
+    assert_eq!(w.r.view().map(|v| v.page_count()), Some(4));
+    assert_eq!(page(&w, 1), page(&w, 2));
+    // The next ribbon command is for the current page again.
+    w.run("org.rotateRight", &Fixed);
+    assert_eq!(w.m26.page, None);
+}
+
+#[test]
+fn no_row_of_the_thumbnail_menu_is_dead() {
+    let mut w = window(3);
+    thumb_menu(&mut w, 1);
+    let mut cmds = w.r.menu_commands26();
+    cmds.retain(|(_, c)| c != "sub24.insertPages");
+    let (rows, _) = w.r.sub24("sub24.insertPages");
+    cmds.extend(
+        rows.iter()
+            .filter(|r| !r.4)
+            .map(|r| (r.1.to_owned(), r.0.to_owned())),
+    );
+    let mut dead = Vec::new();
+    for (label, cmd) in cmds {
+        let mut w = window(3);
+        thumb_menu(&mut w, 1);
+        w.r.close_menu26();
+        let state = |w: &mut EditorWindow| {
+            let mut p = Ops::default();
+            w.paint(&mut p);
+            (p.0, w.r.view().map(|v| v.doc().edit_count()))
+        };
+        let before = state(&mut w);
+        w.run(&cmd, &Fixed);
+        if w.take_requests().is_empty() && state(&mut w) == before {
+            dead.push(format!("{label} ({cmd})"));
+        }
+    }
+    assert_eq!(dead, Vec::<String>::new());
+}
+
+#[test]
+fn bookmarks_are_cut_pasted_and_pointed_elsewhere() {
+    let mut w = window(3);
+    let titles = |w: &EditorWindow| -> Vec<String> {
+        w.r.view()
+            .map(|v| v.doc().outline().into_iter().map(|i| i.title).collect())
+            .unwrap_or_default()
+    };
+    let key = |w: &mut EditorWindow, k: Key| w.handle(Input::Key(k, Mods::default()), &Fixed);
+    for t in ["A", "B"] {
+        w.run("bm9.add", &Fixed);
+        for _ in 0..20 {
+            key(&mut w, Key::Backspace);
+        }
+        w.handle(Input::Text(t.into()), &Fixed);
+        key(&mut w, Key::Enter);
+    }
+    assert_eq!(titles(&w), ["A", "B"]);
+    w.r.selected_outline = Some(vec![0]);
+    w.run("bm26.cut", &Fixed);
+    assert_eq!(titles(&w), ["B"]);
+    w.r.selected_outline = Some(vec![0]);
+    w.run("bm26.paste", &Fixed);
+    assert_eq!(titles(&w), ["B", "A"]);
+    // Set Destination: the page in view.
+    if let Some(v) = w.r.view_mut() {
+        v.go_to(2, None);
+    }
+    w.run("bm26.destination", &Fixed);
+    let target = w.r.view().map(|v| v.doc().outline()[1].target.clone());
+    assert!(
+        matches!(
+            target,
+            Some(Some(bo_pdfread::LinkTarget::Page { index: 2, .. }))
+        ),
+        "{target:?}"
+    );
+}

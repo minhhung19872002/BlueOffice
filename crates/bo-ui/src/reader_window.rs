@@ -121,6 +121,9 @@ pub(crate) mod r21;
 pub(crate) mod menus24;
 #[path = "reader_stamps24_win.rs"]
 pub(crate) mod stamps24;
+// The editor's Pages and Bookmarks panel menus (round 26).
+#[path = "reader_panels26_win.rs"]
+pub(crate) mod panels26;
 // The text cursor and the page a file opens at (round 24).
 #[path = "reader_caret24_win.rs"]
 mod caret24;
@@ -706,6 +709,7 @@ pub struct ReaderWindow {
     search9: search9::Search9,
     /// Bookmark editing and thumbnail size of round 9.
     marks9: marks9::Marks9,
+    panels26: panels26::Panels26,
     /// Pop-up notes, the selection toolbar and Paste of round 10.
     ten: popups10::Ten,
     /// Forms, Fill & Sign, Read Aloud of round 11.
@@ -810,6 +814,7 @@ impl ReaderWindow {
             nine: dark9::Nine::default(),
             search9: search9::Search9::default(),
             marks9: marks9::Marks9::default(),
+            panels26: panels26::Panels26::default(),
             ten: popups10::Ten::default(),
             eleven: fill11::Eleven::default(),
             twelve: r12::Twelve::default(),

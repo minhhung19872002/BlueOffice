@@ -8,6 +8,7 @@ use crate::editor_dlg8::FormWhat;
 use crate::editor_fields12::Dlg12;
 use crate::editor_form8::{button, combo, edit, label, radio, spin, Ctl, Form, On, Val};
 use crate::editor_window::EditorWindow;
+use crate::reader_window::panels26::THUMB26;
 use crate::reader_window::{ReaderRequest, Tool};
 use bo_pdfread::PdfDocument;
 
@@ -20,9 +21,28 @@ pub(crate) struct Menus26 {
     pub(crate) web_insert: bool,
     /// The file Insert Into File puts pages in: name and bytes.
     into: Option<(String, Vec<u8>)>,
+    /// The page of the thumbnail menu, until the next command.
+    pub(crate) page: Option<usize>,
 }
 
 impl EditorWindow {
+    /// A page command of the thumbnail menu (`thumb26.…`) is for the page that menu was opened
+    /// on: remember the page until the next command and return the command itself.
+    pub(crate) fn thumb_command26<'a>(&mut self, cmd: &'a str) -> &'a str {
+        let Some(c) = cmd.strip_prefix(THUMB26) else {
+            // The menu of open files follows Insert Pages.
+            if !cmd.starts_with("org9.insertTab.") {
+                self.m26.page = None;
+            }
+            return cmd;
+        };
+        self.m26.page = self.r.thumb_page26();
+        if let Some(p) = self.m26.page {
+            self.org.select_range(p, p);
+        }
+        c
+    }
+
     /// Commands of this module; false when `cmd` is not one.
     pub(crate) fn menus26_command(&mut self, cmd: &str) -> bool {
         match cmd {

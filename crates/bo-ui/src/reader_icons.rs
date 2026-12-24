@@ -163,6 +163,8 @@ fn shape(name: &str) -> &'static [Part] {
         "insertText" => &[S("M4 17L9.5 3 15 17 M6.3 13h6.4"), Y("M18.5 15.5v7 M15 19h7")],
         // Bookmarks panel tools (round 5).
         "bmOptions" => &[S("M3.5 4.5h17v15h-17z M7 9h10 M7 12.5h10 M7 16h6")],
+        "bmAdd26" => &[S("M4.5 3h10v16l-5-3.5-5 3.5z"), A("M18.5 12v7 M15 15.5h7")],
+        "bmDelete26" => &[S("M4.5 3h10v16l-5-3.5-5 3.5z"), A("M16 13l5 5 M21 13l-5 5")],
         "bmFind" => &[S("M4.5 3h9v16l-4.5-3.5L4.5 19z"), A("M16.5 12a3 3 0 1 0 .01 0z M18.7 14.2l2.8 2.8")],
         "textLarger" => &[S("M2.5 19L7.5 5l5 14 M4.5 14.5h6"), A("M18 5v6 M15 8h6")],
         "textSmaller" => &[S("M2.5 19L7.5 5l5 14 M4.5 14.5h6"), A("M15 8h6")],
@@ -626,6 +628,8 @@ mod tests {
             "editObject",
             "insertPage",
             "deletePage",
+            "bmAdd26",
+            "bmDelete26",
             "extractPage",
             "reversePages",
             "splitPages",

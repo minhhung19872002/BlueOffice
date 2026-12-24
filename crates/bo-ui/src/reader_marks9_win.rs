@@ -39,7 +39,7 @@ pub(crate) struct Marks9 {
 }
 
 /// The list holding the item at `path` and its index there.
-fn parent_of<'a>(
+pub(super) fn parent_of<'a>(
     items: &'a mut Vec<OutlineItem>,
     path: &[usize],
 ) -> Option<(&'a mut Vec<OutlineItem>, usize)> {
@@ -125,7 +125,7 @@ impl ReaderWindow {
         }
     }
 
-    fn outline9(&self) -> Vec<OutlineItem> {
+    pub(super) fn outline9(&self) -> Vec<OutlineItem> {
         self.tabs
             .get(self.active)
             .map(|t| t.view.doc().outline())
@@ -133,7 +133,7 @@ impl ReaderWindow {
     }
 
     /// Write `items` as the outline, keep the open branches, select `select`.
-    fn write_outline9(&mut self, items: &[OutlineItem], select: Option<Vec<usize>>) {
+    pub(super) fn write_outline9(&mut self, items: &[OutlineItem], select: Option<Vec<usize>>) {
         let Some(t) = self.tabs.get_mut(self.active) else {
             return;
         };
@@ -231,6 +231,7 @@ impl ReaderWindow {
             }
             "thumb9.larger" => self.step_thumbs9(1),
             "thumb9.smaller" => self.step_thumbs9(-1),
+            c if c.starts_with("bm26.") => return self.panels26_command(c),
             _ => return false,
         }
         true
@@ -381,7 +382,11 @@ impl ReaderWindow {
                 if let Some(p) = self.outline_row_at9(*x, *y) {
                     self.selected_outline = Some(p);
                     // On a bookmark: the reference's rows (round 17).
-                    self.bookmark_menu17(*x, *y, m);
+                    if self.profile.is_some() {
+                        self.bookmark_menu26([*x, *y, 0.0, 0.0], m);
+                    } else {
+                        self.bookmark_menu17(*x, *y, m);
+                    }
                     return Some(true);
                 }
                 self.bookmark_menu9(*x, *y, m);
@@ -390,20 +395,26 @@ impl ReaderWindow {
             Input::Context { x, y }
                 if panel == Some(Panel::Pages) && inside(self.panel_rect, *x, *y) =>
             {
-                self.thumb_menu9(*x, *y, m);
+                if self.profile.is_some() {
+                    self.thumb_menu26(*x, *y, m);
+                } else {
+                    self.thumb_menu9(*x, *y, m);
+                }
                 Some(true)
             }
             Input::Press { x, y, .. } => {
                 self.marks9.panel_focus = inside(self.panel_rect, *x, *y);
                 if panel == Some(Panel::Pages) {
-                    if let Some(id) = self
+                    if let Some((id, b)) = self
                         .marks9
                         .tools
                         .iter()
                         .find(|t| inside(t.1, *x, *y))
-                        .map(|t| t.0)
+                        .copied()
                     {
-                        self.command_marks9(id);
+                        if !self.thumb_tool26(id, b) {
+                            self.command_marks9(id);
+                        }
                         return Some(true);
                     }
                 }
@@ -448,11 +459,18 @@ impl ReaderWindow {
         let is = self.px(17.6);
         let cy = r[1] + self.px(41.6);
         self.marks9.tools.clear();
+        // The page tools are the editor's (round 26).
+        let n = if self.profile.is_some() { 6 } else { 2 };
         for (k, (id, icon)) in [
             ("thumb9.larger", "thumbLarger"),
             ("thumb9.smaller", "thumbSmaller"),
+            ("org.rotateLeft", "rotateLeft"),
+            ("org.rotateRight", "rotateRight"),
+            ("tool26.insert", "insertPage"),
+            ("org.delete", "deletePage"),
         ]
         .into_iter()
+        .take(n)
         .enumerate()
         {
             #[allow(clippy::cast_precision_loss)]

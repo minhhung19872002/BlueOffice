@@ -19,6 +19,8 @@ use std::sync::Arc;
 const MAX_FILE: u64 = 64 * 1024 * 1024;
 /// Largest `name` table read while indexing.
 const MAX_NAME_TABLE: u32 = 1024 * 1024;
+/// Largest `cmap` table read when looking for a glyph.
+const MAX_CMAP_TABLE: u32 = 8 * 1024 * 1024;
 /// Folder depth walked below each font folder (Linux keeps fonts in sub-folders).
 const MAX_DEPTH: usize = 5;
 
@@ -149,6 +151,17 @@ impl SystemFontIndex {
         self.by_family.contains_key(&family.to_lowercase())
     }
 
+    /// Every font file once, in family order.
+    pub(crate) fn files(&self) -> Vec<PathBuf> {
+        let mut seen = std::collections::HashSet::new();
+        self.by_family
+            .values()
+            .flat_map(|(_, f)| f)
+            .filter(|f| seen.insert(*f))
+            .cloned()
+            .collect()
+    }
+
     /// Files holding `family` (case-insensitive).
     pub fn files_of(&self, family: &str) -> &[PathBuf] {
         self.by_family
@@ -255,8 +268,42 @@ fn be32(b: &[u8], at: usize) -> Option<u32> {
     ]))
 }
 
+/// Does a face of the font file at `path` have a glyph for `c`? Reads only its `cmap` tables
+/// (OpenType spec, `cmap`): a font is loaded whole only when it is the one to use.
+pub(crate) fn file_covers(path: &Path, c: char) -> bool {
+    let Some((mut r, offsets)) = open_font(path) else {
+        return false;
+    };
+    offsets.iter().any(|off| {
+        table_of(&mut r, *off, *b"cmap", MAX_CMAP_TABLE).is_some_and(|t| {
+            ttf_parser::cmap::Table::parse(&t).is_some_and(|cmap| {
+                cmap.subtables
+                    .into_iter()
+                    .any(|s| s.is_unicode() && s.glyph_index(c as u32).is_some_and(|g| g.0 != 0))
+            })
+        })
+    })
+}
+
 /// Families of the faces in a font file, read from its `name` tables only.
 pub fn probe_file(path: &Path) -> Option<SystemFontFile> {
+    let (mut r, offsets) = open_font(path)?;
+    let mut families = Vec::new();
+    for off in offsets {
+        for f in probe_face(&mut r, off).unwrap_or_default() {
+            if !families.contains(&f) {
+                families.push(f);
+            }
+        }
+    }
+    (!families.is_empty()).then(|| SystemFontFile {
+        path: path.to_path_buf(),
+        families,
+    })
+}
+
+/// A font file and the offsets of its faces' table directories.
+fn open_font(path: &Path) -> Option<(Ranges, Vec<u64>)> {
     let file = File::open(path).ok()?;
     let len = file.metadata().ok()?.len();
     if !(12..=MAX_FILE).contains(&len) {
@@ -274,22 +321,18 @@ pub fn probe_file(path: &Path) -> Option<SystemFontFile> {
     } else {
         vec![0]
     };
-    let mut families = Vec::new();
-    for off in offsets {
-        for f in probe_face(&mut r, off).unwrap_or_default() {
-            if !families.contains(&f) {
-                families.push(f);
-            }
-        }
-    }
-    (!families.is_empty()).then(|| SystemFontFile {
-        path: path.to_path_buf(),
-        families,
-    })
+    Some((r, offsets))
 }
 
 /// Families of the face whose table directory starts at `off`.
 fn probe_face(r: &mut Ranges, off: u64) -> Option<Vec<String>> {
+    let table = table_of(r, off, *b"name", MAX_NAME_TABLE)?;
+    let names = ttf_parser::name::Table::parse(&table)?.names;
+    Some(crate::manager::family_names(names))
+}
+
+/// The table `tag` (at most `max` bytes of it) of the face whose table directory starts at `off`.
+fn table_of(r: &mut Ranges, off: u64, tag: [u8; 4], max: u32) -> Option<Vec<u8>> {
     // Table directory: sfntVersion u32, numTables u16, searchRange…, then 16-byte records
     // (tag, checksum, offset, length).
     let dir = r.read(off, 12)?;
@@ -300,18 +343,15 @@ fn probe_face(r: &mut Ranges, off: u64) -> Option<Vec<String>> {
     }
     let count = u32::from(be16(&dir, 4)?.min(512));
     let records = r.read(off + 12, count * 16)?;
-    let (mut name_off, mut name_len) = (None, 0);
+    let (mut at, mut len) = (None, 0);
     for i in 0..count as usize {
         let rec = records.get(i * 16..i * 16 + 16)?;
-        if &rec[0..4] == b"name" {
-            name_off = Some(u64::from(be32(rec, 8)?));
-            name_len = be32(rec, 12)?;
+        if rec[0..4] == tag {
+            at = Some(u64::from(be32(rec, 8)?));
+            len = be32(rec, 12)?;
         }
     }
-    let name_len = name_len.min(MAX_NAME_TABLE);
-    let table = r.read(name_off?, name_len)?;
-    let names = ttf_parser::name::Table::parse(&table)?.names;
-    Some(crate::manager::family_names(names))
+    r.read(at?, len.min(max))
 }
 
 #[cfg(test)]

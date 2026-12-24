@@ -42,6 +42,8 @@ pub(crate) struct Solid {
     pub specular: (f64, f64),
     /// What the light rig does to the front face.
     pub lit: Lit,
+    /// Powder on a plain colour shines a quarter of white more than on a picture (measured).
+    pub powder: bool,
 }
 
 /// A face seen from the front under a light rig: each channel times `gain`, plus `shine` (0..=1
@@ -62,9 +64,9 @@ impl Lit {
     };
 
     /// §20.1.10.30 ST_LightRigType on a §20.1.10.50 ST_PresetMaterialType, measured on the
-    /// reference app with grey faces of 64, 128 and 192: the same for shapes and pictures and for
-    /// every `dir`, rotation of the rig and camera. (A shiny material seen from the side also
-    /// catches single lamps; that is not modelled.)
+    /// reference app with grey faces of 64, 128 and 192 seen from the front: the same for shapes and
+    /// pictures and for every `dir` and rotation of the rig. A turned face catches single lamps:
+    /// [`matte_shine`] has that for the default material and rig, the others are not modelled.
     pub fn of(rig: &str, material: &str) -> Lit {
         let gain = match rig {
             "threePt" => [1.039; 3],
@@ -229,6 +231,97 @@ const TURNED: &[(&str, [f64; 3])] = &[
     ("perspectiverelaxedmoderately", [-35.156, 0.0, 0.0]),
 ];
 
+/// Highlight in 1/255 of a warm matte face under the three-point rig, by camera: it depends on
+/// where the face looks, not on the way it is turned there (measured on every preset).
+const MATTE_SHINE: &[(&str, f64)] = &[
+    ("obliquetopleft", 1.0),
+    ("obliquetop", 2.0),
+    ("obliquetopright", 1.0),
+    ("obliqueleft", 1.0),
+    ("obliqueright", 9.0),
+    ("obliquebottomleft", 9.0),
+    ("obliquebottom", 27.0),
+    ("obliquebottomright", 27.0),
+    ("orthographicfront", 5.0),
+    ("isometrictopup", 2.0),
+    ("isometrictopdown", 53.0),
+    ("isometricbottomup", 0.0),
+    ("isometricbottomdown", 16.0),
+    ("isometricleftup", 53.0),
+    ("isometricleftdown", 0.0),
+    ("isometricrightup", 16.0),
+    ("isometricrightdown", 2.0),
+    ("isometricoffaxis1left", 0.0),
+    ("isometricoffaxis1right", 4.0),
+    ("isometricoffaxis1top", 3.0),
+    ("isometricoffaxis2left", 0.0),
+    ("isometricoffaxis2right", 1.0),
+    ("isometricoffaxis2top", 33.0),
+    ("isometricoffaxis3left", 6.0),
+    ("isometricoffaxis3right", 4.0),
+    ("isometricoffaxis3bottom", 30.0),
+    ("isometricoffaxis4left", 44.0),
+    ("isometricoffaxis4right", 0.0),
+    ("isometricoffaxis4bottom", 4.0),
+    ("perspectivefront", 6.0),
+    ("perspectiveleft", 9.0),
+    ("perspectiveright", 1.0),
+    ("perspectiveabove", 34.0),
+    ("perspectivebelow", 3.0),
+    ("perspectiveaboveleftfacing", 9.0),
+    ("perspectiveaboverightfacing", 22.0),
+    ("perspectivecontrastingleftfacing", 1.0),
+    ("perspectivecontrastingrightfacing", 1.0),
+    ("perspectiveheroicleftfacing", 27.0),
+    ("perspectiveheroicrightfacing", 7.0),
+    ("perspectiveheroicextremeleftfacing", 2.0),
+    ("perspectiveheroicextremerightfacing", 1.0),
+    ("perspectiverelaxed", 60.0),
+    ("perspectiverelaxedmoderately", 60.0),
+];
+
+/// [`MATTE_SHINE`] of a camera; one with angles of its own takes the preset that looks nearest.
+fn matte_shine(prst: &str, angles: [f64; 3], turned: bool) -> f64 {
+    let n = prst.to_ascii_lowercase();
+    let of = |name: &str| {
+        MATTE_SHINE
+            .iter()
+            .find(|(k, _)| *k == name)
+            .map(|(_, v)| *v)
+    };
+    let own = match preset(prst) {
+        Camera::Turned(a) => a,
+        _ => [0.0; 3],
+    };
+    let same = |a: [f64; 3], b: [f64; 3]| {
+        (0..3).all(|i| ((a[i] - b[i] + 180.0).rem_euclid(360.0) - 180.0).abs() < 0.1)
+    };
+    if !turned || same(own, angles) {
+        if let Some(v) = of(&n) {
+            return v;
+        }
+    }
+    // The normal of the face for `lat` and `lon`.
+    let normal = |a: [f64; 3]| {
+        let (lat, lon) = (a[0].to_radians(), a[1].to_radians());
+        [lat.cos() * lon.sin(), lat.sin(), lat.cos() * lon.cos()]
+    };
+    let to = normal(angles);
+    let front = ("orthographicfront", [0.0; 3]);
+    TURNED
+        .iter()
+        .chain(std::iter::once(&front))
+        .map(|(k, a)| {
+            (
+                *k,
+                normal(*a).iter().zip(to).map(|(x, y)| x * y).sum::<f64>(),
+            )
+        })
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .and_then(|(k, _)| of(k))
+        .unwrap_or(0.0)
+}
+
 fn preset(name: &str) -> Camera {
     let n = name.to_ascii_lowercase();
     if let Some((_, a)) = TURNED.iter().find(|(k, _)| *k == n) {
@@ -348,6 +441,11 @@ pub(crate) fn solid_of(extra: &[Extra]) -> Option<Solid> {
     let material = sp3d
         .and_then(|s| s.attr("prstMaterial"))
         .unwrap_or("warmMatte");
+    let rig_name = rig.and_then(|r| r.attr("rig"));
+    let mut lit = rig_name.map_or(Lit::NONE, |r| Lit::of(r, material));
+    if rig_name == Some("threePt") && material == "warmMatte" {
+        lit.shine = matte_shine(prst, angles, matches!(cam, Camera::Turned(_))) / 255.0;
+    }
     Some(Solid {
         view,
         fov,
@@ -359,9 +457,8 @@ pub(crate) fn solid_of(extra: &[Extra]) -> Option<Solid> {
         contour_color: color_in(sp3d.and_then(|s| s.child("a:contourClr"))),
         light: light_vector(rig.and_then(|r| r.attr("dir")).unwrap_or("t")),
         specular: specular(material),
-        lit: rig
-            .and_then(|r| r.attr("rig"))
-            .map_or(Lit::NONE, |r| Lit::of(r, material)),
+        lit,
+        powder: material == "powder",
     })
 }
 
@@ -380,6 +477,29 @@ mod tests {
     }
 
     const NS: &str = r#"xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main""#;
+
+    #[test]
+    fn the_highlight_follows_the_direction_of_the_face() {
+        let shine = |camera: &str, rig: &str| {
+            let xml = format!(
+                "<p:spPr {NS} xmlns:p=\"p\"><a:scene3d>{camera}<a:lightRig rig=\"{rig}\" dir=\"t\"/></a:scene3d><a:sp3d extrusionH=\"100000\"/></p:spPr>"
+            );
+            (solid_of(&extra(&xml)).unwrap().lit.shine * 255.0).round()
+        };
+        let of = |prst: &str| shine(&format!("<a:camera prst=\"{prst}\"/>"), "threePt");
+        assert_eq!(of("orthographicFront"), 5.0);
+        assert_eq!(of("isometricLeftDown"), 0.0);
+        // Looking the same way, turned differently.
+        assert_eq!(of("isometricLeftUp"), 53.0);
+        assert_eq!(of("isometricTopDown"), 53.0);
+        // Angles of its own: near isometricLeftUp.
+        let own = "<a:camera prst=\"orthographicFront\"><a:rot lat=\"19440000\" lon=\"2760000\" rev=\"0\"/></a:camera>";
+        assert_eq!(shine(own, "threePt"), 53.0);
+        assert_eq!(
+            shine("<a:camera prst=\"isometricLeftDown\"/>", "twoPt"),
+            6.0
+        );
+    }
 
     #[test]
     fn a_flat_front_camera_is_not_3d() {

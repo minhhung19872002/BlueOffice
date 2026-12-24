@@ -1537,7 +1537,10 @@ fn draw_solid(
         }),
         light: solid.light,
         specular: solid.specular,
-        lit: solid.lit,
+        lit: crate::three_d::Lit {
+            shine: solid.lit.shine + if solid.powder { 0.25 } else { 0.0 },
+            ..solid.lit
+        },
         front: solid_fill,
     };
     let (behind, over) =

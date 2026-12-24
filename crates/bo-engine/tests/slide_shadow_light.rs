@@ -166,6 +166,8 @@ fn a_light_rig_dims_or_brightens_the_front() {
         ("balanced", "softmetal", [139, 139, 139]),
         ("sunset", "metal", [110, 89, 69]),
         ("threePt", "flat", [128, 128, 128]),
+        // 1.039 × 128 + 47 + a quarter of white (246 measured; 180 on a picture).
+        ("threePt", "powder", [244, 244, 244]),
     ] {
         let e = deck(&format!(
             r#"<a:scene3d><a:camera prst="orthographicFront"/><a:lightRig rig="{rig}" dir="t"/></a:scene3d><a:sp3d prstMaterial="{material}"><a:bevelT w="12700" h="12700"/></a:sp3d>"#

@@ -19,6 +19,9 @@ use bo_model::slide::{Geometry, Picture};
 use bo_render::Command;
 use std::collections::BTreeMap;
 
+/// One, in the numbers of the tokens.
+const FULL: i32 = 100_000;
+
 /// What a picture style does to the pixels of a picture.
 #[derive(Debug, Clone, Default)]
 pub(super) struct ImageLook {
@@ -26,6 +29,8 @@ pub(super) struct ImageLook {
     pub shape: Option<String>,
     /// `lit=` token.
     pub lit: Option<String>,
+    /// Second `lit=` token, after the bevel: the opacity of the material.
+    pub clear: Option<String>,
     /// `bevel=` token.
     pub bevel: Option<String>,
     /// The turned picture.
@@ -62,7 +67,7 @@ impl ImageLook {
         if crop.is_some() {
             push(format!("crop={l},{t},{r},{b}"));
         }
-        for t in [&self.lit, &self.bevel].into_iter().flatten() {
+        for t in [&self.lit, &self.bevel, &self.clear].into_iter().flatten() {
             push(t.clone());
         }
         if let Some(q) = &self.warp {
@@ -178,8 +183,13 @@ pub(super) fn draw_picture(
     if let Some(s) = &solid {
         if s.lit != Lit::NONE {
             let [r, g, b] = s.lit.gain.map(frac);
-            let (shine, alpha) = (frac(s.lit.shine), frac(s.lit.alpha));
-            look.lit = Some(format!("lit={r},{g},{b},{shine},{alpha}"));
+            // The highlight does not fade with a translucent material.
+            let shine = frac(s.lit.shine / s.lit.alpha.max(0.01));
+            look.lit = Some(format!("lit={r},{g},{b},{shine},{FULL}"));
+            if s.lit.alpha < 1.0 {
+                let alpha = frac(s.lit.alpha);
+                look.clear = Some(format!("lit={FULL},{FULL},{FULL},0,{alpha}"));
+            }
         }
         // The bevel starts at the outer edge of the border (measured): the picture has the rest.
         let rest = s.bevel.as_ref().map_or(0.0, |b| b.0 - border);

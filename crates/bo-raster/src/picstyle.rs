@@ -461,9 +461,9 @@ fn soft(img: &mut Rgba, rx: f64, ry: f64) {
 }
 
 /// §20.1.5.10 lightRig: each channel times its factor plus `shine` of white, the opacity times
-/// `alpha` (the highlight of a translucent material does not fade with it).
+/// `alpha`.
 fn light(img: &mut Rgba, gain: [f64; 3], shine: f64, alpha: f64) {
-    let shine = shine / alpha.max(0.01) * 255.0;
+    let shine = shine * 255.0;
     let table = gain.map(|g| {
         let mut t = [0u8; 256];
         for (v, o) in (0u16..).zip(t.iter_mut()) {
@@ -481,6 +481,19 @@ fn light(img: &mut Rgba, gain: [f64; 3], shine: f64, alpha: f64) {
 
 /// Bevel: edges lit from the top left, shaded at the bottom right.
 fn bevel(img: &mut Rgba, bx: f64, by: f64) {
+    /// Pixels a bevel needs to look like one, and the longest side to enlarge a picture to.
+    const FINE: f64 = 3.0;
+    const MOST: f64 = 1024.0;
+    let (w, h) = dims(img);
+    let thin = (bx * w as f64).min(by * h as f64);
+    if thin > 0.0 && thin < FINE {
+        // A small picture: more pixels, so that the edge is not wider than asked for.
+        let k = (FINE / thin).min(MOST / w.max(h) as f64);
+        if k > 1.0 {
+            let size = |v: usize| (v as f64 * k).round() as u32;
+            *img = crate::picfx::resample(img, size(w), size(h));
+        }
+    }
     let (w, h) = dims(img);
     let (rx, ry) = ((bx * w as f64).max(1.0), (by * h as f64).max(1.0));
     if opaque(img) {
@@ -960,6 +973,21 @@ mod tests {
             let out = apply_style(img, &format!("m#fx:art={name}@{amount}"));
             assert_ne!(out.pixels, before, "{name}");
         }
+    }
+
+    #[test]
+    fn a_bevel_on_a_small_picture_stays_narrow() {
+        // 2 % of 30 pixels is under one: the picture is enlarged, and the middle keeps its
+        // colour up to a few percent from the edge.
+        let img = apply_style(square(30), "m#fx:bevel=2000,2000");
+        assert!(img.width >= 100, "{}", img.width);
+        let px = |x: u32, y: u32| {
+            let o = ((y * img.width + x) * 4) as usize;
+            img.pixels[o..o + 3].to_vec()
+        };
+        let mid = img.height / 2;
+        assert_eq!(px(img.width / 20, mid), px(img.width / 2, mid));
+        assert_ne!(px(0, mid), px(img.width / 2, mid));
     }
 
     #[test]

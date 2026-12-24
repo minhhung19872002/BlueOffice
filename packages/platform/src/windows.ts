@@ -538,3 +538,35 @@ export async function openDocumentWindow(
   navigate(url);
   return id;
 }
+
+// ---------------------------------------------------------------- locks between windows
+
+const locks = (): LockManager | undefined =>
+  typeof navigator === 'undefined' ? undefined : navigator.locks;
+
+/**
+ * Holds `name` until the returned function is called or the window ends, crashes included
+ * (Web Locks; does nothing where they are missing).
+ */
+export function holdWindowLock(name: string): () => void {
+  let release = () => {};
+  const held = new Promise<void>((r) => (release = r));
+  void locks()
+    ?.request(name, () => held)
+    .catch(() => {});
+  return release;
+}
+
+/** The names held by the windows of the app. */
+export async function heldWindowLocks(): Promise<Set<string>> {
+  const q = await locks()
+    ?.query()
+    .catch(() => null);
+  return new Set((q?.held ?? []).flatMap((l) => (l.name ? [l.name] : [])));
+}
+
+/** Runs `work` while no other window runs one of the same `name`. */
+export async function withWindowLock<T>(name: string, work: () => Promise<T>): Promise<T> {
+  const l = locks();
+  return l ? await l.request(name, work) : work();
+}

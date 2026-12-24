@@ -1,7 +1,7 @@
 //! `.odt` reader → [`bo_model::Document`].
 
 use crate::dom::{self, Element, Node};
-use crate::ns::{FO, OFFICE, STYLE, SVG, TABLE, TEXT};
+use crate::ns::{FO, LOEXT, OFFICE, STYLE, SVG, TABLE, TEXT};
 use crate::package::OdfPackage;
 use crate::units::{parse_length, parse_percent};
 use crate::{OdfError, Result, MIME_ODT};
@@ -9,7 +9,7 @@ use bo_model::{
     AbstractNum, Alignment, Anchor, Block, Border, Borders, Cell, CellProps, CellVAlign, Color,
     Document, Emu, HalfPoints, HeightRule, Image, Level, LineSpacing, Num, NumFormat, NumRef,
     Numbering, PageSetup, ParaProps, Paragraph, Row, RowProps, Run, RunContent, RunProps, Section,
-    Table, TableProps, Twips, Underline, VMerge, VertAlign, Wrap,
+    TabAlign, TabLeader, TabStop, Table, TableProps, Twips, Underline, VMerge, VertAlign, Wrap,
 };
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
@@ -65,7 +65,11 @@ struct StyleDef {
     display: Option<String>,
     /// §19 style:next-style-name.
     next: Option<String>,
+    /// §19 style:list-style-name and style:list-level (from 0).
+    list: Option<(String, u8)>,
     para: ParaProps,
+    /// §17.7 style:tab-stops, counted from the paragraph's indent.
+    tabs: Option<Vec<TabStop>>,
     text: RunProps,
     master_page: Option<String>,
     /// fo:break-after="page" (§20.191).
@@ -265,11 +269,66 @@ struct Styles {
     /// master page name → page layout name.
     masters: Vec<(String, String)>,
     default_para: ParaProps,
+    /// Tab stops of the default paragraph style, counted from its indent.
+    default_tabs: Vec<TabStop>,
+    /// Some paragraph style has tab stops.
+    any_tabs: bool,
     default_text: RunProps,
     /// `text:list-style` name → its levels (§16.30) with the text style of each label.
     lists: HashMap<String, Vec<(Level, Option<String>)>>,
     /// Section style name → its columns (§17.11 `style:section-properties`).
     section_columns: HashMap<String, RawColumns>,
+    /// Numbering of the common styles: list style → numbering instance id, definitions.
+    list_ids: HashMap<String, i32>,
+    numbering: Numbering,
+}
+
+/// `style:tab-stops` (ODF 1.3 Part 3, §17.7, §17.8), at most 200.
+fn tab_stops(e: &Element) -> Option<Vec<TabStop>> {
+    let stops = e.child(STYLE, "tab-stops")?;
+    let stop = |t: &Element| {
+        Some(TabStop {
+            pos: t.attr(STYLE, "position").and_then(parse_length)?,
+            align: match t.attr(STYLE, "type") {
+                Some("center") => TabAlign::Center,
+                Some("right") => TabAlign::Right,
+                Some("char") => TabAlign::Decimal,
+                _ => TabAlign::Left,
+            },
+            leader: match (t.attr(STYLE, "leader-text"), t.attr(STYLE, "leader-style")) {
+                (Some("." | "·" | "…"), _) => TabLeader::Dot,
+                (Some("_"), _) | (_, Some("solid")) => TabLeader::Underscore,
+                (_, None | Some("none")) => TabLeader::None,
+                (Some("-"), _) | (_, Some("dash" | "long-dash")) => TabLeader::Hyphen,
+                _ => TabLeader::Dot,
+            },
+        })
+    };
+    let mut tabs: Vec<TabStop> = stops
+        .children_named(STYLE, "tab-stop")
+        .take(200)
+        .filter_map(stop)
+        .collect();
+    tabs.sort_by_key(|t| t.pos);
+    tabs.dedup_by_key(|t| t.pos);
+    Some(tabs)
+}
+
+/// The tab stops that turn the inherited `base` into `tabs` (ECMA-376 Part 1, §17.3.1.38:
+/// stops add to the inherited ones, `clear` removes one), `None` when they are the same.
+fn own_tabs(tabs: &[TabStop], base: &[TabStop]) -> Option<Vec<TabStop>> {
+    let mut own: Vec<TabStop> = tabs.iter().filter(|t| !base.contains(t)).copied().collect();
+    own.extend(
+        base.iter()
+            .filter(|b| tabs.iter().all(|t| t.pos != b.pos))
+            .map(|b| TabStop {
+                align: TabAlign::Clear,
+                leader: TabLeader::None,
+                ..*b
+            }),
+    );
+    own.sort_by_key(|t| t.pos);
+    (!own.is_empty()).then_some(own)
 }
 
 /// The number format of a `style:num-format` (ODF 1.3 Part 3, §19.500).
@@ -420,10 +479,21 @@ impl Styles {
                     parent: e.attr(STYLE, "parent-style-name").map(str::to_owned),
                     display: e.attr(STYLE, "display-name").map(str::to_owned),
                     next: e.attr(STYLE, "next-style-name").map(str::to_owned),
+                    list: e
+                        .attr(STYLE, "list-style-name")
+                        .filter(|n| !n.is_empty())
+                        .map(|n| {
+                            let level = e
+                                .attr(STYLE, "list-level")
+                                .and_then(|l| l.parse::<u8>().ok())
+                                .filter(|l| (1..=9).contains(l));
+                            (n.to_owned(), level.unwrap_or(1) - 1)
+                        }),
                     para: e
                         .child(STYLE, "paragraph-properties")
                         .map(para_props)
                         .unwrap_or_default(),
+                    tabs: e.child(STYLE, "paragraph-properties").and_then(tab_stops),
                     text: e
                         .child(STYLE, "text-properties")
                         .map(|t| text_props(t, &self.fonts))
@@ -452,6 +522,7 @@ impl Styles {
                         .and_then(|n| n.parse::<u32>().ok()),
                     table: table_bits(e),
                 };
+                self.any_tabs |= def.tabs.as_ref().is_some_and(|t| !t.is_empty());
                 if common && family == "paragraph" && self.common.len() < MAX_COMMON_STYLES {
                     let mut def = def.clone();
                     // §19 style:default-outline-level
@@ -466,6 +537,10 @@ impl Styles {
             } else if e.is(STYLE, "default-style") && e.attr(STYLE, "family") == Some("paragraph") {
                 if let Some(p) = e.child(STYLE, "paragraph-properties") {
                     self.default_para = para_props(p).inherit(&self.default_para);
+                    if let Some(t) = tab_stops(p) {
+                        self.any_tabs |= !t.is_empty();
+                        self.default_tabs = t;
+                    }
                 }
                 if let Some(t) = e.child(STYLE, "text-properties") {
                     self.default_text = text_props(t, &self.fonts).inherit(&self.default_text);
@@ -486,8 +561,13 @@ impl Styles {
     /// "Standard" has none.
     fn build_sheet(&mut self) {
         let plain = |d: &StyleDef| {
-            d.para == ParaProps::default() && d.text == RunProps::default() && d.next.is_none()
+            d.para == ParaProps::default()
+                && d.text == RunProps::default()
+                && d.next.is_none()
+                && d.tabs.as_ref().is_none_or(Vec::is_empty)
+                && d.list.is_none()
         };
+        self.default_para.tabs = own_tabs(&self.tabs(None, None), &[]);
         if self.common.iter().all(|(n, d)| n == "Standard" && plain(d)) {
             return;
         }
@@ -512,9 +592,104 @@ impl Styles {
             s.custom = crate::styles::is_custom(&shown);
             s.quick = !matches!(shown.as_str(), "header" | "footer");
             s.ppr = def.para.clone();
+            if self.any_tabs {
+                let parent = def.parent.as_deref().filter(|p| self.ids.contains_key(*p));
+                s.ppr.tabs = own_tabs(&self.tabs(Some(name), None), &self.tabs(parent, None));
+            }
             s.rpr = def.text.clone();
             self.sheet.styles.push(s);
         }
+        // Lists of the styles, each level linked to its first style (§17.9.23 pStyle).
+        let (mut ids, mut numbering) = (HashMap::new(), Numbering::default());
+        for (name, def) in &self.common {
+            let Some((list, ilvl)) = &def.list else {
+                continue;
+            };
+            let Some(num_id) = self.list_id(list, &mut ids, &mut numbering) else {
+                continue;
+            };
+            let (Some(id), ilvl) = (self.ids.get(name), *ilvl) else {
+                continue;
+            };
+            if let Some(s) = self.sheet.styles.iter_mut().find(|s| s.id == *id) {
+                s.ppr.num = Some(NumRef { num_id, ilvl });
+            }
+            let level = numbering
+                .abstracts
+                .iter_mut()
+                .filter(|a| a.id == num_id)
+                .flat_map(|a| &mut a.levels)
+                .find(|l| l.ilvl == ilvl);
+            if let Some(l) = level.filter(|l| l.pstyle.is_none()) {
+                l.pstyle = Some(id.clone());
+            }
+        }
+        self.list_ids = ids;
+        self.numbering = numbering;
+    }
+
+    /// Tab stops of the paragraph style `name` counted from the margin; its indent is
+    /// `left` when it does not set one.
+    fn tabs(&self, name: Option<&str>, left: Option<Twips>) -> Vec<TabStop> {
+        let mut tabs = None;
+        let mut indent = None;
+        let mut cur = name;
+        for _ in 0..MAX_STYLE_DEPTH {
+            let Some(def) = cur.and_then(|n| self.defs.get(&("paragraph".into(), n.into()))) else {
+                break;
+            };
+            tabs = tabs.or(def.tabs.as_ref());
+            indent = indent.or(def.para.indent_left);
+            cur = def.parent.as_deref();
+        }
+        let left = indent
+            .or(left)
+            .or(self.default_para.indent_left)
+            .unwrap_or_default();
+        tabs.unwrap_or(&self.default_tabs)
+            .iter()
+            .map(|t| TabStop {
+                pos: Twips(t.pos.0.saturating_add(left.0)),
+                ..*t
+            })
+            .collect()
+    }
+
+    /// The numbering instance of a list style (`L<n>` keeps id n), defined from the style's
+    /// levels the first time.
+    fn list_id(
+        &self,
+        name: &str,
+        ids: &mut HashMap<String, i32>,
+        numbering: &mut Numbering,
+    ) -> Option<i32> {
+        if let Some(id) = ids.get(name) {
+            return Some(*id);
+        }
+        let levels = self.lists.get(name)?;
+        let wanted = name
+            .strip_prefix('L')
+            .and_then(|n| n.parse::<i32>().ok())
+            .filter(|n| *n > 0 && !ids.values().any(|v| v == n));
+        let id = wanted.unwrap_or_else(|| ids.values().max().copied().unwrap_or(0) + 1);
+        ids.insert(name.to_owned(), id);
+        let levels = levels
+            .iter()
+            .map(|(l, label)| {
+                let mut l = l.clone();
+                if label.is_some() {
+                    l.rpr = self.resolve("text", label.as_deref()).text;
+                }
+                l
+            })
+            .collect();
+        numbering.abstracts.push(AbstractNum { id, levels });
+        numbering.nums.push(Num {
+            id,
+            abstract_id: id,
+            start_overrides: Vec::new(),
+        });
+        Some(id)
     }
 
     /// What a paragraph's automatic styles set themselves, and the common style below them
@@ -675,6 +850,10 @@ fn para_props(e: &Element) -> ParaProps {
         // §17.6: fo:keep-with-next, fo:keep-together
         keep_next: e.attr(FO, "keep-with-next").map(|k| k == "always"),
         keep_lines: e.attr(FO, "keep-together").map(|k| k == "always"),
+        contextual_spacing: e
+            .attr(LOEXT, "contextual-spacing")
+            .or_else(|| e.attr(STYLE, "contextual-spacing"))
+            .map(|c| c == "true"),
         // §20.335 text:number-lines
         suppress_line_numbers: (e.attr(TEXT, "number-lines") == Some("false")).then_some(true),
         ..ParaProps::default()
@@ -746,6 +925,33 @@ fn text_props(e: &Element, fonts: &HashMap<String, String>) -> RunProps {
     let strike = e
         .attr(STYLE, "text-line-through-style")
         .map(|s| s != "none");
+    // §20.394 style:text-position: "super", "sub" or a shift in percent, then the size
+    let vert_align = e.attr(STYLE, "text-position").and_then(|p| {
+        let mut parts = p.split_whitespace();
+        let shift = parts.next()?;
+        let small = parts
+            .next()
+            .and_then(parse_percent)
+            .is_none_or(|s| s < 100.0);
+        match (shift, parse_percent(shift)) {
+            ("super", _) => Some(VertAlign::Superscript),
+            ("sub", _) => Some(VertAlign::Subscript),
+            (_, Some(0.0)) => Some(VertAlign::Baseline),
+            (_, Some(s)) if small => Some(if s > 0.0 {
+                VertAlign::Superscript
+            } else {
+                VertAlign::Subscript
+            }),
+            _ => None,
+        }
+    });
+    // §20.175 fo:background-color: a highlight colour (ECMA-376 Part 1, §17.18.40) is a
+    // highlight, any other one is shading.
+    let background = e
+        .attr(FO, "background-color")
+        .and_then(|c| c.strip_prefix('#'))
+        .and_then(Color::from_hex);
+    let highlight = background.filter(|c| Color::from_highlight(c.highlight_name()) == Some(*c));
     // §20.180 fo:color
     let color = e
         .attr(FO, "color")
@@ -759,6 +965,9 @@ fn text_props(e: &Element, fonts: &HashMap<String, String>) -> RunProps {
         underline,
         strike,
         color,
+        vert_align,
+        highlight,
+        shading: background.filter(|_| highlight.is_none()),
         ..RunProps::default()
     }
 }
@@ -1714,14 +1923,43 @@ impl Reader<'_> {
             }
         }
         props.style = named;
+        let sheet = &self.styles.sheet;
+        let id = props
+            .style
+            .as_deref()
+            .or_else(|| {
+                sheet
+                    .default_of(bo_model::StyleKind::Paragraph)
+                    .map(|s| s.id.as_str())
+            })
+            .filter(|_| self.styles.any_tabs || !self.styles.numbering.nums.is_empty());
+        let of_style = id
+            .map(|id| sheet.resolve_paragraph(id).0)
+            .unwrap_or_default();
+        let style_num = of_style
+            .num
+            .zip(id)
+            .map(|(n, id)| self.styles.numbering.level_for_style(n, id));
+        let mut left = None;
+        // A paragraph outside a list has no number, whatever list its style names (§5.3.1).
+        props.num = style_num.map(|_| NumRef { num_id: 0, ilvl: 0 });
         if self.lists.last().is_some_and(|l| l.1) {
-            props.num = self.list_ref();
+            let num = self.list_ref();
+            left = num
+                .and_then(|n| self.numbering.level(n))
+                .and_then(|l| l.ppr.indent_left);
+            props.num = num.filter(|_| num != style_num);
             // Indents of the paragraph's named style win over those of its list level.
             props.indent_left = props.indent_left.or(style.para.indent_left);
             props.indent_first_line = props.indent_first_line.or(style.para.indent_first_line);
             for l in &mut self.lists {
                 l.1 = false;
             }
+        }
+        if self.styles.any_tabs {
+            let base = of_style.inherit(&self.styles.default_para).tabs;
+            let tabs = self.styles.tabs(el.attr(TEXT, "style-name"), left);
+            props.tabs = own_tabs(&tabs, base.as_deref().unwrap_or_default());
         }
         self.push(Block::Paragraph(Paragraph::new(props, runs)));
     }
@@ -1875,40 +2113,13 @@ impl Reader<'_> {
         self.lists.pop();
     }
 
-    /// The numbering of a list paragraph at the current depth: a numbering instance per list
-    /// style (`L<n>` keeps id n), defined from the style's levels the first time.
+    /// The numbering of a list paragraph at the current depth.
     fn list_ref(&mut self) -> Option<NumRef> {
         let name = self.lists.first()?.0.clone()?;
-        let levels = self.styles.lists.get(&name)?;
         let ilvl = u8::try_from(self.lists.len() - 1).ok().filter(|l| *l < 9)?;
-        let num_id = if let Some(id) = self.list_ids.get(&name) {
-            *id
-        } else {
-            let wanted = name
-                .strip_prefix('L')
-                .and_then(|n| n.parse::<i32>().ok())
-                .filter(|n| *n > 0 && !self.list_ids.values().any(|v| v == n));
-            let id =
-                wanted.unwrap_or_else(|| self.list_ids.values().max().copied().unwrap_or(0) + 1);
-            self.list_ids.insert(name.clone(), id);
-            let levels = levels
-                .iter()
-                .map(|(l, label)| {
-                    let mut l = l.clone();
-                    if label.is_some() {
-                        l.rpr = self.styles.resolve("text", label.as_deref()).text;
-                    }
-                    l
-                })
-                .collect();
-            self.numbering.abstracts.push(AbstractNum { id, levels });
-            self.numbering.nums.push(Num {
-                id,
-                abstract_id: id,
-                start_overrides: Vec::new(),
-            });
-            id
-        };
+        let num_id = self
+            .styles
+            .list_id(&name, &mut self.list_ids, &mut self.numbering)?;
         Some(NumRef { num_id, ilvl })
     }
 
@@ -2317,8 +2528,8 @@ pub fn read_odt(bytes: &[u8]) -> Result<Document> {
         }],
         cells: Vec::new(),
         lists: Vec::new(),
-        list_ids: HashMap::new(),
-        numbering: Numbering::default(),
+        list_ids: styles.list_ids.clone(),
+        numbering: styles.numbering.clone(),
         section_masters: vec![None],
         footnotes: BTreeMap::new(),
         endnotes: BTreeMap::new(),

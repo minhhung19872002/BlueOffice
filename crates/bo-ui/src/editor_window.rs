@@ -519,8 +519,11 @@ pub struct EditorWindow {
     pub(crate) c18: crate::editor_check18::Check18,
     /// Round 20: the outline dialog and the reading-order areas.
     pub(crate) t20: crate::editor_tags20::Tags20,
+    pub(crate) report20: crate::editor_report20::Report20,
+    pub(crate) boxes20: crate::editor_tags20::Boxes20,
     pub(crate) area20: crate::editor_area20::Areas20,
     pub(crate) setup20: crate::editor_setup20::Setup20,
+    pub(crate) p20: crate::editor_preflight20::Preflight20,
     pub(crate) k18: crate::editor_look18::Look18,
     pub(crate) colors17: Option<crate::editor_colors17::Colors17>,
     /// The save-changes question being shown.
@@ -671,8 +674,11 @@ impl EditorWindow {
             m17: crate::editor_multi17::Multi17::default(),
             c18: crate::editor_check18::Check18::default(),
             t20: crate::editor_tags20::Tags20::default(),
+            report20: crate::editor_report20::Report20::default(),
+            boxes20: crate::editor_tags20::Boxes20::default(),
             area20: crate::editor_area20::Areas20::default(),
             setup20: crate::editor_setup20::Setup20::default(),
+            p20: crate::editor_preflight20::Preflight20::default(),
             k18: crate::editor_look18::Look18::default(),
             colors17: None,
             design: crate::editor_design::DesignState::default(),
@@ -842,6 +848,7 @@ impl EditorWindow {
         self.reflow_check();
         self.drain(m);
         self.sync();
+        self.r.sync_nav20(m);
     }
 
     pub(crate) fn t(&self, key: &str) -> String {
@@ -956,6 +963,7 @@ impl EditorWindow {
             || self.input18(&input)
             || self.pop_input16(&input)
         {
+            self.r.sync_nav20(m);
             return true;
         }
         if self.tw_input(&input, m) {
@@ -1066,6 +1074,8 @@ impl EditorWindow {
         redraw |= self.reflow_check();
         self.sync();
         self.sync_signatures();
+        self.sync_report20();
+        redraw |= self.r.sync_nav20(m);
         if redraw && self.edit.typing.is_some() {
             if let Some(s) = self.format_status() {
                 self.r.set_status(&s);
@@ -1149,6 +1159,7 @@ impl EditorWindow {
         };
         if done {
             self.after_edit();
+            self.recheck_report20();
         }
     }
 
@@ -2097,7 +2108,7 @@ impl EditorWindow {
     pub fn prepare(&mut self, store: &mut dyn PdfStore) -> bool {
         let closed = self.close_pending();
         // Round 15: Highlight Fields is drawn with the page, under the fields.
-        let tint = (!self.x.plain_fields).then_some(crate::reader_window::fill11::FIELD_TINT);
+        let tint = (!self.x.plain_fields).then(|| self.r.tint20());
         if let Some(v) = self.r.view_mut() {
             v.set_field_tint(tint);
         }
@@ -2170,6 +2181,8 @@ impl EditorWindow {
         self.paint_tools(p, &Estimate);
         self.paint_areas20(p);
         self.paint_tags20(p);
+        self.paint_figure20(p);
+        self.paint_report20(p);
         self.paint_format(p);
         // The pane is drawn over the reader window: an open menu shows over it.
         let pane = self.r.right_pane_rect();

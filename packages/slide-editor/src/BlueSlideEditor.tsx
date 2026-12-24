@@ -347,6 +347,7 @@ import {
 import { SlideCanvas } from './SlideCanvas';
 import { SlideStageMirror, ThumbDescription, thumbLabel, useSlideOutline } from './SlideA11y';
 import { DesignIdeasPane } from './designIdeas';
+import { fillTarget, type InsertKind } from './fillTarget';
 import { FormatShapePane } from './format/FormatShapePane';
 import type { PaletteLoader } from './format/ShapeColorMenu';
 import { BackgroundPane } from './format/BackgroundPane';
@@ -1931,6 +1932,33 @@ function SlideEditorInner({
     },
     [platform, ctrl],
   );
+  /**
+   * Runs an insertion; the new object goes into the empty placeholder it was started from, or
+   * the one that takes its kind.
+   */
+  const insertInto = useCallback(
+    (
+      kind: InsertKind,
+      from: number | undefined,
+      insert: (placeholder: number | undefined) => Promise<SlideEditResult | null>,
+    ) => {
+      const work = async () => {
+        const placeholder = from ?? fillTarget(ctrl.last, kind);
+        const since =
+          placeholder === undefined
+            ? undefined
+            : (await ctrl.query({ cmd: 'historyLen' }))?.history;
+        const r = await insert(placeholder);
+        if (placeholder === undefined || !r || r.error) return;
+        await ctrl.run({ cmd: 'fillPlaceholder', id: placeholder });
+        // One step: the object and its place.
+        if (since !== undefined) await ctrl.run({ cmd: 'mergeHistory', since });
+      };
+      return work().catch(fail);
+    },
+    [ctrl, fail],
+  );
+
   const pasteFrom = useCallback(
     async (read: ClipboardContent | null) => {
       const sys = read;
@@ -1950,10 +1978,12 @@ function SlideEditorInner({
         }
         return;
       }
-      if (sys.image) await ctrl.insertPicture(sys.image, 'clipboard.png');
+      const { image } = sys;
+      if (image)
+        await insertInto('picture', undefined, () => ctrl.insertPicture(image, 'clipboard.png'));
       else if (sys.text) await ctrl.run({ cmd: 'insertTextBox', text: fromEditorText(sys.text) });
     },
-    [ctrl],
+    [ctrl, insertInto],
   );
 
   /** Redo the last shape paste in another mode: undo it, paste again (one undo step overall). */
@@ -1989,13 +2019,14 @@ function SlideEditorInner({
         await ctrl.run({ cmd: 'paste', keepSource: c === 'keep' });
       } else if (c === 'picture') {
         const png = sys?.image ?? (copy?.png ? fromBase64(copy.png) : undefined);
-        if (png) await ctrl.insertPicture(png, 'clipboard.png');
+        if (png)
+          await insertInto('picture', undefined, () => ctrl.insertPicture(png, 'clipboard.png'));
       } else {
         const text = sys?.text?.trim() ? sys.text : (copy?.text ?? '');
         if (text.trim()) await ctrl.run({ cmd: 'insertTextBox', text: fromEditorText(text) });
       }
     },
-    [ctrl],
+    [ctrl, insertInto],
   );
 
   /** Paste an item of the clipboard history: our latest shapes copy as shapes, else a
@@ -2005,12 +2036,13 @@ function SlideEditorInner({
       if (item.app === 'slide' && ctrl.isOwnClip(undefined, item.text)) {
         await ctrl.run({ cmd: 'paste' });
       } else if (item.png && !item.text.trim()) {
-        await ctrl.insertPicture(fromBase64(item.png), 'clipboard.png');
+        const png = fromBase64(item.png);
+        await insertInto('picture', undefined, () => ctrl.insertPicture(png, 'clipboard.png'));
       } else if (item.text.trim()) {
         await ctrl.run({ cmd: 'insertTextBox', text: fromEditorText(item.text) });
       }
     },
-    [ctrl],
+    [ctrl, insertInto],
   );
 
   // Ctrl+V outside text fields arrives as a paste event (no permission needed).
@@ -2052,7 +2084,7 @@ function SlideEditorInner({
   const newChart = useCallback(
     (): ChartDraft => ({
       kind: 'column',
-      title: '',
+      title: t('sheetChart.chartTitle'),
       legend: 'b',
       data: {
         categories: [1, 2, 3, 4].map((n) => t('slideEditor.chartDefaultCategory', { n })),
@@ -2176,34 +2208,16 @@ function SlideEditorInner({
       live = false;
     };
   }, [ctrl, smartId, smartNode, smartItems]);
-  /** Runs an insertion; the new object goes into the empty placeholder it was started from. */
-  const insertInto = useCallback(
-    (placeholder: number | undefined, insert: () => Promise<SlideEditResult | null>) => {
-      const work = async () => {
-        const since =
-          placeholder === undefined
-            ? undefined
-            : (await ctrl.query({ cmd: 'historyLen' }))?.history;
-        const r = await insert();
-        if (placeholder === undefined || !r || r.error) return;
-        await ctrl.run({ cmd: 'fillPlaceholder', id: placeholder });
-        // One step: the object and its place.
-        if (since !== undefined) await ctrl.run({ cmd: 'mergeHistory', since });
-      };
-      work().catch(fail);
-    },
-    [ctrl, fail],
-  );
   const applySmartArt = useCallback(
     (d: SmartArtDraft) => {
       const at = smartArtDialog;
       setSmartArtDialog(null);
       if (at?.mode === 'insert')
-        insertInto(at.placeholder, () => {
+        void insertInto('diagram', at.placeholder, (placeholder) => {
           // Laid out for the size it will have.
           const s = ctrl.last;
           const i =
-            at.placeholder === undefined ? -1 : (s?.placeholderIds ?? []).indexOf(at.placeholder);
+            placeholder === undefined ? -1 : (s?.placeholderShapes ?? []).indexOf(placeholder);
           const b = s?.placeholders[i];
           const rect = b && { x: b.cx - b.w / 2, y: b.cy - b.h / 2, w: b.w, h: b.h };
           return ctrl.run({ cmd: 'insertSmartArt', ...d, ...(rect && { rect }) });
@@ -2217,7 +2231,7 @@ function SlideEditorInner({
     async (placeholder?: number) => {
       const f = await platform.files.openFile(['.png', '.jpg', '.jpeg', '.svg']);
       if (!f) return;
-      insertInto(placeholder, () =>
+      await insertInto('picture', placeholder, () =>
         // An SVG keeps its vector original next to a PNG drawn from it (CORE-PIC-001).
         /\.svg$/i.test(f.name)
           ? ctrl.run({ cmd: 'pictureInsertSvg', data: pictureBase64(f.bytes), name: f.name })
@@ -2237,7 +2251,9 @@ function SlideEditorInner({
       else if (what === 'video')
         platform.files
           .openFile(VIDEO_FILES)
-          .then((f) => f && insertInto(placeholder, () => ctrl.insertPicture(f.bytes, f.name)))
+          .then(
+            (f) => f && insertInto('media', placeholder, () => ctrl.insertPicture(f.bytes, f.name)),
+          )
           .catch(fail);
       else setTablePick({ x: button.left, y: button.bottom + 2, placeholder });
     },
@@ -2279,7 +2295,7 @@ function SlideEditorInner({
       // A chosen chart template brings its type and formatting.
       const tpl = d.template ? { template: d.template, texts: layoutTexts(t) } : {};
       if (mode === 'insert') {
-        insertInto(chartDialog?.placeholder, () =>
+        void insertInto('chart', chartDialog?.placeholder, () =>
           ctrl.run({
             cmd: 'insertChart',
             kind: d.kind,
@@ -3846,7 +3862,10 @@ function SlideEditorInner({
         run: () =>
           guard(async () => {
             const png = await capture();
-            if (png) await ctrl.insertPicture(png, 'Screenshot.png');
+            if (png)
+              await insertInto('picture', undefined, () =>
+                ctrl.insertPicture(png, 'Screenshot.png'),
+              );
           }),
       });
       reg.register({
@@ -3861,7 +3880,7 @@ function SlideEditorInner({
       run: () =>
         guard(async () => {
           const f = await platform.files.openFile(MODEL3D_FILES);
-          if (f) await ctrl.insertPicture(f.bytes, f.name);
+          if (f) await insertInto('model', undefined, () => ctrl.insertPicture(f.bytes, f.name));
         }),
     });
     const record = platform.shell.recordScreen;
@@ -3878,7 +3897,10 @@ function SlideEditorInner({
             try {
               const clip = await rec.done;
               const ext = clip?.mime === 'video/mp4' ? 'mp4' : 'webm';
-              if (clip) await ctrl.insertPicture(clip.bytes, `Screen recording.${ext}`);
+              if (clip)
+                await insertInto('media', undefined, () =>
+                  ctrl.insertPicture(clip.bytes, `Screen recording.${ext}`),
+                );
             } finally {
               setScreenRec(null);
             }
@@ -3894,7 +3916,7 @@ function SlideEditorInner({
         run: () =>
           guard(async () => {
             const f = await platform.files.openFile(files);
-            if (f) await ctrl.insertPicture(f.bytes, f.name);
+            if (f) await insertInto('media', undefined, () => ctrl.insertPicture(f.bytes, f.name));
           }),
       });
     reg.register({
@@ -3903,7 +3925,7 @@ function SlideEditorInner({
       run: () =>
         guard(async () => {
           const f = await platform.files.openFile(MEDIA_FILES);
-          if (f) await ctrl.insertPicture(f.bytes, f.name);
+          if (f) await insertInto('media', undefined, () => ctrl.insertPicture(f.bytes, f.name));
         }),
     });
     reg.register({
@@ -4035,6 +4057,7 @@ function SlideEditorInner({
     });
     return reg;
   }, [
+    insertInto,
     insertPictureFile,
     saveTarget,
     showMacros,
@@ -5556,7 +5579,9 @@ function SlideEditorInner({
           onPick={(rows, cols) => {
             const { placeholder } = tablePick;
             setTablePick(null);
-            insertInto(placeholder, () => ctrl.run({ cmd: 'insertTable', rows, cols }));
+            void insertInto('table', placeholder, () =>
+              ctrl.run({ cmd: 'insertTable', rows, cols }),
+            );
             focusStage();
           }}
         />
@@ -6089,10 +6114,12 @@ function SlideEditorInner({
           {iconsOpen && (
             <IconPanel
               onInsert={(icons) =>
-                insertInto(icons.length === 1 ? iconsOpen.placeholder : undefined, async () => {
-                  await insertSlideIcons(ctrl, icons);
-                  return ctrl.last;
-                })
+                void (icons.length === 1
+                  ? insertInto('picture', iconsOpen.placeholder, async () => {
+                      await insertSlideIcons(ctrl, icons);
+                      return ctrl.last;
+                    })
+                  : insertSlideIcons(ctrl, icons).catch(fail))
               }
               onClose={() => setIconsOpen(null)}
             />
@@ -6706,7 +6733,7 @@ function SlideEditorInner({
           png={screenClip}
           onInsert={(png) => {
             setScreenClip(null);
-            void ctrl.insertPicture(png, 'Screenshot.png').catch(fail);
+            void insertInto('picture', undefined, () => ctrl.insertPicture(png, 'Screenshot.png'));
           }}
           onClose={() => setScreenClip(null)}
         />

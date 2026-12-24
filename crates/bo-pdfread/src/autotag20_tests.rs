@@ -327,3 +327,79 @@ fn headings_centred_over_wide_columns_make_a_table() {
     let p = one_page(&c).propose_tags(false).expect("read");
     assert!(p[0].items.iter().all(|t| t.kind != "Table"));
 }
+
+#[test]
+fn cells_captions_and_form_areas() {
+    let mut d = sample();
+    let mut p = d.propose_tags(false).expect("read").remove(0);
+    // The two cells of the first row become one over both columns.
+    let row = [55.0, 218.0, 365.0, 240.0];
+    let at = p.take_area(row, "Cell").expect("cells");
+    assert_eq!(p.items[at].text, "Item State");
+    let cells = p
+        .items
+        .iter()
+        .filter(|t| matches!(t.kind.as_str(), "TH" | "TD"));
+    assert_eq!(cells.count(), 3);
+    assert_eq!(p.items[at].span, (2, 1));
+    assert_eq!(
+        p.take_area([50.0, 60.0, 300.0, 90.0], "Cell"),
+        None,
+        "no table there"
+    );
+    // Picture and the line under it: a figure with its caption inside.
+    let i = p
+        .take_area([55.0, 285.0, 300.0, 412.0], "FigureCaption")
+        .expect("content");
+    let o = outline(&p);
+    assert_eq!(o[i..i + 2], ["Figure", "  Caption Figure 1 The roof"]);
+    assert_eq!(o.iter().filter(|l| l.contains("Caption")).count(), 1);
+    // Text as a form field printed on the page.
+    let i = p
+        .take_area([50.0, 60.0, 300.0, 90.0], "Form")
+        .expect("content");
+    assert_eq!(outline(&p)[i], "Form Results");
+    // Decoration has no element to be read back.
+    let shown = |p: &PageTags| {
+        let mut o = outline(p);
+        o.retain(|l| !l.starts_with("Artifact"));
+        o
+    };
+    let want = shown(&p);
+    d.apply_page_tags(&[p], true).expect("applied");
+    let mut p = d.page_tags(0).expect("page").expect("tags");
+    let link = |l: &String| l.replace("LBody Tiles", "LBody").trim() == "Link Tiles";
+    let now: Vec<String> = shown(&p).into_iter().filter(|l| !link(l)).collect();
+    assert_eq!(now.len(), want.len());
+    let span = |p: &PageTags| {
+        p.items
+            .iter()
+            .find(|t| t.text.starts_with("Item"))
+            .map(|t| t.span)
+    };
+    assert_eq!(span(&p), Some((2, 1)), "written and read");
+    // Also in a file that has its tags: the whole table as one cell.
+    p.take_area([55.0, 218.0, 365.0, 262.0], "Cell")
+        .expect("cells");
+    d.apply_page_tags(&[p], false).expect("applied");
+    let p = d.page_tags(0).expect("page").expect("tags");
+    assert_eq!(span(&p), Some((2, 2)));
+    assert!(outline(&p).contains(&"    TH Item State Roof Sound".into()));
+}
+
+#[test]
+fn figures_are_described_or_made_decoration_in_one_step() {
+    let mut d = sample();
+    let p = d.propose_tags(false).expect("read");
+    d.apply_page_tags(&p, true).expect("applied");
+    let figure = |d: &PdfDocument| d.structure().into_iter().find(|n| n.kind == "Figure");
+    let f = figure(&d).expect("figure");
+    d.describe_figures(&[(f, "The roof".into())], &[])
+        .expect("described");
+    let f = figure(&d).expect("figure");
+    assert_eq!(f.alt.as_deref(), Some("The roof"));
+    d.describe_figures(&[], &[f]).expect("decoration");
+    assert!(figure(&d).is_none());
+    assert!(d.undo());
+    assert_eq!(figure(&d).and_then(|f| f.alt).as_deref(), Some("The roof"));
+}

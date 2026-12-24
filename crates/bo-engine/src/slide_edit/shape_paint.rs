@@ -168,6 +168,9 @@ pub enum PaintEffect {
         angle: f64,
         /// How far.
         distance: f64,
+        /// A shadow on the ground or behind, `None`: straight below the shape.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        perspective: Option<Perspective>,
     },
     /// §20.1.8.50 reflection.
     Reflection {
@@ -192,6 +195,18 @@ pub enum PaintEffect {
         /// Radius.
         size: f64,
     },
+}
+
+/// A leaning shadow (§20.1.8.49 outerShdw `sy`, `kx`, `algn`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Perspective {
+    /// Height against the shape, %; below 0 it falls to the front.
+    pub height: f64,
+    /// Lean, degrees.
+    pub skew: f64,
+    /// §20.1.10.53 ST_RectAlignment: the point of the shape it stands on.
+    pub align: String,
 }
 
 /// Which effect to remove.
@@ -436,6 +451,7 @@ pub(super) fn read_effects(
                 blur: pt(s.blur_rad),
                 angle: degrees(s.dir.unwrap_or(0)),
                 distance: pt(s.dist),
+                perspective: read_perspective(&s.attrs),
             }),
             Effect::Glow(g) => Some(PaintEffect::Glow {
                 color: color(&g.color),
@@ -454,6 +470,7 @@ pub(super) fn read_effects(
                     blur: n("blurRad") / EMU_PT,
                     angle: n("dir") / 60_000.0,
                     distance: n("dist") / EMU_PT,
+                    perspective: None,
                 })
             }
             Effect::Other(x) if x.local() == "reflection" => {
@@ -682,7 +699,11 @@ pub(super) fn fill_of(p: &PaintFill) -> R<Fill> {
 }
 
 /// Change the selected shapes through `f`, members of groups too; refused when it applies to none.
-fn each(tx: &mut Tx<'_>, sel: &SlideSel, f: &mut impl FnMut(&mut ShapeNode) -> bool) -> R<()> {
+pub(super) fn each(
+    tx: &mut Tx<'_>,
+    sel: &SlideSel,
+    f: &mut impl FnMut(&mut ShapeNode) -> bool,
+) -> R<()> {
     fn walk(n: &mut ShapeNode, f: &mut impl FnMut(&mut ShapeNode) -> bool) -> bool {
         let ShapeNode::Group(g) = n else { return f(n) };
         let mut any = false;
@@ -712,7 +733,7 @@ fn each(tx: &mut Tx<'_>, sel: &SlideSel, f: &mut impl FnMut(&mut ShapeNode) -> b
 }
 
 /// Outline and effects apply to these.
-fn props_of(n: &mut ShapeNode) -> Option<(&mut ShapeProps, Option<&ShapeStyle>)> {
+pub(super) fn props_of(n: &mut ShapeNode) -> Option<(&mut ShapeProps, Option<&ShapeStyle>)> {
     match n {
         ShapeNode::Shape(s) => Some((&mut s.props, s.style.as_ref())),
         ShapeNode::Picture(p) => Some((&mut p.props, p.style.as_ref())),
@@ -867,6 +888,22 @@ pub(super) fn cmd_line(tx: &mut Tx<'_>, sel: &SlideSel, p: &PaintLine) -> R<()> 
     })
 }
 
+/// §20.1.10.53 ST_RectAlignment.
+const ALIGNMENTS: [&str; 9] = ["tl", "t", "tr", "l", "ctr", "r", "bl", "b", "br"];
+
+/// The lean of a shadow with the attributes `attrs`: its height differs from its width, or it
+/// is skewed.
+fn read_perspective(attrs: &[(String, String)]) -> Option<Perspective> {
+    let text = |k: &str| attrs.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
+    let num = |k: &str, or: f64| text(k).and_then(|v| v.parse::<f64>().ok()).unwrap_or(or);
+    let (sx, sy, kx) = (num("sx", 1e5), num("sy", 1e5), num("kx", 0.0));
+    ((sx - sy).abs() > 1.0 || kx != 0.0).then(|| Perspective {
+        height: sy / PCT,
+        skew: kx / 60_000.0,
+        align: text("algn").unwrap_or("b").to_owned(),
+    })
+}
+
 pub(super) fn put_effect(list: &mut Vec<Effect>, e: &PaintEffect) -> R<()> {
     match e {
         PaintEffect::Shadow {
@@ -899,15 +936,38 @@ pub(super) fn put_effect(list: &mut Vec<Effect>, e: &PaintEffect) -> R<()> {
             blur,
             angle: a,
             distance,
+            perspective,
         } => {
             let color = Some(color_of(color)?);
             let mut attrs = Vec::new();
+            let mut put = |k: &str, v: f64| attrs.push((k.to_owned(), format!("{}", v.round())));
+            let sy = perspective
+                .as_ref()
+                .map_or(*size, |p| p.height.clamp(-200.0, 200.0));
             if (size - 100.0).abs() > 1e-6 {
-                let s = ((size.clamp(1.0, 200.0) * PCT).round() as i64).to_string();
-                attrs.push(("sx".to_owned(), s.clone()));
-                attrs.push(("sy".to_owned(), s));
+                put("sx", size.clamp(1.0, 200.0) * PCT);
             }
-            attrs.push(("algn".into(), "ctr".into()));
+            if (sy - 100.0).abs() > 1e-6 {
+                put(
+                    "sy",
+                    if perspective.is_some() {
+                        sy
+                    } else {
+                        sy.clamp(1.0, 200.0)
+                    } * PCT,
+                );
+            }
+            let mut align = "ctr";
+            if let Some(p) = perspective {
+                if !ALIGNMENTS.contains(&p.align.as_str()) {
+                    return refuse("badPreset");
+                }
+                align = &p.align;
+                if p.skew != 0.0 {
+                    put("kx", p.skew.clamp(-89.0, 89.0) * 60_000.0);
+                }
+            }
+            attrs.push(("algn".into(), align.into()));
             attrs.push(("rotWithShape".into(), "0".into()));
             set_effect(list, "a:innerShdw", None);
             set_effect(list, "a:outerShdw", None);

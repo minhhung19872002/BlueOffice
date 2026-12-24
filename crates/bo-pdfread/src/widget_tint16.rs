@@ -15,8 +15,14 @@ fn int(doc: &Document, d: &Dictionary, key: &[u8]) -> i64 {
 }
 
 /// The highlight of widget `d` when fields to fill get `c`: none for hidden widgets, push
-/// buttons and signed signature fields; violet for a field waiting for a signature.
-pub(crate) fn tint_of(doc: &Document, d: &Dictionary, c: Rgba) -> Option<Rgba> {
+/// buttons and signed signature fields; violet for a field waiting for a signature. Fields
+/// with the Required flag (Table 227, bit 2) get `required` when there is one.
+pub(crate) fn tint_of(
+    doc: &Document,
+    d: &Dictionary,
+    c: Rgba,
+    required: Option<Rgba>,
+) -> Option<Rgba> {
     let flags = d.get(b"F").ok().and_then(|o| o.as_i64().ok()).unwrap_or(0);
     if d.get(b"Subtype").and_then(Object::as_name).ok() != Some(b"Widget") || flags & 2 != 0 {
         return None;
@@ -26,6 +32,7 @@ pub(crate) fn tint_of(doc: &Document, d: &Dictionary, c: Rgba) -> Option<Rgba> {
             .is_none()
             .then_some(Rgba(213, 196, 255, 255)),
         Some(b"Btn") if int(doc, d, b"Ff") & (1 << 16) != 0 => None,
+        _ if int(doc, d, b"Ff") & 2 != 0 => Some(required.unwrap_or(c)),
         _ => Some(c),
     }
 }
@@ -167,4 +174,25 @@ pub(crate) fn combo_button(
         cy - ah
     );
     it.run_form(s.as_bytes(), interp::IDENTITY, None, None);
+}
+
+#[cfg(test)]
+mod required_tests {
+    use super::*;
+
+    #[test]
+    fn required_fields_have_their_own_tint() {
+        let doc = Document::from(lopdf::Document::new());
+        let field = |ff: i64| {
+            let mut d = Dictionary::new();
+            d.set("Subtype", Object::Name(b"Widget".to_vec()));
+            d.set("FT", Object::Name(b"Tx".to_vec()));
+            d.set("Ff", Object::Integer(ff));
+            d
+        };
+        let (blue, pink) = (Rgba(221, 228, 255, 255), Rgba(255, 218, 222, 255));
+        assert_eq!(tint_of(&doc, &field(0), blue, Some(pink)), Some(blue));
+        assert_eq!(tint_of(&doc, &field(2), blue, Some(pink)), Some(pink));
+        assert_eq!(tint_of(&doc, &field(2), blue, None), Some(blue));
+    }
 }

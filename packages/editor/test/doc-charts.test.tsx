@@ -61,7 +61,7 @@ describe('BlueDoc chart commands', () => {
     const [mode, draft] = open.mock.calls[0] as [string, ChartDraft];
     expect(mode).toBe('insert');
     expect(draft.kind).toBe('column');
-    expect(draft.data.categories).toEqual(['Item 1', 'Item 2', 'Item 3', 'Item 4']);
+    expect(draft.data.categories).toEqual(['Category 1', 'Category 2', 'Category 3', 'Category 4']);
     expect(draft.data.series.map((s) => s.name)).toEqual(['Series 1', 'Series 2', 'Series 3']);
     expect(sent).toEqual([]);
   });

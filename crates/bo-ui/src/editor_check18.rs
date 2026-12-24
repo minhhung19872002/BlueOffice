@@ -7,7 +7,7 @@ use crate::editor_dlg8::FormWhat;
 use crate::editor_form8::{button, check, combo, label, Ctl, Form, On, Val};
 use crate::editor_window::EditorWindow;
 use crate::reader_window::{Kind, ReaderRequest};
-use bo_pdfread::{Finding, PdfDocument, Profile, TagNode, Verdict};
+use bo_pdfread::{Finding, PdfDocument, Verdict};
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Duration;
 
@@ -36,14 +36,6 @@ pub(crate) enum Dlg18 {
     /// A message with OK.
     Message,
 }
-
-/// The kinds of Preflight, in the order of its list.
-const PROFILES: [(Profile, &str); 4] = [
-    (Profile::Analysis, "pdfEditor18.pfAnalysis"),
-    (Profile::PdfA1, "pdfEditor18.pfA1"),
-    (Profile::PdfA2, "pdfEditor18.pfA2"),
-    (Profile::PdfA3, "pdfEditor18.pfA3"),
-];
 
 /// Categories of Full Check with their checks.
 const CATEGORIES: [(&str, &[&str]); 7] = [
@@ -84,15 +76,12 @@ pub(crate) struct Check18 {
     /// Seconds to wait, bookmarks, tags: Web Page Conversion Settings.
     web: Option<(f32, bool, bool)>,
     coming: Option<Receiver<Fetched>>,
-    /// Lines of the open list dialog, and the first one shown.
-    findings: Vec<Finding>,
-    profile: usize,
     /// The last Full Check of each document, by its name.
     report: Option<(String, Vec<Finding>)>,
     category: usize,
     /// Set Alternate Text: the figures with their new texts, and the one shown.
-    figures: Vec<(TagNode, Option<usize>, String)>,
-    at: usize,
+    pub(crate) figures: Vec<crate::editor_alt20::Figure>,
+    pub(crate) at: usize,
 }
 
 /// Items of the Accessibility tab, in the reference's order.
@@ -251,10 +240,7 @@ impl EditorWindow {
                 self.show_tab(6, &crate::editor_window::Estimate);
             }
             "conv.web" => self.open_web18(""),
-            "conv.preflight" => {
-                self.c18.findings.clear();
-                self.open_preflight18();
-            }
+            "conv.preflight" => self.open_preflight20(),
             "acc.check" => {
                 let found = match self.with_doc(|d| Ok(d.check_accessibility())) {
                     Ok(f) => f,
@@ -276,7 +262,7 @@ impl EditorWindow {
             "acc.alt" => self.open_alt18(),
             "acc.autotag" => self.autotag20(),
             "acc.autotagField" => self.autotag_fields20(),
-            _ => return self.area20_command(cmd),
+            _ => return self.report20_command(cmd) || self.area20_command(cmd),
         }
         true
     }
@@ -499,40 +485,49 @@ impl EditorWindow {
 
     // ---- Lists of findings ---------------------------------------------------------------
 
+    pub(crate) fn verdict18(&self, v: Verdict) -> String {
+        self.t(match v {
+            Verdict::Pass => "pdfEditor18.pass",
+            Verdict::Fail => "pdfEditor18.fail",
+            Verdict::Look => "pdfEditor18.look",
+            Verdict::Fact => "pdfEditor18.fact",
+            Verdict::Absent => "pdfEditor20.absent",
+        })
+    }
+
+    /// A finding as a line: result, check, what was found.
+    pub(crate) fn row18(&self, f: &Finding, prefix: &str) -> Vec<String> {
+        let mut detail = match f.detail.as_str() {
+            "+" => self.t("pdfEditor18.yes"),
+            d => d.to_owned(),
+        };
+        if !f.pages.is_empty() {
+            let pages = crate::editor_more::range_text(&f.pages);
+            let pages = self.t("pdfEditor18.onPages").replace("{{pages}}", &pages);
+            if !detail.is_empty() {
+                detail.push_str("; ");
+            }
+            detail.push_str(&pages);
+        }
+        if detail.is_empty() && f.verdict == Verdict::Fact {
+            detail = self.t("pdfEditor18.none");
+        }
+        // A fact is named without judging it: "Fonts not embedded", not "All fonts are".
+        let fact = format!("pdfEditor18.fact18.{}", f.key);
+        let mut name = if f.verdict == Verdict::Fact && self.t(&fact) != fact {
+            fact
+        } else {
+            format!("{prefix}{}", f.key)
+        };
+        // PDF/UA shares the checks of the Accessibility tab.
+        if self.t(&name) == name {
+            name = format!("pdfEditor18.acc.{}", f.key);
+        }
+        vec![self.verdict18(f.verdict), self.t(&name), detail]
+    }
+
     fn rows18(&self, list: &[&Finding], prefix: &str) -> Vec<Vec<String>> {
-        list.iter()
-            .map(|f| {
-                let verdict = self.t(match f.verdict {
-                    Verdict::Pass => "pdfEditor18.pass",
-                    Verdict::Fail => "pdfEditor18.fail",
-                    Verdict::Look => "pdfEditor18.look",
-                    Verdict::Fact => "pdfEditor18.fact",
-                    Verdict::Absent => "pdfEditor20.absent",
-                });
-                let mut detail = match f.detail.as_str() {
-                    "+" => self.t("pdfEditor18.yes"),
-                    d => d.to_owned(),
-                };
-                if !f.pages.is_empty() {
-                    let pages = crate::editor_more::range_text(&f.pages);
-                    let pages = self.t("pdfEditor18.onPages").replace("{{pages}}", &pages);
-                    if !detail.is_empty() {
-                        detail.push_str("; ");
-                    }
-                    detail.push_str(&pages);
-                }
-                if detail.is_empty() && f.verdict == Verdict::Fact {
-                    detail = self.t("pdfEditor18.none");
-                }
-                // A fact is named without judging it: "Fonts not embedded", not "All fonts are".
-                let name = if f.verdict == Verdict::Fact {
-                    format!("pdfEditor18.fact18.{}", f.key)
-                } else {
-                    format!("{prefix}{}", f.key)
-                };
-                vec![verdict, self.t(&name), detail]
-            })
-            .collect()
+        list.iter().map(|f| self.row18(f, prefix)).collect()
     }
 
     fn table18(&self, y: f32, h: f32, rows: Vec<Vec<String>>) -> Ctl {
@@ -567,55 +562,6 @@ impl EditorWindow {
             line.push(' ');
         }
         c.push(label(20.0, y + 22.0 * n, line));
-    }
-
-    fn open_preflight18(&mut self) {
-        self.show_preflight18(0);
-    }
-
-    fn show_preflight18(&mut self, row: usize) {
-        let list: Vec<&Finding> = self.c18.findings.iter().collect();
-        let rows = self.rows18(&list, "pdfEditor18.pf.");
-        let t = |k: &str| self.t(k);
-        let mut c = vec![
-            label(20.0, 66.0, t("pdfEditor18.profile")),
-            combo(
-                "profile",
-                [110.0, 52.0, 420.0, 28.0],
-                PROFILES.iter().map(|p| t(p.1)).collect(),
-                On::Always,
-            ),
-            button(
-                "analyze18",
-                [645.0, 50.0, 123.0, 32.0],
-                t("pdfEditor18.analyze"),
-                On::Always,
-            ),
-        ];
-        Self::whole18(&mut c, 655.0, rows.get(row));
-        let some = if rows.is_empty() {
-            On::Never
-        } else {
-            On::Always
-        };
-        c.push(self.table18(96.0, 540.0, rows));
-        c.push(label(20.0, 730.0, t("pdfEditor18.pfNote")));
-        c.push(button(
-            "save18",
-            [20.0, 755.0, 150.0, 33.0],
-            t("pdfEditor18.saveReport"),
-            some,
-        ));
-        c.push(button(
-            "cancel",
-            [645.0, 755.0, 123.0, 33.0],
-            t("pdfReader.close"),
-            On::Always,
-        ));
-        let f = Form::new(t("pdfEditor.preflight"), (788.0, 808.0), c)
-            .with("profile", Val::Pick(self.c18.profile))
-            .with("row", Val::Pick(row));
-        self.c18_open(f, Dlg18::Preflight);
     }
 
     /// Findings of the category shown (0: all).
@@ -657,8 +603,8 @@ impl EditorWindow {
         );
         let mut c = vec![
             label(20.0, 66.0, t("pdfEditor18.category")),
-            combo("cat", [110.0, 52.0, 300.0, 28.0], names, On::Always),
-            label(430.0, 66.0, sum),
+            combo("cat", [110.0, 52.0, 230.0, 28.0], names, On::Always),
+            label(356.0, 66.0, sum),
         ];
         Self::whole18(&mut c, 655.0, rows.get(row));
         c.push(self.table18(96.0, 540.0, rows));
@@ -688,7 +634,7 @@ impl EditorWindow {
     }
 
     /// The report as a web page of its own.
-    fn report18(&self, title: &str, note: &str, rows: &[Vec<String>]) -> Vec<u8> {
+    pub(crate) fn report18(&self, title: &str, note: &str, rows: &[Vec<String>]) -> Vec<u8> {
         let mut s = format!(
             "<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"><title>{0}</title></head>\
              <body><h1>{0}</h1><p>{1}</p><p>{2}</p><table border=\"1\"><tr>",
@@ -712,96 +658,6 @@ impl EditorWindow {
         s.into_bytes()
     }
 
-    // ---- Alternate text ------------------------------------------------------------------
-
-    fn open_alt18(&mut self) {
-        let Ok(nodes) = self.with_doc(|d| Ok(d.structure())) else {
-            return;
-        };
-        self.c18.figures = nodes
-            .iter()
-            .enumerate()
-            .filter(|(_, n)| matches!(n.kind.as_str(), "Figure" | "Formula"))
-            .map(|(i, n)| {
-                let page = bo_pdfread::tag_page(&nodes, i);
-                (n.clone(), page, n.alt.clone().unwrap_or_default())
-            })
-            .collect();
-        self.c18.at = 0;
-        if self.c18.figures.is_empty() {
-            let text = self.t(if nodes.is_empty() {
-                "pdfEditor18.noTags"
-            } else {
-                "pdfEditor18.noFigures"
-            });
-            self.message18("pdfEditor18.alt", &text);
-        } else {
-            self.show_alt18();
-        }
-    }
-
-    fn show_alt18(&mut self) {
-        let (at, n) = (self.c18.at, self.c18.figures.len());
-        let Some((_, page, text)) = self.c18.figures.get(at).cloned() else {
-            return;
-        };
-        if let (Some(p), Some(v)) = (page, self.r.view_mut()) {
-            v.go_to(p, None);
-        }
-        let t = |k: &str| self.t(k);
-        let on = |b: bool| if b { On::Always } else { On::Never };
-        let head = t("pdfEditor18.figure")
-            .replace("{{n}}", &(at + 1).to_string())
-            .replace("{{count}}", &n.to_string())
-            .replace(
-                "{{page}}",
-                &page.map_or("?".into(), |p| (p + 1).to_string()),
-            );
-        let c = vec![
-            label(20.0, 60.0, head),
-            Ctl::Edit {
-                id: "alt",
-                r: [20.0, 80.0, 500.0, 130.0],
-                multi: true,
-                on: On::Always,
-            },
-            button(
-                "prev18",
-                [20.0, 226.0, 110.0, 33.0],
-                t("pdfEditor18.previous"),
-                on(at > 0),
-            ),
-            button(
-                "next18",
-                [140.0, 226.0, 110.0, 33.0],
-                t("pdfEditor18.next"),
-                on(at + 1 < n),
-            ),
-            button(
-                "ok",
-                [290.0, 226.0, 110.0, 33.0],
-                t("pdfReader.ok"),
-                On::Always,
-            ),
-            button(
-                "cancel",
-                [410.0, 226.0, 110.0, 33.0],
-                t("pdfReader.cancel"),
-                On::Always,
-            ),
-        ];
-        let f = Form::new(t("pdfEditor18.alt"), (540.0, 279.0), c)
-            .with("alt", Val::Text(text))
-            .focused("alt");
-        self.c18_open(f, Dlg18::Alt);
-    }
-
-    fn keep_alt18(&mut self, f: &Form) {
-        if let Some(x) = self.c18.figures.get_mut(self.c18.at) {
-            x.2 = f.text("alt");
-        }
-    }
-
     // ---- Dialog buttons ------------------------------------------------------------------
 
     /// A button of these dialogs; false when it is not one of theirs.
@@ -812,13 +668,11 @@ impl EditorWindow {
         let Some((f, FormWhat::C18(what))) = self.form8.last() else {
             return false;
         };
+        if *what == Dlg18::Preflight {
+            return self.preflight20_button(id);
+        }
         let (f, what) = (f.clone(), *what);
         match (id, what) {
-            ("row", Dlg18::Preflight) => {
-                self.form8.pop();
-                self.c18.profile = f.pick("profile");
-                self.show_preflight18(f.pick("row"));
-            }
             ("row", Dlg18::Access) => {
                 self.form8.pop();
                 self.show_access18(f.pick("row"));
@@ -831,43 +685,12 @@ impl EditorWindow {
                 });
             }
             ("settings18", _) => self.open_web_settings18(),
-            ("analyze18", _) => {
-                let k = f.pick("profile").min(PROFILES.len() - 1);
-                self.c18.profile = k;
-                match self.with_doc(|d| Ok(d.preflight(PROFILES[k].0))) {
-                    Ok(l) => self.c18.findings = l,
-                    Err(e) => self.set_status(&e),
-                }
-                self.form8.pop();
-                self.open_preflight18();
-            }
             ("save18", _) => {
-                let (list, prefix, title, note, tail): (Vec<&Finding>, _, _, _, _) =
-                    if what == Dlg18::Preflight {
-                        let l = self.c18.findings.iter().collect();
-                        let p = "pdfEditor18.pf.";
-                        (
-                            l,
-                            p,
-                            "pdfEditor.preflight",
-                            "pdfEditor18.pfNote",
-                            "preflight",
-                        )
-                    } else {
-                        let p = "pdfEditor18.acc.";
-                        let l = self.shown18();
-                        (
-                            l,
-                            p,
-                            "pdfEditor18.report",
-                            "pdfEditor18.accNote",
-                            "accessibility",
-                        )
-                    };
-                let rows = self.rows18(&list, prefix);
-                let bytes = self.report18(title, note, &rows);
+                let rows = self.rows18(&self.shown18(), "pdfEditor18.acc.");
+                let title = self.t("pdfEditor18.report");
+                let bytes = self.report18(&title, "pdfEditor18.accNote", &rows);
                 self.push(ReaderRequest::SaveBytes {
-                    name: format!("{}-{tail}.html", self.doc_stem()),
+                    name: format!("{}-accessibility.html", self.doc_stem()),
                     bytes,
                 });
             }
@@ -878,15 +701,7 @@ impl EditorWindow {
             ("skip20", Dlg18::Setup) => self.setup20_skip(),
             ("prev18" | "next18", Dlg18::Setup) => self.setup20_turn(id == "next18"),
             ("prev18" | "next18", Dlg18::Alt) => {
-                self.keep_alt18(&f);
-                self.form8.pop();
-                let n = self.c18.figures.len();
-                self.c18.at = if id == "next18" {
-                    (self.c18.at + 1).min(n.saturating_sub(1))
-                } else {
-                    self.c18.at.saturating_sub(1)
-                };
-                self.show_alt18();
+                self.alt20_turn(&f, id == "next18");
             }
             _ => return false,
         }
@@ -899,6 +714,7 @@ impl EditorWindow {
             self.tags20_after_input();
             return;
         }
+        self.preflight20_after_input();
         let Some((f, FormWhat::C18(Dlg18::Access))) = self.form8.last() else {
             return;
         };
@@ -918,20 +734,7 @@ impl EditorWindow {
                 let secs = f.num("secs", 120.0).clamp(5.0, 600.0);
                 self.c18.web = Some((secs, f.pick("bm") == 1, f.pick("tag") == 1));
             }
-            Dlg18::Alt => {
-                self.keep_alt18(f);
-                let new: Vec<(TagNode, String)> = self
-                    .c18
-                    .figures
-                    .iter()
-                    .filter(|x| x.0.alt.as_deref().unwrap_or("") != x.2.trim())
-                    .map(|x| (x.0.clone(), x.2.clone()))
-                    .collect();
-                if !new.is_empty() {
-                    let r = self.doc_edit(|d| d.set_alt_texts(&new));
-                    self.edit_result(r);
-                }
-            }
+            Dlg18::Alt => self.alt20_ok(f),
             Dlg18::Tags => self.tags20_ok(f),
             Dlg18::ReadOption => self.read_option20_ok(f),
             Dlg18::Setup => self.setup20_ok(f),

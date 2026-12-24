@@ -52,6 +52,8 @@ pub struct ShapeFormat {
     pub text_box: Option<PaintTextBox>,
     /// §20.1.10.47 ST_PresetCameraType of its 3-D rotation.
     pub rotation3d: Option<String>,
+    /// Its 3-D look.
+    pub three_d: super::solid::ThreeD,
     /// The shape can be filled (not a picture, a table, …).
     pub fillable: bool,
     /// It can have an outline and effects of its own.
@@ -177,6 +179,7 @@ pub fn shape_format(pres: &Presentation, sel: &SlideSel) -> Option<ShapeFormat> 
             .map(|s| text_paint(pres, sel.slide, s, &plain)),
         text_box: shape.map(|s| read_text_box(&effective_body(&chain(pres, level, s)))),
         rotation3d: camera.filter(|c| c != "orthographicFront"),
+        three_d: super::solid::read(props, &plain),
         fillable: shape.is_some(),
         lineable: props.is_some(),
         descr: node

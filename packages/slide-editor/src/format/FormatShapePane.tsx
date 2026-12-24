@@ -19,7 +19,7 @@ import type {
   SlideShapeBox,
   SlideShapeFormat,
 } from '@blueoffice/platform';
-import { REFLECTION_PRESETS, ROTATION_PRESETS, SOFT_EDGE_PRESETS } from '@blueoffice/ui';
+import { REFLECTION_PRESETS, SOFT_EDGE_PRESETS } from '@blueoffice/ui';
 import {
   AlignVerticalJustifyCenter,
   Image as ImageIcon,
@@ -30,7 +30,7 @@ import {
   Plus,
   Type,
 } from 'lucide-react';
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
   Check,
   Choice,
@@ -49,6 +49,7 @@ import {
 } from './fields';
 import styles from './format.module.css';
 import { PicturePage } from './PicturePage';
+import { ThreeDFields } from './ThreeDFields';
 
 type Query = (cmd: SlideCommand) => Promise<SlideEditResult | null>;
 type T = ReturnType<typeof useTranslation>['t'];
@@ -1035,6 +1036,59 @@ const INNER: Effect<'shadow'> = {
 /** Where the shadow falls: the eight directions around the shape, and behind it. */
 const SHADOWS = [45, 90, 135, 0, null, 180, 315, 270, 225];
 
+/** Shadows on the ground: values measured on the reference app. */
+const LEANING = (
+  [
+    ['upperLeft', 80, 6, 225, 0, 100, 23, 20, 'br', 'translate(-4px, 3px) skewX(35deg) scaleY(.4)'],
+    [
+      'upperRight',
+      80,
+      6,
+      315,
+      0,
+      100,
+      23,
+      -20,
+      'bl',
+      'translate(4px, 3px) skewX(-35deg) scaleY(.4)',
+    ],
+    ['below', 85, 12, 90, 25, 90, -19, 0, 'b', 'translate(0, 11px) scaleY(.25)'],
+    [
+      'lowerLeft',
+      80,
+      6,
+      135,
+      1,
+      100,
+      -23,
+      13.34,
+      'br',
+      'translate(-3px, 9px) skewX(-35deg) scaleY(.4)',
+    ],
+    [
+      'lowerRight',
+      80,
+      6,
+      45,
+      1,
+      100,
+      -23,
+      -13.34,
+      'bl',
+      'translate(3px, 9px) skewX(35deg) scaleY(.4)',
+    ],
+  ] as const
+).map(([id, transparency, blur, angle, distance, size, height, skew, align, face]) => ({
+  id,
+  color: { rgb: '000000', transparency },
+  blur,
+  angle,
+  distance,
+  size,
+  perspective: { height, skew, align },
+  face,
+}));
+
 const REFLECTION: Effect<'reflection'> = {
   kind: 'reflection',
   transparency: 50,
@@ -1071,7 +1125,7 @@ function EffectFields({
     kind: E['kind'],
     columns: number,
     items: { id: string; label: string; value: E; face: ReactNode }[],
-    more?: { label: string; items: typeof items },
+    ...more: { label: string; items: typeof items }[]
   ) {
     return (
       <Gallery id={`format-${kind}-presets`} label={t('slideFormat.presets')} face={box({})}>
@@ -1088,12 +1142,12 @@ function EffectFields({
                 items={[{ ...none, value: null as E | null }, ...items]}
                 onPick={onPick}
               />
-              {more && (
-                <>
-                  <div className={styles.heading}>{more.label}</div>
-                  <Tiles columns={columns} items={more.items} onPick={onPick} />
-                </>
-              )}
+              {more.map((m) => (
+                <Fragment key={m.label}>
+                  <div className={styles.heading}>{m.label}</div>
+                  <Tiles columns={columns} items={m.items} onPick={onPick} />
+                </Fragment>
+              ))}
             </>
           );
         }}
@@ -1174,6 +1228,20 @@ function EffectFields({
                 }),
               };
             }),
+          },
+          {
+            label: t('slideFormat.perspectiveShadows'),
+            items: LEANING.map(({ id, face, ...p }) => ({
+              id: `perspective-${id}`,
+              label: t(`slideFormat.perspectiveTo.${id}`),
+              value: { ...SHADOW, ...p },
+              face: (
+                <span className={styles.leaning}>
+                  <span style={{ transform: face }} />
+                  {box({})}
+                </span>
+              ),
+            })),
           },
         )}
         <ColorField
@@ -1265,28 +1333,7 @@ function EffectFields({
         )}
         {num(soft, { kind: 'softEdge', size: 5 }, 'size', t('slideFormat.effectSize'), 'pt', 100)}
       </Section>
-      {f.fillable && (
-        <Section id="rotation3d" title={t('slideFormat.rotation3d')}>
-          <Choice
-            id="format-rotation3d"
-            label={t('slideFormat.presets')}
-            value={f.rotation3d ?? 'none'}
-            options={[
-              ...ROTATION_PRESETS.map((p) => [p, t(`shapeEffects.camera.${p}`)] as const),
-              // A camera of the file that the gallery does not offer.
-              ...(f.rotation3d && !ROTATION_PRESETS.includes(f.rotation3d)
-                ? [[f.rotation3d, t('slideFormat.other')] as const]
-                : []),
-            ]}
-            onChange={(p) =>
-              run({
-                cmd: 'shapeEffects',
-                op: { kind: 'rotation3d', ...(p === 'none' ? {} : { preset: p }) },
-              })
-            }
-          />
-        </Section>
-      )}
+      <ThreeDFields t={t} f={f} palette={palette} run={run} />
     </>
   );
 }

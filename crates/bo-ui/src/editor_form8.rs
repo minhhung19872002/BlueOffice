@@ -130,6 +130,22 @@ pub(crate) enum Ctl {
     Warn { x: f32, y: f32 },
     /// Round 10: a panel frame, 1 px #DCDCDC on white (the reference's PDF Optimizer).
     Box { r: [f32; 4] },
+    /// Round 20: an entry of a side bar; clicking gives button `side` (value `side` is `k`).
+    Side {
+        k: usize,
+        r: [f32; 4],
+        side: crate::editor_tree20::Side,
+        label: String,
+        chosen: bool,
+        on: On,
+    },
+    /// Round 20: a tree; clicking a line gives button `tree`, its triangle `fold` (value
+    /// `tree` is the line).
+    Tree {
+        r: [f32; 4],
+        rows: Vec<crate::editor_tree20::TreeRow>,
+        first: usize,
+    },
     /// Round 11: a tab of a tabbed dialog (field Properties), its box from `x` to `x + w`;
     /// clicking shows page `k` (the form's `tab` value).
     Tab {
@@ -210,6 +226,8 @@ pub(crate) struct Form {
     pub light: bool,
     /// Round 20: stands at the right edge and leaves the document in reach.
     pub side: bool,
+    /// Round 20: the button Enter presses.
+    pub default: &'static str,
 }
 
 const WHITE: Rgba = Rgba(255, 255, 255, 255);
@@ -286,6 +304,7 @@ impl Form {
             nullable: Vec::new(),
             light: false,
             side: false,
+            default: "ok",
         }
     }
 
@@ -377,6 +396,7 @@ impl Form {
             | Ctl::Check { on, .. }
             | Ctl::Button { on, .. }
             | Ctl::Icon { on, .. }
+            | Ctl::Side { on, .. }
             | Ctl::ListBox { on, .. } => self.enabled(*on),
             _ => true,
         }
@@ -479,6 +499,21 @@ impl Form {
         }
     }
 
+    /// Where line `k` / 2 of the tree (odd `k`: its triangle), or with `side` entry `k` of the
+    /// side bar, was painted.
+    #[cfg(test)]
+    pub(crate) fn tree_box(&self, k: usize, side: bool) -> Option<[f32; 4]> {
+        let fits = |i: usize| match self.ctls.get(i) {
+            Some(Ctl::Tree { .. }) => !side,
+            Some(Ctl::Side { .. }) => side,
+            _ => false,
+        };
+        self.hits
+            .iter()
+            .find(|h| matches!(h.1, Hit::Item(i, n) if n == k && fits(i)))
+            .map(|h| h.0)
+    }
+
     fn hit(&self, x: f32, y: f32) -> Option<Hit> {
         self.hits
             .iter()
@@ -503,6 +538,15 @@ impl Form {
                     Some(Ctl::Table { .. }) => {
                         self.set("row", Val::Pick(k));
                         return FormOut::Button("row");
+                    }
+                    Some(Ctl::Tree { .. }) => {
+                        // Even numbers are the lines, odd ones their triangles.
+                        self.set("tree", Val::Pick(k / 2));
+                        return FormOut::Button(if k % 2 == 1 { "fold" } else { "tree" });
+                    }
+                    Some(Ctl::Side { .. }) => {
+                        self.set("side", Val::Pick(k));
+                        return FormOut::Button("side");
                     }
                     Some(Ctl::PanelRow { .. }) => {
                         self.set("panel", Val::Pick(k));
@@ -616,7 +660,7 @@ impl Form {
                     let _ = i;
                     return FormOut::Changed;
                 }
-                FormOut::Button("ok")
+                FormOut::Button(self.default)
             }
             Key::Tab => {
                 let f = self.focusable();
@@ -1147,7 +1191,7 @@ impl Form {
                 }
                 Ctl::Button { r, label, id, .. } => {
                     let b = at(*r);
-                    let default = *id == "ok" || (self.light && *id == "close");
+                    let default = *id == self.default || (self.light && *id == "close");
                     // Round 10 (measured): a button that cannot be used is framed #E9E9E9
                     // on a #F9F9F9 face.
                     let edge = if !on {
@@ -1432,6 +1476,32 @@ impl Form {
                         q(3.0),
                         Rgba(0x30, 0x30, 0x30, 255),
                     );
+                }
+                Ctl::Side {
+                    k,
+                    r,
+                    side,
+                    label,
+                    chosen,
+                    ..
+                } => {
+                    let b = at(*r);
+                    crate::editor_tree20::paint_side(p, b, *side, label, (*chosen, on), text, s);
+                    if on {
+                        hits.push((b, Hit::Item(i, *k)));
+                    }
+                }
+                Ctl::Tree { r, rows, first } => {
+                    let sel = self.pick("tree");
+                    for (k, line, fold) in
+                        crate::editor_tree20::paint_tree(p, at(*r), rows, (*first, sel), text, s)
+                    {
+                        // The first box under the pointer counts.
+                        if let Some(f) = fold {
+                            hits.push((f, Hit::Item(i, 2 * k + 1)));
+                        }
+                        hits.push((line, Hit::Item(i, 2 * k)));
+                    }
                 }
                 Ctl::Table { r, cols, rows } => {
                     let b = at(*r);

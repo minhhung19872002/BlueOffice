@@ -192,6 +192,7 @@ import {
   PanelRight,
   PanelTop,
   Pencil,
+  Presentation,
   Rows3,
   Shapes,
   SlidersHorizontal,
@@ -375,6 +376,7 @@ import { SlideOverlay, type TextEditing } from './SlideOverlay';
 import { EditPointsOverlay } from './editPoints';
 import { MotionPathOverlay } from './motionPath';
 import type { PromptInsert } from './prompts';
+import { usePromptFonts } from './promptFonts';
 import { registerShapeTools, shapeFormatTab } from './shapeFormat';
 import { AltTextDialog } from './altText';
 import { chartTabs, pictureTab, transposed } from './objectTabs';
@@ -704,6 +706,8 @@ function SlideEditorInner({
     /** The file the deck belongs to. */
     file: new SaveFile(),
   }));
+  /** A new deck (or one made from a template) that has no file yet. */
+  const [newDeck, setNewDeck] = useState(false);
   const [current, setCurrent] = useState(0);
   const [view, setView] = useState<SlideView>('normal');
   const [returnView, setReturnView] = useState<SlideView>('normal');
@@ -1007,6 +1011,7 @@ function SlideEditorInner({
       unPeers?.();
     };
   }, [engine, apply]);
+  usePromptFonts(platform.fonts, edit?.placeholderLooks);
   const run = useCallback((cmd: SlideCommand) => void ctrl.run(cmd), [ctrl]);
   // Spelling of the shown slide and of the whole deck (CORE-SPELL-006).
   const spelling = useSlideSpelling(engine, edit, current, count > 0);
@@ -1123,6 +1128,7 @@ function SlideEditorInner({
       setInfo(doc);
       Object.assign(saveTarget, { untitled: plan.fromTemplate, odp: false });
       saveTarget.file.opened(plan.fromTemplate ? null : path);
+      setNewDeck(plan.fromTemplate);
       // .ppt / .odp decks are converted: they are saved as .pptx.
       setFileName(doc.name || name);
       setCurrent(0);
@@ -2435,6 +2441,7 @@ function SlideEditorInner({
       // Written: the name chosen in the file dialog, and where it is.
       const written = async (saved: { path: string; name: string }) => {
         setFileName(saved.name);
+        setNewDeck(false);
         platform.window.setTitle(`${saved.name} — ${t('app.slide')}`);
         await engine.markSaved();
         await ctrl.run({ cmd: 'state' });
@@ -2718,6 +2725,7 @@ function SlideEditorInner({
           if (!made.file) throw new Error(made.error ?? 'newDeck');
           await load(fromBase64(made.file), `${t('slideEditor.untitled')}.pptx`);
           saveTarget.untitled = true;
+          setNewDeck(true);
         }),
     });
     reg.register({
@@ -4232,7 +4240,7 @@ function SlideEditorInner({
       canUndo: edit?.canUndo ?? false,
       canRedo: edit?.canRedo ?? false,
       clip: edit?.clip,
-      hasTable: !!edit?.table,
+      hasTable: !!edit?.table || (s.length === 1 && s[0]?.kind === 'table'),
       firstRow: edit?.table?.firstRow,
       bandRow: edit?.table?.bandRow,
       isChart: s.length === 1 && s[0]?.kind === 'chart' && !!edit?.chart,
@@ -4387,6 +4395,8 @@ function SlideEditorInner({
 
   /** Opens the slide context menu (set once the menu exists, below). */
   const slideMenuOpen = useRef<(m: SlideMenu) => void>(() => {});
+  /** Keys typed while the first empty placeholder is being opened for them. */
+  const typedAhead = useRef<string | null>(null);
   /** Digits typed in the show (a slide number, then Enter). */
   const showDigits = useRef('');
   /** When Shift+F10 opened the menu: the browser's own keyboard context menu event follows. */
@@ -4405,8 +4415,18 @@ function SlideEditorInner({
         'arrange.backward': 'format.shrink',
       };
       const id = cmd ? (inText[cmd.id] ?? cmd.id) : '';
-      if (!/^(format|edit\.(undo|redo|repeat))/.test(id)) return false;
+      if (
+        /^format|^edit\.(undo|redo|repeat|find|replace)|^(file|show|view|insert|review|link|comment)\./.test(
+          id,
+        )
+      ) {
+        exec(id);
+        return true;
+      }
+      if (id !== 'slide.new') return false;
+      // A new slide from inside a text: the keyboard goes to it.
       exec(id);
+      focusStage();
       return true;
     },
     [registry, exec],
@@ -4735,6 +4755,26 @@ function SlideEditorInner({
         ) {
           e.preventDefault();
           startEdit(sel[0]!, undefined, { insert: e.key });
+          return;
+        }
+      }
+      const active = document.activeElement;
+      const onIt = !active || active === document.body || !!slideRef.current?.contains(active);
+      if (view === 'normal' && sel.length === 0 && onIt && isTypingKey(e)) {
+        // Typing with nothing selected goes into the first empty placeholder of the slide.
+        const ahead = typedAhead.current;
+        const id = (ctrl.last ?? edit)?.placeholderShapes?.[0];
+        if (ahead !== null || id !== undefined) {
+          e.preventDefault();
+          typedAhead.current = (ahead ?? '') + e.key;
+          if (ahead === null && id !== undefined) {
+            void ctrl.run({ cmd: 'select', ids: [id] }).then((r) => {
+              const insert = typedAhead.current ?? '';
+              typedAhead.current = null;
+              const one = r?.selection[0];
+              if (one?.id === id && one.editableText) startEdit(one, undefined, { insert });
+            });
+          }
           return;
         }
       }
@@ -5571,8 +5611,15 @@ function SlideEditorInner({
         <TitleBar
           app="slide"
           appName={t('app.slide')}
-          docName={fileName}
-          saveState={state.hasDeck && fileName ? (modified ? 'unsaved' : 'saved') : null}
+          // Nothing to say of a new deck before its first change: it is not on disk.
+          docName={newDeck ? deckBase(fileName) : fileName}
+          saveState={
+            state.hasDeck && fileName && (modified || !newDeck)
+              ? modified
+                ? 'unsaved'
+                : 'saved'
+              : null
+          }
           saveLabel={t(modified ? 'titleBar.unsaved' : 'titleBar.saved')}
           quickAccessLabel={t('titleBar.quickAccess')}
           // Desktop: the title bar is the window caption (ADR-0016).
@@ -5627,10 +5674,21 @@ function SlideEditorInner({
           onPick={(rows, cols) => {
             const { placeholder } = tablePick;
             setTablePick(null);
+            focusStage();
             void insertInto('table', placeholder, () =>
               ctrl.run({ cmd: 'insertTable', rows, cols }),
-            );
-            focusStage();
+            ).then(async () => {
+              // The caret goes into the first cell.
+              const b = ctrl.last?.selection[0];
+              if (b?.kind !== 'table') return;
+              const { cx, cy, w, h } = b.rect;
+              const r = await ctrl.run({
+                cmd: 'cellTextHit',
+                x: cx - w / 2 + 2,
+                y: cy - h / 2 + 2,
+              });
+              if (r?.textEdit?.cell) startCellEdit(r.textEdit);
+            });
           }}
         />
       )}
@@ -5727,11 +5785,7 @@ function SlideEditorInner({
           {...ribbonCustom.ribbonProps()}
           // Contextual tabs come and go with the selection; the ribbon falls back by itself.
           value={ribbonTab}
-          onValueChange={(v) => {
-            setRibbonTab(v);
-            // The pane belongs to the Transitions / Animations tabs.
-            if ((v === 'transitions' || v === 'animations') && view === 'normal') setPaneOpen(true);
-          }}
+          onValueChange={setRibbonTab}
         />
       )}
       {ribbonCustom.below && view !== 'show' && view !== 'presenter' && (
@@ -5830,6 +5884,14 @@ function SlideEditorInner({
                   className={styles.slideWrap}
                   ref={slideRef}
                   tabIndex={-1}
+                  // A ring only for who comes here with F6: else the selection shows the focus.
+                  onKeyUp={(e) => {
+                    if (e.key === 'F6' && e.target === e.currentTarget)
+                      e.currentTarget.dataset.focusRing = '';
+                  }}
+                  onBlur={(e) => {
+                    if (e.target === e.currentTarget) delete e.currentTarget.dataset.focusRing;
+                  }}
                   style={{ width: main.width, height: main.height }}
                   onContextMenu={(e) => void onSlideContextMenu(e)}
                   onPointerDown={() => setMini(null)}
@@ -6975,18 +7037,21 @@ function SlideEditorInner({
           }
           right={
             <>
-              <span>
-                {fileName}
-                {modified && (
-                  <span
-                    className={styles.modified}
-                    data-testid="status-modified"
-                    title={t('slideEditor.unsaved')}
-                  >
-                    {t('slideEditor.modified')}
-                  </span>
-                )}
-              </span>
+              {/* The window caption of the desktop tells the file and its state. */}
+              {!platform.window.chrome && (
+                <span>
+                  {fileName}
+                  {modified && (
+                    <span
+                      className={styles.modified}
+                      data-testid="status-modified"
+                      title={t('slideEditor.unsaved')}
+                    >
+                      {t('slideEditor.modified')}
+                    </span>
+                  )}
+                </span>
+              )}
               {count > 0 && (statusBar.shown('notes') || statusBar.shown('comments')) && (
                 <StatusButtons
                   label={t('statusBar.items.notes')}
@@ -6997,6 +7062,7 @@ function SlideEditorInner({
                           {
                             id: 'notes',
                             label: t('statusBar.notes'),
+                            text: true,
                             icon: <StickyNote size={14} />,
                             pressed: notesShown,
                             onClick: () => exec('view.notes'),
@@ -7008,6 +7074,7 @@ function SlideEditorInner({
                           {
                             id: 'comments',
                             label: t('statusBar.comments'),
+                            text: true,
                             icon: <MessageSquare size={14} />,
                             pressed: commentsOpen,
                             onClick: () => exec('review.comments'),
@@ -7035,6 +7102,19 @@ function SlideEditorInner({
                     pressed: view === v,
                     onClick: () => exec(`view.${v}`),
                   }))}
+                />
+              )}
+              {count > 0 && statusBar.shown('viewButtons') && (
+                <StatusButtons
+                  label={t('slideEditor.showTab')}
+                  buttons={[
+                    {
+                      id: 'show',
+                      label: t('commands.show.fromCurrent'),
+                      icon: <Presentation size={14} />,
+                      onClick: () => exec('show.fromCurrent'),
+                    },
+                  ]}
                 />
               )}
               {count > 0 &&

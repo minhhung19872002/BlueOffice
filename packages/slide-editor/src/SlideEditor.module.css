@@ -554,8 +554,13 @@
   resize: none;
   overflow: hidden;
   transform-origin: center;
-  outline: none;
   pointer-events: none;
+}
+
+/* The caret and the frame of the shape show where the keyboard is, as in the reference. */
+.overlay .textEditor:focus-visible,
+.slideWrap:not([data-focus-ring]):focus-visible {
+  outline: none;
 }
 
 .textEditor::selection {

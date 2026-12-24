@@ -25,13 +25,13 @@ describe('hit test in the editor', () => {
     ],
   };
   it('takes the topmost shape whose box is under the point', () => {
-    expect(hitShape(boxes, 160, 160)).toBe(9);
-    expect(hitShape(boxes, 120, 120)).toBe(2);
+    expect(hitShape(boxes, 160, 160)?.id).toBe(9);
+    expect(hitShape(boxes, 120, 120)?.id).toBe(2);
     // Inside the group's box but between its shapes: the shape below.
-    expect(hitShape(boxes, 250, 180)).toBe(2);
+    expect(hitShape(boxes, 250, 180)?.id).toBe(2);
     expect(hitShape(boxes, 600, 500)).toBeNull();
     // The tolerance around a box counts.
-    expect(hitShape(boxes, 98, 120)).toBe(2);
+    expect(hitShape(boxes, 98, 120)?.id).toBe(2);
   });
   it('follows rotated boxes', () => {
     const r = {
@@ -39,8 +39,22 @@ describe('hit test in the editor', () => {
       shapes: [{ id: 1, rect: box(0, 0, 100, 10, 90), boxes: [box(0, 0, 100, 10, 90)] }],
     };
     // Turned a quarter: the long side is vertical through the centre (50, 5).
-    expect(hitShape(r, 50, 40)).toBe(1);
+    expect(hitShape(r, 50, 40)?.id).toBe(1);
     expect(hitShape(r, 90, 5)).toBeNull();
+  });
+  it('puts the caret into the text, takes a shape by its edge and goes through an unfilled one', () => {
+    const rect = box(100, 100, 200, 100);
+    const text = box(110, 110, 80, 20);
+    const under = { id: 1, rect: box(0, 0, 500, 400), boxes: [box(0, 0, 500, 400)] };
+    const at = (hollow: boolean) => ({
+      tolerance: 3,
+      shapes: [under, { id: 2, rect, boxes: [rect], text, hollow }],
+    });
+    expect(hitShape(at(true), 150, 120)).toEqual({ id: 2, text: true });
+    expect(hitShape(at(true), 101, 150)).toEqual({ id: 2, text: false });
+    // Beside the text: an unfilled shape lets the click through, a filled one takes it.
+    expect(hitShape(at(true), 250, 170)).toEqual({ id: 1, text: false });
+    expect(hitShape(at(false), 250, 170)).toEqual({ id: 2, text: false });
   });
 });
 

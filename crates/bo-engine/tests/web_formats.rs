@@ -801,8 +801,7 @@ fn links_groups_and_hidden_slides_export_to_odp_and_open_again() {
     assert_links_groups_and_hidden(&back, "odp");
     // Saved from there as a .pptx, the same again.
     let mut last = Engine::with_bundled_fonts();
-    last.open(&back.save_pptx().unwrap(), "b.pptx")
-        .unwrap();
+    last.open(&back.save_pptx().unwrap(), "b.pptx").unwrap();
     assert_links_groups_and_hidden(&last, "pptx again");
 }
 

@@ -7,7 +7,7 @@
 
 use bo_engine::slide_edit::{SlideCommand, SlideEditResult};
 use bo_engine::Engine;
-use bo_model::slide::{Fill, ShapeNode, TextRun};
+use bo_model::slide::{Fill, GraphicContent, ShapeNode, TextRun};
 use std::path::PathBuf;
 
 const DECK: &str = "slide-text-bullets.pptx";
@@ -82,6 +82,63 @@ fn shape_boxes_match_the_engine_hit_test() {
     // A query: the selection stays.
     let r = run(&mut e, r#"{"cmd":"shapeBoxes"}"#);
     assert_eq!(r.selection.len(), 2);
+}
+
+#[test]
+fn shape_boxes_tell_the_text_and_the_unfilled_inside() {
+    let mut e = open();
+    let zone = |r: &SlideEditResult, id: u64| {
+        json(r)["shapeBoxes"]["shapes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["id"].as_u64() == Some(id))
+            .unwrap()
+            .clone()
+    };
+    // The written title: a box around its lines, smaller than the unfilled placeholder.
+    let r = run(&mut e, r#"{"cmd":"shapeBoxes"}"#);
+    let title = json(&r)["shapeBoxes"]["shapes"][0].clone();
+    assert_eq!(title["hollow"], true);
+    let (w, h) = (
+        title["text"]["w"].as_f64().unwrap(),
+        title["text"]["h"].as_f64().unwrap(),
+    );
+    assert!(w > 0.0 && w < title["rect"]["w"].as_f64().unwrap());
+    assert!(h > 0.0 && h < title["rect"]["h"].as_f64().unwrap());
+    // Emptied, a click anywhere inside the placeholder starts typing.
+    let id = title["id"].as_u64().unwrap();
+    run(&mut e, r#"{"cmd":"click","x":400,"y":160}"#);
+    run(&mut e, r#"{"cmd":"setText","text":""}"#);
+    let r = run(&mut e, r#"{"cmd":"shapeBoxes"}"#);
+    let empty = zone(&r, id);
+    assert_eq!(empty["text"], empty["rect"]);
+}
+
+#[test]
+fn a_selected_table_takes_the_table_commands_without_a_cell() {
+    let mut e = open();
+    let r = run(&mut e, r#"{"cmd":"insertTable","rows":3,"cols":2}"#);
+    let id = r.selection[0].id;
+    let rows = |e: &Engine| {
+        let p = e.presentation().unwrap();
+        let t = p.slides[0].data.shapes.iter().find_map(|n| match n {
+            ShapeNode::Frame(g) => match &g.content {
+                GraphicContent::Table(t) => Some(t.rows.len()),
+                _ => None,
+            },
+            _ => None,
+        });
+        t.unwrap()
+    };
+    assert_eq!(rows(&e), 3);
+    // Below the whole table; the table itself stays selected.
+    let r = run(&mut e, r#"{"cmd":"tableInsertRow","below":true}"#);
+    assert_eq!(rows(&e), 4);
+    assert!(r.table.is_none());
+    assert_eq!(r.selection[0].id, id);
+    run(&mut e, r#"{"cmd":"undo"}"#);
+    assert_eq!(rows(&e), 3);
 }
 
 #[test]

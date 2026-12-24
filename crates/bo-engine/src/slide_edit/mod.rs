@@ -35,6 +35,7 @@ pub mod freeform;
 pub mod geom;
 pub mod guides;
 pub mod hf;
+pub mod hit;
 pub mod ink;
 mod ink_convert;
 pub mod ink_recognize;
@@ -1623,6 +1624,25 @@ pub struct HitBoxes {
     /// It cannot be turned (tables, charts).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub upright: bool,
+    /// Where a click goes into its text.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<BoxR>,
+    /// Only its edge and its text are hit.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub hollow: bool,
+}
+
+/// All cells of the one table that is selected.
+fn whole_table(pres: &Presentation, sel: &SlideSel) -> Option<table::TableSel> {
+    let id = single(&sel.ids)?;
+    let (rows, cols) = table::dims(&table_of(pres, sel.slide, id)?);
+    Some(table::TableSel {
+        id,
+        r0: 0,
+        c0: 0,
+        r1: rows.checked_sub(1)?,
+        c1: cols.checked_sub(1)?,
+    })
 }
 
 fn leaf_boxes(p: &Placed, out: &mut Vec<BoxR>) {
@@ -4592,11 +4612,14 @@ impl Engine {
                             .map(|p| {
                                 let mut boxes = Vec::new();
                                 leaf_boxes(p, &mut boxes);
+                                let zones = hit::zones(pres, ed.sel.slide, p, fonts);
                                 HitBoxes {
                                     id: p.id,
                                     rect: p.b,
                                     boxes,
                                     upright: is_upright(pres, ed.sel.slide, p),
+                                    text: zones.text,
+                                    hollow: zones.hollow,
                                 }
                             })
                             .collect(),
@@ -5030,8 +5053,13 @@ impl Engine {
                 | SlideCommand::TableMerge
                 | SlideCommand::TableSplit
                 | SlideCommand::TableFill { .. }
-                | SlideCommand::TableOptions { .. } => match ed.table.map(table::TableSel::norm) {
+                | SlideCommand::TableOptions { .. } => match ed
+                    .table
+                    .or_else(|| whole_table(pres, &ed.sel))
+                    .map(table::TableSel::norm)
+                {
                     Some(ts) => {
+                        let framed = ed.table.is_none();
                         let fill = match &cmd {
                             SlideCommand::TableFill { color } => {
                                 match color.as_deref().map(|h| fill_of(Some(h))) {
@@ -5116,6 +5144,10 @@ impl Engine {
                                         ..n
                                     },
                                 ));
+                            }
+                            if framed {
+                                // The table itself stays selected, not cells of it.
+                                ed.table = None;
                             }
                         }
                     }

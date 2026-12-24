@@ -11,6 +11,13 @@ const bullets = join(corpus, 'slide-text-bullets.pptx');
 const video = join(corpus, 'slide-media-video.pptx');
 const outDir = join(here, '..', '..', 'fidelity', 'output');
 
+/** The Animation Pane, from its button: no tab opens it. */
+async function openPane(page: Page) {
+  await page.getByRole('tab', { name: 'Hiệu ứng', exact: true }).click();
+  await page.getByRole('button', { name: 'Ngăn hiệu ứng' }).first().click();
+  await expect(page.getByTestId('anim-pane')).toBeVisible();
+}
+
 async function openDeck(page: Page, path: string) {
   await openPresentation(page, path);
   await expect(page.getByTestId('slide-status')).toHaveText(/^Slide 1 \/ \d+$/);
@@ -75,7 +82,7 @@ test('sets a transition and an effect, plays them in the show, saves and reopens
   await expect(page.getByTestId('slide-status')).toHaveText(/^Slide 2 \//);
   await page.getByRole('tab', { name: 'Chuyển trang' }).click();
   await page.getByRole('button', { name: 'Đẩy', exact: true }).click();
-  await expect(page.getByTestId('anim-pane')).toBeVisible();
+  await openPane(page);
   await expect(page.getByTestId('transition-kind')).toHaveValue('push');
   await page.getByTestId('transition-dir').selectOption('u');
   await expect(page.getByTestId('transition-dir')).toHaveValue('u');
@@ -136,7 +143,7 @@ test('picks p14 / p15 transitions with variants and a sound, plays them, saves a
   await page.getByTestId('thumb-2').click();
   await page.getByRole('tab', { name: 'Chuyển trang' }).click();
   await page.getByRole('button', { name: 'Mờ dần', exact: true }).click();
-  await expect(page.getByTestId('anim-pane')).toBeVisible();
+  await openPane(page);
   await page.getByTestId('transition-kind').selectOption('vortex');
   await expect(page.getByTestId('transition-kind')).toHaveValue('vortex');
   await page.getByTestId('transition-dir').selectOption('d');
@@ -304,7 +311,7 @@ test('inserts a chart, edits its data, saves and reopens it editable', async ({ 
   await page.getByRole('tab', { name: 'Thiết kế biểu đồ' }).click();
   await page.locator('[data-command="chart.edit"]').click();
   await expect(page.getByTestId('chart-dialog')).toBeVisible();
-  await expect(page.getByTestId('chart-kind')).toHaveValue('line');
+  await expect(page.getByTestId('chart-kind')).toHaveAttribute('data-value', 'line');
   await expect(page.getByTestId('chart-title')).toHaveValue('Doanh thu 2026');
   await expect(page.getByTestId('chart-cell-0-0')).toHaveValue('12.5');
   await expect(page.getByTestId('chart-cat-4')).toHaveValue('Quý 5');

@@ -2363,9 +2363,17 @@ export interface SlideShapeBoxes {
   tolerance: number;
   /**
    * Each shape's selection box and the boxes a click hits (a group: its shapes); `upright`:
-   * it cannot be turned (tables, charts).
+   * it cannot be turned (tables, charts); `text`: a click there goes into its text; `hollow`:
+   * nothing is painted inside, only its edge and its text are hit.
    */
-  shapes: { id: number; rect: SlideBox; boxes: SlideBox[]; upright?: boolean }[];
+  shapes: {
+    id: number;
+    rect: SlideBox;
+    boxes: SlideBox[];
+    upright?: boolean;
+    text?: SlideBox;
+    hollow?: boolean;
+  }[];
 }
 
 /** Type of a freeform anchor point (how its control points move together). */

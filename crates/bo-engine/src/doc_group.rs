@@ -498,10 +498,10 @@ mod tests {
         let mut e = two_shapes();
         run(
             &mut e,
-            r#"{"cmd":"insertChart","kind":"column","title":"Sales"}"#,
+            r#"{"cmd":"insertChart","kind":"column","title":"Sales","wrap":"inFront"}"#,
         );
-        run(&mut e, r#"{"cmd":"picturePosition","position":"mc"}"#);
         let before = objects(&e);
+        assert_eq!(before.len(), 3, "a selected shape is not replaced");
         let is_chart = |i: &Image| bo_model::chart_part::is_chart_name(&i.media);
         assert_eq!(before.iter().filter(|o| is_chart(&o.1)).count(), 1);
         let shown = places(&e);

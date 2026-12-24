@@ -799,6 +799,7 @@ impl Session {
                 "FootnoteReference"
             },
         );
+        self.leave_floating_object();
         self.edit(|tx, sel| {
             tx.push(Op::Notes {
                 endnote,

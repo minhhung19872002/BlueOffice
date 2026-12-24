@@ -2025,6 +2025,7 @@ impl Session {
             locked: false,
             codes: true,
         };
+        self.leave_floating_object();
         self.edit(|tx, sel| {
             let (a, b) = sel.ordered();
             let at = tx.delete_range(a, b)?;
@@ -2236,6 +2237,7 @@ impl Session {
     pub fn insert_toc(&mut self, pages_of: &mut dyn FnMut(&Document) -> Vec<u32>) -> Result<usize> {
         let mut n = 0;
         let env = self.fields_now();
+        self.leave_floating_object();
         self.edit(|tx, sel| {
             let (a, b) = sel.ordered();
             let at = tx.delete_range(a, b)?;
@@ -2427,6 +2429,7 @@ impl Session {
             locked: false,
             codes: false,
         };
+        self.leave_floating_object();
         self.edit(|tx, sel| {
             let (a, b) = sel.ordered();
             let at = tx.delete_range(a, b)?;
@@ -2442,6 +2445,7 @@ impl Session {
             xml: tab.to_xml().into(),
             fingerprint: 0,
         });
+        self.leave_floating_object();
         self.edit(|tx, sel| {
             let (a, b) = sel.ordered();
             let at = tx.delete_range(a, b)?;
@@ -2458,6 +2462,7 @@ impl Session {
         parts: &[merge::rules::RulePart],
         shown: &str,
     ) -> Result<Selection> {
+        self.leave_floating_object();
         self.edit(|tx, sel| {
             let (a, b) = sel.ordered();
             let at = tx.delete_range(a, b)?;
@@ -2526,6 +2531,7 @@ impl Session {
         } else {
             placeholder.to_owned()
         };
+        self.leave_floating_object();
         self.edit(|tx, sel| {
             let (a, b) = sel.ordered();
             let at = tx.delete_range(a, b)?;
@@ -2715,6 +2721,7 @@ impl Session {
     /// element, ECMA-376 Part 1, §22.1.2.77 / §22.1.2.78); the new equation is selected.
     pub fn insert_equation(&mut self, xml: &str) -> Result<Selection> {
         let math = RunContent::Markup(bo_model::Raw::new(xml, 0));
+        self.leave_floating_object();
         self.edit(|tx, sel| {
             let (a, b) = sel.ordered();
             let at = tx.delete_range(a, b)?;
@@ -2875,6 +2882,7 @@ impl Session {
     ) -> Result<Selection> {
         let target = target.to_owned();
         let env = self.fields_now();
+        self.leave_floating_object();
         self.edit(|tx, sel| {
             let name = if let Some(pid) = target.strip_prefix("caption:") {
                 let pid: usize = pid.parse().map_err(|_| EditError::BadPosition)?;
@@ -3661,6 +3669,7 @@ impl Session {
                                 .is_some_and(|n| n.num_id != 0)
                     })
         };
+        self.leave_floating_object();
         self.edit(|tx, sel| {
             let (a, b) = sel.ordered();
             let at = tx.delete_range(a, b)?;
@@ -4322,6 +4331,7 @@ impl Session {
     pub fn insert_table(&mut self, rows: usize, cols: usize) -> Result<Selection> {
         let rows = rows.clamp(1, 500);
         let cols = cols.clamp(1, 63);
+        self.leave_floating_object();
         self.edit(|tx, sel| {
             let (a, b) = sel.ordered();
             let at = tx.delete_range(a, b)?;
@@ -4414,6 +4424,7 @@ impl Session {
             }
         });
         let bytes = Arc::new(bytes);
+        self.leave_floating_object();
         self.edit(|tx, sel| {
             let (a, b) = sel.ordered();
             let at = tx.delete_range(a, b)?;
@@ -4459,6 +4470,7 @@ impl Session {
 
     /// Insert a page break (§17.3.3.1 br type="page") and continue in a new paragraph.
     pub fn insert_page_break(&mut self) -> Result<Selection> {
+        self.leave_floating_object();
         self.edit(|tx, sel| {
             let (a, b) = sel.ordered();
             let at = tx.delete_range(a, b)?;
@@ -4471,6 +4483,7 @@ impl Session {
 
     /// Insert a section break of `kind` at the caret (§17.6.22 type). Only in the main text, not in tables.
     pub fn insert_section_break(&mut self, kind: SectionBreak) -> Result<Selection> {
+        self.leave_floating_object();
         self.edit(|tx, sel| {
             let (a, b) = sel.ordered();
             let at = tx.delete_range(a, b)?;
@@ -4883,6 +4896,7 @@ impl Session {
         if paras.is_empty() {
             return Ok(self.selection);
         }
+        self.leave_floating_object();
         self.edit(|tx, sel| {
             let (a, b) = sel.ordered();
             let at = tx.delete_range(a, b)?;

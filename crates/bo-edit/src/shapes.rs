@@ -157,6 +157,21 @@ impl Session {
             .filter(|s| s.ordered() == (a, b))
     }
 
+    /// What is inserted while a floating object is selected goes beside its anchor, never in its
+    /// place.
+    pub(crate) fn leave_floating_object(&mut self) {
+        let Some(sel) = self.selected_object() else {
+            return;
+        };
+        let (a, b) = sel.ordered();
+        if self
+            .drawing(a.para, a.offset)
+            .is_some_and(|i| i.anchor.is_some())
+        {
+            self.selection = Selection::caret(b);
+        }
+    }
+
     /// Change the drawing object at (`para`, `at`) with `f` (one undo step).
     pub fn edit_drawing(
         &mut self,

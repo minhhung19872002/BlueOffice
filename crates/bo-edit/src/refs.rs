@@ -1045,6 +1045,7 @@ impl Session {
         }
         let mut n = 0;
         let env = self.fields_now();
+        self.leave_floating_object();
         self.edit(|tx, sel| {
             let (a, b) = sel.ordered();
             let at = tx.delete_range(a, b)?;

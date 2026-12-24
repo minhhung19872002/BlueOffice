@@ -120,6 +120,7 @@ impl Session {
         let bytes = Arc::new(png);
         let img = signature_line_image(line, &name, width, height);
         let mut placed = (0, 0);
+        self.leave_floating_object();
         self.edit(|tx, sel| {
             let (a, b) = sel.ordered();
             let at = tx.delete_range(a, b)?;

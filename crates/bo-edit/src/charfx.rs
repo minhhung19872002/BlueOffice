@@ -612,6 +612,7 @@ impl Session {
     /// Insert a phonetic guide in place of the selection; the new object is selected.
     pub fn insert_ruby(&mut self, spec: &RubySpec) -> Result<Selection> {
         let ruby = RunContent::Opaque(Raw::new(spec.to_xml(), 0));
+        self.leave_floating_object();
         self.edit(|tx, sel| {
             let (a, b) = sel.ordered();
             let at = tx.delete_range(a, b)?;

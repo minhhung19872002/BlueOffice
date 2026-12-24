@@ -224,6 +224,27 @@ fn a_copied_page_has_its_own_fields_and_tags() {
 }
 
 #[test]
+fn pasted_pages_leave_the_labels_of_the_others() {
+    let mut d = doc();
+    let before = object_map(&d);
+    // Between the pages 1 and 2: the copies join that range, nothing before them changes.
+    assert_eq!(d.copy_pages(&[0, 1], Some(3)), Ok(vec![3, 4]));
+    assert_eq!(labels(&d), ["i", "ii", "1", "2", "3", "4", "A-7", "A-8"]);
+    assert!(fields(&d).contains(&row("only_two_2", "second", 4)));
+    d.undo();
+    assert_eq!(object_map(&d), before);
+    // Before the pages and behind the last one.
+    assert_eq!(d.copy_pages(&[4], Some(0)), Ok(vec![0]));
+    assert_eq!(labels(&d), ["i", "ii", "iii", "1", "2", "A-7", "A-8"]);
+    d.undo();
+    assert_eq!(d.copy_pages(&[1, 2], Some(99)), Ok(vec![6, 7]));
+    assert_eq!(
+        labels(&d),
+        ["i", "ii", "1", "2", "A-7", "A-8", "A-9", "A-10"]
+    );
+}
+
+#[test]
 fn replacing_a_page_keeps_the_links_to_it() {
     let mut d = doc();
     let new = crate::edit_tests::pages_pdf(2);

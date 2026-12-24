@@ -1050,4 +1050,5 @@ và chữ gõ lần đầu là một bước hoàn tác.
 
 **Dùng thử như người dùng.** Tệp 140 trang, biểu mẫu 2 trang, bản quét 12 trang; chuột và phím gửi bằng thông điệp cửa sổ. Lỗi thấy và
 đã sửa: ô chữ của biểu mẫu phải điền qua hộp thoại từng ô một (nay gõ tại chỗ, Tab sang ô kế, Ctrl+S lấy cả chữ đang gõ); ghi chú mở hộp
-thoại; con trỏ trong hộp nhập nhỏ đứng yên ở đầu dòng; dấu trang đang mở tự gập sau mỗi lần sửa.
+thoại; con trỏ trong hộp nhập nhỏ đứng yên ở đầu dòng; dấu trang đang mở tự gập sau mỗi lần sửa; dán trang trong
+cùng tệp làm lệch nhãn của các trang đứng trước chỗ dán (nay bản sao được đặt thẳng vào chỗ dán).

@@ -117,6 +117,12 @@ impl PdfDocument {
     /// Duplicate `pages`: each copy follows its page, with its comments, its tags and new form
     /// fields under free names. Returns the indices of the copies.
     pub fn duplicate_pages(&mut self, pages: &[usize]) -> Result<Vec<usize>, String> {
+        self.copy_pages(pages, None)
+    }
+
+    /// Copy `pages` before page `to` (the page count: at the end), or each behind itself
+    /// without a place; one undo step. The copies' indices.
+    pub fn copy_pages(&mut self, pages: &[usize], to: Option<usize>) -> Result<Vec<usize>, String> {
         let mut sel: Vec<usize> = pages
             .iter()
             .copied()
@@ -147,8 +153,8 @@ impl PdfDocument {
                 d.set("Contents", c);
             }
             let id = self.add(Object::Dictionary(d));
-            let at = i + k + 1;
             let left = order.len();
+            let at = to.map_or(i + 1, |t| t.min(left - k)) + k;
             order.insert(at, id);
             self.patch(|p| {
                 p.copy_page(src, id, &order);

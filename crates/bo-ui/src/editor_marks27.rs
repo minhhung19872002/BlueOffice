@@ -101,17 +101,7 @@ impl EditorWindow {
         let source = clip.source.take();
         let own = source.filter(|s| now == Some((s.0, s.1)));
         let done = match &own {
-            Some((.., pages)) => self.doc_edit(|d| {
-                let copies = d.duplicate_pages(pages)?;
-                // Where the place is once the copies stand behind their pages.
-                let to = at + pages.iter().filter(|p| **p < at).count();
-                let steps = d.edit_count();
-                let r = d.move_pages(&copies, to);
-                if d.edit_count() > steps {
-                    d.merge_last_steps(2);
-                }
-                r.map(|()| pages.len())
-            }),
+            Some((.., pages)) => self.doc_edit(|d| d.copy_pages(pages, Some(at)).map(|c| c.len())),
             None => self.doc_edit(|d| d.insert_pdf(at, &clip.bytes, None)),
         };
         match done {

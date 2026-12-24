@@ -3,8 +3,8 @@
 //! Pages are drawn by Direct2D with DirectWrite glyph runs and read back as RGBA for the
 //! WebView canvas. This does not create a native window surface; any error makes the
 //! WebView fall back to its own canvas renderer for that page.
-use crate::EngineState;
-use tauri::{ipc::Response, State};
+use crate::windows::EngineState;
+use tauri::ipc::Response;
 
 #[tauri::command]
 pub(crate) fn engine_gpu_available() -> bool {
@@ -21,8 +21,9 @@ mod imp {
 
     #[derive(Default)]
     pub(super) struct Pictures {
-        // Keyed by picture id and source byte length, so a replaced picture decodes again.
-        decoded: HashMap<(String, usize), Option<bo_gpu_win::Bitmap>>,
+        // Keyed by engine (window), picture id and source byte length, so a replaced picture
+        // decodes again and windows do not see each other's pictures.
+        decoded: HashMap<(usize, String, usize), Option<bo_gpu_win::Bitmap>>,
         bytes: usize,
     }
 
@@ -33,7 +34,11 @@ mod imp {
             id: &str,
         ) -> Option<bo_gpu_win::Bitmap> {
             let source = engine.media_resolved(id)?;
-            let key = (id.to_owned(), source.len());
+            let key = (
+                std::ptr::from_ref(engine).addr(),
+                id.to_owned(),
+                source.len(),
+            );
             if let Some(hit) = self.decoded.get(&key) {
                 return hit.clone();
             }
@@ -100,7 +105,7 @@ mod imp {
 /// height) followed by the band's opaque RGBA pixels; an empty band means nothing changed.
 #[tauri::command]
 pub(crate) fn engine_gpu_page(
-    state: State<'_, EngineState>,
+    state: EngineState,
     json: String,
     scale: f32,
     base: Option<u32>,

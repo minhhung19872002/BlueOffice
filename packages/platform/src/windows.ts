@@ -517,8 +517,8 @@ export function windowSessionUrl(
 /**
  * "New Window" (web): hands the document to a new local session, opens a second window on
  * it and moves this window into the same session (it reloads from the handed-over document,
- * so the undo history of this window starts over). Returns the session id. The desktop
- * shell has one native engine for all its windows and cannot show a document twice.
+ * so the undo history of this window starts over). Returns the session id. On the
+ * desktop every window has its own native engine and shows another document.
  */
 export async function openDocumentWindow(
   platform: Pick<Platform, 'offline' | 'window'>,

@@ -146,8 +146,8 @@ export function useWindowTools(o: WindowToolsOptions): WindowTools {
   const newWindow = useCallback(async () => {
     const { platform: p, notify } = opts.current;
     if (p.kind === 'desktop') {
-      // One native engine serves every window of the desktop shell, so a second window
-      // cannot show the same document: it opens the app for another one.
+      // Every desktop window has its own native engine: a second window does not show the
+      // same document, it opens the app for another one.
       await p.window.openNew(`?app=${app}&start=1`);
       notify(t('windows.newWindowDesktop'));
       return;

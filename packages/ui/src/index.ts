@@ -1,6 +1,25 @@
 export { BlueFluentProvider, blueOfficeBrand, blueOfficeFluentTheme } from './BlueFluentProvider';
 export { Dialog, type DialogProps } from './Dialog';
 export {
+  Accel,
+  accelText,
+  DialogButton,
+  DialogButtonLabels,
+  DialogButtons,
+  DialogCheck,
+  DialogField,
+  DialogGroup,
+  dialogKeyDown,
+  DialogPicks,
+  DialogTabs,
+  lengthUnit,
+  parseSpin,
+  POINTS,
+  Spin,
+  spinText,
+  type SpinUnit,
+} from './DialogParts';
+export {
   FileTypeDialog,
   type FileTypeDialogLabels,
   type FileTypeDialogProps,

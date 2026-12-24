@@ -53,6 +53,8 @@ export function togglePane(panes: DocTaskPane[], id: DocTaskPane, on = !panes.in
 
 export interface EditorState {
   doc: DocInfo | null;
+  /** A new document never saved: its name is shown without an extension. */
+  untitled: boolean;
   page: number;
   zoom: number;
   theme: ThemeSetting;
@@ -68,6 +70,7 @@ export interface EditorState {
   panel:
     | 'find'
     | 'replace'
+    | 'goTo'
     | 'symbols'
     | 'icons'
     | 'review'
@@ -110,6 +113,7 @@ export interface EditorState {
     | 'onlineVideo'
     | 'pasteSpecial'
     | 'tableProperties'
+    | 'insertTable'
     | 'tableSort'
     | 'tableFormula'
     | 'textToTable'
@@ -221,6 +225,7 @@ export interface EditorState {
 
 export const initialState = (language: Language, theme: ThemeSetting): EditorState => ({
   doc: null,
+  untitled: false,
   page: 0,
   zoom: 1,
   theme,

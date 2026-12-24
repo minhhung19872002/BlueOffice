@@ -171,7 +171,7 @@ test('BlueDoc exports an EPUB with a chapter per Heading 1', async ({ page }) =>
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/doc');
   await page.getByTestId('new-document').click();
-  await expect(page.getByTestId('doc-name')).toHaveText('Tài liệu mới.docx');
+  await expect(page.getByTestId('doc-name')).toHaveText('Tài liệu mới');
   await expect(page.getByTestId('caret')).toBeVisible();
   await page.keyboard.insertText('Chương một');
   await page.keyboard.press('Enter');
@@ -214,7 +214,7 @@ test('BlueDoc exports an EPUB with a chapter per Heading 1', async ({ page }) =>
   expect(one).not.toContain('Chương hai');
   expect(text('OEBPS/chapter-2.xhtml')).toContain('Chương hai</h1>');
   // The document itself is unchanged and still a .docx.
-  await expect(page.getByTestId('doc-name')).toHaveText('Tài liệu mới.docx');
+  await expect(page.getByTestId('doc-name')).toHaveText('Tài liệu mới');
   expect(errors).toEqual([]);
 });
 

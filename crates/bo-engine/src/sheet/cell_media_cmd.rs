@@ -191,8 +191,15 @@ fn cells_of(wb: &Workbook, sheet: usize, r: Rng) -> Vec<(u32, u32)> {
             .unwrap_or(r0);
         r1 = r1.min(last.max(r0));
     }
+    // Cells covered by a merged range show nothing: no control goes there.
+    let merges = wb
+        .sheets
+        .get(sheet)
+        .map(|ws| bo_sheet::merged::touching(ws, &range))
+        .unwrap_or_default();
     (r0..=r1)
         .flat_map(|row| (c0..=c1).map(move |c| (row, c)))
+        .filter(|&(r, c)| bo_sheet::merged::covering(&merges, r, c).is_none())
         .take(usize::try_from(MAX_CELLS).unwrap_or(usize::MAX))
         .collect()
 }

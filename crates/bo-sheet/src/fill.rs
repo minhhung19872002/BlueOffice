@@ -511,6 +511,10 @@ pub fn autofill_with(
     let src_len = if along_rows { s.rows() } else { s.cols() } as usize;
     let tgt_len = if along_rows { t.rows() } else { t.cols() } as usize;
     let extra = tgt_len - src_len;
+    let Some(merges) = fill_merges(ws, s, t, along_rows, forward) else {
+        return false;
+    };
+    let source_merges = crate::merged::touching(ws, &s);
     let mut writes = Vec::new();
     for lane in lanes {
         let at = |i: usize| -> (u32, u32) {
@@ -521,12 +525,26 @@ pub fn autofill_with(
                 (lane, s.first.col + i)
             }
         };
-        let mut cells: Vec<_> = (0..src_len)
-            .map(|i| ws.cell(at(i).0, at(i).1).cloned())
+        // Cells covered by a merge take no part in the series.
+        let mut from: Vec<usize> = (0..src_len)
+            .filter(|&i| crate::merged::covering(&source_merges, at(i).0, at(i).1).is_none())
             .collect();
-        if !forward {
-            cells.reverse();
+        if from.is_empty() {
+            continue;
         }
+        if !forward {
+            from.reverse();
+        }
+        let count = from.len();
+        let extra = if count == src_len {
+            extra
+        } else {
+            extra / src_len * count
+        };
+        let cells: Vec<_> = from
+            .iter()
+            .map(|&i| ws.cell(at(i).0, at(i).1).cloned())
+            .collect();
         let values: Vec<CellValue> = cells
             .iter()
             .map(|c| c.as_ref().map_or(CellValue::Empty, |c| c.value.clone()))
@@ -542,7 +560,7 @@ pub fn autofill_with(
             m => m,
         };
         let series = if lane_mode == FillMode::Copy {
-            (0..extra).map(|k| values[k % src_len].clone()).collect()
+            (0..extra).map(|k| values[k % count].clone()).collect()
         } else {
             fill_series(
                 &values,
@@ -555,22 +573,15 @@ pub fn autofill_with(
             )
         };
         for (k, v) in series.into_iter().enumerate() {
-            let src = cells[k % src_len].clone();
-            let offset = (k + src_len) as i64;
-            let (r, c) = if forward {
-                let (r, c) = at(0);
-                if along_rows {
-                    (r + offset as u32, c)
-                } else {
-                    (r, c + offset as u32)
-                }
-            } else {
-                let (r, c) = at(src_len - 1);
-                if along_rows {
-                    (r - offset as u32, c)
-                } else {
-                    (r, c - offset as u32)
-                }
+            let src = cells[k % count].clone();
+            // The same place in the next repetition of the source block.
+            let (sr, sc) = at(from[k % count]);
+            let offset = (src_len * (k / count + 1)) as u32;
+            let (r, c) = match (along_rows, forward) {
+                (true, true) => (sr + offset, sc),
+                (true, false) => (sr - offset, sc),
+                (false, true) => (sr, sc + offset),
+                (false, false) => (sr, sc - offset),
             };
             let existing = ws.cell(r, c);
             if lane_mode == FillMode::Formats {
@@ -586,11 +597,6 @@ pub fn autofill_with(
             }
             if let Some(f) = &mut cell.formula {
                 // Distance from the source cell the formula is copied from.
-                let (sr, sc) = if forward {
-                    at(k % src_len)
-                } else {
-                    at(src_len - 1 - k % src_len)
-                };
                 let (dr, dc) = (i64::from(r) - i64::from(sr), i64::from(c) - i64::from(sc));
                 if let Some(t) = adj.translate(&f.text, dr, dc) {
                     f.text = t;
@@ -611,7 +617,70 @@ pub fn autofill_with(
             ws.cells.insert((r, c), cell);
         }
     }
+    if mode != FillMode::Values {
+        for (from, m) in merges {
+            crate::merged::clear_covered(ws, &m);
+            // Covered cells carry the borders of the merged range.
+            for r in 0..m.rows() {
+                for c in 0..m.cols() {
+                    let style = ws
+                        .cell(from.first.row + r, from.first.col + c)
+                        .map_or(0, |x| x.style);
+                    let at = (m.first.row + r, m.first.col + c);
+                    if at != (m.first.row, m.first.col)
+                        && (style != 0 || ws.cells.contains_key(&at))
+                    {
+                        ws.cells.entry(at).or_default().style = style;
+                    }
+                }
+            }
+            if !ws.merges.contains(&m) {
+                ws.merges.push(m);
+            }
+        }
+    }
     true
+}
+
+/// Merged ranges a fill of `target` from `source` repeats in the new cells, each with
+/// the one of the source it comes from. `None` when
+/// it cannot be done: the new cells hold merges other than those repeated, or merges of
+/// the source would be cut (a target that is not a whole number of source blocks).
+fn fill_merges(
+    ws: &bo_model::sheet::Worksheet,
+    source: CellRange,
+    target: CellRange,
+    along_rows: bool,
+    forward: bool,
+) -> Option<Vec<(CellRange, CellRange)>> {
+    use crate::merged::{shifted, touching, within};
+    let all = touching(ws, &target);
+    if all.is_empty() {
+        return Some(Vec::new());
+    }
+    let (own, there): (Vec<CellRange>, Vec<CellRange>) =
+        all.into_iter().partition(|m| within(m, &source));
+    let (len, total) = if along_rows {
+        (source.rows(), target.rows())
+    } else {
+        (source.cols(), target.cols())
+    };
+    if own.is_empty() || total % len != 0 {
+        return None;
+    }
+    let mut out = Vec::new();
+    for n in 1..total / len {
+        let d = i64::from(n) * i64::from(len) * if forward { 1 } else { -1 };
+        let (dr, dc) = if along_rows { (d, 0) } else { (0, d) };
+        out.extend(
+            own.iter()
+                .filter_map(|m| shifted(m, dr, dc).map(|to| (*m, to))),
+        );
+    }
+    there
+        .iter()
+        .all(|m| out.iter().any(|(_, to)| to == m))
+        .then_some(out)
 }
 
 #[cfg(test)]

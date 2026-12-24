@@ -201,6 +201,8 @@ pub struct Clip {
     pub cells: Vec<(u32, u32, Cell)>,
     /// Cut rather than copy: the source is cleared on paste.
     pub cut: bool,
+    /// Merged ranges inside the copied range, relative to its top-left cell.
+    pub merges: Vec<CellRange>,
 }
 
 /// A cell address in any sheet.
@@ -471,6 +473,17 @@ pub enum SheetCommand {
         /// Also center the content horizontally (Merge & Center).
         #[serde(default)]
         center: bool,
+    },
+    /// Would merging the range lose values? Each merge keeps its upper-left one only.
+    /// Returns `{ loses }`.
+    MergeCheck {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// Range to merge.
+        range: Rng,
+        /// Merge each row of the range separately (Merge Across).
+        #[serde(default)]
+        across: bool,
     },
     /// Splits merged cells overlapping a range.
     Unmerge {
@@ -2729,6 +2742,96 @@ fn flash_fill_cells(
     Some(fills.into_iter().filter(|(r, _)| *r != at).collect())
 }
 
+/// Flash Fill stops at the first merged range of the column on either side of `row`.
+fn before_merges(
+    ws: &Worksheet,
+    row: u32,
+    col: u32,
+    fills: Vec<(u32, String)>,
+) -> Vec<(u32, String)> {
+    let (mut top, mut bottom) = (0, MAX_ROWS);
+    for m in ws
+        .merges
+        .iter()
+        .filter(|m| m.first.col <= col && col <= m.last.col)
+    {
+        if m.first.row > row {
+            bottom = bottom.min(m.first.row);
+        } else if m.last.row < row {
+            top = top.max(m.last.row + 1);
+        }
+    }
+    fills
+        .into_iter()
+        .filter(|(r, _)| (top..bottom).contains(r))
+        .collect()
+}
+
+/// Typed entries where they show: one entry for a covered cell goes to the top-left cell
+/// of its merged range; in a block, text for a covered cell is refused (it would be saved
+/// but seen nowhere) and nothing for one is left out.
+pub(super) fn shown_inputs(
+    ws: &Worksheet,
+    mut cells: Vec<(u32, u32, String)>,
+) -> Result<Vec<(u32, u32, String)>> {
+    use bo_sheet::merged::covering;
+    if ws.merges.is_empty() {
+        return Ok(cells);
+    }
+    if let [(r, c, _)] = cells.as_mut_slice() {
+        if let Some(at) = covering(&ws.merges, *r, *c) {
+            (*r, *c) = (at.row, at.col);
+        }
+        return Ok(cells);
+    }
+    let hidden = |r: u32, c: u32| covering(&ws.merges, r, c).is_some();
+    if cells
+        .iter()
+        .any(|(r, c, text)| !text.is_empty() && hidden(*r, *c))
+    {
+        return Err(bad(super::MERGED_PART));
+    }
+    cells.retain(|(r, c, _)| !hidden(*r, *c));
+    Ok(cells)
+}
+
+/// References follow the values that merging moved to a top-left cell.
+fn follow_merged_values(
+    wb: &mut Workbook,
+    sheet: usize,
+    moved: &[(CellRef, CellRef)],
+    adj: &bo_sheet::formula::BoFormula,
+) {
+    let name = wb.sheets[sheet].name.clone();
+    for (from, to) in moved {
+        let mv = bo_sheet::calc::CellMove {
+            from_sheet: name.clone(),
+            to_sheet: name.clone(),
+            first_row: from.row,
+            first_col: from.col,
+            last_row: from.row,
+            last_col: from.col,
+            d_rows: i64::from(to.row) - i64::from(from.row),
+            d_cols: i64::from(to.col) - i64::from(from.col),
+        };
+        for ws in &mut wb.sheets {
+            let host = ws.name.clone();
+            for cell in ws.cells.values_mut() {
+                if let Some(f) = cell.formula.as_mut().filter(|f| !f.text.is_empty()) {
+                    if let Some(t) = adj.moved(&f.text, &host, &mv) {
+                        f.text = t;
+                    }
+                }
+            }
+        }
+        for d in &mut wb.defined_names {
+            if let Some(t) = adj.moved(&d.formula, "", &mv) {
+                d.formula = t;
+            }
+        }
+    }
+}
+
 /// The contiguous block of data around a single cell (Ctrl+A / sort / filter).
 ///
 /// Grows the block by any filled neighbouring row or column (diagonals included)
@@ -2736,7 +2839,8 @@ fn flash_fill_cells(
 /// block's rows once, so a list of a million rows is found in a few passes (no
 /// cap on its size).
 pub(crate) fn current_region(ws: &Worksheet, r: CellRange) -> CellRange {
-    if r.rows() > 1 || r.cols() > 1 {
+    // One merged cell is a single cell too.
+    if (r.rows() > 1 || r.cols() > 1) && ws.merge_at(r.first) != Some(&r) {
         return r;
     }
     let filled = |row: u32, c0: u32, c1: u32| {
@@ -2795,12 +2899,17 @@ pub(crate) fn data_edge(ws: &Worksheet, row: u32, col: u32, dir: &str) -> Result
         "right" => (0, 1),
         _ => return Err(EngineError::Sheet(format!("unknown direction {dir}"))),
     };
+    // A covered cell of a merged range counts as empty, whatever the file holds there.
+    let shows = |k: (u32, u32)| bo_sheet::merged::covering(&ws.merges, k.0, k.1).is_none();
     let filled = |r: i64, c: i64| {
         u32::try_from(r)
             .ok()
             .zip(u32::try_from(c).ok())
             .is_some_and(|k| {
-                k.0 < MAX_ROWS && k.1 < MAX_COLS && ws.cells.get(&k).is_some_and(non_empty)
+                k.0 < MAX_ROWS
+                    && k.1 < MAX_COLS
+                    && ws.cells.get(&k).is_some_and(non_empty)
+                    && shows(k)
             })
     };
     let (r, c) = (
@@ -2828,24 +2937,24 @@ pub(crate) fn data_edge(ws: &Worksheet, row: u32, col: u32, dir: &str) -> Result
         "down" => ws
             .cells
             .range((row + 1, 0)..)
-            .find(|(&(_, cc), cell)| cc == col && non_empty(cell))
+            .find(|(&k, cell)| k.1 == col && non_empty(cell) && shows(k))
             .map(|(&k, _)| k),
         "up" => ws
             .cells
             .range(..(row, 0))
             .rev()
-            .find(|(&(_, cc), cell)| cc == col && non_empty(cell))
+            .find(|(&k, cell)| k.1 == col && non_empty(cell) && shows(k))
             .map(|(&k, _)| k),
         "right" => ws
             .cells
             .range((row, col + 1)..=(row, u32::MAX))
-            .find(|(_, cell)| non_empty(cell))
+            .find(|(&k, cell)| non_empty(cell) && shows(k))
             .map(|(&k, _)| k),
         _ => ws
             .cells
             .range((row, 0)..(row, col))
             .rev()
-            .find(|(_, cell)| non_empty(cell))
+            .find(|(&k, cell)| non_empty(cell) && shows(k))
             .map(|(&k, _)| k),
     };
     Ok(next.unwrap_or(match dir {
@@ -4099,6 +4208,7 @@ impl SheetEngine {
                 let Some(fills) = fills else {
                     return Ok(json!({ "found": false, "filled": 0 }));
                 };
+                let fills = before_merges(self.sheet(sheet)?, row, col, fills);
                 let filled = fills.len();
                 if filled > 0 {
                     self.edit(sheet, Recalc::All, |wb, _| {
@@ -4132,8 +4242,8 @@ impl SheetEngine {
                         Some((row, typed)),
                     )
                 };
+                let fills = before_merges(self.sheet(sheet)?, row, col, fills.unwrap_or_default());
                 let cells: Vec<Value> = fills
-                    .unwrap_or_default()
                     .into_iter()
                     .take(MAX_FLASH_PREVIEW)
                     .map(|(r, t)| json!([r, t]))
@@ -4301,9 +4411,10 @@ impl SheetEngine {
                 range,
                 across,
                 center,
-            } => self.edit(sheet, Recalc::All, |wb, _| {
+            } => self.edit(sheet, Recalc::All, |wb, adj| {
                 let r = range.range();
-                bo_sheet::rowcol::merge(&mut wb.sheets[sheet], r, across);
+                let moved = bo_sheet::rowcol::merge(&mut wb.sheets[sheet], r, across);
+                follow_merged_values(wb, sheet, &moved, adj);
                 if center {
                     bo_sheet::style::apply_patch(
                         wb,
@@ -4317,6 +4428,19 @@ impl SheetEngine {
                 }
                 Ok(json!({ "ok": true }))
             }),
+            C::MergeCheck {
+                sheet,
+                range,
+                across,
+            } => {
+                let filled = bo_sheet::merged::filled_cells(self.sheet(sheet)?, &range.range());
+                let loses = if across {
+                    filled.windows(2).any(|w| w[0].row == w[1].row)
+                } else {
+                    filled.len() > 1
+                };
+                Ok(json!({ "loses": loses }))
+            }
             C::Unmerge { sheet, range } => self.edit(sheet, Recalc::No, |wb, _| {
                 let n = bo_sheet::rowcol::unmerge(&mut wb.sheets[sheet], range.range());
                 Ok(json!({ "removed": n }))
@@ -4391,6 +4515,17 @@ impl SheetEngine {
                 left_to_right,
             } => {
                 let r = current_region(self.sheet(sheet)?, range.range());
+                let mut lines = r;
+                if has_header {
+                    if left_to_right {
+                        lines.first.col = (r.first.col + 1).min(r.last.col);
+                    } else {
+                        lines.first.row = (r.first.row + 1).min(r.last.row);
+                    }
+                }
+                if !bo_sheet::merged::sortable(self.sheet(sheet)?, &lines, left_to_right) {
+                    return Err(bad(super::MERGED_SIZE));
+                }
                 let sort = |wb: &mut Workbook,
                             adj: &bo_sheet::formula::BoFormula,
                             fx: &mut super::light_undo::LightFx| {
@@ -4768,6 +4903,12 @@ impl SheetEngine {
                         adj,
                         mode,
                     );
+                    if !done
+                        && t != source.range()
+                        && !bo_sheet::merged::touching(&wb.sheets[sheet], &t).is_empty()
+                    {
+                        return Err(bad(super::MERGED_SIZE));
+                    }
                     Ok(json!({ "ok": done }))
                 })
             }
@@ -4793,6 +4934,9 @@ impl SheetEngine {
                     _ => K::Linear,
                 };
                 let r = range.range();
+                if !bo_sheet::merged::touching(self.sheet(sheet)?, &r).is_empty() {
+                    return Err(bad(super::MERGED_SIZE));
+                }
                 self.edit(sheet, Recalc::Range(sheet, r), |wb, adj| {
                     let n = bo_sheet::fill::fill_series_range(
                         wb, sheet, r, columns, kind, step, stop, &locale, adj,
@@ -4802,9 +4946,46 @@ impl SheetEngine {
             }
             C::FillDir { sheet, range, dir } => {
                 let r = range.range();
+                let down = dir != "right";
+                let merges = bo_sheet::merged::touching(self.sheet(sheet)?, &r);
+                let n = if down { r.rows() } else { r.cols() };
+                if n > 1 && !merges.is_empty() {
+                    // The merged cells at the start are repeated when they are alike all
+                    // the way; otherwise nothing is filled.
+                    let thick = merges
+                        .iter()
+                        .filter(|m| {
+                            if down {
+                                m.first.row == r.first.row
+                            } else {
+                                m.first.col == r.first.col
+                            }
+                        })
+                        .map(|m| if down { m.rows() } else { m.cols() })
+                        .max()
+                        .unwrap_or(1)
+                        .min(n);
+                    let mut source = r;
+                    if down {
+                        source.last.row = r.first.row + thick - 1;
+                    } else {
+                        source.last.col = r.first.col + thick - 1;
+                    }
+                    return self.edit(sheet, Recalc::Range(sheet, r), |wb, adj| {
+                        let done = bo_sheet::fill::autofill_with(
+                            wb,
+                            sheet,
+                            source,
+                            r,
+                            &locale,
+                            adj,
+                            bo_sheet::fill::FillMode::Copy,
+                        );
+                        Ok(json!({ "ok": done }))
+                    });
+                }
                 self.edit(sheet, Recalc::Range(sheet, r), |wb, adj| {
                     let ws = &mut wb.sheets[sheet];
-                    let down = dir != "right";
                     let (n, lanes) = if down {
                         (r.rows(), r.first.col..=r.last.col)
                     } else {
@@ -4830,6 +5011,9 @@ impl SheetEngine {
                             } else {
                                 (lane, r.first.col + i)
                             };
+                            if bo_sheet::merged::covering(&merges, dst.0, dst.1).is_some() {
+                                continue;
+                            }
                             match &cell {
                                 Some(c) => {
                                     let mut c = c.clone();
@@ -4993,6 +5177,10 @@ impl SheetEngine {
                 range,
                 formula,
             } => {
+                // An array formula cannot lie in merged cells.
+                if !bo_sheet::merged::touching(self.sheet(sheet)?, &range.range()).is_empty() {
+                    return Err(bad(super::MERGED_PART));
+                }
                 let r = self.set_array_formula(sheet, range.range(), &formula)?;
                 Ok(json!({ "range": Rng::of(r) }))
             }
@@ -5001,6 +5189,7 @@ impl SheetEngine {
                 cells,
                 validate,
             } => {
+                let cells = shown_inputs(self.sheet(sheet)?, cells)?;
                 let r = self.set_inputs_checked(sheet, &cells, validate)?;
                 let blocked = r
                     .as_ref()
@@ -5025,9 +5214,13 @@ impl SheetEngine {
                     if u64::from(r.rows()) * u64::from(r.cols()) + cells.len() as u64 > 1_000_000 {
                         return Err(bad("too many cells"));
                     }
+                    // Covered cells are left alone: the top-left one gets the entry.
+                    let merges = bo_sheet::merged::touching(self.sheet(sheet)?, &r);
                     for rr in r.first.row..=r.last.row {
                         for cc in r.first.col..=r.last.col {
-                            if !seen.insert((rr, cc)) {
+                            if bo_sheet::merged::covering(&merges, rr, cc).is_some()
+                                || !seen.insert((rr, cc))
+                            {
                                 continue;
                             }
                             let moved = text.strip_prefix('=').and_then(|f| {
@@ -6196,7 +6389,8 @@ impl SheetEngine {
                     text.to_lowercase()
                 };
                 let hit = if whole_cell { t == q } else { t.contains(&q) };
-                if hit {
+                // A match nobody can see (covered by a merged range) is none.
+                if hit && bo_sheet::merged::covering(&ws.merges, row, col).is_none() {
                     out.push(At {
                         sheet: si,
                         row,
@@ -6318,11 +6512,28 @@ impl SheetEngine {
                 range.last.col,
             ),
         );
+        // Merged cells come along (not when rows are left out: they would be cut).
+        let merges = if skipped == 0 {
+            bo_sheet::merged::touching(self.sheet(sheet)?, &range)
+                .iter()
+                .filter(|m| bo_sheet::merged::within(m, &range))
+                .filter_map(|m| {
+                    bo_sheet::merged::shifted(
+                        m,
+                        -i64::from(range.first.row),
+                        -i64::from(range.first.col),
+                    )
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
         self.clip = Some(super::Clip {
             sheet,
             range,
             cells,
             cut,
+            merges,
         });
         Ok(json!({ "text": text }))
     }
@@ -6342,15 +6553,32 @@ impl SheetEngine {
         let Some(clip) = self.clip.clone() else {
             return Ok(Value::Null);
         };
+        // One cell pasted on one merged cell goes into it; the merge stays.
+        let one = clip.range.rows() == 1 && clip.range.cols() == 1 && !clip.cut;
+        let into = self
+            .sheet(sheet)?
+            .merge_at(CellRef::new(row, col))
+            .copied()
+            .filter(|m| one && target.is_none_or(|t| bo_sheet::merged::within(&t.range(), m)));
+        let (row, col, target) = match into {
+            Some(m) => (m.first.row, m.first.col, None),
+            None => (row, col, target),
+        };
         let (h, w) = if transpose {
             (clip.range.cols(), clip.range.rows())
         } else {
             (clip.range.rows(), clip.range.cols())
         };
-        // A copy fills a larger selection whose size is a multiple of the block.
+        // A copy fills a larger selection whose size is a multiple of the block (one
+        // merged cell is not larger).
+        let one_merged = |t: &CellRange| {
+            self.sheet(sheet)
+                .is_ok_and(|ws| ws.merge_at(t.first) == Some(t))
+        };
         let (tiles_r, tiles_c) = match target.map(Rng::range) {
             Some(t)
                 if !clip.cut
+                    && !one_merged(&t)
                     && t.first == CellRef::new(row, col)
                     && t.rows() % h == 0
                     && t.cols() % w == 0 =>
@@ -6372,6 +6600,15 @@ impl SheetEngine {
             CellRef::new(last_r as u32, last_c as u32),
         );
         let cut = clip.cut;
+        // Formats bring the merged cells of the source and replace those of the target;
+        // other pastes leave the target's as they are and write only where it shows.
+        let remerge = into.is_none()
+            && matches!(mode, PasteMode::All | PasteMode::Formats)
+            && op == super::paste_arith::PasteOp::None;
+        let there = bo_sheet::merged::touching(self.sheet(sheet)?, &target);
+        if remerge && !cut && there.iter().any(|m| !bo_sheet::merged::within(m, &target)) {
+            return Err(bad(super::MERGED_PART));
+        }
         let recalc = if cut {
             // References elsewhere follow the moved cells.
             Recalc::All
@@ -6386,7 +6623,16 @@ impl SheetEngine {
                         src.cells
                             .remove(&(clip.range.first.row + dr, clip.range.first.col + dc));
                     }
+                    if remerge {
+                        src.merges
+                            .retain(|m| !bo_sheet::merged::within(m, &clip.range));
+                    }
                 }
+            }
+            if remerge {
+                wb.sheets[sheet]
+                    .merges
+                    .retain(|m| !bo_sheet::merged::overlaps(m, &target));
             }
             let by_pos: std::collections::HashMap<(u32, u32), &Cell> = clip
                 .cells
@@ -6406,6 +6652,12 @@ impl SheetEngine {
                             };
                             let src = by_pos.get(&(dr, dc)).copied();
                             if skip_blanks && src.is_none_or(|c| !non_empty(c)) {
+                                continue;
+                            }
+                            if !remerge && bo_sheet::merged::covering(&there, tr, tc).is_some() {
+                                if src.is_some_and(non_empty) && mode != PasteMode::Formats {
+                                    return Err(bad(super::MERGED_PART));
+                                }
                                 continue;
                             }
                             let old = ws.cells.get(&(tr, tc)).cloned();
@@ -6510,6 +6762,29 @@ impl SheetEngine {
                 for d in &mut wb.defined_names {
                     if let Some(t) = adj.moved(&d.formula, "", &mv) {
                         d.formula = t;
+                    }
+                }
+            }
+            if remerge {
+                let ws = &mut wb.sheets[sheet];
+                for ti in 0..tiles_r {
+                    for tj in 0..tiles_c {
+                        for m in &clip.merges {
+                            let m = if transpose {
+                                CellRange::new(
+                                    CellRef::new(m.first.col, m.first.row),
+                                    CellRef::new(m.last.col, m.last.row),
+                                )
+                            } else {
+                                *m
+                            };
+                            let (r, c) = (row + ti * h, col + tj * w);
+                            ws.merges.extend(bo_sheet::merged::shifted(
+                                &m,
+                                i64::from(r),
+                                i64::from(c),
+                            ));
+                        }
                     }
                 }
             }

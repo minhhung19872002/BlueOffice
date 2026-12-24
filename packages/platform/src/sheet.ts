@@ -171,6 +171,10 @@ export const SHEET_PROTECTED = 'sheet protected';
 export const WORKBOOK_PROTECTED = 'workbook protected';
 /** Engine error text of an edit that would change only some cells of an array formula. */
 export const ARRAY_PART = 'part of an array';
+/** Refusal of an edit that would write under a merged range or cut through one. */
+export const MERGED_PART = 'part of a merged cell';
+/** Refusal of a fill or a sort over merged ranges that are not all alike. */
+export const MERGED_SIZE = 'merged cells of different sizes';
 /** Engine error text of a wrong sheet / workbook protection password. */
 export const WRONG_PROTECTION_PASSWORD = 'wrong protection password';
 
@@ -914,6 +918,8 @@ export type SheetCommand =
   | { cmd: 'hide'; sheet: number; rows: boolean; first: number; last: number; hidden: boolean }
   | { cmd: 'freeze'; sheet: number; rows: number; cols: number }
   | { cmd: 'merge'; sheet: number; range: SheetRange; across?: boolean; center?: boolean }
+  /** Would merging lose values (each merge keeps its upper-left one)? Returns `{ loses }`. */
+  | { cmd: 'mergeCheck'; sheet: number; range: SheetRange; across?: boolean }
   | { cmd: 'unmerge'; sheet: number; range: SheetRange }
   /** Insert / Delete cells: the cells of `range` shift down / up (`down`) or right / left. */
   | { cmd: 'shiftCells'; sheet: number; range: SheetRange; down: boolean; insert: boolean }

@@ -15,6 +15,7 @@ use bo_model::sheet::{
 };
 use bo_render::{Command, Paint, PathSeg, Rgba, Stroke};
 
+mod auto_layout;
 mod elements;
 #[cfg(test)]
 mod elements_tests;
@@ -1393,6 +1394,7 @@ pub fn draw_chart_masked(
     if fmt.classic {
         look.use_classic(fmt);
     }
+    look.page = !fmt.classic && !framed;
     let ink = look.text;
     let mut text = |t: &str, r: [f64; 4], a: Align, size: f64, c: Rgba, out: &mut Vec<Command>| {
         let c = if c == TEXT { ink.unwrap_or(c) } else { c };
@@ -1489,9 +1491,10 @@ fn draw_body(
     } else {
         (h / 22.0).clamp(6.0, 14.0)
     });
-    let mut top = 6.0;
+    let mut top = if look.page { auto_layout::MARGIN } else { 6.0 };
     let auto = shown_title(chart);
     let title = auto.as_deref();
+    let titled = title.is_some() && !chart.title_overlay;
     if look.classic {
         // The reference's margins (cal: 12 office-22 variants exported to PDF): the plot 11 pt
         // from the top, or at least half a label line; a title 8 pt from the top, its line
@@ -1512,16 +1515,28 @@ fn draw_body(
                 top = 8.0 + 1.15 * ts + (5.7 + half).max(12.0);
             }
         }
+    } else if let Some(t) = title.filter(|_| look.page) {
+        let ts = look.title_font.unwrap_or(font * 1.35);
+        let end = auto_layout::EDGE + auto_layout::title_height(ts);
+        label(
+            t,
+            [0.0, auto_layout::EDGE, w, end],
+            Align::Center,
+            ts,
+            TEXT,
+            out,
+        );
+        if !chart.title_overlay {
+            top = end + auto_layout::MARGIN;
+        }
     } else if let Some(t) = title {
         let th = font * 1.9;
         label(
             t,
             [0.0, top, w, top + th],
             Align::Center,
-            // The title's own size, else 14 pt over 9 pt labels on sheets; slide and
-            // document charts keep their ratio.
-            look.title_font
-                .unwrap_or(font * if framed { 14.0 / 9.0 } else { 1.35 }),
+            // The title's own size, else 14 pt over 9 pt labels on sheets.
+            look.title_font.unwrap_or(font * 14.0 / 9.0),
             TEXT,
             out,
         );
@@ -1660,9 +1675,10 @@ fn draw_body(
             }))
             .collect()
     };
-    let mut right = w - 6.0;
-    let mut bottom = h - 6.0;
-    let mut left0 = 6.0;
+    let margin = if look.page { auto_layout::MARGIN } else { 6.0 };
+    let mut right = w - margin;
+    let mut bottom = h - margin;
+    let mut left0 = margin;
     // An overlaid legend (§21.2.2.132) takes no room from the plot.
     let overlay = chart.legend_overlay;
     legend_span.0 = out.len();
@@ -1690,7 +1706,12 @@ fn draw_body(
         );
     } else if let Some(pos) = chart.legend.as_deref() {
         if !entries.is_empty() {
-            let row = font * 1.6;
+            let page = look.page;
+            let row = if page {
+                auto_layout::legend_row(font)
+            } else {
+                font * 1.6
+            };
             if pos == "b" || pos == "t" {
                 // Entries packed and centred as the reference sets them: a 0.5 em key, the
                 // text 0.72 em from the key's left edge, 0.85 em to the next key (r13-23:
@@ -1701,8 +1722,15 @@ fn draw_body(
                     .collect();
                 let total = widths.iter().map(|wi| 0.72 * font + wi).sum::<f64>()
                     + 0.85 * font * (entries.len() as f64 - 1.0);
-                let y = if pos == "b" { h - row - 4.0 } else { top };
-                let mut x = ((w - total) / 2.0).max(4.0);
+                let y = match (pos, page) {
+                    ("b", true) => h - row - auto_layout::EDGE,
+                    ("b", false) => h - row - 4.0,
+                    // Nearer to the title, or to the edge, than the plot is.
+                    (_, true) => top - auto_layout::MARGIN + auto_layout::EDGE * f64::from(titled),
+                    (_, false) => top,
+                };
+                let shift = if page { 1.8 } else { 0.0 };
+                let mut x = ((w - total) / 2.0 + shift).max(4.0);
                 for ((name, c), wi) in entries.iter().zip(&widths) {
                     out.push(rect(
                         x,
@@ -1723,22 +1751,48 @@ fn draw_body(
                 }
                 if overlay {
                 } else if pos == "b" {
-                    bottom = y - 2.0;
+                    bottom = y - if page { auto_layout::MARGIN } else { 2.0 };
+                } else if page {
+                    top = y + row + auto_layout::MARGIN;
                 } else {
                     top += row + 2.0;
                 }
             } else {
-                let lw = (w * 0.24).clamp(40.0, 140.0);
+                // On a page as wide as the longest name asks for.
+                let lw = if page {
+                    let name = entries
+                        .iter()
+                        .map(|(n, _)| text_width(label, n, font))
+                        .fold(0.0, f64::max);
+                    (name + 0.72 * font + 8.6).min(w * 0.4)
+                } else {
+                    (w * 0.24).clamp(40.0, 140.0)
+                };
                 let total = row * entries.len() as f64;
                 let mut y = top + ((bottom - top) - total).max(0.0) / 2.0;
                 // §21.2.2.94 legendPos `l`: at the left.
                 let at_left = pos == "l";
-                let x = if at_left { 4.0 } else { w - lw };
+                let x = match (at_left, page) {
+                    (true, true) => auto_layout::EDGE + 5.4,
+                    (false, true) => w - auto_layout::EDGE - lw + 5.4,
+                    (true, false) => 4.0,
+                    (false, false) => w - lw,
+                };
+                let (key, at) = if page {
+                    (font * 0.5, font * 0.72)
+                } else {
+                    (font * 0.8, font * 1.1)
+                };
                 for (name, c) in &entries {
-                    out.push(rect(x, y + row * 0.3, font * 0.8, font * 0.8, *c));
+                    let ky = if page {
+                        y + (row - key) / 2.0
+                    } else {
+                        y + row * 0.3
+                    };
+                    out.push(rect(x, ky, key, key, *c));
                     label(
                         name,
-                        [x + font * 1.1, y, x + lw - 2.0, y + row],
+                        [x + at, y, x + lw - 2.0, y + row],
                         Align::Left,
                         font,
                         TEXT,
@@ -1748,9 +1802,9 @@ fn draw_body(
                 }
                 if overlay {
                 } else if at_left {
-                    left0 = lw + 6.0;
+                    left0 = lw + 6.0 + if page { auto_layout::MARGIN } else { 0.0 };
                 } else {
-                    right = w - lw - 6.0;
+                    right = w - lw - 6.0 - if page { auto_layout::MARGIN } else { 0.0 };
                 }
             }
         }
@@ -1842,9 +1896,14 @@ fn draw_body(
         return;
     }
     // Axis titles.
+    let axis_title = if look.page {
+        auto_layout::title_height(font)
+    } else {
+        font * 1.6
+    };
     let mut left = left0;
     if let Some(t) = chart.x_title.as_deref().filter(|t| !t.is_empty()) {
-        let th = font * 1.6;
+        let th = axis_title;
         label(
             t,
             [left, bottom - th, right, bottom],
@@ -1856,7 +1915,7 @@ fn draw_body(
         bottom -= th;
     }
     if let Some(t) = chart.y_title.as_deref().filter(|t| !t.is_empty()) {
-        let th = font * 1.6;
+        let th = axis_title;
         let (cx, cy) = (left + th / 2.0, f64::midpoint(top, bottom));
         out.push(Command::PushTransform {
             m: [0.0, -1.0, 1.0, 0.0, cx as f32, cy as f32],
@@ -1881,7 +1940,7 @@ fn draw_body(
         .as_deref()
         .filter(|t| !t.is_empty() && plots.iter().any(|(p, _)| p.secondary))
     {
-        let th = font * 1.6;
+        let th = axis_title;
         let (cx, cy) = (right - th / 2.0, f64::midpoint(top, bottom));
         out.push(Command::PushTransform {
             m: [0.0, -1.0, 1.0, 0.0, cx as f32, cy as f32],
@@ -2522,7 +2581,73 @@ fn draw_xy_plain(
     } else {
         0.0
     };
-    let (pl, pt, pr, pb) = if classic {
+    // The automatic layout of a chart on a page: as wide as the labels ask for.
+    let page = look.page && !cat_high;
+    let widest = |label: &mut LabelFn<'_>, texts: &mut dyn Iterator<Item = String>| {
+        texts.fold(0.0, |w: f64, t| w.max(text_width(label, &t, font)))
+    };
+    let ticks =
+        |label: &mut LabelFn<'_>, s: &elements::ValScale, o: &bo_model::sheet::AxisOptions| {
+            let mut texts = s
+                .ticks()
+                .into_iter()
+                .map(|t| elements::fmt_tick(s.untf(t), o, locale));
+            widest(label, &mut texts)
+        };
+    let page_plot = page.then(|| {
+        let gap = auto_layout::label_gap(font);
+        let below = |shown: bool| {
+            if shown {
+                auto_layout::labels_below(font)
+            } else {
+                0.0
+            }
+        };
+        let vals = if val_labels {
+            ticks(label, &scale1, &axes.val)
+        } else {
+            0.0
+        };
+        if horizontal {
+            let mut names = plots
+                .iter()
+                .flat_map(|(_, s)| s.iter())
+                .flat_map(|s| s.cats.iter().cloned());
+            let names = if cat_labels {
+                widest(label, &mut names).min((r - l) * 0.4) + gap
+            } else {
+                0.0
+            };
+            return (l + names, t, r - vals / 2.0, b - below(val_labels));
+        }
+        let (left, mut right) = match (val_labels, val_high) {
+            (true, true) => (0.0, vals + gap),
+            (true, false) => (vals + gap, 0.0),
+            (false, _) => (0.0, 0.0),
+        };
+        let val2 = &axes.val2;
+        if secondary && !val2.deleted && val2.label_pos.as_deref() != Some("none") {
+            right += ticks(label, &scale2, val2) + gap;
+        } else if scatter && cat_labels {
+            // Half of the last label stands out.
+            let last = elements::fmt_tick(xmax, &axes.cat, locale);
+            right += text_width(label, &last, font) / 2.0;
+        }
+        let half = if val_labels {
+            auto_layout::half_label(font)
+        } else {
+            0.0
+        };
+        (l + left, t + half, r - right, b - below(cat_labels))
+    });
+    let far_gap = if page {
+        auto_layout::label_gap(font)
+    } else {
+        3.0
+    };
+    let (pl, pt, pr, pb) = if let Some(p) = page_plot {
+        p
+    } else if classic {
         (l + classic_w, t, r, b - (1.486 * font + 8.66))
     } else if horizontal {
         (l + label_w * 1.4, t, r, b - label_h)
@@ -2532,6 +2657,15 @@ fn draw_xy_plain(
         (l + label_w, t + font * 0.5, r - right_w, b - label_h)
     };
     let (pw, ph) = ((pr - pl).max(1.0), (pb - pt).max(1.0));
+    // The box of a label under the plot.
+    let under = |x0: f64, x1: f64, off: f64| {
+        if page {
+            let mid = pb + auto_layout::label_middle(font);
+            [x0, mid - 0.6 * font, x1, mid + 0.6 * font]
+        } else {
+            [x0, pb + off, x1, b]
+        }
+    };
     // On a log axis values at or below the axis minimum (bars from zero) start at the bottom.
     let vpos1 = |v: f64| scale1.pos(v);
     let vpos2 = |v: f64| scale2.pos(v);
@@ -2563,7 +2697,7 @@ fn draw_xy_plain(
             if val_labels {
                 label(
                     &text,
-                    [x - label_w / 2.0, pb, x + label_w / 2.0, b],
+                    under(x - label_w / 2.0, x + label_w / 2.0, 0.0),
                     Align::Center,
                     font,
                     TEXT,
@@ -2586,14 +2720,19 @@ fn draw_xy_plain(
             if val_labels && val_high {
                 label(
                     &text,
-                    [pr + 3.0, y - label_h / 2.0, r, y + label_h / 2.0],
+                    [
+                        pr + far_gap,
+                        y - label_h / 2.0,
+                        r.max(pr + label_w),
+                        y + label_h / 2.0,
+                    ],
                     Align::Left,
                     font,
                     TEXT,
                     out,
                 );
             } else if val_labels {
-                let gap = if classic { 0.85 * font } else { 3.0 };
+                let gap = if classic { 0.85 * font } else { far_gap };
                 label(
                     &text,
                     [l, y - label_h / 2.0, pl - gap, y + label_h / 2.0],
@@ -2651,7 +2790,12 @@ fn draw_xy_plain(
             let y = pb - scale2.frac(tv) * ph;
             label(
                 &elements::fmt_tick(scale2.untf(tv), &axes.val2, locale),
-                [pr + 3.0, y - label_h / 2.0, r, y + label_h / 2.0],
+                [
+                    pr + far_gap,
+                    y - label_h / 2.0,
+                    r.max(pr + label_w),
+                    y + label_h / 2.0,
+                ],
                 Align::Left,
                 font,
                 TEXT,
@@ -2775,7 +2919,7 @@ fn draw_xy_plain(
             if cat_labels {
                 label(
                     &elements::fmt_tick(x, &axes.cat, locale),
-                    [px - label_w / 2.0, pb + 1.0, px + label_w / 2.0, b],
+                    under(px - label_w / 2.0, px + label_w / 2.0, 1.0),
                     Align::Center,
                     font,
                     TEXT,
@@ -2834,7 +2978,14 @@ fn draw_xy_plain(
         for (i, c) in cats.iter().enumerate() {
             if horizontal {
                 let y = pb - i as f64 * slot - slot;
-                label(c, [l, y, pl - 3.0, y + slot], Align::Right, font, TEXT, out);
+                label(
+                    c,
+                    [l, y, pl - far_gap, y + slot],
+                    Align::Right,
+                    font,
+                    TEXT,
+                    out,
+                );
             } else if i % every == 0 {
                 let x = pl + i as f64 * slot;
                 // tickLblPos `high`: above the plot.
@@ -2845,7 +2996,8 @@ fn draw_xy_plain(
                     let mid = pb + 1.146 * font;
                     (mid - 0.6 * font, mid + 0.6 * font)
                 } else {
-                    (pb + 1.0, b)
+                    let [_, y0, _, y1] = under(0.0, 0.0, 1.0);
+                    (y0, y1)
                 };
                 label(
                     c,
@@ -3837,7 +3989,10 @@ fn draw_pie(
         };
         (rad, t + full * (1.0 + ex))
     } else {
-        let rad = ((((r - l).min(b - t) / 2.0 - 2.0 - room) / (1.0 + ex)).max(1.0)).max(1.0);
+        let rad = ((((r - l).min(b - t) / 2.0 - if look.page { 0.0 } else { 2.0 } - room)
+            / (1.0 + ex))
+            .max(1.0))
+        .max(1.0);
         (rad, f64::midpoint(t, b))
     };
     // Classic margins (6.5 pt left, 11 pt right): the pie at the chart's centre.

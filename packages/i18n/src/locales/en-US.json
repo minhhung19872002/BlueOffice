@@ -2639,7 +2639,11 @@
     "pane": "Document Recovery",
     "title": "An unsaved autosave of “{{name}}” is available.",
     "restore": "Restore",
-    "discard": "Discard"
+    "discard": "Discard",
+    "saveTitle": "Save changes",
+    "savePrompt": "Do you want to save the changes to “{{name}}” before “{{copy}}” is opened?",
+    "save": "Save",
+    "dontSave": "Don't Save"
   },
   "find": {
     "title": "Find",
@@ -5917,6 +5921,7 @@
   "titleBar": {
     "quickAccess": "Quick access",
     "saved": "Saved",
+    "recovered": "AutoRecovered",
     "unsaved": "Not saved",
     "saving": "Saving…",
     "window": {

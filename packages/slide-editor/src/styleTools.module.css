@@ -80,6 +80,14 @@
   background: #ffffff;
 }
 
+/* On BlueSheet's ribbon fewer looks while the window is not wide: the names of the groups after
+   it need the room, as in the desktop spreadsheet. */
+@media (max-width: 1700px) {
+  :global([data-app='sheet']) .strip > .tile:nth-of-type(n + 5) {
+    display: none;
+  }
+}
+
 .more {
   all: unset;
   box-sizing: border-box;

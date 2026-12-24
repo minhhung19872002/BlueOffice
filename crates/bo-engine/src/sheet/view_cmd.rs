@@ -76,8 +76,13 @@ pub enum ViewCommand {
         /// the print area removes the break.
         to: u32,
     },
-    /// Printed pages of a sheet → `{ pages: [{ width, height, margins, cells }] }`.
-    PageLayout { sheet: usize },
+    /// Printed pages of a sheet → `{ pages: [{ width, height, margins, cells, … }] }`, with
+    /// `spare` also the empty ones after them.
+    PageLayout {
+        sheet: usize,
+        #[serde(default)]
+        spare: bool,
+    },
     /// The cell under a point of page `page` (points) → `{ row, col }` or `null`.
     PageHit {
         sheet: usize,
@@ -298,8 +303,10 @@ impl SheetEngine {
                 from,
                 to,
             } => self.move_page_break(sheet, rows, area, from, to),
-            ViewCommand::PageLayout { sheet } => {
-                let pages: Vec<Value> = self.page_layout(sheet)?.iter().map(page_json).collect();
+            ViewCommand::PageLayout { sheet, spare } => {
+                let boxes = self.page_layout(sheet, spare)?;
+                let geom = &self.print_geometry(sheet)?;
+                let pages: Vec<Value> = boxes.iter().map(|p| page_json(p, geom)).collect();
                 Ok(json!({ "pages": pages }))
             }
             ViewCommand::PageHit { sheet, page, x, y } => self.page_hit(sheet, page, x, y),
@@ -493,7 +500,7 @@ impl SheetEngine {
                     .iter()
                     .find(|s| s.0 < f && f - 1 <= s.1)
                     .map_or(first, |s| s.0);
-                let g = self.geometry(sheet)?;
+                let g = self.print_geometry(sheet)?;
                 let size = if rows {
                     g.row_y(to) - g.row_y(start)
                 } else {
@@ -536,7 +543,7 @@ impl SheetEngine {
     }
 
     fn page_cell_rect(&mut self, sheet: usize, page: usize, row: u32, col: u32) -> Result<Value> {
-        let pages = self.page_layout(sheet)?;
+        let pages = self.page_layout(sheet, true)?;
         let Some(cells) = pages.get(page).and_then(|p| p.cells.clone()) else {
             return Ok(Value::Null);
         };
@@ -544,7 +551,7 @@ impl SheetEngine {
             return Ok(Value::Null);
         }
         let (ox, oy) = cells.origin;
-        let g = self.geometry(sheet)?;
+        let g = self.print_geometry(sheet)?;
         let x = ox + (g.col_x(col) - g.col_x(cells.cols.0)) * cells.scale;
         let y = oy + (g.row_y(row) - g.row_y(cells.rows.0)) * cells.scale;
         let w = (g.col_x(col + 1) - g.col_x(col)) * cells.scale;
@@ -553,7 +560,7 @@ impl SheetEngine {
     }
 
     fn page_hit(&mut self, sheet: usize, page: usize, x: f64, y: f64) -> Result<Value> {
-        let pages = self.page_layout(sheet)?;
+        let pages = self.page_layout(sheet, true)?;
         let Some(cells) = pages.get(page).and_then(|p| p.cells.clone()) else {
             return Ok(Value::Null);
         };
@@ -561,7 +568,7 @@ impl SheetEngine {
         if x < ox || y < oy || cells.scale <= 0.0 {
             return Ok(Value::Null);
         }
-        let g = self.geometry(sheet)?;
+        let g = self.print_geometry(sheet)?;
         let sx = g.col_x(cells.cols.0) + (x - ox) / cells.scale;
         let sy = g.row_y(cells.rows.0) + (y - oy) / cells.scale;
         if sx >= g.col_x(cells.cols.1 + 1) || sy >= g.row_y(cells.rows.1 + 1) {
@@ -572,7 +579,20 @@ impl SheetEngine {
     }
 }
 
-fn page_json(p: &PageBox) -> Value {
+/// Sizes of the cells `span` on the page as runs `[count, size]` of equal ones.
+fn runs(span: (u32, u32), scale: f64, size: impl Fn(u32) -> f64) -> Vec<(u32, f64)> {
+    let mut out: Vec<(u32, f64)> = Vec::new();
+    for i in span.0..=span.1 {
+        let s = size(i) * scale;
+        match out.last_mut() {
+            Some((n, last)) if (*last - s).abs() < 1e-9 => *n += 1,
+            _ => out.push((1, s)),
+        }
+    }
+    out
+}
+
+fn page_json(p: &PageBox, geom: &bo_sheet::geometry::SheetGeometry) -> Value {
     json!({
         "width": p.size.0,
         "height": p.size.1,
@@ -585,7 +605,14 @@ fn page_json(p: &PageBox) -> Value {
             "scale": c.scale,
             "x": c.origin.0,
             "y": c.origin.1,
+            "colW": runs(c.cols, c.scale, |i| geom.col_width(i)),
+            "rowH": runs(c.rows, c.scale, |i| geom.row_height(i)),
         })),
+        "at": p.cells.as_ref().map(|c| c.at),
+        "header": p.header,
+        "footer": p.footer,
+        "hf": p.hf,
+        "spare": p.spare,
     })
 }
 

@@ -1,0 +1,258 @@
+/* Page Layout view: the pages on the desk, the rulers and headings at its edges. */
+.frame {
+  --page-ruler: 0px;
+  --page-col-heads: 0px;
+  --page-row-heads: 0px;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template:
+    var(--page-ruler) var(--page-col-heads) minmax(0, 1fr) / var(--page-ruler) var(--page-row-heads)
+    minmax(0, 1fr);
+  background: var(--bo-view-desk, #e6e6e6);
+}
+
+.frame[data-ruler] {
+  --page-ruler: 20px;
+}
+
+.frame[data-headings] {
+  --page-col-heads: 20px;
+  --page-row-heads: 34px;
+}
+
+.pages {
+  grid-area: 3 / 3;
+  overflow: auto;
+}
+
+/* The active cell shows where the keyboard is. */
+.frame .pages:focus-visible {
+  outline: none;
+}
+
+.desk {
+  position: relative;
+}
+
+.rulerH,
+.rulerV,
+.colHeads,
+.rowHeads {
+  position: relative;
+  overflow: hidden;
+}
+
+.rulerH {
+  grid-area: 1 / 3;
+}
+
+.rulerV {
+  grid-area: 3 / 1;
+}
+
+.colHeads {
+  grid-area: 2 / 3;
+}
+
+.rowHeads {
+  grid-area: 3 / 2;
+}
+
+.rulerH svg,
+.rulerV svg {
+  display: block;
+  font-size: 9px;
+}
+
+.rulerH path,
+.rulerV path {
+  stroke: #767676;
+  shape-rendering: crispEdges;
+}
+
+.rulerH text,
+.rulerV text {
+  fill: #444;
+}
+
+.rulerMargin {
+  fill: #f0f0f0;
+}
+
+.rulerBody {
+  fill: #dcdee2;
+}
+
+.rulerMark {
+  fill: var(--bo-sheet-accent-strong, #107c41);
+  opacity: 0.35;
+}
+
+.headings {
+  position: absolute;
+  inset: 0;
+}
+
+.heading {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  overflow: hidden;
+  font-size: 12px;
+  color: #222;
+  user-select: none;
+}
+
+.colHeads .heading {
+  height: 100%;
+  border-right: 1px solid #c4c4c4;
+  border-bottom: 1px solid #a6a6a6;
+  cursor: s-resize;
+}
+
+.rowHeads .heading {
+  width: 100%;
+  border-bottom: 1px solid #c4c4c4;
+  border-right: 1px solid #a6a6a6;
+  cursor: e-resize;
+}
+
+.heading:hover {
+  background: #d4d4d4;
+}
+
+.heading[data-on] {
+  background: #d2d2d2;
+  color: var(--bo-sheet-accent-strong, #107c41);
+}
+
+.colHeads .heading[data-on] {
+  border-bottom: 2px solid var(--bo-sheet-accent-strong, #107c41);
+}
+
+.rowHeads .heading[data-on] {
+  border-right: 2px solid var(--bo-sheet-accent-strong, #107c41);
+}
+
+.page {
+  position: absolute;
+  background: #fff;
+  box-shadow: 0 0 0 1px #c8c8c8;
+  cursor: cell;
+}
+
+.page canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+
+.gridEdge {
+  position: absolute;
+  box-sizing: border-box;
+  pointer-events: none;
+  border: 1px solid #d9d9d9;
+  border-right: 0;
+  border-bottom: 0;
+}
+
+/* What an empty page is for. */
+.hint {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #767676;
+  opacity: 0.75;
+  pointer-events: none;
+}
+
+.part {
+  position: absolute;
+}
+
+.prompt {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: #767676;
+  opacity: 0.75;
+  font-family: inherit;
+  cursor: text;
+}
+
+.prompt:hover,
+.prompt:focus-visible {
+  background: rgb(0 0 0 / 6%);
+  opacity: 1;
+}
+
+.partEditor {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  height: 100%;
+  min-height: 34px;
+}
+
+.partEditor textarea {
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 2px 4px;
+  border: 1px solid #a6a6a6;
+  border-radius: 0;
+  background: #fff;
+  color: #000;
+  font: inherit;
+  font-size: 13px;
+  resize: none;
+}
+
+.partEditor textarea:focus {
+  outline: 2px solid var(--bo-sheet-accent-strong, #107c41);
+  outline-offset: -2px;
+  box-shadow: none;
+}
+
+/* The active cell and the selected ones on a page. */
+.activeCell,
+.range {
+  position: absolute;
+  box-sizing: border-box;
+  pointer-events: none;
+  border: 2px solid var(--bo-sheet-accent-strong, #107c41);
+}
+
+.range {
+  background: rgb(0 0 0 / 10%);
+}
+
+/* The cell being edited on a page: the editor over the cell, on a white ground. */
+.cellEdit {
+  position: absolute;
+  z-index: 2;
+  box-sizing: border-box;
+  display: flex;
+  background: #fff;
+  border: 2px solid var(--bo-sheet-accent-strong, #107c41);
+}
+
+.cellEdit textarea {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0 2px;
+  border: 0;
+  outline: none;
+  resize: none;
+  overflow: hidden;
+  white-space: pre;
+  color: #000;
+  background: transparent;
+  font-family: 'Liberation Sans', Arial, sans-serif;
+}

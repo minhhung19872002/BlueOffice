@@ -100,15 +100,16 @@ export function Popover({
     if (open && host && menuId && byKeyboard.current) commandsOf(panel.current)[0]?.focus();
   }, [open, host, menuId]);
 
-  // A command chosen in it removes the focused menu: the focus goes back to where it was (the
-  // document, for a menu opened with KeyTips), unless the command moved it itself.
+  // Closing removes the focused menu or gallery: the focus goes back to where it was (the
+  // document, or the ribbon tab), so that keys still work, unless a command moved it itself.
   useEffect(() => {
-    if (open || !byKeyboard.current) return;
+    if (open) return;
     byKeyboard.current = false;
     const from = cameFrom.current;
-    if (menuId && document.activeElement === document.body && from instanceof HTMLElement)
+    cameFrom.current = null;
+    if (document.activeElement === document.body && from instanceof HTMLElement)
       from.focus({ preventScroll: true });
-  }, [open, menuId]);
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;

@@ -21,7 +21,12 @@ export type WopiAppMessage =
   | 'UI_Sharing'
   | 'UI_FileVersions'
   | 'Edit_Notification'
-  | 'File_Rename';
+  | 'File_Rename'
+  // Ours, agreed with BlueDrive (docs/wopi-bluedrive.md §8a), not Microsoft's.
+  | 'App_TokenExpiring';
+
+/** Messages of the host page the editor acts on, besides `Host_PostmessageReady`. */
+export type WopiHostMessage = 'Host_AccessToken';
 
 interface MessageTarget {
   postMessage(message: string, targetOrigin: string): void;
@@ -34,6 +39,8 @@ interface MessageSource {
 
 export interface WopiMessenger {
   send(id: WopiAppMessage, values?: Record<string, unknown>): void;
+  /** Listens for a message of the host page; returns the unsubscribe function. */
+  on(id: WopiHostMessage, handler: (values: Record<string, unknown>) => void): () => void;
   /** The host page said `Host_PostmessageReady`. */
   readonly ready: boolean;
   dispose(): void;
@@ -48,19 +55,23 @@ export function wopiMessenger(
 ): WopiMessenger {
   let ready = false;
   const queue: string[] = [];
+  const handlers = new Map<string, Set<(values: Record<string, unknown>) => void>>();
   const post = (m: string) => parent.postMessage(m, settings.origin);
   const onMessage = (e: MessageEvent) => {
     if (e.origin !== settings.origin || typeof e.data !== 'string') return;
-    let msg: { MessageId?: unknown };
+    let msg: { MessageId?: unknown; Values?: unknown } | null;
     try {
-      msg = JSON.parse(e.data) as { MessageId?: unknown };
+      msg = JSON.parse(e.data) as typeof msg;
     } catch {
       return;
     }
+    if (typeof msg?.MessageId !== 'string') return;
     if (msg.MessageId === 'Host_PostmessageReady' && !ready) {
       ready = true;
       queue.splice(0).forEach(post);
     }
+    const values = msg.Values && typeof msg.Values === 'object' ? msg.Values : {};
+    handlers.get(msg.MessageId)?.forEach((fn) => fn(values as Record<string, unknown>));
   };
   self.addEventListener('message', onMessage);
   return {
@@ -69,11 +80,17 @@ export function wopiMessenger(
       if (ready) post(m);
       else queue.push(m);
     },
+    on(id, handler) {
+      const set = handlers.get(id) ?? new Set();
+      handlers.set(id, set.add(handler));
+      return () => set.delete(handler);
+    },
     get ready() {
       return ready;
     },
     dispose() {
       self.removeEventListener('message', onMessage);
+      handlers.clear();
     },
   };
 }

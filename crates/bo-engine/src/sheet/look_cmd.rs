@@ -182,26 +182,27 @@ fn default_colors() -> Vec<(String, Color)> {
         .collect()
 }
 
+/// The theme of a workbook without a theme part: the default colours, fonts and formats.
+pub(super) fn default_theme() -> Result<Theme> {
+    // "slate" has the default font pair (Calibri).
+    let def = THEMES
+        .iter()
+        .find(|t| t.id == "slate")
+        .or(THEMES.first())
+        .ok_or_else(|| EngineError::Unsupported("noTheme".into()))?;
+    let mut t = parsed(def)?;
+    t.name = Some("BlueOffice".into());
+    t.colors.name = "BlueOffice".into();
+    t.fonts.name = "BlueOffice".into();
+    t.formats.name = Some("BlueOffice".into());
+    t.colors.colors = default_colors();
+    Ok(t)
+}
+
 impl SheetEngine {
     /// The workbook's theme; one with the default colours when it has no theme part.
     fn base_theme(&self) -> Result<Theme> {
-        let wb = self.wb()?;
-        if let Some(t) = super::theme_file::parsed_theme(wb) {
-            return Ok(t);
-        }
-        // "slate" has the default font pair (Calibri).
-        let def = THEMES
-            .iter()
-            .find(|t| t.id == "slate")
-            .or(THEMES.first())
-            .ok_or_else(|| EngineError::Unsupported("noTheme".into()))?;
-        let mut t = parsed(def)?;
-        t.name = Some("BlueOffice".into());
-        t.colors.name = "BlueOffice".into();
-        t.fonts.name = "BlueOffice".into();
-        t.formats.name = Some("BlueOffice".into());
-        t.colors.colors = default_colors();
-        Ok(t)
+        super::theme_file::parsed_theme(self.wb()?).map_or_else(default_theme, Ok)
     }
 
     /// Runs a command of this module.

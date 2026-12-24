@@ -271,7 +271,8 @@ fn chartex_types_are_written_in_alternate_content() {
         let name = bo_opc::resolve_target("/word/document.xml", &r.target);
         assert_eq!(ct.get(&name), Some(bo_model::chart_part::CT_CHARTEX));
         assert!(part(&pkg, &name).contains("<cx:chartSpace"));
-        assert_eq!(pkg.relationships(&name).unwrap().len(), 1);
+        // Its workbook, its style and its colours ([MS-ODRAWXML] 2.3).
+        assert_eq!(pkg.relationships(&name).unwrap().len(), 3);
     }
     // Reopened: the choice's chart is read back.
     let mut back = engine();

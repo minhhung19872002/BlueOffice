@@ -126,6 +126,13 @@ fn original(e: &XmlElement) -> Option<&str> {
     layer.or_else(|| attr(blip, "r:embed"))
 }
 
+/// The image part of a picture, with its artistic effect.
+pub(super) fn picture_part(xml: &str) -> Option<String> {
+    let e = shape_xml::parse(xml)?;
+    (local(&e.name) == "pic")
+        .then(|| attr(find(find(&e, "blipFill")?, "blip")?, "r:embed").map(str::to_owned))?
+}
+
 /// Runs a direct command on `e`, an object of the slide of `pres`.
 fn direct(
     pres: &mut Presentation,

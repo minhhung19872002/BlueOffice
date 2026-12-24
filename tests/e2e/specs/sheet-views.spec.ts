@@ -75,7 +75,7 @@ test('BlueSheet: workbook views — formulas, page breaks, page layout, custom v
   await page.keyboard.press('Control+z');
   await expect(page.getByTestId('page-break-row-3')).toHaveAttribute('data-manual', 'true');
 
-  // Page layout view: two printed pages; the header area opens Page Setup.
+  // Page layout view: two printed pages; a header is typed on the page.
   await cmd(page, 'view.pageLayout').click();
   const layout = page.getByTestId('page-layout-view');
   await expect(layout).toBeVisible();
@@ -83,10 +83,20 @@ test('BlueSheet: workbook views — formulas, page breaks, page layout, custom v
   await expect(page.getByTestId('page-layout-page-1')).toBeAttached();
   await expect(page.getByTestId('sheet-canvas')).toBeHidden();
   await page.getByTestId('page-layout-header-0').click();
-  const setup = page.getByRole('dialog');
-  await expect(setup).toBeVisible();
+  await page.keyboard.type('Báo cáo');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('Q1');
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Shift+Tab');
+  await expect(page.getByTestId('page-layout-page-0').locator('textarea').first()).toBeFocused();
+  await layout.focus();
+  await expect(page.getByTestId('page-layout-page-0').locator('textarea')).toHaveCount(0);
+  await expect(page.getByTestId('page-layout-header-0')).toHaveText('');
+  // Escape leaves the footer as it was.
+  await page.getByTestId('page-layout-footer-0').click();
+  await page.keyboard.type('không');
   await page.keyboard.press('Escape');
-  await expect(setup).toBeHidden();
+  await expect(page.getByTestId('page-layout-footer-0')).not.toHaveText('');
 
   // Back to normal; save a custom view, change the view type, show the saved view again.
   await cmd(page, 'view.normal').click();

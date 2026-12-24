@@ -32,6 +32,7 @@ function tabs(patch: Partial<TabContext> = {}, language: 'en-US' | 'vi-VN' = 'en
     background: false,
     insertFunction: () => undefined,
     shapes: { id: 'insert.shapes', label: 'Shapes', onSelect: () => undefined },
+    wordArt: { id: 'insert.wordArtMenu', label: 'WordArt', icon: 'A', onSelect: () => undefined },
     ...patch,
   });
 }

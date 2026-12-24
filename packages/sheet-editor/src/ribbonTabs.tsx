@@ -233,6 +233,8 @@ export interface TabContext extends RibbonTools {
     title: string;
     peers: readonly { id: string; title: string }[];
     switchTo: (id: string) => void;
+    /** Hidden with every other one: nothing to switch to. */
+    hidden?: boolean;
   };
   /** Gridlines and headings shown on the sheet. */
   view: { gridlines: boolean; headings: boolean };
@@ -241,6 +243,8 @@ export interface TabContext extends RibbonTools {
   insertFunction: (name: string) => void;
   /** Shapes ▾. */
   shapes: RibbonItem;
+  /** WordArt ▾. */
+  wordArt: RibbonItem;
 }
 
 function insertTab(c: TabContext): RibbonTab {
@@ -307,6 +311,7 @@ function insertTab(c: TabContext): RibbonTab {
           iconName: 'insert.textBox',
         }),
         b.big('insert.headerFooter'),
+        c.wordArt,
       ]),
       b.group('symbols', [b.big('insert.symbol')]),
     ],
@@ -671,7 +676,10 @@ function viewTab(c: TabContext): RibbonTab {
           b.named('window.sideBySide'),
           b.named('window.syncScroll'),
           b.named('window.resetPosition'),
-          b.drop(b.big('window.switch'), windows),
+          b.drop(
+            { ...b.big('window.switch'), ...(c.windows.hidden ? { enabled: false } : {}) },
+            c.windows.hidden ? windows.map((w) => ({ ...w, enabled: false })) : windows,
+          ),
         ],
         { keepLarge: true },
       ),

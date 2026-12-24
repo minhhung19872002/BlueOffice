@@ -503,9 +503,9 @@ fn theme_files() {
     let r = run(&mut doc, &json!({"cmd":"applyThemeFile","file":junk}));
     assert_eq!(r["error"], "noTheme");
 
-    // Applied to a new workbook (which has no theme part yet): the part is added.
+    // Applied to a workbook without a theme part: the part is added.
     let mut wb = SheetEngine::new();
-    wb.new_workbook("b.xlsx").unwrap();
+    wb.load(bo_model::sheet::Workbook::new(), "b.xlsx").unwrap();
     let r = exec(&mut wb, &json!({"cmd":"saveThemeFile"}));
     assert_eq!(r["error"], "noTheme");
     let r = exec(&mut wb, &json!({"cmd":"applyThemeFile","file":b64}));

@@ -184,7 +184,7 @@ pub(crate) fn apply_warp(
     }
     let Some(src) = ink else { return false };
     for c in cmds.iter_mut() {
-        if let Command::Path { segs, .. } = c {
+        if let Command::Path { segs, .. } | Command::BlurPath { segs, .. } = c {
             let local: Vec<Seg> = segs.iter().map(to_seg).collect();
             *segs = w
                 .warp_segs(&local, src)

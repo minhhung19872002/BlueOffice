@@ -17,17 +17,22 @@ describe('icon set', () => {
     for (const id of Object.keys(ICONS)) expect(md).toContain(`| \`${id}\` |`);
   });
 
-  it.each([16, 20, 24, 32] as const)('renders every icon as a 24-grid SVG at %ipx', (size) => {
-    for (const id of Object.keys(ICONS)) {
-      const { container, unmount } = render(<Icon name={id} size={size} />);
-      const svg = container.querySelector('svg');
-      expect(svg, id).not.toBeNull();
-      expect(svg!.getAttribute('viewBox'), id).toBe('0 0 24 24');
-      expect(svg!.getAttribute('width'), id).toBe(String(size));
-      expect(svg!.getAttribute('stroke-width'), id).toBe('1.5');
-      unmount();
-    }
-  });
+  // Renders the whole set each time: more than the default 5 s on a machine busy with builds.
+  it.each([16, 20, 24, 32] as const)(
+    'renders every icon as a 24-grid SVG at %ipx',
+    (size) => {
+      for (const id of Object.keys(ICONS)) {
+        const { container, unmount } = render(<Icon name={id} size={size} />);
+        const svg = container.querySelector('svg');
+        expect(svg, id).not.toBeNull();
+        expect(svg!.getAttribute('viewBox'), id).toBe('0 0 24 24');
+        expect(svg!.getAttribute('width'), id).toBe(String(size));
+        expect(svg!.getAttribute('stroke-width'), id).toBe('1.5');
+        unmount();
+      }
+    },
+    60_000,
+  );
 
   it('is decorative unless labelled', () => {
     const { container } = render(

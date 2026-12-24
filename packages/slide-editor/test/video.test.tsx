@@ -326,7 +326,7 @@ describe('export video dialog', () => {
     expect(screen.getByTestId('export-video-progress').getAttribute('value')).toBe('0.25');
     fireEvent.click(screen.getByTestId('export-video-cancel'));
     expect(h.signal?.aborted).toBe(true);
-    await screen.findByText('Export cancelled');
+    await screen.findByText('Export canceled');
     expect(onClose).not.toHaveBeenCalled();
     expect(frameHeight(480, slide)).toBe(270);
   });

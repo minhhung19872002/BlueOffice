@@ -63,7 +63,7 @@ impl ReaderWindow {
         };
         let menu = menu
             .with_decor(icons, Vec::new())
-            .with_icon_fn(crate::reader_icons::menu_icon);
+            .with_icon_fn(self.icon_fn26());
         self.menu = Some((menu, id));
     }
 

@@ -169,6 +169,65 @@ public sealed class BlueIdSharedStoreTests(ITestOutputHelper output)
         }
     }
 
+    /// <summary>A session cookie lives for days: a disabled person's stays refused after the access tokens have expired and
+    /// after a restart (BlueID BUG-177, contract §7.5), with the default settings.</summary>
+    [Fact]
+    public async Task ADisabledPersonsCookieStaysRefusedForItsWholeLife()
+    {
+        var dir = TempDir();
+        try
+        {
+            var keys = new Dictionary<string, string?> { ["DataProtection:KeysPath"] = Path.Combine(dir, "keys") };
+            var clock = new TestClock();
+            string alice, bob;
+            using (var app = new TestApp(blueId: _id, settings: keys, clock: clock, dataDir: dir))
+            {
+                var person = FakeBlueId.Person.Member();
+                alice = await SignInAsync(app, person);
+                bob = await SignInAsync(app, FakeBlueId.Person.Member());
+                Assert.Equal(HttpStatusCode.OK, await CookieAsync(app, alice));
+                Assert.Equal(HttpStatusCode.Accepted, await PushAsync(app, _id.SecurityEvent("user.disabled", "user", person.Sub, 1, person.Tenant)));
+                Assert.Equal(HttpStatusCode.Unauthorized, await CookieAsync(app, alice));
+
+                clock.Advance(TimeSpan.FromHours(2));
+                // Another revocation trims what has expired.
+                var carol = FakeBlueId.Person.Member();
+                Assert.Equal(HttpStatusCode.Accepted, await PushAsync(app, _id.SecurityEvent("user.disabled", "user", carol.Sub, 1, carol.Tenant)));
+                Assert.Equal(HttpStatusCode.Unauthorized, await CookieAsync(app, alice));
+                Assert.Equal(HttpStatusCode.OK, await CookieAsync(app, bob));
+            }
+
+            clock.Advance(TimeSpan.FromDays(12));
+            using var restarted = new TestApp(blueId: _id, settings: keys, clock: clock, dataDir: dir);
+            Assert.Equal(HttpStatusCode.Unauthorized, await CookieAsync(restarted, alice));
+            Assert.Equal(HttpStatusCode.OK, await CookieAsync(restarted, bob));
+            Assert.True(BlueOffice.Api.Auth.BlueIdSetup.RevocationRetention > BlueOffice.Api.Auth.BlueIdSetup.SessionLifetime);
+        }
+        finally
+        {
+            Delete(dir);
+        }
+    }
+
+    /// <summary>Signs in on the web and returns the session cookie, as somebody who kept a copy would send it.</summary>
+    private async Task<string> SignInAsync(TestApp app, FakeBlueId.Person person)
+    {
+        using var browser = app.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+        using var start = await browser.GetAsync(new Uri("/api/auth/signin?returnUrl=/doc", UriKind.Relative));
+        var authorize = start.Headers.Location!;
+        var state = System.Web.HttpUtility.ParseQueryString(authorize.Query)["state"]!;
+        using var callback = await browser.GetAsync(new Uri($"/signin-oidc?code={_id.Authorize(authorize, person)}&state={Uri.EscapeDataString(state)}", UriKind.Relative));
+        return string.Join("; ", callback.Headers.GetValues("Set-Cookie").Select(c => c.Split(';')[0]).Where(c => c.StartsWith("__Host-bo_session", StringComparison.Ordinal)));
+    }
+
+    private static async Task<HttpStatusCode> CookieAsync(TestApp app, string cookie)
+    {
+        using var c = app.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), HandleCookies = false });
+        c.DefaultRequestHeaders.Add("Cookie", cookie);
+        using var r = await c.GetAsync(new Uri("/api/me", UriKind.Relative));
+        return r.StatusCode;
+    }
+
     [Fact]
     public async Task WithoutASharedStoreTheOtherInstanceDoesNotKnow()
     {
@@ -176,9 +235,10 @@ public sealed class BlueIdSharedStoreTests(ITestOutputHelper output)
         var dir = TempDir();
         try
         {
-            using var a = new TestApp(blueId: _id, dataDir: dir);
+            var memory = new Dictionary<string, string?> { ["BlueId:SharedStore"] = "Memory" };
+            using var a = new TestApp(blueId: _id, settings: memory, dataDir: dir);
             Client(a).Dispose();
-            using var b = new TestApp(blueId: _id, dataDir: dir);
+            using var b = new TestApp(blueId: _id, settings: memory, dataDir: dir);
             var alice = FakeBlueId.Person.Member();
             var token = _id.AccessToken(alice, issuedAt: DateTime.UtcNow.AddSeconds(-30));
             Assert.Equal(HttpStatusCode.Accepted, await PushAsync(a, _id.SecurityEvent("user.disabled", "user", alice.Sub, 1, alice.Tenant)));

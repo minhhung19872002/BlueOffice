@@ -55,7 +55,7 @@ async function caretAtStart(p: Participant) {
 
 /** Selects the first match of `text` through the find bar. */
 async function select(p: Participant, text: string) {
-  await p.page.keyboard.press('Control+f');
+  await p.page.keyboard.press('Control+h');
   const q = p.frame.getByTestId('find-query');
   await q.fill(text);
   await q.press('Enter');

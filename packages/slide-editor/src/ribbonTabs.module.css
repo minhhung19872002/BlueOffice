@@ -271,3 +271,52 @@
   color: var(--bo-text, #1b1f24);
   font: inherit;
 }
+
+/* Shape Styles and WordArt Styles of a chart. */
+.chartLook,
+.chartLetter {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 36px;
+  height: 26px;
+}
+
+.chartLook {
+  border: 1px solid;
+  border-radius: 2px;
+  font-size: 11px;
+}
+
+.chartLetter {
+  font-size: 24px;
+  font-weight: 700;
+}
+
+.chartLooks {
+  display: grid;
+  grid-template-columns: repeat(6, 46px);
+  gap: 2px;
+  padding: 6px;
+}
+
+.chartLooks > button {
+  all: unset;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  border: 1px solid transparent;
+  border-radius: var(--bo-radius);
+  background: #ffffff;
+  cursor: pointer;
+}
+
+.chartLooks > button:hover {
+  border-color: var(--bo-accent);
+}
+
+.chartLooks > button:focus-visible {
+  outline: 2px solid var(--bo-accent);
+}

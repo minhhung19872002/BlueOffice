@@ -149,6 +149,15 @@ pub struct GridPatch {
     pub width: Num,
 }
 
+/// Text of the whole chart (`c:chartSpace/c:txPr`, §21.2.2.216).
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct TextPatch {
+    /// Text colour (§21.1.2.3.2 defRPr solidFill).
+    #[serde(deserialize_with = "nullable")]
+    pub color: Text,
+}
+
 /// Data table (§21.2.2.54 dTable).
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -241,6 +250,13 @@ pub struct ElementsPatch {
     pub axes: Option<AxesPatch>,
     /// Gridline format.
     pub gridlines: Option<GridPatch>,
+    /// Text of the chart.
+    pub text: Option<TextPatch>,
+    /// §20.1.8.45 outerShdw behind the series.
+    pub shadow: Option<bool>,
+    /// Element that goes back to the look of the chart style: `chartArea`, `plotArea`,
+    /// `gridlines` or `series.N`; other elements have no look of their own.
+    pub reset: Option<String>,
     /// Data table.
     pub data_table: Option<TablePatch>,
     /// Chart groups.
@@ -266,7 +282,9 @@ const SCHEME: &[&str] = &[
     "dk1", "dk2", "lt1", "lt2", "hlink", "folHlink",
 ];
 
-/// A colour of a patch: `#RRGGBB` (or `RRGGBB`), else a theme colour name (`accent1`, `tx1`, …).
+/// A colour of a patch: `#RRGGBB` (or `RRGGBB`), else a theme colour name (`accent1`, `tx1`, …),
+/// with the luminance kept and added in percent for a variant (`accent1/40/60`, §20.1.2.3.20
+/// lumMod, §20.1.2.3.21 lumOff).
 fn parse_color(s: &str) -> Result<ChartColor, String> {
     let t = s.trim();
     let hex = t.strip_prefix('#').unwrap_or(t);
@@ -274,6 +292,18 @@ fn parse_color(s: &str) -> Result<ChartColor, String> {
         return u32::from_str_radix(hex, 16)
             .map(ChartColor::Rgb)
             .map_err(|_| format!("bad colour '{s}'"));
+    }
+    if let Some((name, mods)) = t.split_once('/') {
+        let part = |v: &str| v.parse::<i32>().ok().filter(|v| (0..=100).contains(v));
+        if let Some((keep, add)) = mods.split_once('/') {
+            if let (true, Some(keep), Some(add)) = (SCHEME.contains(&name), part(keep), part(add)) {
+                let mut mods = vec![("lumMod".to_owned(), keep * 1_000)];
+                if add > 0 {
+                    mods.push(("lumOff".to_owned(), add * 1_000));
+                }
+                return Ok(ChartColor::SchemeMod(name.to_owned(), mods));
+            }
+        }
     }
     if SCHEME.contains(&t) {
         Ok(ChartColor::Scheme(t.to_owned()))
@@ -923,6 +953,15 @@ pub fn apply(c: &mut Chart, patch: &ElementsPatch) -> Result<(), String> {
             None => {}
         }
     }
+    if let Some(t) = &patch.text {
+        set_color(&mut x.format.text_color, &t.color)?;
+    }
+    if let Some(on) = patch.shadow {
+        x.format.shadow = on;
+    }
+    if let Some(id) = &patch.reset {
+        reset(&mut x, id)?;
+    }
     if let Some(a) = &patch.axes {
         if !has_axes(&x) {
             return Err("this chart type has no axis options".into());
@@ -978,6 +1017,45 @@ pub fn apply(c: &mut Chart, patch: &ElementsPatch) -> Result<(), String> {
     }
     x.dirty = true;
     *c = x;
+    Ok(())
+}
+
+/// Reset to Match Style: what was changed on element `id` goes back to the chart's style.
+fn reset(c: &mut Chart, id: &str) -> Result<(), String> {
+    if let Some(n) = id.strip_prefix("series.") {
+        let i: usize = n.parse().map_err(|_| "no such series")?;
+        let (p, s) = locate(c, i).ok_or("no such series")?;
+        let plot = &mut c.plots[p];
+        let lines = matches!(plot.kind, ChartKind::Line | ChartKind::Scatter);
+        // A file keeps the colour of each series, not the list they came from: the theme's
+        // accents in turn.
+        let own = Some(match c.format.palette.len() {
+            0 => ChartColor::Scheme(format!("accent{}", i % 6 + 1)),
+            k => c.format.palette[i % k].clone(),
+        });
+        let s = &mut plot.series[s];
+        (s.fill, s.line) = if lines { (None, own) } else { (own, None) };
+        (s.line_w, s.marker) = (None, None);
+        s.point_fills.clear();
+        return Ok(());
+    }
+    let style = bo_sheet::chart_style::style_of(&c.format)
+        .and_then(|s| bo_sheet::chart_style::style_format(s, &c.format))
+        .unwrap_or_else(|| bo_model::chart_style::ChartFormat {
+            // A new slide chart: its text is a tint of `tx1`, its lines a lighter one.
+            grid_color: match &c.format.text_color {
+                Some(ChartColor::SchemeMod(n, _)) if n == "tx1" => c.format.axis_line.clone(),
+                _ => None,
+            },
+            ..Default::default()
+        });
+    let f = &mut c.format;
+    match id {
+        "chartArea" => (f.chart_fill, f.chart_line) = (style.chart_fill, style.chart_line),
+        "plotArea" => f.plot_fill = style.plot_fill,
+        "gridlines" => (f.grid_color, f.grid_w) = (style.grid_color, style.grid_w),
+        _ => return Err(format!("nothing to reset on '{id}'")),
+    }
     Ok(())
 }
 
@@ -1173,6 +1251,8 @@ pub fn info(c: &Chart) -> Value {
         } else {
             Value::Null
         },
+        "text": { "color": color_text(fmt.text_color.as_ref()) },
+        "shadow": fmt.shadow,
         "dataTable": { "show": c.axes.data_table, "keys": !c.axes.table_no_keys },
         "groups": groups,
         "series": series,

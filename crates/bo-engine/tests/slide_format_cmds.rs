@@ -855,3 +855,145 @@ fn a_shadow_leans() {
     let p = shape(&mut back)["effects"][0]["perspective"].clone();
     assert!(near(&p["height"], 23.0) && near(&p["skew"], 20.0) && p["align"] == "br");
 }
+
+/// The XML of the one chart part and the bytes of its workbook in a saved deck.
+fn chart_parts(e: &mut Engine) -> (String, Vec<u8>) {
+    let bytes = e.save_pptx().unwrap();
+    let pkg = bo_opc::Package::read(&bytes, &bo_opc::Limits::default()).unwrap();
+    let part = |start: &str| {
+        pkg.parts()
+            .iter()
+            .find(|p| p.name.starts_with(start))
+            .unwrap()
+            .data
+            .clone()
+    };
+    (
+        String::from_utf8(part("/ppt/charts/chart")).unwrap(),
+        part("/ppt/embeddings/"),
+    )
+}
+
+/// Select Data: a smaller range, series one by one, rows and columns exchanged and the values
+/// read again; the workbook in the file stays and undo goes back.
+#[test]
+fn a_chart_plots_other_cells_of_its_workbook() {
+    let mut e = open();
+    let data = json!({
+        "categories": ["Q1", "Q2", "Q3"],
+        "series": [
+            { "name": "North", "values": [1.0, 2.0, 3.0] },
+            { "name": "South", "values": [4.0, 5.0, 6.0] },
+        ],
+    });
+    run(
+        &mut e,
+        &json!({"cmd":"insertChart","kind":"column","title":"T","data":data}),
+    );
+    let (_, book) = chart_parts(&mut e);
+    let q = run(&mut e, &json!({"cmd":"chartSource"}))["chartSource"].clone();
+    assert_eq!(q["range"], "Sheet1!$A$1:$C$4");
+    assert_eq!(q["byRow"], false);
+    assert_eq!(q["series"][1]["valRef"], "Sheet1!$C$2:$C$4");
+    assert_eq!(q["categories"], "Sheet1!$A$2:$A$4");
+
+    // What another range would give, without changing the chart.
+    let q = run(
+        &mut e,
+        &json!({"cmd":"chartSource","range":"=Sheet1!$A$1:$C$4","byRow":true}),
+    )["chartSource"]
+        .clone();
+    let names: Vec<_> = q["series"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["name"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(names, ["Q1", "Q2", "Q3"]);
+
+    // One series less: the workbook still holds it.
+    let r = run(
+        &mut e,
+        &json!({"cmd":"setChartSource","range":"Sheet1!$A$1:$B$4"}),
+    );
+    assert_eq!(r["error"], Value::Null);
+    assert_eq!(r["chart"]["data"]["series"].as_array().unwrap().len(), 1);
+    let (xml, now) = chart_parts(&mut e);
+    assert!(!xml.contains("South"));
+    assert_eq!(now, book);
+    // A change of the look keeps the workbook too, and South comes back from it.
+    run(
+        &mut e,
+        &json!({"cmd":"setChart","elements":{"chartArea":{"fill":"accent2"}}}),
+    );
+    run(&mut e, &json!({"cmd":"setChart","kind":"bar"}));
+    assert_eq!(chart_parts(&mut e).1, book);
+    let r = run(
+        &mut e,
+        &json!({"cmd":"setChartSource","series":[
+            {"nameRef":"Sheet1!$C$1","valRef":"Sheet1!$C$2:$C$4"},
+            {"name":"Typed","valRef":"Sheet1!$B$2:$B$4"},
+        ],"categories":"=Sheet1!$A$2:$A$4"}),
+    );
+    let d = &r["chart"]["data"];
+    assert_eq!(d["series"][0]["name"], "South");
+    assert_eq!(d["series"][1]["name"], "Typed");
+    assert_eq!(d["series"][1]["values"], json!([1.0, 2.0, 3.0]));
+    assert_eq!(d["categories"], json!(["Q1", "Q2", "Q3"]));
+    // Refresh Data reads the same cells.
+    let r2 = run(&mut e, &json!({"cmd":"setChartSource"}));
+    assert_eq!(r2["chart"]["data"], *d);
+    // Not a range.
+    let v = serde_json::from_str::<Value>(
+        &e.slide_command_json(r#"{"cmd":"setChartSource","range":"nowhere"}"#)
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(v["error"], "badRange");
+    for _ in 0..4 {
+        run(&mut e, &json!({"cmd":"undo"}));
+    }
+    let (xml, _) = chart_parts(&mut e);
+    assert!(xml.contains("South") && xml.contains("North"));
+}
+
+/// Format tab of a chart: fill, outline, text colour and shadow of its elements, and Reset to
+/// Match Style.
+#[test]
+fn a_chart_element_goes_back_to_its_style() {
+    let mut e = open();
+    run(
+        &mut e,
+        &json!({"cmd":"insertChart","kind":"column","title":"T"}),
+    );
+    let plain = chart_parts(&mut e).0;
+    let mut set = |v: Value| {
+        let r = run(&mut e, &json!({"cmd":"setChart","elements":v}));
+        assert_eq!(r["error"], Value::Null, "{r}");
+        r["chart"]["elements"].clone()
+    };
+    let info = set(json!({
+        "chartArea": {"fill": "accent1", "line": "#112233"},
+        "gridlines": {"color": "accent3", "width": 2.0},
+        "series": [{"index": 1, "fill": "#445566"}],
+    }));
+    assert_eq!(info["chartArea"]["fill"], "accent1");
+    assert_eq!(info["series"][1]["fill"], "#445566");
+    for id in ["chartArea", "gridlines", "series.1"] {
+        set(json!({"reset": id}));
+    }
+    assert_eq!(chart_parts(&mut e).0, plain);
+    let r = run(
+        &mut e,
+        &json!({"cmd":"setChart","elements":{"text":{"color":"accent5"},"shadow":true,
+            "plotArea":{"fill":"accent4/20/80"}}}),
+    );
+    assert_eq!(r["chart"]["elements"]["text"]["color"], "accent5");
+    assert_eq!(r["chart"]["elements"]["shadow"], true);
+    let xml = chart_parts(&mut e).0;
+    assert!(xml.contains("outerShdw"));
+    let tint = r#"<a:schemeClr val="accent4"><a:lumMod val="20000"/><a:lumOff val="80000"/>"#;
+    assert!(xml.contains(tint), "{xml}");
+    run(&mut e, &json!({"cmd":"undo"}));
+    assert_eq!(chart_parts(&mut e).0, plain);
+}

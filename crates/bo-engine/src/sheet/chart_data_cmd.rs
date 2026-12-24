@@ -8,6 +8,7 @@ use super::SheetEngine;
 use crate::{EngineError, Result};
 use bo_model::sheet::{CellRange, CellRef, CellValue, Chart, ChartSeries, Workbook, Worksheet};
 use bo_sheet::cells::{abs_ref, resolve_ref};
+use bo_sheet::numfmt::Locale;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -175,7 +176,7 @@ pub(crate) fn series_for(
 /// Put `series` into chart `c` in place of its series: formatting stays with the series of the
 /// same position, the plot groups keep their counts (extra series join the last group, groups
 /// left empty go, the first always stays).
-fn replace_series(c: &mut Chart, series: Vec<ChartSeries>) {
+pub(crate) fn replace_series(c: &mut Chart, series: Vec<ChartSeries>) {
     let mut old: Vec<ChartSeries> = Vec::new();
     let mut counts = Vec::new();
     for p in &mut c.plots {
@@ -211,6 +212,139 @@ fn replace_series(c: &mut Chart, series: Vec<ChartSeries>) {
     c.dirty = true;
 }
 
+/// What chart `c` on `sheet` plots: its data range (when it is one block), orientation and
+/// series; `live` is the chart with the present values of its cells.
+pub(crate) fn describe(wb: &Workbook, sheet: usize, c: &Chart, live: &Chart) -> Value {
+    let src = source(wb, sheet, c);
+    let series: Vec<Value> = all_series(live)
+        .map(|s| {
+            json!({
+                "name": s.name,
+                "nameRef": s.name_ref,
+                "valRef": s.val_ref,
+                "catRef": s.cat_ref,
+                "categories": s.categories,
+            })
+        })
+        .collect();
+    json!({
+        "range": src.and_then(|s| wb.sheets.get(s.sheet).map(|ws| abs_ref(&ws.name, s.range))),
+        "byRow": src.is_some_and(|s| s.by_row),
+        "series": series,
+        "categories": all_series(c).next().and_then(|s| s.cat_ref.clone()),
+    })
+}
+
+/// What chart `c` would plot over `range` (series by row or by column; default: as now), in the
+/// shape of [`describe`].
+pub(crate) fn preview(
+    wb: &Workbook,
+    sheet: usize,
+    c: &Chart,
+    range: &str,
+    by_row: Option<bool>,
+    locale: &Locale,
+) -> Result<Value> {
+    let (si, r) = resolve_ref(wb, sheet, range).ok_or_else(|| bad("not a range"))?;
+    let by_row = by_row.unwrap_or_else(|| source(wb, sheet, c).is_some_and(|s| s.by_row));
+    let series: Vec<Value> = series_for(wb, si, r, by_row)
+        .iter()
+        .map(|s| {
+            let (name, cats, _) = bo_sheet::chart::series_data(wb, sheet, s, locale);
+            json!({
+                "name": name.or_else(|| s.name.clone()),
+                "nameRef": s.name_ref,
+                "valRef": s.val_ref,
+                "catRef": s.cat_ref,
+                "categories": cats,
+            })
+        })
+        .collect();
+    Ok(json!({
+        "range": abs_ref(&wb.sheets[si].name, r),
+        "byRow": by_row,
+        "categories": series.first().map(|s| s["catRef"].clone()),
+        "series": series,
+    }))
+}
+
+/// The data a chart is asked to plot: a `range` (series by row or by column; default: as now, or
+/// by column), or a `series` list; `categories` sets every series' category labels. With nothing
+/// given the chart keeps its series and takes the present values of their cells.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct NewSource<'a> {
+    pub range: Option<&'a str>,
+    pub by_row: Option<bool>,
+    pub series: Option<&'a [SeriesSpec]>,
+    pub categories: Option<&'a str>,
+}
+
+/// The series of chart `c` for the data `spec` asks for, with the values of their cells.
+pub(crate) fn plotted(
+    wb: &Workbook,
+    sheet: usize,
+    c: &Chart,
+    spec: NewSource<'_>,
+    locale: &Locale,
+) -> Result<Vec<ChartSeries>> {
+    let NewSource {
+        range,
+        by_row,
+        series,
+        categories,
+    } = spec;
+    let now = source(wb, sheet, c);
+    let mut new: Vec<ChartSeries> = if let Some(f) = range {
+        let (si, r) = resolve_ref(wb, sheet, f).ok_or_else(|| bad("not a range"))?;
+        let by_row = by_row.unwrap_or_else(|| now.is_some_and(|s| s.by_row));
+        series_for(wb, si, r, by_row)
+    } else if let Some(list) = series {
+        list.iter()
+            .map(|s| {
+                let opt = |v: &Option<String>| {
+                    v.as_deref()
+                        .map(str::trim)
+                        .filter(|t| !t.is_empty() && *t != "=")
+                        .map(|t| t.trim_start_matches('=').to_owned())
+                };
+                ChartSeries {
+                    name_ref: opt(&s.name_ref),
+                    name: s.name.clone().filter(|n| !n.trim().is_empty()),
+                    val_ref: opt(&s.val_ref),
+                    cat_ref: opt(&s.cat_ref),
+                    ..ChartSeries::default()
+                }
+            })
+            .collect()
+    } else if let Some(s) = now.filter(|_| by_row.is_some()) {
+        series_for(wb, s.sheet, s.range, by_row.unwrap_or(s.by_row))
+    } else {
+        all_series(c).cloned().collect()
+    };
+    if let Some(f) = categories {
+        let f = f.trim().trim_start_matches('=');
+        for s in &mut new {
+            s.cat_ref = (!f.is_empty()).then(|| f.to_owned());
+        }
+    }
+    if new.is_empty() || new.iter().any(|s| s.val_ref.is_none()) {
+        return Err(bad("no data for a chart"));
+    }
+    for s in &new {
+        for f in [&s.val_ref, &s.name_ref, &s.cat_ref].into_iter().flatten() {
+            resolve_ref(wb, sheet, f).ok_or_else(|| bad(format!("not a range: {f}")))?;
+        }
+    }
+    // Cached data of the new references.
+    for s in &mut new {
+        let (name, cats, vals) = bo_sheet::chart::series_data(wb, sheet, s, locale);
+        s.name = name.or_else(|| s.name.take());
+        s.categories = cats;
+        s.values = vals;
+    }
+    Ok(new)
+}
+
 impl SheetEngine {
     /// `chartData`: the chart's data range (when it is one block), orientation and series.
     pub(super) fn chart_data(&self, sheet: usize, index: usize) -> Result<Value> {
@@ -221,24 +355,7 @@ impl SheetEngine {
             .get(index)
             .ok_or_else(|| bad("no such chart"))?;
         let live = self.live_chart(sheet, c);
-        let src = source(wb, sheet, c);
-        let series: Vec<Value> = all_series(&live)
-            .map(|s| {
-                json!({
-                    "name": s.name,
-                    "nameRef": s.name_ref,
-                    "valRef": s.val_ref,
-                    "catRef": s.cat_ref,
-                    "categories": s.categories,
-                })
-            })
-            .collect();
-        Ok(json!({
-            "range": src.and_then(|s| wb.sheets.get(s.sheet).map(|ws| abs_ref(&ws.name, s.range))),
-            "byRow": src.is_some_and(|s| s.by_row),
-            "series": series,
-            "categories": all_series(c).next().and_then(|s| s.cat_ref.clone()),
-        }))
+        Ok(describe(wb, sheet, c, &live))
     }
 
     /// `chartData` with a `range`: what the chart would plot over it (series by row or by
@@ -256,27 +373,7 @@ impl SheetEngine {
             .charts
             .get(index)
             .ok_or_else(|| bad("no such chart"))?;
-        let (si, r) = resolve_ref(wb, sheet, range).ok_or_else(|| bad("not a range"))?;
-        let by_row = by_row.unwrap_or_else(|| source(wb, sheet, c).is_some_and(|s| s.by_row));
-        let series: Vec<Value> = series_for(wb, si, r, by_row)
-            .iter()
-            .map(|s| {
-                let (name, cats, _) = bo_sheet::chart::series_data(wb, sheet, s, &self.locale);
-                json!({
-                    "name": name.or_else(|| s.name.clone()),
-                    "nameRef": s.name_ref,
-                    "valRef": s.val_ref,
-                    "catRef": s.cat_ref,
-                    "categories": cats,
-                })
-            })
-            .collect();
-        Ok(json!({
-            "range": abs_ref(&wb.sheets[si].name, r),
-            "byRow": by_row,
-            "categories": series.first().map(|s| s["catRef"].clone()),
-            "series": series,
-        }))
+        preview(wb, sheet, c, range, by_row, &self.locale)
     }
 
     /// `setChartData`: plot `range` (series by row or by column; default: as now, or by column),
@@ -296,56 +393,13 @@ impl SheetEngine {
             .charts
             .get(index)
             .ok_or_else(|| bad("no such chart"))?;
-        let now = source(wb, sheet, c);
-        let mut new: Vec<ChartSeries> = if let Some(f) = range {
-            let (si, r) = resolve_ref(wb, sheet, f).ok_or_else(|| bad("not a range"))?;
-            let by_row = by_row.unwrap_or_else(|| now.is_some_and(|s| s.by_row));
-            series_for(wb, si, r, by_row)
-        } else if let Some(list) = series {
-            list.iter()
-                .map(|s| {
-                    let opt = |v: &Option<String>| {
-                        v.as_deref()
-                            .map(str::trim)
-                            .filter(|t| !t.is_empty() && *t != "=")
-                            .map(|t| t.trim_start_matches('=').to_owned())
-                    };
-                    ChartSeries {
-                        name_ref: opt(&s.name_ref),
-                        name: s.name.clone().filter(|n| !n.trim().is_empty()),
-                        val_ref: opt(&s.val_ref),
-                        cat_ref: opt(&s.cat_ref),
-                        ..ChartSeries::default()
-                    }
-                })
-                .collect()
-        } else if let Some(s) = now.filter(|_| by_row.is_some()) {
-            series_for(wb, s.sheet, s.range, by_row.unwrap_or(s.by_row))
-        } else {
-            all_series(c).cloned().collect()
+        let spec = NewSource {
+            range,
+            by_row,
+            series,
+            categories,
         };
-        if let Some(f) = categories {
-            let f = f.trim().trim_start_matches('=');
-            for s in &mut new {
-                s.cat_ref = (!f.is_empty()).then(|| f.to_owned());
-            }
-        }
-        if new.is_empty() || new.iter().any(|s| s.val_ref.is_none()) {
-            return Err(bad("no data for a chart"));
-        }
-        for s in &new {
-            for f in [&s.val_ref, &s.name_ref, &s.cat_ref].into_iter().flatten() {
-                resolve_ref(wb, sheet, f).ok_or_else(|| bad(format!("not a range: {f}")))?;
-            }
-        }
-        // Cached data of the new references.
-        let locale = self.locale;
-        for s in &mut new {
-            let (name, cats, vals) = bo_sheet::chart::series_data(wb, sheet, s, &locale);
-            s.name = name.or_else(|| s.name.take());
-            s.categories = cats;
-            s.values = vals;
-        }
+        let new = plotted(wb, sheet, c, spec, &self.locale)?;
         self.edit(sheet, Recalc::No, |wb, _| {
             let c = wb.sheets[sheet]
                 .charts

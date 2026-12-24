@@ -16,6 +16,16 @@ const FRAME: f32 = 7.2;
 
 /// The quick access commands: id, icon, name in the Customize menu, and whether BlueReader
 /// has [`CREATE`] in its place.
+/// The document tab list buttons, one for each tab group.
+pub(crate) const LISTS: [&str; 6] = [
+    "menu.docTabs18",
+    "menu.docTabs26b",
+    "menu.docTabs26c",
+    "menu.docTabs26d",
+    "menu.docTabs26e",
+    "menu.docTabs26f",
+];
+
 const QUICK: [(&str, &str, &str, bool); 7] = [
     ("file.open", "open", "pdfReader.open", false),
     ("file.save", "save", "pdfReader.save", false),
@@ -197,8 +207,8 @@ pub(crate) struct R18 {
     pub(crate) hidden: bool,
     /// Collapsed, but shown until the next press outside (a tab was clicked).
     pub(crate) peek: bool,
-    /// The document tab list button.
-    list: [f32; 4],
+    /// The document tab list button of each tab row.
+    lists: Vec<[f32; 4]>,
 }
 
 impl ReaderWindow {
@@ -342,20 +352,33 @@ impl ReaderWindow {
             r: [(cx - s / 2.0).round(), (cy - s / 2.0).round(), s, s],
         });
         self.lay_find19();
-        self.r18.list = [0.0; 4];
+        self.r18.lists.clear();
         if self.tabs.is_empty() {
             return;
         }
-        let ty = self.ribbon_bottom() + 1.0 + self.px(self.look.doc_tabs_h) / 2.0;
-        let right = self.right_pane_rect()[2];
-        let cx = w - right - self.ox18(16.8);
-        self.r18.list = [(cx - s / 2.0).round(), (ty - s / 2.0).round(), s, s];
-        // Drawn with the document tabs, which cover the ribbon controls' layer.
-        self.controls.push(Control {
-            id: "menu.docTabs18",
-            kind: Kind::Small(""),
-            r: self.r18.list,
-        });
+        self.sync_groups25();
+        let half = self.px(self.look.doc_tabs_h) / 2.0;
+        // One at the end of each group's row (round 26).
+        for (g, id) in LISTS.into_iter().enumerate().take(self.rows25()) {
+            let (cx, ty) = if self.grouped25() {
+                let z = self.zone_of25(g);
+                (z[0] + z[2] - self.px(16.8), z[1] + half)
+            } else {
+                let right = self.right_pane_rect()[2];
+                (
+                    w - right - self.ox18(16.8),
+                    self.ribbon_bottom() + 1.0 + half,
+                )
+            };
+            let r = [(cx - s / 2.0).round(), (ty - s / 2.0).round(), s, s];
+            self.r18.lists.push(r);
+            // Drawn with the document tabs, which cover the ribbon controls' layer.
+            self.controls.push(Control {
+                id,
+                kind: Kind::Small(""),
+                r,
+            });
+        }
     }
 
     /// A press on ribbon tab `i`: shows it; a double click collapses or restores the ribbon.
@@ -390,7 +413,8 @@ impl ReaderWindow {
 
     pub(crate) fn enabled18(&self, id: &str) -> Option<bool> {
         match id {
-            "menu.quick18" | "ribbon.toggle" | "menu.docTabs18" => Some(true),
+            "menu.quick18" | "ribbon.toggle" => Some(true),
+            _ if LISTS.contains(&id) => Some(true),
             "file.new18" => Some(self.profile.is_some()),
             _ if id.starts_with("fold.") => Some(true),
             _ => None,
@@ -430,12 +454,17 @@ impl ReaderWindow {
                 ));
                 v
             }
-            "menu.docTabs18" => self
+            _ if LISTS.contains(&id) => self
                 .tabs
                 .iter()
                 .enumerate()
+                .filter(|(i, _)| {
+                    let g = LISTS.iter().position(|l| *l == id).unwrap_or(0);
+                    self.in_group25(*i, g)
+                })
                 .map(|(i, t)| {
-                    let on = i == self.active && !self.show_start;
+                    let start = self.show_start && self.in_group25(i, 0);
+                    let on = self.shown25(i) && !start;
                     item(t.name.clone(), format!("docTab18.{i}"), on)
                 })
                 .collect(),
@@ -497,6 +526,8 @@ impl ReaderWindow {
         self.prefs6.prefs.forms_highlight = p.forms_highlight;
         self.prefs6.prefs.access = p.access;
         self.prefs6.prefs.places = p.places;
+        self.prefs6.prefs.stamps24 = p.stamps24;
+        self.prefs6.prefs.fav_stamps24 = p.fav_stamps24;
     }
 
     /// Whether Organize › Rearrange asks first (kept with the preferences).
@@ -526,9 +557,8 @@ impl ReaderWindow {
             p.fill_rect(1.0, h - f, w - 2.0, f - 1.0, self.look.nav_bg);
         }
         self.paint_quick19(p);
-        let r = self.r18.list;
-        if r[2] > 0.0 {
-            if self.hover == Some("menu.docTabs18") {
+        for (r, id) in self.r18.lists.iter().zip(LISTS) {
+            if self.hover == Some(id) {
                 let round = super::rounded(r[0], r[1], r[2], r[3], self.px(2.4));
                 p.path(&round, Some(self.look.hover), None);
             }

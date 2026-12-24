@@ -58,7 +58,7 @@ test('track changes: record edits, reject all, accept all', async ({ page }) => 
   await expect(page.getByTestId('revision-count')).toHaveText('0 thay đổi');
 
   // The accepted text is the document text now.
-  await page.keyboard.press('Control+f');
+  await page.keyboard.press('Control+h');
   await page.getByTestId('find-query').fill('số 3');
   await page.getByTestId('find-query').press('Enter');
   await expect(page.getByTestId('find-message')).toHaveText('1 kết quả');

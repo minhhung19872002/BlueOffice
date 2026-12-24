@@ -193,7 +193,8 @@ impl Tx<'_> {
                     para::delete(atoms, e.start, e.end);
                     e.start
                 };
-                let new = self.mark_new(atoms, at, para::text_atoms(t, &props));
+                let new =
+                    self.mark_replacing(atoms, at, para::text_atoms(t, &props), props.ins.as_ref());
                 let n = para::len(&new);
                 para::insert(atoms, at, new);
                 end = at + n;

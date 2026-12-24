@@ -45,10 +45,10 @@ public sealed class BlueIdSettings
     public bool PollEvents { get; set; }
 
     /// <summary>
-    /// Where handled events and revocations are kept: <c>Memory</c> (one instance, default), <c>Database</c> or <c>Redis</c>
-    /// (several instances: a pushed event reaches one of them only; <see cref="BlueIdSharedStores"/>).
+    /// Where handled events and revocations are kept: <c>Database</c> (default), <c>Redis</c>, or <c>Memory</c>
+    /// (one instance, and forgotten when it restarts while cookies live on; <see cref="BlueIdSharedStores"/>).
     /// </summary>
-    public string SharedStore { get; set; } = BlueIdSharedStores.Memory;
+    public string SharedStore { get; set; } = BlueIdSharedStores.Database;
 
     /// <summary>Dev only: a root CA trusted for BlueID's certificate (Caddy's internal CA, BlueID docs/12 §3).</summary>
     public string? CaFile { get; set; }
@@ -94,6 +94,15 @@ public static class BlueIdSetup
     /// <summary>OpenID Connect handler that signs people in at BlueID.</summary>
     public const string OidcScheme = "BlueIdOidc";
 
+    /// <summary>How long a session cookie lives without use.</summary>
+    public static readonly TimeSpan SessionLifetime = TimeSpan.FromDays(14);
+
+    /// <summary>
+    /// How long a revocation is remembered: longer than any cookie it must refuse, not only the longest access token
+    /// (the package's default, 75 minutes); contract 1.69 §7.5.
+    /// </summary>
+    public static readonly TimeSpan RevocationRetention = TimeSpan.FromDays(31);
+
     /// <summary>Header every cookie-authenticated write must carry (a cross-site form or image cannot send it).</summary>
     public const string CsrfHeader = "X-BlueOffice-Csrf";
 
@@ -127,6 +136,7 @@ public static class BlueIdSetup
             o.KeyId = settings.KeyId;
             o.EventBearerToken = settings.EventBearerToken;
             o.PollEvents = settings.PollEvents;
+            o.RevocationRetention = RevocationRetention;
         });
         services.AddOptions<BlueIdOptions>().Configure<BlueIdBackchannel>((o, h) => o.BackchannelHandler = h.Handler);
 
@@ -168,7 +178,7 @@ public static class BlueIdSetup
                 o.Cookie.SecurePolicy = CookieSecurePolicy.Always;
                 o.Cookie.SameSite = SameSiteMode.Lax;
                 o.Cookie.Path = "/";
-                o.ExpireTimeSpan = TimeSpan.FromDays(14);
+                o.ExpireTimeSpan = SessionLifetime;
                 o.SlidingExpiration = true;
 
                 // The API answers 401/403 itself; the web app goes to /api/auth/signin.

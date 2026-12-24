@@ -891,9 +891,15 @@ test('Table border pen draws the border presets', async ({ page }) => {
   await page.locator('[data-command="insert.table"]').first().click();
   await page.keyboard.insertText('A');
   await page.getByRole('tab', { name: 'Table Design', exact: true }).click();
-  await page.getByTestId('table-pen-style').selectOption('double');
-  await page.getByTestId('table-pen-size').selectOption('12');
-  await page.getByTestId('table-pen-color').fill('#c00000');
+  // Lines drawn in their style and weight, the one in use on the button.
+  await page.getByTestId('table-pen-style').click();
+  await expect(page.getByTestId('table-pen-style-panel').locator('svg')).toHaveCount(7);
+  await page.getByRole('menuitemradio', { name: 'Double', exact: true }).click();
+  await expect(page.getByTestId('table-pen-style')).toHaveAccessibleName('Line style: Double');
+  await page.getByTestId('table-pen-size').click();
+  await page.getByTestId('table-pen-size-panel').locator('[data-choice="12"]').click();
+  await page.getByTestId('table-pen-color').click();
+  await page.getByTestId('table-pen-color-panel').locator('[data-color="C62828"]').click();
   const canvas = page.locator('canvas').first();
   // The caret is hidden (not masked): a mask would move with it.
   await page.addStyleTag({ content: '[data-testid="caret"] { visibility: hidden !important; }' });
@@ -959,18 +965,42 @@ test('Screenshot inserts a picture of the picked screen', async ({ page }) => {
   );
 });
 
-// Home › Editor: the spelling and grammar check, as at the end of word processors' Home tab.
-test('Home Editor opens the spelling and grammar check', async ({ page }) => {
+// Home ends with Editing: Find ▾, Replace, Select ▾; proofing and speech are on Review.
+test('Find and Select open the menus of word processors', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
   await page.setViewportSize({ width: 1366, height: 782 });
   await page.goto('/doc');
   await page.getByTestId('new-document').click();
   await expect(page.getByTestId('caret')).toBeVisible();
   await page.keyboard.insertText('Helo world');
-  const editor = page.locator('[data-group="homeEditor"] [data-command="review.spellingDialog"]');
-  await expect(editor).toHaveAccessibleName(/Editor/);
-  await editor.click();
-  await expect(page.getByTestId('spellcheck-dialog')).toBeVisible();
+  const last = page.locator('[role="tabpanel"][data-state="active"] > [data-group]').last();
+  await expect(last).toHaveAttribute('data-group', 'editing');
+  const menu = async (id: string, command: string) => {
+    await page.getByTestId(`${id}-menu`).click();
+    await page.getByTestId(`${id}-menu-panel`).locator(`[data-command="${command}"]`).click();
+  };
+  // Find: the results in the navigation pane.
+  await page.locator('[data-command="edit.find"]').click();
+  await expect(page.getByTestId('nav-search')).toBeFocused();
+  await page.keyboard.insertText('world');
+  await expect(page.getByTestId('nav-result')).toHaveCount(1);
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Delete');
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('nav-search')).toBeHidden();
+  await page.keyboard.press('Control+f');
+  await expect(page.getByTestId('nav-search')).toBeFocused();
+  await menu('edit.find', 'edit.advancedFind');
+  await expect(page.getByTestId('find-wildcards')).toBeVisible();
+  await page.getByTestId('find-query').press('Escape');
+  await menu('edit.find', 'edit.goTo');
+  await expect(page.getByRole('dialog', { name: 'Go To' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await menu('edit.selectMenu', 'layout.selectionPane');
+  await expect(page.getByTestId('doc-selection-pane')).toBeVisible();
+  await menu('edit.selectMenu', 'edit.selectAll');
+  await page.keyboard.press('Delete');
+  await expect(page.getByTestId('doc-a11y-mirror')).not.toContainText('Helo');
 });
 
 // Insert › Object › Text from File: a text file's content at the caret.
@@ -1271,7 +1301,8 @@ test('Border painter paints the cells it reaches', async ({ page }) => {
   await page.locator('[data-command="insert.table"]').first().click();
   await page.getByRole('tab', { name: 'Table Design', exact: true }).click();
   // A thick red pen shows where it paints.
-  await page.getByTestId('table-pen-size').selectOption({ index: 4 });
+  await page.getByTestId('table-pen-size').click();
+  await page.getByTestId('table-pen-size-panel').locator('[data-choice="12"]').click();
   // The caret is hidden (not masked): a mask would move with it.
   await page.addStyleTag({ content: '[data-testid="caret"] { visibility: hidden !important; }' });
   const canvas = page.locator('canvas').first();
@@ -1600,7 +1631,8 @@ test('Arrange menus wrap, rotate and align the picture', async ({ page }) => {
   await page.keyboard.insertText('Text before the picture. '.repeat(12));
   await page.getByRole('tab', { name: 'Insert', exact: true }).click();
   const chooser = page.waitForEvent('filechooser');
-  await page.locator('[data-command="insert.image"]').first().click();
+  await page.getByTestId('insert.image-menu').click();
+  await page.locator('[data-command="insert.image"]').click();
   await (
     await chooser
   ).setFiles(
@@ -2186,7 +2218,8 @@ test('Ctrl+click on the page picks a shape and a picture, and they are grouped',
   await expect(page.getByTestId('caret')).toBeVisible();
   await page.getByRole('tab', { name: 'Insert', exact: true }).click();
   const chooser = page.waitForEvent('filechooser');
-  await page.locator('[data-command="insert.image"]').first().click();
+  await page.getByTestId('insert.image-menu').click();
+  await page.locator('[data-command="insert.image"]').click();
   await (
     await chooser
   ).setFiles({

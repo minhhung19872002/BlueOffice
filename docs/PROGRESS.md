@@ -70,6 +70,9 @@ Round-trip lossless (XML chuẩn hoá): `.docx` 52/52, `.xlsx` 54/54, `.pptx` 10
 - Phase 1 web/desktop/CLI: `screenshots/phase1-*.png`
 
 ## Hạn chế đã biết (ưu tiên tiếp theo)
+- **Điều kiện trước khi triển khai WOPI 1.2 (2026-12-24):** chuyển OOXML → ODF → OOXML còn mất: .odt kiểu đoạn; .ods ảnh, thang màu, dòng
+  tiêu đề lặp khi in; .odp liên kết trong chữ, slide ẩn, nhóm hình. Chưa sửa xong thì discovery chỉ khai `view` cho odt/ods/odp và server
+  chặn ghi ba loại này. docx/xlsx/pptx: mở rồi lưu không mất gì với bộ mẫu của BlueDrive (`tests/office-roundtrip`).
 Rà soát lại theo code và test ngày 2026-11-08; các mục đã làm (bảng Word cộng tác từng ô, style/comment/chú thích/
 master slide, định dạng và chèn-xoá hàng cột BlueSheet, ô địa chỉ server trên desktop, track changes cột/ô/gộp-tách/
 header/chú thích/ảnh nổi, chú thích dài tràn trang, biểu đồ pivot, `calculatedItems`, nhóm thủ công, lọc ngày, kéo chart

@@ -10,6 +10,7 @@ use crate::editor_comment::CommentTool;
 use crate::editor_dlg8::FormWhat;
 use crate::editor_form8::{button, combo, edit, label, Form, On, Val};
 use crate::editor_window::{inside, EditorWindow};
+use crate::reader_window::ReaderRequest;
 use crate::{Input, Painter, TextStyle};
 use bo_pdfread::StampLook;
 use bo_render::Rgba;
@@ -80,8 +81,8 @@ pub(crate) struct Stamps12 {
     pub hover: Option<(usize, usize)>,
     /// The stamp the Stamp tool places.
     pub chosen: Option<(String, [u8; 3], bool, bool)>,
-    /// The user's own stamps (title, colour, filled, dynamic), kept for the session.
-    pub custom: Vec<(String, [u8; 3], bool, bool)>,
+    /// The palette marks favourites instead of choosing a stamp (round 26).
+    pub pick_favorites: bool,
 }
 
 impl EditorWindow {
@@ -92,13 +93,18 @@ impl EditorWindow {
                 .map(|(t, c, s, y)| ((*t).to_owned(), *c, *s, *y))
                 .collect::<Vec<_>>()
         };
-        let mut v = vec![
+        let mut v = Vec::new();
+        let fav = self.r.fav_stamps26();
+        if !fav.is_empty() {
+            v.push(("pdfReader24.favorites", fav.to_vec()));
+        }
+        v.extend([
             ("pdfEditor12.dynamicStamps", own(&DYNAMIC)),
             ("pdfEditor12.signHere", own(&SIGN_HERE)),
             ("pdfEditor12.standardStamps", own(&STANDARD)),
-        ];
-        if !self.st12.custom.is_empty() {
-            v.push(("pdfEditor12.customStamps", self.st12.custom.clone()));
+        ]);
+        if !self.r.own_stamps26().is_empty() {
+            v.push(("pdfEditor12.customStamps", self.r.own_stamps26().to_vec()));
         }
         v
     }
@@ -143,6 +149,7 @@ impl EditorWindow {
 
     /// Open (or close) the palette under the Stamp button.
     pub(crate) fn toggle_palette12(&mut self) {
+        self.st12.pick_favorites = false;
         if self.st12.palette.take().is_some() {
             return;
         }
@@ -183,9 +190,9 @@ impl EditorWindow {
                         "st12.manage",
                         "pdfEditor12.manageStamps",
                         Some("stamp"),
-                        self.st12.custom.is_empty(),
+                        self.r.own_stamps26().is_empty(),
                     ),
-                    ("st12.paste", "pdfEditor12.pasteStamp", Some("paste"), true),
+                    ("st12.paste", "pdfEditor12.pasteStamp", Some("paste"), false),
                     (
                         "st12.palette",
                         "pdfEditor12.showPalette",
@@ -196,7 +203,7 @@ impl EditorWindow {
                         "st12.favorites",
                         "pdfEditor12.favoriteStamps",
                         Some("stamp"),
-                        true,
+                        false,
                     ),
                 ],
                 Vec::new(),
@@ -205,6 +212,18 @@ impl EditorWindow {
             "st12.create" => self.open_create12(false),
             "st12.createDynamic" => self.open_create12(true),
             "st12.manage" => self.open_manage12(),
+            // The host answers with `file_picked("clipboardImage", …)`.
+            "st12.paste" => {
+                self.r.want_clip_stamp26();
+                self.push(ReaderRequest::Command("host.clipboardImage".into()));
+            }
+            "st12.favorites" => {
+                self.st12.palette = None;
+                self.toggle_palette12();
+                self.st12.pick_favorites = true;
+                let s = self.t("pdfReader24.favoriteHint");
+                self.set_status(&s);
+            }
             _ => return false,
         }
         true
@@ -264,7 +283,7 @@ impl EditorWindow {
 
     fn open_manage12(&mut self) {
         let t = |k: &str| self.t(k);
-        let names: Vec<String> = self.st12.custom.iter().map(|c| c.0.clone()).collect();
+        let names: Vec<String> = self.r.own_stamps26().iter().map(|c| c.0.clone()).collect();
         let c = vec![
             label(24.0, 70.0, t("pdfEditor12.customStamps")),
             combo("which", [24.0, 90.0, 300.0, 28.0], names, On::Always),
@@ -298,8 +317,10 @@ impl EditorWindow {
         }
         let color = COLORS.get(f.pick("color")).copied().unwrap_or(BLUE);
         let def = (title, color, f.pick("style") == 1, dynamic);
-        self.st12.custom.retain(|c| c.0 != def.0);
-        self.st12.custom.push(def.clone());
+        self.r.change_stamps26(|own, _| {
+            own.retain(|c| c.0 != def.0);
+            own.push(def.clone());
+        });
         self.choose_stamp12(def);
     }
 
@@ -309,10 +330,13 @@ impl EditorWindow {
             return;
         };
         let k = f.pick("which");
-        if k < self.st12.custom.len() {
-            self.st12.custom.remove(k);
-        }
-        let names: Vec<String> = self.st12.custom.iter().map(|c| c.0.clone()).collect();
+        self.r.change_stamps26(|own, fav| {
+            if k < own.len() {
+                let gone = own.remove(k);
+                fav.retain(|s| *s != gone);
+            }
+        });
+        let names: Vec<String> = self.r.own_stamps26().iter().map(|c| c.0.clone()).collect();
         f.set_items("which", &names);
         f.set("which", Val::Pick(0));
     }
@@ -342,6 +366,23 @@ impl EditorWindow {
                 }
                 Input::Press { x, y, .. } => {
                     let hit = self.cells12().into_iter().find(|c| inside(c.0, x, y));
+                    if self.st12.pick_favorites && inside(g, x, y) {
+                        let def =
+                            hit.and_then(|(_, k, i)| self.sections12().get(k)?.1.get(i).cloned());
+                        if let Some(def) = def {
+                            self.r.change_stamps26(|_, fav| {
+                                if fav.contains(&def) {
+                                    fav.retain(|s| *s != def);
+                                } else {
+                                    fav.push(def);
+                                }
+                            });
+                            self.st12.palette = None;
+                            self.toggle_palette12();
+                            self.st12.pick_favorites = true;
+                        }
+                        return true;
+                    }
                     self.st12.palette = None;
                     if let Some((_, k, i)) = hit {
                         if let Some(def) = self.sections12().get(k).and_then(|s| s.1.get(i)) {
@@ -616,7 +657,7 @@ mod tests {
             Input::Key(crate::Key::Enter, crate::Mods::default()),
             &Fixed,
         );
-        assert_eq!(w.st12.custom.len(), 1);
+        assert_eq!(w.r.own_stamps26().len(), 1);
         w.run("cm.stamp", &Fixed);
         let mut rec = Rec::default();
         w.paint(&mut rec);

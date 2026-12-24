@@ -113,13 +113,19 @@ impl ReaderWindow {
             .tabs
             .get(self.active)
             .is_none_or(|t| t.outline.is_empty());
+        let editor = self.profile.is_some();
+        let has = self.selected_outline.is_some();
         for (k, (id, icon)) in [
             ("bm.options", "bmOptions"),
+            // Changing bookmarks is the editor's (round 26).
+            ("bm9.delete", "bmDelete26"),
+            ("bm9.add", "bmAdd26"),
             ("bm.current", "bmFind"),
             ("bm.larger", "textLarger"),
             ("bm.smaller", "textSmaller"),
         ]
         .into_iter()
+        .filter(|t| editor || !t.0.starts_with("bm9."))
         .enumerate()
         {
             let cx = r[0] + self.px(15.2 + 24.8 * k as f32);
@@ -129,7 +135,11 @@ impl ReaderWindow {
                 is + 4.0,
                 is + 4.0,
             ];
-            let on = !none || id == "bm.options";
+            let on = match id {
+                "bm9.delete" => has,
+                "bm9.add" => true,
+                _ => !none || id == "bm.options",
+            };
             let ink = if on { TEXT } else { super::panels8::DIM };
             if on && self.tabs5.bm_hover == Some(id) {
                 p.fill_rect(b[0], b[1], b[2], b[3], self.look.hover);
@@ -378,7 +388,12 @@ impl ReaderWindow {
                     .find(|t| inside(t.1, *x, *y))
                     .map(|t| t.0)
                 {
-                    self.bookmark_command(id);
+                    if id == "bm.options" && self.profile.is_some() {
+                        let r = self.tabs5.bm_tools.first().map_or([0.0; 4], |t| t.1);
+                        self.bookmark_menu26(r, m);
+                    } else if !self.command_marks9(id) {
+                        self.bookmark_command(id);
+                    }
                     return Some(true);
                 }
                 let on = inside(self.tabs5.bm_search_box, *x, *y);

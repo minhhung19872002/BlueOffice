@@ -26,6 +26,9 @@ export interface NavigationPaneProps {
   /** Clear the "highlight all" boxes of the results tab. */
   onClearHighlights: () => void;
   onClose: () => void;
+  /** The search box takes the keyboard (Find), then `onSearchFocused`. */
+  searchFocus?: boolean;
+  onSearchFocused?: () => void;
   /** Inside a task pane (CORE-UI-006): the host draws the title bar and close button. */
   embedded?: boolean;
 }
@@ -243,7 +246,14 @@ function PageThumbnails({
   );
 }
 
-function Results({ run, onClearHighlights, goToPage }: NavigationPaneProps) {
+function Results({
+  run,
+  onClearHighlights,
+  goToPage,
+  searchFocus,
+  onSearchFocused,
+  onClose,
+}: NavigationPaneProps) {
   const { t } = useTranslation();
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<FindResult[] | null>(null);
@@ -264,6 +274,13 @@ function Results({ run, onClearHighlights, goToPage }: NavigationPaneProps) {
     }, 200);
   };
   useEffect(() => () => clearTimeout(timer.current), []);
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!searchFocus) return;
+    input.current?.focus();
+    input.current?.select();
+    onSearchFocused?.();
+  }, [searchFocus, onSearchFocused]);
   const pick = (i: number) => {
     const r = results?.[i];
     if (!r) return;
@@ -274,6 +291,7 @@ function Results({ run, onClearHighlights, goToPage }: NavigationPaneProps) {
   return (
     <div className={styles.results}>
       <input
+        ref={input}
         type="search"
         value={query}
         placeholder={t('views.nav.search')}
@@ -288,6 +306,8 @@ function Results({ run, onClearHighlights, goToPage }: NavigationPaneProps) {
             e.preventDefault();
             pick((active + (e.shiftKey ? results.length - 1 : 1)) % results.length);
           }
+          // Out of the empty search box: back to the document.
+          if (e.key === 'Escape' && !query) onClose();
         }}
       />
       {results && (

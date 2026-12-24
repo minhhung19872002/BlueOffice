@@ -37,6 +37,7 @@ import {
   policySigning,
   replacePolicy,
   webOpenExtensions,
+  withFileCalls,
   shouldCheckForUpdates,
   updateNotice,
   type FeedbackBody,
@@ -575,8 +576,7 @@ const organizationPolicy: OrganizationPolicy = openPolicy();
  */
 const platform: Platform = {
   ...base,
-  files: {
-    saveFile: base.files.saveFile.bind(base.files),
+  files: withFileCalls(base.files, {
     openFile: async (accept) => {
       const f = await base.files.openFile(accept);
       if (!f) return null;
@@ -585,8 +585,7 @@ const platform: Platform = {
       void openHostFile(ref, f.name);
       return null;
     },
-    ...(base.files.openPath ? { openPath: base.files.openPath.bind(base.files) } : {}),
-  },
+  }),
   // One object for the window's whole life (see refreshPolicy).
   policy: organizationPolicy,
   // Signatures are time-stamped by the organization's authority when it names one.
@@ -629,7 +628,11 @@ nameWindow();
 render();
 void (async () => {
   await loadSettings();
+  // A window for a new document (Ctrl+N) or an AutoRecover copy shows it at once.
+  if (view === 'blank' && query.get('new') === '1') showEditor(shellApp, null);
+  else if (view === 'blank' && query.has('recover')) showEditor(shellApp, null, withFile(null));
   // Started for a file or a deep link: the editor appears when it is opened; else the Start screen.
-  if (view === 'blank' && (forceStart || !(await base.shell.hasLaunchRequest?.()))) showStart();
+  else if (view === 'blank' && (forceStart || !(await base.shell.hasLaunchRequest?.())))
+    showStart();
   void autoCheckUpdates().catch(() => {});
 })();

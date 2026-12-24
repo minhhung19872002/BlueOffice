@@ -126,6 +126,8 @@ struct Face {
     /// Printable ASCII characters the face has a glyph for (bit per code point): ASCII text
     /// it covers is itemized without parsing the face again.
     ascii: [u64; 2],
+    /// Loaded for the glyphs of other fonts' text only: used after every other face.
+    extra: bool,
 }
 
 /// Bits of the printable ASCII characters `face` maps to a glyph.
@@ -229,6 +231,37 @@ const CJK_SANS: &[&str] = &[
     "simsun",
 ];
 
+/// Installed families searched for a character no loaded face has: emoji first for emoji,
+/// then symbols, East Asian and the remaining scripts of the usual system fonts.
+#[cfg(not(target_arch = "wasm32"))]
+const GLYPH_FAMILIES: &[&str] = &[
+    "segoe ui symbol",
+    "yu gothic",
+    "ms gothic",
+    "microsoft yahei",
+    "simsun",
+    "malgun gothic",
+    "microsoft jhenghei",
+    "segoe ui",
+    "segoe ui historic",
+    "nirmala ui",
+    "leelawadee ui",
+    "ebrima",
+    "apple symbols",
+    "arial unicode ms",
+    "noto sans symbols",
+    "noto sans symbols 2",
+    "noto sans cjk jp",
+    "dejavu sans",
+];
+#[cfg(not(target_arch = "wasm32"))]
+const EMOJI_FAMILIES: &[&str] = &["segoe ui emoji", "segoe ui symbol", "noto emoji"];
+
+/// Characters looked up in every installed font (each such search reads all their `cmap`s);
+/// a document full of characters nothing draws must not stall the layout.
+#[cfg(not(target_arch = "wasm32"))]
+const MAX_FULL_SEARCHES: u32 = 16;
+
 /// Family used when nothing else matches.
 const LAST_RESORT: &[&str] = &["tinos", "liberation serif", "carlito", "liberation sans"];
 
@@ -249,6 +282,11 @@ pub struct FontManager {
     /// Lower-case families whose system files were already read.
     #[cfg(not(target_arch = "wasm32"))]
     system_loaded: std::collections::HashSet<String>,
+    /// (character, bold, italic) → the face that draws it when the text's own cannot.
+    glyph_cache: HashMap<(char, bool, bool), Option<FaceId>>,
+    /// Searches of every installed font done ([`MAX_FULL_SEARCHES`]).
+    #[cfg(not(target_arch = "wasm32"))]
+    full_searches: u32,
 }
 
 impl FontManager {
@@ -329,10 +367,12 @@ impl FontManager {
                 index,
                 info,
                 ascii,
+                extra: false,
             });
             ids.push(id);
         }
         self.resolve_cache.clear();
+        self.glyph_cache.clear();
         ids
     }
 
@@ -391,6 +431,8 @@ impl FontManager {
         self.system = Some(index);
         self.system_loaded.clear();
         self.resolve_cache.clear();
+        self.glyph_cache.clear();
+        self.full_searches = 0;
     }
 
     /// Installed families available through [`FontManager::set_system_fonts`] (sorted).
@@ -578,8 +620,13 @@ impl FontManager {
     }
 
     /// Split `text` into runs of faces: `primary` where it has glyphs, otherwise a
-    /// face of the same style that does. Returns byte ranges.
-    pub fn itemize(&self, primary: FaceId, text: &str) -> Vec<(std::ops::Range<usize>, FaceId)> {
+    /// face of the same style that does: a loaded one, else (native hosts with
+    /// [`FontManager::set_system_fonts`]) an installed one. Returns byte ranges.
+    pub fn itemize(
+        &mut self,
+        primary: FaceId,
+        text: &str,
+    ) -> Vec<(std::ops::Range<usize>, FaceId)> {
         // ASCII text the primary face covers (control characters stay with it too): one
         // run, as the per-character loop below would give, without parsing the face.
         if text.is_ascii() {
@@ -601,11 +648,25 @@ impl FontManager {
             let i = self.info(primary);
             (i.bold, i.italic)
         };
-        let primary_face = self.face(primary);
+        let Some((data, index)) = self
+            .faces
+            .get(primary.0 as usize)
+            .map(|f| (f.data.clone(), f.index))
+        else {
+            return vec![(0..text.len(), primary)];
+        };
+        let primary_face = ttf_parser::Face::parse(&data, index).ok();
         // Most document text has no decomposed marks. Keep its ordinary scalar path
         // instead of applying grapheme segmentation to every character.
         if !text.chars().any(is_mark) {
             for (pos, c) in text.char_indices() {
+                // A joiner or variation selector belongs to the emoji before it.
+                if let Some(face) = out.last().map(|l| l.1).filter(|f| *f != primary) {
+                    if is_joiner(c) {
+                        append_item(&mut out, pos..pos + c.len_utf8(), face);
+                        continue;
+                    }
+                }
                 let face = if c.is_control()
                     || primary_face
                         .as_ref()
@@ -640,7 +701,9 @@ impl FontManager {
                         .enumerate()
                         .filter(|(i, _)| covers(FaceId(*i as u32)))
                         .min_by_key(|(_, f)| {
-                            (f.info.italic != style.1) as u8 * 2 + (f.info.bold != style.0) as u8
+                            f.extra as u8 * 4
+                                + (f.info.italic != style.1) as u8 * 2
+                                + (f.info.bold != style.0) as u8
                         })
                         .map(|(i, _)| FaceId(i as u32))
                 };
@@ -673,14 +736,90 @@ impl FontManager {
         out
     }
 
-    fn fallback_for(&self, c: char, (bold, italic): (bool, bool)) -> Option<FaceId> {
+    /// The face that draws `c` when the text's own face cannot (cached).
+    fn fallback_for(&mut self, c: char, style: (bool, bool)) -> Option<FaceId> {
+        let key = (c, style.0, style.1);
+        if let Some(f) = self.glyph_cache.get(&key) {
+            return *f;
+        }
+        let mut found = self.loaded_with(c, style);
+        if found.is_none() && self.load_system_glyph(c) {
+            found = self.loaded_with(c, style);
+        }
+        if self.glyph_cache.len() >= 50_000 {
+            self.glyph_cache.clear();
+        }
+        self.glyph_cache.insert(key, found);
+        found
+    }
+
+    /// Loads an installed font with a glyph for `c`; true when one was loaded.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn load_system_glyph(&mut self, c: char) -> bool {
+        // Private use characters mean something else in every font; joiners draw nothing.
+        let private = matches!(c as u32, 0xE000..=0xF8FF | 0xF_0000..=0x10_FFFF);
+        if private || is_joiner(c) {
+            return false;
+        }
+        let Some(idx) = self.system.clone() else {
+            return false;
+        };
+        let emoji: &[&str] = if is_emoji(c) { EMOJI_FAMILIES } else { &[] };
+        for family in emoji.iter().chain(GLYPH_FAMILIES) {
+            let path = idx
+                .files_of(family)
+                .iter()
+                .find(|p| crate::system::file_covers(p, c));
+            if let Some(path) = path {
+                let path = path.clone();
+                if self.add_extra(&path) {
+                    return true;
+                }
+            }
+        }
+        if self.full_searches >= MAX_FULL_SEARCHES {
+            return false;
+        }
+        self.full_searches += 1;
+        idx.files()
+            .iter()
+            .any(|p| crate::system::file_covers(p, c) && self.add_extra(p))
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    #[allow(clippy::unused_self)]
+    fn load_system_glyph(&mut self, _c: char) -> bool {
+        false
+    }
+
+    /// Loads a font file for its glyphs only.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn add_extra(&mut self, path: &std::path::Path) -> bool {
+        let Ok(bytes) = std::fs::read(path) else {
+            return false;
+        };
+        let ids = self.add_font(bytes);
+        for id in &ids {
+            self.faces[id.0 as usize].extra = true;
+        }
+        // Its families are found by name as before: a document asking for one gets all its files.
+        for faces in self.by_family.values_mut() {
+            faces.retain(|f| !ids.contains(f));
+        }
+        self.by_family.retain(|_, faces| !faces.is_empty());
+        !ids.is_empty()
+    }
+
+    fn loaded_with(&self, c: char, (bold, italic): (bool, bool)) -> Option<FaceId> {
         let mut best: Option<(u8, FaceId)> = None;
         for (i, f) in self.faces.iter().enumerate() {
             let Ok(face) = ttf_parser::Face::parse(&f.data, f.index) else {
                 continue;
             };
             if face.glyph_index(c).is_some() {
-                let score = (f.info.italic != italic) as u8 * 2 + (f.info.bold != bold) as u8;
+                let score = f.extra as u8 * 4
+                    + (f.info.italic != italic) as u8 * 2
+                    + (f.info.bold != bold) as u8;
                 if best.is_none_or(|(s, _)| score < s) {
                     best = Some((score, FaceId(i as u32)));
                 }
@@ -797,6 +936,17 @@ fn is_simple_script(text: &str) -> bool {
             0..=0x058F | 0x1D00..=0x1EFF | 0x2000..=0x20CF | 0x2100..=0x2BFF | 0x2C60..=0x2C7F
             | 0xA720..=0xA7FF | 0xFB00..=0xFB06 | 0xFE20..=0xFE2F)
     })
+}
+
+/// Zero width joiner and variation selectors (UTS #51 emoji sequences).
+fn is_joiner(c: char) -> bool {
+    matches!(c as u32, 0x200D | 0xFE00..=0xFE0F | 0xE0100..=0xE01EF)
+}
+
+/// Characters shown as emoji or pictographs (blocks of UTS #51 `Emoji` outside ASCII).
+#[cfg(not(target_arch = "wasm32"))]
+fn is_emoji(c: char) -> bool {
+    matches!(c as u32, 0x2600..=0x27BF | 0x2B00..=0x2BFF | 0x1F000..=0x1FAFF)
 }
 
 fn is_mark(c: char) -> bool {

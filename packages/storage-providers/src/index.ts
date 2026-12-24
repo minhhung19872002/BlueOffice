@@ -1,23 +1,15 @@
-import type {
-  DocumentRef,
-  DocumentStorage,
-  FileAccess,
-  StoredDocument,
-} from '@blueoffice/platform';
-import { mimeFor, webOpenExtensions } from '@blueoffice/platform';
-
-const LOCAL_PERMISSIONS = { edit: true, download: true, share: false } as const;
+import type { DocumentRef, FileAccess, StoredDocument } from '@blueoffice/platform';
+import { FileAccessStorage, webOpenExtensions } from '@blueoffice/platform';
 
 /**
  * Local files: upload/download (or File System Access API) on the web, the real
- * disk on desktop — both through the platform's {@link FileAccess}.
+ * disk on desktop — both through the platform's {@link FileAccess}. Saving is that of
+ * {@link FileAccessStorage}: over the open file where the host can write there.
  */
-export class LocalStorageProvider implements DocumentStorage {
-  readonly id = 'local';
-
+export class LocalStorageProvider extends FileAccessStorage {
   constructor(
-    private readonly files: FileAccess,
-    private readonly accept: string[] = [
+    files: FileAccess,
+    accept: string[] = [
       '.docx',
       '.docm',
       '.dotx',
@@ -29,41 +21,14 @@ export class LocalStorageProvider implements DocumentStorage {
       // PDF, best effort: the text of each page (CORE-FMT-004).
       '.pdf',
     ],
-  ) {}
+  ) {
+    super(files, accept);
+  }
 
-  async open(ref?: DocumentRef): Promise<StoredDocument | null> {
+  override async open(ref?: DocumentRef): Promise<StoredDocument | null> {
     if (ref) throw new Error('storage.local.openByRefUnsupported');
-    const f = await this.files.openFile(this.accept);
-    if (!f) return null;
-    return {
-      ref: { provider: this.id, id: f.path ?? f.name, name: f.name },
-      bytes: f.bytes,
-      version: String(Date.now()),
-      permissions: { ...LOCAL_PERMISSIONS },
-    };
+    return super.open();
   }
-
-  async save(doc: StoredDocument, bytes: Uint8Array): Promise<StoredDocument> {
-    const saved = await this.files.saveFile(bytes, doc.ref.name, mime(doc.ref.name));
-    if (!saved) return doc;
-    return { ...doc, bytes, version: String(Date.now()), ref: { ...doc.ref, id: saved } };
-  }
-
-  async saveAs(name: string, bytes: Uint8Array): Promise<StoredDocument | null> {
-    const saved = await this.files.saveFile(bytes, name, mime(name));
-    if (!saved) return null;
-    return {
-      ref: { provider: this.id, id: saved, name },
-      bytes,
-      version: String(Date.now()),
-      permissions: { ...LOCAL_PERMISSIONS },
-    };
-  }
-}
-
-/** PDF, OOXML documents / templates / macro-enabled variants / slide shows, theme files. */
-function mime(name: string): string {
-  return mimeFor(name);
 }
 
 export * from './server';

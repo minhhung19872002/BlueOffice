@@ -9,7 +9,10 @@ import styles from './StylesGallery.module.css';
 /** Tiles shown in the ribbon at least; more while the tab has room (the rest are in the pane). */
 const TILES = 3;
 /** Width of a tile, CSS px (StylesGallery.module.css). */
-export const STYLE_TILE_WIDTH = 76;
+export const STYLE_TILE_WIDTH = 86;
+
+/** Points to CSS px, within what a tile can show. */
+const samplePx = (points: number) => Math.min(22, Math.max(11, Math.round((points * 4) / 3)));
 
 /** Built-in styles: their command (`style.heading1`, on the tile as `data-style-command`) and
  * their name in the UI language. */
@@ -25,6 +28,7 @@ const BUILTIN: Record<string, [string, string]> = {
 const NO_DOCUMENT = Object.keys(BUILTIN).map((id) => ({
   id,
   name: id,
+  linked: undefined,
   preview: {
     font: 'Calibri',
     size: 11,
@@ -112,16 +116,19 @@ export function StylesGallery({
               className={styles.sample}
               style={{
                 fontFamily: `"${p.font}", serif`,
-                fontSize: `${Math.min(15, Math.max(9, p.size))}px`,
+                fontSize: `${samplePx(p.size)}px`,
                 fontWeight: p.bold ? 700 : 400,
                 fontStyle: p.italic ? 'italic' : 'normal',
                 textDecoration: p.underline ? 'underline' : 'none',
                 color: `#${p.color}`,
               }}
             >
-              AaBbCc
+              AaBbCcDdEe
             </span>
-            <span className={styles.name}>{name}</span>
+            <span className={styles.name}>
+              {!s.linked && <span aria-hidden="true">¶ </span>}
+              {name}
+            </span>
           </button>
         );
       })}

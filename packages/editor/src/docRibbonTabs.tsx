@@ -890,7 +890,10 @@ export function reviewTab(c: DocRibbonContext): RibbonTab {
       {
         id: 'speech',
         label: t('ribbon.groups.speech'),
-        items: [big('review.readAloud', 'docRibbon.readAloud', 'slide.readAloud')],
+        items: [
+          big('review.readAloud', 'docRibbon.readAloud', 'slide.readAloud'),
+          big('edit.dictate', 'commands.edit.dictate', 'edit.dictate'),
+        ],
       },
       {
         id: 'accessibility',
@@ -927,7 +930,10 @@ export function reviewTab(c: DocRibbonContext): RibbonTab {
           ]),
           named('review.previousComment', 'docRibbon.previous', 'doc.commentPrevious'),
           named('review.nextComment', 'docRibbon.next', 'doc.commentNext'),
-          named('review.comments', 'docRibbon.showComments', 'slide.comments'),
+          split(named('review.comments', 'docRibbon.showComments', 'slide.comments'), [
+            entry('review.comments', 'docRibbon.showComments', 'slide.comments'),
+            entry('view.collaborators', 'commands.view.collaborators', 'doc.people'),
+          ]),
           named('review.resolveComment', 'docRibbon.resolve', 'doc.commentResolve'),
         ],
       },
@@ -1065,10 +1071,7 @@ export function viewTab(c: DocRibbonContext): RibbonTab {
       {
         id: 'immersive',
         label: t('docRibbon.groups.immersive'),
-        items: [
-          big('view.focus', 'commands.view.focus', 'doc.focus'),
-          big('view.focusedReader', 'docRibbon.focusedReader', 'doc.immersive'),
-        ],
+        items: [big('view.focusedReader', 'docRibbon.focusedReader', 'doc.immersive')],
       },
       {
         id: 'pageMovement',
@@ -1132,18 +1135,6 @@ export function viewTab(c: DocRibbonContext): RibbonTab {
           ]),
         ],
       },
-      {
-        // BlueDoc's own: who is here, and how the interface looks.
-        id: 'appearance',
-        compactFirst: true,
-        label: t('ribbon.groups.appearance'),
-        items: [
-          big('view.collaborators', 'commands.view.collaborators', 'doc.people'),
-          named('view.toggleTheme', 'docRibbon.theme', 'doc.theme'),
-          named('view.density', `commands.view.densityIs.${c.density}`, 'doc.density'),
-          named('view.toggleLanguage', 'commands.view.toggleLanguage', 'doc.uiLanguage'),
-        ],
-      },
     ],
   };
 }
@@ -1162,6 +1153,17 @@ export function searchOnlyTab(c: DocRibbonContext): RibbonTab {
           item('view.zoomIn', 'commands.view.zoomIn', null),
           item('view.zoomOut', 'commands.view.zoomOut', null),
           item('view.stylesPane', 'commands.view.stylesPane', null),
+        ],
+      },
+      {
+        // On the status bar, and in File › Options.
+        id: 'appearance',
+        label: t('ribbon.groups.appearance'),
+        items: [
+          item('view.focus', 'commands.view.focus', null),
+          item('view.toggleTheme', 'docRibbon.theme', null),
+          item('view.density', `commands.view.densityIs.${c.density}`, null),
+          item('view.toggleLanguage', 'commands.view.toggleLanguage', null),
         ],
       },
       {

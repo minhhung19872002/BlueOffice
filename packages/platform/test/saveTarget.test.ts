@@ -1,5 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
-import { FileAccessStorage, FileSaveError, SaveFile, sameType, type FileAccess } from '../src';
+import {
+  FileAccessStorage,
+  FileSaveError,
+  SaveFile,
+  sameType,
+  withFileCalls,
+  type FileAccess,
+} from '../src';
+import { DesktopFileAccess } from '../src/desktop';
 import type { ReplaceResult } from '../src';
 
 const bytes = new Uint8Array([1]);
@@ -63,6 +71,24 @@ describe('save to the open file', () => {
     await f.save(files, bytes, 'a.docx', '');
     expect(await f.save(files, bytes, 'a.docx', '')).toEqual({ path: 'a.docx', name: 'a.docx' });
     expect(saveFile).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('the file access of the desktop shell', () => {
+  it('still saves in place when some of its calls are answered by the shell', async () => {
+    const call = vi.fn(async (_cmd: string) => 'saved');
+    const files = withFileCalls(
+      new DesktopFileAccess(call as unknown as ConstructorParameters<typeof DesktopFileAccess>[0]),
+      { openFile: async () => null },
+    );
+    const f = new SaveFile();
+    f.opened('C:\\d\\a.xlsx');
+    expect(await f.save(files, bytes, 'a.xlsx', '')).toEqual({
+      path: 'C:\\d\\a.xlsx',
+      name: 'a.xlsx',
+    });
+    expect(call.mock.calls.map((c) => c[0])).toEqual(['replace_file']);
+    expect(await files.openFile([])).toBeNull();
   });
 });
 

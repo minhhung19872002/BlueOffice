@@ -1198,6 +1198,37 @@ nhận mất cú bấm), danh mục trong hộp Preferences cũng vậy. Nay tra
 | Protect: Digital IDs, Trusted Certificates | chưa có |
 | Bảng Digital Signatures và Articles | chưa có |
 | View › Read › "Activate Read" | chế độ riêng của bản đối chiếu, chưa làm |
-| Form › Combine Forms | bản đối chiếu chọn thư mục, ta chọn tệp |
+| Form › Combine Forms | cả hai chọn thư mục (vòng 24 ghi nhầm là ta chọn tệp) |
 | Export comments | ta giữ thêm dòng XFDF |
 | "Add a place" và các mục trực tuyến | không làm |
+
+## Vòng 25 (2026-12-24): ký số, ID số, chứng thư tin cậy, nhóm thẻ
+
+- **Protect › Sign & Certify** (`pdf_ids25.rs`, `reader_ids25_win.rs`, dùng chung với BlueEditor, chữ ký do `bo-sign` làm): Place Signature,
+  Sign Document (xám khi không có ô chữ ký trống), Digital IDs, Trusted Certificates, theo thứ tự của bản đối chiếu; ta thêm Certify (hiện / ẩn)
+  và Validate ở dưới. ID số lấy từ tệp .p12 / .pfx hoặc token PKCS#11; mục trong danh sách chỉ giữ đường dẫn tệp hay mã token và chứng thư công khai,
+  không giữ khoá hay mật khẩu. Mật khẩu hiện thành dấu chấm (cả các hộp mật khẩu cũ) và bị xoá khỏi bộ nhớ sau khi dùng.
+- **Chứng thư tin cậy** là danh sách riêng của người dùng trong ứng dụng, không đụng kho Windows. Khi thêm, hộp hỏi hiện chủ thể, đơn vị cấp, thời hạn,
+  dấu vân tay SHA-256; Enter không đồng ý thay. Chữ ký nguyên vẹn nhưng chưa biết người ký hiện màu hổ phách, không hiện "hợp lệ".
+- **Bảng Digital Signatures**: tự hiện khi tệp có chữ ký, hoặc mở ở View Setting › Navigation Panels. Liệt kê chữ ký và ô chưa ký (bấm để ký).
+- **Thẻ tài liệu** (`reader_groups25_win.rs`, cả BlueEditor): New Horizontal / Vertical Tab Group, Move to Next / Previous, Move All, kéo thanh giữa;
+  thẻ của nhóm đang dùng tô màu nhấn, chữ trắng. Print All Tabs in mọi thẻ trong hàng với một lần đặt máy in.
+- **View › Read › Activate Read**: các dòng khác chỉ bấm được sau khi bật. Bảng Comments trống: nút xám và câu "This document has no comments.";
+  bảng Bookmarks trống: ba nút xám. **Bảng Articles**: mỗi bài một dòng, bấm để tới phần đầu, bấm tiếp tới phần sau.
+- **Tệp có mật khẩu**: BlueReader nay hỏi mật khẩu (trước chỉ báo không mở được).
+- Form › Combine Forms chọn thư mục như bản đối chiếu; dòng ghi sai ở vòng 24 đã sửa.
+
+Khác bản đối chiếu hoặc chưa kiểm:
+
+| Chỗ | Ghi chú |
+|---|---|
+| Place Signature | thứ tự kéo ô rồi mới hiện hộp ký lấy theo tài liệu hướng dẫn công khai, không đo, để không hiện ID của chủ máy |
+| Tạo ID tự ký | không có |
+| Token | chỉ thử nhánh lỗi, chưa thử token thật |
+| Start khi đang chia nhóm | trang Start chiếm cả cửa sổ; bản đối chiếu giữ trong nhóm đầu |
+| Activate Read | chỉ đo menu, không bật trên bản đối chiếu để máy không đọc to |
+| Nút ▾ của hàng thẻ | bản đối chiếu có ở mỗi nhóm, ta có một nút chung ở bên phải |
+
+Lỗi chỉ thấy khi mở ứng dụng, đã sửa kèm test: bấm dòng trong bảng Digital Signatures không có tác dụng; bản đã ký vừa lưu vẫn mở như tệp chưa lưu
+(nay mở chính tệp đã lưu, bỏ lưu thì không mở; Time Stamp Document cũng vậy); khung của chữ ký đang chọn và nút Validate còn lại khi sang thẻ khác;
+bảng chữ ký của nhóm không có tiêu điểm bị trống.

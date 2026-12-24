@@ -1150,3 +1150,25 @@ Còn khác ở thẻ Help: không có Support Center, Plug-Ins, Register.
 Còn lại: ZapfDingbats không có Segoe UI Symbol thì chỉ hiện 3 trong số các hình thử.
 
 Ảnh: `reader-standard14`.
+
+## Vòng 24 (2026-12-24): so từng menu với bản đối chiếu
+
+Hai cửa sổ 1500 × 1102 px, thông điệp gửi riêng vào từng cửa sổ, tệp nháp. Nút trên bảy thẻ ribbon đã khớp từ vòng 18; khác biệt nằm trong
+menu thả và menu chuột phải. Bản đối chiếu là trình đọc nên không có thẻ Accessibility. Thanh trạng thái, bốn bảng bên trái, menu chuột phải
+trên trang và trên hình thu nhỏ, cột trái của trang File: cùng lệnh (File có thêm "Add a place", nơi lưu trực tuyến, không làm).
+
+| Chỗ | Bản đối chiếu | BlueReader trước vòng này |
+|---|---|---|
+| Chuột phải trên thẻ tài liệu | Close Tab, Close all tabs, Close Others / Left / Right, Copy Path, Open Containing Folder, Print Current Tab / All Tabs, nhóm thẻ ngang / dọc | không có menu |
+| Comment › Stamp | bảng hình: Dynamic (5), Standard (12), Sign Here (5) | danh sách 8 tên |
+| Comment › Custom Stamp | Create, Create Dynamic, Manage, Paste Clipboard Image, Show Palette, Set Favorite | chỉ "từ tệp ảnh" |
+| Comment › Drawing | có Cloud; Rectangle, Oval, Polygon, Cloud, Arrow, Line, PolyLine; có hình | thiếu Cloud, thứ tự khác, không hình |
+| Comment › Measure | Distance, Perimeter, Area of Polygon, Area of Circle | thiếu Area of Circle |
+| Comment › Export | All Comments, Selected Comments, Highlighted Text | FDF / XFDF |
+| Comment › Manage Comments | Comments ▸ Show / Hide All; Popup Notes ▸ Open / Close All | Properties, Comment list |
+| Home › Zoom, Page Fit, Rotate | Zoom In / Out ở đầu; Fit Visible; Rotate Left trước; có hình | thiếu Zoom In / Out, Fit Visible |
+| View › Read | Read ▸ (Activate, Current Page, From Current Page, Stop), Speed ▸, Volume ▸, Pause | một danh sách phẳng, không có âm lượng |
+| View › View Setting | Page Display ▸ (Guides, Rulers, Line Weights), Navigation Panels ▸ (8 bảng, ẩn, đặt lại), Status Bar ▸ (hiện, tự ẩn, ẩn) | danh sách phẳng 10 dòng, không có Line Weights và Status Bar |
+| Form › Form to sheet | Append to an Existing Sheet, Combine Forms | thiếu Append |
+| Protect › Sign & Certify | Place Signature, Sign Document, Digital IDs, Trusted Certificates | chỉ Place Signature |
+| Share › Email | Current Tab, All Open Tabs | gửi ngay một tệp |

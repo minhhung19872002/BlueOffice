@@ -229,7 +229,7 @@ mod tests {
             r.len() == 1 && r[0].w < 0.1 && (r[0].x - mid).abs() < 2.0,
             "{r:?}"
         );
-        assert!(run(&mut e, &at(mid + 40.0)).rects.is_empty());
+        assert!(run(&mut e, &at(mid + 40.0)).rects.first().is_none());
         run(
             &mut e,
             r#"{"cmd":"tableEdit","edit":{"kind":"borders","preset":"none"}}"#,

@@ -208,12 +208,15 @@ fn chart_node(
     )
 }
 
+/// A chart part and its size in EMU.
+pub type ChartSize = (String, (i64, i64));
+
 /// Chart parts in a group's media with their sizes in EMU, and the media with every chart as a
 /// picture of the same name: what draws the shape tree draws pictures, the caller draws the
 /// charts. `None` when the group holds no chart.
 #[must_use]
-pub fn charts_as_pictures(drawing: &[u8]) -> Option<(Vec<u8>, Vec<(String, (i64, i64))>)> {
-    fn walk(el: &mut XmlElement, out: &mut Vec<(String, (i64, i64))>) {
+pub fn charts_as_pictures(drawing: &[u8]) -> Option<(Vec<u8>, Vec<ChartSize>)> {
+    fn walk(el: &mut XmlElement, out: &mut Vec<ChartSize>) {
         for c in &mut el.children {
             let XmlNode::Element(e) = c else { continue };
             if e.local() != "graphicFrame" {

@@ -333,6 +333,7 @@ export class DocController {
    */
   private dropText(e: PagePointer): void {
     const from = this.last?.selection;
+    const ranges = this.last?.ranges;
     if (!from) return;
     this.setPaste(null);
     const p = this.queue.then(async () => {
@@ -348,7 +349,13 @@ export class DocController {
             now: Date.now(),
           }),
         );
-        this.apply(await this.engine.command({ cmd: 'setSelection', selection: from }));
+        this.apply(
+          await this.engine.command(
+            ranges?.length
+              ? { cmd: 'selectRanges', ranges }
+              : { cmd: 'setSelection', selection: from },
+          ),
+        );
         return this.apply(
           await this.engine.command({ cmd: 'moveText', to: at.selection.focus, copy: !!e.ctrl }),
         );
@@ -669,6 +676,43 @@ export class DocController {
     return true;
   }
 
+  /** A Ctrl press on the main text, until it is known to be a click or a drag. */
+  private ctrlPress: { at: PagePointer; copies: boolean; moved: boolean } | null = null;
+
+  /**
+   * Ctrl+click: a hyperlink is followed, other text selects its sentence. One step of the
+   * queue: a copy pressed right after sees the sentence selected.
+   */
+  private ctrlClick(e: PagePointer): void {
+    const at = { page: e.page, x: e.x, y: e.y };
+    this.setPaste(null);
+    const p = this.queue.then(async () => {
+      try {
+        const r = this.apply(
+          await this.engine.command({
+            cmd: 'click',
+            ...at,
+            extend: false,
+            count: 1,
+            now: Date.now(),
+          }),
+        );
+        const link = r.format.link;
+        if (link && this.onFollowLink) {
+          this.onFollowLink(link);
+          return r;
+        }
+        return this.apply(
+          await this.engine.command({ cmd: 'selectSentence', ...at, now: Date.now() }),
+        );
+      } catch (err) {
+        this.onError(err);
+        return null;
+      }
+    });
+    this.queue = p;
+  }
+
   pointer(e: PagePointer): void {
     const armed = this.drawArmed;
     if (armed?.cmd === 'select') {
@@ -786,6 +830,31 @@ export class DocController {
       this.textDrag = { moved: false };
       return;
     }
+    // Ctrl: a drag from the selection copies it, a drag elsewhere selects more text; a click
+    // is decided when the button comes up.
+    if (e.type === 'down' && e.count === 1 && e.ctrl && !e.shift && !e.alt) {
+      this.ctrlPress = { at: e, copies: this.inSelection(e), moved: false };
+      return;
+    }
+    if (this.ctrlPress) {
+      const p = this.ctrlPress;
+      if (e.type === 'drag') {
+        if (!p.moved && Math.hypot(e.x - p.at.x, e.y - p.at.y) < 2) return;
+        if (!p.moved && !p.copies) {
+          this.setPaste(null);
+          void this.run({ cmd: 'addRange', page: p.at.page, x: p.at.x, y: p.at.y });
+        }
+        p.moved = true;
+        if (!p.copies) this.drag({ cmd: 'dragTo', page: e.page, x: e.x, y: e.y });
+        return;
+      }
+      this.ctrlPress = null;
+      if (e.type === 'up') {
+        if (!p.moved) this.ctrlClick(p.at);
+        else if (p.copies) this.dropText({ ...e, ctrl: true });
+        return;
+      }
+    }
     if (this.textDrag) {
       if (e.type === 'drag') {
         this.textDrag.moved = true;
@@ -824,38 +893,6 @@ export class DocController {
         return;
       }
       this.blockDrag = false;
-    }
-    if (e.type === 'down' && e.ctrl && !e.shift && e.count === 1) {
-      // Ctrl+click: a hyperlink is followed, other text selects its sentence.
-      // One step of the queue: a copy pressed right after sees the sentence selected.
-      const at = { page: e.page, x: e.x, y: e.y };
-      this.setPaste(null);
-      const p = this.queue.then(async () => {
-        try {
-          const r = this.apply(
-            await this.engine.command({
-              cmd: 'click',
-              ...at,
-              extend: false,
-              count: 1,
-              now: Date.now(),
-            }),
-          );
-          const link = r.format.link;
-          if (link && this.onFollowLink) {
-            this.onFollowLink(link);
-            return r;
-          }
-          return this.apply(
-            await this.engine.command({ cmd: 'selectSentence', ...at, now: Date.now() }),
-          );
-        } catch (err) {
-          this.onError(err);
-          return null;
-        }
-      });
-      this.queue = p;
-      return;
     }
     if (e.type === 'down') {
       void this.run({

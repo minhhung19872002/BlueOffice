@@ -115,7 +115,7 @@ test('Select Objects picks what a dragged frame holds until Esc', async ({ page 
   await draw(page, [120, 120, 80, 60]);
   await draw(page, [120, 260, 80, 60]);
   await tab(page, 'Home').click();
-  await page.locator('[data-command="edit.selectMenu"]').first().click();
+  await page.getByTestId('edit.selectMenu-menu').click();
   await page.locator('[data-command="edit.selectObjects"]').click();
   const frames = page.getByTestId('object-frame');
   // A frame that holds only a part of a shape does not take it.
@@ -137,6 +137,44 @@ test('Select Objects picks what a dragged frame holds until Esc', async ({ page 
   await page.keyboard.press('Escape');
   await page.keyboard.insertText('Text');
   await expect(page.getByTestId('doc-a11y-mirror')).toContainText('Text');
+});
+
+test('Ctrl+drag selects several pieces of text that change together', async ({ page }) => {
+  await newDocument(page);
+  await page.keyboard.insertText('onetwothree');
+  await page.keyboard.press('Enter');
+  await page.keyboard.insertText('fourfivesix');
+  const caret = (await page.getByTestId('caret').boundingBox())!;
+  const [y1, y2] = [caret.y - caret.height / 2, caret.y + caret.height / 2];
+  // From the end of each line to the left over its last letters.
+  const swipe = async (y: number) => {
+    await page.mouse.move(caret.x + 2, y);
+    await page.mouse.down();
+    await page.mouse.move(caret.x - 8, y, { steps: 4 });
+    await page.mouse.move(caret.x - 22, y, { steps: 4 });
+    await page.mouse.up();
+  };
+  const text = page.getByTestId('doc-a11y-mirror');
+  await swipe(y1);
+  await page.keyboard.down('Control');
+  await swipe(y2);
+  await page.keyboard.up('Control');
+  // Delete takes both pieces; one undo brings both back.
+  await page.keyboard.press('Delete');
+  await expect(text).not.toContainText('onetwothree');
+  await expect(text).not.toContainText('fourfivesix');
+  await expect(text).toContainText('onetwo');
+  await expect(text).toContainText('fourfiv');
+  await page.keyboard.press('Control+z');
+  await expect(text).toContainText('onetwothree');
+  await expect(text).toContainText('fourfivesix');
+  // All text formatted alike, from the Select menu.
+  await page.mouse.click(caret.x - 30, y1);
+  await page.getByTestId('edit.selectMenu-menu').click();
+  await page.locator('[data-command="edit.selectSimilar"]').click();
+  await page.keyboard.press('Delete');
+  await expect(text).not.toContainText('one');
+  await expect(text).not.toContainText('four');
 });
 
 test('Ctrl+Home scrolls to the top of the first page', async ({ page }) => {

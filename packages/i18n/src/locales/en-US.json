@@ -531,7 +531,8 @@
       "dictate": "Dictate",
       "dictatePause": "Pause or resume dictation",
       "dictateStop": "Stop dictation",
-      "selectObjects": "Select Objects"
+      "selectObjects": "Select Objects",
+      "selectSimilar": "Select text with similar formatting"
     },
     "format": {
       "autoFormat": "AutoFormat now",
@@ -19751,7 +19752,8 @@
       "finishGroup": "Finish",
       "finish": "Finish & Merge"
     },
-    "selectObjects": "Select Objects"
+    "selectObjects": "Select Objects",
+    "selectSimilar": "Select All Text With Similar Formatting"
   },
   "sheetConnections": {
     "title": "Existing Connections",

@@ -1024,6 +1024,12 @@ export type EditCommand =
   | { cmd: 'dragTo'; page: number; x: number; y: number }
   | { cmd: 'selectSentence'; page: number; x: number; y: number }
   /** Block (column) selection: Alt+drag (`extend` while dragging), Ctrl+Shift+F8 + arrows. */
+  /** Select more text besides the selection (Ctrl+drag); `dragTo` extends the new range. */
+  | { cmd: 'addRange'; page: number; x: number; y: number }
+  /** Several ranges of the main text; typing goes to the last one. */
+  | { cmd: 'selectRanges'; ranges: Selection[] }
+  /** Select all text formatted like the text at the selection. */
+  | { cmd: 'selectSimilar' }
   | { cmd: 'blockSelect'; page: number; x: number; y: number; extend?: boolean }
   | { cmd: 'blockMove'; motion: Motion }
   | { cmd: 'blockClear' }
@@ -1707,6 +1713,8 @@ export interface EditResult {
   chartGallery?: import('./chartDesign').ChartGallery;
   info: DocInfo;
   selection: Selection;
+  /** Every selected range in document order, when there are several. */
+  ranges?: Selection[];
   caret: CaretRect | null;
   rects: SelRect[];
   /** Pages whose display list changed. */

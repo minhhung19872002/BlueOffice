@@ -2357,6 +2357,12 @@ function EditorInner({
       isEnabled: hasDoc,
       run: () => run({ cmd: 'selectAll' }),
     });
+    // All text with the formatting of the text at the selection.
+    r.register({
+      id: 'edit.selectSimilar',
+      isEnabled: hasDoc,
+      run: () => run({ cmd: 'selectSimilar' }),
+    });
     // Select Objects: the pointer picks drawing objects until Esc.
     r.register({
       id: 'edit.selectObjects',
@@ -5933,6 +5939,7 @@ function EditorInner({
                   <SquareDashedMousePointer size={SMALL} />,
                 ),
                 item('edit.selectObjects', 'docRibbon.selectObjects', null),
+                item('edit.selectSimilar', 'docRibbon.selectSimilar', null),
                 item('layout.selectionPane', 'docRibbon.selectionPane', null),
               ],
             },

@@ -531,7 +531,8 @@
       "dictate": "Đọc chính tả",
       "dictatePause": "Tạm dừng hoặc tiếp tục đọc chính tả",
       "dictateStop": "Dừng đọc chính tả",
-      "selectObjects": "Chọn đối tượng"
+      "selectObjects": "Chọn đối tượng",
+      "selectSimilar": "Chọn văn bản cùng định dạng"
     },
     "format": {
       "autoFormat": "Tự định dạng ngay",
@@ -19751,7 +19752,8 @@
       "finishGroup": "Hoàn tất",
       "finish": "Hoàn tất và trộn"
     },
-    "selectObjects": "Chọn đối tượng"
+    "selectObjects": "Chọn đối tượng",
+    "selectSimilar": "Chọn mọi văn bản cùng định dạng"
   },
   "sheetConnections": {
     "title": "Kết nối hiện có",

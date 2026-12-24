@@ -560,7 +560,7 @@ function newSlide(c: RibbonContext): RibbonItem {
 }
 
 /** Shapes ▾: a gallery that arms the pointer with a shape. */
-function shapesMenu(c: RibbonContext): RibbonItem {
+export function shapesMenu(c: RibbonContext): RibbonItem {
   const { t, item } = c;
   const label = t('commands.insert.shapes');
   const items = SHAPE_TILES.map((s) => ({
@@ -611,7 +611,7 @@ function arrangeMenu(c: RibbonContext): RibbonItem {
 }
 
 const noGallery: GalleryLoader = () => Promise.resolve(null);
-const noPalette: PaletteLoader = () => Promise.resolve(null);
+export const noPalette: PaletteLoader = () => Promise.resolve(null);
 
 /** Quick Styles ▾: the shape styles of the theme. */
 function quickStylesMenu(c: RibbonContext): RibbonItem {

@@ -19,6 +19,14 @@ export {
   type ChartDraft,
 } from './chart/ChartDialog';
 export {
+  SelectDataDialog,
+  chartSourceOf,
+  draftOf,
+  type ChartDataDraft,
+  type ChartDataInfo,
+  type ChartSourceChoice,
+} from './chart/SelectData';
+export {
   SaveChartTemplateDialog,
   chartDesignGroups,
   chartDesignLabels,

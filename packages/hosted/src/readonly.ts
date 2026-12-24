@@ -113,6 +113,7 @@ export const SLIDE_READ_COMMANDS: ReadonlySet<string> = new Set([
   'show',
   // Chart Design previews (CORE-CHART-007).
   'chartGallery',
+  'chartSource',
   // Diagram layout thumbnails and the node under a point (CORE-SMART-004).
   'smartArtPreviews',
   'smartArtNodeAt',

@@ -496,11 +496,13 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `sheet.chart.colors` | Bluestar — tự vẽ (`custom.tsx` ColorChartColors) |
 | `sheet.chart.delete` | Bluestar — tự vẽ (`custom.tsx` ColorChartDelete) |
 | `sheet.chart.edit` | Bluestar — tự vẽ (`custom.tsx` ColorChartEdit) |
+| `sheet.chart.editData` | Bluestar — tự vẽ (`custom.tsx` ColorChartEditData) |
 | `sheet.chart.exportTemplate` | Bluestar — tự vẽ (`custom.tsx` ColorChartExportTemplate) |
 | `sheet.chart.format` | Bluestar — tự vẽ (`custom.tsx` ColorChartFormat) |
 | `sheet.chart.importTemplate` | Bluestar — tự vẽ (`custom.tsx` ColorChartImportTemplate) |
 | `sheet.chart.move` | Bluestar — tự vẽ (`custom.tsx` ColorChartMove) |
 | `sheet.chart.quickLayout` | Bluestar — tự vẽ (`custom.tsx` ColorChartLayout) |
+| `sheet.chart.refreshData` | Bluestar — tự vẽ (`custom.tsx` ColorChartRefreshData) |
 | `sheet.chart.saveTemplate` | Bluestar — tự vẽ (`custom.tsx` ColorChartSaveTemplate) |
 | `sheet.chart.selectData` | Bluestar — tự vẽ (`custom.tsx` ColorChartSelectData) |
 | `sheet.chart.styles` | Bluestar — tự vẽ (`custom.tsx` ColorChartStyles) |

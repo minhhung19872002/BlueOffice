@@ -174,6 +174,21 @@ pub fn style_format(id: &str, base: &ChartFormat) -> Option<ChartFormat> {
     Some(f)
 }
 
+/// The style whose look `f` has, whatever was changed on its areas and gridlines since.
+#[must_use]
+pub fn style_of(f: &ChartFormat) -> Option<&'static str> {
+    STYLES.iter().copied().find(|id| {
+        style_format(id, f).is_some_and(|s| {
+            s.series_fill == f.series_fill
+                && s.outline == f.outline
+                && s.outline_w == f.outline_w
+                && s.text_color == f.text_color
+                && s.axis_line == f.axis_line
+                && s.title_bold == f.title_bold
+        })
+    })
+}
+
 /// The theme accents of a workbook (§20.1.6.2 clrScheme; [`DEFAULT_ACCENTS`] when absent).
 #[must_use]
 pub fn theme_accents(wb: &Workbook) -> [u32; 6] {

@@ -19130,6 +19130,7 @@
     "value": "Value"
   },
   "chartSource": {
+    "labelRange": "Label range",
     "selectTitle": "Select Data Source",
     "range": "Chart data range",
     "manyRanges": "The series come from several ranges. A range typed here replaces them all.",
@@ -19674,6 +19675,21 @@
     }
   },
   "slideObject": {
+    "selectData": "Select Data",
+    "refreshData": "Refresh Data",
+    "resetStyle": "Reset to Match Style",
+    "insertShapes": "Insert Shapes",
+    "textFill": "Text Fill",
+    "automatic": "Automatic",
+    "shadow": "Shadow",
+    "noShadow": "No shadow",
+    "look": {
+      "line": "Outline, accent {{n}}",
+      "fill": "Fill, accent {{n}}",
+      "light": "Light fill, accent {{n}}",
+      "text": "Text in accent {{n}}",
+      "textDark": "Text in the text color"
+    },
     "chartDesign": "Chart Design",
     "format": "Format",
     "sizeOptions": "Size and position",

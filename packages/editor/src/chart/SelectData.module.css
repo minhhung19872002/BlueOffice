@@ -1,0 +1,80 @@
+/* Select Data dialog. */
+.form {
+  display: grid;
+  gap: 10px;
+}
+
+.field {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+
+.form input,
+.form select {
+  min-height: 26px;
+  box-sizing: border-box;
+  padding: 3px 6px;
+  border: 1px solid var(--bo-border, #d7dde7);
+  border-radius: 3px;
+  background: var(--bo-surface, #ffffff);
+  color: inherit;
+  font: inherit;
+}
+
+.form button {
+  min-height: 24px;
+}
+
+.switch {
+  text-align: center;
+}
+
+.lists {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+}
+
+.series {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: start;
+  gap: 8px;
+  margin: 0;
+  padding: 8px;
+  border: 1px solid var(--bo-border, #d7dde7);
+  border-radius: 4px;
+}
+
+.series > .field {
+  grid-column: 1 / -1;
+}
+
+.tools {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.labels {
+  grid-column: 1 / -1;
+  height: 112px;
+  margin: 0;
+  padding: 4px 6px;
+  overflow: auto;
+  border: 1px solid var(--bo-border, #d7dde7);
+  border-radius: 3px;
+  list-style: none;
+}
+
+.hint {
+  margin: 0;
+  color: var(--bo-text-secondary, #57606a);
+}
+
+.error {
+  margin: 8px 0 0;
+  color: var(--bo-danger, #b42318);
+}

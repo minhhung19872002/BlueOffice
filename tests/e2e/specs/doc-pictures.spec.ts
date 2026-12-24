@@ -57,7 +57,8 @@ test('BlueDoc: SVG picture, click to select, convert to shapes', async ({ page }
   await expect(page.getByTestId('caret')).toBeVisible();
   const chooser = page.waitForEvent('filechooser');
   await page.getByRole('tab', { name: 'Chèn', exact: true }).click();
-  await page.locator('[data-command="insert.image"]').first().click();
+  await page.getByTestId('insert.image-menu').click();
+  await page.locator('[data-command="insert.image"]').click();
   await (await chooser).setFiles(file);
   const pictureTab = page.getByRole('tab', { name: 'Định dạng ảnh', exact: true });
   await expect(pictureTab).toBeVisible();

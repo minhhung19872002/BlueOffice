@@ -124,6 +124,7 @@ export function tableDesignTab(c: DocRibbonContext, tools: DocTableTools): Ribbo
               <StyleStrip
                 label={t('tableStyles.label')}
                 testId="table-styles"
+                tall
                 choices={looks}
                 current={look.preset}
                 count={6}

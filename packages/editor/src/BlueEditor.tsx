@@ -146,6 +146,7 @@ import {
   FilePlus,
   FileText,
   Film,
+  Focus,
   FolderOpen,
   Image,
   Italic,
@@ -190,7 +191,6 @@ import {
   Underline,
   Undo2,
   X,
-  SpellCheck2,
   Sigma,
   TextCursorInput,
   History,
@@ -206,7 +206,6 @@ import {
   Globe,
   PenLine,
   Bookmark,
-  Mic,
   Network,
   ChartArea,
   ChartBar,
@@ -1779,6 +1778,8 @@ function EditorInner({
     return () => window.removeEventListener('keydown', off, true);
   }, [borderPainter]);
 
+  /** Find was asked for: the search box of the navigation pane takes the keyboard once. */
+  const [searchFocus, setSearchFocus] = useState(false);
   const restoreHere = useCallback(
     async (copy: RecoveryCopy) => {
       const kept = await slots.read(copy.id);
@@ -2354,8 +2355,20 @@ function EditorInner({
       },
     });
     r.register({
+      // The results in the navigation pane, as desktop word processors; with the tools hidden
+      // there is no pane.
       id: 'edit.find',
       shortcut: 'Ctrl+F',
+      isEnabled: hasDoc,
+      run: (s) => {
+        if (s.focusMode) return store.setState({ panel: 'find' });
+        store.setState({ navPane: 'results' });
+        setSearchFocus(true);
+      },
+    });
+    // Match case, whole words, wildcards, special characters.
+    r.register({
+      id: 'edit.advancedFind',
       isEnabled: hasDoc,
       run: () => store.setState({ panel: 'find' }),
     });
@@ -5823,28 +5836,34 @@ function EditorInner({
           label: t('ribbon.groups.editing'),
           smallColumns: true,
           items: [
-            // Find, Replace and Select with their names, as desktop word processors show them;
-            // Go To stays on Ctrl+G and in Find a command.
-            sl('edit.find', 'commands.edit.find', <Search size={SMALL} />),
+            // Find ▾, Replace and Select ▾ with their names, as desktop word processors show them.
+            {
+              ...sl('edit.find', 'commands.edit.find', <Search size={SMALL} />),
+              menu: [
+                item('edit.find', 'commands.edit.find', <Search size={SMALL} />),
+                item('edit.advancedFind', 'docRibbon.advancedFind', null),
+                item('edit.goTo', 'docRibbon.goTo', null),
+              ],
+            },
             sl('edit.replace', 'commands.edit.replace', <Replace size={SMALL} />),
-            sl(
-              'edit.selectAll',
-              'commands.edit.selectAll',
-              <SquareDashedMousePointer size={SMALL} />,
-            ),
-          ],
-        },
-        {
-          id: 'voice',
-          label: t('ribbon.groups.speech'),
-          items: [item('edit.dictate', 'commands.edit.dictate', <Mic size={ICON} />)],
-        },
-        // Editor: spelling and grammar of the whole document (also in Review › Proofing).
-        {
-          id: 'homeEditor',
-          label: t('ribbon.groups.homeEditor'),
-          items: [
-            item('review.spellingDialog', 'commands.review.editor', <SpellCheck2 size={ICON} />),
+            {
+              ...sl(
+                'edit.selectMenu',
+                'docRibbon.select',
+                <SquareDashedMousePointer size={SMALL} />,
+              ),
+              iconName: 'edit.selectAll',
+              enabled: !noDoc,
+              menuOnly: true,
+              menu: [
+                item(
+                  'edit.selectAll',
+                  'docRibbon.selectAll',
+                  <SquareDashedMousePointer size={SMALL} />,
+                ),
+                item('layout.selectionPane', 'docRibbon.selectionPane', null),
+              ],
+            },
           ],
         },
       ],
@@ -5933,7 +5952,13 @@ function EditorInner({
           items: [
             {
               ...item('insert.image', 'docRibbon.pictures', <Image size={ICON} />),
-              menu: [item('insert.image', 'docRibbon.thisDevice', null)],
+              menuOnly: true,
+              menu: [
+                {
+                  ...item('insert.image', 'docRibbon.thisDevice', null),
+                  menuHeading: t('docRibbon.insertPictureFrom'),
+                },
+              ],
             },
             {
               ...custom('insert.shapes', <ShapesMenu disabled={noDoc} onPick={insertShape} />),
@@ -6296,6 +6321,8 @@ function EditorInner({
           embedded
           tab={state.navPane}
           onTab={(navPane) => store.setState({ navPane })}
+          searchFocus={searchFocus}
+          onSearchFocused={() => setSearchFocus(false)}
           outline={state.outline}
           caretPara={state.edit?.selection.focus.p}
           page={state.page}
@@ -8239,6 +8266,20 @@ function EditorInner({
                   backend: platform.engine.backend === 'wasm' ? 'WASM' : 'native',
                 })}
               </span>
+              {state.doc && statusBar.shown('viewButtons') && (
+                <StatusButtons
+                  label={t('commands.view.focus')}
+                  testId="status-focus"
+                  buttons={[
+                    {
+                      id: 'focus',
+                      label: t('commands.view.focus'),
+                      icon: <Focus size={14} />,
+                      onClick: () => void registry.execute('view.focus', state),
+                    },
+                  ]}
+                />
+              )}
               {state.doc && statusBar.shown('viewButtons') && (
                 <StatusButtons
                   label={t('statusBar.views')}

@@ -183,7 +183,7 @@ fn full_check_reading_order_and_alternate_text() {
     );
     assert!(r
         .iter()
-        .any(|r| r.starts_with("Check by hand | Colours have")));
+        .any(|r| r.starts_with("Check by hand | Colors have")));
     // One category only.
     w.form8
         .last_mut()

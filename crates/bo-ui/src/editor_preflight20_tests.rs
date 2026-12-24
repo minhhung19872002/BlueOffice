@@ -98,11 +98,11 @@ fn profiles_unfold_and_the_search_finds_them() {
     w.preflight20_after_input();
     assert_eq!(
         tree(&mut w),
-        ["PDF analysis", "List colour spaces and spot colours"]
+        ["PDF analysis", "List color spaces and spot colors"]
     );
     // Analyze waits for a profile; repairs are only shown where there are any.
     assert!(!button(&mut w, "analyze20"));
-    line(&mut w, "List colour", false);
+    line(&mut w, "List color", false);
     assert!(!button(&mut w, "fix20"));
     assert!(button(&mut w, "analyze20"));
     assert!(tree(&mut w).iter().any(|t| t.starts_with("Information (")));

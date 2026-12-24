@@ -55,6 +55,8 @@ pub(crate) enum Dlg12 {
     Stamp(bool),
     /// Manage Stamps.
     ManageStamps,
+    /// Insert Into File (`editor_menus26`).
+    Into26,
     /// Rights-management servers are not set up.
     Rms,
 }
@@ -750,6 +752,7 @@ impl EditorWindow {
                 }
                 self.refresh_selection12();
             }
+            Dlg12::Into26 => self.into26_ok(f),
             Dlg12::Rms | Dlg12::ManageStamps => {}
             Dlg12::Stamp(dynamic) => self.create12_ok(f, *dynamic),
             Dlg12::Output => {

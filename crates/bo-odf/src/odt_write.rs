@@ -6,7 +6,8 @@ use crate::units::{fmt_num, fmt_pt};
 use crate::{Result, MIME_ODT};
 use bo_model::{
     Alignment, Block, Border, Borders, Document, LineSpacing, PageSetup, ParaProps, RunContent,
-    RunProps, StyleKind, Table, TableWidth, Underline,
+    RunProps, StyleKind, TabAlign, TabLeader, TabStop, Table, TableWidth, ThemeFonts, Underline,
+    VertAlign,
 };
 use std::collections::HashMap;
 
@@ -24,6 +25,7 @@ pub(crate) const XMLNS: &str = concat!(
     r#"xmlns:dc="http://purl.org/dc/elements/1.1/" "#,
     r#"xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0" "#,
     r#"xmlns:xlink="http://www.w3.org/1999/xlink" "#,
+    r#"xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0" "#,
     r#"office:version="1.3""#
 );
 
@@ -67,6 +69,20 @@ fn para_attrs(p: &ParaProps) -> String {
         }
         None => {}
     }
+    // §17.6: fo:keep-with-next, fo:keep-together (ECMA-376 Part 1, §17.3.1.15, §17.3.1.14)
+    for (name, v) in [
+        ("fo:keep-with-next", p.keep_next),
+        ("fo:keep-together", p.keep_lines),
+    ] {
+        if let Some(v) = v {
+            let v = if v { "always" } else { "auto" };
+            a.push_str(&format!(r#" {name}="{v}""#));
+        }
+    }
+    if let Some(c) = p.contextual_spacing {
+        // ECMA-376 Part 1, §17.3.1.9 contextualSpacing; ODF 1.3 has no attribute of its own.
+        a.push_str(&format!(r#" loext:contextual-spacing="{c}""#));
+    }
     if let Some(b) = p.page_break_before {
         // §20.186 fo:break-before
         a.push_str(if b {
@@ -97,6 +113,65 @@ fn para_attrs(p: &ParaProps) -> String {
         a.push_str(r#" style:join-border="true""#);
     }
     a
+}
+
+/// `p`'s tab stops as ODF counts them: from the paragraph's indent, not from the margin.
+fn relative_tabs(p: &ParaProps) -> Vec<TabStop> {
+    let left = p.indent_left.unwrap_or_default();
+    p.tabs
+        .iter()
+        .flatten()
+        .filter(|t| !matches!(t.align, TabAlign::Clear | TabAlign::Bar))
+        .map(|t| TabStop {
+            pos: bo_model::Twips(t.pos.0 - left.0),
+            ..*t
+        })
+        .collect()
+}
+
+/// The [`relative_tabs`] of `eff` when they are not those of the style below it.
+fn written_tabs(eff: &ParaProps, base: &ParaProps) -> Option<Vec<TabStop>> {
+    let (tabs, of_base) = (relative_tabs(eff), relative_tabs(base));
+    (tabs != of_base).then_some(tabs)
+}
+
+/// `style:tab-stops` (ODF 1.3 Part 3, §17.7, §17.8) of [`written_tabs`]: they replace all the
+/// tab stops of the parent style.
+fn tab_stops(tabs: Option<&Vec<TabStop>>) -> String {
+    let Some(tabs) = tabs else {
+        return String::new();
+    };
+    let mut out = String::from("<style:tab-stops>");
+    for t in tabs {
+        let kind = match t.align {
+            TabAlign::Center => r#" style:type="center""#,
+            TabAlign::Right => r#" style:type="right""#,
+            TabAlign::Decimal => r#" style:type="char" style:char=".""#,
+            TabAlign::Left | TabAlign::Bar | TabAlign::Clear => "",
+        };
+        let leader = match t.leader {
+            TabLeader::None => "",
+            TabLeader::Dot => r#" style:leader-style="dotted" style:leader-text=".""#,
+            TabLeader::Hyphen => r#" style:leader-style="dash" style:leader-text="-""#,
+            TabLeader::Underscore => r#" style:leader-style="solid" style:leader-text="_""#,
+        };
+        out.push_str(&format!(
+            r#"<style:tab-stop style:position="{}"{kind}{leader}/>"#,
+            fmt_pt(t.pos)
+        ));
+    }
+    out.push_str("</style:tab-stops>");
+    out
+}
+
+/// The Latin font `r` is drawn with: ODF has no theme, a theme font (ECMA-376 Part 1,
+/// §17.3.2.26, §17.18.96) is written with its real name.
+fn real_font(r: &RunProps, fonts: &ThemeFonts) -> Option<String> {
+    r.theme_ascii
+        .as_deref()
+        .and_then(|t| fonts.resolve(t))
+        .map(str::to_owned)
+        .or_else(|| r.font.clone())
 }
 
 /// Attributes of `style:text-properties` (ODF 1.3 Part 3, §17.10).
@@ -149,6 +224,18 @@ fn text_attrs(r: &RunProps) -> String {
         } else {
             r#" style:text-line-through-style="none""#
         });
+    }
+    if let Some(v) = r.vert_align {
+        // §20.394 style:text-position: the shift and the size of the raised or lowered text
+        a.push_str(match v {
+            VertAlign::Superscript => r#" style:text-position="super 66%""#,
+            VertAlign::Subscript => r#" style:text-position="sub 66%""#,
+            VertAlign::Baseline => r#" style:text-position="0% 100%""#,
+        });
+    }
+    if let Some(c) = r.highlight.or(r.shading) {
+        // §20.175 fo:background-color
+        a.push_str(&format!(r##" fo:background-color="#{}""##, c.to_hex()));
     }
     if let Some(c) = r.color {
         // §20.180 fo:color
@@ -1147,6 +1234,8 @@ fn write_inline(
 
 #[derive(Hash, PartialEq, Eq, Clone)]
 struct ParaKey {
+    /// Common style the automatic one is based on (`None`: "Standard").
+    style: Option<String>,
     props: ParaProps,
     master: Option<String>,
     break_after: bool,
@@ -1159,9 +1248,114 @@ struct ParaKey {
 /// Deepest table nesting written (deeper tables are left out).
 const MAX_TABLE_DEPTH: usize = 16;
 
+/// ODF names of the document's paragraph styles (id → `style:name`, a
+/// `styleName`; ODF 1.3 Part 3, §16.2 and §19): the default style is "Standard", headings are "Heading_20_1"…, characters a
+/// name cannot have are `_hex_` like other producers write them.
+fn style_names(doc: &Document) -> HashMap<String, String> {
+    let mut names = HashMap::new();
+    let mut used: std::collections::HashSet<String> = ["Standard".to_owned()].into();
+    for s in doc
+        .styles
+        .styles
+        .iter()
+        .filter(|s| s.kind == StyleKind::Paragraph)
+    {
+        if s.is_default && !names.values().any(|n| n == "Standard") {
+            names.insert(s.id.clone(), "Standard".to_owned());
+            continue;
+        }
+        let mut name = String::new();
+        for c in crate::styles::display_name(&s.name).chars() {
+            if c.is_alphabetic() || (!name.is_empty() && (c.is_alphanumeric() || c == '-')) {
+                name.push(c);
+            } else {
+                name.push_str(&format!("_{:x}_", u32::from(c)));
+            }
+        }
+        // Automatic styles are letters and a number (P1, MT2…): a style of that form gets
+        // another name, as does a second style with the same name.
+        let auto = name
+            .trim_start_matches(|c: char| c.is_ascii_alphabetic())
+            .chars()
+            .all(|c| c.is_ascii_digit());
+        if auto && name.ends_with(|c: char| c.is_ascii_digit()) {
+            name.push('_');
+        }
+        while name.is_empty() || !used.insert(name.clone()) {
+            name.push('_');
+        }
+        names.insert(s.id.clone(), name);
+    }
+    names
+}
+
+/// The document's paragraph styles as common styles (ODF 1.3 Part 3, §16.2 `style:style` in
+/// `office:styles`) with their own properties, parent and next style; "Standard" always.
+fn common_styles(doc: &Document, names: &HashMap<String, String>) -> String {
+    let mut out = String::new();
+    if !names.values().any(|n| n == "Standard") {
+        out.push_str(
+            r#"<style:style style:name="Standard" style:family="paragraph" style:class="text"/>"#,
+        );
+    }
+    for s in &doc.styles.styles {
+        let Some(name) = names.get(&s.id).filter(|_| s.kind == StyleKind::Paragraph) else {
+            continue;
+        };
+        let mut attrs = String::new();
+        let display = crate::styles::display_name(&s.name);
+        if name != "Standard" && display != *name {
+            attrs.push_str(&format!(r#" style:display-name="{}""#, escape(&display)));
+        }
+        let parent = s.based_on.as_ref().and_then(|id| names.get(id));
+        if let Some(p) = parent.filter(|p| *p != name) {
+            attrs.push_str(&format!(r#" style:parent-style-name="{}""#, escape(p)));
+        }
+        if let Some(n) = s.next.as_ref().and_then(|id| names.get(id)) {
+            attrs.push_str(&format!(r#" style:next-style-name="{}""#, escape(n)));
+        }
+        if let Some(n) = style_num(doc, s) {
+            // §19 style:list-style-name, style:list-level
+            attrs.push_str(&format!(
+                r#" style:list-style-name="L{}" style:list-level="{}""#,
+                n.num_id,
+                n.ilvl + 1
+            ));
+        }
+        if let Some(l) = s.ppr.outline_level.filter(|l| *l < 9) {
+            attrs.push_str(&format!(r#" style:default-outline-level="{}""#, l + 1));
+        }
+        let resolved = |id: Option<&String>| {
+            id.map(|id| doc.styles.resolve_paragraph(id).0)
+                .unwrap_or_default()
+                .inherit(&doc.default_para)
+        };
+        let tabs = written_tabs(&resolved(Some(&s.id)), &resolved(s.based_on.as_ref()));
+        let mut run = s.rpr.clone();
+        run.font = real_font(&s.rpr, &doc.theme_fonts);
+        out.push_str(&format!(
+            r#"<style:style style:name="{}" style:family="paragraph"{attrs}><style:paragraph-properties{}>{}</style:paragraph-properties><style:text-properties{}/></style:style>"#,
+            escape(name),
+            para_attrs(&s.ppr),
+            tab_stops(tabs.as_ref()),
+            text_attrs(&run)
+        ));
+    }
+    out
+}
+
+/// The list level the paragraph style `s` itself numbers its paragraphs with (§17.9.23).
+fn style_num(doc: &Document, s: &bo_model::Style) -> Option<bo_model::NumRef> {
+    let n = s.ppr.num.filter(|n| n.num_id != 0)?;
+    let n = doc.numbering.level_for_style(n, &s.id);
+    (s.kind == StyleKind::Paragraph && n.ilvl < 9 && doc.numbering.level(n).is_some()).then_some(n)
+}
+
 /// Automatic styles gathered while the body is written.
 struct Ctx<'a> {
     doc: &'a Document,
+    /// Paragraph style id → name of its common style.
+    style_names: HashMap<String, String>,
     para_styles: Vec<ParaKey>,
     para_index: HashMap<ParaKey, usize>,
     /// Master page → the page number its first page starts with (§20.322 style:page-number).
@@ -1186,6 +1380,8 @@ struct Ctx<'a> {
     /// `text:list-style` elements written.
     lists: String,
     list_styles: std::collections::HashSet<i32>,
+    /// Numbering instances of paragraph styles: their list styles are common ones.
+    common_lists: std::collections::HashSet<i32>,
     /// Lists already started (a later one with the same id continues their numbering).
     lists_used: std::collections::HashSet<i32>,
     /// The paragraph being written is in a list (its level's indents come from the list style).
@@ -1380,6 +1576,12 @@ impl Ctx<'_> {
         (num.num_id != 0 && num.ilvl < 9 && doc.numbering.level(num).is_some()).then_some(num)
     }
 
+    /// Name of the `text:list-style` of a numbering instance.
+    fn list_name(&self, num_id: i32) -> String {
+        let common = self.common_lists.contains(&num_id);
+        format!("{}L{num_id}", if common { "" } else { self.prefix })
+    }
+
     /// Opens the `text:list-item` of a paragraph at list level `n` (ODF 1.3 Part 3, §5.3.1
     /// text:list, §5.3.2 text:list-item: a level is a list nested in an item of the level
     /// above), writing the list style of `n.num_id` the first time.
@@ -1395,8 +1597,8 @@ impl Ctx<'_> {
             };
             self.lists_used.insert(n.num_id);
             out.push_str(&format!(
-                r#"<text:list text:style-name="{}L{}"{cont}>"#,
-                self.prefix, n.num_id
+                r#"<text:list text:style-name="{}"{cont}>"#,
+                self.list_name(n.num_id)
             ));
             list.num = Some(n.num_id);
             list.items.push(false);
@@ -1429,10 +1631,9 @@ impl Ctx<'_> {
 
     /// `text:list-style` (§16.30) of a numbering instance: one level style per defined level.
     fn list_style(&mut self, num_id: i32) {
-        if self.list_styles.contains(&num_id) {
+        if self.common_lists.contains(&num_id) || !self.list_styles.insert(num_id) {
             return;
         }
-        self.list_styles.insert(num_id);
         let doc = self.doc;
         let prefix = self.prefix;
         let mut xml = format!(r#"<text:list-style style:name="{prefix}L{num_id}">"#);
@@ -1450,7 +1651,7 @@ impl Ctx<'_> {
             if let Some(id) = &level.pstyle {
                 label = label.inherit(&doc.styles.resolve_paragraph(id).1);
             }
-            let mut label = written_run(&label, &RunProps::default());
+            let mut label = written_run(&label, &RunProps::default(), &doc.theme_fonts);
             if level.format == bo_model::NumFormat::Bullet {
                 label.font = None;
             }
@@ -1514,8 +1715,8 @@ impl Ctx<'_> {
 
     /// A paragraph with its effective formatting (ECMA-376 Part 1, §17.7.2: document
     /// defaults, the table style's, the paragraph style's, the list level's, then direct
-    /// formatting) written where it differs from the defaults: ODF readers do not know the
-    /// source's styles.
+    /// formatting) written where it differs from its named style (the common style that is the
+    /// parent of the automatic one).
     fn paragraph(
         &mut self,
         out: &mut String,
@@ -1548,12 +1749,20 @@ impl Ctx<'_> {
         let level = num
             .filter(|n| n.num_id != 0)
             .and_then(|n| doc.numbering.level(n));
-        // Indents a list level sets come from its list style (written with the list).
-        let mut defaults = doc.default_para.clone();
+        // Indents a list level sets come from its list style (written with the list), unless
+        // the named style has its own: which of the two wins differs between readers.
+        let mut defaults = style_para.inherit(&doc.default_para);
         if let Some(level) = level {
             eff = level.ppr.inherit(&eff);
             if self.list_open {
+                let of_style = style_para.clone();
                 defaults = level.ppr.inherit(&defaults);
+                if of_style.indent_left.is_some() {
+                    defaults.indent_left = None;
+                }
+                if of_style.indent_first_line.is_some() {
+                    defaults.indent_first_line = None;
+                }
             }
         }
         let eff = p.props.inherit(&eff);
@@ -1570,7 +1779,7 @@ impl Ctx<'_> {
                 if let Some(id) = &r.props.style {
                     rp = doc.styles.resolve_character(id).inherit(&rp);
                 }
-                let mut props = written_run(&r.props.inherit(&rp), &doc.default_run);
+                let mut props = written_run(&r.props.inherit(&rp), &run_base, &doc.theme_fonts);
                 props.link.clone_from(&r.props.link);
                 props.ins.clone_from(&r.props.ins);
                 props.del.clone_from(&r.props.del);
@@ -1581,6 +1790,14 @@ impl Ctx<'_> {
             })
             .collect();
         let mut written = written_para(&eff, &defaults);
+        // The tab stop of a list level is in its list style.
+        let of_style = style_para.inherit(&doc.default_para);
+        let own_tabs = ParaProps {
+            tabs: p.props.inherit(&of_style).tabs,
+            indent_left: eff.indent_left,
+            ..ParaProps::default()
+        };
+        written.tabs = written_tabs(&own_tabs, &of_style);
         if self.prefix.is_empty() && (self.lines_off || eff.suppress_line_numbers == Some(true)) {
             written.suppress_line_numbers = Some(true);
         }
@@ -1604,6 +1821,12 @@ impl Ctx<'_> {
             )
         });
         let key = ParaKey {
+            style: p
+                .props
+                .style
+                .as_ref()
+                .and_then(|id| self.style_names.get(id))
+                .cloned(),
             props: written,
             line_number,
             drop_cap,
@@ -1633,8 +1856,15 @@ impl Ctx<'_> {
                 self.text_order.push(key);
             }
         }
+        // §5.1.2 text:h (a paragraph with an outline level), §5.1.3 text:p
+        let (tag, level) = eff
+            .outline_level
+            .filter(|l| *l < 9)
+            .map_or(("p", String::new()), |l| {
+                ("h", format!(r#" text:outline-level="{}""#, l + 1))
+            });
         out.push_str(&format!(
-            r#"<text:p text:style-name="{}P{}">"#,
+            r#"<text:{tag} text:style-name="{}P{}"{level}>"#,
             self.prefix,
             idx + 1
         ));
@@ -1763,7 +1993,7 @@ impl Ctx<'_> {
                 changes: &changes,
             },
         );
-        out.push_str("</text:p>");
+        out.push_str(&format!("</text:{tag}>"));
     }
 
     /// Change marks of a paragraph's runs (§5.5.7–§5.5.9): `text:change-start` /
@@ -2263,6 +2493,12 @@ fn written_para(eff: &ParaProps, base: &ParaProps) -> ParaProps {
             eff.page_break_before.as_ref(),
             base.page_break_before.as_ref(),
         ),
+        keep_next: own(eff.keep_next.as_ref(), base.keep_next.as_ref()),
+        keep_lines: own(eff.keep_lines.as_ref(), base.keep_lines.as_ref()),
+        contextual_spacing: own(
+            eff.contextual_spacing.as_ref(),
+            base.contextual_spacing.as_ref(),
+        ),
         shading: own(eff.shading.as_ref(), base.shading.as_ref()),
         borders: own(eff.borders.as_ref(), base.borders.as_ref()),
         ..ParaProps::default()
@@ -2270,9 +2506,15 @@ fn written_para(eff: &ParaProps, base: &ParaProps) -> ParaProps {
 }
 
 /// The run properties the ODT writer writes (`text_attrs`) where `eff` differs from `base`.
-fn written_run(eff: &RunProps, base: &RunProps) -> RunProps {
+fn written_run(eff: &RunProps, base: &RunProps, fonts: &ThemeFonts) -> RunProps {
     RunProps {
-        font: own(eff.font.as_ref(), base.font.as_ref()),
+        font: own(
+            real_font(eff, fonts).as_ref(),
+            real_font(base, fonts).as_ref(),
+        ),
+        vert_align: own(eff.vert_align.as_ref(), base.vert_align.as_ref()),
+        highlight: own(eff.highlight.as_ref(), base.highlight.as_ref()),
+        shading: own(eff.shading.as_ref(), base.shading.as_ref()),
         size: own(eff.size.as_ref(), base.size.as_ref()),
         bold: own(eff.bold.as_ref(), base.bold.as_ref()),
         italic: own(eff.italic.as_ref(), base.italic.as_ref()),
@@ -2313,6 +2555,7 @@ impl<'a> Ctx<'a> {
     fn new(doc: &'a Document, prefix: &'static str) -> Self {
         Ctx {
             doc,
+            style_names: style_names(doc),
             para_styles: Vec::new(),
             para_index: HashMap::new(),
             page_numbers: HashMap::new(),
@@ -2333,6 +2576,12 @@ impl<'a> Ctx<'a> {
             page_text_width: 0,
             lists: String::new(),
             list_styles: std::collections::HashSet::new(),
+            common_lists: doc
+                .styles
+                .styles
+                .iter()
+                .filter_map(|s| Some(style_num(doc, s)?.num_id))
+                .collect(),
             lists_used: std::collections::HashSet::new(),
             list_open: false,
             prefix,
@@ -2365,13 +2614,12 @@ impl<'a> Ctx<'a> {
                 attrs.push_str(r#" fo:break-after="page""#);
             }
             out.push_str(&format!(
-                r#"<style:style style:name="{}P{}" style:family="paragraph" style:parent-style-name="Standard"{master}><style:paragraph-properties{attrs}{}</style:style>"#,
+                r#"<style:style style:name="{}P{}" style:family="paragraph" style:parent-style-name="{}"{master}><style:paragraph-properties{attrs}>{}{}</style:paragraph-properties></style:style>"#,
                 self.prefix,
                 i + 1,
-                k.drop_cap.as_ref().map_or_else(
-                    || "/>".to_owned(),
-                    |d| format!(">{d}</style:paragraph-properties>")
-                )
+                escape(k.style.as_deref().unwrap_or("Standard")),
+                tab_stops(k.props.tabs.as_ref()),
+                k.drop_cap.as_deref().unwrap_or_default()
             ));
         }
         for (i, r) in self.text_order.iter().enumerate() {
@@ -2404,7 +2652,24 @@ impl<'a> Ctx<'a> {
 /// Serialize `doc` as an `.odt` package.
 pub fn write_odt(doc: &Document) -> Result<Vec<u8>> {
     let mut ctx = Ctx::new(doc, "");
-    ctx.add_font(doc.default_run.font.as_ref());
+    let mut default_run = doc.default_run.clone();
+    default_run.font = real_font(&default_run, &doc.theme_fonts);
+    ctx.add_font(default_run.font.as_ref());
+    for s in &doc.styles.styles {
+        if s.kind == StyleKind::Paragraph {
+            ctx.add_font(real_font(&s.rpr, &doc.theme_fonts).as_ref());
+        }
+    }
+    // List styles of paragraph styles, written among the common styles.
+    let mut common = Ctx::new(doc, "");
+    let mut ids: Vec<i32> = common.common_lists.drain().collect();
+    ids.sort_unstable();
+    for id in ids {
+        common.list_style(id);
+    }
+    for f in &common.fonts {
+        ctx.add_font(Some(f));
+    }
     let mut body = String::new();
     let mut section_styles = String::new();
     let line_numbers = doc.sections.iter().find_map(|s| s.line_numbers);
@@ -2530,9 +2795,12 @@ pub fn write_odt(doc: &Document) -> Result<Vec<u8>> {
         format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-styles {XMLNS}>");
     styles.push_str(&font_decls(&fonts));
     styles.push_str(&format!(
-        r#"<office:styles><style:default-style style:family="paragraph"><style:paragraph-properties{}/><style:text-properties{}/></style:default-style><style:style style:name="Standard" style:family="paragraph" style:class="text"/>{}{}</office:styles>"#,
+        r#"<office:styles><style:default-style style:family="paragraph"><style:paragraph-properties{}>{}</style:paragraph-properties><style:text-properties{}/></style:default-style>{}{}{}{}</office:styles>"#,
         para_attrs(&doc.default_para),
-        text_attrs(&doc.default_run),
+        tab_stops(written_tabs(&doc.default_para, &ParaProps::default()).as_ref()),
+        text_attrs(&default_run),
+        common.lists,
+        common_styles(doc, &ctx.style_names),
         notes_configuration("footnote", &sections[0].footnote_pr.over(&doc.footnote_pr)),
         notes_configuration("endnote", &sections[0].endnote_pr.over(&doc.endnote_pr)),
     ));
@@ -3007,18 +3275,19 @@ mod tests {
         let Some(Block::Paragraph(h)) = back.sections[0].blocks.first() else {
             panic!("paragraph expected");
         };
-        assert_eq!(h.props.space_before, Some(Twips(240)));
+        // What the named style sets stays in the style.
         assert_eq!(
-            h.props.space_after, None,
-            "the default 8 pt stays in the default style"
+            h.props,
+            ParaProps {
+                style: Some("Heading1".into()),
+                ..ParaProps::default()
+            }
         );
-        assert_eq!(
-            h.runs[0].props,
-            rp(|r| {
-                r.bold = Some(true);
-                r.size = Some(HalfPoints(32));
-            })
-        );
+        assert_eq!(h.runs[0].props, RunProps::default());
+        let style = back.style("Heading1").expect("heading 1 is kept");
+        assert_eq!(style.name, "heading 1");
+        assert_eq!(style.ppr.space_before, Some(Twips(240)));
+        assert_eq!(style.rpr.size, Some(HalfPoints(32)));
         assert_eq!(h.runs[1].props.italic, Some(true));
         let Some(Block::Table(t)) = back.sections[0].blocks.get(1) else {
             panic!("table expected");
@@ -3028,6 +3297,191 @@ mod tests {
         };
         // The table style's paragraph spacing reaches its cells.
         assert_eq!(p.props.space_after, Some(Twips(0)));
+    }
+
+    #[test]
+    fn named_paragraph_styles_round_trip() {
+        use bo_model::{Style, StyleKind};
+        let style = |id: &str, name: &str, f: &dyn Fn(&mut Style)| {
+            let mut s = Style::new(id, name, StyleKind::Paragraph);
+            s.based_on = Some("Normal".into());
+            s.quick = true;
+            f(&mut s);
+            s
+        };
+        let mut doc = Document::default();
+        doc.styles.styles = vec![
+            style("Normal", "Normal", &|s| {
+                s.based_on = None;
+                s.is_default = true;
+                s.ppr.space_after = Some(Twips(160));
+            }),
+            style("Title", "Title", &|s| s.rpr.size = Some(HalfPoints(56))),
+            style("Heading1", "heading 1", &|s| {
+                s.next = Some("Normal".into());
+                s.ppr.outline_level = Some(0);
+                s.ppr.keep_next = Some(true);
+                s.rpr.bold = Some(true);
+            }),
+            style("Heading9", "heading 9", &|s| {
+                s.based_on = Some("Heading1".into());
+                s.ppr.outline_level = Some(8);
+            }),
+            style("ListBullet", "List Bullet", &|s| {
+                s.ppr.indent_left = Some(Twips(360));
+            }),
+            style("ListNumber", "List Number", &|_| {}),
+            // Custom styles; one is named like an automatic style.
+            style("KiuNghnh", "Kiểu Nghị định", &|s| {
+                s.custom = true;
+                s.rpr.italic = Some(true);
+            }),
+            style("P1", "P1", &|s| {
+                s.custom = true;
+                s.ppr.align = Some(Alignment::Center);
+            }),
+        ];
+        let para = |id: Option<&str>, f: &dyn Fn(&mut ParaProps, &mut RunProps)| {
+            let (mut p, mut r) = (ParaProps::default(), RunProps::default());
+            p.style = id.map(str::to_owned);
+            f(&mut p, &mut r);
+            Block::Paragraph(Paragraph::new(p, vec![Run::text("chữ", r)]))
+        };
+        let mut blocks: Vec<Block> = doc
+            .styles
+            .styles
+            .iter()
+            .map(|s| para((!s.is_default).then_some(s.id.as_str()), &|_, _| {}))
+            .collect();
+        // Direct formatting over a style, and turning the style's bold off.
+        blocks.push(para(Some("Heading1"), &|p, r| {
+            p.align = Some(Alignment::Right);
+            p.space_after = Some(Twips(0));
+            r.bold = Some(false);
+        }));
+        // A heading level without a heading style.
+        blocks.push(para(None, &|p, _| p.outline_level = Some(2)));
+        doc.sections = vec![Section {
+            blocks,
+            ..Section::default()
+        }];
+        let bytes = write_odt(&doc).unwrap();
+        let back = read_odt(&bytes).unwrap();
+        assert_eq!(back.styles.styles, doc.styles.styles);
+        assert_eq!(back.sections, doc.sections);
+        // A second trip changes nothing more.
+        assert_eq!(read_odt(&write_odt(&back).unwrap()).unwrap(), back);
+    }
+
+    /// What a named style sets beyond the basics: theme fonts under their real names, raised
+    /// text, highlight, tab stops, spacing between its own paragraphs and its list.
+    #[test]
+    fn fonts_tabs_lists_and_positions_of_styles_round_trip() {
+        use bo_model::{AbstractNum, Level, Num, NumFormat, NumRef, Numbering, Style};
+        let tab = |pos: i32, align: TabAlign, leader: TabLeader| TabStop {
+            pos: Twips(pos),
+            align,
+            leader,
+        };
+        let mut doc = Document::default();
+        doc.theme_fonts.minor_latin = "Calibri".into();
+        doc.theme_fonts.major_latin = "Cambria".into();
+        doc.default_run.theme_ascii = Some("minorHAnsi".into());
+        let mut normal = Style::new("Normal", "Normal", StyleKind::Paragraph);
+        normal.is_default = true;
+        normal.quick = true;
+        let mut entry = Style::new("Entry", "Entry", StyleKind::Paragraph);
+        entry.based_on = Some("Normal".into());
+        entry.custom = true;
+        entry.quick = true;
+        entry.ppr.indent_left = Some(Twips(720));
+        entry.ppr.contextual_spacing = Some(true);
+        entry.ppr.tabs = Some(vec![
+            tab(2880, TabAlign::Center, TabLeader::None),
+            tab(9000, TabAlign::Right, TabLeader::Dot),
+        ]);
+        entry.rpr.theme_ascii = Some("majorHAnsi".into());
+        let mut numbered = Style::new("ListNumber", "List Number", StyleKind::Paragraph);
+        numbered.based_on = Some("Normal".into());
+        numbered.quick = true;
+        numbered.ppr.num = Some(NumRef { num_id: 4, ilvl: 0 });
+        doc.styles.styles = vec![normal, entry, numbered];
+        doc.numbering = Numbering {
+            abstracts: vec![AbstractNum {
+                id: 4,
+                levels: vec![Level {
+                    ilvl: 0,
+                    start: 1,
+                    format: NumFormat::Decimal,
+                    text: "%1.".into(),
+                    align: Alignment::Left,
+                    ppr: ParaProps {
+                        indent_left: Some(Twips(360)),
+                        indent_first_line: Some(Twips(-360)),
+                        ..ParaProps::default()
+                    },
+                    rpr: RunProps::default(),
+                    restart: None,
+                    suffix: "tab".into(),
+                    pstyle: Some("ListNumber".into()),
+                    is_lgl: false,
+                }],
+            }],
+            nums: vec![Num {
+                id: 4,
+                abstract_id: 4,
+                start_overrides: vec![],
+            }],
+        };
+        let para = |id: Option<&str>, f: &dyn Fn(&mut ParaProps)| {
+            let mut p = ParaProps {
+                style: id.map(str::to_owned),
+                ..ParaProps::default()
+            };
+            f(&mut p);
+            let runs = vec![
+                Run::text("H", RunProps::default()),
+                Run::text("2", rp(|r| r.vert_align = Some(VertAlign::Subscript))),
+                Run::text("O", rp(|r| r.vert_align = Some(VertAlign::Superscript))),
+                Run::text(
+                    "vàng",
+                    rp(|r| r.highlight = Color::from_highlight("yellow")),
+                ),
+                Run::text("nền", rp(|r| r.shading = Color::from_hex("DDEEFF"))),
+            ];
+            Block::Paragraph(Paragraph::new(p, runs))
+        };
+        doc.sections = vec![Section {
+            blocks: vec![
+                para(None, &|_| {}),
+                para(Some("Entry"), &|_| {}),
+                // The style's stops stay where they are when the paragraph has its own indent.
+                para(Some("Entry"), &|p| p.indent_left = Some(Twips(1440))),
+                para(Some("Entry"), &|p| {
+                    p.tabs = Some(vec![
+                        tab(2880, TabAlign::Clear, TabLeader::None),
+                        tab(5000, TabAlign::Decimal, TabLeader::Underscore),
+                    ]);
+                    p.contextual_spacing = Some(false);
+                }),
+                para(Some("ListNumber"), &|_| {}),
+                para(Some("ListNumber"), &|p| {
+                    p.num = Some(NumRef { num_id: 0, ilvl: 0 });
+                }),
+                para(Some("ListNumber"), &|_| {}),
+                para(None, &|p| p.num = Some(NumRef { num_id: 4, ilvl: 0 })),
+            ],
+            ..Section::default()
+        }];
+        let back = read_odt(&write_odt(&doc).unwrap()).unwrap();
+        // ODF has no theme: the names the fonts stand for.
+        doc.default_run = rp(|r| r.font = Some("Calibri".into()));
+        doc.styles.styles[1].rpr = rp(|r| r.font = Some("Cambria".into()));
+        assert_eq!(back.default_run, doc.default_run);
+        assert_eq!(back.styles.styles, doc.styles.styles);
+        assert_eq!(back.numbering, doc.numbering);
+        assert_eq!(back.sections, doc.sections);
+        assert_eq!(read_odt(&write_odt(&back).unwrap()).unwrap(), back);
     }
 
     #[test]

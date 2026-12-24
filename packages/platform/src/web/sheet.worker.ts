@@ -83,6 +83,8 @@ function dispatch(e: WasmSheet, method: SheetMethod, a: unknown[]): unknown {
       return parse(e.collabLocal());
     case 'collabApply':
       return parse(e.collabApply(s(a[0])));
+    case 'collabSync':
+      return parse(e.collabSync(Boolean(a[0]), Boolean(a[1]), Boolean(a[2])));
     case 'collabStop':
       e.collabStop();
       return null;

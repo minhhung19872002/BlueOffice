@@ -315,3 +315,35 @@ fn the_editor_closes_over_preflight_and_other_dialogs_flash() {
     assert!(!w.form8.is_empty());
     assert!(w.close_requested());
 }
+
+/// Round 26: the Start page takes its own group only, and each group lists its own documents.
+#[test]
+fn the_start_page_stays_in_its_group_and_each_group_has_a_list() {
+    let mut w = reader(&["one.pdf", "two.pdf", "three.pdf"]);
+    w.run_command("tab25.vertical", &Fixed);
+    texts(&mut w);
+    let list = |w: &mut ReaderWindow, id: &str| {
+        let r = w.control_rect(id).expect("list");
+        click(w, r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+        let v = w.menu_labels9();
+        w.handle(Input::Key(Key::Escape, Mods::default()), &Fixed);
+        v
+    };
+    assert_eq!(list(&mut w, "menu.docTabs18"), ["one.pdf", "two.pdf"]);
+    assert_eq!(list(&mut w, "menu.docTabs26b"), ["three.pdf"]);
+    let right = w.doc_area();
+    let start = w.doc_tab_rects9().0;
+    click(&mut w, start[0] + 6.0, start[1] + 10.0);
+    let shown = texts(&mut w);
+    assert!(has(&shown, "Recent Files"), "{shown:?}");
+    assert!(w.grouped25() && w.lead26() == 0);
+    assert_eq!(
+        w.idle_tabs25().len(),
+        1,
+        "the other group still shows its document"
+    );
+    // A press in the other group goes to its document.
+    click(&mut w, right[0] + right[2] / 2.0, right[1] + right[3] / 2.0);
+    assert_eq!(w.doc_area(), right);
+    assert!(!has(&texts(&mut w), "Recent Files"));
+}

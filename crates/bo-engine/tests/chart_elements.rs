@@ -142,7 +142,8 @@ fn sheet_axis_labels_trendline_and_error_bars() {
     for want in [
         "<c:logBase val=\"10\"/>",
         "<c:max val=\"1000\"/>",
-        "<c:minorGridlines/>",
+        // With the line a new chart has.
+        "<c:minorGridlines>",
         "<c:numFmt formatCode=\"#,##0\" sourceLinked=\"0\"/>",
         "<c:trendlineType val=\"poly\"/><c:order val=\"2\"/>",
         "<c:dispRSqr val=\"1\"/><c:dispEq val=\"1\"/>",
@@ -234,12 +235,9 @@ fn sheet_series_on_the_secondary_axis() {
     assert_eq!(c.plots.len(), 2);
     assert!(!c.plots[0].secondary && c.plots[1].secondary);
     // The colours the series had as the first and second of the chart.
-    let rgb = |i: usize| {
-        let bo_render::Rgba(r, g, b, _) = bo_sheet::chart::PALETTE[i];
-        ChartColor::Rgb(u32::from(r) << 16 | u32::from(g) << 8 | u32::from(b))
-    };
-    assert_eq!(c.plots[0].series[0].fill, Some(rgb(0)));
-    assert_eq!(c.plots[1].series[0].fill, Some(rgb(1)));
+    let accent = |n: usize| ChartColor::Scheme(format!("accent{n}"));
+    assert_eq!(c.plots[0].series[0].fill, Some(accent(1)));
+    assert_eq!(c.plots[1].series[0].fill, Some(accent(2)));
     elements(
         &mut e,
         &json!({ "axes": { "val2": { "min": 0, "max": 1000, "majorUnit": 250, "title": "Năm 2025" } } }),

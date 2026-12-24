@@ -396,3 +396,71 @@ fn missing_mincho_falls_back_to_an_installed_cjk_face() {
         fm.info(f).family
     );
 }
+
+/// A character neither the text's font nor the bundled ones have is drawn with an installed
+/// font: only the file that has it is loaded, after the bundled fonts, and it does not change
+/// what a family name resolves to.
+#[test]
+fn missing_glyphs_come_from_an_installed_font() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts");
+    let read = |f: &str| std::fs::read(dir.join(f)).unwrap();
+    let file = |f: &str, family: &str| bo_text::SystemFontFile {
+        path: dir.join(f),
+        families: vec![family.into()],
+    };
+    let mut fm = FontManager::new();
+    fm.add_font(read("Caladea-Regular.ttf"));
+    let caladea = fm.resolve("Cambria", false, false).unwrap();
+    // Nothing installed: the text's own face, as before.
+    assert_eq!(fm.itemize(caladea, "a\u{1ebf}b"), vec![(0..5, caladea)]);
+    let n = fm.len();
+    fm.set_system_fonts(bo_text::SystemFontIndex::from_files([
+        file("Caladea-Bold.ttf", "Segoe UI Symbol"),
+        file("Carlito-Regular.ttf", "Zz Other"),
+    ]));
+    let items = fm.itemize(caladea, "a\u{1ebf}b");
+    assert_eq!(fm.len(), n + 1, "one file loaded");
+    let found = items[1].1;
+    assert_eq!(fm.info(found).family, "Carlito");
+    assert_eq!(items, vec![(0..1, caladea), (1..4, found), (4..5, caladea)]);
+    // A joiner stays with the character before it.
+    assert_eq!(fm.itemize(caladea, "\u{1ebf}\u{200d}\u{1ebf}").len(), 1);
+    // Unknown everywhere, or private use: the text's own face, nothing more loaded.
+    for text in ["\u{10FFFF}", "\u{E123}", "\u{1F600}"] {
+        assert_eq!(fm.itemize(caladea, text)[0].1, caladea);
+    }
+    assert_eq!(fm.len(), n + 1);
+    // Asking for the family by name still loads it as a font of its own.
+    let named = fm.resolve("Zz Other", false, false).unwrap();
+    assert_ne!(named, found);
+    assert_eq!(fm.info(named).family, "Carlito");
+}
+
+/// The characters of the owner's sample on this machine's fonts.
+#[test]
+#[ignore = "depends on the installed fonts"]
+fn emoji_and_small_forms_on_this_machine() {
+    let mut fm = manager();
+    fm.set_system_fonts(bo_text::SystemFontIndex::scan(
+        &bo_text::SystemFontIndex::default_dirs(),
+    ));
+    let f = fm.resolve("Times New Roman", false, false).unwrap();
+    for text in [
+        "\u{fe59}",
+        "\u{fe5a}",
+        "\u{1f600}",
+        "\u{1f469}\u{200d}\u{1f4bb}",
+    ] {
+        let t = std::time::Instant::now();
+        let items = fm.itemize(f, text);
+        let took = t.elapsed();
+        let glyphs = fm.shape(items[0].1, text);
+        println!(
+            "{text}: {} {} glyphs, {took:?}",
+            fm.info(items[0].1).family,
+            glyphs.len()
+        );
+        assert!(glyphs.iter().all(|g| g.glyph_id != 0));
+        assert!(!fm.outline(items[0].1, glyphs[0].glyph_id).is_empty());
+    }
+}

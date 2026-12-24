@@ -31,6 +31,7 @@ mod ods_validation;
 mod odt_read;
 mod odt_write;
 mod package;
+mod styles;
 mod units;
 
 pub use address::{a1_to_odf_ranges, odf_ranges, odf_to_a1_ranges};
@@ -107,6 +108,8 @@ pub mod ns {
     pub const OFFICE: &str = "urn:oasis:names:tc:opendocument:xmlns:office:1.0";
     /// `style:` namespace.
     pub const STYLE: &str = "urn:oasis:names:tc:opendocument:xmlns:style:1.0";
+    /// `loext:` namespace: extensions of ODF 1.3 readers and writers agree on.
+    pub const LOEXT: &str = "urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0";
     /// `text:` namespace.
     pub const TEXT: &str = "urn:oasis:names:tc:opendocument:xmlns:text:1.0";
     /// `table:` namespace.

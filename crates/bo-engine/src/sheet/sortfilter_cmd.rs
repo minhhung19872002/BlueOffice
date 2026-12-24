@@ -233,6 +233,9 @@ impl SheetEngine {
                     af.range.last,
                 );
                 if !keys.is_empty() && data.first.row <= data.last.row {
+                    if !bo_sheet::merged::sortable(&wb.sheets[sheet], &data, false) {
+                        return Err(crate::EngineError::Sheet(super::MERGED_SIZE.into()));
+                    }
                     bo_sheet::sort::sort_lines(wb, sheet, data, &keys, false, false, adj);
                     state.range = data;
                     for c in &mut state.conditions {

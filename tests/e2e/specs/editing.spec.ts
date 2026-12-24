@@ -57,7 +57,7 @@ test('types Vietnamese, bolds it, saves .docx and reopens it', async ({ page }) 
   await page.mouse.click(box.x + box.width * 0.2, box.y + box.height * 0.08);
   await expect(bold).toHaveAttribute('aria-pressed', 'true');
   // Find the text.
-  await page.keyboard.press('Control+f');
+  await page.keyboard.press('Control+h');
   await page.getByTestId('find-query').fill('việt');
   await page.getByTestId('find-query').press('Enter');
   await expect(page.getByTestId('find-message')).toHaveText('1 kết quả');

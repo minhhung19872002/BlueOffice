@@ -150,7 +150,7 @@ describe('slicer and timeline helpers', () => {
     expect(TIMELINE_STYLE_NAMES).toHaveLength(12);
     expect(frameStyleLabel('SlicerStyleLight3', t)).toBe('Light 3');
     expect(frameStyleLabel('TimeSlicerStyleDark6', t)).toBe('Dark 6');
-    expect(frameStyleLabel('SlicerStyleOther2', t)).toBe('Grey 2');
+    expect(frameStyleLabel('SlicerStyleOther2', t)).toBe('Gray 2');
     expect(frameStyleLabel('My style', t)).toBe('My style');
   });
 

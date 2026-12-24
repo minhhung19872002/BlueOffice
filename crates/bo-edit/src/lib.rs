@@ -190,11 +190,21 @@ pub enum CaseMode {
     Cycle,
 }
 
-/// One character in `mode` (a character that maps to several keeps the first; the text keeps
-/// its length in characters so its formatting stays in place).
+/// One character in `mode` (a character that maps to several, as ß, stays as it is; the text
+/// keeps its length in characters so its formatting stays in place).
 fn case_char(ch: char, mode: CaseMode, word_start: bool, sentence_start: bool) -> char {
-    let up = |c: char| c.to_uppercase().next().unwrap_or(c);
-    let low = |c: char| c.to_lowercase().next().unwrap_or(c);
+    let one = |to: (Option<char>, Option<char>), c| match to {
+        (Some(x), None) => x,
+        _ => c,
+    };
+    let up = |c: char| {
+        let mut u = c.to_uppercase();
+        one((u.next(), u.next()), c)
+    };
+    let low = |c: char| {
+        let mut l = c.to_lowercase();
+        one((l.next(), l.next()), c)
+    };
     let upper = match mode {
         CaseMode::Upper => true,
         CaseMode::Lower | CaseMode::Cycle => false,
@@ -4736,9 +4746,14 @@ impl Session {
 
     /// Paragraphs of the selection (sliced at its ends).
     pub fn selected_blocks(&self) -> Vec<Block> {
+        self.blocks_of(self.selection)
+    }
+
+    /// The content of a range of the body, as [`Self::selected_blocks`].
+    pub fn blocks_of(&self, range: Selection) -> Vec<Block> {
         let paths = body_paragraphs(&self.doc);
         let mut out = Vec::new();
-        for (id, s, e) in self.selected_ranges(self.selection) {
+        for (id, s, e) in self.selected_ranges(range) {
             let Some(p) = paths.get(id).and_then(|path| para_at(&self.doc, path)) else {
                 continue;
             };

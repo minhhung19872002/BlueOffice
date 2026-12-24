@@ -784,6 +784,15 @@ fn change_case_cycles_and_keeps_the_selection() {
 }
 
 #[test]
+fn change_case_loses_no_letter() {
+    // ß has no single capital: it stays, as on the reference.
+    let mut s = Session::new(doc(&["straße"]));
+    select(&mut s, (0, 0), (0, "straße".len()));
+    s.change_case(CaseMode::Upper).unwrap();
+    assert_eq!(texts(&s)[0], "STRAßE");
+}
+
+#[test]
 fn sort_paragraphs_uses_vietnamese_order_and_undoes_in_one_step() {
     let mut s = Session::new(doc(&["đào", "dừa", "cam", "ăn", "an", "z"]));
     select(&mut s, (0, 0), (4, 2));

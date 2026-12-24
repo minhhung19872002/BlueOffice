@@ -169,7 +169,7 @@ import {
   Check,
   X,
 } from 'lucide-react';
-import { SplitPane } from './SplitPane';
+import { SplitBar, SplitPane } from './SplitPane';
 import {
   freezeFromSplit,
   splitAtCell,
@@ -180,6 +180,7 @@ import {
 import { recordSheetHost, ScriptPane, ScriptRecorder, sheetScriptHost } from '@blueoffice/script';
 import { sheetSelection, useAddins } from '@blueoffice/addins';
 import {
+  Fragment,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -2057,8 +2058,8 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
   const [shapePane, setShapePane] = useState(false);
   const [shapeAlt, setShapeAlt] = useState(false);
   const [shapePictures] = useState(() => new PictureActionsHub());
-  /** Page Layout › Selection Pane. */
   const [wordArtHub] = useState(() => new WordArtHub());
+  /** Page Layout › Selection Pane. */
   const [objectsOpen, setObjectsOpen] = useState(false);
   /** Charts, pictures or shapes may be over the cells: only the engine knows what is hit. */
   const overCells = !!(info?.sheets[sheet]?.charts || info?.sheets[sheet]?.shapes);
@@ -2373,7 +2374,6 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [host, loadSeq],
   );
-  // Chart Design gallery of the selected chart (previews follow the edits).
   // WordArt gallery of the Insert tab, in the theme colours of the open workbook.
   const loadWordArt = useCallback(
     async () => {
@@ -2389,6 +2389,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [host, loadSeq],
   );
+  // Chart Design gallery of the selected chart (previews follow the edits).
   const loadGallery = useChartGallery(host, sheet, chart, revision);
   const goToRange = useCallback((to: SheetGoTo) => {
     setSheet(to.sheet);
@@ -3439,6 +3440,12 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         setStatus(t('windows.splitUnfroze'));
       }
       const { row, col } = s.selection.active;
+      if (viewMode === 'pageLayout') {
+        // The pages split in the middle, the second pane at the active cell.
+        const middle = { orientation: 'horizontal', ratio: 0.5, scroll: { x: 0, y: 0 } } as const;
+        setSplit({ ...middle, cell: { row, col }, zoom });
+        return;
+      }
       const [rect, origin] = await Promise.all([
         host.rangeRect(view, row, col, row, col),
         host.rangeRect({ ...view, scrollX: 0, scrollY: 0 }, 0, 0, 0, 0),
@@ -3453,7 +3460,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         }),
       );
     },
-    [split, host, info, exec, view, zoom, t],
+    [split, host, info, exec, view, viewMode, zoom, t],
   );
   // Another sheet or workbook: the split belonged to the one shown before.
   const splitScope = `${loadSeq}:${sheet}`;
@@ -4175,7 +4182,10 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       has,
     );
     // Macro source of the open file, read-only (CORE-VBA-002); VBA is never run.
-    add('script.viewMacros', async () => showMacros(), has);
+    // The macros are at hand while the window is hidden, too.
+    add('script.viewMacros', async () => showMacros(), {
+      isEnabled: (s) => s.hasWorkbook || windowHidden,
+    });
     // Macro recorder (CORE-SCRIPT-002): Stop opens the recorded script in the pane.
     add(
       'script.record',
@@ -4436,6 +4446,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         exec({ cmd: 'formatShapes', sheet: s.sheet, indexes: s.shapes, command }),
       hub: shapePictures,
       arm: setShapeArmed,
+      putWordArt: (style) => wordArtHub.put(style),
       togglePane: () => setShapePane((v) => !v),
       paneOpen: shapePane,
       altText: () => setShapeAlt(true),
@@ -4446,7 +4457,6 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         const f = await platform.files.openFile(['.png', '.jpg', '.jpeg', '.gif', '.bmp', '.svg']);
         if (!f) return;
         const { row, col } = s.selection.active;
-      putWordArt: (style) => wordArtHub.put(style),
         const r = await exec<{ index: number }>({
           cmd: 'putDrawing',
           sheet: s.sheet,
@@ -5152,7 +5162,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     add('window.arrangeAll', () => windowArrange(), seen);
     add('window.split', async (s) => toggleSplit(s), {
       isChecked: () => !!split,
-      isEnabled: (s) => s.hasWorkbook && viewMode !== 'pageLayout',
+      isEnabled: (s) => s.hasWorkbook,
     });
     add('window.hide', async () => windowHide(), { isEnabled: (s) => s.hasWorkbook });
     add('window.unhide', async () => windowUnhide(), { isEnabled: () => windowCanUnhide });
@@ -5278,6 +5288,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     trainingOpen,
     shapePane,
     shapePictures,
+    wordArtHub,
     activeField,
     barShown,
     clearShape,
@@ -5288,7 +5299,6 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     borderSel,
     applyLast,
     togglePainter,
-    wordArtHub,
     focusBox,
     decimal,
     deleteFrame,
@@ -7102,23 +7112,13 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     pickFile: pickPicture,
     fail,
     focusGrid: focusInput,
+    onSmartArt: (index) => {
+      selectShapes([]);
+      setSmartArt(index);
+      focusInput();
+    },
   });
 
-  const ribbonTabs: RibbonTab[] = useMemo(() => {
-    const item = ribbonItem;
-    const s = 16;
-    const b = ribbonButtons({ t, item });
-    /** The commands of a Home menu (Insert ▾, Merge ▾) under their menu names. */
-    const listed = (kind: string) =>
-      (COMMAND_MENUS[kind] ?? []).map(([id, label]) => item(id, t(label), null, 'small'));
-    // Desktop: New … Print are on the File screen, Save / Undo / Redo in the title bar.
-    const desktop = platform.kind === 'desktop';
-    const tabs: RibbonTab[] = [
-      {
-        id: 'home',
-        label: t('ribbon.tabs.home'),
-        groups: [
-          ...(desktop
   // A new WordArt goes to the middle of what is in view.
   useEffect(() => {
     wordArtHub.set(async (wordArt) => {
@@ -7137,6 +7137,21 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     });
   }, [wordArtHub, view, sheet, exec, t, selectShapes, focusInput]);
 
+  const ribbonTabs: RibbonTab[] = useMemo(() => {
+    const item = ribbonItem;
+    const s = 16;
+    const b = ribbonButtons({ t, item });
+    /** The commands of a Home menu (Insert ▾, Merge ▾) under their menu names. */
+    const listed = (kind: string) =>
+      (COMMAND_MENUS[kind] ?? []).map(([id, label]) => item(id, t(label), null, 'small'));
+    // Desktop: New … Print are on the File screen, Save / Undo / Redo in the title bar.
+    const desktop = platform.kind === 'desktop';
+    const tabs: RibbonTab[] = [
+      {
+        id: 'home',
+        label: t('ribbon.tabs.home'),
+        groups: [
+          ...(desktop
             ? []
             : [
                 {
@@ -7443,6 +7458,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         background,
         insertFunction,
         shapes: shapesDrop({ t, item }, 'large'),
+        wordArt: wordArtDrop({ t, item }, loadWordArt),
       }),
     ];
     // PivotTable contextual tabs while the active cell is in a pivot table.
@@ -7458,7 +7474,6 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
               if (activePivot) void renamePivotValue(activePivot, value, name);
             },
             run,
-        wordArt: wordArtDrop({ t, item }, loadWordArt),
           },
         ),
       );
@@ -7602,6 +7617,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     fileName,
     fail,
     loadTableStyles,
+    loadWordArt,
     loadPivotStyles,
     activeField,
     renamePivotValue,
@@ -7617,7 +7633,6 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     gridlinesShown,
     headingsShown,
     background,
-    loadWordArt,
     activePivot,
     insertFunction,
     smartApi,
@@ -8162,77 +8177,105 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         selectionRef={rangeA1(rangeOf(selection))}
       />
       <div
-        className={styles.workArea}
+        className={`${styles.workArea} ${windowHidden ? styles.windowHidden : ''}`}
         data-testid="sheet-work-area"
-        style={windowHidden ? { visibility: 'hidden' } : undefined}
       >
         {viewMode === 'pageLayout' && host && (
-          <PageLayoutView
-            host={host}
-            sheet={sheet}
-            revision={revision}
-            zoom={zoom}
-            exec={exec}
-            onCell={(row, col, extend) => {
-              // A click on another cell ends the edit on the page (Enter mode).
-              if (edit) void commit(single({ row, col }));
-              else if (extend) setSelection((s) => ({ ...s, focus: { row, col } }));
-              else setSelection(single({ row, col }));
-            }}
-            onHeading={(rows, index, extend) => {
-              const at = rows ? { row: index, col: 0 } : { row: 0, col: index };
-              const s = extend ? { ...selection, focus: at } : single(at);
-              const whole = rows ? wholeRows(s) : wholeColumns(s);
-              if (edit) void commit(whole);
-              else setSelection(whole);
-            }}
-            onCellDouble={(row, col) => {
-              // Double-click edits the cell in place, on the page.
-              const pos = { row, col };
-              setSelection(single(pos));
-              void host.cell(sheet, row, col).then((c) => {
-                const text = editableInput(c);
-                setEdit({ pos, text, inPlace: true, sheet });
-                setBarText(text);
-              });
-            }}
-            regionRef={pageLayoutRef}
-            ruler={rulerShown}
-            headings={headingsShown}
-            gridlines={gridlinesShown}
-            selection={pageSelection}
-            {...(pageEditor ? { editor: pageEditor } : {})}
-            onKeyDown={(e) => {
-              // Keys of the cell editor on a page are its own (they bubble up to here).
-              if (e.target !== e.currentTarget) return;
-              const c = registry.match(e);
-              if (c) {
-                e.preventDefault();
-                run(c.id);
-                return;
-              }
-              if (e.ctrlKey || e.metaKey || e.altKey || e.nativeEvent.isComposing) return;
-              // Typing on the page edits the selected cell (shown in the formula bar),
-              // F2 edits its content; arrows move the selection.
-              const arrows: Record<string, Direction> = {
-                ArrowUp: 'up',
-                ArrowDown: 'down',
-                ArrowLeft: 'left',
-                ArrowRight: 'right',
-              };
-              const dir = arrows[e.key];
-              if (dir) {
-                e.preventDefault();
-                setSelection((cur) => move(cur, dir, e.shiftKey, 1, hidden));
-              } else if (e.key.length === 1 || e.key === 'F2') {
-                // Typing on the page edits the selected cell in place (the editor is
-                // drawn over the cell on its page and takes the keys).
-                e.preventDefault();
-                void startEdit(true, e.key === 'F2' ? undefined : e.key);
-              }
-            }}
-            fail={fail}
-          />
+          <div className={styles.splitWrap} data-split={split?.orientation}>
+            {[false, true].map((second) => {
+              if (second && !split) return null;
+              const pane = (
+                <PageLayoutView
+                  host={host}
+                  sheet={sheet}
+                  revision={revision}
+                  zoom={zoom}
+                  exec={exec}
+                  onCell={(row, col, extend) => {
+                    // A click on another cell ends the edit on the page (Enter mode).
+                    if (edit) void commit(single({ row, col }));
+                    else if (extend) setSelection((s) => ({ ...s, focus: { row, col } }));
+                    else setSelection(single({ row, col }));
+                  }}
+                  onHeading={(rows, index, extend) => {
+                    const at = rows ? { row: index, col: 0 } : { row: 0, col: index };
+                    const s = extend ? { ...selection, focus: at } : single(at);
+                    const whole = rows ? wholeRows(s) : wholeColumns(s);
+                    if (edit) void commit(whole);
+                    else setSelection(whole);
+                  }}
+                  onCellDouble={(row, col) => {
+                    // Double-click edits the cell in place, on the page.
+                    const pos = { row, col };
+                    setSelection(single(pos));
+                    void host.cell(sheet, row, col).then((c) => {
+                      const text = editableInput(c);
+                      setEdit({ pos, text, inPlace: true, sheet });
+                      setBarText(text);
+                    });
+                  }}
+                  {...(second
+                    ? { start: split?.cell ?? selection.active }
+                    : { regionRef: pageLayoutRef })}
+                  ruler={rulerShown}
+                  headings={headingsShown}
+                  gridlines={gridlinesShown}
+                  selection={pageSelection}
+                  {...(pageEditor && !second ? { editor: pageEditor } : {})}
+                  onKeyDown={(e) => {
+                    // Keys of the cell editor on a page are its own (they bubble up to here).
+                    if (e.target !== e.currentTarget) return;
+                    const c = registry.match(e);
+                    if (c) {
+                      e.preventDefault();
+                      run(c.id);
+                      return;
+                    }
+                    if (e.ctrlKey || e.metaKey || e.altKey || e.nativeEvent.isComposing) return;
+                    // Typing on the page edits the selected cell (shown in the formula bar),
+                    // F2 edits its content; arrows move the selection.
+                    const arrows: Record<string, Direction> = {
+                      ArrowUp: 'up',
+                      ArrowDown: 'down',
+                      ArrowLeft: 'left',
+                      ArrowRight: 'right',
+                    };
+                    const dir = arrows[e.key];
+                    if (dir) {
+                      e.preventDefault();
+                      setSelection((cur) => move(cur, dir, e.shiftKey, 1, hidden));
+                    } else if (e.key.length === 1 || e.key === 'F2') {
+                      // Typing on the page edits the selected cell in place (the editor is
+                      // drawn over the cell on its page and takes the keys).
+                      e.preventDefault();
+                      void startEdit(true, e.key === 'F2' ? undefined : e.key);
+                    }
+                  }}
+                  fail={fail}
+                />
+              );
+              return (
+                <Fragment key={second ? 'second' : 'pages'}>
+                  {second && split && (
+                    <SplitBar
+                      split={split}
+                      label={t('windows.splitBar')}
+                      onChange={(c) => setSplit((cur) => cur && updateSplit(cur, c))}
+                      onRemove={() => setSplit(null)}
+                    />
+                  )}
+                  <div
+                    className={styles.splitPane}
+                    style={{
+                      flex: `${second ? 1 - (split?.ratio ?? 0) : (split?.ratio ?? 1)} 1 0`,
+                    }}
+                  >
+                    {pane}
+                  </div>
+                </Fragment>
+              );
+            })}
+          </div>
         )}
         {viewMode !== 'pageLayout' && outlineShown && summary?.outline && (
           <OutlineBar
@@ -9262,7 +9305,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
           focusApp={focusInput}
         />
       </div>
-      <div className={styles.tabs} style={windowHidden ? { visibility: 'hidden' } : undefined}>
+      <div className={`${styles.tabs} ${windowHidden ? styles.windowHidden : ''}`}>
         {/* Only tabs inside the tab list (WAI-ARIA tabs pattern); "add sheet" sits beside it. */}
         <div className={styles.tabList} role="tablist" aria-label={t('sheetEditor.tabs')}>
           {info?.sheets.map((s, i) =>

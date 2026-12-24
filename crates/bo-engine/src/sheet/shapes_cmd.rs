@@ -876,6 +876,35 @@ mod tests {
 
     // source: ECMA-376 Part 1, §20.1.8.55 srcRect, §20.1.9.18 prstGeom.
     #[test]
+    fn a_picture_becomes_a_captioned_diagram_in_one_step() {
+        let mut e = open(&file());
+        let before = list(&mut e);
+        let cmd = json!({
+            "cmd": "picturesToSmartArt", "sheet": 0, "indexes": [0],
+            "layout": "pictureStrip", "text": "[Text]",
+        });
+        let r: Value = serde_json::from_str(&e.exec_json(&cmd.to_string()).unwrap()).unwrap();
+        assert_eq!(r["smartArt"]["items"][0]["text"], "[Text]", "{r}");
+        assert!(r["smartArt"]["items"][0]["picture"].is_string(), "{r}");
+        // The picture is gone, the diagram is there.
+        assert_eq!(list(&mut e).len(), before.len());
+        // A shape is not a picture; a diagram is made of all or nothing.
+        let n = list(&mut e)
+            .iter()
+            .position(|o| o["object"] == "shape")
+            .unwrap();
+        let bad = json!({
+            "cmd": "picturesToSmartArt", "sheet": 0, "indexes": [n],
+            "layout": "picture", "text": "[Text]",
+        });
+        assert!(e.exec_json(&bad.to_string()).is_err());
+        assert_eq!(e.wb.as_deref().unwrap().sheets[0].diagrams.len(), 1);
+        assert!(e.undo().unwrap());
+        assert_eq!(list(&mut e), before);
+        assert!(e.wb.as_deref().unwrap().sheets[0].diagrams.is_empty());
+    }
+
+    #[test]
     fn a_picture_is_cropped_styled_and_drawn_with_an_effect() {
         let mut e = open(&file());
         // The menu of the artistic effects only reads: the picture as it is, then each effect.
@@ -977,35 +1006,6 @@ mod tests {
         assert!(drawn(&mut open(&saved)));
     }
 
-    #[test]
-    fn new_objects_are_put_over_the_cells() {
-        let mut e = open(&file());
-        let mut put = |more: Value| {
-            let mut c = json!({ "cmd": "putDrawing", "sheet": 0 });
-            for (k, v) in more.as_object().unwrap() {
-                c[k] = v.clone();
-            }
-            run(&mut e, &c)["index"].as_u64().unwrap()
-        };
-        let shape = json!({ "rect": [300, 40, 90, 60], "shape": "ellipse", "name": "Oval" });
-        assert_eq!(put(shape), 6);
-        let text = json!({ "rect": [300, 140, 90, 40], "shape": "textBox", "name": "TextBox",
-            "text": "Hi" });
-        assert_eq!(put(text), 7);
-        // Drawn from the lower left to the upper right.
-        let line = json!({ "rect": [100, 200, 50, -30], "shape": "lineArrow",
-            "name": "Straight Arrow Connector" });
-        assert_eq!(put(line), 8);
-        let all = list(&mut e);
-        let near = |v: &Value, r: [f64; 4]| {
-            assert!(
-                rect(v).iter().zip(r).all(|(a, b)| (a - b).abs() < 0.05),
-                "{v}"
-            );
-        };
-        // In the view the headings are to the left and above.
-        near(&all[6], [330.0, 55.0, 90.0, 60.0]);
-        near(&all[8], [130.0, 185.0, 50.0, 30.0]);
     // source: black-box: 54 pt, no box, as large as its text, in the middle of the view.
     #[test]
     fn word_art_is_put_in_the_middle_with_its_shadow_in_one_step() {
@@ -1051,6 +1051,35 @@ mod tests {
         assert_eq!(list(&mut e), before);
     }
 
+    #[test]
+    fn new_objects_are_put_over_the_cells() {
+        let mut e = open(&file());
+        let mut put = |more: Value| {
+            let mut c = json!({ "cmd": "putDrawing", "sheet": 0 });
+            for (k, v) in more.as_object().unwrap() {
+                c[k] = v.clone();
+            }
+            run(&mut e, &c)["index"].as_u64().unwrap()
+        };
+        let shape = json!({ "rect": [300, 40, 90, 60], "shape": "ellipse", "name": "Oval" });
+        assert_eq!(put(shape), 6);
+        let text = json!({ "rect": [300, 140, 90, 40], "shape": "textBox", "name": "TextBox",
+            "text": "Hi" });
+        assert_eq!(put(text), 7);
+        // Drawn from the lower left to the upper right.
+        let line = json!({ "rect": [100, 200, 50, -30], "shape": "lineArrow",
+            "name": "Straight Arrow Connector" });
+        assert_eq!(put(line), 8);
+        let all = list(&mut e);
+        let near = |v: &Value, r: [f64; 4]| {
+            assert!(
+                rect(v).iter().zip(r).all(|(a, b)| (a - b).abs() < 0.05),
+                "{v}"
+            );
+        };
+        // In the view the headings are to the left and above.
+        near(&all[6], [330.0, 55.0, 90.0, 60.0]);
+        near(&all[8], [130.0, 185.0, 50.0, 30.0]);
         assert_eq!(all[6]["name"], "Oval 9");
         assert_eq!(all[8]["object"], "line");
         assert_eq!(all[7]["takesText"], true);

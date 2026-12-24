@@ -115,7 +115,7 @@ test('a picture takes a style, a border and a size on Picture Format', async ({ 
     .toBe(1);
   await expect(tab(page, 'shapeFormat')).toHaveCount(0);
   await tab(page, 'pictureFormat').click();
-  await expect(page.locator('[data-testid^="picture.quickStyles-menu-strip-"]')).toHaveCount(5);
+  await expect(page.locator('[data-testid^="picture.quickStyles-menu-strip-"]')).toHaveCount(7);
   // Artistic Effects draws the picture with each effect.
   await menu(page, 'picture.artistic').click();
   await expect(
@@ -164,6 +164,15 @@ test('a picture takes a style, a border and a size on Picture Format', async ({ 
   await page.keyboard.press('Control+1');
   await expect(page.getByTestId('format-page-picture')).toBeVisible();
   await page.keyboard.press('Control+z');
+
+  // Picture Layout: a diagram with the picture and a place for its caption, one undo step.
+  await tab(page, 'pictureFormat').click();
+  await menu(page, 'picture.layout').click();
+  await page.locator('[data-picture-layout="pictureStrip"]').click();
+  await expect(page.getByTestId('smartart-selection')).toHaveCount(1);
+  await expect(tab(page, 'pictureFormat')).toHaveCount(0);
+  await page.keyboard.press('Control+z');
+  await expect(page.getByTestId('smartart-selection')).toHaveCount(0);
 
   // The pages have it too, not a grey stand-in.
   await tab(page, 'view').click();

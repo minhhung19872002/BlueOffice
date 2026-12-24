@@ -504,6 +504,7 @@ export function PageLayoutView({
   ruler = false,
   headings = false,
   gridlines = false,
+  start,
   fail,
 }: {
   host: SheetHost;
@@ -516,6 +517,8 @@ export function PageLayoutView({
   /** Column letters and row numbers. */
   headings?: boolean;
   gridlines?: boolean;
+  /** The lower or right pane of a split window: opens at this cell and stays where it is. */
+  start?: { row: number; col: number };
   onCell: (row: number, col: number, extend: boolean) => void;
   /** Double-click on a cell (edit it in place). */
   onCellDouble?: (row: number, col: number) => void;
@@ -589,7 +592,8 @@ export function PageLayoutView({
     onPage && cell
       ? [onPage.x + cell.x * scale, onPage.y + cell.y * scale, cell.w * scale, cell.h * scale]
       : null;
-  const goalKey = goal?.map(Math.round).join();
+  // A second pane stays where it is.
+  const goalKey = start ? undefined : goal?.map(Math.round).join();
   useEffect(() => {
     const el = scroller.current;
     if (!el || !goalKey) return;
@@ -599,6 +603,18 @@ export function PageLayoutView({
     if (y < el.scrollTop) el.scrollTop = y - EDGE;
     else if (y + h > el.scrollTop + el.clientHeight) el.scrollTop = y + h - el.clientHeight + EDGE;
   }, [goalKey]);
+
+  const started = useRef(false);
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el || !start || started.current || !placed.length) return;
+    started.current = true;
+    const { row, col } = start;
+    for (const p of placed) {
+      const b = partOf(p, { r0: row, r1: row, c0: col, c1: col });
+      if (b) el.scrollTo(p.x + b.x * scale - EDGE, p.y + b.y * scale - EDGE);
+    }
+  }, [start, placed, scale]);
 
   // The headings are those of the pages at the corner of the window.
   const corner =
@@ -676,7 +692,7 @@ export function PageLayoutView({
         ))}
       <div
         className={css.pages}
-        data-testid="page-layout-view"
+        data-testid={start ? 'page-layout-split' : 'page-layout-view'}
         role="region"
         aria-label={t('sheetViews.layoutView')}
         tabIndex={0}

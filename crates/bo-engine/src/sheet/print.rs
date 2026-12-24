@@ -22,6 +22,7 @@
 use super::{EngineError, Result, SheetEngine, ViewRequest, MAX_COLS, MAX_ROWS};
 use bo_model::sheet::{letters_to_col, CellRange, CellRef, RawAttr, Workbook, Worksheet};
 use bo_render::{Command, DisplayList, PageList, Paint, Rgba};
+use bo_sheet::geometry::SheetGeometry;
 use bo_sheet::headerfooter::{self as hf, HfAlign, HfBase, HfContext, HfFormat};
 use bo_sheet::render::{render_viewport, RenderOptions};
 use bo_sheet::viewport::Viewport;
@@ -444,7 +445,11 @@ fn print_areas(
             None => cr,
         });
     }
-    r.into_iter().collect()
+    // The pages start at A1 whatever is empty before the data (measured: a value in L3 alone is
+    // on the second of two pages).
+    r.map(|r| CellRange::new(CellRef::new(0, 0), r.last))
+        .into_iter()
+        .collect()
 }
 
 /// End of `span` grown by the next columns / rows while their total size stays within
@@ -546,19 +551,25 @@ fn black_and_white(commands: &mut [Command]) {
 }
 
 impl SheetEngine {
+    /// Rows and columns of `sheet` as the pages have them.
+    pub(super) fn print_geometry(&mut self, sheet: usize) -> Result<SheetGeometry> {
+        let g = self.geometry(sheet)?.clone();
+        let wb = self.wb.as_deref().ok_or(EngineError::NoDocument)?;
+        let ws = wb
+            .sheets
+            .get(sheet)
+            .ok_or(EngineError::PageOutOfRange(sheet))?;
+        Ok(g.for_print(ws, &wb.styles, &mut self.fonts))
+    }
+
     fn render_band(
         &mut self,
         sheet: usize,
         (sx, sy, w, h): (f64, f64, f64, f64),
         opts: &RenderOptions,
     ) -> Result<PageList> {
-        self.geometry(sheet)?;
+        let geom = &self.print_geometry(sheet)?;
         let wb = self.wb.as_deref().ok_or(EngineError::NoDocument)?;
-        let geom = self
-            .geometry
-            .get(sheet)
-            .and_then(Option::as_ref)
-            .ok_or(EngineError::NoDocument)?;
         let req = ViewRequest {
             sheet,
             scroll_x: sx,
@@ -669,7 +680,7 @@ impl SheetEngine {
             .print_titles
             .as_deref()
             .map_or((None, None), parse_titles);
-        let g = self.geometry(sheet)?;
+        let g = self.print_geometry(sheet)?;
         let width = |a: u32, b: u32| g.col_x(b + 1) - g.col_x(a);
         let height = |a: u32, b: u32| g.row_y(b + 1) - g.row_y(a);
         let (pw, ph) = st.page;
@@ -717,7 +728,7 @@ impl SheetEngine {
         sheet: usize,
         st: &Settings,
     ) -> Result<Vec<(CellRange, Pagination)>> {
-        let geom = self.geometry(sheet)?.clone();
+        let geom = self.print_geometry(sheet)?;
         let wb = self.wb()?;
         let areas = print_areas(wb, sheet, self.sheet(sheet)?, &geom);
         self.paginate_areas(sheet, st, areas)
@@ -737,7 +748,7 @@ impl SheetEngine {
             .map_or((None, None), parse_titles);
         let col_breaks = ws.page_setup.col_breaks.clone();
         let row_breaks = ws.page_setup.row_breaks.clone();
-        let g = self.geometry(sheet)?.clone();
+        let g = self.print_geometry(sheet)?;
         let width = |a: u32, b: u32| g.col_x(b + 1) - g.col_x(a);
         let height = |a: u32, b: u32| g.row_y(b + 1) - g.row_y(a);
         let avail = st.avail();
@@ -794,7 +805,7 @@ impl SheetEngine {
                 });
             let area = CellRange::new(CellRef::new(0, 0), last);
             pags = self.paginate_areas(sheet, st, vec![area])?;
-            let g = self.geometry(sheet)?.clone();
+            let g = self.print_geometry(sheet)?;
             for (_, p) in &mut pags {
                 let aw = (avail.0 / p.scale - p.fixed.0).max(10.0);
                 let ah = (avail.1 / p.scale - p.fixed.1).max(10.0);
@@ -927,7 +938,7 @@ impl SheetEngine {
             } => {
                 let (c0, c1, r0, r1, scale) = (*c0, *c1, *r0, *r1, *scale);
                 page_scale = scale;
-                let g = self.geometry(sheet)?.clone();
+                let g = self.print_geometry(sheet)?;
                 let width = |a: u32, b: u32| g.col_x(b + 1) - g.col_x(a);
                 let height = |a: u32, b: u32| g.row_y(b + 1) - g.row_y(a);
                 let FrameBox {

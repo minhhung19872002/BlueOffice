@@ -305,7 +305,7 @@ impl SheetEngine {
             } => self.move_page_break(sheet, rows, area, from, to),
             ViewCommand::PageLayout { sheet, spare } => {
                 let boxes = self.page_layout(sheet, spare)?;
-                let geom = self.geometry(sheet)?;
+                let geom = &self.print_geometry(sheet)?;
                 let pages: Vec<Value> = boxes.iter().map(|p| page_json(p, geom)).collect();
                 Ok(json!({ "pages": pages }))
             }
@@ -500,7 +500,7 @@ impl SheetEngine {
                     .iter()
                     .find(|s| s.0 < f && f - 1 <= s.1)
                     .map_or(first, |s| s.0);
-                let g = self.geometry(sheet)?;
+                let g = self.print_geometry(sheet)?;
                 let size = if rows {
                     g.row_y(to) - g.row_y(start)
                 } else {
@@ -551,7 +551,7 @@ impl SheetEngine {
             return Ok(Value::Null);
         }
         let (ox, oy) = cells.origin;
-        let g = self.geometry(sheet)?;
+        let g = self.print_geometry(sheet)?;
         let x = ox + (g.col_x(col) - g.col_x(cells.cols.0)) * cells.scale;
         let y = oy + (g.row_y(row) - g.row_y(cells.rows.0)) * cells.scale;
         let w = (g.col_x(col + 1) - g.col_x(col)) * cells.scale;
@@ -568,7 +568,7 @@ impl SheetEngine {
         if x < ox || y < oy || cells.scale <= 0.0 {
             return Ok(Value::Null);
         }
-        let g = self.geometry(sheet)?;
+        let g = self.print_geometry(sheet)?;
         let sx = g.col_x(cells.cols.0) + (x - ox) / cells.scale;
         let sy = g.row_y(cells.rows.0) + (y - oy) / cells.scale;
         if sx >= g.col_x(cells.cols.1 + 1) || sy >= g.row_y(cells.rows.1 + 1) {

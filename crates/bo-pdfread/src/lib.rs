@@ -24,6 +24,7 @@ mod annot_paste;
 mod annot_popup;
 mod annot_rotate;
 mod arrange;
+mod articles25;
 mod autotag20;
 #[cfg(test)]
 mod autotag20_tests;
@@ -117,6 +118,7 @@ pub use annot_look18::{LineStyle, ShapeLook};
 pub use annot_popup::PopupNote;
 pub use annot_rotate::rotated_shape;
 pub use arrange::{flip_about, rotation_about};
+pub use articles25::Article;
 pub use check18::{Finding, Profile, Verdict};
 pub use note16::{note_icon_content, NOTE_ICONS, NOTE_ICONS_DRAWN};
 pub use pdfa24::Archive24;

@@ -29,6 +29,8 @@ pub(crate) enum Bar24 {
 /// Round 24 state of the window.
 #[derive(Default)]
 pub(crate) struct M24 {
+    /// View › Read is switched on (Activate Read).
+    pub(crate) read_on: bool,
     pub(crate) bar: Bar24,
     /// The hidden status bar shows for now (Auto).
     peek: bool,
@@ -170,6 +172,29 @@ fn append_form(sheet: &str, form: &[(String, String)]) -> String {
 }
 
 impl ReaderWindow {
+    /// Protect › Sign & Certify, as the reference reader's four rows.
+    fn sign_rows25(&mut self) -> Vec<Row24> {
+        let (place, doc) = (self.dim25("sign.place"), self.dim25("sign.doc"));
+        vec![
+            ("sign.place", "pdfSign.place", Some("sign"), false, place),
+            (
+                "sign.doc",
+                "pdfIds25.signDoc",
+                Some("signDoc25"),
+                false,
+                doc,
+            ),
+            ("sign.ids", "pdfIds25.ids", Some("idCard25"), false, false),
+            (
+                "sign.trusted",
+                "pdfIds25.trusted",
+                Some("trusted25"),
+                false,
+                false,
+            ),
+        ]
+    }
+
     fn on24(&self) -> bool {
         self.profile.is_none()
     }
@@ -232,6 +257,11 @@ impl ReaderWindow {
         }
         if id == "menu.stamp" {
             self.toggle_palette24();
+            return true;
+        }
+        if id == "prot.sign" {
+            let rows = self.sign_rows25();
+            self.show24(&rows, vec![2], r, id);
             return true;
         }
         let Some((rows, seps)) = self.rows24(id) else {
@@ -528,21 +558,21 @@ impl ReaderWindow {
                     "pdfReader24.speed",
                     Some("autoScroll"),
                     false,
-                    false,
+                    !self.m24.read_on,
                 ),
                 (
                     "sub24.volume",
                     "pdfReader24.volume",
                     Some("volume"),
                     false,
-                    false,
+                    !self.m24.read_on,
                 ),
                 (
                     "read.pause",
                     "pdfView.readPause",
                     Some("pause"),
                     self.view4.paused,
-                    !v,
+                    !(v && self.m24.read_on),
                 ),
             ],
             "menu.viewSetting" => vec![
@@ -655,13 +685,27 @@ impl ReaderWindow {
                 ),
             ],
             "read" => vec![
-                ("read.page", "pdfView.readPage", Some("read"), false, !has),
+                // The other rows can be used once reading is switched on, as the reference's.
+                (
+                    "read.activate25",
+                    "pdfTabs25.activateRead",
+                    Some("read"),
+                    self.m24.read_on,
+                    !has,
+                ),
+                (
+                    "read.page",
+                    "pdfView.readPage",
+                    Some("read"),
+                    false,
+                    !(has && self.m24.read_on),
+                ),
                 (
                     "read.from",
                     "pdfView.readFrom",
                     Some("readFrom"),
                     false,
-                    !has,
+                    !(has && self.m24.read_on),
                 ),
                 ("read.stop", "pdfView.readStop", Some("stop"), false, !v),
             ],
@@ -769,6 +813,20 @@ impl ReaderWindow {
                             !has,
                         ),
                         (
+                            "nav.articles",
+                            "pdfTabs25.articles",
+                            Some("articles25"),
+                            panel(Panel::Articles),
+                            !has,
+                        ),
+                        (
+                            "sign.panel",
+                            "pdfIds25.panel",
+                            Some("signDoc25"),
+                            panel(Panel::Extra),
+                            !has,
+                        ),
+                        (
                             "panels24.hide",
                             "pdfCtx.hidePanels",
                             None,
@@ -783,7 +841,7 @@ impl ReaderWindow {
                             !has,
                         ),
                     ],
-                    vec![6],
+                    vec![8],
                 );
             }
             _ => {
@@ -879,10 +937,10 @@ impl ReaderWindow {
     /// Round 24's commands: `true` when handled.
     #[allow(clippy::too_many_lines)]
     pub(crate) fn command24(&mut self, cmd: &str, m: &dyn TextMeasure) -> bool {
-        if !self.on24() {
+        if !self.on24() && !cmd.starts_with("tab24.") {
             return false;
         }
-        if self.stamps_command24(cmd) {
+        if self.on24() && self.stamps_command24(cmd) {
             return true;
         }
         match cmd {
@@ -917,6 +975,10 @@ impl ReaderWindow {
                 self.toggle_panel(Panel::Security);
                 self.relayout(m);
             }
+            "nav.articles" => {
+                self.toggle_panel(Panel::Articles);
+                self.relayout(m);
+            }
             "panels24.hide" => self.set_panel(None),
             "panels24.reset" => {
                 self.set_panel(Some(Panel::Bookmarks));
@@ -933,6 +995,12 @@ impl ReaderWindow {
                 self.m24.volume = Some(to);
                 // 100 + volume (`Speech::control`).
                 self.requests.push(ReaderRequest::SpeechControl(100 + to));
+            }
+            "read.activate25" => {
+                self.m24.read_on = !self.m24.read_on;
+                if !self.m24.read_on && self.view4.reading {
+                    self.command("read.stop", m);
+                }
             }
             "comment.exportSelected24" => self.export_selected24(),
             "comment.exportText24" => self.export_text24(),
@@ -957,16 +1025,16 @@ impl ReaderWindow {
             }
             "tab24.closeAll" => self.close_tabs24(|_| true),
             "tab24.closeOthers" => {
-                let a = self.active;
-                self.close_tabs24(|i| i != a);
+                let (a, row) = (self.active, self.mates25(self.active));
+                self.close_tabs24(|i| i != a && row.contains(&i));
             }
             "tab24.closeLeft" => {
-                let a = self.active;
-                self.close_tabs24(|i| i < a);
+                let (a, row) = (self.active, self.mates25(self.active));
+                self.close_tabs24(|i| i < a && row.contains(&i));
             }
             "tab24.closeRight" => {
-                let a = self.active;
-                self.close_tabs24(|i| i > a);
+                let (a, row) = (self.active, self.mates25(self.active));
+                self.close_tabs24(|i| i > a && row.contains(&i));
             }
             "tab24.copyPath" => {
                 self.backstage_command8("bs.shareCopy");
@@ -1137,6 +1205,9 @@ impl ReaderWindow {
     /// Right click on a document tab, and the status bar coming back at the window's edge:
     /// `Some(redraw)` when handled.
     pub(crate) fn route24(&mut self, input: &Input, m: &dyn TextMeasure) -> Option<bool> {
+        if let Some(r) = self.tab_menu25(input, m) {
+            return Some(r);
+        }
         if !self.on24() {
             return None;
         }
@@ -1151,21 +1222,33 @@ impl ReaderWindow {
                 }
             }
         }
-        if let Some(r) = self.stamps_input24(input) {
-            return Some(r);
-        }
+        self.stamps_input24(input)
+    }
+
+    /// Right click on a document tab (in both apps).
+    #[allow(clippy::too_many_lines)] // one entry per row
+    fn tab_menu25(&mut self, input: &Input, m: &dyn TextMeasure) -> Option<bool> {
         let Input::Context { x, y } = *input else {
             return None;
         };
+        if self.extra.mode != super::extra::Mode::Normal || self.behind24() {
+            return None;
+        }
         let i = self.doc_tab_at(x, y)?;
         self.select_tab(i);
-        let n = self.tabs.len();
+        let row = self.mates25(i);
+        let (n, at) = (row.len(), row.iter().position(|&k| k == i).unwrap_or(0));
         let path = self.tabs.get(i).is_some_and(|t| t.path.is_some());
-        let rows: Vec<Row24> = vec![
+        let split = self.rows25() > 1;
+        let mut rows: Vec<Row24> = vec![
             ("tab24.close", "pdfReader24.closeTab", None, false, false),
             (
                 "tab24.closeAll",
-                "pdfReader24.closeAllTabs",
+                if split {
+                    "pdfTabs25.closeAllGroups"
+                } else {
+                    "pdfReader24.closeAllTabs"
+                },
                 None,
                 false,
                 false,
@@ -1182,23 +1265,27 @@ impl ReaderWindow {
                 "pdfReader24.closeLeft",
                 None,
                 false,
-                i == 0,
+                at == 0,
             ),
             (
                 "tab24.closeRight",
                 "pdfReader24.closeRight",
                 None,
                 false,
-                i + 1 >= n,
+                at + 1 >= n,
             ),
             ("tab24.copyPath", "pdfReader24.copyPath", None, false, !path),
             ("tab24.folder", "pdfReader24.openFolder", None, false, !path),
             ("file.print", "pdfReader24.printTab", None, false, false),
+            ("tab25.printAll", "pdfTabs25.printAll", None, false, n < 2),
         ];
+        for (cmd, key, on) in self.group_rows25(i) {
+            rows.push((cmd, key, None, false, !on));
+        }
         let (items, _, _) = self.items24(&rows);
         let menu = self
             .context_menu9(items, [x, y, 0.0, 0.0])
-            .with_decor(Vec::new(), vec![5, 7]);
+            .with_decor(Vec::new(), vec![5, 7, 9]);
         let menu = self.keyed_menu9(menu, &[], m);
         self.menu = Some((menu, "docTab24"));
         Some(true)
@@ -1212,7 +1299,25 @@ impl ReaderWindow {
             .filter(|(i, _)| which(*i))
             .map(|(_, t)| t.key_base)
             .collect();
-        self.pump_close24();
+        // BlueEditor asks itself and closes them in turn (`EditorWindow::close_next25`).
+        if !self.close_guard {
+            self.pump_close24();
+        }
+    }
+
+    /// The next tab BlueEditor has to close, if any.
+    pub(crate) fn next_closing25(&mut self) -> Option<usize> {
+        while let Some(key) = self.m24.closing.pop() {
+            if let Some(i) = self.tabs.iter().position(|t| t.key_base == key) {
+                return Some(i);
+            }
+        }
+        None
+    }
+
+    /// Give up closing the other tabs.
+    pub(crate) fn stop_closing25(&mut self) {
+        self.m24.closing.clear();
     }
 
     /// Close the next tabs in turn; a changed document asks first and Cancel ends it.

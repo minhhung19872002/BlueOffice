@@ -381,6 +381,7 @@ impl ReaderWindow {
             "fields19.tab" => self.r19.order = FieldOrder::Tab,
             "nav.security" => self.toggle_panel(Panel::Security),
             "nav.fields" => self.toggle_panel(Panel::Fields),
+            "nav.articles" => self.toggle_panel(Panel::Articles),
             _ => return false,
         }
         true

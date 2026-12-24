@@ -947,3 +947,11 @@ Số đo của bản đối chiếu lấy bằng thông điệp gửi riêng và
 - Đã thử trong ứng dụng, đúng: gộp ô, kiểu Form Field, ô Decorative, màu trường bắt buộc, mũi tên Set Alternate Text với hai hình, Enter =
   Next, Undo sau "Analyze and fix".
 - Dấu Sign Here đổi xanh `#188271` để chữ trắng đủ tương phản (4,70 thay vì 4,24).
+
+## Vòng 25 (2026-12-24): ký số chung với BlueReader, nhóm thẻ, đóng khi Preflight đang mở
+
+- **Protect › Sign & Certify** dùng chung mã với BlueReader (chi tiết ở `REPORT-reader.md`, vòng 25): Digital IDs, Trusted Certificates, ký vào ô chữ ký
+  có sẵn, Certify. Hộp ký cũ của BlueEditor đã bỏ, không còn hai bản.
+- **Nhóm thẻ** ngang / dọc, menu chuột phải trên thẻ, Print All Tabs. Đóng nhiều thẻ thì hỏi lưu lần lượt từng tệp đã sửa.
+- **Đóng cửa sổ khi Preflight đang mở**: Preflight đóng rồi cửa sổ đóng như thường (hỏi lưu nếu cần). Hộp thoại khác thì nhấp nháy thanh tiêu đề.
+- Activate Read chỉ có ở BlueReader.

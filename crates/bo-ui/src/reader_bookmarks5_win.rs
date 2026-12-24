@@ -108,6 +108,11 @@ impl ReaderWindow {
         let is = self.px(17.6);
         let cy = r[1] + self.px(41.6);
         self.tabs5.bm_tools.clear();
+        // Without bookmarks only the options can be used, as on the reference.
+        let none = self
+            .tabs
+            .get(self.active)
+            .is_none_or(|t| t.outline.is_empty());
         for (k, (id, icon)) in [
             ("bm.options", "bmOptions"),
             ("bm.current", "bmFind"),
@@ -124,7 +129,9 @@ impl ReaderWindow {
                 is + 4.0,
                 is + 4.0,
             ];
-            if self.tabs5.bm_hover == Some(id) {
+            let on = !none || id == "bm.options";
+            let ink = if on { TEXT } else { super::panels8::DIM };
+            if on && self.tabs5.bm_hover == Some(id) {
                 p.fill_rect(b[0], b[1], b[2], b[3], self.look.hover);
             }
             reader_icons::draw(
@@ -133,12 +140,11 @@ impl ReaderWindow {
                 b[0] + 2.0,
                 b[1] + 2.0,
                 is,
-                Ink {
-                    ink: TEXT,
-                    accent: TEXT,
-                },
+                Ink { ink, accent: ink },
             );
-            self.tabs5.bm_tools.push((id, b));
+            if on {
+                self.tabs5.bm_tools.push((id, b));
+            }
         }
         // Search box (125 %: 280 × 25 px, 73 px under the panel top).
         let sb = [

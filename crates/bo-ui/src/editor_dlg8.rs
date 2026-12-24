@@ -1083,6 +1083,7 @@ impl EditorWindow {
             On::Always,
         ));
         let mut f = Form::new(t("pdfEditor8.pwTitle"), (708.0, 612.0), c).with("alg", Val::Pick(0));
+        f.secret = vec!["open", "open2", "owner", "owner2"];
         f.ticks = vec![
             ("open", "openOn"),
             ("open2", "openOn"),
@@ -1599,6 +1600,7 @@ impl EditorWindow {
                 return false;
             }
             Input::Blink => {
+                f.flash = f.flash.saturating_sub(1);
                 self.caret_on = !self.caret_on;
                 return true;
             }

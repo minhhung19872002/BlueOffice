@@ -43,8 +43,12 @@ async function draw(page: Page, box: [number, number, number, number], textBox =
   await expect(tab(page, 'Shape Format')).toHaveAttribute('aria-selected', 'true');
 }
 
-const noCaret = (page: Page) =>
-  page.addStyleTag({ content: '[data-testid="caret"] { visibility: hidden !important; }' });
+/** The caret blinks, and the edges of the handles are not smoothed the same way every time. */
+const pageOnly = (page: Page) =>
+  page.addStyleTag({
+    content:
+      ':is([data-testid="caret"], [data-testid="object-handles"], [data-testid="object-handles"] *) { visibility: hidden !important; }',
+  });
 /** The upper half of the first page: nothing of the status bar (its autosave time changes). */
 async function shot(page: Page) {
   const box = (await page.locator('canvas').first().boundingBox())!;
@@ -64,7 +68,7 @@ test('every drawn shape is selected and opens Shape Format', async ({ page }) =>
 
 test('typing goes into the selected shape and never replaces it', async ({ page }) => {
   await newDocument(page);
-  await noCaret(page);
+  await pageOnly(page);
   await draw(page, [150, 120, 160, 100]);
   await expect(page.getByTestId('object-handles')).toHaveCount(1);
   const empty = await shot(page);
@@ -81,7 +85,7 @@ test('typing goes into the selected shape and never replaces it', async ({ page 
 
 test('dragging one picked shape moves them all in one undo step', async ({ page }) => {
   await newDocument(page);
-  await noCaret(page);
+  await pageOnly(page);
   await draw(page, [120, 120, 80, 60]);
   await draw(page, [120, 260, 80, 60]);
   const first = await pagePoint(page, 160, 150);
@@ -194,7 +198,7 @@ test('table gridlines, eraser and the borders dialog', async ({ page }) => {
 
 test('Create Link lets text continue in an empty text box', async ({ page }) => {
   await newDocument(page);
-  await noCaret(page);
+  await pageOnly(page);
   await draw(page, [120, 130, 110, 40], true);
   await draw(page, [320, 130, 110, 60], true);
   const one = await pagePoint(page, 150, 150);

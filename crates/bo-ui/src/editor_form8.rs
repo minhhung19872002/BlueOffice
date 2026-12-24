@@ -242,6 +242,12 @@ pub(crate) struct Form {
     pub flash: u8,
     /// Round 26: draws the icons of [`Ctl::IconButton`].
     pub icons: crate::popup::IconFn,
+    /// Round 27: first row shown of list boxes with more rows than fit, those boxes as painted
+    /// (control, box, rows that fit), the one used last and the pointer.
+    first: BTreeMap<&'static str, usize>,
+    long: Vec<(usize, [f32; 4], usize)>,
+    front: Option<usize>,
+    pointer: (f32, f32),
 }
 
 const WHITE: Rgba = Rgba(255, 255, 255, 255);
@@ -249,6 +255,8 @@ const INK: Rgba = Rgba(0, 0, 0, 255);
 const DIM: Rgba = Rgba(0xA0, 0xA0, 0xA0, 255);
 const BLUE: Rgba = Rgba(0x00, 0x5F, 0xB8, 255);
 const FOCUS: Rgba = Rgba(0x00, 0x78, 0xD4, 255);
+/// Width of a list box's scroll bar.
+const BAR27: f32 = 14.0;
 const GROUP_EDGE: Rgba = Rgba(0xDC, 0xDC, 0xDC, 255);
 
 /// Colours a swatch click cycles through (black, red, blue, grey, white).
@@ -325,6 +333,10 @@ impl Form {
             secret: Vec::new(),
             flash: 0,
             icons: crate::reader_icons::menu_icon_editor,
+            first: BTreeMap::new(),
+            long: Vec::new(),
+            front: None,
+            pointer: (0.0, 0.0),
         }
     }
 
@@ -343,7 +355,7 @@ impl Form {
     /// Replace the items of drop-down `id`.
     pub(crate) fn set_items(&mut self, id: &str, new: &[String]) {
         for c in &mut self.ctls {
-            if let Ctl::Combo { id: i, items, .. } = c {
+            if let Ctl::Combo { id: i, items, .. } | Ctl::ListBox { id: i, items, .. } = c {
                 if *i == id {
                     *items = new.to_vec();
                 }
@@ -495,8 +507,82 @@ impl Form {
         self.set(id, Val::Text(format!("{v:.digits$}{unit}")));
     }
 
+    /// Scroll list box `id` so that its chosen row shows.
+    pub(crate) fn show_row(&mut self, id: &'static str) {
+        let n = self.pick(id);
+        let fit = self
+            .long
+            .iter()
+            .find(|l| matches!(self.ctls.get(l.0), Some(Ctl::ListBox { id: i, .. }) if *i == id));
+        if let (Some(&(_, _, fit)), true) = (fit, n > 0) {
+            let first = self.first.entry(id).or_insert(0);
+            *first = (*first).clamp(n.saturating_sub(fit), n - 1);
+        }
+    }
+
+    /// The wheel, the scroll bar and the arrow keys of list boxes with more rows than fit;
+    /// the arrows of any list box used last.
+    fn lists27(&mut self, input: &Input) -> Option<FormOut> {
+        if let Input::Move { x, y } | Input::Press { x, y, .. } | Input::Drag { x, y } = *input {
+            self.pointer = (x, y);
+        }
+        if self.list.is_some() {
+            return None;
+        }
+        let list = |f: &Self, i: usize| match f.ctls.get(i) {
+            Some(Ctl::ListBox { id, items, .. }) => Some((*id, items.len())),
+            _ => None,
+        };
+        match *input {
+            Input::Wheel(d) => {
+                let (x, y) = self.pointer;
+                let (i, _, fit) = *self.long.iter().find(|l| inside(l.1, x, y))?;
+                let (id, n) = list(self, i)?;
+                let first = self.first.entry(id).or_insert(0);
+                *first = if d > 0.0 {
+                    (*first + 3).min(n.saturating_sub(fit))
+                } else {
+                    first.saturating_sub(3)
+                };
+                Some(FormOut::Changed)
+            }
+            Input::Press { x, y, .. } | Input::Drag { x, y } => {
+                // The bar is the right edge of the box.
+                let bar = self
+                    .long
+                    .iter()
+                    .find(|(_, b, _)| inside([b[0] + b[2] - BAR27, b[1], BAR27, b[3]], x, y));
+                let (i, b, fit) = *bar?;
+                let (id, n) = list(self, i)?;
+                let most = n.saturating_sub(fit);
+                let at = ((y - b[1]) / b[3] * n as f32 - fit as f32 / 2.0).max(0.0);
+                self.first.insert(id, (at.round() as usize).min(most));
+                Some(FormOut::Changed)
+            }
+            Input::Key(k @ (Key::Up | Key::Down), _) if self.focus.is_none() => {
+                let (id, n) = list(self, self.front?)?;
+                let now = self.pick(id);
+                let to = if k == Key::Up {
+                    now.saturating_sub(1).max(1)
+                } else {
+                    (now + 1).min(n)
+                };
+                if n == 0 {
+                    return None;
+                }
+                self.set(id, Val::Pick(to));
+                self.show_row(id);
+                Some(FormOut::Changed)
+            }
+            _ => None,
+        }
+    }
+
     /// Input while the dialog is open (it keeps every input).
     pub(crate) fn input(&mut self, input: &Input) -> FormOut {
+        if let Some(out) = self.lists27(input) {
+            return out;
+        }
         match input {
             Input::Move { x, y } => {
                 let h = self.hit(*x, *y);
@@ -596,6 +682,7 @@ impl Form {
                     }
                     Some(Ctl::ListBox { id, .. }) => {
                         let id = *id;
+                        self.front = Some(i);
                         self.set(id, Val::Pick(k + 1));
                     }
                     _ => {}
@@ -849,6 +936,7 @@ impl Form {
         );
         hits.push(([x0 + w - q(46.0), y0, q(46.0), q(32.0)], Hit::Close));
         let mut open_list = None;
+        self.long.clear();
         let ctls = self.ctls.clone();
         for (i, c) in ctls.iter().enumerate() {
             let on = self.ctl_on(c);
@@ -1470,9 +1558,28 @@ impl Form {
                     p.fill_rect(b[0] + 1.0, b[1] + 1.0, b[2] - 2.0, b[3] - 2.0, WHITE);
                     let rh = q(20.0);
                     let sel = self.pick(id);
+                    let fit = ((b[3] - q(2.0)) / rh).floor().max(1.0) as usize;
+                    let most = items.len().saturating_sub(fit);
+                    let first = self.first.get(id).map_or(0, |f| *f.min(&most));
+                    let bar = if most > 0 { BAR27 } else { 0.0 };
                     p.push_clip(b[0] + 1.0, b[1] + 1.0, b[2] - 2.0, b[3] - 2.0);
-                    for (j, item) in items.iter().enumerate() {
-                        let rr = [b[0] + 1.0, b[1] + q(2.0) + rh * j as f32, b[2] - 2.0, rh];
+                    if most > 0 {
+                        self.first.insert(*id, first);
+                        self.long.push((i, b, fit));
+                        let n = items.len() as f32;
+                        let (x, h) = (b[0] + b[2] - BAR27, b[3] - 2.0);
+                        p.fill_rect(x, b[1] + 1.0, BAR27, h, Rgba(0xF0, 0xF0, 0xF0, 255));
+                        p.fill_rect(
+                            x + 3.0,
+                            (b[1] + 1.0 + h * first as f32 / n).round(),
+                            BAR27 - 6.0,
+                            (h * fit as f32 / n).round().max(12.0),
+                            Rgba(0xA6, 0xA6, 0xA6, 255),
+                        );
+                    }
+                    for (j, item) in items.iter().enumerate().skip(first) {
+                        let y = b[1] + q(2.0) + rh * (j - first) as f32;
+                        let rr = [b[0] + 1.0, y, b[2] - 2.0 - bar, rh];
                         if rr[1] + rh > b[1] + b[3] {
                             break;
                         }

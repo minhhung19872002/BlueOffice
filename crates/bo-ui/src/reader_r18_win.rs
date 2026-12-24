@@ -26,7 +26,7 @@ pub(crate) const LISTS: [&str; 6] = [
     "menu.docTabs26f",
 ];
 
-const QUICK: [(&str, &str, &str, bool); 7] = [
+pub(super) const QUICK: [(&str, &str, &str, bool); 7] = [
     ("file.open", "open", "pdfReader.open", false),
     ("file.save", "save", "pdfReader.save", false),
     ("file.print", "print", "pdfReader.print", false),
@@ -37,7 +37,7 @@ const QUICK: [(&str, &str, &str, bool); 7] = [
 ];
 
 /// BlueReader's Create PDF.
-const CREATE: (&str, &str, &str) = ("menu.create19", "newFile", "pdfRound19.create");
+pub(super) const CREATE: (&str, &str, &str) = ("menu.create19", "newFile", "pdfRound19.create");
 
 /// Space added before ribbon items (tab, item, device px at 125 %) so that buttons and
 /// separators stand where the reference reader's and editor's do in a 1500 px window; the
@@ -285,19 +285,7 @@ impl ReaderWindow {
 
     /// Quick access commands shown in the title bar.
     pub(crate) fn quick18(&self) -> Vec<(&'static str, &'static str)> {
-        let shown = self.prefs6.prefs.quick;
-        let list = QUICK
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| shown & (1 << i) != 0)
-            .map(|(_, q)| {
-                if q.3 && self.profile.is_none() {
-                    (CREATE.0, CREATE.1)
-                } else {
-                    (q.0, q.1)
-                }
-            })
-            .collect();
+        let list = self.quick_list27();
         self.quick_that_fits21(list)
     }
 
@@ -343,7 +331,7 @@ impl ReaderWindow {
         let cy = if hidden {
             self.tabs_y() + self.px(self.look.tab_h) / 2.0
         } else {
-            self.ribbon_bottom() - self.px(9.6)
+            self.ribbon_end27() - self.px(9.6)
         };
         let cx = w - self.ox18(20.0);
         self.controls.push(Control {
@@ -426,6 +414,10 @@ impl ReaderWindow {
         if self.click_fold21(id, m) {
             return true;
         }
+        if id == "menu.quick18" {
+            self.menu = Some((self.quick_menu27(r), id));
+            return true;
+        }
         let item = |label: String, cmd: String, checked: bool| MenuItem {
             label,
             choice: Choice::Command(cmd),
@@ -433,27 +425,6 @@ impl ReaderWindow {
             dim: false,
         };
         let items: Vec<MenuItem> = match id {
-            "menu.quick18" => {
-                let shown = self.prefs6.prefs.quick;
-                let mut v: Vec<MenuItem> = QUICK
-                    .iter()
-                    .enumerate()
-                    .map(|(i, q)| {
-                        let name = if q.3 && self.profile.is_none() {
-                            CREATE.2
-                        } else {
-                            q.2
-                        };
-                        item(self.t(name), format!("quick18.{i}"), shown & (1 << i) != 0)
-                    })
-                    .collect();
-                v.push(item(
-                    self.t("pdfRound18.collapseRibbon"),
-                    "ribbon.toggle".into(),
-                    self.r18.hidden,
-                ));
-                v
-            }
             _ if LISTS.contains(&id) => self
                 .tabs
                 .iter()
@@ -483,7 +454,16 @@ impl ReaderWindow {
             cmd.strip_prefix(prefix)
                 .and_then(|v| v.parse::<usize>().ok())
         };
+        if self.quick_command27(cmd, m) {
+            return true;
+        }
         if let Some(i) = index("quick18.").filter(|i| *i < QUICK.len()) {
+            if self.own_quick27() {
+                let q = QUICK[i];
+                let own = q.3 && self.profile.is_none();
+                self.quick_toggle27(if own { CREATE.0 } else { q.0 }, m);
+                return true;
+            }
             self.prefs6.prefs.quick ^= 1 << i;
             self.requests
                 .push(ReaderRequest::SavePreferences(self.preferences()));
@@ -521,6 +501,9 @@ impl ReaderWindow {
     pub(crate) fn set_quick18(&mut self, text: &str) {
         let p = super::prefs6::Prefs::from_text(text);
         self.prefs6.prefs.quick = p.quick;
+        self.prefs6.prefs.quick_list = p.quick_list;
+        self.prefs6.prefs.quick_below = p.quick_below;
+        self.load_quick27();
         self.prefs6.prefs.touch = p.touch;
         self.prefs6.prefs.ask_rearrange = p.ask_rearrange;
         self.prefs6.prefs.forms_highlight = p.forms_highlight;

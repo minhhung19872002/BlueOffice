@@ -2,7 +2,7 @@
 //! commands at the left (Properties, Create, Open, Save, Save As, PDF Optimizer, Export,
 //! Print, Close), a white page for the chosen one (Open: recent documents and Computer;
 //! Create; Export; Properties of the document). Measured at 125 % with 110 % text: column
-//! 263 px wide (272 from the window edge, round 8), #EAEAEA, items 47 px apart from y 113, the chosen one a pill in the accent
+//! 263 px wide from the window's visible edge, #EAEAEA, items 47 px apart from y 113, the chosen one a pill in the accent
 //! colour, middle column to x 647 with a #E0E0E0 rule, page title 26 px text.
 use crate::editor_window::{inside, EditorWindow};
 use crate::reader_icons::{self, Ink};
@@ -24,7 +24,7 @@ const ITEMS: [Option<(&str, &str)>; 17] = [
     Some(("bs.create", "pdfEditor.bsCreate")),
     Some(("bs.open", "pdfReader.open")),
     Some(("file.save", "pdfReader.save")),
-    Some(("file.saveAs", "pdfReader.saveAs")),
+    Some(("bs.saveAs", "pdfReader.saveAs")),
     Some(("bs.optimizer", "pdfEditor.bsOptimizer")),
     Some(("bs.actionWizard", "pdfEditor7.actionWizard")),
     Some(("bs.export", "pdfEditor.bsExport")),
@@ -113,6 +113,15 @@ impl EditorWindow {
                 self.close_backstage();
                 true
             }
+            Input::Key(k @ (Key::Up | Key::Down), _) => {
+                let to = crate::reader_window::file27::step_file27(
+                    &self.bs.hits,
+                    self.bs.page,
+                    *k == Key::Down,
+                );
+                self.bs.page = to.unwrap_or(self.bs.page);
+                true
+            }
             Input::Move { y, .. } | Input::Drag { y, .. } | Input::Release { y, .. } => *y >= top,
             Input::Wheel(_) | Input::Text(_) | Input::Key(..) => true,
             _ => false,
@@ -120,7 +129,7 @@ impl EditorWindow {
     }
 
     pub(crate) fn backstage_command(&mut self, cmd: &str) {
-        if self.props12_command(cmd) {
+        if self.props12_command(cmd) || self.r.file27_command(cmd) {
             return;
         }
         match cmd {
@@ -138,11 +147,13 @@ impl EditorWindow {
                     _ => self.open_opt10(),
                 }
             }
-            "bs.properties" | "bs.create" | "bs.open" | "bs.export" | "bs.share" | "bs.skins" => {
+            "bs.properties" | "bs.create" | "bs.open" | "bs.export" | "bs.saveAs" | "bs.share"
+            | "bs.skins" => {
                 self.bs.page = match cmd {
                     "bs.properties" => "bs.properties",
                     "bs.create" => "bs.create",
                     "bs.export" => "bs.export",
+                    "bs.saveAs" => "bs.saveAs",
                     "bs.share" => "bs.share",
                     "bs.skins" => "bs.skins",
                     _ => "bs.open",
@@ -179,6 +190,9 @@ impl EditorWindow {
                 }
                 // Everything else is a command of the window.
                 self.close_backstage();
+                if self.r.save_in27(cmd) {
+                    return;
+                }
                 self.push_command(cmd);
             }
         }
@@ -196,9 +210,9 @@ impl EditorWindow {
         let top = self.r.tabs_bottom() + 1.0;
         let mut hits = Vec::new();
         p.fill_rect(0.0, top, w, h - top, WHITE);
-        // Left column: 272 px from the window's edge at 125 % like the reference (round 8; its
+        // Left column: 263 px from the window's edge at 125 % like the reference (round 27; its
         // column starts after a 9 px frame strip, items and pill keep their place from it).
-        let cw = px(217.6);
+        let cw = px(210.4);
         p.fill_rect(0.0, top, cw, h - top, COLUMN);
         let item = self.bs_style(17.0);
         let doc = self.showing_doc() || self.view().is_some();
@@ -211,7 +225,7 @@ impl EditorWindow {
             let Some((cmd, key)) = it else {
                 // The reference (125 %): rule 26 px below Close's label centre, Preferences 54.
                 y -= px(1.2);
-                p.fill_rect(px(27.2), y, cw - px(47.2), 1.0, Rgba(0xD4, 0xD4, 0xD4, 255));
+                p.fill_rect(px(20.0), y, cw - px(40.0), 1.0, Rgba(0xD4, 0xD4, 0xD4, 255));
                 y += px(6.8);
                 continue;
             };
@@ -225,7 +239,7 @@ impl EditorWindow {
                         _ => true,
                     })
                     || matches!(cmd, "bs.create" | "bs.open" | "bs.preferences" | "bs.skins"));
-            let r = [px(17.6), y, cw - px(29.6), px(31.2)];
+            let r = [px(10.4), y, cw - px(22.4), px(31.2)];
             let chosen = cmd == self.bs.page;
             if chosen {
                 p.path(
@@ -243,7 +257,7 @@ impl EditorWindow {
             };
             let ty = r[1] + ((r[3] - item.size * 1.33) / 2.0).round();
             let label = self.t(key);
-            p.text(label.trim_end_matches(['.', '…']), px(32.8), ty, item, col);
+            p.text(label.trim_end_matches(['.', '…']), px(25.6), ty, item, col);
             if enabled {
                 hits.push((r, cmd.to_owned()));
             }
@@ -263,43 +277,21 @@ impl EditorWindow {
             accent,
         };
         match self.bs.page {
-            "bs.open" | "bs.create" | "bs.export" => {
-                let (title_key, rows): (&str, Vec<(&str, &str, &str)>) = match self.bs.page {
-                    "bs.create" => (
-                        "pdfEditor.bsCreate",
-                        vec![
-                            ("conv.blank", "blankPage", "pdfEditor.blank"),
-                            ("conv.create", "createPdf", "pdfEditor.fromFiles"),
-                            ("file.merge", "combine", "pdfEditor.combine"),
-                        ],
-                    ),
-                    "bs.export" => (
-                        "pdfEditor.bsExport",
-                        vec![
-                            ("conv.word", "toWord", "pdfEditor.toWord"),
-                            ("conv.excel", "toExcel", "pdfEditor.toExcel"),
-                            ("conv.slides", "toSlides", "pdfEditor.toSlides"),
-                            ("conv.image", "toImage", "pdfEditor.toImage"),
-                            ("conv.text", "file", "pdfEditor.toText"),
-                        ],
-                    ),
-                    _ => (
-                        "pdfReader.open",
-                        vec![
-                            ("bs.open", "clock", "pdfEditor.bsRecent"),
-                            ("file.open", "computer", "pdfEditor.bsComputer"),
-                        ],
-                    ),
-                };
-                let head_text = self.t(title_key);
+            page if self.r.is_file27(page) => self.r.paint_file27(p, page, mx, top, &mut hits),
+            "bs.open" => {
+                let rows = [
+                    ("bs.open", "clock", "pdfEditor.bsRecent"),
+                    ("file.open", "computer", "pdfEditor.bsComputer"),
+                ];
+                let head_text = self.t("pdfReader.open");
                 let head_text = head_text.trim_end_matches(['.', '…']);
                 p.text(head_text, mx - px(0.8), ty, title, MUTED);
                 let mw = px(300.0);
-                p.fill_rect(px(517.6), top, 1.0, h - top, RULE);
+                p.fill_rect(px(510.4), top, 1.0, h - top, RULE);
                 let mut ry = top + px(85.6);
                 for (k, (cmd, icon, key)) in rows.iter().enumerate() {
                     let r = [mx - px(9.6), ry, mw - px(30.4), px(34.4)];
-                    if self.bs.page == "bs.open" && k == 0 {
+                    if k == 0 {
                         p.path(
                             &rounded(r[0], r[1], r[2], r[3], r[3] / 2.0),
                             Some(CHOSEN),
@@ -308,7 +300,7 @@ impl EditorWindow {
                     }
                     let is = px(20.8);
                     reader_icons::draw(p, icon, r[0] + px(16.0), r[1] + (r[3] - is) / 2.0, is, ink);
-                    let col = if self.bs.page == "bs.open" && k == 0 {
+                    let col = if k == 0 {
                         Rgba(0xA8, 0x4A, 0x05, 255)
                     } else {
                         TEXT
@@ -318,58 +310,56 @@ impl EditorWindow {
                     hits.push((r, (*cmd).to_owned()));
                     ry += px(45.6);
                 }
-                if self.bs.page == "bs.open" {
-                    // Recent documents.
-                    let rx = px(547.2);
-                    p.text(&self.t("pdfEditor.bsRecent"), rx, ty + px(4.0), head, TEXT);
+                // Recent documents.
+                let rx = px(540.0);
+                p.text(&self.t("pdfEditor.bsRecent"), rx, ty + px(4.0), head, TEXT);
+                p.text(
+                    &self.t("pdfEditor.bsLocal"),
+                    rx + px(1.6),
+                    top + px(64.0),
+                    item,
+                    TEXT,
+                );
+                let mut y = top + px(84.0);
+                let rw = (w - rx - px(100.0)).min(px(578.0));
+                let mut recent: Vec<std::path::PathBuf> = Vec::new();
+                for r in self.recent() {
+                    if !recent.contains(r) {
+                        recent.push(r.clone());
+                    }
+                }
+                if recent.is_empty() {
                     p.text(
-                        &self.t("pdfEditor.bsLocal"),
+                        &self.t("pdfEditor.bsNoRecent"),
                         rx + px(1.6),
-                        top + px(64.0),
+                        y + px(8.0),
                         item,
-                        TEXT,
+                        MUTED,
                     );
-                    let mut y = top + px(84.0);
-                    let rw = (w - rx - px(100.0)).min(px(578.0));
-                    let mut recent: Vec<std::path::PathBuf> = Vec::new();
-                    for r in self.recent() {
-                        if !recent.contains(r) {
-                            recent.push(r.clone());
-                        }
+                }
+                for path in recent.iter().take(12) {
+                    if y + px(54.4) > h {
+                        break;
                     }
-                    if recent.is_empty() {
-                        p.text(
-                            &self.t("pdfEditor.bsNoRecent"),
-                            rx + px(1.6),
-                            y + px(8.0),
-                            item,
-                            MUTED,
-                        );
-                    }
-                    for path in recent.iter().take(12) {
-                        if y + px(54.4) > h {
-                            break;
-                        }
-                        let r = [rx, y, rw, px(54.4)];
-                        let is = px(24.0);
-                        reader_icons::draw(p, "file", rx + px(8.0), y + (r[3] - is) / 2.0, is, ink);
-                        let name = path
-                            .file_name()
-                            .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-                        p.push_clip(rx, y, rw, r[3]);
-                        p.text(&name, rx + px(41.6), y + px(8.0), item, TEXT);
-                        p.text(
-                            &path.to_string_lossy(),
-                            rx + px(41.6),
-                            y + px(30.4),
-                            small,
-                            MUTED,
-                        );
-                        p.pop_clip();
-                        p.fill_rect(rx, y + r[3] - 1.0, rw, 1.0, RULE);
-                        hits.push((r, format!("bs.recent.{}", path.to_string_lossy())));
-                        y += r[3];
-                    }
+                    let r = [rx, y, rw, px(54.4)];
+                    let is = px(24.0);
+                    reader_icons::draw(p, "file", rx + px(8.0), y + (r[3] - is) / 2.0, is, ink);
+                    let name = path
+                        .file_name()
+                        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+                    p.push_clip(rx, y, rw, r[3]);
+                    p.text(&name, rx + px(41.6), y + px(8.0), item, TEXT);
+                    p.text(
+                        &path.to_string_lossy(),
+                        rx + px(41.6),
+                        y + px(30.4),
+                        small,
+                        MUTED,
+                    );
+                    p.pop_clip();
+                    p.fill_rect(rx, y + r[3] - 1.0, rw, 1.0, RULE);
+                    hits.push((r, format!("bs.recent.{}", path.to_string_lossy())));
+                    y += r[3];
                 }
             }
             "bs.optimizer" => {
@@ -385,7 +375,7 @@ impl EditorWindow {
                     title,
                     MUTED,
                 );
-                p.fill_rect(px(517.6), top, 1.0, h - top, RULE);
+                p.fill_rect(px(510.4), top, 1.0, h - top, RULE);
                 let rows = [
                     ("file", "pdfEditor10.reduceTitle"),
                     ("properties", "pdfEditor10.advanced"),
@@ -427,7 +417,7 @@ impl EditorWindow {
                     hits.push((r, format!("bs.opt.row{k}")));
                     ry += px(45.6);
                 }
-                let rx = px(547.2);
+                let rx = px(540.0);
                 let grey = Rgba(0x99, 0x99, 0x99, 255);
                 let (title_key, desc_key) = match self.bs.sub {
                     0 => ("pdfEditor10.reduceTitle", "pdfEditor10.reduceDesc"),
@@ -523,10 +513,9 @@ impl EditorWindow {
                     hits.push((r, "bs.opt.current".to_owned()));
                 }
             }
-            "bs.share" | "bs.skins" => {
-                // BlueReader's Share and Skins pages (Skins over the editor's own look).
-                let page = self.bs.page;
-                self.r.paint_backstage8(p, page, mx, top, &mut hits);
+            "bs.skins" => {
+                // BlueReader's Skins page (over the editor's own look).
+                self.r.paint_backstage8(p, mx, top, &mut hits);
             }
             _ => {
                 // Properties of the document (round 12: the reference's five pages).

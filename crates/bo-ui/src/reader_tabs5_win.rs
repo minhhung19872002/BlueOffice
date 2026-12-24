@@ -52,7 +52,7 @@ pub(crate) enum Fill {
 
 /// What an open dialog of the additions asks.
 #[derive(Debug, Clone, PartialEq)]
-enum Ask {
+pub(super) enum Ask {
     /// The document opens a web address: allow it?
     Url(String),
     /// Text for Fill & Sign at a page point.
@@ -61,6 +61,8 @@ enum Ask {
     Stamp,
     /// The password of a file to open.
     OpenPassword(std::path::PathBuf),
+    /// An entry of the information dictionary (File › Properties, `file27::INFO`).
+    Info(usize),
 }
 
 /// What the Form tab needs to know of a document.
@@ -87,7 +89,7 @@ pub(crate) struct Tabs5 {
     /// Where the picked file goes.
     attach_at: Option<(usize, [f32; 2])>,
     /// A dialog and what it asks.
-    dialog: Option<(Dialog, Ask)>,
+    pub(super) dialog: Option<(Dialog, Ask)>,
     /// The signature field selected on the page (page, rect, name).
     pub(crate) sig_selected: Option<(usize, [f32; 4], String)>,
     /// `key_base` of the tab that signature is in.
@@ -235,6 +237,20 @@ impl ReaderWindow {
         );
         d.layout(m, self.size, self.scale);
         self.tabs5.dialog = Some((d, what));
+    }
+
+    /// Type an entry of the document's description (File › Properties).
+    pub(super) fn ask_info27(&mut self, k: usize) {
+        let Some((key, label, _)) = super::file27::INFO.get(k) else {
+            return;
+        };
+        let Some(info) = self.view().map(|v| v.doc().doc_info()) else {
+            return;
+        };
+        let fields = vec![(self.t(label), super::file27::info_value(&info, key))];
+        let title = self.t("pdfProps.menu");
+        let m = &crate::editor_window::Estimate;
+        self.ask(&title, fields, Ask::Info(k), m);
     }
 
     /// A file needs a password to open: ask for it.
@@ -613,6 +629,7 @@ impl ReaderWindow {
                 path,
                 password: get(0),
             }),
+            Ask::Info(k) => self.set_info27(k, &get(0)),
             Ask::Stamp => {
                 let url = get(0).trim().to_owned();
                 if url.is_empty() {

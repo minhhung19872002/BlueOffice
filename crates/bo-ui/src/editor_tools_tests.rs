@@ -344,7 +344,9 @@ fn file_page_like_the_reference() {
     for t in ["Description", "Initial View", "Pages", "2", "add a title"] {
         assert!(rec.texts.iter().any(|x| x == t), "{t}: {:?}", rec.texts);
     }
-    // Save Asks the host (a command of the reader window).
+    // Save As shows its folders; Browse asks the host (a command of the reader window).
+    w.backstage_command("bs.saveAs");
+    w.paint(&mut Rec::default());
     let r =
         w.bs.hits
             .iter()
@@ -590,4 +592,34 @@ fn typing_cost_split() {
         q(&mut pa),
         store.full
     );
+}
+
+#[test]
+fn file_page_kinds_and_arrow_keys() {
+    let mut w = window(2);
+    w.open_backstage();
+    w.backstage_command("bs.export");
+    w.paint(&mut Rec::default());
+    let has = |w: &crate::EditorWindow, cmd: &str| w.bs.hits.iter().any(|h| h.1 == cmd);
+    // The tile saves as the chosen kind.
+    assert!(has(&w, "conv.imageJpeg") && !has(&w, "conv9.tiff"));
+    w.backstage_command("f27.pick2");
+    w.paint(&mut Rec::default());
+    assert!(has(&w, "conv9.tiff"));
+    w.backstage_command("f27.sub1");
+    w.paint(&mut Rec::default());
+    assert!(has(&w, "conv.word"));
+    let down = Input::Key(crate::Key::Down, crate::Mods::default());
+    w.handle(down.clone(), &Fixed);
+    assert_eq!(w.bs.page, "bs.share");
+    w.backstage_command("bs.create");
+    w.paint(&mut Rec::default());
+    assert!(has(&w, "conv.blank"));
+    w.backstage_command("bs.saveIn.D:\\somewhere");
+    assert!(!w.bs.open);
+    assert!(w
+        .r
+        .take_requests()
+        .iter()
+        .any(|r| matches!(r, crate::ReaderRequest::SaveAsIn(d) if d.ends_with("somewhere"))));
 }

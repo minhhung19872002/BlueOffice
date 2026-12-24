@@ -28,6 +28,7 @@ mod articles25;
 mod autotag20;
 #[cfg(test)]
 mod autotag20_tests;
+mod bookmarks27;
 mod ccitt_enc;
 mod check18;
 mod cmap;
@@ -73,6 +74,8 @@ mod objects;
 mod openaction;
 mod optimize;
 mod optimize10;
+mod outline27;
+mod pagerefs27;
 mod pages_edit;
 mod pages_marks;
 mod pagetags20;
@@ -327,7 +330,7 @@ pub struct PageInfo {
 }
 
 /// An outline (bookmark) entry.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default)]
 pub struct OutlineItem {
     /// Title.
     pub title: String,
@@ -337,6 +340,14 @@ pub struct OutlineItem {
     pub open: bool,
     /// Child entries.
     pub children: Vec<OutlineItem>,
+    /// Colour of the title (`/C`), black without one.
+    pub color: Option<[f32; 3]>,
+    /// Title in bold (`/F` bit 2).
+    pub bold: bool,
+    /// Title in italics (`/F` bit 1).
+    pub italic: bool,
+    /// The object the entry was read from; `None` for a new one.
+    pub id: Option<ObjectId>,
 }
 
 /// An open PDF document.
@@ -1342,32 +1353,9 @@ fn outline_children(
             break;
         }
         let Ok(d) = doc.get_dictionary(id) else { break };
-        let title = d
-            .get(b"Title")
-            .ok()
-            .and_then(|o| resolve(doc, o).as_str().ok())
-            .map(text_string)
-            .unwrap_or_default();
-        let target = d
-            .get(b"Dest")
-            .ok()
-            .and_then(|o| dest_target(doc, o, pages, 0))
-            .or_else(|| {
-                let a = resolve(doc, d.get(b"A").ok()?).as_dict().ok()?;
-                action_target(doc, a, pages)
-            });
-        let open = d
-            .get(b"Count")
-            .ok()
-            .and_then(|o| o.as_i64().ok())
-            .is_some_and(|c| c > 0);
-        let children = outline_children(doc, d, pages, seen, depth + 1);
-        out.push(OutlineItem {
-            title: title.replace(['\r', '\n'], " "),
-            target,
-            open,
-            children,
-        });
+        let mut item = outline27::entry(doc, Some(id), d, pages);
+        item.children = outline_children(doc, d, pages, seen, depth + 1);
+        out.push(item);
         next = d.get(b"Next").ok().and_then(|o| o.as_reference().ok());
     }
     out

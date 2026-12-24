@@ -23,15 +23,15 @@ pub struct ImportReport {
 
 /// An XML element: name, attributes, children, text.
 #[derive(Debug, Default, Clone)]
-struct Node {
-    name: String,
+pub(crate) struct Node {
+    pub(crate) name: String,
     attrs: Vec<(String, String)>,
-    children: Vec<Node>,
+    pub(crate) children: Vec<Node>,
     text: String,
 }
 
 impl Node {
-    fn attr(&self, k: &str) -> Option<&str> {
+    pub(crate) fn attr(&self, k: &str) -> Option<&str> {
         self.attrs
             .iter()
             .find(|(n, _)| n == k)
@@ -52,7 +52,7 @@ impl Node {
     }
 }
 
-fn xml_escape(s: &str) -> String {
+pub(crate) fn xml_escape(s: &str) -> String {
     let mut o = String::with_capacity(s.len());
     for ch in s.chars() {
         match ch {
@@ -106,7 +106,7 @@ fn xml_unescape(s: &str) -> String {
 
 /// Parse XML into a tree under a nameless root (declarations, comments and CDATA markers
 /// are skipped; enough for XFDF).
-fn parse_xml(s: &str) -> Node {
+pub(crate) fn parse_xml(s: &str) -> Node {
     let mut stack: Vec<Node> = vec![Node::default()];
     let mut rest = s;
     while !rest.is_empty() {
@@ -134,7 +134,18 @@ fn parse_xml(s: &str) -> Node {
             rest = r.get(e + 3..).unwrap_or("");
             continue;
         }
-        let Some(gt) = rest.find('>') else { break };
+        // A `>` inside a quoted value does not end the tag.
+        let mut quote = None;
+        let end = rest.char_indices().find(|(_, c)| {
+            match (quote, *c) {
+                (Some(q), c) if c == q => quote = None,
+                (None, '"' | '\'') if !rest.starts_with("<!") => quote = Some(*c),
+                (None, '>') => return true,
+                _ => {}
+            }
+            false
+        });
+        let Some((gt, _)) = end else { break };
         let tag = &rest[1..gt];
         rest = &rest[gt + 1..];
         if tag.starts_with('?') || tag.starts_with('!') {
@@ -169,7 +180,8 @@ fn parse_xml(s: &str) -> Node {
             node.attrs.push((key, xml_unescape(&body[..end])));
             attrs_src = &body[end + 1..];
         }
-        if empty {
+        // Nested deeper than any real file: kept flat.
+        if empty || stack.len() > 200 {
             if let Some(top) = stack.last_mut() {
                 top.children.push(node);
             }

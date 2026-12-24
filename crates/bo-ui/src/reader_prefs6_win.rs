@@ -87,6 +87,10 @@ pub(crate) struct Prefs {
     pub speech_rate: usize,
     /// Round 18. Commands shown in the title bar's quick access (one bit each).
     pub quick: u8,
+    /// Round 27. The user's own list of quick access commands (ids; empty: `quick`), and
+    /// whether they stand below the ribbon.
+    pub quick_list: String,
+    pub quick_below: bool,
     /// Round 19. More room between controls, for fingers.
     pub touch: bool,
     /// BlueEditor round 17. Organize › Rearrange asks before it moves the pages.
@@ -242,6 +246,8 @@ impl Default for Prefs {
             search_case: false,
             speech_rate: 2,
             quick: u8::MAX,
+            quick_list: String::new(),
+            quick_below: false,
             touch: false,
             ask_rearrange: true,
             stamps24: Vec::new(),
@@ -278,6 +284,10 @@ impl Prefs {
             self.quick,
             u8::from(self.touch),
             u8::from(self.ask_rearrange)
+        ) + &format!(
+            "quickList={}\nquickBelow={}\n",
+            self.quick_list,
+            u8::from(self.quick_below)
         ) + &self.access.to_text()
             + &self.places_text()
             + &self.stamps_text24()
@@ -327,6 +337,8 @@ impl Prefs {
                 "searchWhole" => p.search_whole = v == "1",
                 "searchCase" => p.search_case = v == "1",
                 "quick" => p.quick = v.parse().unwrap_or(u8::MAX),
+                "quickList" => p.quick_list = v.to_owned(),
+                "quickBelow" => p.quick_below = v == "1",
                 "touch" => p.touch = v == "1",
                 "askRearrange" => p.ask_rearrange = v != "0",
                 "speechRate" => {
@@ -416,6 +428,7 @@ impl ReaderWindow {
     /// Preferences stored by the host (`key=value` lines).
     pub fn set_preferences(&mut self, text: &str) {
         self.prefs6.prefs = Prefs::from_text(text);
+        self.load_quick27();
         self.apply_author();
         self.apply_skin(self.prefs6.prefs.skin);
         self.apply_prefs12();
@@ -1064,6 +1077,8 @@ mod tests {
             search_case: false,
             speech_rate: 4,
             quick: 0b10_1011,
+            quick_list: "file.save,view.night".into(),
+            quick_below: true,
             touch: true,
             ask_rearrange: false,
             access: Access20 {

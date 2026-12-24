@@ -291,9 +291,9 @@ fn the_thumbnail_menu_changes_the_page_it_was_opened_on() {
     let mut w = window(3);
     thumb_menu(&mut w, 1);
     let labels = w.r.menu_labels9();
-    assert_eq!(labels.len(), 19);
-    assert_eq!(labels[2], "Insert Pages");
-    assert_eq!(labels[3], "Delete Pages...");
+    assert_eq!(labels.len(), 21);
+    assert_eq!(labels[4], "Insert Pages");
+    assert_eq!(labels[5], "Delete Pages...");
     let page = |w: &EditorWindow, i: usize| {
         w.r.view()
             .and_then(|v| v.doc().page_info(i))

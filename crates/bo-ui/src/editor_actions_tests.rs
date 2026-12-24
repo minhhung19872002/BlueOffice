@@ -84,8 +84,9 @@ fn fill_fields_by_clicking() {
     click_doc(&mut w, 0, 106.0, 136.0, 1);
     let fields = w.view().expect("view").doc().form_fields();
     assert!(fields[1].checked);
-    // The text field asks for a value.
+    // The text field is typed in where it stands, not in a dialog.
     click_doc(&mut w, 0, 150.0, 82.0, 1);
+    assert!(w.dialog2.is_none());
     w.handle(Input::Text("Trần Thị B".into()), &Fixed);
     w.handle(Input::Key(Key::Enter, Mods::default()), &Fixed);
     let fields = w.view().expect("view").doc().form_fields();
@@ -305,4 +306,32 @@ fn convert_to_office_formats_text_and_back() {
             .page_count(),
         1
     );
+}
+
+#[test]
+fn tab_goes_from_field_to_field_and_save_keeps_the_text() {
+    let mut w = form_window();
+    w.paint(&mut crate::editor_tests::Rec::default());
+    let value = |w: &EditorWindow, k: usize| {
+        let f = w.view().expect("view").doc().form_fields();
+        (f[k].value.clone(), f[k].checked)
+    };
+    click_doc(&mut w, 0, 150.0, 82.0, 1);
+    w.handle(Input::Text("An".into()), &Fixed);
+    key(&mut w, Key::Tab, false, false);
+    assert_eq!(value(&w, 0).0, "An");
+    // Space ticks the check box Tab came to.
+    w.handle(Input::Text(" ".into()), &Fixed);
+    assert!(value(&w, 1).1);
+    // Saving takes the text still being typed.
+    click_doc(&mut w, 0, 150.0, 82.0, 1);
+    key(&mut w, Key::End, false, false);
+    w.handle(Input::Text(" Bình".into()), &Fixed);
+    w.run("file.save", &Fixed);
+    let _ = w.take_requests();
+    assert_eq!(value(&w, 0).0, "An Bình");
+    // Another tool ends the typing.
+    w.run("cm.note", &Fixed);
+    click_doc(&mut w, 0, 400.0, 400.0, 1);
+    assert_eq!(value(&w, 0).0, "An Bình");
 }

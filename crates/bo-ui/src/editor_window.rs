@@ -594,7 +594,7 @@ pub struct EditorWindow {
     /// File › Preferences.
     pub(crate) prefs: Prefs,
     /// Pages copied or cut in the page grid (a PDF of them), for Ctrl+V in any open document.
-    pub(crate) page_clip: Option<Vec<u8>>,
+    pub(crate) page_clip: Option<crate::editor_marks27::PageClip>,
     /// Batch Encrypt files and passwords (`editor_five`).
     pub(crate) five: crate::editor_five::FiveState,
 }
@@ -1015,6 +1015,11 @@ impl EditorWindow {
         if self.backstage_input(&input) {
             return true;
         }
+        if let Some(redraw) = self.notes27_input(&input, m) {
+            let redraw = redraw | self.drain(m);
+            self.sync();
+            return redraw;
+        }
         if self.shapes11_input(&input) {
             self.sync();
             return true;
@@ -1030,6 +1035,11 @@ impl EditorWindow {
         // A ribbon group shown below its button covers the page's tools (round 21).
         if !used && !self.r.modal_open() && !self.r.fold_open21() {
             used = self.search_input(&input);
+            if !used {
+                let idle = self.idle17() && !self.f11.show && self.edit.typing.is_none();
+                used = self.r.field_input27(&input, idle, m).is_some();
+                self.r.measure_field27(m);
+            }
             if !used {
                 if let Input::Key(k, mods) = input {
                     used = self.key(k, mods, m);
@@ -1261,6 +1271,7 @@ impl EditorWindow {
         let cmd = self.thumb_command26(cmd);
         self.area20_leave(cmd);
         if self.menus26_command(cmd)
+            || self.marks27_command(cmd)
             || self.command14(cmd, m)
             || self.stamps12_command(cmd)
             || self.measure12_command(cmd)
@@ -1708,6 +1719,7 @@ impl EditorWindow {
         if self.r.file_picked10(purpose, bytes)
             || self.r.file_picked24(purpose, path, bytes)
             || self.file_picked26(purpose, &name, bytes)
+            || self.file_picked27(purpose, &name, bytes)
         {
             return;
         }
@@ -1980,6 +1992,8 @@ impl EditorWindow {
         }
         let marks = doc && self.rearrange17_on();
         self.r.enabled_override.insert("org.rearrange", marks);
+        let pages = doc && self.page_clip.is_some();
+        self.r.enabled_override.insert("pages27.paste", pages);
         for id in crate::editor_format::EDIT_TAB_LATER
             .iter()
             .chain(&crate::editor_design::FORM_TAB_LATER)

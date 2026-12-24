@@ -72,6 +72,7 @@ mod tests {
             target: page.map(|index| LinkTarget::Page { index, top: None }),
             open: true,
             children,
+            ..OutlineItem::default()
         }
     }
 

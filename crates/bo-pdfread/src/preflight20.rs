@@ -924,7 +924,7 @@ impl PdfDocument {
     }
 
     /// Metadata that says what the information dictionary says (ISO 16684-1).
-    fn new_xmp20(&self) -> String {
+    pub(crate) fn new_xmp20(&self) -> String {
         let i = self.doc_info();
         let esc = |s: &str| {
             s.replace('&', "&amp;")

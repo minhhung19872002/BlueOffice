@@ -353,6 +353,11 @@ impl ReaderWindow {
             v.push(("nav.layers", Panel::Layers));
         }
         v.push(("nav.attachments", Panel::Attachments));
+        if self.profile.is_none()
+            && self.tabs.get(self.active).and_then(|t| t.panel) == Some(Panel::Security)
+        {
+            v.push(("nav.security", Panel::Security));
+        }
         if self.profile.is_some() {
             v.push(("nav.security", Panel::Security));
             v.push(("nav.fields", Panel::Fields));
@@ -1260,6 +1265,9 @@ impl ReaderWindow {
                 }
             }
             return Some(true);
+        }
+        if self.covered24() {
+            return None;
         }
         let panel = self.panel_open().filter(|p| self.panel8(*p));
         let Some(panel) = panel else {

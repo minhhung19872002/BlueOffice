@@ -135,7 +135,7 @@ impl ReaderWindow {
             }
             _ => {}
         }
-        if self.menu.is_some() || self.dialog.is_some() || self.extra_modal() {
+        if self.menu.is_some() || self.extra_modal() || self.behind24() {
             return None;
         }
         if let Input::Key(

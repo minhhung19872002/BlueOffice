@@ -14144,7 +14144,28 @@
       "fileId": "Tệp có định danh",
       "intent": "Thêm output intent sRGB",
       "title": "Thanh tiêu đề hiện tên tài liệu",
-      "tabs": "Thứ tự Tab theo cấu trúc"
+      "tabs": "Thứ tự Tab theo cấu trúc",
+      "fonts": "Phông đã nhúng",
+      "metadataNew": "Siêu dữ liệu ghi lại từ thuộc tính tài liệu; các mục khác bị bỏ",
+      "print": "Chú thích hiện trên màn hình nay cũng được in",
+      "partMetadata": "Đã bỏ siêu dữ liệu của từng phần",
+      "files": "Tệp đính kèm được gắn với tài liệu"
+    },
+    "changedCopy": "Thay đổi trong bản sao: {{count}} (tài liệu đang mở giữ nguyên)",
+    "saveA": {
+      "intro": "Lưu một bản sao của tệp này theo PDF/A:",
+      "a2": "PDF/A-2b",
+      "a2Text": "Dùng cho phần lớn tệp. Cho phép độ trong suốt và lớp, không cho phép tệp đính kèm.",
+      "a3": "PDF/A-3b",
+      "a3Text": "Như PDF/A-2b và được đính kèm tệp bất kỳ.",
+      "does": "Trong bản sao, siêu dữ liệu được ghi từ thuộc tính tài liệu, thêm mục đích đầu ra sRGB và mã nhận dạng tệp; Helvetica, Arial, Times và Courier còn thiếu được nhúng bằng phông tự do cùng độ rộng.",
+      "stops": "Những gì khác gây cản trở được liệt kê và không ghi tệp nào: phông khác chưa nhúng, mật khẩu, chữ ký, tập lệnh, màu không có hồ sơ.",
+      "note": "Tệp chỉ tự nhận là PDF/A khi qua mọi kiểm tra của chương trình này. Đó không phải chứng nhận: hãy kiểm tra tệp quan trọng bằng công cụ xác thực.",
+      "back": "Quay lại",
+      "check": "Chỉ kiểm tra",
+      "save": "Lưu thành PDF/A...",
+      "passed": "Bản sao đã qua mọi kiểm tra của chương trình này.",
+      "stopped": "Chưa lưu: {{count}} điều kiện của PDF/A chưa đạt."
     }
   },
   "pdfEditor20": {
@@ -14256,7 +14277,21 @@
     "layout": "Bố cục trang:",
     "zoom": "Thu phóng:",
     "done": "Xong",
-    "setupDone": "Đã lưu thiết lập trợ năng."
+    "setupDone": "Đã lưu thiết lập trợ năng.",
+    "rough": "Hiện chữ trên trang không làm mịn cạnh",
+    "caret": "Luôn hiện con trỏ văn bản trong trang",
+    "caretNote": "Phím mũi tên, Home và End để di chuyển; giữ Shift để chọn.",
+    "askUntagged": "Hỏi tuỳ chọn đọc trước khi đọc tài liệu chưa có thẻ",
+    "hints": "Cần làm gì",
+    "hint": {
+      "heading": "Đề mục: kiểm tra các cấp nối tiếp nhau và đây không chỉ là chữ đậm. Đổi kiểu bằng Thứ tự đọc.",
+      "table": "Bảng: bật hiện ô trong Thứ tự đọc. Ô tiêu đề nên có kiểu TH; bảng chỉ để dàn trang nên gắn thẻ là văn bản.",
+      "list": "Danh sách: mỗi mục là một phần tử kèm số hoặc dấu đầu dòng. Gộp các mục bị tách.",
+      "figure": "Hình: viết điều hình nói với người đọc, hoặc đánh dấu là trang trí nếu không có ý nghĩa.",
+      "form": "Trường: đặt chú giải nói rõ cần điền gì.",
+      "link": "Liên kết: phần chữ nên cho biết sẽ dẫn tới đâu.",
+      "text": "Văn bản: xem đoạn có trọn vẹn và đúng chỗ trong thứ tự đọc; chuyển đầu trang và số trang thành nền."
+    }
   },
   "pdfEditor18": {
     "noColor": "Không màu",
@@ -14394,7 +14429,12 @@
       "layers": "Không có lớp",
       "lzw": "Không nén LZW",
       "external": "Không có luồng nằm ở tệp khác",
-      "comments": "Chú thích hiện và in được"
+      "comments": "Chú thích hiện và in được",
+      "aFonts": "Phông nhúng có đủ ký tự, độ rộng và bảng mã được dùng",
+      "aContent": "Nội dung trang chỉ dùng tính năng được phép",
+      "aAnnots": "Chú thích và trường có kiểu và hình hiển thị được phép",
+      "aIntent": "Hồ sơ màu khớp với màu mà nó mô tả",
+      "aDocument": "Không có chữ ký, XFA hay hành động tự động; các lớp được thiết đặt đúng"
     },
     "acc": {
       "permission": "Công cụ trợ năng được đọc chữ",
@@ -14630,7 +14670,10 @@
     "vNone": "Không",
     "vStandard": "Chuẩn",
     "vInfer": "Suy từ tài liệu",
-    "vNever": "Không bao giờ"
+    "vNever": "Không bao giờ",
+    "gKeyboard24": "Bàn phím",
+    "showCaret": "Luôn hiện con trỏ chữ trong trang",
+    "restoreView": "Mở tài liệu ở trang xem lần cuối"
   },
   "pdfA11y12": {
     "document": "{{name}}, trang {{page}} / {{pages}}"
@@ -20430,5 +20473,52 @@
       "accentBorderCallout2": "Chú thích có viền và vạch, gập một lần",
       "accentBorderCallout3": "Chú thích có viền và vạch, gập hai lần"
     }
+  },
+  "pdfReader24": {
+    "fitVisible": "Vừa phần có nội dung",
+    "cloud": "Đám mây",
+    "areaPolygon": "Diện tích đa giác",
+    "areaCircle": "Diện tích hình tròn",
+    "allComments": "Tất cả chú thích…",
+    "selectedComments": "Chú thích đang chọn…",
+    "highlightedText": "Văn bản tô sáng…",
+    "noHighlights": "Tài liệu không có văn bản tô sáng.",
+    "comments": "Chú thích",
+    "popupNotes": "Ghi chú bật lên",
+    "showAll": "Hiện tất cả",
+    "hideAll": "Ẩn tất cả",
+    "openAll": "Mở tất cả",
+    "closeAll": "Đóng tất cả",
+    "read": "Đọc",
+    "speed": "Tốc độ",
+    "volume": "Âm lượng",
+    "quieter": "Nhỏ hơn",
+    "louder": "To hơn",
+    "fullVolume": "Âm lượng tối đa",
+    "pageDisplay": "Hiển thị trang",
+    "navPanels": "Bảng điều hướng",
+    "statusBar": "Thanh trạng thái",
+    "lineWeights": "Độ dày nét",
+    "security": "Thiết đặt bảo mật",
+    "resetPanels": "Đặt lại các bảng",
+    "showBar": "Hiện thanh trạng thái",
+    "autoBar": "Tự động ẩn thanh trạng thái",
+    "hideBar": "Ẩn thanh trạng thái",
+    "appendSheet": "Thêm vào trang tính có sẵn…",
+    "sheets": "Trang tính",
+    "forms": "Biểu mẫu PDF",
+    "combinedName": "bieu-mau-gop",
+    "mailCurrent": "Gửi thẻ hiện tại",
+    "mailAll": "Gửi mọi thẻ đang mở",
+    "closeTab": "Đóng thẻ",
+    "closeAllTabs": "Đóng tất cả thẻ",
+    "closeOthers": "Đóng các thẻ khác",
+    "closeLeft": "Đóng thẻ bên trái",
+    "closeRight": "Đóng thẻ bên phải",
+    "copyPath": "Chép đường dẫn",
+    "openFolder": "Mở thư mục chứa tệp",
+    "printTab": "In thẻ hiện tại",
+    "favorites": "Dấu yêu thích",
+    "favoriteHint": "Nhấp vào dấu để thêm hoặc bỏ khỏi mục yêu thích."
   }
 }

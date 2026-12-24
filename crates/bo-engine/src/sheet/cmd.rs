@@ -969,6 +969,151 @@ pub enum SheetCommand {
         #[serde(default)]
         size: [f64; 2],
     },
+    /// What a clipboard needs of pictures, shapes and groups: `{ data }`; `cut` deletes them.
+    CopyShapes {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// 0-based indexes in the sheet's list of shapes.
+        indexes: Vec<usize>,
+        /// They are taken away (one undo step).
+        #[serde(default)]
+        cut: bool,
+    },
+    /// Puts copied objects on the sheet: `{ indexes }`. They go where they were, or with their
+    /// corner in cell `at`, and a little further while an object is right there.
+    PasteShapes {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// The `data` of [`SheetCommand::CopyShapes`], of this or another workbook.
+        data: String,
+        /// `[row, col]`, zero-based.
+        #[serde(default)]
+        at: Option<[u32; 2]>,
+    },
+    /// Copies objects beside themselves: `{ indexes }`; with `by`, that far (points).
+    DuplicateShapes {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// 0-based indexes in the sheet's list of shapes.
+        indexes: Vec<usize>,
+        /// Distance of the copies.
+        #[serde(default)]
+        by: Option<[f64; 2]>,
+    },
+    /// The text of a shape and how it is set (`null`: the object takes no text).
+    ShapeText {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// 0-based index in the sheet's list of shapes.
+        index: usize,
+    },
+    /// Replaces the text of a shape, a paragraph per line; what stays keeps its format.
+    SetShapeText {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// 0-based index in the sheet's list of shapes.
+        index: usize,
+        /// The new text.
+        text: String,
+    },
+    /// The shape whose text is being typed is drawn without it (`None`: none is). Not an edit.
+    TypeInShape {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// 0-based index in the sheet's list of shapes.
+        #[serde(default)]
+        index: Option<usize>,
+    },
+    /// Aligns objects with each other, or gives them equal gaps.
+    AlignShapes {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// 0-based indexes in the sheet's list of shapes.
+        indexes: Vec<usize>,
+        /// Edge, middle or gaps.
+        to: super::shape_arrange::ShapeAlign,
+    },
+    /// Turns objects by `by` degrees (clockwise) or to `to`, and flips them.
+    TurnShapes {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// 0-based indexes in the sheet's list of shapes.
+        indexes: Vec<usize>,
+        /// Degrees more.
+        #[serde(default)]
+        by: f64,
+        /// Degrees in all.
+        #[serde(default)]
+        to: Option<f64>,
+        /// Mirrored left to right, top to bottom.
+        #[serde(default)]
+        flip: [bool; 2],
+    },
+    /// Makes one group of objects: `{ indexes }`.
+    GroupShapes {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// 0-based indexes in the sheet's list of shapes.
+        indexes: Vec<usize>,
+    },
+    /// Takes groups apart: `{ indexes }` of what was in them.
+    UngroupShapes {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// 0-based indexes in the sheet's list of shapes.
+        indexes: Vec<usize>,
+    },
+    /// Names an object, or hides and shows objects.
+    SetShapeProps {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// 0-based indexes in the sheet's list of shapes.
+        indexes: Vec<usize>,
+        /// The new name.
+        #[serde(default)]
+        name: Option<String>,
+        /// The new alt text (empty: none).
+        #[serde(default)]
+        descr: Option<String>,
+        /// Hidden or shown.
+        #[serde(default)]
+        hidden: Option<bool>,
+    },
+    /// Runs a command for the shapes of a slide (`setShapeFill`, `pictureCrop`, …) or
+    /// `changeShape` on objects: `{ result, changed }`.
+    FormatShapes {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// 0-based indexes in the sheet's list of shapes.
+        indexes: Vec<usize>,
+        /// The command.
+        command: Value,
+    },
+    /// A new shape, text box, line or picture over the cells: `{ index }`.
+    PutDrawing {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// Left, top, width and height in points of the sheet; a picture without a size has its
+        /// own.
+        rect: [f64; 4],
+        /// The viewport `rect` is in; without it `rect` is in points of the sheet.
+        #[serde(default)]
+        view: Option<DrawingView>,
+        /// The cell `rect` starts from, `[row, col]`.
+        #[serde(default)]
+        cell: Option<[u32; 2]>,
+        /// Preset geometry (§20.1.10.56), `textBox`, `line` or `lineArrow`.
+        #[serde(default)]
+        shape: Option<String>,
+        /// Text of a shape.
+        #[serde(default)]
+        text: Option<String>,
+        /// Picture bytes, base64-encoded.
+        #[serde(default)]
+        image: Option<String>,
+        /// Name without its number (`Rectangle`).
+        name: String,
+    },
     /// Deletes a picture, shape or group.
     DeleteShape {
         /// 0-based sheet index.
@@ -2960,8 +3105,6 @@ impl SheetEngine {
             | C::DeleteChart { sheet, .. }
             | C::MoveChart { sheet, .. }
             | C::DrawingOrder { sheet, .. }
-            | C::MoveShape { sheet, .. }
-            | C::DeleteShape { sheet, .. }
             | C::SetChartData { sheet, .. }
             | C::SwitchRowColumn { sheet, .. }
             | C::MoveChartTo { sheet, .. }
@@ -2988,7 +3131,24 @@ impl SheetEngine {
             | C::TimelineOptions { sheet, .. }
             | C::TimelineConnect { sheet, .. }
             | C::MoveTimeline { sheet, .. }
-            | C::DeleteTimeline { sheet, .. } => check(ws(*sheet)?, A::Objects),
+            | C::DeleteTimeline { sheet, .. }
+            | C::MoveShape { sheet, .. }
+            | C::CopyShapes {
+                sheet, cut: true, ..
+            }
+            | C::PasteShapes { sheet, .. }
+            | C::DuplicateShapes { sheet, .. }
+            | C::SetShapeText { sheet, .. }
+            | C::AlignShapes { sheet, .. }
+            | C::TurnShapes { sheet, .. }
+            | C::GroupShapes { sheet, .. }
+            | C::UngroupShapes { sheet, .. }
+            | C::SetShapeProps { sheet, .. }
+            | C::PutDrawing { sheet, .. }
+            | C::DeleteShape { sheet, .. } => check(ws(*sheet)?, A::Objects),
+            C::FormatShapes { sheet, command, .. } if super::shape_format::edits(command) => {
+                check(ws(*sheet)?, A::Objects)
+            }
             C::PivotDrillDown { sheet, .. } => {
                 check(ws(*sheet)?, A::PivotTables)?;
                 super::protect::check_structure(wb)
@@ -5173,13 +5333,64 @@ impl SheetEngine {
                 by,
                 size,
             } => self.move_shape(sheet, index, by, size),
-            C::DeleteShape { sheet, index } => self.edit(sheet, Recalc::No, |wb, _| {
-                if bo_xlsx::group::remove_shape(wb, sheet, index) {
-                    Ok(json!({ "ok": true }))
-                } else {
-                    Err(bad("no such object"))
-                }
-            }),
+            C::CopyShapes {
+                sheet,
+                indexes,
+                cut,
+            } => self.copy_shapes(sheet, &indexes, cut),
+            C::PasteShapes { sheet, data, at } => self.paste_shapes(sheet, &data, at),
+            C::DuplicateShapes { sheet, indexes, by } => self.duplicate_shapes(sheet, &indexes, by),
+            C::ShapeText { sheet, index } => self.shape_text(sheet, index),
+            C::SetShapeText { sheet, index, text } => self.set_shape_text(sheet, index, &text),
+            C::TypeInShape { sheet, index } => self.type_in_shape(sheet, index),
+            C::AlignShapes { sheet, indexes, to } => self.align_shapes(sheet, &indexes, to),
+            C::TurnShapes {
+                sheet,
+                indexes,
+                by,
+                to,
+                flip,
+            } => self.turn_shapes(sheet, &indexes, by, to, flip),
+            C::GroupShapes { sheet, indexes } => self.group_shapes(sheet, &indexes),
+            C::UngroupShapes { sheet, indexes } => self.ungroup_shapes(sheet, &indexes),
+            C::SetShapeProps {
+                sheet,
+                indexes,
+                name,
+                descr,
+                hidden,
+            } => self.set_shape_props(
+                sheet,
+                &indexes,
+                name.as_deref(),
+                descr.as_deref(),
+                hidden,
+            ),
+            C::FormatShapes {
+                sheet,
+                indexes,
+                command,
+            } => self.format_shapes(sheet, &indexes, &command),
+            C::PutDrawing {
+                sheet,
+                rect,
+                view,
+                cell,
+                shape,
+                text,
+                image,
+                name,
+            } => self.put_drawing(
+                sheet,
+                rect,
+                view,
+                cell,
+                shape.as_deref(),
+                text,
+                image.as_deref(),
+                &name,
+            ),
+            C::DeleteShape { sheet, index } => self.delete_shapes(sheet, &[index]),
             C::DrawingOrder {
                 sheet,
                 kind,

@@ -26,6 +26,12 @@
   background: rgba(255, 200, 0, 0.45);
   pointer-events: none;
 }
+.bo-object-frame {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1.5px solid rgba(50, 90, 170, 0.9);
+  pointer-events: none;
+}
 .bo-cc-frame {
   position: absolute;
   box-sizing: border-box;

@@ -5,12 +5,14 @@
  */
 import type { InspectCommand } from './inspect';
 import type { DataToolsCommand } from './sheetDataTools';
+import type { PictureCommand } from './picture';
 import type { SparklineCommand } from './sparkline';
 import type { TableCommand } from './sheetTable';
 import type {
   GlyphOutline,
   PageDisplayList,
   SheetPeer,
+  SlideCommand,
   SlideSmartArtColors,
   SlideSmartArtItem,
   SlideSmartArtLayout,
@@ -788,12 +790,43 @@ export interface SheetDrawing {
   to: [number, number];
   /** Name of a picture, shape or group. */
   name?: string | null;
+  /** Its alt text. */
+  descr?: string | null;
+  object?: 'shape' | 'picture' | 'line' | 'group';
   /** A hidden picture, shape or group. */
   hidden?: boolean;
+  /** Degrees it is turned clockwise; `rect` is its box before that. */
+  rotation?: number;
+  /** A group of several objects. */
+  group?: boolean;
+  /** A shape that may have text. */
+  takesText?: boolean;
   /** Sizing from a corner keeps the proportions. */
   lockAspect?: boolean;
   /** Box on the drawn grid in points, when a view was given (`null`: not on it). */
   rect?: ScreenRect | null;
+}
+
+/** Where `alignShapes` puts objects. */
+export type SheetShapeAlign =
+  'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom' | 'distributeH' | 'distributeV';
+
+/** Text of a shape and how it is drawn (`shapeText`); points. */
+export interface SheetShapeText {
+  text: string;
+  font: string;
+  bold: boolean;
+  italic: boolean;
+  size: number;
+  /** `#RRGGBB`. */
+  color: string;
+  align: 'left' | 'center' | 'right' | 'justify';
+  anchor: 'top' | 'middle' | 'bottom';
+  /** Left, top, right, bottom. */
+  insets: [number, number, number, number];
+  wrap: boolean;
+  /** Degrees. */
+  rotation: number;
 }
 
 /** A sheet editing command (`bo_engine::sheet::SheetCommand`). */
@@ -1070,6 +1103,59 @@ export type SheetCommand =
       size: [number, number];
     }
   | { cmd: 'deleteShape'; sheet: number; index: number }
+  /** Objects for a clipboard (answer: `{ data, text }`); `cut` takes them away. */
+  | { cmd: 'copyShapes'; sheet: number; indexes: readonly number[]; cut?: boolean }
+  /** Copied objects at cell `at` or where they were (answer: `{ indexes }`). */
+  | { cmd: 'pasteShapes'; sheet: number; data: string; at?: [number, number] }
+  /** Copies beside the objects, or `by` points away (answer: `{ indexes }`). */
+  | { cmd: 'duplicateShapes'; sheet: number; indexes: readonly number[]; by?: [number, number] }
+  /** Answer: `SheetShapeText`, `null` for an object without text. */
+  | { cmd: 'shapeText'; sheet: number; index: number }
+  | { cmd: 'setShapeText'; sheet: number; index: number; text: string }
+  | { cmd: 'alignShapes'; sheet: number; indexes: readonly number[]; to: SheetShapeAlign }
+  /** Turns by or to degrees, mirrors left to right and top to bottom. */
+  | {
+      cmd: 'turnShapes';
+      sheet: number;
+      indexes: readonly number[];
+      by?: number;
+      to?: number;
+      flip?: [boolean, boolean];
+    }
+  /** Answer: `{ indexes }` of the group, or of what was in the groups. */
+  | { cmd: 'groupShapes' | 'ungroupShapes'; sheet: number; indexes: readonly number[] }
+  | {
+      cmd: 'setShapeProps';
+      sheet: number;
+      indexes: readonly number[];
+      name?: string;
+      descr?: string;
+      hidden?: boolean;
+    }
+  /** A command for the shapes of a slide (or `changeShape`) on objects: `{ result, changed }`. */
+  | {
+      cmd: 'formatShapes';
+      sheet: number;
+      indexes: readonly number[];
+      command: SlideCommand | PictureCommand | { cmd: 'changeShape'; preset: string };
+    }
+  /** A new shape, text box, line or picture (base64) over the cells: `{ index }`. */
+  | {
+      cmd: 'putDrawing';
+      sheet: number;
+      /** Left, top, width, height in points of `view` (else of the sheet); no size: its own. */
+      rect: [number, number, number, number];
+      view?: Pick<SheetView, 'scrollX' | 'scrollY' | 'width' | 'height'>;
+      /** The cell `rect` starts from. */
+      cell?: [number, number];
+      shape?: string;
+      text?: string;
+      image?: string;
+      /** Name without its number. */
+      name: string;
+    }
+  /** The shape drawn without its text while an editor over it shows it. */
+  | { cmd: 'typeInShape'; sheet: number; index?: number }
   /** Moves an object in the draw order (answer: `{ changed }`). */
   | {
       cmd: 'drawingOrder';

@@ -30,12 +30,12 @@ test('doc: the table tab follows the caret and is reachable by keyboard', async 
   await cmd(page, 'insert.table').click();
   const band = ribbon(page).locator('[data-context-group="table"]');
   await expect(band).toContainText('Công cụ bảng');
-  await expect(band.getByRole('tab', { name: 'Bảng' })).toBeVisible();
+  await expect(band.getByRole('tab')).toHaveText(['Thiết kế bảng', 'Bố cục bảng']);
   await expect(activeTab(page)).toHaveText('Chèn');
   // One tab list: End moves to the last (contextual) tab and activates it.
   await activeTab(page).focus();
   await page.keyboard.press('End');
-  await expect(activeTab(page)).toHaveText('Bảng');
+  await expect(activeTab(page)).toHaveText('Bố cục bảng');
   await expect(cmd(page, 'table.insertRowBelow')).toBeVisible();
 
   expect(errors).toEqual([]);

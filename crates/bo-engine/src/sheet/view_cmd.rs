@@ -51,6 +51,9 @@ pub enum ViewCommand {
         /// `showRowColHeaders` (§18.3.1.87).
         #[serde(default)]
         headings: Option<bool>,
+        /// `showRuler` (§18.3.1.87), in the page layout view.
+        #[serde(default)]
+        ruler: Option<bool>,
         /// Zoom percent of the (new) view type, 10–400.
         #[serde(default)]
         zoom: Option<u32>,
@@ -225,6 +228,7 @@ fn state_json(ws: &Worksheet) -> Value {
         "outlineSymbols": v.is_none_or(SheetView::show_outline_symbols),
         "gridlines": v.and_then(|v| v.show_grid_lines).unwrap_or(true),
         "headings": v.and_then(|v| v.show_headers).unwrap_or(true),
+        "ruler": v.is_none_or(SheetView::show_ruler),
         "zoom": v.and_then(|v| v.zoom_scale).filter(|z| *z > 0).unwrap_or_else(|| zoom_for(v, t)),
         "zooms": {
             "normal": zoom_for(v, SheetViewType::Normal),
@@ -259,9 +263,10 @@ impl SheetEngine {
                 outline_symbols,
                 gridlines,
                 headings,
+                ruler,
                 zoom,
             } => {
-                if outline_symbols.is_some() || gridlines.is_some() || headings.is_some() {
+                if [outline_symbols, gridlines, headings, ruler] != [None; 4] {
                     let ws = self
                         .wb
                         .as_deref_mut()
@@ -278,6 +283,9 @@ impl SheetEngine {
                     }
                     if let Some(on) = headings {
                         v.show_headers = Some(on);
+                    }
+                    if let Some(on) = ruler {
+                        v.set_show_ruler(on);
                     }
                 }
                 self.set_sheet_view(sheet, view, show_formulas, zoom)

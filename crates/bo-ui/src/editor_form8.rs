@@ -130,6 +130,22 @@ pub(crate) enum Ctl {
     Warn { x: f32, y: f32 },
     /// Round 10: a panel frame, 1 px #DCDCDC on white (the reference's PDF Optimizer).
     Box { r: [f32; 4] },
+    /// Round 20: an entry of a side bar; clicking gives button `side` (value `side` is `k`).
+    Side {
+        k: usize,
+        r: [f32; 4],
+        side: crate::editor_tree20::Side,
+        label: String,
+        chosen: bool,
+        on: On,
+    },
+    /// Round 20: a tree; clicking a line gives button `tree`, its triangle `fold` (value
+    /// `tree` is the line).
+    Tree {
+        r: [f32; 4],
+        rows: Vec<crate::editor_tree20::TreeRow>,
+        first: usize,
+    },
     /// Round 11: a tab of a tabbed dialog (field Properties), its box from `x` to `x + w`;
     /// clicking shows page `k` (the form's `tab` value).
     Tab {
@@ -208,6 +224,10 @@ pub(crate) struct Form {
     /// Round 11: the field Properties look (measured): drop-down lists #FDFDFD in #D2D2D2,
     /// list boxes framed #828790, Close the default button.
     pub light: bool,
+    /// Round 20: stands at the right edge and leaves the document in reach.
+    pub side: bool,
+    /// Round 20: the button Enter presses.
+    pub default: &'static str,
 }
 
 const WHITE: Rgba = Rgba(255, 255, 255, 255);
@@ -243,6 +263,30 @@ pub(crate) fn text_w(s: &str, size: f32) -> f32 {
         * 1.1
 }
 
+/// Advances of the printable ASCII characters of the interface font, in 1/1000 of its size
+/// (measured): where the caret and the end of a selection stand has to be exact.
+#[rustfmt::skip]
+const ADVANCES: [u16; 95] = [
+    274, 284, 392, 591, 539, 818, 800, 230, 302, 302, 417, 684, 217, 400, 217, 390,
+    539, 539, 539, 539, 539, 539, 539, 539, 539, 539, 217, 217, 684, 684, 684, 448,
+    955, 645, 573, 619, 701, 506, 488, 686, 710, 266, 357, 580, 471, 898, 748, 754,
+    560, 754, 598, 531, 524, 687, 621, 934, 590, 553, 570, 302, 379, 302, 684, 415,
+    268, 509, 588, 462, 589, 523, 313, 589, 566, 242, 242, 497, 242, 861, 566, 586,
+    588, 589, 348, 424, 339, 566, 479, 723, 459, 484, 452, 302, 239, 302, 684,
+];
+
+/// Width of typed text. The window draws interface text a tenth larger, in whole pixels.
+pub(crate) fn typed_w(s: &str, size: f32) -> f32 {
+    let units: f32 = s
+        .chars()
+        .map(|c| {
+            let at = (c as usize).wrapping_sub(32);
+            ADVANCES.get(at).map_or(550.0, |a| f32::from(*a))
+        })
+        .sum();
+    units / 1000.0 * (size * 1.1 - 0.01).round()
+}
+
 impl Form {
     pub(crate) fn new(title: String, size: (f32, f32), ctls: Vec<Ctl>) -> Self {
         Self {
@@ -259,6 +303,8 @@ impl Form {
             all: false,
             nullable: Vec::new(),
             light: false,
+            side: false,
+            default: "ok",
         }
     }
 
@@ -350,6 +396,7 @@ impl Form {
             | Ctl::Check { on, .. }
             | Ctl::Button { on, .. }
             | Ctl::Icon { on, .. }
+            | Ctl::Side { on, .. }
             | Ctl::ListBox { on, .. } => self.enabled(*on),
             _ => true,
         }
@@ -452,6 +499,21 @@ impl Form {
         }
     }
 
+    /// Where line `k` / 2 of the tree (odd `k`: its triangle), or with `side` entry `k` of the
+    /// side bar, was painted.
+    #[cfg(test)]
+    pub(crate) fn tree_box(&self, k: usize, side: bool) -> Option<[f32; 4]> {
+        let fits = |i: usize| match self.ctls.get(i) {
+            Some(Ctl::Tree { .. }) => !side,
+            Some(Ctl::Side { .. }) => side,
+            _ => false,
+        };
+        self.hits
+            .iter()
+            .find(|h| matches!(h.1, Hit::Item(i, n) if n == k && fits(i)))
+            .map(|h| h.0)
+    }
+
     fn hit(&self, x: f32, y: f32) -> Option<Hit> {
         self.hits
             .iter()
@@ -476,6 +538,15 @@ impl Form {
                     Some(Ctl::Table { .. }) => {
                         self.set("row", Val::Pick(k));
                         return FormOut::Button("row");
+                    }
+                    Some(Ctl::Tree { .. }) => {
+                        // Even numbers are the lines, odd ones their triangles.
+                        self.set("tree", Val::Pick(k / 2));
+                        return FormOut::Button(if k % 2 == 1 { "fold" } else { "tree" });
+                    }
+                    Some(Ctl::Side { .. }) => {
+                        self.set("side", Val::Pick(k));
+                        return FormOut::Button("side");
                     }
                     Some(Ctl::PanelRow { .. }) => {
                         self.set("panel", Val::Pick(k));
@@ -589,7 +660,7 @@ impl Form {
                     let _ = i;
                     return FormOut::Changed;
                 }
-                FormOut::Button("ok")
+                FormOut::Button(self.default)
             }
             Key::Tab => {
                 let f = self.focusable();
@@ -671,8 +742,12 @@ impl Form {
         let s = scale / 1.25;
         let q = |v: f32| (v * s).round();
         let (w, h) = (q(self.size.0), q(self.size.1));
-        let x0 = ((win.0 - w) / 2.0).round().max(0.0);
-        let y0 = ((win.1 - h) / 2.0).round().max(0.0);
+        let (left, top) = if self.side {
+            (win.0 - w - q(24.0), win.1 - h - q(40.0))
+        } else {
+            ((win.0 - w) / 2.0, (win.1 - h) / 2.0)
+        };
+        let (x0, y0) = (left.round().max(0.0), top.round().max(0.0));
         self.frame = [x0, y0, w, h];
         let at = |r: [f32; 4]| [x0 + q(r[0]), y0 + q(r[1]), q(r[2]), q(r[3])];
         let text = TextStyle {
@@ -681,9 +756,12 @@ impl Form {
         };
         let th = text.size * 1.33;
         let est = |t: &str| text_w(t, text.size);
+        let typed = |t: &str| typed_w(t, text.size);
         let mut hits: Vec<([f32; 4], Hit)> = Vec::new();
         // Backdrop, shadow, frame, caption with the title and the close mark.
-        p.fill_rect(0.0, 0.0, win.0, win.1, Rgba(0, 0, 0, 40));
+        if !self.side {
+            p.fill_rect(0.0, 0.0, win.0, win.1, Rgba(0, 0, 0, 40));
+        }
         for (k, a) in [(3.0, 18u8), (2.0, 28), (1.0, 40)] {
             p.fill_rect(
                 x0 - k,
@@ -821,7 +899,7 @@ impl Form {
                         p.fill_rect(
                             b[0] + q(3.0),
                             (first + q(1.0)).round(),
-                            est(&v).round() + q(2.0),
+                            typed(&v).round() + q(2.0),
                             th - q(2.0),
                             FOCUS,
                         );
@@ -845,7 +923,7 @@ impl Form {
                         let last = lines.last().copied().unwrap_or("");
                         let cy = first + th * (lines.len().saturating_sub(1)) as f32;
                         p.fill_rect(
-                            (b[0] + q(4.0) + est(last)).round(),
+                            (b[0] + q(4.0) + typed(last)).round(),
                             cy + q(2.0),
                             s.max(1.0).round(),
                             th - q(4.0),
@@ -928,7 +1006,7 @@ impl Form {
                         p.fill_rect(
                             b[0] + q(4.0),
                             (cyy - th / 2.0 + q(1.0)).round(),
-                            est(&v).round() + q(2.0),
+                            typed(&v).round() + q(2.0),
                             th - q(2.0),
                             FOCUS,
                         );
@@ -948,7 +1026,7 @@ impl Form {
                     );
                     if focused && caret && on && !sel {
                         p.fill_rect(
-                            (b[0] + q(5.0) + est(&self.text(id))).round(),
+                            (b[0] + q(5.0) + typed(&self.text(id))).round(),
                             b[1] + q(5.0),
                             s.max(1.0).round(),
                             b[3] - q(10.0),
@@ -1113,7 +1191,7 @@ impl Form {
                 }
                 Ctl::Button { r, label, id, .. } => {
                     let b = at(*r);
-                    let default = *id == "ok" || (self.light && *id == "close");
+                    let default = *id == self.default || (self.light && *id == "close");
                     // Round 10 (measured): a button that cannot be used is framed #E9E9E9
                     // on a #F9F9F9 face.
                     let edge = if !on {
@@ -1398,6 +1476,32 @@ impl Form {
                         q(3.0),
                         Rgba(0x30, 0x30, 0x30, 255),
                     );
+                }
+                Ctl::Side {
+                    k,
+                    r,
+                    side,
+                    label,
+                    chosen,
+                    ..
+                } => {
+                    let b = at(*r);
+                    crate::editor_tree20::paint_side(p, b, *side, label, (*chosen, on), text, s);
+                    if on {
+                        hits.push((b, Hit::Item(i, *k)));
+                    }
+                }
+                Ctl::Tree { r, rows, first } => {
+                    let sel = self.pick("tree");
+                    for (k, line, fold) in
+                        crate::editor_tree20::paint_tree(p, at(*r), rows, (*first, sel), text, s)
+                    {
+                        // The first box under the pointer counts.
+                        if let Some(f) = fold {
+                            hits.push((f, Hit::Item(i, 2 * k + 1)));
+                        }
+                        hits.push((line, Hit::Item(i, 2 * k)));
+                    }
                 }
                 Ctl::Table { r, cols, rows } => {
                     let b = at(*r);

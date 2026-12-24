@@ -1,0 +1,143 @@
+import { expect, test, type Page } from '@playwright/test';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const corpus = join(dirname(fileURLToPath(import.meta.url)), '../../corpus/sheet');
+
+async function openFile(page: Page, path: string) {
+  const chooser = page.waitForEvent('filechooser');
+  await page.keyboard.press('Control+o');
+  await (await chooser).setFiles(path);
+}
+
+// Wide enough for every group of the ribbon.
+test.use({ viewport: { width: 1900, height: 900 } });
+
+const frame = (page: Page) => page.getByTestId('shape-selection');
+const tab = (page: Page, id: string) => page.locator(`[role="tab"][data-tab="${id}"]`);
+const command = (page: Page, id: string) => page.locator(`[data-command="${id}"]`).first();
+/** The button that opens the menu of `id`. */
+const menu = (page: Page, id: string) => page.getByTestId(`${id}-menu`).first();
+
+/** Whether a pixel of the grid has the colour. */
+const painted = (page: Page, rgb: [number, number, number]) =>
+  page.evaluate(([r, g, b]) => {
+    const c = document.querySelector('[data-testid="sheet-canvas"]') as HTMLCanvasElement;
+    const d = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
+    let n = 0;
+    for (let i = 0; i < d.length; i += 4) if (d[i] === r && d[i + 1] === g && d[i + 2] === b) n++;
+    return n > 200;
+  }, rgb);
+
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.goto('/sheet');
+  await expect(page.getByTestId('sheet-canvas')).toHaveAttribute('data-rendered', /\d+/);
+});
+
+test('a shape is drawn, coloured, described and changed on Shape Format', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await expect(tab(page, 'shapeFormat')).toHaveCount(0);
+  await tab(page, 'insert').click();
+  await menu(page, 'insert.shapes').click();
+  await command(page, 'insert.shape.ellipse').click();
+  await expect(page.getByTestId('shape-drawing')).toBeVisible();
+  const c = (await page.getByTestId('sheet-canvas').boundingBox())!;
+  await page.mouse.move(c.x + 200, c.y + 100);
+  await page.mouse.down();
+  await page.mouse.move(c.x + 300, c.y + 150);
+  await page.mouse.move(c.x + 360, c.y + 200);
+  await page.mouse.up();
+  await expect(frame(page)).toHaveCount(1);
+  const box = (await frame(page).boundingBox())!;
+  expect(Math.abs(box.width - 160)).toBeLessThan(2);
+  expect(Math.abs(box.height - 100)).toBeLessThan(2);
+  await expect(page.getByLabel('Name box')).toHaveValue(/ 1$/);
+  // The cells are not what is selected: their headers are not marked.
+  await expect(page.getByTestId('header-mark-cols')).toHaveCount(0);
+
+  await tab(page, 'shapeFormat').click();
+  await menu(page, 'shape.fill').click();
+  await page.locator('[data-color="#FF0000"], [data-color="FF0000"]').last().click();
+  await expect.poll(() => painted(page, [255, 0, 0])).toBe(true);
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => painted(page, [255, 0, 0])).toBe(false);
+  await page.keyboard.press('Control+y');
+  await expect.poll(() => painted(page, [255, 0, 0])).toBe(true);
+
+  // Another geometry, an outline, an effect and a description.
+  await menu(page, 'shape.change').click();
+  await command(page, 'shape.change.hexagon').click();
+  await command(page, 'shape.altText').click();
+  await page.getByTestId('cell-picture-alt-text').fill('Red area');
+  await page.getByTestId('cell-picture-alt-ok').click();
+  // Ctrl+1 on an object: its pane.
+  await page.keyboard.press('Control+1');
+  await expect(page.getByTestId('format-shape')).toBeVisible();
+
+  const download = page.waitForEvent('download');
+  await page.keyboard.press('Control+s');
+  const saved = test.info().outputPath('drawn.xlsx');
+  await (await download).saveAs(saved);
+  await page.reload();
+  await expect(page.getByTestId('sheet-canvas')).toHaveAttribute('data-rendered', /\d+/);
+  await openFile(page, saved);
+  await expect.poll(() => painted(page, [255, 0, 0])).toBe(true);
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(frame(page)).toHaveCount(1);
+  await tab(page, 'shapeFormat').click();
+  await command(page, 'shape.altText').click();
+  await expect(page.getByTestId('cell-picture-alt-text')).toHaveValue('Red area');
+  expect(errors).toEqual([]);
+});
+
+test('a picture takes a style, a border and a size on Picture Format', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await openFile(page, join(corpus, 'drawing-objects-1.xlsx'));
+  await expect(page.getByLabel('Name box')).toHaveValue('A1');
+  const c = (await page.getByTestId('sheet-canvas').boundingBox())!;
+  await expect
+    .poll(async () => {
+      await page.mouse.click(c.x + 173, c.y + 80);
+      return frame(page).count();
+    })
+    .toBe(1);
+  await expect(tab(page, 'shapeFormat')).toHaveCount(0);
+  await tab(page, 'pictureFormat').click();
+  await menu(page, 'picture.border').click();
+  await page.locator('[data-color="#FF0000"], [data-color="FF0000"]').last().click();
+  await menu(page, 'picture.border').click();
+  await page.locator('[data-border-weight="6"]').click();
+  await expect.poll(() => painted(page, [255, 0, 0])).toBe(true);
+  // The height box: the width follows.
+  const was = (await frame(page).boundingBox())!;
+  const height = page.getByLabel(/^Height/).first();
+  await height.fill('2');
+  await height.press('Enter');
+  await expect.poll(async () => Math.round((await frame(page).boundingBox())!.height)).toBe(192);
+  const now = (await frame(page).boundingBox())!;
+  expect(Math.abs(now.width / now.height - was.width / was.height)).toBeLessThan(0.02);
+
+  const download = page.waitForEvent('download');
+  await page.keyboard.press('Control+s');
+  await (await download).saveAs(test.info().outputPath('picture.xlsx'));
+
+  // The pages have it too, not a grey stand-in.
+  await tab(page, 'view').click();
+  await command(page, 'view.pageLayout').click();
+  await expect
+    .poll(() =>
+      page.getByTestId('page-layout-page-0').evaluate((el) => {
+        const c = el.querySelector('canvas')!;
+        const d = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
+        const [seen, grey] = [new Set<number>(), 0xe0e0e0];
+        for (let i = 0; i < d.length; i += 4)
+          seen.add((d[i]! << 16) | (d[i + 1]! << 8) | d[i + 2]!);
+        return seen.has(0xff0000) && !seen.has(grey);
+      }),
+    )
+    .toBe(true);
+  expect(errors).toEqual([]);
+});

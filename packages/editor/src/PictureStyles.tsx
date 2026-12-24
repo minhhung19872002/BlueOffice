@@ -166,7 +166,16 @@ export const BORDER_DASHES: [string, string][] = [
 ];
 
 /** Content of Picture Border ▾: colour, no outline, weight, dashes. */
-export function PictureBorderPanel({ send, close }: { send: Send; close: () => void }) {
+export function PictureBorderPanel({
+  send,
+  close,
+  colors,
+}: {
+  send: Send;
+  close: () => void;
+  /** The colours to choose from, of the file's theme (default: the document's). */
+  colors?: ReactNode;
+}) {
   const { t } = useTranslation();
   const set = (v: { color?: string; weight?: number; dash?: string }) => {
     close();
@@ -174,13 +183,15 @@ export function PictureBorderPanel({ send, close }: { send: Send; close: () => v
   };
   return (
     <div>
-      <ColorPalette
-        kind="shading"
-        value={null}
-        testId="picture-border"
-        // "No fill" of the palette is the picture without a border.
-        onPick={(hex) => set({ color: hex ?? 'none' })}
-      />
+      {colors ?? (
+        <ColorPalette
+          kind="shading"
+          value={null}
+          testId="picture-border"
+          // "No fill" of the palette is the picture without a border.
+          onPick={(hex) => set({ color: hex ?? 'none' })}
+        />
+      )}
       <div className={styles.heading}>{t('pictureStyles.weight')}</div>
       <div className={styles.rows} role="menu" aria-label={t('pictureStyles.weight')}>
         {BORDER_WEIGHTS.map((w) => (

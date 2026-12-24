@@ -23,12 +23,6 @@ pub(crate) enum More2Ask {
     Action(Option<bool>),
 }
 
-/// Grey commands of these tabs with their tooltip.
-pub(crate) const NOT_OFFERED2: [(&str, &str); 2] = [
-    ("conv.form", "pdfEditor.tipForm"),
-    ("conv.preflight", "pdfEditor.tipPreflight"),
-];
-
 const DATA_FILTERS: &str = "*.xfdf;*.fdf;*.csv";
 
 /// Lines of `a` and `b` paired by a longest common subsequence: (left, right), `None`
@@ -205,9 +199,6 @@ impl EditorWindow {
     /// Commands of this module; false when `cmd` is not one.
     #[allow(clippy::too_many_lines)]
     pub(crate) fn more2_command(&mut self, cmd: &str) -> bool {
-        if NOT_OFFERED2.iter().any(|(c, _)| *c == cmd) {
-            return true;
-        }
         let stem = self.doc_stem();
         match cmd {
             "cm.import" => self.pick("importComments", "*.xfdf;*.fdf"),

@@ -31,6 +31,37 @@ export const DOC_SHAPES: { preset: string; size: [number, number]; path: string 
   { preset: 'wedgeRectCallout', size: [120, 72], path: 'M3 4h18v11H11l-5 5v-5H3z' },
 ];
 
+/** The tiles of the shapes. */
+export function ShapesGrid({ onPick }: { onPick: (shape: (typeof DOC_SHAPES)[number]) => void }) {
+  const { t } = useTranslation();
+  const label = t('commands.insert.shapes');
+  return (
+    <div
+      role="menu"
+      aria-label={label}
+      style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 32px)', gap: 4, padding: 4 }}
+    >
+      {DOC_SHAPES.map((s) => (
+        <button
+          key={s.preset}
+          type="button"
+          role="menuitem"
+          data-shape-preset={s.preset}
+          title={t(`shapes.${s.preset}`)}
+          aria-label={t(`shapes.${s.preset}`)}
+          style={{ width: 32, height: 32, display: 'grid', placeItems: 'center' }}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => onPick(s)}
+        >
+          <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+            <path d={s.path} fill="none" stroke="currentColor" strokeWidth="1.5" />
+          </svg>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /** The Shapes dropdown of Insert › Illustrations. */
 export function ShapesMenu({
   disabled,
@@ -55,31 +86,12 @@ export function ShapesMenu({
       }
     >
       {(close) => (
-        <div
-          role="menu"
-          aria-label={label}
-          style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 32px)', gap: 4, padding: 4 }}
-        >
-          {DOC_SHAPES.map((s) => (
-            <button
-              key={s.preset}
-              type="button"
-              role="menuitem"
-              data-shape-preset={s.preset}
-              title={t(`shapes.${s.preset}`)}
-              aria-label={t(`shapes.${s.preset}`)}
-              style={{ width: 32, height: 32, display: 'grid', placeItems: 'center' }}
-              onClick={() => {
-                close();
-                onPick(s);
-              }}
-            >
-              <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
-                <path d={s.path} fill="none" stroke="currentColor" strokeWidth="1.5" />
-              </svg>
-            </button>
-          ))}
-        </div>
+        <ShapesGrid
+          onPick={(s) => {
+            close();
+            onPick(s);
+          }}
+        />
       )}
     </Popover>
   );

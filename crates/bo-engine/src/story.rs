@@ -314,6 +314,20 @@ impl Engine {
             self.open_header_footer(page.min(self.page_count().saturating_sub(1)), header)?;
             return self.story_result(dirty, None).map(Some);
         }
+        // The page setup of the section whose header/footer is open, which stays open.
+        if let (Command::SetPageSetup { setup, scope }, Some(h)) = (cmd, self.hf.as_ref()) {
+            let (page, header, si) = (h.page, h.header, h.section);
+            self.close_header_footer()?;
+            if let Some(s) = self.session.as_mut() {
+                s.set_page_setup_at(si, *setup, *scope)
+                    .map_err(|e| EngineError::BadCommand(e.to_string()))?;
+            }
+            let dirty = self.relayout()?;
+            self.open_header_footer(page.min(self.page_count().saturating_sub(1)), header)?;
+            let mut r = self.story_result(dirty, None)?;
+            r.collab = self.collab_after_edit();
+            return Ok(Some(r));
+        }
         if let Command::SetHeaderLink { linked } = cmd {
             let Some((page, header, si, v)) = self
                 .hf
@@ -413,9 +427,14 @@ impl Engine {
                     ..q
                 })
                 .collect();
-            let section = r.format.section;
+            let section = self
+                .session
+                .as_ref()
+                .map(|s| s.section_state_of(hf.section));
             r.format = hf.sub.format_state();
-            r.format.section = section;
+            if let Some(section) = section {
+                r.format.section = section;
+            }
             r.format.table = None;
         }
         r.story = self.story_state();
@@ -634,4 +653,44 @@ pub(crate) fn sub_command(
         _ => return Ok(false),
     }
     Ok(true)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use crate::edit::{Command, EditResult};
+    use crate::Engine;
+
+    fn run(e: &mut Engine, json: &str) -> EditResult {
+        e.command(serde_json::from_str::<Command>(json).unwrap())
+            .unwrap()
+    }
+
+    // Header & Footer > Header from Top: the section whose header is open, not the one the
+    // caret of the body is in, and the header stays open.
+    #[test]
+    fn page_setup_with_a_header_open_changes_its_section_and_keeps_it_open() {
+        let mut e = Engine::with_bundled_fonts();
+        e.load(crate::plain_text_document("one"), "t.docx").unwrap();
+        run(&mut e, r#"{"cmd":"move","motion":"docEnd","extend":false}"#);
+        run(&mut e, r#"{"cmd":"insertSectionBreak","kind":"nextPage"}"#);
+        // The caret is in the second section.
+        let r = run(
+            &mut e,
+            r#"{"cmd":"editHeaderFooter","page":0,"header":true}"#,
+        );
+        assert_eq!(r.format.section.index, 0);
+        let second = e.session.as_ref().unwrap().section_state_of(1).header;
+        let r = run(
+            &mut e,
+            r#"{"cmd":"setPageSetup","scope":"section","setup":{"width":11906,"height":16838,
+                "marginTop":1440,"marginBottom":1440,"marginLeft":1440,"marginRight":1440,
+                "header":1152,"footer":708,"columns":1,"columnSpace":708}}"#,
+        );
+        let story = r.story.unwrap();
+        assert_eq!((story.section, story.page), (0, 0));
+        assert_eq!((r.format.section.index, r.format.section.header), (0, 1152));
+        let s = e.session.as_ref().unwrap();
+        assert_eq!(s.section_state_of(1).header, second);
+    }
 }

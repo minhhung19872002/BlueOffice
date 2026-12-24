@@ -529,3 +529,29 @@ fn gridlines_and_headings_are_view_state() {
         (&json!(false), &json!(false))
     );
 }
+
+// source: ECMA-376 Part 1, §18.3.1.87 sheetView@showRuler (default true, not written).
+#[test]
+fn rulers_are_shown_until_turned_off() {
+    let mut e = SheetEngine::with_bundled_fonts();
+    e.new_workbook("x.xlsx").unwrap();
+    let state = json!({ "cmd": "sheetViewState", "sheet": 0 });
+    let part = |e: &mut SheetEngine| {
+        let bytes = e.save("xlsx", 0).unwrap();
+        let p = bo_opc::Package::read(&bytes, &bo_opc::Limits::default()).unwrap();
+        let xml = p.part("/xl/worksheets/sheet1.xml").unwrap().data.clone();
+        (bytes, String::from_utf8(xml).unwrap())
+    };
+    assert_eq!(run(&mut e, state.clone())["ruler"], true);
+    assert!(!part(&mut e).1.contains("showRuler"));
+    let off = json!({ "cmd": "setSheetView", "sheet": 0, "ruler": false });
+    assert_eq!(run(&mut e, off)["ruler"], false);
+    let (bytes, xml) = part(&mut e);
+    assert!(xml.contains(r#"showRuler="0""#), "{xml}");
+    let mut back = SheetEngine::with_bundled_fonts();
+    back.open(&bytes, "x.xlsx").unwrap();
+    assert_eq!(run(&mut back, state)["ruler"], false);
+    let on = json!({ "cmd": "setSheetView", "sheet": 0, "ruler": true });
+    run(&mut back, on);
+    assert!(!part(&mut back).1.contains("showRuler"));
+}

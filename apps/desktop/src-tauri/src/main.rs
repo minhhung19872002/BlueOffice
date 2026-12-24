@@ -770,6 +770,17 @@ fn arrange_windows(app: tauri::AppHandle, window: tauri::WebviewWindow) -> Resul
     Ok(wins.len())
 }
 
+/// View › Hide / Unhide: hides the calling window, or shows it in front.
+#[tauri::command]
+fn set_window_visible(window: tauri::WebviewWindow, visible: bool) -> Result<(), String> {
+    if visible {
+        window.show().and_then(|()| window.set_focus())
+    } else {
+        window.hide()
+    }
+    .map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 fn set_title(window: tauri::WebviewWindow, title: String) -> Result<(), String> {
     window.set_title(&title).map_err(|e| e.to_string())
@@ -927,6 +938,7 @@ fn main() {
             list_displays,
             open_window_on,
             arrange_windows,
+            set_window_visible,
             update_check,
             update_install,
             sheet_cmds::sheet_open,

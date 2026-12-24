@@ -410,7 +410,7 @@ impl PdfDocument {
     }
 
     /// Page objects with the drawing commands each produced when `text_as_paths` (glyph
-    /// outlines as paths in page points; no commands are kept otherwise).
+    /// outlines as paths in page points; only those of paths are kept otherwise).
     pub(crate) fn objects_drawn(
         &mut self,
         index: usize,
@@ -478,7 +478,7 @@ impl PdfDocument {
                 }
                 None => (0.0, [0, 0, 0]),
             };
-            let drawn = if text_as_paths {
+            let drawn = if text_as_paths || rec.kind == ObjectKind::Path {
                 cmds.to_vec()
             } else {
                 Vec::new()
@@ -1052,7 +1052,7 @@ impl PdfDocument {
         Some(out)
     }
 
-    /// Bundled face (serif / sans, bold, italic) standing in for font resource `name`.
+    /// Bundled face (serif / sans / monospaced, bold, italic) standing in for font resource `name`.
     pub(crate) fn fallback_face(&self, index: usize, name: &[u8]) -> usize {
         let Some(info) = self.pages.get(index) else {
             return crate::fallback::SANS;
@@ -1096,7 +1096,10 @@ impl PdfDocument {
         let flags = num(b"Flags") as i64;
         let bold = flags & (1 << 18) != 0 || num(b"FontWeight") >= 600.0 || num(b"StemV") >= 120.0;
         let italic = flags & (1 << 6) != 0 || num(b"ItalicAngle").abs() > 1.0;
-        let face = crate::fallback::face_for(&base);
+        let mut face = crate::fallback::face_for(&base);
+        if flags & 1 != 0 {
+            face = crate::fallback::MONO + face % 4;
+        }
         let (base_face, b0, i0) = ((face / 4) * 4, face & 1, face & 2);
         base_face + (b0 | usize::from(bold)) + (i0 | (2 * usize::from(italic)))
     }

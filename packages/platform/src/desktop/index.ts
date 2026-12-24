@@ -433,6 +433,10 @@ class DesktopWindow implements WindowManager {
     await this.call<string>('open_window', { query });
   }
   /** Tiles the document windows on this window's monitor (View › Arrange All). */
+  setVisible(visible: boolean): Promise<void> {
+    return this.call('set_window_visible', { visible });
+  }
+
   arrangeAll(): Promise<number> {
     return this.call<number>('arrange_windows');
   }

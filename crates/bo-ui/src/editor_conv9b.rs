@@ -203,6 +203,59 @@ pub(crate) fn kind_of(name: &str) -> Option<usize> {
         .position(|(_, exts)| exts.iter().any(|e| lower.ends_with(e)))
 }
 
+/// The page with table header rows said as such: a first row of `th` cells only (HTML Living
+/// Standard §4.9.10) is put in a `thead`, which is what the import takes headers from.
+fn with_table_heads(html: &[u8]) -> Vec<u8> {
+    let lower = html.to_ascii_lowercase();
+    let find = |from: usize, what: &[u8]| {
+        let rest = lower.get(from..)?;
+        rest.windows(what.len())
+            .position(|w| w == what)
+            .map(|p| from + p)
+    };
+    let mut out = Vec::with_capacity(html.len() + 64);
+    let (mut done, mut at) = (0, 0);
+    while let Some(table) = find(at, b"<table") {
+        at = table + 6;
+        let Some(row) = find(at, b"<tr") else { break };
+        let end = find(row + 3, b"</tr>").map(|e| e + 5);
+        let head = find(at, b"<thead").is_some_and(|h| h < row);
+        let Some(end) = end.filter(|_| !head) else {
+            continue;
+        };
+        let has = |what: &[u8]| find(row, what).is_some_and(|p| p < end);
+        if has(b"<th") && !has(b"<td") && !has(b"<table") {
+            out.extend_from_slice(&html[done..row]);
+            let body = find(at, b"<tbody").is_some_and(|b| b < row);
+            let (open, close): (&[u8], &[u8]) = if body {
+                (b"</tbody><thead>", b"</thead><tbody>")
+            } else {
+                (b"<thead>", b"</thead>")
+            };
+            out.extend_from_slice(open);
+            out.extend_from_slice(&html[row..end]);
+            out.extend_from_slice(close);
+            done = end;
+            at = end;
+        }
+    }
+    out.extend_from_slice(&html[done..]);
+    out
+}
+
+/// PDF of a web page's text, with bookmarks from its headings and tags when asked.
+pub(crate) fn html_to_pdf(html: &[u8], bookmarks: bool, tagged: bool) -> Result<Vec<u8>, String> {
+    let mut e = bo_engine::Engine::with_bundled_fonts();
+    e.open(&with_table_heads(html), "page.html")
+        .map_err(|e| e.to_string())?;
+    let choices = bo_pdf::ExportChoices {
+        pdfa: None,
+        tagged,
+        bookmarks,
+    };
+    e.export_pdf_with(&choices).map_err(|e| e.to_string())
+}
+
 impl EditorWindow {
     /// Round 9 Convert formats; false when `cmd` is not one.
     pub(crate) fn conv9b_command(&mut self, cmd: &str) -> bool {

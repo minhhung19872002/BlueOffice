@@ -215,13 +215,58 @@ impl Engine {
             if !here {
                 return None;
             }
-            page.items.iter().find_map(|it| match it {
-                PageItem::Image {
-                    x, y, w, h, media, ..
-                } if *media == id || *media == img.media => Some((pi, [*x, *y, *w, *h])),
+            let shown: Vec<[f32; 4]> = page
+                .items
+                .iter()
+                .filter_map(|it| match it {
+                    PageItem::Image {
+                        x, y, w, h, media, ..
+                    } if *media == id || *media == img.media => Some([*x, *y, *w, *h]),
+                    _ => None,
+                })
+                .collect();
+            // The same picture more than once: the one in the same place of the text.
+            let n = if shown.len() > 1 {
+                self.same_pictures_before(page, para, at, &id)
+            } else {
+                0
+            };
+            shown.get(n).or(shown.first()).map(|f| (pi, *f))
+        })
+    }
+
+    /// How many pictures shown as `id` come before (`para`, `at`) in the text of `page`.
+    fn same_pictures_before(
+        &self,
+        page: &bo_layout::Page,
+        para: usize,
+        at: usize,
+        id: &str,
+    ) -> usize {
+        let Some(s) = self.session.as_ref() else {
+            return 0;
+        };
+        let paras: std::collections::BTreeSet<usize> = page
+            .lines
+            .iter()
+            .filter_map(|l| match l.source {
+                LineSource::Body(p) if p as usize <= para => Some(p as usize),
                 _ => None,
             })
-        })
+            .collect();
+        paras
+            .into_iter()
+            .filter_map(|p| Some((p, bo_model::index::para_by_id(s.doc(), p)?)))
+            .flat_map(|(p, text)| {
+                bo_model::index::para_index_text(text)
+                    .char_indices()
+                    .filter(|(_, c)| *c == bo_model::index::OBJECT)
+                    .map(|(o, _)| (p, o))
+                    .collect::<Vec<_>>()
+            })
+            .take_while(|p| *p != (para, at))
+            .filter(|&(p, o)| s.drawing(p, o).is_some_and(|i| i.display_id() == id))
+            .count()
     }
 
     /// Open the text box at (`para`, `at`) for editing on page `page`.

@@ -52,6 +52,26 @@ pub struct DocObject {
     pub selection: Selection,
     /// It is what is selected now.
     pub selected: bool,
+    /// Where it is shown; absent when it is not drawn.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub frame: Option<ObjectFrame>,
+    /// Drawing order (§20.4.2.3 anchor `relativeHeight`), negative behind the text.
+    pub layer: i64,
+}
+
+/// Page and place (points) of a drawing object.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct ObjectFrame {
+    /// Page, from 0.
+    pub page: usize,
+    /// Left.
+    pub x: f32,
+    /// Top.
+    pub y: f32,
+    /// Width.
+    pub w: f32,
+    /// Height.
+    pub h: f32,
 }
 
 /// Name and / or hide a drawing, in the model and in its kept source XML.
@@ -139,6 +159,17 @@ impl crate::Engine {
                     floating: img.anchor.is_some(),
                     selection,
                     selected: selection.ordered() == current,
+                    frame: self
+                        .object_frame(para, at)
+                        .map(|(page, [x, y, w, h])| ObjectFrame { page, x, y, w, h }),
+                    layer: img.anchor.as_ref().map_or(0, |a| {
+                        let h = i64::from(a.relative_height);
+                        if a.behind {
+                            h - i64::from(u32::MAX) - 1
+                        } else {
+                            h
+                        }
+                    }),
                 });
             }
         }

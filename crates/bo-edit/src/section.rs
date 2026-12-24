@@ -413,6 +413,11 @@ impl Session {
         let si = bo_model::index::para_path(&self.doc, at.para)
             .and_then(|p| p.first().copied())
             .unwrap_or(0);
+        self.section_state_of(si)
+    }
+
+    /// [`Self::section_state`] of section `si`.
+    pub fn section_state_of(&self, si: usize) -> SectionState {
         let Some(s) = self.doc.sections.get(si) else {
             return SectionState::default();
         };
@@ -481,7 +486,16 @@ impl Session {
 
     /// Apply a page setup to the caret's section or the whole document (one undo step).
     pub fn set_page_setup(&mut self, spec: PageSetupSpec, scope: SetupScope) -> Result<()> {
-        let mut current = self.section_state().index;
+        self.set_page_setup_at(self.section_state().index, spec, scope)
+    }
+
+    /// [`Self::set_page_setup`] with `current` as the section of [`SetupScope::Section`].
+    pub fn set_page_setup_at(
+        &mut self,
+        mut current: usize,
+        spec: PageSetupSpec,
+        scope: SetupScope,
+    ) -> Result<()> {
         let caret = self.selection().ordered().0.para;
         self.edit(|tx, sel| {
             if scope == SetupScope::Forward {

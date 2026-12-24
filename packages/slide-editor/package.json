@@ -6,7 +6,8 @@
   "description": "BlueSlide editor (React component): slide views, slide show and presenter view. Embedded by apps/web and apps/desktop.",
   "main": "src/index.ts",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./shapes": "./src/shapes.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

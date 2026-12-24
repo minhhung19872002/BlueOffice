@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DocInfo, EditCommand, EditResult, Platform } from '@blueoffice/platform';
 import { BlueEditor } from '../src/BlueEditor';
@@ -211,6 +212,22 @@ describe('BlueEditor', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  it('starts with a new document when the Start screen asks for a blank one', async () => {
+    const plain = fakePlatform();
+    render(<BlueEditor platform={plain} language="en-US" autosaveMs={0} />);
+    expect(screen.getByTestId('new-document')).toBeTruthy();
+    cleanup();
+    const blank = fakePlatform();
+    const made = vi.spyOn(blank.engine, 'newDocument');
+    render(
+      <StrictMode>
+        <BlueEditor platform={blank} language="en-US" autosaveMs={0} startBlank />
+      </StrictMode>,
+    );
+    await waitFor(() => expect(screen.queryByTestId('new-document')).toBeNull());
+    expect(made).toHaveBeenCalledTimes(1);
+  });
+
   it('creates a blank document, types, formats via the ribbon and saves', async () => {
     const p = fakePlatform();
     render(<BlueEditor platform={p} language="vi-VN" autosaveMs={0} />);
@@ -330,6 +347,28 @@ describe('BlueEditor', () => {
     await waitFor(() =>
       expect(p.commands).toContainEqual({ cmd: 'replaceAll', query: 'abc', options: {}, with: '' }),
     );
+  });
+
+  it('sets the copy of an earlier session aside from the autosave of this one', async () => {
+    const p = fakePlatform();
+    const old = new Uint8Array([1]);
+    const kept = new Map<string, Uint8Array>([
+      ['bluedoc.autosave.docx', old],
+      ['bluedoc.autosave.name', new TextEncoder().encode('cũ.docx')],
+    ]);
+    p.offline.get = async (k) => kept.get(k) ?? null;
+    p.offline.put = async (k, v) => void kept.set(k, v);
+    p.offline.delete = async (k) => void kept.delete(k);
+    render(<BlueEditor platform={p} language="vi-VN" autosaveMs={0} />);
+    await screen.findByTestId('recovery');
+    expect([...kept.keys()].sort()).toEqual(['bluedoc.recovered.docx', 'bluedoc.recovered.name']);
+    // The document of this session is saved automatically: the offer still opens the old copy.
+    kept.set('bluedoc.autosave.docx', new Uint8Array([2]));
+    fireEvent.click(screen.getByText('Khôi phục'));
+    await waitFor(() => expect(p.opened).toEqual(['cũ.docx']));
+    await waitFor(() => expect(kept.get('bluedoc.autosave.docx')).toBe(old));
+    expect(kept.has('bluedoc.recovered.docx')).toBe(false);
+    expect(screen.queryByTestId('recovery')).toBeNull();
   });
 
   it('shows placeholders for sheet and slide apps', () => {
@@ -550,22 +589,22 @@ describe('BlueEditor digital signatures', () => {
     const active = () =>
       screen.getAllByRole('tab').find((t) => t.getAttribute('aria-selected') === 'true')
         ?.textContent;
-    expect(screen.queryByRole('tab', { name: 'Bảng' })).toBeNull();
+    expect(screen.queryByRole('tab', { name: 'Bố cục bảng' })).toBeNull();
 
     at = 'table';
     type('a');
     // The table tab appears under "Công cụ bảng"; typing in a cell keeps the Home tab.
-    await waitFor(() => expect(screen.getByRole('tab', { name: 'Bảng' })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'Bố cục bảng' })).toBeTruthy());
     const band = document.querySelector('[data-context-group="table"]')!;
     expect(band.textContent).toContain('Công cụ bảng');
     expect(active()).toBe('Trang đầu');
-    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Bảng' }));
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Bố cục bảng' }));
     expect(document.querySelector('[data-command="table.insertRowAbove"]')).not.toBeNull();
 
     at = 'picture';
     type('b');
     await waitFor(() => expect(active()).toBe('Định dạng ảnh'));
-    expect(screen.queryByRole('tab', { name: 'Bảng' })).toBeNull();
+    expect(screen.queryByRole('tab', { name: 'Bố cục bảng' })).toBeNull();
 
     at = 'header';
     type('c');

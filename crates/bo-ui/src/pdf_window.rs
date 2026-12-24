@@ -340,6 +340,7 @@ impl PdfWindow for EditorWindow {
     }
     fn set_preferences(&mut self, text: &str) {
         self.r.set_quick18(text);
+        self.load_access20();
     }
     fn take_batch(&mut self) -> Vec<usize> {
         self.r.take_batch()

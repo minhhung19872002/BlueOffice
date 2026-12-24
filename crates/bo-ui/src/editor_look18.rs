@@ -22,6 +22,15 @@ const DASHES: [&[f32]; 6] = [
     &[16.0, 3.0, 4.0, 3.0],
     &[8.0, 4.0, 4.0, 4.0],
 ];
+/// The same lines as the menu draws them: dash and gap lengths, measured (unscaled pixels).
+const SHOWN: [&[f32]; 6] = [
+    &[5.8, 3.2],
+    &[10.4, 3.2],
+    &[13.0, 4.8],
+    &[13.0, 4.8, 4.0, 4.8],
+    &[13.0, 9.6, 26.4, 9.6],
+    &[21.6, 10.0, 8.4, 10.0],
+];
 /// Size of the line style menu: width and one row.
 const MENU_W: f32 = 114.4;
 const ROW_H: f32 = 35.2;
@@ -100,6 +109,14 @@ impl EditorWindow {
             width: v.doc().drawing(a).map(|d| d.1.width),
             look: v.doc().shape_look(a).unwrap_or_default(),
         };
+    }
+
+    /// Give the selection the line and fill of a Shape Style tile, as one step.
+    pub(crate) fn tile18(&mut self, line: [u8; 3], fill: Option<[u8; 3]>) {
+        let sel = self.m17.sel.clone();
+        let r = self.doc_edit(|d| d.set_shape_style(&sel, line, fill));
+        self.edit_result(r);
+        self.sync17();
     }
 
     /// Fill the selection, or take its fill away.
@@ -369,10 +386,11 @@ impl EditorWindow {
             let t = (1.6 * k).round();
             match s {
                 LineStyle::Solid => p.fill_rect(x0.round(), cy, (x1 - x0).round(), t, TEXT),
-                LineStyle::Dashed(d) => {
+                LineStyle::Dashed(_) => {
+                    let d = SHOWN.get(i.wrapping_sub(1)).copied().unwrap_or_default();
                     let (mut x, mut j) = (x0, 0);
                     while x < x1 && !d.is_empty() {
-                        let w = d[j % d.len()] * 1.6 * k;
+                        let w = d[j % d.len()] * k;
                         if j % 2 == 0 {
                             p.fill_rect(x.round(), cy, w.min(x1 - x).round().max(1.0), t, TEXT);
                         }
@@ -381,14 +399,37 @@ impl EditorWindow {
                     }
                 }
                 LineStyle::Cloudy(n) => {
-                    let w = if *n == 1 { 12.5 } else { 20.0 } * k;
+                    // Measured on the reference: lopsided arcs whose far end hangs below the
+                    // start of the next one. Step, end and top across; start, top, end down.
+                    let [w, ex, ox, sy, py, ty] = if *n == 1 {
+                        [12.1, 13.9, 5.2, 2.3, -5.3, 7.0]
+                    } else {
+                        [19.1, 22.4, 8.4, 0.3, -10.5, 7.5]
+                    }
+                    .map(|v: f32| v * k);
                     let mut path = Vec::new();
                     let mut x = x0;
-                    let foot = cy + w * 0.3;
-                    path.push(PathSeg::M(x, foot));
-                    while x + w <= x1 + 1.0 {
-                        let up = foot - w * 0.9;
-                        path.push(PathSeg::C(x, up, x + w, up, x + w, foot));
+                    while x + ex <= x1 + 1.0 {
+                        let (down, on) = (ex - ox, x + ox);
+                        path.extend([
+                            PathSeg::M(x, cy + sy),
+                            PathSeg::C(
+                                x + 0.25 * ox,
+                                cy + sy + 0.7 * (py - sy),
+                                x + 0.55 * ox,
+                                cy + py,
+                                on,
+                                cy + py,
+                            ),
+                            PathSeg::C(
+                                on + 0.4 * down,
+                                cy + py,
+                                on + 0.75 * down,
+                                cy + py + 0.5 * (ty - py),
+                                x + ex,
+                                cy + ty,
+                            ),
+                        ]);
                         x += w;
                     }
                     p.path(&path, None, Some((TEXT, 1.2 * k)));

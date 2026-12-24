@@ -1593,6 +1593,23 @@ export interface DrawingInfo {
   anchored: boolean;
 }
 
+/** A ready-made equation (`equationTemplates`). */
+export interface EquationTemplate {
+  id: string;
+  /** UnicodeMath. */
+  linear: string;
+  /** Built up, for menus: points around a baseline at y = 0. */
+  picture?: {
+    w: number;
+    asc: number;
+    desc: number;
+    /** x, y, scale and the outline in font units. */
+    glyphs: [number, number, number, string][];
+    /** x1, y1, x2, y2, width. */
+    rules: [number, number, number, number, number][];
+  };
+}
+
 export interface EditResult {
   /** Drawing object under the last click or just changed. */
   drawing?: DrawingInfo;
@@ -1671,7 +1688,7 @@ export interface EditResult {
   /** The document's editing restriction, when it has one. */
   protection?: ProtectionInfo;
   /** Equation templates (`equationTemplates`). */
-  templates?: { id: string; linear: string }[];
+  templates?: EquationTemplate[];
   /** Current AutoCorrect options (`autoCorrect`). */
   autocorrect?: AutoCorrectOptions;
   /** The AutoCorrect rule applied after the typed character (undo reverts only it). */
@@ -3761,6 +3778,8 @@ export interface WindowManager {
   arrangeAll?(): Promise<number>;
   /** Brings this window to the front (View › Switch Windows); best effort in browsers. */
   focus?(): Promise<void>;
+  /** Hides or shows this window (View › Hide); absent where a page cannot (browser tabs). */
+  setVisible?(visible: boolean): Promise<void>;
   /**
    * The window's own caption (desktop, ADR-0016): present where the app title bar is the window
    * caption and draws the window buttons (Windows); absent on the web and on native frames.

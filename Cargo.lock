@@ -1063,6 +1063,7 @@ dependencies = [
  "base64 0.22.1",
  "bo-drawingml",
  "bo-edit",
+ "bo-encoding",
  "bo-engine",
  "bo-formula",
  "bo-layout",

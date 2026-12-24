@@ -23,7 +23,7 @@ const EDITOR_ACCENT_TEXT: Rgba = Rgba(0xA8, 0x4A, 0x05, 255);
 pub const EDITOR_TITLE: Rgba = Rgba(0x2F, 0x3E, 0x5C, 255);
 
 /// Ribbon tabs after File.
-pub(crate) const TABS: [&str; 10] = [
+pub(crate) const TABS: [&str; 11] = [
     "pdfReader.tabs.home",
     "pdfEditor.tabs.convert",
     "pdfEditor.tabs.edit",
@@ -34,6 +34,8 @@ pub(crate) const TABS: [&str; 10] = [
     "pdfEditor.tabs.protect",
     // Round 11: the reference's Share tab.
     "pdfEditor11.tabShare",
+    // Round 18: the reference's Accessibility tab.
+    "pdfEditor18.tab",
     "pdfReader.tabs.help",
 ];
 /// Index of the Organize tab in [`TABS`].
@@ -105,7 +107,7 @@ fn ribbon(tab: usize) -> Vec<(&'static str, Kind)> {
             // The reference closes the last group with a separator too.
             ("sep7", Sep),
         ]),
-        // The reference's Convert tab; From Web Page and text recognition stay grey.
+        // The reference's Convert tab; the scanner and text recognition stay grey.
         1 => v.extend([
             ("sep1", Sep),
             ("conv.create", Big("createPdf", "pdfEditor.fromFiles", true)),
@@ -356,6 +358,11 @@ fn ribbon(tab: usize) -> Vec<(&'static str, Kind)> {
         7 => v.extend(crate::editor_prot10::protect_tab_items()),
         // Round 9: the contextual Combine Files tab.
         8 => v.extend(crate::editor_share11::share_tab_items()),
+        9 => {
+            // The reference shows no Hand / Select here.
+            v.clear();
+            v.extend(crate::editor_check18::access_tab_items());
+        }
         n if n == TABS.len() => v = crate::editor_combine9::ribbon_items(),
         _ => {
             v.clear();
@@ -509,6 +516,14 @@ pub struct EditorWindow {
     pub(crate) m17: crate::editor_multi17::Multi17,
     /// The More Colors dialog, while open.
     /// Fill, line style and the toolbar over the selection (`editor_look18`).
+    pub(crate) c18: crate::editor_check18::Check18,
+    /// Round 20: the outline dialog and the reading-order areas.
+    pub(crate) t20: crate::editor_tags20::Tags20,
+    pub(crate) report20: crate::editor_report20::Report20,
+    pub(crate) boxes20: crate::editor_tags20::Boxes20,
+    pub(crate) area20: crate::editor_area20::Areas20,
+    pub(crate) setup20: crate::editor_setup20::Setup20,
+    pub(crate) p20: crate::editor_preflight20::Preflight20,
     pub(crate) k18: crate::editor_look18::Look18,
     pub(crate) colors17: Option<crate::editor_colors17::Colors17>,
     /// The save-changes question being shown.
@@ -657,6 +672,13 @@ impl EditorWindow {
             close_box: None,
             marks17: crate::editor_rearrange17::Marks17::default(),
             m17: crate::editor_multi17::Multi17::default(),
+            c18: crate::editor_check18::Check18::default(),
+            t20: crate::editor_tags20::Tags20::default(),
+            report20: crate::editor_report20::Report20::default(),
+            boxes20: crate::editor_tags20::Boxes20::default(),
+            area20: crate::editor_area20::Areas20::default(),
+            setup20: crate::editor_setup20::Setup20::default(),
+            p20: crate::editor_preflight20::Preflight20::default(),
             k18: crate::editor_look18::Look18::default(),
             colors17: None,
             design: crate::editor_design::DesignState::default(),
@@ -686,6 +708,7 @@ impl EditorWindow {
         self.r.open(doc, name, path);
         self.portfolio_opened();
         self.apply_view_prefs();
+        self.r.apply_access20();
         self.org = Organize::default();
         self.sync();
     }
@@ -825,6 +848,7 @@ impl EditorWindow {
         self.reflow_check();
         self.drain(m);
         self.sync();
+        self.r.sync_nav20(m);
     }
 
     pub(crate) fn t(&self, key: &str) -> String {
@@ -888,6 +912,11 @@ impl EditorWindow {
         self.doc_edit(f)
     }
 
+    /// Ribbon states after a change made on the page or in a dialog.
+    pub(crate) fn refresh20(&mut self) {
+        self.sync();
+    }
+
     /// The document changed: redraw it.
     pub(crate) fn after_doc_edit(&mut self) {
         self.after_edit();
@@ -910,6 +939,10 @@ impl EditorWindow {
         if let Input::Move { x, y } | Input::Drag { x, y } = input {
             self.pointer = (x, y);
         }
+        if matches!(input, Input::Tick) && self.tick18() {
+            self.sync();
+            return true;
+        }
         if self.dialog.is_some() || self.dialog2.is_some() {
             return self.dialog_input(&input, m);
         }
@@ -930,6 +963,7 @@ impl EditorWindow {
             || self.input18(&input)
             || self.pop_input16(&input)
         {
+            self.r.sync_nav20(m);
             return true;
         }
         if self.tw_input(&input, m) {
@@ -993,6 +1027,9 @@ impl EditorWindow {
             if !used && self.f11.show && self.r.showing_doc() && !self.organize_on() {
                 used = self.fields12_input(&input) || self.fields11_input(&input, m);
             }
+            if !used && self.r.showing_doc() && !self.organize_on() {
+                used = self.area20_input(&input);
+            }
             if !used && self.tools.tool.is_some() && self.r.showing_doc() && !self.organize_on() {
                 used = self.tools_input(&input);
             }
@@ -1037,6 +1074,8 @@ impl EditorWindow {
         redraw |= self.reflow_check();
         self.sync();
         self.sync_signatures();
+        self.sync_report20();
+        redraw |= self.r.sync_nav20(m);
         if redraw && self.edit.typing.is_some() {
             if let Some(s) = self.format_status() {
                 self.r.set_status(&s);
@@ -1120,6 +1159,7 @@ impl EditorWindow {
         };
         if done {
             self.after_edit();
+            self.recheck_report20();
         }
     }
 
@@ -1183,6 +1223,7 @@ impl EditorWindow {
             }
             return;
         }
+        self.area20_leave(cmd);
         if self.command14(cmd, m)
             || self.stamps12_command(cmd)
             || self.measure12_command(cmd)
@@ -1196,6 +1237,7 @@ impl EditorWindow {
             || self.action(cmd, m)
             || self.search_command(cmd)
             || self.tools_command(cmd)
+            || self.check18_command(cmd)
             || self.command16(cmd)
             || self.format_command(cmd)
             || self.sign_command(cmd)
@@ -1668,6 +1710,10 @@ impl EditorWindow {
             self.attach_picked(&name, bytes);
             return;
         }
+        if purpose == "form18" {
+            self.form_picked18(path, bytes);
+            return;
+        }
         if purpose == "create" {
             self.create_picked(path, bytes);
             return;
@@ -1869,13 +1915,33 @@ impl EditorWindow {
             }
         }
         // Round 4: commands shown grey with a tooltip; the reader's Time Stamp works here.
-        for (id, _) in crate::editor_more::NOT_OFFERED
-            .iter()
-            .chain(crate::editor_more2::NOT_OFFERED2.iter())
-        {
+        for (id, _) in &crate::editor_more::NOT_OFFERED {
             self.r.enabled_override.insert(*id, false);
         }
         self.r.enabled_override.insert("prot.timestamp", doc);
+        let reported = doc && self.c18_reported();
+        let (areas, fields) = (self.areas20(), doc && self.fields_untagged20());
+        for (id, on) in [
+            ("conv.web", true),
+            ("conv.form", true),
+            ("conv.preflight", doc),
+            ("acc.check", doc),
+            ("acc.report", reported),
+            ("acc.order", doc),
+            ("acc.alt", doc),
+            ("acc.autotag", doc),
+            ("acc.autotagField", fields),
+            ("acc.setup", true),
+            ("acc.option", doc),
+            ("acc.area", doc),
+            ("acc.areaChange", doc && areas > 1),
+            ("acc.areaApply", doc && areas > 1),
+        ] {
+            self.r.enabled_override.insert(id, on);
+        }
+        if let Some(id) = self.area20_command_on() {
+            self.r.on.insert(id);
+        }
         let marks = doc && self.rearrange17_on();
         self.r.enabled_override.insert("org.rearrange", marks);
         for id in crate::editor_format::EDIT_TAB_LATER
@@ -2042,7 +2108,7 @@ impl EditorWindow {
     pub fn prepare(&mut self, store: &mut dyn PdfStore) -> bool {
         let closed = self.close_pending();
         // Round 15: Highlight Fields is drawn with the page, under the fields.
-        let tint = (!self.x.plain_fields).then_some(crate::reader_window::fill11::FIELD_TINT);
+        let tint = (!self.x.plain_fields).then(|| self.r.tint20());
         if let Some(v) = self.r.view_mut() {
             v.set_field_tint(tint);
         }
@@ -2113,6 +2179,10 @@ impl EditorWindow {
             self.r.paint_open_menu(p);
         }
         self.paint_tools(p, &Estimate);
+        self.paint_areas20(p);
+        self.paint_tags20(p);
+        self.paint_figure20(p);
+        self.paint_report20(p);
         self.paint_format(p);
         // The pane is drawn over the reader window: an open menu shows over it.
         let pane = self.r.right_pane_rect();

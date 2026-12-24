@@ -89,7 +89,7 @@ fn name(o: Option<&Object>) -> String {
 }
 
 impl PdfDocument {
-    fn catalog_id12(&self) -> Result<ObjectId, String> {
+    pub(crate) fn catalog_id12(&self) -> Result<ObjectId, String> {
         self.doc
             .trailer
             .get(b"Root")

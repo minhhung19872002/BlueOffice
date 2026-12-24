@@ -432,6 +432,11 @@ export class DocController {
     }
   }
 
+  /** The object last clicked or drawn: Ctrl / Shift with a click on another one picks both. */
+  get currentObject(): DrawingInfo | null {
+    return this.drawArmed === null ? (this.drawing?.d ?? null) : null;
+  }
+
   pointer(e: PagePointer): void {
     const armed = this.drawArmed;
     if (armed) {

@@ -10,6 +10,7 @@ export {
   ribbonLabels,
   SIMPLIFIED_COUNT,
   simplifiedItems,
+  useRibbonGrowth,
   type RibbonGroup,
   type RibbonItem,
   type RibbonLabels,

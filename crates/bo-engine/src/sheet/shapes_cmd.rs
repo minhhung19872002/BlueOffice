@@ -2,11 +2,11 @@
 //! the mouse hits, moving and sizing them (ECMA-376 Part 1, §20.5.2 anchors).
 
 use super::cmd::Recalc;
+use super::shape_arrange::{frame_of, is_group, place_frame, turn};
 use super::{drawing_cells, SheetEngine, ViewRequest};
 use crate::{EngineError, Result};
 use bo_model::sheet::{DrawingKind, SheetShapeGroup};
 use bo_sheet::geometry::{Rect, SheetGeometry};
-use bo_sheet::shapes::{place_shape, shape_box};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -46,6 +46,8 @@ enum Outline {
 pub(super) struct HitArea {
     /// The object without its drawing.
     shape: SheetShapeGroup,
+    /// Its turn, 60 000ths of a degree.
+    rot: i32,
     outline: Outline,
 }
 
@@ -69,6 +71,23 @@ pub(super) fn shape_name(xml: &str) -> Option<String> {
     (!name.is_empty()).then_some(name)
 }
 
+/// `cNvPr@descr` (§20.5.2.8), the alt text of an object.
+fn shape_descr(xml: &str) -> Option<String> {
+    let t = tag(xml, "xdr:cNvPr ")?;
+    let s = t.find(" descr=\"")? + 8;
+    Some(bo_opc::xml::unescape(&t[s..s + t[s..].find('"')?]))
+}
+
+/// What an object is: `shape`, `picture`, `line` or `group`.
+fn object_kind(xml: &str) -> &'static str {
+    match xml.trim_start_matches("<xdr:").get(..2) {
+        Some("pi") => "picture",
+        Some("cx") => "line",
+        Some("gr") => "group",
+        _ => "shape",
+    }
+}
+
 fn outline(xml: &str) -> Outline {
     let line = xml.starts_with("<xdr:cxnSp");
     if !line && !xml.starts_with("<xdr:sp") {
@@ -77,9 +96,6 @@ fn outline(xml: &str) -> Outline {
     let preset = tag(xml, "a:prstGeom ").unwrap_or_default();
     if preset.contains("\"line\"") || preset.contains("\"straightConnector1\"") {
         let x = tag(xml, "a:xfrm").unwrap_or_default();
-        if x.contains(" rot=\"") {
-            return Outline::Box;
-        }
         // One flip of the two makes it rise (§20.1.7.6 xfrm@flipH, @flipV).
         return Outline::Line {
             rising: on(x, "flipH") != on(x, "flipV"),
@@ -109,13 +125,19 @@ impl HitArea {
                 placement: g.placement,
                 ..SheetShapeGroup::default()
             },
+            rot: turn(&g.grp_sp).rot,
             outline: outline(&g.grp_sp),
         }
     }
 
     /// Whether point (`x`, `y`) of the sheet is on the object.
     pub(super) fn contains(&self, geom: &SheetGeometry, x: f64, y: f64) -> bool {
-        let r = shape_box(&self.shape, geom);
+        let r = frame_of(&self.shape, self.rot, geom);
+        // Back to where the point is on the object that is not turned.
+        let (cx, cy) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
+        let (sin, cos) = (-f64::from(self.rot) / 60_000.0).to_radians().sin_cos();
+        let (dx, dy) = (x - cx, y - cy);
+        let (x, y) = (cx + dx * cos - dy * sin, cy + dx * sin + dy * cos);
         let grown =
             |d: f64| x >= r.x - d && x <= r.x + r.w + d && y >= r.y - d && y <= r.y + r.h + d;
         match self.outline {
@@ -162,7 +184,11 @@ impl SheetEngine {
                 "from": [from.row, from.col], "to": [to.row, to.col] });
             if let Some(g) = shape {
                 v["name"] = json!(shape_name(&g.grp_sp));
+                v["descr"] = json!(shape_descr(&g.grp_sp));
+                v["object"] = json!(object_kind(&g.grp_sp));
                 v["hidden"] = json!(g.hidden);
+                v["group"] = json!(is_group(&g.grp_sp));
+                v["takesText"] = json!(super::shape_text_cmd::takes_text(&g.grp_sp));
                 // §20.1.2.2.31 picLocks, §20.1.2.2.34 spLocks: noChangeAspect.
                 let own = g.grp_sp.split("<xdr:spPr").next().unwrap_or_default();
                 v["lockAspect"] = json!(own.contains(" noChangeAspect=\"1\""));
@@ -186,7 +212,8 @@ impl SheetEngine {
             .zip(shapes)
             .map(|((mut v, from, to), shape)| {
                 let b = if let Some(s) = &shape {
-                    shape_box(&s.shape, geom)
+                    v["rotation"] = json!(f64::from(s.rot) / 60_000.0);
+                    frame_of(&s.shape, s.rot, geom)
                 } else {
                     let (x, y) = (geom.col_x(from.col), geom.row_y(from.row));
                     Rect {
@@ -224,19 +251,20 @@ impl SheetEngine {
             .ok_or_else(missing)?
             .clone();
         let geom = self.geometry(sheet)?;
-        let b = shape_box(&g, geom);
+        let rot = turn(&g.grp_sp).rot;
+        let b = frame_of(&g, rot, geom);
         // A line may be flat; anything else keeps a point to hold.
         let least = |was: f64| was.min(1.0);
         let to = Rect {
-            x: (b.x + by[0]).max(0.0),
-            y: (b.y + by[1]).max(0.0),
+            x: b.x + by[0],
+            y: b.y + by[1],
             w: (b.w + size[0]).max(least(b.w)),
             h: (b.h + size[1]).max(least(b.h)),
         };
         if to == b {
             return Ok(json!({ "changed": false }));
         }
-        place_shape(&mut g, geom, to);
+        place_frame(&mut g, rot, geom, to);
         self.edit(sheet, Recalc::No, |wb, _| {
             *wb.sheets[sheet]
                 .shape_groups
@@ -483,5 +511,466 @@ mod tests {
         assert!(down[1] > now[1] + 5.0);
         let mut back = open(&e.save("xlsx", 0).unwrap());
         assert_eq!(rect(&list(&mut back)[0]), down);
+    }
+
+    fn names(e: &mut SheetEngine) -> Vec<String> {
+        (list(e).iter())
+            .map(|v| v["name"].as_str().unwrap().to_owned())
+            .collect()
+    }
+
+    #[test]
+    fn copies_go_where_the_reference_puts_them() {
+        let mut e = open(&file());
+        let was = rect(&list(&mut e)[1]);
+        let near = |a: [f64; 4], b: [f64; 4]| {
+            assert!((0..4).all(|k| (a[k] - b[k]).abs() < 0.02), "{a:?} {b:?}");
+        };
+        let on = |d: f64| [was[0] + d, was[1] + d, was[2], was[3]];
+        let dup = json!({ "cmd": "duplicateShapes", "sheet": 0, "indexes": [1] });
+        assert_eq!(run(&mut e, &dup)["indexes"], json!([6]));
+        near(rect(&list(&mut e)[6]), on(12.0));
+        // The place beside it is taken: the next one.
+        run(&mut e, &dup);
+        near(rect(&list(&mut e)[7]), on(24.0));
+        // Dropped with Ctrl: right there.
+        run(
+            &mut e,
+            &json!({ "cmd": "duplicateShapes", "sheet": 0, "indexes": [1], "by": [30.0, 5.0] }),
+        );
+        near(
+            rect(&list(&mut e)[8]),
+            [was[0] + 30.0, was[1] + 5.0, was[2], was[3]],
+        );
+        // Pasted at a cell, twice.
+        let data = run(
+            &mut e,
+            &json!({ "cmd": "copyShapes", "sheet": 0, "indexes": [0, 1] }),
+        )["data"]
+            .clone();
+        let paste = json!({ "cmd": "pasteShapes", "sheet": 0, "data": data, "at": [11, 7] });
+        assert_eq!(run(&mut e, &paste)["indexes"], json!([9, 10]));
+        run(&mut e, &paste);
+        let all = list(&mut e);
+        let (a, b) = (rect(&all[9]), rect(&all[11]));
+        near(b, [a[0] + 12.0, a[1] + 12.0, a[2], a[3]]);
+        // The corner of the box around the two is the cell's: the picture is the left one, the
+        // rectangle the upper one. They keep their distance.
+        let copies = e.sheet(0).unwrap().shape_groups[9..11].to_vec();
+        assert_eq!((copies[0].from.col, copies[0].from_off.0), (7, 0));
+        assert_eq!((copies[1].from.row, copies[1].from_off.1), (11, 0));
+        let (p, q) = (rect(&all[0]), rect(&all[1]));
+        let r = rect(&all[10]);
+        assert!((r[0] - a[0] - (q[0] - p[0])).abs() < 0.02);
+        assert!((r[1] - a[1] - (q[1] - p[1])).abs() < 0.02);
+        assert!(e.undo().unwrap());
+        assert_eq!(list(&mut e).len(), 11);
+    }
+
+    // §20.5.2.8 cNvPr@id / @name of copies; §15.2.14 image parts in another workbook.
+    #[test]
+    fn copies_are_saved_and_go_to_another_workbook() {
+        let mut e = open(&file());
+        let data = run(
+            &mut e,
+            &json!({ "cmd": "copyShapes", "sheet": 0, "indexes": [0, 3, 5], "cut": true }),
+        )["data"]
+            .clone();
+        assert_eq!(names(&mut e), ["Frame", "Free", "Unseen"]);
+        assert!(e.undo().unwrap());
+        assert_eq!(list(&mut e).len(), 6);
+        // On the same sheet the picture stays one part.
+        run(
+            &mut e,
+            &json!({ "cmd": "pasteShapes", "sheet": 0, "data": data }),
+        );
+        let saved = e.save("xlsx", 0).unwrap();
+        let pkg = bo_opc::Package::read(&saved, &bo_opc::Limits::default()).unwrap();
+        let media = (pkg.parts().iter())
+            .filter(|p| p.name.starts_with("/xl/media/"))
+            .count();
+        assert_eq!(media, 1);
+        let mut back = open(&saved);
+        assert_eq!(list(&mut back).len(), 9);
+        assert_eq!(
+            back.sheet(0).unwrap().shape_groups[6].placement,
+            back.sheet(0).unwrap().shape_groups[0].placement
+        );
+        let mut other = SheetEngine::with_bundled_fonts();
+        other.new_workbook("b.xlsx").unwrap();
+        run(
+            &mut other,
+            &json!({ "cmd": "pasteShapes", "sheet": 0, "data": data, "at": [2, 2] }),
+        );
+        let mut other = open(&other.save("xlsx", 0).unwrap());
+        assert_eq!(names(&mut other), ["Logo & co", "Line", "Group"]);
+        let page = serde_json::to_string(&other.render(&VIEW).unwrap()).unwrap();
+        assert!(page.contains("/xl/media/drawing_image1.png"), "{page}");
+        // Nothing but objects of a sheet comes in.
+        for bad in ["", "{}", r#"{"shapes":[]}"#] {
+            let c = json!({ "cmd": "pasteShapes", "sheet": 0, "data": bad });
+            assert!(other.exec_json(&c.to_string()).is_err());
+        }
+    }
+
+    #[test]
+    fn a_numbered_name_counts_on() {
+        let mut e = SheetEngine::with_bundled_fonts();
+        e.new_workbook("a.xlsx").unwrap();
+        let shape = json!({ "shapes": [{ "xml": sp(2, "Rectangle 1", ""), "rect": [0, 0, 90, 40],
+            "placement": "move", "images": [] }] });
+        for _ in 0..2 {
+            run(
+                &mut e,
+                &json!({ "cmd": "pasteShapes", "sheet": 0, "data": shape.to_string() }),
+            );
+        }
+        assert_eq!(names(&mut e), ["Rectangle 1", "Rectangle 2"]);
+    }
+
+    // §20.5.2.35 txBody of an object of the file: the part itself is changed.
+    #[test]
+    fn text_is_typed_into_a_shape_of_the_file() {
+        let mut e = open(&file());
+        let ask = json!({ "cmd": "shapeText", "sheet": 0, "index": 2 });
+        let was = run(&mut e, &ask);
+        assert_eq!(was["text"], "");
+        assert_eq!(was["size"].as_f64(), Some(11.0));
+        for index in [0, 3, 5] {
+            let q = json!({ "cmd": "shapeText", "sheet": 0, "index": index });
+            assert_eq!(run(&mut e, &q), Value::Null);
+            let c = json!({ "cmd": "setShapeText", "sheet": 0, "index": index, "text": "a" });
+            assert!(e.exec_json(&c.to_string()).is_err());
+        }
+        let set = json!({ "cmd": "setShapeText", "sheet": 0, "index": 2, "text": "Một\nhai" });
+        assert_eq!(run(&mut e, &set)["changed"], true);
+        assert_eq!(run(&mut e, &set)["changed"], false);
+        let shown = |e: &mut SheetEngine| {
+            serde_json::to_string(&e.render(&VIEW).unwrap())
+                .unwrap()
+                .contains("hai")
+        };
+        assert!(shown(&mut e));
+        // While it is typed the editor shows the text, not the grid.
+        run(
+            &mut e,
+            &json!({ "cmd": "typeInShape", "sheet": 0, "index": 2 }),
+        );
+        assert!(!shown(&mut e));
+        run(&mut e, &json!({ "cmd": "typeInShape", "sheet": 0 }));
+        assert!(shown(&mut e));
+        let mut back = open(&e.save("xlsx", 0).unwrap());
+        assert_eq!(run(&mut back, &ask)["text"], "Một\nhai");
+        assert_eq!(names(&mut back), names(&mut e));
+        assert!(e.undo().unwrap());
+        assert!(!shown(&mut e));
+        assert_eq!(run(&mut e, &ask)["text"], "");
+    }
+
+    #[test]
+    fn a_protected_sheet_keeps_its_objects() {
+        let mut e = open(&file());
+        e.exec_json(&json!({ "cmd": "protectSheet", "sheet": 0 }).to_string())
+            .unwrap();
+        for c in [
+            json!({ "cmd": "deleteShape", "sheet": 0, "index": 0 }),
+            json!({ "cmd": "moveShape", "sheet": 0, "index": 0, "by": [5, 5] }),
+            json!({ "cmd": "duplicateShapes", "sheet": 0, "indexes": [0] }),
+            json!({ "cmd": "copyShapes", "sheet": 0, "indexes": [0], "cut": true }),
+            json!({ "cmd": "setShapeText", "sheet": 0, "index": 2, "text": "a" }),
+        ] {
+            assert!(e.exec_json(&c.to_string()).is_err(), "{c}");
+        }
+        assert_eq!(list(&mut e).len(), 6);
+    }
+
+    // §20.5.2.17 grpSp, §20.1.7.5 its xfrm: members keep their places in the file.
+    #[test]
+    fn objects_are_grouped_turned_and_taken_apart() {
+        let mut e = open(&file());
+        let was = list(&mut e);
+        let seen = |v: &Value| (v["name"].clone(), rect(v), v["rotation"].as_f64().unwrap());
+        let one = |i: usize| json!([i]);
+        let r = run(
+            &mut e,
+            &json!({ "cmd": "groupShapes", "sheet": 0, "indexes": [2, 1] }),
+        );
+        assert_eq!(r["indexes"], one(4));
+        let all = list(&mut e);
+        // On top, as wide as the two.
+        let g = all.last().unwrap();
+        assert_eq!(
+            (g["index"].as_u64(), g["group"].as_bool()),
+            (Some(4), Some(true))
+        );
+        assert!(g["name"].as_str().unwrap().starts_with("Group "), "{g}");
+        let (a, b, box_) = (rect(&was[1]), rect(&was[2]), rect(g));
+        assert!((box_[0] - a[0].min(b[0])).abs() < 0.02);
+        assert!((box_[2] - ((a[0] + a[2]).max(b[0] + b[2]) - a[0].min(b[0]))).abs() < 0.02);
+        // Saved, opened and taken apart: the two as they were.
+        let mut back = open(&e.save("xlsx", 0).unwrap());
+        let at = (list(&mut back).iter())
+            .find(|v| v["name"] == g["name"])
+            .unwrap()["index"]
+            .clone();
+        let r = run(
+            &mut back,
+            &json!({ "cmd": "ungroupShapes", "sheet": 0, "indexes": [at] }),
+        );
+        assert_eq!(r["indexes"].as_array().unwrap().len(), 2);
+        let mut back = open(&back.save("xlsx", 0).unwrap());
+        let now = list(&mut back);
+        assert_eq!(now.len(), 6);
+        for old in &was[1..3] {
+            let (name, r, rot) = seen(old);
+            let new = seen(now.iter().find(|v| v["name"] == name).unwrap());
+            assert!(
+                (0..4).all(|k| (new.1[k] - r[k]).abs() < 0.05),
+                "{new:?} {r:?}"
+            );
+            assert_eq!(new.2, rot);
+        }
+        // Nothing to take apart, one object is no group.
+        for c in ["ungroupShapes", "groupShapes"] {
+            let c = json!({ "cmd": c, "sheet": 0, "indexes": [0] });
+            assert!(e.exec_json(&c.to_string()).is_err());
+        }
+    }
+
+    // §20.1.7.6 xfrm@rot, @flipH; the anchor of an object that stands is its turned box.
+    #[test]
+    fn turning_keeps_the_middle_and_the_size() {
+        let mut e = open(&file());
+        // Away from the edge: an object that stands is moved in, not over it.
+        for index in 0..2 {
+            run(
+                &mut e,
+                &json!({ "cmd": "moveShape", "sheet": 0, "index": index, "by": [0, 60],
+                    "size": [0, 0] }),
+            );
+        }
+        let was = list(&mut e);
+        let turn = |e: &mut SheetEngine, c: Value| {
+            let mut v = json!({ "cmd": "turnShapes", "sheet": 0, "indexes": [0, 1] });
+            v.as_object_mut()
+                .unwrap()
+                .extend(c.as_object().unwrap().clone());
+            run(e, &v)
+        };
+        turn(&mut e, json!({ "by": 90 }));
+        let check = |e: &mut SheetEngine, deg: f64| {
+            for (a, b) in was.iter().zip(list(e)).take(2) {
+                let r = rect(&b);
+                assert!((0..4).all(|k| (r[k] - rect(a)[k]).abs() < 0.05), "{a} {b}");
+                assert_eq!(b["rotation"].as_f64(), Some(deg));
+            }
+        };
+        check(&mut e, 90.0);
+        // The picture stands where it is hit now, and not at its old corner.
+        let [x, y, w, h] = rect(&was[0]);
+        let (cx, cy) = (x + w / 2.0, y + h / 2.0);
+        assert_eq!(hit(&mut e, cx, cy), Some(0));
+        let long = w.max(h) / 2.0 - 3.0;
+        let (ox, oy) = if w > h { (long, 0.0) } else { (0.0, long) };
+        assert_ne!(hit(&mut e, cx + ox, cy + oy), Some(0));
+        assert_eq!(hit(&mut e, cx + oy, cy + ox), Some(0));
+        turn(&mut e, json!({ "to": 30 }));
+        // Mirrored it leans the other way.
+        turn(&mut e, json!({ "flip": [true, false] }));
+        check(&mut e, 330.0);
+        let mut back = open(&e.save("xlsx", 0).unwrap());
+        check(&mut back, 330.0);
+        // Moved and sized as it is before turning.
+        run(
+            &mut back,
+            &json!({ "cmd": "moveShape", "sheet": 0, "index": 1, "by": [10, 0], "size": [5, 0] }),
+        );
+        let r = rect(&list(&mut back)[1]);
+        assert!((r[0] - rect(&was[1])[0] - 10.0).abs() < 0.05);
+        assert!((r[2] - rect(&was[1])[2] - 5.0).abs() < 0.05);
+    }
+
+    #[test]
+    fn objects_are_aligned_named_and_hidden() {
+        let mut e = open(&file());
+        run(
+            &mut e,
+            &json!({ "cmd": "alignShapes", "sheet": 0, "indexes": [0, 1, 3], "to": "left" }),
+        );
+        let all = list(&mut e);
+        let x = |i: usize| rect(&all[i])[0];
+        assert!((x(0) - x(1)).abs() < 0.02 && (x(0) - x(3)).abs() < 0.02);
+        let set = json!({ "cmd": "setShapeProps", "sheet": 0, "indexes": [1], "name": "A & <b>" });
+        run(&mut e, &set);
+        run(
+            &mut e,
+            &json!({ "cmd": "setShapeProps", "sheet": 0, "indexes": [0, 4], "hidden": true }),
+        );
+        run(
+            &mut e,
+            &json!({ "cmd": "setShapeProps", "sheet": 0, "indexes": [4], "hidden": false }),
+        );
+        let mut back = open(&e.save("xlsx", 0).unwrap());
+        let all = list(&mut back);
+        assert_eq!(all[1]["name"], "A & <b>");
+        assert_eq!(all[0]["hidden"], true);
+        assert_eq!(all[4]["hidden"], false);
+    }
+
+    fn format(e: &mut SheetEngine, indexes: &[usize], command: &Value) -> Value {
+        run(
+            e,
+            &json!({ "cmd": "formatShapes", "sheet": 0, "indexes": indexes, "command": command }),
+        )
+    }
+
+    fn drawing_part(bytes: &[u8]) -> String {
+        let p = bo_opc::Package::read(bytes, &bo_opc::Limits::default()).unwrap();
+        String::from_utf8(p.part("/xl/drawings/drawing1.xml").unwrap().data.clone()).unwrap()
+    }
+
+    // source: ECMA-376 Part 1, §20.1.8.54 solidFill, §20.1.2.2.24 ln, §20.1.4.2.15 style.
+    #[test]
+    fn shapes_take_the_format_commands_of_a_slide() {
+        let mut e = open(&file());
+        let r = format(&mut e, &[1], &json!({ "cmd": "shapeFormat" }));
+        assert_eq!(r["changed"], false);
+        assert_eq!(r["result"]["shapeFormat"]["fill"]["kind"], "none", "{r}");
+        let before = list(&mut e);
+        let red = json!({ "kind": "solid", "color": { "rgb": "FF0000", "transparency": 0 } });
+        let r = format(
+            &mut e,
+            &[1, 2],
+            &json!({ "cmd": "setShapeFill", "fill": red }),
+        );
+        assert_eq!(r["changed"], true, "{r}");
+        let r = format(
+            &mut e,
+            &[1],
+            &json!({ "cmd": "setShapeLine", "line": { "fill": red } }),
+        );
+        assert_eq!(r["changed"], true, "{r}");
+        // Where they were, under their names.
+        let after = list(&mut e);
+        for (a, b) in before.iter().zip(&after) {
+            assert_eq!((&a["name"], &a["rect"]), (&b["name"], &b["rect"]));
+        }
+        let xml = drawing_part(&e.save("xlsx", 0).unwrap());
+        assert_eq!(xml.matches("FF0000").count(), 4, "{xml}");
+        assert!(!xml.contains("<p:") && !xml.contains("nvPr/>"), "{xml}");
+        assert!(xml.contains(r#"id="3" name="Frame""#), "{xml}");
+        // One step each.
+        for _ in 0..2 {
+            assert!(e.undo().unwrap());
+        }
+        let xml = drawing_part(&e.save("xlsx", 0).unwrap());
+        assert_eq!(xml.matches("FF0000").count(), 1, "{xml}");
+        let r = format(&mut e, &[1], &json!({ "cmd": "quickStyle", "style": 9 }));
+        assert_eq!(r["changed"], true, "{r}");
+        assert!(e
+            .exec_json(
+                r#"{"cmd":"formatShapes","sheet":0,"indexes":[1],"command":{"cmd":"deleteShapes"}}"#
+            )
+            .is_err());
+    }
+
+    // source: ECMA-376 Part 1, §20.1.8.55 srcRect, §20.1.9.18 prstGeom.
+    #[test]
+    fn a_picture_is_cropped_styled_and_drawn_with_an_effect() {
+        let mut e = open(&file());
+        // The menu of the artistic effects only reads: the picture as it is, then each effect.
+        let r = format(
+            &mut e,
+            &[0],
+            &json!({ "cmd": "pictureArtisticPreviews", "size": 24 }),
+        );
+        assert_eq!(r["changed"], false, "{r}");
+        let previews = r["result"]["picture"]["previews"].as_array().unwrap();
+        assert_eq!(
+            previews.len(),
+            crate::doc_picstyle::artistic_names().count() + 1
+        );
+        let [x, y, w, h] = rect(&list(&mut e)[0]);
+        let r = format(
+            &mut e,
+            &[0],
+            &json!({ "cmd": "pictureCrop", "crop": [50000, 0, 0, 0] }),
+        );
+        assert_eq!(r["changed"], true, "{r}");
+        let now = rect(&list(&mut e)[0]);
+        for (a, b) in now.iter().zip([x + w / 2.0, y, w / 2.0, h]) {
+            assert!((a - b).abs() < 0.05, "{now:?}");
+        }
+        let xml = drawing_part(&e.save("xlsx", 0).unwrap());
+        // The relationship of the file stays.
+        assert!(xml.contains(r#"r:embed="rId1""#), "{xml}");
+        assert!(xml.contains(r#"<a:srcRect l="50000""#), "{xml}");
+        let r = format(
+            &mut e,
+            &[0],
+            &json!({ "cmd": "pictureQuickStyle", "index": 4 }),
+        );
+        assert_eq!(r["changed"], true, "{r}");
+        let xml = drawing_part(&e.save("xlsx", 0).unwrap());
+        assert!(
+            xml.contains(r#"prst="ellipse""#) && xml.contains("softEdge"),
+            "{xml}"
+        );
+        // A copy with the effect is shown, the original stays in the file.
+        let art = json!({ "cmd": "pictureArtistic", "name": "artisticBlur" });
+        assert_eq!(format(&mut e, &[0], &art)["changed"], true);
+        assert_eq!(list(&mut e)[0]["name"], "Logo & co");
+        let saved = e.save("xlsx", 0).unwrap();
+        let xml = drawing_part(&saved);
+        assert!(xml.contains("artisticBlur"), "{xml}");
+        let mut again = open(&saved);
+        let page = serde_json::to_string(&again.render(&VIEW).unwrap()).unwrap();
+        assert!(page.contains("/xl/media/"), "{page}");
+    }
+
+    #[test]
+    fn new_objects_are_put_over_the_cells() {
+        let mut e = open(&file());
+        let mut put = |more: Value| {
+            let mut c = json!({ "cmd": "putDrawing", "sheet": 0 });
+            for (k, v) in more.as_object().unwrap() {
+                c[k] = v.clone();
+            }
+            run(&mut e, &c)["index"].as_u64().unwrap()
+        };
+        let shape = json!({ "rect": [300, 40, 90, 60], "shape": "ellipse", "name": "Oval" });
+        assert_eq!(put(shape), 6);
+        let text = json!({ "rect": [300, 140, 90, 40], "shape": "textBox", "name": "TextBox",
+            "text": "Hi" });
+        assert_eq!(put(text), 7);
+        // Drawn from the lower left to the upper right.
+        let line = json!({ "rect": [100, 200, 50, -30], "shape": "lineArrow",
+            "name": "Straight Arrow Connector" });
+        assert_eq!(put(line), 8);
+        let all = list(&mut e);
+        let near = |v: &Value, r: [f64; 4]| {
+            assert!(
+                rect(v).iter().zip(r).all(|(a, b)| (a - b).abs() < 0.05),
+                "{v}"
+            );
+        };
+        // In the view the headings are to the left and above.
+        near(&all[6], [330.0, 55.0, 90.0, 60.0]);
+        near(&all[8], [130.0, 185.0, 50.0, 30.0]);
+        assert_eq!(all[6]["name"], "Oval 9");
+        assert_eq!(all[8]["object"], "line");
+        assert_eq!(all[7]["takesText"], true);
+        let changed = format(
+            &mut e,
+            &[6],
+            &json!({ "cmd": "changeShape", "preset": "hexagon" }),
+        );
+        assert_eq!(changed["changed"], true);
+        let xml = drawing_part(&e.save("xlsx", 0).unwrap());
+        assert!(
+            xml.contains("hexagon") && xml.contains(r#"txBox="1""#),
+            "{xml}"
+        );
+        assert!(xml.contains("flipV"), "{xml}");
     }
 }

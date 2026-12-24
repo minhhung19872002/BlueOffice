@@ -24,7 +24,11 @@ mod annot_paste;
 mod annot_popup;
 mod annot_rotate;
 mod arrange;
+mod autotag20;
+#[cfg(test)]
+mod autotag20_tests;
 mod ccitt_enc;
+mod check18;
 mod cmap;
 mod cmyk;
 mod codecs;
@@ -54,8 +58,10 @@ mod forms11;
 mod function;
 mod image;
 mod interp;
+mod layout20;
 mod lexer;
 mod links_edit;
+mod marks20;
 mod markup;
 mod media_edit;
 mod mesh;
@@ -67,8 +73,12 @@ mod optimize;
 mod optimize10;
 mod pages_edit;
 mod pages_marks;
+mod pagetags20;
 mod paragraph;
 mod paragraph_push;
+mod preflight20;
+#[cfg(test)]
+mod preflight20_tests;
 mod repair;
 mod sanitize;
 mod security10;
@@ -78,6 +88,7 @@ mod sigappear;
 mod stamps12;
 mod store;
 mod stroke_outline;
+mod tags18;
 mod tape14;
 mod templates;
 mod text;
@@ -104,7 +115,9 @@ pub use annot_look18::{LineStyle, ShapeLook};
 pub use annot_popup::PopupNote;
 pub use annot_rotate::rotated_shape;
 pub use arrange::{flip_about, rotation_about};
+pub use check18::{Finding, Profile, Verdict};
 pub use note16::{note_icon_content, NOTE_ICONS, NOTE_ICONS_DRAWN};
+pub use tags18::{tag_page, TagNode, TagSpan};
 
 pub use convert::{StyledBlock, StyledRun};
 pub use design::{NewField, NewFieldKind, PageMarks};
@@ -136,6 +149,7 @@ pub use optimize10::{
     Report10, Resample, AUDIT_KINDS,
 };
 pub use pages_edit::{LabelRange, LabelStyle};
+pub use pagetags20::{PageTags, TagItem, BLOCK_TAGS};
 pub use paragraph::{text_blocks, Align, BlockEdit, RunStyle, StyleChange, TextBlock};
 pub use paragraph_push::PushMode;
 pub use sanitize::{ButtonAction, HiddenCounts, HiddenData};
@@ -145,7 +159,7 @@ pub use sigappear::{signature_appearance, SignatureLook};
 pub use stamps12::StampLook;
 pub use tape14::TapeLine;
 pub use templates::EmbeddedFile;
-pub use text::TextLayer;
+pub use text::{ReadOrder, TextLayer};
 pub use textbox_annot::TextBoxLook;
 pub use transitions::{Transition, TransitionDirection, TransitionKind};
 pub use viewer::{DocInfo, FontInfo};
@@ -201,6 +215,8 @@ pub struct RenderExtra {
     /// On screen: form field widgets get this background under their appearance (a viewer's
     /// Highlight Fields, BlueReader round 11); `None` draws them as they are.
     pub field_tint: Option<Rgba>,
+    /// The background of fields that have to be filled in, when it is another one.
+    pub required_tint: Option<Rgba>,
 }
 
 /// Parts of a page printed (the reference reader's Print What choices).
@@ -283,6 +299,10 @@ pub struct Page {
     pub chars: Vec<TextChar>,
     /// Link areas.
     pub links: Vec<Link>,
+    /// Runs of `chars` in identified marked content (tagged PDF).
+    pub tags: Vec<TagSpan>,
+    /// Runs of `chars` marked as artifacts: page numbers, running heads.
+    pub artifacts: Vec<(usize, usize)>,
 }
 
 /// Size and labels of a page.
@@ -535,7 +555,9 @@ mod bundled {
             .as_slice()
         };
     }
-    /// Substitutes of Times and Helvetica (metric-compatible, OFL / Apache-2.0).
+    /// Substitutes of Times, Helvetica and Courier (metric-compatible, OFL / Apache-2.0).
+    /// Liberation Mono is only here: the other applications number their faces by
+    /// `assets/fonts/manifest.json`, which leaves it out.
     pub(crate) const FONTS: &[&[u8]] = &[
         font!("Tinos-Regular.ttf"),
         font!("Tinos-Bold.ttf"),
@@ -545,6 +567,10 @@ mod bundled {
         font!("LiberationSans-Bold.ttf"),
         font!("LiberationSans-Italic.ttf"),
         font!("LiberationSans-BoldItalic.ttf"),
+        font!("LiberationMono-Regular.ttf"),
+        font!("LiberationMono-Bold.ttf"),
+        font!("LiberationMono-Italic.ttf"),
+        font!("LiberationMono-BoldItalic.ttf"),
     ];
 }
 
@@ -855,7 +881,10 @@ impl PdfDocument {
                     .filter(|_| extra.print_what.annotation(b"Widget"))
                     .filter_map(|d| {
                         let rect = no_zoom_rect(d, annot_rect(doc, d)?, extra.no_zoom);
-                        Some((rect, widget_tint16::tint_of(doc, d, c)?))
+                        Some((
+                            rect,
+                            widget_tint16::tint_of(doc, d, c, extra.required_tint)?,
+                        ))
                     })
                     .collect();
                 widget_tint16::under(&mut it, &fields);
@@ -889,7 +918,9 @@ impl PdfDocument {
                     let rect = no_zoom_rect(d, rect, extra.no_zoom);
                     let start = it.out.commands.len();
                     draw_annotation(&mut it, doc, d, rect);
-                    if let Some(c) = highlight.and_then(|c| widget_tint16::tint_of(doc, d, c)) {
+                    if let Some(c) = highlight
+                        .and_then(|c| widget_tint16::tint_of(doc, d, c, extra.required_tint))
+                    {
                         widget_tint16::over(&mut it.out.commands[start..], c);
                     }
                     // A viewer passes its zoom or a tint; thumbnails and exports pass neither.
@@ -917,6 +948,8 @@ impl PdfDocument {
             images: out.images,
             chars: out.chars,
             links,
+            tags: out.tags,
+            artifacts: out.artifacts,
         })
     }
 

@@ -52,12 +52,17 @@ mod doc_wm14;
 mod editor_actions;
 #[cfg(test)]
 mod editor_actions_tests;
+mod editor_alt20;
+mod editor_area20;
 mod editor_arrange;
 #[cfg(test)]
 mod editor_arrange_tests;
 mod editor_backstage;
 mod editor_bsprops12;
 mod editor_calc14;
+mod editor_check18;
+#[cfg(test)]
+mod editor_check18_tests;
 mod editor_close;
 #[cfg(test)]
 mod editor_close_tests;
@@ -116,9 +121,13 @@ mod editor_pagenum9;
 mod editor_pages5;
 mod editor_pages9;
 mod editor_portfolio;
+mod editor_preflight20;
+#[cfg(test)]
+mod editor_preflight20_tests;
 mod editor_prot10;
 mod editor_r14;
 mod editor_rearrange17;
+mod editor_report20;
 mod editor_rot8;
 #[cfg(test)]
 mod editor_round10_tests;
@@ -127,10 +136,14 @@ mod editor_round7_tests;
 #[cfg(test)]
 mod editor_round9_tests;
 mod editor_selhi9;
+mod editor_setup20;
 mod editor_shapes11;
 mod editor_share11;
 mod editor_sign;
 mod editor_stamps12;
+mod editor_tags20;
+#[cfg(test)]
+mod editor_tags20_tests;
 #[cfg(test)]
 mod editor_tests;
 mod editor_textbox;
@@ -138,6 +151,7 @@ mod editor_tools;
 #[cfg(test)]
 mod editor_tools_tests;
 mod editor_trans7;
+mod editor_tree20;
 mod editor_typewriter;
 mod editor_window;
 mod icons;

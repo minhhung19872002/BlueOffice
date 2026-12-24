@@ -45,8 +45,8 @@ export function ArtisticPanel({
   send,
   close,
 }: {
-  /** PNG previews (base64) in the order of {@link ARTISTIC_EFFECTS}. */
-  load: () => Promise<string[] | null>;
+  /** PNG previews (base64) in the order of {@link ARTISTIC_EFFECTS}; names are shown without. */
+  load?: () => Promise<string[] | null>;
   send: Send;
   close: () => void;
 }) {
@@ -54,7 +54,7 @@ export function ArtisticPanel({
   const [previews, setPreviews] = useState<string[]>([]);
   useEffect(() => {
     let live = true;
-    void load().then((r) => {
+    void load?.().then((r) => {
       if (live) setPreviews(r ?? []);
     });
     return () => {
@@ -64,7 +64,12 @@ export function ArtisticPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return (
-    <div className={styles.artistic} role="menu" aria-label={t('docRibbon.artistic')}>
+    <div
+      className={styles.artistic}
+      data-names={!load || undefined}
+      role="menu"
+      aria-label={t('docRibbon.artistic')}
+    >
       {ARTISTIC_EFFECTS.map((e, i) => (
         <button
           key={e}
@@ -79,6 +84,7 @@ export function ArtisticPanel({
             send({ cmd: 'pictureArtistic', name: e === 'none' ? 'none' : `artistic${e}` });
           }}
         >
+          {!load && t(`pictureStyles.artistic.${e}`)}
           {previews[i] && (
             <img src={`data:image/png;base64,${previews[i]}`} alt="" draggable={false} />
           )}
@@ -169,11 +175,14 @@ export function PositionPanel({
 export function PictureSize({
   size,
   language,
+  free = false,
   onResize,
 }: {
   /** Points. */
   size: { width: number; height: number } | null;
   language: string;
+  /** Each side on its own: a shape that does not keep its proportions. */
+  free?: boolean;
   onResize: (width: number, height: number) => void;
 }) {
   const { t } = useTranslation();
@@ -191,6 +200,11 @@ export function PictureSize({
       iconOnly
       onCommit={(twips) => {
         if (!size || !size[key]) return;
+        if (free) {
+          const v = twips / 20;
+          onResize(key === 'width' ? v : size.width, key === 'height' ? v : size.height);
+          return;
+        }
         const k = twips / 20 / size[key];
         onResize(size.width * k, size.height * k);
       }}

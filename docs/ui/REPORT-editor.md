@@ -864,9 +864,70 @@ Số đo của bản đối chiếu lấy ở 125 % bằng thông điệp gửi 
 - **Select… trong More Colors**: hộp ẩn đi, con trỏ thành dấu thập, bấm vào đâu trong cửa sổ của ta thì lấy màu ở đó; Esc thôi. Không
   chụp ngoài cửa sổ của ứng dụng.
 
+- **Sửa chữ Courier**: ký tự phông gốc không có (vd "ệ"), chữ đậm / nghiêng đều chuyển sang Liberation Mono nên vẫn đều nét.
+- **Ô Shape Style**: hình vuông 28 px viền 2 px như số đo; ba ô chỉ viền, ba ô có màu nền; bấm một ô đặt cả viền lẫn nền trong một
+  bước. Ở bản đối chiếu đã thấy ô chỉ viền bỏ màu nền; ô có nền chưa bấm được bằng thông điệp nên phần đó là suy ra.
+- Nét đứt trong bảng chọn vẽ theo độ dài đo được của bản đối chiếu.
+
 Khác / chưa kiểm:
 
 - "…" của bản đối chiếu không thấy tác dụng bằng thông điệp; ta cho mở ngăn Format. Nút Select… ở đó xám trong trạng thái đã thấy.
-- Bốn màu của thanh nhỏ là màu của ta. Nút nền ô vuông (hoạ tiết) chưa có: bản đối chiếu để xám ở mọi trạng thái đã thấy.
+- Bốn màu của thanh nhỏ là màu của ta.
 
-Ảnh: `pdfeditor-pane-empty`, `pdfeditor-fill-line`, `pdfeditor-align-bar`.
+Ảnh: `pdfeditor-pane-empty`, `pdfeditor-fill-line`, `pdfeditor-align-bar`, `pdfeditor-colour-picker`.
+
+## Vòng 19 (2026-12-23): Form, From Web Page, Preflight, thẻ Accessibility
+
+- **Convert › Form**: From a file (lấy PDF từ tệp chọn, nhận các ô điền trong đó) và Blank form.
+- **From Web Page**: hộp có ô địa chỉ, Browse, Settings…, Create. Chỉ tải đúng một địa chỉ http(s) người dùng gõ, không theo chuyển
+  hướng: trang đã dời thì địa chỉ mới được điền vào ô và hỏi trước. Không tải ảnh, kiểu dáng, khung; không chạy script; không gửi
+  cookie hay mật khẩu. Giới hạn 50 MB, thời gian chờ đặt được từ 5 đến 600 giây. Tệp HTML trên máy cũng được. Kết quả vì vậy là chữ và bố
+  cục đơn giản, không giống trang trong trình duyệt.
+- **Preflight** (`bo_pdfread::check18`): phân tích PDF và dấu hiệu PDF/A-1b, 2b, 3b (phông nhúng, không gian màu, mã hoá, XMP, output intent,
+  script, tệp đính kèm…). Hộp ghi rõ đây là dấu hiệu đọc được trong tệp, không phải chứng nhận. Lưu báo cáo thành HTML. Phân tích thường chỉ nêu
+  dữ kiện ("Fonts not embedded: None"), không chấm đạt hay không đạt.
+- **Thẻ Accessibility**: Full Check, Accessibility Report, Reading Order (cây thẻ của trang, chỉ xem), Set Alternate Text. Mục máy không
+  tự quyết được ghi "Check by hand". Bảy lệnh còn lại xám: Autotag Document / Form Field, Setup Assistant, Reading Option, ba
+  lệnh Area Reading Order.
+
+Khác bản đối chiếu: Preflight không có PDF/E, /UA, /VT, /X và không sửa tệp; Reading Order chưa kéo đổi thứ tự được. Bộ kiểm tra khả năng
+tiếp cận của bản đối chiếu không chạy (nó ghi báo cáo vào Documents của chủ máy), nên kết quả kiểm không so được.
+
+Ô nhập trong hộp thoại đo bề rộng chữ theo bảng đo của phông giao diện, nên con trỏ và vùng chọn hết đúng ở cuối chữ (trước đó cắt mất chữ cuối).
+
+Ảnh: `pdfeditor-web-page`, `pdfeditor-preflight`, `pdfeditor-accessibility`.
+
+## Vòng 20 (2026-12-24): bảy lệnh Accessibility còn lại, thẻ bảng và danh sách
+
+Số đo của bản đối chiếu lấy bằng thông điệp gửi riêng vào cửa sổ đó, trên tệp nháp; không dùng chuột / bàn phím thật.
+
+- **Autotag Document** (`bo_pdfread::autotag20`, `editor_tags20.rs`): đọc bố cục trang rồi đề xuất đề mục, đoạn, danh sách (Lbl + LBody), bảng (theo
+  đường kẻ, hoặc cột thẳng hàng), hình, chú thích, trường biểu mẫu; đầu / chân trang lặp lại và số trang là trang trí. Kết quả là **đề xuất**: hộp bên phải
+  liệt kê phần tử của từng trang, trên trang có khung kèm tên loại, chỗ bố cục không đủ quyết định mang dấu "?". Người dùng đổi loại, thứ tự, mô tả
+  rồi mới Áp dụng (một bước hoàn tác). Hộp ghi rõ có thẻ chưa phải là đạt chuẩn trợ năng. Khác bản đối chiếu: nó ghi thẻ ngay rồi mới báo cáo.
+- **Reading Order** nay sửa được: cùng hộp đó với thẻ có sẵn trong tệp; chọn trên trang hoặc trong danh sách, kéo khung quanh nội dung rồi bấm loại
+  (cả Table), lên / xuống, Clear Page Structure. Trang không đổi giữ nguyên từng byte.
+- **Set / Change / Apply Area Order**: vẽ vùng, bấm theo thứ tự (số ở góc, mũi tên đỏ), áp dụng. Tệp chưa có thẻ thì mở đề xuất Autotag với thứ tự đó.
+- **Autotag Form Field**: thêm phần tử Form cho trường chưa có, đặt sau nội dung đọc trước nó.
+- **Reading Option, Setup Assistant** (`editor_setup20.rs`): thứ tự đọc to (theo thẻ, theo bố cục, trái sang phải, thứ tự trong tệp), phạm vi đọc, trang tối,
+  tô sáng trường, bố cục và thu phóng khi mở. Read Aloud nay theo thứ tự thẻ của tệp. Màu tương phản cao: bốn cặp màu, chữ luôn mang màu chữ, vùng
+  nền mà chữ khó đọc trên đó đổi thành màu giấy; ảnh giữ nguyên, bản in không đổi. Màu tô trường và trường bắt buộc chọn riêng; mở lại ở trang xem
+  lần cuối. Không có: làm mượt chữ, con trỏ bàn phím, tự lưu, hiện trong trình duyệt, hỏi trước khi đọc tệp chưa có thẻ (nên trợ lý có 4 màn hình thay vì 5).
+  Lỗi của bản đầu đã sửa: ô "Tô sáng trường" không có tác dụng trong BlueEditor, và các lựa chọn không được đọc lại ở lần mở sau.
+- **Báo cáo sau Autotag** (`editor_report20.rs`): bảng bên trái liệt kê thẻ cần kiểm tra và hình chưa có mô tả, bấm dòng nào thì tới chỗ đó; ghi rõ có thẻ
+  chưa phải là đạt chuẩn. Hình đã mô tả thì rời danh sách; hoàn tác Autotag thì báo cáo mất.
+- **Khung trong Reading Order**: nhãn đứng cạnh hoặc trên khung khi còn chỗ (bản đối chiếu đặt đè lên chữ đầu), mỗi mục danh sách một khung LI, các đoạn
+  liền nhau chung khung; tắt được, cùng hai ô hiện ô bảng / hiện bảng và hình. Thêm loại Form Field, Figure/Caption, Cell (gộp ô, ghi ColSpan / RowSpan).
+- **Set Alternate Text** (`editor_alt20.rs`): mũi tên qua từng hình, tới và tô hình trên trang, ô "Hình trang trí" (hình thành trang trí, không còn thẻ).
+- **Preflight** (`bo_pdfread::preflight20`, `editor_preflight20.rs`): Profiles / Results / Standards bên trái (hình tự vẽ), cây hồ sơ có tìm kiếm, khoảng trang.
+  Xét màu trong form XObject, mẫu tô, chú thích; phiên bản PDF; dấu hiệu PDF/X và PDF/UA, luôn kèm câu đây không phải chứng nhận. Analyze and Fix chỉ
+  sửa siêu dữ liệu, mã định danh tệp, tiêu đề và output intent, một bước hoàn tác.
+- **Kiểu đường răng cưa tròn**: hai kiểu cung lệch theo số đo bản đối chiếu.
+- **Form › From a file**: thấy thêm chỗ trống vẽ bằng đường kẻ đứng sau nhãn (trước chỉ thấy gạch dưới, chấm và ô vuông); đường gạch chân, đường kẻ bảng
+  và đường đã có chữ viết trên đó thì không tính.
+- **Xem trong ứng dụng đang chạy** (bản release, thông điệp gửi riêng vào cửa sổ, hồ sơ riêng): nhãn Table không còn nằm dưới nhãn ô đầu, nút của báo cáo
+  hiện ngay ở cột điều hướng. Ảnh: `pdfeditor-autotag-report20`, `pdfeditor-reading-order-boxes20`, `pdfeditor-setup-assistant20b`, `pdfeditor-preflight20`,
+  `pdfeditor-line-styles20`, `pdfeditor-form-from-file20`.
+- **Full Check**: "Không áp dụng" khi tệp không có bảng, hình, danh sách, trường, chú thích… (trước đây ghi đạt).
+- **Thẻ của PDF xuất ra**: bộ xuất dùng chung (`bo_engine::pdf_export`, `bo-pdf`) nay tách số / dấu đầu dòng thành `Lbl` (trước nằm trong `LBody`), danh sách
+  con nằm trong `LBody` của mục cha. From Web Page: hàng đầu toàn `<th>` là hàng tiêu đề, nên bảng có Table / TR / TH / TD.

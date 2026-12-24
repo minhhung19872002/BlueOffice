@@ -61,7 +61,7 @@ pub const TEMPLATES: &[(&str, &str)] = &[
     ("quadratic", "x=(-b±√(b^2-4ac))/2a"),
     ("circle", "S=πr^2"),
     ("sphere", "V=4/3 πr^3"),
-    ("binomial", "(a+b)^n=∑_(k=0)^n (n¦k) a^(n-k) b^k"),
+    ("binomial", "(a+b)^n=∑_(k=0)^n▒〖(n¦k) a^(n-k) b^k〗"),
     ("geometric", "∑_(k=0)^(n-1) q^k=(1-q^n)/(1-q)"),
     ("squares", "∑_(k=1)^n k^2=(n(n+1)(2n+1))/6"),
     ("exp", "e^x=∑_(n=0)^∞ x^n/n!"),
@@ -129,6 +129,38 @@ pub fn reformat(xml: &str, linear: bool) -> Option<String> {
         }
         (false, Some(t)) => Some(build(t, false, display)),
         _ => None,
+    }
+}
+
+impl crate::Engine {
+    /// `linear` (UnicodeMath) built up as a display equation, for the Equation menu.
+    pub(crate) fn equation_picture(
+        &mut self,
+        linear: &str,
+    ) -> Option<crate::edit::EquationPicture> {
+        let face = self
+            .fonts
+            .resolve("cambria", false, false)
+            .unwrap_or(bo_text::FaceId(0));
+        let xml = build(linear, false, true);
+        let g = bo_layout::layout_equation(&xml, 11.0, &mut self.fonts, face)?;
+        let mut glyphs = Vec::new();
+        for (x, y, face, size, _, run) in &g.runs {
+            let k = size / f32::from(self.fonts.info(*face).units_per_em);
+            for (id, dx, dy, _) in run {
+                let path = bo_text::outline_svg_path(&self.fonts.outline(*face, *id));
+                if !path.is_empty() {
+                    glyphs.push((x + dx, y + dy, k, path));
+                }
+            }
+        }
+        Some(crate::edit::EquationPicture {
+            w: g.w,
+            asc: g.asc,
+            desc: g.desc,
+            glyphs,
+            rules: g.rules,
+        })
     }
 }
 
@@ -249,5 +281,28 @@ mod tests {
         let x = build("a", false, false);
         assert!(!is_display(&x));
         assert!(bo_model::index::is_math_xml(&x));
+    }
+
+    #[test]
+    fn every_template_is_drawn_built_up() {
+        let mut e = crate::Engine::with_bundled_fonts();
+        for (id, linear) in TEMPLATES {
+            let p = e.equation_picture(linear).expect(id);
+            assert!(p.w > 5.0 && p.asc > 3.0, "{id}: {} x {}", p.w, p.asc);
+            assert!(!p.glyphs.is_empty(), "{id}");
+        }
+        // The brackets of (a+b)^n and of the binomial coefficient are drawn.
+        let binomial = TEMPLATES
+            .iter()
+            .find(|(id, _)| *id == "binomial")
+            .unwrap()
+            .1;
+        assert_eq!(build(binomial, false, true).matches("<m:d>").count(), 2);
+        let open = e.equation_picture("(a+b)^n").unwrap().glyphs.len();
+        assert_eq!(open, e.equation_picture("a+b^n").unwrap().glyphs.len() + 2);
+        // A fraction has its bar and is taller than one line.
+        let p = e.equation_picture("a/b").expect("fraction");
+        assert_eq!(p.rules.len(), 1);
+        assert!(p.asc + p.desc > 18.0, "{} + {}", p.asc, p.desc);
     }
 }

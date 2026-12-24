@@ -224,6 +224,32 @@ describe('window link', () => {
     b.dispose();
   });
 
+  it('hides windows; the last hidden one keeps its empty frame until Unhide', () => {
+    const bus = hub();
+    const a = new WindowLink(bus(), { id: 'a', app: 'sheet', title: 'A' }, () => null);
+    const b = new WindowLink(bus(), { id: 'b', app: 'sheet', title: 'B' }, () => null);
+    const [ha, hb] = [vi.fn(), vi.fn()];
+    a.on('hidden', ha);
+    b.on('hidden', hb);
+    a.setHidden(true);
+    expect(ha).toHaveBeenLastCalledWith(true, false);
+    expect(b.peers()[0]?.hidden).toBe(true);
+    // Both hidden: one frame stays, the other goes.
+    b.setHidden(true);
+    expect(ha).toHaveBeenLastCalledWith(true, true);
+    expect(hb).toHaveBeenLastCalledWith(true, false);
+    // Unhide of the other window from the empty frame.
+    a.unhide('b');
+    expect(hb).toHaveBeenLastCalledWith(false, expect.any(Boolean));
+    expect(ha).toHaveBeenLastCalledWith(true, false);
+    // The visible window is closed: the hidden one takes its place, and shows itself.
+    b.dispose();
+    expect(ha).toHaveBeenLastCalledWith(true, true);
+    a.unhide('a');
+    expect(ha).toHaveBeenLastCalledWith(false, true);
+    a.dispose();
+  });
+
   it('switch windows asks only the chosen window to come to the front', () => {
     const bus = hub();
     const a = new WindowLink(bus(), { id: 'a', app: 'doc', title: 'A' }, () => null);

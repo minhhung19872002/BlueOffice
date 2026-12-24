@@ -9,6 +9,7 @@
 //! * n-ary operators `∑ ∏ ∐ ∫ ∬ ∭ ∮ ⋃ ⋂ …` with `_` / `^` limits and the operand that follows
 //!   (optionally after `▒`);
 //! * brackets `( ) [ ] { } ⟨ ⟩ ⌊ ⌋ ⌈ ⌉ | |` grow around their content, `∣` separates parts;
+//! * `〖 〗` group without showing: `〖ab〗^2` is a script on both letters, `(ab)^2` on the brackets;
 //! * functions `sin cos tan log ln exp lim max min …` (upright, `lim_(x→0)` puts the limit below);
 //! * `■(a&b@c&d)` matrix, `█(a@b)` equation array;
 //! * combining accents after a letter (`x̂`, `v⃗`), `x̅` overbar;
@@ -195,7 +196,7 @@ fn opening(c: char) -> Option<char> {
 }
 
 fn is_closing(c: char) -> bool {
-    ")]}⟩⌋⌉".contains(c)
+    ")]}⟩⌋⌉〗".contains(c)
 }
 
 fn is_combining(c: char) -> bool {
@@ -345,9 +346,10 @@ impl Parser {
         if sub.is_none() && sup.is_none() {
             return base;
         }
+        // The brackets of a base are part of the formula: (a+b)^n shows them (UTN #28).
         vec![Node::Scripts {
             pr: Pr::default(),
-            base: strip(base),
+            base: merge(base),
             sub,
             sup,
         }]
@@ -374,6 +376,12 @@ impl Parser {
         let Some(c) = self.peek() else {
             return Vec::new();
         };
+        if c == '〖' {
+            self.i += 1;
+            let group = merge(self.seq(&['〗']));
+            self.eat('〗');
+            return group;
+        }
         // Brackets: content grows the delimiters; `∣` separates parts.
         if let Some(close) = opening(c) {
             self.i += 1;
@@ -716,6 +724,8 @@ mod tests {
             ("2πr/3", m(&frac(&r("2πr"), &r("3")))),
             ("a¦b", m(r#"<m:f><m:fPr><m:type m:val="noBar"/></m:fPr><m:num><m:r><m:t>a</m:t></m:r></m:num><m:den><m:r><m:t>b</m:t></m:r></m:den></m:f>"#)),
             ("x^2", m(&sup(&r("x"), &r("2")))),
+            ("(a+b)^n", m(&sup(&format!("<m:d><m:e>{}</m:e></m:d>", r("a+b")), &r("n")))),
+            ("〖ab〗^2", m(&sup(&r("ab"), &r("2")))),
             ("x_i", m(&sub(&r("x"), &r("i")))),
             ("x_i^2", m(&format!("<m:sSubSup><m:e>{}</m:e><m:sub>{}</m:sub><m:sup>{}</m:sup></m:sSubSup>", r("x"), r("i"), r("2")))),
             ("e^(-x)", m(&sup(&r("e"), &r("−x")))),

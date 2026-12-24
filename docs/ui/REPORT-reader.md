@@ -1144,12 +1144,9 @@ Còn khác ở thẻ Help: không có Support Center, Plug-Ins, Register.
 
 - Mọi tài liệu, kể cả PDF ứng dụng tự dựng (hướng dẫn, gộp tệp, chèn trang, tìm trong tệp khác, in), nay dùng cùng một bộ phông: phông
   mở đóng gói rồi tới phông cài trên máy (`bo_pdfread::use_installed_fonts`). Trước đây chỉ tệp mở từ đĩa có phông cài.
-- **Courier không có phông đều nét nào trên máy**: kho phông đóng gói không có phông monospace, nên chữ được đặt trong ô 600 đơn
-  vị (ISO 32000-1 §9.6.2.2), chữ rộng như W được bóp vừa ô: cột vẫn thẳng, nét vẫn là nét của phông thay thế. Trên Windows
-  thường thì Courier New được dùng và giống bản đối chiếu.
+- **Liberation Mono 2.1.5** (4 kiểu, OFL) nhúng cho riêng hai ứng dụng PDF, trong `bo_pdfread::bundled`; `manifest.json`, `bundled.rs` của engine và `FONT_FILES` không đổi. Máy có Courier New thì dùng Courier New như bản đối chiếu; không có thì dùng Liberation Mono.
+- Khi không có phông đều nét nào (bản dựng không kèm phông), chữ được đặt trong ô 600 đơn vị (ISO 32000-1 §9.6.2.2), chữ rộng như W được bóp vừa ô.
 
-Còn lại: ZapfDingbats không có Segoe UI Symbol thì chỉ hiện 3 trong số các hình thử; sửa chữ Courier với ký tự phông không có thì
-chữ thêm vào không đều nét. Muốn giống hẳn khi máy không có Courier New cần đóng gói thêm một phông monospace mã nguồn mở (vd Liberation
-Mono, OFL) — chờ chủ dự án quyết.
+Còn lại: ZapfDingbats không có Segoe UI Symbol thì chỉ hiện 3 trong số các hình thử.
 
 Ảnh: `reader-standard14`.

@@ -1,8 +1,26 @@
 # Tiến độ
 
-Cập nhật 2026-12-07 (bộ Blue; phần còn lại 2026-11-08). Theo yêu cầu của chủ dự án, các phase được làm liên tục, **không dừng chờ duyệt**
+Cập nhật 2026-12-24 (app desktop), 2026-12-07 (bộ Blue; phần còn lại 2026-11-08). Theo yêu cầu của chủ dự án, các phase được làm liên tục, **không dừng chờ duyệt**
 giữa các phase; ưu tiên bộ ứng dụng văn phòng (BlueDoc/BlueSheet/BlueSlide). Tích hợp BlueDrive giữ ở mức đã làm
 (BOHP/WOPI + BlueDrive giả lập), không phát triển thêm cho tới khi có API thật.
+
+## Đang làm: năm app desktop giống bản đối chiếu (từ 2026-12-22, nhánh `feat/blueid`)
+
+Chủ dự án yêu cầu làm song song BlueDoc, BlueSheet, BlueSlide, BlueReader, BlueEditor; desktop trước, web sau, giao diện
+tiếng Anh. Mỗi app một nhánh `worktree-agent-*`, gộp vào `feat/blueid`. Tình trạng 2026-12-24 08:45 (`a8b8242a`, đã đẩy):
+
+| App | Đã gộp | Đang làm |
+|---|---|---|
+| Chung | Thanh tiêu đề và dải thẻ mang màu đậm của app (`f8ab9ba8`, ADR-0016) | Bản build exe chung + E2E của `a8b8242a` |
+| BlueDoc (`…a295d423ced9f37b2`) | Thẻ Design, Table, Shape Format, Header & Footer, Mailings; khung Document Recovery; phương trình giữ ngoặc | Restore khi tài liệu đang mở có thay đổi chưa lưu (hiện thay luôn, mất phần vừa gõ); chọn hình vừa vẽ; lệnh còn thiếu; thẻ Layout, References, Review, View |
+| BlueSheet (`…aa4792a01bc06dd59`) | Shape Format, Picture Format, thước, Hide/Unhide | `2f0a0a34` Page Layout (chưa gộp); hình chèn vào sổ mới không có theme không được vẽ; sau đó cộng tác cho hình |
+| BlueSlide (`…abe1204c6e6cfd2d9`) | Kiểu ảnh, phối cảnh, ảnh/biểu đồ vào khung trống, biểu đồ mới, 3-D Format | Select Data, nhóm định dạng biểu đồ, vùng vẽ biểu đồ, độ sáng ảnh có chiếu sáng |
+| BlueReader, BlueEditor (`…af1c59ab651c18057`) | Tự gắn thẻ, thứ tự đọc, Preflight, biểu mẫu từ tệp | BlueReader so từng thẻ; lưu thành PDF/A |
+
+- Bản dùng thử ở `out/desktop`: `bluedoc.exe` từ `7c234c47`, `bluesheet.exe` và `blueslide.exe` còn từ `e0e197fa`, hai app PDF từ `25b4c39e`.
+- Đã biết: test `recommended_charts_follow_the_data` đỏ tới khi gộp `2f0a0a34`. Chưa chạy lại `pnpm fidelity` và E2E cộng tác.
+- Yêu cầu của BlueAdmin: P-OFFICE-14 xong (`eb2b5ad9`, chưa thử với BlueAdmin thật); P-OFFICE-15 (add-in), 16 (số liệu theo
+  web/máy tính), 17 (thông điệp của tổ chức, hợp đồng mục 2.6) chưa làm, không gấp.
 
 ## Tổng quan
 

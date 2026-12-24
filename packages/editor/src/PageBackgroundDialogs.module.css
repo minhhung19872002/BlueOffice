@@ -193,8 +193,8 @@
 }
 
 .strip .styleSetTile {
-  flex: 0 0 84px;
-  width: 84px;
+  flex: 0 0 78px;
+  width: 78px;
   padding: 1px;
   border-radius: 0;
 }
@@ -208,9 +208,16 @@
 .strip .miniPage {
   width: 100%;
   height: 100%;
-  padding: 4px 6px;
+  padding: 4px 5px;
   gap: 3px;
   border: 0;
+}
+
+.miniText {
+  overflow: hidden;
+  font-size: 4.5px;
+  font-weight: 500;
+  line-height: 1.3;
 }
 
 .strip .miniTitle,
@@ -231,12 +238,12 @@
 
 /* A narrower window shows fewer tiles; the arrow has them all. */
 @media (max-width: 1239px) {
-  .strip .styleSetTile:nth-of-type(n + 6) {
+  .strip .styleSetTile:nth-of-type(n + 8) {
     display: none;
   }
 }
 
-@media (max-width: 1079px) {
+@media (max-width: 1139px) {
   .strip .styleSetTile:nth-of-type(n + 4) {
     display: none;
   }

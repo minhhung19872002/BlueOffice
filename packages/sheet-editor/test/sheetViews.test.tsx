@@ -16,6 +16,7 @@ import {
   CustomViewsDialog,
   PageBreakOverlay,
   PageLayoutView,
+  rulerMarks,
   TempViewsDialog,
 } from '../src/sheetViews';
 
@@ -298,5 +299,23 @@ describe('temporary views and the ribbon', () => {
     expect(onKeep).toHaveBeenCalledWith('View 2');
     fireEvent.click(screen.getByTestId('temp-view-show-0'));
     expect(onShow).toHaveBeenCalledWith(v);
+  });
+});
+
+describe('rulers of the page layout view', () => {
+  it('count inches in eighths from the margin, to both sides', () => {
+    const m = rulerMarks(180, 54, false);
+    expect(m[0]).toEqual({ at: 0, size: 'small' });
+    expect(m.find((x) => x.at === 54)).toEqual({ at: 54, size: 'unit' });
+    expect(m.find((x) => x.at === 90)).toEqual({ at: 90, size: 'half' });
+    expect(m.find((x) => x.at === 126)).toEqual({ at: 126, size: 'unit', label: 1 });
+    expect(m.at(-1)?.at).toBe(180);
+    expect(m).toHaveLength(21);
+  });
+
+  it('count centimetres in halves', () => {
+    const cm = 72 / 2.54;
+    const m = rulerMarks(cm * 4, cm * 1.5, true);
+    expect(m.filter((x) => x.size === 'unit').map((x) => x.label)).toEqual([1, undefined, 1, 2]);
   });
 });

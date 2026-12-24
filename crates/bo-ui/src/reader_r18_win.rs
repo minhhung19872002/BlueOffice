@@ -487,12 +487,16 @@ impl ReaderWindow {
         self.twelve.assist.is_some()
     }
 
-    /// Quick access commands stored by the host, for windows with their own preferences.
+    /// What the host stored for windows with their own preferences: quick access commands and
+    /// the accessibility settings with the pages last seen.
     pub(crate) fn set_quick18(&mut self, text: &str) {
         let p = super::prefs6::Prefs::from_text(text);
         self.prefs6.prefs.quick = p.quick;
         self.prefs6.prefs.touch = p.touch;
         self.prefs6.prefs.ask_rearrange = p.ask_rearrange;
+        self.prefs6.prefs.forms_highlight = p.forms_highlight;
+        self.prefs6.prefs.access = p.access;
+        self.prefs6.prefs.places = p.places;
     }
 
     /// Whether Organize › Rearrange asks first (kept with the preferences).

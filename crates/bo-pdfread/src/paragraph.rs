@@ -71,16 +71,16 @@ fn upright(m: M) -> bool {
 }
 
 /// A visual line: text lines on one baseline.
-struct VLine {
-    ids: Vec<usize>,
-    text: String,
+pub(crate) struct VLine {
+    pub ids: Vec<usize>,
+    pub text: String,
     boxes: Vec<[f32; 4]>,
     runs: Vec<usize>,
-    bbox: [f32; 4],
-    x0: f32,
-    baseline: f32,
-    size: f32,
-    upright: bool,
+    pub bbox: [f32; 4],
+    pub x0: f32,
+    pub baseline: f32,
+    pub size: f32,
+    pub upright: bool,
     color: [u8; 3],
     /// Split text mark of its first run (lines of different marks never join).
     mark: Option<i64>,
@@ -92,7 +92,8 @@ impl VLine {
     }
 }
 
-fn visual_lines(objs: &[PageObject]) -> Vec<VLine> {
+/// Text of a page by lines, in content order.
+pub(crate) fn visual_lines(objs: &[PageObject]) -> Vec<VLine> {
     let mut out: Vec<VLine> = Vec::new();
     for l in crate::text_lines(objs) {
         let Some((full, origin)) = l.ids.first().and_then(|&i| run_frame(&objs[i].rec)) else {
@@ -681,6 +682,7 @@ fn family_of(font: Option<&lopdf::Dictionary>) -> String {
 
 const FAMILY_SERIF: &str = "Tinos";
 const FAMILY_SANS: &str = "Liberation Sans";
+const FAMILY_MONO: &str = "Liberation Mono";
 
 fn mat_str(m: M) -> String {
     m.iter().map(|v| num(*v)).collect::<Vec<_>>().join(" ")
@@ -935,6 +937,8 @@ impl PdfDocument {
         st.italic = face & 2 != 0;
         st.family = if face < fallback::SANS {
             FAMILY_SERIF
+        } else if face >= fallback::MONO {
+            FAMILY_MONO
         } else {
             FAMILY_SANS
         }
@@ -1328,19 +1332,22 @@ impl PdfDocument {
         for k in used {
             let mut st = e.styles[k].clone();
             let mut face = st.face;
-            let bundled = |serif: bool, bold: bool, italic: bool| {
-                (if serif { 0 } else { fallback::SANS })
-                    + usize::from(bold)
-                    + 2 * usize::from(italic)
+            let bundled = |family: usize, bold: bool, italic: bool| {
+                family + usize::from(bold) + 2 * usize::from(italic)
             };
-            let serif_now = match st.face {
-                Some(f) => f < fallback::SANS,
-                None => self.fallback_face(e.page, &st.ts.font) < fallback::SANS,
-            };
+            // First face of the family the text has now.
+            let now = st
+                .face
+                .unwrap_or_else(|| self.fallback_face(e.page, &st.ts.font))
+                / 4
+                * 4;
             match change {
-                StyleChange::Bold(b) => face = Some(bundled(serif_now, *b, st.italic)),
-                StyleChange::Italic(i) => face = Some(bundled(serif_now, st.bold, *i)),
-                StyleChange::Serif(s) => face = Some(bundled(*s, st.bold, st.italic)),
+                StyleChange::Bold(b) => face = Some(bundled(now, *b, st.italic)),
+                StyleChange::Italic(i) => face = Some(bundled(now, st.bold, *i)),
+                StyleChange::Serif(s) => {
+                    let family = if *s { 0 } else { fallback::SANS };
+                    face = Some(bundled(family, st.bold, st.italic));
+                }
                 StyleChange::Size(s) => {
                     if st.size > 0.0 && *s > 0.0 {
                         st.ts.size *= s / st.size;

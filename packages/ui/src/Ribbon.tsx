@@ -2,8 +2,10 @@ import * as Tabs from '@radix-ui/react-tabs';
 import * as Tooltip from '@radix-ui/react-tooltip';
 import { ChevronDown, ChevronUp, PanelTopClose, Rows2, Rows3 } from 'lucide-react';
 import {
+  createContext,
   Fragment,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -119,6 +121,33 @@ export interface RibbonGroup {
   compactFirst?: boolean;
   /** Folds into one button before the other groups hide their labels. */
   collapseFirst?: boolean;
+  /**
+   * Takes the room the other groups leave, in steps of `step` px: a control of the group asks
+   * {@link useRibbonGrowth} how many, and tells the px it used in `data-ribbon-grown`.
+   */
+  grow?: { step: number; max: number };
+}
+
+const GrowthContext = createContext(0);
+
+/** Steps (`RibbonGroup.grow`) a control may be wider than its least width. */
+export function useRibbonGrowth(): number {
+  return useContext(GrowthContext);
+}
+
+/** Nothing of the group can be used now (no document): its folded button is greyed too. */
+function allDisabled(g: RibbonGroup): boolean {
+  return (
+    g.items.length > 0 &&
+    g.items.every(
+      (i) =>
+        i.enabled === false &&
+        !i.render &&
+        !i.menuContent &&
+        !i.menu?.some((m) => m.enabled !== false),
+    ) &&
+    (!g.launcher || g.launcher.enabled === false)
+  );
 }
 
 export interface RibbonLauncher {
@@ -522,6 +551,12 @@ function SplitButton({
         testId={`${item.id}-menu`}
         menuId={item.id}
         className={styles.splitBottom}
+        disabled={
+          disabled &&
+          !item.menuContent &&
+          !!item.menu?.length &&
+          item.menu.every((m) => m.enabled === false)
+        }
         trigger={<LargeName label={item.label} arrow />}
       >
         {(close) => menuPanel(item, close, onDone)}
@@ -607,13 +642,14 @@ function RibbonGroupView({ group, level }: { group: RibbonGroup; level: Collapse
         <Popover
           label={group.label}
           testId={`ribbon-group-${group.id}`}
+          disabled={allDisabled(group)}
           className={styles.collapsedTrigger}
           trigger={
             <>
               {icon && <span className={styles.icon}>{icon}</span>}
               <span className={styles.collapsedLabel}>
                 {group.label}
-                <span aria-hidden="true"> ▾</span>
+                <ChevronDown size={12} aria-hidden />
               </span>
             </>
           }
@@ -803,9 +839,10 @@ function RibbonPanel({
 }) {
   // Callback ref: the content element only exists while its tab is active.
   const [el, setEl] = useState<HTMLDivElement | null>(null);
-  const [plan, setPlan] = useState<RibbonLayoutPlan>(() => ({
+  const [plan, setPlan] = useState<RibbonLayoutPlan & { growth: number }>(() => ({
     levels: tab.groups.map(() => 'full'),
     overflowFrom: tab.groups.length,
+    growth: 0,
   }));
   const [width, setWidth] = useState<number | null>(null);
   const passes = useRef(0);
@@ -880,7 +917,8 @@ function RibbonPanel({
       const key = keys[index];
       const level = node.dataset.level as CollapseLevel | undefined;
       if (key === undefined || !level) continue;
-      const measured = node.getBoundingClientRect().width;
+      const grown = node.querySelector<HTMLElement>('[data-ribbon-grown]');
+      const measured = node.getBoundingClientRect().width - Number(grown?.dataset.ribbonGrown ?? 0);
       if (measured <= 0) continue;
       cache.set(key, { ...cache.get(key), [level]: measured });
     }
@@ -891,9 +929,18 @@ function RibbonPanel({
     }));
     // The one-row ribbon moves trailing groups into "…" before folding one into a dropdown.
     const next = planRibbonLayout(widths, width, 48, { overflowFirst: simplified });
-    if (passes.current < 12 && !samePlan(next, plan)) {
+    // What the row leaves free goes to the group that grows (the galleries of a wide window).
+    const at = tab.groups.findIndex((g) => g.grow);
+    const grow = tab.groups[at]?.grow;
+    const used = widths.reduce((sum, w, i) => sum + w[next.levels[i] ?? 'full'], 0);
+    const fits = next.overflowFrom === keys.length && next.levels[at] !== 'collapsed';
+    const growth =
+      grow && fits && !simplified
+        ? Math.max(0, Math.min(grow.max, Math.floor((width - used) / grow.step)))
+        : 0;
+    if (passes.current < 12 && !(samePlan(next, plan) && growth === plan.growth)) {
       passes.current += 1;
-      setPlan(next);
+      setPlan({ ...next, growth });
     }
     // `keys` is derived from `signature`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -916,20 +963,20 @@ function RibbonPanel({
       data-simplified={simplified ? 'true' : undefined}
       data-context={tab.context}
     >
-      {tab.groups
-        .slice(0, overflowFrom)
-        .map((g, i) =>
-          simplified ? (
-            <SimplifiedGroupView
-              key={g.id}
-              group={g}
-              level={levels[i] ?? 'full'}
-              moreLabel={moreLabel}
-            />
-          ) : (
-            <RibbonGroupView key={g.id} group={g} level={levels[i] ?? 'full'} />
-          ),
-        )}
+      {tab.groups.slice(0, overflowFrom).map((g, i) =>
+        simplified ? (
+          <SimplifiedGroupView
+            key={g.id}
+            group={g}
+            level={levels[i] ?? 'full'}
+            moreLabel={moreLabel}
+          />
+        ) : (
+          <GrowthContext.Provider key={g.id} value={g.grow ? plan.growth : 0}>
+            <RibbonGroupView group={g} level={levels[i] ?? 'full'} />
+          </GrowthContext.Provider>
+        ),
+      )}
       {hidden.length > 0 && (
         <div className={styles.more} data-overflow={hidden.length}>
           <Popover

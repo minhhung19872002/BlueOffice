@@ -55,7 +55,13 @@ pub mod query_cmd;
 mod quick_cmd;
 mod scenario_cmd;
 mod security_cmd;
+mod shape_arrange;
+mod shape_format;
+mod shape_put;
+mod shape_text_cmd;
+mod shape_xml;
 mod shapes_cmd;
+mod shapes_copy;
 mod slicer_cmd;
 mod smartart_cmd;
 mod solver_cmd;
@@ -90,8 +96,13 @@ pub(crate) fn drawing_cells(ws: &Worksheet, r: DrawingRef) -> Option<(CellRef, C
 }
 
 /// SmartArt fallbacks ([MS-ODRAWXML] `dsp:drawing`) of every sheet, drawn as
-/// vector commands for the size of their anchor when the workbook is opened.
-fn diagram_overlays(wb: &Workbook, fonts: &mut FontManager) -> BTreeMap<String, DrawingOverlay> {
+/// vector commands for the size of their anchor when the workbook is opened. The shape with key
+/// `typing` is drawn without its text.
+fn diagram_overlays(
+    wb: &Workbook,
+    typing: Option<&str>,
+    fonts: &mut FontManager,
+) -> BTreeMap<String, DrawingOverlay> {
     const EMU_PER_PT: f64 = 12_700.0;
     let mut out = BTreeMap::new();
     // What the shapes are drawn with: the workbook's theme colours and its image parts.
@@ -118,8 +129,11 @@ fn diagram_overlays(wb: &Workbook, fonts: &mut FontManager) -> BTreeMap<String, 
             let (w, h) = (b.w.max(0.01), b.h.max(0.01));
             #[allow(clippy::cast_possible_truncation)]
             let size = ((w * EMU_PER_PT) as i64, (h * EMU_PER_PT) as i64);
+            let silent =
+                (typing == Some(sg.key.as_str())).then(|| shape_text_cmd::silent(&sg.grp_sp));
+            let element = silent.as_deref().unwrap_or(&sg.grp_sp);
             if let Some(commands) =
-                bo_pptx::diagram::sheet_group_shapes(&sg.grp_sp, size).and_then(|s| {
+                bo_pptx::diagram::sheet_group_shapes(element, size).and_then(|s| {
                     bo_pptx::diagram::render_shapes(s, &assets, size, fonts, &mut BTreeMap::new())
                 })
             {
@@ -239,6 +253,14 @@ fn diagrams_key(wb: &Workbook) -> u64 {
             (g.from_off, g.to_off, g.ext, g.hidden).hash(&mut h);
         }
     }
+    h.finish()
+}
+
+/// `key` of the drawings while the text of the shape `shape` is being typed.
+fn typing_key(key: u64, shape: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (key, shape).hash(&mut h);
     h.finish()
 }
 
@@ -626,6 +648,8 @@ pub struct SheetEngine {
     drawings: Arc<BTreeMap<String, DrawingOverlay>>,
     /// Fingerprint of the diagrams `drawings` were drawn for.
     drawings_key: u64,
+    /// Key of the shape whose text is being typed over it: drawn without its text.
+    typing: Option<String>,
     /// Package parts the document inspector drops on the next save.
     scrub: crate::inspect::package::Scrub,
     /// Core / extended document properties as read and edited (CORE-UI-002).
@@ -4104,6 +4128,7 @@ impl SheetEngine {
             legacy_converted: 0,
             drawings: Arc::default(),
             drawings_key: 0,
+            typing: None,
             scrub: crate::inspect::package::Scrub::default(),
             props: crate::props::PropsState::default(),
             sec: crate::security::FileSecurity::default(),
@@ -4407,7 +4432,8 @@ impl SheetEngine {
                 }
             }
         }
-        self.drawings = Arc::new(diagram_overlays(&wb, &mut self.fonts));
+        self.drawings = Arc::new(diagram_overlays(&wb, None, &mut self.fonts));
+        self.typing = None;
         self.drawings_key = diagrams_key(&wb);
         self.clip = None;
         self.collab = None;
@@ -4580,9 +4606,16 @@ impl SheetEngine {
     /// an edit was undone).
     fn refresh_drawings(&mut self) {
         let Some(wb) = self.wb.as_deref() else { return };
-        let key = diagrams_key(wb);
+        let key = match &self.typing {
+            Some(t) => typing_key(diagrams_key(wb), t),
+            None => diagrams_key(wb),
+        };
         if key != self.drawings_key {
-            self.drawings = Arc::new(diagram_overlays(wb, &mut self.fonts));
+            self.drawings = Arc::new(diagram_overlays(
+                wb,
+                self.typing.as_deref(),
+                &mut self.fonts,
+            ));
             self.drawings_key = key;
         }
     }

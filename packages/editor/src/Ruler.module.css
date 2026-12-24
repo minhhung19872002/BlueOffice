@@ -75,58 +75,64 @@
   right: 0;
 }
 
+/* A dot at each step, a short line at the half, the number alone at the whole. */
 .major,
+.half,
 .minor {
   position: absolute;
-  bottom: 0;
+  top: 7px;
   width: 1px;
-  background: #6b6b6b;
+  height: 2px;
+  background: #4a4a4a;
   pointer-events: none;
 }
 
-.major {
-  height: 5px;
+.half {
+  top: 5px;
+  height: 6px;
 }
 
-.minor {
-  height: 2px;
-  opacity: 0.6;
+.major,
+.vmajor {
+  background: transparent;
 }
 
 .num {
   position: absolute;
-  bottom: 5px;
+  top: -4px;
   left: -8px;
   width: 16px;
   text-align: center;
-  font: 9px/1 var(--bo-font);
+  font: 10px/10px var(--bo-font);
   color: #3b3b3b;
 }
 
 .vmajor,
+.vhalf,
 .vminor {
   position: absolute;
-  right: 0;
+  left: 7px;
+  width: 2px;
   height: 1px;
-  background: #6b6b6b;
+  background: #4a4a4a;
   pointer-events: none;
 }
 
-.vmajor {
-  width: 5px;
+.vhalf {
+  left: 5px;
+  width: 6px;
 }
 
-.vminor {
-  width: 2px;
-  opacity: 0.6;
-}
-
+/* The numbers of the vertical ruler lie on their side, as in the reference. */
 .vnum {
   position: absolute;
-  right: 5px;
   top: -5px;
-  font: 9px/1 var(--bo-font);
+  left: -7px;
+  width: 16px;
+  text-align: center;
+  font: 10px/10px var(--bo-font);
   color: #3b3b3b;
+  transform: rotate(-90deg);
 }
 
 .marginHandle {
@@ -149,32 +155,25 @@
 
 .marker {
   position: absolute;
-  width: 10px;
+  display: flex;
+  width: 11px;
   cursor: ew-resize;
   z-index: 2;
 }
 
-/* First-line indent: triangle pointing down at the top edge. */
+/* First-line indent: points down from the top edge. */
 .first {
   top: -3px;
-  height: 7px;
-  background: var(--bo-brand);
-  clip-path: polygon(0 0, 100% 0, 50% 100%);
 }
 
-/* Hanging / right indent: triangle pointing up at the bottom edge. */
+/* Hanging / right indent: points up at the bottom edge. */
 .hanging {
-  top: 6px;
-  height: 6px;
-  background: var(--bo-brand);
-  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+  top: 7px;
 }
 
-/* Left indent: box under the hanging marker (moves both). */
+/* Left indent: the box under the hanging marker (moves both). */
 .leftBox {
-  top: 12px;
-  height: 5px;
-  background: var(--bo-brand);
+  top: 14px;
 }
 
 .tabStop {

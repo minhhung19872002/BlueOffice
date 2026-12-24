@@ -77,7 +77,7 @@ interface Drag {
 }
 
 function ticks(length: number, unit: number, minor: number, origin: number) {
-  const out: { at: number; major: boolean; label?: number }[] = [];
+  const out: { at: number; major: boolean; half: boolean; label?: number }[] = [];
   const n0 = Math.ceil(-origin / minor);
   const n1 = Math.floor((length - origin) / minor);
   const per = Math.round(unit / minor);
@@ -86,10 +86,26 @@ function ticks(length: number, unit: number, minor: number, origin: number) {
     out.push({
       at: origin + n * minor,
       major,
+      half: per % 2 === 0 && !major && n % (per / 2) === 0,
       label: major && n !== 0 ? Math.abs(n / per) : undefined,
     });
   }
   return out;
+}
+
+/** An indent marker: white with a grey outline, pointing down or up, or the box below. */
+function Marker({ shape }: { shape: 'down' | 'up' | 'box' }) {
+  const d = {
+    down: 'M.5.5h10v3.5L5.5 8.5.5 4z',
+    up: 'M5.5.5l5 4v3.5H.5V4.5z',
+    box: 'M.5.5h10v4H.5z',
+  }[shape];
+  const h = shape === 'box' ? 5 : 9;
+  return (
+    <svg width="11" height={h} viewBox={`0 0 11 ${h}`} aria-hidden="true">
+      <path d={d} fill="#fff" stroke="#8a8a8a" />
+    </svg>
+  );
 }
 
 /**
@@ -284,7 +300,7 @@ export function Rulers({
           {hTicks.map((tk) => (
             <span
               key={tk.at}
-              className={tk.major ? styles.major : styles.minor}
+              className={tk.major ? styles.major : tk.half ? styles.half : styles.minor}
               style={{ left: px(tk.at) }}
             >
               {tk.label !== undefined && <span className={styles.num}>{tk.label}</span>}
@@ -313,14 +329,18 @@ export function Rulers({
             title={t('ruler.firstLine')}
             style={{ left: px(firstPos) - 5 }}
             onPointerDown={(e) => start(e, 'first')}
-          />
+          >
+            <Marker shape="down" />
+          </div>
           <div
             className={`${styles.marker} ${styles.hanging}`}
             data-testid="ruler-hanging"
             title={t('ruler.hanging')}
             style={{ left: px(drag?.kind === 'left' ? drag.pos : leftPos) - 5 }}
             onPointerDown={(e) => start(e, 'hanging')}
-          />
+          >
+            <Marker shape="up" />
+          </div>
           <div
             className={`${styles.marker} ${styles.leftBox}`}
             data-testid="ruler-left-indent"
@@ -328,7 +348,9 @@ export function Rulers({
             title={t('ruler.leftIndent')}
             style={{ left: px(drag?.kind === 'hanging' ? drag.pos : leftPos) - 5 }}
             onPointerDown={(e) => start(e, 'left')}
-          />
+          >
+            <Marker shape="box" />
+          </div>
           <div
             className={`${styles.marker} ${styles.hanging}`}
             data-testid="ruler-right-indent"
@@ -336,7 +358,9 @@ export function Rulers({
             title={t('ruler.rightIndent')}
             style={{ left: px(rightPos) - 5 }}
             onPointerDown={(e) => start(e, 'right')}
-          />
+          >
+            <Marker shape="up" />
+          </div>
           {tabs.map((tab, i) => {
             const at = drag?.kind === 'tab' && drag.tab === i ? drag.pos : ml + tab.pos;
             const gone = drag?.kind === 'tab' && drag.tab === i && drag.away;
@@ -374,7 +398,7 @@ export function Rulers({
           {vTicks.map((tk) => (
             <span
               key={tk.at}
-              className={tk.major ? styles.vmajor : styles.vminor}
+              className={tk.major ? styles.vmajor : tk.half ? styles.vhalf : styles.vminor}
               style={{ top: tk.at * kv }}
             >
               {tk.label !== undefined && <span className={styles.vnum}>{tk.label}</span>}

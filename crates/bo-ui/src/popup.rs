@@ -108,6 +108,8 @@ pub struct Menu {
     hover_fill: Option<Rgba>,
     /// The current rows shade their icon with this colour in place of the frame and tick.
     check_fill: Option<Rgba>,
+    /// Ticked rows without an icon have a plain check mark and no band.
+    flat_checks: bool,
     /// Access keys ([`Menu::with_access_keys`]): per item the key (lower case) and its
     /// underline (offset from the label's left edge, width; device pixels); empty: none.
     access: Vec<Option<(char, f32, f32)>>,
@@ -230,6 +232,7 @@ impl Menu {
             arrows: Vec::new(),
             hover_fill: None,
             check_fill: None,
+            flat_checks: false,
             access: Vec::new(),
             cues: false,
             range_footer: None,
@@ -340,6 +343,13 @@ impl Menu {
     #[must_use]
     pub(crate) fn with_check_fill(mut self, fill: Rgba) -> Self {
         self.check_fill = Some(fill);
+        self
+    }
+
+    /// Ticked rows without an icon: a plain check mark in the icon column.
+    #[must_use]
+    pub(crate) fn with_flat_checks(mut self) -> Self {
+        self.flat_checks = true;
         self
     }
 
@@ -610,7 +620,7 @@ impl Menu {
                 let (w, h) = ((19.2 * s).round(), (20.8 * s).round());
                 let x = self.x + (look.icon_x * s).round();
                 p.fill_rect(x, (y + (self.item_h - h) / 2.0).round(), w, h, fill);
-            } else if item.checked && item.dim {
+            } else if item.checked && (item.dim || self.flat_checks) {
                 // Ticked but unavailable (the reference PDF editor's Unrestricted Access): a
                 // grey check mark, no band.
                 let k = (4.0 * s).round();
@@ -623,7 +633,14 @@ impl Menu {
                         PathSeg::L(cx + k * 1.2, cy - k),
                     ],
                     None,
-                    Some((Rgba(0xA0, 0xA0, 0xA0, 255), (1.6 * s).max(1.5))),
+                    Some((
+                        if item.dim {
+                            Rgba(0xA0, 0xA0, 0xA0, 255)
+                        } else {
+                            t.text
+                        },
+                        (1.6 * s).max(1.5),
+                    )),
                 );
             } else if item.checked {
                 // The current value: grey fill, darker frame and a check mark, as a desktop

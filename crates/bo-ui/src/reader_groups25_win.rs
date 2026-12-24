@@ -38,9 +38,19 @@ pub(crate) struct Groups25 {
 }
 
 impl ReaderWindow {
-    /// The groups show now (not on the Start page, in Read Mode or full screen).
+    /// The groups show now (not in Read Mode or full screen).
     pub(crate) fn grouped25(&self) -> bool {
-        self.groups25.list.len() > 1 && !self.show_start && self.extra.mode == Mode::Normal
+        self.groups25.list.len() > 1 && self.extra.mode == Mode::Normal
+    }
+
+    /// The group whose part of the window the window's own layout fills: the one with the
+    /// focus, or the first one while it shows the Start page (round 26).
+    pub(crate) fn lead26(&self) -> usize {
+        if self.show_start {
+            0
+        } else {
+            self.groups25.focus
+        }
     }
 
     /// Everything under the ribbon: tab rows, panels and pages (x, y, w, h).
@@ -85,7 +95,7 @@ impl ReaderWindow {
 
     /// The part of the window the active document has.
     pub(crate) fn zone25(&self) -> [f32; 4] {
-        self.zone_of25(self.groups25.painting.unwrap_or(self.groups25.focus))
+        self.zone_of25(self.groups25.painting.unwrap_or(self.lead26()))
     }
 
     /// The key of document tab `i`, and the tab with a key.
@@ -364,7 +374,7 @@ impl ReaderWindow {
             _ => return None,
         };
         let g = (0..self.groups25.list.len()).find(|&g| inside(self.zone_of25(g), x, y))?;
-        if g == self.groups25.focus || self.gap_at25(x, y).is_some() {
+        if g == self.lead26() || self.gap_at25(x, y).is_some() {
             return None;
         }
         self.key_of25(self.groups25.list[g].shown)
@@ -418,8 +428,11 @@ impl ReaderWindow {
             return;
         }
         let home = self.active;
+        let lead = self.lead26();
+        // The documents beside the Start page show as they are.
+        let start = std::mem::take(&mut self.show_start);
         for g in 0..self.groups25.list.len() {
-            if g == self.groups25.focus {
+            if g == lead {
                 continue;
             }
             let key = self.groups25.list[g].shown;
@@ -490,6 +503,7 @@ impl ReaderWindow {
                 self.vbar,
             ) = kept;
         }
+        self.show_start = start;
     }
 
     /// Places of the panel column, the open panel, its edge, the pages and the scroll bar of
@@ -537,12 +551,14 @@ impl ReaderWindow {
         }
         let home = (self.active, self.nav_rect);
         let kept = (self.panel_rect, self.strip_rect, self.doc_rect, self.vbar);
+        let lead = self.lead26();
+        let start = std::mem::take(&mut self.show_start);
         for g in 0..self.groups25.list.len() {
             let key = self.groups25.list[g].shown;
             let Some(i) = self.tabs.iter().position(|t| t.key_base == key) else {
                 continue;
             };
-            if g == self.groups25.focus {
+            if g == lead {
                 continue;
             }
             self.active = i;
@@ -556,15 +572,16 @@ impl ReaderWindow {
             (self.active, self.nav_rect) = home;
         }
         (self.panel_rect, self.strip_rect, self.doc_rect, self.vbar) = kept;
+        self.show_start = start;
     }
 
-    /// Tabs shown by the groups without the focus.
+    /// Tabs shown by the other groups than [`Self::lead26`].
     pub(crate) fn idle_tabs25(&self) -> Vec<usize> {
         if !self.grouped25() {
             return Vec::new();
         }
         (0..self.tabs.len())
-            .filter(|&i| i != self.active && self.shown25(i))
+            .filter(|&i| self.shown25(i) && !self.in_group25(i, self.lead26()))
             .collect()
     }
 }

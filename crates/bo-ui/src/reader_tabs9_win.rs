@@ -88,7 +88,8 @@ impl ReaderWindow {
     /// reference's page display options (BlueReader).
     fn small_arrow24(&self, id: &str) -> bool {
         id.starts_with("menu.")
-            && !matches!(id, "menu.findMore19" | "menu.docTabs18")
+            && id != "menu.findMore19"
+            && !super::r18::LISTS.contains(&id)
             && (self.profile.is_none() || id == "menu.split")
     }
 

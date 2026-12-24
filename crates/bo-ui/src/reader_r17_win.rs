@@ -472,6 +472,11 @@ impl ReaderWindow {
         self.menu = Some((menu, "bookmarks17"));
     }
 
+    /// The selected bookmark leads to a page.
+    pub(crate) fn bookmark_has_page17(&self) -> bool {
+        self.bookmark_pages17(false).is_some()
+    }
+
     /// The selected bookmark's page (`section`: to the page before the next bookmark that is
     /// not inside it, or the last page), 0-based.
     fn bookmark_pages17(&self, section: bool) -> Option<(usize, usize)> {

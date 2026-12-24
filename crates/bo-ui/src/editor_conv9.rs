@@ -275,7 +275,7 @@ impl EditorWindow {
         let menu = self
             .menu_open9(items, r)
             .with_decor(icons, Vec::new())
-            .with_icon_fn(crate::reader_icons::menu_icon);
+            .with_icon_fn(crate::reader_icons::menu_icon_editor);
         self.r.set_menu9(menu, id);
     }
 

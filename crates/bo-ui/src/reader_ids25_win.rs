@@ -5,7 +5,7 @@
 //! of trusted certificates (`pdf_ids25`). Passwords are masked, used once and wiped.
 use super::{inside, ExtraPanel, Panel, ReaderRequest, ReaderWindow};
 use crate::editor_form8::{
-    button, check, combo, edit, label, rlabel, text_w, Ctl, Form, FormOut, On, Val,
+    button, check, combo, edit, icon_button, label, rlabel, text_w, Ctl, Form, FormOut, On, Val,
 };
 use crate::pdf_ids25::{signer, token_certificates, wipe, DigitalId, IdStore, Source, Trusted};
 use crate::{Input, Key, Painter};
@@ -13,6 +13,9 @@ use bo_pdfread::PdfDocument;
 use bo_render::{PathSeg, Rgba};
 use bo_sign::trust::{certificate_info, common_name, CertificateInfo};
 use std::path::{Path, PathBuf};
+
+#[path = "reader_newid26_win.rs"]
+mod newid26;
 
 /// Green, amber and red status marks of the signatures.
 pub(crate) const SIG_VALID: Rgba = Rgba(0x2E, 0x7D, 0x32, 255);
@@ -63,6 +66,8 @@ enum Dlg {
     RemoveId(usize),
     RemoveTrust(usize),
     Sign(Target, bool),
+    /// A new self-signed ID (round 26).
+    NewId,
     /// The document's signatures.
     Status,
 }
@@ -100,6 +105,10 @@ pub(crate) struct Ids25 {
     rows: Vec<(RowKey, Vec<SigRow>)>,
     empty: Vec<(RowKey, Vec<EmptyField>)>,
     generation: u32,
+    /// Why the last change of the lists was not saved, until it is told.
+    unsaved: Option<String>,
+    /// Certificate of the ID being saved to a new file (round 26).
+    created: Option<Vec<u8>>,
 }
 
 /// Keep the result for a document in place of its older one, eight documents at most.
@@ -190,24 +199,30 @@ impl ReaderWindow {
         self.reload25();
     }
 
-    /// Read the lists again: the other app may have changed them.
+    /// Read the lists again: the other app may have changed them. What is known stays when the
+    /// file cannot be read.
     fn reload25(&mut self) {
-        if let Some(f) = &self.ids25.file {
-            let new = IdStore::load(f);
-            if new != self.ids25.store {
+        let Some(f) = &self.ids25.file else { return };
+        match IdStore::load(f) {
+            Ok(new) if new != self.ids25.store => {
                 self.ids25.store = new;
                 self.ids25.generation = self.ids25.generation.wrapping_add(1);
             }
+            Ok(_) => {}
+            Err(e) => self.status = e,
         }
     }
 
+    /// Change the lists and save them; a change that cannot be saved is undone and told.
     fn change25(&mut self, f: impl FnOnce(&mut IdStore)) {
         self.reload25();
+        let before = self.ids25.store.clone();
         f(&mut self.ids25.store);
         self.ids25.generation = self.ids25.generation.wrapping_add(1);
         if let Some(file) = &self.ids25.file {
             if let Err(e) = self.ids25.store.save(file) {
-                self.status = e;
+                self.ids25.store = before;
+                self.ids25.unsaved = Some(e);
             }
         }
     }
@@ -472,32 +487,37 @@ impl ReaderWindow {
             })
             .collect();
         let mut c = vec![
-            button(
+            icon_button(
                 "add",
+                "addId26",
                 [16.0, 45.0, 179.0, 37.0],
                 t("pdfIds25.addId"),
                 On::Always,
             ),
-            button(
+            icon_button(
                 "details",
+                "idCard25",
                 [202.0, 45.0, 179.0, 37.0],
                 t("pdfIds25.certDetails"),
                 some,
             ),
-            button(
+            icon_button(
+                "export",
                 "export",
                 [388.0, 45.0, 179.0, 37.0],
                 t("pdfIds25.export"),
                 some,
             ),
-            button(
+            icon_button(
                 "refresh",
+                "refresh26",
                 [574.0, 45.0, 179.0, 37.0],
                 t("pdfIds25.refresh"),
                 On::Always,
             ),
-            button(
+            icon_button(
                 "remove",
+                "removeId26",
                 [760.0, 45.0, 179.0, 37.0],
                 t("pdfIds25.removeId"),
                 some,
@@ -537,6 +557,7 @@ impl ReaderWindow {
         }
         let mut f = Form::new(t("pdfIds25.ids"), (955.0, 628.0), c);
         f.default = "details";
+        f.icons = self.icon_fn26();
         if n > 0 {
             f.set("row", Val::Pick(sel - first));
         }
@@ -962,6 +983,13 @@ impl ReaderWindow {
     /// A button of the front dialog.
     #[allow(clippy::too_many_lines)] // one arm per dialog
     fn button25(&mut self, id: &'static str) {
+        self.press25(id);
+        if let Some(e) = self.ids25.unsaved.take() {
+            self.tell_text25(format!("{} {e}", self.t("pdfIds26.notSaved")));
+        }
+    }
+
+    fn press25(&mut self, id: &'static str) {
         let Some((_, what)) = self.ids25.dlg.last() else {
             return;
         };
@@ -993,36 +1021,34 @@ impl ReaderWindow {
                         124.0,
                         self.t("pdfIds25.fromToken"),
                     ),
+                    crate::editor_form8::radio("from", 2, 24.0, 154.0, self.t("pdfIds26.fromNew")),
                     button(
                         "ok",
-                        [298.0, 158.0, 91.0, 28.0],
+                        [298.0, 188.0, 91.0, 28.0],
                         self.t("pdfReader.ok"),
                         On::Always,
                     ),
                     button(
                         "cancel",
-                        [398.0, 158.0, 91.0, 28.0],
+                        [398.0, 188.0, 91.0, 28.0],
                         self.t("pdfReader.cancel"),
                         On::Always,
                     ),
                 ];
-                let f = Form::new(self.t("pdfIds25.addId"), (508.0, 204.0), c)
+                let f = Form::new(self.t("pdfIds25.addId"), (508.0, 234.0), c)
                     .with("from", Val::Pick(0));
                 self.push25(f, Dlg::AddId);
             }
             (Dlg::AddId, "ok") => {
-                let token = self
-                    .ids25
-                    .dlg
-                    .last()
-                    .is_some_and(|(f, _)| f.pick("from") == 1);
+                let from = self.ids25.dlg.last().map_or(0, |(f, _)| f.pick("from"));
                 self.pop25();
-                if token {
-                    self.pick_file25("ids25.module", "pdfIds25.driver", "*.dll");
-                } else {
-                    self.pick_file25("ids25.file", "pdfSign.certificate", "*.p12;*.pfx");
+                match from {
+                    0 => self.pick_file25("ids25.file", "pdfSign.certificate", "*.p12;*.pfx"),
+                    1 => self.pick_file25("ids25.module", "pdfIds25.driver", "*.dll"),
+                    _ => self.open_new_id26(),
                 }
             }
+            (Dlg::NewId, "ok") => self.new_id_ok26(),
             (Dlg::FilePassword(path, bytes), "ok") => {
                 let Some((f, _)) = self.ids25.dlg.last_mut() else {
                     return;
@@ -1231,6 +1257,7 @@ impl ReaderWindow {
                 let f = self.password_form25(path);
                 self.push25(f, Dlg::FilePassword(path.to_path_buf(), bytes.to_vec()));
             }
+            "ids25.created" => self.id_saved26(path),
             "ids25.module" => self.pick_token25(path),
             "ids25.trust" => {
                 let mut certs = bo_sign::trust::certificates_in_file(bytes);

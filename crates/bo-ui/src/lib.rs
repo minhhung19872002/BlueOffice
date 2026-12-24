@@ -102,6 +102,7 @@ mod editor_icons;
 mod editor_join8;
 mod editor_look18;
 mod editor_measure12;
+mod editor_menus26;
 mod editor_more;
 mod editor_more2;
 #[cfg(test)]

@@ -4,9 +4,7 @@
 
 use crate::windows::EngineState;
 
-fn lock<'a>(
-    state: &'a EngineState,
-) -> Result<std::sync::MutexGuard<'a, bo_engine::Engine>, String> {
+fn lock(state: &EngineState) -> Result<std::sync::MutexGuard<'_, bo_engine::Engine>, String> {
     state.0.lock().map_err(|e| e.to_string())
 }
 

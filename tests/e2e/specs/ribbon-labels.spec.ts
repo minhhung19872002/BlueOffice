@@ -1104,7 +1104,7 @@ test('Mail merge wizard walks through the steps', async ({ page }) => {
 });
 
 // File › Info › Recover unsaved documents: the autosaved copy opens as a new document.
-test('Recover unsaved documents opens the autosaved copy', async ({ page }) => {
+test('Recover unsaved documents opens the autosaved copy', async ({ page, context }) => {
   test.setTimeout(90_000);
   await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
   await page.setViewportSize({ width: 1366, height: 782 });
@@ -1121,8 +1121,12 @@ test('Recover unsaved documents opens the autosaved copy', async ({ page }) => {
   await page.keyboard.insertText('Draft kept by autosave');
   // Autosave runs every 15 s.
   await expect(page.getByTestId('status-info')).toHaveText(/^Autosaved/, { timeout: 30_000 });
+  // The open document is changed: the copy gets a window of its own.
+  const opened = context.waitForEvent('page');
   await recover();
-  await expect(page.getByTestId('doc-name')).toContainText('Recovered');
+  const other = await opened;
+  await expect(other.getByTestId('doc-name')).toContainText('Recovered', { timeout: 60_000 });
+  await expect(page.getByTestId('doc-name')).not.toContainText('Recovered');
 });
 
 // File › Options › Save: AutoRecover off stops the autosave.

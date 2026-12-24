@@ -24,6 +24,7 @@ mod odp_shapes;
 mod odp_write;
 mod ods;
 mod ods_chart;
+mod ods_cond;
 mod ods_page;
 mod ods_pivot;
 mod ods_shape;
@@ -50,6 +51,7 @@ pub use ods::{
     SheetImage, SpreadsheetDoc, StyleMap, TextSpan, TextStyle,
 };
 pub use ods_chart::{OdsChartSeries, SheetChart};
+pub use ods_cond::{CondBar, CondEntry, CondFormat, CondRule};
 pub use ods_page::{HfPart, HfRegions, HfSet, Margins, PageSetup};
 pub use ods_pivot::{DataPilotField, DataPilotTable};
 pub use ods_shape::{SheetGroup, SheetShape};
@@ -132,6 +134,9 @@ pub mod ns {
     pub const MANIFEST: &str = "urn:oasis:names:tc:opendocument:xmlns:manifest:1.0";
     /// `of:` namespace (OpenFormula formulas).
     pub const OF: &str = "urn:oasis:names:tc:opendocument:xmlns:of:1.2";
+    /// LibreOffice's extensions of spreadsheets.
+    pub const CALCEXT: &str =
+        "urn:org:documentfoundation:names:experimental:calc:xmlns:calcext:1.0";
     /// §3.10 application settings (`settings.xml`).
     pub const CONFIG: &str = "urn:oasis:names:tc:opendocument:xmlns:config:1.0";
     /// Dublin Core (`dc:creator`, `dc:date`).

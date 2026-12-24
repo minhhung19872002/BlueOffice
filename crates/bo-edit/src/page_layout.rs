@@ -79,6 +79,30 @@ fn three() -> u8 {
     3
 }
 
+/// What the Page Setup dialog shows besides the sizes of `SectionState`.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PageSetupState {
+    /// §17.6.11 pgMar `@w:gutter`, twips.
+    pub gutter: i32,
+    /// §17.6.23 vAlign.
+    pub v_align: &'static str,
+    /// §17.6.22 type of the section's start.
+    pub start: &'static str,
+    /// §17.10.6 titlePg.
+    pub title_page: bool,
+    /// §17.15.1.35 evenAndOddHeaders.
+    pub even_and_odd: bool,
+    /// §17.15.1.57 mirrorMargins.
+    pub mirror_margins: bool,
+    /// §17.15.1.49 gutterAtTop.
+    pub gutter_top: bool,
+    /// §17.15.1.65 printTwoOnOne.
+    pub two_on_one: bool,
+    /// §17.15.1.13 bookFoldPrinting.
+    pub book_fold: bool,
+}
+
 /// Layout tab state of the caret's section and paragraph.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -102,6 +126,8 @@ pub struct PageLayoutState {
     pub suppress_line_numbers: bool,
     /// The caret's paragraph is not hyphenated.
     pub suppress_auto_hyphens: bool,
+    /// The Page Setup dialog's values of the caret's section and of the document.
+    pub setup: PageSetupState,
 }
 
 /// Model columns for `spec` (unequal widths only when they differ).
@@ -235,6 +261,28 @@ impl Session {
                 .is_some_and(|p| p.props.suppress_line_numbers == Some(true)),
             suppress_auto_hyphens: caret_para
                 .is_some_and(|p| p.props.suppress_auto_hyphens == Some(true)),
+            setup: self.page_setup_state(sec),
+        }
+    }
+
+    fn page_setup_state(&self, sec: Option<&Section>) -> PageSetupState {
+        let pages = self.doc.pages;
+        PageSetupState {
+            gutter: sec.map_or(0, |s| s.layout.gutter.0),
+            v_align: sec.map_or("top", |s| s.layout.v_align.as_str()),
+            start: match sec.map_or_else(Default::default, |s| s.break_type) {
+                bo_model::SectionBreak::NextPage => "nextPage",
+                bo_model::SectionBreak::Continuous => "continuous",
+                bo_model::SectionBreak::EvenPage => "evenPage",
+                bo_model::SectionBreak::OddPage => "oddPage",
+                bo_model::SectionBreak::NextColumn => "nextColumn",
+            },
+            title_page: sec.is_some_and(|s| s.title_page),
+            even_and_odd: self.doc.even_and_odd_headers,
+            mirror_margins: pages.mirror_margins,
+            gutter_top: pages.gutter_at_top,
+            two_on_one: pages.two_on_one,
+            book_fold: pages.book_fold,
         }
     }
 

@@ -217,6 +217,14 @@ fn page_setup_forward_gutter_layout_and_multiple_pages() {
     assert_eq!(d.sections[1].break_type, bo_model::SectionBreak::OddPage);
     assert!(d.sections[1].title_page && !d.sections[0].title_page);
     assert!(d.even_and_odd_headers && d.pages.mirror_margins);
+    // The dialog reads back what was set.
+    let shown = s.page_layout_state().setup;
+    assert_eq!(
+        (shown.gutter, shown.v_align, shown.start),
+        (360, "center", "oddPage")
+    );
+    assert!(shown.title_page && shown.even_and_odd && shown.mirror_margins);
+    assert!(!shown.gutter_top && !shown.two_on_one && !shown.book_fold);
     // One undo step takes it all back.
     assert!(s.undo());
     assert_eq!(s.doc(), &original);

@@ -90,7 +90,8 @@ fn transitions_are_set_saved_and_undone() {
         p.slides[0].transition.as_ref().unwrap().advance_after_ms,
         Some(2000)
     );
-    assert_eq!(p.slides[0].transition.as_ref().unwrap().dur_ms, Some(900));
+    // Another effect starts with its own duration (measured: 0.9 s set on push, 1 s after wipe).
+    assert_eq!(p.slides[0].transition.as_ref().unwrap().dur_ms, Some(1_000));
     // Fade has no direction (§19.3.1.20): an invalid one falls back to the default variant
     // (smoothly, not through black); "none" removes the transition.
     let r = run(

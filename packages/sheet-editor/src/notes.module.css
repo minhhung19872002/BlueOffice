@@ -1,6 +1,8 @@
+/* As large as the grid: what holds it has no size of its own. */
 .layer {
   position: absolute;
-  inset: 0;
+  left: 0;
+  top: 0;
   overflow: hidden;
   pointer-events: none;
 }

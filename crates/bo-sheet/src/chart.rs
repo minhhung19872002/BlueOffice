@@ -2195,8 +2195,15 @@ fn draw_xy(
     })
 }
 
+/// Room of one label line of a value axis in ems: closer gridlines take the next coarser unit.
+/// Measured through the reference's object model on 378 line and column charts (18 maxima
+/// 4.3 – 900, plots 64 – 588 pt high, 8 / 12 / 18 pt labels): 1.315 em is refused, 1.348 em taken.
+const VALUE_LINE_EM: f64 = 1.33;
+
 /// The reference's automatic value scale for data `lo..=hi` on a plot `ph` points high with
-/// `font`-point labels: `(min, max, unit)` (see `draw_xy_plain`).
+/// `font`-point labels: `(min, max, unit)` (see `draw_xy_plain`). The unit is the spreadsheet's
+/// ([`excel_unit`]), never a finer one however high the plot is, and coarser (1 → 2 → 5 × 10ⁿ)
+/// until a label line fits between the gridlines.
 fn classic_scale(lo: f64, hi: f64, ph: f64, font: f64) -> Option<(f64, f64, f64)> {
     if !(lo.is_finite() && hi.is_finite()) || hi <= lo {
         return None;
@@ -2223,14 +2230,14 @@ fn classic_scale(lo: f64, hi: f64, ph: f64, font: f64) -> Option<(f64, f64, f64)
     } else {
         b
     };
-    let mut step = 10f64.powf(((pb - pa) / 100.0).log10().floor());
+    let mut step = excel_unit(pb - pa);
     for _ in 0..40 {
         let (l, h) = ((pa / step).floor() * step, (pb / step).ceil() * step);
-        if ph * step / (h - l) >= 1.15 * font || (h - l) / step <= 1.0 {
+        if ph * step / (h - l) >= VALUE_LINE_EM * font || (h - l) / step <= 1.0 {
             return Some((l, h, step));
         }
         // 1 → 2 → 5 → 10 × 10ⁿ.
-        let m = step / 10f64.powf(step.log10().floor());
+        let m = step / 10f64.powf((step.log10() + 1e-9).floor());
         step *= if m < 1.5 {
             2.0
         } else if m < 3.5 {
@@ -2476,10 +2483,12 @@ fn draw_xy_plain(
     );
     // The reference's automatic scale (Look::use_classic): the data's range (zero kept out
     // when the spread is under a sixth of the largest value), padded as the spreadsheet does
-    // ([`auto_scale`]), and the finest 1 / 2 / 5 × 10ⁿ unit leaving a label line (1.15 em)
-    // between gridlines (cal office-22: 88..96.8 → 82..98 by 2 on a 121 pt plot; 14 pt labels
-    // on a 123 pt plot step by 5).
-    if look.classic
+    // ([`auto_scale`]), and a unit leaving a label line between gridlines ([`classic_scale`];
+    // cal office-22: 88..96.8 → 82..98 by 2 on a 121 pt plot; 14 pt labels on a 123 pt plot
+    // step by 5). Other charts take the coarser unit only when their labels do not fit.
+    let ph = (b - (1.486 * font + 8.66) - t).max(1.0);
+    let crowded = ph * scale1.step < VALUE_LINE_EM * font * (scale1.hi - scale1.lo);
+    if (look.classic || crowded)
         && !horizontal
         && !scatter
         && axes.min.is_none()
@@ -2489,7 +2498,7 @@ fn draw_xy_plain(
         && vmax > vmin
     {
         let stacked = plots.iter().any(|(p, _)| stacked_of(p));
-        let dmin = if stacked || prices_only(false) {
+        let dmin = if !look.classic || stacked || prices_only(false) {
             vmin
         } else {
             plots
@@ -2498,7 +2507,6 @@ fn draw_xy_plain(
                 .flat_map(|(_, ss)| ss.iter().flat_map(|s| s.vals.iter().flatten().copied()))
                 .fold(vmax, f64::min)
         };
-        let ph = (b - (1.486 * font + 8.66) - t).max(1.0);
         if let Some((lo, hi, step)) = classic_scale(dmin, vmax, ph, font) {
             scale1 =
                 elements::val_scale(lo, hi, positive_min, (Some(lo), Some(hi)), None, Some(step));
@@ -5118,6 +5126,25 @@ mod tests {
             super::auto_scale(0.0, 7.0, Some(0.0), Some(10.0)),
             (0.0, 10.0, 2.0)
         );
+    }
+
+    #[test]
+    fn the_automatic_unit_leaves_room_for_the_labels() {
+        // Read from the reference: data maximum, plot height, label size → axis maximum, unit.
+        for (hi, ph, font, max, unit) in [
+            (19.0, 338.0, 12.0, 20.0, 2.0),
+            (4.3, 587.66, 8.0, 5.0, 0.5),
+            (4.3, 87.66, 8.0, 5.0, 1.0),
+            (4.3, 138.91, 12.0, 5.0, 1.0),
+            (4.3, 78.91, 12.0, 6.0, 2.0),
+            (4.3, 64.11, 18.0, 5.0, 5.0),
+        ] {
+            let (lo, top, step) = super::classic_scale(0.0, hi, ph, font).unwrap();
+            assert!(
+                lo == 0.0 && (top - max).abs() < 1e-9 && (step - unit).abs() < 1e-9,
+                "{hi} on {ph} pt at {font} pt: {lo}..{top} by {step}"
+            );
+        }
     }
 
     use super::*;

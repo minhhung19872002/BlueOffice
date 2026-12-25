@@ -571,6 +571,9 @@ public sealed class CollabRoom
             return;
         }
 
+        var unedited = conn.NextUnedited;
+        conn.NextUnedited = false;
+
         if (conn.Mode != "edit")
         {
             // Read-only participants may not change the document: drop silently.
@@ -600,13 +603,20 @@ public sealed class CollabRoom
             conn.AwaitingFullState = false;
         }
 
+        // Opening a file is not an edit to save: the client says which updates only publish the file as
+        // it is on the host. Anything else counts as an edit, so that none is left unsaved.
+        var unchanged = IsEmptyUpdate(payload) || unedited;
         _log.Add(payload);
         UpdateCount++;
-        Dirty = true;
-        Conflict = false;
-        LastChange = Now;
-        _editorsSinceSave.Add(conn.Session.User.Id);
-        _editorNames[conn.Session.User.Id] = conn.Session.User.Name;
+        if (!unchanged)
+        {
+            Dirty = true;
+            Conflict = false;
+            LastChange = Now;
+            _editorsSinceSave.Add(conn.Session.User.Id);
+            _editorNames[conn.Session.User.Id] = conn.Session.User.Name;
+        }
+
         Broadcast(YProtocol.EncodeSync(YProtocol.SyncUpdate, payload), except: conn);
         CollabMetrics.Updates.Add(1);
 
@@ -652,7 +662,7 @@ public sealed class CollabRoom
         Broadcast(data, except: conn);
     }
 
-    /// <summary>Handles a JSON control message (<c>{"type":"save"}</c>, <c>{"type":"ping"}</c>).</summary>
+    /// <summary>Handles a JSON control message (<c>{"type":"save"}</c>, <c>{"type":"ping"}</c>, <c>{"type":"unedited"}</c>).</summary>
     public async Task HandleTextAsync(CollabConnection conn, string json)
     {
         string? type;
@@ -670,6 +680,9 @@ public sealed class CollabRoom
         {
             case "ping":
                 conn.SendEvent(new { type = "pong" });
+                break;
+            case "unedited":
+                conn.NextUnedited = true;
                 break;
             case "save" when conn.Mode == "edit":
                 await SaveAsync("manual", overwrite: false, CancellationToken.None);
@@ -1124,6 +1137,9 @@ public sealed class CollabRoom
         var mode = s.Permissions.Mode;
         return mode == "edit" && LockConflict ? "view" : mode;
     }
+
+    /// <summary>A Yjs v1 update without structs and deletions.</summary>
+    private static bool IsEmptyUpdate(byte[] update) => update is [0, 0];
 
     private void ReassignSeeder()
     {

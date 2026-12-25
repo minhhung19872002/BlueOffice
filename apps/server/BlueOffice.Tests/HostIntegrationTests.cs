@@ -195,6 +195,17 @@ public sealed class HostIntegrationTests : IAsyncLifetime
         var s1 = await OpenAsync("u1", id);
         await using var a = await ConnectAsync(s1);
         await a.WaitEventAsync("welcome");
+        // Updates that only publish the file as it is: opened and left alone, it gets no new version.
+        await a.SendJsonAsync(new { type = "unedited" });
+        await a.SendAsync([0, 2, 1, 8]);
+        await a.SendJsonAsync(new { type = "unedited" });
+        await a.SendAsync([0, 1, 1, 8]);
+        await a.SendJsonAsync(new { type = "ping" });
+        await a.WaitEventAsync("pong");
+        _clock.Advance(TimeSpan.FromSeconds(46));
+        await Task.Delay(500);
+        Assert.DoesNotContain(a.Messages, m => m.EventType == "save-request");
+
         await a.SendAsync([0, 2, 1, 9]);
         await a.SendJsonAsync(new { type = "ping" });
         await a.WaitEventAsync("pong");

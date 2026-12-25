@@ -36,6 +36,9 @@ public sealed class CollabConnection(string id, EditorSession session, WebSocket
     /// <summary>The server sent this client a step 1 with an empty state vector and waits for its full state.</summary>
     public bool AwaitingFullState { get; set; }
 
+    /// <summary>The client said its next document update holds nobody's edits (<c>{"type":"unedited"}</c>).</summary>
+    public bool NextUnedited { get; set; }
+
     /// <summary>Queues a binary y-protocols frame.</summary>
     public void Send(byte[] data) => Enqueue(data, WebSocketMessageType.Binary);
 

@@ -14,7 +14,7 @@ const FRAME: Rgba = Rgba(199, 204, 217, 255);
 /// Skins: label key, palette (chrome, edge, canvas, nav, pressed, hover, strip); `None` for one
 /// not available yet.
 type Palette = [Rgba; 7];
-pub(crate) const SKINS: [(&str, Option<Palette>); 4] = [
+pub(crate) const SKINS: [(&str, Option<Palette>); 11] = [
     ("pdfSkins.classic", None),
     (
         "pdfSkins.light",
@@ -41,10 +41,35 @@ pub(crate) const SKINS: [(&str, Option<Palette>); 4] = [
         ]),
     ),
     ("pdfSkins.dark", None),
+    // Colours of the light mode (round 28).
+    ("", Some(tint(43, 138, 138))),
+    ("", Some(tint(74, 140, 82))),
+    ("", Some(tint(178, 134, 40))),
+    ("", Some(tint(196, 102, 74))),
+    ("", Some(tint(186, 84, 122))),
+    ("", Some(tint(128, 100, 180))),
+    ("", Some(tint(98, 112, 132))),
 ];
 
 /// Skin index of the dark skin, and its palette function.
 use super::dark9::{dark_ink, DARK};
+
+/// The window's greys in a light shade of a colour.
+const fn tint(r: u8, g: u8, b: u8) -> Palette {
+    // Hundredths of the colour in white.
+    const PARTS: [u16; 7] = [7, 36, 15, 11, 24, 14, 23];
+    const fn part(c: u8, n: u16) -> u8 {
+        (255 - (255 - c as u16) * n / 100) as u8
+    }
+    let mut out = [Rgba(255, 255, 255, 255); 7];
+    let mut i = 0;
+    while i < 7 {
+        let n = PARTS[i];
+        out[i] = Rgba(part(r, n), part(g, n), part(b, n), 255);
+        i += 1;
+    }
+    out
+}
 
 /// Look of skin `k` over the measured BlueReader look.
 pub(crate) fn skin_look(k: usize) -> Look {
@@ -92,16 +117,7 @@ impl ReaderWindow {
             .get(self.active)
             .map(|t| t.name.clone())
             .unwrap_or_default();
-        if let Some(k) = cmd
-            .strip_prefix("bs.skin.")
-            .and_then(|v| v.parse::<usize>().ok())
-        {
-            if k < SKINS.len() {
-                self.prefs6.prefs.skin = k;
-                self.apply_skin(k);
-                self.requests
-                    .push(ReaderRequest::SavePreferences(self.prefs6.prefs.to_text()));
-            }
+        if self.skins28_command(cmd) {
             return true;
         }
         match cmd {
@@ -133,7 +149,7 @@ impl ReaderWindow {
         true
     }
 
-    /// Paint the Skins page right of the File column.
+    /// Paint BlueEditor's Skins page right of the File column.
     pub(crate) fn paint_backstage8(
         &mut self,
         p: &mut dyn Painter,
@@ -153,7 +169,7 @@ impl ReaderWindow {
         let mut x = mx - px(9.6);
         let y = top + px(85.6);
         let current = self.prefs6.prefs.skin;
-        for (k, (key, _)) in SKINS.iter().enumerate() {
+        for (k, (key, _)) in SKINS.iter().take(4).enumerate() {
             let r = [x, y, px(150.0), px(132.0)];
             let edge = if k == current {
                 self.theme.accent

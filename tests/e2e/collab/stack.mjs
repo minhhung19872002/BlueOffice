@@ -142,7 +142,7 @@ run(
     Auth__DevSigningKey: 'collab-e2e-development-signing-key-0123456789',
     Auth__DevIssuer: 'blueoffice-dev',
     // Saves happen when the test asks (host command) or when the last participant leaves.
-    Collab__AutosaveInterval: '00:10:00',
+    Collab__AutosaveInterval: process.env.COLLAB_AUTOSAVE ?? '00:10:00',
     Collab__PermissionRecheckInterval: '00:10:00',
     Collab__TickInterval: '00:00:00.500',
     Hosts__0__Name: 'bluedrive',

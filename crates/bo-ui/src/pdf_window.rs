@@ -45,6 +45,10 @@ pub trait PdfWindow {
     fn file_picked(&mut self, _purpose: &str, _path: &Path, _bytes: &[u8]) {}
     /// Pages rendered as PNG for `purpose` ([`ReaderRequest::RenderPages`]).
     fn pages_rendered(&mut self, _purpose: &str, _pngs: Vec<Vec<u8>>) {}
+    /// Whether Windows shows apps dark; `true` when the window changes with it.
+    fn set_system_dark(&mut self, _dark: bool) -> bool {
+        false
+    }
     /// The colour of the pixel [`ReaderRequest::PickColour`] asked for.
     fn colour_picked(&mut self, _colour: Option<[u8; 3]>) {}
     /// A file needs a password to open: ask for it (then [`ReaderRequest::OpenWithPassword`]).
@@ -146,6 +150,9 @@ pub trait PdfWindow {
 }
 
 impl PdfWindow for ReaderWindow {
+    fn set_system_dark(&mut self, dark: bool) -> bool {
+        ReaderWindow::set_system_dark(self, dark)
+    }
     fn text_smooth(&self) -> bool {
         ReaderWindow::text_smooth(self)
     }

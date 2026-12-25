@@ -32,9 +32,11 @@ fn rgb(c: u32) -> [f64; 3] {
     ]
 }
 
-/// §20.1.8.42 lum: contrast scales each channel about mid-grey, then brightness is
-/// added: `v' = (v − ½)·k + ½ + bright`, with `k = 1 + contrast` for a decrease and
-/// `k = 1 / (1 − contrast)` for an increase (100 % gives a hard threshold).
+/// §20.1.8.42 lum: contrast scales each channel about mid-grey, half of the brightness is
+/// added before and half after it: `v' = (v − ½)·k + ½ + bright·(1 + k)/2`, with
+/// `k = 1 + contrast` for a decrease and `k = 1 / (1 − contrast)` for an increase (100 %
+/// gives a hard threshold). Measured on the reference with a grey ramp, −80 … 80 % each: a
+/// watermark (70 %, −70 %) stays pale instead of turning white.
 pub fn lum(v: u8, bright: i32, contrast: i32) -> u8 {
     let c = f64::from(contrast) / PCT;
     let k = if c <= 0.0 {
@@ -43,7 +45,7 @@ pub fn lum(v: u8, bright: i32, contrast: i32) -> u8 {
         1.0 / (1.0 - c).max(1e-3)
     };
     let x = f64::from(v) / 255.0;
-    to_u8((x - 0.5) * k + 0.5 + f64::from(bright) / PCT)
+    to_u8((x - 0.5) * k + 0.5 + f64::from(bright) / PCT * (1.0 + k) / 2.0)
 }
 
 /// 3×3 box average of channel `c` around (x, y), edges clamped.
@@ -601,7 +603,12 @@ mod tests {
         // contrast −40 %: k = 0.6; (100 − 127.5)·0.6 + 127.5 = 111; (200 − 127.5)·0.6 + 127.5 = 171.
         assert_eq!(lum(100, 0, -40_000), 111);
         assert_eq!(lum(200, 0, -40_000), 171);
-        // Both: (100 − 127.5)·0.6 + 127.5 + 51 = 162.
+        // Reference: a picture watermark (70 %, −70 %).
+        assert_eq!(
+            [40, 60, 110].map(|v| lum(v, 70_000, -70_000)),
+            [217, 223, 238]
+        );
+        // Both: (100 − 127.5)·0.6 + 127.5 + 51·0.8 = 151.8.
         let mut img = one([100, 200, 0]);
         apply(
             &mut img,
@@ -610,8 +617,8 @@ mod tests {
                 f.contrast = -40_000;
             }),
         );
-        // 200 → 72.5·0.6 + 178.5 = 222; 0 → (−127.5)·0.6 + 178.5 = 102.
-        assert_eq!(img.pixels, vec![162, 222, 102, 255]);
+        // 200 → 72.5·0.6 + 168.3 = 211.8; 0 → (−127.5)·0.6 + 168.3 = 91.8.
+        assert_eq!(img.pixels, vec![152, 212, 92, 255]);
     }
 
     #[test]

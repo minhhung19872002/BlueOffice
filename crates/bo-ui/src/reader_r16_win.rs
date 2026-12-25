@@ -93,10 +93,13 @@ pub(crate) struct R16 {
     /// Shift+Space went down: the space text that follows pages up.
     shift_space: bool,
     pub(crate) style: NoteStyle,
-    /// The Format pane shows: opened by the Note tool or a selected note, closed with ×.
+    /// The Format pane shows.
     pub(crate) pane: bool,
-    /// Closed with ×: the pane is a thin strip until that is clicked (round 20).
-    pub(crate) closed: bool,
+    /// The user opened the pane at its strip; × folds it again (round 28: choosing the Note
+    /// tool leaves it folded, as on the reference).
+    pub(crate) open: bool,
+    /// The strip shows: since the Comment tab was opened or the pane folded.
+    strip: bool,
     /// The document shown after the last input (round 20: `after20`).
     pub(crate) shown20: Option<usize>,
     /// First ribbon tab after "File" shown in a narrow window, and the tab last brought into
@@ -151,13 +154,11 @@ impl ReaderWindow {
                 return Some(false);
             }
             self.run_command("tool.note", m);
-            self.r16.closed = false;
             return Some(true);
         }
         if let Input::Press { x, y, .. } = *input {
             if self.strip16() && inside(self.right_pane_rect(), x, y) {
-                self.r16.closed = false;
-                self.r16.pane = true;
+                self.r16.open = true;
                 return Some(true);
             }
         }
@@ -175,7 +176,7 @@ impl ReaderWindow {
     }
 
     /// A text field that takes typed text now (the Shift+Space page-up does not apply).
-    fn typing_target16(&self) -> Option<&'static str> {
+    pub(crate) fn typing_target16(&self) -> Option<&'static str> {
         if self.search_focus {
             Some("search")
         } else if self.r15.find.as_ref().is_some_and(|f| f.focus) {
@@ -227,14 +228,18 @@ impl ReaderWindow {
         self.tool == Tool::Note || self.note_selected17()
     }
 
-    /// The closed pane's strip shows (not while Advanced Search has its place).
+    /// The folded pane's strip shows (not while Advanced Search has its place).
     fn strip16(&self) -> bool {
-        self.profile.is_none() && self.r16.closed && !self.search9.open && self.strip_room20()
+        self.profile.is_none()
+            && self.r16.strip
+            && !self.r16.open
+            && !self.search9.open
+            && self.strip_room20()
     }
 
-    /// After every input: the pane opens with the Note tool and stays (greyed) after it, until
-    /// ×, as on the reference, so the page does not rescale after each note. × leaves a strip;
-    /// the Note tool does not open the pane again then, a click on the strip does (round 20).
+    /// After every input: the pane shows once it was opened at its strip and stays (greyed when
+    /// no note is styled) until ×, so the page does not rescale after each note. The strip
+    /// comes with the Comment tab: choosing a tool there moves nothing.
     /// BlueEditor has its own pane (`editor_format`).
     pub(crate) fn after16(&mut self) -> bool {
         if self.profile.is_some() {
@@ -243,8 +248,10 @@ impl ReaderWindow {
         let live = self.pane_live16();
         // Advanced Search takes the place of a pane nobody uses.
         let replaced = self.search9.open && !live;
-        let stays = self.r16.pane && !replaced;
-        let want = (live || stays) && !self.r16.closed && !self.tabs.is_empty();
+        let want = self.r16.open && !replaced && !self.tabs.is_empty();
+        if self.ribbon_tab == 1 && !self.tabs.is_empty() && !self.show_start {
+            self.r16.strip = true;
+        }
         if want && self.search9.open {
             // One pane at a time: the Format pane replaces Advanced Search.
             self.search9.open = false;
@@ -277,14 +284,12 @@ impl ReaderWindow {
             Input::Press { x, y, .. } if inside(pane, x, y) => {
                 // The pane's own strip at its left edge folds it away as × does.
                 if x < pane[0] + self.px16(13.6) && y > pane[1] + self.px16(35.2) {
-                    self.r16.closed = true;
-                    self.r16.hover = None;
+                    self.fold28();
                     return Some(true);
                 }
                 match self.pane_hit16(x, y) {
                     Some(Part::Close) => {
-                        self.r16.closed = true;
-                        self.r16.hover = None;
+                        self.fold28();
                     }
                     Some(Part::Icon(i)) => self.r16.style.icon = i,
                     Some(Part::Colour(i)) => self.r16.style.colour = NOTE_COLOURS[i],
@@ -310,6 +315,12 @@ impl ReaderWindow {
             Input::Wheel(_) if inside(pane, self.pointer.0, self.pointer.1) => Some(false),
             _ => None,
         }
+    }
+
+    fn fold28(&mut self) {
+        self.r16.open = false;
+        self.r16.strip = true;
+        self.r16.hover = None;
     }
 
     fn pane_hit16(&self, x: f32, y: f32) -> Option<Part> {

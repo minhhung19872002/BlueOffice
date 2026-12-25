@@ -1257,3 +1257,30 @@ bảng chữ ký của nhóm không có tiêu điểm bị trống.
   Document Properties. Đầu ô ghi chú có chữ "Note" như bản đối chiếu.
 - Lỗi thấy khi dùng thử: con trỏ trong các hộp nhập chữ nhỏ đứng yên ở đầu dòng; con trỏ trong trường biểu mẫu lệch chữ vì bề rộng
   được ước lượng. Cả hai nay đo theo phông thật.
+
+## Vòng 28 (2026-12-25): tốc độ, Skins, Properties, Quick Access
+
+**Tốc độ.** Nguyên nhân khung hình chậm: ảnh quét được giải mã ngay trong lúc vẽ, và lần sửa đầu tiên đọc cả tệp. Nay ảnh của trang kế
+được giải mã trước ở luồng phụ và tệp được đọc sẵn. Đo xen kẽ bản vòng 27 và bản mới, cùng thao tác, máy đang bận (CPU 100 %), số là
+trung vị của khung chậm nhất mỗi lần chạy:
+
+| BlueReader | Vòng 27 | Nay |
+|---|---|---|
+| Cuộn bản quét 12 trang (5 lần) | 186 ms | 51 ms |
+| Ghi chú trên bản quét (5 lần) | 144 ms | 89 ms |
+| Tô sáng một dòng, tệp 140 trang (4 lần) | 37 ms | 18 ms |
+
+Khung trung vị khi cuộn không đổi (2,2–2,7 ms). Mở tệp 140 trang bằng exe đã chạy (7 lần, trung vị): BlueEditor 272 → 325 ms, BlueReader
+307 → 241 ms; các lần chạy chênh nhau nhiều hơn mức đó nên chưa thể nói là nhanh hơn. Lần chạy đầu của một tệp exe mới mất 2,2–2,3 s, ngay
+lần sau còn 0,23–0,26 s; phần thêm nằm trước khi mã của ta bắt đầu và tăng theo cỡ tệp, phù hợp với việc Windows quét tệp mới (suy ra từ
+thời gian, chưa theo dõi trực tiếp) nên để nguyên.
+
+- Công cụ Note không mở bảng Format, không đổi mức thu phóng; con trỏ trong ô ghi chú đặt và quét chọn được bằng chuột và phím mũi tên.
+- Menu Quick Access: hàng tiêu đề, ô đánh dấu, "Email Current Tab", "Blank"; More Commands có trang Keyboard và Customize Ribbon.
+- File › Skins: danh sách chế độ (Light, Dark, Use system setting) và chủ đề của chế độ sáng (xám nhạt, trắng, tám màu của ta). Chữ của mọi
+  màu được kiểm độ tương phản.
+- File › Properties: liên kết Custom trong Description; Security, Fonts, Advanced đã chụp được ở bản đối chiếu và xếp lại theo đó.
+- Mở thẻ Comment vẽ lại trang một lần (khoảng 30–40 ms trên máy bận) vì dải của bảng Format hiện ra, như bản đối chiếu.
+- Nút thư trên Quick Access trước đây không có tên cho trình đọc màn hình và chú thích; nay mọi nút lấy tên của lệnh.
+
+Còn khác: nhóm File trong More Commands chưa có Batch Print, Share, Revert, Skins; bảng màu của Skins không có ô chọn màu tự do.

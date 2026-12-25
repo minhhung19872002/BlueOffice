@@ -115,6 +115,11 @@ pub(crate) fn decode(p: &Params<'_>) -> Option<Image> {
     // Colour samples: rgb per pixel (0..=255) and alpha.
     let (mut rgb, mut alpha): (Vec<[u8; 3]>, Vec<u8>) = match codec {
         Some(Codec::Dct) => {
+            if !dict.has(b"SMask") && !dict.has(b"Mask") {
+                if let Some(i) = jpeg_opaque(&bytes) {
+                    return Some(i);
+                }
+            }
             let (rgb, jw, jh) = jpeg(&bytes)?;
             if (jw, jh) != (w, h) {
                 // Trust the JPEG's own size.
@@ -324,6 +329,10 @@ fn finish(
     for i in 0..n {
         let a = u16::from(alpha.get(i).copied().unwrap_or(255));
         let c = rgb.get(i).copied().unwrap_or([0; 3]);
+        if a == 255 {
+            pixels.extend_from_slice(&[c[0], c[1], c[2], 255]);
+            continue;
+        }
         let pm = |v: u8| ((u16::from(v) * a + 127) / 255) as u8;
         pixels.extend_from_slice(&[pm(c[0]), pm(c[1]), pm(c[2]), a as u8]);
     }
@@ -356,6 +365,29 @@ fn apply_mask(alpha: &mut [u8], w: usize, h: usize, m: &Image, stencil: bool) {
             *a = ((u16::from(*a) * u16::from(v) + 127) / 255) as u8;
         }
     }
+}
+
+/// A colour JPEG without a mask straight to RGBA rows (the usual scan); `None`: the general
+/// way ([`jpeg`]) handles it.
+fn jpeg_opaque(bytes: &[u8]) -> Option<Image> {
+    use zune_jpeg::zune_core::colorspace::ColorSpace as Zcs;
+    use zune_jpeg::zune_core::options::DecoderOptions;
+    let opts = DecoderOptions::default()
+        .jpeg_set_out_colorspace(Zcs::RGBA)
+        .set_max_width(1 << 16)
+        .set_max_height(1 << 16);
+    let mut dec = zune_jpeg::JpegDecoder::new_with_options(bytes, opts);
+    dec.decode_headers().ok()?;
+    let (w, h) = dec.dimensions()?;
+    if !matches!(dec.get_input_colorspace()?, Zcs::YCbCr) || (w * h) as u64 > MAX_PIXELS {
+        return None;
+    }
+    let pixels = dec.decode().ok()?;
+    (pixels.len() == w * h * 4).then_some(Image {
+        width: w as u32,
+        height: h as u32,
+        pixels,
+    })
 }
 
 /// Decode JPEG bytes to RGB.
@@ -413,6 +445,23 @@ fn jpeg(bytes: &[u8]) -> Option<(Vec<[u8; 3]>, usize, usize)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A 24 × 16 colour JPEG (generated).
+    const COLOUR_JPEG: &str = "ffd8ffe000104a46494600010100000100010000ffdb0043000a07070807060a0808080b0a0a0b0e18100e0d0d0e1d15161118231f2524221f2221262b372f26293429212230413134393b3e3e3e252e4449433c48373d3e3bffdb0043010a0b0b0e0d0e1c10101c3b2822283b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3bffc00011080010001803012200021101031101ffc40017000003010000000000000000000000000000050607ffc40023100001030401040300000000000000000001000211030405211206223132617181ffc40017010003010000000000000000000000000003040506ffc40023110001020600070000000000000000000001020300040511213112415181b1c1e2ffda000c03010002110311003f00cfed307ca3b139b7e9f6868739a00f95536186019c9cdd009adb61a62a546cb8f8084d3ed0682942e4e73a03a9f439c4f90ac1bee252df074cfad22efc80857f430c661cd9d6da3407da12eb9c682b361dbe55e636b2f573c1b8ffd9";
+
+    #[test]
+    fn the_short_way_for_colour_jpegs_gives_the_same_colours() {
+        let bytes: Vec<u8> = (0..COLOUR_JPEG.len() / 2)
+            .map(|i| u8::from_str_radix(&COLOUR_JPEG[2 * i..2 * i + 2], 16).expect("hex"))
+            .collect();
+        let (rgb, w, h) = jpeg(&bytes).expect("general way");
+        let img = jpeg_opaque(&bytes).expect("short way");
+        assert_eq!((img.width as usize, img.height as usize), (w, h));
+        assert_eq!((w, h), (24, 16));
+        for (i, c) in rgb.iter().enumerate() {
+            assert_eq!(img.pixels[4 * i..4 * i + 4], [c[0], c[1], c[2], 255]);
+        }
+    }
 
     #[test]
     fn gray_rgb_stencil_and_indexed_samples() {

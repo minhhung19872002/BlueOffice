@@ -1,9 +1,9 @@
 # Visual diff
 
-Sinh bởi `scripts/visual-diff.mjs` (2026-11-11). Ảnh tham chiếu do người dùng cung cấp đặt ở `tests/fidelity/reference/<nhóm>/<file>.page-<n>.png`; baseline tự sinh (trang 1, scale 0,5) ở `tests/fidelity/baseline/` để phát hiện hồi quy hiển thị.
+Sinh bởi `scripts/visual-diff.mjs` (2026-12-25). Ảnh tham chiếu do người dùng cung cấp đặt ở `tests/fidelity/reference/<nhóm>/<file>.page-<n>.png`; baseline tự sinh (trang 1, scale 0,5) ở `tests/fidelity/baseline/` để phát hiện hồi quy hiển thị.
 
 - Ảnh tham chiếu: **0** trang (chưa có — cần người dùng cung cấp)
-- Baseline: 372 trang, vượt ngưỡng 0.10 %: 0
+- Baseline: 486 trang, vượt ngưỡng 0.10 %: 0
 
 | Nhóm | Loại | Ảnh | Sai lệch | Ngưỡng | |
 |---|---|---|---|---|---|
@@ -19,6 +19,9 @@ Sinh bởi `scripts/visual-diff.mjs` (2026-11-11). Ảnh tham chiếu do ngườ
 | doc | baseline | controls-01-forms.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
 | doc | baseline | controls-02-legacy-forms.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
 | doc | baseline | controls-03-data-binding.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | controls-04-repeating-picture.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | controls-05-appearance-gallery-eq.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | controls-06-repeating-rows.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
 | doc | baseline | doc-chart-1.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
 | doc | baseline | doc-chart-2.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
 | doc | baseline | doc-chart-3.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
@@ -28,6 +31,7 @@ Sinh bởi `scripts/visual-diff.mjs` (2026-11-11). Ảnh tham chiếu do ngườ
 | doc | baseline | fields-04-toc-stale.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
 | doc | baseline | fields-05-captions-seq.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
 | doc | baseline | fields-06-crossref.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | fields-07-eq-spacing.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
 | doc | baseline | images-01-inline.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
 | doc | baseline | images-02-anchored-wrap.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
 | doc | baseline | images-03-crop-rotate.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
@@ -44,6 +48,7 @@ Sinh bởi `scripts/visual-diff.mjs` (2026-11-11). Ảnh tham chiếu do ngườ
 | doc | baseline | lists-02-bullets.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
 | doc | baseline | lists-03-restart-override.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
 | doc | baseline | lists-04-heading-linked.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | lists-05-restart-legal.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
 | doc | baseline | math-01-inline.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
 | doc | baseline | math-02-display.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
 | doc | baseline | math-03-delimiters.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
@@ -61,12 +66,107 @@ Sinh bởi `scripts/visual-diff.mjs` (2026-11-11). Ảnh tham chiếu do ngườ
 | doc | baseline | notes-05-long-footnote.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
 | doc | baseline | notes-06-continuation-notice.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
 | doc | baseline | notes-07-document-note-settings.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | office-01-cong-van.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | office-02-quyet-dinh.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | office-03-to-trinh.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | office-04-bao-cao-muc-luc.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | office-05-trang-x-tren-y.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | office-06-ngang-bang-rong.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | office-07-hop-van-ban.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | office-08-anh-trong-bang.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | office-09-bang-dai-lap-tieu-de.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | office-10-chu-thich-cuoi-trang-va-van-ban.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | office-11-phong-hon-hop.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | office-12-hop-dong.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | office-13-bien-ban.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | office-14-phieu-dang-ky.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | office-15-ke-hoach-danh-so-phap-ly.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | office-16-ban-tin-hai-cot.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | office-17-bang-luong-ngang.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | office-18-don-xin-viec.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | office-19-nghi-quyet-gian-1-5.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | office-20-phu-luc-ngang.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | office-21-hop-dong-dieu-khoan.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | office-22-bao-cao-bieu-do.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | office-23-giay-moi.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | office-24-bien-ban-hop.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | office-25-cv.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | office-26-de-cuong-nhieu-cap.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | office-27-muc-luc-so-trang.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | office-28-tham-chieu-cheo.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | office-29-phuong-trinh.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | office-30-so-do-du-phong.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | office-31-hop-van-ban-neo-doan.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | office-32-bang-tach-trang-gop-o.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | office-33-trang-ngang-giua.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | office-34-trang-dau-khac-chan-le.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | office-35-trang-x-tren-y-section.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | office-36-phu-luc-so-lieu.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | office-37-thong-bao.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | office-38-bao-cao-tai-chinh.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | office-39-ke-hoach-gantt.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | office-40-to-khai.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
 | doc | baseline | page-01-borders-background.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
 | doc | baseline | page-02-watermarks.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
 | doc | baseline | para-01-align-indent.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
 | doc | baseline | para-02-spacing-keep.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
 | doc | baseline | para-03-tabs-borders.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
 | doc | baseline | phase1-sample.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | r13-01-cong-van-nd30.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | r13-02-quyet-dinh-dieu-khoan.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | r13-03-to-trinh-so-trang-dau-khac.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | r13-04-hop-dong-danh-so-nhieu-cap.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | r13-05-phieu-tab-dan-cham.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | r13-06-bao-cao-muc-luc-hinh-bang.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | r13-07-chu-thich-dai-qua-trang.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | r13-08-nhieu-section-ngang-doc-so-trang.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | r13-09-dau-trang-dau-chan-le.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | r13-10-danh-so-dong.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | r13-11-hai-cot-ngat-cot.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | r13-12-ba-cot-can-bang.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | r13-13-anh-bao-vuong-cuoi-trang.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | r13-14-anh-bao-chat.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | r13-15-anh-tren-duoi-ngat-trang.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | r13-16-hinh-sau-truoc-chu.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | r13-17-bang-long-nhau.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | r13-18-bang-dai-lap-tieu-de-tach-hang.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | r13-19-bang-khong-tach-hang.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | r13-20-giu-voi-doan-sau-mo-coi.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | r13-21-chu-hoa-lon-dau-doan.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | r13-22-smartart.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | r13-23-bieu-do.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | r13-24-phuong-trinh.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | r13-25-dau-dong-hinh-anh.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | r13-26-phong-hon-hop-cjk.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | r13-27-bien-ban-hop.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | r13-28-luan-van-chuong.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | r13-29-thong-bao-khung-vien.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | r13-30-ke-hoach-ngang-bang-rong.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | r14-01-content-control-form.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | r14-02-comments-tracked-markup.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | r14-03-page-borders-art-line.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | r14-04-line-numbers-restart-section.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | r14-05-hyphenation-auto-zone.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | r14-06-hyphenation-manual-narrow.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | r14-07-table-cell-text-direction.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | r14-08-table-merged-across-pages.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | r14-09-floating-table-wrap.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | r14-10-rtl-arabic-hebrew.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | r14-11-thai-line-breaking.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | r14-12-east-asian-doc-grid.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | r14-13-vertical-text-boxes.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | r14-14-legal-outline-numbering.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | r14-15-footnotes-two-columns.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | r14-16-endnotes-per-section.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | r14-17-index-and-toa.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | r14-18-mail-merge-results.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | r14-19-ole-embedded-sheet.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | r14-20-picture-watermark.docx.page-1.png | 0.00 % | 0.10 % | 🆕 |
+| doc | baseline | r14-21-bidi-table-hebrew-numbers.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | r14-22-doc-grid-lines-only.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | r14-23-thai-distributed-table.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | r14-24-footnotes-three-columns-endnotes.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | r14-25-content-controls-table-repeat.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
 | doc | baseline | review-01-insert-delete.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
 | doc | baseline | review-02-format-changes.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
 | doc | baseline | review-03-paragraph-marks.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
@@ -88,6 +188,8 @@ Sinh bởi `scripts/visual-diff.mjs` (2026-11-11). Ảnh tham chiếu do ngườ
 | doc | baseline | smartart-02-process.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
 | doc | baseline | smartart-03-grid.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
 | doc | baseline | smartart-04-datamodel.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | smartart-05-converted.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| doc | baseline | smartart-06-assistant-rtl.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
 | doc | baseline | styles-01-headings.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
 | doc | baseline | styles-02-based-on-chain.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
 | doc | baseline | styles-03-character-style.docx.page-1.png | 0.00 % | 0.10 % | ✅ |
@@ -119,9 +221,12 @@ Sinh bởi `scripts/visual-diff.mjs` (2026-11-11). Ảnh tham chiếu do ngườ
 | sheet | baseline | datamodel-1.xlsx.page-1.png | 0.00 % | 0.10 % | ✅ |
 | sheet | baseline | datamodel-2.xlsx.page-1.png | 0.00 % | 0.10 % | ✅ |
 | sheet | baseline | datamodel-3.xlsx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| sheet | baseline | drawing-objects-1.xlsx.page-1.png | 0.00 % | 0.10 % | ✅ |
 | sheet | baseline | ext-1.xlsx.page-1.png | 0.00 % | 0.10 % | ✅ |
 | sheet | baseline | ext-2.xlsx.page-1.png | 0.00 % | 0.10 % | ✅ |
 | sheet | baseline | ext-3.xlsx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| sheet | baseline | external-links-source.xlsx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| sheet | baseline | external-links.xlsx.page-1.png | 0.00 % | 0.10 % | ✅ |
 | sheet | baseline | layout-1.xlsx.page-1.png | 0.00 % | 0.10 % | ✅ |
 | sheet | baseline | layout-2.xlsx.page-1.png | 0.00 % | 0.10 % | ✅ |
 | sheet | baseline | layout-3.xlsx.page-1.png | 0.00 % | 0.10 % | ✅ |
@@ -143,6 +248,9 @@ Sinh bởi `scripts/visual-diff.mjs` (2026-11-11). Ảnh tham chiếu do ngườ
 | sheet | baseline | query-1.xlsx.page-1.png | 0.00 % | 0.10 % | ✅ |
 | sheet | baseline | query-2.xlsx.page-1.png | 0.00 % | 0.10 % | ✅ |
 | sheet | baseline | query-3.xlsx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| sheet | baseline | shapegroup-1.xlsx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| sheet | baseline | shapegroup-2.xlsx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| sheet | baseline | shapegroup-3.xlsx.page-1.png | 0.00 % | 0.10 % | ✅ |
 | sheet | baseline | smartart-1.xlsx.page-1.png | 0.00 % | 0.10 % | ✅ |
 | sheet | baseline | smartart-2.xlsx.page-1.png | 0.00 % | 0.10 % | ✅ |
 | sheet | baseline | smartart-3.xlsx.page-1.png | 0.00 % | 0.10 % | ✅ |
@@ -256,6 +364,10 @@ Sinh bởi `scripts/visual-diff.mjs` (2026-11-11). Ảnh tham chiếu do ngườ
 | sheet | baseline | writer-format-1.xlsx.page-1.png | 0.00 % | 0.10 % | ✅ |
 | sheet | baseline | writer-format-2.xlsx.page-1.png | 0.00 % | 0.10 % | ✅ |
 | sheet | baseline | writer-format-3.xlsx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| sheet | baseline | writer-frame-styles-1.xlsx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| sheet | baseline | writer-frame-styles-2.xlsx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| sheet | baseline | writer-frame-styles-3.xlsx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| sheet | baseline | writer-image-function-1.xlsx.page-1.png | 0.00 % | 0.10 % | ✅ |
 | sheet | baseline | writer-pivot-charts-1.xlsx.page-1.png | 0.00 % | 0.10 % | ✅ |
 | sheet | baseline | writer-pivot-charts-2.xlsx.page-1.png | 0.00 % | 0.10 % | ✅ |
 | sheet | baseline | writer-pivot-charts-3.xlsx.page-1.png | 0.00 % | 0.10 % | ✅ |
@@ -334,7 +446,9 @@ Sinh bởi `scripts/visual-diff.mjs` (2026-11-11). Ảnh tham chiếu do ngườ
 | slide | baseline | slide-edit-paste-resized.pptx.page-1.png | 0.00 % | 0.10 % | ✅ |
 | slide | baseline | slide-edit-rich.pptx.page-1.png | 0.00 % | 0.10 % | ✅ |
 | slide | baseline | slide-edit-slides.pptx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| slide | baseline | slide-edit-smartart-assistant-rtl.pptx.page-1.png | 0.00 % | 0.10 % | ✅ |
 | slide | baseline | slide-edit-smartart-library.pptx.page-1.png | 0.00 % | 0.10 % | ✅ |
+| slide | baseline | slide-edit-smartart-pictures.pptx.page-1.png | 0.00 % | 0.10 % | ✅ |
 | slide | baseline | slide-edit-tables.pptx.page-1.png | 0.00 % | 0.10 % | ✅ |
 | slide | baseline | slide-edit-text.pptx.page-1.png | 0.00 % | 0.10 % | ✅ |
 | slide | baseline | slide-edit-transitions-all.pptx.page-1.png | 0.00 % | 0.10 % | ✅ |

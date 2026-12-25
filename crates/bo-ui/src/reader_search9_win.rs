@@ -62,6 +62,8 @@ pub(crate) struct DocFound {
 enum Src {
     Current,
     File(PathBuf),
+    /// Round 28: only these pages, as the index says.
+    Pages(PathBuf, Vec<usize>),
 }
 
 struct Job {
@@ -81,6 +83,11 @@ pub(crate) struct Search9 {
     pub focus: bool,
     pub in_folder: bool,
     pub folder: Option<PathBuf>,
+    /// Round 28: search the files of this index (BlueEditor).
+    pub by_index: bool,
+    pub index: Option<PathBuf>,
+    /// Why the index could not be read.
+    pub problem: String,
     pub whole: bool,
     pub case: bool,
     pub bookmarks: bool,
@@ -102,6 +109,7 @@ enum Action {
     Close,
     Current,
     Folder,
+    Index,
     Browse,
     Field,
     Toggle(u8),
@@ -278,7 +286,26 @@ impl ReaderWindow {
         if s.query.trim().is_empty() {
             return;
         }
-        let srcs = if s.in_folder {
+        s.problem.clear();
+        let srcs = if s.by_index {
+            let Some(path) = s.index.clone() else {
+                return;
+            };
+            match crate::pdf_index28::Index28::load(&path) {
+                Ok(i) => i
+                    .places(&s.query)
+                    .into_iter()
+                    .map(|(f, pages)| match pages {
+                        Some(p) => Src::Pages(f, p),
+                        None => Src::File(f),
+                    })
+                    .collect(),
+                Err(e) => {
+                    self.search9.problem = if e.starts_with("pdf") { self.t(&e) } else { e };
+                    return;
+                }
+            }
+        } else if s.in_folder {
             s.folder
                 .as_deref()
                 .map(pdfs_in)
@@ -303,9 +330,16 @@ impl ReaderWindow {
 
     /// A folder picked for the search (any PDF in it was chosen); `true` when it was ours.
     pub(crate) fn file_picked9(&mut self, purpose: &str, path: &std::path::Path) -> bool {
+        if purpose == "searchIndex28" {
+            self.search9.index = Some(path.to_path_buf());
+            self.search9.by_index = true;
+            self.search9.in_folder = false;
+            return true;
+        }
         if purpose != "searchFolder" {
             return false;
         }
+        self.search9.by_index = false;
         self.search9.folder = path.parent().map(std::path::Path::to_path_buf);
         self.search9.in_folder = true;
         true
@@ -351,7 +385,7 @@ impl ReaderWindow {
                         }
                         (t.name.clone(), t.path.clone(), extra)
                     }
-                    Src::File(p) => {
+                    Src::File(p) | Src::Pages(p, _) => {
                         let opened = std::fs::read(p)
                             .ok()
                             .and_then(|b| PdfDocument::open(b, bo_pdfread::standard_fonts()).ok());
@@ -364,6 +398,9 @@ impl ReaderWindow {
                             if cm {
                                 extra.extend(comment_hits(d, &q, case, whole));
                             }
+                        }
+                        if let Src::Pages(_, list) = &src {
+                            job.pages = job.pages.min(list.len());
                         }
                         job.doc = opened;
                         let name = p
@@ -388,9 +425,14 @@ impl ReaderWindow {
             let Some(job) = self.search9.job.as_mut() else {
                 break;
             };
-            let page = job.page;
+            let page = match &src {
+                Src::Pages(_, list) => list.get(job.page).copied().unwrap_or(0),
+                _ => job.page,
+            };
             let rendered = match (&src, job.doc.as_mut()) {
-                (Src::File(_), Some(d)) => d.render(page, RenderOptions::default()).ok(),
+                (Src::File(_) | Src::Pages(..), Some(d)) => {
+                    d.render(page, RenderOptions::default()).ok()
+                }
                 _ => self
                     .tabs
                     .get_mut(self.active)
@@ -493,8 +535,17 @@ impl ReaderWindow {
                 self.search9.focus = act == Some(Action::Field);
                 match act {
                     Some(Action::Close) => self.close_search9(),
-                    Some(Action::Current) => self.search9.in_folder = false,
-                    Some(Action::Folder) => self.search9.in_folder = true,
+                    Some(a @ (Action::Current | Action::Folder | Action::Index)) => {
+                        self.search9.in_folder = a == Action::Folder;
+                        self.search9.by_index = a == Action::Index;
+                    }
+                    Some(Action::Browse) if self.search9.by_index => {
+                        let filters = vec![(self.t("pdfRound28.indexKind"), "*.bpix".into())];
+                        self.requests.push(ReaderRequest::PickFile {
+                            purpose: "searchIndex28".into(),
+                            filters,
+                        });
+                    }
                     Some(Action::Browse) => self.requests.push(ReaderRequest::PickFile {
                         purpose: "searchFolder".into(),
                         filters: vec![("PDF".into(), "*.pdf".into())],
@@ -532,7 +583,8 @@ impl ReaderWindow {
             return;
         };
         let current = self.tabs.get(self.active).map(|t| t.path.clone());
-        let same = !self.search9.in_folder || current.as_ref() == Some(&doc.path);
+        let same = !(self.search9.in_folder || self.search9.by_index)
+            || current.as_ref() == Some(&doc.path);
         if !same {
             if let Some(p) = doc.path.clone() {
                 self.requests.push(ReaderRequest::Open(Some(p)));
@@ -609,14 +661,15 @@ impl ReaderWindow {
             }
         };
         let accent = self.theme.accent;
-        for (on, key, act) in [
-            (
-                !self.search9.in_folder,
-                "pdfSearch9.current",
-                Action::Current,
-            ),
-            (self.search9.in_folder, "pdfSearch9.folder", Action::Folder),
-        ] {
+        let (folder, index) = (self.search9.in_folder, self.search9.by_index);
+        let mut places = vec![
+            (!folder && !index, "pdfSearch9.current", Action::Current),
+            (folder, "pdfSearch9.folder", Action::Folder),
+        ];
+        if self.profile.is_some() {
+            places.push((index, "pdfRound28.searchIndex", Action::Index));
+        }
+        for (on, key, act) in places {
             radio(p, x0, y + px(3.0), on, MUTED, accent);
             p.text(&self.t(key), x0 + px(20.0), y, body, TEXT);
             hits.push(([x0, y - px(2.0), w, px(20.0)], act));
@@ -629,10 +682,14 @@ impl ReaderWindow {
             Some(FIELD),
             Some((self.look.edge, 1.0)),
         );
-        let folder = self.search9.folder.as_ref().map_or_else(
-            || self.t("pdfSearch9.noFolder"),
-            |f| f.to_string_lossy().into_owned(),
-        );
+        let (chosen, none) = if index {
+            (&self.search9.index, "pdfRound28.noIndex")
+        } else {
+            (&self.search9.folder, "pdfSearch9.noFolder")
+        };
+        let folder = chosen
+            .as_ref()
+            .map_or_else(|| self.t(none), |f| f.to_string_lossy().into_owned());
         let shown = elide(
             &folder,
             self.width_of(&folder, small),
@@ -645,7 +702,11 @@ impl ReaderWindow {
             fb[0] + px(5.0),
             fb[1] + px(4.0),
             small,
-            if self.search9.in_folder { TEXT } else { MUTED },
+            if self.search9.in_folder || index {
+                TEXT
+            } else {
+                MUTED
+            },
         );
         p.pop_clip();
         let bb = [fb[0] + fb[2] + px(6.0), y, px(70.0), px(24.0)];
@@ -761,7 +822,7 @@ impl ReaderWindow {
                 &[("docs", &docs.to_string()), ("hits", &s.total.to_string())],
             )
         } else {
-            String::new()
+            s.problem.clone()
         };
         p.text(&status, x0, y, small, MUTED);
         y += px(22.0);
@@ -835,6 +896,13 @@ impl ReaderWindow {
     #[cfg(test)]
     pub(crate) fn search9_results(&self) -> &[DocFound] {
         &self.search9.results
+    }
+
+    /// Search for `q` with the pane's settings (tests).
+    #[cfg(test)]
+    pub(crate) fn search_for28(&mut self, q: &str) {
+        self.search9.query = q.into();
+        self.run_search9();
     }
 
     #[cfg(test)]

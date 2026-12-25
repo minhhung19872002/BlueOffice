@@ -17,6 +17,9 @@ use std::collections::HashMap;
 #[path = "reader_handles10_win.rs"]
 mod handles;
 pub(crate) use handles::resized_box;
+// Typing in a note (round 28).
+#[path = "reader_note28_win.rs"]
+mod note28;
 
 /// Header rows (date, author) and where the text area starts.
 const ROW_H: f32 = 20.0;
@@ -105,8 +108,8 @@ pub(crate) struct Ten {
     /// The note being typed in was placed just now, after this many edits (round 27): its
     /// first text belongs to the same undo step.
     placed: Option<u32>,
-    /// Where the caret stands in its last line.
-    caret_x: f32,
+    /// Its caret and selection.
+    caret: note28::NoteCaret,
     /// Floating toolbar: the pointer where the selection ended, the item under the pointer.
     pub(crate) bar: Option<(f32, f32)>,
     bar_hover: Option<usize>,
@@ -195,41 +198,6 @@ fn font(size: f32) -> Font<'static> {
     }
 }
 
-/// Wrap `text` into lines no wider than `w` (words, then characters).
-fn wrap(text: &str, w: f32, m: &dyn TextMeasure, f: &Font<'_>) -> Vec<String> {
-    let mut out = Vec::new();
-    for para in text.split(['\n', '\r']) {
-        let mut line = String::new();
-        for word in para.split(' ') {
-            let cand = if line.is_empty() {
-                word.to_owned()
-            } else {
-                format!("{line} {word}")
-            };
-            if m.measure_font(&cand, f).0 <= w || line.is_empty() && cand.chars().count() <= 1 {
-                line = cand;
-                continue;
-            }
-            if !line.is_empty() {
-                out.push(std::mem::take(&mut line));
-            }
-            // A word wider than the line breaks between characters.
-            let mut part = String::new();
-            for ch in word.chars() {
-                part.push(ch);
-                if m.measure_font(&part, f).0 > w && part.chars().count() > 1 {
-                    part.pop();
-                    out.push(std::mem::take(&mut part));
-                    part.push(ch);
-                }
-            }
-            line = part;
-        }
-        out.push(line);
-    }
-    out
-}
-
 impl ReaderWindow {
     /// Pop-up notes show (in both windows since round 27).
     fn ten_on(&self) -> bool {
@@ -250,7 +218,10 @@ impl ReaderWindow {
                 }
                 on
             }
-            Input::Drag { .. } | Input::Release { .. } => self.ten.drag.is_some(),
+            Input::Drag { .. } | Input::Release { .. } => {
+                self.ten.drag.is_some() || self.ten.caret.selecting
+            }
+            Input::Key(Key::Letter(c), mods) if mods.ctrl && self.takes_letter28(c, mods) => true,
             // Shortcuts (Ctrl+S, Ctrl+Z…) are the window's: typing ends first.
             Input::Key(Key::Letter(_), mods) if mods.ctrl => {
                 self.commit_edit10();
@@ -313,7 +284,7 @@ impl ReaderWindow {
                 Some((e, s)) if e.id == n.id => s.clone(),
                 _ => n.comment.contents.clone(),
             };
-            let w = self.note_size(n).0 - 2.0 * self.px(BODY_SIDE + BODY_PAD) - 2.0;
+            let w = self.note_width28(n);
             wrap_jobs.push((n.id, text, w));
         }
         for s in want {
@@ -324,21 +295,19 @@ impl ReaderWindow {
                 .or_insert_with(|| m.measure_font(&s, &head).0);
         }
         for (id, text, w) in wrap_jobs {
-            let wk = w.max(1.0) as u32;
+            let wk = w as u32;
             let fresh = self
                 .ten
                 .lines
                 .get(&id)
                 .is_some_and(|(t, k, _)| *t == text && *k == wk);
             if !fresh {
-                let lines = wrap(&text, w.max(1.0), m, &body);
+                let lines = note28::ranges(&text, w, m, &body);
+                let lines = lines.iter().map(|l| text[l.0..l.1].to_owned()).collect();
                 self.ten.lines.insert(id, (text, wk, lines));
             }
-            if self.ten.editing.as_ref().is_some_and(|(e, _)| e.id == id) {
-                let last = self.ten.lines.get(&id).and_then(|l| l.2.last());
-                self.ten.caret_x = last.map_or(0.0, |l| m.measure_font(l, &body).0);
-            }
         }
+        self.measure28(m);
     }
 
     /// A note's size on screen: its rectangle at 96 dpi whatever the zoom (as the reference).
@@ -471,8 +440,13 @@ impl ReaderWindow {
                 return Some(r);
             }
         }
+        if let Some(r) = self.route28(input, m) {
+            return Some(r);
+        }
         match *input {
-            Input::Press { x, y, count, .. } => {
+            Input::Press {
+                x, y, count, shift, ..
+            } => {
                 if !inside(self.doc_rect, x, y) {
                     self.commit_edit10();
                     return None;
@@ -482,6 +456,9 @@ impl ReaderWindow {
                         self.commit_edit10();
                     }
                     self.press_note10(n, part, x, y, m);
+                    if part == Part::Body {
+                        self.press28(x, y, count, shift, m);
+                    }
                     return Some(true);
                 }
                 let was = self.commit_edit10();
@@ -544,31 +521,6 @@ impl ReaderWindow {
                 self.commit_edit10();
                 None
             }
-            Input::Text(ref s) if self.ten.editing.is_some() => {
-                if let Some((_, t)) = self.ten.editing.as_mut() {
-                    t.push_str(s);
-                }
-                Some(true)
-            }
-            Input::Key(k, _) if self.ten.editing.is_some() => {
-                match k {
-                    Key::Backspace => {
-                        if let Some((_, t)) = self.ten.editing.as_mut() {
-                            t.pop();
-                        }
-                    }
-                    Key::Enter => {
-                        if let Some((_, t)) = self.ten.editing.as_mut() {
-                            t.push('\n');
-                        }
-                    }
-                    Key::Escape => {
-                        self.commit_edit10();
-                    }
-                    _ => {}
-                }
-                Some(true)
-            }
             Input::Move { x, y } => {
                 let over = self.popup_hit(x, y);
                 over.map(|(_, part)| {
@@ -613,7 +565,7 @@ impl ReaderWindow {
             Part::Body => {
                 if self.ten.editing.is_none() {
                     let text = n.comment.contents.clone();
-                    self.ten.editing = Some((n, text));
+                    self.begin_note28(n, text);
                 }
             }
             Part::Header | Part::Grip(_) => {
@@ -689,7 +641,7 @@ impl ReaderWindow {
             Ok(n) => {
                 self.extra.selected = Some(a.clone());
                 if edit {
-                    self.ten.editing = Some((n, a.contents.clone()));
+                    self.begin_note28(n, a.contents.clone());
                 }
             }
             Err(e) => self.status = e,
@@ -724,6 +676,7 @@ impl ReaderWindow {
             return false;
         };
         let placed = self.ten.placed.take();
+        self.ten.caret = note28::NoteCaret::default();
         if text != n.comment.contents {
             if let Some(t) = self.tabs.get_mut(self.active) {
                 let d = t.view.doc_mut();
@@ -909,13 +862,12 @@ impl ReaderWindow {
         let lines = self.ten.lines.get(&n.id).map(|(_, _, l)| l.clone());
         let lines =
             lines.unwrap_or_else(|| n.comment.contents.split('\n').map(str::to_owned).collect());
-        for l in &lines {
+        for l in lines.iter().skip(self.top28(n)) {
             p.text_font(l, tx, ty, &bf, INK);
             ty += pitch;
         }
-        if self.ten.editing.as_ref().is_some_and(|(e, _)| e.id == n.id) {
-            let cx = tx + self.ten.caret_x;
-            p.fill_rect(cx.round(), ty - pitch, 1.0, bf.size * 1.2, INK);
+        if typing {
+            self.paint28(p, &lines, tx, y + top + self.px(BODY_TEXT_Y));
         }
         p.pop_clip();
         // Resize grips in the bottom corners.
@@ -1176,6 +1128,13 @@ impl ReaderWindow {
     pub(crate) fn file_picked10(&mut self, purpose: &str, bytes: &[u8]) -> bool {
         if purpose != "paste10txt" && purpose != "paste10img" {
             return false;
+        }
+        if std::mem::take(&mut self.ten.caret.pasting) {
+            if purpose == "paste10txt" {
+                let s = String::from_utf8_lossy(bytes).replace("\r\n", "\n");
+                self.insert28(&s);
+            }
+            return true;
         }
         let Some((page, at)) = self.ten.paste.take() else {
             return true;

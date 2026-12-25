@@ -462,3 +462,25 @@ fn theme_effects_are_written_to_the_theme_part() {
     .unwrap();
     assert!(r.get("error").is_some());
 }
+
+/// A header picture that is "in front of text" and reaches into the text area lies under
+/// the body, as on the reference: it used to cover the lines behind it.
+#[test]
+fn a_header_picture_over_the_body_never_covers_the_text() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/corpus/doc/r14-20-picture-watermark.docx");
+    let mut e = Engine::with_bundled_fonts();
+    e.open(&std::fs::read(path).unwrap(), "w.docx").unwrap();
+    let p = e.page(0).unwrap();
+    let image = p
+        .commands
+        .iter()
+        .position(|c| matches!(c, Command::Image { .. }))
+        .unwrap();
+    let text = p
+        .commands
+        .iter()
+        .position(|c| matches!(c, Command::Glyphs { .. }))
+        .unwrap();
+    assert!(image < text, "picture {image}, first text {text}");
+}

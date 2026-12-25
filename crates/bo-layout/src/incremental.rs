@@ -259,7 +259,22 @@ fn decorate(
             page.items.extend(b.items);
         }
         for (top, img) in &st.floats {
-            let (items, flines, _) = float_item(img, &setup, left, y0 + top);
+            let (mut items, flines, _) = float_item(img, &setup, left, y0 + top);
+            // The header story lies under the body: a picture of it that reaches into the text
+            // area never covers the text, `behindDoc` or not (§20.4.2.3; reference).
+            let body = (
+                setup.margin_top.to_pt().abs(),
+                setup.height.to_pt() - setup.margin_bottom.to_pt().abs(),
+            );
+            for it in &mut items {
+                if let crate::PageItem::Image { y, h, layer, .. }
+                | crate::PageItem::Shape { y, h, layer, .. } = it
+                {
+                    if *y < body.1 && *y + *h > body.0 {
+                        *layer = crate::Layer::Back;
+                    }
+                }
+            }
             page.items.extend(items);
             lines.extend(flines);
         }

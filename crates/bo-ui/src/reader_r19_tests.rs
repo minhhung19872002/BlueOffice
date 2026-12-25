@@ -144,14 +144,17 @@ fn create_pdf_makes_a_blank_page_or_a_picture() {
 fn one_note_neither_moves_nor_rescales_the_page() {
     let mut w = reader();
     w.run_command("zoom.width", &Fixed);
-    w.run_command("tool.note", &Fixed);
+    w.set_ribbon_tab(1, &Fixed);
     w.handle(Input::Tick, &Fixed);
     let place = |w: &ReaderWindow| {
         let v = w.view().expect("view");
         (v.page_rect(0), v.scale(), w.right_pane_rect())
     };
     let before = place(&w);
-    assert!(before.2[2] > 0.0, "the Note tool opens the pane");
+    assert!(before.2[2] > 0.0, "the folded pane's strip");
+    w.run_command("tool.note", &Fixed);
+    w.handle(Input::Tick, &Fixed);
+    assert_eq!(place(&w), before, "the tool moves nothing");
     let r = before.0.expect("page");
     let p = (r[0] + 200.0, r[1] + 200.0);
     w.handle(

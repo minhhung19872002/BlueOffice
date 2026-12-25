@@ -249,12 +249,13 @@ impl EditorWindow {
         let Some(bytes) = self.r.tab_view_mut(i).and_then(|v| v.doc_mut().save().ok()) else {
             return;
         };
-        self.insert_bytes9(&bytes);
+        let name = self.r.tab_name(i).unwrap_or_default().to_owned();
+        self.insert_bytes9(&bytes, &name);
     }
 
-    fn insert_bytes9(&mut self, bytes: &[u8]) {
+    fn insert_bytes9(&mut self, bytes: &[u8], name: &str) {
         let at = self.insert_at();
-        match self.doc_edit(|d| d.insert_pdf(at, bytes, None)) {
+        match self.doc_edit(|d| d.insert_file(at, bytes, name)) {
             Ok(n) => {
                 self.after_doc_edit();
                 self.org.select_range(at, at + n.saturating_sub(1));
@@ -276,7 +277,7 @@ impl EditorWindow {
         self.clip_insert9 = false;
         let png = bo_raster::codecs::decode_dib(bytes).and_then(bo_raster::rgba_to_png);
         match png.map(|p| crate::editor_more::picture_pdf(&p)) {
-            Some(Ok(pdf)) => self.insert_bytes9(&pdf),
+            Some(Ok(pdf)) => self.insert_bytes9(&pdf, ""),
             Some(Err(e)) => self.set_status(&e),
             None => {
                 let s = self.t("pdfEditor.noClipboardImage");

@@ -148,6 +148,7 @@ public static class BlueAdminText
         ["office.rep.adoption"] = ("Adoption", "Mức độ sử dụng"),
         ["office.rep.adoption.help"] = ("Days on which each person edited or commented on a document.", "Số ngày mỗi người sửa hoặc nhận xét tài liệu."),
         ["office.rep.col.contentCollaboration"] = ("Content collaboration (days)", "Cộng tác nội dung (ngày)"),
+        ["office.rep.col.lastActivityDate"] = ("Last activity (UTC)", "Hoạt động gần nhất (UTC)"),
         ["office.rep.col.date"] = ("Date", "Ngày"),
         ["office.rep.col.activeUsers"] = ("Active users", "Người hoạt động"),
         ["office.rep.col.opened"] = ("Opened", "Đã mở"),

@@ -7,6 +7,7 @@
 pub mod codecs;
 pub mod compose;
 pub mod gif;
+pub mod jp2;
 pub mod jpeg;
 pub mod picfx;
 pub mod picstyle;

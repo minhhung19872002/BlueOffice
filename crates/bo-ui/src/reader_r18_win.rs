@@ -30,7 +30,7 @@ pub(super) const QUICK: [(&str, &str, &str, bool); 7] = [
     ("file.open", "open", "pdfReader.open", false),
     ("file.save", "save", "pdfReader.save", false),
     ("file.print", "print", "pdfReader.print", false),
-    ("file.new18", "newFile", "pdfTip.file.new18", true),
+    ("file.new18", "newFile", "pdfRound28.blank", true),
     ("edit.undo", "undo", "pdfRound18.undo", false),
     ("edit.redo", "redo", "pdfRound18.redo", false),
     ("menu.touch19", "touch", "pdfRound19.touchMouse", false),
@@ -503,7 +503,9 @@ impl ReaderWindow {
         self.prefs6.prefs.quick = p.quick;
         self.prefs6.prefs.quick_list = p.quick_list;
         self.prefs6.prefs.quick_below = p.quick_below;
+        self.prefs6.prefs.custom = p.custom;
         self.load_quick27();
+        self.load_custom28();
         self.prefs6.prefs.touch = p.touch;
         self.prefs6.prefs.ask_rearrange = p.ask_rearrange;
         self.prefs6.prefs.forms_highlight = p.forms_highlight;

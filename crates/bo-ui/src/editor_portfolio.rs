@@ -19,6 +19,8 @@ pub(crate) struct PortfolioView {
     pub selected: Option<usize>,
     /// Row rectangles from the last paint (window pixels).
     pub rows: Vec<[f32; 4]>,
+    /// Add Files and Remove, from the last paint.
+    pub buttons: Vec<[f32; 4]>,
     /// Showing the cover page instead of the list.
     pub cover: bool,
 }
@@ -45,7 +47,7 @@ impl EditorWindow {
         let (portfolio, files) = self
             .with_doc(|d| Ok((d.is_portfolio(), d.embedded_files())))
             .unwrap_or_default();
-        self.five.portfolio = (portfolio && !files.is_empty()).then(|| PortfolioView {
+        self.five.portfolio = portfolio.then(|| PortfolioView {
             tab: self.r.active_tab(),
             files,
             ..PortfolioView::default()
@@ -93,12 +95,25 @@ impl EditorWindow {
 
     /// Input over the details view; true when used.
     pub(crate) fn portfolio_input(&mut self, input: &Input) -> bool {
-        if !self.portfolio_shown() {
+        // The File page and the Find boxes come before the list.
+        if self.bs.open || !self.portfolio_shown() {
+            return false;
+        }
+        if matches!(input, Input::Key(..)) && self.r.typing_target16().is_some() {
             return false;
         }
         let area = self.doc_area();
         match *input {
             Input::Press { x, y, count, .. } if inside(area, x, y) => {
+                let pressed = self
+                    .five
+                    .portfolio
+                    .as_ref()
+                    .and_then(|p| p.buttons.iter().position(|r| inside(*r, x, y)));
+                if let Some(b) = pressed {
+                    self.portfolio_edit28(b == 0);
+                    return true;
+                }
                 let hit = self
                     .five
                     .portfolio
@@ -110,6 +125,10 @@ impl EditorWindow {
                 if let (Some(i), true) = (hit, count >= 2) {
                     self.portfolio_open(i);
                 }
+                true
+            }
+            Input::Key(Key::Delete, _) => {
+                self.portfolio_edit28(false);
                 true
             }
             Input::Key(Key::Enter, _) => {
@@ -160,6 +179,22 @@ impl EditorWindow {
             st,
             TEXT,
         );
+        // Round 28: Add Files and Remove at the right of the path row.
+        let chosen = self
+            .five
+            .portfolio
+            .as_ref()
+            .is_some_and(|v| v.selected.is_some());
+        let mut buttons = Vec::new();
+        let mut bx = right - px(12.0);
+        for (key, on) in [("pdfRound28.remove", chosen), ("pdfRound28.addFiles", true)] {
+            let s = self.t(key);
+            let bw = crate::editor_form8::text_w(&s, st.size).round() + px(20.0);
+            bx -= bw;
+            let ink = if on { TEXT } else { Rgba(160, 160, 160, 255) };
+            p.text(&s, bx + px(10.0), y0 + px(6.0), st, ink);
+            buttons.insert(0, [bx, y0, bw, path_h]);
+        }
         // Header row in the accent.
         let hy = y0 + path_h + px(6.0);
         let hh = px(25.0);
@@ -230,6 +265,7 @@ impl EditorWindow {
         }
         if let Some(v) = self.five.portfolio.as_mut() {
             v.rows = rows;
+            v.buttons = buttons;
         }
     }
 }

@@ -245,6 +245,11 @@ pub(crate) fn shape(name: &str) -> Option<&'static [Part]> {
         "fromClipboard" => &[S("M9 4H6a1.2 1.2 0 0 0-1.2 1.2v15.1A1.2 1.2 0 0 0 6 21.5h4 M15 4h3a1.2 1.2 0 0 1 1.2 1.2v4 M9 2.3h6v3.5H9z"), T("M12.5 11.5h6l3 3v7h-9z"), A("M15 17h4")],
         "fromWeb" => &[S(GLOBE_CUT), T("M14 12.5h4.7l2.8 2.8v6.2H14z"), A("M16.2 17.8h3")],
         "portfolio" => &[S("M9 7V4.7a1.2 1.2 0 0 1 1.2-1.2h3.6A1.2 1.2 0 0 1 15 4.7V7 M3 13v6.3a1.2 1.2 0 0 0 1.2 1.2h15.6a1.2 1.2 0 0 0 1.2-1.2V13"), T("M3 7h18v6H3z"), A("M12 11.5v3")],
+        // Round 28: the index and the Action Wizard of the File page.
+        "indexFile" => &[S(CUT), S("M8 10h5 M8 13.5h2.5"), A("M16.4 12.2a3.7 3.7 0 1 0 .01 0z M19.1 18.6l2.8 2.8")],
+        "actionNew" => &[S("M3.5 5h13 M3.5 10.5h8 M3.5 16h5"), A("M17 12v9 M12.5 16.5h9")],
+        "actionManage" => &[S("M10 5h11 M10 12h11 M10 19h11"), A("M3 5l1.6 1.6L7.4 3.5 M3 12l1.6 1.6 2.8-3.1 M3 19l1.6 1.6 2.8-3.1")],
+        "actionRun" => &[S("M12 3a9 9 0 1 0 .01 0z"), T("M10 8l6.3 4-6.3 4z")],
         "blankPage" | "file" => &[S(PAGE)],
         "template" => &[S("M5.2 3h13.6A1.2 1.2 0 0 1 20 4.2v15.6a1.2 1.2 0 0 1-1.2 1.2H5.2A1.2 1.2 0 0 1 4 19.8V4.2A1.2 1.2 0 0 1 5.2 3z M4 8h16"), T("M7 11h4.5v7H7z"), A("M14 11.3h3.3 M14 14.5h3.3 M14 17.7h3.3")],
         "exportImages" => &[S(PICTURE_CUT), S("M5.5 14.5l4-5 3 3 2-2 1.8 2"), A("M13.5 18h8.3 M18.8 15l3 3-3 3")],

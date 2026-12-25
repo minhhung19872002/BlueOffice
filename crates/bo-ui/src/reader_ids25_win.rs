@@ -72,6 +72,10 @@ pub(super) enum Dlg {
     Status,
     /// Quick Access › More Commands (round 27).
     Quick27,
+    /// Rename on its ribbon page (round 28).
+    Rename28,
+    /// A custom entry of Properties (round 28).
+    Custom28,
 }
 
 /// One checked signature.
@@ -1008,6 +1012,8 @@ impl ReaderWindow {
         let sel = self.chosen25();
         match (what, id) {
             (Dlg::Quick27, _) => self.quick_button27(id),
+            (Dlg::Rename28, "ok") => self.rename28(),
+            (Dlg::Custom28, "ok") => self.custom_ok28(),
             (Dlg::Ids | Dlg::Trusted, "row") => self.relist25(sel),
             (Dlg::Ids, "refresh") => {
                 self.reload25();
@@ -1281,7 +1287,7 @@ impl ReaderWindow {
                     f.set("picture", Val::Text(path.to_string_lossy().into_owned()));
                 }
             }
-            _ => return false,
+            other => return self.file_picked28(other, bytes),
         }
         true
     }
@@ -1291,7 +1297,7 @@ impl ReaderWindow {
         self.tell_text25(line);
     }
 
-    fn tell_text25(&mut self, line: String) {
+    pub(super) fn tell_text25(&mut self, line: String) {
         let mut f = Self::lines_form25(
             self.t("pdfProtect.sign"),
             &[line],
@@ -1763,6 +1769,9 @@ impl ReaderWindow {
                 self.relist25(k.min(n - 1));
                 return true;
             }
+        }
+        if self.capture28(input) {
+            return true;
         }
         let Some((f, _)) = self.ids25.dlg.last_mut() else {
             return false;

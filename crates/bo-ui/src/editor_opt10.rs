@@ -193,6 +193,16 @@ pub(crate) fn settings(f: &Form, unembed: &[String]) -> Optimize10 {
     }
 }
 
+/// The settings of Reduce File Size: Standard, made compatible with version `compat` of the list.
+pub(crate) fn reduced(compat: usize) -> Optimize10 {
+    let mut base = Form::new(String::new(), (1.0, 1.0), Vec::new());
+    for (k, v) in standard() {
+        base.set(k, v);
+    }
+    base.set("compat", Val::Pick(compat));
+    settings(&base, &[])
+}
+
 fn row_check(id: &'static str, y: f32, label: String, on: On) -> Ctl {
     Ctl::Check {
         id,
@@ -790,13 +800,7 @@ impl EditorWindow {
 
     /// OK of Reduce File Size: the Standard settings made compatible with the chosen version.
     pub(crate) fn reduce10_ok(&mut self, f: &Form) {
-        let mut base = Form::new(String::new(), (1.0, 1.0), Vec::new());
-        for (k, v) in standard() {
-            base.set(k, v);
-        }
-        base.set("compat", Val::Pick(f.pick("compat")));
-        let o = settings(&base, &[]);
-        self.run_opt10(&o);
+        self.run_opt10(&reduced(f.pick("compat")));
     }
 
     /// OK of PDF Optimizer.

@@ -313,7 +313,7 @@ impl EditorWindow {
             self.locked26(name);
             return None;
         }
-        match self.doc_edit(|d| d.insert_pdf(at, bytes, None)) {
+        match self.doc_edit(|d| d.insert_file(at, bytes, name)) {
             Ok(n) => {
                 self.after_doc_edit();
                 self.org.select_range(at, at + n.saturating_sub(1));

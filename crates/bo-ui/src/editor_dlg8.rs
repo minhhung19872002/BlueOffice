@@ -70,6 +70,8 @@ pub(crate) enum FormWhat {
     Pick11(Vec<String>),
     /// An action of the Actions page: trigger, kind, the action edited.
     Action11(String, usize, Option<usize>),
+    /// Round 28 dialogs (`editor_multi28`, `editor_index28`, `editor_action28`).
+    D28(crate::editor_multi28::Dlg28),
     /// Round 12 dialogs (`editor_fields12`).
     R12(crate::editor_fields12::Dlg12),
 }
@@ -1237,7 +1239,7 @@ impl EditorWindow {
         .min(n);
         let Some(v) = self.r.view_mut() else { return };
         if let Some((name, bytes)) = file {
-            match v.doc_mut().insert_pdf(at, &bytes, None) {
+            match v.doc_mut().insert_file(at, &bytes, &name) {
                 Ok(k) => {
                     self.after_edit();
                     self.org.select_range(at, at + k.saturating_sub(1));
@@ -1622,6 +1624,9 @@ impl EditorWindow {
         // Round 10: the optimizer shows the panel and rows its values call for.
         self.opt10_after_input(saved);
         self.c18_after_input();
+        if out != FormOut::Kept {
+            self.action_after_input28();
+        }
         // Round 11: the field Properties dialog shows the page and rows its values call for.
         if out != FormOut::Kept && matches!(self.form8.last(), Some((_, FormWhat::FieldProps11))) {
             self.fprops11_after_input(units);
@@ -1629,8 +1634,10 @@ impl EditorWindow {
         true
     }
 
-    fn form8_button(&mut self, id: &'static str) {
-        if (id == "row" && self.conv_settings9_row())
+    pub(crate) fn form8_button(&mut self, id: &'static str) {
+        if self.capture_button28(id)
+            || self.d28_button(id)
+            || (id == "row" && self.conv_settings9_row())
             || self.fprops11_button(id)
             || self.crop9_button(id)
             || self.pages9_button(id)
@@ -1729,6 +1736,7 @@ impl EditorWindow {
                     FormWhat::Sanitize10 => self.sanitize_ok(),
                     FormWhat::ConvSettings9(row) => self.conv_settings9_keep(&f, row),
                     FormWhat::FieldProps11
+                    | FormWhat::D28(_)
                     | FormWhat::Script11(_)
                     | FormWhat::Pick11(_)
                     | FormWhat::Action11(..) => {}

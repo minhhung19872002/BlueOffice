@@ -10,6 +10,7 @@ import {
   collabSheetHost,
   collabSlideHost,
   colorFor,
+  trackEdits,
   wasmEngine,
   type CloseReason,
   type CollabEngine,
@@ -66,7 +67,8 @@ export interface CollabHandle {
 }
 
 export function startCollab(o: StartCollabOptions): CollabHandle {
-  const { replica, app, session, mode } = o;
+  const { app, session, mode } = o;
+  const { replica, edited } = trackEdits(o.replica);
   let hosted = o.platform;
   let client: CollabClient | null = null;
   let shared: { remoteApplied(): Promise<void>; seed(): Promise<void> } | null = null;
@@ -108,6 +110,7 @@ export function startCollab(o: StartCollabOptions): CollabHandle {
     sessionId: session.sessionId,
     sessionToken: session.sessionToken,
     engine,
+    edited,
     ...(o.socket ? { socket: o.socket } : {}),
   });
   client = c;

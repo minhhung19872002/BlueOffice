@@ -5,6 +5,10 @@ import { crc32, inflateRawSync } from 'node:zlib';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { docCommand, insertDocTable, openDocMenu, runDocCommand, unfoldGroup } from './docRibbon';
 
+/** For pictures of the page: no blinking caret, no status item that comes in by itself. */
+const STILL = `[data-testid="caret"] { visibility: hidden !important; }
+[data-testid="status-accessibility"] { display: none !important; }`;
+
 /** Pick a colour in the drop-down colour box of a dialog. */
 async function pickColor(dialog: Locator, id: string, hex: string) {
   await dialog.getByTestId(id).click();
@@ -869,7 +873,7 @@ test('Table styles and style options restyle the table', async ({ page }) => {
   await page.getByRole('tab', { name: 'Table Design', exact: true }).click();
   const canvas = page.locator('canvas').first();
   // The caret is hidden (not masked): a mask would move with it.
-  await page.addStyleTag({ content: '[data-testid="caret"] { visibility: hidden !important; }' });
+  await page.addStyleTag({ content: STILL });
   const shot = () => canvas.screenshot();
   const before = await shot();
   await page.getByTestId('table-styles').click();
@@ -908,7 +912,7 @@ test('Table border pen draws the border presets', async ({ page }) => {
   await page.getByTestId('table-pen-color-panel').locator('[data-color="C62828"]').click();
   const canvas = page.locator('canvas').first();
   // The caret is hidden (not masked): a mask would move with it.
-  await page.addStyleTag({ content: '[data-testid="caret"] { visibility: hidden !important; }' });
+  await page.addStyleTag({ content: STILL });
   const shot = () => canvas.screenshot();
   const before = await shot();
   await page.getByTestId('table.bordersMenu-menu').click();
@@ -943,7 +947,7 @@ test('Screenshot inserts a picture of the picked screen', async ({ page }) => {
   await expect(page.getByTestId('caret')).toBeVisible();
   const canvas = page.locator('canvas').first();
   // The caret is hidden (not masked): a mask would move with it.
-  await page.addStyleTag({ content: '[data-testid="caret"] { visibility: hidden !important; }' });
+  await page.addStyleTag({ content: STILL });
   const shot = () => canvas.screenshot();
   const before = await shot();
   await page.getByRole('tab', { name: 'Insert', exact: true }).click();
@@ -1207,7 +1211,7 @@ test('Quick tables and horizontal line insert content', async ({ page }) => {
   await expect(page.getByTestId('caret')).toBeVisible();
   const canvas = page.locator('canvas').first();
   // The caret is hidden (not masked): a mask would move with it.
-  await page.addStyleTag({ content: '[data-testid="caret"] { visibility: hidden !important; }' });
+  await page.addStyleTag({ content: STILL });
   const shot = () => canvas.screenshot();
   const before = await shot();
   await page.getByTestId('paragraph-borders').click();
@@ -1312,7 +1316,7 @@ test('Border painter paints the cells it reaches', async ({ page }) => {
   await page.getByTestId('table-pen-size').click();
   await page.getByTestId('table-pen-size-panel').locator('[data-choice="12"]').click();
   // The caret is hidden (not masked): a mask would move with it.
-  await page.addStyleTag({ content: '[data-testid="caret"] { visibility: hidden !important; }' });
+  await page.addStyleTag({ content: STILL });
   const canvas = page.locator('canvas').first();
   const shot = () => canvas.screenshot();
   const painter = page.locator('[data-command="table.borderPainter"]').first();
@@ -1340,7 +1344,7 @@ test('Borders and shading has a page border tab', async ({ page }) => {
   await page.getByTestId('new-document').click();
   await expect(page.getByTestId('caret')).toBeVisible();
   await page.keyboard.insertText('Page with a border');
-  await page.addStyleTag({ content: '[data-testid="caret"] { visibility: hidden !important; }' });
+  await page.addStyleTag({ content: STILL });
   const canvas = page.locator('canvas').first();
   const before = await canvas.screenshot();
   await page.getByTestId('paragraph-borders').click();
@@ -1647,7 +1651,7 @@ test('Arrange menus wrap, rotate and align the picture', async ({ page }) => {
     join(dirname(fileURLToPath(import.meta.url)), '../../../assets/templates/doc/bao-cao.png'),
   );
   await expect(page.getByRole('tab', { name: 'Picture Format', exact: true })).toBeVisible();
-  await page.addStyleTag({ content: '[data-testid="caret"] { visibility: hidden !important; }' });
+  await page.addStyleTag({ content: STILL });
   const canvas = page.locator('canvas').first();
   const shot = () => canvas.screenshot();
   const changes = async (group: string, menu: string, entry: string) => {
@@ -1886,7 +1890,7 @@ test('Shapes and text box are drawn on the page', async ({ page }) => {
   await page.getByTestId('new-document').click();
   await expect(page.getByTestId('caret')).toBeVisible();
   await page.keyboard.insertText('Before the shapes.');
-  await page.addStyleTag({ content: '[data-testid="caret"] { visibility: hidden !important; }' });
+  await page.addStyleTag({ content: STILL });
   const canvas = page.locator('canvas').first();
   const shot = () => canvas.screenshot();
   const insertTab = page.getByRole('tab', { name: 'Insert', exact: true });
@@ -1931,7 +1935,7 @@ test('Shape format fills, outlines and changes the shape', async ({ page }) => {
   await page.goto('/doc');
   await page.getByTestId('new-document').click();
   await expect(page.getByTestId('caret')).toBeVisible();
-  await page.addStyleTag({ content: '[data-testid="caret"] { visibility: hidden !important; }' });
+  await page.addStyleTag({ content: STILL });
   const canvas = page.locator('canvas').first();
   const shot = () => canvas.screenshot();
   await page.getByRole('tab', { name: 'Insert', exact: true }).click();
@@ -1977,7 +1981,7 @@ test('Dragging a shape moves and resizes it', async ({ page }) => {
   await page.goto('/doc');
   await page.getByTestId('new-document').click();
   await expect(page.getByTestId('caret')).toBeVisible();
-  await page.addStyleTag({ content: '[data-testid="caret"] { visibility: hidden !important; }' });
+  await page.addStyleTag({ content: STILL });
   const canvas = page.locator('canvas').first();
   const shot = () => canvas.screenshot();
   await page.getByRole('tab', { name: 'Insert', exact: true }).click();
@@ -2008,7 +2012,7 @@ test('WordArt inserts styled text that typing replaces', async ({ page }) => {
   await page.goto('/doc');
   await page.getByTestId('new-document').click();
   await expect(page.getByTestId('caret')).toBeVisible();
-  await page.addStyleTag({ content: '[data-testid="caret"] { visibility: hidden !important; }' });
+  await page.addStyleTag({ content: STILL });
   const canvas = page.locator('canvas').first();
   const shot = () => canvas.screenshot();
   const empty = await shot();
@@ -2041,7 +2045,7 @@ test('Built-in text boxes insert with placeholder text', async ({ page }) => {
   await page.goto('/doc');
   await page.getByTestId('new-document').click();
   await expect(page.getByTestId('caret')).toBeVisible();
-  await page.addStyleTag({ content: '[data-testid="caret"] { visibility: hidden !important; }' });
+  await page.addStyleTag({ content: STILL });
   const canvas = page.locator('canvas').first();
   const shot = () => canvas.screenshot();
   const empty = await shot();
@@ -2071,7 +2075,7 @@ test('Draw table makes a table and splits its cell', async ({ page }) => {
   await page.goto('/doc');
   await page.getByTestId('new-document').click();
   await expect(page.getByTestId('caret')).toBeVisible();
-  await page.addStyleTag({ content: '[data-testid="caret"] { visibility: hidden !important; }' });
+  await page.addStyleTag({ content: STILL });
   await page.getByRole('tab', { name: 'Insert', exact: true }).click();
   await (await docCommand(page, 'table.draw')).click();
   // A 216 × 40 pt box from the start of the text area (85, 72) pt.

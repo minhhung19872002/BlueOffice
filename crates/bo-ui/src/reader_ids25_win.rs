@@ -16,6 +16,8 @@ use std::path::{Path, PathBuf};
 
 #[path = "reader_newid26_win.rs"]
 mod newid26;
+#[path = "reader_sigs31_win.rs"]
+mod sigs31;
 
 /// Green, amber and red status marks of the signatures.
 pub(crate) const SIG_VALID: Rgba = Rgba(0x2E, 0x7D, 0x32, 255);
@@ -76,6 +78,8 @@ pub(super) enum Dlg {
     Rename28,
     /// A custom entry of Properties (round 28).
     Custom28,
+    /// Fill & Sign › Manage Signatures (round 31).
+    Sigs31,
 }
 
 /// One checked signature.
@@ -1000,6 +1004,16 @@ impl ReaderWindow {
             return;
         };
         let what = what.clone();
+        if matches!(what, Dlg::Sigs31) {
+            let form = self.ids25.dlg.last().map(|d| d.0.clone());
+            if id == "cancel" {
+                self.pop25();
+            }
+            if let Some(f) = form {
+                self.sigs_button31(id, &f);
+            }
+            return;
+        }
         if id == "cancel" {
             self.pop25();
             // "No" to one of several certificates goes on to the next.
@@ -1832,6 +1846,7 @@ impl ReaderWindow {
         for (k, (f, _)) in self.ids25.dlg.iter_mut().enumerate() {
             f.paint(p, win, scale, caret && k + 1 == n);
         }
+        self.paint_sigs31(p);
     }
 
     /// The front dialog, for tests.

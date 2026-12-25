@@ -16,6 +16,8 @@ use std::collections::HashMap;
 // Handles of the selected comment (round 10).
 #[path = "reader_handles10_win.rs"]
 mod handles;
+#[path = "reader_marks31_win.rs"]
+pub(crate) mod marks31;
 pub(crate) use handles::resized_box;
 // Typing in a note (round 28).
 #[path = "reader_note28_win.rs"]
@@ -127,6 +129,10 @@ pub(crate) struct Ten {
     read_at: String,
     /// A handle of the selected comment being dragged, and Shift on the pointer.
     handle: Option<handles::HandleDrag>,
+    /// An end of the selected text markup being dragged (round 31).
+    mark31: Option<marks31::MarkDrag>,
+    /// Page of the text just marked, until BlueEditor has selected the comment.
+    marked31: Option<usize>,
     shift: bool,
 }
 
@@ -449,6 +455,9 @@ impl ReaderWindow {
         // A double click opens the comment's note instead of dragging it.
         let opens = matches!(input, Input::Press { count, .. } if *count >= 2);
         if !over_note && reader && !opens {
+            if let Some(r) = self.route_marks31(input) {
+                return Some(r);
+            }
             if let Some(r) = self.route_handles10(input) {
                 return Some(r);
             }

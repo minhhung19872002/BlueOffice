@@ -339,7 +339,7 @@ pub enum ReaderRequest {
         bytes: Vec<u8>,
     },
     /// Show the driver settings of this printer (the Print dialog's Properties); the host
-    /// keeps them for printing and passes the paper back ([`ReaderWindow::set_print_paper`]).
+    /// keeps them for printing and passes the paper back ([`ReaderWindow::set_print_answer`]).
     PrinterProperties(String),
     /// Read text aloud (View > Read) at a rate from −10 to 10, replacing what is being read.
     Speak {
@@ -602,6 +602,7 @@ enum Drag {
     VBar { offset: f32 },
     HBar { offset: f32 },
     PanelBar { offset: f32 },
+    PanelSide { offset: f32 },
     Slider,
 }
 
@@ -2357,7 +2358,9 @@ impl ReaderWindow {
                 self.vbar_to(y, offset);
                 true
             }
-            Some(Drag::HBar { .. } | Drag::PanelBar { .. }) => self.drag_bars30(x, y),
+            Some(Drag::HBar { .. } | Drag::PanelBar { .. } | Drag::PanelSide { .. }) => {
+                self.drag_bars30(x, y)
+            }
             Some(Drag::Slider) => {
                 self.slider_to(x);
                 true
@@ -2439,6 +2442,7 @@ impl ReaderWindow {
         let text = t.view.selected_text().unwrap_or_default();
         let color = self.markup_look21(kind).0;
         self.add_annot(kind, page, rects, color, text);
+        self.select_new11(page);
         if let Some(t) = self.tabs.get_mut(self.active) {
             t.view.set_selection(None);
         }
@@ -2720,7 +2724,7 @@ impl ReaderWindow {
             return;
         };
         let same = !t.view.hits().is_empty();
-        if same && t.view.current_hit().is_some() && self.status.starts_with(&q) {
+        if same && t.view.current_hit().is_some() && self.r15.found31 == q {
             t.view.next_hit(forward);
         } else {
             // The first hit after the current page shows at once; the rest of a long document
@@ -2730,23 +2734,19 @@ impl ReaderWindow {
         self.search_status();
     }
 
-    /// Status of the search box's query: hit k / n (with the pages read while searching).
+    /// Status of the search box's query: the pages read while nothing is found yet, or that
+    /// there is nothing. The hit is marked on the page; how many there are is not told here
+    /// (as in the reference, round 31), only in the search pane.
     fn search_status(&mut self) {
         let q = self.search_text.clone();
+        self.r15.found31.clone_from(&q);
         let Some(t) = self.tabs.get(self.active) else {
             return;
         };
-        let n = t.view.hits().len();
-        let cur = t.view.current_hit().map_or(0, |c| c + 1);
-        let progress = t
-            .view
-            .search_progress()
-            .map(|(done, all)| format!(" ({done} / {all})"))
-            .unwrap_or_default();
-        self.status = if n == 0 && progress.is_empty() {
-            format!("{q}: {}", self.strings.get("pdfReader.noMatches"))
-        } else {
-            format!("{q}: {cur} / {n}{progress}")
+        self.status = match t.view.search_progress() {
+            _ if !t.view.hits().is_empty() => String::new(),
+            Some((done, all)) => format!("{q}: {done} / {all}"),
+            None => format!("{q}: {}", self.strings.get("pdfReader.noMatches")),
         };
     }
 
@@ -2947,10 +2947,18 @@ impl ReaderWindow {
             "win.close" => self.requests.push(ReaderRequest::Window(Request::Close)),
             "tool.hand" => self.tool = Tool::Hand,
             "tool.select" => self.tool = Tool::Select,
-            "tool.highlight" => self.tool = Tool::Markup(AnnotKind::Highlight),
-            "tool.underline" => self.tool = Tool::Markup(AnnotKind::Underline),
-            "tool.strikeout" => self.tool = Tool::Markup(AnnotKind::StrikeOut),
-            "tool.squiggly" => self.tool = Tool::Markup(AnnotKind::Squiggly),
+            "tool.highlight" | "tool.underline" | "tool.strikeout" | "tool.squiggly" => {
+                let kind = match cmd {
+                    "tool.underline" => AnnotKind::Underline,
+                    "tool.strikeout" => AnnotKind::StrikeOut,
+                    "tool.squiggly" => AnnotKind::Squiggly,
+                    _ => AnnotKind::Highlight,
+                };
+                // Selected text is marked at once and the tool stays (round 31).
+                if !self.mark_selected31(kind) {
+                    self.tool = Tool::Markup(kind);
+                }
+            }
             "tool.note" => self.tool = Tool::Note,
             "tool.textbox" => self.tool = Tool::TextBox,
             "tool.rectangle" => self.tool = Tool::Rectangle,
@@ -4228,7 +4236,14 @@ impl ReaderWindow {
             }
         }
         p.pop_clip();
-        self.paint_panel_bar30(p, list_top, y - first + self.px(8.0));
+        // The bar below wide titles hides lines too.
+        let foot = if panel == Panel::Bookmarks {
+            self.sideways_h31()
+        } else {
+            0.0
+        };
+        self.paint_panel_bar30(p, list_top, y - first + self.px(8.0) + foot);
+        self.paint_sideways31(p, panel);
     }
 
     fn paint_doc(&self, p: &mut dyn Painter) {

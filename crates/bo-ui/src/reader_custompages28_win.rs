@@ -498,7 +498,13 @@ impl ReaderWindow {
                     };
                     all.iter().find(|c| c.id == id).cloned()
                 };
-                POPULAR.iter().filter_map(find).collect()
+                // The reader's list has neither Print nor Redo (reference, round 31).
+                let editor = self.profile.is_some();
+                POPULAR
+                    .iter()
+                    .filter(|id| editor || !matches!(**id, "file.print" | "edit.redo"))
+                    .filter_map(find)
+                    .collect()
             }
             1 => {
                 let on = |c: &Cmd28| {

@@ -284,3 +284,37 @@ test('Create Link lets text continue in an empty text box', async ({ page }) => 
   await link.click();
   await expect(link).toHaveText(/Create Link/);
 });
+
+test('Home: Cut and Copy need a selection, the colour buttons repeat the last colour', async ({
+  page,
+}) => {
+  await newDocument(page);
+  await page.keyboard.insertText('One two');
+  const cut = page.locator('[data-command="edit.cut"]').first();
+  const copy = page.locator('[data-command="edit.copy"]').first();
+  await expect(cut).toHaveAttribute('aria-disabled', 'true');
+  await expect(copy).toHaveAttribute('aria-disabled', 'true');
+  await page.keyboard.press('Control+Shift+ArrowLeft');
+  await expect(cut).toHaveAttribute('aria-disabled', 'false');
+  // The button itself applies its colour (yellow at first), without opening the palette.
+  await page.getByTestId('highlight-color-apply').click();
+  await expect(page.getByTestId('highlight-color-panel')).toHaveCount(0);
+  await page.getByTestId('highlight-color').click();
+  await expect(
+    page.getByTestId('highlight-color-panel').locator('[data-color="FFFF00"]'),
+  ).toHaveAttribute('aria-pressed', 'true');
+  await page.getByTestId('highlight-color-panel').locator('[data-color="00FF00"]').click();
+  // Another word gets the colour picked last.
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Control+Shift+ArrowRight');
+  await page.getByTestId('highlight-color-apply').click();
+  await page.getByTestId('highlight-color').click();
+  await expect(
+    page.getByTestId('highlight-color-panel').locator('[data-color="00FF00"]'),
+  ).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Escape');
+  // The size list shows every size and applies the one clicked.
+  await page.getByTestId('font-size-list').click();
+  await page.getByTestId('font-size-list-panel').locator('[data-size="20"]').click();
+  await expect(page.getByTestId('font-size')).toHaveValue('20');
+});

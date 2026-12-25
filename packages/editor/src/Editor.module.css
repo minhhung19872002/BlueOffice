@@ -374,8 +374,72 @@
   width: 128px;
 }
 
+.fontSizeBox {
+  position: relative;
+  display: inline-flex;
+}
+
+.fontSizeArrow {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 24px;
+  height: 100%;
+  padding: 0;
+  justify-content: center;
+}
+
+.fontSizeList {
+  display: flex;
+  flex-direction: column;
+  min-width: 56px;
+}
+
+.fontSizeList button {
+  all: unset;
+  box-sizing: border-box;
+  min-height: 24px;
+  padding: 3px 10px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.fontSizeList button:hover,
+.fontSizeList button:focus-visible {
+  background: var(--bo-hover);
+}
+
+.fontSizeList button[aria-pressed='true'] {
+  background: var(--bo-active);
+}
+
+.colorApply {
+  all: unset;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  min-height: 24px;
+  border-radius: var(--bo-radius);
+  cursor: pointer;
+}
+
+.colorApply:hover:not([aria-disabled='true']) {
+  background: var(--bo-hover);
+}
+
+.colorApply:focus-visible {
+  outline: 2px solid var(--bo-accent);
+}
+
+.colorApply[aria-disabled='true'] {
+  opacity: 0.4;
+  cursor: default;
+}
+
 .fontSize {
-  width: 48px;
+  width: 56px;
   height: 22px;
   margin-left: 4px;
   padding: 0 4px;

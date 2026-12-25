@@ -265,8 +265,12 @@ describe('status bar controls', () => {
     );
     const slider = screen.getByRole('slider', { name: 'Zoom' }) as HTMLInputElement;
     expect(slider.value).toBe('100');
-    expect(slider.min).toBe('50');
+    // 100 % is in the middle, whatever the range is.
+    expect(slider.min).toBe('0');
     expect(slider.max).toBe('200');
+    expect(slider.getAttribute('aria-valuetext')).toBe('100%');
+    fireEvent.change(slider, { target: { value: '50' } });
+    expect(onZoom).toHaveBeenLastCalledWith(0.75);
     fireEvent.change(slider, { target: { value: '150' } });
     expect(onZoom).toHaveBeenLastCalledWith(1.5);
     fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));

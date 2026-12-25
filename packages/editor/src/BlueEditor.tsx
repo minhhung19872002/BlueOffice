@@ -4995,6 +4995,16 @@ function EditorInner({
     };
   };
   const s = (id: string, key: string, icon: ReactNode) => item(id, key, icon, 'small');
+  const something =
+    !!state.edit &&
+    (state.edit.selection.anchor.p !== state.edit.selection.focus.p ||
+      state.edit.selection.anchor.o !== state.edit.selection.focus.o ||
+      state.edit.rects.length > 0 ||
+      !!state.edit.drawing);
+  const withSelection = (i: RibbonItem): RibbonItem => ({
+    ...i,
+    enabled: i.enabled !== false && something,
+  });
   /** A small button that shows its name while the group has room. */
   const sl = (id: string, key: string, icon: ReactNode) => ({
     ...s(id, key, icon),
@@ -5696,8 +5706,9 @@ function EditorInner({
                 ),
               ],
             },
-            s('edit.cut', 'commands.edit.cut', <Scissors size={SMALL} />),
-            s('edit.copy', 'commands.edit.copy', <Copy size={SMALL} />),
+            // Greyed without a selection; the shortcuts stay with the document.
+            withSelection(s('edit.cut', 'commands.edit.cut', <Scissors size={SMALL} />)),
+            withSelection(s('edit.copy', 'commands.edit.copy', <Copy size={SMALL} />)),
             s('format.painter', 'commands.format.painter', <Paintbrush size={SMALL} />),
           ],
         },
@@ -8385,7 +8396,7 @@ function EditorInner({
           }
           right={
             <>
-              <span data-testid="status-engine">
+              <span data-testid="status-engine" hidden={!statusBar.shown('engine')}>
                 {t('status.engine', {
                   backend: platform.engine.backend === 'wasm' ? 'WASM' : 'native',
                 })}

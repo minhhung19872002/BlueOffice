@@ -7,7 +7,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BibliographyPanel, CitationPanel } from '../src/CitationMenus';
 import { DocSelectionPane, groupable } from '../src/DocSelectionPane';
 import { EquationMenuPanel, SymbolMenuPanel } from '../src/InsertMenus';
-import { ARTISTIC_EFFECTS, ArtisticPanel, PictureSize, PositionPanel } from '../src/PictureFormat';
+import {
+  ARTISTIC_EFFECTS,
+  ArtisticPanel,
+  ObjectsSize,
+  PictureSize,
+  PositionPanel,
+} from '../src/PictureFormat';
 
 afterEach(cleanup);
 const i18n = createI18n('en-US');
@@ -63,6 +69,26 @@ describe('Picture Format menus', () => {
     fireEvent.change(box, { target: { value: '4' } });
     fireEvent.keyDown(box, { key: 'Enter' });
     expect(onResize).toHaveBeenCalledWith(288, 144);
+  });
+
+  it('several objects: a size they do not share is empty until one is typed', () => {
+    const onSide = vi.fn();
+    const sizes = [
+      { w: 144, h: 72 },
+      { w: 144, h: 36 },
+    ];
+    wrap(<ObjectsSize sizes={sizes} language="en-US" onSide={onSide} />);
+    const [w, h] = ['layout-pictureWidth', 'layout-pictureHeight'].map(
+      (id) => screen.getByTestId(id) as HTMLInputElement,
+    ) as [HTMLInputElement, HTMLInputElement];
+    expect([w.value, h.value]).toEqual(['2', '']);
+    // An empty box is empty: no unit alone in it.
+    expect([w, h].map((x) => x.nextElementSibling?.textContent)).toEqual(['"', '']);
+    fireEvent.blur(h);
+    expect(onSide).not.toHaveBeenCalled();
+    fireEvent.change(h, { target: { value: '1' } });
+    fireEvent.keyDown(h, { key: 'Enter' });
+    expect(onSide).toHaveBeenCalledWith('h', 72);
   });
 
   it('the arrows inside the box step the size; a box without an object does nothing', () => {

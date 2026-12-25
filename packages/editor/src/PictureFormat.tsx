@@ -217,3 +217,42 @@ export function PictureSize({
     </div>
   );
 }
+
+/** Size of several objects: a side they do not share is empty, a typed one is for all of them. */
+export function ObjectsSize({
+  sizes,
+  language,
+  onSide,
+}: {
+  /** Points. */
+  sizes: readonly { w: number; h: number }[];
+  language: string;
+  onSide: (side: 'w' | 'h', points: number) => void;
+}) {
+  const { t } = useTranslation();
+  const u = lengthUnit(language);
+  const box = (id: 'pictureHeight' | 'pictureWidth', key: 'height' | 'width', side: 'w' | 'h') => {
+    const [first, ...rest] = sizes.map((s) => s[side]);
+    const same = first !== undefined && rest.every((v) => Math.abs(v - first) < 0.05);
+    return (
+      <Field
+        id={id}
+        label={t(`docRibbon.${key}`)}
+        twips={same ? first * 20 : null}
+        per={u.per}
+        suffix={u.label}
+        step={u.step}
+        min={0.05}
+        disabled={false}
+        iconOnly
+        onCommit={(twips) => onSide(side, twips / 20)}
+      />
+    );
+  };
+  return (
+    <div className={editorStyles.layoutColumn}>
+      {box('pictureHeight', 'height', 'h')}
+      {box('pictureWidth', 'width', 'w')}
+    </div>
+  );
+}

@@ -1,6 +1,15 @@
 import { SheetA11y } from './SheetA11y';
 import { ALIGN_COMMANDS, ORDER_COMMANDS, TURN_COMMANDS, useFrameLayers } from './arrange';
-import { ShapeDrawing, useShapeSelection } from './shapes';
+import {
+  ShapeDrawing,
+  drawingOf,
+  idOf,
+  idsOf,
+  objectsOf,
+  useShapeSelection,
+  type ObjectId,
+} from './shapes';
+import { LastCopy } from './lastCopy';
 import {
   registerShapeFormat,
   shapeLabel,
@@ -57,8 +66,10 @@ import type {
   Rejection,
   Rgba,
   SheetCommand,
+  SheetDrawing,
   SheetHit,
   SheetHost,
+  SheetObjects,
   SheetRange,
   SheetThreadInfo,
   SheetView,
@@ -651,6 +662,10 @@ export interface SheetEditorState {
   shape: number | null;
   /** All of them. */
   shapes: readonly number[];
+  /** Every selected object over the cells, charts too (`ObjectId`). */
+  picks: readonly ObjectId[];
+  /** None of them is a chart or a group with one. */
+  objectsTurn: boolean;
   /** The only selected object takes text. */
   shapeTyping: boolean;
   /** A group of objects is selected. */
@@ -756,6 +771,7 @@ const nowMs = () => Date.now();
 
 const toRange = (r: Range): SheetRange => ({ r0: r.r0, c0: r.c0, r1: r.r1, c1: r.c1 });
 /** No object selected (one array, so effects do not run again). */
+const NO_OBJECTS: readonly SheetDrawing[] = [];
 const NO_SHAPES: number[] = [];
 
 const norm = (s: string) => s.replace(/\r\n?/g, '\n').replace(/\n$/, '');
@@ -897,13 +913,10 @@ type Drag =
   /** Dragging the selection by its border (Ctrl: copy). */
   | { kind: 'move'; source: Range; start: CellPos; to: Range | null }
   | { kind: 'resize'; rows: boolean; index: number; start: number; size: number }
-  /** Moving (or, with 
-esize, sizing) a chart: anchors in cells. */
+  /** Moving (or, with `resize`, sizing) a diagram, slicer or timeline: anchors in cells. */
   | {
-      kind: 'chart';
-      /** A SmartArt diagram instead of a chart (CORE-SMART-005). */
-      smart?: boolean;
-      /** A slicer or timeline frame instead of a chart. */
+      kind: 'frame';
+      /** The frame of a slicer or timeline, else a SmartArt diagram (CORE-SMART-005). */
       frame?: 'slicer' | 'timeline';
       index: number;
       resize: boolean;
@@ -1074,10 +1087,9 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
   /** Format painter kept on after a double click; when it was turned on. */
   const [painterKeep, setPainterKeep] = useState({ sticky: false, at: 0 });
   const [fillRect, setFillRect] = useState<Rect | null>(null);
-  /** Selected chart: its anchors and on-screen box (px). */
+  /** What the selected chart has. */
   const [chartInfo, setChartInfo] = useState<ChartInfo | null>(null);
-  const [chartBox, setChartBox] = useState<Rect | null>(null);
-  const chartTarget = useRef<{ from: [number, number]; to: [number, number] } | null>(null);
+  const frameTarget = useRef<{ from: [number, number]; to: [number, number] } | null>(null);
   const [guide, setGuide] = useState<{ x?: number; y?: number } | null>(null);
   /** Size tip shown while a column / row boundary is dragged (CSS px in the grid). */
   const [sizeTip, setSizeTip] = useState<{ x: number; y: number; text: string } | null>(null);
@@ -1088,30 +1100,35 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
   const [grid, setGrid] = useState<{ g: GridGeometry; scale: number } | null>(null);
   const overlayRef = useRef<HTMLCanvasElement>(null);
   const [cursor, setCursor] = useState('cell');
-  const [chart, setChart] = useState<number | null>(null);
   /** The Format chart pane (CORE-CHART-005). */
   const [chartFormatOpen, setChartFormatOpen] = useState(false);
   /** Selected SmartArt diagram, its anchors and on-screen box (px) (CORE-SMART-005). */
   const [smartArt, setSmartArt] = useState<number | null>(null);
   const [smartInfo, setSmartInfo] = useState<SheetSmartArtInfo | null>(null);
-  /** Selected pictures, shapes and groups; they belong to one sheet of one opened file. */
+  /** Selected pictures, shapes, groups and charts; they belong to one sheet of one opened file. */
   const [shapeAt, setShapeAt] = useState<{ key: string; list: number[] } | null>(null);
   const shapeKey = `${loadSeq}:${sheet}`;
   /** Every selected object, the last clicked one last. */
-  const shapes = shapeAt?.key === shapeKey ? shapeAt.list : NO_SHAPES;
+  const picks = shapeAt?.key === shapeKey ? shapeAt.list : NO_SHAPES;
+  const object = picks.at(-1) ?? null;
+  const { indexes: shapes, charts } = useMemo(() => objectsOf(picks), [picks]);
   const shape = shapes.at(-1) ?? null;
+  /** The chart that is selected alone: its tabs, panes and buttons are there. */
+  const chart = picks.length === 1 ? (charts[0] ?? null) : null;
   /** The cells are selected, not a chart or another object over them. */
-  const cellsPicked = chart === null && smartArt === null && shape === null;
+  const cellsPicked = smartArt === null && object === null;
   const selectShapes = useCallback(
-    (list: number[]) => setShapeAt(list.length ? { key: shapeKey, list } : null),
+    (list: ObjectId[]) => setShapeAt(list.length ? { key: shapeKey, list } : null),
     [shapeKey],
   );
+  /** Selects a chart of the sheet alone. */
+  const selectChart = useCallback((index: number) => selectShapes([~index]), [selectShapes]);
   /** Typing into the selected shape. */
   const shapeText = useRef<ShapeTextHandle>(null);
   /** The object whose text is to be opened (its key and place). */
   const [shapeOpen, setShapeOpen] = useState<string | null>(null);
   /** Copied objects, and the text put on the clipboard for them. */
-  const [shapeClip, setShapeClip] = useState<{ data: string; text: string } | null>(null);
+  const [copied] = useState(() => new LastCopy());
   const clearShape = useCallback(() => setShapeAt(null), []);
   const [smartBox, setSmartBox] = useState<Rect | null>(null);
   const [smartArtDialog, setSmartArtDialog] = useState<{
@@ -1295,9 +1312,9 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       setSheet(0);
       setSelection(single({ row: 0, col: 0 }));
       setScroll({ x: 0, y: 0 });
-      setChart(null);
       setPainter(null);
       setLastCopy(null);
+      copied.setCells(null);
       setExtra([]);
       setMacroBanner(!!wb.macros);
       setLoadSeq((n) => n + 1);
@@ -1305,7 +1322,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       setStatus('');
       platform.window.setTitle(`${name} — ${t('app.sheet')}`);
     },
-    [platform, t, cellImages],
+    [platform, t, cellImages, copied],
   );
 
   /**
@@ -1807,28 +1824,19 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     };
   }, [host, info, sheet, selection.active, revision]);
 
-  // Selected chart: anchors and selection box.
+  // What the selected chart has: its type, elements and data.
   useEffect(() => {
     if (!host || chart === null) return;
     let cancelled = false;
     void (async () => {
       const list = await host.exec<ChartInfo[]>({ cmd: 'charts', sheet });
       const c = list?.[chart];
-      if (cancelled) return;
-      // The chart is gone (undo of its insertion, deleted by a collaborator): unselect.
-      if (!c) {
-        setChart(null);
-        return;
-      }
-      const r = await host.rangeRect(view, c.from[0], c.from[1], c.to[0] - 1, c.to[1] - 1);
-      if (cancelled) return;
-      setChartInfo(c);
-      setChartBox(px(r));
+      if (!cancelled && c) setChartInfo(c);
     })().catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [host, chart, sheet, view, px, revision]);
+  }, [host, chart, sheet, revision]);
 
   // Selected SmartArt: anchors and selection box.
   useEffect(() => {
@@ -2066,10 +2074,11 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     view,
     scale,
     revision,
-    selected: shapes,
+    selected: picks,
     onSelect: selectShapes,
     exec,
     label: t('sheetEditor.shape'),
+    chartLabel: (i) => t('sheetEditor.objects.chart', { n: i + 1 }),
   });
   const shapeTyping = shapeSel.takesText;
   const shapeTextShown = shape !== null && shapeTyping && !!shapeSel.box;
@@ -2080,11 +2089,14 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
   }, [shape, shapeTextShown, focusInput]);
   const shapeGroup = shapeSel.group;
   const shapeObjects = shapeSel.objects;
+  const chartBox = chart !== null ? shapeSel.box : null;
   const shapeKinds = useMemo(() => {
     const pictures = shapeObjects.filter((o) => o.object === 'picture').length;
     const text = shapeObjects.filter((o) => o.takesText).length;
-    return { pictures, shapes: shapeObjects.length - pictures, text };
+    const drawn = shapeObjects.filter((o) => o.kind === 'shapeGroup').length;
+    return { pictures, shapes: drawn - pictures, text };
   }, [shapeObjects]);
+  const objectsTurn = shapeObjects.every((o) => o.kind === 'shapeGroup' && o.turns !== false);
   /** The shape the next drag over the cells draws. */
   const [shapeArmed, setShapeArmed] = useState<string | null>(null);
   const [shapePane, setShapePane] = useState(false);
@@ -2791,11 +2803,10 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     (s: Selection) => {
       setSelection(s);
       setExtra([]);
-      setChart(null);
       clearShape();
       void reveal(s);
     },
-    [reveal, setChart, clearShape],
+    [reveal, clearShape],
   );
 
   // The latest `select` (it changes with the scroll position), the cell editor and whether a
@@ -3049,16 +3060,16 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     }
   }, [host, allRanges, info, sheet, refreshInfo]);
 
-  const copy = useCallback(
+  const copyNow = useCallback(
     async (cut: boolean) => {
       if (!host) return;
-      if (shapes.length) {
+      if (picks.length) {
         const res = await exec<{ data: string; text: string }>(
-          { cmd: 'copyShapes', sheet, indexes: shapes, cut },
+          { cmd: 'copyShapes', sheet, ...objectsOf(picks), cut },
           cut,
         );
         if (!res) return;
-        setShapeClip(res);
+        copied.setShapes(res);
         setLastCopy(null);
         setCopyMark(null);
         if (cut) clearShape();
@@ -3066,7 +3077,6 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         setStatus(cut ? t('sheetEditor.cutDone') : t('sheetEditor.copied'));
         return;
       }
-      setShapeClip(null);
       const r = rangeOf(selection);
       if (cellsOf(r) > 1_000_000) return;
       const res = await host.exec<{ text: string }>({
@@ -3076,6 +3086,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         cut,
       });
       const text = res?.text ?? '';
+      copied.setCells(text);
       setLastCopy(text);
       setLastCut(cut);
       setCopyMark({ sheet, range: r, cut });
@@ -3083,8 +3094,9 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       await platform.clipboard.writeText(text);
       setStatus(cut ? t('sheetEditor.cutDone') : t('sheetEditor.copied'));
     },
-    [host, selection, sheet, platform, t, shapes, exec, clearShape],
+    [host, selection, sheet, platform, t, picks, exec, clearShape, copied],
   );
+  const copy = useCallback((cut: boolean) => copied.track(copyNow(cut)), [copied, copyNow]);
 
   const internalPaste = useCallback(
     async (mode: PasteMode, transpose: boolean, skipBlanks: boolean): Promise<boolean> => {
@@ -3180,21 +3192,22 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
 
   const paste = useCallback(async () => {
     if (!host) return;
+    const { shapes: shapeClip, cells: lastCells } = await copied.settled();
     const text = await platform.clipboard.readText();
     if (shapeClip && norm(text) === norm(shapeClip.text)) {
       // Copied objects: beside the selected one, else at the active cell.
       const { row, col } = selection.active;
-      const res = await exec<{ indexes: number[] }>({
+      const res = await exec<SheetObjects>({
         cmd: 'pasteShapes',
         sheet,
         data: shapeClip.data,
-        ...(shapes.length ? {} : { at: [row, col] }),
+        ...(picks.length ? {} : { at: [row, col] }),
       });
-      if (res) selectShapes(res.indexes);
+      if (res) selectShapes(idsOf(res));
       return;
     }
     // Our own copy: paste the cell records (formats, adjusted formulas).
-    if (lastCopy !== null && norm(text) === norm(lastCopy)) {
+    if (lastCells !== null && norm(text) === norm(lastCells)) {
       if (await ownPaste()) return;
     }
     const rows = parseTsv(text);
@@ -3205,19 +3218,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     const lastCol = r.c0 + Math.max(...rows.map((x) => x.length)) - 1;
     setSelection(span({ row: r.r0, col: r.c0 }, { row: lastRow, col: lastCol }));
     await refreshInfo();
-  }, [
-    host,
-    platform,
-    selection,
-    sheet,
-    refreshInfo,
-    ownPaste,
-    lastCopy,
-    shapeClip,
-    shapes,
-    exec,
-    selectShapes,
-  ]);
+  }, [host, platform, selection, sheet, refreshInfo, ownPaste, picks, exec, selectShapes, copied]);
 
   /** Enter with copied cells marked: paste them once and end the mark. */
   const enterPaste = useCallback(async () => {
@@ -3755,18 +3756,13 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     add(
       'edit.clear',
       async (s) => {
-        if (s.chart !== null) {
-          await exec({ cmd: 'deleteChart', sheet: s.sheet, index: s.chart });
-          setChart(null);
-          return;
-        }
         if (s.smartArt !== null) {
           await exec({ cmd: 'deleteSmartArt', sheet: s.sheet, index: s.smartArt });
           setSmartArt(null);
           return;
         }
-        if (s.shape !== null) {
-          await exec({ cmd: 'copyShapes', sheet: s.sheet, indexes: s.shapes, cut: true });
+        if (s.picks.length) {
+          await exec({ cmd: 'deleteObjects', sheet: s.sheet, ...objectsOf(s.picks) });
           clearShape();
           return;
         }
@@ -3790,17 +3786,17 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     add(
       'edit.fillDown',
       async (s) => {
-        if (!s.shapes.length) {
+        if (!s.picks.length) {
           await exec({ cmd: 'fillDir', sheet: s.sheet, range: rng(s), dir: 'down' });
           return;
         }
         // Ctrl+D on objects: copies of them.
-        const r = await exec<{ indexes: number[] }>({
+        const r = await exec<SheetObjects>({
           cmd: 'duplicateShapes',
           sheet: s.sheet,
-          indexes: s.shapes,
+          ...objectsOf(s.picks),
         });
-        if (r) selectShapes(r.indexes);
+        if (r) selectShapes(idsOf(r));
       },
       {
         shortcut: 'Ctrl+D',
@@ -4162,7 +4158,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         if (sheets[i]?.hidden) continue;
         setSheet(i);
         setSelection(single({ row: 0, col: 0 }));
-        setChart(null);
+        clearShape();
         return;
       }
     };
@@ -4284,7 +4280,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
             kind,
             texts: layoutTexts(t),
           });
-          if (res) setChart(res.index);
+          if (res) selectChart(res.index);
         },
         has,
       );
@@ -4299,7 +4295,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
           kind: 'column',
           texts: layoutTexts(t),
         });
-        if (res) setChart(res.index);
+        if (res) selectChart(res.index);
       },
       { shortcut: 'Alt+F1', ...has },
     );
@@ -4457,13 +4453,9 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     // Arrange: the selected slicer, timeline, chart, SmartArt, picture or shape.
     const selectedDrawing = (s: SheetEditorState) =>
       frameSel ??
-      (s.chart !== null
-        ? { kind: 'chart' as const, index: s.chart }
-        : s.smartArt !== null
-          ? { kind: 'smartArt' as const, index: s.smartArt }
-          : s.shape !== null
-            ? { kind: 'shapeGroup' as const, index: s.shape }
-            : null);
+      (s.smartArt !== null
+        ? { kind: 'smartArt' as const, index: s.smartArt }
+        : drawingOf(s.picks.at(-1) ?? null));
     for (const [id, to] of Object.entries(ORDER_COMMANDS))
       add(
         id,
@@ -4484,24 +4476,30 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       add(
         id,
         async (s) => {
-          const r = await exec<{ indexes?: number[] }>(make(s));
-          if (r?.indexes) selectShapes(r.indexes);
+          const r = await exec<Partial<SheetObjects>>(make(s));
+          if (r?.indexes) selectShapes(idsOf({ ...r, indexes: r.indexes }));
         },
-        { isEnabled: (s) => s.shapes.length >= least && (extra?.(s) ?? true) },
+        { isEnabled: (s) => s.picks.length >= least && (extra?.(s) ?? true) },
       );
     for (const [id, to] of Object.entries(ALIGN_COMMANDS))
       objects(id, to.startsWith('distribute') ? 3 : 2, (s) => ({
         cmd: 'alignShapes',
         sheet: s.sheet,
-        indexes: s.shapes,
+        ...objectsOf(s.picks),
         to,
       }));
     for (const [id, turn] of Object.entries(TURN_COMMANDS))
-      objects(id, 1, (s) => ({ cmd: 'turnShapes', sheet: s.sheet, indexes: s.shapes, ...turn }));
+      objects(
+        id,
+        1,
+        (s) => ({ cmd: 'turnShapes', sheet: s.sheet, indexes: s.shapes, ...turn }),
+        // Neither a chart nor a group with one turns.
+        (s) => s.objectsTurn,
+      );
     objects('arrange.group', 2, (s) => ({
       cmd: 'groupShapes',
       sheet: s.sheet,
-      indexes: s.shapes,
+      ...objectsOf(s.picks),
     }));
     objects(
       'arrange.ungroup',
@@ -4789,7 +4787,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
           index: s.pivot,
         });
         if (done) {
-          setChart(done.index);
+          selectChart(done.index);
           setStatus(t('sheetEditor.pivot.chartInserted'));
         }
       },
@@ -4897,7 +4895,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       async (s) => {
         if (s.chart === null) return;
         await exec({ cmd: 'deleteChart', sheet: s.sheet, index: s.chart });
-        setChart(null);
+        clearShape();
       },
       { isEnabled: (s) => s.chart !== null },
     );
@@ -5353,6 +5351,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       });
     return reg;
   }, [
+    selectChart,
     trainingOpen,
     shapePane,
     shapePictures,
@@ -5525,6 +5524,8 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
             smartArt,
             shape,
             shapes,
+            picks,
+            objectsTurn,
             shapeTyping,
             shapeGroup,
             shapeKinds,
@@ -5550,6 +5551,8 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       smartArt,
       shape,
       shapes,
+      picks,
+      objectsTurn,
       shapeTyping,
       shapeGroup,
       shapeKinds,
@@ -6041,7 +6044,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       return;
     }
     // A selected picture or shape takes the arrow keys and Escape.
-    if (shape !== null && !e.altKey && !e.metaKey) {
+    if (object !== null && !e.altKey && !e.metaKey) {
       if (e.key === 'Escape') {
         clearShape();
         inputRef.current?.focus({ preventScroll: true });
@@ -6083,12 +6086,12 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       return;
     }
     // No other key goes to the cells behind a selected object.
-    if (shape !== null) {
+    if (object !== null) {
       if (e.key === 'Tab' || e.key === 'Enter' || e.key === 'Backspace') e.preventDefault();
       // Tab goes through the objects, back to front.
       if (e.key === 'Tab' && shapeSel.all.length) {
         const n = shapeSel.all.length;
-        const next = shapeSel.all.indexOf(shape) + (e.shiftKey ? n - 1 : 1);
+        const next = shapeSel.all.indexOf(object) + (e.shiftKey ? n - 1 : 1);
         selectShapes([shapeSel.all[next % n]!]);
       }
       if (e.key === 'Backspace') run('edit.clear');
@@ -6223,14 +6226,16 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         );
       sheetMenu.open({ ...at, context: 'columnHeader' });
     } else if (hit.kind === 'chart') {
-      setChart(hit.index);
-      sheetMenu.open({ ...at, context: 'chart' });
+      setSmartArt(null);
+      setFrameSel(null);
+      if (!picks.includes(~hit.index)) selectChart(hit.index);
+      const several = picks.length > 1 && picks.includes(~hit.index);
+      sheetMenu.open({ ...at, context: several ? 'shape' : 'chart' });
     } else if (hit.kind === 'shape') {
-      setChart(null);
       setSmartArt(null);
       setFrameSel(null);
       // A click on one of several selected objects keeps them.
-      if (!shapes.includes(hit.index)) selectShapes([hit.index]);
+      if (!picks.includes(hit.index)) selectShapes([hit.index]);
       sheetMenu.open({ ...at, context: 'shape' });
     }
   };
@@ -6247,7 +6252,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
   // Typing (including IME output) lands in the input and switches to edit mode.
   const onInput = (text: string, el?: HTMLTextAreaElement, inputType?: string) => {
     // A selected picture or line takes no text, and the cell behind it must not.
-    if (!edit && shape !== null) {
+    if (!edit && object !== null) {
       if (el) el.value = '';
       return;
     }
@@ -6347,7 +6352,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         ? { row: hit.row, col: hit.col }
         : { row: f.from[0], col: f.from[1] };
     drag.current = {
-      kind: 'chart',
+      kind: 'frame',
       frame,
       index: f.index,
       resize,
@@ -6385,7 +6390,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
   /** Whether a client point is on the border of the selection (drag to move it). */
   const onSelectionBorder = (e: { clientX: number; clientY: number }) => {
     const rect = canvasRef.current?.getBoundingClientRect();
-    if (!selRect || !rect || extra.length > 0 || chart !== null) return false;
+    if (!selRect || !rect || extra.length > 0 || object !== null) return false;
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
     const { x: l, y: t, w, h } = selRect;
@@ -6460,9 +6465,8 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     if (!host) return;
     const selection = before;
     const last = info?.sheets[sheet];
-    setChart(null);
     setSmartArt(null);
-    if (hit.kind !== 'shape') clearShape();
+    if (hit.kind !== 'shape' && hit.kind !== 'chart') clearShape();
     setFormSel(null);
     setFrameSel(null);
     const multi = (e.ctrlKey || e.metaKey) && !e.shiftKey;
@@ -6513,16 +6517,16 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       showSizeTip(e, rows, size);
     } else if (hit.kind === 'filterButton') {
       setFilterMenu({ col: hit.col, x: e.clientX, y: e.clientY + 4 });
-    } else if (hit.kind === 'shape') {
-      const { index } = hit;
-      const had = shapes.includes(index);
+    } else if (hit.kind === 'shape' || hit.kind === 'chart') {
+      const id = hit.kind === 'chart' ? ~hit.index : hit.index;
+      const had = picks.includes(id);
       if (e.ctrlKey || e.metaKey || e.shiftKey) {
         // Adds the object; a click on a selected one takes it away, a drag moves them all.
-        if (!had) selectShapes([...shapes, index]);
-        shapeSel.grab(e, index, () => had && selectShapes(shapes.filter((i) => i !== index)));
+        if (!had) selectShapes([...picks, id]);
+        shapeSel.grab(e, id, () => had && selectShapes(picks.filter((i) => i !== id)));
       } else {
-        if (!had) selectShapes([index]);
-        shapeSel.grab(e, index, () => had && shapes.length > 1 && selectShapes([index]));
+        if (!had) selectShapes([id]);
+        shapeSel.grab(e, id, () => had && picks.length > 1 && selectShapes([id]));
       }
       focusInput();
     } else if (hit.kind === 'smartArt') {
@@ -6553,27 +6557,12 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       }
       if (a) {
         drag.current = {
-          kind: 'chart',
-          smart: true,
+          kind: 'frame',
           index: hit.index,
           resize: false,
           start: { row: hit.row, col: hit.col },
           from: a.from,
           to: a.to,
-        };
-      }
-    } else if (hit.kind === 'chart') {
-      setChart(hit.index);
-      const list = await host.exec<ChartInfo[]>({ cmd: 'charts', sheet });
-      const c = list?.[hit.index];
-      if (c) {
-        drag.current = {
-          kind: 'chart',
-          index: hit.index,
-          resize: false,
-          start: { row: hit.row, col: hit.col },
-          from: c.from,
-          to: c.to,
         };
       }
     } else if (hit.kind === 'columnHeader') {
@@ -6743,7 +6732,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
 
   const onMouseMove = async (e: ReactMouseEvent) => {
     const d = drag.current;
-    if (d && d.kind !== 'chart' && (d.kind !== 'fill' || grid)) return;
+    if (d && d.kind !== 'frame' && (d.kind !== 'fill' || grid)) return;
     if (!d) {
       const c = hoverCursor(e);
       if (c !== null) {
@@ -6751,7 +6740,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         return;
       }
     }
-    if (d?.kind === 'chart') {
+    if (d?.kind === 'frame') {
       const hit = await hitAt(e);
       if (!hit || !('row' in hit && 'col' in hit) || !host) return;
       const dr = d.resize ? 0 : Math.max(hit.row - d.start.row, -d.from[0]);
@@ -6762,7 +6751,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         : [d.to[0] + dr, d.to[1] + dc];
       const same =
         from[0] === d.from[0] && from[1] === d.from[1] && to[0] === d.to[0] && to[1] === d.to[1];
-      chartTarget.current = same ? null : { from, to };
+      frameTarget.current = same ? null : { from, to };
       setFillRect(
         same ? null : px(await host.rangeRect(view, from[0], from[1], to[0] - 1, to[1] - 1)),
       );
@@ -6872,9 +6861,9 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         whole && inSel ? (d.rows ? [r.r0, r.r1] : [r.c0, r.c1]) : [d.index, d.index];
       if (Math.abs(delta) > 0.5)
         void exec({ cmd: 'resize', sheet, rows: d.rows, first, last, size: sizePt });
-    } else if (d.kind === 'chart') {
-      const target = chartTarget.current;
-      chartTarget.current = null;
+    } else if (d.kind === 'frame') {
+      const target = frameTarget.current;
+      frameTarget.current = null;
       setFillRect(null);
       if (target) {
         void exec({
@@ -6883,9 +6872,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
               ? 'moveSlicer'
               : d.frame === 'timeline'
                 ? 'moveTimeline'
-                : d.smart
-                  ? 'moveSmartArt'
-                  : 'moveChart',
+                : 'moveSmartArt',
           sheet,
           index: d.index,
           from: target.from,
@@ -7180,7 +7167,8 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     host: host ?? null,
     sheet,
     shapes,
-    objects: shapeObjects,
+    // A chart alone has its own tabs.
+    objects: chart === null ? shapeObjects : NO_OBJECTS,
     language: i18n.language,
     revision,
     exec,
@@ -7783,7 +7771,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     [selection],
   );
   const boxName =
-    windowHidden || shapes.length > 1
+    windowHidden || picks.length > 1
       ? ''
       : (shapeSel.name ?? (isOneCell(r, merges) ? a1(selection.active) : rangeA1(r)));
   const statCells = allRanges.reduce((n, x) => n + (isOneCell(x, merges) ? 1 : cellsOf(x)), 0);
@@ -7941,7 +7929,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       kind,
       texts: layoutTexts(t),
     }).then((res) => {
-      if (res) setChart(res.index);
+      if (res) selectChart(res.index);
     });
   };
   const pickMenu = (kind: string, id: string) => {
@@ -7978,7 +7966,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         texts: layoutTexts(t),
         ...(template ? { template } : {}),
       }).then((res) => {
-        if (res) setChart(res.index);
+        if (res) selectChart(res.index);
       });
     }
     focusInput();
@@ -8160,12 +8148,12 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
           rows={barExpanded ? 4 : 1}
           data-expanded={barExpanded || undefined}
           aria-label={t('sheetEditor.formulaBar')}
-          value={shape !== null && !edit ? '' : barText}
-          readOnly={shape !== null && !edit}
+          value={object !== null && !edit ? '' : barText}
+          readOnly={object !== null && !edit}
           disabled={windowHidden}
           spellCheck={false}
           onFocus={() => {
-            if (shape !== null && !edit) return;
+            if (object !== null && !edit) return;
             lastInput.current = 'bar';
             if (!edit) setEdit({ pos: selection.active, text: barText, inPlace: true, sheet });
           }}
@@ -8554,37 +8542,6 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
                   onOpenChange={setQuickOpen}
                 />
               )}
-              {chart !== null && chartBox && (
-                <div
-                  className={styles.chartSelection}
-                  data-testid="chart-selection"
-                  style={{
-                    left: chartBox.x,
-                    top: chartBox.y,
-                    width: chartBox.w,
-                    height: chartBox.h,
-                  }}
-                >
-                  <div
-                    className={styles.chartHandle}
-                    data-testid="chart-resize"
-                    title={t('sheetEditor.chart.resize')}
-                    onMouseDown={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      if (!chartInfo) return;
-                      drag.current = {
-                        kind: 'chart',
-                        index: chart,
-                        resize: true,
-                        start: { row: chartInfo.to[0], col: chartInfo.to[1] },
-                        from: chartInfo.from,
-                        to: chartInfo.to,
-                      };
-                    }}
-                  />
-                </div>
-              )}
               {smartArt !== null && smartBox && smartInfo && (
                 <div
                   className={styles.chartSelection}
@@ -8628,8 +8585,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
                       e.preventDefault();
                       e.stopPropagation();
                       drag.current = {
-                        kind: 'chart',
-                        smart: true,
+                        kind: 'frame',
                         index: smartArt,
                         resize: true,
                         start: { row: smartInfo.to[0], col: smartInfo.to[1] },
@@ -9004,7 +8960,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
                   }
                   onCompositionStart={() => {
                     composing.current = true;
-                    if (!edit && shape === null)
+                    if (!edit && object === null)
                       setEdit({ pos: selection.active, text: '', inPlace: false, sheet });
                   }}
                   onCompositionEnd={(e) => {
@@ -9031,7 +8987,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
               onRemove={() => setSplit(null)}
               onSelect={(cell, extend) => {
                 setExtra([]);
-                setChart(null);
+                clearShape();
                 setSelection(
                   extend ? { ...selection, focus: cell } : single(shownCell(cell, merges)),
                 );
@@ -9120,16 +9076,13 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
                         sheet={sheet}
                         revision={revision}
                         isSelected={(d) =>
-                          d.kind === 'shapeGroup'
-                            ? shapes.includes(d.index)
-                            : d.kind === 'chart'
-                              ? chart === d.index
-                              : d.kind === 'smartArt'
-                                ? smartArt === d.index
-                                : frameSel?.kind === d.kind && frameSel.index === d.index
+                          d.kind === 'shapeGroup' || d.kind === 'chart'
+                            ? picks.includes(idOf(d))
+                            : d.kind === 'smartArt'
+                              ? smartArt === d.index
+                              : frameSel?.kind === d.kind && frameSel.index === d.index
                         }
                         onSelect={(d, extend) => {
-                          setChart(d.kind === 'chart' ? d.index : null);
                           setSmartArt(d.kind === 'smartArt' ? d.index : null);
                           setFrameSel(
                             d.kind === 'slicer' || d.kind === 'timeline'
@@ -9137,13 +9090,13 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
                               : null,
                           );
                           selectShapes(
-                            d.kind !== 'shapeGroup'
+                            d.kind !== 'shapeGroup' && d.kind !== 'chart'
                               ? []
                               : !extend
-                                ? [d.index]
-                                : shapes.includes(d.index)
-                                  ? shapes.filter((i) => i !== d.index)
-                                  : [...shapes, d.index],
+                                ? [idOf(d)]
+                                : picks.includes(idOf(d))
+                                  ? picks.filter((i) => i !== idOf(d))
+                                  : [...picks, idOf(d)],
                           );
                         }}
                         exec={exec}
@@ -9465,7 +9418,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
                   }
                   setSheet(i);
                   setSelection(single({ row: 0, col: 0 }));
-                  setChart(null);
+                  clearShape();
                   scrollerRef.current?.scrollTo(0, 0);
                   // The second click of a double click leaves the focus to the name box
                   // that opens (its deferred focus would close the rename at once).
@@ -10289,7 +10242,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
           exec={(cmd) => exec(cmd)}
           onMoved={(to) => {
             setSheet(to.sheet);
-            setChart(to.index);
+            setShapeAt({ key: `${loadSeq}:${to.sheet}`, list: [~to.index] });
           }}
           onClose={common.onClose}
         />
@@ -10362,7 +10315,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
                 : { cmd: 'setSmartArt', sheet, index, ...d },
             ).then((r) => {
               if (r) {
-                setChart(null);
+                clearShape();
                 setSmartArt(r.index);
               }
             });

@@ -1,9 +1,15 @@
 /**
- * The selected pictures, shapes and groups over the cells (`SheetShapeGroup` of the engine):
+ * The selected pictures, shapes, groups and charts over the cells:
  * their frames with eight handles, moving (Ctrl: copying) and sizing by the mouse to the point,
  * and by the arrow keys (Shift: size). The objects themselves are drawn on the grid's canvas.
  */
-import type { SheetCommand, SheetDrawing, SheetHost, SheetView } from '@blueoffice/platform';
+import type {
+  SheetCommand,
+  SheetDrawing,
+  SheetHost,
+  SheetObjects,
+  SheetView,
+} from '@blueoffice/platform';
 import { RotateCw } from 'lucide-react';
 import {
   useCallback,
@@ -15,6 +21,37 @@ import {
   type ReactNode,
 } from 'react';
 import styles from './SheetEditor.module.css';
+
+/**
+ * A selected object: the place of a picture, shape or group in the sheet's list of shapes, or
+ * `~index` (negative) of a chart in its list.
+ */
+export type ObjectId = number;
+
+export const idOf = (d: Pick<SheetDrawing, 'kind' | 'index'>): ObjectId =>
+  d.kind === 'chart' ? ~d.index : d.index;
+
+/** Objects in the form the engine's commands take. */
+export function objectsOf(ids: readonly ObjectId[]): {
+  indexes: number[];
+  charts: number[];
+} {
+  return { indexes: ids.filter((i) => i >= 0), charts: ids.filter((i) => i < 0).map((i) => ~i) };
+}
+
+/** The list and the place there of an object. */
+export const drawingOf = (id: ObjectId | null) =>
+  id === null
+    ? null
+    : id < 0
+      ? { kind: 'chart' as const, index: ~id }
+      : { kind: 'shapeGroup' as const, index: id };
+
+/** The objects of an answer of the engine, to be selected. */
+export const idsOf = (o: SheetObjects): ObjectId[] => [
+  ...o.indexes,
+  ...(o.charts ?? []).map((i) => ~i),
+];
 
 /** Which edges a handle drags: -1 left / top, 1 right / bottom, 0 none. */
 export type Handle = readonly [-1 | 0 | 1, -1 | 0 | 1];
@@ -111,26 +148,28 @@ export interface ShapeSelectionOptions {
   /** CSS px per point. */
   scale: number;
   revision: number;
-  /** The selected objects' places in the sheet's list of shapes, the last clicked one last. */
-  selected: readonly number[];
-  onSelect: (indexes: number[]) => void;
+  /** The selected objects, the last clicked one last. */
+  selected: readonly ObjectId[];
+  onSelect: (ids: ObjectId[]) => void;
   exec: <T>(cmd: SheetCommand) => Promise<T | null>;
   /** Accessible name of an object without a name. */
   label: string;
+  /** Name of a chart by its place in the list. */
+  chartLabel: (index: number) => string;
 }
 
 export interface ShapeSelection {
   /**
-   * Mouse down on object `index`: drags the selection until the button is up; `click` runs when
+   * Mouse down on object `id`: drags the selection until the button is up; `click` runs when
    * the mouse did not move.
    */
-  grab: (e: ReactMouseEvent, index: number, click?: () => void) => void;
+  grab: (e: ReactMouseEvent, id: ObjectId, click?: () => void) => void;
   /** An arrow key while objects are selected; `false` when it is another key. */
   key: (key: string, shift: boolean) => boolean;
   /** Name of the only selected object. */
   name: string | null;
   /** Every object that is shown, back to front. */
-  all: readonly number[];
+  all: readonly ObjectId[];
   /** A group is selected. */
   group: boolean;
   /** It takes text. */
@@ -173,17 +212,20 @@ export function turnAt(dx: number, dy: number, snap: boolean): number {
 /** The drag of the mouse in points. */
 interface Drag {
   /** The object whose handle is held. */
-  index: number;
+  id: ObjectId;
   handle: Handle | null;
   dx: number;
   dy: number;
   shift: boolean;
 }
 
+/** A chart does not turn, nor does a group with one (measured). */
+const canTurn = (o: SheetDrawing) => o.kind !== 'chart' && o.turns !== false;
+
 /** Objects being turned: by how much more than they are. */
 type Turning = { by: number };
 
-type Shown = SheetDrawing & { rect: Box };
+type Shown = SheetDrawing & { id: ObjectId; rect: Box };
 
 const placed = (b: Box, c: ShapeChange, k: 1 | -1 = 1): Box => ({
   x: b.x + k * c.by[0],
@@ -194,10 +236,10 @@ const placed = (b: Box, c: ShapeChange, k: 1 | -1 = 1): Box => ({
 
 /** What drag `d` does to each of `objects`: the others size by as much of their own size. */
 export function dragChanges(
-  objects: readonly Pick<Shown, 'index' | 'rect' | 'lockAspect' | 'rotation'>[],
+  objects: readonly Pick<Shown, 'id' | 'rect' | 'lockAspect' | 'rotation'>[],
   d: Drag,
 ): ShapeChange[] {
-  const object = objects.find((o) => o.index === d.index);
+  const object = objects.find((o) => o.id === d.id);
   const held = object?.rect;
   // A handle pulls along the edges of the object it is on.
   const back = d.handle ? radians(-(object?.rotation ?? 0)) : 0;
@@ -222,6 +264,7 @@ export function useShapeSelection({
   onSelect,
   exec,
   label,
+  chartLabel,
 }: ShapeSelectionOptions): ShapeSelection {
   const [at, setAt] = useState<{ sheet: number; list: Shown[] } | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -238,10 +281,12 @@ export function useShapeSelection({
         view: { scrollX, scrollY, width, height },
       });
       if (cancelled) return;
-      const all = (list ?? []).filter((d) => d.kind === 'shapeGroup');
+      const all = (list ?? [])
+        .filter((d) => d.kind === 'shapeGroup' || d.kind === 'chart')
+        .map((d) => ({ ...d, id: idOf(d) }));
       setAt({ sheet, list: all.filter((d): d is Shown => !!d.rect) });
       // Gone by an undo, a deletion or another editor: not selected any more.
-      const left = selected.filter((i) => all.some((d) => d.index === i && !d.hidden));
+      const left = selected.filter((i) => all.some((d) => d.id === i && !d.hidden));
       if (left.length < selected.length) onSelect(left);
     })().catch(() => {});
     return () => {
@@ -252,7 +297,7 @@ export function useShapeSelection({
   const objects = useMemo(
     () =>
       at?.sheet === sheet
-        ? selected.flatMap((i) => at.list.find((d) => d.index === i && !d.hidden) ?? [])
+        ? selected.flatMap((i) => at.list.find((d) => d.id === i && !d.hidden) ?? [])
         : [],
     [at, sheet, selected],
   );
@@ -282,7 +327,7 @@ export function useShapeSelection({
   const apply = useCallback((list: readonly Shown[], changes: ShapeChange[]) => {
     const { exec: run, sheet: on } = latest.current;
     const cmds: SheetCommand[] = list.map((o, i) => ({
-      cmd: 'moveShape',
+      cmd: o.kind === 'chart' ? 'moveChartBy' : 'moveShape',
       sheet: on,
       index: o.index,
       ...changes[i]!,
@@ -294,7 +339,7 @@ export function useShapeSelection({
           a && {
             ...a,
             list: a.list.map((d) => {
-              const i = list.findIndex((o) => o.index === d.index);
+              const i = list.findIndex((o) => o.id === d.id);
               return i < 0 ? d : { ...d, rect: placed(d.rect, changes[i]!, k) };
             }),
           },
@@ -307,7 +352,7 @@ export function useShapeSelection({
   }, []);
 
   const begin = useCallback(
-    (e: ReactMouseEvent, index: number, handle: Handle | null, click?: () => void) => {
+    (e: ReactMouseEvent, id: ObjectId, handle: Handle | null, click?: () => void) => {
       stop.current?.();
       if (!pressed.current) {
         click?.();
@@ -316,7 +361,7 @@ export function useShapeSelection({
       const { clientX: x0, clientY: y0 } = e;
       let moved = false;
       const dragAt = (m: MouseEvent): Drag => ({
-        index,
+        id,
         handle,
         dx: (m.clientX - x0) / latest.current.scale,
         dy: (m.clientY - y0) / latest.current.scale,
@@ -343,12 +388,12 @@ export function useShapeSelection({
         const changes = dragChanges(list, d);
         if (!handle && copy && changes[0]) {
           // Dropped with Ctrl: copies there, which are selected.
-          void run<{ indexes: number[] }>({
+          void run<SheetObjects>({
             cmd: 'duplicateShapes',
             sheet: on,
-            indexes: list.map((o) => o.index),
+            ...objectsOf(list.map((o) => o.id)),
             by: changes[0].by,
-          }).then((r) => r && select(r.indexes));
+          }).then((r) => r && select(idsOf(r)));
           return;
         }
         apply(list, changes);
@@ -400,9 +445,8 @@ export function useShapeSelection({
         setTurning(null);
         return;
       }
-      void run({ cmd: 'turnShapes', sheet: on, indexes: list.map((x) => x.index), by }).finally(
-        () => setTurning(null),
-      );
+      const { indexes } = objectsOf(list.filter(canTurn).map((x) => x.id));
+      void run({ cmd: 'turnShapes', sheet: on, indexes, by }).finally(() => setTurning(null));
     };
     const cancel = (k: KeyboardEvent) => {
       if (k.key !== 'Escape') return;
@@ -418,7 +462,7 @@ export function useShapeSelection({
   };
 
   const grab = useCallback(
-    (e: ReactMouseEvent, index: number, click?: () => void) => begin(e, index, null, click),
+    (e: ReactMouseEvent, id: ObjectId, click?: () => void) => begin(e, id, null, click),
     [begin],
   );
   const key = (name: string, shift: boolean) => {
@@ -437,15 +481,17 @@ export function useShapeSelection({
   });
   const frame = objects.map((o, i) => {
     const b = boxes[i]!;
-    const deg = (o.rotation ?? 0) + (turning?.by ?? 0);
+    const deg = (o.rotation ?? 0) + (canTurn(o) ? (turning?.by ?? 0) : 0);
+    const chart = o.kind === 'chart';
     return (
       <div
-        key={o.index}
+        key={o.id}
         className={styles.shapeSelection}
-        data-testid="shape-selection"
-        data-shape={o.index}
+        data-testid={chart ? 'chart-selection' : 'shape-selection'}
+        data-shape={chart ? undefined : o.index}
+        data-chart={chart ? o.index : undefined}
         role="img"
-        aria-label={o.name || label}
+        aria-label={chart ? chartLabel(o.index) : o.name || label}
         style={{
           left: b.x,
           top: b.y,
@@ -454,21 +500,24 @@ export function useShapeSelection({
           transform: deg ? `rotate(${deg}deg)` : undefined,
         }}
       >
-        <div
-          className={styles.shapeTurn}
-          data-testid="shape-turn"
-          style={{ top: -TURN_HANDLE }}
-          onMouseDown={(e) => {
-            if (e.button === 0) beginTurn(e, o);
-          }}
-        >
-          <RotateCw size={18} aria-hidden />
-        </div>
+        {canTurn(o) && (
+          <div
+            className={styles.shapeTurn}
+            data-testid="shape-turn"
+            style={{ top: -TURN_HANDLE }}
+            onMouseDown={(e) => {
+              if (e.button === 0) beginTurn(e, o);
+            }}
+          >
+            <RotateCw size={18} aria-hidden />
+          </div>
+        )}
         {HANDLES.map((h) => (
           <div
             key={h.join()}
             className={styles.shapeHandle}
             data-handle={h.join()}
+            data-testid={chart && h[0] === 1 && h[1] === 1 ? 'chart-resize' : undefined}
             style={{
               left: `${(h[0] + 1) * 50}%`,
               top: `${(h[1] + 1) * 50}%`,
@@ -478,7 +527,7 @@ export function useShapeSelection({
               if (e.button !== 0) return;
               e.preventDefault();
               e.stopPropagation();
-              begin(e, o.index, h);
+              begin(e, o.id, h);
             }}
           />
         ))}
@@ -488,9 +537,14 @@ export function useShapeSelection({
   return {
     grab,
     key,
-    name: objects.length === 1 ? (objects[0]!.name ?? null) : null,
+    name:
+      objects.length !== 1
+        ? null
+        : objects[0]!.kind === 'chart'
+          ? chartLabel(objects[0]!.index)
+          : (objects[0]!.name ?? null),
     all: useMemo(
-      () => (at?.sheet === sheet ? at.list.filter((d) => !d.hidden).map((d) => d.index) : []),
+      () => (at?.sheet === sheet ? at.list.filter((d) => !d.hidden).map((d) => d.id) : []),
       [at, sheet],
     ),
     group: objects.some((o) => o.group),

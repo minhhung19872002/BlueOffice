@@ -470,9 +470,9 @@ impl SheetEngine {
             return Ok(json!({ "sheet": sheet, "index": index }));
         }
         let out = self.edit(sheet, Recalc::No, |wb, _| {
-            let mut chart = wb.sheets[sheet].charts.remove(index);
-            // The chart part is written again for its new drawing.
-            chart.dirty = true;
+            let mut chart = bo_xlsx::chart_write::detach_chart(wb, sheet, index)
+                .ok_or_else(|| bad("this chart cannot be moved"))?;
+            chart.z = None;
             let dest = if let Some(n) = name {
                 let mut ws = Worksheet::new(&n);
                 ws.sheet_id = wb.sheets.iter().map(|s| s.sheet_id).max().unwrap_or(0) + 1;

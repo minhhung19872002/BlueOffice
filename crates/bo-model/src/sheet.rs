@@ -1514,6 +1514,22 @@ pub struct CustomFilter {
 // Charts (read-only view of DrawingML chart parts)
 // ---------------------------------------------------------------------------
 
+fn no_offset(v: &(i64, i64)) -> bool {
+    *v == (0, 0)
+}
+
+/// The place of a chart in a group of objects (ECMA-376 Part 1, §20.5.2.17 grpSp holding a
+/// §20.5.2.16 graphicFrame).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct ChartInGroup {
+    /// [`SheetShapeGroup::key`] of the group.
+    pub key: String,
+    /// What the `c:chart@r:id` of its frame reads in [`SheetShapeGroup::grp_sp`].
+    pub id: String,
+    /// Left, top, width and height, as parts of the group's box.
+    pub rect: [f64; 4],
+}
+
 /// A chart placed on a worksheet, parsed from its drawing (ECMA-376 Part 1,
 /// §20.5 SpreadsheetML Drawing) and chart part (§21.2 DrawingML Charts, `c:chartSpace`).
 ///
@@ -1540,6 +1556,18 @@ pub struct Chart {
     pub from: CellRef,
     /// Bottom-right anchor cell (zero-based); `None` for one-cell and absolute anchors.
     pub to: Option<CellRef>,
+    /// Offset into the top-left cell, (column, row) in EMU (§20.5.2.15 from).
+    #[serde(default, skip_serializing_if = "no_offset")]
+    pub from_off: (i64, i64),
+    /// Offset into the bottom-right cell (§20.5.2.32 to).
+    #[serde(default, skip_serializing_if = "no_offset")]
+    pub to_off: (i64, i64),
+    /// Its part is in the package, but no drawing shows it yet: a save gives it an anchor.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unplaced: bool,
+    /// The group it is in; it has no anchor of its own there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub in_group: Option<ChartInGroup>,
     /// Title text (rich text runs concatenated, or the cached `strRef` value).
     pub title: Option<String>,
     /// An automatic title (§21.2.2.210 `c:title` without `c:tx`, §21.2.2.7 autoTitleDeleted

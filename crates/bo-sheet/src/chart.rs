@@ -984,44 +984,20 @@ pub fn new_pivot_chart(wb: &Workbook, sheet: usize, index: usize, kind: &str) ->
     Some(chart)
 }
 
-/// Cells covered by a one-cell or absolute anchor (§20.5.2.24 / §20.5.2.1):
-/// `from` / `to` from `pos` / `ext` (EMU, 12 700 per point), the corners
-/// snapped to the nearest cell edge.
+/// Cells covered by a one-cell or absolute anchor (§20.5.2.24 / §20.5.2.1): `from` / `to` with
+/// their offsets from `pos` / `ext`.
 pub fn resolve_anchor(chart: &mut Chart, g: &crate::geometry::SheetGeometry) {
     use bo_model::sheet::ChartAnchor;
-    let pt = |emu: i64| emu as f64 / 12_700.0;
-    let nearest_col = |x: f64| {
-        let c = g.hit_test(x.max(0.0), 0.0).col;
-        if x - g.col_x(c) > g.col_width(c) / 2.0 {
-            c + 1
-        } else {
-            c
-        }
-    };
-    let nearest_row = |y: f64| {
-        let r = g.hit_test(0.0, y.max(0.0)).row;
-        if y - g.row_y(r) > g.row_height(r) / 2.0 {
-            r + 1
-        } else {
-            r
-        }
-    };
-    let (x0, y0) = match (chart.anchor, chart.pos) {
-        (ChartAnchor::Absolute, Some((x, y))) => {
-            let (x, y) = (pt(x), pt(y));
-            let c = g.hit_test(x.max(0.0), y.max(0.0));
-            chart.from = c;
-            (x, y)
-        }
-        (ChartAnchor::OneCell, _) => (g.col_x(chart.from.col), g.row_y(chart.from.row)),
-        _ => return,
-    };
-    if let Some((cx, cy)) = chart.ext {
-        let to = CellRef::new(
-            nearest_row(y0 + pt(cy)).max(chart.from.row + 1),
-            nearest_col(x0 + pt(cx)).max(chart.from.col + 1),
-        );
-        chart.to = Some(to);
+    if chart.anchor == ChartAnchor::TwoCell {
+        return;
+    }
+    let sized = chart.ext.is_some();
+    let (from, to) = crate::shapes::markers_of(g, crate::shapes::chart_box(chart, g));
+    if chart.anchor == ChartAnchor::Absolute && chart.pos.is_some() {
+        (chart.from, chart.from_off) = from;
+    }
+    if sized {
+        (chart.to, chart.to_off) = (Some(to.0), to.1);
     }
 }
 

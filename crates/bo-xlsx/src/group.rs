@@ -11,7 +11,7 @@
 
 use crate::chart::{anchor_cell, parse_dom, Node};
 use crate::draw_order;
-use bo_model::sheet::{ControlPlacement, SheetShapeGroup, Workbook, Worksheet};
+use bo_model::sheet::{ChartInGroup, ControlPlacement, SheetShapeGroup, Workbook, Worksheet};
 use bo_opc::xml::escape;
 use bo_opc::{resolve_target, Package, Relationship, TargetMode};
 use std::fmt::Write as _;
@@ -28,17 +28,153 @@ fn xdr_parent(name: &str) -> bool {
     )
 }
 
+const C_NS: &str = "http://schemas.openxmlformats.org/drawingml/2006/chart";
+
+/// The `c:chart@r:id` (§21.2.2.29) of a §20.5.2.16 `graphicFrame`; `None`: it holds another
+/// object.
+fn chart_id(frame: &Node) -> Option<&str> {
+    let data = frame.path(&["graphic", "graphicData"])?;
+    (data.attr("uri") == Some(C_NS)).then(|| data.child("chart")?.attr("id"))?
+}
+
+/// A chart in a group (§20.5.2.16 graphicFrame): `id` is what its `c:chart@r:id` reads, `frame`
+/// its `xdr:xfrm` with what is in it, `props` the attributes of its `cNvPr` (§20.5.2.8).
+#[must_use]
+pub fn chart_frame(id: &str, props: &[(&str, &str)], frame: &str) -> String {
+    let mut out = "<xdr:graphicFrame macro=\"\"><xdr:nvGraphicFramePr><xdr:cNvPr".to_owned();
+    for (k, v) in props {
+        let _ = write!(out, " {k}=\"{}\"", escape(v));
+    }
+    let _ = write!(
+        out,
+        "/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr>{frame}<a:graphic><a:graphicData uri=\"{C_NS}\"><c:chart xmlns:c=\"{C_NS}\" xmlns:r=\"{R_NS}\" r:id=\"{}\"/></a:graphicData></a:graphic></xdr:graphicFrame>",
+        escape(id)
+    );
+    out
+}
+
+/// [`chart_frame`] of the frame `n` of a file; `false`: no chart that is known here.
+fn write_chart(n: &Node, part: &dyn Fn(&str) -> Option<String>, out: &mut String) -> bool {
+    let props = n.path(&["nvGraphicFramePr", "cNvPr"]);
+    let (Some(id), Some(x), Some(props)) = (chart_id(n).and_then(part), n.child("xfrm"), props)
+    else {
+        return false;
+    };
+    let mut frame = "<xdr:xfrm>".to_owned();
+    for c in &x.children {
+        if !write(c, false, part, &mut frame) {
+            return false;
+        }
+    }
+    frame.push_str("</xdr:xfrm>");
+    let props: Vec<(&str, &str)> = (props.attrs.iter())
+        .filter(|(k, _)| !k.starts_with("xmlns"))
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    out.push_str(&chart_frame(&id, &props, &frame));
+    true
+}
+
+/// The charts in the group `grp_sp`: what their `c:chart@r:id` reads and their boxes (left, top,
+/// width, height) as parts of the group's box.
+#[must_use]
+pub fn charts_in(grp_sp: &str) -> Vec<(String, [f64; 4])> {
+    fn walk(grp: &Node, [x, y, w, h]: [f64; 4], out: &mut Vec<(String, [f64; 4])>) {
+        #[allow(clippy::cast_precision_loss)]
+        let pair = |n: Option<&Node>, a: &str, b: &str| {
+            let v = |k: &str| n?.attr(k)?.trim().parse::<i64>().ok().map(|v| v as f64);
+            Some((v(a)?, v(b)?))
+        };
+        let Some(space) = grp.path(&["grpSpPr", "xfrm"]) else {
+            return;
+        };
+        // §20.1.7.2 chOff, §20.1.7.1 chExt: the space the children are placed in.
+        let first = |a: &str, b: &str| space.child(a).or_else(|| space.child(b));
+        let off = pair(first("chOff", "off"), "x", "y");
+        let ext = pair(first("chExt", "ext"), "cx", "cy");
+        let (Some((ox, oy)), Some((ow, oh))) = (off, ext) else {
+            return;
+        };
+        let part = |v: f64, of: f64| if of > 0.0 { v / of } else { 0.0 };
+        for c in &grp.children {
+            let xfrm = match c.name.as_str() {
+                "graphicFrame" => c.child("xfrm"),
+                "grpSp" => c.path(&["grpSpPr", "xfrm"]),
+                _ => None,
+            };
+            let at = pair(xfrm.and_then(|n| n.child("off")), "x", "y");
+            let size = pair(xfrm.and_then(|n| n.child("ext")), "cx", "cy");
+            let (Some((cx, cy)), Some((cw, ch))) = (at, size) else {
+                continue;
+            };
+            let r = [
+                x + part(cx - ox, ow) * w,
+                y + part(cy - oy, oh) * h,
+                part(cw, ow) * w,
+                part(ch, oh) * h,
+            ];
+            if c.name == "grpSp" {
+                walk(c, r, out);
+            } else if let Some(id) = chart_id(c) {
+                out.push((id.to_owned(), r));
+            }
+        }
+    }
+    let mut out = Vec::new();
+    if grp_sp.contains("<c:chart ") {
+        if let Some(n) = parse_dom(grp_sp.as_bytes(), "drawing") {
+            walk(&n, [0.0, 0.0, 1.0, 1.0], &mut out);
+        }
+    }
+    out
+}
+
+/// What the `c:chart@r:id` of the frame `xml` ([`chart_frame`]) reads.
+#[must_use]
+pub fn frame_chart(xml: &str) -> Option<String> {
+    let n = parse_dom(xml.as_bytes(), "drawing")?;
+    chart_id(&n).map(str::to_owned)
+}
+
+/// Tie the charts of `ws` that the group with `key` shows to it, where it has them.
+pub fn link_charts(ws: &mut Worksheet, key: &str) {
+    let Some(g) = ws.shape_groups.iter().find(|g| g.key == key) else {
+        return;
+    };
+    for (id, rect) in charts_in(&g.grp_sp) {
+        let own = |c: &bo_model::sheet::Chart| match &c.in_group {
+            Some(g) => g.id == id,
+            None => c.part == id,
+        };
+        if let Some(c) = ws.charts.iter_mut().find(|c| own(c)) {
+            c.in_group = Some(ChartInGroup {
+                key: key.to_owned(),
+                id,
+                rect,
+            });
+        }
+    }
+}
+
 /// Serialize `n` (an element of an `xdr:grpSp`, itself in the `xdr` namespace when `xdr`);
-/// `false` when it holds something that is not drawn from here (a chart or another graphic
-/// frame, alternate content). Extensions (`extLst`) are left out: the file keeps them.
+/// `false` when it holds something that is not drawn from here (a graphic frame of something
+/// other than a chart, alternate content). Extensions (`extLst`) are left out: the file keeps them.
 fn write(n: &Node, xdr: bool, blip: &dyn Fn(&str) -> Option<String>, out: &mut String) -> bool {
     if xdr {
         match n.name.as_str() {
+            "graphicFrame" => return write_chart(n, blip, out),
             "grpSp" => {
                 if n.children.iter().any(|c| {
                     !matches!(
                         c.name.as_str(),
-                        "nvGrpSpPr" | "grpSpPr" | "sp" | "grpSp" | "pic" | "cxnSp" | "extLst"
+                        "nvGrpSpPr"
+                            | "grpSpPr"
+                            | "sp"
+                            | "grpSp"
+                            | "pic"
+                            | "cxnSp"
+                            | "graphicFrame"
+                            | "extLst"
                     )
                 }) {
                     return false;
@@ -273,8 +409,47 @@ fn with_anchor(anchor: &str, g: &SheetShapeGroup) -> String {
     out
 }
 
-/// Delete group, shape or picture `index` of `sheet`, with its anchor when it is in the file.
+/// Delete group, shape or picture `index` of `sheet`, with its anchor when it is in the file and
+/// with the charts in it.
 pub fn remove_shape(wb: &mut Workbook, sheet: usize, index: usize) -> bool {
+    each_chart(wb, sheet, index, &|wb, i| {
+        crate::chart_write::remove_chart(wb, sheet, i)
+    }) && take_anchor(wb, sheet, index)
+}
+
+/// Take group `index` out of `sheet`; its charts stay in the list, without an anchor and still
+/// tied to it, for the group that takes its place.
+pub fn take_shape(wb: &mut Workbook, sheet: usize, index: usize) -> bool {
+    each_chart(wb, sheet, index, &|wb, i| {
+        let Some(c) = crate::chart_write::detach_chart(wb, sheet, i) else {
+            return false;
+        };
+        wb.sheets[sheet].charts.insert(i, c);
+        true
+    }) && take_anchor(wb, sheet, index)
+}
+
+/// Runs `f` on the charts in group `index`, the last one first.
+fn each_chart(
+    wb: &mut Workbook,
+    sheet: usize,
+    index: usize,
+    f: &dyn Fn(&mut Workbook, usize) -> bool,
+) -> bool {
+    let Some(ws) = wb.sheets.get(sheet) else {
+        return false;
+    };
+    let Some(g) = ws.shape_groups.get(index) else {
+        return false;
+    };
+    let own: Vec<usize> = (ws.charts.iter().enumerate())
+        .filter(|(_, c)| c.in_group.as_ref().is_some_and(|x| x.key == g.key))
+        .map(|(i, _)| i)
+        .collect();
+    own.into_iter().rev().all(|i| f(wb, i))
+}
+
+fn take_anchor(wb: &mut Workbook, sheet: usize, index: usize) -> bool {
     let Some(ws) = wb.sheets.get_mut(sheet) else {
         return false;
     };
@@ -435,12 +610,14 @@ fn finish(grp_sp: &str, next: &mut u32, rel: &mut dyn FnMut(&str) -> String) -> 
 }
 
 /// Add the image relationships of the new groups `groups` to the `.rels` part `rels` of the
-/// drawing part `dpath`, push the image parts they add (those `exists` does not know) to
+/// drawing part `dpath` (`chart_rel`: the relationship of a chart by the key of its group and its
+/// id there), push the image parts they add (those `exists` does not know) to
 /// `out_parts` and return the new `.rels` bytes and the anchors.
 pub(crate) fn append_new(
     rels: Vec<u8>,
     dpath: &str,
     groups: &[&SheetShapeGroup],
+    chart_rel: &dyn Fn(&str, &str) -> Option<String>,
     first_shape_id: u32,
     exists: &dyn Fn(&str) -> bool,
     out_parts: &mut Vec<(String, Option<String>, Vec<u8>)>,
@@ -471,7 +648,13 @@ pub(crate) fn append_new(
             ids.push((part.to_owned(), id.clone()));
             id
         };
-        let grp = finish(&g.grp_sp, &mut next, &mut rel);
+        let mut grp = finish(&g.grp_sp, &mut next, &mut rel);
+        for (id, _) in charts_in(&g.grp_sp) {
+            let attr = |v: &str| format!(" r:id=\"{}\"", escape(v));
+            if let Some(rel) = chart_rel(&g.key, &id) {
+                grp = grp.replacen(&attr(&id), &attr(&rel), 1);
+            }
+        }
         let to = g.to.unwrap_or(bo_model::sheet::CellRef::new(
             g.from.row.saturating_add(10),
             g.from.col.saturating_add(6),
@@ -533,6 +716,7 @@ mod tests {
             br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdP1" Type="t" Target="x"/></Relationships>"#.to_vec(),
             "/xl/drawings/drawing1.xml",
             &[&g, &g],
+            &|_, _| None,
             40,
             &|_| false,
             &mut parts,

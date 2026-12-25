@@ -96,7 +96,15 @@ impl Worksheet {
         ];
         let all = lists
             .iter()
-            .flat_map(|&(kind, n)| (0..n).map(move |index| DrawingRef { kind, index }));
+            .flat_map(|&(kind, n)| (0..n).map(move |index| DrawingRef { kind, index }))
+            // One in a group is drawn with it.
+            .filter(|r| {
+                r.kind != DrawingKind::Chart
+                    || self
+                        .charts
+                        .get(r.index)
+                        .is_some_and(|c| c.in_group.is_none())
+            });
         let (mut placed, mut new) = (Vec::new(), Vec::new());
         for r in all {
             match self.drawing_z(r) {

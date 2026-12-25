@@ -12,6 +12,7 @@ import type {
   CalcMode,
   CalcSettings,
   CalcState,
+  CellFormatState,
   ErrorFinding,
   ErrorRule,
   ErrorRules,
@@ -29,6 +30,25 @@ import { a1, type Range } from './grid';
 import { ConfirmDialog } from './homeControls';
 import styles from './SheetEditor.module.css';
 import css from './audit.module.css';
+
+/**
+ * Enters a number stored as text again as a number: without the apostrophe that marks it as text,
+ * and in the General format when the cell has the Text one.
+ */
+export async function textToNumber(host: SheetHost, sheet: number, row: number, col: number) {
+  const { input } = await host.cell(sheet, row, col);
+  const cells: [number, number, string][] = [[row, col, input.replace(/^'/, '').trim()]];
+  const state = await host.exec<CellFormatState | null>({ cmd: 'formatState', sheet, row, col });
+  if (state?.numFmt !== '@') return host.setInputs(sheet, cells);
+  const range = { r0: row, c0: col, r1: row, c1: col };
+  return host.exec({
+    cmd: 'batch',
+    cmds: [
+      { cmd: 'format', sheet, range, patch: { numFmt: 'General' } },
+      { cmd: 'setInputs', sheet, cells },
+    ],
+  });
+}
 
 /** Highest "maximum iterations" accepted by the options dialog (own limit). */
 export const MAX_ITERATIONS = 10000;
@@ -667,8 +687,7 @@ export function ErrorCheckDialog({
       if (f.rule === 'inconsistentFormula' && f.suggestion) {
         await host.setInputs(sheet, [[f.row, f.col, `=${f.suggestion}`]]);
       } else if (f.rule === 'numberAsText') {
-        const c = await host.cell(sheet, f.row, f.col);
-        await host.setInputs(sheet, [[f.row, f.col, c.input.trim()]]);
+        await textToNumber(host, sheet, f.row, f.col);
       }
     });
   const reset = () => act(() => host.exec({ cmd: 'resetIgnoredErrors' }));
@@ -1297,12 +1316,7 @@ export function ErrorMarks({
                   type="button"
                   role="menuitem"
                   data-action="convert"
-                  onClick={() =>
-                    act(async () => {
-                      const c = await host.cell(sheet, here.f.row, here.f.col);
-                      await host.setInputs(sheet, [[here.f.row, here.f.col, c.input.trim()]]);
-                    })
-                  }
+                  onClick={() => act(() => textToNumber(host, sheet, here.f.row, here.f.col))}
                 >
                   {t('sheetAudit.errors.convert')}
                 </button>

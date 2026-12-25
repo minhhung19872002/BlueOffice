@@ -65,6 +65,7 @@ const NEUTRAL = new Set<string>([
   'smartArtInfo',
   'chartInfo',
   'chartGallery',
+  'chartPreview',
   'equationTemplates',
   'click',
   'dragTo',

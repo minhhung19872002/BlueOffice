@@ -626,5 +626,5 @@ fn file_page_kinds_and_arrow_keys() {
         .r
         .take_requests()
         .iter()
-        .any(|r| matches!(r, crate::ReaderRequest::SaveAsIn(d) if d.ends_with("somewhere"))));
+        .any(|r| matches!(r, crate::ReaderRequest::SaveAsIn(d) if *d == *std::path::Path::new(r"D:\somewhere"))));
 }

@@ -570,7 +570,70 @@ pub fn chart_gallery(
 
 /// Gallery of chart `c` with previews drawn in the theme `accents` (shared with BlueDoc).
 pub(crate) fn gallery_for(c: &Chart, accents: &[u32; 6], w: f64, h: f64) -> serde_json::Value {
-    let color = |c: Option<&bo_model::sheet::ChartColor>, i: usize| -> bo_render::Rgba {
+    crate::chart_design::gallery(c, accents, w, h, &accent_color(accents))
+}
+
+/// A new chart as the Insert Chart window shows it before it is inserted (`chartPreview`).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreviewSpec {
+    /// Chart type (`column`, `line`, `waterfall`, …).
+    pub kind: String,
+    /// Chart title.
+    #[serde(default)]
+    pub title: Option<String>,
+    /// Data grid; absent = the sample grid.
+    #[serde(default)]
+    pub data: Option<ChartData>,
+    /// Chart template to format the chart with.
+    #[serde(default)]
+    pub template: Option<bo_sheet::chart_style::ChartTemplate>,
+    /// Titles the template adds.
+    #[serde(default)]
+    pub texts: bo_sheet::chart_style::LayoutTexts,
+    /// Width in points.
+    pub width: f64,
+    /// Height in points.
+    pub height: f64,
+}
+
+/// The picture (SVG) of the chart `spec` would insert, with `look` as the formatting of a chart
+/// without a template.
+pub(crate) fn preview(
+    spec: PreviewSpec,
+    accents: &[u32; 6],
+    look: fn(&mut Chart, Option<&str>),
+) -> R<String> {
+    let (w, h) = (
+        spec.width.clamp(40.0, 1200.0),
+        spec.height.clamp(30.0, 900.0),
+    );
+    let plain = spec.template.is_none();
+    let (mut c, _) = new_chart(
+        &spec.kind,
+        spec.title,
+        None,
+        spec.data,
+        spec.template,
+        spec.texts,
+        accents,
+    )?;
+    if plain {
+        look(&mut c, None);
+    }
+    Ok(bo_sheet::chart_style::picture_svg(
+        &c,
+        w,
+        h,
+        &accent_color(accents),
+    ))
+}
+
+/// Chart colours of a theme whose accents are `accents`.
+fn accent_color(
+    accents: &[u32; 6],
+) -> impl Fn(Option<&bo_model::sheet::ChartColor>, usize) -> bo_render::Rgba + '_ {
+    move |c, i| {
         use bo_model::sheet::ChartColor;
         let rgb = match c {
             Some(ChartColor::Rgb(v)) => *v,
@@ -593,8 +656,7 @@ pub(crate) fn gallery_for(c: &Chart, accents: &[u32; 6], w: f64, h: f64) -> serd
             None => accents[i % 6],
         };
         bo_render::Rgba((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8, 255)
-    };
-    crate::chart_design::gallery(c, accents, w, h, &color)
+    }
 }
 
 pub(crate) fn legend_of(l: &str) -> R<Option<String>> {
@@ -799,10 +861,13 @@ fn switch_family(
 /// The look of a new chart on a slide, measured on the reference app: series in the theme's
 /// accents, 12 pt grey text under a larger title, light grey lines, narrow bars with a gap
 /// between them (§21.2.2.75 gapWidth, §21.2.2.131 overlap).
-fn first_look(c: &mut Chart) {
-    let (title, legend) = (c.title.clone(), c.legend.clone());
+pub(crate) fn first_look(c: &mut Chart, legend: Option<&str>) {
+    let (title, asked) = (c.title.clone(), c.legend.clone());
     bo_sheet::chart::insert_look(c, None);
-    (c.title, c.legend) = (title, legend);
+    c.title = title;
+    if legend.is_some() {
+        c.legend = asked;
+    }
     let f = &mut c.format;
     f.palette = (1..=6)
         .map(|n| bo_model::sheet::ChartColor::Scheme(format!("accent{n}")))
@@ -827,6 +892,24 @@ fn first_look(c: &mut Chart) {
         c.axes.cat.major_tick = Some("none".into());
     }
     c.axes.val.major_tick = Some("none".into());
+    bo_sheet::chart::scatter_look(c);
+}
+
+/// The look of a new chart in a document, measured on the reference app: the formatting a chart gets
+/// on a sheet ([`bo_sheet::chart::sheet_look`]: 9 pt grey text, 14 pt title, light grey lines, white
+/// area in a light grey frame). The title and a legend asked for (`legend`) stay.
+pub(crate) fn document_look(c: &mut Chart, legend: Option<&str>) {
+    let (title, asked) = (c.title.clone(), c.legend.clone());
+    bo_sheet::chart::insert_look(c, None);
+    c.title = title;
+    if legend.is_some() {
+        c.legend = asked;
+    }
+    bo_sheet::chart::sheet_look(c);
+    // §21.2.2.49 majorTickMark: the categories of an area chart have marks.
+    if c.plots.first().is_some_and(|p| p.kind == ChartKind::Area) {
+        c.axes.cat.major_tick = None;
+    }
 }
 
 /// Insert a chart on the current slide.
@@ -843,7 +926,7 @@ pub fn cmd_insert_chart(tx: &mut Tx<'_>, sel: &mut SlideSel, spec: NewChart<'_>)
         &theme_accents(tx.pres),
     )?;
     if plain {
-        first_look(&mut c);
+        first_look(&mut c, spec.legend.as_deref());
     }
     let slide = sel.slide;
     let (sw, sh) = slide_size(tx.pres);

@@ -1763,11 +1763,16 @@ pub struct AxisOptions {
     pub disp_unit_label: bool,
     /// `c:numFmt@formatCode` of the tick labels (not linked to the source).
     pub num_fmt: Option<String>,
-    /// `c:majorTickMark` (ST_TickMark: `cross`, `in`, `none`, `out`); `None` = as the application
-    /// draws it.
+    /// The axis has a line: `None` = as the format says (always for categories; for values in
+    /// scatter charts and when `ChartFormat::axis_line` has no colour).
+    pub line: Option<bool>,
+    /// `c:majorTickMark` (ST_TickMark: `cross`, `in`, `none`, `out`); `None` = `out`.
     pub major_tick: Option<String>,
-    /// `c:minorTickMark`.
+    /// `c:minorTickMark`; `None` = `none`.
     pub minor_tick: Option<String>,
+    /// `c:crossBetween` is `midCat` (§21.2.2.32; value axes): the axis crosses in the middle of a
+    /// category, so that lines and areas run from side to side.
+    pub cross_mid: bool,
     /// `c:tickLblPos` (ST_TickLblPos: `high`, `low`, `nextTo`, `none`).
     pub label_pos: Option<String>,
     /// `c:minorGridlines` present.

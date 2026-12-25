@@ -6,6 +6,8 @@
 pub(crate) const MARGIN: f64 = 11.0;
 /// Free space outside the title and the legend.
 pub(crate) const EDGE: f64 = 6.0;
+/// How far above the middle of its line a label is set beside its gridline or key, in ems.
+pub(crate) const LIFT: f64 = 0.054;
 /// Height of a line of text against its size.
 const LINE: f64 = 1.2207;
 
@@ -19,19 +21,26 @@ pub(crate) fn legend_row(font: f64) -> f64 {
     LINE * font + 5.87
 }
 
-/// From the end of the value labels to the plot.
+/// Room beside the plot for the value labels, next to their width and the margin.
 pub(crate) fn label_gap(font: f64) -> f64 {
     (0.919 * font - 4.4).max(0.3 * font)
 }
 
-/// From the plot to the lower end of the labels under it.
+/// From the end of the labels at the left to the plot, whatever tick marks there are (8.34 pt at
+/// 9 pt, 11.1 at 12, 16.7 at 18, 26.0 at 28): they stand [`EDGE`] from the chart's edge.
+pub(crate) fn text_gap(font: f64) -> f64 {
+    0.928 * font
+}
+
+/// Room for the labels under the plot, next to the margin.
 pub(crate) fn labels_below(font: f64) -> f64 {
     (1.858 * font - 4.55).max(LINE * font)
 }
 
-/// The labels under the plot sit at the lower end of that room: the middle of their line.
+/// From the plot to the middle of the line of labels under it: their baseline is 1.589 em down
+/// (14.3 pt at 9 pt, 19.1 at 12, 28.6 at 18, 44.5 at 28).
 pub(crate) fn label_middle(font: f64) -> f64 {
-    labels_below(font) - LINE * font / 2.0
+    1.248 * font
 }
 
 /// How far the highest value label pushes the plot down.
@@ -44,7 +53,7 @@ pub(crate) fn half_label(font: f64) -> f64 {
 mod tests {
     use super::super::{draw_chart_with, insert_look, new_chart, set_chart_type, GRID};
     use crate::numfmt::Locale;
-    use bo_model::sheet::{Cell, CellRange, CellValue, Chart, Workbook};
+    use bo_model::sheet::{Cell, CellRange, CellValue, Chart, ChartColor, Workbook};
     use bo_render::Command;
 
     /// Values up to 5, as the reference app's sample chart: single digit labels.
@@ -74,7 +83,8 @@ mod tests {
         insert_look(&mut c, Some("Chart Title"));
         c.format.font_size = Some(1197);
         c.format.title_size = Some(1862);
-        c.format.grid_color = None;
+        // The renderer's own grey, to find the gridlines by.
+        c.format.grid_color = Some(ChartColor::Rgb(0xE1_E4E8));
         c
     }
 

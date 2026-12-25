@@ -466,11 +466,13 @@ import {
   type SmartArtToolsApi,
   latestOnly,
 } from './SmartArtTools';
-import { ChartDialog, type ChartDraft } from './chart/ChartDialog';
+import { ChartDialog, type ChartDialogMode, type ChartDraft } from './chart/ChartDialog';
+import { chartPreviewCommand, sameDraft } from './chart/chartDraft';
 import { SaveChartTemplateDialog } from './chart/chartDesign';
 import { ChartFormatPane } from './chart/ChartFormatPane';
 import {
   chartCommand,
+  chartDraftOf,
   docChartTabs,
   docGalleryLoader,
   registerDocChartCommands,
@@ -924,7 +926,7 @@ function EditorInner({
   const smartApiRef = useRef<SmartArtToolsApi | null>(null);
   /** Chart dialog (CORE-CHART-007): insert a chart or edit the selected one's data. */
   const [chartDialog, setChartDialog] = useState<{
-    mode: 'insert' | 'edit';
+    mode: ChartDialogMode;
     initial: ChartDraft;
   } | null>(null);
   const [chartTemplateOpen, setChartTemplateOpen] = useState(false);
@@ -4743,6 +4745,10 @@ function EditorInner({
     (c: EditCommand) => controller.current?.run(c) ?? Promise.resolve(null),
     [],
   );
+  const previewChart = useCallback(
+    async (d: ChartDraft) => (await runCommand(chartPreviewCommand(d, t)))?.chartPreview ?? null,
+    [runCommand, t],
+  );
   /** Several commands as one undo step (OK of a dialog with several pages). */
   const runSteps = useCallback(
     (cmds: EditCommand[]) =>
@@ -5287,6 +5293,7 @@ function EditorInner({
     item,
     icons: {
       edit: <Pencil size={ICON} />,
+      changeType: <ChartColumn size={ICON} />,
       types: {
         column: <ChartColumn size={SMALL} />,
         bar: <ChartBar size={SMALL} />,
@@ -7226,11 +7233,19 @@ function EditorInner({
                 onApply={(d) => {
                   const mode = chartDialog.mode;
                   setChartDialog(null);
+                  if (mode === 'edit' && sameDraft(d, chartDialog.initial)) {
+                    focusDoc();
+                    return;
+                  }
                   void runCommand(chartCommand(mode, d, t)).then((r) => {
                     if (r?.error) fail('errors.chart', r.error);
-                    focusDoc();
+                    // The data of a new chart is edited once it is there.
+                    if (mode === 'insert' && r?.chart && !r.error)
+                      setChartDialog({ mode: 'edit', initial: chartDraftOf(r.chart) });
+                    else focusDoc();
                   });
                 }}
+                preview={previewChart}
               />
             )}
             {chartTemplateOpen && (

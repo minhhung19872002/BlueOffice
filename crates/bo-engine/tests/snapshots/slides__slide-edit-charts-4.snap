@@ -4,15 +4,15 @@ expression: summary(&page.commands)
 ---
 path n=5 [0.0 0.0 960.0 540.0] fill=#ffffffff
 transform [1.000 0.000 0.000 1.000 160.0 56.7]
-  text 16.1pt 291.5,22.9 #595959ff "Thị "
-  text 16.1pt 315.3,22.9 #595959ff "phần"
-  rect 615.3,204.2 6.0x6.0 #2e6db4ff
-  text 12.0pt 623.9,211.3 #595959ff "A"
-  rect 615.3,224.7 6.0x6.0 #f28c28ff
-  text 12.0pt 623.9,231.8 #595959ff "B"
-  rect 615.3,245.2 6.0x6.0 #2fa36bff
-  text 12.0pt 623.9,252.3 #595959ff "C"
-  path n=5 [304.9 39.7 492.9 415.7] fill=#2e6db4ff stroke=#ffffffff w0.75
-  path n=5 [107.6 169.6 304.9 415.7] fill=#f28c28ff stroke=#ffffffff w0.75
-  path n=4 [126.2 39.7 304.9 227.7] fill=#2fa36bff stroke=#ffffffff w0.75
+  text 18.0pt 288.3,24.6 #595959ff "Thị "
+  text 18.0pt 314.7,24.6 #595959ff "phần"
+  rect 613.5,205.1 6.6x6.6 #2e6db4ff
+  text 12.0pt 623.1,211.8 #595959ff "A"
+  rect 613.5,225.5 6.6x6.6 #f28c28ff
+  text 12.0pt 623.1,232.3 #595959ff "B"
+  rect 613.5,246.0 6.6x6.6 #2fa36bff
+  text 12.0pt 623.1,252.7 #595959ff "C"
+  path n=5 [304.0 42.0 490.8 415.7] fill=#2e6db4ff stroke=#ffffffff w0.75
+  path n=5 [107.8 171.1 304.0 415.7] fill=#f28c28ff stroke=#ffffffff w0.75
+  path n=4 [126.3 42.0 304.0 228.8] fill=#2fa36bff stroke=#ffffffff w0.75
 pop transform

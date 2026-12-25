@@ -5,10 +5,19 @@ import type {
   SlideChartKind,
   SlideLegend,
 } from '@blueoffice/platform';
-import { ChartTemplateList, Dialog, deleteChartTemplate, loadChartTemplates } from '@blueoffice/ui';
-import { useState } from 'react';
+import {
+  ChartTemplateList,
+  Dialog,
+  DialogButton,
+  DialogButtons,
+  DialogField,
+  deleteChartTemplate,
+  loadChartTemplates,
+} from '@blueoffice/ui';
+import { useEffect, useMemo, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
 import styles from './ChartDialog.module.css';
-import { ChartKindIcon } from './ChartKindIcon';
+import { ChartKindIcon, TemplatesIcon } from './ChartKindIcon';
+import { newChartDraft } from './chartDraft';
 
 /** The kinds as the dialog lists them: a category and its kinds, its first one the default. */
 export const CHART_GROUPS = [
@@ -48,7 +57,11 @@ const groupOf = (kind: SlideChartKind) =>
   CHART_GROUPS.find(([, kinds]) => (kinds as readonly SlideChartKind[]).includes(kind)) ??
   CHART_GROUPS[0];
 const LEGENDS: SlideLegend[] = ['none', 'r', 'b', 't', 'l'];
+/** Largest grid cells can be pasted into. */
+const MAX_ROWS = 1000;
+const MAX_SERIES = 100;
 
+/** What the chart windows start from and give back. */
 export interface ChartDraft {
   kind: SlideChartKind;
   title: string;
@@ -98,29 +111,180 @@ export function fromGrid(g: Grid): SlideChartData {
   };
 }
 
+export type ChartDialogMode = 'insert' | 'type' | 'edit';
+
 export interface ChartDialogProps {
   open: boolean;
-  /** Insert a new chart or edit the selected one. */
-  mode: 'insert' | 'edit';
+  /** Insert a new chart, change the type of the selected one, or edit its data. */
+  mode: ChartDialogMode;
   initial: ChartDraft;
   onClose: () => void;
   onApply: (draft: ChartDraft) => void;
+  /** Draws the chart a draft describes, as an SVG (engine `chartPreview`). */
+  preview?: (draft: ChartDraft) => Promise<string | null>;
 }
 
-/**
- * Chart type, title, legend and the data grid (categories down, series
- * across). The engine writes the chart part and its embedded workbook.
- * Mounted for each use (fields start from `initial`).
- */
-export function ChartDialog({ open, mode, initial, onClose, onApply }: ChartDialogProps) {
+/** Which chart to insert: the kinds on the left, their variants on top, the chart itself below. */
+function ChartTypeDialog({
+  mode,
+  initial,
+  onClose,
+  onApply,
+  preview,
+}: Omit<ChartDialogProps, 'open'>) {
   const { t } = useTranslation();
   const [kind, setKind] = useState(initial.kind);
   const [group, groupKinds] = groupOf(kind);
+  const [templates, setTemplates] = useState(() => loadChartTemplates<ChartTemplate>());
+  // The Templates page: open, and the template picked there.
+  const [byTemplate, setByTemplate] = useState(false);
+  const [name, setName] = useState<string | null>(null);
+  const template = (byTemplate && templates.find((x) => x.name === name)) || null;
+  const draft = useMemo<ChartDraft>(() => {
+    const shown = (template?.kind as SlideChartKind | undefined) ?? kind;
+    if (mode !== 'insert') return { ...initial, kind: shown, template };
+    return { ...newChartDraft(t, shown), template };
+  }, [initial, kind, mode, t, template]);
+
+  const [svg, setSvg] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    preview?.(draft).then(
+      (s) => live && setSvg(s),
+      () => live && setSvg(null),
+    );
+    return () => {
+      live = false;
+    };
+  }, [draft, preview]);
+
+  const apply = () => onApply(draft);
+  const kindName = t(`slideEditor.chartKinds.${draft.kind}`);
+  const title = mode === 'insert' ? t('slideEditor.insertChart') : t('slideObject.changeType');
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={title}
+      width={760}
+      testId="chart-dialog"
+      footer={
+        <DialogButtons
+          onOk={apply}
+          onCancel={onClose}
+          testId="chart-ok"
+          ok={t('slideEditor.ok')}
+          cancel={t('slideEditor.cancel')}
+        />
+      }
+    >
+      <div className={styles.types}>
+        <div className={styles.groups} role="radiogroup" aria-label={t('slideEditor.chartType')}>
+          <label data-on={byTemplate || undefined}>
+            <input
+              type="radio"
+              name="chart-group"
+              data-testid="chart-group-templates"
+              checked={byTemplate}
+              onChange={() => setByTemplate(true)}
+            />
+            <TemplatesIcon />
+            {t('chartDesign.templatesPage')}
+          </label>
+          {CHART_GROUPS.map(([g, kinds]) => {
+            const on = !byTemplate && g === group;
+            return (
+              <label key={g} data-on={on || undefined}>
+                <input
+                  type="radio"
+                  name="chart-group"
+                  data-testid={`chart-group-${g}`}
+                  data-autofocus={(g === group && !byTemplate) || undefined}
+                  checked={on}
+                  onChange={() => {
+                    setByTemplate(false);
+                    setKind(kinds[0]);
+                  }}
+                />
+                <ChartKindIcon kind={kinds[0]} width={24} />
+                {t(`slideEditor.chartGroups.${g}`)}
+              </label>
+            );
+          })}
+        </div>
+        <div className={styles.kindSide}>
+          {byTemplate ? (
+            <div className={styles.templates}>
+              <ChartTemplateList
+                templates={templates}
+                value={name}
+                onChange={setName}
+                onDelete={(x) => {
+                  setTemplates(deleteChartTemplate<ChartTemplate>(x));
+                  if (name === x) setName(null);
+                }}
+                labels={{
+                  title: t('chartDesign.templates'),
+                  none: t('chartDesign.noTemplates'),
+                  noTemplate: t('chartDesign.noTemplate'),
+                  remove: t('chartDesign.removeTemplate'),
+                }}
+              />
+            </div>
+          ) : (
+            <div
+              className={styles.kinds}
+              role="radiogroup"
+              aria-label={t(`slideEditor.chartGroups.${group}`)}
+              data-testid="chart-kind"
+              data-value={kind}
+            >
+              {groupKinds.map((k) => (
+                <label
+                  key={k}
+                  data-on={k === kind || undefined}
+                  title={t(`slideEditor.chartKinds.${k}`)}
+                  onDoubleClick={apply}
+                >
+                  <input
+                    type="radio"
+                    name="chart-kind"
+                    data-testid={`chart-kind-${k}`}
+                    aria-label={t(`slideEditor.chartKinds.${k}`)}
+                    checked={k === kind}
+                    onChange={() => setKind(k)}
+                  />
+                  <ChartKindIcon kind={k} />
+                </label>
+              ))}
+            </div>
+          )}
+          <h3 className={styles.kindName}>{kindName}</h3>
+          <div className={styles.preview} data-testid="chart-preview" onDoubleClick={apply}>
+            {svg && (
+              <img
+                src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`}
+                alt={t('slideEditor.chartPreview', { kind: kindName })}
+                draggable={false}
+              />
+            )}
+          </div>
+        </div>
+      </div>
+    </Dialog>
+  );
+}
+
+/** Column letters of a sheet: 0 → A. */
+const letter = (i: number): string =>
+  i < 26 ? String.fromCharCode(65 + i) : letter(Math.floor(i / 26) - 1) + letter(i % 26);
+
+/** The data of a chart as cells of a sheet, with its title and the place of its legend. */
+function ChartDataDialog({ initial, onClose, onApply }: Omit<ChartDialogProps, 'open'>) {
+  const { t } = useTranslation();
   const [title, setTitle] = useState(initial.title);
   const [legend, setLegend] = useState(initial.legend);
   const [grid, setGrid] = useState<Grid>(() => toGrid(initial.data));
-  const [templates, setTemplates] = useState(() => loadChartTemplates<ChartTemplate>());
-  const [template, setTemplate] = useState<string | null>(null);
 
   const update = (f: (g: Grid) => void) =>
     setGrid((g) => {
@@ -132,202 +296,198 @@ export function ChartDialog({ open, mode, initial, onClose, onApply }: ChartDial
       f(n);
       return n;
     });
-
-  const addRow = () =>
+  const pushRow = (g: Grid) => {
+    g.categories.push(`${g.categories.length + 1}`);
+    g.cells.push(g.names.map(() => ''));
+  };
+  const pushSeries = (g: Grid) => {
+    g.names.push(t('slideEditor.chartSeries', { n: g.names.length + 1 }));
+    for (const r of g.cells) r.push('');
+  };
+  const removeRow = (g: Grid) => {
+    if (g.categories.length <= 1) return;
+    g.categories.pop();
+    g.cells.pop();
+  };
+  const removeSeries = (g: Grid) => {
+    if (g.names.length <= 1) return;
+    g.names.pop();
+    for (const r of g.cells) r.pop();
+  };
+  /** Write the cell at sheet row `r`, column `c` (row 0: names, column 0: categories). */
+  const write = (g: Grid, r: number, c: number, text: string) => {
+    if (r === 0 && c === 0) return;
+    if (r === 0) g.names[c - 1] = text;
+    else if (c === 0) g.categories[r - 1] = text;
+    else g.cells[r - 1]![c - 1] = text;
+  };
+  /** Cells copied from a sheet go in from the cell they are pasted on, the grid growing. */
+  const paste = (e: ClipboardEvent, r: number, c: number) => {
+    const text = e.clipboardData.getData('text/plain').replace(/\r?\n$/, '');
+    if (!/[\t\n]/.test(text)) return;
+    e.preventDefault();
+    const rows = text.split(/\r?\n/).map((l) => l.split('\t'));
+    const [height, width] = [r + rows.length, c + Math.max(...rows.map((x) => x.length))];
+    if (height > MAX_ROWS || width > MAX_SERIES) return;
     update((g) => {
-      g.categories.push(`${g.categories.length + 1}`);
-      g.cells.push(g.names.map(() => ''));
+      while (g.categories.length < height - 1) pushRow(g);
+      while (g.names.length < width - 1) pushSeries(g);
+      rows.forEach((row, i) => row.forEach((v, j) => write(g, r + i, c + j, v)));
     });
-  const addSeries = () =>
-    update((g) => {
-      g.names.push(t('slideEditor.chartSeries', { n: g.names.length + 1 }));
-      for (const r of g.cells) r.push('');
-    });
-  const removeRow = () =>
-    update((g) => {
-      if (g.categories.length <= 1) return;
-      g.categories.pop();
-      g.cells.pop();
-    });
-  const removeSeries = () =>
-    update((g) => {
-      if (g.names.length <= 1) return;
-      g.names.pop();
-      for (const r of g.cells) r.pop();
-    });
+  };
+  /** Enter and the arrows go up and down the column, as in a sheet. */
+  const move = (e: KeyboardEvent<HTMLInputElement>, r: number, c: number) => {
+    if (e.nativeEvent.isComposing || e.ctrlKey || e.altKey) return;
+    const up = e.key === 'ArrowUp' || (e.key === 'Enter' && e.shiftKey);
+    if (!up && e.key !== 'ArrowDown' && e.key !== 'Enter') return;
+    e.preventDefault();
+    e.stopPropagation();
+    const to = e.currentTarget
+      .closest('table')
+      ?.querySelector<HTMLInputElement>(`[data-cell="${up ? r - 1 : r + 1}-${c}"]`);
+    to?.focus();
+    to?.select();
+  };
+  const cell = (r: number, c: number, value: string, label: string, testId: string) => (
+    <input
+      aria-label={label}
+      data-testid={testId}
+      data-cell={`${r}-${c}`}
+      data-autofocus={(r === 1 && c === 1) || undefined}
+      type="text"
+      inputMode={r > 0 && c > 0 ? 'decimal' : undefined}
+      value={value}
+      onChange={(e) => update((g) => write(g, r, c, e.target.value))}
+      onKeyDown={(e) => move(e, r, c)}
+      onPaste={(e) => paste(e, r, c)}
+    />
+  );
 
   return (
     <Dialog
-      open={open}
+      open
       onOpenChange={(o) => !o && onClose()}
-      title={mode === 'insert' ? t('slideEditor.insertChart') : t('slideEditor.editChart')}
-      width={820}
-      testId="chart-dialog"
+      title={t('slideEditor.chartDataTitle')}
+      width={640}
+      testId="chart-data-dialog"
       footer={
-        <>
-          <button type="button" onClick={onClose}>
-            {t('slideEditor.cancel')}
-          </button>
-          <button
-            type="button"
-            data-testid="chart-ok"
-            onClick={() =>
-              onApply({
-                kind,
-                title,
-                legend,
-                data: fromGrid(grid),
-                template: templates.find((x) => x.name === template) ?? null,
-              })
-            }
-          >
-            {t('slideEditor.ok')}
-          </button>
-        </>
+        <DialogButtons
+          onOk={() => onApply({ ...initial, title, legend, data: fromGrid(grid) })}
+          onCancel={onClose}
+          testId="chart-data-ok"
+          ok={t('slideEditor.ok')}
+          cancel={t('slideEditor.cancel')}
+        />
       }
     >
-      <div className={styles.types}>
-        <div className={styles.groups} role="radiogroup" aria-label={t('slideEditor.chartType')}>
-          {CHART_GROUPS.map(([g, kinds]) => (
-            <label key={g} data-on={g === group || undefined}>
-              <input
-                type="radio"
-                name="chart-group"
-                data-testid={`chart-group-${g}`}
-                checked={g === group}
-                onChange={() => setKind(kinds[0])}
-              />
-              <ChartKindIcon kind={kinds[0]} width={24} />
-              {t(`slideEditor.chartGroups.${g}`)}
-            </label>
-          ))}
-        </div>
-        <div className={styles.kindSide}>
-          <div
-            className={styles.kinds}
-            role="radiogroup"
-            aria-label={t(`slideEditor.chartGroups.${group}`)}
-            data-testid="chart-kind"
-            data-value={kind}
+      <div className={styles.chartForm}>
+        <DialogField text={t('slideEditor.chartTitle')}>
+          <input
+            type="text"
+            data-testid="chart-title"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+          />
+        </DialogField>
+        <DialogField text={t('slideEditor.legend')}>
+          <select
+            data-testid="chart-legend"
+            value={legend}
+            onChange={(e) => setLegend(e.target.value as SlideLegend)}
           >
-            {groupKinds.map((k) => (
-              <label
-                key={k}
-                data-on={k === kind || undefined}
-                title={t(`slideEditor.chartKinds.${k}`)}
-              >
-                <input
-                  type="radio"
-                  name="chart-kind"
-                  data-testid={`chart-kind-${k}`}
-                  aria-label={t(`slideEditor.chartKinds.${k}`)}
-                  checked={k === kind}
-                  onChange={() => setKind(k)}
-                />
-                <ChartKindIcon kind={k} />
-              </label>
+            {LEGENDS.map((l) => (
+              <option key={l} value={l}>
+                {t(`slideEditor.legends.${l}`)}
+              </option>
             ))}
-          </div>
-          <h3 className={styles.kindName}>{t(`slideEditor.chartKinds.${kind}`)}</h3>
-          <div className={styles.chartForm}>
-            <label>
-              {t('slideEditor.chartTitle')}
-              <input
-                data-testid="chart-title"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-              />
-            </label>
-            <ChartTemplateList
-              templates={templates}
-              value={template}
-              onChange={setTemplate}
-              onDelete={(name) => {
-                setTemplates(deleteChartTemplate<ChartTemplate>(name));
-                if (template === name) setTemplate(null);
-              }}
-              labels={{
-                title: t('chartDesign.templates'),
-                none: t('chartDesign.noTemplates'),
-                noTemplate: t('chartDesign.noTemplate'),
-                remove: t('chartDesign.removeTemplate'),
-              }}
-            />
-            <label>
-              {t('slideEditor.legend')}
-              <select
-                data-testid="chart-legend"
-                value={legend}
-                onChange={(e) => setLegend(e.target.value as SlideLegend)}
-              >
-                {LEGENDS.map((l) => (
-                  <option key={l} value={l}>
-                    {t(`slideEditor.legends.${l}`)}
-                  </option>
+          </select>
+        </DialogField>
+      </div>
+      <div className={styles.chartGridWrap}>
+        <table className={styles.chartGrid} data-testid="chart-grid">
+          <thead>
+            <tr aria-hidden="true">
+              <th />
+              {['', ...grid.names].map((_, j) => (
+                <th key={j}>{letter(j)}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th aria-hidden="true">1</th>
+              <td />
+              {grid.names.map((n, j) => (
+                <td key={j}>
+                  {cell(
+                    0,
+                    j + 1,
+                    n,
+                    t('slideEditor.chartSeriesName', { n: j + 1 }),
+                    `chart-name-${j}`,
+                  )}
+                </td>
+              ))}
+            </tr>
+            {grid.categories.map((c, r) => (
+              <tr key={r}>
+                <th aria-hidden="true">{r + 2}</th>
+                <td>
+                  {cell(
+                    r + 1,
+                    0,
+                    c,
+                    t('slideEditor.chartCategoryN', { n: r + 1 }),
+                    `chart-cat-${r}`,
+                  )}
+                </td>
+                {grid.names.map((_, j) => (
+                  <td key={j} data-number>
+                    {cell(
+                      r + 1,
+                      j + 1,
+                      grid.cells[r]?.[j] ?? '',
+                      t('slideEditor.chartValue', { row: r + 1, col: j + 1 }),
+                      `chart-cell-${r}-${j}`,
+                    )}
+                  </td>
                 ))}
-              </select>
-            </label>
-          </div>
-          <div className={styles.chartGridWrap}>
-            <table className={styles.chartGrid} data-testid="chart-grid">
-              <thead>
-                <tr>
-                  <th>{t('slideEditor.chartCategory')}</th>
-                  {grid.names.map((n, j) => (
-                    <th key={j}>
-                      <input
-                        aria-label={t('slideEditor.chartSeriesName', { n: j + 1 })}
-                        data-testid={`chart-name-${j}`}
-                        value={n}
-                        onChange={(e) => update((g) => (g.names[j] = e.target.value))}
-                      />
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {grid.categories.map((c, r) => (
-                  <tr key={r}>
-                    <th>
-                      <input
-                        aria-label={t('slideEditor.chartCategoryN', { n: r + 1 })}
-                        data-testid={`chart-cat-${r}`}
-                        value={c}
-                        onChange={(e) => update((g) => (g.categories[r] = e.target.value))}
-                      />
-                    </th>
-                    {grid.names.map((_, j) => (
-                      <td key={j}>
-                        <input
-                          inputMode="decimal"
-                          aria-label={t('slideEditor.chartValue', { row: r + 1, col: j + 1 })}
-                          data-testid={`chart-cell-${r}-${j}`}
-                          value={grid.cells[r]?.[j] ?? ''}
-                          onChange={(e) => update((g) => (g.cells[r]![j] = e.target.value))}
-                        />
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <div className={styles.chartGridButtons}>
-            <button type="button" data-testid="chart-add-row" onClick={addRow}>
-              {t('slideEditor.chartAddRow')}
-            </button>
-            <button type="button" onClick={removeRow}>
-              {t('slideEditor.chartRemoveRow')}
-            </button>
-            <button type="button" data-testid="chart-add-series" onClick={addSeries}>
-              {t('slideEditor.chartAddSeries')}
-            </button>
-            <button type="button" onClick={removeSeries}>
-              {t('slideEditor.chartRemoveSeries')}
-            </button>
-          </div>
-        </div>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className={styles.chartGridButtons}>
+        <DialogButton
+          text={t('slideEditor.chartAddRow')}
+          testId="chart-add-row"
+          onClick={() => update(pushRow)}
+        />
+        <DialogButton
+          text={t('slideEditor.chartRemoveRow')}
+          disabled={grid.categories.length <= 1}
+          onClick={() => update(removeRow)}
+        />
+        <DialogButton
+          text={t('slideEditor.chartAddSeries')}
+          testId="chart-add-series"
+          onClick={() => update(pushSeries)}
+        />
+        <DialogButton
+          text={t('slideEditor.chartRemoveSeries')}
+          disabled={grid.names.length <= 1}
+          onClick={() => update(removeSeries)}
+        />
       </div>
     </Dialog>
   );
+}
+
+/**
+ * The chart windows: which chart to insert or change to (its data is edited once it is there), and
+ * the data of a chart. Mounted for each use (fields start from `initial`).
+ */
+export function ChartDialog({ open, ...rest }: ChartDialogProps) {
+  if (!open) return null;
+  return rest.mode === 'edit' ? <ChartDataDialog {...rest} /> : <ChartTypeDialog {...rest} />;
 }

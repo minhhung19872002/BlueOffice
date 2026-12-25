@@ -57,6 +57,7 @@ export const DOC_READ_COMMANDS: ReadonlySet<string> = new Set([
   'smartArtInfo',
   'chartInfo',
   'chartGallery',
+  'chartPreview',
   'speechText',
   'speechRects',
   'checkAdminFormat',
@@ -113,6 +114,7 @@ export const SLIDE_READ_COMMANDS: ReadonlySet<string> = new Set([
   'show',
   // Chart Design previews (CORE-CHART-007).
   'chartGallery',
+  'chartPreview',
   'chartSource',
   // Diagram layout thumbnails and the node under a point (CORE-SMART-004).
   'smartArtPreviews',

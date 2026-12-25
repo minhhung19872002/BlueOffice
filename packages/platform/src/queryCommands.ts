@@ -30,6 +30,7 @@ export const DOC_QUERY_COMMANDS: readonly string[] = [
   // Object and document information.
   'docObjects',
   'tableRowHeight',
+  'tableFrame',
   'bookmarkList',
   // Sources, citation at the caret and style of the bibliography.
   'citeState',
@@ -49,4 +50,13 @@ export const DOC_QUERY_COMMANDS: readonly string[] = [
   'fieldPrompts',
   // The building blocks a gallery content control offers.
   'buildingBlocks',
+  // What dialogs, galleries and panes read when they open.
+  'buildingBlockPreview',
+  'equationTemplates',
+  'pageLayout',
+  'pictureArtisticPreviews',
+  'revealFormatting',
+  'styleInspector',
+  'styleOrganizer',
+  'copy',
 ];

@@ -6,22 +6,22 @@
 //! are never kept: such steps always ask.
 use crate::editor_dlg8::FormWhat;
 use crate::editor_dlg8b::{esc, intern, presets_file, text_val, unesc, val_text};
-use crate::editor_form8::{button, edit, label, rlabel, Ctl, Form, Look28, On, Row28, Val};
+use crate::editor_form8::{button, combo, edit, label, Ctl, Form, Look28, On, Row28, Shape29, Val};
 use crate::editor_multi28::{Dlg28, TextFor28};
-use crate::editor_window::{EditorWindow, Estimate};
+use crate::editor_run29::Run29;
+use crate::editor_window::EditorWindow;
 use crate::reader_window::ReaderRequest;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
 
 /// A command an action can hold: command, label key, icon, whether its dialog's settings can be
 /// kept (else it asks each time, or has nothing to ask).
-struct Tool28 {
-    cmd: &'static str,
-    key: &'static str,
-    icon: &'static str,
-    keeps: bool,
+pub(crate) struct Tool28 {
+    pub cmd: &'static str,
+    pub key: &'static str,
+    pub icon: &'static str,
+    pub keeps: bool,
     /// Always waits for the user.
-    asks: bool,
+    pub asks: bool,
 }
 
 const fn tool(cmd: &'static str, key: &'static str, icon: &'static str) -> Tool28 {
@@ -49,7 +49,7 @@ const fn asks(cmd: &'static str, key: &'static str, icon: &'static str) -> Tool2
 }
 
 /// The tools by group.
-const TOOLS: [(&str, &[Tool28]); 5] = [
+const TOOLS: [(&str, &[Tool28]); 7] = [
     (
         "pdfRound28.gAccess",
         &[
@@ -77,7 +77,7 @@ const TOOLS: [(&str, &[Tool28]); 5] = [
         ],
     ),
     (
-        "pdfRound28.gPages",
+        "pdfRound29.gMarks",
         &[
             keeps(
                 "org8.add.headerFooter",
@@ -105,27 +105,43 @@ const TOOLS: [(&str, &[Tool28]); 5] = [
                 "pdfRound28.tBackgroundOff",
                 "background",
             ),
-            keeps("conv9.rotateMulti", "pdfRound28.tRotate", "edRotatePages"),
-            keeps("org.insertBlank", "pdfRound28.tInsertBlank", "edInsertPage"),
-            asks("org.extract", "pdfRound28.tExtract", "extractPage"),
-            asks("org.delete", "pdfRound28.tDelete", "deletePage"),
+            keeps("org8.add.bates", "pdfRound29.tBates", "bates"),
+            tool("org8.remove.bates", "pdfRound29.tBatesOff", "bates"),
         ],
+    ),
+    (
+        "pdfRound29.gPages",
+        &[
+            keeps("org.crop", "pdfRound29.tCrop", "cropPages"),
+            keeps("org.delete", "pdfRound28.tDelete", "deletePage"),
+            keeps("org.extract", "pdfRound28.tExtract", "extractPage"),
+            keeps("org.insertBlank", "pdfRound28.tInsertBlank", "edInsertPage"),
+            keeps("org.insertFile", "pdfRound29.tInsert", "edInsertPage"),
+            keeps("org.replace", "pdfRound29.tReplace", "replacePages"),
+            keeps("conv9.rotateMulti", "pdfRound28.tRotate", "edRotatePages"),
+        ],
+    ),
+    (
+        "pdfRound29.gDocument",
+        &[keeps("act29.open", "pdfRound29.openTitle", "viewSetting")],
     ),
     (
         "pdfRound28.gFile",
         &[
             asks("conv.preflight", "pdfRound28.tPreflight", "preflight"),
+            tool("file.print", "pdfRound29.tPrint", "print"),
             keeps("file.reduceSize", "pdfRound28.tReduce", "file"),
+            keeps("act29.scan", "pdfRound29.scanTitle", "scanner"),
             tool("file.save", "pdfRound28.tSave", "save"),
         ],
     ),
 ];
 
-fn tool_of(cmd: &str) -> Option<&'static Tool28> {
+pub(crate) fn tool_of(cmd: &str) -> Option<&'static Tool28> {
     TOOLS.iter().flat_map(|g| g.1).find(|t| t.cmd == cmd)
 }
 
-type Vals = Vec<(&'static str, Val)>;
+pub(crate) type Vals = Vec<(&'static str, Val)>;
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Step28 {
@@ -143,42 +159,56 @@ pub(crate) enum Step28 {
 pub(crate) struct Action28 {
     pub name: String,
     pub steps: Vec<Step28>,
-}
-
-/// An action being run: the files (none: the open document), where it stands.
-#[derive(Debug, Default)]
-struct Run28 {
-    action: usize,
-    files: Vec<PathBuf>,
-    /// File and step; `None` before Start and after the end.
-    at: Option<(usize, usize)>,
-    /// Waiting for the file to be opened since.
-    opening: Option<Instant>,
-    done: bool,
-    failed: Vec<usize>,
+    /// Round 29: files and folders processed by default (none: the open document) and what
+    /// the button that adds files does (see `editor_run29::ADDS`).
+    pub files: Vec<PathBuf>,
+    pub adds: usize,
 }
 
 #[derive(Debug, Default)]
 pub(crate) struct Actions28 {
-    list: Vec<Action28>,
+    pub(crate) list: Vec<Action28>,
     loaded: bool,
     /// The action in the dialog and its place in the list (`None`: a new one).
-    draft: Action28,
+    pub(crate) draft: Action28,
     place: Option<usize>,
-    /// The step the dialog's box was last painted for.
+    /// The step the dialog's box was last painted for, and the lines of the steps' list.
     shown: usize,
+    lines: Vec<(usize, Line29)>,
     /// Folded groups of the tools.
     folded: Vec<usize>,
     /// The step whose settings the dialog on top is asked for, and that dialog's depth.
     capture: Option<(usize, usize)>,
-    run: Option<Run28>,
+    /// The step a file is being picked for (Insert, Replace), and the file of the dialog open.
+    pub(crate) picking: Option<usize>,
+    pub(crate) picked: Option<PathBuf>,
+    pub(crate) run: Option<Run29>,
+    /// A step runs without asking anything.
+    pub(crate) quiet: bool,
 }
+
+/// A line of the steps' list: the step, or under the chosen one its settings and its box.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Line29 {
+    Step,
+    Settings,
+    Ask,
+}
+
+/// Name under which a step keeps the file it inserts.
+pub(crate) const FILE29: &str = "file29";
 
 /// Actions as text: a line per action (`A`) followed by one per step.
 fn to_text(list: &[Action28]) -> String {
     let mut s = String::from("# BlueEditor actions (round 28)\n");
     for a in list {
         s.push_str(&format!("A\t{}\n", esc(&a.name)));
+        if a.adds > 0 {
+            s.push_str(&format!("O\t{}\n", a.adds));
+        }
+        for f in &a.files {
+            s.push_str(&format!("F\t{}\n", esc(&f.to_string_lossy())));
+        }
         for st in &a.steps {
             match st {
                 Step28::Tool { cmd, ask, vals } => {
@@ -206,7 +236,7 @@ fn from_text(s: &str) -> Vec<Action28> {
         if kind == "A" {
             list.push(Action28 {
                 name: unesc(one),
-                steps: Vec::new(),
+                ..Action28::default()
             });
             continue;
         }
@@ -230,6 +260,8 @@ fn from_text(s: &str) -> Vec<Action28> {
             "P" => a.steps.push(Step28::Panel(unesc(one))),
             "N" => a.steps.push(Step28::Note(unesc(one))),
             "D" => a.steps.push(Step28::Divider),
+            "F" => a.files.push(PathBuf::from(unesc(one))),
+            "O" => a.adds = one.parse().unwrap_or(0).min(2),
             _ => {}
         }
     }
@@ -262,6 +294,7 @@ impl EditorWindow {
                 let make = |key: &str, cmds: &[&'static str]| Action28 {
                     name: self.t(key),
                     steps: cmds.iter().map(|c| step(c)).collect(),
+                    ..Action28::default()
                 };
                 vec![
                     make(
@@ -332,21 +365,13 @@ impl EditorWindow {
                 else {
                     return false;
                 };
-                self.act28.run = Some(Run28 {
-                    action: k,
-                    ..Run28::default()
-                });
-                let mut f = Form::new(self.t("pdfRound28.run"), (400.0, 640.0), Vec::new());
-                f.side = true;
-                f.default = "start28";
-                self.form8.push((f, FormWhat::D28(Dlg28::Run)));
-                self.run_fill28();
+                self.open_run29(k);
             }
         }
         true
     }
 
-    fn step_name28(&self, s: &Step28) -> String {
+    pub(crate) fn step_name28(&self, s: &Step28) -> String {
         match s {
             Step28::Tool { cmd, .. } => tool_of(cmd).map_or_else(String::new, |t| self.t(t.key)),
             Step28::Panel(t) | Step28::Note(t) => t.clone(),
@@ -360,7 +385,10 @@ impl EditorWindow {
         self.act28.place = place;
         self.act28.draft = place
             .and_then(|k| self.act28.list.get(k).cloned())
-            .unwrap_or_default();
+            .unwrap_or_else(|| Action28 {
+                steps: vec![Step28::Panel(self.t("pdfRound29.untitled"))],
+                ..Action28::default()
+            });
         let title = if place.is_some() {
             "pdfRound28.editAction"
         } else {
@@ -410,35 +438,82 @@ impl EditorWindow {
                 ..Row28::default()
             })
             .collect();
-        let step_rows = steps
-            .iter()
-            .map(|s| match s {
-                Step28::Tool { cmd, ask, .. } => Row28 {
+        let (mut step_names, mut step_rows) = (Vec::new(), Vec::new());
+        let mut at_line = 0;
+        let mut kinds = Vec::new();
+        let mut chosen_ask = false;
+        for (k, s) in steps.iter().enumerate() {
+            let has_settings = matches!(s, Step28::Tool { cmd, .. }
+                if tool_of(cmd).is_some_and(|t| t.keeps));
+            step_names.push(self.step_name28(s));
+            step_rows.push(match s {
+                Step28::Tool { cmd, .. } => Row28 {
                     icon: tool_of(cmd).map_or("", |t| t.icon),
-                    right: if *ask {
-                        t("pdfRound28.asksUser")
-                    } else {
-                        String::new()
-                    },
-                    indent: 14.0,
+                    window: has_settings,
+                    indent: 0.1,
                     ..Row28::default()
                 },
-                _ => Row28::default(),
+                Step28::Panel(_) => Row28 {
+                    shape: Shape29::Band,
+                    ..Row28::default()
+                },
+                Step28::Divider => Row28 {
+                    shape: Shape29::Rule,
+                    ..Row28::default()
+                },
+                Step28::Note(_) => Row28::default(),
+            });
+            kinds.push((k + 1, Line29::Step));
+            if k + 1 == sel {
+                at_line = kinds.len();
+            }
+            // The chosen step opens: its settings and whether it asks.
+            if let (true, true, Step28::Tool { ask, .. }) = (k + 1 == sel, has_settings, s) {
+                chosen_ask = *ask;
+                step_names.push(t("pdfRound28.specify"));
+                step_rows.push(Row28 {
+                    shape: Shape29::Button(!*ask),
+                    ..Row28::default()
+                });
+                kinds.push((k + 1, Line29::Settings));
+                step_names.push(t("pdfRound28.promptUser"));
+                step_rows.push(Row28 {
+                    shape: Shape29::Tick,
+                    check: Some(*ask),
+                    ..Row28::default()
+                });
+                kinds.push((k + 1, Line29::Ask));
+            }
+        }
+        let files = &self.act28.draft.files;
+        let shown = files.len().clamp(1, 4);
+        #[allow(clippy::cast_precision_loss)]
+        let dy = 25.0 * (shown - 1) as f32;
+        let file_names = if files.is_empty() {
+            vec![t("pdfRound29.currentFile")]
+        } else {
+            let name = |f: &PathBuf| f.file_name().unwrap_or(f.as_os_str()).to_owned();
+            files
+                .iter()
+                .map(|f| name(f).to_string_lossy().into_owned())
+                .collect()
+        };
+        let file_rows = file_names
+            .iter()
+            .map(|_| Row28 {
+                icon: "file",
+                ..Row28::default()
             })
             .collect();
-        let step_names = steps.iter().map(|s| self.step_name28(s)).collect();
-        let picked = sel.checked_sub(1).and_then(|k| steps.get(k));
-        let (free, ask, sets) = match picked {
-            Some(Step28::Tool { cmd, ask, .. }) => {
-                let t = tool_of(cmd);
-                (
-                    t.is_some_and(|t| t.keeps),
-                    *ask,
-                    t.is_some_and(|t| t.keeps) && !*ask,
-                )
-            }
-            _ => (false, false, false),
+        let file_sel = f.pick("files29").clamp(1, file_names.len());
+        let tile = |id, icon, x: f32| Ctl::IconButton {
+            id,
+            icon,
+            r: [x, 156.0 + dy, 40.0, 40.0],
+            label: String::new(),
+            on: On::Always,
         };
+        let adds = self.act28.draft.adds;
         let b = |id, y: f32, key: &str, o: On| button(id, [943.0, y, 135.0, 35.0], t(key), o);
         let c = vec![
             label(36.0, 66.0, t("pdfRound28.chooseTools")),
@@ -454,26 +529,39 @@ impl EditorWindow {
                 t("pdfRound28.addTool"),
                 on(can_add),
             ),
-            label(556.0, 66.0, t("pdfRound28.stepsToShow")),
+            label(571.0, 66.0, t("pdfRound28.stepsToShow")),
+            Ctl::Box {
+                r: [556.0, 87.0, 355.0, 688.0],
+            },
+            label(569.0, 107.0, t("pdfRound28.filesToProcess")),
             Ctl::ListBox {
-                id: "steps28",
-                r: [556.0, 92.0, 355.0, 640.0],
+                id: "files29",
+                r: [569.0, 128.0, 328.0, 25.0 * shown as f32 + 3.0],
+                items: file_names,
+                on: On::Always,
+            },
+            tile("addFile29", "attachAdd", 569.0),
+            tile("addDir29", "open", 615.0),
+            Ctl::IconButton {
+                id: "dropFile29",
+                icon: "minus",
+                r: [661.0, 156.0 + dy, 40.0, 40.0],
+                label: String::new(),
+                on: on(!files.is_empty()),
+            },
+            label(569.0, 217.0 + dy, t("pdfRound29.defaultOption")),
+            combo(
+                "adds29",
+                [582.0, 239.0 + dy, 303.0, 37.0],
+                crate::editor_run29::ADDS.iter().map(|a| t(a.1)).collect(),
+                On::Always,
+            ),
+            Ctl::ListBox {
+                id: "lines29",
+                r: [556.0, 288.0 + dy, 355.0, 487.0 - dy],
                 items: step_names,
                 on: On::Always,
             },
-            Ctl::Check {
-                id: "ask28",
-                x: 556.0,
-                y: 758.0,
-                label: t("pdfRound28.promptUser"),
-                on: on(free),
-            },
-            button(
-                "settings28",
-                [741.0, 742.0, 170.0, 32.0],
-                t("pdfRound28.specify"),
-                on(sets),
-            ),
             b("panel28", 95.0, "pdfRound28.addPanel", On::Always),
             b("note28", 175.0, "pdfRound28.addNote", On::Always),
             b("line28", 255.0, "pdfRound28.addDivider", On::Always),
@@ -500,13 +588,21 @@ impl EditorWindow {
         ];
         if let Some((f, _)) = self.form8.last_mut() {
             f.ctls = c;
-            for (id, rows) in [("tools28", tree), ("steps28", step_rows)] {
-                f.looks.insert(id, Look28 { height: 32.0, rows });
+            for (id, height, rows) in [
+                ("tools28", 24.0, tree),
+                ("lines29", 37.0, step_rows),
+                ("files29", 25.0, file_rows),
+            ] {
+                f.looks.insert(id, Look28 { height, rows });
             }
             f.set("steps28", Val::Pick(sel));
-            f.set("ask28", Val::Pick(usize::from(ask)));
+            f.set("lines29", Val::Pick(at_line));
+            f.set("files29", Val::Pick(file_sel));
+            f.set("adds29", Val::Pick(adds));
+            f.set("ask28", Val::Pick(usize::from(chosen_ask)));
         }
         self.act28.shown = sel;
+        self.act28.lines = kinds;
     }
 
     /// Lists and boxes of the dialog changed: buttons and marks follow.
@@ -517,7 +613,24 @@ impl EditorWindow {
         match what {
             Dlg28::Action => {
                 let part = std::mem::take(&mut f.part);
-                let (line, sel, ask) = (f.pick("tools28"), f.pick("steps28"), f.pick("ask28") == 1);
+                let (line, mut ask) = (f.pick("tools28"), f.pick("ask28") == 1);
+                self.act28.draft.adds = f.pick("adds29");
+                // A line of the steps: another step, or what is under the chosen one.
+                let mut sel = f.pick("steps28");
+                let at = f.pick("lines29").checked_sub(1);
+                match at.and_then(|k| self.act28.lines.get(k)) {
+                    Some((k, Line29::Step)) => sel = *k,
+                    Some((_, Line29::Ask)) => ask = !ask,
+                    Some((k, Line29::Settings)) => {
+                        let (k, live) = (*k, !ask);
+                        self.action_fill28(None);
+                        if live {
+                            self.capture_open28(k - 1);
+                        }
+                        return;
+                    }
+                    None => {}
+                }
                 if part == 1 {
                     if let Some((g, None)) = line
                         .checked_sub(1)
@@ -542,7 +655,7 @@ impl EditorWindow {
                         *a = ask;
                     }
                 }
-                self.action_fill28(None);
+                self.action_fill28(Some(sel));
             }
             Dlg28::Manage => {
                 let k = f.pick("acts28");
@@ -550,7 +663,6 @@ impl EditorWindow {
             }
             Dlg28::Optimize | Dlg28::Portfolio => self.files_fill28(),
             Dlg28::Index => self.index_refill28(),
-            Dlg28::Run => self.run_fill28(),
             _ => {}
         }
     }
@@ -590,7 +702,25 @@ impl EditorWindow {
             "remove28" if sel > 0 && sel <= self.act28.draft.steps.len() => {
                 self.act28.draft.steps.remove(sel - 1);
             }
-            "settings28" => {
+            "addFile29" | "addDir29" => {
+                let purpose = if id == "addFile29" {
+                    "act29.pathlist"
+                } else {
+                    "act29.dirpath"
+                };
+                self.push(ReaderRequest::PickFile {
+                    purpose: purpose.into(),
+                    filters: vec![("PDF (*.pdf)".into(), "*.pdf".into())],
+                });
+                return true;
+            }
+            "dropFile29" => {
+                let k = f.pick("files29").saturating_sub(1);
+                if k < self.act28.draft.files.len() {
+                    self.act28.draft.files.remove(k);
+                }
+            }
+            "settings28" if sel > 0 => {
                 self.capture_open28(sel - 1);
                 return true;
             }
@@ -702,16 +832,59 @@ impl EditorWindow {
             self.message18("pdfRound28.specify", &text);
             return;
         }
+        // Insert and Replace ask for their file first, as the commands do.
+        if matches!(cmd, "org.insertFile" | "org.replace") {
+            self.act28.picking = Some(k);
+            self.pick_step29();
+            return;
+        }
         let depth = self.form8.len();
-        self.run(cmd, &Estimate);
+        self.open_step29(cmd, &vals);
+        self.capture_from28(k, depth, &vals);
+    }
+
+    /// The step's dialog is open above `depth`: its OK keeps the settings.
+    fn capture_from28(&mut self, k: usize, depth: usize, vals: &Vals) {
         if self.form8.len() > depth {
-            self.apply_vals28(&vals);
+            self.apply_vals28(vals);
             self.act28.capture = Some((k, self.form8.len()));
         }
     }
 
+    /// Files and folders picked for the action editor; false for other purposes.
+    pub(crate) fn act29_picked(&mut self, purpose: &str, path: &Path) -> bool {
+        match purpose {
+            "act29" => {
+                let files = &mut self.act28.draft.files;
+                if !files.iter().any(|f| f == path) {
+                    files.push(path.to_path_buf());
+                }
+                self.action_fill28(None);
+            }
+            "step29" => {
+                let Some(k) = self.act28.picking.take() else {
+                    self.run29_file(path);
+                    return true;
+                };
+                let Some(Step28::Tool { cmd, vals, .. }) = self.act28.draft.steps.get(k).cloned()
+                else {
+                    return true;
+                };
+                let depth = self.form8.len();
+                self.act28.picked = Some(path.to_path_buf());
+                if let Err(e) = self.open_file_step29(cmd, path) {
+                    self.message18("pdfRound28.specify", &e);
+                    return true;
+                }
+                self.capture_from28(k, depth, &vals);
+            }
+            _ => return false,
+        }
+        true
+    }
+
     /// Fill the dialog on top with kept settings.
-    fn apply_vals28(&mut self, vals: &Vals) {
+    pub(crate) fn apply_vals28(&mut self, vals: &Vals) {
         if let Some((f, _)) = self.form8.last_mut() {
             for (k, v) in vals {
                 f.set(k, v.clone());
@@ -737,11 +910,14 @@ impl EditorWindow {
         };
         if id == "ok" {
             let secret = f.secret.clone();
-            let kept = f
+            let mut kept: Vals = f
                 .vals
                 .into_iter()
                 .filter(|(k, _)| !secret.contains(k))
                 .collect();
+            if let Some(file) = self.act28.picked.take() {
+                kept.push((FILE29, Val::Text(file.to_string_lossy().into_owned())));
+            }
             if let Some(Step28::Tool { vals, .. }) = self.act28.draft.steps.get_mut(k) {
                 *vals = kept;
             }
@@ -835,240 +1011,6 @@ impl EditorWindow {
         self.manage_fill28(choose);
         true
     }
-
-    // ---- Run ----
-
-    fn run_fill28(&mut self) {
-        let Some(run) = &self.act28.run else { return };
-        let Some(a) = self.act28.list.get(run.action) else {
-            return;
-        };
-        let t = |k: &str| self.t(k);
-        let busy = run.at.is_some();
-        let on = |b: bool| if b { On::Always } else { On::Never };
-        let (files, marks): (Vec<String>, Vec<Row28>) = if run.files.is_empty() {
-            let name = self.r.tab_name(self.r.active_tab());
-            let name = name.map_or_else(|| t("pdfRound28.noFile"), str::to_owned);
-            (vec![name], vec![Row28::default()])
-        } else {
-            run.files
-                .iter()
-                .enumerate()
-                .map(|(k, p)| {
-                    let name = p.file_name().unwrap_or_default().to_string_lossy();
-                    let right = if run.failed.contains(&k) {
-                        t("pdfRound28.failed")
-                    } else if run.done || run.at.is_some_and(|at| at.0 > k) {
-                        t("pdfRound28.finished")
-                    } else {
-                        String::new()
-                    };
-                    let row = Row28 {
-                        right,
-                        ..Row28::default()
-                    };
-                    (name.into_owned(), row)
-                })
-                .unzip()
-        };
-        let done = |k: usize| run.done || run.at.is_some_and(|at| at.1 > k);
-        let rows = a
-            .steps
-            .iter()
-            .enumerate()
-            .map(|(k, s)| Row28 {
-                check: matches!(s, Step28::Tool { .. }).then(|| done(k)),
-                ..Row28::default()
-            })
-            .collect();
-        let ready = !run.files.is_empty() || self.r.view().is_some();
-        let go = if busy {
-            "pdfRound28.stop"
-        } else {
-            "pdfRound28.start"
-        };
-        let c = vec![
-            label(20.0, 58.0, a.name.clone()),
-            label(20.0, 92.0, t("pdfRound28.filesToProcess")),
-            rlabel(
-                380.0,
-                92.0,
-                if run.done {
-                    t("pdfRound28.finished")
-                } else {
-                    String::new()
-                },
-                On::Always,
-            ),
-            Ctl::ListBox {
-                id: "files28",
-                r: [20.0, 108.0, 360.0, 118.0],
-                items: files,
-                on: On::Always,
-            },
-            button(
-                "addRun28",
-                [20.0, 236.0, 120.0, 30.0],
-                t("pdfRound28.addFiles"),
-                on(!busy),
-            ),
-            button(
-                "clearRun28",
-                [150.0, 236.0, 120.0, 30.0],
-                t("pdfRound28.clear"),
-                on(!busy && !run.files.is_empty()),
-            ),
-            label(20.0, 292.0, t("pdfRound28.steps")),
-            Ctl::ListBox {
-                id: "todo28",
-                r: [20.0, 308.0, 360.0, 268.0],
-                items: a.steps.iter().map(|s| self.step_name28(s)).collect(),
-                on: On::Always,
-            },
-            button("start28", [146.0, 592.0, 110.0, 32.0], t(go), on(ready)),
-            button(
-                "cancel",
-                [270.0, 592.0, 110.0, 32.0],
-                t("pdfReader.close"),
-                on(!busy),
-            ),
-        ];
-        let now = run.at.map_or(0, |at| at.1 + 1);
-        if let Some((f, FormWhat::D28(Dlg28::Run))) = self.form8.last_mut() {
-            f.ctls = c;
-            f.looks.insert(
-                "files28",
-                Look28 {
-                    height: 26.0,
-                    rows: marks,
-                },
-            );
-            f.looks.insert("todo28", Look28 { height: 30.0, rows });
-            if busy {
-                f.set("todo28", Val::Pick(now));
-            }
-        }
-    }
-
-    pub(crate) fn run28_button(&mut self, id: &str) -> bool {
-        let Some(run) = self.act28.run.as_mut() else {
-            self.form8.pop();
-            return true;
-        };
-        match id {
-            "addRun28" => {
-                let filters = vec![("PDF (*.pdf)".into(), "*.pdf".into())];
-                self.push(ReaderRequest::PickFile {
-                    purpose: "run28.pathlist".into(),
-                    filters,
-                });
-            }
-            "clearRun28" => run.files.clear(),
-            "start28" => {
-                if run.at.take().is_none() {
-                    run.done = false;
-                    run.failed.clear();
-                    self.run_file28(0);
-                }
-            }
-            "cancel" => {
-                self.act28.run = None;
-                self.form8.pop();
-                return true;
-            }
-            _ => {}
-        }
-        self.run_fill28();
-        true
-    }
-
-    pub(crate) fn run28_picked(&mut self, purpose: &str, path: &Path) -> bool {
-        if purpose != "run28" {
-            return false;
-        }
-        if let Some(run) = self.act28.run.as_mut() {
-            if !run.files.iter().any(|f| f == path) {
-                run.files.push(path.to_path_buf());
-            }
-            run.done = false;
-        }
-        self.run_fill28();
-        true
-    }
-
-    /// Go on with file `k`, or end.
-    fn run_file28(&mut self, k: usize) {
-        let Some(run) = self.act28.run.as_mut() else {
-            return;
-        };
-        if k > 0 && k >= run.files.len() {
-            run.at = None;
-            run.done = true;
-            return;
-        }
-        run.at = Some((k, 0));
-        run.opening = None;
-        if let Some(f) = run.files.get(k).cloned() {
-            run.opening = Some(Instant::now());
-            self.push(ReaderRequest::Open(Some(f)));
-        }
-    }
-
-    /// One step of the running action, when no dialog waits for the user.
-    pub(crate) fn act28_tick(&mut self) -> bool {
-        const PATIENCE: Duration = Duration::from_secs(20);
-        let Some((file, at)) = self.act28.run.as_ref().and_then(|r| r.at) else {
-            return false;
-        };
-        let free = matches!(self.form8.last(), Some((_, FormWhat::D28(Dlg28::Run))))
-            && self.dialog.is_none()
-            && self.dialog2.is_none()
-            && self.trans.is_none()
-            && self.colors17.is_none();
-        if !free {
-            return false;
-        }
-        let Some(run) = self.act28.run.as_mut() else {
-            return false;
-        };
-        if let Some(since) = run.opening {
-            let there = self.r.path().zip(run.files.get(file));
-            if there.is_some_and(|(a, b)| a == b) {
-                run.opening = None;
-            } else if since.elapsed() > PATIENCE {
-                // Not opened (an error, or a password not given): the next one.
-                run.failed.push(file);
-                self.run_file28(file + 1);
-                self.run_fill28();
-                return true;
-            } else {
-                return false;
-            }
-        }
-        let next = self
-            .act28
-            .list
-            .get(run.action)
-            .and_then(|a| a.steps.get(at).cloned());
-        let Some(next) = next else {
-            self.run_file28(file + 1);
-            self.run_fill28();
-            return true;
-        };
-        run.at = Some((file, at + 1));
-        if let Step28::Tool { cmd, ask, vals } = next {
-            let depth = self.form8.len();
-            self.run(cmd, &Estimate);
-            if self.form8.len() > depth {
-                self.apply_vals28(&vals);
-                if !ask {
-                    self.form8_button("ok");
-                }
-            }
-        }
-        self.run_fill28();
-        true
-    }
 }
 
 #[cfg(test)]
@@ -1094,6 +1036,8 @@ pub(crate) mod tests {
                 Step28::Divider,
                 step("prot.password"),
             ],
+            files: vec![PathBuf::from("C:/a b.pdf")],
+            adds: 2,
         }];
         assert_eq!(from_text(&to_text(&list)), list);
         // A tool that is gone and lines before the first action are left out; a password step

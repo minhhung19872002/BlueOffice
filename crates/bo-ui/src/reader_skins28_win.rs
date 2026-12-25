@@ -2,10 +2,11 @@
 //! Windows has it) from a list, and for the light mode a theme — the greys, white or one of our
 //! own colours. Places measured on the reference at 125 %.
 use super::dark9::{dark_ink, DARK};
-use super::skins8::{skin_look, SKINS};
+use super::skins8::{OWN_SKIN, SKINS};
 use super::{rounded, ReaderRequest, ReaderWindow};
+use crate::editor_colors17::{Colors17, Picked};
 use crate::editor_form8::circle;
-use crate::{Painter, TextStyle};
+use crate::{Input, Key, Painter, TextStyle};
 use bo_render::{PathSeg, Rgba};
 
 const TEXT: Rgba = Rgba(0x22, 0x22, 0x22, 255);
@@ -25,6 +26,18 @@ const COLOURS: [(usize, Rgba); 8] = [
     (10, Rgba(98, 112, 132, 255)),
 ];
 
+/// The wheel of the free colour.
+const WHEEL: [Rgba; 8] = [
+    Rgba(236, 112, 99, 255),
+    Rgba(240, 168, 84, 255),
+    Rgba(236, 214, 92, 255),
+    Rgba(150, 204, 100, 255),
+    Rgba(90, 196, 176, 255),
+    Rgba(92, 158, 226, 255),
+    Rgba(140, 122, 222, 255),
+    Rgba(214, 112, 190, 255),
+];
+
 const MODES: [&str; 3] = [
     "pdfSkins.light",
     "pdfSkins.dark",
@@ -38,6 +51,9 @@ pub(crate) struct Skins28 {
     system_dark: bool,
     /// The list of modes is open.
     open: bool,
+    /// Round 29: the colour dialog, and it waits for a colour of the window ("Select…").
+    colours: Option<Colors17>,
+    picking: bool,
 }
 
 impl ReaderWindow {
@@ -79,12 +95,19 @@ impl ReaderWindow {
             return true;
         }
         self.skins28.open = false;
+        if cmd == "bs.skin.own" {
+            self.skins28.colours = Some(Colors17::new(self.prefs6.prefs.skin_own));
+            return true;
+        }
         let number = |prefix: &str| cmd.strip_prefix(prefix)?.parse::<usize>().ok();
+        let light_only = self.profile.is_some();
         let p = &mut self.prefs6.prefs;
-        if let Some(k) = number("bs.skinMode.") {
+        if let Some(k) = number("bs.skinMode.").filter(|_| !light_only) {
             p.skin_system = k == 2;
             p.skin = if k == 1 { DARK } else { p.skin_light };
-        } else if let Some(k) = number("bs.skin.").filter(|k| *k < SKINS.len()) {
+        } else if let Some(k) =
+            number("bs.skin.").filter(|k| *k < SKINS.len() && !(light_only && *k == DARK))
+        {
             if k == DARK {
                 p.skin_system = false;
             } else {
@@ -94,19 +117,85 @@ impl ReaderWindow {
         } else {
             return false;
         }
-        let k = p.skin;
+        self.keep_skin29();
+        true
+    }
+
+    /// Use the skin of the preferences and store them.
+    fn keep_skin29(&mut self) {
+        let k = self.prefs6.prefs.skin;
         self.follow_system28();
-        if !self.prefs6.prefs.skin_system {
+        if !self.prefs6.prefs.skin_system || self.profile.is_some() {
             self.apply_skin(k);
         }
         let text = self.prefs6.prefs.to_text();
         self.requests.push(ReaderRequest::SavePreferences(text));
+    }
+
+    /// Input while the colour dialog of the page is open; true when it is (round 29).
+    pub(crate) fn skins29_input(&mut self, input: &Input) -> bool {
+        let s = &mut self.skins28;
+        let Some(d) = s.colours.as_mut() else {
+            s.picking = false;
+            return false;
+        };
+        if matches!(
+            input,
+            Input::Resize { .. } | Input::Scale(_) | Input::Maximized(_) | Input::Tick
+        ) {
+            return false;
+        }
+        if s.picking {
+            match *input {
+                Input::Press { x, y, .. } => {
+                    self.requests.push(ReaderRequest::PickColour { x, y });
+                }
+                Input::Key(Key::Escape, _) => s.picking = false,
+                _ => {}
+            }
+            return true;
+        }
+        match d.input(input) {
+            Picked::Kept => {}
+            Picked::Cancel => s.colours = None,
+            Picked::Select => s.picking = true,
+            Picked::Ok(c) => {
+                s.colours = None;
+                let p = &mut self.prefs6.prefs;
+                p.skin_own = c;
+                p.skin_light = OWN_SKIN;
+                p.skin = OWN_SKIN;
+                self.keep_skin29();
+            }
+        }
         true
+    }
+
+    /// The colour under the pointer the host read; false when the page did not ask.
+    pub(crate) fn skins29_picked(&mut self, c: Option<[u8; 3]>) -> bool {
+        let s = &mut self.skins28;
+        let asked = std::mem::take(&mut s.picking);
+        if let (true, Some(d), Some(c)) = (asked, s.colours.as_mut(), c) {
+            d.pick(c);
+        }
+        asked
+    }
+
+    /// The colour dialog, over the File page.
+    pub(crate) fn paint_skins29(&mut self, p: &mut dyn Painter) {
+        if self.skins28.picking {
+            return;
+        }
+        if let Some(mut d) = self.skins28.colours.take() {
+            let (scale, accent) = (self.scale, self.theme.accent);
+            d.paint(p, &|k| self.t(k), scale, accent, self.size);
+            self.skins28.colours = Some(d);
+        }
     }
 
     /// Paint the page right of the File column.
     #[allow(clippy::too_many_lines)]
-    pub(super) fn paint_skins28(
+    pub(crate) fn paint_skins28(
         &mut self,
         p: &mut dyn Painter,
         mx: f32,
@@ -121,7 +210,10 @@ impl ReaderWindow {
         };
         let (item, small) = (style(17.0), style(15.0));
         let mid = |st: TextStyle, yc: f32| (yc - st.size * 1.33 / 2.0).round();
-        let y = |v: f32| top + q(v - 94.0);
+        // BlueEditor has the light mode only: its themes stand where the modes do.
+        let modes = self.profile.is_none();
+        let up = if modes { 0.0 } else { 145.0 };
+        let y = |v: f32| top + q(v - 94.0 - if v > 600.0 { up } else { 0.0 });
         let x = mx + q(27.0);
         let accent = self.theme.accent;
         let title = style(26.0);
@@ -131,6 +223,9 @@ impl ReaderWindow {
             ("pdfRound28.currentMode", 190.0),
             ("pdfRound28.selectMode", 470.0),
         ] {
+            if !modes && yc > 400.0 {
+                continue;
+            }
             p.text(&self.t(key), x, mid(item, y(yc)), item, TEXT);
         }
         self.preview28(p, [x, y(223.0), q(288.0), q(164.0)]);
@@ -177,6 +272,48 @@ impl ReaderWindow {
                 p.raw_colours(false);
                 hits.push(([cx - r, cy - r, 2.0 * r, 2.0 * r], format!("bs.skin.{k}")));
             }
+            // Any colour: a wheel, or the colour picked with the wheel round it.
+            #[allow(clippy::cast_precision_loss)]
+            let (cx, cy, r) = (
+                x + q(174.0 + 73.0 * COLOURS.len() as f32),
+                y(717.0),
+                q(21.0),
+            );
+            p.raw_colours(true);
+            for (i, c) in WHEEL.iter().enumerate() {
+                #[allow(clippy::cast_precision_loss)]
+                let turn = |n: usize| std::f32::consts::TAU * n as f32 / WHEEL.len() as f32;
+                let at = |n: usize, r: f32| (cx + r * turn(n).sin(), cy - r * turn(n).cos());
+                let ((ax, ay), (bx, by)) = (at(i, r), at(i + 1, r));
+                // The arc between them (an eighth of a turn) as one curve.
+                let k = 0.265_2 * r;
+                let (s0, c0) = turn(i).sin_cos();
+                let (s1, c1) = turn(i + 1).sin_cos();
+                let wedge = [
+                    PathSeg::M(cx, cy),
+                    PathSeg::L(ax, ay),
+                    PathSeg::C(ax + k * c0, ay + k * s0, bx - k * c1, by - k * s1, bx, by),
+                    PathSeg::Z,
+                ];
+                p.path(&wedge, Some(*c), None);
+            }
+            let own = self.prefs6.prefs.skin_own;
+            let mine = light == OWN_SKIN;
+            let core = if mine {
+                Rgba(own[0], own[1], own[2], 255)
+            } else {
+                WHITE
+            };
+            p.path(
+                &circle(cx, cy, r * if mine { 0.72 } else { 0.38 }),
+                Some(core),
+                None,
+            );
+            p.raw_colours(false);
+            hits.push(([cx - r, cy - r, 2.0 * r, 2.0 * r], "bs.skin.own".into()));
+        }
+        if !modes {
+            return;
         }
         // The list of modes, open over the rest.
         let r = [x, y(503.0), q(288.0), q(29.0)];
@@ -229,7 +366,7 @@ impl ReaderWindow {
         let sc = self.scale;
         let q = |v: f32| (v / 1.25 * sc).round();
         let k = self.prefs6.prefs.skin;
-        let look = skin_look(k);
+        let look = self.look;
         let ink = |c: Rgba| if k == DARK { dark_ink(c) } else { c };
         let (edge, chrome, nav, canvas) = (
             ink(look.edge),
@@ -266,7 +403,6 @@ impl ReaderWindow {
 mod tests {
     use super::*;
     use crate::reader_tests::Fixed;
-    use crate::Input;
 
     fn window() -> ReaderWindow {
         let mut w = ReaderWindow::new("en-US");
@@ -307,6 +443,27 @@ mod tests {
         assert_eq!((other.mode28(), other.prefs6.prefs.skin_light), (0, 2));
         other.set_preferences("skin=3\n");
         assert_eq!((other.mode28(), other.prefs6.prefs.skin_light), (1, 0));
+    }
+
+    #[test]
+    fn a_colour_of_ones_own_is_picked_used_and_kept() {
+        let mut w = window();
+        assert!(w.skins28_command("bs.skin.own"));
+        assert!(w.skins29_input(&Input::Text('x'.to_string())));
+        if let Some(d) = w.skins28.colours.as_mut() {
+            d.new = [200, 0, 0];
+        }
+        w.skins29_input(&Input::Key(Key::Enter, crate::Mods::default()));
+        assert!(w.skins28.colours.is_none());
+        assert_eq!(w.prefs6.prefs.skin_own, [200, 0, 0]);
+        assert_eq!(w.look.chrome, Rgba(252, 238, 238, 255));
+        let mut other = window();
+        other.set_preferences(&w.preferences());
+        assert_eq!(other.look.chrome, w.look.chrome);
+        // The dark mode keeps it for later.
+        w.skins28_command("bs.skinMode.1");
+        w.skins28_command("bs.skinMode.0");
+        assert_eq!(w.prefs6.prefs.skin, OWN_SKIN);
     }
 
     #[test]

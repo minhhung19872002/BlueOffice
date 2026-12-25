@@ -136,6 +136,8 @@ pub(crate) enum Ctl {
     },
     /// Round 10: a warning mark (our own drawing: amber triangle with "!").
     Warn { x: f32, y: f32 },
+    /// Round 29: a filled heading over a list, its text bold (the action editor's panels).
+    Band { r: [f32; 4], label: String },
     /// Round 10: a panel frame, 1 px #DCDCDC on white (the reference's PDF Optimizer).
     Box { r: [f32; 4] },
     /// Round 20: an entry of a side bar; clicking gives button `side` (value `side` is `k`).
@@ -206,6 +208,59 @@ pub(crate) struct Row28 {
     pub check: Option<bool>,
     /// Texts in columns of these widths, in place of all the rest.
     pub cols: Vec<(f32, String)>,
+    /// Round 29: what the row looks like.
+    pub shape: Shape29,
+    /// Round 29: a small window with "OK" at the right end (the step has settings).
+    pub window: bool,
+}
+
+/// Shapes of a list row (round 29).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum Shape29 {
+    #[default]
+    Row,
+    /// A heading over the rows after it.
+    Band,
+    /// A bold line on a pale strip, over a part of a tree.
+    Head,
+    /// A line across.
+    Rule,
+    /// Looks like a button (`true`: can be used), or a check box on grey, under its row.
+    Button(bool),
+    Tick,
+}
+
+/// Face of a heading (measured on the reference's action editor).
+pub(crate) const BAND29: Rgba = Rgba(0xA6, 0xC3, 0xD6, 255);
+const BAND_EDGE29: Rgba = Rgba(0x6E, 0x8E, 0xA4, 255);
+
+/// A heading with a bold text.
+pub(crate) fn paint_band29(p: &mut dyn Painter, r: [f32; 4], name: &str, s: f32) {
+    p.fill_rect(r[0], r[1], r[2], r[3], BAND_EDGE29);
+    p.fill_rect(r[0], r[1] + 1.0, r[2], r[3] - 2.0, BAND29);
+    let style = TextStyle {
+        size: (14.4 * s).round(),
+        bold: true,
+    };
+    let ty = (r[1] + (r[3] - style.size * 1.33) / 2.0).round();
+    p.text(name, r[0] + (12.0 * s).round(), ty, style, INK);
+}
+
+/// A small window with a tick, at the right of a step that has settings (our own drawing).
+fn paint_window29(p: &mut dyn Painter, x: f32, y: f32, s: f32) {
+    let q = |v: f32| (v * s).round();
+    let ink = Rgba(0x60, 0x60, 0x60, 255);
+    p.fill_rect(x, y, q(18.0), q(17.0), ink);
+    p.fill_rect(x + 1.0, y + q(4.0), q(18.0) - 2.0, q(13.0) - 1.0, WHITE);
+    p.path(
+        &[
+            PathSeg::M(x + q(5.0), y + q(10.0)),
+            PathSeg::L(x + q(8.0), y + q(13.0)),
+            PathSeg::L(x + q(13.0), y + q(7.0)),
+        ],
+        None,
+        Some((Rgba(0x3B, 0x9C, 0x7A, 255), (1.6 * s).max(1.2))),
+    );
 }
 
 /// What the form did with an input.
@@ -276,6 +331,8 @@ pub(crate) struct Form {
     pub looks: BTreeMap<&'static str, Look28>,
     pub part: usize,
     pub tab_y: f32,
+    /// Round 29: face of the ticked boxes in lists (`None`: the dialogs' blue).
+    pub tick: Option<Rgba>,
 }
 
 const WHITE: Rgba = Rgba(255, 255, 255, 255);
@@ -370,6 +427,7 @@ impl Form {
             looks: BTreeMap::new(),
             part: 0,
             tab_y: 45.0,
+            tick: None,
         }
     }
 
@@ -926,6 +984,51 @@ impl Form {
         let ty = (r[1] + (r[3] - text.size * 1.33) / 2.0).round();
         let cy = (r[1] + r[3] / 2.0).round();
         let mut parts = Vec::new();
+        let under = [r[0] + q(25.0), r[1], r[2] - q(46.0), r[3]];
+        match row.shape {
+            Shape29::Row => {}
+            Shape29::Band => {
+                paint_band29(p, r, name, s);
+                return parts;
+            }
+            Shape29::Head => {
+                p.fill_rect(r[0], r[1], r[2], r[3], Rgba(0xF4, 0xF5, 0xFA, 255));
+                let bold = TextStyle { bold: true, ..text };
+                p.text(name, r[0] + q(5.0), ty, bold, INK);
+                return parts;
+            }
+            Shape29::Rule => {
+                p.fill_rect(r[0] + q(12.0), cy, r[2] - q(24.0), 1.0, INK);
+                return parts;
+            }
+            Shape29::Button(live) => {
+                let grey = Rgba(0xD0, 0xD0, 0xD0, 255);
+                let (y, h) = (under[1] + q(1.0), under[3] - q(2.0));
+                p.fill_rect(under[0], y, under[2], h, grey);
+                p.fill_rect(under[0] + 1.0, y + 1.0, under[2] - 2.0, h - 2.0, WHITE);
+                p.text(
+                    name,
+                    under[0] + q(6.0),
+                    ty,
+                    text,
+                    if live { INK } else { DIM },
+                );
+                return parts;
+            }
+            Shape29::Tick => {
+                let face = Rgba(0xF0, 0xF0, 0xF0, 255);
+                p.fill_rect(under[0], under[1], under[2], under[3], face);
+                let plain = Row28 {
+                    check: row.check,
+                    ..Row28::default()
+                };
+                let inner = [under[0] - q(24.0), r[1], under[2], r[3]];
+                return self.paint_row28(p, inner, name, &plain, (s, on));
+            }
+        }
+        if row.window {
+            paint_window29(p, r[0] + r[2] - q(33.0), cy - q(9.0), s);
+        }
         if !row.cols.is_empty() {
             let mut x = r[0];
             for (w, t) in &row.cols {
@@ -957,7 +1060,8 @@ impl Form {
             let b = q(15.0);
             let by = cy - (b / 2.0).floor();
             let (edge, fill) = if ticked {
-                (BLUE, BLUE)
+                let c = self.tick.unwrap_or(BLUE);
+                (c, c)
             } else {
                 (Rgba(0x85, 0x85, 0x85, 255), WHITE)
             };
@@ -1770,6 +1874,7 @@ impl Form {
                     }
                     p.pop_clip();
                 }
+                Ctl::Band { r, label } => paint_band29(p, at(*r), label, s),
                 Ctl::Box { r } => {
                     let b = at(*r);
                     p.fill_rect(b[0], b[1], b[2], b[3], GROUP_EDGE);

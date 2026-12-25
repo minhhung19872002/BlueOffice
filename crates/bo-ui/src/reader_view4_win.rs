@@ -511,18 +511,8 @@ impl ReaderWindow {
                 let Some(pr) = v.page_rect_at(i, *r, scroll) else {
                     continue;
                 };
-                p.fill_rect(
-                    pr[0] - 1.0,
-                    pr[1] - 1.0,
-                    pr[2] + 2.0,
-                    pr[3] + 2.0,
-                    super::PAGE_EDGE,
-                );
-                p.fill_rect(pr[0], pr[1], pr[2], pr[3], self.paper());
-                if v.has_image(i) {
-                    let (ox, oy) = v.image_offset(i);
-                    p.page(t.key_base + i, (pr[0] + ox) as i32, (pr[1] + oy) as i32);
-                }
+                let image = v.has_image(i).then(|| (t.key_base + i, v.image_offset(i)));
+                super::paint_sheet29(p, super::whole_pixels29(pr), self.paper(), image);
             }
             p.raw_colours(false);
             p.pop_clip();

@@ -510,6 +510,8 @@ impl ReaderWindow {
         self.prefs6.prefs.ask_rearrange = p.ask_rearrange;
         self.prefs6.prefs.forms_highlight = p.forms_highlight;
         self.prefs6.prefs.access = p.access;
+        self.prefs6.prefs.skin_own = p.skin_own;
+        self.apply_skin(p.skin);
         self.prefs6.prefs.places = p.places;
         self.prefs6.prefs.stamps24 = p.stamps24;
         self.prefs6.prefs.fav_stamps24 = p.fav_stamps24;

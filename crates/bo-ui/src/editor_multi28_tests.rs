@@ -159,7 +159,7 @@ fn a_portfolio_from_files_can_be_changed_and_undone() {
     assert_eq!(names(&w), ["a.pdf", "note.txt"]);
     let mut p = Rec::default();
     w.paint(&mut p);
-    for t in ["Add Files…", "Remove"] {
+    for t in ["Home", "Compressed Size"] {
         assert!(p.texts.iter().any(|x| x == t), "{t}");
     }
     // The File page in front of the list gets the clicks, a Find box the keys.
@@ -274,8 +274,8 @@ fn an_action_keeps_settings_and_runs_on_the_open_document() {
     assert_eq!(w.r.actions28.last().map(String::as_str), Some("Mine"));
     // Run it.
     w.backstage_command("act28.run.4");
-    assert_eq!(top(&w), Some(Dlg28::Run));
-    w.form8_button("start28");
+    assert!(w.run29_width().is_some());
+    w.run29_command("run29.go");
     for _ in 0..5 {
         w.handle(Input::Tick, &Fixed);
     }
@@ -286,11 +286,11 @@ fn an_action_keeps_settings_and_runs_on_the_open_document() {
     let marks = w.with_doc(|d| d.remove_page_marks(&["Watermark"]));
     assert_eq!(marks.expect("marks"), 2);
     w.undo(true);
-    w.form8_button("cancel");
+    w.run29_command("run29.close");
     // A step that asks waits for the user.
     w.undo(true);
     w.backstage_command("act28.run.0");
-    w.form8_button("start28");
+    w.run29_command("run29.go");
     for _ in 0..5 {
         w.handle(Input::Tick, &Fixed);
     }

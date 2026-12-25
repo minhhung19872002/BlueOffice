@@ -91,6 +91,9 @@ impl ReaderWindow {
             }
         }
         self.tabs5.backstage.as_ref()?;
+        if self.skins29_input(input) {
+            return Some(true);
+        }
         let top = self.tabs_bottom();
         match input {
             Input::Press { x, y, .. } => {
@@ -131,7 +134,7 @@ impl ReaderWindow {
         }
     }
 
-    fn backstage_command(&mut self, cmd: &str, m: &dyn crate::TextMeasure) {
+    pub(super) fn backstage_command(&mut self, cmd: &str, m: &dyn crate::TextMeasure) {
         if self.file27_command(cmd) {
             return;
         }

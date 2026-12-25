@@ -1237,6 +1237,10 @@ impl ReaderWindow {
     fn built_items(&self, tab: usize) -> Vec<(&'static str, Kind)> {
         use Kind::{Big, Sep, Small};
         if let Some(p) = &self.profile {
+            // Round 29: the contextual Portfolio tab.
+            if p.tabs.get(tab) == Some(&crate::editor_folio29::TAB) {
+                return crate::editor_folio29::folio_items29();
+            }
             return (p.items)(tab);
         }
         let common = [
@@ -3662,6 +3666,16 @@ impl ReaderWindow {
         if id.starts_with("help.") {
             return true;
         }
+        // Round 29: pages of the File menu that need no document; Revert needs a change.
+        if matches!(
+            id,
+            "bs.create" | "bs.export" | "bs.index" | "bs.actionWizard" | "bs.skins"
+        ) {
+            return id != "bs.export" || self.showing_doc();
+        }
+        if id == "bs.revert" {
+            return self.showing_doc() && self.view().is_some_and(ReaderView::modified);
+        }
         if let Some(e) = self.sixteen_enabled(id) {
             return e && self.showing_doc();
         }
@@ -4210,13 +4224,11 @@ impl ReaderWindow {
         p.raw_colours(true);
         let s = v.px_per_pt();
         for i in v.visible_pages() {
-            let Some(r) = v.page_rect(i) else { continue };
-            p.fill_rect(r[0] - 1.0, r[1] - 1.0, r[2] + 2.0, r[3] + 2.0, PAGE_EDGE);
-            p.fill_rect(r[0], r[1], r[2], r[3], self.paper());
-            if v.has_image(i) {
-                let (ox, oy) = v.image_offset(i);
-                p.page(t.key_base + i, (r[0] + ox) as i32, (r[1] + oy) as i32);
-            }
+            let Some(r) = v.page_rect(i).map(whole_pixels29) else {
+                continue;
+            };
+            let image = v.has_image(i).then(|| (t.key_base + i, v.image_offset(i)));
+            paint_sheet29(p, r, self.paper(), image);
             for (hr, cur) in v.hit_rects(i) {
                 let Some(colour) = self.hit_colour15(cur) else {
                     continue;
@@ -4654,11 +4666,71 @@ impl ReaderWindow {
         self.relayout(m);
     }
 
+    /// Round 29: whether the contextual tab `key` is on the ribbon.
+    pub(crate) fn has_tab29(&self, key: &str) -> bool {
+        self.profile.as_ref().is_some_and(|p| p.tabs.contains(&key))
+    }
+
+    /// Round 29: a first picture key no document has.
+    pub(crate) fn new_key29(&mut self) -> usize {
+        self.next_key += 1 << 26;
+        self.next_key - (1 << 26)
+    }
+
     /// The Start tab and the document tabs as last painted (x, y, w, h).
     pub(crate) fn doc_tab_rects9(&self) -> ([f32; 4], Vec<[f32; 4]>) {
         (
             self.start_tab,
             self.doc_tab_rects.iter().map(|(r, _)| *r).collect(),
         )
+    }
+}
+
+/// Draw the pages in sight of a view that is no tab, its keys from `base`; true when more work
+/// remains (round 29: the files of a portfolio).
+pub(crate) fn prepare_view29(
+    v: &mut ReaderView,
+    base: usize,
+    store: &mut dyn PdfStore,
+    budget_ms: u32,
+) -> bool {
+    v.prepare(&mut Keyed { inner: store, base }, budget_ms)
+}
+
+/// Paint the pages in sight of such a view.
+pub(crate) fn paint_view29(p: &mut dyn Painter, v: &ReaderView, base: usize) {
+    let f = v.frame();
+    p.push_clip(f[0], f[1], f[2], f[3]);
+    p.raw_colours(true);
+    for i in v.visible_pages() {
+        if let Some(r) = v.page_rect(i).map(whole_pixels29) {
+            let image = v.has_image(i).then(|| (base + i, v.image_offset(i)));
+            paint_sheet29(p, r, WHITE, image);
+        }
+    }
+    p.raw_colours(false);
+    p.pop_clip();
+}
+
+/// A page's rectangle starting on a whole pixel, where its picture is drawn.
+pub(crate) fn whole_pixels29(r: [f32; 4]) -> [f32; 4] {
+    [r[0].floor(), r[1].floor(), r[2], r[3]]
+}
+
+/// A page: its edge line, the paper and its picture (key and offset). The picture's size is
+/// rounded up and the page's to the nearest pixel, so it can be a pixel larger: cut to the
+/// page, else it covers the line at the right and below (round 29).
+pub(crate) fn paint_sheet29(
+    p: &mut dyn Painter,
+    r: [f32; 4],
+    paper: Rgba,
+    image: Option<(usize, (f32, f32))>,
+) {
+    p.fill_rect(r[0] - 1.0, r[1] - 1.0, r[2] + 2.0, r[3] + 2.0, PAGE_EDGE);
+    p.fill_rect(r[0], r[1], r[2], r[3], paper);
+    if let Some((key, (ox, oy))) = image {
+        p.push_clip(r[0], r[1], r[2], r[3]);
+        p.page(key, (r[0] + ox).floor() as i32, (r[1] + oy).floor() as i32);
+        p.pop_clip();
     }
 }

@@ -1244,6 +1244,18 @@ pub enum Command {
         /// Farthest distance in points.
         reach: f32,
     },
+    /// Where a table lies on a page (result `table_frame`; a query): the one at or near a
+    /// point, without a point the caret's.
+    TableFrame {
+        /// 0-based page index.
+        page: usize,
+        /// Points from the page's left edge.
+        #[serde(default)]
+        x: Option<f32>,
+        /// Points from the page's top edge.
+        #[serde(default)]
+        y: Option<f32>,
+    },
     /// Laid-out height of the caret's table row in twips (result `count`; a query).
     TableRowHeight,
     /// Show or hide formatting marks (¶ · → ↵) in the view's page display lists.
@@ -1485,6 +1497,9 @@ pub struct EditResult {
     /// Number of replacements of `replaceAll`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub count: Option<usize>,
+    /// Where the table asked for lies on its page.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub table_frame: Option<Box<crate::table_frame::TableFrame>>,
     /// Highlight rectangles of every match (`find` with `highlight`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub highlights: Option<Vec<SelRect>>,
@@ -2253,6 +2268,7 @@ impl crate::Engine {
                     | Command::HighlightMergeFields { .. }
                     | Command::TableRowHeight
                     | Command::TableLineAt { .. }
+                    | Command::TableFrame { .. }
                     | Command::LinkTextBoxes { .. }
                     | Command::BreakTextLink { .. }
                     | Command::Outline
@@ -3259,6 +3275,7 @@ impl crate::Engine {
             .ok_or(crate::EngineError::NoDocument)?;
         let sel = s.selection();
         Ok(EditResult {
+            table_frame: None,
             info: self.info()?,
             selection: sel,
             caret: nav::caret_rect(layout, sel.focus),
@@ -3376,6 +3393,9 @@ fn measure_for_table_tool(
 ) {
     let wants = match edit {
         TableEdit::DistributeRows { heights } => heights.is_empty(),
+        TableEdit::ColumnLine { widths, .. } | TableEdit::Resize { widths, .. } => {
+            widths.is_empty()
+        }
         TableEdit::AutoFit {
             mode: bo_edit::table_tools::AutoFit::Contents,
             widths,
@@ -3394,6 +3414,15 @@ fn measure_for_table_tool(
     let twips = |pt: f32| (pt * 20.0).round() as i32;
     match edit {
         TableEdit::DistributeRows { heights } => {
+            *heights = m.row_heights.iter().map(|h| twips(*h)).collect();
+        }
+        TableEdit::ColumnLine { widths, .. } => {
+            *widths = m.grid.iter().map(|w| twips(*w)).collect();
+        }
+        TableEdit::Resize {
+            widths, heights, ..
+        } => {
+            *widths = m.grid.iter().map(|w| twips(*w)).collect();
             *heights = m.row_heights.iter().map(|h| twips(*h)).collect();
         }
         TableEdit::AutoFit { widths, .. } => {

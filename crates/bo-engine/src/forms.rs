@@ -84,6 +84,7 @@ pub(crate) fn gate(cmd: Command, s: &Session) -> Result<Command, &'static str> {
             | C::HighlightMergeFields { .. }
             | C::TableRowHeight
             | C::TableLineAt { .. }
+            | C::TableFrame { .. }
             | C::NextRevision { .. }
             | C::SelectComment { .. }
             | C::NextComment { .. }

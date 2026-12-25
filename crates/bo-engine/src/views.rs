@@ -625,6 +625,12 @@ impl Engine {
                 r.rects = line.into_iter().collect();
                 Ok(Some(r))
             }
+            Command::TableFrame { page, x, y } => {
+                let frame = self.table_frame(*page, x.zip(*y));
+                let mut r = self.query_result()?;
+                r.table_frame = frame.map(Box::new);
+                Ok(Some(r))
+            }
             Command::TableRowHeight => {
                 let height = self.caret_row_height();
                 let mut r = self.query_result()?;

@@ -1,0 +1,93 @@
+//! Where a table lies on its page, and the edits its dragged lines and handles send
+//! (ECMA-376 Part 1, §17.4.48 gridCol, §17.4.81 trHeight).
+// Tests may unwrap: a panic is a test failure.
+#![allow(clippy::unwrap_used)]
+
+use bo_engine::Engine;
+use serde_json::{json, Value};
+
+fn cmd(e: &mut Engine, v: Value) -> Value {
+    let r: Value = serde_json::from_str(&e.command_json(&v.to_string()).unwrap()).unwrap();
+    assert!(r.get("error").is_none(), "{v}: {:?}", r.get("error"));
+    r
+}
+
+fn engine() -> Engine {
+    let mut e = Engine::with_bundled_fonts();
+    e.new_document("a.docx").unwrap();
+    cmd(&mut e, json!({"cmd":"insertText","text":"Trên bảng\n"}));
+    cmd(&mut e, json!({"cmd":"insertTable","rows":3,"cols":3}));
+    e
+}
+
+fn frame(e: &mut Engine) -> Value {
+    cmd(e, json!({"cmd":"tableFrame","page":0}))["tableFrame"].clone()
+}
+
+fn num(v: &Value) -> f64 {
+    v.as_f64().unwrap()
+}
+
+fn cell(f: &Value, i: usize) -> [f64; 4] {
+    ["x", "y", "w", "h"].map(|k| num(&f["cells"][i][k]))
+}
+
+#[test]
+fn frame_of_the_caret_or_of_a_point() {
+    let mut e = engine();
+    let f = frame(&mut e);
+    assert_eq!(f["cells"].as_array().unwrap().len(), 9);
+    assert_eq!((&f["starts"], &f["ends"]), (&json!(true), &json!(true)));
+    assert_eq!(f["row"], 0);
+    let [x, y, w, h] = cell(&f, 0);
+    assert!((num(&f["text"][0]) - x - num(&f["margins"][0])).abs() < 0.01);
+    // The cells fill the grid without gaps.
+    assert!((cell(&f, 1)[0] - x - w).abs() < 0.01);
+    assert!((cell(&f, 3)[1] - y - h).abs() < 0.01);
+    // Out of the table: none for the caret, the table for a point in or beside it.
+    cmd(
+        &mut e,
+        json!({"cmd":"click","page":0,"x":100,"y":60,"count":1}),
+    );
+    assert!(frame(&mut e).is_null());
+    let mut at = |x: f64, y: f64| {
+        cmd(&mut e, json!({"cmd":"tableFrame","page":0,"x":x,"y":y}))["tableFrame"].clone()
+    };
+    let last = cell(&f, 8);
+    assert_eq!(at(last[0] + 5.0, last[1] + 5.0)["row"], 2);
+    assert_eq!(at(x - 10.0, y - 10.0)["row"], 0);
+    assert!(at(x + 20.0, last[1] + 200.0).is_null());
+}
+
+#[test]
+fn lines_and_size_move_as_dragged() {
+    let mut e = engine();
+    let f = frame(&mut e);
+    let edit = |e: &mut Engine, v: Value| {
+        cmd(e, json!({"cmd":"tableEdit","edit":v}));
+        frame(e)
+    };
+    // 20 pt to the right: the columns beside the line share it.
+    let g = edit(&mut e, json!({"kind":"columnLine","line":1,"delta":400}));
+    assert!((cell(&g, 1)[0] - cell(&f, 1)[0] - 20.0).abs() < 0.1);
+    assert!((cell(&g, 2)[0] - cell(&f, 2)[0]).abs() < 0.1);
+    // The left edge moves alone.
+    let g2 = edit(&mut e, json!({"kind":"columnLine","line":0,"delta":200}));
+    assert!((cell(&g2, 0)[0] - cell(&g, 0)[0] - 10.0).abs() < 0.1);
+    assert!((cell(&g2, 1)[0] - cell(&g, 1)[0]).abs() < 0.1);
+    // A row the caret is not in.
+    let g3 = edit(&mut e, json!({"kind":"rowLine","row":1,"height":1000}));
+    assert!((cell(&g3, 6)[1] - cell(&g3, 3)[1] - 50.0).abs() < 1.5);
+    let total = |f: &Value| {
+        let (a, b) = (cell(f, 0), cell(f, 8));
+        (b[0] + b[2] - a[0], b[1] + b[3] - a[1])
+    };
+    let g4 = edit(&mut e, json!({"kind":"resize","width":6000,"height":4000}));
+    let (w, h) = total(&g4);
+    assert!((w - 300.0).abs() < 0.5, "{w}");
+    assert!((h - 200.0).abs() < 4.0, "{h}");
+    for _ in 0..4 {
+        cmd(&mut e, json!({"cmd":"undo"}));
+    }
+    assert_eq!(frame(&mut e)["cells"], f["cells"]);
+}

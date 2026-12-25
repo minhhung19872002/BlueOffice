@@ -1450,6 +1450,8 @@ pub(crate) struct SpacedFrame {
 /// A laid-out table.
 #[derive(Debug, Clone)]
 pub(crate) struct TableBox {
+    /// Width of every grid column.
+    pub grid: Vec<f32>,
     /// Offset of the table's left edge from the content box left.
     pub x: f32,
     pub rows: Vec<RowBox>,
@@ -1875,6 +1877,8 @@ pub(crate) fn rotate_content(
 /// Measurements of a table for the table tools (points).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct TableMeasure {
+    /// Laid-out width of every grid column.
+    pub grid: Vec<f32>,
     /// Laid-out height of every row.
     pub row_heights: Vec<f32>,
     /// Width of each grid column with no line wrapped (plus the cell margins).
@@ -1944,6 +1948,7 @@ pub(crate) fn measure_table(
         }
     }
     Ok(TableMeasure {
+        grid: tb.grid.clone(),
         row_heights: tb.rows.iter().map(|r| r.h).collect(),
         max_widths,
     })
@@ -2449,6 +2454,7 @@ pub(crate) fn layout_table(
     }
     Ok(TableBox {
         x,
+        grid,
         rows,
         float: t.props.float.clone(),
         overlap_never: t.props.overlap.as_deref() == Some("never"),

@@ -388,13 +388,23 @@ fn measure(fonts: &mut FontManager, st: &Style, text: &str) -> f64 {
     w
 }
 
+/// `text` in glyphs. Slides have no ligatures: the reference app draws the "ti" of a title as two
+/// letters where the font would join them (measured), and there is no setting for it.
+fn shaped(
+    fonts: &mut FontManager,
+    face: bo_text::FaceId,
+    text: &str,
+) -> std::sync::Arc<[bo_text::ShapedGlyph]> {
+    fonts.shape_features(face, text, true, &[(*b"liga", 0), (*b"clig", 0)])
+}
+
 /// Characters of `text` as shaped (a letter and its marks count once): what
 /// [`Style::track`] is added to.
 fn clusters(fonts: &mut FontManager, st: &Style, text: &str) -> usize {
     let mut n = 0;
     for (range, face) in fonts.itemize(st.face, text) {
         let mut last = None;
-        for g in fonts.shape(face, &text[range]).iter() {
+        for g in shaped(fonts, face, &text[range]).iter() {
             if last != Some(g.cluster) {
                 n += 1;
                 last = Some(g.cluster);
@@ -1115,7 +1125,7 @@ fn prefix_advances(fonts: &mut FontManager, st: &Style, text: &str) -> Vec<f64> 
     for (range, face) in fonts.itemize(st.face, text) {
         let upem = f64::from(fonts.info(face).units_per_em.max(1));
         let k = st.size / upem * st.adv();
-        for g in fonts.shape(face, &text[range.clone()]).iter() {
+        for g in shaped(fonts, face, &text[range.clone()]).iter() {
             let byte = range.start + g.cluster as usize;
             let ci = starts.partition_point(|&b| b <= byte).saturating_sub(1);
             if let Some(w) = per_char.get_mut(ci) {
@@ -1820,7 +1830,7 @@ fn emit(
         let sub = &text[range.clone()];
         let upem = f64::from(fonts.info(face).units_per_em.max(1));
         let k = st.size / upem * st.adv();
-        let shaped = fonts.shape(face, sub);
+        let shaped = shaped(fonts, face, sub);
         let mut glyphs = Vec::with_capacity(shaped.len());
         let mut adv = 0.0_f64;
         // Letter spacing so far.

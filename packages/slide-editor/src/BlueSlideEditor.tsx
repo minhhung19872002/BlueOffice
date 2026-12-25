@@ -192,6 +192,7 @@ import {
   PanelRight,
   PanelTop,
   Pencil,
+  Presentation,
   Rows3,
   Shapes,
   SlidersHorizontal,
@@ -326,6 +327,7 @@ import {
   reviewTab,
   searchOnlyTab,
   stacked,
+  shapesGallery,
   transitionsTab,
   viewTab,
   type RibbonContext,
@@ -350,6 +352,7 @@ import {
 } from './recordTools';
 import { SlideCanvas } from './SlideCanvas';
 import { SlideStageMirror, ThumbDescription, thumbLabel, useSlideOutline } from './SlideA11y';
+import { SlideScroller, useSlideWheel } from './SlideScroller';
 import { DesignIdeasPane } from './designIdeas';
 import { fillTarget, type InsertKind } from './fillTarget';
 import { FormatShapePane } from './format/FormatShapePane';
@@ -374,6 +377,7 @@ import { SlideOverlay, type TextEditing } from './SlideOverlay';
 import { EditPointsOverlay } from './editPoints';
 import { MotionPathOverlay } from './motionPath';
 import type { PromptInsert } from './prompts';
+import { usePromptFonts } from './promptFonts';
 import { registerShapeTools, shapeFormatTab } from './shapeFormat';
 import { AltTextDialog } from './altText';
 import { chartTabs, pictureTab, transposed } from './objectTabs';
@@ -703,6 +707,8 @@ function SlideEditorInner({
     /** The file the deck belongs to. */
     file: new SaveFile(),
   }));
+  /** A new deck (or one made from a template) that has no file yet. */
+  const [newDeck, setNewDeck] = useState(false);
   const [current, setCurrent] = useState(0);
   const [view, setView] = useState<SlideView>('normal');
   const [returnView, setReturnView] = useState<SlideView>('normal');
@@ -925,6 +931,7 @@ function SlideEditorInner({
   const colorId = useId();
   const [colorTarget, setColorTarget] = useState<ColorTarget>('fill');
   const [stageRef, stage] = useSize();
+  const [stageEl, setStageEl] = useState<HTMLElement | null>(null);
   // Editing zoom of the slide (CORE-UI-007): `null` = fit the window; the notes pane.
   const [stageZoom, setStageZoom] = useState<number | null>(null);
   const [notesShown, setNotesShown] = useState(true);
@@ -1006,6 +1013,7 @@ function SlideEditorInner({
       unPeers?.();
     };
   }, [engine, apply]);
+  usePromptFonts(platform.fonts, edit?.placeholderLooks);
   const run = useCallback((cmd: SlideCommand) => void ctrl.run(cmd), [ctrl]);
   // Spelling of the shown slide and of the whole deck (CORE-SPELL-006).
   const spelling = useSlideSpelling(engine, edit, current, count > 0);
@@ -1122,6 +1130,7 @@ function SlideEditorInner({
       setInfo(doc);
       Object.assign(saveTarget, { untitled: plan.fromTemplate, odp: false });
       saveTarget.file.opened(plan.fromTemplate ? null : path);
+      setNewDeck(plan.fromTemplate);
       // .ppt / .odp decks are converted: they are saved as .pptx.
       setFileName(doc.name || name);
       setCurrent(0);
@@ -1801,11 +1810,19 @@ function SlideEditorInner({
     return () => document.removeEventListener('fullscreenchange', onFs);
   }, [view, endShow]);
 
+  /** Keys typed while a text is being opened for them; `null`: none is. */
+  const typedAhead = useRef<string | null>(null);
+  const takeTypedAhead = useCallback(() => {
+    const insert = typedAhead.current;
+    typedAhead.current = null;
+    return insert ? { insert } : {};
+  }, []);
+
   const startEdit = useCallback(
     (
       shape: SlideShapeInfo,
       at?: { x: number; y: number },
-      how?: { selectAll?: boolean; insert?: string },
+      how?: { selectAll?: boolean; insert?: string; sel?: [number, number] },
     ) => {
       if (shape.kind === 'chart') {
         if (edit?.chart) setChartDialog({ mode: 'edit', initial: chartDraftOf(edit.chart) });
@@ -1835,10 +1852,11 @@ function SlideEditorInner({
         rect: shape.rect,
         size: edit?.format.size ?? 18,
         at,
+        ...takeTypedAhead(),
         ...how,
       });
     },
-    [edit, ctrl],
+    [edit, ctrl, takeTypedAhead],
   );
 
   /** Edit the text of a table cell on the canvas (the engine placed the caret). */
@@ -1853,9 +1871,10 @@ function SlideEditorInner({
         size: edit?.format.size ?? 18,
         cell: te.cell,
         sel: [te.start, te.end],
+        ...takeTypedAhead(),
       });
     },
-    [edit],
+    [edit, takeTypedAhead],
   );
 
   /** Give the keyboard back to the shape text after using a control. */
@@ -2434,6 +2453,7 @@ function SlideEditorInner({
       // Written: the name chosen in the file dialog, and where it is.
       const written = async (saved: { path: string; name: string }) => {
         setFileName(saved.name);
+        setNewDeck(false);
         platform.window.setTitle(`${saved.name} — ${t('app.slide')}`);
         await engine.markSaved();
         await ctrl.run({ cmd: 'state' });
@@ -2717,6 +2737,7 @@ function SlideEditorInner({
           if (!made.file) throw new Error(made.error ?? 'newDeck');
           await load(fromBase64(made.file), `${t('slideEditor.untitled')}.pptx`);
           saveTarget.untitled = true;
+          setNewDeck(true);
         }),
     });
     reg.register({
@@ -4231,7 +4252,7 @@ function SlideEditorInner({
       canUndo: edit?.canUndo ?? false,
       canRedo: edit?.canRedo ?? false,
       clip: edit?.clip,
-      hasTable: !!edit?.table,
+      hasTable: !!edit?.table || (s.length === 1 && s[0]?.kind === 'table'),
       firstRow: edit?.table?.firstRow,
       bandRow: edit?.table?.bandRow,
       isChart: s.length === 1 && s[0]?.kind === 'chart' && !!edit?.chart,
@@ -4404,8 +4425,18 @@ function SlideEditorInner({
         'arrange.backward': 'format.shrink',
       };
       const id = cmd ? (inText[cmd.id] ?? cmd.id) : '';
-      if (!/^(format|edit\.(undo|redo|repeat))/.test(id)) return false;
+      if (
+        /^format|^edit\.(undo|redo|repeat|find|replace)|^(file|show|view|insert|review|link|comment)\./.test(
+          id,
+        )
+      ) {
+        exec(id);
+        return true;
+      }
+      if (id !== 'slide.new') return false;
+      // A new slide from inside a text: the keyboard goes to it.
       exec(id);
+      focusStage();
       return true;
     },
     [registry, exec],
@@ -4438,6 +4469,21 @@ function SlideEditorInner({
         target.closest('[role="dialog"]')
       ) {
         // Esc, Enter and the arrows in a dialog are not for the object behind it.
+        return;
+      }
+      if (view === 'normal' && typedAhead.current !== null && isTypingKey(e)) {
+        // A text is on its way open: the keys wait for it.
+        e.preventDefault();
+        typedAhead.current += e.key;
+        return;
+      }
+      if (
+        view === 'normal' &&
+        typedAhead.current !== null &&
+        /^(Home|End|Page(Up|Down)|Arrow(Left|Right|Up|Down))$/.test(e.key)
+      ) {
+        // Meant for the caret of that text, not for the slides.
+        e.preventDefault();
         return;
       }
       if ((view === 'show' || view === 'presenter') && (linkAsk || linkNotice)) {
@@ -4737,6 +4783,22 @@ function SlideEditorInner({
           return;
         }
       }
+      const active = document.activeElement;
+      const onIt = !active || active === document.body || !!slideRef.current?.contains(active);
+      if (view === 'normal' && sel.length === 0 && onIt && isTypingKey(e)) {
+        // Typing with nothing selected goes into the first empty placeholder of the slide.
+        const id = (ctrl.last ?? edit)?.placeholderShapes?.[0];
+        if (id !== undefined) {
+          e.preventDefault();
+          typedAhead.current = e.key;
+          void ctrl.run({ cmd: 'select', ids: [id] }).then((r) => {
+            const one = r?.selection[0];
+            if (one?.id === id && one.editableText) startEdit(one);
+            typedAhead.current = null;
+          });
+          return;
+        }
+      }
       const a = showAction(e.key);
       if (a === 'next' || a === 'prev' || a === 'first' || a === 'last') {
         if (e.key === ' ' || e.key === 'Enter' || e.key === 'Backspace') return;
@@ -4972,6 +5034,7 @@ function SlideEditorInner({
               state,
               enabled: (id) => registry.isEnabled(id, state),
               exec,
+              shapes: shapesGallery(rc),
               extraGroups: [
                 ...shapeStyleGroups(t, item, loadStyles, state.hasText),
                 shapeEffectsGroup({ t, state, exec, loadPreviews: loadWarpPreviews }),
@@ -5536,6 +5599,21 @@ function SlideEditorInner({
           height: Math.round(slideSize.height * PX_PER_PT * stageZoom),
         };
   const shownZoom = stageZoom ?? (fitZoom > 0 ? fitZoom : 1);
+  const stageHost = useCallback(
+    (el: HTMLElement | null) => {
+      stageRef(el);
+      setStageEl(el);
+    },
+    [stageRef],
+  );
+  useSlideWheel(stageEl, {
+    turn: (by) => {
+      const to = Math.max(0, Math.min(count - 1, shown + by));
+      if (count > 0 && to !== shown) goTo(to);
+    },
+    zoom: (by) =>
+      setStageZoom(Math.min(4, Math.max(0.1, Math.round((shownZoom + by / 10) * 10) / 10))),
+  });
   const uiLanguage = t(`spell.lang.${i18n.language}`, { defaultValue: i18n.language });
   // Status bar texts (also the current values in its "customise" checklist).
   const statusValues: Record<string, string | undefined> = {
@@ -5569,8 +5647,15 @@ function SlideEditorInner({
         <TitleBar
           app="slide"
           appName={t('app.slide')}
-          docName={fileName}
-          saveState={state.hasDeck && fileName ? (modified ? 'unsaved' : 'saved') : null}
+          // Nothing to say of a new deck before its first change: it is not on disk.
+          docName={newDeck ? deckBase(fileName) : fileName}
+          saveState={
+            state.hasDeck && fileName && (modified || !newDeck)
+              ? modified
+                ? 'unsaved'
+                : 'saved'
+              : null
+          }
           saveLabel={t(modified ? 'titleBar.unsaved' : 'titleBar.saved')}
           quickAccessLabel={t('titleBar.quickAccess')}
           // Desktop: the title bar is the window caption (ADR-0016).
@@ -5625,10 +5710,26 @@ function SlideEditorInner({
           onPick={(rows, cols) => {
             const { placeholder } = tablePick;
             setTablePick(null);
+            focusStage();
+            typedAhead.current = '';
             void insertInto('table', placeholder, () =>
               ctrl.run({ cmd: 'insertTable', rows, cols }),
-            );
-            focusStage();
+            ).then(async () => {
+              // The caret goes into the first cell.
+              const b = ctrl.last?.selection[0];
+              if (b?.kind !== 'table') {
+                typedAhead.current = null;
+                return;
+              }
+              const { cx, cy, w, h } = b.rect;
+              const r = await ctrl.run({
+                cmd: 'cellTextHit',
+                x: cx - w / 2 + 2,
+                y: cy - h / 2 + 2,
+              });
+              if (r?.textEdit?.cell) startCellEdit(r.textEdit);
+              typedAhead.current = null;
+            });
           }}
         />
       )}
@@ -5725,11 +5826,7 @@ function SlideEditorInner({
           {...ribbonCustom.ribbonProps()}
           // Contextual tabs come and go with the selection; the ribbon falls back by itself.
           value={ribbonTab}
-          onValueChange={(v) => {
-            setRibbonTab(v);
-            // The pane belongs to the Transitions / Animations tabs.
-            if ((v === 'transitions' || v === 'animations') && view === 'normal') setPaneOpen(true);
-          }}
+          onValueChange={setRibbonTab}
         />
       )}
       {ribbonCustom.below && view !== 'show' && view !== 'presenter' && (
@@ -5817,267 +5914,293 @@ function SlideEditorInner({
             onFocus={() => setPanelUsed(false)}
             onPointerDown={() => setPanelUsed(false)}
           >
-            <div
-              className={styles.stage}
-              ref={stageRef}
-              data-testid="slide-stage"
-              data-zoomed={stageZoom === null ? undefined : 'true'}
-            >
-              {count > 0 ? (
-                <div
-                  className={styles.slideWrap}
-                  ref={slideRef}
-                  tabIndex={-1}
-                  style={{ width: main.width, height: main.height }}
-                  onContextMenu={(e) => void onSlideContextMenu(e)}
-                  onPointerDown={() => setMini(null)}
-                >
-                  {aids.ruler && (
-                    <>
-                      <SlideRuler
-                        axis="h"
-                        length={main.width}
-                        points={(info?.pages[shown] ?? slideSize).width}
-                        lang={i18n.language}
-                      />
-                      <SlideRuler
-                        axis="v"
-                        length={main.height}
-                        points={(info?.pages[shown] ?? slideSize).height}
-                        lang={i18n.language}
-                      />
-                    </>
-                  )}
-                  {canvas(shown, main.width, styles.mainSlide)}
-                  <SlideStageMirror
-                    index={shown}
-                    shapes={outline[shown]}
-                    selection={edit?.selection ?? []}
-                  />
-                  {asYouType && !state.masterView && (
-                    <SlideSpellLayer
-                      engine={engine}
-                      controller={ctrl}
-                      container={slideRef}
-                      slide={shown}
-                      size={info?.pages[shown] ?? slideSize}
-                      width={main.width}
-                      marks={spelling.marks}
-                      covers={covers}
-                      onChanged={spelling.refresh}
-                      menuTail={() => resolveMenu(SLIDE_MENUS.text, menuLookup)}
+            <div className={styles.stageRow}>
+              <div
+                className={styles.stage}
+                ref={stageHost}
+                data-testid="slide-stage"
+                data-zoomed={stageZoom === null ? undefined : 'true'}
+              >
+                {count > 0 ? (
+                  <div
+                    className={styles.slideWrap}
+                    ref={slideRef}
+                    tabIndex={-1}
+                    // A ring only for who comes here with F6: else the selection shows the focus.
+                    onKeyUp={(e) => {
+                      if (e.key === 'F6' && e.target === e.currentTarget)
+                        e.currentTarget.dataset.focusRing = '';
+                    }}
+                    onBlur={(e) => {
+                      if (e.target === e.currentTarget) delete e.currentTarget.dataset.focusRing;
+                    }}
+                    style={{ width: main.width, height: main.height }}
+                    onContextMenu={(e) => void onSlideContextMenu(e)}
+                    onPointerDown={() => setMini(null)}
+                  >
+                    {aids.ruler && (
+                      <>
+                        <SlideRuler
+                          axis="h"
+                          length={main.width}
+                          points={(info?.pages[shown] ?? slideSize).width}
+                          lang={i18n.language}
+                        />
+                        <SlideRuler
+                          axis="v"
+                          length={main.height}
+                          points={(info?.pages[shown] ?? slideSize).height}
+                          lang={i18n.language}
+                        />
+                      </>
+                    )}
+                    {canvas(shown, main.width, styles.mainSlide)}
+                    <SlideStageMirror
+                      index={shown}
+                      shapes={outline[shown]}
+                      selection={edit?.selection ?? []}
                     />
-                  )}
-                  <SlideOverlay
-                    slide={info?.pages[shown] ?? slideSize}
-                    width={main.width}
-                    edit={edit}
-                    preview={preview}
-                    controller={ctrl}
-                    editing={editing}
-                    onStartEdit={startEdit}
-                    onClicked={smartClicked}
-                    onExitEdit={exitEdit}
-                    onTextShortcut={textShortcut}
-                    covers={covers}
-                    inputLanguage={inputLanguage}
-                    onPromptInsert={drawing || painter ? undefined : promptInsert}
-                    onNextPlaceholder={() => void nextPlaceholder().catch(fail)}
-                    onTextSelectEnd={onTextSelectEnd}
-                    label={t('slideEditor.editor')}
-                    editorLabel={t('slideEditor.textEditor')}
-                    adjustLabel={t('slideEditor.adjustHandle')}
-                    connectorLabel={t('slideEditor.connectorEnd')}
-                    onStartCellEdit={startCellEdit}
-                    drawing={drawing ? drawing.kind : null}
-                    onDraw={(rect) => {
-                      const d = drawing;
-                      setDrawing(null);
-                      setStatus('');
-                      if (!d) return;
-                      run(
-                        d.kind === 'text'
-                          ? { cmd: 'insertTextBox', text: '', rect }
-                          : { cmd: 'insertShape', preset: d.preset, rect },
-                      );
-                      focusStage();
-                    }}
-                    painting={!!painter}
-                    onPaint={() => {
-                      if (!painter?.sticky) setPainter(null);
-                      run({ cmd: 'pasteFormat' });
-                    }}
-                    grid={{ show: aids.grid, step: 6 }}
-                    guides={
-                      aids.guides
-                        ? (guidePos ?? {
-                            x: [(info?.pages[shown] ?? slideSize).width / 2],
-                            y: [(info?.pages[shown] ?? slideSize).height / 2],
-                          })
-                        : null
-                    }
-                    onGuideMove={(axis, index, to) => {
-                      const sz = info?.pages[shown] ?? slideSize;
-                      setGuidePos((g) => {
-                        const cur = g ?? { x: [sz.width / 2], y: [sz.height / 2] };
-                        const list = [...cur[axis]];
-                        if (to === null) list.splice(index, 1);
-                        else list[index] = to;
-                        return { ...cur, [axis]: list };
-                      });
-                    }}
-                    guideLabel={(pt) => {
-                      const u = rulerUnit(i18n.language);
-                      const v = (Math.abs(pt) / u.pt).toLocaleString(i18n.language, {
-                        maximumFractionDigits: 2,
-                      });
-                      return t(u.pt === 72 ? 'slideFeel.guideIn' : 'slideFeel.guideCm', {
-                        value: v,
-                      });
-                    }}
-                    onActivateObject={() => void objectHub.activate()}
-                    peers={peers
-                      .filter((p) => p.slide === shown && !p.slideOnly)
-                      .map((p) => {
-                        const name = p.name || t('collab.anonymous');
-                        return { ...p, name, label: t('collab.selected', { name }) };
-                      })}
-                  />
-                  <HandoutSlots
-                    info={edit?.pageMaster}
-                    scale={main.width / (slideSize.width || 1)}
-                  />
-                  {nodeEdit && edit?.slide === shown && (
-                    <SmartArtNodeEditor
-                      key={`${nodeEdit.id}:${nodeEdit.node}`}
-                      node={nodeEdit}
-                      scale={main.width / (slideSize.width || 1)}
-                      label={t('slideEditor.smartart.nodeEditor')}
-                      onDone={endNodeEdit}
-                    />
-                  )}
-                  {state.isSmartArt &&
-                    smartFrame &&
-                    edit?.slide === shown &&
-                    (() => {
-                      // The selected diagram: the arrow on its frame (text pane) and the live
-                      // preview of a gallery choice over it (CORE-SMART-004).
-                      const sc = main.width / (slideSize.width || 1);
-                      const box = {
-                        left: (smartFrame.cx - smartFrame.w / 2) * sc,
-                        top: (smartFrame.cy - smartFrame.h / 2) * sc,
-                        width: smartFrame.w * sc,
-                        height: smartFrame.h * sc,
-                      };
-                      const nb =
-                        smartNodeBox && smartNodeBox.id === smartId
-                          ? {
-                              left: smartNodeBox.x * sc,
-                              top: smartNodeBox.y * sc,
-                              width: smartNodeBox.w * sc,
-                              height: smartNodeBox.h * sc,
-                            }
-                          : null;
-                      return (
-                        <>
-                          <SmartArtSelection
-                            frame={box}
-                            node={smartPreview ? null : nb}
-                            nodeIndex={smartNode}
-                          />
-                          {smartPreview && <SmartArtLivePreview svg={smartPreview} style={box} />}
-                          <SmartArtPaneToggle
-                            open={smartPane}
-                            label={t('slideEditor.smartart.pane.toggle')}
-                            style={{ left: box.left, top: box.top + box.height / 2 }}
-                            onToggle={() => setSmartPane((v) => !v)}
-                          />
-                        </>
-                      );
-                    })()}
-                  {state.editingPoints && edit?.freeform && edit.slide === shown && (
-                    <EditPointsOverlay
-                      key={edit.freeform.id}
+                    {asYouType && !state.masterView && (
+                      <SlideSpellLayer
+                        engine={engine}
+                        controller={ctrl}
+                        container={slideRef}
+                        slide={shown}
+                        size={info?.pages[shown] ?? slideSize}
+                        width={main.width}
+                        marks={spelling.marks}
+                        covers={covers}
+                        onChanged={spelling.refresh}
+                        menuTail={() => resolveMenu(SLIDE_MENUS.text, menuLookup)}
+                      />
+                    )}
+                    <SlideOverlay
                       slide={info?.pages[shown] ?? slideSize}
                       width={main.width}
-                      freeform={edit.freeform}
-                      run={runResult}
-                      onExit={() => setEditingPoints(false)}
-                      labels={{
-                        overlay: t('slideEditor.shapeTools.overlay'),
-                        point: (n) => t('slideEditor.shapeTools.point', { n }),
-                        handle: t('slideEditor.shapeTools.handle'),
-                        addHint: t('slideEditor.shapeTools.addHint'),
-                        deletePoint: t('slideEditor.shapeTools.deletePoint'),
-                        corner: t('slideEditor.shapeTools.corner'),
-                        smooth: t('slideEditor.shapeTools.smooth'),
-                        symmetric: t('slideEditor.shapeTools.symmetric'),
-                        straight: t('slideEditor.shapeTools.straight'),
-                        curved: t('slideEditor.shapeTools.curved'),
+                      edit={edit}
+                      preview={preview}
+                      controller={ctrl}
+                      editing={editing}
+                      onStartEdit={(shape, at, sel) => startEdit(shape, at, sel && { sel })}
+                      onPress={(on) => {
+                        const keys = typedAhead.current;
+                        typedAhead.current = on ? '' : null;
+                        // Typed while a shape was being selected: into its text.
+                        const one = ctrl.last?.selection.length === 1 && ctrl.last.selection[0];
+                        if (!on && keys && one && one.kind === 'shape' && one.editableText)
+                          startEdit(one, undefined, { insert: keys });
                       }}
+                      onClicked={smartClicked}
+                      onExitEdit={exitEdit}
+                      onTextShortcut={textShortcut}
+                      covers={covers}
+                      inputLanguage={inputLanguage}
+                      onPromptInsert={drawing || painter ? undefined : promptInsert}
+                      onNextPlaceholder={() => void nextPlaceholder().catch(fail)}
+                      onTextSelectEnd={onTextSelectEnd}
+                      label={t('slideEditor.editor')}
+                      editorLabel={t('slideEditor.textEditor')}
+                      adjustLabel={t('slideEditor.adjustHandle')}
+                      connectorLabel={t('slideEditor.connectorEnd')}
+                      onStartCellEdit={startCellEdit}
+                      drawing={drawing ? drawing.kind : null}
+                      onDraw={(rect) => {
+                        const d = drawing;
+                        setDrawing(null);
+                        setStatus('');
+                        if (!d) return;
+                        run(
+                          d.kind === 'text'
+                            ? { cmd: 'insertTextBox', text: '', rect }
+                            : { cmd: 'insertShape', preset: d.preset, rect },
+                        );
+                        focusStage();
+                      }}
+                      painting={!!painter}
+                      onPaint={() => {
+                        if (!painter?.sticky) setPainter(null);
+                        run({ cmd: 'pasteFormat' });
+                      }}
+                      grid={{ show: aids.grid, step: 6 }}
+                      guides={
+                        aids.guides
+                          ? (guidePos ?? {
+                              x: [(info?.pages[shown] ?? slideSize).width / 2],
+                              y: [(info?.pages[shown] ?? slideSize).height / 2],
+                            })
+                          : null
+                      }
+                      onGuideMove={(axis, index, to) => {
+                        const sz = info?.pages[shown] ?? slideSize;
+                        setGuidePos((g) => {
+                          const cur = g ?? { x: [sz.width / 2], y: [sz.height / 2] };
+                          const list = [...cur[axis]];
+                          if (to === null) list.splice(index, 1);
+                          else list[index] = to;
+                          return { ...cur, [axis]: list };
+                        });
+                      }}
+                      guideLabel={(pt) => {
+                        const u = rulerUnit(i18n.language);
+                        const v = (Math.abs(pt) / u.pt).toLocaleString(i18n.language, {
+                          maximumFractionDigits: 2,
+                        });
+                        return t(u.pt === 72 ? 'slideFeel.guideIn' : 'slideFeel.guideCm', {
+                          value: v,
+                        });
+                      }}
+                      onActivateObject={() => void objectHub.activate()}
+                      peers={peers
+                        .filter((p) => p.slide === shown && !p.slideOnly)
+                        .map((p) => {
+                          const name = p.name || t('collab.anonymous');
+                          return { ...p, name, label: t('collab.selected', { name }) };
+                        })}
                     />
-                  )}
-                  {edit?.slide === shown &&
-                    (pathDraw ||
-                      (paneOpen &&
-                        (edit.animations ?? []).some(
-                          (a) => a.path && edit.selection.some((x) => x.id === a.shapeId),
-                        ))) && (
-                      <MotionPathOverlay
+                    <HandoutSlots
+                      info={edit?.pageMaster}
+                      scale={main.width / (slideSize.width || 1)}
+                    />
+                    {nodeEdit && edit?.slide === shown && (
+                      <SmartArtNodeEditor
+                        key={`${nodeEdit.id}:${nodeEdit.node}`}
+                        node={nodeEdit}
+                        scale={main.width / (slideSize.width || 1)}
+                        label={t('slideEditor.smartart.nodeEditor')}
+                        onDone={endNodeEdit}
+                      />
+                    )}
+                    {state.isSmartArt &&
+                      smartFrame &&
+                      edit?.slide === shown &&
+                      (() => {
+                        // The selected diagram: the arrow on its frame (text pane) and the live
+                        // preview of a gallery choice over it (CORE-SMART-004).
+                        const sc = main.width / (slideSize.width || 1);
+                        const box = {
+                          left: (smartFrame.cx - smartFrame.w / 2) * sc,
+                          top: (smartFrame.cy - smartFrame.h / 2) * sc,
+                          width: smartFrame.w * sc,
+                          height: smartFrame.h * sc,
+                        };
+                        const nb =
+                          smartNodeBox && smartNodeBox.id === smartId
+                            ? {
+                                left: smartNodeBox.x * sc,
+                                top: smartNodeBox.y * sc,
+                                width: smartNodeBox.w * sc,
+                                height: smartNodeBox.h * sc,
+                              }
+                            : null;
+                        return (
+                          <>
+                            <SmartArtSelection
+                              frame={box}
+                              node={smartPreview ? null : nb}
+                              nodeIndex={smartNode}
+                            />
+                            {smartPreview && <SmartArtLivePreview svg={smartPreview} style={box} />}
+                            <SmartArtPaneToggle
+                              open={smartPane}
+                              label={t('slideEditor.smartart.pane.toggle')}
+                              style={{ left: box.left, top: box.top + box.height / 2 }}
+                              onToggle={() => setSmartPane((v) => !v)}
+                            />
+                          </>
+                        );
+                      })()}
+                    {state.editingPoints && edit?.freeform && edit.slide === shown && (
+                      <EditPointsOverlay
+                        key={edit.freeform.id}
                         slide={info?.pages[shown] ?? slideSize}
                         width={main.width}
-                        paths={(edit.animations ?? []).filter(
-                          (a) => a.path && edit.selection.some((x) => x.id === a.shapeId),
-                        )}
-                        editing={pathEdit}
-                        drawing={pathDraw}
-                        run={run}
-                        onDrawn={() => setPathDraw(false)}
+                        freeform={edit.freeform}
+                        run={runResult}
+                        onExit={() => setEditingPoints(false)}
                         labels={{
-                          path: (name) => t('slideEditor.motionPath', { name }),
-                          point: (n) => t('slideEditor.pathPoint', { n }),
-                          drawHint: t('slideEditor.drawPathHint'),
+                          overlay: t('slideEditor.shapeTools.overlay'),
+                          point: (n) => t('slideEditor.shapeTools.point', { n }),
+                          handle: t('slideEditor.shapeTools.handle'),
+                          addHint: t('slideEditor.shapeTools.addHint'),
+                          deletePoint: t('slideEditor.shapeTools.deletePoint'),
+                          corner: t('slideEditor.shapeTools.corner'),
+                          smooth: t('slideEditor.shapeTools.smooth'),
+                          symmetric: t('slideEditor.shapeTools.symmetric'),
+                          straight: t('slideEditor.shapeTools.straight'),
+                          curved: t('slideEditor.shapeTools.curved'),
                         }}
                       />
                     )}
-                  {draw.layer}
-                  {draw.replay(main.width)}
-                  {edit?.slide === shown && state.isModel3d && edit.model3d && (
-                    <Model3dLayer
-                      key={edit.model3d.id}
-                      model={edit.model3d}
-                      scale={main.width / (slideSize.width || 1)}
-                      panZoom={!!state.panZoom3d}
-                      run={runResult}
-                      labels={{
-                        rotate: t('slideEditor.model3d.rotate'),
-                        panZoom: t('slideEditor.model3d.panZoomHint'),
-                      }}
-                    />
-                  )}
-                  {edit?.slide === shown && (edit.media?.length ?? 0) > 0 && (
-                    <MediaButtons
-                      engine={engine}
-                      media={edit.media ?? []}
-                      scale={main.width / (slideSize.width || 1)}
-                      labels={mediaLabels}
-                    />
-                  )}
-                </div>
-              ) : (
-                <div className={styles.empty}>
-                  <p>{t('slideEditor.empty')}</p>
-                  <button
-                    type="button"
-                    data-testid="new-presentation"
-                    onClick={() => exec('file.new')}
-                  >
-                    {t('slideEditor.newDeck')}
-                  </button>{' '}
-                  <button type="button" onClick={() => exec('file.open')}>
-                    {t('slideEditor.open')}
-                  </button>
-                </div>
+                    {edit?.slide === shown &&
+                      (pathDraw ||
+                        ((paneOpen || ribbonTab === 'animations') &&
+                          (edit.animations ?? []).some(
+                            (a) => a.path && edit.selection.some((x) => x.id === a.shapeId),
+                          ))) && (
+                        <MotionPathOverlay
+                          slide={info?.pages[shown] ?? slideSize}
+                          width={main.width}
+                          paths={(edit.animations ?? []).filter(
+                            (a) => a.path && edit.selection.some((x) => x.id === a.shapeId),
+                          )}
+                          editing={pathEdit}
+                          drawing={pathDraw}
+                          run={run}
+                          onDrawn={() => setPathDraw(false)}
+                          labels={{
+                            path: (name) => t('slideEditor.motionPath', { name }),
+                            point: (n) => t('slideEditor.pathPoint', { n }),
+                            drawHint: t('slideEditor.drawPathHint'),
+                          }}
+                        />
+                      )}
+                    {draw.layer}
+                    {draw.replay(main.width)}
+                    {edit?.slide === shown && state.isModel3d && edit.model3d && (
+                      <Model3dLayer
+                        key={edit.model3d.id}
+                        model={edit.model3d}
+                        scale={main.width / (slideSize.width || 1)}
+                        panZoom={!!state.panZoom3d}
+                        run={runResult}
+                        labels={{
+                          rotate: t('slideEditor.model3d.rotate'),
+                          panZoom: t('slideEditor.model3d.panZoomHint'),
+                        }}
+                      />
+                    )}
+                    {edit?.slide === shown && (edit.media?.length ?? 0) > 0 && (
+                      <MediaButtons
+                        engine={engine}
+                        media={edit.media ?? []}
+                        scale={main.width / (slideSize.width || 1)}
+                        labels={mediaLabels}
+                      />
+                    )}
+                  </div>
+                ) : (
+                  <div className={styles.empty}>
+                    <p>{t('slideEditor.empty')}</p>
+                    <button
+                      type="button"
+                      data-testid="new-presentation"
+                      onClick={() => exec('file.new')}
+                    >
+                      {t('slideEditor.newDeck')}
+                    </button>{' '}
+                    <button type="button" onClick={() => exec('file.open')}>
+                      {t('slideEditor.open')}
+                    </button>
+                  </div>
+                )}
+              </div>
+              {count > 0 && (
+                <SlideScroller
+                  current={shown}
+                  count={count}
+                  onSlide={goTo}
+                  labels={{ previous: t('slideEditor.previous'), next: t('slideEditor.next') }}
+                />
               )}
             </div>
             {count > 0 && notesShown && !state.masterView && !state.pageMaster && (
@@ -6973,18 +7096,21 @@ function SlideEditorInner({
           }
           right={
             <>
-              <span>
-                {fileName}
-                {modified && (
-                  <span
-                    className={styles.modified}
-                    data-testid="status-modified"
-                    title={t('slideEditor.unsaved')}
-                  >
-                    {t('slideEditor.modified')}
-                  </span>
-                )}
-              </span>
+              {/* The window caption of the desktop tells the file and its state. */}
+              {!platform.window.chrome && (
+                <span>
+                  {fileName}
+                  {modified && (
+                    <span
+                      className={styles.modified}
+                      data-testid="status-modified"
+                      title={t('slideEditor.unsaved')}
+                    >
+                      {t('slideEditor.modified')}
+                    </span>
+                  )}
+                </span>
+              )}
               {count > 0 && (statusBar.shown('notes') || statusBar.shown('comments')) && (
                 <StatusButtons
                   label={t('statusBar.items.notes')}
@@ -6995,6 +7121,7 @@ function SlideEditorInner({
                           {
                             id: 'notes',
                             label: t('statusBar.notes'),
+                            text: true,
                             icon: <StickyNote size={14} />,
                             pressed: notesShown,
                             onClick: () => exec('view.notes'),
@@ -7006,6 +7133,7 @@ function SlideEditorInner({
                           {
                             id: 'comments',
                             label: t('statusBar.comments'),
+                            text: true,
                             icon: <MessageSquare size={14} />,
                             pressed: commentsOpen,
                             onClick: () => exec('review.comments'),
@@ -7033,6 +7161,19 @@ function SlideEditorInner({
                     pressed: view === v,
                     onClick: () => exec(`view.${v}`),
                   }))}
+                />
+              )}
+              {count > 0 && statusBar.shown('viewButtons') && (
+                <StatusButtons
+                  label={t('slideEditor.showTab')}
+                  buttons={[
+                    {
+                      id: 'show',
+                      label: t('commands.show.fromCurrent'),
+                      icon: <Presentation size={14} />,
+                      onClick: () => exec('show.fromCurrent'),
+                    },
+                  ]}
                 />
               )}
               {count > 0 &&

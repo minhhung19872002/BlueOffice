@@ -298,6 +298,8 @@ export interface StatusToggle {
   id: string;
   label: string;
   icon?: ReactNode;
+  /** The label stands next to the icon. */
+  text?: boolean;
   pressed?: boolean;
   disabled?: boolean;
   onClick: () => void;
@@ -341,6 +343,7 @@ export function StatusButtons({
           onClick={b.onClick}
         >
           {b.icon ?? b.label}
+          {b.icon && b.text && <span className={styles.buttonText}>{b.label}</span>}
         </button>
       ))}
     </span>

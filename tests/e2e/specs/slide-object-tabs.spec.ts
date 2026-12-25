@@ -234,11 +234,22 @@ test('Select Data and the Format tab of a chart: range, series, fill, outline, r
   await page.getByRole('tab', { name: 'Định dạng', exact: true }).click();
   const before = await chart();
   await page.getByTestId('chart-element-box').selectOption('series.1');
-  await page.getByTestId('chart-shape-styles-strip-line:accent4').click();
+  await page.getByTestId('chart-shape-styles-strip-line:accent3').click();
   await page.getByTestId('chart-shape-styles').click();
   await page.locator('[data-look="fill:accent6"]').click();
   await expect.poll(async () => /<c:ser>[\s\S]*accent6/.test(await chart())).toBe(true);
   await cmd(page, 'chart.reset').click();
   await expect.poll(chart).toBe(before);
+
+  // A chart has sizing handles, but cannot be turned.
+  await expect(page.getByTestId('handle-se')).toBeVisible();
+  await expect(page.getByTestId('handle-rot')).toHaveCount(0);
+  await page.getByTestId('chart-element-box').selectOption('chartArea');
+  await page.getByTestId('chart.shapeEffects-menu').click();
+  await cmd(page, 'chart.shadow.on').click();
+  await expect.poll(chart).toMatch(/<\/c:chart><c:spPr>[\s\S]*outerShdw/);
+  await page.getByTestId('chart.textEffects-menu').click();
+  await cmd(page, 'chart.textShadow.on').click();
+  await expect.poll(chart).toMatch(/<\/c:chart>[\s\S]*<a:defRPr[^>]*>[\s\S]*outerShdw/);
   expect(errors).toEqual([]);
 });

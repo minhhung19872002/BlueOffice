@@ -1,6 +1,7 @@
 import type { SlideBox, SlideCover, SlideEditResult } from '@blueoffice/platform';
 import { Icon } from '@blueoffice/ui';
 import { coverMask } from './covers';
+import { promptFamily } from './promptFonts';
 import styles from './SlideEditor.module.css';
 
 type T = (key: string) => string;
@@ -141,7 +142,9 @@ export function PlaceholderPrompts({
                 justifyContent: ANCHOR[look.anchor] ?? 'flex-start',
                 padding: `${top}px ${right}px ${bottom}px ${left}px`,
                 textAlign: look.align === 'distribute' ? 'justify' : look.align,
-                fontFamily: `${look.font ? `"${look.font}", ` : ''}Carlito, sans-serif`,
+                fontFamily: promptFamily(look.font),
+                // Slides have no ligatures.
+                fontVariantLigatures: 'none',
                 fontSize: look.size,
                 fontWeight: look.bold ? 700 : 400,
                 fontStyle: look.italic ? 'italic' : undefined,

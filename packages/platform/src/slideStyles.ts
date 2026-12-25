@@ -22,6 +22,8 @@ export type SlideStyleCommand =
   | { cmd: 'styleGallery' }
   /** Shape style `style` of the gallery for the selected shapes. */
   | { cmd: 'quickStyle'; style: number }
+  /** Another preset outline for the selected shapes and pictures. */
+  | { cmd: 'changeShape'; preset: string }
   /** Effect set `id` for the theme of the current slide (`all`: of every master). */
   | { cmd: 'themeEffects'; id: string; all?: boolean }
   /** A new WordArt in the middle of the slide or in `rect`. */

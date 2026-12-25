@@ -50,6 +50,10 @@ fn ln(c: &ChartColor, w: u32) -> String {
 /// §20.1.8.49 outerShdw: a soft drop shadow below the shape.
 const SHADOW: &str = "<a:effectLst><a:outerShdw blurRad=\"38100\" dist=\"19050\" dir=\"5400000\" algn=\"t\" rotWithShape=\"0\"><a:srgbClr val=\"000000\"><a:alpha val=\"35000\"/></a:srgbClr></a:outerShdw></a:effectLst>";
 
+/// The shadow of the chart area and of the letters, down and to the right (the reference's first
+/// outer shadow: 4 pt soft, 3 pt away, 40 % black).
+const OFFSET_SHADOW: &str = "<a:effectLst><a:outerShdw blurRad=\"50800\" dist=\"38100\" dir=\"2700000\" algn=\"tl\" rotWithShape=\"0\"><a:srgbClr val=\"000000\"><a:alpha val=\"40000\"/></a:srgbClr></a:outerShdw></a:effectLst>";
+
 /// The `c:spPr` of a series (or data point) in colour `c` with the treatment of `fmt`.
 pub(crate) fn series_sp_pr(c: &ChartColor, fmt: &ChartFormat, line: bool) -> String {
     series_sp_pr_w(c, fmt, line, None)
@@ -287,11 +291,37 @@ pub(crate) fn cx_sp_pr(c_sp_pr: &str) -> String {
     format!("<cx:spPr>{inner}</cx:spPr>")
 }
 
+/// Whether the chart's text has a look of its own beside its size.
+pub(crate) fn has_text_look(fmt: &ChartFormat) -> bool {
+    fmt.text_color.is_some()
+        || fmt.font_face.is_some()
+        || fmt.text_line.is_some()
+        || fmt.text_shadow
+}
+
+/// The children of the `a:defRPr` with the look of the chart's text
+/// (§21.1.2.3.2 CT_TextCharacterProperties: ln, fill, effects, then §21.1.2.3.7 latin).
+pub(crate) fn text_props(fmt: &ChartFormat) -> String {
+    let mut out = String::new();
+    if let Some(c) = &fmt.text_line {
+        out.push_str(&ln(c, OUTLINE_W));
+    }
+    if let Some(c) = &fmt.text_color {
+        out.push_str(&solid(c));
+    }
+    if fmt.text_shadow {
+        out.push_str(OFFSET_SHADOW);
+    }
+    let face = fmt.font_face.as_deref().unwrap_or("+mn-lt");
+    let _ = write!(out, "<a:latin typeface=\"{}\"/>", escape(face));
+    out
+}
+
 /// `spPr` and `txPr` of a chart space under namespace prefix `p` (`c` for §21.2.2.29, `cx` for a
 /// chartex `cx:chartSpace`, where they also follow the chart).
 pub(crate) fn space_props_in(fmt: &ChartFormat, p: &str) -> String {
     let mut out = String::new();
-    if fmt.chart_fill.is_some() || fmt.chart_line.is_some() {
+    if fmt.chart_fill.is_some() || fmt.chart_line.is_some() || fmt.chart_shadow {
         let _ = write!(out, "<{p}:spPr>");
         if let Some(c) = &fmt.chart_fill {
             out.push_str(&solid(c));
@@ -299,9 +329,12 @@ pub(crate) fn space_props_in(fmt: &ChartFormat, p: &str) -> String {
         if let Some(c) = &fmt.chart_line {
             out.push_str(&ln(c, OUTLINE_W));
         }
+        if fmt.chart_shadow {
+            out.push_str(OFFSET_SHADOW);
+        }
         let _ = write!(out, "</{p}:spPr>");
     }
-    if fmt.text_color.is_some() || fmt.font_size.is_some() || fmt.font_face.is_some() {
+    if fmt.font_size.is_some() || has_text_look(fmt) {
         // §21.1.2.3.2 defRPr: sz in hundredths of a point (100..=400000).
         let _ = write!(
             out,
@@ -311,12 +344,7 @@ pub(crate) fn space_props_in(fmt: &ChartFormat, p: &str) -> String {
             let _ = write!(out, " sz=\"{}\"", sz.clamp(100, 400_000));
         }
         out.push('>');
-        if let Some(c) = &fmt.text_color {
-            out.push_str(&solid(c));
-        }
-        // §21.1.2.3.7 latin (after the fill in CT_TextCharacterProperties).
-        let face = fmt.font_face.as_deref().unwrap_or("+mn-lt");
-        let _ = write!(out, "<a:latin typeface=\"{}\"/>", escape(face));
+        out.push_str(&text_props(fmt));
         let _ = write!(
             out,
             "</a:defRPr></a:pPr><a:endParaRPr lang=\"en-US\"/></a:p></{p}:txPr>"
@@ -456,6 +484,13 @@ fn unformatted(dom: &Node, chart: &Node) -> bool {
             })
 }
 
+/// An outer shadow (§20.1.8.49) in the effects of shape or text properties.
+fn casts_shadow(props: &Node) -> bool {
+    props
+        .child("effectLst")
+        .is_some_and(|e| e.child("outerShdw").is_some())
+}
+
 /// The formatting of a parsed `c:chartSpace` (`dom`) with its `c:chart` element.
 pub(crate) fn read_format(dom: &Node, chart: &Node) -> ChartFormat {
     let mut f = ChartFormat {
@@ -466,6 +501,7 @@ pub(crate) fn read_format(dom: &Node, chart: &Node) -> ChartFormat {
     if let Some(sp) = dom.child("spPr") {
         f.chart_fill = sp.child("solidFill").and_then(color_of);
         f.chart_line = ln_of(sp).map(|(c, _)| c);
+        f.chart_shadow = casts_shadow(sp);
     }
     if let Some(d) = dom
         .child("txPr")
@@ -474,6 +510,8 @@ pub(crate) fn read_format(dom: &Node, chart: &Node) -> ChartFormat {
         .and_then(|p| p.child("defRPr"))
     {
         f.text_color = d.child("solidFill").and_then(color_of);
+        f.text_line = ln_of(d).map(|(c, _)| c);
+        f.text_shadow = casts_shadow(d);
         f.font_size = d.attr("sz").and_then(|s| s.trim().parse().ok());
         // §21.1.2.3.7 latin; theme references (`+mn-lt`) stay with the theme's font.
         f.font_face = d

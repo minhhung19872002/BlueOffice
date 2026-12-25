@@ -3915,6 +3915,22 @@
     "editChart": "Sửa biểu đồ",
     "insertChart": "Chèn biểu đồ",
     "chartType": "Loại biểu đồ",
+    "chartGroups": {
+      "column": "Cột",
+      "line": "Đường",
+      "pie": "Tròn",
+      "bar": "Thanh ngang",
+      "area": "Vùng",
+      "stock": "Chứng khoán",
+      "surface": "Bề mặt",
+      "radar": "Radar",
+      "treemap": "Bản đồ cây",
+      "sunburst": "Hình tia nắng",
+      "histogram": "Tần suất",
+      "boxWhisker": "Hộp và râu",
+      "waterfall": "Thác nước",
+      "funnel": "Phễu"
+    },
     "chartKinds": {
       "column": "Cột",
       "bar": "Thanh ngang",
@@ -20397,6 +20413,7 @@
     }
   },
   "slideObject": {
+    "changeShape": "Đổi hình",
     "selectData": "Chọn dữ liệu",
     "refreshData": "Làm mới dữ liệu",
     "resetStyle": "Trả về kiểu biểu đồ",
@@ -20404,6 +20421,8 @@
     "textFill": "Màu chữ",
     "automatic": "Tự động",
     "shadow": "Có bóng",
+    "textOutline": "Viền chữ",
+    "textEffects": "Hiệu ứng chữ",
     "noShadow": "Không bóng",
     "look": {
       "line": "Viền, màu nhấn {{n}}",

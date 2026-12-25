@@ -64,6 +64,7 @@ pub(crate) fn ppt_deck(deck: &bo_binary::PptDeck) -> DeckSpec {
                                     size: r.size.map(|v| u32::from(v) * 100),
                                     color: r.color.map(rgb),
                                     font: r.font.clone(),
+                                    link: None,
                                 })
                                 .collect(),
                             level: p.level,
@@ -131,6 +132,7 @@ pub(crate) fn ppt_deck(deck: &bo_binary::PptDeck) -> DeckSpec {
                 anchor: s.anchor.map(str::to_owned),
                 picture,
                 table: None,
+                group: Vec::new(),
             });
         }
         // A slide with text but no drawing (old files, fallback reads): text boxes.
@@ -167,6 +169,7 @@ pub(crate) fn ppt_deck(deck: &bo_binary::PptDeck) -> DeckSpec {
             background_gradient: None,
             transition: None,
             animations: Vec::new(),
+            hidden: false,
         });
     }
     out
@@ -260,6 +263,7 @@ pub(crate) fn odp_deck(deck: &bo_odf::OdpDeck) -> DeckSpec {
                     ext: m.ext.clone(),
                     video: m.video,
                 }),
+                group: s.group.clone(),
             });
         }
         out.slides.push(SlideSpec {
@@ -269,7 +273,8 @@ pub(crate) fn odp_deck(deck: &bo_odf::OdpDeck) -> DeckSpec {
             background: slide.background.clone(),
             background_gradient: slide.background_gradient.as_ref().map(gradient_spec),
             transition: slide.transition.as_ref().map(transition_spec),
-            animations: anim_specs(&slide.animations),
+            animations: anim_specs(&slide.animations, &slide.shapes),
+            hidden: slide.hidden,
         });
     }
     out
@@ -291,6 +296,7 @@ fn para_specs(paras: &[bo_odf::OdpParagraph], placeholder: bool) -> Vec<ParaSpec
                     size: r.size,
                     color: r.color.clone(),
                     font: r.font.clone(),
+                    link: r.link.clone(),
                 })
                 .collect(),
             level: p.level,
@@ -406,6 +412,7 @@ fn flat_paragraphs(paras: &[bo_pptx::FlatParagraph]) -> Vec<bo_odf::OdpParagraph
                     size: Some(r.size),
                     color: r.color.map(hex3),
                     font: r.font.clone(),
+                    link: r.link.clone(),
                 })
                 .collect(),
             align: p.align.clone(),
@@ -1117,9 +1124,13 @@ fn odp_anims(s: &bo_pptx::FlatSlide) -> Vec<bo_odf::OdpAnim> {
 }
 
 /// `.odp` effects → main-sequence effects, one per target shape (the others start with the
-/// first). Entrance and exit names outside the catalog play as a fade; emphasis effects outside
-/// it are left out; motion paths become custom paths.
-fn anim_specs(anims: &[bo_odf::OdpAnim]) -> Vec<bo_pptx::build::AnimSpec> {
+/// first); an effect on every shape of a group plays on the group. Entrance and exit names
+/// outside the catalog play as a fade; emphasis effects outside it are left out; motion paths
+/// become custom paths.
+fn anim_specs(
+    anims: &[bo_odf::OdpAnim],
+    shapes: &[bo_odf::OdpShape],
+) -> Vec<bo_pptx::build::AnimSpec> {
     use bo_model::slide::{AnimClass, AnimEffect, AnimOptions, AnimTrigger, Animation};
     use bo_odf::OdpAnimClass;
     use bo_pptx::anim_catalog::{by_id, Class};
@@ -1157,9 +1168,15 @@ fn anim_specs(anims: &[bo_odf::OdpAnim]) -> Vec<bo_pptx::build::AnimSpec> {
             "after-previous" => AnimTrigger::AfterPrevious,
             _ => AnimTrigger::WithPrevious,
         };
-        for (k, &shape) in a.shapes.iter().enumerate() {
+        let outer = |i: usize| shapes.get(i).and_then(|s| s.group.first());
+        let group = a.shapes.first().and_then(|&i| outer(i)).is_some_and(|g| {
+            (0..shapes.len()).all(|i| (outer(i) == Some(g)) == a.shapes.contains(&i))
+        });
+        let targets = if group { &a.shapes[..1] } else { &a.shapes[..] };
+        for (k, &shape) in targets.iter().enumerate() {
             out.push(bo_pptx::build::AnimSpec {
                 shape,
+                group,
                 animation: Animation {
                     shape_id: 0,
                     class: match a.class {
@@ -1207,11 +1224,13 @@ pub(crate) fn odp_from_flat(deck: &bo_pptx::FlatDeck) -> bo_odf::OdpDeck {
                 background_gradient: s.background_gradient.as_ref().map(odp_gradient),
                 transition: s.transition.as_ref().and_then(odp_transition),
                 animations: odp_anims(s),
+                hidden: s.hidden,
                 notes: s.notes.clone(),
                 shapes: s
                     .shapes
                     .iter()
                     .map(|f| bo_odf::OdpShape {
+                        group: f.group.clone(),
                         geometry: f.geometry.clone(),
                         class: f.placeholder.as_deref().and_then(|p| match p {
                             "title" | "ctrTitle" => Some("title".to_owned()),

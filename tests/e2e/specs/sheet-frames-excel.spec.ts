@@ -186,8 +186,8 @@ test('BlueSlide: a column chart becomes a waterfall (chartex) on the same frame'
 
   await page.getByRole('tab', { name: 'Biểu đồ' }).click();
   await cmd(page, 'chart.edit').click();
-  await expect(page.getByTestId('chart-kind')).toHaveValue('column');
-  await page.getByTestId('chart-kind').selectOption('waterfall');
+  await expect(page.getByTestId('chart-kind')).toHaveAttribute('data-value', 'column');
+  await page.getByTestId('chart-group-waterfall').check();
   await page.getByTestId('chart-ok').click();
   await expect(page.getByTestId('chart-dialog')).toBeHidden();
   // Still one selected frame in the same place, now a waterfall with the same title.
@@ -195,7 +195,7 @@ test('BlueSlide: a column chart becomes a waterfall (chartex) on the same frame'
   expect(await page.getByTestId('selection-box').boundingBox()).toEqual(box);
   await page.getByRole('tab', { name: 'Biểu đồ' }).click();
   await cmd(page, 'chart.edit').click();
-  await expect(page.getByTestId('chart-kind')).toHaveValue('waterfall');
+  await expect(page.getByTestId('chart-kind')).toHaveAttribute('data-value', 'waterfall');
   await expect(page.getByTestId('chart-title')).toHaveValue('Dòng tiền');
   await page.getByTestId('chart-ok').click();
   expect(errors).toEqual([]);

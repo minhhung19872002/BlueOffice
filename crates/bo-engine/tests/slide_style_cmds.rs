@@ -119,6 +119,41 @@ fn quick_style_replaces_the_look_of_a_shape() {
     );
 }
 
+// source: §20.1.9.18 prstGeom — Change Shape keeps the box, the text and the formatting.
+#[test]
+fn change_shape_keeps_everything_but_the_outline() {
+    use bo_model::slide::Geometry;
+    let mut e = open();
+    add_shape(&mut e);
+    run(&mut e, r#"{"cmd":"setFill","color":"FF0000"}"#);
+    let before = shapes(&e, 0).last().unwrap().clone();
+    run(&mut e, r#"{"cmd":"changeShape","preset":"hexagon"}"#);
+    let now = shapes(&e, 0).last().unwrap().clone();
+    let ShapeNode::Shape(mut s) = now.clone() else {
+        panic!()
+    };
+    assert_eq!(
+        s.props.geometry,
+        Some(Geometry::Preset {
+            name: "hexagon".into(),
+            av: Vec::new()
+        })
+    );
+    let ShapeNode::Shape(old) = &before else {
+        panic!()
+    };
+    s.props.geometry.clone_from(&old.props.geometry);
+    assert_eq!(&s, old);
+    let back = reopen(&e, "change-shape");
+    assert_eq!(shapes(&back, 0).last().unwrap(), &now);
+    run(&mut e, r#"{"cmd":"undo"}"#);
+    assert_eq!(shapes(&e, 0).last().unwrap(), &before);
+    assert_eq!(
+        try_run(&mut e, r#"{"cmd":"changeShape","preset":"nothing"}"#)["error"],
+        "badPreset"
+    );
+}
+
 #[test]
 fn every_quick_style_survives_saving() {
     let mut e = open();

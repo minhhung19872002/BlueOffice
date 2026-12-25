@@ -7,8 +7,9 @@
 import type { CommandRegistry } from '@blueoffice/editor';
 import type { useTranslation } from '@blueoffice/i18n';
 import type { SlideCommand, SlideMergeOp } from '@blueoffice/platform';
-import { Popover, type RibbonGroup, type RibbonTab } from '@blueoffice/ui';
+import { Popover, type RibbonGroup, type RibbonItem, type RibbonTab } from '@blueoffice/ui';
 import { Combine, PenTool } from 'lucide-react';
+import { CHANGE_SHAPES, ChangeShapeTiles } from './ribbonTabs';
 import styles from './shapeFormat.module.css';
 
 type T = ReturnType<typeof useTranslation>['t'];
@@ -54,6 +55,18 @@ export function registerShapeTools<S extends ShapeToolState>(
       },
     }),
   );
+  for (const { preset } of CHANGE_SHAPES) {
+    off.push(
+      reg.register({
+        id: `shape.change.${preset}`,
+        isEnabled: (s) => !!s.isShape,
+        run: () => {
+          setEditingPoints(false);
+          run({ cmd: 'changeShape', preset });
+        },
+      }),
+    );
+  }
   for (const op of MERGE_OPS) {
     off.push(
       reg.register({
@@ -118,6 +131,7 @@ export function shapeFormatTab<S extends ShapeToolState>({
   enabled,
   exec,
   extraGroups = [],
+  shapes,
 }: {
   t: T;
   state: S;
@@ -125,6 +139,8 @@ export function shapeFormatTab<S extends ShapeToolState>({
   exec: (id: string) => void;
   /** Further groups of the tab (shape effects, CORE-SHAPE-002). */
   extraGroups?: RibbonGroup[];
+  /** The gallery of shapes to draw. */
+  shapes?: RibbonItem;
 }): RibbonTab {
   const none = () => {};
   const mergeEntries: MenuEntry[] = MERGE_OPS.map((op) => ({
@@ -152,6 +168,7 @@ export function shapeFormatTab<S extends ShapeToolState>({
         id: 'shapeOutline',
         label: t('slideEditor.shapeTools.group'),
         items: [
+          ...(shapes ? [shapes] : []),
           {
             id: 'shape.editShape',
             label: t('slideEditor.shapeTools.editShape'),
@@ -171,7 +188,18 @@ export function shapeFormatTab<S extends ShapeToolState>({
                 testId="shape-edit-menu"
               >
                 {(close) => (
-                  <Menu entries={editEntries} exec={exec} close={close} testId="shape-edit-list" />
+                  <>
+                    <Menu
+                      entries={editEntries}
+                      exec={exec}
+                      close={close}
+                      testId="shape-edit-list"
+                    />
+                    <div className={styles.heading} aria-hidden="true">
+                      {t('slideObject.changeShape')}
+                    </div>
+                    <ChangeShapeTiles t={t} exec={exec} close={close} />
+                  </>
                 )}
               </Popover>
             ),

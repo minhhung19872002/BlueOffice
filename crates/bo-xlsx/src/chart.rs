@@ -653,7 +653,7 @@ fn parse_plot(g: &Node) -> ChartPlot {
             .children
             .iter()
             .filter(|c| c.name == "ser")
-            .map(parse_series)
+            .map(|c| parse_series(c, matches!(g.name.as_str(), "lineChart" | "scatterChart")))
             .collect(),
     }
 }
@@ -712,7 +712,8 @@ fn xml_text(s: &str) -> String {
 }
 
 /// §21.2.2.150 ser (and the scatter / bubble variants).
-fn parse_series(s: &Node) -> ChartSeries {
+/// `lines`: a series of a line or scatter chart, whose line can be smooth.
+fn parse_series(s: &Node, lines: bool) -> ChartSeries {
     let mut out = ChartSeries::default();
     if let Some(tx) = s.child("tx") {
         if let Some(sr) = tx.child("strRef") {
@@ -764,8 +765,12 @@ fn parse_series(s: &Node) -> ChartSeries {
             });
         }
     }
-    // smooth.
-    out.smooth = on_val(s, "smooth");
+    // §21.2.2.194 smooth: `val` defaults to true (CT_Boolean), and the reference also draws a
+    // line or scatter series without the element smooth (read from its object model).
+    out.smooth = match s.child("smooth") {
+        Some(e) => e.attr("val").is_none_or(|v| v == "1" || v == "true"),
+        None => lines,
+    };
     // §21.2.2.49 dLbls of the series and dLbl of single points.
     if let Some(d) = s.child("dLbls") {
         out.labels = Some(crate::chart_format::labels_all(d));
@@ -900,6 +905,24 @@ fn data_ref(n: &Node) -> (Option<String>, Vec<Option<String>>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// §21.2.2.194: read from the reference for line and scatter charts with and without the element.
+    #[test]
+    fn a_line_without_the_smooth_element_is_smooth() {
+        let read = |group: &str, smooth: &str| {
+            let xml = format!(
+                r#"<c:chartSpace xmlns:c="c"><c:chart><c:plotArea><c:{group}><c:ser><c:idx val="0"/><c:order val="0"/><c:val><c:numRef><c:f>S!$B$2</c:f></c:numRef></c:val>{smooth}</c:ser></c:{group}></c:plotArea></c:chart></c:chartSpace>"#
+            );
+            parse_chart_space(xml.as_bytes(), "/c.xml").unwrap().plots[0].series[0].smooth
+        };
+        for group in ["lineChart", "scatterChart"] {
+            assert!(read(group, ""), "{group}");
+            assert!(read(group, "<c:smooth/>"), "{group}");
+            assert!(read(group, r#"<c:smooth val="1"/>"#), "{group}");
+            assert!(!read(group, r#"<c:smooth val="0"/>"#), "{group}");
+        }
+        assert!(!read("barChart", ""));
+    }
 
     const CHART: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">

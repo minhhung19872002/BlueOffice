@@ -28,6 +28,7 @@ import {
   drawnRect,
   fromEditorText,
   hitShape,
+  inside,
   paragraphRange,
   snapTo,
   toEditorText,
@@ -54,9 +55,12 @@ export interface TextEditing {
   sel?: [number, number];
   /** Editing started from the keyboard on the selected shape (Enter, F2): all its text selected. */
   selectAll?: boolean;
-  /** Editing started by typing on the selected shape: the typed text, added at the end. */
+  /** What was typed before the editor was there: added at the caret, else at the end. */
   insert?: string;
 }
+
+/** Width of the band along a frame that takes the shape instead of its text, points. */
+const EDGE = 3;
 
 const sameCell = (a?: [number, number], b?: [number, number]) =>
   (!a && !b) || (!!a && !!b && a[0] === b[0] && a[1] === b[1]);
@@ -80,12 +84,19 @@ export interface SlideOverlayProps {
   preview: SlidePreview | null;
   controller: SlideController;
   editing: TextEditing | null;
-  onStartEdit: (shape: SlideShapeInfo, at?: { x: number; y: number }) => void;
+  /** `sel`: where the caret is, when the engine has placed it already. */
+  onStartEdit: (
+    shape: SlideShapeInfo,
+    at?: { x: number; y: number },
+    sel?: [number, number],
+  ) => void;
   /** Double-click on an embedded / linked object (CORE-EMBED-001). */
   onActivateObject?: () => void;
   /** A plain click selected shapes (the engine's answer and the point, slide points). */
   onClicked?: (r: SlideEditResult, at: { x: number; y: number }) => void;
   /** Leave text editing (Escape, click outside the shape). */
+  /** A press is on its way to the engine: the keys typed meanwhile belong to what it hits. */
+  onPress?: (on: boolean) => void;
   onExitEdit: () => void;
   /** Keyboard shortcut inside the text (Ctrl+B, …); true when handled. */
   onTextShortcut?: (e: KeyboardEvent) => boolean;
@@ -181,6 +192,7 @@ export function SlideOverlay({
   onStartEdit,
   onActivateObject,
   onClicked,
+  onPress,
   onExitEdit,
   onTextShortcut,
   onNextPlaceholder,
@@ -206,10 +218,19 @@ export function SlideOverlay({
   const { t } = useTranslation();
   const svgRef = useRef<SVGSVGElement>(null);
   const drag = useRef<Drag | null>(null);
-  const textDrag = useRef<{ busy: boolean; pending: { x: number; y: number } | null } | null>(null);
+  const textDrag = useRef<{
+    busy: boolean;
+    pending: { x: number; y: number } | null;
+    /** Where the button went down. */
+    from: { x: number; y: number };
+  } | null>(null);
   const [hitSeq, setHitSeq] = useState(0);
   // Text editing that started while a click was still on its way (double-click).
   const editingNow = useRef(false);
+  /** The press still waiting for the engine; `double`: a double-click came meanwhile. */
+  const pressing = useRef<{ double: (() => void) | null } | null>(null);
+  /** Counts the presses: a word chosen by a double-click does not replace a later caret. */
+  const presses = useRef(0);
   // Bumped by a double-click: clicks still in flight from it are dropped.
   const gesture = useRef(0);
   useEffect(() => {
@@ -261,7 +282,9 @@ export function SlideOverlay({
     }
   }, [edit]);
   // The selection as drawn before the engine answered a click.
-  const [opt, setOpt] = useState<{ ids: number[]; boxes: SlideBox[] } | null>(null);
+  const [opt, setOpt] = useState<{ ids: number[]; boxes: SlideBox[]; upright?: boolean } | null>(
+    null,
+  );
   // The box being drawn (Insert › Shapes / Text box).
   const [drawBox, setDrawBox] = useState<SlideRect | null>(null);
   // Position of the guide being dragged.
@@ -275,11 +298,14 @@ export function SlideOverlay({
       ? edit.textEdit
       : null;
   /** Edit the text of the table cell at a slide point. */
-  const editCellAt = (x: number, y: number) =>
+  const editCellAt = (x: number, y: number) => {
+    onPress?.(true);
     void controller.run({ cmd: 'cellTextHit', x, y }).then((r) => {
       const te = r?.textEdit;
       if (te?.cell) onStartCellEdit?.(te);
+      onPress?.(false);
     });
+  };
   const scale = slide.width > 0 ? width / slide.width : 1;
   const height = slide.height * scale;
 
@@ -355,24 +381,47 @@ export function SlideOverlay({
     });
   };
 
+  useEffect(() => {
+    // The press that opened the text goes on as a selection of its text.
+    const td = textDrag.current;
+    if (!editing || !td?.busy) return;
+    td.busy = false;
+    const next = td.pending;
+    td.pending = null;
+    if (next) hitText(next.x, next.y, true);
+    // `hitText` only sends commands.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editing]);
+
   const onPointerDown = (e: ReactPointerEvent<SVGSVGElement>) => {
     if (e.button !== 0) return;
     // Keyboard focus to the slide (shortcuts act on shapes, not on the slide panel).
     if (!editing) (svgRef.current?.closest('[tabindex]') as HTMLElement | null)?.focus();
     const p = toPt(e);
+    presses.current += 1;
     if (editing) {
-      e.preventDefault();
-      if (inBox(editing.rect, p.x, p.y, 2 / scale)) {
+      const grip = (e.target as Element).closest('[data-handle],[data-adjust]');
+      const mine = editing.cell
+        ? inBox(editing.rect, p.x, p.y, 2 / scale)
+        : inside(textEdit?.rect ?? editing.rect, p.x, p.y, EDGE);
+      if (!grip && mine) {
+        e.preventDefault();
         svgRef.current?.setPointerCapture?.(e.pointerId);
-        textDrag.current = { busy: false, pending: null };
+        textDrag.current = { busy: false, pending: null, from: p };
         hitText(p.x, p.y, e.shiftKey);
-      } else if (editing.cell && tableFrame && inBox(tableFrame, p.x, p.y)) {
-        // Another cell of the same table.
-        editCellAt(p.x, p.y);
-      } else {
-        onExitEdit();
+        return;
       }
-      return;
+      if (!grip && editing.cell && tableFrame && inBox(tableFrame, p.x, p.y)) {
+        // Another cell of the same table.
+        e.preventDefault();
+        svgRef.current?.setPointerCapture?.(e.pointerId);
+        textDrag.current = { busy: true, pending: null, from: p };
+        editCellAt(p.x, p.y);
+        return;
+      }
+      // Anywhere else the text is left and the press does what it always does there.
+      onExitEdit();
+      editingNow.current = false;
     }
     e.preventDefault();
     svgRef.current?.setPointerCapture?.(e.pointerId);
@@ -441,10 +490,23 @@ export function SlideOverlay({
     const g = gesture.current;
     const selectedIds = new Set((edit?.selection ?? []).map((x) => x.id));
     const known = hitBoxes.current?.slide === edit?.slide ? hitBoxes.current?.boxes : undefined;
-    if (known) {
+    // What is typed from here on is for what this press hits.
+    const waits = !extend && !painting;
+    const own: { double: (() => void) | null } = { double: null };
+    const settled = () => {
+      // A newer press answers for the keys and the double-click.
+      if (!waits || pressing.current !== own) return;
+      pressing.current = null;
+      own.double?.();
+      onPress?.(false);
+    };
+    pressing.current = waits ? own : null;
+    if (waits) onPress?.(true);
+    const press = (known: SlideShapeBoxes) => {
       // The hit test runs here: the selection is drawn on this mouse-down, the engine's
-      // `click` (same rule) confirms it a moment later.
-      const hit = hitShape(known, p.x, p.y);
+      // answer confirms it a moment later.
+      const met = hitShape(known, p.x, p.y);
+      const hit = met?.id ?? null;
       const boxOf = (id: number) => known.shapes.find((x) => x.id === id)?.rect;
       if (hit === null) {
         // Empty space: nothing selected (unless extending); a drag draws a selection box.
@@ -452,8 +514,41 @@ export function SlideOverlay({
         d.ready = true;
         if (!extend) {
           setOpt({ ids: [], boxes: [] });
-          void controller.run({ cmd: 'select', ids: [] }).then(() => setOpt(null));
+          void controller.run({ cmd: 'select', ids: [] }).then(() => {
+            setOpt(null);
+            settled();
+          });
         }
+        return;
+      }
+      const upright = known.shapes.some((x) => x.id === hit && x.upright);
+      const only = boxOf(hit);
+      if (met?.text && !extend && !painting && only) {
+        // On the text of a shape: the caret goes there, a drag selects its text.
+        if (drag.current === d) {
+          drag.current = null;
+          textDrag.current = { busy: true, pending: null, from: p };
+        }
+        setOpt({ ids: [hit], boxes: [only], upright });
+        void (async () => {
+          const r = await controller.run({ cmd: 'select', ids: [hit] });
+          setOpt(null);
+          const one = r?.selection.length === 1 ? r.selection[0] : undefined;
+          if (one?.id === hit && one.editableText && pressing.current === own) {
+            // Also when the press before this one opened the text meanwhile: selecting the shape
+            // has closed it again.
+            // Where the caret goes is known before the editor opens: keys typed at once land there.
+            let sel: [number, number] | undefined;
+            if (one.text) {
+              await controller.run({ cmd: 'textSelect', id: hit, start: 0, end: 0 });
+              const te = (await controller.run({ cmd: 'textHit', x: p.x, y: p.y }))?.textEdit;
+              if (te) sel = own.double ? wordRange(te.text, te.start) : [te.start, te.end];
+            }
+            own.double = null;
+            onStartEdit(one, undefined, sel);
+          } else if (pressing.current === own) textDrag.current = null;
+          settled();
+        })();
         return;
       }
       if (ctrl && selectedIds.has(hit)) {
@@ -471,57 +566,111 @@ export function SlideOverlay({
         ids.push(hit);
       }
       const shown = ids.map((id) => boxOf(id) ?? edit?.selection.find((x) => x.id === id)?.rect);
-      if (shown.every((b): b is SlideBox => !!b)) setOpt({ ids, boxes: shown });
+      if (shown.every((b): b is SlideBox => !!b)) setOpt({ ids, boxes: shown, upright });
       // Shift+click only changes the selection; a plain or Ctrl press may start a drag.
       d.ready = !(extend && !ctrl);
-      void controller.run({ cmd: 'click', x: p.x, y: p.y, extend }).then((r) => {
+      void controller.run({ cmd: 'select', ids }).then((r) => {
         setOpt(null);
         if (drag.current === d && (!r || r.selection.length === 0)) drag.current = null;
         if (r && painting && !extend) onPaint?.();
         if (r && !extend) onClicked?.(r, p);
+        const one = r?.selection.length === 1 ? r.selection[0] : undefined;
+        if (one?.kind === 'table' && !extend && !painting && inside(one.rect, p.x, p.y, EDGE)) {
+          // Inside a table: the caret goes into the cell; the edge moves the table.
+          if (drag.current === d) {
+            drag.current = null;
+            textDrag.current = { busy: true, pending: null, from: p };
+          }
+          if (pressing.current === own) pressing.current = null;
+          editCellAt(p.x, p.y);
+        } else settled();
       });
+    };
+    if (known) {
+      press(known);
       return;
     }
-    void controller
-      .run({ cmd: 'hitTest', x: p.x, y: p.y })
-      .then((h) => {
-        if (editingNow.current || gesture.current !== g) return null;
-        if (ctrl && h?.hits?.some((id) => selectedIds.has(id))) {
-          // Ctrl on a selected shape: a drag copies the selection, a plain click toggles it
-          // (the button may be up again already).
-          if (drag.current !== d) return controller.run({ cmd: 'click', x: p.x, y: p.y, extend });
-          d.toggle = { x: p.x, y: p.y };
-          return h;
-        }
-        // Empty space: a drag draws a selection box (marquee).
-        if (h?.hits && h.hits.length === 0) {
-          if (!extend) void controller.run({ cmd: 'select', ids: [] });
-          if (drag.current === d) {
-            d.mode = 'marquee';
-            d.ready = true;
+    /** An engine without boxes: its own hit test. */
+    const askEngine = () =>
+      void controller
+        .run({ cmd: 'hitTest', x: p.x, y: p.y })
+        .then((h) => {
+          if (editingNow.current || gesture.current !== g) return null;
+          if (ctrl && h?.hits?.some((id) => selectedIds.has(id))) {
+            // Ctrl on a selected shape: a drag copies the selection, a plain click toggles it
+            // (the button may be up again already).
+            if (drag.current !== d) return controller.run({ cmd: 'click', x: p.x, y: p.y, extend });
+            d.toggle = { x: p.x, y: p.y };
+            return h;
           }
-          return null;
-        }
-        return controller.run({ cmd: 'click', x: p.x, y: p.y, extend });
-      })
-      .then((r) => {
-        if (r && painting && !extend && r.selection.length > 0) onPaint?.();
-        if (r && !extend && 'selection' in r && r.selection.length > 0) onClicked?.(r, p);
-        if (drag.current !== d || d.mode === 'marquee') return;
-        if (!r || (extend && !ctrl) || r.selection.length === 0) drag.current = null;
-        else d.ready = true;
-      });
+          // Empty space: a drag draws a selection box (marquee).
+          if (h?.hits && h.hits.length === 0) {
+            if (!extend) void controller.run({ cmd: 'select', ids: [] });
+            if (drag.current === d) {
+              d.mode = 'marquee';
+              d.ready = true;
+            }
+            return null;
+          }
+          return controller.run({ cmd: 'click', x: p.x, y: p.y, extend });
+        })
+        .then((r) => {
+          if (r && painting && !extend && r.selection.length > 0) onPaint?.();
+          if (r && !extend && 'selection' in r && r.selection.length > 0) onClicked?.(r, p);
+          settled();
+          if (drag.current !== d || d.mode === 'marquee') return;
+          if (!r || (extend && !ctrl) || r.selection.length === 0) drag.current = null;
+          else d.ready = true;
+        });
+    // Not asked for yet (the slide has just changed): the boxes first.
+    void controller.query({ cmd: 'shapeBoxes' }).then((r) => {
+      if (editingNow.current || gesture.current !== g) {
+        settled();
+        return;
+      }
+      if (!r?.shapeBoxes) {
+        askEngine();
+        return;
+      }
+      hitBoxes.current = { slide: r.slide, boxes: r.shapeBoxes };
+      press(r.shapeBoxes);
+    });
   };
 
   const onPointerMove = (e: ReactPointerEvent<SVGSVGElement>) => {
-    if (!editing) ensureBoxes();
-    if (editing) {
-      if (textDrag.current) {
-        const p = toPt(e);
-        hitText(p.x, p.y, true);
+    ensureBoxes();
+    if (textDrag.current) {
+      const p = toPt(e);
+      const from = textDrag.current.from;
+      if (editing?.cell && tableFrame && !inBox(editing.rect, p.x, p.y)) {
+        if (!inBox(tableFrame, p.x, p.y)) return;
+        // Dragged out of the cell: the cells are selected instead of the text.
+        textDrag.current = null;
+        onExitEdit();
+        drag.current = {
+          mode: 'cells',
+          sx: from.x,
+          sy: from.y,
+          started: true,
+          ready: true,
+          last: null,
+        };
+        void controller.run({ cmd: 'tableHit', x: from.x, y: from.y });
+        runLive({ cmd: 'tableHit', x: p.x, y: p.y, extend: true });
+        return;
       }
+      hitText(p.x, p.y, true);
       return;
     }
+    if (!drag.current && svgRef.current) {
+      // The I-beam where a click goes into a text, the move pointer where it takes a shape.
+      const p = toPt(e);
+      const boxes = hitBoxes.current?.slide === edit?.slide ? hitBoxes.current?.boxes : undefined;
+      const own = editing && inside(textEdit?.rect ?? editing.rect, p.x, p.y, EDGE);
+      const met = boxes && !drawing && !painting ? hitShape(boxes, p.x, p.y) : null;
+      svgRef.current.style.cursor = own || met?.text ? 'text' : met ? 'move' : '';
+    }
+    if (editing) return;
     const d = drag.current;
     if (!d || !d.ready) return;
     const p = toPt(e);
@@ -618,6 +767,11 @@ export function SlideOverlay({
       onGuideMove?.(axis, i, pos < 0 || pos > max ? null : Math.round(pos * 2) / 2);
       return;
     }
+    if (d?.mode === 'cells' && !d.started && !e.shiftKey) {
+      // A click in a table: the caret goes into the cell.
+      editCellAt(d.sx, d.sy);
+      return;
+    }
     if (!d?.started || d.mode === 'cells') return;
     const p = toPt(e);
     if (d.mode === 'adjust') {
@@ -665,11 +819,12 @@ export function SlideOverlay({
     if (!editing) return;
     const p = toPt(e);
     if (!inBox(editing.rect, p.x, p.y, 2 / scale)) return;
+    const press = presses.current;
     void controller
       .run({ cmd: 'textHit', x: p.x, y: p.y })
       .then((r) => {
         const te = r?.textEdit;
-        if (!te) return null;
+        if (!te || presses.current !== press) return null;
         const [start, end] = (paragraph ? paragraphRange : wordRange)(te.text, te.start);
         if (start === end) return null;
         return controller.run({ cmd: 'textSelect', id: te.id, start, end, cell: te.cell });
@@ -679,16 +834,11 @@ export function SlideOverlay({
       });
   };
 
-  const onDoubleClick = (e: ReactMouseEvent<SVGSVGElement>) => {
-    if (editing) {
-      selectAround(e, false);
-      return;
-    }
-    gesture.current += 1;
-    const sel = edit?.selection ?? [];
+  /** Opens what is selected, as a double-click at `p` does. */
+  const openSelected = (p: { x: number; y: number }) => {
+    const sel = (controller.last ?? edit)?.selection ?? [];
     const one = sel.length === 1 ? sel[0] : undefined;
     if (!one) return;
-    const p = toPt(e);
     if (one.kind === 'table') {
       // Double-click a cell: edit its text on the canvas, caret at the point.
       editCellAt(p.x, p.y);
@@ -706,11 +856,26 @@ export function SlideOverlay({
     }
   };
 
+  const onDoubleClick = (e: ReactMouseEvent<SVGSVGElement>) => {
+    const p = toPt(e);
+    if (pressing.current) {
+      // The engine has not answered the press yet: what it selects is what is opened.
+      pressing.current.double = () => openSelected(p);
+      return;
+    }
+    if (editing) {
+      selectAround(e, false);
+      return;
+    }
+    gesture.current += 1;
+    openSelected(p);
+  };
+
   const hs = HANDLE_PX / scale;
   const optBox = opt?.boxes.length === 1 ? opt.boxes[0] : undefined;
-  const showHandles = !preview && !editing && !table && (opt ? !!optBox : !!edit?.bounds);
+  const showHandles = !preview && !table && (opt ? !!optBox : !!edit?.bounds);
   // Before the engine answered a click: the handles of the box drawn here.
-  const handles = opt ? (optBox ? boxHandles(optBox) : []) : (edit?.handles ?? []);
+  const handles = opt ? (optBox ? boxHandles(optBox, opt.upright) : []) : (edit?.handles ?? []);
   const caret = textEdit?.caret;
   const rotHandle = handles.find((h) => h.kind === 'rot');
   const topCenter = handles.find((h) => h.kind === 'n');
@@ -818,12 +983,18 @@ export function SlideOverlay({
           </g>
         ))}
         {editing
-          ? boxRect(textEdit?.rect ?? editing.rect, styles.editingFrame, 'edit', {
-              'data-testid': 'text-editing-frame',
-            })
+          ? boxRect(
+              textEdit?.rect ?? editing.rect,
+              editing.cell ? styles.editingFrame : styles.selected,
+              'edit',
+              {
+                'data-testid': 'text-editing-frame',
+              },
+            )
           : opt
-            ? opt.boxes.map((b, i) =>
-                boxRect(b, styles.selected, `o${opt.ids[i]}`, { 'data-testid': 'selection-box' }),
+            ? // Same keys as the confirmed selection below: the outline stays the same element.
+              opt.boxes.map((b, i) =>
+                boxRect(b, styles.selected, opt.ids[i], { 'data-testid': 'selection-box' }),
               )
             : edit?.selection.map((s) =>
                 boxRect(s.rect, styles.selected, s.id, { 'data-testid': 'selection-box' }),
@@ -1163,20 +1334,20 @@ function TextEditor({
       // The engine already placed the caret (or selected the cell's text).
       const [a, z] = editing.sel ?? [ta.value.length, ta.value.length];
       ta.setSelectionRange(a, z);
+      if (editing.insert) {
+        ta.setRangeText(editing.insert, a, z, 'end');
+        sendText();
+      }
       return;
     }
     const n = ta.value.length;
-    ta.setSelectionRange(editing.selectAll ? 0 : n, n);
-    void controller.run({
-      cmd: 'textSelect',
-      id: editing.id,
-      start: editing.selectAll ? 0 : n,
-      end: n,
-    });
+    const [start, end] = editing.sel ?? [editing.selectAll ? 0 : n, n];
+    ta.setSelectionRange(start, end);
+    void controller.run({ cmd: 'textSelect', id: editing.id, start, end });
     if (editing.insert) {
-      // The keys that started the editing: typed at the end of the text (over the
-      // selection when the text was opened with all of it selected).
-      ta.setRangeText(editing.insert, editing.selectAll ? 0 : n, n, 'end');
+      // The keys that started the editing: typed at the caret, else at the end of the text
+      // (over the selection when the text was opened with all of it selected).
+      ta.setRangeText(editing.insert, start, end, 'end');
       sendText();
     }
     if (editing.at) {
@@ -1284,7 +1455,7 @@ function TextEditor({
       void controller.run({ cmd: redo ? 'redo' : 'undo' });
       return;
     }
-    if ((mod || e.key === 'F3') && onShortcut?.(e.nativeEvent)) e.preventDefault();
+    if ((mod || /^F\d+$/.test(e.key)) && onShortcut?.(e.nativeEvent)) e.preventDefault();
   };
 
   return (

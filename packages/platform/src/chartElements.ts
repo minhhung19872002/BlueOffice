@@ -148,10 +148,11 @@ export interface ChartElementsInfo {
   };
   title: { text: string; overlay: boolean };
   legend: { pos: string; overlay: boolean };
-  chartArea: { fill: string | null; line: string | null; rounded: boolean };
+  chartArea: { fill: string | null; line: string | null; rounded: boolean; shadow?: boolean };
   plotArea: { fill: string | null };
   gridlines: { color: string | null; width: number | null };
-  text?: { color: string | null };
+  text?: { color: string | null; line?: string | null; shadow?: boolean };
+  /** Behind the series. */
   shadow?: boolean;
   axes: { cat: ChartAxisInfo; val: ChartAxisInfo; val2: ChartAxisInfo | null } | null;
   dataTable: { show: boolean; keys: boolean };
@@ -222,12 +223,17 @@ export type ChartGroupPatch = {
 export type ChartElementsPatch = {
   title?: { text?: string; overlay?: boolean };
   legend?: { pos?: string; overlay?: boolean };
-  chartArea?: { fill?: string | null; line?: string | null; rounded?: boolean };
+  chartArea?: {
+    fill?: string | null;
+    line?: string | null;
+    rounded?: boolean;
+    shadow?: boolean;
+  };
   plotArea?: { fill?: string | null };
   axes?: Partial<Record<ChartAxisId, ChartAxisPatch>>;
   gridlines?: { color?: string | null; width?: number | null };
   /** Text of the whole chart. */
-  text?: { color?: string | null };
+  text?: { color?: string | null; line?: string | null; shadow?: boolean };
   /** Shadow behind the series. */
   shadow?: boolean;
   /** Element that goes back to the chart style (`chartArea`, `plotArea`, `gridlines`, `series.N`). */

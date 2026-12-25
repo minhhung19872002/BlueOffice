@@ -49,7 +49,7 @@ test('BlueDoc: inserts a column chart, edits its data, makes it a line chart, sa
   await page.getByRole('tab', { name: 'Chèn' }).click();
   await cmd(page, 'insert.chart').click();
   const dialog = page.getByTestId('chart-dialog');
-  await expect(dialog.getByTestId('chart-kind')).toHaveValue('column');
+  await expect(dialog.getByTestId('chart-kind')).toHaveAttribute('data-value', 'column');
   await dialog.getByTestId('chart-cell-0-0').fill('7,5');
   await dialog.getByTestId('chart-cell-1-1').fill('9');
   await dialog.getByTestId('chart-ok').click();
@@ -85,7 +85,7 @@ test('BlueDoc: inserts a column chart, edits its data, makes it a line chart, sa
   await expect(chartTab).toBeVisible();
   await chartTab.click();
   await cmd(page, 'chart.edit').click();
-  await expect(dialog.getByTestId('chart-kind')).toHaveValue('line');
+  await expect(dialog.getByTestId('chart-kind')).toHaveAttribute('data-value', 'line');
   await expect(dialog.getByTestId('chart-cell-0-0')).toHaveValue('7.5');
   await expect(dialog.getByTestId('chart-cell-1-1')).toHaveValue('9');
   await page.keyboard.press('Escape');

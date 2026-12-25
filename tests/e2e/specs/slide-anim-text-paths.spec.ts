@@ -115,7 +115,7 @@ test('draws a motion path, reverses, locks and edits it, saves and reopens', asy
   await page.goto('/slide');
   await openDeck(page, bullets);
   const o = (await page.getByTestId('slide-overlay').boundingBox())!;
-  await page.mouse.click(o.x + o.width * 0.48, o.y + o.height * 0.3);
+  await page.mouse.click(o.x + o.width * 0.3, o.y + o.height * 0.15);
   await expect(page.getByTestId('selection-box')).toHaveCount(1);
   await page.getByRole('tab', { name: 'Hiệu ứng' }).click();
   await runSlideCommand(page, 'anim.drawPath');
@@ -154,7 +154,9 @@ test('draws a motion path, reverses, locks and edits it, saves and reopens', asy
   const copy = join(tmpdir(), `bo-e2e-${Date.now()}-path.pptx`);
   writeFileSync(copy, readFileSync(await (await download).path()));
   await openDeck(page, copy);
-  await page.mouse.click(o.x + o.width * 0.48, o.y + o.height * 0.3);
+  const again = (await page.getByTestId('slide-overlay').boundingBox())!;
+  await page.mouse.click(again.x + again.width * 0.3, again.y + again.height * 0.15);
+  await expect(page.getByTestId('selection-box')).toHaveCount(1);
   await showPane(page);
   await expect(page.getByTestId('anim-lock-path-0')).toBeChecked();
   await expect(page.getByTestId('motion-path-0')).toHaveAttribute('d', edited ?? '');

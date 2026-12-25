@@ -323,7 +323,7 @@ test('BlueSlide: ribbon, File screen, dialogs, task panes, themes', async ({ pag
   // Format Shape: each of its pages, every kind of fill, its colours; the Paragraph dialog.
   const o = (await page.getByTestId('slide-overlay').boundingBox())!;
   await page.getByTestId('thumb-1').click();
-  await page.mouse.click(o.x + o.width * 0.48, o.y + o.height * 0.3);
+  await page.mouse.click(o.x + o.width * 0.3, o.y + o.height * 0.15);
   await expect(page.getByTestId('selection-box')).toHaveCount(1);
   await scanDialog(page, 'slide Paragraph', () => run(page, 'Trang đầu', 'format.paragraphDialog'));
   await scanDialog(page, 'slide Tabs', async () => {

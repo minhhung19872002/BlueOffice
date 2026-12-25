@@ -1,4 +1,79 @@
 /* Chart dialog. */
+.types {
+  display: flex;
+  gap: 16px;
+}
+
+.groups {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 168px;
+  max-height: 420px;
+  overflow: auto;
+  border-right: 1px solid var(--bo-border, #d0d7de);
+}
+
+.groups label,
+.kinds label {
+  position: relative;
+  display: flex;
+  align-items: center;
+  border: 1px solid transparent;
+  cursor: pointer;
+}
+
+.groups label {
+  gap: 8px;
+  min-height: 28px;
+  padding: 0 8px;
+}
+
+/* The choice is the whole tile; the radio button itself is not drawn. */
+.groups input,
+.kinds input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.groups label:hover,
+.kinds label:hover {
+  background: var(--bo-hover);
+}
+
+.groups label[data-on],
+.kinds label[data-on] {
+  background: var(--bo-active);
+  border-color: var(--bo-border, #d0d7de);
+}
+
+.groups label:has(input:focus-visible),
+.kinds label:has(input:focus-visible) {
+  outline: 2px solid var(--bo-focus);
+  outline-offset: -2px;
+}
+
+.kindSide {
+  flex: 1;
+  min-width: 0;
+}
+
+.kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.kinds label {
+  padding: 5px;
+}
+
+.kindName {
+  margin: 10px 0;
+  font-size: 15px;
+  font-weight: 600;
+}
 .chartForm {
   display: flex;
   flex-wrap: wrap;

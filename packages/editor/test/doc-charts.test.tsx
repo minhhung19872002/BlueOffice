@@ -154,7 +154,7 @@ describe('shared ChartDialog', () => {
     );
     fireEvent.change(screen.getByTestId('chart-cell-0-0'), { target: { value: '7,5' } });
     fireEvent.change(screen.getByTestId('chart-cell-1-0'), { target: { value: '9' } });
-    fireEvent.change(screen.getByTestId('chart-kind'), { target: { value: 'line' } });
+    fireEvent.click(screen.getByTestId('chart-group-line'));
     fireEvent.click(screen.getByTestId('chart-ok'));
     expect(onApply).toHaveBeenCalledWith(
       expect.objectContaining({

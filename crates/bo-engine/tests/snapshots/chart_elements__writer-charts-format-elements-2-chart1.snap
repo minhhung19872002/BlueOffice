@@ -13,7 +13,6 @@ line 403.8,152.8 → 423.0,152.8 3.00 #f28c28ff
 path 5segs M413.4,148.0 L418.1,152.8 L413.4,157.6 L408.5,152.8 Z fill #f28c28ff stroke #ffffffff 0.75
 transform
 end transform
-rect 46.5,16.0 285.5x208.0 #ffffffff
 line 46.5,224.0 → 332.0,224.0 0.50 #000000ff
 line 43.3,224.0 → 46.5,224.0 0.50 #000000ff
 line 46.5,182.4 → 332.0,182.4 0.50 #000000ff

@@ -26,7 +26,7 @@ public static class BlueAdminReports
         ("storagePerUser", "PER_USER", [("user", "user", false), ("documents", "int", false), ("storageUsed", "bytes", true)]),
 
         // Contract 10.3 (P-OFFICE-12). No `mobility` column: BlueOffice has no mobile app.
-        ("adoption", "PER_USER", [("user", "user", false), ("contentCollaboration", "int", true)]),
+        ("adoption", "PER_USER", [("user", "user", false), ("contentCollaboration", "int", true), ("lastActivityDate", "date", false)]),
     ];
 
     /// <summary>Audit actions as the contract names them (section 11 <c>action</c>).</summary>
@@ -272,6 +272,7 @@ public static class BlueAdminReports
             {
                 ["user"] = p.User,
                 ["contentCollaboration"] = p.Days.Count,
+                ["lastActivityDate"] = Day(p.Days.Max()),
             }),
         ];
     }

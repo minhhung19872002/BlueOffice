@@ -361,7 +361,7 @@ public sealed class BlueAdminContractTests : IDisposable
         var adoption = list.EnumerateArray().Single(x => x.GetProperty("name").GetString() == "adoption");
         Assert.Equal("PER_USER", adoption.GetProperty("kind").GetString());
         Assert.Equal(["D7", "D30"], adoption.GetProperty("periods").EnumerateArray().Select(x => x.GetString()));
-        Assert.Equal(["user", "contentCollaboration"], adoption.GetProperty("columns").EnumerateArray().Select(x => x.GetProperty("key").GetString()));
+        Assert.Equal(["user", "contentCollaboration", "lastActivityDate"], adoption.GetProperty("columns").EnumerateArray().Select(x => x.GetProperty("key").GetString()));
 
         static Dictionary<string, int> Days(JsonElement data) => data.GetProperty("rows").EnumerateArray()
             .ToDictionary(r => r.GetProperty("user").GetProperty("id").GetString()!, r => r.GetProperty("contentCollaboration").GetInt32());
@@ -373,6 +373,10 @@ public sealed class BlueAdminContractTests : IDisposable
 
         var month = (await Body(await admin.GetAsync(U("/blueadmin/v1/reports/adoption?period=D30")))).GetProperty("data");
         Assert.Equal(new Dictionary<string, int> { [alice.Sub] = 2, [bob.Sub] = 2 }, Days(month));
+
+        // The last day in the period with a counted activity: not today (outside it), not the day a document was only opened.
+        var yesterday = DateTime.UtcNow.Date.AddDays(-1).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        Assert.All(month.GetProperty("rows").EnumerateArray(), r => Assert.Equal(yesterday, r.GetProperty("lastActivityDate").GetString()));
 
         Assert.Equal("period_unsupported", await Code(await admin.GetAsync(U("/blueadmin/v1/reports/adoption?period=D90"))));
     }

@@ -501,11 +501,43 @@ fn the_binary_formats_give_the_filters_and_the_protection_of_the_xlsx() {
     }
 }
 
+/// Charts, pictures and shapes, a line each property.
+fn drawings(wb: &Workbook) -> Vec<String> {
+    let mut out = Vec::new();
+    for ws in &wb.sheets {
+        for c in &ws.charts {
+            out.extend(format!("{c:#?}").lines().map(ToOwned::to_owned));
+        }
+        for g in &ws.shape_groups {
+            out.extend(format!("{g:#?}").lines().map(ToOwned::to_owned));
+        }
+    }
+    out
+}
+
+#[test]
+fn an_xlsb_keeps_its_charts_and_pictures() {
+    let expected = drawings(opened("parts.xlsx").workbook().unwrap());
+    let mut e = opened("parts.xlsb");
+    let wb = e.workbook().unwrap();
+    assert_eq!(wb.sheets[0].charts.len(), 1);
+    assert_eq!(wb.sheets[0].charts[0].title.as_deref(), Some("Qty"));
+    let got = drawings(wb);
+    assert_eq!(differences(&expected, &got), "");
+    let saved = e.save("xlsx", 0).unwrap();
+    let mut back = SheetEngine::new();
+    back.open(&saved, "back.xlsx").unwrap();
+    let after = back.workbook().unwrap();
+    assert_eq!(differences(&got, &drawings(after)), "");
+    let picture = |p: &&bo_model::sheet::OpaquePart| p.name.ends_with(".png");
+    assert_eq!(after.opaque.parts.iter().filter(picture).count(), 1);
+}
+
 #[test]
 fn what_is_not_read_is_told() {
     const NOTHING: [&str; 0] = [];
-    let all = ["pictures", "charts", "shapes"];
-    for ext in ["xls", "xlsb"] {
+    let xls: &[_] = &["pictures", "charts", "shapes"];
+    for (ext, all) in [("xls", xls), ("xlsb", &NOTHING[..])] {
         let mut e = opened(&format!("parts.{ext}"));
         assert_eq!(e.info().unwrap().lost, all, "{ext}");
         // The next workbook starts anew.

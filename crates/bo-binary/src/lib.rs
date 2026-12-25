@@ -38,6 +38,7 @@ pub mod xls_formula;
 mod xls_look;
 pub mod xlsb;
 mod xlsb_look;
+mod xlsb_parts;
 
 pub use doc::{read_doc, read_doc_with, DocOptions};
 pub use ppt::{read_ppt, PptDeck, PptSlide, PptText, TextKind};

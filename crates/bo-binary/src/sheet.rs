@@ -3,7 +3,7 @@
 //! These are deliberately simple; mapping onto the BlueSheet model is done by
 //! the integration layer. How cells look is already in the terms of the model.
 
-use bo_model::sheet::{RawXml, Stylesheet, TextRun, Worksheet as Frame};
+use bo_model::sheet::{OpaquePart, RawXml, Stylesheet, TextRun, Worksheet as Frame};
 use std::collections::BTreeSet;
 
 /// A workbook.
@@ -114,6 +114,8 @@ pub struct Worksheet {
     pub cells: Vec<Cell>,
     /// Notes of cells ([MS-XLS] §2.4.179 Note).
     pub notes: Vec<Note>,
+    /// Its drawing (the first part) with charts and pictures, as parts of an `.xlsx`.
+    pub drawing: Vec<OpaquePart>,
     /// Columns, rows, merged cells, view, links and page setup; no cells.
     pub frame: Frame,
 }

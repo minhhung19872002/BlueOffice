@@ -87,6 +87,9 @@ pub(super) fn from_legacy(src: bo_binary::Workbook) -> Workbook {
             .collect();
         ws.comments.sort_by_key(|c| (c.cell.row, c.cell.col));
         wb.sheets.push(ws);
+        if let Some(name) = ls.drawing.first().map(|p| p.name.clone()) {
+            bo_xlsx::attach_drawing(&mut wb, i, &name, ls.drawing);
+        }
     }
     if wb.sheets.is_empty() {
         wb.sheets.push(Worksheet::new("Sheet1"));

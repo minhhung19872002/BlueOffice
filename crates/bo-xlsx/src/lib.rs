@@ -16,6 +16,7 @@
 //!   configurable delimiter (`;` for vi-VN).
 #![forbid(unsafe_code)]
 
+mod attach;
 mod autofilter;
 pub mod background;
 mod cellctl;
@@ -53,6 +54,7 @@ mod xml;
 pub mod xml2003;
 mod xmlpatch;
 
+pub use attach::attach_drawing;
 pub use autofilter::{auto_filter_xml, parse_auto_filter_xml};
 pub use csv::{read_csv, write_csv, CsvOptions};
 pub use read::{read_xlsx, read_xlsx_with_limits, theme_colors};

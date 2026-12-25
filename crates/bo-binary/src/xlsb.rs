@@ -14,7 +14,7 @@ use crate::xls_formula::{builtin_name, formula_to_text_with, ptg_exp, Dialect, F
 use crate::xlsb_look::{read_frame, read_styles, Look};
 use crate::{malformed, BinaryError, Result};
 use bo_model::sheet::SheetState;
-use bo_opc::{Limits, Package, Relationship};
+use bo_opc::{Limits, Package, Relationship, TargetMode};
 use std::collections::HashSet;
 
 /// Maximum number of cells read from one workbook.
@@ -193,6 +193,7 @@ pub fn read_xlsb_package(pkg: &Package) -> Result<Workbook> {
         blanks: MAX_BLANKS,
         runs: MAX_RUNS,
     };
+    let types = pkg.content_types().unwrap_or_default();
     let mut seen = HashSet::new();
     for (name, state, target, is_chart) in sheets {
         let mut ws = Worksheet {
@@ -207,7 +208,14 @@ pub fn read_xlsb_package(pkg: &Package) -> Result<Workbook> {
             let (frame, lost) = read_frame(&part.data, &sheet_rels, &look, &ctx);
             ws.frame = frame;
             wb.lost.extend(lost);
-            wb.lost.extend(lost_parts(pkg, &part.name, &sheet_rels));
+            wb.lost.extend(lost_parts(&sheet_rels));
+            let drawing = sheet_rels
+                .iter()
+                .find(|r| r.rel_type.ends_with("/drawing") && r.mode == TargetMode::Internal);
+            if let Some(r) = drawing {
+                let name = bo_opc::resolve_target(&part.name, &r.target);
+                ws.drawing = crate::xlsb_parts::drawing(pkg, &types, &name);
+            }
             if let Ok(cells) = parse_sheet(&part.data, &ctx, &sst, &look, &mut budget) {
                 ws.cells = cells;
             }
@@ -241,26 +249,11 @@ pub fn read_xlsb_package(pkg: &Package) -> Result<Workbook> {
 }
 
 /// What the parts of a sheet hold that is not read.
-fn lost_parts(pkg: &Package, sheet: &str, rels: &[Relationship]) -> Vec<Lost> {
+fn lost_parts(rels: &[Relationship]) -> Vec<Lost> {
     let mut out = Vec::new();
     for r in rels {
         let kind = r.rel_type.rsplit('/').next().unwrap_or_default();
         match kind {
-            "drawing" => {
-                let part = bo_opc::resolve_target(sheet, &r.target);
-                let inner = pkg.relationships(&part).unwrap_or_default();
-                let has = |end: &str| inner.iter().any(|r| r.rel_type.ends_with(end));
-                let (charts, pictures) = (has("/chart") || has("/chartEx"), has("/image"));
-                out.extend(charts.then_some(Lost::Charts));
-                out.extend(pictures.then_some(Lost::Pictures));
-                // §20.5.2 of DrawingML: shapes, lines and groups are in the part itself.
-                let xml = pkg.part(&part).map_or(&[][..], |p| &p.data);
-                let xml = String::from_utf8_lossy(xml);
-                let drawn = [":sp ", ":sp>", ":cxnSp", ":grpSp>"];
-                if drawn.iter().any(|t| xml.contains(t)) || !(charts || pictures) {
-                    out.push(Lost::Shapes);
-                }
-            }
             "comments" | "threadedComment" => out.push(Lost::Notes),
             "pivotTable" => out.push(Lost::PivotTables),
             "table" => out.push(Lost::Tables),

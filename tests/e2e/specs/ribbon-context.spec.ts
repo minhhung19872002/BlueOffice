@@ -189,6 +189,11 @@ test('slide: equation shape, inking and embedded object tabs', async ({ page }) 
   // The title holds no equation.
   await clickSlide(page, 100, 40);
   await expect(equation).toHaveCount(0);
+  // The box above comes in mc:AlternateContent, as other software writes equations.
+  await clickSlide(page, 468, 158);
+  await expect(activeTab(page)).toHaveText('Phương trình');
+  await clickSlide(page, 100, 40);
+  await expect(equation).toHaveCount(0);
 
   // Inking from the Draw tab shows the Ink tab (the Draw tab stays active).
   await page.getByRole('tab', { name: 'Vẽ', exact: true }).click();

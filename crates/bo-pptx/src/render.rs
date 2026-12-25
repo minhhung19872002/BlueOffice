@@ -1914,7 +1914,7 @@ fn draw_node(
             let math_choice: Option<Vec<&bo_model::slide::XmlElement>> = el
                 .elements()
                 .filter(|c| c.local() == "Choice")
-                .find(|c| c.elements().any(has_math))
+                .find(|c| c.elements().any(crate::equation_shape::has_math))
                 .map(|c| c.elements().collect());
             let nodes: Vec<&bo_model::slide::XmlElement> = match (choice, math_choice) {
                 (Some(frame), _) => vec![frame],
@@ -1976,11 +1976,6 @@ fn draw_ink(
         });
     }
     true
-}
-
-/// An element holding a paragraph with an equation (`a:p/a14:m`, [MS-ODRAWXML]).
-fn has_math(e: &bo_model::slide::XmlElement) -> bool {
-    (e.local() == "p" && e.elements().any(|c| c.local() == "m")) || e.elements().any(has_math)
 }
 
 #[allow(clippy::too_many_arguments)]

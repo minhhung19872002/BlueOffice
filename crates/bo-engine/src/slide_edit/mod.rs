@@ -1273,19 +1273,9 @@ pub struct ShapeInfo {
 }
 
 /// The shape's text holds an equation: an `a14:m` Office Math zone in a paragraph
-/// ([MS-ODRAWXML]). Equation shapes wrapped in `mc:AlternateContent` (ECMA-376 Part 3) are
-/// kept as unparsed nodes and cannot be selected yet.
+/// ([MS-ODRAWXML]).
 fn has_equation(n: &ShapeNode) -> bool {
-    let ShapeNode::Shape(s) = n else {
-        return false;
-    };
-    s.text.as_ref().is_some_and(|t| {
-        t.paragraphs.iter().any(|p| {
-            p.runs
-                .iter()
-                .any(|r| matches!(r, bo_model::slide::TextRun::Other(el) if el.local() == "m"))
-        })
-    })
+    matches!(n, ShapeNode::Shape(s) if bo_pptx::equation_shape::is_equation(s))
 }
 
 /// A slide layout new slides can be based on.

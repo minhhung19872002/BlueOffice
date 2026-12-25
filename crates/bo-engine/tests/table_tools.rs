@@ -156,7 +156,10 @@ fn paragraphs_after_merged_cells_keep_their_caret() {
         &mut e,
         r#"{"cmd":"setSelection","selection":{"anchor":{"p":0,"o":0},"focus":{"p":4,"o":0}}}"#,
     );
-    cmd(&mut e, r#"{"cmd":"tableEdit","edit":{"kind":"mergeCells"}}"#);
+    cmd(
+        &mut e,
+        r#"{"cmd":"tableEdit","edit":{"kind":"mergeCells"}}"#,
+    );
     cmd(&mut e, r#"{"cmd":"move","motion":"docEnd","extend":false}"#);
     let r = cmd(&mut e, r#"{"cmd":"insertText","text":"one\ntwo\nthree"}"#);
     let last = r["selection"]["focus"]["p"].as_u64().unwrap();

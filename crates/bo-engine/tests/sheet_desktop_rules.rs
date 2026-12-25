@@ -276,3 +276,62 @@ fn pivot_slicer_and_timeline() {
         }
     }
 }
+
+fn xml_parts(data: &[u8], start: &str) -> Vec<(String, String)> {
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(data)).unwrap();
+    let mut out = Vec::new();
+    for i in 0..z.len() {
+        let mut f = z.by_index(i).unwrap();
+        let name = f.name().unwrap().into_owned();
+        if name.starts_with(start) {
+            let mut data = Vec::new();
+            f.read_to_end(&mut data).unwrap();
+            // The line break after the XML declaration says nothing.
+            out.push((
+                name,
+                String::from_utf8_lossy(&data).replacen("?>\n", "?>", 1),
+            ));
+        }
+    }
+    out
+}
+
+/// Only a version too old for a slicer is raised: a file of the desktop spreadsheet, and an old
+/// table that has no slicer, keep the numbers they have.
+#[test]
+fn other_pivot_versions_are_kept() {
+    let here = env!("CARGO_MANIFEST_DIR");
+    for (file, versions) in [
+        ("fixtures/excel-pivot-slicer.xlsx", ["8", "8"]),
+        ("old_bluesheet/calculated-item.xlsx", ["3", "3"]),
+    ] {
+        let data = std::fs::read(format!("{here}/tests/{file}")).unwrap();
+        let mut e = SheetEngine::with_bundled_fonts();
+        e.open(&data, "t.xlsx").unwrap();
+        let after = e.save("xlsx", 0).unwrap();
+        for data in [&data, &after] {
+            let xml = &xml_parts(data, "xl/pivotTables/pivotTable")[0].1;
+            for (name, v) in ["createdVersion", "updatedVersion"].iter().zip(versions) {
+                assert!(xml.contains(&format!(r#" {name}="{v}""#)), "{file}: {xml}");
+            }
+        }
+    }
+}
+
+/// Giving the comments of an old file their shapes leaves the threads and their authors alone.
+#[test]
+fn threads_of_an_old_file_are_intact() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/old_bluesheet/threads.xlsx"
+    );
+    let data = std::fs::read(path).unwrap();
+    let mut e = SheetEngine::with_bundled_fonts();
+    e.open(&data, "t.xlsx").unwrap();
+    let after = e.save("xlsx", 0).unwrap();
+    for start in ["xl/threadedComments/", "xl/persons/", "xl/comments"] {
+        let old = xml_parts(&data, start);
+        assert!(!old.is_empty(), "{start}");
+        assert_eq!(xml_parts(&after, start), old);
+    }
+}

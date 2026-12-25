@@ -504,6 +504,19 @@ fn links(i: usize) -> Book {
     }
 }
 
+/// The VML drawing with the shapes of the notes at `cells` (row, column). Every comment has one:
+/// the desktop spreadsheet refuses a file with one missing, or shows no comment.
+fn note_shapes(cells: impl Iterator<Item = (usize, usize)>) -> Vec<u8> {
+    let mut shapes = String::new();
+    for (k, (r, c)) in cells.enumerate() {
+        write!(shapes, r##"<v:shape id="_x0000_s{}" type="#_x0000_t202"><x:ClientData ObjectType="Note"><x:Row>{r}</x:Row><x:Column>{c}</x:Column></x:ClientData></v:shape>"##, 1025 + k).unwrap();
+    }
+    format!(
+        r#"<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel">{shapes}</xml>"#
+    )
+    .into_bytes()
+}
+
 fn comments(i: usize) -> Book {
     let mut list = String::new();
     for k in 1..=i {
@@ -517,14 +530,7 @@ Ghi chú số {k}</t></r></text></comment>"#,
     let comments = format!(
         r#"{DECL}<comments xmlns="{NS_MAIN}"><authors><author>Kế toán</author><author>Kiểm soát</author></authors><commentList>{list}</commentList></comments>"#
     );
-    // Every comment has its shape: a file with one missing is damaged for the desktop spreadsheet.
-    let mut shapes = String::new();
-    for r in 0..i {
-        write!(shapes, r##"<v:shape id="_x0000_s{}" type="#_x0000_t202"><x:ClientData ObjectType="Note"><x:Row>{r}</x:Row><x:Column>1</x:Column></x:ClientData></v:shape>"##, 1025 + r).unwrap();
-    }
-    let vml = format!(
-        r#"<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel">{shapes}</xml>"#
-    );
+    let vml = note_shapes((0..i).map(|r| (r, 1)));
     let body = format!(
         r#"<sheetData>{}</sheetData><legacyDrawing r:id="rId2"/>"#,
         rows(i, 2, 0.0)
@@ -552,11 +558,7 @@ Ghi chú số {k}</t></r></text></comment>"#,
                 Some(format!("{CT_SML}comments+xml")),
                 comments.into_bytes(),
             ),
-            (
-                "/xl/drawings/vmlDrawing1.vml".into(),
-                None,
-                vml.into_bytes(),
-            ),
+            ("/xl/drawings/vmlDrawing1.vml".into(), None, vml),
         ],
         defaults: vec![(
             "vml".into(),
@@ -988,7 +990,7 @@ fn threaded(i: usize) -> Book {
     );
     let mut s = sheet(
         "Bình luận",
-        r#"<sheetData><row r="2"><c r="B2"><v>120</v></c></row><row r="5"><c r="D5"><v>7</v></c></row></sheetData>"#,
+        r#"<sheetData><row r="2"><c r="B2"><v>120</v></c></row><row r="5"><c r="D5"><v>7</v></c></row></sheetData><legacyDrawing r:id="rId3"/>"#,
     );
     s.rels = vec![
         (
@@ -1001,6 +1003,12 @@ fn threaded(i: usize) -> Book {
             "rId2".into(),
             "http://schemas.microsoft.com/office/2017/10/relationships/threadedComment".into(),
             "../threadedComments/threadedComment1.xml".into(),
+            false,
+        ),
+        (
+            "rId3".into(),
+            "vmlDrawing".into(),
+            "../drawings/vmlDrawing1.vml".into(),
             false,
         ),
     ];
@@ -1022,7 +1030,16 @@ fn threaded(i: usize) -> Book {
                 Some("application/vnd.ms-excel.person+xml".into()),
                 persons.into_bytes(),
             ),
+            (
+                "/xl/drawings/vmlDrawing1.vml".into(),
+                None,
+                note_shapes([(1, 1), (4, 3)].into_iter()),
+            ),
         ],
+        defaults: vec![(
+            "vml".into(),
+            "application/vnd.openxmlformats-officedocument.vmlDrawing".into(),
+        )],
         wb_rels: vec![(
             "http://schemas.microsoft.com/office/2017/10/relationships/person".into(),
             "persons/person.xml".into(),

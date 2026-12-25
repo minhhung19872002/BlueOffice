@@ -347,6 +347,7 @@ import {
   type SignForm,
 } from './signing';
 import { useDeferredStore } from './deferredStore';
+import { SpellSchedule } from './spellSchedule';
 import { createEditorStore, togglePane, type DocTaskPane, type EditorState } from './store';
 import { STYLE_TILE_WIDTH, StylesBox, StylesGallery } from './StylesGallery';
 import { StylesPane, type StylesPaneRequest } from './StylesPane';
@@ -746,6 +747,7 @@ function EditorInner({
   });
   const thesMenu = useThesaurusMenu(platform.thesaurus);
   const controller = useRef<DocController | null>(null);
+  const spellSchedule = useRef<SpellSchedule | null>(null);
   // Runs the `insert.equation` command (set once the registry exists): a double click or Enter
   // on a selected equation edits it in the equation dialog.
   const equationDialog = useRef<() => void>(() => {});
@@ -1030,6 +1032,7 @@ function EditorInner({
       });
       view.current?.setDocument(info);
       splitView.current?.setDocument(info);
+      spellSchedule.current?.reset();
       store.setState({ proofErrors: null });
       // Focus at once: typing may start while the set-up commands below are still running.
       view.current?.focus();
@@ -1371,30 +1374,30 @@ function EditorInner({
       },
       setAccessibleSelection: (focus, edited) => v.setAccessibleCaret(focus, edited),
     };
-    // Spelling marks follow edits after a short pause (the engine caches unchanged paragraphs).
-    let spellTimer: ReturnType<typeof setTimeout> | undefined;
-    const refreshSpelling = () => {
-      clearTimeout(spellTimer);
-      spellTimer = setTimeout(() => {
+    // Spelling marks follow edits (the engine caches unchanged paragraphs).
+    const spelling = new SpellSchedule(
+      async (pages) => {
         const s = store.getState();
-        if (s.spellingOn || s.grammarOn)
-          void controller.current?.query({ cmd: 'spelling' }).then((r) => {
-            if (!r?.spelling) return;
-            v.setSpelling(r.spelling);
-            store.setState({ proofErrors: r.spelling.length });
-          });
-      }, 400);
-    };
+        if (!s.spellingOn && !s.grammarOn) return null;
+        const r = await controller.current?.query({ cmd: 'spelling', pages });
+        return r?.spelling ? { marks: r.spelling, held: !!r.spellingHeld } : null;
+      },
+      (marks) => {
+        v.setSpelling(marks);
+        store.setState({ proofErrors: marks.length });
+      },
+    );
+    spellSchedule.current = spelling;
     controller.current = new DocController(
       platform.engine,
       panes,
       platform.clipboard,
       (r) => {
         measure();
-        if (r.spelling) {
-          v.setSpelling(r.spelling);
-          store.setState({ proofErrors: r.spelling.length });
-        } else if (r.dirty.length) refreshSpelling();
+        const at = r.caret?.page ?? 0;
+        if (r.spelling) spelling.set(r.spelling);
+        else if (r.dirty.length) spelling.edited(at, r.info.pageCount);
+        else spelling.moved(at);
         // Find "highlight all": new boxes with a find, stale ones dropped after an edit.
         if (r.highlights) v.setFindHighlights(r.highlights);
         else if (r.dirty.length) v.setFindHighlights([]);
@@ -1515,7 +1518,7 @@ function EditorInner({
     })().catch(() => {});
     window.addEventListener('focus', onFocusCopies);
     return () => {
-      clearTimeout(spellTimer);
+      spelling.stop();
       releaseSlot();
       window.removeEventListener('focus', onFocusCopies);
       window.removeEventListener('resize', measure);

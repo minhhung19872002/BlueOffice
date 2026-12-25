@@ -87,6 +87,7 @@ mod smart_cut;
 pub mod smartart;
 pub mod speech;
 pub mod spell;
+mod spell_typing;
 pub mod story;
 pub mod templates;
 mod text_drag;

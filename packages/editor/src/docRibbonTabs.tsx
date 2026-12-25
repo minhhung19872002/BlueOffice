@@ -542,8 +542,9 @@ export function arrangeGroup(c: DocRibbonContext, id: string, large: boolean): R
             `docR3.align${a.charAt(0).toUpperCase()}${a.slice(1)}`,
             `arrange.align.${a}`,
           ),
-        ),
-        { ...small, ...enabled },
+        ).concat(entry('view.gridlines', 'docRibbon.table.viewGridlines', 'doc.tableGrid')),
+        // Open without an object too: the alignments are grey then, the grid is not.
+        small,
       ),
       drop(
         'arrange.groupMenu',

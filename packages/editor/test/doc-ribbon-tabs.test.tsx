@@ -314,6 +314,13 @@ describe('Picture Format', () => {
     expect(arrange(context().c, 'picture.positionMenu').enabled).toBe(false);
   });
 
+  it('Align opens without an object, for the grid of the view', () => {
+    const none = arrangeGroup(context().c, 'a', true);
+    const align = none.items.find((i) => i.id === 'picture.alignMenu')!;
+    expect(align.enabled).toBe(true);
+    expect(align.menu?.at(-1)?.id).toBe('view.gridlines');
+  });
+
   it('Group opens for picked objects or a group, which cannot be turned', () => {
     const find2 = (c: DocRibbonContext, id: string) =>
       arrangeGroup(c, 'a', true).items.find((i) => i.id === id)!;

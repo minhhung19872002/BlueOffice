@@ -186,7 +186,8 @@ impl Engine {
             }
             cmd if self.live_set().is_some() => {
                 let all = self.selected_ranges();
-                if all.len() < 2 {
+                // A query between the press and the drag of a new range leaves the set alone.
+                if all.len() < 2 && !matches!(rule(&cmd), Rule::Other) {
                     self.ranges = None;
                     return Err(cmd);
                 }

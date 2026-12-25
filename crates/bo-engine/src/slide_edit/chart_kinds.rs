@@ -353,7 +353,7 @@ mod tests {
         assert_eq!(s.len(), 2);
         assert_eq!(s[0].size_ref.as_deref(), Some("Sheet1!$C$2:$C$4"));
         assert_eq!(s[0].sizes, [Some(2.7), Some(4.2), Some(0.8)]);
-        assert!(s[1].sizes.is_empty());
+        assert_eq!(s[1].sizes, []);
     }
 
     #[test]

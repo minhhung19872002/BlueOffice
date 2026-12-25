@@ -37,7 +37,7 @@ fn charts(bytes: &[u8]) -> Vec<(String, String)> {
 fn without_flags(bytes: &[u8]) -> Vec<u8> {
     let mut p = read(bytes);
     let parts = charts(bytes);
-    assert!(!parts.is_empty());
+    assert_ne!(parts, []);
     for (name, mut xml) in parts {
         for f in FLAGS {
             for v in ["0", "1"] {

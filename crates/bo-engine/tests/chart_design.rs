@@ -62,7 +62,7 @@ fn sheet_chart_style_colours_layout_round_trip() {
         &mut e,
         &json!({ "cmd": "chartGallery", "sheet": 0, "index": 0, "width": 120, "height": 80 }),
     );
-    assert_eq!(g["styles"].as_array().unwrap().len(), 12);
+    assert_eq!(g["styles"].as_array().unwrap().len(), 13); // `standard` and twelve looks
     assert_eq!(g["colors"].as_array().unwrap().len(), 8);
     assert_eq!(g["layouts"].as_array().unwrap().len(), 6);
     assert!(g["styles"][0]["svg"].as_str().unwrap().starts_with("<svg"));
@@ -260,7 +260,7 @@ fn slide_chart_design_and_template() {
         &json!({ "cmd": "chartGallery", "width": 100, "height": 70 }),
     );
     let g = r.chart_gallery.unwrap();
-    assert_eq!(g["styles"].as_array().unwrap().len(), 12);
+    assert_eq!(g["styles"].as_array().unwrap().len(), 13); // `standard` and twelve looks
     // Colourful variation: the deck theme's accent1.
     let accent1 = match &e.presentation().unwrap().themes[0]
         .scheme_color("accent1")

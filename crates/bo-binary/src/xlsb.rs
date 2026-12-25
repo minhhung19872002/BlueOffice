@@ -575,7 +575,7 @@ pub(crate) mod tests {
         #[test]
         fn random_records_never_panic(data in proptest::collection::vec(proptest::num::u8::ANY, 0..2048)) {
             let ctx = FormulaCtx::default();
-            let _ = parse_sheet(&data, &ctx, &[], &|_| None, 1000);
+            let _ = parse_sheet(&data, &ctx, &[], &|_| None, &|_| false, 1000);
             let _ = styles(&data);
             let _ = read_xlsb(&data);
         }

@@ -571,6 +571,9 @@ public sealed class CollabRoom
             return;
         }
 
+        var unedited = conn.NextUnedited;
+        conn.NextUnedited = false;
+
         if (conn.Mode != "edit")
         {
             // Read-only participants may not change the document: drop silently.
@@ -600,9 +603,9 @@ public sealed class CollabRoom
             conn.AwaitingFullState = false;
         }
 
-        // The seeder publishes the file as it is on the host: opening a file is not an edit to save.
-        var unchanged = IsEmptyUpdate(payload)
-            || (syncType == YProtocol.SyncUpdate && conn.Id == _seederId && _log.TrueForAll(IsEmptyUpdate));
+        // Opening a file is not an edit to save: the client says which updates only publish the file as
+        // it is on the host. Anything else counts as an edit, so that none is left unsaved.
+        var unchanged = IsEmptyUpdate(payload) || unedited;
         _log.Add(payload);
         UpdateCount++;
         if (!unchanged)
@@ -659,7 +662,7 @@ public sealed class CollabRoom
         Broadcast(data, except: conn);
     }
 
-    /// <summary>Handles a JSON control message (<c>{"type":"save"}</c>, <c>{"type":"ping"}</c>).</summary>
+    /// <summary>Handles a JSON control message (<c>{"type":"save"}</c>, <c>{"type":"ping"}</c>, <c>{"type":"unedited"}</c>).</summary>
     public async Task HandleTextAsync(CollabConnection conn, string json)
     {
         string? type;
@@ -677,6 +680,9 @@ public sealed class CollabRoom
         {
             case "ping":
                 conn.SendEvent(new { type = "pong" });
+                break;
+            case "unedited":
+                conn.NextUnedited = true;
                 break;
             case "save" when conn.Mode == "edit":
                 await SaveAsync("manual", overwrite: false, CancellationToken.None);

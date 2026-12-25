@@ -138,7 +138,8 @@ API phiên (header `X-Session-Token`): `GET /api/sessions/{id}`, `DELETE`, `GET 
   Người vào đầu tiên có quyền sửa là *seeder* (nạp tài liệu từ file rồi gửi full state).
 - Frame text JSON (server → client): `welcome`, `collaborators-changed`, `mode-changed{mode,reason}`, `save-request{reason}`,
   `saved{version,editors,reason}`, `save-conflict`, `save-error`, `session-revoked`, `reload{version}`, `seed`, `pong`.
-  Client → server: `{"type":"ping"}`, `{"type":"save"}`.
+  Client → server: `{"type":"ping"}`, `{"type":"save"}`, `{"type":"unedited"}` (the next document update
+  holds nobody's edits, e.g. the file as it was opened: it is relayed but not saved as a new version).
 - Lưu về host: autosave mỗi `autosaveSeconds` (30–60 s) khi có thay đổi, nút Lưu, và khi người cuối rời phiên.
   Server gửi `save-request` cho một editor; editor trả lời bằng `POST …/checkpoint`. Mỗi lần lưu tạo version kèm danh sách người sửa.
 - Mã đóng: `4001` reload (sau restore), `4401` phiên hết hạn, `4403` mất quyền, `4009` phòng đang ở instance `api` khác

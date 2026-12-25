@@ -116,6 +116,11 @@ export interface CollabOptions {
   sessionId: string;
   sessionToken: string;
   engine: CollabEngine;
+  /**
+   * False while the updates to send hold nobody's edits (`trackEdits`): the server is told, so
+   * that opening a file does not save a new version. Without it every update is an edit.
+   */
+  edited?: () => boolean;
   socket?: SocketFactory;
   /** Ping interval in ms (default 25 s). */
   pingMs?: number;
@@ -205,7 +210,7 @@ export class CollabClient {
       this.flush();
       const snapshot = resync ? this.o.engine.snapshot?.() : undefined;
       // Changes made offline (or lost with the previous socket) reach the room.
-      if (snapshot && snapshot.length > 2) ws.send(encodeSyncUpdate(snapshot));
+      if (snapshot && snapshot.length > 2) this.sendFrame(ws, encodeSyncUpdate(snapshot));
       this.pingTimer = setInterval(() => this.sendJson({ type: 'ping' }), this.o.pingMs ?? 25_000);
     };
     ws.onmessage = (ev) => this.onMessage(ev.data);
@@ -221,7 +226,14 @@ export class CollabClient {
     const ws = this.socket;
     // While offline the frames are dropped on purpose: reconnect re-syncs by state vector.
     if (!ws || ws.readyState !== OPEN) return;
-    for (const f of frames) ws.send(f);
+    for (const f of frames) this.sendFrame(ws, f);
+  }
+
+  /** Sends a frame; a document update without anybody's edits is announced as such. */
+  private sendFrame(ws: SocketLike, frame: Uint8Array): void {
+    const update = frame[0] === 0 && (frame[1] === 1 || frame[1] === 2);
+    if (update && this.o.edited?.() === false) ws.send(JSON.stringify({ type: 'unedited' }));
+    ws.send(frame);
   }
 
   /** Asks the server to save to the host now (`{"type":"save"}`). */
@@ -261,7 +273,7 @@ export class CollabClient {
       data instanceof Uint8Array ? data : data instanceof ArrayBuffer ? new Uint8Array(data) : null;
     if (!frame) return;
     const replies = this.o.engine.receive(frame);
-    for (const r of replies) this.socket?.send(r);
+    for (const r of replies) if (this.socket) this.sendFrame(this.socket, r);
     this.emit('remote');
   }
 
@@ -339,3 +351,4 @@ export * from './doc';
 export * from './slide';
 export * from './presence';
 export * from './shapeMode';
+export * from './edited';

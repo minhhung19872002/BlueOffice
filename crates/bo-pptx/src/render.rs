@@ -1746,9 +1746,9 @@ fn draw_node(
                         out,
                     );
                 }
-                None => match crate::shape_fx::soft_edge_in(&fx_list) {
-                    // §20.1.8.53 softEdge: the shadow stays behind the faded shape.
-                    Some(rad) => {
+                None => {
+                    if let Some(rad) = crate::shape_fx::soft_edge_in(&fx_list) {
+                        // §20.1.8.53 softEdge: the shadow stays behind the faded shape.
                         let has_fill = fill
                             .as_ref()
                             .is_some_and(|f| !matches!(f, Fill::None | Fill::Group));
@@ -1769,8 +1769,7 @@ fn draw_node(
                         );
                         light.apply(&mut flat);
                         soft_edged(rad, &geom, aff, (r.2, r.3), flat, out);
-                    }
-                    None => {
+                    } else {
                         if let (Some(sh), true) = (shadow.as_ref(), filled) {
                             draw_shadow(cx, sh, &geom, aff, out);
                         }
@@ -1788,7 +1787,7 @@ fn draw_node(
                         );
                         light.apply(&mut out[first..]);
                     }
-                },
+                }
             }
             if !cx.opts.skip_text {
                 if let Some(tb) = &s.text {

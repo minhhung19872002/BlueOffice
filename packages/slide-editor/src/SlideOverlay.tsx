@@ -992,8 +992,9 @@ export function SlideOverlay({
               },
             )
           : opt
-            ? opt.boxes.map((b, i) =>
-                boxRect(b, styles.selected, `o${opt.ids[i]}`, { 'data-testid': 'selection-box' }),
+            ? // Same keys as the confirmed selection below: the outline stays the same element.
+              opt.boxes.map((b, i) =>
+                boxRect(b, styles.selected, opt.ids[i], { 'data-testid': 'selection-box' }),
               )
             : edit?.selection.map((s) =>
                 boxRect(s.rect, styles.selected, s.id, { 'data-testid': 'selection-box' }),

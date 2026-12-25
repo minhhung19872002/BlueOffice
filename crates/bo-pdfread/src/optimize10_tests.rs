@@ -160,6 +160,14 @@ fn monochrome_pictures_are_downsampled_and_written_with_each_compression() {
             );
         }
     }
+    // The picture of a page that was not chosen stays.
+    let (mut d, _) = doc();
+    let o = Optimize10 {
+        pages: vec![7],
+        ..Optimize10::default()
+    };
+    let (_, rep) = d.optimize10(&o, &no_jpeg).expect("optimizes");
+    assert_eq!((rep.images, rep.mono), (0, 0));
     // Without downsampling the pixels are the same.
     let (mut d, _) = doc();
     let o = Optimize10 {

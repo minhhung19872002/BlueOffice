@@ -150,6 +150,9 @@ pub trait PdfWindow {
 }
 
 impl PdfWindow for ReaderWindow {
+    fn colour_picked(&mut self, colour: Option<[u8; 3]>) {
+        self.skins29_picked(colour);
+    }
     fn set_system_dark(&mut self, dark: bool) -> bool {
         ReaderWindow::set_system_dark(self, dark)
     }

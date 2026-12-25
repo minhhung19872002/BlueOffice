@@ -136,6 +136,13 @@ pub(crate) fn changed(path: &Path) -> (String, String) {
     secs.map_or_else(Default::default, |s| dates(s, ahead))
 }
 
+/// This moment as a PDF date in local time.
+pub(crate) fn now28() -> String {
+    let ahead = crate::reader_window::panels8::UTC_OFFSET.load(Ordering::Relaxed);
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    now.map_or_else(|_| String::new(), |d| dates(d.as_secs(), ahead).1)
+}
+
 /// The two texts of `secs` since 1970 (UTC) in the zone `ahead` minutes before UTC; the PDF
 /// date names the zone (ISO 32000-2 §7.9.4).
 fn dates(secs: u64, ahead: i32) -> (String, String) {

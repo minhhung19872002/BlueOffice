@@ -2,10 +2,10 @@
 //! reference at 125 %) over [`crate::pdf_index28::Index28`]: folders to read and to leave out,
 //! Build, Rebuild and Purge. The index is built on a thread; Advanced Search reads it.
 use crate::editor_dlg8::FormWhat;
-use crate::editor_form8::{button, check, edit, group, label, Ctl, Form, On, Val};
+use crate::editor_form8::{button, edit, group, label, Ctl, Form, On, Val};
 use crate::editor_multi28::Dlg28;
 use crate::editor_window::EditorWindow;
-use crate::pdf_index28::{words, Index28};
+use crate::pdf_index28::Index28;
 use crate::reader_window::ReaderRequest;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -29,7 +29,9 @@ impl Drop for Build28 {
 
 #[derive(Debug, Default)]
 pub(crate) struct IndexState28 {
-    def: Index28,
+    pub(crate) def: Index28,
+    /// The options while their dialogs are open (round 29).
+    pub(crate) options: crate::editor_index29::Options29,
     path: Option<PathBuf>,
     build: Option<Build28>,
     /// Build once the file has a name: `Some(true)` reads every file again.
@@ -186,7 +188,7 @@ impl EditorWindow {
                     filters,
                 });
             }
-            "options28" => self.index_options28(),
+            "options28" => self.index_options29(),
             "addIn28" | "addEx28" => self.push(ReaderRequest::PickFile {
                 purpose: format!("{id}.dirpath"),
                 filters: Vec::new(),
@@ -347,52 +349,6 @@ impl EditorWindow {
             _ => return false,
         }
         self.index_fill28(false);
-        true
-    }
-
-    fn index_options28(&mut self) {
-        let t = |k: &str| self.t(k);
-        let c = vec![
-            check("numbers", 28.0, 70.0, t("pdfRound28.noNumbers")),
-            label(28.0, 112.0, t("pdfRound28.stopWords")),
-            Ctl::Edit {
-                id: "stop",
-                r: [28.0, 130.0, 464.0, 130.0],
-                multi: true,
-                on: On::Always,
-            },
-            button(
-                "ok",
-                [300.0, 280.0, 93.0, 28.0],
-                t("pdfReader.ok"),
-                On::Always,
-            ),
-            button(
-                "cancel",
-                [400.0, 280.0, 93.0, 28.0],
-                t("pdfReader.cancel"),
-                On::Always,
-            ),
-        ];
-        let d = &self.index28.def;
-        let f = Form::new(t("pdfRound28.options"), (520.0, 325.0), c)
-            .with("numbers", Val::Pick(usize::from(d.no_numbers)))
-            .with("stop", Val::Text(d.stop.join(" ")));
-        self.form8.push((f, FormWhat::D28(Dlg28::IndexOptions)));
-    }
-
-    pub(crate) fn index_options_button28(&mut self, id: &str) -> bool {
-        if id != "ok" && id != "cancel" {
-            return true;
-        }
-        let Some((f, _)) = self.form8.pop() else {
-            return true;
-        };
-        if id == "ok" {
-            let d = &mut self.index28.def;
-            d.no_numbers = f.pick("numbers") == 1;
-            d.stop = words(&f.text("stop"));
-        }
         true
     }
 }

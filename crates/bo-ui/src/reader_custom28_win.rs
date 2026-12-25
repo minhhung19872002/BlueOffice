@@ -90,14 +90,27 @@ const KEYS: [(&str, &str); 21] = [
 ];
 
 /// Commands of the File page: id, icon, name.
-const FILE: [(&str, &str, &str); 7] = [
+const FILE: [(&str, &str, &str); 11] = [
     ("file.properties", "properties", "pdfMarks9.properties"),
     ("file.open", "open", "pdfReader.open"),
     ("file.save", "save", "pdfReader.save"),
     ("file.saveAs", "saveAs27", "pdfReader.saveAs"),
     ("file.print", "print", "pdfReader.print"),
+    ("bs.batch", "batchPrint29", "pdfBatch.menu"),
+    ("bs.share", "share29", "pdfShare.title"),
+    ("bs.revert", "revert29", "pdfBackstage.revert"),
     ("file.close", "close", "pdfReader.close"),
     ("bs.prefs", "secSettings", "pdfRound28.preferences"),
+    ("bs.skins", "skins29", "pdfSkins.title"),
+];
+
+/// Those BlueEditor's File page has beside them (round 29).
+const FILE_EDITOR: [(&str, &str, &str); 5] = [
+    ("bs.create", "createPdf", "pdfEditor.bsCreate"),
+    ("bs.optimizer", "resizePages", "pdfEditor.bsOptimizer"),
+    ("bs.actionWizard", "actionManage", "pdfEditor7.actionWizard"),
+    ("bs.export", "export", "pdfEditor.bsExport"),
+    ("bs.index", "indexFile", "pdfEditor7.index"),
 ];
 
 /// Commands that are on no tab: id, icon, name.
@@ -348,7 +361,7 @@ impl ReaderWindow {
     }
 
     /// Command `id` as a large ribbon button.
-    fn item28(&self, id: &str) -> Option<Item> {
+    pub(super) fn item28(&self, id: &str) -> Option<Item> {
         let named = |list: &[(&'static str, &'static str, &'static str)]| {
             let c = list.iter().find(|c| c.0 == id)?;
             Some((c.0, Kind::Big(c.1, c.2, false)))
@@ -361,7 +374,10 @@ impl ReaderWindow {
                 k => (id, k),
             })
         };
-        on_tabs().or_else(|| named(&FILE)).or_else(|| named(&OTHER))
+        on_tabs()
+            .or_else(|| named(&FILE))
+            .or_else(|| named(&FILE_EDITOR).filter(|_| self.profile.is_some()))
+            .or_else(|| named(&OTHER))
     }
 
     /// The commands of the app's ribbon tab `tab`.
@@ -405,7 +421,24 @@ impl ReaderWindow {
     }
 
     pub(super) fn file_commands28(&self) -> Vec<Cmd28> {
-        self.named28(&FILE)
+        let mut v = self.named28(&FILE);
+        if self.profile.is_some() {
+            v.extend(self.named28(&FILE_EDITOR));
+        }
+        v
+    }
+
+    /// Whether `tab` comes and goes with what is open (round 29).
+    pub(super) fn contextual29(&self, tab: usize) -> bool {
+        let keys = self.tab_label_keys();
+        keys.get(tab + 1).is_some_and(|k| {
+            [
+                crate::editor_folio29::TAB,
+                crate::editor_combine9::TAB_KEY,
+                "pdfFill.tab",
+            ]
+            .contains(k)
+        })
     }
 
     /// Commands that are on no tab, and the other Quick Access ones.

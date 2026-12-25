@@ -261,7 +261,12 @@ impl ReaderWindow {
             Kind::Big(..) | Kind::Row(..) | Kind::Small(_) | Kind::Quick(_) | Kind::Nav(_) => {
                 let key = format!("pdfTip.{id}");
                 let s = self.strings.get(&key);
-                (s != key).then(|| s.to_owned())
+                if s != key {
+                    return Some(s.to_owned());
+                }
+                // Any command can be a Quick Access button: its own name.
+                let cmds = self.all_commands28();
+                cmds.into_iter().find(|c| c.id == id).map(|c| c.name)
             }
             _ => None,
         }

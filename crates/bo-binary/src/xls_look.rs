@@ -367,8 +367,9 @@ impl RawLook {
                     }
                 }
             }
-            // The version, 0 for a theme in the record itself, then a package with it.
-            THEME if matches!(u32_at(d, 12), Ok(0)) => {
+            // The version (0 for a theme of the workbook's own, else that of a standard one),
+            // then a package with the theme: in both cases, as desktop spreadsheets write it.
+            THEME if d.len() > 16 => {
                 self.theme = d.get(16..).unwrap_or_default().to_vec();
                 self.in_theme = true;
             }

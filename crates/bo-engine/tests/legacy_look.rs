@@ -616,6 +616,9 @@ fn an_xls_keeps_its_charts_and_shapes() {
     let mut e = opened("draw.xls");
     let got = e.workbook().unwrap();
     assert_eq!(e.info().unwrap().lost, NOTHING);
+    // One of the standard themes: the file has it all the same.
+    assert!(want.theme.is_some());
+    assert_eq!(got.theme, want.theme);
     assert_eq!(differences(&drawn(want), &drawn(got)), "");
     // The offsets: a column is as wide as a whole number of pixels only on one of the screens.
     for (a, b) in want.sheets.iter().zip(&got.sheets) {

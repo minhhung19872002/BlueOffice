@@ -203,8 +203,10 @@ mod tests {
     use super::*;
 
     fn book() -> Workbook {
-        let mut wb = Workbook::default();
-        wb.sheets = ["A", "B", "C"].map(Worksheet::new).to_vec();
+        let mut wb = Workbook {
+            sheets: ["A", "B", "C"].map(Worksheet::new).to_vec(),
+            ..Workbook::default()
+        };
         wb
     }
 

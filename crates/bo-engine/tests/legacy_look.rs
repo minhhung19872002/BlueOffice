@@ -647,7 +647,7 @@ fn an_older_xls_keeps_its_charts_and_shapes() {
         let at: Vec<usize> = (0..data.len() - 6)
             .filter(|&k| data[k..k + 2] == [id, 8] && data[k + 4..k + 6] == [id, 8])
             .collect();
-        assert!(!at.is_empty());
+        assert_ne!(at.len(), 0);
         for k in at {
             data[k + 1] = 0x7F;
         }

@@ -86,7 +86,7 @@ fn ranges_are_shown_and_queries_keep_them() {
     assert_eq!(e.selected_ranges().len(), 3);
     // An arrow key ends the set at the last range.
     let r = run(&mut e, json!({"cmd":"move","motion":"right"}));
-    assert!(r.text_ranges.is_empty());
+    assert_eq!(r.text_ranges, [] as [bo_edit::Selection; 0]);
     assert_eq!(r.selection, sel(2, 14, 14));
 }
 
@@ -132,7 +132,7 @@ fn a_paragraph_with_two_ranges_is_changed_once() {
 fn typing_enter_and_backspace_act_on_the_last_range_only() {
     let mut e = engine();
     let r = run(&mut e, json!({"cmd":"insertText","text":"X"}));
-    assert!(r.text_ranges.is_empty());
+    assert_eq!(r.text_ranges, [] as [bo_edit::Selection; 0]);
     assert_eq!(text(&e), [LINES[0], LINES[1], "eta theta X"]);
     let mut e = engine();
     run(&mut e, json!({"cmd":"deleteBackward"}));

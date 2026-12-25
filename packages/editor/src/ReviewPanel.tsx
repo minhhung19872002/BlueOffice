@@ -96,7 +96,7 @@ export function ReviewPanel({
     <aside className={styles.reviewPane} aria-label={t('review.title')} data-testid="review-pane">
       <div className={styles.reviewHeader}>
         <strong>{t('review.title')}</strong>
-        <button type="button" onClick={onClose} aria-label={t('find.close')}>
+        <button type="button" onClick={onClose} aria-label={t('common.close')}>
           ✕
         </button>
       </div>
@@ -329,7 +329,7 @@ export function CommentsPanel({
       {!embedded && (
         <div className={styles.reviewHeader}>
           <strong>{t('comments.title')}</strong>
-          <button type="button" onClick={onClose} aria-label={t('find.close')}>
+          <button type="button" onClick={onClose} aria-label={t('common.close')}>
             ✕
           </button>
         </div>

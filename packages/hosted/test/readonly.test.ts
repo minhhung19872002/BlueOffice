@@ -127,6 +127,25 @@ describe('view-mode guard', () => {
   });
 });
 
+describe('BlueSheet in view mode', () => {
+  it('runs every query the grid needs and refuses edits, also inside a batch', async () => {
+    const { p, sheet } = platform();
+    const g = guardPlatform(p, new SessionMode('view'));
+    const run = (cmd: object) => g.sheet!.exec(cmd as never);
+    const queries = ['drawings', 'slicers', 'timelines', 'formControls', 'sparklines', 'tables'];
+    queries.push('comments', 'imageRequests', 'sheetViewState', 'setSheetView', 'printPreview');
+    for (const cmd of queries) await expect(run({ cmd })).resolves.toBe(cmd);
+    await expect(run({ cmd: 'batch', cmds: [{ cmd: 'drawings' }] })).resolves.toBe('batch');
+    const ran = sheet.calls.length;
+    await expect(
+      run({ cmd: 'batch', cmds: [{ cmd: 'drawings' }, { cmd: 'sort' }] }),
+    ).rejects.toThrow(READ_ONLY_ERROR);
+    await expect(run({ cmd: 'copyShapes', cut: true })).rejects.toThrow(READ_ONLY_ERROR);
+    await expect(run({ cmd: 'notACommand' })).rejects.toThrow(READ_ONLY_ERROR);
+    expect(sheet.calls.length).toBe(ran);
+  });
+});
+
 describe('background queries', () => {
   it('are read-only, so they neither mark a session dirty nor are refused in view mode', async () => {
     const { DOC_READ_COMMANDS, SLIDE_READ_COMMANDS } = await import('../src/readonly');
@@ -140,7 +159,7 @@ describe('background queries', () => {
     ]) {
       expect(DOC_READ_COMMANDS.has(cmd), cmd).toBe(true);
     }
-    for (const cmd of ['vbaProject', 'designIdeas', 'actionInfo', 'inkInfo']) {
+    for (const cmd of ['vbaProject', 'designIdeas', 'actionInfo', 'inkInfo', 'slideOutline', 'notesPages']) {
       expect(SLIDE_READ_COMMANDS.has(cmd), cmd).toBe(true);
     }
   });

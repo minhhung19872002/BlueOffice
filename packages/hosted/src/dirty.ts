@@ -15,7 +15,8 @@ import type {
   SlideEditResult,
   TimedCommand,
 } from '@blueoffice/platform';
-import { DOC_READ_COMMANDS, SHEET_READ_COMMANDS, SLIDE_READ_COMMANDS } from './readonly';
+import { sheetCommandKind } from '@blueoffice/platform';
+import { DOC_READ_COMMANDS, SLIDE_READ_COMMANDS } from './readonly';
 
 export class DirtyState {
   private value = false;
@@ -81,7 +82,7 @@ export function trackDirty(p: Platform, state: DirtyState): Platform {
         deleteSheet: async (s: number) => mark(await sheet.deleteSheet(s)),
         exec: async <T = unknown>(cmd: SheetCommand): Promise<T> => {
           const r = await sheet.exec<T>(cmd);
-          return SHEET_READ_COMMANDS.has(cmd.cmd) ? r : mark(r);
+          return sheetCommandKind(cmd) === 'read' ? r : mark(r);
         },
       }) as SheetHost)
     : undefined;

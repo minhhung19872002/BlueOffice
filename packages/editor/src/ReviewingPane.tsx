@@ -142,7 +142,7 @@ export function ReviewingPane({
         >
           {t(dock === 'left' ? 'markup.dockBottom' : 'markup.dockLeft')}
         </button>
-        <button type="button" onClick={onClose} aria-label={t('find.close')}>
+        <button type="button" onClick={onClose} aria-label={t('common.close')}>
           ✕
         </button>
       </div>

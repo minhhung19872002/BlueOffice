@@ -114,6 +114,11 @@ export interface WorkbookInfo {
   encrypted: boolean;
   /** Has a VBA project / macro sheets (kept, never run). */
   macros: boolean;
+  /**
+   * What the opened `.xls` / `.xlsb` has and the reader leaves out, so saving drops it:
+   * `charts`, `pictures`, `validation`… (`bo_binary::Lost`).
+   */
+  lost?: string[];
   /** `workbookProtection/@lockStructure` (§18.2.29). */
   structureLocked: boolean;
   /** Cells converted from TCVN3 / VNI fonts to Unicode on open (undo restores them). */

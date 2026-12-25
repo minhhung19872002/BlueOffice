@@ -21,6 +21,7 @@ mod bytes;
 #[cfg(test)]
 mod corpus_gen;
 pub mod doc;
+mod look;
 pub mod ppt;
 mod ppt_draw;
 pub mod sheet;
@@ -31,16 +32,16 @@ pub mod vba;
 pub mod vba_write;
 pub mod xls;
 pub mod xls_formula;
+mod xls_look;
 pub mod xlsb;
+mod xlsb_look;
 
 pub use doc::{read_doc, read_doc_with, DocOptions};
 pub use ppt::{read_ppt, PptDeck, PptSlide, PptText, TextKind};
 pub use ppt_draw::{
     preset_for, PptParagraph, PptPicture, PptPlaceholder, PptRichText, PptRun, PptShape,
 };
-pub use sheet::{
-    Cell, CellValue, DefinedName, Note, NoteFont, NoteRun, NoteShape, Workbook, Worksheet,
-};
+pub use sheet::{Cell, CellValue, DefinedName, Lost, Note, NoteShape, Workbook, Worksheet};
 pub use vba::{
     has_macros, read_vba_from_file, read_vba_project, VbaModule, VbaModuleKind, VbaProject,
 };

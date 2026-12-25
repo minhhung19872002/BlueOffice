@@ -5490,7 +5490,24 @@
   "legacy": {
     "converted": "Converted {{count}} runs of TCVN3/VNI legacy Vietnamese text to Unicode (Times New Roman)",
     "sheetConverted": "Converted {{count}} cells of TCVN3/VNI legacy Vietnamese text to Unicode (Times New Roman)",
-    "undo": "Undo conversion"
+    "undo": "Undo conversion",
+    "lost": {
+      "notice": "This workbook has parts BlueSheet cannot show yet: {{parts}}.",
+      "title": "Save without some parts",
+      "message": "The saved file will not have these parts of the original: {{parts}}. Keep the original file if you need them.",
+      "conditionalFormats": "conditional formatting",
+      "validation": "data validation",
+      "filters": "filters",
+      "protection": "sheet protection",
+      "pictures": "pictures",
+      "charts": "charts",
+      "shapes": "shapes",
+      "controls": "controls",
+      "pivotTables": "pivot tables",
+      "tables": "tables",
+      "notes": "notes",
+      "macroSheets": "macro sheets"
+    }
   },
   "sign": {
     "title": "Digitally sign the document",

@@ -829,6 +829,7 @@ type DialogState =
   | { kind: 'mergeWarn'; center: boolean; across: boolean }
   /** Writing over cells that hold data: asked first, `run` does the write. */
   | { kind: 'replaceWarn'; run: () => void }
+  | { kind: 'lostWarn'; run: () => void }
   /** Create table: its range and whether the first row holds the names. */
   | { kind: 'table'; range: string; headers: boolean; style?: string; query?: boolean }
   | { kind: 'link'; row: number; col: number; link: CellLink | null; text: string; locked: boolean }
@@ -1001,6 +1002,9 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
   const [recommendOpen, setRecommendOpen] = useState(false);
   /** Cells converted from TCVN3 / VNI fonts to Unicode on open (0 = no notice). */
   const [legacyNotice, setLegacyNotice] = useState(0);
+  /** What the opened binary workbook has and is not shown; saving asks once. */
+  const [lostNotice, setLostNotice] = useState<string[]>([]);
+  const [lostAsk, setLostAsk] = useState(false);
   const [stats, setStats] = useState<(RangeStats & { key: string }) | null>(null);
   /** Split panes of the grid (View › Window › Split); a view of this window only. */
   const [split, setSplit] = useState<SheetSplit | null>(null);
@@ -1318,6 +1322,8 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       cellImages?.clear();
       setInfo(wb);
       setLegacyNotice(wb.legacyConverted ?? 0);
+      setLostNotice(wb.lost ?? []);
+      setLostAsk(!!wb.lost?.length);
       setFileName(name);
       setSheet(0);
       setSelection(single({ row: 0, col: 0 }));
@@ -3427,8 +3433,19 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     [platform, t],
   );
 
+  /** Names of `lost` parts for a sentence. */
+  const lostNames = (lost: string[]) => lost.map((k) => t(`legacy.lost.${k}`)).join(', ');
+  /** Saves with `run`; the first time, after a question when parts of the file will be missing. */
+  const saveOrAsk = useCallback(
+    async (run: () => Promise<void>) => {
+      if (!lostAsk) return run();
+      setDialog({ kind: 'lostWarn', run: () => void run().catch(fail) });
+    },
+    [lostAsk, fail],
+  );
+
   /** Save as the type picked in the "Save as" dialog (CORE-FMT-001). */
-  const saveAsTypeChosen = useCallback(
+  const writeAsType = useCallback(
     async (ext: string) => {
       if (!host) return;
       try {
@@ -3474,6 +3491,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     },
     [host, fileName, t, refreshInfo, platform, sheet, fail, saveState, showSaved],
   );
+  const saveAsTypeChosen = (ext: string) => saveOrAsk(() => writeAsType(ext));
 
   const [shortcutsShown, setShortcutsShown] = useState(false);
   // View › Window (CORE-UI-007): the other windows, side by side, New Window.
@@ -3651,7 +3669,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         showSaved(saved);
       }
     };
-    add('file.save', (s) => saveWorkbook(s), { shortcut: 'Ctrl+S', ...has });
+    add('file.save', (s) => saveOrAsk(() => saveWorkbook(s)), { shortcut: 'Ctrl+S', ...has });
     // Save as: the file type first.
     add('file.saveAs', async () => setSaveAsType(true), { shortcut: 'Ctrl+Shift+S', ...has });
     add(
@@ -5444,6 +5462,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     return reg;
   }, [
     selectChart,
+    saveOrAsk,
     trainingOpen,
     shapePane,
     shapePictures,
@@ -8187,6 +8206,14 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         odf={organizationOdf(platform.policy, 'sheet')}
         onSaveAs={(ext) => void saveAsTypeChosen(ext)}
       />
+      {lostNotice.length > 0 && (
+        <div className={styles.macroBar} role="status" data-testid="lost-notice">
+          <span>{t('legacy.lost.notice', { parts: lostNames(lostNotice) })}</span>
+          <button type="button" onClick={() => setLostNotice([])}>
+            {t('security.dismiss')}
+          </button>
+        </div>
+      )}
       {legacyNotice > 0 && (
         <div className={styles.macroBar} role="status" data-testid="legacy-notice">
           <span>{t('legacy.sheetConverted', { count: legacyNotice })}</span>
@@ -9994,6 +10021,20 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
           onOk={() => {
             const { run } = dialog;
             common.onClose();
+            run();
+          }}
+        />
+      )}
+      {dialog?.kind === 'lostWarn' && (
+        <ConfirmDialog
+          title={t('legacy.lost.title')}
+          message={t('legacy.lost.message', { parts: lostNames(info?.lost ?? []) })}
+          testId="lost-warning"
+          onClose={common.onClose}
+          onOk={() => {
+            const { run } = dialog;
+            common.onClose();
+            setLostAsk(false);
             run();
           }}
         />

@@ -5490,7 +5490,24 @@
   "legacy": {
     "converted": "Đã chuyển {{count}} đoạn chữ phông TCVN3/VNI sang Unicode (Times New Roman)",
     "sheetConverted": "Đã chuyển {{count}} ô chữ phông TCVN3/VNI sang Unicode (Times New Roman)",
-    "undo": "Hoàn tác chuyển đổi"
+    "undo": "Hoàn tác chuyển đổi",
+    "lost": {
+      "notice": "Sổ tính này có phần BlueSheet chưa hiển thị được: {{parts}}.",
+      "title": "Lưu thiếu một số phần",
+      "message": "Tệp lưu ra sẽ không còn các phần này của bản gốc: {{parts}}. Hãy giữ tệp gốc nếu còn cần.",
+      "conditionalFormats": "định dạng có điều kiện",
+      "validation": "kiểm tra dữ liệu nhập",
+      "filters": "bộ lọc",
+      "protection": "bảo vệ trang tính",
+      "pictures": "hình ảnh",
+      "charts": "biểu đồ",
+      "shapes": "hình vẽ",
+      "controls": "nút điều khiển",
+      "pivotTables": "bảng tổng hợp",
+      "tables": "bảng",
+      "notes": "ghi chú",
+      "macroSheets": "trang macro"
+    }
   },
   "sign": {
     "title": "Ký số tài liệu",

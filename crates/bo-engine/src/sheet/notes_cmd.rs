@@ -170,24 +170,7 @@ pub(super) fn xls_runs(n: &bo_binary::Note) -> Vec<TextRun> {
     if n.runs.iter().all(|r| r.font.is_none()) {
         return new_runs(&n.text, &n.author);
     }
-    (n.runs.iter())
-        .map(|r| {
-            let font = r.font.as_ref().map(|f| Font {
-                name: Some(f.name.clone()).filter(|n| !n.is_empty()),
-                size: Some(f.size).filter(|s| *s > 0.0),
-                bold: f.bold,
-                italic: f.italic,
-                strike: f.strike,
-                underline: f.underline.then(|| "single".into()),
-                color: f.color.map(|c| SheetColor {
-                    indexed: Some(c),
-                    ..SheetColor::default()
-                }),
-                ..Font::default()
-            });
-            run(&r.text, font)
-        })
-        .collect()
+    n.runs.clone()
 }
 
 /// The box of a note of a binary workbook.

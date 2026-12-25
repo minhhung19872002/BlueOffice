@@ -37,6 +37,7 @@ mod drawing_insert;
 mod forecast_cmd;
 mod formctl_cmd;
 mod inspect_cmd;
+mod legacy;
 mod light_undo;
 mod links_cmd;
 mod look_cmd;
@@ -288,6 +289,10 @@ pub struct WorkbookInfo {
     pub encrypted: bool,
     /// The file carries a VBA project or macro sheets (kept, never run).
     pub macros: bool,
+    /// Contents of the opened `.xls` / `.xlsb` that are not read, so saving leaves them out:
+    /// `charts`, `pictures`, `validation`, …
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub lost: Vec<&'static str>,
     /// `workbookProtection/@lockStructure` (ECMA-376 Part 1, §18.2.29).
     pub structure_locked: bool,
     /// Cells converted from TCVN3 / VNI fonts to Unicode on open (0 = none);
@@ -652,6 +657,8 @@ pub struct SheetEngine {
     collab: Option<collab::SheetCollab>,
     /// The open file has macros (warning bar; preserved, never executed).
     macros: bool,
+    /// What the open file has and is not read.
+    lost: Vec<&'static str>,
     /// VBA project of the open file, read for display only (CORE-VBA-002).
     vba: Option<Box<crate::vba_view::VbaProjectOut>>,
     /// Package variant of the open file (what the writer reproduces, CORE-FMT-001).
@@ -746,7 +753,21 @@ const MAX_CSV_CELLS: u64 = 64_000_000;
 /// .xlsb, .ods, .xlsx/.xlsm, .slk, .dif, .prn, .dbf); `name` gives the extension where
 /// the bytes do not.
 pub(crate) fn read_workbook_bytes(bytes: &[u8], name: &str, locale: &Locale) -> Result<Workbook> {
+    read_workbook_and_losses(bytes, name, locale).map(|r| r.0)
+}
+
+/// The workbook, and what the file has that is not read ([`bo_binary::Lost`]).
+fn read_workbook_and_losses(
+    bytes: &[u8],
+    name: &str,
+    locale: &Locale,
+) -> Result<(Workbook, Vec<&'static str>)> {
     let lower = name.to_ascii_lowercase();
+    let mut lost = Vec::new();
+    let mut binary = |wb: bo_binary::Workbook| {
+        lost = wb.lost.iter().map(|l| l.key()).collect();
+        legacy::from_legacy(wb)
+    };
     let wb = if lower.ends_with(".csv") {
         let opts = if locale.decimal == ',' {
             bo_xlsx::CsvOptions::vi_vn()
@@ -758,11 +779,11 @@ pub(crate) fn read_workbook_bytes(bytes: &[u8], name: &str, locale: &Locale) -> 
         wb.sheets = vec![ws];
         wb
     } else if matches!(bo_binary::detect(bytes), Some(bo_binary::LegacyKind::Xls)) {
-        from_legacy(&bo_binary::read_xls(bytes).map_err(|e| EngineError::Sheet(e.to_string()))?)
+        binary(bo_binary::read_xls(bytes).map_err(|e| EngineError::Sheet(e.to_string()))?)
     } else if bo_odf::detect_mimetype(bytes).as_deref() == Some(bo_odf::MIME_ODS) {
         from_ods(&bo_odf::read_ods(bytes).map_err(|e| EngineError::Sheet(e.to_string()))?)
     } else if lower.ends_with(".xlsb") {
-        from_legacy(&bo_binary::read_xlsb(bytes).map_err(|e| EngineError::Sheet(e.to_string()))?)
+        binary(bo_binary::read_xlsb(bytes).map_err(|e| EngineError::Sheet(e.to_string()))?)
     } else if bytes.starts_with(b"PK\x03\x04") {
         bo_xlsx::read_xlsx(bytes).map_err(|e| EngineError::Sheet(e.to_string()))?
     } else if let Some(kind) = bo_tabular::detect(bytes, name) {
@@ -795,82 +816,7 @@ pub(crate) fn read_workbook_bytes(bytes: &[u8], name: &str, locale: &Locale) -> 
             None => return Err(EngineError::Unsupported(name.to_owned())),
         }
     };
-    Ok(wb)
-}
-
-/// Legacy `.xls` / `.xlsb` workbook ([MS-XLS], [MS-XLSB] via `bo-binary`) →
-/// sheet model. Number formats become custom `numFmt`s + `cellXfs`.
-fn from_legacy(src: &bo_binary::Workbook) -> Workbook {
-    use bo_binary::CellValue as L;
-    let mut wb = Workbook::new();
-    wb.date1904 = src.date1904;
-    wb.sheets.clear();
-    let base_xf = wb.styles.cell_xfs.first().cloned().unwrap_or_default();
-    if wb.styles.cell_xfs.is_empty() {
-        wb.styles.cell_xfs.push(base_xf.clone());
-    }
-    let mut style_of = std::collections::HashMap::<(String, bool), u32>::new();
-    for (i, ls) in src.sheets.iter().enumerate() {
-        let mut ws = Worksheet::new(&ls.name);
-        ws.sheet_id = u32::try_from(i + 1).unwrap_or(u32::MAX);
-        if ls.hidden {
-            ws.state = bo_model::sheet::SheetState::Hidden;
-        }
-        for c in &ls.cells {
-            let value = match &c.value {
-                L::Empty => CellValue::Empty,
-                L::Number(n) => CellValue::Number(*n),
-                L::Text(t) => CellValue::Text(t.clone()),
-                L::Bool(b) => CellValue::Bool(*b),
-                L::Error(e) => CellValue::Error(bo_model::sheet::CellError::parse(e)),
-            };
-            let style = match (&c.number_format, c.quote_prefix) {
-                (None, false) => 0,
-                (None, true) => quoted_style(&mut wb.styles, 0),
-                (Some(code), quoted) => {
-                    *style_of.entry((code.clone(), quoted)).or_insert_with(|| {
-                        let id = 164 + u32::try_from(wb.styles.num_fmts.len()).unwrap_or(0);
-                        wb.styles.num_fmts.push(bo_model::sheet::NumFmt {
-                            id,
-                            code: code.clone(),
-                        });
-                        let mut xf = base_xf.clone();
-                        xf.num_fmt_id = id;
-                        xf.apply_number_format = Some(true);
-                        xf.quote_prefix = quoted;
-                        wb.styles.cell_xfs.push(xf);
-                        u32::try_from(wb.styles.cell_xfs.len() - 1).unwrap_or(0)
-                    })
-                }
-            };
-            let mut cell = Cell::new(value);
-            cell.style = style;
-            cell.formula = c.formula.as_ref().map(|f| Formula {
-                text: f.clone(),
-                ..Formula::default()
-            });
-            ws.cells.insert((c.row, c.col), cell);
-        }
-        let mut fonts = bo_text::FontManager::new();
-        let geom = bo_sheet::geometry::SheetGeometry::new(&ws, &wb.styles, &mut fonts);
-        ws.comments = (ls.notes.iter())
-            .map(|n| {
-                let cell = CellRef::new(n.row, n.col);
-                bo_model::sheet::Comment {
-                    cell,
-                    author: n.author.clone(),
-                    text: notes_cmd::xls_runs(n),
-                    note: Some(notes_cmd::xls_box(n, cell, &geom)),
-                }
-            })
-            .collect();
-        ws.comments.sort_by_key(|c| (c.cell.row, c.cell.col));
-        wb.sheets.push(ws);
-    }
-    if wb.sheets.is_empty() {
-        wb.sheets.push(Worksheet::new("Sheet1"));
-    }
-    wb
+    Ok((wb, lost))
 }
 
 /// OpenDocument spreadsheet (ODF 1.3 Part 3 §9, via `bo-odf`) → sheet model.
@@ -4201,6 +4147,7 @@ impl SheetEngine {
             save_password: None,
             collab: None,
             macros: false,
+            lost: Vec::new(),
             vba: None,
             file_variant: None,
             save_variant: None,
@@ -4418,8 +4365,9 @@ impl SheetEngine {
     }
 
     fn open_plain(&mut self, bytes: &[u8], name: &str) -> Result<WorkbookInfo> {
-        let wb = read_workbook_bytes(bytes, name, &self.locale)?;
+        let (wb, lost) = read_workbook_and_losses(bytes, name, &self.locale)?;
         self.load_opened(wb, name)?;
+        self.lost = lost;
         self.convert_legacy_text()?;
         self.info()
     }
@@ -4496,6 +4444,7 @@ impl SheetEngine {
         self.scrub = crate::inspect::package::Scrub::default();
         self.props = crate::props::PropsState::default();
         self.macros = false;
+        self.lost.clear();
         self.vba = None;
         self.file_variant = Some(crate::variant::Variant::Xlsx);
         self.legacy_vba = None;
@@ -4588,6 +4537,7 @@ impl SheetEngine {
                 .collect(),
             encrypted: self.save_password.is_some(),
             macros: self.macros,
+            lost: self.lost.clone(),
             structure_locked: protect::workbook_info(wb).structure,
             legacy_converted: self.legacy_converted,
             variant: self

@@ -5,11 +5,11 @@
 //!   root is `<queries xmlns="http://schemas.bluestar.vn/blueoffice/2026/queries">` with one
 //!   `<query name="…">` per query holding its JSON definition;
 //! * where the source has a standard form, a connection (§18.13 `xl/connections.xml`: text
-//!   files §18.13.12 `textPr`, web pages §18.13.15 `webPr`) and a query table part (§18.12)
-//!   linked to the loaded table (`table/@tableType="queryTable"`, `tableColumn/@queryTableFieldId`,
-//!   §18.5.1.2–3), so other software sees a table refreshed from a connection. Both carry an
-//!   `extLst` extension ([`EXT_URI`]) naming the query, which is how BlueOffice finds (and
-//!   rewrites) its own elements; everything else in those parts is kept as it was.
+//!   files §18.13.12 `textPr`, web pages §18.13.15 `webPr`). It carries an `extLst` extension
+//!   ([`EXT_URI`]) naming the query, which is how BlueOffice finds (and rewrites) its own
+//!   elements; everything else in the part is kept as it was. The loaded table is a plain one:
+//!   the desktop spreadsheet refuses a file whose table hangs on a text or web connection.
+//!   Files saved before 2026-12-25 have such query table parts (§18.12); a save takes them out.
 
 use crate::def::{Query, Source};
 use bo_opc::xml::{escape, unescape, XmlReader};
@@ -29,9 +29,6 @@ pub const CT_CONNECTIONS: &str =
 /// Relationship type of a query table part (§18.12).
 pub const REL_QUERY_TABLE: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/queryTable";
-/// Content type of a query table part.
-pub const CT_QUERY_TABLE: &str =
-    "application/vnd.openxmlformats-officedocument.spreadsheetml.queryTable+xml";
 /// Relationship type of a custom XML data storage part (Part 1, §15.2.4).
 pub const REL_CUSTOM_XML: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXml";
@@ -149,7 +146,8 @@ pub fn connection_xml(q: &Query, id: u32, name: &str, prefix: &str) -> Option<St
         )
     };
     let body = match &q.source {
-        // §18.13.12 textPr; ST_Connection type 6 = text.
+        // §18.13.12 textPr; ST_Connection type 6 = text. Without textFields (§18.13.11) the
+        // desktop spreadsheet drops the connection as damaged.
         Source::Csv {
             file,
             delimiter,
@@ -170,7 +168,7 @@ pub fn connection_xml(q: &Query, id: u32, name: &str, prefix: &str) -> Option<St
                 other => format!(" tab=\"0\" delimiter=\"{}\"", escape(other)),
             };
             format!(
-                "{}<{p}textPr codePage=\"{code_page}\" sourceFile=\"{}\" delimited=\"1\"{flags}/>",
+                "{}<{p}textPr codePage=\"{code_page}\" sourceFile=\"{}\" delimited=\"1\"{flags}><{p}textFields><{p}textField/></{p}textFields></{p}textPr>",
                 head(6),
                 escape(file)
             )
@@ -185,35 +183,6 @@ pub fn connection_xml(q: &Query, id: u32, name: &str, prefix: &str) -> Option<St
         _ => return None,
     };
     Some(format!("{body}{}</{p}connection>", ext(&q.name, p)))
-}
-
-/// A query table part (§18.12.3 `queryTable`) for the table columns `fields` (table column
-/// id, name) of `q`'s table, fed by connection `connection_id`.
-pub fn query_table_xml(q: &Query, connection_id: u32, fields: &[(u32, String)]) -> String {
-    let mut out = String::from(DECL);
-    let _ = write!(
-        out,
-        "<queryTable xmlns=\"{MAIN_NS}\" name=\"{}\" connectionId=\"{connection_id}\" autoFormatId=\"16\" applyNumberFormats=\"0\" applyBorderFormats=\"0\" applyFontFormats=\"0\" applyPatternFormats=\"0\" applyAlignmentFormats=\"0\" applyWidthHeightFormats=\"0\">",
-        escape(&q.name)
-    );
-    let _ = write!(
-        out,
-        "<queryTableRefresh nextId=\"{}\"><queryTableFields count=\"{}\">",
-        fields.len() + 1,
-        fields.len()
-    );
-    for (k, (col_id, name)) in fields.iter().enumerate() {
-        let _ = write!(
-            out,
-            "<queryTableField id=\"{}\" name=\"{}\" tableColumnId=\"{col_id}\"/>",
-            k + 1,
-            escape(name)
-        );
-    }
-    out.push_str("</queryTableFields></queryTableRefresh>");
-    out.push_str(&ext(&q.name, ""));
-    out.push_str("</queryTable>");
-    out
 }
 
 /// Is `data` a query table part written by BlueOffice?

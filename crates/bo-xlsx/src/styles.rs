@@ -706,8 +706,22 @@ pub(crate) fn write_styles(ss: &Stylesheet) -> String {
 
 // ------------------------------------------------------------------ custom slicer / timeline styles
 
-/// The dxfs of the [MS-XLSX] `x14:dxfs` extension of `extLst` (in order; referenced by the
-/// `dxfId` of `x14:slicerStyleElement` and `x15:timelineStyleElement`).
+/// Where the extension `uri` of `xml` is: from the start of its start tag to the end of its end tag.
+pub(crate) fn ext_range(xml: &str, uri: &str) -> Option<std::ops::Range<usize>> {
+    let at = xml.find(&format!("uri=\"{uri}\""))?;
+    let start = xml[..at].rfind('<')?;
+    let name = xml[start + 1..].split(char::is_whitespace).next()?;
+    let close = format!("</{name}>");
+    Some(start..at + xml[at..].find(&close)? + close.len())
+}
+
+/// The dxfs of an `extLst`'s own extension `uri` (in order; `x14:dxfs` is referenced by the
+/// `dxfId` of `x14:slicerStyleElement`, `x15:dxfs` by that of `x15:timelineStyleElement`).
+fn dxfs_of(xml: &str, uri: &str) -> Vec<Dxf> {
+    ext_range(xml, uri).map_or_else(Vec::new, |r| ext_dxfs(&xml[r]))
+}
+
+/// The dxfs in `xml`, an extension.
 fn ext_dxfs(xml: &str) -> Vec<Dxf> {
     fn walk(r: &mut XmlReader<'_>, out: &mut Vec<Dxf>) -> Result<()> {
         for_children(r, |r, e, empty| {
@@ -738,7 +752,7 @@ fn ext_dxfs(xml: &str) -> Vec<Dxf> {
 /// The custom slicer and timeline styles of a stylesheet: each [MS-XLSX] `x14:slicerStyle` /
 /// `x15:timelineStyle` of the `extLst` with its `tableStyle` of the same name (§18.8.40;
 /// `wholeTable` and `headerRow` formats from §18.8.15 `dxfs`) and its own elements (formats from
-/// the `x14:dxfs` extension).
+/// the `x14:dxfs` and `x15:dxfs` extensions).
 #[must_use]
 pub fn frame_styles(ss: &Stylesheet) -> Vec<bo_model::sheet::FrameStyleParts> {
     use crate::chart::{parse_dom, Node};
@@ -761,8 +775,8 @@ pub fn frame_styles(ss: &Stylesheet) -> Vec<bo_model::sheet::FrameStyleParts> {
         .unknown
         .iter()
         .find(|u| u.xml.trim_start().starts_with("<extLst"))
-        .map(|u| ext_dxfs(&u.xml))
-        .unwrap_or_default();
+        .map_or("", |u| u.xml.as_str());
+    let formats = [dxfs_of(ext, EXT_DXFS), dxfs_of(ext, EXT_TIMELINE_DXFS)];
     let dxf_at = |list: &[Dxf], id: Option<&str>| {
         id.and_then(|v| v.parse::<usize>().ok())
             .and_then(|i| list.get(i).cloned())
@@ -815,7 +829,7 @@ pub fn frame_styles(ss: &Stylesheet) -> Vec<bo_model::sheet::FrameStyleParts> {
             let mut els = Vec::new();
             s.descendants(&format!("{tag}Element"), &mut els);
             for el in els {
-                let dxf = dxf_at(&ext, el.attr("dxfId"));
+                let dxf = dxf_at(&formats[usize::from(timeline)], el.attr("dxfId"));
                 match el.attr("type") {
                     Some(t) if t == selected => parts.selected = dxf,
                     Some(t) if t == unselected => parts.unselected = dxf,
@@ -831,12 +845,15 @@ pub fn frame_styles(ss: &Stylesheet) -> Vec<bo_model::sheet::FrameStyleParts> {
 /// [MS-XLSX] extension of the styles part holding `x14:slicerStyles`.
 const EXT_SLICER_STYLES: &str = "{EB79DEF2-80B8-43e5-95BD-54CBDDF9020C}";
 /// [MS-XLSX] extension of the styles part holding `x15:timelineStyles`.
-const EXT_TIMELINE_STYLES: &str = "{9260A510-F301-46a8-8635-F512D64BE5F5}";
-/// [MS-XLSX] extension of the styles part holding `x14:dxfs` (formats of the slicer and timeline
-/// style elements).
-const EXT_DXFS: &str = "{46F421CA-312F-682f-3DD2-61675219B42D}";
+pub(crate) const EXT_TIMELINE_STYLES: &str = "{9260A510-F301-46a8-8635-F512D64BE5F5}";
+/// [MS-XLSX] extension of the styles part holding `x15:dxfs` (formats of the timeline style
+/// elements).
+pub(crate) const EXT_TIMELINE_DXFS: &str = "{A0A4C193-F2C1-4fcb-8827-314CF55A85BB}";
+/// [MS-XLSX] extension of the styles part holding `x14:dxfs` (formats of the slicer style
+/// elements).
+pub(crate) const EXT_DXFS: &str = "{46F421CA-312F-682f-3DD2-61675219B42D}";
 const X14_NS: &str = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main";
-const X15_NS: &str = "http://schemas.microsoft.com/office/spreadsheetml/2010/11/main";
+pub(crate) const X15_NS: &str = "http://schemas.microsoft.com/office/spreadsheetml/2010/11/main";
 
 /// Finds the first element named `local` (any prefix) in `xml`: (start of its start tag, end of
 /// the start tag, qualified name, self-closing).
@@ -1087,7 +1104,8 @@ fn builtin_frame_style(name: &str) -> bool {
 /// Adds a custom slicer or timeline style to the styles part as [MS-XLSX] lays it out: a
 /// §18.8.40 `tableStyle` of that name in §18.8.41 `tableStyles` (`wholeTable` / `headerRow`
 /// formats appended to the §18.8.15 `dxfs`), and an `x14:slicerStyle` (or `x15:timelineStyle`)
-/// in the `extLst` whose elements' formats are appended to the `x14:dxfs` extension. The
+/// in the `extLst` whose elements' formats are appended to the `x14:dxfs` (`x15:dxfs`)
+/// extension. The
 /// stylesheet's [`Stylesheet::frame_styles`] are read again.
 ///
 /// # Errors
@@ -1147,7 +1165,8 @@ pub fn add_frame_style(
             xml: format!("<tableStyles count=\"1\">{}</tableStyles>", table("")),
         }),
     }
-    // The element formats go to the x14:dxfs extension.
+    // The element formats go to an extension of their own, which comes before the styles: the
+    // desktop spreadsheet "repairs" the file otherwise.
     let ext_list = ss
         .unknown
         .iter()
@@ -1156,7 +1175,12 @@ pub fn add_frame_style(
         || "<extLst></extLst>".to_owned(),
         |i| ss.unknown[i].xml.clone(),
     );
-    let base = ext_dxfs(&ext).len();
+    let (dxfs_uri, x, ns) = if style.timeline {
+        (EXT_TIMELINE_DXFS, "x15", X15_NS)
+    } else {
+        (EXT_DXFS, "x14", X14_NS)
+    };
+    let base = dxfs_of(&ext, dxfs_uri).len();
     let (sel_ty, unsel_ty) = if style.timeline {
         ("selectedTimeBlock", "unselectedTimeBlock")
     } else {
@@ -1171,16 +1195,24 @@ pub fn add_frame_style(
         }
     }
     if !items.is_empty() {
-        ext = match append_child(&ext, "dxfs", |_| dxfs.clone()) {
-            Some(x) => set_count(&x, "dxfs", base + items.len()),
-            None => append_child(&ext, "extLst", |p| {
-                format!(
-                    "<{p}ext uri=\"{EXT_DXFS}\" xmlns:x14=\"{X14_NS}\"><x14:dxfs count=\"{}\">{dxfs}</x14:dxfs></{p}ext>",
+        let own = ext_range(&ext, dxfs_uri);
+        let grown = own.clone().and_then(|r| {
+            let one = append_child(&ext[r], "dxfs", |_| dxfs.clone())?;
+            Some(set_count(&one, "dxfs", base + items.len()))
+        });
+        let (at, one) = if let (Some(r), Some(one)) = (own, grown) {
+            (r, one)
+        } else {
+            let Some((_, end, q, false)) = find_element(&ext, "extLst") else {
+                return Err("broken extensions");
+            };
+            let p = q.trim_end_matches("extLst");
+            (end..end, format!(
+                    "<{p}ext uri=\"{dxfs_uri}\" xmlns:{x}=\"{ns}\"><{x}:dxfs count=\"{}\">{dxfs}</{x}:dxfs></{p}ext>",
                     items.len()
-                )
-            })
-            .unwrap_or(ext),
+                ))
         };
+        ext.replace_range(at, &one);
     }
     // [MS-XLSX] x14:slicerStyle / x15:timelineStyle and its elements.
     let (list, one, uri, ns_decl, default) = if style.timeline {
@@ -1332,11 +1364,19 @@ mod frame_style_tests {
         let xml = write_styles(&ss);
         for part in [
             r#"<tableStyles count="2"><tableStyle name="Kiểu của tôi" pivot="0" table="0" count="2"><tableStyleElement type="wholeTable" dxfId="0"/><tableStyleElement type="headerRow" dxfId="1"/></tableStyle><tableStyle name="Dòng thời gian" pivot="0" table="0" count="0"></tableStyle></tableStyles>"#,
-            r#"<x14:dxfs count="3">"#,
+            r#"<x14:dxfs count="2">"#,
+            r#"<x15:dxfs count="1">"#,
             r#"<x14:slicerStyles defaultSlicerStyle="SlicerStyleLight1"><x14:slicerStyle name="Kiểu của tôi"><x14:slicerStyleElements><x14:slicerStyleElement type="selectedItemWithData" dxfId="0"/><x14:slicerStyleElement type="unselectedItemWithData" dxfId="1"/></x14:slicerStyleElements></x14:slicerStyle></x14:slicerStyles>"#,
-            r#"<x15:timelineStyle name="Dòng thời gian"><x15:timelineStyleElements><x15:timelineStyleElement type="selectedTimeBlock" dxfId="2"/></x15:timelineStyleElements></x15:timelineStyle>"#,
+            r#"<x15:timelineStyle name="Dòng thời gian"><x15:timelineStyleElements><x15:timelineStyleElement type="selectedTimeBlock" dxfId="0"/></x15:timelineStyleElements></x15:timelineStyle>"#,
         ] {
             assert!(xml.contains(part), "missing {part} in\n{xml}");
+        }
+        // The formats come before the styles that use them.
+        for (dxfs, list) in [
+            ("<x14:dxfs", "<x14:slicerStyles"),
+            ("<x15:dxfs", "<x15:timelineStyles"),
+        ] {
+            assert!(xml.find(dxfs).unwrap() < xml.find(list).unwrap());
         }
         // The extension list comes after the table styles (CT_Stylesheet order).
         assert!(xml.find("<tableStyles").unwrap() < xml.find("<extLst").unwrap());

@@ -40,6 +40,7 @@ pub mod picture;
 mod pivot;
 pub mod pivot_write;
 mod read;
+mod repair;
 mod richdata;
 mod scenario;
 pub mod slicer;

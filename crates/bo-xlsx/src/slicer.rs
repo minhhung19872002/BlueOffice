@@ -288,7 +288,7 @@ const EXT_SHEET_TABLE_SLICERS: &str = "{3A4CF648-6AED-40f4-86FF-DC5316D8AED3}";
 /// Extension of a worksheet listing its pivot table slicers ([MS-XLSX] `x14:slicerList`).
 const EXT_SHEET_SLICERS: &str = "{A8765BA9-456A-4dab-B4F3-ACF838C121DE}";
 /// Extension of the workbook listing table slicer caches (`x15:slicerCaches`).
-pub(crate) const EXT_WB_TABLE_SLICER_CACHES: &str = "{46F421CA-312F-682f-3DD2-61675219B42D}";
+pub(crate) const EXT_WB_TABLE_SLICER_CACHES: &str = "{46BE6895-7355-4a93-B00E-2C351335B9C9}";
 /// Extension of the workbook listing pivot table slicer caches (`x14:slicerCaches`).
 const EXT_WB_SLICER_CACHES: &str = "{BBE1A952-AA13-448e-AADC-164F8A28A991}";
 /// Extension of a slicer cache naming its table column (`x15:tableSlicerCache`).

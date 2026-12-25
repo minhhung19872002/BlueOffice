@@ -48,9 +48,9 @@ gửi byte bằng `querySource`. Web: desktop gọi thẳng; bản web chỉ qua
 
    Phần mềm khác giữ phần này nguyên vẹn và không dùng tới. Hoàn tác/làm lại đi theo phần này như mọi phần khác.
 2. **Kết nối chuẩn**, khi nguồn có dạng chuẩn (CSV → `connection type="6"` + `textPr` §18.13.12; web →
-   `type="4"` + `webPr`/`tables` §18.13.15), ghi lúc lưu `.xlsx`: `xl/connections.xml` (§18.13), một phần
-   `queryTable` (§18.12.3, `queryTableRefresh/queryTableFields` trỏ `tableColumnId`) có quan hệ từ phần bảng, bảng có
-   `tableType="queryTable"`, mỗi cột `queryTableFieldId`. Bảng tải lên vẫn là bảng thường ở phần mềm khác. JSON, XML,
+   `type="4"` + `webPr`/`tables` §18.13.15), ghi lúc lưu `.xlsx`: `xl/connections.xml` (§18.13; `textPr` phải có `textFields`).
+   Bảng tải lên là bảng thường, không có phần `queryTable`: Excel không mở tệp có bảng nối vào kết nối văn bản / web (đo
+   2026-12-25); tệp lưu trước đó có phần này thì lần lưu sau bỏ đi. JSON, XML,
    workbook, thư mục, truy vấn: không có kết nối chuẩn (chỉ định nghĩa).
    Phần tử BlueOffice mang `extLst/ext uri="{6E1B3C2A-9D84-4F5B-A7C1-3B0E5D9F2A41}"` chứa
    `<bq:query xmlns:bq="…/queries" name="…"/>`; mỗi lần lưu chỉ các phần tử có dấu này được viết lại, kết nối và

@@ -116,7 +116,25 @@ fn note_of(xml: &str, s: &VmlShape) -> Option<(CellRef, NoteBox)> {
 }
 
 /// Gives the notes of a sheet the boxes of its VML drawing; returns the numbers of their shapes.
+/// A note left without one gets a new box when others have theirs, and the note of a thread
+/// always: BlueSheet wrote those without before 2026-12-25, and the desktop spreadsheet refuses
+/// the file (some notes with a box) or shows no comment (none with a box).
 pub(crate) fn read_boxes(
+    comments: &mut [Comment],
+    rels: &[OpaqueRel],
+    unknown: &[RawXml],
+    get: &dyn Fn(&str) -> Option<Vec<u8>>,
+) -> Vec<u32> {
+    let ids = file_boxes(comments, rels, unknown, get);
+    for c in comments.iter_mut() {
+        if c.note.is_none() && (!ids.is_empty() || c.is_thread()) {
+            c.note = Some(NoteBox::beside(c.cell));
+        }
+    }
+    ids
+}
+
+fn file_boxes(
     comments: &mut [Comment],
     rels: &[OpaqueRel],
     unknown: &[RawXml],

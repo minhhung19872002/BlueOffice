@@ -1,10 +1,12 @@
 /**
  * Thin notice above the editor of a hosted file: view mode (opened read-only
  * or edit permission revoked mid-session), revoked access, offline /
- * reconnecting. Nothing is shown while editing online.
+ * reconnecting, a save the host refused. Edits that exist only in this window can be
+ * downloaded from here. Nothing is shown while editing online.
  */
 import { resources, type Language } from '@blueoffice/i18n';
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import type { DirtyState } from './dirty';
 import type { HostedStatus, SessionMode, SessionModeValue } from './mode';
 
 type HostedKey = keyof (typeof resources)['vi-VN']['translation']['hosted'];
@@ -29,18 +31,39 @@ const style: CSSProperties = {
   pointerEvents: 'none',
 };
 
+const button: CSSProperties = {
+  marginLeft: 12,
+  minHeight: 24,
+  padding: '1px 10px',
+  border: '1px solid currentColor',
+  borderRadius: 4,
+  background: '#fff',
+  color: 'inherit',
+  font: 'inherit',
+  cursor: 'pointer',
+  pointerEvents: 'auto',
+};
+
 export function HostedBanner({
   mode,
   status,
   language,
+  file,
 }: {
   mode: SessionMode;
   status?: HostedStatus;
   language: Language;
+  /** The open file: whether it has edits the host lacks, and how to keep them. */
+  file?: { dirty: DirtyState; downloadCopy?: () => Promise<void> };
 }) {
   const [m, setM] = useState<SessionModeValue>(mode.value);
   const [initial] = useState<SessionModeValue>(mode.value);
-  const [conn, setConn] = useState(status?.value ?? { status: null, ended: null });
+  const [conn, setConn] = useState(status?.value ?? { status: null, ended: null, refused: null });
+  const edits = file?.dirty;
+  const dirty = useSyncExternalStore(
+    useCallback((changed: () => void) => edits?.subscribe(changed) ?? (() => {}), [edits]),
+    () => edits?.dirty ?? false,
+  );
   useEffect(() => mode.subscribe(setM), [mode]);
   useEffect(() => status?.subscribe(() => setConn(status.value)), [status]);
 
@@ -51,14 +74,25 @@ export function HostedBanner({
   else if (m === 'view' || m === 'comment')
     key = initial === 'edit' ? 'viewRevoked' : m === 'comment' ? 'comment' : 'view';
   else if (conn.status === 'offline') key = 'offline';
+  else if (conn.refused)
+    key =
+      conn.refused === 'no-access'
+        ? 'saveNoAccess'
+        : conn.refused === 'conflict'
+          ? 'saveConflict'
+          : 'saveFailed';
   if (!key) return null;
-  const warn = key === 'revoked' || key === 'expired' || key === 'offline';
+  const refused = key === 'saveNoAccess' || key === 'saveConflict' || key === 'saveFailed';
+  const warn = refused || key === 'revoked' || key === 'expired' || key === 'offline';
+  // Edits the host will not take any more: say so, and let the user keep them.
+  const lost =
+    refused || (dirty && (key === 'revoked' || key === 'expired' || key === 'viewRevoked'));
   return (
     <div
       data-testid="hosted-banner"
       data-mode={m}
       data-state={key}
-      aria-live="polite"
+      aria-live={lost ? 'assertive' : 'polite'}
       style={{
         ...style,
         background: warn ? '#fef3c7' : '#e0f2fe',
@@ -66,6 +100,17 @@ export function HostedBanner({
       }}
     >
       {hostedText(language, key)}
+      {lost && !refused && ` — ${hostedText(language, 'editsNotSaved')}`}
+      {lost && file?.downloadCopy && (
+        <button
+          type="button"
+          data-testid="hosted-download-copy"
+          style={button}
+          onClick={() => void file.downloadCopy?.().catch(() => {})}
+        >
+          {hostedText(language, 'downloadCopy')}
+        </button>
+      )}
     </div>
   );
 }

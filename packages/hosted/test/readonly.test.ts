@@ -159,7 +159,14 @@ describe('background queries', () => {
     ]) {
       expect(DOC_READ_COMMANDS.has(cmd), cmd).toBe(true);
     }
-    for (const cmd of ['vbaProject', 'designIdeas', 'actionInfo', 'inkInfo', 'slideOutline', 'notesPages']) {
+    for (const cmd of [
+      'vbaProject',
+      'designIdeas',
+      'actionInfo',
+      'inkInfo',
+      'slideOutline',
+      'notesPages',
+    ]) {
       expect(SLIDE_READ_COMMANDS.has(cmd), cmd).toBe(true);
     }
   });

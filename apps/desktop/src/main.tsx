@@ -515,7 +515,7 @@ async function openHostFile(ref: HostFileRef, name: string): Promise<void> {
     view = 'editor';
     editor = (
       <>
-        <HostedBanner mode={h.mode} status={h.status} language={language} />
+        <HostedBanner mode={h.mode} status={h.status} language={language} file={h} />
         <Editor key={h.session.sessionId} app={h.app} platform={h.platform} />
       </>
     );

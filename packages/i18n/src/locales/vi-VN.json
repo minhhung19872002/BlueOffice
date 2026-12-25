@@ -5075,7 +5075,12 @@
     "fileName": "Tên tệp",
     "close": "Đóng",
     "unsaved": "Có thay đổi chưa lưu",
-    "closed": "Đã đóng tài liệu"
+    "closed": "Đã đóng tài liệu",
+    "saveFailed": "Chưa lưu được — nơi lưu trữ không nhận tệp. Thay đổi mới nhất chỉ còn trong cửa sổ này",
+    "saveNoAccess": "Chưa lưu được — bạn không còn quyền với tệp này. Thay đổi mới nhất chỉ còn trong cửa sổ này",
+    "saveConflict": "Chưa lưu được — tệp đã bị sửa hoặc khoá ở nơi khác. Thay đổi mới nhất chỉ còn trong cửa sổ này",
+    "editsNotSaved": "thay đổi mới nhất chưa được lưu",
+    "downloadCopy": "Tải bản sao về máy"
   },
   "startScreen": {
     "title": "Bắt đầu",

@@ -251,6 +251,7 @@ public static class SessionEndpoints
         HttpRequest req,
         SessionStore store,
         RoomManager rooms,
+        SessionService sessions,
         AuditService audit,
         IHostNotifier notifier,
         StorageOptions storage,
@@ -263,9 +264,15 @@ public static class SessionEndpoints
         if (rooms.Find(s.RoomKey) is { } room)
         {
             var r = await room.SetCheckpointAsync(s, content, save == true, overwrite == true, ct);
+            if (r.Reason == "no-access")
+            {
+                // The host no longer knows this user: end the session now, not at the next permission check.
+                await sessions.RefreshAsync(s, null, ct);
+            }
+
             return r.Outcome == SaveOutcome.Conflict
                 ? Results.Conflict(new { outcome = "conflict", currentVersion = r.Version, message = r.Message })
-                : Results.Ok(new { outcome = System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(r.Outcome.ToString()), version = r.Version, message = r.Message });
+                : Results.Ok(new { outcome = System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(r.Outcome.ToString()), version = r.Version, message = r.Message, reason = r.Reason });
         }
 
         // No collaboration room (single user without WebSocket): write straight to the host, an OpenDocument file in its

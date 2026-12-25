@@ -5075,7 +5075,12 @@
     "fileName": "File name",
     "close": "Close",
     "unsaved": "Unsaved changes",
-    "closed": "The document was closed"
+    "closed": "The document was closed",
+    "saveFailed": "Not saved — the storage did not take the file. Your latest changes are only in this window",
+    "saveNoAccess": "Not saved — you no longer have access to this file. Your latest changes are only in this window",
+    "saveConflict": "Not saved — the file was changed or locked elsewhere. Your latest changes are only in this window",
+    "editsNotSaved": "your latest changes were not saved",
+    "downloadCopy": "Download a copy"
   },
   "startScreen": {
     "title": "Start",

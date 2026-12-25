@@ -1307,9 +1307,13 @@ So từng bước trên cùng tệp (đặc tả PDF 756 trang, bản thường 
 | Tô sáng lần đầu | 0,85 s | 7–8 s (đã sửa ở vòng này) |
 | Mở bản mã hoá | ~5 s | 26 s, còn hỏi mật khẩu (đã sửa ở vòng này) |
 
+Đo lại bản phát hành vòng 30 (máy đang biên dịch việc khác, CPU 100 %, nên các số khác không so được với bảng trên): tô sáng lần đầu 1,0–1,1 s;
+mở bản mã hoá hiện sau 1,55 s, đứng yên sau 2,1 s, không hỏi mật khẩu. Hộp In: lần đầu 3,3 s, lần sau khoảng 1 s, kể cả tệp 2 trang, do chờ trình
+điều khiển máy in ngay trong luồng giao diện (chưa sửa; nên hỏi máy in ở luồng nền).
+
 **Đã sửa.** Tệp mã hoá mật khẩu rỗng mở theo nhu cầu, không hỏi mật khẩu; lần sửa đầu tiên đọc cả tệp bằng nhiều luồng. Gõ vào trường biểu mẫu
 hiện đúng font và chỗ của trường, chọn được bằng chuột và phím, Ctrl+A/C/X/V, xuống dòng, giới hạn ký tự; tiêu đề có dấu * ngay khi gõ. Ghi chú: màu, cỡ
-biểu tượng không đổi theo thu phóng, khung nằm ở mép phải trang, đóng lại khi bấm ra ngoài. Có thanh cuộn ngang và thanh cuộn của cột trái; ô
+biểu tượng không đổi theo thu phóng, khung nằm ở mép phải trang, đóng lại khi bấm ra ngoài. Tô sáng dùng đủ màu #FFED00 (trước đây chỉ đậm 40 %). Có thanh cuộn ngang và thanh cuộn của cột trái; ô
 tìm có danh sách gợi ý. Popular Commands có Advanced Search và Typewriter.
 
 Còn khác: số trang ở thanh trạng thái đổi khi trang tới 25 % chiều cao khung (bản đối chiếu: giữa khung); vùng tô sáng vừa tạo không

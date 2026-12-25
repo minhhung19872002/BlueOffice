@@ -39,8 +39,10 @@ mod comments24;
 mod convert;
 mod crypt;
 mod design;
+mod deskew30;
 mod docprops12;
 mod edit;
+mod embedded_index30;
 mod encoding;
 #[allow(clippy::unreadable_literal, clippy::large_const_arrays)]
 mod encoding_data;
@@ -108,6 +110,8 @@ mod type1;
 mod typing_fast;
 mod viewer;
 mod widget_look15;
+pub use embedded_index30::{EmbeddedIndex, IndexState};
+pub use widget_look15::{Typed, TypedLine};
 #[cfg(test)]
 mod widget_look15_tests;
 mod widget_tint16;
@@ -633,11 +637,19 @@ impl PdfDocument {
     /// Whether `bytes` are a PDF that needs a password to open.
     pub fn needs_password(bytes: &[u8]) -> bool {
         let start = bytes.windows(5).take(1024).position(|w| w == b"%PDF-");
+        let encrypted = || bytes.windows(8).any(|w| w == b"/Encrypt");
         start.is_some_and(|s| {
+            if !encrypted() {
+                return false;
+            }
+            match store::Document::open_lazy(&Arc::new(bytes.to_vec()), s, "") {
+                store::Opened::Ready(_) => return false,
+                store::Opened::Locked => return true,
+                store::Opened::Whole => {}
+            }
             lopdf::Document::load_mem(&bytes[s..]).is_ok_and(|d| {
                 d.is_encrypted() && d.encryption_state.is_none() || d.objects.is_empty()
-            }) && bytes.windows(8).any(|w| w == b"/Encrypt")
-                && crypt::load(&bytes[s..], "").is_err()
+            }) && crypt::load(&bytes[s..], "").is_err()
         })
     }
 
@@ -656,8 +668,16 @@ impl PdfDocument {
             .ok_or("not a PDF file")?;
         let mut bytes = Arc::new(bytes);
         // Read objects on demand when the cross-reference information allows (store.rs);
-        // encrypted and damaged files load in full as before.
-        let lazy = store::Document::open_lazy(&bytes, start)
+        // damaged files load in full as before.
+        let lazy = match store::Document::open_lazy(&bytes, start, password) {
+            store::Opened::Ready(d) => Some(*d),
+            store::Opened::Locked if password.is_empty() => {
+                return Err("the document is protected by a password".into())
+            }
+            store::Opened::Locked => return Err(crypt::WRONG.into()),
+            store::Opened::Whole => None,
+        };
+        let lazy = lazy
             .map(|d| (scan_pages(&d), d))
             .filter(|((pages, _), _)| !pages.is_empty());
         let (doc, (pages, labelled)) = if let Some((scan, d)) = lazy {

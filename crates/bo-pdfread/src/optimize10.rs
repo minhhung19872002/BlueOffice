@@ -105,6 +105,8 @@ pub struct Discard {
     pub attachments: bool,
     /// `/PieceInfo` data of other applications.
     pub private_data: bool,
+    /// The search index kept in the document.
+    pub search_index: bool,
     /// Content of hidden layers, and the layers.
     pub hidden_layers: bool,
 }
@@ -168,6 +170,8 @@ pub struct Optimize10 {
     pub version: Option<String>,
     /// Compress the pictures of these pages only (empty: of all).
     pub pages: Vec<usize>,
+    /// Straighten those pages when they are leaning scans.
+    pub deskew: bool,
 }
 
 impl Default for Optimize10 {
@@ -195,6 +199,7 @@ impl Default for Optimize10 {
             clean: CleanUp::default(),
             version: None,
             pages: Vec::new(),
+            deskew: false,
         }
     }
 }
@@ -214,6 +219,8 @@ pub struct Report10 {
     pub subset: usize,
     /// Fonts unembedded.
     pub unembedded: usize,
+    /// Scanned pages straightened.
+    pub straightened: usize,
 }
 
 /// An embedded font of the document.
@@ -1098,6 +1105,9 @@ impl PdfDocument {
 
     /// Discard what `d` asks for (inside the open step).
     fn discard10(&mut self, d: &Discard) -> Result<(), String> {
+        if d.search_index {
+            self.remove_index();
+        }
         let hidden = HiddenData {
             metadata: d.metadata,
             attachments: d.attachments,
@@ -1349,6 +1359,13 @@ impl PdfDocument {
         };
         self.begin_group("optimize");
         let r = (|| {
+            if o.deskew {
+                for i in 0..self.pages.len() {
+                    if o.pages.is_empty() || o.pages.contains(&i) {
+                        rep.straightened += usize::from(self.deskew_page(i)?);
+                    }
+                }
+            }
             if o.images {
                 self.compress_images10(o, jpeg, &mut rep);
             }
@@ -1368,11 +1385,16 @@ impl PdfDocument {
         }
         // Object streams are PDF 1.5 (§7.5.7).
         let streams_ok = self.doc.version.as_str() >= "1.5";
+        let changed = self.modified();
         let bytes = self.save_full(SaveOptions {
             compress: o.clean.flate_unencoded,
             object_streams: o.clean.object_streams && streams_ok,
             prune: true,
         })?;
+        // The bytes are for a new file, which may never be written.
+        if changed {
+            self.mark_unsaved();
+        }
         rep.after = bytes.len();
         Ok((bytes, rep))
     }

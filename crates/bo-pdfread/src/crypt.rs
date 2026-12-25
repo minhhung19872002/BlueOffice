@@ -6,7 +6,7 @@
 //! in place, which keeps every offset valid), then every object is decrypted with the key the
 //! password gives and the object streams are unpacked.
 use lopdf::encryption::{decrypt_object, PasswordAlgorithm};
-use lopdf::{Document, EncryptionState, Object, ObjectStream};
+use lopdf::{Dictionary, Document, EncryptionState, Object, ObjectId, ObjectStream};
 
 const ENCRYPT: &[u8] = b"/Encrypt";
 const ENCRYPT_HIDDEN: &[u8] = b"/Encryp_";
@@ -39,6 +39,21 @@ fn disguise(bytes: &[u8]) -> Vec<u8> {
 /// `lopdf` opened with an empty user password: objects decrypted, `/Encrypt` kept in the
 /// trailer and objects, `encryption_state` set.
 pub(crate) fn load(bytes: &[u8], password: &str) -> Result<Document, String> {
+    let (mut doc, enc_id) = raw(bytes)?;
+    let state = unlock(&mut doc, enc_id, password)?;
+    open_all(&mut doc, enc_id, state);
+    Ok(doc)
+}
+
+/// [`load`] with the key already found (`store.rs`).
+pub(crate) fn load_with(bytes: &[u8], state: EncryptionState) -> Result<Document, String> {
+    let (mut doc, enc_id) = raw(bytes)?;
+    open_all(&mut doc, enc_id, state);
+    Ok(doc)
+}
+
+/// Every object as it stands in the file, and the encryption dictionary's id.
+fn raw(bytes: &[u8]) -> Result<(Document, ObjectId), String> {
     let mut doc = Document::load_mem(&disguise(bytes)).map_err(|e| format!("PDF: {e}"))?;
     let hidden = ENCRYPT_HIDDEN[1..].to_vec();
     let enc = doc
@@ -56,23 +71,57 @@ pub(crate) fn load(bytes: &[u8], password: &str) -> Result<Document, String> {
         _ => return Err("bad /Encrypt".into()),
     };
     doc.trailer.set("Encrypt", Object::Reference(enc_id));
-    // AES-256 (revision 5 and 6) hashes are 48 bytes; some writers pad /O and /U to 127.
+    Ok((doc, enc_id))
+}
+
+/// The error of [`unlock`] when the dictionary is fine and the password is not.
+pub(crate) const WRONG: &str = "the password is not correct";
+
+/// The key `password` gives. `doc` needs its trailer and the encryption dictionary only.
+pub(crate) fn unlock(
+    doc: &mut Document,
+    enc_id: ObjectId,
+    password: &str,
+) -> Result<EncryptionState, String> {
     if let Some(Object::Dictionary(d)) = doc.objects.get_mut(&enc_id) {
-        if d.get(b"R").and_then(Object::as_i64).is_ok_and(|r| r >= 5) {
-            for k in [&b"O"[..], b"U"] {
-                if let Ok(Object::String(v, _)) = d.get_mut(k) {
-                    v.truncate(48);
-                }
-            }
-        }
+        settle(d);
     }
-    let algorithm = PasswordAlgorithm::try_from(&doc).map_err(|e| e.to_string())?;
+    let algorithm = PasswordAlgorithm::try_from(&*doc).map_err(|e| e.to_string())?;
     let pw = algorithm
         .sanitize_password(password)
         .map_err(|e| e.to_string())?;
     doc.authenticate_raw_password(&pw)
-        .map_err(|_| "the password is not correct".to_owned())?;
-    let state = EncryptionState::decode(&doc, &pw).map_err(|e| e.to_string())?;
+        .map_err(|_| WRONG.to_owned())?;
+    EncryptionState::decode(doc, &pw).map_err(|e| e.to_string())
+}
+
+/// What `lopdf` refuses although readers take it.
+fn settle(d: &mut Dictionary) {
+    let int = |d: &Dictionary, k: &[u8]| d.get(k).and_then(Object::as_i64).ok();
+    // AES-256 (revision 5 and 6) hashes are 48 bytes; some writers pad /O and /U to 127.
+    if int(d, b"R").is_some_and(|r| r >= 5) {
+        for k in [&b"O"[..], b"U"] {
+            if let Ok(Object::String(v, _)) = d.get_mut(k) {
+                v.truncate(48);
+            }
+        }
+    }
+    // /Length says the key's length in bits for V 2 (some writers: in bytes) and is fixed for
+    // the others (ISO 32000-1, Table 20), where files have it all the same: `/V 1 /Length 40`.
+    let length = int(d, b"Length");
+    match (int(d, b"V"), length) {
+        (Some(1), Some(_)) => {
+            d.remove(b"Length");
+        }
+        (Some(2), Some(n @ 5..=16)) => d.set("Length", n * 8),
+        (Some(4), n) if n != Some(128) => d.set("Length", 128),
+        (Some(5), n) if n != Some(256) => d.set("Length", 256),
+        _ => {}
+    }
+}
+
+/// Decrypt every object of `doc` and unpack its object streams.
+fn open_all(doc: &mut Document, enc_id: ObjectId, state: EncryptionState) {
     let mut packed = Vec::new();
     for (&id, o) in &mut doc.objects {
         if id == enc_id {
@@ -97,5 +146,4 @@ pub(crate) fn load(bytes: &[u8], password: &str) -> Result<Document, String> {
     }
     doc.max_id = doc.objects.keys().map(|k| k.0).max().unwrap_or(0);
     doc.encryption_state = Some(state);
-    Ok(doc)
 }

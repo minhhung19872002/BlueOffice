@@ -215,3 +215,42 @@ fn endnote_separator_takes_no_space_before() {
     let (a, b) = (gap(0), gap(240));
     assert!((a - b).abs() < 0.01, "{a} {b}");
 }
+
+/// §17.11.16 noEndnote: endnotes printed at the end of sections (§17.11.22 pos sectEnd) wait
+/// for the end of the next section, or of the document.
+#[test]
+fn suppressed_endnotes_go_to_the_next_section() {
+    let page_of = |hold: [bool; 2], what: &str| {
+        let section = |i: i32| {
+            let body = Block::Paragraph(Paragraph::new(
+                ParaProps::default(),
+                vec![Run {
+                    content: vec![bo_model::RunContent::EndnoteRef(i)],
+                    ..Run::text("", RunProps::default())
+                }],
+            ));
+            let mut s = Section::new(vec![body]);
+            s.layout.no_endnote = hold[i as usize - 1];
+            s
+        };
+        let mut d = Document {
+            sections: vec![section(1), section(2)],
+            ..Default::default()
+        };
+        d.endnote_pr.pos = Some(bo_model::NotePos::SectEnd);
+        for (i, t) in [(1, "First note"), (2, "Second note")] {
+            let note = p(t, ParaProps::default(), RunProps::default());
+            d.endnotes.insert(i, vec![note]);
+        }
+        let l = layout_document(&d, &mut fonts(), &mut LayoutCache::new()).unwrap();
+        l.pages.iter().position(|page| {
+            page.lines
+                .iter()
+                .any(|ln| ln.fragments.iter().any(|f| f.text.contains(what)))
+        })
+    };
+    assert_eq!(page_of([false, false], "First note"), Some(0));
+    assert_eq!(page_of([true, false], "First note"), Some(1));
+    assert_eq!(page_of([true, false], "Second note"), Some(1));
+    assert_eq!(page_of([true, true], "First note"), Some(1));
+}

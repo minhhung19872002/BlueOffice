@@ -187,6 +187,9 @@ pub struct BordersState {
     pub color: Option<String>,
     /// Distance in points.
     pub space: u32,
+    /// The distance of each edge (top, left, bottom, right) when they differ.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spaces: Option<[u32; 4]>,
     /// Top, left, bottom, right drawn.
     pub sides: [bool; 4],
     /// Measured from the page edge.
@@ -225,6 +228,10 @@ pub struct ThemeEntry {
 pub struct DesignState {
     /// Page colour `RRGGBB`.
     pub page_color: Option<String>,
+    /// Family of the theme font for headings (`+Headings`).
+    pub heading_font: String,
+    /// The same for body text (`+Body`).
+    pub body_font: String,
     /// Fill effect over the page colour (Fill Effects: gradient, texture, pattern, picture).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub page_fill: Option<bo_model::PageFill>,
@@ -259,11 +266,15 @@ impl Engine {
                 .into_iter()
                 .flatten()
                 .find(|b| b.line.is_visible())?;
+            let spaces = pb
+                .edges()
+                .map(|e| e.map_or(first.line.space, |b| b.line.space));
             Some(BordersState {
                 style: first.line.style.clone(),
                 size: first.line.size,
                 color: first.line.color.map(Color::to_hex),
                 space: first.line.space,
+                spaces: (spaces != [first.line.space; 4]).then_some(spaces),
                 sides,
                 offset_from_page: pb.offset_from_page,
                 display: pb.display,
@@ -276,6 +287,8 @@ impl Engine {
         });
         Some(DesignState {
             page_color: d.background.map(Color::to_hex),
+            heading_font: bo_edit::design::theme_font(s.doc(), "majorHAnsi"),
+            body_font: bo_edit::design::theme_font(s.doc(), "minorHAnsi"),
             page_fill: d.background_fill.clone(),
             borders,
             watermark: s.watermark(),

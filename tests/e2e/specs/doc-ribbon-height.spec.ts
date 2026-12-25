@@ -16,13 +16,24 @@ async function desktopLook(page: Page) {
 }
 
 // The desktop look: every tab of the ribbon is as high as the others, so the page never moves.
-for (const width of [1282, 1165]) {
-  test(`all tabs of the ribbon have one height at ${width} px`, async ({ page }) => {
+// Wider letters stand for the interface font of other systems (Ubuntu's, 2026-12-25): the groups
+// shrink to icons at widths where they keep their names here.
+for (const [width, spacing] of [
+  [1282, 0],
+  [1165, 0],
+  [1165, 0.7],
+] as const) {
+  const font = spacing ? ' in a wider font' : '';
+  test(`all tabs of the ribbon have one height at ${width} px${font}`, async ({ page }) => {
     await desktopLook(page);
     await page.setViewportSize({ width, height: 780 });
     await page.goto('/doc');
     await page.getByTestId('new-document').click();
     await expect(page.getByTestId('caret')).toBeVisible();
+    if (spacing)
+      await page.addStyleTag({
+        content: `[data-testid="ribbon"] * { letter-spacing: ${spacing}px }`,
+      });
     // A table and the header it stands under: their tabs too.
     await page.getByRole('tab', { name: 'Insert', exact: true }).click();
     await page.locator('[data-command="insert.table"]').first().click();
@@ -59,6 +70,7 @@ for (const width of [1282, 1165]) {
         (high[h.own] ??= []).push(`${id} (${h.inner.join(', ')})`);
       }
     };
+    await expect(page.locator('[data-tab="tableDesign"]')).toBeVisible();
     await measure();
     const box = (await page.locator('.bo-page').first().boundingBox())!;
     await page.mouse.dblclick(box.x + box.width * 0.4, box.y + 25);

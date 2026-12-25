@@ -29,6 +29,9 @@ pub struct PageBordersSpec {
     /// Distance from the text or the page edge, in points (0–31).
     #[serde(default)]
     pub space: u32,
+    /// The distance of each edge (top, left, bottom, right) when they are not all `space`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spaces: Option<[u32; 4]>,
     /// Edges drawn: top, left, bottom, right (default all four).
     #[serde(default = "all_sides")]
     pub sides: [bool; 4],
@@ -70,18 +73,21 @@ impl PageBordersSpec {
             shadow: false,
             frame: false,
         };
-        let edge = |on: bool| {
-            on.then(|| PageBorder {
-                line: line.clone(),
+        let edge = |i: usize| {
+            self.sides[i].then(|| PageBorder {
+                line: Border {
+                    space: self.spaces.map_or(self.space, |s| s[i]).min(31),
+                    ..line.clone()
+                },
                 shadow: self.shadow,
                 frame: false,
             })
         };
         PageBorders {
-            top: edge(self.sides[0]),
-            left: edge(self.sides[1]),
-            bottom: edge(self.sides[2]),
-            right: edge(self.sides[3]),
+            top: edge(0),
+            left: edge(1),
+            bottom: edge(2),
+            right: edge(3),
             offset_from_page: self.offset_from_page,
             display: self.display,
             behind: self.behind,
@@ -295,6 +301,17 @@ const HEADINGS: &[&str] = &[
     "Title", "Subtitle", "Heading1", "Heading2", "Heading3", "Heading4", "Heading5", "Heading6",
     "Heading7", "Heading8", "Heading9",
 ];
+
+/// The family a theme font (§17.18.96 ST_Theme) shows; a document without a font scheme
+/// uses its body font.
+pub fn theme_font(doc: &bo_model::Document, slot: &str) -> String {
+    doc.theme_fonts
+        .resolve(slot)
+        .map(str::to_owned)
+        .or_else(|| doc.style("Normal").and_then(|s| s.rpr.font.clone()))
+        .or_else(|| doc.default_run.font.clone())
+        .unwrap_or_else(|| "Times New Roman".to_owned())
+}
 
 fn set_theme_font(r: &mut RunProps, slot: &str) {
     r.font = None;
@@ -1022,6 +1039,7 @@ mod tests {
             size: 50,
             color: Some("1F6FB2".into()),
             space: 40,
+            spaces: Some([40, 4, 12, 4]),
             sides: [true, false, true, false],
             offset_from_page: true,
             display: PageBorderDisplay::FirstPage,
@@ -1040,6 +1058,7 @@ mod tests {
             // Art width clamped to 31 pt, spacing to 31 pt (§17.6.10 ranges).
             let top = pb.top.as_ref().unwrap();
             assert_eq!((top.line.size, top.line.space), (31, 31));
+            assert_eq!(pb.bottom.as_ref().unwrap().line.space, 12);
             assert!(pb.left.is_none() && pb.bottom.is_some() && pb.right.is_none());
             assert!(pb.behind && pb.offset_from_page);
         }

@@ -16,6 +16,7 @@ import {
 } from '@blueoffice/ui';
 import { useEffect, useState } from 'react';
 import own from './dialogControls.module.css';
+import { previewTexts } from './docTranslate';
 
 type Run = (cmd: EditCommand) => Promise<EditResult | null>;
 
@@ -78,10 +79,12 @@ export function paragraphCurrent(
   };
 }
 
-/** Grey lines standing for the paragraph and its neighbours, with the values of the dialog. */
+/** The paragraph's text on a small page 6.5 inches wide, between two neighbours in grey. */
 function ParagraphPreview({
+  text,
   v,
 }: {
+  text: string;
   v: {
     align: string;
     left: number;
@@ -92,42 +95,24 @@ function ParagraphPreview({
     line: number;
   };
 }) {
-  const W = 260;
-  const width = 216;
-  const x0 = (W - width) / 2;
-  // 6.5 inches of text across the picture.
-  const k = width / 9360;
-  const fit = (tw: number) => Math.max(-20, Math.min(120, tw * k));
-  const left = fit(v.left);
-  const right = fit(v.right);
-  const gap = Math.max(4, Math.min(16, v.line * 6));
-  const lines: { x: number; w: number; y: number; own: boolean }[] = [];
-  let y = 8;
-  for (let i = 0; i < 3; i += 1, y += 5) lines.push({ x: x0, w: width, y, own: false });
-  y += Math.min(24, v.before / 30);
-  for (let i = 0; i < 5; i += 1, y += gap) {
-    const from = left + (i === 0 ? fit(v.first) : 0);
-    const room = Math.max(10, width - from - right);
-    const w = i === 4 ? room * 0.55 : v.align === 'both' ? room : room * [1, 0.94, 0.98, 0.92][i]!;
-    const at = v.align === 'right' ? room - w : v.align === 'center' ? (room - w) / 2 : 0;
-    lines.push({ x: x0 + from + at, w, y, own: true });
-  }
-  y += Math.min(24, v.after / 30);
-  for (let i = 0; i < 3; i += 1, y += 5) lines.push({ x: x0, w: width, y, own: false });
+  const { t } = useTranslation();
+  const k = 362 / 9360;
+  const fit = (tw: number) => `${Math.max(-26, Math.min(260, tw * k))}px`;
+  const first = Math.max(v.first, -v.left - 600);
   return (
     <div className={own.preview} data-testid="para-preview" aria-hidden="true">
-      <svg width={W} height={Math.max(120, y + 4)}>
-        {lines.map((l) => (
-          <rect
-            key={l.y}
-            x={l.x}
-            y={l.y}
-            width={l.w}
-            height="2.5"
-            fill={l.own ? '#222' : '#b8b8b8'}
-          />
-        ))}
-      </svg>
+      <p className={own.other}>{`${t('dlg.para.previous')} `.repeat(10)}</p>
+      <p
+        style={{
+          margin: `${fit(v.before)} ${fit(v.right)} ${fit(v.after)} ${fit(v.left)}`,
+          textIndent: fit(first),
+          textAlign: v.align === 'both' ? 'justify' : (v.align as 'left' | 'center' | 'right'),
+          lineHeight: Math.max(0.5, v.line * 1.25),
+        }}
+      >
+        {text || t('dlg.sampleText')}
+      </p>
+      <p className={own.other}>{`${t('dlg.para.following')} `.repeat(30)}</p>
     </div>
   );
 }
@@ -183,6 +168,15 @@ export function ParagraphDialog({
         if (live) setCurrent(paragraphCurrent(r?.styleMgr?.reveal ?? [], l?.pageLayout));
       },
     );
+    return () => {
+      live = false;
+    };
+  }, [query]);
+  const [sample, setSample] = useState('');
+  useEffect(() => {
+    if (!query) return;
+    let live = true;
+    void previewTexts(query).then((x) => live && setSample(x.paragraph));
     return () => {
       live = false;
     };
@@ -259,7 +253,8 @@ export function ParagraphDialog({
       onOpenChange={(o) => !o && onClose()}
       title={t('dlg.para.title')}
       testId="paragraph-dialog"
-      width={460}
+      width={480}
+      dense
       footer={
         <DialogButtons
           testId="paragraph-ok"
@@ -290,7 +285,7 @@ export function ParagraphDialog({
         ]}
       />
       {tab === 'indents' ? (
-        <div role="tabpanel" className={own.page}>
+        <div role="tabpanel" className={own.page} style={{ minHeight: 440 }}>
           <DialogGroup title={t('dlg.para.general')}>
             <DialogField text={t('dlg.para.alignment')} width={84}>
               <select
@@ -433,6 +428,7 @@ export function ParagraphDialog({
           </DialogGroup>
           <DialogGroup title={t('dlg.preview')}>
             <ParagraphPreview
+              text={sample}
               v={{
                 align,
                 left,
@@ -446,7 +442,12 @@ export function ParagraphDialog({
           </DialogGroup>
         </div>
       ) : (
-        <div role="tabpanel" className={own.page} aria-label={accelText(t('dlg.para.breaks'))}>
+        <div
+          role="tabpanel"
+          className={own.page}
+          style={{ minHeight: 440 }}
+          aria-label={accelText(t('dlg.para.breaks'))}
+        >
           <DialogGroup title={t('dlg.para.pagination')}>
             {(['widowControl', 'keepNext', 'keepLines', 'pageBreakBefore'] as const).map((k) =>
               check(k),
@@ -457,6 +458,7 @@ export function ParagraphDialog({
           </DialogGroup>
           <DialogGroup title={t('dlg.preview')}>
             <ParagraphPreview
+              text={sample}
               v={{ align, left, right, first: firstLine, before, after, line: at / 240 }}
             />
           </DialogGroup>

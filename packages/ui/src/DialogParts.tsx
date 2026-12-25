@@ -322,9 +322,13 @@ export function Spin({
   );
 }
 
-const ButtonLabels = createContext({ ok: 'OK', cancel: 'Cancel' });
-/** Texts of the OK and Cancel buttons of [`DialogButtons`] below. */
+const ButtonLabels = createContext(() => ({ ok: 'OK', cancel: 'Cancel', close: 'Close dialog' }));
+/**
+ * Texts of the OK and Cancel buttons of [`DialogButtons`] below and of the × of every dialog, in
+ * the language of the moment.
+ */
 export const DialogButtonLabels = ButtonLabels.Provider;
+export const useDialogLabels = () => useContext(ButtonLabels)();
 
 /** The button row: other buttons on the left, OK (Enter) and Cancel (Esc) on the right. */
 export function DialogButtons({
@@ -343,7 +347,7 @@ export function DialogButtons({
   cancel?: string;
   children?: ReactNode;
 }) {
-  const labels = useContext(ButtonLabels);
+  const labels = useDialogLabels();
   return (
     <div className={styles.buttons}>
       {children}

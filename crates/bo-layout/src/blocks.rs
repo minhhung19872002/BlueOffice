@@ -2003,7 +2003,9 @@ pub(crate) fn layout_table(
     // "Dàn trang vòng 7", cs-a … cs-f): twice the spacing between the frame and the cells
     // and between cells (both ways), the cells sharing what is left in proportion to
     // their grid columns; each cell draws its own four edges.
-    let spacing = cell_spacing(&t.props).filter(|s| *s > 0.0);
+    let spacing = (t.props.cell_spacing())
+        .map(|s| s.0 as f32 / 20.0)
+        .filter(|s| *s > 0.0);
     let visible = |b: &Option<Border>| b.clone().filter(Border::is_visible);
     let frame_edges = [
         visible(&tb.top),
@@ -2618,23 +2620,6 @@ pub(crate) fn row_band(
     // After the cells' lines (the first line of a row stays its first cell's).
     band.lines.extend(row_end);
     band
-}
-
-/// Cell spacing of a table in points (§17.4.44 tblCellSpacing, kept verbatim among the
-/// unknown `w:tblPr` children; `dxa` widths only).
-fn cell_spacing(p: &bo_model::TableProps) -> Option<f32> {
-    p.unknown.iter().find_map(|r| {
-        let x: &str = &r.xml;
-        let at = x.find("tblCellSpacing")?;
-        let el = &x[at..];
-        let el = &el[..el.find('>').unwrap_or(el.len())];
-        if el.contains("w:type=\"pct\"") || el.contains("w:type=\"nil\"") {
-            return None;
-        }
-        let v = el.split("w:w=\"").nth(1)?;
-        let v = &v[..v.find('"')?];
-        v.parse::<f32>().ok().map(|tw| tw / 20.0)
-    })
 }
 
 /// Notes referenced anywhere in a row.

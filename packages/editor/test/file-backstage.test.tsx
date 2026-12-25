@@ -276,8 +276,14 @@ describe('FileBackstage', () => {
     fireEvent.click(nav('Tùy chọn'));
     expect(document.querySelector('[data-command="view.toggleTheme"]')).toBeTruthy();
     expect(document.querySelector('[data-command="review.autoCorrect"]')).toBeTruthy();
-    // No density command: the screen offers the setting itself.
-    expect(screen.getByTestId('backstage-density')).toBeTruthy();
+    // The density shows its state, so it is a list and not the command that steps through it.
+    expect(document.querySelector('[data-command="view.density"]')).toBeNull();
+    const density = screen.getByTestId<HTMLSelectElement>('backstage-density');
+    fireEvent.change(density, { target: { value: 'compact' } });
+    expect(document.documentElement.dataset.density).toBe('compact');
+    expect(density.value).toBe('compact');
+    fireEvent.change(density, { target: { value: 'normal' } });
+    expect(document.documentElement.dataset.density).toBeUndefined();
     // No host close: no Close entry.
     expect(screen.queryByRole('button', { name: 'Đóng' })).toBeNull();
   });

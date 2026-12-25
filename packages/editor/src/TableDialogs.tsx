@@ -100,7 +100,8 @@ export function InsertTableDialog({
       onOpenChange={(o) => !o && onClose()}
       title={t('dlg.insertTable.title')}
       testId="insert-table-dialog"
-      width={320}
+      width={300}
+      dense
       footer={
         <DialogButtons
           testId="insert-table-ok"
@@ -319,7 +320,8 @@ export function TablePropertiesDialog({
       onOpenChange={(o) => !o && onClose()}
       title={t('dlg.table.title')}
       testId="table-properties"
-      width={470}
+      width={464}
+      dense
       footer={
         <DialogButtons
           testId="table-properties-ok"
@@ -340,7 +342,7 @@ export function TablePropertiesDialog({
         onChange={setTab}
         tabs={TABS.map((id) => ({ id, label: t(`dlg.table.tabs.${id}`) }))}
       />
-      <div role="tabpanel" className={own.page} style={{ minHeight: 300 }}>
+      <div role="tabpanel" className={own.page} style={{ minHeight: 335 }}>
         {tab === 'table' && (
           <>
             <DialogGroup title={t('dlg.table.size')}>{width}</DialogGroup>
@@ -527,6 +529,8 @@ export interface TableForm {
   margins: { left: number; right: number; top: number; bottom: number };
   /** Automatically resize to fit contents. */
   resize: boolean;
+  /** Twips between cells (0 = none). */
+  spacing: number;
   rowHeight: number | null;
   rowExact: boolean;
   breakRow: boolean;
@@ -557,6 +561,7 @@ export function tableForm(ts: TableState): TableForm {
       bottom: ts.cellMarginV?.[1] ?? 0,
     },
     resize: !ts.fixedLayout,
+    spacing: ts.cellSpacing ?? 0,
     rowHeight: ts.rowHeight || null,
     rowExact: !!ts.rowExact,
     breakRow: !ts.cantSplit,
@@ -591,6 +596,7 @@ export function tableCommands(ts: TableState, edits: Partial<TableForm>): TableE
     const { left, right, top, bottom } = v.margins;
     out.push({ kind: 'cellMargins', left, right }, { kind: 'cellMarginsVertical', top, bottom });
   }
+  if (has('spacing')) out.push({ kind: 'cellSpacing', twips: v.spacing });
   if (has('rowHeight')) out.push({ kind: 'rowHeight', twips: v.rowHeight });
   if (has('rowExact') && v.rowHeight !== null)
     out.push({ kind: 'rowHeightRule', exact: v.rowExact });
@@ -614,19 +620,22 @@ function TableOptions({
 }: {
   v: TableForm;
   unit: SpinUnit;
-  onOk: (p: Pick<TableForm, 'margins' | 'resize'>) => void;
+  onOk: (p: Pick<TableForm, 'margins' | 'resize' | 'spacing'>) => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
   const [margins, setMargins] = useState(v.margins);
   const [resize, setResize] = useState(v.resize);
+  const [spaced, setSpaced] = useState(v.spacing > 0);
+  const [spacing, setSpacing] = useState(v.spacing);
   return (
     <Dialog
       open
       onOpenChange={(o) => !o && onClose()}
       title={t('dlg.table.optionsDialog')}
       testId="table-options"
-      width={360}
+      width={314}
+      dense
       footer={
         <DialogButtons
           testId="table-options-ok"
@@ -634,16 +643,22 @@ function TableOptions({
           cancel={t('dlg.cancel')}
           onCancel={onClose}
           onOk={() => {
-            onOk({ margins, resize });
+            onOk({ margins, resize, spacing: spaced ? spacing : 0 });
             onClose();
           }}
         />
       }
     >
       <DialogGroup title={t('dlg.table.cellMargins')}>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+            gap: '2px 8px',
+          }}
+        >
           {SIDES.map((k, i) => (
-            <DialogField key={k} text={t(`dlg.borders.space.${k}`)} width={52}>
+            <DialogField key={k} text={t(`dlg.borders.space.${k}`)} width={44}>
               <Spin
                 testId={`tp-margin-${k}`}
                 autoFocus={i === 0}
@@ -653,6 +668,30 @@ function TableOptions({
               />
             </DialogField>
           ))}
+        </div>
+      </DialogGroup>
+      <DialogGroup title={t('dlg.table.cellSpacing')}>
+        <div className={own.columns} style={{ gap: 8, alignItems: 'center' }}>
+          <DialogCheck
+            text={t('dlg.table.allowSpacing')}
+            testId="tp-spacing-on"
+            checked={spaced}
+            onChange={(on) => {
+              setSpaced(on);
+              // 0.02", the usual distance, to start with.
+              if (on && spacing === 0) setSpacing(30);
+            }}
+          />
+          <Spin
+            testId="tp-spacing"
+            label={accelText(t('dlg.table.allowSpacing'))}
+            unit={unit}
+            value={spaced ? spacing : null}
+            onChange={(n) => {
+              setSpaced(n > 0);
+              setSpacing(n);
+            }}
+          />
         </div>
       </DialogGroup>
       <DialogGroup title={t('dlg.table.optionsTitle')}>
@@ -750,6 +789,7 @@ function TablePositioning({
       title={t('dlg.table.positioningTitle')}
       testId="table-positioning"
       width={380}
+      dense
       footer={
         <DialogButtons
           testId="table-positioning-ok"
@@ -788,7 +828,13 @@ function TablePositioning({
         'paragraph',
       )}
       <DialogGroup title={t('dlg.table.distance')}>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+            gap: '2px 8px',
+          }}
+        >
           {SIDES.map((k) => {
             const field = `${k}_from_text` as const;
             return (

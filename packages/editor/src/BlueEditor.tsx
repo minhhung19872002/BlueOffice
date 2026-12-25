@@ -70,6 +70,7 @@ import {
   MODEL3D_FILES,
 } from '@blueoffice/platform';
 import {
+  DialogButtonLabels,
   Dialog,
   Ribbon,
   ribbonLabels,
@@ -248,6 +249,8 @@ import {
   groupable,
   keepPicks,
   objectAt,
+  objectsIn,
+  keyOf as objectKey,
   togglePick,
 } from './DocSelectionPane';
 import {
@@ -595,9 +598,16 @@ const plainName = (name: string) => name.replace(/\.[^.]+$/, '');
 
 export function BlueEditor(props: BlueEditorProps) {
   const [i18n] = useState(() => createI18n(props.language));
+  const [labels] = useState(() => () => ({
+    ok: i18n.t('dlg.ok'),
+    cancel: i18n.t('dlg.cancel'),
+    close: i18n.t('dlg.close'),
+  }));
   return (
     <I18nextProvider i18n={i18n}>
-      <EditorInner {...props} i18nInstance={i18n} />
+      <DialogButtonLabels value={labels}>
+        <EditorInner {...props} i18nInstance={i18n} />
+      </DialogButtonLabels>
     </I18nextProvider>
   );
 }
@@ -1429,6 +1439,33 @@ function EditorInner({
     );
     controller.current.onEquationDialog = () => equationDialog.current();
     controller.current.picked = () => store.getState().pickedObjects;
+    // Select Objects: what the frame holds, or the object that was clicked.
+    controller.current.onSelectArea = (area, add) =>
+      void (async () => {
+        const c = controller.current;
+        const objects = (await c?.query({ cmd: 'docObjects' }))?.objects ?? [];
+        const hit = area.w < 4 && area.h < 4 ? objectAt(objects, area) : undefined;
+        const found = hit ? [hit] : objectsIn(objects, area);
+        const before = store.getState().pickedObjects;
+        const had = before.length > 0 ? before : objects.filter((o) => o.selected && o.floating);
+        const keys = new Set(had.map(objectKey));
+        const picks = !add
+          ? found
+          : hit
+            ? togglePick(before, hit, had[0])
+            : [...had, ...found.filter((o) => !keys.has(objectKey(o)))];
+        store.setState({ pickedObjects: [] });
+        const first = picks[0];
+        if (first) {
+          await c?.run({ cmd: 'selectDrawing', selection: first.selection });
+          if (picks.length > 1) store.setState({ pickedObjects: picks });
+          return;
+        }
+        // Nothing there: the objects are let go.
+        const at = store.getState().edit?.selection.focus;
+        if (had.length > 0 && at)
+          await c?.run({ cmd: 'setSelection', selection: { anchor: at, focus: at } });
+      })();
     controller.current.onObjectDrawn = () =>
       store.setState({ drawnShapes: store.getState().drawnShapes + 1 });
     // Ctrl+click on a hyperlink opens it (links inside the document are left to the caret).
@@ -1879,7 +1916,7 @@ function EditorInner({
       const c = controller.current;
       const host = viewHost.current;
       if (!c) return;
-      host?.setAttribute('data-draw', '');
+      host?.setAttribute('data-draw', cmd === 'select' ? 'select' : '');
       c.armDraw(cmd, () => {
         host?.removeAttribute('data-draw');
         if (typeof cmd !== 'string') return;
@@ -2327,6 +2364,23 @@ function EditorInner({
       shortcut: 'Ctrl+A',
       isEnabled: hasDoc,
       run: () => run({ cmd: 'selectAll' }),
+    });
+    // All text with the formatting of the text at the selection.
+    r.register({
+      id: 'edit.selectSimilar',
+      isEnabled: hasDoc,
+      run: () => run({ cmd: 'selectSimilar' }),
+    });
+    // Select Objects: the pointer picks drawing objects until Esc.
+    r.register({
+      id: 'edit.selectObjects',
+      isEnabled: hasDoc,
+      isChecked: (s) => s.drawTool === 'select',
+      run: (s) => {
+        if (s.drawTool === 'select') controller.current?.cancelDraw();
+        else armDraw('select');
+        view.current?.focus();
+      },
     });
     // F4: the last formatting / insertion again at the selection (CORE-UI-004).
     r.register({
@@ -5386,15 +5440,14 @@ function EditorInner({
     },
     onNoteStep: (step) => {
       void (async () => {
-        const c = controller.current;
-        const caret = store.getState().edit?.selection.focus;
-        const notes = (await c?.query({ cmd: 'notes' }))?.notes ?? [];
-        const pos = caret ? noteTarget(notes, step, caret) : null;
-        if (pos) {
-          await c?.run({ cmd: 'setSelection', selection: { anchor: pos, focus: pos } });
-        } else {
-          store.setState({ status: { kind: 'info', key: 'nextNote.none' } });
-        }
+        // One unit of the queue: text typed meanwhile goes to the note's mark.
+        const found = await controller.current?.atomic(async (s) => {
+          const r = await s.query({ cmd: 'notes' });
+          const pos = r ? noteTarget(r.notes ?? [], step, r.selection.focus) : null;
+          if (pos) await s.run({ cmd: 'setSelection', selection: { anchor: pos, focus: pos } });
+          return r ? !!pos : null;
+        });
+        if (found === false) store.setState({ status: { kind: 'info', key: 'nextNote.none' } });
         view.current?.focus();
       })();
     },
@@ -5892,6 +5945,8 @@ function EditorInner({
                   'docRibbon.selectAll',
                   <SquareDashedMousePointer size={SMALL} />,
                 ),
+                item('edit.selectObjects', 'docRibbon.selectObjects', null),
+                item('edit.selectSimilar', 'docRibbon.selectSimilar', null),
                 item('layout.selectionPane', 'docRibbon.selectionPane', null),
               ],
             },

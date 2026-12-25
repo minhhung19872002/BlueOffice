@@ -530,7 +530,9 @@
       "repeat": "Repeat last action",
       "dictate": "Dictate",
       "dictatePause": "Pause or resume dictation",
-      "dictateStop": "Stop dictation"
+      "dictateStop": "Stop dictation",
+      "selectObjects": "Select Objects",
+      "selectSimilar": "Select text with similar formatting"
     },
     "format": {
       "autoFormat": "AutoFormat now",
@@ -19801,7 +19803,9 @@
       "checkErrors": "Check for Errors",
       "finishGroup": "Finish",
       "finish": "Finish & Merge"
-    }
+    },
+    "selectObjects": "Select Objects",
+    "selectSimilar": "Select All Text With Similar Formatting"
   },
   "sheetConnections": {
     "title": "Existing Connections",
@@ -20819,6 +20823,8 @@
   "dlg": {
     "ok": "OK",
     "cancel": "Cancel",
+    "close": "Close dialog",
+    "sampleText": "Blue boats drift past the quiet harbour at dawn.",
     "none": "(none)",
     "preview": "Preview",
     "applyTo": "Appl&y to:",
@@ -20837,7 +20843,10 @@
       "italic": "Italic",
       "bold": "Bold",
       "boldItalic": "Bold Italic",
-      "sample": "Sample",
+      "noteBody": "Body font of the theme. It changes with the document theme.",
+      "noteHeadings": "Heading font of the theme. It changes with the document theme.",
+      "noteSubstitute": "This font is not installed. {{name}} is shown in its place.",
+      "noteFont": "The same font is used on screen and in print.",
       "effects": "Effects",
       "strike": "Stri&kethrough",
       "doubleStrike": "Doub&le strikethrough",
@@ -20908,6 +20917,8 @@
     },
     "para": {
       "title": "Paragraph",
+      "previous": "Paragraph Before",
+      "following": "Paragraph After",
       "indents": "&Indents and Spacing",
       "breaks": "Line and &Page Breaks",
       "general": "General",
@@ -21000,6 +21011,7 @@
         "evenPage": "Even page",
         "oddPage": "Odd page"
       },
+      "noEndnote": "S&uppress endnotes",
       "headers": "Headers and footers",
       "evenAndOdd": "Different &odd and even",
       "firstPage": "Different first &page",
@@ -21043,7 +21055,7 @@
       "color": "&Color:",
       "width": "&Width:",
       "art": "A&rt:",
-      "previewHint": "Use the buttons to apply borders",
+      "previewHint": "Press a side of the picture or a button to change borders",
       "edges": {
         "top": "Top border",
         "bottom": "Bottom border",
@@ -21067,7 +21079,7 @@
         "bottom": "&Bottom:",
         "right": "&Right:"
       },
-      "margin": "&Margin:",
+      "margin": "Margin",
       "measure": "M&easure from:",
       "surroundHeader": "Surround &header",
       "surroundFooter": "Surround &footer",
@@ -21149,6 +21161,8 @@
       "optionsTitle": "Options",
       "optionsDialog": "Table Options",
       "cellMargins": "Default cell margins",
+      "cellSpacing": "Default cell spacing",
+      "allowSpacing": "Allow &spacing between cells",
       "resize": "Automatically resi&ze to fit contents",
       "rowN": "Row {{n}}:",
       "height": "&Specify height:",

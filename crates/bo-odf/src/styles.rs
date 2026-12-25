@@ -16,13 +16,22 @@ fn heading(name: &str) -> Option<u8> {
 /// Whether the model name `name` is one of the document's own styles rather than a built-in one
 /// (ECMA-376 Part 1, §17.7.4.17 `w:customStyle`).
 pub(crate) fn is_custom(name: &str) -> bool {
-    const BUILT_IN: [&str; 6] = [
+    const BUILT_IN: [&str; 14] = [
         "Normal",
         "Title",
         "Subtitle",
         "Quote",
         "Body Text",
         "Plain Text",
+        // Character styles.
+        "Default Paragraph Font",
+        "Strong",
+        "Emphasis",
+        "Subtle Emphasis",
+        "Intense Emphasis",
+        "Book Title",
+        "Hyperlink",
+        "FollowedHyperlink",
     ];
     let listed = [
         "List",

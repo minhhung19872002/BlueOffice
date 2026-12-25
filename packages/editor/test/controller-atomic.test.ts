@@ -83,6 +83,18 @@ describe('DocController.atomic', () => {
     expect(c.inAtomic).toBe(false);
   });
 
+  it('text typed while an operation asks the engine lands after its caret move', async () => {
+    const { c, sent } = controller();
+    const done = c.atomic(async (s) => {
+      await s.query({ cmd: 'notes' });
+      await new Promise((r) => setTimeout(r, 5));
+      const at = { p: 0, o: 3 };
+      await s.run({ cmd: 'setSelection', selection: { anchor: at, focus: at } });
+    });
+    await Promise.all([done, c.run({ cmd: 'insertText', text: 'Z' })]);
+    expect(sent).toEqual(['notes', 'setSelection', 'insertText']);
+  });
+
   it('a failed atomic operation does not block the commands after it', async () => {
     const { c, sent } = controller();
     await expect(c.atomic(() => Promise.reject(new Error('no')))).rejects.toThrow('no');

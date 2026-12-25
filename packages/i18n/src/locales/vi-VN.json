@@ -530,7 +530,9 @@
       "repeat": "Lặp lại thao tác",
       "dictate": "Đọc chính tả",
       "dictatePause": "Tạm dừng hoặc tiếp tục đọc chính tả",
-      "dictateStop": "Dừng đọc chính tả"
+      "dictateStop": "Dừng đọc chính tả",
+      "selectObjects": "Chọn đối tượng",
+      "selectSimilar": "Chọn văn bản cùng định dạng"
     },
     "format": {
       "autoFormat": "Tự định dạng ngay",
@@ -19801,7 +19803,9 @@
       "checkErrors": "Kiểm tra lỗi",
       "finishGroup": "Hoàn tất",
       "finish": "Hoàn tất và trộn"
-    }
+    },
+    "selectObjects": "Chọn đối tượng",
+    "selectSimilar": "Chọn mọi văn bản cùng định dạng"
   },
   "sheetConnections": {
     "title": "Kết nối hiện có",
@@ -20819,6 +20823,8 @@
   "dlg": {
     "ok": "OK",
     "cancel": "Hủy",
+    "close": "Đóng hộp thoại",
+    "sampleText": "Thuyền xanh lướt qua bến cảng yên tĩnh lúc bình minh.",
     "none": "(không)",
     "preview": "Xem trước",
     "applyTo": "Áp dụ&ng cho:",
@@ -20837,7 +20843,10 @@
       "italic": "Nghiêng",
       "bold": "Đậm",
       "boldItalic": "Đậm nghiêng",
-      "sample": "Chữ mẫu",
+      "noteBody": "Phông thân văn bản của chủ đề, đổi theo chủ đề của tài liệu.",
+      "noteHeadings": "Phông đề mục của chủ đề, đổi theo chủ đề của tài liệu.",
+      "noteSubstitute": "Phông này chưa được cài đặt, {{name}} hiển thị thay.",
+      "noteFont": "Cùng một phông trên màn hình và khi in.",
       "effects": "Hiệu ứng",
       "strike": "Gạch ng&ang",
       "doubleStrike": "Gạch ngang đô&i",
@@ -20908,6 +20917,8 @@
     },
     "para": {
       "title": "Đoạn văn",
+      "previous": "Đoạn văn trước",
+      "following": "Đoạn văn sau",
       "indents": "Thụt lề &và giãn cách",
       "breaks": "Ngắt &dòng và trang",
       "general": "Chung",
@@ -21000,6 +21011,7 @@
         "evenPage": "Trang chẵn",
         "oddPage": "Trang lẻ"
       },
+      "noEndnote": "&Hoãn chú thích cuối",
       "headers": "Đầu trang và chân trang",
       "evenAndOdd": "Trang chẵn lẻ &khác nhau",
       "firstPage": "Trang đầ&u khác",
@@ -21043,7 +21055,7 @@
       "color": "&Màu:",
       "width": "Độ &rộng:",
       "art": "Họ&a tiết:",
-      "previewHint": "Dùng các nút để đặt viền",
+      "previewHint": "Bấm vào cạnh của hình hoặc các nút để đổi viền",
       "edges": {
         "top": "Viền trên",
         "bottom": "Viền dưới",
@@ -21067,7 +21079,7 @@
         "bottom": "&Dưới:",
         "right": "&Phải:"
       },
-      "margin": "Lề:",
+      "margin": "Lề",
       "measure": "Đ&o từ:",
       "surroundHeader": "Bao quanh đầ&u trang",
       "surroundFooter": "Bao quanh &chân trang",
@@ -21149,6 +21161,8 @@
       "optionsTitle": "Tùy chọn",
       "optionsDialog": "Tùy chọn bảng",
       "cellMargins": "Lề ô mặc định",
+      "cellSpacing": "Khoảng cách ô mặc định",
+      "allowSpacing": "Cho phép &khoảng cách giữa các ô",
       "resize": "Tự đổi &kích thước theo nội dung",
       "rowN": "Hàng {{n}}:",
       "height": "Chỉ &định chiều cao:",

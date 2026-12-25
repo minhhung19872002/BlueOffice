@@ -225,6 +225,16 @@ fn text_attrs(r: &RunProps) -> String {
             r#" style:text-line-through-style="none""#
         });
     }
+    if let Some(c) = r.caps {
+        // fo:text-transform
+        let v = if c { "uppercase" } else { "none" };
+        a.push_str(&format!(r#" fo:text-transform="{v}""#));
+    }
+    if let Some(c) = r.small_caps {
+        // §20.189 fo:font-variant
+        let v = if c { "small-caps" } else { "normal" };
+        a.push_str(&format!(r#" fo:font-variant="{v}""#));
+    }
     if let Some(v) = r.vert_align {
         // §20.394 style:text-position: the shift and the size of the raised or lowered text
         a.push_str(match v {
@@ -1251,15 +1261,14 @@ const MAX_TABLE_DEPTH: usize = 16;
 /// ODF names of the document's paragraph styles (id → `style:name`, a
 /// `styleName`; ODF 1.3 Part 3, §16.2 and §19): the default style is "Standard", headings are "Heading_20_1"…, characters a
 /// name cannot have are `_hex_` like other producers write them.
-fn style_names(doc: &Document) -> HashMap<String, String> {
+fn style_names(doc: &Document, kind: StyleKind) -> HashMap<String, String> {
     let mut names = HashMap::new();
     let mut used: std::collections::HashSet<String> = ["Standard".to_owned()].into();
-    for s in doc
-        .styles
-        .styles
-        .iter()
-        .filter(|s| s.kind == StyleKind::Paragraph)
-    {
+    for s in doc.styles.styles.iter().filter(|s| s.kind == kind) {
+        // "Default Paragraph Font" is the absence of a text style.
+        if s.is_default && kind == StyleKind::Character {
+            continue;
+        }
         if s.is_default && !names.values().any(|n| n == "Standard") {
             names.insert(s.id.clone(), "Standard".to_owned());
             continue;
@@ -1287,6 +1296,33 @@ fn style_names(doc: &Document) -> HashMap<String, String> {
         names.insert(s.id.clone(), name);
     }
     names
+}
+
+/// The document's character styles as common text styles (ODF 1.3 Part 3, §16.2 `style:style`).
+fn common_text_styles(doc: &Document, names: &HashMap<String, String>) -> String {
+    let mut out = String::new();
+    for s in &doc.styles.styles {
+        let Some(name) = names.get(&s.id).filter(|_| s.kind == StyleKind::Character) else {
+            continue;
+        };
+        let mut attrs = String::new();
+        let display = crate::styles::display_name(&s.name);
+        if display != *name {
+            attrs.push_str(&format!(r#" style:display-name="{}""#, escape(&display)));
+        }
+        let parent = s.based_on.as_ref().and_then(|id| names.get(id));
+        if let Some(p) = parent.filter(|p| *p != name) {
+            attrs.push_str(&format!(r#" style:parent-style-name="{}""#, escape(p)));
+        }
+        let mut run = s.rpr.clone();
+        run.font = real_font(&s.rpr, &doc.theme_fonts);
+        out.push_str(&format!(
+            r#"<style:style style:name="{}" style:family="text"{attrs}><style:text-properties{}/></style:style>"#,
+            escape(name),
+            text_attrs(&run)
+        ));
+    }
+    out
 }
 
 /// The document's paragraph styles as common styles (ODF 1.3 Part 3, §16.2 `style:style` in
@@ -1354,6 +1390,8 @@ fn style_num(doc: &Document, s: &bo_model::Style) -> Option<bo_model::NumRef> {
 /// Automatic styles gathered while the body is written.
 struct Ctx<'a> {
     doc: &'a Document,
+    /// Character style id → name of its common text style.
+    text_names: HashMap<String, String>,
     /// Paragraph style id → name of its common style.
     style_names: HashMap<String, String>,
     para_styles: Vec<ParaKey>,
@@ -1779,7 +1817,12 @@ impl Ctx<'_> {
                 if let Some(id) = &r.props.style {
                     rp = doc.styles.resolve_character(id).inherit(&rp);
                 }
-                let mut props = written_run(&r.props.inherit(&rp), &run_base, &doc.theme_fonts);
+                // A character style is written as a common text style; its run says what differs.
+                let style = r.props.style.as_ref();
+                let style = style.filter(|id| self.text_names.contains_key(*id));
+                let base = if style.is_some() { &rp } else { &run_base };
+                let mut props = written_run(&r.props.inherit(&rp), base, &doc.theme_fonts);
+                props.style = style.cloned();
                 props.link.clone_from(&r.props.link);
                 props.ins.clone_from(&r.props.ins);
                 props.del.clone_from(&r.props.del);
@@ -2171,11 +2214,18 @@ impl Ctx<'_> {
         let master = master
             .map(|m| format!(r#" style:master-page-name="{m}""#))
             .unwrap_or_default();
-        let margin = t
-            .props
-            .indent
-            .filter(|_| align == "left")
-            .map(|i| format!(r#" fo:margin-left="{}""#, fmt_pt(i)))
+        // The table's outer edge: before compatibility mode 15 the indent places the text of
+        // the first cell ([MS-DOCX] §2.3.1), one cell margin and half a border further right.
+        let edge = if self.doc.modern_layout() {
+            0
+        } else {
+            let half = tb.left.as_ref().filter(|b| b.is_visible());
+            t.props.cell_margin.map_or(108, |(l, _)| l.0)
+                + half.map_or(0, |b| b.size as i32 * 5 / 4)
+        };
+        let margin = Some(t.props.indent.map_or(0, |i| i.0) - edge)
+            .filter(|i| align == "left" && *i != 0)
+            .map(|i| format!(r#" fo:margin-left="{}""#, fmt_pt(bo_model::Twips(i))))
             .unwrap_or_default();
         self.table_styles.push_str(&format!(
             r#"<style:style style:name="{name}" style:family="table"{master}><style:table-properties style:width="{}"{rel} table:align="{align}"{margin}{page_number}/></style:style>"#,
@@ -2252,6 +2302,14 @@ impl Ctx<'_> {
                     1
                 };
                 let last_row = ri + down == t.rows.len();
+                // The bottom line of a merged cell is that of its lowest part.
+                let lowest = (down > 1)
+                    .then(|| {
+                        let r = ri + down - 1;
+                        let i = spans[r].iter().position(|&(s, _)| s == start)?;
+                        t.rows[r].cells[i].props.borders.as_ref()
+                    })
+                    .flatten();
                 let side = |own: Option<&Border>,
                             outer: bool,
                             edge: Option<&Border>,
@@ -2267,7 +2325,7 @@ impl Ctx<'_> {
                         tb.inside_h.as_ref(),
                     ),
                     side(
-                        own.and_then(|b| b.bottom.as_ref()),
+                        (if down > 1 { lowest } else { own }).and_then(|b| b.bottom.as_ref()),
                         last_row,
                         tb.bottom.as_ref(),
                         tb.inside_h.as_ref(),
@@ -2520,6 +2578,8 @@ fn written_run(eff: &RunProps, base: &RunProps, fonts: &ThemeFonts) -> RunProps 
         italic: own(eff.italic.as_ref(), base.italic.as_ref()),
         underline: own(eff.underline.as_ref(), base.underline.as_ref()),
         strike: own(eff.strike.as_ref(), base.strike.as_ref()),
+        caps: own(eff.caps.as_ref(), base.caps.as_ref()),
+        small_caps: own(eff.small_caps.as_ref(), base.small_caps.as_ref()),
         color: own(eff.color.as_ref(), base.color.as_ref()),
         ..RunProps::default()
     }
@@ -2555,7 +2615,8 @@ impl<'a> Ctx<'a> {
     fn new(doc: &'a Document, prefix: &'static str) -> Self {
         Ctx {
             doc,
-            style_names: style_names(doc),
+            style_names: style_names(doc, StyleKind::Paragraph),
+            text_names: style_names(doc, StyleKind::Character),
             para_styles: Vec::new(),
             para_index: HashMap::new(),
             page_numbers: HashMap::new(),
@@ -2623,8 +2684,14 @@ impl<'a> Ctx<'a> {
             ));
         }
         for (i, r) in self.text_order.iter().enumerate() {
+            let parent = r
+                .style
+                .as_ref()
+                .and_then(|id| self.text_names.get(id))
+                .map(|n| format!(r#" style:parent-style-name="{}""#, escape(n)))
+                .unwrap_or_default();
             out.push_str(&format!(
-                r#"<style:style style:name="{}T{}" style:family="text"><style:text-properties{}/></style:style>"#,
+                r#"<style:style style:name="{}T{}" style:family="text"{parent}><style:text-properties{}/></style:style>"#,
                 self.prefix,
                 i + 1,
                 text_attrs(r)
@@ -2656,7 +2723,7 @@ pub fn write_odt(doc: &Document) -> Result<Vec<u8>> {
     default_run.font = real_font(&default_run, &doc.theme_fonts);
     ctx.add_font(default_run.font.as_ref());
     for s in &doc.styles.styles {
-        if s.kind == StyleKind::Paragraph {
+        if matches!(s.kind, StyleKind::Paragraph | StyleKind::Character) {
             ctx.add_font(real_font(&s.rpr, &doc.theme_fonts).as_ref());
         }
     }
@@ -2800,7 +2867,7 @@ pub fn write_odt(doc: &Document) -> Result<Vec<u8>> {
         tab_stops(written_tabs(&doc.default_para, &ParaProps::default()).as_ref()),
         text_attrs(&default_run),
         common.lists,
-        common_styles(doc, &ctx.style_names),
+        common_styles(doc, &ctx.style_names) + &common_text_styles(doc, &ctx.text_names),
         notes_configuration("footnote", &sections[0].footnote_pr.over(&doc.footnote_pr)),
         notes_configuration("endnote", &sections[0].endnote_pr.over(&doc.endnote_pr)),
     ));
@@ -3103,6 +3170,106 @@ mod tests {
     }
 
     #[test]
+    fn a_merged_cells_borders_indent_and_margins_round_trip() {
+        use bo_model::{Borders, Row, RowProps, Table, TableProps, VMerge};
+        let line = |top, bottom, side: u32| {
+            let b = |n: u32| (n > 0).then(|| black(n));
+            Some(Borders {
+                top: b(top),
+                bottom: b(bottom),
+                left: b(side),
+                right: b(side),
+                ..Borders::default()
+            })
+        };
+        let row = |merge, borders| Row {
+            props: RowProps::default(),
+            cells: vec![
+                cell("", |c| {
+                    c.v_merge = Some(merge);
+                    c.borders = borders;
+                }),
+                cell("x", |_| {}),
+            ],
+        };
+        let mut doc = Document {
+            sections: vec![Section {
+                blocks: vec![
+                    Block::Table(Table {
+                        props: TableProps {
+                            fixed_layout: true,
+                            indent: Some(Twips(400)),
+                            cell_margin: Some((Twips(60), Twips(80))),
+                            cell_margin_vertical: Some((Twips(20), Twips(40))),
+                            ..TableProps::default()
+                        },
+                        grid: vec![Twips(2000), Twips(2000)],
+                        rows: vec![
+                            row(VMerge::Restart, line(24, 4, 8)),
+                            row(VMerge::Continue, line(0, 4, 8)),
+                            row(VMerge::Continue, line(0, 16, 8)),
+                        ],
+                        ..Table::default()
+                    }),
+                    Block::Paragraph(Paragraph::new(ParaProps::default(), vec![])),
+                ],
+                ..Section::default()
+            }],
+            ..Document::default()
+        };
+        let table = |d: &Document| match d.sections[0].blocks.first() {
+            Some(Block::Table(t)) => t.clone(),
+            _ => panic!("table expected"),
+        };
+        let back = table(&read_odt(&write_odt(&doc).unwrap()).unwrap());
+        assert_eq!(back.props, table(&doc).props);
+        let sides = |t: &Table, r: usize| t.rows[r].cells[0].props.borders.clone().unwrap();
+        // The heavy bottom line of the lowest part, not the thin one of the first.
+        assert_eq!(sides(&back, 0).top, Some(black(24)));
+        assert_eq!(sides(&back, 2).bottom, Some(black(16)));
+        assert_eq!(sides(&back, 1).left, Some(black(8)));
+        assert_eq!(sides(&back, 2).top, None);
+        // An older document: its indent places the text, ODF's margin the table's edge.
+        doc.compat_mode = Some(14);
+        let back = table(&read_odt(&write_odt(&doc).unwrap()).unwrap());
+        assert_eq!(back.props.indent, Some(Twips(340)));
+    }
+
+    #[test]
+    fn capitals_and_character_styles_round_trip() {
+        use bo_model::{Style, StyleKind};
+        let mut doc = sample();
+        let mut base = Style::new("Strong", "Strong", StyleKind::Character);
+        base.rpr.bold = Some(true);
+        let mut shout = Style::new("LoudText", "Loud Text", StyleKind::Character);
+        shout.based_on = Some("Strong".into());
+        shout.rpr.caps = Some(true);
+        shout.custom = true;
+        doc.styles.styles.extend([base, shout]);
+        let runs = vec![
+            Run::text("a", rp(|r| r.style = Some("LoudText".into()))),
+            Run::text(
+                "b",
+                rp(|r| {
+                    r.style = Some("LoudText".into());
+                    r.caps = Some(false);
+                    r.italic = Some(true);
+                }),
+            ),
+            Run::text("c", rp(|r| r.small_caps = Some(true))),
+            Run::text("d", rp(|r| r.caps = Some(true))),
+        ];
+        doc.sections[0].blocks[0] =
+            Block::Paragraph(Paragraph::new(ParaProps::default(), runs.clone()));
+        let back = read_odt(&write_odt(&doc).unwrap()).unwrap();
+        let Some(Block::Paragraph(p)) = back.sections[0].blocks.first() else {
+            panic!("paragraph expected");
+        };
+        assert_eq!(p.runs, runs);
+        assert_eq!(back.styles, doc.styles);
+    }
+
+    #[test]
     fn table_style_borders_are_written_on_the_cells() {
         use bo_model::{Borders, Row, RowProps, Style, StyleKind, Table, TableProps};
         let grid = black(4);
@@ -3288,7 +3455,9 @@ mod tests {
         assert_eq!(style.name, "heading 1");
         assert_eq!(style.ppr.space_before, Some(Twips(240)));
         assert_eq!(style.rpr.size, Some(HalfPoints(32)));
-        assert_eq!(h.runs[1].props.italic, Some(true));
+        // So does what its character style sets.
+        assert_eq!(h.runs[1].props, rp(|r| r.style = Some("Strong".into())));
+        assert_eq!(back.styles.resolve_character("Strong").italic, Some(true));
         let Some(Block::Table(t)) = back.sections[0].blocks.get(1) else {
             panic!("table expected");
         };

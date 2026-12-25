@@ -309,7 +309,9 @@ export function FindReplaceDialog({
       <div className={own.windowTitle} onPointerDown={(e) => moveWindow(e, box.current)}>
         <span>{t('dlg.find.title')}</span>
         <button type="button" aria-label={t('host.close')} onClick={onClose}>
-          ×
+          <svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true">
+            <path d="m.5.5 9 9m0-9-9 9" stroke="currentColor" fill="none" />
+          </svg>
         </button>
       </div>
       <DialogTabs

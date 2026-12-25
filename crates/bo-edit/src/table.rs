@@ -361,6 +361,11 @@ pub enum TableEdit {
         /// Right margin.
         right: i32,
     },
+    /// Space between cells in twips (§17.4.44 tblCellSpacing holds half of it; 0: none).
+    CellSpacing {
+        /// Distance between neighbouring cells.
+        twips: i32,
+    },
     /// Default top / bottom cell margins in twips (§17.4.43 tblCellMar top / bottom).
     CellMarginsVertical {
         /// Top margin.
@@ -864,6 +869,7 @@ impl Session {
                 .props
                 .cell_margin_vertical
                 .map_or((0, 0), |(a, b)| (a.0, b.0)),
+            cell_spacing: t.props.cell_spacing().map_or(0, |s| s.0 * 2),
             borders: t.props.borders.clone().map(Box::new),
             cell_borders: cell.props.borders.clone().map(Box::new),
             cell_diagonals: cell
@@ -1455,6 +1461,10 @@ impl Session {
             TableEdit::CellMarginsVertical { top, bottom } => {
                 t.props.cell_margin_vertical =
                     Some((Twips((*top).max(0)), Twips((*bottom).max(0))));
+            }
+            TableEdit::CellSpacing { twips } => {
+                let half = Twips((*twips).clamp(0, 31_680) / 2);
+                t.props.set_cell_spacing(Some(half));
             }
             TableEdit::Indent { twips } => {
                 if t.props.align.unwrap_or_default() == Alignment::Left {

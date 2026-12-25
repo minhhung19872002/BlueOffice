@@ -87,6 +87,9 @@ pub struct PageSetupState {
     pub gutter: i32,
     /// §17.6.23 vAlign.
     pub v_align: &'static str,
+    /// §17.11.16 noEndnote; `None`: the endnotes are not at the end of sections.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub no_endnote: Option<bool>,
     /// §17.6.22 type of the section's start.
     pub start: &'static str,
     /// §17.10.6 titlePg.
@@ -270,6 +273,12 @@ impl Session {
         PageSetupState {
             gutter: sec.map_or(0, |s| s.layout.gutter.0),
             v_align: sec.map_or("top", |s| s.layout.v_align.as_str()),
+            no_endnote: sec
+                .filter(|s| {
+                    let pos = s.endnote_pr.over(&self.doc.endnote_pr).pos;
+                    pos == Some(bo_model::NotePos::SectEnd)
+                })
+                .map(|s| s.layout.no_endnote),
             start: match sec.map_or_else(Default::default, |s| s.break_type) {
                 bo_model::SectionBreak::NextPage => "nextPage",
                 bo_model::SectionBreak::Continuous => "continuous",

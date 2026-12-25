@@ -18,6 +18,7 @@ import {
   Spin,
 } from '@blueoffice/ui';
 import { useEffect, useMemo, useState } from 'react';
+import { previewTexts } from './docTranslate';
 import { ColorDrop, sendSteps, type Run, type RunSteps } from './dialogControls';
 import own from './dialogControls.module.css';
 import { FONT_SIZES } from './FontControls';
@@ -60,7 +61,7 @@ export interface FontForm {
 
 export function fontForm(f: FormatState | null | undefined): FontForm {
   return {
-    font: f?.font ?? '',
+    font: f?.themeFont ?? f?.font ?? '',
     size: f?.sizeHalfPoints ?? null,
     bold: !!f?.bold,
     italic: !!f?.italic,
@@ -189,6 +190,9 @@ export function FontDialog({
   const [tab, setTab] = useState<Tab>('font');
   const [effects, setEffects] = useState(false);
   const [sizeText, setSizeText] = useState('');
+  const [sample, setSample] = useState('');
+  /** Families of the theme's fonts. */
+  const [theme, setTheme] = useState<Record<string, string | undefined>>({});
   useEffect(() => {
     let live = true;
     void run({ cmd: 'state' }).then((r) => {
@@ -198,11 +202,16 @@ export function FontDialog({
       setV(f);
       setSizeText(f.size ? String(f.size / 2) : '');
     });
+    void previewTexts(run).then((x) => live && setSample(x.selected));
+    void run({ cmd: 'design' }).then((r) => {
+      const d = r?.design;
+      if (live && d) setTheme({ '+Body': d.bodyFont, '+Headings': d.headingFont });
+    });
     return () => {
       live = false;
     };
   }, [run]);
-  const names = useMemo(() => fonts.map((f) => f.name), [fonts]);
+  const names = useMemo(() => ['+Body', '+Headings', ...fonts.map((f) => f.name)], [fonts]);
   if (!initial || !v) return null;
   const set = (p: Partial<FontForm>) => setV((s) => (s ? { ...s, ...p } : s));
   const adv = (p: Partial<CharAdvanced>) =>
@@ -236,13 +245,23 @@ export function FontDialog({
     a.underline ? 'underline' : '',
     v.strike || a.doubleStrike ? 'line-through' : '',
   ].join(' ');
+  const family = theme[v.font] ?? v.font;
+  const known = fonts.find((f) => f.name.toLowerCase() === family.toLowerCase());
+  const note =
+    v.font === '+Body'
+      ? t('dlg.font.noteBody')
+      : v.font === '+Headings'
+        ? t('dlg.font.noteHeadings')
+        : known?.substitute && known.substitute !== known.name
+          ? t('dlg.font.noteSubstitute', { name: known.substitute })
+          : t('dlg.font.noteFont');
   const preview = (
     <DialogGroup title={t('dlg.preview')}>
       <div className={own.sample} data-testid="font-preview">
         <span
           style={{
-            fontFamily: `"${v.font}"`,
-            fontSize: `${Math.min(48, (v.size ?? 22) / 2)}pt`,
+            fontFamily: `"${family}", "${known?.substitute ?? family}"`,
+            fontSize: `${Math.min(26, (v.size ?? 22) / 2)}pt`,
             fontWeight: v.bold ? 700 : 400,
             fontStyle: v.italic ? 'italic' : 'normal',
             color: v.color ? `#${v.color}` : '#000',
@@ -255,9 +274,14 @@ export function FontDialog({
             transform: a.scale === 100 ? undefined : `scaleX(${a.scale / 100})`,
           }}
         >
-          {v.font || t('dlg.font.sample')}
+          {(sample || t('dlg.sampleText')).slice(0, 80)}
         </span>
       </div>
+      {v.font && (
+        <span className={own.note} data-testid="font-note">
+          {note}
+        </span>
+      )}
     </DialogGroup>
   );
   const check = (text: string, id: string, checked: boolean, onChange: (on: boolean) => void) => (
@@ -270,7 +294,8 @@ export function FontDialog({
       onOpenChange={(o) => !o && onClose()}
       title={t('dlg.font.title')}
       testId="font-effects-dialog"
-      width={520}
+      width={480}
+      dense
       footer={
         <DialogButtons
           testId="font-effects-ok"
@@ -305,12 +330,12 @@ export function FontDialog({
         ]}
       />
       {tab === 'font' ? (
-        <div role="tabpanel" className={own.page}>
-          <div className={own.columns} style={{ gap: 10 }}>
+        <div role="tabpanel" className={own.page} style={{ minHeight: 402 }}>
+          <div className={own.columns} style={{ gap: 11, paddingLeft: 20 }}>
             <Combo
               label={t('dlg.font.font')}
               testId="font-name"
-              width={236}
+              width={194}
               value={v.font}
               options={names}
               onChange={(font) => set({ font })}
@@ -319,7 +344,7 @@ export function FontDialog({
             <Combo
               label={t('dlg.font.style')}
               testId="font-style"
-              width={120}
+              width={81}
               value={styleName}
               options={STYLES.map(([n]) => n)}
               onChange={(n) => {
@@ -330,7 +355,7 @@ export function FontDialog({
             <Combo
               label={t('dlg.font.size')}
               testId="font-points"
-              width={76}
+              width={72}
               value={sizeText}
               options={FONT_SIZES.map(String)}
               onChange={(s) => {
@@ -340,9 +365,9 @@ export function FontDialog({
               }}
             />
           </div>
-          <div className={own.columns} style={{ gap: 10 }}>
+          <div className={own.columns} style={{ gap: 11, paddingLeft: 20 }}>
             <DialogField text={t('dlg.font.color')} above>
-              <span style={{ width: 140, display: 'flex' }}>
+              <span style={{ width: 116, display: 'flex' }}>
                 <ColorDrop
                   testId="font-dialog-color"
                   label={accelText(t('dlg.font.color'))}
@@ -354,7 +379,7 @@ export function FontDialog({
             <DialogField text={t('dlg.font.underline')} above>
               <select
                 data-testid="font-underline"
-                style={{ width: 150 }}
+                style={{ width: 116 }}
                 value={a.underline}
                 onChange={(e) => adv({ underline: e.target.value })}
               >
@@ -367,7 +392,7 @@ export function FontDialog({
               </select>
             </DialogField>
             <DialogField text={t('dlg.font.underlineColor')} above>
-              <span style={{ width: 140, display: 'flex' }}>
+              <span style={{ width: 116, display: 'flex' }}>
                 <ColorDrop
                   testId="font-underline-color"
                   label={accelText(t('dlg.font.underlineColor'))}
@@ -410,7 +435,7 @@ export function FontDialog({
           {preview}
         </div>
       ) : (
-        <div role="tabpanel" className={own.page}>
+        <div role="tabpanel" className={own.page} style={{ minHeight: 402 }}>
           <DialogGroup title={t('dlg.font.charSpacing')}>
             <DialogField text={t('dlg.font.scale')} width={80}>
               <select

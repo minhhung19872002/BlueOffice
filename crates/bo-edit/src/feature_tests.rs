@@ -197,6 +197,7 @@ fn page_setup_forward_gutter_layout_and_multiple_pages() {
         column_space: 720,
         gutter: Some(360),
         v_align: Some(bo_model::PageVAlign::Center),
+        no_endnote: Some(true),
         start: Some(crate::SectionStart::OddPage),
         title_page: Some(true),
         even_and_odd: Some(true),
@@ -214,6 +215,7 @@ fn page_setup_forward_gutter_layout_and_multiple_pages() {
     assert_eq!(d.sections[0].layout, bo_model::SectionLayout::default());
     assert_eq!(d.sections[1].layout.gutter, Twips(360));
     assert_eq!(d.sections[1].layout.v_align, bo_model::PageVAlign::Center);
+    assert!(d.sections[1].layout.no_endnote);
     assert_eq!(d.sections[1].break_type, bo_model::SectionBreak::OddPage);
     assert!(d.sections[1].title_page && !d.sections[0].title_page);
     assert!(d.even_and_odd_headers && d.pages.mirror_margins);
@@ -223,6 +225,8 @@ fn page_setup_forward_gutter_layout_and_multiple_pages() {
         (shown.gutter, shown.v_align, shown.start),
         (360, "center", "oddPage")
     );
+    // Only a choice when the endnotes stand at the end of sections.
+    assert_eq!(shown.no_endnote, None);
     assert!(shown.title_page && shown.even_and_odd && shown.mirror_margins);
     assert!(!shown.gutter_top && !shown.two_on_one && !shown.book_fold);
     // One undo step takes it all back.

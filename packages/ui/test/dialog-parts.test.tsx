@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   accelText,
+  Dialog,
   DialogButton,
   DialogCheck,
   dialogKeyDown,
@@ -18,6 +19,19 @@ afterEach(cleanup);
 describe('dialog parts', () => {
   it('takes the access key out of a label', () => {
     expect(accelText('Li&ne spacing:')).toBe('Line spacing:');
+  });
+
+  it('the × of a dialog closes it and stays out of the Tab order', () => {
+    const change = vi.fn();
+    render(
+      <Dialog open onOpenChange={change} title="Name">
+        <input />
+      </Dialog>,
+    );
+    const close = screen.getByRole('button', { name: 'Close dialog' });
+    expect(close.tabIndex).toBe(-1);
+    fireEvent.click(close);
+    expect(change).toHaveBeenCalledWith(false);
   });
 
   it('reads and writes lengths with their unit', () => {

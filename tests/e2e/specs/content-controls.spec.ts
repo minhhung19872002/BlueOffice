@@ -9,7 +9,7 @@ test('inserts content controls and fills a check box, a list and a date', async 
   await page.goto('/doc');
   await page.getByTestId('new-document').click();
   await expect(page.getByTestId('caret')).toBeVisible();
-  await page.getByRole('tab', { name: 'Chèn' }).click();
+  await page.getByRole('tab', { name: 'Nhà phát triển' }).click();
   // A check box: the bar toggles it.
   await cmd(page, 'insert.control').click();
   await expect(page.getByTestId('control-dialog')).toBeVisible();
@@ -32,9 +32,9 @@ test('inserts content controls and fills a check box, a list and a date', async 
   await page.getByTestId('control-items').fill('Hợp đồng\nPhụ lục');
   await page.getByTestId('control-ok').click();
   await expect(page.getByTestId('control-kind-label')).toHaveText('Danh sách thả xuống');
-  await expect(page.getByTestId('status-words')).toHaveText('5 từ');
+  await expect(page.getByTestId('status-words')).toHaveText(/(^|\/ )5 từ$/);
   await page.getByTestId('control-choose').selectOption('Phụ lục');
-  await expect(page.getByTestId('status-words')).toHaveText('4 từ');
+  await expect(page.getByTestId('status-words')).toHaveText(/(^|\/ )4 từ$/);
   // A date picker.
   await page.keyboard.press('End');
   await page.keyboard.insertText(' ngày ');

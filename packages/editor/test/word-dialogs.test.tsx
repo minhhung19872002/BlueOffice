@@ -100,6 +100,47 @@ describe('Font dialog', () => {
   });
 });
 
+describe('previews', () => {
+  const at = (o: number) => ({ p: 3, o });
+  const run = vi.fn(async (c: EditCommand) => {
+    if (c.cmd === 'state')
+      return {
+        format: { font: 'Lora', themeFont: '+Body' },
+        selection: { anchor: at(9), focus: at(4) },
+      } as unknown as EditResult;
+    if (c.cmd === 'speechText')
+      return { speech: { paras: [{ p: 3, text: 'One words here' }] } } as unknown as EditResult;
+    if (c.cmd === 'design')
+      return { design: { bodyFont: 'Lora', headingFont: 'Inter' } } as unknown as EditResult;
+    return {} as EditResult;
+  });
+
+  it('the Font dialog shows the selected text in the theme font and says so', async () => {
+    wrap(<FontDialog run={run} fonts={[]} onClose={() => {}} />);
+    expect((await screen.findByTestId<HTMLInputElement>('font-name')).value).toBe('+Body');
+    await waitFor(() => expect(screen.getByTestId('font-preview').textContent).toBe('words'));
+    expect(screen.getByTestId('font-note').textContent).toMatch(/^Body font of the theme/);
+    type('font-name', '+Headings');
+    const text = screen.getByTestId('font-preview').firstElementChild as HTMLElement;
+    await waitFor(() => expect(text.style.fontFamily).toContain('Inter'));
+    fireEvent.click(screen.getByTestId('font-effects-ok'));
+    expect(run).toHaveBeenLastCalledWith({
+      cmd: 'formatText',
+      format: { kind: 'font', name: '+Headings' },
+    });
+  });
+
+  it('the Paragraph dialog shows the paragraph between its neighbours', async () => {
+    wrap(
+      <ParagraphDialog format={null} language="en-US" run={run} query={run} onClose={() => {}} />,
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId('para-preview').textContent).toContain('One words here'),
+    );
+    expect(screen.getByTestId('para-preview').textContent).toContain('Paragraph Before');
+  });
+});
+
 describe('Paragraph dialog', () => {
   const open = (language = 'en-US') => {
     const e = engine();
@@ -262,6 +303,33 @@ describe('Borders and Shading', () => {
       },
       { format: { kind: 'shading', hex: null, pattern: { val: 'pct20', color: null } } },
     ]);
+  });
+
+  it('a press on a side of the picture works like its button', async () => {
+    const { run, sent } = engine();
+    wrap(<ParagraphBordersDialog run={run} onClose={() => {}} />);
+    const picture = screen.getByTestId('edge-picture');
+    picture.getBoundingClientRect = () => new DOMRect(0, 0, 160, 120);
+    expect(screen.getByTestId('pb-edge-left').getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(picture, { clientX: 12, clientY: 40 });
+    expect(screen.getByTestId('pb-edge-left').getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(screen.getByTestId('paragraph-borders-ok'));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({ format: { kind: 'setBorders', left: null } });
+  });
+
+  it('a page border keeps a distance for each side', async () => {
+    const { run, sent } = engine();
+    wrap(<ParagraphBordersDialog run={run} initialTab="page" onClose={() => {}} />);
+    fireEvent.click(screen.getByTestId('borders-options'));
+    type('borders-space-bottom', '10');
+    fireEvent.click(screen.getByTestId('page-borders-options-ok'));
+    fireEvent.click(screen.getByTestId('page-borders-ok'));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({
+      cmd: 'setPageBorders',
+      borders: { space: 24, spaces: [24, 24, 10, 24] },
+    });
   });
 
   it('settings of a table', () => {

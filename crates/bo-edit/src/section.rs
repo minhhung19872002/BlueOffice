@@ -46,6 +46,9 @@ pub struct PageSetupSpec {
     /// §17.6.23 vAlign (unset = unchanged).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub v_align: Option<bo_model::PageVAlign>,
+    /// §17.11.16 noEndnote (unset = unchanged).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub no_endnote: Option<bool>,
     /// §17.6.22 type: how the section starts (unset = unchanged).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start: Option<SectionStart>,
@@ -535,6 +538,9 @@ impl Session {
                 }
                 if let Some(v) = spec.v_align {
                     new.layout.v_align = v;
+                }
+                if let Some(on) = spec.no_endnote {
+                    new.layout.no_endnote = on;
                 }
                 if let Some(t) = spec.title_page {
                     new.title_page = t;

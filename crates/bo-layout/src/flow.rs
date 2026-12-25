@@ -3424,8 +3424,13 @@ impl Flow {
                 self.balance_unequal_columns(ctx, si, start)?;
             }
             // §17.11.22 pos sectEnd: the section's endnotes at its end.
-            if doc.endnote_props(si).pos == Some(NotePos::SectEnd) {
-                let ids = crate::endnotes_in(&sec.blocks);
+            if prints_endnotes(doc, si) {
+                // With those of the sections before it that let theirs wait.
+                let from = (0..si).rev().find(|j| prints_endnotes(doc, *j));
+                let ids: Vec<i32> = (from.map_or(0, |j| j + 1)..=si)
+                    .filter(|k| doc.endnote_props(*k).pos == Some(NotePos::SectEnd))
+                    .flat_map(|k| crate::endnotes_in(&doc.sections[k].blocks))
+                    .collect();
                 self.place_endnotes(ctx, &ids)?;
             }
         }
@@ -3439,7 +3444,11 @@ impl Flow {
                 .sections
                 .iter()
                 .enumerate()
-                .filter(|(si, _)| doc.endnote_props(*si).pos == Some(NotePos::SectEnd))
+                .filter(|(si, _)| {
+                    // The last ones waiting go to the end of the document.
+                    doc.endnote_props(*si).pos == Some(NotePos::SectEnd)
+                        && (*si..doc.sections.len()).any(|j| prints_endnotes(doc, j))
+                })
                 .flat_map(|(_, s)| crate::endnotes_in(&s.blocks))
                 .collect();
             ctx.endnote_order
@@ -3675,6 +3684,12 @@ pub(crate) fn note_separator(ctx: &mut Ctx<'_>) -> Result<(f32, f32, f32), Layou
     let ascent = line.baseline - line.top;
     let h = pb.space_before + pb.height();
     Ok((h, pb.space_before + ascent * 0.74, pb.space_before))
+}
+
+/// Section `si` ends with endnotes: §17.11.22 pos sectEnd without §17.11.16 noEndnote.
+fn prints_endnotes(doc: &Document, si: usize) -> bool {
+    doc.endnote_props(si).pos == Some(NotePos::SectEnd)
+        && doc.sections.get(si).is_some_and(|s| !s.layout.no_endnote)
 }
 
 #[cfg(test)]

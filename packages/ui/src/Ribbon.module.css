@@ -592,6 +592,14 @@
   justify-content: center;
 }
 
+/* The arrows of menus too: both halves of a large button, the ▾ beside a small one. */
+:global([data-density='touch'])
+  :is(.groupItems button[aria-expanded], .button.splitTop, .collapsedTrigger) {
+  min-width: 40px;
+  min-height: 40px;
+  justify-content: center;
+}
+
 /* ---- Contextual tabs (CORE-UI-001): header label + accent band over their tabs. */
 .ribbon {
   position: relative;

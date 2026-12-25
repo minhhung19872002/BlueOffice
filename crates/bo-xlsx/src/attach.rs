@@ -6,6 +6,9 @@ use bo_opc::{Package, Relationship, TargetMode};
 
 use crate::chart_write::REL_DRAWING;
 
+/// The part of the sheet itself is not there; only its folder matters.
+const SHEET: &str = "/xl/worksheets/sheet.xml";
+
 /// Gives the sheet `sheet` the drawing `name`, one of `parts`. The parts (the drawing, its
 /// charts and pictures and their relationships) are kept as they are, and what the program
 /// shows is read from them.
@@ -13,8 +16,6 @@ pub fn attach_drawing(wb: &mut Workbook, sheet: usize, name: &str, parts: Vec<Op
     let Some(ws) = wb.sheets.get_mut(sheet) else {
         return;
     };
-    // The part of the sheet itself is not there; only its folder matters.
-    const SHEET: &str = "/xl/worksheets/sheet.xml";
     let id = "rIdDrawing1";
     let mut pkg = Package::new();
     for p in &parts {

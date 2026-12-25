@@ -217,7 +217,7 @@ fn series(out: &mut String, p: &ChartPlot, s: &ChartSeries, idx: usize, fmt: &Ch
         if let Some(w) = s.line_w.or(fmt.line_w) {
             let _ = write!(out, "<c:spPr><a:ln w=\"{w}\"><a:noFill/></a:ln></c:spPr>");
         }
-    } else if !pie && !(auto_series && s.line_w.is_none()) {
+    } else if !pie && (!auto_series || s.line_w.is_some()) {
         out.push_str(&cf::series_sp_pr_w(&color, fmt, line_like, s.line_w));
     }
     match (kind, &s.marker) {

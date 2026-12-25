@@ -35,6 +35,7 @@ pub mod extlink;
 pub mod formctl;
 pub mod group;
 pub mod hfpicture;
+mod notes;
 pub mod picture;
 mod pivot;
 pub mod pivot_write;

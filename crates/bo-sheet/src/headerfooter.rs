@@ -406,6 +406,63 @@ struct Piece {
     width: f64,
 }
 
+/// `runs` with line breaks where a line would be wider than `width`: after a space, or inside a
+/// word that is wider by itself.
+#[must_use]
+pub fn wrapped(
+    fonts: &mut FontManager,
+    runs: &[(HfFormat, String)],
+    base: &HfBase<'_>,
+    width: f64,
+) -> Vec<(HfFormat, String)> {
+    let mut out: Vec<(HfFormat, String)> = Vec::new();
+    let mut used = 0.0;
+    for (fmt, text) in runs {
+        let face = fonts
+            .resolve(
+                fmt.font.as_deref().unwrap_or(base.font),
+                fmt.bold,
+                fmt.italic,
+            )
+            .or_else(|| fonts.resolve(base.font, fmt.bold, fmt.italic));
+        let size = fmt.size.unwrap_or(base.size) * base.scale;
+        let mut done = String::new();
+        for (i, line) in text.split('\n').enumerate() {
+            if i > 0 {
+                done.push('\n');
+                used = 0.0;
+            }
+            let Some(face) = face else {
+                done.push_str(line);
+                continue;
+            };
+            for word in line.split_inclusive(' ') {
+                let w = shape(fonts, face, word.trim_end(), size).width;
+                if used > 0.0 && used + w > width {
+                    done.push('\n');
+                    used = 0.0;
+                }
+                if w <= width {
+                    done.push_str(word);
+                    used += shape(fonts, face, word, size).width;
+                    continue;
+                }
+                for c in word.chars() {
+                    let w = shape(fonts, face, c.encode_utf8(&mut [0; 4]), size).width;
+                    if used > 0.0 && used + w > width {
+                        done.push('\n');
+                        used = 0.0;
+                    }
+                    done.push(c);
+                    used += w;
+                }
+            }
+        }
+        out.push((fmt.clone(), done));
+    }
+    out
+}
+
 /// Total height of the drawn section (points), for footers anchored at their bottom.
 #[must_use]
 pub fn height(runs: &[(HfFormat, String)], base: &HfBase<'_>) -> f64 {

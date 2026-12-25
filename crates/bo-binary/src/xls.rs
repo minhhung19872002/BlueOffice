@@ -6,7 +6,7 @@
 
 use crate::bytes::{f64_at, latin1, slice, u16_at, u32_at, u8_at, utf16};
 use crate::sheet::{
-    builtin_format, error_text, rk_to_f64, Cell, CellValue, DefinedName, Workbook, Worksheet,
+    builtin_format, error_text, rk_to_f64, Cell, CellValue, DefinedName, Note, Workbook, Worksheet,
 };
 use crate::xls_formula::{builtin_name, formula_to_text, ptg_exp, FormulaCtx};
 use crate::{malformed, BinaryError, Cfb, Result};
@@ -44,6 +44,9 @@ const FORMULA: u16 = 0x0006;
 const STRING: u16 = 0x0207;
 const SHRFMLA: u16 = 0x04BC;
 const ARRAY: u16 = 0x0221;
+const NOTE: u16 = 0x001C;
+const OBJ: u16 = 0x005D;
+const TXO: u16 = 0x01B6;
 
 /// Read an `.xls` (BIFF8) workbook.
 pub fn read_xls(bytes: &[u8]) -> Result<Workbook> {
@@ -284,6 +287,7 @@ pub(crate) fn parse_workbook_stream(stream: &[u8]) -> Result<Workbook> {
             name: bs.name.clone(),
             hidden: bs.hidden,
             cells: Vec::new(),
+            notes: read_notes(stream, bs.pos as usize),
         };
         // A damaged sheet substream yields an empty sheet rather than failing the book.
         if let Ok(cells) = parse_sheet(stream, bs.pos as usize, &g, MAX_CELLS - total_cells) {
@@ -429,6 +433,72 @@ fn parse_lbl(d: &[u8]) -> Result<RawName> {
         rgce,
         rgcb,
     })
+}
+
+/// The notes of a sheet substream: §2.4.179 Note names the cell and the object, §2.4.329 TxO
+/// after the object's §2.4.181 Obj has the text. A damaged note is left out.
+fn read_notes(stream: &[u8], pos: usize) -> Vec<Note> {
+    let mut texts: HashMap<u16, String> = HashMap::new();
+    let mut notes: Vec<(u16, Note)> = Vec::new();
+    let mut object = None;
+    let mut depth = 0usize;
+    let mut it = records(stream, pos).peekable();
+    while let Some(rec) = it.next() {
+        let d = rec.data;
+        match rec.typ {
+            BOF => depth += 1,
+            EOF if depth <= 1 => break,
+            EOF => depth -= 1,
+            _ if depth != 1 => {}
+            // §2.5.143 FtCmo: ft (0x15), cb, ot (0x19: note), id.
+            OBJ => {
+                object = (u16_at(d, 0).ok() == Some(0x15) && u16_at(d, 4).ok() == Some(0x19))
+                    .then(|| u16_at(d, 6).ok())
+                    .flatten();
+            }
+            TXO => {
+                let cch = u16_at(d, 10).map_or(0, usize::from);
+                let mut segs = Vec::new();
+                while let Some(next) = it.next_if(|r| r.typ == CONTINUE) {
+                    segs.push(next.data);
+                }
+                // Each CONTINUE of the text begins with its flag byte.
+                let mut s = Segments {
+                    segs,
+                    si: 0,
+                    pos: 1,
+                };
+                let high = s.segs.first().and_then(|x| x.first()).map(|f| f & 1 != 0);
+                if let (Some(id), Some(high)) = (object.take(), high) {
+                    if let Ok(text) = s.chars(cch, high) {
+                        texts.insert(id, text.replace("\r\n", "\n").replace('\r', "\n"));
+                    }
+                }
+            }
+            NOTE => {
+                let read = || -> Result<(u16, Note)> {
+                    Ok((
+                        u16_at(d, 6)?,
+                        Note {
+                            row: u32::from(u16_at(d, 0)?),
+                            col: u32::from(u16_at(d, 2)?),
+                            visible: u16_at(d, 4)? & 0x0002 != 0,
+                            author: xl_unicode_string(d, 8)?.0,
+                            text: String::new(),
+                        },
+                    ))
+                };
+                notes.extend(read().ok());
+            }
+            _ => {}
+        }
+    }
+    (notes.into_iter())
+        .map(|(id, mut n)| {
+            n.text = texts.remove(&id).unwrap_or_default();
+            n
+        })
+        .collect()
 }
 
 /// A formula cell waiting for a SHRFMLA / ARRAY record.
@@ -825,6 +895,44 @@ pub(crate) mod tests {
         assert_eq!(wb.names[0].name, "Rate");
         assert_eq!(wb.names[0].formula.as_deref(), Some("Sheet2!$A$1"));
         assert_eq!(wb.sheets[1].cells[0].value, CellValue::Number(0.1));
+    }
+
+    #[test]
+    fn reads_the_notes_of_a_sheet() {
+        let mut s = bof(0x0010);
+        let obj = |ot: u16, id: u16| {
+            let mut d = vec![0x15, 0, 0x12, 0];
+            d.extend(ot.to_le_bytes());
+            d.extend(id.to_le_bytes());
+            d.extend([0; 14]);
+            rec(OBJ, &d)
+        };
+        let txo = |cch: u16| {
+            let mut d = vec![0; 10];
+            d.extend(cch.to_le_bytes());
+            d.extend([16, 0, 0, 0, 0, 0]);
+            rec(TXO, &d)
+        };
+        s.extend(obj(0x19, 7));
+        s.extend(txo(5));
+        // The text goes on in a second record with another width.
+        s.extend(rec(CONTINUE, b"\0Lan"));
+        s.extend(rec(CONTINUE, &[1, b'\n', 0, 0xD1, 0x1E]));
+        s.extend(rec(CONTINUE, &[0; 16]));
+        // The text of a box that is no note.
+        s.extend(obj(0x06, 8));
+        s.extend(txo(1));
+        s.extend(rec(CONTINUE, b"\0x"));
+        let mut note = vec![4, 0, 2, 0, 2, 0, 7, 0, 3, 0, 0];
+        note.extend(b"Lan");
+        s.extend(rec(NOTE, &note));
+        s.extend(rec(NOTE, &[1, 0]));
+        s.extend(rec(EOF, &[]));
+        let got = read_notes(&s, 0);
+        assert_eq!(got.len(), 1);
+        assert_eq!((got[0].row, got[0].col, got[0].visible), (4, 2, true));
+        assert_eq!(got[0].author, "Lan");
+        assert_eq!(got[0].text, "Lan\n\u{1ED1}");
     }
 
     #[test]

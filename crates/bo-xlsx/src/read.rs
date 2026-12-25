@@ -210,6 +210,11 @@ pub fn read_xlsx_with_limits(bytes: &[u8], limits: &Limits) -> Result<Workbook> 
             ws.slicers = crate::slicer::read_slicers(&pkg, &wb_path, target, &rels, &tables);
             ws.timelines = crate::timeline::read_timelines(&pkg, &wb_path, target, &rels);
             crate::draw_order::read(&pkg, target, &rels, &mut ws);
+            // Boxes of notes (the drawing stays verbatim in the package).
+            ws.note_shapes =
+                crate::notes::read_boxes(&mut ws.comments, &ws.rels, &ws.unknown, &|n| {
+                    pkg.part(n).map(|p| p.data.clone())
+                });
             // Form controls and ActiveX controls (the parts stay verbatim in the package).
             ws.form_controls = crate::formctl::file_controls(&ws.rels, &ws.unknown, &|n| {
                 pkg.part(n).map(|p| p.data.clone())
@@ -567,6 +572,7 @@ fn read_comments(data: &[u8], part: &str) -> Result<(Vec<String>, Vec<Comment>)>
                         cell,
                         author: authors.get(author_id).cloned().unwrap_or_default(),
                         text,
+                        note: None,
                     });
                 }
                 Ok(())

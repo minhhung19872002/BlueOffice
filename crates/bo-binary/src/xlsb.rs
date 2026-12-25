@@ -194,6 +194,7 @@ pub fn read_xlsb_package(pkg: &Package) -> Result<Workbook> {
             name,
             hidden,
             cells: Vec::new(),
+            notes: Vec::new(),
         };
         // Chart sheets and missing parts produce an empty sheet.
         if let Some(part) = target.as_deref().and_then(|t| pkg.part(t)) {

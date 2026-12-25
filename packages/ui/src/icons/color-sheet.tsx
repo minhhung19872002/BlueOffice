@@ -1497,6 +1497,14 @@ export const SHEET_COLOR_ICONS: Record<string, IconSpec> = {
       <path d="M11.5 6.5v7M8 10h7" stroke={GREEN} strokeWidth={2.2} />
     </>,
   ),
+  'sheet.review.newNote': icon(
+    'ColorNote',
+    <>
+      <path d="M3.5 4h17v12l-4.5 4.5H3.5z" fill="#ffe9a3" stroke={ORANGE} />
+      <path d="M20.5 16H16v4.5" stroke={ORANGE} />
+      <path d="M6.5 8.5h11M6.5 12h7" strokeWidth={1.8} />
+    </>,
+  ),
   'sheet.review.deleteComment': icon(
     'ColorDeleteComment',
     <>

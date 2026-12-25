@@ -38,7 +38,7 @@ pub use ppt::{read_ppt, PptDeck, PptSlide, PptText, TextKind};
 pub use ppt_draw::{
     preset_for, PptParagraph, PptPicture, PptPlaceholder, PptRichText, PptRun, PptShape,
 };
-pub use sheet::{Cell, CellValue, DefinedName, Workbook, Worksheet};
+pub use sheet::{Cell, CellValue, DefinedName, Note, Workbook, Worksheet};
 pub use vba::{
     has_macros, read_vba_from_file, read_vba_project, VbaModule, VbaModuleKind, VbaProject,
 };

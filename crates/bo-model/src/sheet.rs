@@ -24,6 +24,7 @@ mod cell_media;
 mod custom_view;
 mod draw_order;
 mod form_control;
+mod note;
 pub use cell_media::{
     CellImage, CellImageSource, ImageSizing, CALC_ORIGIN_DECORATIVE, CALC_ORIGIN_STANDALONE,
 };
@@ -32,6 +33,7 @@ pub use draw_order::{DrawingKind, DrawingMove, DrawingRef, OtherDrawing, DRAW_OR
 pub use form_control::{
     CheckState, ControlAnchor, ControlPlacement, FormControl, FormControlKind, SelType,
 };
+pub use note::NoteBox;
 
 /// Maximum number of rows in a worksheet (ECMA-376 Part 1, §18.3.1.73: `r` ≤ 1048576).
 pub const MAX_ROWS: u32 = 1_048_576;
@@ -423,6 +425,10 @@ pub struct Worksheet {
     pub hyperlinks: Vec<Hyperlink>,
     /// Comments / notes from the comments part (§18.7).
     pub comments: Vec<Comment>,
+    /// Numbers of the VML shapes the file has for `comments`: one whose note is deleted goes with
+    /// it, other shapes of the drawing stay.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub note_shapes: Vec<u32>,
     /// `authors` of the comments part in file order (§18.7.2), so author ids and
     /// unused authors survive a round trip. Authors missing here are appended on write.
     pub comment_authors: Vec<String>,
@@ -1012,6 +1018,9 @@ pub struct Comment {
     pub author: String,
     /// Comment text as rich text runs.
     pub text: Vec<TextRun>,
+    /// Its box over the cells; `None`: none in the file, or not placed yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<NoteBox>,
 }
 
 /// The scenarios of a worksheet (ECMA-376 Part 1, §18.3.1 `scenarios`, CT_Scenarios).

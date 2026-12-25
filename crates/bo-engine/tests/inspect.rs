@@ -657,6 +657,7 @@ fn sample_workbook() -> Workbook {
             text: "Check".into(),
             ..TextRun::default()
         }],
+        note: None,
     });
     ws.page_setup.odd_header = Some("&CConfidential".into());
     ws.set_a1("E1", CellValue::Text("https://example.com".into()));

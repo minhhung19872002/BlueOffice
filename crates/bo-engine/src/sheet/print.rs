@@ -443,7 +443,10 @@ fn print_areas(
             ),
         )
     });
-    for cr in frames.chain(shapes) {
+    // Notes that print as they are shown (measured: the pages reach their boxes).
+    let shown = attr(&ws.page_setup.attrs, "cellComments") == Some("asDisplayed");
+    let notes = super::notes_cmd::shown_cells(ws).filter(|_| shown);
+    for cr in frames.chain(shapes).chain(notes) {
         r = Some(match r {
             Some(u) => CellRange::new(
                 CellRef::new(u.first.row.min(cr.first.row), u.first.col.min(cr.first.col)),
@@ -984,6 +987,9 @@ impl SheetEngine {
                         m: [f(scale), 0.0, 0.0, f(scale), f(px), f(py)],
                     });
                     commands.append(&mut band.commands);
+                    if st.comments == CommentsMode::AsDisplayed {
+                        commands.extend(eng.notes_drawn(sheet, (sx, sy, w, h))?);
+                    }
                     commands.push(Command::PopTransform);
                     commands.push(Command::PopClip);
                     Ok(())

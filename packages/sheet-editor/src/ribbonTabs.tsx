@@ -647,6 +647,18 @@ function reviewTab(c: TabContext): RibbonTab {
         b.big('review.nextComment'),
         b.big('review.comments'),
       ]),
+      b.group('notes', [
+        b.big('review.newNote', {
+          menu: b.menu(
+            'review.newNote',
+            'review.deleteNote',
+            'review.prevNote',
+            'review.nextNote',
+            'review.showNote',
+            'review.showAllNotes',
+          ),
+        }),
+      ]),
       b.group('protect', [
         b.big(
           'review.protectSheet',

@@ -307,6 +307,7 @@ fn comments_at_end_page_and_pdf_page_count() {
                 text: "Kiểm tra lại".into(),
                 font: None,
             }],
+            note: None,
         });
     assert_eq!(e.print_pages(0).unwrap().len(), 1);
     run(

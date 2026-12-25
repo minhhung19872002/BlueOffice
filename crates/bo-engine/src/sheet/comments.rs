@@ -284,6 +284,7 @@ impl SheetEngine {
                         text: text.clone(),
                         font: None,
                     }],
+                    note: None,
                 });
             }
             Ok(id)

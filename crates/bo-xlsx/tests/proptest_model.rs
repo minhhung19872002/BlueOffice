@@ -150,6 +150,7 @@ fn sheet(idx: usize) -> impl Strategy<Value = Worksheet> {
                             font: None,
                         }]
                     },
+                    note: None,
                 });
             }
             ws.hyperlinks.push(Hyperlink {

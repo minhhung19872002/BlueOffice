@@ -11,7 +11,7 @@
 //! references are not rewritten here (see [`crate::calc`]).
 
 use crate::calc::{FormulaAdjuster, NoFormulas};
-use bo_model::sheet::{Cell, CellRange, CellValue, Workbook, Worksheet};
+use bo_model::sheet::{Cell, CellRange, CellRef, CellValue, Workbook, Worksheet};
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
@@ -733,6 +733,13 @@ fn translate(cell: &mut Cell, dr: i64, dc: i64, adj: Option<&dyn FormulaAdjuster
     }
 }
 
+/// Where the line `at` goes when line `start + n` receives line `start + perm[n]`.
+fn place_after(perm: &[u32], start: u32, at: u32) -> Option<u32> {
+    let from = at.checked_sub(start)?;
+    let n = perm.iter().position(|p| *p == from)?;
+    Some(start + u32::try_from(n).ok()?)
+}
+
 /// Move the cells of rows `start..` inside `range`'s columns so that row
 /// `start + n` receives the cells of row `start + perm[n]`. The rows are cut out of
 /// the map once and rebuilt in order (no per-cell tree removal / insertion).
@@ -743,6 +750,14 @@ fn move_rows(
     perm: &[u32],
     adj: Option<&dyn FormulaAdjuster>,
 ) {
+    // Notes go with their cells.
+    for c in &mut ws.comments {
+        if (range.first.col..=range.last.col).contains(&c.cell.col) {
+            if let Some(n) = place_after(perm, start, c.cell.row) {
+                c.move_to(CellRef::new(n, c.cell.col));
+            }
+        }
+    }
     let end = start + (perm.len() as u32 - 1);
     let (c0, c1) = (range.first.col, range.last.col);
     let mid = ws.cells.split_off(&(start, 0));
@@ -803,6 +818,13 @@ fn move_columns(
     perm: &[u32],
     adj: &dyn FormulaAdjuster,
 ) {
+    for c in &mut ws.comments {
+        if (range.first.row..=range.last.row).contains(&c.cell.row) {
+            if let Some(n) = place_after(perm, start, c.cell.col) {
+                c.move_to(CellRef::new(c.cell.row, n));
+            }
+        }
+    }
     let mut lines: Vec<Vec<(u32, Cell)>> = (0..perm.len() as u32)
         .map(|i| {
             (range.first.row..=range.last.row)

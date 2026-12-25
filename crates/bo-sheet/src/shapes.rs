@@ -24,7 +24,8 @@ fn emu(pt: f64) -> i64 {
 }
 
 /// Point of the sheet a marker is at; an offset never leaves its cell (§20.5.2.15 from).
-fn marker(geom: &SheetGeometry, c: CellRef, off: (i64, i64)) -> (f64, f64) {
+#[must_use]
+pub fn marker(geom: &SheetGeometry, c: CellRef, off: (i64, i64)) -> (f64, f64) {
     (
         geom.col_x(c.col) + pt(off.0).clamp(0.0, geom.col_width(c.col).max(0.0)),
         geom.row_y(c.row) + pt(off.1).clamp(0.0, geom.row_height(c.row).max(0.0)),

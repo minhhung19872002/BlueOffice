@@ -466,7 +466,13 @@
       "pvtStyle5": "Kiểu 6",
       "pvtStyle6": "Kiểu 7",
       "pvtExpand": "Mở rộng trường",
-      "pvtCollapse": "Thu gọn trường"
+      "pvtCollapse": "Thu gọn trường",
+      "newNote": "Ghi chú mới",
+      "deleteNote": "Xoá ghi chú",
+      "showNote": "Hiện/ẩn ghi chú",
+      "showAllNotes": "Hiện mọi ghi chú",
+      "prevNote": "Ghi chú trước",
+      "nextNote": "Ghi chú sau"
     },
     "addins": {
       "manage": "Quản lý add-in"
@@ -18985,7 +18991,8 @@
       "chartLocation": "Vị trí",
       "arrange": "Sắp xếp",
       "help": "Trợ giúp",
-      "insertShapes": "Chèn hình"
+      "insertShapes": "Chèn hình",
+      "notes": "Ghi chú"
     },
     "cmd": {
       "insert": {
@@ -19212,7 +19219,13 @@
         "newComment": "Bình luận mới",
         "deleteComment": "Xoá bình luận",
         "prevComment": "Bình luận trước",
-        "nextComment": "Bình luận sau"
+        "nextComment": "Bình luận sau",
+        "newNote": "Ghi chú mới",
+        "deleteNote": "Xoá ghi chú",
+        "showNote": "Hiện/ẩn ghi chú",
+        "showAllNotes": "Hiện mọi ghi chú",
+        "prevNote": "Ghi chú trước",
+        "nextNote": "Ghi chú sau"
       },
       "format": {
         "lockCell": "Khoá ô",
@@ -21326,5 +21339,10 @@
     "currentFolder": "Thư mục hiện tại",
     "recentFolders": "Thư mục gần đây",
     "browse": "Duyệt"
+  },
+  "sheetNotes": {
+    "of": "Ghi chú của {{cell}}",
+    "keys": "Alt+phím mũi tên để di chuyển, Alt+Shift+phím mũi tên để đổi cỡ, Esc để kết thúc",
+    "none": "Sổ làm việc này chưa có ghi chú nào"
   }
 }

@@ -36,6 +36,23 @@ pub struct Worksheet {
     pub hidden: bool,
     /// Cells in file order (row-major in practice).
     pub cells: Vec<Cell>,
+    /// Notes of cells ([MS-XLS] §2.4.179 Note).
+    pub notes: Vec<Note>,
+}
+
+/// A note of a cell.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Note {
+    /// 0-based row.
+    pub row: u32,
+    /// 0-based column.
+    pub col: u32,
+    /// Who wrote it.
+    pub author: String,
+    /// Its text, lines ended by `\n`.
+    pub text: String,
+    /// Always shown.
+    pub visible: bool,
 }
 
 impl Worksheet {

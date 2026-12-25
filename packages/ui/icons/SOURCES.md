@@ -593,6 +593,7 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `sheet.review.comments` | Bluestar — tự vẽ (`custom.tsx` ColorShowComments) |
 | `sheet.review.deleteComment` | Bluestar — tự vẽ (`custom.tsx` ColorDeleteComment) |
 | `sheet.review.newComment` | Bluestar — tự vẽ (`custom.tsx` ColorNewComment) |
+| `sheet.review.newNote` | Bluestar — tự vẽ (`custom.tsx` ColorNote) |
 | `sheet.review.nextComment` | Bluestar — tự vẽ (`custom.tsx` ColorNextComment) |
 | `sheet.review.prevComment` | Bluestar — tự vẽ (`custom.tsx` ColorPrevComment) |
 | `sheet.review.protectWorkbook` | Bluestar — tự vẽ (`custom.tsx` ColorProtectWorkbook) |

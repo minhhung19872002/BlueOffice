@@ -42,6 +42,7 @@ mod links_cmd;
 mod look_cmd;
 pub mod model_cmd;
 mod names_cmd;
+mod notes_cmd;
 mod ods_cond;
 mod ole_cmd;
 mod paste_arith;
@@ -846,6 +847,21 @@ fn from_legacy(src: &bo_binary::Workbook) -> Workbook {
             });
             ws.cells.insert((c.row, c.col), cell);
         }
+        ws.comments = (ls.notes.iter())
+            .map(|n| {
+                let cell = CellRef::new(n.row, n.col);
+                bo_model::sheet::Comment {
+                    cell,
+                    author: n.author.clone(),
+                    text: notes_cmd::new_runs(&n.text, &n.author),
+                    note: Some(bo_model::sheet::NoteBox {
+                        visible: n.visible,
+                        ..bo_model::sheet::NoteBox::beside(cell)
+                    }),
+                }
+            })
+            .collect();
+        ws.comments.sort_by_key(|c| (c.cell.row, c.cell.col));
         wb.sheets.push(ws);
     }
     if wb.sheets.is_empty() {
@@ -986,6 +1002,7 @@ fn from_ods(src: &bo_odf::SpreadsheetDoc) -> Workbook {
         pictures_from_ods(src, os, &wb, &mut ws, &mut picture_no);
         charts_from_ods(os, &wb, &mut ws);
         shapes_from_ods(os, &wb, &mut ws, &mut picture_no);
+        notes_cmd::from_ods(os, &wb, &mut ws);
         validations_from_ods(src, os, &mut ws);
         if let Some(p) = &os.page {
             page_from_ods(p, &mut ws);
@@ -3395,16 +3412,6 @@ fn ods_axes_to_sheet(os: &bo_odf::Sheet, ws: &mut Worksheet) {
         }
     }
     outline_from_ods(os, ws);
-    // §14.1 office:annotation → §18.7.3 comment.
-    ws.comments
-        .extend(os.comments.iter().map(|n| bo_model::sheet::Comment {
-            cell: CellRef::new(n.row, n.col),
-            author: n.author.clone(),
-            text: vec![bo_model::sheet::TextRun {
-                text: n.text.clone(),
-                font: None,
-            }],
-        }));
     if os.hidden {
         ws.state = bo_model::sheet::SheetState::Hidden;
     }
@@ -3504,16 +3511,6 @@ fn sheet_axes_to_ods(wb: &Workbook, ws: &Worksheet, out: &mut bo_odf::Sheet) {
             }),
         }
     }
-    out.comments = ws
-        .comments
-        .iter()
-        .map(|c| bo_odf::CellComment {
-            row: c.cell.row,
-            col: c.cell.col,
-            author: c.author.clone(),
-            text: c.text.iter().map(|r| r.text.as_str()).collect(),
-        })
-        .collect();
     out.hidden = ws.state != bo_model::sheet::SheetState::Visible;
     // §18.3.1.66 pane with state="frozen": xSplit columns, ySplit rows.
     out.freeze = ws
@@ -3571,6 +3568,7 @@ pub fn workbook_to_ods(wb: &Workbook, locale: &Locale) -> bo_odf::SpreadsheetDoc
         sheet_axes_to_ods(wb, ws, &mut sheet);
         pictures_to_ods(wb, si, &mut doc, &mut sheet);
         charts_to_ods(wb, si, &mut sheet);
+        notes_cmd::to_ods(wb, ws, &mut sheet);
         shapes_to_ods(wb, si, &mut sheet);
         validations_to_ods(si, ws, &mut doc, &mut sheet);
         sheet.page = page_to_ods(ws);

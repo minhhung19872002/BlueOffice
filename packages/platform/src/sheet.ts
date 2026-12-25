@@ -80,6 +80,33 @@ export interface SheetThreadInfo {
   comments: import('./people').ThreadCommentInfo[];
 }
 
+/** A note of a cell (§18.7.3 `comment`): the old kind, without replies. */
+export interface SheetNote {
+  row: number;
+  col: number;
+  /** A1 reference. */
+  cell: string;
+  author: string;
+  text: string;
+  runs: {
+    text: string;
+    font?: string | null;
+    size?: number | null;
+    bold?: boolean;
+    italic?: boolean;
+    strike?: boolean;
+    underline?: boolean;
+    color?: string | null;
+  }[];
+  /** Always shown, not only under the pointer. */
+  visible: boolean;
+  /** `#RRGGBB`; none: the colour of notes. */
+  fill: string | null;
+  /** Its box and its cell on the drawn grid (points), when a view was given and they are on it. */
+  rect?: { x: number; y: number; w: number; h: number } | null;
+  at?: { x: number; y: number; w: number; h: number } | null;
+}
+
 export interface WorkbookInfo {
   name: string;
   sheets: SheetSummary[];
@@ -890,6 +917,22 @@ export type SheetCommand =
   | { cmd: 'convertLegacyText' }
   /** Threaded comments of a sheet ([MS-XLSX] threaded comments) → `SheetThreadInfo[]`. */
   | { cmd: 'comments'; sheet: number }
+  /** Notes of a sheet in cell order → `SheetNote[]`. */
+  | { cmd: 'notes'; sheet: number; view?: Omit<SheetView, 'sheet'> }
+  /** Writes the note of a cell, a new one where there is none. */
+  | { cmd: 'setNote'; sheet: number; row: number; col: number; text: string; author?: string }
+  | { cmd: 'deleteNotes'; sheet: number; ranges: SheetRange[] }
+  /** Shows notes always, or only under the pointer: that of `at` (row, column), else all. */
+  | { cmd: 'showNotes'; sheet: number; at?: [number, number]; visible: boolean }
+  /** Moves (`by`) and resizes (`size`) the box of a note by points. */
+  | {
+      cmd: 'moveNote';
+      sheet: number;
+      row: number;
+      col: number;
+      by: [number, number];
+      size: [number, number];
+    }
   /** New thread on a cell, or a reply to thread `parent` → `{ id }`. */
   | {
       cmd: 'addComment';

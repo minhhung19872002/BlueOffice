@@ -466,7 +466,13 @@
       "pvtStyle5": "Style 6",
       "pvtStyle6": "Style 7",
       "pvtExpand": "Expand Field",
-      "pvtCollapse": "Collapse Field"
+      "pvtCollapse": "Collapse Field",
+      "newNote": "New Note",
+      "deleteNote": "Delete Note",
+      "showNote": "Show/Hide Note",
+      "showAllNotes": "Show All Notes",
+      "prevNote": "Previous Note",
+      "nextNote": "Next Note"
     },
     "addins": {
       "manage": "Manage add-ins"
@@ -18985,7 +18991,8 @@
       "chartLocation": "Location",
       "arrange": "Arrange",
       "help": "Help",
-      "insertShapes": "Insert Shapes"
+      "insertShapes": "Insert Shapes",
+      "notes": "Notes"
     },
     "cmd": {
       "insert": {
@@ -19212,7 +19219,13 @@
         "newComment": "New Comment",
         "deleteComment": "Delete Comment",
         "prevComment": "Previous Comment",
-        "nextComment": "Next Comment"
+        "nextComment": "Next Comment",
+        "newNote": "New Note",
+        "deleteNote": "Delete Note",
+        "showNote": "Show/Hide Note",
+        "showAllNotes": "Show All Notes",
+        "prevNote": "Previous Note",
+        "nextNote": "Next Note"
       },
       "format": {
         "lockCell": "Lock Cell",
@@ -21326,5 +21339,10 @@
     "currentFolder": "Current Folder",
     "recentFolders": "Recent Folders",
     "browse": "Browse"
+  },
+  "sheetNotes": {
+    "of": "Note of {{cell}}",
+    "keys": "Alt+arrow keys move the note, Alt+Shift+arrow keys change its size, Esc ends",
+    "none": "There are no notes in this workbook"
   }
 }

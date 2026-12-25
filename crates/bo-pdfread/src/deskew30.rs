@@ -56,6 +56,52 @@ fn dark_points(img: &Image, m: [f32; 6]) -> Option<(Vec<(f32, f32)>, f32)> {
     ))
 }
 
+/// The colour of the paper round the edges of `img`: the median of the light samples of a band
+/// along its sides, where the corners that a turned page leaves empty lie (round 31).
+fn paper_colour(img: &Image) -> Option<[u8; 3]> {
+    let step = img.width.div_ceil(ACROSS).max(1);
+    let (cols, rows) = (img.width / step, img.height / step);
+    let (bc, br) = ((cols / 12).max(1), (rows / 12).max(1));
+    let mut light: [Vec<u8>; 3] = Default::default();
+    let mut histogram = [0u64; 256];
+    let mut band = Vec::new();
+    for r in 0..rows {
+        for c in 0..cols {
+            if c >= bc && c < cols - bc && r >= br && r < rows - br {
+                continue;
+            }
+            let i = (r * step) as usize * img.width as usize + (c * step) as usize;
+            let p = img.pixels.get(i * 4..i * 4 + 4)?;
+            // Premultiplied: what shows through is white paper.
+            let through = 255 - p[3];
+            let p = [0, 1, 2].map(|k| p[k].saturating_add(through));
+            let grey = (u32::from(p[0]) * 77 + u32::from(p[1]) * 151 + u32::from(p[2]) * 28) >> 8;
+            let grey = u8::try_from(grey).unwrap_or(255);
+            histogram[usize::from(grey)] += 1;
+            band.push((grey, p));
+        }
+    }
+    let first = band.first()?.0;
+    // One shade all round is the paper itself.
+    let limit = if band.iter().all(|(g, _)| *g == first) {
+        first
+    } else {
+        otsu(&histogram)
+    };
+    for (_, p) in band.iter().filter(|(g, _)| *g >= limit) {
+        for (list, v) in light.iter_mut().zip(p) {
+            list.push(*v);
+        }
+    }
+    let mid = light[0].len() / 2;
+    let mut out = [255; 3];
+    for (o, list) in out.iter_mut().zip(&mut light) {
+        list.sort_unstable();
+        *o = *list.get(mid)?;
+    }
+    Some(out)
+}
+
 /// The grey level that divides ink and paper best (Otsu's method).
 fn otsu(histogram: &[u64; 256]) -> u8 {
     let total: u64 = histogram.iter().sum();
@@ -133,9 +179,9 @@ fn lean(img: &Image, m: [f32; 6]) -> Option<f32> {
 }
 
 impl PdfDocument {
-    /// The lean of scanned page `i` in degrees clockwise: a page covered by one
-    /// picture that stands upright or on a side.
-    fn page_lean(&mut self, i: usize) -> Option<f32> {
+    /// The lean of scanned page `i` in degrees clockwise and the colour of its paper: a page
+    /// covered by one picture that stands upright or on a side.
+    fn page_lean(&mut self, i: usize) -> Option<(f32, [u8; 3])> {
         let (pw, ph) = self.pages.get(i).map(|p| (p.width, p.height))?;
         let page = self.render(i, RenderOptions::default()).ok()?;
         let mut on = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
@@ -150,7 +196,8 @@ impl PdfDocument {
                     let straight = (m[1].abs() < 0.01 && m[2].abs() < 0.01)
                         || (m[0].abs() < 0.01 && m[3].abs() < 0.01);
                     if straight && (m[0] * m[3] - m[1] * m[2]).abs() > 0.6 * pw * ph {
-                        return lean(page.images.get(image)?, m);
+                        let img = page.images.get(image)?;
+                        return Some((lean(img, m)?, paper_colour(img).unwrap_or([255; 3])));
                     }
                 }
                 _ => {}
@@ -161,11 +208,11 @@ impl PdfDocument {
 
     /// Straighten scanned page `i` (inside the open step); whether it leaned.
     pub(crate) fn deskew_page(&mut self, i: usize) -> Result<bool, String> {
-        let Some(a) = self.page_lean(i).filter(|a| a.abs() >= LEAST) else {
+        let Some((a, paper)) = self.page_lean(i).filter(|(a, _)| a.abs() >= LEAST) else {
             return Ok(false);
         };
         let p = self.pages.get(i).ok_or("no such page")?;
-        let base = page_matrix(p.crop, p.rotate);
+        let (crop, base) = (p.crop, page_matrix(p.crop, p.rotate));
         let (cx, cy) = (p.width / 2.0, p.height / 2.0);
         // Back by the lean about the middle, in the page as shown (y down).
         let (s, c) = (-a).to_radians().sin_cos();
@@ -175,7 +222,19 @@ impl PdfDocument {
         );
         let m = mul(mul(base, turn), invert(base).ok_or("page matrix")?);
         let (id, content) = self.page_stream(i)?;
-        let mut new = String::from("q ");
+        // The corners the turned picture no longer covers take the colour of its paper.
+        let mut new = String::new();
+        if paper != [255; 3] {
+            let [r, g, b] = paper.map(|v| f32::from(v) / 255.0);
+            let [x0, y0, x1, y1] = crop;
+            let _ = writeln!(
+                new,
+                "q {r:.4} {g:.4} {b:.4} rg {x0} {y0} {} {} re f Q",
+                x1 - x0,
+                y1 - y0
+            );
+        }
+        new.push_str("q ");
         for v in m {
             let _ = write!(new, "{v:.6} ");
         }
@@ -260,6 +319,24 @@ mod tests {
     }
 
     #[test]
+    fn the_paper_of_a_yellowed_sheet_is_found_beside_shadows() {
+        let mut img = sheet(2.0);
+        let w = img.width as usize;
+        for (i, p) in img.pixels.chunks_exact_mut(4).enumerate() {
+            let (x, y) = (i % w, i / w);
+            if x < 14 || y < 10 {
+                // The scanner's shadow along two sides.
+                p.copy_from_slice(&[25, 25, 28, 255]);
+            } else if p[0] == 240 {
+                p.copy_from_slice(&[244, 236, 214, 255]);
+            }
+        }
+        assert_eq!(paper_colour(&img), Some([244, 236, 214]));
+        img.pixels.fill(255);
+        assert_eq!(paper_colour(&img), Some([255; 3]));
+    }
+
+    #[test]
     fn a_leaning_page_is_straightened_once() {
         let img = sheet(2.5);
         let raw: Vec<u8> = img.pixels.chunks_exact(4).map(|p| p[0]).collect();
@@ -280,8 +357,9 @@ mod tests {
         let objs: Vec<&str> = objs.iter().map(String::as_str).collect();
         let bytes = crate::tests::build_pdf(&objs);
         let mut d = PdfDocument::open(bytes, crate::standard_fonts()).expect("opens");
-        let a = d.page_lean(0).expect("leans");
+        let (a, paper) = d.page_lean(0).expect("leans");
         assert!((a - 2.5).abs() < 0.08, "{a}");
+        assert_eq!(paper, [240; 3]);
         let jpeg = |_: &[u8], _: u32, _: u32, _: u8| None;
         let o = crate::Optimize10 {
             deskew: true,
@@ -298,6 +376,19 @@ mod tests {
             Command::PushTransform { m } => Some(m[1].atan2(m[0]).to_degrees()),
             _ => None,
         });
+        // Below the picture the page has the colour of its paper, not white.
+        let first = page.list.commands.first();
+        let grey = bo_render::Rgba(240, 240, 240, 255);
+        match first {
+            Some(Command::FillRect { x, y, w, h, color }) => {
+                assert_eq!((*x, *y, *w, *h), (0.0, 0.0, 480.0, 600.0));
+                assert_eq!(*color, grey);
+            }
+            Some(Command::Path { fill, .. }) => {
+                assert_eq!(*fill, Some(bo_render::Paint::Solid { color: grey }));
+            }
+            other => panic!("{other:?}"),
+        }
         // Clockwise degrees: back by the lean.
         let turned = turned.expect("picture");
         assert!((turned + a).abs() < 0.05, "{turned}");

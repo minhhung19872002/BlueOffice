@@ -20,6 +20,12 @@ $C stop api worker
 $C exec -T postgres pg_dump -U blueoffice -d blueoffice -Fc > /backup/blueoffice/$TS/blueoffice.dump
 $C exec -T postgres pg_dump -U blueoffice -d keycloak -Fc > /backup/blueoffice/$TS/keycloak.dump   # nếu dùng profile sso
 
+# Đọc lại trọn tệp vừa ghi: tệp có thể cụt đoạn cuối dù lệnh trên trả mã 0. Lỗi ở đây thì chạy lại pg_dump.
+# (`pg_restore --list` không đủ: mục lục nằm ở đầu tệp nên tệp cụt vẫn qua.)
+for f in /backup/blueoffice/$TS/*.dump; do
+  $C exec -T postgres pg_restore -f /dev/null < "$f" || echo "HỎNG: $f — sao lưu lại trước khi đi tiếp"
+done
+
 # 3. MinIO (sao chép volume; hoặc dùng `mc mirror` sang MinIO/S3 khác)
 docker run --rm -v blueoffice_minio-data:/data:ro -v /backup/blueoffice/$TS:/out alpine \
   tar -czf /out/minio-data.tar.gz -C /data .

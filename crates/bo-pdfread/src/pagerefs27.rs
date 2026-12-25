@@ -855,6 +855,9 @@ impl<'a> Patch<'a> {
                 .map(|_| *r)
         };
         let (owner, mut kids, add) = match (whole(self, &kids), whole(self, add)) {
+            (Some(doc), _) if self.dict(doc).is_some_and(|d| self.kids(d).is_empty()) => {
+                (doc, Vec::new(), self.in_document(add, 0))
+            }
             (Some(doc), Some(other)) => {
                 let list = |s: &Self, id| s.dict(id).map(|d| s.kids(d)).unwrap_or_default();
                 let (own, more) = (list(self, doc), list(self, other));
@@ -1043,11 +1046,11 @@ impl<'a> Patch<'a> {
     /// Take in what pages of another file brought with them (`c`, see [`carrier`]).
     pub(crate) fn merge(&mut self, c: &Dictionary, order: &[ObjectId], at: usize) {
         self.merge_form(c);
-        if let Some(tree) = self
+        let tree = self
             .root()
             .and_then(|r| self.dict(r))
-            .and_then(|d| reference(d, b"StructTreeRoot"))
-        {
+            .and_then(|d| reference(d, b"StructTreeRoot"));
+        if let Some(tree) = tree.or_else(|| self.tree_for(c)) {
             self.merge_tags(c, tree, order, at);
         }
         self.merge_names(c);
@@ -1253,8 +1256,14 @@ fn empty_numbers() -> Dictionary {
 /// Get `other` ready for its pages `chosen` to be put into `own`: everything of the other pages
 /// is taken out, names already used in `own` are changed (also in the links that use them),
 /// parent tree keys move past the ones in use. The result holds what [`Patch::merge`] takes in;
-/// it is one of `other`'s objects, so renumbering reaches it.
-pub(crate) fn carrier(other: &mut Document, chosen: &[ObjectId], own: &Document) -> ObjectId {
+/// it is one of `other`'s objects, so renumbering reaches it. A `whole` file brings its
+/// bookmarks and attached files.
+pub(crate) fn carrier(
+    other: &mut Document,
+    chosen: &[ObjectId],
+    own: &Document,
+    whole: bool,
+) -> ObjectId {
     let keep: HashSet<ObjectId> = chosen.iter().copied().collect();
     let gone: HashSet<ObjectId> = other
         .get_pages()
@@ -1335,13 +1344,16 @@ pub(crate) fn carrier(other: &mut Document, chosen: &[ObjectId], own: &Document)
             }
         }
     }
+    if whole {
+        patch.carry_file(&mut c, &new_name);
+    }
     // Parent tree keys above the ones in use.
     let base = mine
         .root()
         .and_then(|r| mine.dict(r))
         .and_then(|c| reference(c, b"StructTreeRoot"))
         .and_then(|t| mine.dict(t))
-        .map_or(0, |t| mine.next_key(t));
+        .map_or_else(|| mine.stray_key(), |t| mine.next_key(t));
     let id = patch.add(Object::Dictionary(c));
     let changed = patch.finish();
     apply(other, changed);
@@ -1457,6 +1469,11 @@ impl PdfDocument {
         doc
     }
 }
+
+#[path = "insertfile28.rs"]
+mod insertfile28;
+#[path = "portfolio28.rs"]
+mod portfolio28;
 
 #[cfg(test)]
 #[path = "pagerefs27_tests.rs"]

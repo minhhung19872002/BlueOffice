@@ -398,7 +398,7 @@ impl PdfDocument {
     }
 
     /// A file specification with `bytes` embedded (§7.11.4).
-    fn embedded_file(&mut self, name: &str, bytes: &[u8]) -> Dictionary {
+    pub(crate) fn embedded_file(&mut self, name: &str, bytes: &[u8]) -> Dictionary {
         let mut ef_stream = Dictionary::new();
         ef_stream.set("Type", Object::Name(b"EmbeddedFile".to_vec()));
         let mut params = Dictionary::new();

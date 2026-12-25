@@ -39,7 +39,14 @@ pub(crate) struct Look {
     pub rounded: bool,
     /// Axis line width in points (`None` = the renderer's).
     pub axis_w: Option<f64>,
-    /// The reference's automatic formatting and margins ([`Look::use_classic`]).
+    /// The axis lines have no colour of their own.
+    pub axis_auto: bool,
+    /// Width of the chart area's border in points: a border of the file's own (§21.2.2.29 spPr ln,
+    /// written 9525 EMU) is 0.75 pt, as the reference draws the default chart's `#D9D9D9` frame
+    /// (r13-23).
+    pub frame_w: f64,
+    /// The reference's margins in documents and on sheets ([`super::classic_legend`],
+    /// `draw_xy_plain`), for charts without formatting.
     pub classic: bool,
     /// The automatic layout of a chart on a slide or a page ([`super::auto_layout`]).
     pub page: bool,
@@ -79,28 +86,71 @@ impl Look {
             labels: f.data_labels.clone().filter(DataLabels::any),
             rounded: f.rounded,
             axis_w: None,
+            axis_auto: f.axis_line.is_none(),
+            frame_w: 0.75,
             classic: false,
             page: false,
         }
     }
 
-    /// A chart part without formatting of its own (`ChartFormat::classic`) as the reference word
-    /// processor draws it (black-box, PDF export of office-22: text and lines `0 G`, gridlines and
-    /// axis lines `0.5 w`, chart border `0.537 G` 0.5 pt), with its margins
-    /// ([`super::classic_legend`], `draw_xy_plain`).
-    pub(crate) fn use_classic(&mut self, f: &ChartFormat) {
+    /// The automatic look of each part the chart says nothing about, whatever its other parts are
+    /// (black-box: exports of one chart with none, one or another of its parts formatted, from the
+    /// three reference applications): black text, gridlines and axis lines, 0.5 pt in documents and
+    /// on sheets (`framed`), 0.75 pt on slides; a white area in a `#898989` frame, on slides neither.
+    pub(crate) fn automatic(&mut self, f: &ChartFormat, framed: bool) {
         const BLACK: Rgba = Rgba(0, 0, 0, 255);
-        self.classic = true;
+        const WHITE: Rgba = Rgba(255, 255, 255, 255);
+        let line = if framed { 0.5 } else { 0.75 };
         // Lines 2.25 pt (28 575 EMU, `2.25 w` in the reference's export).
         if f.line_w.is_none() {
             self.line_w = 2.25;
         }
         self.text.get_or_insert(BLACK);
+        if self.grid.is_none() {
+            self.grid_w.get_or_insert(line);
+        }
         self.grid.get_or_insert(BLACK);
-        self.grid_w.get_or_insert(0.5);
+        if self.axis.is_none() {
+            self.axis_w = Some(line);
+        }
+        self.axis_auto = self.axis.is_none();
         self.axis.get_or_insert(BLACK);
-        self.axis_w = Some(0.5);
-        self.chart_line.get_or_insert(Rgba(0x89, 0x89, 0x89, 255));
+        if framed {
+            if !f.chart_no_line && self.chart_line.is_none() {
+                self.chart_line = Some(Rgba(0x89, 0x89, 0x89, 255));
+                self.frame_w = 0.5;
+            }
+            if !f.chart_no_fill {
+                self.chart_fill.get_or_insert(WHITE);
+            }
+            if f.plot_auto {
+                self.plot_fill
+                    .get_or_insert(self.chart_fill.map_or(Rgba(0, 0, 0, 0), |_| WHITE));
+            }
+        }
+    }
+
+    /// The parts an extended chart ([MS-ODRAWXML] chartex: waterfall, funnel, treemap…) of `h`
+    /// points says nothing about: a white area in a light frame in documents and on sheets, 9 pt
+    /// text there, by the height of the chart on slides.
+    pub(crate) fn extended(&mut self, f: &ChartFormat, framed: bool, h: f64) {
+        if framed {
+            if !f.chart_no_fill {
+                self.chart_fill.get_or_insert(Rgba(255, 255, 255, 255));
+            }
+            if !f.chart_no_line && self.chart_line.is_none() {
+                self.chart_line = Some(Rgba(0xC8, 0xCD, 0xD3, 255));
+                self.frame_w = 0.5;
+            }
+        }
+        let font = if framed {
+            9.0
+        } else {
+            (h / 22.0).clamp(6.0, 14.0)
+        };
+        let font = *self.font.get_or_insert(font);
+        let title = if framed { 14.0 / 9.0 } else { 1.35 };
+        self.title_font.get_or_insert(font * title);
     }
 
     /// §20.1.8.49 outerShdw of the chart area: 4 pt soft, 3 pt down and to the right, 40 % black,

@@ -291,18 +291,21 @@ test('inserts a chart, edits its data, saves and reopens it editable', async ({ 
   await page.getByRole('button', { name: 'Biểu đồ', exact: true }).click();
   const dialog = page.getByTestId('chart-dialog');
   await expect(dialog).toBeVisible();
+  await page.getByTestId('chart-ok').click();
   await page.getByTestId('chart-title').fill('Doanh thu 2026');
   await page.getByTestId('chart-cell-0-0').fill('12,5');
   await page.getByTestId('chart-add-row').click();
   await page.getByTestId('chart-cat-4').fill('Quý 5');
   await page.getByTestId('chart-cell-4-1').fill('9');
-  await page.getByTestId('chart-ok').click();
-  await expect(dialog).toHaveCount(0);
+  await page.getByTestId('chart-data-ok').click();
+  await expect(page.getByTestId('chart-data-dialog')).toHaveCount(0);
   await expect(page.getByTestId('selection-box')).toHaveCount(1);
   // The chart tab changes the type of the selected chart.
   await page.getByRole('tab', { name: 'Thiết kế biểu đồ' }).click();
-  await page.getByTestId('chart.changeType-menu').first().click();
-  await page.locator('[data-command="chart.type.line"]').click();
+  await page.locator('[data-command="chart.changeType"]').click();
+  await page.getByTestId('chart-group-line').check();
+  await page.getByTestId('chart-ok').click();
+  await expect(dialog).toHaveCount(0);
   await expect(page.getByTestId('status-modified')).toBeVisible();
 
   await saveAndReopen(page, 'chart.pptx');
@@ -311,14 +314,13 @@ test('inserts a chart, edits its data, saves and reopens it editable', async ({ 
   await expect(page.getByTestId('selection-box')).toHaveCount(1);
   await page.getByRole('tab', { name: 'Thiết kế biểu đồ' }).click();
   await page.locator('[data-command="chart.edit"]').click();
-  await expect(page.getByTestId('chart-dialog')).toBeVisible();
-  await expect(page.getByTestId('chart-kind')).toHaveAttribute('data-value', 'line');
+  await expect(page.getByTestId('chart-data-dialog')).toBeVisible();
   await expect(page.getByTestId('chart-title')).toHaveValue('Doanh thu 2026');
   await expect(page.getByTestId('chart-cell-0-0')).toHaveValue('12.5');
   await expect(page.getByTestId('chart-cat-4')).toHaveValue('Quý 5');
   await expect(page.getByTestId('chart-cell-4-1')).toHaveValue('9');
   await page.getByTestId('chart-legend').selectOption('none');
-  await page.getByTestId('chart-ok').click();
+  await page.getByTestId('chart-data-ok').click();
   await expect(page.getByTestId('status-modified')).toBeVisible();
   expect(errors).toEqual([]);
 });

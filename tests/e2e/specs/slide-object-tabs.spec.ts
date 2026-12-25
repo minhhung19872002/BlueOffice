@@ -137,7 +137,8 @@ test('Chart Design and Format: row and column switched, type, element, size; sav
   const errors = await start(page);
   await cmd(page, 'insert.chart').click();
   await page.getByTestId('chart-ok').click();
-  await expect(page.getByTestId('chart-dialog')).toHaveCount(0);
+  await page.getByTestId('chart-data-ok').click();
+  await expect(page.getByTestId('chart-data-dialog')).toHaveCount(0);
   await page.getByRole('tab', { name: 'Thiết kế biểu đồ' }).click();
   const series = async () =>
     (parts(await saved(page), /^ppt\/charts\/chart\d+\.xml$/).match(/<c:ser>/g) ?? []).length;
@@ -146,8 +147,10 @@ test('Chart Design and Format: row and column switched, type, element, size; sav
   await expect.poll(series).not.toBe(before);
   await cmd(page, 'chart.switchRowColumn').click();
   await expect.poll(series).toBe(before);
-  await menu(page, 'chart.changeType');
-  await cmd(page, 'chart.type.line').click();
+  await cmd(page, 'chart.changeType').click();
+  await page.getByTestId('chart-group-line').check();
+  await page.getByTestId('chart-ok').click();
+  await expect(page.getByTestId('chart-dialog')).toHaveCount(0);
 
   await page.getByRole('tab', { name: 'Định dạng', exact: true }).click();
   await page.getByTestId('chart-element-box').selectOption('legend');
@@ -190,7 +193,8 @@ test('a picture and a chart from the ribbon go into the empty content placeholde
   await page.getByRole('tab', { name: 'Chèn' }).click();
   await cmd(page, 'insert.chart').click();
   await page.getByTestId('chart-ok').click();
-  await expect(page.getByTestId('chart-dialog')).toHaveCount(0);
+  await page.getByTestId('chart-data-ok').click();
+  await expect(page.getByTestId('chart-data-dialog')).toHaveCount(0);
   const frame = /<p:graphicFrame>[\s\S]*?<\/p:graphicFrame>/;
   await expect.poll(async () => frame.exec(await slides())?.[0] ?? '').toContain('<p:ph');
   const chart = parts(await saved(page), /^ppt\/charts\/chart\d+\.xml$/);
@@ -206,7 +210,8 @@ test('Select Data and the Format tab of a chart: range, series, fill, outline, r
   await page.getByRole('tab', { name: 'Chèn' }).click();
   await cmd(page, 'insert.chart').click();
   await page.getByTestId('chart-ok').click();
-  await expect(page.getByTestId('chart-dialog')).toHaveCount(0);
+  await page.getByTestId('chart-data-ok').click();
+  await expect(page.getByTestId('chart-data-dialog')).toHaveCount(0);
   const chart = async () => parts(await saved(page), /^ppt\/charts\/chart\d+\.xml$/);
   const series = (xml: string) => xml.match(/<c:ser>/g)?.length ?? 0;
   await expect.poll(async () => series(await chart())).toBe(3);

@@ -378,6 +378,9 @@ test('BlueSlide: ribbon, File screen, dialogs, task panes, themes', async ({ pag
   await scan(page, 'slide Picture Format tab');
   await run(page, 'Chèn', 'insert.chart');
   await page.getByTestId('chart-ok').click();
+  await expect(page.getByTestId('chart-data-dialog')).toBeVisible();
+  await scan(page, 'slide chart data');
+  await page.getByTestId('chart-data-ok').click();
   for (const name of ['Thiết kế biểu đồ', 'Định dạng']) {
     await tab(page, name);
     await scan(page, `slide chart tab ${name}`);

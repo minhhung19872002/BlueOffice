@@ -1682,29 +1682,36 @@ describe('BlueSlideEditor transitions, effects, charts and pictures', () => {
     fireEvent.click(await screen.findByText('Biểu đồ'));
     await screen.findByTestId('chart-dialog');
     fireEvent.click(screen.getByTestId('chart-group-line'));
+    fireEvent.click(screen.getByTestId('chart-ok'));
+    await waitFor(() =>
+      expect(cmds()).toContainEqual(expect.objectContaining({ cmd: 'insertChart', kind: 'line' })),
+    );
+    // Its data is edited once it is there.
+    await screen.findByTestId('chart-data-dialog');
     fireEvent.change(screen.getByTestId('chart-title'), { target: { value: 'Doanh thu' } });
     fireEvent.change(screen.getByTestId('chart-cell-0-0'), { target: { value: '7,5' } });
     fireEvent.click(screen.getByTestId('chart-add-row'));
-    fireEvent.click(screen.getByTestId('chart-ok'));
+    fireEvent.click(screen.getByTestId('chart-data-ok'));
     await waitFor(() =>
       expect(cmds()).toContainEqual(
-        expect.objectContaining({ cmd: 'insertChart', kind: 'line', title: 'Doanh thu' }),
+        expect.objectContaining({ cmd: 'setChart', title: 'Doanh thu' }),
       ),
     );
-    const ins = cmds().find((c) => c.cmd === 'insertChart') as Extract<
+    const ins = cmds().find((c) => c.cmd === 'setChart') as Extract<
       SlideCommand,
-      { cmd: 'insertChart' }
+      { cmd: 'setChart' }
     >;
-    expect(ins.data?.categories).toEqual(['Mục 1', 'Mục 2', 'Mục 3', 'Mục 4', '5']);
+    // The grid shows the chart of the engine (here the fake one), with the new row.
+    expect(ins.data?.categories).toEqual(['Q1', 'Q2', '3']);
     expect(ins.data?.series[0]!.values[0]).toBe(7.5);
-    expect(ins.data?.series[0]!.values[4]).toBeNull();
+    expect(ins.data?.series[0]!.values[2]).toBeNull();
     // The chart tab edits the selected chart.
     fireEvent.mouseDown(await screen.findByRole('tab', { name: 'Thiết kế biểu đồ' }));
     fireEvent.click(await screen.findByText('Sửa dữ liệu'));
-    await screen.findByTestId('chart-dialog');
+    await screen.findByTestId('chart-data-dialog');
     expect((screen.getByTestId('chart-title') as HTMLInputElement).value).toBe('Doanh thu');
     fireEvent.change(screen.getByTestId('chart-legend'), { target: { value: 'none' } });
-    fireEvent.click(screen.getByTestId('chart-ok'));
+    fireEvent.click(screen.getByTestId('chart-data-ok'));
     await waitFor(() =>
       expect(cmds()).toContainEqual(expect.objectContaining({ cmd: 'setChart', legend: 'none' })),
     );

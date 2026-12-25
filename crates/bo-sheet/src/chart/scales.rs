@@ -1,0 +1,259 @@
+//! What an automatic value axis covers, measured through the object model of the reference
+//! presentation app on 1 059 charts (columns, lines, areas, bars, 3-D columns, radar and scatter
+//! charts, secondary axes; data from zero and narrow bands away from it; 8 / 12 / 18 pt labels).
+
+use super::elements::ValScale;
+use super::{excel_unit, stacked, ChartKind, ChartPlot, Ser};
+
+/// Room of one label of a horizontal value axis, as a share of the chart's width, in ems: 4.06 is
+/// refused, 4.14 taken.
+const BAR_LABEL_EM: f64 = 4.1;
+/// Room of one ring label of a radar chart along its radius in ems (1.16 – 1.28 fit).
+pub(crate) const RING_EM: f64 = 1.23;
+/// Room of one label line on the wall of a 3-D chart in ems (1.70 – 2.14 fit).
+pub(crate) const WALL_EM: f64 = 1.9;
+
+/// The values an axis has to show.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Extent {
+    /// Lowest and highest value, zero included.
+    pub min: f64,
+    pub max: f64,
+    /// Lowest value drawn (the first of a stack counts); `min` when there is nothing to narrow.
+    pub low: f64,
+}
+
+/// The extent of the plots `on` one axis over `ncat` categories: stacked groups summed, percent
+/// groups as shares, prices (stock groups only) without zero, error bars included.
+pub(crate) fn extent(on: &[(&ChartPlot, &Vec<Ser>)], ncat: usize) -> Extent {
+    let prices = !on.is_empty() && on.iter().all(|(p, _)| p.kind == ChartKind::Stock);
+    let (mut min, mut max) = if prices {
+        (f64::INFINITY, f64::NEG_INFINITY)
+    } else {
+        (0.0_f64, 0.0_f64)
+    };
+    let mut low = f64::INFINITY;
+    let at = |s: &Ser, i: usize| s.vals.get(i).copied().flatten();
+    for (p, ss) in on {
+        let percent = p.grouping.as_deref() == Some("percentStacked");
+        for i in 0..ncat {
+            if stacked(p) {
+                let total: f64 = ss.iter().filter_map(|s| at(s, i)).map(f64::abs).sum();
+                let (mut pos, mut neg) = (0.0, 0.0);
+                for v in ss.iter().filter_map(|s| at(s, i)) {
+                    let v = if percent && total > 0.0 {
+                        v / total * 100.0
+                    } else {
+                        v
+                    };
+                    if v >= 0.0 {
+                        pos += v;
+                        low = low.min(pos);
+                    } else {
+                        neg += v;
+                        low = low.min(neg);
+                    }
+                }
+                max = max.max(pos);
+                min = min.min(neg);
+            } else {
+                // Empty points do not count.
+                for v in ss.iter().filter_map(|s| at(s, i)) {
+                    max = max.max(v);
+                    min = min.min(v);
+                    low = low.min(v);
+                }
+            }
+        }
+    }
+    if !min.is_finite() || !max.is_finite() {
+        (min, max) = (0.0, 0.0);
+    }
+    // Error bars widen the range.
+    for s in on.iter().flat_map(|(_, ss)| ss.iter()) {
+        let Some(e) = s
+            .err_bars
+            .as_ref()
+            .filter(|e| e.dir.as_deref() != Some("x"))
+        else {
+            continue;
+        };
+        let vs: Vec<f64> = s.vals.iter().flatten().copied().collect();
+        for (i, v) in s.vals.iter().enumerate() {
+            let Some(v) = v else { continue };
+            let (up, down) = super::err_amounts(e, i, *v, &vs);
+            max = max.max(v + up);
+            min = min.min(v - down);
+            low = low.min(v - down);
+        }
+    }
+    if max <= min {
+        max = min + 1.0;
+    }
+    let percent = on
+        .iter()
+        .any(|(p, _)| p.grouping.as_deref() == Some("percentStacked"));
+    if percent || !low.is_finite() || low >= max {
+        low = min;
+    }
+    Extent { min, max, low }
+}
+
+/// `lo..=hi` with zero taken in when it is near (the data spread over more than a sixth of their
+/// largest magnitude), and the free space beyond the data: `far` of the span at an end that does not
+/// reach zero, `near` at the end away from zero.
+fn padded(lo: f64, hi: f64, far: f64, near: f64) -> Option<(f64, f64)> {
+    if !(lo.is_finite() && hi.is_finite()) || hi <= lo {
+        return None;
+    }
+    let (mut a, mut b) = (lo, hi);
+    if a > 0.0 && (b - a) / b > 1.0 / 6.0 {
+        a = 0.0;
+    }
+    if b < 0.0 && (b - a) / -a > 1.0 / 6.0 {
+        b = 0.0;
+    }
+    let span = b - a;
+    let pad = |v: f64, towards_zero: bool| match (v == 0.0, towards_zero) {
+        (true, _) => 0.0,
+        (_, true) => far * span,
+        (_, false) => near * span,
+    };
+    Some((a - pad(a, a > 0.0), b + pad(b, b < 0.0)))
+}
+
+/// The first unit from `step` on (1 → 2 → 5 × 10ⁿ) for which `fits(divisions, top)`; one division
+/// always fits.
+pub(super) fn fit(
+    (a, b): (f64, f64),
+    mut step: f64,
+    fits: &mut dyn FnMut(f64, f64) -> bool,
+) -> Option<(f64, f64, f64)> {
+    for _ in 0..40 {
+        // A bound on a whole unit stays there in spite of rounding.
+        let (l, h) = (
+            (a / step + 1e-9).floor() * step,
+            (b / step - 1e-9).ceil() * step,
+        );
+        let n = (h - l) / step;
+        if n <= 1.0 + 1e-9 || fits(n, h) {
+            return Some((l, h, step));
+        }
+        let m = step / 10f64.powf((step.log10() + 1e-9).floor());
+        step *= if (1.5..3.5).contains(&m) { 2.5 } else { 2.0 };
+    }
+    None
+}
+
+/// The scale of a value axis along the bottom (horizontal bars): labels side by side over the plot,
+/// each with 4.1 em of the chart's `width`. `label_w` is the width of the label of a value.
+pub(crate) fn bar_scale(
+    (lo, hi): (f64, f64),
+    (width, plot): (f64, f64),
+    font: f64,
+    label_w: &mut dyn FnMut(f64) -> f64,
+) -> Option<(f64, f64, f64)> {
+    let (a, b) = padded(lo, hi, 0.5, 0.05)?;
+    fit((a, b), excel_unit(b - a), &mut |n, top| {
+        width / n >= BAR_LABEL_EM * font && plot / n >= label_w(top)
+    })
+}
+
+/// The scale of an axis of a scatter chart (§21.2.2.161): 5 % free at both ends.
+pub(crate) fn xy_scale(
+    (lo, hi): (f64, f64),
+    fits: &mut dyn FnMut(f64, f64) -> bool,
+) -> Option<(f64, f64, f64)> {
+    let (a, b) = padded(lo, hi, 0.05, 0.05)?;
+    fit((a, b), excel_unit(b - a), fits)
+}
+
+/// The labels of a horizontal scatter axis fit as those of [`bar_scale`] do.
+pub(crate) fn x_scale(
+    range: (f64, f64),
+    (width, plot): (f64, f64),
+    font: f64,
+    label_w: &mut dyn FnMut(f64) -> f64,
+) -> Option<(f64, f64, f64)> {
+    xy_scale(range, &mut |n, top| {
+        width / n >= BAR_LABEL_EM * font && plot / n >= label_w(top)
+    })
+}
+
+/// The scale of radar and 3-D charts: nothing free above the data; a division takes `room` ems of
+/// the `length` of the axis.
+pub(crate) fn tight_scale(lo: f64, hi: f64, length: f64, room: f64) -> Option<(f64, f64, f64)> {
+    let (a, b) = padded(lo, hi, 0.5, 0.0)?;
+    fit((a, b), excel_unit(b - a), &mut |n, _| length / n >= room)
+}
+
+/// A scale from its bounds and unit.
+pub(crate) fn fixed((lo, hi, step): (f64, f64, f64)) -> ValScale {
+    super::elements::val_scale(lo, hi, f64::MAX, (Some(lo), Some(hi)), None, Some(step))
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    /// Half an em a digit, as the labels of the measured charts.
+    fn digits(font: f64) -> impl FnMut(f64) -> f64 {
+        move |v| 0.507 * font * v.to_string().len() as f64
+    }
+
+    /// Rows `(data maximum, label size, chart width, plot width) → (maximum, unit)` read off the
+    /// reference.
+    #[test]
+    fn bars_step_by_the_room_of_their_labels() {
+        let rows = [
+            (4.3, 8.0, 160.0, 128.85, 6.0, 2.0),
+            (4.3, 8.0, 220.0, 188.85, 5.0, 1.0),
+            (4.3, 8.0, 400.0, 368.85, 5.0, 0.5),
+            (4.3, 18.0, 220.0, 171.78, 5.0, 5.0),
+            (5.0, 18.0, 300.0, 251.78, 6.0, 2.0),
+            (9.0, 12.0, 520.0, 478.98, 10.0, 1.0),
+            (12.0, 18.0, 520.0, 467.22, 14.0, 2.0),
+            (47.0, 12.0, 160.0, 118.98, 60.0, 20.0),
+            (130.0, 18.0, 160.0, 102.66, 200.0, 100.0),
+            (900.0, 12.0, 220.0, 172.9, 1000.0, 500.0),
+            (5850.0, 8.0, 220.0, 182.76, 8000.0, 2000.0),
+            (12500.0, 18.0, 520.0, 453.53, 14000.0, 2000.0),
+        ];
+        for (hi, font, width, plot, max, unit) in rows {
+            let (lo, top, step) =
+                bar_scale((0.0, hi), (width, plot), font, &mut digits(font)).unwrap();
+            assert!(
+                lo == 0.0 && (top - max).abs() < 1e-9 * max && (step - unit).abs() < 1e-9 * unit,
+                "{hi} at {font} pt on {width}: {lo}..{top} by {step}"
+            );
+        }
+    }
+
+    #[test]
+    fn scatter_axes_stay_close_to_the_data() {
+        let y = |lo, hi, ph: f64, font: f64| {
+            xy_scale((lo, hi), &mut |n, _| ph / n >= 1.34 * font).unwrap()
+        };
+        assert_eq!(y(100.0, 105.0, 298.0, 8.0), (99.0, 106.0, 1.0));
+        assert_eq!(y(5150.0, 5850.0, 289.0, 12.0), (5100.0, 5900.0, 100.0));
+        assert_eq!(y(90.0, 108.0, 289.0, 12.0), (88.0, 110.0, 2.0));
+        assert_eq!(y(90.0, 108.0, 194.0, 18.0), (85.0, 110.0, 5.0));
+        // Spread over more than a sixth: from zero.
+        assert_eq!(y(95.0, 120.0, 298.0, 8.0), (0.0, 140.0, 20.0));
+    }
+
+    #[test]
+    fn rings_and_walls_end_at_the_data() {
+        // Radar, a plot 264 / 252 / 233 pt high.
+        let ring = |lo, hi, ph: f64, f: f64| tight_scale(lo, hi, ph / 2.0, RING_EM * f).unwrap();
+        assert_eq!(ring(100.0, 105.0, 264.0, 8.0), (97.0, 105.0, 1.0));
+        assert_eq!(ring(95.0, 120.0, 252.0, 12.0), (0.0, 120.0, 20.0));
+        assert_eq!(ring(95.0, 120.0, 233.0, 18.0), (0.0, 150.0, 50.0));
+        // 3-D columns.
+        let wall = |lo, hi, ph: f64, f: f64| tight_scale(lo, hi, ph, WALL_EM * f).unwrap();
+        assert_eq!(wall(100.0, 105.0, 268.0, 8.0), (97.0, 105.0, 1.0));
+        assert_eq!(wall(82.0, 99.0, 259.0, 12.0), (0.0, 100.0, 10.0));
+        assert_eq!(wall(82.0, 99.0, 244.0, 18.0), (0.0, 100.0, 20.0));
+    }
+}

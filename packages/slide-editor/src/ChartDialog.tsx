@@ -1,12 +1,16 @@
 /**
- * The chart dialog (type, title, legend, template, data grid) is shared with BlueDoc: it lives in
+ * The chart windows (type with a preview, data) are shared with BlueDoc: they live in
  * `@blueoffice/editor` (`src/chart/ChartDialog.tsx`).
  */
 export {
   CHART_KINDS,
   ChartDialog,
+  chartPreviewCommand,
   fromGrid,
+  newChartDraft,
   parseValue,
+  sameDraft,
+  type ChartDialogMode,
   type ChartDialogProps,
   type ChartDraft,
 } from '@blueoffice/editor';

@@ -2,7 +2,7 @@
 import { createI18n, I18nextProvider } from '@blueoffice/i18n';
 import type { DocChartInfo, EditCommand, EditResult, FormatState } from '@blueoffice/platform';
 import type { RibbonItem } from '@blueoffice/ui';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CommandRegistry } from '../src/commands';
 import { ChartDialog, type ChartDraft } from '../src/chart/ChartDialog';
@@ -12,10 +12,10 @@ import {
   DOC_CHART_WRAPS,
   docChartTabs,
   docGalleryLoader,
-  newChartDraft,
   registerDocChartCommands,
   type ChartState,
 } from '../src/chart/docCharts';
+import { newChartDraft } from '../src/chart/chartDraft';
 
 // CORE-CHART-007 in BlueDoc: the chart commands go through the document command bridge.
 
@@ -90,8 +90,7 @@ describe('BlueDoc chart commands', () => {
     expect(chartCommand('insert', d, t)).toEqual({
       cmd: 'insertChart',
       kind: 'column',
-      title: '',
-      legend: 'b',
+      title: 'Chart Title',
       data: d.data,
     });
     const tpl = { name: 'Mine', kind: 'line' };
@@ -114,7 +113,7 @@ describe('BlueDoc chart commands', () => {
     const args = {
       t,
       item,
-      icons: { edit: null, types: {}, wrap: null },
+      icons: { edit: null, changeType: null, types: {}, wrap: null },
       load: async () => null,
       apply: () => {},
       onSaveTemplate: () => {},
@@ -126,6 +125,7 @@ describe('BlueDoc chart commands', () => {
     expect(ids).toEqual(
       expect.arrayContaining([
         'chart.edit',
+        'chart.changeType',
         'chart.type.line',
         'chart.quickLayout',
         'chart.colors',
@@ -139,7 +139,7 @@ describe('BlueDoc chart commands', () => {
 });
 
 describe('shared ChartDialog', () => {
-  it('edits two values and the type in the data grid', () => {
+  const show = (props: Partial<Parameters<typeof ChartDialog>[0]>) => {
     const onApply = vi.fn();
     render(
       <I18nextProvider i18n={i18n}>
@@ -149,18 +149,60 @@ describe('shared ChartDialog', () => {
           initial={chartDraftOf(info)}
           onClose={() => {}}
           onApply={onApply}
+          {...props}
         />
       </I18nextProvider>,
     );
-    fireEvent.change(screen.getByTestId('chart-cell-0-0'), { target: { value: '7,5' } });
-    fireEvent.change(screen.getByTestId('chart-cell-1-0'), { target: { value: '9' } });
-    fireEvent.click(screen.getByTestId('chart-group-line'));
-    fireEvent.click(screen.getByTestId('chart-ok'));
+    return onApply;
+  };
+
+  it('edits values in the data grid; Enter goes down, copied cells grow the grid', () => {
+    const onApply = show({});
+    const first = screen.getByTestId('chart-cell-0-0');
+    fireEvent.change(first, { target: { value: '7,5' } });
+    first.focus();
+    fireEvent.keyDown(first, { key: 'Enter' });
+    expect(document.activeElement).toBe(screen.getByTestId('chart-cell-1-0'));
+    fireEvent.paste(screen.getByTestId('chart-cell-1-0'), {
+      clipboardData: { getData: () => '9\t1\r\n10\t2\r\n' },
+    });
+    fireEvent.click(screen.getByTestId('chart-data-ok'));
     expect(onApply).toHaveBeenCalledWith(
       expect.objectContaining({
-        kind: 'line',
-        data: { categories: ['Q1', 'Q2'], series: [{ name: 'North', values: [7.5, 9] }] },
+        kind: 'column',
+        data: {
+          categories: ['Q1', 'Q2', '3'],
+          series: [
+            { name: 'North', values: [7.5, 9, 10] },
+            { name: 'Series 2', values: [null, 1, 2] },
+          ],
+        },
       }),
     );
+  });
+
+  it('a new chart is chosen by its kind with a large preview, a pie with its own sample', async () => {
+    const preview = vi.fn(async (d: ChartDraft) => `<svg data-kind="${d.kind}"/>`);
+    const onApply = show({ mode: 'insert', initial: newChartDraft(t), preview });
+    expect(screen.queryByTestId('chart-grid')).toBeNull();
+    fireEvent.click(screen.getByTestId('chart-group-pie'));
+    fireEvent.click(screen.getByTestId('chart-kind-doughnut'));
+    const img = await screen.findByRole('img', { name: /Doughnut/ });
+    await waitFor(() => expect(decodeURIComponent(img.getAttribute('src')!)).toContain('doughnut'));
+    fireEvent.click(screen.getByTestId('chart-ok'));
+    expect(onApply.mock.calls[0]![0]).toMatchObject({
+      kind: 'doughnut',
+      title: 'Sales',
+      data: { series: [{ name: 'Sales', values: [8.2, 3.2, 1.4, 1.2] }] },
+    });
+  });
+
+  it('changing the type keeps the data', () => {
+    const onApply = show({ mode: 'type' });
+    fireEvent.click(screen.getByTestId('chart-group-line'));
+    fireEvent.click(screen.getByTestId('chart-ok'));
+    const d = onApply.mock.calls[0]![0] as ChartDraft;
+    expect(d.data).toEqual(chartDraftOf(info).data);
+    expect(chartCommand('type', d, t)).toEqual({ cmd: 'setChart', kind: 'line' });
   });
 });

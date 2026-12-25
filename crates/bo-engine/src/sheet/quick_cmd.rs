@@ -82,7 +82,9 @@ impl SheetEngine {
                 let charts: Vec<Value> = cr::recommend(wb, sheet, r, limit.unwrap_or(6))
                     .into_iter()
                     .filter_map(|rec| {
-                        let chart = bo_sheet::chart::new_chart(wb, sheet, r, rec.kind)?;
+                        let mut chart = bo_sheet::chart::new_chart(wb, sheet, r, rec.kind)?;
+                        bo_sheet::chart::insert_look(&mut chart, None);
+                        bo_sheet::chart::sheet_look(&mut chart);
                         let svg = bo_sheet::chart_style::preview_svg(
                             &chart,
                             w,

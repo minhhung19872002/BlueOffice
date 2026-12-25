@@ -1795,6 +1795,8 @@ export interface EditResult {
   docProperties?: import('./docProperties').DocProperties;
   /** Misspelt words to underline (`spelling`, `spellIgnore`, `spellAddWord`, `setSpelling`). */
   spelling?: SpellMark[];
+  /** The word being typed has no mark yet: ask again once the caret left it. */
+  spellingHeld?: boolean;
   /** The misspelt word at a point (`spellAt`). */
   spell?: SpellInfo;
   /** Whole-document spelling and grammar check (`proofCheck`). */

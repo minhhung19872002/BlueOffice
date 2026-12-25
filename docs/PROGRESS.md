@@ -7,19 +7,22 @@ giữa các phase; ưu tiên bộ ứng dụng văn phòng (BlueDoc/BlueSheet/Bl
 ## Đang làm: năm app desktop giống bản đối chiếu (từ 2026-12-22, nhánh `feat/blueid`)
 
 Chủ dự án yêu cầu làm song song BlueDoc, BlueSheet, BlueSlide, BlueReader, BlueEditor; desktop trước, web sau, giao diện
-tiếng Anh. Mỗi app một nhánh `worktree-agent-*`, gộp vào `merge/next3` rồi `feat/blueid`. Tình trạng 2026-12-25 06:20:
+tiếng Anh. Mỗi app một nhánh `worktree-agent-*`, gộp vào `merge/next3` rồi `feat/blueid`. Tình trạng 2026-12-25 23:15:
 
-| App | Đã gộp vào `merge/next3` | Đang làm |
+| App | Đã gộp vào `merge/next3` | Đang làm (chưa gộp) |
 |---|---|---|
-| Chung | Thanh tiêu đề màu app (ADR-0016); icon riêng của BlueSheet, BlueSlide (`scripts/gen-app-icons.py`); Ctrl+S ghi tại chỗ; WOPI: odt/ods/odp chỉ xem (`Wopi:OdfEditing`, mặc định tắt) | Build ba exe + E2E của `d234ce01` |
-| BlueDoc (`…a295d423ced9f37b2`) | Ribbon, bảy hộp thoại (Font, Paragraph, Borders, Page Setup, Find, Table Properties, Insert Table), Restore mở cửa sổ riêng, chữ thiếu glyph lấy từ font máy, .odt kiểu/font/tab | Phần .odt còn lại, chi tiết hộp thoại, chọn nhiều vùng, dấu chính tả đỏ dưới chữ không có từ điển |
-| BlueSheet (`…aa4792a01bc06dd59`) | Page Layout, ô gộp, .ods ảnh/thang màu/tiêu đề in | Biểu đồ trong nhóm và chọn nhiều, các thẻ còn lại |
-| BlueSlide (`…abe1204c6e6cfd2d9`) | Select Data, định dạng biểu đồ | .odp, biểu đồ còn thiếu, hộp thoại biểu đồ |
-| BlueReader, BlueEditor (`…af1c59ab651c18057`) | Vòng 27: sửa dấu trang/trang không mất liên kết, trường, thẻ; ghi chú gõ trên trang; trang File; Quick Access | Vòng 28: khung hình chậm, Quick Access, Skins, mục File còn thiếu |
+| Chung | Thanh tiêu đề màu app (ADR-0016); màu và nét tự động của biểu đồ theo từng phần như Office (`1afcfd64`); cửa sổ Insert Chart; `BlueID.AspNetCore` 1.80.0 | Màu nền ribbon, trạng thái trợ năng ở thanh trạng thái |
+| BlueDoc (`…a295d423ced9f37b2`) | Hộp thoại của ribbon, chọn nhiều vùng, phần .odt còn lại, biểu đồ mới có kiểu và cỡ như Word | Kiểu bảng đủ hàng tiêu đề/dải màu, lưới Insert Table, chữ trong bảng không bị viền che, dấu chính tả; nút kéo bảng, mốc bảng trên thước |
+| BlueSheet (`…aa4792a01bc06dd59`) | Ghi chú ô, tệp có slicer/truy vấn/biểu đồ contour mở được trong Excel, Convert to Number | `.xls`/`.xlsb` giữ định dạng, quy tắc, bộ lọc, khoá, ảnh, biểu đồ; cảnh báo trước khi lưu làm mất dữ liệu |
+| BlueSlide (`…abe1204c6e6cfd2d9`) | Thanh cuộn qua slide, thời lượng chuyển cảnh, trục/vạch chia/chú giải biểu đồ | Phương trình chọn được khi bấm, chấm trên biểu đồ đường, phần còn thiếu của Insert Chart |
+| BlueReader, BlueEditor (`…af1c59ab651c18057`) | Vòng 29: Portfolio, Run Action, tuỳ chọn chỉ mục, màu giao diện riêng (`docs/ui/REPORT.md`) | Vòng 30: khác biệt nhìn thấy được, Deskew, Manage Embedded Index |
 
-- Bản dùng thử ở `out/desktop`: `bluedoc.exe` từ `d234ce01`, `bluesheet.exe` và `blueslide.exe` từ `5ac688ed`, hai app PDF từ `5e293447`.
-- `bluedoc.exe` đã thử tay ngày 2026-12-25: lưu tại chỗ, hai cửa sổ, Restore, chữ thiếu glyph, chiều cao hàng.
-- Chưa chạy lại `pnpm fidelity` và E2E cộng tác; bộ test engine chưa chạy trên bản gộp mới nhất.
+- Bản dùng thử ở `out/desktop`: `bluedoc.exe`, `bluesheet.exe` từ `a5b78f63` (chưa thử tay, chưa có phần sửa biểu đồ `1afcfd64`),
+  `blueslide.exe` đang build từ cùng bản đó, hai app PDF từ vòng 29.
+- Bộ test engine trên `a5b78f63`: xanh trừ ảnh ghi `chart_elements`; ảnh ghi đó cập nhật ở `a8847380` (`doc_charts` + `chart_elements` 16/16).
+  Chưa chạy lại trọn bộ sau khi gộp phần biểu đồ.
+- `pnpm fidelity` trên `a5b78f63`: docx 99 %, xlsx 94,5 % (ngoại lệ có lý do trong `known-issues.txt`), pptx 98,8 %.
+- Ảnh mẫu ở `tests/fidelity/baseline`: các tệp có biểu đồ đang khác, chờ duyệt lại khi BlueSlide xong phần nét biểu đồ (CI Fidelity đỏ tới lúc đó).
 - Yêu cầu của BlueAdmin: P-OFFICE-14 xong (`eb2b5ad9`, chưa thử với BlueAdmin thật); P-OFFICE-15 (add-in), 16 (số liệu theo
   web/máy tính), 17 (thông điệp của tổ chức, hợp đồng mục 2.6) chưa làm, không gấp.
 

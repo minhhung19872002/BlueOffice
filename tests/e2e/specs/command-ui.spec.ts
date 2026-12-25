@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { insertDocTable } from './docRibbon';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -42,7 +43,7 @@ test('doc: right click menus follow what is under the pointer; Shift+F10 opens o
   await page.keyboard.press('End');
   await page.keyboard.press('Enter');
   await page.getByRole('tab', { name: 'Chèn' }).click();
-  await cmd(page, 'insert.table').click();
+  await insertDocTable(page);
   await expect(page.getByTestId('caret')).toBeVisible();
   const cell = (await page.getByTestId('caret').boundingBox())!;
   await page.mouse.click(cell.x + 4, cell.y + cell.height / 2, { button: 'right' });
@@ -58,13 +59,14 @@ test('doc: right click menus follow what is under the pointer; Shift+F10 opens o
   await page.keyboard.press('Shift+F10');
   await expect(table).toBeVisible();
   const cut = table.locator('[data-menu-command="edit.cut"]');
-  await expect(cut).not.toHaveAttribute('aria-disabled', 'true');
-  await expect(cut).toHaveAttribute('data-active', 'true');
+  // Nothing is selected: Cut and Copy are greyed and the keys start at the first usable entry.
+  await expect(cut).toHaveAttribute('aria-disabled', 'true');
+  const active = table.locator('[data-active="true"]');
+  await expect(active).toHaveCount(1);
+  await expect(active).not.toHaveAttribute('aria-disabled', 'true');
+  const first = await active.getAttribute('data-menu-command');
   await page.keyboard.press('ArrowDown');
-  await expect(table.locator('[data-menu-command="edit.copy"]')).toHaveAttribute(
-    'data-active',
-    'true',
-  );
+  await expect(active).not.toHaveAttribute('data-menu-command', first ?? '');
   await page.keyboard.press('Escape');
   await expect(table).toHaveCount(0);
   expect(errors).toEqual([]);

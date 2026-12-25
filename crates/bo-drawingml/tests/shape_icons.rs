@@ -126,6 +126,31 @@ fn icon(name: &str) -> String {
     d
 }
 
+/// The same text with numbers at most one rounding step (0.1) apart: the
+/// sines and cosines of the platforms differ in their last digit, which can
+/// round a coordinate the other way.
+fn same_drawing(a: &str, b: &str) -> bool {
+    let parts = |s: &str| -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        let mut number = false;
+        for c in s.chars() {
+            let n = c.is_ascii_digit() || c == '.' || c == '-';
+            match out.last_mut() {
+                Some(last) if n == number => last.push(c),
+                _ => out.push(c.into()),
+            }
+            number = n;
+        }
+        out
+    };
+    let (a, b) = (parts(a), parts(b));
+    a.len() == b.len()
+        && a.iter().zip(&b).all(|(x, y)| {
+            x == y
+                || matches!((x.parse::<f64>(), y.parse::<f64>()), (Ok(x), Ok(y)) if (x - y).abs() < 0.11)
+        })
+}
+
 #[test]
 fn the_galleries_draw_the_shapes_as_they_are_defined() {
     let mut json = String::from("{\n");
@@ -144,7 +169,7 @@ fn the_galleries_draw_the_shapes_as_they_are_defined() {
     }
     let kept = std::fs::read_to_string(file).unwrap().replace("\r\n", "\n");
     assert!(
-        kept == json,
+        same_drawing(&kept, &json),
         "write shapeIcons.json again (BO_WRITE_ICONS=1)"
     );
 }

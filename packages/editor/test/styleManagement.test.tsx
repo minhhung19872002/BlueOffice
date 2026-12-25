@@ -73,6 +73,10 @@ describe('visibleStyles', () => {
       'Quote',
     ]);
   });
+  it('a style without a priority comes first, as the reference sorts it', () => {
+    const l = [entry('NoSpacing', { uiPriority: 1 }), entry('Normal', {})];
+    expect(visibleStyles(l, 'recommended', '').map((s) => s.id)).toEqual(['Normal', 'NoSpacing']);
+  });
   it('in use and all', () => {
     expect(visibleStyles(list, 'inUse', '').map((s) => s.id)).toEqual(['Normal', 'Heading1']);
     expect(visibleStyles(list, 'all', 'h').map((s) => s.id)).toEqual(['Heading1', 'Hidden']);

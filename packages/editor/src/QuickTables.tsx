@@ -1,8 +1,4 @@
-import { useTranslation } from '@blueoffice/i18n';
-import { Icon, Popover } from '@blueoffice/ui';
-import { ChevronDown } from 'lucide-react';
 import type { EditCommand } from '@blueoffice/platform';
-import styles from './Editor.module.css';
 import { lookEdit, type LookOptions } from './TableStyles';
 
 export const QUICK_TABLES = ['list', 'matrix', 'subheads', 'calendar'] as const;
@@ -77,50 +73,4 @@ export function quickTableCommands(spec: QuickTableSpec, options: LookOptions): 
   );
   out.push({ cmd: 'tableEdit', edit: lookEdit(spec.look, options) });
   return out;
-}
-
-/** Insert › Table › Quick Tables: ready-made tables. */
-export function QuickTablesMenu({
-  disabled,
-  onPick,
-}: {
-  disabled: boolean;
-  onPick: (kind: QuickTable) => void;
-}) {
-  const { t } = useTranslation();
-  const label = t('quickTables.title');
-  return (
-    <Popover
-      label={label}
-      disabled={disabled}
-      testId="quick-tables"
-      trigger={
-        <>
-          {/* Icon only, beside Convert to table and Draw table; the name is the tooltip. */}
-          <Icon name="doc.quickTables" size={20} />
-          <ChevronDown size={12} />
-        </>
-      }
-    >
-      {(close) => (
-        <div className={styles.menu} role="menu" aria-label={label}>
-          {QUICK_TABLES.map((kind) => (
-            <button
-              key={kind}
-              type="button"
-              role="menuitem"
-              data-quick-table={kind}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => {
-                close();
-                onPick(kind);
-              }}
-            >
-              {t(`quickTables.kinds.${kind}`)}
-            </button>
-          ))}
-        </div>
-      )}
-    </Popover>
-  );
 }

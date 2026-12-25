@@ -95,7 +95,9 @@ function activate(el: HTMLElement) {
     if (field instanceof HTMLInputElement) field.select();
     return;
   }
-  el.querySelector<HTMLElement>('button, [tabindex]')?.click();
+  // A split control (Font Color): its letters open the menu.
+  const menu = el.querySelector<HTMLElement>('button[aria-haspopup="true"]');
+  (menu ?? el.querySelector<HTMLElement>('button, [tabindex]'))?.click();
 }
 
 /**

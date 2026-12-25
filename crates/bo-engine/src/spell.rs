@@ -172,6 +172,10 @@ pub(crate) struct SpellState {
     /// only (the document's style is their majority): a check of the pages in view does
     /// not read the whole document.
     pub(crate) tones: ToneCounts,
+    /// Misspelt words and issues marked at the last check: (body paragraph, range).
+    pub(crate) marked: Vec<(usize, Range<usize>)>,
+    /// The word being typed.
+    pub(crate) typed: Option<crate::spell_typing::TypedWord>,
 }
 
 /// Blocks whose tone placements one spelling check counts at most (about 2 ms on a long
@@ -291,6 +295,8 @@ impl Default for SpellState {
             ignored: HashSet::new(),
             cache: HashMap::new(),
             tones: ToneCounts::default(),
+            marked: Vec::new(),
+            typed: None,
         }
     }
 }
@@ -557,6 +563,8 @@ impl Engine {
                 .filter(|id| paths.get(*id).is_some_and(|p| p.len() > 2))
                 .collect()
         });
+        let held = self.held_word();
+        let mut marked = Vec::new();
         let mut out = Vec::new();
         for (page, l) in lines {
             let LineSource::Body(id) = l.source else {
@@ -586,6 +594,13 @@ impl Engine {
                 if s >= e {
                     continue;
                 }
+                if held
+                    .as_ref()
+                    .is_some_and(|(p, h)| *p == id as usize && h.start < r.end && r.start < h.end)
+                {
+                    continue;
+                }
+                marked.push((id as usize, r));
                 let x0 = nav::caret_x(&l, s);
                 let x1 = nav::caret_x(&l, e);
                 if x1 > x0 {
@@ -599,6 +614,10 @@ impl Engine {
                 }
             }
         }
+        self.spell
+            .marked
+            .retain(|(p, _)| pages.is_some() && !ids.contains(p));
+        self.spell.marked.append(&mut marked);
         out
     }
 
@@ -661,6 +680,7 @@ impl Engine {
                 let marks = self.spelling_marks(pages.as_deref());
                 let mut r = self.query_result()?;
                 r.spelling = Some(marks);
+                r.spelling_held = self.spell.enabled && self.held_word().is_some();
                 Ok(Some(r))
             }
             Command::SpellAt { page, x, y } => {
@@ -772,6 +792,7 @@ mod tests {
 
     // source: COM SpellingErrors of the reference word processor on this probe text (BlueDoc
     // round 9): it flagged exactly PgUp PgDn Fn Cmd ok Xyzzq Blorft Qwz Zzxb abcxyz BlueDoc Ctrls.
+    // Our own program names are accepted here, as the reference accepts its own.
     #[test]
     fn probe_words_flagged_as_on_the_reference() {
         let e = engine("x");
@@ -784,8 +805,7 @@ mod tests {
             .filter(|w| !e.spell.speller.check(w))
             .collect();
         let reference = [
-            "PgUp", "PgDn", "Fn", "Cmd", "ok", "Xyzzq", "Blorft", "Qwz", "Zzxb", "abcxyz",
-            "BlueDoc", "Ctrls",
+            "PgUp", "PgDn", "Fn", "Cmd", "ok", "Xyzzq", "Blorft", "Qwz", "Zzxb", "abcxyz", "Ctrls",
         ];
         assert_eq!(flagged, reference);
     }

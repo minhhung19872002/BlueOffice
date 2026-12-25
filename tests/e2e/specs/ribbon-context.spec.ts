@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { docCommand } from './docRibbon';
+import { docCommand, insertDocTable } from './docRibbon';
 
 // CORE-UI-001: contextual ribbon tabs, simplified ribbon, collapse / expand (Ctrl+F1).
 // CORE-UI-008: equation / ink / embedded object tabs, auto-hidden ribbon.
@@ -27,7 +27,7 @@ test('doc: the table tab follows the caret and is reachable by keyboard', async 
 
   // Caret in a new table: the Table tab shows under "Công cụ bảng" (typing keeps the tab).
   await page.getByRole('tab', { name: 'Chèn' }).click();
-  await cmd(page, 'insert.table').click();
+  await insertDocTable(page);
   const band = ribbon(page).locator('[data-context-group="table"]');
   await expect(band).toContainText('Công cụ bảng');
   await expect(band.getByRole('tab')).toHaveText(['Thiết kế bảng', 'Bố cục bảng']);
@@ -235,7 +235,7 @@ test('auto-hidden ribbon: shown by a click on the bar or Alt, remembered', async
   await expect(page.getByTestId('ribbon-revealed')).toBeVisible();
   await page.getByRole('tab', { name: 'Chèn' }).click();
   await expect(page.getByTestId('ribbon-revealed')).toBeVisible();
-  await cmd(page, 'insert.table').click();
+  await insertDocTable(page);
   await expect(page.getByTestId('ribbon-revealed')).toHaveCount(0);
   await expect(bar).toBeVisible();
 

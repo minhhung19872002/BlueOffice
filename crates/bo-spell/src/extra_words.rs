@@ -11,7 +11,25 @@ const PLAIN: &[&str] = &[
 ];
 
 /// Words accepted only as written (mixed case).
-const EXACT: &[&str] = &["iPhone", "iPad", "iOS", "macOS", "Wi-Fi", "Wi", "Fi"];
+const EXACT: &[&str] = &[
+    "iPhone",
+    "iPad",
+    "iOS",
+    "macOS",
+    "Wi-Fi",
+    "Wi",
+    "Fi",
+    // The names of our own programs.
+    "BlueOffice",
+    "BlueDoc",
+    "BlueSheet",
+    "BlueSlide",
+    "BlueDrive",
+    "BlueReader",
+    "BlueEditor",
+    "BlueForm",
+    "BlueNote",
+];
 
 /// `w` is one of the extra words in an accepted case.
 pub(crate) fn accepted(w: &str) -> bool {
@@ -38,7 +56,19 @@ mod tests {
     #[test]
     fn key_names_and_file_types_in_the_cases_the_reference_accepts() {
         for w in [
-            "Ctrl", "ctrl", "CTRL", "Alt", "alt", "Esc", "esc", "Ins", "pdf", "xlsx", "iPhone",
+            "Ctrl",
+            "ctrl",
+            "CTRL",
+            "Alt",
+            "alt",
+            "Esc",
+            "esc",
+            "Ins",
+            "pdf",
+            "xlsx",
+            "iPhone",
+            "BlueDoc",
+            "BlueSheet",
         ] {
             assert!(accepted(w), "{w}");
         }

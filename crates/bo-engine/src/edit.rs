@@ -1539,6 +1539,9 @@ pub struct EditResult {
     /// Misspelt words (`spelling`, ignore / add-word commands).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub spelling: Option<Vec<crate::spell::SpellMark>>,
+    /// The word being typed has no mark yet: ask again once the caret left it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub spelling_held: bool,
     /// Misspelt word at a point (`spellAt`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub spell: Option<crate::spell::SpellInfo>,
@@ -1827,7 +1830,9 @@ impl crate::Engine {
         let labels = self.undo_labels_before();
         let learn = self.ac_learn_before(&cmd);
         let (kind, typed) = Self::undo_label_of(&cmd);
+        let types = Self::types_a_word(&cmd);
         let mut r = self.block_wrap(cmd, now)?;
+        self.follow_typed_word(types);
         self.undo_labels_after(labels, &kind, typed, &r);
         self.ac_learn_after(learn, &r);
         if self.math.is_some() {
@@ -3272,6 +3277,7 @@ impl crate::Engine {
             merge: None,
             merge_out: None,
             spelling: None,
+            spelling_held: false,
             spell: None,
             equation: s
                 .selected_equation()

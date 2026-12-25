@@ -85,8 +85,15 @@ export function StylesGallery({
         'recommended',
         '',
       );
-  const quick = all.slice(0, TILES + more);
   const at = current ?? 'Normal';
+  // The row of tiles with the style at the caret, as a gallery scrolls to its current entry.
+  const row = TILES + more;
+  const index = Math.max(
+    0,
+    all.findIndex((s) => s.id === at),
+  );
+  const first = Math.max(0, Math.min(index - (index % row), all.length - row));
+  const quick = all.slice(first, first + row);
   return (
     <div
       className={styles.gallery}

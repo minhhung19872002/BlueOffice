@@ -10270,9 +10270,12 @@
     }
   },
   "statusBar": {
+    "accessibilityGood": "Trợ năng: Ổn",
+    "accessibilityInvestigate": "Trợ năng: Cần xem lại",
     "customize": "Tùy chỉnh thanh trạng thái",
     "reset": "Đặt lại mặc định",
     "items": {
+      "accessibility": "Trình kiểm tra trợ năng",
       "page": "Số trang",
       "words": "Số từ",
       "proofing": "Trạng thái soát lỗi",

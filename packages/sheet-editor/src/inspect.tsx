@@ -1,4 +1,4 @@
-import { CheckDocumentDialog, type CheckDocumentBridge } from '@blueoffice/editor';
+import { CheckDocumentDialog, type CheckDocumentBridge, type CheckTab } from '@blueoffice/editor';
 import type { InspectReport, InspectTarget, SheetCommand } from '@blueoffice/platform';
 import { useMemo } from 'react';
 
@@ -31,11 +31,13 @@ export function SheetCheckDocumentDialog({
   exec,
   goTo,
   onClose,
+  initialTab,
 }: {
   exec: Exec;
   goTo: (to: SheetGoTo) => void;
   onClose: () => void;
+  initialTab?: CheckTab;
 }) {
   const bridge = useMemo(() => sheetCheckBridge(exec, goTo), [exec, goTo]);
-  return <CheckDocumentDialog bridge={bridge} onClose={onClose} />;
+  return <CheckDocumentDialog bridge={bridge} onClose={onClose} initialTab={initialTab} />;
 }

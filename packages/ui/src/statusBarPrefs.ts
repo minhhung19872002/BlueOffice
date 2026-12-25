@@ -27,6 +27,7 @@ export const STATUS_ITEMS: Record<StatusBarApp, readonly StatusItemDef[]> = {
     on('proofing'),
     on('language'),
     on('trackChanges'),
+    on('accessibility'),
     off('capsLock'),
     off('overtype'),
     off('engine'),

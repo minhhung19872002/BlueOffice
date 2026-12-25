@@ -364,3 +364,16 @@ test('Ctrl+End scrolls to the end of a document with merged table cells', async 
   await expect(caret).toBeInViewport();
   await expect(page.getByTestId('status-page')).toHaveText(/^Page ([2-9]) of \1$/);
 });
+
+test('status bar shows the accessibility state and opens the checker', async ({ page }) => {
+  await newDocument(page);
+  const state = page.getByTestId('status-accessibility');
+  await expect(state).toHaveAttribute('data-state', 'good', { timeout: 15_000 });
+  await tab(page, 'Insert').click();
+  await page.getByTestId('insert.table-menu').click();
+  await page.getByTestId('table-grid').locator('[data-cell="2x3"]').click();
+  // A table without a header row.
+  await expect(state).toHaveAttribute('data-state', 'investigate', { timeout: 15_000 });
+  await state.click();
+  await expect(page.getByTestId('inspect-panel-accessibility')).toBeVisible();
+});

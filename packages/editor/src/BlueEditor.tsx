@@ -19,6 +19,7 @@ import {
 } from './SpellCheckDialog';
 import { AutoCorrectDialog, loadAutoCorrect, openSetupCommand } from './AutoCorrectDialog';
 import { MacroViewer, useMacroViewer } from './MacroViewer';
+import type { CheckTab } from './CheckDocument';
 import { DocCheckDocumentDialog } from './DocCheckDocument';
 import { VersionsPane } from './versions/VersionsPane';
 import { createI18n, I18nextProvider, type Language } from '@blueoffice/i18n';
@@ -77,7 +78,9 @@ import {
   RIBBON_CONTEXTS,
   CommandSearch,
   STATUS_ITEMS,
+  StatusAccessibility,
   StatusBar,
+  useAccessibilityState,
   StatusButtons,
   StatusZoom,
   getThemePref,
@@ -1012,11 +1015,14 @@ function EditorInner({
     [platform, store, t],
   );
 
+  /** Counts the documents shown in this window. */
+  const [documentSeq, setDocumentSeq] = useState(0);
   /** Show a freshly loaded document and fetch its editing state. */
   const loaded = useCallback(
     async (info: Awaited<ReturnType<Platform['engine']['open']>>) => {
       savedName.current = null;
       engineName.current = info.name;
+      setDocumentSeq((n) => n + 1);
       // A document left without saving: its copy stays and is offered.
       if (slots.next()) void offerCopies();
       store.setState({
@@ -5150,6 +5156,14 @@ function EditorInner({
   const hasSelection =
     !!selection &&
     (selection.anchor.p !== selection.focus.p || selection.anchor.o !== selection.focus.o);
+  // The accessibility checker's state in the status bar; a click opens it.
+  const [checkTab, setCheckTab] = useState<CheckTab>();
+  const accessibility = useAccessibilityState({
+    check: async () => (await controller.current?.query({ cmd: 'inspect' }))?.inspection ?? null,
+    revision: state.layoutVersion,
+    document: documentSeq,
+    enabled: !!state.doc && statusBar.shown('accessibility'),
+  });
   const wordsShown = statusBar.shown('words');
   useEffect(() => {
     if (!hasSelection || !wordsShown) return;
@@ -7422,7 +7436,14 @@ function EditorInner({
               />
             )}
             {state.dialog === 'checkDocument' && (
-              <DocCheckDocumentDialog run={runCommand} onClose={closeDialog} />
+              <DocCheckDocumentDialog
+                run={runCommand}
+                initialTab={checkTab}
+                onClose={() => {
+                  setCheckTab(undefined);
+                  closeDialog();
+                }}
+              />
             )}
             {state.dialog === 'formField' && state.edit?.formField && (
               <FormFieldDialog
@@ -8368,6 +8389,17 @@ function EditorInner({
                   {statusValues.trackChanges}
                 </button>
               )}
+              <StatusAccessibility
+                state={accessibility}
+                labels={{
+                  good: t('statusBar.accessibilityGood'),
+                  investigate: t('statusBar.accessibilityInvestigate'),
+                }}
+                onOpen={() => {
+                  setCheckTab('accessibility');
+                  store.setState({ dialog: 'checkDocument' });
+                }}
+              />
               {state.doc && statusBar.shown('capsLock') && capsLock && (
                 <span data-testid="status-caps-lock">{t('statusBar.capsLock')}</span>
               )}

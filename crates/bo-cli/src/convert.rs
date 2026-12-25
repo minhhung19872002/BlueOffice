@@ -294,6 +294,7 @@ pub fn ods_sheet_to_worksheet(s: &bo_odf::Sheet) -> Worksheet {
                 quote_prefix: false,
             })
             .collect(),
+        notes: Vec::new(),
     }
 }
 
@@ -357,6 +358,7 @@ mod tests {
                         quote_prefix: false,
                     },
                 ],
+                notes: Vec::new(),
             }],
             ..Workbook::default()
         };

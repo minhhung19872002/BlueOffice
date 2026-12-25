@@ -125,7 +125,7 @@ fn a_selected_table_takes_the_table_commands_without_a_cell() {
         let t = p.slides[0].data.shapes.iter().find_map(|n| match n {
             ShapeNode::Frame(g) => match &g.content {
                 GraphicContent::Table(t) => Some(t.rows.len()),
-                _ => None,
+                GraphicContent::Other(_) => None,
             },
             _ => None,
         });

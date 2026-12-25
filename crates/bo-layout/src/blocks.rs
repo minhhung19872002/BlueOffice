@@ -1460,7 +1460,7 @@ pub(crate) struct TableBox {
 /// Paragraph properties of the table's style chain (ECMA-376 Part 1, §17.7.6 table
 /// styles: a table style's `w:pPr` applies to the paragraphs of its cells), `None` when
 /// it sets none.
-fn table_style_ppr(doc: &Document, t: &Table) -> Option<ParaProps> {
+pub(crate) fn table_style_ppr(doc: &Document, t: &Table) -> Option<ParaProps> {
     let id = t.props.style.as_ref()?;
     let mut p = ParaProps::default();
     for s in doc.styles.chain(id) {
@@ -1473,7 +1473,7 @@ fn table_style_ppr(doc: &Document, t: &Table) -> Option<ParaProps> {
 /// their own (§17.7.2 style hierarchy: document defaults, then table style, then
 /// paragraph style, then direct formatting). Values the paragraph style sets win over
 /// the table style; nested tables apply their own style.
-fn with_table_ppr(doc: &Document, blocks: &[Block], tp: &ParaProps) -> Vec<Block> {
+pub(crate) fn with_table_ppr(doc: &Document, blocks: &[Block], tp: &ParaProps) -> Vec<Block> {
     blocks
         .iter()
         .map(|b| match b {
@@ -1960,6 +1960,9 @@ pub(crate) fn layout_table(
         RevisionView::Final => TableView::Final,
         RevisionView::Original => TableView::Original,
     });
+    // §17.7.6: what the table style gives each cell, under the cell's own formatting.
+    let styled_table = crate::tablestyle::styled(ctx.doc, t, &geo);
+    let t = styled_table.as_ref().unwrap_or(t);
     let mut grid = grid_widths(t, &geo, avail);
     autofit_columns(ctx, t, &geo, &mut grid, avail, body)?;
     let ncols = grid.len();

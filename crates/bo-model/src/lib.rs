@@ -27,6 +27,7 @@ pub mod shape_style;
 pub mod sheet;
 pub mod sigline;
 pub mod slide;
+pub mod table_style;
 pub mod theme_color;
 pub mod units;
 pub mod write;

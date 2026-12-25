@@ -50,6 +50,14 @@ pub(crate) enum Preview29 {
     Doc(Box<Card29>),
 }
 
+/// A change of the preview, made with the next frame.
+#[derive(Default)]
+enum Pending29 {
+    #[default]
+    Keep,
+    Show(Option<Entry29>),
+}
+
 #[derive(Default)]
 pub(crate) struct Folio29 {
     /// The document (its first key) all this is of.
@@ -61,7 +69,7 @@ pub(crate) struct Folio29 {
     plain: Vec<usize>,
     pub(crate) preview: Preview29,
     /// What the preview shall show.
-    pending: Option<Option<Entry29>>,
+    pending: Pending29,
     /// Files and boxes the last paint had room for.
     pub(crate) wanted: Vec<(usize, [f32; 4])>,
     pub(crate) scrolled: f32,
@@ -80,7 +88,7 @@ impl Folio29 {
 
     /// The preview shall show `e`.
     pub(crate) fn show(&mut self, e: Option<Entry29>) {
-        self.pending = Some(e);
+        self.pending = Pending29::Show(e);
     }
 
     pub(crate) fn scroll(&mut self, dy: f32) {
@@ -206,7 +214,7 @@ impl EditorWindow {
             self.folio29.forget();
             self.folio29.tab = key;
             let picked = self.five.portfolio.as_ref();
-            self.folio29.pending = Some(picked.and_then(PortfolioView::picked));
+            self.folio29.pending = Pending29::Show(picked.and_then(PortfolioView::picked));
         }
         if self.comb9.is_some() {
             return;
@@ -616,15 +624,12 @@ impl EditorWindow {
             return false;
         }
         let png = bo_raster::codecs::decode_dib(bytes).and_then(bo_raster::rgba_to_png);
-        match png.and_then(|p| crate::editor_more::picture_pdf(&p).ok()) {
-            Some(pdf) => {
-                let name = format!("{}.pdf", self.t("pdfRound29.clipName"));
-                self.folio_put29(&[(name, pdf, now28())]);
-            }
-            None => {
-                let s = self.t("pdfEditor9.notPdf");
-                self.set_status(&s);
-            }
+        if let Some(pdf) = png.and_then(|p| crate::editor_more::picture_pdf(&p).ok()) {
+            let name = format!("{}.pdf", self.t("pdfRound29.clipName"));
+            self.folio_put29(&[(name, pdf, now28())]);
+        } else {
+            let s = self.t("pdfEditor9.notPdf");
+            self.set_status(&s);
         }
         true
     }
@@ -643,7 +648,7 @@ impl EditorWindow {
         let mut more = false;
         if self.portfolio_shown() {
             let scale = self.ui_scale();
-            if let Some(e) = s.pending.take() {
+            if let Pending29::Show(e) = std::mem::take(&mut s.pending) {
                 let to = self.preview_of29(e);
                 s.set_preview(to);
             }

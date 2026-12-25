@@ -121,7 +121,7 @@ fn contents_are_replaced_and_run_over_pages() {
     let line = |k: usize| ContentsLine {
         depth: k % 3,
         text: format!("Tệp {k} {}", "dài ".repeat(k % 40)),
-        folder: k % 5 == 0,
+        folder: k.is_multiple_of(5),
     };
     let mut d = folio();
     let many: Vec<_> = (0..70).map(line).collect();

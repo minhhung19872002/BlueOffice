@@ -77,11 +77,11 @@ impl EditorWindow {
             self.ask_names29();
             return None;
         }
-        self.put_now29(what, &bytes)
+        self.put_now29(&what, &bytes)
     }
 
-    fn put_now29(&mut self, what: Put29, bytes: &[u8]) -> Option<usize> {
-        let r = match &what {
+    fn put_now29(&mut self, what: &Put29, bytes: &[u8]) -> Option<usize> {
+        let r = match what {
             Put29::Insert { at, name } => {
                 let at = at.unwrap_or(self.ask_put29.next).min(self.page_total());
                 self.doc_edit(|d| d.insert_file(at, bytes, name))
@@ -102,7 +102,7 @@ impl EditorWindow {
                 self.after_doc_edit();
                 self.org.select_range(at, at + n.saturating_sub(1));
                 self.ask_put29.next = at + n;
-                match &what {
+                match what {
                     Put29::Insert { name, .. } | Put29::Append { name } if !name.is_empty() => {
                         self.set_status(&format!("{name}: +{n}"));
                     }
@@ -197,7 +197,7 @@ impl EditorWindow {
             Dlg29::Names => {
                 if let Some((put, bytes)) = self.ask_put29.waiting.pop_front() {
                     if yes {
-                        self.put_now29(put, &bytes);
+                        self.put_now29(&put, &bytes);
                     }
                 }
                 // The files that came meanwhile.

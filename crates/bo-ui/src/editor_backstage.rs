@@ -76,6 +76,12 @@ impl EditorWindow {
         if !self.bs.open {
             return false;
         }
+        // Round 29: the colour dialog of Skins.
+        if self.r.skins29_input(input) {
+            let kept = self.r.take_requests();
+            self.requests.extend(kept);
+            return true;
+        }
         let top = self.r.tabs_bottom();
         match input {
             Input::Press { x, y, .. } => {
@@ -533,6 +539,7 @@ impl EditorWindow {
             }
         }
         self.bs.hits = hits;
+        self.r.paint_skins29(p);
     }
 
     /// Revert: drop every change since the document was opened or saved.

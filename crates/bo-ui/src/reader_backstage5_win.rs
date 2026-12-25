@@ -340,5 +340,6 @@ impl ReaderWindow {
         if let Some(b) = self.tabs5.backstage.as_mut() {
             b.hits = hits;
         }
+        self.paint_skins29(p);
     }
 }

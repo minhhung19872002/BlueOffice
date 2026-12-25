@@ -225,3 +225,16 @@ fn sizes_have_four_figures() {
     assert_eq!(size_label(101_284), "98.91 KB");
     assert_eq!(size_label(3 << 20), "3.000 MB");
 }
+
+#[test]
+fn the_buttons_of_the_tab_have_labels_of_one_or_two_lines() {
+    let w = open();
+    for (id, kind) in super::folio_items29() {
+        let crate::reader_window::Kind::Big(_, key, _) = kind else {
+            continue;
+        };
+        let text = w.t(key);
+        // The ribbon breaks a label at its last space, not at a line break of the text.
+        assert!(!text.contains('\n'), "{id}: {text:?}");
+    }
+}

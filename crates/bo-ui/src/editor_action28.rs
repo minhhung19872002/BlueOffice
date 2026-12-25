@@ -472,7 +472,7 @@ impl EditorWindow {
                 chosen_ask = *ask;
                 step_names.push(t("pdfRound28.specify"));
                 step_rows.push(Row28 {
-                    shape: Shape29::Button(!*ask),
+                    shape: Shape29::Button,
                     ..Row28::default()
                 });
                 kinds.push((k + 1, Line29::Settings));
@@ -622,11 +622,10 @@ impl EditorWindow {
                     Some((k, Line29::Step)) => sel = *k,
                     Some((_, Line29::Ask)) => ask = !ask,
                     Some((k, Line29::Settings)) => {
-                        let (k, live) = (*k, !ask);
+                        // Also when the user is asked: the dialog starts from these.
+                        let k = *k;
                         self.action_fill28(None);
-                        if live {
-                            self.capture_open28(k - 1);
-                        }
+                        self.capture_open28(k - 1);
                         return;
                     }
                     None => {}

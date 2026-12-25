@@ -136,8 +136,6 @@ pub(crate) enum Ctl {
     },
     /// Round 10: a warning mark (our own drawing: amber triangle with "!").
     Warn { x: f32, y: f32 },
-    /// Round 29: a filled heading over a list, its text bold (the action editor's panels).
-    Band { r: [f32; 4], label: String },
     /// Round 10: a panel frame, 1 px #DCDCDC on white (the reference's PDF Optimizer).
     Box { r: [f32; 4] },
     /// Round 20: an entry of a side bar; clicking gives button `side` (value `side` is `k`).
@@ -225,8 +223,8 @@ pub(crate) enum Shape29 {
     Head,
     /// A line across.
     Rule,
-    /// Looks like a button (`true`: can be used), or a check box on grey, under its row.
-    Button(bool),
+    /// Looks like a button, or a check box on grey, under its row.
+    Button,
     Tick,
 }
 
@@ -1001,18 +999,12 @@ impl Form {
                 p.fill_rect(r[0] + q(12.0), cy, r[2] - q(24.0), 1.0, INK);
                 return parts;
             }
-            Shape29::Button(live) => {
+            Shape29::Button => {
                 let grey = Rgba(0xD0, 0xD0, 0xD0, 255);
                 let (y, h) = (under[1] + q(1.0), under[3] - q(2.0));
                 p.fill_rect(under[0], y, under[2], h, grey);
                 p.fill_rect(under[0] + 1.0, y + 1.0, under[2] - 2.0, h - 2.0, WHITE);
-                p.text(
-                    name,
-                    under[0] + q(6.0),
-                    ty,
-                    text,
-                    if live { INK } else { DIM },
-                );
+                p.text(name, under[0] + q(6.0), ty, text, INK);
                 return parts;
             }
             Shape29::Tick => {
@@ -1874,7 +1866,6 @@ impl Form {
                     }
                     p.pop_clip();
                 }
-                Ctl::Band { r, label } => paint_band29(p, at(*r), label, s),
                 Ctl::Box { r } => {
                     let b = at(*r);
                     p.fill_rect(b[0], b[1], b[2], b[3], GROUP_EDGE);

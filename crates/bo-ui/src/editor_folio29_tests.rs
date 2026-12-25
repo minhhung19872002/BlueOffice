@@ -188,7 +188,7 @@ fn folders_are_made_entered_filled_and_removed() {
 fn the_default_view_and_the_contents_are_in_the_file() {
     let mut w = open();
     w.run("folio29.start.1", &Fixed);
-    let kept = w.with_doc(|d| d.save()).expect("bytes");
+    let kept = w.with_doc(bo_pdfread::PdfDocument::save).expect("bytes");
     let d = PdfDocument::open(kept, bo_pdfread::standard_fonts()).expect("pdf");
     assert_eq!(d.folio_view(), Some(FolioView::Layout));
     let mut other = window(1);

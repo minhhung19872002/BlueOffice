@@ -226,7 +226,7 @@ fn fields_with_the_same_names_are_asked_about() {
         })
     })
     .expect("field");
-    let bytes = w.with_doc(|d| d.save()).expect("bytes");
+    let bytes = w.with_doc(bo_pdfread::PdfDocument::save).expect("bytes");
     let put = |at| Put29::Insert {
         at,
         name: "again.pdf".into(),

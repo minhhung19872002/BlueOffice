@@ -8598,6 +8598,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
                   view={view}
                   revision={revision}
                   scale={scale}
+                  headers={headers}
                   toScreen={px}
                   threads={threads}
                   author={platform.auth?.user?.name ?? ''}

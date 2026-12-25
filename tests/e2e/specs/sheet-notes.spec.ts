@@ -44,8 +44,17 @@ test('a note is written, shown, moved, undone, deleted and saved', async ({ page
 
   // The menu of the cell: always shown.
   await page.mouse.click(m.x - 20, m.y + 8, { button: 'right' });
-  await page.getByRole('menuitem', { name: /Show\/Hide Note/ }).click();
+  await page.getByRole('menuitemcheckbox', { name: /Show\/Hide Note/ }).click();
   await expect(box(page, 'B5')).toBeVisible();
+  // Really on the screen: nothing lies over the box, nothing cuts it off.
+  await expect
+    .poll(() =>
+      box(page, 'B5').evaluate((e) => {
+        const r = e.getBoundingClientRect();
+        return e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      }),
+    )
+    .toBe(true);
 
   // Moved by dragging its edge, sized by a handle, both undone.
   const was = (await box(page, 'B5').boundingBox())!;
@@ -85,7 +94,7 @@ test('a note is written, shown, moved, undone, deleted and saved', async ({ page
   await page.locator('[role="tab"][data-tab="review"]').click();
   for (const cell of ['B5', 'D2']) {
     await page.locator('[data-testid="review.newNote-menu"]').click();
-    await page.getByRole('menuitem', { name: /^Next Note/ }).click();
+    await page.getByRole('button', { name: /^Next Note/ }).click();
     await expect(nameBox(page)).toHaveValue(cell);
   }
 

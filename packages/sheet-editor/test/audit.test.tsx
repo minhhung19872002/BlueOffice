@@ -24,6 +24,7 @@ import {
   nextTraces,
   parseIteration,
   WatchWindow,
+  textToNumber,
 } from '../src/audit';
 
 afterEach(cleanup);
@@ -39,7 +40,7 @@ function fakeHost(answer: (cmd: SheetCommand) => unknown) {
       return answer(cmd);
     }),
     setInputs: vi.fn(async () => {}),
-    cell: vi.fn(async () => ({ address: 'C2', input: ' 42 ', display: ' 42 ' })),
+    cell: vi.fn(async () => ({ address: 'C2', input: "' 42 ", display: ' 42 ' })),
   } as unknown as SheetHost;
   return { host, calls };
 }
@@ -378,5 +379,20 @@ describe('ErrorMarks', () => {
     fireEvent.click(screen.getByTestId('error-tag-menu').querySelector('[data-action="convert"]')!);
     await waitFor(() => expect(onDone).toHaveBeenCalled());
     expect(host.setInputs).toHaveBeenCalledWith(0, [[0, 1, '42']]);
+  });
+
+  it('gives a number in the Text format the General one', async () => {
+    const { host, calls } = fakeHost((cmd) => {
+      if (cmd.cmd === 'formatState') return { numFmt: '@' };
+      return {};
+    });
+    await textToNumber(host, 0, 0, 1);
+    expect(calls.at(-1)).toMatchObject({
+      cmd: 'batch',
+      cmds: [
+        { cmd: 'format', patch: { numFmt: 'General' } },
+        { cmd: 'setInputs', cells: [[0, 1, '42']] },
+      ],
+    });
   });
 });

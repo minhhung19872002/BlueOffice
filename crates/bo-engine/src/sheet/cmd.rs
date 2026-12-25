@@ -8066,9 +8066,10 @@ mod tests {
         let accent = bo_model::sheet::ChartColor::Scheme("accent2".into());
         let second = bo_sheet::chart::book_color(e.wb().unwrap())(Some(&accent), 0);
         assert_ne!(second, bo_sheet::chart::PALETTE[1]);
-        assert!(page.commands.iter().any(
-            |c| matches!(c, bo_render::Command::FillRect { color, .. } if *color == second)
-        ));
+        assert!(page
+            .commands
+            .iter()
+            .any(|c| matches!(c, bo_render::Command::FillRect { color, .. } if *color == second)));
         let r = e.range_rect(&req, (2, 5), (2, 5)).unwrap().unwrap();
         assert_eq!(
             e.hit_test(&req, r.x + 2.0, r.y + 2.0).unwrap(),

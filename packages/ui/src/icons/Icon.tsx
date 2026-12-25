@@ -44,7 +44,7 @@ export function Icon({ name, size = 20, label, className }: IconProps) {
   return (
     <Svg
       size={size}
-      strokeWidth={1.5}
+      strokeWidth={spec.weight ?? 1.5}
       className={['bo-icon', className].filter(Boolean).join(' ')}
       data-icon={name}
       role={label ? 'img' : undefined}

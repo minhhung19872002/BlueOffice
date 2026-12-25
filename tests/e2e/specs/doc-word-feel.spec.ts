@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { docCommand } from './docRibbon';
+import { insertDocTable } from './docRibbon';
 
 // BlueDoc behaves as desktop word processors around shapes, headers and tables.
 
@@ -32,7 +32,7 @@ async function drag(page: Page, x: number, y: number, dx: number, dy: number) {
 async function draw(page: Page, box: [number, number, number, number], textBox = false) {
   await tab(page, 'Insert').click();
   if (textBox) {
-    await page.getByTestId('textbox-menu').click();
+    await page.getByTestId('insert.textBox-menu').click();
     await page.locator('[data-textbox="draw"]').click();
   } else {
     await page.getByTestId('shapes-menu').click();
@@ -221,7 +221,7 @@ test('a header is edited on the page with the document text faded or hidden', as
 test('table gridlines, eraser and the borders dialog', async ({ page }) => {
   await newDocument(page);
   await tab(page, 'Insert').click();
-  await (await docCommand(page, 'insert.table')).click();
+  await insertDocTable(page);
   // The eraser on an outer line takes that one line away: with the gridlines on, exactly
   // one shows in its place.
   await tab(page, 'Table Layout').click();
@@ -283,4 +283,84 @@ test('Create Link lets text continue in an empty text box', async ({ page }) => 
   await expect.poll(async () => (await shot(page)).equals(before)).toBe(false);
   await link.click();
   await expect(link).toHaveText(/Create Link/);
+});
+
+test('Home: Cut and Copy need a selection, the colour buttons repeat the last colour', async ({
+  page,
+}) => {
+  await newDocument(page);
+  await page.keyboard.insertText('One two');
+  const cut = page.locator('[data-command="edit.cut"]').first();
+  const copy = page.locator('[data-command="edit.copy"]').first();
+  await expect(cut).toHaveAttribute('aria-disabled', 'true');
+  await expect(copy).toHaveAttribute('aria-disabled', 'true');
+  await page.keyboard.press('Control+Shift+ArrowLeft');
+  await expect(cut).toHaveAttribute('aria-disabled', 'false');
+  // The button itself applies its colour (yellow at first), without opening the palette.
+  await page.getByTestId('highlight-color-apply').click();
+  await expect(page.getByTestId('highlight-color-panel')).toHaveCount(0);
+  await page.getByTestId('highlight-color').click();
+  await expect(
+    page.getByTestId('highlight-color-panel').locator('[data-color="FFFF00"]'),
+  ).toHaveAttribute('aria-pressed', 'true');
+  await page.getByTestId('highlight-color-panel').locator('[data-color="00FF00"]').click();
+  // Another word gets the colour picked last.
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Control+Shift+ArrowRight');
+  await page.getByTestId('highlight-color-apply').click();
+  await page.getByTestId('highlight-color').click();
+  await expect(
+    page.getByTestId('highlight-color-panel').locator('[data-color="00FF00"]'),
+  ).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Escape');
+  // The size list shows every size and applies the one clicked.
+  await page.getByTestId('font-size-list').click();
+  await page.getByTestId('font-size-list-panel').locator('[data-size="20"]').click();
+  await expect(page.getByTestId('font-size')).toHaveValue('20');
+});
+
+test('Insert › Table opens the size grid with the table commands', async ({ page }) => {
+  await newDocument(page);
+  await tab(page, 'Insert').click();
+  await page.getByTestId('insert.table-menu').click();
+  const grid = page.getByTestId('table-grid');
+  const title = page.getByTestId('table-grid-title');
+  await expect(title).toHaveText('Insert Table');
+  await grid.locator('[data-cell="4x3"]').hover();
+  await expect(title).toHaveText('4x3 Table');
+  await expect(grid.locator('[data-on]')).toHaveCount(12);
+  // The arrows walk the grid, and past its last row the commands.
+  await grid.locator('[data-cell="2x7"]').focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(title).toHaveText('2x8 Table');
+  await page.keyboard.press('ArrowDown');
+  await expect(page.locator('[data-command="insert.tableDialog"]')).toBeFocused();
+  await grid.locator('[data-cell="4x1"]').click();
+  await expect(page.getByTestId('table-grid')).toHaveCount(0);
+  // Four cells: the fourth Tab adds a second row.
+  await expect(tab(page, 'Table Design')).toBeVisible();
+  await page.keyboard.insertText('A');
+  for (let i = 0; i < 4; i++) await page.keyboard.press('Tab');
+  await page.keyboard.insertText('B');
+  await expect(page.getByTestId('status-words')).toHaveText('2 words');
+});
+
+test('Ctrl+End scrolls to the end of a document with merged table cells', async ({ page }) => {
+  await newDocument(page);
+  await tab(page, 'Insert').click();
+  await page.getByTestId('insert.table-menu').click();
+  await page.getByTestId('table-grid').locator('[data-cell="2x3"]').click();
+  await expect(tab(page, 'Table Design')).toBeVisible();
+  await page.keyboard.press('Shift+ArrowDown');
+  await tab(page, 'Table Layout').click();
+  await page.locator('[data-command="table.mergeCells"]').click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.insertText(Array.from({ length: 90 }, (_, i) => `Line ${i}`).join('\n'));
+  await page.keyboard.press('Control+Home');
+  await expect(page.getByTestId('status-page')).toHaveText(/^Page 1 of [2-9]/);
+  await page.keyboard.press('Control+End');
+  await page.keyboard.insertText(' END');
+  const caret = page.getByTestId('caret');
+  await expect(caret).toBeInViewport();
+  await expect(page.getByTestId('status-page')).toHaveText(/^Page ([2-9]) of \1$/);
 });

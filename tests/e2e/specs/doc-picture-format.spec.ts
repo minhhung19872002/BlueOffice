@@ -136,7 +136,7 @@ test('the Selection pane reaches an object while a text box is open, and changes
   await page.getByRole('tab', { name: 'Insert', exact: true }).click();
   const items = page.getByTestId('selection-item');
   for (const n of [1, 2]) {
-    await page.getByTestId('textbox-menu').click();
+    await page.getByTestId('insert.textBox-menu').click();
     await page.locator('[data-textbox]').nth(1).click();
     await expect(items).toHaveCount(n);
   }

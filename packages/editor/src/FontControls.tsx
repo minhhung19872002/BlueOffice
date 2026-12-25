@@ -3,6 +3,8 @@ import type { EditCommand, FontChoice, FormatState } from '@blueoffice/platform'
 import { Icon, Popover } from '@blueoffice/ui';
 import { ChevronDown } from 'lucide-react';
 import { useState } from 'react';
+import { useStore } from 'zustand';
+import { createStore } from 'zustand/vanilla';
 import styles from './Editor.module.css';
 
 type Run = (cmd: EditCommand) => Promise<unknown>;
@@ -128,22 +130,16 @@ export function FontSizeBox({
     );
   };
   return (
-    <>
+    <span className={styles.fontSizeBox}>
       <input
         className={styles.fontSize}
         data-testid={testId}
         aria-label={t('font.size')}
         title={t('font.size')}
-        list="bo-font-sizes"
         inputMode="decimal"
         disabled={disabled}
         value={text}
-        onChange={(e) => {
-          setEdit(e.target.value);
-          // Picking from the list applies at once.
-          const kind = (e.nativeEvent as InputEvent).inputType;
-          if (kind === 'insertReplacementText') apply(e.target.value);
-        }}
+        onChange={(e) => setEdit(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Enter') {
             e.preventDefault();
@@ -159,12 +155,33 @@ export function FontSizeBox({
           else setEdit(null);
         }}
       />
-      <datalist id="bo-font-sizes">
-        {FONT_SIZES.map((s) => (
-          <option key={s} value={s} />
-        ))}
-      </datalist>
-    </>
+      <Popover
+        label={t('font.sizes')}
+        disabled={disabled}
+        testId={`${testId}-list`}
+        className={styles.fontSizeArrow}
+        panelClassName={styles.fontSizeList}
+        trigger={<ChevronDown size={12} />}
+      >
+        {(close) =>
+          FONT_SIZES.map((s) => (
+            <button
+              key={s}
+              type="button"
+              data-size={s}
+              aria-pressed={s === size}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                close();
+                apply(String(s));
+              }}
+            >
+              {s}
+            </button>
+          ))
+        }
+      </Popover>
+    </span>
   );
 }
 
@@ -237,7 +254,17 @@ export function ColorPalette({
   );
 }
 
-/** A colour button: its icon with the current colour, and the palette under its arrow. */
+/** The colour each button applies: the last one picked with it (`null`: automatic / none). */
+const lastColors = createStore<Record<ColorKind, string | null>>(() => ({
+  color: 'FF0000',
+  highlight: 'FFFF00',
+  shading: null,
+}));
+
+/**
+ * A colour split button: the icon, underlined with the last colour picked, applies that colour;
+ * the arrow opens the palette.
+ */
 export function ColorPicker({
   kind,
   value,
@@ -254,6 +281,8 @@ export function ColorPicker({
   label: string;
   testId: string;
 }) {
+  const { t } = useTranslation();
+  const last = useStore(lastColors, (s) => s[kind]);
   const icon =
     kind === 'color'
       ? 'format.fontColor'
@@ -261,41 +290,50 @@ export function ColorPicker({
         ? 'format.highlighter'
         : 'format.shading';
   return (
-    <Popover
-      label={label}
-      disabled={disabled}
-      testId={testId}
-      trigger={
-        <>
-          <span className={styles.colorIcon}>
-            <Icon name={icon} size={16} />
-            <span
-              className={styles.colorBar}
-              style={{
-                background: value
-                  ? `#${value}`
-                  : kind === 'color'
-                    ? 'var(--bo-text)'
-                    : 'transparent',
-              }}
-            />
-          </span>
-          <ChevronDown size={12} />
-        </>
-      }
-    >
-      {(close) => (
-        <ColorPalette
-          kind={kind}
-          value={value}
-          testId={testId}
-          onPick={(hex) => {
-            close();
-            onPick(hex);
-          }}
-        />
-      )}
-    </Popover>
+    <>
+      <button
+        type="button"
+        className={styles.colorApply}
+        aria-label={label}
+        title={label}
+        aria-disabled={disabled}
+        data-testid={`${testId}-apply`}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => {
+          if (!disabled) onPick(last);
+        }}
+      >
+        <span className={styles.colorIcon}>
+          <Icon name={icon} size={16} />
+          <span
+            className={styles.colorBar}
+            style={{
+              background: last ? `#${last}` : kind === 'color' ? 'var(--bo-text)' : 'transparent',
+            }}
+          />
+        </span>
+      </button>
+      <Popover
+        label={t('font.colorMenu', { name: label })}
+        disabled={disabled}
+        testId={testId}
+        className={styles.libraryTrigger}
+        trigger={<ChevronDown size={12} />}
+      >
+        {(close) => (
+          <ColorPalette
+            kind={kind}
+            value={value}
+            testId={testId}
+            onPick={(hex) => {
+              close();
+              lastColors.setState({ [kind]: hex });
+              onPick(hex);
+            }}
+          />
+        )}
+      </Popover>
+    </>
   );
 }
 

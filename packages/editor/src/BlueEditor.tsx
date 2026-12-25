@@ -270,7 +270,8 @@ import { SortTextDialog } from './SortTextDialog';
 import { FindRecipientDialog } from './FindRecipientDialog';
 import { AutosaveSlots, type RecoveryCopy } from './autosaveSlots';
 import { autosaveInterval, loadAutosavePref, onAutosavePref } from './autosavePref';
-import { QuickTablesMenu, quickTableCommands, quickTableSpec } from './QuickTables';
+import { quickTableCommands, quickTableSpec } from './QuickTables';
+import { TableMenu } from './TableMenu';
 import { loadDesignDefaults, saveDesignDefaults, type ThemeParts } from './designDefaults';
 import { loadPageDefaults, savePageDefaults } from './pageDefaults';
 import { TrainingPane } from './TrainingPane';
@@ -347,6 +348,7 @@ import {
   type SignForm,
 } from './signing';
 import { useDeferredStore } from './deferredStore';
+import { SpellSchedule } from './spellSchedule';
 import { createEditorStore, togglePane, type DocTaskPane, type EditorState } from './store';
 import { STYLE_TILE_WIDTH, StylesBox, StylesGallery } from './StylesGallery';
 import { StylesPane, type StylesPaneRequest } from './StylesPane';
@@ -748,6 +750,7 @@ function EditorInner({
   });
   const thesMenu = useThesaurusMenu(platform.thesaurus);
   const controller = useRef<DocController | null>(null);
+  const spellSchedule = useRef<SpellSchedule | null>(null);
   // Runs the `insert.equation` command (set once the registry exists): a double click or Enter
   // on a selected equation edits it in the equation dialog.
   const equationDialog = useRef<() => void>(() => {});
@@ -1032,6 +1035,7 @@ function EditorInner({
       });
       view.current?.setDocument(info);
       splitView.current?.setDocument(info);
+      spellSchedule.current?.reset();
       store.setState({ proofErrors: null });
       // Focus at once: typing may start while the set-up commands below are still running.
       view.current?.focus();
@@ -1373,30 +1377,30 @@ function EditorInner({
       },
       setAccessibleSelection: (focus, edited) => v.setAccessibleCaret(focus, edited),
     };
-    // Spelling marks follow edits after a short pause (the engine caches unchanged paragraphs).
-    let spellTimer: ReturnType<typeof setTimeout> | undefined;
-    const refreshSpelling = () => {
-      clearTimeout(spellTimer);
-      spellTimer = setTimeout(() => {
+    // Spelling marks follow edits (the engine caches unchanged paragraphs).
+    const spelling = new SpellSchedule(
+      async (pages) => {
         const s = store.getState();
-        if (s.spellingOn || s.grammarOn)
-          void controller.current?.query({ cmd: 'spelling' }).then((r) => {
-            if (!r?.spelling) return;
-            v.setSpelling(r.spelling);
-            store.setState({ proofErrors: r.spelling.length });
-          });
-      }, 400);
-    };
+        if (!s.spellingOn && !s.grammarOn) return null;
+        const r = await controller.current?.query({ cmd: 'spelling', pages });
+        return r?.spelling ? { marks: r.spelling, held: !!r.spellingHeld } : null;
+      },
+      (marks) => {
+        v.setSpelling(marks);
+        store.setState({ proofErrors: marks.length });
+      },
+    );
+    spellSchedule.current = spelling;
     controller.current = new DocController(
       platform.engine,
       panes,
       platform.clipboard,
       (r) => {
         measure();
-        if (r.spelling) {
-          v.setSpelling(r.spelling);
-          store.setState({ proofErrors: r.spelling.length });
-        } else if (r.dirty.length) refreshSpelling();
+        const at = r.caret?.page ?? 0;
+        if (r.spelling) spelling.set(r.spelling);
+        else if (r.dirty.length) spelling.edited(at, r.info.pageCount);
+        else spelling.moved(at);
         // Find "highlight all": new boxes with a find, stale ones dropped after an edit.
         if (r.highlights) v.setFindHighlights(r.highlights);
         else if (r.dirty.length) v.setFindHighlights([]);
@@ -1517,7 +1521,7 @@ function EditorInner({
     })().catch(() => {});
     window.addEventListener('focus', onFocusCopies);
     return () => {
-      clearTimeout(spellTimer);
+      spelling.stop();
       releaseSlot();
       window.removeEventListener('focus', onFocusCopies);
       window.removeEventListener('resize', measure);
@@ -4998,6 +5002,16 @@ function EditorInner({
     };
   };
   const s = (id: string, key: string, icon: ReactNode) => item(id, key, icon, 'small');
+  const something =
+    !!state.edit &&
+    (state.edit.selection.anchor.p !== state.edit.selection.focus.p ||
+      state.edit.selection.anchor.o !== state.edit.selection.focus.o ||
+      state.edit.rects.length > 0 ||
+      !!state.edit.drawing);
+  const withSelection = (i: RibbonItem): RibbonItem => ({
+    ...i,
+    enabled: i.enabled !== false && something,
+  });
   /** A small button that shows its name while the group has room. */
   const sl = (id: string, key: string, icon: ReactNode) => ({
     ...s(id, key, icon),
@@ -5700,8 +5714,9 @@ function EditorInner({
                 ),
               ],
             },
-            s('edit.cut', 'commands.edit.cut', <Scissors size={SMALL} />),
-            s('edit.copy', 'commands.edit.copy', <Copy size={SMALL} />),
+            // Greyed without a selection; the shortcuts stay with the document.
+            withSelection(s('edit.cut', 'commands.edit.cut', <Scissors size={SMALL} />)),
+            withSelection(s('edit.copy', 'commands.edit.copy', <Copy size={SMALL} />)),
             s('format.painter', 'commands.format.painter', <Paintbrush size={SMALL} />),
           ],
         },
@@ -6007,23 +6022,19 @@ function EditorInner({
           id: 'tables',
           label: t('ribbon.groups.tables'),
           items: [
-            item('insert.table', 'commands.insert.table', <Table size={ICON} />),
             {
-              ...tinyIcon('insert.tableMenu', 'docRibbon.moreTables', 'doc.drawTable'),
-              enabled: !noDoc,
+              ...item('insert.table', 'commands.insert.table', <Table size={ICON} />),
               menuOnly: true,
-              menu: [
-                s('insert.tableDialog', 'commands.insert.tableDialog', <Table size={SMALL} />),
-                s('table.draw', 'commands.table.draw', <PencilLine size={SMALL} />),
-                s('table.fromText', 'commands.table.fromText', <Table2 size={SMALL} />),
-              ],
-            },
-            {
-              ...custom(
-                'insert.quickTables',
-                <QuickTablesMenu
-                  disabled={noDoc}
-                  onPick={(kind) =>
+              menuContent: (close) => (
+                <TableMenu
+                  close={close}
+                  entries={[
+                    s('insert.tableDialog', 'commands.insert.tableDialog', <Table size={SMALL} />),
+                    s('table.draw', 'commands.table.draw', <PencilLine size={SMALL} />),
+                    s('table.fromText', 'commands.table.fromText', <Table2 size={SMALL} />),
+                  ]}
+                  onInsert={(cols, rows) => void runFocus({ cmd: 'insertTable', rows, cols })}
+                  onQuick={(kind) =>
                     void (async () => {
                       const spec = quickTableSpec(kind, (k) => t(k), state.language);
                       await controller.current?.atomic(async (s) => {
@@ -6034,9 +6045,8 @@ function EditorInner({
                       focusDoc();
                     })()
                   }
-                />,
+                />
               ),
-              size: 'small' as const,
             },
           ],
         },
@@ -6130,10 +6140,11 @@ function EditorInner({
           label: t('ribbon.groups.text'),
           items: [
             {
-              ...custom(
-                'insert.textBox',
+              ...item('insert.textBox', 'commands.insert.textBox', null),
+              menuOnly: true,
+              menuContent: (close) => (
                 <TextBoxMenu
-                  disabled={noDoc}
+                  close={close}
                   onDraw={() => {
                     void registry.execute('insert.textBox', store.getState());
                     focusDoc();
@@ -6146,9 +6157,8 @@ function EditorInner({
                         .then(focusDoc);
                     }
                   }}
-                />,
+                />
               ),
-              size: 'large' as const,
             },
             {
               ...custom('insert.buildingBlocks', quickParts(true)),
@@ -8397,7 +8407,7 @@ function EditorInner({
           }
           right={
             <>
-              <span data-testid="status-engine">
+              <span data-testid="status-engine" hidden={!statusBar.shown('engine')}>
                 {t('status.engine', {
                   backend: platform.engine.backend === 'wasm' ? 'WASM' : 'native',
                 })}

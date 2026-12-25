@@ -7,6 +7,7 @@ use crate::{DocxError, Result};
 use bo_model::custom_xml::DataBinding;
 use bo_model::picture::RemovedBackground;
 use bo_model::slide::Theme;
+use bo_model::table_style::{TablePart, TablePartKind};
 
 const W_NS: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const W14_NS: &str = "http://schemas.microsoft.com/office/word/2010/wordml";
@@ -513,8 +514,35 @@ fn read_style<'a>(r: &mut XmlReader<'a>, e: &BytesStart<'a>, before: usize) -> R
                 st.tblpr = Some(read_tblpr(r)?);
                 return Ok(true);
             }
+            // §17.7.6.6 tblStylePr: read for the layout, kept verbatim for the round trip.
+            b"tblStylePr" if s => {
+                let kind = attr(e, b"type").as_deref().and_then(TablePartKind::parse);
+                let mut part = TablePart::new(kind.unwrap_or(TablePartKind::Whole));
+                children(r, |r, e, s, _| {
+                    match name(e).as_slice() {
+                        b"pPr" if s => part.ppr = read_ppr(r, None)?,
+                        b"rPr" if s => part.rpr = read_rpr(r)?,
+                        b"tcPr" if s => part.cell = read_tcpr(r)?,
+                        _ => return Ok(!s),
+                    }
+                    Ok(true)
+                })?;
+                if kind.is_some() {
+                    st.table_parts.push(part);
+                }
+                st.extra.push(Raw::new(r.slice(at, r.pos()), 0));
+                return Ok(true);
+            }
+            // The cells of the whole table.
+            b"tcPr" if s => {
+                let mut part = TablePart::new(TablePartKind::Whole);
+                part.cell = read_tcpr(r)?;
+                st.table_parts.push(part);
+                st.extra.push(Raw::new(r.slice(at, r.pos()), 0));
+                return Ok(true);
+            }
             b"pPr" | b"rPr" | b"tblPr" => {}
-            // Anything else (aliases, locked, rsid, tblStylePr, trPr, tcPr, …) verbatim.
+            // Anything else (aliases, locked, rsid, trPr, …) verbatim.
             _ => {
                 st.extra.push(capture(r, s, at)?);
                 return Ok(true);

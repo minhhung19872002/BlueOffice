@@ -44,6 +44,7 @@ mod shapestyle;
 mod sigline;
 mod style;
 mod stylesep28;
+mod tablestyle;
 mod types;
 
 pub use blocks::{set_table_grid, TableMeasure, CELL_HIGHLIGHT, GRID_STYLE};

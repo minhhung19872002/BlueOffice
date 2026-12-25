@@ -224,6 +224,22 @@ export interface StatusZoomProps {
   onStep?: (direction: 1 | -1) => void;
 }
 
+/** Positions of the zoom slider: 100 % in the middle, as office programs draw it. */
+const SLIDER_MIDDLE = 100;
+
+/** Slider position (0–200) of a zoom factor. */
+export function zoomToSlider(zoom: number, min: number, max: number): number {
+  const part = zoom <= 1 ? (zoom - min) / (1 - min) : 1 + (zoom - 1) / (max - 1);
+  return Math.round(Math.min(2, Math.max(0, part)) * SLIDER_MIDDLE);
+}
+
+/** Zoom factor of a slider position, in whole percents. */
+export function sliderToZoom(position: number, min: number, max: number): number {
+  const part = position / SLIDER_MIDDLE;
+  const zoom = part <= 1 ? min + part * (1 - min) : 1 + (part - 1) * (max - 1);
+  return Math.round(zoom * 100) / 100;
+}
+
 /** Zoom slider with − / + and the percentage (status bar, right side). */
 export function StatusZoom({
   zoom,
@@ -259,11 +275,11 @@ export function StatusZoom({
             className={styles.slider}
             data-testid="status-zoom-slider"
             aria-label={labels.slider}
-            min={Math.round(min * 100)}
-            max={Math.round(max * 100)}
-            step={5}
-            value={pct}
-            onChange={(e) => onZoom(clamp(Number(e.target.value) / 100))}
+            min={0}
+            max={2 * SLIDER_MIDDLE}
+            value={zoomToSlider(pct / 100, min, max)}
+            aria-valuetext={`${pct}%`}
+            onChange={(e) => onZoom(sliderToZoom(Number(e.target.value), min, max))}
           />
           <button
             type="button"

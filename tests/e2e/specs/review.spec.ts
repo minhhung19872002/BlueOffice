@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { docCommand, runDocCommand } from './docRibbon';
+import { docCommand, insertDocTable, runDocCommand } from './docRibbon';
 
 async function newDocument(page: Page) {
   await page.goto('/doc');
@@ -70,7 +70,7 @@ test('track changes: tracked table row insert, kept after reopen, rejected', asy
   page.on('pageerror', (e) => errors.push(e.message));
   await newDocument(page);
   await page.getByRole('tab', { name: 'Chèn' }).click();
-  await cmd(page, 'insert.table').click();
+  await insertDocTable(page);
   await page.keyboard.insertText('A');
   await page.getByRole('tab', { name: 'Xem lại' }).click();
   await runDocCommand(page, 'review.trackChanges');

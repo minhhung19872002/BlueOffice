@@ -27,7 +27,9 @@ describe('icon set', () => {
         expect(svg, id).not.toBeNull();
         expect(svg!.getAttribute('viewBox'), id).toBe('0 0 24 24');
         expect(svg!.getAttribute('width'), id).toBe(String(size));
-        expect(svg!.getAttribute('stroke-width'), id).toBe('1.5');
+        // One weight for the set; only the letter B shows its command by being heavier.
+        const weight = id === 'format.bold' ? '2.75' : '1.5';
+        expect(svg!.getAttribute('stroke-width'), id).toBe(weight);
         unmount();
       }
     },

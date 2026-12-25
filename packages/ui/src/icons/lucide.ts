@@ -310,7 +310,8 @@ export const LUCIDE_ICONS: Record<string, IconSpec> = {
   'format.alignMiddle': lucide(AlignVerticalJustifyCenter),
   'format.alignRight': lucide(AlignRight),
   'format.alignTop': lucide(ArrowUpToLine),
-  'format.bold': lucide(Bold),
+  // The letter shows what it does.
+  'format.bold': { ...lucide(Bold), weight: 2.75 },
   'format.borders': lucide(Grid2x2),
   'format.bordersLast': lucide(Grid2x2),
   'format.bullets': lucide(List),

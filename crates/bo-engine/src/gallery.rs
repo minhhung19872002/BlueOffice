@@ -133,7 +133,7 @@ pub fn styles(doc: &Document) -> Vec<StyleEntry> {
                 kind: "paragraph",
                 quick: true,
                 preview: preview(doc, &s.rpr),
-                ui_priority: None,
+                ui_priority: s.ui_priority,
                 recommended: true,
                 in_use: false,
                 linked: None,

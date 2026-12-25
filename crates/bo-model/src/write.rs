@@ -3625,7 +3625,11 @@ pub struct Style {
     pub rpr: RunProps,
     /// Table properties (`w:tblPr`) of a table style.
     pub tblpr: Option<TableProps>,
-    /// §17.7.4.19 uiPriority: sort order in the style lists (lower first; absent = last).
+    /// §17.7.6.6 tblStylePr (and the style's own `w:tcPr`) as read; the XML itself stays in
+    /// `extra` for the round trip.
+    #[serde(skip)]
+    pub table_parts: Vec<crate::table_style::TablePart>,
+    /// §17.7.4.19 uiPriority: sort order in the style lists (lower first; absent = first).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ui_priority: Option<u32>,
     /// §17.7.4.16 semiHidden: hidden from the main style lists.
@@ -3668,6 +3672,7 @@ impl Style {
             ppr: ParaProps::default(),
             rpr: RunProps::default(),
             tblpr: None,
+            table_parts: Vec::new(),
             ui_priority: None,
             semi_hidden: false,
             unhide_when_used: false,

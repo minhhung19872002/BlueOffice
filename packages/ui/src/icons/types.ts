@@ -12,4 +12,6 @@ export type IconSource = 'lucide' | 'bluestar';
 export interface IconSpec {
   svg: ComponentType<IconDrawingProps>;
   source: IconSource;
+  /** Stroke width at 24px (1.5 unless set). */
+  weight?: number;
 }

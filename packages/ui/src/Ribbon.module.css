@@ -509,8 +509,10 @@
 
 .collapsedTrigger {
   flex-direction: column;
-  gap: 4px;
-  padding: 6px 6px 4px;
+  /* The icon and the name in line with the large buttons beside it. */
+  gap: 2px;
+  padding: 2px 6px;
+  line-height: 1.2;
   min-width: 48px;
 }
 

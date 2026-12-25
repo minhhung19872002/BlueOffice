@@ -5,7 +5,13 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MARGINS, PAPER } from '../src/DocDialogs';
-import { ColorPicker, FontFamilyPicker, FontSizeBox, HIGHLIGHT_PALETTE } from '../src/FontControls';
+import {
+  ColorPicker,
+  FontFamilyPicker,
+  FontSizeBox,
+  FONT_SIZES,
+  HIGHLIGHT_PALETTE,
+} from '../src/FontControls';
 import { Rulers, setupOf } from '../src/Ruler';
 
 afterEach(cleanup);
@@ -96,6 +102,44 @@ describe('font controls', () => {
     fireEvent.change(input, { target: { value: 'abc' } });
     fireEvent.keyDown(input, { key: 'Enter' });
     expect(run).not.toHaveBeenCalled();
+  });
+
+  it('size box: the arrow lists every size and a click applies one', () => {
+    const run = vi.fn(async () => {});
+    wrap(<FontSizeBox format={format()} run={run} disabled={false} onDone={() => {}} />);
+    fireEvent.click(screen.getByTestId('font-size-list'));
+    const panel = screen.getByTestId('font-size-list-panel');
+    expect(panel.querySelectorAll('[data-size]').length).toBe(FONT_SIZES.length);
+    expect(panel.querySelector('[data-size="13"]')!.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(panel.querySelector('[data-size="20"]')!);
+    expect(run).toHaveBeenCalledWith({
+      cmd: 'formatText',
+      format: { kind: 'size', halfPoints: 40 },
+    });
+    expect(screen.queryByTestId('font-size-list-panel')).toBeNull();
+  });
+
+  it('colour button: the icon applies the last colour, the arrow opens the palette', () => {
+    const pick = vi.fn();
+    wrap(
+      <ColorPicker
+        kind="color"
+        label="A"
+        testId="fc"
+        value={null}
+        disabled={false}
+        onPick={pick}
+      />,
+    );
+    // Red until a colour is picked.
+    fireEvent.click(screen.getByTestId('fc-apply'));
+    expect(pick).toHaveBeenLastCalledWith('FF0000');
+    expect(screen.queryByTestId('fc-panel')).toBeNull();
+    fireEvent.click(screen.getByTestId('fc'));
+    fireEvent.click(screen.getByTestId('fc-panel').querySelector('[data-color="auto"]')!);
+    expect(pick).toHaveBeenLastCalledWith(null);
+    fireEvent.click(screen.getByTestId('fc-apply'));
+    expect(pick).toHaveBeenLastCalledWith(null);
   });
 
   it('colour picker: palette, automatic and custom hex', () => {

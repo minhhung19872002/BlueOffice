@@ -66,3 +66,30 @@ test('underlines grammar issues and fixes them from the menu', async ({ page }) 
   await expect(marks).toHaveCount(0, { timeout: 15_000 });
   expect(errors).toEqual([]);
 });
+
+// Measured on a desktop word processor: no mark under an unfinished word however long the
+// pause, the mark soon after the word is left, also while typing goes on.
+test('the word being typed gets its mark once it is finished', async ({ page }) => {
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  const marks = page.getByTestId('spell-mark');
+  await page.keyboard.type('The kwesty ');
+  await expect(marks).toHaveCount(1, { timeout: 15_000 });
+  await page.keyboard.type('brazt');
+  await page.waitForTimeout(1500);
+  await expect(marks).toHaveCount(1);
+  // The caret leaves the word without an edit.
+  await page.keyboard.press('Home');
+  await expect(marks).toHaveCount(2);
+  // Typing on without a pause: the mark does not wait for one.
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  let seen = 0;
+  for (const c of 'gronk and we go on with some more words here now') {
+    await page.keyboard.press(c === ' ' ? 'Space' : c);
+    await page.waitForTimeout(60);
+    seen = Math.max(seen, await marks.count());
+  }
+  expect(seen).toBe(3);
+});

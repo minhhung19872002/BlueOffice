@@ -57,10 +57,13 @@ export function visibleStyles(list: DocStyleEntry[], show: StylesShow, filter: s
       (show === 'all' || (show === 'inUse' ? s.inUse === true : s.recommended !== false)),
   );
   if (show !== 'recommended') return shown;
-  return shown
-    .map((s, i) => ({ s, i }))
-    .sort((a, b) => (a.s.uiPriority ?? 99) - (b.s.uiPriority ?? 99) || a.i - b.i)
-    .map((x) => x.s);
+  return (
+    shown
+      .map((s, i) => ({ s, i }))
+      // A style without a priority comes first (measured: `Normal` of most files has none).
+      .sort((a, b) => (a.s.uiPriority ?? 0) - (b.s.uiPriority ?? 0) || a.i - b.i)
+      .map((x) => x.s)
+  );
 }
 
 type DialogState =

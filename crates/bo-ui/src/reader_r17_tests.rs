@@ -236,8 +236,11 @@ fn center_moves_the_note_to_the_middle_and_the_pane_shows() {
     let mut w = window();
     note_menu(&mut w);
     key(&mut w, Key::Escape);
-    // A selected note shows the Format pane (Arrange › Page Center on).
+    // A selected note uses the open Format pane (Arrange › Page Center on).
     assert!(w.note_selected17());
+    w.handle(Input::Tick, &Fixed);
+    assert!(w.right_pane_rect()[2] <= 0.0);
+    w.r16.open = true;
     w.handle(Input::Tick, &Fixed);
     assert!(w.right_pane_rect()[2] > 0.0);
     assert!(w.command17("arrange17.center.both"));

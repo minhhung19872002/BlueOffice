@@ -1052,3 +1052,48 @@ và chữ gõ lần đầu là một bước hoàn tác.
 đã sửa: ô chữ của biểu mẫu phải điền qua hộp thoại từng ô một (nay gõ tại chỗ, Tab sang ô kế, Ctrl+S lấy cả chữ đang gõ); ghi chú mở hộp
 thoại; con trỏ trong hộp nhập nhỏ đứng yên ở đầu dòng; dấu trang đang mở tự gập sau mỗi lần sửa; dán trang trong
 cùng tệp làm lệch nhãn của các trang đứng trước chỗ dán (nay bản sao được đặt thẳng vào chỗ dán).
+
+## Vòng 28 (2026-12-25): tốc độ, Quick Access, tối ưu nhiều tệp, chỉ mục, thao tác, danh mục PDF
+
+**Tốc độ.** Nguyên nhân khung hình chậm: ảnh quét được giải mã ngay trong lúc vẽ, và lần sửa đầu tiên đọc cả tệp. Nay ảnh của trang kế
+được giải mã trước ở luồng phụ và tệp được đọc sẵn. Đo xen kẽ bản vòng 27 và bản mới, cùng thao tác, máy đang bận (CPU 100 %), số là
+trung vị của khung chậm nhất mỗi lần chạy:
+
+| BlueEditor | Vòng 27 | Nay |
+|---|---|---|
+| Cuộn bản quét 12 trang (5 lần) | 233 ms | 63 ms |
+| Ghi chú trên bản quét (5 lần) | 123 ms | 82 ms |
+| Tô sáng một dòng, tệp 140 trang (4 lần) | 41 ms | 22 ms |
+
+Khung trung vị khi cuộn không đổi (2,2–2,7 ms). Mở tệp 140 trang bằng exe đã chạy (7 lần, trung vị): BlueEditor 272 → 325 ms, BlueReader
+307 → 241 ms; các lần chạy chênh nhau nhiều hơn mức đó nên chưa thể nói là nhanh hơn. Lần chạy đầu của một tệp exe mới mất 2,2–2,3 s, ngay
+lần sau còn 0,23–0,26 s; phần thêm nằm trước khi mã của ta bắt đầu và tăng theo cỡ tệp, phù hợp với việc Windows quét tệp mới (suy ra từ
+thời gian, chưa theo dõi trực tiếp) nên để nguyên.
+
+**Ghi chú và Quick Access.** Chọn công cụ Note không mở bảng Format và không đổi mức thu phóng; con trỏ trong ô ghi chú đặt và quét chọn
+được bằng chuột và phím mũi tên. Menu Quick Access có hàng tiêu đề và ô đánh dấu; More Commands mở một hộp có ba trang: thanh Quick
+Access, Keyboard (gán phím) và Customize Ribbon (thẻ, nhóm, lệnh; nhập / xuất tệp JSON).
+
+**Chèn trang từ tệp.** Đo trên bản đối chiếu: chèn cả tệp thì dấu trang của tệp nằm dưới một dấu trang mới mang tên tệp, tệp đính kèm và
+thẻ đi theo; chỉ chèn một số trang thì không có dấu trang. Nay ta làm như vậy, kể cả khi tài liệu đích chưa có thẻ. Khác: bản đối chiếu hỏi trước
+khi đổi tên trường trùng, ta đổi luôn.
+
+**Trang File.**
+
+| Mục | Trước | Nay |
+|---|---|---|
+| PDF Optimizer › Multiple Files | ô mờ | danh sách tệp, Output Options (thư mục, đặt tên, ghi đè), chạy nền, kết quả từng tệp ở cột cuối |
+| Create › PDF Portfolio | không có | từ các tệp hoặc trống; danh sách tệp có Add Files và Remove |
+| Index | mờ | New Index Definition: thư mục gồm / trừ, Build, Rebuild, Purge, bỏ số, bỏ từ; Advanced Search tìm trong chỉ mục |
+| Action Wizard | mờ | tạo, sửa, sắp xếp, chạy thao tác trên tệp đang mở hoặc nhiều tệp |
+| Export › JPEG 2000 | mờ | bộ ghi tự viết theo ITU-T T.800 (không mất dữ liệu, 5/3), không thêm thư viện |
+
+Tối ưu nhiều tệp bỏ qua tệp có mật khẩu, có chữ ký số, đang mở trong cửa sổ, hoặc trùng tên đích; tệp chỉ được thay khi kết quả nhỏ hơn và
+mở lại được. Chỉ mục là tệp dạng riêng (`.bpix`), không đọc được chỉ mục của ứng dụng khác; tệp đã đổi sau khi tạo chỉ mục được tìm toàn bộ nên kết quả không
+thiếu. Bước đặt mật khẩu trong một thao tác luôn hỏi, mật khẩu không được lưu.
+
+Lỗi thấy khi dùng thử: khi một danh mục đang mở, trang File không nhận chuột và phím; giờ sửa của tệp hiện theo UTC (cả hai đã
+sửa). Lỗi thấy khi viết kiểm thử: trong BlueEditor, chọn thư mục ở Advanced Search không có tác dụng (nay đã sửa).
+
+Còn khác: Manage Embedded Index, Custom Properties, XMP Fields và Structure Tags của Index; danh mục PDF chưa có thư mục, Cover Sheet và các
+kiểu xem khác; Action Wizard không có OCR, JavaScript, in, mã hoá bằng chứng thư, và thiết lập của một bước phải lấy khi có tài liệu mở. Hộp Manage Actions chưa so với bản đối chiếu.

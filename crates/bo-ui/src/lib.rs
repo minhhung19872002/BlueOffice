@@ -49,6 +49,7 @@ mod doc_tools;
 mod doc_view;
 mod doc_wizard16;
 mod doc_wm14;
+mod editor_action28;
 mod editor_actions;
 #[cfg(test)]
 mod editor_actions_tests;
@@ -99,6 +100,7 @@ mod editor_format16_tests;
 mod editor_format_tests;
 mod editor_frames11;
 mod editor_icons;
+mod editor_index28;
 mod editor_join8;
 mod editor_look18;
 mod editor_marks27;
@@ -111,6 +113,9 @@ mod editor_more_tests;
 mod editor_multi17;
 #[cfg(test)]
 mod editor_multi17_tests;
+mod editor_multi28;
+#[cfg(test)]
+mod editor_multi28_tests;
 mod editor_objtext;
 #[cfg(test)]
 mod editor_objtext_tests;
@@ -156,10 +161,12 @@ mod editor_trans7;
 mod editor_tree20;
 mod editor_typewriter;
 mod editor_window;
+mod filejobs28;
 mod icons;
 mod input;
 mod nav_pane;
 pub mod pdf_ids25;
+mod pdf_index28;
 mod pdf_window;
 mod popup;
 mod reader_icons;

@@ -187,6 +187,27 @@ pub(crate) enum Val {
     Color([u8; 3]),
 }
 
+/// Looks of a list box's rows (round 28): their height at 125 % and per row an icon, a mark
+/// that opens it, a check box, text at the right end and an arrow for a menu.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Look28 {
+    pub height: f32,
+    pub rows: Vec<Row28>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct Row28 {
+    pub icon: &'static str,
+    pub arrow: bool,
+    pub right: String,
+    pub indent: f32,
+    /// Opened (`true`) or closed; `None`: nothing to open.
+    pub fold: Option<bool>,
+    pub check: Option<bool>,
+    /// Texts in columns of these widths, in place of all the rest.
+    pub cols: Vec<(f32, String)>,
+}
+
 /// What the form did with an input.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FormOut {
@@ -203,6 +224,8 @@ enum Hit {
     Ctl(usize),
     SpinArrow(usize, bool),
     Item(usize, usize),
+    /// Part of a list row: 1 its opening mark, 2 its check box.
+    Part(usize, usize, usize),
     Close,
 }
 
@@ -248,6 +271,11 @@ pub(crate) struct Form {
     long: Vec<(usize, [f32; 4], usize)>,
     front: Option<usize>,
     pointer: (f32, f32),
+    /// Round 28: looks of list boxes, the part of a row pressed last (see [`Hit::Part`]) and
+    /// the top of the tabs.
+    pub looks: BTreeMap<&'static str, Look28>,
+    pub part: usize,
+    pub tab_y: f32,
 }
 
 const WHITE: Rgba = Rgba(255, 255, 255, 255);
@@ -255,6 +283,8 @@ const INK: Rgba = Rgba(0, 0, 0, 255);
 const DIM: Rgba = Rgba(0xA0, 0xA0, 0xA0, 255);
 const BLUE: Rgba = Rgba(0x00, 0x5F, 0xB8, 255);
 const FOCUS: Rgba = Rgba(0x00, 0x78, 0xD4, 255);
+/// The chosen row of a list with icons.
+const ROW28: Rgba = Rgba(0xBA, 0xD6, 0xFF, 255);
 /// Width of a list box's scroll bar.
 const BAR27: f32 = 14.0;
 const GROUP_EDGE: Rgba = Rgba(0xDC, 0xDC, 0xDC, 255);
@@ -337,6 +367,9 @@ impl Form {
             long: Vec::new(),
             front: None,
             pointer: (0.0, 0.0),
+            looks: BTreeMap::new(),
+            part: 0,
+            tab_y: 45.0,
         }
     }
 
@@ -507,6 +540,11 @@ impl Form {
         self.set(id, Val::Text(format!("{v:.digits$}{unit}")));
     }
 
+    /// Scroll list box `id` to its first row.
+    pub(crate) fn show_first(&mut self, id: &'static str) {
+        self.first.insert(id, 0);
+    }
+
     /// Scroll list box `id` so that its chosen row shows.
     pub(crate) fn show_row(&mut self, id: &'static str) {
         let n = self.pick(id);
@@ -653,6 +691,10 @@ impl Form {
                 self.spin(i, up);
                 FormOut::Changed
             }
+            Hit::Part(i, k, part) => {
+                self.part = part;
+                self.press(Hit::Item(i, k), was_list)
+            }
             Hit::Item(i, k) => {
                 match self.ctls.get(i) {
                     Some(Ctl::Combo { id, .. }) => {
@@ -683,6 +725,10 @@ impl Form {
                     Some(Ctl::ListBox { id, .. }) => {
                         let id = *id;
                         self.front = Some(i);
+                        if self.looks.contains_key(id) {
+                            // The arrows go to the list now.
+                            self.focus = None;
+                        }
                         self.set(id, Val::Pick(k + 1));
                     }
                     _ => {}
@@ -860,6 +906,108 @@ impl Form {
             }
             _ => FormOut::Kept,
         }
+    }
+
+    /// A list row with a look of its own; the boxes of its opening mark (1) and check box (2).
+    fn paint_row28(
+        &self,
+        p: &mut dyn Painter,
+        r: [f32; 4],
+        name: &str,
+        row: &Row28,
+        (s, on): (f32, bool),
+    ) -> Vec<(usize, [f32; 4])> {
+        let q = |v: f32| (v * s).round();
+        let ink = if on { INK } else { DIM };
+        let text = TextStyle {
+            size: (14.4 * s).round(),
+            bold: false,
+        };
+        let ty = (r[1] + (r[3] - text.size * 1.33) / 2.0).round();
+        let cy = (r[1] + r[3] / 2.0).round();
+        let mut parts = Vec::new();
+        if !row.cols.is_empty() {
+            let mut x = r[0];
+            for (w, t) in &row.cols {
+                let w = q(*w);
+                p.push_clip(x, r[1], w - q(4.0), r[3]);
+                p.text(t, x + q(5.0), ty, text, ink);
+                p.pop_clip();
+                x += w;
+            }
+            return parts;
+        }
+        let mut x = r[0] + q(4.0 + row.indent);
+        if let Some(open) = row.fold {
+            let b = q(11.0);
+            let (bx, by) = (x + q(2.0), cy - (b / 2.0).floor());
+            p.fill_rect(bx, by, b, b, Rgba(0x85, 0x85, 0x85, 255));
+            p.fill_rect(bx + 1.0, by + 1.0, b - 2.0, b - 2.0, WHITE);
+            let arm = b - 2.0 * q(3.0);
+            p.fill_rect(bx + q(3.0), by + (b / 2.0).floor(), arm, 1.0, INK);
+            if !open {
+                p.fill_rect(bx + (b / 2.0).floor(), by + q(3.0), 1.0, arm, INK);
+            }
+            parts.push((1, [x, r[1], q(18.0), r[3]]));
+        }
+        if row.fold.is_some() || row.check.is_some() || row.indent > 0.0 {
+            x += q(20.0);
+        }
+        if let Some(ticked) = row.check {
+            let b = q(15.0);
+            let by = cy - (b / 2.0).floor();
+            let (edge, fill) = if ticked {
+                (BLUE, BLUE)
+            } else {
+                (Rgba(0x85, 0x85, 0x85, 255), WHITE)
+            };
+            p.fill_rect(x, by, b, b, edge);
+            p.fill_rect(x + 1.0, by + 1.0, b - 2.0, b - 2.0, fill);
+            if ticked {
+                p.path(
+                    &[
+                        PathSeg::M(x + b * 0.24, by + b * 0.52),
+                        PathSeg::L(x + b * 0.42, by + b * 0.7),
+                        PathSeg::L(x + b * 0.77, by + b * 0.32),
+                    ],
+                    None,
+                    Some((WHITE, (1.4 * s).max(1.2))),
+                );
+            }
+            parts.push((2, [x - q(2.0), r[1], b + q(4.0), r[3]]));
+            x += b + q(6.0);
+        } else if row.fold.is_none() || !row.icon.is_empty() {
+            let is = q(20.0);
+            if !row.icon.is_empty() {
+                (self.icons)(p, row.icon, x, cy - (is / 2.0).round(), is, !on);
+            }
+            x += is + q(7.0);
+        }
+        p.text(name, x, ty, text, ink);
+        if !row.right.is_empty() {
+            let w = text_w(&row.right, text.size);
+            p.text(
+                &row.right,
+                (r[0] + r[2] - q(8.0) - w).round(),
+                ty,
+                text,
+                BLUE,
+            );
+        }
+        if row.arrow {
+            let (ax, a) = (r[0] + r[2] - q(14.0), q(4.0));
+            p.path(
+                &[
+                    PathSeg::M(ax, cy - a),
+                    PathSeg::L(ax + a, cy),
+                    PathSeg::L(ax, cy + a),
+                    PathSeg::Z,
+                ],
+                Some(ink),
+                None,
+            );
+        }
+        parts
     }
 
     /// Paint centred in a window of `win` at UI scale `scale` (`caret`: show the text caret).
@@ -1448,7 +1596,7 @@ impl Form {
                     // Measured on the reference's field Properties (125 %): tab boxes 1 px
                     // #E0E0E0 from y 45 to the page frame at y 72, labels centred at y 58.
                     let shown = self.pick("tab") == *k;
-                    let bx = [x0 + q(*x), y0 + q(45.0), q(*tw), q(28.0)];
+                    let bx = [x0 + q(*x), y0 + q(self.tab_y), q(*tw), q(28.0)];
                     if shown {
                         let edge = Rgba(0xE0, 0xE0, 0xE0, 255);
                         p.fill_rect(bx[0], bx[1], bx[2], bx[3] + 1.0, edge);
@@ -1458,7 +1606,7 @@ impl Form {
                     p.text(
                         label,
                         (bx[0] + (bx[2] - lw) / 2.0).round(),
-                        (y0 + q(58.0) - th / 2.0).round(),
+                        (y0 + q(self.tab_y + 13.0) - th / 2.0).round(),
                         text,
                         INK,
                     );
@@ -1556,7 +1704,8 @@ impl Form {
                     };
                     p.fill_rect(b[0], b[1], b[2], b[3], edge);
                     p.fill_rect(b[0] + 1.0, b[1] + 1.0, b[2] - 2.0, b[3] - 2.0, WHITE);
-                    let rh = q(20.0);
+                    let look = self.looks.get(id).cloned();
+                    let rh = q(look.as_ref().map_or(20.0, |l| l.height));
                     let sel = self.pick(id);
                     let fit = ((b[3] - q(2.0)) / rh).floor().max(1.0) as usize;
                     let most = items.len().saturating_sub(fit);
@@ -1585,7 +1734,22 @@ impl Form {
                         }
                         let chosen = sel == j + 1;
                         if chosen {
-                            p.fill_rect(rr[0], rr[1], rr[2], rr[3], if on { FOCUS } else { DIM });
+                            let band = match (&look, on) {
+                                (Some(_), _) => ROW28,
+                                (None, true) => FOCUS,
+                                (None, false) => DIM,
+                            };
+                            p.fill_rect(rr[0], rr[1], rr[2], rr[3], band);
+                        }
+                        if let Some(l) = &look {
+                            let row = l.rows.get(j).cloned().unwrap_or_default();
+                            for (part, r) in self.paint_row28(p, rr, item, &row, (s, on)) {
+                                hits.push((r, Hit::Part(i, j, part)));
+                            }
+                            if on {
+                                hits.push((rr, Hit::Item(i, j)));
+                            }
+                            continue;
                         }
                         p.text(
                             item,

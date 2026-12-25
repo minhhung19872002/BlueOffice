@@ -61,6 +61,8 @@ const MAX_TIME_MS: u128 = 6_000;
 pub(crate) struct ImageCache {
     map: HashMap<String, Option<Arc<Image>>>,
     bytes: usize,
+    /// Pictures being decoded ahead (`prefetch28`).
+    pub(crate) pending: HashMap<String, crate::prefetch28::Pending>,
 }
 
 /// Decoded images kept for pages drawn again (a 1 202-page manual read to the end or searched
@@ -80,11 +82,16 @@ fn image_cache_bytes() -> usize {
 }
 
 impl ImageCache {
+    pub(crate) fn has(&self, key: &str) -> bool {
+        self.map.contains_key(key)
+    }
+
     fn get_or(&mut self, key: &str, f: impl FnOnce() -> Option<Image>) -> Option<Arc<Image>> {
         if let Some(v) = self.map.get(key) {
             return v.clone();
         }
-        let v = f().map(Arc::new);
+        let ahead = self.pending.remove(key).and_then(|h| h.join().ok());
+        let v = ahead.unwrap_or_else(f).map(Arc::new);
         let n = v.as_ref().map_or(0, |i| i.pixels.len());
         if self.bytes + n > image_cache_bytes() {
             self.map.clear();

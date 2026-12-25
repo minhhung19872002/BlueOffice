@@ -147,7 +147,10 @@ impl ReaderWindow {
                     };
                 }
             }
-            c if c.starts_with("bs.skin.") || c.starts_with("bs.share") => {
+            c if c.starts_with("bs.skin.")
+                || c.starts_with("bs.skinMode")
+                || c.starts_with("bs.share") =>
+            {
                 self.backstage_command8(c);
             }
             "bs.revert" => {
@@ -329,7 +332,7 @@ impl ReaderWindow {
         } else if self.is_file27(page) {
             self.paint_file27(p, page, mx, top, &mut hits);
         } else {
-            self.paint_backstage8(p, mx, top, &mut hits);
+            self.paint_skins28(p, mx, top, &mut hits);
         }
         if let Some(b) = self.tabs5.backstage.as_mut() {
             b.hits = hits;

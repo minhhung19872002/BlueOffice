@@ -224,6 +224,8 @@ impl PdfDocument {
 
     /// Remember `id`'s current value in the open step before it changes.
     pub(crate) fn touch(&mut self, id: ObjectId) {
+        // A picture being decoded ahead may be the one that changes.
+        self.images.pending.clear();
         if let Some(step) = self.edit.open.as_mut() {
             // Only the first change in a step clones the old value (typing touches the page
             // stream on every key).
@@ -679,7 +681,7 @@ impl PdfDocument {
 
     /// Insert pages of another PDF (all, or the indices in `pick`) at index `at`; returns how
     /// many pages were inserted. Its objects are copied in with new numbers; form fields, tags
-    /// (into a tagged document) and named destinations of the pages come with them, under free
+    /// and named destinations of the pages come with them, under free
     /// names.
     pub fn insert_pdf(
         &mut self,
@@ -699,6 +701,19 @@ impl PdfDocument {
         bytes: &[u8],
         pick: Option<&[usize]>,
         over: &[usize],
+    ) -> Result<usize, String> {
+        self.insert_with(at, bytes, pick, over, None)
+    }
+
+    /// [`PdfDocument::insert_over`]; `whole` is the name of a file that comes in with its
+    /// bookmarks and attached files.
+    pub(crate) fn insert_with(
+        &mut self,
+        at: usize,
+        bytes: &[u8],
+        pick: Option<&[usize]>,
+        over: &[usize],
+        whole: Option<&str>,
     ) -> Result<usize, String> {
         let start = bytes
             .windows(5)
@@ -729,7 +744,7 @@ impl PdfDocument {
             return Err("no pages to insert".into());
         }
         materialize(&mut other, &chosen);
-        let carrier = crate::pagerefs27::carrier(&mut other, &chosen, &self.doc);
+        let carrier = crate::pagerefs27::carrier(&mut other, &chosen, &self.doc, whole.is_some());
         // Object streams and cross-reference streams of the source are not copied.
         other.objects.retain(|_, o| {
             !matches!(
@@ -783,6 +798,10 @@ impl PdfDocument {
         self.patch(|p| {
             p.shift_labels(&over[same..], last, extra, left);
             p.merge(&carried, &order, place + new_pages.len());
+            if let Some(name) = whole {
+                p.merge_outline(&carried, name);
+                p.merge_files(&carried);
+            }
         });
         self.edit
             .gone

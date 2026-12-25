@@ -548,9 +548,10 @@ fn file_page_has_the_reference_entries_and_batch_print() {
     for label in ["Action Wizard", "Batch Print", "Index", "Share", "Skins"] {
         assert!(p.texts.iter().any(|t| t == label), "{label}: {:?}", p.texts);
     }
-    // Action Wizard and Index are grey (no hit box) with a tooltip.
-    assert!(!w.bs.hits.iter().any(|h| h.1 == "bs.index"));
-    assert_eq!(w.bs.tips.len(), 2);
+    // Action Wizard and Index open pages of their own (round 28).
+    for cmd in ["bs.actionWizard", "bs.index"] {
+        assert!(w.bs.hits.iter().any(|h| h.1 == cmd), "{cmd}");
+    }
     // Unchanged document: Save and Revert are grey.
     assert!(!w
         .bs

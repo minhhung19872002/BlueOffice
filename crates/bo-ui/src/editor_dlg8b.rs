@@ -542,13 +542,13 @@ pub(crate) fn presets_file() -> Option<std::path::PathBuf> {
     })
 }
 
-fn esc(s: &str) -> String {
+pub(crate) fn esc(s: &str) -> String {
     s.replace('\\', "\\\\")
         .replace('\t', "\\t")
         .replace('\n', "\\n")
 }
 
-fn unesc(s: &str) -> String {
+pub(crate) fn unesc(s: &str) -> String {
     let mut out = String::new();
     let mut it = s.chars();
     while let Some(c) = it.next() {
@@ -566,7 +566,7 @@ fn unesc(s: &str) -> String {
     out
 }
 
-fn val_text(v: &Val) -> String {
+pub(crate) fn val_text(v: &Val) -> String {
     match v {
         Val::Text(t) => format!("T{}", esc(t)),
         Val::Pick(k) => format!("P{k}"),
@@ -574,7 +574,7 @@ fn val_text(v: &Val) -> String {
     }
 }
 
-fn text_val(s: &str) -> Option<Val> {
+pub(crate) fn text_val(s: &str) -> Option<Val> {
     let (k, rest) = s.split_at(s.char_indices().nth(1).map_or(s.len(), |c| c.0));
     match k {
         "T" => Some(Val::Text(unesc(rest))),
@@ -615,7 +615,7 @@ pub(crate) fn presets_text(presets: &Presets, policy: Option<&Vals>) -> String {
 }
 
 /// Keys are the dialogs' control ids (static strings): read keys become static once.
-fn intern(k: &str) -> &'static str {
+pub(crate) fn intern(k: &str) -> &'static str {
     use std::sync::{Mutex, OnceLock};
     static KEYS: OnceLock<Mutex<Vec<&'static str>>> = OnceLock::new();
     let m = KEYS.get_or_init(|| Mutex::new(Vec::new()));

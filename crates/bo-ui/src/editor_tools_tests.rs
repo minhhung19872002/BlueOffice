@@ -605,11 +605,16 @@ fn file_page_kinds_and_arrow_keys() {
     assert!(has(&w, "conv.imageJpeg") && !has(&w, "conv9.tiff"));
     w.backstage_command("f27.pick2");
     w.paint(&mut Rec::default());
+    assert!(has(&w, "conv9.jpeg2000"));
+    w.backstage_command("f27.pick3");
+    w.paint(&mut Rec::default());
     assert!(has(&w, "conv9.tiff"));
     w.backstage_command("f27.sub1");
     w.paint(&mut Rec::default());
     assert!(has(&w, "conv.word"));
     let down = Input::Key(crate::Key::Down, crate::Mods::default());
+    w.handle(down.clone(), &Fixed);
+    assert_eq!(w.bs.page, "bs.index");
     w.handle(down.clone(), &Fixed);
     assert_eq!(w.bs.page, "bs.share");
     w.backstage_command("bs.create");

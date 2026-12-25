@@ -82,6 +82,9 @@ mod pagetags20;
 mod paragraph;
 mod paragraph_push;
 mod pdfa24;
+mod prefetch28;
+#[cfg(test)]
+mod prefetch28_tests;
 mod preflight20;
 #[cfg(test)]
 mod preflight20_tests;

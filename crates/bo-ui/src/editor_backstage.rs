@@ -39,20 +39,12 @@ const ITEMS: [Option<(&str, &str)>; 17] = [
     Some(("bs.skins", "pdfSkins.title")),
 ];
 
-/// Entries shown grey with a tooltip saying why (command, tooltip key).
-pub(crate) const BS_NOT_OFFERED: [(&str, &str); 2] = [
-    ("bs.actionWizard", "pdfEditor7.tipActionWizard"),
-    ("bs.index", "pdfEditor7.tipIndex"),
-];
-
 /// The backstage: shown, chosen page, hit boxes of the last paint.
 #[derive(Debug, Default)]
 pub(crate) struct Backstage {
     pub open: bool,
     pub page: &'static str,
     pub hits: Vec<([f32; 4], String)>,
-    /// Grey entries with a tooltip: box and tooltip key.
-    pub tips: Vec<([f32; 4], &'static str)>,
     /// Round 10: the chosen row of the PDF Optimizer page (Reduce File Size, Advanced
     /// Optimization, Optimize Scanned PDF).
     pub sub: usize,
@@ -148,7 +140,8 @@ impl EditorWindow {
                 }
             }
             "bs.properties" | "bs.create" | "bs.open" | "bs.export" | "bs.saveAs" | "bs.share"
-            | "bs.skins" => {
+            | "bs.skins" | "bs.index" | "bs.actionWizard" => {
+                self.ensure_actions28();
                 self.bs.page = match cmd {
                     "bs.properties" => "bs.properties",
                     "bs.create" => "bs.create",
@@ -156,6 +149,8 @@ impl EditorWindow {
                     "bs.saveAs" => "bs.saveAs",
                     "bs.share" => "bs.share",
                     "bs.skins" => "bs.skins",
+                    "bs.index" => "bs.index",
+                    "bs.actionWizard" => "bs.actionWizard",
                     _ => "bs.open",
                 };
             }
@@ -172,6 +167,14 @@ impl EditorWindow {
                 self.open_batch_print();
             }
             "bs.back" => self.close_backstage(),
+            c if c.contains("28.") => {
+                self.close_backstage();
+                if c == "index28.open" {
+                    self.open_index28();
+                } else if !self.multi28_command(c) {
+                    self.act28_command(c);
+                }
+            }
             "bs.revert" => {
                 self.close_backstage();
                 self.revert();
@@ -220,7 +223,6 @@ impl EditorWindow {
         let save = modified || self.r.path().is_none();
         let accent = self.accent();
         let mut y = top + px(11.2);
-        let mut tips = Vec::new();
         for it in ITEMS {
             let Some((cmd, key)) = it else {
                 // The reference (125 %): rule 26 px below Close's label centre, Preferences 54.
@@ -229,16 +231,22 @@ impl EditorWindow {
                 y += px(6.8);
                 continue;
             };
-            let tip = BS_NOT_OFFERED.iter().find(|t| t.0 == cmd).map(|t| t.1);
             // Save and Revert are grey until the document changes, as in the reference.
-            let enabled = tip.is_none()
-                && ((doc
-                    && match cmd {
-                        "file.save" => save,
-                        "bs.revert" => modified,
-                        _ => true,
-                    })
-                    || matches!(cmd, "bs.create" | "bs.open" | "bs.preferences" | "bs.skins"));
+            let enabled =
+                (doc && match cmd {
+                    "file.save" => save,
+                    "bs.revert" => modified,
+                    _ => true,
+                }) || matches!(
+                    cmd,
+                    "bs.create"
+                        | "bs.open"
+                        | "bs.optimizer"
+                        | "bs.actionWizard"
+                        | "bs.index"
+                        | "bs.preferences"
+                        | "bs.skins"
+                );
             let r = [px(10.4), y, cw - px(22.4), px(31.2)];
             let chosen = cmd == self.bs.page;
             if chosen {
@@ -260,9 +268,6 @@ impl EditorWindow {
             p.text(label.trim_end_matches(['.', '…']), px(25.6), ty, item, col);
             if enabled {
                 hits.push((r, cmd.to_owned()));
-            }
-            if let Some(t) = tip {
-                tips.push((r, t));
             }
             y += px(37.6);
         }
@@ -477,9 +482,11 @@ impl EditorWindow {
                         top + px(129.6),
                         "file",
                         &[self.t("pdfEditor10.currentFile")],
-                        true,
+                        doc,
                     );
-                    hits.push((r, "bs.opt.current".to_owned()));
+                    if doc {
+                        hits.push((r, "bs.opt.current".to_owned()));
+                    }
                     p.text(
                         &self.t("pdfEditor10.applyMultiple"),
                         rx,
@@ -487,14 +494,14 @@ impl EditorWindow {
                         item,
                         grey,
                     );
-                    // Several files at once is not offered: the tile is grey.
-                    tile(
+                    let r = tile(
                         p,
                         top + px(293.6),
                         "combine",
                         &[self.t("pdfEditor10.multipleFiles")],
-                        false,
+                        true,
                     );
+                    hits.push((r, "multi28.optimize".to_owned()));
                 } else {
                     let key = if self.bs.sub == 1 {
                         "pdfEditor10.advanced"
@@ -509,8 +516,10 @@ impl EditorWindow {
                     } else {
                         "pages"
                     };
-                    let r = tile(p, top + px(87.2), icon, &lines, true);
-                    hits.push((r, "bs.opt.current".to_owned()));
+                    let r = tile(p, top + px(87.2), icon, &lines, doc);
+                    if doc {
+                        hits.push((r, "bs.opt.current".to_owned()));
+                    }
                 }
             }
             "bs.skins" => {
@@ -523,35 +532,6 @@ impl EditorWindow {
             }
         }
         self.bs.hits = hits;
-        self.paint_bs_tip(p, &tips);
-        self.bs.tips = tips;
-    }
-
-    /// Tooltip of a grey entry under the pointer (as the ribbon's grey commands).
-    fn paint_bs_tip(&self, p: &mut dyn Painter, tips: &[([f32; 4], &'static str)]) {
-        let (x, y) = self.pointer();
-        let Some((r, key)) = tips.iter().find(|(r, _)| inside(*r, x, y)) else {
-            return;
-        };
-        let s = self.ui_scale();
-        let text = self.t(key);
-        let style = TextStyle {
-            size: 12.0 * s,
-            bold: false,
-        };
-        let w = text.chars().count() as f32 * style.size * 0.5 + 16.0 * s;
-        let h = 24.0 * s;
-        let tx = (r[0] + r[2] + 4.0 * s).round();
-        let ty = (r[1] + (r[3] - h) / 2.0).round();
-        p.fill_rect(tx, ty, w, h, Rgba(118, 118, 118, 255));
-        p.fill_rect(tx + 1.0, ty + 1.0, w - 2.0, h - 2.0, WHITE);
-        p.text(
-            &text,
-            tx + 8.0 * s,
-            ty + ((h - style.size * 1.33) / 2.0).round(),
-            style,
-            Rgba(51, 51, 51, 255),
-        );
     }
 
     /// Revert: drop every change since the document was opened or saved.

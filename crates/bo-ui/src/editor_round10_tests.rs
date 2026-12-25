@@ -285,7 +285,7 @@ fn rendered_pages_become_jpeg_tiff_and_bmp_files() {
         pixels: vec![200; 24],
     };
     let png = bo_raster::rgba_to_png(img).expect("png");
-    for purpose in ["jpeg", "tiff", "bmp"] {
+    for purpose in ["jpeg", "tiff", "bmp", "jpeg2000"] {
         let mut w = window();
         w.pages_rendered(purpose, vec![png.clone()]);
         let files = w

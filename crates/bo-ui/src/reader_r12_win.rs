@@ -504,21 +504,23 @@ impl ReaderWindow {
     /// bar command (name, box, enabled, on), the page view (round 12; the Windows host turns
     /// them into UI Automation elements).
     pub fn accessibility12(&self) -> Vec<AccessItem> {
-        let labels = self.tab_label_keys();
+        let labels = self.tab_labels28();
+        let place = self.tab_place28();
         let mut out: Vec<AccessItem> = self
             .tab_rects
             .iter()
+            .zip(labels)
             .enumerate()
-            .map(|(i, r)| AccessItem {
+            .map(|(i, (r, name))| AccessItem {
                 key: format!("tab:{i}"),
-                name: self.t(labels[i]),
+                name,
                 role: AccessRole::Tab,
                 rect: *r,
                 enabled: true,
                 selected: if self.backstage_open {
                     i == 0
                 } else {
-                    i > 0 && i - 1 == self.ribbon_tab
+                    i > 0 && i == place
                 },
             })
             .collect();
@@ -573,8 +575,8 @@ impl ReaderWindow {
                 } else {
                     self.open_file_menu(r);
                 }
-            } else if i < self.tab_rects.len() {
-                self.set_ribbon_tab(i - 1, m);
+            } else if let Some(tab) = self.tab_at28(i) {
+                self.set_ribbon_tab(tab, m);
             }
             return true;
         }

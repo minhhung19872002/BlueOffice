@@ -110,6 +110,9 @@ pub struct Menu {
     check_fill: Option<Rgba>,
     /// Ticked rows without an icon have a plain check mark and no band.
     flat_checks: bool,
+    /// The first row is a title on a light band, and ticks stand on a square of this colour
+    /// (Quick Access menu of the PDF windows).
+    titled: Option<Rgba>,
     /// Access keys ([`Menu::with_access_keys`]): per item the key (lower case) and its
     /// underline (offset from the label's left edge, width; device pixels); empty: none.
     access: Vec<Option<(char, f32, f32)>>,
@@ -233,6 +236,7 @@ impl Menu {
             hover_fill: None,
             check_fill: None,
             flat_checks: false,
+            titled: None,
             access: Vec::new(),
             cues: false,
             range_footer: None,
@@ -353,6 +357,15 @@ impl Menu {
         self
     }
 
+    /// The first row is a title that cannot be chosen; ticks stand on squares of `fill`.
+    #[must_use]
+    pub(crate) fn with_title(mut self, fill: Rgba) -> Self {
+        self.titled = Some(fill);
+        self.hover = None;
+        self.scroll = 0.0;
+        self
+    }
+
     /// Lines above the rows `at`, the icons as they are.
     #[must_use]
     pub(crate) fn with_separators(mut self, at: Vec<usize>) -> Self {
@@ -454,6 +467,9 @@ impl Menu {
                 .find(|&i| dy >= self.row_top(i) && dy < self.row_top(i) + self.item_h);
         }
         let i = ((y - self.y - self.pad() + self.scroll) / self.item_h).floor();
+        if i < 1.0 && self.titled.is_some() {
+            return None;
+        }
         (i >= 0.0 && (i as usize) < self.items.len()).then_some(i as usize)
     }
 
@@ -496,7 +512,9 @@ impl Menu {
         if n == 0 {
             return;
         }
-        let i = self.hover.map_or(0, |i| i as i32 + delta).clamp(0, n - 1) as usize;
+        let least = i32::from(self.titled.is_some()).min(n - 1);
+        let i = self.hover.map_or(0, |i| i as i32 + delta);
+        let i = i.clamp(least, n - 1) as usize;
         self.hover = Some(i);
         let top = i as f32 * self.item_h;
         let inner = self.h - 2.0 * self.pad();
@@ -596,6 +614,22 @@ impl Menu {
                     self.item_h,
                     self.hover_fill.unwrap_or(t.hover),
                 );
+            }
+            if let Some(fill) = self.titled.filter(|_| i == 0 || item.checked) {
+                let w = (19.2 * s).round();
+                let h = self.item_h;
+                if i == 0 {
+                    let band = Rgba(fill.0, fill.1, fill.2, 110);
+                    p.fill_rect(self.x + 1.0, self.y + 1.0, self.w - 2.0, h, band);
+                    let bold = TextStyle {
+                        bold: true,
+                        ..style
+                    };
+                    let tx = self.x + (6.4 * s).round();
+                    p.text(&item.label, tx, y + (h - line) / 2.0, bold, t.text);
+                    continue;
+                }
+                p.fill_rect(self.x + self.pad() + 1.0, y, w, h, fill);
             }
             if self.arrows.get(i).copied().unwrap_or(false) {
                 let (aw, ah) = ((4.0 * s).round(), (8.8 * s).round());

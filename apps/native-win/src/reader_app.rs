@@ -166,6 +166,14 @@ fn save_recent(app: &str, list: &[std::path::PathBuf]) {
 /// Open the PDFs named on the command line and run the window (BlueEditor when `editor`).
 pub fn run(editor: bool) -> Result<(), String> {
     boot_step("start");
+    // The graphics driver loads (0.3 s) while the file is opened. The device is kept until the
+    // window has its own: Direct2D objects stay on the thread that made them.
+    let (ready, wait) = std::sync::mpsc::channel::<()>();
+    std::thread::spawn(move || {
+        let device = Device::new();
+        let _ = wait.recv();
+        drop(device);
+    });
     register_fonts();
     let locale = std::env::var("BLUEOFFICE_LOCALE").unwrap_or_else(|_| "en-US".into());
     let mut window: Box<dyn PdfWindow> = if editor {
@@ -178,6 +186,7 @@ pub fn run(editor: bool) -> Result<(), String> {
     if let Some(text) = prefs_file(app).and_then(|f| std::fs::read_to_string(f).ok()) {
         window.set_preferences(&text);
     }
+    window.set_system_dark(win32::dark_apps());
     if let Some(f) = ids_file() {
         window.set_ids_file(f);
     }
@@ -229,6 +238,7 @@ pub fn run(editor: bool) -> Result<(), String> {
             devmodes: HashMap::new(),
             speech: speech::Speech::default(),
             rough: false,
+            warm: Some(ready),
         }),
     )
 }
@@ -442,6 +452,8 @@ struct Shell {
     speech: speech::Speech,
     /// Page text is drawn without smoothed edges (Setup Assistant).
     rough: bool,
+    /// Keeps the driver loaded by the start-up thread until the window's device exists.
+    warm: Option<std::sync::mpsc::Sender<()>>,
 }
 
 struct PendingInput {
@@ -810,6 +822,23 @@ impl Shell {
                     }
                 }
                 ReaderRequest::Command(_) => {}
+                // Round 28: a folder, or several files, handed over by their paths only.
+                ReaderRequest::PickFile { purpose, .. } if purpose.ends_with(".dirpath") => {
+                    if let Some(dir) = win32::folder_dialog() {
+                        let base = purpose.trim_end_matches(".dirpath");
+                        self.window.file_picked(base, &dir, &[]);
+                    }
+                }
+                ReaderRequest::PickFile { purpose, filters } if purpose.ends_with(".pathlist") => {
+                    let f: Vec<(&str, &str)> = filters
+                        .iter()
+                        .map(|(a, b)| (a.as_str(), b.as_str()))
+                        .collect();
+                    let base = purpose.trim_end_matches(".pathlist");
+                    for path in win32::files_dialog(&f) {
+                        self.window.file_picked(base, &path, &[]);
+                    }
+                }
                 // BlueEditor round 9: a folder; every file in it matching the filters is
                 // handed over in name order with the purpose before ".folder".
                 ReaderRequest::PickFile { purpose, filters } if purpose.ends_with(".folder") => {
@@ -992,6 +1021,7 @@ impl Handler for Shell {
         boot_step("window");
         let device = Device::new()?;
         mem_step("device");
+        self.warm = None;
         boot_step("device");
         if let Err(e) = device.update_window_monitor(hwnd) {
             eprintln!("monitor text settings: {e}");
@@ -1113,6 +1143,7 @@ impl Handler for Shell {
 
     fn text_scale_changed(&mut self) {
         refresh_text_scale();
+        self.window.set_system_dark(win32::dark_apps());
     }
 
     fn resized(&mut self, width: u32, height: u32) {

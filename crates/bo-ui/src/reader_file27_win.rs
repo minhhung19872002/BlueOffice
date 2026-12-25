@@ -18,13 +18,15 @@ const BAND: Rgba = Rgba(0xF3, 0xF3, 0xF3, 255);
 const WHITE: Rgba = Rgba(255, 255, 255, 255);
 
 /// Pages the arrow keys walk through, whichever of them the window has.
-const PAGES: [&str; 8] = [
+const PAGES: [&str; 10] = [
     "bs.open",
     "bs.properties",
     "bs.create",
     "bs.saveAs",
     "bs.optimizer",
+    "bs.actionWizard",
     "bs.export",
+    "bs.index",
     "bs.share",
     "bs.skins",
 ];
@@ -72,7 +74,7 @@ const fn sub(
     }
 }
 
-const CREATE: [Sub; 8] = [
+const CREATE: [Sub; 9] = [
     Sub {
         title: "pdfFile27.blankTitle",
         ..sub(
@@ -132,6 +134,47 @@ const CREATE: [Sub; 8] = [
         ],
         ..sub("formPdf", "pdfFile27.form", "pdfFile27.formHint", "")
     },
+    Sub {
+        tile: "pdfEditor.bsCreate",
+        kinds: &[
+            ("folio28.files", "pdfRound28.folioFiles"),
+            ("folio28.blank", "pdfRound28.folioBlank"),
+        ],
+        ..sub("portfolio", "pdfRound28.folio", "pdfRound28.folioHint", "")
+    },
+];
+
+/// Round 28: the pages of the full-text index and of the Action Wizard.
+const INDEX: [Sub; 1] = [Sub {
+    tile: "pdfRound28.indexTile",
+    ..sub(
+        "indexFile",
+        "pdfRound28.indexRow",
+        "pdfRound28.indexHint",
+        "index28.open",
+    )
+}];
+
+const ACTIONS: [Sub; 3] = [
+    Sub {
+        tile: "pdfEditor.bsCreate",
+        ..sub(
+            "actionNew",
+            "pdfRound28.createAction",
+            "pdfRound28.createHint",
+            "act28.create",
+        )
+    },
+    Sub {
+        tile: "pdfRound28.manageTile",
+        ..sub(
+            "actionManage",
+            "pdfRound28.manage",
+            "pdfRound28.manageHint",
+            "act28.manage",
+        )
+    },
+    sub("actionRun", "pdfRound28.run", "pdfRound28.runHint", ""),
 ];
 
 const EXPORT: [Sub; 4] = [
@@ -142,6 +185,7 @@ const EXPORT: [Sub; 4] = [
         kinds: &[
             ("conv.imageJpeg", "pdfEditor9.jpeg"),
             ("conv.image", "pdfEditor9.png"),
+            ("conv9.jpeg2000", "pdfEditor9.jpeg2000"),
             ("conv9.tiff", "pdfEditor9.tiff"),
             ("conv9.bmp", "pdfEditor9.bmp"),
         ],
@@ -280,7 +324,7 @@ impl ReaderWindow {
     pub(crate) fn is_file27(&self, page: &str) -> bool {
         match page {
             "bs.share" | "bs.saveAs" => true,
-            "bs.create" | "bs.export" => self.profile.is_some(),
+            "bs.create" | "bs.export" | "bs.index" | "bs.actionWizard" => self.profile.is_some(),
             "bs.properties" => self.profile.is_none(),
             _ => false,
         }
@@ -303,6 +347,8 @@ impl ReaderWindow {
             .and_then(|k| k.parse::<usize>().ok())
         {
             self.ask_info27(k);
+        } else {
+            self.props28_command(rest);
         }
         true
     }
@@ -351,6 +397,8 @@ impl ReaderWindow {
         let (title, rows): (&str, Vec<(&str, &str)>) = match page {
             "bs.create" => ("pdfEditor.bsCreate", names(&CREATE)),
             "bs.export" => ("pdfEditor.bsExport", names(&EXPORT)),
+            "bs.index" => ("pdfEditor7.index", names(&INDEX)),
+            "bs.actionWizard" => ("pdfEditor7.actionWizard", names(&ACTIONS)),
             "bs.share" => ("pdfShare.title", names(&SHARE)),
             "bs.saveAs" => (
                 "pdfReader.saveAs",
@@ -367,6 +415,8 @@ impl ReaderWindow {
         match page {
             "bs.create" => self.detail27(p, &pen, &CREATE, (x, top), hits),
             "bs.export" => self.detail27(p, &pen, &EXPORT, (x, top), hits),
+            "bs.index" => self.detail27(p, &pen, &INDEX, (x, top), hits),
+            "bs.actionWizard" => self.detail27(p, &pen, &ACTIONS, (x, top), hits),
             "bs.share" => self.detail27(p, &pen, &SHARE, (x, top), hits),
             "bs.saveAs" => self.folders27(p, &pen, (x, top), hits),
             _ => self.props27(p, &pen, (x, top), hits),
@@ -449,6 +499,21 @@ impl ReaderWindow {
         if s.kinds.is_empty() {
             let y = Pen::mid(pen.item, top + pen.px(73.6));
             p.text(&self.t(s.hint), x, y, pen.item, MUTED);
+            if s.run.is_empty() {
+                // Run Action: a row for each action.
+                for (k, name) in self.actions28.iter().enumerate() {
+                    let y = top + pen.px(96.0) + pen.px(38.4) * k as f32;
+                    let r = [x - pen.px(8.0), y, pen.px(500.0), pen.px(38.4)];
+                    let is = pen.px(20.8);
+                    let iy = r[1] + (r[3] - is) / 2.0;
+                    reader_icons::draw(p, s.icon, x, iy, is, pen.ink);
+                    let ty = Pen::mid(pen.item, r[1] + r[3] / 2.0);
+                    p.text(name, x + pen.px(32.0), ty, pen.item, TEXT);
+                    p.fill_rect(r[0], r[1] + r[3] - 1.0, r[2], 1.0, RULE);
+                    hits.push((r, format!("act28.run.{k}")));
+                }
+                return;
+            }
             let r = [x, top + pen.px(96.0), pen.px(113.6), pen.px(113.6)];
             let ready =
                 !s.run.starts_with("bs.share") || s.run == "bs.shareMail" || self.path().is_some();
@@ -667,7 +732,21 @@ impl ReaderWindow {
                     hits.push((r, format!("f27.info{k}")));
                     y += step;
                 }
-                y += pen.px(24.0);
+                // The entries of one's own, and the link that adds one.
+                let custom = self.view().map(|v| v.doc().custom_info());
+                y += pen.px(13.0);
+                let label = self.t("pdfEditor12.custom");
+                let w = self.title_w27(&label, row);
+                let link = self.theme.accent_text;
+                p.text(&label, x, Pen::mid(row, y), row, link);
+                p.fill_rect(x, y + pen.px(8.0), w, 1.0, link);
+                let r = [x, y - pen.px(12.0), w, pen.px(24.0)];
+                hits.push((r, "f27.custom".to_owned()));
+                for (k, v) in custom.unwrap_or_default() {
+                    y += step;
+                    line(p, y, &k, &v);
+                }
+                y += pen.px(39.0);
                 section(p, y, &self.t("pdfEditor12.relatedDates"));
                 y += pen.px(36.0);
                 for (key, v) in [
@@ -696,43 +775,7 @@ impl ReaderWindow {
                 let r = [x, y - pen.px(12.0), w, pen.px(24.0)];
                 hits.push((r, "f27.more".to_owned()));
             }
-            2 => {
-                let fonts = self.view().map(|v| v.doc().font_list());
-                let fonts = fonts.unwrap_or_default();
-                y = top + pen.px(77.0);
-                if fonts.is_empty() {
-                    line(p, y, &self.t("pdfProps.noFonts"), "");
-                }
-                for f in fonts {
-                    p.text(&f.name, x, Pen::mid(pen.item, y), pen.item, TEXT);
-                    let mut detail = f.kind.clone();
-                    if !f.encoding.is_empty() {
-                        detail.push_str("   ");
-                        detail.push_str(&f.encoding);
-                    }
-                    detail.push_str("   ");
-                    detail.push_str(&self.t(if f.embedded {
-                        "pdfProps.embedded"
-                    } else {
-                        "pdfProps.notEmbedded"
-                    }));
-                    let ty = Pen::mid(pen.small, y + pen.px(19.0));
-                    p.text(&detail, x + pen.px(16.0), ty, pen.small, MUTED);
-                    y += pen.px(45.6);
-                }
-            }
-            _ => {
-                let rows = if sub == 1 {
-                    self.security_rows()
-                } else {
-                    self.advanced_rows()
-                };
-                y = top + pen.px(77.0);
-                for (k, v) in rows {
-                    line(p, y, &k, &v);
-                    y += pen.px(32.0);
-                }
-            }
+            _ => self.paint_props28(p, sub, top, hits),
         }
     }
 

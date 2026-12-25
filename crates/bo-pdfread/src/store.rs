@@ -49,6 +49,8 @@ struct Lazy {
     containers: Mutex<HashMap<u32, Arc<BTreeMap<ObjectId, Object>>>>,
     /// Positions of every `n g obj` header, for entries whose offset is wrong.
     headers: OnceLock<HashMap<ObjectId, usize>>,
+    /// The whole document being loaded ahead of the first edit.
+    warm: Mutex<Option<std::thread::JoinHandle<lopdf::Document>>>,
 }
 
 impl Clone for Document {
@@ -141,7 +143,23 @@ impl Document {
                 let _ = writeln!(f, "{}", std::backtrace::Backtrace::force_capture());
             }
         }
-        lopdf::Document::load_mem(l.buf()).unwrap_or_else(|_| l.everything())
+        let ahead = l.warm.lock().ok().and_then(|mut w| w.take());
+        ahead
+            .and_then(|h| h.join().ok())
+            .unwrap_or_else(|| l.whole())
+    }
+
+    /// Load the whole document on a worker thread; the first use of it takes the result.
+    pub(crate) fn warm(&self) {
+        let Some(l) = self.lazy.as_ref().filter(|_| !self.is_materialized()) else {
+            return;
+        };
+        let Ok(mut w) = l.warm.lock() else { return };
+        if w.is_none() {
+            let l = Arc::clone(l);
+            let b = std::thread::Builder::new().name("pdf-load".into());
+            *w = b.spawn(move || l.whole()).ok();
+        }
     }
 
     /// The trailer dictionary (the newest one).
@@ -266,6 +284,10 @@ impl Document {
 }
 
 impl Lazy {
+    fn whole(&self) -> lopdf::Document {
+        lopdf::Document::load_mem(self.buf()).unwrap_or_else(|_| self.everything())
+    }
+
     fn buf(&self) -> &[u8] {
         self.bytes.get(self.base..).unwrap_or_default()
     }
@@ -283,6 +305,7 @@ impl Lazy {
             slots: Vec::new(),
             containers: Mutex::new(HashMap::new()),
             headers: OnceLock::new(),
+            warm: Mutex::new(None),
         };
         let (xref, mut trailer) = me.section(start)?;
         let mut merged = xref;

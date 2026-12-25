@@ -532,6 +532,10 @@ pub struct EditorWindow {
     pub(crate) trans: Option<crate::editor_trans7::TransDlg>,
     /// Round 8 classic dialogs (`editor_dlg8`), the top one last.
     pub(crate) form8: Vec<(crate::editor_form8::Form, crate::editor_dlg8::FormWhat)>,
+    /// Round 28: files handled together, the index dialog, the Action Wizard.
+    pub(crate) multi28: crate::editor_multi28::Multi28,
+    pub(crate) index28: crate::editor_index28::IndexState28,
+    pub(crate) act28: crate::editor_action28::Actions28,
     /// Password Protection permissions: print, copy, change, comment.
     pub(crate) perm8: (bool, bool, bool, bool),
     /// The Format pane shows a comment tool's properties (asked for with `cmt8.props`).
@@ -654,6 +658,9 @@ impl EditorWindow {
             close_after_save: None,
             trans: None,
             form8: Vec::new(),
+            multi28: crate::editor_multi28::Multi28::default(),
+            index28: crate::editor_index28::IndexState28::default(),
+            act28: crate::editor_action28::Actions28::default(),
             perm8: (true, true, true, true),
             comment_pane8: false,
             format_open8: false,
@@ -942,7 +949,7 @@ impl EditorWindow {
         if let Input::Move { x, y } | Input::Drag { x, y } = input {
             self.pointer = (x, y);
         }
-        if matches!(input, Input::Tick) && self.tick18() {
+        if matches!(input, Input::Tick) && (self.tick18() | self.tick28()) {
             self.sync();
             return true;
         }
@@ -993,6 +1000,18 @@ impl EditorWindow {
         }
         if self.tw_input(&input, m) {
             return true;
+        }
+        // Keys the user chose; those of the text being typed stay its own.
+        let typing = self.edit.typing.is_some() && matches!(input, Input::Key(Key::Letter(_), _));
+        if self.form8.is_empty() && !self.bs.open && !typing {
+            if let Some(cmd) = self.r.key_command28(&input) {
+                if let crate::reader_window::OwnKey28::Run(id) = cmd {
+                    self.r.press_key28(id, m);
+                    self.drain(m);
+                    self.sync();
+                }
+                return true;
+            }
         }
         if let Input::Blink = input {
             if self.edit.typing.is_some() {
@@ -1205,6 +1224,7 @@ impl EditorWindow {
         self.r.document_changed();
         let n = self.r.view().map_or(0, ReaderView::page_count);
         self.org.clamp(n);
+        self.portfolio_refresh28();
     }
 
     /// Commands from the reader window that it does not know.
@@ -1712,6 +1732,13 @@ impl EditorWindow {
         let name = path
             .file_name()
             .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        if self.picked28(purpose, path)
+            || self.index28_picked(purpose, path)
+            || self.run28_picked(purpose, path)
+            || self.r.file_picked9(purpose, path)
+        {
+            return;
+        }
         if self.r.file_picked25(purpose, path, bytes) {
             self.r.sync_signatures25();
             return;
@@ -1776,7 +1803,7 @@ impl EditorWindow {
         let at = self.insert_at();
         let Some(v) = self.r.view_mut() else { return };
         let r = match purpose {
-            "insert" => v.doc_mut().insert_pdf(at, bytes, None),
+            "insert" => v.doc_mut().insert_file(at, bytes, &name),
             "merge" => v.doc_mut().append_pdf(bytes),
             _ => return,
         };
@@ -2161,6 +2188,9 @@ impl EditorWindow {
         let tint = (!self.x.plain_fields).then(|| self.r.tint20());
         if let Some(v) = self.r.view_mut() {
             v.set_field_tint(tint);
+            if self.tool.is_some() {
+                v.doc().warm_edit();
+            }
         }
         if self.organize_on() {
             if let Some(v) = self.r.view_mut() {

@@ -65,13 +65,28 @@ fn shift_space_pages_up_and_space_down() {
 }
 
 #[test]
-fn ctrl_shift_n_picks_the_note_tool_with_its_format_pane() {
+fn ctrl_shift_n_picks_the_note_tool_whose_format_pane_opens_at_its_strip() {
     let mut w = window();
     let width = w.view().expect("view").frame()[2];
     assert!(w.enabled("menu.clipboard"), "on with Hand");
     key(&mut w, Key::Letter('n'), true, true);
     assert_eq!(w.tool, Tool::Note);
     assert!(!w.enabled("menu.clipboard"), "dim with Note");
+    // The page stays as it is; the strip comes with the Comment tab.
+    assert_eq!(w.view().expect("view").frame()[2], width);
+    w.set_ribbon_tab(1, &Fixed);
+    w.handle(Input::Tick, &Fixed);
+    let strip = w.right_pane_rect();
+    assert!((strip[2] - 18.0).abs() < 0.1, "{strip:?}");
+    w.handle(
+        Input::Press {
+            x: strip[0] + 8.0,
+            y: strip[1] + 200.0,
+            count: 1,
+            shift: false,
+        },
+        &Fixed,
+    );
     let pane = w.right_pane_rect();
     // 476 px at 125 %; the document narrows by as much.
     assert!((pane[2] - 476.0).abs() < 1.0, "{pane:?}");
@@ -113,20 +128,19 @@ fn ctrl_shift_n_picks_the_note_tool_with_its_format_pane() {
     let (icon, alpha) = doc.note_style(&a).expect("style");
     assert_eq!(icon, "Key");
     assert!((alpha - 0.5).abs() < 0.02, "{alpha}");
-    // × closes the pane; picking another tool keeps it, greyed, as the reference does
-    // (checked again in round 19: the zoom stays the same with Hand and Select).
-    click(&mut w, x0 + px(84.8), y0 + px(17.6));
-    assert!(w.right_pane_rect()[2] < 20.0);
-    key(&mut w, Key::Letter('n'), true, true);
-    assert!(w.right_pane_rect()[2] > 100.0);
+    // Picking another tool keeps the pane, greyed, as the reference does (checked again in
+    // round 19: the zoom stays the same with Hand and Select).
     w.run_command("tool.hand", &Fixed);
     w.handle(Input::Tick, &Fixed);
     assert!(w.right_pane_rect()[2] > 100.0);
     let style = w.r16.style;
     click(&mut w, x0 + px(198.4), y0 + px(196.0));
     assert_eq!(w.r16.style, style, "a greyed pane changes nothing");
+    // × folds it, and the Note tool leaves it so.
     click(&mut w, x0 + px(84.8), y0 + px(17.6));
-    assert!(w.right_pane_rect()[2] < 20.0);
+    assert_eq!(w.right_pane_rect(), strip);
+    key(&mut w, Key::Letter('n'), true, true);
+    assert_eq!(w.right_pane_rect(), strip);
 }
 
 #[test]

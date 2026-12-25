@@ -275,4 +275,57 @@ mod tests {
         let p = Dictionary::new();
         let _ = ccitt(&[0x00; 16], &p, 16, 4);
     }
+
+    /// What `bo_raster::jp2` writes is read back unchanged, whatever the size and contents.
+    #[test]
+    fn written_jpeg_2000_files_are_lossless() {
+        let mut seed = 7u32;
+        let mut noise = || {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            (seed >> 16) as u8
+        };
+        for (w, h, kind) in [
+            (1, 1, 0),
+            (1, 9, 1),
+            (7, 1, 2),
+            (5, 3, 0),
+            (64, 64, 1),
+            (65, 63, 0),
+            (130, 257, 0),
+            (300, 200, 2),
+            (400, 333, 3),
+            (200, 200, 4),
+        ] {
+            let mut rgba = Vec::new();
+            for y in 0..h {
+                for x in 0..w {
+                    let p = match kind {
+                        0 => [noise(), noise(), noise()],
+                        1 => [(x * 3 + y) as u8; 3],
+                        // Text-like: black and coloured marks on white.
+                        2 if x % 7 == 0 && y % 5 < 3 => [0, 0, 200],
+                        3 if (x / 40 + y / 40) % 2 == 0 => [255, 0, 0],
+                        4 => [noise(); 3],
+                        _ => [255; 3],
+                    };
+                    rgba.extend(p);
+                    rgba.push(255);
+                }
+            }
+            let file = bo_raster::jp2::encode_jp2(&rgba, w as u32, h as u32).expect("written");
+            if let Some(dir) = std::env::var_os("BO_WRITE_R27") {
+                let to = std::path::Path::new(&dir).join(format!("our-{w}x{h}-{kind}.jp2"));
+                std::fs::write(to, &file).expect("file");
+                let to = std::path::Path::new(&dir).join(format!("our-{w}x{h}-{kind}.rgba"));
+                std::fs::write(to, &rgba).expect("file");
+            }
+            let (rgb, _, gw, gh) = jpx(&file).unwrap_or_else(|| panic!("{w} x {h}: not read"));
+            assert_eq!((gw, gh), (w, h));
+            let same = rgb
+                .iter()
+                .zip(rgba.chunks_exact(4))
+                .all(|(a, b)| a == &b[..3]);
+            assert!(same, "{w} x {h} kind {kind}");
+        }
+    }
 }

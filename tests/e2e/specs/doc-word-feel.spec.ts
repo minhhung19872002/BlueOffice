@@ -377,3 +377,23 @@ test('status bar shows the accessibility state and opens the checker', async ({ 
   await state.click();
   await expect(page.getByTestId('inspect-panel-accessibility')).toBeVisible();
 });
+
+test('status bar names the page of the caret while it is in view', async ({ page }) => {
+  await newDocument(page);
+  await page.keyboard.insertText('one');
+  await page.keyboard.press('Control+Enter');
+  await page.keyboard.insertText('two');
+  const status = page.getByTestId('status-page');
+  const caret = page.getByTestId('caret');
+  // The new page comes in from below: page 1 is still on top.
+  await expect(page.locator('.bo-page[data-page="1"]')).toBeInViewport();
+  await expect(caret).toBeInViewport();
+  await expect(status).toHaveText('Page 2 of 2');
+  // Out of view: the page on top.
+  await page.getByTestId('document-view').hover({ position: { x: 300, y: 200 } });
+  await page.mouse.wheel(0, -5000);
+  await expect(caret).not.toBeInViewport();
+  await expect(status).toHaveText('Page 1 of 2');
+  await page.keyboard.insertText('!');
+  await expect(status).toHaveText('Page 2 of 2');
+});

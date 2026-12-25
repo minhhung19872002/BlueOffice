@@ -179,13 +179,16 @@ test('BlueSlide: a column chart becomes a waterfall (chartex) on the same frame'
   await page.getByRole('tab', { name: 'Chèn' }).click();
   await page.getByRole('button', { name: 'Biểu đồ', exact: true }).click();
   await expect(page.getByTestId('chart-dialog')).toBeVisible();
-  await page.getByTestId('chart-title').fill('Dòng tiền');
   await page.getByTestId('chart-ok').click();
-  await expect(page.getByTestId('chart-dialog')).toBeHidden();
+  // The data window follows: the title is there.
+  const data = page.getByTestId('chart-data-dialog');
+  await data.getByTestId('chart-title').fill('Dòng tiền');
+  await data.getByTestId('chart-data-ok').click();
+  await expect(data).toBeHidden();
   const box = await page.getByTestId('selection-box').boundingBox();
 
   await page.getByRole('tab', { name: 'Biểu đồ' }).click();
-  await cmd(page, 'chart.edit').click();
+  await cmd(page, 'chart.changeType').click();
   await expect(page.getByTestId('chart-kind')).toHaveAttribute('data-value', 'column');
   await page.getByTestId('chart-group-waterfall').check();
   await page.getByTestId('chart-ok').click();
@@ -194,9 +197,12 @@ test('BlueSlide: a column chart becomes a waterfall (chartex) on the same frame'
   await expect(page.getByTestId('selection-box')).toHaveCount(1);
   expect(await page.getByTestId('selection-box').boundingBox()).toEqual(box);
   await page.getByRole('tab', { name: 'Biểu đồ' }).click();
-  await cmd(page, 'chart.edit').click();
+  await cmd(page, 'chart.changeType').click();
   await expect(page.getByTestId('chart-kind')).toHaveAttribute('data-value', 'waterfall');
-  await expect(page.getByTestId('chart-title')).toHaveValue('Dòng tiền');
-  await page.getByTestId('chart-ok').click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('chart-dialog')).toBeHidden();
+  await cmd(page, 'chart.edit').click();
+  await expect(data.getByTestId('chart-title')).toHaveValue('Dòng tiền');
+  await data.getByTestId('chart-data-ok').click();
   expect(errors).toEqual([]);
 });

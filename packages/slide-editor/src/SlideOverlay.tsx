@@ -22,6 +22,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import type { SlideController } from './controller';
+import { HeldKeys } from './heldKeys';
 import {
   boxHandles,
   constrainMove,
@@ -231,6 +232,16 @@ export function SlideOverlay({
   const pressing = useRef<{ double: (() => void) | null } | null>(null);
   /** Counts the presses: a word chosen by a double-click does not replace a later caret. */
   const presses = useRef(0);
+  /** The press that opened a text (its number): the text's editor may not be drawn yet. */
+  const opened = useRef(-1);
+  /** A double-click on that text before its editor was drawn: the word there is chosen then. */
+  const wordAt = useRef<{ x: number; y: number } | null>(null);
+  // Caret placements by the pointer still with the engine: what is typed meanwhile waits for them.
+  const [held] = useState(() => new HeldKeys());
+  const placed = () => {
+    held.answered();
+    setHitSeq((n) => n + 1);
+  };
   // Bumped by a double-click: clicks still in flight from it are dropped.
   const gesture = useRef(0);
   useEffect(() => {
@@ -370,8 +381,9 @@ export function SlideOverlay({
       return;
     }
     if (td) td.busy = true;
+    held.wait();
     void controller.run({ cmd: 'textHit', x, y, extend }).then(() => {
-      setHitSeq((s) => s + 1);
+      placed();
       const t = textDrag.current;
       if (!t) return;
       t.busy = false;
@@ -422,6 +434,7 @@ export function SlideOverlay({
       // Anywhere else the text is left and the press does what it always does there.
       onExitEdit();
       editingNow.current = false;
+      held.clear();
     }
     e.preventDefault();
     svgRef.current?.setPointerCapture?.(e.pointerId);
@@ -545,6 +558,7 @@ export function SlideOverlay({
               if (te) sel = own.double ? wordRange(te.text, te.start) : [te.start, te.end];
             }
             own.double = null;
+            opened.current = presses.current;
             onStartEdit(one, undefined, sel);
           } else if (pressing.current === own) textDrag.current = null;
           settled();
@@ -815,11 +829,10 @@ export function SlideOverlay({
   };
 
   /** In the edited text: a double-click selects the word, a triple-click the paragraph. */
-  const selectAround = (e: ReactMouseEvent<SVGSVGElement>, paragraph: boolean) => {
-    if (!editing) return;
-    const p = toPt(e);
-    if (!inBox(editing.rect, p.x, p.y, 2 / scale)) return;
+  const selectAround = (p: { x: number; y: number }, paragraph: boolean) => {
+    if (!editing || !inBox(editing.rect, p.x, p.y, 2 / scale)) return;
     const press = presses.current;
+    held.wait();
     void controller
       .run({ cmd: 'textHit', x: p.x, y: p.y })
       .then((r) => {
@@ -829,10 +842,17 @@ export function SlideOverlay({
         if (start === end) return null;
         return controller.run({ cmd: 'textSelect', id: te.id, start, end, cell: te.cell });
       })
-      .then((r) => {
-        if (r) setHitSeq((n) => n + 1);
-      });
+      .then(placed);
   };
+  useEffect(() => {
+    // `wordAt`: the editor of a text opened by this double-click is here now.
+    const p = wordAt.current;
+    wordAt.current = null;
+    if (editing && p) selectAround(p, false);
+    if (!editing) held.clear();
+    // `selectAround` only sends commands.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editing]);
 
   /** Opens what is selected, as a double-click at `p` does. */
   const openSelected = (p: { x: number; y: number }) => {
@@ -864,7 +884,11 @@ export function SlideOverlay({
       return;
     }
     if (editing) {
-      selectAround(e, false);
+      selectAround(p, false);
+      return;
+    }
+    if (opened.current === presses.current) {
+      wordAt.current = p;
       return;
     }
     gesture.current += 1;
@@ -903,7 +927,7 @@ export function SlideOverlay({
         }}
         onDoubleClick={onDoubleClick}
         onClick={(e) => {
-          if (e.detail === 3) selectAround(e, true);
+          if (e.detail === 3) selectAround(toPt(e), true);
         }}
       >
         {grid?.show && (
@@ -1182,6 +1206,7 @@ export function SlideOverlay({
           editing={editing}
           textEdit={textEdit}
           hitSeq={hitSeq}
+          held={held}
           scale={scale}
           label={editorLabel}
           controller={controller}
@@ -1224,6 +1249,7 @@ interface TextEditorProps {
   textEdit: SlideTextEdit | null;
   /** Bumped after a caret placement with the pointer. */
   hitSeq: number;
+  held: HeldKeys;
   scale: number;
   label: string;
   controller: SlideController;
@@ -1246,6 +1272,7 @@ function TextEditor({
   editing,
   textEdit,
   hitSeq,
+  held,
   scale,
   label,
   controller,
@@ -1387,6 +1414,11 @@ function TextEditor({
       Math.max(textEdit.start, textEdit.end),
       textEdit.end < textEdit.start ? 'backward' : 'forward',
     );
+    const keys = held.take();
+    if (keys) {
+      ta.setRangeText(keys, ta.selectionStart, ta.selectionEnd, 'end');
+      sendText();
+    }
     // Only after a new caret placement.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hitSeq]);
@@ -1396,6 +1428,11 @@ function TextEditor({
     touched.current = true;
     if (composing.current || e.nativeEvent.isComposing) return;
     const mod = e.ctrlKey || e.metaKey;
+    if (held.hold(e)) {
+      // Typed right after a click: goes where that click puts the caret, over the word chosen.
+      e.preventDefault();
+      return;
+    }
     // Escape and F2 leave the text: the shape stays selected.
     if (e.key === 'Escape' || (e.key === 'F2' && !mod && !e.altKey && !e.shiftKey)) {
       e.preventDefault();

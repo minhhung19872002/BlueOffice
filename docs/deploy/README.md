@@ -172,6 +172,7 @@ Thêm `http://tauri.localhost` (Windows/Linux) và `tauri://localhost` (macOS) v
 | `Collab__AutosaveInterval` | Chu kỳ autosave về host khi có thay đổi (mặc định 45 s, nằm trong 30–60 s) |
 | `Collab__SnapshotInterval` | Chu kỳ ghi snapshot đầy đủ của phiên cộng tác (mặc định 60 s) |
 | `Collab__SnapshotStore` | Nơi giữ log cộng tác (snapshot + cập nhật chưa lưu): `Database` (mặc định, bảng `CollabLog` trong PostgreSQL) hoặc `ObjectStore` (MinIO) |
+| `Wopi__OdfEditing` | `true`: cho sửa tệp .odt/.ods/.odp của host WOPI. Mặc định `false` (chỉ xem), vì ghi về ODF còn làm mất một số nội dung |
 | `Wopi__ProofKey`, `Wopi__OldProofKey` | Khoá RSA (PEM hoặc đường dẫn file PEM) ký `X-WOPI-Proof` / `X-WOPI-ProofOld`; khoá công khai ở `/hosting/discovery` (`proof-key`). Bắt buộc ở Production khi có host WOPI; khi xoay khoá, đặt khoá cũ vào `OldProofKey` |
 | `Collab__PermissionRecheckInterval` | Chu kỳ hỏi lại quyền từ host (mặc định 60 s) |
 | `Collab__TimeZone` | Múi giờ dùng trong tên bản xung đột (mặc định `Asia/Ho_Chi_Minh`) |

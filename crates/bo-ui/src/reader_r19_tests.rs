@@ -166,7 +166,7 @@ fn one_note_neither_moves_nor_rescales_the_page() {
     w.handle(Input::Release { x: p.0, y: p.1 }, &Fixed);
     w.handle(Input::Text("Hi".into()), &Fixed);
     w.handle(
-        Input::Key(crate::Key::Enter, crate::Mods::default()),
+        Input::Key(crate::Key::Escape, crate::Mods::default()),
         &Fixed,
     );
     w.handle(Input::Tick, &Fixed);

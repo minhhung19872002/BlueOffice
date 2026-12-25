@@ -26,7 +26,9 @@ pub(crate) struct Props {
 }
 
 /// `D:20261116093005+07'00'` → `2026-11-16 09:30:05`.
-fn date(d: &str) -> String {
+pub(super) fn date(d: &str) -> String {
+    let offset = super::panels8::UTC_OFFSET.load(std::sync::atomic::Ordering::Relaxed);
+    let d = super::panels8::local_date(d, offset);
     let s = d.trim_start_matches("D:");
     let g = |a: usize, b: usize| s.get(a..b).unwrap_or("");
     if s.len() < 8 {
@@ -39,7 +41,7 @@ fn date(d: &str) -> String {
     out
 }
 
-fn size_text(n: usize) -> String {
+pub(super) fn size_text(n: usize) -> String {
     if n >= 1 << 20 {
         format!("{:.2} MB ({n} Bytes)", n as f64 / f64::from(1 << 20))
     } else {
@@ -98,14 +100,28 @@ impl ReaderWindow {
         description
     }
 
-    /// Open File › Properties for the active document.
-    pub(crate) fn open_properties(&mut self) {
-        let description = self.description_rows();
+    /// Rows of the Advanced tab.
+    pub(super) fn advanced_rows(&self) -> Vec<(String, String)> {
         let Some(t) = self.tabs.get(self.active) else {
-            return;
+            return Vec::new();
         };
-        let doc = t.view.doc();
-        let i: DocInfo = doc.doc_info();
+        t.view
+            .doc()
+            .advanced()
+            .into_iter()
+            .map(|(k, v)| {
+                let v = if v.is_empty() { "—".to_owned() } else { v };
+                (self.t(&format!("pdfProps.{k}")), v)
+            })
+            .collect()
+    }
+
+    /// Rows of the Security tab.
+    pub(super) fn security_rows(&self) -> Vec<(String, String)> {
+        let Some(t) = self.tabs.get(self.active) else {
+            return Vec::new();
+        };
+        let i: DocInfo = t.view.doc().doc_info();
         let yes_no = |b: bool| {
             if b {
                 self.t("pdfProps.yes")
@@ -113,16 +129,8 @@ impl ReaderWindow {
                 self.t("pdfProps.no")
             }
         };
-        let advanced = doc
-            .advanced()
-            .into_iter()
-            .map(|(k, v)| {
-                let v = if v.is_empty() { "—".to_owned() } else { v };
-                (self.t(&format!("pdfProps.{k}")), v)
-            })
-            .collect();
         let allowed = |bit: u32| i.permissions.is_none_or(|p| p & (1 << (bit - 1)) != 0);
-        let security = vec![
+        vec![
             (
                 self.t("pdfProps.method"),
                 if i.security.is_empty() {
@@ -137,7 +145,18 @@ impl ReaderWindow {
             (self.t("pdfProps.commenting"), yes_no(allowed(6))),
             (self.t("pdfProps.filling"), yes_no(allowed(6) || allowed(9))),
             (self.t("pdfProps.assembly"), yes_no(allowed(11))),
-        ];
+        ]
+    }
+
+    /// Open File › Properties for the active document.
+    pub(crate) fn open_properties(&mut self) {
+        let description = self.description_rows();
+        let security = self.security_rows();
+        let advanced = self.advanced_rows();
+        let Some(t) = self.tabs.get(self.active) else {
+            return;
+        };
+        let doc = t.view.doc();
         self.tabs5.props = Some(Props {
             tab: 0,
             description,

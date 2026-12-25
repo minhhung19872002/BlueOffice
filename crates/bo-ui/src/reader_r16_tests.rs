@@ -100,9 +100,9 @@ fn ctrl_shift_n_picks_the_note_tool_with_its_format_pane() {
     assert!((w.r16.style.opacity as i32 - 50).abs() <= 1);
     let page = w.view().expect("view").page_rect(0).expect("page");
     click(&mut w, page[0] + 100.0, page[1] + 100.0);
-    // The note's text dialog: type and confirm.
+    // Typed in the note on the page; Esc ends typing.
     w.handle(Input::Text("Hi".into()), &Fixed);
-    key(&mut w, Key::Enter, false, false);
+    key(&mut w, Key::Escape, false, false);
     let doc = w.view().expect("view").doc();
     let a = doc
         .annotations()

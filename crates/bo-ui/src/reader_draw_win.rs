@@ -117,7 +117,7 @@ pub(crate) struct Draw {
     /// moving one.
     resize: Option<(Annot, [f32; 2], [f32; 2])>,
     /// Text asked for a callout / typewriter: dialog, page, shape.
-    text: Option<(Dialog, usize, Shape)>,
+    pub(super) text: Option<(Dialog, usize, Shape)>,
     /// Properties panel shown and its hit areas.
     pub(crate) props: bool,
     prop_rects: Vec<(Prop, [f32; 4])>,

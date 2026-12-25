@@ -52,7 +52,7 @@ fn note(w: &mut ReaderWindow, text: &str) {
     let r = w.view().and_then(|v| v.page_rect(0)).expect("page");
     press(w, r[0] + 200.0, r[1] + 200.0);
     w.handle(Input::Text(text.into()), &Fixed);
-    w.handle(Input::Key(Key::Enter, Mods::default()), &Fixed);
+    w.handle(Input::Key(Key::Escape, Mods::default()), &Fixed);
 }
 
 fn comments(w: &ReaderWindow) -> usize {
@@ -329,4 +329,24 @@ fn closing_a_document_made_here_asks_to_save_it() {
     // The other tab was opened from a file and has no change.
     let mut w = reader();
     assert!(w.close_requested());
+}
+
+#[test]
+fn a_new_note_is_typed_on_the_page_and_saved_with_a_shortcut() {
+    let mut w = reader();
+    w.run_command("tool.note", &Fixed);
+    let r = w.view().and_then(|v| v.page_rect(0)).expect("page");
+    press(&mut w, r[0] + 200.0, r[1] + 200.0);
+    assert!(!w.modal_open());
+    w.handle(Input::Text("Một".into()), &Fixed);
+    w.handle(Input::Key(Key::Enter, Mods::default()), &Fixed);
+    w.handle(Input::Text("hai".into()), &Fixed);
+    ctrl(&mut w, 's');
+    let notes = w.view().expect("view").doc().annotations();
+    assert_eq!(notes[0].contents, "Một\nhai");
+    let saves = w.take_requests();
+    assert!(saves.iter().any(ReaderRequest::reads_document));
+    // Placing it and its first text are one step.
+    ctrl(&mut w, 'z');
+    assert_eq!(comments(&w), 0);
 }

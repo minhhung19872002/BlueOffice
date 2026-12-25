@@ -572,7 +572,11 @@ impl PdfDocument {
             | AnnotKind::Squiggly => {
                 d.set("QuadPoints", nums(&quad_list));
             }
-            AnnotKind::Note => d.set("Name", Object::Name(b"Comment".to_vec())),
+            AnnotKind::Note => {
+                d.set("Name", Object::Name(b"Comment".to_vec()));
+                // Shown in the header of its pop-up note (§12.5.6.2 Table 172).
+                d.set("Subj", text_obj("Note"));
+            }
             AnnotKind::TextBox => {
                 d.set("DA", text_obj("0 g /Helv 11 Tf"));
             }

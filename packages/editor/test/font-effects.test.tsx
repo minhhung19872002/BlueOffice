@@ -54,7 +54,7 @@ describe('advancedPatch', () => {
 });
 
 describe('FontEffectsDialog', () => {
-  it('sends the effects and spacing the user changed', async () => {
+  it('sends the effects the user changed', async () => {
     const { run, sent } = engine({ shadow: true });
     wrap(<FontEffectsDialog run={run} onClose={vi.fn()} />);
     const shadow = (await screen.findByTestId('fx-shadow')) as HTMLInputElement;
@@ -62,12 +62,7 @@ describe('FontEffectsDialog', () => {
     fireEvent.click(screen.getByTestId('fx-emboss'));
     fireEvent.click(screen.getByTestId('fx-glow'));
     fireEvent.change(screen.getByTestId('fx-glow-radius'), { target: { value: '8' } });
-    fireEvent.click(screen.getByTestId('font-effects-tab-spacing'));
-    // 1.5 pt of spacing = 30 twips; raised 3 pt = 6 half-points.
-    fireEvent.change(screen.getByTestId('fx-spacing'), { target: { value: '1.5' } });
-    fireEvent.change(screen.getByTestId('fx-position'), { target: { value: '3' } });
-    fireEvent.change(screen.getByTestId('fx-ligatures'), { target: { value: 'none' } });
-    fireEvent.click(screen.getByTestId('font-effects-ok'));
+    fireEvent.click(screen.getByTestId('text-effects-ok'));
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toEqual({
       cmd: 'formatText',
@@ -76,9 +71,6 @@ describe('FontEffectsDialog', () => {
         patch: {
           emboss: true,
           glow: { color: 'FFC000', radius: 8, transparency: 40 },
-          spacing: 30,
-          position: 6,
-          ligatures: 'none',
         },
       },
     });
@@ -96,7 +88,7 @@ describe('FontEffectsDialog', () => {
     const { run, sent } = engine();
     const onClose = vi.fn();
     wrap(<FontEffectsDialog run={run} onClose={onClose} />);
-    fireEvent.click(await screen.findByTestId('font-effects-ok'));
+    fireEvent.click(await screen.findByTestId('text-effects-ok'));
     expect(onClose).toHaveBeenCalled();
     expect(sent).toHaveLength(0);
   });

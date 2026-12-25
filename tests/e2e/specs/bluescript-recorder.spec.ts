@@ -70,7 +70,7 @@ test('BlueDoc: a recorded macro replays on a new document', async ({ page }) => 
   // New document; the toolbar button runs the saved script.
   await page.getByTestId('document-view').click();
   await page.keyboard.press('Control+n');
-  await expect(page.getByTestId('doc-name')).toHaveText('Tài liệu mới.docx');
+  await expect(page.getByTestId('doc-name')).toHaveText('Tài liệu mới');
   await expect(qat).toBeEnabled();
   const clear = pane.getByRole('button', { name: 'Xóa kết quả' });
   await clear.click();

@@ -32,7 +32,7 @@ impl ReaderWindow {
         let mut used: Vec<String> = Vec::new();
         let mut out = Vec::new();
         // Only the ribbon's body (not the title bar, navigation column or status bar).
-        let (top, bottom) = (self.tabs_y(), self.ribbon_bottom());
+        let (top, bottom) = (self.tabs_y(), self.ribbon_end27());
         for c in self
             .controls
             .iter()

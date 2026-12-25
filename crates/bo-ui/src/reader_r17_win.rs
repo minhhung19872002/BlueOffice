@@ -464,6 +464,10 @@ impl ReaderWindow {
                 !has_page,
             ),
             item(self.t("pdfReader17.toggleAll"), "bm17.toggleAll", false),
+            MenuItem {
+                checked: self.wrapped27(),
+                ..item(self.t("pdfRound27.wrap"), "bm27.wrap", false)
+            },
         ];
         let menu = self
             .context_menu9(items, [x, y, 0.0, 0.0])

@@ -1585,14 +1585,24 @@ pub fn clipboard_kinds() -> (bool, bool, bool) {
 /// Show the system Open (`save` false) or Save As dialog with `filters` (name, pattern such as
 /// `*.docx`); the chosen path, if any.
 pub fn file_dialog(save: bool, filters: &[(&str, &str)], name: &str) -> Option<std::path::PathBuf> {
+    file_dialog_in(None, save, filters, name)
+}
+
+/// [`file_dialog`] starting in `folder` (the system's last folder when `None` or gone).
+pub fn file_dialog_in(
+    folder: Option<&std::path::Path>,
+    save: bool,
+    filters: &[(&str, &str)],
+    name: &str,
+) -> Option<std::path::PathBuf> {
     use windows::Win32::System::Com::{
         CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_INPROC_SERVER,
         COINIT_APARTMENTTHREADED,
     };
     use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
     use windows::Win32::UI::Shell::{
-        FileOpenDialog, FileSaveDialog, IFileDialog, IFileOpenDialog, IFileSaveDialog,
-        SIGDN_FILESYSPATH,
+        FileOpenDialog, FileSaveDialog, IFileDialog, IFileOpenDialog, IFileSaveDialog, IShellItem,
+        SHCreateItemFromParsingName, SIGDN_FILESYSPATH,
     };
     let wide = |s: &str| -> Vec<u16> { s.encode_utf16().chain([0]).collect() };
     let names: Vec<Vec<u16>> = filters.iter().map(|f| wide(f.0)).collect();
@@ -1627,6 +1637,14 @@ pub fn file_dialog(save: bool, filters: &[(&str, &str)], name: &str) -> Option<s
             if let Some(ext) = filters.first().and_then(|f| f.1.strip_prefix("*.")) {
                 let e = wide(ext);
                 let _ = dialog.SetDefaultExtension(PCWSTR(e.as_ptr()));
+            }
+        }
+        if let Some(dir) = folder {
+            let dir = wide(&dir.to_string_lossy());
+            if let Ok(item) =
+                SHCreateItemFromParsingName::<_, _, IShellItem>(PCWSTR(dir.as_ptr()), None)
+            {
+                let _ = dialog.SetFolder(&item);
             }
         }
         dialog.Show(None).ok()?;

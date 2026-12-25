@@ -39,15 +39,13 @@ fn click(w: &mut ReaderWindow, x: f32, y: f32, count: u8) {
 }
 
 #[test]
-fn the_frame_goes_when_the_window_is_maximised() {
+fn the_content_starts_at_the_edge_maximised_or_not() {
+    // Round 27: a restored window of the reference has no frame round its content.
     let mut w = reader(1500.0);
-    assert!((w.frame18() - 9.0).abs() < 0.1);
-    let framed = w.control_rect("tool.hand").expect("hand");
+    let restored = w.control_rect("tool.hand").expect("hand");
     w.handle(Input::Maximized(true), &Fixed);
-    let full = w.control_rect("tool.hand").expect("hand");
     assert!(w.frame18().abs() < f32::EPSILON);
-    assert!((framed[0] - full[0] - 9.0).abs() < 0.1);
-    assert!((framed[1] - full[1] - 9.0).abs() < 0.1);
+    assert_eq!(w.control_rect("tool.hand"), Some(restored));
 }
 
 #[test]

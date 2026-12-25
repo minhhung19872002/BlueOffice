@@ -650,18 +650,41 @@ public sealed class WopiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task OdfFilesAreViewOnlyByDefaultAndCannotBeSaved()
+    {
+        var before = OdfHead("application/vnd.oasis.opendocument.text");
+        _wopi.Files["notes"] = before;
+        _wopi.Versions["notes"] = 1;
+        _wopi.Names["notes"] = "notes.odt";
+        using var form = Form(FakeWopiHost.Token);
+        var opened = await _app.CreateClient().PostAsync(EditUri("edit", "notes"), form);
+        Assert.Equal(HttpStatusCode.OK, opened.StatusCode);
+        var s = await opened.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("view", s.GetProperty("mode").GetString());
+        var c = _app.CreateClient();
+        c.DefaultRequestHeaders.Add(SessionEndpoints.TokenHeader, s.GetProperty("sessionToken").GetString());
+        Assert.Equal(HttpStatusCode.Forbidden, (await SaveAsync(c, s, "docx bytes")).StatusCode);
+        var r = await c.PostAsync(new Uri($"/api/sessions/{Sid(s)}/checkpoint?save=true", UriKind.Relative), new ByteArrayContent(before));
+        Assert.Equal(HttpStatusCode.Forbidden, r.StatusCode);
+        Assert.Equal(before, _wopi.Files["notes"]);
+        Assert.Equal(1, _wopi.Versions["notes"]);
+    }
+
+    [Fact]
     public async Task OdfFilesAreEditedAndSavedInTheirOwnType()
     {
         var converter = new OdfConverter();
-        using var app = _app.WithWebHostBuilder(b => b.ConfigureServices(s =>
+        using var app = _app.WithWebHostBuilder(b => b.UseSetting("Wopi:OdfEditing", "true").ConfigureServices(s =>
         {
             s.RemoveAll<BlueOffice.Domain.IDocumentConverter>();
             s.AddSingleton<BlueOffice.Domain.IDocumentConverter>(converter);
         }));
 
         // This app instance publishes its own proof keys.
-        _wopi.Proofs = WopiProofValidator.FromDiscovery(System.Xml.Linq.XDocument.Parse(
-            await app.CreateClient().GetStringAsync(new Uri("/hosting/discovery", UriKind.Relative))));
+        var discovery = System.Xml.Linq.XDocument.Parse(
+            await app.CreateClient().GetStringAsync(new Uri("/hosting/discovery", UriKind.Relative)));
+        _wopi.Proofs = WopiProofValidator.FromDiscovery(discovery);
+        Assert.Equal(3, discovery.Descendants("action").Count(a => (string?)a.Attribute("name") == "edit" && (string?)a.Attribute("ext") is ("odt" or "ods" or "odp")));
         _wopi.Files["notes"] = OdfHead("application/vnd.oasis.opendocument.text");
         _wopi.Versions["notes"] = 1;
         _wopi.Names["notes"] = "notes.odt";
@@ -925,14 +948,9 @@ public sealed class WopiTests : IAsyncLifetime
             Assert.Equal(["view", "edit", "editnew"], Actions(ext));
         }
 
-        // OpenDocument files are edited (saves are converted back to their type).
-        foreach (var ext in new[] { "odt", "ods", "odp" })
-        {
-            Assert.Equal(["view", "edit", "editnew"], Actions(ext));
-        }
-
-        // PutFile cannot change a file's type and the editors save OOXML: legacy binaries are view only.
-        foreach (var ext in new[] { "doc", "xls", "ppt" })
+        // PutFile cannot change a file's type and the editors save OOXML: legacy binaries are view only. So are OpenDocument
+        // files unless Wopi:OdfEditing (OdfFilesAreEditedAndSavedInTheirOwnType).
+        foreach (var ext in new[] { "doc", "xls", "ppt", "odt", "ods", "odp" })
         {
             Assert.Equal(["view"], Actions(ext));
         }

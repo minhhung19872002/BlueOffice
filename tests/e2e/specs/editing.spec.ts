@@ -14,7 +14,7 @@ test('types Vietnamese, bolds it, saves .docx and reopens it', async ({ page }) 
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/doc');
   await page.getByTestId('new-document').click();
-  await expect(page.getByTestId('doc-name')).toHaveText('Tài liệu mới.docx');
+  await expect(page.getByTestId('doc-name')).toHaveText('Tài liệu mới');
   await caretReady(page);
 
   // Typing goes through the hidden IME textarea (insertText = committed IME text).

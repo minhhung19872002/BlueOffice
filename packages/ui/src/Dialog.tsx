@@ -1,6 +1,7 @@
 import * as RD from '@radix-ui/react-dialog';
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import styles from './Dialog.module.css';
+import { dialogKeyDown } from './DialogParts';
 
 export interface DialogProps {
   open: boolean;
@@ -50,6 +51,17 @@ export function Dialog({
           style={{ width: width ?? 420 }}
           data-testid={testId}
           aria-describedby={undefined}
+          onKeyDown={dialogKeyDown}
+          onOpenAutoFocus={(e) => {
+            // The first field, its text selected, when the dialog names one.
+            const el = (e.currentTarget as HTMLElement | null)?.querySelector<HTMLElement>(
+              '[data-autofocus]',
+            );
+            if (!el) return;
+            e.preventDefault();
+            el.focus();
+            if (el instanceof HTMLInputElement && el.type === 'text') el.select();
+          }}
         >
           <RD.Title className={styles.title}>{title}</RD.Title>
           <div className={styles.body}>{children}</div>

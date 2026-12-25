@@ -780,7 +780,7 @@ impl EditorWindow {
             title: title.to_owned(),
             target,
             open: false,
-            children: Vec::new(),
+            ..OutlineItem::default()
         };
         match (what, sel) {
             (ToolAsk::BookmarkRename, Some(p)) => {

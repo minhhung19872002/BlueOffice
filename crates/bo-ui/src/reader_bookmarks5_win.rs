@@ -13,6 +13,8 @@ use bo_pdfread::OutlineItem;
 use bo_render::Rgba;
 use std::collections::HashSet;
 
+/// Behind the title of the selected bookmark.
+const CHOSEN: Rgba = Rgba(0, 120, 215, 255);
 /// Grey of the dotted tree connectors.
 const DOTS: Rgba = Rgba(160, 160, 160, 255);
 
@@ -225,6 +227,7 @@ impl ReaderWindow {
         }
         let body = self.style(15.5 + self.tabs5.bm_font, false);
         let row_h = self.px(19.2 + self.tabs5.bm_font);
+        let line_h = (body.size * 1.33).round();
         let current = current_path(&outline, cur);
         let mut y = y0 - self.px(4.0) + self.px(3.6);
         if rows.is_empty() {
@@ -251,10 +254,16 @@ impl ReaderWindow {
             let x = r[0] + self.px(8.0) + depth as f32 * step;
             let ix = x + self.px(12.8);
             let mid = (y + row_h / 2.0).round();
+            let look = (item.color, item.bold, item.italic);
+            let tx = ix + self.px(17.6);
+            let st = crate::TextStyle {
+                bold: item.bold,
+                ..body
+            };
+            let lines = self.title_lines27(&item.title, st, r[0] + r[2] - self.px(8.0) - tx);
+            let one_h = row_h;
+            let row_h = one_h + (lines.len() - 1) as f32 * line_h;
             if y + row_h > list_top {
-                if self.selected_outline.as_ref() == Some(&path) {
-                    p.fill_rect(r[0], y, r[2], row_h, self.look.pressed);
-                }
                 if q.is_empty() {
                     #[allow(clippy::needless_range_loop)]
                     for l in 1..=depth.min(17) {
@@ -269,7 +278,7 @@ impl ReaderWindow {
                     }
                     if has_kids {
                         hdots(p, x + b + 2.0, ix - 1.0, mid);
-                        let by = (y + (row_h - b) / 2.0).round();
+                        let by = (y + (one_h - b) / 2.0).round();
                         p.fill_rect(x, by, b + 1.0, b + 1.0, Rgba(140, 140, 140, 255));
                         p.fill_rect(x + 1.0, by + 1.0, b - 1.0, b - 1.0, WHITE);
                         p.fill_rect(x + 2.0, by + b / 2.0, b - 3.0, 1.0, TEXT);
@@ -288,20 +297,24 @@ impl ReaderWindow {
                     p,
                     "bookmark",
                     ix,
-                    y + ((row_h - is) / 2.0).round(),
+                    y + ((one_h - is) / 2.0).round(),
                     is,
                     Ink {
                         ink: mark,
                         accent: mark,
                     },
                 );
-                p.text(
-                    &item.title,
-                    ix + self.px(17.6),
-                    y + ((row_h - body.size * 1.33) / 2.0).round(),
-                    body,
-                    TEXT,
-                );
+                let ty = y + ((one_h - body.size * 1.33) / 2.0).round();
+                let chosen = self.selected_outline.as_ref() == Some(&path);
+                for (k, line) in lines.iter().enumerate() {
+                    let y = ty + k as f32 * line_h;
+                    if chosen {
+                        // The title alone is marked, in the system's selection colour.
+                        let w = self.title_w27(line, st);
+                        p.fill_rect(tx - 2.0, y - 1.0, w + 4.0, line_h + 2.0, CHOSEN);
+                    }
+                    Self::paint_title27(p, line, (tx, y), body, look, chosen);
+                }
             }
             let toggle = (has_kids && q.is_empty()).then_some((x, x + b));
             out.push((
@@ -441,6 +454,7 @@ mod tests {
             }),
             open: false,
             children,
+            ..OutlineItem::default()
         }
     }
 

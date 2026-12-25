@@ -461,6 +461,7 @@ fn emoji_and_small_forms_on_this_machine() {
             glyphs.len()
         );
         assert!(glyphs.iter().all(|g| g.glyph_id != 0));
-        assert!(!fm.outline(items[0].1, glyphs[0].glyph_id).is_empty());
+        let drawn = !fm.outline(items[0].1, glyphs[0].glyph_id).is_empty();
+        assert!(drawn, "{text}");
     }
 }

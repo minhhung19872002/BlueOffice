@@ -20,12 +20,14 @@ pub(crate) const THUMB26: &str = "thumb26.";
 pub(crate) struct Panels26 {
     /// Page and place of the last thumbnail menu.
     page: Option<(usize, [f32; 2])>,
-    /// The bookmark cut last, with everything inside it.
-    cut: Option<OutlineItem>,
+    /// The bookmark cut last, with everything inside it, and the tab it came from.
+    cut: Option<(usize, OutlineItem)>,
 }
 
 /// Thumbnail menu rows: command, label key.
-const THUMB_ROWS: [(&str, &str); 19] = [
+const THUMB_ROWS: [(&str, &str); 21] = [
+    ("thumb26.pages27.copy", "pdfReader.copy"),
+    ("thumb26.pages27.paste", "pdfHome.paste"),
     ("thumb9.larger", "pdfMarks9.enlarge"),
     ("thumb9.smaller", "pdfMarks9.reduce"),
     ("sub24.insertPages", "pdfEditor26.insertPages"),
@@ -104,8 +106,10 @@ impl ReaderWindow {
         let page = page.or_else(|| self.view().map(super::ReaderView::current_page));
         self.panels26.page = page.map(|p| (p, [x, y]));
         let dim = |cmd: &str| {
-            cmd == "thumb26.org.rearrange"
-                && self.enabled_override.get("org.rearrange") == Some(&false)
+            cmd.strip_prefix(THUMB26).is_some_and(|c| {
+                matches!(c, "org.rearrange" | "pages27.paste")
+                    && self.enabled_override.get(c) == Some(&false)
+            })
         };
         let items = THUMB_ROWS
             .iter()
@@ -122,7 +126,7 @@ impl ReaderWindow {
             .collect();
         let menu = self
             .context_menu9(items, [x, y, 0.0, 0.0])
-            .with_decor(Vec::new(), vec![2, 12, 15, 16, 17])
+            .with_decor(Vec::new(), vec![2, 4, 14, 17, 18, 19])
             .with_arrows(arrows, self.theme.hover);
         let menu = self.keyed_menu9(menu, &[], m);
         self.menu = Some((menu, "thumbs9"));
@@ -206,6 +210,10 @@ impl ReaderWindow {
     pub(crate) fn bookmark_menu26(&mut self, r: [f32; 4], m: &dyn TextMeasure) {
         let has = self.selected_outline.is_some();
         let page = self.bookmark_has_page17();
+        let none = self
+            .tabs
+            .get(self.active)
+            .is_none_or(|t| t.outline.is_empty());
         let rows = [
             ("bm9.add", "pdfMarks9.add", false),
             ("bm17.go", "pdfReader17.goBookmark", !page),
@@ -216,22 +224,29 @@ impl ReaderWindow {
             ("bm9.delete", "pdfMarks9.delete", !has),
             ("bm26.destination", "pdfEditor26.setDestination", !has),
             ("bm9.rename", "pdfMarks9.rename", !has),
+            ("bm27.newLook", "pdfRound27.newLook", !has),
             ("bm9.promote", "pdfMarks9.promote", !has),
             ("bm9.demote", "pdfMarks9.demote", !has),
-            ("bm17.toggleAll", "pdfReader17.toggleAll", false),
+            ("bm27.wrap", "pdfRound27.wrap", false),
+            ("bm17.toggleAll", "pdfReader17.toggleAll", none),
+            ("bm27.import", "pdfRound27.import", false),
+            ("bm27.export", "pdfRound27.exportSelected", !has),
+            ("bm27.exportAll", "pdfRound27.exportAll", none),
+            ("bm27.contents", "pdfRound27.contents", none),
+            ("bm27.properties", "pdfMarks9.properties", !has),
         ];
         let items = rows
             .iter()
             .map(|(c, k, dim)| MenuItem {
                 label: self.t(k),
                 choice: Choice::Command((*c).to_owned()),
-                checked: false,
+                checked: *c == "bm27.wrap" && self.wrapped27(),
                 dim: *dim,
             })
             .collect();
         let menu = self
             .context_menu9(items, r)
-            .with_decor(Vec::new(), vec![1, 4, 9, 11]);
+            .with_decor(Vec::new(), vec![1, 4, 10, 12, 14, 17, 18]);
         let keys = ["Ctrl+B", "", "", "", "", "", "Del", "", "F2"];
         let menu = self.keyed_menu9(menu, &keys, m);
         self.menu = Some((menu, "bookmarks17"));
@@ -240,19 +255,25 @@ impl ReaderWindow {
     /// Commands of this module; `true` when handled.
     pub(crate) fn panels26_command(&mut self, cmd: &str) -> bool {
         let sel = self.selected_outline.clone();
+        if !cmd.starts_with("bm26.") {
+            return false;
+        }
         let mut items = self.outline9();
+        let tab = self.key_base().unwrap_or(0);
         match cmd {
             "bm26.cut" => {
                 let Some(p) = sel else { return true };
                 if let Some((list, i)) = parent_of(&mut items, &p) {
-                    self.panels26.cut = Some(list.remove(i));
+                    self.panels26.cut = Some((tab, list.remove(i)));
                     self.write_outline9(&items, None);
                 }
             }
             "bm26.paste" => {
-                let Some(item) = self.panels26.cut.clone() else {
+                let Some((from, item)) = self.panels26.cut.clone() else {
                     return true;
                 };
+                // In another document it is a new bookmark: its objects stay behind.
+                let item = if from == tab { item } else { item.detached() };
                 // After the selected bookmark, else at the end.
                 let mut path = sel.unwrap_or_default();
                 if let Some((list, i)) = parent_of(&mut items, &path) {

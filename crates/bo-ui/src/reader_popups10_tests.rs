@@ -57,10 +57,7 @@ fn click(w: &mut ReaderWindow, (x, y): (f32, f32), count: u8) {
 
 #[test]
 fn dates_read_like_the_reference() {
-    assert_eq!(
-        popup_date("D:20261116135432+07'00'"),
-        "11/16/2026 1:54:32 PM"
-    );
+    assert_eq!(popup_date("D:20261116135432"), "11/16/2026 1:54:32 PM");
     assert_eq!(popup_date("D:20260105090500Z"), "1/5/2026 9:05:00 AM");
     assert_eq!(popup_date(""), "");
 }

@@ -48,7 +48,7 @@ pub(crate) struct Extra {
     /// Moving the selected comment: pointer start and now (window pixels).
     pub(crate) moving: Option<(f32, f32, f32, f32)>,
     /// Text dialog for a comment: edit (`false`) or reply (`true`).
-    text: Option<(Dialog, Annot, bool)>,
+    pub(super) text: Option<(Dialog, Annot, bool)>,
 }
 
 impl ReaderWindow {

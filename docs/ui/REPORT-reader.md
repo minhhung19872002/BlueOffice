@@ -1241,3 +1241,19 @@ bảng chữ ký của nhóm không có tiêu điểm bị trống.
 - Tách nhóm tab: mỗi nhóm một nút ▾ liệt kê tab của nhóm, trang Start nằm trong nhóm đầu. Khi chuyển sang nhóm khác, trang Start rời
   nhóm đầu; chưa đo bản đối chiếu làm gì ở chỗ này.
 - Menu của BlueReader không đổi; phần so từng thẻ của BlueEditor ở `REPORT-editor.md`.
+
+## Vòng 27 (2026-12-25): trang File, Quick Access, dấu trang có màu
+
+- File › Properties có bốn trang Description, Security, Fonts, Advanced như bản đối chiếu; sáu mục của Description sửa được. Ba trang
+  sau của bản đối chiếu không chụp được (chuột gửi bằng thông điệp không có tác dụng), nên bố cục của ta ở đó chưa so.
+- File › Save As có thư mục hiện tại, thư mục gần đây và Browse; Share có ô lớn ở bên phải; phím mũi tên đi qua các thẻ.
+- Quick Access: Save As, More Commands, Show Below the Ribbon.
+- Dấu trang: màu, đậm, nghiêng, Wrap Long Bookmarks; chỉ tô nền chữ của dấu trang đang chọn. Dấu trang đang mở không tự gập lại sau
+  mỗi lần sửa tài liệu.
+- Cửa sổ không phóng to: bỏ viền 9 px quanh nội dung. Đo lại trên cửa sổ thường (không phóng to) của bản đối chiếu: nội dung bắt đầu ngay
+  mép cửa sổ; số đo ở vòng 18 đã lấy cả phần viền.
+- Công cụ Note: ô ghi chú mở ngay trên trang để gõ, như bản đối chiếu, thay cho hộp thoại; Ctrl+S khi đang gõ lưu cả chữ đó.
+- Giờ của ghi chú: ngày có múi giờ nay đổi sang giờ máy (trước đó ghi chú vừa tạo hiện giờ UTC); áp cho ô ghi chú, bảng Comments và
+  Document Properties. Đầu ô ghi chú có chữ "Note" như bản đối chiếu.
+- Lỗi thấy khi dùng thử: con trỏ trong các hộp nhập chữ nhỏ đứng yên ở đầu dòng; con trỏ trong trường biểu mẫu lệch chữ vì bề rộng
+  được ước lượng. Cả hai nay đo theo phông thật.

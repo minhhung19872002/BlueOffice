@@ -28,7 +28,7 @@ test('edits the title on File › Info, saves, reopens: the title is kept', asyn
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/doc');
   await page.getByTestId('new-document').click();
-  await expect(page.getByTestId('doc-name')).toHaveText('Tài liệu mới.docx');
+  await expect(page.getByTestId('doc-name')).toHaveText('Tài liệu mới');
 
   await page.getByTestId('file-tab').click();
   const screen = page.getByRole('dialog', { name: 'Tệp' });
@@ -77,7 +77,7 @@ test('edits the title on File › Info, saves, reopens: the title is kept', asyn
 test('Save As lists every output format of each app', async ({ page }) => {
   await page.goto('/doc');
   await page.getByTestId('new-document').click();
-  await expect(page.getByTestId('doc-name')).toHaveText('Tài liệu mới.docx');
+  await expect(page.getByTestId('doc-name')).toHaveText('Tài liệu mới');
   // Web page, single-file web page, Flat OPC (CORE-FMT-003); EPUB (CORE-FMT-004).
   expect(await formats(page)).toEqual([
     '.docx',

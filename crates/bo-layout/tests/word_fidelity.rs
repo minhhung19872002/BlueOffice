@@ -1094,8 +1094,9 @@ fn a_merged_cell_centres_its_content_over_all_its_rows() {
     let l = run(&doc(vec![Block::Table(t), para("after", 0, 0, SINGLE)]));
     let m = lines(&l, 0)[0];
     let top = lines(&l, 1)[0].top;
-    // The continued cell's paragraph is not laid out: "d" is body paragraph 4.
-    let bottom = lines(&l, 4)[0].top + lines(&l, 4)[0].height;
+    // The continued cell's paragraph is not laid out but keeps its number: "d" is paragraph 5.
+    assert!(lines(&l, 3).is_empty());
+    let bottom = lines(&l, 5)[0].top + lines(&l, 5)[0].height;
     let mid = m.top + m.height / 2.0;
     assert!(
         (mid - f32::midpoint(top, bottom)).abs() < 0.6,

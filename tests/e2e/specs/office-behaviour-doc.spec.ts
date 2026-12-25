@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { insertDocTable } from './docRibbon';
 
 // Everyday behaviour of BlueDoc, action by action, the way word processors of the OOXML family
 // behave (docs/parity/office-behaviour-doc.md). Every expected value below is the reference
@@ -521,7 +522,7 @@ test.describe('Insert tab', () => {
     await page.keyboard.insertText('Trang hai');
     await expect(page.getByTestId('status-page')).toHaveText(/\/2$/);
     await tab(page, 'Chèn');
-    await cmd(page, 'insert.table').click();
+    await insertDocTable(page);
     await page.keyboard.insertText('A');
     for (let i = 0; i < 9; i++) await page.keyboard.press('Tab');
     await page.keyboard.insertText('B');

@@ -1171,6 +1171,11 @@ export function Ribbon({
   // The collapsed ribbon (or the auto-hidden one) shown over the document closes on outside
   // click and Escape.
   const floating = peek || revealed;
+  /** A choice in one of its menus closes it as a command does. */
+  const hideFloating = useCallback(() => {
+    setPeek(false);
+    setRevealed(false);
+  }, []);
   useEffect(() => {
     if (!floating) return undefined;
     const onDown = (e: MouseEvent) => {
@@ -1398,15 +1403,17 @@ export function Ribbon({
                 data-testid={peek ? 'ribbon-peek' : undefined}
                 onClick={onBodyClick}
               >
-                {tabs.map((t) => (
-                  <RibbonPanel
-                    key={t.id}
-                    tab={t}
-                    cache={cache}
-                    moreLabel={more}
-                    simplified={simplified}
-                  />
-                ))}
+                <FoldedGroupContext.Provider value={floating ? hideFloating : null}>
+                  {tabs.map((t) => (
+                    <RibbonPanel
+                      key={t.id}
+                      tab={t}
+                      cache={cache}
+                      moreLabel={more}
+                      simplified={simplified}
+                    />
+                  ))}
+                </FoldedGroupContext.Provider>
               </div>
             )}
           </RevealedPanel>

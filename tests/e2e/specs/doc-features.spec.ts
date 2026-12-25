@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { docCommand } from './docRibbon';
+import { docCommand, insertDocTable } from './docRibbon';
 
 const outDir = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'fidelity', 'output');
 const cmd = (page: Page, id: string) => page.locator(`[data-command="${id}"]`);
@@ -101,7 +101,7 @@ test('font picker, size, colour, format painter; kept after save and reopen', as
 test('table: insert, Tab adds a row, ribbon row insert; kept after reopen', async ({ page }) => {
   await newDocument(page);
   await page.getByRole('tab', { name: 'Chèn' }).click();
-  await cmd(page, 'insert.table').click();
+  await insertDocTable(page);
   await page.keyboard.insertText('A');
   // 3 × 3 table: Tab through 8 cells, the 9th Tab adds a fourth row.
   for (let i = 0; i < 9; i++) await page.keyboard.press('Tab');

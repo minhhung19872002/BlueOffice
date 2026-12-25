@@ -854,10 +854,10 @@ happi/N
     fn speller_with_user_words_and_ignore_list() {
         let mut s = Speller::new();
         s.add(Box::new(dict()));
-        let text = "We walkd the BlueOffice way.";
+        let text = "We walkd the Kwesty way.";
         let bad: Vec<&str> = s.misspelt(text).into_iter().map(|r| &text[r]).collect();
-        assert_eq!(bad, vec!["We", "walkd", "the", "BlueOffice", "way"]);
-        s.add_user_word("BlueOffice");
+        assert_eq!(bad, vec!["We", "walkd", "the", "Kwesty", "way"]);
+        s.add_user_word("Kwesty");
         s.ignore("We");
         let bad: Vec<&str> = s.misspelt(text).into_iter().map(|r| &text[r]).collect();
         assert_eq!(bad, vec!["walkd", "the", "way"]);

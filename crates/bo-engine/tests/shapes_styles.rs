@@ -156,6 +156,28 @@ fn style_gallery_lists_document_styles() {
     assert!(h1["preview"]["size"].as_f64().unwrap() > 10.0);
 }
 
+/// §17.7.4.19 uiPriority: the built-in styles come after Normal in the recommended order, both
+/// before and after their first use (a style without a priority sorts first).
+#[test]
+fn built_in_styles_have_their_priority() {
+    let mut e = Engine::with_bundled_fonts();
+    e.new_document("a.docx").unwrap();
+    let priorities = |r: &serde_json::Value| -> Vec<serde_json::Value> {
+        ["Title", "Heading1"]
+            .iter()
+            .map(|id| {
+                let l = r["styles"].as_array().unwrap();
+                l.iter().find(|s| s["id"] == *id).unwrap()["uiPriority"].clone()
+            })
+            .collect()
+    };
+    let r = cmd(&mut e, r#"{"cmd":"styleList"}"#);
+    assert_eq!(priorities(&r), [10, 9]);
+    cmd(&mut e, r#"{"cmd":"applyStyle","id":"Heading1"}"#);
+    let r = cmd(&mut e, r#"{"cmd":"styleList"}"#);
+    assert_eq!(priorities(&r), [10, 9]);
+}
+
 #[test]
 fn find_by_format() {
     let mut e = Engine::with_bundled_fonts();

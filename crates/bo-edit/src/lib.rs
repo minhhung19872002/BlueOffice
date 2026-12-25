@@ -1429,6 +1429,8 @@ pub fn builtin_style(id: &str) -> Option<bo_model::Style> {
     };
     s.based_on = Some("Normal".into());
     s.next = Some("Normal".into());
+    // §17.7.4.19 uiPriority: after Normal (a style without one sorts first).
+    s.ui_priority = Some(if id == "Title" { 10 } else { 9 });
     s.rpr.bold = Some(true);
     s.ppr.keep_next = Some(true);
     s.ppr.space_before = Some(Twips(240));

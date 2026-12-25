@@ -4,7 +4,7 @@ import type { Locator, Page } from '@playwright/test';
 const MENU_OF: Record<string, [string, string]> = {
   'design.themeFile': ['design.themes', 'documentFormatting'],
   'design.saveThemeFile': ['design.themes', 'documentFormatting'],
-  'table.draw': ['insert.tableMenu', 'tables'],
+  'table.draw': ['insert.table', 'tables'],
   'table.deleteCell': ['table.delete', 'rowsCols'],
   'object.insert': ['insert.objectMenu', 'text'],
   'insert.screenshot': ['insert.screenshotMenu', 'illustrations'],
@@ -66,4 +66,10 @@ export async function docCommand(page: Page, id: string): Promise<Locator> {
 /** Runs command `id` of the open ribbon tab. */
 export async function runDocCommand(page: Page, id: string): Promise<void> {
   await (await docCommand(page, id)).click();
+}
+
+/** Insert › Table: a table of `cols` × `rows` from the size grid (the Insert tab is open). */
+export async function insertDocTable(page: Page, cols = 3, rows = 3): Promise<void> {
+  await openDocMenu(page, 'insert.table', 'tables');
+  await page.getByTestId('table-grid').locator(`[data-cell="${cols}x${rows}"]`).click();
 }

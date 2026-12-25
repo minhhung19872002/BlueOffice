@@ -29,6 +29,8 @@ export interface PopoverProps {
   /** Pressed look of the trigger. */
   active?: boolean;
   className?: string;
+  /** Class of the panel. */
+  panelClassName?: string;
   /**
    * The menu of ribbon command `menuId`: KeyTips reach its trigger, and opened from the keyboard
    * the focus goes to its first command (arrows move, Escape returns to the trigger).
@@ -70,6 +72,7 @@ export function Popover({
   testId,
   active,
   className,
+  panelClassName,
   menuId,
 }: PopoverProps) {
   const [open, setOpen] = useState(false);
@@ -167,7 +170,7 @@ export function Popover({
         createPortal(
           <div
             ref={panel}
-            className={styles.panel}
+            className={`${styles.panel} ${panelClassName ?? ''}`}
             role="dialog"
             aria-label={label}
             data-bo-popover=""

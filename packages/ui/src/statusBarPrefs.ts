@@ -29,6 +29,7 @@ export const STATUS_ITEMS: Record<StatusBarApp, readonly StatusItemDef[]> = {
     on('trackChanges'),
     off('capsLock'),
     off('overtype'),
+    off('engine'),
     on('viewButtons'),
     on('zoomSlider'),
     on('zoom'),

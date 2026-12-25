@@ -59,7 +59,7 @@ fn the_file_page_offers_what_was_grey() {
     w.backstage_command("f27.sub2");
     w.paint(&mut Rec::default());
     let runs = w.bs.hits.iter().filter(|h| h.1.starts_with("act28.run."));
-    assert_eq!(runs.count(), 4);
+    assert_eq!(runs.count(), 5);
     w.backstage_command("bs.create");
     w.paint(&mut Rec::default());
     w.backstage_command("f27.sub8");
@@ -273,7 +273,7 @@ fn an_action_keeps_settings_and_runs_on_the_open_document() {
     assert!(w.form8.is_empty());
     assert_eq!(w.r.actions28.last().map(String::as_str), Some("Mine"));
     // Run it.
-    w.backstage_command("act28.run.4");
+    w.backstage_command("act28.run.5");
     assert!(w.run29_width().is_some());
     w.run29_command("run29.go");
     for _ in 0..5 {

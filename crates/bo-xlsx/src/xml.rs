@@ -166,24 +166,33 @@ pub(crate) fn read_text(r: &mut XmlReader<'_>) -> Result<String> {
     Ok(s)
 }
 
+/// Line ends are one line feed however the file has them (XML 1.0, §2.11).
+fn line_ends(t: &str) -> std::borrow::Cow<'_, str> {
+    if t.contains('\r') {
+        t.replace("\r\n", "\n").replace('\r', "\n").into()
+    } else {
+        t.into()
+    }
+}
+
 /// [`read_text`] appending to `s` (callers reuse one buffer).
 pub(crate) fn read_text_into(r: &mut XmlReader<'_>, s: &mut String) -> Result<()> {
     let end = r.depth() - 1;
     loop {
         match r.read()? {
             Event::Text(t) => {
-                let t: &str = &t;
+                let t = line_ends(&t);
                 if t.contains('&') {
-                    s.push_str(&unescape(t));
+                    s.push_str(&unescape(&t));
                 } else {
-                    s.push_str(t);
+                    s.push_str(&t);
                 }
             }
             Event::GeneralRef(g) => {
                 let t: &str = &g;
                 s.push_str(&unescape(&format!("&{t};")));
             }
-            Event::CData(c) => s.push_str(&c),
+            Event::CData(c) => s.push_str(&line_ends(&c)),
             Event::End(_) if r.depth() == end => return Ok(()),
             Event::Eof => return Err(XlsxError::Opc(r.err("unexpected end of document"))),
             _ => {}
@@ -426,6 +435,14 @@ mod tests {
             assert_eq!(xstring_decode(&unescape(&enc)), s, "{enc}");
         }
         assert_eq!(xstring_decode("a_x000D_b"), "a\rb");
+    }
+
+    #[test]
+    fn line_ends_are_one_line_feed() {
+        let xml = b"<t>a\r\nb\rc&#13;&#10;d<![CDATA[\r\ne]]></t>";
+        let mut r = XmlReader::new(xml, "x.xml");
+        r.read().unwrap();
+        assert_eq!(read_text(&mut r).unwrap(), "a\nb\nc\r\nd\ne");
     }
 
     #[test]

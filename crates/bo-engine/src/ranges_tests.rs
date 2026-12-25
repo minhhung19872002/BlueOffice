@@ -269,8 +269,8 @@ fn ctrl_drag_adds_a_range() {
     .expect("first");
     let (page, x, y) = at(&e, 1, 6);
     e.command(Command::AddRange { page, x, y }).expect("add");
-    // The status bar counts words while the new range is still empty.
-    run(&mut e, json!({"cmd":"wordCount"}));
+    // The spelling marks are refreshed while the new range is still empty.
+    run(&mut e, json!({"cmd":"spelling"}));
     let (page, x, y) = at(&e, 1, 13);
     let r = e.command(Command::DragTo { page, x, y }).expect("drag");
     assert_eq!(r.text_ranges, [sel(0, 6, 10), sel(1, 6, 13)]);

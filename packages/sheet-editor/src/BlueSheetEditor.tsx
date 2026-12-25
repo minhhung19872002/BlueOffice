@@ -130,10 +130,12 @@ import {
   ribbonLabels,
   RIBBON_CONTEXTS,
   CommandSearch,
+  StatusAccessibility,
   StatusBar,
   StatusButtons,
   StatusZoom,
   STATUS_ITEMS,
+  useAccessibilityState,
   useStatusBarPrefs,
   useThemePref,
   TitleBar,
@@ -398,6 +400,7 @@ import { SHEET_LESSONS } from './lessons';
 import type {
   CellMediaState,
   DocProperties,
+  InspectReport,
   SlideEditResult,
   VbaProjectInfo,
 } from '@blueoffice/platform';
@@ -865,7 +868,7 @@ type DialogState =
   | { kind: 'tableRename' }
   | { kind: 'tableResize' }
   | { kind: 'tableTotals' }
-  | { kind: 'checkDocument' }
+  | { kind: 'checkDocument'; tab?: 'accessibility' }
   | { kind: 'dataTable' }
   | { kind: 'solver' }
   | { kind: 'analysis' }
@@ -3517,6 +3520,12 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     if (loadSeq > 0) windowReveal();
   }, [loadSeq, windowReveal]);
   const statusBar = useStatusBarPrefs(platform.shell, 'sheet');
+  const accessibility = useAccessibilityState({
+    check: async () => host?.exec<InspectReport>({ cmd: 'inspect' }) ?? null,
+    revision,
+    document: loadSeq,
+    enabled: !!info && statusBar.shown('accessibility'),
+  });
 
   /** Split at the active cell (again: remove the split). A frozen sheet is unfrozen first. */
   const toggleSplit = useCallback(
@@ -9621,6 +9630,14 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
             {info?.macros && statusBar.shown('macro') && (
               <span data-testid="status-macro">{t('statusBar.macro')}</span>
             )}
+            <StatusAccessibility
+              state={accessibility}
+              labels={{
+                good: t('statusBar.accessibilityGood'),
+                investigate: t('statusBar.accessibilityInvestigate'),
+              }}
+              onOpen={() => setDialog({ kind: 'checkDocument', tab: 'accessibility' })}
+            />
             {filterMode && statusBar.shown('filter') && (
               <span data-testid="status-filter">{t('statusBar.filterMode')}</span>
             )}
@@ -10143,7 +10160,12 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         />
       )}
       {dialog?.kind === 'checkDocument' && (
-        <SheetCheckDocumentDialog exec={exec} goTo={goToRange} onClose={common.onClose} />
+        <SheetCheckDocumentDialog
+          exec={exec}
+          goTo={goToRange}
+          onClose={common.onClose}
+          initialTab={dialog.tab}
+        />
       )}
       {macroViewer.open && (
         <MacroViewer

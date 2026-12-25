@@ -99,6 +99,15 @@ export {
   type RibbonLayoutPlan,
 } from './ribbonLayout';
 export {
+  StatusAccessibility,
+  accessibilityState,
+  useAccessibilityState,
+  type AccessibilityCheckOptions,
+  type AccessibilityReport,
+  type AccessibilityState,
+  type StatusAccessibilityProps,
+} from './StatusAccessibility';
+export {
   StatusButtons,
   StatusZoom,
   type StatusBarCustomize,

@@ -57,10 +57,10 @@ impl ReaderWindow {
     /// Tips of the ribbon tabs, File first.
     pub(crate) fn key_tabs(&self) -> Vec<String> {
         let mut used: Vec<String> = Vec::new();
-        self.tab_label_keys()
+        self.tab_labels28()
             .iter()
-            .map(|k| {
-                let t = tip_for(self.strings.get(k), &used);
+            .map(|label| {
+                let t = tip_for(label, &used);
                 used.push(t.clone());
                 t
             })
@@ -76,7 +76,7 @@ impl ReaderWindow {
                     return None;
                 }
                 self.keys7 = KeyLevel::Tabs {
-                    focus: self.ribbon_tab + 1,
+                    focus: self.tab_place28(),
                 };
                 Some(true)
             }
@@ -88,7 +88,7 @@ impl ReaderWindow {
             }
             (Input::Key(Key::Escape, _), KeyLevel::Items { .. }) => {
                 self.keys7 = KeyLevel::Tabs {
-                    focus: self.ribbon_tab + 1,
+                    focus: self.tab_place28(),
                 };
                 Some(true)
             }
@@ -121,8 +121,8 @@ impl ReaderWindow {
 
     /// Move the focus ring to tab `i`, showing it (not File: its menu opens with Enter).
     fn keys7_focus_tab(&mut self, i: usize, m: &dyn TextMeasure) {
-        if i > 0 && i - 1 != self.ribbon_tab {
-            self.ribbon_tab = i - 1;
+        if let Some(tab) = self.tab_at28(i).filter(|t| *t != self.ribbon_tab) {
+            self.ribbon_tab = tab;
             self.relayout(m);
         }
         self.keys7 = KeyLevel::Tabs { focus: i };
@@ -142,8 +142,8 @@ impl ReaderWindow {
             }
             return;
         }
-        if i - 1 != self.ribbon_tab {
-            self.ribbon_tab = i - 1;
+        if let Some(tab) = self.tab_at28(i).filter(|t| *t != self.ribbon_tab) {
+            self.ribbon_tab = tab;
             self.relayout(m);
         }
         self.peek18(m);

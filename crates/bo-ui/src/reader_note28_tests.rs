@@ -141,8 +141,8 @@ fn keys_move_the_caret_and_select() {
         (Key::End, false, false, ".", "on_e two.\na three?!"),
         (Key::Home, false, true, ">", ">on_e two.\na three?!"),
         (Key::Right, true, true, "x ", ">x two.\na three?!"),
-        (Key::Down, false, false, "y", ">x two.\na ythree?!"),
-        (Key::End, true, false, "z", ">x two.\na yz"),
+        (Key::Down, false, false, "y", ">x two.\na tyhree?!"),
+        (Key::End, true, false, "z", ">x two.\na tyz"),
         (Key::Home, true, true, "", ""),
     ] {
         key(&mut w, k, shift, ctrl);

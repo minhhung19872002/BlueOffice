@@ -59,7 +59,7 @@ impl ReaderWindow {
             return;
         }
         // "File" stays; the others start at tab `first`.
-        let chosen = (self.ribbon_tab + 1).min(n - 1);
+        let chosen = self.tab_place28().clamp(1, n - 1);
         let file = self.tab_rects[0];
         let left = file[0] + file[2] + arrow;
         let room = end - arrow - left;

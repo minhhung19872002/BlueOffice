@@ -74,7 +74,7 @@ fn ctrl_shift_n_picks_the_note_tool_whose_format_pane_opens_at_its_strip() {
     assert!(!w.enabled("menu.clipboard"), "dim with Note");
     // The page stays as it is; the strip comes with the Comment tab.
     assert_eq!(w.view().expect("view").frame()[2], width);
-    w.select_tab(1);
+    w.set_ribbon_tab(1, &Fixed);
     w.handle(Input::Tick, &Fixed);
     let strip = w.right_pane_rect();
     assert!((strip[2] - 18.0).abs() < 0.1, "{strip:?}");

@@ -132,6 +132,11 @@ pub(crate) mod marks27;
 pub(crate) mod panels26;
 #[path = "reader_quick27_win.rs"]
 mod quick27;
+// The user's own ribbon, keys and Quick Access, and their dialog (round 28).
+#[path = "reader_custom28_win.rs"]
+mod custom28;
+#[path = "reader_custompages28_win.rs"]
+mod custompages28;
 // The text cursor and the page a file opens at (round 24).
 #[path = "reader_caret24_win.rs"]
 mod caret24;
@@ -723,6 +728,8 @@ pub struct ReaderWindow {
     panels26: panels26::Panels26,
     /// Quick Access and the bookmarks panel of round 27.
     quick27: quick27::Quick27,
+    custom28: custom28::Custom28,
+    dialog28: custompages28::Dialog28,
     file27: file27::File27,
     marks27: marks27::Marks27,
     /// Pop-up notes, the selection toolbar and Paste of round 10.
@@ -831,6 +838,8 @@ impl ReaderWindow {
             marks9: marks9::Marks9::default(),
             panels26: panels26::Panels26::default(),
             quick27: quick27::Quick27::default(),
+            custom28: custom28::Custom28::default(),
+            dialog28: custompages28::Dialog28::default(),
             file27: file27::File27::default(),
             marks27: marks27::Marks27::default(),
             ten: popups10::Ten::default(),
@@ -1206,17 +1215,23 @@ impl ReaderWindow {
         self.px(self.look.status_h) - self.trim18()
     }
 
+    /// Commands of the chosen tab, as the user has them (round 28).
     fn ribbon_items(&self) -> Vec<(&'static str, Kind)> {
+        self.items28(self.ribbon_tab)
+    }
+
+    /// The app's commands of ribbon tab `tab`.
+    fn built_items(&self, tab: usize) -> Vec<(&'static str, Kind)> {
         use Kind::{Big, Sep, Small};
         if let Some(p) = &self.profile {
-            return (p.items)(self.ribbon_tab);
+            return (p.items)(tab);
         }
         let common = [
             ("tool.hand", Big("hand", "pdfReader.hand", false)),
             ("tool.select", Big("select", "pdfReader.select", false)),
         ];
         let mut v: Vec<(&'static str, Kind)> = common.to_vec();
-        match self.ribbon_tab {
+        match tab {
             0 => v.extend([
                 // The reference's Home tab: SnapShot, Clipboard | Zoom, Page Fit, Reflow,
                 // Rotate View | Typewriter, Highlight | Fill & Sign.
@@ -1336,7 +1351,7 @@ impl ReaderWindow {
                     Big("viewSetting", "pdfView.viewSetting", true),
                 ),
             ]),
-            3 | 4 => v.extend(Self::tabs4_items(self.ribbon_tab)),
+            3 | 4 => v.extend(Self::tabs4_items(tab)),
             tabs5::FILL_TAB => v.extend(Self::fill_items()),
             tabs9::SHARE_TAB => v.extend(Self::share_items9()),
             _ => {
@@ -1410,19 +1425,18 @@ impl ReaderWindow {
         };
         self.search_focus &= self.search[2] > 0.0;
         // Ribbon tabs: label + 35 px between labels, first at x 27.
-        let labels = self.tab_label_keys();
+        let labels = self.tab_labels28();
         self.tab_rects.clear();
         let mut x = self.ox18(21.6);
         let ty = self.tabs_y();
         let tab_h = self.px(self.look.tab_h);
-        for key in labels {
-            let label = self.t(key);
+        for (i, label) in labels.into_iter().enumerate() {
             let lw = m.measure_font(&label, &self.tab_font18()).0.round();
             self.tab_rects
                 .push([x - self.px(4.0), ty, lw + self.px(8.0), tab_h]);
             // 125 %: 28 px after "File", 35–37 px between the other labels.
             x += lw
-                + if key == "pdfReader.tabs.file" {
+                + if i == 0 {
                     self.px(self.look.tab_gap_first + self.touch19(8.0))
                 } else {
                     self.px(self.look.tab_gap + self.touch19(8.0))
@@ -1809,6 +1823,15 @@ impl ReaderWindow {
         if self.input20(&input) {
             return true;
         }
+        if self.profile.is_none() {
+            // Keys the user chose (BlueEditor asks for itself).
+            if let Some(cmd) = self.key_command28(&input) {
+                if let Some(id) = cmd {
+                    self.press_key28(id, m);
+                }
+                return true;
+            }
+        }
         if let Some(redraw) = self.route_groups25(&input, m) {
             return redraw;
         }
@@ -2089,8 +2112,8 @@ impl ReaderWindow {
                         .push(ReaderRequest::Command("file.backstage".into()));
                 } else if i == 0 {
                     self.open_file_menu(r);
-                } else {
-                    self.tab_click18(i - 1, count, m);
+                } else if let Some(tab) = self.tab_at28(i) {
+                    self.tab_click18(tab, count, m);
                 }
                 return true;
             }
@@ -3197,16 +3220,16 @@ impl ReaderWindow {
         }
         // Ribbon tabs.
         let tab_font = self.tab_font18();
-        let labels = self.tab_label_keys();
-        for (i, r) in self.tab_rects.iter().enumerate() {
+        let labels = self.tab_labels28();
+        let place = self.tab_place28();
+        for (i, (r, label)) in self.tab_rects.iter().zip(&labels).enumerate() {
             if r[2] <= 0.0 {
                 continue;
             }
-            let label = self.strings.get(labels[i]);
             let active = if self.backstage_open {
                 i == 0
             } else {
-                i > 0 && i - 1 == self.ribbon_tab
+                i > 0 && i == place
             };
             let color = if active {
                 self.theme.accent_text
@@ -4603,7 +4626,7 @@ impl ReaderWindow {
             p.tabs = base.to_vec();
             p.tabs.extend(extra);
             let n = p.tabs.len();
-            if extra.is_none() && self.ribbon_tab >= n {
+            if extra.is_none() && (n..custom28::OWN).contains(&self.ribbon_tab) {
                 self.ribbon_tab = 0;
             }
             if show && extra.is_some() {

@@ -84,7 +84,7 @@ fn after(text: &str, at: usize) -> usize {
 
 /// Whether a word starts at `at`.
 fn word_start(text: &str, at: usize) -> bool {
-    let word = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
+    let word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
     word(text[at..].chars().next()) && !word(text[..at].chars().next_back())
 }
 
@@ -110,7 +110,7 @@ fn word_right(text: &str, mut at: usize) -> usize {
 
 /// The word (or the run of other characters) around `at`.
 fn word_at(text: &str, at: usize) -> (usize, usize) {
-    let kind = |c: char| (c.is_alphanumeric(), c.is_whitespace());
+    let kind = |c: char| (c.is_alphanumeric() || c == '_', c.is_whitespace());
     let Some(k) = text[at..].chars().next().or(text[..at].chars().next_back()) else {
         return (0, 0);
     };
@@ -289,6 +289,11 @@ impl ReaderWindow {
             _ => return None,
         }
         Some(true)
+    }
+
+    /// A note is being typed in.
+    pub(crate) fn typing_note28(&self) -> bool {
+        self.ten.editing.is_some()
     }
 
     /// Whether `c` with Ctrl belongs to the note being typed in.

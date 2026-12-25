@@ -1,19 +1,24 @@
 //! Quick Access of the PDF windows (a child of `reader_window`): Save As in its menu, any
-//! ribbon command as a button (More Commands: choose, order, reset) and the buttons in a row of
-//! their own below the ribbon. The rows and the dialog follow the reference (black-box, 125 %).
-use super::ids25::Dlg;
+//! ribbon command as a button and the buttons in a row of their own below the ribbon. The menu
+//! follows the reference (black-box, 125 %); More Commands is `reader_custompages28_win`.
 use super::r18::{CREATE, QUICK};
 use super::{Control, Kind, ReaderRequest, ReaderWindow};
-use crate::editor_form8::{button, check, combo, label, Ctl, Form, On, Val};
 use crate::popup::{Choice, Menu, MenuItem};
 use crate::TextMeasure;
+use bo_render::Rgba;
 
 /// Save As: off until it is ticked.
 const SAVE_AS: (&str, &str, &str) = ("file.saveAs", "saveAs27", "pdfReader.saveAs");
 /// Most buttons kept.
-const MOST: usize = 40;
+pub(super) const MOST: usize = 40;
+/// A line between buttons.
+pub(super) const SEPARATOR: Quick = ("quick.sep", "");
+/// Behind the ticks of the menu (measured), its title row paler.
+const TICK: Rgba = Rgba(216, 219, 229, 255);
+/// BlueReader's e-mail button.
+const MAIL: (&str, &str, &str) = ("share.mailOne24", "mail", "pdfReader24.mailCurrent");
 
-type Quick = (&'static str, &'static str);
+pub(super) type Quick = (&'static str, &'static str);
 
 /// State of this module.
 #[derive(Debug, Default)]
@@ -23,17 +28,13 @@ pub(crate) struct Quick27 {
     /// Where the pointer was pressed last: a command that is on the ribbon and in Quick
     /// Access opens its menu at the button that was used.
     pub(super) press: (f32, f32),
-    /// The list being changed in More Commands, and the commands offered beside it.
-    work: Vec<Quick>,
-    offered: Vec<Quick>,
-    category: usize,
     /// The buttons changed: lay the window out again.
     changed: bool,
 }
 
 impl ReaderWindow {
     /// The usual commands of this window: id, icon, name.
-    fn usual27(&self) -> Vec<(&'static str, &'static str, &'static str)> {
+    pub(super) fn usual27(&self) -> Vec<(&'static str, &'static str, &'static str)> {
         let mut v: Vec<_> = QUICK
             .iter()
             .map(|q| {
@@ -45,6 +46,10 @@ impl ReaderWindow {
             })
             .collect();
         v.insert(v.len() - 1, SAVE_AS);
+        if self.profile.is_none() {
+            // After Print, as on the reference.
+            v.insert(3, MAIL);
+        }
         v
     }
 
@@ -54,18 +59,27 @@ impl ReaderWindow {
             return l.clone();
         }
         let shown = self.prefs6.prefs.quick;
-        QUICK
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| shown & (1 << i) != 0)
-            .map(|(_, q)| {
-                if q.3 && self.profile.is_none() {
+        self.usual_buttons28(|i| shown & (1 << i) != 0)
+    }
+
+    /// The usual buttons whose place `on` lets through (7: BlueReader's e-mail).
+    fn usual_buttons28(&self, on: impl Fn(usize) -> bool) -> Vec<Quick> {
+        let mut v = Vec::new();
+        for (i, q) in QUICK.iter().enumerate() {
+            if on(i) {
+                let own = q.3 && self.profile.is_none();
+                v.push(if own {
                     (CREATE.0, CREATE.1)
                 } else {
                     (q.0, q.1)
-                }
-            })
-            .collect()
+                });
+            }
+            // After Print, as on the reference.
+            if i == 2 && self.profile.is_none() && on(QUICK.len()) {
+                v.push((MAIL.0, MAIL.1));
+            }
+        }
+        v
     }
 
     /// The buttons stand below the ribbon.
@@ -103,6 +117,13 @@ impl ReaderWindow {
             }
         };
         for (id, icon) in self.quick18() {
+            if id == SEPARATOR.0 {
+                let r = [x + self.px(4.0), y + self.px(3.0), 1.0, qs - self.px(6.0)];
+                let kind = Kind::Sep;
+                self.controls.push(Control { id, kind, r });
+                x += self.px(9.0);
+                continue;
+            }
             let arrow = self.px(self.quick_arrow19(id));
             self.controls.push(Control {
                 id,
@@ -127,18 +148,18 @@ impl ReaderWindow {
             checked,
             dim: false,
         };
-        let mut v: Vec<MenuItem> = self
-            .usual27()
-            .into_iter()
-            .map(|(id, _, name)| {
+        let title = item(self.t("pdfRound27.customize"), String::new(), false);
+        let rows = self.usual27();
+        let mut v: Vec<MenuItem> = std::iter::once(title)
+            .chain(rows.into_iter().map(|(id, _, name)| {
                 // The usual ones keep the numbers they have in the preferences.
                 let cmd = QUICK
                     .iter()
                     .position(|q| q.0 == id || (q.3 && id == CREATE.0))
-                    .map_or("quick27.saveAs".to_owned(), |i| format!("quick18.{i}"));
+                    .map_or_else(|| format!("quick27.tick.{id}"), |i| format!("quick18.{i}"));
                 let label = self.t(name).trim_end_matches(['.', '…']).to_owned();
                 item(label, cmd, now.iter().any(|q| q.0 == id))
-            })
+            }))
             .collect();
         let n = v.len();
         v.push(item(
@@ -153,13 +174,14 @@ impl ReaderWindow {
         };
         v.push(item(self.t(below), "quick27.below".into(), false));
         v.push(item(
-            self.t("pdfRound18.collapseRibbon"),
+            self.t("pdfRound28.minimizeRibbon"),
             "ribbon.toggle".into(),
             self.r18.hidden,
         ));
         self.reader_menu(v, r)
             .with_decor(Vec::new(), vec![n, n + 2])
             .with_flat_checks()
+            .with_title(TICK)
     }
 
     /// Tick or untick a usual command.
@@ -192,7 +214,7 @@ impl ReaderWindow {
         self.quick27.list.is_some()
     }
 
-    fn keep_quick27(&mut self, list: Vec<Quick>) {
+    pub(super) fn keep_quick27(&mut self, list: Vec<Quick>) {
         self.prefs6.prefs.quick_list = if list.is_empty() {
             // An empty bar is a choice too.
             "-".to_owned()
@@ -200,72 +222,39 @@ impl ReaderWindow {
             list.iter().map(|q| q.0).collect::<Vec<_>>().join(",")
         };
         self.quick27.list = Some(list);
+        self.touch_quick27();
+    }
+
+    /// Something of the ribbon or Quick Access changed: store it and lay the window out.
+    pub(super) fn touch_quick27(&mut self) {
         self.quick27.changed = true;
         self.requests
             .push(ReaderRequest::SavePreferences(self.preferences()));
+    }
+
+    /// The buttons after Reset: every usual one.
+    pub(super) fn usual_list28(&self) -> Vec<Quick> {
+        self.usual_buttons28(|_| true)
     }
 
     /// The preferences were read: find the commands of the stored list.
     pub(super) fn load_quick27(&mut self) {
         let text = self.prefs6.prefs.quick_list.clone();
         self.quick27.list = (!text.is_empty()).then(|| {
-            let all = self.commands27(None);
-            text.split(',')
-                .filter_map(|id| all.iter().find(|c| c.0 == id).map(|c| (c.0, c.1)))
-                .take(MOST)
-                .collect()
-        });
-    }
-
-    /// Commands with an icon and a name: the usual ones, then those of ribbon tab `tab` (or of
-    /// every tab), each once.
-    fn commands27(&mut self, tab: Option<usize>) -> Vec<(&'static str, &'static str, String)> {
-        let mut out: Vec<(&'static str, &'static str, String)> = Vec::new();
-        if tab.is_none() {
-            let usual = self.usual27();
-            out.extend(usual.into_iter().map(|(a, b, k)| (a, b, self.t(k))));
-        }
-        let shown = self.ribbon_tab;
-        for i in 0..self.tab_label_keys().len().saturating_sub(1) {
-            if tab.is_some_and(|t| t != i) {
-                continue;
-            }
-            self.ribbon_tab = i;
-            for (id, kind) in self.ribbon_items() {
-                let (icon, name) = match kind {
-                    Kind::Big(icon, key, _) | Kind::Row(icon, key, _) if !key.is_empty() => {
-                        (icon, self.t(key))
-                    }
-                    Kind::Big(icon, ..) | Kind::Row(icon, ..) | Kind::Small(icon) => {
-                        let key = format!("pdfTip.{id}");
-                        let name = self.t(&key);
-                        if name == key {
-                            continue;
-                        }
-                        (icon, name)
-                    }
-                    _ => continue,
-                };
-                if !icon.is_empty() && !out.iter().any(|c| c.0 == id) {
-                    out.push((id, icon, name.replace('\n', " ")));
+            let all = self.all_commands28();
+            let find = |id: &str| {
+                if id == SEPARATOR.0 {
+                    return Some(SEPARATOR);
                 }
-            }
-        }
-        self.ribbon_tab = shown;
-        out
-    }
-
-    fn name27(&mut self, id: &str) -> String {
-        let all = self.commands27(None);
-        all.into_iter()
-            .find(|c| c.0 == id)
-            .map_or_else(|| id.to_owned(), |c| c.2)
+                all.iter().find(|c| c.id == id).map(|c| (c.id, c.icon))
+            };
+            text.split(',').filter_map(find).take(MOST).collect()
+        });
     }
 
     /// Commands of this module; `true` when handled.
     pub(super) fn quick_command27(&mut self, cmd: &str, m: &dyn TextMeasure) -> bool {
         match cmd {
-            "quick27.saveAs" => self.quick_toggle27(SAVE_AS.0, m),
             "quick27.below" => {
                 self.prefs6.prefs.quick_below = !self.prefs6.prefs.quick_below;
                 self.requests
@@ -273,190 +262,14 @@ impl ReaderWindow {
                 self.relayout(m);
             }
             "quick27.more" => self.open_quick27(),
-            _ => return false,
+            _ => {
+                let Some(id) = cmd.strip_prefix("quick27.tick.") else {
+                    return false;
+                };
+                self.quick_toggle27(id, m);
+            }
         }
         true
-    }
-
-    // ---- More Commands ------------------------------------------------------------------------
-
-    fn open_quick27(&mut self) {
-        self.quick27.work = self.quick_list27();
-        self.quick27.category = 0;
-        let t = |k: &str| self.t(k);
-        let mut cats = vec![t("pdfRound27.popular"), t("pdfRound27.allCommands")];
-        cats.extend(self.tab_label_keys().iter().skip(1).map(|k| t(k)));
-        let list = |id, x| Ctl::ListBox {
-            id,
-            r: [x, 118.0, 288.0, 364.0],
-            items: Vec::new(),
-            on: On::Always,
-        };
-        let c = vec![
-            label(20.0, 56.0, t("pdfRound27.chooseFrom")),
-            combo("category", [20.0, 72.0, 288.0, 28.0], cats, On::Always),
-            list("offered", 20.0),
-            button(
-                "add",
-                [324.0, 240.0, 112.0, 30.0],
-                t("pdfRound27.add"),
-                On::IfNot("offered", 0),
-            ),
-            button(
-                "remove",
-                [324.0, 280.0, 112.0, 30.0],
-                t("pdfRound27.remove"),
-                On::IfNot("bar", 0),
-            ),
-            label(452.0, 86.0, t("pdfRound27.toolbar")),
-            list("bar", 452.0),
-            button(
-                "up",
-                [756.0, 240.0, 104.0, 30.0],
-                t("pdfRound27.up"),
-                On::IfNot("bar", 0),
-            ),
-            button(
-                "down",
-                [756.0, 280.0, 104.0, 30.0],
-                t("pdfRound27.down"),
-                On::IfNot("bar", 0),
-            ),
-            check("below", 20.0, 506.0, t("pdfRound27.belowCheck")),
-            button(
-                "reset",
-                [628.0, 492.0, 112.0, 30.0],
-                t("pdfRound27.reset"),
-                On::Always,
-            ),
-            button(
-                "ok",
-                [644.0, 544.0, 104.0, 30.0],
-                t("pdfReader.ok"),
-                On::Always,
-            ),
-            button(
-                "cancel",
-                [756.0, 544.0, 104.0, 30.0],
-                t("pdfReader.cancel"),
-                On::Always,
-            ),
-        ];
-        let f = Form::new(t("pdfRound27.customize"), (880.0, 590.0), c)
-            .with("category", Val::Pick(0))
-            .with("offered", Val::Pick(1))
-            .with("bar", Val::Pick(0))
-            .with("below", Val::Pick(usize::from(self.quick_below27())));
-        self.push25(f, Dlg::Quick27);
-        self.fill_quick27(true);
-    }
-
-    /// Write both lists into the dialog (`offered`: the left one too).
-    fn fill_quick27(&mut self, offered: bool) {
-        if offered {
-            let list = match self.quick27.category {
-                0 => {
-                    let usual = self.usual27();
-                    usual
-                        .into_iter()
-                        .map(|(a, b, k)| (a, b, self.t(k)))
-                        .collect()
-                }
-                1 => self.commands27(None),
-                k => self.commands27(Some(k - 2)),
-            };
-            self.quick27.offered = list.iter().map(|c| (c.0, c.1)).collect();
-            let names: Vec<String> = list.into_iter().map(|c| c.2).collect();
-            if let Some((f, _)) = self.ids25.dlg.last_mut() {
-                f.set_items("offered", &names);
-            }
-        }
-        let ids: Vec<&'static str> = self.quick27.work.iter().map(|q| q.0).collect();
-        let names: Vec<String> = ids.into_iter().map(|id| self.name27(id)).collect();
-        if let Some((f, _)) = self.ids25.dlg.last_mut() {
-            f.set_items("bar", &names);
-        }
-    }
-
-    /// The dialog took an input: another category shows its commands.
-    pub(super) fn quick_input27(&mut self) {
-        let Some((f, Dlg::Quick27)) = self.ids25.dlg.last_mut() else {
-            return;
-        };
-        let k = f.pick("category");
-        if f.list.is_none() && k != self.quick27.category {
-            f.set("offered", Val::Pick(1));
-            self.quick27.category = k;
-            self.fill_quick27(true);
-        }
-    }
-
-    /// Buttons of the dialog (Cancel is common to all dialogs).
-    pub(super) fn quick_button27(&mut self, id: &str) {
-        let Some((f, _)) = self.ids25.dlg.last() else {
-            return;
-        };
-        let (from, at) = (f.pick("offered"), f.pick("bar"));
-        let below = f.pick("below") == 1;
-        let work = &mut self.quick27.work;
-        let n = work.len();
-        let mut sel = at;
-        match id {
-            "add" => {
-                let Some(q) = from
-                    .checked_sub(1)
-                    .and_then(|i| self.quick27.offered.get(i))
-                else {
-                    return;
-                };
-                if let Some(i) = work.iter().position(|w| w.0 == q.0) {
-                    sel = i + 1;
-                } else if n < MOST {
-                    // After the chosen button, else at the end.
-                    let to = if at == 0 { n } else { at.min(n) };
-                    work.insert(to, *q);
-                    sel = to + 1;
-                }
-            }
-            "remove" if (1..=n).contains(&at) => {
-                work.remove(at - 1);
-                sel = at.min(n - 1);
-            }
-            "up" if (2..=n).contains(&at) => {
-                work.swap(at - 1, at - 2);
-                sel = at - 1;
-            }
-            "down" if at >= 1 && at < n => {
-                work.swap(at - 1, at);
-                sel = at + 1;
-            }
-            "reset" => {
-                *work = QUICK
-                    .iter()
-                    .map(|q| {
-                        if q.3 && self.profile.is_none() {
-                            (CREATE.0, CREATE.1)
-                        } else {
-                            (q.0, q.1)
-                        }
-                    })
-                    .collect();
-                sel = 0;
-            }
-            "ok" => {
-                let list = std::mem::take(work);
-                self.pop25();
-                self.prefs6.prefs.quick_below = below;
-                self.keep_quick27(list);
-                return;
-            }
-            _ => return,
-        }
-        if let Some((f, _)) = self.ids25.dlg.last_mut() {
-            f.set("bar", Val::Pick(sel));
-            f.show_row("bar");
-        }
-        self.fill_quick27(false);
     }
 }
 
@@ -496,7 +309,7 @@ mod tests {
     fn save_as_is_added_from_the_menu_and_kept() {
         let mut w = window();
         assert!(!ids(&w).contains(&"file.saveAs"));
-        w.run_command("quick27.saveAs", &Fixed);
+        w.run_command("quick27.tick.file.saveAs", &Fixed);
         let now = ids(&w);
         let k = now.iter().position(|i| *i == "file.saveAs").expect("added");
         assert_eq!(now[k - 1], "edit.redo");
@@ -509,35 +322,8 @@ mod tests {
         other.run_command("quick18.2", &Fixed);
         assert!(!ids(&other).contains(&"file.print"));
         assert!(ids(&other).contains(&"file.saveAs"));
-        other.run_command("quick27.saveAs", &Fixed);
+        other.run_command("quick27.tick.file.saveAs", &Fixed);
         assert!(!ids(&other).contains(&"file.saveAs"));
-    }
-
-    #[test]
-    fn more_commands_adds_orders_and_resets() {
-        let mut w = window();
-        let usual = ids(&w);
-        w.run_command("quick27.more", &Fixed);
-        // Every command of the View tab is offered.
-        w.form25().expect("dialog").set("category", Val::Pick(4));
-        w.quick_input27();
-        assert!(w.quick27.offered.iter().any(|q| q.0.starts_with("view.")));
-        let k = w.quick27.offered.iter().position(|q| q.0 == "view.night");
-        let k = k.expect("night mode");
-        w.form25().expect("dialog").set("offered", Val::Pick(k + 1));
-        w.quick_button27("add");
-        w.quick_button27("up");
-        assert_eq!(w.quick27.work.len(), usual.len() + 1);
-        assert_eq!(w.quick27.work[usual.len() - 1].0, "view.night");
-        w.quick_button27("add");
-        assert_eq!(w.quick27.work.len(), usual.len() + 1, "only once");
-        w.quick_button27("ok");
-        assert!(!w.dialog_open25());
-        assert!(ids(&w).contains(&"view.night"));
-        w.run_command("quick27.more", &Fixed);
-        w.quick_button27("reset");
-        w.quick_button27("ok");
-        assert_eq!(ids(&w), usual);
     }
 
     #[test]

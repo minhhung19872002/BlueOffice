@@ -91,6 +91,8 @@ pub(crate) struct Prefs {
     /// whether they stand below the ribbon.
     pub quick_list: String,
     pub quick_below: bool,
+    /// Round 28. The user's ribbon and keys (JSON, `reader_custom28_win`; empty: none).
+    pub custom: String,
     /// Round 19. More room between controls, for fingers.
     pub touch: bool,
     /// BlueEditor round 17. Organize › Rearrange asks before it moves the pages.
@@ -248,6 +250,7 @@ impl Default for Prefs {
             quick: u8::MAX,
             quick_list: String::new(),
             quick_below: false,
+            custom: String::new(),
             touch: false,
             ask_rearrange: true,
             stamps24: Vec::new(),
@@ -285,9 +288,10 @@ impl Prefs {
             u8::from(self.touch),
             u8::from(self.ask_rearrange)
         ) + &format!(
-            "quickList={}\nquickBelow={}\n",
+            "quickList={}\nquickBelow={}\ncustom28={}\n",
             self.quick_list,
-            u8::from(self.quick_below)
+            u8::from(self.quick_below),
+            self.custom
         ) + &self.access.to_text()
             + &self.places_text()
             + &self.stamps_text24()
@@ -339,6 +343,7 @@ impl Prefs {
                 "quick" => p.quick = v.parse().unwrap_or(u8::MAX),
                 "quickList" => p.quick_list = v.to_owned(),
                 "quickBelow" => p.quick_below = v == "1",
+                "custom28" => p.custom = v.to_owned(),
                 "touch" => p.touch = v == "1",
                 "askRearrange" => p.ask_rearrange = v != "0",
                 "speechRate" => {
@@ -429,6 +434,7 @@ impl ReaderWindow {
     pub fn set_preferences(&mut self, text: &str) {
         self.prefs6.prefs = Prefs::from_text(text);
         self.load_quick27();
+        self.load_custom28();
         self.apply_author();
         self.apply_skin(self.prefs6.prefs.skin);
         self.apply_prefs12();
@@ -1079,6 +1085,7 @@ mod tests {
             quick: 0b10_1011,
             quick_list: "file.save,view.night".into(),
             quick_below: true,
+            custom: "{\"tabs\":[],\"keys\":[]}".into(),
             touch: true,
             ask_rearrange: false,
             access: Access20 {

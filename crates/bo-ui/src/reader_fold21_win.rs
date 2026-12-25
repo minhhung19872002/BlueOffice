@@ -280,6 +280,23 @@ fn groups(items: Vec<Item>) -> Vec<Group> {
     out
 }
 
+/// The groups of `items` (their commands only).
+pub(super) fn group_items21(items: Vec<Item>) -> Vec<Vec<Item>> {
+    groups(items).into_iter().map(|g| g.items).collect()
+}
+
+/// Key of the name of a group with these commands.
+pub(super) fn group_name21(items: &[Item]) -> Option<&'static str> {
+    let g = Group {
+        items: items.to_vec(),
+        sep: None,
+    };
+    let mut names = NAMES.iter().chain(&MORE_NAMES);
+    names
+        .find(|n| n.0.iter().all(|id| has(&g, id)))
+        .map(|n| n.1)
+}
+
 /// The last three commands of the Comment tab, which turn into named rows before the others
 /// (level 0).
 const FIRST_ROWS: [&str; 3] = ["comment.fdfMail", "menu.commentOptions", "comment.keep"];

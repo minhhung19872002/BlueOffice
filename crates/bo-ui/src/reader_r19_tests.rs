@@ -144,7 +144,7 @@ fn create_pdf_makes_a_blank_page_or_a_picture() {
 fn one_note_neither_moves_nor_rescales_the_page() {
     let mut w = reader();
     w.run_command("zoom.width", &Fixed);
-    w.select_tab(1);
+    w.set_ribbon_tab(1, &Fixed);
     w.handle(Input::Tick, &Fixed);
     let place = |w: &ReaderWindow| {
         let v = w.view().expect("view");

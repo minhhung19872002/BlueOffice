@@ -994,6 +994,18 @@ impl EditorWindow {
         if self.tw_input(&input, m) {
             return true;
         }
+        // Keys the user chose; those of the text being typed stay its own.
+        let typing = self.edit.typing.is_some() && matches!(input, Input::Key(Key::Letter(_), _));
+        if self.form8.is_empty() && !self.bs.open && !typing {
+            if let Some(cmd) = self.r.key_command28(&input) {
+                if let Some(id) = cmd {
+                    self.r.press_key28(id, m);
+                    self.drain(m);
+                    self.sync();
+                }
+                return true;
+            }
+        }
         if let Input::Blink = input {
             if self.edit.typing.is_some() {
                 self.caret_on = !self.caret_on;

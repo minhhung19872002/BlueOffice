@@ -4443,7 +4443,8 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         const locked =
           input.startsWith('=') ||
           (input !== '' && Number.isFinite(Number(input.replace(',', '.'))));
-        setDialog({ kind: 'link', row, col, link, text: input, locked });
+        // The dialog shows the text, without the apostrophe that marks it as one.
+        setDialog({ kind: 'link', row, col, link, text: input.replace(/^'/, ''), locked });
       },
       { shortcut: 'Ctrl+K', ...has },
     );

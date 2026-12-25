@@ -118,6 +118,8 @@ pub struct Cell {
     pub formula: Option<String>,
     /// Number format code when not "General".
     pub number_format: Option<String>,
+    /// The text was typed after an apostrophe.
+    pub quote_prefix: bool,
 }
 
 /// A cell value.

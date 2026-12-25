@@ -38,6 +38,7 @@ describe('BlueSheet translation', () => {
     expect(translatableInput('  ')).toBe(false);
     expect(asTextInput('=sum')).toBe("'=sum");
     expect(asTextInput('- item')).toBe("'- item");
+    expect(asTextInput("'tis")).toBe("''tis");
     expect(asTextInput('ok')).toBe('ok');
   });
 

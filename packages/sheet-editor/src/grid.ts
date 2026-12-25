@@ -236,14 +236,17 @@ export function parseTsv(text: string): string[][] {
   return rows;
 }
 
-/** Inputs for pasting `rows` with the top-left at `at`. */
+/**
+ * Inputs for pasting `rows` with the top-left at `at`. An apostrophe that comes with the text is a
+ * part of it: one more keeps it.
+ */
 export function pasteCells(at: CellPos, rows: string[][]): [number, number, string][] {
   const out: [number, number, string][] = [];
   rows.forEach((r, dr) =>
     r.forEach((v, dc) => {
       const row = at.row + dr;
       const col = at.col + dc;
-      if (row <= MAX_ROW && col <= MAX_COL) out.push([row, col, v]);
+      if (row <= MAX_ROW && col <= MAX_COL) out.push([row, col, v.startsWith("'") ? `'${v}` : v]);
     }),
   );
   return out;

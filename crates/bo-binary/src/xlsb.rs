@@ -177,8 +177,9 @@ pub fn read_xlsb_package(pkg: &Package) -> Result<Workbook> {
     let (formats, xf_fmt) = by_type("/styles")
         .map(|p| styles(&p.data))
         .unwrap_or_default();
+    let quoted = |style: u32| xf_fmt.get(style as usize).is_some_and(|x| x.1);
     let number_format = |style: u32| -> Option<String> {
-        let ifmt = *xf_fmt.get(style as usize)?;
+        let ifmt = xf_fmt.get(style as usize)?.0;
         if ifmt == 0 {
             return None;
         }
@@ -198,9 +199,14 @@ pub fn read_xlsb_package(pkg: &Package) -> Result<Workbook> {
         };
         // Chart sheets and missing parts produce an empty sheet.
         if let Some(part) = target.as_deref().and_then(|t| pkg.part(t)) {
-            if let Ok(cells) =
-                parse_sheet(&part.data, &ctx, &sst, &number_format, MAX_CELLS - total)
-            {
+            if let Ok(cells) = parse_sheet(
+                &part.data,
+                &ctx,
+                &sst,
+                &number_format,
+                &quoted,
+                MAX_CELLS - total,
+            ) {
                 total += cells.len();
                 ws.cells = cells;
             }
@@ -241,8 +247,8 @@ fn parse_name(d: &[u8]) -> Result<RawName> {
     Ok((name, (itab != 0xFFFF_FFFF).then_some(itab), rgce, rgcb))
 }
 
-/// §2.4.? BrtFmt and the cell XFs of the styles part.
-fn styles(b: &[u8]) -> (HashMap<u16, String>, Vec<u16>) {
+/// §2.4.? BrtFmt and the cell XFs of the styles part: number format, f123Prefix.
+fn styles(b: &[u8]) -> (HashMap<u16, String>, Vec<(u16, bool)>) {
     let mut formats = HashMap::new();
     let mut xfs = Vec::new();
     let mut in_cell_xfs = false;
@@ -255,8 +261,11 @@ fn styles(b: &[u8]) -> (HashMap<u16, String>, Vec<u16>) {
             }
             BRT_BEGIN_CELL_XFS => in_cell_xfs = true,
             BRT_END_CELL_XFS => in_cell_xfs = false,
-            // BrtXF: ixfeParent (2), iFmt (2), …
-            BRT_XF if in_cell_xfs => xfs.push(u16_at(rec.data, 2).unwrap_or(0)),
+            // BrtXF: ixfeParent (2), iFmt (2), …, flags (4, bit 15 f123Prefix) at 12.
+            BRT_XF if in_cell_xfs => xfs.push((
+                u16_at(rec.data, 2).unwrap_or(0),
+                u16_at(rec.data, 12).is_ok_and(|flags| flags & 0x8000 != 0),
+            )),
             _ => {}
         }
     }
@@ -289,6 +298,7 @@ fn parse_sheet(
     ctx: &FormulaCtx,
     sst: &[String],
     number_format: &dyn Fn(u32) -> Option<String>,
+    quoted: &dyn Fn(u32) -> bool,
     budget: usize,
 ) -> Result<Vec<Cell>> {
     let mut cells: Vec<Cell> = Vec::new();
@@ -351,6 +361,7 @@ fn parse_sheet(
             value,
             formula: None,
             number_format: number_format(style),
+            quote_prefix: quoted(style),
         };
         if let Some(off) = formula_at {
             if let Ok((rgce, rgcb)) = parsed_formula(d, off) {

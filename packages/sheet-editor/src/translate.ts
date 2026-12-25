@@ -28,9 +28,12 @@ export function translatableInput(input: string): boolean {
   return true;
 }
 
-/** Cell input that stays text (a leading `=`, `+`, `-` or `@` would start a formula). */
+/**
+ * Cell input that stays text (a leading `=`, `+`, `-` or `@` would start a formula, a leading
+ * apostrophe would be taken off).
+ */
 export function asTextInput(text: string): string {
-  return /^[=+\-@]/.test(text) ? `'${text}` : text;
+  return /^[=+\-@']/.test(text) ? `'${text}` : text;
 }
 
 /** Text cells of `range` in reading order: `[row, col, text]` (a leading `'` dropped). */

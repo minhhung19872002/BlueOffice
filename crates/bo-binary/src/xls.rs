@@ -246,6 +246,8 @@ struct Globals {
     sst: Vec<String>,
     formats: HashMap<u16, String>,
     xf_fmt: Vec<u16>,
+    /// f123Prefix of each XF.
+    xf_prefix: Vec<bool>,
     date1904: bool,
     ctx: FormulaCtx,
     names: Vec<RawName>,
@@ -355,8 +357,12 @@ fn parse_globals(stream: &[u8]) -> Result<Globals> {
                     g.formats.insert(id, s);
                 }
             }
-            // §2.4.353 XF: ifmt at offset 2
-            XF => g.xf_fmt.push(u16_at(d, 2)?),
+            // §2.4.353 XF: ifmt at offset 2, then flags (bit 3 f123Prefix)
+            XF => {
+                g.xf_fmt.push(u16_at(d, 2)?);
+                g.xf_prefix
+                    .push(u16_at(d, 4).is_ok_and(|flags| flags & 8 != 0));
+            }
             // §2.4.77 Date1904
             DATE1904 => g.date1904 = u16_at(d, 0)? == 1,
             // §2.4.271 SupBook: cch 0x0401 = self-reference, 0x3A01 = add-in functions
@@ -530,6 +536,7 @@ fn parse_sheet(stream: &[u8], pos: usize, g: &Globals, budget: usize) -> Result<
             value,
             formula: None,
             number_format: g.number_format(ixfe),
+            quote_prefix: g.xf_prefix.get(usize::from(ixfe)) == Some(&true),
         });
         Ok(cells.len() - 1)
     };

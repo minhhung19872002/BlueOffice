@@ -6593,8 +6593,11 @@ impl SheetEngine {
                     let (s, n) = replace_text(&input, query, with, match_case);
                     (n > 0).then_some(s)
                 };
-                if let Some(n) = new {
+                if let Some(mut n) = new {
                     count += 1;
+                    if super::is_quoted(&wb.styles, cell) {
+                        n.insert(0, '\'');
+                    }
                     by_sheet.entry(t.sheet).or_default().push((t.row, t.col, n));
                 }
             }

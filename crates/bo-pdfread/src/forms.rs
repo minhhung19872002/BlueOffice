@@ -54,6 +54,14 @@ pub struct FormField {
     pub(crate) on_state: Option<Vec<u8>>,
 }
 
+impl FormField {
+    /// The widget's object number and generation, for [`crate::RenderExtra::plain_widget`].
+    #[must_use]
+    pub fn widget_number(&self) -> (u32, u16) {
+        self.widget
+    }
+}
+
 fn get<'a>(doc: &'a crate::store::Document, d: &'a Dictionary, k: &[u8]) -> Option<&'a Object> {
     d.get(k).ok().map(|o| resolve(doc, o))
 }

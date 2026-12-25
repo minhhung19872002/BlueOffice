@@ -140,6 +140,7 @@ export function usePlaces(o: PlacesOptions) {
   useEffect(() => {
     if (!goal || (goal.sheet === sheet && laidOut !== sheet)) return;
     if (goal.sheet === sheet) scroller.current?.scrollTo(goal.x * scale, goal.y * scale);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- once per sheet shown
     setGoal(null);
   }, [goal, sheet, laidOut, scale, scroller]);
 

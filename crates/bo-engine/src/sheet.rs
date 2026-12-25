@@ -72,6 +72,7 @@ mod solver_cmd;
 mod sortfilter_cmd;
 mod sparkline_cmd;
 mod spell_cmd;
+mod stats_cmd;
 mod table_cmd;
 mod theme_file;
 mod view_cmd;
@@ -307,6 +308,12 @@ pub struct WorkbookInfo {
     /// into the new file type and is left out when saving.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub vba_signature_dropped: bool,
+    /// Number of links to other workbooks (§18.14 externalLink).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub links: usize,
+    /// Number of cells with a comment thread, in every sheet.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub threads: usize,
     /// There is an edit to undo.
     pub can_undo: bool,
     /// There is an undone edit to redo.
@@ -340,6 +347,9 @@ pub struct SheetInfo {
     pub hidden_cols: Vec<(u32, u32)>,
     /// AutoFilter range `[r0, c0, r1, c1]`.
     pub auto_filter: Option<[u32; 4]>,
+    /// The AutoFilter or a table has a filter set (§18.3.2.7 filterColumn).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub filtered: bool,
     /// Merged ranges `[r0, c0, r1, c1]`.
     pub merges: Vec<[u32; 4]>,
     /// Number of charts on the sheet.
@@ -4524,6 +4534,15 @@ impl SheetEngine {
                         hidden_rows: bo_sheet::rowcol::hidden_spans(ws, true),
                         hidden_cols: bo_sheet::rowcol::hidden_spans(ws, false),
                         auto_filter: ws.auto_filter.as_ref().map(|a| quad(&a.range)),
+                        // §18.3.1.82 sheetPr@filterMode: rows hidden by an advanced filter.
+                        filtered: ws
+                            .props
+                            .attrs
+                            .iter()
+                            .any(|(k, v)| k == "filterMode" && v != "0")
+                            || ws.auto_filter.iter().any(|a| !a.columns.is_empty())
+                            || (ws.tables.iter().filter_map(|t| t.auto_filter.as_ref()))
+                                .any(|xml| xml.contains("filterColumn")),
                         merges: ws.merges.iter().take(10_000).map(quad).collect(),
                         charts: ws.charts.len(),
                         shapes: ws.shape_groups.iter().filter(|g| !g.hidden).count(),
@@ -4550,6 +4569,10 @@ impl SheetEngine {
                 .save_variant
                 .or(self.file_variant)
                 .map(|v| v.ext().to_owned()),
+            links: wb.external_links.len(),
+            threads: (wb.sheets.iter().flat_map(|ws| &ws.threaded_comments))
+                .filter(|c| c.parent_id.is_none())
+                .count(),
             can_undo: self.can_undo(),
             can_redo: self.can_redo(),
             vba_signature_dropped: self

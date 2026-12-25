@@ -31,6 +31,8 @@ export interface SheetSummary {
   hiddenCols: [number, number][];
   /** AutoFilter range `[r0, c0, r1, c1]`. */
   autoFilter: [number, number, number, number] | null;
+  /** The AutoFilter or a table has a filter set (absent: none). */
+  filtered?: boolean;
   /** Merged ranges `[r0, c0, r1, c1]`. */
   merges: [number, number, number, number][];
   charts: number;
@@ -46,6 +48,18 @@ export interface SheetSummary {
   manualBreaks?: boolean;
   /** The row / column outline (absent when the sheet has none). */
   outline?: SheetOutlineInfo;
+}
+
+/** A line of Workbook Statistics; what is absent there is none of and is not listed. */
+export type SheetStatName =
+  'cells' | 'tables' | 'pivots' | 'formulas' | 'charts' | 'objects' | 'comments' | 'notes';
+
+/** Review › Workbook Statistics. */
+export interface SheetStats {
+  /** Last cell in use of the current sheet, `null` when it is empty. */
+  end: string | null;
+  sheet: Partial<Record<SheetStatName, number>>;
+  workbook: Partial<Record<SheetStatName | 'sheets', number>>;
 }
 
 /** One group of the outline bar (`bo_sheet::outline::OutlineGroup`). */
@@ -127,6 +141,10 @@ export interface WorkbookInfo {
   variant?: string;
   /** The VBA project of the opened `.xls` was signed: the signature is left out on save. */
   vbaSignatureDropped?: boolean;
+  /** Number of links to other workbooks (absent: none). */
+  links?: number;
+  /** Number of cells with a comment thread in the workbook (absent: none). */
+  threads?: number;
   /** There is an edit to undo / an undone one to redo (absent: not known). */
   canUndo?: boolean;
   canRedo?: boolean;
@@ -1098,6 +1116,8 @@ export type SheetCommand =
       validate?: boolean;
       pasted?: boolean;
     }
+  /** Review › Workbook Statistics → `SheetStats`. */
+  | { cmd: 'workbookStats'; sheet: number }
   /** Links to other workbooks → `{ links: [{ index, source, target, sheets, formulas, workbook }] }`. */
   | { cmd: 'externalLinks' }
   /** Values of link `index` read again from a file (base64) → `{ missing: [sheet] }`. */

@@ -636,6 +636,7 @@ function reviewTab(c: TabContext): RibbonTab {
           menu: b.menu('review.spellingDialog', 'review.spelling'),
         }),
         b.big('review.thesaurus'),
+        b.big('review.workbookStats'),
       ]),
       b.group('check', [b.big('review.checkDocument')]),
       b.group('language', [
@@ -653,14 +654,16 @@ function reviewTab(c: TabContext): RibbonTab {
       b.group('notes', [
         b.big('review.newNote', {
           ...note,
-          menu: b.menu(
-            'review.newNote',
-            'review.deleteNote',
-            'review.prevNote',
-            'review.nextNote',
-            'review.showNote',
-            'review.showAllNotes',
-          ).map((i) => (i.id === 'review.newNote' ? { ...i, ...note } : i)),
+          menu: b
+            .menu(
+              'review.newNote',
+              'review.deleteNote',
+              'review.prevNote',
+              'review.nextNote',
+              'review.showNote',
+              'review.showAllNotes',
+            )
+            .map((i) => (i.id === 'review.newNote' ? { ...i, ...note } : i)),
         }),
       ]),
       b.group('protect', [

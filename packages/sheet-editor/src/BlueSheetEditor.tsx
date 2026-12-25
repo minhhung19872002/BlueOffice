@@ -73,6 +73,7 @@ import type {
   SheetPlaces,
   SheetRange,
   SheetNote,
+  SheetStats,
   SheetThreadInfo,
   SheetView,
   StylePatch,
@@ -483,6 +484,7 @@ import {
 } from './pivot';
 import { MoveChartDialog, SelectDataDialog } from './chartData';
 import { useFormulaBar, ZoomDialog } from './viewTools';
+import { WorkbookStatsDialog } from './workbookStats';
 import {
   PivotCalcDialog,
   PivotCalcItemDialog,
@@ -872,6 +874,7 @@ type DialogState =
   | { kind: 'tableResize' }
   | { kind: 'tableTotals' }
   | { kind: 'checkDocument'; tab?: 'accessibility' }
+  | { kind: 'stats'; stats: SheetStats }
   | { kind: 'dataTable' }
   | { kind: 'solver' }
   | { kind: 'analysis' }
@@ -1336,7 +1339,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     opened: openedPlaces,
     store: storePlaces,
   } = usePlaces({
-    host,
+    host: host ?? null,
     info,
     sheet,
     selection,
@@ -2573,6 +2576,8 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
 
   // ------------------------------------------------------------- comments
 
+  const hasThreads = (info?.threads ?? 0) > 0;
+  const hasLinks = (info?.links ?? 0) > 0;
   const [threadsRev, setThreadsRev] = useState(0);
   const hasBook = !!info;
   useEffect(() => {
@@ -4120,6 +4125,14 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       isEnabled: (s) => s.hasWorkbook && !s.sheetProtected,
     });
     add('review.checkDocument', open({ kind: 'checkDocument' }), has);
+    add(
+      'review.workbookStats',
+      async (s) => {
+        const stats = await query<SheetStats>({ cmd: 'workbookStats', sheet: s.sheet });
+        if (stats) setDialog({ kind: 'stats', stats });
+      },
+      has,
+    );
     add('review.spellingDialog', async () => setSpellDialog(true), { ...has, shortcut: 'F7' });
     add('review.spelling', async () => toggleSpelling(), {
       ...has,
@@ -4367,8 +4380,8 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     };
     add('review.prevNote', toNote(false), has);
     add('review.nextNote', toNote(true), has);
-    add('review.prevComment', toComment(false), has);
-    add('review.nextComment', toComment(true), has);
+    add('review.prevComment', toComment(false), { isEnabled: () => hasThreads });
+    add('review.nextComment', toComment(true), { isEnabled: () => hasThreads });
     add('review.versions', async () => setVersionsOpen((o) => !o), {
       ...has,
       isChecked: () => versionsOpen,
@@ -5088,7 +5101,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
               : t('sheetRibbon.nothingToReapply'),
           );
       },
-      { shortcut: 'Ctrl+Alt+L', ...has },
+      { shortcut: 'Ctrl+Alt+L', isEnabled: () => !!summary?.filtered },
     );
     add(
       'data.forecastSheet',
@@ -5111,7 +5124,9 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       },
       has,
     );
-    add('data.showAllData', (s) => exec({ cmd: 'showAllData', sheet: s.sheet }));
+    add('data.showAllData', (s) => exec({ cmd: 'showAllData', sheet: s.sheet }), {
+      isEnabled: () => !!summary?.filtered,
+    });
     add('data.validation', open({ kind: 'dv' }));
     add(
       'data.flashFill',
@@ -5157,7 +5172,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       isChecked: () => queriesOpen,
     });
     add('data.refreshAll', () => queryRefresh(), { shortcut: 'Ctrl+Alt+F5' });
-    add('data.editLinks', open({ kind: 'editLinks' }), has);
+    add('data.editLinks', open({ kind: 'editLinks' }), { isEnabled: () => hasLinks });
     add('data.modelTables', () => openModel('tables'));
     add('data.modelRelationships', () => openModel('relationships'));
     add('data.modelMeasures', () => openModel('measures'));
@@ -5376,7 +5391,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     add('window.unhide', async () => windowUnhide(), { isEnabled: () => windowCanUnhide });
     add('window.sideBySide', async () => windowSideBySide(), {
       isChecked: () => windowPaired,
-      ...seen,
+      isEnabled: () => !windowHidden && (windowPaired || windowPeers.length > 0),
     });
     add('window.syncScroll', async () => windowToggleSync(), {
       isEnabled: () => windowPaired,
@@ -5387,7 +5402,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       isEnabled: () => (summary?.frozenRows ?? 0) + (summary?.frozenCols ?? 0) > 0,
     });
     add('view.zoom', open({ kind: 'zoom' }), seen);
-    add('view.zoom100', async () => setZoom(1), { isChecked: () => zoom === 1, ...seen });
+    add('view.zoom100', async () => setZoom(1), seen);
     add('view.zoomSelection', async (s) => setZoomGoal({ sheet: s.sheet, range: rng(s) }), has);
     add('view.gridlines', () => toggleShown('gridlines'), {
       isChecked: () => gridlinesShown,
@@ -5429,9 +5444,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     };
     add('formulas.tracePrecedents', traceCmd(false));
     add('formulas.traceDependents', traceCmd(true));
-    add('formulas.removeArrows', async () => removeArrows(), {
-      isEnabled: () => auditTraces.length > 0,
-    });
+    add('formulas.removeArrows', async () => removeArrows(), has);
     for (const [id, dependents] of [
       ['formulas.removePrecedentArrows', false],
       ['formulas.removeDependentArrows', true],
@@ -5507,6 +5520,9 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       });
     return reg;
   }, [
+    enterSheet,
+    fileBytes,
+    windowPeers.length,
     selectChart,
     saveOrAsk,
     trainingOpen,
@@ -5544,6 +5560,8 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     setCalcMode,
     setAuditDialog,
     setWatchOpen,
+    hasLinks,
+    hasThreads,
     auditTraces,
     watchOpen,
     t,
@@ -7885,6 +7903,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     headingsShown,
     background,
     activePivot,
+    activeNote,
     insertFunction,
     insertName,
     calcCircular,
@@ -10243,6 +10262,9 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
           {...common}
           target={`${colName(selection.active.col)}${selection.active.row + 1}`}
         />
+      )}
+      {dialog?.kind === 'stats' && (
+        <WorkbookStatsDialog stats={dialog.stats} onClose={common.onClose} />
       )}
       {dialog?.kind === 'checkDocument' && (
         <SheetCheckDocumentDialog

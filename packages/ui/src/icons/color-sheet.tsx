@@ -1076,6 +1076,15 @@ export const SHEET_COLOR_ICONS: Record<string, IconSpec> = {
       />
     </>,
   ),
+  'sheet.review.workbookStats': icon(
+    'ColorWorkbookStats',
+    <>
+      {page}
+      <path d="M8 7h4M8 10h3" stroke={SOFT} strokeWidth={1.7} />
+      <path d="M10 20.5v-5M14 20.5V11M18 20.5v-7" stroke={BLUE} strokeWidth={2.4} />
+      <path d="M8 21.5h13" stroke={ORANGE} strokeWidth={1.7} />
+    </>,
+  ),
   'sheet.review.checkDocument': icon(
     'ColorCheckWorkbook',
     <>

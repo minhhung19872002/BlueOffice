@@ -613,6 +613,11 @@ pub enum SheetCommand {
         /// 0-based sheet index.
         sheet: usize,
     },
+    /// What Workbook Statistics lists (read only, see `stats_cmd`).
+    WorkbookStats {
+        /// 0-based index of the current sheet.
+        sheet: usize,
+    },
     /// The range sort / filter / chart would use for a selection (a single
     /// cell expands to its current region).
     Region {
@@ -4589,6 +4594,7 @@ impl SheetEngine {
                 self.invalidate(Some(sheet));
                 Ok(out)
             }
+            C::WorkbookStats { sheet } => self.workbook_stats(sheet),
             C::Region { sheet, range } => {
                 let ws = self.sheet(sheet)?;
                 Ok(

@@ -125,7 +125,7 @@ fn has_thread(ws: &Worksheet, cell: CellRef) -> bool {
 }
 
 /// Whether `c` is a note of its own.
-fn is_note(ws: &Worksheet, c: &Comment) -> bool {
+pub(super) fn is_note(ws: &Worksheet, c: &Comment) -> bool {
     !(c.is_thread() || has_thread(ws, c.cell))
 }
 

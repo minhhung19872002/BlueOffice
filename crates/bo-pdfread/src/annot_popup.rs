@@ -219,7 +219,7 @@ impl PdfDocument {
         let inv = invert(base).ok_or("page matrix")?;
         // A note's stands at the page's right edge (seen on the reference in round 30).
         let right = if a.kind == crate::AnnotKind::Note {
-            (info.width - POPUP_W).max(a.rect[2])
+            (info.width - POPUP_W).max(0.0)
         } else {
             a.rect[2]
         };

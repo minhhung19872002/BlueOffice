@@ -18987,6 +18987,7 @@
   },
   "sheetRibbon": {
     "circular": "Circular Reference: {{cell}}",
+    "editNote": "Edit Note",
     "unprotectSheet": "Unprotect Sheet",
     "unprotectWorkbook": "Unprotect Workbook",
     "pageWidth": "Width:",

@@ -3253,7 +3253,8 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       const rows = parseTsv(text);
       if (!rows.length) return;
       const r = rangeOf(selection);
-      await host.setInputs(sheet, pasteCells({ row: r.r0, col: r.c0 }, rows));
+      const cells = pasteCells({ row: r.r0, col: r.c0 }, rows);
+      await host.exec({ cmd: 'setInputs', sheet, cells, pasted: true });
       const lastRow = r.r0 + rows.length - 1;
       const lastCol = r.c0 + Math.max(...rows.map((x) => x.length)) - 1;
       setSelection(span({ row: r.r0, col: r.c0 }, { row: lastRow, col: lastCol }));
@@ -3293,15 +3294,8 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     if (lastCells !== null && norm(text) === norm(lastCells)) {
       if (await ownPaste()) return;
     }
-    const rows = parseTsv(text);
-    if (!rows.length) return;
-    const r = rangeOf(selection);
-    await host.setInputs(sheet, pasteCells({ row: r.r0, col: r.c0 }, rows));
-    const lastRow = r.r0 + rows.length - 1;
-    const lastCol = r.c0 + Math.max(...rows.map((x) => x.length)) - 1;
-    setSelection(span({ row: r.r0, col: r.c0 }, { row: lastRow, col: lastCol }));
-    await refreshInfo();
-  }, [host, platform, selection, sheet, refreshInfo, ownPaste, picks, exec, selectShapes, copied]);
+    await pasteTsv(text);
+  }, [host, platform, selection, sheet, ownPaste, pasteTsv, picks, exec, selectShapes, copied]);
 
   /** Enter with copied cells marked: paste them once and end the mark. */
   const enterPaste = useCallback(async () => {
@@ -7699,6 +7693,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         hasWorkbook: !!state?.hasWorkbook,
         frameSelected: !!state && registry.isEnabled('slicer.settings', state),
         sheetProtected: !!state?.sheetProtected,
+        hasNote: !!activeNote,
         structureLocked: !!state?.structureLocked,
         frozen: frozenPanes,
         windows: {

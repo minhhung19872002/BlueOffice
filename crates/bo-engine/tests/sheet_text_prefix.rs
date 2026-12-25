@@ -182,3 +182,19 @@ fn binary_workbooks_have_the_mark_too() {
         }
     }
 }
+
+/// Text pasted from elsewhere: its apostrophe is a part of it, and the cell is not marked as one
+/// typed with it.
+#[test]
+fn a_pasted_apostrophe_is_shown_once() {
+    let mut e = book();
+    let cells = json!([[0, 0, "''00123"], [1, 0, "7"]]);
+    let mut set = json!({ "cmd": "setInputs", "sheet": 0, "cells": cells, "pasted": true });
+    run(&mut e, &set);
+    assert_eq!(value(&e, 0, 0), text("'00123"));
+    assert_eq!(input(&e, 0, 0), "'00123");
+    assert_eq!(value(&e, 1, 0), CellValue::Number(7.0));
+    set["pasted"] = json!(false);
+    run(&mut e, &set);
+    assert_eq!(input(&e, 0, 0), "''00123");
+}

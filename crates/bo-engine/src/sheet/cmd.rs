@@ -849,6 +849,10 @@ pub enum SheetCommand {
         /// Reject inputs that violate the cells' data validation.
         #[serde(default)]
         validate: bool,
+        /// Text from elsewhere: a cell whose text has an apostrophe is not marked as one typed
+        /// with it.
+        #[serde(default)]
+        pasted: bool,
     },
     /// One entry typed in `(row, col)` written into every cell of `ranges` (Ctrl+Enter):
     /// relative references of a formula follow each cell, as when filling. One undo step.
@@ -5314,9 +5318,10 @@ impl SheetEngine {
                 sheet,
                 cells,
                 validate,
+                pasted,
             } => {
                 let cells = shown_inputs(self.sheet(sheet)?, cells)?;
-                let r = self.set_inputs_checked(sheet, &cells, validate)?;
+                let r = self.put_inputs(sheet, &cells, validate, pasted)?;
                 let blocked = r
                     .as_ref()
                     .is_some_and(bo_sheet::validation::Rejection::blocks);

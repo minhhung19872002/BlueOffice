@@ -18987,6 +18987,7 @@
   },
   "sheetRibbon": {
     "circular": "Tham chiếu vòng: {{cell}}",
+    "editNote": "Sửa ghi chú",
     "unprotectSheet": "Bỏ bảo vệ trang tính",
     "unprotectWorkbook": "Bỏ bảo vệ sổ tính",
     "pageWidth": "Rộng:",

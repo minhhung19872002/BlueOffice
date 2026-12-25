@@ -5120,6 +5120,18 @@ impl SheetEngine {
         cells: &[(u32, u32, String)],
         validate: bool,
     ) -> Result<Option<bo_sheet::validation::Rejection>> {
+        self.put_inputs(sheet, cells, validate, false)
+    }
+
+    /// [`SheetEngine::set_inputs_checked`]; `pasted`: the texts come from elsewhere, and none is
+    /// marked as typed after an apostrophe (`quotePrefix`).
+    fn put_inputs(
+        &mut self,
+        sheet: usize,
+        cells: &[(u32, u32, String)],
+        validate: bool,
+        pasted: bool,
+    ) -> Result<Option<bo_sheet::validation::Rejection>> {
         self.writable()?;
         // Linked workbooks typed by file name (`'[Prices.xlsx]P'!A1`) become link numbers.
         let mapped: Vec<(u32, u32, String)>;
@@ -5225,7 +5237,7 @@ impl SheetEngine {
             }
             match cell {
                 Some(mut c) => {
-                    if input.starts_with('\'') {
+                    if input.starts_with('\'') && !pasted {
                         c.style = quoted_style(styles, c.style);
                     }
                     if let Some(f) = &date_fmt {

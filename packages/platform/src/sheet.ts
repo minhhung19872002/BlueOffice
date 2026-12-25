@@ -1090,7 +1090,14 @@ export type SheetCommand =
       /** More ranges given the same rule in the same undo step. */
       also?: SheetRange[];
     }
-  | { cmd: 'setInputs'; sheet: number; cells: [number, number, string][]; validate?: boolean }
+  /** `pasted`: text from elsewhere; its apostrophes are its own, not the sign of a text. */
+  | {
+      cmd: 'setInputs';
+      sheet: number;
+      cells: [number, number, string][];
+      validate?: boolean;
+      pasted?: boolean;
+    }
   /** Links to other workbooks → `{ links: [{ index, source, target, sheets, formulas, workbook }] }`. */
   | { cmd: 'externalLinks' }
   /** Values of link `index` read again from a file (base64) → `{ missing: [sheet] }`. */

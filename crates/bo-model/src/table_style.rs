@@ -284,15 +284,15 @@ impl TableStyle {
         if look.h_band && self.row_band > 0 && at.row >= head {
             let i = at.row - head;
             let kind = [K::Band1Horz, K::Band2Horz][i / self.row_band % 2];
-            let first = i % self.row_band == 0;
+            let first = i.is_multiple_of(self.row_band);
             let end_of = last(i % self.row_band, self.row_band) || bottom;
             add(kind, [first, end, end_of, left]);
         }
         if look.v_band && self.col_band > 0 && at.col >= side {
             let i = at.col - side;
             let kind = [K::Band1Vert, K::Band2Vert][i / self.col_band % 2];
-            let first = i % self.col_band == 0;
-            let end_of = (right - side) % self.col_band == 0 || end;
+            let first = i.is_multiple_of(self.col_band);
+            let end_of = (right - side).is_multiple_of(self.col_band) || end;
             add(kind, [top, end_of, bottom, first]);
         }
         let first_col = look.first_col && left;

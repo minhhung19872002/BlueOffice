@@ -245,6 +245,8 @@ function edgeEnd(p: AxisPane, b: number, hidden: [number, number][]): number {
 export interface PaneBox {
   clip: Box;
   rect: Box;
+  /** The sides at which the range goes on in the pane beside: no border there. */
+  open: { left: boolean; right: boolean; top: boolean; bottom: boolean };
 }
 
 /** The rectangles of a range in every pane that shows part of it. */
@@ -267,7 +269,11 @@ export function rangeBoxes(g: GridGeometry, r: Range, hidden?: HiddenSpans): Pan
       const clip = { x: cp.start, y: rp.start, w: cp.end - cp.start, h: rp.end - rp.start };
       // Nothing of it inside the pane.
       if (x1 <= clip.x || x0 >= clip.x + clip.w || y1 <= clip.y || y0 >= clip.y + clip.h) continue;
-      out.push({ clip, rect: { x: x0, y: y0, w: Math.max(0, x1 - x0), h: Math.max(0, y1 - y0) } });
+      out.push({
+        clip,
+        rect: { x: x0, y: y0, w: Math.max(0, x1 - x0), h: Math.max(0, y1 - y0) },
+        open: { left: c0 > r.c0, right: c1 < r.c1, top: r0 > r.r0, bottom: r1 < r.r1 },
+      });
     }
   }
   return out;

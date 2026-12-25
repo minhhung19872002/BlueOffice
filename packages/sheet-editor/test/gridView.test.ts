@@ -374,6 +374,27 @@ describe('selection layer', () => {
     ).toBe(true);
   });
 
+  it('a merged cell across a freeze line has one outline, not a line along the freeze', () => {
+    const f = geometryFromPage(view({ width: 400, height: 200, frozenCols: 1, frozenRows: 0 }), {
+      rows: 0,
+      cols: 1,
+    })!;
+    const edge = f.cols[1]!.start;
+    const upright = (range: { r0: number; c0: number; r1: number; c1: number }) =>
+      overlayCommands(
+        f,
+        { ...base, range, active: { row: range.r0, col: range.c0 }, merges: [[3, 0, 4, 2]] },
+        { s: 4 / 3, dpr: 1 },
+      )
+        .filter((c) => c.op === 'fillRect' && c.color === accent && c.w < 2 && c.h > 15 && c.x > 29)
+        .map((c) => (c.op === 'fillRect' ? c.x : 0));
+    const across = upright({ r0: 3, c0: 0, r1: 4, c1: 2 });
+    expect(across).toHaveLength(2);
+    expect(across.every((x) => Math.abs(x - edge) > 5)).toBe(true);
+    // A cell that ends at the freeze line keeps its border there.
+    expect(upright({ r0: 6, c0: 0, r1: 6, c1: 0 }).some((x) => Math.abs(x - edge) < 3)).toBe(true);
+  });
+
   it('a single cell has no shading; several ranges have no thick border or handle', () => {
     const one = overlayCommands(
       g,

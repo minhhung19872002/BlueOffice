@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { insertDocTable } from './docRibbon';
 
 async function desktopLook(page: Page) {
   await page.addInitScript(() => {
@@ -36,7 +37,7 @@ for (const [width, spacing] of [
       });
     // A table and the header it stands under: their tabs too.
     await page.getByRole('tab', { name: 'Insert', exact: true }).click();
-    await page.locator('[data-command="insert.table"]').first().click();
+    await insertDocTable(page);
     const high: Record<string, string[]> = {};
     const measure = async () => {
       const ids = await page

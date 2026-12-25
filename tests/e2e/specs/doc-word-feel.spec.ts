@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { docCommand } from './docRibbon';
+import { insertDocTable } from './docRibbon';
 
 // BlueDoc behaves as desktop word processors around shapes, headers and tables.
 
@@ -32,7 +32,7 @@ async function drag(page: Page, x: number, y: number, dx: number, dy: number) {
 async function draw(page: Page, box: [number, number, number, number], textBox = false) {
   await tab(page, 'Insert').click();
   if (textBox) {
-    await page.getByTestId('textbox-menu').click();
+    await page.getByTestId('insert.textBox-menu').click();
     await page.locator('[data-textbox="draw"]').click();
   } else {
     await page.getByTestId('shapes-menu').click();
@@ -221,7 +221,7 @@ test('a header is edited on the page with the document text faded or hidden', as
 test('table gridlines, eraser and the borders dialog', async ({ page }) => {
   await newDocument(page);
   await tab(page, 'Insert').click();
-  await (await docCommand(page, 'insert.table')).click();
+  await insertDocTable(page);
   // The eraser on an outer line takes that one line away: with the gridlines on, exactly
   // one shows in its place.
   await tab(page, 'Table Layout').click();
@@ -317,4 +317,30 @@ test('Home: Cut and Copy need a selection, the colour buttons repeat the last co
   await page.getByTestId('font-size-list').click();
   await page.getByTestId('font-size-list-panel').locator('[data-size="20"]').click();
   await expect(page.getByTestId('font-size')).toHaveValue('20');
+});
+
+test('Insert › Table opens the size grid with the table commands', async ({ page }) => {
+  await newDocument(page);
+  await tab(page, 'Insert').click();
+  await page.getByTestId('insert.table-menu').click();
+  const grid = page.getByTestId('table-grid');
+  const title = page.getByTestId('table-grid-title');
+  await expect(title).toHaveText('Insert Table');
+  await grid.locator('[data-cell="4x3"]').hover();
+  await expect(title).toHaveText('4x3 Table');
+  await expect(grid.locator('[data-on]')).toHaveCount(12);
+  // The arrows walk the grid, and past its last row the commands.
+  await grid.locator('[data-cell="2x7"]').focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(title).toHaveText('2x8 Table');
+  await page.keyboard.press('ArrowDown');
+  await expect(page.locator('[data-command="insert.tableDialog"]')).toBeFocused();
+  await grid.locator('[data-cell="4x1"]').click();
+  await expect(page.getByTestId('table-grid')).toHaveCount(0);
+  // Four cells: the fourth Tab adds a second row.
+  await expect(tab(page, 'Table Design')).toBeVisible();
+  await page.keyboard.insertText('A');
+  for (let i = 0; i < 4; i++) await page.keyboard.press('Tab');
+  await page.keyboard.insertText('B');
+  await expect(page.getByTestId('status-words')).toHaveText('2 words');
 });

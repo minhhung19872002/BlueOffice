@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { docCommand, openDocMenu, runDocCommand } from './docRibbon';
+import { docCommand, insertDocTable, openDocMenu, runDocCommand } from './docRibbon';
 
 // Track changes for table structure, headers/footers, notes and floating pictures,
 // and footnotes edited in place (ECMA-376 Part 1, §17.13.5, §17.11).
@@ -54,7 +54,7 @@ test('tracked column insert and cell delete: listed, rejected', async ({ page })
   page.on('pageerror', (e) => errors.push(e.message));
   await newDocument(page);
   await page.getByRole('tab', { name: 'Chèn' }).click();
-  await cmd(page, 'insert.table').click();
+  await insertDocTable(page);
   await page.keyboard.insertText('A');
   await trackOn(page);
   const box = (await pageN(page, 1).boundingBox())!;

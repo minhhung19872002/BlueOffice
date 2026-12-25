@@ -1,7 +1,6 @@
 import { useTranslation } from '@blueoffice/i18n';
 import type { Alignment, DrawingInfo, EditCommand, EditResult } from '@blueoffice/platform';
-import { Icon, Popover } from '@blueoffice/ui';
-import { ChevronDown, PenLine } from 'lucide-react';
+import { PenLine } from 'lucide-react';
 import styles from './Editor.module.css';
 
 /**
@@ -127,63 +126,46 @@ export async function insertDocTextBox(
 
 /** Insert › Text › Text Box dropdown: built-in boxes and Draw Text Box. */
 export function TextBoxMenu({
-  disabled,
+  close,
   onPick,
   onDraw,
 }: {
-  disabled: boolean;
+  close: () => void;
   onPick: (preset: (typeof TEXT_BOX_PRESETS)[number]) => void;
   onDraw: () => void;
 }) {
   const { t } = useTranslation();
   const label = t('commands.insert.textBox');
   return (
-    <Popover
-      label={label}
-      disabled={disabled}
-      testId="textbox-menu"
-      trigger={
-        // A large ribbon button: icon over the label and the arrow.
-        <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
-          <Icon name="insert.textBox" size={32} />
-          <span>
-            {label} <ChevronDown size={10} aria-hidden="true" />
-          </span>
-        </span>
-      }
-    >
-      {(close) => (
-        <div role="menu" aria-label={label} style={{ display: 'grid', gap: 2, padding: 4 }}>
-          {TEXT_BOX_PRESETS.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              role="menuitem"
-              data-textbox={p.id}
-              className={styles.dropItem}
-              onClick={() => {
-                close();
-                onPick(p);
-              }}
-            >
-              {t(`textBoxes.${p.id}`)}
-            </button>
-          ))}
-          <button
-            type="button"
-            role="menuitem"
-            data-textbox="draw"
-            className={styles.dropItem}
-            onClick={() => {
-              close();
-              onDraw();
-            }}
-          >
-            <PenLine size={16} aria-hidden="true" />
-            {t('textBoxes.draw')}
-          </button>
-        </div>
-      )}
-    </Popover>
+    <div role="menu" aria-label={label} style={{ display: 'grid', gap: 2, padding: 4 }}>
+      {TEXT_BOX_PRESETS.map((p) => (
+        <button
+          key={p.id}
+          type="button"
+          role="menuitem"
+          data-textbox={p.id}
+          className={styles.dropItem}
+          onClick={() => {
+            close();
+            onPick(p);
+          }}
+        >
+          {t(`textBoxes.${p.id}`)}
+        </button>
+      ))}
+      <button
+        type="button"
+        role="menuitem"
+        data-textbox="draw"
+        className={styles.dropItem}
+        onClick={() => {
+          close();
+          onDraw();
+        }}
+      >
+        <PenLine size={16} aria-hidden="true" />
+        {t('textBoxes.draw')}
+      </button>
+    </div>
   );
 }

@@ -189,9 +189,13 @@ test('BlueDoc: start screen, ribbon, File screen, dialogs, task panes, themes', 
   );
   await scanDialog(page, 'doc Find & Replace', () => run(page, 'Trang đầu', 'edit.replace'));
   await scanDialog(page, 'doc Online video', () => run(page, 'Chèn', 'insert.onlineVideo'));
-  // Insert › Table inserts a 3 × 3 table at once: scan the table tools tabs, then the table
+  // Insert › Table opens the size grid: scan it, then the table tools tabs, then the table
   // properties dialog.
-  await run(page, 'Chèn', 'insert.table');
+  await tab(page, 'Chèn');
+  await page.getByTestId('insert.table-menu').click();
+  await expect(page.getByTestId('table-grid')).toBeVisible();
+  await scan(page, 'doc table size grid');
+  await page.getByTestId('table-grid').locator('[data-cell="3x3"]').click();
   await page.waitForTimeout(400);
   await scan(page, 'doc table inserted');
   await scanDialog(page, 'doc Table properties', () => runAnywhere(page, 'table.properties'));

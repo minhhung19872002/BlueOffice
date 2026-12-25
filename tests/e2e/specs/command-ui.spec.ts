@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { insertDocTable } from './docRibbon';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -42,7 +43,7 @@ test('doc: right click menus follow what is under the pointer; Shift+F10 opens o
   await page.keyboard.press('End');
   await page.keyboard.press('Enter');
   await page.getByRole('tab', { name: 'Chèn' }).click();
-  await cmd(page, 'insert.table').click();
+  await insertDocTable(page);
   await expect(page.getByTestId('caret')).toBeVisible();
   const cell = (await page.getByTestId('caret').boundingBox())!;
   await page.mouse.click(cell.x + 4, cell.y + cell.height / 2, { button: 'right' });

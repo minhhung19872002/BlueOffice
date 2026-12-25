@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
 import { crc32, inflateRawSync } from 'node:zlib';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { docCommand, openDocMenu, runDocCommand, unfoldGroup } from './docRibbon';
+import { docCommand, insertDocTable, openDocMenu, runDocCommand, unfoldGroup } from './docRibbon';
 
 /** Pick a colour in the drop-down colour box of a dialog. */
 async function pickColor(dialog: Locator, id: string, hex: string) {
@@ -864,7 +864,7 @@ test('Table styles and style options restyle the table', async ({ page }) => {
   await page.getByTestId('new-document').click();
   await expect(page.getByTestId('caret')).toBeVisible();
   await page.getByRole('tab', { name: 'Insert', exact: true }).click();
-  await page.locator('[data-command="insert.table"]').first().click();
+  await insertDocTable(page);
   await page.keyboard.insertText('A');
   await page.getByRole('tab', { name: 'Table Design', exact: true }).click();
   const canvas = page.locator('canvas').first();
@@ -894,7 +894,7 @@ test('Table border pen draws the border presets', async ({ page }) => {
   await page.getByTestId('new-document').click();
   await expect(page.getByTestId('caret')).toBeVisible();
   await page.getByRole('tab', { name: 'Insert', exact: true }).click();
-  await page.locator('[data-command="insert.table"]').first().click();
+  await insertDocTable(page);
   await page.keyboard.insertText('A');
   await page.getByRole('tab', { name: 'Table Design', exact: true }).click();
   // Lines drawn in their style and weight, the one in use on the button.
@@ -1214,6 +1214,7 @@ test('Quick tables and horizontal line insert content', async ({ page }) => {
   await page.locator('[data-border="horizontalLine"]').click();
   await expect.poll(async () => (await shot()).equals(before)).toBe(false);
   await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+  await page.getByTestId('insert.table-menu').click();
   await page.getByTestId('quick-tables').click();
   await page.locator('[data-quick-table="list"]').click();
   // The table tools appear with the caret in the new table.
@@ -1305,7 +1306,7 @@ test('Border painter paints the cells it reaches', async ({ page }) => {
   await page.getByTestId('new-document').click();
   await expect(page.getByTestId('caret')).toBeVisible();
   await page.getByRole('tab', { name: 'Insert', exact: true }).click();
-  await page.locator('[data-command="insert.table"]').first().click();
+  await insertDocTable(page);
   await page.getByRole('tab', { name: 'Table Design', exact: true }).click();
   // A thick red pen shows where it paints.
   await page.getByTestId('table-pen-size').click();
@@ -1911,7 +1912,7 @@ test('Shapes and text box are drawn on the page', async ({ page }) => {
   await expect.poll(async () => (await shot()).equals(before)).toBe(false);
   // A text box drawn by dragging takes the typed text.
   await insertTab.click();
-  await page.getByTestId('textbox-menu').click();
+  await page.getByTestId('insert.textBox-menu').click();
   await page.locator('[data-textbox="draw"]').click();
   before = await shot();
   await pageDrag(page, 100, 320, 220, 60);
@@ -2045,7 +2046,7 @@ test('Built-in text boxes insert with placeholder text', async ({ page }) => {
   const shot = () => canvas.screenshot();
   const empty = await shot();
   await page.getByRole('tab', { name: 'Insert', exact: true }).click();
-  await page.getByTestId('textbox-menu').click();
+  await page.getByTestId('insert.textBox-menu').click();
   await expect(page.locator('[data-textbox]')).toHaveCount(5);
   await page.locator('[data-textbox="banner"]').click();
   await expect.poll(async () => (await shot()).equals(empty)).toBe(false);
@@ -2161,7 +2162,7 @@ test('Table Layout sets the row height and the alignment', async ({ page }) => {
   await page.getByTestId('new-document').click();
   await expect(page.getByTestId('caret')).toBeVisible();
   await page.getByRole('tab', { name: 'Insert', exact: true }).click();
-  await page.locator('[data-command="insert.table"]').first().click();
+  await insertDocTable(page);
   await page.keyboard.insertText('A');
   await page.getByRole('tab', { name: 'Table Layout', exact: true }).click();
   const height = page.getByTestId('layout-rowHeight');

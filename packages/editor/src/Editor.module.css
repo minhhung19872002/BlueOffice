@@ -1386,3 +1386,43 @@
 .dropItem:focus-visible {
   background: var(--bo-hover);
 }
+
+/* Insert › Table: the size grid. Cells of 24 px (WCAG 2.5.8 target size). */
+.tableGridTitle {
+  padding: 2px 6px;
+  font-weight: 600;
+}
+
+.tableGrid {
+  display: grid;
+  gap: 2px;
+  padding: 2px 4px 6px;
+}
+
+.tableGrid > div {
+  display: flex;
+  gap: 2px;
+}
+
+.tableGrid button {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--bo-border);
+  border-radius: 0;
+  background: var(--bo-surface);
+}
+
+.tableGrid button[data-on] {
+  border-color: var(--bo-app-accent, var(--bo-accent));
+  background: color-mix(in srgb, var(--bo-app-accent, var(--bo-accent)) 22%, transparent);
+}
+
+.tableGrid button:focus-visible {
+  outline: 2px solid var(--bo-accent);
+  outline-offset: 1px;
+}
+
+.menu .quickTable {
+  padding-left: 32px;
+}

@@ -270,7 +270,8 @@ import { SortTextDialog } from './SortTextDialog';
 import { FindRecipientDialog } from './FindRecipientDialog';
 import { AutosaveSlots, type RecoveryCopy } from './autosaveSlots';
 import { autosaveInterval, loadAutosavePref, onAutosavePref } from './autosavePref';
-import { QuickTablesMenu, quickTableCommands, quickTableSpec } from './QuickTables';
+import { quickTableCommands, quickTableSpec } from './QuickTables';
+import { TableMenu } from './TableMenu';
 import { loadDesignDefaults, saveDesignDefaults, type ThemeParts } from './designDefaults';
 import { loadPageDefaults, savePageDefaults } from './pageDefaults';
 import { TrainingPane } from './TrainingPane';
@@ -6014,23 +6015,19 @@ function EditorInner({
           id: 'tables',
           label: t('ribbon.groups.tables'),
           items: [
-            item('insert.table', 'commands.insert.table', <Table size={ICON} />),
             {
-              ...tinyIcon('insert.tableMenu', 'docRibbon.moreTables', 'doc.drawTable'),
-              enabled: !noDoc,
+              ...item('insert.table', 'commands.insert.table', <Table size={ICON} />),
               menuOnly: true,
-              menu: [
-                s('insert.tableDialog', 'commands.insert.tableDialog', <Table size={SMALL} />),
-                s('table.draw', 'commands.table.draw', <PencilLine size={SMALL} />),
-                s('table.fromText', 'commands.table.fromText', <Table2 size={SMALL} />),
-              ],
-            },
-            {
-              ...custom(
-                'insert.quickTables',
-                <QuickTablesMenu
-                  disabled={noDoc}
-                  onPick={(kind) =>
+              menuContent: (close) => (
+                <TableMenu
+                  close={close}
+                  entries={[
+                    s('insert.tableDialog', 'commands.insert.tableDialog', <Table size={SMALL} />),
+                    s('table.draw', 'commands.table.draw', <PencilLine size={SMALL} />),
+                    s('table.fromText', 'commands.table.fromText', <Table2 size={SMALL} />),
+                  ]}
+                  onInsert={(cols, rows) => void runFocus({ cmd: 'insertTable', rows, cols })}
+                  onQuick={(kind) =>
                     void (async () => {
                       const spec = quickTableSpec(kind, (k) => t(k), state.language);
                       await controller.current?.atomic(async (s) => {
@@ -6041,9 +6038,8 @@ function EditorInner({
                       focusDoc();
                     })()
                   }
-                />,
+                />
               ),
-              size: 'small' as const,
             },
           ],
         },
@@ -6137,10 +6133,11 @@ function EditorInner({
           label: t('ribbon.groups.text'),
           items: [
             {
-              ...custom(
-                'insert.textBox',
+              ...item('insert.textBox', 'commands.insert.textBox', null),
+              menuOnly: true,
+              menuContent: (close) => (
                 <TextBoxMenu
-                  disabled={noDoc}
+                  close={close}
                   onDraw={() => {
                     void registry.execute('insert.textBox', store.getState());
                     focusDoc();
@@ -6153,9 +6150,8 @@ function EditorInner({
                         .then(focusDoc);
                     }
                   }}
-                />,
+                />
               ),
-              size: 'large' as const,
             },
             {
               ...custom('insert.buildingBlocks', quickParts(true)),

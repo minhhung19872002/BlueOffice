@@ -5,7 +5,7 @@
 
 use bo_model::sheet::{Chart, ChartSeries, Workbook};
 use bo_render::Command;
-use bo_sheet::chart::{default_color, draw_chart_masked, maskable, plot_for, PointMask};
+use bo_sheet::chart::{default_color, draw_chart_masked, maskable, plot_for, Place, PointMask};
 use bo_sheet::numfmt::Locale;
 
 fn chart(kind: &str) -> Chart {
@@ -42,7 +42,7 @@ fn draw(c: &Chart, mask: Option<&PointMask<'_>>) -> Vec<Command> {
         240.0,
         &Locale::default(),
         &default_color,
-        false,
+        Place::Slide,
         mask,
         &mut |_, _, _, _, _, _| {},
         &mut out,

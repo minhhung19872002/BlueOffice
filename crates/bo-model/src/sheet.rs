@@ -1761,6 +1761,9 @@ pub struct AxisOptions {
     pub major_tick: Option<String>,
     /// `c:minorTickMark`; `None` = `none`.
     pub minor_tick: Option<String>,
+    /// `c:crossBetween` is `midCat` (§21.2.2.32; value axes): the axis crosses in the middle of a
+    /// category, so that lines and areas run from side to side.
+    pub cross_mid: bool,
     /// `c:tickLblPos` (ST_TickLblPos: `high`, `low`, `nextTo`, `none`).
     pub label_pos: Option<String>,
     /// `c:minorGridlines` present.

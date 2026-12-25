@@ -530,11 +530,9 @@ fn axis_options(ax: &Node) -> bo_model::sheet::AxisOptions {
     o.major_tick = tick("majorTickMark", "out");
     o.minor_tick = tick("minorTickMark", "none");
     // The axis' own line (spPr/a:ln, §20.1.2.2.24); see [`normalise_lines`].
-    let hidden = ax
-        .child("spPr")
-        .and_then(|s| s.child("ln"))
-        .is_some_and(|l| l.child("noFill").is_some());
+    let hidden = ax.child("spPr").is_some_and(crate::chart_format::no_line);
     o.line = Some(!hidden);
+    o.cross_mid = ax.val_of("crossBetween").as_deref() == Some("midCat");
     o.label_pos = pick("tickLblPos", "nextTo");
     // §21.2.2.33 crosses / crossesAt.
     o.crosses = pick("crosses", "autoZero");

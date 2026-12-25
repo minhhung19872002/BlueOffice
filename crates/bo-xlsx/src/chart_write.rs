@@ -791,7 +791,11 @@ fn axis(out: &mut String, a: &AxisSpec<'_>) {
     };
     match tag {
         "valAx" => {
-            out.push_str("<c:crossBetween val=\"between\"/>");
+            out.push_str(if o.cross_mid {
+                "<c:crossBetween val=\"midCat\"/>"
+            } else {
+                "<c:crossBetween val=\"between\"/>"
+            });
             units(out);
             // dispUnits: builtInUnit, dispUnitsLbl.
             if let Some(u) = o.disp_unit.as_deref().filter(|_| o.unit_factor() > 1.0) {

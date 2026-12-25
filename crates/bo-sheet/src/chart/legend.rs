@@ -95,6 +95,7 @@ pub(super) fn draw(
     } else {
         font * 1.6
     };
+    let lift = if page { auto_layout::LIFT * font } else { 0.0 };
     let widths: Vec<f64> = entries
         .iter()
         .map(|e| text_width(label, &e.name, font))
@@ -139,7 +140,7 @@ pub(super) fn draw(
             let tx = x + text_at(e);
             label(
                 &e.name,
-                [tx, y, tx + wi + font, y + row],
+                [tx, y - lift, tx + wi + font, y + row - lift],
                 Align::Left,
                 font,
                 TEXT,
@@ -189,7 +190,7 @@ pub(super) fn draw(
         key(e, (x, ky), size, look, out);
         label(
             &e.name,
-            [x + at, y, x + lw - 2.0, y + row],
+            [x + at, y - lift, x + lw - 2.0, y + row - lift],
             Align::Left,
             font,
             TEXT,

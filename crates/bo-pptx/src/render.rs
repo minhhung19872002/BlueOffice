@@ -47,6 +47,8 @@ pub struct RenderOptions {
     /// Leave the background out (§19.3.1.1 bg): the page stays transparent
     /// under the shapes (zoom previews with `showBg="0"`, [MS-PPTX] §2.3.x zmPr).
     pub no_background: bool,
+    /// Where charts stand: a chart of a document is drawn through a slide of its own.
+    pub charts: bo_sheet::chart::Place,
 }
 
 /// The elements of a chart or SmartArt frame drawn (see [`RenderOptions::element_mask`]).
@@ -2533,7 +2535,7 @@ fn draw_chart_frame(
         h,
         &bo_sheet::numfmt::Locale::default(),
         &color,
-        false,
+        cx.opts.charts,
         mask.map(|_| &shown as &bo_sheet::chart::PointMask<'_>),
         &mut label,
         out,

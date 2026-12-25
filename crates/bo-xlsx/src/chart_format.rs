@@ -263,13 +263,12 @@ pub(crate) fn val_axis_sp_pr(fmt: &ChartFormat, line: Option<bool>) -> String {
     axis_sp_pr(fmt, line.unwrap_or(fmt.axis_line.is_none()))
 }
 
-/// `c:spPr` of the plot area (§21.2.2.145). A chart BlueOffice formats (not one read without
-/// formatting, `ChartFormat::classic`) always has one — `a:noFill` without a plot fill — so it is
-/// not drawn with the automatic ("classic") formatting when read back.
+/// `c:spPr` of the plot area (§21.2.2.145): `a:noFill` without a plot fill, nothing where the file
+/// read said nothing (`ChartFormat::plot_auto`: white over a coloured chart area).
 pub(crate) fn plot_sp_pr(fmt: &ChartFormat) -> String {
     match &fmt.plot_fill {
         Some(c) => format!("<c:spPr>{}</c:spPr>", solid(c)),
-        None if fmt.classic => String::new(),
+        None if fmt.classic || fmt.plot_auto => String::new(),
         None => "<c:spPr><a:noFill/></c:spPr>".to_owned(),
     }
 }
@@ -319,13 +318,19 @@ pub(crate) fn text_props(fmt: &ChartFormat) -> String {
 /// chartex `cx:chartSpace`, where they also follow the chart).
 pub(crate) fn space_props_in(fmt: &ChartFormat, p: &str) -> String {
     let mut out = String::new();
-    if fmt.chart_fill.is_some() || fmt.chart_line.is_some() || fmt.chart_shadow {
+    let none = fmt.chart_no_fill || fmt.chart_no_line;
+    if fmt.chart_fill.is_some() || fmt.chart_line.is_some() || fmt.chart_shadow || none {
         let _ = write!(out, "<{p}:spPr>");
+        if fmt.chart_no_fill && fmt.chart_fill.is_none() {
+            out.push_str("<a:noFill/>");
+        }
         if let Some(c) = &fmt.chart_fill {
             out.push_str(&solid(c));
         }
         if let Some(c) = &fmt.chart_line {
             out.push_str(&ln(c, OUTLINE_W));
+        } else if fmt.chart_no_line {
+            out.push_str("<a:ln><a:noFill/></a:ln>");
         }
         if fmt.chart_shadow {
             out.push_str(OFFSET_SHADOW);
@@ -409,6 +414,11 @@ fn ln_of(sp: &Node) -> Option<(ChartColor, Option<u32>)> {
     Some((c, l.attr("w").and_then(|w| w.trim().parse().ok())))
 }
 
+/// The line of shape properties says it is not there (§20.1.8.44 noFill).
+pub(crate) fn no_line(sp: &Node) -> bool {
+    sp.child("ln").is_some_and(|l| l.child("noFill").is_some())
+}
+
 fn flag(n: &Node, name: &str) -> bool {
     n.child(name)
         .and_then(|c| c.attr("val"))
@@ -482,6 +492,11 @@ fn unformatted(dom: &Node, chart: &Node) -> bool {
             })
 }
 
+/// Gridlines that are drawn (their line is not `a:noFill`).
+fn shown_grid(g: &Node) -> bool {
+    !g.child("spPr").is_some_and(no_line)
+}
+
 /// An outer shadow (§20.1.8.49) in the effects of shape or text properties.
 fn casts_shadow(props: &Node) -> bool {
     props
@@ -499,6 +514,8 @@ pub(crate) fn read_format(dom: &Node, chart: &Node) -> ChartFormat {
     if let Some(sp) = dom.child("spPr") {
         f.chart_fill = sp.child("solidFill").and_then(color_of);
         f.chart_line = ln_of(sp).map(|(c, _)| c);
+        f.chart_no_fill = sp.child("noFill").is_some();
+        f.chart_no_line = no_line(sp);
         f.chart_shadow = casts_shadow(sp);
     }
     if let Some(d) = dom
@@ -533,6 +550,11 @@ pub(crate) fn read_format(dom: &Node, chart: &Node) -> ChartFormat {
     let Some(pa) = chart.child("plotArea") else {
         return f;
     };
+    f.plot_auto = !pa.child("spPr").is_some_and(|sp| {
+        ["noFill", "solidFill", "gradFill", "pattFill", "blipFill"]
+            .iter()
+            .any(|k| sp.child(k).is_some())
+    });
     f.plot_fill = pa
         .child("spPr")
         .and_then(|sp| sp.child("solidFill"))
@@ -574,14 +596,15 @@ pub(crate) fn read_format(dom: &Node, chart: &Node) -> ChartFormat {
     };
     if let Some(v) = val {
         let g = v.child("majorGridlines");
-        f.hide_val_grid = g.is_none();
+        // Gridlines without a line are none.
+        f.hide_val_grid = !g.is_some_and(shown_grid);
         if let Some((c, w)) = g.and_then(|g| g.child("spPr")).and_then(ln_of) {
             f.grid_color = Some(c);
             f.grid_w = w;
         }
     }
     if let Some(c) = cat {
-        f.cat_grid = c.child("majorGridlines").is_some();
+        f.cat_grid = c.child("majorGridlines").is_some_and(shown_grid);
         f.axis_line = c.child("spPr").and_then(ln_of).map(|(c, _)| c);
     }
     let Some(g) = pa.children.iter().find(|c| c.name.ends_with("Chart")) else {

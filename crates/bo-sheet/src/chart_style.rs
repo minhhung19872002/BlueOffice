@@ -171,6 +171,21 @@ pub fn style_format(id: &str, base: &ChartFormat) -> Option<ChartFormat> {
         }
         _ => return None,
     }
+    // What the style leaves open is said as well: a part without a look of its own would be black in
+    // other applications. Text sizes stay; the area keeps a fill and a border where it has them.
+    f.text_color = f.text_color.or(rgb(0x3C_4043));
+    f.axis_line = f.axis_line.or(rgb(0x8A_9099));
+    f.title_size = base.title_size;
+    // The size of `minimal` goes with that style.
+    f.font_size = f.font_size.or(match base.font_size {
+        Some(800) => Some(900),
+        size => size,
+    });
+    let dark = [rgb(0x1E_2530), rgb(0x11_3A6B)];
+    if base.chart_line.is_some() && !dark.contains(&base.chart_line) {
+        f.chart_fill = f.chart_fill.or(Some(ChartColor::Scheme("bg1".into())));
+        f.chart_line = f.chart_line.or(rgb(0xC8_CDD3));
+    }
     Some(f)
 }
 

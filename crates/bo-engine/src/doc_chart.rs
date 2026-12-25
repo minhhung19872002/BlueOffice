@@ -311,7 +311,11 @@ pub(crate) fn render(
         ..Presentation::default()
     };
     let mut images = BTreeMap::new();
-    bo_pptx::render_slide(&pres, 0, fonts, &mut images).ok()
+    let opts = bo_pptx::RenderOptions {
+        charts: bo_sheet::chart::Place::Document,
+        ..bo_pptx::RenderOptions::default()
+    };
+    bo_pptx::render_with(&pres, 0, fonts, &mut images, &opts).ok()
 }
 
 /// Parts of the source package (chart, embedding folders), so new parts do not take their names.

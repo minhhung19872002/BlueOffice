@@ -42,7 +42,6 @@ pub const PALETTE: [Rgba; 8] = [
 const GRID: Rgba = Rgba(0xE1, 0xE4, 0xE8, 255);
 const AXIS: Rgba = Rgba(0x8A, 0x90, 0x99, 255);
 const TEXT: Rgba = Rgba(0x3C, 0x40, 0x43, 255);
-const FRAME: Rgba = Rgba(0xC8, 0xCD, 0xD3, 255);
 
 /// Maximum number of points read from a range.
 const MAX_POINTS: usize = 4_000;
@@ -649,6 +648,11 @@ pub fn insert_look(chart: &mut Chart, placeholder: Option<&str>) {
     let clustered_2d = first.kind == ChartKind::Bar
         && !first.three_d
         && matches!(first.grouping.as_deref(), None | Some("clustered"));
+    // Areas run from side to side (§21.2.2.32 crossBetween `midCat`).
+    if first.kind == ChartKind::Area && !first.three_d {
+        chart.axes.val.cross_mid = true;
+    }
+    let first = &chart.plots[0];
     if clustered_2d {
         let horizontal = first.bar_dir.as_deref() == Some("bar");
         chart.format.gap_width = Some(if horizontal { 182 } else { 219 });
@@ -1395,9 +1399,22 @@ pub fn draw_chart_with(
     label: &mut LabelFn<'_>,
     out: &mut Vec<Command>,
 ) {
+    let place = if framed { Place::Sheet } else { Place::Slide };
     draw_chart_masked(
-        wb, sheet, chart, w, h, locale, color, framed, None, label, out,
+        wb, sheet, chart, w, h, locale, color, place, None, label, out,
     );
+}
+
+/// Where a chart stands: it decides the automatic look of the parts the chart says nothing about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Place {
+    /// On a sheet: a frame around a white area, the margins of sheet charts.
+    Sheet,
+    /// In a document: the look of a sheet, laid out as on a slide once it is formatted.
+    Document,
+    /// On a slide: neither frame nor area.
+    #[default]
+    Slide,
 }
 
 /// [`draw_chart_with`] drawing only the data points `mask` keeps (with their data labels); axes,
@@ -1411,7 +1428,7 @@ pub fn draw_chart_masked(
     h: f64,
     locale: &Locale,
     color: &ColorFn<'_>,
-    framed: bool,
+    place: Place,
     mask: Option<&PointMask<'_>>,
     label: &mut LabelFn<'_>,
     out: &mut Vec<Command>,
@@ -1425,15 +1442,18 @@ pub fn draw_chart_masked(
             _ => color(c, i),
         }
     };
+    let framed = place != Place::Slide;
     let mut look = Look::new(fmt, &pal);
-    // Keyed on the chart part alone, so a file draws the same in all three applications.
-    if fmt.classic {
-        look.use_classic(fmt);
-    }
     // Extended charts (waterfall, funnel, treemap…) keep narrow margins and their plot right under
     // the title on a page as well (measured).
     let extended = chart.plots.first().is_some_and(|p| p.kind.is_ex());
-    look.page = !fmt.classic && !framed && !extended;
+    if extended {
+        look.extended(fmt, place == Place::Sheet, h);
+    } else {
+        look.automatic(fmt, framed);
+    }
+    look.classic = framed && !extended && fmt.unformatted();
+    look.page = place != Place::Sheet && !extended && !look.classic;
     let ink = look.text;
     let mut text = |t: &str, r: [f64; 4], a: Align, size: f64, c: Rgba, out: &mut Vec<Command>| {
         let c = if c == TEXT { ink.unwrap_or(c) } else { c };
@@ -1448,7 +1468,6 @@ pub fn draw_chart_masked(
         h,
         locale,
         &pal,
-        framed,
         &look,
         mask,
         &mut legend,
@@ -1474,7 +1493,6 @@ fn draw_body(
     h: f64,
     locale: &Locale,
     color: &ColorFn<'_>,
-    framed: bool,
     look: &Look,
     mask: Option<&PointMask<'_>>,
     legend_span: &mut (usize, usize),
@@ -1484,52 +1502,41 @@ fn draw_body(
     look.draw_area_shadow(w, h, out);
     // §21.2.2.29 chart space spPr: the chart area's fill and border (§21.2.2.156 roundedCorners: one
     // path with round corners).
-    // A border of the file's own (§21.2.2.29 spPr ln, written 9525 EMU) is 0.75 pt, as the
-    // reference draws the default chart's #D9D9D9 frame (r13-23); the application's frame
-    // and the classic look keep 0.5 pt.
-    let own_line = look.chart_line.is_some() && !look.classic;
-    let (frame_w, frame_w32) = if own_line { (0.75, 0.75) } else { (0.5, 0.5) };
-    if look.rounded && (framed || look.chart_fill.is_some() || look.chart_line.is_some()) {
-        let fill = (framed || look.chart_fill.is_some())
-            .then(|| look.chart_fill.unwrap_or(Rgba(255, 255, 255, 255)));
-        let line = (framed || look.chart_line.is_some()).then(|| look.chart_line.unwrap_or(FRAME));
+    // [`Look::automatic`] has filled in what the chart does not say.
+    if look.rounded && (look.chart_fill.is_some() || look.chart_line.is_some()) {
         out.push(Command::Path {
             segs: look.area_path(w, h),
-            fill: fill.map(|color| Paint::Solid { color }),
-            stroke: line.map(|c| Stroke {
-                width: frame_w32,
+            fill: look.chart_fill.map(|color| Paint::Solid { color }),
+            stroke: look.chart_line.map(|c| Stroke {
+                width: look.frame_w as f32,
                 color: c,
                 dash: vec![],
                 cap: "butt".into(),
                 join: "round".into(),
             }),
         });
-    } else if framed || look.chart_fill.is_some() {
-        let bg = look.chart_fill.unwrap_or(Rgba(255, 255, 255, 255));
+    } else if let Some(bg) = look.chart_fill {
         out.push(rect(0.0, 0.0, w, h, bg));
     }
-    if !look.rounded && (framed || look.chart_line.is_some()) {
-        let fc = look.chart_line.unwrap_or(FRAME);
-        let half = frame_w / 2.0;
+    if let Some(fc) = look.chart_line.filter(|_| !look.rounded) {
+        let half = look.frame_w / 2.0;
         for c in [
-            hline(0.0, w, half, fc, frame_w),
-            hline(0.0, w, h - half, fc, frame_w),
-            vline(half, 0.0, h, fc, frame_w),
-            vline(w - half, 0.0, h, fc, frame_w),
+            hline(0.0, w, half, fc, look.frame_w),
+            hline(0.0, w, h - half, fc, look.frame_w),
+            vline(half, 0.0, h, fc, look.frame_w),
+            vline(w - half, 0.0, h, fc, look.frame_w),
         ] {
             out.push(c);
         }
     }
-    // Sheet charts use the desktop spreadsheet's default chart text whatever the chart's size:
-    // axis labels and legend 9 pt, title 14 pt (measured: "Sales" 46 × 16 px at 125 %);
-    // slide and document charts are read from further away.
-    // The automatic formatting's text is 10 pt (office-22 variants).
-    let font = look.font.unwrap_or(if look.classic {
-        10.0
-    } else if framed {
-        9.0
+    // Text without a size is 10 pt whatever the chart's size, in all three reference applications.
+    let font = look.font.unwrap_or(10.0);
+    // The title's own size, else 18 pt for a text of its own and 1.2 times the chart's text for the
+    // name of the only series (cal: office-22 variants).
+    let title_size = look.title_font.unwrap_or(if chart.title.is_some() {
+        18.0
     } else {
-        (h / 22.0).clamp(6.0, 14.0)
+        font * 1.2
     });
     let mut top = if look.page { auto_layout::MARGIN } else { 6.0 };
     let auto = shown_title(chart);
@@ -1542,7 +1549,7 @@ fn draw_body(
         let half = 0.575 * font;
         top = (5.25 + half).max(11.0);
         if let Some(t) = title {
-            let ts = look.title_font.unwrap_or(font * 1.2);
+            let ts = title_size;
             label(
                 t,
                 [0.0, 8.0, w, 8.0 + 1.15 * ts],
@@ -1556,7 +1563,7 @@ fn draw_body(
             }
         }
     } else if let Some(t) = title.filter(|_| look.page) {
-        let ts = look.title_font.unwrap_or(font * 1.35);
+        let ts = title_size;
         let end = auto_layout::EDGE + auto_layout::title_height(ts);
         label(
             t,
@@ -1570,14 +1577,12 @@ fn draw_body(
             top = end + auto_layout::MARGIN;
         }
     } else if let Some(t) = title {
-        let th = font * 1.9;
+        let th = (font * 1.9).max(title_size * 1.2);
         label(
             t,
             [0.0, top, w, top + th],
             Align::Center,
-            // The title's own size, else 14 pt over 9 pt labels on sheets.
-            look.title_font
-                .unwrap_or(font * if framed { 14.0 / 9.0 } else { 1.35 }),
+            title_size,
             TEXT,
             out,
         );
@@ -1990,6 +1995,11 @@ fn mirrored(
     {
         let mut lab =
             |t: &str, r: [f64; 4], a: Align, size: f64, c: Rgba, out: &mut Vec<Command>| {
+                // Text measured only, in a list of its own.
+                if r[2] - r[0] >= MEASURE {
+                    label(t, r, a, size, c, out);
+                    return;
+                }
                 let from = out.len();
                 label(t, m.rect(r), m.align(a), size, c, out);
                 spans.push((from - start, out.len() - start));
@@ -2175,14 +2185,16 @@ fn fit_unit(pa: f64, pb: f64, mut step: f64, ph: f64, font: f64) -> Option<(f64,
     None
 }
 
+/// Width of the box of a text that is only measured, wider than any chart.
+const MEASURE: f64 = 10_000.0;
+
 /// Width of `text` at `size` as `label` draws it (the run origin of a right-aligned label);
 /// half an em per character when the label function draws no glyph runs.
 fn text_width(label: &mut LabelFn<'_>, text: &str, size: f64) -> f64 {
-    const R: f64 = 10_000.0;
     let mut tmp = Vec::new();
     label(
         text,
-        [0.0, 0.0, R, size * 2.0],
+        [0.0, 0.0, MEASURE, size * 2.0],
         Align::Right,
         size,
         TEXT,
@@ -2195,7 +2207,7 @@ fn text_width(label: &mut LabelFn<'_>, text: &str, size: f64) -> f64 {
         })
         .reduce(f64::min)
         .map_or(text.chars().count() as f64 * size * 0.5, |x| {
-            (R - x).max(0.0)
+            (MEASURE - x).max(0.0)
         })
 }
 
@@ -2535,6 +2547,12 @@ fn draw_xy_plain(
     } else {
         0.0
     };
+    let mid_cat = axes.val.cross_mid
+        && !axes.data_table
+        && ncat > 1
+        && plots
+            .iter()
+            .all(|(p, _)| matches!(p.kind, ChartKind::Line | ChartKind::Area));
     // The automatic layout of a chart on a page: as wide as the labels ask for.
     let page = look.page && !cat_high;
     let widest = |label: &mut LabelFn<'_>, texts: &mut dyn Iterator<Item = String>| {
@@ -2586,6 +2604,13 @@ fn draw_xy_plain(
             // Half of the last label stands out.
             let last = elements::fmt_tick(xmax, &axes.cat, locale);
             right += text_width(label, &last, font) / 2.0;
+        } else if mid_cat && cat_labels {
+            let last = plots
+                .iter()
+                .flat_map(|(_, s)| s.iter())
+                .find_map(|s| s.cats.get(ncat - 1).cloned())
+                .unwrap_or_default();
+            right += text_width(label, &last, font) / 2.0;
         }
         let half = if val_labels {
             auto_layout::half_label(font)
@@ -2602,9 +2627,7 @@ fn draw_xy_plain(
     // Whether the axes have a line; tick marks stand on it.
     let cat_line = !axes.cat.deleted && axes.cat.line.unwrap_or(true);
     let val_line = |o: &bo_model::sheet::AxisOptions| {
-        !o.deleted
-            && o.line
-                .unwrap_or(look.classic || scatter || look.axis.is_none())
+        !o.deleted && o.line.unwrap_or(scatter || look.axis_auto)
     };
     let (val_shown, val2_shown) = (val_line(&axes.val), secondary && val_line(&axes.val2));
     let (pl, pt, pr, pb) = if let Some(p) = page_plot {
@@ -2646,6 +2669,7 @@ fn draw_xy_plain(
             });
         }
     }
+    let lift = if page { auto_layout::LIFT * font } else { 0.0 };
     // Gridlines + value labels (on a log axis, at each power of the base).
     for tv in scale1.ticks() {
         let v = untf(tv);
@@ -2695,9 +2719,12 @@ fn draw_xy_plain(
                 );
             } else if val_labels {
                 let gap = if classic { 0.85 * font } else { far_gap };
+                // On a page the labels stand nearer to the edge than the margin.
+                let x0 = if page { 0.0 } else { l };
+                let y = y - lift;
                 label(
                     &text,
-                    [l, y - label_h / 2.0, pl - gap, y + label_h / 2.0],
+                    [x0, y - label_h / 2.0, pl - gap, y + label_h / 2.0],
                     Align::Right,
                     font,
                     TEXT,
@@ -2812,7 +2839,12 @@ fn draw_xy_plain(
             vline(pl, pt, pb, AXIS, 0.75)
         });
     }
-    let slot = if horizontal { ph } else { pw } / ncat as f64;
+    // §21.2.2.32 crossBetween `midCat`: lines and areas run from edge to edge, the first and the last
+    // category on the sides of the plot.
+    let mid = mid_cat && !horizontal && !scatter;
+    let cuts = if mid { ncat - 1 } else { ncat };
+    let slot = if horizontal { ph } else { pw } / cuts as f64;
+    let px0 = if mid { pl - slot / 2.0 } else { pl };
     // §21.2.2.100 majorGridlines of the category axis: between the categories (at the X steps of
     // a scatter chart).
     if look.cat_grid {
@@ -2831,7 +2863,7 @@ fn draw_xy_plain(
                 guard += 1;
             }
         } else {
-            for i in 0..=ncat {
+            for i in 0..=cuts {
                 let o = i as f64 * slot;
                 out.push(if horizontal {
                     hline(pl, pr, pb - o, GRID, 0.5)
@@ -2864,7 +2896,7 @@ fn draw_xy_plain(
                 guard += 1;
             }
         } else {
-            for i in 0..ncat {
+            for i in 0..cuts {
                 let o = (i as f64 + 0.5) * slot;
                 out.push(if horizontal {
                     hline(pl, pr, pb - o, elements::GRID_MINOR, 0.35)
@@ -2875,7 +2907,7 @@ fn draw_xy_plain(
         }
     }
     if cat_line && !scatter {
-        for i in 0..=ncat {
+        for i in 0..=cuts {
             let o = i as f64 * slot;
             let (at, along_x, inward) = if horizontal {
                 ((pl + zero * pw, pb - o), false, 1.0)
@@ -2894,7 +2926,7 @@ fn draw_xy_plain(
     }
     // Minor marks halve the categories.
     if cat_line && !scatter && axes.cat.minor_tick.is_some() {
-        for i in 0..=2 * ncat {
+        for i in 0..=2 * cuts {
             let o = i as f64 * slot / 2.0;
             let (at, along_x, inward) = if horizontal {
                 ((pl + zero * pw, pb - o), false, 1.0)
@@ -2975,14 +3007,14 @@ fn draw_xy_plain(
                 let y = pb - i as f64 * slot - slot;
                 label(
                     c,
-                    [l, y, pl - far_gap, y + slot],
+                    [l, y - lift, pl - far_gap, y + slot - lift],
                     Align::Right,
                     font,
                     TEXT,
                     out,
                 );
             } else if i % every == 0 {
-                let x = pl + i as f64 * slot;
+                let x = px0 + i as f64 * slot;
                 // tickLblPos `high`: above the plot.
                 let (y0, y1) = if cat_high {
                     (t, pt - 1.0)
@@ -3133,7 +3165,7 @@ fn draw_xy_plain(
                     let pts: Vec<(f64, f64)> = (0..ncat)
                         .map(|i| {
                             let v = share(s, i) + if stacked { base[i] } else { 0.0 };
-                            (pl + (i as f64 + 0.5) * slot, pb - vpos(v) * ph)
+                            (px0 + (i as f64 + 0.5) * slot, pb - vpos(v) * ph)
                         })
                         .collect();
                     let floor = |i: usize| {
@@ -3305,7 +3337,7 @@ fn draw_xy_plain(
                 };
                 let tick = slot * 0.18;
                 for i in 0..ncat {
-                    let x = pl + (i as f64 + 0.5) * slot;
+                    let x = px0 + (i as f64 + 0.5) * slot;
                     let y = |s: &Ser| s.vals.get(i).copied().flatten().map(|v| pb - vpos(v) * ph);
                     if let (Some(hy), Some(ly)) = (y(high), y(low)) {
                         out.push(vline(x, hy, ly, TEXT, 1.0));
@@ -3345,7 +3377,7 @@ fn draw_xy_plain(
     // Components (§21.2.2): drop lines, high-low lines, up/down bars, error bars, trend lines.
     for (p, ss) in plots {
         let vpos = |v: f64| if p.secondary { vpos2(v) } else { vpos1(v) };
-        let x_of = |i: usize| pl + (i as f64 + 0.5) * slot;
+        let x_of = |i: usize| px0 + (i as f64 + 0.5) * slot;
         let cat_like =
             matches!(p.kind, ChartKind::Line | ChartKind::Area | ChartKind::Bar) && !horizontal;
         if cat_like && p.drop_lines {
@@ -3520,7 +3552,7 @@ fn draw_xy_plain(
                     if scatter_plot {
                         pl + (x - xmin) / (xmax - xmin) * pw
                     } else {
-                        pl + (x - 0.5) * slot
+                        px0 + (x - 0.5) * slot
                     }
                 };
                 let curve: Vec<(f64, f64)> = if tl.kind == "movingAvg" {
@@ -5559,14 +5591,14 @@ mod tests {
         assert!(labels.iter().any(|(t, r)| t == "3000" && r[0] < 100.0));
         let right: Vec<&str> = labels
             .iter()
-            .filter(|(_, r)| r[0] > 250.0 && r[2] < 330.0)
+            .filter(|(_, r)| r[0] > 300.0 && r[2] < 350.0)
             .map(|(t, _)| t.as_str())
             .collect();
         assert!(
             ["0", "5", "10", "15", "20", "25"]
                 .iter()
                 .all(|v| right.contains(v)),
-            "{right:?}"
+            "{right:?} {labels:?}"
         );
         assert!(!right.contains(&"30"), "{right:?}");
         // Up/down bars: two rising sessions (white boxes), one falling (dark).

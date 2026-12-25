@@ -6,6 +6,8 @@
 pub(crate) const MARGIN: f64 = 11.0;
 /// Free space outside the title and the legend.
 pub(crate) const EDGE: f64 = 6.0;
+/// How far above the middle of its line a label is set beside its gridline or key, in ems.
+pub(crate) const LIFT: f64 = 0.054;
 /// Height of a line of text against its size.
 const LINE: f64 = 1.2207;
 
@@ -51,7 +53,7 @@ pub(crate) fn half_label(font: f64) -> f64 {
 mod tests {
     use super::super::{draw_chart_with, insert_look, new_chart, set_chart_type, GRID};
     use crate::numfmt::Locale;
-    use bo_model::sheet::{Cell, CellRange, CellValue, Chart, Workbook};
+    use bo_model::sheet::{Cell, CellRange, CellValue, Chart, ChartColor, Workbook};
     use bo_render::Command;
 
     /// Values up to 5, as the reference app's sample chart: single digit labels.
@@ -81,7 +83,8 @@ mod tests {
         insert_look(&mut c, Some("Chart Title"));
         c.format.font_size = Some(1197);
         c.format.title_size = Some(1862);
-        c.format.grid_color = None;
+        // The renderer's own grey, to find the gridlines by.
+        c.format.grid_color = Some(ChartColor::Rgb(0xE1_E4E8));
         c
     }
 

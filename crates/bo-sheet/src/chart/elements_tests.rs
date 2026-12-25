@@ -40,13 +40,30 @@ fn xy_wb() -> Workbook {
     wb
 }
 
-fn chart(wb: &Workbook, kind: &str) -> Chart {
+/// A chart without a look of its own.
+fn plain(wb: &Workbook, kind: &str) -> Chart {
     new_chart(wb, 0, CellRange::parse("A1:C4").unwrap(), kind).unwrap()
+}
+
+/// Lines in the colours the renderer works with ([`GRID`], [`AXIS`]), to be told apart, 9 pt text.
+fn formatted(mut c: Chart) -> Chart {
+    use bo_model::sheet::ChartColor;
+    c.format.grid_color = Some(ChartColor::Rgb(0xE1_E4E8));
+    c.format.axis_line = Some(ChartColor::Rgb(0x8A_9099));
+    c.format.font_size = Some(900);
+    c.format.title_size = Some(1_400);
+    c.axes.val.line = Some(true);
+    c
+}
+
+fn chart(wb: &Workbook, kind: &str) -> Chart {
+    formatted(plain(wb, kind))
 }
 
 /// The scatter chart of [`xy_wb`] (four points per series).
 fn xy_chart(wb: &Workbook) -> Chart {
     let mut c = new_chart(wb, 0, CellRange::parse("A1:C5").unwrap(), "scatter").unwrap();
+    c = formatted(c);
     c.legend = Some("b".into());
     c
 }
@@ -299,7 +316,7 @@ fn data_labels_of_series_and_points() {
         "{lb:?} {b:?}"
     );
 
-    let mut c = new_chart(&wb, 0, CellRange::parse("A1:B4").unwrap(), "pie").unwrap();
+    let mut c = formatted(new_chart(&wb, 0, CellRange::parse("A1:B4").unwrap(), "pie").unwrap());
     c.plots[0].series[0].labels = Some(DataLabels {
         percent: true,
         pos: Some("outEnd".into()),
@@ -564,7 +581,8 @@ fn classic_charts_use_the_automatic_formatting() {
     };
     let (modern, _) = draw(&wb, &c);
     assert_eq!(lines(&modern, (0, 0, 0)), 0);
-    c.format.classic = true;
+    let mut c = plain(&wb, "column");
+    c.legend = Some("b".into());
     let (out, boxes) = draw(&wb, &c);
     // Gridlines 0..12 by 2 plus the two axis lines.
     assert!(lines(&out, (0, 0, 0)) >= 8, "{}", lines(&out, (0, 0, 0)));
@@ -689,4 +707,85 @@ fn legends_list_the_series_as_the_reference_does() {
         .filter(|cmd| matches!(cmd, Command::Line { x1, x2, .. } if (x2 - x1 - 19.2).abs() < 0.01))
         .count();
     assert_eq!(keys, 2);
+}
+
+// source: exports of one chart from the three reference applications with none, one or another of
+// its parts formatted: every part without a look of its own is automatic, whatever the others are.
+#[test]
+fn parts_without_a_look_are_automatic_each_on_its_own() {
+    use bo_model::sheet::ChartColor;
+    const RED: Rgba = Rgba(255, 0, 0, 255);
+    const BLACK: Rgba = Rgba(0, 0, 0, 255);
+    const GREY: Rgba = Rgba(0x89, 0x89, 0x89, 255);
+    let wb = wb();
+    let base = plain(&wb, "column");
+    // Colour and width of: the frame, a gridline, the category axis; the text colour.
+    let parts = |c: &Chart, framed: bool| {
+        let mut ink = Vec::new();
+        let mut out = Vec::new();
+        draw_chart_with(
+            &wb,
+            0,
+            c,
+            400.0,
+            250.0,
+            &Locale::VI_VN,
+            &|c, i| default_color(c, i),
+            framed,
+            &mut |_, r, _, _, color, _| {
+                if r[2] <= 1000.0 {
+                    ink.push(color);
+                }
+            },
+            &mut out,
+        );
+        let across: Vec<(f32, f32, Rgba, f32)> = out
+            .iter()
+            .filter_map(|cmd| match cmd {
+                Command::Line {
+                    x1,
+                    x2,
+                    y1,
+                    y2,
+                    color,
+                    width,
+                    ..
+                } if y1 == y2 && x2 - x1 > 200.0 => Some((*x1, *y1, *color, *width)),
+                _ => None,
+            })
+            .collect();
+        let frame = across.iter().find(|l| l.0 == 0.0).map(|l| (l.2, l.3));
+        let inside: Vec<_> = across.iter().filter(|l| l.0 > 0.0).collect();
+        let grid = inside.first().map(|l| (l.2, l.3));
+        let axis = inside.last().map(|l| (l.2, l.3));
+        assert!(ink.windows(2).all(|p| p[0] == p[1]));
+        (frame, grid, axis, ink[0])
+    };
+    let bare = (
+        Some((GREY, 0.5)),
+        Some((BLACK, 0.5)),
+        Some((BLACK, 0.5)),
+        BLACK,
+    );
+    assert_eq!(parts(&base, true), bare);
+    let red = || Some(ChartColor::Rgb(0xFF_0000));
+    let mut c = base.clone();
+    c.format.axis_line = red();
+    assert_eq!(parts(&c, true), (bare.0, bare.1, Some((RED, 0.75)), BLACK));
+    let mut c = base.clone();
+    c.format.grid_color = red();
+    let (frame, grid, axis, _) = parts(&c, true);
+    assert_eq!(
+        (frame, grid.map(|g| g.0), axis),
+        (bare.0, Some(RED), bare.2)
+    );
+    let mut c = base.clone();
+    c.format.chart_fill = red();
+    assert_eq!(parts(&c, true), bare);
+    let mut c = base.clone();
+    c.format.chart_no_line = true;
+    assert_eq!(parts(&c, true), (None, bare.1, bare.2, BLACK));
+    // On a slide: no frame, lines 0.75 pt.
+    let thick = Some((BLACK, 0.75));
+    assert_eq!(parts(&base, false), (None, thick, thick, BLACK));
 }

@@ -549,3 +549,34 @@ fn missing_tick_marks_and_hidden_axis_lines_are_read() {
         assert_eq!(o.minor_tick.as_deref(), Some("cross"));
     }
 }
+
+// source: §20.1.8.44 noFill of the chart area, its border and the gridlines; a plot area that says
+// nothing stays so, one with no fill alone formats nothing.
+#[test]
+fn parts_that_say_they_are_not_there_round_trip() {
+    let mut c = chart(ChartKind::Bar);
+    c.format.chart_no_fill = true;
+    c.format.chart_no_line = true;
+    let (xml, back) = cycle(&c);
+    has(
+        &xml,
+        &["<c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr>"],
+    );
+    assert_eq!(back.format, c.format);
+    let (xml, back) = cycle(&chart(ChartKind::Bar));
+    assert!(back.format.unformatted() && !back.format.classic && !back.format.plot_auto);
+    let marker = "<c:spPr><a:noFill/></c:spPr></c:plotArea>";
+    let bare = xml.replace(marker, "</c:plotArea>");
+    assert_ne!(bare, xml);
+    let back = crate::chart::parse_chart_space(bare.as_bytes(), "/c.xml").unwrap();
+    assert!(back.format.plot_auto);
+    assert!(!cycle(&back).0.contains(marker));
+    // Gridlines without a line are not drawn.
+    let none = xml.replace(
+        "<c:majorGridlines/>",
+        "<c:majorGridlines><c:spPr><a:ln><a:noFill/></a:ln></c:spPr></c:majorGridlines>",
+    );
+    assert_ne!(none, xml);
+    let back = crate::chart::parse_chart_space(none.as_bytes(), "/c.xml").unwrap();
+    assert!(back.format.hide_val_grid);
+}

@@ -179,8 +179,10 @@ impl ReaderWindow {
                         index: page,
                         top: None,
                     }),
-                    open: false,
-                    children: Vec::new(),
+                    color: self.marks27.look.0,
+                    bold: self.marks27.look.1,
+                    italic: self.marks27.look.2,
+                    ..OutlineItem::default()
                 };
                 let path = if let Some((list, i)) =
                     sel.as_deref().and_then(|s| parent_of(&mut items, s))
@@ -231,6 +233,7 @@ impl ReaderWindow {
             }
             "thumb9.larger" => self.step_thumbs9(1),
             "thumb9.smaller" => self.step_thumbs9(-1),
+            c if c.starts_with("bm27.") => return self.marks_command27(c),
             c if c.starts_with("bm26.") => return self.panels26_command(c),
             _ => return false,
         }
@@ -623,6 +626,7 @@ mod tests {
             }),
             open: false,
             children,
+            ..OutlineItem::default()
         }
     }
 

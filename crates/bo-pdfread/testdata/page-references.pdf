@@ -1,0 +1,300 @@
+%PDF-1.7
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R /Outlines 30 0 R /Names << /Dests 50 0 R /EmbeddedFiles << /Names [(note.txt) 60 0 R] >> >> /Dests << /old5 [14 0 R /FitH 380] >> /PageLabels << /Nums [0 << /S /r >> 2 << /S /D >> 4 << /S /D /P (A-) /St 7 >>] >> /AcroForm 70 0 R /StructTreeRoot 80 0 R /MarkInfo << /Marked true >> /Threads [95 0 R] /OpenAction [11 0 R /Fit] /Lang (en) >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [10 0 R 11 0 R 12 0 R 13 0 R 14 0 R 15 0 R] /Count 6 /MediaBox [0 0 300 400] /Resources << /Font << /F1 3 0 R >> >> >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+10 0 obj
+<< /Type /Page /Parent 2 0 R /Contents 20 0 R /StructParents 0 /Annots [40 0 R 41 0 R 42 0 R 43 0 R] >>
+endobj
+11 0 obj
+<< /Type /Page /Parent 2 0 R /Contents 21 0 R /StructParents 1 /Annots [71 0 R 72 0 R] /B [96 0 R] >>
+endobj
+12 0 obj
+<< /Type /Page /Parent 2 0 R /Contents 22 0 R /StructParents 2 /Annots [73 0 R 76 0 R 44 0 R] /B [97 0 R] >>
+endobj
+13 0 obj
+<< /Type /Page /Parent 2 0 R /Contents 23 0 R /StructParents 3 /Annots [75 0 R 45 0 R] /B [98 0 R] >>
+endobj
+14 0 obj
+<< /Type /Page /Parent 2 0 R /Contents 24 0 R /StructParents 4 /Annots [] >>
+endobj
+15 0 obj
+<< /Type /Page /Parent 2 0 R /Contents 25 0 R /StructParents 5 /Annots [46 0 R] >>
+endobj
+20 0 obj
+<< /Length 78 >>
+stream
+/P << /MCID 0 >> BDC BT /F1 18 Tf 30 350 Td (Unique words of page 1) Tj ET EMC
+endstream
+endobj
+21 0 obj
+<< /Length 78 >>
+stream
+/P << /MCID 0 >> BDC BT /F1 18 Tf 30 350 Td (Unique words of page 2) Tj ET EMC
+endstream
+endobj
+22 0 obj
+<< /Length 78 >>
+stream
+/P << /MCID 0 >> BDC BT /F1 18 Tf 30 350 Td (Unique words of page 3) Tj ET EMC
+endstream
+endobj
+23 0 obj
+<< /Length 78 >>
+stream
+/P << /MCID 0 >> BDC BT /F1 18 Tf 30 350 Td (Unique words of page 4) Tj ET EMC
+endstream
+endobj
+24 0 obj
+<< /Length 78 >>
+stream
+/P << /MCID 0 >> BDC BT /F1 18 Tf 30 350 Td (Unique words of page 5) Tj ET EMC
+endstream
+endobj
+25 0 obj
+<< /Length 78 >>
+stream
+/P << /MCID 0 >> BDC BT /F1 18 Tf 30 350 Td (Unique words of page 6) Tj ET EMC
+endstream
+endobj
+30 0 obj
+<< /Type /Outlines /First 31 0 R /Last 36 0 R /Count 7 /BoKept (root) >>
+endobj
+31 0 obj
+<< /Title (One) /Parent 30 0 R /Next 32 0 R /C [1 0 0] /F 3 /Dest [10 0 R /XYZ 0 400 0] /BoKept (yes) >>
+endobj
+32 0 obj
+<< /Title (Two closed) /Parent 30 0 R /Prev 31 0 R /Next 33 0 R /First 37 0 R /Last 38 0 R /Count -2 /C [0 0.5 0] /F 2 /A << /S /GoTo /D [11 0 R /FitR 10 20 200 300] >> >>
+endobj
+33 0 obj
+<< /Title (Three named) /Parent 30 0 R /Prev 32 0 R /Next 34 0 R /Dest (three) /F 1 >>
+endobj
+34 0 obj
+<< /Title (Four open) /Parent 30 0 R /Prev 33 0 R /Next 35 0 R /First 39 0 R /Last 39 0 R /Count 1 /Dest (four) /C [0 0 1] >>
+endobj
+35 0 obj
+<< /Title (Script) /Parent 30 0 R /Prev 34 0 R /Next 36 0 R /A << /S /JavaScript /JS (var a = 1;) >> >>
+endobj
+36 0 obj
+<< /Title (Five and a file) /Parent 30 0 R /Prev 35 0 R /A << /S /GoTo /D /old5 /Next << /S /GoToR /F (other.pdf) /D [0 /Fit] >> >> /SE 83 0 R >>
+endobj
+37 0 obj
+<< /Title (Two a) /Parent 32 0 R /Next 38 0 R /C [0.5 0 0.5] /A << /S /Launch /F (readme.txt) >> >>
+endobj
+38 0 obj
+<< /Title (Two b) /Parent 32 0 R /Prev 37 0 R /Dest [13 0 R /FitB] >>
+endobj
+39 0 obj
+<< /Title (Four a) /Parent 34 0 R /Dest [13 0 R /XYZ 0 100 0] >>
+endobj
+40 0 obj
+<< /Type /Annot /Subtype /Link /Rect [30 300 200 320] /Border [0 0 1] /P 10 0 R /Dest [12 0 R /XYZ 0 200 1.5] >>
+endobj
+41 0 obj
+<< /Type /Annot /Subtype /Link /Rect [30 270 200 290] /Border [0 0 1] /P 10 0 R /Dest (four) >>
+endobj
+42 0 obj
+<< /Type /Annot /Subtype /Link /Rect [30 240 200 260] /Border [0 0 1] /P 10 0 R /Dest /old5 >>
+endobj
+43 0 obj
+<< /Type /Annot /Subtype /Link /Rect [30 210 200 230] /Border [0 0 1] /P 10 0 R /A << /S /GoTo /D [11 0 R /Fit] /Next << /S /URI /URI (https://example.com/) >> >> >>
+endobj
+44 0 obj
+<< /Type /Annot /Subtype /Link /Rect [30 150 200 170] /Border [0 0 1] /P 12 0 R /Dest [10 0 R /Fit] >>
+endobj
+45 0 obj
+<< /Type /Annot /Subtype /Text /Rect [250 350 270 370] /Contents (note on four) /T (tester) /P 13 0 R >>
+endobj
+46 0 obj
+<< /Type /Annot /Subtype /Link /Rect [30 300 200 320] /Border [0 0 1] /P 15 0 R /Dest (three) >>
+endobj
+50 0 obj
+<< /Kids [51 0 R 52 0 R] >>
+endobj
+51 0 obj
+<< /Limits [(four) (four)] /Names [(four) << /D [13 0 R /XYZ 0 300 0] >>] >>
+endobj
+52 0 obj
+<< /Limits [(three) (two)] /Names [(three) [12 0 R /Fit] (two) [11 0 R /Fit]] >>
+endobj
+60 0 obj
+<< /Type /Filespec /F (note.txt) /UF (note.txt) /EF << /F 61 0 R >> >>
+endobj
+61 0 obj
+<< /Type /EmbeddedFile /Length 11 >>
+stream
+hello there
+endstream
+endobj
+70 0 obj
+<< /Fields [71 0 R 74 0 R 77 0 R] /DR << /Font << /Helv 3 0 R >> >> /DA (/Helv 0 Tf 0 g) /NeedAppearances true >>
+endobj
+71 0 obj
+<< /Type /Annot /Subtype /Widget /Rect [30 300 200 320] /P 11 0 R /F 4 /MK << /BC [0 0 0] >> /DA (/Helv 12 Tf 0 g) /FT /Tx /T (only_two) /V (second) >>
+endobj
+72 0 obj
+<< /Type /Annot /Subtype /Widget /Rect [30 270 200 290] /P 11 0 R /F 4 /MK << /BC [0 0 0] >> /DA (/Helv 12 Tf 0 g) /Parent 74 0 R >>
+endobj
+73 0 obj
+<< /Type /Annot /Subtype /Widget /Rect [30 270 200 290] /P 12 0 R /F 4 /MK << /BC [0 0 0] >> /DA (/Helv 12 Tf 0 g) /Parent 74 0 R >>
+endobj
+74 0 obj
+<< /FT /Tx /T (both) /V (shared) /Kids [72 0 R 73 0 R] >>
+endobj
+75 0 obj
+<< /Type /Annot /Subtype /Widget /Rect [30 240 200 260] /P 13 0 R /F 4 /MK << /BC [0 0 0] >> /DA (/Helv 12 Tf 0 g) /FT /Tx /T (four) /V (iv) /Parent 77 0 R >>
+endobj
+76 0 obj
+<< /Type /Annot /Subtype /Widget /Rect [30 240 200 260] /P 12 0 R /F 4 /MK << /BC [0 0 0] >> /DA (/Helv 12 Tf 0 g) /FT /Tx /T (three) /V (iii) /Parent 77 0 R >>
+endobj
+77 0 obj
+<< /T (group) /Kids [75 0 R 76 0 R] >>
+endobj
+80 0 obj
+<< /Type /StructTreeRoot /K 81 0 R /ParentTree << /Nums [0 [82 0 R] 1 [83 0 R] 2 [84 0 R] 3 [85 0 R] 4 [86 0 R] 5 [87 0 R]] >> /ParentTreeNextKey 6 >>
+endobj
+81 0 obj
+<< /Type /StructElem /S /Document /P 80 0 R /K [82 0 R 83 0 R 84 0 R 85 0 R 86 0 R 87 0 R] >>
+endobj
+82 0 obj
+<< /Type /StructElem /S /P /P 81 0 R /Pg 10 0 R /K 0 >>
+endobj
+83 0 obj
+<< /Type /StructElem /S /P /P 81 0 R /Pg 11 0 R /K 0 >>
+endobj
+84 0 obj
+<< /Type /StructElem /S /P /P 81 0 R /Pg 12 0 R /K 0 >>
+endobj
+85 0 obj
+<< /Type /StructElem /S /P /P 81 0 R /Pg 13 0 R /K 0 >>
+endobj
+86 0 obj
+<< /Type /StructElem /S /P /P 81 0 R /Pg 14 0 R /K 0 >>
+endobj
+87 0 obj
+<< /Type /StructElem /S /P /P 81 0 R /Pg 15 0 R /K 0 >>
+endobj
+95 0 obj
+<< /Type /Thread /F 96 0 R /I << /Title (Story) >> >>
+endobj
+96 0 obj
+<< /Type /Bead /T 95 0 R /N 97 0 R /V 98 0 R /P 11 0 R /R [20 20 280 380] >>
+endobj
+97 0 obj
+<< /Type /Bead /T 95 0 R /N 98 0 R /V 96 0 R /P 12 0 R /R [20 20 280 380] >>
+endobj
+98 0 obj
+<< /Type /Bead /T 95 0 R /N 96 0 R /V 97 0 R /P 13 0 R /R [20 20 280 380] >>
+endobj
+xref
+0 99
+0000000000 65535 f 
+0000000015 00000 n 
+0000000400 00000 n 
+0000000556 00000 n 
+0000000000 00000 f 
+0000000000 00000 f 
+0000000000 00000 f 
+0000000000 00000 f 
+0000000000 00000 f 
+0000000000 00000 f 
+0000000653 00000 n 
+0000000773 00000 n 
+0000000891 00000 n 
+0000001016 00000 n 
+0000001134 00000 n 
+0000001227 00000 n 
+0000000000 00000 f 
+0000000000 00000 f 
+0000000000 00000 f 
+0000000000 00000 f 
+0000001326 00000 n 
+0000001455 00000 n 
+0000001584 00000 n 
+0000001713 00000 n 
+0000001842 00000 n 
+0000001971 00000 n 
+0000000000 00000 f 
+0000000000 00000 f 
+0000000000 00000 f 
+0000000000 00000 f 
+0000002100 00000 n 
+0000002189 00000 n 
+0000002310 00000 n 
+0000002498 00000 n 
+0000002601 00000 n 
+0000002743 00000 n 
+0000002863 00000 n 
+0000003025 00000 n 
+0000003141 00000 n 
+0000003227 00000 n 
+0000003308 00000 n 
+0000003437 00000 n 
+0000003549 00000 n 
+0000003660 00000 n 
+0000003842 00000 n 
+0000003961 00000 n 
+0000004082 00000 n 
+0000000000 00000 f 
+0000000000 00000 f 
+0000000000 00000 f 
+0000004195 00000 n 
+0000004239 00000 n 
+0000004332 00000 n 
+0000000000 00000 f 
+0000000000 00000 f 
+0000000000 00000 f 
+0000000000 00000 f 
+0000000000 00000 f 
+0000000000 00000 f 
+0000000000 00000 f 
+0000004429 00000 n 
+0000004516 00000 n 
+0000000000 00000 f 
+0000000000 00000 f 
+0000000000 00000 f 
+0000000000 00000 f 
+0000000000 00000 f 
+0000000000 00000 f 
+0000000000 00000 f 
+0000000000 00000 f 
+0000004598 00000 n 
+0000004728 00000 n 
+0000004896 00000 n 
+0000005045 00000 n 
+0000005194 00000 n 
+0000005268 00000 n 
+0000005443 00000 n 
+0000005620 00000 n 
+0000000000 00000 f 
+0000000000 00000 f 
+0000005675 00000 n 
+0000005842 00000 n 
+0000005952 00000 n 
+0000006024 00000 n 
+0000006096 00000 n 
+0000006168 00000 n 
+0000006240 00000 n 
+0000006312 00000 n 
+0000000000 00000 f 
+0000000000 00000 f 
+0000000000 00000 f 
+0000000000 00000 f 
+0000000000 00000 f 
+0000000000 00000 f 
+0000000000 00000 f 
+0000006384 00000 n 
+0000006454 00000 n 
+0000006547 00000 n 
+0000006640 00000 n 
+trailer
+<< /Size 99 /Root 1 0 R /ID [<00112233445566778899aabbccddeeff> <00112233445566778899aabbccddeeff>] >>
+startxref
+6733
+%%EOF

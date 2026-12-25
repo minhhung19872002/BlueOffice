@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { wopiMessenger, type WopiPostMessage } from '../src';
+import { hostReadyWatch, wopiMessenger, type WopiPostMessage } from '../src';
 
 const settings: WopiPostMessage = {
   origin: 'https://drive.example',
@@ -59,5 +59,17 @@ describe('WOPI PostMessage', () => {
 
     m.dispose();
     expect(f.listeners.size).toBe(0);
+  });
+
+  it('sends at once when the host page was ready while the document still opened', () => {
+    const parent = { postMessage: vi.fn() };
+    const f = frame();
+    const ready = hostReadyWatch(f.self);
+    f.receive('https://evil.example', JSON.stringify({ MessageId: 'Other' }));
+    f.receive(settings.origin, JSON.stringify({ MessageId: 'Host_PostmessageReady' }));
+    expect(ready('https://evil.example')).toBe(false);
+    const m = wopiMessenger(settings, parent, f.self, () => 1, ready(settings.origin));
+    m.send('UI_Close');
+    expect(parent.postMessage).toHaveBeenCalledTimes(1);
   });
 });

@@ -9,6 +9,7 @@ use super::pivot_cmd::{
     data_field, group_request, pivot_json, updated_spec, PivotFilterSpec, PivotSettings,
     PivotValueSpec,
 };
+use super::shape_arrange::Picks;
 use super::shapes_cmd::DrawingView;
 use super::{date_input, input_to_cell, number_input, SheetEngine, UndoEntry, MAX_COLS, MAX_ROWS};
 use crate::{EngineError, Result};
@@ -982,12 +983,40 @@ pub enum SheetCommand {
         #[serde(default)]
         size: [f64; 2],
     },
+    /// Moves and resizes a chart by points of the sheet.
+    MoveChartBy {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// 0-based index of the chart in the sheet.
+        index: usize,
+        /// Change of the left and top edge.
+        #[serde(default)]
+        by: [f64; 2],
+        /// Change of the width and height.
+        #[serde(default)]
+        size: [f64; 2],
+    },
+    /// Deletes pictures, shapes, groups and charts as one undo step.
+    DeleteObjects {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// 0-based indexes in the sheet's list of shapes.
+        #[serde(default)]
+        indexes: Vec<usize>,
+        /// 0-based indexes of charts.
+        #[serde(default)]
+        charts: Vec<usize>,
+    },
     /// What a clipboard needs of pictures, shapes and groups: `{ data }`; `cut` deletes them.
     CopyShapes {
         /// 0-based sheet index.
         sheet: usize,
         /// 0-based indexes in the sheet's list of shapes.
+        #[serde(default)]
         indexes: Vec<usize>,
+        /// 0-based indexes of charts to go with them.
+        #[serde(default)]
+        charts: Vec<usize>,
         /// They are taken away (one undo step).
         #[serde(default)]
         cut: bool,
@@ -1008,7 +1037,11 @@ pub enum SheetCommand {
         /// 0-based sheet index.
         sheet: usize,
         /// 0-based indexes in the sheet's list of shapes.
+        #[serde(default)]
         indexes: Vec<usize>,
+        /// 0-based indexes of charts to go with them.
+        #[serde(default)]
+        charts: Vec<usize>,
         /// Distance of the copies.
         #[serde(default)]
         by: Option<[f64; 2]>,
@@ -1042,7 +1075,11 @@ pub enum SheetCommand {
         /// 0-based sheet index.
         sheet: usize,
         /// 0-based indexes in the sheet's list of shapes.
+        #[serde(default)]
         indexes: Vec<usize>,
+        /// 0-based indexes of charts to go with them.
+        #[serde(default)]
+        charts: Vec<usize>,
         /// Edge, middle or gaps.
         to: super::shape_arrange::ShapeAlign,
     },
@@ -1067,7 +1104,11 @@ pub enum SheetCommand {
         /// 0-based sheet index.
         sheet: usize,
         /// 0-based indexes in the sheet's list of shapes.
+        #[serde(default)]
         indexes: Vec<usize>,
+        /// 0-based indexes of charts to go with them.
+        #[serde(default)]
+        charts: Vec<usize>,
     },
     /// Takes groups apart: `{ indexes }` of what was in them.
     UngroupShapes {
@@ -2618,6 +2659,10 @@ pub(crate) fn summary_after(ws: &Worksheet, rows: bool) -> bool {
     }
 }
 
+fn picks<'a>(shapes: &'a [usize], charts: &'a [usize]) -> Picks<'a> {
+    Picks { shapes, charts }
+}
+
 fn bad(msg: impl Into<String>) -> EngineError {
     EngineError::Sheet(msg.into())
 }
@@ -3246,6 +3291,8 @@ impl SheetEngine {
             | C::MoveTimeline { sheet, .. }
             | C::DeleteTimeline { sheet, .. }
             | C::MoveShape { sheet, .. }
+            | C::MoveChartBy { sheet, .. }
+            | C::DeleteObjects { sheet, .. }
             | C::CopyShapes {
                 sheet, cut: true, ..
             }
@@ -5531,17 +5578,39 @@ impl SheetEngine {
                 by,
                 size,
             } => self.move_shape(sheet, index, by, size),
+            C::MoveChartBy {
+                sheet,
+                index,
+                by,
+                size,
+            } => self.move_chart_by(sheet, index, by, size),
+            C::DeleteObjects {
+                sheet,
+                indexes,
+                charts,
+            } => self.delete_shapes(sheet, picks(&indexes, &charts)),
             C::CopyShapes {
                 sheet,
                 indexes,
+                charts,
                 cut,
-            } => self.copy_shapes(sheet, &indexes, cut),
+            } => self.copy_shapes(sheet, picks(&indexes, &charts), cut),
             C::PasteShapes { sheet, data, at } => self.paste_shapes(sheet, &data, at),
-            C::DuplicateShapes { sheet, indexes, by } => self.duplicate_shapes(sheet, &indexes, by),
+            C::DuplicateShapes {
+                sheet,
+                indexes,
+                charts,
+                by,
+            } => self.duplicate_shapes(sheet, picks(&indexes, &charts), by),
             C::ShapeText { sheet, index } => self.shape_text(sheet, index),
             C::SetShapeText { sheet, index, text } => self.set_shape_text(sheet, index, &text),
             C::TypeInShape { sheet, index } => self.type_in_shape(sheet, index),
-            C::AlignShapes { sheet, indexes, to } => self.align_shapes(sheet, &indexes, to),
+            C::AlignShapes {
+                sheet,
+                indexes,
+                charts,
+                to,
+            } => self.align_shapes(sheet, picks(&indexes, &charts), to),
             C::TurnShapes {
                 sheet,
                 indexes,
@@ -5549,7 +5618,11 @@ impl SheetEngine {
                 to,
                 flip,
             } => self.turn_shapes(sheet, &indexes, by, to, flip),
-            C::GroupShapes { sheet, indexes } => self.group_shapes(sheet, &indexes),
+            C::GroupShapes {
+                sheet,
+                indexes,
+                charts,
+            } => self.group_shapes(sheet, picks(&indexes, &charts)),
             C::UngroupShapes { sheet, indexes } => self.ungroup_shapes(sheet, &indexes),
             C::SetShapeProps {
                 sheet,
@@ -5603,7 +5676,7 @@ impl SheetEngine {
                 image.as_deref(),
                 &name,
             ),
-            C::DeleteShape { sheet, index } => self.delete_shapes(sheet, &[index]),
+            C::DeleteShape { sheet, index } => self.delete_shapes(sheet, picks(&[index], &[])),
             C::DrawingOrder {
                 sheet,
                 kind,
@@ -5635,11 +5708,13 @@ impl SheetEngine {
                 let g = self.geometry(sheet)?;
                 let emu = |pt: f64| (pt * 12_700.0).round() as i64;
                 let (x0, y0) = (g.col_x(from.col), g.row_y(from.row));
+                let (x1, y1) = (g.col_x(to.col), g.row_y(to.row));
+                let (from, to) = ((from, (0, 0)), (to, (0, 0)));
                 let rect = Some((
                     emu(x0),
                     emu(y0),
-                    emu(g.col_x(to.col) - x0),
-                    emu(g.row_y(to.row) - y0),
+                    emu(x1 - x0),
+                    emu(y1 - y0),
                 ));
                 self.edit(sheet, Recalc::No, |wb, _| {
                     if bo_xlsx::chart_write::move_chart(wb, sheet, index, from, to, rect) {

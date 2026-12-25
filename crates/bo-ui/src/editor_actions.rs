@@ -14,7 +14,6 @@ use bo_render::{PathSeg, Rgba};
 /// What an editor dialog asks (beyond the window's own).
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Ask2 {
-    FieldText(FormField),
     Comment(Annot),
     /// A message with only OK.
     Info,
@@ -275,7 +274,9 @@ impl EditorWindow {
             if self.run_button_action(&f) {
                 return true;
             }
-            self.fill_field(f, m);
+            if !f.read_only {
+                self.fill_field(f);
+            }
             return true;
         }
         let comment = self.view().and_then(|v| {
@@ -301,7 +302,7 @@ impl EditorWindow {
         }
     }
 
-    fn fill_field(&mut self, f: FormField, m: &dyn TextMeasure) {
+    fn fill_field(&mut self, f: FormField) {
         match f.kind {
             FieldKind::CheckBox => {
                 let on = !f.checked;
@@ -333,21 +334,8 @@ impl EditorWindow {
                 self.pending_field = Some(f);
                 self.menu_items(items, r);
             }
-            FieldKind::Text => {
-                let mut d = Dialog::new(
-                    DialogKind::Comment,
-                    f.name.clone(),
-                    vec![(self.t("pdfEditor.fieldValue"), f.value.clone())],
-                    vec![
-                        (self.t("pdfReader.ok"), DialogButton::Ok),
-                        (self.t("pdfReader.cancel"), DialogButton::Cancel),
-                    ],
-                    Vec::new(),
-                );
-                d.layout(m, self.window_size(), self.ui_scale());
-                self.dialog2 = Some((d, Ask2::FieldText(f)));
-            }
-            FieldKind::Button | FieldKind::Signature => {}
+            // Text is typed in the field itself (`ReaderWindow::field_input27`).
+            FieldKind::Text | FieldKind::Button | FieldKind::Signature => {}
         }
     }
 
@@ -392,10 +380,6 @@ impl EditorWindow {
     pub(crate) fn answer2(&mut self, what: Ask2, values: &[String]) {
         let first = values.first().cloned().unwrap_or_default();
         match what {
-            Ask2::FieldText(f) => {
-                let r = self.doc_edit(|d| d.set_field_text(&f, &first));
-                self.edited(r);
-            }
             Ask2::Comment(a) => {
                 let r = self.doc_edit(|d| d.set_annotation_contents(&a, &first));
                 self.edited(r);

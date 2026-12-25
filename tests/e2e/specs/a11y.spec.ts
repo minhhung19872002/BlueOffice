@@ -256,7 +256,10 @@ test('BlueSheet: ribbon, File screen, dialogs, task panes, themes', async ({ pag
     ['review.comments', 'Xem lại', 'Comments'],
     ['script.editor', 'Xem', 'BlueScript'],
   ] as const) {
-    await run(page, tabName, id);
+    await tab(page, tabName);
+    // The script editor is in the menu of the macros button.
+    if (id === 'script.editor') await page.getByTestId('script.viewMacros-menu').click();
+    await cmd(page, id).click();
     await page.waitForTimeout(300);
     await scan(page, `sheet pane ${label}`);
     await closeWithEscape(page);

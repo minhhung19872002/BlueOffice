@@ -266,3 +266,18 @@ export function argumentHint(
   const current = repeat > 0 && arg >= repeat ? repeat - 1 : arg;
   return { name, args: args.map((text, i) => ({ text, current: i === current })) };
 }
+
+/** Puts text at the caret of the formula being typed, for the ribbon and the dialogs. */
+export class FormulaLink {
+  private put: (text: string, back: number) => boolean = () => false;
+
+  /** The editor's insertion as of its last render. */
+  attach(put: (text: string, back: number) => boolean): void {
+    this.put = put;
+  }
+
+  /** `back`: characters the caret goes back from the end. `false`: no formula is being typed. */
+  insert(text: string, back: number): boolean {
+    return this.put(text, back);
+  }
+}

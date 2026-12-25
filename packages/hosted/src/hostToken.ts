@@ -19,6 +19,8 @@ export interface TokenKeeperOptions {
   session: HostedSession;
   messenger: Pick<WopiMessenger, 'send' | 'on'>;
   fetchImpl: FetchLike;
+  /** The server took a new token. */
+  onRenewed?: () => void;
   now?: () => number;
 }
 
@@ -86,6 +88,7 @@ export function keepHostToken(o: TokenKeeperOptions): TokenKeeper {
         // A later token overtook this one.
         if (disposed || mine !== generation) return;
         expiresAt = at;
+        o.onRenewed?.();
         // A host that keeps sending an old token is asked at the retry distance, not in a loop.
         if (at !== null && at - TOKEN_MARGIN_MS <= now()) wait(TOKEN_RETRY_MS);
         else schedule();

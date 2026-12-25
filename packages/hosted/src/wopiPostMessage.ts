@@ -46,14 +46,35 @@ export interface WopiMessenger {
   dispose(): void;
 }
 
+/**
+ * Remembers which origins said `Host_PostmessageReady` while the document still opens: a host page
+ * says it once, when the frame has loaded, and the session's origin is known only later.
+ */
+export function hostReadyWatch(self: MessageSource): (origin: string) => boolean {
+  const seen = new Set<string>();
+  self.addEventListener('message', (e) => {
+    if (seen.size > 8 || typeof e.data !== 'string' || !e.data.includes('Host_PostmessageReady'))
+      return;
+    try {
+      const m = JSON.parse(e.data) as { MessageId?: unknown } | null;
+      if (m?.MessageId === 'Host_PostmessageReady') seen.add(e.origin);
+    } catch {
+      // Not a WOPI message.
+    }
+  });
+  return (origin) => seen.has(origin);
+}
+
 /** Connects to the host page (`parent`) and listens on `self` for its messages. */
 export function wopiMessenger(
   settings: WopiPostMessage,
   parent: MessageTarget,
   self: MessageSource,
   now: () => number = Date.now,
+  /** The host page was ready before this call ({@link hostReadyWatch}). */
+  wasReady = false,
 ): WopiMessenger {
-  let ready = false;
+  let ready = wasReady;
   const queue: string[] = [];
   const handlers = new Map<string, Set<(values: Record<string, unknown>) => void>>();
   const post = (m: string) => parent.postMessage(m, settings.origin);

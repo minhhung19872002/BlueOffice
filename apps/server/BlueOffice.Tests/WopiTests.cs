@@ -601,6 +601,27 @@ public sealed class WopiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ASaveOfAUserWhoLostAccessIsReportedAndEndsTheSession()
+    {
+        var a = await OpenAsync();
+        await using var wa = await JoinAsync(a);
+        await wa.WaitEventAsync("welcome");
+        await CollabTests.Eventually(() => _wopi.Locks.ContainsKey("doc1"));
+        var before = _wopi.Files["doc1"];
+
+        _wopi.Revoked[FakeWopiHost.Token] = true;
+        await wa.SendAsync([0, 2, 1, 4]);
+        var c = SessionClient(a);
+        var r = await (await SaveAsync(c, a, "after")).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("failed", r.GetProperty("outcome").GetString());
+        Assert.Equal("no-access", r.GetProperty("reason").GetString());
+        Assert.Equal(before, _wopi.Files["doc1"]);
+
+        // Not at the next permission check: the session is gone when the answer arrives.
+        Assert.NotEqual(HttpStatusCode.OK, (await c.GetAsync(new Uri($"/api/sessions/{Sid(a)}", UriKind.Relative))).StatusCode);
+    }
+
+    [Fact]
     public async Task TheViewActionAndLegacyFilesOpenReadOnly()
     {
         Assert.Equal("view", (await OpenAsync(action: "view")).GetProperty("mode").GetString());

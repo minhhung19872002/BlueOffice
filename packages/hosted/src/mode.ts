@@ -1,4 +1,5 @@
 import type { CloseReason, CollabStatus } from '@blueoffice/collab';
+import type { SaveRefusal } from './session';
 
 /**
  * Editing mode of a hosted session. It starts from `SessionInfo.mode` and
@@ -71,9 +72,20 @@ export function parseMode(mode: unknown): SessionModeValue {
 export class HostedStatus {
   private status: CollabStatus | null = null;
   private ended: CloseReason | null = null;
+  private refused: SaveRefusal | null = null;
   private readonly listeners = new Set<() => void>();
-  get value(): { status: CollabStatus | null; ended: CloseReason | null } {
-    return { status: this.status, ended: this.ended };
+  get value(): {
+    status: CollabStatus | null;
+    ended: CloseReason | null;
+    /** The last save did not reach the host. */
+    refused: SaveRefusal | null;
+  } {
+    return { status: this.status, ended: this.ended, refused: this.refused };
+  }
+  setRefused(r: SaveRefusal | null): void {
+    if (r === this.refused) return;
+    this.refused = r;
+    this.listeners.forEach((l) => l());
   }
   setStatus(s: CollabStatus): void {
     this.status = s;

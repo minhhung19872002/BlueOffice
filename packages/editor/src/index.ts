@@ -165,7 +165,7 @@ export { fromBase64, toBase64 } from './clipboard/docPaste';
 export { CopyInFlight } from './clipboard/copyInFlight';
 export { pictureTabLabels, presetName, registerPictureCommands } from './pictureTools';
 // Shapes and pictures of BlueSheet have the same menus.
-export { ArtisticPanel, PictureSize } from './PictureFormat';
+export { ArtisticPanel, ObjectsSize, PictureSize } from './PictureFormat';
 export {
   PictureBorderPanel,
   PictureEffectsPanel,

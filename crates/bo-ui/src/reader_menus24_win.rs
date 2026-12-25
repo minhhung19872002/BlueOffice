@@ -656,9 +656,7 @@ impl ReaderWindow {
             _ => return None,
         };
         if !self.on24() && id == "menu.commentOptions" {
-            // Pop-up notes are shown by BlueReader only; BlueEditor has the properties of
-            // comments in its Format pane.
-            rows.retain(|r| r.0 != "sub24.popups");
+            // BlueEditor has the properties of comments in its Format pane.
             for r in rows.iter_mut().filter(|r| r.0 == "draw.props") {
                 *r = ("cmt8.props", r.1, r.2, false, false);
             }

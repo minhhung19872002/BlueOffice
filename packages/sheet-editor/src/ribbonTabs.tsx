@@ -21,6 +21,7 @@ import {
 import type { ReactNode } from 'react';
 import { AUTO_SUM_COMMANDS, AUTO_SUM_FUNCTIONS } from './autoSum';
 import { INSERTABLE } from './formControls';
+import { Names } from './NameList';
 import { FUNCTION_CATEGORIES, recentFunctions, type FunctionCategory } from './functionCategories';
 import { ScaleToFit, SheetOptions } from './pageControls';
 import { ThemeGallery } from './pageLooks';
@@ -241,6 +242,10 @@ export interface TabContext extends RibbonTools {
   /** The sheet has a background picture. */
   background: boolean;
   insertFunction: (name: string) => void;
+  insertName: (name: string) => void;
+  /** Cells in circular references. */
+  circular: readonly { sheet: number; row: number; col: number; label: string }[];
+  goToCell: (at: { sheet: number; row: number; col: number }) => void;
   /** Shapes ▾. */
   shapes: RibbonItem;
   /** WordArt ▾. */
@@ -429,6 +434,27 @@ function formulasTab(c: TabContext): RibbonTab {
       ],
     };
   };
+  const { host } = c;
+  const names = b.named('formulas.useInFormula');
+  const useInFormula: RibbonItem = {
+    ...names,
+    menuOnly: true,
+    enabled: c.hasWorkbook && host !== null,
+    ...(host
+      ? {
+          menuContent: (close: () => void) => (
+            <Names
+              host={host}
+              t={c.t}
+              onPick={(n) => {
+                close();
+                c.insertName(n);
+              }}
+            />
+          ),
+        }
+      : {}),
+  };
   const of = (id: string, k: FunctionCategory) => category(id, FUNCTION_CATEGORIES[k]);
   return {
     id: 'formulas',
@@ -451,6 +477,7 @@ function formulasTab(c: TabContext): RibbonTab {
         [
           b.big('formulas.nameManager'),
           b.named('formulas.defineName'),
+          useInFormula,
           b.named('formulas.createFromSelection'),
         ],
         { collapseFirst: true },
@@ -458,15 +485,39 @@ function formulasTab(c: TabContext): RibbonTab {
       b.group('formulaAudit', [
         b.named('formulas.tracePrecedents'),
         b.named('formulas.traceDependents'),
-        b.named('formulas.removeArrows'),
-        // Show formulas (Ctrl+`) also sits with the auditing tools.
+        b.named('formulas.removeArrows', {
+          menu: b.menu(
+            'formulas.removeArrows',
+            'formulas.removePrecedentArrows',
+            'formulas.removeDependentArrows',
+          ),
+        }),
+        // Show formulas (Ctrl+`) sits with the auditing tools.
         b.mini('view.showFormulas'),
-        b.mini('formulas.errorCheck'),
+        b.mini('formulas.errorCheck', {
+          menu: [
+            ...b.menu('formulas.errorCheck', 'formulas.traceError'),
+            ...c.circular.slice(0, 10).map((x) => ({
+              id: `formulas.circular.${x.label}`,
+              label: c.t('sheetRibbon.circular', { cell: x.label }),
+              enabled: true,
+              onSelect: () => c.goToCell(x),
+            })),
+          ],
+        }),
         b.mini('formulas.evaluate'),
         b.big('formulas.watch'),
       ]),
       b.group('calculation', [
-        b.big('formulas.calcOptions'),
+        b.drop(
+          b.big('formulas.calcOptions'),
+          b.menu(
+            'formulas.calcMode.auto',
+            'formulas.calcMode.autoNoTable',
+            'formulas.calcMode.manual',
+            'formulas.calcOptions',
+          ),
+        ),
         b.named('formulas.calcNow'),
         b.named('formulas.calcSheet'),
         b.named('formulas.calcFull'),
@@ -548,6 +599,7 @@ function dataTab(c: TabContext): RibbonTab {
               'data.groupCols',
               'data.autoOutline',
               'data.expandOutline',
+              'view.outlineSymbols',
             ),
           }),
           b.big('data.ungroup', {
@@ -588,7 +640,6 @@ function reviewTab(c: TabContext): RibbonTab {
           menu: b.menu('review.translate', 'review.translateCells', 'review.translateCellsInPlace'),
         }),
       ]),
-      b.group('changes', [b.big('review.versions')]),
       b.group('comments', [
         b.big('review.newComment'),
         b.big('review.deleteComment'),
@@ -605,9 +656,7 @@ function reviewTab(c: TabContext): RibbonTab {
           'review.protectWorkbook',
           c.structureLocked ? { label: t('sheetRibbon.unprotectWorkbook') } : undefined,
         ),
-        b.named('format.lockCell'),
-        b.named('review.savePassword'),
-        b.named('file.protect'),
+        b.big('review.allowEditRanges'),
       ]),
       b.group('speech', [b.big('review.readAloud')]),
       b.group('ai', [b.big('ai.pane')]),
@@ -637,12 +686,11 @@ function viewTab(c: TabContext): RibbonTab {
     id: 'view',
     label: c.t('ribbon.tabs.view'),
     groups: [
-      b.group('tempViews', [b.big('view.tempViews')]),
       b.group('workbookViews', [
         b.big('view.normal'),
         b.big('view.pageBreakPreview'),
         b.big('view.pageLayout'),
-        b.big('view.customViews'),
+        b.big('view.customViews', { menu: b.menu('view.customViews', 'view.tempViews') }),
       ]),
       b.group(
         'show',
@@ -651,8 +699,6 @@ function viewTab(c: TabContext): RibbonTab {
           b.named('view.gridlines', { checkbox: true }),
           b.named('view.showFormulaBar', { checkbox: true }),
           b.named('view.headings', { checkbox: true }),
-          b.named('view.showFormulas', { checkbox: true }),
-          b.named('view.outlineSymbols', { checkbox: true }),
         ],
         { threeRows: true },
       ),
@@ -684,10 +730,9 @@ function viewTab(c: TabContext): RibbonTab {
         { keepLarge: true },
       ),
       b.group('macros', [
-        b.big('script.viewMacros'),
-        b.mini('script.editor'),
-        b.mini('script.record'),
-        b.mini('script.convertVba'),
+        b.big('script.viewMacros', {
+          menu: b.menu('script.viewMacros', 'script.record', 'script.editor', 'script.convertVba'),
+        }),
       ]),
     ],
   };

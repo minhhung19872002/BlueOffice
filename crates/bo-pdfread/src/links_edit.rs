@@ -3,13 +3,12 @@
 //! - Link annotations (ISO 32000-1 §12.5.6.5 `Link`) going to a page (`/Dest`, §12.3.2.2
 //!   explicit destination `[page /XYZ left top null]`) or an address (`/A` URI action,
 //!   §12.6.4.7); web links found in the page text (`http://`, `https://`, `www.`, e-mail).
-//! - The document outline (§12.3.3): the whole tree is written again from a list of items,
-//!   so adding, renaming, deleting and reordering bookmarks are one undo step each.
+//! - The document outline (§12.3.3) is written by `outline27`.
 //! - Article threads (§12.4.3): `/Threads` in the catalog, beads linked `/N` `/V`, and the
 //!   page's `/B` array.
 use crate::annot::{nums, text_obj};
 use crate::interp::{apply, invert};
-use crate::{LinkTarget, OutlineItem, PdfDocument};
+use crate::{LinkTarget, PdfDocument};
 use lopdf::{Dictionary, Object, ObjectId, StringFormat};
 
 /// A link found in page text.
@@ -83,7 +82,7 @@ pub fn find_web_addresses(text: &str) -> Vec<(std::ops::Range<usize>, String)> {
 }
 
 impl PdfDocument {
-    fn root_id(&self) -> Result<ObjectId, String> {
+    pub(crate) fn root_id(&self) -> Result<ObjectId, String> {
         self.doc
             .trailer
             .get(b"Root")
@@ -116,7 +115,7 @@ impl PdfDocument {
         ]))
     }
 
-    fn set_target(&self, d: &mut Dictionary, target: &LinkTarget) -> Result<(), String> {
+    pub(crate) fn set_target(&self, d: &mut Dictionary, target: &LinkTarget) -> Result<(), String> {
         match target {
             LinkTarget::Page { index, top } => d.set("Dest", self.dest_array(*index, *top)?),
             LinkTarget::Uri(u) => {
@@ -356,91 +355,6 @@ impl PdfDocument {
         Ok(count)
     }
 
-    /// Replace the document outline with `items` (one undo step; empty removes it).
-    pub fn set_outline(&mut self, items: &[OutlineItem]) -> Result<(), String> {
-        let root = self.root_id()?;
-        self.begin("bookmarks");
-        let r = (|| {
-            if items.is_empty() {
-                self.touch(root);
-                if let Ok(c) = self.doc.get_dictionary_mut(root) {
-                    c.remove(b"Outlines");
-                }
-                return Ok(());
-            }
-            let top = self.add(Object::Dictionary(Dictionary::new()));
-            let (first, last, count) = self.write_items(items, top)?;
-            let mut d = Dictionary::new();
-            d.set("Type", Object::Name(b"Outlines".to_vec()));
-            d.set("First", Object::Reference(first));
-            d.set("Last", Object::Reference(last));
-            d.set("Count", count);
-            if let Ok(o) = self.doc.get_object_mut(top) {
-                *o = Object::Dictionary(d);
-            }
-            self.touch(root);
-            let c = self
-                .doc
-                .get_dictionary_mut(root)
-                .map_err(|e| e.to_string())?;
-            c.set("Outlines", Object::Reference(top));
-            Ok(())
-        })();
-        self.commit();
-        r
-    }
-
-    /// Write `items` as children of `parent`; returns first, last and the visible count.
-    fn write_items(
-        &mut self,
-        items: &[OutlineItem],
-        parent: ObjectId,
-    ) -> Result<(ObjectId, ObjectId, i64), String> {
-        let ids: Vec<ObjectId> = items
-            .iter()
-            .map(|_| self.add(Object::Dictionary(Dictionary::new())))
-            .collect();
-        let mut visible = 0_i64;
-        for (k, it) in items.iter().enumerate() {
-            let mut d = Dictionary::new();
-            d.set("Title", text_obj(&it.title));
-            d.set("Parent", Object::Reference(parent));
-            if k > 0 {
-                d.set("Prev", Object::Reference(ids[k - 1]));
-            }
-            if let Some(n) = ids.get(k + 1) {
-                d.set("Next", Object::Reference(*n));
-            }
-            if let Some(t) = &it.target {
-                match t {
-                    LinkTarget::Page { index, .. } if *index >= self.pages.len() => {}
-                    _ => self.set_target(&mut d, t)?,
-                }
-            }
-            visible += 1;
-            if !it.children.is_empty() {
-                let (f, l, c) = self.write_items(&it.children, ids[k])?;
-                d.set("First", Object::Reference(f));
-                d.set("Last", Object::Reference(l));
-                // Positive count: open, its visible descendants; negative: closed (§12.3.3).
-                let n = c.max(it.children.len() as i64);
-                if it.open {
-                    d.set("Count", n);
-                    visible += n;
-                } else {
-                    d.set("Count", -n);
-                }
-            }
-            if let Ok(o) = self.doc.get_object_mut(ids[k]) {
-                *o = Object::Dictionary(d);
-            }
-        }
-        let (Some(first), Some(last)) = (ids.first(), ids.last()) else {
-            return Err("no bookmarks".into());
-        };
-        Ok((*first, *last, visible))
-    }
-
     /// Add an article thread titled `title` through `beads` (page, rect in page points) in
     /// reading order (one undo step).
     pub fn add_article(&mut self, title: &str, beads: &[(usize, [f32; 4])]) -> Result<(), String> {
@@ -514,7 +428,7 @@ impl PdfDocument {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{standard_fonts, RenderOptions};
+    use crate::{standard_fonts, OutlineItem, RenderOptions};
 
     fn doc() -> PdfDocument {
         let objs = [
@@ -621,15 +535,14 @@ mod tests {
                         index: 1,
                         top: None,
                     }),
-                    open: false,
-                    children: Vec::new(),
+                    ..OutlineItem::default()
                 }],
+                ..OutlineItem::default()
             },
             OutlineItem {
                 title: "Web".into(),
                 target: Some(LinkTarget::Uri("https://example.com".into())),
-                open: false,
-                children: Vec::new(),
+                ..OutlineItem::default()
             },
         ];
         d.set_outline(&items).expect("outline");

@@ -74,6 +74,9 @@ pub(super) fn name(obj: &XmlElement) -> Option<&str> {
 
 /// Transform (§20.1.7.6 `xfrm`) of an object.
 pub(super) fn frame(obj: &XmlElement) -> Option<&XmlElement> {
+    if local(&obj.name) == "graphicFrame" {
+        return find(obj, "xfrm");
+    }
     elements(obj)
         .find(|e| matches!(local(&e.name), "spPr" | "grpSpPr"))
         .and_then(|p| find(p, "xfrm"))

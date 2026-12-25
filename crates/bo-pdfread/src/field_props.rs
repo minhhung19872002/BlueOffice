@@ -528,7 +528,7 @@ pub fn format_example(f: &FieldFormat) -> String {
     }
 }
 
-fn action_of(
+pub(crate) fn action_of(
     doc: &crate::store::Document,
     a: &Dictionary,
     pages: &[ObjectId],
@@ -567,7 +567,7 @@ fn action_of(
     })
 }
 
-fn action_dict(k: &FieldActionKind, pages: &[ObjectId]) -> Dictionary {
+pub(crate) fn action_dict(k: &FieldActionKind, pages: &[ObjectId]) -> Dictionary {
     let mut d = Dictionary::new();
     d.set("Type", Object::Name(b"Action".to_vec()));
     let mut s = |name: &[u8]| d.set("S", Object::Name(name.to_vec()));

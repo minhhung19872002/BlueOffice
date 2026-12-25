@@ -98,8 +98,11 @@ public enum SaveOutcome
     Failed,
 }
 
-/// <summary>Result of a save.</summary>
-public sealed record SaveResult(SaveOutcome Outcome, string? Version, string? Message);
+/// <summary>
+/// Result of a save. <paramref name="Reason"/> of a failed one: <c>token-expired</c>, <c>no-access</c> (the host answered
+/// 403 / 404 to the user) or <c>null</c>.
+/// </summary>
+public sealed record SaveResult(SaveOutcome Outcome, string? Version, string? Message, string? Reason = null);
 
 /// <summary>
 /// One collaborative document. Relays y-protocols messages between connections without interpreting Yjs updates,
@@ -597,13 +600,20 @@ public sealed class CollabRoom
             conn.AwaitingFullState = false;
         }
 
+        // The seeder publishes the file as it is on the host: opening a file is not an edit to save.
+        var unchanged = IsEmptyUpdate(payload)
+            || (syncType == YProtocol.SyncUpdate && conn.Id == _seederId && _log.TrueForAll(IsEmptyUpdate));
         _log.Add(payload);
         UpdateCount++;
-        Dirty = true;
-        Conflict = false;
-        LastChange = Now;
-        _editorsSinceSave.Add(conn.Session.User.Id);
-        _editorNames[conn.Session.User.Id] = conn.Session.User.Name;
+        if (!unchanged)
+        {
+            Dirty = true;
+            Conflict = false;
+            LastChange = Now;
+            _editorsSinceSave.Add(conn.Session.User.Id);
+            _editorNames[conn.Session.User.Id] = conn.Session.User.Name;
+        }
+
         Broadcast(YProtocol.EncodeSync(YProtocol.SyncUpdate, payload), except: conn);
         CollabMetrics.Updates.Add(1);
 
@@ -829,13 +839,14 @@ public sealed class CollabRoom
                 session.TokenRejected = true;
                 _svc.Logger.LogWarning("Save of {Room} failed: no editor has a valid host token", Key);
                 await WithGateAsync(() => Broadcast(new { type = "save-error", reason = "token-expired", message = e.Message }));
-                return new SaveResult(SaveOutcome.Failed, null, e.Message);
+                return new SaveResult(SaveOutcome.Failed, null, e.Message, "token-expired");
             }
             catch (HostException e)
             {
                 _svc.Logger.LogWarning("Save of {Room} failed: {Error}", Key, e.Message);
-                await WithGateAsync(() => Broadcast(new { type = "save-error", message = e.Message }));
-                return new SaveResult(SaveOutcome.Failed, null, e.Message);
+                var lost = e.StatusCode is 403 or 404 ? "no-access" : null;
+                await WithGateAsync(() => Broadcast(new { type = "save-error", reason = lost, message = e.Message }));
+                return new SaveResult(SaveOutcome.Failed, null, e.Message, lost);
             }
 
             var now = Now;
@@ -1120,6 +1131,9 @@ public sealed class CollabRoom
         var mode = s.Permissions.Mode;
         return mode == "edit" && LockConflict ? "view" : mode;
     }
+
+    /// <summary>A Yjs v1 update without structs and deletions.</summary>
+    private static bool IsEmptyUpdate(byte[] update) => update is [0, 0];
 
     private void ReassignSeeder()
     {

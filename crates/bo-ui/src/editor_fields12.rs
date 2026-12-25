@@ -59,6 +59,9 @@ pub(crate) enum Dlg12 {
     Into26,
     /// Rights-management servers are not set up.
     Rms,
+    /// Properties of the bookmark at a path, and a contents page (`editor_marks27`).
+    Bookmark27(Vec<usize>),
+    Contents27,
 }
 
 /// Field clipboard and new-field defaults (round 12).
@@ -753,6 +756,8 @@ impl EditorWindow {
                 self.refresh_selection12();
             }
             Dlg12::Into26 => self.into26_ok(f),
+            Dlg12::Bookmark27(path) => self.bookmark27_ok(f, path),
+            Dlg12::Contents27 => self.contents27_ok(f),
             Dlg12::Rms | Dlg12::ManageStamps => {}
             Dlg12::Stamp(dynamic) => self.create12_ok(f, *dynamic),
             Dlg12::Output => {

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { sizeCommands } from '../src/shapeTabs';
 import { cursorOf, dragChange, dragChanges, keyChange, turnAt, turnedChange } from '../src/shapes';
 
 const box = { x: 10, y: 20, w: 100, h: 50 };
@@ -18,6 +19,20 @@ describe('the frame of a picture or shape', () => {
     expect(dragChange(box, [1, 0], 20, 0, true)).toEqual({ by: [0, 0], size: [20, 0] });
   });
 
+  it('one side typed for several objects sizes each, charts too', () => {
+    const of = [
+      { kind: 'shapeGroup' as const, index: 2, rect: { x: 0, y: 0, w: 100, h: 50 } },
+      { kind: 'shapeGroup' as const, index: 3, rect: box, lockAspect: true },
+      { kind: 'chart' as const, index: 0, rect: { x: 9, y: 9, w: 260, h: 150 } },
+    ];
+    const done = { sheet: 1, by: [0, 0] };
+    expect(sizeCommands(1, of, 'w', 150)).toEqual([
+      { ...done, cmd: 'moveShape', index: 2, size: [50, 0] },
+      { ...done, cmd: 'moveShape', index: 3, size: [50, 25] },
+      { ...done, cmd: 'moveChartBy', index: 0, size: [-110, 0] },
+    ]);
+  });
+
   it('never turns inside out, and a flat line stays flat', () => {
     expect(dragChange(box, [1, 1], -500, -500, false).size).toEqual([-99, -49]);
     expect(dragChange({ ...box, h: 0 }, [1, 1], 10, 0, false).size).toEqual([10, 0]);
@@ -34,10 +49,10 @@ describe('the frame of a picture or shape', () => {
 
   it('sizes the other selected objects by as much of their own size', () => {
     const objects = [
-      { index: 4, rect: box, lockAspect: false },
-      { index: 7, rect: { x: 300, y: 20, w: 200, h: 25 }, lockAspect: false },
+      { id: 4, rect: box, lockAspect: false },
+      { id: 7, rect: { x: 300, y: 20, w: 200, h: 25 }, lockAspect: false },
     ];
-    const drag = { index: 4, dx: 10, dy: 10, shift: false };
+    const drag = { id: 4, dx: 10, dy: 10, shift: false };
     expect(dragChanges(objects, { ...drag, handle: [1, 1] })).toEqual([
       { by: [0, 0], size: [10, 10] },
       { by: [0, 0], size: [20, 5] },
@@ -57,8 +72,8 @@ describe('the frame of a picture or shape', () => {
         cy + x * Math.sin(a) + y * Math.cos(a),
       ] as const;
     };
-    const [c] = dragChanges([{ index: 0, rect: box, lockAspect: false, rotation: 30 }], {
-      index: 0,
+    const [c] = dragChanges([{ id: 0, rect: box, lockAspect: false, rotation: 30 }], {
+      id: 0,
       handle: [1, 1],
       dx: 12,
       dy: 7,

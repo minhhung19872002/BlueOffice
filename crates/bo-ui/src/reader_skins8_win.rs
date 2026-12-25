@@ -4,13 +4,11 @@
 //! measured greys; Light; Blue; Dark, round 9: the whole window painted through the dark
 //! skin's palette function, `dark9`).
 use super::{rounded, Look, ReaderRequest, ReaderWindow};
-use crate::reader_icons::{self, Ink};
 use crate::{Painter, TextStyle};
 use bo_render::Rgba;
 
 const TEXT: Rgba = Rgba(0x22, 0x22, 0x22, 255);
 const MUTED: Rgba = Rgba(0x70, 0x70, 0x70, 255);
-const GREY: Rgba = Rgba(0xC1, 0xC1, 0xC1, 255);
 const FRAME: Rgba = Rgba(199, 204, 217, 255);
 
 /// Skins: label key, palette (chrome, edge, canvas, nav, pressed, hover, strip); `None` for one
@@ -135,11 +133,10 @@ impl ReaderWindow {
         true
     }
 
-    /// Paint the Share or Skins page right of the File column.
+    /// Paint the Skins page right of the File column.
     pub(crate) fn paint_backstage8(
         &mut self,
         p: &mut dyn Painter,
-        page: &str,
         mx: f32,
         top: f32,
         hits: &mut Vec<([f32; 4], String)>,
@@ -150,78 +147,8 @@ impl ReaderWindow {
             size: s / 1.375 * sc,
             bold: false,
         };
-        let (title, item, small) = (style(26.0), style(17.0), style(14.0));
+        let (title, item) = (style(26.0), style(17.0));
         let ty = top + px(14.8);
-        let ink = Ink {
-            ink: Rgba(0x40, 0x40, 0x40, 255),
-            accent: self.theme.accent,
-        };
-        if page == "bs.share" {
-            p.text(&self.t("pdfShare.title"), mx - px(0.8), ty, title, MUTED);
-            let has_path = self.tabs.get(self.active).is_some_and(|t| t.path.is_some());
-            let has_doc = self.view().is_some();
-            let rows = [
-                (
-                    "bs.shareMail",
-                    "mail",
-                    "pdfShare.mail",
-                    "pdfShare.mailHint",
-                    has_doc,
-                ),
-                (
-                    "bs.shareCopy",
-                    "copy",
-                    "pdfShare.copy",
-                    "pdfShare.copyHint",
-                    has_path,
-                ),
-                (
-                    "bs.shareFolder",
-                    "open",
-                    "pdfShare.folder",
-                    "pdfShare.folderHint",
-                    has_path,
-                ),
-            ];
-            let mut y = top + px(85.6);
-            for (cmd, icon, key, hint, on) in rows {
-                let r = [mx - px(9.6), y, px(460.0), px(54.4)];
-                p.path(
-                    &rounded(r[0], r[1], r[2], r[3], px(3.2)),
-                    None,
-                    Some((FRAME, 1.0)),
-                );
-                let is = px(24.0);
-                let c = if on {
-                    ink
-                } else {
-                    Ink {
-                        ink: GREY,
-                        accent: GREY,
-                    }
-                };
-                reader_icons::draw(p, icon, r[0] + px(12.0), r[1] + (r[3] - is) / 2.0, is, c);
-                p.text(
-                    &self.t(key),
-                    r[0] + px(48.0),
-                    r[1] + px(7.0),
-                    item,
-                    if on { TEXT } else { GREY },
-                );
-                p.text(
-                    &self.t(hint),
-                    r[0] + px(48.0),
-                    r[1] + px(30.0),
-                    small,
-                    MUTED,
-                );
-                if on {
-                    hits.push((r, cmd.to_owned()));
-                }
-                y += px(64.0);
-            }
-            return;
-        }
         p.text(&self.t("pdfSkins.title"), mx - px(0.8), ty, title, MUTED);
         let mut x = mx - px(9.6);
         let y = top + px(85.6);

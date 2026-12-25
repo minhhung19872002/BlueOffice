@@ -2,11 +2,12 @@
 //! the mouse hits, moving and sizing them (ECMA-376 Part 1, §20.5.2 anchors).
 
 use super::cmd::Recalc;
-use super::shape_arrange::{frame_of, is_group, place_frame, turn};
+use super::shape_arrange::{frame_of, holds_chart, is_group, place_chart, place_frame, turn};
 use super::{drawing_cells, SheetEngine, ViewRequest};
 use crate::{EngineError, Result};
-use bo_model::sheet::{DrawingKind, SheetShapeGroup};
+use bo_model::sheet::{Chart, DrawingKind, SheetShapeGroup};
 use bo_sheet::geometry::{Rect, SheetGeometry};
+use bo_sheet::shapes::chart_box;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -113,6 +114,20 @@ fn outline(xml: &str) -> Outline {
     }
 }
 
+/// A chart with its anchor only.
+pub(super) fn anchor_of(c: &Chart) -> Chart {
+    Chart {
+        from: c.from,
+        from_off: c.from_off,
+        to: c.to,
+        to_off: c.to_off,
+        anchor: c.anchor,
+        pos: c.pos,
+        ext: c.ext,
+        ..Chart::default()
+    }
+}
+
 impl HitArea {
     pub(super) fn new(g: &SheetShapeGroup) -> HitArea {
         HitArea {
@@ -188,16 +203,21 @@ impl SheetEngine {
                 v["object"] = json!(object_kind(&g.grp_sp));
                 v["hidden"] = json!(g.hidden);
                 v["group"] = json!(is_group(&g.grp_sp));
+                // A chart does not turn, nor does a group with one.
+                v["turns"] = json!(!holds_chart(&g.grp_sp));
                 v["takesText"] = json!(super::shape_text_cmd::takes_text(&g.grp_sp));
                 // §20.1.2.2.31 picLocks, §20.1.2.2.34 spLocks: noChangeAspect.
                 let own = g.grp_sp.split("<xdr:spPr").next().unwrap_or_default();
                 v["lockAspect"] = json!(own.contains(" noChangeAspect=\"1\""));
             }
-            list.push((v, from, to));
+            let chart = (r.kind == DrawingKind::Chart)
+                .then(|| ws.charts.get(r.index).map(anchor_of))
+                .flatten();
+            list.push((v, from, to, chart));
             shapes.push(shape.map(HitArea::new));
         }
         let Some(view) = view else {
-            return Ok(list.into_iter().map(|(v, _, _)| v).collect());
+            return Ok(list.into_iter().map(|(v, ..)| v).collect());
         };
         let req = ViewRequest {
             sheet,
@@ -210,10 +230,12 @@ impl SheetEngine {
         Ok(list
             .into_iter()
             .zip(shapes)
-            .map(|((mut v, from, to), shape)| {
+            .map(|((mut v, from, to, chart), shape)| {
                 let b = if let Some(s) = &shape {
                     v["rotation"] = json!(f64::from(s.rot) / 60_000.0);
                     frame_of(&s.shape, s.rot, geom)
+                } else if let Some(c) = &chart {
+                    chart_box(c, geom)
                 } else {
                     let (x, y) = (geom.col_x(from.col), geom.row_y(from.row));
                     Rect {
@@ -230,6 +252,38 @@ impl SheetEngine {
                 v
             })
             .collect())
+    }
+
+    /// Moves chart `index` by `by` and changes its size by `size` points.
+    pub(super) fn move_chart_by(
+        &mut self,
+        sheet: usize,
+        index: usize,
+        by: [f64; 2],
+        size: [f64; 2],
+    ) -> Result<Value> {
+        if by.iter().chain(&size).any(|v| !v.is_finite()) {
+            return Err(EngineError::Sheet("bad distance".into()));
+        }
+        let c = (self.sheet(sheet)?.charts.get(index))
+            .filter(|c| c.in_group.is_none())
+            .map(anchor_of)
+            .ok_or_else(|| EngineError::Sheet("no such chart".into()))?;
+        let geom = self.geometry(sheet)?.clone();
+        let b = chart_box(&c, &geom);
+        let to = Rect {
+            x: (b.x + by[0]).max(0.0),
+            y: (b.y + by[1]).max(0.0),
+            w: (b.w + size[0]).max(1.0),
+            h: (b.h + size[1]).max(1.0),
+        };
+        if to == b {
+            return Ok(json!({ "changed": false }));
+        }
+        self.edit(sheet, Recalc::No, |wb, _| {
+            place_chart(wb, sheet, index, &geom, to)?;
+            Ok(json!({ "changed": true }))
+        })
     }
 
     /// Moves object `index` by `by` and changes its size by `size` points.

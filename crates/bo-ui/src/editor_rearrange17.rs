@@ -100,7 +100,7 @@ mod tests {
                 top: None,
             }),
             open: true,
-            children: Vec::new(),
+            ..OutlineItem::default()
         }
     }
 

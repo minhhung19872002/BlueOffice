@@ -7,11 +7,14 @@ use super::shape_xml::{self, attr, find, find_mut, local, set_attr};
 use super::shapes_copy::{last_id, new_key};
 use super::SheetEngine;
 use crate::{EngineError, Result};
-use bo_model::sheet::{CellRef, SheetShapeGroup};
+use bo_model::sheet::{
+    CellRef, Chart, ChartAnchor, ChartInGroup, ControlPlacement, SheetShapeGroup, Workbook,
+};
 use bo_model::slide::{XmlElement, XmlNode};
 use bo_pptx::diagram::turned_upright;
 use bo_sheet::geometry::{Rect, SheetGeometry};
-use bo_sheet::shapes::{place_shape, shape_box};
+use bo_sheet::shapes::{chart_box, markers_of, place_shape, rect_emu, shape_box};
+use bo_xlsx::chart_write::detach_chart;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -77,6 +80,66 @@ pub(super) fn turn(xml: &str) -> Turn {
         return Turn::default();
     }
     shape_xml::parse(xml).map_or_else(Turn::default, |e| turn_of(&e))
+}
+
+/// The objects a command is for: by their places in the sheet's lists.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct Picks<'a> {
+    /// Pictures, shapes and groups.
+    pub(super) shapes: &'a [usize],
+    pub(super) charts: &'a [usize],
+}
+
+/// An object that is moved, aligned or grouped.
+#[derive(Debug, Clone)]
+pub(super) enum Item {
+    Shape(SheetShapeGroup),
+    Chart(Box<Chart>),
+}
+
+impl Item {
+    fn z(&self) -> Option<i64> {
+        match self {
+            Item::Shape(g) => g.z,
+            Item::Chart(c) => c.z,
+        }
+    }
+}
+
+/// Puts chart `index` of `sheet` at `r` (points of the sheet).
+pub(super) fn place_chart(
+    wb: &mut Workbook,
+    sheet: usize,
+    index: usize,
+    geom: &SheetGeometry,
+    r: Rect,
+) -> Result<()> {
+    let (from, to) = markers_of(geom, r);
+    if bo_xlsx::chart_write::move_chart(wb, sheet, index, from, to, Some(rect_emu(r))) {
+        Ok(())
+    } else {
+        Err(bad("this chart cannot be moved"))
+    }
+}
+
+/// A free id for the frame of a chart in a group: its part, or a name no other one has.
+pub(super) fn chart_link(wb: &Workbook, chart: &Chart) -> String {
+    if !chart.part.is_empty() {
+        return chart.part.clone();
+    }
+    let used = |id: &str| {
+        (wb.sheets.iter().flat_map(|s| &s.charts))
+            .any(|c| c.in_group.as_ref().is_some_and(|g| g.id == id))
+    };
+    (1..=usize::MAX)
+        .map(|n| format!("#chart{n}"))
+        .find(|id| !used(id))
+        .unwrap_or_default()
+}
+
+/// Whether `xml` is a group with a chart in it: like a chart, it does not turn.
+pub(super) fn holds_chart(xml: &str) -> bool {
+    xml.contains("<xdr:graphicFrame")
 }
 
 fn swapped(r: Rect) -> Rect {
@@ -215,6 +278,17 @@ pub(super) fn read_box(x: &XmlElement, names: [&str; 2]) -> Option<Rect> {
 
 /// Writes box and turn into the transform of `obj`, which it gets when it has none.
 pub(super) fn set_frame(obj: &mut XmlElement, r: Rect, t: Turn) -> bool {
+    if local(&obj.name) == "graphicFrame" {
+        // §20.5.2.36 xfrm of the frame itself; it does not turn.
+        let Some(x) = find_mut(obj, "xfrm") else {
+            return false;
+        };
+        x.children = corner_and_size("a:", ["off", "ext"], r)
+            .into_iter()
+            .map(XmlNode::Element)
+            .collect();
+        return true;
+    }
     let group = local(&obj.name) == "grpSp";
     let Some(props) = find_mut(obj, if group { "grpSpPr" } else { "spPr" }) else {
         return false;
@@ -336,6 +410,45 @@ fn freed(obj: &XmlElement, frame: Rect) -> Vec<(XmlElement, Rect, Turn)> {
 }
 
 impl SheetEngine {
+    /// Objects `picks` with their turns and boxes before turning; `least` of them.
+    fn picked(
+        &mut self,
+        sheet: usize,
+        picks: Picks<'_>,
+        least: usize,
+    ) -> Result<Vec<(usize, Item, Turn, Rect)>> {
+        let mut charts = picks.charts.to_vec();
+        charts.sort_unstable();
+        charts.dedup();
+        let shapes = if picks.shapes.is_empty() {
+            Vec::new()
+        } else {
+            self.framed(sheet, picks.shapes, 1)?
+        };
+        if shapes.len() + charts.len() < least {
+            return Err(bad("too few objects"));
+        }
+        let ws = self.sheet(sheet)?;
+        let found: Option<Vec<_>> = (charts.iter())
+            .map(|&i| {
+                Some((
+                    i,
+                    ws.charts.get(i).filter(|c| c.in_group.is_none())?.clone(),
+                ))
+            })
+            .collect();
+        let found = found.ok_or_else(missing)?;
+        let geom = self.geometry(sheet)?;
+        let mut list: Vec<_> = (shapes.into_iter())
+            .map(|(i, g, t, r)| (i, Item::Shape(g), t, r))
+            .collect();
+        list.extend(found.into_iter().map(|(i, c)| {
+            let r = chart_box(&c, geom);
+            (i, Item::Chart(Box::new(c)), Turn::default(), r)
+        }));
+        Ok(list)
+    }
+
     /// Objects `indexes` with their turns and boxes before turning.
     fn framed(
         &mut self,
@@ -369,31 +482,33 @@ impl SheetEngine {
     pub(super) fn align_shapes(
         &mut self,
         sheet: usize,
-        indexes: &[usize],
+        picks: Picks<'_>,
         how: ShapeAlign,
     ) -> Result<Value> {
         let gaps = matches!(how, ShapeAlign::DistributeH | ShapeAlign::DistributeV);
-        let mut list = self.framed(sheet, indexes, if gaps { 3 } else { 2 })?;
+        let mut list = self.picked(sheet, picks, if gaps { 3 } else { 2 })?;
         let boxes: Vec<Rect> = list.iter().map(|(_, _, t, r)| bounds(*r, t.rot)).collect();
         let moves = aligned(&boxes, how);
         if moves.iter().all(|(x, y)| x.abs() < 0.01 && y.abs() < 0.01) {
             return Ok(json!({ "changed": false }));
         }
-        let geom = self.geometry(sheet)?;
-        for ((_, g, t, r), (dx, dy)) in list.iter_mut().zip(moves) {
-            let to = Rect {
-                x: r.x + dx,
-                y: r.y + dy,
-                ..*r
-            };
-            place_frame(g, t.rot, geom, to);
+        let geom = self.geometry(sheet)?.clone();
+        for ((.., r), (dx, dy)) in list.iter_mut().zip(moves) {
+            r.x += dx;
+            r.y += dy;
         }
         self.edit(sheet, Recalc::No, |wb, _| {
-            for (i, g, ..) in list {
-                *wb.sheets[sheet]
-                    .shape_groups
-                    .get_mut(i)
-                    .ok_or_else(missing)? = g;
+            for (i, item, t, r) in list {
+                match item {
+                    Item::Shape(mut g) => {
+                        place_frame(&mut g, t.rot, &geom, r);
+                        *wb.sheets[sheet]
+                            .shape_groups
+                            .get_mut(i)
+                            .ok_or_else(missing)? = g;
+                    }
+                    Item::Chart(_) => place_chart(wb, sheet, i, &geom, r)?,
+                }
             }
             Ok(json!({ "changed": true }))
         })
@@ -412,6 +527,9 @@ impl SheetEngine {
             return Err(bad("bad angle"));
         }
         let mut list = self.framed(sheet, indexes, 1)?;
+        if list.iter().any(|(_, g, ..)| holds_chart(&g.grp_sp)) {
+            return Err(bad("a chart cannot be turned"));
+        }
         #[allow(clippy::cast_possible_truncation)]
         let units = |deg: f64| ((deg.rem_euclid(360.0) * 60_000.0).round() as i32) % FULL;
         let geom = self.geometry(sheet)?;
@@ -449,23 +567,44 @@ impl SheetEngine {
     }
 
     /// Makes one group of objects: `{ indexes: [group] }`.
-    pub(super) fn group_shapes(&mut self, sheet: usize, indexes: &[usize]) -> Result<Value> {
-        let mut list = self.framed(sheet, indexes, 2)?;
+    pub(super) fn group_shapes(&mut self, sheet: usize, picks: Picks<'_>) -> Result<Value> {
+        let mut list = self.picked(sheet, picks, 2)?;
         // Back to front.
-        list.sort_by_key(|(i, g, ..)| (g.z.is_none(), g.z, *i));
+        list.sort_by_key(|(i, o, ..)| (o.z().is_none(), o.z(), *i));
+        let ex = |c: &Chart| c.plots.first().is_some_and(|p| p.kind.is_ex());
+        if (list.iter()).any(|(_, o, ..)| matches!(o, Item::Chart(c) if ex(c))) {
+            return Err(bad("this type of chart cannot be grouped"));
+        }
         let frame = union(&list.iter().map(|(.., r)| *r).collect::<Vec<_>>());
         let geom = self.geometry(sheet)?.clone();
         self.edit(sheet, Recalc::No, |wb, _| {
             let id = last_id(&wb.sheets[sheet].shape_groups) + 1;
             let mut children = Vec::new();
             let mut images: Vec<(String, Vec<u8>)> = Vec::new();
-            for (_, g, t, r) in &list {
-                let mut e = shape_xml::parse(&g.grp_sp).ok_or_else(missing)?;
+            for (n, (i, item, t, r)) in list.iter().enumerate() {
+                let (xml, own): (_, &[_]) = match item {
+                    Item::Shape(g) => (g.grp_sp.clone(), &g.images),
+                    Item::Chart(c) => {
+                        let link = chart_link(wb, c);
+                        // Its number in the group: the id of the group itself is the highest.
+                        let k = (id as usize + 1 + n).to_string();
+                        let name = format!("Chart {}", i + 1);
+                        let props = [("id", k.as_str()), ("name", name.as_str())];
+                        let own = &mut wb.sheets[sheet].charts[*i];
+                        own.in_group = Some(ChartInGroup {
+                            id: link.clone(),
+                            ..ChartInGroup::default()
+                        });
+                        let xml = bo_xlsx::group::chart_frame(&link, &props, "<xdr:xfrm/>");
+                        (xml, &[])
+                    }
+                };
+                let mut e = shape_xml::parse(&xml).ok_or_else(missing)?;
                 if !set_frame(&mut e, *r, *t) {
                     return Err(bad("the object cannot be grouped"));
                 }
                 children.push(e);
-                for i in &g.images {
+                for i in own {
                     if !images.contains(i) {
                         images.push(i.clone());
                     }
@@ -493,26 +632,43 @@ impl SheetEngine {
             parts.append(&mut children);
             let mut group = SheetShapeGroup {
                 to: Some(CellRef::default()),
-                placement: list
-                    .first()
-                    .map(|(_, g, ..)| g.placement)
-                    .unwrap_or_default(),
+                placement: (list.iter())
+                    .find_map(|(_, o, ..)| match o {
+                        Item::Shape(g) => Some(g.placement),
+                        Item::Chart(_) => None,
+                    })
+                    .unwrap_or(ControlPlacement::MoveAndSize),
                 key: new_key(wb),
                 grp_sp: shape_xml::to_text(&element("xdr:grpSp", &[], parts)),
                 images,
                 ..SheetShapeGroup::default()
             };
             place_shape(&mut group, &geom, frame);
-            let mut gone: Vec<usize> = list.iter().map(|(i, ..)| *i).collect();
+            let mut gone = Vec::new();
+            for (i, o, ..) in &list {
+                match o {
+                    Item::Shape(_) => gone.push(*i),
+                    // Its anchor goes, the chart stays in its place in the list.
+                    Item::Chart(_) => {
+                        let charts = &mut wb.sheets[sheet].charts;
+                        let at = charts.get_mut(*i).and_then(|c| c.in_group.take());
+                        let mut c = detach_chart(wb, sheet, *i).ok_or_else(missing)?;
+                        c.in_group = at;
+                        wb.sheets[sheet].charts.insert(*i, c);
+                    }
+                }
+            }
             gone.sort_unstable();
             for i in gone.into_iter().rev() {
-                if !bo_xlsx::group::remove_shape(wb, sheet, i) {
+                if !bo_xlsx::group::take_shape(wb, sheet, i) {
                     return Err(missing());
                 }
             }
-            let shapes = &mut wb.sheets[sheet].shape_groups;
-            shapes.push(group);
-            Ok(json!({ "indexes": [shapes.len() - 1] }))
+            let ws = &mut wb.sheets[sheet];
+            let key = group.key.clone();
+            ws.shape_groups.push(group);
+            bo_xlsx::group::link_charts(ws, &key);
+            Ok(json!({ "indexes": [ws.shape_groups.len() - 1] }))
         })
     }
 
@@ -526,9 +682,15 @@ impl SheetEngine {
         let geom = self.geometry(sheet)?.clone();
         self.edit(sheet, Recalc::No, |wb, _| {
             let mut new = Vec::new();
+            let mut charts = Vec::new();
             for (i, g, _, r) in list.iter().rev() {
                 let e = shape_xml::parse(&g.grp_sp).ok_or_else(missing)?;
                 for (n, (mut child, b, t)) in freed(&e, *r).into_iter().enumerate() {
+                    if local(&child.name) == "graphicFrame" {
+                        let id = bo_xlsx::group::frame_chart(&shape_xml::to_text(&child));
+                        charts.push((id.ok_or_else(missing)?, g.key.clone(), b, g.z));
+                        continue;
+                    }
                     if !set_frame(&mut child, b, t) {
                         return Err(bad("the group cannot be taken apart"));
                     }
@@ -544,17 +706,36 @@ impl SheetEngine {
                     place_frame(&mut s, t.rot, &geom, b);
                     new.push(s);
                 }
-                if !bo_xlsx::group::remove_shape(wb, sheet, *i) {
+                if !bo_xlsx::group::take_shape(wb, sheet, *i) {
                     return Err(missing());
                 }
             }
+            let mut freed_charts = Vec::new();
+            for (id, key, b, z) in charts {
+                let own = |c: &Chart| {
+                    (c.in_group.as_ref()).is_some_and(|at| at.key == key && at.id == id)
+                };
+                let ws = &mut wb.sheets[sheet];
+                let Some(i) = ws.charts.iter().position(own) else {
+                    continue;
+                };
+                let c = &mut ws.charts[i];
+                (c.in_group, c.z) = (None, z);
+                (c.anchor, c.pos, c.ext) = (ChartAnchor::TwoCell, None, None);
+                place_chart(wb, sheet, i, &geom, b)?;
+                freed_charts.push(i);
+            }
+            freed_charts.sort_unstable();
             let first = wb.sheets[sheet].shape_groups.len();
             for mut s in new {
                 s.key = new_key(wb);
-                wb.sheets[sheet].shape_groups.push(s);
+                let key = s.key.clone();
+                let ws = &mut wb.sheets[sheet];
+                ws.shape_groups.push(s);
+                bo_xlsx::group::link_charts(ws, &key);
             }
             let last = wb.sheets[sheet].shape_groups.len();
-            Ok(json!({ "indexes": (first..last).collect::<Vec<_>>() }))
+            Ok(json!({ "indexes": (first..last).collect::<Vec<_>>(), "charts": freed_charts }))
         })
     }
 

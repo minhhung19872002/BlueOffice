@@ -170,6 +170,7 @@ public sealed class CollabTests : IDisposable
         await using var a = await ConnectAsync(sa);
         await using var b = await ConnectAsync(sb);
         await a.WaitEventAsync("welcome");
+        await a.SendAsync([0, 2, 1, 0x7F]); // The file as it is, published by the first editor: not an edit.
         await a.SendAsync([0, 2, 1, 5]);
         await b.WaitBinaryAsync([0, 2, 1, 5]);
 

@@ -30,7 +30,7 @@ impl Node {
         self.children.iter().find(|c| c.name == name)
     }
 
-    fn path(&self, names: &[&str]) -> Option<&Node> {
+    pub(crate) fn path(&self, names: &[&str]) -> Option<&Node> {
         names.iter().try_fold(self, |n, name| n.child(name))
     }
 
@@ -142,6 +142,8 @@ pub(crate) fn read_charts(pkg: &Package, sheet_part: &str, rels: &[Relationship]
             // §20.5.2.33 twoCellAnchor, §20.5.2.24 oneCellAnchor, §20.5.2.1 absoluteAnchor
             let from = anchor.child("from").map(anchor_cell).unwrap_or_default();
             let to = anchor.child("to").map(anchor_cell);
+            let offset = |n: &str| anchor.child(n).map(anchor_offset).unwrap_or_default();
+            let (from_off, to_off) = (offset("from"), offset("to"));
             let kind = match anchor.name.as_str() {
                 "oneCellAnchor" => ChartAnchor::OneCell,
                 "absoluteAnchor" => ChartAnchor::Absolute,
@@ -166,6 +168,7 @@ pub(crate) fn read_charts(pkg: &Package, sheet_part: &str, rels: &[Relationship]
                     if let Some(mut chart) = parse_chart_space(&cp.data, &part) {
                         chart.from = from;
                         chart.to = to;
+                        (chart.from_off, chart.to_off) = (from_off, to_off);
                         chart.anchor = kind;
                         if kind != ChartAnchor::TwoCell {
                             chart.pos = pos;
@@ -279,6 +282,17 @@ pub(crate) fn anchor_cell(n: &Node) -> CellRef {
             .unwrap_or(0)
     };
     CellRef::new(num("row"), num("col"))
+}
+
+/// `xdr:colOff`, `xdr:rowOff` of a marker, EMU.
+fn anchor_offset(n: &Node) -> (i64, i64) {
+    let num = |name: &str| {
+        n.child(name)
+            .and_then(|c| c.text.trim().parse::<i64>().ok())
+            .unwrap_or(0)
+            .max(0)
+    };
+    (num("colOff"), num("rowOff"))
 }
 
 /// Parse a `c:chartSpace` part (§21.2.2.29).

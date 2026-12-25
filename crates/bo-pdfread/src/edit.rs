@@ -115,6 +115,8 @@ pub(crate) struct EditState {
     pub group: bool,
     /// Embedded fallback fonts (serif?) by font object.
     pub embedded: HashMap<usize, ObjectId>,
+    /// Pages deleted since opening: a saved file does not carry them.
+    pub gone: HashSet<ObjectId>,
     /// Page contents swapped out by `hide_text`.
     pub hidden_text: Option<crate::convert::HiddenText>,
 }
@@ -139,13 +141,21 @@ pub(crate) fn inherited_raw(doc: &Document, page: ObjectId, key: &[u8]) -> Optio
     None
 }
 
-/// Map every object id of `doc` to `start..` and rewrite references (trailer included).
-fn renumber(doc: &mut Document, start: u32) -> HashMap<ObjectId, ObjectId> {
+/// Map every object id of `doc` to `start..` (but the ids in `fixed` to the ones given there)
+/// and rewrite references (trailer included).
+fn renumber(
+    doc: &mut Document,
+    start: u32,
+    fixed: &HashMap<ObjectId, ObjectId>,
+) -> HashMap<ObjectId, ObjectId> {
     let ids: Vec<ObjectId> = doc.objects.keys().copied().collect();
     let map: HashMap<ObjectId, ObjectId> = ids
         .iter()
         .enumerate()
-        .map(|(k, &id)| (id, (start + k as u32, 0)))
+        .map(|(k, id)| {
+            let new = fixed.get(id).copied().unwrap_or((start + k as u32, 0));
+            (*id, new)
+        })
         .collect();
     fn fix(o: &mut Object, map: &HashMap<ObjectId, ObjectId>) {
         match o {
@@ -468,8 +478,16 @@ impl PdfDocument {
         if order.len() == self.pages.len() {
             return Ok(());
         }
+        let gone: HashSet<ObjectId> = drop
+            .iter()
+            .filter_map(|&i| self.pages.get(i).map(|p| p.id))
+            .collect();
+        let places: Vec<usize> = drop.into_iter().filter(|i| *i < self.pages.len()).collect();
         self.begin("delete");
         self.set_page_order(&order)?;
+        self.forget_pages(&gone);
+        self.patch(|p| p.shift_labels(&places, 0, 0, order.len()));
+        self.edit.gone.extend(gone);
         self.commit();
         Ok(())
     }
@@ -650,19 +668,37 @@ impl PdfDocument {
         page.set("Contents", Object::Reference(content));
         let id = self.add(Object::Dictionary(page));
         let mut order = self.page_ids();
-        order.insert(at.min(order.len()), id);
+        let at = at.min(order.len());
+        let left = order.len();
+        order.insert(at, id);
         self.set_page_order(&order)?;
+        self.patch(|p| p.shift_labels(&[], at, 1, left));
         self.commit();
         Ok(())
     }
 
     /// Insert pages of another PDF (all, or the indices in `pick`) at index `at`; returns how
-    /// many pages were inserted. Its objects are copied in with new numbers.
+    /// many pages were inserted. Its objects are copied in with new numbers; form fields, tags
+    /// (into a tagged document) and named destinations of the pages come with them, under free
+    /// names.
     pub fn insert_pdf(
         &mut self,
         at: usize,
         bytes: &[u8],
         pick: Option<&[usize]>,
+    ) -> Result<usize, String> {
+        self.insert_over(at, bytes, pick, &[])
+    }
+
+    /// [`PdfDocument::insert_pdf`] in the place of the pages `over`: the first pages that come
+    /// in take their object numbers, so links, bookmarks and destinations to a replaced page
+    /// open the page that replaces it; pages of `over` without a successor go.
+    pub(crate) fn insert_over(
+        &mut self,
+        at: usize,
+        bytes: &[u8],
+        pick: Option<&[usize]>,
+        over: &[usize],
     ) -> Result<usize, String> {
         let start = bytes
             .windows(5)
@@ -693,6 +729,7 @@ impl PdfDocument {
             return Err("no pages to insert".into());
         }
         materialize(&mut other, &chosen);
+        let carrier = crate::pagerefs27::carrier(&mut other, &chosen, &self.doc);
         // Object streams and cross-reference streams of the source are not copied.
         other.objects.retain(|_, o| {
             !matches!(
@@ -700,29 +737,56 @@ impl PdfDocument {
                 Ok(b"ObjStm" | b"XRef" | b"Catalog" | b"Pages")
             )
         });
-        let map = renumber(&mut other, self.doc.max_id + 1);
+        let over_ids: Vec<ObjectId> = over
+            .iter()
+            .filter_map(|&i| self.pages.get(i).map(|p| p.id))
+            .collect();
+        let fixed: HashMap<ObjectId, ObjectId> = chosen
+            .iter()
+            .copied()
+            .zip(over_ids.iter().copied())
+            .collect();
+        let map = renumber(&mut other, self.doc.max_id + 1, &fixed);
+        let carried = map
+            .get(&carrier)
+            .and_then(|id| other.objects.remove(id))
+            .and_then(|o| o.as_dict().ok().cloned())
+            .unwrap_or_default();
         let new_pages: Vec<ObjectId> = chosen
             .iter()
             .filter_map(|id| map.get(id))
             .copied()
             .collect();
-        self.begin("insert");
+        self.begin(if over.is_empty() { "insert" } else { "replace" });
+        let gone: HashSet<ObjectId> = over_ids.iter().copied().collect();
+        if !gone.is_empty() {
+            self.forget_pages(&gone);
+        }
         for (id, o) in std::mem::take(&mut other.objects) {
-            if let Some(step) = self.edit.open.as_mut() {
-                step.seen.insert(id);
-                step.before.push((id, None));
-            }
-            self.changed.push(id);
+            self.touch(id);
             self.doc.objects.insert(id, o);
         }
         self.doc.max_id = self.doc.max_id.max(other.max_id);
         // Annotations of copied pages point at their page (`/P`); the parent is set below.
-        let mut order = self.page_ids();
-        let at = at.min(order.len());
-        for (k, id) in new_pages.iter().enumerate() {
-            order.insert(at + k, *id);
-        }
+        let own = self.page_ids();
+        let at = at.min(own.len());
+        let mut order: Vec<ObjectId> = Vec::with_capacity(own.len() + new_pages.len());
+        order.extend(own[..at].iter().filter(|p| !gone.contains(p)));
+        let place = order.len();
+        order.extend(&new_pages);
+        order.extend(own[at..].iter().filter(|p| !gone.contains(p)));
         self.set_page_order(&order)?;
+        // Replaced pages keep their labels; only the difference moves the ranges.
+        let same = over.len().min(new_pages.len());
+        let (last, extra) = (place + same, new_pages.len() - same);
+        let left = own.len() - (over.len() - same);
+        self.patch(|p| {
+            p.shift_labels(&over[same..], last, extra, left);
+            p.merge(&carried, &order, place + new_pages.len());
+        });
+        self.edit
+            .gone
+            .extend(gone.into_iter().filter(|p| !new_pages.contains(p)));
         self.commit();
         Ok(new_pages.len())
     }
@@ -758,11 +822,43 @@ impl PdfDocument {
                 .collect::<Vec<_>>(),
         );
         d.set("Count", ids.len() as i64);
-        // Outline entries and page labels refer to the full document.
+        // Outline entries, page labels and attached files belong to the full document.
         if let Ok(c) = doc.catalog_mut() {
             c.remove(b"Outlines");
             c.remove(b"PageLabels");
         }
+        let names = doc
+            .catalog()
+            .ok()
+            .and_then(|c| c.get(b"Names").ok())
+            .and_then(|o| o.as_reference().ok());
+        let names = match names {
+            Some(r) => doc.get_dictionary_mut(r).ok(),
+            None => doc
+                .catalog_mut()
+                .ok()
+                .and_then(|c| c.get_mut(b"Names").ok())
+                .and_then(|n| n.as_dict_mut().ok()),
+        };
+        if let Some(n) = names {
+            n.remove(b"EmbeddedFiles");
+        }
+        // Nothing of the other pages stays: fields, tags, or the pages themselves behind links.
+        let keep: HashSet<ObjectId> = ids.iter().copied().collect();
+        let gone: HashSet<ObjectId> = self
+            .pages
+            .iter()
+            .map(|p| p.id)
+            .chain(self.edit.gone.iter().copied())
+            .filter(|p| !keep.contains(p))
+            .collect();
+        let changed = {
+            let mut p = crate::pagerefs27::Patch::new(&doc);
+            p.forget(&gone);
+            p.finish()
+        };
+        crate::pagerefs27::apply(&mut doc, changed);
+        crate::pagerefs27::drop_pages(&mut doc, &gone);
         write_document(doc, opts, true).map(|w| w.0)
     }
 
@@ -798,7 +894,7 @@ impl PdfDocument {
     /// compressed, encrypted again with the original security handler when it was encrypted.
     /// Afterwards the returned bytes are the document's original.
     pub fn save_full(&mut self, opts: SaveOptions) -> Result<Vec<u8>, String> {
-        let (out, encrypt) = write_document(self.doc.clone(), opts, true)?;
+        let (out, encrypt) = write_document(self.clean_doc(), opts, true)?;
         // Later incremental saves name the encryption dictionary the file now has.
         if let Some((id, dict)) = encrypt {
             if let Ok(old) = self

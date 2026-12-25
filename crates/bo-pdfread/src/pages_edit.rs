@@ -114,9 +114,15 @@ impl PdfDocument {
         }
     }
 
-    /// Duplicate `pages`: each copy follows its page (its comments are copied too; form
-    /// fields stay on the original). Returns the indices of the copies.
+    /// Duplicate `pages`: each copy follows its page, with its comments, its tags and new form
+    /// fields under free names. Returns the indices of the copies.
     pub fn duplicate_pages(&mut self, pages: &[usize]) -> Result<Vec<usize>, String> {
+        self.copy_pages(pages, None)
+    }
+
+    /// Copy `pages` before page `to` (the page count: at the end), or each behind itself
+    /// without a place; one undo step. The copies' indices.
+    pub fn copy_pages(&mut self, pages: &[usize], to: Option<usize>) -> Result<Vec<usize>, String> {
         let mut sel: Vec<usize> = pages
             .iter()
             .copied()
@@ -140,33 +146,20 @@ impl PdfDocument {
                 .get_dictionary(src)
                 .map_err(|e| e.to_string())?
                 .clone();
+            // The copy gets its own below; it shows its own picture, not a stored one.
             d.remove(b"Annots");
-            d.remove(b"StructParents");
             if let Ok(c) = d.get(b"Contents").cloned() {
                 let c = self.copy_contents(&c);
                 d.set("Contents", c);
             }
             let id = self.add(Object::Dictionary(d));
-            let mut annots = Vec::new();
-            for a in self.annot_refs(src) {
-                let st = self.subtype(a);
-                if matches!(st.as_slice(), b"Widget" | b"Popup") {
-                    continue;
-                }
-                if let Ok(mut ad) = self.doc.get_dictionary(a).cloned() {
-                    ad.set("P", Object::Reference(id));
-                    ad.remove(b"Popup");
-                    ad.remove(b"IRT");
-                    annots.push(Object::Reference(self.add(Object::Dictionary(ad))));
-                }
-            }
-            if !annots.is_empty() {
-                if let Ok(d) = self.doc.get_dictionary_mut(id) {
-                    d.set("Annots", annots);
-                }
-            }
-            let at = i + k + 1;
+            let left = order.len();
+            let at = to.map_or(i + 1, |t| t.min(left - k)) + k;
             order.insert(at, id);
+            self.patch(|p| {
+                p.copy_page(src, id, &order);
+                p.shift_labels(&[], at, 1, left);
+            });
             out.push(at);
         }
         self.set_page_order(&order)?;
@@ -207,27 +200,7 @@ impl PdfDocument {
         sel.sort_unstable();
         sel.dedup();
         let first = *sel.first().ok_or("no pages")?;
-        self.begin_group("replace");
-        let r = (|| {
-            let n = self.insert_pdf(first, bytes, pick)?;
-            self.refresh_pages();
-            let old: Vec<usize> = sel.iter().map(|&i| i + n).collect();
-            let drop: std::collections::HashSet<usize> = old.into_iter().collect();
-            let order: Vec<ObjectId> = self
-                .pages
-                .iter()
-                .enumerate()
-                .filter(|(i, _)| !drop.contains(i))
-                .map(|(_, p)| p.id)
-                .collect();
-            self.set_page_order(&order)?;
-            Ok(n)
-        })();
-        self.end_group();
-        if r.is_err() {
-            self.refresh_pages();
-        }
-        r
+        self.insert_over(first, bytes, pick, &sel)
     }
 
     /// Merge another PDF page by page: this document's page 1, the other's page 1, page 2,

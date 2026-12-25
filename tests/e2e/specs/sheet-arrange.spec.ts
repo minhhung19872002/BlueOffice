@@ -69,6 +69,25 @@ test('the page title names the app in the interface language until a file is nam
   }
 });
 
+test('text that runs over beside a merged range is drawn as a full redraw draws it', async ({
+  page,
+}) => {
+  const errors = await open(page);
+  await goTo(page, 'A5:C6');
+  await command(page, 'format.mergeCenter').click();
+  await goTo(page, 'B4');
+  await page.keyboard.type('SAVEPROBE');
+  await page.keyboard.press('Enter');
+  const typed = await grid(page);
+  // Another size and back: everything is drawn again.
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: size.width - 40, height: size.height });
+  await expect.poll(() => grid(page)).not.toBe(typed);
+  await page.setViewportSize(size);
+  await expect.poll(() => grid(page)).toBe(typed);
+  expect(errors).toEqual([]);
+});
+
 test('Arrange: a chart goes behind the other one and comes back', async ({ page }) => {
   const errors = await open(page);
   await fill(page, SALES);

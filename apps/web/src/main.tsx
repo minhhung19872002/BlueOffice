@@ -15,10 +15,13 @@ import {
   serverBase,
   wantsChrome,
   keepHostToken,
+  hostReadyWatch,
   wopiMessenger,
   type TokenKeeper,
   RenameError,
+  SaveRefusedError,
   type DirtyState,
+  type HostedEditor,
   type FetchLike,
   type HostedApp,
   type HostedSession,
@@ -294,7 +297,7 @@ async function embed(platform: Platform): Promise<void> {
         dirty={h.dirty}
         onClose={(r) => void close(r)}
       >
-        <HostedBanner mode={h.mode} status={h.status} language={language} />
+        <HostedBanner mode={h.mode} status={h.status} language={language} file={h} />
         <Editor app={h.app} platform={h.platform} theme={theme} />
       </Framed>
     );
@@ -344,30 +347,44 @@ async function wopiEmbed(platform: Platform): Promise<void> {
     say(hostedText(language, 'wopiNoSession'));
     return;
   }
+  const hostReady = hostReadyWatch(window);
   let tokens: TokenKeeper | null = null;
   try {
-    const h = await openHosted({
+    const h: HostedEditor = await openHosted({
       platform,
       language,
       api,
       base: api || window.location.href,
       onSaveError: (e) => {
-        if (e instanceof Error && e.message === 'session.save 401') tokens?.ask();
+        if (e instanceof SaveRefusedError && e.reason === 'token-expired') tokens?.ask();
       },
       ref: { host: session.host ?? 'wopi', fileId: session.file.id, accessToken: '' },
       session,
       fetchImpl,
       onEnded: (r) => {
         if (r === 'reload') window.location.reload();
-        else if (r === 'revoked' || r === 'expired') say(hostedText(language, 'wopiEnded'));
+        // Edits that were not saved stay on the screen: the banner offers a copy of them.
+        else if ((r === 'revoked' || r === 'expired') && !h.dirty.dirty)
+          say(hostedText(language, 'wopiEnded'));
       },
     });
     // WOPI PostMessage (CheckFileInfo PostMessageOrigin): loaded, Close, Share, Versions, rename, first edit.
     const pm = session.postMessage ?? null;
-    const host = pm ? wopiMessenger(pm, window.parent, window) : null;
+    const host = pm
+      ? wopiMessenger(pm, window.parent, window, Date.now, hostReady(pm.origin))
+      : null;
     // A document open for longer than the host token lives gets a new one without a reload.
     if (host) {
-      tokens = keepHostToken({ api, session, messenger: host, fetchImpl });
+      tokens = keepHostToken({
+        api,
+        session,
+        messenger: host,
+        fetchImpl,
+        // The save the old token was refused for.
+        onRenewed: () => {
+          if (h.status.value.refused === 'token-expired') void h.command('save').catch(() => {});
+        },
+      });
       h.client?.on('control', (m) => {
         if (m.type === 'save-error' && m.reason === 'token-expired') tokens?.ask();
       });
@@ -411,7 +428,7 @@ async function wopiEmbed(platform: Platform): Promise<void> {
                   : {})}
               />
             )}
-            <HostedBanner mode={h.mode} status={h.status} language={language} />
+            <HostedBanner mode={h.mode} status={h.status} language={language} file={h} />
             <div style={{ flex: 1, minHeight: 0 }}>
               <Editor app={h.app} platform={h.platform} />
             </div>

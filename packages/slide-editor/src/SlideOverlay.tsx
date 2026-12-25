@@ -58,6 +58,8 @@ export interface TextEditing {
   selectAll?: boolean;
   /** What was typed before the editor was there: added at the caret, else at the end. */
   insert?: string;
+  /** Counts the openings: opened again, the text has a new caret place. */
+  opening?: number;
 }
 
 /** Width of the band along a frame that takes the shape instead of its text, points. */
@@ -556,6 +558,8 @@ export function SlideOverlay({
               await controller.run({ cmd: 'textSelect', id: hit, start: 0, end: 0 });
               const te = (await controller.run({ cmd: 'textHit', x: p.x, y: p.y }))?.textEdit;
               if (te) sel = own.double ? wordRange(te.text, te.start) : [te.start, te.end];
+              // A second press came meanwhile and closed the text again: it opens it.
+              if (pressing.current !== own) return;
             }
             own.double = null;
             opened.current = presses.current;
@@ -1202,7 +1206,7 @@ export function SlideOverlay({
       </svg>
       {editing && (
         <TextEditor
-          key={`${editing.id}/${editing.cell?.join(',') ?? ''}`}
+          key={`${editing.id}/${editing.cell?.join(',') ?? ''}/${editing.opening ?? 0}`}
           editing={editing}
           textEdit={textEdit}
           hitSeq={hitSeq}
@@ -1383,7 +1387,7 @@ function TextEditor({
         if (te && ref.current && !touched.current) ref.current.setSelectionRange(te.start, te.end);
       });
     }
-    // Runs once per edited shape (the component is keyed by the shape id).
+    // Runs once per opening (the component is keyed by the shape and the opening).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

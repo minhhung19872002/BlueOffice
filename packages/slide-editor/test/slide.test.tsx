@@ -451,6 +451,8 @@ async function pickFromMenu(id: string, command: string) {
 async function openDeck(p: Platform, label = 'Mở') {
   fireEvent.click(screen.getByText(label));
   await screen.findByDisplayValue('Ghi chú 1');
+  // The key handlers of that render are attached before a key is pressed.
+  await act(async () => {});
 }
 
 describe('BlueSlideEditor', () => {
@@ -1027,6 +1029,50 @@ describe('BlueSlideEditor', () => {
         expect.objectContaining({ cmd: 'setText', id: 7, text: '→Tiêu đề', merge: true }),
       ),
     );
+  });
+
+  it('a double-click whose second press overtakes the first one chooses the word', async () => {
+    const { p, engine, cmds } = fakePlatform();
+    const base = engine.slideCommand.getMockImplementation()!;
+    const all = { cx: 0, cy: 0, w: 4000, h: 4000, rot: 0 };
+    let release: (() => void) | null = null;
+    let held = false;
+    let open = false;
+    engine.slideCommand.mockImplementation(async (c: SlideCommand) => {
+      if (c.cmd === 'textSelect' && !held) {
+        held = true;
+        await new Promise<void>((done) => (release = done));
+      }
+      const r = await base(c);
+      // Selecting the shape closes its text: a point finds no caret then.
+      if (c.cmd === 'textSelect') open = true;
+      if (c.cmd === 'select') open = false;
+      if (c.cmd === 'textHit' && !open) return { ...r, textEdit: undefined };
+      // Time for an editor of the first press to be drawn.
+      if (c.cmd === 'textHit') await new Promise((done) => setTimeout(done, 50));
+      if (c.cmd !== 'shapeBoxes') return r;
+      const shape = { id: 7, rect: all, boxes: [all], text: all };
+      return { ...r, shapeBoxes: { tolerance: 3, shapes: [shape] } };
+    });
+    render(<BlueSlideEditor platform={p} language="vi-VN" />);
+    await openDeck(p);
+    const overlay = screen.getByTestId('slide-overlay');
+    const at = { button: 0, clientX: 10, clientY: 10, pointerId: 1 };
+    fireEvent.pointerMove(overlay, at);
+    await waitFor(() => expect(cmds()).toContainEqual({ cmd: 'shapeBoxes' }));
+    await act(async () => {});
+    fireEvent.pointerDown(overlay, at);
+    fireEvent.pointerUp(overlay, at);
+    await waitFor(() => expect(release).not.toBeNull());
+    // The second press comes before the first one has asked for its caret.
+    fireEvent.pointerDown(overlay, at);
+    fireEvent.pointerUp(overlay, at);
+    fireEvent.doubleClick(overlay, at);
+    await act(async () => release!());
+    await screen.findByTestId('slide-text-editor');
+    await act(() => new Promise((done) => setTimeout(done, 300)));
+    const ta = screen.getByTestId('slide-text-editor') as HTMLTextAreaElement;
+    expect(ta.value.slice(ta.selectionStart, ta.selectionEnd)).toBe('Tiêu');
   });
 
   it('edits notes, inserts shapes and adds slides', async () => {
@@ -1675,7 +1721,7 @@ describe('BlueSlideEditor transitions, effects, charts and pictures', () => {
   });
 
   it('inserts a chart from the dialog and edits the selected chart', async () => {
-    const { p, cmds } = fakePlatform();
+    const { p, cmds, saved } = fakePlatform();
     render(<BlueSlideEditor platform={p} language="vi-VN" />);
     await openDeck(p);
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'Chèn' }));
@@ -1717,11 +1763,15 @@ describe('BlueSlideEditor transitions, effects, charts and pictures', () => {
       );
     await waitFor(() => expect(cells()).toEqual(['false', 'false']));
     fireEvent.change(screen.getByTestId('chart-legend'), { target: { value: 'none' } });
+    // Ctrl+S from a cell saves with what the window holds, which OK does not send again.
+    fireEvent.keyDown(screen.getByTestId('chart-cell-0-0'), { key: 's', ctrlKey: true });
+    await waitFor(() => expect(saved).toHaveLength(1));
+    const set = () => cmds().filter((c) => c.cmd === 'setChart');
+    expect(set()).toHaveLength(2);
+    expect(set()[1]).toMatchObject({ legend: 'none' });
     fireEvent.click(screen.getByTestId('chart-data-ok'));
-    await waitFor(() =>
-      expect(cmds()).toContainEqual(expect.objectContaining({ cmd: 'setChart', legend: 'none' })),
-    );
     await waitFor(() => expect(cells()).toEqual(['true', 'true']));
+    expect(set()).toHaveLength(2);
   });
 
   it('offers chartex and volume stock charts in the chart dialog', async () => {

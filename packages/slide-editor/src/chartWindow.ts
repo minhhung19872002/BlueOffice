@@ -62,6 +62,14 @@ export class ChartWindows {
     if (changed) await this.ctrl.run({ cmd: 'setChart', id: now.chart, ...changed });
   }
 
+  /** What the open data window holds goes into its chart; the window stays as it is. */
+  async flush(): Promise<void> {
+    const initial = this.read?.();
+    await this.write();
+    if (!initial) return;
+    this.set((was) => (was?.mode === 'edit' ? { ...was, initial } : was));
+  }
+
   /** Opens a window about the selected chart. */
   async open(mode: ChartDialogMode = 'edit'): Promise<void> {
     await this.write();

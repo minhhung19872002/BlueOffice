@@ -193,8 +193,9 @@ test('scatter and combined charts, recent types, and the chart menu; saved', asy
   const box = (await page.getByTestId('selection-box').boundingBox())!;
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: 'right' });
   await expect(page.locator('[role="menu"]')).toContainText('Lưu thành mẫu');
-  await page.getByRole('menuitem', { name: 'Đổi kiểu biểu đồ…' }).click();
-  await expect(page.getByTestId('chart-kind')).toHaveAttribute('data-value', 'comboCustom');
+  await page.locator('[role="menu"]').getByText('Đổi loại biểu đồ').click();
+  // The last series on a second axis: that is the combination with a name of its own.
+  await expect(page.getByTestId('chart-kind')).toHaveAttribute('data-value', 'comboSecondary');
   await page.getByTestId('chart-group-scatter').check();
   await page.getByTestId('chart-kind-scatterLinesMarker').check();
   await page.getByTestId('chart-ok').click();

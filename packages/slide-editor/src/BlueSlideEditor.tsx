@@ -1834,6 +1834,7 @@ function SlideEditorInner({
     [chartWindows, fail],
   );
 
+  const openings = useRef(0);
   const startEdit = useCallback(
     (
       shape: SlideShapeInfo,
@@ -1862,8 +1863,10 @@ function SlideEditorInner({
       }
       if (!shape.editableText) return;
       editingRef.current = { id: shape.id, confirmed: false };
+      openings.current += 1;
       setEditing({
         id: shape.id,
+        opening: openings.current,
         text: shape.text ?? '',
         rect: shape.rect,
         size: edit?.format.size ?? 18,
@@ -2757,7 +2760,11 @@ function SlideEditorInner({
       id: 'file.save',
       shortcut: 'Ctrl+S',
       isEnabled: deck,
-      run: () => guard(() => saveDeck()),
+      run: () =>
+        guard(async () => {
+          await chartWindows.flush();
+          await saveDeck();
+        }),
     });
     reg.register({
       id: 'file.editTemplate',
@@ -4453,11 +4460,12 @@ function SlideEditorInner({
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) {
-        // In a number, a choice or a slider of a pane: Save; where nothing is typed, Undo too.
+        // In a number, a choice or a slider of a pane, and in a window beside the slide: Save;
+        // where nothing is typed, Undo too.
         const type = (target as HTMLInputElement).type;
         const works = /^(radio|checkbox|range)$/.test(type)
           ? ['file.save', 'edit.undo', 'edit.redo']
-          : type === 'number'
+          : type === 'number' || target.closest('[data-f6-region="window"]')
             ? ['file.save']
             : [];
         const id = e.ctrlKey || e.metaKey ? registry.match(e)?.id : undefined;

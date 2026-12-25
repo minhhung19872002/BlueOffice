@@ -368,10 +368,13 @@ impl EditorWindow {
         if matches!(input, Input::Key(..)) && self.r.typing_target16().is_some() {
             return false;
         }
+        // So do an open menu and the list of the command search, which lie over it.
+        if self.r.open_menu_id().is_some() || self.tools.search_on {
+            return false;
+        }
         let area = self.doc_area();
         match *input {
             Input::Press { x, y, count, .. } if inside(area, x, y) => {
-                self.r.close_menu();
                 let Some(p) = self.five.portfolio.as_ref() else {
                     return false;
                 };

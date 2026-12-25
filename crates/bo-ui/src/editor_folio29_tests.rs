@@ -238,3 +238,26 @@ fn the_buttons_of_the_tab_have_labels_of_one_or_two_lines() {
         assert!(!text.contains('\n'), "{id}: {text:?}");
     }
 }
+
+#[test]
+fn a_menu_over_the_list_takes_its_clicks() {
+    let mut w = open();
+    w.run("folio29.details", &Fixed);
+    frame(&mut w);
+    let r = w.r.control_rect("folio29.pane").expect("shown");
+    let click = |w: &mut EditorWindow, x: f32, y: f32| {
+        let (count, shift) = (1, false);
+        w.handle(Input::Press { x, y, count, shift }, &Fixed);
+        w.handle(Input::Release { x, y }, &Fixed);
+    };
+    click(&mut w, r[0] + r[2] / 2.0, r[1] + r[3] - 6.0);
+    assert!(w.r.open_menu_id().is_some(), "the menu of Preview Pane");
+    let before = view(&w).picked();
+    // A click beside the menu closes it and chooses nothing in the list.
+    let row = *view(&w).rows.last().expect("a line");
+    click(&mut w, row[0] + 60.0, row[1] + 5.0);
+    assert!(w.r.open_menu_id().is_none());
+    assert_eq!(view(&w).picked(), before);
+    click(&mut w, row[0] + 60.0, row[1] + 5.0);
+    assert_ne!(view(&w).picked(), before);
+}

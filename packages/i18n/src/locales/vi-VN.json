@@ -21601,6 +21601,7 @@
     "colOrder": "Thứ tự",
     "home": "Trang đầu",
     "previewPick": "Chọn một tệp để xem trước.",
-    "previewUnknown": "Không xem trước được loại tệp này."
+    "previewUnknown": "Không xem trước được loại tệp này.",
+    "aScanned": "Tối ưu tài liệu quét"
   }
 }

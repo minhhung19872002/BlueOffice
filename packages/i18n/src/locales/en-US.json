@@ -21601,6 +21601,7 @@
     "colOrder": "Order",
     "home": "Home",
     "previewPick": "Select a file to preview.",
-    "previewUnknown": "Preview of the current file type is not supported."
+    "previewUnknown": "Preview of the current file type is not supported.",
+    "aScanned": "Optimize Scanned Documents"
   }
 }

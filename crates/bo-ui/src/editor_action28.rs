@@ -319,6 +319,7 @@ impl EditorWindow {
                             "file.save",
                         ],
                     ),
+                    make("pdfRound29.aScanned", &["act29.scan", "file.save"]),
                     make(
                         "pdfRound28.aArchive",
                         &["org8.add.headerFooter", "file.reduceSize"],

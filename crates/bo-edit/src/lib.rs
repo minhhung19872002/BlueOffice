@@ -633,6 +633,8 @@ pub struct TableState {
     pub row_exact: bool,
     /// Default top / bottom cell margins in twips (§17.4.43 tblCellMar).
     pub cell_margin_v: (i32, i32),
+    /// Space between cells in twips (§17.4.44 tblCellSpacing; 0 = none).
+    pub cell_spacing: i32,
     /// Table borders (§17.4.39 tblBorders).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub borders: Option<Box<bo_model::Borders>>,
@@ -673,6 +675,9 @@ pub struct FormatState {
     pub subscript: bool,
     /// Font family, `None` when mixed or unknown.
     pub font: Option<String>,
+    /// The theme font it comes from: `+Body` or `+Headings`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub theme_font: Option<String>,
     /// Font size in half-points, `None` when mixed or unknown.
     pub size_half_points: Option<u32>,
     /// Text colour `RRGGBB`, `None` = automatic.
@@ -3850,11 +3855,28 @@ impl Session {
                 })
             }
             CharFormat::Font { name } => {
-                let n = name.clone();
+                // The theme's fonts (§17.18.96 ST_Theme) by the names of the Font dialog.
+                let theme = match name.as_str() {
+                    "+Body" => Some("minorHAnsi"),
+                    "+Headings" => Some("majorHAnsi"),
+                    _ => None,
+                };
+                // Without a font scheme the text keeps a real font beside the theme's name.
+                let n = match theme {
+                    None => Some(name.clone()),
+                    Some(t) if self.doc.theme_fonts.resolve(t).is_some() => None,
+                    Some(t) => Some(design::theme_font(&self.doc, t)),
+                };
                 Box::new(move |r| {
-                    r.font = Some(n.clone());
+                    r.font.clone_from(&n);
+                    r.font_h_ansi = None;
                     r.font_east_asia = None;
                     r.font_cs = None;
+                    // A font chosen replaces the theme font of the run too.
+                    r.theme_ascii = theme.map(str::to_owned);
+                    r.theme_h_ansi = theme.map(str::to_owned);
+                    r.theme_east_asia = None;
+                    r.theme_cs = None;
                 })
             }
             CharFormat::Size { half_points } => {
@@ -4310,6 +4332,10 @@ impl Session {
                 .and_then(|t| doc.theme_fonts.resolve(t))
                 .map(str::to_owned)
                 .or_else(|| r.font.clone()),
+            theme_font: r.theme_ascii.as_deref().map(|t| {
+                let heading = t.starts_with("major");
+                if heading { "+Headings" } else { "+Body" }.to_owned()
+            }),
             size_half_points: r.size.map(|s| s.0),
             color: r.color.map(Color::to_hex),
             highlight: r.highlight.map(Color::to_hex),

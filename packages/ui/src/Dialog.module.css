@@ -25,13 +25,39 @@
   font-size: 13px;
 }
 
+.titleBar {
+  display: flex;
+  align-items: flex-start;
+  cursor: default;
+  user-select: none;
+}
+
 .title {
+  flex: 1;
+  min-width: 0;
   margin: 0;
   padding: var(--bo-space-3, 12px) var(--bo-space-4, 16px) var(--bo-space-2, 8px);
   /* Dialog titles: 16px (type scale), display optical size of the OS font (ADR-0016). */
   font-family: var(--bo-font-display, inherit);
   font-size: var(--bo-font-size-16, 16px);
   font-weight: 600;
+}
+
+.close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+}
+
+.close:hover {
+  background: #c42b1c;
+  color: #fff;
 }
 
 .body {
@@ -47,6 +73,34 @@
   gap: 8px;
   padding: 10px 16px 14px;
   border-top: 1px solid var(--bo-border, #d7dde7);
+}
+
+/* Settings dialogs of the desktop: 12px text, a 30px title row, pages on a grey ground. */
+.content[data-dense] {
+  background: var(--bo-surface-2, #f3f3f3);
+  font-size: 12px;
+}
+
+.content[data-dense] .title {
+  padding: 7px 12px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 16px;
+}
+
+.content[data-dense] .close {
+  height: 30px;
+}
+
+.content[data-dense] .body {
+  gap: 0;
+  padding: 6px 12px 0;
+}
+
+.content[data-dense] .footer {
+  padding: 10px 12px 12px;
+  border-top: 0;
 }
 
 /* Motion tokens drop to 0ms under prefers-reduced-motion (tokens.css). */

@@ -70,6 +70,7 @@ import {
   MODEL3D_FILES,
 } from '@blueoffice/platform';
 import {
+  DialogButtonLabels,
   Dialog,
   Ribbon,
   ribbonLabels,
@@ -597,9 +598,16 @@ const plainName = (name: string) => name.replace(/\.[^.]+$/, '');
 
 export function BlueEditor(props: BlueEditorProps) {
   const [i18n] = useState(() => createI18n(props.language));
+  const [labels] = useState(() => () => ({
+    ok: i18n.t('dlg.ok'),
+    cancel: i18n.t('dlg.cancel'),
+    close: i18n.t('dlg.close'),
+  }));
   return (
     <I18nextProvider i18n={i18n}>
-      <EditorInner {...props} i18nInstance={i18n} />
+      <DialogButtonLabels value={labels}>
+        <EditorInner {...props} i18nInstance={i18n} />
+      </DialogButtonLabels>
     </I18nextProvider>
   );
 }

@@ -36,6 +36,8 @@ fn pick(e: &mut Engine) -> EditResult {
         .expect("ranges")
 }
 
+// The tests write their commands in place.
+#[allow(clippy::needless_pass_by_value)]
 fn run(e: &mut Engine, v: Value) -> EditResult {
     let r = e
         .command(serde_json::from_value(v.clone()).expect("command"))

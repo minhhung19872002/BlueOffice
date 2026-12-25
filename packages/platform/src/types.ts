@@ -287,6 +287,8 @@ export interface FormatState {
   superscript: boolean;
   subscript: boolean;
   font: string | null;
+  /** The theme font it comes from: `+Body` or `+Headings`. */
+  themeFont?: string;
   sizeHalfPoints: number | null;
   color: string | null;
   highlight: string | null;
@@ -384,6 +386,8 @@ export type PageSetupSpec = Omit<SectionState, 'index' | 'count' | 'titlePage' |
   gutter?: number;
   /** §17.6.23 vAlign. */
   vAlign?: 'top' | 'center' | 'both' | 'bottom';
+  /** §17.11.16 noEndnote: endnotes wait for the end of the next section. */
+  noEndnote?: boolean;
   /** §17.6.22 type: how the section starts. */
   start?: 'continuous' | 'nextColumn' | 'nextPage' | 'evenPage' | 'oddPage';
   /** §17.10.6 titlePg. */
@@ -437,6 +441,8 @@ export interface TableState {
   rowExact?: boolean;
   /** Default top / bottom cell margins in twips. */
   cellMarginV?: [number, number];
+  /** Space between cells in twips (0 = none). */
+  cellSpacing?: number;
   /** Alternative text (§17.4.62 tblCaption, §17.4.47 tblDescription). */
   caption?: string;
   description?: string;
@@ -577,6 +583,8 @@ export type TableEdit =
   | { kind: 'splitTable' }
   | { kind: 'cellMargins'; left: number; right: number }
   | { kind: 'cellMarginsVertical'; top: number; bottom: number }
+  /** Space between cells in twips (0: none). */
+  | { kind: 'cellSpacing'; twips: number }
   | { kind: 'indent'; twips: number }
   | { kind: 'allowRowBreak'; on: boolean }
   | { kind: 'rowHeightRule'; exact: boolean }
@@ -1454,7 +1462,10 @@ export interface PageLayoutState {
       | 'twoOnOne'
       | 'bookFold'
     >
-  >;
+  > & {
+    /** Absent: the endnotes are not printed at the end of sections. */
+    noEndnote?: boolean;
+  };
 }
 
 /** Pages showing the page borders (§17.18.63 ST_PageBorderDisplay). */
@@ -1470,6 +1481,8 @@ export interface PageBordersSpec {
   color?: string | null;
   /** Distance in points (0–31). */
   space?: number;
+  /** The distance of each edge (top, left, bottom, right) when they differ. */
+  spaces?: [number, number, number, number];
   /** Top, left, bottom, right. */
   sides?: [boolean, boolean, boolean, boolean];
   offsetFromPage?: boolean;
@@ -1503,7 +1516,13 @@ export interface WatermarkSpec {
 /** Design tab state (mirrors `bo_engine::design::DesignState`). */
 export interface DesignState {
   pageColor: string | null;
-  borders: (Required<PageBordersSpec> & { art: boolean }) | null;
+  /** Families of the theme fonts `+Headings` and `+Body`. */
+  headingFont?: string;
+  bodyFont?: string;
+  borders:
+    | (Required<Omit<PageBordersSpec, 'spaces'>> &
+        Pick<PageBordersSpec, 'spaces'> & { art: boolean })
+    | null;
   watermark: {
     text?: string;
     font?: string;

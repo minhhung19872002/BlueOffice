@@ -784,6 +784,29 @@ fn change_case_cycles_and_keeps_the_selection() {
 }
 
 #[test]
+fn a_font_and_a_theme_font_replace_each_other() {
+    let mut d = doc(&["one"]);
+    d.theme_fonts.major_latin = "Cambria".into();
+    let mut s = Session::new(d);
+    select(&mut s, (0, 0), (0, 3));
+    let font = |s: &mut Session, name: &str| {
+        let format = CharFormat::Font { name: name.into() };
+        s.format_text(&format).unwrap();
+        let f = s.format_state();
+        (f.font.unwrap(), f.theme_font)
+    };
+    assert_eq!(
+        font(&mut s, "+Headings"),
+        ("Cambria".into(), Some("+Headings".into()))
+    );
+    assert_eq!(font(&mut s, "Arial"), ("Arial".into(), None));
+    // No body font in the scheme: the document's own font.
+    let (body, theme) = font(&mut s, "+Body");
+    assert!(!body.is_empty() && body != "+Body");
+    assert_eq!(theme.as_deref(), Some("+Body"));
+}
+
+#[test]
 fn change_case_loses_no_letter() {
     // ß has no single capital: it stays, as on the reference.
     let mut s = Session::new(doc(&["straße"]));

@@ -136,6 +136,7 @@ import {
   type ScreenRecorder,
 } from '@blueoffice/platform';
 import {
+  DialogButtonLabels,
   CommentThreads,
   type MentionSubmit,
   Ribbon,
@@ -598,13 +599,20 @@ const FONTS = [
 
 export function BlueSlideEditor(props: BlueSlideEditorProps) {
   const [i18n] = useState(() => createI18n(props.language));
+  const [labels] = useState(() => () => ({
+    ok: i18n.t('dlg.ok'),
+    cancel: i18n.t('dlg.cancel'),
+    close: i18n.t('dlg.close'),
+  }));
   return (
     <I18nextProvider i18n={i18n}>
-      {props.audience ? (
-        <AudienceView platform={props.platform} channel={props.audience} />
-      ) : (
-        <SlideEditorInner {...props} />
-      )}
+      <DialogButtonLabels value={labels}>
+        {props.audience ? (
+          <AudienceView platform={props.platform} channel={props.audience} />
+        ) : (
+          <SlideEditorInner {...props} />
+        )}
+      </DialogButtonLabels>
     </I18nextProvider>
   );
 }

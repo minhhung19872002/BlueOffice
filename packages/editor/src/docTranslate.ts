@@ -46,6 +46,22 @@ export async function docSelectionText(run: Run): Promise<string> {
     .join('\n');
 }
 
+/** Text for the previews of the format dialogs: what is selected of the first paragraph, and that paragraph. */
+export async function previewTexts(run: Run): Promise<{ selected: string; paragraph: string }> {
+  const sel = (await run({ cmd: 'state' }))?.selection;
+  if (!sel) return { selected: '', paragraph: '' };
+  const { anchor, focus } = sel;
+  const [from, to] = before(focus, anchor) ? [focus, anchor] : [anchor, focus];
+  const r = await run({ cmd: 'speechText', from: from.p, to: from.p });
+  const text = r?.speech?.paras?.find((x) => x.p === from.p)?.text ?? '';
+  const end = to.p === from.p ? byteToUtf16(text, to.o) : text.length;
+  const clean = (s: string) => s.replace(OBJECT, '').trim().slice(0, 600);
+  return {
+    selected: clean(text.slice(byteToUtf16(text, from.o), end)),
+    paragraph: clean(text),
+  };
+}
+
 /** Types `text` after the selection. */
 export async function docInsertAfter(run: Run, text: string): Promise<void> {
   const state = await run({ cmd: 'state' });

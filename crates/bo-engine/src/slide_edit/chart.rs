@@ -799,10 +799,13 @@ fn switch_family(
 /// The look of a new chart on a slide, measured on the reference app: series in the theme's
 /// accents, 12 pt grey text under a larger title, light grey lines, narrow bars with a gap
 /// between them (§21.2.2.75 gapWidth, §21.2.2.131 overlap).
-fn first_look(c: &mut Chart) {
-    let (title, legend) = (c.title.clone(), c.legend.clone());
+pub(crate) fn first_look(c: &mut Chart, legend: Option<&str>) {
+    let (title, asked) = (c.title.clone(), c.legend.clone());
     bo_sheet::chart::insert_look(c, None);
-    (c.title, c.legend) = (title, legend);
+    c.title = title;
+    if legend.is_some() {
+        c.legend = asked;
+    }
     let f = &mut c.format;
     f.palette = (1..=6)
         .map(|n| bo_model::sheet::ChartColor::Scheme(format!("accent{n}")))
@@ -829,6 +832,23 @@ fn first_look(c: &mut Chart) {
     c.axes.val.major_tick = Some("none".into());
 }
 
+/// The look of a new chart in a document, measured on the reference app: the formatting a chart gets
+/// on a sheet ([`bo_sheet::chart::sheet_look`]: 9 pt grey text, 14 pt title, light grey lines, white
+/// area in a light grey frame). The title and a legend asked for (`legend`) stay.
+pub(crate) fn document_look(c: &mut Chart, legend: Option<&str>) {
+    let (title, asked) = (c.title.clone(), c.legend.clone());
+    bo_sheet::chart::insert_look(c, None);
+    c.title = title;
+    if legend.is_some() {
+        c.legend = asked;
+    }
+    bo_sheet::chart::sheet_look(c);
+    // §21.2.2.49 majorTickMark: the categories of an area chart have marks.
+    if c.plots.first().is_some_and(|p| p.kind == ChartKind::Area) {
+        c.axes.cat.major_tick = None;
+    }
+}
+
 /// Insert a chart on the current slide.
 pub fn cmd_insert_chart(tx: &mut Tx<'_>, sel: &mut SlideSel, spec: NewChart<'_>) -> R<()> {
     let rect = spec.rect;
@@ -843,7 +863,7 @@ pub fn cmd_insert_chart(tx: &mut Tx<'_>, sel: &mut SlideSel, spec: NewChart<'_>)
         &theme_accents(tx.pres),
     )?;
     if plain {
-        first_look(&mut c);
+        first_look(&mut c, spec.legend.as_deref());
     }
     let slide = sel.slide;
     let (sw, sh) = slide_size(tx.pres);

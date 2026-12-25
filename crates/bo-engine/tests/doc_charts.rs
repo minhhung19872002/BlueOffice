@@ -67,7 +67,7 @@ fn select_chart(e: &mut Engine) {
 }
 
 // source: ECMA-376 Part 1, §21.2.2.27 chart, §21.2.2.29 chartSpace, §21.2.2.63 externalData,
-// §20.4.2.8 inline; default size 15 × 9 cm = 5 400 000 × 3 240 000 EMU (360 000 EMU per cm).
+// §20.4.2.8 inline; default size 6 × 3.5 in = 5 486 400 × 3 200 400 EMU (measured).
 #[test]
 fn insert_edit_change_type_undo_and_save() {
     let mut e = engine();
@@ -82,8 +82,8 @@ fn insert_edit_change_type_undo_and_save() {
     assert_eq!(c["title"], "Doanh thu");
     assert_eq!(c["wrap"], "inline");
     assert_eq!(c["embedded"], true);
-    assert!((c["width"].as_f64().unwrap() - 5_400_000.0 / 12_700.0).abs() < 1e-6);
-    assert!((c["height"].as_f64().unwrap() - 3_240_000.0 / 12_700.0).abs() < 1e-6);
+    assert!((c["width"].as_f64().unwrap() - 5_486_400.0 / 12_700.0).abs() < 1e-6);
+    assert!((c["height"].as_f64().unwrap() - 3_200_400.0 / 12_700.0).abs() < 1e-6);
     assert_eq!(c["data"]["series"][1]["values"][2], 60.0);
     let doc = e.document().unwrap();
     assert!(doc.media.contains_key("/word/charts/chart1.xml"));
@@ -143,7 +143,7 @@ fn insert_edit_change_type_undo_and_save() {
     let main = part(&pkg, "/word/document.xml");
     assert!(main.contains(&format!("r:id=\"{}\"", rel.id)));
     assert!(main.contains("<wp:inline"));
-    assert!(main.contains(r#"<wp:extent cx="5400000" cy="3240000"/>"#));
+    assert!(main.contains(r#"<wp:extent cx="5486400" cy="3200400"/>"#));
     let chart_rels = pkg.relationships("/word/charts/chart1.xml").unwrap();
     assert_eq!(chart_rels.len(), 1);
     assert_eq!(chart_rels[0].rel_type, bo_model::ole::REL_PACKAGE);
@@ -512,4 +512,39 @@ fn doc_chart_page_snapshots() {
             insta::assert_snapshot!(format!("{name}-{}", i + 1), summary(&page.commands));
         }
     }
+}
+
+// source: a new chart of the reference app (saved .docx, black-box): 14 pt title and 9 pt text in
+// tx1 65 %, gridlines / category axis / frame in tx1 15 %, area in bg1, columns 219 % apart
+// overlapping -27 %, no tick marks but on the categories of an area chart.
+#[test]
+fn new_charts_have_the_reference_look() {
+    let xml = |kind: &str| {
+        let mut e = engine();
+        let r = run(
+            &mut e,
+            json!({"cmd": "insertChart", "kind": kind, "title": "T"}),
+        );
+        assert!(r["error"].is_null(), "{r}");
+        let pkg = Package::read(&e.save_docx().unwrap(), &Limits::default()).unwrap();
+        let part = pkg.part("/word/charts/chart1.xml").unwrap();
+        String::from_utf8(part.data.to_vec()).unwrap()
+    };
+    let column = xml("column");
+    for want in [
+        r#"sz="1400""#,
+        r#"sz="900""#,
+        r#"<c:gapWidth val="219"/>"#,
+        r#"<c:overlap val="-27"/>"#,
+        r#"<a:schemeClr val="bg1"/>"#,
+        r#"<a:lumMod val="65000"/>"#,
+        r#"<a:lumMod val="15000"/>"#,
+        r#"<c:legendPos val="b"/>"#,
+    ] {
+        assert!(column.contains(want), "{want}: {column}");
+    }
+    assert!(!column.contains(r#"<c:majorTickMark val="out"/>"#));
+    let area = xml("area");
+    assert_eq!(area.matches(r#"<c:majorTickMark val="out"/>"#).count(), 1);
+    assert!(xml("pie").contains(r#"<c:legendPos val="b"/>"#));
 }

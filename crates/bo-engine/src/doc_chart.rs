@@ -32,9 +32,9 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 const EMU_PT: f64 = 12_700.0;
-/// Default chart size: 15 × 9 cm (360 000 EMU per centimetre, DrawingML coordinates).
-const DEFAULT_CX: i64 = 15 * 360_000;
-const DEFAULT_CY: i64 = 9 * 360_000;
+/// Default chart size: 6 × 3.5 in, as measured on the reference (914 400 EMU per inch).
+const DEFAULT_CX: i64 = 6 * 914_400;
+const DEFAULT_CY: i64 = 7 * 457_200;
 
 /// Chart commands of BlueDoc (`cmd` = `insertChart` | `setChart` | `chartInfo` | `chartGallery`).
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -51,7 +51,7 @@ pub enum DocChartCommand {
         /// Category / series grid; absent = the sample grid.
         #[serde(default)]
         data: Option<ChartData>,
-        /// Legend `r` | `l` | `t` | `b` | `tr` | `none`; absent = bottom (right for pies).
+        /// Legend `r` | `l` | `t` | `b` | `tr` | `none`; absent = as in the reference (bottom; none for one series).
         #[serde(default)]
         legend: Option<String>,
         /// Chart template to format the new chart with.
@@ -60,10 +60,10 @@ pub enum DocChartCommand {
         /// Titles the template adds.
         #[serde(default)]
         texts: bo_sheet::chart_style::LayoutTexts,
-        /// Width in points (default 15 cm).
+        /// Width in points (default 6 in).
         #[serde(default)]
         width: Option<f64>,
-        /// Height in points (default 9 cm).
+        /// Height in points (default 3.5 in).
         #[serde(default)]
         height: Option<f64>,
         /// Text wrapping (see [`WRAPS`]); absent = inline.
@@ -445,7 +445,8 @@ impl crate::Engine {
                 height,
                 wrap,
             } => (|| {
-                let (c, d) = sc::new_chart(
+                let plain = template.is_none();
+                let (mut c, d) = sc::new_chart(
                     &kind,
                     title.clone(),
                     legend.as_deref(),
@@ -455,6 +456,9 @@ impl crate::Engine {
                     &accents,
                 )
                 .map_err(|e| e.to_string())?;
+                if plain {
+                    sc::document_look(&mut c, legend.as_deref());
+                }
                 let name = new_part(s.doc(), sc::is_ex(&c), &source_parts(s.doc()));
                 let parts = parts_of(&name, &c, &d)?;
                 let (cx, cy) = size(width, height, (DEFAULT_CX, DEFAULT_CY));

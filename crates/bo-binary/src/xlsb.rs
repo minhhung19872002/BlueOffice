@@ -13,7 +13,7 @@ use crate::sheet::{
 use crate::xls_formula::{builtin_name, formula_to_text_with, ptg_exp, Dialect, FormulaCtx};
 use crate::xlsb_look::{read_frame, read_styles, Look};
 use crate::{malformed, BinaryError, Result};
-use bo_model::sheet::SheetState;
+use bo_model::sheet::{CellRef, Comment, SheetState, TextRun};
 use bo_opc::{Limits, Package, Relationship, TargetMode};
 use std::collections::HashSet;
 
@@ -44,6 +44,9 @@ const BRT_ARR_FMLA: u32 = 426;
 const BRT_SHR_FMLA: u32 = 427;
 const BRT_CELL_R_STRING: u32 = 62;
 const BRT_BOOK_VIEW: u32 = 158;
+const BRT_COMMENT_AUTHOR: u32 = 632;
+const BRT_BEGIN_COMMENT: u32 = 635;
+const BRT_COMMENT_TEXT: u32 = 637;
 
 /// One BIFF12 record.
 #[derive(Debug, Clone, Copy)]
@@ -187,6 +190,7 @@ pub fn read_xlsb_package(pkg: &Package) -> Result<Workbook> {
         .unwrap_or_default();
     let look = read_styles(by_type("/styles").map_or(&[][..], |p| &p.data));
     wb.theme = by_type("/theme").map(|p| p.data.clone());
+    wb.persons = by_type("/person").map(|p| p.data.clone());
 
     let mut budget = Budget {
         cells: MAX_CELLS,
@@ -215,6 +219,18 @@ pub fn read_xlsb_package(pkg: &Package) -> Result<Workbook> {
             if let Some(r) = drawing {
                 let name = bo_opc::resolve_target(&part.name, &r.target);
                 ws.drawing = crate::xlsb_parts::drawing(pkg, &types, &name);
+            }
+            let related = |kind: &str| {
+                let of = |r: &&Relationship| {
+                    r.rel_type.ends_with(kind) && r.mode == TargetMode::Internal
+                };
+                let r = sheet_rels.iter().find(of)?;
+                pkg.part(&bo_opc::resolve_target(&part.name, &r.target))
+            };
+            if let Some(p) = related("/comments") {
+                ws.frame.comments = read_comments(&p.data, &look, &mut budget);
+                ws.note_boxes = related("/vmlDrawing").map(|p| p.data.clone());
+                ws.threads = related("/threadedComment").map(|p| p.data.clone());
             }
             if let Ok(cells) = parse_sheet(&part.data, &ctx, &sst, &look, &mut budget) {
                 ws.cells = cells;
@@ -254,7 +270,6 @@ fn lost_parts(rels: &[Relationship]) -> Vec<Lost> {
     for r in rels {
         let kind = r.rel_type.rsplit('/').next().unwrap_or_default();
         match kind {
-            "comments" | "threadedComment" => out.push(Lost::Notes),
             "pivotTable" => out.push(Lost::PivotTables),
             "table" => out.push(Lost::Tables),
             "control" | "ctrlProp" => out.push(Lost::Controls),
@@ -288,6 +303,58 @@ fn rich_str(d: &[u8], off: usize) -> Result<SharedText> {
         })
         .collect();
     Ok(SharedText { text, cuts })
+}
+
+/// The notes of a sheet: BrtCommentAuthor (§2.4.325), then of each note BrtBeginComment (author,
+/// the cell as an UncheckedRfX) and BrtCommentText (RichStr). A damaged one is left out.
+fn read_comments(b: &[u8], look: &Look, budget: &mut Budget) -> Vec<Comment> {
+    let mut authors: Vec<String> = Vec::new();
+    let mut out: Vec<Comment> = Vec::new();
+    let mut open: Option<(String, CellRef)> = None;
+    for Rec { typ, data: d } in records(b) {
+        match typ {
+            BRT_COMMENT_AUTHOR => {
+                let name = wide_string(d, 0).map(|s| s.0);
+                authors.push(name.unwrap_or_default());
+            }
+            BRT_BEGIN_COMMENT => {
+                let read = || -> Result<(String, CellRef)> {
+                    let author = authors.get(u32_at(d, 0)? as usize);
+                    let (row, col) = (u32_at(d, 4)?, u32_at(d, 12)?);
+                    if row >= 1_048_576 || col >= 16_384 {
+                        return Err(malformed("a note outside the sheet"));
+                    }
+                    Ok((author.cloned().unwrap_or_default(), CellRef::new(row, col)))
+                };
+                open = read().ok();
+            }
+            BRT_COMMENT_TEXT => {
+                let (Some((author, cell)), Ok(text)) = (open.take(), rich_str(d, 0)) else {
+                    continue;
+                };
+                let Some(left) = budget.cells.checked_sub(1) else {
+                    break;
+                };
+                budget.cells = left;
+                let font = |f| look.styles.fonts.get(usize::from(f));
+                let mut runs = text.runs(&mut budget.runs, font);
+                if runs.is_empty() {
+                    runs.push(TextRun {
+                        text: text.text,
+                        font: None,
+                    });
+                }
+                out.push(Comment {
+                    cell,
+                    author,
+                    text: runs,
+                    note: None,
+                });
+            }
+            _ => {}
+        }
+    }
+    out
 }
 
 /// BrtName as in the file.

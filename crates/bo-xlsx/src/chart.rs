@@ -539,7 +539,7 @@ fn axis_options(ax: &Node) -> bo_model::sheet::AxisOptions {
 
 /// Series options the writer derives from the chart format (line width, markers) are kept on a
 /// series only where they differ from it.
-fn normalise_series(c: &mut Chart) {
+pub fn normalise_series(c: &mut Chart) {
     let fmt = &c.format;
     for p in &mut c.plots {
         let line_like = matches!(

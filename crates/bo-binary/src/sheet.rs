@@ -3,6 +3,7 @@
 //! These are deliberately simple; mapping onto the BlueSheet model is done by
 //! the integration layer. How cells look is already in the terms of the model.
 
+use crate::xls_draw::Drawn;
 use bo_model::sheet::{OpaquePart, RawXml, Stylesheet, TextRun, Worksheet as Frame};
 use std::collections::BTreeSet;
 
@@ -23,8 +24,14 @@ pub struct Workbook {
     pub theme: Option<Vec<u8>>,
     /// Index of the sheet shown first.
     pub active: u32,
+    /// The part with the people of comments ([MS-XLSX]), when the file has one.
+    pub persons: Option<Vec<u8>>,
     /// `workbookProtection`.
     pub protection: Option<RawXml>,
+    /// Pictures of a `.xls`: the parts [`Object::Element`] names.
+    ///
+    /// [`Object::Element`]: crate::Object::Element
+    pub images: Vec<(String, Vec<u8>)>,
     /// What the file has and the readers leave out.
     pub lost: BTreeSet<Lost>,
 }
@@ -114,8 +121,14 @@ pub struct Worksheet {
     pub cells: Vec<Cell>,
     /// Notes of cells ([MS-XLS] §2.4.179 Note).
     pub notes: Vec<Note>,
+    /// The boxes of the notes of a `.xlsb`: its VML drawing. The notes are in `frame`.
+    pub note_boxes: Option<Vec<u8>>,
+    /// Comments with their answers of a `.xlsb`: the part of an `.xlsx`.
+    pub threads: Option<Vec<u8>>,
     /// Its drawing (the first part) with charts and pictures, as parts of an `.xlsx`.
     pub drawing: Vec<OpaquePart>,
+    /// Pictures, shapes and charts of a `.xls`, the lowest first.
+    pub drawn: Vec<Drawn>,
     /// Columns, rows, merged cells, view, links and page setup; no cells.
     pub frame: Frame,
 }

@@ -5,15 +5,15 @@
 //! one substream per sheet (§2.1.7.20.5) located through `BoundSheet8.lbPlyPos`.
 
 use crate::bytes::{f64_at, latin1, slice, u16_at, u32_at, u8_at, utf16};
-use crate::look::{cut_runs, SharedText, MAX_BLANKS, MAX_RUNS};
+use crate::look::{cut_runs, from_palette, SharedText, MAX_BLANKS, MAX_RUNS};
 use crate::protect::BookProtection;
 use crate::sheet::{
     error_text, rk_to_f64, Cell, CellValue, DefinedName, Lost, Note, NoteShape, Workbook, Worksheet,
 };
 use crate::xls_formula::{builtin_name, formula_to_text, ptg_exp, FormulaCtx};
 use crate::xls_look::{read_frame, Look, RawLook};
-use crate::{malformed, BinaryError, Cfb, Result};
-use bo_model::sheet::{CellRange, SheetState, TextRun};
+use crate::{malformed, xls_draw, BinaryError, Cfb, Result};
+use bo_model::sheet::{CellRange, SheetColor, SheetState, TextRun, INDEXED_COLORS};
 use std::collections::HashMap;
 
 /// Maximum number of cells read from one workbook (guards decompression-bomb style inputs).
@@ -53,6 +53,7 @@ const SHRFMLA: u16 = 0x04BC;
 const ARRAY: u16 = 0x0221;
 const NOTE: u16 = 0x001C;
 pub(crate) const OBJ: u16 = 0x005D;
+const MSO_DRAWING_GROUP: u16 = 0x00EB;
 const MSO_DRAWING: u16 = 0x00EC;
 const TXO: u16 = 0x01B6;
 
@@ -255,6 +256,8 @@ struct RawName {
 
 #[derive(Debug, Default)]
 struct Globals {
+    /// The records of MsoDrawingGroup in one piece.
+    drawings: Vec<u8>,
     guard: BookProtection,
     sheets: Vec<BoundSheet>,
     sst: Vec<SharedText>,
@@ -281,6 +284,7 @@ pub(crate) fn parse_workbook_stream(stream: &[u8]) -> Result<Workbook> {
     // Sheets that point at the same records must not make the work grow with their number.
     let mut bytes = stream.len().saturating_mul(4);
     let mut dxfs = Vec::new();
+    let mut gallery = xls_draw::gallery(&g.drawings);
     let mut filters = Vec::new();
     // Place of each sheet of the file among those that are kept.
     let mut kept: Vec<Option<u32>> = Vec::new();
@@ -321,6 +325,16 @@ pub(crate) fn parse_workbook_stream(stream: &[u8]) -> Result<Workbook> {
             filters.extend(filter.map(|f| (wb.sheets.len(), f)));
             crate::rules::at_home(&mut ws.frame.conditional_formats, &ws.name);
             wb.lost.extend(lost);
+            let colors = |c: &SheetColor| rgb_of(c, &g.look.palette);
+            ws.drawn = xls_draw::read(
+                stream,
+                pos,
+                &g.look,
+                &g.ctx,
+                &mut gallery,
+                &colors,
+                &mut wb.lost,
+            );
             // A damaged sheet substream yields an empty sheet rather than failing the book.
             if let Ok(cells) = parse_sheet(stream, pos, &g, &mut budget) {
                 ws.cells = cells;
@@ -370,6 +384,7 @@ pub(crate) fn parse_workbook_stream(stream: &[u8]) -> Result<Workbook> {
         }
     }
     wb.protection = g.guard.finish();
+    wb.images = gallery.images;
     wb.styles = g.look.styles;
     wb.styles.dxfs = dxfs;
     wb.theme = g.look.theme;
@@ -396,6 +411,20 @@ fn substream_len(stream: &[u8], pos: usize) -> usize {
         }
     }
     len
+}
+
+/// RGB of a colour of the palette or one of its own.
+fn rgb_of(c: &SheetColor, palette: &[SheetColor]) -> Option<u32> {
+    let c = from_palette(c.clone(), palette);
+    if let Some(rgb) = &c.rgb {
+        let digits = rgb.get(rgb.len().checked_sub(6)?..)?;
+        return u32::from_str_radix(digits, 16).ok();
+    }
+    match c.indexed? {
+        i @ 0..=63 => INDEXED_COLORS.get(i as usize).copied(),
+        65 => Some(0x00FF_FFFF),
+        _ => Some(0),
+    }
 }
 
 fn parse_globals(stream: &[u8]) -> Result<Globals> {
@@ -441,6 +470,13 @@ fn parse_globals(stream: &[u8]) -> Result<Globals> {
                     it.next();
                 }
                 g.sst = parse_sst(segs)?;
+            }
+            // §2.4.171 MsoDrawingGroup, in as many records as it needs
+            MSO_DRAWING_GROUP => {
+                g.drawings.extend_from_slice(d);
+                while let Some(next) = it.next_if(|r| r.typ == CONTINUE) {
+                    g.drawings.extend_from_slice(next.data);
+                }
             }
             // §2.4.126 Format
             FORMAT => {
@@ -611,7 +647,7 @@ fn read_notes(stream: &[u8], pos: usize, look: &Look) -> Vec<Note> {
 
 /// `text` cut at the §2.5.272 Run structures in `bytes`: the first character and the font of
 /// each piece, 8 bytes; the last structure only ends the list.
-fn note_runs(text: &str, bytes: &[u8], look: &Look) -> Vec<TextRun> {
+pub(crate) fn note_runs(text: &str, bytes: &[u8], look: &Look) -> Vec<TextRun> {
     let cuts = bytes.chunks_exact(8).map_while(|run| {
         let from = usize::from(u16_at(run, 0).ok()?);
         Some((from, look.font(u16_at(run, 2).ok()?).cloned()))
@@ -881,7 +917,7 @@ fn parse_sheet(stream: &[u8], pos: usize, g: &Globals, budget: &mut Budget) -> R
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use bo_model::sheet::{Font, SheetColor};
+    use bo_model::sheet::Font;
 
     /// Build one BIFF record.
     pub fn rec(typ: u16, data: &[u8]) -> Vec<u8> {

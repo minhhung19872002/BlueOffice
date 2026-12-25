@@ -539,6 +539,7 @@ dependencies = [
  "miniz_oxide 0.8.9",
  "png",
  "proptest",
+ "quick-xml",
  "thiserror 2.0.21",
  "zip",
 ]

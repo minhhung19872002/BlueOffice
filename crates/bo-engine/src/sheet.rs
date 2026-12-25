@@ -965,25 +965,7 @@ fn from_ods(src: &bo_odf::SpreadsheetDoc) -> Workbook {
         ws.print_titles = print::titles_text(&quoted, os.title_rows, os.title_cols);
         wb.sheets.push(ws);
     }
-    // Chart caches (series names, categories, values) from the cells.
-    for si in 0..wb.sheets.len() {
-        for ci in 0..wb.sheets[si].charts.len() {
-            for pi in 0..wb.sheets[si].charts[ci].plots.len() {
-                for k in 0..wb.sheets[si].charts[ci].plots[pi].series.len() {
-                    let (name, cats, vals) = bo_sheet::chart::series_data(
-                        &wb,
-                        si,
-                        &wb.sheets[si].charts[ci].plots[pi].series[k],
-                        &Locale::default(),
-                    );
-                    let s = &mut wb.sheets[si].charts[ci].plots[pi].series[k];
-                    s.name = name;
-                    s.categories = cats;
-                    s.values = vals;
-                }
-            }
-        }
-    }
+    chart_caches(&mut wb, true);
     pivots_from_ods(src, &mut wb);
     // Named ranges with a header row → tables; the rest with filter buttons → the AutoFilter
     // of their sheet (one per sheet).
@@ -2461,6 +2443,29 @@ fn charts_to_ods(wb: &Workbook, si: usize, sheet: &mut bo_odf::Sheet) {
             },
             series,
         });
+    }
+}
+
+/// Series names, categories and values of the charts from the cells; `all`: also of charts that
+/// have some.
+fn chart_caches(wb: &mut Workbook, all: bool) {
+    for si in 0..wb.sheets.len() {
+        for ci in 0..wb.sheets[si].charts.len() {
+            for pi in 0..wb.sheets[si].charts[ci].plots.len() {
+                for k in 0..wb.sheets[si].charts[ci].plots[pi].series.len() {
+                    let s = &wb.sheets[si].charts[ci].plots[pi].series[k];
+                    if !all && !s.values.is_empty() {
+                        continue;
+                    }
+                    let (name, cats, vals) =
+                        bo_sheet::chart::series_data(wb, si, s, &Locale::default());
+                    let s = &mut wb.sheets[si].charts[ci].plots[pi].series[k];
+                    s.name = name;
+                    s.categories = cats;
+                    s.values = vals;
+                }
+            }
+        }
     }
 }
 

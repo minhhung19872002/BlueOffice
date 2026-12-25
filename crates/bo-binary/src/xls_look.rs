@@ -881,20 +881,12 @@ impl Frame {
             }
             // §2.5.143 FtCmo: the kind of object after the first four bytes.
             OBJ if u16_at(d, 0)? == 0x15 => match u16_at(d, 4)? {
-                0x19 => {}
-                0x05 => {
-                    lost.insert(Lost::Charts);
-                }
-                0x08 => {
-                    lost.insert(Lost::Pictures);
-                }
                 0x14 => self.combo = true,
                 0x07 | 0x0B..=0x13 => {
                     lost.insert(Lost::Controls);
                 }
-                _ => {
-                    lost.insert(Lost::Shapes);
-                }
+                // Charts, pictures and shapes: see `xls_draw`.
+                _ => {}
             },
             _ => {}
         }

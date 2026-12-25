@@ -17,6 +17,7 @@
 //! error, never a panic. Compound files are opened with the `cfb` crate ([MS-CFB]).
 #![forbid(unsafe_code)]
 
+mod blip;
 mod bytes;
 #[cfg(test)]
 mod corpus_gen;
@@ -34,6 +35,8 @@ pub mod vba;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod vba_write;
 pub mod xls;
+mod xls_chart;
+mod xls_draw;
 pub mod xls_formula;
 mod xls_look;
 pub mod xlsb;
@@ -50,6 +53,7 @@ pub use vba::{
     has_macros, read_vba_from_file, read_vba_project, VbaModule, VbaModuleKind, VbaProject,
 };
 pub use xls::read_xls;
+pub use xls_draw::{Drawn, Object};
 pub use xlsb::{read_xlsb, read_xlsb_package};
 
 use std::io::{Cursor, Read};

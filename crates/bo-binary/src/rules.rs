@@ -3,8 +3,8 @@
 
 use crate::bytes::{f64_at, i32_at, slice, u16_at, u32_at, u8_at, utf16};
 use crate::look::{
-    edge, font_scheme, pattern_fill, pattern_name, protection, rgb, tint, twips, underline,
-    vertical_position, Align,
+    edge, font_scheme, pattern_name, protection, rgb, tint, twips, underline, vertical_position,
+    Align,
 };
 use crate::xls_formula::{formula_to_text_with, Dialect, FormulaCtx};
 use crate::Result;

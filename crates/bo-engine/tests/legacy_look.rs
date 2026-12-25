@@ -9,10 +9,16 @@ use bo_model::sheet::{
 };
 use std::fmt::Write as _;
 
-fn opened(name: &str) -> SheetEngine {
+const NOTHING: [&str; 0] = [];
+
+fn fixture(name: &str) -> Vec<u8> {
     let path = format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
+    std::fs::read(path).unwrap()
+}
+
+fn opened(name: &str) -> SheetEngine {
     let mut e = SheetEngine::new();
-    e.open(&std::fs::read(path).unwrap(), name).unwrap();
+    e.open(&fixture(name), name).unwrap();
     e
 }
 
@@ -533,13 +539,157 @@ fn an_xlsb_keeps_its_charts_and_pictures() {
     assert_eq!(after.opaque.parts.iter().filter(picture).count(), 1);
 }
 
+/// The elements of a shape one by one, without what depends on where it is in the file.
+fn elements(xml: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for piece in xml.split('<').skip(1) {
+        let (tag, text) = piece.split_once('>').unwrap_or((piece, ""));
+        let mut words: Vec<&str> = tag.trim_end_matches('/').split(' ').collect();
+        words.retain(|w| !w.starts_with("xmlns:") && !w.is_empty());
+        let place = ["a:off", "a:ext", "a:chOff", "a:chExt"].contains(&words[0]);
+        if words[0].starts_with('/') || place && tag.contains("=\"") && !tag.contains("uri") {
+            continue;
+        }
+        if words[0] == "xdr:cNvPr" {
+            words.retain(|w| !w.starts_with("id="));
+        }
+        out.push(format!("{}>{text}", words.join(" ")));
+    }
+    if xml.starts_with("<xdr:pic>") {
+        // Excel's own drawing file does not say what a picture has without being told.
+        out.retain(|l| l != "a:ln>" && l != "a:noFill>");
+        for l in &mut out {
+            *l = l.replace(" noChangeAspect=\"1\"", "");
+            // Of 65536 parts in an .xls: the last digit of 100000 is not in it.
+            if let Some(cut) = l.strip_prefix("a:srcRect") {
+                let tens = |w: &str| {
+                    let digits = w.trim_matches(|c: char| !c.is_ascii_digit());
+                    let v = digits.parse::<i64>().map(|v| (v + 5) / 10);
+                    v.map_or(w.to_owned(), |v| format!("{}{v}", &w[..1]))
+                };
+                *l = cut.split(' ').map(tens).collect::<Vec<_>>().join(" ");
+            }
+        }
+    }
+    out
+}
+
+/// The charts and shapes, without the exact offsets in their cells: an .xls has them in
+/// 1024ths of a column and 256ths of a row.
+fn drawn(wb: &Workbook) -> Vec<String> {
+    let mut out = Vec::new();
+    for ws in &wb.sheets {
+        for c in &ws.charts {
+            let mut c = c.clone();
+            c.part = String::new();
+            (c.from_off, c.to_off) = ((0, 0), (0, 0));
+            let name = c.z.unwrap_or_default();
+            let lines = format!("{c:#?}");
+            out.extend(lines.lines().map(|l| format!("chart {name}: {l}")));
+        }
+        for g in &ws.shape_groups {
+            let list = elements(&g.grp_sp);
+            let place = (g.from, g.to, g.placement, g.hidden);
+            let name = list.iter().find(|l| l.starts_with("xdr:cNvPr"));
+            out.push(format!("{name:?}: {place:?}"));
+            out.push(format!("{list:#?}"));
+        }
+    }
+    out
+}
+
+#[test]
+fn an_xls_keeps_its_charts_and_shapes() {
+    let xlsx = opened("draw.xlsx");
+    let want = xlsx.workbook().unwrap();
+    let mut e = opened("draw.xls");
+    let got = e.workbook().unwrap();
+    assert_eq!(e.info().unwrap().lost, NOTHING);
+    assert_eq!(differences(&drawn(want), &drawn(got)), "");
+    // The offsets: a column is as wide as a whole number of pixels only on one of the screens.
+    for (a, b) in want.sheets.iter().zip(&got.sheets) {
+        for (a, b) in a.shape_groups.iter().zip(&b.shape_groups) {
+            for (a, b) in [(a.from_off, b.from_off), (a.to_off, b.to_off)] {
+                let off = (a.0 - b.0).abs().max((a.1 - b.1).abs());
+                assert!(off <= 5 * 9525, "{a:?} {b:?}");
+            }
+        }
+    }
+    let before = drawn(got);
+    let saved = e.save("xlsx", 0).unwrap();
+    let mut back = SheetEngine::new();
+    back.open(&saved, "back.xlsx").unwrap();
+    assert_eq!(differences(&before, &drawn(back.workbook().unwrap())), "");
+}
+
+/// An .xls written before Excel had the newer format: only the older records say how its
+/// charts and shapes look.
+#[test]
+fn an_older_xls_keeps_its_charts_and_shapes() {
+    let mut data = fixture("draw.xls");
+    // ShapePropsStream, CrtMlFrt and CrtLayout12 become records nobody knows.
+    for id in [0xA4u8, 0x9E, 0x9D] {
+        // Records follow one another in the stream, header and first two bytes.
+        let at: Vec<usize> = (0..data.len() - 6)
+            .filter(|&k| data[k..k + 2] == [id, 8] && data[k + 4..k + 6] == [id, 8])
+            .collect();
+        assert!(!at.is_empty());
+        for k in at {
+            data[k + 1] = 0x7F;
+        }
+    }
+    let mut e = SheetEngine::new();
+    e.open(&data, "old.xls").unwrap();
+    let new = opened("draw.xlsx");
+    let new = new.workbook().unwrap();
+    let k = (new.sheets.iter().position(|s| !s.charts.is_empty())).unwrap();
+    let (ws, new) = (&e.workbook().unwrap().sheets[k], &new.sheets[k]);
+    let kinds = |ws: &bo_model::sheet::Worksheet| -> Vec<_> {
+        let of = |c: &bo_model::sheet::Chart| {
+            (c.plots[0].kind.clone(), c.legend.clone(), c.title.clone())
+        };
+        ws.charts.iter().map(of).collect()
+    };
+    assert_eq!(kinds(ws), kinds(new));
+    // The nearest colours of the palette stand for those of the newer format.
+    let first = &ws.charts[0];
+    assert!(first.plots[0].series.iter().all(|s| s.fill.is_some()));
+    assert!(!first.format.classic);
+}
+
+#[test]
+fn an_xlsb_keeps_its_notes_and_comments() {
+    let notes = |wb: &Workbook| -> Vec<String> {
+        let mut out = vec![format!("{:?}", wb.persons)];
+        for ws in &wb.sheets {
+            for c in &ws.comments {
+                let mut c = c.clone();
+                // The number of its shape in the file.
+                c.note.as_mut().unwrap().shape_id = 0;
+                out.push(format!("{}: {c:#?}", ws.name));
+            }
+            out.push(format!("{:#?}", ws.threaded_comments));
+        }
+        out
+    };
+    let want = notes(opened("notes.xlsx").workbook().unwrap());
+    assert!(want.len() > 4 && want[0].len() > 4);
+    let mut e = opened("notes.xlsb");
+    assert_eq!(e.info().unwrap().lost, NOTHING);
+    let got = notes(e.workbook().unwrap());
+    assert_eq!(differences(&want, &got), "");
+    let saved = e.save("xlsx", 0).unwrap();
+    let mut back = SheetEngine::new();
+    back.open(&saved, "back.xlsx").unwrap();
+    let after = notes(back.workbook().unwrap());
+    assert_eq!(differences(&got, &after), "");
+}
+
 #[test]
 fn what_is_not_read_is_told() {
-    const NOTHING: [&str; 0] = [];
-    let xls: &[_] = &["pictures", "charts", "shapes"];
-    for (ext, all) in [("xls", xls), ("xlsb", &NOTHING[..])] {
+    for ext in ["xls", "xlsb"] {
         let mut e = opened(&format!("parts.{ext}"));
-        assert_eq!(e.info().unwrap().lost, all, "{ext}");
+        assert_eq!(e.info().unwrap().lost, NOTHING, "{ext}");
         // The next workbook starts anew.
         e.new_workbook("new.xlsx").unwrap();
         assert_eq!(e.info().unwrap().lost, NOTHING);

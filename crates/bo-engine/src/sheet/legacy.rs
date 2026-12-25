@@ -1,10 +1,11 @@
 //! Workbooks of the binary formats ([MS-XLS], [MS-XLSB], read by `bo-binary`) → sheet model.
 
-use super::notes_cmd;
+use super::{chart_caches, notes_cmd};
 use bo_model::sheet::{
-    Cell, CellError, CellRef, CellValue, Comment, DefinedName, Formula, OpaquePart, OpaqueRel,
-    RawXml, TextRun, Workbook, Worksheet,
+    Cell, CellError, CellRef, CellValue, Chart, Comment, DefinedName, Formula, OpaquePart,
+    OpaqueRel, RawXml, SheetShapeGroup, TextRun, Workbook, Worksheet, DRAW_ORDER_STEP,
 };
+use bo_sheet::geometry::SheetGeometry;
 
 const REL_THEME: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme";
 const CT_THEME: &str = "application/vnd.openxmlformats-officedocument.theme+xml";
@@ -73,18 +74,20 @@ pub(super) fn from_legacy(src: bo_binary::Workbook) -> Workbook {
             }
         }
         let mut fonts = bo_text::FontManager::new();
-        let geom = bo_sheet::geometry::SheetGeometry::new(&ws, &wb.styles, &mut fonts);
-        ws.comments = (ls.notes.iter())
-            .map(|n| {
-                let cell = CellRef::new(n.row, n.col);
-                Comment {
-                    cell,
-                    author: n.author.clone(),
-                    text: notes_cmd::xls_runs(n),
-                    note: Some(notes_cmd::xls_box(n, cell, &geom)),
-                }
-            })
-            .collect();
+        let geom = SheetGeometry::new(&ws, &wb.styles, &mut fonts);
+        bo_xlsx::attach_notes(&mut ws, ls.note_boxes.as_deref(), ls.threads.as_deref());
+        ws.comments.extend(ls.notes.iter().map(|n| {
+            let cell = CellRef::new(n.row, n.col);
+            Comment {
+                cell,
+                author: n.author.clone(),
+                text: notes_cmd::xls_runs(n),
+                note: Some(notes_cmd::xls_box(n, cell, &geom)),
+            }
+        }));
+        for (k, d) in ls.drawn.into_iter().enumerate() {
+            draw(&mut ws, d, (i, k), &src.images, &geom);
+        }
         ws.comments.sort_by_key(|c| (c.cell.row, c.cell.col));
         wb.sheets.push(ws);
         if let Some(name) = ls.drawing.first().map(|p| p.name.clone()) {
@@ -93,6 +96,9 @@ pub(super) fn from_legacy(src: bo_binary::Workbook) -> Workbook {
     }
     if wb.sheets.is_empty() {
         wb.sheets.push(Worksheet::new("Sheet1"));
+    }
+    if let Some(data) = src.persons {
+        wb.persons = bo_xlsx::read_persons(&data, "person");
     }
     wb.unknown.extend(src.protection);
     if src.active > 0 && (src.active as usize) < wb.sheets.len() {
@@ -108,7 +114,64 @@ pub(super) fn from_legacy(src: bo_binary::Workbook) -> Workbook {
     for n in src.names {
         add_name(&mut wb, n);
     }
+    chart_caches(&mut wb, false);
     wb
+}
+
+/// An object of a `.xls` put on `ws`; `at`: the number of the sheet and its own.
+fn draw(
+    ws: &mut Worksheet,
+    d: bo_binary::Drawn,
+    at: (usize, usize),
+    images: &[(String, Vec<u8>)],
+    geom: &SheetGeometry,
+) {
+    let (from, from_off) = notes_cmd::xls_corner(&d.anchor[..4], geom);
+    let (to, to_off) = notes_cmd::xls_corner(&d.anchor[4..], geom);
+    let z = i64::try_from(at.1).ok().map(|k| (k + 1) * DRAW_ORDER_STEP);
+    match &d.object {
+        bo_binary::Object::Chart(c) => {
+            let mut chart = Chart {
+                from,
+                from_off,
+                to: Some(to),
+                to_off,
+                z,
+                ..(**c).clone()
+            };
+            bo_xlsx::normalise_series(&mut chart);
+            ws.charts.push(chart);
+        }
+        bo_binary::Object::Element(xml) => {
+            #[allow(clippy::cast_possible_truncation)]
+            let emu = |points: f64| (points * 12_700.0).round() as i64;
+            let x = |c: CellRef, off: i64| emu(geom.col_x(c.col)) + off;
+            let y = |c: CellRef, off: i64| emu(geom.row_y(c.row)) + off;
+            let size = (
+                (x(to, to_off.0) - x(from, from_off.0)).max(0),
+                (y(to, to_off.1) - y(from, from_off.1)).max(0),
+            );
+            let grp_sp = d.sized(xml, size);
+            let used = |name: &str| grp_sp.contains(&format!("\"{name}\""));
+            ws.shape_groups.push(SheetShapeGroup {
+                from,
+                from_off,
+                to: Some(to),
+                to_off,
+                placement: notes_cmd::xls_placement(d.keeps_place, d.keeps_size),
+                hidden: grp_sp
+                    .split("<xdr:cNvPr ")
+                    .nth(1)
+                    .and_then(|t| t.split('>').next())
+                    .is_some_and(|t| t.contains(" hidden=\"1\"")),
+                key: format!("/xl/shapegroups/legacy{}-{}.xml", at.0 + 1, at.1 + 1),
+                images: images.iter().filter(|i| used(&i.0)).cloned().collect(),
+                z,
+                grp_sp,
+                ..SheetShapeGroup::default()
+            });
+        }
+    }
 }
 
 /// A defined name; the print area and the titles belong to their sheet (§18.2.5).

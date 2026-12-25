@@ -566,6 +566,9 @@ pub(crate) fn image_type(name: &str) -> &'static str {
     {
         Some("jpg" | "jpeg") => "image/jpeg",
         Some("gif") => "image/gif",
+        Some("bmp") => "image/bmp",
+        Some("emf") => "image/x-emf",
+        Some("wmf") => "image/x-wmf",
         _ => "image/png",
     }
 }

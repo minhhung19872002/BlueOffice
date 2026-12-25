@@ -291,6 +291,32 @@ pub(crate) fn cx_sp_pr(c_sp_pr: &str) -> String {
     format!("<cx:spPr>{inner}</cx:spPr>")
 }
 
+/// Whether the chart's text has a look of its own beside its size.
+pub(crate) fn has_text_look(fmt: &ChartFormat) -> bool {
+    fmt.text_color.is_some()
+        || fmt.font_face.is_some()
+        || fmt.text_line.is_some()
+        || fmt.text_shadow
+}
+
+/// The children of the `a:defRPr` with the look of the chart's text
+/// (§21.1.2.3.2 CT_TextCharacterProperties: ln, fill, effects, then §21.1.2.3.7 latin).
+pub(crate) fn text_props(fmt: &ChartFormat) -> String {
+    let mut out = String::new();
+    if let Some(c) = &fmt.text_line {
+        out.push_str(&ln(c, OUTLINE_W));
+    }
+    if let Some(c) = &fmt.text_color {
+        out.push_str(&solid(c));
+    }
+    if fmt.text_shadow {
+        out.push_str(OFFSET_SHADOW);
+    }
+    let face = fmt.font_face.as_deref().unwrap_or("+mn-lt");
+    let _ = write!(out, "<a:latin typeface=\"{}\"/>", escape(face));
+    out
+}
+
 /// `spPr` and `txPr` of a chart space under namespace prefix `p` (`c` for §21.2.2.29, `cx` for a
 /// chartex `cx:chartSpace`, where they also follow the chart).
 pub(crate) fn space_props_in(fmt: &ChartFormat, p: &str) -> String {
@@ -308,12 +334,7 @@ pub(crate) fn space_props_in(fmt: &ChartFormat, p: &str) -> String {
         }
         let _ = write!(out, "</{p}:spPr>");
     }
-    if fmt.text_color.is_some()
-        || fmt.font_size.is_some()
-        || fmt.font_face.is_some()
-        || fmt.text_line.is_some()
-        || fmt.text_shadow
-    {
+    if fmt.font_size.is_some() || has_text_look(fmt) {
         // §21.1.2.3.2 defRPr: sz in hundredths of a point (100..=400000).
         let _ = write!(
             out,
@@ -323,18 +344,7 @@ pub(crate) fn space_props_in(fmt: &ChartFormat, p: &str) -> String {
             let _ = write!(out, " sz=\"{}\"", sz.clamp(100, 400_000));
         }
         out.push('>');
-        // CT_TextCharacterProperties: ln, fill, effects, then §21.1.2.3.7 latin.
-        if let Some(c) = &fmt.text_line {
-            out.push_str(&ln(c, OUTLINE_W));
-        }
-        if let Some(c) = &fmt.text_color {
-            out.push_str(&solid(c));
-        }
-        if fmt.text_shadow {
-            out.push_str(OFFSET_SHADOW);
-        }
-        let face = fmt.font_face.as_deref().unwrap_or("+mn-lt");
-        let _ = write!(out, "<a:latin typeface=\"{}\"/>", escape(face));
+        out.push_str(&text_props(fmt));
         let _ = write!(
             out,
             "</a:defRPr></a:pPr><a:endParaRPr lang=\"en-US\"/></a:p></{p}:txPr>"

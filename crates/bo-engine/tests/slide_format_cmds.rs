@@ -764,11 +764,18 @@ fn a_new_chart_has_the_measured_look() {
         r#"val="accent1""#,
         r#"val="accent2""#,
         r#"sz="1197""#,
-        r#"sz="1862""#,
         "Chart Title",
+        // The title names its own look (without it the reference app draws it in black Arial) and
+        // the axes have no tick marks.
+        concat!(
+            r#"<a:pPr><a:defRPr sz="1862" b="0"><a:solidFill><a:schemeClr val="tx1">"#,
+            r#"<a:lumMod val="65000"/><a:lumOff val="35000"/></a:schemeClr></a:solidFill>"#,
+            r#"<a:latin typeface="+mn-lt"/></a:defRPr></a:pPr>"#
+        ),
     ] {
         assert!(xml.contains(want), "{want}: {xml}");
     }
+    assert_eq!(xml.matches(r#"<c:majorTickMark val="none"/>"#).count(), 2);
 }
 
 /// A picture in a content placeholder keeps its size when it fits, in the middle.

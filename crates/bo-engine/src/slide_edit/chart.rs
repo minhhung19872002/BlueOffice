@@ -821,6 +821,12 @@ fn first_look(c: &mut Chart) {
     f.axis_line = grey(15);
     f.font_size = Some(1_197);
     f.title_size = Some(1_862);
+    // §21.2.2.49 majorTickMark: only the categories of an area chart have marks.
+    let area = c.plots.first().is_some_and(|p| p.kind == ChartKind::Area);
+    if !area {
+        c.axes.cat.major_tick = Some("none".into());
+    }
+    c.axes.val.major_tick = Some("none".into());
 }
 
 /// Insert a chart on the current slide.

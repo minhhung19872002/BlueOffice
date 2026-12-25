@@ -1357,6 +1357,21 @@
       "fillColor": "Màu nền",
       "noFill": "Không tô nền"
     },
+    "numBox": {
+      "general": "Chung",
+      "number": "Số",
+      "currencyVnd": "Tiền tệ",
+      "accounting": "Kế toán",
+      "date": "Ngày ngắn",
+      "dateLong": "Ngày dài",
+      "time": "Giờ",
+      "percent": "Phần trăm",
+      "fraction": "Phân số",
+      "scientific": "Khoa học",
+      "text": "Văn bản",
+      "special": "Đặc biệt",
+      "custom": "Tuỳ chỉnh"
+    },
     "numFmt": {
       "general": "Chung",
       "number": "Số (1.234,56)",

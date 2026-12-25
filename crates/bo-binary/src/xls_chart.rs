@@ -421,7 +421,7 @@ struct Series {
     /// Nothing is said about how it looks.
     plain: bool,
     group: u16,
-    series: ChartSeries,
+    data: ChartSeries,
 }
 
 /// The formats of a series (or a group of them) put on `out`. `line`: it is drawn as a line.
@@ -456,7 +456,7 @@ fn series(
             let to = usize::from(parent.word(0)).checked_sub(1);
             let to = to.and_then(|k| out.get_mut(k)).and_then(Option::as_mut);
             if let (Some(t), Some(s)) = (n.get(SER_AUX_TREND), to) {
-                s.series.trendlines.push(trend(t));
+                s.data.trendlines.push(trend(t));
             } else if n.get(SER_AUX_ERR_BAR).is_some() {
                 lost.insert(Lost::Charts);
             }
@@ -496,7 +496,7 @@ fn series(
         out.push(Some(Series {
             plain,
             group,
-            series: s,
+            data: s,
         }));
     }
     out.into_iter().flatten().collect()
@@ -582,12 +582,11 @@ fn group(n: &Node<'_>, secondary: bool) -> Option<Group> {
     } else if let Some(f) = flags_of(SURFACE, 0) {
         plot.kind = ChartKind::Surface;
         plot.flag = f & 1 == 0;
-    } else if let Some(b) = n.get(BOP_POP) {
+    } else {
+        let b = n.get(BOP_POP)?;
         plot.kind = ChartKind::OfPie;
         let bar = u8_at(b.data, 0).ok()? == 2;
         plot.style = Some(if bar { "bar" } else { "pie" }.into());
-    } else {
-        return None;
     }
     for l in n.all(CHART_LINE) {
         match l.word(0) {
@@ -783,7 +782,7 @@ pub(crate) fn read(
     out.format.gap_width = gap.filter(|g| *g != 150);
     for s in series(chart, &groups, ctx, lost) {
         let at = groups.iter().position(|g| g.index == s.group).unwrap_or(0);
-        let (plain, mut s) = (s.plain, s.series);
+        let (plain, mut s) = (s.plain, s.data);
         let kind = &groups[at].plot.kind;
         let pie = matches!(
             kind,
@@ -869,7 +868,7 @@ fn view(n: &Node<'_>) -> View3D {
         rot_x: i32::from(i16_at(n.data, 2).unwrap_or(15)).clamp(-90, 90),
         rot_y: u32::from(n.word(0)).min(360),
         depth_percent: u32::from(n.word(8)).clamp(20, 2000),
-        h_percent: Some(u32::from(n.word(6)).clamp(5, 500)).filter(|_| flags & 4 == 0),
+        h_percent: (flags & 4 == 0).then(|| u32::from(n.word(6)).clamp(5, 500)),
         r_ang_ax: flags & 1 == 0,
         ..View3D::default()
     }

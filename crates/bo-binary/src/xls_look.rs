@@ -638,7 +638,7 @@ pub(crate) fn read_frame(
         lost.insert(Lost::Protection);
     }
     ws.unknown.extend(guard.finish());
-    if frame.combo && !frame.filtered && !frame.list(&ws) {
+    if frame.combo && !frame.filtered && !has_list(&ws) {
         lost.insert(Lost::Controls);
     }
     let filter = frame.filtered.then(|| std::mem::take(&mut frame.filter));
@@ -661,13 +661,13 @@ struct Frame {
     filter: XlsFilter,
 }
 
-impl Frame {
-    /// The arrow button can be that of a list of values.
-    fn list(&self, ws: &Worksheet) -> bool {
-        let mut rules = ws.data_validations.iter();
-        rules.any(|v| v.kind.as_deref() == Some("list"))
-    }
+/// The arrow button can be that of a list of values.
+fn has_list(ws: &Worksheet) -> bool {
+    let mut rules = ws.data_validations.iter();
+    rules.any(|v| v.kind.as_deref() == Some("list"))
+}
 
+impl Frame {
     fn record(
         &mut self,
         rec: Rec<'_>,

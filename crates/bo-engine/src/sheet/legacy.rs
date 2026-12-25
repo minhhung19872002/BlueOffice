@@ -85,7 +85,7 @@ pub(super) fn from_legacy(src: bo_binary::Workbook) -> Workbook {
                 note: Some(notes_cmd::xls_box(n, cell, &geom)),
             }
         }));
-        for (k, d) in ls.drawn.into_iter().enumerate() {
+        for (k, d) in ls.drawn.iter().enumerate() {
             draw(&mut ws, d, (i, k), &src.images, &geom);
         }
         ws.comments.sort_by_key(|c| (c.cell.row, c.cell.col));
@@ -121,7 +121,7 @@ pub(super) fn from_legacy(src: bo_binary::Workbook) -> Workbook {
 /// An object of a `.xls` put on `ws`; `at`: the number of the sheet and its own.
 fn draw(
     ws: &mut Worksheet,
-    d: bo_binary::Drawn,
+    d: &bo_binary::Drawn,
     at: (usize, usize),
     images: &[(String, Vec<u8>)],
     geom: &SheetGeometry,

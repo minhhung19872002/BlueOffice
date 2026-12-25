@@ -38,7 +38,7 @@ const USUAL: u32 = 0x4403;
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct Hash {
     algorithm: String,
-    hash: String,
+    value: String,
     salt: String,
     spin: u32,
 }
@@ -52,17 +52,17 @@ impl Hash {
             let text = base64::engine::general_purpose::STANDARD.encode(b);
             Ok((text, off + 4 + len))
         };
-        let (hash, at) = bytes(off)?;
+        let (value, at) = bytes(off)?;
         let (salt, at) = bytes(at)?;
         let (algorithm, size) = crate::xlsb::wide_string(d, at)?;
         let out = Hash {
             algorithm,
-            hash,
+            value,
             salt,
             spin,
         };
         let plain = |s: &str| s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
-        let known = !out.hash.is_empty() && !out.algorithm.is_empty() && plain(&out.algorithm);
+        let known = !out.value.is_empty() && !out.algorithm.is_empty() && plain(&out.algorithm);
         Ok((known.then_some(out), at + size))
     }
 
@@ -70,7 +70,7 @@ impl Hash {
     fn write(&self, prefix: &str, out: &mut String) {
         for (name, value) in [
             ("algorithmName", self.algorithm.as_str()),
-            ("hashValue", &self.hash),
+            ("hashValue", &self.value),
             ("saltValue", &self.salt),
             ("spinCount", &self.spin.to_string()),
         ] {

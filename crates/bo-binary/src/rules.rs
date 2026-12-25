@@ -844,7 +844,6 @@ fn template_params(kind: u32, template: u32, d: &[u8], formulas: &[String]) -> R
         bottom: template == 5 && word(0) & 1 == 0,
         percent: template == 5 && word(0) & 2 != 0,
         text: formulas.first().and_then(|f| first_text(f)),
-        ..RuleKind::default()
     }
 }
 

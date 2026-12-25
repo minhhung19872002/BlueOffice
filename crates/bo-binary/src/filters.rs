@@ -286,7 +286,7 @@ impl XlsFilter {
             list(values.map(|c| c.text).collect(), blank, Vec::new())
         } else {
             ColumnFilter::Custom {
-                and: flags & 3 == 0 && conditions.len() > 1,
+                and: flags.trailing_zeros() >= 2 && conditions.len() > 1,
                 conditions: conditions.into_iter().map(Condition::custom).collect(),
             }
         };

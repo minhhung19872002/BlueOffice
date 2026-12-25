@@ -340,6 +340,13 @@ impl ReaderWindow {
             .doc_rect_to_window(n.comment.page, [n.rect[0], n.rect[1], n.rect[0], n.rect[1]])?;
         let (mut w, mut h) = self.note_size(n);
         let (mut x, mut y) = (at[0].round(), at[1].round());
+        // At the page's right edge it stays there at every zoom.
+        let edge = t.view.doc().page_info(n.comment.page).map(|p| p.width);
+        if edge.is_some_and(|e| (n.rect[2] - e).abs() < 1.0) {
+            let r = [n.rect[2], n.rect[1], n.rect[2], n.rect[1]];
+            let to = t.view.doc_rect_to_window(n.comment.page, r)?;
+            x = x.max((to[0] - w).round());
+        }
         if let Some(d) = self.ten.drag.as_ref().filter(|d| d.note.id == n.id) {
             let (dx, dy) = (d.to.0 - d.from.0, d.to.1 - d.from.1);
             let k = 4.0 / 3.0 * self.scale;

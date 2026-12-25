@@ -222,6 +222,7 @@ import {
   PdfExportDialog,
   SaveAsTypeDialog,
   SavePasswordPanel,
+  securityMessage,
   SmartArtDialog,
   smartArtPicturePicker,
   type SmartArtPreviewLoader,
@@ -280,7 +281,9 @@ import {
 import { cycleReference } from './formulaRef';
 import { editableInput, isArrayEntry } from './arrayFormula';
 import { EditLinksDialog } from './links';
+import { EditRangesDialog } from './editRanges';
 import {
+  FormulaLink,
   argumentHint,
   callAt,
   canPoint,
@@ -323,6 +326,7 @@ import {
   type CircleRect,
 } from './dataTools';
 import {
+  CALC_MODES,
   CalcOptionsDialog,
   CalcStatus,
   CircularWarning,
@@ -699,6 +703,7 @@ interface PendingFile {
 
 type SecurityPanel =
   | { kind: 'savePassword' }
+  | { kind: 'editRanges' }
   | { kind: 'protect'; workbook: boolean }
   | { kind: 'unprotect'; workbook: boolean; wrong: boolean };
 
@@ -2398,6 +2403,9 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
   const audit = useAudit({ host, sheet, revision, loadSeq, onDone: refreshInfo, fail });
   const {
     trace: auditTrace,
+    calcMode,
+    circular: calcCircular,
+    setCalcMode,
     calculate: auditCalculate,
     removeArrows,
     setDialog: setAuditDialog,
@@ -4018,6 +4026,10 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       { ...has, isChecked: (s) => s.structureLocked },
     );
     add('review.savePassword', async () => setSecurity({ kind: 'savePassword' }), has);
+    // The ranges are set while the sheet is not protected.
+    add('review.allowEditRanges', async () => setSecurity({ kind: 'editRanges' }), {
+      isEnabled: (s) => s.hasWorkbook && !s.sheetProtected,
+    });
     add('review.checkDocument', open({ kind: 'checkDocument' }), has);
     add('review.spellingDialog', async () => setSpellDialog(true), { ...has, shortcut: 'F7' });
     add('review.spelling', async () => toggleSpelling(), {
@@ -5290,12 +5302,26 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     add('formulas.removeArrows', async () => removeArrows(), {
       isEnabled: () => auditTraces.length > 0,
     });
+    for (const [id, dependents] of [
+      ['formulas.removePrecedentArrows', false],
+      ['formulas.removeDependentArrows', true],
+    ] as const)
+      add(id, async () => removeArrows(dependents), {
+        isEnabled: () => auditTraces.some((x) => x.dependents === dependents),
+      });
+    // The cells an error value comes from.
+    add('formulas.traceError', traceCmd(false), has);
     add('formulas.errorCheck', async () => setAuditDialog({ kind: 'errors' }));
     add('formulas.evaluate', async (s) =>
       setAuditDialog({ kind: 'evaluate', cell: { sheet: s.sheet, ...s.selection.active } }),
     );
     add('formulas.watch', async () => setWatchOpen((o) => !o), { isChecked: () => watchOpen });
     add('formulas.calcOptions', async () => setAuditDialog({ kind: 'options' }));
+    for (const mode of CALC_MODES)
+      add(`formulas.calcMode.${mode}`, () => setCalcMode(mode), {
+        isChecked: () => calcMode === mode,
+        ...has,
+      });
     add('formulas.calcNow', () => auditCalculate('workbook'), { shortcut: 'F9' });
     add('formulas.calcSheet', () => auditCalculate('sheet'), { shortcut: 'Shift+F9' });
     add('formulas.calcFull', () => auditCalculate('full'), { shortcut: 'Ctrl+Alt+F9' });
@@ -5383,6 +5409,8 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     auditTrace,
     auditCalculate,
     removeArrows,
+    calcMode,
+    setCalcMode,
     setAuditDialog,
     setWatchOpen,
     auditTraces,
@@ -6154,11 +6182,11 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
 
   // Symbol picker: at the caret of the edit in progress, else appended to the active
   // cell's content in a new in-place edit (committed with Enter as usual).
-  const insertSymbol = (char: string) => {
+  const insertSymbol = (char: string, back = 0) => {
     const el = lastInput.current === 'bar' ? barRef.current : inputRef.current;
     const put = (base: string, start: number, end: number, pos: CellPos) => {
       const text = base.slice(0, start) + char + base.slice(end);
-      const caret = start + char.length;
+      const caret = start + char.length - back;
       setEdit({ pos, text, inPlace: true });
       setBarText(text);
       if (inputRef.current) inputRef.current.value = text;
@@ -6184,6 +6212,16 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       })
       .catch(fail);
   };
+
+  // A function or name goes to the caret of the formula being typed; `false` when none is.
+  const [formulaLink] = useState(() => new FormulaLink());
+  useEffect(() => {
+    formulaLink.attach((text, back) => {
+      if (!edit?.text.startsWith('=')) return false;
+      insertSymbol(text, back);
+      return true;
+    });
+  });
 
   // F4 in a formula: the reference at the caret cycles A1 → $A$1 → A$1 → $A1 (CORE-UI-004).
   const cycleRefIn = (el: HTMLTextAreaElement) => {
@@ -7135,10 +7173,19 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
   const insertFunction = useCallback(
     (name: string) => {
       rememberFunction(name);
+      if (formulaLink.insert(`${name}()`, 1)) return;
       const text = `=${name}()`;
       autoSumLink.propose(active, text, text.length - 1, text.length - 1);
     },
-    [autoSumLink, active],
+    [autoSumLink, active, formulaLink],
+  );
+  /** Formulas › Use in Formula: a name at the caret of the formula, or in a new one. */
+  const insertName = useCallback(
+    (name: string) => {
+      if (formulaLink.insert(name, 0)) return;
+      autoSumLink.propose(active, `=${name}`, name.length + 1, name.length + 1);
+    },
+    [autoSumLink, active, formulaLink],
   );
   const ribbonItem = useCallback(
     (id: string, label: string, icon: ReactNode, size: 'large' | 'small' = 'large') => {
@@ -7522,6 +7569,9 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         view: { gridlines: gridlinesShown, headings: headingsShown },
         background,
         insertFunction,
+        insertName,
+        circular: calcCircular,
+        goToCell: (at) => spellShow(at.sheet, at.row, at.col),
         shapes: shapesDrop({ t, item }, 'large'),
         wordArt: wordArtDrop({ t, item }, loadWordArt),
       }),
@@ -7700,6 +7750,9 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     background,
     activePivot,
     insertFunction,
+    insertName,
+    calcCircular,
+    spellShow,
     smartApi,
     askTable,
     info,
@@ -9036,7 +9089,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
           <SymbolPanel
             fonts={[...new Set([fmt?.fontName, ...SYMBOL_FONTS].filter((f): f is string => !!f))]}
             font={fmt?.fontName}
-            onInsert={insertSymbol}
+            onInsert={(char) => insertSymbol(char)}
             onClose={() => {
               setSymbolsOpen(false);
               focusInput();
@@ -9590,6 +9643,16 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
               setStatus(password ? t('security.passwordSet') : t('security.passwordRemoved')),
             )
           }
+          onClose={() => setSecurity(null)}
+        />
+      )}
+      {security?.kind === 'editRanges' && (
+        <EditRangesDialog
+          sheet={sheet}
+          selectionRef={allRanges.map(rangeA1).join(' ')}
+          run={runProtect}
+          message={(error) => securityMessage(t, error)}
+          onProtect={() => setSecurity({ kind: 'protect', workbook: false })}
           onClose={() => setSecurity(null)}
         />
       )}

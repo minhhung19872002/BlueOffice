@@ -159,7 +159,8 @@ test('precision as displayed asks first; Shift+F9 calculates the sheet in manual
   await typeColumn(page, 'A1', ['1']);
   await typeColumn(page, 'B1', ['=A1*2']);
   await page.getByRole('tab', { name: 'Công thức' }).click();
-  await cmd(page, 'formulas.calcOptions').first().click();
+  await page.getByTestId('formulas.calcOptions-menu').click();
+  await cmd(page, 'formulas.calcOptions').last().click();
   const opts = page.getByTestId('calc-options');
   await expect(opts).toBeVisible();
   // Ticking the box asks first (the box stays clear until OK).

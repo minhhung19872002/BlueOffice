@@ -31,6 +31,9 @@ function tabs(patch: Partial<TabContext> = {}, language: 'en-US' | 'vi-VN' = 'en
     view: { gridlines: true, headings: true },
     background: false,
     insertFunction: () => undefined,
+    insertName: () => undefined,
+    circular: [],
+    goToCell: () => undefined,
     shapes: { id: 'insert.shapes', label: 'Shapes', onSelect: () => undefined },
     wordArt: { id: 'insert.wordArtMenu', label: 'WordArt', icon: 'A', onSelect: () => undefined },
     ...patch,
@@ -179,6 +182,44 @@ describe('ribbon tabs after Home', () => {
       label: 'Unfreeze Panes',
     });
     expect(find('review.protectSheet', { sheetProtected: true }).label).toBe('Unprotect Sheet');
+  });
+
+  it('View has what the desktop spreadsheet has there; the rest is in its menus', () => {
+    expect(groupsOf('view')).toEqual(['Workbook Views', 'Show', 'Zoom', 'Window', 'Macros']);
+    const ids = (id: string) => find(id).menu!.map((i) => i.id);
+    expect(ids('view.customViews')).toContain('view.tempViews');
+    expect(ids('script.viewMacros')).toEqual([
+      'script.viewMacros',
+      'script.record',
+      'script.editor',
+      'script.convertVba',
+    ]);
+    expect(ids('data.group')).toContain('view.outlineSymbols');
+    expect(find('view.showFormulas')).toBeDefined();
+  });
+
+  it('Formula Auditing and Calculation have the menus of the desktop spreadsheet', () => {
+    expect(find('formulas.removeArrows').menu!.map((i) => i.label)).toEqual([
+      'Remove Arrows',
+      'Remove Precedent Arrows',
+      'Remove Dependent Arrows',
+    ]);
+    const goToCell = vi.fn();
+    const at = { sheet: 0, row: 1, col: 2, label: 'Sheet1!C2' };
+    const errors = find('formulas.errorCheck', { circular: [at], goToCell }).menu!;
+    expect(errors.map((i) => i.label)).toEqual([
+      'Error Checking',
+      'Trace Error',
+      'Circular Reference: Sheet1!C2',
+    ]);
+    errors[2]!.onSelect();
+    expect(goToCell).toHaveBeenCalledWith(at);
+    expect(
+      find('formulas.calcOptions')
+        .menu!.slice(0, 3)
+        .map((i) => i.label),
+    ).toEqual(['Automatic', 'Automatic Except for Data Tables', 'Manual']);
+    expect(find('formulas.useInFormula').menuContent).toBeDefined();
   });
 
   it('a function of a category menu goes into the cell', () => {

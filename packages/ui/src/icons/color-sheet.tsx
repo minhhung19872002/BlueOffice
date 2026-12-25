@@ -677,6 +677,14 @@ export const SHEET_COLOR_ICONS: Record<string, IconSpec> = {
       <path d="M6.5 12v0" stroke={PAGE} strokeWidth={2.8} />
     </>,
   ),
+  'formulas.useInFormula': icon(
+    'ColorUseInFormula',
+    <>
+      <path d="M10 3.5C7.5 3 7 5 6.7 7L4.8 18.5C4.5 20.3 3.8 21 2.5 20.6M3.5 10h6" />
+      <path d="M11 11.5h6l4.5 4.2-4.5 4.3h-6z" fill={BLUE} stroke={BLUE} />
+      <path d="M13.8 15.7v0" stroke={PAGE} strokeWidth={2.4} />
+    </>,
+  ),
   'formulas.createFromSelection': icon(
     'ColorNamesFromSelection',
     <>
@@ -1120,6 +1128,14 @@ export const SHEET_COLOR_ICONS: Record<string, IconSpec> = {
       <path d="M2.5 6.5h14v11h-14z" fill={PAGE} />
       <path d="M2.5 6.5h14v3h-14z" fill={GREEN} stroke={GREEN} />
       {padlock}
+    </>,
+  ),
+  'sheet.review.allowEditRanges': icon(
+    'ColorEditRanges',
+    <>
+      {cellsBadge}
+      <path d="M9 21l1.2-4.2L18.5 8.5l3 3-8.3 8.3z" fill={BLUE} stroke={BLUE} />
+      <path d="M9 21l1.2-4.2 3 3z" fill={ORANGE} stroke={ORANGE} />
     </>,
   ),
   'sheet.format.lockCell': icon(

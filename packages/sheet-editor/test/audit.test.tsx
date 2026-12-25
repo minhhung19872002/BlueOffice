@@ -20,6 +20,7 @@ import {
   ErrorCheckDialog,
   ErrorMarks,
   EvaluateFormulaDialog,
+  lastLevelOff,
   nextTraces,
   parseIteration,
   WatchWindow,
@@ -55,6 +56,13 @@ describe('helpers', () => {
     expect(two[0]!.levels).toBe(2);
     const other = nextTraces(two, { dependents: true, sheet: 0, row: 2, col: 1 });
     expect(other).toHaveLength(2);
+    // Remove Precedent Arrows takes a level at a time and leaves the dependents.
+    const less = lastLevelOff(other, false);
+    expect(less.map((x) => [x.dependents, x.levels])).toEqual([
+      [false, 1],
+      [true, 1],
+    ]);
+    expect(lastLevelOff(less, false).map((x) => x.dependents)).toEqual([true]);
   });
 
   it('validates iteration settings', () => {

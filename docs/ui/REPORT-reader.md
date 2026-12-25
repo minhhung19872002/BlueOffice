@@ -1293,3 +1293,25 @@ Còn khác: nhóm File trong More Commands chưa có Batch Print, Share, Revert,
   sách All / Main / Contextual Tabs.
 - Skins: ô cuối là bánh màu, mở hộp chọn màu tự do; màu được nhớ giữa các lần mở.
 - Advanced Search tìm được thuộc tính riêng, trường XMP và thẻ cấu trúc trong chỉ mục tạo bằng BlueEditor, và báo khi tệp đã đổi sau khi tạo chỉ mục.
+
+## Vòng 30 (2026-12-25): dùng hằng ngày với tài liệu dài
+
+So từng bước trên cùng tệp (đặc tả PDF 756 trang, bản thường và bản mã hoá mật khẩu rỗng; biểu mẫu 2 trang). Bảng này đo bản phát hành vòng 29:
+
+| Bước | Bản đối chiếu | BlueReader |
+| --- | --- | --- |
+| Mở: hiện / đứng yên | 0,65 / 2,8 s | 0,45 / 0,84 s |
+| Một nấc chuột / PageDown / End | 251 / 717 / 513 ms | 116 / 250 / 115 ms |
+| Tìm lần đầu / tiếp | 1986 / ~500 ms | 384 / 172 ms |
+| Bấm dấu trang / thu phóng | 880 / 272 ms | 169 / 239 ms |
+| Tô sáng lần đầu | 0,85 s | 7–8 s (đã sửa ở vòng này) |
+| Mở bản mã hoá | ~5 s | 26 s, còn hỏi mật khẩu (đã sửa ở vòng này) |
+
+**Đã sửa.** Tệp mã hoá mật khẩu rỗng mở theo nhu cầu, không hỏi mật khẩu; lần sửa đầu tiên đọc cả tệp bằng nhiều luồng. Gõ vào trường biểu mẫu
+hiện đúng font và chỗ của trường, chọn được bằng chuột và phím, Ctrl+A/C/X/V, xuống dòng, giới hạn ký tự; tiêu đề có dấu * ngay khi gõ. Ghi chú: màu, cỡ
+biểu tượng không đổi theo thu phóng, khung nằm ở mép phải trang, đóng lại khi bấm ra ngoài. Có thanh cuộn ngang và thanh cuộn của cột trái; ô
+tìm có danh sách gợi ý. Popular Commands có Advanced Search và Typewriter.
+
+Còn khác: số trang ở thanh trạng thái đổi khi trang tới 25 % chiều cao khung (bản đối chiếu: giữa khung); vùng tô sáng vừa tạo không
+giữ trạng thái chọn; cột dấu trang không có cuộn ngang; thanh trạng thái của ta ghi thêm số kết quả tìm. Chưa so: hộp ký và Fill & Sign (có
+thể hiện chứng thư của chủ máy), xem trước khi in của bản đối chiếu, sao chép ra bảng tạm (chỉ kiểm bằng kiểm thử).

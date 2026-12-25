@@ -187,6 +187,8 @@ export class DocumentView {
   private frame = 0;
   private dprMedia: MediaQueryList | null = null;
   private currentPage = -1;
+  /** The page last named to `onPageChange`. */
+  private namedPage = -1;
   private mode: PageMode = 'print';
   private readonly opts: Required<
     Omit<
@@ -282,6 +284,7 @@ export class DocumentView {
     this.content.replaceChildren();
     this.slots = info.pages.map((_, i) => this.makeSlot(i));
     this.currentPage = -1;
+    this.namedPage = -1;
     this.layoutSlots();
     const page = info.pages[0]?.width;
     if (this.opts.fitNarrow && this.zoomValue === 1 && page) {
@@ -406,6 +409,26 @@ export class DocumentView {
         }
       }
     }
+    this.namePage();
+  }
+
+  /**
+   * The page the status bar names: the caret's while the caret is in view, else the topmost
+   * page in view (measured black-box in the desktop word processor).
+   */
+  private namePage(): void {
+    if (this.currentPage < 0) return;
+    let page = this.currentPage;
+    const c = this.caret;
+    const slot = c && this.slots[c.page];
+    if (c && slot) {
+      const k = PX_PER_PT * this.zoomValue;
+      const y = this.content.offsetTop + slot.el.offsetTop + c.y * k - this.scroller.scrollTop;
+      if (y + c.h * k > 0 && y < this.scroller.clientHeight) page = c.page;
+    }
+    if (page === this.namedPage) return;
+    this.namedPage = page;
+    this.opts.onPageChange?.(page);
   }
 
   /**
@@ -1220,10 +1243,8 @@ export class DocumentView {
     }
     const from = Math.max(0, first - this.opts.overscan);
     const to = Math.min(this.slots.length - 1, last + this.opts.overscan);
-    if (first !== this.currentPage) {
-      this.currentPage = first;
-      this.opts.onPageChange?.(first);
-    }
+    this.currentPage = first;
+    this.namePage();
     // Release rendered surfaces and display lists far from the viewport. The engine can
     // reconstruct an evicted list when the user scrolls back to that page.
     this.slots.forEach((s, i) => {

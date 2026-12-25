@@ -364,3 +364,36 @@ test('Ctrl+End scrolls to the end of a document with merged table cells', async 
   await expect(caret).toBeInViewport();
   await expect(page.getByTestId('status-page')).toHaveText(/^Page ([2-9]) of \1$/);
 });
+
+test('status bar shows the accessibility state and opens the checker', async ({ page }) => {
+  await newDocument(page);
+  const state = page.getByTestId('status-accessibility');
+  await expect(state).toHaveAttribute('data-state', 'good', { timeout: 15_000 });
+  await tab(page, 'Insert').click();
+  await page.getByTestId('insert.table-menu').click();
+  await page.getByTestId('table-grid').locator('[data-cell="2x3"]').click();
+  // A table without a header row.
+  await expect(state).toHaveAttribute('data-state', 'investigate', { timeout: 15_000 });
+  await state.click();
+  await expect(page.getByTestId('inspect-panel-accessibility')).toBeVisible();
+});
+
+test('status bar names the page of the caret while it is in view', async ({ page }) => {
+  await newDocument(page);
+  await page.keyboard.insertText('one');
+  await page.keyboard.press('Control+Enter');
+  await page.keyboard.insertText('two');
+  const status = page.getByTestId('status-page');
+  const caret = page.getByTestId('caret');
+  // The new page comes in from below: page 1 is still on top.
+  await expect(page.locator('.bo-page[data-page="1"]')).toBeInViewport();
+  await expect(caret).toBeInViewport();
+  await expect(status).toHaveText('Page 2 of 2');
+  // Out of view: the page on top.
+  await page.getByTestId('document-view').hover({ position: { x: 300, y: 200 } });
+  await page.mouse.wheel(0, -5000);
+  await expect(caret).not.toBeInViewport();
+  await expect(status).toHaveText('Page 1 of 2');
+  await page.keyboard.insertText('!');
+  await expect(status).toHaveText('Page 2 of 2');
+});

@@ -10270,9 +10270,12 @@
     }
   },
   "statusBar": {
+    "accessibilityGood": "Accessibility: Good to go",
+    "accessibilityInvestigate": "Accessibility: Investigate",
     "customize": "Customize status bar",
     "reset": "Reset to defaults",
     "items": {
+      "accessibility": "Accessibility checker",
       "page": "Page number",
       "words": "Word count",
       "proofing": "Proofing status",

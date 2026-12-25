@@ -528,7 +528,7 @@ fn new_charts_have_the_reference_look() {
         assert!(r["error"].is_null(), "{r}");
         let pkg = Package::read(&e.save_docx().unwrap(), &Limits::default()).unwrap();
         let part = pkg.part("/word/charts/chart1.xml").unwrap();
-        String::from_utf8(part.data.to_vec()).unwrap()
+        String::from_utf8(part.data.clone()).unwrap()
     };
     let column = xml("column");
     for want in [

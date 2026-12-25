@@ -638,7 +638,7 @@ fn tick_marks_have_the_measured_length() {
     c.axes.val.minor_tick = Some("in".into());
     assert!(all(&marks(&c), 2.88));
     c.axes.val.line = Some(false);
-    assert!(marks(&c).is_empty());
+    assert_eq!(marks(&c), Vec::<f64>::new());
 }
 
 // source: the reference's scales of narrow bands (100..105 → 97..106 by 1): the axis does not show

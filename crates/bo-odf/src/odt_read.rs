@@ -105,6 +105,8 @@ struct TableBits {
     v_align: Option<CellVAlign>,
     /// §20.176 fo:border(-top|-bottom|-left|-right) of a cell.
     borders: Option<Borders>,
+    /// §20.218 fo:padding-left / -right / -top / -bottom of a cell.
+    cell_padding: Option<[Twips; 4]>,
     /// §20.380 style:wrap of a graphic style.
     wrap: Option<String>,
     /// §20.363 style:run-through of a graphic style.
@@ -122,6 +124,9 @@ struct TableBits {
     /// §20.168 draw:textarea-vertical-align.
     text_anchor: Option<String>,
 }
+
+/// Cell margins of a table that sets none (ECMA-376 Part 1, §17.4.42): left, right, top, bottom.
+const DEFAULT_PADDING: [Twips; 4] = [Twips(108), Twips(108), Twips(0), Twips(0)];
 
 /// §20.176 border value (`0.5pt solid #000000`); `none` / hidden → `None`.
 fn border(v: &str) -> Option<Border> {
@@ -250,6 +255,19 @@ fn table_bits(e: &Element) -> TableBits {
         if b != Borders::default() {
             t.borders = Some(b);
         }
+        let pad = |n: &str| {
+            p.attr(FO, n)
+                .or_else(|| p.attr(FO, "padding"))
+                .and_then(parse_length)
+        };
+        if let (Some(l), Some(r), Some(top), Some(bottom)) = (
+            pad("padding-left"),
+            pad("padding-right"),
+            pad("padding-top"),
+            pad("padding-bottom"),
+        ) {
+            t.cell_padding = Some([l, r, top, bottom]);
+        }
     }
     t
 }
@@ -262,6 +280,9 @@ struct Styles {
     fonts: HashMap<String, String>,
     /// Common paragraph styles in file order.
     common: Vec<(String, StyleDef)>,
+    /// Common text styles in order, and their ids as character styles of the model.
+    common_text: Vec<(String, StyleDef)>,
+    text_ids: HashMap<String, String>,
     /// Common paragraph style name → its id in `sheet`.
     ids: HashMap<String, String>,
     sheet: bo_model::StyleSheet,
@@ -533,6 +554,9 @@ impl Styles {
                         .map(|n| n - 1);
                     self.common.push((name.to_owned(), def));
                 }
+                if common && family == "text" && self.common_text.len() < MAX_COMMON_STYLES {
+                    self.common_text.push((name.to_owned(), def.clone()));
+                }
                 self.defs.insert((family.to_owned(), name.to_owned()), def);
             } else if e.is(STYLE, "default-style") && e.attr(STYLE, "family") == Some("paragraph") {
                 if let Some(p) = e.child(STYLE, "paragraph-properties") {
@@ -690,6 +714,63 @@ impl Styles {
             start_overrides: Vec::new(),
         });
         Some(id)
+    }
+
+    /// The common text styles as character styles of the model.
+    fn build_text_styles(&mut self) {
+        // Paragraph styles have their ids already: an id is used once in a document.
+        let mut used = self.ids.values().cloned().collect();
+        let mut styles = Vec::new();
+        for (name, def) in &self.common_text {
+            let display = def
+                .display
+                .clone()
+                .unwrap_or_else(|| crate::styles::decoded(name));
+            let (id, shown) = crate::styles::model_name(name, &display, &mut used);
+            self.text_ids.insert(name.clone(), id.clone());
+            let mut s = bo_model::Style::new(&id, &shown, bo_model::StyleKind::Character);
+            s.custom = crate::styles::is_custom(&shown);
+            s.rpr = def.text.clone();
+            styles.push((s, def.parent.as_ref()));
+        }
+        for (s, parent) in &mut styles {
+            s.based_on = parent.and_then(|p| self.text_ids.get(p)).cloned();
+        }
+        self.sheet.styles.extend(styles.into_iter().map(|(s, _)| s));
+    }
+
+    /// Run properties of a `text:span` with the text style `name` in text with `around`: a
+    /// common style stays a reference, what automatic styles set is direct formatting.
+    fn span(&self, name: Option<&str>, around: &RunProps) -> RunProps {
+        let mut direct = RunProps::default();
+        let mut cur = name;
+        for _ in 0..MAX_STYLE_DEPTH {
+            let Some(n) = cur else { break };
+            if let Some(id) = self.text_ids.get(n) {
+                direct.style = Some(id.clone());
+                break;
+            }
+            let Some(def) = self.defs.get(&("text".to_owned(), n.to_owned())) else {
+                break;
+            };
+            direct = direct.inherit(&def.text);
+            cur = def.parent.as_deref();
+        }
+        let plain = RunProps {
+            link: None,
+            ins: None,
+            del: None,
+            ..around.clone()
+        } == RunProps::default();
+        if direct.style.is_some() && !plain {
+            // The style goes over the formatting around it, which would be direct here.
+            let all = self.resolve("text", name).text;
+            direct = RunProps {
+                style: direct.style,
+                ..all
+            };
+        }
+        direct.inherit(around)
     }
 
     /// What a paragraph's automatic styles set themselves, and the common style below them
@@ -952,6 +1033,9 @@ fn text_props(e: &Element, fonts: &HashMap<String, String>) -> RunProps {
         .and_then(|c| c.strip_prefix('#'))
         .and_then(Color::from_hex);
     let highlight = background.filter(|c| Color::from_highlight(c.highlight_name()) == Some(*c));
+    // fo:text-transform (only capitals have a counterpart) and §20.189 fo:font-variant
+    let caps = e.attr(FO, "text-transform").map(|t| t == "uppercase");
+    let small_caps = e.attr(FO, "font-variant").map(|v| v == "small-caps");
     // §20.180 fo:color
     let color = e
         .attr(FO, "color")
@@ -964,6 +1048,8 @@ fn text_props(e: &Element, fonts: &HashMap<String, String>) -> RunProps {
         italic,
         underline,
         strike,
+        caps,
+        small_caps,
         color,
         vert_align,
         highlight,
@@ -1479,8 +1565,7 @@ impl Reader<'_> {
                             }
                             // §6.1.7 text:span
                             "span" => {
-                                let own = self.styles.resolve("text", e.attr(TEXT, "style-name"));
-                                let p = own.text.inherit(props);
+                                let p = self.styles.span(e.attr(TEXT, "style-name"), props);
                                 self.inline(e, &p, b, depth + 1);
                             }
                             // §6.3 text:note
@@ -2328,9 +2413,12 @@ impl Reader<'_> {
         }
         let mut cols = Vec::new();
         let mut parts = Vec::new();
+        let mut padding = None;
         self.table_parts(el, &mut cols, &mut parts, false, depth);
         // Per grid column: rows still covered by a vertical span above, and its width.
         let mut down: Vec<(usize, usize)> = Vec::new();
+        // Borders of the merged cell that starts in a grid column.
+        let mut merged: HashMap<usize, Borders> = HashMap::new();
         let mut rows = Vec::with_capacity(parts.len());
         for (re, header) in parts {
             let rs = self
@@ -2353,6 +2441,8 @@ impl Reader<'_> {
                                 props: CellProps {
                                     grid_span: u32::try_from(span).unwrap_or(1),
                                     v_merge: Some(VMerge::Continue),
+                                    // Each part of a merged cell draws its own sides.
+                                    borders: merged.get(&g).cloned(),
                                     ..CellProps::default()
                                 },
                                 blocks: vec![Block::Paragraph(Paragraph::new(
@@ -2373,6 +2463,8 @@ impl Reader<'_> {
                         .styles
                         .resolve("table-cell", c.attr(TABLE, "style-name"))
                         .table;
+                    // The cell margins of the table are those of its first cell.
+                    padding = padding.or(cs.cell_padding);
                     self.cells.push(Vec::new());
                     self.block(c, depth + 1);
                     let mut blocks = self.cells.pop().unwrap_or_default();
@@ -2403,6 +2495,17 @@ impl Reader<'_> {
                                 down.resize(g + 1, (0, 1));
                             }
                             down[g] = (rows_down - 1, span);
+                            merged.remove(&g);
+                            if let Some(b) = &cell.props.borders {
+                                // Its top line is drawn once, over the first part.
+                                merged.insert(
+                                    g,
+                                    Borders {
+                                        top: None,
+                                        ..b.clone()
+                                    },
+                                );
+                            }
                             started.push(g);
                         }
                         cells.push(cell.clone());
@@ -2428,10 +2531,14 @@ impl Reader<'_> {
             });
         }
         let grid = cols.into_iter().map(Option::unwrap_or_default).collect();
+        let [l, r, top, bottom] = padding.unwrap_or(DEFAULT_PADDING);
         self.push(Block::Table(Table {
             props: TableProps {
                 align: ts.table.align,
                 indent: ts.table.indent,
+                cell_margin: ([l, r] != DEFAULT_PADDING[..2]).then_some((l, r)),
+                cell_margin_vertical: ([top, bottom] != DEFAULT_PADDING[2..])
+                    .then_some((top, bottom)),
                 // ODF columns have set widths (§17.16): never sized by content.
                 fixed_layout: true,
                 ..TableProps::default()
@@ -2516,6 +2623,7 @@ pub fn read_odt(bytes: &[u8]) -> Result<Document> {
         styles.collect(c, false);
     }
     styles.build_sheet();
+    styles.build_text_styles();
     let text = content
         .child(OFFICE, "body")
         .and_then(|b| b.child(OFFICE, "text"))

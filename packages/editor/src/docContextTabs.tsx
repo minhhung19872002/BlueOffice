@@ -184,6 +184,8 @@ export function tableDesignTab(c: DocRibbonContext, tools: DocTableTools): Ribbo
           onSelect: () => c.exec('table.bordersDialog'),
           enabled: !!state.edit?.format.table,
         },
+        // Icons beside the three rows of the pen: in two rows the group would be higher.
+        compactColumns: true,
         items: [
           drop('table.borderStyles', 'docRibbon.table.borderStyles', 'doc.borderStyles', [], {
             menuContent: (close) => (
@@ -204,11 +206,14 @@ export function tableDesignTab(c: DocRibbonContext, tools: DocTableTools): Ribbo
               </Rows>
             ),
           }),
-          control(
-            'table.pen',
-            t('tableBorders.pen'),
-            <TablePenControls pen={pen} disabled={noDoc} onChange={tools.onPen} />,
-          ),
+          {
+            ...control(
+              'table.pen',
+              t('tableBorders.pen'),
+              <TablePenControls pen={pen} disabled={noDoc} onChange={tools.onPen} />,
+            ),
+            size: 'large',
+          },
           drop(
             'table.bordersMenu',
             'docRibbon.table.borders',

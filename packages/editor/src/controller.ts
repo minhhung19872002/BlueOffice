@@ -98,6 +98,8 @@ export function equationSelected(r: EditResult | null | undefined): boolean {
 /** The commands of an operation that runs as one unit (`DocController.atomic`). */
 export interface DocSteps {
   run(cmd: EditCommand): Promise<EditResult | null>;
+  /** A read-only command: its answer changes nothing on the screen. */
+  query(cmd: EditCommand): Promise<EditResult | null>;
   insertImage(bytes: Uint8Array, name: string): Promise<EditResult | null>;
 }
 
@@ -270,6 +272,7 @@ export class DocController {
         this.repeats.record(cmd);
         return this.execNow(cmd);
       },
+      query: (cmd) => this.queryNow(cmd),
       insertImage: (bytes, name) => this.insertImageNow(bytes, name),
     };
     const p = this.queue.then(() => job(steps)).finally(() => (this.atomics -= 1));
@@ -280,16 +283,18 @@ export class DocController {
   /** Run a read-only command (spelling marks) after the previous ones without applying its result:
    * the caret, selection and open header/note editor are left as the editing commands set them. */
   query(cmd: EditCommand): Promise<EditResult | null> {
-    const p = this.queue.then(async () => {
-      try {
-        return await this.engine.command({ ...cmd, now: Date.now() });
-      } catch (e) {
-        this.onError(e);
-        return null;
-      }
-    });
+    const p = this.queue.then(() => this.queryNow(cmd));
     this.queue = p;
     return p;
+  }
+
+  private async queryNow(cmd: EditCommand): Promise<EditResult | null> {
+    try {
+      return await this.engine.command({ ...cmd, now: Date.now() });
+    } catch (e) {
+      this.onError(e);
+      return null;
+    }
   }
 
   /** Insert a picture through the engine. */

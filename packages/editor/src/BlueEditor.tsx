@@ -5440,15 +5440,14 @@ function EditorInner({
     },
     onNoteStep: (step) => {
       void (async () => {
-        const c = controller.current;
-        const caret = store.getState().edit?.selection.focus;
-        const notes = (await c?.query({ cmd: 'notes' }))?.notes ?? [];
-        const pos = caret ? noteTarget(notes, step, caret) : null;
-        if (pos) {
-          await c?.run({ cmd: 'setSelection', selection: { anchor: pos, focus: pos } });
-        } else {
-          store.setState({ status: { kind: 'info', key: 'nextNote.none' } });
-        }
+        // One unit of the queue: text typed meanwhile goes to the note's mark.
+        const found = await controller.current?.atomic(async (s) => {
+          const r = await s.query({ cmd: 'notes' });
+          const pos = r ? noteTarget(r.notes ?? [], step, r.selection.focus) : null;
+          if (pos) await s.run({ cmd: 'setSelection', selection: { anchor: pos, focus: pos } });
+          return r ? !!pos : null;
+        });
+        if (found === false) store.setState({ status: { kind: 'info', key: 'nextNote.none' } });
         view.current?.focus();
       })();
     },

@@ -134,7 +134,8 @@ function ensureBigDoc() {
   const cli = process.env.BO_CLI;
   const a = ['sample-big', bigDoc, '--pages', '100', '--rich'];
   console.log(`generating ${bigDoc}`);
-  if (cli) execFileSync(cli, a, { stdio: 'inherit' });
+  // CI builds the CLI in the step before, which is skipped when the desktop tests fail.
+  if (cli && existsSync(cli)) execFileSync(cli, a, { stdio: 'inherit' });
   else
     execFileSync('cargo', ['run', '--release', '-q', '-p', 'bo-cli', '--', ...a], {
       cwd: root,

@@ -126,16 +126,21 @@ impl<T: Send + 'static> Job28<T> {
     }
 }
 
-/// "25-12-2026 07:31" of a file's last change, in UTC, and the same as a PDF date.
+/// "25-12-2026 07:31" of a file's last change, in local time, and the same as a PDF date.
 pub(crate) fn changed(path: &Path) -> (String, String) {
+    let ahead = crate::reader_window::panels8::UTC_OFFSET.load(Ordering::Relaxed);
     let when = std::fs::metadata(path).and_then(|m| m.modified()).ok();
     let secs = when
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
         .map(|d| d.as_secs());
-    let Some(secs) = secs else {
-        return (String::new(), String::new());
-    };
-    let (days, rest) = ((secs / 86_400) as i64, secs % 86_400);
+    secs.map_or_else(Default::default, |s| dates(s, ahead))
+}
+
+/// The two texts of `secs` since 1970 (UTC) in the zone `ahead` minutes before UTC; the PDF
+/// date names the zone (ISO 32000-2 §7.9.4).
+fn dates(secs: u64, ahead: i32) -> (String, String) {
+    let at = secs as i64 + i64::from(ahead) * 60;
+    let (days, rest) = (at.div_euclid(86_400), at.rem_euclid(86_400));
     // Civil date from days since 1970-01-01 (Howard Hinnant's algorithm).
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
@@ -149,13 +154,29 @@ pub(crate) fn changed(path: &Path) -> (String, String) {
     let (h, min, s) = (rest / 3600, rest / 60 % 60, rest % 60);
     (
         format!("{d:02}-{m:02}-{y} {h:02}:{min:02}"),
-        format!("D:{y:04}{m:02}{d:02}{h:02}{min:02}{s:02}Z"),
+        format!(
+            "D:{y:04}{m:02}{d:02}{h:02}{min:02}{s:02}{}{:02}'{:02}'",
+            if ahead < 0 { '-' } else { '+' },
+            ahead.abs() / 60,
+            ahead.abs() % 60
+        ),
     )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dates_are_in_local_time() {
+        // 2026-12-25 20:30:05 UTC.
+        let t = 1_798_230_605;
+        assert_eq!(dates(t, 0).0, "25-12-2026 20:30");
+        let (shown, pdf) = dates(t, 420);
+        assert_eq!(shown, "26-12-2026 03:30");
+        assert_eq!(pdf, "D:20261226033005+07'00'");
+        assert_eq!(dates(t, -210).1, "D:20261225170005-03'30'");
+    }
 
     #[test]
     fn results_go_where_the_options_say() {

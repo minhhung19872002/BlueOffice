@@ -2758,8 +2758,9 @@ pub fn big_document(
     image_every: usize,
     distinct: usize,
 ) -> Result<Vec<u8>, bo_opc::OpcError> {
-    // Six body paragraphs and one 6 cm picture fill about one A4 page (measured).
-    let paragraphs = pages * 6;
+    // Eight body paragraphs (with a 6 cm picture after every sixth) fill one A4 page:
+    // 1 800 paragraphs gave 225 pages on the reference word processor and in BlueDoc.
+    let paragraphs = pages * 8;
     let image_every = image_every.max(1);
     let distinct = distinct.max(1);
     let (cx, cy) = (2_880_000_i64, 2_160_000_i64); // 8 cm × 6 cm in EMU

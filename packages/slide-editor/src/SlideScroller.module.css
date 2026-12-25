@@ -1,0 +1,38 @@
+.scroller {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+}
+
+.bar {
+  flex: 1;
+  min-height: 0;
+  width: 18px;
+  overflow: hidden scroll;
+}
+
+.turn {
+  all: unset;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-width: 18px;
+  height: 24px;
+  cursor: pointer;
+}
+
+.turn:hover:not(:disabled) {
+  background: var(--bo-chrome-hover, rgb(0 0 0 / 8%));
+}
+
+.turn:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+
+.turn path {
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.4;
+}

@@ -98,8 +98,15 @@
   flex-direction: column;
 }
 
+.stageRow {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
 .stage {
   flex: 1;
+  min-width: 0;
   min-height: 0;
   display: flex;
   align-items: center;

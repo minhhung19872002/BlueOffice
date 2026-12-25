@@ -352,6 +352,7 @@ import {
 } from './recordTools';
 import { SlideCanvas } from './SlideCanvas';
 import { SlideStageMirror, ThumbDescription, thumbLabel, useSlideOutline } from './SlideA11y';
+import { SlideScroller, useSlideWheel } from './SlideScroller';
 import { DesignIdeasPane } from './designIdeas';
 import { fillTarget, type InsertKind } from './fillTarget';
 import { FormatShapePane } from './format/FormatShapePane';
@@ -930,6 +931,7 @@ function SlideEditorInner({
   const colorId = useId();
   const [colorTarget, setColorTarget] = useState<ColorTarget>('fill');
   const [stageRef, stage] = useSize();
+  const [stageEl, setStageEl] = useState<HTMLElement | null>(null);
   // Editing zoom of the slide (CORE-UI-007): `null` = fit the window; the notes pane.
   const [stageZoom, setStageZoom] = useState<number | null>(null);
   const [notesShown, setNotesShown] = useState(true);
@@ -4475,6 +4477,15 @@ function SlideEditorInner({
         typedAhead.current += e.key;
         return;
       }
+      if (
+        view === 'normal' &&
+        typedAhead.current !== null &&
+        /^(Home|End|Page(Up|Down)|Arrow(Left|Right|Up|Down))$/.test(e.key)
+      ) {
+        // Meant for the caret of that text, not for the slides.
+        e.preventDefault();
+        return;
+      }
       if ((view === 'show' || view === 'presenter') && (linkAsk || linkNotice)) {
         // The show waits for the answer about a link: Esc says no, other keys do nothing.
         if (e.key === 'Escape') {
@@ -5588,6 +5599,21 @@ function SlideEditorInner({
           height: Math.round(slideSize.height * PX_PER_PT * stageZoom),
         };
   const shownZoom = stageZoom ?? (fitZoom > 0 ? fitZoom : 1);
+  const stageHost = useCallback(
+    (el: HTMLElement | null) => {
+      stageRef(el);
+      setStageEl(el);
+    },
+    [stageRef],
+  );
+  useSlideWheel(stageEl, {
+    turn: (by) => {
+      const to = Math.max(0, Math.min(count - 1, shown + by));
+      if (count > 0 && to !== shown) goTo(to);
+    },
+    zoom: (by) =>
+      setStageZoom(Math.min(4, Math.max(0.1, Math.round((shownZoom + by / 10) * 10) / 10))),
+  });
   const uiLanguage = t(`spell.lang.${i18n.language}`, { defaultValue: i18n.language });
   // Status bar texts (also the current values in its "customise" checklist).
   const statusValues: Record<string, string | undefined> = {
@@ -5888,283 +5914,293 @@ function SlideEditorInner({
             onFocus={() => setPanelUsed(false)}
             onPointerDown={() => setPanelUsed(false)}
           >
-            <div
-              className={styles.stage}
-              ref={stageRef}
-              data-testid="slide-stage"
-              data-zoomed={stageZoom === null ? undefined : 'true'}
-            >
-              {count > 0 ? (
-                <div
-                  className={styles.slideWrap}
-                  ref={slideRef}
-                  tabIndex={-1}
-                  // A ring only for who comes here with F6: else the selection shows the focus.
-                  onKeyUp={(e) => {
-                    if (e.key === 'F6' && e.target === e.currentTarget)
-                      e.currentTarget.dataset.focusRing = '';
-                  }}
-                  onBlur={(e) => {
-                    if (e.target === e.currentTarget) delete e.currentTarget.dataset.focusRing;
-                  }}
-                  style={{ width: main.width, height: main.height }}
-                  onContextMenu={(e) => void onSlideContextMenu(e)}
-                  onPointerDown={() => setMini(null)}
-                >
-                  {aids.ruler && (
-                    <>
-                      <SlideRuler
-                        axis="h"
-                        length={main.width}
-                        points={(info?.pages[shown] ?? slideSize).width}
-                        lang={i18n.language}
-                      />
-                      <SlideRuler
-                        axis="v"
-                        length={main.height}
-                        points={(info?.pages[shown] ?? slideSize).height}
-                        lang={i18n.language}
-                      />
-                    </>
-                  )}
-                  {canvas(shown, main.width, styles.mainSlide)}
-                  <SlideStageMirror
-                    index={shown}
-                    shapes={outline[shown]}
-                    selection={edit?.selection ?? []}
-                  />
-                  {asYouType && !state.masterView && (
-                    <SlideSpellLayer
-                      engine={engine}
-                      controller={ctrl}
-                      container={slideRef}
-                      slide={shown}
-                      size={info?.pages[shown] ?? slideSize}
-                      width={main.width}
-                      marks={spelling.marks}
-                      covers={covers}
-                      onChanged={spelling.refresh}
-                      menuTail={() => resolveMenu(SLIDE_MENUS.text, menuLookup)}
+            <div className={styles.stageRow}>
+              <div
+                className={styles.stage}
+                ref={stageHost}
+                data-testid="slide-stage"
+                data-zoomed={stageZoom === null ? undefined : 'true'}
+              >
+                {count > 0 ? (
+                  <div
+                    className={styles.slideWrap}
+                    ref={slideRef}
+                    tabIndex={-1}
+                    // A ring only for who comes here with F6: else the selection shows the focus.
+                    onKeyUp={(e) => {
+                      if (e.key === 'F6' && e.target === e.currentTarget)
+                        e.currentTarget.dataset.focusRing = '';
+                    }}
+                    onBlur={(e) => {
+                      if (e.target === e.currentTarget) delete e.currentTarget.dataset.focusRing;
+                    }}
+                    style={{ width: main.width, height: main.height }}
+                    onContextMenu={(e) => void onSlideContextMenu(e)}
+                    onPointerDown={() => setMini(null)}
+                  >
+                    {aids.ruler && (
+                      <>
+                        <SlideRuler
+                          axis="h"
+                          length={main.width}
+                          points={(info?.pages[shown] ?? slideSize).width}
+                          lang={i18n.language}
+                        />
+                        <SlideRuler
+                          axis="v"
+                          length={main.height}
+                          points={(info?.pages[shown] ?? slideSize).height}
+                          lang={i18n.language}
+                        />
+                      </>
+                    )}
+                    {canvas(shown, main.width, styles.mainSlide)}
+                    <SlideStageMirror
+                      index={shown}
+                      shapes={outline[shown]}
+                      selection={edit?.selection ?? []}
                     />
-                  )}
-                  <SlideOverlay
-                    slide={info?.pages[shown] ?? slideSize}
-                    width={main.width}
-                    edit={edit}
-                    preview={preview}
-                    controller={ctrl}
-                    editing={editing}
-                    onStartEdit={(shape, at, sel) => startEdit(shape, at, sel && { sel })}
-                    onPress={(on) => {
-                      const keys = typedAhead.current;
-                      typedAhead.current = on ? '' : null;
-                      // Typed while a shape was being selected: into its text.
-                      const one = ctrl.last?.selection.length === 1 && ctrl.last.selection[0];
-                      if (!on && keys && one && one.kind === 'shape' && one.editableText)
-                        startEdit(one, undefined, { insert: keys });
-                    }}
-                    onClicked={smartClicked}
-                    onExitEdit={exitEdit}
-                    onTextShortcut={textShortcut}
-                    covers={covers}
-                    inputLanguage={inputLanguage}
-                    onPromptInsert={drawing || painter ? undefined : promptInsert}
-                    onNextPlaceholder={() => void nextPlaceholder().catch(fail)}
-                    onTextSelectEnd={onTextSelectEnd}
-                    label={t('slideEditor.editor')}
-                    editorLabel={t('slideEditor.textEditor')}
-                    adjustLabel={t('slideEditor.adjustHandle')}
-                    connectorLabel={t('slideEditor.connectorEnd')}
-                    onStartCellEdit={startCellEdit}
-                    drawing={drawing ? drawing.kind : null}
-                    onDraw={(rect) => {
-                      const d = drawing;
-                      setDrawing(null);
-                      setStatus('');
-                      if (!d) return;
-                      run(
-                        d.kind === 'text'
-                          ? { cmd: 'insertTextBox', text: '', rect }
-                          : { cmd: 'insertShape', preset: d.preset, rect },
-                      );
-                      focusStage();
-                    }}
-                    painting={!!painter}
-                    onPaint={() => {
-                      if (!painter?.sticky) setPainter(null);
-                      run({ cmd: 'pasteFormat' });
-                    }}
-                    grid={{ show: aids.grid, step: 6 }}
-                    guides={
-                      aids.guides
-                        ? (guidePos ?? {
-                            x: [(info?.pages[shown] ?? slideSize).width / 2],
-                            y: [(info?.pages[shown] ?? slideSize).height / 2],
-                          })
-                        : null
-                    }
-                    onGuideMove={(axis, index, to) => {
-                      const sz = info?.pages[shown] ?? slideSize;
-                      setGuidePos((g) => {
-                        const cur = g ?? { x: [sz.width / 2], y: [sz.height / 2] };
-                        const list = [...cur[axis]];
-                        if (to === null) list.splice(index, 1);
-                        else list[index] = to;
-                        return { ...cur, [axis]: list };
-                      });
-                    }}
-                    guideLabel={(pt) => {
-                      const u = rulerUnit(i18n.language);
-                      const v = (Math.abs(pt) / u.pt).toLocaleString(i18n.language, {
-                        maximumFractionDigits: 2,
-                      });
-                      return t(u.pt === 72 ? 'slideFeel.guideIn' : 'slideFeel.guideCm', {
-                        value: v,
-                      });
-                    }}
-                    onActivateObject={() => void objectHub.activate()}
-                    peers={peers
-                      .filter((p) => p.slide === shown && !p.slideOnly)
-                      .map((p) => {
-                        const name = p.name || t('collab.anonymous');
-                        return { ...p, name, label: t('collab.selected', { name }) };
-                      })}
-                  />
-                  <HandoutSlots
-                    info={edit?.pageMaster}
-                    scale={main.width / (slideSize.width || 1)}
-                  />
-                  {nodeEdit && edit?.slide === shown && (
-                    <SmartArtNodeEditor
-                      key={`${nodeEdit.id}:${nodeEdit.node}`}
-                      node={nodeEdit}
-                      scale={main.width / (slideSize.width || 1)}
-                      label={t('slideEditor.smartart.nodeEditor')}
-                      onDone={endNodeEdit}
-                    />
-                  )}
-                  {state.isSmartArt &&
-                    smartFrame &&
-                    edit?.slide === shown &&
-                    (() => {
-                      // The selected diagram: the arrow on its frame (text pane) and the live
-                      // preview of a gallery choice over it (CORE-SMART-004).
-                      const sc = main.width / (slideSize.width || 1);
-                      const box = {
-                        left: (smartFrame.cx - smartFrame.w / 2) * sc,
-                        top: (smartFrame.cy - smartFrame.h / 2) * sc,
-                        width: smartFrame.w * sc,
-                        height: smartFrame.h * sc,
-                      };
-                      const nb =
-                        smartNodeBox && smartNodeBox.id === smartId
-                          ? {
-                              left: smartNodeBox.x * sc,
-                              top: smartNodeBox.y * sc,
-                              width: smartNodeBox.w * sc,
-                              height: smartNodeBox.h * sc,
-                            }
-                          : null;
-                      return (
-                        <>
-                          <SmartArtSelection
-                            frame={box}
-                            node={smartPreview ? null : nb}
-                            nodeIndex={smartNode}
-                          />
-                          {smartPreview && <SmartArtLivePreview svg={smartPreview} style={box} />}
-                          <SmartArtPaneToggle
-                            open={smartPane}
-                            label={t('slideEditor.smartart.pane.toggle')}
-                            style={{ left: box.left, top: box.top + box.height / 2 }}
-                            onToggle={() => setSmartPane((v) => !v)}
-                          />
-                        </>
-                      );
-                    })()}
-                  {state.editingPoints && edit?.freeform && edit.slide === shown && (
-                    <EditPointsOverlay
-                      key={edit.freeform.id}
+                    {asYouType && !state.masterView && (
+                      <SlideSpellLayer
+                        engine={engine}
+                        controller={ctrl}
+                        container={slideRef}
+                        slide={shown}
+                        size={info?.pages[shown] ?? slideSize}
+                        width={main.width}
+                        marks={spelling.marks}
+                        covers={covers}
+                        onChanged={spelling.refresh}
+                        menuTail={() => resolveMenu(SLIDE_MENUS.text, menuLookup)}
+                      />
+                    )}
+                    <SlideOverlay
                       slide={info?.pages[shown] ?? slideSize}
                       width={main.width}
-                      freeform={edit.freeform}
-                      run={runResult}
-                      onExit={() => setEditingPoints(false)}
-                      labels={{
-                        overlay: t('slideEditor.shapeTools.overlay'),
-                        point: (n) => t('slideEditor.shapeTools.point', { n }),
-                        handle: t('slideEditor.shapeTools.handle'),
-                        addHint: t('slideEditor.shapeTools.addHint'),
-                        deletePoint: t('slideEditor.shapeTools.deletePoint'),
-                        corner: t('slideEditor.shapeTools.corner'),
-                        smooth: t('slideEditor.shapeTools.smooth'),
-                        symmetric: t('slideEditor.shapeTools.symmetric'),
-                        straight: t('slideEditor.shapeTools.straight'),
-                        curved: t('slideEditor.shapeTools.curved'),
+                      edit={edit}
+                      preview={preview}
+                      controller={ctrl}
+                      editing={editing}
+                      onStartEdit={(shape, at, sel) => startEdit(shape, at, sel && { sel })}
+                      onPress={(on) => {
+                        const keys = typedAhead.current;
+                        typedAhead.current = on ? '' : null;
+                        // Typed while a shape was being selected: into its text.
+                        const one = ctrl.last?.selection.length === 1 && ctrl.last.selection[0];
+                        if (!on && keys && one && one.kind === 'shape' && one.editableText)
+                          startEdit(one, undefined, { insert: keys });
                       }}
+                      onClicked={smartClicked}
+                      onExitEdit={exitEdit}
+                      onTextShortcut={textShortcut}
+                      covers={covers}
+                      inputLanguage={inputLanguage}
+                      onPromptInsert={drawing || painter ? undefined : promptInsert}
+                      onNextPlaceholder={() => void nextPlaceholder().catch(fail)}
+                      onTextSelectEnd={onTextSelectEnd}
+                      label={t('slideEditor.editor')}
+                      editorLabel={t('slideEditor.textEditor')}
+                      adjustLabel={t('slideEditor.adjustHandle')}
+                      connectorLabel={t('slideEditor.connectorEnd')}
+                      onStartCellEdit={startCellEdit}
+                      drawing={drawing ? drawing.kind : null}
+                      onDraw={(rect) => {
+                        const d = drawing;
+                        setDrawing(null);
+                        setStatus('');
+                        if (!d) return;
+                        run(
+                          d.kind === 'text'
+                            ? { cmd: 'insertTextBox', text: '', rect }
+                            : { cmd: 'insertShape', preset: d.preset, rect },
+                        );
+                        focusStage();
+                      }}
+                      painting={!!painter}
+                      onPaint={() => {
+                        if (!painter?.sticky) setPainter(null);
+                        run({ cmd: 'pasteFormat' });
+                      }}
+                      grid={{ show: aids.grid, step: 6 }}
+                      guides={
+                        aids.guides
+                          ? (guidePos ?? {
+                              x: [(info?.pages[shown] ?? slideSize).width / 2],
+                              y: [(info?.pages[shown] ?? slideSize).height / 2],
+                            })
+                          : null
+                      }
+                      onGuideMove={(axis, index, to) => {
+                        const sz = info?.pages[shown] ?? slideSize;
+                        setGuidePos((g) => {
+                          const cur = g ?? { x: [sz.width / 2], y: [sz.height / 2] };
+                          const list = [...cur[axis]];
+                          if (to === null) list.splice(index, 1);
+                          else list[index] = to;
+                          return { ...cur, [axis]: list };
+                        });
+                      }}
+                      guideLabel={(pt) => {
+                        const u = rulerUnit(i18n.language);
+                        const v = (Math.abs(pt) / u.pt).toLocaleString(i18n.language, {
+                          maximumFractionDigits: 2,
+                        });
+                        return t(u.pt === 72 ? 'slideFeel.guideIn' : 'slideFeel.guideCm', {
+                          value: v,
+                        });
+                      }}
+                      onActivateObject={() => void objectHub.activate()}
+                      peers={peers
+                        .filter((p) => p.slide === shown && !p.slideOnly)
+                        .map((p) => {
+                          const name = p.name || t('collab.anonymous');
+                          return { ...p, name, label: t('collab.selected', { name }) };
+                        })}
                     />
-                  )}
-                  {edit?.slide === shown &&
-                    (pathDraw ||
-                      ((paneOpen || ribbonTab === 'animations') &&
-                        (edit.animations ?? []).some(
-                          (a) => a.path && edit.selection.some((x) => x.id === a.shapeId),
-                        ))) && (
-                      <MotionPathOverlay
+                    <HandoutSlots
+                      info={edit?.pageMaster}
+                      scale={main.width / (slideSize.width || 1)}
+                    />
+                    {nodeEdit && edit?.slide === shown && (
+                      <SmartArtNodeEditor
+                        key={`${nodeEdit.id}:${nodeEdit.node}`}
+                        node={nodeEdit}
+                        scale={main.width / (slideSize.width || 1)}
+                        label={t('slideEditor.smartart.nodeEditor')}
+                        onDone={endNodeEdit}
+                      />
+                    )}
+                    {state.isSmartArt &&
+                      smartFrame &&
+                      edit?.slide === shown &&
+                      (() => {
+                        // The selected diagram: the arrow on its frame (text pane) and the live
+                        // preview of a gallery choice over it (CORE-SMART-004).
+                        const sc = main.width / (slideSize.width || 1);
+                        const box = {
+                          left: (smartFrame.cx - smartFrame.w / 2) * sc,
+                          top: (smartFrame.cy - smartFrame.h / 2) * sc,
+                          width: smartFrame.w * sc,
+                          height: smartFrame.h * sc,
+                        };
+                        const nb =
+                          smartNodeBox && smartNodeBox.id === smartId
+                            ? {
+                                left: smartNodeBox.x * sc,
+                                top: smartNodeBox.y * sc,
+                                width: smartNodeBox.w * sc,
+                                height: smartNodeBox.h * sc,
+                              }
+                            : null;
+                        return (
+                          <>
+                            <SmartArtSelection
+                              frame={box}
+                              node={smartPreview ? null : nb}
+                              nodeIndex={smartNode}
+                            />
+                            {smartPreview && <SmartArtLivePreview svg={smartPreview} style={box} />}
+                            <SmartArtPaneToggle
+                              open={smartPane}
+                              label={t('slideEditor.smartart.pane.toggle')}
+                              style={{ left: box.left, top: box.top + box.height / 2 }}
+                              onToggle={() => setSmartPane((v) => !v)}
+                            />
+                          </>
+                        );
+                      })()}
+                    {state.editingPoints && edit?.freeform && edit.slide === shown && (
+                      <EditPointsOverlay
+                        key={edit.freeform.id}
                         slide={info?.pages[shown] ?? slideSize}
                         width={main.width}
-                        paths={(edit.animations ?? []).filter(
-                          (a) => a.path && edit.selection.some((x) => x.id === a.shapeId),
-                        )}
-                        editing={pathEdit}
-                        drawing={pathDraw}
-                        run={run}
-                        onDrawn={() => setPathDraw(false)}
+                        freeform={edit.freeform}
+                        run={runResult}
+                        onExit={() => setEditingPoints(false)}
                         labels={{
-                          path: (name) => t('slideEditor.motionPath', { name }),
-                          point: (n) => t('slideEditor.pathPoint', { n }),
-                          drawHint: t('slideEditor.drawPathHint'),
+                          overlay: t('slideEditor.shapeTools.overlay'),
+                          point: (n) => t('slideEditor.shapeTools.point', { n }),
+                          handle: t('slideEditor.shapeTools.handle'),
+                          addHint: t('slideEditor.shapeTools.addHint'),
+                          deletePoint: t('slideEditor.shapeTools.deletePoint'),
+                          corner: t('slideEditor.shapeTools.corner'),
+                          smooth: t('slideEditor.shapeTools.smooth'),
+                          symmetric: t('slideEditor.shapeTools.symmetric'),
+                          straight: t('slideEditor.shapeTools.straight'),
+                          curved: t('slideEditor.shapeTools.curved'),
                         }}
                       />
                     )}
-                  {draw.layer}
-                  {draw.replay(main.width)}
-                  {edit?.slide === shown && state.isModel3d && edit.model3d && (
-                    <Model3dLayer
-                      key={edit.model3d.id}
-                      model={edit.model3d}
-                      scale={main.width / (slideSize.width || 1)}
-                      panZoom={!!state.panZoom3d}
-                      run={runResult}
-                      labels={{
-                        rotate: t('slideEditor.model3d.rotate'),
-                        panZoom: t('slideEditor.model3d.panZoomHint'),
-                      }}
-                    />
-                  )}
-                  {edit?.slide === shown && (edit.media?.length ?? 0) > 0 && (
-                    <MediaButtons
-                      engine={engine}
-                      media={edit.media ?? []}
-                      scale={main.width / (slideSize.width || 1)}
-                      labels={mediaLabels}
-                    />
-                  )}
-                </div>
-              ) : (
-                <div className={styles.empty}>
-                  <p>{t('slideEditor.empty')}</p>
-                  <button
-                    type="button"
-                    data-testid="new-presentation"
-                    onClick={() => exec('file.new')}
-                  >
-                    {t('slideEditor.newDeck')}
-                  </button>{' '}
-                  <button type="button" onClick={() => exec('file.open')}>
-                    {t('slideEditor.open')}
-                  </button>
-                </div>
+                    {edit?.slide === shown &&
+                      (pathDraw ||
+                        ((paneOpen || ribbonTab === 'animations') &&
+                          (edit.animations ?? []).some(
+                            (a) => a.path && edit.selection.some((x) => x.id === a.shapeId),
+                          ))) && (
+                        <MotionPathOverlay
+                          slide={info?.pages[shown] ?? slideSize}
+                          width={main.width}
+                          paths={(edit.animations ?? []).filter(
+                            (a) => a.path && edit.selection.some((x) => x.id === a.shapeId),
+                          )}
+                          editing={pathEdit}
+                          drawing={pathDraw}
+                          run={run}
+                          onDrawn={() => setPathDraw(false)}
+                          labels={{
+                            path: (name) => t('slideEditor.motionPath', { name }),
+                            point: (n) => t('slideEditor.pathPoint', { n }),
+                            drawHint: t('slideEditor.drawPathHint'),
+                          }}
+                        />
+                      )}
+                    {draw.layer}
+                    {draw.replay(main.width)}
+                    {edit?.slide === shown && state.isModel3d && edit.model3d && (
+                      <Model3dLayer
+                        key={edit.model3d.id}
+                        model={edit.model3d}
+                        scale={main.width / (slideSize.width || 1)}
+                        panZoom={!!state.panZoom3d}
+                        run={runResult}
+                        labels={{
+                          rotate: t('slideEditor.model3d.rotate'),
+                          panZoom: t('slideEditor.model3d.panZoomHint'),
+                        }}
+                      />
+                    )}
+                    {edit?.slide === shown && (edit.media?.length ?? 0) > 0 && (
+                      <MediaButtons
+                        engine={engine}
+                        media={edit.media ?? []}
+                        scale={main.width / (slideSize.width || 1)}
+                        labels={mediaLabels}
+                      />
+                    )}
+                  </div>
+                ) : (
+                  <div className={styles.empty}>
+                    <p>{t('slideEditor.empty')}</p>
+                    <button
+                      type="button"
+                      data-testid="new-presentation"
+                      onClick={() => exec('file.new')}
+                    >
+                      {t('slideEditor.newDeck')}
+                    </button>{' '}
+                    <button type="button" onClick={() => exec('file.open')}>
+                      {t('slideEditor.open')}
+                    </button>
+                  </div>
+                )}
+              </div>
+              {count > 0 && (
+                <SlideScroller
+                  current={shown}
+                  count={count}
+                  onSlide={goTo}
+                  labels={{ previous: t('slideEditor.previous'), next: t('slideEditor.next') }}
+                />
               )}
             </div>
             {count > 0 && notesShown && !state.masterView && !state.pageMaster && (

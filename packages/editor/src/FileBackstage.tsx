@@ -24,8 +24,8 @@ import {
   BackstageFiles,
   BackstageFormats,
   BackstageProperties,
-  getDensity,
   setDensity,
+  useDensity,
   setThemePref,
   THEME_SETTINGS,
   usePinnedFiles,
@@ -136,7 +136,6 @@ const COMMAND_LABELS: Record<string, string> = {
   'design.saveThemeFile': 'fileVariants.saveThemeFile',
   'view.toggleLanguage': 'backstage.options.language',
   'view.toggleTheme': 'backstage.options.theme',
-  'view.density': 'backstage.options.density',
   'review.autoCorrect': 'commands.review.autoCorrect',
   'review.spelling': 'commands.review.spelling',
   'review.spellingDialog': 'commands.review.spellingDialog',
@@ -181,7 +180,6 @@ export const BACKSTAGE_COMMANDS: Record<
   options: [
     'view.toggleLanguage',
     'view.toggleTheme',
-    'view.density',
     'review.autoCorrect',
     'review.spelling',
     'review.spellingDialog',
@@ -235,7 +233,7 @@ export function FileBackstage(p: FileBackstageProps) {
   const [props, setProps] = useState<DocProperties | null>(null);
   const [recent, setRecent] = useState<RecentFile[]>([]);
   const { pinned, toggle } = usePinnedFiles(p.shell, app);
-  const [density, setDensityState] = useState(getDensity);
+  const density = useDensity();
   /** Options › Save: AutoRecover on / off and its interval. */
   const [autosave, setAutosave] = useState(() => loadAutosavePref() ?? { on: true, minutes: 10 });
   const changeAutosave = (next: { on: boolean; minutes: number }) => {
@@ -481,28 +479,22 @@ export function FileBackstage(p: FileBackstageProps) {
           </select>
         </label>
       </div>
-      {!commands.has('view.density') && (
-        <div>
-          <label>
-            {t('backstage.options.density')}{' '}
-            <select
-              data-testid="backstage-density"
-              value={density}
-              onChange={(e) => {
-                const d = e.target.value as (typeof DENSITIES)[number];
-                setDensity(d);
-                setDensityState(d);
-              }}
-            >
-              {DENSITIES.map((d) => (
-                <option key={d} value={d}>
-                  {t(`backstage.options.densities.${d}`)}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-      )}
+      <div>
+        <label>
+          {t('backstage.options.density')}{' '}
+          <select
+            data-testid="backstage-density"
+            value={density}
+            onChange={(e) => setDensity(e.target.value as (typeof DENSITIES)[number])}
+          >
+            {DENSITIES.map((d) => (
+              <option key={d} value={d}>
+                {t(`backstage.options.densities.${d}`)}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
     </>
   );
 

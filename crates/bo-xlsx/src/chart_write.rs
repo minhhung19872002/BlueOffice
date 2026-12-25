@@ -953,13 +953,10 @@ pub fn chart_space_xml_with(chart: &Chart, external: Option<&str>) -> String {
             _ => "catAx",
         };
         let grid = cf::gridlines(fmt);
-        let ax_sp = cf::axis_sp_pr(fmt);
-        let val_sp = if scatter {
-            ax_sp.as_str()
-        } else {
-            cf::val_axis_sp_pr(fmt)
-        };
         let ax = &chart.axes;
+        let ax_sp = cf::axis_sp_pr(fmt, ax.cat.line.unwrap_or(true));
+        let val_sp = cf::val_axis_sp_pr(fmt, ax.val.line.or(scatter.then_some(true)));
+        let val2_sp = cf::val_axis_sp_pr(fmt, ax.val2.line);
         axis(
             &mut out,
             &AxisSpec {
@@ -992,7 +989,7 @@ pub fn chart_space_xml_with(chart: &Chart, external: Option<&str>) -> String {
                 grid: if fmt.hide_val_grid { "" } else { &grid },
                 scale: (ax.log_base, ax.min, ax.max),
                 opts: &ax.val,
-                sp_pr: val_sp,
+                sp_pr: &val_sp,
                 crosses: "autoZero",
                 fmt,
             },
@@ -1032,7 +1029,7 @@ pub fn chart_space_xml_with(chart: &Chart, external: Option<&str>) -> String {
                     grid: "",
                     scale: (ax.val2.log_base, ax.val2.min, ax.val2.max),
                     opts: &ax.val2,
-                    sp_pr: val_sp,
+                    sp_pr: &val2_sp,
                     crosses: "max",
                     fmt,
                 },

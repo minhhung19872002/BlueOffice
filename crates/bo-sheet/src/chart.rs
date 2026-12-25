@@ -19,8 +19,10 @@ mod auto_layout;
 mod elements;
 #[cfg(test)]
 mod elements_tests;
+mod legend;
 mod look;
 mod map;
+mod scales;
 mod three_d;
 
 use look::Look;
@@ -696,7 +698,23 @@ pub fn sheet_look(chart: &mut Chart) {
     for axis in [&mut chart.axes.cat, &mut chart.axes.val] {
         axis.major_tick = Some("none".into());
     }
+    scatter_look(chart);
     chart.dirty = true;
+}
+
+/// A new scatter chart has gridlines both ways and darker lines (tx1 25 %) on both axes, as measured
+/// on the reference app; other charts are left alone.
+pub fn scatter_look(chart: &mut Chart) {
+    use bo_model::sheet::ChartColor;
+    if chart.plots.first().map(|p| &p.kind) != Some(&ChartKind::Scatter) {
+        return;
+    }
+    // §20.1.2.3.20 lumMod, §20.1.2.3.21 lumOff.
+    chart.format.axis_line = Some(ChartColor::SchemeMod(
+        "tx1".into(),
+        vec![("lumMod".into(), 25_000), ("lumOff".into(), 75_000)],
+    ));
+    chart.format.cat_grid = true;
 }
 
 /// Gives a region map without map options its defaults for its data (CORE-CHART-006): the area level
@@ -1658,8 +1676,16 @@ fn draw_body(
         .filter(|(p, _)| p.kind.is_ex())
         .map(|(p, s)| (*p, s));
     // Legend (right or bottom).
-    let entries: Vec<(String, Rgba)> = if let Some((p, ss)) = ex {
+    let plain = |(name, color): (String, Rgba)| legend::Entry {
+        name,
+        color,
+        line: None,
+    };
+    let entries: Vec<legend::Entry<'_>> = if let Some((p, ss)) = ex {
         ex_entries(p, ss, locale, color)
+            .into_iter()
+            .map(plain)
+            .collect()
     } else if pie {
         plots
             .first()
@@ -1669,6 +1695,7 @@ fn draw_body(
                     .iter()
                     .enumerate()
                     .map(|(i, c)| (c.clone(), s.pts.get(i).copied().unwrap_or(s.color)))
+                    .map(plain)
                     .collect()
             })
             .unwrap_or_default()
@@ -1677,26 +1704,29 @@ fn draw_body(
             .iter()
             .enumerate()
             .map(|(i, (a, b))| {
-                (
+                plain((
                     format!("{}–{}", fmt_num(*a, locale), fmt_num(*b, locale)),
                     color(None, i),
-                )
+                ))
             })
             .collect()
     } else {
         // Series, then the trend lines with a name of their own (name).
-        plots
-            .iter()
-            .flat_map(|(_, s)| s.iter().map(|s| (s.name.clone(), s.color)))
-            .chain(plots.iter().flat_map(|(_, s)| {
-                s.iter().flat_map(|s| {
-                    s.trendlines
-                        .iter()
-                        .filter_map(|t| t.name.clone().filter(|n| !n.is_empty()))
-                        .map(|n| (n, s.color))
-                })
-            }))
-            .collect()
+        let on: Vec<(&ChartPlot, &Vec<Ser>)> = plots.iter().map(|(p, s)| (*p, s)).collect();
+        let mut all = legend::series(&on, chart.legend.as_deref(), look);
+        all.extend(plots.iter().flat_map(|(_, s)| {
+            s.iter().flat_map(|s| {
+                s.trendlines
+                    .iter()
+                    .filter_map(|t| t.name.clone().filter(|n| !n.is_empty()))
+                    .map(|name| legend::Entry {
+                        name,
+                        color: s.color,
+                        line: Some((1.5, None)),
+                    })
+            })
+        }));
+        all
     };
     let margin = if look.page { auto_layout::MARGIN } else { 6.0 };
     let mut right = w - margin;
@@ -1708,18 +1738,9 @@ fn draw_body(
     if look.classic {
         // The reference: labels from 6.5 pt, the plot 11 pt from the right edge, category
         // labels from the bottom edge (`draw_xy_plain`).
-        // Line series show a line in their key.
-        let lines: Vec<bool> = if pie || surface || ex.is_some() {
-            Vec::new()
-        } else {
-            plots
-                .iter()
-                .flat_map(|(p, s)| s.iter().map(|_| p.kind == ChartKind::Line))
-                .collect()
-        };
         [left0, top, right, bottom] = classic_legend(
             &entries,
-            (&lines, look.line_w),
+            look,
             chart.legend.as_deref().filter(|_| !overlay),
             (w, h),
             font,
@@ -1728,109 +1749,16 @@ fn draw_body(
             out,
         );
     } else if let Some(pos) = chart.legend.as_deref() {
-        if !entries.is_empty() {
-            let page = look.page;
-            let row = if page {
-                auto_layout::legend_row(font)
-            } else {
-                font * 1.6
-            };
-            if pos == "b" || pos == "t" {
-                // Entries packed and centred as the reference sets them: a 0.5 em key, the
-                // text 0.72 em from the key's left edge, 0.85 em to the next key (r13-23:
-                // "Series 1 / 2 / 3" 43 pt apart at 9 pt), as in the classic look.
-                let widths: Vec<f64> = entries
-                    .iter()
-                    .map(|(n, _)| text_width(label, n, font))
-                    .collect();
-                let total = widths.iter().map(|wi| 0.72 * font + wi).sum::<f64>()
-                    + 0.85 * font * (entries.len() as f64 - 1.0);
-                let y = match (pos, page) {
-                    ("b", true) => h - row - auto_layout::EDGE,
-                    ("b", false) => h - row - 4.0,
-                    // Nearer to the title, or to the edge, than the plot is.
-                    (_, true) => top - auto_layout::MARGIN + auto_layout::EDGE * f64::from(titled),
-                    (_, false) => top,
-                };
-                let shift = if page { 1.8 } else { 0.0 };
-                let mut x = ((w - total) / 2.0 + shift).max(4.0);
-                for ((name, c), wi) in entries.iter().zip(&widths) {
-                    out.push(rect(
-                        x,
-                        y + row / 2.0 - font * 0.25,
-                        font * 0.5,
-                        font * 0.5,
-                        *c,
-                    ));
-                    label(
-                        name,
-                        [x + font * 0.72, y, x + font * 0.72 + wi + font, y + row],
-                        Align::Left,
-                        font,
-                        TEXT,
-                        out,
-                    );
-                    x += 0.72 * font + wi + 0.85 * font;
-                }
-                if overlay {
-                } else if pos == "b" {
-                    bottom = y - if page { auto_layout::MARGIN } else { 2.0 };
-                } else if page {
-                    top = y + row + auto_layout::MARGIN;
-                } else {
-                    top += row + 2.0;
-                }
-            } else {
-                // On a page as wide as the longest name asks for.
-                let lw = if page {
-                    let name = entries
-                        .iter()
-                        .map(|(n, _)| text_width(label, n, font))
-                        .fold(0.0, f64::max);
-                    (name + 0.72 * font + 8.6).min(w * 0.4)
-                } else {
-                    (w * 0.24).clamp(40.0, 140.0)
-                };
-                let total = row * entries.len() as f64;
-                let mut y = top + ((bottom - top) - total).max(0.0) / 2.0;
-                // §21.2.2.94 legendPos `l`: at the left.
-                let at_left = pos == "l";
-                let x = match (at_left, page) {
-                    (true, true) => auto_layout::EDGE + 5.4,
-                    (false, true) => w - auto_layout::EDGE - lw + 5.4,
-                    (true, false) => 4.0,
-                    (false, false) => w - lw,
-                };
-                let (key, at) = if page {
-                    (font * 0.5, font * 0.72)
-                } else {
-                    (font * 0.8, font * 1.1)
-                };
-                for (name, c) in &entries {
-                    let ky = if page {
-                        y + (row - key) / 2.0
-                    } else {
-                        y + row * 0.3
-                    };
-                    out.push(rect(x, ky, key, key, *c));
-                    label(
-                        name,
-                        [x + at, y, x + lw - 2.0, y + row],
-                        Align::Left,
-                        font,
-                        TEXT,
-                        out,
-                    );
-                    y += row;
-                }
-                if overlay {
-                } else if at_left {
-                    left0 = lw + 6.0 + if page { auto_layout::MARGIN } else { 0.0 };
-                } else {
-                    right = w - lw - 6.0 - if page { auto_layout::MARGIN } else { 0.0 };
-                }
-            }
-        }
+        [left0, top, right, bottom] = legend::draw(
+            &entries,
+            (pos, overlay, titled),
+            (w, h),
+            font,
+            look,
+            [left0, top, right, bottom],
+            label,
+            out,
+        );
     }
     legend_span.1 = out.len();
     // 3-D groups (§21.2.2.15 bar3DChart, …) are drawn as solids.
@@ -2171,6 +2099,11 @@ fn draw_xy(
     })
 }
 
+/// The series of a group stand on each other (§21.2.2.76 grouping).
+fn stacked(p: &ChartPlot) -> bool {
+    matches!(p.grouping.as_deref(), Some("stacked" | "percentStacked"))
+}
+
 /// Room of one label line of a value axis in ems: closer gridlines take the next coarser unit.
 /// Measured through the object model of the three reference applications on 948 line and column
 /// charts (15 maxima 4.3 – 900, plots 64 – 588 pt high, 8 / 12 / 18 pt labels): 1.330 em is
@@ -2274,8 +2207,8 @@ fn text_width(label: &mut LabelFn<'_>, text: &str, size: f64) -> f64 {
 /// `[l, t, r, b]` (cal: 12 office-22 variants, 8 / 10 / 14 pt, 300 – 432 pt wide).
 #[allow(clippy::too_many_arguments)]
 fn classic_legend(
-    entries: &[(String, Rgba)],
-    (lines, line_w): (&[bool], f64),
+    entries: &[legend::Entry<'_>],
+    look: &Look,
     pos: Option<&str>,
     (w, h): (f64, f64),
     f: f64,
@@ -2288,29 +2221,26 @@ fn classic_legend(
     };
     let widths: Vec<f64> = entries
         .iter()
-        .map(|(n, _)| text_width(label, n, f))
+        .map(|e| text_width(label, &e.name, f))
         .collect();
-    // A line series' key: a 1.93 em line 0.31 em over the baseline, its text 2.13 em from the
-    // key's left edge (office-22 line chart: 19.2 pt, 21.28 pt at 10 pt).
+    // A line series' key: a 19.2 pt line 0.31 em over the baseline, its text 21.25 pt from the
+    // key's left edge.
     let key_w = |i: usize| {
-        if lines.get(i).copied().unwrap_or(false) {
-            2.13 * f
+        if entries[i].line.is_some() {
+            legend::LINE_TEXT
         } else {
             0.72 * f
         }
     };
     let mut put = |i: usize, x: f64, base: f64, out: &mut Vec<Command>| {
-        let (name, c) = &entries[i];
-        if lines.get(i).copied().unwrap_or(false) {
-            out.push(hline(x, x + 1.93 * f, base - 0.31 * f, *c, line_w));
-        } else {
-            out.push(rect(x, base - 0.6 * f, 0.5 * f, 0.5 * f, *c));
-        }
+        let e = &entries[i];
+        let over = if e.line.is_some() { 0.31 } else { 0.35 };
+        legend::key(e, (x, base - over * f), 0.5 * f, look, out);
         // A centred label box: its middle 0.34 em above the baseline.
         let mid = base - 0.34 * f;
         let tx = x + key_w(i);
         label(
-            name,
+            &e.name,
             [tx, mid - 0.6 * f, tx + widths[i] + f, mid + 0.6 * f],
             Align::Left,
             f,
@@ -2379,8 +2309,7 @@ fn draw_xy_plain(
     let horizontal = plots
         .iter()
         .all(|(p, _)| p.kind == ChartKind::Bar && p.bar_dir.as_deref() == Some("bar"));
-    let stacked_of =
-        |p: &ChartPlot| matches!(p.grouping.as_deref(), Some("stacked" | "percentStacked"));
+    let stacked_of = stacked;
     let percent_of = |p: &ChartPlot| p.grouping.as_deref() == Some("percentStacked");
     let ncat = plots
         .iter()
@@ -2391,74 +2320,16 @@ fn draw_xy_plain(
         return None;
     }
     let val = |s: &Ser, i: usize| s.vals.get(i).copied().flatten().unwrap_or(0.0);
-    // Value range over the plots of the primary axis (the secondary axis has its own, below). An
-    // axis of prices only (stock groups) is scaled to its data; the others include zero.
-    let prices_only = |secondary: bool| {
-        let mut on = plots
+    // Value range over the plots of each value axis ([`scales::extent`]).
+    let on_axis = |secondary: bool| -> Vec<(&ChartPlot, &Vec<Ser>)> {
+        plots
             .iter()
             .filter(|(p, _)| p.secondary == secondary)
-            .peekable();
-        on.peek().is_some() && on.all(|(p, _)| p.kind == ChartKind::Stock)
+            .map(|(p, s)| (*p, s))
+            .collect()
     };
-    let (mut vmin, mut vmax) = if prices_only(false) {
-        (f64::INFINITY, f64::NEG_INFINITY)
-    } else {
-        (0.0_f64, 0.0_f64)
-    };
-    for (p, ss) in plots.iter().filter(|(p, _)| !p.secondary) {
-        for i in 0..ncat {
-            if stacked_of(p) {
-                let total: f64 = ss.iter().map(|s| val(s, i).abs()).sum();
-                let (mut pos, mut neg) = (0.0, 0.0);
-                for s in ss {
-                    let v = if percent_of(p) && total > 0.0 {
-                        val(s, i) / total * 100.0
-                    } else {
-                        val(s, i)
-                    };
-                    if v >= 0.0 {
-                        pos += v;
-                    } else {
-                        neg += v;
-                    }
-                }
-                vmax = vmax.max(pos);
-                vmin = vmin.min(neg);
-            } else {
-                for s in ss {
-                    // Empty points of a price axis do not count (they would pull it to zero).
-                    if p.kind == ChartKind::Stock && s.vals.get(i).copied().flatten().is_none() {
-                        continue;
-                    }
-                    vmax = vmax.max(val(s, i));
-                    vmin = vmin.min(val(s, i));
-                }
-            }
-        }
-    }
-    if !vmin.is_finite() || !vmax.is_finite() {
-        (vmin, vmax) = (0.0, 0.0);
-    }
-    // Error bars and trend lines widen the range a little.
-    for (_, ss) in plots.iter().filter(|(p, _)| !p.secondary) {
-        for s in ss {
-            if let Some(e) = &s.err_bars {
-                let vs: Vec<f64> = s.vals.iter().flatten().copied().collect();
-                if e.dir.as_deref() == Some("x") {
-                    continue;
-                }
-                for (i, v) in s.vals.iter().enumerate() {
-                    let Some(v) = v else { continue };
-                    let (up, down) = err_amounts(e, i, *v, &vs);
-                    vmax = vmax.max(v + up);
-                    vmin = vmin.min(v - down);
-                }
-            }
-        }
-    }
-    if vmax <= vmin {
-        vmax = vmin + 1.0;
-    }
+    let ext1 = scales::extent(&on_axis(false), ncat);
+    let (vmin, vmax) = (ext1.min, ext1.max);
     // §21.2.2.100 logBase: the axis runs over powers of the base (values ≤ 0 are not shown);
     // §21.2.2.111 min / §21.2.2.106 max / majorUnit fix the bounds and the unit.
     let positive_min = plots
@@ -2488,41 +2359,56 @@ fn draw_xy_plain(
         axes.log_base,
         in_shares(axes.val.major_unit),
     );
-    // The reference's automatic scale (Look::use_classic): the data's range (zero kept out
-    // when the spread is under a sixth of the largest value), padded as the spreadsheet does
-    // ([`auto_scale`]), and a unit leaving a label line between gridlines ([`classic_scale`];
-    // cal office-22: 88..96.8 → 82..98 by 2 on a 121 pt plot; 14 pt labels on a 123 pt plot
-    // step by 5). Other charts take the coarser unit only when their labels do not fit.
-    let ph = (b - (1.486 * font + 8.66) - t).max(1.0);
-    let crowded = ph * scale1.step < VALUE_LINE_EM * font * (scale1.hi - scale1.lo);
-    if (look.classic || crowded || shares)
-        && (!horizontal || shares)
-        && !scatter
+    // The reference's automatic scale: the data's range (zero kept out when the spread is under a
+    // sixth of the largest value), padded as the spreadsheet does ([`auto_scale`]), and a unit
+    // leaving a label line between gridlines ([`classic_scale`]; cal office-22: 88..96.8 → 82..98
+    // by 2 on a 121 pt plot; 14 pt labels on a 123 pt plot step by 5).
+    let ph = if look.page {
+        b - auto_layout::labels_below(font) - t - auto_layout::half_label(font)
+    } else {
+        b - (1.486 * font + 8.66) - t
+    }
+    .max(1.0);
+    // The width of the whole chart, for labels side by side.
+    let whole = r - l
+        + if look.page {
+            2.0 * auto_layout::MARGIN
+        } else {
+            12.0
+        };
+    let bubbles = plots.iter().any(|(p, _)| p.kind == ChartKind::Bubble);
+    if !bubbles
         && axes.min.is_none()
         && axes.max.is_none()
         && axes.val.major_unit.is_none()
         && scale1.log.is_none()
-        && vmax > vmin
     {
-        let stacked = plots.iter().any(|(p, _)| stacked_of(p));
-        let dmin = if !look.classic || stacked || prices_only(false) {
-            vmin
-        } else {
-            plots
-                .iter()
-                .filter(|(p, _)| !p.secondary)
-                .flat_map(|(_, ss)| ss.iter().flat_map(|s| s.vals.iter().flatten().copied()))
-                .fold(vmax, f64::min)
-        };
         let fitted = match (shares, horizontal) {
             // Labels side by side need the width, not the height: the finest unit.
             (true, true) => percent_scale(vmin, vmax, f64::INFINITY, font),
             (true, false) => percent_scale(vmin, vmax, ph, font),
-            _ => classic_scale(dmin, vmax, ph, font),
+            (false, true) => {
+                let names = if axes.cat.deleted || axes.cat.label_pos.as_deref() == Some("none") {
+                    0.0
+                } else {
+                    plots
+                        .iter()
+                        .flat_map(|(_, s)| s.iter().flat_map(|s| s.cats.iter()))
+                        .fold(0.0_f64, |w, c| w.max(text_width(label, c, font)))
+                        .min((r - l) * 0.4)
+                        + auto_layout::label_gap(font)
+                };
+                scales::bar_scale((ext1.low, vmax), (whole, r - l - names), font, &mut |v| {
+                    text_width(label, &elements::fmt_tick(v, &axes.val, locale), font)
+                })
+            }
+            _ if scatter => {
+                scales::xy_scale((ext1.low, vmax), &mut |n, _| ph / n >= VALUE_LINE_EM * font)
+            }
+            _ => classic_scale(ext1.low, vmax, ph, font),
         };
-        if let Some((lo, hi, step)) = fitted {
-            scale1 =
-                elements::val_scale(lo, hi, positive_min, (Some(lo), Some(hi)), None, Some(step));
+        if let Some(s) = fitted {
+            scale1 = scales::fixed(s);
         }
     }
     let log = scale1.log;
@@ -2530,34 +2416,29 @@ fn draw_xy_plain(
     let untf = |t: f64| scale1.untf(t);
     // Secondary value axis (§21.2.2.226 valAx crossing at the right).
     let secondary = plots.iter().any(|(p, _)| p.secondary);
-    // The same automatic scale as the primary axis: from zero, or from the data for the prices of a
-    // volume stock chart (CORE-CHART-002).
+    // The same automatic scale as the primary axis (measured on 210 charts with a line on it).
     let scale2 = {
-        let (mut lo, mut hi) = if prices_only(true) {
-            (f64::INFINITY, f64::NEG_INFINITY)
-        } else {
-            (0.0_f64, 0.0_f64)
-        };
-        let mut positive = f64::MAX;
-        for (_, ss) in plots.iter().filter(|(p, _)| p.secondary) {
-            for s in ss {
-                for v in s.vals.iter().flatten() {
-                    lo = lo.min(*v);
-                    hi = hi.max(*v);
-                    if *v > 0.0 {
-                        positive = positive.min(*v);
-                    }
-                }
-            }
-        }
-        if !lo.is_finite() || !hi.is_finite() {
-            (lo, hi) = (0.0, 0.0);
-        }
-        if hi <= lo {
-            hi = lo + 1.0;
-        }
+        let on = on_axis(true);
+        let ext = scales::extent(&on, ncat);
+        let positive = on
+            .iter()
+            .flat_map(|(_, ss)| ss.iter().flat_map(|s| s.vals.iter().flatten().copied()))
+            .filter(|v| *v > 0.0)
+            .fold(f64::MAX, f64::min);
         let o = &axes.val2;
-        elements::val_scale(lo, hi, positive, (o.min, o.max), o.log_base, o.major_unit)
+        let auto =
+            o.min.is_none() && o.max.is_none() && o.log_base.is_none() && o.major_unit.is_none();
+        match classic_scale(ext.low, ext.max, ph, font).filter(|_| auto && secondary) {
+            Some(s) => scales::fixed(s),
+            None => elements::val_scale(
+                ext.min,
+                ext.max,
+                positive,
+                (o.min, o.max),
+                o.log_base,
+                o.major_unit,
+            ),
+        }
     };
     // Scatter X range.
     let xs_of = |s: &Ser| -> Vec<f64> {
@@ -2602,7 +2483,18 @@ fn draw_xy_plain(
         .major_unit
         .filter(|u| scatter && u.is_finite() && *u > 0.0 && (xmax - xmin) / *u <= 400.0)
         .unwrap_or_else(|| nice_step(xmax - xmin, 5.0));
-    let (xmin, xmax) = if scatter {
+    let auto_x = if scatter && !bubbles && !x_fixed {
+        let room = r - l - auto_layout::label_gap(font) - 2.0 * font;
+        scales::x_scale((xmin, xmax), (whole, room), font, &mut |v| {
+            text_width(label, &elements::fmt_tick(v, &axes.cat, locale), font)
+        })
+    } else {
+        None
+    };
+    let xstep = auto_x.map_or(xstep, |(_, _, s)| s);
+    let (xmin, xmax) = if let Some((lo, hi, _)) = auto_x {
+        (lo, hi)
+    } else if scatter {
         let lo = axes.cat.min.unwrap_or((xmin / xstep).floor() * xstep);
         let hi = axes.cat.max.unwrap_or((xmax / xstep).ceil() * xstep);
         if hi > lo {
@@ -2703,10 +2595,18 @@ fn draw_xy_plain(
         (l + left, t + half, r - right, b - below(cat_labels))
     });
     let far_gap = if page {
-        auto_layout::label_gap(font)
+        auto_layout::text_gap(font)
     } else {
         3.0
     };
+    // Whether the axes have a line; tick marks stand on it.
+    let cat_line = !axes.cat.deleted && axes.cat.line.unwrap_or(true);
+    let val_line = |o: &bo_model::sheet::AxisOptions| {
+        !o.deleted
+            && o.line
+                .unwrap_or(look.classic || scatter || look.axis.is_none())
+    };
+    let (val_shown, val2_shown) = (val_line(&axes.val), secondary && val_line(&axes.val2));
     let (pl, pt, pr, pb) = if let Some(p) = page_plot {
         p
     } else if classic {
@@ -2767,11 +2667,11 @@ fn draw_xy_plain(
                 );
             }
             elements::tick(
-                axes.val.major_tick.as_deref(),
+                elements::major_tick(&axes.val).filter(|_| val_shown),
                 (x, pb),
                 true,
                 -1.0,
-                elements::tick_len(false),
+                elements::tick_len(false, font),
                 out,
             );
         } else {
@@ -2805,17 +2705,17 @@ fn draw_xy_plain(
                 );
             }
             elements::tick(
-                axes.val.major_tick.as_deref(),
+                elements::major_tick(&axes.val).filter(|_| val_shown),
                 (pl, y),
                 false,
                 1.0,
-                elements::tick_len(false),
+                elements::tick_len(false, font),
                 out,
             );
         }
     }
     // minorTickMark of the value axis.
-    if axes.val.minor_tick.is_some() {
+    if val_shown && axes.val.minor_tick.is_some() {
         for f in scale1.minor(in_shares(axes.val.minor_unit)) {
             let (at, along_x, inward) = if horizontal {
                 ((pl + f * pw, pb), true, -1.0)
@@ -2827,7 +2727,7 @@ fn draw_xy_plain(
                 at,
                 along_x,
                 inward,
-                elements::tick_len(true),
+                elements::tick_len(true, font),
                 out,
             );
         }
@@ -2850,6 +2750,17 @@ fn draw_xy_plain(
     {
         for tv in scale2.ticks() {
             let y = pb - scale2.frac(tv) * ph;
+            if val2_shown {
+                let len = elements::tick_len(false, font);
+                elements::tick(
+                    elements::major_tick(&axes.val2),
+                    (pr, y),
+                    false,
+                    -1.0,
+                    len,
+                    out,
+                );
+            }
             label(
                 &elements::fmt_tick(scale2.untf(tv), &axes.val2, locale),
                 [
@@ -2873,20 +2784,28 @@ fn draw_xy_plain(
         (None, Some("min")) => Some(untf(vmin)),
         _ => None,
     };
-    let floor_v = base_v.unwrap_or(0.0);
+    // Columns stand on the axis also when that does not show zero.
+    let floor_v = match base_v {
+        Some(v) => v,
+        None if log.is_some() => 0.0,
+        None => 0.0_f64.clamp(vmin, vmax),
+    };
     let zero = match base_v {
         Some(v) => vpos(v).clamp(0.0, 1.0),
         None if log.is_some() => 0.0,
         None => vpos(0.0_f64.clamp(vmin, vmax)),
     };
-    if axes.cat.deleted {
+    if !cat_line {
     } else if horizontal {
         out.push(vline(pl + zero * pw, pt, pb, AXIS, 0.75));
     } else {
         out.push(hline(pl, pr, pb - zero * ph, AXIS, 0.75));
     }
-    // The value axis line of the automatic formatting.
-    if look.classic && !axes.val.deleted {
+    // The line of the value axes.
+    if val2_shown && !horizontal {
+        out.push(vline(pr, pt, pb, AXIS, 0.75));
+    }
+    if val_shown {
         out.push(if horizontal {
             hline(pl, pr, pb, AXIS, 0.75)
         } else {
@@ -2955,7 +2874,7 @@ fn draw_xy_plain(
             }
         }
     }
-    if axes.cat.major_tick.is_some() && !axes.cat.deleted && !scatter {
+    if cat_line && !scatter {
         for i in 0..=ncat {
             let o = i as f64 * slot;
             let (at, along_x, inward) = if horizontal {
@@ -2964,13 +2883,27 @@ fn draw_xy_plain(
                 ((pl + o, pb - zero * ph), true, -1.0)
             };
             elements::tick(
-                axes.cat.major_tick.as_deref(),
+                elements::major_tick(&axes.cat).filter(|_| cat_line),
                 at,
                 along_x,
                 inward,
-                elements::tick_len(false),
+                elements::tick_len(false, font),
                 out,
             );
+        }
+    }
+    // Minor marks halve the categories.
+    if cat_line && !scatter && axes.cat.minor_tick.is_some() {
+        for i in 0..=2 * ncat {
+            let o = i as f64 * slot / 2.0;
+            let (at, along_x, inward) = if horizontal {
+                ((pl + zero * pw, pb - o), false, 1.0)
+            } else {
+                ((pl + o, pb - zero * ph), true, -1.0)
+            };
+            let len = elements::tick_len(true, font);
+            let kind = axes.cat.minor_tick.as_deref();
+            elements::tick(kind, at, along_x, inward, len, out);
         }
     }
     if scatter {
@@ -2989,11 +2922,11 @@ fn draw_xy_plain(
                 );
             }
             elements::tick(
-                axes.cat.major_tick.as_deref(),
+                elements::major_tick(&axes.cat).filter(|_| cat_line),
                 (px, pb),
                 true,
                 -1.0,
-                elements::tick_len(false),
+                elements::tick_len(false, font),
                 out,
             );
             x += xstep;
@@ -3112,7 +3045,8 @@ fn draw_xy_plain(
                         } else {
                             (floor_v, v)
                         };
-                        let (a, z) = (vpos(from), vpos(to));
+                        // Within the plot, whatever the bounds of the axis are.
+                        let (a, z) = (vpos(from).clamp(0.0, 1.0), vpos(to).clamp(0.0, 1.0));
                         let (lo, hi) = (a.min(z), a.max(z));
                         let off = i as f64 * slot
                             + (slot - group) / 2.0
@@ -4913,7 +4847,7 @@ fn draw_of_pie(
 #[allow(clippy::too_many_arguments)]
 fn draw_radar(
     p: &ChartPlot,
-    ss: &[Ser],
+    ss: &Vec<Ser>,
     [l, t, r, b]: [f64; 4],
     font: f64,
     locale: &Locale,
@@ -4924,21 +4858,11 @@ fn draw_radar(
     if ncat < 3 {
         return;
     }
-    let vmax = ss
-        .iter()
-        .flat_map(|s| s.vals.iter().flatten())
-        .fold(0.0_f64, |m, v| m.max(*v));
-    let vmin = ss
-        .iter()
-        .flat_map(|s| s.vals.iter().flatten())
-        .fold(0.0_f64, |m, v| m.min(*v));
-    let step = nice_step((vmax - vmin).max(1e-9), 4.0);
-    let (vmin, vmax) = (
-        (vmin / step).floor() * step,
-        ((vmax / step).ceil() * step).max(vmin + step),
-    );
+    let ext = scales::extent(&[(p, ss)], ncat);
     let (cx, cy) = (f64::midpoint(l, r), f64::midpoint(t, b));
     let rad = ((r - l).min(b - t) / 2.0 - font * 2.2).max(4.0);
+    let (vmin, vmax, step) = scales::tight_scale(ext.low, ext.max, rad, scales::RING_EM * font)
+        .unwrap_or((ext.min, ext.max, ext.max - ext.min));
     let ang =
         |i: usize| -std::f64::consts::FRAC_PI_2 + std::f64::consts::TAU * i as f64 / ncat as f64;
     let at = |i: usize, v: f64| {

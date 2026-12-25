@@ -892,6 +892,7 @@ pub(crate) fn first_look(c: &mut Chart, legend: Option<&str>) {
         c.axes.cat.major_tick = Some("none".into());
     }
     c.axes.val.major_tick = Some("none".into());
+    bo_sheet::chart::scatter_look(c);
 }
 
 /// The look of a new chart in a document, measured on the reference app: the formatting a chart gets

@@ -248,21 +248,19 @@ pub(crate) fn gridlines(fmt: &ChartFormat) -> String {
     }
 }
 
-/// `c:spPr` of an axis (its line).
-pub(crate) fn axis_sp_pr(fmt: &ChartFormat) -> String {
-    fmt.axis_line.as_ref().map_or_else(String::new, |c| {
-        format!("<c:spPr>{}</c:spPr>", ln(c, OUTLINE_W))
-    })
+/// `c:spPr` of an axis: its line in the format's colour, or none (`shown`).
+pub(crate) fn axis_sp_pr(fmt: &ChartFormat, shown: bool) -> String {
+    match &fmt.axis_line {
+        _ if !shown => "<c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr>".to_owned(),
+        Some(c) => format!("<c:spPr>{}</c:spPr>", ln(c, OUTLINE_W)),
+        None => String::new(),
+    }
 }
 
-/// `c:spPr` of the value axis of a chart of categories: no line where the other axis has one, as the
-/// chart is drawn here; without a formatted axis, nothing is said.
-pub(crate) fn val_axis_sp_pr(fmt: &ChartFormat) -> &'static str {
-    if fmt.axis_line.is_some() {
-        "<c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr>"
-    } else {
-        ""
-    }
+/// `c:spPr` of a value axis: no line where the other axis has a formatted one unless `line` says
+/// so, as the chart is drawn here.
+pub(crate) fn val_axis_sp_pr(fmt: &ChartFormat, line: Option<bool>) -> String {
+    axis_sp_pr(fmt, line.unwrap_or(fmt.axis_line.is_none()))
 }
 
 /// `c:spPr` of the plot area (§21.2.2.145). A chart BlueOffice formats (not one read without

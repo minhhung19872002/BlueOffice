@@ -63,7 +63,12 @@ fn draw(wb: &Workbook, c: &Chart) -> (Vec<Command>, Boxes) {
         400.0,
         250.0,
         &Locale::VI_VN,
-        &mut |t, r, _, _, _, _| labels.push((t.to_owned(), r)),
+        // Texts measured only (`text_width`) have a box wider than the chart.
+        &mut |t, r, _, _, _, _| {
+            if r[2] <= 1000.0 {
+                labels.push((t.to_owned(), r));
+            }
+        },
         &mut out,
     );
     (out, labels)
@@ -189,7 +194,7 @@ fn reversed_axes_minor_gridlines_and_ticks() {
     assert!(box_of(&l, "HN")[3] <= f64::from(top[0]) + 0.01);
 
     // Scale 0..14 by 2 (the reference's automatic scale for 4..12): four minor lines per step
-    // (28), a minor tick on each, and eight major ticks.
+    // (28), a minor tick on each; the eight major ticks are there anyway, outside.
     let mut g = c.clone();
     g.axes.val.minor_grid = true;
     let (out, _) = draw(&wb, &g);
@@ -197,13 +202,17 @@ fn reversed_axes_minor_gridlines_and_ticks() {
     g.axes.val.minor_tick = Some("out".into());
     g.axes.val.major_tick = Some("cross".into());
     let (out, _) = draw(&wb, &g);
-    assert_eq!(lines(&out), plain + 28 + 28 + 8);
-    // Category axis: a minor gridline through each of the 3 categories, a tick at each of 4 edges.
+    assert_eq!(lines(&out), plain + 28 + 28);
+    // Category axis: a minor gridline through each of the 3 categories; without its line the four
+    // ticks at the edges are gone too.
     let mut g = c.clone();
     g.axes.cat.minor_grid = true;
     g.axes.cat.major_tick = Some("in".into());
     let (out, _) = draw(&wb, &g);
-    assert_eq!(lines(&out), plain + 3 + 4);
+    assert_eq!(lines(&out), plain + 3);
+    g.axes.cat.line = Some(false);
+    let (out, _) = draw(&wb, &g);
+    assert_eq!(lines(&out), plain + 3 - 4 - 1);
 }
 
 // source: c:crossesAt of the category axis — columns start at that value: above it they stand
@@ -217,7 +226,14 @@ fn category_axis_crossing_moves_the_base_line() {
     let axis_y = out
         .iter()
         .find_map(|cmd| match cmd {
-            Command::Line { y1, y2, color, .. } if *color == AXIS && y1 == y2 => Some(*y1),
+            Command::Line {
+                x1,
+                x2,
+                y1,
+                y2,
+                color,
+                ..
+            } if *color == AXIS && y1 == y2 && x2 - x1 > 100.0 => Some(*y1),
             _ => None,
         })
         .unwrap();
@@ -468,7 +484,8 @@ fn series_lines_markers_and_bar_overlap() {
                 if *color == PALETTE[1] && segs.len() == 5)
         })
         .count();
-    assert_eq!(squares, 3);
+    // The three points and the key in the legend.
+    assert_eq!(squares, 4);
 
     let mut c = chart(&wb, "column");
     let (out, _) = draw(&wb, &c);
@@ -574,4 +591,102 @@ fn classic_charts_use_the_automatic_formatting() {
         .unwrap();
     assert!((axis - ten[2] - 8.5).abs() < 0.01, "{axis} {ten:?}");
     assert!((ten[0] - 6.5).abs() < 0.01);
+}
+
+// source: exports of the reference presentation app (12 pt labels): marks outside the axis 3.81 pt
+// long, 2.88 pt for minor ones, on both sides for `cross`, none without the axis line.
+#[test]
+fn tick_marks_have_the_measured_length() {
+    let wb = wb();
+    let mut c = chart(&wb, "column");
+    c.format.font_size = Some(1200);
+    let marks = |c: &Chart| -> Vec<f64> {
+        draw(&wb, c)
+            .0
+            .iter()
+            .filter_map(|cmd| match cmd {
+                Command::Line { x1, x2, y1, y2, .. } if y1 == y2 && (x2 - x1).abs() < 15.0 => {
+                    Some(f64::from((x2 - x1).abs()))
+                }
+                _ => None,
+            })
+            .collect()
+    };
+    let all = |v: &[f64], len: f64| !v.is_empty() && v.iter().all(|l| (l - len).abs() < 0.02);
+    assert!(all(&marks(&c), 3.81), "{:?}", marks(&c));
+    c.axes.val.major_tick = Some("cross".into());
+    assert!(all(&marks(&c), 7.62));
+    c.axes.val.major_tick = Some("none".into());
+    c.axes.val.minor_tick = Some("in".into());
+    assert!(all(&marks(&c), 2.88));
+    c.axes.val.line = Some(false);
+    assert!(marks(&c).is_empty());
+}
+
+// source: the reference's scales of narrow bands (100..105 → 97..106 by 1): the axis does not show
+// zero and the columns stand on it.
+#[test]
+fn columns_of_a_narrow_band_stand_on_the_axis() {
+    let mut wb = wb();
+    for (r, (a, b)) in [(100.0, 103.0), (105.0, 101.0), (102.0, 104.0)]
+        .iter()
+        .enumerate()
+    {
+        let r = r as u32 + 1;
+        wb.sheets[0].set_cell(r, 1, Cell::new(CellValue::Number(*a)));
+        wb.sheets[0].set_cell(r, 2, Cell::new(CellValue::Number(*b)));
+    }
+    let c = chart(&wb, "column");
+    let (out, l) = draw(&wb, &c);
+    let t = texts(&l);
+    assert!(
+        t.contains(&"97") && t.contains(&"106") && !t.contains(&"0"),
+        "{t:?}"
+    );
+    let b = bars(&out, 0);
+    let feet: Vec<f32> = b.iter().map(|(_, y, _, h)| y + h).collect();
+    assert!(feet.iter().all(|f| (f - feet[0]).abs() < 0.01), "{feet:?}");
+    // 100 is 3 of the 9 units high, 105 is 8.
+    assert!((b[0].3 / b[1].3 - 3.0 / 8.0).abs() < 0.01, "{b:?}");
+}
+
+// source: legends of the reference: clustered bars from the last series to the first, stacked bars
+// in order; stacked columns reversed at a side only. Line series have a 19.2 pt line as key.
+#[test]
+fn legends_list_the_series_as_the_reference_does() {
+    let wb = wb();
+    let order = |kind: &str, pos: &str| -> Vec<String> {
+        let mut c = chart(&wb, kind);
+        c.legend = Some(pos.into());
+        draw(&wb, &c)
+            .1
+            .into_iter()
+            .map(|(t, _)| t)
+            .filter(|t| t == "2024" || t == "2025")
+            .collect()
+    };
+    for (kind, pos, reversed) in [
+        ("bar", "b", true),
+        ("bar", "r", true),
+        ("stackedBar", "b", false),
+        ("stackedBar", "r", false),
+        ("stackedColumn", "b", false),
+        ("stackedColumn", "r", true),
+        ("column", "r", false),
+    ] {
+        let want = if reversed {
+            ["2025", "2024"]
+        } else {
+            ["2024", "2025"]
+        };
+        assert_eq!(order(kind, pos), want, "{kind} {pos}");
+    }
+    let mut c = chart(&wb, "line");
+    c.legend = Some("b".into());
+    let keys = draw(&wb, &c)
+        .0
+        .iter()
+        .filter(|cmd| matches!(cmd, Command::Line { x1, x2, .. } if (x2 - x1 - 19.2).abs() < 0.01))
+        .count();
+    assert_eq!(keys, 2);
 }

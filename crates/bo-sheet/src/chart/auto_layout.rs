@@ -19,19 +19,26 @@ pub(crate) fn legend_row(font: f64) -> f64 {
     LINE * font + 5.87
 }
 
-/// From the end of the value labels to the plot.
+/// Room beside the plot for the value labels, next to their width and the margin.
 pub(crate) fn label_gap(font: f64) -> f64 {
     (0.919 * font - 4.4).max(0.3 * font)
 }
 
-/// From the plot to the lower end of the labels under it.
+/// From the end of the labels at the left to the plot, whatever tick marks there are (8.34 pt at
+/// 9 pt, 11.1 at 12, 16.7 at 18, 26.0 at 28): they stand [`EDGE`] from the chart's edge.
+pub(crate) fn text_gap(font: f64) -> f64 {
+    0.928 * font
+}
+
+/// Room for the labels under the plot, next to the margin.
 pub(crate) fn labels_below(font: f64) -> f64 {
     (1.858 * font - 4.55).max(LINE * font)
 }
 
-/// The labels under the plot sit at the lower end of that room: the middle of their line.
+/// From the plot to the middle of the line of labels under it: their baseline is 1.589 em down
+/// (14.3 pt at 9 pt, 19.1 at 12, 28.6 at 18, 44.5 at 28).
 pub(crate) fn label_middle(font: f64) -> f64 {
-    labels_below(font) - LINE * font / 2.0
+    1.248 * font
 }
 
 /// How far the highest value label pushes the plot down.

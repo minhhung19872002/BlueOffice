@@ -526,3 +526,26 @@ fn doughnut_hole_size_round_trips() {
     let back = parse_chart_space(odd.as_bytes(), "/xl/charts/chart1.xml").unwrap();
     assert_eq!(back.plots[0].hole_size, Some(90));
 }
+
+// source: ST_TickMark's default and the reference's drawing: an axis without the tick mark elements
+// has marks across it, major and minor; an axis with `a:ln/a:noFill` has no line.
+#[test]
+fn missing_tick_marks_and_hidden_axis_lines_are_read() {
+    let mut c = chart(ChartKind::Bar);
+    c.axes.val.line = Some(false);
+    let (xml, back) = cycle(&c);
+    has(
+        &xml,
+        &["<c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr>"],
+    );
+    assert_eq!(back.axes, c.axes);
+    let bare = xml
+        .replace("<c:majorTickMark val=\"out\"/>", "")
+        .replace("<c:minorTickMark val=\"none\"/>", "");
+    assert_ne!(bare, xml);
+    let back = crate::chart::parse_chart_space(bare.as_bytes(), "/c.xml").unwrap();
+    for o in [&back.axes.cat, &back.axes.val] {
+        assert_eq!(o.major_tick.as_deref(), Some("cross"));
+        assert_eq!(o.minor_tick.as_deref(), Some("cross"));
+    }
+}

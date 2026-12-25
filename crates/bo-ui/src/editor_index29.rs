@@ -140,6 +140,7 @@ impl EditorWindow {
         let list = &self.index28.options.list;
         let sel = choose.min(list.len());
         let props = what == List29::Props;
+        let hint = LISTS.iter().find(|l| l.0 == what).map_or("", |l| l.3);
         let items = list
             .iter()
             .map(|(n, k)| {
@@ -156,50 +157,57 @@ impl EditorWindow {
             List29::Stop => "pdfRound29.wordName",
             List29::Tags => "pdfRound29.tagName",
         };
-        let right = w - 128.0;
-        let mut y = 62.0;
-        let mut c = vec![
-            label(22.0, y, t(name)),
-            edit("name", [22.0, y + 16.0, right - 40.0, 33.0], On::Always),
-            button(
-                "add29",
-                [right, y + 16.0, 105.0, 33.0],
-                t("pdfRound28.add"),
-                On::Always,
-            ),
-        ];
-        y += 68.0;
+        // Measured: the custom properties have name and type side by side with their labels
+        // above, the other lists their label at the left.
+        let right = w - 140.0;
+        let (line, y, first, drop) = if props {
+            (61.0, 128.0, 177.0, 251.0)
+        } else {
+            (68.0, 106.0, 157.0, 226.0)
+        };
+        let mut c = vec![label(21.0, line, t(hint))];
         if props {
-            c.push(label(22.0, y + 14.0, t("pdfRound29.propType")));
+            c.push(label(21.0, 106.0, t(name)));
+            c.push(edit("name", [21.0, 127.0, 220.0, 35.0], On::Always));
+            c.push(label(259.0, 106.0, t("pdfRound29.propType")));
             c.push(combo(
                 "kind",
-                [92.0, y - 2.0, right - 110.0, 33.0],
+                [259.0, 132.0, 95.0, 28.0],
                 kinds.to_vec(),
                 On::Always,
             ));
-            y += 44.0;
+        } else {
+            c.push(label(34.0, 121.0, t(name)));
+            c.push(edit("name", [134.0, 105.0, 197.0, 35.0], On::Always));
         }
+        c.push(button(
+            "add29",
+            [right, y, 118.0, 38.0],
+            t("pdfRound28.add"),
+            On::Always,
+        ));
         c.push(Ctl::ListBox {
             id: "list29",
-            r: [22.0, y, right - 40.0, h - y - 70.0],
+            r: [21.0, first, right - 43.0, if props { 188.0 } else { 180.0 }],
             items,
             on: On::Always,
         });
         c.push(button(
             "drop29",
-            [right, y, 105.0, 33.0],
+            [right, drop, 118.0, 38.0],
             t("pdfRound28.remove"),
             if sel > 0 { On::Always } else { On::Never },
         ));
         for (id, key, x) in [
-            ("ok", "pdfReader.ok", w - 246.0),
-            ("cancel", "pdfReader.cancel", w - 128.0),
+            ("ok", "pdfReader.ok", w - 280.0),
+            ("cancel", "pdfReader.cancel", w - 140.0),
         ] {
-            c.push(button(id, [x, h - 52.0, 105.0, 33.0], t(key), On::Always));
+            c.push(button(id, [x, h - 60.0, 118.0, 38.0], t(key), On::Always));
         }
         if let Some((f, _)) = self.form8.last_mut() {
             f.ctls = c;
             f.default = "ok";
+            f.white = true;
             f.set("list29", Val::Pick(sel));
         }
     }

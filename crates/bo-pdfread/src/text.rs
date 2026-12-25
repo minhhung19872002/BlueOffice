@@ -332,6 +332,12 @@ impl TextLayer {
         out.trim_end().to_owned()
     }
 
+    /// The words of the text in lower case, for an index of it.
+    #[must_use]
+    pub fn words(&self) -> std::collections::BTreeSet<String> {
+        crate::embedded_index30::words(self.seq.iter().map(|s| s.0))
+    }
+
     /// Ranges of characters (first, last) matching `needle`; white space matches any run of
     /// spaces or line breaks.
     pub fn find(&self, needle: &str, match_case: bool, whole_word: bool) -> Vec<(usize, usize)> {

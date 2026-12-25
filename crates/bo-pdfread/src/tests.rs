@@ -323,7 +323,20 @@ fn add_highlight_and_save_incrementally() {
     // The appearance stream draws the highlight.
     let p = again.render(0, RenderOptions::default()).expect("renders");
     assert!(p.list.commands.iter().any(|c| matches!(c,
-        Command::Path { fill: Some(bo_render::Paint::Solid { color }), .. } if color.0 == 255 && color.1 == 230)));
+        Command::Path { fill: Some(bo_render::Paint::Solid { color }), .. } if color.0 == 255 && color.1 == 230 && color.3 == 255)));
+    // In its full colour, over the text by Multiply.
+    assert!(!p
+        .list
+        .commands
+        .iter()
+        .any(|c| matches!(c, Command::PushOpacity { .. })));
+    assert!(p.list.commands.iter().any(|c| matches!(
+        c,
+        Command::PushGroup {
+            blend: Some(bo_render::BlendMode::Multiply),
+            ..
+        }
+    )));
 }
 
 #[test]

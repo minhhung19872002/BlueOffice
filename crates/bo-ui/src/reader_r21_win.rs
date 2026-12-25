@@ -27,10 +27,12 @@ impl ReaderWindow {
     /// The colour text markup `kind` starts with (BlueEditor: measured on the reference).
     pub(crate) fn markup_colour21(&self, kind: AnnotKind) -> [u8; 3] {
         match (self.profile.is_some(), kind) {
-            (true, AnnotKind::Highlight) => [255, 237, 0],
             (true, AnnotKind::Underline | AnnotKind::Squiggly) => [75, 153, 255],
             (true, AnnotKind::StrikeOut) => [249, 66, 68],
             (_, AnnotKind::Highlight) => COLOR_HIGHLIGHT,
+            (false, AnnotKind::Underline) => [51, 158, 0],
+            (false, AnnotKind::Squiggly) => [45, 98, 244],
+            (false, AnnotKind::StrikeOut) => [255, 0, 0],
             _ => COLOR_MARK,
         }
     }

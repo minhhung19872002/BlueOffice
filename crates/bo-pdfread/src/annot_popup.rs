@@ -207,7 +207,7 @@ impl PdfDocument {
     }
 
     /// Give comment `a` a pop-up note (closed or open) beside it when it has none: its top
-    /// left at the comment's top right corner, the default size (§12.5.6.14: `/Parent` and
+    /// left at the comment's top right corner (a note's at the page's edge), the default size (§12.5.6.14: `/Parent` and
     /// the comment's `/Popup`, listed in the page's `/Annots`).
     pub fn add_popup_note(&mut self, a: &Annot, open: bool) -> Result<PopupNote, String> {
         if let Some(n) = self.popup_note(a) {
@@ -217,7 +217,13 @@ impl PdfDocument {
         let info = self.pages.get(a.page).ok_or("no such page")?.clone();
         let base = crate::page_matrix(info.crop, info.rotate);
         let inv = invert(base).ok_or("page matrix")?;
-        let (right, top) = (a.rect[2], a.rect[1]);
+        // A note's stands at the page's right edge (seen on the reference in round 30).
+        let right = if a.kind == crate::AnnotKind::Note {
+            (info.width - POPUP_W).max(0.0)
+        } else {
+            a.rect[2]
+        };
+        let top = a.rect[1];
         let (x0, y0) = apply(inv, right, top);
         let (x1, y1) = apply(inv, right + POPUP_W, top + POPUP_H);
         self.begin("pop-up note");

@@ -81,11 +81,22 @@ fn double_click_opens_a_note_drawn_on_the_page_typed_moved_and_closed() {
         .doc()
         .popup_note(&a)
         .expect("pop-up");
-    assert!(n.open);
-    assert_eq!(n.rect, [320.0, 150.0, 500.0, 270.0]);
+    // Shown while it is typed in; the document keeps it closed. A note's stands at the page's
+    // right edge (round 30).
+    assert!(!n.open && w.ten.notes[0].open);
+    assert_eq!(n.rect, [432.0, 150.0, 612.0, 270.0]);
     // Drawn at 96 dpi whatever the zoom: 180 × 120 pt → 300 × 200 px at 125 %.
     let b = w.note_box(&n).expect("shown");
     assert_eq!((b[2], b[3]), (300.0, 200.0));
+    // Its right edge is the page's, however large the page is drawn.
+    let v = w.view().expect("view");
+    let edge = v.doc_rect_to_window(0, [612.0, 150.0, 612.0, 150.0]);
+    let left = v.doc_rect_to_window(0, [432.0, 150.0, 432.0, 150.0]);
+    let (edge, left) = (edge.expect("shown")[0], left.expect("shown")[0]);
+    assert!(
+        (b[0] - left.max(edge - b[2])).abs() < 1.5,
+        "{b:?} {left} {edge}"
+    );
     let mut rec = Rec::default();
     w.paint(&mut rec);
     assert!(rec.texts.iter().any(|t| t == "Alice"));
@@ -96,7 +107,9 @@ fn double_click_opens_a_note_drawn_on_the_page_typed_moved_and_closed() {
     w.handle(Input::Key(Key::Escape, Mods::default()), &Fixed);
     let a = w.view().expect("view").doc().annotations().remove(0);
     assert_eq!(a.contents, "Hello there");
-    // The header drags the note; the page keeps its new place.
+    // Shown again, the header drags the note; the page keeps its new place.
+    assert!(!w.ten.notes[0].open);
+    click(&mut w, p, 2);
     let (hx, hy) = (b[0] + 40.0, b[1] + 10.0);
     assert_eq!(w.popup_hit(hx, hy).map(|h| h.1), Some(Part::Header));
     w.handle(
@@ -110,14 +123,14 @@ fn double_click_opens_a_note_drawn_on_the_page_typed_moved_and_closed() {
     );
     w.handle(
         Input::Drag {
-            x: hx + 50.0,
+            x: hx - 50.0,
             y: hy + 30.0,
         },
         &Fixed,
     );
     w.handle(
         Input::Release {
-            x: hx + 50.0,
+            x: hx - 50.0,
             y: hy + 30.0,
         },
         &Fixed,
@@ -129,7 +142,7 @@ fn double_click_opens_a_note_drawn_on_the_page_typed_moved_and_closed() {
         .popup_note(&a)
         .expect("pop-up");
     let b2 = w.note_box(&n2).expect("shown");
-    assert_eq!((b2[0] - b[0], b2[1] - b[1]), (50.0, 30.0));
+    assert_eq!((b2[0] - b[0], b2[1] - b[1]), (-50.0, 30.0));
     // The bottom right grip makes it larger.
     let (gx, gy) = (b2[0] + b2[2] - 3.0, b2[1] + b2[3] - 3.0);
     assert_eq!(w.popup_hit(gx, gy).map(|h| h.1), Some(Part::Grip(false)));

@@ -538,6 +538,7 @@ pub struct EditorWindow {
     /// Round 28: files handled together, the index dialog, the Action Wizard.
     pub(crate) multi28: crate::editor_multi28::Multi28,
     pub(crate) index28: crate::editor_index28::IndexState28,
+    pub(crate) embed30: crate::editor_index30::Embed30,
     pub(crate) act28: crate::editor_action28::Actions28,
     pub(crate) ask_put29: crate::editor_ask29::Ask29,
     /// Password Protection permissions: print, copy, change, comment.
@@ -664,6 +665,7 @@ impl EditorWindow {
             form8: Vec::new(),
             multi28: crate::editor_multi28::Multi28::default(),
             index28: crate::editor_index28::IndexState28::default(),
+            embed30: crate::editor_index30::Embed30::default(),
             act28: crate::editor_action28::Actions28::default(),
             ask_put29: crate::editor_ask29::Ask29::default(),
             perm8: (true, true, true, true),
@@ -1065,7 +1067,6 @@ impl EditorWindow {
             if !used {
                 let idle = self.idle17() && !self.f11.show && self.edit.typing.is_none();
                 used = self.r.field_input27(&input, idle, m).is_some();
-                self.r.measure_field27(m);
             }
             if !used {
                 if let Input::Key(k, mods) = input {

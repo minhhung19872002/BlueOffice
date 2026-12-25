@@ -88,7 +88,7 @@ fn word_start(text: &str, at: usize) -> bool {
     word(text[at..].chars().next()) && !word(text[..at].chars().next_back())
 }
 
-fn word_left(text: &str, mut at: usize) -> usize {
+pub(crate) fn word_left(text: &str, mut at: usize) -> usize {
     while at > 0 {
         at = before(text, at);
         if word_start(text, at) {
@@ -98,7 +98,7 @@ fn word_left(text: &str, mut at: usize) -> usize {
     at
 }
 
-fn word_right(text: &str, mut at: usize) -> usize {
+pub(crate) fn word_right(text: &str, mut at: usize) -> usize {
     while at < text.len() {
         at = after(text, at);
         if word_start(text, at) {
@@ -109,7 +109,7 @@ fn word_right(text: &str, mut at: usize) -> usize {
 }
 
 /// The word (or the run of other characters) around `at`.
-fn word_at(text: &str, at: usize) -> (usize, usize) {
+pub(crate) fn word_at(text: &str, at: usize) -> (usize, usize) {
     let kind = |c: char| (c.is_alphanumeric() || c == '_', c.is_whitespace());
     let Some(k) = text[at..].chars().next().or(text[..at].chars().next_back()) else {
         return (0, 0);

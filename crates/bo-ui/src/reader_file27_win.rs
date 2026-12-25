@@ -145,15 +145,23 @@ const CREATE: [Sub; 9] = [
 ];
 
 /// Round 28: the pages of the full-text index and of the Action Wizard.
-const INDEX: [Sub; 1] = [Sub {
-    tile: "pdfRound28.indexTile",
-    ..sub(
-        "indexFile",
-        "pdfRound28.indexRow",
-        "pdfRound28.indexHint",
-        "index28.open",
-    )
-}];
+const INDEX: [Sub; 2] = [
+    Sub {
+        tile: "pdfRound28.indexTile",
+        ..sub(
+            "indexFile",
+            "pdfRound28.indexRow",
+            "pdfRound28.indexHint",
+            "index28.open",
+        )
+    },
+    sub(
+        "indexManage",
+        "pdfRound30.embedded",
+        "pdfRound30.embeddedHint",
+        "index30.open",
+    ),
+];
 
 const ACTIONS: [Sub; 3] = [
     Sub {

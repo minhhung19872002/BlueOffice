@@ -1125,3 +1125,22 @@ Còn khác: Manage Embedded Index; Optimize Scanned PDF không có Deskew, JPEG 
 không có ngăn điều hướng riêng; "Open" với tệp không phải PDF sẽ lưu tệp ra; tệp đứng trước thư mục trong danh sách; không có mục quét từ máy; thiết lập
 của một bước phải lấy khi có tài liệu mở; Action Wizard không có mã hoá bằng chứng thư. Nội dung của "Optimize Scanned Documents" ở bản đối
 chiếu chưa xem, ta dùng bước tối ưu rồi lưu. Bước Print chỉ kiểm bằng kiểm thử, chưa in thật.
+
+## Vòng 30 (2026-12-25): hộp thoại, danh mục PDF, Manage Embedded Index, Deskew
+
+**Hộp thoại và danh mục.** Danh sách thả xuống nền trắng viền mảnh; "Files to be processed" và "Default option" có tiêu đề đậm; Custom
+Properties có Type cạnh tên và dòng giải thích ở trên; câu hỏi đổi tên trường dùng dấu hỏi. Danh mục PDF chọn sẵn tệp đầu và hiện xem trước, tệp
+thêm lúc tạo có ngày tạo, khung xem trước có thanh điều hướng (dấu trang, trang, chú thích, lớp, tệp đính kèm, chữ ký). Người đã lưu danh sách thao
+tác từ trước cũng nhận "Optimize Scanned Documents".
+
+**Manage Embedded Index.** File › Index có mục thứ hai: nhúng, cập nhật, gỡ chỉ mục tìm kiếm lưu ngay trong tài liệu (`/PieceInfo`). Tìm kiếm bỏ
+qua trang mà chỉ mục cho biết không có từ cần tìm; trang đã sửa sau đó vẫn được đọc lại. Định dạng chỉ mục là của riêng ta: chỉ mục do
+phần mềm khác nhúng không được dùng, và ngược lại. "Discard embedded search index" của PDF Optimizer nay có tác dụng.
+
+**Deskew.** Optimize Scanned PDF xoay thẳng trang quét bị nghiêng (tới 10°), kể cả trang quét nằm ngang; góc đọc từ các dòng chữ của ảnh,
+trang không rõ dòng chữ thì để yên. Ảnh giữ nguyên điểm ảnh, chỉ thêm phép xoay vào nội dung trang.
+
+Lỗi thấy khi dùng thử, đã sửa: bỏ hộp lưu của PDF Optimizer thì tài liệu bị coi là đã lưu và nút Undo mờ.
+
+Còn khác: nền xám của danh sách thả xuống trong hộp Crop, Open Options, Header & Footer được giữ vì bản đối chiếu cũng xám ở đó; góc trang sau khi
+xoay để trắng; Optimize Scanned PDF không có JPEG 2000 và OCR.

@@ -11,11 +11,13 @@
 //! object of the file. Anything that needs the whole object graph (editing, saving, lopdf's own
 //! helpers) goes through `Deref` / `DerefMut`, which load the full `lopdf::Document` once
 //! exactly as before (`Document::load_mem`), so the write path keeps its behaviour.
-//! Encrypted files and files whose cross-reference information cannot be read are loaded in
-//! full at open.
+//! Objects of encrypted files are decrypted as they are read (§7.6). Files whose
+//! cross-reference information cannot be read are loaded in full at open.
+use crate::crypt;
 use crate::lexer::{Lexer, Tok};
+use lopdf::encryption::decrypt_object;
 use lopdf::xref::{Xref, XrefEntry, XrefType};
-use lopdf::{Dictionary, Object, ObjectId, ObjectStream, Stream};
+use lopdf::{Dictionary, EncryptionState, Object, ObjectId, ObjectStream, Stream};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -36,8 +38,19 @@ pub(crate) struct Document {
     lazy: Option<Arc<Lazy>>,
 }
 
+/// How [`Document::open_lazy`] went.
+pub(crate) enum Opened {
+    Ready(Box<Document>),
+    /// Encrypted, and not with this password.
+    Locked,
+    /// The caller loads the whole file.
+    Whole,
+}
+
 struct Lazy {
     bytes: Arc<Vec<u8>>,
+    /// The key of an encrypted file, and its encryption dictionary.
+    lock: Option<(EncryptionState, ObjectId)>,
     /// Where `%PDF-` starts (offsets in the file count from there, as lopdf).
     base: usize,
     version: String,
@@ -106,14 +119,23 @@ impl std::ops::DerefMut for Document {
 }
 
 impl Document {
-    /// Read the cross-reference information of `bytes[base..]` (from `%PDF-`). `None` when it
-    /// cannot be read or the file is encrypted: the caller loads the whole file instead.
-    pub(crate) fn open_lazy(bytes: &Arc<Vec<u8>>, base: usize) -> Option<Self> {
-        let lazy = Lazy::open(bytes, base)?;
-        Some(Self {
+    /// Read the cross-reference information of `bytes[base..]` (from `%PDF-`), and find the key
+    /// of an encrypted file with `password`.
+    pub(crate) fn open_lazy(bytes: &Arc<Vec<u8>>, base: usize, password: &str) -> Opened {
+        let Some(mut lazy) = Lazy::open(bytes, base) else {
+            return Opened::Whole;
+        };
+        if lazy.trailer.has(b"Encrypt") {
+            match lazy.unlock(password) {
+                Some(Ok(lock)) => lazy.lock = Some(lock),
+                Some(Err(e)) if e == crypt::WRONG => return Opened::Locked,
+                _ => return Opened::Whole,
+            }
+        }
+        Opened::Ready(Box::new(Self {
             full: OnceLock::new(),
             lazy: Some(Arc::new(lazy)),
-        })
+        }))
     }
 
     /// Whether the whole document has been loaded.
@@ -178,10 +200,10 @@ impl Document {
         }
     }
 
-    /// Whether the file is encrypted (files read on demand never are).
+    /// Whether the file is encrypted.
     pub(crate) fn is_encrypted(&self) -> bool {
         match self.lazy() {
-            Some(_) => false,
+            Some(l) => l.lock.is_some(),
             None => (**self).is_encrypted(),
         }
     }
@@ -284,8 +306,24 @@ impl Document {
 }
 
 impl Lazy {
+    /// Every object, by our own reader: several times faster than `lopdf`'s on files with many
+    /// objects (127 000 of ISO 32000-1: the first comment waited eight seconds for them).
+    /// `lopdf` has a go when more than a few of the listed objects cannot be read.
     fn whole(&self) -> lopdf::Document {
-        lopdf::Document::load_mem(self.buf()).unwrap_or_else(|_| self.everything())
+        let own = self.everything();
+        let listed = self.xref.entries.values();
+        let listed = listed.filter(|e| !matches!(e, XrefEntry::Free | XrefEntry::UnusableFree));
+        let listed = listed.count();
+        if own.objects.len() >= listed - listed / 50 {
+            return own;
+        }
+        let other = match &self.lock {
+            Some((state, _)) => crypt::load_with(self.buf(), state.clone()).ok(),
+            None => lopdf::Document::load_mem(self.buf()).ok(),
+        };
+        other
+            .filter(|o| o.objects.len() > own.objects.len())
+            .unwrap_or(own)
     }
 
     fn buf(&self) -> &[u8] {
@@ -298,6 +336,7 @@ impl Lazy {
         let start = startxref(buf)?;
         let mut me = Self {
             bytes: bytes.clone(),
+            lock: None,
             base,
             version,
             trailer: Dictionary::new(),
@@ -335,7 +374,7 @@ impl Lazy {
             pending.extend(t.get(b"XRefStm").and_then(Object::as_i64));
             prev = t.get(b"Prev").and_then(Object::as_i64).ok();
         }
-        if trailer.has(b"Encrypt") || !trailer.has(b"Root") {
+        if !trailer.has(b"Root") {
             return None;
         }
         merged.size = merged.max_id().checked_add(1)?;
@@ -343,6 +382,19 @@ impl Lazy {
         me.xref = merged;
         me.trailer = trailer;
         Some(me)
+    }
+
+    /// The key `password` gives (`None`: a dictionary written into the trailer, or none).
+    fn unlock(&self, password: &str) -> Option<Result<(EncryptionState, ObjectId), String>> {
+        let id = self.trailer.get(b"Encrypt").and_then(Object::as_reference);
+        let id = id.ok()?;
+        let mut d = lopdf::Document::new();
+        d.trailer = self.trailer.clone();
+        if let Ok(Object::Reference(r)) = self.trailer.get(b"ID") {
+            d.trailer.set("ID", self.get(*r, 0)?.clone());
+        }
+        d.objects.insert(id, self.get(id, 0)?.clone());
+        Some(crypt::unlock(&mut d, id, password).map(|s| (s, id)))
     }
 
     /// One cross-reference section at `at`: a table with its trailer, or a stream.
@@ -381,12 +433,17 @@ impl Lazy {
         match *self.xref.get(n)? {
             XrefEntry::Normal { offset, generation } => {
                 let id = (n, generation);
-                self.parse_at(offset as usize, chain)
+                let (i, mut o) = self
+                    .parse_at(offset as usize, chain)
                     .filter(|(i, _)| *i == id)
                     .or_else(|| {
                         let at = *self.headers().get(&id)?;
                         self.parse_at(at, chain)
-                    })
+                    })?;
+                if let Some((state, _)) = self.lock.as_ref().filter(|l| l.1 != i) {
+                    let _ = decrypt_object(state, i, &mut o);
+                }
+                Some((i, o))
             }
             XrefEntry::Compressed { container, .. } => {
                 let objs = self.container(container, chain)?;
@@ -498,22 +555,39 @@ impl Lazy {
         Some((id, Object::Stream(Stream::new(dict, data))))
     }
 
-    /// Every object, for a file `lopdf` cannot load itself.
+    /// Every object the cross-reference information lists, read on several threads.
     fn everything(&self) -> lopdf::Document {
         let mut d = lopdf::Document::new();
         d.version.clone_from(&self.version);
         d.trailer = self.trailer.clone();
         d.reference_table = self.xref.clone();
         d.max_id = self.xref.size.saturating_sub(1);
-        for &n in self.xref.entries.keys() {
-            if let Some(Some((id, o))) = self
-                .slots
-                .get(n as usize)
-                .map(|s| s.get().cloned().unwrap_or_else(|| self.load(n, 0)))
-            {
-                d.objects.insert(id, o);
-            }
-        }
+        d.encryption_state = self.lock.as_ref().map(|l| l.0.clone());
+        let numbers: Vec<u32> = self.xref.entries.keys().copied().collect();
+        let read = &|part: &[u32]| -> Vec<(ObjectId, Object)> {
+            let one = |&n: &u32| match self.slots.get(n as usize)?.get() {
+                Some(o) => o.clone(),
+                None => self.load(n, 0),
+            };
+            part.iter().filter_map(one).collect()
+        };
+        let threads = std::thread::available_parallelism().map_or(1, |n| n.get().clamp(1, 8));
+        let part = numbers.len().div_ceil(threads).max(2000);
+        let parts: Vec<_> = std::thread::scope(|s| {
+            let started: Vec<_> = numbers
+                .chunks(part)
+                .map(|c| {
+                    let name = std::thread::Builder::new().name("pdf-objects".into());
+                    (c, name.spawn_scoped(s, move || read(c)).ok())
+                })
+                .collect();
+            started
+                .into_iter()
+                // Where threads are not available, here and now.
+                .map(|(c, h)| h.and_then(|h| h.join().ok()).unwrap_or_else(|| read(c)))
+                .collect()
+        });
+        d.objects = parts.into_iter().flatten().collect();
         d
     }
 }
@@ -690,6 +764,13 @@ fn header_before(buf: &[u8], p: usize) -> Option<(ObjectId, usize)> {
 mod tests {
     use super::*;
 
+    fn ready(f: Vec<u8>) -> Option<Document> {
+        match Document::open_lazy(&Arc::new(f), 0, "") {
+            Opened::Ready(d) => Some(*d),
+            _ => None,
+        }
+    }
+
     /// A file with a classic table, then an incremental update with a cross-reference stream
     /// and an object stream.
     fn sample() -> Vec<u8> {
@@ -762,7 +843,7 @@ mod tests {
     #[test]
     fn reads_tables_streams_and_object_streams_on_demand() {
         let bytes = Arc::new(sample());
-        let doc = Document::open_lazy(&bytes, 0).expect("lazy");
+        let doc = ready(bytes.to_vec()).expect("lazy");
         assert_eq!(doc.pdf_version(), "1.5");
         let pages = doc.get_pages();
         assert_eq!(pages.len(), 1);
@@ -821,7 +902,7 @@ mod tests {
             + 9
             + 20 * 2;
         f[x..x + 10].copy_from_slice(b"0000000017");
-        let doc = Document::open_lazy(&Arc::new(f), 0).expect("lazy");
+        let doc = ready(f).expect("lazy");
         assert!(doc.get_dictionary((2, 0)).is_ok());
         let c = doc
             .get_object((4, 0))
@@ -837,7 +918,7 @@ mod tests {
             let mut f = base.clone();
             f[i] = f[i].wrapping_add(0x55);
             f.truncate(base.len() - i % 13);
-            if let Some(doc) = Document::open_lazy(&Arc::new(f), 0) {
+            if let Some(doc) = ready(f) {
                 let _ = doc.get_pages();
                 for n in 0..10 {
                     let _ = doc.get_object((n, 0));
@@ -846,9 +927,61 @@ mod tests {
         }
     }
 
+    /// Our reader and `lopdf`'s give the same objects.
+    fn same_as_lopdf(bytes: Vec<u8>, name: &str) {
+        let Ok(theirs) = lopdf::Document::load_mem(&bytes) else {
+            return;
+        };
+        let Some(doc) = ready(bytes) else { return };
+        // Without its password `lopdf` gives nothing to compare with.
+        if doc.is_encrypted() {
+            return;
+        }
+        let ours = doc.lazy.as_ref().expect("lazy").everything();
+        assert!(!ours.objects.is_empty(), "{name}");
+        for (id, o) in &ours.objects {
+            let mut o = o.clone();
+            let mut t = theirs.objects.get(id).cloned();
+            for s in [Some(&mut o), t.as_mut()].into_iter().flatten() {
+                if let Object::Stream(s) = s {
+                    s.start_position = None;
+                }
+            }
+            // `lopdf` unpacks the object streams themselves; nothing reads them afterwards.
+            let packed = o.as_stream().is_ok_and(|s| s.dict.has_type(b"ObjStm"));
+            assert!(packed || Some(o) == t, "{name} {id:?}");
+        }
+    }
+
+    #[test]
+    fn the_whole_file_is_what_lopdf_reads() {
+        same_as_lopdf(sample(), "sample");
+        // More files by hand: `BO_PDF_SAME=<folder>`.
+        let Some(dir) = std::env::var_os("BO_PDF_SAME") else {
+            return;
+        };
+        for e in std::fs::read_dir(dir).expect("folder").flatten() {
+            let p = e.path();
+            if p.extension().is_some_and(|x| x == "pdf") {
+                let name = p.display().to_string();
+                let bytes = std::fs::read(&p).expect("file");
+                let t = std::time::Instant::now();
+                let n = lopdf::Document::load_mem(&bytes).map_or(0, |d| d.objects.len());
+                let a = t.elapsed().as_millis();
+                let t = std::time::Instant::now();
+                let m = ready(bytes.clone()).map_or(0, |d| d.objects.len());
+                let b = t.elapsed().as_millis();
+                println!("{name}: lopdf {n} in {a} ms, ours {m} in {b} ms");
+                if n > 0 {
+                    same_as_lopdf(bytes, &name);
+                }
+            }
+        }
+    }
+
     #[test]
     fn writes_go_to_the_full_document() {
-        let doc = Document::open_lazy(&Arc::new(sample()), 0).expect("lazy");
+        let doc = ready(sample()).expect("lazy");
         let mut copy = doc.clone();
         copy.objects.insert((20, 0), Object::Integer(1));
         assert!(copy.is_materialized() && copy.get_object((20, 0)).is_ok());

@@ -89,6 +89,10 @@ mod r13;
 #[path = "reader_r14_win.rs"]
 mod r14;
 // Keys, view history, Search box (BlueReader round 15).
+#[path = "reader_bars30_win.rs"]
+mod bars30;
+#[path = "reader_box30_win.rs"]
+mod box30;
 #[path = "reader_r15_win.rs"]
 mod r15;
 // Shift+Space, Ctrl+Shift+N and the note Format pane, triple click, auto-scroll, UIA text
@@ -596,6 +600,8 @@ enum Drag {
     Select { page: usize, a: usize },
     Shape { page: usize, x: f32, y: f32 },
     VBar { offset: f32 },
+    HBar { offset: f32 },
+    PanelBar { offset: f32 },
     Slider,
 }
 
@@ -760,7 +766,7 @@ enum PanelRow {
     Extra(String),
 }
 
-const COLOR_HIGHLIGHT: [u8; 3] = [255, 230, 0];
+const COLOR_HIGHLIGHT: [u8; 3] = [255, 237, 0];
 const COLOR_MARK: [u8; 3] = [229, 57, 53];
 
 impl ReaderWindow {
@@ -867,6 +873,8 @@ impl ReaderWindow {
         w.author = std::env::var("USERNAME").unwrap_or_else(|_| profile.app.into());
         w.look = profile.look;
         w.profile = Some(profile);
+        // The editor's notes start in its pane's own yellow.
+        w.r16.style.colour = r16::NOTE_COLOURS[0];
         w
     }
 
@@ -1761,7 +1769,9 @@ impl ReaderWindow {
         self.edge25();
         self.viewx_layout();
         let (rect, scale) = (self.doc_rect, self.scale);
+        let bar = self.vbar[2] > 0.0;
         if let Some(t) = self.tabs.get_mut(self.active) {
+            t.view.set_bar(bar);
             t.view.set_frame(rect, scale);
         }
         self.frames25();
@@ -1800,7 +1810,6 @@ impl ReaderWindow {
         if typed {
             self.lay_text_dialogs27(m);
         }
-        self.measure_field27(m);
         redraw
     }
 
@@ -1946,6 +1955,9 @@ impl ReaderWindow {
             return redraw;
         }
         if let Some(redraw) = self.route16(&input, m) {
+            return redraw;
+        }
+        if let Some(redraw) = self.route_box30(&input, m) {
             return redraw;
         }
         if let Some(redraw) = self.route15(&input) {
@@ -2112,6 +2124,12 @@ impl ReaderWindow {
     fn press(&mut self, x: f32, y: f32, count: u8, shift: bool, m: &dyn TextMeasure) -> bool {
         self.pressed = None;
         self.unpeek18(y, m);
+        // The chosen bookmark is marked in grey while the page has the keyboard.
+        if inside(self.doc_rect, x, y) {
+            self.r15.mark_grey30 = true;
+        } else if inside(self.panel_rect, x, y) {
+            self.r15.mark_grey30 = false;
+        }
         let was_search = self.search_focus;
         self.search_focus = inside(self.search, x, y);
         if self.search_focus {
@@ -2195,6 +2213,9 @@ impl ReaderWindow {
         if inside(self.slider, x, y) {
             self.drag = Some(Drag::Slider);
             self.slider_to(x);
+            return true;
+        }
+        if self.press_bars30(x, y) {
             return true;
         }
         if inside(self.vbar, x, y) {
@@ -2336,6 +2357,7 @@ impl ReaderWindow {
                 self.vbar_to(y, offset);
                 true
             }
+            Some(Drag::HBar { .. } | Drag::PanelBar { .. }) => self.drag_bars30(x, y),
             Some(Drag::Slider) => {
                 self.slider_to(x);
                 true
@@ -2349,7 +2371,11 @@ impl ReaderWindow {
         if let Some(id) = self.pressed.take() {
             if self.control_at(x, y).is_some_and(|c| c.id == id) && self.enabled(id) {
                 let r = self.controls.iter().find(|c| c.id == id).map(|c| c.r);
-                if let Some(r) = r {
+                // The buttons beside the slider go by its places, not by the zoom presets.
+                let beside = matches!(id, "zoom.in" | "zoom.out") && y >= self.slider[1];
+                if let Some(t) = self.tabs.get_mut(self.active).filter(|_| beside) {
+                    box30::zoom_press(&mut t.view, id == "zoom.in");
+                } else if let Some(r) = r {
                     self.click(id, r, m);
                 }
             }
@@ -2560,19 +2586,17 @@ impl ReaderWindow {
         }
     }
 
-    /// Zoom slider: logarithmic from 8.33 % to 1600 %, 100 % near the left third.
+    /// Zoom slider (`box30`: the places measured on the reference).
     fn slider_to(&mut self, x: f32) {
         let [sx, _, sw, _] = self.slider;
         let f = ((x - sx) / sw).clamp(0.0, 1.0);
-        let z = (0.0833_f32.ln() + f * (16.0_f32.ln() - 0.0833_f32.ln())).exp();
         if let Some(t) = self.tabs.get_mut(self.active) {
-            t.view.set_zoom(z);
+            t.view.set_zoom_corner(box30::zoom_at_place(f));
         }
     }
 
     fn slider_pos(&self) -> f32 {
-        let z = self.view().map_or(1.0, ReaderView::zoom);
-        ((z.ln() - 0.0833_f32.ln()) / (16.0_f32.ln() - 0.0833_f32.ln())).clamp(0.0, 1.0)
+        box30::zoom_place(self.view().map_or(1.0, ReaderView::zoom))
     }
 
     fn key(&mut self, k: Key, mods: Mods, m: &dyn TextMeasure) -> bool {
@@ -3040,9 +3064,10 @@ impl ReaderWindow {
                         t.expanded.insert(path);
                     }
                 } else {
-                    self.selected_outline = Some(path);
+                    self.selected_outline = Some(path.clone());
                     if let Some(LinkTarget::Page { index, top }) = target {
                         t.view.go_to(index, top);
+                        self.r15.followed30 = Some((path, t.view.current_page()));
                     }
                 }
             }
@@ -3712,7 +3737,7 @@ impl ReaderWindow {
             "view.next" => self.has_view15(false),
             "edit.undo" | "edit.redo" => false,
             // A new document without a file yet can be saved as it is.
-            "file.save" => v.modified() || self.path().is_none(),
+            "file.save" => v.modified() || self.typed30() || self.path().is_none(),
             _ => true,
         }
     }
@@ -3781,7 +3806,8 @@ impl ReaderWindow {
                 let on = self.shown25(i) && !(start_on && g == 0);
                 let hot = on && grouped && !start_on && i == self.active;
                 let name = self.tabs[i].name.clone();
-                let modified = self.tabs[i].view.modified();
+                let typed = i == self.active && self.typed30();
+                let modified = typed || self.tabs[i].view.modified();
                 let label = if modified { format!("{name}*") } else { name };
                 self.paint_tab(p, r, &label, on, true, if on { on_st } else { st }, hot);
                 let cs = self.px(12.8);
@@ -3988,8 +4014,9 @@ impl ReaderWindow {
         let body = self.style(14.0, false);
         let scroll = self.tabs.get(self.active).map_or(0.0, |t| t.panel_scroll);
         let mut y = list_top + self.px(4.0) - scroll;
+        let first = y;
         match panel {
-            Panel::Bookmarks => self.paint_bookmarks(p, r, list_top, y),
+            Panel::Bookmarks => y = self.paint_bookmarks(p, r, list_top, y),
             Panel::Pages => {
                 let Some(t) = self.tabs.get(self.active) else {
                     p.pop_clip();
@@ -4036,6 +4063,11 @@ impl ReaderWindow {
                     rows.push((y, hh + self.px(24.0), PanelRow::Page(i)));
                     y += hh + self.px(THUMB_GAP);
                 }
+                let below = (rows.len()..n).map(|i| {
+                    let (pw, ph) = t.view.page_size(i);
+                    (ph * tw / pw.max(1.0)).round() + self.px(THUMB_GAP)
+                });
+                y += below.sum::<f32>();
                 self.panel_rows = rows;
             }
             Panel::Comments => {
@@ -4196,6 +4228,7 @@ impl ReaderWindow {
             }
         }
         p.pop_clip();
+        self.paint_panel_bar30(p, list_top, y - first + self.px(8.0));
     }
 
     fn paint_doc(&self, p: &mut dyn Painter) {
@@ -4274,6 +4307,7 @@ impl ReaderWindow {
         let (ty, th) = self.thumb();
         let tw = 3.0_f32.max((2.4 * self.scale).round());
         p.fill_rect((b[0] + (b[2] - tw) / 2.0).round(), ty, tw, th, THUMB);
+        self.paint_hbar30(p);
     }
 
     #[allow(clippy::too_many_lines)]
@@ -4467,7 +4501,7 @@ fn page_label_short(doc: &PdfDocument, i: usize) -> String {
         .map_or_else(|| (i + 1).to_string(), |p| p.label.clone())
 }
 
-fn kind_label(k: AnnotKind) -> &'static str {
+pub(crate) fn kind_label(k: AnnotKind) -> &'static str {
     match k {
         AnnotKind::Highlight => "pdfReader.highlight",
         AnnotKind::Underline => "pdfReader.underline",

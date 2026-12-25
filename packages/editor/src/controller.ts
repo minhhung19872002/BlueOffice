@@ -234,9 +234,18 @@ export class DocController {
     this.pasteListener?.(r);
   }
 
+  /** The end of the queue, after the pointer position a running drag still holds back: a press
+   * or a key right after a quick drag acts on the whole selection. */
+  private turn(): Promise<unknown> {
+    const c = this.dragPending;
+    this.dragPending = null;
+    if (c) this.queue = this.queue.then(() => this.execNow(c));
+    return this.queue;
+  }
+
   /** `instead`, checked once the commands before are applied, can take the place of `cmd`. */
   private exec(cmd: EditCommand, instead?: () => boolean): Promise<EditResult | null> {
-    const p = this.queue.then(() => (instead?.() ? null : this.execNow(cmd)));
+    const p = this.turn().then(() => (instead?.() ? null : this.execNow(cmd)));
     this.queue = p;
     return p;
   }
@@ -275,7 +284,9 @@ export class DocController {
       query: (cmd) => this.queryNow(cmd),
       insertImage: (bytes, name) => this.insertImageNow(bytes, name),
     };
-    const p = this.queue.then(() => job(steps)).finally(() => (this.atomics -= 1));
+    const p = this.turn()
+      .then(() => job(steps))
+      .finally(() => (this.atomics -= 1));
     this.queue = p.catch(() => null);
     return p;
   }
@@ -283,7 +294,7 @@ export class DocController {
   /** Run a read-only command (spelling marks) after the previous ones without applying its result:
    * the caret, selection and open header/note editor are left as the editing commands set them. */
   query(cmd: EditCommand): Promise<EditResult | null> {
-    const p = this.queue.then(() => this.queryNow(cmd));
+    const p = this.turn().then(() => this.queryNow(cmd));
     this.queue = p;
     return p;
   }
@@ -304,7 +315,7 @@ export class DocController {
   }
 
   private insertImageRaw(bytes: Uint8Array, name: string): Promise<EditResult | null> {
-    const p = this.queue.then(() => this.insertImageNow(bytes, name));
+    const p = this.turn().then(() => this.insertImageNow(bytes, name));
     this.queue = p;
     return p;
   }
@@ -341,7 +352,7 @@ export class DocController {
     const ranges = this.last?.textRanges;
     if (!from) return;
     this.setPaste(null);
-    const p = this.queue.then(async () => {
+    const p = this.turn().then(async () => {
       try {
         const at = this.apply(
           await this.engine.command({
@@ -691,7 +702,7 @@ export class DocController {
   private ctrlClick(e: PagePointer): void {
     const at = { page: e.page, x: e.x, y: e.y };
     this.setPaste(null);
-    const p = this.queue.then(async () => {
+    const p = this.turn().then(async () => {
       try {
         const r = this.apply(
           await this.engine.command({
@@ -1106,6 +1117,6 @@ export class DocController {
 
   /** Wait for queued commands; an operation of several ({@link atomic}) counts as one. */
   idle(): Promise<unknown> {
-    return this.queue;
+    return this.turn();
   }
 }

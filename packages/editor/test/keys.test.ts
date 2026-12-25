@@ -151,6 +151,26 @@ describe('Ctrl+drag', () => {
     ]);
   });
 
+  it('ends a quick drag before the next press and the next key', async () => {
+    const { c, sent, at } = setup();
+    for (const y of [50, 90]) {
+      at('down', 50, y);
+      for (const x of [60, 70, 80]) at('drag', x, y);
+      at('up', 80, y);
+    }
+    c.input({ type: 'key', key: 'Delete', ctrl: false, shift: false, alt: false });
+    await c.idle();
+    const drags = sent.map((s) => (s.cmd === 'dragTo' ? `dragTo ${s.x},${s.y}` : s.cmd));
+    expect(drags).toEqual([
+      'addRange',
+      'dragTo 60,50',
+      'dragTo 80,50',
+      'addRange',
+      'dragTo 80,90',
+      'deleteForward',
+    ]);
+  });
+
   it('from the selection copies every range to where it is dropped', async () => {
     const { c, sent, at, ranges } = setup();
     await c.run({ cmd: 'state' });

@@ -45,6 +45,9 @@ pub enum DocChartCommand {
     InsertChart {
         /// Chart type (BlueSlide's names: `column`, `line`, `waterfall`, …).
         kind: String,
+        /// Series by series, the types of the kind `comboCustom`.
+        #[serde(default)]
+        combo: Option<Vec<crate::slide_edit::chart_kinds::ComboSeries>>,
         /// Chart title; absent or empty = none.
         #[serde(default)]
         title: Option<String>,
@@ -133,6 +136,9 @@ pub const WRAPS: &[&str] = &[
 pub struct DocChart {
     /// BlueSlide's type name (`other` for types the dialog does not offer).
     pub kind: String,
+    /// The type and axis of each series of a combination.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub combo: Option<Vec<crate::slide_edit::chart_kinds::ComboSeries>>,
     /// Chart title; `None` = no title.
     pub title: Option<String>,
     /// `r` | `l` | `t` | `b` | `tr`; `None` = no legend.
@@ -355,7 +361,8 @@ type Parts = Vec<(String, Arc<Vec<u8>>)>;
 
 /// The two parts of chart `c` (data `d`) under chart part name `name`.
 fn parts_of(name: &str, c: &Chart, d: &ChartData) -> std::result::Result<Parts, String> {
-    let book = sc::workbook(d).map_err(|e| e.to_string())?;
+    let book =
+        sc::workbook(d, crate::slide_edit::chart_kinds::numeric(c)).map_err(|e| e.to_string())?;
     Ok(vec![
         (
             name.to_owned(),
@@ -401,6 +408,7 @@ impl crate::Engine {
         let embedded = doc.media.contains_key(&book) || file_workbook(doc, &img.media);
         Some(DocChart {
             kind: sc::kind_name(&c).to_owned(),
+            combo: crate::slide_edit::chart_kinds::combo_of(&c),
             title: c.title.clone(),
             legend: c.legend.clone(),
             data: sc::data_of(&c),
@@ -449,6 +457,7 @@ impl crate::Engine {
             _ if read_only => Err(crate::security::READ_ONLY.into()),
             DocChartCommand::InsertChart {
                 kind,
+                combo,
                 title,
                 data,
                 legend,
@@ -460,7 +469,7 @@ impl crate::Engine {
             } => (|| {
                 let plain = template.is_none();
                 let (mut c, d) = sc::new_chart(
-                    &kind,
+                    (&kind, combo.as_deref()),
                     title.clone(),
                     legend.as_deref(),
                     data,
@@ -593,7 +602,7 @@ mod tests {
     #[test]
     fn a_chart_part_is_drawn_with_the_theme_accents() {
         let (c, _) = sc::new_chart(
-            "column",
+            ("column", None),
             Some("T".into()),
             None,
             None,

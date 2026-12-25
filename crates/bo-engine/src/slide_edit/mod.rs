@@ -20,6 +20,7 @@ pub mod anim_text;
 pub mod background;
 pub mod build;
 pub mod chart;
+pub mod chart_kinds;
 pub mod chart_source;
 pub mod clip;
 pub mod clip_xfer;
@@ -787,6 +788,9 @@ pub enum SlideCommand {
     InsertChart {
         /// Chart type (see above).
         kind: String,
+        /// Series by series, the types of the kind `comboCustom`.
+        #[serde(default)]
+        combo: Option<Vec<chart_kinds::ComboSeries>>,
         /// Chart title; `None` = no title.
         #[serde(default)]
         title: Option<String>,
@@ -5386,6 +5390,7 @@ impl Engine {
                 }
                 SlideCommand::InsertChart {
                     kind,
+                    combo,
                     title,
                     data,
                     legend,
@@ -5396,6 +5401,7 @@ impl Engine {
                     ed.mutate(pres, &mut out, |tx, sel| {
                         let spec = chart::NewChart {
                             kind: &kind,
+                            combo,
                             title,
                             data,
                             legend,

@@ -241,6 +241,7 @@ fn series_options_round_trip() {
     c.plots[0].series[0].marker = Some(Marker {
         symbol: "diamond".into(),
         size: Some(9),
+        outline: None,
     });
     c.plots[0].series[1].smooth = true;
     let (xml, back) = cycle(&c);

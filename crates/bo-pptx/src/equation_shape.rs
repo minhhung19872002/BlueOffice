@@ -89,6 +89,6 @@ fn set_id(e: &mut XmlElement, id: u32) -> bool {
     }
     e.children.iter_mut().any(|c| match c {
         XmlNode::Element(c) => set_id(c, id),
-        _ => false,
+        XmlNode::Text(_) => false,
     })
 }

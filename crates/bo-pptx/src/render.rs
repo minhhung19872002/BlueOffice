@@ -2454,11 +2454,6 @@ fn draw_chart_frame(
             typeface: f.clone(),
             ..Default::default()
         });
-    let title = chart
-        .title
-        .as_deref()
-        .filter(|_| chart.format.title_bold)
-        .unwrap_or_default();
     // Outline and shadow of the letters (`a:defRPr/a:ln` 0.75 pt, `a:effectLst`).
     let line = chart.format.text_line.as_ref().map(|c| {
         let Rgba(r, g, b, _) = color(Some(c), 0);
@@ -2502,7 +2497,7 @@ fn draw_chart_frame(
                 runs: vec![TextRun::Run {
                     props: RunProps {
                         sz: Some((size * 100.0) as i32),
-                        b: (!title.is_empty() && text == title).then_some(true),
+                        b: bo_sheet::chart::is_bold_title(chart, text, align, size).then_some(true),
                         latin: latin.clone(),
                         fill: Some(Fill::Solid(Color::srgb(
                             (u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b),
@@ -2520,7 +2515,17 @@ fn draw_chart_frame(
         draw_text(&tb, &bp, &stack, rect, &env, fonts, out);
     };
     // No sheets: references never resolve, the cached values are drawn.
-    let wb = bo_model::sheet::Workbook::default();
+    let wb = bo_model::sheet::Workbook {
+        theme: Some(bo_model::sheet::ThemeColors {
+            colors: Vec::new(),
+            line_w: cx
+                .theme
+                .and_then(|t| t.formats.line_styles.first())
+                .and_then(|l| l.w)
+                .and_then(|w| u32::try_from(w).ok()),
+        }),
+        ..bo_model::sheet::Workbook::default()
+    };
     let shown = |s: usize, i: usize| mask.is_none_or(|m| m.contains(&(s, i)));
     bo_sheet::chart::draw_chart_masked(
         &wb,

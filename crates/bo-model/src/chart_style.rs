@@ -46,7 +46,7 @@ pub struct DataLabels {
     /// `c:numFmt@formatCode` of the values (not linked to the source).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub num_fmt: Option<String>,
-    /// `c:separator` between the parts of a label; `None` = `"; "`.
+    /// `c:separator` between the parts of a label; `None` = `", "`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub separator: Option<String>,
 }
@@ -130,6 +130,14 @@ pub struct ChartFormat {
     /// Read from files only (not serialised).
     #[serde(skip)]
     pub classic: bool,
+    /// The part names its style as the current applications do (`c14:style` of [MS-ODRAWXML] beside
+    /// §21.2.2.203 style): automatic gridlines and axis lines are then a tint of the text colour,
+    /// and an automatic title is larger.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub tinted: bool,
+    /// §21.2.2.203 style (1 – 48), of `c14:style` less 100; `None` = 2.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub style: Option<u8>,
     /// §21.2.2.156 roundedCorners of the chart area.
     pub rounded: bool,
     /// The value axis has no major gridlines (§21.2.2.100 majorGridlines absent).

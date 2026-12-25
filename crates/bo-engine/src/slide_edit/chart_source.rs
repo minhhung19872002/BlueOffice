@@ -68,7 +68,9 @@ fn open(pres: &Presentation, slide: usize, id: u32) -> Option<Opened> {
         });
     }
     let d = data_of(&chart);
-    let wb = bo_xlsx::read_xlsx(&workbook(&d).ok()?).ok()?;
+    let wb =
+        bo_xlsx::read_xlsx(&workbook(&d, crate::slide_edit::chart_kinds::numeric(&chart)).ok()?)
+            .ok()?;
     let refs = series_of(&d);
     for (s, r) in chart.plots.iter_mut().flat_map(|p| &mut p.series).zip(refs) {
         (s.name_ref, s.cat_ref, s.val_ref) = (r.name_ref, r.cat_ref, r.val_ref);

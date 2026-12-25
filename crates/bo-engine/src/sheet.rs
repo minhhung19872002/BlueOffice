@@ -2615,6 +2615,8 @@ fn charts_from_ods(os: &bo_odf::Sheet, wb: &Workbook, ws: &mut Worksheet) {
                     .color
                     .as_deref()
                     .and_then(|c| u32::from_str_radix(c, 16).ok())
+                    // A pie has a colour for each slice.
+                    .filter(|_| !plot.vary_colors)
                     .map(ChartColor::Rgb),
                 ..ChartSeries::default()
             });
@@ -2624,7 +2626,7 @@ fn charts_from_ods(os: &bo_odf::Sheet, wb: &Workbook, ws: &mut Worksheet) {
         }
         let at = frame_rect(&geo, &oc.frame);
         let ((from, from_off), (to, to_off)) = bo_sheet::shapes::markers_of(&geo, at);
-        ws.charts.push(Chart {
+        let mut chart = Chart {
             from,
             from_off,
             to: Some(to),
@@ -2646,7 +2648,9 @@ fn charts_from_ods(os: &bo_odf::Sheet, wb: &Workbook, ws: &mut Worksheet) {
             plots: plots.into_iter().map(|(_, _, p)| p).collect(),
             dirty: true,
             ..Chart::default()
-        });
+        };
+        bo_sheet::chart::size_axis_titles(&mut chart, (false, false));
+        ws.charts.push(chart);
     }
 }
 

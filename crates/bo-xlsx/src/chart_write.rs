@@ -57,6 +57,9 @@ const VAL_AX2: u32 = 50_050;
 /// the look of the chart's `c:txPr` (black Arial in the reference app), so the paragraph carries it
 /// (§21.1.2.2.7 pPr, §21.1.2.3.2 defRPr).
 fn rich_sized(out: &mut String, text: &str, bold: bool, sz: Option<u32>, fmt: &ChartFormat) {
+    let look = cf::has_text_look(fmt);
+    // Beside default run properties what is left out comes from the chart, not plain 18 pt.
+    let sz = sz.or(look.then_some(1_800));
     let attrs = match (bold, sz) {
         (false, None) => String::new(),
         (b, sz) => format!(
@@ -68,7 +71,7 @@ fn rich_sized(out: &mut String, text: &str, bold: bool, sz: Option<u32>, fmt: &C
             u8::from(b)
         ),
     };
-    let ppr = if cf::has_text_look(fmt) {
+    let ppr = if look {
         format!(
             "<a:pPr><a:defRPr{attrs}>{}</a:defRPr></a:pPr>",
             cf::text_props(fmt)
@@ -170,7 +173,14 @@ fn fill_xml(c: &bo_model::sheet::ChartColor) -> String {
 /// One `c:ser` (§21.2.2.150 and the per-type variants: CT_BarSer, CT_LineSer, CT_PieSer, CT_AreaSer,
 /// CT_ScatterSer, CT_RadarSer, CT_BubbleSer, CT_SurfaceSer; children in schema order).
 #[allow(clippy::too_many_lines)]
-fn series(out: &mut String, p: &ChartPlot, s: &ChartSeries, idx: usize, fmt: &ChartFormat) {
+fn series(
+    out: &mut String,
+    p: &ChartPlot,
+    s: &ChartSeries,
+    idx: usize,
+    fmt: &ChartFormat,
+    varies: bool,
+) {
     let kind = &p.kind;
     let color = s
         .fill
@@ -203,22 +213,46 @@ fn series(out: &mut String, p: &ChartPlot, s: &ChartSeries, idx: usize, fmt: &Ch
         kind,
         ChartKind::Line | ChartKind::Scatter | ChartKind::Radar
     );
+    // Filled shapes of a colour each are written point by point.
+    let by_point = pie || (varies && !line_like && s.fill.is_none());
+    let mark = |xml: String| {
+        if varies && line_like {
+            cf::without_color(&xml, &color)
+        } else {
+            xml
+        }
+    };
     if *kind == ChartKind::Stock {
         // Stock series draw only their high–low lines and ticks (§21.2.2.198).
         out.push_str("<c:spPr><a:ln w=\"19050\"><a:noFill/></a:ln></c:spPr><c:marker><c:symbol val=\"none\"/></c:marker>");
-    } else if !pie {
-        out.push_str(&cf::series_sp_pr_w(&color, fmt, line_like, s.line_w));
+    } else if varies && line_like && s.fill.is_none() && s.line.is_none() {
+        // Colours by point: the line and the markers do not name one.
+        let sp = cf::series_sp_pr_w(&color, fmt, true, s.line_w, s.no_line);
+        out.push_str(&cf::without_color(&sp, &color));
+    } else if !by_point {
+        out.push_str(&cf::series_sp_pr_w(
+            &color, fmt, line_like, s.line_w, s.no_line,
+        ));
     }
     match (kind, &s.marker) {
         (ChartKind::Bar | ChartKind::Bubble, _) => {
             out.push_str("<c:invertIfNegative val=\"0\"/>");
         }
         (ChartKind::Line | ChartKind::Radar | ChartKind::Scatter, Some(m)) => {
-            out.push_str(&cf::own_marker(&color, m));
+            out.push_str(&mark(cf::own_marker(&color, m)));
         }
-        (ChartKind::Line | ChartKind::Radar, None) => out.push_str(&cf::marker(&color, fmt)),
-        (ChartKind::Scatter, None) => {
-            out.push_str("<c:marker><c:symbol val=\"circle\"/><c:size val=\"5\"/></c:marker>");
+        // A radar chart of the type with markers has the 5 pt circles of a scatter chart.
+        (ChartKind::Line | ChartKind::Radar, None)
+            if fmt.markers || *kind == ChartKind::Line || p.style.as_deref() != Some("marker") =>
+        {
+            out.push_str(&mark(cf::marker(&color, fmt)));
+        }
+        (ChartKind::Scatter | ChartKind::Radar, None) => {
+            let m = bo_model::sheet::Marker {
+                symbol: "circle".into(),
+                ..bo_model::sheet::Marker::default()
+            };
+            out.push_str(&mark(cf::own_marker(&color, &m)));
         }
         _ => {}
     }
@@ -226,17 +260,25 @@ fn series(out: &mut String, p: &ChartPlot, s: &ChartSeries, idx: usize, fmt: &Ch
         // §21.2.2.65 explosion.
         let _ = write!(out, "<c:explosion val=\"{}\"/>", s.explosion);
     }
-    if pie {
+    if by_point {
         // Per-point colours (§21.2.2.52 dPt): the file's or the palette.
+        let one = s.fill.as_ref().or((!varies).then_some(&color));
         for i in 0..s.values.len() {
             let fill = s
                 .point_fills
                 .iter()
                 .find(|(k, _)| *k == i)
-                .map_or_else(|| auto_color(fmt, i), |(_, c)| c.clone());
+                .map(|(_, c)| c)
+                .or(one)
+                .map_or_else(|| auto_color(fmt, i), Clone::clone);
             let _ = write!(
                 out,
-                "<c:dPt><c:idx val=\"{i}\"/><c:bubble3D val=\"0\"/>{}</c:dPt>",
+                "<c:dPt><c:idx val=\"{i}\"/>{}<c:bubble3D val=\"0\"/>{}</c:dPt>",
+                if pie {
+                    ""
+                } else {
+                    "<c:invertIfNegative val=\"0\"/>"
+                },
                 cf::series_sp_pr(&fill, fmt, false)
             );
         }
@@ -423,7 +465,7 @@ fn needs_ser_ax(p: &ChartPlot) -> bool {
 
 /// A 3-D group: §21.2.2.15 bar3DChart, §21.2.2.96 line3DChart, §21.2.2.4 area3DChart,
 /// §21.2.2.140 pie3DChart, §21.2.2.202 surface3DChart. `None` for kinds without a 3-D form.
-fn plot_3d(out: &mut String, p: &ChartPlot, sers: &str, gap: u32) -> Option<bool> {
+fn plot_3d(out: &mut String, p: &ChartPlot, sers: &str, (gap, vary): (u32, u8)) -> Option<bool> {
     let ids = |out: &mut String| {
         axis_ids(out);
         if needs_ser_ax(p) {
@@ -441,7 +483,7 @@ fn plot_3d(out: &mut String, p: &ChartPlot, sers: &str, gap: u32) -> Option<bool
             let g = g.unwrap_or("clustered");
             let _ = write!(
                 out,
-                "<c:bar3DChart><c:barDir val=\"{dir}\"/><c:grouping val=\"{g}\"/><c:varyColors val=\"0\"/>{sers}<c:gapWidth val=\"{gap}\"/>"
+                "<c:bar3DChart><c:barDir val=\"{dir}\"/><c:grouping val=\"{g}\"/><c:varyColors val=\"{vary}\"/>{sers}<c:gapWidth val=\"{gap}\"/>"
             );
             if let Some(shape) = p.style.as_deref().filter(|s| {
                 matches!(
@@ -467,7 +509,7 @@ fn plot_3d(out: &mut String, p: &ChartPlot, sers: &str, gap: u32) -> Option<bool
             };
             let _ = write!(
                 out,
-                "<c:{tag}><c:grouping val=\"{g}\"/><c:varyColors val=\"0\"/>{sers}"
+                "<c:{tag}><c:grouping val=\"{g}\"/><c:varyColors val=\"{vary}\"/>{sers}"
             );
             if p.drop_lines {
                 out.push_str("<c:dropLines/>");
@@ -478,7 +520,7 @@ fn plot_3d(out: &mut String, p: &ChartPlot, sers: &str, gap: u32) -> Option<bool
         ChartKind::Pie => {
             let _ = write!(
                 out,
-                "<c:pie3DChart><c:varyColors val=\"1\"/>{sers}</c:pie3DChart>"
+                "<c:pie3DChart><c:varyColors val=\"{vary}\"/>{sers}</c:pie3DChart>"
             );
             return Some(false);
         }
@@ -503,17 +545,19 @@ fn plot(
     first_idx: usize,
     fmt: &ChartFormat,
     secondary: bool,
+    varies: bool,
 ) -> bool {
     let grouping = p.grouping.as_deref();
     let mut sers = String::new();
     for (i, s) in p.series.iter().enumerate() {
-        series(&mut sers, p, s, first_idx + i, fmt);
+        series(&mut sers, p, s, first_idx + i, fmt, varies);
     }
+    let vary = u8::from(p.vary_colors);
     // §21.2.2.49 dLbls follows the series in every chart group that has it.
     sers.push_str(&cf::data_labels(fmt, &p.kind, grouping));
     let gap = fmt.gap_width.unwrap_or(150).min(500);
     if p.three_d {
-        if let Some(axes) = plot_3d(out, p, &sers, gap) {
+        if let Some(axes) = plot_3d(out, p, &sers, (gap, vary)) {
             return axes;
         }
     }
@@ -527,7 +571,7 @@ fn plot(
             let g = grouping.unwrap_or("clustered");
             let _ = write!(
                 out,
-                "<c:barChart><c:barDir val=\"{dir}\"/><c:grouping val=\"{g}\"/><c:varyColors val=\"0\"/>{sers}<c:gapWidth val=\"{gap}\"/>"
+                "<c:barChart><c:barDir val=\"{dir}\"/><c:grouping val=\"{g}\"/><c:varyColors val=\"{vary}\"/>{sers}<c:gapWidth val=\"{gap}\"/>"
             );
             // overlap: the group's own, else 100 for stacked bars.
             match p.overlap {
@@ -551,7 +595,7 @@ fn plot(
             let g = grouping.unwrap_or("standard");
             let _ = write!(
                 out,
-                "<c:{tag}><c:grouping val=\"{g}\"/><c:varyColors val=\"0\"/>{sers}"
+                "<c:{tag}><c:grouping val=\"{g}\"/><c:varyColors val=\"{vary}\"/>{sers}"
             );
             if p.drop_lines {
                 out.push_str("<c:dropLines/>");
@@ -571,7 +615,7 @@ fn plot(
         ChartKind::Pie => {
             let _ = write!(
                 out,
-                "<c:pieChart><c:varyColors val=\"1\"/>{sers}<c:firstSliceAng val=\"0\"/></c:pieChart>"
+                "<c:pieChart><c:varyColors val=\"{vary}\"/>{sers}<c:firstSliceAng val=\"0\"/></c:pieChart>"
             );
             return false;
         }
@@ -580,14 +624,20 @@ fn plot(
             let hole = p.hole_size.unwrap_or(50).clamp(1, 90);
             let _ = write!(
                 out,
-                "<c:doughnutChart><c:varyColors val=\"1\"/>{sers}<c:firstSliceAng val=\"0\"/><c:holeSize val=\"{hole}\"/></c:doughnutChart>"
+                "<c:doughnutChart><c:varyColors val=\"{vary}\"/>{sers}<c:firstSliceAng val=\"0\"/><c:holeSize val=\"{hole}\"/></c:doughnutChart>"
             );
             return false;
         }
         ChartKind::Scatter => {
             let _ = write!(
                 out,
-                "<c:scatterChart><c:scatterStyle val=\"lineMarker\"/><c:varyColors val=\"0\"/>{sers}"
+                "<c:scatterChart><c:scatterStyle val=\"{}\"/><c:varyColors val=\"{vary}\"/>{sers}",
+                // §21.2.2.162 scatterStyle.
+                if !p.series.is_empty() && p.series.iter().all(|s| s.smooth) {
+                    "smoothMarker"
+                } else {
+                    "lineMarker"
+                }
             );
             group_axis_ids(out, secondary);
             out.push_str("</c:scatterChart>");
@@ -601,7 +651,7 @@ fn plot(
                 .unwrap_or("standard");
             let _ = write!(
                 out,
-                "<c:radarChart><c:radarStyle val=\"{style}\"/><c:varyColors val=\"0\"/>{sers}"
+                "<c:radarChart><c:radarStyle val=\"{style}\"/><c:varyColors val=\"{vary}\"/>{sers}"
             );
             group_axis_ids(out, secondary);
             out.push_str("</c:radarChart>");
@@ -610,7 +660,7 @@ fn plot(
         ChartKind::Bubble => {
             let _ = write!(
                 out,
-                "<c:bubbleChart><c:varyColors val=\"0\"/>{sers}<c:bubbleScale val=\"100\"/><c:showNegBubbles val=\"0\"/>"
+                "<c:bubbleChart><c:varyColors val=\"{vary}\"/>{sers}<c:bubbleScale val=\"100\"/><c:showNegBubbles val=\"0\"/>"
             );
             group_axis_ids(out, secondary);
             out.push_str("</c:bubbleChart>");
@@ -644,7 +694,7 @@ fn plot(
             };
             let _ = write!(
                 out,
-                "<c:ofPieChart><c:ofPieType val=\"{ty}\"/><c:varyColors val=\"1\"/>{sers}<c:gapWidth val=\"100\"/>"
+                "<c:ofPieChart><c:ofPieType val=\"{ty}\"/><c:varyColors val=\"{vary}\"/>{sers}<c:gapWidth val=\"100\"/>"
             );
             // CT_OfPieChart: splitType?, splitPos?, custSplit?, secondPieSize?, serLines*.
             // Without a split of its own the application default (auto) applies.
@@ -677,7 +727,7 @@ fn plot(
         _ => {
             let _ = write!(
                 out,
-                "<c:barChart><c:barDir val=\"col\"/><c:grouping val=\"clustered\"/><c:varyColors val=\"0\"/>{sers}<c:gapWidth val=\"150\"/>"
+                "<c:barChart><c:barDir val=\"col\"/><c:grouping val=\"clustered\"/><c:varyColors val=\"{vary}\"/>{sers}<c:gapWidth val=\"150\"/>"
             );
             group_axis_ids(out, secondary);
             out.push_str("</c:barChart>");
@@ -742,7 +792,7 @@ fn axis(out: &mut String, a: &AxisSpec<'_>) {
         }
     }
     if let Some(t) = a.title.filter(|t| !t.is_empty()) {
-        title(out, t, false, a.fmt.font_size, false, a.fmt);
+        title(out, t, o.title_bold, o.title_size, false, a.fmt);
     }
     // numFmt: the axis' own format, else linked to the source for a value axis.
     if let Some(code) = o.num_fmt.as_deref().filter(|c| !c.is_empty()) {
@@ -852,6 +902,18 @@ pub fn chart_space_xml_with(chart: &Chart, external: Option<&str>) -> String {
         "<c:chartSpace xmlns:c=\"{C_NS}\" xmlns:a=\"{A_NS}\" xmlns:r=\"{R_NS}\"><c:roundedCorners val=\"{}\"/>",
         u8::from(fmt.rounded)
     );
+    // §21.2.2.203 style and the c14:style of [MS-ODRAWXML], as the current applications pair them.
+    let style = u32::from(fmt.style.unwrap_or(2));
+    if fmt.tinted {
+        let _ = write!(
+            out,
+            "<mc:AlternateContent xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\"><mc:Choice Requires=\"c14\" xmlns:c14=\"{C14_NS}\"><c14:style val=\"{}\"/></mc:Choice><mc:Fallback><c:style val=\"{}\"/></mc:Fallback></mc:AlternateContent>",
+            100 + style,
+            style
+        );
+    } else if let Some(s) = fmt.style {
+        let _ = write!(out, "<c:style val=\"{s}\"/>");
+    }
     // §21.2.2.142 pivotSource: name of the pivot table and its chart format id (§21.2.2.73).
     if let Some(src) = chart.pivot_source.as_deref().filter(|s| !s.is_empty()) {
         let _ = write!(
@@ -933,7 +995,14 @@ pub fn chart_space_xml_with(chart: &Chart, external: Option<&str>) -> String {
     let two_axes = chart.plots.iter().any(|p| p.secondary && !p.three_d)
         && chart.plots.iter().any(|p| !p.secondary);
     for p in &chart.plots {
-        axes |= plot(&mut out, p, idx, fmt, two_axes && p.secondary && !p.three_d);
+        axes |= plot(
+            &mut out,
+            p,
+            idx,
+            fmt,
+            two_axes && p.secondary && !p.three_d,
+            chart.varies(p),
+        );
         idx += p.series.len();
     }
     if chart.plots.is_empty() {
@@ -967,8 +1036,8 @@ pub fn chart_space_xml_with(chart: &Chart, external: Option<&str>) -> String {
         let grid = cf::gridlines(fmt);
         let ax = &chart.axes;
         let ax_sp = cf::axis_sp_pr(fmt, ax.cat.line.unwrap_or(true));
-        let val_sp = cf::val_axis_sp_pr(fmt, ax.val.line.or(scatter.then_some(true)));
-        let val2_sp = cf::val_axis_sp_pr(fmt, ax.val2.line);
+        let val_sp = cf::val_axis_sp_pr(fmt, &ax.val, ax.val.line.or(scatter.then_some(true)));
+        let val2_sp = cf::val_axis_sp_pr(fmt, &ax.val2, ax.val2.line);
         axis(
             &mut out,
             &AxisSpec {

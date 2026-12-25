@@ -1207,6 +1207,9 @@ impl Form {
                     p.fill_rect(g[0], g[1] + g[3], g[2] + 1.0, 1.0, GROUP_EDGE);
                     p.fill_rect(g[0], g[1], 1.0, g[3], GROUP_EDGE);
                     p.fill_rect(g[0] + g[2], g[1], 1.0, g[3], GROUP_EDGE);
+                    if label.is_empty() {
+                        continue;
+                    }
                     p.fill_rect(
                         g[0] + q(6.0),
                         g[1] - th / 2.0,

@@ -788,7 +788,8 @@ impl ReaderView {
     /// Height of the scroll bar over the foot of the view: only while the pages are wider
     /// than it, and where the window has one ([`Self::set_bar`]).
     pub(crate) fn under_bar(&self) -> f32 {
-        if self.bar && self.content.0 > self.frame[2] + 0.5 {
+        // Pages fitted to the width have only their margins outside.
+        if self.bar && self.content.0 - 2.0 * self.margin() > self.frame[2] + 0.5 {
             (13.6 * self.dpi).round()
         } else {
             0.0

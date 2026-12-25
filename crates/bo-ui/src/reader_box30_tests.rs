@@ -104,3 +104,17 @@ fn the_zoom_buttons_go_by_small_steps_from_the_corner() {
     w.handle(Input::Zoom(1.0), &Fixed);
     assert!((w.view().expect("view").zoom() - 1.35).abs() < 0.16);
 }
+
+#[test]
+fn the_bar_below_the_pages_is_only_for_pages_wider_than_the_view() {
+    let mut w = window();
+    w.run_command("zoom.width", &Fixed);
+    assert_eq!(w.hbar30(), None);
+    w.view_mut().expect("view").set_zoom(3.0);
+    let b = w.hbar30().expect("bar");
+    // Pressed at its right end the pages stand at theirs.
+    click(&mut w, [b[0] + b[2] - 30.0, b[1] + 2.0, 4.0, 4.0]);
+    let v = w.view().expect("view");
+    let ((x, _), (all, _)) = v.scroll_state();
+    assert!(x > 0.0 && x <= all - v.frame()[2] + 0.5, "{x} {all}");
+}
